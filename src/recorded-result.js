@@ -1,7 +1,7 @@
 // What a run of a VM left behind in the recording, and whether its decompiled program leaves the same when it runs with
 // the recorded input. Formulas can fit every step of a loop that is no program at all, so this asks for the result.
 import { NEEDS, peeled } from './peel.js';
-import { CHANGES, Ref } from './shadow.js';
+import { isWriting, Ref } from './shadow.js';
 import { isNoRoom } from './run-script.js';
 import { isStandard } from './standard.js';
 import { TURNS, withTurns } from './turns.js';
@@ -69,7 +69,7 @@ export function memoryAfter(lifted, run) {
         if (isKnown) continue;
         for (const id of given) {
           changed.add(id);
-          if (callee instanceof Ref && CHANGES.test(callee.about)) since.set(id, new Set());
+          if (callee instanceof Ref && isWriting(callee.about)) since.set(id, new Set());
         }
       }
     }
@@ -366,7 +366,7 @@ ${inOneLine(`(() => {
   if (said.startsWith(TURNS))
     return { verdict: 'other', why: 'with the recorded input it does not come to an end', detail: said };
   if (said.startsWith(NEEDS) || (missing.length && !text.startsWith('stopped'))) return stopped(NOT_THERE, said);
-  if (text.startsWith('stopped')) return stopped('it came to a way that nobody recorded', said);
+  if (text.startsWith('stopped')) return { ...stopped('it came to a way that nobody recorded', said), isAstray: true };
   const isFailed = text.startsWith('threw');
   const detail = isFailed ? said : `${said}, but the script got ${expected.text}`;
   return (

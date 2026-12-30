@@ -14,10 +14,17 @@ const skip = !isHere && 'the build and its V8 test program are not here';
 const operations = (list) => list.map(([of, code, ...inputs]) => ({ of, code, inputs }));
 const namesIn = (of) => of.split(/ (?=[A-Z])/);
 
-test('each example gives different answers, so that a constant cannot pass', async () => {
-  for (const operation of operations([...FUNCTIONS, ...BYTECODES])) {
-    assert.equal(await faultOf(operation), null, `${operation.of}: ${operation.code}`);
+test('each example can show something: its answers differ, and so does each input of the two recordings', async () => {
+  const faults = [];
+  for (const one of operations([...FUNCTIONS, ...BYTECODES])) {
+    const fault = await faultOf(one);
+    if (fault) faults.push(`${one.of}: ${one.code}: ${fault}`);
   }
+  assert.deepEqual(faults, []);
+  const splice = { code: '[x.splice(y, z), x]', inputs: [[[1, 2, 3], 1, 2], [[4, 5, 6], 0, 2], [[7], 0, 1], [[8, 9], 1, 1]] }; // prettier-ignore
+  assert.equal(await faultOf(splice), 'z is the same in both recordings');
+  const unused = { code: 'y + 1', inputs: [[0, 1], [0, 2], [0, 3], [0, 4]] }; // prettier-ignore
+  assert.equal(await faultOf(unused), null, 'x is not used');
 });
 
 test('each example is for something that this build has, and no function is there twice', { skip }, () => {

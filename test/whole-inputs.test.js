@@ -56,15 +56,15 @@ const FORMS = {
   'a list that got another entry': ['(x.push(y), x.join())', LISTS],
   'a list that lost its last entry': ['(x.pop(), x.join())', LISTS],
   'a list that lost its first entry': ['(x.shift(), x.join())', LISTS],
+  'a list that was sorted': ['(x.sort(), x.join())', LISTS],
+  'a list that was turned round by a borrowed function': ['([].reverse.call(x), x.join())', LISTS],
+  'a list that got the entries of another one': ['([].push.apply(x, [y, 5]), x.join())', LISTS],
   'a list with another first entry': ['(x[0] = y, x.join())', LISTS],
   'an object that lost a name': ['(delete x[y], Object.keys(x).join())', OBJECTS],
 };
 
-// The result of pop() is not used there, and `length -= 1` throws for an empty list.
-const TODO = { 'a list that lost its last entry': '#443' };
-
 for (const [name, [work, inputs]] of Object.entries(FORMS)) {
-  test(`${name} is read for every input`, { skip, todo: TODO[name] }, async () => {
+  test(`${name} is read for every input`, { skip }, async () => {
     const { reading, code, params } = await programOf(vm(work, inputs[0]));
     assert.match(reading.state, /^(checked|fits|assumed|open)$/, JSON.stringify(reading));
     const run = new Function('stopped', `return ${code}`)(assert.fail);

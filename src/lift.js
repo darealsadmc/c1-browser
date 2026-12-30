@@ -914,6 +914,7 @@ function cut(records, dispatch, about, most) {
   };
   // `next`: the read that fetched the next opcode, when the stretch ends with one.
   let size = 0;
+  const fixedLengths = new WeakSet(); // Reads of a length that is the same for every input, see src/list-ends.js
   const unclear = new WeakSet(); // Reads of what an instruction may have written itself, under a name nobody knows
   let isAsRead = false; // Name the places that a value was read from, not what was written there before
   let deepest = 0;
@@ -983,6 +984,7 @@ function cut(records, dispatch, about, most) {
             return node === step.read ? ['op', 0] : address(from.v, ['op', 'at']);
           }
         }
+        if (fixedLengths.has(node) && !isAsRead) return num(v);
         if (unclear.has(node)) return ['given', 'written before'];
         if (node.from && !isAsRead) return of(node.from);
         // A value that was decoded from the program has no place of its own.
@@ -1492,11 +1494,14 @@ function cut(records, dispatch, about, most) {
     leaving = target.v;
     return true;
   };
-  // A handler may call the interpreter itself. One whose address is no variable of its own just goes on that way.
+  // A handler may call the interpreter itself. One whose address is no variable of its own just goes on that way. But
+  // behind its loop the interpreter has nothing to go on with, and then it is always a run of its own.
   const isInterpreter = (code) => {
-    const own = shadow.frames.find((frame) => frame.id === run.frame)?.code === code;
-    return own && startsAgain(run, code);
+    const own = shadow.frames.find((frame) => frame.id === run.frame);
+    return own?.code === code && (startsAgain(run, code) || isBehindLoop(own));
   };
+  const isBehindLoop = (frame) =>
+    [...dispatch.heads].some((head) => head.startsWith(`${frame.code.number}:`)) && !isInLoop(frame, dispatch.heads);
   const startsAgain = (run, code) =>
     !!code && (isApart || run.pc === undefined || run.pc.startsWith(`f${code.number}.`));
   shadowEyes.caught = (f) => {
@@ -1544,6 +1549,7 @@ function cut(records, dispatch, about, most) {
     ended.outputs.set(node.cell, ['cell', ['object', holder], num(key.v)]);
   };
   shadowEyes.load = (node, object, key) => {
+    if (key.v === 'length' && stretch?.ends.isFixed(object.v, node.v, stretch.calls)) fixedLengths.add(node);
     if (stretch?.unnamed.has(object.v?.id)) unclear.add(node);
     if (changes) saw(object, key, node.v, false);
     if (isBefore()) inputs.load(node, object);
@@ -1560,6 +1566,7 @@ function cut(records, dispatch, about, most) {
       return;
     }
     if (stretch && hasFormulas && (isMemory(object, key) || isKept(object, key))) meet(object, key);
+    if (stretch && hasFormulas && isIndex(key.v)) isStillThere(object, key);
     // Also what no formula names in the end: another step may need it to try its formula here.
     if (
       stretch &&
@@ -1732,6 +1739,13 @@ function cut(records, dispatch, about, most) {
       stretch.meetings.push({ read: key, written: target[1], isOver: found >= 0 && n > found, isWrite });
     });
   };
+  // The same for `s.pop(); x = s[0]`: if the list had only one entry, there is none now.
+  const isStillThere = (object, key) => {
+    const length = stretch.ends.cutTo(object.v, key);
+    if (!length || stretch.conditions.length >= 100) return;
+    const node = { op: '<', args: [key, length], v: key.v < length.v };
+    stretch.conditions.push({ node, outcome: node.v, key: `${place(running, bytecode)}<length ` });
+  };
   shadowEyes.branch = (node, outcome, f, i) => {
     if (isBefore()) inputs.branch(node, outcome, f, i);
     if (first && !isLater) before.branch(node, f, i, runs.length > 0);
@@ -1774,6 +1788,7 @@ function cut(records, dispatch, about, most) {
     if (stretch && !cell && !away() && object.v instanceof Ref) return void putUnnamed(object, key, node);
     if (!stretch || !cell) return;
     if (away()) {
+      stretch.ends.lose(object.v);
       stretch.aside.push([cell, node.v]);
       if (!began.has(cell)) began.set(cell, originOf(node));
       return;
@@ -1870,6 +1885,8 @@ function cut(records, dispatch, about, most) {
     copied.call(node, f);
     if (stretch && !f.outside) literals.made(node, f);
     if (!step && node.name === 'fresh' && node.v instanceof Ref && madeIn.size < MOST_MADE) madeIn.set(node.v.id, f.id);
+    const isNewList = node.name === 'fresh' && node.kind === 'array' && !node.args.length;
+    if (isNewList && stretch && !away() && node.v instanceof Ref) stretch.ends.made(node.v, node.length);
     if (step && !away()) movesHandlers(node);
     if (step && !away()) rewritesByCall(node);
     if (first) unproven.call(node, (list) => shadow.entriesOf(list));
