@@ -410,11 +410,12 @@ export async function tryNewInputs(records, lifted, made, runScript, base) {
   const isConstant = found.answers.difference(new Set([answerOf(script[0])])).size === 0;
   const wasChanged = ({ path, value }) => found.stayed.some((changes) => isChanged(path, value, changes));
   const never = used.filter((one) => !wasChanged(one));
+  const wasTried = ({ path, value }) => inputs.some((changes) => isChanged(path, value, changes));
   const unchanged = [
     ...entry.unchanged,
-    ...never.map(({ path }) => ({
-      name: placeText(path),
-      why: 'every change of it left the recorded ways',
+    ...never.map((one) => ({
+      name: placeText(one.path),
+      why: wasTried(one) ? 'every change of it left the recorded ways' : 'there were too many inputs to try it',
       isInput: true,
     })),
     ...others.unchanged,

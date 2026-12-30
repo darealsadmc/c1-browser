@@ -30,6 +30,13 @@ function around(v) {
   if (typeof v === 'bigint') return [v + 1n, v - 1n, -v, 0n, 1n << 32n, 1n << 64n];
   return [0, 1, 'a', true, null, undefined];
 }
+// There is little around a value that is no number and no text, and eight others have to stay on the recorded ways. So
+// there are eight here that count as true, and all six that do not, apart from 0n.
+const isBare = (v) => typeof v === 'boolean' || v === null || v === undefined;
+const others = (v) => [
+  ...around(v),
+  ...(isBare(v) ? [2, '0', -1, 0.5, 256, '10', NaN, '', -0, false, true, null] : []),
+];
 
 class Choice {
   constructor(seed) {
@@ -103,10 +110,16 @@ export function changesFor({ inputs, lists, compared = [], largest = Infinity },
   };
   // The length of a list changes with its entries and not alone: a list that says 1 and holds 4 is no input.
   const isLength = (path) => path.at(-1) === 'length' && lists.some((list) => isDirectlyIn(path, list.path));
-  const plain = inputs.filter(({ path, value }) => !isLength(path) && (value !== undefined || inputs.length < ALONE));
+  const own = inputs.filter(({ path }) => !isLength(path));
+  // Among many, those that were not there stay so while the others change, or most inputs would leave the known ways.
+  const isMissing = ({ value }) => value === undefined && inputs.length >= ALONE;
+  const plain = own.filter((one) => !isMissing(one));
+  const missing = own.filter(isMissing).slice(0, ALONE);
   const alone = plain.slice(0, ALONE);
   // By turns, so that a limit takes something of each away and not all of the last one.
-  const each = alone.map(({ path, value }) => [...compared, ...around(value)].map((v) => [{ path, value: v }]));
+  const each = [...alone, ...missing].map(({ path, value }) =>
+    [...compared, ...others(value)].map((v) => [{ path, value: v }]),
+  );
   const pairs = alone.slice(0, PAIRS).flatMap((a, n) =>
     alone.slice(n + 1, PAIRS).flatMap((b) => {
       const equal = [[{ path: b.path, value: a.value }], [{ path: a.path, value: b.value }]];
