@@ -455,6 +455,7 @@ export class Shadow {
   #gone = 0; // Functions that end in the next record and were left out
   lists = new Set(); // Arrays of constants, by number
   #maps = new Set(); // Those that a script made empty, by number
+  #accessors = new Map(); // `7.v.get` -> the function that runs when v of object 7 is read, and the same for `set`
   // For VMs: all ways to read a letter of a text become one, since a program can be kept in one, and every read says
   // how its own address was found.
   precise = false;
@@ -1373,6 +1374,7 @@ export class Shadow {
         return;
       case 'GetNamedProperty': {
         const [object, key] = [this.#get(f, o[0]), pool(1)];
+        this.#callsAccessor(f, 'get', object, key, []);
         wait((v) => this.#read(f, object, key, v));
         return;
       }
@@ -1380,6 +1382,7 @@ export class Shadow {
       case 'GetEnumeratedKeyedProperty': {
         const object = this.#get(f, o[0]);
         const key = this.#keyOf(acc);
+        this.#callsAccessor(f, 'get', object, key, []);
         wait((v) => this.#read(f, object, key, v));
         return;
       }
@@ -1388,7 +1391,8 @@ export class Shadow {
       case 'DefineNamedOwnPropertyInLiteral':
         f.set = { by: i, object: this.#get(f, o[0]), node: acc };
         if (pool(1).v === 'length') this.#deleted = this.steps;
-        this.#store(this.#get(f, o[0]), pool(1), acc);
+        if (name !== 'SetNamedProperty' || !this.#callsAccessor(f, 'set', this.#get(f, o[0]), pool(1), [acc]))
+          this.#store(this.#get(f, o[0]), pool(1), acc);
         if (name.endsWith('InLiteral')) this.#literals.get(this.#get(f, o[0]).v?.id)?.(pool(1).v);
         f.acc = constant(OTHER);
         return;
@@ -1424,7 +1428,8 @@ export class Shadow {
         if (key.v === 'length') this.#deleted = this.steps;
         f.set = { by: i, object, node: acc };
         if (isBehind && this.#isForCode) this.#push(object, [acc], key.v + 1);
-        else this.#store(object, key, acc);
+        else if (name !== 'SetKeyedProperty' || !this.#callsAccessor(f, 'set', object, key, [acc]))
+          this.#store(object, key, acc);
         f.acc = constant(OTHER);
         return;
       }
@@ -1461,6 +1466,7 @@ export class Shadow {
       default:
     }
     if (name === 'CallRuntime') this.#directEval(f, row(o[1], o[2]));
+    if (name === 'CallRuntime' && o[2] === 5) this.#getsAccessor(row(o[1], o[2]).map((r) => this.#get(f, r)));
     if (name === 'Construct' || name === 'ConstructWithSpread') {
       const args = (i[ROW] ??= row(o[1], o[2])).map((r) => this.#get(f, r));
       this.#construct(f, this.#get(f, o[0]), args, name === 'ConstructWithSpread');
@@ -2080,6 +2086,27 @@ export class Shadow {
     return (isLetter && this.#letters(object, key, v)) || this.#load(object, key, v);
   }
 
+  // `{ get v() { … }, set v(w) { … } }`: V8 hands the object, the name and both functions to its runtime, and later
+  // runs them without a call. They are kept like two methods whose names no script can write.
+  #getsAccessor([{ v: object }, key, ...functions]) {
+    const isOne = ({ v }) => v === null || (v instanceof Ref && v.what === 'function');
+    if (!(object instanceof Ref) || typeof key.v !== 'string' || !functions.slice(0, 2).every(isOne)) return;
+    for (const [n, kind] of ['get', 'set'].entries()) {
+      if (functions[n].v === null) continue;
+      this.#accessors.set(`${object.id}.${key.v}.${kind}`, functions[n].v);
+      this.#store(constant(object), constant(`<${kind} ${key.v}>`), functions[n]);
+    }
+  }
+  // Whether to read or write a property is to call a function of the script, which then is the call of this bytecode.
+  #callsAccessor(f, kind, object, key, args) {
+    if (!this.#accessors.size || !(object.v instanceof Ref) || typeof key.v === 'symbol') return false;
+    const v = this.#accessors.get(`${object.v.id}.${String(key.v)}.${kind}`);
+    if (!v) return false;
+    const callee = this.#load(object, constant(`<${kind} ${String(key.v)}>`), v);
+    f.call = { callee, receiver: object, args, name: '' };
+    if (kind === 'set') f.pending = () => constant(OTHER);
+    return true;
+  }
   #callOf(f, target, receiver, names, isSpread = false) {
     const args = names.map((r) => this.#get(f, r));
     this.#call(f, this.#get(f, target), receiver, args, isSpread);

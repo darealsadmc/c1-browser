@@ -100,7 +100,7 @@ const FORMS = {
     make: `const reg = (v) => ({ get v() { return v; }, set v(w) { v = w; } }); ${ALL}`,
     get: (r) => `${r}.v`,
     set: (r, v) => `${r}.v = ${v}`,
-    isOpen: true, // Nobody says yet which function a property calls
+    code: LONGER,
   },
   'a register that an input picks to read': {
     make: `${REG} ${ALL}`,
