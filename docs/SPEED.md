@@ -178,25 +178,41 @@ stretches at each loop head. It is not in the repository. At every jump the form
 | confuser-vm-light/weigh | 0.21 million | 167 to 182 ms | 11 to 17 ms | 16 times |
 | a VM over a long text | 3.58 million | 662 to 717 ms | 119 to 149 ms | 5.5 times |
 
-It leaves out typed arrays, names in eval code, private fields and most of what generators need, so the finished one will be slower.
+It leaves out typed arrays, names in eval code, private fields and most of what generators need, so the finished one will be slower. The 31
+conditions that differ come from what it left out: 20 are the same since it follows `pop()`, `== null` and writes to global variables, and
+it is as fast as before. The other 11 read a name in eval code.
 
-**Alone it brings little.** `Shadow` without anybody who looks through it takes about 0.19 µs for a step of the long text, and inside of the
-lift the same walk takes 0.9. The rest is what the lift asks at each step. So a `Shadow` in Rust that tells the lift in JavaScript everything makes
-the lift of the long text about 1.2 times as fast, and that of krak about 1.7 times. This is worked out from the times above, and what
-it costs to pass the answers over is not in it.
+**What the lift costs.** Each sample of a profile belongs to the question of the lift that it was taken in, one run each, other work beside:
 
-What the lift asks has to be asked less often. One way is once for each different instruction, by its formulas:
+| | Long text | krak | confuser-vm-light/weigh | blind_cipher |
+|---|---|---|---|---|
+| `Shadow` itself, in there | 47 % | 43 % | 33 % | 29 % |
+| Where an instruction ends and the next one begins | 21 % | 9 % | 32 % | 31 % |
+| `put` | 11 % | 11 % | 5 % | 8 % |
+| `load`, where it does not end an instruction | 3 % | 7 % | 7 % | |
+| `write`, `at`, `touch` | 3 % | 7 % | 4 % | 4 % |
+| Calls from `Shadow` for each step | 2.1 | 2.8 | 2.1 | 2.2 |
 
-| | Instructions of the VM | Different ones |
-|---|---|---|
-| a VM over a long text | 59,985 | 29 |
-| confuser-vm-light/weigh | 552 | 26 |
-| krak | 211 | 48 |
-| virtualizer+confuser/gcd | 38 | 32 |
+On the long text `Shadow` takes twice as long for a step in there as alone, on krak about 1.2 times. With `Shadow` alone in Rust the lift would be at most 1.4 to 1.9 times as
+fast, without what it costs to pass the answers over. This is worked out. The 1.2 times that stood here before for the long text was too low,
+because it took the time of `Shadow` alone.
 
-That is enough for a VM that runs long, and does not help where a trace has few instructions with thousands of steps each. There the
-questions of each step have to be in Rust as well. Whether two instructions with the same formulas always get the same answer from the lift is
-not tested.
+**Once for each different instruction.** For each instruction all formulas that the lift was told, in their order, were made one number, and
+what the lift wrote down was compared between those with the same number, without the values. 109 recordings, those of 22 MB left out:
+
+| | |
+|---|---|
+| Instructions | 38,001 |
+| The same formulas as one before | 34,359 |
+| Of these with another answer than most | 760 (2.2 %) |
+| only another opcode for the same work | 605 |
+| only which results are kept beside the formulas, in 6 cases with the opcode | 108 |
+| a condition with a value in it, all in one recording | 40 |
+| a handler that was put into the list, in 3 cases with the opcode | 7 |
+
+What an instruction writes, what it calls and where it goes next was never different. The values that it read were not compared. The opcode is known for each instruction anyway, and the
+other 155 need a value beside the formulas. In one recording (eval_crc32) none of 1,285 instructions is like another one; why was not looked at.
+One recording (confuser-vm-strong/gcd) needs more memory for this than there was.
 
 ## What a lift by ways would save
 

@@ -444,8 +444,8 @@ class Stretch {
 // the memory as a whole. What decodes texts is not known then.
 // `parts`: the same for many, [{ state, end }] in their order, where `end` is a place in the bytes. The first of them
 // is the beginning of the trace, see StepCheck.beginning. What the script gave in the end is not known then either.
-// Null if the parts cannot tell what the whole trace would, see src/possible-flows.js and src/input-walk.js, except with
-// `evenUnsure`.
+// Null if the parts cannot tell what the whole trace would, see src/possible-flows.js and src/input-walk.js. With
+// `evenUnsure` it is told all the same.
 // `limits` as in src/limit.js: it throws TooMuch instead of using up all memory of the process.
 export function lift(records, { limits = { megabytes: Infinity }, ...options } = {}) {
   const far = { steps: () => 0 };
