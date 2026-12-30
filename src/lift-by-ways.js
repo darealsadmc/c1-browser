@@ -86,6 +86,8 @@ export function inputsOf(records, dispatch, runs, options) {
 export function liftByWays(records, dispatch, { each, ...options } = {}) {
   // The whole walk leaves out calls that decode a program, with everything in them. The index knows nothing of that.
   if (!dispatch.plain && !options.evenUnsure) return null;
+  // What an earlier part has decoded and remembered is not known in a later one.
+  if (dispatch.memories) return null;
   const { of, check, picking, behind, calledBy, ...around } = instructionWays(records, dispatch);
   if (!picking.length) return null;
   const { position, stretches, way } = check;

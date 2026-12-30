@@ -1,38 +1,98 @@
 // An end for whatever follows values through a trace. A page decides how long its trace is and what is in it, so no
-// analysis may use as much memory or time as the page likes. Everything that loops or fills lists for a page calls
-// spend(); now and then that looks at the memory that is really in use.
-import { collect, computed, memory } from './platform.js';
+// analysis may use as much memory as the page likes. How long a trace is does not count: only the memory that is really
+// there does, and it is asked while the work runs. Everything that loops or fills lists for a page calls spend(); now
+// and then that looks.
+import { BOUND, collect, computed, free, installed, memory } from './platform.js';
 
 const MEGABYTE = 1 << 20;
-const MOST_MEGABYTES = 1200; // More than before the analysis began. 8 million steps took 400
-const PART = 0.6; // Of what this process may use at all
-const CROWDED = 0.2; // With so much in use, it is worth seeing what is garbage
-const MOST_SECONDS = 600; // Of computing, so a computer that is busy with other things does not end it
+const KEPT = 2048; // Megabytes that always stay free for whoever sits at the computer
+const SMALL = 256; // Megabytes. Work that took less is not what filled the computer, and ending it would free nothing
+const LEAST = 1024; // Megabytes that a thread may have on a full computer. What it really takes is watched
+const PART = 0.85; // Of what this process may use at all
 const EVERY = 20_000; // What is spent between two looks
 const LETTER = 8; // Bytes for one entry of a list
+const WON = 0.8; // Of what was in use before. If less garbage is found, the next time would be soon
 
 export class TooMuch extends Error {
   name = 'TooMuch';
 }
 
-let run = null; // { before, most, until, seconds, where }
+// Whoever waits: `tell({ stage, at, part, used, left })` hears a few times a second how far it is, `part` from 0 to 1,
+// and `stops()` counts how often they asked for an end. `often`: milliseconds between two, for the tests.
+let watcher = null;
+let stage = '';
+let told = 0;
+let heeded = 0; // How many of those stops have ended something
+const OFTEN = 250;
+export function watched(by) {
+  watcher = by;
+  heeded = 0;
+}
+/** What is done from now on, in a few words for whoever waits. Gives what was done until now. */
+export function begins(name) {
+  const before = stage;
+  stage = name;
+  told = 0;
+  return before;
+}
+/** Whether somebody asked for an end. What is known already is still worked out, but nothing new is begun. */
+export const wasStopped = () => (watcher?.stops?.() ?? 0) > 0;
+
+let run = null; // What withLimit() was told, and { before, most, until, all }
 let left = 0;
 
-function look(n) {
-  left = EVERY;
-  if (!run) return;
-  const isOver = (part) => memory().used + n * LETTER > run.before + (run.most - run.before) * part;
-  let isFull = isOver(1);
-  if (isFull) {
-    collect(); // Much of it can be used by nobody any more. If little is won, the next time would be soon
-    isFull = isOver(0.8);
-  }
-  if (!isFull && computed() < run.until) return;
-  const why = isFull
-    ? `it needs more than ${Math.round((run.most - run.before) / MEGABYTE)} MB`
-    : `it takes more than ${run.seconds} seconds of computing`;
-  throw new TooMuch(`Too much to follow, stopped at ${run.where()}: ${why}`);
+const inMegabytes = (bytes) => Math.round(bytes / MEGABYTE);
+
+// Words for why `more` bytes have no room, or nothing. `part` of what is allowed.
+function crowded(more, part) {
+  const needs = memory().used + more;
+  if (needs > run.before + (run.most - run.before) * part)
+    return `it needs more than ${inMegabytes(run.most - (run.isGiven ? run.before : 0))} MB`;
+  const isShort = needs - run.before > run.small * MEGABYTE && run.free() < run.kept * MEGABYTE;
+  return isShort ? `${run.kept} MB of this computer's memory stay free` : undefined;
 }
+// What was used and what there was when it ended.
+function counted() {
+  const left = run.free();
+  const there = Number.isFinite(left) ? `, ${inMegabytes(left)} of ${inMegabytes(installed())} MB are free` : '';
+  return `it uses ${inMegabytes(memory().used)} MB${there}`;
+}
+const textOf = (at) => at.text ?? at;
+function tell() {
+  const now = performance.now();
+  if (now - told < (watcher.often ?? OFTEN)) return;
+  told = now;
+  const at = run.where();
+  watcher.tell({ stage, at: textOf(at), part: at.part, used: memory().used, left: run.free() });
+}
+function look(n) {
+  if (!run) {
+    left = EVERY;
+    return;
+  }
+  if (watcher) tell();
+  run.spent += EVERY - left;
+  left = EVERY;
+  const more = n * LETTER;
+  let why = crowded(more, 1);
+  const about = why && counted(); // Before the garbage is gone
+  if (why) {
+    const { used } = memory();
+    collect(); // Much of it can be used by nobody any more
+    // What was collected is given back to the computer a moment later.
+    if (memory().used + more < run.before + (used - run.before) * WON) why = undefined;
+  }
+  if (!why && computed() >= run.until) why = `it takes more than ${run.seconds} seconds of computing`;
+  if (!why && run.spent > run.all) why = `it makes more than ${run.all / 1e6} million values`;
+  if (watcher && watcher.stops() > heeded) {
+    heeded = watcher.stops();
+    throw new TooMuch(`Stopped at ${textOf(run.where())} (${counted()})`);
+  }
+  if (why) throw new TooMuch(`Too much to follow, stopped at ${textOf(run.where())}: ${why} (${about ?? counted()})`);
+}
+/** Megabytes for a thread that is begun now: all that nobody uses, apart from what stays free. */
+export const roomFor = () => Math.max(LEAST, inMegabytes(free()) - KEPT);
+
 /** `n` is about how many entries or values are made now. Throws TooMuch, before they are made. */
 export function spend(n = 1) {
   left -= n;
@@ -44,22 +104,38 @@ export function filled(length, entry) {
   return Array(length).fill(entry);
 }
 
-/** Runs `work` with an end. `where` says in words how far it came. Inside of another one, that one counts. */
-export function withLimit(where, work, { megabytes = MOST_MEGABYTES, part = PART, seconds = MOST_SECONDS } = {}) {
-  if (run) return work();
-  let { used, most } = memory();
-  if (used > most * CROWDED) {
-    collect();
-    ({ used, most } = memory());
+// The inner one knows better how far it is.
+function inside(where, work) {
+  const outer = run.where;
+  run.where = where;
+  try {
+    return work();
+  } finally {
+    run.where = outer;
   }
-  const room = Math.min(megabytes * MEGABYTE, Math.max(0, most * part - used));
-  run = { seconds, before: used, most: used + room, until: computed() + seconds, where };
+}
+/**
+ * Runs `work` with an end. `where` says in words how far it came, or gives { text, part } with `part` from 0 to 1.
+ * Inside of another one, that one counts.
+ * `megabytes` are counted from what is in use now, `seconds` are those of computing, and `spent` is what is given to
+ * spend(). Without them only the memory that is there counts, and in a page what BOUND says. `kept` megabytes stay
+ * free on the computer as `free()` tells it, unless the work took less than `small`.
+ */
+export function withLimit(where, work, limits = {}) {
+  if (run) return inside(where, work);
+  const { megabytes = Infinity, part = PART, seconds = Infinity, spent = Infinity, ...room } = { ...BOUND, ...limits };
+  const isGiven = megabytes < Infinity;
+  if (isGiven) collect(); // What is garbage already would count as room
+  const { used, most } = memory();
+  const allowed = Math.min(isGiven ? used + megabytes * MEGABYTE : Infinity, Math.max(used, most * part));
+  run = { kept: KEPT, small: SMALL, free, ...room, where, seconds, isGiven, before: used, most: allowed };
+  Object.assign(run, { until: computed() + seconds, spent: 0, all: spent });
   left = 0;
   try {
     return work();
   } catch (e) {
     if (!(e instanceof RangeError)) throw e;
-    throw new TooMuch(`Too much to follow, stopped at ${where()}: ${e.message}`, { cause: e });
+    throw new TooMuch(`Too much to follow, stopped at ${textOf(where())}: ${e.message}`, { cause: e });
   } finally {
     run = null;
   }

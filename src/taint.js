@@ -4,12 +4,13 @@
 // Nothing is guessed: a text is only split into pieces when the pieces put together give exactly the text V8 had.
 // Otherwise the whole text counts as made of everything that went into it.
 import { Buffer } from './platform.js';
+import { patternOf } from './patterns.js';
 import { outputsOf, row, ruleOf } from './bytecodes.js';
 import { parsedJson } from './exact-json.js';
 import { OTHER, Ref, Shadow, isCode, isSame, stepsOf } from './shadow.js';
 import { Bytes, kindOfClass, kindOfMethod, widthOf } from './taint-bytes.js';
 import { Lists, placeIn } from './taint-lists.js';
-import { filled, spend, untilLimit } from './limit.js';
+import { begins, filled, spend, untilLimit } from './limit.js';
 import * as known from './taint-names.js';
 import { INTRINSIC, Promises } from './taint-promises.js';
 import { NOTHING_FROM as NONE, addKid, fromBase64, join, kidsIn, letterwise, placesOf, plain, replaced, toBase64, unescaped, written } from './text-parts.js'; // prettier-ignore
@@ -64,8 +65,9 @@ export function follow(records, thread = threadsOf(records)[0], { wanted, most =
   const taint = new Taint(mine, wanted, most, watch);
   watch?.begin(taint);
   const { shadow } = taint;
+  begins('following values');
   const ended = untilLimit(
-    () => `step ${shadow.steps} of the trace`,
+    () => shadow.where,
     () => shadow.run(stepsOf(mine)),
     limits,
   );
@@ -1897,16 +1899,6 @@ const isSymbol = ({ v }) => typeof v === 'symbol' || v instanceof Ref;
 const MOST_CHOICES = 32; // Promises that can be the one that came out
 const isUnseen = (node) => node.op === 'made' && /^(bytes|settled)$/.test(node.name) && node.v === OTHER;
 const nameOf = (key) => (isSymbol(key) ? 'a symbol' : String(key.v));
-// A pattern in the code has its flags as bits. One that this computer does not know is not followed.
-function patternOf(source, flags = '') {
-  const letters = typeof flags === 'number' ? [...'gimyusldv'].filter((_, n) => flags & (1 << n)).join('') : flags;
-  try {
-    new RegExp(source, letters);
-    return typeof source === 'string' ? { source, flags: letters } : undefined;
-  } catch {
-    return undefined;
-  }
-}
 const isCipher = ({ fn, name, self }) =>
   fn.what === 'native' && interfaceOf(self?.v) === 'SubtleCrypto' && known.CIPHERS.has(name);
 // The names of the fields say nothing about what is in them.

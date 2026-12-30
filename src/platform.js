@@ -1,6 +1,7 @@
 // What the reading code needs from its surroundings. The C1 page inside the browser has its own file of this name (interface/platform.js),
 // so recording.js, engine.js, cause.js and wire.js run in both places unchanged.
 import { Buffer } from 'node:buffer';
+import os from 'node:os';
 import v8 from 'node:v8';
 import vm from 'node:vm';
 import zlib from 'node:zlib';
@@ -39,11 +40,19 @@ export async function unpackLater(encodings, bytes) {
   }
 }
 
-// Bytes in use, and how many this process can use at all.
+const YOUNG = 96 << 20; // Bytes that V8 counts as well, but only new objects can lie there
+// Bytes in use, and how many this thread can use at all. C1_MEGABYTES sets a smaller number, as the tests do.
 export function memory() {
-  const { used_heap_size: heap, external_memory: outside, heap_size_limit: most } = v8.getHeapStatistics();
-  return { used: heap + outside, most };
+  const { used_heap_size: heap, external_memory: outside, heap_size_limit: limit } = v8.getHeapStatistics();
+  const { C1_MEGABYTES: given } = process.env;
+  const most = limit - YOUNG;
+  return { used: heap + outside, most: given ? Math.min(most, given * (1 << 20)) : most };
 }
+// Bytes that nobody on this computer uses, and how many it has.
+export const free = () => os.freemem();
+export const installed = () => os.totalmem();
+// Nothing ends an analysis here but the memory that is there, see limit.js.
+export const BOUND = {};
 let gc;
 // Gives back what nobody uses any more, so that memory() tells what is really needed.
 export function collect() {

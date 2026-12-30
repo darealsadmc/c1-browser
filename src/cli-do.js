@@ -1,5 +1,5 @@
 // Commands that do something by themselves: open a browser, write a file, or print the store in short lines. One entry
-// each; `cx` is what src/cli.js gives them: { store, rest, o, say, call, clear, print, harness }.
+// each; `cx` is what src/cli-run.js gives them: { store, rest, o, say, call, clear, print, harness }.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';

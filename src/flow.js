@@ -44,7 +44,7 @@ const foldOne = (g) => {
 // join(), slice(), indexOf() or JSON.stringify().
 const OF_LETTERS = /^(charCodeAt|codePointAt|charAt|substring|substr|fromCharCode|fromCodePoint|parseInt|parseFloat)$/;
 const takesLists = ([op, name]) =>
-  op === 'invoke' || op === 'in' || (op === 'call' && !OF_LETTERS.test(name) && typeof Math[name] !== 'function');
+  /^(invoke|in|new|spread)$/.test(op) || (op === 'call' && !OF_LETTERS.test(name) && typeof Math[name] !== 'function');
 const isPlace = (f) => f[0] === 'var' || f[0] === 'cell' || f[0] === 'object';
 // The lists and objects that a formula looks into as a whole, as far as it names them.
 const wholeOf = (g) => (takesLists(g) ? parts(g).filter(isPlace) : []);

@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { readRecording } from '../src/recording.js';
 
+process.env.C1_MEGABYTES ??= '1500'; // A fault in a test may not take the memory of the whole computer, see src/limit.js
 export const HOME = process.env.C1_HOOK ?? 'C:/src/c1/hook-test-engine', skip = fs.existsSync(path.join(HOME, 'run.exe')) ? false : 'hook not built';
 export async function run(source, traced, change, more = []) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'c1-hook-')), js = path.join(dir, 's.js'), out = path.join(dir, 'o.c1rec');

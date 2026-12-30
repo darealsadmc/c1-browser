@@ -17,7 +17,7 @@ import { withTurns } from './turns.js';
 
 export const LEAST = 8; // Inputs that have to stay on the recorded ways
 const MOST = 240; // Inputs
-const WORK = 20_000_000; // Instructions of the VM, over all inputs
+const WORK = 20_000_000; // Instructions of the VM, over all inputs. A long program still gets twice the least number
 const MORE = 10; // Times what the recorded input needs
 const MOST_ENTRIES = 64; // Of one list or object that are changed
 const LONG = 60; // Characters of a value in a message
@@ -410,11 +410,12 @@ export async function tryNewInputs(records, lifted, made, runScript, base) {
   const isConstant = found.answers.difference(new Set([answerOf(script[0])])).size === 0;
   const wasChanged = ({ path, value }) => found.stayed.some((changes) => isChanged(path, value, changes));
   const never = used.filter((one) => !wasChanged(one));
+  const wasTried = ({ path, value }) => inputs.some((changes) => isChanged(path, value, changes));
   const unchanged = [
     ...entry.unchanged,
-    ...never.map(({ path }) => ({
-      name: placeText(path),
-      why: 'every change of it left the recorded ways',
+    ...never.map((one) => ({
+      name: placeText(one.path),
+      why: wasTried(one) ? 'every change of it left the recorded ways' : 'there were too many inputs to try it',
       isInput: true,
     })),
     ...others.unchanged,
@@ -454,8 +455,7 @@ function prepare(records, lifted, made, base) {
     entry.loop.nth = base.loop;
     return { entry, names, most: base.most, source: base.source, bare: base.bare };
   }
-  const most = Math.min(MOST, Math.floor(WORK / (MORE * Math.max(1, lifted.cut))));
-  if (most < 2 * LEAST) return { why: `it is too long to be run ${2 * LEAST} times` };
+  const most = Math.min(MOST, Math.max(2 * LEAST, Math.floor(WORK / (MORE * Math.max(1, lifted.cut)))));
   const { code } = entry.loop;
   const heads = [...code.heads].sort((a, b) => a - b);
   const head = heads.find((h) => lifted.dispatch.heads.has(`${code.number}:${h}`));

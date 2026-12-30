@@ -2,6 +2,7 @@
 // it is known for each what has to come out.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { compile } from '../bench/compile.js';
 import { chooseVm } from '../src/candidates.js';
 import { decompile } from '../src/decompile.js';
 import { resultOf } from '../src/run-script.js';
@@ -215,4 +216,37 @@ test('the numbers and texts that a program compares with are tried', () => {
   assert.deepEqual(comparedIn('return stopped("never went another way at 8") + 5 >> 3;'), []);
   const [, ...changes] = changesFor({ inputs: [{ path: [0], value: 'ab' }], lists: [], compared: [1234] }, 240);
   assert.ok(changes.some(([{ value }]) => value === 1234));
+});
+
+// There is little beside them, so the eight inputs that have to agree did not exist.
+for (const alone of ['true', 'false', 'null', 'undefined']) {
+  test(`${alone} as the only input can be checked`, { skip }, async () => {
+    const said = await tried(vm({ program: PROGRAM, call: `(${alone})` }));
+    assert.equal(said.isEnough, true, JSON.stringify(said));
+    assert.equal(said.stayed, said.tried);
+  });
+}
+
+test('an argument that is not there is tried beside many others', { skip }, async () => {
+  const code = `function f(l, u) { let h = 7; for (let i = 0; i < 13; i++) { h = h * 3 + l[i]; } return h + ':' + u; }`;
+  const source = compile(code, { seed: 3 }).source([[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13], undefined]);
+  const said = await tried(source);
+  assert.equal(said.isEnough, true, JSON.stringify(said));
+  // A program that takes it for a constant is found out.
+  const wrong = await tried(source, (made) => {
+    const name = made.params.find((p) => p.value === undefined)?.name;
+    assert.ok(name, made.code);
+    return { ...made, code: made.code.replace(new RegExp(`(\\+ )${name}\\b`), '$1"undefined"') };
+  });
+  assert.equal(wrong.differs?.input, 'argument 2, entry 1 = 0', JSON.stringify(wrong));
+});
+
+test('of very many missing inputs only some are tried, and the others stay as they were', () => {
+  const inputs = Array.from({ length: 20 }, (_, n) => ({ path: [n], value: undefined }));
+  const changed = changesFor({ inputs, lists: [] }, 240).map((changes) => changes.map(({ path }) => path[0]));
+  assert.deepEqual(
+    [...new Set(changed.flat())].sort((a, b) => a - b),
+    [...Array(12).keys()],
+  );
+  assert.ok(changed.every((paths) => paths.length <= 1));
 });

@@ -13,18 +13,17 @@ import { decompile } from './decompile.js';
 import { explain } from './explain.js';
 import { findDispatch, lift } from './lift.js';
 import { LOOSE } from './is-vm.js';
-import { TooMuch } from './limit.js';
+import { TooMuch, wasStopped } from './limit.js';
 import { tryOnRecorded } from './recorded-result.js';
 import { parse } from './scopes.js';
-import { Ref, stepsOf } from './shadow.js';
+import { Ref } from './shadow.js';
 import { LEAST, tryNewInputs } from './trial.js';
 import { writtenBy } from './trial-page.js';
 
 const MOST = 5; // Places that are tried
+const LARGE = ['lifted', 'explained', 'made']; // What a place holds for each step
 const HALF = 0.5;
 const NEARLY = 0.9; // Of its steps, for one that is taken although its result could not be checked
-const LARGEST = 10e6; // Bytes of steps, about 5 million of them, of a trace that is lifted from a place by what it does
-const MOST_READ = 10e6; // Bytes of steps, over all places together, after which no other place is tried
 const OTHER_ANSWER =
   'the script gave something else in the end, so this is only a part of what it did, or it did not use it';
 const NO_ANSWER = 'the script itself gave nothing back, so nothing tells whether this is all that it did';
@@ -85,21 +84,31 @@ function askStraight(one, { hasOperands, isOneByOne, programs }) {
 export async function judge(records, dispatch, runScript, known = {}) {
   const one = { dispatch, against: [], doubts: [], work: 0, tried: null };
   try {
-    one.lifted = known.lifted ?? lift(records, { dispatch, limits: known.limits });
+    return await asked(one, records, runScript, known);
   } catch (e) {
     if (!(e instanceof TooMuch)) throw e;
-    return { ...one, against: [e.message], isTooMuch: true };
+    return { dispatch, against: [e.message], doubts: [], work: 0, tried: null };
   }
+}
+async function asked(one, records, runScript, known) {
+  const { dispatch } = one;
+  one.lifted = known.lifted ?? lift(records, { dispatch, limits: known.limits });
   const { lifted } = one;
   if (!lifted.steps.length) return { ...one, against: ['no instruction could be cut out'] };
   const { signs, work, missing, kind } = signsOf(lifted, dispatch);
   const { verdict, back } = signs;
   // What was counted at this place and not cut out has become a part of the instruction before. The formula of that one
   // is right for the recorded input, so its result says nothing.
-  if (missing) one.against.push(missing);
+  if (missing && !lifted.ended) one.against.push(missing);
   one.work = work;
   if (kind) return { ...one, verdict, explained: known.explained, against: [kind] };
   const { explained = explain(lifted) } = known;
+  // Nobody knows what the rest of it would have given, so what is there is shown and not run.
+  if (lifted.ended) {
+    const doubts = [lifted.ended, elsewhereText(work), unexplainedText(explained.score)].filter(Boolean);
+    const tried = { verdict: 'stopped', why: lifted.ended };
+    return { ...one, verdict, explained, doubts, tried, isPart: true, isAnswer: null };
+  }
   const made = decompile(lifted, explained);
   one.takesNothing = isWithoutInput(made, lifted);
   one.rests = made.rests;
@@ -123,15 +132,16 @@ export async function judge(records, dispatch, runScript, known = {}) {
   return { ...one, verdict, explained };
 }
 
-const isEnough = ({ against, doubts, tried, work, explained, isAnswer: isIt }) => {
-  if (against.length || (tried.verdict !== 'same' && doubts.length > 1)) return false;
+const isEnough = ({ against, doubts, tried, work, explained, isPart, isAnswer: isIt }) => {
+  if (against.length || isPart || (tried.verdict !== 'same' && doubts.length > 1)) return false;
   if (tried.verdict === 'same') return work >= HALF && isIt !== false; // Another place may give what the script gave
   const { steps, stepsExplained } = explained.score;
   return work >= HALF && stepsExplained >= steps * NEARLY;
 };
 const RESULT = ['stopped', 'same'];
-const rank = ({ tried, isAnswer: isIt, work, dispatch }) => [
+const rank = ({ tried, isAnswer: isIt, isPart, work, dispatch }) => [
   RESULT.indexOf(tried.verdict),
+  isPart ? 0 : 1,
   isIt === false ? 0 : 1,
   work,
   dispatch.count,
@@ -148,9 +158,11 @@ const isBetter = (a, b) => {
  */
 export async function chooseVm(records, runScript, first = findDispatch(records), limits) {
   const all = first ? await judgeAll(records, runScript, first, limits) : [];
-  const [best] = all.filter((one) => !one.against.length).sort(isBetter);
-  const isSure = best?.tried?.verdict === 'same';
-  const chosen = isSure ? best : ((await byItsCalls(records, runScript, all.length + 1)) ?? best ?? null);
+  const best = bestOf(all);
+  const isSure = best?.tried?.verdict === 'same' || wasStopped();
+  const chosen = isSure
+    ? (best ?? null)
+    : ((await byItsCalls(records, runScript, all.length + 1, limits)) ?? best ?? null);
   await withTrial(records, chosen, runScript);
   for (const one of all) delete one.made;
   return { chosen, others: all.filter((one) => one !== chosen) };
@@ -160,28 +172,29 @@ export async function withTrial(records, one, runScript) {
   if (one?.made) one.trial = await tryNewInputs(records, one.lifted, one.made, runScript);
   return one;
 }
+const bestOf = (all) => all.filter((one) => !one.against.length).sort(isBetter)[0];
 async function judgeAll(records, runScript, first, limits) {
   const { others, plain } = first;
   const all = [];
-  const length = stepsOf(records).length;
   const places = [first, ...others.map((d) => ({ ...d, plain }))].slice(0, MOST);
   for (const [n, dispatch] of places.entries()) {
     const one = { ...(await judge(records, dispatch, runScript, { limits })), number: n + 1 };
     all.push(one);
     // What picks code inside of a program that is understood is a part of it.
-    // Another place needs as much as this one.
-    if (isEnough(one) || one.isTooMuch || length * all.length > MOST_READ) break;
+    if (isEnough(one) || wasStopped()) break;
+    // Each of a long trace takes a large part of the memory, so only the best one so far is kept.
+    const best = bestOf(all);
+    for (const other of all) if (other !== best) for (const name of LARGE) delete other[name];
   }
   return all;
 }
 // No number from memory picks code, or no program of such a place was seen to give the recorded result. A call that
 // looks like a dispatcher by what it does is only a guess, so its program has to give that result.
-async function byItsCalls(records, runScript, number) {
-  if (stepsOf(records).length > LARGEST) return null;
+async function byItsCalls(records, runScript, number, limits) {
   for (const place of doingLikeOne(records)) {
     const dispatch = dispatchFrom(place, records);
     if (!dispatch) continue;
-    const one = await judge(records, dispatch, runScript);
+    const one = await judge(records, dispatch, runScript, { limits });
     if (!one.against.length && one.tried?.verdict === 'same') return { ...one, number };
   }
   return null;
@@ -197,7 +210,8 @@ async function byItsCalls(records, runScript, number) {
  *             mistake would look like this too
  *   assumed   the same, but it rests on something that nothing proves: that it was so each time. Another input can show
  *             that it is not. `assumed` says what it is
- *   open      that could not be tried, `why` says what for
+ *   open      that could not be tried, `why` says what for. Or it could, but most of what the script did happened
+ *             elsewhere, and too few other inputs say anything about it
  *   wrong     something speaks against it, and a person opened it all the same
  *   none      something speaks against every place
  * `compared` is what was held against the recording: `returned`, what the call gave, or `left`, what the script read
@@ -231,6 +245,9 @@ export function readingOf({ chosen, others }) {
   const more = { trial: countsOf(chosen.trial) };
   if (trial.differs)
     return { ...says('differs', [trial.why, tried.why, ...doubts]), ...more, ...assumed, differs: trial.differs };
+  // The right result of a small part says little about the script. Enough other inputs that agree say more.
+  if (elsewhereText(chosen.work) && !chosen.trial?.isEnough)
+    return { ...says('open', [...doubts, tried.why, trial.why]), ...more, ...assumed };
   if (rests.length) return { ...says('assumed', [RESTS, tried.why, trial.why, ...doubts]), ...more, ...assumed };
   if (takesNothing) return says('fixed', [SAME_EACH_TIME, tried.why, ...doubts]);
   const state = chosen.trial?.isEnough ? 'checked' : 'fits';

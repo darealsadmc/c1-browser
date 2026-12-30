@@ -8,12 +8,12 @@
 import { evaluate, UNKNOWN } from './formula.js';
 import { GivenValues } from './given-values.js';
 import { interpreterAmong, Selections } from './lift.js';
+import { begins, untilLimit } from './limit.js';
 import { isStandard } from './standard.js';
 import { BY_NAME, PAGE, pageOf } from './trial-page.js';
 import { tracedName } from './scope-copies.js';
 import { isCode, isFixed, isSame, OTHER, Ref, Shadow, stepsOf } from './shadow.js';
 
-const MOST_BEFORE = 2_000_000; // Steps before the VM begins that are followed
 const MOST_NAMED = 8; // Entries that nobody can change, of all that there are
 const MOST_FRAMES = 6; // Functions that are looked at
 const LITERAL = /^Create(Empty)?(Array|Object)Literal$/;
@@ -43,8 +43,16 @@ const pathKey = (path) => JSON.stringify(path.map(String));
  * `made` is what decompile() gives for the first run, `names` the objects that its script builds, see src/peel.js.
  */
 export function entryOf(records, lifted, made, names) {
+  let found;
+  begins('trial, what ran before the VM');
+  const why = untilLimit(
+    () => 'what ran before the VM began',
+    () => (found = entryIn(records, lifted, made, names)),
+  );
+  return found ?? { why };
+}
+function entryIn(records, lifted, made, names) {
   const [run] = lifted.runs;
-  if (run.from > MOST_BEFORE) return { why: `more than ${MOST_BEFORE} steps ran before the VM began` };
   const { stack, loop } = stackAt(records, lifted, run);
   if (!stack.some(isFunction)) return { why: 'the VM did not begin in a function that was called with anything' };
   const until = new Map(stack.map(({ code, last }) => [code.number, last?.offset]));
