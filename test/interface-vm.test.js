@@ -52,6 +52,20 @@ test('a step shows its instruction, what was held and what changed', { skip, tim
   assert.match(detail, /Value\s+7/);
   assert.match(detail, /Written by\s+step 5/);
   assert.match(detail, /Constants of the program/);
+  // The 4 and the 3 stand below their sum: one goes on at its depth, the other one is a branch.
+  const madeBy = `[...document.querySelectorAll('#detail h3')].find((h) => h.textContent.startsWith('Made by')).nextElementSibling`;
+  const tree = await c1(
+    `[...${madeBy}.children].map((r) => [r.dataset.depth ?? '0', r.querySelector('button').textContent].join(' '))`,
+  );
+  assert.equal(tree[0], '0 @5');
+  assert.ok(
+    tree.some((r) => r.startsWith('1 ')),
+    tree.join(),
+  );
+  assert.ok(
+    tree.slice(1).some((r) => r.startsWith('0 ')),
+    tree.join(),
+  );
 
   await c1(part('Program'));
   await until('the code', () => c1(rows('vm-code')), (r) => r.some((x) => /while|do \{/.test(x))); // prettier-ignore
