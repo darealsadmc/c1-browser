@@ -14,6 +14,14 @@ export function networkRecorder({ store, instance, cdp, places, targetOf, track,
   const keyOf = (s, id) => live.get(`${s}:${id}`)?.hops.length ? `${s}:${id}` : asked.get(id) ?? `${s}:${id}`;
   const entry = key => { let r = live.get(key); if (!r) live.set(key, r = { hops: [], heads: new RequestHeads(), written: [] }); return r; };
   const placeOf = where => J(places.of({}, where));
+  // When it was asked for, when its answer began and when all of it was there, only to be compared with others of the
+  // same session: a replay gives the answers in this order. `null` for what no replay is asked for: a blob, a copy in
+  // the memory of the page, and what a service worker answered.
+  const cameWhole = (r, began) => {
+    if (!r?.hops.length || !began) return;
+    const moments = J(r.isOwn ? null : [r.asked, began, performance.now()]);
+    store.update('requests', r.hops.at(-1), { moments });
+  };
   // Headers that came can also change what belongs to the requests before.
   function writeHeads(r) {
     for (const [n, { sent, got }] of r.heads.all().entries()) {
@@ -53,7 +61,13 @@ export function networkRecorder({ store, instance, cdp, places, targetOf, track,
   const on = {
     'Network.requestWillBeSent': (p, s) => {
       const key = `${s}:${p.requestId}`, r = entry(key), q = p.request;
-      if (p.redirectResponse) finishHead(r, p.redirectResponse, p.redirectHasExtraInfo);
+      if (p.redirectResponse) {
+        finishHead(r, p.redirectResponse, p.redirectHasExtraInfo);
+        cameWhole(r, performance.now());
+      }
+      r.asked = performance.now();
+      const isOfNetwork = /^https?:/.test(q.url);
+      r.isOwn = !isOfNetwork;
       places.names({ headers: q.headers, initiator: p.initiator });
       const place = placeOf({ frame: p.frameId, session: s, urls: [q.url, p.documentURL] });
       const id = store.insert('requests', { instance, place, target: targetOf(s), url: q.url + (q.urlFragment ?? ''), method: q.method, type: p.type, initiator: J(p.initiator) });
@@ -64,7 +78,7 @@ export function networkRecorder({ store, instance, cdp, places, targetOf, track,
       // The browser's own question before a cross-site request. Its answer is only headers.
       r.headersOnly = p.initiator.type === 'preflight' || q.method === 'HEAD';
       // Worker blob: loads never report completion on the page session; their source is saved as a script instead.
-      if (/^https?:/.test(q.url)) inflight.add(key);
+      if (isOfNetwork) inflight.add(key);
       if (q.hasPostData) {
         const parts = q.postDataEntries;
         if (parts?.length && parts.every(e => e.bytes)) store.update('requests', id, { req_body: store.put(Buffer.concat(parts.map(e => Buffer.from(e.bytes, 'base64')))) });
@@ -75,7 +89,14 @@ export function networkRecorder({ store, instance, cdp, places, targetOf, track,
     // ExtraInfo carries the real wire headers (cookies included) and may arrive before or after the main event.
     'Network.requestWillBeSentExtraInfo': (p, s) => extraInfo(p, s, heads => heads.addSent(p.headers)),
     'Network.responseReceivedExtraInfo': (p, s) => extraInfo(p, s, heads => heads.addGot(p.headers, p.statusCode)),
-    'Network.responseReceived': (p, s) => { const r = live.get(keyOf(s, p.requestId)); if (r?.hops.length) finishHead(r, p.response, p.hasExtraInfo); },
+    'Network.responseReceived': (p, s) => {
+      const r = live.get(keyOf(s, p.requestId));
+      if (!r?.hops.length) return;
+      r.began = performance.now();
+      r.isOwn ||= p.response.fromServiceWorker;
+      finishHead(r, p.response, p.hasExtraInfo);
+    },
+    'Network.requestServedFromCache': (p, s) => { entry(keyOf(s, p.requestId)).isOwn = true; },
     'Network.dataReceived': (p, s) => {
       const r = live.get(keyOf(s, p.requestId));
       if (r) r.came ||= p.dataLength + p.encodedDataLength > 0;
@@ -83,6 +104,7 @@ export function networkRecorder({ store, instance, cdp, places, targetOf, track,
     'Network.loadingFinished': (p, s) => {
       const key = keyOf(s, p.requestId), r = live.get(key), id = r?.hops.at(-1);
       inflight.delete(key);
+      cameWhole(r, r?.began);
       const body = known(p.requestId);
       if (id && body && !r.headersOnly) store.update('requests', id, { resp_body: body });
       else if (id && !r.headersOnly && !recorded(p.requestId)) track('response-body', readBody(p.requestId, s, id, r));

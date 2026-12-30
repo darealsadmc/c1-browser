@@ -229,6 +229,7 @@ next, `core/c1/turn_order.cc`, and only in a replay; all others ask it.
 | the parser | it stops behind the recorded tag and goes on in its turn | `HTMLDocumentParser` |
 | events from a queue (media and others), `load` and `error` of images | yes, when code listens | `EventQueue`, `ImageLoader` |
 | when an answer of the network ended | recorded, not held | `ResourceLoadObserver` |
+| answers of the network among each other | yes, each until those before it are there | `src/answer-order.js` |
 | module scripts, scripts without an address, answers given to `fetch` and XMLHttpRequest, all other events, promises, idle callbacks | no | |
 
 - The order is there before the first code of a page runs, and not only with the first answer that it asks for (issue 114).
@@ -253,6 +254,12 @@ next, `core/c1/turn_order.cc`, and only in a replay; all others ask it.
   says so: which turn it waited for and what went first instead. These are per thread; a page with frames of other sites has several.
 - Between threads nothing else is needed: a message cannot come before it was sent.
 
+Which of two answers comes first is decided outside of the engine: `Fetch.requestPaused` holds every request, and `src/answer-order.js` answers
+it when all that had ended before it have ended. The moments are kept with each request (`moments`: asked, begun, ended). What was asked for
+after an answer had begun is not waited for, since it can come from that answer, as the scripts of a page do. When nothing moved for a second
+(five while an answer is on its way) and the page is free, the missing ones are passed over and the gap `replay-order` counts them. After five
+times in a row nothing is held. Sessions saved before have no moments and are answered at once.
+
 Why it has to be held. Each of these is decided by real time, which no tape gives back:
 
 - The HTML parser gives the thread back when it has worked for 10 ms (`GetDefaultTimedBudget` in `html_document_parser.cc`). Whether a redraw or an
@@ -266,6 +273,8 @@ Known limits:
 
 - A script is held by the address it was asked for. After a redirect, or with a `sourceURL` in it, the recording has another name, and it is
   not held. `c1 replay` still names the first turn that came in another order.
+- An answer is given whole. A page that reads the first bytes of a long one, or only waits for its head, gets them where the end was.
+- Between an answer and a timer or a message nothing decides yet but the engine: see the table.
 - An older recording does not say where the parser stopped or when an answer ended. It is replayed with the rest.
 - All answers go through one debugging connection as base64. A small script that was asked for together with 20 answers of 1 MB ran after
   780 ms in the recording and after 1,350 to 1,440 ms in three replays, with 92 to 173 redraws before it and not none
