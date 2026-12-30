@@ -387,6 +387,7 @@ export class Shadow {
   // Place -> { node, epoch, at }, without `node` when it is only known what was there: { v, epoch }. `at`: the step.
   #cells = new Map();
   #spoiled = new Map(); // Number of an object -> the step in which V8 wrote into it, and nobody knows what
+  #rewritten = new Map(); // The same for a function of the language: the values are known, but not where they are from
   #sweepAt = MOST_CELLS;
   #aside = []; // Stretches that go on later: { epoch, keep }
   #lengths = new Map(); // Of arrays, by their number
@@ -820,7 +821,9 @@ export class Shadow {
   }
   #heldNow(id, key) {
     const held = this.#cells.get(`${id}.${key}`);
-    return held && this.#spoiled.size && held.at <= this.#spoiled.get(id) ? undefined : held;
+    if (!held || (this.#spoiled.size && held.at <= this.#spoiled.get(id))) return undefined;
+    const isOver = held.node && this.#rewritten.size && held.at < this.#rewritten.get(id);
+    return isOver ? { v: held.node.v, epoch: -1, at: held.at, isOver } : held;
   }
   /** The value that a place of an object holds now: { v }, or undefined if nobody saw one. */
   heldAt(id, key) {
@@ -972,7 +975,8 @@ export class Shadow {
     let node = this.#eyes.isShared?.(object.v) ? undefined : held?.node;
     // How long a list is follows from what is put into it, and `arguments` has its length from the beginning.
     const isLength = key.v === 'length' && (object.v.what === 'Array' || !node);
-    if (cell && !isLength && !(node && isSame(node.v, v))) this.#eyes.surprise?.(object, key, v, !node);
+    if (cell && !isLength && !(node && isSame(node.v, v)))
+      this.#eyes.surprise?.(object, key, v, !node && !held?.isOver);
     // Nobody wrote it, so what the browser says there is asked for again.
     if (node?.op === 'cell' && node.cell === cell && !node.from && primitive(v) && this.#eyes.isAsked?.(object.v))
       node = undefined;
@@ -1699,7 +1703,8 @@ export class Shadow {
       // What it holds now depends on how much was in the list, also if the script made it out of constants.
       if (isSpread && native && !node.pure && receiver.v instanceof Ref) this.#worked.add(receiver.v.id);
       this.#eyes.call?.(node, f);
-      if (native && !lookedUp && !isSpread && name === 'splice') this.#cutOff(receiver, args, was);
+      const isCut = native && !lookedUp && !isSpread && name === 'splice' && this.#cutOff(receiver, args, was);
+      if (native && !isCut) for (const id of writtenBy(name, receiver, args)) this.#rewritten.set(id, this.steps);
       return node;
     };
     f.failed = () => called(OTHER);
@@ -1862,15 +1867,16 @@ export class Shadow {
       this.#lengths.set(id, before - Number(v.about) + Math.max(args.length - 2, 0));
   }
   // `list.splice(list.length - n, n)` takes the end off a list, as n times pop() does. How long it is then is made of
-  // how long it was.
+  // how long it was. True if it is one.
   #cutOff(list, args, was) {
     const n = countOfEnd(
       args,
       (a) => a.op === 'cell' && a.args[0].v === list.v && a.args[1].v === 'length' && a.v === was,
     );
-    if (!n || !(n.v >= 0 && n.v <= was) || was - n.v !== this.lengthOf(list.v)) return;
+    if (!n || !(n.v >= 0 && n.v <= was) || was - n.v !== this.lengthOf(list.v)) return false;
     const before = this.#load(list, LENGTH, was);
     this.#store(list, LENGTH, { op: '-', args: [before, n], v: was - n.v });
+    return true;
   }
   /** What lies in a list now, as far as apply() passes it on. */
   entriesOf(list) {
@@ -1914,6 +1920,18 @@ function after(list, number) {
     else low = middle + 1;
   }
   return low;
+}
+// The objects that a function of the language can write into. The trace does not show what it wrote, and the same value
+// from another source looks as if nothing had happened.
+const WRITES = /^(copyWithin|fill|reverse|set|shift|sort|splice|unshift)$/;
+const WRITES_FIRST = /^(assign|defineProperty|defineProperties|getRandomValues|set)$/;
+function writtenBy(name, receiver, args) {
+  const isWriter = (node) => node?.v?.what === 'native' && WRITES.test(node.v.about);
+  const own = WRITES.test(name) ? [receiver] : [];
+  if (WRITES_FIRST.test(name)) own.push(args[0]);
+  if (/^(call|apply)$/.test(name) && isWriter(receiver)) own.push(args[0]);
+  if (name === 'apply' && isWriter(args[0])) own.push(args[1]); // Reflect.apply()
+  return own.flatMap((node) => (node?.v instanceof Ref ? [node.v.id] : []));
 }
 // Written in the code, or read from a list of constants by a number that is written in the code.
 export const isFixed = (node) => {
