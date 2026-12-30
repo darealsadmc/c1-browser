@@ -99,6 +99,9 @@ function asBlocks(b, helper, places) {
     const early = [];
     const keep = (f) => {
       if (!effects.some((e) => places.isStale(f, e))) return f;
+      // A variable got the same value in its turn, behind what a call in it needs, and holds it until the end.
+      const at = effects.findLastIndex((e) => e.to[0] === 'var' && same(e.f, f));
+      if (at >= 0 && !effects.some((e, n) => n > at && same(e.to, effects[at].to))) return effects[at].to;
       const known = early.find((s) => same(s.f, f));
       if (known) return known.to;
       early.push({ to: helper(), f });
