@@ -1,4 +1,4 @@
-// The version after this one keeps small messages in the database and not in files. This one can read them.
+// Small messages are kept in the database. Earlier versions gave each a file, and what they saved is read as before.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -18,20 +18,21 @@ function chat(...texts) {
   return site.end();
 }
 
-// What the next version does with the messages of a session: those of up to 4 KB get a row and no file.
-function intoDatabase(store, id) {
+// The messages of a session as an earlier version kept them.
+function intoFiles(store, id) {
   const hashes = store.all('SELECT DISTINCT body FROM frames WHERE instance=?', id).map((row) => row.body);
-  const small = hashes.map((hash) => [hash, store.get(hash)]).filter(([, bytes]) => bytes.length <= 4096);
-  for (const [hash, bytes] of small) {
-    store.db.prepare('INSERT OR IGNORE INTO main.small_bodies(hash, bytes) VALUES(?,?)').run(hash, bytes);
-    fs.rmSync(path.join(store.dir, 'blobs', hash.slice(0, 2), hash), { force: true });
+  const isSmall = store.db.prepare('SELECT 1 FROM main.small_bodies WHERE hash=?');
+  const small = hashes.filter((hash) => isSmall.get(hash));
+  for (const hash of small) {
+    store.put(store.get(hash));
+    store.db.prepare('DELETE FROM main.small_bodies WHERE hash=?').run(hash);
   }
   return small.length;
 }
 
 const bodiesOf = (store, id) => store.all('SELECT body FROM frames WHERE instance=? ORDER BY id', id).map((row) => row.body); // prettier-ignore
 
-test('small messages in the database are read, found and compared like those in files', async (t) => {
+test('small messages in files are read, found and compared like those in the database', async (t) => {
   const { file, save, store, call } = desk(t);
   const id = save(file('a.c1rec', chat('{"width":1920}', 'second', LONG, '')));
   const other = save(file('b.c1rec', chat('{"width":800}', 'second', LONG, '')));
@@ -48,26 +49,30 @@ test('small messages in the database are read, found and compared like those in 
   assert.ok(before[2].some((hit) => hit.in === 'ws:sent'));
   assert.match(JSON.stringify(before[4].fields), /width/);
 
-  assert.equal(intoDatabase(store, id), 3);
+  assert.equal(intoFiles(store, id), 3);
   assert.deepEqual(await ask(), before);
 });
 
-test('a small message of a hidden site is refused in the database too', async (t) => {
+test('a small message of a hidden site is refused, in the database and in a file', async (t) => {
   const { dir, file, save, store, call } = desk(t, { typed: true, mask: true });
   const id = save(file('a.c1rec', chat('planted')));
   store.db.prepare('UPDATE main.frames SET place=?').run('["hidden.example"]');
   const [hash] = bodiesOf(store, id);
-  assert.equal(intoDatabase(store, id), 1);
   const hide = (site) => {
     fs.mkdirSync(path.join(dir, 'data/profile'), { recursive: true });
     const rights = { level: 'read', sites: [], hidden: [site], redact: false };
     fs.writeFileSync(path.join(dir, 'data/profile/C1 agents.json'), JSON.stringify(rights));
   };
-  hide('other.example');
-  assert.match(JSON.stringify(await call('body', { hash })), /planted/);
-  hide('hidden.example');
-  await assert.rejects(call('body', { hash }), /hidden from agents/);
-  assert.deepEqual(store.askedBy(() => ['hidden.example'], () => store.search('planted')), []); // prettier-ignore
+  const isRefused = async () => {
+    hide('other.example');
+    assert.match(JSON.stringify(await call('body', { hash })), /planted/);
+    hide('hidden.example');
+    await assert.rejects(call('body', { hash }), /hidden from agents/);
+    assert.deepEqual(store.askedBy(() => ['hidden.example'], () => store.search('planted')), []); // prettier-ignore
+  };
+  await isRefused();
+  assert.equal(intoFiles(store, id), 1);
+  await isRefused();
 });
 
 test('a body that nobody saved is still an error', (t) => {

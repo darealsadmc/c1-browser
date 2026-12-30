@@ -48,6 +48,9 @@ function patiently(run) {
   }
 }
 
+const SMALL = 4096; // Bytes of a message that is kept in the database
+const AT_ONCE = 500; // Messages in one transaction, so that nobody else waits long
+const digestOf = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const sizeOf = (file) => fs.statSync(file, { throwIfNoEntry: false })?.size;
 // A file with the name is always complete: when the disk is full, only one with another name is cut.
 function writeWhole(file, bytes) {
@@ -126,9 +129,34 @@ export class Store {
   #file(hash) { return path.join(this.dir, 'blobs', hash.slice(0, 2), hash); }
   put(body) {
     const bytes = typeof body === 'string' ? Buffer.from(body) : body;
-    const hash = createHash('sha256').update(bytes).digest('hex'), file = this.#file(hash);
+    const hash = digestOf(bytes), file = this.#file(hash);
     if (sizeOf(file) !== bytes.byteLength) writeWhole(file, bytes);
     return hash;
+  }
+  /** Rows of `frames`, each with `bytes`. A session can have 100,000 messages, so small ones get no file of their own. */
+  putFrames(frames) {
+    const rows = frames.map(({ bytes, ...row }) => {
+      const isSmall = bytes.length <= SMALL;
+      return { row: { ...row, body: isSmall ? digestOf(bytes) : this.put(bytes) }, small: isSmall && bytes };
+    });
+    const keep = this.db.prepare('INSERT OR IGNORE INTO main.small_bodies(hash, bytes) VALUES(?,?)');
+    for (let from = 0; from < rows.length; from += AT_ONCE)
+      this.#together(() => {
+        for (const { row, small } of rows.slice(from, from + AT_ONCE)) {
+          if (small) keep.run(row.body, small);
+          this.insert('frames', row);
+        }
+      });
+  }
+  #together(run) {
+    patiently(() => this.db.exec('BEGIN IMMEDIATE'));
+    try {
+      run();
+      this.db.exec('COMMIT');
+    } catch (e) {
+      this.db.exec('ROLLBACK');
+      throw e;
+    }
   }
   #lastScript = {};
   // The text of a script and where it begins in its file. Asked for again and again, so the last one is kept.
@@ -145,7 +173,6 @@ export class Store {
     try {
       return fs.readFileSync(this.#file(hash));
     } catch (e) {
-      // This version writes a file for each. The next one keeps small messages in the database.
       const small = this.db.prepare('SELECT bytes FROM main.small_bodies WHERE hash=?').get(hash);
       if (e.code !== 'ENOENT' || !small) throw e;
       return Buffer.from(small.bytes);
