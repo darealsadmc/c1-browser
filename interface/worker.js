@@ -69,7 +69,7 @@ function tell({ state, items, more }) {
   pages = text;
   const { read, behind } = reader;
   const { stepBytes } = session;
-  const news = [read, behind, stepBytes, state.recording, state.temporary, state.front, state.rules, JSON.stringify([state.agents, state.claude, state.replay])].join(' ');
+  const news = [read, behind, stepBytes, state.recording, state.temporary, state.front, state.rules, JSON.stringify([state.agents, state.claude, state.replay, state.settings, state.automatic, state.parts[0]?.number])].join(' ');
   if (news !== told) postMessage({ state: { ...state, read, behind, stepBytes, problems: session.problems.slice(0, 50) } });
   told = news;
 }

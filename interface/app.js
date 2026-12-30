@@ -34,6 +34,7 @@ import { Palette } from './palette.js';
 import { parseRules } from './rules.js';
 import { apis, block, breakpoints, network, overview, scripts, trace } from './views.js';
 import { blindBlock } from './blind-view.js';
+import { notTaken, settingsView } from './settings-view.js';
 import { forgetEvents, knowEvents } from './event-groups.js';
 import { Stock } from './stock.js';
 import { timeline } from './timeline-view.js';
@@ -177,6 +178,18 @@ const app = {
     }
     draw();
   },
+  // What is recorded, and how long it is kept. Only what is named changes.
+  async setSettings(more) {
+    try {
+      const { settings } = await request(`settings/${encodeURIComponent(JSON.stringify(more))}`);
+      if (status) status.settings = settings;
+      app.unset = '';
+    } catch {
+      app.unset = notTaken;
+    }
+    draw();
+  },
+  unset: '', // Why the last of them was not taken
   rights: () => ({ level: 'read', sites: [], hidden: [], ...status?.agents, connected: undefined, levels: undefined }),
   // check, on or off. The browser says in its state how it went.
   async connect(what) {
@@ -780,15 +793,20 @@ function drawState() {
     return;
   }
   if (!status) return;
-  $('keep').hidden = !status.temporary;
+  $('keep').hidden = !status.temporary && !status.automatic;
   if (!status.recording) {
     $('state').textContent = 'recorder off';
     return;
   }
   const behind = status.behind > 1e6 ? `  ${bytes(status.behind)} unread` : '';
   const lost = status.problems.length ? `  ${plural(status.problems.length, 'gap')}` : '';
-  $('state').textContent = `rec ${bytes(status.read)}${behind}${lost}  ${status.temporary ? 'temporary' : 'kept'}`;
-  $('state').title = status.problems.join('\n');
+  // Parts are numbered from 1, and only the oldest ones are ever removed.
+  const [{ number: first } = { number: 1 }] = status.parts;
+  const gone = first > 1 ? '  beginning removed' : '';
+  const isKept = status.temporary ? 'temporary' : status.automatic ? 'kept with each session' : 'kept';
+  $('state').textContent = `rec ${bytes(status.read)}${behind}${lost}${gone}  ${isKept}`;
+  const removed = gone && `The first ${plural(first - 1, 'file')} went to make room`;
+  $('state').title = [removed, ...status.problems].filter(Boolean).join('\n');
   // The page then shows the last ordinary site, so it has to say that this is not the one in front.
   if (status.front === 'private') $('state').textContent = 'private tab: not recorded; showing the last recorded page';
 }
@@ -1001,6 +1019,7 @@ function drawView() {
     const choose = el('button', { class: 'plain', type: 'button', onclick: chooseFiles }, 'Choose files');
     show(
       el('div', { class: 'toolbar' }, el('span', { class: 'cut soft' }, '.c1rec files: choose or drop all parts of one session'), choose),
+      ...(status?.settings ? [el('div', { class: 'blocks one', 'data-key': 'settings' }, ...settingsView(app, status.settings))] : []),
       kept.list ? keptTable(app, kept.list, name => kept.sites.get(name)) : message('Kept recordings', 'In "C1 recordings" in the profile folder. This browser cannot list them.'),
     );
     return;
@@ -1365,7 +1384,7 @@ $('naved').onclick = () => showNavigator(!layout.isOpen('nav'));
 $('head').onclick = () => app.set({ head: null });
 $('keep').onclick = async () => {
   await request('keep');
-  status.temporary = false;
+  status.temporary = status.automatic = false;
   drawState();
 };
 // A source map belongs to a script of what is shown, a recording is shown in its place.

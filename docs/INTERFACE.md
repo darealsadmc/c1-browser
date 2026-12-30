@@ -294,6 +294,13 @@ brave.exe --c1-interface=FOLDER                                               an
 A session is at most 1 GB and is removed when the browser closes. After a crash it is removed at the next start. "Keep recording" moves it to
 `C1 recordings` in the profile folder instead. `--c1-no-record` turns recording off.
 
+From build 53 on the Recordings view has the settings of the recorder (`interface/settings-view.js`; what each means is in
+[RECORDING.md](RECORDING.md), "Settings"): private windows, the size of a session, keeping each session with a limit for all, and every call
+of listed sites or of all. Each change goes to the browser alone and at once (`settings/<JSON>`); the head says when something waits for the
+next start, and what the browser rejects stands below in red and changes nothing. Without `settings` in the state they are not shown.
+The last line says `beginning removed` when the first files of a session went to make room, and `kept with each session` when the setting
+keeps it. "Keep recording" then still makes it one that no limit removes.
+
 The Recordings view lists kept recordings with their date, first sites and size, and one press opens one in the same views. For that the
 browser has to answer two more questions, which the engine does not do yet; until then the page says so and only opens files:
 

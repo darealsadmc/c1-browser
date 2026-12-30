@@ -38,23 +38,43 @@ const TYPES = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascrip
 // Under the name a recording would have in the folder of kept ones.
 const nameOf = file => fs.statSync(file).mtime.toISOString().replace(/[-:Z]/g, '').replace(/[T.]/g, '-');
 
+// What engine/brave/browser/c1/settings.cc takes: undefined when something in it is not valid.
+const USUAL = { private: false, session_mb: 1024, keep: false, kept_mb: 10240, every_call: [] };
+export const SETTINGS = { ...USUAL, restart: false };
+const isSize = n => Number.isInteger(n) && n >= 128 && n <= 1048576;
+const isSwitch = x => typeof x === 'boolean';
+const isSites = x => isSwitch(x) || (Array.isArray(x) && x.every(s => /^[^/\\@?#*%\s]+$/.test(s)));
+const FITS = { private: isSwitch, keep: isSwitch, session_mb: isSize, kept_mb: isSize, every_call: isSites };
+function changed(settings, atStart, text) {
+  const more = JSON.parse(text);
+  if (!Object.entries(more).every(([name, value]) => FITS[name]?.(value) ?? true)) return undefined;
+  const next = { ...settings, ...more, restart: false };
+  return { ...next, restart: JSON.stringify(next) !== JSON.stringify(atStart) };
+}
+
 // The recording is shown as the live session; it and the others are also listed as kept ones. `names` is what the
-// tools left in `C1 names.json`, `added` in the answer the lines the page wrote for `C1 names.jsonl`.
-export function serveInterface(recording, others = [], names = {}) {
+// tools left in `C1 names.json`, `added` in the answer the lines the page wrote for `C1 names.jsonl`. `more` goes into
+// the state; without `settings` it is that of a browser before build 53.
+export function serveInterface(recording, others = [], names = {}, more = {}) {
   const files = interfaceFiles();
   const kept = new Map([recording, ...others].map(file => [nameOf(file), file]));
+  const state = { recording: true, temporary: true, parts: [{ number: 1, size: 0 }], ...more };
   let rules = '{}';
   let agents = { level: 'read', sites: [], hidden: [] };
   let claude;
   const added = [];
   const server = http.createServer((q, r) => {
     const name = q.url.slice(1).split('?')[0] || 'index.html';
-    if (name === 'state' || name === 'keep' || /^(rules|agents|connect)\//.test(name) || name.startsWith('names/%7B')) {
+    const settings = name.startsWith('settings/') && state.settings && changed(state.settings, more.settings, decodeURIComponent(name.slice(9)));
+    if (settings) state.settings = settings;
+    if (name === 'state' || name === 'keep' || settings || /^(rules|agents|connect)\//.test(name) || name.startsWith('names/%7B')) {
+      if (name === 'keep') state.temporary = state.automatic = false;
       if (name.startsWith('names/')) added.push(`${JSON.stringify({ ...JSON.parse(decodeURIComponent(name.slice(6))), person: true })}\n`);
       if (name.startsWith('agents/')) agents = JSON.parse(decodeURIComponent(name.slice(7)));
       if (name.startsWith('connect/')) claude = { doing: false, ok: name === 'connect/on', text: name === 'connect/on' ? 'Connected to Claude Code.' : 'Not connected to a Claude app.' };
       if (name.startsWith('rules/')) rules = decodeURIComponent(name.slice(6));
-      r.end(JSON.stringify({ recording: true, temporary: true, claude, rules, agents: { ...agents, connected: Number(agents.level === 'act') }, parts: [{ number: 1, size: fs.statSync(recording).size }] }));
+      const parts = state.parts.map(({ number }) => ({ number, size: fs.statSync(recording).size }));
+      r.end(JSON.stringify({ ...state, claude, rules, agents: { ...agents, connected: Number(agents.level === 'act') }, parts }));
     } else if (name === 'names') r.end(JSON.stringify(names));
     else if (name === 'names/new') r.end(added.join(''));
     else if (name.startsWith('data/')) {
