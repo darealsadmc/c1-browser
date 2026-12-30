@@ -41,7 +41,6 @@ const readingFor = async (script) => {
   return { choice, ...readingOf(choice), code: lifted && decompile(lifted, explained).code };
 };
 
-const TODO = new Set(['a Map']); // #441
 const FORMS = {
   'a list of what was seen': [
     'const D = [], seen = [];',
@@ -55,11 +54,15 @@ const FORMS = {
   'an object and ??=': ['const D = {};', 'return D[i] ??= C[i] ^ key(i);'],
   'a list and in': ['const D = [];', 'if (!(i in D)) D[i] = C[i] ^ key(i); return D[i];'],
   'a Map': ['const D = new Map();', 'if (!D.has(i)) D.set(i, C[i] ^ key(i)); return D.get(i);'],
+  'a Map that is asked for undefined': [
+    'const D = new Map();',
+    'const v = D.get(i); if (v !== undefined) return v; const w = C[i] ^ key(i); D.set(i, w); return w;',
+  ],
   'a list turned round': ['const D = [];', 'const k = 40 - i; if (D[k] == null) D[k] = C[i] ^ key(i); return D[k];'],
   'decoded where it lies': ['const seen = [];', 'if (!seen[i]) { C[i] ^= key(i); seen[i] = true; } return C[i];'],
 };
 for (const [name, [setup, read]] of Object.entries(FORMS))
-  test(`a program that is remembered in ${name}`, { skip, todo: TODO.has(name) }, async () => {
+  test(`a program that is remembered in ${name}`, { skip }, async () => {
     const { state, why, code } = await readingFor(vm(setup, read));
     assert.equal(state, 'checked', why.join('; '));
     // Nothing of how the program is read stays in it.

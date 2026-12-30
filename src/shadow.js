@@ -454,6 +454,7 @@ export class Shadow {
   next = 0; // Where run() goes on, if it stopped before the end
   #gone = 0; // Functions that end in the next record and were left out
   lists = new Set(); // Arrays of constants, by number
+  #maps = new Set(); // Those that a script made empty, by number
   // For VMs: all ways to read a letter of a text become one, since a program can be kept in one, and every read says
   // how its own address was found.
   precise = false;
@@ -1628,6 +1629,7 @@ export class Shadow {
       if (made.built && isSame(made.built.v, v)) return made.built;
       if (!native) return this.#madeOf(v, `new ${callee.v instanceof Ref ? callee.v.about : ''}`);
       if (v instanceof Ref && COLLECTIONS.has(callee.v.about)) v.collection = callee.v.about;
+      if (callee.v.about === 'Map' && !args.length) this.#maps.add(v.id);
       if (args[0]?.v instanceof Ref && !isSpread) this.#eyes.view?.(v, args[0].v, args[1]?.v, callee.v.about);
       if (callee.v.about === 'RegExp' && !isSpread) this.#learn(v, patternOf(args[0]?.v, args[1]?.v));
       this.#workedOut(v, args, newest);
@@ -2137,6 +2139,10 @@ export class Shadow {
         if (native && this.#patterns.size) this.#loseIndex([receiver, ...args, ...this.entriesOf(args.at(-1))]);
         return nodeOf(v);
       }
+      if (native && !lookedUp && this.#maps.has(receiver.v?.id)) {
+        const entry = this.#ofMap(name, receiver, args, v);
+        if (entry) return entry;
+      }
       const list =
         !lookedUp && receiver.v instanceof Ref && this.#lengths.has(receiver.v.id) ? receiver.v.id : undefined;
       if (native && list !== undefined && name === 'push') return this.#push(receiver, args, v);
@@ -2175,6 +2181,16 @@ export class Shadow {
       }
       return nodeOf(v);
     };
+  }
+  // A Map with numbers as its keys that remembers what was decoded from the program, see src/remembered.js: the same as
+  // a list. Null for any other, whose calls stay calls.
+  #ofMap(name, map, [key, node], v) {
+    if (!(Number.isInteger(key?.v) && key.v >= 0) || !this.#eyes.isMemory?.(map.v)) return null;
+    if (name === 'get') return this.#load(map, key, v);
+    if (name === 'has') return { op: 'in', args: [key, map], v };
+    if (name !== 'set' || !node) return null;
+    this.#store(map, key, node);
+    return map;
   }
   // A number that a DataView reads out of a buffer, put together from its bytes. Only for a program: what the VM works
   // on can be written in ways that nobody sees here, so there it stays a call.

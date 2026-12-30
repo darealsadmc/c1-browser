@@ -373,6 +373,7 @@ function dispatchIn(records, { most = Infinity, which, plain, fetch, isKept, far
   const shadow = new Shadow(records, {
     ...selections.eyes(),
     isProgram: () => true, // Which one it is shows only at the end
+    isMemory: ({ id }) => !memories || memories.notes.has(id),
     write: (cell, node, object, key) => {
       if (!memories && !shadow.isInLiteral) finding.write(cell, object, key, node);
       if (!memories?.lists.has(object.v?.id)) changed.set(cell, ++time);
@@ -1801,6 +1802,7 @@ function cut(records, dispatch, about, most) {
   // Before a run begins nobody knows what its program is, so everything can be.
   shadowEyes.isProgram = (object) => !run || isProgram(object);
   shadowEyes.isInStep = () => !!step;
+  shadowEyes.isMemory = ({ id }) => !!memories?.notes.has(id);
   const views = new ViewsOfBytes();
   shadowEyes.view = (v, buffer, start, about) => views.made(v, buffer, start, about);
   shadowEyes.bufferOf = (view, buffer) => views.behind(view, buffer);
