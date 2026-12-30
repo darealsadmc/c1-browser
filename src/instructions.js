@@ -498,7 +498,7 @@ export function pointersOf(explained) {
 }
 
 // Fills the operands into the formulas of one instruction. `ways` are left that can be gone at this address.
-export function blockOf(n, { fixed, operands, functions, lists, tables, leave, outputs }) {
+export function blockOf(n, { fixed, operands, functions, lists, tables, leave, outputs, byteAt }) {
   if (n.unexplained) {
     return {
       id: n.id,
@@ -523,6 +523,17 @@ export function blockOf(n, { fixed, operands, functions, lists, tables, leave, o
         return p ? num([...n.pointers.get(p)][0]) : null;
       }),
     );
+  // What an interpreter does with the number of the next instruction before that one begins, `uses[c[p]]++`. It stands
+  // in the program, if only one address can come next.
+  const fillAhead = (w) => {
+    const to = w.next ? fill(w.next) : null;
+    if (!to || !isNum(to)) return fill;
+    const ahead = (g) => {
+      const v = g[0] === 'next' ? byteAt(to[1] + g[1]) : UNKNOWN;
+      return typeof v === 'number' ? num(v) : g;
+    };
+    return (f) => fill(change(f, ahead));
+  };
   // Where nothing ever threw, a call is just a call: an error there leaves the program, as it does in any function.
   const threw = (w) => w.conditions.some(([f]) => f[0] === 'threw');
   const caught = [...n.seen].some(threw);
@@ -561,12 +572,13 @@ export function blockOf(n, { fixed, operands, functions, lists, tables, leave, o
       return true;
     });
     const effects = [];
+    const fillAll = fillAhead(w);
     for (const e of w.effects) {
       if (operands.isKey(e)) continue;
       if (fixed.some((p) => same(p, placeOf(e)))) continue;
       if (functions && e.target && lists.has(str(e.target[0]))) continue;
-      const to = e.target ? ['cell', ...e.target.map(fill)] : ['var', e.place];
-      const f = fill(e.f);
+      const to = e.target ? ['cell', ...e.target.map(fillAll)] : ['var', e.place];
+      const f = fillAll(e.f);
       // Two operands that name the same place here: what was written last stays.
       const earlier = effects.findIndex((o) => same(o.to, to));
       if (earlier >= 0) effects.splice(earlier, 1);
@@ -580,7 +592,8 @@ export function blockOf(n, { fixed, operands, functions, lists, tables, leave, o
       effects,
       end: endOf(n, w, fill, functions, operands, outputs),
       way: w,
-      calls: w.calls.map((c) => callOf(fill(c.f), n.runs?.get(c.place))),
+      calls: w.calls.map((c) => callOf(fillAll(c.f), n.runs?.get(c.place))),
+      cuts: new Set([...w.calls.keys()].filter((k) => takesEnd(w.calls[k].f))),
       seen: n.seen.has(w),
     });
     // Ways that only differ in how they read the program are one.
@@ -589,10 +602,21 @@ export function blockOf(n, { fixed, operands, functions, lists, tables, leave, o
   }
   return { id: n.id, pc: n.pc, opcode: n.opcode, ways: [...ways.values()], count: n.count };
 }
+// Whether a call takes the end off a list: `list.splice(list.length - n, n)`. The formulas of its instruction speak of
+// the list as it was before, see #cutOff in src/shadow.js.
+function takesEnd([op, name, list, start, count, ...more]) {
+  if (op !== 'call' || name !== 'splice' || !start || more.length) return false;
+  const [kind, from, by] = start;
+  if (kind === 'num') return from < 0 && (!count || same(count, num(-from)));
+  if (kind === 'neg') return !!count && same(from, count);
+  if (!same(from, ['cell', list, num('length')])) return false;
+  if (kind === '-') return !count || same(by, count);
+  return kind === '+' && by[0] === 'num' && by[1] < 0 && (!count || same(count, num(-by[1])));
+}
 // Without the objects that an instruction makes and nobody uses, such as a function in a check of the interpreter. They
 // are nothing that it does.
 function withoutUnused(way) {
-  const { conditions, effects, end, calls } = way;
+  const { conditions, effects, end, calls, cuts } = way;
   const others = calls.filter(([op]) => op !== 'fresh');
   if (others.length === calls.length) return way;
   const formulas = [conditions.map(([f]) => f), effects.map(({ to, f }) => [to, f]), end, others];
@@ -610,6 +634,7 @@ function withoutUnused(way) {
     effects: effects.map((e) => ({ ...e, to: renumber(e.to), f: renumber(e.f), since: numberOf(e.since) })),
     end: inEnd(end),
     calls: calls.filter(isLeft).map(renumber),
+    cuts: new Set([...cuts].map(numberOf)),
   };
 }
 // All ['result', n] in there.

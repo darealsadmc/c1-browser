@@ -4,6 +4,7 @@
 // other inputs.
 import { change, evaluate, text as written, UNKNOWN, walk } from './formula.js';
 import { Operands } from './operands.js';
+import { dropPauses } from './pauses.js';
 import { Ref } from './shadow.js';
 
 const text = JSON.stringify;
@@ -183,6 +184,7 @@ export function explain(lifted) {
   }
   for (const step of lifted.steps) opcodes.get(step.kind).count++;
   const explained = [...opcodes.values()].filter((o) => o.explained);
+  if (lifted.dispatch.isPausing) dropPauses(opcodes, lifted.runs);
   dropGuards(opcodes);
   const all = [...opcodes.values()].flatMap((o) => [...o.blocks.values()].flat());
   const operands = new Operands(all, state.lasting, variedPlaces(lifted), lifted);
