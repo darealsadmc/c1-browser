@@ -345,7 +345,7 @@ ${inOneLine(`(() => {
   if (said.startsWith(TURNS))
     return { verdict: 'other', why: 'with the recorded input it does not come to an end', detail: said };
   if (said.startsWith(NEEDS) || (missing.length && !text.startsWith('stopped'))) return stopped(NOT_THERE, said);
-  if (text.startsWith('stopped')) return stopped('it came to a way that nobody recorded', said);
+  if (text.startsWith('stopped')) return { ...stopped('it came to a way that nobody recorded', said), isAstray: true };
   const isFailed = text.startsWith('threw');
   const detail = isFailed ? said : `${said}, but the script got ${expected.text}`;
   return (

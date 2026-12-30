@@ -22,6 +22,7 @@ import { writtenBy } from './trial-page.js';
 
 const MOST = 5; // Places that are tried
 const LARGE = ['lifted', 'explained', 'made']; // What a place holds for each step
+const LONG = 50_000; // Instructions of a VM, from which on the first place that fits well is taken
 const HALF = 0.5;
 const NEARLY = 0.9; // Of its steps, for one that is taken although its result could not be checked
 const OTHER_ANSWER =
@@ -137,9 +138,12 @@ async function asked(one, records, runScript, known) {
   return { ...one, verdict, explained };
 }
 
-const isEnough = ({ against, doubts, tried, work, explained, isPart, isAnswer: isIt }) => {
+const isEnough = ({ against, doubts, tried, work, lifted, explained, isPart, isAnswer: isIt }) => {
   if (against.length || isPart || (tried.verdict !== 'same' && doubts.length > 1)) return false;
   if (tried.verdict === 'same') return work >= HALF && isIt !== false; // Another place may give what the script gave
+  // A program that leaves the recorded way with the recorded input is not the right one, or not all of it. It is only
+  // taken if no other place is better. In a long trace each further one takes as long as the first.
+  if (tried.isAstray && lifted.steps.length < LONG) return false;
   const { steps, stepsExplained } = explained.score;
   return work >= HALF && stepsExplained >= steps * NEARLY;
 };
