@@ -2288,12 +2288,13 @@ export class Shadow {
     const was = this.lengthOf(list.v);
     const isLength = (a) => a.op === 'cell' && a.args[0].v === list.v && a.args[1].v === 'length' && a.v === was;
     const end = fromEnd(start, isLength);
-    const isKnown = count?.op === 'const' && Number.isInteger(count.v) && count.v >= 0;
-    if (!isKnown || !(end > 0) || end > Math.min(was, MOST_MOVED) || count.v > end) return null;
-    if (!put.length && count.v === end) return null;
+    if (!Number.isInteger(count?.v) || count.v < 0 || !(end > 0) || end > Math.min(was, MOST_MOVED) || count.v > end)
+      return null;
+    if (count.op === 'const' && !put.length && count.v === end) return null;
     const held = Array.from({ length: end }, (_, n) => this.heldAt(list.v.id, was - end + n));
     // What a function of the language wrote there is not known, see #rewritten.
     if (!(v instanceof Ref) || held.some((one) => !one || one.isOver)) return null;
+    if (count.op !== 'const') this.#eyes.takesAsMany?.(count);
     const before = this.#load(list, LENGTH, was);
     const at = (n) => plus(before, n - end);
     const all = held.map((one, n) => this.#load(list, at(n), one.v));

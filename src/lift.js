@@ -1832,8 +1832,12 @@ function cut(records, dispatch, about, most) {
   const asksFor = (node) => {
     if (!node) return;
     if (isOfProgram(node) || node.v instanceof Ref || Number.isNaN(node.v)) return;
+    stretch.conditions.push(isThat(node));
+  };
+  // That a value is the one of the recording.
+  const isThat = (node) => {
     const is = { op: '===', args: [node, { op: 'const', args: [], v: node.v }], v: true };
-    stretch.conditions.push({ node: is, outcome: true, key: `${place(running, bytecode)}#${node.v} ` });
+    return { node: is, outcome: true, key: `${place(running, bytecode)}#${node.v} ` };
   };
   const isOfProgram = (node) => {
     if (node.op === 'const') return true;
@@ -1892,6 +1896,10 @@ function cut(records, dispatch, about, most) {
   // Taking from an empty list leaves its length as it is. That is another way than taking what is there.
   shadowEyes.empty = (length) => {
     if (stretch && !away()) stretch.conditions.push({ node: length, outcome: false, key: 'empty' });
+  };
+  // How long a list is afterwards hangs on how many entries are taken: another number is another way.
+  shadowEyes.takesAsMany = (count) => {
+    if (stretch && !away()) stretch.conditions.push(isThat(count));
   };
   shadowEyes.isOwnList = (list) =>
     !!stretch && !away() && stretch.ends.isFixed(list, shadow.lengthOf(list), stretch.calls);

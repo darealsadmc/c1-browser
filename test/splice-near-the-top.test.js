@@ -44,13 +44,29 @@ for (const [name, handler] of Object.entries(FOLLOWED))
 // How many entries move depends on how much is in the list or on a value, and that is not followed.
 const LEFT = {
   'takes the lowest one': 'const y = s.splice(0, 1)[0]; s.push(y);',
-  'takes as many as a value says': 'const y = s.splice(s.length - 2, x & 1); s.push(y.length);',
   'begins where a value says': 'const y = s.splice(s.length - 1 - (x & 1), 1)[0]; s.push(y);',
 };
 for (const [name, handler] of Object.entries(LEFT))
   test(`nothing wrong is told where splice() ${name}`, { skip }, async () => {
     const { reading } = await read(handler);
-    // `differs` is only right to say as long as the program is wrong for a list of another length (#455).
-    const isKnown = name === 'takes as many as a value says' && reading.state === 'differs';
-    assert.ok(isKnown || /^(checked|open|none)$/.test(reading.state), reading.why.join('; '));
+    assert.ok(/^(checked|open|none)$/.test(reading.state), reading.why.join('; '));
+  });
+
+const COUNTED = {
+  'takes as many as a value says': 'const y = s.splice(s.length - 2, x & 1); s.push(y.length);',
+  'takes none or two': 'const y = s.splice(s.length - 2, (x & 1) * 2); s.push(y.length, 4);',
+  'takes and puts in': 's.splice(s.length - 1, x & 1, 7);',
+};
+for (const [name, handler] of Object.entries(COUNTED))
+  test(`splice() ${name}: another number is a way of its own`, { skip }, async () => {
+    const { reading, choice } = await read(handler);
+    assert.match(reading.state, /^(checked|assumed)$/, reading.why.join('; '));
+    const { code, params } = decompile(choice.chosen.lifted, choice.chosen.explained);
+    const vm = new Function('stopped', `return ${code}`)(() => 'another way');
+    const answers = [6, 0, -8, 100, 7, 1, -3].map((x) => {
+      const got = vm(...params.map(({ value }) => (value === 6 ? x : value)));
+      const right = (0, eval)(script(handler).replace(/\(6\)$/, `(${x})`));
+      return got === right ? 'right' : got;
+    });
+    assert.deepEqual(answers, [...Array(4).fill('right'), ...Array(3).fill('another way')], code);
   });
