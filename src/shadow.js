@@ -1126,7 +1126,8 @@ export class Shadow {
     if (variable) return this.#store(...variable, node);
     if (this.#paged.page && object.v?.id === this.#paged.page.v.id) this.#namesOfPage(key, node.v);
     this.#eyes.touch?.(object, key);
-    if (object.name === 'fresh' && key.op === 'const') (object.named ??= new Set()).add(key.v);
+    if (object.name === 'fresh' && key.op === 'const' && this.#eyes.isInStep?.())
+      (object.named ??= new Map()).set(key.v, this.#epoch);
     const { v: target } = object;
     this.#matches.get(target?.id)?.pieces.delete(key.v);
     if (key.v === 'lastIndex' && this.#patterns.has(target?.id)) this.#patterns.get(target.id).isLost = false;
@@ -1655,9 +1656,11 @@ export class Shadow {
     return node;
   }
   // `const o = {}; o.m = x; 'm' in o`: an object that the instruction made has what it was given by name, whatever the
-  // input is. As a question it would be asked before the object is filled.
+  // input is. As a question it would be asked before the object is filled. What hung on a condition is only certain in
+  // the same instruction, which has that condition.
   #wasNamed(object, key) {
-    const held = object.named?.has(key.v) && key.op === 'const' && this.heldAt(object.v.id, key.v);
+    const isHere = key.op === 'const' && object.named?.get(key.v) === this.#epoch;
+    const held = isHere && this.#heldNow(object.v.id, key.v);
     return !!held && !held.isOver;
   }
   #construct(f, callee, args, isSpread) {
