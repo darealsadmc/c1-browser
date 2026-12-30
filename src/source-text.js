@@ -2,6 +2,7 @@
 // given
 // the inputs and returns the text.
 import { KINDS } from './source-slice.js';
+import { RESERVED } from './standard.js';
 
 const LEVEL = {
   '**': 13,
@@ -373,11 +374,6 @@ const HINTS = [
   [({ how }) => how === 'list', 'all'],
   [() => true, 'x'],
 ];
-const RESERVED = new Set(
-  'await break case catch class const continue debugger default delete do else enum export extends false finally for function if implements import in instanceof interface let new null package private protected public return static super switch this throw true try typeof var void while with yield'.split(
-    ' ',
-  ),
-);
 
 export function literal(v) {
   if (typeof v === 'string')

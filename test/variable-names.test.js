@@ -4,29 +4,8 @@ import { test } from 'node:test';
 import { decompile } from '../src/decompile.js';
 import { explain } from '../src/explain.js';
 import { lift } from '../src/lift.js';
+import { expected, source } from './closure-vm.js';
 import { run, skip } from './hook.js';
-
-// r1 counts down from the input and `total` collects; `Q` is a name that says nothing.
-const source = (n) => `(function (input) {
-  const program = [1, 1, 2, 1, 5, 3, 1, 4, 1, 2, 6];
-  const registers = [0, input];
-  let total = 0, position = 0, Q = 1;
-  const handlers = {
-    1() { total = total + registers[program[position++]]; },
-    2() { Q = Q * 3 + registers[program[position++]]; },
-    5() { registers[1] = registers[1] - 1; },
-    3() { position += 1; },
-    4() { const to = program[position++]; if (registers[to] > 0) position = 0; else position += 1; },
-    6() { position = -1; },
-  };
-  while (position >= 0) handlers[program[position++]]();
-  return total + ':' + Q;
-})(${n})`;
-const expected = (n) => {
-  let [total, q] = [0, 1];
-  for (; n > 0; n--) [total, q] = [total + n, q * 3 + n];
-  return `${total}:${q}`;
-};
 
 test('names of the script stand in the decompiled code, short ones do not', { skip }, async () => {
   const { recording, result } = await run(source(5), true, null, ['--steps']);
@@ -41,4 +20,17 @@ test('names of the script stand in the decompiled code, short ones do not', { sk
   assert.doesNotMatch(code, /\bQ\b|\bposition\b/, code);
   assert.equal(result, expected(5));
   assert.equal(new Function(`return ${code}`)()(7), expected(7));
+});
+
+// V8 lists `this` and `arguments` too, when an arrow function uses those of the function around it.
+const AWKWARD = [['this', 'arguments'], ['eval', 'undefined'], ['static', 'let'], ['stopped', 'vm']]; // prettier-ignore
+test('names that would break the code are not taken', { skip }, async () => {
+  const { recording } = await run(source(5), true, null, ['--steps']);
+  for (const [total, q] of AWKWARD) {
+    const names = ['program', 'registers', total, 'position', q].map((name, n) => [n + 2, name]);
+    const named = { kind: 'ContextNames', fields: { object: 3, value: JSON.stringify(names) } };
+    const lifted = lift([...recording.records, named]);
+    const { code } = decompile(lifted, explain(lifted));
+    assert.equal(new Function(`'use strict'; return ${code}`)()(7), expected(7), code);
+  }
 });
