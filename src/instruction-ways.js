@@ -43,11 +43,9 @@ class Sequences {
  */
 export function instructionWays(records, dispatch, bytes = stepsOf(records)) {
   const codes = codesOf(records);
-  const sites = [...dispatch.places].map((place) => place.split(':').slice(1).map(Number));
+  const sites = sitesOf(dispatch);
   const events = new Events();
-  const picks = new Map();
-  for (const [code, offset] of sites)
-    picks.set(code, (picks.get(code) ?? new Set()).add(chosenAt(codes.get(code), offset)));
+  const picks = picksOf(codes, dispatch);
   const check = new StepCheck(records, bytes, events.eyes, { picks }).run().end();
   const { ways, way, caller, site } = check;
   const loops = new Set([...dispatch.heads].map((head) => Number(head.split(':')[0])));
@@ -156,6 +154,15 @@ export function instructionWays(records, dispatch, bytes = stepsOf(records)) {
   return { of, counts, check, picking, behind, calledBy, last, before, isUnwritten };
 }
 
+const sitesOf = ({ places }) => [...places].map((place) => place.split(':').slice(1).map(Number));
+/** Where a dispatcher has the numbers that it picks by: Map number of a function -> Set of the offsets in it. */
+export function picksOf(codes, dispatch) {
+  const picks = new Map();
+  for (const [code, offset] of sitesOf(dispatch))
+    picks.set(code, (picks.get(code) ?? new Set()).add(chosenAt(codes.get(code), offset)));
+  return picks;
+}
+
 // The place of the last number in a rising list that is not above `most`, or -1.
 function lastUpTo(list, most) {
   let [from, to] = [0, list.length];
@@ -200,7 +207,8 @@ class Events {
       this.#add(f.stretch, object.id, key, isWrite, isNew);
     },
     scope: (number, slot, isWrite, f) => this.#add(f.stretch, number, slot, isWrite),
-    resized: (name, list, before, given, f) => !before && this.#add(f.stretch, list.id, name, null),
+    resized: (name, list, before, given, f) =>
+      !before && !/^(reverse|sort)$/.test(name) && this.#add(f.stretch, list.id, name, null),
     pick: (values, f) => (this.#picked[f.stretch] ??= values.map(nameOf).join(' ')),
   };
   isUnwritten = (object, key) => !!this.#unwritten.get(object)?.has(String(key));

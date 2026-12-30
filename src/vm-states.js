@@ -66,7 +66,7 @@ const [OWN, EARLIER, OUTSIDE] = [0, 1, 2];
 
 export class States {
   #ids = new Map();
-  places = []; // { key, name, run, first: index of its first known value or -1 }
+  places = []; // { key, name, run, first: index of its first known value or -1, seen: the step that found it }
   #now = []; // Place -> index of the last write, or -1
   #texts = { list: [], numbers: new Map() };
   #refs = { list: [], numbers: new Map() };
@@ -123,6 +123,7 @@ export class States {
     const place = this.places[id];
     if (last < 0 && place.first < 0) {
       place.first = this.#first.kinds.length;
+      place.seen = this.length - 1;
       this.#first.push(v);
     } else if (!Object.is(last < 0 ? this.#first.at(place.first) : this.#values.at(last), v))
       this.#write(id, v, OUTSIDE);

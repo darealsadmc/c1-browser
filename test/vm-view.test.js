@@ -10,6 +10,7 @@ import { harness } from '../src/verbs.js';
 import { VmView } from '../src/vm-view.js';
 import { desk } from './desk.js';
 import { run, skip } from './hook.js';
+import { heldWhoPut } from './link-judge.js';
 
 const traced = async (source) => {
   const { result, recording } = await run(source, true, null, ['--steps']);
@@ -76,6 +77,55 @@ test('a value that something outside changed is told as that', { skip }, async (
   assert.deepEqual(adds.map((n) => rows[n][2]), ['0', '70', '70', '70']); // prettier-ignore
   const { history } = view.value('registers[2]', 0);
   assert.equal(history.filter((h) => h.outside).length, 4); // The last one is read by the last instruction
+});
+
+// A function decodes the program before the VM runs, and another one changes a register between its two runs.
+const COUNTS = [1, 1, 4, 2, 2, 1, 3, 1, 1, 4, 1, 3, 5, 2];
+const FILLED = `var C=[],r=[0,0,0];
+function decode(t){for(var i=0;i<t.length;i++)C[i]=t[i]^3}
+function poke(list,v){list[2]=v}
+function vm(){var p=0,on=1,a,b,out;while(on){switch(C[p++]){case 1:a=C[p++];r[a]=C[p++];break;
+case 2:a=C[p++];b=C[p++];r[a]=r[a]+r[b];break;case 3:a=C[p++];r[a]=r[a]-C[p++];break;
+case 4:a=C[p++];b=C[p++];if(r[a])p=b;break;case 5:out=r[C[p++]];on=0}}return out}
+decode([${COUNTS.map((v) => v ^ 3)}]);vm();poke(r,100);vm()`;
+
+test('what no instruction wrote names the function that did', { skip }, async () => {
+  const { records, result } = await traced(FILLED);
+  assert.equal(Number(result), 110);
+  const lifted = lift(records);
+  const view = new VmView(lifted, explain(lifted), { records });
+  const last = view.meta.steps - 1;
+  const { name: program } = view.roles.find((r) => r.role === 'program');
+  const named = (slot, n) => {
+    const { code, isCertain } = view.putBy(slot, n);
+    return [code.name, isCertain];
+  };
+  assert.deepEqual(named(`${program}[4]`, last), ['decode', true]);
+  const [id] = view.placesOf('registers[2]', last);
+  const poked = [...lifted.states.history(id)].find((w) => w.how === 'outside');
+  assert.equal(poked.v, 100);
+  assert.deepEqual(named('registers[2]', poked.step), ['poke', true]);
+  assert.equal(view.putBy('registers[2]', last), undefined); // An instruction did it
+
+  const found = heldWhoPut(records, lifted.states);
+  assert.deepEqual(found.different, []);
+  assert.ok(found.certain > COUNTS.length);
+
+  const { records: plain } = await traced(own);
+  const literal = lift(plain);
+  const made = new VmView(literal, explain(literal), { records: plain }).putBy(`${program}[4]`, 0);
+  assert.deepEqual([made.code, made.isCertain], [null, true]);
+});
+
+test('a built-in function that changed a value is told as uncertain', { skip }, async () => {
+  const { records } = await traced(own.replace('case 3:', 'case 3:r.fill(70,2);'));
+  const lifted = lift(records);
+  const view = new VmView(lifted, explain(lifted), { records });
+  const { states } = lifted;
+  const [id] = view.placesOf('registers[2]', 0);
+  const { step } = [...states.history(id)].find((w) => w.how === 'outside');
+  const { code, isCertain, why } = view.putBy('registers[2]', step + 1);
+  assert.deepEqual([code.name, isCertain, why], ['', false, 'fill']);
 });
 
 test('what each value is, with a reason and how sure', { skip }, async () => {

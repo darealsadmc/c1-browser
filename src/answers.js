@@ -45,6 +45,9 @@ export class Unpacker {
   get at() {
     return this.#at;
   }
+  get length() {
+    return this.#bytes.length;
+  }
   goTo(at) {
     this.#at = at;
   }

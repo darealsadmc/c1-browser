@@ -21,6 +21,17 @@ function tagOf(text) {
   return { start: Number(start), offset: Number(offset) };
 }
 
+// Which function gave a cell its value when no instruction did, see src/who-put.js.
+function putText({ code, isCertain, why }) {
+  if (code === undefined) return { certain: false, note: 'not known: no read of it was found in that step' };
+  const place = code && { name: code.name || '(no name)', script: code.script, from: code.start, to: code.end };
+  return {
+    certain: isCertain,
+    ...((place || why) && { function: fromPage('script', { ...place, ...(why && { through: why }) }) }),
+    ...(!place && { note: 'no function was seen that wrote it: a literal or a built-in function made it' }),
+  };
+}
+
 const called = (names, opcode) => {
   const entry = names.get(String(opcode));
   return entry ? `  // ${marked(entry)}` : '';
@@ -189,10 +200,12 @@ const verbs = {
   value(vm, { step = 0, slot, after = 0, limit = 40 }) {
     if (!slot) throw new Error('Give slot: a name from values, such as registers[3], or #17.3');
     const v = vm.view.value(slot, step, { after, limit });
+    const put = vm.view.putBy(slot, step);
     return {
       step,
       address: v.step.address,
       written_by: v.written_by,
+      ...(put && { put_by: putText(put) }),
       next_change: v.next_change,
       total: v.times,
       role: v.role,

@@ -184,7 +184,7 @@ test('nothing of the page gets into a generated function', { skip }, async () =>
   const words = new Set(
     `return S f R a const B bytes let h x n skipped false true if else p defined value check undefined null acc last
     steps typeof two one typeOf TYPES OTHER instanceof Ref call put get scope varint spoil P lists C number string
-    neg not bool`.split(/\s+/),
+    neg not bool gave special`.split(/\s+/),
   );
   let pieces = 0;
   for (const code of codesOf(records).values()) {
