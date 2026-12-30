@@ -1155,7 +1155,8 @@ export class Shadow {
       return;
     }
     if (does.two) {
-      f.acc = does.smi ? this.#two(does.two, acc, constant(o[0])) : this.#two(does.two, this.#get(f, o[0]), acc);
+      const [a, b] = does.smi ? [acc, constant(o[0])] : [this.#get(f, o[0]), acc];
+      if (does.two !== '+' || !this.#joinsList(f, a, b)) f.acc = this.#two(does.two, a, b);
       return;
     }
     if (does.isJumpIf) {
@@ -1636,7 +1637,10 @@ export class Shadow {
     if (name === 'InvokeIntrinsic') return this.#copies(f, INTRINSICS[o[0]], given());
     if (name !== 'CreateArrayFromIterable') return false;
     const from = f.acc;
-    f.pending = (v) => this.#listOf(f, v, [spread(from)], this.entriesOf(from));
+    f.pending = (v) => {
+      this.#eyes.takes?.([from]);
+      return this.#listOf(f, v, [spread(from)], this.entriesOf(from));
+    };
     return true;
   }
   // `for (const one of from)`, `const [a, b] = from` and `f(a, ...from, b)` ask for the iterator and then call its
@@ -1965,8 +1969,25 @@ export class Shadow {
   #asText(f, acc, v) {
     const about = { op: 'call', name: 'String', args: [constant(undefined), acc], callee: constant(OTHER) };
     const node = { ...about, v, pure: !(acc.v instanceof Ref), serial: ++this.#serial };
+    if (!node.pure) this.#eyes.takes?.([acc]);
     this.#eyes.call?.(node, f);
     return node;
+  }
+  // `text + list` makes a text of the list without a call. What that is shows in the text that comes out. Gives whether
+  // it is one.
+  #joinsList(f, a, b) {
+    const [isFirst, isSecond] = [a, b].map(({ v }) => v instanceof Ref && v.what === 'Array');
+    const other = isFirst ? b : a;
+    if (isFirst === isSecond || !primitive(other.v) || typeof other.v === 'symbol') return false;
+    f.pending = (v) => {
+      const [whole, beside] = [String(v), String(other.v)];
+      if (typeof v !== 'string' || !(isFirst ? whole.endsWith(beside) : whole.startsWith(beside)))
+        return { op: '+', args: [a, b], v };
+      const own = isFirst ? whole.slice(0, whole.length - beside.length) : whole.slice(beside.length);
+      const text = this.#asText(f, isFirst ? a : b, own);
+      return this.#two('+', ...(isFirst ? [text, b] : [a, text]));
+    };
+    return true;
   }
   // What lies in a place of memory: { v }, or undefined. Of an old value only that is kept.
   #heldAt(object, key) {

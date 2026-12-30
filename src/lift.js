@@ -1212,6 +1212,7 @@ function cut(records, dispatch, about, most) {
   const close = (next, ends) => {
     worked = new Map();
     size = together = 0;
+    if (hasFormulas && ends?.returned) askedOfWritten(ends.returned); // What it gives is worked out first as well
     if (stretch.makes.length) withoutMaking();
     if (stretch.asFirst.size) withoutAsked([next, ends?.returned]);
     if (first) literals.look(stretch, [next && goalOf(next), ends?.returned]);

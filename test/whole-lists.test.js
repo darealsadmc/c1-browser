@@ -151,3 +151,30 @@ for (let seed = 1; seed <= 24; seed++)
   test(`a program of chance that fills, changes and reads lists: ${seed}`, { skip }, () =>
     isRight(randomProgram(seed)),
   );
+
+// A list from outside that every round makes longer.
+const longer = (does) => (x) => `(function (h) {
+  const c = [1, 7, 2, 3, 1, 5, 2, 1, 3, 2, 3, 1, 9, 2, 3, 1, 4, 2, 0], L = [h, 2];
+  let p = 0, n = h, out = '';
+  const H = [, () => { n = n + c[p++] | 0; L.push(n); }, () => { ${does} }, () => { n = n ^ 85; }];
+  while (c[p]) H[c[p++]]();
+  return out + n;
+})(${x})`;
+const READ = {
+  'by a plus sign': 'out = out + L; L.push(n);',
+  'by a plus sign, in front': "out = L + '|' + out; L.push(n);",
+  'by a plus sign, with a number': 'out = 3 + L; L.push(n);',
+  'and taken apart': 'const s = [...L]; L[0] = 0; out += s.join();',
+  'and how long that is written into it': "const a = L.join(); L.push(a.length); out = a + L.join(';');",
+};
+for (const [name, does] of Object.entries(READ))
+  test(`a list is read as a whole ${name}`, { skip }, async () => {
+    const make = longer(does);
+    const choice = await chooseVm((await traceOf(make(6)))[0], resultOf);
+    assert.equal(readingOf(choice).state, 'checked', readingOf(choice).why.join('; '));
+    const { code, params } = decompile(choice.chosen.lifted, choice.chosen.explained);
+    for (const x of [6, 0, -4, 1e6]) {
+      const given = params.map(({ value }) => (value === 6 ? x : typeof value === 'object' ? [x, 2] : value));
+      assert.equal(new Function(`return ${code}`)()(...given), run(make(x)), `${x}\n${code}`);
+    }
+  });
