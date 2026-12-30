@@ -32,6 +32,7 @@ import { giveOneName, nameOutputs } from './one-name.js';
 import { joinCopies, workOf } from './same-code.js';
 import { isCode, isFixed, isText, mayBeText, OTHER, Ref, Shadow, stepsOf, unnamedPlace } from './shadow.js';
 import { ListChanges } from './list-changes.js';
+import { ListEnds } from './list-ends.js';
 import { LANGUAGE } from './standard.js';
 import { LOST, States } from './vm-states.js';
 import { PossibleFlows } from './possible-flows.js';
@@ -525,6 +526,7 @@ class Stretch {
   path = [];
   conditions = [];
   writes = new Map(); // Place -> { to: formula parts, node }
+  ends = new ListEnds(); // What it puts at the end of a list and takes away again
   meetings = []; // Reads of a list that was written before in this stretch: did they read what was written?
   calls = [];
   makes = []; // Functions that were put into the list of handlers
@@ -1759,6 +1761,11 @@ function cut(records, dispatch, about, most) {
     }
     // Two writes can meet in one place in another step, and then the later one has to win.
     if (hasFormulas) meet(object, key, true);
+    if (object.v.what === 'Array') {
+      if (typeof key.v === 'number') stretch.ends.put(object.v, cell, key, shadow.lengthOf(object.v));
+      if (key.v === 'length')
+        for (const gone of stretch.ends.cut(object.v, node, stretch.calls)) stretch.writes.delete(gone);
+    }
     stretch.writes.delete(cell);
     stretch.writes.set(cell, { node, target: [object, key], v: node.v, since: stretch.calls.length });
   };
