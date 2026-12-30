@@ -40,14 +40,17 @@ test('a program that goes round for ever is wrong, and not only slow', { skip },
   assert.deepEqual([verdict, why], ['other', 'with the recorded input it does not come to an end']);
 });
 
-test('a trace that is too much to follow ends with words, and no other place is tried', { skip }, async () => {
+test('a trace that is too much to follow ends with words, and every place is tried', { skip }, async () => {
   const { code, seen } = programs.md5;
   const [records] = await traceOf(compile(code, { seed: 3 }).source(seen));
   assert.throws(() => lift(records, { limits: { seconds: 0 } }), TooMuch);
   const { chosen, others } = await chooseVm(records, resultOf, undefined, { seconds: 0 });
   assert.equal(chosen, null);
-  assert.equal(others.length, 1);
-  assert.match(noProgram({ chosen, others }).message, /stopped at step \d+ of the trace: it takes more than 0 seconds/);
+  assert.ok(others.length && others.every((one) => !one.lifted && one.against.length));
+  assert.match(
+    noProgram({ chosen, others }).message,
+    /stopped at step \d+ of the trace, \d+ % of it: it takes more than 0 seconds/,
+  );
 });
 
 test('functions of a program that call themselves come to an end', () => {

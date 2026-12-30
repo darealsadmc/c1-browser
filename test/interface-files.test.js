@@ -201,8 +201,9 @@ test('a picture stands small in the row of its request', { skip, timeout: 120000
   await until('the false type', () => told('code.js'), (s) => s === '≠ PNG'); // prettier-ignore
   await until('no picture', () => told('none.png'), (s) => s === '≠ text'); // prettier-ignore
   assert.equal(await told('red.png'), undefined);
+  const size = () => c1(`${row('huge.png')}.querySelector('.small .soft')?.textContent`);
+  await until('the size of a picture that is not unpacked', size, (s) => s === '3600 MP');
   assert.equal(await small('huge.png'), null);
-  assert.equal(await c1(`${row('huge.png')}.querySelector('.small .soft').textContent`), '3600 MP');
 
   // Rows far down draw theirs when they come into sight, also when the view is paused and one row was pressed before.
   await click(the('#pause'));

@@ -12,6 +12,7 @@
 // Asking whether an object that the script found by its name has a certain property says nothing if nobody ever wrote
 // into that object: that is a disguise for true or false.
 import { GivenValues } from './given-values.js';
+import { begins, withLimit } from './limit.js';
 import { OwnConstants } from './own-constants.js';
 import { isFixed, Ref, Shadow, stepsOf } from './shadow.js';
 
@@ -82,8 +83,12 @@ export function decodersOf(records, most = Infinity) {
 function searchFor(records, most, kept) {
   if (!kept.search || kept.seen > most) Object.assign(kept, { search: searchIn(records), seen: 0 });
   for (let steps = most; ; steps *= WIDER) {
-    const found = kept.search.to(steps);
-    kept.seen = steps;
+    const { search } = kept;
+    kept.search = null; // One that ends in the middle of an instruction cannot read on
+    const before = begins('functions that decode texts');
+    const found = withLimit(search.where, () => search.to(steps));
+    begins(before);
+    Object.assign(kept, { search, seen: steps });
     let left = steps;
     for (const range of found.calls.values()) left -= range.steps;
     if (found.isWhole || left >= most * ENOUGH) return { ...found, left };
@@ -280,7 +285,7 @@ function searchIn(records) {
       ...foundIn({ functions, things, usedOutside, marks, lists, asked, own, shadow }),
     };
   };
-  return { to };
+  return { to, where: () => shadow.where };
 }
 function foundIn({ functions, things, usedOutside, marks, lists, asked, own, shadow }) {
   // What one of them changes may only be used while one of them runs.

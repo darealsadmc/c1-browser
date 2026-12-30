@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import vm from 'node:vm';
 import { chooseVm, readingOf } from '../src/candidates.js';
 import { decompile } from '../src/decompile.js';
+import { lift } from '../src/lift.js';
 import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
 import { skip } from './hook.js';
@@ -80,7 +81,9 @@ test('a program that starts again each time is not one run', { skip }, async () 
     for (let k = 0; k < 4; k++) { p = 0; done = false; run(); }`;
   const [records] = await traceOf(script(loop)(5));
   const choice = await chooseVm(records, resultOf);
-  const all = [choice.chosen, ...(choice.others ?? [])].filter(Boolean);
-  for (const { lifted } of all) assert.ok(!lifted.dispatch.isPausing);
+  const all = [choice.chosen, ...choice.others].filter(Boolean);
+  assert.ok(all.length);
+  // Of a place that was turned down only the reasons are kept, so each is read again.
+  for (const { dispatch } of all) assert.ok(!lift(records, { dispatch }).dispatch.isPausing);
   assert.notEqual(readingOf(choice).state, 'checked');
 });

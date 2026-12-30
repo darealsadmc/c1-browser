@@ -2,6 +2,7 @@
 // that VM. The page runs it in a worker of its own, because lifting takes 0.2 ms a step.
 import { elsewhereText, signsOf, unexplainedText } from './against.js';
 import { grantedRows } from './granted.js';
+import { watched } from './limit.js';
 import { blocksOf } from './vm-blocks.js';
 import { Buffer } from './platform.js';
 import { RecordingReader } from './recording.js';
@@ -16,6 +17,8 @@ const USES = 500; // Rows of one answer
 const HISTORY = 1000;
 const CELLS = 5000;
 const EVERY_SLOT = '*'; // The same in interface/tracer.js
+
+const bytesOf = (records) => records.reduce((n, r) => n + (r.kind === 'Steps' ? r.fields.value.length : 0), 0);
 
 // The interpreter as names are kept for it, see known-names.js: { script: SHA-256 of its text, start }.
 async function placeOf(vm) {
@@ -59,8 +62,16 @@ export class VmDesk {
     }
     return this.#threads.map((records) => ({
       name: `${records[0].process}:${records[0].stream}`,
-      bytes: records.reduce((n, r) => n + (r.kind === 'Steps' ? r.fields.value.length : 0), 0),
+      bytes: bytesOf(records),
     }));
+  }
+
+  // How far a walk through these records is. The page ends the whole worker when somebody stops it.
+  #listen(records) {
+    const all = bytesOf(records);
+    const tell = ({ stage, at, part }) =>
+      this.#tell({ stage: `${stage}: ${at}`, ...(part !== undefined && { done: Math.floor(part * all), all }) });
+    watched({ tell, stops: () => 0 });
   }
 
   // Lifts one VM. thread and dispatcher count from 1; choices: [[slot, role]], what a person says a value is.
@@ -68,6 +79,7 @@ export class VmDesk {
     await this.threads();
     this.#vm = null;
     this.#tell({ stage: 'Lifting' });
+    this.#listen(this.#threads[thread - 1]);
     const vm = new TracedVm(this.#threads[thread - 1], dispatcher, undefined, new Map(choices));
     const { runs } = vm.lifted;
     const steps = new Array(runs.length).fill(0);
@@ -287,8 +299,8 @@ function readingOf(vm, dispatcher) {
   });
   // The program is not run here, so only what the steps show can speak against it.
   const { signs, work, missing, kind } = signsOf(vm.lifted, dispatch);
-  const against = [kind, missing].filter(Boolean);
-  const doubts = [elsewhereText(work), unexplainedText(vm.explained.score)].filter(Boolean);
+  const against = [kind, vm.lifted.ended ? null : missing].filter(Boolean);
+  const doubts = [vm.lifted.ended, elsewhereText(work), unexplainedText(vm.explained.score)].filter(Boolean);
   return { state: against.length ? 'wrong' : 'open', why: [...against, ...doubts, ...signs.why], candidates };
 }
 

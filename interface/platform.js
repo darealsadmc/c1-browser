@@ -95,11 +95,16 @@ export const request = (path, responseType = 'json') => new Promise((ok, no) => 
   r.send();
 });
 
-// Bytes in use, and how many the page can use at all. Not every page is told.
+// Bytes in use, and how many the page can use at all. A worker is not told, so there BOUND counts what is made.
 export function memory() {
   const { usedJSHeapSize: used = 0, jsHeapSizeLimit: most = Infinity } = performance.memory ?? {};
   return { used, most };
 }
 export function collect() {} // A page cannot ask for it
+// Nobody tells a page how much of the computer's memory is free, so one tab keeps a bound of its own, see src/limit.js.
+export const free = () => Infinity;
+export const installed = () => Infinity;
+// Up to 78 bytes were still held for each value that was spent, so this many are at most 2.3 GB.
+export const BOUND = { megabytes: 1200, seconds: 600, spent: 30e6 };
 // A page is not told how long it computed. The clock is the nearest to it.
 export const computed = () => performance.now() / 1000;
