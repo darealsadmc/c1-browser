@@ -26,9 +26,15 @@ const TEXT = new Set([
   'toString',
 ]);
 const OF_TEXTS = new Set(['fromCharCode', 'fromCodePoint']); // They belong to String, whatever they are called on
+/** Whether this is a function of Math itself. `Math.toString` is there as well, and it belongs to every object. */
+export const isOfMath = (name) => Object.hasOwn(Math, name) && typeof Math[name] === 'function';
+const ALONE =
+  /^(parseInt|parseFloat|isNaN|isFinite|escape|unescape|(en|de)codeURI(Component)?|String|Number|Boolean|BigInt)$/;
+/** Whether a function is the same one wherever it is called, and is written without what it was called on. */
+export const isStatic = (name) => isOfMath(name) || OF_TEXTS.has(name) || ALONE.test(name);
 export function pure(name, self, values) {
   if (values.some((v) => v instanceof Ref || typeof v === 'symbol')) return UNKNOWN;
-  if (typeof Math[name] === 'function' && values.every((v) => typeof v === 'number')) return Math[name](...values);
+  if (isOfMath(name) && values.every((v) => typeof v === 'number')) return Math[name](...values);
   if (name === 'fromCharCode') return String.fromCharCode(...values);
   if (name === 'parseInt' || name === 'parseFloat') return Number[name](...values);
   return typeof self === 'string' && TEXT.has(name) ? self[name](...values) : UNKNOWN;
@@ -313,7 +319,7 @@ export function text(f, names = {}, outer = 0) {
       if (name === DELETES) return wrap(`delete ${t(self, 20)}[${t(args[0])}]`, 14);
       if (/^as(Int|Uint)N$/.test(name)) return `BigInt.${name}(${args.map((a) => t(a)).join(', ')})`;
       const isAlone = !self || (self[0] === 'num' && self[1] === undefined);
-      const owner = typeof Math[name] === 'function' ? 'Math.' : isAlone ? (OF_TEXTS.has(name) ? 'String.' : name === 'assign' ? 'Object.' : '') : `${t(self, 20)}.`; // prettier-ignore
+      const owner = isOfMath(name) ? 'Math.' : isAlone ? (OF_TEXTS.has(name) ? 'String.' : name === 'assign' ? 'Object.' : '') : `${t(self, 20)}.`; // prettier-ignore
       return `${owner}${name}(${args.map((a) => t(a)).join(', ')})`;
     }
     case 'neg':
