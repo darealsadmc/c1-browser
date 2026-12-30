@@ -17,10 +17,10 @@ export class Site {
   #scripts = 0;
   #requests = 0;
   #edges = 0;
-  constructor(url = HOME, { frame = 'FRAME1', started = STARTED } = {}) {
+  constructor(url = HOME, { frame = 'FRAME1', started = STARTED, flags } = {}) {
     this.frame = frame;
     this.add('PartBegin', { value: started }, BROWSER);
-    this.add('StreamBegin', { type: 'page' });
+    this.add('StreamBegin', { type: 'page', flags });
     this.add('RealmBegin', { url, frame, top: frame });
   }
   add(kind, fields, where) {

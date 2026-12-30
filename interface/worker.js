@@ -28,6 +28,7 @@ import { difference, jsonLines, slice } from './slice.js';
 import { digestOf } from './whole-values.js';
 import { placesFrom, SyncedSource } from './synced-source.js';
 import { behindOf, routesOf } from './behind.js';
+import { couldHide } from './blind-spots.js';
 import { RequestFields, readField } from './request-fields.js';
 import { surfacesOf } from './surfaces.js';
 import { identityOf } from './identity.js';
@@ -179,6 +180,8 @@ const answers = {
     const items = chosen(question);
     return { behind: behindOf(items), routes: routesOf(items) };
   },
+  // What the recording has not, which no filter changes. APIs with `text` in their name come first.
+  blind: ({ page, text }) => ({ spots: couldHide(session, { page, text }) }),
   // The names the box that goes everywhere looks through.
   names({ text, page }) {
     const mine = ++looks;

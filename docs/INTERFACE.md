@@ -171,6 +171,10 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
 - Overview says at its end what is behind a site (`interface/behind-view.js`, data in `src/behind.js`): hosting, delivery, server,
   framework and protection, each with the header, cookie or path that says so, and the API routes. Nothing is asked of the site. What
   other software uses as well has a `?`.
+- `Not recorded` (`interface/blind-view.js`, data in `src/blind-spots.js`) lists what the recording cannot tell: APIs whose calls were only
+  counted, or only counted after the first ones, values of which only the beginning was kept, records that were lost. At most five APIs of
+  each kind, those with the most calls first; the head has the numbers of all. It ends the Overview, and stands below a search or a filter that
+  found nothing, because there it could be taken for "the page did not do it". After a search the APIs with that text in their name come first.
 - VM (`interface/tracer-view.js`) shows the VM in a recording that holds every step of V8. `c1 vm 12:3 --keep trace.c1rec` makes one from a
   script of a session or a `.js` file; the page opens it like any other recording. A worker of its own (`interface/vm-worker.js`, answers in
   `src/vm-desk.js`) reads and lifts it with the code the command line uses, 0.2 to 0.5 ms for each step of the VM. Once that is done, going to

@@ -32,7 +32,8 @@ import { markView, rail, VIEWS } from './rail.js';
 import { hasMarked, isMarked, listenForMarks, markedText } from './rows-in-sight.js';
 import { Palette } from './palette.js';
 import { parseRules } from './rules.js';
-import { apis, breakpoints, network, overview, scripts, trace } from './views.js';
+import { apis, block, breakpoints, network, overview, scripts, trace } from './views.js';
+import { blindBlock } from './blind-view.js';
 import { forgetEvents, knowEvents } from './event-groups.js';
 import { Stock } from './stock.js';
 import { timeline } from './timeline-view.js';
@@ -233,6 +234,7 @@ const app = {
   get digests() { return digests; },
   markMenu: (thing, e) => markMenu(thing, e),
   get behind() { return backed.data; },
+  get blind() { return blinded.data?.spots; },
   get requestColumns() { return requestColumns; },
   vmValue: (slot, n = tracer.now.n) => aside(`value ${slot}`, box => vmValueDetail(box, slot, { n, tracer, app, close: () => choose(null) })),
   site: (site, call) => aside(`site ${site?.at ?? call?.at}`, box => siteDetail(box, { site, call }, { app, choose, close: () => choose(null) })),
@@ -421,6 +423,7 @@ const filterPanel = new FilterPanel(query => {
   app.set({ query, picked: false });
 });
 const backed = new Latest(ask, ms => later(ms), 5000);
+const blinded = new Latest(ask, ms => later(ms), 5000); // What the recording cannot tell
 const stacked = new Latest(ask, ms => later(ms), 2500);
 const code = new Code({ app, ask, dock: $('dock') });
 // A request can take the place below the table, where the pane for code is otherwise.
@@ -516,6 +519,7 @@ function read(files, recording) {
   surfaced.forget();
   app.smallPictures.forget();
   backed.forget();
+  blinded.forget();
   tracer.forget({ files: files && [...files], recording });
   provenance.forget();
   found.forget();
@@ -918,7 +922,10 @@ function drawSearch() {
   const wasAsking = found.isAsking;
   if (isAsked) found.want({ ask: 'search', text, exact, ...about() }, items.length);
   if (found.isAsking && !wasAsking) searched = 0;
-  show(...searchView(app, app.state.asked, isAsked ? found.data : null, { isAsking: isAsked && found.isAsking, done: searched, error: isAsked ? found.error : '' }));
+  const answer = isAsked ? found.data : null;
+  const state = { isAsking: isAsked && found.isAsking, done: searched, error: isAsked ? found.error : '' };
+  const isNowhere = answer?.rows.length === 0 && !state.isAsking;
+  show(...searchView(app, app.state.asked, answer, state), ...(isNowhere ? untold(text) : []));
 }
 // Opens the search with what is marked anywhere on this page.
 function searchMarked() {
@@ -1056,7 +1063,7 @@ function drawView() {
     findScripts(page === 'all' ? null : current()?.id, items.length, true);
     app.state.code ??= busiest();
     if (app.state.code === undefined && sourced.isKnown && !app.sources.length) {
-      nothing('No scripts');
+      show(nothing('No scripts'));
       return;
     }
     show(el('div', { class: 'whole code-tab', 'data-own': true, 'data-key': 'code' }));
@@ -1067,7 +1074,7 @@ function drawView() {
     const why = fitting.length ? `${count(fitting.length)} fit the filter, none in ${timeSaid()}` : wanted() ? 'Events that fit each part of the filter alone' : 'This page has none yet.';
     const parts = fitting.length ? [] : alone();
     const rows = el('dl', {}, ...parts.flatMap(([text, n]) => [el('dt', {}, text), el('dd', {}, n)]));
-    nothing('No events', why, parts.length > 0 && rows);
+    show(nothing('No events', why, parts.length > 0 && rows), ...untold());
     return;
   }
   const only = page === 'all' ? null : current()?.id;
@@ -1078,7 +1085,10 @@ function drawView() {
     app.ends = ended.data?.ends;
   }
   if (tab === 'Network') requestColumns.want(about(), items.length);
-  if (tab === 'Overview') backed.want({ ask: 'behind', ...about() }, items.length);
+  if (tab === 'Overview') {
+    backed.want({ ask: 'behind', ...about() }, items.length);
+    blinded.want({ ask: 'blind', page: only }, items.length);
+  }
   if (tab === 'Fingerprint') surfaced.want({ ask: 'surfaces', ...about() }, items.length);
   const { scrollTop, scrollHeight, clientHeight } = view;
   const atEnd = scrollTop > 0 && scrollTop + clientHeight > scrollHeight - ROW;
@@ -1099,8 +1109,15 @@ function drawView() {
 
 // What an empty view can say: nothing was opened yet, or only the steps of a VM are there, or `why`.
 function nothing(title, why = '', ...more) {
-  if (status?.stepBytes && !items.length) show(message(title, `Only steps of V8, ${bytes(status.stepBytes)}`, el('button', { type: 'button', class: 'plain', onclick: () => app.open('VM') }, 'VM')));
-  else show(message(title, opened || pages.length ? why : 'Open a site to record it.', ...more));
+  if (!status?.stepBytes || items.length) return message(title, opened || pages.length ? why : 'Open a site to record it.', ...more);
+  const toSteps = el('button', { type: 'button', class: 'plain', onclick: () => app.open('VM') }, 'VM');
+  return message(title, `Only steps of V8, ${bytes(status.stepBytes)}`, toSteps);
+}
+// What could hide an answer that is not there. APIs with `text` in their name come first.
+function untold(text) {
+  blinded.want({ ask: 'blind', page: about().page, text }, items.length);
+  const table = blindBlock(app, app.blind, block, app.room);
+  return table ? [el('div', { class: 'blocks one', 'data-key': 'blind' }, table)] : [];
 }
 
 function choose(id) {

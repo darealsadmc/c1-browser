@@ -1,5 +1,6 @@
 // The views. Each gets the items that pass the filters and gives back elements; the rows are all made by grid.js.
 import { behindBlocks } from './behind-view.js';
+import { blindBlock } from './blind-view.js';
 import { COPIES_FROM, SLICES, placeOf } from './column-menu.js';
 import { callsIn, callsOf } from './counts.js';
 import { differentAnswers, groupOf, tally } from './event-groups.js';
@@ -42,7 +43,7 @@ export function viewBar(app, name, choices, facts, ...more) {
     !small && name && button('TSV', e => app.copy(app.tsv(name), e.target), { title: 'Copy all rows with the chosen columns' }),
     name && button('Columns', e => app.chooseColumns(name, { ...placeOf(e), y: e.target.getBoundingClientRect().bottom + 2 }), { title: 'Choose columns. Drag the edge of a head for its width' }));
 }
-const block = (title, note, ...children) => el('section', { class: 'block', 'data-key': title }, el('header', {}, el('h2', {}, title), el('span', { class: 'soft' }, note)), ...children);
+export const block = (title, note, ...children) => el('section', { class: 'block', 'data-key': title }, el('header', {}, el('h2', {}, title), el('span', { class: 'soft' }, note)), ...children);
 
 // --- Columns that more than one table has
 const T = app => ({ key: 't', title: 't (s)', width: narrow(app) ? '44px' : '76px', num: true, soft: true, value: i => i.at, text: i => since(i.at, app.start, narrow(app) ? 2 : 4) });
@@ -376,6 +377,7 @@ export function overview(app, items) {
         rows: cookies, most: 14, attributes: r => itemRow(app)(r.last),
         columns: [{ key: 'name', title: 'Name', value: r => targetOf(r.last), apart: r => targetOf(r.last) }, { key: 'domain', title: 'Domain', width: 'minmax(0, 130px)', soft: true, value: r => r.last.domain }, { key: 'size', title: 'Size', width: '46px', num: true, value: r => r.last.size }, { ...N, title: 'Writes' }, { key: 'by', title: 'Set by', width: 'minmax(0, 1fr)', soft: true, value: r => (r.last.by === 'server' ? 'Set-Cookie' : r.last.by === 'unknown' ? 'not known' : `${fnOf(r.last.who)} ${spot(r.last.who)}`) }],
       })),
+      blindBlock(app, app.blind, block, cardRoom(app)),
       changes(app)));
 }
 

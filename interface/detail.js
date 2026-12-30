@@ -159,10 +159,14 @@ function tally(items, key) {
 export function apiDetail(box, name, { items, app, choose, close }) {
   const mine = items.filter(i => i.kind === 'take' && reading(i) === name);
   const last = mine.at(-1);
-  if (!last) return;
+  const counted = app.counts?.has(name) ? `≥${count(app.counts.get(name).n)}` : undefined;
+  if (!last) {
+    box.replaceChildren(back(close), el('h2', {}, name), pairs({ calls: counted, 'calls with caller': '0' }));
+    return;
+  }
   const values = tally(mine, i => resultOf(i));
   const sites = tally(mine, i => `${opOf(i)}\n${fnOf(i.who)}\n${spot(i.who)}\n${i.who?.script}`);
-  box.replaceChildren(back(close), el('h2', {}, name), pairs({ category: last.group, calls: app.counts?.has(name) ? `≥${count(app.counts.get(name).n)}` : undefined, 'calls with caller': `≥${count(callsIn(mine))}`, events: count(mine.length), first: `${since(mine[0].at, app.start)} s`, last: `${since(last.at, app.start)} s` }), orders(last, app),
+  box.replaceChildren(back(close), el('h2', {}, name), pairs({ category: last.group, calls: counted, 'calls with caller': `≥${count(callsIn(mine))}`, events: count(mine.length), first: `${since(mine[0].at, app.start)} s`, last: `${since(last.at, app.start)} s` }), orders(last, app),
     ...section(`Values (${count(values.length)})`, ...list(['Result', 'Calls ≥'], values.map(([v, { n, last: i }]) => [[v, count(n)], i.id]), choose)),
     ...section(`Call sites (${count(sites.length)})`, ...list(['Function', 'Location', 'Calls ≥'], sites.map(([k, { n, last: i }]) => [[k.split('\n')[1], k.split('\n')[2], count(n)], i.id]), choose)));
   box.scrollTop = 0;
