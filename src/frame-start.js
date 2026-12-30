@@ -1,4 +1,4 @@
-// What an interpreter began a program with, as far as src/frames.js may go by it: which lists are only its own, and
+// What an interpreter began a program with, as far as src/call-frames.js may go by it: which lists are only its own, and
 // the plain values that it set itself.
 import { Ref } from './shadow.js';
 

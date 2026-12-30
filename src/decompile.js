@@ -24,7 +24,7 @@ import { numbersOf } from './algorithm-runs.js';
 import { algorithmsIn } from './algorithms.js';
 import { carryNumbers, reached } from './carried-numbers.js';
 import { FrameStart } from './frame-start.js';
-import { openFrames } from './frames.js';
+import { openFrames } from './call-frames.js';
 import { EACH_TIME } from './granted.js';
 import { Beginning, cellOf, Guests } from './guests.js';
 import { addressLists, blockOf, functionsOf, instructionsOf } from './instructions.js';
@@ -943,7 +943,7 @@ function carried(bodies, places, entry, says, first) {
   return changed;
 }
 
-// `takes`: the parameters of functions that have variables of their own, see src/frames.js.
+// `takes`: the parameters of functions that have variables of their own, see src/call-frames.js.
 function shortest(bodies, places, entry, takes) {
   let live = shorten(bodies, places, entry, takes);
   for (let changed = true; changed;) {

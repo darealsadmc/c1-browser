@@ -1,4 +1,4 @@
-// What src/frames.js knows of a place: a constant, an address, a list, or that it can be anything. And what it knows of
+// What src/call-frames.js knows of a place: a constant, an address, a list, or that it can be anything. And what it knows of
 // the lists that a program makes.
 import { isLonger, isNum } from './flow.js';
 import { num, same } from './formula.js';

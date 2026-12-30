@@ -1,4 +1,4 @@
-// The part of a return that belongs to the caller, see src/frames.js.
+// The part of a return that belongs to the caller, see src/call-frames.js.
 import { endsOf } from './flow.js';
 import { change, walk } from './formula.js';
 import { isHelper } from './frame-values.js';

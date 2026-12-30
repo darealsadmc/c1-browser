@@ -1,4 +1,4 @@
-// The VMs of js-confuser-vm keep the registers of all calls in one list, behind a header with noise. See src/frames.js.
+// The VMs of js-confuser-vm keep the registers of all calls in one list, behind a header with noise. See src/call-frames.js.
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { test } from 'node:test';

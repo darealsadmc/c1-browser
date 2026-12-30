@@ -372,7 +372,7 @@ was never seen before the call. A function that never ran is not in the code.
 ### What belongs to one call
 
 An interpreter can keep the registers of all calls in one list, each call behind a base of its own, or have one stack, one list or one chain
-of frames for all of them. `src/frames.js` works out the functions of a program with addresses: a place is "where this call began + 3". What
+of frames for all of them. `src/call-frames.js` works out the functions of a program with addresses: a place is "where this call began + 3". What
 always has such an address becomes a variable of its function, with parameters and results, and a state that only the interpreter reads (the
 height of a stack, a counter for noise) is left out, because nothing of the program hangs on it.
 
