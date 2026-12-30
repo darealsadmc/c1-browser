@@ -82,7 +82,9 @@ function asBlocks(b, helper, places) {
       if (early.length) {
         const isMade = (e) => e.to[0] === 'cell' && e.to[1][0] === 'result';
         const all = early.map((e) => ({ to: insideOf(named(e.to), kept), f: kept(named(e.f)), isNew: isMade(e) }));
-        keep(keeper((g) => all.some((e) => !e.isNew && places.changes(e.to, g, e.f)), helper));
+        const isChanged = (g) =>
+          all.some((e) => !e.isNew && places.changes(e.to, g, e.f)) && !speaksOfLater(g, names, done.length + n);
+        keep(keeper(isChanged, helper));
         body.push(...inTurn(all, helper, places));
       }
       const call = kept(named(f));
@@ -217,6 +219,12 @@ function endWith(e, make) {
 }
 // The parts of a place that is written to: which list, and where in it.
 const insideOf = (to, make) => [to[0], ...to.slice(1).map((a) => (Array.isArray(a) ? make(a) : a))];
+// Whether a formula speaks of what a call gives that was not made yet: `names` of the results, the first `made` of them
+// are there. Nothing that is written before the call can change that, and nobody could keep it.
+const speaksOfLater = (f, names, made) => {
+  const later = names.slice(made);
+  return [...walk(f)].some((g) => g[0] === 'var' && later.some((name) => same(name, g)));
+};
 // Keeps what formulas speak of and what is about to change: `save` gives a formula with helpers in it, `saved` has what
 // they hold.
 function keeper(isChanged, helper) {
@@ -255,7 +263,8 @@ function withCalls(w, { done, names, named, rest, helper, places }) {
       return saved;
     };
     if (early.some((e) => !e.isNew)) {
-      const isChanged = (g) => early.some((e) => !e.isNew && places.changes(e.to, g, e.f));
+      const isChanged = (g) =>
+        early.some((e) => !e.isNew && places.changes(e.to, g, e.f)) && !speaksOfLater(g, names, done.length + n);
       const saved = keepAll(keeper(isChanged, helper));
       out.push(...saved.values());
     }

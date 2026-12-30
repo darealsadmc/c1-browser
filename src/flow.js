@@ -163,9 +163,12 @@ export function inOrder(effects, helper, places) {
       left = swapped;
       continue;
     }
-    // One that only may read the place has no part to replace, so what it reads is calculated before.
+    // One that only may read the place has no part to replace, so what it reads is calculated before. A call in it that
+    // looks into the list as it is behind the write, `[l[0], Math.max(...m)]`, has to wait, and only the entry does not.
     const early = (f) => {
       if (!places.mentions(f, e.to)) return f;
+      if (!places.mayBe(f, e.to) && places.looksInto({ f, to: [] }, e))
+        return [f[0], ...f.slice(1).map((a) => (Array.isArray(a) ? early(a) : a))];
       const name = helper();
       out.push({ to: name, f });
       return name;

@@ -47,6 +47,17 @@ const FORMS = {
     "const l = [h], m = [h, 1]; const t = l.join(''), u = m.join(''); m.push(3); h = h * 3 + t.length * 9 + u.length * 5 + m.join('').length | 0;",
   'the list is written once more behind the call':
     'const a = [4, h]; const n = a.indexOf(h); a[1] = 9; h = h * 3 + n + a[1] | 0;',
+  'a copy of a list behind push()': 'const l = [h, 3]; l.push(7); h = h * 3 + [...l].length + [...l][2] | 0;',
+  'a copy of a list behind a write':
+    'const l = [h, 3]; l[1] = 9; const m = [...l]; l[1] = 1; h = h * 3 + m.length + m[1] | 0;',
+  'a text of the entries of a list between two writes':
+    "const l = [h, 3]; l[1] = 9; const m = ''.concat(...l); l[1] = 1; h = h * 3 + m.length + ''.concat(...l).length | 0;",
+};
+// These ask something of the input, so another one can take a way that nobody recorded.
+const ASKS = new Set(['a field that was made only sometimes', 'a name that was worked out']);
+const STOPPED = new Error('never recorded');
+const stopped = () => {
+  throw STOPPED;
 };
 for (const [name, does] of Object.entries(FORMS))
   test(`what the VM gives comes behind the call: ${name}`, { skip }, async () => {
@@ -57,6 +68,13 @@ for (const [name, does] of Object.entries(FORMS))
     const { code, params } = decompile(choice.chosen.lifted, choice.chosen.explained);
     for (const x of [6, 0, 4, -3, 1e6]) {
       const given = params.map(({ value }) => (value === 6 ? x : value));
-      assert.equal(runInNewContext(`(${code})(...given)`, { given }), runInNewContext(make(x)), `${x}\n${code}`);
+      let gave;
+      try {
+        gave = runInNewContext(`(${code})(...given)`, { given, stopped });
+      } catch (e) {
+        if (!ASKS.has(name) || x === 6 || e !== STOPPED) throw e;
+        continue;
+      }
+      assert.equal(gave, runInNewContext(make(x)), `${x}\n${code}`);
     }
   });

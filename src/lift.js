@@ -123,6 +123,8 @@ const placeName = (node, names) => {
   return null;
 };
 // What an address was counted from, also when it was written to memory and read again on the way.
+// The values that a call was given. Of `f(...list)` and `[...list]` that is the list.
+const givenTo = ({ args }) => args.map((a) => (a.op === 'spread' ? a.args[0].v : a.v));
 const base = (node) => countedFrom(node).node;
 // The place in a list that an address was read from, if where it lies there was calculated: an interpreter that has its
 // calls in one list of its own keeps a position for each of them, such as `memory[frame + 4]`. Otherwise null.
@@ -2030,7 +2032,7 @@ function cut(records, dispatch, about, most) {
   const lookedAt = (cell, object) => {
     const earlier = stretch.writes.get(cell);
     const { calls, looks, seen } = stretch;
-    const gets = ({ args }) => args.some((a) => a.v === object);
+    const gets = (node) => givenTo(node).includes(object);
     const those = looks.filter(({ node }) => gets(node));
     if (!those.length || those.some(({ since }) => since !== calls.length)) {
       // A call that is a step anyway saw what was there before.
@@ -2046,7 +2048,7 @@ function cut(records, dispatch, about, most) {
     const isFirst = calls.every((c) => stretch.asFirst.has(c));
     for (const { node } of those) {
       asSteps.add(node);
-      if (isFirst && !node.args.some((a) => written.has(a.v))) stretch.asFirst.add(node);
+      if (isFirst && !givenTo(node).some((v) => written.has(v))) stretch.asFirst.add(node);
     }
     calls.push(...those.map(({ node }) => node));
     // How many calls were there before each write, now that these are gone from the list.
@@ -2060,7 +2062,7 @@ function cut(records, dispatch, about, most) {
     const { calls, looks, writes } = stretch;
     if (!looks.length) return;
     const written = new Set([...writes.values()].flatMap(({ target }) => (target ? [target[0].v] : [])));
-    const those = looks.filter(({ node }) => node.args.some((a) => written.has(a.v)) && contains(asked, node));
+    const those = looks.filter(({ node }) => givenTo(node).some((v) => written.has(v)) && contains(asked, node));
     if (those.every(({ since }) => since === calls.length)) makeSteps(those);
   };
   // Whether the instruction itself took away what was there. What it finds behind that says nothing of the time before.
@@ -2194,7 +2196,7 @@ function cut(records, dispatch, about, most) {
     if (step !== was) return picked(node, node.args[0]);
     if (!stretch || f.outside) return;
     if (!node.pure) stretch.calls.push(node);
-    else if (node.args.some((a) => a.v instanceof Ref)) stretch.looks.push({ node, since: stretch.calls.length });
+    else if (givenTo(node).some((v) => v instanceof Ref)) stretch.looks.push({ node, since: stretch.calls.length });
   };
   // A function with a loop, such as one that reads a number bit by bit, can be called more than once by one handler.
   // What comes behind the loop depends on the call, so the calls that lead to it belong to its name.
