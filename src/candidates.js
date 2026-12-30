@@ -14,7 +14,7 @@ import { explain } from './explain.js';
 import { findDispatch, lift } from './lift.js';
 import { LOOSE } from './is-vm.js';
 import { TooMuch, wasStopped } from './limit.js';
-import { tryOnRecorded } from './recorded-result.js';
+import { leftBy, memoryAfter, tryOnRecorded } from './recorded-result.js';
 import { parse } from './scopes.js';
 import { Ref } from './shadow.js';
 import { LEAST, tryNewInputs } from './trial.js';
@@ -29,6 +29,8 @@ const OTHER_ANSWER =
 const NO_ANSWER = 'the script itself gave nothing back, so nothing tells whether this is all that it did';
 const SAME_EACH_TIME = 'it takes nothing from outside, gives the same each time';
 const NO_JAVASCRIPT = 'its code is no JavaScript, so nobody can run it: a part of it has no name that the code knows';
+const OTHER_THAN_LEFT =
+  'the script gave something else than what this left in its memory, so it did more with it or did not use it';
 const MOST_CODE = 2e6; // Characters that are read again to know that
 const ONLY_THAT = 'it was tried with no other input';
 export const RESTS = 'it takes for granted what was the same each time, and nothing proves that';
@@ -42,12 +44,14 @@ const isWithoutInput = ({ params }, { steps, runs: [{ asWritten, program }] }) =
   params.every(({ value, f }) => isList(value, program) || (!value && f?.[0] === 'var' && asWritten.has(f[1]))) &&
   steps.every((s) => s.stretches.every((x) => !x.calls.length));
 
-// Whether the script gave in the end what a run of the VM gave, or what it left in a variable of the page: null if it
-// gave nothing, as most scripts of a page do.
+// Whether the script gave in the end what a run of the VM gave, or what it left in a variable of the page or in its
+// memory. Null if it gave nothing, as most scripts of a page do, or if only its own code can tell.
 const isAnswer = (lifted) => {
   const ends = lifted.runs.filter((r) => r.end !== undefined);
   const isSame = (a, b) => a !== undefined && (a instanceof Ref ? a.id === b?.id : Object.is(a, b));
   if (ends.some((r) => [r.gave, ...writtenBy(lifted, r).values()].some((v) => isSame(v, r.end)))) return true;
+  const left = (r) => (r.outputs.size ? leftBy(r, memoryAfter(lifted, r).cells) : []);
+  if (ends.some((r) => left(r).some((v) => isSame(v, r.end)))) return true;
   return ends.some((r) => r.gave !== undefined) ? false : null;
 };
 
@@ -235,7 +239,9 @@ export function readingOf({ chosen, others }) {
   if (!chosen)
     return { state: 'none', why: ['no place was found whose program gives what the script got'], candidates };
   const { tried, against, takesNothing, rests = [] } = chosen;
-  const doubts = chosen.isAnswer === null ? [...chosen.doubts, NO_ANSWER] : chosen.doubts;
+  const gave = chosen.lifted?.runs.some((r) => r.outputs.size && r.end !== undefined);
+  const unknown = gave ? OTHER_THAN_LEFT : NO_ANSWER;
+  const doubts = chosen.isAnswer === null ? [...chosen.doubts, unknown] : chosen.doubts;
   const says = (state, why) => ({ state, why, detail: tried?.detail, compared: tried?.compared, candidates });
   if (against.length) return says('wrong', against);
   // One that was not run, as in a page, rests on the same things.

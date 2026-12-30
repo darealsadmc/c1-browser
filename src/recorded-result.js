@@ -28,7 +28,7 @@ const READS =
 
 // What is known when a run is over: { cells: place -> value, seen: the places that were only read, changed: the numbers
 // of the objects that something changed without a word about what they hold now }.
-function memoryAfter(lifted, run) {
+export function memoryAfter(lifted, run) {
   const [cells, seen, changed] = [new Map(), new Set(), new Set()];
   const inside = lifted.steps.filter((s) => s.at >= run.from && s.at <= run.until).sort((a, b) => a.at - b.at);
   const write = (place, v) => {
@@ -58,6 +58,8 @@ function memoryAfter(lifted, run) {
   }
   return { cells, seen, changed };
 }
+/** What the script read afterwards out of the memory of a run. */
+export const leftBy = (run, cells) => [...run.outputs.keys()].map((place) => cells.get(place));
 
 // The functions that the comparison uses inside of the V8 test program. Each gives what is wrong as a text, or null.
 const HELPERS = `
@@ -244,7 +246,7 @@ function recorded(lifted, run, names) {
     return { ...found, text, compared: 'returned' };
   }
   // It gave nothing, but the script read something afterwards that it had left in its memory.
-  const left = [...run.outputs.keys()].map((place) => cells.get(place));
+  const left = leftBy(run, cells);
   const one = left.length === 1;
   left.forEach((v, n) => found.add(v, one ? 'result' : `result?.[${n}]`));
   for (const [it, v] of outside) found.add(v, it);

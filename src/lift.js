@@ -32,7 +32,7 @@ import { giveOneName, nameOutputs } from './one-name.js';
 import { joinCopies, workOf } from './same-code.js';
 import { isCode, isFixed, isText, mayBeText, OTHER, Ref, Shadow, stepsOf, unnamedPlace } from './shadow.js';
 import { ListChanges } from './list-changes.js';
-import { ListEnds } from './list-ends.js';
+import { isFromEnd, ListEnds } from './list-ends.js';
 import { LANGUAGE } from './standard.js';
 import { LOST, States } from './vm-states.js';
 import { PossibleFlows } from './possible-flows.js';
@@ -1334,6 +1334,7 @@ function cut(records, dispatch, about, most) {
         handlers: null, // The list that functions for opcodes came from
         written: new Set(),
         outputs: new Map(),
+        lengths: new Map(), // Place of a length -> how often it was read afterwards for something else than an entry
         pc:
           (moving && placeName(positionOf(key, moving) ?? key, names)) ||
           (!first && dispatch.position && placeName(key, names)) ||
@@ -1501,6 +1502,21 @@ function cut(records, dispatch, about, most) {
     if (first && object.v instanceof Ref)
       names.see(object.v, running, bytecode, isInside ? run.index : runs.length, isInside);
   };
+  const leaves = (node, object, key) => {
+    // The length that somebody finds the last entry with, as `s[s.length - 1]` and pop() do, is nothing that was left
+    // for them. One that was asked for something else as well stays.
+    const list = `${object.v.id}.length`;
+    const asked = ended.lengths.get(list) ?? 0;
+    if (key.v === 'length') ended.lengths.set(list, asked + 1);
+    if (asked && isFromEnd(object.v.id, key)) {
+      ended.lengths.set(list, asked - 1);
+      if (asked === 1) ended.outputs.delete(list);
+    }
+    if (ended.outputs.has(node.cell)) return;
+    const holder = names.of(object.v);
+    ended.things.set(holder, object.v);
+    ended.outputs.set(node.cell, ['cell', ['object', holder], num(key.v)]);
+  };
   shadowEyes.load = (node, object, key) => {
     if (stretch?.unnamed.has(object.v?.id)) unclear.add(node);
     if (changes) saw(object, key, node.v, false);
@@ -1510,11 +1526,7 @@ function cut(records, dispatch, about, most) {
     const isNamed = !isPage && LANGUAGE.has(key.v) && globals.get(object.v?.id) === 'globalThis' && !node.from;
     if ((isPage || isNamed) && node.v instanceof Ref && !globals.has(node.v.id)) globals.set(node.v.id, key.v);
     // What the VM leaves in its memory for whoever started it.
-    if (!step && ended?.written.has(node.cell) && !ended.outputs.has(node.cell)) {
-      const holder = names.of(object.v);
-      ended.things.set(holder, object.v);
-      ended.outputs.set(node.cell, ['cell', ['object', holder], num(key.v)]);
-    }
+    if (!step && ended?.written.has(node.cell)) leaves(node, object, key);
     if (away()) {
       const was = step;
       load(node, object, key);

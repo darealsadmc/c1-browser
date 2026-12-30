@@ -35,7 +35,10 @@ export class ListEnds {
     about.entries.set(place, at);
     if (canBeLonger) about.lengths.add(length);
   }
-  /** `calls`: what was called until now. The length was written. Gives the places of the entries that were written before and are gone with it. */
+  /**
+   * The length was written, after these `calls`. Gives the places of the entries that were written before and are gone
+   * with it.
+   */
   cut(list, node, calls) {
     const about = this.#about(list.id);
     const at = this.#counted(list.id, node);
@@ -46,6 +49,12 @@ export class ListEnds {
     for (const place of gone) about.entries.delete(place);
     return gone;
   }
+}
+/** Whether a place in a list is found with its length, as in `s[s.length - 1]`. */
+export function isFromEnd(id, { op, args }) {
+  const [from, more] = args;
+  if (!/^[-+]$/.test(op) || more?.op !== 'const') return false;
+  return (from.op === 'cell' && from.args[1].v === 'length' && from.args[0].v?.id === id) || isFromEnd(id, from);
 }
 // Whether a call was given the list, or is a method of it.
 const gets = ({ receiver, callee, args }, list) =>
