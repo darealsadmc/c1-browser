@@ -92,14 +92,13 @@ const CHANGES = {
   'a pop': [['pop', 5, 1]],
 };
 for (const [read, instruction] of Object.entries(READS))
-  // todo: #417
-  test(`what was read before a list changed stays as it was: ${read}`, { skip, todo: read === 'spread' }, async () => {
+  test(`what was read before a list changed stays as it was: ${read}`, { skip }, async () => {
     for (const change of Object.values(CHANGES))
       await isRight([...FILLED, ['move', 3, 1], instruction, ...change, ...LATER]);
   });
 
 // #418
-test('a pop of an empty list takes nothing away', { skip, todo: true }, () =>
+test('a pop of an empty list takes nothing away', { skip }, () =>
   isRight([...FILLED, ['list', 2], ['push', 2, 3], ['pop', 5, 2], ['pop', 5, 2], ['push', 2, 4], ['pop', 5, 1], ['add', 5], ['join', 4, 2], ['add', 4], ['end']])); // prettier-ignore
 
 // Programs of chance, the same ones each time.

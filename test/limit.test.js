@@ -1,8 +1,9 @@
 // Whatever a page does, following it ends: with an answer, or with words that say where it stopped.
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { Worker } from 'node:worker_threads';
 import { cutOut } from '../src/extract.js';
-import { filled, spend, TooMuch, withLimit } from '../src/limit.js';
+import { filled, isFuller, spend, TooMuch, withLimit } from '../src/limit.js';
 import { collect, memory } from '../src/platform.js';
 import { findSent } from '../src/payload.js';
 import { doubts, follow, threadsOf } from '../src/taint.js';
@@ -14,7 +15,7 @@ const grows = (rounds) => `let s = '' + Date.now(); const kept = [];
   for (let i = 0; i < ${rounds}; i++) { s += String.fromCharCode(97 + (i & 15)); kept.push(s); }
   Symbol.for(s);`;
 const WORDS =
-  /^Too much to follow, stopped at step \d+ of the trace: it needs more than \d+ MB\. Everything before that is answered/;
+  /^Too much to follow, stopped at step \d+ of the trace, \d+ % of it: it needs more than \d+ MB \(it uses \d+ MB, \d+ of \d+ MB are free\)\. Everything before that is answered/;
 
 test('the counter looks at the memory and says where it stopped', () => {
   const kept = [];
@@ -34,9 +35,65 @@ test('the counter looks at the memory and says where it stopped', () => {
   };
   assert.throws(
     () => withLimit(() => 'there', forever, { seconds: 0.05 }),
-    /stopped at there: it takes more than 0.05 seconds of computing/,
+    /stopped at there: it takes more than 0.05 seconds of computing \(it uses \d+ MB/,
   );
   spend(1e9); // Nobody asked for an end here
+});
+
+test('work that can keep less hears in time that the memory fills, and garbage does not count', () => {
+  const kept = [];
+  const megabytes = 60;
+  collect();
+  const before = memory().used;
+  const round = (list) => list.push(filled(2000, 1).map((_, n) => ({ n })));
+  const until = withLimit(
+    () => 'here',
+    () => {
+      for (let n = 0; n < 3000; n++) {
+        round([]);
+        assert.equal(isFuller(0.5), false, 'nothing of it is needed any more');
+      }
+      while (!isFuller(0.5)) round(kept);
+      return memory().used - before;
+    },
+    { megabytes },
+  );
+  assert.ok(until > (megabytes * 0.45) << 20 && until < (megabytes * 0.8) << 20, `${until} bytes were in use`);
+  assert.equal(isFuller(0.5), false, 'without a limit there is no end');
+});
+
+// The same free memory is seen by all, and each takes it as fast as it can.
+test('two at once leave free what has to stay free', { timeout: 60000 }, async () => {
+  const [all, kept, small] = [420, 150, 40]; // Megabytes
+  const used = new Float64Array(new SharedArrayBuffer(3 * 8)); // Of each, and the least that was ever free
+  used[2] = all;
+  const both = [0, 1].map((n) => {
+    const worker = new Worker(new URL('./fills-memory.js', import.meta.url), {
+      workerData: { n, used, all, kept, small },
+    });
+    return new Promise((ok, no) => worker.on('message', ok).on('error', no));
+  });
+  const said = await Promise.all(both);
+  for (const { message, took } of said) {
+    assert.match(message, /^Too much to follow, stopped at round \d+: 150 MB of this computer's memory stay free \(it/);
+    assert.ok(took > small, `${took} MB`);
+  }
+  assert.ok(used[2] > kept - 40, `${used[2]} MB were left`);
+  assert.ok(said[0].took + said[1].took > 150, 'they used what there was');
+});
+
+test('a long trace is no reason to stop, and little is given even when nothing is free', () => {
+  const list = [];
+  const some = () => {
+    for (let n = 0; n < 1e6; n++) spend();
+    for (let n = 0; n < 1000; n++) list.push(filled(100, n));
+    return 'done';
+  };
+  assert.equal(
+    withLimit(() => 'here', some, { free: () => 0 }),
+    'done',
+  );
+  assert.throws(() => withLimit(() => 'here', some, { spent: 5e5 }), /stopped at here: it makes more than 0.5 million/);
 });
 
 test('what was found before the end is answered, and what came later is said to be missing', { skip }, async () => {

@@ -4,9 +4,7 @@ export const LEAST = 24; // Pixels
 const WIDEST = 1600;
 const isWidth = (n) => Number.isFinite(n) && n >= LEAST && n <= WIDEST;
 const names = (list) => (Array.isArray(list) ? list.filter((k) => typeof k === 'string') : []);
-// Tracks without a width in pixels share what is left, but do not get smaller than this in a table that scrolls
-// sideways.
-const pixels = (track) => Number(/^(\d+(?:\.\d+)?)px$/.exec(track ?? '')?.[1] ?? 90);
+const SHARE = 90; // Pixels of a column that shares what is left, for each fr, in a table that scrolls sideways
 
 export class Columns {
   #store;
@@ -67,16 +65,22 @@ export class Columns {
   }
 }
 
+const PADDING = 24; // Of a row, both sides
+const GAP = 12;
 export const tracksOf = (columns) => columns.map((c) => c.width ?? 'minmax(0, 1fr)').join(' ');
+const trackOf = ({ width = 'minmax(0, 1fr)' }) => {
+  const [, least = 0, most, unit] = /^(?:minmax\((\d+)(?:px)?, )?([\d.]+)(px|fr)\)?$/.exec(width) ?? ['', 0, 1, 'fr'];
+  return { least: Number(least), most: Number(most), unit };
+};
+const isFixed = (track) => track.unit === 'px';
+const around = (columns) => PADDING + GAP * (columns.length - 1);
 /** How many pixels each column gets in a table of this width: what the browser works out from the same tracks. */
 export function widthsOf(columns, room) {
-  const tracks = columns.map(({ width = 'minmax(0, 1fr)' }) => {
-    const [, least = 0, most, unit] = /^(?:minmax\((\d+)(?:px)?, )?([\d.]+)(px|fr)\)?$/.exec(width) ?? [, 0, 1, 'fr'];
-    return { least: Number(least), most: Number(most), unit };
-  });
-  const isFixed = (t) => t.unit === 'px';
-  const left = tracks.filter(isFixed).reduce((n, t) => n - t.most, room - 24 - 12 * (columns.length - 1));
+  const tracks = columns.map(trackOf);
+  const left = tracks.filter(isFixed).reduce((n, t) => n - t.most, room - around(columns));
   const shares = tracks.filter((t) => !isFixed(t)).reduce((n, t) => n + t.most, 0);
   return tracks.map((t) => (isFixed(t) ? t.most : Math.max(t.least, (left * t.most) / shares)));
 }
-export const leastWidth = (columns) => columns.reduce((n, c) => n + pixels(c.width) + 10, 16);
+/** The width at which every column can still be read. One with a width takes all of it before the others share. */
+export const leastWidth = (columns) =>
+  columns.map(trackOf).reduce((n, t) => n + (isFixed(t) ? t.most : Math.max(t.least, SHARE * t.most)), around(columns));

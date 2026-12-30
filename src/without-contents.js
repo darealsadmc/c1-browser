@@ -13,14 +13,15 @@ import { KEYS } from './untrusted.js';
 const WORDS = new Set(
   (
     'recording id ids event script kind after limit page run runs show step a b against all name opcode dispatcher layer ' +
-    'thread how depth from_ms to_ms caller argument type state agrees'
+    'thread how depth from_ms to_ms caller argument type state agrees again'
   ).split(' '),
 );
 const SAID = new Set(['note', 'revise', 'name', 'check_name']); // What the agent writes itself
 export const ALLOWED = new Set(
   (
     'start recipe recordings instances import overview events why scripts sensors follow payload vm compare diff show ' +
-    'request execution variants trace_diff probe_map blind_spots notebook names note revise name check_name'
+    'request execution variants trace_diff probe_map blind_spots notebook names note revise name check_name ' +
+    'stop_reading'
   ).split(' '),
 );
 const REFUSED =

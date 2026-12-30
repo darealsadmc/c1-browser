@@ -53,3 +53,43 @@ test('steps that cannot be read are not called a script without a program', asyn
   answer = [{ name: '1:1', bytes: 5 }];
   assert.deepEqual(await read(), ['no place was found', 'No program found']);
 });
+
+test('a stop ends the reading and keeps the worker where the page shares memory with it, and a second one ends both', async (t) => {
+  t.after(() => delete globalThis.crossOriginIsolated);
+  for (const isShared of [true, false]) {
+    globalThis.crossOriginIsolated = isShared;
+    let [stops, ended, answer] = [null, 0, null];
+    const worker = {
+      terminate: () => ended++,
+      postMessage(m) {
+        if (m.ask === 'begin') stops = m.stops;
+        if (m.ask === 'threads') queueMicrotask(() => this.onmessage({ data: { to: m.to, answer: [{ name: '1:1', bytes: 5 }] } })); // prettier-ignore
+        if (m.ask === 'open') answer = (meta) => this.onmessage({ data: { to: m.to, answer: meta } });
+      },
+    };
+    const tracer = new Tracer(() => worker, () => {}); // prettier-ignore
+    const begin = async () => {
+      const read = tracer.want(800);
+      await new Promise((ok) => setTimeout(ok, 5));
+      return read;
+    };
+    begin();
+    await new Promise((ok) => setTimeout(ok, 20));
+    tracer.stop();
+    if (!isShared) {
+      assert.deepEqual([stops, ended, tracer.error], [null, 1, 'Stopped']);
+      continue;
+    }
+    assert.deepEqual([stops[0], ended, tracer.error, tracer.stage.stage], [1, 0, '', 'Stopping']);
+    answer({ steps: 7, isStopped: true });
+    await new Promise((ok) => setTimeout(ok, 5));
+    assert.equal(tracer.meta.steps, 7, 'the part is shown');
+    tracer.again();
+    begin();
+    await new Promise((ok) => setTimeout(ok, 20));
+    assert.equal(stops[0], 0, 'a new reading is not stopped');
+    tracer.stop();
+    tracer.stop();
+    assert.deepEqual([ended, tracer.error], [1, 'Stopped']);
+  }
+});

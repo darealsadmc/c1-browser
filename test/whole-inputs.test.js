@@ -60,7 +60,7 @@ const FORMS = {
   'an object that lost a name': ['(delete x[y], Object.keys(x).join())', OBJECTS],
 };
 
-// An empty list has no last entry, and `length -= 1` throws there.
+// The result of pop() is not used there, and `length -= 1` throws for an empty list.
 const TODO = { 'a list that lost its last entry': '#443' };
 
 for (const [name, [work, inputs]] of Object.entries(FORMS)) {

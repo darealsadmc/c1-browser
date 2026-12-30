@@ -10,6 +10,7 @@
 // made from these numbers and words of our own, never from a text of the page. Where a page may not make functions, one
 // loop runs the numbers, up to twice as slowly and with the same results.
 import { outputsOf, row, ruleOf } from './bytecodes.js';
+import { spend } from './limit.js';
 import { longTexts } from './long-texts.js';
 import { CALC, OTHER, Ref, TWO, TYPES, codesOf, equal, isSame, stepsOf, typeOf } from './shadow.js';
 
@@ -618,6 +619,7 @@ export class StepCheck {
    */
   run(until = this.bytes.length, { goesOn = false } = {}) {
     while (this.p < until) {
+      spend();
       const from = this.p;
       if (from >= this.#nextSnapshot && !this.#isAgain) this.#takeSnapshot();
       if (!goesOn) {

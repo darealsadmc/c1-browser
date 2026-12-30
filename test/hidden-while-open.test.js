@@ -24,8 +24,8 @@ const KEPT = {
   'target-verbs.js': 'index: digests, whose places are read from the store',
   'tool-verbs.js': 'interest: a timer that keeps the connection',
   'verbs.js':
-    'withheld queue held sessions book secrets caution asked: a key, a queue, who decides, Sessions.of() asks first, ' +
-    'NameBook asks for each name, secrets are only hidden with it, hosts for a question to the person',
+    'withheld queue held sessions book secrets caution kept asked: a key, a queue, who decides, Sessions.of() asks first, ' +
+    'NameBook asks for each name, secrets are only hidden with it, hosts for a question to the person, an answer that came too late and has the list of hidden sites in its key',
   'version-verbs.js': 'last: textOf() opens both scripts again first',
   'vm-recording.js': 'last traced: the list is a part of the key, and resolve() asks first',
   'wasm-verbs.js': 'kept: bytesOf() reads the module again first',

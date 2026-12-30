@@ -144,8 +144,8 @@ Then `src/site-program.js` follows up to 40 of its calls back: the check gives t
 formulas from there to the call, through all loops. Where these formulas read one list at the number divided by 1, 2, 4 … 32, that list is
 named as the program.
 
-Such a place `looks like a dispatcher`. That is no proof, and the answer says `proven: false` beside the counts. When no other place stands
-and the trace is smaller than about 5 million steps, the VM is lifted from there: each call begins an instruction, the function is its opcode
+Such a place `looks like a dispatcher`. That is no proof, and the answer says `proven: false` beside the counts. When no other place stands,
+the VM is lifted from there: each call begins an instruction, the function is its opcode
 and the number its address. A handler that runs without a new number, because the instruction before put it in place, belongs to that one.
 Only a program that gives the recorded result is taken; everything else stays a hint. In a recorded page with
 26.2 million steps one place of all passes: 5,564 calls of 53 functions, 3,315 numbers, 2,249 calls that came back to one of them and 13 of
@@ -400,6 +400,21 @@ instruction comes from `src/before-run.js`: only what its code says counts for e
 size of the first frame, is taken for granted and named, so such a program is `assumed` and not `checked`. A number of the input is never written
 down as a constant.
 
+### Registers that are closures
+
+`function reg(v) { return { get: () => v, set: (w) => { v = w; } }; }` makes a scope for each register, and the program picks
+the closure, `R[c[p++]].get()`. A formula with the name of one such scope holds for one register only. So a scope that one function of the
+script finds in several copies is an object in memory like any other (`src/scope-copies.js`): it lies in the function, `R[x].get.<scope 0>`,
+and its variables are its fields. The first walk sees which scopes these are, the second one reads them that way. A scope that is there
+once keeps its name. A function that only reads and writes such variables belongs to the instruction, also when the lookup gave the function
+itself, `R[c[p++]]()`; where functions of several kinds are called at one place, they belong to the program and stay calls.
+
+A register that always is the same closure becomes a variable, `r3`. One that is replaced or moved while the program runs says in the code
+where it looks: `q6.get["<scope 0>"][2]`. If the program hands a function to somebody else, its scope stays in memory, and that nobody
+else changes the others is named as assumed. A register that an input picks is not explained.
+
+Limits: getters and setters over a closure (#442), and a register that was found before the reading had to begin anew after a gap in the trace.
+
 ### Constants in the code of a handler
 
 A handler can look its constant up in a list that its code spells out: `r[a] = [true, false, null][c[p++]]`. V8 copies such a list from
@@ -556,8 +571,8 @@ the VM sends its result. `sent` names the steps of the VM whose readings are in 
 `c1 vm <trace> values`, `state` and `value` show the data beside the code. `src/vm-states.js` keeps every write of every step in packed
 arrays, in order and sorted by place, so a value at any step is found by halving and nothing is replayed. A run of 325,725 VM steps with
 1.4 million writes takes 35 MB. One state takes 0.1 ms, the changes since the step before 0.01 ms, since step 0 up to 23 ms. Reading the
-trace is what costs: 54 s for that run, 3 s for 16,295 steps. Formulas are made for the first 200,000 steps only; later steps have their
-state, and their formula is looked up among those already known.
+trace is what costs: 54 s for that run, 3 s for 16,295 steps. Formulas are made for as long as less than 60 % of the memory for the
+analysis is in use; later steps have their state, and their formula is looked up among those already known.
 
 `state --step N --against last|here|M` compares with the step before, the last time this run was at the same address, or a chosen step.
 `@5` behind a value is the step that wrote it. Limits:
@@ -588,7 +603,7 @@ change from outside, or `unknown`. `argument2` stands for what the call of that 
   Steps that only moved the top of a stack are such steps. They stand behind the others and count in `only_picked`, not in `total`.
   What is made of something that a value only picked was not calculated with that value either.
 - A branch that decided whether a step ran at all is listed under `uses`, but `origin` does not count it as part of the value.
-- Steps behind the first 200,000 have no recorded reads. `uses` does not see them, and `origin` goes through
+- Steps behind those with formulas have no recorded reads. `uses` does not see them, and `origin` goes through
   them only where a known formula fits what the step wrote; what a call gave there is taken from where it was put.
 - 100,000 instructions are followed at most, then the answer says `cut`.
 

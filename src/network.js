@@ -39,7 +39,7 @@ export function networkRecorder({ store, instance, cdp, places, targetOf, track,
   function frame(p, s, direction) {
     const { opcode, payloadData } = p.response;
     const url = sockets.get(`${s}:${p.requestId}`);
-    store.insert('frames', { instance, place: placeOf({ session: s, urls: [url] }), url, direction, opcode, body: store.put(Buffer.from(payloadData, opcode === 1 ? 'utf8' : 'base64')) });
+    store.putFrames([{ instance, place: placeOf({ session: s, urls: [url] }), url, direction, opcode, bytes: Buffer.from(payloadData, opcode === 1 ? 'utf8' : 'base64') }]);
   }
   const ofSocket = (p, s, found) => store.update('requests', live.get(`${s}:${p.requestId}`).hops[0], found);
   const on = {

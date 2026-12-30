@@ -125,6 +125,11 @@ export function evaluate(f, at) {
     case 'given':
     case 'new':
     case 'fresh':
+    case 'list':
+    case 'copy':
+    case 'rest':
+    case 'regexp':
+    case 'spread':
     case 'global':
     case 'guest':
       return UNKNOWN;
@@ -221,6 +226,14 @@ const unsigned = (v) => `0x${(v >>> 0).toString(16)} | 0`;
 const BITWISE = new Set(['|', '^', '&', '<<', '>>', '>>>']);
 export const numberText = (v) => (isWideNegative(v) ? unsigned(v) : literal(v));
 
+// `const { a, ...rest } = from` gives a new object without some of the names. The arrow has names of its own only, so
+// that none of the program is hidden in there.
+const restText = ([from, ...without]) => {
+  const names = without.map((_, n) => `k${n}`);
+  const left = names.map((name, n) => `[${name}]: _${n}, `).join('');
+  return `((o${names.map((name) => `, ${name}`).join('')}) => { const { ${left}...rest } = o; return rest; })(${[from, ...without].join(', ')})`; // prettier-ignore
+};
+
 // JavaScript-like text. `names`: { variable(name), object(name), operand(n), address(n) } say what things are called.
 export function text(f, names = {}, outer = 0) {
   const t = (a, rank = 0) => text(a, names, rank);
@@ -253,6 +266,14 @@ export function text(f, names = {}, outer = 0) {
         .slice(1)
         .map((a) => t(a))
         .join(', ')}]`;
+    case 'spread':
+      return `...${t(f[1])}`;
+    case 'copy':
+      return `({ ...${t(f[1])} })`;
+    case 'rest':
+      return restText(f.slice(1).map((a) => t(a)));
+    case 'regexp':
+      return `/${f[1][1]}/${f[2][1]}`;
     case 'here':
       return f[1] ? `here+${f[1]}` : 'here';
     case 'at':
@@ -294,7 +315,7 @@ export function text(f, names = {}, outer = 0) {
       if (name === DELETES) return wrap(`delete ${t(self, 20)}[${t(args[0])}]`, 14);
       if (/^as(Int|Uint)N$/.test(name)) return `BigInt.${name}(${args.map((a) => t(a)).join(', ')})`;
       const isAlone = !self || (self[0] === 'num' && self[1] === undefined);
-      const owner = isOfMath(name) ? 'Math.' : isAlone ? (OF_TEXTS.has(name) ? 'String.' : '') : `${t(self, 20)}.`; // prettier-ignore
+      const owner = isOfMath(name) ? 'Math.' : isAlone ? (OF_TEXTS.has(name) ? 'String.' : name === 'assign' ? 'Object.' : '') : `${t(self, 20)}.`; // prettier-ignore
       return `${owner}${name}(${args.map((a) => t(a)).join(', ')})`;
     }
     case 'neg':

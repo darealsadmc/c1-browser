@@ -2,6 +2,7 @@
 // that VM. The page runs it in a worker of its own, because lifting takes 0.2 ms a step.
 import { elsewhereText, signsOf, unexplainedText } from './against.js';
 import { grantedRows } from './granted.js';
+import { saysStopped, watched } from './limit.js';
 import { blocksOf } from './vm-blocks.js';
 import { Buffer } from './platform.js';
 import { RecordingReader } from './recording.js';
@@ -15,7 +16,12 @@ import { show, UNSEEN } from './vm-view.js';
 const USES = 500; // Rows of one answer
 const HISTORY = 1000;
 const CELLS = 5000;
+const MOST = 5; // Places that are compared, the same as in src/candidates.js
+const NEARLY = 0.9; // Of the work of the script: nothing better is looked for
+const LONG = 10_000; // Milliseconds of one lifting, from which on no other place is lifted to compare it
 const EVERY_SLOT = '*'; // The same in interface/tracer.js
+
+const bytesOf = (records) => records.reduce((n, r) => n + (r.kind === 'Steps' ? r.fields.value.length : 0), 0);
 
 // The interpreter as names are kept for it, see known-names.js: { script: SHA-256 of its text, start }.
 async function placeOf(vm) {
@@ -30,10 +36,14 @@ export class VmDesk {
   #tell;
   #threads = null;
   #vm = null;
+  #stops;
+  #isStopped = false; // The last lifting
   // ask(question): how the reader of a session asks, see interface/reader.js. tell({ stage, done, all })
-  constructor(ask, tell = () => {}) {
+  // `stops()`: how often somebody asked for an end of the lifting, if they can.
+  constructor(ask, tell = () => {}, stops = () => 0) {
     this.#ask = ask;
     this.#tell = tell;
+    this.#stops = stops;
   }
 
   // Reads the recording once and keeps only what the lifting needs.
@@ -59,16 +69,67 @@ export class VmDesk {
     }
     return this.#threads.map((records) => ({
       name: `${records[0].process}:${records[0].stream}`,
-      bytes: records.reduce((n, r) => n + (r.kind === 'Steps' ? r.fields.value.length : 0), 0),
+      bytes: bytesOf(records),
     }));
   }
 
-  // Lifts one VM. thread and dispatcher count from 1; choices: [[slot, role]], what a person says a value is.
-  async open({ thread = 1, dispatcher = 1, choices = [] } = {}) {
+  // How far a walk through these records is.
+  #listen(records) {
+    const all = bytesOf(records);
+    const tell = ({ stage, at, part }) =>
+      this.#tell({ stage: `${stage}: ${at}`, ...(part !== undefined && { done: Math.floor(part * all), all }) });
+    watched({ tell, stops: this.#stops });
+  }
+
+  // Notes whether somebody stopped it, also when there is nothing to show for it.
+  #kept(lifting) {
+    try {
+      const vm = lifting();
+      this.#isStopped = saysStopped(vm.lifted.ended);
+      return vm;
+    } catch (e) {
+      this.#isStopped = saysStopped(e.message);
+      throw e;
+    }
+  }
+
+  // The place that explains most of what the script did, the one that is used most first. The program is not run here,
+  // so this can choose another one than src/candidates.js. { vm, number, isCompared }
+  #best(records) {
+    const from = performance.now();
+    let best = { vm: this.#kept(() => new TracedVm(records, 1)), number: 1 };
+    best.worth = worthOf(best.vm);
+    if (best.worth >= NEARLY || this.#isStopped) return { ...best, isCompared: true };
+    const last = Math.min(MOST, best.vm.lifted.dispatch.others.length + 1);
+    if (last > 1 && performance.now() - from > LONG) return { ...best, isCompared: false };
+    for (let number = 2; number <= last && best.worth < NEARLY; number++) {
+      this.#tell({ stage: `Lifting place ${number} to compare it` });
+      const vm = liftedAt(records, number);
+      if (this.#stops() > 0) break;
+      const worth = vm ? worthOf(vm) : 0;
+      if (worth > best.worth) best = { vm, number, worth };
+    }
+    return { ...best, isCompared: true };
+  }
+
+  // Lifts one VM. thread and dispatcher count from 1, and without a dispatcher the best one is taken. choices:
+  // [[slot, role]], what a person says a value is.
+  async open({ thread = 1, dispatcher: wanted = 0, choices = [] } = {}) {
     await this.threads();
     this.#vm = null;
+    // What is kept for these records is a part.
+    if (this.#isStopped) this.#threads = this.#threads.map((records) => [...records]);
+    this.#isStopped = false;
     this.#tell({ stage: 'Lifting' });
-    const vm = new TracedVm(this.#threads[thread - 1], dispatcher, undefined, new Map(choices));
+    this.#listen(this.#threads[thread - 1]);
+    const records = this.#threads[thread - 1];
+    const lifting = () => new TracedVm(records, wanted || 1, undefined, new Map(choices));
+    const isGiven = wanted > 0 || choices.length > 0;
+    const {
+      vm,
+      number: dispatcher,
+      isCompared,
+    } = isGiven ? { vm: this.#kept(lifting), number: wanted || 1, isCompared: true } : this.#best(records);
     const { runs } = vm.lifted;
     const steps = new Array(runs.length).fill(0);
     const first = [];
@@ -89,7 +150,9 @@ export class VmDesk {
         steps: steps[k],
         first: first[k],
       })),
-      reading: readingOf(vm, dispatcher),
+      dispatcher,
+      reading: readingOf(vm, dispatcher, isCompared),
+      isStopped: this.#isStopped, // Somebody ended it, and it can be read again
       interpreter: await placeOf(vm),
       opcodes: score.opcodes,
       explained: score.explained,
@@ -265,10 +328,26 @@ export class VmDesk {
   }
 }
 
+// The VM at a place, or null if no program can be cut out there.
+function liftedAt(records, number) {
+  try {
+    return new TracedVm(records, number);
+  } catch {
+    return null;
+  }
+}
+// How much of what the script did a place explains, from 0 to 1. Nothing, if something speaks against it.
+function worthOf({ lifted, explained }) {
+  const { work, missing, kind } = signsOf(lifted, lifted.dispatch);
+  if (kind || (missing && !lifted.ended)) return 0;
+  const { steps, stepsExplained } = explained.score;
+  return steps ? (work * stepsExplained) / steps : 0;
+}
+
 // How far the program can be believed: { state, why, candidates }. `open` means that nobody ran it against the result
 // that was recorded. A wrong loop can be explained without a mistake too, so that no opcode is unknown says nothing.
 // Every place that picks code by a number is a candidate; they count from 1 like `dispatcher`.
-function readingOf(vm, dispatcher) {
+function readingOf(vm, dispatcher, isCompared) {
   const { dispatch, codes } = vm.lifted;
   const others = [...dispatch.others];
   others.splice(dispatcher - 1, 0, dispatch);
@@ -287,8 +366,11 @@ function readingOf(vm, dispatcher) {
   });
   // The program is not run here, so only what the steps show can speak against it.
   const { signs, work, missing, kind } = signsOf(vm.lifted, dispatch);
-  const against = [kind, missing].filter(Boolean);
-  const doubts = [elsewhereText(work), unexplainedText(vm.explained.score)].filter(Boolean);
+  const against = [kind, vm.lifted.ended ? null : missing].filter(Boolean);
+  const notCompared = isCompared ? null : 'the other places were not compared, because lifting one of them takes long';
+  const doubts = [vm.lifted.ended, notCompared, elsewhereText(work), unexplainedText(vm.explained.score)].filter(
+    Boolean,
+  );
   return { state: against.length ? 'wrong' : 'open', why: [...against, ...doubts, ...signs.why], candidates };
 }
 

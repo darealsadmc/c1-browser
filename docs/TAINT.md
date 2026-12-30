@@ -105,11 +105,34 @@ parameters included, and every byte has all of these sources. They are no source
 
 ## Where it ends
 
-A page decides how long its trace is. `src/limit.js` ends the work when it needs 1200 MB more than before, 60% of what Node may use, or ten
-minutes of computing, not of the clock: `Too much to follow, stopped at step N of the trace: ...`. What was handed out before that step is
-answered as always, and the answer says that what came later is missing. Every loop and every list whose size a page decides pays with
-`spend()`, and now and then that looks at the memory in use, after a collection when it seems full. The steps of a VM (`src/lift.js`) do not
-have this end yet.
+A page decides how long its trace is, and the length alone ends nothing. `src/limit.js` ends the work when less than 2048 MB of the computer's
+memory are free or when 85% of what its own thread may use is taken. Both are asked while it runs, so two analyses at once leave the 2048 MB
+as well. Work that took less than 256 MB goes on even then, since ending it would free nothing. The answer has the numbers: `Too much to
+follow, stopped at step N of the trace, 43 % of it: 2048 MB of this computer's memory stay free (it uses 3100 MB, 2031 of 16310 MB are free)`.
+What was handed out before that step is answered as always, and the answer says that what came later is missing. Every loop and every list
+whose size a page decides pays with `spend()`, and now and then that looks, after a collection when it seems full.
+
+Whoever waits is told how far it is: `lift, pass 1 of 2: step 1560079 of the trace, 49 % of it, 274 MB used, 6836 MB free`, on stderr after two
+seconds, over the same line in a terminal and every ten seconds elsewhere. The first Ctrl+C ends the reading. What was read until then is
+lifted, explained and shown as `open`, with the step in `reading`, and nothing new is begun: no other place, no other inputs. A second one ends
+the program. The same is shown of a lift that ends for lack of memory. The C1 page shows the same line and share. Its Stop reaches a
+worker that computes only through memory that both share, which a browser allows to pages that it keeps apart from all others
+(`crossOriginIsolated`). There the part is shown, with `Read whole` beside it, and a second Stop ends the worker. The engine does not do
+this for the C1 page yet, see #437, so its Stop still ends the worker with all it knew.
+
+An agent waits for its tool, so it hears nothing while a trace is read. `c1 mcp` therefore works in a thread of its own, and
+`src/mcp-front.js` holds the connection. After 20 seconds it answers in the place of the tool: `unfinished`, the stage, the step and the
+memory. The same question asked again waits for the answer and gets it. `stop_reading` (under `more`) ends the reading, and then the same
+question is answered with what was read until then; with `again: true` the trace is read from its beginning next time. Other calls wait for
+their turn; one that waited 20 seconds is told that it was not begun, and is not done later. A client that asked for progress gets
+`notifications/progress`, and `notifications/cancelled` ends the reading and forgets it. Limits: a replay that is
+traced ends only by itself, tools that work in a browser say nothing on the way, and what a client of the version 2025-03-26 sends several
+in one gets no early answer.
+
+On the command line a command that only asks runs in a thread of its own (`src/cli.js`), which may use all that is free apart from the
+2048 MB. A given `--max-old-space-size` counts instead, and `C1_MEGABYTES` sets a smaller number, as the tests do. The C1 page is not told
+what is free and keeps a bound of its own: 1200 MB, 600 seconds, and in its worker, which is not told what it uses either, 30 million values (up to 78
+bytes were held for each).
 
 A text that grew letter by letter hangs on the one before it. Such a row is followed in blocks, so it needs neither the stack nor a list of
 letters for every text on the way.

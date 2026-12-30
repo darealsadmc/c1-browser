@@ -3,6 +3,7 @@
 // way. And a machine that runs those formulas, so that the whole explanation can be tried on the recorded run and on
 // other inputs.
 import { change, evaluate, text as written, UNKNOWN, walk } from './formula.js';
+import { begins, spend, withLimit } from './limit.js';
 import { Operands } from './operands.js';
 import { dropPauses } from './pauses.js';
 import { Ref, unnamedPlace } from './shadow.js';
@@ -119,10 +120,18 @@ function writesOf(shape, at, inParts = false) {
 // `blocks` the beginning of a
 // stretch to its ways: { conditions, effects, calls, next, ends, count, proven, open }.
 export function explain(lifted) {
+  begins('formulas');
+  return withLimit(
+    () => 'the meaning of the opcodes',
+    () => explained(lifted),
+  );
+}
+function explained(lifted) {
   // Every shape a stretch had, once.
   const shapes = new Map();
   for (const step of lifted.steps) {
     for (const s of step.stretches) {
+      spend(EACH);
       const key = text([
         step.kind,
         s.at,
@@ -186,8 +195,9 @@ export function explain(lifted) {
     if (best?.[1] !== 0 || isOpen(shape)) op.explained = false;
   }
   for (const step of lifted.steps) opcodes.get(step.kind).count++;
-  const explained = [...opcodes.values()].filter((o) => o.explained);
+  const known = [...opcodes.values()].filter((o) => o.explained);
   if (lifted.dispatch.isPausing) dropPauses(opcodes, lifted.runs);
+  for (const o of opcodes.values()) for (const list of o.blocks.values()) tellFilled(list);
   dropGuards(opcodes);
   const all = [...opcodes.values()].flatMap((o) => [...o.blocks.values()].flat());
   const operands = new Operands(all, state.lasting, variedPlaces(lifted), lifted);
@@ -214,11 +224,29 @@ export function explain(lifted) {
     has: state.has, // Whether a variable outlives a stretch of an opcode
     score: {
       opcodes: opcodes.size,
-      explained: explained.length,
+      explained: known.length,
       steps: lifted.steps.length,
-      stepsExplained: explained.reduce((n, o) => n + o.count, 0),
+      stepsExplained: known.reduce((n, o) => n + o.count, 0),
     },
   };
+}
+
+// `r[a] = r[b].pop()` goes two ways, and only the one for an empty list says what it is for. Any other that takes
+// something off the same list is for one with entries: without that it would be taken for both.
+function tellFilled(ways) {
+  const text = JSON.stringify;
+  const lengths = ways.flatMap((w) => w.conditions).filter(([f, answer]) => !answer && f[0] === 'cell' && f[2][1] === 'length'); // prettier-ignore
+  for (const [length] of lengths) {
+    const isShorter = ({ target, f }) =>
+      target &&
+      text(['cell', ...target]) === text(length) &&
+      f[0] === '+' &&
+      text(f[1]) === text(length) &&
+      f[2][1] < 0;
+    for (const w of ways)
+      if (w.effects.some(isShorter) && !w.conditions.some(([f]) => text(f) === text(length)))
+        w.conditions = [...w.conditions, [length, true]];
+  }
 }
 
 // Places in memory that an instruction wrote to at an address that it calculated.
@@ -236,6 +264,7 @@ const isOpen = (w) =>
   [w.next, w.ends?.returns, ...w.calls.map((c) => c.f), ...w.effects.flatMap((e) => [e.f, ...(e.target ?? [])])]
     .filter(Boolean)
     .some((f) => [...walk(f)].some(([op, what]) => op === 'given' || (op === 'fresh' && what === 'unknown')));
+const EACH = 20; // About how many values are made for a stretch
 const NOTHING = { conditions: [], effects: [], calls: [], next: null, ends: null, here: null };
 export const endKey = (ends) => (ends && typeof ends === 'object' ? 'end' : ends);
 

@@ -2,7 +2,7 @@
 // a value stands that a browser API gave the page, it is marked, and the mark leads to the reading.
 import { factsLine } from './body-facts.js';
 import { CodeView } from './code-view.js';
-import { hideMenu, showMenu } from './column-menu.js';
+import { hideMenu, placeOf, showMenu } from './column-menu.js';
 import { dump } from './copy.js';
 import { digitsOf, exactJson } from './exact-json.js';
 import { isInside, wayTo } from './field-way.js';
@@ -34,7 +34,7 @@ function noteOf(events, main = 1) {
   return { text: `${names.join(', ')}${sure}${left ? ` +${left}` : ''}`, title: events.map(allOf).join('\n') };
 }
 // Goes to the reading, or lists them when there are several.
-function follow(events, open, { clientX: x, clientY: y }) {
+function follow(events, open, press) {
   if (events.length === 1) {
     open(events[0].from);
     return;
@@ -47,6 +47,7 @@ function follow(events, open, { clientX: x, clientY: y }) {
     };
     return el('button', { type: 'button', class: 'plain', title: allOf(e), onclick: go }, e.name);
   };
+  const { x, y } = placeOf(press);
   showMenu(x, y, ...events.map(row));
 }
 export const note = ({ events, main }, open) => {

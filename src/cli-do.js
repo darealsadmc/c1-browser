@@ -1,8 +1,9 @@
 // Commands that do something by themselves: open a browser, write a file, or print the store in short lines. One entry
-// each; `cx` is what src/cli.js gives them: { store, rest, o, say, call, clear, print, harness }.
+// each; `cx` is what src/cli-run.js gives them: { store, rest, o, say, call, clear, print, harness }.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { launchQuiet } from './browser.js';
 import { isBundle } from './bundle.js';
 import { capture, captureQuiet } from './capture.js';
@@ -13,6 +14,7 @@ import { go } from './go.js';
 import { importRecording } from './import.js';
 import { live } from './live.js';
 import { serveMcp } from './mcp.js';
+import { throughThread } from './mcp-calls.js';
 import { findRecording, opener, partsIn } from './opened.js';
 import { startRepl } from './repl.js';
 import { tell } from './replay.js';
@@ -132,7 +134,10 @@ const DO = {
   ls({ store, print }) {
     for (const instance of store.all('SELECT * FROM instances')) print(lineOf(store, instance));
   },
-  mcp: ({ store, o }) => serveMcp(store, { structure: o.structure, anySite: o['any-site'] }),
+  mcp({ store, o }) {
+    const through = isMainThread ? {} : throughThread(parentPort, workerData.control);
+    return serveMcp(store, { ...through, structure: o.structure, anySite: o['any-site'] });
+  },
   async note({ rest, o, call }) {
     const note = await call('note', { target: rest[0], text: rest[1], refs: o.ref ?? [] });
     say(`note ${note.id} saved to ${note.target}`);

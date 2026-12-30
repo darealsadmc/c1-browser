@@ -140,6 +140,9 @@ fields and answers of every open site. "Off" under Agents ends that.
 - `show_site`, `show_request`, `show_compare` and `show_aim`: panels in the chat (MCP Apps). `src/panel.js` joins `src/panel/` into one page
   that loads nothing. The model gets a short version of the data. `show_aim` frames in a picture what an agent is about to press. Names a site chose are shown as text, and what the panel says to the model holds only event numbers.
 
+The server works in a thread of its own, and `src/mcp-front.js` holds the connection, so that somebody answers while a long trace is read:
+after 20 seconds an agent hears how far it is, and it can end the reading. See docs/TAINT.md.
+
 ### Acting in it
 
 Whatever acts goes over a named pipe (`engine/brave/browser/c1/agent_pipe_win.cc`) that only programs of the same user can open and that

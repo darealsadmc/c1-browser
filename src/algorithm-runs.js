@@ -671,17 +671,13 @@ export function compareRun(name, run) {
 /**
  * What some steps of a lifted recording read and made, as 32 bits without a sign: { values: all numbers, lines: Map of
  * the address of an instruction -> for each time that it ran a list of the numbers that it gave the program }.
+ * `addressed`: the numbers of which the addresses of these steps were made.
  */
-export function numbersOf(steps) {
-  const values = new Set();
+export function numbersOf(steps, addressed = []) {
+  const values = new Set(addressed);
   const lines = new Map();
   const add = (v) => Number.isInteger(v) && values.add(u32(v));
-  const visit = (node) => {
-    add(node.v);
-    node.args?.forEach(visit);
-  };
-  for (const { pc, read, stretches = [] } of steps) {
-    if (read) visit(read);
+  for (const { pc, stretches = [] } of steps) {
     const given = [];
     for (const { effects } of stretches) {
       for (const { v, target } of effects) {

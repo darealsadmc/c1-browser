@@ -10,7 +10,7 @@ import { parsedJson } from './exact-json.js';
 import { OTHER, Ref, Shadow, isCode, isSame, stepsOf } from './shadow.js';
 import { Bytes, kindOfClass, kindOfMethod, widthOf } from './taint-bytes.js';
 import { Lists, placeIn } from './taint-lists.js';
-import { filled, spend, untilLimit } from './limit.js';
+import { begins, filled, spend, untilLimit } from './limit.js';
 import * as known from './taint-names.js';
 import { INTRINSIC, Promises } from './taint-promises.js';
 import { NOTHING_FROM as NONE, addKid, fromBase64, join, kidsIn, letterwise, placesOf, plain, replaced, toBase64, unescaped, written } from './text-parts.js'; // prettier-ignore
@@ -65,8 +65,9 @@ export function follow(records, thread = threadsOf(records)[0], { wanted, most =
   const taint = new Taint(mine, wanted, most, watch);
   watch?.begin(taint);
   const { shadow } = taint;
+  begins('following values');
   const ended = untilLimit(
-    () => `step ${shadow.steps} of the trace`,
+    () => shadow.where,
     () => shadow.run(stepsOf(mine)),
     limits,
   );

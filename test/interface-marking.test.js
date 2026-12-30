@@ -87,16 +87,10 @@ for (const view of ['Network', 'Trace', 'Code'])
       );
     }
     await c1(listen);
-    // The Code view moves once more when its bar comes, just after the code (#353).
-    let before;
     const spots = await until(
-      'a long list that stands still',
+      'a long list',
       () => c1(FIND),
-      (s) => {
-        const was = before;
-        before = JSON.stringify(s);
-        return s?.lines > 4 && before === was;
-      },
+      (s) => s?.lines > 4,
     );
     await drag(c1, spots);
     const first = await copied(c1);

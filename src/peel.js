@@ -1,6 +1,7 @@
 // The program of a VM as a script that runs by itself, with what it found in the recording. If the program is itself an
 // interpreter, this script is recorded and lifted again, which takes the next VM out.
 import { withoutDefaults } from './program-heading.js';
+import { COPY, isScopeKey } from './scope-copies.js';
 import { Ref } from './shadow.js';
 import { KINDS } from './source-slice.js';
 import { isStandard } from './standard.js';
@@ -116,11 +117,19 @@ export function peeled(made, globals = new Map(), { isWatched = false, heldFrom 
     if (names.has(v.id)) return names.get(v.id);
     if (v.what === 'function') {
       missing.push(`${about}: a function ${v.about}`.trim());
-      return `missing(${literal(missing.at(-1))})`;
+      const made = `missing(${literal(missing.at(-1))})`;
+      const scopes = (contents.get(String(v.id)) ?? []).filter(([key]) => isScopeKey(key));
+      if (!scopes.length) return made;
+      // The program looks into its scopes, see src/scope-copies.js. They can hold the function itself.
+      const name = `o${names.size + 1}`;
+      names.set(v.id, name);
+      lines.push(`const ${name} = ${made};`);
+      for (const [key, x] of scopes) lines.push(`${name}[${literal(key)}] = ${textOf(x, `${about}.${key}`)};`);
+      return name;
     }
     if (v.what === 'typed' && KINDS[v.about]) return typedOf(v, about);
     if (v.what === 'text') cutTexts.push({ length: v.length, known: v.about.length });
-    if (v.what !== 'Array' && v.what !== 'object') {
+    if (v.what !== 'Array' && v.what !== 'object' && v.what !== COPY) {
       unknown.push(`${about}: a ${v.what} ${v.about}`.trim());
       return 'undefined';
     }

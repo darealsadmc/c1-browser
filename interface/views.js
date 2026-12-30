@@ -1,6 +1,6 @@
 // The views. Each gets the items that pass the filters and gives back elements; the rows are all made by grid.js.
 import { behindBlocks } from './behind-view.js';
-import { COPIES_FROM, SLICES } from './column-menu.js';
+import { COPIES_FROM, SLICES, placeOf } from './column-menu.js';
 import { callsIn, callsOf } from './counts.js';
 import { differentAnswers, groupOf, tally } from './event-groups.js';
 import { only } from './filter.js';
@@ -40,7 +40,7 @@ export function viewBar(app, name, choices, facts, ...more) {
     el('span', { class: 'facts cut soft', title: facts }, facts), ...more.filter(Boolean),
     !small && SLICES[name] && button('JSONL', async e => app.copy(await app.slice(SLICES[name]), e.target), { title: 'Copy the rows of the chosen time as JSON Lines: fixed order and fields, units in the first line' }),
     !small && name && button('TSV', e => app.copy(app.tsv(name), e.target), { title: 'Copy all rows with the chosen columns' }),
-    name && button('Columns', e => app.chooseColumns(name, { x: e.clientX, y: e.target.getBoundingClientRect().bottom + 2 }), { title: 'Choose columns. Drag the edge of a head for its width' }));
+    name && button('Columns', e => app.chooseColumns(name, { ...placeOf(e), y: e.target.getBoundingClientRect().bottom + 2 }), { title: 'Choose columns. Drag the edge of a head for its width' }));
 }
 const block = (title, note, ...children) => el('section', { class: 'block', 'data-key': title }, el('header', {}, el('h2', {}, title), el('span', { class: 'soft' }, note)), ...children);
 

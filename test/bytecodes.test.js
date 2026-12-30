@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
-import { OUTPUTS, ruled, ruleOf } from '../src/bytecodes.js';
+import { INTRINSICS, OUTPUTS, ruled, ruleOf } from '../src/bytecodes.js';
 import { Shadow, stepsOf } from '../src/shadow.js';
 import { pieceOf, Program } from '../src/step-check.js';
 import { follow } from '../src/taint.js';
@@ -11,6 +11,7 @@ import { KNOWN_LISTS, buildOf, doubtOf, hashOf } from '../src/trace-build.js';
 import { run, skip as noHook } from './hook.js';
 
 const HEADER = process.env.C1_V8_BYTECODES ?? 'C:/src/c1/src/v8/src/interpreter/bytecodes.h';
+const INTRINSIC = HEADER.replace(/bytecodes\.h$/, 'interpreter-intrinsics.h');
 const skip = fs.existsSync(HEADER) ? false : 'no source of V8 here';
 // These only make the operands of the next one wider, or belong to V8's own debugger, or are never run.
 const APART = /^(Wide|ExtraWide|DebugBreak\w*)$/;
@@ -40,6 +41,11 @@ const isFormula = (names, name) =>
   /^(Lda(Immutable)?|Sta)(Current)?ContextSlot(NoCell)?$/.test(name) ||
   /^Construct(WithSpread)?$/.test(name) ||
   /^Create(Empty)?(Array|Object)Literal$/.test(name);
+
+test('the functions behind InvokeIntrinsic have the numbers that V8 gives them', { skip }, () => {
+  const names = [...fs.readFileSync(INTRINSIC, 'utf8').matchAll(/^\s+V\((\w+),/gm)].map(([, name]) => name);
+  assert.deepEqual(INTRINSICS, names);
+});
 
 test('every bytecode of V8 is known', { skip }, () => {
   const list = listOf(fs.readFileSync(HEADER, 'utf8'));

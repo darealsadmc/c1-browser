@@ -129,8 +129,9 @@ broke first:
 
 - **The number of opcodes breaks nothing**, and neither does the form of the program up to 20,000 numbers. Before 5f4f001 no text of that length
   was found.
-- **Steps break first.** Each takes about 100 bytes of trace, so a million of them fill the 100 MB that a script of a file may write, and are
-  more than a minute of work. The rest of a longer trace is missing. `c1 vm` says so since 20cf0a4.
+- **Steps break first.** Each takes about 100 bytes of trace, so a million of them filled the 100 MB that a script of a file could write then, and are
+  more than a minute of work. The rest of a longer trace is missing. `c1 vm` says so since 20cf0a4. Since #437 a trace may be as
+  long as there is room for, see src/trace-room.js.
 - **Then the length of the program**, although only a quarter of it can run and few steps do: 20,000 numbers take three times as long
   as 1,000.
 - **Memory never broke first.** It stayed under 360 MB in all that got to the end; the others ran out of time before.

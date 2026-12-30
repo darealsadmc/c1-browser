@@ -87,8 +87,15 @@ function entriesOf(node) {
     node.elements.forEach((e, k) => entries.set(k, entryOf(e)));
     return entries;
   }
+  let isBehind = false; // A name that is worked out, or `...more`. From there on bytecodes write each entry
   for (const p of node.properties) {
-    if (p.type !== 'Property' || p.kind !== 'init' || p.computed) return null;
+    isBehind ||= isSpread(p) || p.computed;
+    if (isSpread(p)) continue;
+    if (p.kind !== 'init') return null;
+    if (p.computed || (isBehind && nameOf(p) !== '__proto__')) {
+      entries.set(Symbol('by its number'), WRITTEN);
+      continue;
+    }
     const name = nameOf(p);
     const key = isIndex(name) ? Number(name) : name;
     if (name === '__proto__' || entries.has(key)) return null;
@@ -116,6 +123,13 @@ function parseFunction(text) {
     }
   return null;
 }
+// The parts of a literal that V8 can make together with it. Behind a name that is worked out bytecodes make each one.
+function insideOf(node) {
+  if (!/^(Array|Object)Expression$/.test(node.type) || !entriesOf(node)) return [];
+  if (node.elements) return node.elements;
+  const end = node.properties.findIndex((p) => isSpread(p) || p.computed);
+  return node.properties.slice(0, end < 0 ? undefined : end).map((p) => p.value);
+}
 function literalsIn(text) {
   const root = parseFunction(text);
   if (!root) return null;
@@ -130,9 +144,7 @@ function literalsIn(text) {
       found.push({ kind: 'CreateArrayLiteral', entries: entriesOf(node) });
     if (node.type === 'ObjectExpression' && node.properties.length)
       found.push({ kind: 'CreateObjectLiteral', entries: entriesOf(node) });
-    if (/^(Array|Object)Expression$/.test(node.type) && entriesOf(node))
-      for (const e of node.elements ?? node.properties.map((p) => p.value))
-        if (![WRITTEN, UNSURE].includes(entryOf(e))) madeWith.add(e);
+    for (const e of insideOf(node)) if (![WRITTEN, UNSURE].includes(entryOf(e))) madeWith.add(e);
     // `f(1, ...more, 2)` makes a list of what is passed on.
     if (node.arguments?.slice(0, -1).some(isSpread)) found.push({ kind: 'CreateArrayLiteral', entries: null });
     for (const b of below(node)) if (!isFunction(b)) left.push(b);

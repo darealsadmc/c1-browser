@@ -6,6 +6,7 @@
 // unseen, so an agreement is no proof.
 import { peeled } from './peel.js';
 import { withoutDefaults } from './program-heading.js';
+import { leftBy, memoryAfter } from './recorded-result.js';
 import { isNoRoom } from './run-script.js';
 import { Ref } from './shadow.js';
 import { takesMemory } from './takes-memory.js';
@@ -17,7 +18,7 @@ import { withTurns } from './turns.js';
 
 export const LEAST = 8; // Inputs that have to stay on the recorded ways
 const MOST = 240; // Inputs
-const WORK = 20_000_000; // Instructions of the VM, over all inputs
+const WORK = 20_000_000; // Instructions of the VM, over all inputs. A long program still gets twice the least number
 const MORE = 10; // Times what the recorded input needs
 const MOST_ENTRIES = 64; // Of one list or object that are changed
 const LONG = 60; // Characters of a value in a message
@@ -77,8 +78,9 @@ const isInPage = ({ path }) => path[0] === PAGE;
 const inPage = (all) => all.some((changes) => changes.some(isInPage));
 
 // The script, once for each input. Each is over when the interpreter has given something. `most`: rounds and calls that
-// one input may take; the first one says how many it needs.
-const scriptFor = (source, all, { nth, loop, objects = [], page = [] }) => `${SPELL}
+// one input may take; the first one says how many it needs. `isLeft`: the script goes on to its end instead, and what
+// it gives there counts, see leavesAnswer().
+const scriptFor = (source, all, { nth, loop, objects = [], page = [], isLeft }) => `${SPELL}
 ${LOOK}
 var ${KEY} = (() => {
   const text = ${literal(source)};
@@ -137,7 +139,7 @@ var ${KEY} = (() => {
     },
     turn(run) { if (run === ${loop}) turned = true; },
     gave(run, v) {
-      if (run !== ${loop} || out || isOver) return v;
+      if (${!!isLeft} || run !== ${loop} || out || isOver) return v;
       out = turned ? ['gave', $c1spell(v), steps, $c1page.since(before)] : ['beside'];
       isOver = true;
       throw OVER;
@@ -151,7 +153,10 @@ var ${KEY} = (() => {
       $c1page.clear();
       [steps, calls, runs, isIn, isOver, turned, out, changes, isTaken] = [0, 0, 0, false, false, false, null, one, true];
       let error = null;
-      try { evaluate(text); } catch (e) { error = e; }
+      try {
+        const v = evaluate(text);
+        if (${!!isLeft} && turned && !isOver) out = ['gave', $c1spell(v), steps, $c1page.since(before)];
+      } catch (e) { error = e; }
       if (!said.length) most = ${MORE} * (steps + 1000);
       if (!isTaken) out = ['kept'];
       let name = 'something';
@@ -243,7 +248,7 @@ function programFor(made, lifted, entry, all, rounds) {
     return `[[${values}], ({ ${objects} }, $c1in) => { ${all} }]`;
   });
   // Without a result, what vm() gives is only what the script reads afterwards.
-  const gives = lifted.runs[0].gave === undefined ? 'void ' : '';
+  const gives = lifted.runs[0].gave === undefined && !leavesAnswer(lifted) ? 'void ' : '';
   return `${SPELL}
 ${LOOK}
 $c1page.begin();
@@ -324,6 +329,7 @@ export const inputText = (changes) =>
  *   unchanged  [{ name, why, isInput }]: what no trial changed, or what was changed without an effect
  *   answers    how many different ones the script gave for those that stayed
  *   isConstant whether the script gave the recorded answer for all that stayed, which proves next to nothing
+ *   isLeft     whether the end of the script was compared, and not what the interpreter gave, see leavesAnswer()
  *   largest    if there is one, no larger number was tried, because of the memory
  *   isEnough   whether at least LEAST stayed, with different answers, and with every input changed in one of them or
  *              without effect
@@ -336,6 +342,7 @@ export async function tryNewInputs(records, lifted, made, runScript, base) {
   const trial = prepare(records, lifted, made, base);
   if (trial.why) return trial;
   const { entry, source, names, most } = trial;
+  const isLeft = leavesAnswer(lifted);
   let how = {}; // Of the last run
   const ask = async (text) => read(await runScript(text, (how = {})));
   const scriptSays = (some, more = {}) =>
@@ -344,6 +351,7 @@ export async function tryNewInputs(records, lifted, made, runScript, base) {
         nth: entry.frame.nth,
         loop: entry.loop.nth,
         page: entry.inputs.filter(isInPage),
+        isLeft,
         ...more,
       }),
     );
@@ -382,7 +390,8 @@ export async function tryNewInputs(records, lifted, made, runScript, base) {
   if (!answers) return { why: 'the program could not be run' };
   const said = inputs.map((changes) => answers[asked.indexOf(changes)] ?? ['not run']);
   const written = writtenBy(lifted, lifted.runs[0]);
-  const fault = unlikeRecorded(lifted.runs[0], script, said[0], written);
+  const [{ gave, end }] = lifted.runs;
+  const fault = unlikeRecorded(isLeft ? end : gave, script, said[0], written);
   if (fault) return fault;
   const clean = pagesOf(script[0], said[0], written);
   for (const one of said) one[3] = clean.isCompared ? one[3] : null;
@@ -410,11 +419,12 @@ export async function tryNewInputs(records, lifted, made, runScript, base) {
   const isConstant = found.answers.difference(new Set([answerOf(script[0])])).size === 0;
   const wasChanged = ({ path, value }) => found.stayed.some((changes) => isChanged(path, value, changes));
   const never = used.filter((one) => !wasChanged(one));
+  const wasTried = ({ path, value }) => inputs.some((changes) => isChanged(path, value, changes));
   const unchanged = [
     ...entry.unchanged,
-    ...never.map(({ path }) => ({
-      name: placeText(path),
-      why: 'every change of it left the recorded ways',
+    ...never.map((one) => ({
+      name: placeText(one.path),
+      why: wasTried(one) ? 'every change of it left the recorded ways' : 'there were too many inputs to try it',
       isInput: true,
     })),
     ...others.unchanged,
@@ -428,6 +438,7 @@ export async function tryNewInputs(records, lifted, made, runScript, base) {
     differs,
     unchanged,
     answers: found.answers.size,
+    isLeft,
     isConstant,
     largest,
     base: { source, bare: trial.bare, nth: entry.frame.nth, loop: entry.loop.nth, most },
@@ -436,12 +447,21 @@ export async function tryNewInputs(records, lifted, made, runScript, base) {
   };
 }
 
+// Whether the VM gave nothing back, and the script gave in the end what it took out of its memory, as with
+// `run(); return stack.pop();`. Then the end of the script is the result that is compared.
+function leavesAnswer(lifted) {
+  const [run, ...more] = lifted.runs.filter((r) => !r.parent);
+  if (more.length || run.gave !== undefined || run.outputs.size !== 1 || !isPlain(run.end)) return false;
+  const [left] = leftBy(run, memoryAfter(lifted, run).cells);
+  return run.end !== undefined && Object.is(left, run.end);
+}
+
 // { entry, source, names, most }: where the input goes in, the script with room for another one, the objects of the
 // program, and how many inputs there is time for. Or { why }.
 function prepare(records, lifted, made, base) {
   const [run] = lifted.runs;
   const isInPage = run.gave === undefined && writtenBy(lifted, run).size > 0 && leftInPage(lifted, run);
-  if ((run.gave === undefined && !isInPage) || typeof run.gave === 'symbol')
+  if ((run.gave === undefined && !isInPage && !leavesAnswer(lifted)) || typeof run.gave === 'symbol')
     return { why: 'the function of the interpreter gives nothing back that could be compared' };
   const text = base ?? sourceOf(records, lifted);
   if (text.why) return text;
@@ -454,8 +474,7 @@ function prepare(records, lifted, made, base) {
     entry.loop.nth = base.loop;
     return { entry, names, most: base.most, source: base.source, bare: base.bare };
   }
-  const most = Math.min(MOST, Math.floor(WORK / (MORE * Math.max(1, lifted.cut))));
-  if (most < 2 * LEAST) return { why: `it is too long to be run ${2 * LEAST} times` };
+  const most = Math.min(MOST, Math.max(2 * LEAST, Math.floor(WORK / (MORE * Math.max(1, lifted.cut)))));
   const { code } = entry.loop;
   const heads = [...code.heads].sort((a, b) => a - b);
   const head = heads.find((h) => lifted.dispatch.heads.has(`${code.number}:${h}`));
@@ -466,7 +485,7 @@ function prepare(records, lifted, made, base) {
   }
 }
 // Both have to give what was recorded with the recorded input, or a difference says nothing.
-function unlikeRecorded({ gave }, script, program, written) {
+function unlikeRecorded(gave, script, program, written) {
   const recorded = isPlain(gave) ? spelled(gave) : null;
   const [first] = script;
   if (first[0] !== 'gave' || (recorded !== null && short(first[1]) !== short(recorded)))

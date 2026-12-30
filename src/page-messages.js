@@ -34,16 +34,12 @@ export class PageMessages {
 
   /** Writes them into the store, as an import does it. `places` (RealmPlaces) says whose they are. */
   keep(store, instance, places) {
-    const insert = (url, { sent, opcode, bytes }, sites) =>
-      store.insert('frames', {
-        instance,
-        place: JSON.stringify(sites),
-        url,
-        direction: sent ? 'sent' : 'received',
-        opcode,
-        body: store.put(bytes),
-      });
-    for (const { url, ...message } of this.#channels) insert(url, message, places.of(message.realm));
+    const all = [];
+    const add = (url, { sent, opcode, bytes }, sites) => {
+      const direction = sent ? 'sent' : 'received';
+      all.push({ instance, place: JSON.stringify(sites), url, direction, opcode, bytes });
+    };
+    for (const { url, ...message } of this.#channels) add(url, message, places.of(message.realm));
     let cut = this.#channels.filter((m) => !m.whole).length;
     // The network service does not say which page opened such a connection, so it is of all that were there.
     const everywhere = [...new Set([...this.#realms.values()].flatMap((realm) => places.of(realm)))];
@@ -58,9 +54,10 @@ export class PageMessages {
         type: 'WebTransport',
         status: hops[0].status ?? null,
       });
-      for (const message of socket?.messages ?? []) insert(url, message, sites);
+      for (const message of socket?.messages ?? []) add(url, message, sites);
       cut += (socket?.messages ?? []).filter((m) => !m.whole).length;
     }
+    store.putFrames(all);
     if (cut)
       store.insert('gaps', {
         instance,

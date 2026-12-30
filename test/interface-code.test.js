@@ -77,3 +77,26 @@ test('search, a call to its function, and the way back', { skip, timeout: 60000 
     /function wide/,
   );
 });
+
+// In a narrow window the bar above the code takes several lines.
+test('the first line of the code stays where it was drawn', { skip, timeout: 60000 }, async (t) => {
+  const home = await serve(t, SITE);
+  const browser = await start(t);
+  await browser.open(`${home}/`);
+  const c1 = await browser.open('chrome://c1/#Scripts');
+  await c1.send('Emulation.setDeviceMetricsOverride', { width: 784, height: 700, deviceScaleFactor: 1, mobile: false });
+  const row = `document.querySelector('.row[data-url$="packed.js"]')`;
+  await until('the script', () => c1(`!!${row}`), Boolean);
+  await c1(`window.seen = [];
+    (function look() {
+      const line = document.querySelector('.code-pane .line');
+      const top = line?.checkVisibility() && Math.round(line.getBoundingClientRect().top);
+      if (top && seen.at(-1) !== top) seen.push(top);
+      requestAnimationFrame(look);
+    })();
+    ${row}.click();
+    [...document.querySelectorAll('#tabs button')].find((b) => b.textContent === 'Code').click();`);
+  await until('the whole bar', () => c1(`document.querySelectorAll('.code-bar button').length`), (n) => n > 4); // prettier-ignore
+  await new Promise((ok) => setTimeout(ok, 500));
+  assert.equal((await c1('seen')).length, 1, JSON.stringify(await c1('seen')));
+});
