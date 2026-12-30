@@ -26,12 +26,12 @@ const STOPPED = 'unknown: stopped, more sources may exist';
 // The interface of an object of the browser, such as Navigator.
 const interfaceOf = (v) => (v instanceof Ref && v.what === 'object' ? v.about : '');
 const VARIABLES = 'global'; // What src/shadow.js calls the object of the variables of the page
-// Whether a variable of this name holds the object whose properties the variables are. A script can use the name self
-// for something else.
+// Whether a variable of this name holds the object whose properties the variables are. No page can put something else
+// into window. The hook does not always know the interface of that object, so none is asked for. The name self is free.
 const isPage = (name, v) =>
   v instanceof Ref &&
   v.what === 'object' &&
-  (/^(globalThis|this)$/.test(name) || (/^(window|self)$/.test(name) && /^(Window|\w*GlobalScope)$/.test(v.about)));
+  (/^(globalThis|this|window)$/.test(name) || (name === 'self' && /^(Window|\w*GlobalScope|)$/.test(v.about)));
 const canIterate = (v) => typeof v === 'string' || isList(v);
 const isNative = (v) => v instanceof Ref && v.what === 'native';
 const isList = (v) => v instanceof Ref && /^(Array|typed)$/.test(v.what);
