@@ -118,7 +118,7 @@ class History {
     });
     const { shadow } = this.taint;
     const run = () => shadow.run(stepsOf(mine));
-    this.ended = untilLimit(() => `step ${shadow.steps} of the trace`, run, limits);
+    this.ended = untilLimit(() => shadow.where, run, limits);
   }
   tick() {
     const { steps } = this.taint.shadow;

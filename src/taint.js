@@ -65,7 +65,7 @@ export function follow(records, thread = threadsOf(records)[0], { wanted, most =
   watch?.begin(taint);
   const { shadow } = taint;
   const ended = untilLimit(
-    () => `step ${shadow.steps} of the trace`,
+    () => shadow.where,
     () => shadow.run(stepsOf(mine)),
     limits,
   );

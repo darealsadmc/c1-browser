@@ -16,15 +16,14 @@ import { LOOSE } from './is-vm.js';
 import { TooMuch } from './limit.js';
 import { tryOnRecorded } from './recorded-result.js';
 import { parse } from './scopes.js';
-import { Ref, stepsOf } from './shadow.js';
+import { Ref } from './shadow.js';
 import { LEAST, tryNewInputs } from './trial.js';
 import { writtenBy } from './trial-page.js';
 
 const MOST = 5; // Places that are tried
+const LARGE = ['lifted', 'explained', 'made']; // What a place holds for each step
 const HALF = 0.5;
 const NEARLY = 0.9; // Of its steps, for one that is taken although its result could not be checked
-const LARGEST = 10e6; // Bytes of steps, about 5 million of them, of a trace that is lifted from a place by what it does
-const MOST_READ = 10e6; // Bytes of steps, over all places together, after which no other place is tried
 const OTHER_ANSWER =
   'the script gave something else in the end, so this is only a part of what it did, or it did not use it';
 const NO_ANSWER = 'the script itself gave nothing back, so nothing tells whether this is all that it did';
@@ -85,11 +84,15 @@ function askStraight(one, { hasOperands, isOneByOne, programs }) {
 export async function judge(records, dispatch, runScript, known = {}) {
   const one = { dispatch, against: [], doubts: [], work: 0, tried: null };
   try {
-    one.lifted = known.lifted ?? lift(records, { dispatch, limits: known.limits });
+    return await asked(one, records, runScript, known);
   } catch (e) {
     if (!(e instanceof TooMuch)) throw e;
-    return { ...one, against: [e.message], isTooMuch: true };
+    return { dispatch, against: [e.message], doubts: [], work: 0, tried: null };
   }
+}
+async function asked(one, records, runScript, known) {
+  const { dispatch } = one;
+  one.lifted = known.lifted ?? lift(records, { dispatch, limits: known.limits });
   const { lifted } = one;
   if (!lifted.steps.length) return { ...one, against: ['no instruction could be cut out'] };
   const { signs, work, missing, kind } = signsOf(lifted, dispatch);
@@ -148,9 +151,9 @@ const isBetter = (a, b) => {
  */
 export async function chooseVm(records, runScript, first = findDispatch(records), limits) {
   const all = first ? await judgeAll(records, runScript, first, limits) : [];
-  const [best] = all.filter((one) => !one.against.length).sort(isBetter);
+  const best = bestOf(all);
   const isSure = best?.tried?.verdict === 'same';
-  const chosen = isSure ? best : ((await byItsCalls(records, runScript, all.length + 1)) ?? best ?? null);
+  const chosen = isSure ? best : ((await byItsCalls(records, runScript, all.length + 1, limits)) ?? best ?? null);
   await withTrial(records, chosen, runScript);
   for (const one of all) delete one.made;
   return { chosen, others: all.filter((one) => one !== chosen) };
@@ -160,28 +163,29 @@ export async function withTrial(records, one, runScript) {
   if (one?.made) one.trial = await tryNewInputs(records, one.lifted, one.made, runScript);
   return one;
 }
+const bestOf = (all) => all.filter((one) => !one.against.length).sort(isBetter)[0];
 async function judgeAll(records, runScript, first, limits) {
   const { others, plain } = first;
   const all = [];
-  const length = stepsOf(records).length;
   const places = [first, ...others.map((d) => ({ ...d, plain }))].slice(0, MOST);
   for (const [n, dispatch] of places.entries()) {
     const one = { ...(await judge(records, dispatch, runScript, { limits })), number: n + 1 };
     all.push(one);
     // What picks code inside of a program that is understood is a part of it.
-    // Another place needs as much as this one.
-    if (isEnough(one) || one.isTooMuch || length * all.length > MOST_READ) break;
+    if (isEnough(one)) break;
+    // Each of a long trace takes a large part of the memory, so only the best one so far is kept.
+    const best = bestOf(all);
+    for (const other of all) if (other !== best) for (const name of LARGE) delete other[name];
   }
   return all;
 }
 // No number from memory picks code, or no program of such a place was seen to give the recorded result. A call that
 // looks like a dispatcher by what it does is only a guess, so its program has to give that result.
-async function byItsCalls(records, runScript, number) {
-  if (stepsOf(records).length > LARGEST) return null;
+async function byItsCalls(records, runScript, number, limits) {
   for (const place of doingLikeOne(records)) {
     const dispatch = dispatchFrom(place, records);
     if (!dispatch) continue;
-    const one = await judge(records, dispatch, runScript);
+    const one = await judge(records, dispatch, runScript, { limits });
     if (!one.against.length && one.tried?.verdict === 'same') return { ...one, number };
   }
   return null;

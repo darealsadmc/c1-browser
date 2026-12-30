@@ -396,6 +396,7 @@ export class Shadow {
   definitions = []; // Where the recording describes objects and texts, which must not be left out
   defined = []; // The same positions, as they were met
   position = 0; // Where the record that is read now begins
+  #length = 0; // Of all records
   next = 0; // Where run() goes on, if it stopped before the end
   #gone = 0; // Functions that end in the next record and were left out
   lists = new Set(); // Arrays of constants, by number
@@ -502,7 +503,12 @@ export class Shadow {
     return this;
   }
 
+  // How far run() is, for a person.
+  get where() {
+    return `step ${this.steps} of the trace, ${Math.floor((this.position / (this.#length || 1)) * 100)} % of it`;
+  }
   run(bytes, until = Infinity, from = 0) {
+    this.#length = bytes.length;
     const in_ = new Unpacker(bytes);
     in_.goTo(from);
     let gone = from === this.next ? this.#gone : 0;

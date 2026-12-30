@@ -3,6 +3,7 @@
 // way. And a machine that runs those formulas, so that the whole explanation can be tried on the recorded run and on
 // other inputs.
 import { change, evaluate, text as written, UNKNOWN, walk } from './formula.js';
+import { spend, withLimit } from './limit.js';
 import { Operands } from './operands.js';
 import { dropPauses } from './pauses.js';
 import { Ref, unnamedPlace } from './shadow.js';
@@ -119,10 +120,17 @@ function writesOf(shape, at, inParts = false) {
 // `blocks` the beginning of a
 // stretch to its ways: { conditions, effects, calls, next, ends, count, proven, open }.
 export function explain(lifted) {
+  return withLimit(
+    () => 'the meaning of the opcodes',
+    () => explained(lifted),
+  );
+}
+function explained(lifted) {
   // Every shape a stretch had, once.
   const shapes = new Map();
   for (const step of lifted.steps) {
     for (const s of step.stretches) {
+      spend(EACH);
       const key = text([
         step.kind,
         s.at,
@@ -186,7 +194,7 @@ export function explain(lifted) {
     if (best?.[1] !== 0 || isOpen(shape)) op.explained = false;
   }
   for (const step of lifted.steps) opcodes.get(step.kind).count++;
-  const explained = [...opcodes.values()].filter((o) => o.explained);
+  const known = [...opcodes.values()].filter((o) => o.explained);
   if (lifted.dispatch.isPausing) dropPauses(opcodes, lifted.runs);
   dropGuards(opcodes);
   const all = [...opcodes.values()].flatMap((o) => [...o.blocks.values()].flat());
@@ -214,9 +222,9 @@ export function explain(lifted) {
     has: state.has, // Whether a variable outlives a stretch of an opcode
     score: {
       opcodes: opcodes.size,
-      explained: explained.length,
+      explained: known.length,
       steps: lifted.steps.length,
-      stepsExplained: explained.reduce((n, o) => n + o.count, 0),
+      stepsExplained: known.reduce((n, o) => n + o.count, 0),
     },
   };
 }
@@ -236,6 +244,7 @@ const isOpen = (w) =>
   [w.next, w.ends?.returns, ...w.calls.map((c) => c.f), ...w.effects.flatMap((e) => [e.f, ...(e.target ?? [])])]
     .filter(Boolean)
     .some((f) => [...walk(f)].some(([op, what]) => op === 'given' || (op === 'fresh' && what === 'unknown')));
+const EACH = 20; // About how many values are made for a stretch
 const NOTHING = { conditions: [], effects: [], calls: [], next: null, ends: null, here: null };
 export const endKey = (ends) => (ends && typeof ends === 'object' ? 'end' : ends);
 

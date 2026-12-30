@@ -19,8 +19,7 @@ import { decodersOf } from './decoders.js';
 import { num, sum, walk } from './formula.js';
 import { FromInput } from './from-input.js';
 import { GivenValues, isStandardObject } from './given-values.js';
-import { lateCode, WINDOW } from './late-code.js';
-import { withLimit } from './limit.js';
+import { TooMuch, untilLimit, withLimit } from './limit.js';
 import { CopiedLists } from './copied-lists.js';
 import { changerOf, movedBy } from './moved-handlers.js';
 import { KeptFormulas, KeptNode, stepsOfPosition } from './kept-formulas.js';
@@ -109,7 +108,6 @@ const HALF = 0.5;
 /** What a memory began with: a constant of the interpreter's code, or what that calculated, such as a counter. */
 export const OWN = 'own';
 export const WORKED_OUT = 'worked out';
-export const LOOKED = 3e6; // Steps in which a dispatcher is looked for. Behind them only new code is read
 const places = noteBook(); // Of a bytecode, its place as a text
 const place = (f, i) => {
   const known = places.get(i);
@@ -263,39 +261,44 @@ function endsOf(code) {
 const isShared = ({ places, count }, sites) =>
   places.size > 1 && [...places].every((site) => sites.get(site).count < count * HALF);
 
-function* looksAt(records, most) {
-  yield { isKept: false };
-  yield { isKept: true };
-  if (decodersOf(records, most).isWhole) return;
-  for (const from of lateCode(records, stepsOf(records), most).starts)
-    yield { isKept: false, plain: true, most: WINDOW, from };
-}
+const endings = new WeakMap(); // Records -> where the search ended early
+/** Words for why a part of the trace was not looked through for a dispatcher, or nothing. */
+export const searchEnded = (records) => endings.get(records);
 
 // { site, places, kind, path, heads, count, opcodes } of a dispatcher, or null. `places`: all sites that pick for it.
 // `which`: 1 is the most used one. `others` are the rest, the most used first. `fetch`: { start, offset } of the
-// bytecode that reads the program, if a person knows it.
-export function findDispatch(records, { most = LOOKED, which = 1, plain, fetch, isKept, from } = {}) {
+// bytecode that reads the program, if a person knows it. `limits` as in src/limit.js.
+export function findDispatch(records, { which = 1, limits, ...options } = {}) {
+  endings.delete(records);
   // The last instruction can read the number of the next one before the loop begins again. Then only a second look
-  // finds it, which forgets nothing between two choices. The others begin where new code runs later on.
-  if (isKept === undefined) {
-    for (const how of looksAt(records, most)) {
-      const found = findDispatch(records, { most, which: 1, plain, fetch, ...how });
-      if (!found) continue;
-      return which === 1 ? found : findDispatch(records, { most, which, plain, fetch, ...how });
-    }
-    return null;
+  // finds it, which forgets nothing between two choices.
+  for (const isKept of [false, true]) {
+    const look = (n) => {
+      const far = { shadow: null };
+      let found = null;
+      const search = () => (found = dispatchIn(records, { ...options, which: n, isKept, far }));
+      const ended = untilLimit(() => far.shadow?.where ?? 'its beginning', search, limits);
+      if (ended) endings.set(records, ended);
+      return found;
+    };
+    const found = look(1);
+    if (found) return which === 1 ? found : look(which);
   }
+  return null;
+}
+function dispatchIn(records, { most = Infinity, which, plain, fetch, isKept, far }) {
   if (plain === undefined) {
     // First without what decodes texts, which looks like an interpreter and runs far more often.
     const { numbers, lists } = decodersOf(records, most);
     const found =
-      numbers.size || lists.size ? findDispatch(records, { most, which, fetch, isKept, plain: false }) : null;
-    return found ?? findDispatch(records, { most, which, fetch, isKept, plain: true });
+      numbers.size || lists.size ? dispatchIn(records, { most, which, fetch, isKept, far, plain: false }) : null;
+    return found ?? dispatchIn(records, { most, which, fetch, isKept, far, plain: true });
   }
   const sites = new Map();
   const hits = new Map(); // Beginning of a loop -> the last time it was passed
   const changed = new Map(); // Place in memory -> the last time something was written there
   let time = 0;
+  let idle = 0; // Rounds of loops since the last choice
   const tables = new Map(); // Number of a list of functions -> all places that take one out of it, as if they were one
   const selections = new Selections((kind, value, reads, f, i, table) => {
     const site = `${kind}:${place(f, i)}`;
@@ -303,6 +306,7 @@ export function findDispatch(records, { most = LOOKED, which = 1, plain, fetch, 
     count(sites, site, { kind, site, f }, value, reads);
     if (table instanceof Ref) count(tables, table.id, { kind, site, f }, value, reads);
     if (isKept) shadow.cut();
+    idle = 0;
   });
   const count = (all, key, { kind, site, f }, value, reads) => {
     let s = all.get(key);
@@ -344,11 +348,17 @@ export function findDispatch(records, { most = LOOKED, which = 1, plain, fetch, 
     head: (f, offset) => {
       hits.set(`${f.code.number}:${offset}`, ++time);
       if (!isKept) shadow.cutRound();
+      else if (++idle % IDLE === 0) shadow.cut();
     },
   });
   const known = settle(shadow, records, plain, most);
-  if (from) shadow.begin(from).run(stepsOf(records), most, from.position);
-  else shadow.run(stepsOf(records), Math.min(most, known));
+  far.shadow = shadow;
+  // What was seen until then can be enough to know the place.
+  const ended = untilLimit(
+    () => shadow.where,
+    () => shadow.run(stepsOf(records), Math.min(most, known)),
+  );
+  if (ended) endings.set(records, ended);
   const isTagged = (by) => fetch && by?.start === fetch.start && by.offset === fetch.offset;
   const found = [];
   for (const s of [...sites.values(), ...[...tables.values()].filter((t) => isShared(t, sites))]) {
@@ -374,6 +384,7 @@ export function findDispatch(records, { most = LOOKED, which = 1, plain, fetch, 
 }
 
 const MOST_PASSED = 200;
+const IDLE = 1000; // Rounds without a choice, after which the second look forgets as well, or it would keep all
 
 // A loop can run a few instructions a call and go on at the next call: `while (!done) some(3)`. All calls are one run
 // then, and the loop around them belongs to the interpreter. Gives the dispatcher with that loop among its heads, or
@@ -511,10 +522,10 @@ class Stretch {
 // Null if the parts cannot tell what the whole trace would, see src/possible-flows.js and src/input-walk.js. With
 // `evenUnsure` it is told all the same.
 // `limits` as in src/limit.js: it throws TooMuch instead of using up all memory of the process.
-export function lift(records, { limits = { megabytes: Infinity }, ...options } = {}) {
-  const far = { steps: () => 0 };
+export function lift(records, { limits, ...options } = {}) {
+  const far = { shadow: null };
   return withLimit(
-    () => `step ${far.steps()} of the trace`,
+    () => far.shadow?.where ?? 'its beginning',
     () => liftWith(records, options, far),
     limits,
   );
@@ -533,6 +544,7 @@ function liftWith(
   },
   far,
 ) {
+  if (!dispatch && endings.has(records)) throw new TooMuch(endings.get(records));
   if (!dispatch) return null;
   registers.clear(); // The functions of another recording have the same numbers
   const codes = like?.codes;
@@ -825,7 +837,7 @@ function cut(records, dispatch, about, most) {
   const shadowEyes = {};
   const shadow = new Shadow(records, shadowEyes, like);
   joinCopies(shadow.codes, dispatch.code);
-  far.steps = () => shadow.steps;
+  far.shadow = shadow;
   shadow.texts = texts;
   if (part) shadow.precise = true;
   else settle(shadow, records, dispatch.plain);

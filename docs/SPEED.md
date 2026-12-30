@@ -70,7 +70,7 @@ Each layer reads only the one below. Everything is in arrays of numbers; objects
 
 ## What uses the index today
 
-Without formulas, in `vm`: what a script without a VM read most (`src/most-read.js`), code that begins late (`src/late-code.js`) and the
+Without formulas, in `vm`: what a script without a VM read most (`src/most-read.js`), and the
 call sites of a dispatcher (`src/call-sites.js`). With formulas for every step, still: the search for decoders and both passes of the lift.
 
 What a script read most, alone, three runs each in a process of its own. The engine was being built beside it, so these have to be
@@ -107,9 +107,9 @@ are equal in every row, and most of them are inputs that happened to be the same
 
 ## Looking for a dispatcher where there is none
 
-The usual script has no VM and pays for the search all the same. The first 3 million steps are read with formulas. Behind them
-`src/step-check.js` goes through the rest (about 0.08 s for a million steps) and only the beginnings of code that did not run before are
-read with formulas: 200,000 steps in at most 8 places (`src/late-code.js`). A script of ordinary work with 10.1 million steps:
+The usual script has no VM and pays for the search all the same. The whole trace is read with formulas (#437). Until 2026-12-30 that were
+only the first 3 million steps, and behind them the beginnings of new code, so a VM could be missed because of what ran before it. Measured
+then, for a script of ordinary work with 10.1 million steps:
 
 | | Processor | Most memory of the process |
 |---|---|---|
@@ -117,7 +117,11 @@ read with formulas: 200,000 steps in at most 8 places (`src/late-code.js`). A sc
 | 30 million steps with formulas | 31.8 s | 509 MB |
 | new code only | 9.9 s | 459 MB |
 
-Each measured once, on a busy computer. 30 million steps are not measured.
+Each measured once, on a busy computer.
+
+Measured since, a loop that only calculates, each once, beside other work, with at most 400 MB: 65.8 MB of steps (3 million rounds) took 9 s
+for the functions that decode texts and 12 s for the dispatcher, with at most 161 MB in use; 9.9 MB took 1.1 s and 1.6 s. A script that
+keeps many values needs more, and that is not measured.
 
 ## Rules
 
