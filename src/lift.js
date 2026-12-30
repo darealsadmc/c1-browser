@@ -80,7 +80,7 @@ function unitOf({ args: [object, key] }, pieces) {
   const id = object.v instanceof Ref ? object.v.id : object.v;
   const whole = { program: id, address: key };
   const isRest = (key.op === '&' || key.op === '%') && key.args[1].op === 'const' && isNumber(key.args[0].v);
-  if (!isRest) return whole;
+  if (!isRest) return backwards(whole, pieces);
   const [address] = key.args;
   const from = object.op === 'call' && object.pure ? object.callee : object.op === 'cell' ? object.args[0] : null;
   const picks = object.op === 'call' ? object.args : object.args.slice(1);
@@ -88,11 +88,32 @@ function unitOf({ args: [object, key] }, pieces) {
   if (!pieces.has(from.v.id)) pieces.set(from.v.id, new Ref(PIECES + pieces.size, 'pieces', ''));
   return { program: pieces.get(from.v.id).id, address, memory: pieces.get(from.v.id) };
 }
+// One that is read from its end, `C[C.length - 1 - p]`: its addresses go down, and `p` goes up. Then `p` is the
+// address, and the program is another one than the same list read forwards.
+function backwards(whole, pieces) {
+  const { program, address } = whole;
+  const { end, from } = fromEnd(address, program) ?? {};
+  if (!from || from.op === 'const' || !isIndex(from.v)) return whole;
+  const name = `${program}<${end}`;
+  if (!pieces.has(name)) pieces.set(name, new Ref(PIECES + pieces.size, 'pieces', ''));
+  return { program: pieces.get(name).id, address: from, memory: pieces.get(name) };
+}
+// { end, from } if a node is `end - from`, also as `length + (-1 - from)`, which is what at(-1 - from) reads.
+function fromEnd({ op, args }, id) {
+  if (op === '-' && isEnd(args[0], id)) return { end: args[0].v, from: args[1] };
+  if (op !== '+') return null;
+  const n = args.findIndex((a) => isEnd(a, id));
+  const inner = n >= 0 && fromEnd(args[1 - n], id);
+  return inner ? { end: inner.end + args[n].v, from: inner.from } : null;
+}
+const isEnd = (node, id) =>
+  node.op === 'const' || isLengthOf(node, id) || (/^[+-]$/.test(node.op) && node.args.every((a) => isEnd(a, id)));
 const PIECES = 1e9; // Numbers of programs in pieces, behind those of all objects
 const isFrom = (node, address) => comesFrom(node, address) || comesFrom(node, base(address));
 const comesFrom = (node, what) => node === what || isSamePlace(node, what) || node.args.some((a) => comesFrom(a, what));
 const isSamePlace = (a, b) => (a.op === 'cell' && a.cell !== null && a.cell === b.cell) || (a.op === 'reg' && a.code === b.code && a.name === b.name); // prettier-ignore
-const isLengthOf = ({ op, args }, id) => op === 'cell' && args[1].v === 'length' && args[0].v?.id === id;
+const isLengthOf = ({ op, args }, id) =>
+  op === 'cell' && args[1].v === 'length' && (args[0].v === id || (isNumber(id) && args[0].v?.id === id));
 // The name of a variable of the interpreter, or null for anything else.
 const placeName = (node, names) => {
   if (node.op === 'reg') return registerName(node.code, node.name);
