@@ -1468,11 +1468,14 @@ function cut(records, dispatch, about, most) {
     leaving = target.v;
     return true;
   };
-  // A handler may call the interpreter itself. One whose address is no variable of its own just goes on that way.
+  // A handler may call the interpreter itself. One whose address is no variable of its own just goes on that way. But
+  // behind its loop the interpreter has nothing to go on with, and then it is always a run of its own.
   const isInterpreter = (code) => {
-    const own = shadow.frames.find((frame) => frame.id === run.frame)?.code === code;
-    return own && startsAgain(run, code);
+    const own = shadow.frames.find((frame) => frame.id === run.frame);
+    return own?.code === code && (startsAgain(run, code) || isBehindLoop(own));
   };
+  const isBehindLoop = (frame) =>
+    [...dispatch.heads].some((head) => head.startsWith(`${frame.code.number}:`)) && !isInLoop(frame, dispatch.heads);
   const startsAgain = (run, code) =>
     !!code && (isApart || run.pc === undefined || run.pc.startsWith(`f${code.number}.`));
   shadowEyes.caught = (f) => {
