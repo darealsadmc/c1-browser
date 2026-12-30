@@ -353,7 +353,7 @@ function othersOf(instructions, tables) {
 
 // Short names: Map text of a formula -> { name, kind, f }. `kind` is own (r3 is a variable), list, or variable.
 // `taken` are the names of lists and variables in all functions, `common` the variables that all of them share.
-function namesFor(formulas, places, program, initial, fixed, { taken, common, variables }) {
+function namesFor(formulas, written, places, program, initial, fixed, { taken, common, variables }) {
   const names = new Map();
   const mine = new Set(); // Registers are local, so each function may call them r
   const call = (wish, as = taken) => {
@@ -372,7 +372,10 @@ function namesFor(formulas, places, program, initial, fixed, { taken, common, va
   const stacks = new Set(fixed.filter((p) => p[0] === 'cell').map((p) => str(p[1])));
   const holders = new Map();
   for (const g of formulas.flatMap((f) => [...walk(f)])) if (g[0] === 'cell') holders.set(str(g[1]), g[1]);
-  for (const [key, f] of holders) {
+  // The registers are what the program writes to. A list that it only reads out of gets its name after them.
+  const targets = new Set([...written].map((key) => JSON.parse(key)).flatMap(([op, list]) => (op === 'cell' ? [str(list)] : []))); // prettier-ignore
+  const isRead = ([key]) => Number(!targets.has(key));
+  for (const [key, f] of [...holders].sort((a, b) => isRead(a) - isRead(b))) {
     if ((f[0] !== 'var' && f[0] !== 'object') || (/^t\d+$/.test(f[1]) && !places.own.has(key))) continue;
     const v = evaluate(f, initial.at({ program }));
     const isProgram = v === program || (v instanceof Ref && program instanceof Ref && v.id === program.id);
@@ -474,7 +477,9 @@ function functionOf({ lifted, explained, guests, naming }, guest) {
   // A place that holds other things as well can be written over, and then a return goes somewhere else.
   for (const key of functions?.from ?? [])
     if (!lists.has(key)) rests.add(`an address to go back to left alone in ${text(JSON.parse(key))}`);
-  const written = nodes.map((n) => blockOf(n, { fixed, operands, functions, lists, tables, leave, outputs }));
+  const { byteAt } = made.untried;
+  const about = { fixed, operands, functions, lists, tables, leave, outputs, byteAt };
+  const written = nodes.map((n) => blockOf(n, about));
   // Where no step went, as far as the copy of the program tells.
   const unseen = new NeverRan(lifted, explained, made);
   for (const b of written) {
@@ -483,7 +488,7 @@ function functionOf({ lifted, explained, guests, naming }, guest) {
       const n = isAddress && !functions ? unseen.add(Number(end.go), found.get(b.id), way) : null;
       if (!n) continue;
       made.withoutLoops(n.id, n);
-      written.push(blockOf(n, { fixed, operands, functions, lists, tables, leave, outputs }));
+      written.push(blockOf(n, about));
     }
   }
   const built = [...fixed, ...made.keys]; // What stands in the code as a number, or not at all
@@ -545,7 +550,7 @@ function functionOf({ lifted, explained, guests, naming }, guest) {
       : (ofProgram(f) ?? sameEverywhere(f, starts, elsewhere, { assumed, rests })));
   if (settle(bodies, live, known)) live = shortest(bodies, places, entry);
   const formulas = [...bodies.values()].flatMap(formulasOf);
-  const names = namesFor(formulas, places, run.memory, initial, fixed, naming);
+  const names = namesFor(formulas, writtenIn(bodies), places, run.memory, initial, fixed, naming);
   return {
     guest,
     starts,

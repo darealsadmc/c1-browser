@@ -484,7 +484,7 @@ export function pointersOf(explained) {
 }
 
 // Fills the operands into the formulas of one instruction. `ways` are left that can be gone at this address.
-export function blockOf(n, { fixed, operands, functions, lists, tables, leave, outputs }) {
+export function blockOf(n, { fixed, operands, functions, lists, tables, leave, outputs, byteAt }) {
   if (n.unexplained) {
     return {
       id: n.id,
@@ -509,6 +509,17 @@ export function blockOf(n, { fixed, operands, functions, lists, tables, leave, o
         return p ? num([...n.pointers.get(p)][0]) : null;
       }),
     );
+  // What an interpreter does with the number of the next instruction before that one begins, `uses[c[p]]++`. It stands
+  // in the program, if only one address can come next.
+  const fillAhead = (w) => {
+    const to = w.next ? fill(w.next) : null;
+    if (!to || !isNum(to)) return fill;
+    const ahead = (g) => {
+      const v = g[0] === 'next' ? byteAt(to[1] + g[1]) : UNKNOWN;
+      return typeof v === 'number' ? num(v) : g;
+    };
+    return (f) => fill(change(f, ahead));
+  };
   // Where nothing ever threw, a call is just a call: an error there leaves the program, as it does in any function.
   const threw = (w) => w.conditions.some(([f]) => f[0] === 'threw');
   const caught = [...n.seen].some(threw);
@@ -534,12 +545,13 @@ export function blockOf(n, { fixed, operands, functions, lists, tables, leave, o
       return true;
     });
     const effects = [];
+    const fillAll = fillAhead(w);
     for (const e of w.effects) {
       if (operands.isKey(e)) continue;
       if (fixed.some((p) => same(p, placeOf(e)))) continue;
       if (functions && e.target && lists.has(str(e.target[0]))) continue;
-      const to = e.target ? ['cell', ...e.target.map(fill)] : ['var', e.place];
-      const f = fill(e.f);
+      const to = e.target ? ['cell', ...e.target.map(fillAll)] : ['var', e.place];
+      const f = fillAll(e.f);
       // Two operands that name the same place here: what was written last stays.
       const earlier = effects.findIndex((o) => same(o.to, to));
       if (earlier >= 0) effects.splice(earlier, 1);
@@ -553,7 +565,7 @@ export function blockOf(n, { fixed, operands, functions, lists, tables, leave, o
       effects,
       end: endOf(n, w, fill, functions, operands, outputs),
       way: w,
-      calls: w.calls.map((c) => callOf(fill(c.f), n.runs?.get(c.place))),
+      calls: w.calls.map((c) => callOf(fillAll(c.f), n.runs?.get(c.place))),
       cuts: new Set([...w.calls.keys()].filter((k) => takesEnd(w.calls[k].f))),
       seen: n.seen.has(w),
     });
