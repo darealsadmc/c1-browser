@@ -624,7 +624,12 @@ export function decompile(lifted, explained, { run: index = 0, others = [] } = {
   const isInterpreter = [...all.values()].some((f) => isDispatcher(f.blocks));
   const takes = [...params, ...given];
   const found = algorithmsIn(
-    [...all.values()].map((f) => ({ name: f.guest.name, blocks: f.blocks, numbers: () => numbersIn(lifted, f.guest) })),
+    [...all.values()].map((f) => ({
+      name: f.guest.name,
+      blocks: f.blocks,
+      numbers: () => numbersIn(lifted, f.guest),
+      given: constantsGiven(f),
+    })),
     main.initial,
   );
   const parts = [...all.values()];
@@ -761,6 +766,17 @@ function guestText(f, { all, guests, main, start, naming }) {
 function numbersIn(lifted, guest) {
   const own = new Set(guest.runs.map((r) => lifted.runs.indexOf(r)));
   return numbersOf(lifted.steps.filter((s) => own.has(s.run)));
+}
+// Map of a place -> the number or text that it held whenever a function began: a VM can keep the constants of its
+// program in a list that was made before.
+function constantsGiven({ needs, starts }) {
+  const at = starts.map(({ run, initial }) => initial.at({ program: run.memory }));
+  const out = new Map();
+  for (const { f } of needs) {
+    const [v, ...more] = at.map((x) => evaluate(f, x));
+    if (/^(number|string)$/.test(typeof v) && more.every((x) => x === v)) out.set(str(f), v);
+  }
+  return out;
 }
 // The names of known algorithms, behind the line where the first of their constants is used.
 function marked(lines, found, unseen) {

@@ -491,7 +491,15 @@ on the way has to be among the recorded ones; one other constant, turn, order or
 A changed copy can still have rounds that are right. So the calculation also counts how often its lines ran: a line with a constant of the
 algorithm must give a word of the standard every time, and so must a line for each result of a round. Otherwise the answer is `likely` and says
 `only 1 of 11 rounds in the recording are those of the standard`. Of a text of several blocks each one is calculated, beginning with the sums of
-the one before. If all 16 words of a block are equal, their order does not show, and the answer is `likely` too.
+the one before. The final mix of a MurmurHash3 can stand in a function of its own; without it, or without the length before it, the answer is
+`likely` and names what does not follow.
+
+A VM can keep the constants of its program in a list that was made before the program began. What nothing writes there is looked up, so the
+hash is named as with constants in the bytecode.
+
+Two equal words can change places without giving anything else, so a recording does not show which of them a step takes. If all 16 words of a
+block are equal, or all four of a key, the answer is `likely` and says that; another input would show it. If only some are, `not_compared` has
+their number: of the block of "abc" 14 of 16 words are zero.
 
 | Answer | Stands on |
 |---|---|
@@ -500,7 +508,7 @@ the one before. If all 16 words of a block are equal, their order does not show,
 | `possible` | a sign that other code has too |
 
 `not_compared` is there for both of the first two. For `strong` it names what stands around the calculation: how a text becomes the words of a
-block, or what is done with the result. A program that reads one word wrongly still calculates SHA-1, of another block. For `likely` it says why
+block, or what is done with the result, and equal words. A program that reads one word wrongly still calculates SHA-1, of another block. For `likely` it says why
 the calculation is open: the recorded numbers are not those of a whole one, there is no recorded run (a WASM module that is only read), or C1
 has no copy of this algorithm to compare with. It has MD4, MD5, SHA-1, SHA-256, RIPEMD-128 and -160, FNV-1 and -1a, MurmurHash3, CRC-32 and
 -32C, TEA and XTEA. `test/algorithm-runs.test.js` changes every number in a sample of each, one after the other, and

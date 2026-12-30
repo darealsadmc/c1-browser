@@ -74,6 +74,28 @@ function distancesIn(functions, initial) {
   return [...lists.values()].filter((list) => list.size >= 4 && [...list.values()].every(isDistance));
 }
 
+// The blocks with the constant itself wherever a place is read that nothing writes. `given`: Map place -> what it held
+// from the beginning on.
+function withGiven(blocks, given) {
+  if (!given.size) return blocks;
+  const put = (f) => {
+    if (!Array.isArray(f)) return f;
+    const isPlace = f[0] === 'var' || f[0] === 'cell';
+    const key = isPlace ? str(f) : null;
+    return given.has(key) ? ['num', given.get(key)] : f.map(put);
+  };
+  const ending = (end) => ({
+    ...end,
+    ...(end.test && { test: put(end.test), yes: ending(end.yes), no: ending(end.no) }),
+    ...(end.returns && { returns: put(end.returns) }),
+  });
+  return blocks.map((b) => ({
+    ...b,
+    body: b.body.map((s) => ({ ...s, to: put(s.to), f: put(s.f) })),
+    end: ending(b.end),
+  }));
+}
+
 // What the formulas of one function do with constants. `at`: the address where a constant was used first.
 function usesIn(blocks) {
   const statements = blocks.flatMap((b) => b.body);
@@ -326,7 +348,8 @@ function settled(found, names, places) {
   return { ...found, sure: 'likely', notCompared };
 }
 
-// `functions`: [{ name, blocks, numbers: () => numbersOf() of its recorded run, if there is one }],
+// `functions`: [{ name, blocks, numbers: () => numbersOf() of its recorded run, if there is one,
+// given: Map of a place -> the number or text that it held when the function began }],
 // `initial`: what the program found.
 // [{ name, sure, found, missing: what was not seen, changed: [{ expected, is }], compared, notCompared, pc, in }]
 export function algorithmsIn(functions, initial) {
@@ -336,7 +359,11 @@ export function algorithmsIn(functions, initial) {
     : [];
   const distances = distancesIn(functions, initial);
   const out = [];
-  const used = functions.map(({ name: inside, blocks, numbers }) => ({ inside, numbers, ...usesIn(blocks) }));
+  const written = new Set(functions.flatMap(({ blocks }) => blocks.flatMap((b) => b.body.map((s) => str(s.to)))));
+  const used = functions.map(({ name: inside, blocks, numbers, given = [] }) => {
+    const constants = new Map([...given].filter(([place]) => !written.has(place)));
+    return { inside, numbers, ...usesIn(withGiven(blocks, constants)) };
+  });
   const taken = new Set();
   for (const use of used) {
     for (const family of FAMILIES) {
@@ -351,7 +378,13 @@ export function algorithmsIn(functions, initial) {
       for (const t of tables) if (name.startsWith(t.name.split(',')[0])) taken.add(t);
       break;
     }
-    const singles = singlesIn(use).map((a) => settled(a, [a.name], [use]));
+    const singles = singlesIn(use).map((a) => {
+      const alone = settled(a, [a.name], [use]);
+      if (alone.sure !== 'likely') return alone;
+      // The final mix of a hash can be a function of its own.
+      const everywhere = settled(a, [a.name], used);
+      return everywhere.sure === 'strong' ? everywhere : alone;
+    });
     out.push(...bothOrders(singles).filter((a) => !out.some((o) => o.in === a.in && o.name === a.name)));
   }
   const label = (name) => (/ table|S-box/.test(name) ? name : `${name} table`);
