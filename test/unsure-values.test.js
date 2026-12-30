@@ -1,0 +1,63 @@
+// What a recording does not tell by itself, such as which of two writes to one place came later.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import vm from 'node:vm';
+import { chooseVm, readingOf } from '../src/candidates.js';
+import { decompile } from '../src/decompile.js';
+import { resultOf } from '../src/run-script.js';
+import { traceOf } from '../src/step-traces.js';
+import { skip } from './hook.js';
+
+const START = `case 0: r[c[p]] = c[p + 1]; p += 2; break; case 1: r[c[p]] = r[c[p + 1]] * 3 + r[c[p + 2]] | 0; p += 3; break;
+  case 2: r[c[p]] = r[c[p + 1]] ^ r[c[p + 2]]; p += 3; break; case 3: return r[c[p]];`;
+const script = (code, more) =>
+  `(function (a) { const c = [${code}], r = [a, 5, 7, 11, 13, 17, 19]; let p = 0;
+  for (;;) switch (c[p++]) { ${START} ${more} } })`;
+const read = async (source, input) => {
+  const choice = await chooseVm((await traceOf(`${source}(${input})`))[0], resultOf);
+  const { lifted, explained } = choice.chosen ?? assert.fail(JSON.stringify(readingOf(choice)));
+  return { explained, reading: readingOf(choice), made: decompile(lifted, explained) };
+};
+function compare(source, { code, params }, input, others) {
+  const f = vm.runInThisContext(source);
+  const stopped = (why) => {
+    throw Object.assign(new Error(why), { isStop: true });
+  };
+  const mine = vm.runInThisContext(`(function (stopped, unexplained) { return ${code}; })`)(stopped, stopped);
+  const found = { right: 0, wrong: 0, stops: 0 };
+  for (const x of others) {
+    try {
+      const is = mine(
+        ...params.map(({ value }) =>
+          value === input ? x : value?.what === 'Array' ? [x, 5, 7, 11, 13, 17, 19] : value,
+        ),
+      );
+      found[Object.is(is, f(x)) ? 'right' : 'wrong']++;
+    } catch (e) {
+      if (!e.isStop) throw e;
+      found.stops++;
+    }
+  }
+  return found;
+}
+const OTHERS = [0, 1, 2, 3, 4, 40, -9, 1000];
+const isExplained = ({ score }) => score.stepsExplained === score.steps;
+
+test('of two writes the later one stays, also where they meet only sometimes', { skip }, async () => {
+  const source = script(
+    '4,3,4,3,0, 1,0,3,4, 4,5,3,3,0, 2,0,0,5, 4,4,5,4,0, 1,0,4,5, 4,6,4,4,0, 1,0,0,6, 2,0,0,3, 1,0,0,4, 3,0',
+    `case 4: { const x = r[c[p + 3]]; r[c[p]] = x + 1 | 0; r[c[p + 1]] = x * 5 | 0; r[c[p + 2]] = x ^ 9; p += 4; break; }`,
+  );
+  const { explained, made } = await read(source, 23);
+  assert.ok(isExplained(explained), made.code);
+  assert.deepEqual(compare(source, made, 23, OTHERS), { right: 8, wrong: 0, stops: 0 }, made.code);
+});
+
+test('two writes that met each time stop where they do not', { skip }, async () => {
+  const more = 'case 4: { const k = r[c[p++]]; r[6] = 1; r[4 + (k & 2)] = 9; break; }';
+  const source = script('1,3,3,1, 4,0, 1,0,0,6, 1,0,0,4, 2,0,0,3, 1,0,0,1, 3,0', more);
+  const { made } = await read(source, 22);
+  const { right, wrong } = compare(source, made, 22, OTHERS);
+  assert.equal(wrong, 0, made.code);
+  assert.ok(right >= 2, made.code);
+});

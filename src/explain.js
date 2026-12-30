@@ -256,11 +256,12 @@ function settle(lifted, state) {
     const way = ways.get(key);
     way.count++;
     way.candidates.set(s.shape, 0);
-    for (const [f, answer, isOver] of s.aliases) {
+    for (const [f, answer, isOver, isRead] of s.aliases) {
       const k = text(f);
       if (!way.aliases.has(k)) way.aliases.set(k, { f, answers: new Set() });
       way.aliases.get(k).answers.add(answer);
       if (isOver) way.aliases.get(k).isOver = true;
+      if (isRead) way.aliases.get(k).isRead = true;
     }
     return way;
   };
@@ -295,7 +296,10 @@ function assumptions(way, shape) {
   ];
   const keys = new Set(formulas.flatMap((f) => [...walk(f)]).flatMap((g) => (g[0] === 'cell' ? [text(g[2])] : [])));
   return [...way.aliases.values()]
-    .filter(({ f, answers, isOver }) => answers.size === 1 && (isOver || answers.has(true) || keys.has(text(f[1]))))
+    .filter(
+      ({ f, answers, isOver, isRead }) =>
+        answers.size === 1 && (isOver || answers.has(true) || (isRead && keys.has(text(f[1])))),
+    )
     .map(({ f: [, ...places], answers: [answer] }) =>
       // 7 and the text '7' name one place. So "not the same" is only taken for true if they are not even alike.
       [[answer ? '===' : '==', ...places], answer],

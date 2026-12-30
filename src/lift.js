@@ -1069,12 +1069,18 @@ function cut(records, dispatch, about, most) {
       const since = stretch.calls.length;
       effects.unshift({ place: cell, target, f: intern(position(v)), v, since });
     }
-    const aliases = new Map(); // Text of "is it the same place" -> [formula, answer, isOver]
-    for (const { read, written, isOver } of stretch.meetings) {
+    const aliases = new Map(); // Text of "is it the same place" -> [formula, answer, isOver, isRead]
+    for (const { read, written, isOver, isWrite } of stretch.meetings) {
       const keys = [formula(read, next), formula(written, next)];
       if (dependsOnNext(read) || dependsOnNext(written) || areSame(...keys) !== null) continue;
       const text = JSON.stringify(keys);
-      aliases.set(text, [['===', ...keys], read.v === written.v, isOver || !!aliases.get(text)?.[2]]);
+      const [, , wasOver, wasRead] = aliases.get(text) ?? [];
+      aliases.set(text, [
+        ['===', ...keys],
+        read.v === written.v,
+        (isOver && !isWrite) || !!wasOver,
+        !isWrite || !!wasRead,
+      ]);
     }
     const calls = stretch.calls.map((node) => ({
       f: intern(called(node, (a) => formula(a, next), false)),
@@ -1540,7 +1546,8 @@ function cut(records, dispatch, about, most) {
   };
   // Whether a read finds what this stretch wrote depends on operands that can differ in another step.
   // `isOver`: the read found what a write put there, and this is a later write, which would have replaced it.
-  const meet = (object, key) => {
+  // `isWrite`: `key` is written to as well, and of two writes to one place only the later one is an effect.
+  const meet = (object, key, isWrite = false) => {
     const inIt = [...stretch.writes.values()].map(({ target }) => target).filter((t) => t && t[0].v === object.v);
     const found = inIt.findLastIndex((target) => target[1].v === key.v);
     inIt.forEach((target, n) => {
@@ -1549,7 +1556,7 @@ function cut(records, dispatch, about, most) {
       // Two names that stand in the code are known.
       if (target[1] === key || (key.op === 'const' && target[1].op === 'const')) return;
       if (stretch.meetings.length >= 100) return;
-      stretch.meetings.push({ read: key, written: target[1], isOver: found >= 0 && n > found });
+      stretch.meetings.push({ read: key, written: target[1], isOver: found >= 0 && n > found, isWrite });
     });
   };
   shadowEyes.branch = (node, outcome, f, i) => {
@@ -1617,6 +1624,7 @@ function cut(records, dispatch, about, most) {
       return;
     }
     // Two writes can meet in one place in another step, and then the later one has to win.
+    if (hasFormulas) meet(object, key, true);
     stretch.writes.delete(cell);
     stretch.writes.set(cell, { node, target: [object, key], v: node.v, since: stretch.calls.length });
   };
