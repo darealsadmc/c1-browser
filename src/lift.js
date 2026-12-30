@@ -709,6 +709,7 @@ function cut(records, dispatch, about, most) {
   };
   const runs = [];
   const made = []; // Handlers that were made while the VM ran
+  const evaluated = new Set(); // Texts that became code
   const [added, joined] = [new Set(), new Set()]; // Opcodes by what their sums of unproven parts gave
   let table = null; // The list that the last handler came from
   const tables = new Set(); // The numbers of all of them
@@ -1444,6 +1445,8 @@ function cut(records, dispatch, about, most) {
   // Code that was made out of an input is known for the recorded one only.
   shadowEyes.makesCode = (texts) => {
     const was = step;
+    const { v: text } = texts.at(-1) ?? {};
+    if (typeof text === 'string') evaluated.add(text);
     makesCode(texts);
     if (step === was && step && !away()) asksIfGiven(texts); // Otherwise the text is the handler that begins
   };
@@ -1771,6 +1774,7 @@ function cut(records, dispatch, about, most) {
     began,
     literalOf: (id) => copied.siteOf(id),
     made,
+    evaluated,
     versions,
     codes: shadow.codes,
     names: names.given,

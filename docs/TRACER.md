@@ -337,6 +337,10 @@ meanings, objects and texts in registers. For those:
   that go up: a program that is read backwards comes out right, but with this arithmetic in its code.
 - **An interpreter that runs itself** (`src/values-before.js`). Before its loop a function can call the same interpreter once more. The one
   that runs is the outermost function that stands in the loop, and each run gets the variables that were set for it.
+- **Texts built letter by letter** (`src/letters-together.js`): `t = []; t.push("a"); …; x = t.join("")` and `s += "a"` are one text in the code,
+  if every part is a constant, no branch lies in between and nothing else sees the list or the text half done. A list that the program fills
+  and never reads is written as a text only if `eval` or `new Function` got exactly this text in the recording. The code does not show that
+  the interpreter evaluated it.
 - **Operands that are read ahead** (`src/carried-numbers.js`) lie in variables when their instruction begins. A variable of the interpreter
   that holds the same number on every way into a block is that number there. A program that writes over its own instructions keeps the reads.
 - **Functions.** An instruction that stores the address behind itself is a call if a later one goes back there. Calls and returns have to
