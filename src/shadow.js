@@ -1487,7 +1487,9 @@ export class Shadow {
       default:
     }
     if (name === 'CallRuntime') this.#directEval(f, row(o[1], o[2]));
-    if (name === 'CallRuntime' && o[2] === 5) this.#getsAccessor(row(o[1], o[2]).map((r) => this.#get(f, r)));
+    // A walk that begins later has not seen them made, and what it gives has to be the same.
+    if (name === 'CallRuntime' && o[2] === 5 && this.#isForCode)
+      this.#getsAccessor(row(o[1], o[2]).map((r) => this.#get(f, r)));
     if (name === 'Construct' || name === 'ConstructWithSpread') {
       const args = (i[ROW] ??= row(o[1], o[2])).map((r) => this.#get(f, r));
       this.#construct(f, this.#get(f, o[0]), args, name === 'ConstructWithSpread');
