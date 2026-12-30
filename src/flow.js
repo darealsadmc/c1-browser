@@ -45,6 +45,10 @@ const foldOne = (g) => {
 const OF_LETTERS = /^(charCodeAt|codePointAt|charAt|substring|substr|fromCharCode|fromCodePoint|parseInt|parseFloat)$/;
 const takesLists = ([op, name]) =>
   /^(invoke|in|new|spread|copy|rest)$/.test(op) || (op === 'call' && !OF_LETTERS.test(name) && !isOfMath(name));
+// These give a list that nobody else has.
+const NEW_LISTS =
+  /^(concat|slice|splice|map|filter|flat|flatMap|split|toReversed|toSorted|toSpliced|with|keys|values|entries|getOwnPropertyNames)$/;
+const makesList = ([op, name]) => op === 'call' && NEW_LISTS.test(name);
 const isPlace = (f) => f[0] === 'var' || f[0] === 'cell' || f[0] === 'object';
 // The lists and objects that a formula looks into as a whole, as far as it names them.
 const wholeOf = (g) => (takesLists(g) ? parts(g).filter(isPlace) : []);
@@ -66,6 +70,7 @@ export class Places {
   // Whether two formulas can stand for the same list.
   isOneList(a, b) {
     if (same(a, b)) return true;
+    if (makesList(a) || makesList(b)) return false;
     if (this.own.has(str(a)) || this.own.has(str(b))) return false;
     return !(a[0] === 'var' && b[0] === 'var') || this.moving.has(a[1]) || this.moving.has(b[1]);
   }
