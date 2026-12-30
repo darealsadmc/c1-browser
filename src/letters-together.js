@@ -2,7 +2,7 @@
 // `s = ""; s += "a"; s += "b"`. In the code they stand as one text. Only within one block, where every step runs, and
 // only if nothing else can see the list or the text half done.
 import { change, num, same, walk } from './formula.js';
-import { endsOf, fold, madeOf, swap } from './flow.js';
+import { dropUnseen, endsOf, fold, madeOf, swap } from './flow.js';
 
 const str = JSON.stringify;
 const isText = (f) => f?.[0] === 'num' && typeof f[1] === 'string' && !f[2];
@@ -35,9 +35,10 @@ export function joinLetters(bodies, places, { live, evaluated, pushes, shorten }
     if (joinSums(b, places)) changed = true;
   }
   const now = changed ? shorten() : live;
-  // Last, because nothing in the program reads these.
-  for (const b of [...bodies.values()].flat()) textsOfCode(b, [...bodies.values()].flat(), { evaluated, pushes });
-  return now;
+  // Last, because nothing in the program reads these. Every other object that nothing looks at goes.
+  const all = [...bodies.values()].flat();
+  const texts = new Set(all.flatMap((b) => textsOfCode(b, all, { evaluated, pushes })));
+  return dropUnseen(bodies, places, texts) && !texts.size ? shorten() : now;
 }
 
 // The new lists of a block that only get constants: { made, list, filling, values }
@@ -141,15 +142,19 @@ function joinSums(b, places) {
 }
 
 // A list that the program fills and never reads. If the recording has a text of just these letters that became code,
-// that is what the list was for: the interpreter joined it and made a handler out of it.
+// that is what the list was for: the interpreter joined it and made a handler out of it. Gives the statements that
+// stand for them then.
 function textsOfCode(b, blocks, { evaluated, pushes }) {
+  const texts = [];
   for (const { made, own, list, others, values } of [...constantLists(b, blocks, pushes)]) {
     const text = values.every((v) => typeof v === 'string') ? values.join('') : null;
     if (others || !evaluated.has(text)) continue;
     const gone = new Set(own);
     const s = { to: list, f: num(text), pc: made.pc, pcs: madeOf(made, ...own) };
     b.body = b.body.filter((o) => !gone.has(o)).map((o) => (o === made ? s : o));
+    texts.push(s);
   }
+  return texts;
 }
 
 /** A statement as lines: `x = "a\nb"` stands in as many as the text has. */

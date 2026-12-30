@@ -350,12 +350,43 @@ export function shorten(functions, places, entry, takes = new Map()) {
   return live;
 }
 
+// `[]`, `{}` or `new Array(4)`: making one does nothing else.
+const isNewObject = ([op, about, length, ...more]) =>
+  op === 'fresh' || (op === 'new' && same(about, ['global', 'Array']) && !more.length && (!length || isNum(length)));
+// The variables that only ever hold objects which the program has just made itself.
+function holdersOfNew(statements, places) {
+  const holders = new Map(); // Text of a variable -> whether that holds for all that is put there
+  for (const { to, f, fn, flag } of statements) {
+    if (to[0] !== 'var') continue;
+    const isNew = fn === undefined && !flag && isNewObject(f) && places.isOwn(to);
+    holders.set(str(to), isNew && (holders.get(str(to)) ?? true));
+  }
+  return new Set([...holders].filter(([, isNew]) => isNew).map(([key]) => key));
+}
 // Drops what is only calculated for itself, such as a counter that nothing asks: junk code looks like that.
 function dropUseless(functions, places) {
+  dropUnseen(functions, places, null);
+}
+/**
+ * The same, and an object that nothing looks at goes with all that was put into it, such as the bytes that a number
+ * was made of. `stays`: Set of statements that are not dropped, or null if all such objects stay. Gives whether
+ * anything went.
+ */
+export function dropUnseen(functions, places, stays) {
   const blocks = [...functions.values()].flat();
   const statements = blocks.flatMap((b) => b.body);
-  if (statements.some((s) => s.wild)) return;
-  const canGo = (s) => !s.kept && !s.flag && s.fn === undefined && isFixed(s.to) && places.isOwn(s.to);
+  if (statements.some((s) => s.wild)) return false;
+  const holders = stays ? holdersOfNew(statements, places) : new Set();
+  const isInNew = ({ to, f }) =>
+    to[0] === 'cell' && holders.has(str(to[1])) && to[2][0] === 'num' && (to[2][1] !== 'length' || isNum(f));
+  const canGo = (s) => {
+    if (s.flag || s.fn !== undefined || stays?.has(s)) return false;
+    if (s.to[0] === 'var' && holders.has(str(s.to))) return true;
+    return !s.kept && isFixed(s.to) && (places.isOwn(s.to) || isInNew(s));
+  };
+  // Whether anything asks for what a statement writes. An entry of a new object is only found by who has the object.
+  const isWanted = (s) =>
+    isInNew(s) ? wanted.has(str(s.to[1])) : [...wanted.values()].some((g) => places.mayBe(g, s.to));
   const wanted = new Map();
   const want = (f) => inputsOf(f).forEach((g) => wanted.set(str(g), g));
   const ending = (end) => {
@@ -367,7 +398,7 @@ function dropUseless(functions, places) {
   for (let before = -1; before !== left.length;) {
     before = left.length;
     left = left.filter((s) => {
-      if (canGo(s) && ![...wanted.values()].some((g) => places.mayBe(g, s.to))) return true;
+      if (canGo(s) && !isWanted(s)) return true;
       want(s.f);
       if (s.to[0] === 'cell') s.to.slice(1).forEach(want);
       return false;
@@ -375,6 +406,7 @@ function dropUseless(functions, places) {
   }
   const useless = new Set(left);
   if (useless.size) for (const b of blocks) b.body = b.body.filter((s) => !useless.has(s));
+  return useless.size > 0;
 }
 // `if (a) x = b; else x = c;` is one statement, whatever instructions it was made of. Gives whether it found any.
 export function gatherChoices(blocks, entry) {
