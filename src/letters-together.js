@@ -9,7 +9,6 @@ const isText = (f) => f?.[0] === 'num' && typeof f[1] === 'string' && !f[2];
 const isPlain = (s) => !s.kept && !s.flag && !s.wild && s.fn === undefined;
 const isJoin = (f, list) => f[0] === 'call' && f[1] === 'join' && same(f[2], list) && f.length <= 4;
 const isGiven = (f, list) => f[0] === 'call' && f[1] === 'apply' && f.length === 5 && same(f[4], list);
-const hasCall = (f) => [...walk(f)].some(([op]) => op === 'call' || op === 'invoke'); // It can read a whole list
 const count = (f, what) => [...walk(f)].filter((g) => same(g, what)).length;
 const formulasIn = (end) => endsOf(end).flatMap((e) => (e.returns ? [e.returns] : []));
 const testsIn = (end) => (end.test ? [end.test, ...testsIn(end.yes), ...testsIn(end.no)] : []);
@@ -98,8 +97,7 @@ function joinSums(b, places) {
   let changed = false;
   for (let n = 0; n < b.body.length; n++) {
     const first = b.body[n];
-    if (!isPlain(first) || hasCall(first.f) || !(isText(first.f) || (first.f[0] === '+' && isText(first.f[2]))))
-      continue;
+    if (!isPlain(first) || !(isText(first.f) || (first.f[0] === '+' && isText(first.f[2])))) continue;
     for (let k = n + 1; k < b.body.length; k++) {
       const s = b.body[k];
       if (!isPlain(s)) break;
@@ -109,7 +107,7 @@ function joinSums(b, places) {
         changed = true;
         break;
       }
-      const isTouched = places.reads(s, first.to) || places.changes(s.to, first.to, s.f);
+      const isTouched = places.reads(s, first.to) || places.isStale(s.f, first) || places.changes(s.to, first.to, s.f);
       if (isTouched || places.isStale(first.f, s) || places.isStale(first.to, s)) break;
     }
   }

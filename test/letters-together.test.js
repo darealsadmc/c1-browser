@@ -86,9 +86,8 @@ const SEEN = {
   'an input stands in the text': [14, 15, 57, 17, 0, 15, 56, 15, 55, 16, 1, 10, 0, 1],
   'a list of a list': [5, 1, 6, 1, 57, 5, 2, 11, 2, 1, 6, 1, 56, 7, 3, 2, 10, 0, 3],
 };
-const NOT_YET = new Set(['the list has a second name', 'it is joined twice']); // #409
 for (const [name, program] of Object.entries(SEEN))
-  test(`what is seen half done stays right: ${name}`, { skip, todo: NOT_YET.has(name) }, () => isRight(program));
+  test(`what is seen half done stays right: ${name}`, { skip }, () => isRight(program));
 
 test('a text with several lines stands in several lines', { skip }, async () => {
   const code = await isRight([14, 1, ...letters('one {\n  "two"\n}'), 1, 17, 1, 16, 2, 10, 0, 2]);

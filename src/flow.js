@@ -40,6 +40,15 @@ const foldOne = (g) => {
   return num(CALC[op](...parts(g).map((x) => x[1])));
 };
 
+// What only takes numbers or letters. Every other method can look into a whole list or object that it gets, such as
+// join(), slice(), indexOf() or JSON.stringify().
+const OF_LETTERS = /^(charCodeAt|codePointAt|charAt|substring|substr|fromCharCode|fromCodePoint|parseInt|parseFloat)$/;
+const takesLists = ([op, name]) =>
+  op === 'invoke' || op === 'in' || (op === 'call' && !OF_LETTERS.test(name) && typeof Math[name] !== 'function');
+const isPlace = (f) => f[0] === 'var' || f[0] === 'cell' || f[0] === 'object';
+// The lists and objects that a formula looks into as a whole, as far as it names them.
+const wholeOf = (g) => (takesLists(g) ? parts(g).filter(isPlace) : []);
+
 // Which places can be the same one. `own`: the lists that only the interpreter itself can reach, such as its
 // registers;
 // what the program does with objects never touches those.
@@ -48,6 +57,17 @@ export class Places {
   constructor(own = new Set(), shared = new Set()) {
     this.own = own;
     this.shared = shared;
+    this.moving = new Set();
+  }
+  /** Notes which variables get a list that can have another name: any value but a new list. */
+  see(statements) {
+    for (const { to, f } of statements) if (to[0] === 'var' && f[0] !== 'fresh') this.moving.add(to[1]);
+  }
+  // Whether two formulas can stand for the same list.
+  isOneList(a, b) {
+    if (same(a, b)) return true;
+    if (this.own.has(str(a)) || this.own.has(str(b))) return false;
+    return !(a[0] === 'var' && b[0] === 'var') || this.moving.has(a[1]) || this.moving.has(b[1]);
   }
   isOwn(p) {
     return p[0] === 'cell' ? this.own.has(str(p[1])) : !this.shared.has(p[1]);
@@ -57,10 +77,7 @@ export class Places {
     if (a[0] === 'var') return a[1] === b[1];
     if (a[0] !== 'cell') return false;
     if (a[2][0] === 'num' && b[2][0] === 'num' && a[2][1] !== b[2][1]) return false;
-    if (!same(a[1], b[1])) {
-      if (this.isOwn(a) || this.isOwn(b)) return false;
-      if (a[1][0] === 'var' && b[1][0] === 'var') return false;
-    }
+    if (!this.isOneList(a[1], b[1])) return false;
     // An index is not the word "length", and a calculated name can be anything.
     const index = (key) => key[0] === '+' || isNum(key) || (key[0] === 'cell' && same(key[2], num('length')));
     return !(isWord(a[2]) && index(b[2])) && !(isWord(b[2]) && index(a[2]));
@@ -73,12 +90,20 @@ export class Places {
     if (same(g[2], num('length'))) return !isWord(to[2]);
     return same(to[2], num('length')) && !isWord(g[2]) && !(f && isLonger({ to, f }));
   }
+  // Whether `g` is a call that looks into the list that is written to.
+  isInside(to, g) {
+    return to[0] === 'cell' && wholeOf(g).some((list) => this.isOneList(to[1], list));
+  }
   mentions(f, to) {
     return [...walk(f)].some((g) => this.mayBe(g, to));
   }
   // Whether a formula has another value after something is written to `to`.
   isStale(f, { to, f: value }) {
-    return [...walk(f)].some((g) => this.changes(to, g, value));
+    return [...walk(f)].some((g) => this.changes(to, g, value) || this.isInside(to, g));
+  }
+  // Whether a call in a statement looks into the list that another one writes to.
+  looksInto(s, { to }) {
+    return [s.f, s.to].some((f) => [...walk(f)].some((g) => this.isInside(to, g)));
   }
   // Whether a statement reads a place that `to` may be.
   reads(s, to) {
@@ -102,12 +127,16 @@ export const swap = (f, what, by, onlyInside) =>
     : change(f, (g) => (same(g, what) ? by : g));
 
 // Puts effects that all happen at once into an order. What would read a place that was just changed goes through a
-// helper variable.
+// helper variable. A call that looks into a whole list does not say how it was then. It stays where the trace has it,
+// before or behind what is written into that list.
 export function inOrder(effects, helper, places) {
   const out = [];
   let left = [...effects];
+  const isFree = (e, at) =>
+    !left.some((o) => o !== e && places.reads(o, e.to)) &&
+    !left.slice(0, at).some((o) => places.looksInto(o, e) || places.looksInto(e, o));
   while (left.length) {
-    const free = left.find((e) => !left.some((o) => o !== e && places.reads(o, e.to)));
+    const free = left.find(isFree);
     if (free) {
       out.push(free);
       left = left.filter((e) => e !== free);
@@ -300,6 +329,7 @@ function livenessOf(blocks, { needs, leaves, atEnd, everything }) {
 // which
 // places main finds when it starts.
 export function shorten(functions, places, entry) {
+  places.see([...functions.values()].flat().flatMap((b) => b.body));
   dropUseless(functions, places);
   for (let round = 0; round < 300; round++) {
     const about = summaries(functions);
@@ -454,8 +484,8 @@ function canHold(o, place, places, isNew) {
 // up to there. `hidden`: it is used in a way that cannot be replaced.
 function usesOf(b, n, about, places) {
   const s = b.body[n];
-  const inputs = inputsOf(s.f);
-  const shared = inputs.some((g) => !places.isOwn(g));
+  const inputs = [...walk(s.f)].filter((g) => g[0] === 'var' || g[0] === 'cell' || wholeOf(g).length);
+  const shared = inputs.some((g) => (isPlace(g) ? !places.isOwn(g) : true));
   const out = { uses: [], ended: false, clear: true, hidden: false };
   for (let k = n + 1; k < b.body.length && !out.ended; k++) {
     const o = b.body[k];
@@ -465,8 +495,9 @@ function usesOf(b, n, about, places) {
     if (o.wild || (!times && places.reads(o, s.to))) out.hidden = true;
     if (times) out.uses.push({ k, times, clear: out.clear });
     const writes = [o.to, ...(o.flag ? [o.flag] : []), ...(run?.writes.values() ?? [])];
-    if (writes.some((w) => inputs.some((g) => places.changes(w, g, w === o.to ? o.f : undefined)))) out.clear = false;
-    if (o.wild || (o.kept && shared)) out.clear = false;
+    const spoils = (w, g) => places.changes(w, g, w === o.to ? o.f : undefined) || places.isInside(w, g);
+    if (writes.some((w) => inputs.some((g) => spoils(w, g)))) out.clear = false;
+    if (o.wild || (o.kept && shared && o.f[0] !== 'fresh')) out.clear = false;
     if (same(o.to, s.to)) out.ended = true;
     else if (writes.some((w) => places.mayBe(w, s.to))) out.clear = false;
   }
