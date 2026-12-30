@@ -336,8 +336,10 @@ const numbered = (list = [], isKept = false) => ({
     if (!isKept || list[id] === undefined) list[id] = v;
   },
 });
-const isFunctionOf = (node, { script, start }) =>
-  node?.v instanceof Ref && node.v.what === 'function' && node.v.about === `${script}:${start}`;
+const isFunctionOf = (node, { script, start }) => {
+  const v = node?.itself ?? node?.v;
+  return v instanceof Ref && v.what === 'function' && v.about === `${script}:${start}`;
+};
 
 export class Shadow {
   steps = 0;
@@ -742,7 +744,8 @@ export class Shadow {
   #calledBy({ call } = {}, code) {
     const passes = call && /^(call|apply)$/.test(call.name);
     const callees = passes ? [call.callee, call.receiver, call.args[0]] : [call?.callee];
-    return callees.find((node) => isFunctionOf(node, code))?.v;
+    const callee = callees.find((node) => isFunctionOf(node, code));
+    return callee?.itself ?? callee?.v;
   }
   // Another function begins. One that has run its last bytecode did not call it.
   #endFinished() {
@@ -872,6 +875,7 @@ export class Shadow {
         frame: f.id,
         code: f.code.number,
         serial: ++this.#serial,
+        ...(held.node.itself && { itself: held.node.itself }),
       };
       held.epoch = this.#epoch;
     }
@@ -1008,7 +1012,8 @@ export class Shadow {
         this.#put(f, o[0], acc);
         return;
       case 'Mov':
-        if (o[0] === '<closure>') this.#put(f, o[1], constant(f.itself ?? OTHER));
+        // Only a call asks which function it is: a handler can be made anew each time, and be another one.
+        if (o[0] === '<closure>') this.#put(f, o[1], { ...constant(OTHER), itself: f.itself });
         else this.#put(f, o[1], o[0] === '<context>' ? constant(OTHER) : this.#get(f, o[0]));
         return;
       case 'LdaZero':
