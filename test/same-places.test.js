@@ -53,3 +53,38 @@ for (const [name, handler] of Object.entries(CASES))
     });
     assert.deepEqual(said.slice(0, 2), ['right', 'right'], code);
   });
+
+// The same for fields with a name. Each is recorded with an input that names a field which was just written.
+const NAMED = {
+  'an object that the instruction makes': 'const o = {}; o.v = 3; o.w = 1; h = h * 3 + (o[x] ?? 0)',
+  'an object that is kept': 'k.v = h & 7; k.w = 1; h = h * 3 + (k[x] ?? 0)',
+  'the input names the place that is written': "k[x] = 9; h = h * 3 + (k.v ?? 0) + (k['w'] ?? 0)",
+  'a list that gets a field': 'd.v = 3; h = h * 3 + (d[x] ?? 0)',
+};
+for (const [name, handler] of Object.entries(NAMED))
+  test(`the program is right or stops when the input names a field: ${name}`, { skip }, async () => {
+    const source = (x) => script(handler, x).replace('let p = 0', 'const k = {}; let p = 0');
+    const choice = await chooseVm((await traceOf(source('v')))[0], resultOf);
+    const reading = readingOf(choice);
+    assert.match(reading.state, /^(checked|fits)$/, String(reading.why));
+    const { code, params } = decompile(choice.chosen.lifted, choice.chosen.explained);
+    const at = params.findIndex((p) => p.value === 'v');
+    assert.ok(at >= 0, code);
+    const said = ['v', 'w', 'q', 'zz', 0, 2].map((x) => {
+      let why;
+      const made = new Function('stopped', `return ${code}`)((words) => {
+        why = words;
+        throw new Error(words);
+      });
+      const objects = { Array: () => [...LIST], Object: () => ({}) };
+      const given = params.map(({ value }, n) => (n === at ? x : (objects[value?.what]?.() ?? value)));
+      try {
+        assert.equal(made(...given), run(source(x)), `with ${JSON.stringify(x)}\n${code}`);
+        return 'right';
+      } catch (error) {
+        if (!why) throw error;
+        return 'stops';
+      }
+    });
+    assert.equal(said[0], 'right', code);
+  });

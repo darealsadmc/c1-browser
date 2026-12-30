@@ -1156,7 +1156,7 @@ function cut(records, dispatch, about, most) {
       if (step !== was) picked(node, object);
       return;
     }
-    if (stretch && isMemory(object, key)) meet(object, key);
+    if (stretch && (isMemory(object, key) || isKept(object, key))) meet(object, key);
     // Also what no formula names in the end: another step may need it to try its formula here.
     if (
       stretch &&
@@ -1346,7 +1346,11 @@ function cut(records, dispatch, about, most) {
     const inIt = [...stretch.writes.values()].map(({ target }) => target).filter((t) => t && t[0].v === object.v);
     const found = inIt.findLastIndex((target) => target[1].v === key.v);
     inIt.forEach((target, n) => {
-      if (!isIndex(target[1].v) || target[1] === key || stretch.meetings.length >= 100) return;
+      const { v } = target[1];
+      if (typeof v !== typeof key.v || !(isIndex(v) || typeof v === 'string')) return;
+      // Two names that stand in the code are known.
+      if (target[1] === key || (key.op === 'const' && target[1].op === 'const')) return;
+      if (stretch.meetings.length >= 100) return;
       stretch.meetings.push({ read: key, written: target[1], isOver: found >= 0 && n > found });
     });
   };
