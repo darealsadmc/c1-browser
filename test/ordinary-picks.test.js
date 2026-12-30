@@ -3,7 +3,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { chooseVm, readingOf } from '../src/candidates.js';
+import { isVm, LOOSE } from '../src/is-vm.js';
+import { lift } from '../src/lift.js';
 import { resultOf } from '../src/run-script.js';
+import { render } from '../src/untrusted.js';
 import { traceOf } from '../src/step-traces.js';
 import { skip } from './hook.js';
 
@@ -129,3 +132,60 @@ for (const [name, script] of Object.entries(VMS))
     const { state, why } = readingOf(await chooseVm(records, resultOf));
     assert.equal(state, 'checked', why.join('; '));
   });
+
+// Whether nothing but a value that is handed on ties the instructions together. Such a place can be a reducer as well
+// as a small VM, and the answer says so.
+const ACTIONS = list(150, (k) => (k * 7 + (k >> 3)) % 5);
+const TAKES = ['s + 3 | 0', 's * 5 | 0', 's ^ 77', 's << 1 | s >>> 31', 's - i | 0'];
+const reducer =
+  (state, take, { from = 'n', gives = 's' } = {}) =>
+  (n) => `(function (n) {
+  var A = [${ACTIONS}], s = ${from}, i = 0;
+  var H = [${TAKES.map((f) => `function (${state}, i) { ${take(f)} }`)}];
+  for (; i < A.length; i++) s = H[A[i]](s, i);
+  return ${gives};
+})(${n})`;
+const machine = (n) => `(function (n) {
+  var P = [${[0, 7, 1, 2, 0, 5, 1, 3, 9, 0, 2, 2, 1, 0, 1, 3, 4, 0, 6, 1, 2]}], s = n, p = 0;
+  var H = [function () { s = s + P[p++] | 0; }, function () { s = s * 5 | 0; }, function () { s = s ^ 77; },
+    function () { s = s - P[p++] | 0; }];
+  while (p < P.length) H[P[p++]]();
+  return s;
+})(${n})`;
+const LOOSE_ONES = {
+  'a reducer of a number': [reducer('s', (f) => `return ${f};`), true],
+  'a reducer of an object': [
+    reducer('o', (f) => `var s = o.v; return { v: ${f} };`, { from: '{ v: n }', gives: 's.v' }),
+    true,
+  ],
+  'a reducer whose actions hold a value': [
+    (n) => `(function (n) {
+      var A = ${JSON.stringify(ACTIONS.map((type, k) => ({ type, value: k % 11 })))}, s = n;
+      var H = [${TAKES.map((f) => `function (s, a) { return ${f.replace('i', 'a.value').replace('77', 'a.value')}; }`)}];
+      for (var k = 0; k < A.length; k++) s = H[A[k].type](s, A[k]);
+      return s;
+    })(${n})`,
+    true,
+  ],
+  'a program with operands': [machine, false],
+};
+for (const [name, [script, isLoose]] of Object.entries(LOOSE_ONES))
+  test(`${isLoose ? 'may be none' : 'is as sure as before'}: ${name}`, { skip }, async () => {
+    const [[records], [again]] = [await traceOf(script(4)), await traceOf(script(9))];
+    const choice = await chooseVm(records, resultOf);
+    assert.ok(choice.chosen, name);
+    const { lifted } = choice.chosen;
+    const found = isVm(lifted, lift(again, { like: lifted }));
+    assert.equal(found.why.includes(LOOSE), isLoose);
+    assert.equal(readingOf(choice).why.includes(LOOSE), isLoose);
+    if (isLoose) assert.equal(found.verdict, 'possible');
+  });
+
+test('an agent gets the words of C1 as words of C1', () => {
+  const said = [
+    ...['vm', 'possible', 'apart', 'list', 'parser'].map((is_it_a_vm) => ({ is_it_a_vm })),
+    ...['table', 'switch', 'compare', 'text', 'calls'].map((kind) => ({ kind })),
+    { reasons: [LOOSE] },
+  ];
+  for (const one of said) assert.deepEqual(render(one, true), one);
+});

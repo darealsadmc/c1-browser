@@ -64,3 +64,43 @@ test('it says why there are no more ways', { skip }, async (t) => {
   assert.deepEqual(vm.notes, ['No more ways: no other input led it anywhere else']);
   assert.equal(vm.lifted.runs.length, 1);
 });
+
+// C1 puts a frame around the runs. Nothing of it may stand in the program or in what is said about it.
+const isOurs = /gave|c1|stopped\("(?!never)/;
+test('the program of several runs holds nothing but the VM', { skip }, async (t) => {
+  for (const [name, script] of Object.entries({
+    'called once': `${FUNCTION}\nf(9)`,
+    'called for the second time': `${FUNCTION}\n[1].map(() => 0); f(9)`,
+    'in a function': `(function () { ${FUNCTION}\nreturn f(9); })()`,
+  })) {
+    const [alone, wider] = [await opened(t, script), await opened(t, script, { ways: true })];
+    const { code, params } = wider.code(1);
+    assert.deepEqual(
+      params.map((p) => p.value),
+      alone.code(1).params.map((p) => p.value),
+      `${name}:\n${code}`,
+    );
+    assert.doesNotMatch(code, isOurs, name);
+    assert.ok(code.split('\n').length < alone.code(1).code.split('\n').length + 12, `${name}:\n${code}`);
+    assert.doesNotMatch(wider.reading.why.join(), /something else in the end/, name);
+    assert.deepEqual(new Set(INPUTS.map((x) => saysOf(wider, 9, x))), new Set(['right']), code);
+  }
+});
+
+test('each run is held against what the script gave for its own input', { skip }, async (t) => {
+  // For 9 the script does not give what its VM gave.
+  const wider = await opened(t, `${FUNCTION}\n'the answer ' + f(9)`, { ways: true });
+  assert.ok(wider.lifted.runs.length > 1);
+  assert.match(wider.reading.why.join(), /something else in the end/);
+  for (const { gave, end } of wider.lifted.runs) assert.equal(end, `the answer ${gave}`);
+});
+
+test('a list that comes in is changed for each run', { skip }, async (t) => {
+  const script = `${FUNCTION.replace('function f(x)', 'function f(list)').replace('[x]', '[list[1]]')}\nf([4, 9])`;
+  const [alone, wider] = [await opened(t, script), await opened(t, script, { ways: true })];
+  assert.match(wider.notes.join(), /ran again with \d+ other inputs?/);
+  const { code, params } = wider.code(1);
+  assert.doesNotMatch(code, isOurs);
+  assert.equal(params.length, alone.code(1).params.length, code);
+  assert.deepEqual(new Set(INPUTS.map((x) => saysOf(wider, 9, x))), new Set(['right']), code);
+});

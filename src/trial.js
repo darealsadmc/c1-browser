@@ -74,9 +74,8 @@ const changeText = ({ path, value, length }) =>
   `[${JSON.stringify(path.map(String))}, ${length === undefined ? literal(value) : 'undefined'}, ${length}]`;
 
 // The script, once for each input. Each is over when the interpreter has given something. `most`: rounds and calls that
-// one input may take; the first one says how many it needs. `isWhole`: each goes on to its end, for
-// a trace of all.
-export const scriptFor = (source, all, { nth, loop, objects = [], isWhole = false }) => `${SPELL}
+// one input may take; the first one says how many it needs.
+const scriptFor = (source, all, { nth, loop, objects = [] }) => `${SPELL}
 var ${KEY} = (() => {
   const text = ${literal(source)};
   const all = [${all.map((changes) => `[${changes.map(changeText)}]`).join(',\n')}];
@@ -122,8 +121,7 @@ var ${KEY} = (() => {
     turn(run) { if (run === ${loop}) turned = true; },
     gave(run, v) {
       if (run !== ${loop} || out || isOver) return v;
-      out = turned ? ['gave', ${isWhole ? 'null' : '$c1spell(v)'}, steps] : ['beside'];
-      if (${isWhole}) return v;
+      out = turned ? ['gave', $c1spell(v), steps] : ['beside'];
       isOver = true;
       throw OVER;
     },
@@ -147,6 +145,37 @@ var ${KEY} = (() => {
   return me;
 })();
 ${inOneLine(`${KEY}.all()`)}`;
+
+/**
+ * The same for a trace of all inputs: each goes on to its end, as in a trial, and nothing is counted. `bare` is the
+ * script in which only the input is changed, see withEntry(), so nothing of ours runs inside the VM. Each input has a
+ * task of its own, so that what the script gives in the end belongs to it.
+ */
+export const scriptOfAll = ({ bare, nth }, all) => `
+var ${KEY} = (() => {
+  const text = ${literal(bare)};
+  const all = [${all.map((changes) => `[${changes.map(changeText)}]`).join(',\n')}];
+  const evaluate = eval;
+  let calls, changes;
+  const me = {
+    enter() { return ++calls === ${nth}; },
+    in(n, v) {
+      let mine = v;
+      for (const [path, value, length] of changes) {
+        if (+path[0] !== n) continue;
+        if (length === undefined && path.length === 1) { mine = value; continue; }
+        let holder = v;
+        const last = length === undefined ? path.length - 1 : path.length;
+        for (let k = 1; k < last; k++) holder = holder?.[path[k]];
+        if (length === undefined) holder[path[last]] = value; else holder.length = length;
+      }
+      return mine;
+    },
+  };
+  const ready = Promise.resolve();
+  for (const one of all) ready.then(() => { calls = 0; changes = one; return evaluate(text); }).catch(() => {});
+  return me;
+})();`;
 
 // The decompiled program, once for each input.
 function programFor(made, lifted, entry, all, rounds) {
@@ -246,8 +275,8 @@ export const inputText = (changes) =>
  *   largest    if there is one, no larger number was tried, because of the memory
  *   isEnough   whether at least LEAST stayed, with different answers, and with every input changed in one of them or
  *              without effect
- *   base, ways the script that was tried, { source, nth, loop, most }, and for each place where the program stopped the
- *              smallest input that led there, see src/more-ways.js
+ *   base, ways the script that was tried, { source, bare, nth, loop, most }, and for each place where the program
+ *              stopped the smallest input that led there, see src/more-ways.js
  * `detail`, `differs`, `unchanged`, `base` and `ways` can hold text of the page, everything else never does.
  * `base`: the one of an earlier trial, for a recording of its script.
  */
@@ -334,7 +363,7 @@ export async function tryNewInputs(records, lifted, made, runScript, base) {
     answers: found.answers.size,
     isConstant,
     largest,
-    base: { source, nth: entry.frame.nth, loop: entry.loop.nth, most },
+    base: { source, bare: trial.bare, nth: entry.frame.nth, loop: entry.loop.nth, most },
     ways: [...found.ways.values()],
     isEnough: !differs && !isConstant && found.stayed.length >= LEAST && !unchanged.some((u) => u.isInput),
   };
@@ -355,7 +384,7 @@ function prepare(records, lifted, made, base) {
   if (base) {
     entry.frame.nth = base.nth;
     entry.loop.nth = base.loop;
-    return { entry, names, most: base.most, source: base.source };
+    return { entry, names, most: base.most, source: base.source, bare: base.bare };
   }
   const most = Math.min(MOST, Math.floor(WORK / (MORE * Math.max(1, lifted.cut))));
   if (most < 2 * LEAST) return { why: `it is too long to be run ${2 * LEAST} times` };

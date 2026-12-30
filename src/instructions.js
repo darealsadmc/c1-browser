@@ -1,5 +1,6 @@
 // The instructions of a VM: what each address of its program held and did in all runs that began at one place.
 import { alwaysSays, areSame } from './always.js';
+import { keptAddress, timesOf } from './counted-from.js';
 import { HandlerStates } from './handler-state.js';
 import { endKey, isExplained, isMet, Memory } from './explain.js';
 import { change, evaluate, same, text, UNKNOWN, walk } from './formula.js';
@@ -214,7 +215,7 @@ export function instructionsOf(lifted, explained, runs, guests) {
 // Objects that are found the same way during the whole run, such as the registers in `this.registers`, get one name,
 // and conditions on tables that never change are recognised.
 class Fixed {
-  #held = null; // Numbers of the objects that were in a place in memory, or that went to a call or came from one
+  #held = null; // Which objects were in a place in memory, or went to a call or came from one, see heldIn()
   constructor(starts, written, { steps, isHandler, listed }) {
     this.steps = steps;
     this.listed = listed;
@@ -280,12 +281,15 @@ class Fixed {
     });
   }
   // Whether only the interpreter has this object, such as its stack: then no value of the program can be it.
+  // It can lie in an object of the interpreter, `context.stack`, but in no other place.
   isKept(f) {
-    if (f[0] === 'cell' || !this.isSet(f)) return false;
+    if (!this.isSet(f) || (f[0] === 'cell' && !this.isKept(f[1]))) return false;
     this.#held ??= heldIn(this.steps);
+    if (this.#held.has(str(f))) return false;
     return this.starts.every((start) => {
       const v = this.#value(f, start);
-      return v instanceof Ref && !this.#held.has(v.id) && !this.#held.has(str(f));
+      const own = f[0] === 'cell' ? `${this.#value(f[1], start).id}.${f[2][1]}` : null;
+      return v instanceof Ref && [...(this.#held.get(v.id) ?? [])].every((place) => place === own);
     });
   }
   // Whether it lay in a list under a number at any time.
@@ -297,12 +301,17 @@ class Fixed {
   // Any other list that is only read can be the input: that a question about it had one answer so far proves nothing.
   isTable(f) {
     if (f[0] === 'num' || f[0] === 'object') return true;
-    // A number in a variable can be the input as well.
-    if (f[0] === 'var') return !this.written.has(f[1]) && this.#isInterpreters(f);
+    // A number in a variable can be the input as well, if the code did not set it itself.
+    if (f[0] === 'var') return !this.written.has(f[1]) && (this.#isConstant(f[1]) || this.#isInterpreters(f));
+    // The program can lie in an object that changes otherwise, `context.code`.
+    if (f[0] === 'cell' && this.isSet(f) && this.#value(f) === this.run.memory) return true;
     if (f[0] === 'cell') return this.#isInterpreters(f[1]) && f.slice(1).every((a) => this.isTable(a));
     const [object, key] = memberOf(f);
     if (object) return this.#isInterpreters(object, key) && this.isTable(key);
     return COMPARES.has(f[0]) && f.slice(1).every((a) => this.isTable(a));
+  }
+  #isConstant(name) {
+    return this.starts.every(({ run }) => run.constants?.has(name));
   }
   // Whether it asks if a register of the program is one that the interpreter has a name for, `NAMES.POSITION`.
   asksForOwnPlace([, ...sides]) {
@@ -348,22 +357,28 @@ const MEMBER = {
   hasOwn: (f) => [f[3], f[4]],
   hasOwnProperty: (f) => [f[2], f[3]],
 };
+// Number of an object, or the text of a formula that a call was given -> the places where it was seen.
 function heldIn(steps) {
-  const held = new Set();
-  const hold = (v) => v instanceof Ref && held.add(v.id);
+  const held = new Map();
+  const add = (key, place) => {
+    if (!held.has(key)) held.set(key, new Set());
+    held.get(key).add(place);
+  };
+  const hold = (v, place) => v instanceof Ref && add(v.id, place);
   for (const { stretches } of steps) {
     for (const s of stretches) {
-      for (const [place, v] of s.reads) if (/^(\d|global)/.test(place ?? '')) hold(v);
-      for (const e of s.effects) if (e.target) hold(e.v);
-      for (const [, v] of s.aside) hold(v);
+      for (const [place, v] of s.reads) if (/^(\d|global)/.test(place ?? '')) hold(v, place);
+      for (const e of s.effects) if (e.target) hold(e.v, e.place);
+      for (const [, v] of s.aside) hold(v, IN_CALL);
       for (const { f, v } of s.calls) {
-        hold(v);
-        for (const given of f.slice(3)) held.add(str(given));
+        hold(v, IN_CALL);
+        for (const given of f.slice(3)) add(str(given), IN_CALL);
       }
     }
   }
   return held;
 }
+const IN_CALL = 'in a call';
 const pathsOf = (n) => (n.paths ??= new Map());
 class Numbers {
   #all = new Map();
@@ -409,26 +424,29 @@ export function functionsOf(visits, operands) {
   const calls = new Map(); // Id of the calling instruction -> { to, back }
   const returns = new Set();
   const from = new Set(); // Lists and variables that an address to go back to was taken out of
-  const storesAddress = (w) => w.effects.find((e) => e.target && e.f[0] === 'pc');
+  const storesAddress = (w) => w.effects.find((e) => e.target && keptAddress(e.f) !== null);
   for (const { node, way, step } of visits) {
     if (step.run !== run) [stack, run] = [[], step.run];
     if (!way || !way.next) continue;
     const stores = storesAddress(way);
     if (stores) {
-      stack.push({ node: node.id, address: step.pc + stores.f[1] });
+      stack.push({ node: node.id, address: step.pc + keptAddress(stores.f) });
       continue;
     }
     if (operands.is(way.next)) continue;
-    // With anything added to it, the address behind the call was only the same this time.
-    if (!placeIn(way.next)) return null;
-    if (stack.at(-1)?.address !== step.next) {
+    // With anything added to it, the address behind the call was only the same this time. If whole instructions are
+    // counted, `back * 4 + 3` is how each address is made.
+    const { f: place, by, more } = timesOf(way.next);
+    if (!placeIn(place) || (by === 1 && more)) return null;
+    if (stack.at(-1)?.address + more !== step.next) {
       if (way.conditions.some(([f]) => f[0] === 'threw')) continue; // On its way to a handler of errors
       return null;
     }
     const { node: caller } = stack.pop();
+    if (calls.has(caller) && calls.get(caller).back !== `${step.next}`) return null;
     calls.set(caller, { back: `${step.next}` });
     returns.add(node.id);
-    from.add(str(way.next[0] === 'cell' ? way.next[1] : way.next));
+    from.add(str(place[0] === 'cell' ? place[1] : place));
   }
   if (!calls.size) return null;
   for (const { node, way } of visits) {
@@ -447,7 +465,7 @@ export function addressLists(explained) {
     for (const e of [...o.blocks.values()].flat().flatMap((w) => w.effects)) {
       if (!e.target || e.target[1][1] === 'length') continue;
       const key = str(e.target[0]);
-      lists.set(key, (lists.get(key) ?? true) && e.f[0] === 'pc');
+      lists.set(key, (lists.get(key) ?? true) && keptAddress(e.f) !== null);
     }
   }
   return new Set([...lists].filter(([, only]) => only).map(([key]) => key));
@@ -508,6 +526,19 @@ export function blockOf(n, { fixed, operands, functions, lists, tables, leave, o
   // Where nothing ever threw, a call is just a call: an error there leaves the program, as it does in any function.
   const threw = (w) => w.conditions.some(([f]) => f[0] === 'threw');
   const caught = [...n.seen].some(threw);
+  // What each question was answered by the ways, worked out once: an instruction that reads a long text asks hundreds.
+  let answers = null;
+  const isSplit = (f, answer) => {
+    if (!answers) {
+      answers = new Map();
+      for (const [g, said] of n.ways.flatMap((o) => o.conditions)) {
+        const key = str(fill(g));
+        if (!answers.has(key)) answers.set(key, new Set());
+        answers.get(key).add(said);
+      }
+    }
+    return [...(answers.get(str(f)) ?? [])].some((said) => said !== answer);
+  };
   const ways = new Map();
   for (const w of n.ways) {
     if (!isExplained(w) || (!caught && threw(w))) continue;
@@ -525,7 +556,7 @@ export function blockOf(n, { fixed, operands, functions, lists, tables, leave, o
       const isSure = tables.isTable(f);
       const [asked, , kind] = w.conditions[k];
       if (!isSure && !(kind === SAME_PLACE ? tables.asksForOwnPlace(f) : tables.asksForPlace(asked, w))) return false;
-      if (n.ways.some((o) => o.conditions.some(([g, other]) => same(fill(g), f) && other !== answer))) return false;
+      if (isSplit(f, answer)) return false;
       leave(answer ? text(f) : `!(${text(f)})`, n.pc, isSure);
       return true;
     });

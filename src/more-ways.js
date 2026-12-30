@@ -3,7 +3,7 @@
 // then with each of these, and as all of that is one recording, the ways of all runs belong to one program.
 import { chooseVm, readingOf } from './candidates.js';
 import { decompile } from './decompile.js';
-import { scriptFor, tryNewInputs } from './trial.js';
+import { scriptOfAll, tryNewInputs } from './trial.js';
 
 const ROUNDS = 4; // An input that leads somewhere new can show a place where the next one stops
 const MOST = 16; // Inputs beside the recorded one
@@ -21,7 +21,7 @@ export async function moreWays(trial, trace, runScript) {
   let { ways, left } = trial;
   for (let n = 0; n < ROUNDS && ways.length && inputs.length < MOST; n++) {
     inputs = [...inputs, ...ways].slice(0, MOST);
-    const records = await trace(scriptFor(base.source, [[], ...inputs], { ...base, isWhole: true }));
+    const records = await trace(scriptOfAll(base, [[], ...inputs]));
     const found = await lifted(records, base, runScript);
     if (!found || found.trial.left >= left) break;
     ({ ways, left } = found.trial);

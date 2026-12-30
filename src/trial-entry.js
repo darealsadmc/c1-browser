@@ -230,9 +230,10 @@ class Values {
   constructor(records, code, nth, first) {
     this.#first = first;
     this.#records = records;
+    const isWanted = () => !this.#selected && this.#isIn && this.#shadow.steps >= this.#first;
     const picking = new Selections((_, node) => {
-      if (this.#isIn && this.#shadow.steps >= this.#first) this.#selected ??= node;
-    });
+      this.#selected ??= node;
+    }, isWanted);
     const eyes = {
       enter: (frame, caller, passed) => {
         const { number } = frame.code;

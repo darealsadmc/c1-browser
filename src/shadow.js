@@ -359,6 +359,8 @@ export class Shadow {
   // are the ones above the function on top that were ended here already, and that V8 still counts.
   #ghosts = 0;
   #serial = 0;
+  #privates = new Map(); // The key of a private field, or the place of a variable that holds it -> its name here
+  #fields = new Map(); // Name of a private field -> the places in the code that make one
   #byName; // Finds variables that V8 looks up by their name, null where nothing writes one that way
   #keep = null;
   #rounds = false;
@@ -874,7 +876,7 @@ export class Shadow {
     if (node && primitive(v) && !isSame(node.v, v) && this.unseen.size < MOST_CELLS) this.unseen.add(v);
     // An earlier read of the same place says how the address was found then. Two operands can name one place by chance.
     const isOther = () => this.precise && node.cell === cell && node.args[1] !== key && key.op !== 'const';
-    if (!node || !isSame(node.v, v) || (this.#isOld(held) && !this.#keep?.(node)) || isOther()) {
+    if (!node || !isSame(node.v, v) || (this.#isOld(held) && !this.#keep?.(node, cell)) || isOther()) {
       node = { op: 'cell', args: [object, key], v, cell, serial: ++this.#serial };
       if (cell) this.#cells.set(cell, { node, epoch: this.#epoch });
     } else if (
@@ -974,7 +976,9 @@ export class Shadow {
     }
     if (does.storesContext && context) {
       this.#byName?.wrote(context, does.isCurrent ? o[0] : o[1], acc.v);
-      this.#store(constant(this.#context(context)), constant(does.isCurrent ? o[0] : o[1]), acc);
+      const [object, key] = [constant(this.#context(context)), constant(does.isCurrent ? o[0] : o[1])];
+      this.#store(object, key, acc);
+      if (this.#privates.has(acc)) this.#privates.set(this.#place(object, key), this.#privates.get(acc));
       return;
     }
     const pool = (n) => constant(f.code.constants[o[n]]);
@@ -1117,7 +1121,8 @@ export class Shadow {
       case 'GetKeyedProperty':
       case 'GetEnumeratedKeyedProperty': {
         const object = this.#get(f, o[0]);
-        wait((v) => this.#read(f, object, acc, v));
+        const key = this.#keyOf(acc);
+        wait((v) => this.#read(f, object, key, v));
         return;
       }
       case 'SetNamedProperty':
@@ -1152,7 +1157,7 @@ export class Shadow {
       case 'DefineKeyedOwnProperty':
       case 'StaInArrayLiteral':
         f.set = { by: i, object: this.#get(f, o[0]), node: acc };
-        this.#store(this.#get(f, o[0]), this.#get(f, o[1]), acc);
+        this.#store(this.#get(f, o[0]), this.#keyOf(this.#get(f, o[1])), acc);
         f.acc = constant(OTHER);
         return;
       case 'DefineKeyedOwnPropertyInLiteral':
@@ -1243,7 +1248,27 @@ export class Shadow {
       return;
     }
     if (rule === 'nothing') return;
-    wait((v) => (v === undefined ? constant(undefined) : v instanceof Ref ? constant(v) : this.#given(v, name)));
+    const isPrivate = name === 'CallRuntime' && o[2] === 1 && /^#/.test(this.#get(f, o[1]).v);
+    const field = isPrivate && this.#fieldAt(this.#get(f, o[1]).v, `${f.code.number}:${i.offset}`);
+    wait((v) => {
+      if (v === undefined || v instanceof Ref) return constant(v);
+      const node = this.#given(v, name);
+      if (field && v === OTHER) this.#privates.set(node, constant(field));
+      return node;
+    });
+  }
+  // V8 finds a private field, `this.#at`, by a symbol that a variable of the class holds. The trace writes no symbols
+  // down, so the field gets a name here: that of the class, and a number if several classes have one of that name.
+  #fieldAt(name, site) {
+    if (!this.#fields.has(name)) this.#fields.set(name, []);
+    const sites = this.#fields.get(name);
+    if (!sites.includes(site)) sites.push(site);
+    const n = sites.indexOf(site) + 1;
+    return `private ${name}${n > 1 ? ` ${n}` : ''}`;
+  }
+  #keyOf(node) {
+    if (node.v !== OTHER) return node;
+    return this.#privates.get(node) ?? this.#privates.get(node.cell) ?? node;
   }
   // A generator or an async function stops, and later goes on in a new frame with the registers it had.
   #suspend(f, register) {

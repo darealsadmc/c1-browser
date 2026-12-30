@@ -83,14 +83,14 @@ const wordsOf = (text) => new Set(text.split(' '));
 const WORD = wordsOf('did group sensor how holds where goes outcome type unit of encoding result expect columns part');
 const LISTED = {
   kind: wordsOf(
-    'table compare switch watched capture url eval anonymous blob data wasm finding question todo diff constant machine signal unknown run take send store message function handler',
+    'table compare switch text calls watched capture url eval anonymous blob data wasm finding question todo diff constant machine signal unknown run take send store message function handler',
   ),
   state: wordsOf(
     'suggestion stated supported refuted confirmed checked disputed carried differs fits fixed assumed open wrong none',
   ),
   method: wordsOf('GET POST PUT DELETE HEAD OPTIONS PATCH'),
   level: wordsOf('off structure read ask act'),
-  is_it_a_vm: wordsOf('vm possible list parser'),
+  is_it_a_vm: wordsOf('vm possible apart list parser'),
   looks_like: wordsOf('protection readings game calculation unclear'),
   confidence: wordsOf('strong likely possible unsure chosen'),
   role: wordsOf('position program stack registers variables memory output pointer counter key handlers unknown object'),
