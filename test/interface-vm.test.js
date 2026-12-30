@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
+import { compile } from '../bench/compile.js';
 import { serveInterface } from '../scripts/interface.js';
 import { readRecording } from '../src/recording.js';
 import { recordBytes } from '../src/record-writer.js';
@@ -52,6 +53,20 @@ test('a step shows its instruction, what was held and what changed', { skip, tim
   assert.match(detail, /Value\s+7/);
   assert.match(detail, /Written by\s+step 5/);
   assert.match(detail, /Constants of the program/);
+  // The 4 and the 3 stand below their sum: one goes on at its depth, the other one is a branch.
+  const madeBy = `[...document.querySelectorAll('#detail h3')].find((h) => h.textContent.startsWith('Made by')).nextElementSibling`;
+  const tree = await c1(
+    `[...${madeBy}.children].map((r) => [r.dataset.depth ?? '0', r.querySelector('button').textContent].join(' '))`,
+  );
+  assert.equal(tree[0], '0 @5');
+  assert.ok(
+    tree.some((r) => r.startsWith('1 ')),
+    tree.join(),
+  );
+  assert.ok(
+    tree.slice(1).some((r) => r.startsWith('0 ')),
+    tree.join(),
+  );
 
   await c1(part('Program'));
   await until('the code', () => c1(rows('vm-code')), (r) => r.some((x) => /while|do \{/.test(x))); // prettier-ignore
@@ -118,6 +133,53 @@ test('a step shows its instruction, what was held and what changed', { skip, tim
     () => c1(`document.querySelector('.step').value`),
     (v) => v === '7',
   );
+});
+
+test('the graph shows the blocks, the step in them and what never ran', { skip, timeout: 60000 }, async (t) => {
+  const program = `function f(a) { let h = 7; for (let i = 0; i < 3; i++) h = h * a + i; if (h === 5) { h = h ^ 1234; } return h; }`;
+  const c1 = await open(t, await traceFile(t, compile(program, { seed: 4 }).source([3])));
+  await until('the program', () => c1(rows('vm-program')), (r) => r.length > 5); // prettier-ignore
+  await c1(part('Graph'));
+  const lines = `[...document.querySelectorAll('.flow .line')]`;
+  const all = await until('the blocks', () => c1(`${lines}.map((l) => l.dataset.address)`), (r) => r.length > 5); // prettier-ignore
+  assert.equal(new Set(all).size, all.length);
+  assert.ok((await c1(`document.querySelectorAll('.flow .box').length`)) > 3);
+  assert.equal(await c1(`document.querySelectorAll('.flow .box.never').length`), 2);
+  assert.equal(await c1(`document.querySelectorAll('.flow .way.never').length`), 2);
+  // A rule for something else once hid them all, although they stood in the page.
+  assert.ok(
+    await c1(`[...document.querySelectorAll('.flow .way')].every((w) => w.getBoundingClientRect().height > 0)`),
+  );
+  // The letters stand inside of their blocks.
+  const isInside = await c1(`[...document.querySelectorAll('.flow .box')].every((b) => { const r = b.firstChild.getBoundingClientRect();
+    return [...b.querySelectorAll('text')].every((x) => { const { left, right, bottom } = x.getBoundingClientRect(); return left >= r.left && right <= r.right + 1 && bottom <= r.bottom + 2; }); })`); // prettier-ignore
+  assert.equal(isInside, true);
+
+  const step = () => c1(`document.querySelector('.step').value`);
+  const marked = () =>
+    c1(`${lines}.filter((l) => l.getAttribute('aria-selected') === 'true').map((l) => l.dataset.address).join()`);
+  const isMarked = (address) => until(`the mark at ${address}`, marked, (a) => a === address);
+  assert.equal(await step(), '0');
+  await isMarked(all[0]);
+  // The last instruction of the first block: a click goes to its step, and the way it took is marked.
+  const press = (find) => c1(`(() => { const l = ${find}; const { left, top } = l.getBoundingClientRect();
+    for (const type of ['pointerdown', 'pointerup']) l.dispatchEvent(new PointerEvent(type, { bubbles: true, clientX: left + 3, clientY: top + 3, pointerId: 1 }));
+    return l.dataset.address; })()`); // prettier-ignore
+  const last = await press(`[...document.querySelector('.flow .box').querySelectorAll('.line')].at(-1)`);
+  await isMarked(last);
+  assert.notEqual(await step(), '0');
+  await until('the way it took', () => c1(`document.querySelectorAll('.flow .way[data-now]').length`), (n) => n === 1); // prettier-ignore
+  // Back to where it was, and nothing leads to what never ran.
+  await c1(`document.getElementById('turn-back').click()`);
+  await isMarked(all[0]);
+  await press(`document.querySelector('.flow .box.never .line')`);
+  assert.equal(await step(), '0');
+  await c1(`[...document.querySelectorAll('button')].find((b) => b.textContent === 'Fit').click()`);
+  // A picture to look at, if somebody asks for it.
+  if (process.env.C1_PICTURES) {
+    const { data } = await c1.send('Page.captureScreenshot', { format: 'png' });
+    fs.writeFileSync(`${process.env.C1_PICTURES}/vm-graph.png`, Buffer.from(data, 'base64'));
+  }
 });
 
 test('a recording with nothing but steps leads to them from an empty view', { skip, timeout: 60000 }, async (t) => {

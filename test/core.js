@@ -4,15 +4,19 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { bothLongTexts } from '../src/long-texts.js';
 import { codesOf, stepsOf } from '../src/shadow.js';
-import { JUMPS, Program } from '../src/step-check.js';
+import { JUMPS, NO_CALLER, Program, StepCheck } from '../src/step-check.js';
 
 const MAGIC = 0x31543143;
 const MOST_PARAMETERS = 300;
 const QUESTIONS = Object.values(JUMPS);
 const name = process.platform === 'win32' ? 'c1-core.exe' : 'c1-core';
-const core = fileURLToPath(new URL(`../core/target/release/${name}`, import.meta.url));
-export const skip = existsSync(core) ? false : 'core/ is not built: cargo build --release';
+const built = process.env.C1_CORE ?? fileURLToPath(new URL('../core/target', import.meta.url));
+export const core = join(built, 'release', name);
+export const skip = existsSync(core)
+  ? false
+  : 'core/ is not built: cargo build --release, C1_CORE is its target folder if that lies elsewhere';
 
 const number = (n) => {
   const bytes = Buffer.alloc(4);
@@ -21,6 +25,7 @@ const number = (n) => {
 };
 const numbers = (list) => Buffer.concat(Array.from(list, number));
 const bytesOf = (list) => Buffer.from(list.buffer, list.byteOffset, list.byteLength);
+const text = (v) => Buffer.concat([number(v.length), Buffer.from(v, 'utf16le')]);
 function constant(v) {
   const simple = [undefined, null, false, true].indexOf(v);
   if (simple >= 0) return Buffer.of(simple);
@@ -30,7 +35,7 @@ function constant(v) {
     return bytes;
   }
   if (typeof v !== 'string') return Buffer.of(6);
-  return Buffer.concat([Buffer.of(5), number(v.length), Buffer.from(v, 'utf16le')]);
+  return Buffer.concat([Buffer.of(5), text(v)]);
 }
 
 /** The bytecodes of a recording as `programs` in core/src/table.rs reads them. */
@@ -49,9 +54,19 @@ export function tablesOf(records) {
     for (const [offset, list] of lists) parts.push(numbers([offset, list.length, ...list]));
     parts.push(number(code.constants.length), ...code.constants.map(constant));
   }
+  const { constants, inSource } = bothLongTexts(records);
+  for (const list of [constants, inSource]) parts.push(number(list.length), ...list.map(text));
   return Buffer.concat(parts);
 }
 
+// As `numbers` in core/src/fault.rs has them.
+const WHY = [
+  () => 'the trace ends inside of a number',
+  () => 'the trace cannot be read',
+  () => 'A step outside any function',
+  (_, offset) => `No bytecode at ${offset}`,
+  () => 'A function without its bytecodes: the trace cannot be read',
+];
 function read(bytes) {
   let at = 0;
   const next = () => bytes.readUInt32LE((at += 4) - 4);
@@ -59,25 +74,57 @@ function read(bytes) {
   const many = (length) => Array.from({ length }, next);
   const index = {};
   for (const total of ['steps', 'bytecodes', 'compared', 'decided', 'odd', 'unknown']) index[total] = count();
-  const [stretches, ways] = [next(), next()];
+  const [stretches, ways, holes, firstBehind] = many(4);
+  index.firstBehind = firstBehind === NO_CALLER ? Infinity : firstBehind;
   for (const list of ['way', 'position', 'caller', 'site']) index[list] = many(stretches);
   index.ways = Array.from({ length: ways }, () => {
     const [code, first, times, length] = many(4);
     return { code, first, count: times, offsets: many(length) };
   });
+  index.holes = Array.from({ length: holes }, () => {
+    const [from, to, kind, a, b] = many(5);
+    return { from, to, why: WHY[kind](a, b | 0) };
+  });
   return index;
 }
 
 /** { index, milliseconds }: what the core makes of these steps, and how long it read, without the files. */
-export function indexOf(records, steps = stepsOf(records)) {
+export function indexOf(records, steps = stepsOf(records), { goesOn = false } = {}) {
   const folder = mkdtempSync(join(tmpdir(), 'c1-core-'));
   const [tables, trace, index] = ['tables', 'steps', 'index'].map((file) => join(folder, file));
   try {
     writeFileSync(tables, tablesOf(records));
     writeFileSync(trace, steps);
-    const took = execFileSync(core, [tables, trace, index], { encoding: 'utf8', stdio: 'pipe' });
+    const took = execFileSync(core, [tables, trace, index, ...(goesOn ? ['goes-on'] : [])], {
+      encoding: 'utf8',
+      stdio: 'pipe',
+    });
     return { index: read(readFileSync(index)), milliseconds: Number(took) / 1000 };
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }
+}
+
+// The core names no functions, and not every kind of number that is wrong.
+const shortly = (why) =>
+  /^No bytecode at -?\d+/.exec(why)?.[0] ??
+  (/^(a number|the (number|length)) /.test(why) ? 'the trace cannot be read' : why);
+/** The same from src/step-check.js. */
+export function fromJavaScript(records, steps = stepsOf(records), { goesOn = false, ...options } = {}) {
+  const check = new StepCheck(records, steps, {}, options).run(steps.length, { goesOn }).end();
+  const { stretches, bytecodes, compared, decided, odd, firstBehind } = check;
+  const lists = ['way', 'position', 'caller', 'site'].map((name) => [name, [...check[name].slice(0, stretches)]]);
+  const ways = check.ways.map(({ code, first, count, offsets }) => ({ code, first, count, offsets }));
+  const holes = check.holes.map(({ from, to, why }) => ({ from, to, why: shortly(why) }));
+  return {
+    steps: check.steps,
+    bytecodes,
+    compared,
+    decided,
+    odd,
+    firstBehind,
+    ...Object.fromEntries(lists),
+    ways,
+    holes,
+  };
 }

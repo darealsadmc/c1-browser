@@ -85,7 +85,12 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
 - Timeline (`interface/timeline-view.js`, `interface/lines.js`) has every event on one clock, in lines by script, host, kind or thread. A bar is
   how long a request or a run took. A click opens the event at that place, a drag picks the time for all views.
 - In the VM view the pointer on a value, or on what was sent, shows how it was made (`interface/provenance.js`, `interface/value-chain.js`):
-  where it began and the operations up to it. Of a long way the middle is left out, with its number; a click opens the whole.
+  where it began and the operations up to it. Of a long way the middle is left out, with its number; a click opens the whole, as a tree
+  (`interface/value-tree.js`): what went into an instruction stands below it, and the longest way goes on at the same depth.
+- Graph in the VM view (`interface/flow-graph.js`) draws the program by blocks (`src/vm-blocks.js`, `src/block-layout.js`). A line has the address,
+  the opcode or its name, the operands and the effect; what the interpreter checked and never failed is only in its title. The number at a way
+  is how often it was taken, and what never ran is dashed. A click on a line goes to the next step there, and the way that the open step took is
+  marked. Drag moves, the wheel zooms. Letters are drawn when a block comes into sight.
 - The same menu marks a row of Network, Trace, Scripts or Hits with a colour and a short text (`interface/marks.js`, `interface/mark-menu.js`).
   Marks are lines of `C1 names.jsonl` and belong to the event or to the text of the script (`src/name-lines.js`, `src/known-marks.js`), so they
   are there in every copy of the recording. `mark:red`, `mark:odd` and `mark:*` filter by them. A marked event is never folded into another row.

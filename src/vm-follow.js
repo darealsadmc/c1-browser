@@ -65,7 +65,7 @@ export class Follower {
     const id = this.states.id(key);
     const by = id === undefined ? null : this.states.writer(id, step);
     if (!by) return null;
-    if (by.how === 'outside') return { step: by.step, part: -1, key };
+    if (by.how !== 'own') return { step: by.step, part: -1, key };
     const those = this.parts(by.step);
     if (!those) return { step: by.step, part: null, key }; // A step without a formula
     return { step: by.step, part: those.findLastIndex((q) => q.effects.some((e) => e.key === key)), key };

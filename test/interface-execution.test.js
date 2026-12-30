@@ -75,6 +75,7 @@ test(
 
     await c1(press('Graph'));
     const drawn = await until('the graph', () => c1(`document.querySelector('.graph-box').textContent`), (s) => /gather/.test(s)); // prettier-ignore
+    assert.ok(await c1(`(() => { const w = [...document.querySelectorAll('.graph .way')]; return w.length > 0 && w.every((x) => x.getBoundingClientRect().width > 0); })()`), 'the lines are seen'); // prettier-ignore
     for (const name of ['main', 'cores', 'width', 'post', 'later']) assert.ok(drawn.includes(name), name);
   },
 );

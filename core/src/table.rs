@@ -1,13 +1,15 @@
 //! The bytecodes of all functions as numbers. JavaScript writes them down from `Program` of src/step-check.js, see
 //! test/core.js, so what a name of a bytecode means is said in one place only.
 
-use crate::value::{Texts, Val};
+use crate::fault::Fault;
+use crate::steps::{CALCULATE, CHANGE, COMPARE, FIXED, LAST, TYPE, WITH_NUMBER};
+use crate::value::{Texts, Val, SIGNS, TYPES};
 use std::collections::HashMap;
 
 pub const MAGIC: u32 = 0x3154_3143; // "C1T1"
 
-/// What does not fit: the bytes come from a recording, so nothing about them is taken for granted.
-pub type Fault = String;
+const SHORT: Fault = Fault::Tables("they end too early");
+const MOST_SLOTS: usize = 1 << 20;
 
 /// Reads the little numbers of a file from its beginning to its end.
 pub struct Bytes<'a> {
@@ -20,25 +22,25 @@ impl<'a> Bytes<'a> {
     }
     pub fn take(&mut self, size: usize) -> Result<&'a [u8], Fault> {
         let end = self.at.checked_add(size).filter(|end| *end <= self.bytes.len());
-        let end = end.ok_or("the tables end too early")?;
+        let end = end.ok_or(SHORT)?;
         let taken = &self.bytes[self.at..end];
         self.at = end;
         Ok(taken)
     }
     fn four(&mut self) -> Result<[u8; 4], Fault> {
-        self.take(4)?.try_into().map_err(|_| "the tables end too early".into())
+        self.take(4)?.try_into().map_err(|_| SHORT)
     }
     pub fn number(&mut self) -> Result<u32, Fault> {
         Ok(u32::from_le_bytes(self.four()?))
     }
     fn many(&mut self, count: usize) -> Result<Vec<i32>, Fault> {
-        let size = count.checked_mul(4).ok_or("the tables end too early")?;
+        let size = count.checked_mul(4).ok_or(SHORT)?;
         let bytes = self.take(size)?;
         Ok(bytes.chunks_exact(4).map(|b| i32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect())
     }
     fn text(&mut self) -> Result<Vec<u16>, Fault> {
         let size = self.number()? as usize;
-        let bytes = self.take(size.checked_mul(2).ok_or("the tables end too early")?)?;
+        let bytes = self.take(size.checked_mul(2).ok_or(SHORT)?)?;
         Ok(bytes.chunks_exact(2).map(|b| u16::from_le_bytes([b[0], b[1]])).collect())
     }
     fn constant(&mut self, texts: &mut Texts, things: &mut u32) -> Result<Val, Fault> {
@@ -56,7 +58,7 @@ impl<'a> Bytes<'a> {
                 *things += 1;
                 Val::Thing(*things)
             }
-            kind => return Err(format!("no constant is of kind {kind}")),
+            _ => return Err(Fault::Tables("a constant of no known kind")),
         })
     }
 }
@@ -78,6 +80,24 @@ pub struct Program {
     pub constants: Vec<Val>,
 }
 impl Program {
+    // What is looked up in a list by these numbers is there, so nothing has to ask again for each step.
+    fn check(&self) -> Result<(), Fault> {
+        let is_right = |at: usize| {
+            let below = |n: i32, count: usize| usize::try_from(n).is_ok_and(|n| n < count);
+            match self.does[at] {
+                CALCULATE | WITH_NUMBER => below(self.x[at], SIGNS.len()),
+                FIXED | COMPARE => below(self.x[at], 5),
+                CHANGE => below(self.x[at], 5),
+                TYPE => self.x[at] < TYPES.len() as i32,
+                does => does <= LAST,
+            }
+        };
+        if (0..self.does.len()).all(|at| self.next[at] <= 0 || is_right(at)) {
+            Ok(())
+        } else {
+            Err(Fault::Tables("a bytecode that does nothing known"))
+        }
+    }
     pub fn list(&self, offset: usize) -> &[i32] {
         self.lists.get(&(offset as u32)).map_or(&[], |list| list)
     }
@@ -91,7 +111,7 @@ impl Program {
 /// All functions by their number in the trace.
 pub fn programs(bytes: &mut Bytes, texts: &mut Texts) -> Result<HashMap<u32, Program>, Fault> {
     if bytes.number()? != MAGIC {
-        return Err("these are no tables of C1".into());
+        return Err(Fault::Tables("these are no tables of C1"));
     }
     let mut things = 0;
     let mut all = HashMap::new();
@@ -116,8 +136,16 @@ pub fn programs(bytes: &mut Bytes, texts: &mut Texts) -> Result<HashMap<u32, Pro
         for _ in 0..bytes.number()? {
             constants.push(bytes.constant(texts, &mut things)?);
         }
+        if slots > MOST_SLOTS {
+            return Err(Fault::Tables("a function with too many registers"));
+        }
         let program = Program { number, slots, does, flags, jumps, next, x, y, z, parameters, lists, constants };
+        program.check()?;
         all.insert(number, program);
     }
     Ok(all)
+}
+/// Texts for which a trace may have the beginning only.
+pub fn long_texts(bytes: &mut Bytes, texts: &mut Texts) -> Result<Vec<u32>, Fault> {
+    (0..bytes.number()?).map(|_| Ok(texts.add(bytes.text()?))).collect()
 }

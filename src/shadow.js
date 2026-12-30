@@ -9,8 +9,8 @@
 //   call               what a built-in function returned; `name`, args are the receiver and the arguments
 //   given              came from outside: a parameter no traced code passed, an error, an object that was just made
 // cut() begins a new stretch: what was calculated before it counts as already there, so nodes never reach further
-// back than that. It may
-// be given a function that picks nodes which keep their history all the same.
+// back than that. It may be given a rule, { keeps(node, cell) }, for nodes that keep their history all the same, see
+// src/kept-formulas.js.
 import { spend } from './limit.js';
 import { Unpacker } from './answers.js';
 import { ByName } from './by-name.js';
@@ -446,8 +446,8 @@ export class Shadow {
   #sweep() {
     const since = this.#frames[0]?.since ?? 0; // The function on top of the script's is never older than its callers
     const isNeeded = ({ node, epoch }) => {
-      if (this.#rounds ? epoch >= since : epoch === this.#epoch || this.#keep?.(node)) return true;
-      return this.#aside.some((a) => a.epoch === epoch || a.keep?.(node));
+      if (this.#rounds ? epoch >= since : epoch === this.#epoch || this.#keep?.keeps(node)) return true;
+      return this.#aside.some((a) => a.epoch === epoch || a.keep?.keeps(node));
     };
     for (const [cell, held] of this.#cells) {
       if (!held.node || isNeeded(held)) continue;
@@ -774,6 +774,11 @@ export class Shadow {
   object(id) {
     return this.#objects.get(id);
   }
+  /** The value that a place of an object holds now: { v }, or undefined if nobody saw one. */
+  heldAt(id, key) {
+    const held = this.#cells.get(`${id}.${key}`);
+    return held?.node ?? held;
+  }
   /** What a place of an object holds now, as a read of it, or null. */
   peek(id, key) {
     const object = this.#objects.get(id);
@@ -788,7 +793,7 @@ export class Shadow {
   #heldIn(list, n) {
     const cell = `${list.v.id}.${n}`;
     const held = this.#cells.get(cell);
-    if (!held || (held.node && (!this.#isOld(held) || this.#keep?.(held.node)))) return held?.node;
+    if (!held || (held.node && (!this.#isOld(held) || this.#keep?.keeps(held.node)))) return held?.node;
     const v = held.node ? held.node.v : held.v;
     return { op: 'cell', args: [list, constant(n)], v, cell, serial: ++this.#serial };
   }
@@ -880,7 +885,7 @@ export class Shadow {
   #get(f, name) {
     const held = f.regs.get(name);
     if (!held) return constant(OTHER);
-    if (this.#isOld(held) && !this.#keep?.(held.node)) {
+    if (this.#isOld(held) && !this.#keep?.keeps(held.node)) {
       const was = held.node;
       held.node = {
         op: 'reg',
@@ -913,7 +918,7 @@ export class Shadow {
     if (node && primitive(v) && !isSame(node.v, v) && this.unseen.size < MOST_CELLS) this.unseen.add(v);
     // An earlier read of the same place says how the address was found then. Two operands can name one place by chance.
     const isOther = () => this.precise && node.cell === cell && node.args[1] !== key && key.op !== 'const';
-    if (!node || !isSame(node.v, v) || (this.#isOld(held) && !this.#keep?.(node, cell)) || isOther()) {
+    if (!node || !isSame(node.v, v) || (this.#isOld(held) && !this.#keep?.keeps(node, cell)) || isOther()) {
       node = { op: 'cell', args: [object, key], v, cell, serial: ++this.#serial };
       if (cell) this.#cells.set(cell, { node, epoch: this.#epoch });
     } else if (

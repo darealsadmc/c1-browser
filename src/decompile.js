@@ -466,11 +466,11 @@ function functionOf({ lifted, explained, guests, naming }, guest) {
   );
   const functions = functionsOf(visits, operands);
   const lists = functions ? addressLists(explained) : new Set();
-  const assumed = new Set();
+  const assumed = new Map(); // What it says -> the place and its value, or nothing for a check that was left out
   const leftOut = new Map(); // Check of the interpreter that never failed -> the addresses where it stands
   const rests = new Set(); // Those of them that nothing proves to be the interpreter's
   const leave = (check, pc, isSure) => {
-    assumed.add(check);
+    assumed.set(check);
     if (!isSure) rests.add(check);
     leftOut.set(check, (leftOut.get(check) ?? new Set()).add(pc));
   };
@@ -628,7 +628,8 @@ export function decompile(lifted, explained, { run: index = 0, others = [] } = {
     main.initial,
   );
   const parts = [...all.values()];
-  const assumed = [...new Set(parts.flatMap((f) => [...f.assumed])), ...onlyNumbers(lifted)];
+  const same = new Map(parts.flatMap((f) => [...f.assumed]));
+  const assumed = [...same.keys(), ...onlyNumbers(lifted)];
   const checks = Map.groupBy(
     parts.flatMap((f) => [...f.leftOut]),
     ([check]) => check,
@@ -647,7 +648,7 @@ export function decompile(lifted, explained, { run: index = 0, others = [] } = {
     rests.push(
       `the handlers stand where they stood in the recording, and ${lifted.unfollowed.join(', ')} can move them`,
     );
-  const heading = headingOf(takes, assumptions(leftOut.length, inside));
+  const heading = headingOf(takes, assumptions(leftOut.length, inside, [...same.values()].filter(Boolean)));
   const lines = [...heading, ...interpreterIn(inside), ...inside, { text: '}' }];
   const listed = joinedListing(parts.map((f) => f.listing()));
   const ran = new Set(listed.filter((r) => r.count).map((r) => r.pc));
@@ -672,11 +673,17 @@ export function decompile(lifted, explained, { run: index = 0, others = [] } = {
 // The code joins texts with + as the script would, but whoever reads it has to know that this was never recorded.
 const onlyNumbers = ({ onlyAdded = [] }) =>
   onlyAdded.length ? [`+ was only seen with numbers, in opcode ${onlyAdded.join(', ')}: with a text it joins`] : [];
+const MOST_NAMED = 10; // Places in one line
+// What a page wrote can hold what ends a line for JavaScript.
+const inComment = (s) => (s.length > 60 ? `${s.slice(0, 60)}...` : s).replace(/[\n\r\u2028\u2029]/g, ' ');
 const hasAssumed = (lines) => lines.some((l) => l.text.includes('/* assumed */'));
 // What the code takes for granted, at its top. The summary of the vm command names each check.
-function assumptions(checks, lines) {
-  const isMarked = hasAssumed(lines);
-  const assumed = 'assumed: it was the same each time this ran, but nothing proves that it is a constant';
+// `same`: the places that hold such a value. The mark goes when one is calculated with, so they are named here.
+function assumptions(checks, lines, same) {
+  const isMarked = same.length > 0 || hasAssumed(lines);
+  const more = same.length > MOST_NAMED ? ` and ${same.length - MOST_NAMED} more` : '';
+  const named = same.length ? `: ${same.slice(0, MOST_NAMED).map(inComment).join(', ')}${more}` : '';
+  const assumed = `assumed: it was the same each time this ran, but nothing proves that it is a constant${named}`;
   const left = `left out: ${checks} check${checks > 1 ? 's' : ''} of the interpreter that never went another way`;
   // `about` tells a view that this line stands for the list `leftOut`.
   return [isMarked && { text: `  // ${assumed}` }, checks && { text: `  // ${left}`, about: 'leftOut' }].filter(
@@ -825,8 +832,9 @@ function sameEverywhere(f, starts, elsewhere, { assumed, rests }) {
   const seenThere = values.slice(starts.length).some((v) => v !== UNKNOWN);
   const [v] = known;
   if (!seenThere || v instanceof Ref || typeof v === 'symbol' || !known.every((x) => Object.is(x, v))) return undefined;
-  assumed.add(`${text(num(v))} is a constant: ${text(f)} was the same in every recording`);
-  rests.add(`${text(f)} being ${text(num(v))}`); // The mark in the code goes when it is calculated with
+  const [place, value] = [text(f), text(num(v))];
+  assumed.set(`${value} is a constant: ${place} was the same in every recording`, `${place} = ${value}`);
+  rests.add(`${place} being ${value}`); // The mark in the code goes when it is calculated with
   return Object.assign(num(v), { 2: 'assumed' });
 }
 // The lists that any instruction of the VM writes to: registers, stacks and memory.
@@ -1074,7 +1082,8 @@ function listing(instructions, found, names) {
           : w.end.stop;
       const effects = w.effects.flatMap((s) => [s.f, s.to, s.push, s.flag]);
       const all = [...w.conditions.map(([f]) => f), ...effects, ...w.calls, w.end.returns].filter(Array.isArray);
-      return { when, does, go, ran: w.seen, calls: w.calls.map((f) => show(f)), open: openParts(all, names) };
+      const next = { to: w.end.go, call: w.end.call };
+      return { when, does, go, next, ran: w.seen, calls: w.calls.map((f) => show(f)), open: openParts(all, names) };
     });
     rows.push({
       id: b.id,

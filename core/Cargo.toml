@@ -9,7 +9,7 @@ publish = false
 [dependencies]
 
 [lib]
-crate-type = ["rlib", "cdylib"]
+crate-type = ["rlib"]
 
 [[bin]]
 name = "c1-core"

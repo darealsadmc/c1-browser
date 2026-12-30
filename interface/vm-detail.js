@@ -1,7 +1,9 @@
 // One value of a VM at one step: what made it, what became of it, and all it was.
 import { count, el, plural } from './format.js';
+import { treeOf } from './value-tree.js';
 
 const SHOWN = 200;
+const INDENT = 14; // Pixels for each branch, as in style.css
 const button = (text, onclick, more = {}) => el('button', { class: 'plain', type: 'button', onclick, ...more }, text);
 const section = (title, note, ...rows) =>
   rows.length ? [el('h3', {}, title, note && el('span', { class: 'soft' }, ` ${note}`)), el('ol', { class: 'plainlist vm-list' }, ...rows)] : []; // prettier-ignore
@@ -62,9 +64,17 @@ export async function vmValueDetail(box, slot, { n, tracer, app, close }) {
         list.every((e) => e.how === 'choice') && el('span', { class: 'soft', title: 'It chose a cell or a function and was not calculated with' }, ' only picked it')), // prettier-ignore
     );
   };
-  const madeRows = made
-    .slice(0, SHOWN)
-    .map((m) => step(m.step, `${m.name || 'it'} = ${m.formula}`, el('span', { class: 'soft' }, `  ${m.value}`)));
+  // What went into an instruction stands below it. Constants stand in its formula.
+  const madeRow = ({ made: n, end, depth, also = [] }) => {
+    const { step: at, name: into, formula, value: v } = made[n] ?? ends[end];
+    const is = formula === undefined ? into || KINDS[ends[end].kind] : `${into || 'it'} = ${formula}`;
+    const again = also.flatMap((k) => [' ', go(made[k].step)]);
+    const row = step(at, is, el('span', { class: 'soft' }, `  ${v}`, again.length > 0 && '  also of', ...again));
+    row.style.marginLeft = `${depth * INDENT}px`;
+    if (depth) row.dataset.depth = depth;
+    return row;
+  };
+  const madeRows = treeOf(made, ends).slice(0, SHOWN).map(madeRow);
   const { uses: into = [], all: most = 0 } = uses;
   const say = { made: (u) => `${u.name} = ${u.formula}`, call: (u) => `${u.name} = ${u.formula}`, branch: (u) => `branch on ${u.formula}`, returned: (u) => `return ${u.formula}` }; // prettier-ignore
   const useRows = into
@@ -81,10 +91,10 @@ export async function vmValueDetail(box, slot, { n, tracer, app, close }) {
     }),
     ...section(
       'Made by',
-      all.made === 1 ? '1 instruction' : `${least(all.made, origin.isCut)} instructions, the last one first`,
+      all.made === 1 ? '1 instruction' : `${least(all.made, origin.isCut)} instructions, what went into each below it`,
       ...madeRows,
     ),
     ...section('Went into', `${least(most, uses.isCut)}, calls that leave the VM first`, ...useRows),
-    ...section('All it was', plural(times, 'write'), ...history.slice(0, SHOWN).map((h) => step(h.step, h.value, h.outside && el('span', { class: 'soft' }, ' from outside')))), // prettier-ignore
+    ...section('All it was', plural(times, 'write'), ...history.slice(0, SHOWN).map((h) => step(h.step, h.value, (h.outside || h.by) && el('span', { class: 'soft' }, h.by ? ` by ${h.by}()` : ' from outside')))), // prettier-ignore
   );
 }

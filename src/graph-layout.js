@@ -5,7 +5,7 @@
 // Calls in a circle have no left and right. Following every call once, those that lead back to a function still being
 // followed are
 // marked, and do not count for the columns.
-function backEdges(keys, out) {
+export function backEdges(keys, out) {
   const state = new Map();
   const back = new Set();
   for (const root of keys) {
@@ -28,7 +28,7 @@ function backEdges(keys, out) {
   return back;
 }
 
-function columnsOf(keys, edges) {
+export function columnsOf(keys, edges) {
   const column = new Map(keys.map((k) => [k, 0]));
   const waiting = new Map(keys.map((k) => [k, 0]));
   for (const e of edges) waiting.set(e.to, waiting.get(e.to) + 1);

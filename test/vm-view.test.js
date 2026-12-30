@@ -64,19 +64,19 @@ test('every step holds what the VM itself wrote down', { skip }, async () => {
   assert.equal(does.at(-1), 'position = 9');
 });
 
-test('a value that something outside changed is told as that', { skip }, async () => {
+test('a value that a built-in function changed is told as that', { skip }, async () => {
   const program = [1, 1, 4, 1, 2, 0, 2, 2, 1, 6, 2, 3, 1, 1, 4, 1, 6, 5, 2];
   const { result, records } = await traced(
     own.replace(LOOP.join(), program.join()).replace('case 5:', 'case 6:a=C[p++];r.fill(70,a);break;case 5:'),
   );
   const view = viewOf(records);
   const rows = result.split(' ').map((row) => row.split(','));
-  // Nobody saw `fill` write, so it shows where an instruction reads the value again.
+  // Nobody saw `fill` write. What it wrote follows from what it was given.
   const adds = rows.flatMap(([address], n) => (address === '6' ? [n] : []));
   assert.deepEqual(adds.map((n) => list(view, 'registers', n)[2]), ['0', '70', '70', '70']); // prettier-ignore
   assert.deepEqual(adds.map((n) => rows[n][2]), ['0', '70', '70', '70']); // prettier-ignore
   const { history } = view.value('registers[2]', 0);
-  assert.equal(history.filter((h) => h.outside).length, 4); // The last one is read by the last instruction
+  assert.equal(history.filter((h) => h.by === 'fill').length, 4);
 });
 
 // A function decodes the program before the VM runs, and another one changes a register between its two runs.
@@ -123,7 +123,7 @@ test('a built-in function that changed a value is told as uncertain', { skip }, 
   const view = new VmView(lifted, explain(lifted), { records });
   const { states } = lifted;
   const [id] = view.placesOf('registers[2]', 0);
-  const { step } = [...states.history(id)].find((w) => w.how === 'outside');
+  const { step } = [...states.history(id)].find((w) => w.how === 'built-in');
   const { code, isCertain, why } = view.putBy('registers[2]', step + 1);
   assert.deepEqual([code.name, isCertain, why], ['', false, 'fill']);
 });

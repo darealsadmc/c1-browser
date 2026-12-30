@@ -16,6 +16,8 @@ import { CALC, OTHER, Ref, TWO, TYPES, codesOf, equal, isSame, stepsOf, typeOf }
 const FIRST = 1 << 12; // Stretches there is room for at the beginning
 const PROOF = 300; // Entries that have to fit before the reader begins again behind a hole
 const MOST_ARGUMENTS = 300;
+const SPARE = 1 << 16;
+const MOST_LETTERS = 1024; // Of a text that a trace describes, see kMostText in engine/v8/steps.cc
 const SNAPSHOT = 1 << 21; // Bytes of the trace between two places where a reader can begin again
 export const NO_CALLER = 0xffffffff;
 const CUT = 'the trace ends inside of a number';
@@ -509,12 +511,13 @@ export class StepCheck {
     if (b < 128) return b;
     if (b === undefined) throw new Error(CUT);
     let value = b & 127;
-    for (let unit = 128; ; unit *= 128) {
+    for (let unit = 128; unit < 2 ** 63; unit *= 128) {
       b = bytes[this.p++];
       if (b === undefined) throw new Error(CUT);
       value += (b & 127) * unit;
       if (b < 128) return value;
     }
+    throw new Error('a number without an end: the trace cannot be read');
   }
   value() {
     switch (this.varint()) {
@@ -563,6 +566,8 @@ export class StepCheck {
   #define() {
     const isText = this.varint();
     const id = this.varint();
+    // They go up by one, so there are no more of them than bytes.
+    if (id >= this.bytes.length + SPARE) throw new Error('the number of a text or an object: the trace cannot be read');
     if (!isText) {
       const what = this.#word();
       const about = this.#word();
@@ -573,7 +578,9 @@ export class StepCheck {
       return;
     }
     const length = this.varint();
-    const units = new Uint16Array(this.varint());
+    const count = this.varint();
+    if (count > MOST_LETTERS) throw new Error('the length of a text: the trace cannot be read');
+    const units = new Uint16Array(count);
     for (let n = 0; n < units.length; n++) units[n] = this.varint();
     const here = String.fromCharCode.apply(null, units);
     if (this.#isAgain && this.#texts[id] !== undefined) return;
@@ -583,6 +590,7 @@ export class StepCheck {
   // Millions of objects have the same few names, so each name is kept once.
   #word() {
     const size = this.varint();
+    if (size > this.bytes.length - this.p) throw new Error(CUT);
     const text = this.bytes.latin1Slice(this.p, this.p + size);
     this.p += size;
     if (!this.#words.has(text) && this.#words.size < 10_000) this.#words.set(text, text);
@@ -694,7 +702,9 @@ export class StepCheck {
     this.varint();
     if (isText) {
       this.varint();
-      for (let n = this.varint(); n; n--) this.varint();
+      const count = this.varint();
+      if (count > MOST_LETTERS) return false;
+      for (let n = count; n; n--) this.varint();
     } else {
       for (let n = 0; n < 2; n++) {
         const size = this.varint(); // Not in one statement with `p`, which varint() moves as well

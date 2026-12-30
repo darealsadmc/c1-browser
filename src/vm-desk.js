@@ -2,6 +2,7 @@
 // that VM. The page runs it in a worker of its own, because lifting takes 0.2 ms a step.
 import { elsewhereText, signsOf, unexplainedText } from './against.js';
 import { grantedRows } from './granted.js';
+import { blocksOf } from './vm-blocks.js';
 import { Buffer } from './platform.js';
 import { RecordingReader } from './recording.js';
 import { Threads } from './step-threads.js';
@@ -9,7 +10,7 @@ import { interpreterOf } from './same-handlers.js';
 import { TracedVm } from './traced-vm.js';
 import { listingRows, opcodeRows } from './vm-listing.js';
 import { ROLES } from './vm-roles.js';
-import { show } from './vm-view.js';
+import { show, UNSEEN } from './vm-view.js';
 
 const USES = 500; // Rows of one answer
 const HISTORY = 1000;
@@ -126,6 +127,27 @@ export class VmDesk {
       missing: missing.length,
     };
   }
+  // The blocks of the same rows, see src/vm-blocks.js.
+  graph({ run }) {
+    const top = this.#topOf(run);
+    const { states } = this.#view;
+    const followed = new Map(); // `from to` -> { from, to, n }
+    let entry;
+    for (let n = 0; n < states.length; n++) {
+      const { pc, run: at } = states.step(n);
+      if (this.#topOf(at + 1) !== top) continue;
+      entry ??= pc;
+      const after = states.next(n);
+      if (after < 0) continue;
+      const to = states.step(after).pc;
+      const key = `${pc} ${to}`;
+      if (!followed.has(key)) followed.set(key, { from: pc, to, n: 0 });
+      followed.get(key).n++;
+    }
+    const rows = listingRows(this.#vm, top);
+    const first = rows.find((r) => r.pc === entry)?.id;
+    return { run: top, ...blocksOf(rows, first, [...followed.values()]) };
+  }
   // What each opcode does, and what its steps read and wrote where nothing explains it. Those come first, then the ones
   // that are only partly read.
   opcodes({ run }) {
@@ -140,7 +162,9 @@ export class VmDesk {
     const { from, changes } = this.#view.changes(n, against);
     let after = states.next(n);
     while (after >= 0 && states.step(after).pc !== now.address) after = states.next(after);
-    return { ...now, top: this.#topOf(now.run), against: from, changes, before: states.lastHere(n), after };
+    const next = states.next(n);
+    const to = next < 0 ? null : states.step(next).pc; // Where this step went
+    return { ...now, top: this.#topOf(now.run), against: from, changes, before: states.lastHere(n), after, to };
   }
   // The address over the steps, for a picture that is `wide` columns broad: the lowest and the highest of each column,
   // as the place of that address among all that ran.
@@ -175,20 +199,19 @@ export class VmDesk {
         );
     const rows = ids.map((id) => {
       const parts = new Set();
-      let [last, begin, end] = [null, null, null];
+      let [begin, end] = [null, null];
       for (const w of states.history(id)) {
         if (w.step >= from && w.step < to) parts.add(Math.floor(((w.step - from) * wide) / (to - from)));
         begin ??= w.step;
         end = w.step;
-        last = w.v;
       }
-      const held = end === null ? states.beginning(id) : last;
+      const held = states.end(id);
       return {
         ...this.#view.describe(id),
         writes: states.timesWritten(id),
         begin,
         end,
-        value: show(held),
+        value: held ? show(held.v) : UNSEEN,
         parts: [...parts],
       };
     });
@@ -214,7 +237,13 @@ export class VmDesk {
   }
   origin({ slot, n }) {
     const { ends, made: all, isCut } = this.#view.origin(slot, n);
-    const made = all.filter((m) => m.how === 'value');
+    // Without what only picked something, so what went into each stands at another position now.
+    const values = all.map((m, k) => ({ ...m, k })).filter((m) => m.how === 'value');
+    const now = new Map(values.slice(0, USES).map(({ k }, n) => [k, n]));
+    const made = values.map(({ from, k: before, of, ...m }) => ({
+      ...m,
+      of: { made: of.made.flatMap((k) => now.get(k) ?? []), ends: of.ends.filter((k) => k < USES) },
+    }));
     return {
       ends: ends.slice(0, USES),
       made: made.slice(0, USES),
