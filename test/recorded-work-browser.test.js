@@ -13,6 +13,7 @@ const OURS = testBuild();
 const skip = !fs.existsSync(OURS ?? findBrave()) && 'needs our own browser build';
 const PAGES = {
   'a timer that does nothing': ['setInterval(() => { globalThis.x = 1 }, 300)', false],
+  'an animation that does nothing': ['(function f() { globalThis.x = 1; requestAnimationFrame(f) })()', false],
   'a timer that sends something': ["let n = 0; setInterval(() => { fetch('/x' + n++) }, 700)", true],
 };
 for (const [name, [code, isBusy]] of Object.entries(PAGES))

@@ -1,10 +1,11 @@
 // Whether a page still does something, by what the recorder writes meanwhile. A timer that reads, sends and stores
-// nothing is heard of as well: its turn, how long it ran, and with a trace the few steps that it took. Such a page
-// never rests, and nobody would miss what it does.
+// nothing new is heard of as well: its turn, how long it ran, how often it did what it did before, and with a trace the
+// few steps that it took. An animation is told the time for each picture, which is kept for a replay (Answers). Such a
+// page never rests, and nobody would miss what it does. What a page asks for the first time is an ApiCall too.
 import fs from 'node:fs';
 import { KINDS } from './recording.js';
 
-const IDLE = new Set(['Turns', 'Run', 'Counts']);
+const IDLE = new Set(['Answers', 'Turns', 'Run', 'Counts']);
 const FEW = 1 << 14; // Bytes of steps between two looks. Code that calculates writes megabytes
 const MAGIC = 8; // Bytes in front of the first record
 const HEAD = 16; // Of each record: its size without the first 8 bytes, a checksum, the process and the kind
