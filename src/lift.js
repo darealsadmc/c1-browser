@@ -927,7 +927,7 @@ function cut(records, dispatch, about, most) {
       case '+': {
         const [a, b] = node.args;
         if (mayBeText(node)) (typeof v === 'string' ? joined : added).add(step.opcode);
-        return sum(of(a), of(b));
+        return ofObject(node, sum(of(a), of(b)));
       }
       case 'in':
       case 'instanceof': {
@@ -936,8 +936,13 @@ function cut(records, dispatch, about, most) {
         return f;
       }
       default:
-        return [node.op, ...node.args.map(of)];
+        return ofObject(node, [node.op, ...node.args.map(of)]);
     }
+  };
+  // `-Math`, or `list ^ 5`: which number an object gives is not in the formula, only in the recording.
+  const ofObject = ({ args, v }, f) => {
+    if (args.some((arg) => arg.v instanceof Ref)) stretch.known.set(JSON.stringify(f), v);
+    return f;
   };
   // A function is called by its name, unless the VM found it through its own memory: then how it found it is what
   // matters.

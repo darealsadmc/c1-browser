@@ -1,4 +1,5 @@
-// What a recording does not tell by itself, such as which of two writes to one place came later.
+// Values that a recording does not tell by themselves: calculations with objects, names that are objects, and which of
+// two writes to one place came later.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import vm from 'node:vm';
@@ -42,6 +43,17 @@ function compare(source, { code, params }, input, others) {
 }
 const OTHERS = [0, 1, 2, 3, 4, 40, -9, 1000];
 const isExplained = ({ score }) => score.stepsExplained === score.steps;
+
+test('an instruction that calculates with an object is explained', { skip }, async () => {
+  const source = script(
+    '4,5, 2,6,5,5, 2,0,0,6, 1,0,0,1, 4,5, 5,6,5, 2,0,0,6, 1,0,0,2, 3,0',
+    'case 4: r[c[p++]] = Math; break; case 5: r[c[p]] = -r[c[p + 1]] | 0; p += 2; break;',
+  );
+  const { explained, reading, made } = await read(source, 23);
+  assert.ok(isExplained(explained), made.code);
+  assert.deepEqual(compare(source, made, 23, OTHERS), { right: 8, wrong: 0, stops: 0 }, made.code);
+  assert.match(reading.state, /^(checked|fits|assumed)$/, JSON.stringify(reading));
+});
 
 test('of two writes the later one stays, also where they meet only sometimes', { skip }, async () => {
   const source = script(

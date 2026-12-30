@@ -240,8 +240,9 @@ export const endKey = (ends) => (ends && typeof ends === 'object' ? 'end' : ends
 // way through the same handler are candidates for one another.
 function settle(lifted, state) {
   const ways = new Map();
+  const keyOf = (w) => text([w.opcode, w.at, w.path, w.ending, w.split]);
   const wayOf = (step, s, split) => {
-    const key = text([step.kind, s.at, s.path, endKey(s.ends), split]);
+    const key = keyOf({ opcode: step.kind, at: s.at, path: s.path, ending: endKey(s.ends), split });
     if (!ways.has(key))
       ways.set(key, {
         opcode: step.kind,
@@ -268,9 +269,11 @@ function settle(lifted, state) {
   for (const step of lifted.steps) for (const s of step.stretches) s.way = wayOf(step, s, []);
   predictAll(lifted, state, () => true);
   // Where nothing predicts every step, it can matter whether two operands name the same place: then these are two ways.
-  const failed = new Set([...ways].filter(([, w]) => !w.candidates.size && doubts(w).length).map(([key]) => key));
+  const isOpen = (w) => ![...w.candidates.values()].includes(0);
+  const failed = new Set([...ways].filter(([, w]) => isOpen(w) && doubts(w).length).map(([key]) => key));
   if (!failed.size) return ways;
   const again = new Map([...failed].map((key) => [ways.get(key), doubts(ways.get(key))]));
+  const parts = new Map([...again.keys()].map((way) => [way, new Set()]));
   for (const key of failed) ways.delete(key);
   for (const step of lifted.steps) {
     for (const s of step.stretches) {
@@ -278,11 +281,18 @@ function settle(lifted, state) {
       const doubted = again.get(s.way);
       const answers = new Map(s.aliases.map(([f, answer]) => [text(f), answer]));
       const split = doubted.filter(({ f }) => answers.has(text(f))).map(({ f }) => [f, answers.get(text(f))]);
+      const whole = s.way;
       s.way = wayOf(step, s, split);
-      s.split = true;
+      s.whole = whole;
+      parts.get(whole).add(s.way);
     }
   }
-  predictAll(lifted, state, (s) => s.split);
+  predictAll(lifted, state, (s) => s.whole);
+  // One that a formula fits, but for what nobody can tell, is only taken apart if that explains all of it.
+  const back = new Set([...parts].filter(([way, all]) => way.candidates.size && [...all].some(isOpen)).map(([w]) => w));
+  for (const [key, w] of ways) if ([...back].some((way) => parts.get(way).has(w))) ways.delete(key);
+  for (const way of back) ways.set(keyOf(way), way);
+  for (const step of lifted.steps) for (const s of step.stretches) if (back.has(s.whole)) s.way = s.whole;
   return ways;
 }
 const doubts = (way) => [...way.aliases.values()].filter(({ answers }) => answers.size > 1);

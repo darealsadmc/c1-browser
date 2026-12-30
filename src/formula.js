@@ -167,7 +167,9 @@ export function evaluate(f, at) {
       const values = all(f.slice(1));
       if (!values || !CALC[f[0]]) return UNKNOWN;
       if (/^[=!]/.test(f[0])) return CALC[f[0]](...values.map((v) => (v instanceof Ref && f[0] === '!' ? true : v)));
-      return values.some((v) => v instanceof Ref) ? UNKNOWN : CALC[f[0]](...values);
+      // Which number or text an object gives is only in the recording.
+      if (values.some((v) => v instanceof Ref)) return at.known?.get(JSON.stringify(f)) ?? UNKNOWN;
+      return CALC[f[0]](...values);
     }
   }
 }
