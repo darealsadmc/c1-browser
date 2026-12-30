@@ -5,10 +5,13 @@
 import { change, evaluate, text as written, UNKNOWN, walk } from './formula.js';
 import { Operands } from './operands.js';
 import { dropPauses } from './pauses.js';
-import { Ref } from './shadow.js';
+import { Ref, unnamedPlace } from './shadow.js';
 
 const text = JSON.stringify;
-const cellOf = (object, key) => (object instanceof Ref ? `${object.id}.${String(key)}` : null);
+const cellOf = (object, key) => {
+  if (!(object instanceof Ref)) return null;
+  return typeof key === 'symbol' || key instanceof Ref ? unnamedPlace(object, key) : `${object.id}.${String(key)}`;
+};
 
 // Variables of the interpreter that a stretch reads before it writes them: those that last from one instruction to
 // the next, and for each

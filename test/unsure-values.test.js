@@ -73,3 +73,12 @@ test('two writes that met each time stop where they do not', { skip }, async () 
   assert.equal(wrong, 0, made.code);
   assert.ok(right >= 2, made.code);
 });
+
+test('a name that is an object says nothing about what else is there', { skip }, async () => {
+  const more =
+    'case 4: { const o = {}; o[[]] = r[c[p + 1]]; o[[5]] = 2; r[c[p]] = o[""] + o["5"] | 0; p += 2; break; }';
+  const source = script('4,3,0, 2,0,0,3, 1,0,0,1, 4,4,0, 1,0,0,4, 3,0', more);
+  const { reading, made } = await read(source, 23);
+  const { wrong } = compare(source, made, 23, OTHERS);
+  assert.ok(wrong === 0 || !/^(checked|fits)$/.test(reading.state), `${JSON.stringify(reading)}\n${made.code}`);
+});

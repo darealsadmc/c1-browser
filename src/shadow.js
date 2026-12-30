@@ -26,6 +26,8 @@ export class Ref {
   }
 }
 export const OTHER = Symbol('not a value that is kept');
+/** Stands for `object[key]` where the key is an object or a symbol: which name that is, a recording does not say. */
+export const unnamedPlace = ({ id }, key) => `${id}.[${key instanceof Ref ? key.id : String(key)}]`;
 // Whether a value is the one V8 had. The trace cuts long texts, but says how long they are.
 export const isSame = (mine, v) =>
   Object.is(mine, v) ||
@@ -943,6 +945,7 @@ export class Shadow {
     // Only by name: a number that is known now can be the address of the next instruction.
     return typeof key === 'string' && this.own.objects.get(object.id) < this.steps;
   }
+  // See unnamedPlace() for a key that is an object.
   #place(object, key) {
     const { v } = object;
     if (typeof v === 'string') return null;

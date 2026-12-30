@@ -131,6 +131,8 @@ export function evaluate(f, at) {
       const values = all(f.slice(1));
       if (!values) return UNKNOWN;
       const [object, key] = values;
+      // `object[[]]`: only the browser knows what the key is as a text.
+      if (isRef(key)) return at.known?.get(JSON.stringify(f)) ?? UNKNOWN;
       if (typeof object !== 'string') return at.read(object, key);
       if (f[0] === 'char') return object.charCodeAt(key);
       // A method of a text is one of the browser's functions, which only the recording knows.
