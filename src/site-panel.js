@@ -19,7 +19,7 @@ function timeline(items, from, to) {
   const lanes = Object.fromEntries(LANES.map((kind) => [kind, Array(STEPS).fill(0)]));
   for (const i of items) {
     const lane = lanes[i.kind];
-    if (lane) lane[Math.min(STEPS - 1, Math.floor((i.at - from) / step))] += i.kind === 'run' ? i.ms ?? 0 : 1;
+    if (lane) lane[Math.min(STEPS - 1, Math.floor((i.at - from) / step))] += i.kind === 'run' ? (i.ms ?? 0) : 1;
   }
   return LANES.map((kind) => ({ kind, counts: lanes[kind].map((n) => Math.round(n)) }));
 }
@@ -28,7 +28,8 @@ function timeline(items, from, to) {
 function choose(opened, page) {
   const web = opened.pages.map((p, n) => ({ ...p, number: n + 1 })).filter((p) => /^(https?|file):/.test(p.url));
   const chosen = page === undefined ? web.at(-1) : web.find((p) => p.number === page);
-  if (!chosen) throw new Error(page === undefined ? 'No site is open in this recording yet' : `There is no page ${page}`);
+  if (!chosen)
+    throw new Error(page === undefined ? 'No site is open in this recording yet' : `There is no page ${page}`);
   return { web, chosen };
 }
 
@@ -51,38 +52,65 @@ export function sitePanel(opened, { page, row, name }) {
   const groups = {
     reads: Map.groupBy(by('take'), (i) => i.group ?? 'Other'),
     hosts: Map.groupBy(sends, (i) => hostOf(i.url)),
-    scripts: Map.groupBy(items.filter((i) => i.who || i.kind === 'run'), scriptOf),
+    scripts: Map.groupBy(
+      items.filter((i) => i.who || i.kind === 'run'),
+      scriptOf,
+    ),
   };
   // How many there are of each, since only the first are listed
   const total = Object.fromEntries(Object.entries(groups).map(([name, list]) => [name, list.size]));
-  const reads = top(groups.reads, (l) => l.length)
-    .map(([group, list]) => ({ group, count: list.length, event: event(list) }));
-  const hosts = top(groups.hosts, (l) => sum(l, (i) => i.sent) + l.length)
-    .map(([host, list]) => ({
-      host: fromPage('request', { url: host }), count: list.length, event: event(list),
-      sent: sum(list, (i) => i.sent), received: sum(list, (i) => i.received),
-      failed: list.filter((i) => i.error).length,
-    }));
-  const scripts = top(groups.scripts, (l) => sum(l, (i) => i.ms) + l.length / 1e3)
-    .map(([url, list]) => ({
-      script: fromPage('script', { url }), ms: Math.round(sum(list, (i) => i.ms)),
-      reads: list.filter((i) => i.kind === 'take').length, event: event(list),
-    }));
+  const reads = top(groups.reads, (l) => l.length).map(([group, list]) => ({
+    group,
+    count: list.length,
+    event: event(list),
+  }));
+  const hosts = top(groups.hosts, (l) => sum(l, (i) => i.sent) + l.length).map(([host, list]) => ({
+    host: fromPage('request', { url: host }),
+    count: list.length,
+    event: event(list),
+    sent: sum(list, (i) => i.sent),
+    received: sum(list, (i) => i.received),
+    failed: list.filter((i) => i.error).length,
+  }));
+  const scripts = top(groups.scripts, (l) => sum(l, (i) => i.ms) + l.length / 1e3).map(([url, list]) => ({
+    script: fromPage('script', { url }),
+    ms: Math.round(sum(list, (i) => i.ms)),
+    reads: list.filter((i) => i.kind === 'take').length,
+    event: event(list),
+  }));
   const totals = {
-    events: items.length, reads: by('take').length, requests: sends.length, hosts: total.hosts,
-    sent: sum(sends, (i) => i.sent), received: sum(sends, (i) => i.received), stores: by('store').length,
+    events: items.length,
+    reads: by('take').length,
+    requests: sends.length,
+    hosts: total.hosts,
+    sent: sum(sends, (i) => i.sent),
+    received: sum(sends, (i) => i.received),
+    stores: by('store').length,
     ms: Math.round(sum(by('run'), (i) => i.ms)),
   };
   const where = { recording: opened.name, page: chosen.number, live: !!opened.live };
   const told = {
-    ...where, note: 'The person sees this as a panel. overview, events and why give you the details',
-    site: fromPage('page', { url: chosen.url }), totals, total,
-    reads: reads.map(({ group, count, event: e }) => ({ group, count, event: e })), hosts: hosts.slice(0, TOLD), scripts: scripts.slice(0, TOLD),
+    ...where,
+    note: 'The person sees this as a panel. overview, events and why give you the details',
+    site: fromPage('page', { url: chosen.url }),
+    totals,
+    total,
+    reads: reads.map(({ group, count, event: e }) => ({ group, count, event: e })),
+    hosts: hosts.slice(0, TOLD),
+    scripts: scripts.slice(0, TOLD),
   };
   const panel = {
-    view: 'site', ...where, site: fromPage('page', { url: chosen.url }), seconds: Math.round((to - from) / 100) / 10 || 0, totals,
+    view: 'site',
+    ...where,
+    site: fromPage('page', { url: chosen.url }),
+    seconds: Math.round((to - from) / 100) / 10 || 0,
+    totals,
     pages: web.map((p) => ({ page: p.number, site: fromPage('page', { url: p.url }) })),
-    activity: items.length ? timeline(items, from, to) : [], total, reads, hosts, scripts,
+    activity: items.length ? timeline(items, from, to) : [],
+    total,
+    reads,
+    hosts,
+    scripts,
     ...(row && openedRow(opened, items, { row, name, from })),
   };
   return { panel, told };
@@ -93,12 +121,16 @@ function openedRow(opened, items, { row, name, from }) {
   return { row, name: fromPage('script', { name }), events: list.length, lines: lines(opened, list, from) };
 }
 function lines(opened, items, from) {
-  return items.slice(-LINES).reverse().map((i) => ({
-    event: opened.eventOf(i), seconds: Math.round((i.at - from) / 10) / 100,
-    data: fromPage('value', {
-      name: i.kind === 'send' ? `${i.method ?? 'GET'} ${i.url}` : i.name,
-      ...(i.value !== undefined && i.value !== 'undefined' && { value: String(i.value).slice(0, 160) }),
-    }),
-    who: fromPage('script', { name: place(i.who) }),
-  }));
+  return items
+    .slice(-LINES)
+    .reverse()
+    .map((i) => ({
+      event: opened.eventOf(i),
+      seconds: Math.round((i.at - from) / 10) / 100,
+      data: fromPage('value', {
+        name: i.kind === 'send' ? `${i.method ?? 'GET'} ${i.url}` : i.name,
+        ...(i.value !== undefined && i.value !== 'undefined' && { value: String(i.value).slice(0, 160) }),
+      }),
+      who: fromPage('script', { name: place(i.who) }),
+    }));
 }

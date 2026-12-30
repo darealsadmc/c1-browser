@@ -7,19 +7,23 @@ import { $, textOf } from './parts.js';
 let asked = 0;
 const waiting = new Map();
 export const say = (message) => parent.postMessage({ jsonrpc: '2.0', ...message }, '*');
-export const ask = (method, params) => new Promise((yes, no) => {
-  waiting.set(++asked, { yes, no });
-  say({ id: asked, method, params });
-});
+export const ask = (method, params) =>
+  new Promise((yes, no) => {
+    waiting.set(++asked, { yes, no });
+    say({ id: asked, method, params });
+  });
 export let shown = null;
 let given = {};
 
 export function dress({ theme, styles } = {}) {
   if (theme) document.documentElement.style.colorScheme = theme;
-  for (const [name, v] of Object.entries(styles?.variables ?? {})) if (name.startsWith('--') && v) document.documentElement.style.setProperty(name, v);
+  for (const [name, v] of Object.entries(styles?.variables ?? {}))
+    if (name.startsWith('--') && v) document.documentElement.style.setProperty(name, v);
 }
 const heard = {
-  'ui/notifications/tool-input': (p) => { given = p.arguments ?? {}; },
+  'ui/notifications/tool-input': (p) => {
+    given = p.arguments ?? {};
+  },
   'ui/notifications/tool-result': (p) => take(p),
   'ui/notifications/tool-cancelled': () => tell('This was cancelled.'),
   'ui/notifications/host-context-changed': dress,
@@ -55,13 +59,23 @@ function take({ structuredContent, isError, content, _meta: meta }) {
 export async function again(more) {
   document.body.setAttribute('aria-busy', 'true');
   try {
-    take(await ask('tools/call', { name: 'show_site', arguments: { recording: given.recording ?? 'live', page: shown?.page, ...more } }));
+    take(
+      await ask('tools/call', {
+        name: 'show_site',
+        arguments: { recording: given.recording ?? 'live', page: shown?.page, ...more },
+      }),
+    );
   } catch (e) {
     tell(e.message);
   }
   document.body.removeAttribute('aria-busy');
 }
 // Numbers only, see above.
-export const explain = (event) => ask('ui/message', {
-  role: 'user', content: { type: 'text', text: `Explain event ${Number(event)} of this recording: who did it, why, and what it is for.` },
-}).catch(() => tell('This chat does not take questions from a panel. Ask about the event number instead.'));
+export const explain = (event) =>
+  ask('ui/message', {
+    role: 'user',
+    content: {
+      type: 'text',
+      text: `Explain event ${Number(event)} of this recording: who did it, why, and what it is for.`,
+    },
+  }).catch(() => tell('This chat does not take questions from a panel. Ask about the event number instead.'));

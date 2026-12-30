@@ -3,7 +3,19 @@
 import { change, evaluate, same, text, walk } from './formula.js';
 
 const MOST = 65_535; // The largest value that is tried
-const FROM_OUTSIDE = new Set(['var', 'cell', 'char', 'result', 'given', 'object', 'fresh', 'closure', 'threw', 'invoke', 'new']);
+const FROM_OUTSIDE = new Set([
+  'var',
+  'cell',
+  'char',
+  'result',
+  'given',
+  'object',
+  'fresh',
+  'closure',
+  'threw',
+  'invoke',
+  'new',
+]);
 const isMask = (f) => f?.[0] === 'num' && Number.isInteger(f[1]) && f[1] >= 0 && f[1] <= MOST;
 // `mask` of `a & mask`: a whole number from 0 up to it, whatever `a` is.
 const maskOf = ([op, a, b]) => (op !== '&' ? null : isMask(b) ? b[1] : isMask(a) ? a[1] : null);

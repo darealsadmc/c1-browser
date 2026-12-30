@@ -23,9 +23,11 @@ export function asHost(name) {
   const isName = u?.host && u.pathname === '/' && !u.username && !u.search && !u.hash;
   return isName ? plain(u.host).replace(/:80$/, '') || undefined : undefined;
 }
-export const covers = (sites, host) => !!host && sites.some((s) => {
-  const [site, full] = [plain(asWritten(s)), plain(host)];
-  if (!site) return false;
-  const name = site.includes(':') ? full : full.replace(/:\d+$/, '');
-  return name === site || name.endsWith(`.${site}`);
-});
+export const covers = (sites, host) =>
+  !!host &&
+  sites.some((s) => {
+    const [site, full] = [plain(asWritten(s)), plain(host)];
+    if (!site) return false;
+    const name = site.includes(':') ? full : full.replace(/:\d+$/, '');
+    return name === site || name.endsWith(`.${site}`);
+  });

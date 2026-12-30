@@ -9,8 +9,9 @@ import { findBrave } from '../src/browser.js';
 import { copyInterface } from '../scripts/interface.js';
 import { clear } from './clear.js';
 
-const sleep = ms => new Promise(r => setTimeout(r, ms));
-export const skip = !fs.existsSync(path.join(path.dirname(findBrave()), 'c1-interface')) && 'this browser has no C1 page';
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+export const skip =
+  !fs.existsSync(path.join(path.dirname(findBrave()), 'c1-interface')) && 'this browser has no C1 page';
 
 // The page as it is in this folder, not as it was when somebody last copied it to the browser.
 const files = fs.mkdtempSync(path.join(os.tmpdir(), 'c1-files-'));
@@ -24,7 +25,9 @@ export async function serve(t, site) {
     r.setHeader('content-type', type);
     r.end(body);
   });
-  await new Promise(r => { server.listen(0, '127.0.0.1', r); });
+  await new Promise((r) => {
+    server.listen(0, '127.0.0.1', r);
+  });
   t.after(() => server.close());
   return `http://127.0.0.1:${server.address().port}`;
 }
@@ -36,8 +39,25 @@ const SEEN = ['--disable-background-timer-throttling', '--disable-renderer-backg
 // Started the way a person starts it: without a word about recording.
 export async function start(t, { profile: given, args = [], url = 'about:blank' } = {}) {
   const profile = given ?? fs.mkdtempSync(path.join(os.tmpdir(), 'c1-interface-'));
-  const proc = spawn(findBrave(), ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--disable-background-networking', '--disable-component-update', ...SEEN, `--c1-interface=${path.join(files, 'c1-interface')}`, ...args, url], { stdio: 'ignore' });
-  const exited = new Promise(r => { proc.once('exit', r); });
+  const proc = spawn(
+    findBrave(),
+    [
+      '--headless=new',
+      '--remote-debugging-port=0',
+      `--user-data-dir=${profile}`,
+      '--no-first-run',
+      '--disable-background-networking',
+      '--disable-component-update',
+      ...SEEN,
+      `--c1-interface=${path.join(files, 'c1-interface')}`,
+      ...args,
+      url,
+    ],
+    { stdio: 'ignore' },
+  );
+  const exited = new Promise((r) => {
+    proc.once('exit', r);
+  });
   t.after(async () => {
     proc.kill();
     await exited;
@@ -48,16 +68,24 @@ export async function start(t, { profile: given, args = [], url = 'about:blank' 
   await sleep(100);
   const [port, address] = fs.readFileSync(portFile, 'utf8').trim().split('\n');
   const cdp = await Cdp.connect(`ws://127.0.0.1:${port}${address}`);
-  const open = async url => {
+  const open = async (url) => {
     const { targetId } = await cdp.send('Target.createTarget', { url });
     const page = await attach(targetId);
-    await until(`${url} to load`, () => page("document.readyState + location.protocol"), s => s.startsWith('complete') && !s.includes('about:'));
+    await until(
+      `${url} to load`,
+      () => page('document.readyState + location.protocol'),
+      (s) => s.startsWith('complete') && !s.includes('about:'),
+    );
     return page;
   };
-  const attach = async targetId => {
+  const attach = async (targetId) => {
     const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
-    const run = async expression => {
-      const { result, exceptionDetails } = await cdp.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, sessionId);
+    const run = async (expression) => {
+      const { result, exceptionDetails } = await cdp.send(
+        'Runtime.evaluate',
+        { expression, awaitPromise: true, returnByValue: true },
+        sessionId,
+      );
       if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
       return result.value;
     };
@@ -84,7 +112,7 @@ function isThere(wanted, value) {
 export async function until(what, ask, wanted, seconds = 12) {
   let last;
   for (let i = 0; i < 5 * seconds; i++) {
-    last = await ask().catch(e => e.message);
+    last = await ask().catch((e) => e.message);
     if (isThere(wanted, last)) return last;
     await sleep(200);
   }

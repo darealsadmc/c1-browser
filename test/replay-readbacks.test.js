@@ -11,7 +11,9 @@ import { serve, skip } from './c1-page.js';
 
 const SITE = {
   '/': ['text/html', '<!doctype html><title>t</title><link rel=icon href="data:,"><script src="/s.js"></script>'],
-  '/s.js': ['text/javascript', `(async () => {
+  '/s.js': [
+    'text/javascript',
+    `(async () => {
 const kinds = {}, all = a => [...new Set(a)].length === 1 ? 'all ' + a[0] : 'mixed';
 const c = document.createElement('canvas'); c.width = c.height = 16;
 const g = c.getContext('2d'); g.fillStyle = '#f60'; g.fillRect(0, 0, 9, 9); g.fillText('c1', 2, 12);
@@ -23,33 +25,45 @@ if (w) { w.clearColor(.1, .5, .9, 1); w.clear(w.COLOR_BUFFER_BIT); w.enable(w.SC
 const a = new OfflineAudioContext(1, 500, 44100), o = a.createOscillator(); o.connect(a.destination); o.start();
 kinds.audio = all(new Uint8Array((await a.startRendering()).getChannelData(0).buffer));
 await fetch('/in', { method: 'POST', body: JSON.stringify(kinds) });
-})()`],
+})()`,
+  ],
   '/in': ['text/plain', 'ok'],
 };
-const sent = (store, id) => Object.fromEntries(Object.entries(fields(store, id)).flatMap(([k, v]) => {
-  const name = /body\(json\)\.(\w+)$/.exec(k)?.[1];
-  return name ? [[name, v]] : [];
-}));
+const sent = (store, id) =>
+  Object.fromEntries(
+    Object.entries(fields(store, id)).flatMap(([k, v]) => {
+      const name = /body\(json\)\.(\w+)$/.exec(k)?.[1];
+      return name ? [[name, v]] : [];
+    }),
+  );
 
-test('image data, a drawn picture, WebGL pixels and sound come from the recording', { skip, timeout: 60000 }, async (t) => {
-  const home = await serve(t, SITE);
-  const store = Store.temporary();
-  t.after(() => store.remove());
-  const first = store.instance(await capture(store, `${home}/`, { headless: true }));
-  const real = sent(store, first.id);
-  assert.equal(real.image, 'mixed');
-  assert.equal(real.audio, 'mixed');
-  const config = JSON.parse(first.config);
-  const seen = new Set();
-  const changed = makeTapes(readTapes(store.get(config.tape)), (run) => {
-    if (run.kind === ANSWER.bytes) {
-      seen.add(run.api);
-      return { ...run, text: Buffer.alloc(run.text.length, 7) };
-    }
-    return run.api.endsWith('toDataURL') ? { ...run, kind: ANSWER.latin1, text: Buffer.from('data:recorded!') } : run;
-  });
-  store.update('instances', first.id, { config: JSON.stringify({ ...config, tape: store.put(changed) }) });
-  const got = sent(store, await capture(store, first.url, { headless: true, replay: store.instance(first.id) }));
-  assert.deepEqual(got, { image: 'all 7', url: 'data:recorded!', ...(real.webgl && { webgl: 'all 7' }), audio: 'all 7' }, [...seen].join());
-  assert.equal(real.webgl, 'mixed', 'this computer can test WebGL too');
-});
+test(
+  'image data, a drawn picture, WebGL pixels and sound come from the recording',
+  { skip, timeout: 60000 },
+  async (t) => {
+    const home = await serve(t, SITE);
+    const store = Store.temporary();
+    t.after(() => store.remove());
+    const first = store.instance(await capture(store, `${home}/`, { headless: true }));
+    const real = sent(store, first.id);
+    assert.equal(real.image, 'mixed');
+    assert.equal(real.audio, 'mixed');
+    const config = JSON.parse(first.config);
+    const seen = new Set();
+    const changed = makeTapes(readTapes(store.get(config.tape)), (run) => {
+      if (run.kind === ANSWER.bytes) {
+        seen.add(run.api);
+        return { ...run, text: Buffer.alloc(run.text.length, 7) };
+      }
+      return run.api.endsWith('toDataURL') ? { ...run, kind: ANSWER.latin1, text: Buffer.from('data:recorded!') } : run;
+    });
+    store.update('instances', first.id, { config: JSON.stringify({ ...config, tape: store.put(changed) }) });
+    const got = sent(store, await capture(store, first.url, { headless: true, replay: store.instance(first.id) }));
+    assert.deepEqual(
+      got,
+      { image: 'all 7', url: 'data:recorded!', ...(real.webgl && { webgl: 'all 7' }), audio: 'all 7' },
+      [...seen].join(),
+    );
+    assert.equal(real.webgl, 'mixed', 'this computer can test WebGL too');
+  },
+);

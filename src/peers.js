@@ -22,7 +22,15 @@ export class Peers {
     if (isNew) {
       const setup = SETUP.has(i.type);
       c = {
-        item: { kind: 'send', method: 'WebRTC', type: setup ? 'connection' : 'data channel', url: `webrtc:${setup ? 'connection' : i.label || '(no name)'}`, sent: 0, received: 0, messages: 0 },
+        item: {
+          kind: 'send',
+          method: 'WebRTC',
+          type: setup ? 'connection' : 'data channel',
+          url: `webrtc:${setup ? 'connection' : i.label || '(no name)'}`,
+          sent: 0,
+          received: 0,
+          messages: 0,
+        },
         messages: [],
         size: 0, // Bytes of these messages
         counts: [0, 0], // Received and sent
@@ -30,7 +38,16 @@ export class Peers {
       this.#all.set(key, c);
     }
     // `n` is its number among those of its direction, from 1.
-    c.messages.push({ n: ++c.counts[i.sent ? 1 : 0], sent: i.sent, opcode: i.type === 'binary' ? 2 : 1, what: i.type, at: i.time, bytes: i.bytes, size: i.size, whole: i.bytes.length === i.size });
+    c.messages.push({
+      n: ++c.counts[i.sent ? 1 : 0],
+      sent: i.sent,
+      opcode: i.type === 'binary' ? 2 : 1,
+      what: i.type,
+      at: i.time,
+      bytes: i.bytes,
+      size: i.size,
+      whole: i.bytes.length === i.size,
+    });
     c.size += i.bytes.length;
     c.item.messages++;
     if (i.bytes.length !== i.size) c.item.cutMessages = (c.item.cutMessages ?? 0) + 1;
@@ -43,7 +60,7 @@ export class Peers {
     const address = i.type === 'candidate' && addressOf(i.bytes.toString('utf8'));
     if (address) {
       const list = i.sent ? 'ownAddresses' : 'otherAddresses';
-      c.item[list] = [...new Set([...c.item[list] ?? [], address])];
+      c.item[list] = [...new Set([...(c.item[list] ?? []), address])];
     }
     return { ...c, key, isNew };
   }

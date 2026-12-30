@@ -2,9 +2,13 @@
 // and readers.
 export const $ = (id) => document.getElementById(id);
 export const NAMES = { run: 'CPU', take: 'API', send: 'Network', store: 'Cookies', message: 'Messages' };
-export const textOf = (x) => (typeof x === 'string' ? x : x?.text ?? x?.url ?? x?.name ?? '');
-export const count = (n) => (n < 10000 ? n.toLocaleString('en') : new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(n));
-export const bytes = (n) => (n < 1000 ? `${n} B` : n < 1e6 ? `${(n / 1e3).toFixed(1)} KB` : `${(n / 1e6).toFixed(1)} MB`);
+export const textOf = (x) => (typeof x === 'string' ? x : (x?.text ?? x?.url ?? x?.name ?? ''));
+export const count = (n) =>
+  n < 10000
+    ? n.toLocaleString('en')
+    : new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(n);
+export const bytes = (n) =>
+  n < 1000 ? `${n} B` : n < 1e6 ? `${(n / 1e3).toFixed(1)} KB` : `${(n / 1e6).toFixed(1)} MB`;
 export const millis = (n) => (n < 1000 ? `${n} ms` : `${(n / 1000).toFixed(1)} s`);
 
 export function el(tag, props = {}, ...children) {
@@ -22,7 +26,10 @@ export const shortFile = (url) => {
   return `${pathname.split('/').at(-1) || '/'} · ${host || 'made while running'}`;
 };
 export const tile = (name, value) => el('div', {}, el('dt', {}, name), el('dd', { class: 'num' }, value));
-export const whoOf = (who) => (who?.fn || who?.url ? `${textOf(who.fn) || '(anonymous)'} ${shortFile(textOf(who.url))}:${who.line}:${who.column ?? 0}` : '');
+export const whoOf = (who) =>
+  who?.fn || who?.url
+    ? `${textOf(who.fn) || '(anonymous)'} ${shortFile(textOf(who.url))}:${who.line}:${who.column ?? 0}`
+    : '';
 export const plainButton = (text, onclick) => el('button', { class: 'plain', type: 'button', onclick }, text);
 /** The line under a list that does not show everything. */
 export const more = (total, shown) => total > shown && el('div', { class: 'soft' }, `and ${count(total - shown)} more`);

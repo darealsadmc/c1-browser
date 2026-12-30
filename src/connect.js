@@ -18,7 +18,16 @@ const serverArgs = (data) => [CLI, 'mcp', ...(data ? ['--data', path.resolve(dat
 function code(data) {
   if (claude(['--version']).status !== 0) return false;
   claude(['mcp', 'remove', '--scope', 'user', NAME]); // From an earlier time, perhaps out of another folder.
-  const { status, stderr } = claude(['mcp', 'add', '--scope', 'user', NAME, '--', process.execPath, ...serverArgs(data)]);
+  const { status, stderr } = claude([
+    'mcp',
+    'add',
+    '--scope',
+    'user',
+    NAME,
+    '--',
+    process.execPath,
+    ...serverArgs(data),
+  ]);
   if (status !== 0) throw new Error(`Claude Code did not take it: ${stderr.trim()}`);
   return true;
 }
@@ -36,7 +45,10 @@ export function changeDesktop(folder, server) {
   }
   const { [NAME]: before, ...others } = all.mcpServers ?? {};
   if (!server && !before) return false;
-  fs.writeFileSync(`${file}.new`, JSON.stringify({ ...all, mcpServers: { ...others, ...(server && { [NAME]: server }) } }, null, 2));
+  fs.writeFileSync(
+    `${file}.new`,
+    JSON.stringify({ ...all, mcpServers: { ...others, ...(server && { [NAME]: server }) } }, null, 2),
+  );
   fs.renameSync(`${file}.new`, file);
   return true;
 }
@@ -45,9 +57,13 @@ const desktopFolder = () => process.env.APPDATA && path.join(process.env.APPDATA
 export function connect({ data }) {
   const apps = [
     code(data) && 'Claude Code has C1 in every new conversation. Type /mcp there to see it.',
-    changeDesktop(desktopFolder(), { command: process.execPath, args: serverArgs(data) }) && 'The Claude desktop app has C1 after you close it completely and open it again.',
+    changeDesktop(desktopFolder(), { command: process.execPath, args: serverArgs(data) }) &&
+      'The Claude desktop app has C1 after you close it completely and open it again.',
   ].filter(Boolean);
-  if (!apps.length) throw new Error('No Claude app was found. Install Claude Code, or give another MCP client this command: node src/cli.js mcp');
+  if (!apps.length)
+    throw new Error(
+      'No Claude app was found. Install Claude Code, or give another MCP client this command: node src/cli.js mcp',
+    );
   return [...apps, 'What it may do is set in C1 under Agents. Begin with: "start with C1".'].join('\n');
 }
 // Which apps have it now. `ok` is false when none has.
@@ -57,8 +73,13 @@ export function connected() {
   try {
     desktop = !!JSON.parse(fs.readFileSync(file, 'utf8')).mcpServers?.[NAME];
   } catch {}
-  const apps = [claude(['mcp', 'get', NAME]).status === 0 && 'Claude Code', desktop && 'the Claude desktop app'].filter(Boolean);
-  return { ok: apps.length > 0, text: apps.length ? `Connected to ${apps.join(' and ')}.` : 'Not connected to a Claude app.' };
+  const apps = [claude(['mcp', 'get', NAME]).status === 0 && 'Claude Code', desktop && 'the Claude desktop app'].filter(
+    Boolean,
+  );
+  return {
+    ok: apps.length > 0,
+    text: apps.length ? `Connected to ${apps.join(' and ')}.` : 'Not connected to a Claude app.',
+  };
 }
 // The answer comes from asking after the removal. Each app that still has C1 is named with its reason.
 export function disconnect() {

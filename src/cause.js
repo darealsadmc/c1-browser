@@ -7,8 +7,12 @@ import { HIDDEN } from './sites.js';
 import { WorkerStarts } from './worker-starts.js';
 
 const LOST = { gap: 'the record of what started this was lost' };
-const UNSURE = { gap: 'workers with this address were started at several places; which of them started this one is not known' };
-const UNSURE_WHY = { gap: 'this line started several workers with this address, for different reasons; which of them led to this one is not known' };
+const UNSURE = {
+  gap: 'workers with this address were started at several places; which of them started this one is not known',
+};
+const UNSURE_WHY = {
+  gap: 'this line started several workers with this address, for different reasons; which of them led to this one is not known',
+};
 const TYPE = { task: 1, event: 2, callback: 3, answer: 4, message: 5, several: 6, script: 7 };
 const DEEPEST = 24; // Steps that are told
 const FARTHEST = 2000; // Records that are followed, for the beginning of a page that polls
@@ -28,16 +32,31 @@ const TASKS = {
 };
 const HTML = 'the HTML asked for it';
 const DELAY = /, first for \d+ ms$/;
-const FIXED = new Set([HIDDEN, ...ASKED, ...Object.values(TASKS).flat(), HTML, 'called from', 'asked for it', 'had asked', 'brought it about', 'a message arrived', 'sent the message', 'started the worker',
-  'the script ran for the first time', 'a script asked for it', 'something the script waited for was answered']);
+const FIXED = new Set([
+  HIDDEN,
+  ...ASKED,
+  ...Object.values(TASKS).flat(),
+  HTML,
+  'called from',
+  'asked for it',
+  'had asked',
+  'brought it about',
+  'a message arrived',
+  'sent the message',
+  'started the worker',
+  'the script ran for the first time',
+  'a script asked for it',
+  'something the script waited for was answered',
+]);
 // Whether a step is worded by us from beginning to end. A step that holds a name is not: a page can choose names.
-export const isOurs = what => FIXED.has(what.replace(DELAY, ''));
+export const isOurs = (what) => FIXED.has(what.replace(DELAY, ''));
 
 // Code outside any function, and functions without a name, are said to be that.
-const named = who => ({ ...who, fn: who.fn || (who.range ? '(no name)' : '(top level)') });
+const named = (who) => ({ ...who, fn: who.fn || (who.range ? '(no name)' : '(top level)') });
 // Of what ran in a hidden place only that it did is told, however long the way through it was.
 const step = { what: HIDDEN };
-const callers = (what, stack) => stack.map((who, i) => (who.isHidden ? step : { what: i ? 'called from' : what, who: named(who) }));
+const callers = (what, stack) =>
+  stack.map((who, i) => (who.isHidden ? step : { what: i ? 'called from' : what, who: named(who) }));
 const once = (chain) => chain.filter((c, i) => c.what !== HIDDEN || chain[i - 1]?.what !== HIDDEN);
 
 export class Causes {
@@ -126,7 +145,8 @@ export class Causes {
     }
     const steps = this.#say(c, before);
     // The first script of a worker, or the fetching of it when it is a module.
-    const first = c.type === TYPE.script ? c : before?.type === TYPE.script && c.name === 'ModuleTreeLinker' ? before : null;
+    const first =
+      c.type === TYPE.script ? c : before?.type === TYPE.script && c.name === 'ModuleTreeLinker' ? before : null;
     const starter = !c.cause && first?.script?.inWorker && this.#workers.of(first.at, first.script.url);
     if (!starter) return { steps, at: c.at, cause: c.cause };
     if (starter.isUnsure) return { steps: [...steps, UNSURE] };
@@ -138,12 +158,27 @@ export class Causes {
     if (c.isHidden || (c.type === TYPE.script && c.script?.isHidden)) return [step];
     if (c.type === TYPE.event) return [{ what: `the "${c.name}" event fired` }];
     if (c.type === TYPE.callback) return [{ what: `the browser called the page back (${c.name})` }];
-    if (c.type === TYPE.script) return [{ what: 'the script ran for the first time', who: { url: c.script?.url ?? '', line: 1, column: 1, fn: '(top level)' } }];
-    if (c.type === TYPE.several) return [{ gap: 'several answers came at once; which of them let this code go on is not known' }];
-    if (c.type === TYPE.answer) return [{ what: `${c.name || 'something the script waited for'} was answered` }, ...callers('had asked', c.stack)];
+    if (c.type === TYPE.script)
+      return [
+        {
+          what: 'the script ran for the first time',
+          who: { url: c.script?.url ?? '', line: 1, column: 1, fn: '(top level)' },
+        },
+      ];
+    if (c.type === TYPE.several)
+      return [{ gap: 'several answers came at once; which of them let this code go on is not known' }];
+    if (c.type === TYPE.answer)
+      return [
+        { what: `${c.name || 'something the script waited for'} was answered` },
+        ...callers('had asked', c.stack),
+      ];
     // Many events wait in a queue first. The event itself has already said its name.
     if (before?.type === TYPE.event && before.name === c.name) return callers('brought it about', c.stack);
     const [happened, asked] = TASKS[c.name] ?? [`the browser got to it (${c.name})`, 'asked for it'];
-    return [{ what: happened }, ...callers(c.delay === undefined ? asked : `${asked}, first for ${Math.round(c.delay)} ms`, c.stack), ...(c.name === 'PendingScript' && !c.stack.length ? [{ what: HTML }] : [])];
+    return [
+      { what: happened },
+      ...callers(c.delay === undefined ? asked : `${asked}, first for ${Math.round(c.delay)} ms`, c.stack),
+      ...(c.name === 'PendingScript' && !c.stack.length ? [{ what: HTML }] : []),
+    ];
   }
 }

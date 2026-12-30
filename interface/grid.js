@@ -14,7 +14,7 @@ const text = (column, row) => String((column.text ?? column.value)(row) ?? '');
 //            from: the least width of the view that has room for it, extra: only there when somebody switched it on }
 // Click a head to sort: first down for numbers and up for text, then the other way, then as it came.
 function sorted(rows, columns, sort) {
-  const column = columns.find(c => c.key === sort?.[0]);
+  const column = columns.find((c) => c.key === sort?.[0]);
   if (!column) return rows;
   const way = sort[1] ? -1 : 1;
   const compare = (a, b) => {
@@ -30,9 +30,25 @@ function turn([key, down] = [], column) {
   return down === first ? [key, !first] : undefined;
 }
 
-export const tsv = ({ columns, rows }) => [columns.map(c => c.title), ...rows.map(r => columns.map(c => text(c, r).replaceAll(/[\t\r\n]+/g, ' ')))].map(line => line.join('\t')).join('\n');
+export const tsv = ({ columns, rows }) =>
+  [columns.map((c) => c.title), ...rows.map((r) => columns.map((c) => text(c, r).replaceAll(/[\t\r\n]+/g, ' ')))]
+    .map((line) => line.join('\t'))
+    .join('\n');
 
-const NAMES = ['data-id', 'data-script', 'data-url', 'data-api', 'data-function', 'data-row', 'data-stack', 'data-query', 'data-code', 'data-run', 'data-kept', 'data-nav'];
+const NAMES = [
+  'data-id',
+  'data-script',
+  'data-url',
+  'data-api',
+  'data-function',
+  'data-row',
+  'data-stack',
+  'data-query',
+  'data-code',
+  'data-run',
+  'data-kept',
+  'data-nav',
+];
 const shorts = new Map(); // table and column -> its names
 let letterWidth = 0;
 function lettersIn(width) {
@@ -58,32 +74,58 @@ function cutter(room, table, columns) {
 
 // room: the width of the list, where it is not that of the view.
 // `fixed` rows have an order that is part of what they say, so nobody can sort them.
-export function grid(app, name, { columns, rows, attributes, most = Infinity, sort: first, fixed, empty = 'No rows', room = app.room }) {
+export function grid(
+  app,
+  name,
+  { columns, rows, attributes, most = Infinity, sort: first, fixed, empty = 'No rows', room = app.room },
+) {
   const sort = !fixed && name in app.state.sort ? app.state.sort[name] : first;
   const list = sorted(rows, columns, sort).slice(0, most);
   const shown = app.columns.shown(name, columns, app.room);
   const tracks = tracksOf(shown);
   // More columns than there is room for: the table scrolls sideways.
-  const least = app.columns.isChanged(name) || shown.some(c => c.isMade) ? leastWidth(shown) : 0;
+  const least = app.columns.isChanged(name) || shown.some((c) => c.isMade) ? leastWidth(shown) : 0;
   const cut = cutter(Math.max(room, least + BESIDE), name, shown);
   const line = (props, ...cells) => {
     const node = el('div', { role: 'row', ...props }, ...cells);
     node.style.gridTemplateColumns = tracks;
     return node;
   };
-  const menu = e => {
+  const menu = (e) => {
     e.preventDefault();
     columnMenu(app, name, columns, { x: e.clientX, y: e.clientY });
   };
-  const head = line({ class: 'head', oncontextmenu: menu }, ...shown.map((c, k) => el('button', {
-    type: 'button', role: 'columnheader', class: c.num && 'num', title: c.about ?? c.title, 'aria-sort': sort?.[0] === c.key ? (sort[1] ? 'descending' : 'ascending') : undefined,
-    onclick: !fixed && (() => app.set({ sort: { ...app.state.sort, [name]: turn(sort, c) } })),
-  }, c.head?.() ?? el('span', {}, c.title), grip(app, name, shown, k))));
+  const head = line(
+    { class: 'head', oncontextmenu: menu },
+    ...shown.map((c, k) =>
+      el(
+        'button',
+        {
+          type: 'button',
+          role: 'columnheader',
+          class: c.num && 'num',
+          title: c.about ?? c.title,
+          'aria-sort': sort?.[0] === c.key ? (sort[1] ? 'descending' : 'ascending') : undefined,
+          onclick: !fixed && (() => app.set({ sort: { ...app.state.sort, [name]: turn(sort, c) } })),
+        },
+        c.head?.() ?? el('span', {}, c.title),
+        grip(app, name, shown, k),
+      ),
+    ),
+  );
   const cell = (c, row) => {
     const words = text(c, row);
     const short = cut(c, row, words);
     const whole = c.apart?.(row) ?? words;
-    return el('span', { role: 'cell', class: [c.num && 'num', c.soft && 'soft', c.bad?.(row) && 'bad'].filter(Boolean).join(' ') || undefined, title: whole.length > 12 ? whole.slice(0, 2000) : undefined }, c.cell ? c.cell(row, short) : short.slice(0, 400).replace(/[\t\r\n]/g, ' '));
+    return el(
+      'span',
+      {
+        role: 'cell',
+        class: [c.num && 'num', c.soft && 'soft', c.bad?.(row) && 'bad'].filter(Boolean).join(' ') || undefined,
+        title: whole.length > 12 ? whole.slice(0, 2000) : undefined,
+      },
+      c.cell ? c.cell(row, short) : short.slice(0, 400).replace(/[\t\r\n]/g, ' '),
+    );
   };
   const box = el('div', { class: 'rows', 'data-own': true, 'data-grid': name });
   box.style.height = `${Math.max(1, list.length) * ROW}px`;
@@ -93,24 +135,65 @@ export function grid(app, name, { columns, rows, attributes, most = Infinity, so
     const above = scroller.getBoundingClientRect().top - live.getBoundingClientRect().top;
     const from = Math.max(0, Math.floor(above / ROW) - 6);
     const to = Math.min(list.length, from + Math.ceil(scroller.clientHeight / ROW) + 14);
-    const make = n => {
+    const make = (n) => {
       const row = list[n];
       const { chosen, ...more } = attributes?.(row) ?? {};
-      const node = line({ class: 'row', 'aria-selected': chosen ? 'true' : undefined, ...more }, ...shown.map(c => cell(c, row)));
+      const node = line(
+        { class: 'row', 'aria-selected': chosen ? 'true' : undefined, ...more },
+        ...shown.map((c) => cell(c, row)),
+      );
       node.style.top = `${n * ROW}px`;
       return node;
     };
     // Marks and what else changes about a row is no part of its name.
-    const nameOf = row => row.id ?? row.i?.id ?? (Object.entries(attributes?.(row) ?? {}).filter(([key, value]) => value !== undefined && NAMES.includes(key)).join() || undefined);
-    const textsOf = n => shown.map(c => text(c, list[n]));
-    if (list.length) fillRows(live, { list, count: list.length, from: Math.min(from, to), to, make, textsOf, partsOf: row => [...row.children], nameOf });
-    else fillRows(live, { list, count: 0, from: 0, to: 1, make: () => el('div', { class: 'none soft' }, none), textsOf: () => [none], partsOf: row => [row] });
+    const nameOf = (row) =>
+      row.id ??
+      row.i?.id ??
+      (Object.entries(attributes?.(row) ?? {})
+        .filter(([key, value]) => value !== undefined && NAMES.includes(key))
+        .join() ||
+        undefined);
+    const textsOf = (n) => shown.map((c) => text(c, list[n]));
+    if (list.length)
+      fillRows(live, {
+        list,
+        count: list.length,
+        from: Math.min(from, to),
+        to,
+        make,
+        textsOf,
+        partsOf: (row) => [...row.children],
+        nameOf,
+      });
+    else
+      fillRows(live, {
+        list,
+        count: 0,
+        from: 0,
+        to: 1,
+        make: () => el('div', { class: 'none soft' }, none),
+        textsOf: () => [none],
+        partsOf: (row) => [row],
+      });
   };
-  app.grids.set(name, { fill, columns: app.columns.wanted(name, columns), every: columns, rows: list, attributes, height: box.style.height });
+  app.grids.set(name, {
+    fill,
+    columns: app.columns.wanted(name, columns),
+    every: columns,
+    rows: list,
+    attributes,
+    height: box.style.height,
+  });
   const whole = el('div', { class: 'grid', role: 'table', 'data-key': `grid ${name}` }, head, box);
   if (least) whole.style.minWidth = `${least}px`;
   return whole;
 }
 
 // A share of the largest, behind the number it belongs to.
-export const barred = (kind, share, words) => el('span', { class: 'barred', 'data-kind': kind }, share > 0 && el('i', { width: `${share * 100}%` }), el('b', {}, words));
+export const barred = (kind, share, words) =>
+  el(
+    'span',
+    { class: 'barred', 'data-kind': kind },
+    share > 0 && el('i', { width: `${share * 100}%` }),
+    el('b', {}, words),
+  );

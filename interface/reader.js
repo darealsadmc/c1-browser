@@ -20,7 +20,7 @@ export class Reader {
   // One look: the state of the browser, what is new, and whether there is more to read at once.
   async step() {
     const state = await this.#ask(this.#question);
-    const now = state.parts.find(p => p.number >= this.#number);
+    const now = state.parts.find((p) => p.number >= this.#number);
     if (now && now.number !== this.#number) this.#turnTo(now.number);
     let items = [];
     if (now && now.size > this.#offset) {
@@ -28,11 +28,11 @@ export class Reader {
       this.#offset += bytes.length;
       this.read += bytes.length;
       items = this.session.feed(bytes);
-    } else if (state.parts.some(p => p.number > this.#number)) {
+    } else if (state.parts.some((p) => p.number > this.#number)) {
       this.#turnTo(this.#number + 1);
       return { state, items, more: true };
     }
-    this.behind = state.parts.filter(p => p.number >= this.#number).reduce((n, p) => n + p.size, 0) - this.#offset;
+    this.behind = state.parts.filter((p) => p.number >= this.#number).reduce((n, p) => n + p.size, 0) - this.#offset;
     return { state, items, more: this.behind > 0 };
   }
   #turnTo(number) {
@@ -43,7 +43,7 @@ export class Reader {
 
   // Goes on for ever. `tell` gets each step; `trouble` the message when one failed.
   async follow(tell, trouble, every = 400) {
-    const wait = ms => new Promise(r => setTimeout(r, ms));
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     for (;;) {
       let more = false;
       try {

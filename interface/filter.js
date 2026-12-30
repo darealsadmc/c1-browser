@@ -16,13 +16,40 @@ function functionsAt(i) {
   return (names.length ? names : ['']).map((name) => `${name} ${i.who.url ?? ''}`);
 }
 const FIELDS = {
-  op: i => opOf(i), kind: i => i.kind, api: i => (i.kind === 'take' ? reading(i) : ''), value: valueOf, args: i => i.args?.join(' ') ?? '', fn: functionNames, func: functionsAt,
-  script: i => i.who?.script ?? i.who?.url ?? '', src: i => i.who?.url ?? '', host: i => (i.kind === 'send' ? host(i.url) : i.domain ?? ''), url: i => i.url ?? '', path: i => (i.kind === 'send' ? URL.parse(i.url)?.pathname ?? '' : ''),
-  method: i => i.method ?? '', type: i => i.holds ?? i.type ?? '', cat: i => i.group ?? '', worker: i => i.worker ?? '', world: i => i.world ?? '', party: i => i.party ?? '', error: i => failure(i) ?? '', mark: i => i.marked ?? '',
+  op: (i) => opOf(i),
+  kind: (i) => i.kind,
+  api: (i) => (i.kind === 'take' ? reading(i) : ''),
+  value: valueOf,
+  args: (i) => i.args?.join(' ') ?? '',
+  fn: functionNames,
+  func: functionsAt,
+  script: (i) => i.who?.script ?? i.who?.url ?? '',
+  src: (i) => i.who?.url ?? '',
+  host: (i) => (i.kind === 'send' ? host(i.url) : (i.domain ?? '')),
+  url: (i) => i.url ?? '',
+  path: (i) => (i.kind === 'send' ? (URL.parse(i.url)?.pathname ?? '') : ''),
+  method: (i) => i.method ?? '',
+  type: (i) => i.holds ?? i.type ?? '',
+  cat: (i) => i.group ?? '',
+  worker: (i) => i.worker ?? '',
+  world: (i) => i.world ?? '',
+  party: (i) => i.party ?? '',
+  error: (i) => failure(i) ?? '',
+  mark: (i) => i.marked ?? '',
 };
-const NUMBERS = { status: i => i.status, up: i => i.sent, down: i => (i.received === undefined ? undefined : i.received + (i.missing ?? 0)), took: i => i.took, ms: i => i.ms, n: i => i.count ?? 1, pid: i => i.pid, id: i => i.id, t: (i, start) => i.at - start };
+const NUMBERS = {
+  status: (i) => i.status,
+  up: (i) => i.sent,
+  down: (i) => (i.received === undefined ? undefined : i.received + (i.missing ?? 0)),
+  took: (i) => i.took,
+  ms: (i) => i.ms,
+  n: (i) => i.count ?? 1,
+  pid: (i) => i.pid,
+  id: (i) => i.id,
+  t: (i, start) => i.at - start,
+};
 export const NAMES = [...Object.keys(FIELDS), ...Object.keys(NUMBERS)];
-export const isNumber = name => Object.hasOwn(NUMBERS, name);
+export const isNumber = (name) => Object.hasOwn(NUMBERS, name);
 
 const SIZE = { k: 1e3, m: 1e6, s: 1e3 };
 function numeric(of, text) {
@@ -30,7 +57,13 @@ function numeric(of, text) {
   const [, how = '=', digits, unit] = /^(>=|<=|>|<|=)?(\d+(?:\.\d+)?)(k|m|s)?$/i.exec(text) ?? [];
   if (digits === undefined) return undefined;
   const than = digits * (SIZE[unit?.toLowerCase()] ?? 1);
-  const fits = { '>': n => n > than, '<': n => n < than, '>=': n => n >= than, '<=': n => n <= than, '=': n => n === than }[how];
+  const fits = {
+    '>': (n) => n > than,
+    '<': (n) => n < than,
+    '>=': (n) => n >= than,
+    '<=': (n) => n <= than,
+    '=': (n) => n === than,
+  }[how];
   return (i, start) => fits(of(i, start) ?? NaN);
 }
 
@@ -54,7 +87,8 @@ function insideFits(text) {
   if (!field) return undefined;
   const name = sayField(field);
   const wanted = value && shownValue(value).toLowerCase();
-  const fits = (i) => i.inside?.[name] !== undefined && (wanted ?? i.inside[name].toLowerCase()) === i.inside[name].toLowerCase();
+  const fits = (i) =>
+    i.inside?.[name] !== undefined && (wanted ?? i.inside[name].toLowerCase()) === i.inside[name].toLowerCase();
   return { inside: name, fits };
 }
 
@@ -68,7 +102,7 @@ function understood(text, isQuoted) {
     const fits = numeric(NUMBERS[name], rest);
     return fits ? { fits } : { problem: `${name}: takes a number such as 200, 4xx or >10k` };
   }
-  if (name === 'mark' && rest === '*') return { fits: i => !!i.marked };
+  if (name === 'mark' && rest === '*') return { fits: (i) => !!i.marked };
   // A number names one script, anything else a part of its address.
   if (name === 'script' && /^\d+$/.test(rest)) return { fits: (i) => i.who?.script === Number(rest) };
   if (name === 'script') return { fits: has(FIELDS.src, rest.toLowerCase()) };

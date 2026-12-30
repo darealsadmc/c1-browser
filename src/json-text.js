@@ -223,7 +223,10 @@ export function findField(text, tokens, field) {
     for (const m of membersOf(text, tokens, value)) {
       const name = step(m.step);
       if (rest === name) return m;
-      const deeper = /^(\.|\[")/.test(rest.slice(name.length)) && rest.startsWith(name) && look(m.value, rest.slice(name.length).replace(/^\./, ''));
+      const deeper =
+        /^(\.|\[")/.test(rest.slice(name.length)) &&
+        rest.startsWith(name) &&
+        look(m.value, rest.slice(name.length).replace(/^\./, ''));
       if (deeper) return deeper;
     }
     return undefined;

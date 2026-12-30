@@ -9,16 +9,21 @@ export function el(tag, props = {}, ...children) {
   const node = document.createElement(tag);
   for (const [name, value] of Object.entries(props)) {
     if (value === undefined || value === null || value === false) continue;
-    if (name.startsWith('on')) node[name] = value; // A property, so that morph.js can hand it on
+    if (name.startsWith('on'))
+      node[name] = value; // A property, so that morph.js can hand it on
     else if (name === 'width') node.style.width = value;
     else if (name === 'left') node.style.marginLeft = value;
     else node.setAttribute(name, value === true ? '' : value);
   }
-  node.append(...children.filter(c => c !== undefined && c !== null && c !== false).map(c => (c instanceof Node ? c : String(c))));
+  node.append(
+    ...children
+      .filter((c) => c !== undefined && c !== null && c !== false)
+      .map((c) => (c instanceof Node ? c : String(c))),
+  );
   return node;
 }
 
-export const clock = ms => {
+export const clock = (ms) => {
   const d = new Date(ms);
   return `${d.toLocaleTimeString([], { hour12: false })}.${String(d.getMilliseconds()).padStart(3, '0')}`;
 };

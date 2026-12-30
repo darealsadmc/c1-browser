@@ -60,9 +60,14 @@ export function stepVerbs(store, { str, int, flag, alone, open, held, sessionOf,
     return stepper;
   };
   const shown = (pause) => {
-    if (!pause) return { note: 'It is still running and has not come to a stop. step with wait gives it more time, end_replay closes it' };
+    if (!pause)
+      return {
+        note: 'It is still running and has not come to a stop. step with wait gives it more time, end_replay closes it',
+      };
     const { place, before, vars, stack } = pause;
-    const answer = runsOf(tapes[place.tape - 1], place.api)?.find((r) => place.call >= r.first && place.call < r.first + r.count);
+    const answer = runsOf(tapes[place.tape - 1], place.api)?.find(
+      (r) => place.call >= r.first && place.call < r.first + r.count,
+    );
     return {
       ...told(place),
       ...(answer && { value: fromPage('value', { value: short(showAnswer(answer)) }) }),
@@ -70,7 +75,9 @@ export function stepVerbs(store, { str, int, flag, alone, open, held, sessionOf,
       stack: stack.map(spot),
       variables: fromPage('value', {
         functions: vars.map((f, number) => ({
-          number, name: f.fn, variables: f.vars.map(([scope, name, value, opens]) => ({ name, scope, value, ...(opens && { opens }) })),
+          number,
+          name: f.fn,
+          variables: f.vars.map(([scope, name, value, opens]) => ({ name, scope, value, ...(opens && { opens }) })),
         })),
       }),
       note: 'It stands still right after this call, before the page uses the answer',
@@ -91,7 +98,9 @@ export function stepVerbs(store, { str, int, flag, alone, open, held, sessionOf,
         limit: int('Maximum rows, default 50', 1, 1000),
       },
       run({ id, api, page: only, after = 0, limit = 50 }) {
-        const all = tapesOf(store, id).map((tape, i) => ({ tape, page: i + 1 })).filter((p) => !only || p.page === only);
+        const all = tapesOf(store, id)
+          .map((tape, i) => ({ tape, page: i + 1 }))
+          .filter((p) => !only || p.page === only);
         const pages = all.filter(({ tape }) => held.mayTell(tape.place));
         const left = leftOut(all.length - pages.length);
         if (left.left_out && all.some(({ tape }) => !tape.place)) {
@@ -100,21 +109,45 @@ export function stepVerbs(store, { str, int, flag, alone, open, held, sessionOf,
         if (!api) {
           return {
             pages: pages.map(({ tape, page: n }) => {
-              const asked = [...tape.apis].map(([name, runs]) => ({ api: spokenName(name), calls: runs.reduce((sum, r) => sum + r.count, 0) }));
-              return { page: n, worker: tape.worker, url: tape.url, total: asked.length, apis: asked.sort((a, b) => b.calls - a.calls).slice(0, limit) };
+              const asked = [...tape.apis].map(([name, runs]) => ({
+                api: spokenName(name),
+                calls: runs.reduce((sum, r) => sum + r.count, 0),
+              }));
+              return {
+                page: n,
+                worker: tape.worker,
+                url: tape.url,
+                total: asked.length,
+                apis: asked.sort((a, b) => b.calls - a.calls).slice(0, limit),
+              };
             }),
             ...left,
           };
         }
-        const rows = pages.flatMap(({ tape, page: n }) => (runsOf(tape, api) ?? []).toSorted((a, b) => a.first - b.first).map((r) => ({
-          page: n, call: r.first + 1, times: r.count, data: fromPage('value', { value: short(showAnswer(r)) }), ...(r.place && { line: r.place.line, column: r.place.column }),
-        })));
+        const rows = pages.flatMap(({ tape, page: n }) =>
+          (runsOf(tape, api) ?? [])
+            .toSorted((a, b) => a.first - b.first)
+            .map((r) => ({
+              page: n,
+              call: r.first + 1,
+              times: r.count,
+              data: fromPage('value', { value: short(showAnswer(r)) }),
+              ...(r.place && { line: r.place.line, column: r.place.column }),
+            })),
+        );
         if (!rows.length) {
-          const where = left.left_out ? `What may be told of the recording never asked ${api}. Pages left out: ${left.left_out}, ${left.left_out_are}` : `The recording never asked ${api}`;
+          const where = left.left_out
+            ? `What may be told of the recording never asked ${api}. Pages left out: ${left.left_out}, ${left.left_out_are}`
+            : `The recording never asked ${api}`;
           throw new Error(`${where}; calls without api lists what it did ask`);
         }
         const end = after + limit; // Each page counts its calls from 1, so the number of a call is no place in this list
-        return { total: rows.length, calls: rows.slice(after, end), ...left, ...(rows.length > end && { more: `after: ${end}` }) };
+        return {
+          total: rows.length,
+          calls: rows.slice(after, end),
+          ...left,
+          ...(rows.length > end && { more: `after: ${end}` }),
+        };
       },
     },
     go_to_call: {
@@ -131,23 +164,27 @@ export function stepVerbs(store, { str, int, flag, alone, open, held, sessionOf,
         show: flag('In a window, for a person to follow'),
         seconds,
       },
-      run: ({ id, recording, event, api, call, page: n, show, seconds: s }) => alone(async () => {
-        if ((event === undefined) === (api === undefined)) throw new Error('Give either event, or api and call');
-        if (recording === undefined && event === undefined && id === undefined) throw new Error('Give id or recording');
-        await end();
-        try {
-          const source = sourceOf({ id, recording, event });
-          tapes = tapesOf(source.from, source.id);
-          whole = source.place ?? held.placesOf(source.id);
-          if (event !== undefined && !source.mark) throw new Error(`Event ${event} is not a reading of an API`);
-          const place = source.mark ? placeOfMark(source.from, source.id, tapes, source.mark) : placeIn(tapes, { page: n, api, call });
-          stepper = new Stepper((o) => run(source.from, source.id, o));
-          return shown(await current().go(place, { seconds: s, visible: !!show }));
-        } catch (e) {
+      run: ({ id, recording, event, api, call, page: n, show, seconds: s }) =>
+        alone(async () => {
+          if ((event === undefined) === (api === undefined)) throw new Error('Give either event, or api and call');
+          if (recording === undefined && event === undefined && id === undefined)
+            throw new Error('Give id or recording');
           await end();
-          throw e;
-        }
-      }),
+          try {
+            const source = sourceOf({ id, recording, event });
+            tapes = tapesOf(source.from, source.id);
+            whole = source.place ?? held.placesOf(source.id);
+            if (event !== undefined && !source.mark) throw new Error(`Event ${event} is not a reading of an API`);
+            const place = source.mark
+              ? placeOfMark(source.from, source.id, tapes, source.mark)
+              : placeIn(tapes, { page: n, api, call });
+            stepper = new Stepper((o) => run(source.from, source.id, o));
+            return shown(await current().go(place, { seconds: s, visible: !!show }));
+          } catch (e) {
+            await end();
+            throw e;
+          }
+        }),
     },
     step: {
       about:
@@ -155,27 +192,38 @@ export function stepVerbs(store, { str, int, flag, alone, open, held, sessionOf,
       args: ['how'],
       need: ['how'],
       props: { how: { type: 'string', enum: ['next', 'back', 'on', 'wait'], description: 'Which way' }, seconds },
-      run: ({ how, seconds: s }) => alone(async () => {
-        const it = current();
-        return shown(await (how === 'back' ? it.back({ seconds: s }) : it[how](s)));
-      }),
+      run: ({ how, seconds: s }) =>
+        alone(async () => {
+          const it = current();
+          return shown(await (how === 'back' ? it.back({ seconds: s }) : it[how](s)));
+        }),
     },
     open_variable: {
-      about: 'What is in a variable where the replay stands: its properties, or the bytes of a buffer. Runs no code of the page.',
+      about:
+        'What is in a variable where the replay stands: its properties, or the bytes of a buffer. Runs no code of the page.',
       args: ['path', 'function'],
       need: ['path'],
       props: {
-        path: { type: 'array', items: { type: 'string' }, description: 'The variable, then names of properties inwards, such as ["state", "keys", "0"]' },
+        path: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'The variable, then names of properties inwards, such as ["state", "keys", "0"]',
+        },
         function: int('Number of the function from go_to_call or step; default 0, the innermost', 0),
       },
       run: async ({ path, function: fn = 0 }) => {
         const { kind, text, properties = [], more, hex } = await current().look(fn, path);
         const list = properties.map(([name, value, opens]) => ({ name, value, ...(opens && { opens }) }));
-        return { data: fromPage('value', { type: kind, value: text, properties: list, ...(hex && { hex }) }), ...(more > 0 && { left: more }) };
+        return {
+          data: fromPage('value', { type: kind, value: text, properties: list, ...(hex && { hex }) }),
+          ...(more > 0 && { left: more }),
+        };
       },
     },
     end_replay: {
-      about: 'Close the replay that go_to_call opened.', args: [], props: {},
+      about: 'Close the replay that go_to_call opened.',
+      args: [],
+      props: {},
       run: async () => {
         await end();
         return { note: 'Closed' };
