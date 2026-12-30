@@ -21,12 +21,18 @@ const FORMS = {
   'an entry of a joined list': 'const a = [4, h]; const b = [1].concat(a); h = h * 3 + b[2] | 0;',
   'a list that is written far behind its end': 'const a = [4, 5]; a[4] = h; h = h * 3 + [1].concat(a).length | 0;',
   'a text out of a list': "const a = [4, h]; h = h * 3 + a.join('').length | 0;",
+  'a call between two writes, whose result another call gets':
+    'const a = [4, h]; const n = a.indexOf(h); a[1] = 9; h = h * 3 + [n].concat(a).length + a[1] | 0;',
+  'two calls between two writes':
+    "const a = [4, h]; const n = a.indexOf(h), t = a.join('').length; a[1] = 9; h = h * 3 + n * 5 + t + a[1] | 0;",
+  'three writes with a call behind each':
+    'const a = [4, h]; let n = a.indexOf(4); a[0] = 9; n += a.indexOf(4) * 3; a[0] = 4; h = h * 3 + n + a.indexOf(4) | 0;',
+  'one write behind the call': 'const a = [4, h]; const n = a.indexOf(4); a[2] = 9; h = h * 3 + n + a.length | 0;',
   'the list is written once more behind the call':
     'const a = [4, h]; const n = a.indexOf(h); a[1] = 9; h = h * 3 + n + a[1] | 0;',
 };
-const OPEN = new Set(['the list is written once more behind the call']); // #462
 for (const [name, does] of Object.entries(FORMS))
-  test(`what the VM gives comes behind the call: ${name}`, { skip, todo: OPEN.has(name) }, async () => {
+  test(`what the VM gives comes behind the call: ${name}`, { skip }, async () => {
     const make = script(does);
     const choice = await chooseVm((await traceOf(make(6)))[0], resultOf);
     const { state, why } = readingOf(choice);
