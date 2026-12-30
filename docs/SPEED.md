@@ -151,6 +151,20 @@ What each of them costs is not measured yet.
 
 After that: places in the trace where a reader can begin (all registers, every few million steps), so that several read at once.
 
+## The reader in Rust
+
+`core/` against the generated code of `src/step-check.js`, each run in a process of its own, three runs each, other work beside them. Time
+is that of reading alone, memory is the most that the process had; JavaScript has the recording in it, Rust the steps and the bytecodes.
+
+| | Steps | JavaScript | Rust |
+|---|---|---|---|
+| confuser-vm-light/weigh | 0.21 million | 80 to 81 ms, 80 to 81 MB | 3.7 ms, 4.5 MB |
+| a program of javascript-obfuscator | 1.51 million | 118 to 125 ms, 80 to 84 MB | 30 to 35 ms, 12 to 13 MB |
+| virtualizer+confuser/fnv | 9.72 million | 498 to 627 ms, 147 to 148 MB | 175 to 210 ms, 43 MB |
+
+The small one is mostly V8 getting its generated code ready. On the long trace Rust is about 2.7 times as fast, by the middle one of the three. Not in these numbers: writing the
+bytecodes and the steps into files for it, which a build for Node or WASM does not need.
+
 ## What a lift by ways would save
 
 `src/lift-by-ways.js` against the lift of today, both with the search for decoders, in seconds of computing, three runs each in a process
