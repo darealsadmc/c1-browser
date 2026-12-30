@@ -10,6 +10,7 @@
 // ['given', what] came from outside  ['call', name, this, ...]  ['invoke', function, this, ...]
 // ['here', n], ['at', n] the same as pc and op, but counted from where a loop inside the handler is now
 // ['list', ...] a new one of these  ['copy', object]  ['rest', object, ...names]  ['regexp', source, flags]
+// ['iterator', object] what goes through it, such as `for (const one of object)` asks for
 // ['spread', list] what is in one, there or as the last argument of a call
 // ['threw'] whether an error was caught, or [operator, ...].
 import { BeforeRun } from './before-run.js';
@@ -538,9 +539,10 @@ class Stretch {
   unnamed = new Set(); // Objects that it wrote to under a name that nobody knows, see putUnnamed()
   known = new Map(); // What functions gave whose result depends on nothing else, by their formula
   reads = new Map(); // What was in the places that were read
-  constructor(at, here) {
+  constructor(at, here, sameAs = new Map()) {
     this.at = at; // 'start', or the beginning of a loop inside the handler
     this.here = here; // The program counter when this began, for loops
+    this.sameAs = sameAs; // Register -> the variable of the interpreter whose object it holds, see steadyOf()
   }
 }
 
@@ -738,6 +740,9 @@ class EachStep {
     this.#most = Math.max(this.#most, step);
     const known = this.#counts.get(place) ?? { n: 0, last: -1 };
     if (known.last !== step) this.#counts.set(place, { n: known.n + 1, last: step });
+  }
+  wasWritten(place) {
+    return this.#counts.has(place);
   }
   has(place) {
     return this.#counts.get(place)?.n >= this.#most * ALWAYS - 1; // The last one can end before it
@@ -968,8 +973,11 @@ function cut(records, dispatch, about, most) {
         return v instanceof Ref ? thing(v) : v === OTHER ? ['given', 'other'] : num(v);
       case 'given':
         return v instanceof Ref && !node.isMade ? thing(v) : ['given', node.what];
-      case 'reg':
-        return variable(registerName(node.code, node.name), v);
+      case 'reg': {
+        const name = registerName(node.code, node.name);
+        const steady = stretch?.sameAs.get(name);
+        return variable(steady && steady.v === v ? placeName(steady, names) : name, v);
+      }
       case 'cell': {
         const [object, key] = node.args;
         if (isScope(object.v)) {
@@ -1425,6 +1433,7 @@ function cut(records, dispatch, about, most) {
     hasFormulas = first || step.n < formulas;
     total++;
     stretch = new Stretch('start');
+    sameAs.clear();
     if (moving) stand(positionOf(key, moving));
     opcodeNode = value;
     if (first) rewritten.begins(run.program, key.v);
@@ -1925,6 +1934,14 @@ function cut(records, dispatch, about, most) {
     if (first) unproven.counts(node, place(f, i), variableOf(node));
     if (flows) flows.counts.asks(place(f, i), [node]);
   };
+  // `s.push(add(...s.pop(), 1))`: V8 keeps `s` in a register of its own while the loop over the list runs. As long as
+  // no instruction writes the variable, that is one more name for the same object.
+  const sameAs = new Map();
+  const steadyOf = (node) => {
+    if (first || !(node.v instanceof Ref) || isCode(node.v)) return null;
+    const place = variableOf(node);
+    return place && !eachStep.wasWritten(place) ? node : null;
+  };
   shadowEyes.put = (f, name, node) => {
     if (first) unproven.put(f, name, node);
     if (first) incoming.put(f, name, node);
@@ -1939,6 +1956,9 @@ function cut(records, dispatch, about, most) {
     if (counters.length) counted(registerName(f.code.number, name), node);
     if (!stretch || node.v === OTHER || f.outside) return;
     if (first && isCode(node.v)) chooses({ op: 'reg', code: f.code.number, name }, node);
+    const steady = steadyOf(node);
+    if (steady) sameAs.set(registerName(f.code.number, name), steady);
+    else sameAs.delete(registerName(f.code.number, name));
     stretch.writes.set(registerName(f.code.number, name), { node, v: node.v, since: stretch.calls.length });
   };
   // What an instruction makes with a constructor is a new object each time, and so is a function that nobody called. If
@@ -1987,7 +2007,7 @@ function cut(records, dispatch, about, most) {
     if (step) {
       const at = head + calledFrom(f);
       close(null, at);
-      stretch = new Stretch(at, counter);
+      stretch = new Stretch(at, counter, new Map(sameAs));
     }
     shadow.cut(new KeptNode(opcodeNode)); // Which instruction this is does not change while it runs.
   };

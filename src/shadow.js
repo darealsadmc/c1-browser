@@ -242,7 +242,11 @@ const QUESTIONS = {
   Undefined: (a) => is('===', a, undefined),
   NotUndefined: (a) => is('===', a, undefined),
   UndefinedOrNull: (a) => is('==', a, null),
-  JSReceiver: (a) => ({ op: 'isObject', args: [a], v: a.v instanceof Ref }),
+  // V8 checks what next() gave. The browser's own iterators always give an object, so that is no question there.
+  JSReceiver: (a) =>
+    a.op === 'call' && a.name === 'next' && a.callee.v?.what === 'native'
+      ? constant(true)
+      : { op: 'isObject', args: [a], v: a.v instanceof Ref },
 };
 const is = (op, a, v) => ({ op, args: [a, constant(v)], v: a.v === v || (op === '==' && a.v === undefined) });
 
@@ -1524,16 +1528,27 @@ export class Shadow {
     return true;
   }
   // What the language has a sign for and no function: `[...from]`, `{ ...from }`, `{ a: 1, ...from }`,
-  // `const { a, ...rest } = from`, and calls with `...from` in front of other arguments. Gives whether it was one of
-  // these.
+  // `const { a, ...rest } = from`, calls with `...from` in front of other arguments, and the iterator of `from`. Gives
+  // whether it was one of these.
   #spreads(f, { name, operands: o }) {
     const given = () => row(o[1], o[2]).map((r) => this.#get(f, r));
     if (name === 'CallJSRuntime') return this.#reflect(f, given());
     if (name === 'CloneObject') return this.#makes(f, 'copy', [this.#get(f, o[0])]);
+    if (name === 'GetIterator') return this.#iterates(f, this.#get(f, o[0]));
     if (name === 'InvokeIntrinsic') return this.#copies(f, INTRINSICS[o[0]], given());
     if (name !== 'CreateArrayFromIterable') return false;
     const from = f.acc;
     f.pending = (v) => this.#listOf(f, v, [spread(from)], this.entriesOf(from));
+    return true;
+  }
+  // `for (const one of from)`, `const [a, b] = from` and `f(a, ...from, b)` ask for the iterator and then call its
+  // next() like any other code. A function of the script that makes it was followed itself.
+  #iterates(f, from) {
+    f.pending = (v) => {
+      if (f.returned && isSame(f.returned.v, v)) return f.returned;
+      this.#eyes.takes?.([from]);
+      return this.#made(f, { name: 'fresh', kind: 'iterator', args: [from] }, v);
+    };
     return true;
   }
   // A new list `[...args]`. What lies in it is known as a value: whoever reads it, or is called with it, takes it out
@@ -1541,15 +1556,27 @@ export class Shadow {
   #listOf(f, v, args, entries) {
     const node = this.#made(f, { name: 'fresh', kind: args.length ? 'list' : 'array', args }, v);
     if (args.some((one) => one.op === 'spread' && !isFirm(one))) this.#worked.add(v.id);
-    entries.forEach((held, n) => held && this.#cells.set(`${v.id}.${n}`, { v: held.v, epoch: -1, at: this.steps }));
+    this.#holds(v, entries);
     return node;
+  }
+  #holds({ id }, entries) {
+    entries.forEach((held, n) => held && this.#cells.set(`${id}.${n}`, { v: held.v, epoch: -1, at: this.steps }));
   }
   // `(a, ...rest) => rest` is a list of what the caller passed. Null if nobody saw all of that.
   #rest(f, v) {
     const { formals, passed } = f;
     const { list, at } = passed;
-    if (list && at < formals) return null; // The parameters took a part of the list
     const nodes = passed.slice(formals);
+    if (list && at < formals) {
+      // The parameters took the first ones of the list.
+      if (list.v?.what !== 'Array' || nodes.length !== this.lengthOf(v)) return null;
+      this.#eyes.takes?.([list]);
+      const args = [list, constant(formals - at)];
+      const node = this.#made(f, { name: 'slice', callee: SLICE, args }, v);
+      this.#worked.add(v.id);
+      this.#holds(v, nodes);
+      return node;
+    }
     if (Array.from(nodes).includes(undefined) && !list) return null;
     if (nodes.length !== this.lengthOf(v)) return null;
     return this.#listOf(f, v, list ? [...passed.slice(formals, at), spread(list)] : nodes, nodes);
@@ -2048,6 +2075,7 @@ const slotsOf = (list, end) =>
 const isFirm = (node) => isFixed(node) && (!(node?.v instanceof Ref) || isCode(node.v));
 export const TYPES = ['number', 'string', 'symbol', 'boolean', 'bigint', 'undefined', 'function', 'object']; // V8's TestTypeOfFlags
 const ASSIGN = constant(new Ref('assign', 'native', 'assign'));
+const SLICE = constant(new Ref('slice', 'native', 'slice'));
 const spread = (list) => ({ op: 'spread', args: [list], v: OTHER });
 const spreadLast = (args) => [...args.slice(0, -1), spread(args.at(-1))];
 const GLOBAL = constant(new Ref('global', 'scope', 'global'));

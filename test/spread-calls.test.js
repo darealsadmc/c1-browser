@@ -36,8 +36,6 @@ const FORMS = {
     'function Pair(a, b) { this.sum = a * 3 + b | 0; }',
   ],
 };
-// V8 takes a list that has something in front of it apart with a loop, which is not read as one step yet. #434
-const LOOPS = new Set(['arguments on both sides of the list', 'two lists']);
 
 for (const [name, [body, before]] of Object.entries(FORMS))
-  test(`what is in a list is given: ${name}`, { skip, todo: LOOPS.has(name) }, () => answersOthers(body, before));
+  test(`what is in a list is given: ${name}`, { skip }, () => answersOthers(body, before));

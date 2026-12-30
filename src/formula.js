@@ -135,6 +135,7 @@ export function evaluate(f, at) {
     case 'copy':
     case 'rest':
     case 'regexp':
+    case 'iterator':
     case 'spread':
     case 'global':
     case 'guest':
@@ -280,6 +281,8 @@ export function text(f, names = {}, outer = 0) {
       return restText(f.slice(1).map((a) => t(a)));
     case 'regexp':
       return `/${f[1][1]}/${f[2][1]}`;
+    case 'iterator':
+      return `${t(f[1], 20)}[Symbol.iterator]()`;
     case 'here':
       return f[1] ? `here+${f[1]}` : 'here';
     case 'at':
@@ -338,6 +341,8 @@ export function text(f, names = {}, outer = 0) {
       return wrap(`typeof ${t(f[1], 15)}`, 14);
     case 'f32':
       return `Math.fround(${t(f[1])})`;
+    case 'isObject': // An arrow, so that what is asked about runs once
+      return `((v) => Object(v) === v)(${t(f[1])})`;
     case 'clamped':
       return `Uint8ClampedArray.of(${t(f[1])})[0]`;
     case 'imul':

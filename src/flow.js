@@ -90,8 +90,9 @@ export class Places {
     if (same(g[2], num('length'))) return !isWord(to[2]);
     return same(to[2], num('length')) && !isWord(g[2]) && !(f && isLonger({ to, f }));
   }
-  // Whether `g` is a call that looks into the list that is written to.
+  // Whether `g` is a call that looks into the list that is written to. next() looks into one that it does not name.
   isInside(to, g) {
+    if (to[0] === 'cell' && g[0] === 'call' && g[1] === 'next') return !this.isOwn(to);
     return to[0] === 'cell' && wholeOf(g).some((list) => this.isOneList(to[1], list));
   }
   mentions(f, to) {
