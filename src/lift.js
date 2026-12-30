@@ -22,6 +22,7 @@ import { lateCode, WINDOW } from './late-code.js';
 import { withLimit } from './limit.js';
 import { CopiedLists } from './copied-lists.js';
 import { changerOf, movedBy } from './moved-handlers.js';
+import { KeptFormulas, KeptNode, stepsOfPosition } from './kept-formulas.js';
 import { noteBook } from './node-notes.js';
 import { giveOneName, nameOutputs } from './one-name.js';
 import { joinCopies, workOf } from './same-code.js';
@@ -690,7 +691,6 @@ function cut(records, dispatch, about, most) {
   let counter; // The address that the program counter stands for now
   let keyed = null; // What the address of this instruction was counted from
   let written = null; // What the program counter got last
-  const elsewhere = noteBook(); // What was put into a place of the program, such as a register or stack -> when
   let upcoming; // The same for a run that has not begun yet
   let total = 0; // Steps so far
   let hasFormulas = true; // This one, or it is the first pass, which has to look at what formulas would hold
@@ -736,8 +736,7 @@ function cut(records, dispatch, about, most) {
   const pieces = new Map(); // Where pieces of a program come from -> the program
   // Asked for every part of every formula, and a node never changes, so each is worked out once.
   const units = noteBook();
-  // Twice the number of the instruction that a node was asked for, and one more if it is a part of it
-  const belongs = noteBook();
+  const nameOf = (node) => placeName(node, names);
   const unitAt = (node) => {
     const known = units.get(node);
     if (known) return known;
@@ -745,11 +744,12 @@ function cut(records, dispatch, about, most) {
     units.set(node, unit);
     return unit;
   };
+  const kept = new KeptFormulas({ nameOf, unitAt, rewritten });
   const between = new WeakMap(); // Run -> the functions from where the VM was left up to the loop of this run
   const waiting = []; // Runs that stand still because one of their instructions started the interpreter again
   const held = new Map(); // Place in a list -> the last number in it, for runs whose position moves in a list
   const putElsewhere = (node) => {
-    if (!first && elsewhere.get(node) === undefined) elsewhere.set(node, total);
+    if (!first) kept.wasPut(node, total);
   };
   const puts = (place, node) => {
     if (first && step) eachStep.wrote(place, total);
@@ -926,14 +926,7 @@ function cut(records, dispatch, about, most) {
   };
   // How many places of the program a value moves when the program counter makes one step. 0 for all that was not
   // counted from it.
-  const stepsIn = (node, { pc, by: whole } = run ?? {}, origin = keyed) => {
-    if (!isNumber(node.v) || pc === undefined) return 0;
-    const { node: from, by } = countedFrom(node);
-    // The same as what this instruction was read by: `p` came out of an operand, or off a stack, and was copied.
-    if (from === origin?.node && from.op !== 'const')
-      return by === origin.by ? whole : by * whole === origin.by ? 1 : 0;
-    return pc === placeName(from, names) ? by : 0;
-  };
+  const stepsIn = (node) => stepsOfPosition(node, run ?? {}, keyed, nameOf);
   const relative = (node) => stepsIn(node) === run.by;
 
   // ---- Cutting ----------------------------------------------------------------------------------------------------
@@ -1191,7 +1184,7 @@ function cut(records, dispatch, about, most) {
         fetches: 0,
         counters: [],
       };
-      const isThere = madeThere((node) => stepsIn(node) > 0);
+      const isThere = kept.ofProgram(run, keyed);
       // What a function of the program was called with can be something else in the next call.
       const ahead = parent || isLater || rewritten.has(run.program) ? [] : [...outside];
       run.asRead = new Set(ahead.filter(([, node]) => isThere(node)).map(([name]) => name));
@@ -1218,24 +1211,11 @@ function cut(records, dispatch, about, most) {
     stretch = new Stretch('start');
     if (moving) stand(positionOf(key, moving));
     opcodeNode = value;
-    // The numbers of this instruction stay known as what they are; everything else is now what was there before.
-    // Each is asked only once: a value that is used twice in each of many calculations would be asked without an end.
-    const yes = 2 * total + 1;
-    const own = (node) => {
-      if (node === value || node === read) return true;
-      if (!node.args.length) return false;
-      const known = belongs.get(node);
-      if (known === yes || known === yes - 1) return known === yes;
-      const isOwn = node.args.some(own) && node.args.every((a) => a.op === 'const' || own(a));
-      belongs.set(node, isOwn ? yes : yes - 1);
-      return isOwn;
-    };
     if (first) rewritten.begins(run.program, key.v);
     const isKnown = !first && !dispatch.position && !moving && !rewritten.has(run.program);
     keyed = isKnown ? countedFrom(key) : null;
-    const isAhead = isKnown ? aheadOf(keyed, key, [read, value]) : () => false;
-    // Read once more at its own place, an entry of the program is found by the position of now.
-    shadow.cut((node, cell) => own(node) || ((!cell || node.cell !== cell) && isAhead(node)));
+    // The numbers of this instruction stay known as what they are; everything else is now what was there before.
+    shadow.cut(kept.ofInstruction({ value, read, key, run, origin: keyed, position: written, now: total }));
   };
   // Something was done while no instruction ran. What the loop does before its first one is a part of it.
   const wasBusy = () => {
@@ -1468,53 +1448,6 @@ function cut(records, dispatch, about, most) {
     nodes.forEach(asksFor);
     return true;
   };
-  // Tells which values were made of nothing but the program, at places counted from the position: operands that an
-  // interpreter reads ahead, and copies of the position. `isCounted` says which addresses count. What was written
-  // over during the run is none.
-  const madeThere = (isCounted, others = []) => {
-    const { program, asWritten } = run; // Asked later as well, when another run may be on
-    const known = new Map(others.map((node) => [node, false]));
-    const isIt = (node) => {
-      if (node.op === 'const' || isCounted(node)) return true;
-      if (!known.has(node)) known.set(node, isMade(node));
-      return known.get(node);
-    };
-    const isMade = (node) => {
-      const [object, key] = node.args;
-      if (node.op === 'cell' && !isScope(object.v))
-        return unitAt(node).program === program && isIt(key) && !rewritten.wasPut(program, key.v);
-      // An alphabet stands in the code.
-      if (node.op === 'cell') return typeof node.v === 'string' && asWritten.has(placeName(node, names));
-      // What `Number.parseInt` is taken from says nothing.
-      const isFree = (a, n) => n === 0 && node.op === 'call' && node.pure && a.v instanceof Ref;
-      return node.args.length > 0 && node.args.every((a, n) => isFree(a, n) || isIt(a));
-    };
-    const readsIt = (node) =>
-      isCounted(node) || (node.op === 'cell' && !isScope(node.args[0].v)) || node.args.some(readsIt);
-    return (node) => isIt(node) && readsIt(node);
-  };
-  // The same for an instruction whose number was read at `key`: the position can have moved on since.
-  // `others`: how its number was read. A key that rolls on from there is no operand.
-  const aheadOf = (origin, address, others) => {
-    const [mine, position, now] = [run, written, total];
-    // The position that this instruction was read with, and its address without what stands before the program.
-    let [own, least] = [undefined, address.v];
-    for (let node = address; node && node !== origin.node; [node] = node.args.filter((a) => a.op !== 'const')) {
-      const by = stepsIn(node, mine, origin);
-      if (by === 1) own ??= node.v;
-      else if (by === mine.by) least = Math.min(least, node.v);
-    }
-    own ??= origin.node.v;
-    if (mine.by === 1) least = own;
-    // An operand of the instruction before this one says nothing about this one: another way can lead here.
-    const isAhead = madeThere((node) => {
-      const by = stepsIn(node, mine, origin);
-      if (!by || (by !== 1 && by !== mine.by) || countedFrom(node).node !== origin.node) return false;
-      return node.v >= (by === mine.by ? least : own);
-    }, others);
-    // The position itself begins anew with each instruction, or its formula would grow with every step.
-    return (node) => node !== position && !(elsewhere.get(node) < now) && isAhead(node);
-  };
   const placeIn = (node) => (node.op === 'cell' ? node.args[1] : undefined);
   const asksFor = (node) => {
     if (!node) return;
@@ -1703,7 +1636,7 @@ function cut(records, dispatch, about, most) {
       close(null, at);
       stretch = new Stretch(at, counter);
     }
-    shadow.cut((node) => node === opcodeNode); // Which instruction this is does not change while it runs.
+    shadow.cut(new KeptNode(opcodeNode)); // Which instruction this is does not change while it runs.
   };
   // The outermost function is over: this is what the script gave, or a function that the browser called.
   const endWith = ({ last, acc }) => {
