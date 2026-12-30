@@ -1543,7 +1543,11 @@ export class Shadow {
     f.failed = () => called(OTHER);
     f.pending = (v) => {
       if (f.returned && isSame(f.returned.v, v)) return f.returned;
-      if (isSpread) return called(v); // How many arguments these are is another number the next time
+      if (isSpread) {
+        // How many arguments these are is another number the next time, so that none is followed by itself.
+        if (native && this.#patterns.size) this.#loseIndex([receiver, ...args, ...this.entriesOf(args.at(-1))]);
+        return called(v);
+      }
       const list =
         !lookedUp && receiver.v instanceof Ref && this.#lengths.has(receiver.v.id) ? receiver.v.id : undefined;
       if (native && list !== undefined && name === 'push') return this.#push(receiver, args, v);

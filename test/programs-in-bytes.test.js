@@ -114,11 +114,17 @@ const onBytes = (x) => `(function (x) {
   }
 })(${x})`;
 // A search whose answer nobody uses still moves lastIndex.
-test('a search in between is not left out in silence', { skip }, async () => {
-  const setup = `const T = '${hex.join(' ')} ', E = /([0-9a-f]+) /g;`;
-  const read = '(E.lastIndex = n * 3, E.test(T), E.lastIndex = n * 3, parseInt(E.exec(T)[1], 16))';
-  assert.notEqual((await readingFor(vm(setup, read))).state, 'checked');
-});
+for (const [name, search] of [
+  ['test()', 'E.test(T)'],
+  ['exec(...list)', 'E.exec(...L)'],
+])
+  test(`a search in between is not left out in silence: ${name}`, { skip }, async () => {
+    // Each number stands there twice, and the search in between goes on to the second one.
+    const setup = `const T = '${hex.flatMap((h) => [h, h]).join(' ')} ', E = /([0-9a-f]+) /g, L = [T];`;
+    const read = `(E.lastIndex = n * 6, ${search}, parseInt(E.exec(T)[1], 16))`;
+    const { state, code } = await readingFor(vm(setup, read));
+    assert.notEqual(state, 'checked', code);
+  });
 
 test('bytes that the VM works on are read when it reads them', { skip }, async () => {
   const { choice, state, why, code } = await readingFor(onBytes(5));
