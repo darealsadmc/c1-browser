@@ -30,6 +30,7 @@ import { Beginning, cellOf, Guests } from './guests.js';
 import { addressLists, blockOf, functionsOf, instructionsOf } from './instructions.js';
 import { inLines, joinLetters } from './letters-together.js';
 import { NamedFunctions } from './named-functions.js';
+import { withObjects } from './listing-names.js';
 import { NeverRan } from './never-ran.js';
 import { openParts } from './open-parts.js';
 import { headingOf, interpreterIn } from './program-heading.js';
@@ -592,7 +593,10 @@ function functionOf({ lifted, explained, guests, naming }, guest) {
     rests,
     leftOut,
     needs: needsOf(sharedFormulas(bodies, takes), names, live, writtenIn(bodies)),
-    listing: () => listing(instructions, found, names),
+    listing: () => {
+      const all = instructions.flatMap((b) => b.ways.flatMap(formulasIn));
+      return listing(instructions, found, withObjects(names, all, { initial, program: run.memory }));
+    },
     subroutines: bodies.size - 1,
     inner: [], // Functions that can only stand inside this one
   };
@@ -1142,6 +1146,10 @@ function changes({ to }) {
   return isBehind ? [to, length] : [to];
 }
 
+const formulasIn = (w) => {
+  const effects = w.effects.flatMap((s) => [s.f, s.to, s.push, s.flag]);
+  return [...w.conditions.map(([f]) => f), ...effects, ...w.calls, w.end.returns].filter(Array.isArray);
+};
 function listing(instructions, found, names) {
   const { show, statement } = printer(names);
   const rows = [];
@@ -1155,10 +1163,16 @@ function listing(instructions, found, names) {
         : w.end.go !== undefined
           ? `-> ${w.end.go}`
           : w.end.stop;
-      const effects = w.effects.flatMap((s) => [s.f, s.to, s.push, s.flag]);
-      const all = [...w.conditions.map(([f]) => f), ...effects, ...w.calls, w.end.returns].filter(Array.isArray);
       const next = { to: w.end.go, call: w.end.call };
-      return { when, does, go, next, ran: w.seen, calls: w.calls.map((f) => show(f)), open: openParts(all, names) };
+      return {
+        when,
+        does,
+        go,
+        next,
+        ran: w.seen,
+        calls: w.calls.map((f) => show(f)),
+        open: openParts(formulasIn(w), names),
+      };
     });
     rows.push({
       id: b.id,

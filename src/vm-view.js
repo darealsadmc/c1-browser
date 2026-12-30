@@ -85,7 +85,12 @@ export class VmView {
     if (inList) return this.#idOf(`${this.#holder(inList, run.index)}.${cell}`);
     if (named?.objects) return this.states.cellsOf(this.#holder(named, run.index));
     if (slot.startsWith('#')) return this.#idOf(slot.slice(1));
-    return this.#idOf(this.moments.keyOf(named?.slot ?? slot, run));
+    // The position can be an entry of a list, such as `o11[0]`.
+    const place = named?.slot ?? slot;
+    if (named?.role === 'position' && run.position) return this.#idOf(run.position.cell);
+    const [, object, property] = /^([\w#]+)\[(.*)\]$/s.exec(place) ?? [];
+    const holder = object && run.things.get(object);
+    return this.#idOf(holder ? `${holder.id}.${property}` : this.moments.keyOf(place, run));
   }
   #idOf(key) {
     const id = this.states.id(key);

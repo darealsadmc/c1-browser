@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
+import { caseNamed } from '../bench/benchmark/cases.js';
 import { MAGIC, recordBytes } from '../src/record-writer.js';
 import { readRecording } from '../src/recording.js';
 import { VmDesk } from '../src/vm-desk.js';
@@ -96,6 +97,35 @@ test('the program, the course of the address, and when each register was written
   assert.ok(every.rows.every((c) => c.writes > 0));
   assert.deepEqual(every.rows.find((c) => c.name === 'registers[2]').parts, [0, 3, 6], 'steps 5, 8 and 11');
   assert.deepEqual([every.from, every.to, every.all], [5, 15, names.length]);
+});
+
+test('every register and the position of VMs that others wrote', { skip }, async (t) => {
+  for (const [name, list] of [
+    ['virtualizer/branch', 'registers'],
+    ['confuser-vm-light/gcd', 'memory'],
+  ]) {
+    const { script, seen } = caseNamed(name);
+    const desk = deskOf(await traceFile(t, script(seen)));
+    const { roles, steps } = await desk.open();
+    // The position is kept in a list there, so it is one of its entries.
+    const { slot } = roles.find((r) => r.role === 'position');
+    const { rows } = desk.cells({ slot, run: 1, wide: 100 });
+    assert.equal(rows.length, 1, `${name}: ${slot}`);
+    // A function of the program has its own frame, with its position in another entry.
+    assert.ok(rows[0].writes > steps / 3, `${name}: written ${rows[0].writes} times in ${steps} steps`);
+    const every = desk.cells({ slot: '*', run: 1, wide: 100 }).rows;
+    assert.equal(every.filter((r) => r.slot === rows[0].slot).length, 1);
+    // Each entry that a step wrote has its line, with a mark at that step.
+    const wrote = new Map();
+    for (let n = 0; n < steps; n++)
+      for (const { slot: at, name: called } of desk.moment({ n }).wrote)
+        if (called.startsWith(`${list}[`)) wrote.set(at, [...(wrote.get(at) ?? []), Math.floor((n * 100) / steps)]);
+    assert.ok(wrote.size > 5, `${name}: ${wrote.size} entries`);
+    for (const [at, parts] of wrote) {
+      const row = every.find((r) => r.slot === at);
+      assert.ok(row && parts.every((x) => row.parts.includes(x)), `${name}: ${at}`);
+    }
+  }
 });
 
 test('each opcode with its ways, and that nobody checked the program', { skip }, async (t) => {
