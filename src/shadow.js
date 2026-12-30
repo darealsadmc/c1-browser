@@ -322,7 +322,11 @@ export const isCode = (v) => v instanceof Ref && /^(function|native|bound)$/.tes
 //   empty(length)                            the last entry of a list without any was taken
 //   load(node, object, key)                  what a read gave, also when it was known already
 //   write(cell, node, object, key)           `cell` is null for a place that has no name
+//   surprise(object, key, v, isNew)          V8 read `v` there, and it is not what was written last. `isNew`: nobody
+//                                            was seen writing there
+//   lost(name)                               something was written into a variable, and nobody knows into which one
 //   put(frame, name, node)                   a variable of a function
+//   aged(node, was)                          one that was written in an earlier step is read: `node` stands for `was`
 //   branch(node, answer, frame, instruction)
 //   folded(node, a, b)                       the constant that came out of a calculation with two others
 //   pick(node, frame, instruction)           a switch with a jump table
@@ -732,8 +736,7 @@ export class Shadow {
     const listed = (list, ...before) => {
       const { id } = list?.v ?? {};
       if (id === undefined) return before;
-      const length = Math.min(this.#lengths.get(id) ?? 0, MOST_PASSED);
-      const passed = [...before, ...Array.from({ length }, (_, n) => this.#heldIn(list, n))];
+      const passed = [...before, ...this.entriesOf(list)];
       return Object.assign(passed, { list, at: before.length });
     };
     if (is(call.callee)) return listed(call.args.at(-1), call.receiver, ...call.args.slice(0, -1));
@@ -862,6 +865,7 @@ export class Shadow {
     const held = f.regs.get(name);
     if (!held) return constant(OTHER);
     if (this.#isOld(held) && !this.#keep?.(held.node)) {
+      const was = held.node;
       held.node = {
         op: 'reg',
         args: [],
@@ -872,6 +876,7 @@ export class Shadow {
         serial: ++this.#serial,
       };
       held.epoch = this.#epoch;
+      this.#eyes.aged?.(held.node, was);
     }
     return held.node;
   }
@@ -882,6 +887,7 @@ export class Shadow {
     const cell = this.#place(object, key);
     const held = cell && this.#cells.get(cell);
     let node = this.#eyes.isShared?.(object.v) ? undefined : held?.node;
+    if (cell && !(node && isSame(node.v, v))) this.#eyes.surprise?.(object, key, v, !node);
     // Nobody wrote it, so what the browser says there is asked for again.
     if (node?.op === 'cell' && node.cell === cell && !node.from && primitive(v) && this.#eyes.isAsked?.(object.v))
       node = undefined;
@@ -1108,6 +1114,7 @@ export class Shadow {
       case 'StaLookupSlot': {
         const place = this.#byName.write(pool(0).v, acc, this.position);
         if (place) this.#store(...this.#variable(place), acc);
+        else this.#eyes.lost?.(pool(0).v);
         return;
       }
       case 'LdaLookupGlobalSlot':
@@ -1488,6 +1495,11 @@ export class Shadow {
     if (!n || !(n.v >= 0 && n.v <= was) || was - n.v !== this.lengthOf(list.v)) return;
     const before = this.#load(list, LENGTH, was);
     this.#store(list, LENGTH, { op: '-', args: [before, n], v: was - n.v });
+  }
+  /** What lies in a list now, as far as apply() passes it on. */
+  entriesOf(list) {
+    const length = Math.min(this.lengthOf(list?.v) ?? 0, MOST_PASSED);
+    return Array.from({ length }, (_, n) => this.#heldIn(list, n));
   }
   /** How long a list is now, if that is known. */
   lengthOf(object) {
