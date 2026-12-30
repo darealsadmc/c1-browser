@@ -47,6 +47,8 @@ test('the line goes with the defaults, and stands only where there are some', ()
     withoutDefaults(code.join('\n'), params),
     'function vm(v, r1) {\n  // left out: 1 check\n  return v;\n}',
   );
+  const named = code.join('\n').replace(') {', ') { // Java hashCode (possible)');
+  assert.equal(withoutDefaults(named, params), withoutDefaults(code.join('\n'), params));
   assert.equal(headingOf(params.slice(1)).length, 1);
   assert.deepEqual(headingOf([]), [{ text: 'function vm() {' }]);
 });
