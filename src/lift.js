@@ -18,7 +18,7 @@ import { areSame } from './always.js';
 import { programsOf } from './call-trace.js';
 import { CodeLiterals } from './code-literals.js';
 import { decodersOf } from './decoders.js';
-import { num, sum, walk } from './formula.js';
+import { hasOwner, num, sum, walk } from './formula.js';
 import { FromInput } from './from-input.js';
 import { GivenValues, isStandardObject } from './given-values.js';
 import { begins, isFuller, TooMuch, untilLimit, wasStopped } from './limit.js';
@@ -32,7 +32,7 @@ import { giveOneName, nameOutputs } from './one-name.js';
 import { joinCopies, workOf } from './same-code.js';
 import { isCode, isFixed, isText, mayBeText, OTHER, Ref, Shadow, stepsOf, unnamedPlace } from './shadow.js';
 import { ListChanges } from './list-changes.js';
-import { LANGUAGE } from './standard.js';
+import { isStandard, LANGUAGE } from './standard.js';
 import { LOST, States } from './vm-states.js';
 import { PossibleFlows } from './possible-flows.js';
 import { listsOf, Memories, Remembered } from './remembered.js';
@@ -881,6 +881,9 @@ function cut(records, dispatch, about, most) {
   };
 
   const globals = new Map(); // Number of an object -> its name, if the script found it by that name
+  // Number of a built-in function -> { page, name, v }: the object that it was read from, such as `Object` or `JSON`.
+  const homes = new Map();
+  let page; // The global object
   const shadowEyes = {};
   let shadow = new Shadow(records, shadowEyes, like);
   joinCopies(shadow.codes, dispatch.code);
@@ -1011,6 +1014,24 @@ function cut(records, dispatch, about, most) {
     if (args.some((arg) => arg.v instanceof Ref)) stretch.known.set(JSON.stringify(f), v);
     return f;
   };
+  // `const f = Object.keys; f(x)`: nothing stands before the call, and the name alone says nothing.
+  const isWithoutOwner = ({ callee, args }, name) =>
+    callee.v?.what === 'native' &&
+    args[0]?.op === 'const' &&
+    args[0].v === undefined &&
+    !hasOwner(name) &&
+    !isStandard(name) &&
+    callee.args?.[0]?.v?.about !== 'global';
+  const isBorrowed = ({ callee, args: [receiver] }) =>
+    callee.v?.what === 'native' &&
+    callee.op === 'cell' &&
+    receiver?.v instanceof Ref &&
+    callee.args[0].v instanceof Ref &&
+    callee.args[0].v.id !== receiver.v.id;
+  const ownerOf = ({ id }) => {
+    const { page, name, v } = homes.get(id) ?? {};
+    return page ? variable(`${names.of(page)}.${name}`, v) : ['given', 'where a function lives'];
+  };
   // A function is called by its name, unless the VM found it through its own memory: then how it found it is what
   // matters.
   const isChosen = (callee) => !first && chosen.has(variableOf(callee));
@@ -1025,6 +1046,9 @@ function cut(records, dispatch, about, most) {
     const byName = (callee.op !== 'cell' || isNamed(callee)) && !isChosen(callee);
     const known = byName && typeof callee.args?.[1]?.v === 'string' ? callee.args[1].v : node.name;
     const f = byName ? ['call', known, ...args.map(of)] : ['invoke', of(callee), ...args.map(of)];
+    if (byName && isWithoutOwner(node, known)) f[2] = ownerOf(callee.v);
+    // `const o = { k: Object.keys }; o.k(x)`: it was read from one object, and is called on another.
+    else if (byName && isBorrowed(node)) f.splice(1, 1, 'call', of(callee));
     if (pure) stretch.known.set(JSON.stringify(f), v);
     return f;
   };
@@ -1507,11 +1531,15 @@ function cut(records, dispatch, about, most) {
     // `globalThis.Math` is the same as `Math`, unless the page put something else there.
     const isNamed = !isPage && LANGUAGE.has(key.v) && globals.get(object.v?.id) === 'globalThis' && !node.from;
     if ((isPage || isNamed) && node.v instanceof Ref && !globals.has(node.v.id)) globals.set(node.v.id, key.v);
+    if (isPage) page ??= object.v;
+    const holder = globals.get(object.v?.id);
+    if (LANGUAGE.has(holder) && node.v?.what === 'native' && node.v.about === key.v && !homes.has(node.v.id))
+      homes.set(node.v.id, { page, name: holder, v: object.v });
     // What the VM leaves in its memory for whoever started it.
     if (!step && ended?.written.has(node.cell) && !ended.outputs.has(node.cell)) {
-      const holder = names.of(object.v);
-      ended.things.set(holder, object.v);
-      ended.outputs.set(node.cell, ['cell', ['object', holder], num(key.v)]);
+      const name = names.of(object.v);
+      ended.things.set(name, object.v);
+      ended.outputs.set(node.cell, ['cell', ['object', name], num(key.v)]);
     }
     if (away()) {
       const was = step;

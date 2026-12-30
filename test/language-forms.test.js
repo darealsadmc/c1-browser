@@ -9,6 +9,7 @@ const skip = !isHere && 'the build and its V8 test program are not here';
 const LISTS = [[[5, 3, 9], 'l'], [[2, 8, 4], 'm'], [[6, 1], 'n'], [[4, 0, 3, 2], 'o']]; // prettier-ignore
 const OBJECTS = [[{ a: 1, b: 2 }, 'a'], [{ a: 3, b: 4 }, 'b'], [{ a: 5, b: 6 }, 'b'], [{ k: 7, b: 8 }, 'a']]; // prettier-ignore
 const TEXTS = [['a1b22', 'l'], ['c3d', 'm'], ['77', 'n'], ['A5-6', 'o']]; // prettier-ignore
+const SAME_SIZE = [[{ a: 1, b: 2 }, 'l'], [{ c: 3, d: 4 }, 'm'], [{ e: 5 }, 'n'], [{ f: 6, g: 7 }, 'o']]; // prettier-ignore
 
 /** Each of `forms` is [code, input that is recorded, that of the second recording, others…]. */
 function exact(what, forms) {
@@ -59,6 +60,27 @@ exact('what a function was called with', [
   ['(function (a) { a = y; return [arguments[0], arguments[1], a]; })(x, y)', ...LISTS],
   ['(function (a, b) { arguments[1] = x; return [a, b, arguments.length]; })(y, 1)', ...LISTS],
   ['(function () { return [arguments[0], arguments.length]; })(y, ...x)', ...LISTS],
+]);
+// #448
+exact('a built-in function in a variable', [
+  ['(() => { const f = Object.keys; return [f(x), y]; })()', ...SAME_SIZE],
+  ['(() => { const { stringify: f } = JSON; return [f(y), 1]; })()', ...LISTS],
+  ['(() => { const f = Array.isArray; return [f(x), y]; })()', [[1], 'l'], [2, 'm'], [[3], 'n'], [4, 'o']],
+  ['(() => { const f = Date.UTC; return [f(x, 1), y]; })()', [1990, 'l'], [2001, 'm'], [2020, 'n'], [1980, 'o']],
+  [
+    '(() => { const f = String.fromCharCode, g = Math.max; return [f(x), g(x, 70), y]; })()',
+    [65, 'l'],
+    [70, 'm'],
+    [90, 'n'],
+    [80, 'o'],
+  ],
+  [
+    '(() => { const f = parseInt, g = Number.isInteger; return [f(x), g(x), y]; })()',
+    ['5', 'l'],
+    [7, 'm'],
+    ['9', 'n'],
+    [8, 'o'],
+  ],
 ]);
 exact('a template with a tag', [
   ['((parts, one) => parts[0] + one + parts.raw[1])`<${y}\\n`', ...LISTS],

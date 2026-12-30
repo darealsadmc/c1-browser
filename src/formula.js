@@ -26,6 +26,9 @@ const TEXT = new Set([
   'toString',
 ]);
 const OF_TEXTS = new Set(['fromCharCode', 'fromCodePoint']); // They belong to String, whatever they are called on
+/** Whether text() knows by its name alone where a function of the language lives. */
+export const hasOwner = (name) =>
+  typeof Math[name] === 'function' || OF_TEXTS.has(name) || name === 'assign' || /^as(Int|Uint)N$/.test(name);
 export function pure(name, self, values) {
   if (values.some((v) => v instanceof Ref || typeof v === 'symbol')) return UNKNOWN;
   if (typeof Math[name] === 'function' && values.every((v) => typeof v === 'number')) return Math[name](...values);
