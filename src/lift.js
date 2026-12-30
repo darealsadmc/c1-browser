@@ -1756,6 +1756,8 @@ function cut(records, dispatch, about, most) {
   shadowEyes.empty = (length) => {
     if (stretch && !away()) stretch.conditions.push({ node: length, outcome: false, key: 'empty' });
   };
+  shadowEyes.isOwnList = (list) =>
+    !!stretch && !away() && stretch.ends.isFixed(list, shadow.lengthOf(list), stretch.calls);
   shadowEyes.write = (cell, node, object, key, was) => {
     if (sinceEnd && !step) wasBusy();
     if (changes && cell) saw(object, key, node.v, true);
