@@ -24,7 +24,7 @@ all of them, and rules can be mended without a build.
 
 A variable of the page has two names, `T` and `window.T`. What was written under one is known under the other, if the value that is read is the
 same; a `T` made with `let` is another variable. The object must have been met before as `window`, `self`, `globalThis` or the `this` of a
-script.
+script, not only as the `this` of a function.
 
 Every source is one of three kinds:
 

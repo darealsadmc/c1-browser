@@ -1,6 +1,9 @@
 // What a script can do to a reading before it hands it out. An answer may be coarse, it may say "unknown", but it must
 // never take the reading for a constant. And constants must not become readings either.
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
 import { Worker } from 'node:worker_threads';
 import { Shadow, stepsOf } from '../src/shadow.js';
@@ -8,8 +11,8 @@ import { doubts, follow } from '../src/taint.js';
 import { run, skip } from './hook.js';
 
 // The test program has no browser. Symbol.for() stands for a way out: it is a built-in this tool has no rule for.
-async function said(source) {
-  const { recording } = await run(source, true, undefined, ['--steps']);
+async function said(source, more = []) {
+  const { recording } = await run(source, true, undefined, ['--steps', ...more]);
   assert.deepEqual(recording.problems, []);
   const { handed, calls, unhandled } = follow(recording.records);
   assert.deepEqual(unhandled, {});
@@ -258,4 +261,20 @@ test('callbacks that a built-in runs from deeper inside are not callbacks of eac
   assert.deepEqual([shadow.odd, shadow.frames.length], [0, 1]);
   const counts = Object.fromEntries([...Map.groupBy(callers, (c) => c)].map(([c, all]) => [c, all.length]));
   assert.deepEqual(counts, { 'nobody > ': 1, ' > each': 6, ' > twice': 3, 'twice > each': 6 });
+});
+
+// In a page the script finds window there and did not make it, and the trace does not say what it is.
+test('window, which was there before the script', { skip }, async (t) => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'c1-window-')), 'before.js');
+  t.after(() => fs.rmSync(path.dirname(file), { recursive: true }));
+  fs.writeFileSync(file, 'globalThis.window = globalThis.self = globalThis; globalThis.other = { T: 1 };');
+  const before = [`--setup=${file}`];
+  assert.equal(await said(`(() => { window.T = Date.now(); Symbol.for('t=' + T); })()`, before), 'Date.now');
+  assert.equal(await said(`(() => { T = Date.now(); Symbol.for('t=' + window.T); })()`, before), 'Date.now');
+  assert.equal(await said(`(() => { self.T = Date.now(); Symbol.for('t=' + T); })()`, before), 'Date.now');
+  // Any other object has fields of its own.
+  assert.equal(
+    await said(`(() => { T = 1; other.S = Date.now(); Symbol.for('t=' + other.T + T); })()`, before),
+    'global.other',
+  );
 });
