@@ -1,16 +1,14 @@
 // Where the steps of V8 come from: a trace on disk, a script that is run for it, or a script of a recorded session.
-import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { promisify } from 'node:util';
 import { NOT_RECORDED, sayBuild } from './build.js';
 import { findRecording } from './opened.js';
 import { during } from './limit.js';
 import { recordBytes } from './record-writer.js';
 import { readRecording, RecordingReader } from './recording.js';
 import { leftNote } from './replay.js';
-import { NO_MEMORY } from './run-script.js';
+import { resultOf, runFile } from './run-script.js';
 import { Threads } from './step-threads.js';
 import { traceRoom } from './trace-room.js';
 import { madeNotes, traceRun, unreached } from './trace-run.js';
@@ -18,7 +16,6 @@ import { madeNotes, traceRun, unreached } from './trace-run.js';
 const MEGABYTE = 1 << 20;
 const PIECE = 8 * MEGABYTE;
 const RUNS = 'the script runs, with every step written down';
-const HOOK = () => process.env.C1_HOOK ?? 'C:/src/c1/hook-test-engine';
 const PATIENCE = 600_000; // Milliseconds, only for a script that never ends
 const LARGEST = 1 << 28; // Characters the test program may print
 
@@ -37,45 +34,42 @@ export function threwNote(printed) {
   return `The script threw an error and did not come to its end: ${what}${hint}`;
 }
 
+const tooMuch = (megabytes) => `it asked for more than the ${megabytes} MB that the V8 test program may have here`;
+
 // Runs a script in the V8 test program, which writes down every step. It has no browser around it and no files.
 // `fetch`: the bytecode that reads the VM's program, which then is in the trace as a whole.
 // `most`: how many bytes the trace may have. Without it as many as there is room for. `keep`: a file that gets the
 // recording as well.
 export async function traceOf(source, fetch, most, keep, { isWhole = false } = {}) {
-  const program = path.join(HOOK(), 'run.exe');
-  if (!fs.existsSync(program)) throw new Error('The V8 test program is not here; scripts/build-v8-hook.js makes it');
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'c1-vm-'));
   const out = path.join(folder, 'trace.c1rec');
   const script = path.join(folder, 'script.js');
-  const { megabytes, why } = most ? {} : traceRoom(folder);
+  const { megabytes, why, memory } = traceRoom(folder);
   try {
     fs.writeFileSync(script, source);
-    const args = [
-      path.join(HOOK(), 'snapshot_blob.bin'),
-      script,
-      `--trace=${out}`,
-      isWhole ? '--steps=all' : '--steps',
-    ];
+    const args = [`--trace=${out}`, isWhole ? '--steps=all' : '--steps'];
     if (fetch) args.push(`--fetch=${fetch.start}.${fetch.offset}`);
     args.push(`--max=${most ?? megabytes * MEGABYTE}`);
     // A script that throws has a trace all the same.
     let threw = null;
-    const how = { cwd: HOOK(), timeout: PATIENCE };
-    await during(RUNS, (signal) => promisify(execFile)(program, args, { ...how, signal })).catch((e) => {
+    const how = { args, megabytes: memory, timeout: PATIENCE };
+    const ran = await during(RUNS, (signal) => runFile(script, { ...how, signal })).catch((e) => {
       if (e.name === 'AbortError') throw new Error('Stopped while the script ran, before anything of it was read');
       // What the clock cut off is another trace on another day.
       if (e.killed) throw new Error('The script ran for too long');
-      if (e.code === NO_MEMORY) throw new Error('The script needed more memory than the V8 test program may take');
-      if (!fs.existsSync(out)) throw new Error(`The script failed: ${e.stdout}`);
+      if (e.isFull === undefined) throw e;
+      if (!fs.existsSync(out)) throw new Error(e.isFull ? `The script ended early: ${tooMuch(memory)}` : `The script failed: ${e.stdout}`); // prettier-ignore
       threw = threwNote(e.stdout);
+      return e;
     });
+    const full = ran.isFull ? `The script was refused memory, so it may have done something else: ${tooMuch(memory)}` : null; // prettier-ignore
     // For texts that the steps hold only the beginning of, see src/long-texts.js.
     const compiled = { kind: 'ScriptCompiled', fields: { source } };
     if (keep) fs.writeFileSync(keep, withSource(fs.readFileSync(out), source));
-    const threads = threadsOf([out], [], why);
+    const threads = threadsOf([out], [], most ? undefined : why);
     return Object.assign(
       threads.map((records) => [...records, compiled]),
-      { notes: [threw, ...threads.notes].filter(Boolean), browser: 'none, the V8 test program' },
+      { notes: [full, threw, ...threads.notes].filter(Boolean), browser: 'none, the V8 test program' },
     );
   } finally {
     fs.rmSync(folder, { recursive: true });
@@ -107,22 +101,8 @@ export async function runParts(program, calls) {
     const texts = [${list}].map((f) => { try { const v = f(); return typeof v === 'string' ? v : null; } catch { return null; } });
     return JSON.stringify(texts).replace(/[^ -~]/g, ${escaped});
   })()`;
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'c1-parts-'));
-  try {
-    const script = path.join(folder, 'script.js');
-    fs.writeFileSync(script, text);
-    const args = [path.join(HOOK(), 'snapshot_blob.bin'), script];
-    const { stdout } = await promisify(execFile)(path.join(HOOK(), 'run.exe'), args, {
-      cwd: HOOK(),
-      timeout: PATIENCE,
-      maxBuffer: LARGEST,
-    });
-    return JSON.parse(/^result (.*?)\r?$/m.exec(stdout)[1]);
-  } catch {
-    return null;
-  } finally {
-    fs.rmSync(folder, { recursive: true });
-  }
+  const { memory: megabytes } = traceRoom(os.tmpdir());
+  return resultOf(text, {}, { megabytes, patience: PATIENCE, largest: LARGEST });
 }
 
 // A script of a recorded session, in an offline replay of that session with every step of V8 written down.

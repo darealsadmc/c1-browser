@@ -296,8 +296,8 @@ what the function of the interpreter gives is compared, and so is what it leaves
   handlers) is no input: with another one it would be another VM. The answer names it under what was not changed.
 - **No trial** is made if a value of the program is worked out from an argument before the VM begins, if the interpreter leaves its result
   elsewhere in memory or was made by `eval`, or if the script does not run without its page. `why` says which.
-- **Memory.** A script that makes a text or list as large as a value says only gets numbers up to 65,535. For buffers a trial needs a V8 test
-  program with a limit of its own; without one there is no trial, and `why` says so (`src/takes-memory.js`).
+- **Memory.** A script that makes a text or list as large as a value says only gets numbers up to 65,535 (`src/takes-memory.js`).
+  The V8 test program has a limit for its memory as well, see "What works today"; `why` says when a trial ended there.
 
 An agreement is no proof: a fault in a small range that no input meets stays unseen.
 
@@ -865,7 +865,10 @@ properties, so a minifier that shortens them makes a function look changed.
 ## What works today
 
 `engine/v8/tracer.cc` is the hook. `scripts/build-v8-hook.js` builds it with a small program, `engine/v8/run.cc`, against the
-`v8.dll` of our Brave build, without writing to the build folder. `test/v8-hook.test.js` checks it:
+`v8.dll` of our Brave build, without writing to the build folder. C1 never starts `run.exe` alone: `limited.exe`
+(`engine/v8/limited.cc`, a Windows job object) holds the memory of it and of all that it starts below a number of megabytes, 512 for a trial
+and what is free for a trace. A script that asks for more gets V8's error for that, or ends, and the answer says so. Without `limited.exe`
+no script is run. `node scripts/build-v8-hook.js <folder> limited` makes it alone in a second. `test/v8-hook.test.js` checks the hook:
 
 - Eight variants of `bench/vm.js` (function tables with a plain or hidden fetch, scattered and dense switches) are recovered from real V8
   traces: dispatcher found without a tag, every step with the right address and opcode, the right explanation kept.
