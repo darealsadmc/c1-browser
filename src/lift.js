@@ -139,6 +139,7 @@ const variableOf = ({ op, code, name, args }) => {
   if (op === 'reg') return registerName(code, name);
   return op === 'cell' && isScope(args[0].v) ? `${args[0].v.id}.${args[1].v}` : null;
 };
+const isRegister = (place) => /^f\d+\.\w+$/.test(place);
 // `Math.abs` and `stack.push` are known by their name, wherever they wait until they are called.
 const isNamed = ({ op, args }) => op === 'cell' && args[1].op === 'const' && typeof args[1].v === 'string';
 // A handler has a number, or a name that is no word in the code but was read or put together, such as `'m' + n`.
@@ -757,6 +758,21 @@ class EachStep {
     this.#most = Math.max(this.#most, step);
     const known = this.#counts.get(place) ?? { n: 0, last: -1 };
     if (known.last !== step) this.#counts.set(place, { n: known.n + 1, last: step });
+  }
+  // Registers that a loop inside of an instruction writes from one round to the next: `s = s.up`.
+  #inLoops = new Set();
+  #rounds = new Map(); // Head of a loop -> what was written since it was there last
+  begins() {
+    this.#rounds.clear();
+  }
+  // Another round of the loop at `head`, or its first one. `written`: places since the last time that a loop was cut.
+  goesRound(head, written) {
+    for (const since of this.#rounds.values()) for (const place of written) since.add(place);
+    for (const place of this.#rounds.get(head) ?? []) this.#inLoops.add(place);
+    this.#rounds.set(head, new Set());
+  }
+  changesInLoops(register) {
+    return this.#inLoops.has(register);
   }
   wasWritten(place) {
     return this.#counts.has(place);
@@ -1503,6 +1519,7 @@ function cut(records, dispatch, about, most) {
     total++;
     stretch = new Stretch('start');
     sameAs.clear();
+    if (first) eachStep.begins();
     if (moving) stand(positionOf(key, moving));
     opcodeNode = value;
     if (first) rewritten.begins(run.program, key.v);
@@ -2175,8 +2192,9 @@ function cut(records, dispatch, about, most) {
     if (dispatch.heads.has(head) && (step || dispatch.isKept)) return;
     if (step) {
       const at = head + calledFrom(f);
+      if (first) eachStep.goesRound(at, [...stretch.writes.keys()].filter(isRegister));
       close(null, at);
-      stretch = new Stretch(at, counter, new Map(sameAs));
+      stretch = new Stretch(at, counter, new Map([...sameAs].filter(([name]) => !eachStep.changesInLoops(name))));
     }
     shadow.cut(new KeptNode(opcodeNode)); // Which instruction this is does not change while it runs.
   };
