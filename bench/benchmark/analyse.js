@@ -124,7 +124,10 @@ function valueOf(v, { cells }, globals, built = new Map()) {
   for (const [place, held] of cells) {
     if (!place.startsWith?.(`${v.id}.`)) continue;
     const key = place.slice(`${v.id}.`.length);
-    if (key !== 'length') made[key] = valueOf(held, { cells }, globals, built);
+    if (key === 'length') continue;
+    // A read behind the end found nothing. As an entry it would make the list longer than the script's.
+    if (held === undefined && v.what === 'Array' && Number(key) >= made.length) continue;
+    made[key] = valueOf(held, { cells }, globals, built);
   }
   return made;
 }
