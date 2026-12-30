@@ -498,20 +498,22 @@ const isPushed = ({ to, f, push }, n, s) =>
 
 // `x = a[a.length - 1]; a.length = a.length - 1` is x = a.pop(). For a list with entries both are the same. An empty
 // one gives undefined and stays as it is, where the two lines would end the program with an error. Only for lines next
-// to each other: what stands between them could read the list by another name. `isSafe(list)`, see popsOf().
+// to each other: what stands between them could read the list by another name. The second line alone is an a.pop() that
+// nobody uses the result of. `isSafe(list)`, see popsOf().
 function pops(body, isSafe) {
   const out = [];
   for (const s of body) {
     const last = out.at(-1);
     if (last && isPopped(last, s) && isSafe(s.to[1]))
       out.push({ ...out.pop(), f: ['call', 'pop', s.to[1]], pcs: madeOf(last, s) });
+    else if (isShorter(s) && isSafe(s.to[1])) out.push({ ...s, to: ['unused'], f: ['call', 'pop', s.to[1]] });
     else out.push(s);
   }
   return out;
 }
 // Which lists pop() may be written for. `a[a.length - 2] = x` does something else than the script when the list is too
 // short, and nobody recorded that. There the program has to end with the error, and not go on with a wrong value. If it
-// asks how long the list is, that was recorded.
+// asks how long the list is, that was recorded. The same if it calculates with `a.length - 1`, which is -1 there.
 function popsOf(blocks) {
   const isLength = (f, list) => same(f, ['cell', list, num('length')]);
   const testsOf = ({ test, yes, no }) => (test ? [test, ...testsOf(yes), ...testsOf(no)] : []);
@@ -522,19 +524,26 @@ function popsOf(blocks) {
     .flatMap(({ body }) => body)
     .filter(({ to }) => to?.[0] === 'cell' && to[2][0] === '+' && to[2][2][1] < 0)
     .map(({ to }) => to[1]);
-  return (list) => tests.some((f) => asks(f, list)) || !inside.some((other) => same(other, list));
+  const isLess = ([op, a, b], list) => op === '+' && isLength(a, list) && b[1] < 0;
+  // Also not as an entry: behind both ends of a list is nothing.
+  const calculates = (f, list) =>
+    Array.isArray(f) &&
+    (isLess(f, list) ||
+      f.slice(1).some((g, n) => !(n === 1 && f[0] === 'cell' && same(f[1], list)) && calculates(g, list)));
+  const statements = blocks.flatMap(({ body }) => body);
+  const isUsed = (list) =>
+    statements.some(({ to, f }) => !(to && isLength(to, list)) && [to, f].some((g) => calculates(g, list)));
+  return (list) => tests.some((f) => asks(f, list)) || !(inside.some((other) => same(other, list)) || isUsed(list));
 }
-const isPopped = (last, { to, f }) =>
-  to?.[0] === 'cell' &&
-  to[2][1] === 'length' &&
-  f[0] === '+' &&
-  same(f[1], to) &&
-  f[2][1] === -1 &&
+const isShorter = ({ to, f, push, flag }) =>
+  !push && !flag && to?.[0] === 'cell' && to[2][1] === 'length' && f[0] === '+' && same(f[1], to) && f[2][1] === -1;
+const isPopped = (last, s) =>
+  isShorter(s) &&
   !last.push &&
   !last.flag &&
   last.f &&
-  same(last.f, ['cell', to[1], f]) &&
-  ![...walk(last.to)].some((g) => same(g, to[1]));
+  same(last.f, ['cell', s.to[1], s.f]) &&
+  ![...walk(last.to)].some((g) => same(g, s.to[1]));
 
 // Code of the program from one place on: what a run did, and all others that began there. Functions that the program
 // calls by running the interpreter again are only named in it.
