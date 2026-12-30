@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
+import { caseNamed } from '../bench/benchmark/cases.js';
 import { unexplainedText } from '../src/against.js';
 import { chooseVm, readingOf } from '../src/candidates.js';
 import { decompile } from '../src/decompile.js';
@@ -110,6 +111,22 @@ test('the view of a trace says what speaks against a place, without running anyt
   assert.match(reading.why[0], /as the letters of a text do/);
   const ours = await deskOf(await traceFile(t, `${PLAIN}\nvm(5)`)).open();
   assert.equal(ours.reading.state, 'open');
+});
+
+// #413: the place that is used most explains 71 of 152 steps, another one all of them.
+test('the view of a trace opens the place that explains most, and any other when asked', { skip }, async (t) => {
+  const { script, seen } = caseNamed('eval/fnv1a');
+  const desk = deskOf(await traceFile(t, script(seen)));
+  const share = ({ reading }) => reading.why.some((why) => why.startsWith('its formulas explain only'));
+  const best = await desk.open();
+  assert.ok(best.dispatcher > 1, 'another one is used more');
+  assert.equal(best.explained, best.opcodes);
+  assert.equal(share(best), false);
+  const first = await desk.open({ dispatcher: 1 });
+  assert.equal(first.dispatcher, 1);
+  assert.equal(share(first), true);
+  const places = ({ reading }) => reading.candidates.map(({ from, kind }) => `${kind} ${from}`);
+  assert.deepEqual(places(best), places(first), 'the list stays the same');
 });
 
 test('formulas that leave steps open are counted', () => {

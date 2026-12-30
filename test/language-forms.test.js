@@ -7,6 +7,8 @@ import { measure } from '../bench/language/measure.js';
 
 const skip = !isHere && 'the build and its V8 test program are not here';
 const LISTS = [[[5, 3, 9], 'l'], [[2, 8, 4], 'm'], [[6, 1], 'n'], [[4, 0, 3, 2], 'o']]; // prettier-ignore
+const OBJECTS = [[{ a: 1, b: 2 }, 'a'], [{ a: 3, b: 4 }, 'b'], [{ a: 5, b: 6 }, 'b'], [{ k: 7, b: 8 }, 'a']]; // prettier-ignore
+const TEXTS = [['a1b22', 'l'], ['c3d', 'm'], ['77', 'n'], ['A5-6', 'o']]; // prettier-ignore
 
 /** Each of `forms` is [code, input that is recorded, that of the second recording, others…]. */
 function exact(what, forms) {
@@ -24,6 +26,11 @@ exact('lists made of what is in others', [
   ['[[...x], y]', ...LISTS],
   ['[...x, 1, y]', ...LISTS],
 ]);
+exact('how much is in what is made of others', [
+  ['[...x].length + 1', ...LISTS],
+  ['[[...x.entries()].length, y]', ...LISTS],
+  ['[...new Set(y)].length', [0, 'aab'], [0, 'abcd'], [0, ''], [0, 'xx']],
+]);
 exact('arguments out of a list', [
   ['new Array(...x)', ...LISTS],
   ['new Array(y, ...x)', ...LISTS],
@@ -31,3 +38,50 @@ exact('arguments out of a list', [
   ['[[y].concat(...x), y]', ...LISTS],
   ['[[y].concat(...x, 1), y]', ...LISTS],
 ]);
+exact('objects made of what is in others', [
+  ['({ ...x })', ...OBJECTS],
+  ['({ a: 0, ...x, c: y })', ...OBJECTS],
+  ['({ ...x, a: y })', ...OBJECTS],
+  ['(() => { const { b, ...rest } = x; return [rest, b, y]; })()', ...OBJECTS],
+]);
+exact('regular expressions', [
+  ['x.replace(/[/\\d]+/g, y)', ...TEXTS],
+  ['[/a|\\//i.test(x), y]', ...TEXTS],
+  ['x.split(/\\d/)', ...TEXTS],
+  ['[x.search(/[1-9]/), y]', ...TEXTS],
+]);
+exact('what a function was called with', [
+  ['((...all) => all.length * x)(x, y)', [7, 1], [8, 2], [9, 3], [10, 4]],
+  ['((a, ...all) => [all, a])(x, y, 1)', ...LISTS],
+  ['((a, ...all) => [all, a])(y, ...x)', ...LISTS],
+  ['((...all) => { all.push(y); return all; })(...x)', ...LISTS],
+  ['(function (a) { "use strict"; a = 5; return [arguments[0], arguments[1], a]; })(x, y)', ...LISTS],
+  ['(function (a) { a = y; return [arguments[0], arguments[1], a]; })(x, y)', ...LISTS],
+  ['(function (a, b) { arguments[1] = x; return [a, b, arguments.length]; })(y, 1)', ...LISTS],
+  ['(function () { return [arguments[0], arguments.length]; })(y, ...x)', ...LISTS],
+]);
+exact('a template with a tag', [
+  ['((parts, one) => parts[0] + one + parts.raw[1])`<${y}\\n`', ...LISTS],
+  ['((parts, ...all) => parts.length + all.length + y)`${x}-${y}`', ...LISTS],
+]);
+
+// A thing without a name, such as `Array:3`, never gets into the code. What is not understood is unexplained.
+const OPEN = [
+  ['[y, ...x, 1]', ...LISTS],
+  ['(() => { const c = [...x]; c.push(...x, 1); return [c.length, y]; })()', ...LISTS],
+  ['(function () { return [arguments, y].length; })(x, 1)', ...LISTS],
+  ['((parts) => [parts, y])`a`', ...LISTS],
+  ['(function () { return [arguments[1], arguments.length]; })(y, ...x)', ...LISTS],
+  ['(function (a) { delete arguments[0]; arguments[0] = y; return [a, arguments[0]]; })(x)', ...LISTS],
+  ['(function () { return [Object.keys(arguments), y]; })(x, 1)', ...LISTS],
+  ['[Object.keys(new (class { a = x; })()), y]', ...LISTS],
+  ['(() => { try { null.a; } catch (e) { return [e, y].length; } })()', ...LISTS],
+];
+test('what is not understood is no name that the code does not know', { skip }, async () => {
+  const marks = await measure(OPEN.map(([code, ...inputs]) => ({ of: code, code, inputs })));
+  for (const [code] of OPEN) {
+    const { mark, why } = marks.get(code);
+    assert.notEqual(mark, 'wrong', `${code}: ${why}`);
+    assert.doesNotMatch(why ?? '', /no valid JavaScript|is not defined/, code);
+  }
+});

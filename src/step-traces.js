@@ -22,6 +22,21 @@ const HOOK = () => process.env.C1_HOOK ?? 'C:/src/c1/hook-test-engine';
 const PATIENCE = 600_000; // Milliseconds, only for a script that never ends
 const LARGEST = 1 << 28; // Characters the test program may print
 
+// V8's own words with a name in them. The script can throw any other text, and an agent reads this note.
+const PLAIN =
+  /^(?:[\w$.]{1,60} is not (?:defined|a function|a constructor)|Cannot read properties of (?:undefined|null) \(reading '[\w$]{1,60}'\))$/;
+
+/** Why the script ended early, from what the V8 test program printed, or null: it has no page around it. */
+export function threwNote(printed) {
+  const [, thrown] = /^threw (.*?)\r?$/m.exec(printed ?? '') ?? [];
+  if (thrown === undefined) return null;
+  const [, kind, message] = /^(\w{0,40}Error): (.*)$/.exec(thrown) ?? [];
+  const what = PLAIN.test(message) ? `${kind}: ${message}` : (kind ?? 'something that is no error');
+  const isMissing = kind === 'ReferenceError' && PLAIN.test(message);
+  const hint = isMissing ? '. It ran in V8 alone, without what a page has' : '';
+  return `The script threw an error and did not come to its end: ${what}${hint}`;
+}
+
 // Runs a script in the V8 test program, which writes down every step. It has no browser around it and no files.
 // `fetch`: the bytecode that reads the VM's program, which then is in the trace as a whole.
 // `most`: how many bytes the trace may have. Without it as many as there is room for. `keep`: a file that gets the
@@ -44,6 +59,7 @@ export async function traceOf(source, fetch, most, keep, { isWhole = false } = {
     if (fetch) args.push(`--fetch=${fetch.start}.${fetch.offset}`);
     args.push(`--max=${most ?? megabytes * MEGABYTE}`);
     // A script that throws has a trace all the same.
+    let threw = null;
     const how = { cwd: HOOK(), timeout: PATIENCE };
     await during(RUNS, (signal) => promisify(execFile)(program, args, { ...how, signal })).catch((e) => {
       if (e.name === 'AbortError') throw new Error('Stopped while the script ran, before anything of it was read');
@@ -51,6 +67,7 @@ export async function traceOf(source, fetch, most, keep, { isWhole = false } = {
       if (e.killed) throw new Error('The script ran for too long');
       if (e.code === NO_MEMORY) throw new Error('The script needed more memory than the V8 test program may take');
       if (!fs.existsSync(out)) throw new Error(`The script failed: ${e.stdout}`);
+      threw = threwNote(e.stdout);
     });
     // For texts that the steps hold only the beginning of, see src/long-texts.js.
     const compiled = { kind: 'ScriptCompiled', fields: { source } };
@@ -58,7 +75,7 @@ export async function traceOf(source, fetch, most, keep, { isWhole = false } = {
     const threads = threadsOf([out], [], why);
     return Object.assign(
       threads.map((records) => [...records, compiled]),
-      { notes: threads.notes, browser: 'none, the V8 test program' },
+      { notes: [threw, ...threads.notes].filter(Boolean), browser: 'none, the V8 test program' },
     );
   } finally {
     fs.rmSync(folder, { recursive: true });

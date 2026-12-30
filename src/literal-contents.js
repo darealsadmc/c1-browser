@@ -70,8 +70,15 @@ function entriesOf(node) {
     node.elements.forEach((e, k) => entries.set(k, entryOf(e)));
     return entries;
   }
+  let isBehind = false; // A name that is worked out, or `...more`. From there on bytecodes write each entry
   for (const p of node.properties) {
-    if (p.type !== 'Property' || p.kind !== 'init' || p.computed) return null;
+    isBehind ||= isSpread(p) || p.computed;
+    if (isSpread(p)) continue;
+    if (p.kind !== 'init') return null;
+    if (p.computed || (isBehind && nameOf(p) !== '__proto__')) {
+      entries.set(Symbol('by its number'), WRITTEN);
+      continue;
+    }
     const name = nameOf(p);
     const key = isIndex(name) ? Number(name) : name;
     if (name === '__proto__' || entries.has(key)) return null;

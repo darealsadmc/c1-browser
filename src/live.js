@@ -184,7 +184,7 @@ async function watched(url, { headless = false, shields = true, every = 1000, ar
     if (isNew) channels.set(key, add({ at: clock === null ? Date.now() : wall(i.time), page: i.frame ? activity.pageOf(i.frame) : workerPages.get(i.worker), pid: i.mark[0], ...item, stack, ...(stack.length && { who: stack[0], exact: true }), why: engine.why(i) }));
     else change(channels.get(key), item);
     const place = ranIn(channels.get(key), i, channels.get(key).page);
-    store?.insert('frames', { instance, place: JSON.stringify(place), url: item.url, direction: m.sent ? 'sent' : 'received', opcode: m.opcode, body: store.put(m.bytes) });
+    store?.putFrames([{ instance, place: JSON.stringify(place), url: item.url, direction: m.sent ? 'sent' : 'received', opcode: m.opcode, bytes: m.bytes }]);
   }
   async function readCookies() {
     // The recorder's file runs up to 50 ms behind, so a change nobody has explained gets one more round before it is shown.
