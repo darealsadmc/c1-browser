@@ -216,7 +216,7 @@ const modern = [
   ['LdaLookupContextSlotInsideTypeof', '((n) => ((n = y), (function () { eval("1"); return typeof n; })()))(x)', [1, 2], ['a', 'b'], [1, {}], [2, 3]], // prettier-ignore
   ['LdaImmutableCurrentContextSlot LdaImmutableContextSlot', inFunction('const n = x; const f = () => { const g = () => n * 2; return g() + n; }; return f() + n;'), ...ONE], // prettier-ignore
   ['CreateFunctionContext', '(function (a) { eval(""); return (() => a)(); })(x)', ...ONE],
-  ['TestReferenceEqual', 'x === true ? y : z', [true, 1, 2], [true, 3, 4], [false, 5, 6], [true, 7, 8]], // prettier-ignore
+  ['TestReferenceEqual', 'x === true ? y : z', [true, 1, 2], [false, 3, 4], [true, 5, 6], [false, 7, 8]], // prettier-ignore
 ];
 
 const inAsync = (code) => `(async () => { ${code} })()`;
