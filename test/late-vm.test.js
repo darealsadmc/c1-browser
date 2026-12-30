@@ -1,11 +1,15 @@
-// The search for the place that picks the code of a VM reads the first three million steps, and behind them only the
-// beginnings of code that is new. A VM that begins late is found, also in a function that ran before.
+// How long a trace is decides nothing: a VM behind millions of steps of other work is found, lifted and tried like one
+// that begins at once, also when it is only known by its calls.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { chooseVm, readingOf } from '../src/candidates.js';
 import { findDispatch } from '../src/lift.js';
 import { mostReadText } from '../src/most-read.js';
+import { resultOf } from '../src/run-script.js';
+import { stepsOf } from '../src/shadow.js';
 import { traceOf } from '../src/step-traces.js';
 import { TracedVm } from '../src/traced-vm.js';
+import { bitVm } from './bit-vms.js';
 import { skip } from './hook.js';
 
 const SCRIPT = `let q = 0; for (let k = 0; k < 450000; k++) q = (q * 31 + k) | 0;
@@ -32,16 +36,46 @@ for (const [name, script] of Object.entries({ 'function of its own': SCRIPT, 'fu
     assert.ok(lifted.steps.length > 0, String(reading));
   });
 
+// More than ten million bytes of steps. Once these were the ends of three different searches.
+const WORK = 'let q = 0; for (let k = 0; k < 470000; k++) q = (q * 31 + k) | 0;\n';
 test(
-  'without a VM only new code is read behind the first steps, and the answer says so',
+  'one that is only known by its calls is lifted and tried behind four million steps',
+  { skip, timeout: 300000 },
+  async () => {
+    const [records] = await traceOf(WORK + bitVm('moved')([3, 7, 1, 9, 4, 12, 5, 8, 2]));
+    assert.ok(stepsOf(records).length > 10e6);
+    const choice = await chooseVm(records, resultOf);
+    assert.equal(choice.chosen?.dispatch.kind, 'calls');
+    assert.equal(readingOf(choice).state, 'checked', readingOf(choice).why.join('. '));
+  },
+);
+
+test(
+  'without a VM the whole trace is looked through, and the answer says when it was not',
   { skip, timeout: 60000 },
   async () => {
     const work = 'const a = []; for (let i = 0; i < 64; i++) a[i] = i * 7 & 255; let h = 0;';
     const [records] = await traceOf(`${work} for (let k = 0; k < 330000; k++) h = (h * 33 + a[k & 63] ^ k) | 0; h`);
     assert.equal(findDispatch(records), null);
+    assert.match(mostReadText(records), /None of it was seen to pick code\.$/);
+    assert.equal(findDispatch(records, { limits: { spent: 1e6 } }), null);
     assert.match(
       mostReadText(records),
-      /in the first 3 million steps\. Of the other \d+ million none ran code that was new/,
+      /None of it was seen to pick code, and not all was looked through\. Too much to follow, stopped at step \d+ of the/,
     );
   },
 );
+
+// 300,000 rounds that all count as instructions do not fit into the memory of a test, the 36 behind them do.
+test('a place that needs too much does not keep the next one from being tried', { skip, timeout: 120000 }, async () => {
+  const busy = `const kinds = [0, 1, 2, 1, 0, 2, 2, 1]; let n = 0;
+    for (let k = 0; k < 300000; k++) switch (kinds[k & 7]) { case 0: n++; break; case 1: n += 2; break; case 2: n ^= k; }\n`;
+  const [records] = await traceOf(busy + SCRIPT.split('\n').slice(1).join('\n'));
+  const { chosen, others } = await chooseVm(records, resultOf, undefined, { megabytes: 150 });
+  assert.match(
+    others[0].doubts[0],
+    /^Too much to follow, stopped at step \d+ of the trace, \d+ % of it: it needs more than/,
+  );
+  assert.equal(chosen?.tried.verdict, 'same');
+  assert.equal(chosen.number, 2);
+});

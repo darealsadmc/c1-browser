@@ -6,7 +6,7 @@
 // Nothing is guessed. Every calculation is done again while the list is made, and one that does not give what V8 had
 // becomes an input with its recorded value, named as such. So the list always gives the recorded text, and the
 // inputs say how much of it is explained.
-import { spend, untilLimit, withLimit } from './limit.js';
+import { begins, spend, untilLimit, withLimit } from './limit.js';
 import { parsedJson } from './exact-json.js';
 import { CALC, isCode, isSame, OTHER, Ref, stepsOf } from './shadow.js';
 import { Taint, threadsOf } from './taint.js';
@@ -118,7 +118,8 @@ class History {
     });
     const { shadow } = this.taint;
     const run = () => shadow.run(stepsOf(mine));
-    this.ended = untilLimit(() => `step ${shadow.steps} of the trace`, run, limits);
+    begins('following values');
+    this.ended = untilLimit(() => shadow.where, run, limits);
   }
   tick() {
     const { steps } = this.taint.shadow;
@@ -785,7 +786,7 @@ function functionNamed(name) {
   return own ? GLOBALS[owner][own].bind(GLOBALS[owner]) : globalThis[name];
 }
 
-const BEHIND = { megabytes: 400, part: 0.8 }; // Room for the calculations, also when the trace has filled its own
+const BEHIND = { part: 0.95 }; // Room for the calculations, also when the trace has filled its own
 const MOST_BYTES = 12; // Buffers handed out that are looked at, the ones that were sent first
 
 /** The bytes that a buffer or a view shows, also one of another realm; undefined for everything else. */
