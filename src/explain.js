@@ -197,6 +197,7 @@ function explained(lifted) {
   for (const step of lifted.steps) opcodes.get(step.kind).count++;
   const known = [...opcodes.values()].filter((o) => o.explained);
   if (lifted.dispatch.isPausing) dropPauses(opcodes, lifted.runs);
+  for (const o of opcodes.values()) for (const list of o.blocks.values()) tellFilled(list);
   dropGuards(opcodes);
   const all = [...opcodes.values()].flatMap((o) => [...o.blocks.values()].flat());
   const operands = new Operands(all, state.lasting, variedPlaces(lifted), lifted);
@@ -228,6 +229,24 @@ function explained(lifted) {
       stepsExplained: known.reduce((n, o) => n + o.count, 0),
     },
   };
+}
+
+// `r[a] = r[b].pop()` goes two ways, and only the one for an empty list says what it is for. Any other that takes
+// something off the same list is for one with entries: without that it would be taken for both.
+function tellFilled(ways) {
+  const text = JSON.stringify;
+  const lengths = ways.flatMap((w) => w.conditions).filter(([f, answer]) => !answer && f[0] === 'cell' && f[2][1] === 'length'); // prettier-ignore
+  for (const [length] of lengths) {
+    const isShorter = ({ target, f }) =>
+      target &&
+      text(['cell', ...target]) === text(length) &&
+      f[0] === '+' &&
+      text(f[1]) === text(length) &&
+      f[2][1] < 0;
+    for (const w of ways)
+      if (w.effects.some(isShorter) && !w.conditions.some(([f]) => text(f) === text(length)))
+        w.conditions = [...w.conditions, [length, true]];
+  }
 }
 
 // Places in memory that an instruction wrote to at an address that it calculated.

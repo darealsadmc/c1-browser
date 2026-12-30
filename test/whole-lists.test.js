@@ -98,7 +98,7 @@ for (const [read, instruction] of Object.entries(READS))
   });
 
 // #418
-test('a pop of an empty list takes nothing away', { skip, todo: true }, () =>
+test('a pop of an empty list takes nothing away', { skip }, () =>
   isRight([...FILLED, ['list', 2], ['push', 2, 3], ['pop', 5, 2], ['pop', 5, 2], ['push', 2, 4], ['pop', 5, 1], ['add', 5], ['join', 4, 2], ['add', 4], ['end']])); // prettier-ignore
 
 // Programs of chance, the same ones each time.
