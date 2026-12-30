@@ -843,7 +843,19 @@ export class Shadow {
     if (name === 'apply' && is(call.receiver)) return listed(call.args[1], call.args[0]);
     if (name === 'apply' && is(call.args[0])) return listed(call.args[2], call.args[1]);
     if (name === 'call' && is(call.receiver)) return inTurn([], call.args);
+    if (GOES_OVER.test(name) && call.callee.v?.what === 'native' && is(call.args[0]))
+      return this.#entryFor(call, values);
     return [];
+  }
+  // `list.map(f)` calls f with each entry, its number and the list. Which entry it is shows in what f got. Only before
+  // the program: what an instruction hands to such a function stays in one piece, see src/made-functions.js.
+  #entryFor(call, values) {
+    if (this.#eyes.isInStep?.()) return [];
+    const { receiver: list, args } = call;
+    const n = (call.entry = (call.entry ?? -1) + 1);
+    const held = list?.v?.what === 'Array' && this.heldAt(list.v.id, n);
+    if (!held || held.isOver || values.length < 2 || !isSame(held.v, values[1])) return [];
+    return [args[1] ?? constant(undefined), this.#load(list, constant(n), values[1]), constant(n), list];
   }
   // The function itself, which its own code reads when it calls itself by its name. Undefined if nobody saw which one.
   #calledBy(caller, code) {
@@ -2394,6 +2406,8 @@ function after(list, number) {
 // The objects that a function of the language can write into. The trace does not show what it wrote, and the same value
 // from another source looks as if nothing had happened.
 const WRITES = /^(copyWithin|fill|reverse|set|shift|sort|splice|unshift)$/;
+// The functions of a list that call another one with every entry, from the first to the last.
+const GOES_OVER = /^(every|filter|find|findIndex|flatMap|forEach|map|some)$/;
 const WRITES_FIRST = /^(assign|defineProperty|defineProperties|deleteProperty|getRandomValues|set|setPrototypeOf)$/;
 /** Whether a function of the language with this name writes into an object that it gets. */
 export const isWriting = (name) => WRITES.test(name) || WRITES_FIRST.test(name);

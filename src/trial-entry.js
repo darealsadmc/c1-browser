@@ -75,6 +75,9 @@ function entryIn(records, lifted, made, names) {
   return alone && !alone.why ? alone : (given ?? alone);
 }
 // The script itself is the first one, and nothing can be put into it.
+// Why nobody can say which input a value is: another input can have put another one there.
+const PICKED = 'chosen by a condition before the VM began';
+const PICKED_OR_CHANGED = 'chosen or changed before the VM began, by something that came in';
 const isFunction = (f) => f.code.start > 0;
 const isInPage = (path) => path[0] === PAGE;
 const isUsed = ({ params, cells }) => params.length + cells.length > 0;
@@ -139,6 +142,7 @@ function follow(records, made, names, { frame: { code, nth, given }, loop, run, 
     return {
       why: `the program takes something that does not come straight from an argument`,
       detail: unclear.slice(0, 3).join('; '),
+      isPicked: unclear.some((said) => said.endsWith(PICKED) || said.endsWith(PICKED_OR_CHANGED)),
     };
   const program = codeAmong(inputs, from, made, run);
   // `var KEY = 90` and a table of handlers in the page belong to the interpreter. With others it is another one.
@@ -539,7 +543,7 @@ class Values {
     return held ? (held.isPicked ? null : this.#ofNode(held.node)) : this.#inside(list.v.id, at);
   }
   #ofNode(node) {
-    if (this.#given.isPicked(node)) return { why: 'chosen by a condition before the VM began' };
+    if (this.#given.isPicked(node)) return { why: PICKED };
     if (node.op === 'const') return { isConstant: true };
     if (this.#rewritten.has(node) && !this.#isTouched(node.args[1])) return this.#ofNode(node.from);
     if (node.op === 'cell' && this.#isPage(node.args[0].v) && !this.#isTouched(node.args[1])) {
@@ -614,7 +618,7 @@ class Values {
       return this.#agrees(node, value) ? this.#ofNode(node) : { why: 'another value than the trace has there' };
     }
     const held = this.#cells.get(place);
-    if (held?.isPicked) return { why: 'chosen or changed before the VM began, by something that came in' };
+    if (held?.isPicked) return { why: PICKED_OR_CHANGED };
     if (held) return this.#agrees(held.node, value) ? this.#ofNode(held.node) : { why: 'written without being seen' };
     if (place.startsWith(`${BY_NAME}.`)) {
       const name = place.slice(BY_NAME.length + 1);

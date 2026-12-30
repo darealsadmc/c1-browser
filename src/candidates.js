@@ -35,6 +35,7 @@ const OTHER_THAN_LEFT =
 const BEHIND = 'or the script did more with what it took from the memory of the VM';
 const MOST_CODE = 2e6; // Characters that are read again to know that
 const ONLY_THAT = 'it was tried with no other input';
+const PICKED = 'what the program begins with was chosen before it ran, and another input can choose something else';
 export const RESTS = 'it takes for granted what was the same each time, and nothing proves that';
 export const MOST_NAMED = 20; // Things that are taken for granted
 
@@ -270,6 +271,7 @@ export function readingOf({ chosen, others }) {
   if (elsewhereText(chosen.work) && !chosen.trial?.isEnough)
     return { ...says('open', [...doubts, tried.why, trial.why]), ...more, ...assumed };
   if (rests.length) return { ...says('assumed', [RESTS, tried.why, trial.why, ...doubts]), ...more, ...assumed };
+  if (chosen.trial?.isPicked) return { ...says('open', [PICKED, tried.why, trial.why, ...doubts]), ...more };
   if (takesNothing) return says('fixed', [SAME_EACH_TIME, tried.why, ...doubts]);
   const state = chosen.trial?.isEnough ? 'checked' : 'fits';
   return {

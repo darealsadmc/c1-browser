@@ -139,6 +139,15 @@ const FORMS = {
     code: LONGER,
     isBefore: true,
   },
+  'closures that an input puts into another order in a list of numbers': {
+    make: `${REG} ${ALL} const order = [2, 3]; if (a & 1) order.reverse(); [R[2], R[3]] = order.map((n) => R[n]);`,
+    code: LONGER,
+    isBefore: true,
+  },
+  'a question before the program that chooses nothing': {
+    make: `${REG} let odd = 0; if (a & 1) odd = 1; ${ALL}`,
+    code: LONGER,
+  },
 };
 const OTHERS = [0, 1, 2, 9, 77, 1000, -5, 123456789];
 
@@ -160,12 +169,15 @@ for (const [name, form] of Object.entries(FORMS))
     const isRight = /^(checked|fits|assumed)$/.test(reading.state);
     assert.ok(choice.chosen, JSON.stringify(reading));
     if (form.isOpen && !isRight) return;
+    if (form.isBefore) {
+      assert.equal(reading.state, 'differs', JSON.stringify(reading));
+      return assert.match(reading.why.join(), /for \d+ of \d+ other inputs it gives something else/);
+    }
     const { lifted, explained } = choice.chosen;
     const made = decompile(lifted, explained);
     if (process.env.SHOW)
       t.diagnostic(`${reading.state} ${JSON.stringify(explained.score)}\n${made.code}\n${reading.why}`);
     assert.ok(isRight, JSON.stringify(reading));
-    if (form.isBefore) return assert.notEqual(reading.state, 'checked');
     for (const x of OTHERS) assert.equal(answer(made, x), vm.runInThisContext(source)(x), made.code);
     assert.equal(explained.score.explained, explained.score.opcodes);
     if (!form.isMoving) assert.doesNotMatch(made.code, /<scope|unexplained/);

@@ -1800,6 +1800,7 @@ function cut(records, dispatch, about, most) {
   };
   // Before a run begins nobody knows what its program is, so everything can be.
   shadowEyes.isProgram = (object) => !run || isProgram(object);
+  shadowEyes.isInStep = () => !!step;
   const views = new ViewsOfBytes();
   shadowEyes.view = (v, buffer, start, about) => views.made(v, buffer, start, about);
   shadowEyes.bufferOf = (view, buffer) => views.behind(view, buffer);
