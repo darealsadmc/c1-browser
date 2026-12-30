@@ -300,6 +300,11 @@ function inTurn(effects, helper, places) {
 }
 // What is read after something was written that changes it without naming it: the length of a list that got an entry,
 // and the entries of one that was made shorter.
+const isBehindEnd = (to, f) => {
+  if (to[0] !== 'cell') return false;
+  const length = ['cell', to[1], num('length')];
+  return [...walk(same(to, length) ? f : to[2])].some((g) => same(g, length));
+};
 function lateReads(effects, places) {
   const [late, written] = [new Map(), []];
   for (const { to, f, push, isNew } of pushes(effects)) {
@@ -307,7 +312,9 @@ function lateReads(effects, places) {
     const asked = [f, ...(to[0] === 'cell' && !push ? to.slice(1) : [])].flatMap((x) => [...walk(x)]);
     const isLate = (g) => written.some((w) => !places.mayBe(w.to, g) && places.changes(w.to, g, w.f));
     for (const g of asked) if (isLate(g)) late.set(str(g), g);
-    if (!isNew) written.push({ to, f }); // What this instruction makes is spoken of as it is when it is filled
+    // What this instruction makes is spoken of as it is when it is filled. Only how long `[...list]` was is not known,
+    // so what is put behind its end counts from there.
+    if (!isNew || isBehindEnd(to, f)) written.push({ to, f });
   }
   // An entry goes before the length that finds it.
   return [...late.values()].sort((a, b) => str(b).length - str(a).length);

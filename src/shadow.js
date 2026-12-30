@@ -1149,6 +1149,8 @@ export class Shadow {
     if (target instanceof Ref && this.#lengths.has(target.id)) {
       if (Number.isInteger(key.v) && key.v >= this.#lengths.get(target.id)) {
         this.#lengths.set(target.id, key.v + 1);
+        // A list that an instruction fills in a loop is as long as its input says, and no table of the code.
+        if (this.#eyes.isInStep?.()) this.#worked.add(target.id);
         // Who asks for the length behind that gets another one: `list[list.length] = 1; list[list.length] = 2;`
         longer = plus(key, 1);
         this.#cells.set(`${target.id}.length`, { node: longer, epoch: this.#epoch, at: this.steps });
