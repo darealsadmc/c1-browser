@@ -1,0 +1,137 @@
+// Texts that a program builds letter by letter: `t = []; t.push("a"); t.push("b"); x = t.join("")` and
+// `s = ""; s += "a"; s += "b"`. In the code they stand as one text. Only within one block, where every step runs, and
+// only if nothing else can see the list or the text half done.
+import { change, num, same, walk } from './formula.js';
+import { endsOf, fold, madeOf, swap } from './flow.js';
+
+const str = JSON.stringify;
+const isText = (f) => f?.[0] === 'num' && typeof f[1] === 'string' && !f[2];
+const isPlain = (s) => !s.kept && !s.flag && !s.wild && s.fn === undefined;
+const isJoin = (f, list) => f[0] === 'call' && f[1] === 'join' && same(f[2], list) && f.length <= 4;
+const isGiven = (f, list) => f[0] === 'call' && f[1] === 'apply' && f.length === 5 && same(f[4], list);
+const hasCall = (f) => [...walk(f)].some(([op]) => op === 'call' || op === 'invoke'); // It can read a whole list
+const count = (f, what) => [...walk(f)].filter((g) => same(g, what)).length;
+const formulasIn = (end) => endsOf(end).flatMap((e) => (e.returns ? [e.returns] : []));
+const testsIn = (end) => (end.test ? [end.test, ...testsIn(end.yes), ...testsIn(end.no)] : []);
+const mentions = (blocks, what) =>
+  blocks
+    .flatMap((b) => [
+      ...b.body.flatMap((s) => [s.f, s.to, ...(s.flag ? [s.flag] : [])]),
+      ...formulasIn(b.end),
+      ...testsIn(b.end),
+    ]) // prettier-ignore
+    .reduce((sum, f) => sum + count(f, what), 0);
+
+/**
+ * Joins such texts in all functions and gives which places are read at the beginning.
+ * `evaluated`: the texts that became code in the recording. `pushes`: see src/decompile.js. `shorten`: what is written
+ * once and used once is one statement after it.
+ */
+export function joinLetters(bodies, places, { live, evaluated, pushes, shorten }) {
+  const blocks = [...bodies.values()].flat();
+  if (blocks.some((b) => b.body.some((s) => s.wild))) return live; // It could use anything
+  let changed = false;
+  for (const b of blocks) {
+    if (joinLists(b, blocks, pushes)) changed = true;
+    if (joinSums(b, places)) changed = true;
+  }
+  const now = changed ? shorten() : live;
+  // Last, because nothing in the program reads these.
+  for (const b of [...bodies.values()].flat()) textsOfCode(b, [...bodies.values()].flat(), { evaluated, pushes });
+  return now;
+}
+
+// The new lists of a block that only get constants: { made, list, filling, values }
+function* constantLists(b, blocks, pushes) {
+  for (const made of b.body.filter((s) => s.f[0] === 'fresh' && s.f[1] === 'array' && s.to[0] === 'var')) {
+    const list = made.to;
+    const own = b.body.slice(b.body.indexOf(made) + 1).filter((s) => count(s.to, list));
+    if (!own.length || own.some((s) => !isPlain(s))) continue;
+    const filling = pushes(own);
+    if (!filling.every((s) => s.push && same(s.push, list) && s.f[0] === 'num' && typeof s.f[1] !== 'symbol')) continue;
+    const inOwn = own.reduce((sum, s) => sum + count(s.f, list) + count(s.to, list), 0);
+    const others = mentions(blocks, list) - inOwn - 1;
+    yield { made, own, list, others, values: filling.map((s) => s.f[1]) };
+  }
+}
+function joinLists(b, blocks, pushes) {
+  let changed = false;
+  for (const { made, own, list, others, values } of [...constantLists(b, blocks, pushes)]) {
+    if (others !== 1) continue;
+    const last = b.body.indexOf(own.at(-1));
+    const as = (f) =>
+      change(f, (g) => {
+        if (isJoin(g, list) && (!g[3] || g[3][0] === 'num')) return num(values.join(g[3]?.[1]));
+        return isGiven(g, list) && g[2][0] !== 'num' ? given(g, values) : g;
+      });
+    const from = [made, ...own];
+    const at = b.body.findIndex((s, n) => n > last && count(s.f, list));
+    if (at >= 0) {
+      const s = b.body[at];
+      const f = as(s.f);
+      if (count(f, list)) continue;
+      b.body[at] = { ...s, f: fold(f), pcs: madeOf(...from, s) };
+    } else {
+      const end = inEnd(b.end, as);
+      if ([...formulasIn(end), ...testsIn(end)].some((f) => count(f, list)) || str(end) === str(b.end)) continue;
+      b.end = { ...end, pcs: madeOf(...from, b.end) };
+    }
+    const gone = new Set(from);
+    b.body = b.body.filter((s) => !gone.has(s));
+    changed = true;
+  }
+  return changed;
+}
+// `String.fromCharCode.apply(null, list)`
+const given = (g, values) => {
+  const [, , callee] = g;
+  const name = callee[0] === 'cell' && callee[2][0] === 'num' ? callee[2][1] : null;
+  return /^from(CharCode|CodePoint)$/.test(name) ? ['call', name, callee[1], ...values.map((v) => num(v))] : g;
+};
+const inEnd = (end, as) => {
+  if (end.test) return { ...end, test: fold(as(end.test)), yes: inEnd(end.yes, as), no: inEnd(end.no, as) };
+  return end.returns ? { ...end, returns: fold(as(end.returns)) } : end;
+};
+
+// `x = y + "a"` and later `x += "b"`, if nothing in between asks for x or changes what it is made of.
+function joinSums(b, places) {
+  let changed = false;
+  for (let n = 0; n < b.body.length; n++) {
+    const first = b.body[n];
+    if (!isPlain(first) || hasCall(first.f) || !(isText(first.f) || (first.f[0] === '+' && isText(first.f[2]))))
+      continue;
+    for (let k = n + 1; k < b.body.length; k++) {
+      const s = b.body[k];
+      if (!isPlain(s)) break;
+      if (same(s.to, first.to) && s.f[0] === '+' && same(s.f[1], first.to) && isText(s.f[2])) {
+        b.body[k] = { ...s, f: fold(swap(s.f, first.to, first.f)), pcs: madeOf(first, s) };
+        b.body.splice(n--, 1);
+        changed = true;
+        break;
+      }
+      const isTouched = places.reads(s, first.to) || places.changes(s.to, first.to, s.f);
+      if (isTouched || places.isStale(first.f, s) || places.isStale(first.to, s)) break;
+    }
+  }
+  return changed;
+}
+
+// A list that the program fills and never reads. If the recording has a text of just these letters that became code,
+// that is what the list was for: the interpreter joined it and made a handler out of it.
+function textsOfCode(b, blocks, { evaluated, pushes }) {
+  for (const { made, own, list, others, values } of [...constantLists(b, blocks, pushes)]) {
+    const text = values.every((v) => typeof v === 'string') ? values.join('') : null;
+    if (others || !evaluated.has(text)) continue;
+    const gone = new Set(own);
+    const s = { to: list, f: num(text), pc: made.pc, pcs: madeOf(made, ...own) };
+    b.body = b.body.filter((o) => !gone.has(o)).map((o) => (o === made ? s : o));
+  }
+}
+
+/** A statement as lines: `x = "a\nb"` stands in as many as the text has. */
+export function inLines(s, { statement, show }) {
+  const parts = isText(s.f) && !s.push && !s.flag && s.to[0] !== 'unused' ? s.f[1].match(/[^\n]*\n|[^\n]+$/g) : null;
+  if (!parts || parts.length < 2) return [statement(s)];
+  const ends = (n) => (n < parts.length - 1 ? ' +' : ';');
+  return [`${show(s.to)} =`, ...parts.map((part, n) => `  ${str(part)}${ends(n)}`)];
+}

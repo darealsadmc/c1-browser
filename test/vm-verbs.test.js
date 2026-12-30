@@ -177,6 +177,48 @@ test('code never writes what was given as a number, and marks what it only assum
   assert.match(listed, /\.length/);
 });
 
+const read = (name) => {
+  const text = fs.readFileSync(new URL(`../bench/others/${name}`, import.meta.url), 'utf8');
+  return name.endsWith('.json') ? JSON.parse(text) : text;
+};
+// The mark goes with the number when it is calculated with, and then the code looked as if nothing had been given.
+test('code names what was the same in both recordings, also when only a result of it is left', { skip }, async (t) => {
+  const { file, call } = desk(t);
+  // Handlers in a table, registers in an object, and what it was called with in a list.
+  const script = (name, given) => {
+    const code = [1, 0, 0, 1, 1, 1, 1, 2, 2, 2, 3, 0, 1, 3, 3, 3, 2, 4, 3];
+    return file(
+      name,
+      `(function (given) { var R = {}, C = [${code}], p = 0, on = true, out;
+      var H = { 1: function () { var a = C[p++]; R[a] = given[C[p++]]; },
+        2: function () { var a = C[p++]; R[a] = R[C[p++]] * 7 + R[C[p++]]; },
+        3: function () { var a = C[p++]; R[a] = R[C[p++]] ^ R[C[p++]]; }, 4: function () { out = R[C[p++]]; on = false; } };
+      while (on) { var o = C[p++]; H[o](); } return out; })(${JSON.stringify(given)})`,
+    );
+  };
+  const codeOf = async (given, other) => {
+    const answer = await call('vm', { recording: script('a.js', given), against: script('b.js', other), show: 'code' });
+    return answer.code.text;
+  };
+  const all = await codeOf([5, 6, 7], [5, 6, 7]);
+  assert.match(all, /return 46;/);
+  assert.match(all, /\/\/ assumed: .*\[0\] = 5, .*\[1\] = 6, .*\[2\] = 7$/m);
+  assert.match(await codeOf([5, 6, 7], [9, 6, 7]), /\/\/ assumed: [^=]*\[1\] = 6, [^=]*\[2\] = 7$/m);
+  assert.doesNotMatch(await codeOf([5, 6, 7], [1, 2, 3]), /assumed/);
+  // A VM of others with checks that were left out: they are counted in a line of their own, and are no places.
+  const [others, { inputs }] = ['js', 'json'].map((end) => read(`js-virtualizer/gcd.${end}`));
+  const [recording, against] = ['c.js', 'd.js'].map((name) => file(name, `${others}\nf(${inputs[0]})`));
+  const { text: gcd } = (await call('vm', { recording, against, show: 'code' })).code;
+  assert.match(gcd, /\/\/ left out: \d+ checks? of the interpreter/);
+  assert.doesNotMatch(gcd, /\/\/ assumed/);
+  // What stands there can come from a page and never ends the comment.
+  const text = 'x\u2028process.exit(1)//';
+  const code = await codeOf([text, 6, 7], [text, 6, 7]);
+  const comment = code.split('\n').find((line) => line.includes('// assumed'));
+  assert.match(comment, /process\.exit/);
+  assert.doesNotMatch(comment, /[\r\u2028\u2029]/);
+});
+
 test('a trace that ends early says so in every answer', { skip }, async (t) => {
   const { store, file, dir } = desk(t);
   const { call } = harness(store);

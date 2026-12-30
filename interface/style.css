@@ -230,6 +230,7 @@ td { padding: 3px 6px; vertical-align: top; }
 #detail .plain { margin: -6px 0 6px -10px; }
 .orders { display: flex; flex-wrap: wrap; gap: 0 4px; margin: 6px 0 0 -8px; }
 #detail .orders .plain { margin: 0; }
+#detail .vm-list .soft .plain { margin-left: -6px; }
 #detail summary { cursor: pointer; padding: 4px 0; }
 .plainlist li { padding-bottom: 1px !important; }
 .plainlist li::after { display: none; }

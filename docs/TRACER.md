@@ -258,8 +258,8 @@ that are found the same way in the whole run get one name, arguments put into an
 began with becomes a parameter, and what is read from its memory afterwards becomes the result. Checks of the interpreter on tables that
 never change are left out if they never failed. The program is then called `assumed`, because another input could still fail one.
 With a second recording, an entry of a list that no instruction writes to becomes a constant if it was the same both times. In the code it
-is marked, `3 /* assumed */`, and the first lines say what is assumed and how many checks are left out. A field such as `s.length` or a value
-that was given always stays under the name of its source.
+is marked, `3 /* assumed */`. The mark goes when the number is calculated with, so the first lines name up to ten of these places with their
+values, and say how many checks are left out. A field such as `s.length` or a value that was given always stays under the name of its source.
 
 A parameter has the recorded value as its default, so the program can be run as it stands. The line behind the heading,
 `[v, v2] = Object.assign([v, v2], arguments)`, is there because JavaScript uses a default for `undefined` too, and that is an input like
@@ -278,7 +278,7 @@ any other (`src/program-heading.js`).
 | `wrong`, `none` | Something speaks against it, or against every place that picks code |
 
 **Trial with new inputs** (`src/trial.js`). The script and its decompiled program run in the V8 test program with the same changed inputs, and
-what the function of the interpreter gives is compared.
+what the function of the interpreter gives is compared, and so is what it leaves in variables of the page.
 
 - **Where the input goes in.** A program takes registers and lists as they stood when the VM began. So the arguments of one function that was
   running then are changed, the outermost one that will do. `src/trial-entry.js` follows in the trace which part of the program came from
@@ -288,8 +288,14 @@ what the function of the interpreter gives is compared.
 - **What says nothing.** An input that leads the program to a way or an entry that nobody recorded is counted and not judged. So is one that the
   script refuses before its VM begins. A program that is right for few inputs and stops for the others stays `fits`.
 - **An input that the program does not use** is changed for the script alone. If the result changes, that is a difference too.
-- **No trial** is made if a value of the program is worked out from an argument before the VM begins, if it comes from a variable of the page, if
-  the interpreter leaves its result in memory or was made by `eval`, or if the script does not run without its page. `why` says which.
+- **Variables of the page** (`src/trial-page.js`) are inputs like arguments, whether the script reads them as `input` or as `window.input`. After
+  each run every variable that is something else than before is compared, in objects and lists entry by entry. What the script changes with the
+  recorded input and no instruction does is the state of the interpreter, such as its stack, and is left out. A variable that only the script
+  changes with another input could be either, so that input says nothing. `let` and `const` outside of all functions are no variables of the page.
+  What the script itself sets there before the call, by a constant or a literal, and only the interpreter uses (`var KEY = 90`, a table of
+  handlers) is no input: with another one it would be another VM. The answer names it under what was not changed.
+- **No trial** is made if a value of the program is worked out from an argument before the VM begins, if the interpreter leaves its result
+  elsewhere in memory or was made by `eval`, or if the script does not run without its page. `why` says which.
 - **Memory.** A script that makes a text or list as large as a value says only gets numbers up to 65,535. For buffers a trial needs a V8 test
   program with a limit of its own; without one there is no trial, and `why` says so (`src/takes-memory.js`).
 
@@ -327,7 +333,14 @@ meanings, objects and texts in registers. For those:
 - **Operands** (`src/operands.js`). What is made only of program bytes, addresses and a key that itself is made of nothing else is one
   operand with one value at each address. The key disappears, and ways that differ only in how they decode become one.
 - **Positions that count whole instructions** (`src/counted-from.js`). In `code[p * 4 + 1]` or `text.slice(p * 8 + 2, p * 8 + 4)` one step
-  of `p` is several places of the program. Formulas keep the address, and the position is the address divided by that.
+  of `p` is several places of the program. Formulas keep the address, and the position is the address divided by that. Only for addresses
+  that go up: a program that is read backwards comes out right, but with this arithmetic in its code.
+- **An interpreter that runs itself** (`src/values-before.js`). Before its loop a function can call the same interpreter once more. The one
+  that runs is the outermost function that stands in the loop, and each run gets the variables that were set for it.
+- **Texts built letter by letter** (`src/letters-together.js`): `t = []; t.push("a"); …; x = t.join("")` and `s += "a"` are one text in the code,
+  if every part is a constant, no branch lies in between and nothing else sees the list or the text half done. A list that the program fills
+  and never reads is written as a text only if `eval` or `new Function` got exactly this text in the recording. The code does not show that
+  the interpreter evaluated it.
 - **Operands that are read ahead** (`src/carried-numbers.js`) lie in variables when their instruction begins. A variable of the interpreter
   that holds the same number on every way into a block is that number there. A program that writes over its own instructions keeps the reads.
 - **Functions.** An instruction that stores the address behind itself is a call if a later one goes back there. Calls and returns have to
@@ -516,8 +529,8 @@ lacks it), those of MD4 and of BLAKE2. BLAKE2s and BLAKE3 are not told apart.
 `src/purpose.js` follows the objects of the browser through the steps, so `navigator.languages` is known by its name wherever the program
 keeps it. The summary lists what was read and called, and says what the program looks like: `protection` (many things that differ between
 browsers, and a hash, a cipher or something sent), `readings` (the same, but neither was seen), `game` (it draws and never reads the picture
-back), `calculation` (nothing of the browser), or `unclear`. It is a guess with reasons, no proof. Whether the caller of the VM sends its
-result is not looked at yet; that needs steps in a recording of the browser.
+back), `calculation` (nothing of the browser), or `unclear`. It is a guess with reasons, no proof. It does not look at whether the caller of
+the VM sends its result. `sent` names the steps of the VM whose readings are in what any code of the page handed to the browser.
 
 ### What the VM held at every step
 

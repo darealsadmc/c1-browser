@@ -9,8 +9,8 @@
 //   call               what a built-in function returned; `name`, args are the receiver and the arguments
 //   given              came from outside: a parameter no traced code passed, an error, an object that was just made
 // cut() begins a new stretch: what was calculated before it counts as already there, so nodes never reach further
-// back than that. It may
-// be given a function that picks nodes which keep their history all the same.
+// back than that. It may be given a rule, { keeps(node, cell) }, for nodes that keep their history all the same, see
+// src/kept-formulas.js.
 import { spend } from './limit.js';
 import { Unpacker } from './answers.js';
 import { ByName } from './by-name.js';
@@ -104,9 +104,13 @@ const isAlike = (a, b, depth = 0) => {
   if (a.op !== b.op || !Object.is(a.v, b.v) || depth > MOST_ALIKE) return false;
   if (a.op === 'const') return true;
   if (a.op === 'reg') return a.code === b.code && a.name === b.name;
-  if (a.op === 'cell') return a.cell !== null && a.cell === b.cell;
+  // A text has no place in memory, and nothing changes it, so its length is the same each time.
+  const isOfText = a.op === 'cell' && isText(a.args[0].v) && isText(b.args[0].v);
+  if (a.op === 'cell' && !isOfText) return a.cell !== null && a.cell === b.cell;
   return (
-    a.op in CALC && a.args.length === b.args.length && a.args.every((arg, n) => isAlike(arg, b.args[n], depth + 1))
+    (isOfText || a.op in CALC) &&
+    a.args.length === b.args.length &&
+    a.args.every((arg, n) => isAlike(arg, b.args[n], depth + 1))
   );
 };
 
@@ -347,6 +351,11 @@ const numbered = (list = [], isKept = false) => ({
     if (!isKept || list[id] === undefined) list[id] = v;
   },
 });
+const isFunctionOf = (node, { script, start }) => {
+  const v = node?.itself ?? node?.v;
+  return v instanceof Ref && v.what === 'function' && v.about === `${script}:${start}`;
+};
+
 export class Shadow {
   steps = 0;
   skipped = 0; // Those of functions that were left out
@@ -437,8 +446,8 @@ export class Shadow {
   #sweep() {
     const since = this.#frames[0]?.since ?? 0; // The function on top of the script's is never older than its callers
     const isNeeded = ({ node, epoch }) => {
-      if (this.#rounds ? epoch >= since : epoch === this.#epoch || this.#keep?.(node)) return true;
-      return this.#aside.some((a) => a.epoch === epoch || a.keep?.(node));
+      if (this.#rounds ? epoch >= since : epoch === this.#epoch || this.#keep?.keeps(node)) return true;
+      return this.#aside.some((a) => a.epoch === epoch || a.keep?.keeps(node));
     };
     for (const [cell, held] of this.#cells) {
       if (!held.node || isNeeded(held)) continue;
@@ -674,6 +683,7 @@ export class Shadow {
       pending: null,
       id: this.position, // Of its call in the trace: the same for every walk that comes by here
       given: this.#allGiven(values, passed),
+      itself: this.#calledBy(caller, code),
       newest: this.#newest,
       since: caller?.since ?? 0,
       ghosts: this.#ghosts,
@@ -723,8 +733,7 @@ export class Shadow {
   #passed(caller, code) {
     const call = caller?.call;
     if (!call) return [];
-    const is = (node) =>
-      node?.v instanceof Ref && node.v.what === 'function' && node.v.about === `${code.script}:${code.start}`;
+    const is = (node) => isFunctionOf(node, code);
     if (is(call.callee) && !call.isSpread) return [call.receiver, ...call.args];
     if (call.callee.v instanceof Ref && call.callee.v.what === 'bound') {
       const [target, bound = 0] = call.callee.v.about.split('+');
@@ -745,6 +754,13 @@ export class Shadow {
     if (name === 'call' && is(call.receiver)) return call.args;
     return [];
   }
+  // The function itself, which its own code reads when it calls itself by its name. Undefined if nobody saw which one.
+  #calledBy({ call } = {}, code) {
+    const passes = call && /^(call|apply)$/.test(call.name);
+    const callees = passes ? [call.callee, call.receiver, call.args[0]] : [call?.callee];
+    const callee = callees.find((node) => isFunctionOf(node, code));
+    return callee?.itself ?? callee?.v;
+  }
   // Another function begins. One that has run its last bytecode did not call it.
   #endFinished() {
     const top = this.#frames.at(-1);
@@ -757,6 +773,11 @@ export class Shadow {
   /** An object of the recording, by its number. */
   object(id) {
     return this.#objects.get(id);
+  }
+  /** The value that a place of an object holds now: { v }, or undefined if nobody saw one. */
+  heldAt(id, key) {
+    const held = this.#cells.get(`${id}.${key}`);
+    return held?.node ?? held;
   }
   /** What a place of an object holds now, as a read of it, or null. */
   peek(id, key) {
@@ -772,7 +793,7 @@ export class Shadow {
   #heldIn(list, n) {
     const cell = `${list.v.id}.${n}`;
     const held = this.#cells.get(cell);
-    if (!held || (held.node && (!this.#isOld(held) || this.#keep?.(held.node)))) return held?.node;
+    if (!held || (held.node && (!this.#isOld(held) || this.#keep?.keeps(held.node)))) return held?.node;
     const v = held.node ? held.node.v : held.v;
     return { op: 'cell', args: [list, constant(n)], v, cell, serial: ++this.#serial };
   }
@@ -864,7 +885,7 @@ export class Shadow {
   #get(f, name) {
     const held = f.regs.get(name);
     if (!held) return constant(OTHER);
-    if (this.#isOld(held) && !this.#keep?.(held.node)) {
+    if (this.#isOld(held) && !this.#keep?.keeps(held.node)) {
       const was = held.node;
       held.node = {
         op: 'reg',
@@ -874,6 +895,7 @@ export class Shadow {
         frame: f.id,
         code: f.code.number,
         serial: ++this.#serial,
+        ...(held.node.itself && { itself: held.node.itself }),
       };
       held.epoch = this.#epoch;
       this.#eyes.aged?.(held.node, was);
@@ -896,7 +918,7 @@ export class Shadow {
     if (node && primitive(v) && !isSame(node.v, v) && this.unseen.size < MOST_CELLS) this.unseen.add(v);
     // An earlier read of the same place says how the address was found then. Two operands can name one place by chance.
     const isOther = () => this.precise && node.cell === cell && node.args[1] !== key && key.op !== 'const';
-    if (!node || !isSame(node.v, v) || (this.#isOld(held) && !this.#keep?.(node, cell)) || isOther()) {
+    if (!node || !isSame(node.v, v) || (this.#isOld(held) && !this.#keep?.keeps(node, cell)) || isOther()) {
       node = { op: 'cell', args: [object, key], v, cell, serial: ++this.#serial };
       if (cell) this.#cells.set(cell, { node, epoch: this.#epoch });
     } else if (
@@ -1014,7 +1036,9 @@ export class Shadow {
         this.#put(f, o[0], acc);
         return;
       case 'Mov':
-        this.#put(f, o[1], o[0] === '<closure>' || o[0] === '<context>' ? constant(OTHER) : this.#get(f, o[0]));
+        // Only a call asks which function it is: a handler can be made anew each time, and be another one.
+        if (o[0] === '<closure>') this.#put(f, o[1], { ...constant(OTHER), itself: f.itself });
+        else this.#put(f, o[1], o[0] === '<context>' ? constant(OTHER) : this.#get(f, o[0]));
         return;
       case 'LdaZero':
         f.acc = constant(0);
@@ -1434,12 +1458,16 @@ export class Shadow {
         !lookedUp && receiver.v instanceof Ref && this.#lengths.has(receiver.v.id) ? receiver.v.id : undefined;
       if (native && list !== undefined && name === 'push') return this.#push(receiver, args, v);
       if (native && list !== undefined && name === 'pop') return this.#pop(receiver, v);
+      if (native && list !== undefined && name === 'at' && Number.isInteger(args[0]?.v)) {
+        const at = this.#fromEnd(f, receiver, args[0], this.#lengths.get(list));
+        if (at) return this.#load(receiver, at, v);
+      }
       if (native && !lookedUp && name === 'imul') return { op: 'imul', args, v };
       // A program can be kept in a text. `charCodeAt.call(text, n)` reads it as well.
       const isBorrowed = name === 'call' && receiver.v?.what === 'native' && !isLookedUp(receiver) && args.length > 0;
       const [method, text, given] = isBorrowed ? [receiver.v.about, args[0], args.slice(1)] : [name, receiver, args];
       if (native && !lookedUp && isText(text.v)) {
-        const read = this.#ofText(method, text, given, v);
+        const read = this.#ofText(f, method, text, given, v);
         if (read) return read;
       }
       return called(v);
@@ -1454,8 +1482,14 @@ export class Shadow {
   }
   // What a function gives that takes letters out of a text, or null. With `precise` all of them are one and the same:
   // the numbers of the letters, put together again.
-  #ofText(name, text, args, v) {
-    const at = args[0] ?? constant(0);
+  #ofText(f, name, text, args, v) {
+    const isFromEnd =
+      this.precise &&
+      Number.isInteger(args[0]?.v) &&
+      (name === 'at' || (/^(slice|substr)$/.test(name) && args[0].v < 0));
+    const place = isFromEnd ? this.#fromEnd(f, text, args[0], text.v.length) : null;
+    if (name === 'at' && !place) return null;
+    const at = place ?? args[0] ?? constant(0);
     if (name === 'charCodeAt')
       return (this.precise && at.v === 0 && !Number.isNaN(v) && numberOf(text)) || this.#char(text, at, v);
     if (!this.precise || !Number.isInteger(at.v) || at.v < 0) return null;
@@ -1465,10 +1499,31 @@ export class Shadow {
     }
     const isPiece = /^(charAt|at|slice|substring|substr)$/.test(name);
     // Where a piece ends has to follow from where it begins: a fixed number of letters behind it.
-    const isFar = args[1] && !/^(charAt|at)$/.test(name) && (name === 'substr' ? args[1].op !== 'const' : gap(at, args[1]) !== v?.length); // prettier-ignore
+    const isFar = args[1] && !/^(charAt|at)$/.test(name) && (name === 'substr' ? args[1].op !== 'const' : gap(args[0], args[1]) !== v?.length); // prettier-ignore
     if (!isPiece || typeof v !== 'string' || isFar) return null;
     if (args.length < 2 && !/^(charAt|at)$/.test(name)) return null;
+    // Behind the last letter `at` gives no text at all.
+    if (name === 'at' && args[0]?.v >= 0) this.#asks(f, '<', at, this.#load(text, LENGTH, text.v.length));
     return this.#letters(text, at, v);
+  }
+  // `at(-1)` and `slice(-2, …)` count from the end. Null if nobody knows where that is, or if it lies before the first.
+  #fromEnd(f, holder, at, length) {
+    if (at.v < 0 && !(length + at.v >= 0)) return null;
+    // The call is right for every input, but only what was seen of a list can be given by it.
+    const isSeen = () => isText(holder.v) || [...Array(length).keys()].every((n) => this.peek(holder.v.id, n));
+    if (at.op !== 'const' && this.#eyes.isInput?.(at) && isSeen()) return null;
+    this.#asks(f, '===', at, this.#two('|', at, constant(0))); // Of 1.5 and of undefined it takes the whole part
+    this.#asks(f, '<', at, constant(0));
+    if (at.v >= 0) return at;
+    const place = this.#two('+', this.#load(holder, LENGTH, length), at);
+    this.#asks(f, '<', place, constant(0));
+    return place;
+  }
+  // What V8 does here hangs on this comparison, as if the script had a branch for it.
+  #asks(f, op, a, b) {
+    if (a.op === 'const') return;
+    const is = { op, args: [a, b], v: CALC[op](a.v, b.v) };
+    this.#eyes.branch?.({ op: '!', args: [is], v: !is.v }, !is.v, f, f.last);
   }
   #letters(text, at, v) {
     if (!v || v.length > MOST_LETTERS) return null;

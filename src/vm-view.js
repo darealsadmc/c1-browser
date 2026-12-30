@@ -13,6 +13,7 @@ import { rolesOf } from './vm-roles.js';
 
 const CELLS = 64; // Of one list, if nothing else is asked for
 const LONG = 80;
+export const UNSEEN = '(not seen)';
 
 export function show(v, most = LONG) {
   if (v === OTHER || typeof v === 'symbol') return '?';
@@ -229,7 +230,7 @@ export class VmView {
       const [a, b] = [same === undefined ? null : this.states.value(same, other), this.states.value(id, n)];
       if (a && b && Object.is(a.v, b.v)) continue;
       const { step } = this.states.writer(id, to) ?? {};
-      const [before, after] = [a, b].map((x) => (x ? show(x.v) : '(not seen)'));
+      const [before, after] = [a, b].map((x) => (x ? show(x.v) : UNSEEN));
       out.push({ ...this.describe(id), before, after, step });
     }
     const order = (c) => this.roles.findIndex((r) => r.role === c.role);
@@ -258,10 +259,17 @@ export class VmView {
     const ids = this.placesOf(slot, n);
     const by = ids.length === 1 ? this.states.writer(ids[0], n) : null;
     const { key, first, seen } = this.states.places[ids[0]] ?? {};
+    if (by?.by) return { code: by.by.code, isCertain: false, why: by.by.name };
     if (!this.records || ids.length !== 1 || (by && by.how !== 'outside') || (!by && first < 0)) return undefined;
     this.whoPut ??= new WhoPut(this.records, this.states);
     const found = this.whoPut.of(key, by ? by.step : seen, by ? by.v : this.states.beginning(ids[0]));
     return found ?? { code: undefined, isCertain: false };
+  }
+  // Something changed the place, or nobody looked at it before. A later value is never told as the one of now.
+  #unseen(id, n) {
+    const next = this.states.following(id, n);
+    if (!next) return UNSEEN;
+    return `(not seen here, next ${next.how === 'outside' ? 'read' : 'written'} at step ${next.step}: ${show(next.v, 200)})`;
   }
   // One value at one step: what it was, who wrote it, when it changes next, and all it was.
   value(slot, n, { after = 0, limit = 100 } = {}) {
@@ -274,13 +282,16 @@ export class VmView {
     return {
       ...this.describe(id),
       step: this.#row(this.states.step(n)),
-      value: held ? show(held.v, 2000) : '(not seen)',
+      value: held ? show(held.v, 2000) : this.#unseen(id, n),
       written_by: this.states.writer(id, n)?.step ?? null,
       next_change: this.states.nextWrite(id, n),
       times: all.length,
-      history: all
-        .slice(after, after + limit)
-        .map((w) => ({ step: w.step, value: show(w.v), ...(w.how === 'outside' && { outside: true }) })),
+      history: all.slice(after, after + limit).map((w) => ({
+        step: w.step,
+        value: show(w.v),
+        ...(w.how === 'outside' && { outside: true }),
+        ...(w.by && { by: w.by.name }),
+      })),
     };
   }
 
@@ -300,7 +311,8 @@ export class VmView {
   }
   // Back over the instructions that made a value. `slot` can also be `argument2`: what the call of this step was
   // given. { ends: [{ kind, name, value, step }], made: [{ step, address, name, formula, value, how, from }], isCut }.
-  // `from` has the positions in `made` that went into it; the first one is the value itself.
+  // `from` has the positions in `made` that went into it or picked something for it; the first one is the value itself.
+  // `of`: { made, ends }, the positions of those that went into it.
   origin(slot, n) {
     const { follower } = this;
     const [, argument] = /^argument(\d+)$/.exec(slot) ?? [];
@@ -313,6 +325,7 @@ export class VmView {
       found = follower.backFrom(f, n, part);
     } else found = follower.back(this.#keyOf(slot, n), n);
     const { nodes, ends, isCut } = found;
+    const placeOf = new Map(ends.map((end, k) => [end, k]));
     return {
       ends: ends.map(({ kind, how, name, key, v, step }) => ({
         kind,
@@ -329,6 +342,7 @@ export class VmView {
         value: show(node.v),
         how: node.how,
         from: [...new Set(node.from.filter((x) => 'node' in x).map((x) => x.node))],
+        of: intoIt(node.from, placeOf),
       })),
       isCut,
     };
@@ -356,4 +370,12 @@ export class VmView {
     }));
     return { uses: uses_, isCut };
   }
+}
+// The positions of what went into a value itself, each once.
+function intoIt(links, placeOf) {
+  const those = links.filter((x) => x.how === 'value');
+  return {
+    made: [...new Set(those.flatMap((x) => ('node' in x ? [x.node] : [])))],
+    ends: [...new Set(those.flatMap((x) => (placeOf.has(x.end) ? [placeOf.get(x.end)] : [])))],
+  };
 }

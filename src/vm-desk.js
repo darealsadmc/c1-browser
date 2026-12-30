@@ -9,7 +9,7 @@ import { interpreterOf } from './same-handlers.js';
 import { TracedVm } from './traced-vm.js';
 import { listingRows, opcodeRows } from './vm-listing.js';
 import { ROLES } from './vm-roles.js';
-import { show } from './vm-view.js';
+import { show, UNSEEN } from './vm-view.js';
 
 const USES = 500; // Rows of one answer
 const HISTORY = 1000;
@@ -175,20 +175,19 @@ export class VmDesk {
         );
     const rows = ids.map((id) => {
       const parts = new Set();
-      let [last, begin, end] = [null, null, null];
+      let [begin, end] = [null, null];
       for (const w of states.history(id)) {
         if (w.step >= from && w.step < to) parts.add(Math.floor(((w.step - from) * wide) / (to - from)));
         begin ??= w.step;
         end = w.step;
-        last = w.v;
       }
-      const held = end === null ? states.beginning(id) : last;
+      const held = states.end(id);
       return {
         ...this.#view.describe(id),
         writes: states.timesWritten(id),
         begin,
         end,
-        value: show(held),
+        value: held ? show(held.v) : UNSEEN,
         parts: [...parts],
       };
     });
@@ -214,7 +213,13 @@ export class VmDesk {
   }
   origin({ slot, n }) {
     const { ends, made: all, isCut } = this.#view.origin(slot, n);
-    const made = all.filter((m) => m.how === 'value');
+    // Without what only picked something, so what went into each stands at another position now.
+    const values = all.map((m, k) => ({ ...m, k })).filter((m) => m.how === 'value');
+    const now = new Map(values.slice(0, USES).map(({ k }, n) => [k, n]));
+    const made = values.map(({ from, k: before, of, ...m }) => ({
+      ...m,
+      of: { made: of.made.flatMap((k) => now.get(k) ?? []), ends: of.ends.filter((k) => k < USES) },
+    }));
     return {
       ends: ends.slice(0, USES),
       made: made.slice(0, USES),

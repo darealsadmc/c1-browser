@@ -61,11 +61,17 @@ struct Entry {
 #[derive(Default)]
 pub struct Texts {
     all: Vec<Entry>,
+    letters: usize, // That were put together, not those of the trace
+    /// A script that doubles a text again and again asks for more than there is. Then nothing more is worked out.
+    pub is_full: bool,
 }
 
 /// `TYPES` of src/shadow.js. They are the first texts, so the number of a type is the number of its name.
 pub const TYPES: [&str; 8] = ["number", "string", "symbol", "boolean", "bigint", "undefined", "function", "object"];
-const BEGINNING: usize = 1024;
+pub const BEGINNING: usize = 1024;
+const LONGEST: usize = (1 << 29) - 24; // V8 makes none that is longer
+const MOST_LETTERS: usize = 1 << 28;
+const MOST_TEXTS: usize = 1 << 27;
 
 impl Texts {
     pub fn new() -> Self {
@@ -90,14 +96,22 @@ impl Texts {
         self.all[n as usize].length
     }
     pub fn join(&mut self, a: u32, b: u32) -> u32 {
+        // Without letters it is the other one. So every piece has a letter, and putting them together ends.
+        if self.length(a) == 0 || self.length(b) == 0 {
+            return if self.length(a) == 0 { b } else { a };
+        }
         let length = self.length(a) + self.length(b);
+        if length > LONGEST || self.all.len() > MOST_TEXTS {
+            self.is_full = true;
+            return a;
+        }
         self.push(Text::Joined(a, b), length)
     }
     /// The letters of a text.
     pub fn units(&mut self, n: u32) -> &[u16] {
         let (owner, length) = self.owner_of(n);
         match &self.all[owner as usize].text {
-            Text::Whole(units) => &units[..length],
+            Text::Whole(units) => units.get(..length).unwrap_or(&[]),
             _ => &[], // owner_of() gives none but whole ones
         }
     }
@@ -107,7 +121,7 @@ impl Texts {
         let mut at = n;
         loop {
             match &self.all[at as usize].text {
-                Text::Whole(units) => return &units[..length],
+                Text::Whole(units) => return units.get(..length).unwrap_or(&[]),
                 Text::BeginOf(other, _) => at = *other,
                 Text::Joined(..) => return &[],
             }
@@ -145,6 +159,11 @@ impl Texts {
         // The letters move to the whole if nobody has added to them yet.
         let mut units = Vec::new();
         let is_all = self.length(owner) == length;
+        self.letters += self.length(n) - if is_all { length } else { 0 };
+        if self.letters > MOST_LETTERS {
+            self.is_full = true;
+            return;
+        }
         if let Text::Whole(held) = &mut self.all[owner as usize].text {
             if is_all && !pieces.is_empty() {
                 units = std::mem::take(held);
@@ -191,7 +210,7 @@ impl Texts {
     pub fn starts_with(&mut self, a: u32, beginning: u32) -> bool {
         self.units(a);
         self.units(beginning);
-        self.known(a).starts_with(self.known(beginning))
+        !self.is_full && self.known(a).starts_with(self.known(beginning))
     }
     fn is_less(&mut self, a: u32, b: u32) -> bool {
         self.units(a);
@@ -511,10 +530,6 @@ impl Texts {
             _ => Bool(!self.truth(v)),
         }
     }
-}
-/// How many characters a trace has of a long text
-pub const fn beginning() -> usize {
-    BEGINNING
 }
 
 #[cfg(test)]

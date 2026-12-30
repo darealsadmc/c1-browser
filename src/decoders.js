@@ -54,7 +54,7 @@ function textOf(v) {
   return v === undefined ? 'undefined' : JSON.stringify(v);
 }
 
-const cache = new WeakMap(); // Records -> what was found in them
+const cache = new WeakMap(); // Records -> { known: Map of steps -> what was found in them, search, seen: its steps }
 
 // { numbers: Set of the functions, tables: Map "script:start" -> { name, script, start, end, isBusy, texts: Map
 //   arguments -> text, earlier: the functions that ran, for each place that called it when it still gave other texts };
@@ -65,21 +65,25 @@ const cache = new WeakMap(); // Records -> what was found in them
 // Up to `most` steps outside of what was found are looked at, for whoever does not look further either. What was found
 // then holds for these steps: later ones can still show that a function is no decoder.
 export function decodersOf(records, most = Infinity) {
-  if (!cache.has(records)) cache.set(records, new Map());
-  const known = cache.get(records);
+  if (!cache.has(records)) cache.set(records, { known: new Map(), search: null, seen: 0 });
+  const kept = cache.get(records);
+  const { known } = kept;
   if (known.has(Infinity)) return known.get(Infinity);
   if (!known.has(most)) {
-    const found = searchFor(records, most);
+    const found = searchFor(records, most, kept);
     known.set(found.isWhole ? Infinity : most, found);
+    if (found.isWhole) kept.search = null; // It holds as much as a whole walk does
     return found;
   }
   return known.get(most);
 }
-// Where nearly all that runs decodes texts, the program itself can begin late.
-function searchFor(records, most) {
-  const search = searchIn(records);
+// Where nearly all that runs decodes texts, the program itself can begin late. A trace that was looked at up to some
+// step already is read on from there: `kept` holds how far.
+function searchFor(records, most, kept) {
+  if (!kept.search || kept.seen > most) Object.assign(kept, { search: searchIn(records), seen: 0 });
   for (let steps = most; ; steps *= WIDER) {
-    const found = search.to(steps);
+    const found = kept.search.to(steps);
+    kept.seen = steps;
     let left = steps;
     for (const range of found.calls.values()) left -= range.steps;
     if (found.isWhole || left >= most * ENOUGH) return { ...found, left };
