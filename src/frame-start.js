@@ -1,5 +1,5 @@
-// What an interpreter began a program with, as far as src/call-frames.js may go by it: which lists are only its own, and
-// the plain values that it set itself.
+// What an interpreter began a program with, as far as src/call-frames.js may go by it: which lists are only its own,
+// and the plain values that it set itself.
 import { Ref } from './shadow.js';
 
 const MOST_LETTERS = 200; // Of a text that stands in the code of the program instead of its place
@@ -13,6 +13,7 @@ export class FrameStart {
   #before;
   #listed;
   #own; // Numbers of the objects that only the interpreter has
+  #names; // Of everything that was looked up in an object
   #inside = new Map(); // Number of an object -> numbers of the objects that lay in it
   constructor({ run, initial }, guests, { before, listed }) {
     [this.#run, this.#initial, this.#guests, this.#before, this.#listed] = [run, initial, guests, before, listed];
@@ -92,9 +93,18 @@ export class FrameStart {
     }
     return own;
   }
+  // A table of constants that the interpreter was made with, and not what it is to work on: names that the program
+  // looks things up with lie in it, `memory['length']`.
+  #isTable({ id }) {
+    const { cells } = this.#initial;
+    this.#names ??= new Set([...cells.keys()].map((place) => place.slice(place.indexOf('.') + 1)));
+    return [...cells].some(([p, v]) => p.startsWith(`${id}.`) && typeof v === 'string' && this.#names.has(v));
+  }
   #isCandidate(v) {
     const { memory, values } = this.#run;
     if (!LISTS.has(v.what) || !this.#before.isMade(v) || v === memory || v.id === memory?.id) return false;
+    const passed = this.#before.isPassed(v);
+    if (passed === true || (passed && !this.#isTable(v))) return false;
     return !this.#listed.has(v.id) && !this.#guests.isShared(v, this.#run) && !values?.includes(v);
   }
 }

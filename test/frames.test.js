@@ -64,6 +64,7 @@ for (const [name, source] of Object.entries(FORMS)) {
 // In these an input decided something before the first instruction, or decides where a function goes back to. The
 // program is only right for the way that the recording shows, and may not say that it is more.
 const DECIDED = new Set([
+  'the input chooses a list',
   'a register begins with something of the input',
   'the input chose what a register begins with',
   'the program changes where it goes back to',

@@ -14,6 +14,7 @@ export class BeforeRun {
   #registers = new Registers(false); // The same for the registers of each call
   #asked = noteBook();
   #made = new Set(); // Numbers of the objects that the code made
+  #passed = new Map(); // Number of an object that an outermost call got -> the numbers of these calls
   #written = new Set(); // Places that something was put into
   #literals = new Set(); // Numbers of the objects that stand in the code with all that is in them, `{ PC: 4 }`
   #maps = new Set(); // Numbers of the maps that nobody used so far
@@ -23,6 +24,7 @@ export class BeforeRun {
   #choosing = new Map();
   #chosen = new Map(); // Place -> the calls of these that ran when it was written to
   #around = []; // Those that the program runs in
+  #running = []; // All calls that the program runs in
   #deciding = new Map(); // Number of a call -> the places in it where an input decided
   /** `incoming`: which values came in, see src/from-input.js. `frames()`: the calls that are running. */
   constructor(incoming, frames) {
@@ -96,7 +98,11 @@ export class BeforeRun {
   }
   /** A function begins. One that was called with `new` got an object that nobody has yet. */
   enter(frame, caller, passed) {
-    passed.forEach((node, n) => n && node && this.put(frame, `a${n - 1}`, node));
+    passed.forEach((node, n) => {
+      if (!n || !node) return;
+      this.put(frame, `a${n - 1}`, node);
+      if (node.v instanceof Ref && this.#incoming.passed.has(node)) this.#hands(node.v.id, frame.id);
+    });
     const self = frame.given?.[0];
     const isBuilt = caller?.call?.name === 'new' && caller.call.callee.v?.what === 'function';
     if (isBuilt && self instanceof Ref) this.#made.add(self.id);
@@ -114,6 +120,7 @@ export class BeforeRun {
   /** The program begins now. */
   end() {
     this.#around = this.#choosingNow();
+    this.#running = this.#frames().map(({ id }) => id);
     for (const [id, ways] of this.#choosing) {
       const isInput = ([, sources]) => [...sources].some((source) => this.#incoming.isIn(source));
       this.#deciding.set(id, new Set([...ways].filter(isInput).map(([offset]) => offset)));
@@ -130,6 +137,19 @@ export class BeforeRun {
   /** Whether a number was worked out by the code of the page alone, also if it came in. */
   isOfCode(place) {
     return this.#ofCode.has(place);
+  }
+  #hands(object, call) {
+    if (!this.#passed.has(object)) this.#passed.set(object, new Set());
+    this.#passed.get(object).add(call);
+  }
+  /**
+   * What the interpreter was called with: `true` for an object that a call got in which the program runs, `early` if
+   * all of them were over before, such as `new VM(code, constants)`.
+   */
+  isPassed({ id }) {
+    const calls = this.#passed.get(id);
+    if (!calls) return false;
+    return this.#running.some((call) => calls.has(call)) || 'early';
   }
   /** Whether the code of the interpreter made an object, so that nobody who called it can have it. */
   isMade(object) {

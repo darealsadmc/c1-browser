@@ -55,6 +55,18 @@ export const HOSTILE = {
     ${withLists({ ...LISTS, more: 'case 4: bump(); break;' }, fibWith('4'), 'a = (held.s = s, n)')}`,
   'the page got the registers before': `var leak; const bump = () => { if (leak.length) leak[leak.length - 1] = 1; };
     ${withLists({ ...LISTS, more: 'case 4: bump(); break;' }, fibWith('4'), 'a = (leak = q, n)')}`,
+  // The variable holds another list later, so an entry of the first one has no name in it.
+  'a table is another one each time': withLists(
+    { ...LISTS, more: 'case 4: s.push(s.pop() + k[0] | 0); k = [k[1], k[0] + 1]; break;' },
+    fibWith('4'),
+    'a = n, k = [3, 4]',
+  ),
+  // One of two lists, and the input came in a list as well.
+  'the input chooses a list': withLists(
+    { ...LISTS, more: 'case 4: s.push(s.pop() + l[c[p++]] | 0); break;' },
+    fibWith('4,1, 4,2'),
+    'a = n, l = [[3, 14, 15], [92, 65, 35]][n & 1]',
+  ),
   // What a register begins with was worked out of the input before the first instruction.
   'a register begins with something of the input': withLists(LISTS, FIB, 'a = (n * 2 + 1) % 10'),
   // Which one it is was decided by the input, and both stand in the code.

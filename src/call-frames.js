@@ -122,6 +122,7 @@ class Frames {
     this.measured = measured;
     this.addresses = addresses;
     this.roots = new Map(); // List -> a formula that stands for it when the program begins
+    this.fixedRoots = new Set(); // Those lists for which this formula never stands for something else
     this.taken = new Map(); // What was taken for granted of the beginning
     this.isKnown = false;
     this.#seeWrites();
@@ -232,7 +233,10 @@ class Frames {
   #listOf({ list: id, isTaken }, place, root) {
     const list = `#${id}`;
     if (isTaken && !this.open.has(list)) this.taken.set(place, false);
-    if (root && !this.roots.has(list)) this.roots.set(list, root);
+    // `current = [1, 2]` is another list later: then this one has no name but what it was when the program began.
+    const isSame = !place || !this.#isMoving(place);
+    if (root && (!this.roots.has(list) || (isSame && !this.fixedRoots.has(list)))) this.roots.set(list, root);
+    if (root && isSame && (!place?.list || this.fixedRoots.has(place.list))) this.fixedRoots.add(list);
     return this.open.has(list) ? ANY : { op: 'list', list };
   }
   #look(fn, env, place, isAsked = true) {
@@ -1013,7 +1017,7 @@ class Frames {
     const root = isMain && !place.sym && place.list[0] === '#' ? this.roots.get(place.list) : null;
     if (!root) return ['var', `${fn} ${place.key}`];
     const cell = ['cell', root, num(place.k)];
-    if (typeof place.k === 'number') {
+    if (typeof place.k === 'number' && this.fixedRoots.has(place.list)) {
       this.own.add(str(root));
       return cell;
     }
