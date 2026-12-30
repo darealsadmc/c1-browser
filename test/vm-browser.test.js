@@ -5,6 +5,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { readSaved } from '../bench/benchmark/saved.js';
 import { compile } from '../bench/compile.js';
 import { findBrave } from '../src/browser.js';
 import { capture } from '../src/capture.js';
@@ -61,4 +62,10 @@ test('the program of a VM in a recorded page', options, async (t) => {
   const { cells } = last.data.values.find((v) => v.name === name);
   const texts = cells.map((c) => /= "(-?\d+)" /.exec(c)?.[1]).filter(Boolean);
   assert.deepEqual(texts, [sent]);
+
+  // The regression check replays the same script of the session, and nothing of it differs from what V8 wrote.
+  const saved = await readSaved(`${id}:${number}`, store);
+  assert.equal(saved.says[0].explained, steps);
+  assert.equal(saved.values.odd, 0);
+  assert.ok(saved.values.compared > 0);
 });

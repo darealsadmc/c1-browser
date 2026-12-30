@@ -1514,7 +1514,7 @@ export class Shadow {
     if (at.v < 0 && !(length + at.v >= 0)) return null;
     // The call is right for every input, but only what was seen of a list can be given by it.
     const isSeen = () => isText(holder.v) || [...Array(length).keys()].every((n) => this.peek(holder.v.id, n));
-    if (at.op !== 'const' && this.#eyes.isInput?.(at) && isSeen()) return null;
+    if (at.op !== 'const' && this.#eyes.isInput?.(at, holder) && isSeen()) return null;
     this.#asks(f, '===', at, this.#two('|', at, constant(0))); // Of 1.5 and of undefined it takes the whole part
     this.#asks(f, '<', at, constant(0));
     if (at.v >= 0) return at;

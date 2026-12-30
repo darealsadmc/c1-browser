@@ -23,7 +23,7 @@ const MEGABYTES = 200; // For each thread of a page. A step takes about 3 bytes
 // `fetch`: the bytecode that reads the VM's program, which then is in the trace as a whole.
 // `most`: how many bytes the trace may have. Without it the program's own limit holds. `keep`: a file that gets the
 // recording as well.
-export async function traceOf(source, fetch, most, keep) {
+export async function traceOf(source, fetch, most, keep, { isWhole = false } = {}) {
   const program = path.join(HOOK(), 'run.exe');
   if (!fs.existsSync(program)) throw new Error('The V8 test program is not here; scripts/build-v8-hook.js makes it');
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'c1-vm-'));
@@ -31,7 +31,12 @@ export async function traceOf(source, fetch, most, keep) {
   const script = path.join(folder, 'script.js');
   try {
     fs.writeFileSync(script, source);
-    const args = [path.join(HOOK(), 'snapshot_blob.bin'), script, `--trace=${out}`, '--steps'];
+    const args = [
+      path.join(HOOK(), 'snapshot_blob.bin'),
+      script,
+      `--trace=${out}`,
+      isWhole ? '--steps=all' : '--steps',
+    ];
     if (fetch) args.push(`--fetch=${fetch.start}.${fetch.offset}`);
     if (most) args.push(`--max=${most}`);
     // A script that throws has a trace all the same.

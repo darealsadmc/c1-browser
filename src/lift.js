@@ -752,7 +752,8 @@ function cut(records, dispatch, about, most) {
   const partOf = new Map(); // Number of a list that is a piece of a program -> the number of that
   // `node`: the read or write of the object, which tells it of a piece from which no instruction came yet.
   const isProgram = (object, node) => {
-    if (!run || !(object instanceof Ref)) return false;
+    if (!run) return false;
+    if (!(object instanceof Ref)) return typeof object === 'string' && object === run.program;
     return [object.id, partOf.get(object.id)].includes(run.program) || (!!node && unitAt(node).program === run.program);
   };
   const unproven = new UnprovenNumbers(isProgram);
@@ -1504,8 +1505,10 @@ function cut(records, dispatch, about, most) {
       during: { step: steps.length, opcode: step.kind, pc: step.pc },
     });
   };
-  // Whether an input was in this value, here or at another time. Only the first look follows inputs.
-  shadowEyes.isInput = (node) => {
+  // Whether an input was in this position in a list, here or at another time. Only the first look follows inputs. The
+  // program is read at the position of the VM, whatever that was made of, and so is it before the first instruction.
+  shadowEyes.isInput = (node, { v: list }) => {
+    if (!step || isProgram(list)) return false;
     const site = place(running, bytecode);
     if (first && incoming.has(node)) withInput.add(site);
     return withInput.has(site);

@@ -9,10 +9,12 @@ import vm from 'node:vm';
 import { isDeepStrictEqual } from 'node:util';
 import { Ref } from '../../src/shadow.js';
 import { KINDS } from '../../src/source-slice.js';
+import { traceOf } from '../../src/step-traces.js';
 import { vmOpener } from '../../src/vm-recording.js';
-import { caseNamed } from './cases.js';
+import { caseNamed, QUICK, UNSOLVED } from './cases.js';
 import { watchMemory } from './child.js';
 import { judge, statesFor } from './compare.js';
+import { saysOf, valuesOf } from './says.js';
 import { walk } from './truth.js';
 
 const PATIENCE = 3000; // Milliseconds for one run of a decompiled program
@@ -278,7 +280,7 @@ export async function analyse(name) {
   const { script, seen, second, inputs, layers, given } = test;
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'c1-benchmark-'));
   const [first, other] = ['seen.js', 'second.js'].map((file) => path.join(folder, file));
-  const result = { name, part: test.part, level: test.level, layers: [], program: null, problems: [] };
+  const result = { name, part: test.part, level: test.level, layers: [], says: [], program: null, problems: [] };
   const began = performance.now();
   let taken = 0;
   try {
@@ -300,6 +302,7 @@ export async function analyse(name) {
         result.problems.push(`layer ${n}: ${error.message}`);
       }
       taken += performance.now() - start;
+      if (made) result.says.push(saysOf(one, made)); // Not counted, only held against what it said before
       const layer = layers[n - 1];
       if (layer) {
         const scored = made && scoreLayer(layer, inputs.map(given), one.lifted, made);
@@ -314,6 +317,10 @@ export async function analyse(name) {
         if (layer) result.fresh = scoreFresh(made, one?.lifted.globals, test, layer);
       }
       if (process.env.C1_SHOW) console.error(made?.code);
+    }
+    if ([...QUICK, ...UNSOLVED].includes(name)) {
+      const [records] = await traceOf(script(seen), undefined, undefined, undefined, { isWhole: true });
+      result.values = valuesOf(records);
     }
   } finally {
     fs.rmSync(folder, { recursive: true });
