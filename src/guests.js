@@ -54,18 +54,35 @@ export class Guests {
     if (run.parent?.callee instanceof Ref) this.#closures.set(run.parent.callee.id, { guest, maker: null });
   }
   #see() {
+    const idOf = (place) => /^\d+(?=\.)/.exec(place ?? '')?.[0];
     const touch = (place, run) => {
-      const id = /^\d+(?=\.)/.exec(place ?? '')?.[0];
+      const id = idOf(place);
       if (!id) return;
       if (!this.#touched.has(id)) this.#touched.set(id, new Set());
       this.#touched.get(id).add(run);
     };
+    const given = this.#lifted.runs.map(
+      ({ parent, values }) => new Set(parent && values?.filter((v) => v instanceof Ref).map((v) => String(v.id))),
+    );
+    const written = new Set();
+    // What a function finds in a list that it was called with came from its caller, also if no instruction put it
+    // there: `run(at, stack.splice(-2, 2))`.
+    const isGiven = (place, v, run) =>
+      v !== undefined &&
+      !(v === 0 && place.endsWith('.length')) &&
+      given[run.index].has(idOf(place)) &&
+      !written.has(place) &&
+      !this.isOwnNumber(place);
     for (const step of this.#inTime) {
       const run = this.#lifted.runs[step.run];
       for (const s of step.stretches) {
-        for (const [place] of s.reads) touch(place, run);
+        for (const [place, v] of s.reads) {
+          touch(place, run);
+          if (isGiven(place, v, run)) touch(place, this.#lifted.runs[run.parent.run]);
+        }
         for (const e of s.effects) {
           touch(e.place, run);
+          written.add(e.place);
           const known = e.v instanceof Ref && this.#closures.get(e.v.id);
           if (!known || known.maker) continue;
           known.maker = run;
@@ -282,7 +299,10 @@ export class Beginning {
       if (entries.some(([, entry]) => entry === null)) return null;
       return entries.length ? `{ ${entries.map(([key, entry]) => `${key}: ${entry}`).join(', ')} }` : '{}';
     }
-    const list = keys.map((_, n) => (keys.includes(`${n}`) ? entryAt(`${n}`) : null));
+    // `list.pop` is there in every list.
+    const isMethod = (key, v) => v instanceof Ref && v.what === 'native' && v.about === key;
+    const put = keys.filter((key) => !contents.every(({ cells }) => !cells.has(key) || isMethod(key, cells.get(key))));
+    const list = put.map((_, n) => (put.includes(`${n}`) ? entryAt(`${n}`) : null));
     return list.includes(null) ? null : `[${list.join(', ')}]`;
   }
 }

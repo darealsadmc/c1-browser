@@ -554,6 +554,7 @@ export function blockOf(n, { fixed, operands, functions, lists, tables, leave, o
       end: endOf(n, w, fill, functions, operands, outputs),
       way: w,
       calls: w.calls.map((c) => callOf(fill(c.f), n.runs?.get(c.place))),
+      cuts: new Set([...w.calls.keys()].filter((k) => takesEnd(w.calls[k].f))),
       seen: n.seen.has(w),
     });
     // Ways that only differ in how they read the program are one.
@@ -562,10 +563,21 @@ export function blockOf(n, { fixed, operands, functions, lists, tables, leave, o
   }
   return { id: n.id, pc: n.pc, opcode: n.opcode, ways: [...ways.values()], count: n.count };
 }
+// Whether a call takes the end off a list: `list.splice(list.length - n, n)`. The formulas of its instruction speak of
+// the list as it was before, see #cutOff in src/shadow.js.
+function takesEnd([op, name, list, start, count, ...more]) {
+  if (op !== 'call' || name !== 'splice' || !start || more.length) return false;
+  const [kind, from, by] = start;
+  if (kind === 'num') return from < 0 && (!count || same(count, num(-from)));
+  if (kind === 'neg') return !!count && same(from, count);
+  if (!same(from, ['cell', list, num('length')])) return false;
+  if (kind === '-') return !count || same(by, count);
+  return kind === '+' && by[0] === 'num' && by[1] < 0 && (!count || same(count, num(-by[1])));
+}
 // Without the objects that an instruction makes and nobody uses, such as a function in a check of the interpreter. They
 // are nothing that it does.
 function withoutUnused(way) {
-  const { conditions, effects, end, calls } = way;
+  const { conditions, effects, end, calls, cuts } = way;
   const others = calls.filter(([op]) => op !== 'fresh');
   if (others.length === calls.length) return way;
   const formulas = [conditions.map(([f]) => f), effects.map(({ to, f }) => [to, f]), end, others];
@@ -583,6 +595,7 @@ function withoutUnused(way) {
     effects: effects.map((e) => ({ ...e, to: renumber(e.to), f: renumber(e.f), since: numberOf(e.since) })),
     end: inEnd(end),
     calls: calls.filter(isLeft).map(renumber),
+    cuts: new Set([...cuts].map(numberOf)),
   };
 }
 // All ['result', n] in there.

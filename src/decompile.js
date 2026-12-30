@@ -62,17 +62,26 @@ function asBlocks(b, helper, places) {
     const done = ways[0].names ?? [];
     const names = [...done, ...Array.from({ length: asked }, helper)];
     const named = (f) => change(f, (g) => (g[0] === 'result' ? (names[g[1]] ?? g) : g));
-    const calls = ways[0].calls
-      .slice(0, asked)
-      .map((f, n) => ({ to: names[done.length + n], f: named(f), kept: true }));
+    const calls = [];
+    let kept = (f) => f;
+    for (const [n, f] of ways[0].calls.slice(0, asked).entries()) {
+      const call = kept(named(f));
+      const { saved, save } = keeper(cutBy(ways[0], done.length + n, call, places), helper);
+      const before = kept;
+      kept = (f) => save(before(f));
+      calls.push({ saved, call: { to: names[done.length + n], f: call, kept: true } });
+    }
+    const speaks = (f) => kept(named(f));
     const after = ways.map((w) => ({
       ...w,
       names,
-      conditions: w.conditions.map(([f, answer]) => [named(f), answer]),
-      calls: w.calls.slice(asked),
+      conditions: w.conditions.map(([f, answer]) => [speaks(f), answer]),
+      effects: w.effects.map((e) => ({ ...e, to: insideOf(named(e.to), kept), f: speaks(e.f) })),
+      end: endWith(w.end, speaks),
+      calls: w.calls.map((f, n) => (n < asked ? f : speaks(f))).slice(asked),
     }));
     const end = build(after);
-    return { ...end, body: [...calls, ...(end.body ?? [])] };
+    return { ...end, body: [...calls.flatMap(({ saved, call }) => [...saved.values(), call]), ...(end.body ?? [])] };
   };
   const side = (w) => {
     const done = w.names ?? [];
@@ -171,16 +180,35 @@ function withoutNameless(b, places) {
   const next = b.ways.map((w) => w.end.go).filter((go) => go !== undefined);
   return { ...b, ways: [], unexplained: { opcode: b.opcode, next: [...new Set(next)] } };
 }
+// The same for the formulas of what a block goes on with.
+function endWith(e, make) {
+  if (e.test)
+    return { test: [e.test[0], make(e.test[1]), e.test[2]], yes: endWith(e.yes, make), no: endWith(e.no, make) };
+  return e.returns && !e.isLeft ? { ...e, returns: make(e.returns) } : e;
+}
+// The parts of a place that is written to: which list, and where in it.
+const insideOf = (to, make) => [to[0], ...to.slice(1).map((a) => (Array.isArray(a) ? make(a) : a))];
+// Keeps what formulas speak of and what is about to change: `save` gives a formula with helpers in it, `saved` has what
+// they hold.
+function keeper(isChanged, helper) {
+  const saved = new Map();
+  const save = (f) => {
+    if ((f[0] === 'var' || f[0] === 'cell') && isChanged(f)) {
+      if (!saved.has(str(f))) saved.set(str(f), { to: helper(), f });
+      return saved.get(str(f)).to;
+    }
+    return [f[0], ...f.slice(1).map((a) => (Array.isArray(a) ? save(a) : a))];
+  };
+  return { saved, save };
+}
+// What the nth call of a way changes, if it takes the end off a list.
+const cutBy = (way, n, [, , list], places) =>
+  way.cuts.has(n) ? (g) => places.changes(['cell', list, num('length')], g) : () => false;
 // The calls of a way with what was written before each of them, and the effects after the last one. All formulas speak
 // of what was there when the instruction began, so what an early effect changes is kept for those that come later.
 function withCalls(w, { done, names, named, rest, helper, places }) {
   const out = [];
-  const onEnd = (e, make) => {
-    if (e.test)
-      return { test: [e.test[0], make(e.test[1]), e.test[2]], yes: onEnd(e.yes, make), no: onEnd(e.no, make) };
-    return e.returns && !e.isLeft ? { returns: make(e.returns) } : e;
-  };
-  let end = onEnd(rest, named);
+  let end = endWith(rest, named);
   let calls = w.calls.map((f, n) => ({ to: names[done.length + n], f: named(f), kept: true }));
   let left = w.effects.map((e) => ({
     to: named(e.to),
@@ -191,25 +219,21 @@ function withCalls(w, { done, names, named, rest, helper, places }) {
   for (let n = 0; calls.length; n++) {
     const early = left.filter((e) => e.since === n);
     left = left.filter((e) => e.since !== n);
-    const saved = new Map();
-    const save = (f) => {
-      const isChanged = (g) => early.some((e) => !e.isNew && places.changes(e.to, g, e.f));
-      if ((f[0] === 'var' || f[0] === 'cell') && isChanged(f)) {
-        if (!saved.has(str(f))) saved.set(str(f), { to: helper(), f });
-        return saved.get(str(f)).to;
-      }
-      return [f[0], ...f.slice(1).map((a) => (Array.isArray(a) ? save(a) : a))];
+    const keepAll = ({ saved, save }) => {
+      left = left.map((e) => ({ ...e, to: insideOf(e.to, save), f: save(e.f) }));
+      calls = calls.map((c) => ({ ...c, f: save(c.f) }));
+      end = endWith(end, save);
+      return saved;
     };
     if (early.some((e) => !e.isNew)) {
-      left = left.map((e) => ({
-        ...e,
-        to: [e.to[0], ...e.to.slice(1).map((a) => (Array.isArray(a) ? save(a) : a))],
-        f: save(e.f),
-      }));
-      calls = calls.map((c) => ({ ...c, f: save(c.f) }));
-      end = onEnd(end, save);
+      const isChanged = (g) => early.some((e) => !e.isNew && places.changes(e.to, g, e.f));
+      const saved = keepAll(keeper(isChanged, helper));
+      out.push(...saved.values());
     }
-    out.push(...saved.values(), ...inTurn(early, helper, places), calls.shift());
+    out.push(...inTurn(early, helper, places));
+    const call = calls.shift();
+    const saved = keepAll(keeper(cutBy(w, done.length + n, call.f, places), helper));
+    out.push(...saved.values(), call);
   }
   return [end, inTurn(left, helper, places), out];
 }

@@ -110,6 +110,17 @@ const isAlike = (a, b, depth = 0) => {
   );
 };
 
+// How many entries splice() takes off the end of its list, if its arguments say so in every step: `length - n, n`, the
+// same without the second one, `-n, n` or `-2`. Null for any other piece.
+const countOfEnd = ([start, count, ...more], isLength) => {
+  if (!start || more.length) return null;
+  if (start.op === '-' && isLength(start.args[0]))
+    return !count || isAlike(start.args[1], count) ? start.args[1] : null;
+  if (start.op === 'neg') return count && isAlike(start.args[0], count) ? count : null;
+  if (start.op !== 'const' || !Number.isInteger(start.v) || start.v >= 0) return null;
+  return !count || (count.op === 'const' && count.v === -start.v) ? constant(-start.v) : null;
+};
+
 export const TWO = {
   Add: '+',
   Add_StringConstant_Internalize: '+',
@@ -1375,8 +1386,10 @@ export class Shadow {
         pure,
         serial: ++this.#serial,
       };
+      const was = this.lengthOf(receiver.v);
       if (native) this.#resized(name, receiver, args, v);
       this.#eyes.call?.(node, f);
+      if (native && !lookedUp && name === 'splice') this.#cutOff(receiver, args, was);
       return node;
     };
     f.failed = () => called(OTHER);
@@ -1438,6 +1451,17 @@ export class Shadow {
     if (name === 'unshift' && typeof v === 'number') this.#lengths.set(id, v);
     if (name === 'splice' && v instanceof Ref)
       this.#lengths.set(id, before - Number(v.about) + Math.max(args.length - 2, 0));
+  }
+  // `list.splice(list.length - n, n)` takes the end off a list, as n times pop() does. How long it is then is made of
+  // how long it was.
+  #cutOff(list, args, was) {
+    const n = countOfEnd(
+      args,
+      (a) => a.op === 'cell' && a.args[0].v === list.v && a.args[1].v === 'length' && a.v === was,
+    );
+    if (!n || !(n.v >= 0 && n.v <= was) || was - n.v !== this.lengthOf(list.v)) return;
+    const before = this.#load(list, LENGTH, was);
+    this.#store(list, LENGTH, { op: '-', args: [before, n], v: was - n.v });
   }
   /** How long a list is now, if that is known. */
   lengthOf(object) {
