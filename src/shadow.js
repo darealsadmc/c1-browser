@@ -18,6 +18,7 @@ import { INTRINSICS, outputsOf, row, ruleOf } from './bytecodes.js';
 import { longTexts } from './long-texts.js';
 import { Buffer } from './platform.js';
 import { literalReader } from './literal-contents.js';
+import { noteBook } from './node-notes.js';
 import { patternOf } from './patterns.js';
 import { numberLike } from './same-code.js';
 import { COPY, copyOf, scopeKey } from './scope-copies.js';
@@ -2050,11 +2051,16 @@ function writtenBy(name, receiver, args) {
   if (name === 'apply' && isWriter(args[0])) own.push(args[1]); // Reflect.apply()
   return own.flatMap((node) => (node?.v instanceof Ref ? [node.v.id] : []));
 }
-// Written in the code, or read from a list of constants by a number that is written in the code.
+// Written in the code, or read from a list of constants by a number that is written in the code. A part of a formula
+// can stand in it many times, `h ^ h >>> 7` in a loop: each is asked once, or it takes twice as long every round.
+const fixed = noteBook();
 export const isFixed = (node) => {
   if (!node || node.op === 'const') return true;
   if (node.op === 'cell') return node.args[0].v?.what === 'Array' && isFixed(node.args[1]) && primitive(node.v);
-  return node.op !== 'given' && node.op !== 'reg' && node.op !== 'call' && node.args.length > 0 && node.args.every(isFixed); // prettier-ignore
+  if (node.op === 'given' || node.op === 'reg' || node.op === 'call' || !node.args.length) return false;
+  let is = fixed.get(node);
+  if (is === undefined) fixed.set(node, (is = node.args.every(isFixed)));
+  return is;
 };
 // The variables that a function copies its parameters into before it makes `arguments`: [[number, slot]].
 const slotsOf = (list, end) =>

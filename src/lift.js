@@ -915,6 +915,7 @@ function cut(records, dispatch, about, most) {
   };
   // `next`: the read that fetched the next opcode, when the stretch ends with one.
   let size = 0;
+  let together = 0; // Of all formulas of this stretch before this one
   const fixedLengths = new WeakSet(); // Reads of a length that is the same for every input, see src/list-ends.js
   const unclear = new WeakSet(); // Reads of what an instruction may have written itself, under a name nobody knows
   const takenAway = new WeakSet(); // What a step read behind the end of a list that it had made shorter
@@ -926,9 +927,10 @@ function cut(records, dispatch, about, most) {
   let worked = new Map();
   const formula = (node, next, depth = 0) => {
     // A value that is used twice doubles its formula, so few steps can make one that fills the memory.
-    size = depth ? size + 1 : 0;
+    if (!depth) [together, size] = [together + size, 0];
+    else size++;
     deepest = depth ? Math.max(deepest, depth) : 0;
-    if (depth > DEEPEST || size > MOST_PARTS) {
+    if (depth > DEEPEST || size > MOST_PARTS || together > MOST_TOGETHER) {
       isTooLong = true;
       return ['given', 'too long'];
     }
@@ -1134,6 +1136,7 @@ function cut(records, dispatch, about, most) {
   };
   const close = (next, ends) => {
     worked = new Map();
+    size = together = 0;
     if (stretch.makes.length) withoutMaking();
     if (first) literals.look(stretch, [next && goalOf(next), ends?.returned]);
     else withoutTables();
@@ -2070,6 +2073,7 @@ function namesOfVariables(records, runs) {
   return variables;
 }
 const MOST_PARTS = 12_000; // Of a formula: eight reads with a key that moves on at each need about 8,000
+const MOST_TOGETHER = 100_000; // Of all formulas of one step. A loop of a page that is no VM can make millions
 const DEEPEST = 200;
 const ALWAYS = 0.95; // Of all fetches
 const FULL = 0.6; // Of the memory. Then later steps get no formulas, and what they wrote is still known

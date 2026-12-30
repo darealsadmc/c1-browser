@@ -2,7 +2,7 @@
 // step that went that
 // way. And a machine that runs those formulas, so that the whole explanation can be tried on the recorded run and on
 // other inputs.
-import { change, evaluate, text as written, UNKNOWN, walk } from './formula.js';
+import { change, evaluate, text as written, UNKNOWN, walkShared } from './formula.js';
 import { begins, spend, withLimit } from './limit.js';
 import { Operands } from './operands.js';
 import { dropPauses } from './pauses.js';
@@ -19,7 +19,7 @@ const cellOf = (object, key) => {
 // opcode those that only carry something into a loop of its handler. What the script reads after a run lasts as well.
 // All others are scratch paper.
 function stateOf(shapes, runs) {
-  const left = runs.flatMap((run) => [...run.outputs.values()].flatMap((f) => [...walk(f)]));
+  const left = [...walkShared(runs.flatMap((run) => [...run.outputs.values()]))];
   const lasting = new Set(left.filter(([op]) => op === 'var').map(([, name]) => name));
   const local = new Map();
   const starts = new Map();
@@ -30,7 +30,7 @@ function stateOf(shapes, runs) {
   }
   const take = (s, f) => {
     let more = false;
-    for (const [op, name] of f ? walk(f) : []) {
+    for (const [op, name] of f ? walkShared([f]) : []) {
       if (op !== 'var') continue;
       const inside = s.at !== 'start' && starts.get(s.opcode)?.every((places) => places.has(name));
       const known = inside ? local.get(s.opcode) : lasting;
@@ -265,7 +265,7 @@ export const isExplained = (w) => w.proven && !isOpen(w);
 const isOpen = (w) =>
   [w.next, w.ends?.returns, ...w.calls.map((c) => c.f), ...w.effects.flatMap((e) => [e.f, ...(e.target ?? [])])]
     .filter(Boolean)
-    .some((f) => [...walk(f)].some(([op, what]) => op === 'given' || (op === 'fresh' && what === 'unknown')));
+    .some((f) => [...walkShared([f])].some(([op, what]) => op === 'given' || (op === 'fresh' && what === 'unknown')));
 const EACH = 20; // About how many values are made for a stretch
 const NOTHING = { conditions: [], effects: [], calls: [], next: null, ends: null, here: null };
 export const endKey = (ends) => (ends && typeof ends === 'object' ? 'end' : ends);
@@ -338,7 +338,7 @@ function assumptions(way, shape) {
     ...shape.calls.map((c) => c.f),
     ...[shape.next, shape.ends?.returns].filter(Boolean),
   ];
-  const keys = new Set(formulas.flatMap((f) => [...walk(f)]).flatMap((g) => (g[0] === 'cell' ? [text(g[2])] : [])));
+  const keys = new Set([...walkShared(formulas)].flatMap((g) => (g[0] === 'cell' ? [text(g[2])] : [])));
   return [...way.aliases.values()]
     .filter(
       ({ f, answers, isOver, isRead }) =>

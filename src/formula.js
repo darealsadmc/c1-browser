@@ -50,6 +50,14 @@ export function* walk(f) {
     for (let n = g.length - 1; n > 0; n--) if (isFormula(g[n])) left.push(g[n]);
   }
 }
+/** The same for several formulas, but what they share only once: `h ^ h >>> 7` in a loop doubles with every round. */
+export function* walkShared(formulas) {
+  const seen = new Set(formulas);
+  for (const f of seen) {
+    yield f;
+    for (let n = 1; n < f.length; n++) if (isFormula(f[n])) seen.add(f[n]);
+  }
+}
 // A number, a text or another plain value. Formulas are compared as JSON, which writes all of these the same or not at
 // all, so they carry their name.
 export const num = (v) =>
