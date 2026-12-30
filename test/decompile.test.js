@@ -66,16 +66,27 @@ for (const dispatch of ['table', 'switch', 'jump']) {
 const objects = (program) =>
   `var C=[${program}];function go(q){var r=[q,3,2,8],p=0,on=1,a;var H=[0,function(){a=C[p++];r[a]=C[p++]},function(){a=C[p++];r[a]=r[C[p++]]+r[C[p++]]},function(){a=C[p++];r[a]=[r[0],r[1]]},function(){on=0},function(){r[C[p++]]=new Date(r[C[p++]])},function(){a=C[p++];r[a]=r[C[p++]].getTime()},function(){r[C[p++]]=[7,8]},function(){a=C[p++];r[a]=r[C[p++]][C[p++]]},function(){a=C[p++];r[a]={};r[a].x=r[C[p++]]}];while(on)H[C[p++]]();return r[0]*100+r[1]*10+r[2]}`;
 
+const agrees = (code, program, inputs) => {
+  const vm = new Function(`return ${code}`)();
+  const script = new Function('input', `${program}return go(input)`);
+  for (const input of inputs) assert.equal(vm(input), script(input), `for ${input}`);
+};
 test('objects that a program makes are made in the code as well', { skip }, async () => {
+  // The last one is r2 = [r0, r1], and that list is a part of the result.
+  const program = objects([1, 1, 3, 2, 0, 0, 1, 1, 1, 5, 2, 0, 0, 1, 2, 1, 0, 1, 2, 0, 1, 1, 3, 2, 4]);
+  const { runs } = await decompiled(`${program}go(4)`);
+  const [{ code }] = runs;
+  assert.match(code, /\[\]|\[r0, /);
+  agrees(code, program, [4, 0, 17, 1e6, NaN]);
+});
+
+test('an object that nothing looks at is left out, and what was read out of it stays', { skip }, async () => {
   const program = objects([1, 1, 3, 2, 0, 0, 1, 5, 3, 0, 6, 1, 3, 3, 2, 8, 2, 2, 1, 9, 3, 0, 2, 2, 1, 0, 4]);
-  const { runs, result } = await decompiled(`${program}go(4)`);
+  const { runs } = await decompiled(`${program}go(4)`);
   const [{ code }] = runs;
   assert.match(code, /new Date\(r0\)/);
-  assert.match(code, /= \[\];/);
-  assert.match(code, /\.x = r0;/);
-  const vm = new Function(`return ${code}`)();
-  assert.equal(String(vm(4)), result);
-  for (const input of [0, 17, 1e6]) assert.equal(vm(input), new Function(`${program}return go(${input})`)());
+  assert.doesNotMatch(code, /\[\]|\{\}|\.x/);
+  agrees(code, program, [4, 0, 17, 1e6, -3e9, 1e300, NaN, '7', null]);
 });
 
 test('an instruction that is not explained stands in the code, and nothing around it is lost', { skip }, async () => {

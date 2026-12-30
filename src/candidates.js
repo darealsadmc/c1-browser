@@ -197,7 +197,8 @@ async function byItsCalls(records, runScript, number) {
  *             mistake would look like this too
  *   assumed   the same, but it rests on something that nothing proves: that it was so each time. Another input can show
  *             that it is not. `assumed` says what it is
- *   open      that could not be tried, `why` says what for
+ *   open      that could not be tried, `why` says what for. Or it could, but most of what the script did happened
+ *             elsewhere, and too few other inputs say anything about it
  *   wrong     something speaks against it, and a person opened it all the same
  *   none      something speaks against every place
  * `compared` is what was held against the recording: `returned`, what the call gave, or `left`, what the script read
@@ -231,6 +232,9 @@ export function readingOf({ chosen, others }) {
   const more = { trial: countsOf(chosen.trial) };
   if (trial.differs)
     return { ...says('differs', [trial.why, tried.why, ...doubts]), ...more, ...assumed, differs: trial.differs };
+  // The right result of a small part says little about the script. Enough other inputs that agree say more.
+  if (elsewhereText(chosen.work) && !chosen.trial?.isEnough)
+    return { ...says('open', [...doubts, tried.why, trial.why]), ...more, ...assumed };
   if (rests.length) return { ...says('assumed', [RESTS, tried.why, trial.why, ...doubts]), ...more, ...assumed };
   if (takesNothing) return says('fixed', [SAME_EACH_TIME, tried.why, ...doubts]);
   const state = chosen.trial?.isEnough ? 'checked' : 'fits';

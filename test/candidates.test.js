@@ -53,24 +53,35 @@ test('a program that is wrong for another input says so, with that input', { ski
   assert.match(reading.differs, /^with argument 1 = .* the script gives -?\d+, and the program "wrong"/);
 });
 
+// Leaves its result in a list and gives nothing back, so no other input can be compared. `more` runs behind it.
+const leaves = (more = '') => `(function (x) {
+  const m = [x, 0, 0], c = [1, 1, 3, 2, 1, 0, 3, 0, 1, 1, 900, 3, 4];
+  (function () {
+    let p = 0, a = 0;
+    while (true) switch (c[p++]) {
+      case 1: a = c[p++]; m[a] = c[p++]; break;
+      case 2: a = c[p++]; m[a] += m[c[p++]]; break;
+      case 3: a = c[p++]; m[a] = m[a] * 3 + m[c[p++]]; if (m[c[p++]] < c[p++]) p = c[p]; else p++; break;
+      case 4: return;
+    }
+  })();
+  ${more}
+  return m[1] * 2;
+})(5)`;
+
 test('the reading says whether the result was returned or left in the memory', { skip }, async () => {
   const { reading } = await readingFrom(vm({}));
   assert.equal(reading.compared, 'returned');
-  const leaves = `(function (x) {
-    const m = [x, 0, 0], c = [1, 1, 3, 2, 1, 0, 3, 0, 1, 1, 900, 3, 4];
-    (function () {
-      let p = 0, a = 0;
-      while (true) switch (c[p++]) {
-        case 1: a = c[p++]; m[a] = c[p++]; break;
-        case 2: a = c[p++]; m[a] += m[c[p++]]; break;
-        case 3: a = c[p++]; m[a] = m[a] * 3 + m[c[p++]]; if (m[c[p++]] < c[p++]) p = c[p]; else p++; break;
-        case 4: return;
-      }
-    })();
-    return m[1] * 2;
-  })(5)`;
-  const left = await readingFrom(leaves);
+  const left = await readingFrom(leaves());
   assert.deepEqual([left.reading.state, left.reading.compared], ['fits', 'left'], JSON.stringify(left.reading));
+});
+
+test('a small part of what a script did does not fit, although its result is right', { skip }, async () => {
+  const more = 'let h = 7; for (let i = 0; i < 400; i++) h = Math.imul(h ^ i, 31) >>> 3; m[2] = h;';
+  const { reading } = await readingFrom(leaves(more));
+  assert.equal(reading.state, 'open', JSON.stringify(reading));
+  assert.match(reading.why[0], /^9\d% of what the script did from then on happened outside of it$/);
+  assert.match(reading.why.join(), /run with the recorded input it gives the recorded result/);
 });
 
 test('without a place to run it, the program is called open', { skip }, async () => {
