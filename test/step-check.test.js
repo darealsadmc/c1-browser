@@ -125,6 +125,18 @@ for (const name of ['stack', 'packed', 'switch', 'closures', 'mixed'])
     assert.ok(compared > 100 && inside < compared / 50, `${inside} of ${compared}`);
   });
 
+test('the states of several stretches in one pass are those that are asked for one by one', { skip }, async () => {
+  const records = await recordsOf(programs.closures, '--steps');
+  const check = new StepCheck(records).run().end();
+  const before = { steps: check.steps, compared: check.compared, p: check.p };
+  const some = Array.from({ length: 20 }, (_, n) => Math.floor((n * check.stretches) / 20));
+  let n = 0;
+  for (const state of check.statesAt(some)) assert.deepEqual(state, new StepCheck(records).run().stateAt(some[n++]));
+  assert.equal(n, some.length);
+  assert.deepEqual({ steps: check.steps, compared: check.compared, p: check.p }, before);
+  assert.equal(check.odd, 0);
+});
+
 // Everything the eyes see, as text.
 function seenBy(records, bytes, generates) {
   const seen = [];

@@ -77,14 +77,16 @@ export function decodersOf(records, most = Infinity) {
 }
 // Where nearly all that runs decodes texts, the program itself can begin late.
 function searchFor(records, most) {
+  const search = searchIn(records);
   for (let steps = most; ; steps *= WIDER) {
-    const found = search(records, steps);
+    const found = search.to(steps);
     let left = steps;
     for (const range of found.calls.values()) left -= range.steps;
     if (found.isWhole || left >= most * ENOUGH) return { ...found, left };
   }
 }
-function search(records, most) {
+// Gives { to }: what was found up to so many steps. Asked again, it reads on.
+function searchIn(records) {
   const functions = new Map(); // Number -> what it was given and gave
   const stacks = new Map(); // Which functions are running, as text -> { codes }
   // Place or object -> { used, changed }: Sets of stacks. Only those under which something runs that can still be a
@@ -263,8 +265,17 @@ function search(records, most) {
   const shadow = new Shadow(records, eyes);
   own.watch(shadow, records);
   inputs.watch(shadow);
-  shadow.run(stepsOf(records), most);
-
+  const bytes = stepsOf(records);
+  const to = (most) => {
+    shadow.run(bytes, most, shadow.next);
+    return {
+      isWhole: shadow.steps < most,
+      ...foundIn({ functions, things, usedOutside, marks, lists, asked, own, shadow }),
+    };
+  };
+  return { to };
+}
+function foundIn({ functions, things, usedOutside, marks, lists, asked, own, shadow }) {
   // What one of them changes may only be used while one of them runs.
   const able = new Set(
     [...functions].filter(([, f]) => f.fits && (f.texts.size || f.lists.size)).map(([number]) => number),
@@ -302,15 +313,22 @@ function search(records, most) {
     if (!texts.size) continue; // It gives lists
     const { name, script, start, end } = code;
     const earlier = [...before].map(placesOf);
-    tables.set(idOf(code), { name, script, start, end, texts, earlier, isBusy: isBusy(functions.get(n)) });
+    tables.set(idOf(code), {
+      name,
+      script,
+      start,
+      end,
+      texts: new Map(texts),
+      earlier,
+      isBusy: isBusy(functions.get(n)),
+    });
   }
   const isConstants = (l) => l.values.size >= POSITIONS && l.readers.size >= READERS;
   return {
-    isWhole: shadow.steps < most,
     numbers,
     tables,
     calls: outermost([...numbers].flatMap((n) => functions.get(n).ranges)),
-    definitions: shadow.defined,
+    definitions: shadow.defined.slice(),
     own: own.found,
     lists: new Set([...lists].filter(([, l]) => isConstants(l)).map(([id]) => id)),
     answers: new Map(

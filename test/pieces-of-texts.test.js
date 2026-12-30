@@ -29,7 +29,7 @@ const expected = (x) => {
   return h;
 };
 const vm = (text, take) => (x) => `(function (x) {
-  const T = ${text}, C = (n) => ${take}, r = [0, 0, 0, 0, 0, 0, 0, 0, 0, x];
+  const FROM = 'ab'.length + 8, T = ${text}, C = (n) => ${take}, r = [0, 0, 0, 0, 0, 0, 0, 0, 0, x];
   let p = 0;
   while (true) {
     const at = p;
@@ -62,10 +62,19 @@ const WAYS = {
   'a borrowed function': [1, 32, 'parseInt(String.prototype.charAt.call(T, n), 32)'],
   'a borrowed slice': [2, 16, "parseInt(''.slice.call(T, n * 2, n * 2 + 2), 16)"],
 };
-for (const [name, [size, base, take]] of Object.entries(WAYS))
+// The same behind ten letters that are no part of the program.
+const BEHIND = {
+  'the head before the place': 'parseInt(T.slice(10 + n * 2, 12 + n * 2), 16)',
+  'the head behind the place': 'parseInt(T.substring(n * 2 + 10, (n + 1) * 2 + 10), 16)',
+  'the head in a variable': 'parseInt(T.slice(FROM + n * 2, FROM + 2 + n * 2), 16)',
+  'the head in a variable, the next number': 'parseInt(T.slice(n * 2 + FROM, FROM + 2 * (1 + n)), 16)',
+  'the head counted in numbers': 'parseInt(T.substr((5 + n) * 2, 2), 16)',
+};
+for (const [name, take] of Object.entries(BEHIND)) WAYS[name] = [2, 16, take, '#(head)#!!'];
+for (const [name, [size, base, take, head = '']] of Object.entries(WAYS))
   test(`a program in pieces of a text is found: ${name}`, { skip }, async () => {
     for (const length of [PROGRAM.length, 2000]) {
-      const script = vm(quoted(written(size, base, length)), take);
+      const script = vm(quoted(head + written(size, base, length)), take);
       const choice = await chooseVm((await traceOf(script(5)))[0], resultOf);
       const reading = readingOf(choice);
       assert.equal(reading.state, 'checked', `${length}: ${reading.why}`);

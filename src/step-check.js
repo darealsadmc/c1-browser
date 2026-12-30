@@ -129,7 +129,7 @@ const CALLS = 64;
 
 // When a jump is taken, by its name: what the accumulator must be. For objects that are turned into true or false the
 // answer is not known, because V8 has objects that count as false.
-const JUMPS = {
+export const JUMPS = {
   True: (a) => a === true,
   False: (a) => a === false,
   ToBooleanTrue: (a) => (isPlain(a) ? CALC.bool(a) : undefined),
@@ -291,7 +291,7 @@ export class Program {
 // Watches nothing by itself. `eyes` may have these, and each costs only when it is there:
 //   open(stretch, frame), close(stretch, way, frame)
 //                                     a stretch begins; frame.R are the registers, frame.program.names their names
-//   enter(frame), leave(frame)        a function begins or has ended; frame.acc is then what it gave, if it returned
+//   enter(frame, caller), leave(frame)  a function begins or has ended; frame.acc is then what it gave, if it returned
 //   resume(frame, before)             a generator goes on; `before` is its frame when it stopped
 //   call(target, given, hasReceiver, frame, offset)  something is called; the receiver is the first of `given`, if it
 //                                     has one. `offset` is where: frame.last is still at the piece before
@@ -362,8 +362,14 @@ export function pieceOf(program, offset, isWatched = false) {
   // It goes on as long as the trace says that they ran one after another, and gives how many did, with short stores
   // that V8 ran itself. The header of a step is 0, or 4 with a value behind it, and 16 or 20 behind such a store.
   const lines = ['let h = 0, x, n = 1, skipped = false;', wordsOf(program, offset, isWatched)];
-  const finish = (at) =>
-    flags[at] & WAITS ? 'a = h & 4 ? S.value() : undefined;' : 'if (h & 4) a = S.check(a, S.value());';
+  const finish = (at) => {
+    if (!(flags[at] & WAITS)) return 'if (h & 4) a = S.check(a, S.value());';
+    const answered = 'a = h & 4 ? S.value() : undefined;';
+    const learn = `S.learn(R[${program.x[at]}], a);`;
+    if (program.does[at] !== GET) return answered;
+    if (program.z[at] < 0) return `x = a; ${answered} if (x === 'length') ${learn}`;
+    return program.code.constants[program.z[at]] === 'length' ? `${answered} ${learn}` : answered;
+  };
   const stop = (k) => `{ f.acc = a; f.last = ${offsets[k]}; S.steps += n; return ${k}; }`;
   for (let k = 1; k < offsets.length; k++) {
     const [before, now] = [offsets[k - 1], offsets[k]];
@@ -400,6 +406,17 @@ function compiled(program, offset, isWatched) {
     sums.set([first, one_, second, two_], k * 4);
   });
   return { run, sums, offsets };
+}
+
+/** Whether a function waits for what a property holds. When another one begins then, it is a getter. */
+export const isReading = ({ program, last }) => last >= 0 && program.does[last] === GET;
+/** Whether it waits for what a call gives. */
+export const isCalling = ({ program, last }) => last >= 0 && program.does[last] === CALL;
+// The object whose method a function calls now, if it does.
+function receiverOf(f) {
+  if (!f || !isCalling(f) || !f.program.z[f.last]) return undefined;
+  const v = f.R[f.program.lists.get(f.last)[0]];
+  return v instanceof Ref ? v : undefined;
 }
 
 export class StepCheck {
@@ -642,6 +659,10 @@ export class StepCheck {
     }
     return isText < 2 && this.p <= this.bytes.length;
   }
+  /** Functions that run now and wait for what their last bytecode gives. */
+  get waiting() {
+    return this.#frames.filter(({ program, last }) => last >= 0 && program.flags[last] & WAITS);
+  }
   // Nothing more comes.
   end() {
     while (this.#frames.length) this.#close(this.#frames.pop());
@@ -662,7 +683,7 @@ export class StepCheck {
     Object.assign(frame, { stretch: NO_CALLER, begun: 0, one: 0, two: 0, count: 0, path: [] });
     this.#ghosts = 0;
     this.#frames.push(frame);
-    this.eyes.enter?.(frame);
+    this.eyes.enter?.(frame, above);
   }
   #leave(count) {
     for (let n = 0; n < count && this.#frames.length; n++) {
@@ -700,7 +721,8 @@ export class StepCheck {
       const jumped = moved !== 0 && !(flags[last] & MOVES);
       const isStored = jumped && (flags[f.next] & SHORT) !== 0 && next[f.next] === offset;
       // It went on somewhere else, and no jump took it there: an error was caught.
-      if ((jumped && !isStored) || flags[last] & WAITS) f.acc = v;
+      if (jumped && !isStored) f.acc = v;
+      else if (flags[last] & WAITS) this.#answered(f, v);
       else if (hasValue) f.acc = this.check(f.acc, v);
       if (f.resizes) this.#resized(f);
       if (isStored) {
@@ -722,7 +744,18 @@ export class StepCheck {
     f.next = next[offset];
     this.#execute(f, program, offset);
   }
+  // V8 said what the last bytecode gave.
+  #answered(f, v) {
+    const { program, last } = f;
+    const isLength = isReading(f) && this.#key(program, last, f) === 'length';
+    f.acc = v;
+    if (isLength) this.learn(f.R[program.x[last]], v);
+  }
   // These are not private because the functions of pieceOf() call them.
+  // V8 said how long a list is. Something that was not seen can have changed it.
+  learn(list, length) {
+    if (list instanceof Ref && this.#lengths.has(list.id)) this.#lengths.set(list.id, length);
+  }
   get(program, offset, f) {
     if (this.eyes.touch) this.eyes.touch(f.R[program.x[offset]], this.#key(program, offset, f), false, f);
   }
@@ -899,18 +932,38 @@ export class StepCheck {
   }
   /** What is known where this stretch begins, for Shadow.begin(). Call it after run(). */
   stateAt(stretch) {
-    const position = this.position[stretch];
-    const from = this.#snapshots.findLast(({ p }) => p <= position);
+    const [state] = this.statesAt([stretch]);
+    return state;
+  }
+  /** The same for several, in the order of the trace. No part of it is read again more than once. */
+  *statesAt(stretches) {
     const now = this.#snapshot();
     const { steps, compared, decided, odd, eyes } = this;
     this.eyes = {};
     this.#isAgain = true;
-    this.#goTo(from);
-    this.run(position);
+    let isBegun = false;
+    try {
+      for (const stretch of stretches) {
+        const position = this.position[stretch];
+        const from = this.#snapshots.findLast(({ p }) => p <= position);
+        if (!isBegun || from.p > this.p) this.#goTo(from);
+        isBegun = true;
+        this.run(position);
+        yield this.#state(position);
+      }
+    } finally {
+      this.#goTo(now);
+      this.#isAgain = false;
+      Object.assign(this, { steps, compared, decided, odd, eyes });
+    }
+  }
+  /** The same for the beginning of the trace. Whoever reads other parts too meets the same objects in all of them. */
+  get beginning() {
+    const [objects, texts] = [this.#objects, this.#texts];
+    return { position: 0, frames: [], suspended: [], ghosts: 0, lengths: new Map(), objects, texts };
+  }
+  #state(position) {
     const there = this.#snapshot();
-    this.#goTo(now);
-    this.#isAgain = false;
-    Object.assign(this, { steps, compared, decided, odd, eyes });
     const named = ({ names }, R) => names.map((name, n) => [name, R[n]]).filter(([, v]) => v !== OTHER);
     const frames = there.frames.map(({ program, R, acc, next, last, ghosts }) => {
       const registers = named(program, R);
@@ -949,9 +1002,12 @@ export class StepCheck {
   }
   #resume(f) {
     const all = this.#suspended.get(f.program);
-    // Only certain when no other one waits.
-    if (all?.size !== 1) return;
-    const [[id, { R, frame }]] = all;
+    if (!all?.size) return;
+    // The one whose next() was called. Without such a call it is only certain when no other one waits.
+    const asked = receiverOf(this.#frames.at(-2))?.id;
+    if (!all.has(asked) && all.size > 1) return;
+    const id = all.has(asked) ? asked : [...all.keys()][0];
+    const { R, frame } = all.get(id);
     this.eyes.resume?.(f, frame);
     R.forEach((v, n) => {
       if (f.R[n] === OTHER) f.R[n] = v;

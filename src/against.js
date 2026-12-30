@@ -6,6 +6,8 @@ const HALF = 0.5;
 const NEARLY = 0.9; // Of the steps
 const WHY = {
   parser: 'the numbers it reads pick no instructions that differ',
+  apart:
+    'what its numbers pick uses nothing that the others left and does not say where to go on, as templates for the rows of a table',
   list: 'each number stands at one place of its list and always leads to the same next one, as in flattened code',
 };
 const TEXT =

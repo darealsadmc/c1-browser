@@ -1,0 +1,96 @@
+// Lifts a VM from some of its instructions. Large VMs repeat: of 5,564 instructions in 26 million steps of one that was
+// measured, 1,901 went a way of their own, and all of them together are made of 506 ways through functions. Each of
+// both is read here: every way through a function some times, the short instructions first, and then an instruction of
+// every way that none of those went. src/instruction-ways.js says what counts as one way.
+//
+// What it gives has these instructions and no others, so it says what the handlers do. It is no program: what lay
+// between them is not in it. Nothing in C1 uses it: in 29 of 96 small programs it differs from the whole walk, and
+// why is not looked into.
+import { instructionWays } from './instruction-ways.js';
+import { lift } from './lift.js';
+
+const EACH = 3; // Times that each way through a function is read. One alone can prove nothing wrong
+const BEFORE = 1; // Instructions that are read before the one that is wanted
+
+/** Few numbers of `made` that have each of its entries `each` times, as far as there are so many. `costs`: of each. */
+export function coverOf(made, costs, each = EACH) {
+  const left = new Map(); // Entry -> how often it is still wanted
+  const having = new Map(); // Entry -> which have it
+  for (const [k, entries] of made.entries()) {
+    for (const entry of entries) {
+      if (!having.has(entry)) having.set(entry, []);
+      having.get(entry).push(k);
+      left.set(entry, Math.min(each, having.get(entry).length));
+    }
+  }
+  const gain = made.map((entries) => entries.size);
+  const taken = new Set();
+  for (;;) {
+    let best = -1;
+    for (const [k, n] of gain.entries()) {
+      if (n && !taken.has(k) && (best < 0 || n * costs[best] > gain[best] * costs[k])) best = k;
+    }
+    if (best < 0) return [...taken].sort((a, b) => a - b);
+    taken.add(best);
+    for (const entry of made[best]) {
+      if (!left.get(entry)) continue;
+      left.set(entry, left.get(entry) - 1);
+      if (!left.get(entry)) for (const k of having.get(entry)) gain[k]--;
+    }
+  }
+}
+
+/** The chosen ones, and the cheapest one of each way that none of them went. `of`: the way of each instruction. */
+export function withEveryWay(chosen, of, costs) {
+  const seen = new Set(chosen.map((k) => of[k]));
+  const cheapest = new Map();
+  for (const [k, way] of of.entries()) {
+    if (!seen.has(way) && !(costs[cheapest.get(way)] <= costs[k])) cheapest.set(way, k);
+  }
+  return [...chosen, ...cheapest.values()].sort((a, b) => a - b);
+}
+
+/** [[first, last]]: the wanted instructions with what is read before them, those that lie close together as one. */
+export function rangesOf(wanted) {
+  const ranges = [];
+  for (const k of wanted) {
+    const last = ranges.at(-1);
+    if (last && k - BEFORE <= last[1] + 1) last[1] = k;
+    else ranges.push([Math.max(0, k - BEFORE), k]);
+  }
+  return ranges;
+}
+
+/**
+ * { lifted, visits, read }: what src/explain.js takes, how many instructions there are, and how many of them were read.
+ * Null if functions decode what the program holds: they are found by reading the whole trace, and without them the
+ * formulas are other ones.
+ */
+export function liftByWays(records, dispatch, { each, ...options } = {}) {
+  if (!dispatch.plain) return null;
+  const { of, check, picking, behind, calledBy } = instructionWays(records, dispatch);
+  if (!picking.length) return null;
+  const { position, stretches, way } = check;
+  const endOf = (k) => (k + 1 < picking.length ? behind(k + 1) : Infinity);
+  // The same way through a function counts for each handler: what picked it, and what that called.
+  const made = picking.map((from, k) => {
+    const handler = `${way[from]} ${calledBy(k)}`;
+    const all = way.slice(from, (picking[k + 1] ?? stretches - 1) + 1);
+    return new Set(Array.from(all, (w) => `${handler} ${w}`));
+  });
+  const costs = picking.map((from, k) => 1 + Math.min(endOf(k), position[stretches - 1]) - position[from]);
+  // The first one is always read, together with all that came before the VM: what it was given is known from there.
+  const wanted = withEveryWay(coverOf(made, costs, each), of, costs);
+  const ranges = rangesOf([...new Set([0, ...wanted])]);
+  const parts = {
+    *[Symbol.iterator]() {
+      const [[, last], ...others] = ranges;
+      yield { state: check.beginning, end: endOf(last) };
+      let n = 0;
+      for (const state of check.statesAt(others.map(([first]) => picking[first])))
+        yield { state, end: endOf(others[n++][1]) };
+    },
+  };
+  const read = ranges.reduce((sum, [first, last]) => sum + last - first + 1, 0);
+  return { lifted: lift(records, { ...options, dispatch, parts }), visits: of.length, read };
+}
