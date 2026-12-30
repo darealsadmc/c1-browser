@@ -44,6 +44,20 @@ export class ByName {
     this.#at.set(name, place);
     return place;
   }
+  /**
+   * Where a read by name inside of `with` found its value. V8 names no slot there, so it is the only one of all that
+   * holds this value, or undefined.
+   */
+  readInWith(name, v) {
+    const known = this.#at.get(name);
+    if (known) return this.#holds(known, v) ? known : undefined;
+    const all = [...this.#slots].flatMap(([slot, held]) =>
+      held.allWith(v, this.isSame).map((context) => ({ context, slot })),
+    );
+    if (all.length !== 1) return undefined;
+    this.#at.set(name, all[0]);
+    return all[0];
+  }
   #ofEval(name) {
     return this.made.has(name) ? { context: VARIABLES, slot: name } : undefined;
   }
@@ -119,6 +133,11 @@ class Slot {
   }
   /** The one context that holds this value, or undefined if there is none or there are several. */
   onlyWith(v, isSame) {
+    const all = this.allWith(v, isSame);
+    return all.length === 1 ? all[0] : undefined;
+  }
+  /** The contexts that hold this value. */
+  allWith(v, isSame) {
     if (!this.#with) {
       this.#with = new Map();
       for (const [context, held] of this.#held) this.#add(context, held);
@@ -127,7 +146,6 @@ class Slot {
     // A long text is cut in the trace, so another value can be the same one.
     if (v instanceof Object && v.length !== undefined)
       for (const [held, those] of this.#with) if (typeof held === 'string' && isSame(held, v)) all.push(those);
-    const [those, ...others] = all.filter(Boolean);
-    return those?.size === 1 && !others.length ? those.values().next().value : undefined;
+    return all.flatMap((those) => [...(those ?? [])]);
   }
 }

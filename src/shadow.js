@@ -373,7 +373,8 @@ export const isCode = (v) => v instanceof Ref && /^(function|native|bound)$/.tes
 //                                            list that gets shorter with it
 //   surprise(object, key, v, isNew)          V8 read `v` there, and it is not what was written last. `isNew`: nobody
 //                                            was seen writing there
-//   lost(name)                               something was written into a variable, and nobody knows into which one
+//   lost(name, node)                         something was written into a variable, and nobody knows into which one.
+//                                            `node`: what was, if that can be the property of an object
 //   put(frame, name, node)                   a variable of a function
 //   aged(node, was)                          one that was written in an earlier step is read: `node` stands for `was`
 //   branch(node, answer, frame, instruction)
@@ -469,7 +470,7 @@ export class Shadow {
     this.#literalsOf = literalReader(records);
     this.#long = longTexts(records);
     const isByName = [...this.#codes.values()].some((c) =>
-      [...c.at.values()].some((i) => /^(StaLookup|LdaLookupContext)Slot/.test(i.name)),
+      [...c.at.values()].some((i) => /^(StaLookup|LdaLookupContext|LdaLookup)Slot/.test(i.name)),
     );
     this.#byName = isByName ? new ByName(records, isSame) : null;
   }
@@ -1282,6 +1283,8 @@ export class Shadow {
         if (f.thrown) (f.catches ??= new Map()).set(f.inner, f.thrown);
         f.thrown = null;
         f.inner++;
+        if (acc.within) (f.withs ??= new Map()).set(f.inner, acc.within);
+        else f.withs?.delete(f.inner);
         return;
       case 'PopContext':
         f.inner = f.scopes?.get(o[0]) ?? 0;
@@ -1305,13 +1308,27 @@ export class Shadow {
       case 'LdaLookupContextSlotNoCellInsideTypeof': {
         const slot = name.startsWith('LdaLookupContext') ? o[1] : undefined;
         const { v: called } = pool(0);
+        const [object, isLost] = this.#within(f, pool(0), i);
+        if (object) {
+          wait((v) => this.#load(object, pool(0), v));
+          return;
+        }
         wait((v) => {
-          const place = this.#byName?.read(called, slot, v);
+          const place = isLost ? undefined : this.#placeByName(f, called, slot, v);
           return place ? this.#load(...this.#variable(place), v) : this.#given(v, name);
         });
         return;
       }
       case 'StaLookupSlot': {
+        const [object, isLost] = this.#within(f, pool(0), i);
+        if (object) {
+          this.#store(object, pool(0), acc);
+          return;
+        }
+        if (isLost) {
+          this.#eyes.lost?.(pool(0).v, acc);
+          return;
+        }
         const place = this.#byName.write(pool(0).v, acc, this.position);
         if (place) this.#store(...this.#variable(place), acc);
         else this.#eyes.lost?.(pool(0).v);
@@ -1475,6 +1492,11 @@ export class Shadow {
     }
     if (name === 'Throw' || name === 'ReThrow') this.#thrown = { node: acc, step: this.steps, outside: f.outside };
     if (name === 'CreateCatchContext') f.thrown = { node: this.#get(f, o[0]), epoch: this.#epoch };
+    if (name === 'CreateWithContext') {
+      const within = this.#get(f, o[0]);
+      wait((v) => ({ ...this.#given(v, name), within }));
+      return;
+    }
     const rule = ruleOf(name);
     if (!rule) this.unhandled.set(name, (this.unhandled.get(name) ?? 0) + 1);
     for (const register of outputsOf(i))
@@ -1810,6 +1832,33 @@ export class Shadow {
     const caught = f.catches.get(at);
     if (isOver) f.catches.delete(at);
     return caught;
+  }
+  #placeByName(f, name, slot, v) {
+    const place = this.#byName?.read(name, slot, v);
+    return place || slot !== undefined || !f.withs?.size ? place : this.#byName?.readInWith(name, v);
+  }
+  // Inside of `with (object) { k = 1; }` V8 asks the objects from the inside out which of them has `k`, and so does the
+  // program. [the one that has it], [] if none has, or [null, true] if nobody knows that.
+  #within(f, key, i) {
+    for (let level = f.inner; level > 0; level--) {
+      const object = f.withs?.get(level);
+      if (!object) continue;
+      const has = this.#hasName(object, key.v);
+      if (has === undefined) return [null, true];
+      // An object that the instruction made has the same names for every input.
+      const asked = { op: 'in', args: [key, object], v: has, serial: ++this.#serial };
+      if (object.name !== 'fresh') this.#eyes.branch?.(asked, has, f, i);
+      if (has) return [object];
+    }
+    return [];
+  }
+  // Whether an object has a property, or undefined if the recording does not say so.
+  #hasName({ v, name, args }, key) {
+    if (!(v instanceof Ref) || v.what !== 'object') return undefined; // A list keeps some names to itself, see unscopables
+    const held = this.heldAt(v.id, key);
+    if (held && !held.isOver) return true;
+    const isAllKnown = name === 'fresh' && !args.length && !this.#spoiled.has(v.id);
+    return isAllKnown && !(key in Object.prototype) ? false : undefined;
   }
   // The scope that a bytecode names. One that there are copies of is found through the function that runs, see
   // src/scope-copies.js, as long as nobody forgot how that one was found.

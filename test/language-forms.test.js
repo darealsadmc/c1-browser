@@ -15,6 +15,8 @@ const NAMES = [
   ['c', 'n'],
   ['d', 'o'],
 ];
+const NUMBERED = [[1, 'l'], [2, 'm'], [3, 'n'], [4, 'o']]; // prettier-ignore
+const KEYED = [[{ k: 1 }, 'l'], [{ k: 2 }, 'm'], [{ k: 3, m: 1 }, 'n'], [{ k: 4 }, 'o']]; // prettier-ignore
 const SAME_SIZE = [[{ a: 1, b: 2 }, 'l'], [{ c: 3, d: 4 }, 'm'], [{ e: 5 }, 'n'], [{ f: 6, g: 7 }, 'o']]; // prettier-ignore
 
 /** Each of `forms` is [code, input that is recorded, that of the second recording, others…]. */
@@ -92,6 +94,28 @@ exact('a built-in function in a variable', [
     [8, 'o'],
   ],
 ]);
+exact('names that an object can have', [
+  ['(() => { const o = { k: x }; with (o) { k = y; } return [o.k, x]; })()', ...NUMBERED],
+  ['(() => { let q = 1; const o = { k: x }; with (o) { q = y; k = k + 1; } return [o.k, q]; })()', ...NUMBERED],
+  ['(() => { const o = { k: x }; with (o) with ({ m: y }) { k = m; m = 1; } return [o.k, x]; })()', ...NUMBERED],
+  ['(() => { const o = { k: x }; with (o) return [typeof k, y]; })()', ...NUMBERED],
+]);
+// A variable that holds undefined looks the same in the trace.
+exact(
+  'a name that nothing has, inside of with',
+  [['(() => { const o = { k: x }; with (o) return [typeof k, typeof nowhere, y]; })()', ...NUMBERED]],
+  { todo: true },
+);
+// Whether an object from outside has the name is not in the recording. #435
+exact(
+  'names that an object from outside can have',
+  [
+    ['(() => { with (x) { k = 5; } return [x.k, y]; })()', ...KEYED],
+    ['(() => { with (x) { k = y; } return x; })()', ...KEYED],
+    ['(() => { with (x) return [k, y]; })()', ...KEYED],
+  ],
+  { todo: true },
+);
 // #468: `{}.f(x);` is a block and no call.
 exact('a method of a new object whose answer nobody uses', [
   ['(() => { const o = {}; o.__defineGetter__(x, Math.random); return [y, x]; })()', ...NAMES],

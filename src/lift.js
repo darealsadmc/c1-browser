@@ -2000,7 +2000,12 @@ function cut(records, dispatch, about, most) {
     passed.forEach((node, n) => n && node && outside.put(f, `f${f.code.number}.a${n - 1}`, node));
   };
   shadowEyes.surprise = (object, key, v, isNew) => first && !isNew && unproven.spoil(object.v, key.v);
-  shadowEyes.lost = () => first && unproven.forget();
+  shadowEyes.lost = (name, node) => {
+    if (first) unproven.forget();
+    if (!node || !stretch || away()) return;
+    const f = { op: 'given', args: [], v: OTHER, what: `where ${name} is written to` };
+    stretch.writes.set(`with ${name}`, { node: f, v: OTHER, since: stretch.calls.length });
+  };
   shadowEyes.aged = (node, was) => isBefore() && inputs.aged(node, was);
   shadowEyes.counts = (node, f, i) => {
     if (first) unproven.counts(node, place(f, i), variableOf(node));
