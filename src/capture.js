@@ -44,6 +44,10 @@ const LONGER_THAN_THE_VISIT = 5000;
 // A page that lays out a long document does nothing that is heard of for seconds. One that never gets free is not waited
 // for any longer than this. A worker is not waited for: it may stand in Atomics.wait() for good.
 const LONGEST_BUSY = 10_000;
+// What sends requests of its own. A dedicated worker asks through its page. The browser itself asks for the script of a
+// service worker, and that request belongs to the worker.
+const ASKS = new Set(['page', 'iframe', 'service_worker', 'shared_worker']);
+const ATTACH = { autoAttach: true, waitForDebuggerOnStart: true, flatten: true };
 const lengthOf = ({ started, ended }) => (ended ? Date.parse(ended) - Date.parse(started) : 0);
 
 async function captureIn(record, store, url, { label, idle, timeout, manual, headless, args, shields, replay, functions, files, steer, recorded, readAfter, flags, soonest }) {
@@ -75,12 +79,10 @@ async function captureIn(record, store, url, { label, idle, timeout, manual, hea
       need('Debugger.enable', { maxScriptsCacheSize: 5e8 }),
       need('Debugger.setSkipAllPauses', { skip: true }),
       ...(functions ? START.map(([m, p]) => need(m, p)) : []),
-      need('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true }),
+      need('Target.setAutoAttach', ATTACH),
     ];
-    if (type === 'page' || type === 'iframe') {
-      jobs.push(need('Page.enable'));
-      if (replay) jobs.push(need('Fetch.enable', { patterns: [{ urlPattern: '*' }] }));
-    }
+    if (type === 'page' || type === 'iframe') jobs.push(need('Page.enable'));
+    if (replay && ASKS.has(type)) jobs.push(need('Fetch.enable', { patterns: [{ urlPattern: '*' }] }));
     jobs.push(cdp.send('Runtime.runIfWaitingForDebugger', {}, sid).catch(() => {}));
     await Promise.all(jobs);
   }
@@ -122,6 +124,8 @@ async function captureIn(record, store, url, { label, idle, timeout, manual, hea
   });
 
   try {
+    // Several pages can share this worker, so none of them tells of it.
+    await cdp.send('Target.setAutoAttach', { ...ATTACH, filter: [{ type: 'shared_worker' }] });
     const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
     const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
     await setup(sessionId, 'page');

@@ -41,6 +41,14 @@ export function networkRecorder({ store, instance, cdp, places, targetOf, track,
     const url = sockets.get(`${s}:${p.requestId}`);
     store.putFrames([{ instance, place: placeOf({ session: s, urls: [url] }), url, direction, opcode, bytes: Buffer.from(payloadData, opcode === 1 ? 'utf8' : 'base64') }]);
   }
+  async function readBody(requestId, s, id, r) {
+    let why;
+    const b = await cdp.send('Network.getResponseBody', { requestId }, s).catch((e) => { why = e.message; });
+    if (b) store.update('requests', id, { resp_body: store.put(Buffer.from(b.body, b.base64Encoded ? 'base64' : 'utf8')) });
+    // A service worker that hands an answer on to its page never has the bytes, and Chromium says that there are none.
+    if (b && !b.body && r.came) why = 'the browser did not give its content';
+    if (why && lost(requestId, why, id) !== true) throw new Error(`request ${id}: ${why}`);
+  }
   const ofSocket = (p, s, found) => store.update('requests', live.get(`${s}:${p.requestId}`).hops[0], found);
   const on = {
     'Network.requestWillBeSent': (p, s) => {
@@ -68,14 +76,16 @@ export function networkRecorder({ store, instance, cdp, places, targetOf, track,
     'Network.requestWillBeSentExtraInfo': (p, s) => extraInfo(p, s, heads => heads.addSent(p.headers)),
     'Network.responseReceivedExtraInfo': (p, s) => extraInfo(p, s, heads => heads.addGot(p.headers, p.statusCode)),
     'Network.responseReceived': (p, s) => { const r = live.get(keyOf(s, p.requestId)); if (r?.hops.length) finishHead(r, p.response, p.hasExtraInfo); },
+    'Network.dataReceived': (p, s) => {
+      const r = live.get(keyOf(s, p.requestId));
+      if (r) r.came ||= p.dataLength + p.encodedDataLength > 0;
+    },
     'Network.loadingFinished': (p, s) => {
       const key = keyOf(s, p.requestId), r = live.get(key), id = r?.hops.at(-1);
       inflight.delete(key);
       const body = known(p.requestId);
       if (id && body && !r.headersOnly) store.update('requests', id, { resp_body: body });
-      else if (id && !r.headersOnly && !recorded(p.requestId)) track('response-body', cdp.send('Network.getResponseBody', { requestId: p.requestId }, s)
-        .then(b => store.update('requests', id, { resp_body: store.put(Buffer.from(b.body, b.base64Encoded ? 'base64' : 'utf8')) }),
-          e => { if (lost(p.requestId, e.message, id) !== true) throw new Error(`request ${id}: ${e.message}`); }));
+      else if (id && !r.headersOnly && !recorded(p.requestId)) track('response-body', readBody(p.requestId, s, id, r));
     },
     'Network.loadingFailed': (p, s) => {
       const key = keyOf(s, p.requestId), id = live.get(key)?.hops.at(-1);
