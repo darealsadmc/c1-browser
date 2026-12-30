@@ -119,6 +119,41 @@ for (const [name, [start, code, order]] of Object.entries(FORMS))
     assert.deepEqual(again.given.log, order, tell(again.config.replay).join('\n'));
   });
 
+// Code of the page that ran before an answer had come. Only the engine knows when that has run again (#308).
+const TICKS = `let ticks = 0;
+  const tick = () => { note('tick'); if (++ticks < 3) setTimeout(tick, 60); };
+  setTimeout(tick, 60);`;
+const BEHIND = {
+  'an observer and a picture': `const names = (list) => list.getEntries().map((e) => e.name.split('/').pop()).join(' ');
+    new PerformanceObserver((list) => note('entries ' + names(list))).observe({ type: 'resource', buffered: true });
+    new Image().src = '/wait1200.svg';
+    fetch('/wait50').then((r) => r.text());
+    ${TICKS}`,
+  'timers and a fetch': `fetch('/wait1200').then((r) => r.text()).then(note);
+    note('begun');
+    ${TICKS}`,
+  'timers and XMLHttpRequest': `const x = new XMLHttpRequest();
+    x.open('GET', '/wait1200');
+    x.onload = () => note('xhr');
+    x.send();
+    note('begun');
+    ${TICKS}`,
+  'messages of a worker and a module': `import('/wait1200.js');
+    const code = "let n = 0; const go = () => { postMessage(n); if (++n < 4) setTimeout(go, 60); }; go();";
+    new Worker(URL.createObjectURL(new Blob([code]))).onmessage = ({ data }) => note('worker ' + data);`,
+};
+for (const [name, code] of Object.entries(BEHIND))
+  test(
+    `code runs before an answer as it did then: ${name}`,
+    { timeout: 90000, todo: 'comes with build 53' },
+    async (t) => {
+      const visit = await site(t, page(START(5) + code), { '/wait': wait });
+      const first = await visit();
+      const again = await visit(first.store.instance(first.id));
+      assert.deepEqual(again.given.log, first.given.log, tell(again.config.replay).join('\n'));
+    },
+  );
+
 const quietly = (store, url) => captureQuiet(store, url, { args: ['--headless=new'] });
 
 test('the same for a session that was watched without the debugging interface', { timeout: 90000 }, async (t) => {
