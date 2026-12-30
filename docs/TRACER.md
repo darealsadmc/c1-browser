@@ -571,8 +571,8 @@ the VM sends its result. `sent` names the steps of the VM whose readings are in 
 `c1 vm <trace> values`, `state` and `value` show the data beside the code. `src/vm-states.js` keeps every write of every step in packed
 arrays, in order and sorted by place, so a value at any step is found by halving and nothing is replayed. A run of 325,725 VM steps with
 1.4 million writes takes 35 MB. One state takes 0.1 ms, the changes since the step before 0.01 ms, since step 0 up to 23 ms. Reading the
-trace is what costs: 54 s for that run, 3 s for 16,295 steps. Formulas are made for the first 200,000 steps only; later steps have their
-state, and their formula is looked up among those already known.
+trace is what costs: 54 s for that run, 3 s for 16,295 steps. Formulas are made for as long as less than 60 % of the memory for the
+analysis is in use; later steps have their state, and their formula is looked up among those already known.
 
 `state --step N --against last|here|M` compares with the step before, the last time this run was at the same address, or a chosen step.
 `@5` behind a value is the step that wrote it. Limits:
@@ -603,7 +603,7 @@ change from outside, or `unknown`. `argument2` stands for what the call of that 
   Steps that only moved the top of a stack are such steps. They stand behind the others and count in `only_picked`, not in `total`.
   What is made of something that a value only picked was not calculated with that value either.
 - A branch that decided whether a step ran at all is listed under `uses`, but `origin` does not count it as part of the value.
-- Steps behind the first 200,000 have no recorded reads. `uses` does not see them, and `origin` goes through
+- Steps behind those with formulas have no recorded reads. `uses` does not see them, and `origin` goes through
   them only where a known formula fits what the step wrote; what a call gave there is taken from where it was put.
 - 100,000 instructions are followed at most, then the answer says `cut`.
 
