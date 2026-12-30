@@ -2,16 +2,11 @@
 // move, wheel to zoom.
 import { count, fnOf, spot } from './format.js';
 import { layout } from './graph-layout.js';
+import { panZoom } from './pan-zoom.js';
+import { svg } from './svg.js';
 
 const BOX = { width: 196, height: 36, gapX: 70, gapY: 10 };
 const LETTERS = 27; // That fit into a box
-const NS = 'http://www.w3.org/2000/svg';
-function svg(tag, props = {}, ...children) {
-  const node = document.createElementNS(NS, tag);
-  for (const [k, v] of Object.entries(props)) if (v !== undefined && v !== false) node.setAttribute(k, v);
-  node.append(...children);
-  return node;
-}
 const cut = (text) => (text.length > LETTERS ? `${text.slice(0, LETTERS - 1)}…` : text);
 
 function line(edge, places, back) {
@@ -44,37 +39,13 @@ function draw(app, graph, view) {
   const picture = svg('svg', { class: 'graph', role: 'img', 'aria-label': 'Call graph' });
   const arrow = svg('marker', { id: 'arrow', viewBox: '0 0 6 6', refX: 6, refY: 3, markerWidth: 6, markerHeight: 6, markerUnits: 'userSpaceOnUse', orient: 'auto' }, svg('path', { d: 'M0 0L6 3L0 6z' }));
   const world = svg('g', {}, ...graph.edges.map((e) => line(e, places, back.has(e) || e.from === e.to)), ...graph.nodes.map((n) => box(n, places.get(n.key))));
-  const place = () => world.setAttribute('transform', `scale(${view.zoom}) translate(${-view.x} ${-view.y})`);
+  const chose = (target) => {
+    const chosen = target.closest('[data-function]');
+    if (chosen) app.function(chosen.dataset.function);
+  };
+  const place = panZoom(picture, world, view, { chose });
   place();
   picture.append(svg('defs', {}, arrow), world);
-  picture.onwheel = (e) => {
-    e.preventDefault();
-    const { left, top } = picture.getBoundingClientRect();
-    const [x, y] = [e.clientX - left, e.clientY - top];
-    const zoom = Math.max(0.1, Math.min(3, view.zoom * Math.exp(-e.deltaY / 500)));
-    // What is under the pointer stays there.
-    view.x += x / view.zoom - x / zoom;
-    view.y += y / view.zoom - y / zoom;
-    view.zoom = zoom;
-    place();
-  };
-  picture.onpointerdown = (e) => {
-    const from = { x: e.clientX, y: e.clientY, view: { ...view } };
-    let moved = false;
-    picture.onpointermove = (m) => {
-      if (!moved && Math.hypot(m.clientX - from.x, m.clientY - from.y) < 4) return;
-      if (!moved) picture.setPointerCapture(e.pointerId);
-      moved = true;
-      view.x = from.view.x - (m.clientX - from.x) / view.zoom;
-      view.y = from.view.y - (m.clientY - from.y) / view.zoom;
-      place();
-    };
-    picture.onpointerup = () => {
-      picture.onpointermove = picture.onpointerup = null;
-      const chosen = !moved && e.target.closest('[data-function]');
-      if (chosen) app.function(chosen.dataset.function);
-    };
-  };
   const fit = () => {
     const { width, height } = picture.getBoundingClientRect();
     view.zoom = Math.min(1, (width - 24) / size.width, (height - 24) / size.height);

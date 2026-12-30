@@ -179,6 +179,24 @@ button.turn[aria-expanded="true"]::before { margin: 5px 0 0 1px; border-color: c
 .graph text { fill: var(--ink); }
 .graph text.soft { fill: var(--soft); }
 .graph .end { text-anchor: end; }
+.panes .flow-box { overflow: hidden; font: var(--code); }
+.flow-box > p { margin: 0; padding: 6px 12px; }
+.flow marker { fill: context-stroke; }
+.flow .edge { stroke: var(--soft); }
+.flow .edge.never { stroke: var(--axis); stroke-dasharray: 3 3; }
+.flow .edge[data-now] { stroke: var(--brand); stroke-width: 2px; }
+.flow .often { font-size: 10px; }
+.flow .box.never > rect { stroke: var(--axis); stroke-dasharray: 3 3; }
+.flow .box[aria-selected="true"] > rect:first-child { fill: var(--card); }
+.flow .box:hover > rect:first-child { fill: var(--card); }
+.flow .line rect { fill: transparent; stroke: none; }
+.flow .line { cursor: pointer; }
+.flow .line[data-off] { cursor: default; opacity: 0.6; }
+.flow .line:hover rect { fill: var(--hover); }
+.flow .line[aria-selected="true"] rect { fill: var(--brand-wash); }
+.flow .line .op { font-weight: 600; }
+.flow .line .bad { fill: var(--bad); }
+.flow .soft { fill: var(--soft); }
 
 [data-kind="run"] { --kind: var(--run); }
 [data-kind="take"] { --kind: var(--take); }

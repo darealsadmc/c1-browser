@@ -3,6 +3,7 @@
 import { colour, hideTip, showTip } from './charts.js';
 import { coloured } from './code-line.js';
 import { comparedText } from './compared-text.js';
+import { fitFlow } from './flow-graph.js';
 import { bytes, count, el, plural } from './format.js';
 import { barred, grid } from './grid.js';
 import { marked } from './known-names.js';
@@ -13,6 +14,7 @@ import { viewBar } from './views.js';
 const PARTS = {
   steps: 'Steps',
   program: 'Program',
+  graph: 'Graph',
   opcodes: 'Opcodes',
   values: 'Values',
   sent: 'Sent',
@@ -49,7 +51,7 @@ const STATES = {
 };
 /** What a place in this view is called in the list of the last ones. */
 export function placeSaid({ part, n, opcode }) {
-  const more = part === 'opcodes' ? opcode && `opcode ${opcode}` : ['steps', 'program'].includes(part) && `step ${count(n)}`; // prettier-ignore
+  const more = part === 'opcodes' ? opcode && `opcode ${opcode}` : ['steps', 'program', 'graph'].includes(part) && `step ${count(n)}`; // prettier-ignore
   return [PARTS[part], more].filter(Boolean).join('  ');
 }
 const COMMAND = 'c1 vm <session>:<script> --keep trace.c1rec';
@@ -427,6 +429,10 @@ function stepBar(tracer) {
     now.part === 'steps' && pick(now.against, Object.entries(AGAINST).filter(([k]) => k !== 'pin' || now.pin !== null).map(([k, text]) => [k, k === 'pin' ? `step ${now.pin}` : text]), (against) => tracer.set({ against }), { title: 'What the values are held against', 'aria-label': 'Held against' }),
     now.part === 'steps' && button('Pin', () => tracer.set({ pin: now.n, against: 'pin' }), { title: 'Hold the values of other steps against this one' })); // prettier-ignore
 }
+const blocksSaid = ({ blocks }) => {
+  const never = blocks.filter((b) => !b.count).length;
+  return `${plural(blocks.length, 'block')}${never ? `, ${count(never)} never ran` : ''}`;
+};
 export function tracerView(app, tracer) {
   const { meta, now } = tracer;
   if (!meta) return el('div', { class: 'whole' }, empty(tracer));
@@ -444,6 +450,7 @@ export function tracerView(app, tracer) {
     meta.with_formulas < meta.steps && `formulas for the first ${count(meta.with_formulas)}`,
     algorithms.length > 0 && [...new Set(algorithms.map((a) => a.name))].join(', '),
     missing > 0 && `${count(missing)} ways never ran`,
+    now.part === 'graph' && tracer.graph.data && blocksSaid(tracer.graph.data),
     now.part === 'values' &&
       written?.all > written?.rows.length &&
       `the first ${count(written.rows.length)} of ${count(written.all)} values`,
@@ -464,6 +471,7 @@ export function tracerView(app, tracer) {
   const isEvery = now.role === EVERY_SLOT;
   const bar = viewBar(app, table, chips, isNarrow ? '' : known,
     tracer.threads.length > 1 && threadPick(tracer),
+    now.part === 'graph' && button('Fit', fitFlow, { title: 'The whole graph. Drag to move, wheel to zoom' }),
     now.part === 'values' && button('Every slot', () => tracer.set({ role: isEvery ? '' : EVERY_SLOT }), { class: 'plain', 'aria-pressed': String(isEvery), title: 'All values that were ever written, below each other' }),
     button(sure, () => tracer.set({ part: 'reading' }), { class: 'plain sure', 'data-state': meta.reading.state, title: about })); // prettier-ignore
   const pane = (name, ...nodes) => el('div', { class: 'pane', 'data-key': `pane ${name}` }, ...nodes);
@@ -478,6 +486,7 @@ export function tracerView(app, tracer) {
           : [readingText(meta.reading)]),
       ),
     ],
+    graph: () => [el('div', { class: 'pane flow-box', 'data-own': true, 'data-key': 'pane graph' })],
     opcodes: () => [pane('opcodes', opcodes(app, tracer)), pane('ways', opcodeText(app, tracer))],
     values: () => [pane('roles', roles(app, tracer)), pane('cells', cells(app, tracer))],
     sent: () => {
