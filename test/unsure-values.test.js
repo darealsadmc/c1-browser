@@ -82,3 +82,28 @@ test('a name that is an object says nothing about what else is there', { skip },
   const { wrong } = compare(source, made, 23, OTHERS);
   assert.ok(wrong === 0 || !/^(checked|fits)$/.test(reading.state), `${JSON.stringify(reading)}\n${made.code}`);
 });
+
+test('what stands behind a loop is known, unless the loop reads the program', { skip }, async () => {
+  const more = `case 4: r[c[p++]] = { x: r[c[p++]] & 3 | 40 }; break;
+    case 5: { let n = r[c[p++]] & 1, s = 0; for (let i = 0; i < n; i++) s += c[p++]; r[c[p++]] = s; break; }
+    case 6: {
+      const from = r[c[p++]], to = r[c[p++]], v = r[c[p++]];
+      let s = 0;
+      to.x = 7;
+      for (let i = 0; i < from.x; i++) s += i ^ v;
+      r[c[p++]] = s;
+      break;
+    }`;
+  // The object that is written to can be the one that says how many rounds there are.
+  const plain = script('4,3,0, 4,4,1, 6,3,4,0,5, 1,0,0,5, 4,4,0, 6,4,3,0,5, 1,0,0,5, 2,0,0,1, 3,0', more);
+  const { explained, made } = await read(plain, 22);
+  assert.ok(isExplained(explained), made.code);
+  assert.doesNotMatch(made.code, /unexplained/);
+  assert.deepEqual(compare(plain, made, 22, OTHERS), { right: 8, wrong: 0, stops: 0 }, made.code);
+  // With an odd number the first 5 takes one operand more, and what it wrote to is another register then.
+  for (const input of [22, 23]) {
+    const reading = script('1,3,3,1, 5,0,4,6, 1,0,0,4, 2,0,0,6, 5,1,2,5, 1,0,0,5, 3,0', more);
+    const { made } = await read(reading, input);
+    assert.equal(compare(reading, made, input, OTHERS).wrong, 0, made.code);
+  }
+});
