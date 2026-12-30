@@ -1931,6 +1931,7 @@ function cut(records, dispatch, about, most) {
       const name = `${names.of(object.v)}.${key.v}`;
       run.scopes.set(name, object.v.id);
       chooses({ op: 'cell', args: [object, key] }, node);
+      stretch.writes.delete(name); // The order says what came before a call that looks into a list
       stretch.writes.set(name, { node, v: node.v, since: stretch.calls.length });
       return;
     }
@@ -1946,19 +1947,26 @@ function cut(records, dispatch, about, most) {
     const { calls, looks } = stretch;
     stretch.writes.set(cell, { node, target: [object, key], v: node.v, since: calls.length, looks: looks.length });
   };
-  // `a[1] = x; n = a.indexOf(x); a[1] = 9`: the call is written where its result is used, and there the list holds the
-  // 9 already. So it becomes a step between the two writes. If another call came since, its place is not known.
+  // `a[1] = x; t = a.join(); a[1] = 9; a.push(x)`: the call is written where its result is used, and there the list
+  // holds what came later already. So it becomes a step in front of the next write into what it was given. If another
+  // call came since, its place is not known.
   const lookedAt = (cell, object) => {
     const earlier = stretch.writes.get(cell);
     const { calls, looks, asSteps, seen } = stretch;
-    if (!earlier || looks.length === earlier.looks) return;
-    const those = looks.slice(earlier.looks).filter(({ node }) => node.args.some((a) => a.v === object));
-    if (!those.length || those.some(({ since }) => since !== calls.length)) return;
+    const gets = ({ args }) => args.some((a) => a.v === object);
+    const those = looks.filter(({ node }) => gets(node));
+    if (!those.length || those.some(({ since }) => since !== calls.length)) {
+      // A call that is a step anyway saw what was there before.
+      if (earlier && calls.slice(earlier.since).some(gets)) seen.push([cell, { ...earlier, isSeen: true }]);
+      return;
+    }
+    if (earlier && looks.indexOf(those.at(-1)) >= earlier.looks) seen.push([cell, { ...earlier, isSeen: true }]);
     for (const { node } of those) asSteps.add(node);
     calls.push(...those.map(({ node }) => node));
+    // How many calls were there before each write, now that these are gone from the list.
+    const left = (count) => looks.slice(0, count).filter(({ node }) => !asSteps.has(node)).length;
+    for (const w of stretch.writes.values()) w.looks = left(w.looks);
     stretch.looks = looks.filter(({ node }) => !asSteps.has(node));
-    for (const w of stretch.writes.values()) w.looks = Math.min(w.looks, stretch.looks.length);
-    seen.push([cell, { ...earlier, isSeen: true }]);
   };
   // Whether the instruction itself took away what was there. What it finds behind that says nothing of the time before.
   const hasGone = ({ id }, key) => typeof key === 'number' && key >= stretch.shorter?.get(id)?.from;
@@ -2037,7 +2045,9 @@ function cut(records, dispatch, about, most) {
     const steady = steadyOf(node);
     if (steady) sameAs.set(registerName(f.code.number, name), steady);
     else sameAs.delete(registerName(f.code.number, name));
-    stretch.writes.set(registerName(f.code.number, name), { node, v: node.v, since: stretch.calls.length });
+    const holder = registerName(f.code.number, name);
+    stretch.writes.delete(holder);
+    stretch.writes.set(holder, { node, v: node.v, since: stretch.calls.length });
   };
   // What a function of a handler reads by itself was there before the instruction, unless that wrote it.
   const sees = ({ op, cell, from, v }, object, key) => {

@@ -28,6 +28,20 @@ const FORMS = {
   'three writes with a call behind each':
     'const a = [4, h]; let n = a.indexOf(4); a[0] = 9; n += a.indexOf(4) * 3; a[0] = 4; h = h * 3 + n + a.indexOf(4) | 0;',
   'one write behind the call': 'const a = [4, h]; const n = a.indexOf(4); a[2] = 9; h = h * 3 + n + a.length | 0;',
+  'push() behind the call':
+    'const l = [h]; const t = l.join(); l.push(7); h = h * 3 + t.length * 9 + l.join().length | 0;',
+  'an entry behind the end':
+    "const l = [h, 3]; const t = l.join(''); l[2] = 77; h = h * 3 + t.length * 9 + l.join('').length | 0;",
+  'a new length':
+    "const l = [h, 3, 4]; const t = l.join(''); l.length = 1; h = h * 3 + t.length * 9 + l.join('').length | 0;",
+  'pop() behind the call': "const l = [4, h]; const t = l.join(''); h = l.pop() * 3 + t.length + l.length | 0;",
+  'a name more in an object':
+    "const o = { k: h }; const n = o.hasOwnProperty('m'); o.m = h; h = h * 3 + n * 9 + o.hasOwnProperty('m') * 5 | 0;",
+  'a list in a template text, written again behind it':
+    'const l = [h, 3]; const t = `${l}`; l[1] = 777; l.push(4); h = h * 3 + t.length * 9 + `${l}`.length | 0;',
+  'a list that is only made shorter': "const l = [h, 3, 4]; l.length = 1; h = h * 3 + l.join('').length | 0;",
+  'two lists, one is written':
+    "const l = [h], m = [h, 1]; const t = l.join(''), u = m.join(''); m.push(3); h = h * 3 + t.length * 9 + u.length * 5 + m.join('').length | 0;",
   'the list is written once more behind the call':
     'const a = [4, h]; const n = a.indexOf(h); a[1] = 9; h = h * 3 + n + a[1] | 0;',
 };

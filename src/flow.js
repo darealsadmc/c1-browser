@@ -48,7 +48,10 @@ const takesLists = ([op, name]) =>
 // These give a list that nobody else has.
 const NEW_LISTS =
   /^(concat|slice|splice|map|filter|flat|flatMap|split|toReversed|toSorted|toSpliced|with|keys|values|entries|getOwnPropertyNames)$/;
-const makesList = ([op, name]) => op === 'call' && NEW_LISTS.test(name);
+// And these a text, which is no list at all.
+const TEXTS =
+  /^(join|String|stringify|toString|charAt|fromCharCode|fromCodePoint|substring|substr|repeat|padStart|padEnd|trim|toUpperCase|toLowerCase|toFixed|replace|replaceAll)$/;
+const makesList = ([op, name]) => op === 'text' || (op === 'call' && (NEW_LISTS.test(name) || TEXTS.test(name)));
 const isPlace = (f) => f[0] === 'var' || f[0] === 'cell' || f[0] === 'object';
 // The lists and objects that a formula looks into as a whole, as far as it names them.
 const wholeOf = (g) => (takesLists(g) ? parts(g).filter(isPlace) : []);
