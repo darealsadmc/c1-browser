@@ -146,8 +146,25 @@ without anybody's mistake. Who makes a number better writes the new ones down: `
 To see that it notices something, a mistake was planted in a copy: `>>>` read as `>>`. Within one run the check named
 plain/fnv1a, text/crc32, nested/fnv1a and random-2/2 with wrong formulas and wrong answers, and ended with 1.
 
-A mistake that changes only how the analysis checks itself, and no formula, is not found by it: with `(a >>> b) | 0` in the table of
-calculations all numbers stay the same.
+A mistake in the table of calculations agrees with itself: with `(a >>> b) | 0` in it every formula, every answer and the state stay the
+same. So each quick case is traced once more with every value that V8 had, and `values odd` counts what came out differently here. It has to
+be 0. With that mistake plain/fnv1a and nested/fnv1a have 1; the other cases tried never shift a number that large.
+
+What the analysis says about itself is compared too, but not counted as right: `says1 state`, `explained`, `known` opcodes, `assumed`, and how
+many other inputs gave the `same`. The digit is the layer.
+
+### Recordings of real pages
+
+    c1 vm SESSION:SCRIPT --keep data/traces/NAME.c1rec                      a trace with every step
+    npm run benchmark:saved -- data/traces --json data/traces.json          what the analysis says about each of them
+    npm run benchmark:saved -- data/traces --against data/traces.json       what changed since; ends with 1 if a number fell
+
+`SESSION:SCRIPT` can stand there as well; it is replayed in the browser each time. A recording that was read before and is not there now is
+named. `code: another text` means that the program changed although no count did.
+
+- Nobody knows the right answers there. A number that fell is a question, and one that did not fall is no proof.
+- `odd` counts only the values and jumps that a usual trace holds. A wrong `^` in the table is not seen there, only by the quick check.
+- The numbers name recordings of real pages, so they belong into `data/`, which is never committed.
 
 **Wrong without doubt** is a number of its own, over all cases: formulas and answers that are wrong and were given like right ones. It has to
 be 0. Only stopping or showing no program is a doubt; a remark beside a wrong answer is none. As long as the number is not 0, every run names

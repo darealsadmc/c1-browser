@@ -16,6 +16,10 @@ const BETTER = [
   [/ answers right$/, 1],
   [/ fresh (on|off) right$/, 1],
   [/ fresh (on|off) (wrong|unknown)$/, -1],
+  [/ says\d (state|explained|known|same)$/, 1],
+  [/ says\d (assumed|missing)$/, -1],
+  [/ values odd$/, -1],
+  [/ values compared$/, 1],
   [/ seconds$/, -1],
   [/ megabytes$/, -1],
 ];
@@ -23,12 +27,29 @@ const BETTER = [
 const TIMED = { seconds: { share: 1.5, least: 3 }, megabytes: { share: 1.3, least: 80 } };
 // Longer code can be worse to read or say more than before, so it is no fault, but somebody has to look at it.
 const NOISE = { ...TIMED, lines: { share: 1.5, least: 20 } };
+// What the analysis says about itself, see says.js
+const SAID = ['state', 'steps', 'explained', 'opcodes', 'known', 'instructions', 'missing', 'assumed', 'tried', 'same'];
 
 /** { 'part case layer name': number } */
 export function numbersOf(results) {
   const numbers = {};
-  for (const { name, part, layers = [], program, fresh, lines, seconds, megabytes, failed } of results) {
-    const put = (what, value) => (numbers[`${part} ${name} ${what}`] = value);
+  for (const {
+    name,
+    part,
+    layers = [],
+    program,
+    fresh,
+    says = [],
+    values,
+    lines,
+    code,
+    seconds,
+    megabytes,
+    failed,
+  } of results) {
+    const put = (what, value) => {
+      if (value !== undefined) numbers[`${part} ${name} ${what}`] = value;
+    };
     put('failed', failed ? 1 : 0);
     layers.forEach((layer, n) => {
       const own = `layer${n + 1}`;
@@ -39,7 +60,7 @@ export function numbersOf(results) {
       put(`${own} missed`, layer.missed);
       for (const [verdict, count] of Object.entries(layer.formulas)) put(`${own} formulas ${verdict}`, count);
     });
-    for (const verdict of ANSWERS) put(`answers ${verdict}`, program[verdict]);
+    if (program) for (const verdict of ANSWERS) put(`answers ${verdict}`, program[verdict]);
     if (fresh) {
       put('fresh inputs', fresh.inputs);
       for (const [count, stay] of Object.entries(fresh.stay)) put(`fresh stay${count}`, stay);
@@ -48,7 +69,12 @@ export function numbersOf(results) {
       }
     }
     if (failed) continue;
+    says.forEach((layer, n) => {
+      for (const what of SAID) put(`says${n + 1} ${what}`, layer[what]);
+    });
+    if (values) for (const what of ['odd', 'compared']) put(`values ${what}`, values[what]);
     if (lines !== undefined) put('lines', lines);
+    if (code !== undefined) put('code', code);
     put('seconds', seconds);
     put('megabytes', megabytes);
   }
@@ -105,7 +131,8 @@ export function changesSince(before, now, { isTimed = true } = {}) {
     const direction = key.endsWith(' failed') ? -1 : (BETTER.find(([pattern]) => pattern.test(key))?.[1] ?? 0);
     const sign = Math.sign(value - old) * direction;
     const word = { 1: 'better', '-1': 'WORSE', 0: 'changed' }[sign];
-    rows.push({ sign, text: `${word.padEnd(8)} ${key}: ${old} -> ${value}` });
+    const said = key.endsWith(' code') ? 'another text' : `${old} -> ${value}`;
+    rows.push({ sign, text: `${word.padEnd(8)} ${key}: ${said}` });
   }
   rows.sort((a, b) => a.sign - b.sign);
   return { lines: rows.map(({ text }) => text), worse: rows.some(({ sign }) => sign < 0) };

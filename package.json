@@ -15,6 +15,7 @@
     "test": "node --test --test-concurrency=2 test/*.test.js",
     "benchmark": "node bench/benchmark/index.js",
     "benchmark:check": "node bench/benchmark/index.js check",
+    "benchmark:saved": "node bench/benchmark/saved.js",
     "benchmark:sizes": "node bench/benchmark/sizes.js",
     "benchmark:language": "node bench/language/index.js",
     "benchmark:versions": "node bench/benchmark/versions.js",
