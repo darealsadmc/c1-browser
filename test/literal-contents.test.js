@@ -22,6 +22,8 @@ const TEXTS = {
   '{ a: x, b: 2, c: x + 1 }': { b: 2 },
   '{ a: x, 3: 8, 4: x, "5": "t" }': { 3: 8, 5: 't' },
   '[x, 2, -1, !0, null, "s\\n", `t`, 0x10 * 0x2 - 3, ~5]': [, 2, -1, true, null, 's\n', 't', 29, -6], // eslint-disable-line no-sparse-arrays
+  '[x, 2, ...[3, x], 4, x]': [, 2], // eslint-disable-line no-sparse-arrays
+  '((...all) => all)(3, x, ...[x], 5)': [3, ,], // eslint-disable-line no-sparse-arrays
   '{ minus: -0, x }': { minus: -0 },
   '{ nothing: void 0, some: undefined, half: 1.5 }': { half: 1.5 },
   '{ f() {}, g: (y) => ({ other: y, a: 1 }), h: 3 }': { h: 3 },

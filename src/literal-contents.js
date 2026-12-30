@@ -106,6 +106,15 @@ function parseFunction(text) {
     }
   return null;
 }
+// `[a, 1, ...more, 2]`, and the list that V8 makes of what `f(a, 1, ...more, 2)` passes on: it is made with what stands
+// in front of the first `...`, and bytecodes put all others behind it. `behind`: how many do that. Undefined if it
+// begins with `...`, since it is made out of that then.
+function untilSpread(elements) {
+  const first = elements.findIndex((e) => e && isSpread(e));
+  if (!first) return undefined;
+  const entries = entriesOf({ type: 'ArrayExpression', elements: first < 0 ? elements : elements.slice(0, first) });
+  return { kind: 'CreateArrayLiteral', entries, behind: first < 0 ? 0 : elements.slice(first).filter(Boolean).length };
+}
 function literalsIn(text) {
   const root = parseFunction(text);
   if (!root) return null;
@@ -113,15 +122,13 @@ function literalsIn(text) {
   const left = [root];
   while (left.length) {
     const node = left.pop();
-    if (node.type === 'ArrayExpression' && node.elements.length)
-      found.push({ kind: 'CreateArrayLiteral', entries: entriesOf(node) });
+    if (node.type === 'ArrayExpression' && node.elements.length) found.push(untilSpread(node.elements));
     if (node.type === 'ObjectExpression' && node.properties.length)
       found.push({ kind: 'CreateObjectLiteral', entries: entriesOf(node) });
-    // `f(1, ...more, 2)` makes a list of what is passed on.
-    if (node.arguments?.slice(0, -1).some(isSpread)) found.push({ kind: 'CreateArrayLiteral', entries: null });
+    if (node.arguments?.slice(0, -1).some(isSpread)) found.push(untilSpread(node.arguments));
     for (const b of below(node)) if (!isFunction(b)) left.push(b);
   }
-  return found;
+  return found.filter(Boolean);
 }
 
 // What the bytecodes behind a literal write into it: the names, and how many entries by number.
@@ -143,10 +150,11 @@ function writtenBehind(code, at, constants) {
   return written;
 }
 // Whether exactly what V8 does not hold as a constant is what the bytecodes write.
-function fits(entries, { names, count }) {
+function fits({ entries, behind = 0 }, { names, count }) {
   const written = [...entries].filter(([, e]) => e === WRITTEN).map(([key]) => key);
   const named = written.filter((key) => typeof key === 'string');
-  return written.length - named.length === count && named.length === names.size && named.every((key) => names.has(key));
+  const byNumber = written.length - named.length + behind;
+  return byNumber === count && named.length === names.size && named.every((key) => names.has(key));
 }
 const spelling = ([key, { v }]) => [key, typeof v, Object.is(v, -0) ? '-0' : `${v}`];
 
@@ -161,7 +169,7 @@ export function literalContents({ at, constants }, text) {
     const written = writtenBehind(code, making.offset, constants);
     const same = literals.filter((l) => l.kind === making.name);
     if (same.some(({ entries }) => !entries || [...entries.values()].includes(UNSURE))) continue;
-    const fitting = same.filter((l) => fits(l.entries, written)).map(({ entries }) => [...entries]);
+    const fitting = same.filter((l) => fits(l, written)).map(({ entries }) => [...entries]);
     const bySize = new Map();
     for (const entries of fitting) {
       const own = entries.filter(([, e]) => e !== WRITTEN);
