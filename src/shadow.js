@@ -375,6 +375,7 @@ export class Shadow {
   #sweepAt = MOST_CELLS;
   #aside = []; // Stretches that go on later: { epoch, keep }
   #lengths = new Map(); // Of arrays, by their number
+  #sized = new Map(); // Number of an object -> when its length was written last
   texts = new Set(); // Places in the code that count up what can be a text, see src/unproven-numbers.js
   #epoch = 0;
   #epochs = 0;
@@ -962,12 +963,22 @@ export class Shadow {
       if (!Object.is(v, node.v) || !fits(node, kind)) kept = { op: kind, args: [node], v };
     }
     const cell = this.#place(object, key);
+    let longer;
     if (cell) this.#cells.set(cell, { node: kept, epoch: this.#epoch });
     if (target instanceof Ref && this.#lengths.has(target.id)) {
-      if (typeof key.v === 'number' && key.v >= this.#lengths.get(target.id)) this.#lengths.set(target.id, key.v + 1);
+      if (Number.isInteger(key.v) && key.v >= this.#lengths.get(target.id)) {
+        this.#lengths.set(target.id, key.v + 1);
+        // Who asks for the length behind that gets another one: `list[list.length] = 1; list[list.length] = 2;`
+        longer = plus(key, 1);
+        this.#cells.set(`${target.id}.length`, { node: longer, epoch: this.#epoch });
+      }
       if (key.v === 'length' && typeof node.v === 'number') this.#lengths.set(target.id, node.v);
     }
     this.#eyes.write?.(cell, kept, object, key);
+    if (key.v === 'length') this.#sized.set(target?.id, this.#epoch);
+    // An entry behind the end says itself that the list is longer, unless a length was written right before, as pop()
+    // does: that one would be told as the last one.
+    else if (longer && this.#sized.get(target.id) === this.#epoch) this.#store(object, LENGTH, longer);
   }
 
   #two(op, a, b) {

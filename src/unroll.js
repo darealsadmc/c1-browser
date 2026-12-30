@@ -4,7 +4,7 @@
 // Others depend on what the program holds as well, such as a search for a variable from scope to scope. Of these there
 // is one way for each path that was recorded, with the questions it answered on the path as its conditions.
 import { Buffers } from './buffers.js';
-import { fold, num } from './flow.js';
+import { fold, isNum, num } from './flow.js';
 import { change, sizeOf, UNKNOWN, walk } from './formula.js';
 import { isEntry } from './operands.js';
 import { Ref } from './shadow.js';
@@ -236,6 +236,25 @@ class Run {
   #callOf(n) {
     return this.#calls[n] ?? this.#going[n - this.#calls.length];
   }
+  // How long an array is after something was written behind its end, `list[list.length] = 5`, or null if nothing was.
+  // Two of these in one instruction are two entries.
+  #lengthAfter(g) {
+    const behind = [...this.#writes.values()]
+      .filter(({ target }) => target && str(target[0]) === str(g[1]) && !isName(target[1]))
+      .map(({ target }) => offsetOf(target[1]))
+      .filter(([base, k]) => base === str(g) && k >= 0);
+    if (!behind.length) return null;
+    if (!this.at.tables.isArray(g[1])) throw new CannotUnroll();
+    return ['+', g, num(Math.max(...behind.map(([, k]) => k)) + 1)];
+  }
+  // The same for a list of which this instruction has set the length before, such as one that it took an entry from.
+  #grow({ target }) {
+    if (!target || isName(target[1])) return;
+    const length = this.#writes.get(str(['cell', target[0], num('length')]));
+    if (!length) return;
+    const [[base, at], [other, end]] = [target[1], length.f].map((f) => (isNum(f) ? ['', f[1]] : offsetOf(f)));
+    if (base === other && at >= end) length.f = fold(['+', target[1], num(1)]);
+  }
   #isMade([op, n]) {
     return op === 'result' && isMaking(this.#callOf(n)?.f);
   }
@@ -246,12 +265,15 @@ class Run {
     const length = lengthMade(this.#callOf(made[1]).f);
     if (length === null || !this.#isAlone(made)) return null;
     if (key[1] !== 'length') return isEntryKey(key) ? num(undefined) : null;
-    // One that gets an entry behind its end is longer, also by what the way does that asks for it.
-    const isInside = ([op, at]) => op === 'num' && Number.isInteger(at) && at >= 0 && at < length;
-    const into = [...this.#writes.values()].filter(({ target }) => target && str(target[0]) === str(made));
+    // One that gets an entry behind its end is longer. If the way that asks for it makes the list as well, nothing says
+    // what came first.
+    const isEntryOf = ([op, at]) => op === 'num' && Number.isInteger(at) && at >= 0;
     const n = made[1] - this.#calls.length;
     const ahead = this.#ahead.filter(({ target }) => target?.[0][0] === 'result' && target[0][1] === n);
-    return [...into, ...ahead].every(({ target }) => isInside(target[1])) ? num(length) : null;
+    if (!ahead.every(({ target }) => isEntryOf(target[1]) && target[1][1] < length)) return null;
+    const into = [...this.#writes.values()].filter(({ target }) => target && str(target[0]) === str(made));
+    if (!into.every(({ target }) => isEntryOf(target[1]))) return null;
+    return num(Math.max(length, ...into.map(({ target }) => target[1][1] + 1)));
   }
   // Whether nothing can have changed an object since it was made but what is written here: no call was given it, and if
   // it lies anywhere, nothing was called that could look there. The calls of this round have numbers that begin with 0.
@@ -299,6 +321,10 @@ class Run {
     if (key) return key;
     const byte = this.#buffers.read(g.slice(1));
     if (byte) return byte;
+    if (g[2][1] === 'length') {
+      const longer = this.#lengthAfter(g);
+      if (longer) return longer;
+    }
     for (const [place, { target }] of this.#writes) {
       if (!target || this.at.key?.has(place)) continue;
       const [object, key] = target;
@@ -351,6 +377,7 @@ class Run {
     [this.#going, this.#ahead] = [[], []];
     for (const e of effects) {
       this.#writes.set(str(e.target ? ['cell', ...e.target] : ['var', e.place]), e);
+      this.#grow(e);
       if (e.target) this.#buffers.write(e.target, e.f);
     }
     this.here = typeof here[1] === 'number' ? here[1] : undefined;

@@ -302,6 +302,10 @@ class Fixed {
       return a instanceof Ref && b instanceof Ref && a.id !== b.id;
     });
   }
+  // Whether it is an array each time, so that an entry behind its end makes it longer.
+  isArray(f) {
+    return this.isSet(f) && this.starts.every((start) => this.#value(f, start)?.what === 'Array');
+  }
   // Whether only the interpreter has this object, such as its stack: then no value of the program can be it.
   // It can lie in an object of the interpreter, `context.stack`, but in no other place.
   isKept(f) {
