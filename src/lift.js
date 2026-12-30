@@ -314,6 +314,7 @@ export function findDispatch(records, { most = LOOKED, which = 1, plain, fetch, 
           fetches: new Map(),
           rewritten: new Map(), // Path -> how often what is read there had been written since the last selection
           heads: null,
+          passed: new Map(), // The same as `heads`, but each set of them that was passed between two selections
           last: 0,
         }),
       );
@@ -328,6 +329,7 @@ export function findDispatch(records, { most = LOOKED, which = 1, plain, fetch, 
     }
     const passed = [...hits].filter(([, at]) => at > s.last).map(([head]) => head);
     if (s.count > 1) s.heads = new Set(s.heads ? passed.filter((h) => s.heads.has(h)) : passed);
+    if (s.count > 1 && s.passed.size < MOST_PASSED) s.passed.set(passed.sort().join(), passed);
     s.last = time;
   };
   const shadow = new Shadow(records, {
@@ -363,6 +365,27 @@ export function findDispatch(records, { most = LOOKED, which = 1, plain, fetch, 
   found.sort((a, b) => b.count - a.count || isOfText(a) - isOfText(b) || b.opcodes.size - a.opcodes.size);
   const chosen = found[which - 1];
   return chosen ? { ...chosen, plain, others: found.filter((s) => s !== chosen) } : null;
+}
+
+const MOST_PASSED = 200;
+
+// A loop can run a few instructions a call and go on at the next call: `while (!done) some(3)`. All calls are one run
+// then, and the loop around them belongs to the interpreter. Gives the dispatcher with that loop among its heads, or
+// null if nothing goes on like this. `runs` are those of the first look.
+function withLoopAround(dispatch, runs) {
+  const around = new Set();
+  for (const [caller, those] of Map.groupBy(runs, (run) => run.caller)) {
+    if (caller === undefined || those.length < 2) continue;
+    const [, ...later] = those;
+    if (!later.every((run) => run.goesOn)) return null;
+    const [heads, ...more] = later.map((run) => new Set(run.goesOn));
+    for (const head of more.reduce((a, b) => a.intersection(b), heads)) around.add(head);
+  }
+  if (!around.size) return null;
+  // Where the inner loop is left before it begins again, only one of the two is passed between two instructions.
+  const inside = [...(dispatch.passed?.values() ?? [])].filter((heads) => !heads.some((h) => around.has(h)));
+  const inner = inside.length ? inside.reduce((a, b) => a.filter((h) => b.includes(h))) : [];
+  return { ...dispatch, isPausing: true, heads: new Set([...dispatch.heads, ...inner, ...around]) };
 }
 
 // Gives scopes and objects names that stay the same when an interpreter runs again with new ones: two that are first
@@ -504,34 +527,31 @@ function liftWith(
 ) {
   if (!dispatch) return null;
   registers.clear(); // The functions of another recording have the same numbers
-  const names = new Names(like?.names);
   const codes = like?.codes;
   const versions = new Map([...(like?.versions ?? [])].map(([opcode, list]) => [opcode, [...list]]));
-  const handlers = new Handlers();
-  const chosen = new Set(); // Variables that an instruction put a function into, see variableOf()
-  const literals = new CodeLiterals();
-  const ran = new Set(); // Functions that were called, by the place of their code
-  const looking = {
-    names,
-    first: true,
-    counters: [],
-    codes,
-    versions: new Map(),
-    handlers,
-    chosen,
-    far,
-    literals,
-    ran,
+  const look = () => {
+    const looking = {
+      names: new Names(like?.names),
+      first: true,
+      counters: [],
+      codes,
+      versions: new Map(),
+      handlers: new Handlers(),
+      chosen: new Set(), // Variables that an instruction put a function into, see variableOf()
+      far,
+      literals: new CodeLiterals(),
+      ran: new Set(), // Functions that were called, by the place of their code
+    };
+    return { looking, seen: cut(records, dispatch, { ...looking, part, parts }, most) };
   };
-  const {
-    runs,
-    position: found,
-    unproven,
-    incoming,
-    rewritten,
-    eachStep,
-    flows,
-  } = cut(records, dispatch, { ...looking, part, parts }, most);
+  let { looking, seen } = look();
+  const wider = withLoopAround(dispatch, seen.runs);
+  if (wider) {
+    dispatch = wider;
+    ({ looking, seen } = look());
+  }
+  const { names, handlers, chosen, literals, ran } = looking;
+  const { runs, position: found, unproven, incoming, rewritten, eachStep, flows } = seen;
   names.settle();
   // A dispatcher that was found by what it does has its position in a place that is known.
   if (found) position ??= placeName(found, names);
@@ -699,6 +719,7 @@ function cut(records, dispatch, about, most) {
   let opcodeNode = null;
   let handler = null; // The function that the last selection picked
   let ended = null; // The last run that is over
+  let sinceEnd = null; // What the function that started it did since then, only in the first look
   let counter; // The address that the program counter stands for now
   let keyed = null; // What the address of this instruction was counted from
   let written = null; // What the program counter got last
@@ -1070,6 +1091,7 @@ function cut(records, dispatch, about, most) {
     push();
     ended = run;
     run.until = shadow.steps;
+    if (first) sinceEnd = { run, heads: new Set(), isBusy: false };
     step = stretch = run = null;
   };
   // An instruction called a function that runs the interpreter again: a run inside a run.
@@ -1162,6 +1184,7 @@ function cut(records, dispatch, about, most) {
       // What a function of the program was called with can be something else in the next call.
       const ahead = parent || isLater || rewritten.has(run.program) ? [] : [...outside];
       run.asRead = new Set(ahead.filter(([, node]) => isThere(node)).map(([name]) => name));
+      if (first && !parent) run.goesOn = goesOn(run, outer, key);
       runs.push(run);
       if (parts) known.set(outer.id, run);
       if (frames.length) frames[0].started = run;
@@ -1202,6 +1225,23 @@ function cut(records, dispatch, about, most) {
     const isAhead = isKnown ? aheadOf(keyed, key, [read, value]) : () => false;
     // Read once more at its own place, an entry of the program is found by the position of now.
     shadow.cut((node, cell) => own(node) || ((!cell || node.cell !== cell) && isAhead(node)));
+  };
+  // Something was done while no instruction ran. What the loop does before its first one is a part of it.
+  const wasBusy = () => {
+    if (!shadow.frames.some((frame) => frame.code.number === sinceEnd.run.code)) sinceEnd.isBusy = true;
+  };
+  // Whether a run goes on where the last one stopped, and nothing was done in between but to call the interpreter
+  // again: the beginnings of the loops around it that were passed on the way. Null if it is a run of its own.
+  const goesOn = (run, frame, key) => {
+    const { frames } = shadow;
+    const caller = frames[frames.indexOf(frame) - 1];
+    Object.assign(run, { caller: caller?.id, code: frame.code.number });
+    const last = sinceEnd?.run;
+    const isSame = last && last.caller === run.caller && last.code === run.code && last.program === run.program;
+    const { node } = countedFrom(key);
+    if (!caller || !isSame || sinceEnd.isBusy || node.op !== 'cell' || !node.cell) return null;
+    const own = [...sinceEnd.heads].filter((head) => head.startsWith(`${caller.code.number}:`));
+    return own.length ? own : null;
   };
   // The place that calls the handlers is known, see src/call-sites.js: the function it calls is the opcode, and the
   // address is what lies in the place that was found to tell it.
@@ -1519,8 +1559,9 @@ function cut(records, dispatch, about, most) {
     if (stretch && !away()) stretch.conditions.push({ node: length, outcome: false, key: 'empty' });
   };
   shadowEyes.write = (cell, node, object, key) => {
+    if (sinceEnd && !step) wasBusy();
     copied.write(object, key, node, bytecode?.name);
-    if (first && cell) unproven.write(cell, node, object, !run && !isLater);
+    if (first && cell) unproven.write(cell, node, object, key, !run && !isLater);
     if (first && cell) incoming.write(cell, node, object, !run && !isLater);
     if (cell) for (const flow of bothFlows) flow.write(node, object, key);
     // A program that writes something of its input into itself is another one for another input.
@@ -1589,6 +1630,9 @@ function cut(records, dispatch, about, most) {
     outside.enter(f);
     passed.forEach((node, n) => n && node && outside.put(f, `f${f.code.number}.a${n - 1}`, node));
   };
+  shadowEyes.surprise = (object, key, v, isNew) => first && !isNew && unproven.spoil(object.v, key.v);
+  shadowEyes.lost = () => first && unproven.forget();
+  shadowEyes.aged = (node, was) => isBefore() && inputs.aged(node, was);
   shadowEyes.counts = (node, f, i) => {
     if (first) unproven.counts(node, place(f, i), variableOf(node));
     if (flows) flows.counts.asks(place(f, i), [node]);
@@ -1612,10 +1656,12 @@ function cut(records, dispatch, about, most) {
   // it ran it is known by its code: a handler, a function of the program, or one that the interpreter has for itself.
   shadowEyes.isNew = ({ what, about }) => !!stretch && !away() && !(what === 'function' && (first || ran.has(about)));
   shadowEyes.call = (node, f) => {
+    if (sinceEnd && !step) wasBusy();
     copied.call(node, f);
     if (stretch && !f.outside) literals.made(node, f);
     if (step && !away()) movesHandlers(node);
     if (step && !away()) rewritesByCall(node);
+    if (first) unproven.call(node, (list) => shadow.entriesOf(list));
     const was = step;
     call(node);
     if (step !== was) return picked(node, node.args[0]);
@@ -1638,6 +1684,7 @@ function cut(records, dispatch, about, most) {
   shadowEyes.head = (f, offset) => {
     if (f.outside && step) return;
     const head = `${f.code.number}:${offset}`;
+    if (!step) sinceEnd?.heads.add(head);
     // The number of the first instruction can have been read before the loop.
     if (dispatch.heads.has(head) && (step || dispatch.isKept)) return;
     if (step) {

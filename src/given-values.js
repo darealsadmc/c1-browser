@@ -106,6 +106,12 @@ export class GivenValues {
   put(frame, name) {
     for (const { puts } of frame.choices) puts.add(name);
   }
+  // A register is read that was written in an earlier step: it holds what it held.
+  aged(node, was) {
+    const note = this.#notes.get(was);
+    if (note !== undefined) this.#notes.set(node, note);
+    else if (this.has(was)) this.#give(node);
+  }
   // Two constants that were calculated with, and the constant that came out.
   folded(node, a, b) {
     if (this.#notes.get(a) !== undefined || this.#notes.get(b) !== undefined) this.#give(node);

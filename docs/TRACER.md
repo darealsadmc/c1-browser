@@ -352,6 +352,17 @@ Still missing: parameters and results of the VM's functions (they share its regi
 ran (its bytes are not in the recording), and names. Names and corrections will be stored by
 behaviour, not by opcode number, so they survive a reshuffle.
 
+### Loops that pause
+
+A loop can run a few instructions a call and go on at the next call: `while (!done) some(50)`. All these calls are one run if each time the
+position goes on where it stopped, and the function around the loop did nothing in between but to call it again (`withLoopAround` in
+`src/lift.js`). The loop around it is then one more loop of the interpreter. What counts the instructions of a call is left out of the program
+if it decides about nothing but itself: with each of its answers the same instruction comes next and does the same (`src/pauses.js`). A count
+that had one answer only stays, as it can be a limit.
+
+Limits: a loop that goes on in a timer or after an `await`, and one whose caller writes something down between two calls. These are read as
+runs of their own, as before.
+
 ### Functions of the program
 
 A program calls its own functions in one of two ways.

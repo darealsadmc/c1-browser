@@ -61,6 +61,14 @@ export const isWhole = (f) => {
   if (f[0] === 'cell') return f[2][0] === 'num' && f[2][1] === 'length';
   return f[0] === 'call' && /^(charCodeAt|codePointAt|indexOf)$/.test(f[1]);
 };
+const COUNTS = new Set(['-', '*', '/', '%', '**', '|', '^', '&', '<<', '>>', '>>>']);
+// Whether it is a number whatever its inputs are, so that a `+` in front of it says nothing. A calculation can give a
+// BigInt as well, but not with a number on one side.
+const isSurelyNumber = (f) => {
+  if (f[0] === 'number' || (f[0] === 'num' && typeof f[1] === 'number')) return true;
+  if (f[0] === '+') return f.length === 3 && isSurelyNumber(f[1]) && isSurelyNumber(f[2]);
+  return COUNTS.has(f[0]) && f.length === 3 && (isSurelyNumber(f[1]) || isSurelyNumber(f[2]));
+};
 // a + b, with the constants behind a whole number added up.
 export function sum(a, b) {
   if (a[0] === 'num' && b[0] === 'num' && !isRef(a[1]) && !isRef(b[1])) return num(a[1] + b[1]);
@@ -292,7 +300,7 @@ export function text(f, names = {}, outer = 0) {
     case 'bool':
       return wrap(`!!${t(f[1], 15)}`, 14);
     case 'number':
-      return wrap(`+${t(f[1], 15)}`, 14);
+      return isSurelyNumber(f[1]) ? t(f[1], outer) : wrap(`+${t(f[1], 15)}`, 14);
     case 'typeof':
       return wrap(`typeof ${t(f[1], 15)}`, 14);
     case 'f32':
