@@ -84,7 +84,7 @@ function write(g, { key, lines, ends, times, width, letter }) {
 
 function arrow({ edge, points, isBack }, hasChoice) {
   const { from, to, when, ran, n } = edge;
-  const kind = ['edge', isBack && 'up', !ran && 'never'].filter(Boolean).join(' ');
+  const kind = ['way', isBack && 'up', !ran && 'never'].filter(Boolean).join(' ');
   const d = points.map((p, k) => `${k ? 'L' : 'M'}${p.x} ${p.y}`).join('');
   const often = !ran ? 'never' : n === undefined ? 'taken' : `${count(n)}×`;
   const path = svg('path', { class: kind, d, 'marker-end': 'url(#flow-arrow)', 'data-from': from, 'data-to': to });
@@ -147,7 +147,7 @@ function draw(tracer, { graph, rows, nameOf, letter }, view) {
     for (const [key, g] of nodes) g.setAttribute('aria-selected', String(key === at?.block.key));
     const isLast = at && at.n === at.block.lines.length - 1;
     const next = isLast && blockAt.get(to);
-    for (const e of world.querySelectorAll('.edge')) {
+    for (const e of world.querySelectorAll('.way')) {
       e.toggleAttribute('data-now', !!next && e.dataset.from === at.block.key && e.dataset.to === next.block.key);
     }
     if (!at || !isOther || !picture.clientWidth) return;

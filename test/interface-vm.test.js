@@ -145,7 +145,11 @@ test('the graph shows the blocks, the step in them and what never ran', { skip, 
   assert.equal(new Set(all).size, all.length);
   assert.ok((await c1(`document.querySelectorAll('.flow .box').length`)) > 3);
   assert.equal(await c1(`document.querySelectorAll('.flow .box.never').length`), 2);
-  assert.equal(await c1(`document.querySelectorAll('.flow .edge.never').length`), 2);
+  assert.equal(await c1(`document.querySelectorAll('.flow .way.never').length`), 2);
+  // A rule for something else once hid them all, although they stood in the page.
+  assert.ok(
+    await c1(`[...document.querySelectorAll('.flow .way')].every((w) => w.getBoundingClientRect().height > 0)`),
+  );
   // The letters stand inside of their blocks.
   const isInside = await c1(`[...document.querySelectorAll('.flow .box')].every((b) => { const r = b.firstChild.getBoundingClientRect();
     return [...b.querySelectorAll('text')].every((x) => { const { left, right, bottom } = x.getBoundingClientRect(); return left >= r.left && right <= r.right + 1 && bottom <= r.bottom + 2; }); })`); // prettier-ignore
@@ -164,7 +168,7 @@ test('the graph shows the blocks, the step in them and what never ran', { skip, 
   const last = await press(`[...document.querySelector('.flow .box').querySelectorAll('.line')].at(-1)`);
   await isMarked(last);
   assert.notEqual(await step(), '0');
-  await until('the way it took', () => c1(`document.querySelectorAll('.flow .edge[data-now]').length`), (n) => n === 1); // prettier-ignore
+  await until('the way it took', () => c1(`document.querySelectorAll('.flow .way[data-now]').length`), (n) => n === 1); // prettier-ignore
   // Back to where it was, and nothing leads to what never ran.
   await c1(`document.getElementById('turn-back').click()`);
   await isMarked(all[0]);
