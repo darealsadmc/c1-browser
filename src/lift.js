@@ -19,7 +19,7 @@ import { decodersOf } from './decoders.js';
 import { num, sum, walk } from './formula.js';
 import { FromInput } from './from-input.js';
 import { GivenValues, isStandardObject } from './given-values.js';
-import { begins, TooMuch, untilLimit, wasStopped } from './limit.js';
+import { begins, isFuller, TooMuch, untilLimit, wasStopped } from './limit.js';
 import { CopiedLists } from './copied-lists.js';
 import { changerOf, movedBy } from './moved-handlers.js';
 import { KeptFormulas, KeptNode, stepsOfPosition } from './kept-formulas.js';
@@ -523,6 +523,7 @@ class Stretch {
 // `like` is another recording of the same VM that is lifted already: functions and variables get the names they have
 // there, so that what was explained there can be tried here.
 // Steps behind the first `formulas` ones have no formulas, only what they wrote: `states` holds that for every step.
+// Unless it is given, all have them for as long as there is enough memory.
 // `part`: { state, steps } reads only so many steps, from what StepCheck.stateAt() gave. A long trace does not fit into
 // the memory as a whole. What decodes texts is not known then.
 // `parts`: the same for many, [{ state, end }] in their order, where `end` is a place in the bytes. The first of them
@@ -549,7 +550,7 @@ function liftWith(
     dispatch = like?.dispatch ?? findDispatch(records),
     most = Infinity,
     evenUnsure,
-    formulas = FORMULAS,
+    formulas = Infinity,
     position,
     part,
     parts,
@@ -600,6 +601,7 @@ function liftWith(
     const [most] = [...countOf((own.length ? own : r.counters).map(({ by }) => by))].sort(([, a], [, b]) => b - a);
     return most?.[0] ?? 1;
   });
+  for (const r of runs) r.counters = []; // Each of them holds all that it was calculated from
   // After a jump the address comes out of the program or off a stack, so it counts only if it lies in the list always.
   const isMoving = ({ positions, fetches, program }) => {
     const lists = Map.groupBy(positions.keys(), (cell) => cell.split('.')[0]);
@@ -721,7 +723,7 @@ function cut(records, dispatch, about, most) {
     factors = [],
     codes: like,
     versions,
-    formulas = 0,
+    formulas: wanted = 0,
     handlers,
     moving,
     isApart,
@@ -737,9 +739,10 @@ function cut(records, dispatch, about, most) {
     rewritten = new Rewritten(),
     eachStep = new EachStep(),
   } = about;
+  let formulas = wanted;
   const steps = [];
   const states = first ? null : new States();
-  const shared = new Map(); // Text of a formula -> the one that all steps with it use
+  let shared = new Map(); // Text of a formula -> the one that all steps with it use
   const intern = (f) => {
     if (!f) return f;
     const key = JSON.stringify(f);
@@ -772,13 +775,13 @@ function cut(records, dispatch, about, most) {
   let hasFormulas = true; // This one, or it is the first pass, which has to look at what formulas would hold
   let leaving = null; // The function that a call led to, out of the VM
   // What got a value outside of any run -> its node: variables, and cells like `12.3` with an object of the browser.
-  const outside = new ValuesBefore();
+  let outside = new ValuesBefore();
   const passedOn = noteBook(); // Values that a function was called with, and what was calculated from them
   const copied = new CopiedLists();
   const began = new Map(); // Cell that got its first value beside the VM -> OWN, WORKED_OUT or null
   const workedOut = new Map(); // Variable in a scope -> whether it holds what the code calculated from no argument
   const listed = new Set(); // Objects that were put into a list, before the VM began as well
-  const inputs = new GivenValues();
+  let inputs = new GivenValues();
   const partOf = new Map(); // Number of a list that is a piece of a program -> the number of that
   // `node`: the read or write of the object, which tells it of a piece from which no instruction came yet.
   const isProgram = (object, node) => {
@@ -788,7 +791,7 @@ function cut(records, dispatch, about, most) {
   };
   const unproven = new UnprovenNumbers(isProgram);
   const incoming = new FromInput(isProgram);
-  const before = first ? new BeforeRun(incoming, () => shadow.frames) : setUp;
+  const before = first ? new BeforeRun(incoming, () => shadow?.frames ?? open) : setUp;
   const flowsOf = (isCount) => new PossibleFlows(isProgram, { isCount, isUnwritten: parts.isUnwritten });
   const flows = first && parts && { counts: flowsOf(true), input: flowsOf(false) };
   const bothFlows = flows ? Object.values(flows) : [];
@@ -822,8 +825,9 @@ function cut(records, dispatch, about, most) {
     units.set(node, unit);
     return unit;
   };
-  const kept = new KeptFormulas({ nameOf, unitAt, rewritten });
+  let kept = new KeptFormulas({ nameOf, unitAt, rewritten });
   const between = new WeakMap(); // Run -> the functions from where the VM was left up to the loop of this run
+  let open = []; // The calls that still ran at the end
   const waiting = []; // Runs that stand still because one of their instructions started the interpreter again
   const held = new Map(); // Place in a list -> the last number in it, for runs whose position moves in a list
   const putElsewhere = (node) => {
@@ -852,7 +856,7 @@ function cut(records, dispatch, about, most) {
 
   const globals = new Map(); // Number of an object -> its name, if the script found it by that name
   const shadowEyes = {};
-  const shadow = new Shadow(records, shadowEyes, like);
+  let shadow = new Shadow(records, shadowEyes, like);
   joinCopies(shadow.codes, dispatch.code);
   shadow.texts = texts;
   if (part) shadow.precise = true;
@@ -1040,7 +1044,7 @@ function cut(records, dispatch, about, most) {
     for (const all of stretch.changed?.values() ?? []) for (const tell of all) tell(step.n);
     states.isKind(step.n, step.kind);
   };
-  const changes = states && new ListChanges(shadow);
+  let changes = states && new ListChanges(shadow);
   const unseen = []; // What built-in functions changed while no instruction ran, for the next one
   const changedBy = (node, f) => {
     const change = changes.of(node);
@@ -1190,7 +1194,23 @@ function cut(records, dispatch, about, most) {
     return node.args.some((a) => contains(a, what, seen));
   };
   const push = () => {
-    if (!first && step.n < formulas && step !== unsure) steps.push(step);
+    const { read } = step;
+    step.read = { v: read.v }; // Every address was made of the one before, so the node holds those of the whole run
+    if (first || step.n >= formulas || step === unsure) return;
+    addAddress(read);
+    steps.push(step);
+  };
+  // The numbers of which the addresses of a run were made. What an earlier address was made of is there already.
+  const walkedIn = noteBook(); // Node -> the run
+  const addAddress = (read) => {
+    const open = [read];
+    while (open.length) {
+      const node = open.pop();
+      if (walkedIn.get(node) === run.index) continue;
+      walkedIn.set(node, run.index);
+      if (Number.isInteger(node.v)) run.addressed.add(node.v >>> 0);
+      open.push(...node.args);
+    }
   };
   const finish = (result) => {
     if (!step) return;
@@ -1282,6 +1302,7 @@ function cut(records, dispatch, about, most) {
         asNamed: placesOf(isStandardObject), // Those with an object of the browser that the code names, `Math`
         calls: [], // Where the position of each caller lies, for a program that calls itself
         position: null,
+        addressed: new Set(), // Numbers of which its addresses were made, as 32 bits without a sign
         homes: new Map(), // The same, also for an entry that is never another one
         positions: new Map(), // Place in a list -> how often the position was read there, from the first pass
         fetches: 0,
@@ -1310,6 +1331,7 @@ function cut(records, dispatch, about, most) {
     if (unsure === undefined) unsure = step;
     if (parts) step.place = shadow.position; // In the bytes of the trace
     step.n = states ? states.begin(step) : total;
+    if (states && step.n < formulas && step.n % BETWEEN === 0 && isFuller(FULL)) formulas = step.n;
     hasFormulas = first || step.n < formulas;
     total++;
     stretch = new Stretch('start');
@@ -1828,7 +1850,7 @@ function cut(records, dispatch, about, most) {
   const variables = namesOfVariables(records, runs);
   const programs = programsOf(records); // Copies of what the interpreter read, the newest last
   states?.done();
-  return {
+  const result = {
     dispatch,
     position: positionNode,
     unproven,
@@ -1864,6 +1886,12 @@ function cut(records, dispatch, about, most) {
     textOf: functionTexts(records, shadow.codes),
     names: names.given,
   };
+  // What is given back has functions of this pass in it, and each of them holds all that is named here: every value of
+  // the trace, which the next pass and the explanation would have beside their own.
+  open = shadow.frames.map(({ id }) => ({ id }));
+  shadow = outside = inputs = kept = shared = changes = running = bytecode = null;
+  run = step = stretch = ended = sinceEnd = opcodeNode = keyed = written = null;
+  return result;
 }
 // What the script calls the variables that closures share: Map name in the formulas -> name in the script.
 function namesOfVariables(records, runs) {
@@ -1881,7 +1909,8 @@ function namesOfVariables(records, runs) {
 const MOST_PARTS = 12_000; // Of a formula: eight reads with a key that moves on at each need about 8,000
 const DEEPEST = 200;
 const ALWAYS = 0.95; // Of all fetches
-const FORMULAS = 200_000; // Steps that are explained. Each takes about a kilobyte
+const FULL = 0.6; // Of the memory. Then later steps get no formulas, and what they wrote is still known
+const BETWEEN = 256; // Steps between two times that this is asked
 const THREW = { op: 'threw', args: [], v: true };
 const ATOMS = new Set(['threw', 'to', 'var', 'cell', 'char', 'call', 'result', 'given', 'object', 'op', 'at']);
 const hasAtom = (f) => [...walk(f)].some(([op]) => ATOMS.has(op));

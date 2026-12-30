@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Worker } from 'node:worker_threads';
 import { cutOut } from '../src/extract.js';
-import { filled, spend, TooMuch, withLimit } from '../src/limit.js';
+import { filled, isFuller, spend, TooMuch, withLimit } from '../src/limit.js';
 import { collect, memory } from '../src/platform.js';
 import { findSent } from '../src/payload.js';
 import { doubts, follow, threadsOf } from '../src/taint.js';
@@ -38,6 +38,28 @@ test('the counter looks at the memory and says where it stopped', () => {
     /stopped at there: it takes more than 0.05 seconds of computing \(it uses \d+ MB/,
   );
   spend(1e9); // Nobody asked for an end here
+});
+
+test('work that can keep less hears in time that the memory fills, and garbage does not count', () => {
+  const kept = [];
+  const megabytes = 60;
+  collect();
+  const before = memory().used;
+  const round = (list) => list.push(filled(2000, 1).map((_, n) => ({ n })));
+  const until = withLimit(
+    () => 'here',
+    () => {
+      for (let n = 0; n < 3000; n++) {
+        round([]);
+        assert.equal(isFuller(0.5), false, 'nothing of it is needed any more');
+      }
+      while (!isFuller(0.5)) round(kept);
+      return memory().used - before;
+    },
+    { megabytes },
+  );
+  assert.ok(until > (megabytes * 0.45) << 20 && until < (megabytes * 0.8) << 20, `${until} bytes were in use`);
+  assert.equal(isFuller(0.5), false, 'without a limit there is no end');
 });
 
 // The same free memory is seen by all, and each takes it as fast as it can.

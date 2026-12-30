@@ -15,8 +15,7 @@ const found = new WeakMap(); // Records -> Map position of the write in the trac
 export class ByName {
   #at = new Map(); // Name -> its place, as far as it is known now
   #open = new Map(); // Name -> { v, node, writes }: the last value it was given, and the writes since the last read
-  #values = new Map(); // Place -> what it held last
-  #contexts = new Map(); // Slot -> the contexts in which it was used
+  #slots = new Map(); // Slot -> what it held last in each context
   constructor(records, isSame) {
     if (!found.has(records)) found.set(records, new Map());
     if (!made.has(records)) made.set(records, new Set());
@@ -39,10 +38,11 @@ export class ByName {
     const isIt = (place) => place && (slot === undefined || place.slot === slot) && this.#holds(place, v);
     if (isIt(this.#at.get(name))) return this.#at.get(name);
     if (slot === undefined) return this.readOfEval(name, v);
-    const those = [...(this.#contexts.get(slot) ?? [])].map((context) => ({ context, slot })).filter(isIt);
-    if (those.length !== 1) return undefined;
-    this.#at.set(name, those[0]);
-    return those[0];
+    const context = this.#slots.get(slot)?.onlyWith(v, this.isSame);
+    if (context === undefined) return undefined;
+    const place = { context, slot };
+    this.#at.set(name, place);
+    return place;
   }
   #ofEval(name) {
     return this.made.has(name) ? { context: VARIABLES, slot: name } : undefined;
@@ -61,7 +61,7 @@ export class ByName {
   /** A read by place. Gives the node that was written there by name, if that was not known until now. */
   look(context, slot, v) {
     const place = { context, slot };
-    const wasKnown = this.#values.has(keyOf(place));
+    const wasKnown = !!this.#slots.get(slot)?.has(context);
     const isAsBefore = this.#holds(place, v);
     this.#keep(place, v);
     if (!wasKnown || isAsBefore) return undefined;
@@ -78,15 +78,56 @@ export class ByName {
     this.#open.delete(name);
     this.#keep(place, v);
   }
-  #holds(place, v) {
-    const key = keyOf(place);
-    return this.#values.has(key) && this.isSame(this.#values.get(key), v);
+  #holds({ context, slot }, v) {
+    const held = this.#slots.get(slot);
+    return !!held?.has(context) && this.isSame(held.get(context), v);
   }
-  #keep(place, v) {
-    this.#values.set(keyOf(place), v);
-    if (!this.#contexts.has(place.slot)) this.#contexts.set(place.slot, new Set());
-    this.#contexts.get(place.slot).add(place.context);
+  #keep({ context, slot }, v) {
+    if (!this.#slots.has(slot)) this.#slots.set(slot, new Slot());
+    this.#slots.get(slot).set(context, v);
   }
 }
 const MOST = 100_000; // Writes that wait for a read
-const keyOf = ({ context, slot }) => `${context}.${slot}`;
+
+// Each call of a function can make a context, so a slot has as many as the trace is long. Which of them holds a value
+// is asked at every read by name.
+const MINUS_ZERO = Symbol('-0'); // A Map takes it for 0
+const keyOf = (v) => (Object.is(v, -0) ? MINUS_ZERO : v);
+class Slot {
+  #held = new Map(); // Context -> value
+  #with = null; // Value -> the contexts that hold it. Only for slots that are asked for
+  has(context) {
+    return this.#held.has(context);
+  }
+  get(context) {
+    return this.#held.get(context);
+  }
+  set(context, v) {
+    if (this.#with && this.#held.has(context)) {
+      const before = keyOf(this.#held.get(context));
+      const those = this.#with.get(before);
+      those.delete(context);
+      if (!those.size) this.#with.delete(before);
+    }
+    this.#held.set(context, v);
+    if (this.#with) this.#add(context, v);
+  }
+  #add(context, v) {
+    const key = keyOf(v);
+    if (!this.#with.has(key)) this.#with.set(key, new Set());
+    this.#with.get(key).add(context);
+  }
+  /** The one context that holds this value, or undefined if there is none or there are several. */
+  onlyWith(v, isSame) {
+    if (!this.#with) {
+      this.#with = new Map();
+      for (const [context, held] of this.#held) this.#add(context, held);
+    }
+    const all = [this.#with.get(keyOf(v))];
+    // A long text is cut in the trace, so another value can be the same one.
+    if (v instanceof Object && v.length !== undefined)
+      for (const [held, those] of this.#with) if (typeof held === 'string' && isSame(held, v)) all.push(those);
+    const [those, ...others] = all.filter(Boolean);
+    return those?.size === 1 && !others.length ? those.values().next().value : undefined;
+  }
+}

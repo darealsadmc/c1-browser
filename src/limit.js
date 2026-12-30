@@ -11,6 +11,7 @@ const LEAST = 1024; // Megabytes that a thread may have on a full computer. What
 const PART = 0.85; // Of what this process may use at all
 const EVERY = 20_000; // What is spent between two looks
 const LETTER = 8; // Bytes for one entry of a list
+const STEP = 0.05; // Of what is allowed, between two times that isFuller() collects garbage
 const WON = 0.8; // Of what was in use before. If less garbage is found, the next time would be soon
 
 export class TooMuch extends Error {
@@ -90,6 +91,17 @@ function look(n) {
   }
   if (why) throw new TooMuch(`Too much to follow, stopped at ${textOf(run.where())}: ${why} (${about ?? counted()})`);
 }
+/**
+ * Whether more than `part` of the memory for this work is taken, by what is still needed. For work that can go on with
+ * keeping less. Collecting garbage takes long, so after a no it is asked again only when some more is in use.
+ */
+export function isFuller(part) {
+  if (!run || memory().used < run.asked || !crowded(0, part)) return false;
+  collect();
+  const { used } = memory();
+  run.asked = used + (run.most - run.before) * STEP;
+  return !!crowded(0, part);
+}
 /** Megabytes for a thread that is begun now: all that nobody uses, apart from what stays free. */
 export const roomFor = () => Math.max(LEAST, inMegabytes(free()) - KEPT);
 
@@ -129,7 +141,7 @@ export function withLimit(where, work, limits = {}) {
   const { used, most } = memory();
   const allowed = Math.min(isGiven ? used + megabytes * MEGABYTE : Infinity, Math.max(used, most * part));
   run = { kept: KEPT, small: SMALL, free, ...room, where, seconds, isGiven, before: used, most: allowed };
-  Object.assign(run, { until: computed() + seconds, spent: 0, all: spent });
+  Object.assign(run, { until: computed() + seconds, spent: 0, all: spent, asked: 0 });
   left = 0;
   try {
     return work();

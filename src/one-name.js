@@ -1,15 +1,15 @@
 // An interpreter hands its state from function to function, so one object has many names: `f4.r0`, `f11.a0`, `f20.a0`.
 // Here each of them gets the name of a variable that holds this object during the whole run and is never written, if it
 // held nothing else in any step, and if it was only handed on: `current = lists[x]` can find another list next time.
-import { change } from './formula.js';
 import { Ref } from './shadow.js';
 
+const isFormula = Array.isArray;
 const isRegister = (name) => /^f\d+\./.test(name);
 
 /** Rewrites the formulas of all steps. `steps` are those of src/lift.js. */
 export function giveOneName(steps) {
   const held = new Map(); // Variable -> Map run -> the object it held, or null if there were several
-  const written = new Map(); // Variable -> the formulas for what was put into it
+  const written = new Map(); // Variable -> the variables that were put into it, and null for anything else
   const see = (name, run, v) => {
     if (!held.has(name)) held.set(name, new Map());
     const mine = held.get(name);
@@ -21,8 +21,8 @@ export function giveOneName(steps) {
       for (const [name, v] of s.reads) if (name && /^[a-z]/.test(name)) see(name, run, v);
       for (const { place, target, f, v } of s.effects) {
         if (target) continue;
-        if (!written.has(place)) written.set(place, new Map());
-        written.get(place).set(JSON.stringify(f), f);
+        if (!written.has(place)) written.set(place, new Set());
+        written.get(place).add(f[0] === 'var' ? f[1] : null);
         see(place, run, v);
       }
     }
@@ -39,21 +39,28 @@ export function giveOneName(steps) {
     if (home && home !== name) names.set(name, home);
   }
   const isHandedOn = (name, home) =>
-    [...(written.get(name)?.values() ?? [])].every(([op, from]) => op === 'var' && (from === home || names.get(from) === home)); // prettier-ignore
+    [...(written.get(name) ?? [])].every((from) => from !== null && (from === home || names.get(from) === home));
   for (let before = -1; before !== names.size;) {
     before = names.size;
     for (const [name, home] of names) if (!isHandedOn(name, home)) names.delete(name);
   }
   if (!names.size) return names;
-  const done = new Map(); // Formulas are shared by steps
+  // Formulas share their parts, also between steps, and have to go on doing so: written out, a number that was read bit
+  // by bit has a thousand times as many.
+  const done = new Map();
   const rename = (f) => {
     if (!f) return f;
-    if (!done.has(f))
-      done.set(
-        f,
-        change(f, (g) => (g[0] === 'var' && names.has(g[1]) ? ['var', names.get(g[1])] : g)),
-      );
-    return done.get(f);
+    if (done.has(f)) return done.get(f);
+    const made = f.map((part) => (isFormula(part) ? rename(part) : part));
+    const isOther = made.some((part, n) => part !== f[n]);
+    const known = f[0] === 'var' && names.has(f[1]) ? ['var', names.get(f[1])] : isOther ? made : f;
+    done.set(f, known);
+    return known;
+  };
+  const texts = new Map(); // The same for formulas that are written out
+  const renamed = (text) => {
+    if (!texts.has(text)) texts.set(text, JSON.stringify(rename(JSON.parse(text))));
+    return texts.get(text);
   };
   for (const { run, stretches } of steps) {
     for (const s of stretches) {
@@ -70,7 +77,7 @@ export function giveOneName(steps) {
       s.next = rename(s.next);
       s.here = rename(s.here);
       if (s.ends?.returns) s.ends = { returns: rename(s.ends.returns) };
-      if (s.known.size) s.known = new Map([...s.known].map(([key, v]) => [JSON.stringify(rename(JSON.parse(key))), v]));
+      if (s.known.size) s.known = new Map([...s.known].map(([key, v]) => [renamed(key), v]));
     }
   }
   return names;

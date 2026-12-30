@@ -840,7 +840,11 @@ function guestText(f, { all, guests, main, start, naming }) {
 // What the recorded runs of one function read and made.
 function numbersIn(lifted, guest) {
   const own = new Set(guest.runs.map((r) => lifted.runs.indexOf(r)));
-  return numbersOf(lifted.steps.filter((s) => own.has(s.run)));
+  const addressed = guest.runs.flatMap((r) => [...r.addressed]);
+  return numbersOf(
+    lifted.steps.filter((s) => own.has(s.run)),
+    addressed,
+  );
 }
 // Map of a place -> the number or text that it held whenever a function began: a VM can keep the constants of its
 // program in a list that was made before.
