@@ -310,6 +310,7 @@ export async function analyse(name) {
         result.assumed = made?.assumed ?? [];
         const none = { right: 0, wrong: 0, broken: 0, unknown: inputs.length, examples: [] };
         result.program = made ? scoreProgram(made, one.lifted.globals, test, inputs) : none;
+        result.lines = made?.code?.split('\n').length ?? 0;
         if (layer) result.fresh = scoreFresh(made, one?.lifted.globals, test, layer);
       }
       if (process.env.C1_SHOW) console.error(made?.code);

@@ -195,6 +195,16 @@ test('wrong answers are counted over all cases, and new ones are told from known
   });
 });
 
+test('code that gets much longer is named, also in the quick check, but it is no fault', () => {
+  const kept = { 'own a failed': 0, 'own a lines': 40 };
+  const isQuick = { isTimed: false };
+  assert.deepEqual(changesSince(kept, { ...kept, 'own a lines': 55 }, isQuick).lines, []);
+  assert.deepEqual(changesSince(kept, { ...kept, 'own a lines': 3271 }, isQuick), {
+    lines: ['changed  own a lines: 40 -> 3271'],
+    worse: false,
+  });
+});
+
 test('a change between two runs is named, and time only when it is large', () => {
   const before = { 'own a failed': 0, 'own a layer1 formulas right': 9, 'own a seconds': 2, 'own gone failed': 0 };
   const now = { 'own a failed': 0, 'own a layer1 formulas right': 8, 'own a seconds': 2.9 };

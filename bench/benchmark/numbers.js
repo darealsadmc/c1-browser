@@ -20,12 +20,14 @@ const BETTER = [
   [/ megabytes$/, -1],
 ];
 // Time and memory are never the same twice. Only a large difference is a change.
-const NOISE = { seconds: { share: 1.5, least: 3 }, megabytes: { share: 1.3, least: 80 } };
+const TIMED = { seconds: { share: 1.5, least: 3 }, megabytes: { share: 1.3, least: 80 } };
+// Longer code can be worse to read or say more than before, so it is no fault, but somebody has to look at it.
+const NOISE = { ...TIMED, lines: { share: 1.5, least: 20 } };
 
 /** { 'part case layer name': number } */
 export function numbersOf(results) {
   const numbers = {};
-  for (const { name, part, layers = [], program, fresh, seconds, megabytes, failed } of results) {
+  for (const { name, part, layers = [], program, fresh, lines, seconds, megabytes, failed } of results) {
     const put = (what, value) => (numbers[`${part} ${name} ${what}`] = value);
     put('failed', failed ? 1 : 0);
     layers.forEach((layer, n) => {
@@ -46,6 +48,7 @@ export function numbersOf(results) {
       }
     }
     if (failed) continue;
+    if (lines !== undefined) put('lines', lines);
     put('seconds', seconds);
     put('megabytes', megabytes);
   }
@@ -90,7 +93,7 @@ export function changesSince(before, now, { isTimed = true } = {}) {
   const ran = new Set(Object.keys(now).map(caseOf));
   const rows = [];
   for (const key of new Set([...Object.keys(before), ...Object.keys(now)])) {
-    const isTime = Object.hasOwn(NOISE, key.split(' ').at(-1));
+    const isTime = Object.hasOwn(TIMED, key.split(' ').at(-1));
     // What failed has no time.
     if (!ran.has(caseOf(key)) || (isTime && (!isTimed || !(key in now)))) continue;
     if (!(key in before)) {
