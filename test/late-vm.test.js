@@ -73,7 +73,7 @@ test('a place that needs too much does not keep the next one from being tried', 
   const [records] = await traceOf(busy + SCRIPT.split('\n').slice(1).join('\n'));
   const { chosen, others } = await chooseVm(records, resultOf, undefined, { megabytes: 150 });
   assert.match(
-    others[0].against[0],
+    others[0].doubts[0],
     /^Too much to follow, stopped at step \d+ of the trace, \d+ % of it: it needs more than/,
   );
   assert.equal(chosen?.tried.verdict, 'same');
