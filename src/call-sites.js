@@ -12,7 +12,7 @@
 // that a place is a dispatcher; it says where to look.
 import { listBehind } from './site-program.js';
 import { StepCheck } from './step-check.js';
-import { untilLimit } from './limit.js';
+import { begins, untilLimit } from './limit.js';
 import { codesOf, Ref, stepsOf } from './shadow.js';
 
 const FEWEST_CALLS = 30;
@@ -296,6 +296,7 @@ const placesOf = new WeakMap(); // Records -> their places
 export function doingLikeOne(records) {
   if (placesOf.has(records)) return placesOf.get(records);
   let places = [];
+  begins('calls of many functions');
   const ended = untilLimit(
     () => 'the search for calls of many functions',
     () => (places = callSites(records)),

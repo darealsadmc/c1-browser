@@ -13,7 +13,7 @@ import { decompile } from './decompile.js';
 import { explain } from './explain.js';
 import { findDispatch, lift } from './lift.js';
 import { LOOSE } from './is-vm.js';
-import { TooMuch } from './limit.js';
+import { TooMuch, wasStopped } from './limit.js';
 import { tryOnRecorded } from './recorded-result.js';
 import { parse } from './scopes.js';
 import { Ref } from './shadow.js';
@@ -99,10 +99,16 @@ async function asked(one, records, runScript, known) {
   const { verdict, back } = signs;
   // What was counted at this place and not cut out has become a part of the instruction before. The formula of that one
   // is right for the recorded input, so its result says nothing.
-  if (missing) one.against.push(missing);
+  if (missing && !lifted.ended) one.against.push(missing);
   one.work = work;
   if (kind) return { ...one, verdict, explained: known.explained, against: [kind] };
   const { explained = explain(lifted) } = known;
+  // Nobody knows what the rest of it would have given, so what is there is shown and not run.
+  if (lifted.ended) {
+    const doubts = [lifted.ended, elsewhereText(work), unexplainedText(explained.score)].filter(Boolean);
+    const tried = { verdict: 'stopped', why: lifted.ended };
+    return { ...one, verdict, explained, doubts, tried, isPart: true, isAnswer: null };
+  }
   const made = decompile(lifted, explained);
   one.takesNothing = isWithoutInput(made, lifted);
   one.rests = made.rests;
@@ -126,15 +132,16 @@ async function asked(one, records, runScript, known) {
   return { ...one, verdict, explained };
 }
 
-const isEnough = ({ against, doubts, tried, work, explained, isAnswer: isIt }) => {
-  if (against.length || (tried.verdict !== 'same' && doubts.length > 1)) return false;
+const isEnough = ({ against, doubts, tried, work, explained, isPart, isAnswer: isIt }) => {
+  if (against.length || isPart || (tried.verdict !== 'same' && doubts.length > 1)) return false;
   if (tried.verdict === 'same') return work >= HALF && isIt !== false; // Another place may give what the script gave
   const { steps, stepsExplained } = explained.score;
   return work >= HALF && stepsExplained >= steps * NEARLY;
 };
 const RESULT = ['stopped', 'same'];
-const rank = ({ tried, isAnswer: isIt, work, dispatch }) => [
+const rank = ({ tried, isAnswer: isIt, isPart, work, dispatch }) => [
   RESULT.indexOf(tried.verdict),
+  isPart ? 0 : 1,
   isIt === false ? 0 : 1,
   work,
   dispatch.count,
@@ -152,8 +159,10 @@ const isBetter = (a, b) => {
 export async function chooseVm(records, runScript, first = findDispatch(records), limits) {
   const all = first ? await judgeAll(records, runScript, first, limits) : [];
   const best = bestOf(all);
-  const isSure = best?.tried?.verdict === 'same';
-  const chosen = isSure ? best : ((await byItsCalls(records, runScript, all.length + 1, limits)) ?? best ?? null);
+  const isSure = best?.tried?.verdict === 'same' || wasStopped();
+  const chosen = isSure
+    ? (best ?? null)
+    : ((await byItsCalls(records, runScript, all.length + 1, limits)) ?? best ?? null);
   await withTrial(records, chosen, runScript);
   for (const one of all) delete one.made;
   return { chosen, others: all.filter((one) => one !== chosen) };
@@ -172,7 +181,7 @@ async function judgeAll(records, runScript, first, limits) {
     const one = { ...(await judge(records, dispatch, runScript, { limits })), number: n + 1 };
     all.push(one);
     // What picks code inside of a program that is understood is a part of it.
-    if (isEnough(one)) break;
+    if (isEnough(one) || wasStopped()) break;
     // Each of a long trace takes a large part of the memory, so only the best one so far is kept.
     const best = bestOf(all);
     for (const other of all) if (other !== best) for (const name of LARGE) delete other[name];

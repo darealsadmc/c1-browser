@@ -2,9 +2,11 @@
 // cli-help.js. What they do is in cli-ask.js (commands that only ask a tool) and cli-do.js (all others).
 import fs from 'node:fs';
 import path from 'node:path';
+import { isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { askedBy } from './cli-ask.js';
 import { doneBy } from './cli-do.js';
 import { wordsOf } from './cli-words.js';
+import { watched } from './limit.js';
 import { Store } from './store.js';
 import { json, printable, RULE } from './untrusted.js';
 import { harness } from './verbs.js';
@@ -15,6 +17,12 @@ if (!command) {
   else console.log(help);
   process.exit(error ? 1 : 0);
 }
+
+if (!isMainThread)
+  watched({
+    tell: (told) => parentPort.postMessage(told),
+    stops: () => Atomics.load(workerData.stops, 0),
+  });
 
 const store = new Store(o.data ?? path.join(import.meta.dirname, '../data'));
 // Models read what commands print, so everything taken from a recording passes the same gate as the answers of verbs.

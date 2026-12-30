@@ -505,7 +505,8 @@ export class Shadow {
 
   // How far run() is, for a person.
   get where() {
-    return `step ${this.steps} of the trace, ${Math.floor((this.position / (this.#length || 1)) * 100)} % of it`;
+    const part = this.position / (this.#length || 1);
+    return { text: `step ${this.steps} of the trace, ${Math.floor(part * 100)} % of it`, part };
   }
   run(bytes, until = Infinity, from = 0) {
     this.#length = bytes.length;

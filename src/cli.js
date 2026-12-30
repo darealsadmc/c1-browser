@@ -5,18 +5,26 @@
 import { Worker } from 'node:worker_threads';
 import { ASKING } from './cli-ask.js';
 import { wordsOf } from './cli-words.js';
+import { Progress } from './cli-progress.js';
 import { roomFor } from './limit.js';
 
 const { command } = wordsOf(process.argv.slice(2));
 if (!ASKING.includes(command)) await import('./cli-run.js');
 else {
   const megabytes = roomFor();
+  const progress = new Progress();
   const run = new Worker(new URL('./cli-run.js', import.meta.url), {
     argv: process.argv.slice(2),
+    workerData: { stops: progress.stops },
     resourceLimits: { maxOldGenerationSizeMb: megabytes },
   });
-  run.on('exit', (code) => (process.exitCode ||= code));
+  run.on('message', (told) => progress.show(told));
+  run.on('exit', (code) => {
+    progress.end();
+    process.exitCode ||= code;
+  });
   run.on('error', (e) => {
+    progress.end();
     const isFull = e.code === 'ERR_WORKER_OUT_OF_MEMORY';
     console.error(isFull ? `error: it needs more than ${megabytes} MB, and more was not free` : e);
     process.exitCode = 1;

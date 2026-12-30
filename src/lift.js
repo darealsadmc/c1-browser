@@ -19,7 +19,7 @@ import { decodersOf } from './decoders.js';
 import { num, sum, walk } from './formula.js';
 import { FromInput } from './from-input.js';
 import { GivenValues, isStandardObject } from './given-values.js';
-import { TooMuch, untilLimit, withLimit } from './limit.js';
+import { begins, TooMuch, untilLimit, wasStopped } from './limit.js';
 import { CopiedLists } from './copied-lists.js';
 import { changerOf, movedBy } from './moved-handlers.js';
 import { KeptFormulas, KeptNode, stepsOfPosition } from './kept-formulas.js';
@@ -264,6 +264,15 @@ const isShared = ({ places, count }, sites) =>
 const endings = new WeakMap(); // Records -> where the search ended early
 /** Words for why a part of the trace was not looked through for a dispatcher, or nothing. */
 export const searchEnded = (records) => endings.get(records);
+// Records -> the step at which somebody stopped it. Nothing reads on behind that: what came before is worked out.
+const stops = new WeakMap();
+const lastStep = (records) => stops.get(records) ?? Infinity;
+// Reads a trace up to `most` or the end that src/limit.js finds, and gives words for the latter, or nothing.
+function readUntil(records, shadow, read, limits) {
+  const ended = untilLimit(() => shadow.where, read, limits);
+  if (ended && wasStopped()) stops.set(records, Math.max(0, shadow.steps - shadow.skipped - 1));
+  return ended;
+}
 
 // { site, places, kind, path, heads, count, opcodes } of a dispatcher, or null. `places`: all sites that pick for it.
 // `which`: 1 is the most used one. `others` are the rest, the most used first. `fetch`: { start, offset } of the
@@ -281,8 +290,10 @@ export function findDispatch(records, { which = 1, limits, ...options } = {}) {
       if (ended) endings.set(records, ended);
       return found;
     };
+    begins(`dispatcher, ${isKept ? 'second' : 'first'} look`);
     const found = look(1);
     if (found) return which === 1 ? found : look(which);
+    if (wasStopped()) break;
   }
   return null;
 }
@@ -354,10 +365,7 @@ function dispatchIn(records, { most = Infinity, which, plain, fetch, isKept, far
   const known = settle(shadow, records, plain, most);
   far.shadow = shadow;
   // What was seen until then can be enough to know the place.
-  const ended = untilLimit(
-    () => shadow.where,
-    () => shadow.run(stepsOf(records), Math.min(most, known)),
-  );
+  const ended = readUntil(records, shadow, () => shadow.run(stepsOf(records), Math.min(most, known)));
   if (ended) endings.set(records, ended);
   const isTagged = (by) => fetch && by?.start === fetch.start && by.offset === fetch.offset;
   const found = [];
@@ -521,14 +529,18 @@ class Stretch {
 // is the beginning of the trace, see StepCheck.beginning. What the script gave in the end is not known then either.
 // Null if the parts cannot tell what the whole trace would, see src/possible-flows.js and src/input-walk.js. With
 // `evenUnsure` it is told all the same.
-// `limits` as in src/limit.js: it throws TooMuch instead of using up all memory of the process.
+// `limits` as in src/limit.js. Where they end it, what ran until then is lifted, and `ended` says so. Throws TooMuch
+// when that is not even one instruction.
 export function lift(records, { limits, ...options } = {}) {
-  const far = { shadow: null };
-  return withLimit(
-    () => far.shadow?.where ?? 'its beginning',
-    () => liftWith(records, options, far),
-    limits,
-  );
+  let lifted;
+  try {
+    lifted = liftWith(records, options, limits);
+  } catch (e) {
+    if (!(e instanceof RangeError)) throw e;
+    throw new TooMuch(`Too much to follow: ${e.message}`, { cause: e });
+  }
+  if (lifted?.ended && !lifted.steps.length) throw new TooMuch(lifted.ended);
+  return lifted;
 }
 function liftWith(
   records,
@@ -542,7 +554,7 @@ function liftWith(
     part,
     parts,
   },
-  far,
+  limits,
 ) {
   if (!dispatch && endings.has(records)) throw new TooMuch(endings.get(records));
   if (!dispatch) return null;
@@ -558,11 +570,12 @@ function liftWith(
       versions: new Map(),
       handlers: new Handlers(),
       chosen: new Set(), // Variables that an instruction put a function into, see variableOf()
-      far,
+      limits,
       literals: new CodeLiterals(),
       ran: new Set(), // Functions that were called, by the place of their code
       withInput: new Set(),
     };
+    begins('lift, pass 1 of 2');
     return { looking, seen: cut(records, dispatch, { ...looking, part, parts }, most) };
   };
   let { looking, seen } = look();
@@ -622,7 +635,10 @@ function liftWith(
     return !incoming.sites.size && !doubt && !choices.size && [...those.keys()].every((site) => texts.has(site));
   };
   if (parts && !evenUnsure && !isSure() && !isProven()) return null;
-  return cut(
+  begins('lift, pass 2 of 2');
+  // Not further than the first pass came, which knows nothing of what is behind it.
+  most = Math.min(most, seen.ended ? seen.read : Infinity);
+  const lifted = cut(
     records,
     dispatch,
     {
@@ -644,12 +660,13 @@ function liftWith(
       part,
       parts,
       chosen,
-      far,
+      limits,
       literals,
       ran,
     },
     most,
   );
+  return { ...lifted, ended: lifted.ended ?? seen.ended ?? (stops.has(records) ? endings.get(records) : undefined) };
 }
 const countOf = (list) => {
   const counts = new Map();
@@ -697,7 +714,7 @@ class EachStep {
 }
 function cut(records, dispatch, about, most) {
   const {
-    far,
+    limits,
     names,
     first,
     counters,
@@ -837,7 +854,6 @@ function cut(records, dispatch, about, most) {
   const shadowEyes = {};
   const shadow = new Shadow(records, shadowEyes, like);
   joinCopies(shadow.codes, dispatch.code);
-  far.shadow = shadow;
   shadow.texts = texts;
   if (part) shadow.precise = true;
   else settle(shadow, records, dispatch.plain);
@@ -1781,23 +1797,31 @@ function cut(records, dispatch, about, most) {
     // The handler that started it goes on with what it got.
     for (const f of [...left, frame]) f.outside = true;
   };
-  if (part) shadow.begin(part.state).run(stepsOf(records), part.steps, part.state.position);
-  else if (!parts) shadow.run(stepsOf(records), most);
-  for (const { state, end } of parts ?? []) {
-    shadow.steps = state.steps; // What a constant is can hang on when it was written for the last time
-    shadow.begin(state).run(stepsOf(records).subarray(0, end), Infinity, state.position);
-    if (end === Infinity) break;
-    // Its last instruction goes on behind the end, so nothing is said about it.
-    if (run) run.until = shadow.steps;
-    step = stretch = run = ended = keyed = written = null;
-    waiting.length = 0;
-    isLater = true;
-    unsure = undefined;
-    hasMoved = false;
-    counter = upcoming = undefined;
-    held.clear();
-  }
-  if (shadow.frames.length) endWith(shadow.frames[0]); // The last one has nothing behind it that would end it
+  const readParts = () => {
+    for (const { state, end } of parts) {
+      shadow.steps = state.steps; // What a constant is can hang on when it was written for the last time
+      shadow.begin(state).run(stepsOf(records).subarray(0, end), Infinity, state.position);
+      if (end === Infinity) break;
+      // Its last instruction goes on behind the end, so nothing is said about it.
+      if (run) run.until = shadow.steps;
+      step = stretch = run = ended = keyed = written = null;
+      waiting.length = 0;
+      isLater = true;
+      unsure = undefined;
+      hasMoved = false;
+      counter = upcoming = undefined;
+      held.clear();
+    }
+  };
+  const until = Math.min(most, lastStep(records));
+  const read = () => {
+    if (part) shadow.begin(part.state).run(stepsOf(records), part.steps, part.state.position);
+    else if (parts) readParts();
+    else shadow.run(stepsOf(records), until);
+  };
+  const stopped = readUntil(records, shadow, read, limits);
+  if (shadow.frames.length && !stopped) endWith(shadow.frames[0]); // The last one has nothing behind it to end it
+  if (stopped || until < Infinity) unsure = step; // The rest of it was not read
   finish(null);
   giveOneName(steps);
   nameOutputs(steps, runs);
@@ -1820,6 +1844,8 @@ function cut(records, dispatch, about, most) {
     cut: total + joinedOn, // How many there are. Of a very long program not all get formulas
     runs,
     total: shadow.steps, // Bytecodes of the whole script
+    ended: stopped, // Words for why the rest of the trace is missing, see src/limit.js
+    read: Math.max(0, shadow.steps - shadow.skipped - 1), // Steps that were read whole
     unseen: shadow.unseen,
     onlyAdded: [...added.difference(joined)], // Opcodes with a sum that was seen with numbers only, and never proven so
     globals,

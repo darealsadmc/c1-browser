@@ -17,6 +17,27 @@ export class TooMuch extends Error {
   name = 'TooMuch';
 }
 
+// Whoever waits: `tell({ stage, at, part, used, left })` hears a few times a second how far it is, `part` from 0 to 1,
+// and `stops()` counts how often they asked for an end. `often`: milliseconds between two, for the tests.
+let watcher = null;
+let stage = '';
+let told = 0;
+let heeded = 0; // How many of those stops have ended something
+const OFTEN = 250;
+export function watched(by) {
+  watcher = by;
+  heeded = 0;
+}
+/** What is done from now on, in a few words for whoever waits. Gives what was done until now. */
+export function begins(name) {
+  const before = stage;
+  stage = name;
+  told = 0;
+  return before;
+}
+/** Whether somebody asked for an end. What is known already is still worked out, but nothing new is begun. */
+export const wasStopped = () => (watcher?.stops?.() ?? 0) > 0;
+
 let run = null; // What withLimit() was told, and { before, most, until, all }
 let left = 0;
 
@@ -36,11 +57,20 @@ function counted() {
   const there = Number.isFinite(left) ? `, ${inMegabytes(left)} of ${inMegabytes(installed())} MB are free` : '';
   return `it uses ${inMegabytes(memory().used)} MB${there}`;
 }
+const textOf = (at) => at.text ?? at;
+function tell() {
+  const now = performance.now();
+  if (now - told < (watcher.often ?? OFTEN)) return;
+  told = now;
+  const at = run.where();
+  watcher.tell({ stage, at: textOf(at), part: at.part, used: memory().used, left: run.free() });
+}
 function look(n) {
   if (!run) {
     left = EVERY;
     return;
   }
+  if (watcher) tell();
   run.spent += EVERY - left;
   left = EVERY;
   const more = n * LETTER;
@@ -54,7 +84,11 @@ function look(n) {
   }
   if (!why && computed() >= run.until) why = `it takes more than ${run.seconds} seconds of computing`;
   if (!why && run.spent > run.all) why = `it makes more than ${run.all / 1e6} million values`;
-  if (why) throw new TooMuch(`Too much to follow, stopped at ${run.where()}: ${why} (${about ?? counted()})`);
+  if (watcher && watcher.stops() > heeded) {
+    heeded = watcher.stops();
+    throw new TooMuch(`Stopped at ${textOf(run.where())} (${counted()})`);
+  }
+  if (why) throw new TooMuch(`Too much to follow, stopped at ${textOf(run.where())}: ${why} (${about ?? counted()})`);
 }
 /** Megabytes for a thread that is begun now: all that nobody uses, apart from what stays free. */
 export const roomFor = () => Math.max(LEAST, inMegabytes(free()) - KEPT);
@@ -70,14 +104,25 @@ export function filled(length, entry) {
   return Array(length).fill(entry);
 }
 
+// The inner one knows better how far it is.
+function inside(where, work) {
+  const outer = run.where;
+  run.where = where;
+  try {
+    return work();
+  } finally {
+    run.where = outer;
+  }
+}
 /**
- * Runs `work` with an end. `where` says in words how far it came. Inside of another one, that one counts.
+ * Runs `work` with an end. `where` says in words how far it came, or gives { text, part } with `part` from 0 to 1.
+ * Inside of another one, that one counts.
  * `megabytes` are counted from what is in use now, `seconds` are those of computing, and `spent` is what is given to
  * spend(). Without them only the memory that is there counts, and in a page what BOUND says. `kept` megabytes stay
  * free on the computer as `free()` tells it, unless the work took less than `small`.
  */
 export function withLimit(where, work, limits = {}) {
-  if (run) return work();
+  if (run) return inside(where, work);
   const { megabytes = Infinity, part = PART, seconds = Infinity, spent = Infinity, ...room } = { ...BOUND, ...limits };
   const isGiven = megabytes < Infinity;
   if (isGiven) collect(); // What is garbage already would count as room
@@ -90,7 +135,7 @@ export function withLimit(where, work, limits = {}) {
     return work();
   } catch (e) {
     if (!(e instanceof RangeError)) throw e;
-    throw new TooMuch(`Too much to follow, stopped at ${where()}: ${e.message}`, { cause: e });
+    throw new TooMuch(`Too much to follow, stopped at ${textOf(where())}: ${e.message}`, { cause: e });
   } finally {
     run = null;
   }

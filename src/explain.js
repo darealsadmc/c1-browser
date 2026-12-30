@@ -3,7 +3,7 @@
 // way. And a machine that runs those formulas, so that the whole explanation can be tried on the recorded run and on
 // other inputs.
 import { change, evaluate, text as written, UNKNOWN, walk } from './formula.js';
-import { spend, withLimit } from './limit.js';
+import { begins, spend, withLimit } from './limit.js';
 import { Operands } from './operands.js';
 import { dropPauses } from './pauses.js';
 import { Ref, unnamedPlace } from './shadow.js';
@@ -120,6 +120,7 @@ function writesOf(shape, at, inParts = false) {
 // `blocks` the beginning of a
 // stretch to its ways: { conditions, effects, calls, next, ends, count, proven, open }.
 export function explain(lifted) {
+  begins('formulas');
   return withLimit(
     () => 'the meaning of the opcodes',
     () => explained(lifted),

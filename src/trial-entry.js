@@ -8,7 +8,7 @@
 import { evaluate, UNKNOWN } from './formula.js';
 import { GivenValues } from './given-values.js';
 import { interpreterAmong, Selections } from './lift.js';
-import { untilLimit } from './limit.js';
+import { begins, untilLimit } from './limit.js';
 import { isStandard } from './standard.js';
 import { BY_NAME, PAGE, pageOf } from './trial-page.js';
 import { isCode, isFixed, isSame, OTHER, Ref, Shadow, stepsOf } from './shadow.js';
@@ -43,6 +43,7 @@ const pathKey = (path) => JSON.stringify(path.map(String));
  */
 export function entryOf(records, lifted, made, names) {
   let found;
+  begins('trial, what ran before the VM');
   const why = untilLimit(
     () => 'what ran before the VM began',
     () => (found = entryIn(records, lifted, made, names)),
