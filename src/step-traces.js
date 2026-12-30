@@ -6,15 +6,14 @@ import { NOT_RECORDED, sayBuild } from './build.js';
 import { findRecording } from './opened.js';
 import { during } from './limit.js';
 import { recordBytes } from './record-writer.js';
-import { readRecording, RecordingReader } from './recording.js';
-import { leftNote } from './replay.js';
+import { RecordingReader } from './recording.js';
+import { pieces } from './replay.js';
 import { resultOf, runFile } from './run-script.js';
 import { Threads } from './step-threads.js';
 import { traceRoom } from './trace-room.js';
-import { madeNotes, traceRun, unreached } from './trace-run.js';
+import { runNotes, traceRun, unreached } from './trace-run.js';
 
 const MEGABYTE = 1 << 20;
-const PIECE = 8 * MEGABYTE;
 const RUNS = 'the script runs, with every step written down';
 const PATIENCE = 600_000; // Milliseconds, only for a script that never ends
 const LARGEST = 1 << 28; // Characters the test program may print
@@ -65,7 +64,7 @@ export async function traceOf(source, fetch, most, keep, { isWhole = false } = {
     const full = ran.isFull ? `The script was refused memory, so it may have done something else: ${tooMuch(memory)}` : null; // prettier-ignore
     // For texts that the steps hold only the beginning of, see src/long-texts.js.
     const compiled = { kind: 'ScriptCompiled', fields: { source } };
-    if (keep) fs.writeFileSync(keep, withSource(fs.readFileSync(out), source));
+    if (keep) keepWithSource(out, keep, source);
     const threads = threadsOf([out], [], most ? undefined : why);
     return Object.assign(
       threads.map((records) => [...records, compiled]),
@@ -78,13 +77,21 @@ export async function traceOf(source, fetch, most, keep, { isWhole = false } = {
 
 // The test program writes no source. A browser does, and what reads the file needs it: for long texts, and to know the
 // script again.
-function withSource(bytes, source) {
-  const { records } = readRecording(bytes);
-  const { process: pid, stream, realm, time, fields } = records.find((r) => r.kind === 'FunctionCode');
-  const sequence = records.reduce((n, r) => Math.max(n, r.stream === stream ? r.sequence : 0), 0) + 1;
+function keepWithSource(from, to, source) {
+  const reader = new RecordingReader();
+  const last = new Map(); // Stream -> number of its last record
+  let code;
+  for (const { bytes } of pieces(from))
+    for (const r of reader.feed(bytes)) {
+      if (r.kind === 'FunctionCode') code ??= r;
+      last.set(r.stream, r.sequence);
+    }
+  const { process: pid, stream, realm, time, fields } = code;
+  const sequence = last.get(stream) + 1;
   const place = { script: fields.script, type: 0, url: '', line: 0, column: 0 };
   const record = { kind: 'ScriptCompiled', process: pid, stream, realm, time, sequence, fields: { ...place, source } };
-  return Buffer.concat([bytes, recordBytes(record)]);
+  fs.copyFileSync(from, to);
+  fs.appendFileSync(to, recordBytes(record));
 }
 
 function storedScript(store, { instance, script }) {
@@ -109,37 +116,21 @@ export async function runParts(program, calls) {
 async function replayOf(store, { instance, script, isAll, hidden, keep }, fetch) {
   const source = storedScript(store, { instance, script });
   const chosen = isAll ? {} : { parts: [{ source }], follow: script };
-  const { megabytes, why } = traceRoom(os.tmpdir()); // For each thread of the page
-  const want = { level: 'steps', megabytes, fetch, ...chosen };
-  const { recording, bytes, traced, late, replay, made, killed } = await during(RUNS, () =>
-    traceRun(store, instance, want),
-  );
-  if (!traced.length) throw new Error(unreached({ late, replay, killed }));
-  if (keep) fs.writeFileSync(keep, bytes);
-  const threads = new Threads(hidden, why);
-  recording.records.forEach((r) => threads.take(r));
-  const left = leftNote(replay);
-  const notes = [killed, left, ...(made ? madeNotes(made, `The name ${instance}:${script}:all`) : [])].filter(Boolean);
+  const want = { level: 'steps', fetch, ...chosen };
+  const run = await during(RUNS, () => traceRun(store, instance, want, { keep }));
+  if (!run.traced.length) throw new Error(unreached(run));
+  const threads = new Threads(hidden, run.room);
+  run.recording.records.forEach((r) => threads.take(r));
   const found = threads.sorted();
-  found.notes.unshift(...notes);
-  return Object.assign(found, { browser: sayBuild(replay?.builds?.replayed) });
+  found.notes.unshift(...runNotes(run, `The name ${instance}:${script}:all`));
+  return Object.assign(found, { browser: sayBuild(run.replay?.builds?.replayed) });
 }
 function threadsOf(files, hidden, room) {
   const threads = new Threads(hidden, room);
   const reader = new RecordingReader();
-  for (const [n, file] of files.entries()) {
-    if (n) reader.nextPart();
-    const fd = fs.openSync(file);
-    try {
-      for (;;) {
-        const piece = Buffer.alloc(PIECE);
-        const size = fs.readSync(fd, piece, 0, PIECE, null);
-        if (!size) break;
-        reader.feed(piece.subarray(0, size)).forEach((r) => threads.take(r));
-      }
-    } finally {
-      fs.closeSync(fd);
-    }
+  for (const { bytes, part } of pieces(files)) {
+    if (part) reader.nextPart();
+    reader.feed(bytes).forEach((r) => threads.take(r));
   }
   return Object.assign(threads.sorted(), { browser: NOT_RECORDED });
 }

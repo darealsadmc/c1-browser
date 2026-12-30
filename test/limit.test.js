@@ -156,3 +156,15 @@ test('a buffer that is in what made its own bytes is followed once', { skip }, a
   assert.equal(handed.length, 1);
   assert.ok(handed[0].pieces.some((p) => p.from.has('Date.now')));
 });
+
+test('the bound of a page follows from the memory of the computer, and time is none', async (t) => {
+  t.after(() => delete navigator.deviceMemory);
+  const boundWith = async (gigabytes) => {
+    Object.defineProperty(navigator, 'deviceMemory', { value: gigabytes, configurable: true });
+    return (await import(`../interface/platform.js?memory=${gigabytes}`)).BOUND;
+  };
+  assert.deepEqual(await boundWith(8), { megabytes: 1200, spent: 30e6 });
+  assert.deepEqual(await boundWith(4), { megabytes: 600, spent: 15e6 });
+  assert.equal((await boundWith(32)).spent, (await boundWith(64)).spent, 'V8 gives one page no more than 4 GB');
+  assert.equal((await boundWith(undefined)).spent, 30e6);
+});

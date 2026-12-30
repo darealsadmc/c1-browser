@@ -6,7 +6,7 @@ import { traceOf } from '../src/step-traces.js';
 import { traceRoom } from '../src/trace-room.js';
 import { skip } from './hook.js';
 
-test('the disk, the memory or the reader decides, whichever has the least', (t) => {
+test('the disk or the memory decides, whichever has less', (t) => {
   const was = process.env.C1_MEGABYTES;
   delete process.env.C1_MEGABYTES;
   t.after(() => {
@@ -15,7 +15,7 @@ test('the disk, the memory or the reader decides, whichever has the least', (t) 
   const room = (memory, disk) => traceRoom(os.tmpdir(), { memory, disk });
   assert.deepEqual(room(4000, 100_000), { memory: 4000, megabytes: 1000, why: '1000 MB: more would not fit into the memory that is free' }); // prettier-ignore
   assert.deepEqual(room(4000, 10_300), { memory: 4000, megabytes: 60, why: '60 MB: 10240 MB of the disk stay free' });
-  assert.equal(room(64_000, 1e6).megabytes, 2000);
+  assert.equal(room(64_000, 1e6).megabytes, 16_000, 'nothing but the computer decides');
   assert.equal(room(4000, 0).megabytes, 1, 'a trace is written in any case');
   process.env.C1_MEGABYTES = '400';
   assert.equal(room(4000, 100_000).megabytes, 100, 'who starts C1 can give it less');
