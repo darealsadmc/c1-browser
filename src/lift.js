@@ -1028,7 +1028,7 @@ function cut(records, dispatch, about, most) {
       const isGlobal = callee.op === 'cell' && callee.args[0].v.about === 'global';
       return ['new', isGlobal ? ['global', callee.args[1].v] : of(callee), ...args.map(of)];
     }
-    const byName = (callee.op !== 'cell' || isNamed(callee)) && !isChosen(callee);
+    const byName = !node.isNamesake && (callee.op !== 'cell' || isNamed(callee)) && !isChosen(callee);
     const key = callee.args?.[1]?.v;
     // `parseInt = parseFloat`: the name of the place is not that of the function which ran.
     const isReplaced = typeof key === 'string' && key !== node.name && isStatic(key) && isStatic(node.name);

@@ -1719,14 +1719,21 @@ export class Shadow {
     const called = (v) => {
       if (native) this.#workedOut(v, [receiver, ...args], newest);
       const passes = /^(apply|call)$/.test(name); // It is as pure as the function it runs
+      // log() of the console, or round() of a Temporal.PlainTime. Every function of Math gives a number.
+      const isNamesake = native && Object.hasOwn(Math, name) && typeof v !== 'number' && v !== OTHER;
       const pure =
-        native && !lookedUp && PURE.test(name) && (!passes || (receiver.op === 'const' && isPure(receiver.v)));
+        native &&
+        !lookedUp &&
+        !isNamesake &&
+        PURE.test(name) &&
+        (!passes || (receiver.op === 'const' && isPure(receiver.v)));
       const node = {
         op: 'call',
         args: [receiver, ...(isSpread ? spreadLast(args) : args)],
         callee,
         v,
         name: name || 'a function',
+        isNamesake,
         pure,
         serial: ++this.#serial,
       };
