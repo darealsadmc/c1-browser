@@ -112,8 +112,9 @@ function imported(store, files, { label = 'recorded', url, config = {} } = {}) {
       if (!asker && !born) owners.add(h, [NO_ASKER]);
       const place = placeAs(h, { home: asker?.home ?? born?.realm, url: h.url, page, time: begun });
       owners.add(undefined, sitesInHeaders(h.sent), sitesInHeaders(h.got));
+      const came = end ? r.ended : r.hops[n + 1].at; // As in network.js
       const row = store.insert('requests', { instance, place: J(place), target: own ? 'browser' : page ?? null, url: h.url, method, type, req_headers: J(headers(h.sent)), initiator: J({ type: stack.length ? 'script' : 'other' }), status: h.status ?? null, mime: header(h.got, 'content-type')?.split(';')[0] ?? null, resp_headers: J(got),
-        ...(h.uploads && r.upload.bytes.length && { req_body: store.put(r.upload.bytes) }), ...(end && r.body.bytes.length && { resp_body: store.put(r.body.bytes) }), ...(end && r.error && { error: `net error ${r.error}` }) });
+        ...(h.uploads && r.upload.bytes.length && { req_body: store.put(r.upload.bytes) }), ...(end && r.body.bytes.length && { resp_body: store.put(r.body.bytes) }), ...(end && r.error && { error: `net error ${r.error}` }), ...(came !== undefined && h.began && !r.error && { moments: J([h.at, h.began, came]) }) });
       if (h.uploads && !r.upload.whole) store.insert('gaps', { instance, what: 'upload', detail: `request ${row}: part of what was sent was lost` });
       if (end && socket) {
         for (const m of socket.messages) frame(place, h.url, m);

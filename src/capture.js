@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { AnswerOrder } from './answer-order.js';
 import { cutNote } from './browser-end.js';
 import { launch, launchQuiet } from './browser.js';
 import { buildOf } from './build.js';
@@ -44,6 +45,10 @@ const LONGER_THAN_THE_VISIT = 5000;
 // A page that lays out a long document does nothing that is heard of for seconds. One that never gets free is not waited
 // for any longer than this. A worker is not waited for: it may stand in Atomics.wait() for good.
 const LONGEST_BUSY = 10_000;
+// What sends requests of its own. A dedicated worker asks through its page. The browser itself asks for the script of a
+// service worker, and that request belongs to the worker.
+const ASKS = new Set(['page', 'iframe', 'service_worker', 'shared_worker']);
+const ATTACH = { autoAttach: true, waitForDebuggerOnStart: true, flatten: true };
 const lengthOf = ({ started, ended }) => (ended ? Date.parse(ended) - Date.parse(started) : 0);
 
 async function captureIn(record, store, url, { label, idle, timeout, manual, headless, args, shields, replay, functions, files, steer, recorded, readAfter, flags, soonest }) {
@@ -58,7 +63,11 @@ async function captureIn(record, store, url, { label, idle, timeout, manual, hea
   let lastActivity = Date.now(), loaded = false, killed = false;
   const track = (what, p) => { const q = p.catch(e => gap(what, e.message)).finally(() => pending.delete(q)); pending.add(q); };
 
+  const isPage = (type) => type === 'page' || type === 'iframe';
+  const areFree = (types) =>
+    Promise.all([...targets].filter(([, type]) => types(type)).map(([sid]) => isFree(cdp, sid)));
   const again = replay && replayer(store, replay.id);
+  const order = again && new AnswerOrder(again.ofPage(url), () => Promise.race([areFree(isPage), sleep(LONGEST_BUSY)]));
   for (const u of again?.short ?? []) gap('replay-headers', `${u}: the capture kept only the headers of a 304 for an answer of the cache, so its content-type is missing. The page can come out differently`);
   const places = new DebuggerPlaces();
   const dropped = new Map(); // Network id -> { row, why } of answers that Chromium let go when the page went on
@@ -75,12 +84,10 @@ async function captureIn(record, store, url, { label, idle, timeout, manual, hea
       need('Debugger.enable', { maxScriptsCacheSize: 5e8 }),
       need('Debugger.setSkipAllPauses', { skip: true }),
       ...(functions ? START.map(([m, p]) => need(m, p)) : []),
-      need('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true }),
+      need('Target.setAutoAttach', ATTACH),
     ];
-    if (type === 'page' || type === 'iframe') {
-      jobs.push(need('Page.enable'));
-      if (replay) jobs.push(need('Fetch.enable', { patterns: [{ urlPattern: '*' }] }));
-    }
+    if (type === 'page' || type === 'iframe') jobs.push(need('Page.enable'));
+    if (replay && ASKS.has(type)) jobs.push(need('Fetch.enable', { patterns: [{ urlPattern: '*' }] }));
     jobs.push(cdp.send('Runtime.runIfWaitingForDebugger', {}, sid).catch(() => {}));
     await Promise.all(jobs);
   }
@@ -91,7 +98,8 @@ async function captureIn(record, store, url, { label, idle, timeout, manual, hea
       gap('replay-miss', `${p.request.method} ${p.request.url}`);
       return cdp.send('Fetch.failRequest', { requestId: p.requestId, errorReason: 'InternetDisconnected' }, sid);
     }
-    const { isEmpty, ...given } = hit;
+    const { id, isEmpty, ...given } = hit;
+    if (!(await order.turn(id, p.networkId))) return undefined;
     if (isEmpty) gap('replay-body', `${p.request.url}: the recording has no content of it, so nothing in it runs`);
     return cdp.send('Fetch.fulfillRequest', { requestId: p.requestId, ...given }, sid);
   }
@@ -116,12 +124,15 @@ async function captureIn(record, store, url, { label, idle, timeout, manual, hea
   }
   cdp.onEvent((m, p, s) => {
     places.hear(m, p, s);
+    if (m === 'Network.loadingFinished' || m === 'Network.loadingFailed') order?.arrived(p.requestId);
     if (!on[m]) return;
     lastActivity = Date.now();
     try { on[m](p, s); } catch (e) { gap(m, e.message); }
   });
 
   try {
+    // Several pages can share this worker, so none of them tells of it.
+    await cdp.send('Target.setAutoAttach', { ...ATTACH, filter: [{ type: 'shared_worker' }] });
     const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
     const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
     await setup(sessionId, 'page');
@@ -148,9 +159,6 @@ async function captureIn(record, store, url, { label, idle, timeout, manual, hea
       let asked = 0;
       let free = 0; // The last activity after which every thread answered
       let pagesFree = 0; // And the one after which those of pages and frames did
-      const areFree = (types) =>
-        Promise.all([...targets].filter(([, type]) => types(type)).map(([sid]) => isFree(cdp, sid)));
-      const isPage = (type) => type === 'page' || type === 'iframe';
       const askThreads = async () => {
         const at = lastActivity;
         asked = at;
@@ -184,10 +192,13 @@ async function captureIn(record, store, url, { label, idle, timeout, manual, hea
     await Promise.race([Promise.all(pending), sleep(5000)]);
     if (functions) await Promise.race([keepFunctions(), sleep(10000)]);
   } finally {
+    order?.end();
     killed = !(await browser.close());
     await Promise.all(pending);
     store.update('instances', instance, { ended: new Date().toISOString(), places: J([...places.owners.sites]) });
   }
+  if (order?.missed)
+    gap('replay-order', `answers that were not asked for when it was their turn, so others came before them: ${order.missed}`);
   if (browser.recording) fillDropped();
   for (const { row, why } of dropped.values()) gap('response-body', `request ${row}: ${why}`);
   if (killed && !browser.recording) gap('browser', 'it did not close and was ended by force');
@@ -261,8 +272,9 @@ export function replayer(store, id) {
   const exact = new Map(), loose = new Map(), short = new Set();
   const push = (m, k, r) => m.set(k, [...(m.get(k) ?? []), r]);
   const path = u => u.split(/[?#]/)[0];
-  for (const r of store.all("SELECT * FROM requests WHERE instance=? AND status>0 AND type<>'Preflight' ORDER BY id", id)) {
-    if (isRestart(r)) continue;
+  const rows = store.all("SELECT * FROM requests WHERE instance=? AND status>0 AND type<>'Preflight' ORDER BY id", id)
+    .filter(r => !isRestart(r) && r.moments !== 'null');
+  for (const r of rows) {
     if (isShort(r, exact.get(`${r.method} ${r.url.split('#')[0]}`) ?? [])) short.add(r.url);
     push(exact, `${r.method} ${r.url.split('#')[0]}`, r);
     push(loose, `${r.method} ${path(r.url)}`, r);
@@ -286,9 +298,15 @@ export function replayer(store, id) {
       .flatMap(([name, v]) => String(v).split('\n').map(value => ({ name, value })));
     // An imported recording has no body for an answer that was empty, which a page or script seldom is.
     const isEmpty = !r.resp_body && r.status === 200 && ['Document', 'Script'].includes(resourceType);
-    return { responseCode: r.status, responseHeaders, body: store.get(r.resp_body).toString('base64'), isEmpty };
+    return { id: r.id, responseCode: r.status, responseHeaders, body: store.get(r.resp_body).toString('base64'), isEmpty };
   };
-  return { serve, short, bodyOf: networkId => bodies.get(networkId), scriptOf: hash => scripts.get(hash) };
+  // The recording of a person holds other pages too, by their number. A capture has one, and names what asked.
+  const ofPage = url => {
+    const { recorded } = JSON.parse(store.instance(id).config);
+    const page = rows.find(r => r.type === 'Document' && r.url.split('#')[0] === url.split('#')[0])?.target;
+    return recorded && page ? rows.filter(r => r.target === page || r.target === null) : rows;
+  };
+  return { ofPage, serve, short, bodyOf: networkId => bodies.get(networkId), scriptOf: hash => scripts.get(hash) };
 }
 // How V8 names the text of a script: SHA-256 of its UTF-8 or of its UTF-16, depending on the version. A script with another name is read.
 const digests = text => [text, Buffer.from(text.toString('utf8'), 'utf16le')].map(b => createHash('sha256').update(b).digest('hex'));

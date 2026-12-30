@@ -35,10 +35,10 @@ export async function site(t, body, answers = {}) {
     store.close();
     fs.rmSync(dir, { recursive: true, force: true });
   });
-  return async (replay) => {
+  return async (replay, take = capture) => {
     const began = Date.now();
     const options = { headless: true, idle: 1500, timeout: 25000, replay };
-    const id = await capture(store, `http://127.0.0.1:${server.address().port}/`, options);
+    const id = await take(store, `http://127.0.0.1:${server.address().port}/`, options);
     const took = Date.now() - began;
     const [r] = store.all("SELECT req_body FROM requests WHERE instance=? AND method='POST'", id);
     assert.ok(r, 'the page sent its result');
