@@ -202,7 +202,15 @@ export function join(blocks, entry) {
 }
 
 const isFixed = (p) => p[0] === 'var' || (p[0] === 'cell' && p[2][0] === 'num');
-const inputsOf = (f) => [...walk(f)].filter((g) => g[0] === 'var' || g[0] === 'cell');
+const inputs = new WeakMap();
+// The places that a formula reads, as [its text, place]. Each formula is asked in every round, and never changes.
+function inputsOf(f) {
+  if (!inputs.has(f)) inputs.set(f, [...walk(f)].filter((g) => g[0] === 'var' || g[0] === 'cell').map((g) => [str(g), g])); // prettier-ignore
+  return inputs.get(f);
+}
+const addInputs = (f, all) => {
+  for (const [key, g] of inputsOf(f)) all.set(key, g);
+};
 const size = (f) => [...walk(f)].length;
 const count = (f, p) => [...walk(f)].filter((g) => same(g, p)).length;
 const countEnd = (end, p) =>
@@ -213,7 +221,7 @@ const isTiny = (f) => f[0] === 'num' || f[0] === 'guest' || isHelper(f);
 // Every place that any statement names. One that is not explained may use and change all of them.
 function placesIn(functions) {
   const all = new Map();
-  const see = (f) => inputsOf(f).forEach((g) => all.set(str(g), g));
+  const see = (f) => addInputs(f, all);
   const ending = (end) => {
     if (end.test) [see(end.test), ending(end.yes), ending(end.no)];
     if (end.returns) see(end.returns);
@@ -231,7 +239,7 @@ function summaries(functions) {
   const everything = placesIn(functions);
   for (const [id, blocks] of functions) {
     const s = { reads: new Map(), writes: new Map(), runs: new Set() };
-    const read = (f) => inputsOf(f).forEach((g) => s.reads.set(str(g), g));
+    const read = (f) => addInputs(f, s.reads);
     for (const b of blocks) {
       for (const o of b.body) {
         if (o.fn !== undefined) s.runs.add(o.fn);
@@ -298,16 +306,16 @@ export function interfaces(functions, entry) {
 }
 function livenessOf(blocks, { needs, leaves, atEnd, everything }) {
   const live = new Map(blocks.map((b) => [b.id, new Map()]));
-  const reading = (f, out) => inputsOf(f).forEach((g) => out.set(str(g), g));
   const after = (end) => {
     if (end.test) {
-      const out = new Map([...after(end.yes), ...after(end.no)]);
-      reading(end.test, out);
+      const out = after(end.yes);
+      for (const [k, g] of after(end.no)) out.set(k, g);
+      addInputs(end.test, out);
       return out;
     }
     if (end.back) return new Map(atEnd);
     const out = new Map(live.get(end.go) ?? []);
-    if (end.returns) reading(end.returns, out);
+    if (end.returns) addInputs(end.returns, out);
     return out;
   };
   const over = (s, out) => {
@@ -320,8 +328,8 @@ function livenessOf(blocks, { needs, leaves, atEnd, everything }) {
     if (isFixed(s.to)) out.delete(str(s.to));
     if (s.flag) out.delete(str(s.flag));
     if (s.wild) for (const [k, g] of everything) out.set(k, g);
-    reading(s.f, out);
-    if (s.to[0] === 'cell') [s.to[1], s.to[2]].forEach((f) => reading(f, out));
+    addInputs(s.f, out);
+    if (s.to[0] === 'cell') [s.to[1], s.to[2]].forEach((f) => addInputs(f, out));
   };
   for (let changed = true; changed;) {
     changed = false;
@@ -401,7 +409,7 @@ export function dropUnseen(functions, places, stays) {
   const isWanted = (s) =>
     isInNew(s) ? wanted.has(str(s.to[1])) : [...wanted.values()].some((g) => places.mayBe(g, s.to));
   const wanted = new Map();
-  const want = (f) => inputsOf(f).forEach((g) => wanted.set(str(g), g));
+  const want = (f) => addInputs(f, wanted);
   const ending = (end) => {
     if (end.test) [want(end.test), ending(end.yes), ending(end.no)];
     if (end.returns) want(end.returns);
@@ -526,7 +534,7 @@ function canHold(o, place, places, isNew) {
   if (o.fn !== undefined || o.flag || !/^(call|invoke)$/.test(o.f[0])) return false;
   const inner = parts(o.f).flatMap((f) => [...walk(f)]).filter((f) => !isStandard(f)); // prettier-ignore
   return !inner.some(
-    (g) => /^(call|invoke)$/.test(g[0]) || (inputsOf(g).some((x) => !places.isOwn(x)) && !same(g, place)),
+    (g) => /^(call|invoke)$/.test(g[0]) || (inputsOf(g).some(([, x]) => !places.isOwn(x)) && !same(g, place)),
   );
 }
 const isStandard = (f) => f[0] === 'cell' && f[1][0] === 'global'; // Math.imul is always the same
