@@ -89,6 +89,7 @@ test('the command writes the numbers and ends with 1 when one fell', { skip }, a
     });
   const first = await run('--json', kept);
   assert.doesNotMatch(first.out, /failed/);
+  assert.match(first.out, /A wrong calculation that shows in none of them is not seen/);
   assert.equal(first.code, 0);
   const same = await run('--against', kept);
   assert.deepEqual([same.code, /No number changed\s+Nothing fell/.test(same.out)], [0, true], same.out);

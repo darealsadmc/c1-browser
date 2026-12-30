@@ -72,6 +72,8 @@ function lineOf({ name, failed, says, values, seconds, megabytes }) {
   return line([name, word, `${explained}/${steps}`, `${known}/${opcodes}`, instructions, `${same}/${tried}`, assumed, odd, seconds, megabytes]); // prettier-ignore
 }
 
+const UNSEEN =
+  'odd: only values and jumps that the trace holds. A wrong calculation that shows in none of them is not seen.';
 const casesOf = (numbers) => new Set(Object.keys(numbers).map((key) => key.split(' ')[1]));
 /** { lines, worse }, with the recordings of `before` that were not read now. */
 export function heldAgainst(before, now) {
@@ -102,6 +104,7 @@ async function main() {
     results.push(await measured(name, values.data));
     console.log(lineOf(results.at(-1)));
   }
+  console.log(UNSEEN);
   const numbers = numbersOf(results);
   if (values.against) {
     const { lines, worse } = heldAgainst(JSON.parse(fs.readFileSync(values.against, 'utf8')), numbers);

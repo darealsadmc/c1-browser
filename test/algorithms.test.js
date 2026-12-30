@@ -33,6 +33,23 @@ test('hashes and ciphers are named in the code', { skip }, async () => {
   }
 });
 
+// The numbers and names of the program are in a list that was made before it began.
+test('hashes whose constants the VM keeps in a list are named as well', { skip }, async () => {
+  const named = async (code, seen) => {
+    const { recording } = await run(compile(code, { seed: 23, merged: true, inText: true }).source(seen), true, null, ['--steps']); // prettier-ignore
+    const lifted = lift(recording.records);
+    return decompile(lifted, explain(lifted)).algorithms.map((a) => `${a.name} ${a.sure}`);
+  };
+  for (const name of ['murmur3', 'fnv1a', 'crc32', 'tea', 'sha1']) {
+    const { code, seen, is } = programs[name];
+    const found = await named(code, seen);
+    assert.ok(found.length && found.every((f) => f.startsWith(is) && f.endsWith('strong')), `${name}: ${found}`);
+  }
+  const { code, seen } = programs.sha1;
+  assert.deepEqual(await named(code.replace('0xca62c1d6', '0xca62c1d7'), seen), ['SHA-1 likely']);
+  assert.deepEqual(await named(programs.sum.code, programs.sum.seen), []);
+});
+
 test('a changed copy is not called strong', { skip }, async () => {
   const { code, seen } = programs.murmur3;
   const other = code.replace('0x1b873593', '0x1b873595').replace('0x85ebca6b', '0x85ebca6d');
