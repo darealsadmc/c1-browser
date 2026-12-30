@@ -528,6 +528,7 @@ function functionOf({ lifted, explained, guests, naming }, guest) {
   const isOther = othersOf(written, tables);
   for (const key of own) if (isShared(JSON.parse(key)) || !isOther(JSON.parse(key))) own.delete(key);
   const places = new Places(own, guests.shared);
+  places.see(written.flatMap((b) => b.ways.flatMap((w) => w.effects)));
   const instructions = written.map((b) => withoutNameless(b, places));
   let helpers = 0;
   const helper = () => ['var', `t${helpers++}`];

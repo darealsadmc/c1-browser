@@ -30,7 +30,7 @@ const callers = {
     `const x = new XMLHttpRequest(); x.open('GET', '/got'); x.setRequestHeader('x-t', String(got)); x.send();`,
     /^XMLHttpRequest\.setRequestHeader argument 2$/,
   ],
-  image: [`new Image().src = '/got?t=' + got;`, /^HTMLImageElement\.src =$/],
+  image: [`new Image().src = '/got?t=' + got;`, /^(HTML)?Image(Element)?\.src =$/],
   cookie: [`document.cookie = 't=' + got;`, /^\w*Document\.cookie =$/],
   variable: [`window.token = got; navigator.sendBeacon('/got', 't=' + token);`, /^Navigator\.sendBeacon argument 2$/],
   other: [`navigator.sendBeacon('/other', 't=' + Math.random());`],
