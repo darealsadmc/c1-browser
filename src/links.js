@@ -97,6 +97,7 @@ export class Links {
   #sorted = new Map(); // List that V8 sorted -> Map: value -> the places that have it
   #views = new ViewsOfBytes();
   #hasProxies = false;
+  #why; // Why the read that was looked at last is uncertain
   #hasWith = false;
   #events = { stretch: new Column(Uint32Array), place: new Column(Uint32Array), writer: new Column(Uint32Array) };
   #kinds = new Column(Uint8Array);
@@ -109,9 +110,13 @@ export class Links {
   #begins = new Uint32Array(FIRST); // Stretch -> its first number in #inputs
   #ways = []; // Way -> { reads, writes }: registers
 
-  /** `compares`: whether each read is held against what was written, which only a test switches off. */
-  constructor(records, bytes = stepsOf(records), { compares = true, ...options } = {}) {
-    this.compares = compares;
+  /**
+   * `compares`: whether each read is held against what was written, which only a test switches off.
+   * `wants(object, key)` is asked at every read of a property, and `told(object, key, answer)` gets
+   * { v, writer, kind, why } when it is over.
+   */
+  constructor(records, bytes = stepsOf(records), { compares = true, wants, told, ...options } = {}) {
+    Object.assign(this, { compares, wants, told });
     const eyes = {
       touch: (object, key, isWrite, f) => isObject(object) && this.#touch(object, key, isWrite, f),
       scope: (number, slot, isWrite, f) => this.#touchPlace(this.#place(number, slot), null, isWrite, f),
@@ -206,6 +211,7 @@ export class Links {
       if (why) this.#doubt(f, why);
       f.name = key;
       f.object = object;
+      f.asked = this.wants?.(object, key) ? { why: this.#why } : null;
       return;
     }
     this.#values[place] = this.#views.kept(object, f.acc);
@@ -248,6 +254,7 @@ export class Links {
     this.#kinds.push(isWrite ? WRITE : isChanged ? MAYBE : READ);
     if (!isWrite) {
       f.reading = events;
+      this.#why = undefined;
       if (isChanged) this.#count(why);
       return;
     }
@@ -263,10 +270,20 @@ export class Links {
     this.#count(why);
   }
   #count(why) {
+    this.#why = why;
     this.reasons.set(why, (this.reasons.get(why) ?? 0) + 1);
   }
   // V8 said what a read or a call gave.
   #gave(v, f) {
+    const { reading, asked, object, name } = f;
+    this.#why = asked?.why;
+    this.#compare(v, f);
+    if (!asked || !(reading >= 0)) return;
+    f.asked = null;
+    const { kind, writer } = this.event(reading);
+    this.told(object, name, { v, writer, kind, why: kind === MAYBE ? this.#why : undefined });
+  }
+  #compare(v, f) {
     const { reading, name, made } = f;
     if (made) {
       f.made = null;
@@ -295,7 +312,10 @@ export class Links {
   // Another function begins while this one waits for a read or has just written: a getter, a setter, or toString.
   #enter(caller) {
     if (!caller) return;
-    if (isReading(caller)) this.#doubt(caller, 'getter');
+    if (isReading(caller)) {
+      this.#doubt(caller, 'getter');
+      if (caller.asked) caller.asked.why ??= 'getter';
+    }
     if (isWriting(caller) && caller.wrote) this.#loose.add(caller.wrote.id);
   }
   #grown(list, isKnown, f) {

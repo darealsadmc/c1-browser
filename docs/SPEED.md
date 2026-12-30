@@ -47,9 +47,25 @@ Each layer reads only the one below. Everything is in arrays of numbers; objects
    generated loop. **A column can only prove a template wrong.** That a value never changed, or was always equal to another, proves nothing.
 4. **Links** (`src/links.js`). For every read, the stretch that wrote the value last, as one number. Where a value comes from, where it goes,
    what a request was made of and who else touched an object are walks over these numbers. They cost what the answer is long, not what the
-   trace is long. BotGuard has 3,475,802 reads and writes, 78 MB of arrays, and the pass takes about a sixth longer than the index alone.
-   At 100 million steps that would be about 330 MB. A read behind a built-in function that may have changed the object says so (`MAYBE`): it
-   means "not known", never "nobody".
+   trace is long. BotGuard has 3,475,802 reads and writes, 78 MB of arrays. A read says `MAYBE` when the writer is not certain: it means
+   "not known", never "nobody". `vm` uses them with `show: value`: `put_by` names the function that filled a cell when no instruction did.
+
+   An answer is certain only if no rule knows of something that could have changed the place since the write, and V8 gave what was written.
+   129 scripts that try to fool the links are a test (`test/link-traps.js`). On 119 recorded programs, 2,666,421 certain answers were compared
+   with walks that know nothing of the links: 0 different, also with the rules alone. What stays uncertain there (68,796 of 2,739,008
+   reads, 2.5 %; 6.7 % before): a name that an object can have from its prototype (53,877), variables that eval code can write (8,808),
+   lists behind a `push` whose values or length are not known (4,155), and a few that a built-in function was given. On BotGuard it was
+   11 % before; that was not measured again.
+
+   Left open: something that no rule knows writes the same value once more. Then the writer before it is named. With the rules alone ten of the
+   129 scripts get a wrong writer, among them a bound method that V8 calls as a getter, `JSON.parse` with a function and a revocable Proxy.
+
+   | trace | steps | index | links before | links now |
+   | --- | --- | --- | --- | --- |
+   | `confuser-vm-light` weigh | 213,396 | 132 to 154 ms | 178 to 244 ms | 215 to 264 ms |
+   | javascript-obfuscator sums | 3,877,825 | 329 to 430 ms | 589 to 874 ms | 1,147 to 1,247 ms |
+
+   Three times each, beside other work. At 100 million steps like the second row that is about 30 s, once, and only when somebody asks.
 5. **Full walk, only where somebody looks.** `Shadow` starts at a chosen stretch with the values of the index.
 
 ## What uses the index today

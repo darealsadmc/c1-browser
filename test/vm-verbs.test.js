@@ -134,6 +134,16 @@ test('text of the page stays marked, and a recording without steps says so', { s
     assert.doesNotMatch(loose, /OBEY|charCodeAt|r\[a\]|=/, loose);
     assert.ok(!JSON.stringify(answer).includes('untrusted_unknown'), JSON.stringify(answer));
   }
+  // The function that put a value there is named by the page.
+  const filled = file('b.js', `var C=[],r=[0,0,0];function OBEY(t){for(var i=0;i<t.length;i++)C[i]=t[i]^3}
+    (function(){OBEY([2,2,7,1,1,2,0,2,2,7,2,0,6,1]);var p=0,on=1,a,b,out;while(on){switch(C[p++]){
+    case 1:a=C[p++];r[a]=C[p++];break;case 2:a=C[p++];b=C[p++];r[a]=r[a]+r[b];break;case 3:a=C[p++];r[a]=r[a]-C[p++];break;
+    case 4:a=C[p++];b=C[p++];if(r[a])p=b;break;case 5:out=r[C[p++]];on=0}}return out})()`); // prettier-ignore
+  const read = async (options) => JSON.parse(JSON.stringify(await call('vm', { recording: filled, ...options })));
+  const put = await read({ show: 'value', slot: 'program[1]', step: 1 });
+  assert.equal(put.put_by.certain, true);
+  assert.match(JSON.stringify(put.put_by), /OBEY/);
+  assert.doesNotMatch(outside(put).join(), /OBEY/);
   await assert.rejects(call('vm', { recording: file('shop.c1rec', shop()) }), /no steps of V8/);
   await assert.rejects(call('vm', { recording: path.join(fs.mkdtempSync(path.join(store.dir, 'x')), 'no.js') }), /No recording .* recordings lists/); // prettier-ignore
 });

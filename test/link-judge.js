@@ -1,6 +1,8 @@
 // Asks the links who wrote what the function `read` reads last, and holds it against what is true.
 import { Links, MAYBE, NOBODY, READ, WRITE } from '../src/links.js';
 import { codesOf, isSame, Ref, Shadow, stepsOf } from '../src/shadow.js';
+import { StepCheck } from '../src/step-check.js';
+import { WhoPut } from '../src/who-put.js';
 import { run } from './hook.js';
 
 /** 'right', 'uncertain', or who was named instead. */
@@ -50,7 +52,14 @@ function touchesOf(records) {
         cell = key instanceof Ref || typeof key === 'symbol' ? null : `${object.id}.${String(key)}`;
       }
       const isWrite = isPut || (isScope && name.startsWith('Sta'));
-      const touch = { isWrite, isScope, cell, v: isWrite ? f.acc.v : undefined };
+      const touch = {
+        isWrite,
+        isScope,
+        cell,
+        v: isWrite ? f.acc.v : undefined,
+        code: f.code.number,
+        step: shadow.steps,
+      };
       all.push(touch);
       if (!isWrite) waiting.set(f.id, touch);
     },
@@ -159,5 +168,65 @@ export function heldAgainstShadow(records, options) {
       : writer === (before?.stretch ?? NOBODY) && (!before || sameOrUnknown(v, before.v));
     if (!isRight) found.different.push(`event ${n}: ${name} by ${writer}, not ${before?.stretch}`);
   });
+  return found;
+}
+
+// What V8 did to lists, with the function that called for it as the writer, and the steps that had run by then.
+function movesOf(records) {
+  const moves = [];
+  const eyes = {
+    resized(name, { id, what }, before, given, { program, acc: gave }, values) {
+      const { number: stretch } = program.code;
+      if (what === 'Array') moves.push({ step: check.steps, name, list: id, before, values, stretch, gave });
+    },
+  };
+  const check = new StepCheck(records, undefined, eyes);
+  check.run();
+  return moves;
+}
+
+/**
+ * Holds WhoPut against Shadow: { certain, uncertain, notFound, moved, different }. Every question of `states` is asked.
+ * The first read of the cell in the span that gave the value is looked for, and what was written there last before it.
+ * `moved`: the length of a list that V8 changed, which is not compared.
+ */
+export function heldWhoPut(records, states) {
+  const who = new WhoPut(records, states);
+  const found = { certain: 0, uncertain: 0, notFound: 0, moved: 0, different: [], lost: [] };
+  const open = new Map(); // Cell -> the certain answers whose read is still to come
+  for (const { cell, step, v } of who.questions) {
+    const answer = who.of(cell, step, v);
+    found[answer ? (answer.isCertain ? 'certain' : 'uncertain') : 'notFound']++;
+    if (!answer) found.lost.push(`${cell} at ${step}`);
+    if (!answer?.isCertain) continue;
+    if (!open.has(cell)) open.set(cell, []);
+    const from = step > 0 ? states.step(step - 1).at : 0;
+    open.get(cell).push({ from, step, v, code: answer.code?.number ?? NOBODY });
+  }
+  const moves = movesOf(records);
+  const lists = new Lists();
+  const wasMoved = new Set();
+  const wrote = new Map(); // Cell -> function
+  let next = 0;
+  for (const { isWrite, cell, v, code, step } of touchesOf(records)) {
+    for (; moves[next]?.step <= step; next++) {
+      lists.move(moves[next]);
+      wasMoved.add(moves[next].list);
+    }
+    const [, list, key] = cell?.match(/^(\d+)\.(\d+|length)$/) ?? [];
+    if (isWrite) {
+      if (cell) wrote.set(cell, code);
+      if (list) lists.put(Number(list), key, { stretch: code, v });
+      continue;
+    }
+    const [asked] = open.get(cell) ?? [];
+    if (!asked || step < asked.from || !sameOrUnknown(v, asked.v)) continue;
+    open.get(cell).shift();
+    const isMoved = wasMoved.has(Number(list));
+    if (isMoved && key === 'length') found.moved++;
+    else if (isMoved ? !lists.isRight(Number(list), key, asked.code, v) : asked.code !== (wrote.get(cell) ?? NOBODY))
+      found.different.push(`${cell} at ${asked.step}: ${asked.code}, not ${wrote.get(cell)}`);
+  }
+  for (const [cell, all] of open) for (const { step } of all) found.different.push(`${cell} at ${step}: never read`);
   return found;
 }

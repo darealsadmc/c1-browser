@@ -685,6 +685,10 @@ export class StepCheck {
     }
     return isText < 2 && this.p <= this.bytes.length;
   }
+  /** The function that ran in a stretch. */
+  codeOf(stretch) {
+    return this.#programs.get(this.ways[this.way[stretch]].code)?.code;
+  }
   /** How long a list is, or undefined. */
   lengthOf({ id }) {
     return this.#lengths.get(id);
