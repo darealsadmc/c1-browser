@@ -85,6 +85,6 @@ export async function vmValueDetail(box, slot, { n, tracer, app, close }) {
       ...madeRows,
     ),
     ...section('Went into', `${least(most, uses.isCut)}, calls that leave the VM first`, ...useRows),
-    ...section('All it was', plural(times, 'write'), ...history.slice(0, SHOWN).map((h) => step(h.step, h.value, h.outside && el('span', { class: 'soft' }, ' from outside')))), // prettier-ignore
+    ...section('All it was', plural(times, 'write'), ...history.slice(0, SHOWN).map((h) => step(h.step, h.value, (h.outside || h.by) && el('span', { class: 'soft' }, h.by ? ` by ${h.by}()` : ' from outside')))), // prettier-ignore
   );
 }

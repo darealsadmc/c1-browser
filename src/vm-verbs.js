@@ -213,7 +213,9 @@ const verbs = {
         name: v.name,
         slot: v.slot,
         value: v.value,
-        history: v.history.map((h) => `@${h.step} ${h.value}${h.outside ? ' from outside' : ''}`),
+        history: v.history.map(
+          (h) => `@${h.step} ${h.value}${h.outside ? ' from outside' : ''}${h.by ? ` by ${h.by}()` : ''}`,
+        ),
       }),
       more: v.times > after + limit ? `after: ${after + limit}` : undefined,
     };

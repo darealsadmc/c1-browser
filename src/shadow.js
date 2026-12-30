@@ -758,6 +758,11 @@ export class Shadow {
   object(id) {
     return this.#objects.get(id);
   }
+  /** The value that a place of an object holds now: { v }, or undefined if nobody saw one. */
+  heldAt(id, key) {
+    const held = this.#cells.get(`${id}.${key}`);
+    return held?.node ?? held;
+  }
   /** What a place of an object holds now, as a read of it, or null. */
   peek(id, key) {
     const object = this.#objects.get(id);

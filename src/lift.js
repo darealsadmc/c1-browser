@@ -26,7 +26,8 @@ import { noteBook } from './node-notes.js';
 import { giveOneName, nameOutputs } from './one-name.js';
 import { joinCopies, workOf } from './same-code.js';
 import { isCode, isFixed, isText, mayBeText, OTHER, Ref, Shadow, stepsOf } from './shadow.js';
-import { States } from './vm-states.js';
+import { ListChanges } from './list-changes.js';
+import { LOST, States } from './vm-states.js';
 import { PossibleFlows } from './possible-flows.js';
 import { UnprovenNumbers } from './unproven-numbers.js';
 
@@ -448,6 +449,7 @@ class Stretch {
   calls = [];
   makes = []; // Functions that were put into the list of handlers
   aside = []; // What functions of others wrote: [place, value]
+  changed = null; // Object that a built-in function changed -> all that happened to it from then on
   known = new Map(); // What functions gave whose result depends on nothing else, by their formula
   reads = new Map(); // What was in the places that were read
   constructor(at, here) {
@@ -465,8 +467,8 @@ class Stretch {
 // the memory as a whole. What decodes texts is not known then.
 // `parts`: the same for many, [{ state, end }] in their order, where `end` is a place in the bytes. The first of them
 // is the beginning of the trace, see StepCheck.beginning. What the script gave in the end is not known then either.
-// Null if the parts cannot tell what the whole trace would, see src/possible-flows.js and src/input-walk.js, except with
-// `evenUnsure`.
+// Null if the parts cannot tell what the whole trace would, see src/possible-flows.js and src/input-walk.js. With
+// `evenUnsure` it is told all the same.
 // `limits` as in src/limit.js: it throws TooMuch instead of using up all memory of the process.
 export function lift(records, { limits = { megabytes: Infinity }, ...options } = {}) {
   const far = { steps: () => 0 };
@@ -944,10 +946,54 @@ function cut(records, dispatch, about, most) {
   };
   const isCellName = (name) => /^\d/.test(name) || name.startsWith('global.');
   const keep = (reads) => {
-    for (const [name, v] of reads) if (name) states.read(keyOf(name, isCellName(name)), name, run.index, v);
-    for (const [name, { v, target }] of stretch.writes) states.write(keyOf(name, !!target), name, run.index, v, step.n);
-    for (const [cell, v] of stretch.aside) states.write(cell, cell, run.index, v, step.n);
+    for (const tell of unseen.splice(0)) tell(step.n - 1);
+    // What happened to an object that a built-in function changed is told in its order.
+    const isTold = (name) => stretch.changed?.has(Number.parseInt(name, 10)) && isCellName(name);
+    for (const [name, v] of reads)
+      if (name && !isTold(name)) states.read(keyOf(name, isCellName(name)), name, run.index, v);
+    for (const [name, { v, target }] of stretch.writes)
+      if (!target || !isTold(name)) states.write(keyOf(name, !!target), name, run.index, v, step.n);
+    for (const [cell, v] of stretch.aside) if (!isTold(cell)) states.write(cell, cell, run.index, v, step.n);
+    for (const all of stretch.changed?.values() ?? []) for (const tell of all) tell(step.n);
     states.isKind(step.n, step.kind);
+  };
+  const changes = states && new ListChanges(shadow);
+  const unseen = []; // What built-in functions changed while no instruction ran, for the next one
+  const changedBy = (node, f) => {
+    const change = changes.of(node);
+    if (!change) return;
+    const { id, name, before, after } = change;
+    const by = { name, code: f.code };
+    const cellOf = (key) => `${id}.${String(key)}`;
+    const found = (key, v) => () => states.read(cellOf(key), cellOf(key), run?.index ?? 0, v);
+    if (!stretch) {
+      if (!runs.length) return; // What the first instruction finds was there from the beginning
+      const told = (key, v) => (v === LOST ? (n) => states.change(cellOf(key), v, Math.max(n, 0), by) : found(key, v));
+      if (after) unseen.push(...after.map(([key, v]) => told(key, v)));
+      else unseen.push((n) => states.lose(id, n, by));
+      return;
+    }
+    stretch.changed ??= new Map();
+    if (!stretch.changed.has(id)) stretch.changed.set(id, []);
+    const all = stretch.changed.get(id);
+    if (!all.length) {
+      const put = (key) => stretch.writes.has(key) || stretch.aside.some(([cell]) => cell === key);
+      for (const [key, v] of before) if (v !== LOST && !put(cellOf(key))) all.push(found(key, v));
+      const mine = [...stretch.writes].flatMap(([cell, { v, target }]) => (target ? [[cell, v]] : []));
+      for (const [cell, v] of [...mine, ...stretch.aside])
+        if (cell.startsWith(`${id}.`)) all.push((n) => states.write(cell, cell, run.index, v, n));
+    }
+    if (after) for (const [key, v] of after) all.push((n) => states.change(cellOf(key), v, n, by));
+    else all.push((n) => states.lose(id, n, by));
+  };
+  // A read or a write that the trace shows, for the objects above.
+  const saw = (object, key, v, isWrite) => {
+    changes.saw(object, key, v);
+    const all = stretch?.changed?.get(object.v?.id);
+    if (!all) return;
+    const cell = `${object.v.id}.${String(key.v)}`;
+    const { index } = run;
+    all.push(isWrite ? (n) => states.write(cell, cell, index, v, n) : () => states.read(cell, cell, index, v));
   };
   const close = (next, ends) => {
     worked = new Map();
@@ -1297,6 +1343,7 @@ function cut(records, dispatch, about, most) {
       names.see(object.v, running, bytecode, run && !away() ? run.index : runs.length);
   };
   shadowEyes.load = (node, object, key) => {
+    if (changes) saw(object, key, node.v, false);
     if (isBefore()) inputs.load(node, object);
     if (object.v?.about === 'global' && node.v instanceof Ref && !globals.has(node.v.id)) globals.set(node.v.id, key.v);
     // What the VM leaves in its memory for whoever started it.
@@ -1524,6 +1571,7 @@ function cut(records, dispatch, about, most) {
   };
   shadowEyes.write = (cell, node, object, key) => {
     if (sinceEnd && !step) wasBusy();
+    if (changes && cell) saw(object, key, node.v, true);
     copied.write(object, key, node, bytecode?.name);
     if (first && cell) unproven.write(cell, node, object, key, !run && !isLater);
     if (first && cell) incoming.write(cell, node, object, !run && !isLater);
@@ -1619,6 +1667,7 @@ function cut(records, dispatch, about, most) {
   shadowEyes.isNew = ({ what, about }) => !!stretch && !away() && !(what === 'function' && (first || ran.has(about)));
   shadowEyes.call = (node, f) => {
     if (sinceEnd && !step) wasBusy();
+    if (changes) changedBy(node, f);
     copied.call(node, f);
     if (stretch && !f.outside) literals.made(node, f);
     if (step && !away()) movesHandlers(node);
