@@ -95,8 +95,9 @@ const byTool = (tool, name, strength) => () => {
   return {
     script,
     answer: (args) => original(...structuredClone(args)),
-    // The program takes its arguments from a global name and leaves the result in another.
-    world: (args) => ({ INPUT: args, OUTPUT: undefined }),
+    // The program takes its arguments from a global name and leaves the result in another. Some go through `window`,
+    // which platformFor() made for the recording.
+    world: (args) => ({ window: globalThis, INPUT: args, OUTPUT: undefined }),
     outcome: () => globalThis.OUTPUT,
     seen: about.inputs[0],
     second: about.inputs[1],

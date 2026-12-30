@@ -25,17 +25,21 @@ export class FromInput {
    * or make code of it.
    */
   sites = new Set();
+  /** The values that the outermost call was made with. */
+  passed = new WeakSet();
   /** `isProgram(object, node)` says whether the VM reads its program there, `node` is this read. */
   constructor(isProgram) {
     this.#isProgram = isProgram;
   }
   has(node) {
-    return this.#isIn(this.#sourceOf(node));
+    return this.isIn(this.sourceOf(node));
   }
-  #isIn(source) {
+  /** Whether what sourceOf() gave is something that came in. */
+  isIn(source) {
     return source instanceof Ref ? !this.#isProgram(source) : source;
   }
-  #sourceOf(node) {
+  /** `true`, false, or the object that it was read out of, which may turn out to be the program. */
+  sourceOf(node) {
     if (!node) return false;
     const known = this.#known.get(node);
     if (known !== undefined) return known;
@@ -49,30 +53,35 @@ export class FromInput {
   #find(node) {
     if (node.op !== 'cell') return isAnswer(node) || this.#ofAll(node.args);
     const [object, key] = node.args;
-    const byKey = this.#sourceOf(key);
+    const byKey = this.sourceOf(key);
     if (this.#isProgram(object.v, node)) return byKey;
-    if (this.#isIn(byKey)) return true;
-    const held = this.#cells.get(node.cell) ?? this.#sourceOf(object);
-    if (!this.#isIn(held)) return false;
+    if (this.isIn(byKey)) return true;
+    const held = this.#cells.get(node.cell) ?? this.sourceOf(object);
+    if (!this.isIn(held)) return false;
     const isList = object.v instanceof Ref && object.v.what !== 'scope';
     return isList && !(held instanceof Ref) ? object.v : held;
   }
   #ofAll(nodes) {
     let all = false;
     for (const node of nodes) {
-      const source = this.#sourceOf(node);
-      if (!this.#isIn(source)) continue;
+      const source = this.sourceOf(node);
+      if (!this.isIn(source)) continue;
       if (source === true || (all && all !== source)) return true;
       all = source;
     }
     return all;
   }
+  /** Two constants were calculated with, `f(7)` and in it `n * 2`: what comes out is no constant if one came in. */
+  folded(node, a, b) {
+    if (this.has(a) || this.has(b)) this.#known.set(node, true);
+    if (this.passed.has(a) || this.passed.has(b)) this.passed.add(node);
+  }
   put(frame, name, node) {
-    this.#registers.set(frame.id, name, this.#sourceOf(node));
+    this.#registers.set(frame.id, name, this.sourceOf(node));
   }
   /** The same for an entry of an object. `isOutside`: the VM did not run yet. */
   write(cell, node, { v: object }, isOutside) {
-    this.#cells.set(cell, this.#sourceOf(node));
+    this.#cells.set(cell, this.sourceOf(node));
     if (!isOutside || !(object instanceof Ref) || object.what === 'scope') return;
     if (!this.#within.has(object.id)) this.#within.set(object.id, new Map());
     this.#within.get(object.id).set(cell, node.v);
@@ -97,9 +106,10 @@ export class FromInput {
     const isGiven = isOutside && !isInside;
     passed.forEach((node, n) => {
       if (!node || !n) return;
-      this.#registers.set(frame.id, `a${n - 1}`, isGiven || this.#sourceOf(node));
+      this.#registers.set(frame.id, `a${n - 1}`, isGiven || this.sourceOf(node));
       if (!isGiven) return;
       this.#known.set(node, true);
+      this.passed.add(node);
       this.#pass(node.v);
     });
   }

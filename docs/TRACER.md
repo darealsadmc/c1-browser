@@ -382,6 +382,24 @@ A program calls its own functions in one of two ways.
 Limits: a number that a function object keeps from where it was made is not found. A list that a function finds empty is taken for a new one if it
 was never seen before the call. A function that never ran is not in the code.
 
+A function of the script itself that the program hands to a built-in one, `[v].map((x) => x + 1)`, is declared at the
+top of the code with its own text, `const fn198 = (x) => x + 1;`, if it uses nothing from outside
+(`src/named-functions.js`). Any other one is declared as a function that calls `stopped()` and says why. Code that does
+not parse is `open`, and the reading says so.
+
+### What belongs to one call
+
+An interpreter can keep the registers of all calls in one list, each call behind a base of its own, or have one stack, one list or one chain
+of frames for all of them. `src/call-frames.js` works out the functions of a program with addresses: a place is "where this call began + 3". What
+always has such an address becomes a variable of its function, with parameters and results, and a state that only the interpreter reads (the
+height of a stack, a counter for noise) is left out, because nothing of the program hangs on it.
+
+A list is only followed as long as nobody else can reach it (`src/frame-start.js`) and each place in it is known. One write to a place that an
+input names, one list handed to a function of the page, and the list stays in the code. What the interpreter had set up before its first
+instruction comes from `src/before-run.js`: only what its code says counts for every run. An address that came in with an object, such as the
+size of the first frame, is taken for granted and named, so such a program is `assumed` and not `checked`. A number of the input is never written
+down as a constant.
+
 ### Constants in the code of a handler
 
 A handler can look its constant up in a list that its code spells out: `r[a] = [true, false, null][c[p++]]`. V8 copies such a list from

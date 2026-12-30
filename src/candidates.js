@@ -15,6 +15,7 @@ import { findDispatch, lift } from './lift.js';
 import { LOOSE } from './is-vm.js';
 import { TooMuch } from './limit.js';
 import { tryOnRecorded } from './recorded-result.js';
+import { parse } from './scopes.js';
 import { Ref, stepsOf } from './shadow.js';
 import { LEAST, tryNewInputs } from './trial.js';
 import { writtenBy } from './trial-page.js';
@@ -28,6 +29,8 @@ const OTHER_ANSWER =
   'the script gave something else in the end, so this is only a part of what it did, or it did not use it';
 const NO_ANSWER = 'the script itself gave nothing back, so nothing tells whether this is all that it did';
 const SAME_EACH_TIME = 'it takes nothing from outside, gives the same each time';
+const NO_JAVASCRIPT = 'its code is no JavaScript, so nobody can run it: a part of it has no name that the code knows';
+const MOST_CODE = 2e6; // Characters that are read again to know that
 const ONLY_THAT = 'it was tried with no other input';
 export const RESTS = 'it takes for granted what was the same each time, and nothing proves that';
 export const MOST_NAMED = 20; // Things that are taken for granted
@@ -48,6 +51,17 @@ const isAnswer = (lifted) => {
   if (ends.some((r) => [r.gave, ...writtenBy(lifted, r).values()].some((v) => isSame(v, r.end)))) return true;
   return ends.some((r) => r.gave !== undefined) ? false : null;
 };
+
+// Whether the code of a program can be read at all. One that ran and gave a result was.
+function isReadable(code) {
+  if (code.length > MOST_CODE) return true;
+  try {
+    parse(code);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 // A reader of data goes through its list from one end to the other as well.
 function askStraight(one, { hasOperands, isOneByOne, programs }) {
@@ -92,7 +106,10 @@ export async function judge(records, dispatch, runScript, known = {}) {
   one.tried = await tryOnRecorded(made, lifted, lifted.runs[0], runScript);
   const { verdict: result, why } = one.tried;
   if (result === 'other' || result === 'nothing') one.against.push(why);
-  if (result === 'stopped') one.doubts.push(`its result could not be checked: ${why}`);
+  if (result === 'stopped') {
+    one.doubts.push(`its result could not be checked: ${why}`);
+    if (!isReadable(made.code)) one.doubts.push(NO_JAVASCRIPT);
+  }
   if (!signs.back) askStraight(one, signs);
   // One that went back in its list is a program, but it can be a small part of a page.
   const elsewhere = elsewhereText(work);
