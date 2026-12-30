@@ -16,7 +16,8 @@ export class BeforeRun {
   #made = new Set(); // Numbers of the objects that the code made
   #passed = new Map(); // Number of an object that an outermost call got -> the numbers of these calls
   #written = new Set(); // Places that something was put into
-  #literals = new Set(); // Numbers of the objects that stand in the code with all that is in them, `{ PC: 4 }`
+  // Numbers of the objects that stand in the code with all that is in them, `{ PC: 4 }`. What is missing in it is too.
+  #literals = new Set();
   #maps = new Set(); // Numbers of the maps that nobody used so far
   #frames; // Gives the functions that run now
   // Number of a call -> place in the code -> what decided about a way there: something that came in, or an object. That
@@ -77,10 +78,11 @@ export class BeforeRun {
   }
   /** A new list is empty, and what a function of the browser gets can hold anything afterwards. */
   call(node) {
-    const { name, kind, v, length, receiver, args = [] } = node;
+    const { name, kind, v, length, receiver, isLiteral, args = [] } = node;
     const isNew = /^(fresh|new)$/.test(name) && v instanceof Ref;
     if (isNew) this.#made.add(v.id);
-    if (isNew && (kind === 'filled object' || (kind === 'array' && length))) this.#literals.add(String(v.id));
+    if (isNew && (isLiteral || kind === 'filled object' || (kind === 'array' && length)))
+      this.#literals.add(String(v.id));
     if (isNew && v.what === 'Array') {
       this.#set(this.#own, `${v.id}.length`, !this.#incoming.has(node));
       this.#set(this.#fixed, `${v.id}.length`, kind === 'array' && !length);

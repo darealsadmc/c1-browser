@@ -1401,7 +1401,11 @@ export class Shadow {
       wait((v) => {
         const length = kind === 'array' ? this.#lengths.get(v?.id) : undefined;
         const own = name.includes('Empty') ? null : this.#literalsOf(f.code, offset, length);
-        const node = this.#made(f, { name: 'fresh', kind: own && !length ? 'object' : kind, args: [] }, v);
+        const node = this.#made(
+          f,
+          { name: 'fresh', kind: own && !length ? 'object' : kind, isLiteral: !!own, args: [] },
+          v,
+        );
         const put = (after) => {
           for (const [key, value, by] of own) if (by === after) this.#store(node, constant(key), constant(value));
         };
