@@ -2,6 +2,7 @@
 // that VM. The page runs it in a worker of its own, because lifting takes 0.2 ms a step.
 import { elsewhereText, signsOf, unexplainedText } from './against.js';
 import { grantedRows } from './granted.js';
+import { blocksOf } from './vm-blocks.js';
 import { Buffer } from './platform.js';
 import { RecordingReader } from './recording.js';
 import { Threads } from './step-threads.js';
@@ -126,6 +127,27 @@ export class VmDesk {
       missing: missing.length,
     };
   }
+  // The blocks of the same rows, see src/vm-blocks.js.
+  graph({ run }) {
+    const top = this.#topOf(run);
+    const { states } = this.#view;
+    const followed = new Map(); // `from to` -> { from, to, n }
+    let entry;
+    for (let n = 0; n < states.length; n++) {
+      const { pc, run: at } = states.step(n);
+      if (this.#topOf(at + 1) !== top) continue;
+      entry ??= pc;
+      const after = states.next(n);
+      if (after < 0) continue;
+      const to = states.step(after).pc;
+      const key = `${pc} ${to}`;
+      if (!followed.has(key)) followed.set(key, { from: pc, to, n: 0 });
+      followed.get(key).n++;
+    }
+    const rows = listingRows(this.#vm, top);
+    const first = rows.find((r) => r.pc === entry)?.id;
+    return { run: top, ...blocksOf(rows, first, [...followed.values()]) };
+  }
   // What each opcode does, and what its steps read and wrote where nothing explains it. Those come first, then the ones
   // that are only partly read.
   opcodes({ run }) {
@@ -140,7 +162,9 @@ export class VmDesk {
     const { from, changes } = this.#view.changes(n, against);
     let after = states.next(n);
     while (after >= 0 && states.step(after).pc !== now.address) after = states.next(after);
-    return { ...now, top: this.#topOf(now.run), against: from, changes, before: states.lastHere(n), after };
+    const next = states.next(n);
+    const to = next < 0 ? null : states.step(next).pc; // Where this step went
+    return { ...now, top: this.#topOf(now.run), against: from, changes, before: states.lastHere(n), after, to };
   }
   // The address over the steps, for a picture that is `wide` columns broad: the lowest and the highest of each column,
   // as the place of that address among all that ran.

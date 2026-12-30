@@ -108,6 +108,12 @@ function wayOf({ when, calls, does, go, ran }) {
   return parts.filter(Boolean).join(' ');
 }
 
+// Without the conditions if every way that ran does the same, as with a check of the interpreter that never failed.
+function shortOf(ways) {
+  const own = ways.filter((w) => w.ran).map((w) => wayOf({ ...w, when: '' }));
+  return ways.every((w) => w.ran) && new Set(own).size === 1 ? own[0] : ways.map(wayOf).join(' | ');
+}
+
 // The number that picked the handler is no operand for a person.
 const isOpcode = (key) => ['["op",0]', '["opcode"]'].includes(key);
 // What the operands of an opcode are for: Map letter -> 'cell' for the place in a list, 'address' for where it goes on.
@@ -131,11 +137,14 @@ function givenText(v, place, { does, own }) {
   return name ? `${name}${v}` : `[${valueText(v)}]`;
 }
 
-// The rows of one run: [{ id, pc, opcode, operands, given, does, count, explained, open, isRead }]. Runs count from 1.
+// The rows of one run: [{ id, pc, opcode, operands, given, does, short, count, explained, open, isRead, next }].
+// Runs count from 1.
 //   id        the address, with its version if the code there changed
 //   operands  by the letters that opcodeRows() uses, given: the same as what they stand for
+//   short     the same as `does` without the conditions, if all ways do the same
 //   open      what was not worked out, see src/open-parts.js
 //   isRead    it is explained and has nothing open
+//   next      where it goes on: [{ to, when, ran, call }], to: the id of a row, call: a function it calls before
 export function listingRows(vm, run, other) {
   const table = opcodeTable(vm.explained);
   const letters = new Map(table.map((o) => [o.opcode, o.letters]));
@@ -156,10 +165,14 @@ export function listingRows(vm, run, other) {
         .filter(([key, v]) => !isOpcode(key) && valueText(v) !== '?')
         .map(([key, v]) => givenText(v, places.get(opcode)?.get(names.get(key)), { does, own })),
       does,
+      short: explained ? shortOf(ways) : does,
       count,
       explained: !!explained,
       open,
       isRead: !!explained && !open.length,
+      next: explained
+        ? ways.filter((w) => w.next.to !== undefined).map((w) => ({ ...w.next, when: w.when, ran: !!w.ran }))
+        : goes.map((to) => ({ to: String(to), when: '', ran: true })),
     };
   });
 }

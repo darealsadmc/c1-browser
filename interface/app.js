@@ -21,6 +21,7 @@ import { fileNavigator, filesOf } from './file-tree.js';
 import { FollowAgent } from './follow-agent.js';
 import { keptList } from './recordings.js';
 import { searchView } from './search-view.js';
+import { hangFlow } from './flow-graph.js';
 import { hangGraph } from './graph.js';
 import { bytes, clock, codeName, count, el, host, plural, say, setGiven, since } from './format.js';
 import { ROW, tsv } from './grid.js';
@@ -1042,6 +1043,7 @@ function drawView() {
     const box = view.querySelector('.course');
     if (box && course.node.parentNode !== box) box.append(course.node);
     course.draw();
+    hangFlow(app, tracer, view.querySelector('.flow-box'));
     followStep();
     return;
   }

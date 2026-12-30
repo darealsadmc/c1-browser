@@ -7,7 +7,7 @@ const FIRST = { part: 'steps', n: 0, thread: 1, dispatcher: 1, choices: {}, agai
 const OF_PLACE = ['part', 'thread', 'dispatcher', 'n', 'role', 'opcode'];
 /** In place of a role: the values of all of them. */
 export const EVERY_SLOT = '*';
-const ANSWERS = ['program', 'moment', 'course', 'cells', 'opcodes', 'sent'];
+const ANSWERS = ['program', 'moment', 'course', 'cells', 'opcodes', 'sent', 'graph'];
 
 /** The words over an error. Without a list of threads nobody got so far as to look for a program. */
 export const faultTitle = (threads) => (threads ? 'No program found' : 'The steps cannot be read');
@@ -165,6 +165,7 @@ export class Tracer {
     const chosen = role || this.meta.roles.find((r) => r.role === 'registers' || r.role === 'stack')?.slot;
     if (part === 'values' && chosen)
       this.cells.want({ ask: 'cells', slot: chosen, run: this.moment.data?.run ?? 1, wide: 160, from, to });
+    if (part === 'graph') this.graph.want({ ask: 'graph', run: this.moment.data?.top ?? 1 });
     if (part === 'opcodes') this.opcodes.want({ ask: 'opcodes', run: this.moment.data?.top ?? 1 });
     if (part === 'sent') this.sent.want({ ask: 'sent' });
   }

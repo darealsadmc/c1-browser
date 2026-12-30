@@ -1079,7 +1079,8 @@ function listing(instructions, found, names) {
           : w.end.stop;
       const effects = w.effects.flatMap((s) => [s.f, s.to, s.push, s.flag]);
       const all = [...w.conditions.map(([f]) => f), ...effects, ...w.calls, w.end.returns].filter(Array.isArray);
-      return { when, does, go, ran: w.seen, calls: w.calls.map((f) => show(f)), open: openParts(all, names) };
+      const next = { to: w.end.go, call: w.end.call };
+      return { when, does, go, next, ran: w.seen, calls: w.calls.map((f) => show(f)), open: openParts(all, names) };
     });
     rows.push({
       id: b.id,
