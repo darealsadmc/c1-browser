@@ -214,6 +214,38 @@ What an instruction writes, what it calls and where it goes next was never diffe
 other 155 need a value beside the formulas. In one recording (eval_crc32) none of 1,285 instructions is like another one; why was not looked at.
 One recording (confuser-vm-strong/gcd) needs more memory for this than there was.
 
+### The same walk as WASM, and what handing it over costs
+
+The prototype with a small crate around it for wasm32-unknown-unknown (235 KB, not in the repository), in Node, five runs each, other
+work beside it. "With records" gives JavaScript for each instruction of the VM a record of 64 bytes (which of the different ones, step,
+place, depth, four values) and each different formula once. In milliseconds:
+
+| | Steps | Instructions, different ones | `Shadow` alone | Native | WASM | Native with records | WASM with records |
+|---|---|---|---|---|---|---|---|
+| krak-plain/fnv | 0.43 million | 211, 48 | 390 to 414 | 44 to 54 | 55 to 111 | 60 to 75 | 88 to 116 |
+| a VM over a long text | 3.58 million | 59,985, 29 | 662 to 717 | 157 to 189 | 202 to 306 | 155 to 209 | 225 to 258 |
+| confuser-vm-light/weigh | 0.21 million | 552, 26 | 167 to 182 | 12 to 16 | 18 to 22 | 14 to 16 | 21 to 30 |
+| virtualizer+confuser/gcd | 1.93 million | 38, 32 | 797 to 910 | 118 to 150 | 157 to 195 | 180 to 195 | 241 to 265 |
+
+So WASM takes 1.2 to 1.8 times as long as native. `Shadow` was measured an hour earlier. What makes records dear is not the handing
+over but the formulas of the few instructions that hold a whole start of a program: 371,194 numbers for krak, 1.3 million for gcd.
+
+The handing over alone, with a block of records again and again, in millions of records a second (three runs, all four programs):
+
+| | Only read | Made into objects with JavaScript values |
+|---|---|---|
+| JavaScript reads the memory of the module, 4,096 records at once | 85 to 143 | 24 to 39 |
+| The module calls JavaScript for each record, ten numbers | 24 to 38 | 18 to 28 |
+| JavaScript calls the module for each field, eight a record | 10 to 28 | |
+
+One small call takes 16 to 18 ns. The 59,985 records of the long text are 2 to 3 ms of work either way, and the 2.1 to 2.8 calls of today
+for each step would be 0.12 to 0.18 s of its walk. Shared memory is the better way: a call for each record would do as well, a call for each
+step would not. Texts that were put together go over as two numbers, and JavaScript joins them again.
+
+For the whole lift this is worked out, not measured: with the shares of the profile, everything that is asked at each step asked once for
+each different instruction, and the rest as it is, the long text would take a third to a quarter of the 10 s of today and krak a bit less
+than half of the 1.7 s. A complete `Shadow` does more than the prototype and will be slower than it.
+
 ## What a lift by ways would save
 
 `src/lift-by-ways.js` against the lift of today, both with the search for decoders, in seconds of computing, three runs each in a process
