@@ -24,15 +24,18 @@ export class WrittenOperands {
       if (!runs.has(run)) continue;
       const own = `${lifted.runs[run].program}.`;
       const addressOf = (place) => (place?.startsWith(own) ? Number(place.slice(own.length)) : NaN);
-      for (const { reads, effects } of stretches) {
+      // What an instruction reads where it writes is no operand: `C[i] ^= key` decrypts the program, once.
+      const writes = new Set();
+      for (const { effects } of stretches)
+        for (const { place } of effects) if (Number.isInteger(addressOf(place))) writes.add(place);
+      for (const place of writes) written.add(addressOf(place));
+      for (const { reads } of stretches)
         for (const [place, v] of reads) {
           const address = addressOf(place);
-          if (!Number.isInteger(address)) continue;
+          if (!Number.isInteger(address) || writes.has(place)) continue;
           if (!read.has(address)) read.set(address, new Set());
           read.get(address).add(v);
         }
-        for (const { place } of effects) if (Number.isInteger(addressOf(place))) written.add(addressOf(place));
-      }
     }
     for (const address of written) if (read.get(address)?.size > 1) this.#changing.add(address);
   }

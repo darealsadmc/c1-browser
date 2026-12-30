@@ -11,7 +11,7 @@ import { skip } from './hook.js';
 // r1 = 7; r2 = 3; do { <8 writes C[11]>; r3 = <C[11]>; r1 = r1 * 31 + r3; r2-- } while (r2); return r1 ^ r0
 const PROGRAM = [1, 1, 7, 1, 2, 3, 8, 0, 0, 1, 3, 0, 4, 1, 3, 5, 2, 1, 6, 2, 6, 9, 0, 0];
 const FETCH = {
-  'read at once': ['const o = C[p++], a = C[p++], b = C[p++];', 'a', 'b'],
+  'read at once': ['const q = p, o = C[p++], a = C[p++], b = C[p++];', 'a', 'b'],
   'read by the handlers': ['const o = C[p], q = p; p += 3;', 'C[q + 1]', 'C[q + 2]'],
 };
 const script = ([fetch, a, b], write, program = PROGRAM) => `(function (x) {
@@ -55,6 +55,7 @@ const WRITES = {
   'what it held and one more': ['C[11] = C[11] + 1', true],
   'something of the input': ['C[11] = (r[0] & 1) + r[2]', false],
   'a register that changes': ['C[11] = r[1] & 255', true],
+  'an operand of the one that writes, behind the position': ['C[q + 5] = r[2] * (C[q + 1] + 6)', true],
 };
 for (const [how, fetch] of Object.entries(FETCH))
   for (const [name, [write, isAlways]] of Object.entries(WRITES))
