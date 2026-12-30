@@ -719,6 +719,8 @@ export class Shadow {
       pending: null,
       id: this.position, // Of its call in the trace: the same for every walk that comes by here
       given: this.#allGiven(values, passed),
+      passed,
+      formals: values.length, // `this` and the parameters that have a name
       itself: this.#calledBy(caller, code),
       newest: this.#newest,
       since: caller?.since ?? 0,
@@ -951,6 +953,12 @@ export class Shadow {
   // Reads a place. `v` is what V8 got there.
   #load(object, key, v) {
     if (key.op === 'const' && primitive(v) && (this.lists.has(object.v?.id) || this.#isOwn(object, key))) return constant(v); // prettier-ignore
+    if (this.#firm.has(object.v?.id)) {
+      if (primitive(v)) return constant(v);
+      if (key.v === 'raw' && v instanceof Ref) this.#firm.add(v.id);
+    }
+    const variable = this.#aliases.get(object.v?.id)?.get(key.v);
+    if (variable && isSame(this.heldAt(variable[0].v.id, variable[1].v)?.v, v)) return this.#load(...variable, v);
     this.#eyes.touch?.(object, key);
     const match = this.#matches.get(object.v?.id);
     const piece = match && !this.#isOld(match) && match.pieces.get(key.v);
@@ -1010,6 +1018,8 @@ export class Shadow {
     return v instanceof Ref ? `${v.id}.${key.v}` : null;
   }
   #store(object, key, node) {
+    const variable = this.#aliases.get(object.v?.id)?.get(key.v);
+    if (variable) return this.#store(...variable, node);
     this.#eyes.touch?.(object, key);
     const { v: target } = object;
     this.#matches.get(target?.id)?.pieces.delete(key.v);
@@ -1093,6 +1103,7 @@ export class Shadow {
       this.#byName?.wrote(context, does.isCurrent ? o[0] : o[1], acc.v);
       const [object, key] = [this.#scope(f, i, context), constant(does.isCurrent ? o[0] : o[1])];
       this.#store(object, key, acc);
+      if (does.isCurrent) f.stored = object; // Where a function keeps its variables, see #arguments()
       if (this.#privates.has(acc)) this.#privates.set(this.#place(object, key), this.#privates.get(acc));
       return;
     }
@@ -1271,6 +1282,7 @@ export class Shadow {
             serial: ++this.#serial,
           };
           if (cell) this.#cells.delete(cell);
+          this.#aliases.get(args[0].v?.id)?.delete(this.#keyOf(acc).v);
           this.#eyes.call?.(node, f);
           return node;
         });
@@ -1379,6 +1391,9 @@ export class Shadow {
     wait((v) => {
       // Which function that is follows from the code. Any other object is a new one each time, made of who knows what.
       if (v === undefined || (v instanceof Ref && (!this.#isForCode || name === 'CreateClosure'))) return constant(v);
+      if (name === 'GetTemplateObject') this.#firm.add(v.id);
+      if (name === 'CreateRestParameter') return this.#rest(f, v) ?? this.#madeOf(v, name);
+      if (/^Create(Unm|M)appedArguments$/.test(name)) return this.#arguments(f, i, v);
       const node = this.#madeOf(v, name);
       if (field && v === OTHER) this.#privates.set(node, constant(field));
       return node;
@@ -1482,16 +1497,46 @@ export class Shadow {
     if (name === 'InvokeIntrinsic') return this.#copies(f, INTRINSICS[o[0]], given());
     if (name !== 'CreateArrayFromIterable') return false;
     const from = f.acc;
-    f.pending = (v) => {
-      const node = this.#made(f, { name: 'fresh', kind: 'list', args: [spread(from)] }, v);
-      if (!isFirm(from)) this.#worked.add(v.id);
-      // What lies in it is known as a value. Whoever reads it, or is called with it, takes it out of the new list.
-      this.entriesOf(from).forEach(
-        (held, n) => held && this.#cells.set(`${v.id}.${n}`, { v: held.v, epoch: -1, at: this.steps }),
-      );
-      return node;
-    };
+    f.pending = (v) => this.#listOf(f, v, [spread(from)], this.entriesOf(from));
     return true;
+  }
+  // A new list `[...args]`. What lies in it is known as a value: whoever reads it, or is called with it, takes it out
+  // of the new list.
+  #listOf(f, v, args, entries) {
+    const node = this.#made(f, { name: 'fresh', kind: args.length ? 'list' : 'array', args }, v);
+    if (args.some((one) => one.op === 'spread' && !isFirm(one))) this.#worked.add(v.id);
+    entries.forEach((held, n) => held && this.#cells.set(`${v.id}.${n}`, { v: held.v, epoch: -1, at: this.steps }));
+    return node;
+  }
+  // `(a, ...rest) => rest` is a list of what the caller passed. Null if nobody saw all of that.
+  #rest(f, v) {
+    const { formals, passed } = f;
+    const { list, at } = passed;
+    if (list && at < formals) return null; // The parameters took a part of the list
+    const nodes = passed.slice(formals);
+    if (Array.from(nodes).includes(undefined) && !list) return null;
+    if (nodes.length !== this.lengthOf(v)) return null;
+    return this.#listOf(f, v, list ? [...passed.slice(formals, at), spread(list)] : nodes, nodes);
+  }
+  // The object itself has no name in the code. What it holds is what the caller passed.
+  #arguments(f, { name, offset }, v) {
+    const { given, formals, passed } = f;
+    const pieces = new Map();
+    for (let n = 1; n < given.length; n++) {
+      const node = n < formals ? this.#get(f, `a${n - 1}`) : passed[n];
+      if (node && isSame(node.v, given[n])) pieces.set(n - 1, node);
+    }
+    if (passed.list) {
+      this.#worked.add(v.id);
+      const length = this.#load(passed.list, LENGTH, this.lengthOf(passed.list.v));
+      pieces.set('length', plus(length, passed.at - 1));
+    }
+    this.#matches.set(v.id, { pieces, named: new Map(), epoch: this.#epoch });
+    if (name === 'CreateMappedArguments' && f.stored) {
+      const slots = slotsOf(f.code[LIST], offset).filter(([n]) => n + 1 < given.length);
+      this.#aliases.set(v.id, new Map(slots.map(([n, slot]) => [n, [f.stored, constant(slot)]])));
+    }
+    return this.#madeOf(v, name);
   }
   #makes(f, kind, args) {
     f.pending = (v) => {
@@ -1546,6 +1591,8 @@ export class Shadow {
   #variable({ context, slot }) {
     return [constant(this.#context(context)), constant(slot)];
   }
+  #firm = new Set(); // Numbers of the lists that a tag of a template gets: one for each place in the code, and frozen
+  #aliases = new Map(); // `arguments` of a sloppy function -> { its key -> the variable of that parameter }
   #matches = new Map(); // List that exec() gave -> { pieces, epoch }: the letters of the text that lie in it
   #patterns = new Map(); // Regular expression that goes on at its lastIndex -> { source, flags }
   #contexts = new Map();
@@ -1874,6 +1921,14 @@ export const isFixed = (node) => {
   if (node.op === 'cell') return node.args[0].v?.what === 'Array' && isFixed(node.args[1]) && primitive(node.v);
   return node.op !== 'given' && node.op !== 'reg' && node.op !== 'call' && node.args.length > 0 && node.args.every(isFixed); // prettier-ignore
 };
+// The variables that a function copies its parameters into before it makes `arguments`: [[number, slot]].
+const slotsOf = (list, end) =>
+  list.slice(0, end).flatMap((i) => {
+    const next = list[i.next];
+    const [, number] = (i.name === 'Ldar' && /^a(\d+)$/.exec(i.operands[0])) || [];
+    const isCopy = number !== undefined && next?.offset < end && /^StaCurrentContextSlot/.test(next.name);
+    return isCopy ? [[Number(number), next.operands[0]]] : [];
+  });
 // The same the next time, also what lies in it.
 const isFirm = (node) => isFixed(node) && (!(node?.v instanceof Ref) || isCode(node.v));
 export const TYPES = ['number', 'string', 'symbol', 'boolean', 'bigint', 'undefined', 'function', 'object']; // V8's TestTypeOfFlags

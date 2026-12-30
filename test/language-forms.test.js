@@ -50,12 +50,29 @@ exact('regular expressions', [
   ['x.split(/\\d/)', ...TEXTS],
   ['[x.search(/[1-9]/), y]', ...TEXTS],
 ]);
+exact('what a function was called with', [
+  ['((...all) => all.length * x)(x, y)', [7, 1], [8, 2], [9, 3], [10, 4]],
+  ['((a, ...all) => [all, a])(x, y, 1)', ...LISTS],
+  ['((a, ...all) => [all, a])(y, ...x)', ...LISTS],
+  ['((...all) => { all.push(y); return all; })(...x)', ...LISTS],
+  ['(function (a) { "use strict"; a = 5; return [arguments[0], arguments[1], a]; })(x, y)', ...LISTS],
+  ['(function (a) { a = y; return [arguments[0], arguments[1], a]; })(x, y)', ...LISTS],
+  ['(function (a, b) { arguments[1] = x; return [a, b, arguments.length]; })(y, 1)', ...LISTS],
+  ['(function () { return [arguments[0], arguments.length]; })(y, ...x)', ...LISTS],
+]);
+exact('a template with a tag', [
+  ['((parts, one) => parts[0] + one + parts.raw[1])`<${y}\\n`', ...LISTS],
+  ['((parts, ...all) => parts.length + all.length + y)`${x}-${y}`', ...LISTS],
+]);
 
 // A thing without a name, such as `Array:3`, never gets into the code. What is not understood is unexplained.
 const OPEN = [
   ['[y, ...x, 1]', ...LISTS],
   ['(() => { const c = [...x]; c.push(...x, 1); return [c.length, y]; })()', ...LISTS],
-  ['((...all) => [all, y])(x, 1)', ...LISTS],
+  ['(function () { return [arguments, y].length; })(x, 1)', ...LISTS],
+  ['((parts) => [parts, y])`a`', ...LISTS],
+  ['(function () { return [arguments[1], arguments.length]; })(y, ...x)', ...LISTS],
+  ['(function (a) { delete arguments[0]; arguments[0] = y; return [a, arguments[0]]; })(x)', ...LISTS],
   ['(function () { return [Object.keys(arguments), y]; })(x, 1)', ...LISTS],
   ['[Object.keys(new (class { a = x; })()), y]', ...LISTS],
   ['(() => { try { null.a; } catch (e) { return [e, y].length; } })()', ...LISTS],
