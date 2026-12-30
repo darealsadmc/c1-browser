@@ -1637,7 +1637,7 @@ export class Shadow {
     return held && { v: held.node ? held.node.v : held.v };
   }
   // A new function with the values of the variables that it uses from outside, see src/made-functions.js, or null.
-  #withVariables(f, v) {
+  #withVariables(f, v, isLate = false) {
     const takes = this.#eyes.takesOf?.(v);
     if (!takes?.length) return null;
     const places = takes.map(({ scope, slot }) => {
@@ -1649,8 +1649,11 @@ export class Shadow {
       if (caught) return caught.epoch === this.#epoch ? caught.node : undefined;
       return places[n] && this.#heldAt(...places[n]);
     });
-    if (!held.every((node) => node && node.v !== OTHER && (!isCode(node.v) || this.#eyes.isWritten(node.v))))
-      return null;
+    if (!held.every((node) => node && node.v !== OTHER && (!isCode(node.v) || this.#eyes.isWritten(node.v)))) {
+      // `function f() {}` is made at the beginning of a block, before the variables behind it have a value.
+      const isEarly = !isLate && takes.every((one, n) => one.isFixed && !(held[n] && isCode(held[n].v)));
+      return isEarly ? { ...constant(v), isEarly } : null;
+    }
     const valueOf = (node, n) => {
       if (node.op) return node; // What was caught
       return takes[n].isFixed && isCode(node.v) ? constant(node.v) : this.#load(...places[n], node.v);
@@ -1660,6 +1663,12 @@ export class Shadow {
     const changes = takes.flatMap(({ name, isWritten }, n) => (isWritten ? [{ name, place: places[n] }] : []));
     if (!changes.length) return this.#made(f, { name: 'fresh', kind: 'closure', args: [constant(v), ...values] }, v);
     return { ...this.#given(v, 'a function that changes variables'), changes, values };
+  }
+  // A function that was made before its variables had values has them when it is called or handed on.
+  #late(f, node) {
+    for (let from = node; from; from = from.op === 'cell' ? from.from : null)
+      if (from.isEarly) return (from.late ??= this.#withVariables(f, node.v, true)) ?? node;
+    return node;
   }
   // A function of the language gets functions that change variables of the one that calls it. These lie in an object as
   // long as the call goes on: gives the arguments with it, and what is to be done when the call is over.
@@ -1700,7 +1709,8 @@ export class Shadow {
     this.#call(f, this.#get(f, target), receiver, args, isSpread);
   }
   // `ofList`: the last argument is a list, and its entries are what is passed.
-  #call(f, callee, receiver, passed, ofList) {
+  #call(f, called, receiver, given, ofList) {
+    const [callee, ...passed] = [called, ...given].map((node) => this.#late(f, node));
     const isSpread = ofList && this.#isForCode;
     // A function that was looked up by a name from somewhere is not known by what it was this time.
     const isLookedUp = (node) => (node.op === 'cell' && node.args[1].op !== 'const') || !!this.#eyes.isChosen?.(node);
@@ -1711,7 +1721,7 @@ export class Shadow {
     f.call = { callee, receiver, args, name, ...(ofList && { isSpread: true }) };
     if (native) this.#makesCode(callee, receiver, args);
     const newest = this.#newest;
-    const called = (v) => {
+    const nodeOf = (v) => {
       if (native) this.#workedOut(v, [receiver, ...args], newest);
       const passes = /^(apply|call)$/.test(name); // It is as pure as the function it runs
       const pure =
@@ -1735,13 +1745,13 @@ export class Shadow {
       isOver?.();
       return node;
     };
-    f.failed = () => called(OTHER);
+    f.failed = () => nodeOf(OTHER);
     f.pending = (v) => {
       if (f.returned && isSame(f.returned.v, v)) return f.returned;
       if (isSpread) {
         // How many arguments these are is another number the next time, so that none is followed by itself.
         if (native && this.#patterns.size) this.#loseIndex([receiver, ...args, ...this.entriesOf(args.at(-1))]);
-        return called(v);
+        return nodeOf(v);
       }
       const list =
         !lookedUp && receiver.v instanceof Ref && this.#lengths.has(receiver.v.id) ? receiver.v.id : undefined;
@@ -1770,7 +1780,7 @@ export class Shadow {
         const read = this.#ofText(f, method, text, given, v);
         if (read) return read;
       }
-      return called(v);
+      return nodeOf(v);
     };
   }
   // A number that a DataView reads out of a buffer, put together from its bytes. Only for a program: what the VM works

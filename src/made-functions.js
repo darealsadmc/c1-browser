@@ -140,6 +140,11 @@ function isOfInterpreter({ v, ...node }, known) {
   return at?.op !== 'call';
 }
 
+// What such a function does is spread over several calls, or done by the language without a bytecode for each step. A
+// call of it stays a call, whoever makes it.
+const isWhole = (node) =>
+  [...walk(node)].some((x) => /^(ForIn|Class)/.test(x.type) || (isFunction(x) && (x.generator || x.async)));
+
 export class MadeFunctions {
   #scripts;
   #codes;
@@ -192,7 +197,7 @@ export class MadeFunctions {
   #read(code) {
     const script = code.start > 0 ? this.#scriptOf(code) : null;
     const node = script?.at(code);
-    if (!node || !/Expression$/.test(node.type)) return null;
+    if (!node || !/(Expression|^FunctionDeclaration)$/.test(node.type)) return null;
     const { of, parents } = script.about;
     // `this` of an arrow function is the one around it.
     const isOwn = (x) => {
@@ -217,7 +222,7 @@ export class MadeFunctions {
     const isArgument = /^(Optional)?CallExpression$/.test(parent.type) && parent.callee !== node;
     const isAtOnce = isArgument && !node.async && !node.generator && callsAtOnce(parent.callee.property?.name);
     const takes = this.#placesOf(script, code, node, uses, isAtOnce);
-    return takes && { text: this.#textOf(script, node, takes, uses), takes, isAtOnce };
+    return takes && { text: this.#textOf(script, node, takes, uses), takes, isAtOnce, isWhole: isWhole(node) };
   }
   #placesOf(script, code, node, uses, isAtOnce) {
     const outside = script.outside(node);
@@ -286,6 +291,14 @@ export class MadeFunctions {
 
   // ---- What the first walk sees
 
+  /** Whether calls of the function with these bytecodes stay calls. */
+  staysWhole({ number }) {
+    return this.asked.has(number) && this.#known.get(number).isWhole;
+  }
+  callsStay(v) {
+    const code = this.codeOf(v);
+    return !!code && this.staysWhole(code);
+  }
   /** A handler makes a function. `scopes`: numbers of the scopes that the function `frame` found so far. */
   makes(v, frame) {
     const { id } = v;

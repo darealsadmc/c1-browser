@@ -1031,6 +1031,7 @@ function cut(records, dispatch, about, most) {
       const isGlobal = callee.op === 'cell' && callee.args[0].v.about === 'global';
       return ['new', isGlobal ? ['global', callee.args[1].v] : of(callee), ...args.map(of)];
     }
+    if (callee.kind === 'closure' || functions.callsStay(callee.v)) return ['invoke', of(callee), ...args.map(of)];
     const byName = (callee.op !== 'cell' || isNamed(callee)) && !isChosen(callee);
     const known = byName && typeof callee.args?.[1]?.v === 'string' ? callee.args[1].v : node.name;
     const f = byName ? ['call', known, ...args.map(of)] : ['invoke', of(callee), ...args.map(of)];
@@ -1456,7 +1457,8 @@ function cut(records, dispatch, about, most) {
   }
   shadowEyes.outside = ({ callee, receiver, args, name }, code, site) => {
     if (!step) return false;
-    if (!first && callee?.v?.what === 'native' && callsAtOnce(name) && functions.asked.has(code.number)) {
+    const isGiven = callee?.v?.what === 'native' && callsAtOnce(name) && functions.asked.has(code.number);
+    if (!first && (isGiven || functions.staysWhole(code))) {
       leaving = null;
       return true;
     }
@@ -1832,7 +1834,7 @@ function cut(records, dispatch, about, most) {
   };
   // What a function of a handler reads by itself was there before the instruction, unless that wrote it.
   const sees = ({ op, cell, from, v }, object, key) => {
-    if (op !== 'cell' || !cell || from || v === OTHER || !isMemory(object, key) || isWritten(cell)) return;
+    if (op !== 'cell' || !cell || from || v === OTHER || !isKept(object, key) || isWritten(cell)) return;
     if (!stretch.reads.has(cell)) stretch.reads.set(cell, v);
   };
   const isWritten = (cell) => stretch.writes.has(cell) || stretch.aside.some(([place]) => place === cell);

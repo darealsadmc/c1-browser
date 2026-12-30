@@ -1,6 +1,6 @@
 // What a run of a VM left behind in the recording, and whether its decompiled program leaves the same when it runs with
 // the recorded input. Formulas can fit every step of a loop that is no program at all, so this asks for the result.
-import { NEEDS, peeled } from './peel.js';
+import { NAMES_OF, NEEDS, peeled } from './peel.js';
 import { Ref } from './shadow.js';
 import { isNoRoom } from './run-script.js';
 import { isStandard } from './standard.js';
@@ -296,6 +296,8 @@ async function missingEntry(made, lifted, runScript) {
 const inOneLine = (text) =>
   `JSON.stringify(${text}).replace(/[^ -~]/g, (c) => '\\\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'))`;
 
+const NO_ENTRY = 'it reads an entry of a list that is not in the recording';
+const NO_NAMES = 'it asks which names an object has, and that is not in the recording';
 const NOT_THERE = 'it needs something that is not in the recording';
 const cutText = ({ length, known }) =>
   `it reads a text of ${length} characters: the recording holds the first ${known}, and the script does not show the rest`;
@@ -337,7 +339,7 @@ ${inOneLine(`(() => {
   const unseen = text.startsWith('stopped') ? null : await missingEntry(made, lifted, runScript);
   if (unseen)
     return {
-      ...stopped('it reads an entry of a list that is not in the recording', `${unseen}, and then ${said}`),
+      ...stopped(unseen.startsWith(NAMES_OF) ? NO_NAMES : NO_ENTRY, `${unseen}, and then ${said}`),
       isMissing: true,
     };
   if (said.startsWith(TURNS))
