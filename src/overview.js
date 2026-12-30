@@ -167,7 +167,8 @@ export const line = (x, rest) =>
     { ...rest, what: said(x), who: place(x.who) },
     { ...rest, ...(({ ms, ...a }) => ({ ...a, ...(ms !== undefined && { length: ms }) }))(about(x)), who: by(x.who) },
   );
-// Only sentences on this list are ours. The name of a function or an event in one is taken out, and any other sentence is the page's.
+// Only sentences on this list are ours. The name of a function or an event in one is taken out, and any other sentence
+// is the page's.
 const API = String.raw`(?:new )?[A-Z]\w*(?:\.[\w$]+)*(?: constructor)?`,
   OUR_STEPS = new RegExp(
     `^(?:called from|${FOLDED}|${REPEATED}|sent by|a timer went off|a message arrived|the browser was idle|the HTML asked for it|the page was being read|the screen was about to redraw|the server redirected here|the script ran for the first time|the (?:page|worker) sent a message|set a (?:[\\d.]+ ms )?timer|a script sent a message with ${API}|a script used (?:document\\.cookie|CookieStore\\.\\w+)|a script (?:read|set|called|made|created|kept reading) ${API}|${API} was (?:answered|refused); a script had asked)$`,
@@ -206,7 +207,8 @@ const session = (store, id) => {
   if (!config.live) throw new Error(`Instance ${id} is not a live session; use show`);
   return { i, pages: config.pages, started: Date.parse(i.started) };
 };
-// What an overview needs of a session. opened-answers.js makes the same from a recording that is not saved, such as the open browser.
+// What an overview needs of a session. opened-answers.js makes the same from a recording that is not saved, such as the
+// open browser.
 const saved = (store, id) => {
   const { i, pages, started } = session(store, id);
   const made = store.all('SELECT kind, count(*) n FROM scripts WHERE instance=? GROUP BY kind', id);
@@ -231,19 +233,17 @@ export function scripts(store, { id, kind, after = 0, limit = 50 }) {
     list = all.filter((s) => s.id > after);
   return {
     total: all.length,
-    scripts: list
-      .slice(0, limit)
-      .map((s) => ({
-        script: s.id,
-        page: pageNumber(pages, s.target),
-        kind: s.kind,
-        url: s.url,
-        size: store.get(s.hash).length,
-        hash: s.hash,
-        ...(s.stack && { made_by: by(JSON.parse(s.stack)[0]) }),
-        ...(s.failed && { failed: 'syntax error; it never ran' }),
-        ...(s.world && { extension: s.world }),
-      })),
+    scripts: list.slice(0, limit).map((s) => ({
+      script: s.id,
+      page: pageNumber(pages, s.target),
+      kind: s.kind,
+      url: s.url,
+      size: store.get(s.hash).length,
+      hash: s.hash,
+      ...(s.stack && { made_by: by(JSON.parse(s.stack)[0]) }),
+      ...(s.failed && { failed: 'syntax error; it never ran' }),
+      ...(s.world && { extension: s.world }),
+    })),
     ...(list.length > limit && { more: `after: ${list[limit - 1].id}` }),
   };
 }
@@ -348,14 +348,12 @@ export const inPart = (comments, from, to, most = 50) => {
     ? {
         comments: {
           total: c.length,
-          items: c
-            .slice(0, most)
-            .map((c) =>
-              fromPage('comment', {
-                offset: c.offset,
-                text: c.text.length > 1000 ? `${c.text.slice(0, 1000)}...` : c.text,
-              }),
-            ),
+          items: c.slice(0, most).map((c) =>
+            fromPage('comment', {
+              offset: c.offset,
+              text: c.text.length > 1000 ? `${c.text.slice(0, 1000)}...` : c.text,
+            }),
+          ),
         },
       }
     : {};
@@ -398,7 +396,8 @@ export function sourceAt({ event, w, s, text, at }, around = 400, apart = false)
   };
 }
 
-// For the screen: the function an item came from, in five pieces: text before it, the function up to the place, the place, the rest, text after.
+// For the screen: the function an item came from, in five pieces: text before it, the function up to the place, the
+// place, the rest, text after.
 export function codeOf(store, instance, item, n = 0, { most = 3000, around = 200 } = {}) {
   const w = item && callersOf(item)[n];
   if (!w) throw new Error('No such place');
@@ -575,8 +574,8 @@ const isBehind = (a, b) => a.at - b.at || a.event - b.event;
 const byTime = (items) =>
   items.every((x, n) => !n || isBehind(items[n - 1], x) <= 0) ? items : items.toSorted(isBehind);
 
-// While a browser still writes (`isLive`), an event can arrive after a later one was told. Going on by number misses none, so only
-// each answer is put in order.
+// While a browser still writes (`isLive`), an event can arrive after a later one was told. Going on by number misses
+// none, so only each answer is put in order.
 export function eventsOf({ pages, started, items, isLive }, { kind, text, page, after = 0, limit = 50 }) {
   const low = text?.toLowerCase();
   const fits = (x) =>

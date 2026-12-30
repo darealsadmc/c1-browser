@@ -1,5 +1,5 @@
-// Makes "C1 Browser.mcpb": one file that adds C1 to the Claude desktop app with a double-click. It holds the server and what it needs, and
-// no recordings. The format: https://github.com/modelcontextprotocol/mcpb
+// Makes "C1 Browser.mcpb": one file that adds C1 to the Claude desktop app with a double-click. It holds the server and
+// what it needs, and no recordings. The format: https://github.com/modelcontextprotocol/mcpb
 //   node scripts/extension.js [folder of C1's data] [file]
 import fs from 'node:fs';
 import path from 'node:path';

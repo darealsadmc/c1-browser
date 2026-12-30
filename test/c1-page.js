@@ -32,8 +32,8 @@ export async function serve(t, site) {
   return `http://127.0.0.1:${server.address().port}`;
 }
 
-// The C1 page of a person is in the side panel, where it is always in sight. Here it is a tab, often behind the one of the
-// site. Chromium would run its timers once a second there, later once a minute, and give it less of the processor.
+// The C1 page of a person is in the side panel, where it is always in sight. Here it is a tab, often behind the one of
+// the site. Chromium would run its timers once a second there, later once a minute, and give it less of the processor.
 const SEEN = ['--disable-background-timer-throttling', '--disable-renderer-backgrounding'];
 
 // Started the way a person starts it: without a word about recording.

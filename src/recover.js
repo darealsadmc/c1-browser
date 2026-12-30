@@ -1,13 +1,15 @@
 // Prototype of opcode recovery. Input is only what a V8 hook on property loads, stores and calls can see, in order:
-//   { t: 'load'|'store', site, obj, key, value, fn }   { t: 'named'|'set', site, obj, name, value }   { t: 'call', site, name, args }
-//   { t: 'branch', site, value }   a switch, or one comparison of a chain, on that number
-// `site` is a code position, `obj` an object identity, `fn` is true when the value is a function. It never sees source text.
+//   { t: 'load'|'store', site, obj, key, value, fn }   { t: 'named'|'set', site, obj, name, value }   { t: 'call',
+//   site, name, args } { t: 'branch', site, value }   a switch, or one comparison of a chain, on that number
+// `site` is a code position, `obj` an object identity, `fn` is true when the value is a function. It never sees source
+// text.
 const isInt = (v) => Number.isInteger(v) && v >= 0;
 
 const dispatches = (e) => e.t === 'branch' || (e.t === 'load' && e.fn && isInt(e.key)),
   opcode = (e) => (e.t === 'branch' ? e.value : e.key);
 
-// The dispatch: a site that keeps loading functions by, or branching on, a number that was itself just loaded from an array.
+// The dispatch: a site that keeps loading functions by, or branching on, a number that was itself just loaded from an
+// array.
 export function findDispatch(events) {
   const sites = new Map();
   let last = null,
@@ -20,7 +22,8 @@ export function findDispatch(events) {
       if (!s) sites.set(e.site, (s = { site: e.site, hits: 0, linked: 0, fetch: new Map(), keys: new Set() }));
       s.hits++;
       s.keys.add(op);
-      // Only the first use of a fetched number counts, so the later comparisons of a chain do not look like dispatchers.
+      // Only the first use of a fetched number counts, so the later comparisons of a chain do not look like
+      // dispatchers.
       if (last && last !== used && last.value === op) {
         s.linked++;
         s.fetch.set(last.site, (s.fetch.get(last.site) ?? 0) + 1);
@@ -165,7 +168,8 @@ function* hypotheses(atoms) {
         if (a !== b && !(COMMUTES.has(op) && a > b))
           yield { text: `${op}(${a}, ${b})`, op, run: (x) => OPS[op](x[a], x[b]) };
 }
-// Each effect kind says what it claims about a step; `check` is true, false, or null when the step says nothing about it.
+// Each effect kind says what it claims about a step; `check` is true, false, or null when the step says nothing about
+// it.
 function claims(first) {
   const out = [];
   if (first.store)
@@ -212,7 +216,8 @@ function claims(first) {
   return out;
 }
 
-// What each opcode does, judged only by the steps seen. Every surviving explanation is kept, so ambiguity stays visible.
+// What each opcode does, judged only by the steps seen. Every surviving explanation is kept, so ambiguity stays
+// visible.
 export function opcodeTable(steps) {
   const groups = new Map(),
     table = new Map();

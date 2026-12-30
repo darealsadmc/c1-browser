@@ -290,7 +290,7 @@ function wanted(){for(let i=0;i<3;i++){navigator.maxTouchPoints;used=i}}`,
     await c1(
       `import('./platform.js').then(p => p.request('rules/' + encodeURIComponent(JSON.stringify({ stop: [${JSON.stringify({ name: 'Navigator.maxTouchPoints', ...more })}] }))))`,
     );
-    await new Promise((r) => setTimeout(r, 500)); // The browser answers before the page's own process has the new rules.
+    await new Promise((r) => setTimeout(r, 500)); // The browser answers before the page's process has the new rules
   };
   const stopped = () => c1("!document.getElementById('stopped').hidden");
   const go = () => c1("document.querySelector('#stopped [title=F8]').click()");

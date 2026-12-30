@@ -1,4 +1,5 @@
-// Is it a VM? Scored on VMs in several styles, on code that only looks like one, and on real libraries if a Brave checkout is here.
+// Is it a VM? Scored on VMs in several styles, on code that only looks like one, and on real libraries if a Brave
+// checkout is here.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

@@ -1,5 +1,5 @@
-// Test rig only, never part of the browser. Until the V8 hook exists, this produces the same event stream by rewriting a script
-// and running it in an empty sandbox. Run with --expose-internals, for the parser that ships inside Node.
+// Test rig only, never part of the browser. Until the V8 hook exists, this produces the same event stream by rewriting
+// a script and running it in an empty sandbox. Run with --expose-internals, for the parser that ships inside Node.
 import { createRequire } from 'node:module';
 import vm from 'node:vm';
 import { generate, answer } from './vm.js';

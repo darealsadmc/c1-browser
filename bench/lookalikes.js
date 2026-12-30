@@ -1,4 +1,5 @@
-// Code to test VM detection on: `yes` runs a VM, `no` does not but is easily mistaken for one. Each takes an input array.
+// Code to test VM detection on: `yes` runs a VM, `no` does not but is easily mistaken for one. Each takes an input
+// array.
 export const yes = {
   // A stack machine: total = total * 31 + next input, until the input ends.
   stack: (i) => `var C=[1,0,3,0,1,0,3,1, 2,1,9,7,29, 2,0,1,31,4,2,1,6,5,3,0,2,1,1,1,5,3,1,8,8,10];

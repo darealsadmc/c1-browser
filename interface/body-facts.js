@@ -6,7 +6,8 @@ import { isReally } from './small-pictures.js';
 const valueOf = (headers, name) => headers?.find(([key]) => key.toLowerCase() === name)?.[1];
 
 /**
- * { type, encoding, file, sha256, digested, isCut, missing } of one half of a request. The digest is one of `digested` bytes,
+ * { type, encoding, file, sha256, digested, isCut, missing } of one half of a request. The digest is one of `digested`
+ * bytes,
  * `file` is what fileIn() of src/body-forms.js says of them.
  */
 export function bodyFacts(item, isSent, bytes, digest) {

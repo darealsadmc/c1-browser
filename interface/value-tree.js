@@ -1,7 +1,8 @@
 // How a value of a VM was made, as a tree: the instruction that made it on top, and below each one what went into it.
 
 /**
- * Rows for the steps of an answer to `origin`, all as positions: { made, depth, also } for `made[...]`, or { end, depth }
+ * Rows for the steps of an answer to `origin`, all as positions: { made, depth, also } for `made[...]`, or { end, depth
+ * }
  * for `ends[...]`. What a value was mostly made of stays at the same depth below it, and everything else stands
  * before that, one deeper. So a hash over a long text is as deep as a few branches and not as it has rounds. An
  * instruction that went into several others stands below the first one, and the others name it in `also`.

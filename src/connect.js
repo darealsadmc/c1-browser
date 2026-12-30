@@ -1,4 +1,5 @@
-// Registers C1's MCP server with the Claude apps of this user: Claude Code through its own command, the desktop app through its settings file.
+// Registers C1's MCP server with the Claude apps of this user: Claude Code through its own command, the desktop app
+// through its settings file.
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';

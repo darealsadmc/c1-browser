@@ -1,5 +1,5 @@
-// Benchmark VM with known answers. generate() returns page code that behaves like a protected script, plus the truth about
-// it, so a tracer can be scored instead of trusted. It imitates general techniques and copies no real product.
+// Benchmark VM with known answers. generate() returns page code that behaves like a protected script, plus the truth
+// about it, so a tracer can be scored instead of trusted. It imitates general techniques and copies no real product.
 import { pathToFileURL } from 'node:url';
 
 export const OPS = [
@@ -196,8 +196,8 @@ function interpreter(code, rand, hideFetch, dispatch) {
   return `function V(m,d){m=Uint8Array.from(m);var r=new Uint32Array(8),p=0,o=[],h=0,x,y,z,H=[],f=function(){return m[p++]};${table};${loop}return o[0]>>>0}`;
 }
 
-// `dispatch`: 'table' of functions, 'switch' with scattered opcodes (V8 compares one by one), or 'jump' with dense ones (V8 uses a
-// jump table). `hideFetch` applies to 'table'.
+// `dispatch`: 'table' of functions, 'switch' with scattered opcodes (V8 compares one by one), or 'jump' with dense ones
+// (V8 uses a jump table). `hideFetch` applies to 'table'.
 export function generate({ seed = 1, hideFetch = true, worker = true, dispatch = 'table' } = {}) {
   const rand = rng(seed),
     numbers = Array.from({ length: dispatch === 'jump' ? OPS.length : 256 }, (_, i) => i);

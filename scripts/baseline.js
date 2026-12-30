@@ -45,7 +45,9 @@ for (const { name, replaces } of changed)
     try {
       fs.closeSync(fs.openSync(path.join(to, name), 'r+'));
     } catch (e) {
-      throw new Error(`Nothing was copied: ${name} is in use. Close the browser in ${to} first. (${e.code})`);
+      throw new Error(`Nothing was copied: ${name} is in use. Close the browser in ${to} first. (${e.code})`, {
+        cause: e,
+      });
     }
 for (const { name, src } of changed) fs.cpSync(src, path.join(to, name), { recursive: true, preserveTimestamps: true });
 if (!/baseline/i.test(to)) copyInterface(to);

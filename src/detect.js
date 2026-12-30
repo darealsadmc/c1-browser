@@ -1,7 +1,7 @@
 // Is this code running a VM? Judged by what it did, never by how the source looks. Every verdict carries its reasons.
 //
-//   vm         numbers in an array are run as a program: they stay the same when the input changes, take different paths from
-//              the same place, and pass values to each other through shared storage
+//   vm         numbers in an array are run as a program: they stay the same when the input changes, take different
+//              paths from the same place, and pass values to each other through shared storage
 //   possible   some of that was seen but not enough. One run alone never gives more than this
 //   states     a state machine: the choice comes from a stored state, not from a list of instructions
 //   list       a fixed list run straight through: flattened code, or simply a list of functions
@@ -42,7 +42,8 @@ export function signs(steps) {
     }
     if (used) shared++;
   }
-  const own = new Set([...code.values()].filter((o) => o.size === 1).flatMap((o) => [...o])).size; // Opcodes with code only they run.
+  // Opcodes with code that only they run
+  const own = new Set([...code.values()].filter((o) => o.size === 1).flatMap((o) => [...o])).size;
   // A program goes the usual way from nearly every position. Lookups in a table go anywhere.
   let came = 0,
     usual = 0;
@@ -68,7 +69,8 @@ export function signs(steps) {
   };
 }
 
-// Share of the positions both runs reached that hold the same opcode. A program stays the same when only the input changes.
+// Share of the positions both runs reached that hold the same opcode. A program stays the same when only the input
+// changes.
 export function sameProgram(a, b) {
   const first = new Map();
   for (const s of a) first.set(s.pc, s.op);
@@ -125,7 +127,8 @@ function origin(events, { site, hits }) {
     else if (e.t === 'named') state = e.value;
     else if (e.t === 'call' && /^(charCodeAt|codePointAt|charAt|at)$/.test(e.name)) text = true;
   }
-  // The fetch: read before nearly every choice, and the same position always led to the same choice, also when it came round again.
+  // The fetch: read before nearly every choice, and the same position always led to the same choice, also when it came
+  // round again.
   const [fetch] = [...fetches]
     .filter(([, f]) => f.seen > 0.95 * hits && !f.clash && f.at.size >= 3 && f.at.size < f.seen)
     .sort((a, b) => b[1].seen - a[1].seen || b[1].at.size - a[1].at.size);

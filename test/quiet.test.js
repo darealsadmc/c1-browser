@@ -1,4 +1,5 @@
-// Requests, bodies and pages from the C++ recorder alone. The browser runs without a debugging port, in a window outside the screen.
+// Requests, bodies and pages from the C++ recorder alone. The browser runs without a debugging port, in a window
+// outside the screen.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';

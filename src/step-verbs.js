@@ -1,4 +1,5 @@
-// The verbs for moving through a recorded page: what it asked call by call, and standing at one of those calls in a replay.
+// The verbs for moving through a recorded page: what it asked call by call, and standing at one of those calls in a
+// replay.
 import { plainName, spokenName } from './answers.js';
 import { REFUSED } from './asker.js';
 import { leftOut } from './held-back.js';
@@ -141,7 +142,7 @@ export function stepVerbs(store, { str, int, flag, alone, open, held, sessionOf,
             : `The recording never asked ${api}`;
           throw new Error(`${where}; calls without api lists what it did ask`);
         }
-        const end = after + limit; // Each page counts its calls from 1, so the number of a call is no place in this list
+        const end = after + limit; // Each page counts its calls from 1, so the number of a call is no place in here
         return {
           total: rows.length,
           calls: rows.slice(after, end),

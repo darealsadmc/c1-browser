@@ -1,5 +1,6 @@
-// Stands at any recorded call of a page, in a replay: the variables there, the next call, the one before. docs/STEPPING.md is the contract
-// with the engine. A replay computes the same every time, so going back is running again to an earlier place.
+// Stands at any recorded call of a page, in a replay: the variables there, the next call, the one before.
+// docs/STEPPING.md is the contract with the engine. A replay computes the same every time, so going back is running
+// again to an earlier place.
 import fs from 'node:fs';
 import { plainName, spokenName } from './answers.js';
 import { capture } from './capture.js';
@@ -16,8 +17,8 @@ const LOOK = 30; // How often the growing recording is read, in ms
 const WAIT = 20; // Seconds
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// The tape of a session that holds every answer. Without that a place in it means nothing. `place` of each says whose it
-// is, see hidden-places.js; sessions of earlier versions do not have it.
+// The tape of a session that holds every answer. Without that a place in it means nothing. `place` of each says whose
+// it is, see hidden-places.js; sessions of earlier versions do not have it.
 export function tapesOf(store, id) {
   const config = tapeOf(store, store.instance(id));
   if (!config.tape || !config.exact)

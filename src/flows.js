@@ -1,7 +1,7 @@
-// Where the things a site read end up: in a request, a cookie, a message or a WASM module, as they are, inside something longer, or as
-// a digest.
-// This compares values, it does not follow them through the code. The same value in both places is a strong hint, not a proof, so values
-// that turn up everywhere, such as 8 or "true", only count when the field has the name of what was read.
+// Where the things a site read end up: in a request, a cookie, a message or a WASM module, as they are, inside
+// something longer, or as a digest. This compares values, it does not follow them through the code. The same value in
+// both places is a strong hint, not a proof, so values that turn up everywhere, such as 8 or "true", only count when
+// the field has the name of what was read.
 import { digestIn, digests } from './digests.js';
 import { lastName } from './field-way.js';
 import { fieldsOf, fieldsOfAddress, fieldsOfMessages, headFieldsOf, spelled, uploadOf } from './sent.js';
@@ -46,7 +46,8 @@ const sameName = (field, api) => {
   return a.length > 3 && (b.includes(a) || a.includes(b));
 };
 
-// The answer of a promise is written down late, but it carries the mark of its call: process, thread, and place on that thread.
+// The answer of a promise is written down late, but it carries the mark of its call: process, thread, and place on that
+// thread.
 const byCall = ({ mark: a }, { mark: b }) => (a && b && a[0] === b[0] && a[1] === b[1] ? a[2] - b[2] : 0);
 
 const bytesOf = (value) => (typeof value === 'string' ? new TextEncoder().encode(value) : value);
@@ -190,8 +191,8 @@ export class Flows {
     this.#session = session;
   }
 
-  // A message that was sent over a data channel. A page can send so many that the session does not keep them all, so the
-  // readings in it are looked for soon and only those are kept.
+  // A message that was sent over a data channel. A page can send so many that the session does not keep them all, so
+  // the readings in it are looked for soon and only those are kept.
   message(item, m, at) {
     this.#messages.push({ item, m, at });
     this.#waiting += m.bytes.length;
@@ -274,7 +275,8 @@ export class Flows {
     await this.#catchUp();
     return (this.#hits.get(id) ?? []).filter((h) => h.from !== id && this.#session.items[h.from - 1].group !== PACKING);
   }
-  // For a reading: everything it went into. For a request, cookie or message: the readings in it, and how it was packed.
+  // For a reading: everything it went into. For a request, cookie or message: the readings in it, and how it was
+  // packed.
   async of(id) {
     await this.#catchUp();
     const item = this.#session.items[id - 1];
@@ -289,7 +291,8 @@ export class Flows {
       ...(item.kind === 'send' && item.sent && { packed: await this.#packed(item) }),
     };
   }
-  // A value read several times is remembered once, so what counts is the name and the value, not which of the readings it was.
+  // A value read several times is remembered once, so what counts is the name and the value, not which of the readings
+  // it was.
   #into(item) {
     const raw = this.#session.raws.get(item.id);
     const texts = new Set(raw && item.how !== 'set' ? partsOf(raw).map((p) => p.text) : []);
@@ -301,8 +304,8 @@ export class Flows {
       for (const h of hits) {
         if (h.name !== item.name || !texts.has(h.text)) continue;
         const row = { to, field: h.field, how: h.how, sure: h.sure, ...(h.recorded && { recorded: h.recorded }) };
-        // A module is called over and over with the same thing, and a cookie goes with every request to its site. One row for all of
-        // it, or the rest would have no room.
+        // A module is called over and over with the same thing, and a cookie goes with every request to its site. One
+        // row for all of it, or the rest would have no room.
         const key =
           target.kind === 'wasm'
             ? [target.module, target.name, h.field, h.how, h.recorded].join('|')
@@ -361,8 +364,8 @@ export class Flows {
       .sort((a, b) => b.names.length - a.names.length);
   }
 
-  // From the request back to the calls that put its fields together, see packers.js. `steps` are those of the largest packed
-  // field and of the body as a whole, in the order in which they ran.
+  // From the request back to the calls that put its fields together, see packers.js. `steps` are those of the largest
+  // packed field and of the body as a whole, in the order in which they ran.
   async #packed(item) {
     const upload = await uploadOf(this.#session, item);
     if (!upload) return undefined;

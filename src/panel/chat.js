@@ -1,7 +1,8 @@
-// The panel in a chat. It talks to the chat by messages, as the MCP Apps extension describes, and loads nothing from anywhere.
+// The panel in a chat. It talks to the chat by messages, as the MCP Apps extension describes, and loads nothing from
+// anywhere.
 //
-// Everything a site wrote is shown as text and never becomes markup. What the panel says to the model on somebody's behalf holds only
-// numbers: a site must not be able to put words into the mouth of the person.
+// Everything a site wrote is shown as text and never becomes markup. What the panel says to the model on somebody's
+// behalf holds only numbers: a site must not be able to put words into the mouth of the person.
 import { $, textOf } from './parts.js';
 
 let asked = 0;

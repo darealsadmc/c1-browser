@@ -1,4 +1,5 @@
-// What does not go through ordinary requests: WebRTC and WebTransport. And what must not be recorded at all: private windows.
+// What does not go through ordinary requests: WebRTC and WebTransport. And what must not be recorded at all: private
+// windows.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';

@@ -5,7 +5,8 @@ const BEFORE_REGEX = new Set(
   ),
   HEAD = new Set(['if', 'while', 'for', 'with']);
 
-// The [from, to] of the words inside each comment. JavaScript has one hard question: does "/" divide or start a pattern?
+// The [from, to] of the words inside each comment. JavaScript has one hard question: does "/" divide or start a
+// pattern?
 function inScript(s) {
   const out = [],
     open = [];
@@ -96,6 +97,7 @@ function inScript(s) {
       }
     }
     if (/[\p{ID_Start}$_\\#\d]/u.test(c) || c > '\x7f') {
+      // eslint-disable-next-line no-misleading-character-class -- the joiners can stand in a name on their own
       const m = /(?:[\p{ID_Continue}$\u200c\u200d\\#]|[\ud800-\udfff])+/uy;
       m.lastIndex = i;
       const w = m.exec(s)?.[0] ?? c,

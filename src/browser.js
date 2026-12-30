@@ -53,8 +53,9 @@ const freePort = () =>
       });
   });
 
-// C1 records every session for its sidebar unless told not to. A browser driven from here records what was asked for, or nothing.
-// Windows that tests open must not get in the way of whoever works on this computer. They still draw as if they could be seen.
+// C1 records every session for its sidebar unless told not to. A browser driven from here records what was asked for,
+// or nothing. Windows that tests open must not get in the way of whoever works on this computer. They still draw as if
+// they could be seen.
 const outOfSight = () =>
   process.env.NODE_TEST_CONTEXT
     ? ['--window-position=-32000,-32000', '--disable-features=CalculateNativeWinOcclusion']
@@ -63,8 +64,9 @@ const outOfSight = () =>
 const quietly = (wanted, args) =>
   wanted.some(Boolean) || args.some((a) => a.startsWith('--c1-')) ? [] : ['--c1-no-record'];
 
-// A browser with no debugging interface at all: nothing can steer it, and there is nothing for a page to notice. All that is known comes
-// from the recorder. `folder` keeps recording into parts; `profile` is kept afterwards when it is named. It ends when its window is closed.
+// A browser with no debugging interface at all: nothing can steer it, and there is nothing for a page to notice. All
+// that is known comes from the recorder. `folder` keeps recording into parts; `profile` is kept afterwards when it is
+// named. It ends when its window is closed.
 export function launchQuiet(url, { record, folder, profile, shields = true, args = [] } = {}) {
   const browser = findBrave();
   const dir = profile ?? fs.mkdtempSync(path.join(os.tmpdir(), 'c1-profile-')),
@@ -110,7 +112,8 @@ export function launchQuiet(url, { record, folder, profile, shields = true, args
     pid: proc.pid,
     // Once it is open.
     build: () => ({ brave: versionOf(dir), flags: flagsOf(args) }),
-    // Asks the window to close, as its cross does, so that the recording gets a proper end. Returns false if it had to be forced.
+    // Asks the window to close, as its cross does, so that the recording gets a proper end. Returns false if it had to
+    // be forced.
     async close() {
       if (proc.exitCode !== null) return true;
       spawn('taskkill', ['/PID', String(proc.pid)], { stdio: 'ignore', windowsHide: true });
@@ -127,12 +130,12 @@ export function launchQuiet(url, { record, folder, profile, shields = true, args
 
 // Always a throwaway profile: runs must not share state, and must never touch the user's own Brave profile.
 // `person`: somebody uses this browser by hand and gets the ordinary start page.
-// navigator.webdriver is false however it is driven, so that a researcher sees what a script does with an ordinary visitor. Chromium sets
-// it for any free debugging port, because ChromeDriver asks for that, so the port is named; and for a browser without a window, where only
-// a switch turns it off. With a window that switch would show a warning above the page and change its height.
-// `program` is another browser than ours or the installed one; it gets no switches that only C1 knows.
-// `files` are put into the profile before it starts.
-// `record` names a file for the C++ recorder; `recording` in the result says whether this browser really writes it.
+// navigator.webdriver is false however it is driven, so that a researcher sees what a script does with an ordinary
+// visitor. Chromium sets it for any free debugging port, because ChromeDriver asks for that, so the port is named; and
+// for a browser without a window, where only a switch turns it off. With a window that switch would show a warning
+// above the page and change its height. `program` is another browser than ours or the installed one; it gets no
+// switches that only C1 knows. `files` are put into the profile before it starts. `record` names a file for the C++
+// recorder; `recording` in the result says whether this browser really writes it.
 export async function launch({
   headless = false,
   args = [],

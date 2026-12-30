@@ -1,6 +1,5 @@
-// How things are said on the C1 page, and the one way elements are made: always from text, never from HTML, because nearly every
-// text here was written by the site being studied.
-// Each has a lane in the timeline.
+// How things are said on the C1 page, and the one way elements are made: always from text, never from HTML, because
+// nearly every text here was written by the site being studied. Each has a lane in the timeline.
 export const KINDS = { run: 'CPU', take: 'API', send: 'Network', store: 'Cookies', message: 'Messages' };
 // These are only events.
 export const OTHER_KINDS = { wasm: 'WASM', pause: 'Breaks', crash: 'Crashes', agent: 'Agent' };

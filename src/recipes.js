@@ -1,4 +1,5 @@
-// Ways of working that lead to an answer, for a model to follow and for a person to start by name. MCP clients show them as commands.
+// Ways of working that lead to an answer, for a model to follow and for a person to start by name. MCP clients show
+// them as commands.
 const LIVE = 'Use recording "live" when the site is open in C1, else the recording or session the person names.';
 
 export const RECIPES = [

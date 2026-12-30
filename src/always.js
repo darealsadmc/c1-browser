@@ -44,7 +44,7 @@ function parted(f) {
   return { rest: JSON.stringify(rest), more, joined };
 }
 /**
- * Whether two keys of a list are always the same (true), never (false), or it depends on something (null). Only for keys:
+ * Whether two keys of a list are always the same (true), never (false), or it depends on something (null). For keys:
  * NaN is not equal to itself, but it names the same place.
  */
 export function areSame(a, b) {

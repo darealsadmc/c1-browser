@@ -1,11 +1,11 @@
 // The filter field. Words must all fit; a minus excludes. A word can name a field:
 //   host:cloudflare status:4xx down:>10k api:getParameter -type:font fn:apply script:54 /regular expression/
-// `mark:red` is a mark of this colour or with this text, `mark:*` any. `host:=a.com` is exactly that host, `func-is:` and the like also tell
-// upper and lower case apart. func: is the name of a function and the address of its script.
-// In "quotes", \" is a quote and \\ a backslash. `host:\=x` has the text `=x`, where `host:=x` is x.
-// `sent:$.event.type=move` is a field inside of the requests, see src/request-fields.js; without `=` any value fits. Whoever
-// filters puts the values into `inside` of the requests before, because reading them takes time.
-import { failure, host, opOf, reading, targetOf, valueOf } from './format.js';
+// `mark:red` is a mark of this colour or with this text, `mark:*` any. `host:=a.com` is exactly that host, `func-is:`
+// and the like also tell upper and lower case apart. func: is the name of a function and the address of its script. In
+// "quotes", \" is a quote and \\ a backslash. `host:\=x` has the text `=x`, where `host:=x` is x.
+// `sent:$.event.type=move` is a field inside of the requests, see src/request-fields.js; without `=` any value fits.
+// Whoever filters puts the values into `inside` of the requests before, because reading them takes time.
+import { failure, host, opOf, reading, valueOf } from './format.js';
 import { readField, sayField, shownValue } from './request-fields.js';
 import { functionNames, patternFits, wordFits } from './word-search.js';
 

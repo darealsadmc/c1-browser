@@ -1,5 +1,5 @@
-// The way to a running C1 for whoever wants to control it. It exists only while the person allows it: the browser then writes where its
-// private pipe is, and what is allowed, into a file of its profile.
+// The way to a running C1 for whoever wants to control it. It exists only while the person allows it: the browser then
+// writes where its private pipe is, and what is allowed, into a file of its profile.
 import { Cdp } from './cdp.js';
 import { Control } from './control.js';
 import { isOut } from './hidden-places.js';
@@ -7,8 +7,8 @@ import { covers } from './sites.js';
 
 export { readRights } from './rights.js';
 
-// What an agent may do on a site. On "ask" that is where the person already is or what they allowed by name. A page that talks an agent into
-// going somewhere else ends here.
+// What an agent may do on a site. On "ask" that is where the person already is or what they allowed by name. A page
+// that talks an agent into going somewhere else ends here.
 export function rightsOf(read) {
   const visited = new Set();
   return {
@@ -77,14 +77,16 @@ export function channel({ rights, connect = (r) => Cdp.overPipe(r.pipe) } = {}) 
     await (await open()).tabs();
     return held.wasOpened(host);
   };
-  // Tells the browser what the agent is looking at, so that the person can follow along. Never in the way of the work itself.
+  // Tells the browser what the agent is looking at, so that the person can follow along. Never in the way of the work
+  // itself.
   open.step = (tool, note) => {
     if (!rights().pipe) return;
     linked()
       .then((cdp) => cdp.send('C1.order', { order: `step/${JSON.stringify({ tool, note })}` }))
       .catch(() => {});
   };
-  // Everything recorded so far goes into the file. Nothing when no browser is open, or when it does not know this order.
+  // Everything recorded so far goes into the file. Nothing when no browser is open, or when it does not know this
+  // order.
   open.written = async () => {
     if (!rights().pipe) return undefined;
     try {

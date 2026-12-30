@@ -1,4 +1,5 @@
-// The panel inside a chat: a stand-in for the chat that shows it the way the MCP Apps extension says, shut off from everything.
+// The panel inside a chat: a stand-in for the chat that shows it the way the MCP Apps extension says, shut off from
+// everything.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { launch } from '../src/browser.js';

@@ -166,8 +166,9 @@ function inAddresses(wanted, scripts, out) {
   }
 }
 
-// `addresses` looks at those of the scripts as well. `page` and `groups` leave out the rest, and `items` and `scripts` can be a choice somebody made. Requests the browser
-// made for itself never count. `pause` is called again and again with the part that is done, and may take its time.
+// `addresses` looks at those of the scripts as well. `page` and `groups` leave out the rest, and `items` and `scripts`
+// can be a choice somebody made. Requests the browser made for itself never count. `pause` is called again and again
+// with the part that is done, and may take its time.
 export async function occurrences(session, wanted, options = {}) {
   const {
     page,

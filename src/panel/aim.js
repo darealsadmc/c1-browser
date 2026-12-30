@@ -1,5 +1,5 @@
-// What an agent is about to press, framed in a picture of the page. The frame is only here; the page itself is not touched. The person can
-// let it happen or not.
+// What an agent is about to press, framed in a picture of the page. The frame is only here; the page itself is not
+// touched. The person can let it happen or not.
 import { ask, tell, VIEWS } from './chat.js';
 import { el, plainButton, shortFile, textOf } from './parts.js';
 

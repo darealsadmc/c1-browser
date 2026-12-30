@@ -1,5 +1,5 @@
-// Pictures and sound a page reads back come from the recording. The same computer draws the same again, so the recorded bytes are changed
-// first: only then does it show where the page got them from.
+// Pictures and sound a page reads back come from the recording. The same computer draws the same again, so the recorded
+// bytes are changed first: only then does it show where the page got them from.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ANSWER } from '../src/answers.js';

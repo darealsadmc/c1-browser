@@ -61,7 +61,8 @@ const some = (n, one, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
  * What this recording cannot tell, of the whole or of one page: [{ what, n, note, apis?, functions? }].
  * `what`: lost, counted (APIs of which only the number of calls is known), limited (APIs of which later calls are only
  * counted), cut (values of which only the beginning is there), wasm (calls of WebAssembly without values),
- * removed (what had to make room in memory). `n` is how many, `note` a sentence without anything a page chose. `apis` and `functions`
+ * removed (what had to make room in memory). `n` is how many, `note` a sentence without anything a page chose. `apis`
+ * and `functions`
  * are the names behind it, those with the most first.
  */
 export function blindSpots(session, { page } = {}) {

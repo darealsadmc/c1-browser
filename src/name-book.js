@@ -146,8 +146,8 @@ export class NameBook {
     const [last] = this.#store.all('SELECT (SELECT max(id) FROM names) a, (SELECT max(id) FROM name_checks) b');
     return `${last.a} ${last.b}`;
   }
-  // `here`: digests of scripts that may be told anyway, because they are in the recording an answer is about. A name from
-  // the C1 page does not say where it was given, so it is known by its script.
+  // `here`: digests of scripts that may be told anyway, because they are in the recording an answer is about. A name
+  // from the C1 page does not say where it was given, so it is known by its script.
   #mayTell({ place, script }, here) {
     return this.#held.mayTellMade(place, () => here?.has(script) || this.#held.mayTellScript(script));
   }

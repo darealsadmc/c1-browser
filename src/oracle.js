@@ -1,7 +1,7 @@
 // Tests explanations of an opcode by experiment: run again, change what the real handler reads, and see what it does.
 //
-// `experiment({ [load number]: integer })` reruns the same script with those loads changed and returns its guest steps. Everything
-// before the change is the same as in the recorded run, so step `i` is still step `i`.
+// `experiment({ [load number]: integer })` reruns the same script with those loads changed and returns its guest steps.
+// Everything before the change is the same as in the recorded run, so step `i` is still step `i`.
 import { immediates, sample } from './recover.js';
 
 const TRY = [0, 1, 2, 3, 5, 8, 31, 32, 127, 128, 255, 256, 1000, 65535, 65536, 0x1234567, 0x2aaaaaaa, 0x3fffffff];

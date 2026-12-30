@@ -1,4 +1,5 @@
-// The one table of this page. Rows have a fixed height and only those in sight exist, so a hundred thousand scroll as easily as ten.
+// The one table of this page. Rows have a fixed height and only those in sight exist, so a hundred thousand scroll as
+// easily as ten.
 import { columnMenu, grip } from './column-menu.js';
 import { leastWidth, tracksOf, widthsOf } from './columns.js';
 import { el } from './format.js';
@@ -9,9 +10,11 @@ export const ROW = 24; // Also in style.css
 const BESIDE = 16; // The scroll bar of the view
 const text = (column, row) => String((column.text ?? column.value)(row) ?? '');
 
-// columns: { key, title, width: a CSS track, value(row) to sort by, text(row) to show and copy, cell(row) instead of text, head() instead of the title, num, soft,
-//            apart(row): the whole name, which in a narrow view is cut in the middle, so that two rows never look the same; cell(row, name) gets it,
-//            from: the least width of the view that has room for it, extra: only there when somebody switched it on }
+// columns: { key, title, width: a CSS track, value(row) to sort by, text(row) to show and copy, cell(row) instead of
+// text, head() instead of the title, num, soft,
+//            apart(row): the whole name, which in a narrow view is cut in the middle, so that two rows never look the
+//            same; cell(row, name) gets it, from: the least width of the view that has room for it, extra: only there
+//            when somebody switched it on }
 // Click a head to sort: first down for numbers and up for text, then the other way, then as it came.
 function sorted(rows, columns, sort) {
   const column = columns.find((c) => c.key === sort?.[0]);

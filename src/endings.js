@@ -1,4 +1,5 @@
-// How a page process can end without having been asked to, in words. The numbers are Chromium's, from base/process/kill.h.
+// How a page process can end without having been asked to, in words. The numbers are Chromium's, from
+// base/process/kill.h.
 const HOW = {
   1: 'ended unexpectedly',
   2: 'was ended from outside: by the browser, Windows or another program',

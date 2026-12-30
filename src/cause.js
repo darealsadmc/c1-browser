@@ -1,6 +1,6 @@
-// Why did this happen? The C++ recorder gives every reason a number, and every record the number of its reason (engine/causes.h).
-// This follows those numbers back: an answer was sent by a function, which a timer started, which another function set, and so on.
-// Where the recording cannot say, the chain ends in { gap } instead of a guess.
+// Why did this happen? The C++ recorder gives every reason a number, and every record the number of its reason
+// (engine/causes.h). This follows those numbers back: an answer was sent by a function, which a timer started, which
+// another function set, and so on. Where the recording cannot say, the chain ends in { gap } instead of a guess.
 import { ASKED } from './asked-by.js';
 import { KnownSteps, withoutRounds } from './repeated-steps.js';
 import { HIDDEN } from './sites.js';
@@ -67,7 +67,8 @@ export class Causes {
   #walks = 0;
   #last; // { key, chain }: a script asks for much in one go, and all of it has one reason
 
-  // `at` is the process and thread, because numbers are only unique inside one. `stack` has names and addresses already.
+  // `at` is the process and thread, because numbers are only unique inside one. `stack` has names and addresses
+  // already.
   add(at, { task, type, name, edge, cause, value }, stack, script, isHidden) {
     this.#last = undefined;
     this.#known.set(`${at}:${task}`, { at, type, name, edge, cause, stack, script, delay: value, isHidden });
@@ -89,7 +90,9 @@ export class Causes {
     this.#workers.began(at, worker);
   }
 
-  /** The stack of who started the worker with this address, on the thread `at` if it is one. Nothing when it can be several. */
+  /**
+   * The stack of who started the worker with this address, on the thread `at` if it is one. Nothing if several can be.
+   */
   starter(url, at) {
     return this.#workers.of(at, url)?.stack;
   }

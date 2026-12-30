@@ -1,4 +1,5 @@
-// What somebody wants to be told about, and where a page should stop. The browser keeps the text and only understands the stops.
+// What somebody wants to be told about, and where a page should stop. The browser keeps the text and only understands
+// the stops.
 import { listenedFor } from './listeners.js';
 
 const MOST = 100;

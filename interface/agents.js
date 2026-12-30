@@ -1,4 +1,5 @@
-// What agents such as Claude may do with this browser. The browser itself keeps the choice and opens or closes the way in.
+// What agents such as Claude may do with this browser. The browser itself keeps the choice and opens or closes the way
+// in.
 import { clock, el, host, plural } from './format.js';
 import { grid } from './grid.js';
 

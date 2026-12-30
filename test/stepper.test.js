@@ -1,4 +1,5 @@
-// Standing at a call of a recorded page, against a stand-in for the replaying browser that stops as docs/STEPPING.md says.
+// Standing at a call of a recorded page, against a stand-in for the replaying browser that stops as docs/STEPPING.md
+// says.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';

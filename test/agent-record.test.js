@@ -1,4 +1,5 @@
-// What a recording says about an agent and about closed tabs, and what an agent is not told: sites the person has hidden.
+// What a recording says about an agent and about closed tabs, and what an agent is not told: sites the person has
+// hidden.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';

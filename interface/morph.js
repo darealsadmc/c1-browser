@@ -1,5 +1,5 @@
-// Turns what is on the page into what should be there, touching only what differs. A click, an open menu or a scrolled box survives that,
-// which it would not if the page were made anew each time a site does something.
+// Turns what is on the page into what should be there, touching only what differs. A click, an open menu or a scrolled
+// box survives that, which it would not if the page were made anew each time a site does something.
 const HANDLERS = ['onclick', 'ondblclick', 'oncontextmenu', 'onpointerdown', 'onchange', 'oninput', 'onsubmit'];
 const keyOf = (node) => node.dataset?.key;
 
@@ -13,7 +13,8 @@ function attributes(old, next) {
   for (const h of HANDLERS) if (old[h] !== next[h]) old[h] = next[h];
 }
 
-// Puts `node` in front of `at`. A field that is typed in loses the cursor when it is moved, so then the others make room.
+// Puts `node` in front of `at`. A field that is typed in loses the cursor when it is moved, so then the others make
+// room.
 function bring(old, node, at) {
   if (node.parentNode !== old || !node.contains(document.activeElement)) return old.insertBefore(node, at);
   while (at !== node) {

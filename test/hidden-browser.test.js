@@ -1,6 +1,6 @@
-// While a site is hidden, no verb of the open browser and none that starts one tells an agent anything of it: not of its
-// own tab, not of a shown page with a frame of it, and not from what is saved. The verbs that only read recordings are in
-// test/hidden-everywhere.test.js.
+// While a site is hidden, no verb of the open browser and none that starts one tells an agent anything of it: not of
+// its own tab, not of a shown page with a frame of it, and not from what is saved. The verbs that only read recordings
+// are in test/hidden-everywhere.test.js.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -168,7 +168,8 @@ test('the verbs of the open browser', { skip, timeout: 170_000 }, async (t) => {
   const saved = importRecording(d.store, last);
   const { scripts } = await person('show', { id: saved });
   const script = scripts.find((s) => s.kind !== 'wasm').id;
-  const replayed = { id: saved, saved: String(saved), script, vm: script, login: events[0].event, sent: events[0].event };
+  const { event } = events[0];
+  const replayed = { id: saved, saved: String(saved), script, vm: script, login: event, sent: event };
   const answered = new Set();
   for (const [name, inputs] of Object.entries(WITH_BROWSER)) {
     if (IN_TAB.includes(name) || ['go', 'capture', 'watch', 'blame', 'prove', 'simplify'].includes(name)) continue;

@@ -1,5 +1,5 @@
-// What the panel in a chat shows of one page: numbers and names, and single events when somebody opens a row. The panel itself is in
-// src/panel; it gets nothing but this.
+// What the panel in a chat shows of one page: numbers and names, and single events when somebody opens a row. The panel
+// itself is in src/panel; it gets nothing but this.
 import { place } from './overview.js';
 import { fromPage } from './untrusted.js';
 

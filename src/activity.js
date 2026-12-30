@@ -1,4 +1,5 @@
-// For browsers without our recorder: turns Chromium's own trace into "who did what, and why". No page code is touched and the script debugger stays off.
+// For browsers without our recorder: turns Chromium's own trace into "who did what, and why". No page code is touched
+// and the script debugger stays off.
 import { GOES_ON } from './cause.js';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -78,8 +79,8 @@ export class Activity {
       if (e.name === 'TracingSessionIdForWorker' && d)
         this.#threads.set(`${e.pid}:${d.workerThreadId}`, { page: this.pageOf(d.frame), worker: d.url });
     }
-    // Oldest first, and a surrounding event before what is inside it. Threads are then merged, because a message's sender must
-    // be known before its receiver.
+    // Oldest first, and a surrounding event before what is inside it. Threads are then merged, because a message's
+    // sender must be known before its receiver.
     const all = [...threads]
       .flatMap(([thread, list]) => {
         list.sort((a, b) => a.ts - b.ts || (b.dur ?? 0) - (a.dur ?? 0));

@@ -1,5 +1,5 @@
-// What every view of the panel is made of. The files of this folder are joined into one page by ../panel.js; their imports are only for tools
-// and readers.
+// What every view of the panel is made of. The files of this folder are joined into one page by ../panel.js; their
+// imports are only for tools and readers.
 export const $ = (id) => document.getElementById(id);
 export const NAMES = { run: 'CPU', take: 'API', send: 'Network', store: 'Cookies', message: 'Messages' };
 export const textOf = (x) => (typeof x === 'string' ? x : (x?.text ?? x?.url ?? x?.name ?? ''));

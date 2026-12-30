@@ -1,5 +1,6 @@
-// Which functions of a page ran, how often, and which never did. The counts come from V8 itself, which has to be asked before the page
-// starts: `capture` and `replay` do it with `functions`. In a replay it costs the recorded visit nothing.
+// Which functions of a page ran, how often, and which never did. The counts come from V8 itself, which has to be asked
+// before the page starts: `capture` and `replay` do it with `functions`. In a replay it costs the recorded visit
+// nothing.
 import { fromPage } from './untrusted.js';
 import { readable } from './readable.js';
 
@@ -22,8 +23,8 @@ export function packCoverage(result, hashOf) {
     .filter((s) => s.hash);
 }
 
-// The stretches that never ran, in order and apart from each other. V8 tells parts inside of parts, the outer one first,
-// and the innermost says it.
+// The stretches that never ran, in order and apart from each other. V8 tells parts inside of parts, the outer one
+// first, and the innermost says it.
 function neverIn(parts) {
   const out = [];
   const open = [];
@@ -89,7 +90,8 @@ function byScript(all) {
   return [...scripts.values()].map((s) => ({ ...s, functions: [...s.functions.values()] }));
 }
 
-// Code that was run at least once, in characters. Inner functions are parts of the outer ones, so the innermost says it.
+// Code that was run at least once, in characters. Inner functions are parts of the outer ones, so the innermost says
+// it.
 function ranLength(functions, size) {
   const marks = new Uint8Array(size);
   for (const f of functions.toSorted((a, b) => a.from - b.from || b.to - a.to)) {

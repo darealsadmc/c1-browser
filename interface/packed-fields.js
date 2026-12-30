@@ -1,6 +1,6 @@
 // What is known about each field of a request that is not plain text: how it was packed, which calls made it, and the
-// part that nobody was seen to make. src/flows.js and src/unwrap.js give it. Undecided is what is too short to tell, or as
-// long as a digest.
+// part that nobody was seen to make. src/flows.js and src/unwrap.js give it. Undecided is what is too short to tell, or
+// as long as a digest.
 import { bytes, count, el } from './format.js';
 
 const WHOLE = 'whole body';

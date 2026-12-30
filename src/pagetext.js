@@ -1,5 +1,6 @@
-// Reads the text of a page the way a person sees it. Blink has already worked out sizes, colours and layers for drawing, and
-// reports them to us; no script runs in the page. Text nobody could see is kept, but apart, with the reason.
+// Reads the text of a page the way a person sees it. Blink has already worked out sizes, colours and layers for
+// drawing, and reports them to us; no script runs in the page. Text nobody could see is kept, but apart, with the
+// reason.
 import { codesOf } from './hidden-message.js';
 import { clean } from './untrusted.js';
 
@@ -99,7 +100,8 @@ function reader(doc, strings, size) {
       stuck('y') ? view[1] + view[3] : Math.max(doc.contentHeight, view[3]),
     ];
 
-  // What the elements around a node do to it: how see-through it is, where it is cut off, and any reason it cannot be seen.
+  // What the elements around a node do to it: how see-through it is, where it is cut off, and any reason it cannot be
+  // seen.
   const states = new Map(),
     first = { opacity: 1, clips: [{ rect: all, stays: true }], moved: false };
   const state = (n) => {
@@ -131,8 +133,9 @@ function reader(doc, strings, size) {
       const cut = [c['overflow-x'], c['overflow-y']],
         root = n === html || n === body;
       if (!root && cut.some((o) => /auto|scroll/.test(o))) {
-        // What is below or to the right in a scrolling box can be scrolled into view, if the box itself can be seen. How far it has been
-        // scrolled is not known without a slow question, so what lies above or to the left is kept apart.
+        // What is below or to the right in a scrolling box can be scrolled into view, if the box itself can be seen.
+        // How far it has been scrolled is not known without a slow question, so what lies above or to the left is kept
+        // apart.
         const part = visible(b, s.clips);
         if (b[2] < 8 || b[3] < 8) s.why ??= 'inside a box with no size';
         else if (part < SHOWN) s.why ??= 'inside a box that is cut off or outside the page';
@@ -195,8 +198,8 @@ function reader(doc, strings, size) {
       return;
     const s = state(n);
     if (s.why) return;
-    // The colour of the page itself has no edges. A fixed box over the whole window hides the rest of the page too; a smaller one, such as
-    // a menu bar, can be scrolled away from and covers nothing for good.
+    // The colour of the page itself has no edges. A fixed box over the whole window hides the rest of the page too; a
+    // smaller one, such as a menu bar, can be scrolled away from and covers nothing for good.
     let r = n === rootColour ? EVERYWHERE : s.clips.reduce((a, k) => overlap(a, k.rect), b),
       fixed = false;
     if (!(r[2] * r[3])) return;
@@ -273,9 +276,9 @@ function reader(doc, strings, size) {
   return { N, L, S, at, name, state, styleOf, hides, behind };
 }
 
-// `frames` holds the documents of iframes that run in another process: [{ documents, strings, owner }], `owner` being the iframe
-// element in an earlier one, as `<its key>:<backend node id>`; the main document has key 0. Ids repeat between processes. A frame whose element is not known counts as hidden.
-// `size` is the width and height of the window.
+// `frames` holds the documents of iframes that run in another process: [{ documents, strings, owner }], `owner` being
+// the iframe element in an earlier one, as `<its key>:<backend node id>`; the main document has key 0. Ids repeat
+// between processes. A frame whose element is not known counts as hidden. `size` is the width and height of the window.
 export function readSnapshot(main, frames = [], size) {
   const out = {
       frames: [],
@@ -446,8 +449,8 @@ export function readSnapshot(main, frames = [], size) {
   return out;
 }
 
-// Paint order costs little. The rectangles and blended colours Blink also offers made a large page stand still for half a second, so those
-// are worked out here instead.
+// Paint order costs little. The rectangles and blended colours Blink also offers made a large page stand still for half
+// a second, so those are worked out here instead.
 const ASK = { computedStyles: STYLES, includePaintOrder: true };
 // `inner` lists iframes that run in another process, outer ones first: [{ session, frame, parent }].
 export async function pageText(cdp, session, inner = []) {

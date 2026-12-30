@@ -1,4 +1,5 @@
-// An agent with everything C1 has, over the browser's own pipe: it acts, stops the page at an API, reads why, and lets it go on.
+// An agent with everything C1 has, over the browser's own pipe: it acts, stops the page at an API, reads why, and lets
+// it go on.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';

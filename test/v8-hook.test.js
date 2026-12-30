@@ -1,4 +1,5 @@
-// The C++ hook in the real V8. Needs `node scripts/build-v8-hook.js` first, which needs a Brave build; skipped without it.
+// The C++ hook in the real V8. Needs `node scripts/build-v8-hook.js` first, which needs a Brave build; skipped without
+// it.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

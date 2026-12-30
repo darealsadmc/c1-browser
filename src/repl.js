@@ -1,7 +1,8 @@
 import repl from 'node:repl';
 import { harness } from './verbs.js';
 
-// Every verb is a function: positional arguments first, then an optional object for the rest, e.g. capture(url, 3, { label: 'a' }).
+// Every verb is a function: positional arguments first, then an optional object for the rest, e.g. capture(url, 3, {
+// label: 'a' }).
 export function startRepl(store, { input = process.stdin, output = process.stdout, terminal } = {}) {
   const { verbs, call, close } = harness(store);
   output.write('C1 harness. help() lists the verbs; .exit leaves.\n');

@@ -2,7 +2,8 @@ import { createHash } from 'node:crypto';
 import { digitsOf, exactJson } from './exact-json.js';
 import { formFields, isForm } from './unwrap.js';
 
-// Turns a label or "1,2,3" into captures. Watched sessions often share a label with captures of the same site but have no requests to compare.
+// Turns a label or "1,2,3" into captures. Watched sessions often share a label with captures of the same site but have
+// no requests to compare.
 export function pick(store, s) {
   if (s === undefined) return [];
   const isLive = (i) => !!JSON.parse(i.config ?? '{}').live,

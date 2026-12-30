@@ -1,4 +1,5 @@
-// A recording from a file, answered the way the browser answers for the session it is writing. Several files are parts of one session.
+// A recording from a file, answered the way the browser answers for the session it is writing. Several files are parts
+// of one session.
 const PIECE = 4 << 20;
 
 export function fromFiles(files) {

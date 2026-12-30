@@ -1,12 +1,13 @@
-// WebRTC as conversations: one per data channel, and one per connection for how the two computers found each other. The page process
-// records it, because the network service only ever sees it encrypted.
+// WebRTC as conversations: one per data channel, and one per connection for how the two computers found each other. The
+// page process records it, because the network service only ever sees it encrypted.
 
 const SETUP = new Set(['description', 'candidate']);
 // Of one channel: messages, and their bytes. The first and the newest stay; what is between them makes room.
 const KEPT = 2000;
 const KEPT_BYTES = 32 << 20;
 
-// "candidate:842163049 1 udp 1677729535 203.0.113.7 46154 typ srflx ..." names the address the page learns or connects to.
+// "candidate:842163049 1 udp 1677729535 203.0.113.7 46154 typ srflx ..." names the address the page learns or connects
+// to.
 export function addressOf(candidate) {
   const [, , , , address, port, , type] = candidate.split(' ');
   return address && port ? `${address}:${port}${type ? ` (${type})` : ''}` : undefined;
@@ -14,7 +15,8 @@ export function addressOf(candidate) {
 
 export class Peers {
   #all = new Map();
-  // Adds one record of the engine. `item` is the same object each time for the same channel; `isNew` is true the first time.
+  // Adds one record of the engine. `item` is the same object each time for the same channel; `isNew` is true the first
+  // time.
   add(i) {
     const key = `${i.mark[0]}:${i.channel}`;
     let c = this.#all.get(key);

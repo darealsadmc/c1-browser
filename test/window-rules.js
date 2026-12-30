@@ -34,8 +34,6 @@ function toolsFor(o, place) {
   return { ...o, mouse, rows, scroll, effect, still, wheel: (at, by) => mouse.wheel(at, by) };
 }
 
-const wordsOf = (text) => text.replace(/\s+/g, ' ').trim();
-
 const RULES = {
   async 'a click and the wheel at once mark nothing, and the list stays where it was turned to'(o, place) {
     const row = (await o.still(o.rows))[2];

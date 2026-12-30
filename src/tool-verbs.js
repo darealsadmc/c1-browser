@@ -1,4 +1,5 @@
-// The verbs that use C1's own tools in the browser that is open: watch rules, places to stop at, and keeping the recording.
+// The verbs that use C1's own tools in the browser that is open: watch rules, places to stop at, and keeping the
+// recording.
 import { ON, inWords, parseRules, stopRule } from './rules.js';
 
 const LOOKING = 1000; // A page only stands still while somebody shows interest, so that none is left standing.
