@@ -35,7 +35,7 @@ import { NeverRan } from './never-ran.js';
 import { openParts } from './open-parts.js';
 import { headingOf, interpreterIn } from './program-heading.js';
 import { Ref } from './shadow.js';
-import { isStandard } from './standard.js';
+import { isStandard, RESERVED } from './standard.js';
 import { structure } from './structure.js';
 import { joined } from './untried-ways.js';
 
@@ -358,6 +358,19 @@ function othersOf(instructions, tables) {
   return (list) => tables.isSet(list) && (!isOpen || !tables.wasListed(list));
 }
 
+// Names that a variable would hide or that strict code refuses: those the written code calls by itself, such as
+// stopped(), and what V8 lists beside the variables of a function.
+const NOT_FREE = new Set([
+  'arguments',
+  'eval',
+  'inherited',
+  'missing',
+  'run',
+  'stopped',
+  'undefined',
+  'unexplained',
+  'vm',
+]);
 // Short names: Map text of a formula -> { name, kind, f }. `kind` is own (r3 is a variable), list, variable,
 // or function, one of the script that the code declares.
 // `taken` are the names of lists and variables in all functions, `common` the variables that all of them share.
@@ -373,9 +386,8 @@ function namesFor(formulas, written, places, program, initial, fixed, { taken, c
   // A name that the script gave, unless it was made short or looks like one of ours.
   const original = (name) => {
     const given = variables.get(name);
-    return given && /^[\w$]{2,}$/.test(given) && !/^([a-z]|mem|code)_?\d*$/.test(given) && !isStandard(given)
-      ? given
-      : null;
+    const isShort = !/^[\w$]{2,}$/.test(given ?? '') || /^([a-z]|mem|code)_?\d*$/.test(given);
+    return isShort || isStandard(given) || RESERVED.has(given) || NOT_FREE.has(given) ? null : given;
   };
   const stacks = new Set(fixed.filter((p) => p[0] === 'cell').map((p) => str(p[1])));
   const holders = new Map();

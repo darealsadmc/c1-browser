@@ -23,3 +23,9 @@ export const BROWSER = new Set(
 const ALWAYS = new Set(['undefined', 'NaN', 'Infinity', 'window', 'self', 'document', 'navigator', 'location']);
 export const isAlwaysThere = (name) => LANGUAGE.has(name) || ALWAYS.has(name);
 export const isStandard = (name) => LANGUAGE.has(name) || BROWSER.has(name);
+// Words of the language, also those that only strict code keeps for itself.
+export const RESERVED = new Set(
+  `await break case catch class const continue debugger default delete do else enum export extends false finally for
+  function if implements import in instanceof interface let new null package private protected public return static super
+  switch this throw true try typeof var void while with yield`.split(/\s+/),
+);
