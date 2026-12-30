@@ -382,6 +382,11 @@ A program calls its own functions in one of two ways.
 Limits: a number that a function object keeps from where it was made is not found. A list that a function finds empty is taken for a new one if it
 was never seen before the call. A function that never ran is not in the code.
 
+A function of the script itself that the program hands to a built-in one, `[v].map((x) => x + 1)`, is declared at the
+top of the code with its own text, `const fn198 = (x) => x + 1;`, if it uses nothing from outside
+(`src/named-functions.js`). Any other one is declared as a function that calls `stopped()` and says why. Code that does
+not parse is `open`, and the reading says so.
+
 ### What belongs to one call
 
 An interpreter can keep the registers of all calls in one list, each call behind a base of its own, or have one stack, one list or one chain

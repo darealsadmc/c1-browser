@@ -29,6 +29,7 @@ import { EACH_TIME } from './granted.js';
 import { Beginning, cellOf, Guests } from './guests.js';
 import { addressLists, blockOf, functionsOf, instructionsOf } from './instructions.js';
 import { inLines, joinLetters } from './letters-together.js';
+import { NamedFunctions } from './named-functions.js';
 import { NeverRan } from './never-ran.js';
 import { openParts } from './open-parts.js';
 import { headingOf, interpreterIn } from './program-heading.js';
@@ -356,9 +357,10 @@ function othersOf(instructions, tables) {
   return (list) => tables.isSet(list) && (!isOpen || !tables.wasListed(list));
 }
 
-// Short names: Map text of a formula -> { name, kind, f }. `kind` is own (r3 is a variable), list, or variable.
+// Short names: Map text of a formula -> { name, kind, f }. `kind` is own (r3 is a variable), list, variable,
+// or function, one of the script that the code declares.
 // `taken` are the names of lists and variables in all functions, `common` the variables that all of them share.
-function namesFor(formulas, written, places, program, initial, fixed, { taken, common, variables }) {
+function namesFor(formulas, written, places, program, initial, fixed, { taken, common, variables, functions }) {
   const names = new Map();
   const mine = new Set(); // Registers are local, so each function may call them r
   const call = (wish, as = taken) => {
@@ -391,7 +393,10 @@ function namesFor(formulas, written, places, program, initial, fixed, { taken, c
     names.set(key, { name, kind: own ? 'own' : 'list', f });
   }
   for (const g of formulas.flatMap((f) => [...walk(f)])) {
-    if (g[0] !== 'var' || names.has(str(g))) continue;
+    if (names.has(str(g))) continue;
+    const called = g[0] === 'object' ? functions.of(g[1], taken) : null;
+    if (called) names.set(str(g), { name: called, kind: 'function', f: g });
+    if (g[0] !== 'var') continue;
     const name = /^t\d+$/.test(g[1]) ? g[1] : (common.get(g[1]) ?? call(original(g[1]) ?? 'v'));
     if (places.shared.has(g[1])) common.set(g[1], name);
     names.set(str(g), { name, kind: 'variable', f: g });
@@ -648,7 +653,12 @@ function linesOf(bodies, entry, names, opened) {
 // { code, lines: [{ text, pc, pcs }], params: [{ name, value }], listing, missing, functions }
 export function decompile(lifted, explained, { run: index = 0, others = [] } = {}) {
   const guests = new Guests(lifted, index, others);
-  const naming = { taken: new Set(), common: new Map(), variables: lifted.variables };
+  const naming = {
+    taken: new Set(),
+    common: new Map(),
+    variables: lifted.variables,
+    functions: new NamedFunctions(lifted.textOf),
+  };
   const about = { lifted, explained, guests, naming };
   const main = functionOf(about, guests.main);
   // Every function that main or another one of them calls.
@@ -683,7 +693,12 @@ export function decompile(lifted, explained, { run: index = 0, others = [] } = {
   }));
   // What the program takes for granted because it was the same each time.
   const rests = [...new Set(parts.flatMap((f) => [...f.rests]))].map((check) => check + EACH_TIME);
-  const inside = [...declared(starts), ...main.inner.flatMap((f) => f.text()), ...main.lines()];
+  const inside = [
+    ...declared(starts),
+    ...naming.functions.lines(),
+    ...main.inner.flatMap((f) => f.text()),
+    ...main.lines(),
+  ];
   if (hasAssumed(inside)) rests.push('a value marked as assumed was the same each time');
   if (lifted.rewrittenBy?.length)
     rests.push(`the program says what it said in the recording, and ${lifted.rewrittenBy.join(', ')} can change it`);

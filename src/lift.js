@@ -25,6 +25,7 @@ import { CopiedLists } from './copied-lists.js';
 import { changerOf, movedBy } from './moved-handlers.js';
 import { KeptFormulas, KeptNode, stepsOfPosition } from './kept-formulas.js';
 import { noteBook } from './node-notes.js';
+import { functionTexts } from './named-functions.js';
 import { giveOneName, nameOutputs } from './one-name.js';
 import { joinCopies, workOf } from './same-code.js';
 import { isCode, isFixed, isText, mayBeText, OTHER, Ref, Shadow, stepsOf } from './shadow.js';
@@ -1776,6 +1777,7 @@ function cut(records, dispatch, about, most) {
     evaluated,
     versions,
     codes: shadow.codes,
+    textOf: functionTexts(records, shadow.codes),
     names: names.given,
   };
 }
