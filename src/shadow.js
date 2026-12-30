@@ -1463,6 +1463,7 @@ export class Shadow {
     const from = f.acc;
     f.pending = (v) => {
       const node = this.#made(f, { name: 'fresh', kind: 'list', args: [spread(from)] }, v);
+      if (!isFirm(from)) this.#worked.add(v.id);
       // What lies in it is known as a value. Whoever reads it, or is called with it, takes it out of the new list.
       this.entriesOf(from).forEach(
         (held, n) => held && this.#cells.set(`${v.id}.${n}`, { v: held.v, epoch: -1, at: this.steps }),
@@ -1472,7 +1473,10 @@ export class Shadow {
     return true;
   }
   #makes(f, kind, args) {
-    f.pending = (v) => this.#made(f, { name: 'fresh', kind, args }, v);
+    f.pending = (v) => {
+      if (v instanceof Ref && !args.every(isFirm)) this.#worked.add(v.id);
+      return this.#made(f, { name: 'fresh', kind, args }, v);
+    };
     return true;
   }
   // `{ a: 1, ...from }`, and `const { a, ...rest } = from`.
@@ -1506,7 +1510,6 @@ export class Shadow {
   // What such an object holds is no constant, although the script never wrote it. Of an object that it was made of only
   // the number is known here, and not whether another one can be there the next time.
   #workedOut(v, from, newest) {
-    const isFirm = (node) => isFixed(node) && (!(node?.v instanceof Ref) || isCode(node.v));
     if (v instanceof Ref && v.id > newest && !from.every(isFirm)) this.#worked.add(v.id);
   }
   // A new object. Like a call, it stays where it is: made twice, it is two objects.
@@ -1796,6 +1799,8 @@ export const isFixed = (node) => {
   if (node.op === 'cell') return node.args[0].v?.what === 'Array' && isFixed(node.args[1]) && primitive(node.v);
   return node.op !== 'given' && node.op !== 'reg' && node.op !== 'call' && node.args.length > 0 && node.args.every(isFixed); // prettier-ignore
 };
+// The same the next time, also what lies in it.
+const isFirm = (node) => isFixed(node) && (!(node?.v instanceof Ref) || isCode(node.v));
 export const TYPES = ['number', 'string', 'symbol', 'boolean', 'bigint', 'undefined', 'function', 'object']; // V8's TestTypeOfFlags
 const ASSIGN = constant(new Ref('assign', 'native', 'assign'));
 const spread = (list) => ({ op: 'spread', args: [list], v: OTHER });

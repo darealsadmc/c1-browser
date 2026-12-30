@@ -26,6 +26,11 @@ exact('lists made of what is in others', [
   ['[[...x], y]', ...LISTS],
   ['[...x, 1, y]', ...LISTS],
 ]);
+exact('how much is in what is made of others', [
+  ['[...x].length + 1', ...LISTS],
+  ['[[...x.entries()].length, y]', ...LISTS],
+  ['[...new Set(y)].length', [0, 'aab'], [0, 'abcd'], [0, ''], [0, 'xx']],
+]);
 exact('arguments out of a list', [
   ['new Array(...x)', ...LISTS],
   ['new Array(y, ...x)', ...LISTS],
