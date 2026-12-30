@@ -198,6 +198,7 @@ export const CALC = {
   '!': (a) => !a,
   bool: (a) => !!a,
   number: (a) => Number(a),
+  text: (a) => `${a}`,
   i8: (a) => (a << 24) >> 24,
   u8: (a) => a & 255,
   i16: (a) => (a << 16) >> 16,
@@ -1209,6 +1210,10 @@ export class Shadow {
         return;
       case 'ToBoolean':
         f.acc = this.#one('bool', acc);
+        return;
+      case 'ToString': // `${x}`. What an object gives is only known behind it
+        if (acc.op === 'const' && primitive(acc.v) && typeof acc.v !== 'symbol') f.acc = constant(CALC.text(acc.v));
+        else if (acc.op !== 'text' && !(acc.op === 'typeof')) wait((v) => ({ op: 'text', args: [acc], v }));
         return;
       case 'ToBooleanLogicalNot':
       case 'LogicalNot':

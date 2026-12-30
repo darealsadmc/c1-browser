@@ -334,6 +334,8 @@ export function text(f, names = {}, outer = 0) {
       return isSurelyNumber(f[1]) ? t(f[1], outer) : wrap(`+${t(f[1], 15)}`, 14);
     case 'typeof':
       return wrap(`typeof ${t(f[1], 15)}`, 14);
+    case 'text':
+      return `\`\${${t(f[1])}}\``;
     case 'f32':
       return `Math.fround(${t(f[1])})`;
     case 'clamped':

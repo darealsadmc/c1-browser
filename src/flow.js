@@ -44,7 +44,7 @@ const foldOne = (g) => {
 // join(), slice(), indexOf() or JSON.stringify().
 const OF_LETTERS = /^(charCodeAt|codePointAt|charAt|substring|substr|fromCharCode|fromCodePoint|parseInt|parseFloat)$/;
 const takesLists = ([op, name]) =>
-  /^(invoke|in|new|spread|copy|rest)$/.test(op) || (op === 'call' && !OF_LETTERS.test(name) && !isOfMath(name));
+  /^(invoke|in|new|spread|copy|rest|text)$/.test(op) || (op === 'call' && !OF_LETTERS.test(name) && !isOfMath(name));
 // These give a list that nobody else has.
 const NEW_LISTS =
   /^(concat|slice|splice|map|filter|flat|flatMap|split|toReversed|toSorted|toSpliced|with|keys|values|entries|getOwnPropertyNames)$/;
