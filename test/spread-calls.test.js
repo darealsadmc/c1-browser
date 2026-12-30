@@ -15,6 +15,13 @@ const FORMS = {
   'push that gives the length': [`const l = s.pop(), m = [1]; s.push(m.push(...l) * 100 + m[2]);`],
   unshift: [`const l = s.pop(), m = [1]; m.unshift(...l); s.push(m.length * 100 + m[0]);`],
   splice: [`const l = s.pop(), m = [1, 2, 3]; m.splice(1, 1, ...l); s.push(m.length * 100 + m[1]);`],
+  'call() with a list': [`const l = s.pop(); s.push(add.call(null, ...l));`, ADDS],
+  'call() with an argument before the list': [`const l = s.pop(); s.push(add.call(null, l.length, ...l));`, ADDS],
+  'call() with a list that begins with this': [
+    `const l = s.pop(), o = { by: 3 }; s.push(less.call(...[o, l[0]]));`,
+    'function less(v) { return v - this.by | 0; }',
+  ],
+  'a bound function': [`const l = s.pop(); s.push(add.bind(null, 7)(...l));`, ADDS],
   'one more argument behind the list': [`const l = s.pop(); s.push(add(...l, 4));`, ADDS],
   'arguments on both sides of the list': [`const l = s.pop(); s.push(add(l.length, ...l, 4));`, ADDS],
   'two lists': [`const l = s.pop(), m = [l.length, 8]; s.push(add(...l, ...m));`, ADDS],

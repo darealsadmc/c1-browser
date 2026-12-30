@@ -816,15 +816,6 @@ export class Shadow {
     if (!call) return [];
     const is = (node) => isFunctionOf(node, code);
     if (is(call.callee) && !call.isSpread) return [call.receiver, ...call.args];
-    if (call.callee.v instanceof Ref && call.callee.v.what === 'bound') {
-      const [target, bound = 0] = call.callee.v.about.split('+');
-      // What was bound, `this` first, is known if the same instruction did it.
-      const made = this.#bound.get(call.callee.v.id);
-      const own = made?.epoch === this.#epoch ? made.args : [];
-      const before = Array.from({ length: 1 + Number(bound) }, (_, n) => own[n]);
-      if (target === `${code.script}:${code.start}`) return [...before, ...call.args];
-    }
-    // Through a built-in that passes a list or its own arguments on.
     const { name } = call;
     const listed = (list, ...before) => {
       const { id } = list?.v ?? {};
@@ -836,10 +827,22 @@ export class Shadow {
         passed[before.length + n] ??= this.#load(list, constant(n), values[before.length + n]);
       return Object.assign(passed, { list, at: before.length });
     };
-    if (is(call.callee)) return listed(call.args.at(-1), call.receiver, ...call.args.slice(0, -1));
+    // The last of several arguments can be a list of all others.
+    const inTurn = (before, args) =>
+      call.isSpread ? listed(args.at(-1), ...before, ...args.slice(0, -1)) : [...before, ...args];
+    if (call.callee.v instanceof Ref && call.callee.v.what === 'bound') {
+      const [target, bound = 0] = call.callee.v.about.split('+');
+      // What was bound, `this` first, is known if the same instruction did it.
+      const made = this.#bound.get(call.callee.v.id);
+      const own = made?.epoch === this.#epoch ? made.args : [];
+      const before = Array.from({ length: 1 + Number(bound) }, (_, n) => own[n]);
+      if (target === `${code.script}:${code.start}`) return inTurn(before, call.args);
+    }
+    // Through a built-in that passes a list or its own arguments on.
+    if (is(call.callee)) return inTurn([call.receiver], call.args);
     if (name === 'apply' && is(call.receiver)) return listed(call.args[1], call.args[0]);
     if (name === 'apply' && is(call.args[0])) return listed(call.args[2], call.args[1]);
-    if (name === 'call' && is(call.receiver)) return call.args;
+    if (name === 'call' && is(call.receiver)) return inTurn([], call.args);
     return [];
   }
   // The function itself, which its own code reads when it calls itself by its name. Undefined if nobody saw which one.
