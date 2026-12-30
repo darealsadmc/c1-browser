@@ -311,7 +311,8 @@ export class VmView {
   }
   // Back over the instructions that made a value. `slot` can also be `argument2`: what the call of this step was
   // given. { ends: [{ kind, name, value, step }], made: [{ step, address, name, formula, value, how, from }], isCut }.
-  // `from` has the positions in `made` that went into it; the first one is the value itself.
+  // `from` has the positions in `made` that went into it or picked something for it; the first one is the value itself.
+  // `of`: { made, ends }, the positions of those that went into it.
   origin(slot, n) {
     const { follower } = this;
     const [, argument] = /^argument(\d+)$/.exec(slot) ?? [];
@@ -324,6 +325,7 @@ export class VmView {
       found = follower.backFrom(f, n, part);
     } else found = follower.back(this.#keyOf(slot, n), n);
     const { nodes, ends, isCut } = found;
+    const placeOf = new Map(ends.map((end, k) => [end, k]));
     return {
       ends: ends.map(({ kind, how, name, key, v, step }) => ({
         kind,
@@ -340,6 +342,7 @@ export class VmView {
         value: show(node.v),
         how: node.how,
         from: [...new Set(node.from.filter((x) => 'node' in x).map((x) => x.node))],
+        of: intoIt(node.from, placeOf),
       })),
       isCut,
     };
@@ -367,4 +370,12 @@ export class VmView {
     }));
     return { uses: uses_, isCut };
   }
+}
+// The positions of what went into a value itself, each once.
+function intoIt(links, placeOf) {
+  const those = links.filter((x) => x.how === 'value');
+  return {
+    made: [...new Set(those.flatMap((x) => ('node' in x ? [x.node] : [])))],
+    ends: [...new Set(those.flatMap((x) => (placeOf.has(x.end) ? [placeOf.get(x.end)] : [])))],
+  };
 }

@@ -246,6 +246,12 @@ For the whole lift this is worked out, not measured: with the shares of the prof
 each different instruction, and the rest as it is, the long text would take a third to a quarter of the 10 s of today and krak a bit less
 than half of the 1.7 s. A complete `Shadow` does more than the prototype and will be slower than it.
 
+### Decided for later
+
+- Not before the release. Then whole walks move, with all they ask, and those for the dispatcher and the decoders first.
+- As a native program, not as WASM. The command line can start it, and the C1 page can ask a process of our own browser.
+- JavaScript stays the reference: 0 different, and both can be asked by anybody.
+
 ### Where the time goes, and what asking once for each different instruction could save
 
 `findDispatch()` and `lift()` together, from a CPU profile, two runs each, other work beside them. They walk the trace four times: for

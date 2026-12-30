@@ -213,7 +213,13 @@ export class VmDesk {
   }
   origin({ slot, n }) {
     const { ends, made: all, isCut } = this.#view.origin(slot, n);
-    const made = all.filter((m) => m.how === 'value');
+    // Without what only picked something, so what went into each stands at another position now.
+    const values = all.map((m, k) => ({ ...m, k })).filter((m) => m.how === 'value');
+    const now = new Map(values.slice(0, USES).map(({ k }, n) => [k, n]));
+    const made = values.map(({ from, k: before, of, ...m }) => ({
+      ...m,
+      of: { made: of.made.flatMap((k) => now.get(k) ?? []), ends: of.ends.filter((k) => k < USES) },
+    }));
     return {
       ends: ends.slice(0, USES),
       made: made.slice(0, USES),
