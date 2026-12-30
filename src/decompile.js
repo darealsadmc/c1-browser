@@ -8,6 +8,7 @@ import {
   gatherChoices,
   inOrder,
   interfaces,
+  isLonger,
   isNum,
   isYesOrNo,
   join,
@@ -82,7 +83,7 @@ function asBlocks(b, helper, places) {
     // Where it goes and what it gives was worked out before the effects, so what they change is kept aside.
     const early = [];
     const keep = (f) => {
-      if (!effects.some((e) => places.isStale(f, e.to))) return f;
+      if (!effects.some((e) => places.isStale(f, e))) return f;
       const known = early.find((s) => same(s.f, f));
       if (known) return known.to;
       early.push({ to: helper(), f });
@@ -192,7 +193,7 @@ function withCalls(w, { done, names, named, rest, helper, places }) {
     left = left.filter((e) => e.since !== n);
     const saved = new Map();
     const save = (f) => {
-      const isChanged = (g) => early.some((e) => !e.isNew && places.changes(e.to, g));
+      const isChanged = (g) => early.some((e) => !e.isNew && places.changes(e.to, g, e.f));
       if ((f[0] === 'var' || f[0] === 'cell') && isChanged(f)) {
         if (!saved.has(str(f))) saved.set(str(f), { to: helper(), f });
         return saved.get(str(f)).to;
@@ -213,37 +214,39 @@ function withCalls(w, { done, names, named, rest, helper, places }) {
   return [end, inTurn(left, helper, places), out];
 }
 // All effects of one moment in an order, see `inOrder`. Each speaks of the lists as they were, and a write behind the
-// end makes one longer. So where one asks for the length after such a write, it was read before all of them. Values
-// that are pushed come first, or the push could not be written as one.
+// end makes one longer, a new length can make one shorter. So what is read after such a write was read before all of
+// them. Values that are pushed come first, or the push could not be written as one.
 function inTurn(effects, helper, places) {
   const plain = inOrder(effects, helper, places);
-  const late = lateLengths(plain, places);
+  const late = lateReads(plain, places);
   if (!late.length) return plain;
   const first = [];
   const early = (f) => {
-    if (!late.some((length) => [...walk(f)].some((g) => same(g, length)))) return f;
+    if (!late.some((read) => [...walk(f)].some((g) => same(g, read)))) return f;
     first.push({ to: helper(), f });
     return first.at(-1).to;
   };
   const values = effects.map((e) => (isLonger(e) ? e : { ...e, f: early(e.f) }));
   const pushing = inOrder(values, helper, places);
-  if (!lateLengths(pushing, places).length) return [...first, ...pushing];
-  const kept = late.map((length) => ({ to: helper(), f: length }));
+  if (!lateReads(pushing, places).length) return [...first, ...pushing];
+  const kept = late.map((f) => ({ to: helper(), f }));
   const old = (f, isTarget) => kept.reduce((g, k) => swap(g, k.f, k.to, isTarget), f);
   const all = effects.map((e) => ({ ...e, to: old(e.to, true), f: old(e.f) }));
   return [...kept, ...inOrder(all, helper, places)];
 }
-// The lengths that are read after something was written into their list.
-function lateLengths(effects, places) {
+// What is read after something was written that changes it without naming it: the length of a list that got an entry,
+// and the entries of one that was made shorter.
+function lateReads(effects, places) {
   const [late, written] = [new Map(), []];
   for (const { to, f, push, isNew } of pushes(effects)) {
     // A push asks for no length, and another write may, to find its place.
     const asked = [f, ...(to[0] === 'cell' && !push ? to.slice(1) : [])].flatMap((x) => [...walk(x)]);
-    const isLate = (g) => written.some((w) => !places.mayBe(w, g) && places.changes(w, g));
+    const isLate = (g) => written.some((w) => !places.mayBe(w.to, g) && places.changes(w.to, g, w.f));
     for (const g of asked) if (isLate(g)) late.set(str(g), g);
-    if (!isNew) written.push(to); // What this instruction makes is spoken of as it is when it is filled
+    if (!isNew) written.push({ to, f }); // What this instruction makes is spoken of as it is when it is filled
   }
-  return [...late.values()];
+  // An entry goes before the length that finds it.
+  return [...late.values()].sort((a, b) => str(b).length - str(a).length);
 }
 // An instruction that is not explained stands in the code by its number and address. What it did to registers and
 // memory is not known, so nothing before it may be left out. Where it went next is known from the recording.
@@ -409,14 +412,6 @@ function pushes(body) {
   }
   return out;
 }
-// `list.length += 2`
-const isLonger = ({ to, f }) =>
-  to[0] === 'cell' &&
-  to[2][1] === 'length' &&
-  f[0] === '+' &&
-  same(f[1], to) &&
-  Number.isInteger(f[2][1]) &&
-  f[2][1] > 0;
 // Whether this is the n-th value that was put behind the end of the list, which gets longer in `s`. The first push
 // makes it longer already, so no later value may ask how long it is.
 const isPushed = ({ to, f, push }, n, s) =>

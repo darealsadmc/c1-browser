@@ -65,24 +65,35 @@ export class Places {
     const index = (key) => key[0] === '+' || isNum(key) || (key[0] === 'cell' && same(key[2], num('length')));
     return !(isWord(a[2]) && index(b[2])) && !(isWord(b[2]) && index(a[2]));
   }
-  // Whether what is written to `to` can change what `g` holds. An entry behind the end makes its list longer.
-  changes(to, g) {
+  // Whether what is written to `to` can change what `g` holds. An entry behind the end makes its list longer, and a
+  // shorter list has lost its last entries. `f`: what is written, if that is known.
+  changes(to, g, f) {
     if (this.mayBe(to, g)) return true;
-    const isLength = g[0] === 'cell' && same(g[2], num('length'));
-    return isLength && to[0] === 'cell' && this.mayBe(['cell', to[1], g[2]], g) && !isWord(to[2]);
+    if (g[0] !== 'cell' || to[0] !== 'cell' || !this.mayBe(['cell', to[1], g[2]], g)) return false;
+    if (same(g[2], num('length'))) return !isWord(to[2]);
+    return same(to[2], num('length')) && !isWord(g[2]) && !(f && isLonger({ to, f }));
   }
   mentions(f, to) {
     return [...walk(f)].some((g) => this.mayBe(g, to));
   }
   // Whether a formula has another value after something is written to `to`.
-  isStale(f, to) {
-    return [...walk(f)].some((g) => this.changes(to, g));
+  isStale(f, { to, f: value }) {
+    return [...walk(f)].some((g) => this.changes(to, g, value));
   }
   // Whether a statement reads a place that `to` may be.
   reads(s, to) {
     return this.mentions(s.f, to) || (s.to[0] === 'cell' && (this.mentions(s.to[1], to) || this.mentions(s.to[2], to)));
   }
 }
+
+// `list.length += 2`
+export const isLonger = ({ to, f }) =>
+  to[0] === 'cell' &&
+  to[2][1] === 'length' &&
+  f[0] === '+' &&
+  same(f[1], to) &&
+  Number.isInteger(f[2][1]) &&
+  f[2][1] > 0;
 
 // `what` becomes `by`. With `onlyInside` the formula itself stays: the target of a statement is no reading.
 export const swap = (f, what, by, onlyInside) =>
@@ -454,7 +465,7 @@ function usesOf(b, n, about, places) {
     if (o.wild || (!times && places.reads(o, s.to))) out.hidden = true;
     if (times) out.uses.push({ k, times, clear: out.clear });
     const writes = [o.to, ...(o.flag ? [o.flag] : []), ...(run?.writes.values() ?? [])];
-    if (writes.some((w) => inputs.some((g) => places.changes(w, g)))) out.clear = false;
+    if (writes.some((w) => inputs.some((g) => places.changes(w, g, w === o.to ? o.f : undefined)))) out.clear = false;
     if (o.wild || (o.kept && shared)) out.clear = false;
     if (same(o.to, s.to)) out.ended = true;
     else if (writes.some((w) => places.mayBe(w, s.to))) out.clear = false;
