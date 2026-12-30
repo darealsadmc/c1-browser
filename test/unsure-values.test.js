@@ -1,4 +1,5 @@
-// What a recording does not tell by itself, such as which of two writes to one place came later.
+// Values that a recording does not tell by themselves: calculations with objects, names that are objects, and which of
+// two writes to one place came later.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import vm from 'node:vm';
@@ -43,6 +44,17 @@ function compare(source, { code, params }, input, others) {
 const OTHERS = [0, 1, 2, 3, 4, 40, -9, 1000];
 const isExplained = ({ score }) => score.stepsExplained === score.steps;
 
+test('an instruction that calculates with an object is explained', { skip }, async () => {
+  const source = script(
+    '4,5, 2,6,5,5, 2,0,0,6, 1,0,0,1, 4,5, 5,6,5, 2,0,0,6, 1,0,0,2, 3,0',
+    'case 4: r[c[p++]] = Math; break; case 5: r[c[p]] = -r[c[p + 1]] | 0; p += 2; break;',
+  );
+  const { explained, reading, made } = await read(source, 23);
+  assert.ok(isExplained(explained), made.code);
+  assert.deepEqual(compare(source, made, 23, OTHERS), { right: 8, wrong: 0, stops: 0 }, made.code);
+  assert.match(reading.state, /^(checked|fits|assumed)$/, JSON.stringify(reading));
+});
+
 test('of two writes the later one stays, also where they meet only sometimes', { skip }, async () => {
   const source = script(
     '4,3,4,3,0, 1,0,3,4, 4,5,3,3,0, 2,0,0,5, 4,4,5,4,0, 1,0,4,5, 4,6,4,4,0, 1,0,0,6, 2,0,0,3, 1,0,0,4, 3,0',
@@ -60,4 +72,38 @@ test('two writes that met each time stop where they do not', { skip }, async () 
   const { right, wrong } = compare(source, made, 22, OTHERS);
   assert.equal(wrong, 0, made.code);
   assert.ok(right >= 2, made.code);
+});
+
+test('a name that is an object says nothing about what else is there', { skip }, async () => {
+  const more =
+    'case 4: { const o = {}; o[[]] = r[c[p + 1]]; o[[5]] = 2; r[c[p]] = o[""] + o["5"] | 0; p += 2; break; }';
+  const source = script('4,3,0, 2,0,0,3, 1,0,0,1, 4,4,0, 1,0,0,4, 3,0', more);
+  const { reading, made } = await read(source, 23);
+  const { wrong } = compare(source, made, 23, OTHERS);
+  assert.ok(wrong === 0 || !/^(checked|fits)$/.test(reading.state), `${JSON.stringify(reading)}\n${made.code}`);
+});
+
+test('what stands behind a loop is known, unless the loop reads the program', { skip }, async () => {
+  const more = `case 4: r[c[p++]] = { x: r[c[p++]] & 3 | 40 }; break;
+    case 5: { let n = r[c[p++]] & 1, s = 0; for (let i = 0; i < n; i++) s += c[p++]; r[c[p++]] = s; break; }
+    case 6: {
+      const from = r[c[p++]], to = r[c[p++]], v = r[c[p++]];
+      let s = 0;
+      to.x = 7;
+      for (let i = 0; i < from.x; i++) s += i ^ v;
+      r[c[p++]] = s;
+      break;
+    }`;
+  // The object that is written to can be the one that says how many rounds there are.
+  const plain = script('4,3,0, 4,4,1, 6,3,4,0,5, 1,0,0,5, 4,4,0, 6,4,3,0,5, 1,0,0,5, 2,0,0,1, 3,0', more);
+  const { explained, made } = await read(plain, 22);
+  assert.ok(isExplained(explained), made.code);
+  assert.doesNotMatch(made.code, /unexplained/);
+  assert.deepEqual(compare(plain, made, 22, OTHERS), { right: 8, wrong: 0, stops: 0 }, made.code);
+  // With an odd number the first 5 takes one operand more, and what it wrote to is another register then.
+  for (const input of [22, 23]) {
+    const reading = script('1,3,3,1, 5,0,4,6, 1,0,0,4, 2,0,0,6, 5,1,2,5, 1,0,0,5, 3,0', more);
+    const { made } = await read(reading, input);
+    assert.equal(compare(reading, made, input, OTHERS).wrong, 0, made.code);
+  }
 });

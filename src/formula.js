@@ -131,6 +131,8 @@ export function evaluate(f, at) {
       const values = all(f.slice(1));
       if (!values) return UNKNOWN;
       const [object, key] = values;
+      // `object[[]]`: only the browser knows what the key is as a text.
+      if (isRef(key)) return at.known?.get(JSON.stringify(f)) ?? UNKNOWN;
       if (typeof object !== 'string') return at.read(object, key);
       if (f[0] === 'char') return object.charCodeAt(key);
       // A method of a text is one of the browser's functions, which only the recording knows.
@@ -167,7 +169,9 @@ export function evaluate(f, at) {
       const values = all(f.slice(1));
       if (!values || !CALC[f[0]]) return UNKNOWN;
       if (/^[=!]/.test(f[0])) return CALC[f[0]](...values.map((v) => (v instanceof Ref && f[0] === '!' ? true : v)));
-      return values.some((v) => v instanceof Ref) ? UNKNOWN : CALC[f[0]](...values);
+      // Which number or text an object gives is only in the recording.
+      if (values.some((v) => v instanceof Ref)) return at.known?.get(JSON.stringify(f)) ?? UNKNOWN;
+      return CALC[f[0]](...values);
     }
   }
 }

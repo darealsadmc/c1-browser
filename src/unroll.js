@@ -40,6 +40,9 @@ function isOtherKey(a, b) {
   return base === other && x !== y && isCount(a) && isCount(b);
 }
 
+// Two names that the code spells out differ in every object. The length of a list follows from its entries.
+const areOtherNames = (a, b) => isName(a) && isName(b) && a[1] !== b[1] && a[1] !== 'length' && b[1] !== 'length';
+
 export function unroll(n, blocks, lasting, tables) {
   if (!n.ways.some((w) => typeof w.ends === 'string')) return null;
   if (n.ways.some((w) => !w.proven)) return null;
@@ -250,7 +253,8 @@ class Run {
     for (const [place, { target }] of this.#writes) {
       if (!target || this.at.key?.has(place)) continue;
       const [object, key] = target;
-      const isOther = str(object) === str(g[1]) ? isOtherKey(key, g[2]) : this.#isApart(object, g[1]);
+      const isInOne = str(object) === str(g[1]);
+      const isOther = isInOne ? isOtherKey(key, g[2]) : areOtherNames(key, g[2]) || this.#isApart(object, g[1]);
       if (isOther) continue;
       // Two places of one list, such as in the registers of the caller and of what it calls.
       if (!this.asks || str(object) !== str(g[1])) throw new CannotUnroll();

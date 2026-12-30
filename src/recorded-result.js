@@ -42,7 +42,10 @@ function memoryAfter(lifted, run) {
         cells.set(place, v);
         seen.add(place);
       }
-      for (const e of s.effects) write(e.place, e.v);
+      for (const e of s.effects) {
+        if (e.isUnnamed) changed.add(Number.parseInt(e.place, 10));
+        else write(e.place, e.v);
+      }
       for (const [place, v] of s.aside) write(place, v);
       for (const { f, v, callee, given = [] } of s.calls) {
         // A literal such as { a: 1 }: nothing says what it began with.

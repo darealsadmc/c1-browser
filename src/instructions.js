@@ -50,8 +50,22 @@ function foundIn({ conditions }, at) {
 }
 // Whether two places of one list were the same was the same each time in some ways, and the formulas are only right for
 // that answer. So it is a condition of the way like any other.
-const asRecorded = (w) =>
-  w.assumes.length ? { ...w, conditions: [...w.conditions, ...w.assumes.map((c) => [...c, SAME_PLACE])] } : w;
+const asRecorded = (w) => {
+  const split = new Set(w.split.map(([f]) => str(f)));
+  const conditions = w.conditions.map(([f, answer]) => (split.has(str(f)) ? [f, answer, SAME_PLACE] : [f, answer]));
+  return { ...w, conditions: [...conditions, ...w.assumes.map((c) => [...c, SAME_PLACE])] };
+};
+
+// Whether all loops of a handler begin and end at one place of the program, whichever way it goes. One that reads
+// operands can take more of them for another input than it did in the recording.
+function isStaying(blocks) {
+  const goesOn = [...blocks].flatMap(([at, ways]) =>
+    ways.filter((w) => typeof w.ends === 'string').map((w) => [at, w]),
+  );
+  const begins = new Set(goesOn.filter(([at]) => at === 'start').map(([, { here }]) => str(here)));
+  const loops = goesOn.filter(([at]) => at !== 'start');
+  return begins.size === 1 && loops.every(([, { here }]) => here?.[0] === 'here' && here[1] === 0);
+}
 
 // Goes through runs that began at one address and gives what each address held and did: Map id -> instruction. An
 // address gets one entry for each version, if its code was changed between two visits.
@@ -130,6 +144,10 @@ export function instructionsOf(lifted, explained, runs, guests) {
         if (!read.has(address)) read.set(address, v);
         bytes.set(address, bytes.has(address) && bytes.get(address) !== v ? UNKNOWN : v);
       }
+      if (s.at !== 'start') {
+        const { from } = s.counter;
+        n.here = n.count > 1 && n.here !== from ? UNKNOWN : from;
+      }
       const way = n.ways.find((w) => wentBy(w, s, now));
       if (!way || !isExplained(way)) unexplained.add(id);
       if (way) n.seen.add(way);
@@ -151,6 +169,10 @@ export function instructionsOf(lifted, explained, runs, guests) {
     if (!node.next.has(way)) node.next.set(way, new Set());
     node.next.get(way).add(next.id);
   });
+  const staying = new Set(
+    [...explained.opcodes].filter(([, { blocks }]) => isStaying(blocks)).map(([opcode]) => opcode),
+  );
+  for (const n of found.values()) if (typeof n.here !== 'number' || !staying.has(n.kind)) n.here = UNKNOWN;
   for (const id of unexplained) {
     const n = found.get(id);
     n.unexplained = new Set(
@@ -513,6 +535,12 @@ export function blockOf(n, { fixed, operands, functions, lists, tables, leave, o
       put(f, (g) => {
         if (g[0] === 'pc') return num(n.pc + g[1]);
         if (g[0] === 'opcode') return num(n.opcode);
+        // Where the interpreter reads on after a loop that reads nothing of the program.
+        if (g[0] === 'here' && n.at !== 'start' && n.here !== UNKNOWN) return num(n.here + g[1]);
+        if (g[0] === 'at' && n.at !== 'start' && n.here !== UNKNOWN) {
+          const v = byteAt(n.here + g[1]);
+          return typeof v === 'number' ? num(v) : null;
+        }
         if (g[0] === 'object' && n.makes?.has(g[1])) return ['guest', n.makes.get(g[1])];
         if (operands.is(g)) {
           const key = str(g);

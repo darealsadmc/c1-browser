@@ -28,7 +28,7 @@ import { noteBook } from './node-notes.js';
 import { functionTexts } from './named-functions.js';
 import { giveOneName, nameOutputs } from './one-name.js';
 import { joinCopies, workOf } from './same-code.js';
-import { isCode, isFixed, isText, mayBeText, OTHER, Ref, Shadow, stepsOf } from './shadow.js';
+import { isCode, isFixed, isText, mayBeText, OTHER, Ref, Shadow, stepsOf, unnamedPlace } from './shadow.js';
 import { ListChanges } from './list-changes.js';
 import { LANGUAGE } from './standard.js';
 import { LOST, States } from './vm-states.js';
@@ -38,6 +38,7 @@ import { ValuesBefore } from './values-before.js';
 
 const isNumber = (v) => typeof v === 'number';
 const isIndex = (v) => Number.isInteger(v) && v >= 0;
+const isSymbol = ({ v }) => typeof v === 'symbol' && v !== OTHER;
 const isScope = (v) => v instanceof Ref && v.what === 'scope';
 const isMemory = (object, key) =>
   isIndex(key.v) && (typeof object.v === 'string' || (object.v instanceof Ref && !isScope(object.v)));
@@ -489,6 +490,7 @@ class Stretch {
   makes = []; // Functions that were put into the list of handlers
   aside = []; // What functions of others wrote: [place, value]
   changed = null; // Object that a built-in function changed -> all that happened to it from then on
+  unnamed = new Set(); // Objects that it wrote to under a name that nobody knows, see putUnnamed()
   known = new Map(); // What functions gave whose result depends on nothing else, by their formula
   reads = new Map(); // What was in the places that were read
   constructor(at, here) {
@@ -848,6 +850,7 @@ function cut(records, dispatch, about, most) {
   };
   // `next`: the read that fetched the next opcode, when the stretch ends with one.
   let size = 0;
+  const unclear = new WeakSet(); // Reads of what an instruction may have written itself, under a name nobody knows
   let isAsRead = false; // Name the places that a value was read from, not what was written there before
   let deepest = 0;
   let isTooLong = false;
@@ -916,11 +919,14 @@ function cut(records, dispatch, about, most) {
             return node === step.read ? ['op', 0] : address(from.v, ['op', 'at']);
           }
         }
+        if (unclear.has(node)) return ['given', 'written before'];
         if (node.from && !isAsRead) return of(node.from);
         // A value that was decoded from the program has no place of its own.
         if (node.cell) stretch.reads.set(node.cell, v);
         const f = [node.as ?? 'cell', of(object), of(key)];
-        if (typeof object.v === 'string' && typeof key.v === 'string') stretch.known.set(JSON.stringify(f), v);
+        const isNamedByObject = typeof key.v === 'symbol' || key.v instanceof Ref;
+        if (isNamedByObject || (typeof object.v === 'string' && typeof key.v === 'string'))
+          stretch.known.set(JSON.stringify(f), v);
         return f;
       }
       case 'call':
@@ -928,7 +934,7 @@ function cut(records, dispatch, about, most) {
       case '+': {
         const [a, b] = node.args;
         if (mayBeText(node)) (typeof v === 'string' ? joined : added).add(step.opcode);
-        return sum(of(a), of(b));
+        return ofObject(node, sum(of(a), of(b)));
       }
       case 'in':
       case 'instanceof': {
@@ -937,8 +943,13 @@ function cut(records, dispatch, about, most) {
         return f;
       }
       default:
-        return [node.op, ...node.args.map(of)];
+        return ofObject(node, [node.op, ...node.args.map(of)]);
     }
+  };
+  // `-Math`, or `list ^ 5`: which number an object gives is not in the formula, only in the recording.
+  const ofObject = ({ args, v }, f) => {
+    if (args.some((arg) => arg.v instanceof Ref)) stretch.known.set(JSON.stringify(f), v);
+    return f;
   };
   // A function is called by its name, unless the VM found it through its own memory: then how it found it is what
   // matters.
@@ -991,8 +1002,11 @@ function cut(records, dispatch, about, most) {
     const isTold = (name) => stretch.changed?.has(Number.parseInt(name, 10)) && isCellName(name);
     for (const [name, v] of reads)
       if (name && !isTold(name)) states.read(keyOf(name, isCellName(name)), name, run.index, v);
-    for (const [name, { v, target }] of stretch.writes)
-      if (!target || !isTold(name)) states.write(keyOf(name, !!target), name, run.index, v, step.n);
+    for (const [name, { v, target, isUnnamed }] of stretch.writes) {
+      if (isUnnamed && !isSymbol(target[1])) states.lose(target[0].v.id, step.n, { name: 'toString' });
+      else if (!isUnnamed && (!target || !isTold(name)))
+        states.write(keyOf(name, !!target), name, run.index, v, step.n);
+    }
     for (const [cell, v] of stretch.aside) if (!isTold(cell)) states.write(cell, cell, run.index, v, step.n);
     for (const all of stretch.changed?.values() ?? []) for (const tell of all) tell(step.n);
     states.isKind(step.n, step.kind);
@@ -1055,14 +1069,22 @@ function cut(records, dispatch, about, most) {
       taken.push({ f: intern(f), outcome, key });
     }
     const effects = [];
-    for (const [name, { node, target, v, since, isHandler }] of stretch.writes) {
+    for (const [name, { node, target, v, since, isHandler, isUnnamed }] of stretch.writes) {
       if (target) run.written.add(name);
       if (isPosition(name) && isNumber(v)) continue; // A frame that is over can be emptied
       if (target && isNumber(v) && isPosition(placeName({ op: 'cell', args: target }, names))) continue;
       const f = intern(formula(node, next));
       const to = target ? [intern(formula(target[0], next)), intern(formula(target[1], next))] : null;
       // `since`: how many calls were made before
-      effects.push({ place: name, target: to, f, v, since, ...(isHandler && { isHandler }) });
+      effects.push({
+        place: name,
+        target: to,
+        f,
+        v,
+        since,
+        ...(isHandler && { isHandler }),
+        ...(isUnnamed && { isUnnamed }),
+      });
     }
     if (moved?.left?.target && isNumber(counter)) {
       const { cell, target } = moved.left;
@@ -1379,6 +1401,7 @@ function cut(records, dispatch, about, most) {
       names.see(object.v, running, bytecode, isInside ? run.index : runs.length, isInside);
   };
   shadowEyes.load = (node, object, key) => {
+    if (stretch?.unnamed.has(object.v?.id)) unclear.add(node);
     if (changes) saw(object, key, node.v, false);
     if (isBefore()) inputs.load(node, object);
     const isPage = object.v?.about === 'global';
@@ -1600,6 +1623,7 @@ function cut(records, dispatch, about, most) {
       else if (isStandardObject(node)) outside.set(cell, node);
       else outside.delete(cell);
     }
+    if (stretch && !cell && !away() && object.v instanceof Ref) return void putUnnamed(object, key, node);
     if (!stretch || !cell) return;
     if (away()) {
       stretch.aside.push([cell, node.v]);
@@ -1630,6 +1654,14 @@ function cut(records, dispatch, about, most) {
     if (hasFormulas) meet(object, key, true);
     stretch.writes.delete(cell);
     stretch.writes.set(cell, { node, target: [object, key], v: node.v, since: stretch.calls.length });
+  };
+  // `object[[]] = 0`: the name is what the key gives as a text, and only the browser knows it. A symbol is a name of
+  // its own, so everything else in the object stays as it was.
+  const putUnnamed = (object, key, node) => {
+    if (!isSymbol(key)) stretch.unnamed.add(object.v.id);
+    const name = unnamedPlace(object.v, key.v);
+    stretch.writes.delete(name);
+    stretch.writes.set(name, { node, target: [object, key], v: node.v, since: stretch.calls.length, isUnnamed: true });
   };
   shadowEyes.isChosen = isChosen;
   const chooses = (place, node) => {
