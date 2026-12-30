@@ -524,18 +524,19 @@ function canHold(o, place, places, isNew) {
   if (isNew && count(o.to, place)) return false;
   if (!o.kept) return true;
   if (o.fn !== undefined || o.flag || !/^(call|invoke)$/.test(o.f[0])) return false;
-  const isStandard = (f) => f[0] === 'cell' && f[1][0] === 'global'; // Math.imul is always the same
   const inner = parts(o.f).flatMap((f) => [...walk(f)]).filter((f) => !isStandard(f)); // prettier-ignore
   return !inner.some(
     (g) => /^(call|invoke)$/.test(g[0]) || (inputsOf(g).some((x) => !places.isOwn(x)) && !same(g, place)),
   );
 }
+const isStandard = (f) => f[0] === 'cell' && f[1][0] === 'global'; // Math.imul is always the same
 // Where the value of statement n is used until its place gets another one. `clear`: nothing it was made of has
 // changed
 // up to there. `hidden`: it is used in a way that cannot be replaced.
 function usesOf(b, n, about, places) {
   const s = b.body[n];
-  const inputs = [...walk(s.f)].filter((g) => g[0] === 'var' || g[0] === 'cell' || wholeOf(g).length);
+  const isInput = (g) => (g[0] === 'cell' && !isStandard(g)) || g[0] === 'var' || wholeOf(g).length > 0;
+  const inputs = [...walk(s.f)].filter(isInput);
   const shared = inputs.some((g) => (isPlace(g) ? !places.isOwn(g) : true));
   const out = { uses: [], ended: false, clear: true, hidden: false };
   for (let k = n + 1; k < b.body.length && !out.ended; k++) {
@@ -554,32 +555,52 @@ function usesOf(b, n, about, places) {
   }
   return out;
 }
-// Arguments that are put into a new array for apply() become the arguments of a call. Gives whether it changed
-// anything;
-// the entries of such an array are then like variables.
+// How long a new list is that is only filled and then passed on: `new Array(3)`, or `[]` with an entry at each place.
+function lengthOfNew(f, entries) {
+  if (f[0] === 'call' && f[1] === 'Array') return f.length === 4 && isNum(f[3]) && f[3][1] <= 64 ? f[3][1] : null;
+  if (f[0] !== 'fresh' || f[1] !== 'array' || f.length > 2) return null;
+  const filled = new Set(entries.map((o) => o.to[2][1]));
+  const isFull = entries.length <= 64 && Array.from({ length: filled.size }, (_, n) => n).every((n) => filled.has(n));
+  return isFull ? filled.size : null;
+}
+// Arguments that are put into a new array for apply(), or for `f(...list)`, become the arguments of a call. Gives
+// whether it changed anything; the entries of such an array are then like variables.
 export function gatherArguments(blocks, places) {
   let changed = false;
   for (const b of blocks) {
     for (const s of [...b.body]) {
       const { to: t, f } = s;
-      const isNew = isHelper(t) && f[0] === 'call' && f[1] === 'Array' && f.length === 4;
-      if (!isNew || !isNum(f[3]) || f[3][1] > 64) continue;
+      if (!isHelper(t) || !(f[0] === 'fresh' || (f[0] === 'call' && f[1] === 'Array'))) continue;
       const others = b.body.slice(b.body.indexOf(s) + 1);
       const isEntry = (o) => o.to[0] === 'cell' && same(o.to[1], t) && isNum(o.to[2]) && !count(o.f, t);
-      const last = others.findIndex((o) => count(o.f, t));
+      const user = others.find((o) => count(o.f, t));
+      const isInEnd = !user && !!b.end.returns; // `return f(...list)`
+      const last = user ? others.indexOf(user) : isInEnd ? others.length : -1;
+      const whole = user ? user.f : b.end.returns;
       const entries = others.filter(isEntry);
       if (last < 0 || !entries.every((o) => others.indexOf(o) < last)) continue;
-      const passes = (g) => g[0] === 'call' && g[1] === 'apply' && g.length === 5 && same(g[4], t);
-      if (![...walk(others[last].f)].some(passes)) continue;
+      const length = lengthOfNew(f, entries);
+      if (length === null) continue;
+      const applies = (g) => g[0] === 'call' && g[1] === 'apply' && g.length === 5 && same(g[4], t);
+      const spreads = (g) =>
+        (g[0] === 'invoke' || (g[0] === 'call' && g[1] === 'call')) && same(g.at(-1), ['spread', t]);
+      const passes = (g) => applies(g) || spreads(g);
+      if (![...walk(whole)].some(passes)) continue;
       const formulas = blocks.flatMap((x) => x.body.flatMap((o) => [o.f, o.to]));
       const uses = formulas.reduce((sum, g) => sum + count(g, t), 0);
+      const atEnds = blocks.reduce((sum, x) => sum + countEnd(x.end, t), 0);
       // Where it is made, filled and passed on, and nowhere else.
-      if (uses !== entries.length + 2 || blocks.some((x) => countEnd(x.end, t))) continue;
-      const list = Array.from({ length: f[3][1] }, (_, n) => {
+      if (uses + atEnds !== entries.length + 2 || atEnds !== Number(isInEnd)) continue;
+      const list = Array.from({ length }, (_, n) => {
         const entry = ['cell', t, num(n)];
         return entries.some((o) => same(o.to, entry)) ? entry : num(undefined);
       });
-      others[last].f = change(others[last].f, (g) => (passes(g) ? ['invoke', g[2], g[3], ...list] : g));
+      const passed = change(whole, (g) => {
+        if (spreads(g)) return [...g.slice(0, -1), ...list];
+        return applies(g) ? ['invoke', g[2], g[3], ...list] : g;
+      });
+      if (user) user.f = passed;
+      else b.end.returns = passed;
       b.body.splice(b.body.indexOf(s), 1);
       places.own.add(str(t));
       changed = true;

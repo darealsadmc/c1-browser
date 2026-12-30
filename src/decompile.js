@@ -35,6 +35,7 @@ import { NeverRan } from './never-ran.js';
 import { openParts } from './open-parts.js';
 import { headingOf, interpreterIn } from './program-heading.js';
 import { nameScopes } from './scope-copies.js';
+import { callDirectly, withoutKnownMethods } from './known-methods.js';
 import { Ref } from './shadow.js';
 import { isStandard, RESERVED } from './standard.js';
 import { structure } from './structure.js';
@@ -707,6 +708,8 @@ function functionOf({ lifted, explained, guests, naming }, guest) {
       ? undefined
       : (ofProgram(f) ?? sameEverywhere(f, starts, elsewhere, { assumed, rests })));
   if (settle(bodies, live, known)) live = shortest(bodies, places, entry, takes);
+  if (askNoMethods(bodies, entry, { places, initial, program: run.memory, leave }))
+    live = shortest(bodies, places, entry, takes);
   const { evaluated } = lifted;
   const shorten = () => shortest(bodies, places, entry, takes);
   live = joinLetters(bodies, places, { live, evaluated, pushes, shorten });
@@ -1138,7 +1141,8 @@ function carried(bodies, places, entry, says, first) {
 function shortest(bodies, places, entry, takes) {
   let live = shorten(bodies, places, entry, takes);
   for (let changed = true; changed;) {
-    changed = [...bodies.values()].map((blocks) => gatherArguments(blocks, places)).includes(true);
+    const gathers = (blocks) => [gatherArguments(blocks, places), callDirectly(blocks)].includes(true);
+    changed = [...bodies.values()].map(gathers).includes(true);
     for (const [id, blocks] of bodies) {
       const from = id === 'main' ? entry : id;
       if (!gatherChoices(blocks, from)) continue;
@@ -1148,6 +1152,24 @@ function shortest(bodies, places, entry, takes) {
     if (changed) live = shorten(bodies, places, entry, takes);
   }
   return live;
+}
+
+// The questions whether Math.imul is there, see src/known-methods.js. Gives whether it left any out.
+function askNoMethods(bodies, entry, { places, initial, program, leave }) {
+  const written = writtenIn(bodies);
+  const isText = (f) =>
+    (f[0] === 'num' && typeof f[1] === 'string') ||
+    f[0] === 'text' ||
+    (f[0] === 'var' && !written.has(str(f)) && typeof evaluate(f, initial.at({ program })) === 'string');
+  let found = false;
+  for (const [id, blocks] of bodies) {
+    const tell = (f, pc) => leave(`${text(f)} is there`, pc, true);
+    if (!withoutKnownMethods(blocks, { places, isText, leave: tell })) continue;
+    const from = id === 'main' ? entry : id;
+    bodies.set(id, join(reachable(new Map(blocks.map((b) => [b.id, b])), from), from));
+    found = true;
+  }
+  return found;
 }
 
 // Copies of the blocks that can be reached from one of them without calling anything.
