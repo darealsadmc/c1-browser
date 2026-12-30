@@ -789,10 +789,11 @@ function cut(records, dispatch, about, most) {
 
   // ---- Formulas
   // -----------------------------------------------------------------------------------------------------------------
-  // The address of the next instruction. `C[p++]` makes a number of it first, which it is anyway.
+  // The address of the next instruction. `C[p++]` makes a number of it first, which it is anyway, unless the program
+  // is a list of texts.
   const goalOf = (next) => {
     const { address } = unitAt(next);
-    return address.op === 'number' ? address.args[0] : address;
+    return address.op === 'number' && isNumber(address.args[0].v) ? address.args[0] : address;
   };
   // An address that the instruction went to, or the position that it set for that. Otherwise null.
   const goneTo = (node, goal) => {

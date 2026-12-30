@@ -104,9 +104,13 @@ const isAlike = (a, b, depth = 0) => {
   if (a.op !== b.op || !Object.is(a.v, b.v) || depth > MOST_ALIKE) return false;
   if (a.op === 'const') return true;
   if (a.op === 'reg') return a.code === b.code && a.name === b.name;
-  if (a.op === 'cell') return a.cell !== null && a.cell === b.cell;
+  // A text has no place in memory, and nothing changes it, so its length is the same each time.
+  const isOfText = a.op === 'cell' && isText(a.args[0].v) && isText(b.args[0].v);
+  if (a.op === 'cell' && !isOfText) return a.cell !== null && a.cell === b.cell;
   return (
-    a.op in CALC && a.args.length === b.args.length && a.args.every((arg, n) => isAlike(arg, b.args[n], depth + 1))
+    (isOfText || a.op in CALC) &&
+    a.args.length === b.args.length &&
+    a.args.every((arg, n) => isAlike(arg, b.args[n], depth + 1))
   );
 };
 
@@ -1421,12 +1425,16 @@ export class Shadow {
         !lookedUp && receiver.v instanceof Ref && this.#lengths.has(receiver.v.id) ? receiver.v.id : undefined;
       if (native && list !== undefined && name === 'push') return this.#push(receiver, args, v);
       if (native && list !== undefined && name === 'pop') return this.#pop(receiver, v);
+      if (native && list !== undefined && name === 'at' && Number.isInteger(args[0]?.v)) {
+        const at = this.#fromEnd(f, receiver, args[0], this.#lengths.get(list));
+        if (at) return this.#load(receiver, at, v);
+      }
       if (native && !lookedUp && name === 'imul') return { op: 'imul', args, v };
       // A program can be kept in a text. `charCodeAt.call(text, n)` reads it as well.
       const isBorrowed = name === 'call' && receiver.v?.what === 'native' && !isLookedUp(receiver) && args.length > 0;
       const [method, text, given] = isBorrowed ? [receiver.v.about, args[0], args.slice(1)] : [name, receiver, args];
       if (native && !lookedUp && isText(text.v)) {
-        const read = this.#ofText(method, text, given, v);
+        const read = this.#ofText(f, method, text, given, v);
         if (read) return read;
       }
       return called(v);
@@ -1441,8 +1449,12 @@ export class Shadow {
   }
   // What a function gives that takes letters out of a text, or null. With `precise` all of them are one and the same:
   // the numbers of the letters, put together again.
-  #ofText(name, text, args, v) {
-    const at = args[0] ?? constant(0);
+  #ofText(f, name, text, args, v) {
+    const isFromEnd =
+      this.precise &&
+      Number.isInteger(args[0]?.v) &&
+      (name === 'at' || (/^(slice|substr)$/.test(name) && args[0].v < 0));
+    const at = (isFromEnd && this.#fromEnd(f, text, args[0], text.v.length)) || (args[0] ?? constant(0));
     if (name === 'charCodeAt')
       return (this.precise && at.v === 0 && !Number.isNaN(v) && numberOf(text)) || this.#char(text, at, v);
     if (!this.precise || !Number.isInteger(at.v) || at.v < 0) return null;
@@ -1452,10 +1464,28 @@ export class Shadow {
     }
     const isPiece = /^(charAt|at|slice|substring|substr)$/.test(name);
     // Where a piece ends has to follow from where it begins: a fixed number of letters behind it.
-    const isFar = args[1] && !/^(charAt|at)$/.test(name) && (name === 'substr' ? args[1].op !== 'const' : gap(at, args[1]) !== v?.length); // prettier-ignore
+    const isFar = args[1] && !/^(charAt|at)$/.test(name) && (name === 'substr' ? args[1].op !== 'const' : gap(args[0], args[1]) !== v?.length); // prettier-ignore
     if (!isPiece || typeof v !== 'string' || isFar) return null;
     if (args.length < 2 && !/^(charAt|at)$/.test(name)) return null;
+    // Behind the last letter `at` gives no text at all.
+    if (name === 'at' && args[0]?.v >= 0) this.#asks(f, '<', at, this.#load(text, LENGTH, text.v.length));
     return this.#letters(text, at, v);
+  }
+  // `at(-1)` and `slice(-2, …)` count from the end. Null if nobody knows where that is, or if it lies before the first.
+  #fromEnd(f, holder, at, length) {
+    if (at.v < 0 && !(length + at.v >= 0)) return null;
+    this.#asks(f, '===', at, this.#two('|', at, constant(0))); // Of 1.5 and of undefined it takes the whole part
+    this.#asks(f, '<', at, constant(0));
+    if (at.v >= 0) return at;
+    const place = this.#two('+', this.#load(holder, LENGTH, length), at);
+    this.#asks(f, '<', place, constant(0));
+    return place;
+  }
+  // What V8 does here hangs on this comparison, as if the script had a branch for it.
+  #asks(f, op, a, b) {
+    if (a.op === 'const') return;
+    const is = { op, args: [a, b], v: CALC[op](a.v, b.v) };
+    this.#eyes.branch?.({ op: '!', args: [is], v: !is.v }, !is.v, f, f.last);
   }
   #letters(text, at, v) {
     if (!v || v.length > MOST_LETTERS) return null;
