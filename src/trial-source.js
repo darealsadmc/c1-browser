@@ -58,16 +58,22 @@ export function withEntry(text, { frame, loop, heads = [], head }) {
         { at: body.end, text: '}' },
       ];
     });
-    const returns = [...own(g)].filter((n) => n.type === 'ReturnStatement' && n.argument);
+    const returns = [...own(g)].filter((n) => n.type === 'ReturnStatement');
+    const nothing = `${KEY}.gave($c1run, void 0)`;
     entry = { at: beginningOf(f.body), text: `if (${KEY}.enter()) { ${gets.join(' ')} }` };
     return [
       entry,
       { at: beginningOf(g.body), text: `const $c1run = ${KEY}.begin();${loops.length ? '' : `${KEY}.turn($c1run);`}` },
       ...turns,
-      ...returns.flatMap(({ argument: a }) => [
-        { at: a.start, text: `${KEY}.gave($c1run, (` },
-        { at: a.end, text: '))' },
-      ]),
+      ...returns.flatMap(({ start, argument: a }) =>
+        a
+          ? [
+              { at: a.start, text: `${KEY}.gave($c1run, (` },
+              { at: a.end, text: '))' },
+            ]
+          : [{ at: start + 'return'.length, text: ` ${nothing}` }],
+      ),
+      { at: g.body.end - 1, text: `;${nothing};` },
     ];
   };
   const no = (words) => {

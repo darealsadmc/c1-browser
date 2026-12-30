@@ -67,8 +67,7 @@ for (const [name, script] of Object.entries(FORMS))
     assert.equal((0, eval)(script(5, 4)), answer(5, 4));
     const { state, why, code: made } = await read(script(5, 4));
     assert.equal(state, 'checked', why.join('; '));
-    const pushed = [...made.matchAll(/\.push\("(.)"\)/g)].map(([, letter]) => letter);
-    assert.equal(pushed.join(''), LONG);
+    assert.ok(made.includes(JSON.stringify(LONG)), made);
     assert.doesNotMatch(made, /key|\* 77/, 'the key is no part of the program');
   });
 
