@@ -6,6 +6,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { NOT_RECORDED, sayBuild } from './build.js';
 import { findRecording } from './opened.js';
+import { during } from './limit.js';
 import { recordBytes } from './record-writer.js';
 import { readRecording, RecordingReader } from './recording.js';
 import { leftNote } from './replay.js';
@@ -16,6 +17,7 @@ import { madeNotes, traceRun, unreached } from './trace-run.js';
 
 const MEGABYTE = 1 << 20;
 const PIECE = 8 * MEGABYTE;
+const RUNS = 'the script runs, with every step written down';
 const HOOK = () => process.env.C1_HOOK ?? 'C:/src/c1/hook-test-engine';
 const PATIENCE = 600_000; // Milliseconds, only for a script that never ends
 const LARGEST = 1 << 28; // Characters the test program may print
@@ -42,7 +44,9 @@ export async function traceOf(source, fetch, most, keep, { isWhole = false } = {
     if (fetch) args.push(`--fetch=${fetch.start}.${fetch.offset}`);
     args.push(`--max=${most ?? megabytes * MEGABYTE}`);
     // A script that throws has a trace all the same.
-    await promisify(execFile)(program, args, { cwd: HOOK(), timeout: PATIENCE }).catch((e) => {
+    const how = { cwd: HOOK(), timeout: PATIENCE };
+    await during(RUNS, (signal) => promisify(execFile)(program, args, { ...how, signal })).catch((e) => {
+      if (e.name === 'AbortError') throw new Error('Stopped while the script ran, before anything of it was read');
       // What the clock cut off is another trace on another day.
       if (e.killed) throw new Error('The script ran for too long');
       if (e.code === NO_MEMORY) throw new Error('The script needed more memory than the V8 test program may take');
@@ -110,7 +114,9 @@ async function replayOf(store, { instance, script, isAll, hidden, keep }, fetch)
   const chosen = isAll ? {} : { parts: [{ source }], follow: script };
   const { megabytes, why } = traceRoom(os.tmpdir()); // For each thread of the page
   const want = { level: 'steps', megabytes, fetch, ...chosen };
-  const { recording, bytes, traced, late, replay, made, killed } = await traceRun(store, instance, want);
+  const { recording, bytes, traced, late, replay, made, killed } = await during(RUNS, () =>
+    traceRun(store, instance, want),
+  );
   if (!traced.length) throw new Error(unreached({ late, replay, killed }));
   if (keep) fs.writeFileSync(keep, bytes);
   const threads = new Threads(hidden, why);

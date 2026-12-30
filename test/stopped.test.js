@@ -84,3 +84,11 @@ test('one that is stopped before anything was found says so', { skip }, async (t
     (e) => e instanceof TooMuch && /^Stopped at/.test(e.message),
   );
 });
+
+test('a script that never ends says that it runs, and can be stopped', { skip }, async (t) => {
+  t.after(() => watched(null));
+  const told = [];
+  watched({ tell: (one) => told.push(one), often: 50, stops: () => Number(told.length > 3) });
+  await assert.rejects(traceOf('for (;;);'), /^Error: Stopped while the script ran/);
+  assert.match(told[0].stage, /^the script runs/);
+});

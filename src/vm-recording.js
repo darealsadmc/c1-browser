@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import { chooseVm, judge, noProgram, readingOf, withTrial } from './candidates.js';
 import { explain } from './explain.js';
 import { lift } from './lift.js';
+import { saysStopped } from './limit.js';
 import { moreWays } from './more-ways.js';
 import { canRun, resultOf } from './run-script.js';
 import { sourceOf, traceOf } from './step-traces.js';
@@ -161,5 +162,11 @@ export function vmOpener(store, hidden = () => [], alone = (job) => job(), resol
     return last.vm;
   };
   open.records = (source, how) => recordsOf(resolve(source), how);
+  // Somebody ended the reading of the last one. Until this is called its part answers every question about it.
+  open.forget = () => {
+    if (!saysStopped(last?.vm.lifted.ended)) return false;
+    last = traced = null;
+    return true;
+  };
   return open;
 }

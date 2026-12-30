@@ -26,7 +26,7 @@ export class Progress {
     if (time < PATIENT || (!isTTY && time - this.#last < EVERY)) return;
     this.#last = time;
     const all = `${inMegabytes(used)} MB used, ${inMegabytes(left)} MB free`;
-    this.#line(`${Math.round(time / 1000)} s  ${stage}: ${at}, ${all}`, !isTTY);
+    this.#line(`${Math.round(time / 1000)} s  ${[stage, at].filter(Boolean).join(': ')}, ${all}`, !isTTY);
   }
   #line(text, isLast) {
     const over = this.#isOpen ? '\r\x1b[K' : '';

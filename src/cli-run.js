@@ -1,8 +1,9 @@
-// What the command line `c1` does, begun by cli.js. cli-words.js reads it, the words are in cli-options.js and their explanation in
-// cli-help.js. What they do is in cli-ask.js (commands that only ask a tool) and cli-do.js (all others).
+// What the command line `c1` does, begun by cli.js. cli-words.js reads it, the words are in cli-options.js and their
+// explanation in cli-help.js. What they do is in cli-ask.js (commands that only ask a tool) and cli-do.js (all
+// others).
 import fs from 'node:fs';
 import path from 'node:path';
-import { isMainThread, parentPort, workerData } from 'node:worker_threads';
+import { parentPort, workerData } from 'node:worker_threads';
 import { askedBy } from './cli-ask.js';
 import { doneBy } from './cli-do.js';
 import { wordsOf } from './cli-words.js';
@@ -18,7 +19,7 @@ if (!command) {
   process.exit(error ? 1 : 0);
 }
 
-if (!isMainThread)
+if (workerData?.stops)
   watched({
     tell: (told) => parentPort.postMessage(told),
     stops: () => Atomics.load(workerData.stops, 0),
