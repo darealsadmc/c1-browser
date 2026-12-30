@@ -26,6 +26,12 @@ const TEXT = new Set([
   'toString',
 ]);
 const OF_TEXTS = new Set(['fromCharCode', 'fromCodePoint']); // They belong to String, whatever they are called on
+/** Whether this is a function of Math itself. `Math.toString` is there as well, and it belongs to every object. */
+export const isOfMath = (name) => Object.hasOwn(Math, name) && typeof Math[name] === 'function';
+const ALONE =
+  /^(parseInt|parseFloat|isNaN|isFinite|escape|unescape|(en|de)codeURI(Component)?|String|Number|Boolean|BigInt)$/;
+/** Whether a function is the same one wherever it is called, and is written without what it was called on. */
+export const isStatic = (name) => isOfMath(name) || OF_TEXTS.has(name) || ALONE.test(name);
 export function pure(name, self, values) {
   if (values.some((v) => v instanceof Ref || typeof v === 'symbol')) return UNKNOWN;
   if (isOfMath(name) && values.every((v) => typeof v === 'number')) return Math[name](...values);
@@ -52,8 +58,6 @@ export const num = (v) =>
     : ['num', v];
 const WHOLE = new Set(['|', '^', '&', '<<', '>>', '>>>', 'not', 'imul', 'i8', 'u8', 'i16', 'u16', 'i32', 'u32', 'pc', 'here']); // prettier-ignore
 const LARGEST = 2 ** 31; // So that no sum of a few is rounded
-/** Whether Math has this function for itself: `valueOf` and `toString` it has from every object. */
-export const isOfMath = (name) => Object.hasOwn(Math, name) && typeof Math[name] === 'function';
 const isWholeNumber = (f) => f[0] === 'num' && Number.isInteger(f[1]) && Math.abs(f[1]) <= LARGEST;
 // Whether a formula gives a whole number whatever its inputs are. Only then may constants behind it be added up: with
 // a text `x + 5 + 5` is not `x + 10`, and with a fraction it is rounded another way.
@@ -330,6 +334,8 @@ export function text(f, names = {}, outer = 0) {
       return isSurelyNumber(f[1]) ? t(f[1], outer) : wrap(`+${t(f[1], 15)}`, 14);
     case 'typeof':
       return wrap(`typeof ${t(f[1], 15)}`, 14);
+    case 'text':
+      return `\`\${${t(f[1])}}\``;
     case 'f32':
       return `Math.fround(${t(f[1])})`;
     case 'clamped':

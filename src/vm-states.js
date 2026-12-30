@@ -67,6 +67,8 @@ class Values {
 // outside of the VM, which only shows when a step reads another value than the one that was left there. From BUILT_IN
 // on it is a built-in function that a step called: its number in a list.
 const [OWN, EARLIER, OUTSIDE, BUILT_IN] = [0, 1, 2, 3];
+/** So many entries are written one by one when a list gets shorter. */
+export const MOST_GONE = 1000;
 const MOST_CALLS = 255 - BUILT_IN; // Places that call such a function and are told apart
 
 export class States {
@@ -139,6 +141,15 @@ export class States {
   // `step`: whose write it is.
   write(key, name, run, v, step) {
     this.#write(this.#place(key, name, run), v, step === this.length - 1 ? OWN : EARLIER, step);
+  }
+  // A list was `from` entries long at its shortest, and `to` before: what lay between is gone, also what nobody has read
+  // so far. `isWritten` tells which places got a value again in the same step.
+  shorten(holder, { from, to }, run, step, isWritten = () => false) {
+    if (to - from > MOST_GONE) return void this.lose(holder, step, { name: 'length' });
+    for (let n = from; n < to; n++) {
+      const key = `${holder}.${n}`;
+      if (!isWritten(key, n)) this.write(key, key, run, undefined, step);
+    }
   }
   // The same for what a built-in function wrote. `by`: { name, code }, its name and the function that called it.
   change(key, v, step, by) {

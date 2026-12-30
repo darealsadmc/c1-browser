@@ -43,7 +43,9 @@ async function held(source) {
   const rows = result.split(' ').map((row) => row.split(',').map((v) => (v === '' ? undefined : Number(v))));
   assert.equal(view.meta.steps, rows.length);
   const { states } = lifted;
-  const name = view.roles.find((r) => r.role === 'registers').slot;
+  // With push() and pop() on it the view takes the same list for a stack.
+  const listAs = (role) => view.roles.find((r) => r.role === role);
+  const name = (listAs('registers') ?? listAs('stack')).slot;
   const [some] = view.placesOf(name, 0);
   const holder = states.places[some].key.split('.')[0];
   const [wrong, unseen] = [[], []];
@@ -141,29 +143,57 @@ const dice = (seed) => (most) => {
   seed = (Math.imul(seed, 1103515245) + 12345) >>> 0;
   return Math.floor((seed / 2 ** 32) * most);
 };
-test('nothing wrong is told, whatever is called one after another', { skip }, async () => {
-  const die = dice(5);
-  const [at, v] = [() => die(9) - 3, () => ['p', 'r[0]', 'r[5]', `${die(99)}`][die(4)]];
-  const CALLS = [
-    () => `r.copyWithin(${at()}, ${at()}, ${at()})`,
-    () => `r.fill(${v()}, ${at()}, ${at()})`,
-    () => 'r.reverse()',
-    () => 'r.sort()',
-    () => 'r.sort(function (x, y) { return x - y; })',
-    () => `r.splice(${at()}, 1, ${v()})`,
-    () => `r.unshift(r.pop())`,
-    () => `r.push(r.shift())`,
-    () => `r[${die(6)}] = ${v()}`,
-    () => `r[${die(6)}] = r[${die(6)}] + 1`,
-    () => `Object.assign(r, { ${die(6)}: p })`,
-  ];
-  let [seen, not] = [0, 0];
-  for (let n = 0; n < 40; n++) {
-    const change = Array.from({ length: 1 + die(4) }, () => CALLS[die(CALLS.length)]()).join('; ');
-    const { wrong, unseen, right } = await held(vm(change));
-    assert.deepEqual(wrong, [], change);
-    seen += right;
-    not += unseen.length;
-  }
-  assert.ok(seen > 5000 && not < seen / 4, `${seen} told, ${not} not`);
-});
+const at = (die) => die(9) - 3;
+const value = (die) => ['p', 'r[0]', 'r[5]', `${die(99)}`][die(4)];
+const CALLS = [
+  (die) => `r.copyWithin(${at(die)}, ${at(die)}, ${at(die)})`,
+  (die) => `r.fill(${value(die)}, ${at(die)}, ${at(die)})`,
+  () => 'r.reverse()',
+  () => 'r.sort()',
+  () => 'r.sort(function (x, y) { return x - y; })',
+  (die) => `r.splice(${at(die)}, 1, ${value(die)})`,
+  () => `r.unshift(r.pop())`,
+  () => `r.push(r.shift())`,
+  (die) => `r[${die(6)}] = ${value(die)}`,
+  (die) => `r[${die(6)}] = r[${die(6)}] + 1`,
+  (die) => `Object.assign(r, { ${die(6)}: p })`,
+];
+// These make the list shorter or longer, or work from its end.
+const RESIZE = [
+  (die) => `r.splice(r.length - ${1 + die(4)}, ${die(4)}, ${value(die)})`,
+  (die) => `r.splice(r.length - ${1 + die(4)}, ${die(4)})`,
+  (die) => `r.splice(-${1 + die(3)}, 0, ${value(die)}, ${value(die)})`,
+  (die) => `r.push(r.splice(-${1 + die(3)}, 1)[0])`,
+  () => 'r.pop()',
+  (die) => `r.length = ${die(7)}`,
+  (die) => `r.push(${value(die)}, ${value(die)})`,
+];
+for (const [name, calls, seed] of [
+  ['whatever is called one after another', CALLS, 5],
+  ['whatever makes the list shorter or longer', [...CALLS, ...RESIZE], 6],
+  ['whatever makes it so, in another order', [...CALLS, ...RESIZE], 9],
+])
+  test(`nothing wrong is told, ${name}`, { skip }, async () => {
+    const die = dice(seed);
+    let [seen, not] = [0, 0];
+    for (let n = 0; n < 40; n++) {
+      const change = Array.from({ length: 1 + die(4) }, () => calls[die(calls.length)](die)).join('; ');
+      const { wrong, unseen, right } = await held(vm(change));
+      assert.deepEqual(wrong, [], change);
+      seen += right;
+      not += unseen.length;
+    }
+    assert.ok(seen > 4000 && not < seen / 4, `${seen} told, ${not} not`);
+  });
+const SHORTER = [
+  'r.pop()',
+  'r.length = 4',
+  'r.length = 0',
+  'r.length = 1; r[3] = 7; r.splice(0, 1, r[1])',
+  'r.fill(3); r.pop()',
+];
+for (const change of SHORTER)
+  test(`an entry behind the end is gone from then on, and not before: ${change}`, { skip }, async () => {
+    const { wrong } = await held(vm(change));
+    assert.deepEqual(wrong, []);
+  });

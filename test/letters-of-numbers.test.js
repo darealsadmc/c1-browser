@@ -39,6 +39,14 @@ const CASES = {
     [67, 65601],
   ],
   'parseInt that the page replaced': [vm('parseInt(x)', "globalThis.parseInt = (n) => n + '!';"), '12', ['1.5', 'x']],
+  // The name of the place is not that of the function that ran.
+  'fromCharCode that is fromCodePoint': [
+    vm('String.fromCharCode(x)', 'String.fromCharCode = String.fromCodePoint;'),
+    66,
+    [67, 65601, 0x1f600],
+  ],
+  'parseInt that is parseFloat': [vm('parseInt(x)', 'globalThis.parseInt = parseFloat;'), '12.5', ['1.25', '7px', 'x']],
+  'Math.floor that is Math.ceil': [vm('Math.floor(x)', 'Math.floor = Math.ceil;'), 2.5, [3.25, -1.5, 7]],
 };
 for (const [name, [script, seen, others]] of Object.entries(CASES))
   test(`an instruction is right for new inputs: ${name}`, { skip }, async () => {
@@ -51,18 +59,6 @@ for (const [name, [script, seen, others]] of Object.entries(CASES))
       assert.equal(runInNewContext(`(${code})(...given)`, { given }), runInNewContext(script(x)), `${x}\n${code}`);
     }
   });
-
-// `String.fromCharCode = String.fromCodePoint` still has the wrong name in the code: the answer may not call it right.
-test('a function that another one of the language replaced is not called checked', { skip }, async () => {
-  const scripts = [
-    [vm('String.fromCharCode(x)', 'String.fromCharCode = String.fromCodePoint;'), 66],
-    [vm('parseInt(x)', 'globalThis.parseInt = parseFloat;'), '12.5'],
-  ];
-  for (const [script, seen] of scripts) {
-    const [records] = await traceOf(script(seen));
-    assert.match(readingOf(await chooseVm(records, resultOf)).state, /^(differs|none)$/);
-  }
-});
 
 test('formulas of them are worked out and written as JavaScript', () => {
   const none = ['num', undefined, null, 'undefined'];

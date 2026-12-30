@@ -66,6 +66,13 @@ export class UnprovenNumbers {
     this.#known.set(node, isProven);
     return isProven;
   }
+  /**
+   * What was read from an entry. The entry can hold something else when this value is used: two that change places. Only
+   * what is not proven is kept, so a value that gets proven later counts as unproven, and never the other way round.
+   */
+  read(node) {
+    if (node.op === 'cell' && typeof node.v === 'number' && !this.#has(node)) this.#known.set(node, false);
+  }
   put(frame, name, node) {
     this.#registers.set(frame.id, name, this.#has(node));
   }

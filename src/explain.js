@@ -16,9 +16,11 @@ const cellOf = (object, key) => {
 
 // Variables of the interpreter that a stretch reads before it writes them: those that last from one instruction to
 // the next, and for each
-// opcode those that only carry something into a loop of its handler. All others are scratch paper.
-function stateOf(shapes) {
-  const lasting = new Set();
+// opcode those that only carry something into a loop of its handler. What the script reads after a run lasts as well.
+// All others are scratch paper.
+function stateOf(shapes, runs) {
+  const left = runs.flatMap((run) => [...run.outputs.values()].flatMap((f) => [...walk(f)]));
+  const lasting = new Set(left.filter(([op]) => op === 'var').map(([, name]) => name));
   const local = new Map();
   const starts = new Map();
   for (const s of shapes) {
@@ -163,7 +165,7 @@ function explained(lifted) {
       s.shape = shape;
     }
   }
-  const state = stateOf([...shapes.values()]);
+  const state = stateOf([...shapes.values()], lifted.runs);
   for (const shape of shapes.values()) shape.effects = shape.effects.filter(isKept(state, shape.opcode));
   const ways = settle(lifted, state);
   const opcodes = new Map();

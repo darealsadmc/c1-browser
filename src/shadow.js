@@ -141,6 +141,18 @@ const countOfEnd = ([start, count, ...more], isLength) => {
   return !count || (count.op === 'const' && count.v === -start.v) ? constant(-start.v) : null;
 };
 
+// How far from the end of its list a place is that is found from there, `length - 2` or `-2`, or undefined.
+const fromEnd = (start, isLength) => {
+  const { op, args = [], v } = start ?? {};
+  if (op === 'const') return Number.isInteger(v) && v < 0 ? -v : undefined;
+  if (op === 'neg' && args[0].op === 'const') return args[0].v;
+  const isNumber = args[1]?.op === 'const' && typeof args[1].v === 'number';
+  if (!isNumber || !isLength(args[0])) return undefined;
+  return op === '-' ? args[1].v : op === '+' ? -args[1].v : undefined;
+};
+const MOST_MOVED = 16; // Entries that one call moves
+const MOVES = /^(fill|reverse|shift|splice|unshift)$/;
+
 export const TWO = {
   Add: '+',
   Add_StringConstant_Internalize: '+',
@@ -189,6 +201,7 @@ export const CALC = {
   '!': (a) => !a,
   bool: (a) => !!a,
   number: (a) => Number(a),
+  text: (a) => `${a}`,
   i8: (a) => (a << 24) >> 24,
   u8: (a) => a & 255,
   i16: (a) => (a << 16) >> 16,
@@ -341,7 +354,9 @@ export const isCode = (v) => v instanceof Ref && /^(function|native|bound)$/.tes
 //   makesCode(nodes)                         these texts become code now
 //   empty(length)                            the last entry of a list without any was taken
 //   load(node, object, key)                  what a read gave, also when it was known already
-//   write(cell, node, object, key)           `cell` is null for a place that has no name
+//   isOwnList(v)                             whether what goes on now made this list, and nobody else has it
+//   write(cell, node, object, key, was)      `cell` is null for a place that has no name, `was` the length of a
+//                                            list that gets shorter with it
 //   surprise(object, key, v, isNew)          V8 read `v` there, and it is not what was written last. `isNew`: nobody
 //                                            was seen writing there
 //   lost(name)                               something was written into a variable, and nobody knows into which one
@@ -396,6 +411,7 @@ export class Shadow {
   #sweepAt = MOST_CELLS;
   #aside = []; // Stretches that go on later: { epoch, keep }
   #lengths = new Map(); // Of arrays, by their number
+  #literals = new Map(); // Number of an object -> puts the constants of its literal behind a field that is written
   #sized = new Map(); // Number of an object -> when its length was written last
   texts = new Set(); // Places in the code that count up what can be a text, see src/unproven-numbers.js
   #epoch = 0;
@@ -428,6 +444,7 @@ export class Shadow {
   remembered = null; // Lists that keep what was decoded from the program, see src/remembered.js
   own = null; // And what the script gives names to and never changes is a constant, see src/own-constants.js
   unseen = new Set(); // Values that stood in a place which held another one, and nobody was seen writing them
+  results = new Set(); // Variables of the page that a VM wrote while it ran: no constants, although it wrote them once
   answers = new Map(); // Questions with only one answer, "object property" -> true or false
 
   // `like`: functions of another recording of the same code, whose numbers these get.
@@ -1015,7 +1032,10 @@ export class Shadow {
   }
   #isOwn({ v: object }, { v: key }) {
     if (!this.own || !(object instanceof Ref)) return false;
-    if (object.what === 'scope') return this.own.places.has(`${object.id}.${key}`);
+    if (object.what === 'scope') {
+      const place = `${object.id}.${key}`;
+      return this.own.places.has(place) && !this.results.has(place);
+    }
     if (this.#worked.has(object.id)) return false;
     // Only by name: a number that is known now can be the address of the next instruction.
     return typeof key === 'string' && this.own.objects.get(object.id) < this.steps;
@@ -1026,6 +1046,15 @@ export class Shadow {
     if (typeof v === 'string') return null;
     if (typeof key.v === 'symbol' || key.v instanceof Ref) return null;
     return v instanceof Ref ? `${v.id}.${key.v}` : null;
+  }
+  // What lay behind the end of a list that got shorter is gone, and must not come up again when it grows.
+  #forgetBehind(id, length, was) {
+    if (was - length < this.#cells.size) for (let n = length; n < was; n++) this.#cells.delete(`${id}.${n}`);
+    else
+      for (const cell of this.#cells.keys()) {
+        const [holder, key] = cell.split('.');
+        if (holder === String(id) && Number(key) >= length) this.#cells.delete(cell);
+      }
   }
   #store(object, key, node) {
     const variable = this.#aliases.get(object.v?.id)?.get(key.v);
@@ -1042,6 +1071,11 @@ export class Shadow {
     }
     const cell = this.#place(object, key);
     let longer;
+    let was; // How long a list was that gets shorter here
+    if (key.v === 'length' && typeof node.v === 'number' && this.lengthOf(target) > node.v) {
+      was = this.lengthOf(target);
+      this.#forgetBehind(target.id, node.v, was);
+    }
     if (cell) this.#cells.set(cell, { node: kept, epoch: this.#epoch, at: this.steps });
     this.remembered?.put(cell, object, key, kept);
     if (this.#keys.has(target?.id) && cell) this.#named(target.id, key.v);
@@ -1054,7 +1088,7 @@ export class Shadow {
       }
       if (key.v === 'length' && typeof node.v === 'number') this.#lengths.set(target.id, node.v);
     }
-    this.#eyes.write?.(cell, kept, object, key);
+    this.#eyes.write?.(cell, kept, object, key, was);
     if (key.v === 'length') this.#sized.set(target?.id, this.#epoch);
     // An entry behind the end says itself that the list is longer, unless a length was written right before, as pop()
     // does: that one would be told as the last one.
@@ -1184,6 +1218,13 @@ export class Shadow {
       case 'ToBoolean':
         f.acc = this.#one('bool', acc);
         return;
+      case 'ToName': // `{ [x]: 1 }`. A symbol is a name of its own
+        if (typeof acc.v === 'symbol') return;
+      // falls through
+      case 'ToString': // `${x}`. What an object gives is only known behind it
+        if (acc.op === 'const' && primitive(acc.v) && typeof acc.v !== 'symbol') f.acc = constant(CALC.text(acc.v));
+        else if (acc.op !== 'text' && acc.op !== 'typeof') wait((v) => ({ op: 'text', args: [acc], v }));
+        return;
       case 'ToBooleanLogicalNot':
       case 'LogicalNot':
         f.acc = this.#one('!', acc);
@@ -1275,6 +1316,7 @@ export class Shadow {
       case 'DefineNamedOwnPropertyInLiteral':
         f.set = { by: i, object: this.#get(f, o[0]), node: acc };
         this.#store(this.#get(f, o[0]), pool(1), acc);
+        if (name.endsWith('InLiteral')) this.#literals.get(this.#get(f, o[0]).v?.id)?.(pool(1).v);
         f.acc = constant(OTHER);
         return;
       // As if it were a method of the object: it changes it, and gives whether it could.
@@ -1368,10 +1410,17 @@ export class Shadow {
         const own = name.includes('Empty') ? null : this.#literalsOf(f.code, offset, length);
         const node = this.#made(f, { name: 'fresh', kind: own && !length ? 'object' : kind, args: [] }, v);
         if (kind !== 'array' && v instanceof Ref) this.#named(v.id);
-        for (const [key, value] of own ?? []) {
-          if (value instanceof Inner) this.#keeps(v, key, value);
-          else this.#store(node, constant(key), constant(value));
-        }
+        const put = (after) => {
+          for (const [key, value, by] of own) {
+            if (by !== after) continue;
+            if (value instanceof Inner) this.#keeps(v, key, value);
+            else this.#store(node, constant(key), constant(value));
+          }
+        };
+        if (!own) return node;
+        put(undefined);
+        // The rest is there already as well, but the fields have the order in which they stand in the code.
+        if (!length && own.some(([, , after]) => after !== undefined)) this.#literals.set(v.id, put);
         return node;
       });
       return;
@@ -1758,14 +1807,21 @@ export class Shadow {
     const called = (v) => {
       if (native) this.#workedOut(v, [receiver, ...args], newest);
       const passes = /^(apply|call)$/.test(name); // It is as pure as the function it runs
+      // log() of the console, or round() of a Temporal.PlainTime. Every function of Math gives a number.
+      const isNamesake = native && Object.hasOwn(Math, name) && typeof v !== 'number' && v !== OTHER;
       const pure =
-        native && !lookedUp && PURE.test(name) && (!passes || (receiver.op === 'const' && isPure(receiver.v)));
+        native &&
+        !lookedUp &&
+        !isNamesake &&
+        PURE.test(name) &&
+        (!passes || (receiver.op === 'const' && isPure(receiver.v)));
       const node = {
         op: 'call',
         args: [receiver, ...(isSpread ? spreadLast(args) : args)],
         callee,
         v,
         name: name || 'a function',
+        isNamesake,
         pure,
         serial: ++this.#serial,
       };
@@ -1791,6 +1847,14 @@ export class Shadow {
         !lookedUp && receiver.v instanceof Ref && this.#lengths.has(receiver.v.id) ? receiver.v.id : undefined;
       if (native && list !== undefined && name === 'push') return this.#push(receiver, args, v);
       if (native && list !== undefined && name === 'pop') return this.#pop(receiver, v);
+      if (native && list !== undefined && name === 'splice') {
+        const taken = this.#splice(f, receiver, args, v);
+        if (taken) return taken;
+      }
+      if (native && list !== undefined && MOVES.test(name) && this.#eyes.isOwnList?.(receiver.v)) {
+        const gave = this.#move(f, name, receiver, args, v);
+        if (gave) return gave;
+      }
       if (native && list !== undefined && name === 'at' && Number.isInteger(args[0]?.v)) {
         const at = this.#fromEnd(f, receiver, args[0], this.#lengths.get(list));
         if (at) return this.#load(receiver, at, v);
@@ -1839,8 +1903,8 @@ export class Shadow {
       if (pattern) pattern.isLost = true;
     }
   }
-  // What a regular expression finds in a program, from its `lastIndex` on: each piece letter by letter. Null if it is
-  // not known what it looks for or where it begins.
+  // What a regular expression finds in a program, from its `lastIndex` on: each piece letter by letter. Null if nobody
+  // knows what it looks for or where it begins.
   #found(name, expression, text, v) {
     const { id } = expression?.v ?? {};
     const pattern = this.#patterns.get(id);
@@ -1938,6 +2002,56 @@ export class Shadow {
     if (name === 'splice' && v instanceof Ref)
       this.#lengths.set(id, before - Number(v.about) + Math.max(args.length - 2, 0));
   }
+  // `list.splice(list.length - 3, 1, x)`: how many entries lie behind the place is a number of the code, so each one is
+  // followed to where it goes, as push() and pop() are. Null for any other form, and if an entry was never seen.
+  // What only takes the end off is followed by #cutOff().
+  #splice(f, list, [start, count, ...put], v) {
+    const was = this.lengthOf(list.v);
+    const isLength = (a) => a.op === 'cell' && a.args[0].v === list.v && a.args[1].v === 'length' && a.v === was;
+    const end = fromEnd(start, isLength);
+    const isKnown = count?.op === 'const' && Number.isInteger(count.v) && count.v >= 0;
+    if (!isKnown || !(end > 0) || end > Math.min(was, MOST_MOVED) || count.v > end) return null;
+    if (!put.length && count.v === end) return null;
+    const held = Array.from({ length: end }, (_, n) => this.heldAt(list.v.id, was - end + n));
+    // What a function of the language wrote there is not known, see #rewritten.
+    if (!(v instanceof Ref) || held.some((one) => !one || one.isOver)) return null;
+    const before = this.#load(list, LENGTH, was);
+    const at = (n) => plus(before, n - end);
+    const all = held.map((one, n) => this.#load(list, at(n), one.v));
+    [...put, ...all.slice(count.v)].forEach((node, n) => {
+      if (node !== all[n]) this.#store(list, at(n), node);
+    });
+    if (put.length !== count.v) this.#store(list, LENGTH, plus(before, put.length - count.v));
+    return this.#newList(f, v, all.slice(0, count.v));
+  }
+  // A list that the instruction made itself is as long for every input, so what these do to it is done to what is known
+  // of its entries. Null if one of them, or a place that is given, is not known.
+  #move(f, name, list, args, v) {
+    const length = this.lengthOf(list.v);
+    if (length > MOST_MOVED) return null;
+    const held = Array.from({ length }, (_, n) => this.heldAt(list.v.id, n));
+    const isPlace = (node) => node === undefined || (node.op === 'const' && Number.isInteger(node.v));
+    const places = name === 'splice' ? args.slice(0, 2) : name === 'fill' ? args.slice(1) : [];
+    if (held.some((one) => !one || one.isOver) || !places.every(isPlace)) return null;
+    if (name === 'splice' && (args.length < 2 || !(v instanceof Ref))) return null;
+    const all = held.map((one, n) => this.#load(list, constant(n), one.v));
+    const now = [...all];
+    const gave =
+      name === 'splice' ? now.splice(args[0].v, args[1].v, ...args.slice(2))
+      : name === 'fill' ? now.fill(args[0] ?? constant(undefined), ...places.map((node) => node.v))
+      : now[name](...args); // prettier-ignore
+    now.forEach((node, n) => node !== all[n] && this.#store(list, constant(n), node));
+    if (now.length !== length) this.#store(list, LENGTH, constant(now.length));
+    if (name === 'splice') return this.#newList(f, v, gave);
+    return name === 'shift' ? (gave ?? constant(undefined)) : name === 'unshift' ? constant(gave) : list;
+  }
+  // A list that such a function gave. Nobody else has it yet, so what this stretch reads from it is what was taken.
+  #newList(f, v, entries) {
+    const list = this.#listOf(f, v, entries, entries);
+    const now = { epoch: this.#epoch, at: this.steps };
+    entries.forEach((node, n) => this.#cells.set(`${v.id}.${n}`, { node, ...now }));
+    return list;
+  }
   // `list.splice(list.length - n, n)` takes the end off a list, as n times pop() does. How long it is then is made of
   // how long it was. True if it is one.
   #cutOff(list, args, was) {
@@ -1947,6 +2061,7 @@ export class Shadow {
     );
     if (!n || !(n.v >= 0 && n.v <= was) || was - n.v !== this.lengthOf(list.v)) return false;
     const before = this.#load(list, LENGTH, was);
+    this.#lengths.set(list.v.id, was);
     this.#store(list, LENGTH, { op: '-', args: [before, n], v: was - n.v });
     return true;
   }
@@ -1978,7 +2093,6 @@ export class Shadow {
     }
     const last = plus(before, -1);
     const node = this.#load(list, last, v);
-    this.#lengths.set(id, last.v);
     this.#store(list, LENGTH, last);
     return node;
   }
