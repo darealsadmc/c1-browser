@@ -294,7 +294,7 @@ export const isPureName = (name) => PURE.test(name) && !/^(apply|call)$/.test(na
 const isPure = (v) => v instanceof Ref && v.what === 'native' && isPureName(v.about);
 // Whether a value can be called.
 // What a script makes with `new` and only its methods can look into. The object says then which one it is.
-const makesCode = (v) => v instanceof Ref && v.what === 'native' && /^(eval|\w*Function)$/.test(v.about);
+export const makesCode = (v) => v instanceof Ref && v.what === 'native' && /^(eval|\w*Function)$/.test(v.about);
 const COLLECTIONS = new Set(['Map', 'WeakMap', 'Set', 'WeakSet']);
 export const isCode = (v) => v instanceof Ref && /^(function|native|bound)$/.test(v.what);
 

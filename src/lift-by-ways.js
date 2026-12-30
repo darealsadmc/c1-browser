@@ -9,8 +9,10 @@
 // Some of what the whole walk says hangs on the order of all instructions: whether a counter can hold a text, and
 // whether an input gets into the program. src/possible-flows.js recognises the programs for which that can be, and they
 // have to be read as a whole.
-import { instructionWays } from './instruction-ways.js';
+import { InputWalk } from './input-walk.js';
+import { instructionWays, picksOf } from './instruction-ways.js';
 import { lift } from './lift.js';
+import { codesOf } from './shadow.js';
 
 const EACH = 3; // Times that each way through a function is read. One alone can prove nothing wrong
 
@@ -66,6 +68,17 @@ export function rangesOf(wanted, { before, last: lastOf }) {
   return ranges;
 }
 
+/** Where the inputs went, of all steps: see InputWalk. `runs`: of what was lifted, for what the programs are. */
+export function inputsOf(records, dispatch, runs, options) {
+  const programs = new Set(runs.map(({ program }) => program));
+  return new InputWalk(records, {
+    picks: picksOf(codesOf(records), dispatch),
+    programs,
+    code: dispatch.code,
+    ...options,
+  }).run();
+}
+
 /**
  * { lifted, visits, read }: what src/explain.js takes, how many instructions there are, and how many of them were read.
  * Null if a few instructions cannot tell what the whole walk would say. `evenUnsure`: also then, to compare the two.
@@ -89,6 +102,7 @@ export function liftByWays(records, dispatch, { each, ...options } = {}) {
   const ranges = rangesOf([...new Set([0, ...wanted])], around);
   const parts = {
     isUnwritten: around.isUnwritten,
+    inputsOf: (runs) => inputsOf(records, dispatch, runs),
     *[Symbol.iterator]() {
       const [[, last], ...others] = ranges;
       yield { state: check.beginning, end: endOf(last) };

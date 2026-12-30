@@ -113,13 +113,20 @@ export class Links {
   /**
    * `compares`: whether each read is held against what was written, which only a test switches off.
    * `wants(object, key)` is asked at every read of a property, and `told(object, key, answer)` gets
-   * { v, writer, kind, why } when it is over.
+   * { v, writer, kind, why } when it is over. `follows` is for who keeps something of its own for each place:
+   * `gave(place, kind, isUnseen, frame)` when a read is over, `wrote(place, frame, n)` when a place got the
+   * accumulator, or number `n` of what a call was given, or nothing that anybody chose if `n` is null, and
+   * `took(place, isKnown, frame)` when the call that is over gave what was there.
    */
-  constructor(records, bytes = stepsOf(records), { compares = true, wants, told, ...options } = {}) {
-    Object.assign(this, { compares, wants, told });
+  constructor(records, bytes = stepsOf(records), { compares = true, wants, told, follows, ...options } = {}) {
+    Object.assign(this, { compares, wants, told, follows });
     const eyes = {
       touch: (object, key, isWrite, f) => isObject(object) && this.#touch(object, key, isWrite, f),
-      scope: (number, slot, isWrite, f) => this.#touchPlace(this.#place(number, slot), null, isWrite, f),
+      scope: (number, slot, isWrite, f) => {
+        const place = this.#place(number, slot);
+        this.#touchPlace(place, null, isWrite, f);
+        if (isWrite) this.follows?.wrote(place, f);
+      },
       call: (target, given, hasReceiver, f, offset) => this.#call(target, given, hasReceiver, f, offset),
       calls: () => this.events,
       resized: (...all) => this.#resized(...all),
@@ -159,6 +166,28 @@ export class Links {
    */
   placeOf(place) {
     return { object: this.#owners.data[place], key: this.#keys[place] };
+  }
+  /** The place that an entry of an object has now, or undefined if it was never read or written. */
+  placeNow(object, key) {
+    const { id } = this.#views.get(object);
+    const at = this.#views.entry(object, key);
+    return typeof at === 'number' ? this.#entries[id]?.[at] : this.#names.get(id)?.get(String(at));
+  }
+  /** What was read or written there last. */
+  valueAt(place) {
+    return this.#values[place];
+  }
+  /** Whether nothing can have changed a place of an object since it was written last. */
+  isCertain(place, { id }) {
+    if (this.#loose.has(id) || this.#sorted.has(id)) return false;
+    const changed = Math.max(this.#changed[id] ?? -1, this.#all.objects.event);
+    if (place === undefined) return changed < 0;
+    return this.#last.data[place] > changed && !this.#doubted.has(place);
+  }
+  /** All places of an object that were read or written. */
+  placesIn(object) {
+    const { id } = this.#views.get(object);
+    return [...(this.#entries[id] ?? []), ...(this.#names.get(id)?.values() ?? [])].filter((p) => p !== undefined);
   }
   get places() {
     return this.#owners.length;
@@ -215,6 +244,7 @@ export class Links {
       return;
     }
     this.#values[place] = this.#views.kept(object, f.acc);
+    this.follows?.wrote(place, f);
     if (isUnknownName(key)) this.#changeBytes(object, f, 'unknown name');
     else if (key === 'length') this.#cut(object, f);
     else for (const other of this.#views.others(object, { isEntry: true })) this.#change(other, f, 'same bytes');
@@ -278,6 +308,10 @@ export class Links {
     const { reading, asked, object, name } = f;
     this.#why = asked?.why;
     this.#compare(v, f);
+    if (this.follows && reading >= 0) {
+      const { place, kind, writer } = this.event(reading);
+      this.follows.gave(place, kind, writer === NOBODY && !this.#last.data[place], f);
+    }
     if (!asked || !(reading >= 0)) return;
     f.asked = null;
     const { kind, writer } = this.event(reading);
@@ -324,9 +358,10 @@ export class Links {
     if (isKnown && this.#isMeasured(list)) this.#write(place, list, f, OTHER);
     else this.#doubted.add(place);
   }
-  #write(place, object, f, v) {
+  #write(place, object, f, v, n = null) {
     this.#touchPlace(place, object, true, f);
     this.#values[place] = v;
+    this.follows?.wrote(place, f, n);
   }
 
   // ---- What changes without a bytecode that says so
@@ -499,7 +534,7 @@ export class Links {
     if (before > MOST_ENTRIES) return false;
     const entries = (this.#entries[list.id] ??= []);
     entries.length = before;
-    const put = (at) => values.forEach((v, n) => this.#write(this.#place(list.id, at + n), list, f, v));
+    const put = (at) => values.forEach((v, n) => this.#write(this.#place(list.id, at + n), list, f, v, n + 1));
     switch (name) {
       case 'push':
         put(before);
@@ -507,12 +542,14 @@ export class Links {
       case 'pop':
         if (before > 0) {
           const place = this.#place(list.id, before - 1);
+          this.follows?.took(place, this.isCertain(place, list), f);
           this.#touchPlace(place, list, false, f);
           this.#gave(f.acc, f);
           this.#write(place, list, f, undefined); // It is gone afterwards
         }
         return true;
       case 'shift':
+        this.follows?.took(entries[0], this.isCertain(entries[0], list), f);
         entries.shift();
         return true;
       case 'unshift':
@@ -535,7 +572,7 @@ export class Links {
     const gone = values.length === 1 ? entries.splice(start ?? 0) : entries.splice(start ?? 0, count ?? 0);
     const at = Math.min(start < 0 ? Math.max(entries.length + gone.length + start, 0) : (start ?? 0), entries.length);
     entries.splice(at, 0, ...more.map(() => undefined));
-    more.forEach((v, n) => this.#write(this.#place(list.id, at + n), list, f, v));
+    more.forEach((v, n) => this.#write(this.#place(list.id, at + n), list, f, v, n + 3));
     if (isObject(f.acc) && f.acc.what === 'Array') this.#entries[f.acc.id] = gone;
     return true;
   }

@@ -89,6 +89,11 @@ const CONTEXT = 15; // the number of a scope follows
 const SPOIL = 16; // the registers of `lists` get something that is not known
 const GET = 17; // object in register x, key in register y, or in constant z, or in the accumulator
 const PUT_KEPT = 18; // like PUT, and the accumulator stays
+// The same in words, for those who follow the registers themselves.
+const KINDS = [
+  ...['nothing', 'load', 'store', 'move', 'number', 'fixed', 'constant', 'calculate', 'with-number', 'change'],
+  ...['compare', 'type', 'count', 'put', 'call', 'scope', 'spoil', 'get', 'put'],
+];
 const VALUES = [undefined, null, true, false, OTHER];
 const ONES = ['neg', 'not', 'number', 'bool', '!'];
 const SIMPLE = {
@@ -175,6 +180,13 @@ export class Program {
     this.jumps = []; // By offset: one of JUMPS
     for (const i of code.at.values()) this.#take(i);
     for (const offset of code.at.keys()) this.uses(offset); // Now every register has its number
+  }
+  /** What one bytecode does: { kind, name, x, y, z, registers, waits }, for the eye `runs`. */
+  about(offset) {
+    const { name } = this.code.at.get(offset);
+    const [x, y, z] = [this.x[offset], this.y[offset], this.z[offset]];
+    const waits = (this.flags[offset] & WAITS) !== 0;
+    return { kind: KINDS[this.does[offset]], name, x, y, z, registers: this.lists.get(offset) ?? [], waits };
   }
   slot(name) {
     if (!this.#slots.has(name)) this.#slots.set(name, this.#slots.size);
@@ -308,6 +320,8 @@ export class Program {
 //   special(name, frame, instruction)  one of SPECIAL is about to run
 //   touch(object, key, isWrite, frame)  a property is read or written
 //   scope(number, slot, isWrite, frame)  the same for a variable of a closure
+//   runs(offset, frame)               a bytecode is about to run, also a short store that V8 ran itself
+//   caught(frame)                     it goes on behind an error, which is in frame.acc
 //   pick(values, frame)               a bytecode of `picks` is about to run with these values
 // What an instruction does, as JavaScript with the registers `R` and the accumulator `a`. Everything that is put in is
 // an integer out of a list of integers, or a word of ours.
@@ -316,7 +330,8 @@ function wordsOf(program, offset, isWatched) {
   const own = wordsFor(program, offset, isWatched);
   const isTold = isWatched && SPECIAL.test(program.code.at.get(offset)?.name);
   const does = isTold ? `f.acc = a; S.special(P, ${offset}, f); ${own}` : own;
-  return program.picks?.has(offset) ? `f.acc = a; S.pick(P, ${offset}, f); ${does}` : does;
+  const all = program.picks?.has(offset) ? `f.acc = a; S.pick(P, ${offset}, f); ${does}` : does;
+  return program.isFollowed ? `f.acc = a; S.runs(${offset}, f); ${all}` : all;
 }
 function wordsFor(program, offset, isWatched) {
   const [x, y] = [program.x[offset], program.y[offset]];
@@ -481,7 +496,7 @@ export class StepCheck {
   constructor(records, bytes = stepsOf(records), eyes = {}, { generates = canGenerate, picks = new Map() } = {}) {
     this.eyes = eyes;
     this.#picks = picks;
-    this.#isWatched = !!(eyes.touch || eyes.scope || eyes.call || eyes.special || eyes.gave);
+    this.#isWatched = !!(eyes.touch || eyes.scope || eyes.call || eyes.special || eyes.gave || eyes.runs);
     this.#generates = generates;
     this.#codes = codesOf(records);
     this.#long = longTexts(records);
@@ -578,7 +593,10 @@ export class StepCheck {
     if (!this.#programs.has(number)) {
       const code = this.#codes.get(number);
       if (!code) throw new Error('A function without its bytecodes: the trace cannot be read');
-      this.#programs.set(number, Object.assign(new Program(code), { picks: this.#picks.get(number) }));
+      this.#programs.set(
+        number,
+        Object.assign(new Program(code), { picks: this.#picks.get(number), isFollowed: !!this.eyes.runs }),
+      );
     }
     return this.#programs.get(number);
   }
@@ -760,6 +778,7 @@ export class StepCheck {
       else if (hasValue) f.acc = this.check(f.acc, v);
       if (f.resizes) this.#resized(f);
       if (isStored) {
+        if (program.isFollowed) this.runs(f.next, f);
         f.R[program.x[f.next]] = f.acc;
         this.#mark(f, f.next);
       }
@@ -780,6 +799,7 @@ export class StepCheck {
   }
   #caught(f, v) {
     f.acc = v;
+    this.eyes.caught?.(f);
     if (!f.resizes) return;
     this.eyes.failed?.(f.resizes.list, f);
     this.#lengths.delete(f.resizes.list?.id);
@@ -797,6 +817,9 @@ export class StepCheck {
   // V8 said how long a list is. Something that was not seen can have changed it.
   learn(list, length) {
     if (list instanceof Ref && this.#lengths.has(list.id)) this.#lengths.set(list.id, length);
+  }
+  runs(offset, f) {
+    this.eyes.runs(offset, f);
   }
   gave(v, f, offset) {
     this.eyes.gave?.(v, f, offset);
@@ -836,6 +859,7 @@ export class StepCheck {
   }
   #execute(f, program, offset) {
     const { R } = f;
+    if (program.isFollowed) this.runs(offset, f);
     if (program.picks?.has(offset)) this.pick(program, offset, f);
     if (this.eyes.special && SPECIAL.test(program.code.at.get(offset).name)) this.special(program, offset, f);
     const x = program.x[offset];

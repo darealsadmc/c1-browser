@@ -160,7 +160,23 @@ of its own, other work beside them. Of 59,985 instructions 258 were read:
 |---|---|---|---|
 | a VM over a long text | 3.58 million | 12.2 to 14.4 s, 343 to 366 MB | 3.7 to 4.4 s, 226 to 229 MB |
 
-The index takes 0.7 to 0.8 s of that. It gives the formulas only and no program, and nothing in C1 uses it yet. A program that lets an
-input get near a counter or near its own code has to be read as a whole, see `src/possible-flows.js`. Those are 29 of the 99 small test
-programs, and of the large copies of protections that were tried (krak-plain, confuser-vm-strong) all. A VM inside of a VM saves
+The index takes 0.7 to 0.8 s of that. It gives the formulas only and no program, and nothing in C1 uses it yet. A VM inside of a VM saves
 nothing, because its first instruction holds all others.
+
+A program that lets an input reach its position, its own code or the choice of an instruction has to be read as a whole.
+`src/possible-flows.js` knows from a few instructions that it cannot, and is not certain for 29 small programs. For those
+`src/input-walk.js` asks every step, with plain values. What it says about them, and about the larger ones:
+
+| | Taken | Why not |
+|---|---|---|
+| eval 3, functions/stack 2, hard 2 | all 7 | |
+| js-confuser-vm light 3, middle 3, strong 1 | 5 | middle/weigh, strong/gcd: one read of a counter is not certain |
+| krakvm 3 | all 3 | |
+| js-vm-guard 6, chosen/constant 1 | none | the position itself is a number that nothing proves; no input is in it |
+| functions captured, closures, direct, two each | none | an input is the position |
+| blind 3, a decoy, virtualizer+confuser/gcd, two of javascript-obfuscator | none | functions decode the program, which is refused before |
+
+The formulas of all that are taken are those of the whole walk. The question costs one more pass: 0.9 to 1.5 s for the krak VMs with
+0.41 to 0.55 million steps, 4.2 s for 2.2 million steps of confuser-vm-strong, up to 373 MB with the lift in the same process. Each was
+measured once, beside other work. The krak VMs gain nothing: 4.7 to 6.2 s by ways and 3.0 to 4.7 s as a whole, because they run only 96 to
+713 instructions, and 86 to 156 of them have to be read.

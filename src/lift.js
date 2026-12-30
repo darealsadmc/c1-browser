@@ -442,7 +442,8 @@ class Stretch {
 // the memory as a whole. What decodes texts is not known then.
 // `parts`: the same for many, [{ state, end }] in their order, where `end` is a place in the bytes. The first of them
 // is the beginning of the trace, see StepCheck.beginning. What the script gave in the end is not known then either.
-// Null if the parts cannot tell what the whole trace would, see src/possible-flows.js, except with `evenUnsure`.
+// Null if the parts cannot tell what the whole trace would, see src/possible-flows.js and src/input-walk.js, except with
+// `evenUnsure`.
 // `limits` as in src/limit.js: it throws TooMuch instead of using up all memory of the process.
 export function lift(records, { limits = { megabytes: Infinity }, ...options } = {}) {
   const far = { steps: () => 0 };
@@ -539,7 +540,12 @@ function liftWith(
   // Of an input in the program each value is a way of its own, and those between the parts nobody read.
   const isSure = () =>
     !incoming.sites.size && !flows.input.reached().length && flows.counts.reached().every((site) => texts.has(site));
-  if (parts && !evenUnsure && !isSure()) return null;
+  // Then every step is asked, with plain values.
+  const isProven = () => {
+    const { doubt, choices, counters: those } = parts.inputsOf(runs);
+    return !incoming.sites.size && !doubt && !choices.size && [...those.keys()].every((site) => texts.has(site));
+  };
+  if (parts && !evenUnsure && !isSure() && !isProven()) return null;
   return cut(
     records,
     dispatch,
