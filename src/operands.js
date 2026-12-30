@@ -122,9 +122,11 @@ export class Operands {
     if (this.is(f)) return f[0] === 'num' || this.#isConstant(f) ? f : make(f);
     return [f[0], ...f.slice(1).map((a) => (Array.isArray(a) ? this.replace(a, make) : a))];
   }
-  // Constants alone keep their names.
+  // Constants alone keep their names. An address is none, `here + 3`: it is another number for each instruction.
   #isConstant(f) {
-    return [...walk(f)].every(([op, name]) => !READ.has(op) && (op !== 'var' || this.constants.has(name)));
+    return [...walk(f)].every(
+      ([op, name]) => !READ.has(op) && !FROM_PROGRAM.has(op) && (op !== 'var' || this.constants.has(name)),
+    );
   }
   // The largest parts of a formula that are operands, each once.
   *in(f) {
