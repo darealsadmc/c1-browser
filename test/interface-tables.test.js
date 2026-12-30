@@ -54,3 +54,35 @@ test('a chosen column stays, also on the next page', { skip, timeout: 60000 }, a
   const next = await browser.open('chrome://c1/#Scripts');
   await until('the same there', () => next(heads), (h) => h.length > 3 && isRight(h)); // prettier-ignore
 });
+
+test('columns that are switched on leave the others their room', { skip, timeout: 60000 }, async (t) => {
+  const { browser } = await open(t);
+  const c1 = await browser.open('chrome://c1/#Network');
+  await until('the table', () => c1(heads), (h) => h.includes('Path')); // prettier-ignore
+  await c1(press('Columns'));
+  const box = (name) => `[...document.querySelectorAll('#menu label')].find((l) => l.textContent === '${name}')`;
+  for (const name of ['Content-Type', 'Server']) await c1(`${box(name)}.querySelector('input').click()`);
+  await until('the change', () => c1(heads), (h) => h.includes('Server')); // prettier-ignore
+  const widths = await c1(
+    `[...document.querySelectorAll('#view .head button')].map((b) => [b.innerText, b.getBoundingClientRect().width])`,
+  );
+  for (const [name, width] of widths) assert.ok(width >= 50, `${name}: ${width}`);
+  const rows = await c1(table);
+  assert.ok(rows.some((r) => / \/a\.js /.test(r) && /text\/javascript/.test(r)), JSON.stringify(rows)); // prettier-ignore
+});
+
+test('the menu of the columns stands at its button, with the keyboard too', { skip, timeout: 60000 }, async (t) => {
+  const { c1 } = await open(t);
+  const button = `[...document.querySelectorAll('#view button')].find((b) => b.textContent === 'Columns')`;
+  await until('the button', () => c1(`!!${button}`), Boolean);
+  await c1(`${button}.focus()`);
+  const key = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 };
+  await c1.send('Input.dispatchKeyEvent', { ...key, type: 'keyDown', text: '\r' });
+  await c1.send('Input.dispatchKeyEvent', { ...key, type: 'keyUp' });
+  await until('the menu', () => c1(`document.getElementById('menu').hidden`), (is) => is === false); // prettier-ignore
+  const [menu, from] = await c1(
+    `[document.getElementById('menu'), ${button}].map((e) => e.getBoundingClientRect()).map(({ left, right, top, bottom }) => ({ left, right, top, bottom }))`,
+  );
+  assert.ok(menu.left < from.right && menu.right > from.left, `beside it: ${JSON.stringify([menu, from])}`);
+  assert.ok(menu.top >= from.bottom, `over it: ${JSON.stringify([menu, from])}`);
+});
