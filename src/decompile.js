@@ -177,9 +177,13 @@ function askedOf(ways) {
 // What stands for something inside of the interpreter, such as the result of a call that is not there. It has no name
 // in the code of the program, so an instruction that needs it cannot be written down.
 const NAMELESS = new Set(['result', 'here', 'at', 'op', 'pc', 'opcode', 'next', 'to', 'given', 'threw']);
+// The same for an object that nobody read or wrote. The lift found no name for it and says what it is: `Array:3`.
+const isUnknown = ([op, name]) => op === 'object' && name.includes(':') && !name.startsWith('function:');
 const isNameless = (b, places) =>
   !b.unexplained &&
-  formulasOf(asBlocks(b, () => ['var', 't'], places)).some((f) => [...walk(f)].some((g) => NAMELESS.has(g[0])));
+  formulasOf(asBlocks(b, () => ['var', 't'], places)).some((f) =>
+    [...walk(f)].some((g) => NAMELESS.has(g[0]) || isUnknown(g)),
+  );
 function withoutNameless(b, places) {
   if (!isNameless(b, places)) return b;
   const next = b.ways.map((w) => w.end.go).filter((go) => go !== undefined);

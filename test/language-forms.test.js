@@ -7,6 +7,8 @@ import { measure } from '../bench/language/measure.js';
 
 const skip = !isHere && 'the build and its V8 test program are not here';
 const LISTS = [[[5, 3, 9], 'l'], [[2, 8, 4], 'm'], [[6, 1], 'n'], [[4, 0, 3, 2], 'o']]; // prettier-ignore
+const OBJECTS = [[{ a: 1, b: 2 }, 'a'], [{ a: 3, b: 4 }, 'b'], [{ a: 5, b: 6 }, 'b'], [{ k: 7, b: 8 }, 'a']]; // prettier-ignore
+const TEXTS = [['a1b22', 'l'], ['c3d', 'm'], ['77', 'n'], ['A5-6', 'o']]; // prettier-ignore
 
 /** Each of `forms` is [code, input that is recorded, that of the second recording, others…]. */
 function exact(what, forms) {
@@ -31,3 +33,33 @@ exact('arguments out of a list', [
   ['[[y].concat(...x), y]', ...LISTS],
   ['[[y].concat(...x, 1), y]', ...LISTS],
 ]);
+exact('objects made of what is in others', [
+  ['({ ...x })', ...OBJECTS],
+  ['({ a: 0, ...x, c: y })', ...OBJECTS],
+  ['({ ...x, a: y })', ...OBJECTS],
+  ['(() => { const { b, ...rest } = x; return [rest, b, y]; })()', ...OBJECTS],
+]);
+exact('regular expressions', [
+  ['x.replace(/[/\\d]+/g, y)', ...TEXTS],
+  ['[/a|\\//i.test(x), y]', ...TEXTS],
+  ['x.split(/\\d/)', ...TEXTS],
+  ['[x.search(/[1-9]/), y]', ...TEXTS],
+]);
+
+// A thing without a name, such as `Array:3`, never gets into the code. What is not understood is unexplained.
+const OPEN = [
+  ['[y, ...x, 1]', ...LISTS],
+  ['(() => { const c = [...x]; c.push(...x, 1); return [c.length, y]; })()', ...LISTS],
+  ['((...all) => [all, y])(x, 1)', ...LISTS],
+  ['(function () { return [Object.keys(arguments), y]; })(x, 1)', ...LISTS],
+  ['[Object.keys(new (class { a = x; })()), y]', ...LISTS],
+  ['(() => { try { null.a; } catch (e) { return [e, y].length; } })()', ...LISTS],
+];
+test('what is not understood is no name that the code does not know', { skip }, async () => {
+  const marks = await measure(OPEN.map(([code, ...inputs]) => ({ of: code, code, inputs })));
+  for (const [code] of OPEN) {
+    const { mark, why } = marks.get(code);
+    assert.notEqual(mark, 'wrong', `${code}: ${why}`);
+    assert.doesNotMatch(why ?? '', /no valid JavaScript|is not defined/, code);
+  }
+});

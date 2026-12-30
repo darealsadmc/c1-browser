@@ -9,7 +9,8 @@
 // ['opcode']  ['result', n] what the n-th call gave
 // ['given', what] came from outside  ['call', name, this, ...]  ['invoke', function, this, ...]
 // ['here', n], ['at', n] the same as pc and op, but counted from where a loop inside the handler is now
-// ['list', ...] a new one of these  ['spread', list] what is in one, there or as the last argument of a call
+// ['list', ...] a new one of these  ['copy', object]  ['rest', object, ...names]  ['regexp', source, flags]
+// ['spread', list] what is in one, there or as the last argument of a call
 // ['threw'] whether an error was caught, or [operator, ...].
 import { BeforeRun } from './before-run.js';
 import { countedFrom } from './counted-from.js';
@@ -919,7 +920,7 @@ function cut(records, dispatch, about, most) {
       case 'const':
         return v instanceof Ref ? thing(v) : v === OTHER ? ['given', 'other'] : num(v);
       case 'given':
-        return v instanceof Ref ? thing(v) : ['given', node.what];
+        return v instanceof Ref && !node.isMade ? thing(v) : ['given', node.what];
       case 'reg':
         return variable(registerName(node.code, node.name), v);
       case 'cell': {

@@ -81,7 +81,7 @@ test('the reading says that the code is no JavaScript', { skip }, async () => {
   const { records, lifted, choice } = await read('(x) => x + 1', 7, 3);
   // A thing without a name in the code: what stands there is no formula of the language.
   for (const { stretches } of lifted.steps)
-    for (const s of stretches) for (const e of s.effects) if (e.f[0] === 'cell') e.f = ['object', 'object:?'];
+    for (const s of stretches) for (const e of s.effects) if (e.f[0] === 'cell') e.f = ['object', '?'];
   const one = await judge(records, choice.chosen.dispatch, resultOf, { lifted });
   assert.equal(readingOf({ chosen: one, others: [] }).state, one.against.length ? 'wrong' : 'open');
   assert.match([...one.doubts, ...one.against].join('\n'), /no JavaScript/);
