@@ -28,7 +28,7 @@ const TEXT = new Set([
 const OF_TEXTS = new Set(['fromCharCode', 'fromCodePoint']); // They belong to String, whatever they are called on
 export function pure(name, self, values) {
   if (values.some((v) => v instanceof Ref || typeof v === 'symbol')) return UNKNOWN;
-  if (typeof Math[name] === 'function' && values.every((v) => typeof v === 'number')) return Math[name](...values);
+  if (isOfMath(name) && values.every((v) => typeof v === 'number')) return Math[name](...values);
   if (name === 'fromCharCode') return String.fromCharCode(...values);
   if (name === 'parseInt' || name === 'parseFloat') return Number[name](...values);
   return typeof self === 'string' && TEXT.has(name) ? self[name](...values) : UNKNOWN;
@@ -52,6 +52,8 @@ export const num = (v) =>
     : ['num', v];
 const WHOLE = new Set(['|', '^', '&', '<<', '>>', '>>>', 'not', 'imul', 'i8', 'u8', 'i16', 'u16', 'i32', 'u32', 'pc', 'here']); // prettier-ignore
 const LARGEST = 2 ** 31; // So that no sum of a few is rounded
+/** Whether Math has this function for itself: `valueOf` and `toString` it has from every object. */
+export const isOfMath = (name) => Object.hasOwn(Math, name) && typeof Math[name] === 'function';
 const isWholeNumber = (f) => f[0] === 'num' && Number.isInteger(f[1]) && Math.abs(f[1]) <= LARGEST;
 // Whether a formula gives a whole number whatever its inputs are. Only then may constants behind it be added up: with
 // a text `x + 5 + 5` is not `x + 10`, and with a fraction it is rounded another way.
@@ -292,7 +294,7 @@ export function text(f, names = {}, outer = 0) {
       if (name === DELETES) return wrap(`delete ${t(self, 20)}[${t(args[0])}]`, 14);
       if (/^as(Int|Uint)N$/.test(name)) return `BigInt.${name}(${args.map((a) => t(a)).join(', ')})`;
       const isAlone = !self || (self[0] === 'num' && self[1] === undefined);
-      const owner = typeof Math[name] === 'function' ? 'Math.' : isAlone ? (OF_TEXTS.has(name) ? 'String.' : '') : `${t(self, 20)}.`; // prettier-ignore
+      const owner = isOfMath(name) ? 'Math.' : isAlone ? (OF_TEXTS.has(name) ? 'String.' : '') : `${t(self, 20)}.`; // prettier-ignore
       return `${owner}${name}(${args.map((a) => t(a)).join(', ')})`;
     }
     case 'neg':

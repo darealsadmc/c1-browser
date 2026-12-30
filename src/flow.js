@@ -3,7 +3,7 @@
 // A statement is { to: place, f: formula }. `kept` ones do something besides, such as calling into the browser; `fn`
 // runs a function of the VM; `flag` is a variable that says whether the statement threw; `wild` ones are not explained
 // and may read and change everything. Blocks are those of src/structure.js.
-import { change, evaluate, num, parts, pure, same, sum, UNKNOWN, walk } from './formula.js';
+import { change, evaluate, isOfMath, num, parts, pure, same, sum, UNKNOWN, walk } from './formula.js';
 import { CALC } from './shadow.js';
 
 const str = JSON.stringify;
@@ -44,7 +44,7 @@ const foldOne = (g) => {
 // join(), slice(), indexOf() or JSON.stringify().
 const OF_LETTERS = /^(charCodeAt|codePointAt|charAt|substring|substr|fromCharCode|fromCodePoint|parseInt|parseFloat)$/;
 const takesLists = ([op, name]) =>
-  op === 'invoke' || op === 'in' || (op === 'call' && !OF_LETTERS.test(name) && typeof Math[name] !== 'function');
+  op === 'invoke' || op === 'in' || (op === 'call' && !OF_LETTERS.test(name) && !isOfMath(name));
 const isPlace = (f) => f[0] === 'var' || f[0] === 'cell' || f[0] === 'object';
 // The lists and objects that a formula looks into as a whole, as far as it names them.
 const wholeOf = (g) => (takesLists(g) ? parts(g).filter(isPlace) : []);

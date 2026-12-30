@@ -14,7 +14,7 @@ import { explain } from './explain.js';
 import { findDispatch, lift } from './lift.js';
 import { LOOSE } from './is-vm.js';
 import { TooMuch } from './limit.js';
-import { tryOnRecorded } from './recorded-result.js';
+import { READS, tryOnRecorded } from './recorded-result.js';
 import { parse } from './scopes.js';
 import { Ref, stepsOf } from './shadow.js';
 import { LEAST, tryNewInputs } from './trial.js';
@@ -39,9 +39,17 @@ export const MOST_NAMED = 20; // Things that are taken for granted
 // called nobody, so it gives the same for the same list. An input can be 0 or null as well.
 // `program` is the number of a list, or a text that is the program itself.
 const isList = (value, program) => (value instanceof Ref ? value.id : typeof value === 'string' && value) === program;
-const isWithoutInput = ({ params }, { steps, runs: [{ asWritten, program }] }) =>
-  params.every(({ value, f }) => isList(value, program) || (!value && f?.[0] === 'var' && asWritten.has(f[1]))) &&
-  steps.every((s) => s.stretches.every((x) => !x.calls.length));
+const isWithoutInput = ({ params, initial }, { steps, runs: [{ asWritten, program, made }] }) => {
+  // One that goes on until its list ends reads data. It can fill a list of its own, such as `out = [0, 0, 0]`.
+  const endsWithList = initial.cells.has(`${program}.length`);
+  const isOwn = (value) => endsWithList && value instanceof Ref && made.has(value.id);
+  return (
+    params.every(
+      ({ value, f }) => isList(value, program) || (!value && f?.[0] === 'var' && asWritten.has(f[1])) || isOwn(value),
+    ) && steps.every((s) => s.stretches.every((x) => x.calls.every(({ callee }) => endsWithList && isReading(callee))))
+  );
+};
+const isReading = (callee) => callee instanceof Ref && callee.what === 'native' && READS.test(callee.about);
 
 // Whether the script gave in the end what a run of the VM gave, or what it left in a variable of the page: null if it
 // gave nothing, as most scripts of a page do.

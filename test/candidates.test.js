@@ -214,8 +214,8 @@ for (const [name, source] of Object.entries(BACKWARDS)) {
 }
 
 test('a VM whose list began with entries nobody recorded is open, and not refused as wrong', { skip }, async () => {
-  const joined = (input) => `(function (x) {
-    const c = [1, 0, 3, 2, 2, 0, 0, 6, 3, 5, 3], r = [x], q = [1, 2];
+  const joined = (input, list = "'1 2'.split(' ')") => `(function (x) {
+    const c = [1, 0, 3, 2, 2, 0, 0, 6, 3, 5, 3], r = [x], q = ${list};
     let p = 0, d = 0;
     while (true) switch (c[p++]) {
       case 1: q.push(r[c[p++]], c[p++]); break;
@@ -232,4 +232,23 @@ test('a VM whose list began with entries nobody recorded is open, and not refuse
   const { code } = decompile(chosen.lifted, chosen.explained);
   const made = new Function('stopped', `return ${code}`)(assert.fail);
   assert.equal(made([1, 2], 13), (0, eval)(joined(13)));
+  // What the text of the script says is known.
+  assert.equal((await readingFrom(joined(13, '[1, 2]'))).reading.state, 'checked');
+});
+
+test('a VM that goes on until its list ends is read if something came into its registers', { skip }, async () => {
+  const until = (x) => `(function (x) {
+    const c = [4, 1, 7, 6, 0, 1, 4, 1, 3, 6, 0, 1, 9, 0, 5, 6, 1, 0, 9, 1, 8, 6, 0, 1, 4, 1, 2, 6, 1, 0, 3, 0], r = [x, 0];
+    let p = 0;
+    while (p < c.length) switch (c[p++]) {
+      case 4: r[c[p++]] = c[p++]; break;
+      case 6: r[c[p++]] ^= r[c[p++]] * 5; break;
+      case 9: r[c[p++]] += c[p++]; break;
+      case 3: p++; break;
+    }
+    return r.join();
+  })(${x})`;
+  const { reading, chosen } = await readingFrom(until(12));
+  assert.equal(reading.state, 'checked', JSON.stringify(reading));
+  assert.ok(chosen);
 });

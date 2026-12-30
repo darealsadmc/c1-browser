@@ -20,11 +20,19 @@ const TWO = {
   '>>>': (a, b) => a >>> b,
 };
 const WRITTEN = { isWritten: true }; // By a bytecode, each time
-const HELD = { isHeld: true }; // A constant that is no plain value, such as `[1, 2]` inside of a list
+const HELD = { isHeld: true }; // A constant that is no plain value and is not read here, such as 5n
 const UNSURE = {};
 const isNumber = (x) => typeof x.v === 'number';
 
-/** What V8 does with an entry: { v } for a plain constant, or one of the three above. */
+/** A list or an object of constants inside of a literal, `[1, 2]` in `[[1, 2], x]`: `entries` as [[key, value] …]. */
+export class Inner {
+  constructor(entries, isList) {
+    this.entries = entries;
+    this.isList = isList;
+  }
+}
+
+/** What V8 does with an entry: { v } for a plain constant or an Inner, or one of the three above. */
 function entryOf(node) {
   switch (node.type) {
     case 'Literal':
@@ -46,9 +54,18 @@ function entryOf(node) {
     }
     case 'ArrayExpression':
     case 'ObjectExpression': {
-      const all = [...(entriesOf(node)?.values() ?? [UNSURE])];
+      const entries = entriesOf(node);
+      const all = [...(entries?.values() ?? [UNSURE])];
       if (all.includes(WRITTEN)) return WRITTEN;
-      return all.includes(UNSURE) ? UNSURE : HELD;
+      if (all.includes(UNSURE)) return UNSURE;
+      return all.includes(HELD)
+        ? HELD
+        : {
+            v: new Inner(
+              [...entries].map(([key, { v }]) => [key, v]),
+              node.type === 'ArrayExpression',
+            ),
+          };
     }
     case 'ConditionalExpression':
     case 'LogicalExpression':
@@ -103,13 +120,19 @@ function literalsIn(text) {
   const root = parseFunction(text);
   if (!root) return null;
   const found = [];
+  const madeWith = new Set();
   const left = [root];
   while (left.length) {
     const node = left.pop();
+    // A list of constants that lies in another literal is made with it, and by no bytecode of its own.
+    if (madeWith.has(node)) continue;
     if (node.type === 'ArrayExpression' && node.elements.length)
       found.push({ kind: 'CreateArrayLiteral', entries: entriesOf(node) });
     if (node.type === 'ObjectExpression' && node.properties.length)
       found.push({ kind: 'CreateObjectLiteral', entries: entriesOf(node) });
+    if (/^(Array|Object)Expression$/.test(node.type) && entriesOf(node))
+      for (const e of node.elements ?? node.properties.map((p) => p.value))
+        if (![WRITTEN, UNSURE].includes(entryOf(e))) madeWith.add(e);
     // `f(1, ...more, 2)` makes a list of what is passed on.
     if (node.arguments?.slice(0, -1).some(isSpread)) found.push({ kind: 'CreateArrayLiteral', entries: null });
     for (const b of below(node)) if (!isFunction(b)) left.push(b);
@@ -141,7 +164,10 @@ function fits(entries, { names, count }) {
   const named = written.filter((key) => typeof key === 'string');
   return written.length - named.length === count && named.length === names.size && named.every((key) => names.has(key));
 }
-const spelling = ([key, { v }]) => [key, typeof v, Object.is(v, -0) ? '-0' : `${v}`];
+const spelling = ([key, v]) => {
+  if (v instanceof Inner) return [key, v.isList ? 'list' : 'object', v.entries.map(spelling)];
+  return [key, typeof v, Object.is(v, -0) ? '-0' : `${v}`];
+};
 
 /** Map offset of the bytecode that makes a literal -> Map number of its entries -> { own: [[key, value] …], text }. */
 export function literalContents({ at, constants }, text) {
@@ -158,7 +184,9 @@ export function literalContents({ at, constants }, text) {
     const bySize = new Map();
     for (const entries of fitting) {
       const own = entries.filter(([, e]) => e !== WRITTEN);
-      const text = own.some(([, e]) => e === HELD) ? null : JSON.stringify(own.map(spelling));
+      const text = own.some(([, e]) => e === HELD)
+        ? null
+        : JSON.stringify(own.map(([key, { v }]) => spelling([key, v])));
       const before = bySize.get(entries.length);
       if (before && before.text === text) continue;
       bySize.set(entries.length, { text: before ? null : text, own: own.map(([key, { v }]) => [key, v]) });
@@ -170,8 +198,8 @@ export function literalContents({ at, constants }, text) {
 
 const known = new WeakMap(); // Record of a script -> Map function -> its literals
 /**
- * Gives [[key, value] …], the entries that a literal has from the start, or null if the text of the script does not say
- * it for sure. `length` is that of a list.
+ * Gives [[key, value] …], the entries that a literal has from the start, a list or an object in it as an Inner. Or null
+ * if the text of the script does not say it for sure. `length` is that of a list.
  */
 export function literalReader(records) {
   const scripts = records.filter((r) => r.kind === 'ScriptCompiled' && typeof r.fields.source === 'string');

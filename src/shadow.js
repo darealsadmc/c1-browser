@@ -17,7 +17,7 @@ import { ByName } from './by-name.js';
 import { outputsOf, row, ruleOf } from './bytecodes.js';
 import { longTexts } from './long-texts.js';
 import { Buffer } from './platform.js';
-import { literalReader } from './literal-contents.js';
+import { Inner, literalReader } from './literal-contents.js';
 import { patternOf } from './patterns.js';
 import { numberLike } from './same-code.js';
 
@@ -36,6 +36,12 @@ export const isSame = (mine, v) =>
 const SMALL = 2 ** 31; // Below that, numbers can be parted by their bits
 const MOST_CELLS = 50_000; // Places that are known before the old ones are looked through
 const MOST_PASSED = 50; // Entries of a list that apply() passes on
+const MOST_WHOLE = 5000; // Entries that a built-in function reads at once, in all lists that lie in one another
+const MOST_KEYED = 20_000; // Objects whose names are kept
+const UNNUMBERED = 2e9; // Numbers of lists that have none in the trace, behind those of all others
+// Built-in functions that change what they get, so that nobody knows any more what lies in it.
+export const CHANGES =
+  /^(sort|reverse|fill|copyWithin|shift|unshift|splice|set|assign|define\w+|deleteProperty|setPrototypeOf)$/;
 const PURE =
   /^(imul|fromCharCode|fromCodePoint|charCodeAt|codePointAt|charAt|at|apply|call|abs|ceil|floor|round|trunc|sign|sqrt|pow|min|max|log|exp|sin|cos|tan|atan|atan2|clz32|fround|hypot|cbrt|log2|log10|String|Number|Boolean|parseInt|parseFloat|toString|valueOf|slice|substring|substr|indexOf|join|concat|bind|keys|isArray|from|get|has|hasOwn|hasOwnProperty|split)$/;
 
@@ -347,6 +353,8 @@ export const isCode = (v) => v instanceof Ref && /^(function|native|bound)$/.tes
 //   folded(node, a, b)                       the constant that came out of a calculation with two others
 //   pick(node, frame, instruction)           a switch with a jump table
 //   asked(node)                              `key in object`
+//   takes(nodes)                             what a built-in function gets, before it runs: it can read all of it, and
+//                                            no bytecode says so
 //   call(node, frame                         a function whose code is not in the recording, or one that counts as
 //   outside
 //   outside(call)                            asked when a function of the script begins: is it something the VM
@@ -466,8 +474,8 @@ export class Shadow {
     for (const [cell, held] of this.#cells) {
       if (!held.node || isNeeded(held)) continue;
       const [list, key] = cell.split('.', 2);
-      if (this.#lengths.has(Number(list)) && Number(key) < MOST_PASSED)
-        this.#cells.set(cell, { v: held.node.v, epoch: -1 });
+      const isKept = this.#lengths.has(Number(list)) && Number(key) < MOST_PASSED;
+      if (isKept || this.#keys.has(Number(list))) this.#cells.set(cell, { v: held.node.v, epoch: -1 });
       else this.#cells.delete(cell);
     }
     this.#sweepAt = Math.max(MOST_CELLS, this.#cells.size * 2);
@@ -926,6 +934,7 @@ export class Shadow {
     if (match && key.v === 'groups' && v instanceof Ref)
       this.#matches.set(v.id, { pieces: match.named, epoch: match.epoch });
     const cell = this.#place(object, key);
+    if (this.#inner.size) this.#unpack(cell, v);
     const again = this.remembered?.get(cell, key, (node) => this.#again(node));
     if (again && isSame(again.v, v)) return again;
     const held = cell && this.#cells.get(cell);
@@ -992,6 +1001,7 @@ export class Shadow {
     let longer;
     if (cell) this.#cells.set(cell, { node: kept, epoch: this.#epoch });
     this.remembered?.put(cell, object, key, kept);
+    if (this.#keys.has(target?.id) && cell) this.#named(target.id, key.v);
     if (target instanceof Ref && this.#lengths.has(target.id)) {
       if (Number.isInteger(key.v) && key.v >= this.#lengths.get(target.id)) {
         this.#lengths.set(target.id, key.v + 1);
@@ -1313,7 +1323,11 @@ export class Shadow {
         const length = kind === 'array' ? this.#lengths.get(v?.id) : undefined;
         const own = name.includes('Empty') ? null : this.#literalsOf(f.code, offset, length);
         const node = this.#made(f, { name: 'fresh', kind: own && !length ? 'object' : kind, args: [] }, v);
-        for (const [key, value] of own ?? []) this.#store(node, constant(key), constant(value));
+        if (kind !== 'array' && v instanceof Ref) this.#named(v.id);
+        for (const [key, value] of own ?? []) {
+          if (value instanceof Inner) this.#keeps(v, key, value);
+          else this.#store(node, constant(key), constant(value));
+        }
         return node;
       });
       return;
@@ -1445,6 +1459,7 @@ export class Shadow {
   #made(f, about, v) {
     const length = about.kind === 'array' ? (this.#lengths.get(v?.id) ?? 0) : 0;
     const node = { op: 'call', receiver: undefined, pure: false, v, length, serial: ++this.#serial, ...about };
+    if (about.name === 'new') this.#eyes.takes?.(about.args);
     this.#eyes.call?.(node, f);
     return node;
   }
@@ -1458,6 +1473,67 @@ export class Shadow {
   #patterns = new Map(); // Regular expression that goes on at its lastIndex -> { source, flags }
   #contexts = new Map();
   #literalsOf;
+  #inner = new Map(); // Place in a literal -> what lies in the list there, until its number is known
+  #unseen = 0; // How many lists have a number that is not in the trace
+  #keys = new Map(); // Number of an object -> the names in it that are known
+  #changed = new Set(); // Lists and objects that a built-in function changed
+  // `[[1, 2], x]`: the inner list has a number only when somebody reads it.
+  #keeps({ id }, key, inner) {
+    this.#inner.set(`${id}.${key}`, inner);
+    this.#named(id, key);
+  }
+  #named(id, ...names) {
+    const keys = this.#keys.get(id);
+    if (keys) for (const key of names) keys.add(key);
+    else if (this.#keys.size < MOST_KEYED) this.#keys.set(id, new Set(names));
+  }
+  // Nobody wrote it: it was there when the literal was made.
+  #unpack(cell, v) {
+    const inner = this.#inner.get(cell);
+    if (!inner || !(v instanceof Ref)) return;
+    this.#inner.delete(cell);
+    this.#named(v.id);
+    for (const [key, value] of inner.entries) {
+      if (value instanceof Inner) this.#keeps(v, key, value);
+      else {
+        this.#cells.set(`${v.id}.${key}`, { v: value, epoch: -1 });
+        this.#named(v.id, key);
+      }
+    }
+  }
+  // One that only a built-in function looks into never gets a number in the trace, so it gets one here.
+  #unnumbered(cell) {
+    const { isList, entries } = this.#inner.get(cell);
+    const v = new Ref(UNNUMBERED + ++this.#unseen, isList ? 'Array' : 'object', isList ? `${entries.length}` : '');
+    if (isList) this.#lengths.set(v.id, entries.length);
+    this.#cells.set(cell, { v, epoch: -1 });
+    this.#unpack(cell, v);
+  }
+  /**
+   * What lies in a list or an object now, and in those that lie in it unless it `isFlat`: [[place, value] …], as far as
+   * it is known.
+   */
+  contentsOf(whole, isFlat = false) {
+    const found = [];
+    const [left, seen] = [[whole], new Set()];
+    while (left.length && found.length < MOST_WHOLE) {
+      const v = left.pop();
+      if (!(v instanceof Ref) || !/^(Array|object|typed)$/.test(v.what) || seen.has(v.id)) continue;
+      seen.add(v.id);
+      if (this.#changed.has(v.id)) continue;
+      const length = Math.min(this.#lengths.get(v.id) ?? 0, MOST_WHOLE);
+      for (const key of new Set([...Array(length).keys(), ...(this.#keys.get(v.id) ?? [])])) {
+        const cell = `${v.id}.${key}`;
+        if (this.#inner.has(cell)) this.#unnumbered(cell);
+        const held = this.#cells.get(cell);
+        if (!held) continue;
+        const value = held.node ? held.node.v : held.v;
+        found.push([cell, value]);
+        if (!isFlat) left.push(value);
+      }
+    }
+    return found;
+  }
   #suspended = new Map(); // Code -> generator -> its registers
   #context(id) {
     if (!this.#contexts.has(id)) this.#contexts.set(id, new Ref(`c${id}`, 'scope', ''));
@@ -1498,8 +1574,10 @@ export class Shadow {
         serial: ++this.#serial,
       };
       const was = this.lengthOf(receiver.v);
+      if (native && !/^(push|pop)$/.test(name)) this.#eyes.takes?.([receiver, ...args]);
       if (native) this.#resized(name, receiver, args, v);
       this.#eyes.call?.(node, f);
+      if (native) this.#changes(name, receiver, args);
       if (native && !lookedUp && name === 'splice') this.#cutOff(receiver, args, was);
       return node;
     };
@@ -1558,8 +1636,8 @@ export class Shadow {
       if (pattern) pattern.isLost = true;
     }
   }
-  // What a regular expression finds in a program, from its `lastIndex` on: each piece letter by letter. Null if it is not
-  // known what it looks for or where it begins.
+  // What a regular expression finds in a program, from its `lastIndex` on: each piece letter by letter. Null if it is
+  // not known what it looks for or where it begins.
   #found(name, expression, text, v) {
     const { id } = expression?.v ?? {};
     const pattern = this.#patterns.get(id);
@@ -1645,6 +1723,13 @@ export class Shadow {
       .reduce((a, b) => ({ op: '+', args: [a, b], v: a.v + b.v }));
   }
   // How long a list is after these. push() and pop() are followed entry by entry.
+  // `[].push.apply(list, more)` changes the list as well.
+  #changes(name, receiver, args) {
+    const isBorrowed = /^(apply|call)$/.test(name) && receiver.v?.what === 'native';
+    if (!CHANGES.test(isBorrowed ? receiver.v.about : name) && !(isBorrowed && /^(push|pop)$/.test(receiver.v.about)))
+      return;
+    for (const { v } of [receiver, ...args]) if (v instanceof Ref) this.#changed.add(v.id);
+  }
   #resized(name, list, args, v) {
     const { id } = list?.v ?? {};
     if (!/^(shift|splice|unshift)$/.test(name) || !this.#lengths.has(id)) return;
