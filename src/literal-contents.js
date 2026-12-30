@@ -22,11 +22,19 @@ const TWO = {
   '>>>': (a, b) => a >>> b,
 };
 const WRITTEN = { isWritten: true }; // By a bytecode, each time
-const HELD = { isHeld: true }; // A constant that is no plain value, such as `[1, 2]` inside of a list
+const HELD = { isHeld: true }; // A constant that is no plain value and is not read here, such as 5n
 const UNSURE = {};
 const isNumber = (x) => typeof x.v === 'number';
 
-/** What V8 does with an entry: { v } for a plain constant, or one of the three above. */
+/** A list or an object of constants inside of a literal, `[1, 2]` in `[[1, 2], x]`: `entries` as [[key, value] …]. */
+export class Inner {
+  constructor(entries, isList) {
+    this.entries = entries;
+    this.isList = isList;
+  }
+}
+
+/** What V8 does with an entry: { v } for a plain constant or an Inner, or one of the three above. */
 function entryOf(node) {
   switch (node.type) {
     case 'Literal':
@@ -48,9 +56,18 @@ function entryOf(node) {
     }
     case 'ArrayExpression':
     case 'ObjectExpression': {
-      const all = [...(entriesOf(node)?.values() ?? [UNSURE])];
+      const entries = entriesOf(node);
+      const all = [...(entries?.values() ?? [UNSURE])];
       if (all.includes(WRITTEN)) return WRITTEN;
-      return all.includes(UNSURE) ? UNSURE : HELD;
+      if (all.includes(UNSURE)) return UNSURE;
+      return all.includes(HELD)
+        ? HELD
+        : {
+            v: new Inner(
+              [...entries].map(([key, { v }]) => [key, v]),
+              node.type === 'ArrayExpression',
+            ),
+          };
     }
     case 'ConditionalExpression':
     case 'LogicalExpression':
@@ -197,7 +214,10 @@ function inOrder(makings, literals, behind) {
   const isRight = (l, n) => isUnclear(l) || fits(l, behind.get(makings[n]));
   return literals.length === makings.length && literals.every(isRight) ? literals : null;
 }
-const spelling = ([key, v, after]) => [key, typeof v, Object.is(v, -0) ? '-0' : `${v}`, after];
+const spelling = ([key, v, after]) => {
+  if (v instanceof Inner) return [key, v.isList ? 'list' : 'object', v.entries.map(spelling), after];
+  return [key, typeof v, Object.is(v, -0) ? '-0' : `${v}`, after];
+};
 // The constants of a literal, each with the name of the field before it that a bytecode writes: the order of the fields
 // shows, for example in JSON.stringify().
 function ownOf(entries) {
@@ -238,8 +258,9 @@ export function literalContents({ at, constants }, text) {
 
 const known = new WeakMap(); // Record of a script -> Map function -> its literals
 /**
- * Gives [[key, value, after] …], the entries that a literal has from the start, or null if the text of the script does
- * not say it for sure. `after`: the field before it that a bytecode writes, if there is one. `length`: that of a list.
+ * Gives [[key, value, after] …], the entries that a literal has from the start, a list or an object in it as an Inner.
+ * Or null if the text of the script does not say it for sure. `after`: the field before it that a bytecode writes, if
+ * there is one. `length`: that of a list.
  */
 export function literalReader(records) {
   const scripts = records.filter((r) => r.kind === 'ScriptCompiled' && typeof r.fields.source === 'string');

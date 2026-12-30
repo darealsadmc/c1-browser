@@ -86,7 +86,10 @@ test('what an opcode without a formula did is shown as it was', { skip }, async 
   const { opcodes } = await call('vm', { recording, show: 'opcodes', opcode: 3 });
   assert.equal(opcodes[0].explained, false);
   assert.deepEqual(opcodes[0].data.ways, ['1x not explained']);
-  assert.match(opcodes[0].data.seen[0], /^at 7: read program\[8\] = 2.*; wrote \w+\[2\] = <Array 2>; -> 8$/);
+  assert.match(
+    opcodes[0].data.seen[0],
+    /^at 7: read program\[8\] = 2.*; wrote #\d+\[0\] = 7, \w+\[2\] = <Array 2>; -> 8$/,
+  );
   // Whoever asks only for the program has to see that its result was not compared.
   for (const show of ['code', 'listing']) {
     const answer = await call('vm', { recording, show });

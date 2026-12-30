@@ -166,6 +166,8 @@ const pickerOfText = (texts) => {
   }
   return null;
 };
+const MOST_MADE = 10_000; // Objects of which is kept who made them
+const MOST_LOOKS = 500_000; // Entries of lists that built-in functions got as a whole, in one run
 const MOST_PIECES = 100; // Of a text that becomes code
 
 // Tells of every moment at which a number read from memory picks code. Four kinds: a function out of a table, a switch
@@ -1116,6 +1118,23 @@ function cut(records, dispatch, about, most) {
   };
   let changes = states && new ListChanges(shadow);
   const unseen = []; // What built-in functions changed while no instruction ran, for the next one
+  // A built-in function that gets a list as a whole reads all that lies in it, and no bytecode says so. One that is
+  // handed over again and again is looked through as long as that is little work, since more can have come into it.
+  // Object that was made while no instruction ran, and that only constants were put into -> the call that made it
+  const madeIn = new Map();
+  const readsAll = (nodes, isFlat) => {
+    if (!stretch || away()) return;
+    for (const { v } of nodes) {
+      if (!(v instanceof Ref) || isProgram(v) || (run.looks > MOST_LOOKS && run.wholes.has(v.id))) continue;
+      if (!isFlat) run.wholes.add(v.id);
+      const contents = shadow.contentsOf(v, isFlat);
+      run.looks += contents.length;
+      for (const [cell, value] of contents)
+        if (!stretch.writes.has(cell) && !stretch.reads.has(cell)) stretch.reads.set(cell, value);
+    }
+  };
+  shadowEyes.takes = (nodes) => readsAll(nodes, false);
+  shadowEyes.asked = ({ args: [, object] }) => readsAll([object], true); // Which names it has
   const changedBy = (node, f) => {
     const change = changes.of(node);
     if (!change) return;
@@ -1395,6 +1414,13 @@ function cut(records, dispatch, about, most) {
         position: null,
         addressed: new Set(), // Numbers of which its addresses were made, as 32 bits without a sign
         homes: new Map(), // The same, also for an entry that is never another one
+        wholes: new Set(), // Lists that a built-in function read as a whole
+        made: new Set(
+          [...madeIn] // Lists of constants, by the function of the VM itself
+            .filter(([, frame]) => frame === outer.id)
+            .map(([id]) => id),
+        ),
+        looks: 0, // Entries of them that were looked at
         positions: new Map(), // Place in a list -> how often the position was read there, from the first pass
         fetches: 0,
         counters: [],
@@ -1810,6 +1836,7 @@ function cut(records, dispatch, about, most) {
     !!stretch && !away() && stretch.ends.isFixed(list, shadow.lengthOf(list), stretch.calls);
   shadowEyes.write = (cell, node, object, key, was) => {
     if (sinceEnd && !step) wasBusy();
+    if (!step && (node.op !== 'const' || inputs.has(node))) madeIn.delete(object.v?.id);
     if (changes && cell) saw(object, key, node.v, true);
     copied.write(object, key, node, bytecode?.name);
     if (first && cell) unproven.write(cell, node, object, key, !run && !isLater);
@@ -1996,6 +2023,7 @@ function cut(records, dispatch, about, most) {
     if (changes) changedBy(node, f);
     copied.call(node, f);
     if (stretch && !f.outside) literals.made(node, f);
+    if (!step && node.name === 'fresh' && node.v instanceof Ref && madeIn.size < MOST_MADE) madeIn.set(node.v.id, f.id);
     const isNewList = node.name === 'fresh' && node.kind === 'array' && !node.args.length;
     if (isNewList && stretch && !away() && node.v instanceof Ref) stretch.ends.made(node.v, node.length);
     if (step && !away()) movesHandlers(node);

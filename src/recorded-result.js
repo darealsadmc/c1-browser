@@ -1,7 +1,7 @@
 // What a run of a VM left behind in the recording, and whether its decompiled program leaves the same when it runs with
 // the recorded input. Formulas can fit every step of a loop that is no program at all, so this asks for the result.
 import { NAMES_OF, NEEDS, peeled } from './peel.js';
-import { Ref } from './shadow.js';
+import { isWriting, Ref } from './shadow.js';
 import { isNoRoom } from './run-script.js';
 import { isStandard } from './standard.js';
 import { TURNS, withTurns } from './turns.js';
@@ -23,24 +23,38 @@ const short = (text) => (text.length > LONG ? `${text.slice(0, LONG)}…` : text
 
 // Functions of the language that only read what they are given. After any other, such as splice or Object.assign, the
 // recording does not say what a list or an object holds.
-const READS =
+export const READS =
   /^(at|codePointAt|concat|entries|every|filter|find|findIndex|findLast|findLastIndex|flat|forEach|from|fromCharCode|get|getOwnPropertyNames|has|hasOwn|hasOwnProperty|includes|indexOf|isArray|join|keys|lastIndexOf|map|reduce|reduceRight|slice|some|String|stringify|subarray|toString|values|\w+Array)$/;
 
-// What is known when a run is over: { cells: place -> value, seen: the places that were only read, changed: the numbers
-// of the objects that something changed without a word about what they hold now }.
+// What is known when a run is over:
+//   cells    place -> value
+//   seen     the places that were only read
+//   changed  numbers of the objects that something changed without a word about what they hold now
+//   gone     entries that lay behind the end when a list was made shorter
+//   since    number of an object that shift() or its like changed -> the places in it that are known from later on
 export function memoryAfter(lifted, run) {
-  const [cells, seen, changed] = [new Map(), new Set(), new Set()];
+  const [cells, seen, changed, gone, since] = [new Map(), new Set(), new Set(), new Set(), new Map()];
   const inside = lifted.steps.filter((s) => s.at >= run.from && s.at <= run.until).sort((a, b) => a.at - b.at);
+  const laterOf = (place) => (since.size && place ? since.get(Number.parseInt(place, 10)) : undefined);
   const write = (place, v) => {
+    const was = cells.get(place);
     cells.set(place, v);
     seen.delete(place);
+    gone.delete(place);
+    laterOf(place)?.add(place);
+    // `list.length = 3`, as pop() does it.
+    if (typeof v !== 'number' || !place?.endsWith('.length')) return;
+    const list = place.slice(0, -'length'.length);
+    for (let n = v; n < Math.min(was, v + MOST) || cells.has(`${list}${n}`); n++) gone.add(`${list}${n}`);
   };
   for (const { stretches } of inside) {
     for (const s of stretches) {
       for (const [place, v] of s.reads) {
-        if (cells.has(place)) continue;
+        const later = laterOf(place);
+        if (later ? later.has(place) : cells.has(place)) continue;
         cells.set(place, v);
         seen.add(place);
+        later?.add(place);
       }
       for (const e of s.effects) {
         if (e.isUnnamed) changed.add(Number.parseInt(e.place, 10));
@@ -52,11 +66,15 @@ export function memoryAfter(lifted, run) {
         if (f?.[0] === 'fresh' && f[1] === 'unknown' && v instanceof Ref) changed.add(v.id);
         // What functions of the script write is in `aside`.
         const isKnown = callee instanceof Ref && (callee.what === 'function' || READS.test(callee.about));
-        if (!isKnown) for (const id of given) changed.add(id);
+        if (isKnown) continue;
+        for (const id of given) {
+          changed.add(id);
+          if (callee instanceof Ref && isWriting(callee.about)) since.set(id, new Set());
+        }
       }
     }
   }
-  return { cells, seen, changed };
+  return { cells, seen, changed, gone, since };
 }
 /** What the script read afterwards out of the memory of a run. */
 export const leftBy = (run, cells) => [...run.outputs.keys()].map((place) => cells.get(place));
@@ -120,6 +138,8 @@ class Comparison {
         const dot = place?.indexOf('.') ?? -1;
         if (dot < 0) continue;
         const holder = place.slice(0, dot);
+        const later = this.#known.since.get(Number(holder));
+        if (later && !later.has(place)) continue;
         if (!this.#own.has(holder)) this.#own.set(holder, []);
         this.#own.get(holder).push([place.slice(dot + 1), x, this.#known.seen.has(place)]);
       }
@@ -186,7 +206,8 @@ class Comparison {
     const told = entries.find(([key]) => key === 'length')?.[1];
     // What was said when the list was first seen, which may have been before the program filled it.
     const first = v.what === 'Array' ? Number(v.about) : NaN;
-    const listed = entries.filter(([key]) => isIndex(key)).sort(([a], [b]) => a - b);
+    const isGone = (key) => v.what === 'Array' && this.#known.gone.has(`${v.id}.${key}`);
+    const listed = entries.filter(([key]) => isIndex(key) && !isGone(key)).sort(([a], [b]) => a - b);
     // A read behind the end of a list finds nothing, and is no entry.
     const end = typeof told === 'number' ? told : first || 0;
     const own = listed.filter(([key, x, isRead]) => !(isRead && x === undefined && !(Number(key) < end)));

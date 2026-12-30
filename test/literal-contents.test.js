@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { chooseVm, readingOf } from '../src/candidates.js';
 import { decompile } from '../src/decompile.js';
-import { literalReader } from '../src/literal-contents.js';
+import { Inner, literalReader } from '../src/literal-contents.js';
 import { resultOf } from '../src/run-script.js';
 import { codesOf } from '../src/shadow.js';
 import { traceOf } from '../src/step-traces.js';
@@ -116,7 +116,7 @@ test('nothing is said where the text leaves it open', { skip }, async () => {
   const never = 'if (false) x = { c: x };';
   const texts = {
     'two that fit': `${never} return [{ a: x, b: 1 }, { a: x, b: 2 }];`,
-    'one with a list in it': 'return { a: x, b: [1, 2] };',
+    'one with a constant in it that is not read': 'return { a: x, b: [1, 2n] };',
     'one with a name that is worked out': `${never} return [{ a: x, b: 1, [x]: 1 }, { a: x, b: 2, [x]: 1 }];`,
     'one that takes others in': `${never} return [{ a: x, b: 1, ...x }, { a: x, b: 2, ...x }];`,
     'one with a getter': 'return { get a() { return 1; }, b: 1 };',
@@ -147,6 +147,34 @@ test('two lists of another length are told apart by it', { skip }, async () => {
   assert.deepEqual(found.get('f')(2).slice(1), [[[0, 1]], [[0, 1]]]);
   assert.deepEqual(found.get('f')(3)[1], [[0, 2], [1, 3]]); // prettier-ignore
   assert.equal(found.get('f')()[1], null);
+});
+
+test('lists and objects of constants inside of a literal are known with all that lies in them', { skip }, async () => {
+  const plain = (v) => {
+    if (!(v instanceof Inner)) return v;
+    const entries = v.entries.map(([key, x]) => [key, plain(x)]);
+    return v.isList ? entries.map(([, x]) => x) : Object.fromEntries(entries);
+  };
+  const found = await literalsOf(
+    '(() => { function f(x) { return { a: x, b: [1, [2, "t"]], c: { d: [], e: -3 } }; } return f(7).b.length; })()',
+  );
+  const [entries] = found.get('f')();
+  assert.deepEqual(
+    entries.map(([key, v]) => [key, plain(v)]),
+    [
+      ['b', [1, [2, 't']]],
+      ['c', { d: [], e: -3 }],
+    ],
+  );
+});
+
+test('a literal inside of another one is not taken for one that a bytecode makes', { skip }, async () => {
+  const found = await literalsOf('(() => { function f(x) { return [[7, 8, 9], x, 4]; } return f(7).length; })()');
+  const [entries] = found.get('f')(3);
+  assert.deepEqual(entries?.map(([key]) => key), [0, 2]); // prettier-ignore
+  // Behind a name that is worked out it is made by a bytecode of its own.
+  const behind = await literalsOf('(() => { function f(x) { return { a: 1, [x]: 2, b: [7, 8] }; } return f(7).a; })()');
+  assert.ok(behind.get('f')(2).some((own) => own?.map(([, v]) => v).join() === '7,8')); // prettier-ignore
 });
 
 // What a handler makes of two numbers with a literal
