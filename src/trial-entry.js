@@ -7,7 +7,7 @@
 // interpreter can be the same number as an argument.
 import { evaluate, UNKNOWN } from './formula.js';
 import { GivenValues } from './given-values.js';
-import { Selections } from './lift.js';
+import { interpreterAmong, Selections } from './lift.js';
 import { isStandard } from './standard.js';
 import { BY_NAME, PAGE, pageOf } from './trial-page.js';
 import { isCode, isSame, OTHER, Ref, Shadow, stepsOf } from './shadow.js';
@@ -85,8 +85,10 @@ function stackAt(records, { dispatch }, run) {
   };
   const shadow = new Shadow(records, eyes);
   shadow.run(stepsOf(records), run.from);
-  const isLoop = ({ code }) => [...dispatch.heads].some((h) => h.startsWith(`${code.number}:`));
-  const at = Math.max(0, dispatch.heads.size ? shadow.frames.findIndex(isLoop) : shadow.frames.length - 1);
+  const at = Math.max(
+    0,
+    dispatch.heads.size ? interpreterAmong(shadow.frames, dispatch.heads) : shadow.frames.length - 1,
+  );
   const stack = shadow.frames.slice(0, at + 1);
   return { stack, loop: stack.at(-1) };
 }

@@ -332,6 +332,9 @@ const numbered = (list = [], isKept = false) => ({
     if (!isKept || list[id] === undefined) list[id] = v;
   },
 });
+const isFunctionOf = (node, { script, start }) =>
+  node?.v instanceof Ref && node.v.what === 'function' && node.v.about === `${script}:${start}`;
+
 export class Shadow {
   steps = 0;
   skipped = 0; // Those of functions that were left out
@@ -658,6 +661,7 @@ export class Shadow {
       pending: null,
       id: this.position, // Of its call in the trace: the same for every walk that comes by here
       given: this.#allGiven(values, passed),
+      itself: this.#calledBy(caller, code),
       newest: this.#newest,
       since: caller?.since ?? 0,
       ghosts: this.#ghosts,
@@ -707,8 +711,7 @@ export class Shadow {
   #passed(caller, code) {
     const call = caller?.call;
     if (!call) return [];
-    const is = (node) =>
-      node?.v instanceof Ref && node.v.what === 'function' && node.v.about === `${code.script}:${code.start}`;
+    const is = (node) => isFunctionOf(node, code);
     if (is(call.callee) && !call.isSpread) return [call.receiver, ...call.args];
     if (call.callee.v instanceof Ref && call.callee.v.what === 'bound') {
       const [target, bound = 0] = call.callee.v.about.split('+');
@@ -729,6 +732,12 @@ export class Shadow {
     if (name === 'apply' && is(call.args[0])) return listed(call.args[2], call.args[1]);
     if (name === 'call' && is(call.receiver)) return call.args;
     return [];
+  }
+  // The function itself, which its own code reads when it calls itself by its name. Undefined if nobody saw which one.
+  #calledBy({ call } = {}, code) {
+    const passes = call && /^(call|apply)$/.test(call.name);
+    const callees = passes ? [call.callee, call.receiver, call.args[0]] : [call?.callee];
+    return callees.find((node) => isFunctionOf(node, code))?.v;
   }
   // Another function begins. One that has run its last bytecode did not call it.
   #endFinished() {
@@ -994,7 +1003,8 @@ export class Shadow {
         this.#put(f, o[0], acc);
         return;
       case 'Mov':
-        this.#put(f, o[1], o[0] === '<closure>' || o[0] === '<context>' ? constant(OTHER) : this.#get(f, o[0]));
+        if (o[0] === '<closure>') this.#put(f, o[1], constant(f.itself ?? OTHER));
+        else this.#put(f, o[1], o[0] === '<context>' ? constant(OTHER) : this.#get(f, o[0]));
         return;
       case 'LdaZero':
         f.acc = constant(0);
