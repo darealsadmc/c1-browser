@@ -68,26 +68,40 @@ function asBlocks(b, helper, places) {
     const done = ways[0].names ?? [];
     const names = [...done, ...Array.from({ length: asked }, helper)];
     const named = (f) => change(f, (g) => (g[0] === 'result' ? (names[g[1]] ?? g) : g));
-    const calls = [];
+    const body = [];
     let kept = (f) => f;
-    for (const [n, f] of ways[0].calls.slice(0, asked).entries()) {
-      const call = kept(named(f));
-      const { saved, save } = keeper(cutBy(ways[0], done.length + n, call, places), helper);
+    const keep = ({ saved, save }) => {
       const before = kept;
       kept = (f) => save(before(f));
-      calls.push({ saved, call: { to: names[done.length + n], f: call, kept: true } });
+      body.push(saved); // Later formulas still put something into it
+    };
+    for (const [n, f] of ways[0].calls.slice(0, asked).entries()) {
+      // What is written before the call is the same in all of these ways, see askedOf().
+      const early = ways[0].effects.filter((e) => e.since === done.length + n);
+      if (early.length) {
+        const isMade = (e) => e.to[0] === 'cell' && e.to[1][0] === 'result';
+        const all = early.map((e) => ({ to: insideOf(named(e.to), kept), f: kept(named(e.f)), isNew: isMade(e) }));
+        keep(keeper((g) => all.some((e) => !e.isNew && places.changes(e.to, g, e.f)), helper));
+        body.push(...inTurn(all, helper, places));
+      }
+      const call = kept(named(f));
+      const { saved, save } = keeper(cutBy(ways[0], done.length + n, call, places), helper);
+      keep({ saved, save });
+      body.push({ to: names[done.length + n], f: call, kept: true });
     }
     const speaks = (f) => kept(named(f));
     const after = ways.map((w) => ({
       ...w,
       names,
       conditions: w.conditions.map(([f, answer]) => [speaks(f), answer]),
-      effects: w.effects.map((e) => ({ ...e, to: insideOf(named(e.to), kept), f: speaks(e.f) })),
+      effects: w.effects
+        .filter((e) => e.since >= done.length + asked)
+        .map((e) => ({ ...e, to: insideOf(named(e.to), kept), f: speaks(e.f) })),
       end: endWith(w.end, speaks),
       calls: w.calls.map((f, n) => (n < asked ? f : speaks(f))).slice(asked),
     }));
     const end = build(after);
-    return { ...end, body: [...calls.flatMap(({ saved, call }) => [...saved.values(), call]), ...(end.body ?? [])] };
+    return { ...end, body: [...body.flatMap((s) => (s instanceof Map ? [...s.values()] : [s])), ...(end.body ?? [])] };
   };
   const side = (w) => {
     const done = w.names ?? [];
@@ -165,17 +179,18 @@ function otherValue([op, of, is]) {
   return ([op2, of2, is2]) =>
     op2 === op && is2?.[0] === 'num' && typeof is2[1] === 'number' && is2[1] !== is[1] && str(of2) === key;
 }
-// How many calls have to be made before it is known which way an instruction goes: 0 if no way asks for a result, or if
-// they do something else until then.
-const asksResult = (f) => [...walk(f)].some(([op]) => op === 'result');
+// How many calls have to be made before the next question can be asked: 0 if no way asks for a result, or if they do
+// other things until then.
+const resultsIn = (f) => [...walk(f)].filter(([op]) => op === 'result').map(([, n]) => n);
+const asksResult = (f) => resultsIn(f).length > 0;
 function askedOf(ways) {
   const done = ways[0].names?.length ?? 0;
-  const results = ways.flatMap((w) => w.conditions.flatMap(([f]) => [...walk(f)].filter((g) => g[0] === 'result')));
-  const asked = Math.max(0, ...results.map((g) => g[1] + 1 - done));
-  const first = (w) => str(w.calls.slice(0, asked));
-  const isSame = ways.every(
-    (w) => w.calls.length >= asked && first(w) === first(ways[0]) && w.effects.every((e) => e.since >= done + asked),
-  );
+  const needs = ways.flatMap((w) => w.conditions.map(([f]) => Math.max(...resultsIn(f)) + 1 - done));
+  const asked = Math.min(...needs.filter((n) => n > 0));
+  if (asked === Infinity) return 0;
+  const early = (w) => w.effects.filter((e) => e.since < done + asked).map(({ to, f, since }) => [to, f, since]);
+  const first = (w) => str([w.calls.slice(0, asked), early(w)]);
+  const isSame = ways.every((w) => w.calls.length >= asked && first(w) === first(ways[0]));
   return isSame ? asked : 0;
 }
 // What stands for something inside of the interpreter, such as the result of a call that is not there. It has no name
@@ -458,13 +473,15 @@ export function printer(names) {
     },
   };
   const show = (f, outer) => text(written(f), own, outer);
+  // A statement that begins with `{` would be a block, and `function` would declare one.
+  const alone = (code) => (/^(\{|function\b|class\b)/.test(code) ? `(${code})` : code);
   const statement = (s) => {
     if (s.push) return `${show(s.push, 20)}.push(${show(s.f)});`;
     if (s.fn !== undefined) return `${nameOf(s.fn)}();`;
-    if (s.to[0] === 'unused' && !s.flag) return `${show(s.f)};`;
+    if (s.to[0] === 'unused' && !s.flag) return `${alone(show(s.f))};`;
     if (s.flag) {
       const does = s.to[0] === 'unused' ? show(s.f) : `${show(s.to)} = ${show(s.f)}`;
-      return `try { ${does}; ${show(s.flag)} = false; } catch { ${show(s.flag)} = true; }`;
+      return `try { ${alone(does)}; ${show(s.flag)} = false; } catch { ${show(s.flag)} = true; }`;
     }
     const [op, a, b] = written(s.f);
     const short = /^(\+|-|\*|\/|%|\||\^|&|<<|>>>?)$/.test(op) && same(a, s.to);
@@ -472,7 +489,7 @@ export function printer(names) {
       return op === '+' && isNum(b) && b[1] < 0 && !b[2] && isWhole(a)
         ? `${show(s.to)} -= ${-b[1]};`
         : `${show(s.to)} ${op}= ${show(b)};`;
-    return `${show(s.to)} = ${show(s.f)};`;
+    return `${alone(`${show(s.to)} = ${show(s.f)}`)};`;
   };
   return { show, statement };
 }

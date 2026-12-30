@@ -32,6 +32,8 @@ const ALONE =
   /^(parseInt|parseFloat|isNaN|isFinite|escape|unescape|(en|de)codeURI(Component)?|String|Number|Boolean|BigInt)$/;
 /** Whether a function is the same one wherever it is called, and is written without what it was called on. */
 export const isStatic = (name) => isOfMath(name) || OF_TEXTS.has(name) || ALONE.test(name);
+/** Whether text() knows by its name alone where a function of the language lives. */
+export const hasOwner = (name) => isStatic(name) || name === 'assign' || /^as(Int|Uint)N$/.test(name);
 export function pure(name, self, values) {
   if (values.some((v) => v instanceof Ref || typeof v === 'symbol')) return UNKNOWN;
   if (isOfMath(name) && values.every((v) => typeof v === 'number')) return Math[name](...values);
@@ -142,6 +144,7 @@ export function evaluate(f, at) {
     case 'copy':
     case 'rest':
     case 'regexp':
+    case 'iterator':
     case 'spread':
     case 'global':
     case 'guest':
@@ -287,6 +290,8 @@ export function text(f, names = {}, outer = 0) {
       return restText(f.slice(1).map((a) => t(a)));
     case 'regexp':
       return `/${f[1][1]}/${f[2][1]}`;
+    case 'iterator':
+      return `${t(f[1], 20)}[Symbol.iterator]()`;
     case 'here':
       return f[1] ? `here+${f[1]}` : 'here';
     case 'at':
@@ -352,6 +357,8 @@ export function text(f, names = {}, outer = 0) {
       return `\`\${${t(f[1])}}\``;
     case 'f32':
       return `Math.fround(${t(f[1])})`;
+    case 'isObject': // An arrow, so that what is asked about runs once
+      return `((v) => Object(v) === v)(${t(f[1])})`;
     case 'clamped':
       return `Uint8ClampedArray.of(${t(f[1])})[0]`;
     case 'imul':

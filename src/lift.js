@@ -10,6 +10,7 @@
 // ['given', what] came from outside  ['call', name, this, ...]  ['invoke', function, this, ...]
 // ['here', n], ['at', n] the same as pc and op, but counted from where a loop inside the handler is now
 // ['list', ...] a new one of these  ['copy', object]  ['rest', object, ...names]  ['regexp', source, flags]
+// ['iterator', object] what goes through it, such as `for (const one of object)` asks for
 // ['spread', list] what is in one, there or as the last argument of a call
 // ['threw'] whether an error was caught, or [operator, ...].
 import { BeforeRun } from './before-run.js';
@@ -18,7 +19,7 @@ import { areSame } from './always.js';
 import { programsOf } from './call-trace.js';
 import { CodeLiterals } from './code-literals.js';
 import { decodersOf } from './decoders.js';
-import { isStatic, num, sum, walk } from './formula.js';
+import { hasOwner, isStatic, num, sum, walk } from './formula.js';
 import { FromInput } from './from-input.js';
 import { GivenValues, isStandardObject } from './given-values.js';
 import { begins, isFuller, TooMuch, untilLimit, wasStopped } from './limit.js';
@@ -34,7 +35,7 @@ import { joinCopies, workOf } from './same-code.js';
 import { isCode, isFixed, isText, mayBeText, OTHER, Ref, Shadow, stepsOf, unnamedPlace } from './shadow.js';
 import { ListChanges } from './list-changes.js';
 import { isFromEnd, ListEnds } from './list-ends.js';
-import { LANGUAGE } from './standard.js';
+import { isStandard, LANGUAGE } from './standard.js';
 import { LOST, States } from './vm-states.js';
 import { PossibleFlows } from './possible-flows.js';
 import { listsOf, Memories, Remembered } from './remembered.js';
@@ -549,9 +550,10 @@ class Stretch {
   unnamed = new Set(); // Objects that it wrote to under a name that nobody knows, see putUnnamed()
   known = new Map(); // What functions gave whose result depends on nothing else, by their formula
   reads = new Map(); // What was in the places that were read
-  constructor(at, here) {
+  constructor(at, here, sameAs = new Map()) {
     this.at = at; // 'start', or the beginning of a loop inside the handler
     this.here = here; // The program counter when this began, for loops
+    this.sameAs = sameAs; // Register -> the variable of the interpreter whose object it holds, see steadyOf()
   }
 }
 
@@ -753,6 +755,9 @@ class EachStep {
     const known = this.#counts.get(place) ?? { n: 0, last: -1 };
     if (known.last !== step) this.#counts.set(place, { n: known.n + 1, last: step });
   }
+  wasWritten(place) {
+    return this.#counts.has(place);
+  }
   has(place) {
     return this.#counts.get(place)?.n >= this.#most * ALWAYS - 1; // The last one can end before it
   }
@@ -901,6 +906,9 @@ function cut(records, dispatch, about, most) {
   };
 
   const globals = new Map(); // Number of an object -> its name, if the script found it by that name
+  // Number of a built-in function -> { page, name, v }: the object that it was read from, such as `Object` or `JSON`.
+  const homes = new Map();
+  let page; // The global object
   const shadowEyes = {};
   let shadow = new Shadow(records, shadowEyes, like);
   joinCopies(shadow.codes, dispatch.code);
@@ -982,8 +990,11 @@ function cut(records, dispatch, about, most) {
         return v instanceof Ref ? thing(v) : v === OTHER ? ['given', 'other'] : num(v);
       case 'given':
         return v instanceof Ref && !node.isMade ? thing(v) : ['given', node.what];
-      case 'reg':
-        return variable(registerName(node.code, node.name), v);
+      case 'reg': {
+        const name = registerName(node.code, node.name);
+        const steady = stretch?.sameAs.get(name);
+        return variable(steady && steady.v === v ? placeName(steady, names) : name, v);
+      }
       case 'cell': {
         const [object, key] = node.args;
         if (isScope(object.v)) {
@@ -1039,6 +1050,24 @@ function cut(records, dispatch, about, most) {
     if (args.some((arg) => arg.v instanceof Ref)) stretch.known.set(JSON.stringify(f), v);
     return f;
   };
+  // `const f = Object.keys; f(x)`: nothing stands before the call, and the name alone says nothing.
+  const isWithoutOwner = ({ callee, args }, name) =>
+    callee.v?.what === 'native' &&
+    args[0]?.op === 'const' &&
+    args[0].v === undefined &&
+    !hasOwner(name) &&
+    !isStandard(name) &&
+    callee.args?.[0]?.v?.about !== 'global';
+  const isBorrowed = ({ callee, args: [receiver] }) =>
+    callee.v?.what === 'native' &&
+    callee.op === 'cell' &&
+    receiver?.v instanceof Ref &&
+    callee.args[0].v instanceof Ref &&
+    callee.args[0].v.id !== receiver.v.id;
+  const ownerOf = ({ id }) => {
+    const { page, name, v } = homes.get(id) ?? {};
+    return page ? variable(`${names.of(page)}.${name}`, v) : ['given', 'where a function lives'];
+  };
   // A function is called by its name, unless the VM found it through its own memory: then how it found it is what
   // matters.
   const isChosen = (callee) => !first && chosen.has(variableOf(callee));
@@ -1058,6 +1087,9 @@ function cut(records, dispatch, about, most) {
     const isReplaced = typeof key === 'string' && key !== node.name && isStatic(key) && isStatic(node.name);
     const known = byName && typeof key === 'string' && !isReplaced ? key : node.name;
     const f = byName ? ['call', known, ...args.map(of)] : ['invoke', of(callee), ...args.map(of)];
+    if (byName && isWithoutOwner(node, known)) f[2] = ownerOf(callee.v);
+    // `const o = { k: Object.keys }; o.k(x)`: it was read from one object, and is called on another.
+    else if (byName && isBorrowed(node)) f.splice(1, 1, 'call', of(callee));
     if (pure) stretch.known.set(JSON.stringify(f), v);
     return f;
   };
@@ -1452,6 +1484,7 @@ function cut(records, dispatch, about, most) {
     hasFormulas = first || step.n < formulas;
     total++;
     stretch = new Stretch('start');
+    sameAs.clear();
     if (moving) stand(positionOf(key, moving));
     opcodeNode = value;
     if (first) rewritten.begins(run.program, key.v);
@@ -1627,6 +1660,10 @@ function cut(records, dispatch, about, most) {
     // `globalThis.Math` is the same as `Math`, unless the page put something else there.
     const isNamed = !isPage && LANGUAGE.has(key.v) && globals.get(object.v?.id) === 'globalThis' && !node.from;
     if ((isPage || isNamed) && node.v instanceof Ref && !globals.has(node.v.id)) globals.set(node.v.id, key.v);
+    if (isPage) page ??= object.v;
+    const holder = globals.get(object.v?.id);
+    if (LANGUAGE.has(holder) && node.v?.what === 'native' && node.v.about === key.v && !homes.has(node.v.id))
+      homes.set(node.v.id, { page, name: holder, v: object.v });
     // What the VM leaves in its memory for whoever started it.
     // A variable of the page comes back as what was calculated for it, so its place is asked for by its name.
     const cell = () => (isPage ? `${names.of(object.v)}.${key.v}` : node.cell);
@@ -1969,6 +2006,14 @@ function cut(records, dispatch, about, most) {
     if (first) unproven.counts(node, place(f, i), variableOf(node));
     if (flows) flows.counts.asks(place(f, i), [node]);
   };
+  // `s.push(add(...s.pop(), 1))`: V8 keeps `s` in a register of its own while the loop over the list runs. As long as
+  // no instruction writes the variable, that is one more name for the same object.
+  const sameAs = new Map();
+  const steadyOf = (node) => {
+    if (first || !(node.v instanceof Ref) || isCode(node.v)) return null;
+    const place = variableOf(node);
+    return place && !eachStep.wasWritten(place) ? node : null;
+  };
   shadowEyes.put = (f, name, node) => {
     if (first) unproven.put(f, name, node);
     if (first) incoming.put(f, name, node);
@@ -1983,6 +2028,9 @@ function cut(records, dispatch, about, most) {
     if (counters.length) counted(registerName(f.code.number, name), node);
     if (!stretch || node.v === OTHER || f.outside) return;
     if (first && isCode(node.v)) chooses({ op: 'reg', code: f.code.number, name }, node);
+    const steady = steadyOf(node);
+    if (steady) sameAs.set(registerName(f.code.number, name), steady);
+    else sameAs.delete(registerName(f.code.number, name));
     stretch.writes.set(registerName(f.code.number, name), { node, v: node.v, since: stretch.calls.length });
   };
   // What a function of a handler reads by itself was there before the instruction, unless that wrote it.
@@ -2060,7 +2108,7 @@ function cut(records, dispatch, about, most) {
     if (step) {
       const at = head + calledFrom(f);
       close(null, at);
-      stretch = new Stretch(at, counter);
+      stretch = new Stretch(at, counter, new Map(sameAs));
     }
     shadow.cut(new KeptNode(opcodeNode)); // Which instruction this is does not change while it runs.
   };

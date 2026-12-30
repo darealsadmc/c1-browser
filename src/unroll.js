@@ -63,8 +63,24 @@ export function unroll(n, blocks, lasting, tables) {
   const first = orNull(() => firstRounds(n, blocks, tables));
   // A loop that stays is good for every input, the paths of a recording only for the rounds that it had.
   if (first?.isWhole) return first;
+  // How often one goes round that asks what a call gave, such as next(), is for the input to say.
+  if (asksCalls(n, blocks)) return first;
   const paths = orNull(() => recorded(n, lasting, tables));
   return paths ? { ways: paths } : first;
+}
+// Whether a round of a loop asks for something that a call in it gave.
+function asksCalls(n, blocks) {
+  const left = n.ways.map((w) => w.ends);
+  const seen = new Set();
+  while (left.length) {
+    const at = left.pop();
+    if (typeof at !== 'string' || seen.has(at)) continue;
+    seen.add(at);
+    const ways = blocks.get(at) ?? [];
+    if (ways.some((w) => w.conditions.some(([f]) => [...walk(f)].some(([op]) => op === 'result')))) return true;
+    left.push(...ways.map((w) => w.ends));
+  }
+  return false;
 }
 function orNull(make) {
   try {

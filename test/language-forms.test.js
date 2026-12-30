@@ -9,15 +9,23 @@ const skip = !isHere && 'the build and its V8 test program are not here';
 const LISTS = [[[5, 3, 9], 'l'], [[2, 8, 4], 'm'], [[6, 1], 'n'], [[4, 0, 3, 2], 'o']]; // prettier-ignore
 const OBJECTS = [[{ a: 1, b: 2 }, 'a'], [{ a: 3, b: 4 }, 'b'], [{ a: 5, b: 6 }, 'b'], [{ k: 7, b: 8 }, 'a']]; // prettier-ignore
 const TEXTS = [['a1b22', 'l'], ['c3d', 'm'], ['77', 'n'], ['A5-6', 'o']]; // prettier-ignore
+const NAMES = [
+  ['a', 'l'],
+  ['b', 'm'],
+  ['c', 'n'],
+  ['d', 'o'],
+];
+const SAME_SIZE = [[{ a: 1, b: 2 }, 'l'], [{ c: 3, d: 4 }, 'm'], [{ e: 5 }, 'n'], [{ f: 6, g: 7 }, 'o']]; // prettier-ignore
 
 /** Each of `forms` is [code, input that is recorded, that of the second recording, others…]. */
-function exact(what, forms) {
-  test(what, { skip }, async () => {
+function exact(what, forms, { todo } = {}) {
+  test(what, { skip, todo }, async () => {
     const marks = await measure(forms.map(([code, ...inputs]) => ({ of: code, code, inputs })));
-    for (const [code] of forms) {
-      const { mark, why } = marks.get(code);
-      assert.equal(mark, 'exact', `${code}: ${why}`);
-    }
+    const others = [...marks].filter(([, { mark }]) => mark !== 'exact');
+    assert.deepEqual(
+      others.map(([code, { mark, why }]) => `${code}: ${mark}: ${why}`),
+      [],
+    );
   });
 }
 
@@ -27,6 +35,9 @@ exact('lists made of what is in others', [
   ['[...x, 1, y]', ...LISTS],
 ]);
 exact('how much is in what is made of others', [
+  // #451
+  ['(() => { const l = [x.length, 2]; l.push(y); return [l.length, l]; })()', ...LISTS],
+  ['(() => { const l = [y]; l[l.length] = x.length; l.push(1); return [l.length, l]; })()', ...LISTS],
   ['[...x].length + 1', ...LISTS],
   ['[[...x.entries()].length, y]', ...LISTS],
   ['[...new Set(y)].length', [0, 'aab'], [0, 'abcd'], [0, ''], [0, 'xx']],
@@ -60,6 +71,74 @@ exact('what a function was called with', [
   ['(function (a, b) { arguments[1] = x; return [a, b, arguments.length]; })(y, 1)', ...LISTS],
   ['(function () { return [arguments[0], arguments.length]; })(y, ...x)', ...LISTS],
 ]);
+// #448
+exact('a built-in function in a variable', [
+  ['(() => { const f = Object.keys; return [f(x), y]; })()', ...SAME_SIZE],
+  ['(() => { const { stringify: f } = JSON; return [f(y), 1]; })()', ...LISTS],
+  ['(() => { const f = Array.isArray; return [f(x), y]; })()', [[1], 'l'], [2, 'm'], [[3], 'n'], [4, 'o']],
+  ['(() => { const f = Date.UTC; return [f(x, 1), y]; })()', [1990, 'l'], [2001, 'm'], [2020, 'n'], [1980, 'o']],
+  [
+    '(() => { const f = String.fromCharCode, g = Math.max; return [f(x), g(x, 70), y]; })()',
+    [65, 'l'],
+    [70, 'm'],
+    [90, 'n'],
+    [80, 'o'],
+  ],
+  [
+    '(() => { const f = parseInt, g = Number.isInteger; return [f(x), g(x), y]; })()',
+    ['5', 'l'],
+    [7, 'm'],
+    ['9', 'n'],
+    [8, 'o'],
+  ],
+]);
+// #468: `{}.f(x);` is a block and no call.
+exact('a method of a new object whose answer nobody uses', [
+  ['(() => { const o = {}; o.__defineGetter__(x, Math.random); return [y, x]; })()', ...NAMES],
+  ['(() => { const o = { ...x }; o.__defineSetter__(y, Math.abs); return y + 1; })()', ...OBJECTS],
+  ['(() => { ({}).__defineGetter__(x, Math.random); return y + x; })()', ...NAMES],
+]);
+exact('a list that is taken apart', [
+  ['(() => { const l = [y, 1]; return [2, ...l, 3]; })()', ...LISTS],
+  ['(() => { for (const one of x) if (one > 7) return [one, y]; return y; })()', ...LISTS, [[1, 1, 8, 2], 'p']],
+  ['(() => { const [a = 7, , ...all] = x; return [all, a, y]; })()', ...LISTS],
+  ['(() => { let a = 1, b = y; [a, b] = [b, a]; return [a, b, x]; })()', ...LISTS],
+  ['(() => { let t = ""; for (const one of y) t = one + t; return t; })()', [0, 'abc'], [1, 'defg'], [2, 'h'], [3, '']],
+]);
+// What is in the list is not in the recording, since no bytecode reads it. #435
+exact(
+  'a list from outside that is taken apart whole',
+  [
+    ['(() => { const [a, b] = x; return [b, a, y]; })()', ...LISTS],
+    ['(() => { let t = ""; for (const [k, v] of Object.entries(x)) t += k + v; return [t, y]; })()', ...OBJECTS],
+    ['(() => { let t = 0; for (const one of new Set(x)) t = t * 3 + one; return [t, y]; })()', ...LISTS],
+    [
+      '(() => { const l = []; for (const a of x) for (const b of y) l.push(a + b); return l; })()',
+      [[1, 2], 'ab'],
+      [[3, 4], 'cd'],
+      [[5], 'efg'],
+      [[6, 7, 8], 'h'],
+    ],
+    [
+      '(() => { const [[a], { b }] = [x, y]; return [b, a]; })()',
+      [[1], { b: 2 }],
+      [[3], { b: 4 }],
+      [[5], { b: 6 }],
+      [[7], { b: 8 }],
+    ],
+    ['[y, ...x, 1]', ...LISTS],
+    ['[...x, y, ...x]', ...LISTS],
+    ['Math.max(1, ...x, 7) + y', ...LISTS],
+    ['((a, b, ...all) => [all, b, a])(y, ...x, 1)', ...LISTS],
+    ['(() => { let t = y; for (const one of x) t += one; return t; })()', ...LISTS],
+    [
+      '(() => { const l = []; for (const one of x) { if (one === 3) continue; l.push(one * 2); } return [l, y]; })()',
+      ...LISTS,
+    ],
+    ['(() => { let t = 0; for (const [n, one] of x.entries()) t += n * one; return [t, y]; })()', ...LISTS],
+  ],
+  { todo: true },
+);
 exact('a template with a tag', [
   ['((parts, one) => parts[0] + one + parts.raw[1])`<${y}\\n`', ...LISTS],
   ['((parts, ...all) => parts.length + all.length + y)`${x}-${y}`', ...LISTS],
@@ -67,7 +146,6 @@ exact('a template with a tag', [
 
 // A thing without a name, such as `Array:3`, never gets into the code. What is not understood is unexplained.
 const OPEN = [
-  ['[y, ...x, 1]', ...LISTS],
   ['(() => { const c = [...x]; c.push(...x, 1); return [c.length, y]; })()', ...LISTS],
   ['(function () { return [arguments, y].length; })(x, 1)', ...LISTS],
   ['((parts) => [parts, y])`a`', ...LISTS],

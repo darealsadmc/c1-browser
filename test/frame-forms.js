@@ -20,6 +20,13 @@ const OBJECTS = {
   call: 'q.push({ p, a }); a = s.pop(); p = t; break;',
   back: '{ if (!q.length) return s.pop(); const o = q.pop(); p = o.p; a = o.a; break; }',
 };
+// The list of a frame is taken apart, which V8 does with an iterator.
+const PAIR = 'q.push([p, a]); a = s.pop(); p = t; break;';
+const APART = { call: PAIR, back: 'if (!q.length) return s.pop(); [p, a] = q.pop(); break;' };
+const NAMED = {
+  call: PAIR,
+  back: '{ if (!q.length) return s.pop(); const [to, was] = q.pop(); p = to; a = was; break; }',
+};
 const CHAIN = {
   call: 'e = { a: s.pop(), up: e, back: p }; p = t; break;',
   back: '{ if (!e.up) return s.pop(); p = e.back; e = e.up; break; }',
@@ -34,6 +41,9 @@ export const FORMS = {
   'as a chain of objects': `function f(n) {
     const c = ${FIB}, s = []; let p = 0, e = { a: n, up: null }; ${loop(CHAIN)} }`,
 };
+
+// They are read, but not yet as variables of the function.
+export const TAKEN_APART = { 'into variables of the VM': withLists(APART), 'into constants': withLists(NAMED) };
 
 // What a rule about frames could take for its own although it is not: the function `f` is called with one number.
 const fibWith = (end) => FIB.replace('3, 5]', `3, ${end}, 5]`);

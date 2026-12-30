@@ -6,7 +6,7 @@ import { chooseVm, readingOf } from '../src/candidates.js';
 import { decompile } from '../src/decompile.js';
 import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
-import { FORMS, HOSTILE } from './frame-forms.js';
+import { FORMS, HOSTILE, TAKEN_APART } from './frame-forms.js';
 import { skip } from './hook.js';
 
 const SEEN = 7;
@@ -58,6 +58,15 @@ for (const [name, source] of Object.entries(FORMS)) {
     assert.deepEqual(compare(source, made), { right: 20, wrong: 0, stops: 0 }, made.code);
     assert.ok(made.code.split('\n').length <= 17, made.code);
     assert.doesNotMatch(made.code.split('\n').slice(2).join('\n'), /push|length|\[/, made.code);
+  });
+}
+
+// #415: `[p, a] = q.pop()` asks the frame for its iterator.
+for (const [name, source] of Object.entries(TAKEN_APART)) {
+  test(`frames in lists that are taken apart ${name}`, { skip }, async () => {
+    const { reading, made } = await read(source);
+    assert.equal(reading.state, 'assumed', JSON.stringify(reading));
+    assert.deepEqual(compare(source, made), { right: 20, wrong: 0, stops: 0 }, made.code);
   });
 }
 
