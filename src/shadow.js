@@ -556,12 +556,13 @@ export class Shadow {
   }
   #skip(in_, { to, text, steps, list, isGhost }) {
     if (isGhost) this.#ghosts++;
-    for (let n = after(this.definitions, this.position); this.definitions[n] < to; n++) {
+    const end = Math.min(to, in_.length); // A part of a trace can end in there
+    for (let n = after(this.definitions, this.position); this.definitions[n] < end; n++) {
       in_.goTo(this.definitions[n]);
       in_.varint();
       this.#define(in_);
     }
-    in_.goTo(to);
+    in_.goTo(end);
     this.steps += steps;
     this.skipped += steps;
     const caller = this.#frames.at(-1);
