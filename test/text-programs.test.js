@@ -68,9 +68,11 @@ test('a program in a text is read like one in a list, at every length', { skip }
 });
 
 test('every way to read a letter is the same', { skip }, async () => {
-  const { code } = await codeOf('list', 5000);
   const others = Object.keys(READERS).filter((reader) => !/list|a text/.test(reader));
-  for (const reader of others) assert.equal((await codeOf(reader, 5000)).code, code, reader);
+  for (const size of [500, 5000]) {
+    const { code } = await codeOf('list', size);
+    for (const reader of others) assert.equal((await codeOf(reader, size)).code, code, `${reader}, ${size}`);
+  }
 });
 
 test('whether the whole text is known', { skip }, async () => {
