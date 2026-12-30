@@ -400,6 +400,21 @@ instruction comes from `src/before-run.js`: only what its code says counts for e
 size of the first frame, is taken for granted and named, so such a program is `assumed` and not `checked`. A number of the input is never written
 down as a constant.
 
+### Registers that are closures
+
+`function reg(v) { return { get: () => v, set: (w) => { v = w; } }; }` makes a scope for each register, and the program picks
+the closure, `R[c[p++]].get()`. A formula with the name of one such scope holds for one register only. So a scope that one function of the
+script finds in several copies is an object in memory like any other (`src/scope-copies.js`): it lies in the function, `R[x].get.<scope 0>`,
+and its variables are its fields. The first walk sees which scopes these are, the second one reads them that way. A scope that is there
+once keeps its name. A function that only reads and writes such variables belongs to the instruction, also when the lookup gave the function
+itself, `R[c[p++]]()`; where functions of several kinds are called at one place, they belong to the program and stay calls.
+
+A register that always is the same closure becomes a variable, `r3`. One that is replaced or moved while the program runs says in the code
+where it looks: `q6.get["<scope 0>"][2]`. If the program hands a function to somebody else, its scope stays in memory, and that nobody
+else changes the others is named as assumed. A register that an input picks is not explained.
+
+Limits: getters and setters over a closure (#442), and a register that was found before the reading had to begin anew after a gap in the trace.
+
 ### Constants in the code of a handler
 
 A handler can look its constant up in a list that its code spells out: `r[a] = [true, false, null][c[p++]]`. V8 copies such a list from

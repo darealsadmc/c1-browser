@@ -10,6 +10,7 @@ import { GivenValues } from './given-values.js';
 import { interpreterAmong, Selections } from './lift.js';
 import { isStandard } from './standard.js';
 import { BY_NAME, PAGE, pageOf } from './trial-page.js';
+import { tracedName } from './scope-copies.js';
 import { isCode, isFixed, isSame, OTHER, Ref, Shadow, stepsOf } from './shadow.js';
 
 const MOST_BEFORE = 2_000_000; // Steps before the VM begins that are followed
@@ -167,7 +168,7 @@ function addTaken(made, names, { from, initial, run, take, unclear, unchanged })
     if (id === undefined || !names.has(Number(id))) continue;
     if (key === 'length' && from.pathOf(Number(id))) continue;
     if (value instanceof Ref && names.has(value.id)) continue;
-    const found = from.of(place, value);
+    const found = from.of(`${tracedName(id)}.${key}`, value);
     if (found.path && isPlain(value)) take(found.path, value).cells.push([Number(id), key]);
     else if (found.why) unclear.push(`entry ${key} of ${names.get(Number(id))} is ${found.why}`);
     else if (found.isBefore && ++others <= MOST_NAMED)
@@ -227,7 +228,7 @@ function placeOf(f, at, run) {
   if (f?.[0] === 'var') return variable(f[1], run);
   if (f?.[0] !== 'cell') return null;
   const [object, key] = [evaluate(f[1], at), evaluate(f[2], at)];
-  return object instanceof Ref && key !== UNKNOWN ? `${object.id}.${String(key)}` : null;
+  return object instanceof Ref && key !== UNKNOWN ? `${tracedName(object.id)}.${String(key)}` : null;
 }
 
 // Both are told of everything.

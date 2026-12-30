@@ -6,6 +6,7 @@ import { endKey, isExplained, isMet, Memory } from './explain.js';
 import { change, evaluate, same, text, UNKNOWN, walk } from './formula.js';
 import { fold, isNum, num } from './flow.js';
 import { isEntry } from './operands.js';
+import { levelOf } from './scope-copies.js';
 import { isCode, Ref } from './shadow.js';
 import { SAME_PLACE, unroll, withKnown } from './unroll.js';
 
@@ -245,6 +246,7 @@ class Fixed {
     [{ run: this.run, initial: this.initial }] = starts;
     this.starts = starts;
     this.written = written;
+    this.registers = new Map(); // Name of a scope -> { number, level }: where it was found first
     this.names = new Map([...this.run.things].map(([name, v]) => [v.id, name]));
   }
   #value(f, { run, initial } = this) {
@@ -272,6 +274,25 @@ class Fixed {
   }
   formula(f) {
     return change(f, (g) => this.#object(g) ?? g);
+  }
+  // The name for a scope that lies at one place during the whole run, or null. See src/scope-copies.js.
+  scope(f) {
+    if (!this.isSet(f)) return null;
+    const values = this.starts.map((start) => this.#value(f, start));
+    if (!values.every((v) => v instanceof Ref)) return null;
+    const name = this.names.get(values[0].id) ?? `o#${values[0].id}`;
+    // One name is one scope in each run, however it was found.
+    if (this.starts.some(({ run }, n) => (run.things.get(name)?.id ?? values[n].id) !== values[n].id)) return null;
+    this.names.set(values[0].id, name);
+    // The register that it belongs to: 3 for `R[3].get.<scope 0>`.
+    const number = [...walk(f)].flatMap((g) => (g[0] === 'cell' && Number.isInteger(g[2][1]) ? [g[2][1]] : []))[0];
+    if (!this.registers.has(name)) this.registers.set(name, { number, level: levelOf(f[2][1]) });
+    this.starts.forEach(({ run }, n) => run.things.set(name, values[n]));
+    return ['object', name];
+  }
+  // What a formula stood for when each run began.
+  valuesOf(f) {
+    return this.starts.map((start) => this.#value(f, start));
   }
   // `fill`: puts in what else is known about a formula.
   way(w, fill = (f) => f) {
