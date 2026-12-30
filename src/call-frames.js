@@ -44,6 +44,8 @@ const MOST_BEGINNINGS = 300;
 const MOST_VISITS = 40; // Of one block in one round: a place that moves on in each of them has no address
 const MOST_PASSED = 64;
 const MOST_ROUNDS = 100; // Of a loop inside of one instruction that are written one by one
+const MOST_WORK = 400_000; // Statements that are gone through for one program
+const EXACT_WORK = 20_000; // Then objects of the program are given up together and not one by one, see #tried()
 const SAYS_HOW_IT_IS = new Set(['===', '!==', '==', '!=', '!', 'bool', 'typeof']);
 const ORDERS = { '<': (a, b) => a < b, '>': (a, b) => a > b, '<=': (a, b) => a <= b, '>=': (a, b) => a >= b };
 
@@ -63,6 +65,7 @@ class IsAddress extends Error {
     this.places = places;
   }
 }
+const isExpected = (e) => e instanceof IsOpen || e instanceof IsAddress || e instanceof GivenUp;
 
 /**
  * `bodies`: Map of the functions of a program, each a list of blocks, `main` begins at `entry`. Blocks of one
@@ -81,9 +84,13 @@ export function openFrames(bodies, entry, about) {
   const open = new Set();
   const measured = new Set(); // Lists whose length is asked for
   const addresses = new Set(); // Places that hold a number with which the interpreter finds its own memory
+  const work = { done: 0 };
   for (let round = 0; round < MOST_TRIES; round++) {
     try {
-      return new Frames(ready, entry, about, { open, measured, addresses }).opened();
+      const isExact = work.done < EXACT_WORK;
+      // Others can have the list that the addresses lead into: a large program is not worth looking on then.
+      if (!isExact && [...addresses].some((key) => open.has(listOf(key)))) return null;
+      return new Frames(ready, entry, { ...about, work, isExact }, { open, measured, addresses }).opened();
     } catch (e) {
       if (e instanceof IsOpen) for (const list of e.lists.flatMap((l) => withInside(l, about.start))) open.add(list);
       else if (e instanceof IsAddress) for (const place of e.places) addresses.add(place);
@@ -94,6 +101,7 @@ export function openFrames(bodies, entry, about) {
   return null;
 }
 
+const listOf = (key) => (key.startsWith('s ') ? JSON.parse(key.slice(2))[0] : undefined); // See Places in frame-values.js
 // What lies in a list can be found by everybody who has it.
 const withInside = (list, start) =>
   list[0] === '#' ? [...start.reachedFrom(list.slice(1))].map((id) => `#${id}`) : [list];
@@ -107,10 +115,12 @@ class Frames {
   #uses = new Map(); // Function -> Map list -> what the places in it are counted from there
   #highest = new Map(); // Function -> Map region -> the highest place that it names itself
   #lowest = new Map(); // What addresses are counted from -> the least that it can be
+  #toOpen = new Set(); // Objects of the program that others can have, see #tried()
   #asked = new Map(); // Function -> the places in lists of which it wants to know what they held when it began
   #wasAsked = new Map(); // The same when all began again the last time
   #kinds = new Map(); // Function and place -> what is known of it when the function begins, see #entryOf()
   #loops = new Set(); // Blocks in loops of which nobody knows how often they run
+  #telling = new Map(); // Function and block -> the place that told two copies of it apart, see #isAlike()
   #holders = new Map(); // Function -> Map of what addresses are counted from -> the place that held it at the beginning
   #lost = new Set(); // Lists that a call left in places which only it had
   #news = false;
@@ -469,6 +479,20 @@ class Frames {
 
   // ---- Statements
   // What holds after a statement, in `env` itself. False if it never comes back.
+  // An object that the program made itself and that others can have does not end the round: all of them are looked for
+  // first, and then it begins again without them. What follows until then may be less than what could be known.
+  #tried(s, fn, env, where) {
+    if (++this.about.work.done > MOST_WORK) throw new GivenUp();
+    try {
+      return this.#through(s, fn, env, where);
+    } catch (e) {
+      const isTogether = !this.about.isExact && e instanceof IsOpen && e.lists.every((list) => list[0] === '@');
+      if (!isTogether) throw e;
+      for (const list of e.lists) this.#toOpen.add(list);
+      if (s.to[0] === 'var') env.values.set(this.#places.variable(s.to[1]), ANY);
+      return true;
+    }
+  }
   #through(s, fn, env, { body, n, id }) {
     if (s.fn !== undefined) return this.#calls(s, fn, env, `${fn} ${id} ${n}`);
     const made = madeBy(s.f);
@@ -888,7 +912,7 @@ class Frames {
       visits.set(id, count);
       if (count > MOST_VISITS) throw new GivenUp();
       const env = before.get(id).copy();
-      if (!b.body.every((s, n) => this.#through(s, fn, env, { body: b.body, n, id }))) continue;
+      if (!b.body.every((s, n) => this.#tried(s, fn, env, { body: b.body, n, id }))) continue;
       const goes = [];
       this.#ending(b.end, fn, env, goes);
       before.goes.set(id, new Map());
@@ -911,17 +935,29 @@ class Frames {
     if (!id.includes('@') || this.#loops.has(key)) return id;
     for (let n = 0; n < MOST_ROUNDS; n++) {
       const copy = n ? `${id}~${n}` : id;
-      if (!before.has(copy) || this.#isAlike(before.get(copy), now, fn)) return copy;
+      if (!before.has(copy) || this.#isAlike(before.get(copy), now, fn, key)) return copy;
     }
     this.#loops.add(key);
     this.isOther = true;
     return id;
   }
-  #isAlike(a, b, fn) {
-    return [...new Set([...a.values.keys(), ...b.values.keys()])].every((p) => {
+  // `block`: which one these are copies of. What told two of them apart, such as a counter, mostly tells the next two
+  // apart as well, so it is looked at first.
+  #isAlike(a, b, fn, block) {
+    const isApart = (p) => {
       const [x, y] = [a, b].map((env) => this.#look(fn, env, p, false));
-      return isEqual(x, y) || !(isAt(x) || isAt(y));
-    });
+      return !isEqual(x, y) && (isAt(x) || isAt(y));
+    };
+    const last = this.#telling.get(block);
+    if (last && isApart(last)) return false;
+    for (const { values } of [a, b]) {
+      for (const p of values.keys()) {
+        if (!isApart(p)) continue;
+        this.#telling.set(block, p);
+        return false;
+      }
+    }
+    return true;
   }
   #isSame(a, b, fn) {
     if (!a || !b) return a === b;
@@ -956,11 +992,16 @@ class Frames {
       [this.#found, this.#left] = [this.#sites, this.#exits];
       [this.#sites, this.#exits, this.flows] = [new Map(), new Map(), new Map()];
       const todo = ['main'];
-      for (const fn of todo) {
-        this.flows.set(fn, this.#flow(fn));
-        if (this.#exits.has(fn)) this.#exits.get(fn).from = this.#entries.get(fn);
-        for (const next of this.#sites.keys()) if (!todo.includes(next) && this.#entries.has(next)) todo.push(next);
+      try {
+        for (const fn of todo) {
+          this.flows.set(fn, this.#flow(fn));
+          if (this.#exits.has(fn)) this.#exits.get(fn).from = this.#entries.get(fn);
+          for (const next of this.#sites.keys()) if (!todo.includes(next) && this.#entries.has(next)) todo.push(next);
+        }
+      } catch (e) {
+        if (!this.#toOpen.size || !isExpected(e)) throw e; // It can come from what is not known since then
       }
+      if (this.#toOpen.size) throw new IsOpen(...this.#toOpen);
       let isMore = false;
       for (const [fn, sites] of this.#sites) {
         const env = this.#entryOf(fn, [...sites.values()]);
