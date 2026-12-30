@@ -8,6 +8,8 @@
 import { evaluate, UNKNOWN } from './formula.js';
 import { GivenValues } from './given-values.js';
 import { Selections } from './lift.js';
+import { isStandard } from './standard.js';
+import { BY_NAME, PAGE, pageOf } from './trial-page.js';
 import { isCode, isSame, OTHER, Ref, Shadow, stepsOf } from './shadow.js';
 
 const MOST_BEFORE = 2_000_000; // Steps before the VM begins that are followed
@@ -18,10 +20,14 @@ const ARGUMENTS = /^Create(Mapped|Unmapped)Arguments$/;
 const GIVEN = /^Create(Mapped|Unmapped)Arguments$|^CreateRestParameter$/;
 const LOADS = /^(Lda|Ldar|Get|Load)/;
 
+const CONSTANT = new Set(['undefined', 'NaN', 'Infinity']); // Variables of the page that nothing can change
 const isObject = (v) => v instanceof Ref && v.what !== 'scope';
 const isPlain = (v) => !(v instanceof Ref) && typeof v !== 'symbol';
-export const placeText = ([first, ...keys]) =>
-  [`argument ${first + 1}`, ...keys.map((k) => (/^\d+$/.test(k) ? `entry ${k}` : k))].join(', ');
+export const placeText = ([first, ...keys]) => {
+  const [name, ...rest] = first === PAGE ? keys : [first + 1, ...keys];
+  const begin = `${first === PAGE ? 'variable' : 'argument'} ${name}`;
+  return [begin, ...rest.map((k) => (/^\d+$/.test(k) ? `entry ${k}` : k))].join(', ');
+};
 const pathKey = (path) => JSON.stringify(path.map(String));
 
 /**
@@ -39,15 +45,32 @@ export function entryOf(records, lifted, made, names) {
   const [run] = lifted.runs;
   if (run.from > MOST_BEFORE) return { why: `more than ${MOST_BEFORE} steps ran before the VM began` };
   const { stack, loop } = stackAt(records, lifted, run);
-  const outer = stack.filter((f) => f.given.length > 1).slice(0, MOST_FRAMES);
-  if (!outer.length) return { why: 'the VM did not begin in a function that was called with anything' };
-  let first;
-  for (const frame of outer) {
-    const found = follow(records, made, names, { frame, loop, run });
-    if (!found.why) return found;
-    first ??= found;
-  }
-  return first;
+  if (!stack.some(isFunction)) return { why: 'the VM did not begin in a function that was called with anything' };
+  const until = new Map(stack.map(({ code, last }) => [code.number, last?.offset]));
+  const about = { loop, run, globals: lifted.globals, until };
+  const firstOf = (frames) => {
+    let first = null;
+    for (const frame of frames.slice(0, MOST_FRAMES)) {
+      const found = follow(records, made, names, { frame, ...about });
+      if (!found.why) return found;
+      first ??= found;
+    }
+    return first;
+  };
+  const given = firstOf(stack.filter((f) => f.given.length > 1));
+  if (given && !given.why && !isAllFromPage(given)) return given;
+  // Nothing that a function was given is used by the program, such as how long the interpreter may run at a time. So
+  // that is no input, and a function around it that was given nothing finds the same in the page.
+  const outside = given && !given.why ? stack.findIndex((f) => f.code === given.frame.code) : stack.length;
+  const alone = firstOf(stack.slice(0, outside).filter((f) => isFunction(f) && f.given.length <= 1));
+  return alone && !alone.why ? alone : (given ?? alone);
+}
+// The script itself is the first one, and nothing can be put into it.
+const isFunction = (f) => f.code.start > 0;
+const isUsed = ({ params, cells }) => params.length + cells.length > 0;
+function isAllFromPage({ inputs, objects }) {
+  const used = [...inputs.filter(isUsed), ...objects.filter((o) => o.isHeld)];
+  return used.length > 0 && used.every(({ path }) => path[0] === PAGE);
 }
 
 // The functions that ran when the first instruction was picked, the outermost first.
@@ -68,8 +91,8 @@ function stackAt(records, { dispatch }, run) {
   return { stack, loop: stack.at(-1) };
 }
 
-function follow(records, made, names, { frame: { code, nth, given }, loop, run }) {
-  const from = new Values(records, code.number, nth, run.from);
+function follow(records, made, names, { frame: { code, nth, given }, loop, run, globals, until }) {
+  const from = new Values(records, { code: code.number, nth, first: run.from, globals, until });
   from.to(run.from);
   from.learn(made.initial.cells);
   const inputs = new Map(); // Text of a path -> { path, value, params, cells }
@@ -146,7 +169,6 @@ function addTaken(made, names, { from, initial, run, take, unclear, unchanged })
 function codeAmong(inputs, from, made, run) {
   const unchanged = [];
   const paths = new Set();
-  const isUsed = ({ params, cells }) => params.length + cells.length > 0;
   const add = (one, why) => {
     const key = pathKey(one.path);
     if (paths.has(key)) return;
@@ -166,15 +188,14 @@ function codeAmong(inputs, from, made, run) {
     if (value instanceof Ref && value.id === run.program && from.pathOf(run.program))
       unchanged.push({ name, why: 'it is the program, and it is used as data too', isInput: true });
   take(from.startOf(run.pc && variable(run.pc, run)), 'it is the address where the program begins');
+  const before = made.initial.at({ program: run.memory });
+  const keys = (made.keys ?? []).flatMap((f) => from.pathsOf(placeOf(f, before, run)));
   for (const path of from.ofFirstOpcode()) take(path, 'the first opcode is made of it');
-  for (const f of made.keys ?? []) {
-    const place = placeOf(f, made.initial.at({ program: run.memory }), run);
-    for (const path of from.pathsOf(place)) {
-      const one = inputs.get(pathKey(path));
-      if (!one || paths.has(pathKey(path))) continue;
-      paths.add(pathKey(path));
-      unchanged.push({ name: placeText(path), why: 'it was taken for a key of the program', isInput: true });
-    }
+  for (const path of keys) {
+    const one = inputs.get(pathKey(path));
+    if (!one || paths.has(pathKey(path))) continue;
+    paths.add(pathKey(path));
+    unchanged.push({ name: placeText(path), why: 'it was taken for a key of the program', isInput: true });
   }
   return { paths, unchanged };
 }
@@ -216,6 +237,7 @@ class Values {
   #paths = new Map(); // Number of an object -> its path, for those that came in
   #read = new Map(); // Text of a path -> [path, value]
   #births = []; // [number of the newest object, bytecode that ran, its node]
+  #asked = new Set(); // Numbers of the objects that this is asked of just now
   #made = new Map(); // Number of an object -> the call that gave it
   #plain = new WeakSet(); // Values without any object in them, and nothing of them came in
   #rewritten = new WeakSet(); // Reads of what was written there since that call: `from` is what was written
@@ -227,7 +249,12 @@ class Values {
   #unclear = new Map(); // Number of an object that lay in another one -> why nobody can say where it came from
   #kept = new Set(); // Objects that were there before, and that the VM was the first to read
   #changed = new Map(); // Number of an object -> the built-in that may have changed it, by a value that came in
-  constructor(records, code, nth, first) {
+  #globals; // Number of an object -> its name in the page
+  #page; // Number of the page
+  constructor(records, { code, nth, first, globals, until }) {
+    this.#given.until = until;
+    this.#globals = globals;
+    this.#page = pageOf(globals);
     this.#first = first;
     this.#records = records;
     const isWanted = () => !this.#selected && this.#isIn && this.#shadow.steps >= this.#first;
@@ -257,7 +284,7 @@ class Values {
         this.#given.put(frame, name);
         this.#puts.add(`${frame.id}.${name}`);
       },
-      write: (cell, node, object) => this.#isIn && cell && this.#write(cell, node, object),
+      write: (cell, node, object) => this.#isIn && cell && this.#write(this.#nameOf(cell), node, object),
       load: (node, object, key) => this.#isIn && this.#load(node, object, key),
       call: (node) => this.#isIn && this.#call(node),
     };
@@ -265,7 +292,7 @@ class Values {
     this.#given.watch(this.#shadow);
   }
   to(step) {
-    this.#shadow.run(stepsOf(this.#records), step);
+    this.#shadow.run(stepsOf(this.#records), step, this.#shadow.next);
     this.#born();
   }
   // What lies in an object that came in came in too, also if the VM was the first to read it. `cells`: what it found.
@@ -275,6 +302,12 @@ class Values {
       for (const [place, v] of cells) {
         const [, id, key] = /^(\d+)\.(.*)$/s.exec(place) ?? [];
         if (id === undefined || !isObject(v) || isCode(v) || this.#cells.has(place)) continue;
+        if (Number(id) === this.#page && !this.#paths.has(v.id) && this.#isOfPage({ id: this.#page }, v, key)) {
+          this.#refs.set(v.id, v);
+          this.#paths.set(v.id, [PAGE, key]);
+          more = true;
+          continue;
+        }
         if (v.id <= this.#newest || this.#paths.has(v.id) || this.#kept.has(v.id) || this.#birthOf(v.id)) continue;
         const { path, isBefore } = this.#inside(Number(id), key);
         this.#refs.set(v.id, v);
@@ -283,6 +316,19 @@ class Values {
         more ||= !!path || !!isBefore;
       }
     }
+  }
+  // A variable of the page has two names in the trace, `input` and `window.input`. Here it has one.
+  #nameOf(place) {
+    const page = `${this.#page}.`;
+    return place.startsWith(page) ? `${BY_NAME}.${place.slice(page.length)}` : place;
+  }
+  #isPage({ id, about }) {
+    return id === this.#page || about === BY_NAME;
+  }
+  // What the page has by itself, such as Math, is no input, nor is the page in itself, `window.window`.
+  #isOfPage(object, v, name) {
+    const isOwn = v instanceof Ref && (v.id === this.#page || isStandard(this.#globals.get(v.id)));
+    return this.#isPage(object) && !isCode(v) && !isOwn && !CONSTANT.has(name);
   }
   #objectOf(id) {
     return this.#shadow.object(id) ?? this.#refs.get(id);
@@ -300,7 +346,7 @@ class Values {
     // From here on, what was calculated before counts as what was there.
     this.#shadow.cut();
     frame.given.slice(1).forEach((v, n) => {
-      if (isObject(v) && !isCode(v)) this.#paths.set(v.id, [n]);
+      if (isObject(v) && !isCode(v) && v.id !== this.#page) this.#paths.set(v.id, [n]);
     });
   }
   // Only a question about something that came in can be answered another way.
@@ -323,14 +369,15 @@ class Values {
   }
   #load(node, { v: object }, { v: key }) {
     if (!(object instanceof Ref)) return;
-    const place = `${object.id}.${String(key)}`;
+    const place = this.#nameOf(`${object.id}.${String(key)}`);
     const held = this.#cells.get(place);
     // Also a variable that a function inside reads: that lies in a scope.
     if (held && node.op === 'cell' && node.from) this.#rewritten.add(node);
-    if (!isObject(object)) return;
+    const isOfPage = this.#isOfPage(object, node.v, key);
+    if (!isObject(object) && !isOfPage) return;
     if (held && !isSame(held.node.v, node.v)) this.#cells.set(place, { isPicked: true, node });
-    const path = this.#paths.get(object.id);
-    if (!held && isObject(node.v) && node.v.id > this.#newest && !this.#birthOf(node.v.id)) {
+    const path = isOfPage ? [PAGE] : this.#paths.get(object.id);
+    if (!held && !isOfPage && isObject(node.v) && node.v.id > this.#newest && !this.#birthOf(node.v.id)) {
       const { why } = this.#inside(object.id, String(key));
       if (why) this.#unclear.set(node.v.id, why);
     }
@@ -381,7 +428,9 @@ class Values {
     }
     if (node.op !== 'cell') return null;
     const [{ v: object }, { v: key }] = node.args;
-    if (!isObject(object) || key instanceof Ref || typeof key === 'symbol') return null;
+    if (key instanceof Ref || typeof key === 'symbol') return null;
+    if (this.#isPage(object)) return this.#isOfPage(object, node.v, key) ? [PAGE, String(key)] : null;
+    if (!isObject(object)) return null;
     return this.#inside(object.id, String(key)).path ?? null;
   }
   // An entry that nobody wrote since: it goes by where its object came from.
@@ -400,7 +449,13 @@ class Values {
       if (name === 'CreateRestParameter') return { path: [Number(key) + this.#frame.code.params] };
     }
     const call = this.#made.get(id);
-    if (call && ![call.receiver, ...call.args].some((a) => this.#isTouched(a))) return { isBefore: true };
+    if (call && !this.#asked.has(id)) {
+      // `list.fill(0)` gives the list itself, so the question can come back to where it began.
+      this.#asked.add(id);
+      const isTouched = [call.receiver, ...call.args].some((a) => this.#isTouched(a));
+      this.#asked.delete(id);
+      if (!isTouched) return { isBefore: true };
+    }
     const copied = call && this.#copied(call, key);
     if (copied) return copied;
     return { why: `made by ${call ? `\`${call.name}\`` : 'a function'} before the VM began` };
@@ -419,6 +474,10 @@ class Values {
     if (this.#given.isPicked(node)) return { why: 'chosen by a condition before the VM began' };
     if (node.op === 'const') return { isConstant: true };
     if (this.#rewritten.has(node) && !this.#isTouched(node.args[1])) return this.#ofNode(node.from);
+    if (node.op === 'cell' && this.#isPage(node.args[0].v) && !this.#isTouched(node.args[1])) {
+      const path = this.#pathOf(node);
+      return path ? { path } : { isBefore: true };
+    }
     if (node.op === 'cell' && isObject(node.args[0].v)) {
       const [{ v: object }, key] = node.args;
       if (!this.#isTouched(key) || this.#paths.has(object.id)) return this.#inside(object.id, String(key.v));
@@ -448,7 +507,7 @@ class Values {
   }
   #nodeAt(place) {
     const [, code, name] = /^f(\d+)\.(.*)$/.exec(place) ?? [];
-    if (code === undefined) return this.#cells.get(place)?.node;
+    if (code === undefined) return this.#cells.get(this.#nameOf(place))?.node;
     return this.#shadow.frames.findLast((f) => f.code.number === Number(code))?.regs.get(name)?.node;
   }
   // The arguments that a value is made of.
@@ -470,7 +529,8 @@ class Values {
     return [...this.#partsOf(this.#selected).values()];
   }
   /** { path }, { isConstant }, { isBefore } or { why } of what is in a place when the VM begins. */
-  of(place, value) {
+  of(at, value) {
+    const place = at && this.#nameOf(at);
     if (!place) return { why: 'in a place that nobody can name' };
     const [, code, name] = /^f(\d+)\.(.*)$/.exec(place) ?? [];
     if (code !== undefined) {
@@ -488,6 +548,10 @@ class Values {
     const held = this.#cells.get(place);
     if (held?.isPicked) return { why: 'chosen or changed before the VM began, by something that came in' };
     if (held) return this.#agrees(held.node, value) ? this.#ofNode(held.node) : { why: 'written without being seen' };
+    if (place.startsWith(`${BY_NAME}.`)) {
+      const name = place.slice(BY_NAME.length + 1);
+      return this.#isOfPage({ id: this.#page }, value, name) ? { path: [PAGE, name] } : { isBefore: true };
+    }
     const [, id, key] = /^(\d+)\.(.*)$/s.exec(place) ?? [];
     return id === undefined ? { isBefore: true } : this.#inside(Number(id), key);
   }

@@ -17,6 +17,7 @@ import { TooMuch } from './limit.js';
 import { tryOnRecorded } from './recorded-result.js';
 import { Ref, stepsOf } from './shadow.js';
 import { LEAST, tryNewInputs } from './trial.js';
+import { writtenBy } from './trial-page.js';
 
 const MOST = 5; // Places that are tried
 const HALF = 0.5;
@@ -39,11 +40,13 @@ const isWithoutInput = ({ params }, { steps, runs: [{ asWritten, program }] }) =
   params.every(({ value, f }) => isList(value, program) || (!value && f?.[0] === 'var' && asWritten.has(f[1]))) &&
   steps.every((s) => s.stretches.every((x) => !x.calls.length));
 
-// Whether the script gave in the end what a run of the VM gave: null if it gave nothing, as most scripts of a page do.
-const isAnswer = (runs) => {
-  const ends = runs.filter((r) => r.gave !== undefined && r.end !== undefined);
-  if (!ends.length) return null;
-  return ends.some(({ gave, end }) => (gave instanceof Ref ? gave.id === end?.id : Object.is(gave, end)));
+// Whether the script gave in the end what a run of the VM gave, or what it left in a variable of the page: null if it
+// gave nothing, as most scripts of a page do.
+const isAnswer = (lifted) => {
+  const ends = lifted.runs.filter((r) => r.end !== undefined);
+  const isSame = (a, b) => a !== undefined && (a instanceof Ref ? a.id === b?.id : Object.is(a, b));
+  if (ends.some((r) => [r.gave, ...writtenBy(lifted, r).values()].some((v) => isSame(v, r.end)))) return true;
+  return ends.some((r) => r.gave !== undefined) ? false : null;
 };
 
 // A reader of data goes through its list from one end to the other as well.
@@ -97,7 +100,7 @@ export async function judge(records, dispatch, runScript, known = {}) {
   const unexplained = unexplainedText(explained.score);
   if (unexplained) one.doubts.push(unexplained);
   if (signs.isLoose) one.doubts.push(LOOSE);
-  one.isAnswer = isAnswer(lifted.runs);
+  one.isAnswer = isAnswer(lifted);
   if (/^(same|stopped)$/.test(result) && one.isAnswer === false) one.doubts.push(OTHER_ANSWER);
   if (result === 'same' && !one.against.length) one.made = made;
   return { ...one, verdict, explained };
