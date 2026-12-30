@@ -148,6 +148,8 @@ const FORMS = {
   'constants between fields that are written': 'h = JSON.stringify({ n: 5, k: a, m: 6, l: b, o: 7 });',
   'the names of the fields in their order': "h = Object.keys({ k: a, n: 5, l: 1 }).join('') + b;",
   'two lists that look alike': '{ const l = [7, b].concat([4, a]); h = l[0] * 1000 + l[2] * 10 + l[1] + l[3]; }',
+  'a name that is worked out': "h = JSON.stringify({ n: 5, ['k' + b]: a, m: 6 });",
+  'a number as a name': '{ const q = { n: 5, [b]: a }; h = q[b] * 3 + q.n; }',
   'an object with a getter beside another':
     '{ const g = b > 99 ? { get a() { return 3; } } : b, q = { k: a, n: 5 }; h = q.k + q.n + g; }',
 };

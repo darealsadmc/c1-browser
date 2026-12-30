@@ -1211,9 +1211,12 @@ export class Shadow {
       case 'ToBoolean':
         f.acc = this.#one('bool', acc);
         return;
+      case 'ToName': // `{ [x]: 1 }`. A symbol is a name of its own
+        if (typeof acc.v === 'symbol') return;
+      // falls through
       case 'ToString': // `${x}`. What an object gives is only known behind it
         if (acc.op === 'const' && primitive(acc.v) && typeof acc.v !== 'symbol') f.acc = constant(CALC.text(acc.v));
-        else if (acc.op !== 'text' && !(acc.op === 'typeof')) wait((v) => ({ op: 'text', args: [acc], v }));
+        else if (acc.op !== 'text' && acc.op !== 'typeof') wait((v) => ({ op: 'text', args: [acc], v }));
         return;
       case 'ToBooleanLogicalNot':
       case 'LogicalNot':
