@@ -544,6 +544,7 @@ class Stretch {
   calls = [];
   looks = []; // Calls without effects that were given a list or an object: { node, since }
   asSteps = new Set(); // Those that count as calls all the same, see lookedAt()
+  asFirst = new Set(); // Those of them that saw everything as it was when the stretch began
   seen = []; // What such a call saw in a place that was written again behind it: [place, write]
   makes = []; // Functions that were put into the list of handlers
   aside = []; // What functions of others wrote: [place, value]
@@ -1211,6 +1212,7 @@ function cut(records, dispatch, about, most) {
     worked = new Map();
     size = together = 0;
     if (stretch.makes.length) withoutMaking();
+    if (stretch.asFirst.size) withoutAsked([next, ends?.returned]);
     if (first) literals.look(stretch, [next && goalOf(next), ends?.returned]);
     else withoutTables();
     const moved = moving && next ? moveTo(positionOf(unitAt(next).address, moving)) : null;
@@ -1304,6 +1306,19 @@ function cut(records, dispatch, about, most) {
     const gone = new Set(stretch.makes.filter((node) => !writes.some((w) => contains(w.node, node))));
     withoutCalls((c) => gone.has(c));
   };
+  // `if (Object.hasOwn(o, 'm')) o.m = x`: conditions are asked at the beginning, where such a call sees what it saw. If
+  // nothing else needs what it gave, it is no step.
+  const withoutAsked = (goals) => {
+    const own = `f${shadow.frames.find((f) => f.id === run.frame)?.code.number}.`;
+    const isOver = (name) => /^f\d/.test(name) && !name.startsWith(own);
+    const { asFirst, asSteps, calls, seen, writes } = stretch;
+    const written = [...seen, ...writes].flatMap(([name, w]) => (isOver(name) ? [] : [w.node, ...(w.target ?? [])]));
+    const needed = new Set([...written, ...goals, ...calls.filter((c) => !asFirst.has(c))].filter(Boolean));
+    for (const node of needed) for (const a of node.args ?? []) if (a) needed.add(a);
+    const gone = new Set([...asFirst].filter((c) => !needed.has(c)));
+    for (const node of gone) asSteps.delete(node);
+    withoutCalls((c) => gone.has(c));
+  };
   // What says which entries of the program were decoded already, see src/remembered.js, and is asked for nothing else.
   const isNote = (node) => !!memories?.notes.has(node?.v?.id);
   const asksNotes = (node) => {
@@ -1325,7 +1340,7 @@ function cut(records, dispatch, about, most) {
   };
   const withoutCalls = (isGone) => {
     const left = (count) => stretch.calls.slice(0, count).filter((c) => !isGone(c)).length;
-    for (const w of stretch.writes.values()) w.since = left(w.since);
+    for (const w of [...stretch.writes.values(), ...stretch.seen.map(([, w]) => w)]) w.since = left(w.since);
     stretch.calls = stretch.calls.filter((c) => !isGone(c));
   };
   const contains = (node, what, seen = new Set()) => {
@@ -1967,7 +1982,12 @@ function cut(records, dispatch, about, most) {
   };
   const makeSteps = (those) => {
     const { calls, looks, asSteps } = stretch;
-    for (const { node } of those) asSteps.add(node);
+    const written = new Set([...stretch.writes.values()].flatMap(({ target }) => (target ? [target[0].v] : [])));
+    const isFirst = calls.every((c) => stretch.asFirst.has(c));
+    for (const { node } of those) {
+      asSteps.add(node);
+      if (isFirst && !node.args.some((a) => written.has(a.v))) stretch.asFirst.add(node);
+    }
     calls.push(...those.map(({ node }) => node));
     // How many calls were there before each write, now that these are gone from the list.
     const left = (count) => looks.slice(0, count).filter(({ node }) => !asSteps.has(node)).length;
