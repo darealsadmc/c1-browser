@@ -23,6 +23,8 @@ import { change, evaluate, isWhole, same, text, UNKNOWN, walk } from './formula.
 import { numbersOf } from './algorithm-runs.js';
 import { algorithmsIn } from './algorithms.js';
 import { carryNumbers, reached } from './carried-numbers.js';
+import { FrameStart } from './frame-start.js';
+import { openFrames } from './frames.js';
 import { EACH_TIME } from './granted.js';
 import { Beginning, cellOf, Guests } from './guests.js';
 import { addressLists, blockOf, functionsOf, instructionsOf } from './instructions.js';
@@ -520,16 +522,29 @@ function functionOf({ lifted, explained, guests, naming }, guest) {
   const missing = [...new Set(goals)].filter((go) => go !== undefined && !all.has(go));
   for (const id of missing) all.set(id, { id, pc: Number(id), body: [], end: { stop: `never ran: ${id}` } });
 
-  const bodies = new Map([['main', reachable(all, entry)]]);
+  let bodies = new Map([['main', reachable(all, entry)]]);
   for (const blocks of bodies.values()) {
     for (const { fn } of blocks.flatMap((b) => b.body))
       if (fn !== undefined && !bodies.has(fn)) bodies.set(fn, reachable(all, fn));
   }
+  // What belongs to one call of a function is variables of it, where that can be shown.
+  const isShown = starts.length === 1 && !isTooLarge(bodies);
+  const start = isShown && new FrameStart(starts[0], guests, lifted);
+  const opened =
+    isShown && openFrames(bodies, entry, { start, isShared: (name) => guests.shared.has(name), helper, nameOf });
+  const takes = opened ? opened.takes : new Map();
+  if (opened) {
+    bodies = opened.bodies;
+    for (const key of opened.own) own.add(key);
+    for (const check of opened.taken) rests.add(check);
+    const now = initial.at({ program: run.memory });
+    for (const [name, place] of opened.begins) initial.variables.set(name, evaluate(place, now));
+  }
   for (const [id, blocks] of bodies) bodies.set(id, join(blocks, id === 'main' ? entry : id));
-  let live = shortest(bodies, places, entry);
+  let live = shortest(bodies, places, entry, takes);
   const says = programSays({ starts, tables, run, lifted });
   const first = readAhead(starts, places);
-  while (carried(bodies, places, entry, says, first)) live = shortest(bodies, places, entry);
+  while (carried(bodies, places, entry, says, first)) live = shortest(bodies, places, entry, takes);
   const elsewhere = guest === guests.main ? guests.elsewhere : [];
   const targets = listsWritten(explained);
   // Writing to `lists[x]` can change any list that lies in another one.
@@ -548,30 +563,50 @@ function functionOf({ lifted, explained, guests, naming }, guest) {
     (f[0] === 'cell' && isChanging(f[1])
       ? undefined
       : (ofProgram(f) ?? sameEverywhere(f, starts, elsewhere, { assumed, rests })));
-  if (settle(bodies, live, known)) live = shortest(bodies, places, entry);
+  if (settle(bodies, live, known)) live = shortest(bodies, places, entry, takes);
   const formulas = [...bodies.values()].flatMap(formulasOf);
   const names = namesFor(formulas, writtenIn(bodies), places, run.memory, initial, fixed, naming);
   return {
     guest,
     starts,
     initial,
+    begins: opened?.begins,
     keys: made.keys,
     names,
     blocks: [...bodies.values()].flat(),
     // Only when all names are settled.
-    lines: () => linesOf(bodies, entry, names),
+    lines: () => linesOf(bodies, entry, names, takes),
     missing,
     assumed,
     rests,
     leftOut,
-    needs: needsOf(formulas, names, live, writtenIn(bodies)),
+    needs: needsOf(sharedFormulas(bodies, takes), names, live, writtenIn(bodies)),
     listing: () => listing(instructions, found, names),
     subroutines: bodies.size - 1,
     inner: [], // Functions that can only stand inside this one
   };
 }
 
-function linesOf(bodies, entry, names) {
+// The variables of a function that openFrames() made: its parameters, and all that it writes to.
+function localsOf(blocks, takes) {
+  const written = blocks.flatMap((b) => b.body).flatMap((s) => [s.to, ...(s.flag ? [s.flag] : [])]);
+  const names = new Map(written.filter(([op]) => op === 'var').map((f) => [str(f), f]));
+  for (const f of takes) names.delete(str(f));
+  return [...names.values()];
+}
+// What the functions of a program use that is not only their own.
+function sharedFormulas(bodies, takes) {
+  return [...bodies].flatMap(([id, blocks]) => {
+    const formulas = formulasOf(blocks);
+    if (!takes.has(id)) return formulas;
+    const own = new Set([...takes.get(id), ...localsOf(blocks, takes.get(id))].map(str));
+    return formulas.map((f) => change(f, (g) => (own.has(str(g)) ? num(0) : g)));
+  });
+}
+const MOST_BLOCKS = 5000;
+const isTooLarge = (bodies) => [...bodies.values()].reduce((sum, blocks) => sum + blocks.length, 0) > MOST_BLOCKS;
+
+function linesOf(bodies, entry, names, opened) {
   const { show, statement } = printer(names);
   const lines = [];
   const about = interfaces(bodies, entry);
@@ -584,14 +619,19 @@ function linesOf(bodies, entry, names) {
     const isMain = id === 'main';
     for (const b of blocks) b.body = pushes(b.body);
     const tree = structure(blocks, isMain ? entry : id);
-    if (!isMain) {
+    if (opened.has(id)) {
+      const args = opened.get(id).map((f) => show(f));
+      const locals = localsOf(blocks, opened.get(id)).map((f) => show(f));
+      lines.push({ text: `  const ${nameOf(id)} = (${args.join(', ')}) => {`, pc: Number.parseInt(id, 10) });
+      if (locals.length) lines.push({ text: `    let ${locals.sort(inOrderOfName).join(', ')};` });
+    } else if (!isMain) {
       const { takes, gives } = about.get(id);
       const says = [`takes ${list(takes)}`, `gives ${list(gives)}`];
       lines.push({ text: `  const ${nameOf(id)} = () => { // ${says.join('; ')}`, pc: Number.parseInt(id, 10) });
     }
     write(tree, isMain ? 1 : 2, lines, { show, statement, names: labels(tree) });
     if (isMain) continue;
-    if (lines.at(-1).text === '    return;') lines.pop();
+    if (/^ {4}return( undefined)?;$/.test(lines.at(-1).text)) lines.pop();
     lines.push({ text: '  };' });
   }
   return lines;
@@ -903,8 +943,9 @@ function carried(bodies, places, entry, says, first) {
   return changed;
 }
 
-function shortest(bodies, places, entry) {
-  let live = shorten(bodies, places, entry);
+// `takes`: the parameters of functions that have variables of their own, see src/frames.js.
+function shortest(bodies, places, entry, takes) {
+  let live = shorten(bodies, places, entry, takes);
   for (let changed = true; changed;) {
     changed = [...bodies.values()].map((blocks) => gatherArguments(blocks, places)).includes(true);
     for (const [id, blocks] of bodies) {
@@ -913,7 +954,7 @@ function shortest(bodies, places, entry) {
       bodies.set(id, join(reachable(new Map(blocks.map((b) => [b.id, b])), from), from));
       changed = true;
     }
-    if (changed) live = shorten(bodies, places, entry);
+    if (changed) live = shorten(bodies, places, entry, takes);
   }
   return live;
 }
@@ -947,7 +988,7 @@ function needsOf(formulas, names, live, written) {
   return [...needs.values()];
 }
 // What the program finds when it starts: plain values are written down, objects become parameters.
-function startOfMain({ needs, starts: runs }) {
+function startOfMain({ needs, starts: runs, begins }) {
   const params = [];
   const given = [];
   const starts = [];
@@ -958,7 +999,7 @@ function startOfMain({ needs, starts: runs }) {
     else if (!live || value === UNKNOWN) starts.push(name);
     else if (value instanceof Ref) params.push({ name, value });
     // What it began with came from outside, so it can be another value next time, also where it was nothing.
-    else given.push({ name, value, f });
+    else given.push({ name, value, f: begins?.get(f[1]) ?? f });
   }
   given.sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true }));
   return { params, given, starts, names: new Set(needs.map((n) => n.name)) };

@@ -10,6 +10,7 @@
 // ['given', what] came from outside  ['call', name, this, ...]  ['invoke', function, this, ...]
 // ['here', n], ['at', n] the same as pc and op, but counted from where a loop inside the handler is now
 // ['threw'] whether an error was caught, or [operator, ...].
+import { BeforeRun } from './before-run.js';
 import { countedFrom } from './counted-from.js';
 import { areSame } from './always.js';
 import { programsOf } from './call-trace.js';
@@ -26,6 +27,7 @@ import { noteBook } from './node-notes.js';
 import { giveOneName, nameOutputs } from './one-name.js';
 import { joinCopies, workOf } from './same-code.js';
 import { isCode, isFixed, isText, mayBeText, OTHER, Ref, Shadow, stepsOf } from './shadow.js';
+import { LANGUAGE } from './standard.js';
 import { States } from './vm-states.js';
 import { PossibleFlows } from './possible-flows.js';
 import { UnprovenNumbers } from './unproven-numbers.js';
@@ -516,7 +518,7 @@ function liftWith(
     ({ looking, seen } = look());
   }
   const { names, handlers, chosen, literals, ran } = looking;
-  const { runs, position: found, unproven, incoming, rewritten, eachStep, flows } = seen;
+  const { runs, position: found, unproven, incoming, rewritten, eachStep, flows, before } = seen;
   names.settle();
   // A dispatcher that was found by what it does has its position in a place that is known.
   if (found) position ??= placeName(found, names);
@@ -573,6 +575,7 @@ function liftWith(
       names,
       texts,
       rewriting: incoming.sites,
+      before,
       rewritten,
       eachStep,
       counters,
@@ -657,6 +660,7 @@ function cut(records, dispatch, about, most) {
     ran,
     texts = new Set(),
     rewriting = new Set(),
+    before: setUp, // What was set up before the first run, from the first pass
     rewritten = new Rewritten(),
     eachStep = new EachStep(),
   } = about;
@@ -709,6 +713,7 @@ function cut(records, dispatch, about, most) {
   };
   const unproven = new UnprovenNumbers(isProgram);
   const incoming = new FromInput(isProgram);
+  const before = first ? new BeforeRun(incoming, () => shadow.frames) : setUp;
   const flowsOf = (isCount) => new PossibleFlows(isProgram, { isCount, isUnwritten: parts.isUnwritten });
   const flows = first && parts && { counts: flowsOf(true), input: flowsOf(false) };
   const bothFlows = flows ? Object.values(flows) : [];
@@ -1150,6 +1155,7 @@ function cut(records, dispatch, about, most) {
       const ahead = parent || isLater || rewritten.has(run.program) ? [] : [...outside];
       run.asRead = new Set(ahead.filter(([, node]) => isThere(node)).map(([name]) => name));
       if (first && !parent) run.goesOn = goesOn(run, outer, key);
+      if (isSetUp()) before.end();
       runs.push(run);
       if (parts) known.set(outer.id, run);
       if (frames.length) frames[0].started = run;
@@ -1247,6 +1253,7 @@ function cut(records, dispatch, about, most) {
   let unsure = null; // The first instruction of such a part: where the position was before is not known
   let isLater = false; // Another part of the trace, not its beginning: what came before the VM is known already
   const isBefore = () => !run && !first && !isLater;
+  const isSetUp = () => first && !runs.length && !isLater;
   // Inside a function that the VM calls but that is no part of it, nothing belongs to the VM's instruction.
   const away = () => running?.outside;
   shadowEyes.outside = ({ callee, receiver, args, name }, code) => {
@@ -1282,6 +1289,7 @@ function cut(records, dispatch, about, most) {
   };
   shadowEyes.folded = (node, a, b) => {
     if (isBefore()) inputs.folded(node, a, b);
+    if (first) incoming.folded(node, a, b);
     if (passedOn.get(a) || passedOn.get(b)) passedOn.set(node, true);
   };
   shadowEyes.at = (n, f, i) => {
@@ -1298,7 +1306,10 @@ function cut(records, dispatch, about, most) {
   };
   shadowEyes.load = (node, object, key) => {
     if (isBefore()) inputs.load(node, object);
-    if (object.v?.about === 'global' && node.v instanceof Ref && !globals.has(node.v.id)) globals.set(node.v.id, key.v);
+    const isPage = object.v?.about === 'global';
+    // `globalThis.Math` is the same as `Math`, unless the page put something else there.
+    const isNamed = !isPage && LANGUAGE.has(key.v) && globals.get(object.v?.id) === 'globalThis' && !node.from;
+    if ((isPage || isNamed) && node.v instanceof Ref && !globals.has(node.v.id)) globals.set(node.v.id, key.v);
     // What the VM leaves in its memory for whoever started it.
     if (!step && ended?.written.has(node.cell) && !ended.outputs.has(node.cell)) {
       const holder = names.of(object.v);
@@ -1514,6 +1525,7 @@ function cut(records, dispatch, about, most) {
   };
   shadowEyes.branch = (node, outcome, f, i) => {
     if (isBefore()) inputs.branch(node, outcome, f, i);
+    if (first && !isLater) before.branch(node, f, i, runs.length > 0);
     const was = step;
     branch(node, outcome, f, i);
     if (stretch && hasFormulas && step === was && !away()) stretch.conditions.push({ node, outcome, key: place(f, i) });
@@ -1527,6 +1539,7 @@ function cut(records, dispatch, about, most) {
     copied.write(object, key, node, bytecode?.name);
     if (first && cell) unproven.write(cell, node, object, key, !run && !isLater);
     if (first && cell) incoming.write(cell, node, object, !run && !isLater);
+    if (cell && isSetUp()) before.write(cell, node, object.v, key.v);
     if (cell) for (const flow of bothFlows) flow.write(node, object, key);
     // A program that writes something of its input into itself is another one for another input.
     const isOwn = step && isProgram(object.v, { args: [object, key] });
@@ -1586,6 +1599,7 @@ function cut(records, dispatch, about, most) {
     for (const node of passed) if (node) passedOn.set(node, true);
     if (first) unproven.enter(f, passed, !run && !isLater);
     if (first) incoming.enter(f, caller, passed, !run && !isLater);
+    if (isSetUp()) before.enter(f, caller, passed);
     for (const flow of bothFlows) flow.enter(f, passed, !run && !isLater);
     if (first) ran.add(`${f.code.script}:${f.code.start}`);
     if (!isBefore()) return;
@@ -1602,6 +1616,7 @@ function cut(records, dispatch, about, most) {
   shadowEyes.put = (f, name, node) => {
     if (first) unproven.put(f, name, node);
     if (first) incoming.put(f, name, node);
+    if (isSetUp()) before.put(f, name, node);
     for (const flow of bothFlows) flow.put(f, name, node);
     if (name === register && f.code.number === dispatch.code) hasMoved = true;
     if (isBefore()) {
@@ -1624,6 +1639,7 @@ function cut(records, dispatch, about, most) {
     if (step && !away()) movesHandlers(node);
     if (step && !away()) rewritesByCall(node);
     if (first) unproven.call(node, (list) => shadow.entriesOf(list));
+    if (isSetUp()) before.call(node);
     const was = step;
     call(node);
     if (step !== was) return picked(node, node.args[0]);
@@ -1702,6 +1718,7 @@ function cut(records, dispatch, about, most) {
     position: positionNode,
     unproven,
     incoming,
+    before,
     flows,
     rewritten,
     eachStep,

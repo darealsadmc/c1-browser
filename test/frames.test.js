@@ -1,0 +1,75 @@
+// What belongs to one call of a program is variables of it, wherever its interpreter keeps it. See src/frames.js.
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import { test } from 'node:test';
+import { chooseVm, readingOf } from '../src/candidates.js';
+import { decompile } from '../src/decompile.js';
+import { resultOf } from '../src/run-script.js';
+import { traceOf } from '../src/step-traces.js';
+import { FORMS, HOSTILE } from './frame-forms.js';
+import { skip } from './hook.js';
+
+const SEEN = 7;
+async function read(source) {
+  const choice = await chooseVm((await traceOf(`${source}\nf(${SEEN});`))[0], resultOf);
+  const reading = readingOf(choice);
+  if (!choice.chosen?.lifted) return { reading };
+  return { reading, made: decompile(choice.chosen.lifted, choice.chosen.explained) };
+}
+// { right, wrong, stops } over inputs that the recording did not have.
+function compare(source, made) {
+  const f = vm.runInThisContext(`(() => { ${source}\nreturn f; })()`);
+  const stop = (why) => {
+    throw new Error(`stops: ${why}`);
+  };
+  const g = vm.runInThisContext(`(function (stopped, unexplained) { return ${made.code}; })`)(stop, stop);
+  const at = made.params.findIndex((p) => p.value === SEEN);
+  const found = { right: 0, wrong: 0, stops: 0 };
+  for (let x = -2; x <= 17; x++) {
+    const given = made.params.map((p, n) => (n === at ? x : p.value?.what === 'Array' ? [] : p.value));
+    let is;
+    try {
+      is = g(...given);
+    } catch {
+      found.stops++;
+      continue;
+    }
+    found[Object.is(is, f(x)) ? 'right' : 'wrong']++;
+  }
+  return found;
+}
+
+for (const [name, source] of Object.entries(FORMS)) {
+  test(`frames ${name}: a function with a parameter, and no stack`, { skip }, async () => {
+    const { reading, made } = await read(source);
+    // Nothing shows that the address to go back to is the one of the call in every run.
+    assert.equal(reading.state, 'assumed', JSON.stringify(reading));
+    assert.deepEqual(compare(source, made), { right: 20, wrong: 0, stops: 0 }, made.code);
+    assert.ok(made.code.split('\n').length <= 17, made.code);
+    assert.doesNotMatch(made.code.split('\n').slice(2).join('\n'), /push|length|\[/, made.code);
+  });
+}
+
+for (const [name, source] of Object.entries(HOSTILE)) {
+  test(`frames: ${name}`, { skip }, async () => {
+    const { reading, made } = await read(source);
+    if (!made) return assert.equal(reading.state, 'none');
+    const { wrong } = compare(source, made);
+    assert.ok(wrong === 0 || !/^(checked|fits)$/.test(reading.state), `${JSON.stringify(reading)}\n${made.code}`);
+  });
+}
+
+// The number that the recording had is right for one input only, so it stays a parameter and is not written down.
+for (const [name, value] of [
+  ['a register begins with something of the input', (SEEN * 2 + 1) % 10],
+  ['the input chose what a register begins with', 9],
+]) {
+  test(`frames: ${name}, and the code says so`, { skip }, async () => {
+    const { made } = await read(HOSTILE[name]);
+    assert.deepEqual(
+      made.params.map((p) => p.value),
+      [value],
+      made.code,
+    );
+  });
+}

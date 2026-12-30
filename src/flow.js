@@ -298,8 +298,8 @@ function livenessOf(blocks, { needs, leaves, atEnd, everything }) {
 // nobody
 // reads. `functions`: Map id -> blocks, with the one called main beginning at `entry`. Changes the blocks and gives
 // which
-// places main finds when it starts.
-export function shorten(functions, places, entry) {
+// places main finds when it starts. `takes`: Map id -> the parameters of a function that has variables of its own.
+export function shorten(functions, places, entry, takes = new Map()) {
   dropUseless(functions, places);
   for (let round = 0; round < 300; round++) {
     const about = summaries(functions);
@@ -311,7 +311,13 @@ export function shorten(functions, places, entry) {
     }
     if (!changed) break;
   }
-  return liveness(functions, entry).needs.get('main');
+  const { needs } = liveness(functions, entry);
+  const live = new Map(needs.get('main'));
+  for (const [id, those] of takes) {
+    const own = new Set(those.map(str));
+    for (const [k, g] of needs.get(id)) if (!own.has(k)) live.set(k, g);
+  }
+  return live;
 }
 
 // Drops what is only calculated for itself, such as a counter that nothing asks: junk code looks like that.
