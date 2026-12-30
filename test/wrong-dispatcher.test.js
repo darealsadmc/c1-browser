@@ -129,6 +129,31 @@ test('the view of a trace opens the place that explains most, and any other when
   assert.deepEqual(places(best), places(first), 'the list stays the same');
 });
 
+// Of what a script did since a loop began, the last loop always did nearly everything.
+test('a small loop behind the VM is not taken for it', { skip }, async (t) => {
+  const small = `function mix(x) {
+    const does = [(h) => h + 1, (h) => h ^ 5, (h) => (h * 3) & 255], order = [0, 2, 1, 1, 0, 2];
+    let h = x;
+    for (let i = 0; i < 40; i++) h = does[order[i % 6]](h);
+    return h;
+  }`;
+  const long = PLAIN.replace(
+    `[${program}]`,
+    `[${program.slice(0, -3)}, ${Array(12).fill(program.slice(0, -3))}, 4, 0, 0]`,
+  );
+  for (const [name, does] of [
+    ['behind', 'const a = vm(5); return a + mix(3);'],
+    ['before', 'const a = mix(3); return a + vm(5);'],
+  ]) {
+    const source = `${long}\n${small}\n(function () { ${does} })()`;
+    const choice = await chooseVm((await traceOf(source))[0], resultOf);
+    const isVm = ({ explained }) => explained.score.opcodes === 4;
+    assert.ok(isVm(choice.chosen), `${name}, the command`);
+    const view = await deskOf(await traceFile(t, source)).open();
+    assert.equal(view.opcodes, 4, `${name}, the view`);
+  }
+});
+
 test('formulas that leave steps open are counted', () => {
   assert.equal(unexplainedText({ steps: 100, stepsExplained: 95 }), null);
   assert.match(unexplainedText({ steps: 100, stepsExplained: 40 }), /only 40 of its 100 steps/);

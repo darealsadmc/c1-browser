@@ -15,11 +15,16 @@ const TEXT =
 const percent = (x) => `${Math.round(x * 100)}%`;
 
 /** The share of the steps of V8 that ran inside the runs, from the moment when the first of them began. */
-export function workOf({ runs, steps, total }) {
-  const outer = runs.filter((r) => !r.parent);
-  if (!outer.length || !steps.length) return 0;
-  const inside = outer.reduce((sum, r) => sum + Math.min(r.until, total) - r.from, 0);
-  return inside / Math.max(1, total - outer[0].from);
+export const workOf = (lifted) => shareSince(lifted, lifted.runs.find((r) => !r.parent)?.from ?? 0);
+/**
+ * The same of all steps. What compares two loops of a script has to ask for this: of what comes after its beginning the
+ * last loop always did nearly everything, however small it is.
+ */
+export const shareOf = (lifted) => shareSince(lifted, 0);
+function shareSince({ runs, steps, total }, from) {
+  if (!steps.length) return 0;
+  const inside = runs.filter((r) => !r.parent).reduce((sum, r) => sum + Math.min(r.until, total) - r.from, 0);
+  return inside / Math.max(1, total - from);
 }
 
 /** Whether most of what V8 did since the VM began happened outside of it, as a text, or null. */
@@ -31,8 +36,8 @@ export const unexplainedText = ({ steps, stepsExplained }) =>
   stepsExplained < steps * NEARLY ? `its formulas explain only ${stepsExplained} of its ${steps} steps` : null;
 
 /**
- * { signs, work, missing, kind }: what src/is-vm.js says, the share of the work, how many steps could not be cut out,
- * as a text or null, and why it is something else than a VM, or null.
+ * { signs, work, share, missing, kind }: what src/is-vm.js says, the share of the work since it began and of all work,
+ * how many steps could not be cut out, as a text or null, and why it is something else than a VM, or null.
  */
 export function signsOf(lifted, { count }) {
   const signs = isVm(lifted);
@@ -40,6 +45,7 @@ export function signsOf(lifted, { count }) {
   return {
     signs,
     work: workOf(lifted),
+    share: shareOf(lifted),
     missing: missing > 0 ? `${missing} of its ${count} steps could not be told apart from the one before` : null,
     kind: signs.isText ? TEXT : (WHY[signs.verdict] ?? null),
   };

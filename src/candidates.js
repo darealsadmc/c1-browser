@@ -101,12 +101,12 @@ async function asked(one, records, runScript, known) {
   one.lifted = known.lifted ?? lift(records, { dispatch, limits: known.limits });
   const { lifted } = one;
   if (!lifted.steps.length) return { ...one, against: ['no instruction could be cut out'] };
-  const { signs, work, missing, kind } = signsOf(lifted, dispatch);
+  const { signs, work, share, missing, kind } = signsOf(lifted, dispatch);
   const { verdict, back } = signs;
   // What was counted at this place and not cut out has become a part of the instruction before. The formula of that one
   // is right for the recorded input, so its result says nothing.
   if (missing && !lifted.ended) one.against.push(missing);
-  one.work = work;
+  Object.assign(one, { work, share });
   if (kind) return { ...one, verdict, explained: known.explained, against: [kind] };
   const { explained = explain(lifted) } = known;
   // Nobody knows what the rest of it would have given, so what is there is shown and not run.
@@ -138,7 +138,9 @@ async function asked(one, records, runScript, known) {
   return { ...one, verdict, explained };
 }
 
-const isEnough = ({ against, doubts, tried, work, lifted, explained, isPart, isAnswer: isIt }) => {
+const isEnough = ({ against, doubts, tried, work, share, lifted, explained, isPart, isAnswer: isIt }) => {
+  // A loop at the end of a script can be small beside one before it.
+  if (share < HALF && lifted?.steps.length < LONG) return false;
   if (against.length || isPart || (tried.verdict !== 'same' && doubts.length > 1)) return false;
   if (tried.verdict === 'same') return work >= HALF && isIt !== false; // Another place may give what the script gave
   // A program that leaves the recorded way with the recorded input is not the right one, or not all of it. It is only
@@ -148,11 +150,11 @@ const isEnough = ({ against, doubts, tried, work, lifted, explained, isPart, isA
   return work >= HALF && stepsExplained >= steps * NEARLY;
 };
 const RESULT = ['stopped', 'same'];
-const rank = ({ tried, isAnswer: isIt, isPart, work, dispatch }) => [
+const rank = ({ tried, isAnswer: isIt, isPart, share, dispatch }) => [
   RESULT.indexOf(tried.verdict),
   isPart ? 0 : 1,
   isIt === false ? 0 : 1,
-  work,
+  share,
   dispatch.count,
 ];
 const isBetter = (a, b) => {

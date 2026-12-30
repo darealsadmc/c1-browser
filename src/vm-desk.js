@@ -338,10 +338,10 @@ function liftedAt(records, number) {
 }
 // How much of what the script did a place explains, from 0 to 1. Nothing, if something speaks against it.
 function worthOf({ lifted, explained }) {
-  const { work, missing, kind } = signsOf(lifted, lifted.dispatch);
+  const { share, missing, kind } = signsOf(lifted, lifted.dispatch);
   if (kind || (missing && !lifted.ended)) return 0;
   const { steps, stepsExplained } = explained.score;
-  return steps ? (work * stepsExplained) / steps : 0;
+  return steps ? (share * stepsExplained) / steps : 0;
 }
 
 // How far the program can be believed: { state, why, candidates }. `open` means that nobody ran it against the result
