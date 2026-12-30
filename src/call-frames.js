@@ -72,7 +72,7 @@ const isExpected = (e) => e instanceof IsOpen || e instanceof IsAddress || e ins
  * instruction each, not joined yet. `start`: { variable(name), slot(id, key) } says what the interpreter began with:
  * { list } with the number of an object that only the interpreter has, { value } or nothing. `isShared(name)`: other
  * runs of the interpreter use this variable as well. `helper()` gives a new variable, `nameOf(id)` the name of a
- * function.
+ * function. `work`: { done } counts the statements that it goes through, if somebody wants to know.
  *
  * Gives { bodies, takes: Map function -> its parameters, own: the lists of which only entries with a number are left,
  * begins: Map variable -> the place that it stands for when the program begins, taken: what was taken for granted }, or
@@ -84,7 +84,7 @@ export function openFrames(bodies, entry, about) {
   const open = new Set();
   const measured = new Set(); // Lists whose length is asked for
   const addresses = new Set(); // Places that hold a number with which the interpreter finds its own memory
-  const work = { done: 0 };
+  const work = about.work ?? { done: 0 };
   for (let round = 0; round < MOST_TRIES; round++) {
     try {
       const isExact = work.done < EXACT_WORK;
