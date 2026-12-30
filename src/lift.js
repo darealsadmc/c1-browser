@@ -340,6 +340,7 @@ export function findDispatch(records, { most = LOOKED, which = 1, plain, fetch, 
   };
   const shadow = new Shadow(records, {
     ...selections.eyes(),
+    isProgram: () => true, // Which one it is shows only at the end
     write: (cell) => changed.set(cell, ++time),
     head: (f, offset) => {
       hits.set(`${f.code.number}:${offset}`, ++time);
@@ -1072,7 +1073,8 @@ function cut(records, dispatch, about, most) {
     for (const [name, { node, target, v, since, isHandler, isUnnamed }] of stretch.writes) {
       if (target) run.written.add(name);
       if (isPosition(name) && isNumber(v)) continue; // A frame that is over can be emptied
-      if (target && isNumber(v) && isPosition(placeName({ op: 'cell', args: target }, names))) continue;
+      if (target && isNumber(v) && (isOfFinder(target) || isPosition(placeName({ op: 'cell', args: target }, names))))
+        continue;
       const f = intern(formula(node, next));
       const to = target ? [intern(formula(target[0], next)), intern(formula(target[1], next))] : null;
       // `since`: how many calls were made before
@@ -1505,6 +1507,14 @@ function cut(records, dispatch, about, most) {
       during: { step: steps.length, opcode: step.kind, pc: step.pc },
     });
   };
+  // Before a run begins nobody knows what its program is, so everything can be.
+  shadowEyes.isProgram = (object) => !run || isProgram(object);
+  // Where a regular expression that reads the program goes on is a position in it, and nothing that the program made.
+  const finders = new Set();
+  shadowEyes.finds = (expression, text) => {
+    if (run && isProgram(text)) finders.add(expression);
+  };
+  const isOfFinder = ([object, key]) => key.v === 'lastIndex' && finders.has(object.v?.id);
   // Whether an input was in this position in a list, here or at another time. Only the first look follows inputs. The
   // program is read at the position of the VM, whatever that was made of, and so is it before the first instruction.
   shadowEyes.isInput = (node, { v: list }) => {

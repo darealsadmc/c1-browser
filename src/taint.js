@@ -4,6 +4,7 @@
 // Nothing is guessed: a text is only split into pieces when the pieces put together give exactly the text V8 had.
 // Otherwise the whole text counts as made of everything that went into it.
 import { Buffer } from './platform.js';
+import { patternOf } from './patterns.js';
 import { outputsOf, row, ruleOf } from './bytecodes.js';
 import { parsedJson } from './exact-json.js';
 import { OTHER, Ref, Shadow, isCode, isSame, stepsOf } from './shadow.js';
@@ -1872,16 +1873,6 @@ const isSymbol = ({ v }) => typeof v === 'symbol' || v instanceof Ref;
 const MOST_CHOICES = 32; // Promises that can be the one that came out
 const isUnseen = (node) => node.op === 'made' && /^(bytes|settled)$/.test(node.name) && node.v === OTHER;
 const nameOf = (key) => (isSymbol(key) ? 'a symbol' : String(key.v));
-// A pattern in the code has its flags as bits. One that this computer does not know is not followed.
-function patternOf(source, flags = '') {
-  const letters = typeof flags === 'number' ? [...'gimyusldv'].filter((_, n) => flags & (1 << n)).join('') : flags;
-  try {
-    new RegExp(source, letters);
-    return typeof source === 'string' ? { source, flags: letters } : undefined;
-  } catch {
-    return undefined;
-  }
-}
 const isCipher = ({ fn, name, self }) =>
   fn.what === 'native' && interfaceOf(self?.v) === 'SubtleCrypto' && known.CIPHERS.has(name);
 // The names of the fields say nothing about what is in them.
