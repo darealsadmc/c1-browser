@@ -117,6 +117,9 @@ const SIMPLE = {
 const LEAVES = /^(PushContext|PopContext|Return|Jump(Constant)?|ThrowReferenceErrorIfTdzHole|SwitchOnSmiNoFeedback)$/;
 const STORES = /^(Set(Named|Keyed)Property|Define(Named|Keyed)OwnProperty(InLiteral)?|StaInArrayLiteral)$/;
 const RESIZES = /^(push|pop|shift|splice|unshift)$/; // Built-in functions that make a list longer or shorter
+const MOVES_ENTRIES = /^(push|pop|shift|splice|unshift|reverse|sort)$/;
+// Bytecodes that change something without naming an object that they write to, or make one that is written so.
+const SPECIAL = /^(DeleteProperty(Sloppy|Strict)|StaLookupSlot|StaGlobal|CreateMappedArguments|CreateWithContext)$/;
 
 // Of an instruction
 const WAITS = 1; // V8 says what comes out
@@ -294,9 +297,15 @@ export class Program {
 //   enter(frame, caller), leave(frame)  a function begins or has ended; frame.acc is then what it gave, if it returned
 //   resume(frame, before)             a generator goes on; `before` is its frame when it stopped
 //   call(target, given, hasReceiver, frame, offset)  something is called; the receiver is the first of `given`, if it
-//                                     has one. `offset` is where: frame.last is still at the piece before
-//   resized(name, list, before, given, frame)  push, pop, shift, splice or unshift is over; `before` is how long the
-//                                     list was, or undefined, and `given` how many values were given
+//                                     has one. `offset` is where: frame.last is still the piece before
+//   resized(name, list, before, given, frame, values, since)  push, pop, shift, splice, unshift, reverse or sort is
+//                                     over; `before` is how long the list was, or undefined, `given` how many values
+//                                     were given and `values` which, or null. `since`: what `calls` gave when it began
+//   calls()                           something for `since`
+//   failed(list, frame)               one of them threw an error, and nobody knows how far it came
+//   grown(list, isKnown, frame)       an entry was written, and it makes the list longer; or that is not known
+//   gave(value, frame, offset)        what a read, a call or one of SPECIAL gave, when V8 has said it
+//   special(name, frame, instruction)  one of SPECIAL is about to run
 //   touch(object, key, isWrite, frame)  a property is read or written
 //   scope(number, slot, isWrite, frame)  the same for a variable of a closure
 //   pick(values, frame)               a bytecode of `picks` is about to run with these values
@@ -304,7 +313,9 @@ export class Program {
 // an integer out of a list of integers, or a word of ours.
 const WORDS = ['undefined', 'null', 'true', 'false', 'OTHER'];
 function wordsOf(program, offset, isWatched) {
-  const does = wordsFor(program, offset, isWatched);
+  const own = wordsFor(program, offset, isWatched);
+  const isTold = isWatched && SPECIAL.test(program.code.at.get(offset)?.name);
+  const does = isTold ? `f.acc = a; S.special(P, ${offset}, f); ${own}` : own;
   return program.picks?.has(offset) ? `f.acc = a; S.pick(P, ${offset}, f); ${does}` : does;
 }
 function wordsFor(program, offset, isWatched) {
@@ -369,7 +380,8 @@ export function pieceOf(program, offset, isWatched = false) {
   const lines = ['let h = 0, x, n = 1, skipped = false;', wordsOf(program, offset, isWatched)];
   const finish = (at) => {
     if (!(flags[at] & WAITS)) return 'if (h & 4) a = S.check(a, S.value());';
-    const answered = 'a = h & 4 ? S.value() : undefined;';
+    const gave = isWatched && isTelling(program, at) ? ` S.gave(a, f, ${at});` : '';
+    const answered = `a = h & 4 ? S.value() : undefined;${gave}`;
     const learn = `S.learn(R[${program.x[at]}], a);`;
     if (program.does[at] !== GET) return answered;
     if (program.z[at] < 0) return `x = a; ${answered} if (x === 'length') ${learn}`;
@@ -396,6 +408,10 @@ export function pieceOf(program, offset, isWatched = false) {
   lines.push(stop(offsets.length - 1));
   return { offsets, text: `return (S, f, R, a) => { const B = S.bytes; ${lines.join('\n')} };` };
 }
+// Whether somebody who watches is told what this bytecode gave.
+function isTelling({ does, code }, offset) {
+  return [GET, CALL, CONTEXT].includes(does[offset]) || SPECIAL.test(code.at.get(offset)?.name);
+}
 // { run, sums }: for each number of bytecodes that ran, what they add to the two numbers of a way.
 function compiled(program, offset, isWatched) {
   const { offsets, text } = pieceOf(program, offset, isWatched);
@@ -415,6 +431,8 @@ function compiled(program, offset, isWatched) {
 
 /** Whether a function waits for what a property holds. When another one begins then, it is a getter. */
 export const isReading = ({ program, last }) => last >= 0 && program.does[last] === GET;
+/** Whether it has just written a property. When another one begins then, it is a setter, or gives the name. */
+export const isWriting = ({ program, last }) => last >= 0 && [PUT, PUT_KEPT].includes(program.does[last]);
 /** Whether it waits for what a call gives. */
 export const isCalling = ({ program, last }) => last >= 0 && program.does[last] === CALL;
 // The object whose method a function calls now, if it does.
@@ -463,7 +481,7 @@ export class StepCheck {
   constructor(records, bytes = stepsOf(records), eyes = {}, { generates = canGenerate, picks = new Map() } = {}) {
     this.eyes = eyes;
     this.#picks = picks;
-    this.#isWatched = !!(eyes.touch || eyes.scope || eyes.call);
+    this.#isWatched = !!(eyes.touch || eyes.scope || eyes.call || eyes.special || eyes.gave);
     this.#generates = generates;
     this.#codes = codesOf(records);
     this.#long = longTexts(records);
@@ -667,6 +685,10 @@ export class StepCheck {
     }
     return isText < 2 && this.p <= this.bytes.length;
   }
+  /** How long a list is, or undefined. */
+  lengthOf({ id }) {
+    return this.#lengths.get(id);
+  }
   /** Functions that run now and wait for what their last bytecode gives. */
   get waiting() {
     return this.#frames.filter(({ program, last }) => last >= 0 && program.flags[last] & WAITS);
@@ -729,7 +751,7 @@ export class StepCheck {
       const jumped = moved !== 0 && !(flags[last] & MOVES);
       const isStored = jumped && (flags[f.next] & SHORT) !== 0 && next[f.next] === offset;
       // It went on somewhere else, and no jump took it there: an error was caught.
-      if (jumped && !isStored) f.acc = v;
+      if (jumped && !isStored) this.#caught(f, v);
       else if (flags[last] & WAITS) this.#answered(f, v);
       else if (hasValue) f.acc = this.check(f.acc, v);
       if (f.resizes) this.#resized(f);
@@ -752,17 +774,32 @@ export class StepCheck {
     f.next = next[offset];
     this.#execute(f, program, offset);
   }
+  #caught(f, v) {
+    f.acc = v;
+    if (!f.resizes) return;
+    this.eyes.failed?.(f.resizes.list, f);
+    this.#lengths.delete(f.resizes.list?.id);
+    f.resizes = null;
+  }
   // V8 said what the last bytecode gave.
   #answered(f, v) {
     const { program, last } = f;
     const isLength = isReading(f) && this.#key(program, last, f) === 'length';
     f.acc = v;
+    if (this.eyes.gave && isTelling(program, last)) this.eyes.gave(v, f, last);
     if (isLength) this.learn(f.R[program.x[last]], v);
   }
   // These are not private because the functions of pieceOf() call them.
   // V8 said how long a list is. Something that was not seen can have changed it.
   learn(list, length) {
     if (list instanceof Ref && this.#lengths.has(list.id)) this.#lengths.set(list.id, length);
+  }
+  gave(v, f, offset) {
+    this.eyes.gave?.(v, f, offset);
+  }
+  special(program, offset, f) {
+    const i = program.code.at.get(offset);
+    this.eyes.special?.(i.name, f, i);
   }
   get(program, offset, f) {
     if (this.eyes.touch) this.eyes.touch(f.R[program.x[offset]], this.#key(program, offset, f), false, f);
@@ -796,6 +833,7 @@ export class StepCheck {
   #execute(f, program, offset) {
     const { R } = f;
     if (program.picks?.has(offset)) this.pick(program, offset, f);
+    if (this.eyes.special && SPECIAL.test(program.code.at.get(offset).name)) this.special(program, offset, f);
     const x = program.x[offset];
     switch (program.does[offset]) {
       case NOTHING:
@@ -872,6 +910,8 @@ export class StepCheck {
     if (!(object instanceof Ref) || object.what !== 'Array') return;
     const key = this.#key(program, offset, f);
     const length = this.#lengths.get(object.id);
+    if (typeof key !== 'number' || !(key < length))
+      this.eyes.grown?.(object, typeof key === 'number' && length !== undefined, f);
     if (typeof key === 'number' && key >= length) this.#lengths.set(object.id, key + 1);
     else if (key === 'length' && typeof f.acc === 'number') this.#lengths.set(object.id, f.acc);
   }
@@ -884,8 +924,12 @@ export class StepCheck {
     const registers = program.lists.get(offset);
     const hasReceiver = program.z[offset] === 1;
     if (this.eyes.call) this.eyes.call(target, registers.map((n) => f.R[n]), hasReceiver, f, offset); // prettier-ignore
-    if (!hasReceiver || !(target instanceof Ref) || target.what !== 'native' || !RESIZES.test(target.about)) return;
-    f.resizes = { name: target.about, list: f.R[registers[0]], given: registers.length - 1 };
+    if (!hasReceiver || !(target instanceof Ref) || target.what !== 'native') return;
+    if (!(this.eyes.resized ? MOVES_ENTRIES : RESIZES).test(target.about)) return;
+    const isSpread = program.code.at.get(offset).name.endsWith('WithSpread');
+    const values = this.eyes.resized && !isSpread ? registers.slice(1).map((n) => f.R[n]) : null;
+    const since = this.eyes.calls?.();
+    f.resizes = { name: target.about, list: f.R[registers[0]], given: registers.length - 1, values, since };
   }
   spoil(f, program, offset) {
     const [generator, does, isObject] = [program.x[offset], program.y[offset], program.z[offset]];
@@ -928,14 +972,16 @@ export class StepCheck {
 
   // V8 has said what a built-in function gave that makes a list longer or shorter.
   #resized(f) {
-    const { name, list, given } = f.resizes;
+    const { name, list, given, values, since } = f.resizes;
     f.resizes = null;
     const before = this.#lengths.get(list?.id);
-    if (list instanceof Ref) this.eyes.resized?.(name, list, before, given, f);
+    if (list instanceof Ref) this.eyes.resized?.(name, list, before, given, f, values, since);
     if (before === undefined) return;
     const after = {
       push: () => (typeof f.acc === 'number' ? f.acc : before + given),
       unshift: () => (typeof f.acc === 'number' ? f.acc : before),
+      reverse: () => before,
+      sort: () => before,
       splice: () => (f.acc instanceof Ref ? before - Number(f.acc.about) + Math.max(given - 2, 0) : before),
     }[name];
     this.#lengths.set(list.id, after ? after() : Math.max(before - 1, 0));

@@ -200,7 +200,8 @@ class Events {
       this.#add(f.stretch, object.id, key, isWrite, isNew);
     },
     scope: (number, slot, isWrite, f) => this.#add(f.stretch, number, slot, isWrite),
-    resized: (name, list, before, given, f) => !before && this.#add(f.stretch, list.id, name, null),
+    resized: (name, list, before, given, f) =>
+      !before && !/^(reverse|sort)$/.test(name) && this.#add(f.stretch, list.id, name, null),
     pick: (values, f) => (this.#picked[f.stretch] ??= values.map(nameOf).join(' ')),
   };
   isUnwritten = (object, key) => !!this.#unwritten.get(object)?.has(String(key));
