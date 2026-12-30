@@ -1,7 +1,7 @@
 // What a built-in function did to a list. The trace shows such a call and not what it wrote. That follows from what was
 // in the list and what the function was given, or nobody knows it until the list is read again.
 import { CALC, DELETES, OTHER, Ref } from './shadow.js';
-import { LOST } from './vm-states.js';
+import { LOST, MOST_GONE } from './vm-states.js';
 
 const METHODS = new Set(['copyWithin', 'fill', 'reverse', 'set', 'shift', 'sort', 'splice', 'unshift']);
 const MOST = 2_000_000; // Entries that are worked out for one VM. A program can take each number with shift()
@@ -29,6 +29,13 @@ export class ListChanges {
   saw({ v: object }, { v: key }, v) {
     if (key === 'buffer') this.#sizes.delete(object?.id);
     this.#now.get(object?.id)?.cells.set(String(key), v);
+  }
+  /** A list that got shorter, seen in the trace: what lay between the two lengths is gone. */
+  shortened({ id }, now, was) {
+    const cells = this.#now.get(id)?.cells;
+    if (!cells) return;
+    if (was - now > MOST_GONE) this.#now.set(id, { cells: new Map(), isLost: true });
+    else for (let n = now; n < was; n++) cells.set(String(n), undefined);
   }
   #at(id, key) {
     const now = this.#now.get(id);

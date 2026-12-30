@@ -914,6 +914,7 @@ function cut(records, dispatch, about, most) {
   let size = 0;
   const fixedLengths = new WeakSet(); // Reads of a length that is the same for every input, see src/list-ends.js
   const unclear = new WeakSet(); // Reads of what an instruction may have written itself, under a name nobody knows
+  const takenAway = new WeakSet(); // What a step read behind the end of a list that it had made shorter
   let isAsRead = false; // Name the places that a value was read from, not what was written there before
   let deepest = 0;
   let isTooLong = false;
@@ -983,6 +984,7 @@ function cut(records, dispatch, about, most) {
           }
         }
         if (fixedLengths.has(node) && !isAsRead) return num(v);
+        if (takenAway.has(node)) return num(undefined);
         if (unclear.has(node)) return ['given', 'written before'];
         if (node.from && !isAsRead) return of(node.from);
         // A value that was decoded from the program has no place of its own.
@@ -1074,7 +1076,12 @@ function cut(records, dispatch, about, most) {
     }
     for (const [cell, v] of stretch.aside) if (!isTold(cell)) states.write(cell, cell, run.index, v, step.n);
     for (const all of stretch.changed?.values() ?? []) for (const tell of all) tell(step.n);
-    states.isKind(step.n, step.kind);
+    for (const [id, range] of stretch.shorter ?? []) {
+      const now = shadow.lengthOf({ id }) ?? range.from;
+      // Below the end of now a place is only empty if the instruction did not fill it again.
+      const isFilled = (key) => stretch.writes.has(key) || stretch.aside.some(([cell]) => cell === key);
+      states.shorten(id, range, run.index, step.n, (key, n) => n < now && isFilled(key));
+    }
   };
   let changes = states && new ListChanges(shadow);
   const unseen = []; // What built-in functions changed while no instruction ran, for the next one
@@ -1096,6 +1103,9 @@ function cut(records, dispatch, about, most) {
     if (!stretch.changed.has(id)) stretch.changed.set(id, []);
     const all = stretch.changed.get(id);
     if (!all.length) {
+      const range = stretch.shorter?.get(id);
+      if (range) all.push((n) => states.shorten(id, range, run.index, n));
+      stretch.shorter?.delete(id);
       const put = (key) => stretch.writes.has(key) || stretch.aside.some(([cell]) => cell === key);
       for (const [key, v] of before) if (v !== LOST && !put(cellOf(key))) all.push(found(key, v));
       const mine = [...stretch.writes].flatMap(([cell, { v, target }]) => (target ? [[cell, v]] : []));
@@ -1525,6 +1535,7 @@ function cut(records, dispatch, about, most) {
   shadowEyes.load = (node, object, key) => {
     if (key.v === 'length' && stretch?.ends.isFixed(object.v, node.v, stretch.calls)) fixedLengths.add(node);
     if (stretch?.unnamed.has(object.v?.id)) unclear.add(node);
+    if (stretch?.shorter && node.v === undefined && hasGone(object.v, key.v)) takenAway.add(node);
     if (changes) saw(object, key, node.v, false);
     if (isBefore()) inputs.load(node, object);
     const isPage = object.v?.about === 'global';
@@ -1548,7 +1559,8 @@ function cut(records, dispatch, about, most) {
       node.cell &&
       !node.from &&
       isMemory(object, key) &&
-      !stretch.writes.has(node.cell)
+      !stretch.writes.has(node.cell) &&
+      !takenAway.has(node)
     )
       stretch.reads.set(node.cell, node.v);
     if (first && run) handlers.found(node);
@@ -1731,7 +1743,7 @@ function cut(records, dispatch, about, most) {
   shadowEyes.empty = (length) => {
     if (stretch && !away()) stretch.conditions.push({ node: length, outcome: false, key: 'empty' });
   };
-  shadowEyes.write = (cell, node, object, key) => {
+  shadowEyes.write = (cell, node, object, key, was) => {
     if (sinceEnd && !step) wasBusy();
     if (changes && cell) saw(object, key, node.v, true);
     copied.write(object, key, node, bytecode?.name);
@@ -1757,6 +1769,10 @@ function cut(records, dispatch, about, most) {
         outside.write(cell, `${names.of(object.v)}.${key.v}`, node, names.runsOf(object.v), runs.length);
       else if (isStandardObject(node)) outside.set(cell, node);
       else outside.delete(cell);
+    }
+    if (was) {
+      changes?.shortened(object.v, node.v, was);
+      if (stretch) shortens(object.v, node.v, was);
     }
     if (stretch && !cell && !away() && object.v instanceof Ref) return void putUnnamed(object, key, node);
     if (!stretch || !cell) return;
@@ -1795,6 +1811,16 @@ function cut(records, dispatch, about, most) {
     }
     stretch.writes.delete(cell);
     stretch.writes.set(cell, { node, target: [object, key], v: node.v, since: stretch.calls.length });
+  };
+  // Whether the instruction itself took away what was there. What it finds behind that says nothing of the time before.
+  const hasGone = ({ id }, key) => typeof key === 'number' && key >= stretch.shorter?.get(id)?.from;
+  // How short a list was in an instruction, and how long before that.
+  const shortens = ({ id }, now, was) => {
+    const told = stretch.changed?.get(id);
+    if (told) return void told.push((n) => states.shorten(id, { from: now, to: was }, run.index, n));
+    stretch.shorter ??= new Map();
+    const { from, to } = stretch.shorter.get(id) ?? { from: now, to: was };
+    stretch.shorter.set(id, { from: Math.min(from, now), to: Math.max(to, was) });
   };
   // `object[[]] = 0`: the name is what the key gives as a text, and only the browser knows it. A symbol is a name of
   // its own, so everything else in the object stays as it was.
