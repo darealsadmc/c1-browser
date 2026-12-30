@@ -1488,7 +1488,7 @@ function cut(records, dispatch, about, most) {
   shadowEyes.write = (cell, node, object, key) => {
     if (sinceEnd && !step) wasBusy();
     copied.write(object, key, node, bytecode?.name);
-    if (first && cell) unproven.write(cell, node, object, !run);
+    if (first && cell) unproven.write(cell, node, object, key, !run);
     if (first && cell) incoming.write(cell, node, object, !run);
     // A program that writes something of its input into itself is another one for another input.
     const isOwn = step && isProgram(object.v, { args: [object, key] });
@@ -1553,6 +1553,9 @@ function cut(records, dispatch, about, most) {
     inputs.enter(f, caller, passed);
     passed.forEach((node, n) => n && node && outside.set(`f${f.code.number}.a${n - 1}`, node));
   };
+  shadowEyes.surprise = (object, key, v, isNew) => first && !isNew && unproven.spoil(object.v, key.v);
+  shadowEyes.lost = () => first && unproven.forget();
+  shadowEyes.aged = (node, was) => isBefore() && inputs.aged(node, was);
   shadowEyes.counts = (node, f, i) => first && unproven.counts(node, place(f, i), variableOf(node));
   shadowEyes.put = (f, name, node) => {
     if (first) unproven.put(f, name, node);
@@ -1577,6 +1580,7 @@ function cut(records, dispatch, about, most) {
     if (stretch && !f.outside) literals.made(node, f);
     if (step && !away()) movesHandlers(node);
     if (step && !away()) rewritesByCall(node);
+    if (first) unproven.call(node, (list) => shadow.entriesOf(list));
     const was = step;
     call(node);
     if (step !== was) return picked(node, node.args[0]);

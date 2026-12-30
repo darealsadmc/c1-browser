@@ -152,6 +152,9 @@ function searchIn(records) {
     pick: (...what) => inputs.pick(...what),
     put: (...what) => inputs.put(...what),
     folded: (...what) => inputs.folded(...what),
+    aged: (...what) => inputs.aged(...what),
+    surprise: (...what) => own.surprise(...what),
+    lost: () => own.lose(),
     call: (node) => own.call(node),
     enter(frame, caller, passed) {
       inputs.enter(frame, caller, passed);
