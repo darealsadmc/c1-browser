@@ -122,6 +122,7 @@ const JOINED = Symbol('joined');
 
 // `watch` may have load, write, put, call, at, branch, enter and leave, as src/shadow.js calls them, and
 // hand(handed, node) for what goes to the outside. src/source-slice.js uses it to keep the order of what happened.
+// nameOf(node) may give a value a name of its own: then it is a source, and what it was made of is not asked for.
 export class Taint {
   handed = [];
   calls = 0;
@@ -1466,6 +1467,8 @@ export class Taint {
   #ownerOf = (v) => (v instanceof Ref && v.what === 'scope' && v.about ? 'global' : interfaceOf(v));
   // The name of what the browser told here, if this is such a place.
   #own(node) {
+    const given = this.#watch.nameOf?.(node);
+    if (given) return given;
     if (node.op === 'source') return node.name;
     if (node.op === 'cell' && !node.from && node.as !== 'char' && !this.#underOther.has(node)) {
       const [object, key] = node.args;
@@ -1486,6 +1489,7 @@ export class Taint {
     return this.#passes(target) ? null : this.#title(target);
   }
   #inputs(node) {
+    if (this.#watch.nameOf?.(node)) return [];
     const value = (list) => list.filter(Boolean).map((input) => [input, 'value']);
     if (node.op === 'cell') {
       const [object, key] = node.args;
@@ -1571,7 +1575,7 @@ export class Taint {
       this.#nested--;
       return letters.reduce(union, NONE);
     }
-    if (node.op !== 'cell' || node.from || this.#nested > NESTED) return null;
+    if (node.op !== 'cell' || node.from || this.#nested > NESTED || this.#watch.nameOf?.(node)) return null;
     const [object, key] = node.args;
     if (typeof object.v !== 'string' || !(key.v >= 0 && key.v < object.v.length)) return null;
     this.#nested++;
@@ -1640,7 +1644,7 @@ export class Taint {
   // { parts, next }: what this text was joined of or read from, `next` being the longest. Null for anything else.
   #under(node) {
     const { op, v, args } = node;
-    if (typeof v !== 'string') return null;
+    if (typeof v !== 'string' || this.#watch.nameOf?.(node)) return null;
     if (op === 'cell') {
       const by = node.from ?? this.#by.get(node);
       return by?.v === v ? { parts: [by], next: by } : null;
@@ -1661,7 +1665,7 @@ export class Taint {
       if (isMixed) this.#unsplit.set(from, v.length);
       return filled(v.length, from);
     };
-    if (depth > DEEPEST) return whole();
+    if (depth > DEEPEST || this.#watch.nameOf?.(node)) return whole();
     const made = this.#rule(node, op, args, depth);
     if (made?.text !== v) return whole();
     if (this.#wanted) this.#kids.set(node, made.kids ?? kidsIn([made]));

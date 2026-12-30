@@ -6,6 +6,7 @@ import { explain } from './explain.js';
 import { findDispatch, lift } from './lift.js';
 import { mostReadText } from './most-read.js';
 import { scriptOf } from './peel.js';
+import { sentByCaller } from './sent-by-caller.js';
 import { test } from './verdicts.js';
 import { sentBy } from './vm-sent.js';
 import { VmView } from './vm-view.js';
@@ -84,6 +85,11 @@ export class TracedVm {
   get sent() {
     this.handed ??= sentBy(this.view, this.records);
     return this.handed;
+  }
+  // What the code around it sent of what it gave, see src/sent-by-caller.js.
+  get around() {
+    this.sentAround ??= sentByCaller(this.lifted, this.records);
+    return this.sentAround;
   }
   // `run` counts from 1. With another recording of the same VM, its constants can be told from its inputs.
   code(run, other = null) {

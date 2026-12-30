@@ -724,6 +724,7 @@ function cut(records, dispatch, about, most) {
   let table = null; // The list that the last handler came from
   const tables = new Set(); // The numbers of all of them
   const rewrittenBy = new Set(); // Methods that wrote something into the program that came in, and nobody knows what
+  const strangers = new Set(); // Calls of functions that are no part of the VM, by their place in the trace
   const unfollowed = new Set(); // Methods that changed one of them while the VM ran, and nobody knows how
   let run = null;
   let step = null;
@@ -1676,6 +1677,7 @@ function cut(records, dispatch, about, most) {
     if (isSetUp()) before.enter(f, caller, passed);
     for (const flow of bothFlows) flow.enter(f, passed, !run && !isLater);
     if (first) ran.add(`${f.code.script}:${f.code.start}`);
+    if (f.outside && !caller.outside) strangers.add(f.id);
     if (!isBefore()) return;
     inputs.enter(f, caller, passed);
     outside.enter(f);
@@ -1811,6 +1813,7 @@ function cut(records, dispatch, about, most) {
     globals,
     // Whether a function is one of those that carry out the instructions.
     isHandler: (v) => handlers.wasPicked(v),
+    strangers,
     unfollowed: [...unfollowed],
     rewrittenBy: [...rewrittenBy],
     listed,
