@@ -9,7 +9,7 @@ import { interpreterOf } from './same-handlers.js';
 import { TracedVm } from './traced-vm.js';
 import { listingRows, opcodeRows } from './vm-listing.js';
 import { ROLES } from './vm-roles.js';
-import { show } from './vm-view.js';
+import { show, UNSEEN } from './vm-view.js';
 
 const USES = 500; // Rows of one answer
 const HISTORY = 1000;
@@ -175,20 +175,19 @@ export class VmDesk {
         );
     const rows = ids.map((id) => {
       const parts = new Set();
-      let [last, begin, end] = [null, null, null];
+      let [begin, end] = [null, null];
       for (const w of states.history(id)) {
         if (w.step >= from && w.step < to) parts.add(Math.floor(((w.step - from) * wide) / (to - from)));
         begin ??= w.step;
         end = w.step;
-        last = w.v;
       }
-      const held = end === null ? states.beginning(id) : last;
+      const held = states.end(id);
       return {
         ...this.#view.describe(id),
         writes: states.timesWritten(id),
         begin,
         end,
-        value: show(held),
+        value: held ? show(held.v) : UNSEEN,
         parts: [...parts],
       };
     });
