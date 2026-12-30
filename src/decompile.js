@@ -244,7 +244,9 @@ function withCalls(w, { done, names, named, rest, helper, places }) {
 // them. Values that are pushed come first, or the push could not be written as one.
 function inTurn(effects, helper, places) {
   const plain = inOrder(effects, helper, places);
-  const late = lateReads(plain, places);
+  // The effects do not know the names that the order needed.
+  const named = plain.filter((e) => !effects.some(({ to }) => same(to, e.to)));
+  const late = lateReads(plain, places).map((f) => named.reduceRight((g, e) => swap(g, e.to, e.f), f));
   if (!late.length) return plain;
   const first = [];
   const early = (f) => {

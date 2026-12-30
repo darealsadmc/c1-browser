@@ -16,6 +16,15 @@ async function read(source) {
   if (!choice.chosen?.lifted) return { reading };
   return { reading, made: decompile(choice.chosen.lifted, choice.chosen.explained) };
 }
+// A list that the program began with, as far as it read it.
+function listOf({ id }, { initial }) {
+  const list = [];
+  for (const [place, v] of initial.cells) {
+    const [holder, key] = place.split('.');
+    if (holder === String(id) && /^\d+$/.test(key)) list[key] = v;
+  }
+  return list;
+}
 // { right, wrong, stops } over inputs that the recording did not have.
 function compare(source, made) {
   const f = vm.runInThisContext(`(() => { ${source}\nreturn f; })()`);
@@ -26,7 +35,9 @@ function compare(source, made) {
   const at = made.params.findIndex((p) => p.value === SEEN);
   const found = { right: 0, wrong: 0, stops: 0 };
   for (let x = -2; x <= 17; x++) {
-    const given = made.params.map((p, n) => (n === at ? x : p.value?.what === 'Array' ? [] : p.value));
+    const given = made.params.map((p, n) =>
+      n === at ? x : p.value?.what === 'Array' ? listOf(p.value, made) : p.value,
+    );
     let is;
     try {
       is = g(...given);
@@ -50,12 +61,20 @@ for (const [name, source] of Object.entries(FORMS)) {
   });
 }
 
+// In these an input decided something before the first instruction, or decides where a function goes back to. The
+// program is only right for the way that the recording shows, and may not say that it is more.
+const DECIDED = new Set([
+  'a register begins with something of the input',
+  'the input chose what a register begins with',
+  'the program changes where it goes back to',
+]);
 for (const [name, source] of Object.entries(HOSTILE)) {
   test(`frames: ${name}`, { skip }, async () => {
     const { reading, made } = await read(source);
     if (!made) return assert.equal(reading.state, 'none');
     const { wrong } = compare(source, made);
-    assert.ok(wrong === 0 || !/^(checked|fits)$/.test(reading.state), `${JSON.stringify(reading)}\n${made.code}`);
+    const isHonest = DECIDED.has(name) && !/^(checked|fits)$/.test(reading.state);
+    assert.ok(wrong === 0 || isHonest, `${JSON.stringify(reading)}\n${made.code}`);
   });
 }
 
