@@ -195,8 +195,8 @@ const names = [
 ];
 
 const values = [
-  ['LdaTrue LdaFalse', inFunction('let a = true; if (x < 0) a = false; return [a];'), ...ONE],
-  ['LdaNull LdaUndefined', inFunction('let a = null; if (x < 0) a = undefined; return [a];'), ...ONE],
+  ['LdaTrue LdaFalse', inFunction('let a = true; if (x > 0) a = false; return [a, x];'), ...ONE],
+  ['LdaNull LdaUndefined', inFunction('let a = null; if (x > 0) a = undefined; return [a, x];'), ...ONE],
   ['LdaConstant', 'x + 1.25', ...ONE],
   ['Star13 Star14 Star15', inFunction(`${Array.from({ length: 18 }, (_, n) => `const v${n} = x * ${n + 2};`).join(' ')} return v13 + v14 - v15 + v17;`), ...ONE], // prettier-ignore
   ['ToBoolean', '!!x', ...TRUTH],

@@ -5,10 +5,8 @@ import test from 'node:test';
 import { bytecodes, functions, isHere } from '../bench/language/build.js';
 import { BYTECODES } from '../bench/language/bytecodes.js';
 import { FUNCTIONS } from '../bench/language/functions.js';
-import { answerOf, faultOf, hostOf, settled } from '../bench/language/host.js';
-import { measure } from '../bench/language/measure.js';
-import { Shadow, stepsOf } from '../src/shadow.js';
-import { traceOf } from '../src/step-traces.js';
+import { answerOf, faultOf, settled } from '../bench/language/host.js';
+import { bytecodesOf, measure } from '../bench/language/measure.js';
 
 const skip = !isHere && 'the build and its V8 test program are not here';
 const operations = (list) => list.map(([of, code, ...inputs]) => ({ of, code, inputs }));
@@ -40,11 +38,7 @@ test('each example is for something that this build has, and no function is ther
 test('the bytecodes that an example is for really run in it', { skip }, async () => {
   const missing = [];
   for (const operation of operations(BYTECODES)) {
-    const ran = new Set();
-    for (const which of [0, 2]) {
-      const [records] = await traceOf(hostOf([operation], which).script);
-      new Shadow(records, { at: (step, frame, { name }) => ran.add(name) }).run(stepsOf(records));
-    }
+    const ran = await bytecodesOf(operation);
     for (const name of namesIn(operation.of)) if (!ran.has(name)) missing.push(`${name} in ${operation.code}`);
   }
   assert.deepEqual(missing, []);
