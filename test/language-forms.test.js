@@ -9,6 +9,12 @@ const skip = !isHere && 'the build and its V8 test program are not here';
 const LISTS = [[[5, 3, 9], 'l'], [[2, 8, 4], 'm'], [[6, 1], 'n'], [[4, 0, 3, 2], 'o']]; // prettier-ignore
 const OBJECTS = [[{ a: 1, b: 2 }, 'a'], [{ a: 3, b: 4 }, 'b'], [{ a: 5, b: 6 }, 'b'], [{ k: 7, b: 8 }, 'a']]; // prettier-ignore
 const TEXTS = [['a1b22', 'l'], ['c3d', 'm'], ['77', 'n'], ['A5-6', 'o']]; // prettier-ignore
+const NAMES = [
+  ['a', 'l'],
+  ['b', 'm'],
+  ['c', 'n'],
+  ['d', 'o'],
+];
 const SAME_SIZE = [[{ a: 1, b: 2 }, 'l'], [{ c: 3, d: 4 }, 'm'], [{ e: 5 }, 'n'], [{ f: 6, g: 7 }, 'o']]; // prettier-ignore
 
 /** Each of `forms` is [code, input that is recorded, that of the second recording, others…]. */
@@ -81,6 +87,12 @@ exact('a built-in function in a variable', [
     ['9', 'n'],
     [8, 'o'],
   ],
+]);
+// #468: `{}.f(x);` is a block and no call.
+exact('a method of a new object whose answer nobody uses', [
+  ['(() => { const o = {}; o.__defineGetter__(x, Math.random); return [y, x]; })()', ...NAMES],
+  ['(() => { const o = { ...x }; o.__defineSetter__(y, Math.abs); return y + 1; })()', ...OBJECTS],
+  ['(() => { ({}).__defineGetter__(x, Math.random); return y + x; })()', ...NAMES],
 ]);
 exact('a template with a tag', [
   ['((parts, one) => parts[0] + one + parts.raw[1])`<${y}\\n`', ...LISTS],

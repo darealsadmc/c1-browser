@@ -458,13 +458,15 @@ export function printer(names) {
     },
   };
   const show = (f, outer) => text(written(f), own, outer);
+  // A statement that begins with `{` would be a block, and `function` would declare one.
+  const alone = (code) => (/^(\{|function\b|class\b)/.test(code) ? `(${code})` : code);
   const statement = (s) => {
     if (s.push) return `${show(s.push, 20)}.push(${show(s.f)});`;
     if (s.fn !== undefined) return `${nameOf(s.fn)}();`;
-    if (s.to[0] === 'unused' && !s.flag) return `${show(s.f)};`;
+    if (s.to[0] === 'unused' && !s.flag) return `${alone(show(s.f))};`;
     if (s.flag) {
       const does = s.to[0] === 'unused' ? show(s.f) : `${show(s.to)} = ${show(s.f)}`;
-      return `try { ${does}; ${show(s.flag)} = false; } catch { ${show(s.flag)} = true; }`;
+      return `try { ${alone(does)}; ${show(s.flag)} = false; } catch { ${show(s.flag)} = true; }`;
     }
     const [op, a, b] = written(s.f);
     const short = /^(\+|-|\*|\/|%|\||\^|&|<<|>>>?)$/.test(op) && same(a, s.to);
@@ -472,7 +474,7 @@ export function printer(names) {
       return op === '+' && isNum(b) && b[1] < 0 && !b[2] && isWhole(a)
         ? `${show(s.to)} -= ${-b[1]};`
         : `${show(s.to)} ${op}= ${show(b)};`;
-    return `${show(s.to)} = ${show(s.f)};`;
+    return `${alone(`${show(s.to)} = ${show(s.f)}`)};`;
   };
   return { show, statement };
 }
