@@ -370,6 +370,16 @@ function ownLists(instructions) {
   return new Set([...own].filter(([, only]) => only).map(([key]) => key));
 }
 
+// A question about a formula that is answered once.
+function remember(ask) {
+  const known = new Map();
+  return (f) => {
+    const key = str(f);
+    if (!known.has(key)) known.set(key, ask(f));
+    return known.get(key);
+  };
+}
+
 // Whether a list can only be reached by its own name. `current = lists[x]` may find each list that was once put into
 // another one, so writing to `current` can change it.
 function othersOf(instructions, tables) {
@@ -574,6 +584,13 @@ function functionOf({ lifted, explained, guests, naming }, guest) {
   const nodes = [...found.values()];
   const isShared = (list) =>
     starts.some((s) => guests.isShared(evaluate(list, s.initial.at({ program: s.run.memory })), s.run));
+  // Other views of the same bytes: what is written to one of them is read through another.
+  const besides = remember((list) => {
+    const here = starts.map((s) => evaluate(list, s.initial.at({ program: s.run.memory })));
+    const others = here.flatMap((v) => (v instanceof Ref && lifted.views?.others(v)) || []);
+    return { ids: here.map((v) => v?.id), others: new Set(others.map(({ id }) => id)) };
+  });
+  const showsSame = (a, b) => besides(a).others.size > 0 && besides(b).ids.some((id) => besides(a).others.has(id));
   // A stack can only be written as variables if its height is the same each time an instruction runs.
   const isSame = (values) => values.size === 1 && !values.has(UNKNOWN);
   const fixed = pointers.filter(
@@ -629,9 +646,9 @@ function functionOf({ lifted, explained, guests, naming }, guest) {
   const isOther = othersOf(written, tables);
   for (const key of own) {
     const list = JSON.parse(key);
-    if (isShared(list) || !isOther(list) || scopes?.isOut(list)) own.delete(key);
+    if (isShared(list) || !isOther(list) || scopes?.isOut(list) || besides(list).others.size) own.delete(key);
   }
-  const places = new Places(own, guests.shared);
+  const places = new Places(own, guests.shared, showsSame);
   places.see(written.flatMap((b) => b.ways.flatMap((w) => w.effects)));
   const instructions = written.map((b) => withoutNameless(b, places));
   let helpers = 0;

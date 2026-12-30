@@ -34,6 +34,7 @@ import { ScopeCopies } from './scope-copies.js';
 import { giveOneName, nameOutputs } from './one-name.js';
 import { joinCopies, workOf } from './same-code.js';
 import { isCode, isFixed, isText, mayBeText, OTHER, Ref, Shadow, stepsOf, unnamedPlace } from './shadow.js';
+import { ViewsOfBytes } from './link-bytes.js';
 import { ListChanges } from './list-changes.js';
 import { isFromEnd, ListEnds } from './list-ends.js';
 import { isStandard, LANGUAGE } from './standard.js';
@@ -1781,6 +1782,10 @@ function cut(records, dispatch, about, most) {
   };
   // Before a run begins nobody knows what its program is, so everything can be.
   shadowEyes.isProgram = (object) => !run || isProgram(object);
+  const views = new ViewsOfBytes();
+  shadowEyes.view = (v, buffer, start, about) => views.made(v, buffer, start, about);
+  shadowEyes.bufferOf = (view, buffer) => views.behind(view, buffer);
+  shadowEyes.part = (from, first, v) => views.part(from, first, v);
   // Where a regular expression that reads the program goes on is a position in it, and nothing that the program made.
   const finders = new Set();
   shadowEyes.finds = (expression, text) => {
@@ -1902,6 +1907,9 @@ function cut(records, dispatch, about, most) {
     // A program that writes something of its input into itself is another one for another input.
     const isOwn = step && !isNote(object) && isProgram(object.v, { args: [object, key] });
     if (isOwn && !away()) asksIfGiven([key, node]);
+    // The bytes of a program can be written through another view of them. Which of them that are is not worked out.
+    const isBeside = step && !isOwn && object.v instanceof Ref && views.others(object.v).some((v) => isProgram(v));
+    if (isBeside && !away() && asksIfGiven([key, node]) && !first) rewrittenBy.add(`a write to its ${object.v.about}`);
     if (first && isOwn) rewritten.put(object.v.id, key.v);
     if (cell && isScope(object.v)) workedOut.set(cell, isWorkedOut(node));
     if (literals.isTable(object)) return; // What it holds stands in the formula that reads it
@@ -2239,6 +2247,7 @@ function cut(records, dispatch, about, most) {
     strangers,
     unfollowed: [...unfollowed],
     rewrittenBy: [...rewrittenBy],
+    views,
     listed,
     began,
     literalOf: (id) => copied.siteOf(id),

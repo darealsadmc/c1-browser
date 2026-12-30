@@ -1012,6 +1012,7 @@ export class Shadow {
     const variable = this.#aliases.get(object.v?.id)?.get(key.v);
     if (variable && isSame(this.heldAt(variable[0].v.id, variable[1].v)?.v, v)) return this.#load(...variable, v);
     this.#eyes.touch?.(object, key);
+    if (key.v === 'buffer' && v instanceof Ref && object.v instanceof Ref) this.#eyes.bufferOf?.(object.v, v);
     const match = this.#matches.get(object.v?.id);
     const piece = match && !this.#isOld(match) && match.pieces.get(key.v);
     if (piece && isSame(piece.v, v)) return piece;
@@ -1611,6 +1612,7 @@ export class Shadow {
       if (made.built && isSame(made.built.v, v)) return made.built;
       if (!native) return this.#madeOf(v, `new ${callee.v instanceof Ref ? callee.v.about : ''}`);
       if (v instanceof Ref && COLLECTIONS.has(callee.v.about)) v.collection = callee.v.about;
+      if (args[0]?.v instanceof Ref && !isSpread) this.#eyes.view?.(v, args[0].v, args[1]?.v, callee.v.about);
       if (callee.v.about === 'RegExp' && !isSpread) this.#learn(v, patternOf(args[0]?.v, args[1]?.v));
       this.#workedOut(v, args, newest);
       return this.#made(f, { name: 'new', callee, args: isSpread ? spreadLast(args) : args }, v);
@@ -2114,6 +2116,7 @@ export class Shadow {
         const at = this.#fromEnd(f, receiver, args[0], this.#lengths.get(list));
         if (at) return this.#load(receiver, at, v);
       }
+      if (native && name === 'subarray' && v instanceof Ref) this.#eyes.part?.(receiver.v, args[0]?.v, v);
       if (native && !lookedUp && name === 'imul') return { op: 'imul', args, v };
       if (native && !lookedUp && BYTES[name]) {
         const read = this.#ofBytes(BYTES[name], receiver, args, v);

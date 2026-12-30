@@ -61,9 +61,11 @@ const wholeOf = (g) => (takesLists(g) ? parts(g).filter(isPlace) : []);
 // what the program does with objects never touches those.
 export class Places {
   // `shared`: variables of the interpreter that other runs of it use as well.
-  constructor(own = new Set(), shared = new Set()) {
+  // `showsSame(a, b)`: whether two lists are views of the same bytes.
+  constructor(own = new Set(), shared = new Set(), showsSame = () => false) {
     this.own = own;
     this.shared = shared;
+    this.showsSame = showsSame;
     this.moving = new Set();
   }
   /** Notes which variables get a list that can have another name: any value but a new list. */
@@ -84,6 +86,7 @@ export class Places {
     if (a[0] !== b[0]) return false;
     if (a[0] === 'var') return a[1] === b[1];
     if (a[0] !== 'cell') return false;
+    if (this.showsSame(a[1], b[1])) return true;
     if (a[2][0] === 'num' && b[2][0] === 'num' && a[2][1] !== b[2][1]) return false;
     if (!this.isOneList(a[1], b[1])) return false;
     // An index is not the word "length", and a calculated name can be anything.
@@ -100,6 +103,7 @@ export class Places {
   }
   // Whether `g` is a call that looks into the list that is written to. next() looks into one that it does not name.
   isInside(to, g) {
+    if (to[0] === 'cell' && wholeOf(g).some((list) => this.showsSame(to[1], list))) return true;
     if (to[0] === 'cell' && g[0] === 'call' && g[1] === 'next') return !this.isOwn(to);
     return to[0] === 'cell' && wholeOf(g).some((list) => this.isOneList(to[1], list));
   }
