@@ -438,6 +438,7 @@ export class Shadow {
   // are the ones above the function on top that were ended here already, and that V8 still counts.
   #ghosts = 0;
   #serial = 0;
+  #deleted = -1; // The step in which something was taken out of an object last
   #privates = new Map(); // The key of a private field, or the place of a variable that holds it -> its name here
   #fields = new Map(); // Name of a private field -> the places in the code that make one
   #byName; // Finds variables that V8 looks up by their name, null where nothing writes one that way
@@ -933,6 +934,7 @@ export class Shadow {
   #finish(f, hasValue, v, offset) {
     const { pending } = f;
     f.pending = null;
+    if (f.over) this.#namesAreOver(f, offset);
     if (f.last && this.#isCaught(f, offset)) {
       if (f.failed && !f.entered) f.failed();
       f.call = null;
@@ -1157,7 +1159,9 @@ export class Shadow {
     }
     if (does.isJumpIf) {
       const asked = does.asks?.(acc);
-      if (asked) this.#eyes.branch?.(asked, !falsy(asked.v), f, i);
+      // `{} == null` has one answer, whatever the input is.
+      const isKnown = this.#isForCode && acc.op === 'call' && acc.name === 'fresh' && acc.v instanceof Ref;
+      if (asked && !isKnown) this.#eyes.branch?.(asked, !falsy(asked.v), f, i);
       return;
     }
     if (does.loadsContext && context) {
@@ -1365,6 +1369,7 @@ export class Shadow {
       case 'DefineNamedOwnProperty':
       case 'DefineNamedOwnPropertyInLiteral':
         f.set = { by: i, object: this.#get(f, o[0]), node: acc };
+        if (pool(1).v === 'length') this.#deleted = this.steps;
         this.#store(this.#get(f, o[0]), pool(1), acc);
         if (name.endsWith('InLiteral')) this.#literals.get(this.#get(f, o[0]).v?.id)?.(pool(1).v);
         f.acc = constant(OTHER);
@@ -1385,6 +1390,7 @@ export class Shadow {
             serial: ++this.#serial,
           };
           if (cell) this.#cells.delete(cell);
+          this.#deleted = this.steps;
           this.#aliases.get(args[0].v?.id)?.delete(this.#keyOf(acc).v);
           this.#eyes.call?.(node, f);
           return node;
@@ -1397,6 +1403,7 @@ export class Shadow {
         const [object, key] = [this.#get(f, o[0]), this.#keyOf(this.#get(f, o[1]))];
         // Behind `...from` an entry of a list has no number of its own: it comes behind all that is there.
         const isBehind = name === 'StaInArrayLiteral' && key.op !== 'const' && key.v === this.lengthOf(object.v);
+        if (key.v === 'length') this.#deleted = this.steps;
         f.set = { by: i, object, node: acc };
         if (isBehind && this.#isForCode) this.#push(object, [acc], key.v + 1);
         else this.#store(object, key, acc);
@@ -1441,6 +1448,7 @@ export class Shadow {
       this.#construct(f, this.#get(f, o[0]), args, name === 'ConstructWithSpread');
       return;
     }
+    if (this.#isForCode && this.#goesOverNames(f, i, acc)) return;
     if (name === 'CreateRegExpLiteral' && this.#eyes.isProgram) {
       const pattern = patternOf(f.code.constants[o[0]], o[2]);
       wait((v) => {
@@ -1695,6 +1703,42 @@ export class Shadow {
       return this.#made(f, { name: 'fresh', kind, args }, v);
     };
     return true;
+  }
+  // `for (const k in x)`. V8 keeps the names in registers of its own, and the trace has them one by one. Here they are
+  // a list that is made at the beginning, and the loop goes on until an entry of it is undefined.
+  #goesOverNames(f, i, acc) {
+    const { name, operands: o } = i;
+    const after = f.code[LIST][i.next];
+    // A text has names as well, the numbers of its characters.
+    if (name === 'ToObject' && after?.name === 'ForInEnumerate') this.#put(f, o[0], acc);
+    else if (name === 'ForInEnumerate') {
+      const of = this.#get(f, o[0]);
+      f.names = this.#made(
+        f,
+        { name: 'fresh', kind: 'names', args: [of] },
+        new Ref(BOXES + ++this.#serial, 'Array', ''),
+      );
+      f.names.since = this.steps;
+    } else if (name === 'ForInPrepare') for (const register of outputsOf(i)) this.#put(f, register, f.names);
+    else if (/^JumpIfForInDone/.test(name)) f.over = { at: this.#get(f, o[1]), names: this.#get(f, o[2]), i };
+    else if (name === 'ForInNext') {
+      const [names, at] = [this.#get(f, o[2]), this.#get(f, o[1])];
+      const { since } = f.names;
+      f.pending = (v) => {
+        // V8 leaves out what is gone by now, and which name that was is not in the trace.
+        if (!isText(v) || !names.v || this.#deleted > since) return this.#given(v, name);
+        return this.#load(names, at, v);
+      };
+    } else return false;
+    return true;
+  }
+  // Behind the last name. In the other rounds `if (k === undefined)` asks the same: V8 has it behind each ForInNext.
+  #namesAreOver(f, offset) {
+    const { at, names, i } = f.over;
+    f.over = null;
+    if (offset === i.next) return;
+    const next = f.code[LIST][i.next];
+    this.#eyes.branch?.(is('===', this.#load(names, at, undefined), undefined), true, f, f.code[LIST][next.next]);
   }
   // `{ a: 1, ...from }`, and `const { a, ...rest } = from`.
   #copies(f, name, args) {
@@ -2033,6 +2077,7 @@ export class Shadow {
         pure,
         serial: ++this.#serial,
       };
+      if (native && (lookedUp || !(pure || TAKES_NOTHING.test(name)))) this.#deleted = this.steps;
       const was = this.lengthOf(receiver.v);
       if (native && !/^(push|pop)$/.test(name)) this.#eyes.takes?.([receiver, ...args]);
       if (native) this.#resized(name, receiver, args, v, isSpread);
@@ -2360,6 +2405,8 @@ const spread = (list) => ({ op: 'spread', args: [list], v: OTHER });
 const spreadLast = (args) => [...args.slice(0, -1), spread(args.at(-1))];
 const GLOBAL = constant(new Ref('global', 'scope', 'global'));
 const LENGTH = constant('length');
+// Functions that change an object and leave each name in it that was there.
+const TAKES_NOTHING = /^(push|set|add|assign|fill)$/;
 const CAUGHT = 2; // The place of `e` in the scope of `catch (e)`
 const BOXES = 3e9; // Numbers of the objects that only the code has, behind those of all others
 // a + 2 - 1 is a + 1: the top of a stack has to look the same however it was reached.

@@ -145,6 +145,7 @@ export function evaluate(f, at) {
     case 'rest':
     case 'regexp':
     case 'iterator':
+    case 'names':
     case 'spread':
     case 'global':
     case 'guest':
@@ -288,6 +289,8 @@ export function text(f, names = {}, outer = 0) {
       return `({ ...${t(f[1])} })`;
     case 'rest':
       return restText(f.slice(1).map((a) => t(a)));
+    case 'names':
+      return `((o) => { const names = []; for (const k in o) names.push(k); return names; })(${t(f[1])})`;
     case 'regexp':
       return `/${f[1][1]}/${f[2][1]}`;
     case 'iterator':

@@ -11,6 +11,7 @@
 // ['here', n], ['at', n] the same as pc and op, but counted from where a loop inside the handler is now
 // ['list', ...] a new one of these  ['copy', object]  ['rest', object, ...names]  ['regexp', source, flags]
 // ['iterator', object] what goes through it, such as `for (const one of object)` asks for
+// ['names', object] those that `for (const name in object)` goes over, as a list
 // ['spread', list] what is in one, there or as the last argument of a call
 // ['threw'] whether an error was caught, or [operator, ...].
 import { BeforeRun } from './before-run.js';
