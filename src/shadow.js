@@ -20,6 +20,7 @@ import { Buffer } from './platform.js';
 import { literalReader } from './literal-contents.js';
 import { patternOf } from './patterns.js';
 import { numberLike } from './same-code.js';
+import { COPY, copyOf, scopeKey } from './scope-copies.js';
 
 export class Ref {
   constructor(id, what, about) {
@@ -349,7 +350,7 @@ export const isCode = (v) => v instanceof Ref && /^(function|native|bound)$/.tes
 //   asked(node)                              `key in object`
 //   call(node, frame                         a function whose code is not in the recording, or one that counts as
 //   outside
-//   outside(call)                            asked when a function of the script begins: is it something the VM
+//   outside(call, code, site)                asked when a function of the script begins: is it something the VM
 //   calls, and no part of it?
 //   caught(frame)                            an error arrived in this function
 //   head(frame, offset)                      the beginning of a round of a loop
@@ -363,6 +364,8 @@ const numbered = (list = [], isKept = false) => ({
     if (!isKept || list[id] === undefined) list[id] = v;
   },
 });
+// Where in the code a function is right now.
+const siteOf = ({ code, last }) => `${code.number}:${last?.offset}`;
 const isFunctionOf = (node, { script, start }) => {
   const v = node?.itself ?? node?.v;
   return v instanceof Ref && v.what === 'function' && v.about === `${script}:${start}`;
@@ -708,7 +711,7 @@ export class Shadow {
     const caller = this.#frames.at(-1);
     const frame = {
       code,
-      outside: !!caller?.outside || !!(caller?.call && this.#eyes.outside?.(caller.call, code)),
+      outside: !!caller?.outside || !!(caller?.call && this.#eyes.outside?.(caller.call, code, siteOf(caller))),
       regs: new Map(),
       acc: constant(undefined),
       next: 0,
@@ -720,6 +723,9 @@ export class Shadow {
       newest: this.#newest,
       since: caller?.since ?? 0,
       ghosts: this.#ghosts,
+      from: this.#calleeOf(caller, code),
+      foundAt: this.#epoch,
+      inner: 0, // How many scopes of its own are around what runs now
     };
     this.#ghosts = 0;
     if (caller) caller.entered = true;
@@ -788,11 +794,14 @@ export class Shadow {
     return [];
   }
   // The function itself, which its own code reads when it calls itself by its name. Undefined if nobody saw which one.
-  #calledBy({ call } = {}, code) {
+  #calledBy(caller, code) {
+    const callee = this.#calleeOf(caller, code);
+    return callee?.itself ?? callee?.v;
+  }
+  #calleeOf({ call } = {}, code) {
     const passes = call && /^(call|apply)$/.test(call.name);
     const callees = passes ? [call.callee, call.receiver, call.args[0]] : [call?.callee];
-    const callee = callees.find((node) => isFunctionOf(node, code));
-    return callee?.itself ?? callee?.v;
+    return callees.find((node) => isFunctionOf(node, code));
   }
   // Another function begins. One that has run its last bytecode did not call it.
   #endFinished() {
@@ -1072,7 +1081,7 @@ export class Shadow {
       return;
     }
     if (does.loadsContext && context) {
-      const [object, key] = [constant(this.#context(context)), constant(does.isCurrent ? o[0] : o[1])];
+      const [object, key] = [this.#scope(f, i, context), constant(does.isCurrent ? o[0] : o[1])];
       f.pending = (v) => {
         const late = this.#byName?.look(context, key.v, v);
         if (late) this.#store(object, key, late);
@@ -1082,7 +1091,7 @@ export class Shadow {
     }
     if (does.storesContext && context) {
       this.#byName?.wrote(context, does.isCurrent ? o[0] : o[1], acc.v);
-      const [object, key] = [constant(this.#context(context)), constant(does.isCurrent ? o[0] : o[1])];
+      const [object, key] = [this.#scope(f, i, context), constant(does.isCurrent ? o[0] : o[1])];
       this.#store(object, key, acc);
       if (this.#privates.has(acc)) this.#privates.set(this.#place(object, key), this.#privates.get(acc));
       return;
@@ -1174,8 +1183,13 @@ export class Shadow {
         return;
       case 'PushContext':
         f.regs.delete(o[0]); // It holds the scope from before now
+        (f.scopes ??= new Map()).set(o[0], f.inner);
+        f.own?.delete(f.inner);
+        f.inner++;
         return;
       case 'PopContext':
+        f.inner = f.scopes?.get(o[0]) ?? 0;
+        return;
       case 'Return':
       case 'Jump':
       case 'JumpConstant':
@@ -1338,7 +1352,7 @@ export class Shadow {
     if (name === 'CreateClosure' && this.#eyes.isNew) {
       wait((v) =>
         v instanceof Ref && this.#eyes.isNew(v)
-          ? this.#made(f, { name: 'fresh', kind: 'function', args: [] }, v)
+          ? this.#withScopes(f, this.#made(f, { name: 'fresh', kind: 'function', args: [] }, v))
           : constant(v),
       );
       return;
@@ -1538,8 +1552,62 @@ export class Shadow {
   #literalsOf;
   #suspended = new Map(); // Code -> generator -> its registers
   #context(id) {
-    if (!this.#contexts.has(id)) this.#contexts.set(id, new Ref(`c${id}`, 'scope', ''));
+    if (!this.#contexts.has(id)) {
+      const isCopy = this.#eyes.isCopy?.(`c${id}`);
+      this.#contexts.set(id, isCopy ? copyOf(id) : new Ref(`c${id}`, 'scope', ''));
+    }
     return this.#contexts.get(id);
+  }
+  // The scope that a bytecode names. One that there are copies of is found through the function that runs, see
+  // src/scope-copies.js, as long as nobody forgot how that one was found.
+  #scope(f, { operands: o, [DOES]: does }, id) {
+    const scope = this.#context(id);
+    if (!(this.#eyes.usesScope || scope.what === COPY)) return constant(scope);
+    // Counted from the scope that is the current one, or from one that PushContext put into a register.
+    const isCurrent = does.isCurrent || o[0] === '<context>';
+    const level = (does.isCurrent ? 0 : o[2]) - (isCurrent ? f.inner : (f.scopes?.get(o[0]) ?? NaN));
+    if (level < 0 && scope.what === COPY) return this.#ownScope(f, -level - 1, scope);
+    if (!(level >= 0) || !f.from || f.foundAt !== this.#epoch) return constant(scope);
+    this.#eyes.usesScope?.(f, level, scope);
+    if (scope.what !== COPY) return constant(scope);
+    const [key, { id: holder }] = [scopeKey(level), f.from.v];
+    f.levels ??= new Map();
+    if (!f.levels.has(level))
+      f.levels.set(level, {
+        op: 'cell',
+        args: [f.from, constant(key)],
+        v: scope,
+        cell: `${holder}.${key}`,
+        serial: ++this.#serial,
+      });
+    return f.levels.get(level);
+  }
+  // One that the function which runs has made itself, `at` scopes inside of the one it was made in. It is a new object,
+  // which the trace has a number for once something is written into it.
+  #ownScope(f, at, scope) {
+    if (!this.#eyes.isNew?.(scope)) return constant(scope);
+    const own = this.#ownAt(f, at);
+    if (own.node && own.node.v !== scope) return constant(scope);
+    if (!own.node) {
+      own.node = this.#made(f, { name: 'fresh', kind: 'object', args: [] }, scope);
+      for (const [closure, level] of own.closures) this.#store(closure, constant(scopeKey(level)), own.node);
+    }
+    return own.node;
+  }
+  #ownAt(f, at) {
+    f.own ??= new Map();
+    if (!f.own.has(at)) f.own.set(at, { node: null, closures: [] });
+    return f.own.get(at);
+  }
+  // A new function takes the scopes with it that it was made in.
+  #withScopes(f, closure) {
+    for (let level = 0; level < f.inner; level++) {
+      const own = this.#ownAt(f, f.inner - 1 - level);
+      if (own.node) this.#store(closure, constant(scopeKey(level)), own.node);
+      else own.closures.push([closure, level]);
+    }
+    for (const [level, node] of f.levels ?? []) this.#store(closure, constant(scopeKey(level + f.inner)), node);
+    return closure;
   }
   // A property. The length of an array follows from what was put into it.
   #read(f, object, key, v) {
