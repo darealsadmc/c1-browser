@@ -1482,7 +1482,9 @@ export class Shadow {
       this.precise &&
       Number.isInteger(args[0]?.v) &&
       (name === 'at' || (/^(slice|substr)$/.test(name) && args[0].v < 0));
-    const at = (isFromEnd && this.#fromEnd(f, text, args[0], text.v.length)) || (args[0] ?? constant(0));
+    const place = isFromEnd ? this.#fromEnd(f, text, args[0], text.v.length) : null;
+    if (name === 'at' && !place) return null;
+    const at = place ?? args[0] ?? constant(0);
     if (name === 'charCodeAt')
       return (this.precise && at.v === 0 && !Number.isNaN(v) && numberOf(text)) || this.#char(text, at, v);
     if (!this.precise || !Number.isInteger(at.v) || at.v < 0) return null;
@@ -1502,6 +1504,9 @@ export class Shadow {
   // `at(-1)` and `slice(-2, …)` count from the end. Null if nobody knows where that is, or if it lies before the first.
   #fromEnd(f, holder, at, length) {
     if (at.v < 0 && !(length + at.v >= 0)) return null;
+    // The call is right for every input, but only what was seen of a list can be given by it.
+    const isSeen = () => isText(holder.v) || [...Array(length).keys()].every((n) => this.peek(holder.v.id, n));
+    if (at.op !== 'const' && this.#eyes.isInput?.(at) && isSeen()) return null;
     this.#asks(f, '===', at, this.#two('|', at, constant(0))); // Of 1.5 and of undefined it takes the whole part
     this.#asks(f, '<', at, constant(0));
     if (at.v >= 0) return at;

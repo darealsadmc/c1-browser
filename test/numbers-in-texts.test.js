@@ -83,6 +83,7 @@ const byInput = (x, table, take) => `(function (x) {
   return R[0];
 })(${x})`;
 const TABLES = {
+  'a list that a handler fills': ['[]', '(K.length || K.push(11, 22, 33, 44, 55, 66), K.at(S.pop()))'],
   'a list': ['[11, 22, 33, 44, 55, 66]', 'K.at(S.pop())'],
   'a text': ["'abcdef'", 'K.at(S.pop()).charCodeAt(0)'],
 };

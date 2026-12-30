@@ -541,6 +541,7 @@ function liftWith(
       far,
       literals: new CodeLiterals(),
       ran: new Set(), // Functions that were called, by the place of their code
+      withInput: new Set(),
     };
     return { looking, seen: cut(records, dispatch, { ...looking, part, parts }, most) };
   };
@@ -550,7 +551,7 @@ function liftWith(
     dispatch = wider;
     ({ looking, seen } = look());
   }
-  const { names, handlers, chosen, literals, ran } = looking;
+  const { names, handlers, chosen, literals, ran, withInput } = looking;
   const { runs, position: found, unproven, incoming, rewritten, eachStep, flows } = seen;
   names.settle();
   // A dispatcher that was found by what it does has its position in a place that is known.
@@ -608,6 +609,7 @@ function liftWith(
       names,
       texts,
       rewriting: incoming.sites,
+      withInput,
       rewritten,
       eachStep,
       counters,
@@ -692,6 +694,7 @@ function cut(records, dispatch, about, most) {
     ran,
     texts = new Set(),
     rewriting = new Set(),
+    withInput = new Set(), // Places in the code where `at` got a position that an input is in
     rewritten = new Rewritten(),
     eachStep = new EachStep(),
   } = about;
@@ -1431,6 +1434,12 @@ function cut(records, dispatch, about, most) {
       by: { code: f.code.number, name: f.code.name, script: f.code.script, offset: i.offset },
       during: { step: steps.length, opcode: step.kind, pc: step.pc },
     });
+  };
+  // Whether an input was in this value, here or at another time. Only the first look follows inputs.
+  shadowEyes.isInput = (node) => {
+    const site = place(running, bytecode);
+    if (first && incoming.has(node)) withInput.add(site);
+    return withInput.has(site);
   };
   // Code that was made out of an input is known for the recorded one only.
   shadowEyes.makesCode = (texts) => {
