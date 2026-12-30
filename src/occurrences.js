@@ -1,4 +1,5 @@
 // Every place of a recording that holds a text: code, readings, requests, messages, cookies and WASM calls.
+import { lettersIn } from './byte-text.js';
 import { Buffer } from './platform.js';
 import { insideCode } from './code-inside.js';
 import { spelledOut } from './letters.js';
@@ -63,10 +64,20 @@ function innermost(hits) {
     (h) => !hits.some((other) => other !== h && (other.field ?? '').startsWith(h.field ?? '') && h.opened),
   );
 }
+// In base64 that does not open by itself, because too much can look like such a text when nobody looks for one.
+function inLetters(wanted, text) {
+  for (const letters of lettersIn(text)) {
+    const hit = wanted.inValue(letters);
+    if (hit) return hit;
+  }
+  return undefined;
+}
 function inFields(wanted, where, fields) {
   const hits = fields.flatMap(({ at, text, opened }) => {
     const hit = wanted.inValue(text);
-    return hit ? [{ where, ...(at && { field: at }), opened, ...hit }] : [];
+    if (hit) return [{ where, ...(at && { field: at }), opened, ...hit }];
+    const inside = opened ? undefined : inLetters(wanted, text);
+    return inside ? [{ where, field: `${at} (base64)`.trim(), ...inside }] : [];
   });
   return innermost(hits).map(({ opened, ...h }) => h);
 }

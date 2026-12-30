@@ -1,6 +1,6 @@
 // What stands in the text of a script in another way than it is meant: letters written as \x41, \/ or \", percent
 // signs, base64, hex and lists of bytes between other code. The ways into a packing are those of src/unwrap.js.
-import { plainBase64 } from './byte-text.js';
+import { lettersIn, plainBase64 } from './byte-text.js';
 import { rewritten } from './letters.js';
 import { leavesLater } from './unwrap.js';
 
@@ -76,7 +76,10 @@ export async function* insideCode(source) {
   }
   for (const { 0: run, index } of [...text.matchAll(RUN), ...text.matchAll(LIST)]) {
     const isList = run.includes(',');
-    if (!isList && !mayOpen(run)) continue;
+    if (!isList && !mayOpen(run)) {
+      for (const letters of lettersIn(run)) yield { how: 'inside base64', text: letters, offsetOf: () => back(index) };
+      continue;
+    }
     const leaves = await leavesLater(isList ? run.split(',').map(Number) : run);
     for (const { text: inner, opened, at, numbers } of leaves) {
       const [, packing] = /\(([^()]+)\)/.exec(at) ?? [];
