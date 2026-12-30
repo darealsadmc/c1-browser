@@ -26,6 +26,7 @@ import { changerOf, movedBy } from './moved-handlers.js';
 import { KeptFormulas, KeptNode, stepsOfPosition } from './kept-formulas.js';
 import { noteBook } from './node-notes.js';
 import { functionTexts } from './named-functions.js';
+import { ScopeCopies } from './scope-copies.js';
 import { giveOneName, nameOutputs } from './one-name.js';
 import { joinCopies, workOf } from './same-code.js';
 import { isCode, isFixed, isText, mayBeText, OTHER, Ref, Shadow, stepsOf, unnamedPlace } from './shadow.js';
@@ -593,6 +594,7 @@ function liftWith(
       literals: new CodeLiterals(),
       ran: new Set(), // Functions that were called, by the place of their code
       withInput: new Set(),
+      copies: new ScopeCopies(),
     };
     begins('lift, pass 1 of 2');
     return { looking, seen: cut(records, dispatch, { ...looking, part, parts }, most) };
@@ -603,9 +605,10 @@ function liftWith(
     dispatch = wider;
     ({ looking, seen } = look());
   }
-  const { names, handlers, chosen, literals, ran, withInput } = looking;
+  const { names, handlers, chosen, literals, ran, withInput, copies } = looking;
   const { runs, position: found, unproven, incoming, rewritten, eachStep, flows, before } = seen;
   names.settle();
+  copies.settle();
   // A dispatcher that was found by what it does has its position in a place that is known.
   if (found) position ??= placeName(found, names);
   const votes = runs.map((r) => countOf(r.counters.map(({ node }) => placeName(node, names))));
@@ -665,6 +668,7 @@ function liftWith(
       texts,
       rewriting: incoming.sites,
       withInput,
+      copies,
       before,
       rewritten,
       eachStep,
@@ -751,6 +755,7 @@ function cut(records, dispatch, about, most) {
     ran,
     texts = new Set(),
     rewriting = new Set(),
+    copies,
     withInput = new Set(), // Places in the code where `at` got a position that an input is in
     before: setUp, // What was set up before the first run, from the first pass
     rewritten = new Rewritten(),
@@ -1415,7 +1420,12 @@ function cut(records, dispatch, about, most) {
   const isSetUp = () => first && !runs.length && !isLater;
   // Inside a function that the VM calls but that is no part of it, nothing belongs to the VM's instruction.
   const away = () => running?.outside;
-  shadowEyes.outside = ({ callee, receiver, args, name }, code) => {
+  if (first)
+    shadowEyes.usesScope = (f, level, scope) => {
+      if (step && f.from.v !== handler) copies.found(run.index, f.code, f.from, level, scope);
+    };
+  else shadowEyes.isCopy = (id) => copies.has(id);
+  shadowEyes.outside = ({ callee, receiver, args, name }, code, site) => {
     if (!step) return false;
     if (isInterpreter(code)) {
       leaving = null;
@@ -1425,6 +1435,8 @@ function cut(records, dispatch, about, most) {
     const target = passes ? (isCode(receiver?.v) ? receiver : args[0]) : callee;
     if (target?.op !== 'cell' || target.v === handler || handlers.wasPicked(target.v)) return false;
     if (target.args[1].op === 'const') return false;
+    if (first) copies.calledFrom(site, code);
+    else if (copies.accessors.has(code.number)) return false;
     leaving = target.v;
     return true;
   };
@@ -1749,6 +1761,7 @@ function cut(records, dispatch, about, most) {
     for (const flow of bothFlows) flow.enter(f, passed, !run && !isLater);
     if (first) ran.add(`${f.code.script}:${f.code.start}`);
     if (f.outside && !caller.outside) strangers.add(f.id);
+    if (first && caller?.outside) copies.isBusy(caller.code);
     if (!isBefore()) return;
     inputs.enter(f, caller, passed);
     outside.enter(f);
@@ -1779,8 +1792,10 @@ function cut(records, dispatch, about, most) {
   };
   // What an instruction makes with a constructor is a new object each time, and so is a function that nobody called. If
   // it ran it is known by its code: a handler, a function of the program, or one that the interpreter has for itself.
-  shadowEyes.isNew = ({ what, about }) => !!stretch && !away() && !(what === 'function' && (first || ran.has(about)));
+  shadowEyes.isNew = ({ what, about }) =>
+    !!stretch && !away() && !(what === 'function' && (first || (ran.has(about) && !copies.isCopied(about))));
   shadowEyes.call = (node, f) => {
+    if (first && f.outside) copies.isBusy(f.code);
     if (sinceEnd && !step) wasBusy();
     if (changes) changedBy(node, f);
     copied.call(node, f);
