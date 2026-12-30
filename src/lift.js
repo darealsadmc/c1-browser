@@ -1544,6 +1544,7 @@ function cut(records, dispatch, about, most) {
     ended.outputs.set(node.cell, ['cell', ['object', holder], num(key.v)]);
   };
   shadowEyes.load = (node, object, key) => {
+    if (first) unproven.read(node);
     if (key.v === 'length' && stretch?.ends.isFixed(object.v, node.v, stretch.calls)) fixedLengths.add(node);
     if (stretch?.unnamed.has(object.v?.id)) unclear.add(node);
     if (stretch?.shorter && node.v === undefined && hasGone(object.v, key.v)) takenAway.add(node);
