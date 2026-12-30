@@ -258,8 +258,8 @@ that are found the same way in the whole run get one name, arguments put into an
 began with becomes a parameter, and what is read from its memory afterwards becomes the result. Checks of the interpreter on tables that
 never change are left out if they never failed. The program is then called `assumed`, because another input could still fail one.
 With a second recording, an entry of a list that no instruction writes to becomes a constant if it was the same both times. In the code it
-is marked, `3 /* assumed */`, and the first lines say what is assumed and how many checks are left out. A field such as `s.length` or a value
-that was given always stays under the name of its source.
+is marked, `3 /* assumed */`. The mark goes when the number is calculated with, so the first lines name up to ten of these places with their
+values, and say how many checks are left out. A field such as `s.length` or a value that was given always stays under the name of its source.
 
 A parameter has the recorded value as its default, so the program can be run as it stands. The line behind the heading,
 `[v, v2] = Object.assign([v, v2], arguments)`, is there because JavaScript uses a default for `undefined` too, and that is an input like
@@ -503,8 +503,8 @@ lacks it), those of MD4 and of BLAKE2. BLAKE2s and BLAKE3 are not told apart.
 `src/purpose.js` follows the objects of the browser through the steps, so `navigator.languages` is known by its name wherever the program
 keeps it. The summary lists what was read and called, and says what the program looks like: `protection` (many things that differ between
 browsers, and a hash, a cipher or something sent), `readings` (the same, but neither was seen), `game` (it draws and never reads the picture
-back), `calculation` (nothing of the browser), or `unclear`. It is a guess with reasons, no proof. Whether the caller of the VM sends its
-result is not looked at yet; that needs steps in a recording of the browser.
+back), `calculation` (nothing of the browser), or `unclear`. It is a guess with reasons, no proof. It does not look at whether the caller of
+the VM sends its result. `sent` names the steps of the VM whose readings are in what any code of the page handed to the browser.
 
 ### What the VM held at every step
 
