@@ -18,7 +18,7 @@ import { areSame } from './always.js';
 import { programsOf } from './call-trace.js';
 import { CodeLiterals } from './code-literals.js';
 import { decodersOf } from './decoders.js';
-import { num, sum, walk } from './formula.js';
+import { isStatic, num, sum, walk } from './formula.js';
 import { FromInput } from './from-input.js';
 import { GivenValues, isStandardObject } from './given-values.js';
 import { begins, isFuller, TooMuch, untilLimit, wasStopped } from './limit.js';
@@ -1029,7 +1029,10 @@ function cut(records, dispatch, about, most) {
       return ['new', isGlobal ? ['global', callee.args[1].v] : of(callee), ...args.map(of)];
     }
     const byName = (callee.op !== 'cell' || isNamed(callee)) && !isChosen(callee);
-    const known = byName && typeof callee.args?.[1]?.v === 'string' ? callee.args[1].v : node.name;
+    const key = callee.args?.[1]?.v;
+    // `parseInt = parseFloat`: the name of the place is not that of the function which ran.
+    const isReplaced = typeof key === 'string' && key !== node.name && isStatic(key) && isStatic(node.name);
+    const known = byName && typeof key === 'string' && !isReplaced ? key : node.name;
     const f = byName ? ['call', known, ...args.map(of)] : ['invoke', of(callee), ...args.map(of)];
     if (pure) stretch.known.set(JSON.stringify(f), v);
     return f;

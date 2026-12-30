@@ -28,6 +28,10 @@ const TEXT = new Set([
 const OF_TEXTS = new Set(['fromCharCode', 'fromCodePoint']); // They belong to String, whatever they are called on
 /** Whether this is a function of Math itself. `Math.toString` is there as well, and it belongs to every object. */
 export const isOfMath = (name) => Object.hasOwn(Math, name) && typeof Math[name] === 'function';
+const ALONE =
+  /^(parseInt|parseFloat|isNaN|isFinite|escape|unescape|(en|de)codeURI(Component)?|String|Number|Boolean|BigInt)$/;
+/** Whether a function is the same one wherever it is called, and is written without what it was called on. */
+export const isStatic = (name) => isOfMath(name) || OF_TEXTS.has(name) || ALONE.test(name);
 export function pure(name, self, values) {
   if (values.some((v) => v instanceof Ref || typeof v === 'symbol')) return UNKNOWN;
   if (isOfMath(name) && values.every((v) => typeof v === 'number')) return Math[name](...values);
