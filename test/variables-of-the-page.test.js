@@ -72,6 +72,27 @@ for (const [name, script] of Object.entries(CHECKED))
     if (/; (window\.)?answer$/.test(script)) assert.doesNotMatch(why.join('; '), /gave (nothing back|something else)/);
   });
 
+// The interpreter keeps what is its own in the page as well: a key, a table of texts, a counter. The script sets these,
+// so with others it would be another VM. `key` is how it gets its key.
+const ownInPage = (
+  key,
+) => `var KEY = ${key}, B = { 1: 'S.push(x)', 2: 'S.push(C[p++] ^ KEY)', 3: 'S.push(Math.imul(S.pop(), S.pop()))',
+    4: 'S.push(S.pop() + S.pop() | 0)', 5: 'out = S.pop()' };
+  var C = [1, 2, 31 ^ 90, 3, 2, 7 ^ 90, 4, 2, 3 ^ 90, 3, 2, 9 ^ 90, 4, 5], S = [], p = 0, out, rounds = 100;
+  function go(x) { while (out === undefined && rounds--) eval(B[C[p++]]); return out; }
+  go(5)`;
+test('what the script sets for its interpreter is no input', { skip }, async () => {
+  const { state, why } = await readingFor(ownInPage('90'));
+  assert.equal(state, 'checked', why.join('; '));
+});
+test('what the interpreter gets from elsewhere is one', { skip }, async () => {
+  const [records] = await traceOf(ownInPage("JSON.parse('90')"));
+  const { chosen } = await chooseVm(records, resultOf);
+  assert.ok(decompile(chosen.lifted, chosen.explained).params.some(({ value }) => value === 90));
+  assert.doesNotMatch(JSON.stringify(chosen.trial.unchanged), /KEY/); // It was changed
+  assert.ok(chosen.trial.isEnough);
+});
+
 // Here a changed variable does not reach the program, or nothing tells what it does. That has to be said.
 const NOT_CHECKED = {
   'the script makes the value itself before the loop': `var input = 5;

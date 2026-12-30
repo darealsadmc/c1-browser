@@ -10,7 +10,7 @@ import { GivenValues } from './given-values.js';
 import { interpreterAmong, Selections } from './lift.js';
 import { isStandard } from './standard.js';
 import { BY_NAME, PAGE, pageOf } from './trial-page.js';
-import { isCode, isSame, OTHER, Ref, Shadow, stepsOf } from './shadow.js';
+import { isCode, isFixed, isSame, OTHER, Ref, Shadow, stepsOf } from './shadow.js';
 
 const MOST_BEFORE = 2_000_000; // Steps before the VM begins that are followed
 const MOST_NAMED = 8; // Entries that nobody can change, of all that there are
@@ -67,10 +67,11 @@ export function entryOf(records, lifted, made, names) {
 }
 // The script itself is the first one, and nothing can be put into it.
 const isFunction = (f) => f.code.start > 0;
+const isInPage = (path) => path[0] === PAGE;
 const isUsed = ({ params, cells }) => params.length + cells.length > 0;
 function isAllFromPage({ inputs, objects }) {
   const used = [...inputs.filter(isUsed), ...objects.filter((o) => o.isHeld)];
-  return used.length > 0 && used.every(({ path }) => path[0] === PAGE);
+  return used.length > 0 && used.every(({ path }) => isInPage(path));
 }
 
 // The functions that ran when the first instruction was picked, the outermost first.
@@ -110,10 +111,20 @@ function follow(records, made, names, { frame: { code, nth, given }, loop, run, 
   const objects = [];
   // What came in and no place of the program holds: whether it matters is asked of the script.
   given.slice(1).forEach((v, n) => isPlain(v) && take([n], v));
-  for (const [path, value] of from.read()) if (isPlain(value)) take(path, value);
+  const own = new Set(); // Texts of paths into the page that hold what the script has set for itself
+  for (const [path, value, isSet] of from.read()) {
+    if (!isPlain(value)) continue;
+    take(path, value);
+    const isEmpty = path.length === 2 && value === undefined; // `var out;`, which waits for the result
+    if (isInPage(path) && (isSet || isEmpty)) own.add(pathKey(path));
+  }
   // An instruction can be a list of its own in the program.
   for (const [id, path, isList] of from.objects())
-    if (id !== run.program && !from.isInside(path, run.program))
+    if (
+      id !== run.program &&
+      !from.isInside(path, run.program) &&
+      !(isInPage(path) && from.isSet(id) && !names.has(id))
+    )
       objects.push({ path, id, isList, length: from.lengthOf(id), isHeld: names.has(id) });
   if (unclear.length)
     return {
@@ -121,7 +132,12 @@ function follow(records, made, names, { frame: { code, nth, given }, loop, run, 
       detail: unclear.slice(0, 3).join('; '),
     };
   const program = codeAmong(inputs, from, made, run);
-  const all = [...inputs.values()].filter((i) => !program.paths.has(pathKey(i.path)));
+  // `var KEY = 90` and a table of handlers in the page belong to the interpreter. With others it is another one.
+  const isOwn = (i) => own.has(pathKey(i.path)) && !isUsed(i);
+  const taken = [...inputs.values()].filter((i) => !program.paths.has(pathKey(i.path)));
+  const all = taken.filter((i) => !isOwn(i));
+  for (const { path } of taken.filter(isOwn).slice(0, MOST_NAMED))
+    unchanged.push({ name: placeText(path), why: 'only the interpreter uses it, and nothing came in there' });
   unchanged.push(...program.unchanged);
   if (!all.length && !objects.length)
     return { why: 'nothing that the program takes comes from an argument', unchanged };
@@ -239,6 +255,10 @@ class Values {
   #paths = new Map(); // Number of an object -> its path, for those that came in
   #read = new Map(); // Text of a path -> [path, value]
   #births = []; // [number of the newest object, bytecode that ran, its node]
+  #set = new Map(); // Place that got a value before that call -> whether the script says which one
+  #written = new WeakMap(); // Value -> whether it is made of what stands in the script
+  #literals = []; // [from, to]: numbers of the objects that literals of the script made before that call
+  #before = { newest: 0, name: '' }; // The bytecode before this one, until that call
   #asked = new Set(); // Numbers of the objects that this is asked of just now
   #made = new Map(); // Number of an object -> the call that gave it
   #plain = new WeakSet(); // Values without any object in them, and nothing of them came in
@@ -273,6 +293,7 @@ class Values {
       },
       leave: (frame, caller) => this.#isIn && this.#given.leave(frame, caller),
       at: (steps, frame, instruction) => {
+        if (!this.#isIn) this.#prepared(instruction);
         if (this.#frame && !this.#isIn) this.#begin(frame);
         if (!this.#isIn) return;
         this.#born();
@@ -286,7 +307,10 @@ class Values {
         this.#given.put(frame, name);
         this.#puts.add(`${frame.id}.${name}`);
       },
-      write: (cell, node, object) => this.#isIn && cell && this.#write(this.#nameOf(cell), node, object),
+      write: (cell, node, object) => {
+        if (cell && this.#isIn) this.#write(this.#nameOf(cell), node, object);
+        else if (cell) this.#set.set(this.#nameOf(cell), this.#isWritten(node) || this.isSet(node.v?.id));
+      },
       load: (node, object, key) => this.#isIn && this.#load(node, object, key),
       call: (node) => this.#isIn && this.#call(node),
     };
@@ -342,6 +366,38 @@ class Values {
     // The loop can be in the function itself: its call is the first one then.
     return (this.#calls.get(code) ?? 0) - (code === this.#frame.code.number ? 1 : 0);
   }
+  // What the script made ready for itself before that call.
+  #prepared({ name }) {
+    const { newest } = this.#shadow;
+    if (newest > this.#before.newest && LITERAL.test(this.#before.name))
+      this.#literals.push([this.#before.newest + 1, newest]);
+    this.#before = { newest, name };
+  }
+  // The same as isFixed(), for a text that a loop put together: it has thousands of levels, and each one is asked.
+  #isWritten(whole) {
+    const [todo, seen] = [[whole], new Set()];
+    while (todo.length) {
+      const node = todo.pop();
+      if (node.op === 'const' || seen.has(node) || this.#written.get(node)) continue;
+      seen.add(node);
+      const isMade = !/^(given|reg|call|cell)$/.test(node.op) && node.args.length > 0;
+      if (
+        this.#written.get(node) === false ||
+        (node.op !== 'cell' && !isMade) ||
+        (node.op === 'cell' && !isFixed(node))
+      ) {
+        this.#written.set(whole, false);
+        return false;
+      }
+      if (isMade) todo.push(...node.args);
+    }
+    for (const node of seen) this.#written.set(node, true);
+    return true;
+  }
+  /** Whether a literal of the script made this object. */
+  isSet(id) {
+    return this.#literals.some(([from, to]) => id >= from && id <= to);
+  }
   #begin(frame) {
     this.#isIn = true;
     this.#newest = this.#shadow.newest;
@@ -386,7 +442,8 @@ class Values {
     if (!path || held || typeof key === 'symbol' || key instanceof Ref) return;
     const mine = [...path, String(key)];
     if (isObject(node.v) && !isCode(node.v) && !this.#paths.has(node.v.id)) this.#paths.set(node.v.id, mine);
-    if (key !== 'length' && node.v !== OTHER) this.#read.set(pathKey(mine), [mine, node.v]);
+    if (key !== 'length' && node.v !== OTHER)
+      this.#read.set(pathKey(mine), [mine, node.v, this.#set.get(place) ?? this.isSet(object.id)]);
   }
   #call(node) {
     if (node.v instanceof Ref) this.#made.set(node.v.id, node);

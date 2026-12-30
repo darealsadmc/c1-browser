@@ -292,6 +292,8 @@ what the function of the interpreter gives is compared, and so is what it leaves
   each run every variable that is something else than before is compared, in objects and lists entry by entry. What the script changes with the
   recorded input and no instruction does is the state of the interpreter, such as its stack, and is left out. A variable that only the script
   changes with another input could be either, so that input says nothing. `let` and `const` outside of all functions are no variables of the page.
+  What the script itself sets there before the call, by a constant or a literal, and only the interpreter uses (`var KEY = 90`, a table of
+  handlers) is no input: with another one it would be another VM. The answer names it under what was not changed.
 - **No trial** is made if a value of the program is worked out from an argument before the VM begins, if the interpreter leaves its result
   elsewhere in memory or was made by `eval`, or if the script does not run without its page. `why` says which.
 - **Memory.** A script that makes a text or list as large as a value says only gets numbers up to 65,535. For buffers a trial needs a V8 test
