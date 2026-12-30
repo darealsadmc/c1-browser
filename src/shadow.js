@@ -876,7 +876,7 @@ export class Shadow {
     if (node && primitive(v) && !isSame(node.v, v) && this.unseen.size < MOST_CELLS) this.unseen.add(v);
     // An earlier read of the same place says how the address was found then. Two operands can name one place by chance.
     const isOther = () => this.precise && node.cell === cell && node.args[1] !== key && key.op !== 'const';
-    if (!node || !isSame(node.v, v) || (this.#isOld(held) && !this.#keep?.(node)) || isOther()) {
+    if (!node || !isSame(node.v, v) || (this.#isOld(held) && !this.#keep?.(node, cell)) || isOther()) {
       node = { op: 'cell', args: [object, key], v, cell, serial: ++this.#serial };
       if (cell) this.#cells.set(cell, { node, epoch: this.#epoch });
     } else if (

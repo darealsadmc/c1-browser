@@ -22,11 +22,13 @@ function functionOf(nodes, { start, end }) {
 const nameOf = (p) => (p.type === 'AssignmentPattern' ? p.left : p).name;
 
 /**
- * { source } or { why }. `frame.code` and `loop.code` are functions of the recording, `heads` the offsets of the loops
- * that V8 has in the second one, and `head` the one of the interpreter, if it is a loop.
+ * { source, bare } or { why }. In `bare` only the input is changed. `frame.code` and `loop.code` are functions of the
+ * recording, `heads` the offsets of the loops that V8 has in the second one, and `head` the one of the interpreter, if
+ * it is a loop.
  */
 export function withEntry(text, { frame, loop, heads = [], head }) {
   let why = null;
+  let entry; // { at, text } of what takes the other input
   const more = (nodes) => {
     const [f, g] = [functionOf(nodes, frame.code), functionOf(nodes, loop.code)];
     if (!f || !g) return no('the function that the input goes into does not stand in the script');
@@ -57,8 +59,9 @@ export function withEntry(text, { frame, loop, heads = [], head }) {
       ];
     });
     const returns = [...own(g)].filter((n) => n.type === 'ReturnStatement' && n.argument);
+    entry = { at: beginningOf(f.body), text: `if (${KEY}.enter()) { ${gets.join(' ')} }` };
     return [
-      { at: beginningOf(f.body), text: `if (${KEY}.enter()) { ${gets.join(' ')} }` },
+      entry,
       { at: beginningOf(g.body), text: `const $c1run = ${KEY}.begin();${loops.length ? '' : `${KEY}.turn($c1run);`}` },
       ...turns,
       ...returns.flatMap(({ argument: a }) => [
@@ -72,5 +75,5 @@ export function withEntry(text, { frame, loop, heads = [], head }) {
     return [];
   };
   const source = withSteps(text, `${KEY}.step()`, more);
-  return why ? { why } : { source };
+  return why ? { why } : { source, bare: text.slice(0, entry.at) + entry.text + text.slice(entry.at) };
 }

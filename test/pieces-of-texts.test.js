@@ -102,12 +102,41 @@ test('a function that the program picks itself is not taken for a read of its te
   assert.doesNotMatch(code, /\.charCodeAt\(/, code);
 });
 
-test('a text of which a part is missing is named with its length', { skip }, async () => {
-  const script = vm(made(written(2, 16, 2000)), 'parseInt(T.slice(n * 2, n * 2 + 2), 16)');
-  const reading = readingOf(await chooseVm((await traceOf(script(5)))[0], resultOf));
-  assert.equal(reading.state, 'open');
-  assert.match(reading.why.join(), /a text of 4000 characters: the recording holds the first 1024/);
+// The recording holds the first 1024 characters of a text.
+test('a text of which a part is missing is not asked for what the program is made of', { skip }, async () => {
+  for (const first of [0, 1000, 1200]) {
+    const text = '0'.repeat(first) + written(2, 16, 2000);
+    const script = vm(made(text), `parseInt(T.slice(${first} + n * 2, ${first} + n * 2 + 2), 16)`);
+    const { chosen, ...choice } = await chooseVm((await traceOf(script(5)))[0], resultOf);
+    assert.equal(readingOf({ chosen, ...choice }).state, 'checked', `${first}`);
+    const { code, params } = decompile(chosen.lifted, chosen.explained);
+    assert.doesNotMatch(code, /parseInt|charCodeAt/, code);
+    assert.equal(params.length, 1);
+    const again = new Function(`return ${code}`)();
+    for (const x of [5, 0, 1, -7, 123456, 0.5]) assert.equal(again(x), expected(x), `${first}, ${x}`);
+  }
 });
+
+test(
+  'a text of which a part is missing is named with its length if the input says what is read',
+  { skip },
+  async () => {
+    const script = (x) => `(function (x) {
+    const T = ${made(Array.from({ length: 2000 }, (_, n) => ((n * 37) & 255).toString(16).padStart(2, '0')).join(''))};
+    const C = [1, 0, 1, 1, 2, 0, 1, 1, 2, 1, 2, 3], D = (n) => parseInt(T.slice(n * 2, n * 2 + 2), 16);
+    let p = 0, h = 7, i = x;
+    while (true) switch (C[p++]) {
+      case 0: i = i + 3 | 0; break;
+      case 1: h = Math.imul(h, 31) + D(1500 + (i & 63)) | 0; break;
+      case 2: h = h ^ i; break;
+      case 3: return h;
+    }
+  })(${x})`;
+    const reading = readingOf(await chooseVm((await traceOf(script(5)))[0], resultOf));
+    assert.equal(reading.state, 'open');
+    assert.match(reading.why.join(), /a text of 4000 characters: the recording holds the first 1024/);
+  },
+);
 
 test('a text that is read in pieces is named when no VM is found', { skip }, async () => {
   const text = quoted('0123456789'.repeat(300));

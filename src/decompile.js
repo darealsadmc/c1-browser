@@ -15,11 +15,13 @@ import {
   num,
   Places,
   shorten,
+  swap,
   fold,
 } from './flow.js';
 import { change, evaluate, isWhole, same, text, UNKNOWN, walk } from './formula.js';
 import { numbersOf } from './algorithm-runs.js';
 import { algorithmsIn } from './algorithms.js';
+import { carryNumbers, reached } from './carried-numbers.js';
 import { EACH_TIME } from './granted.js';
 import { Beginning, cellOf, Guests } from './guests.js';
 import { addressLists, blockOf, functionsOf, instructionsOf } from './instructions.js';
@@ -80,7 +82,7 @@ function asBlocks(b, helper, places) {
     // Where it goes and what it gives was worked out before the effects, so what they change is kept aside.
     const early = [];
     const keep = (f) => {
-      if (!effects.some((e) => places.mentions(f, e.to))) return f;
+      if (!effects.some((e) => places.isStale(f, e.to))) return f;
       const known = early.find((s) => same(s.f, f));
       if (known) return known.to;
       early.push({ to: helper(), f });
@@ -190,7 +192,7 @@ function withCalls(w, { done, names, named, rest, helper, places }) {
     left = left.filter((e) => e.since !== n);
     const saved = new Map();
     const save = (f) => {
-      const isChanged = (g) => early.some((e) => !e.isNew && places.mayBe(g, e.to));
+      const isChanged = (g) => early.some((e) => !e.isNew && places.changes(e.to, g));
       if ((f[0] === 'var' || f[0] === 'cell') && isChanged(f)) {
         if (!saved.has(str(f))) saved.set(str(f), { to: helper(), f });
         return saved.get(str(f)).to;
@@ -206,9 +208,42 @@ function withCalls(w, { done, names, named, rest, helper, places }) {
       calls = calls.map((c) => ({ ...c, f: save(c.f) }));
       end = onEnd(end, save);
     }
-    out.push(...saved.values(), ...inOrder(early, helper, places), calls.shift());
+    out.push(...saved.values(), ...inTurn(early, helper, places), calls.shift());
   }
-  return [end, inOrder(left, helper, places), out];
+  return [end, inTurn(left, helper, places), out];
+}
+// All effects of one moment in an order, see `inOrder`. Each speaks of the lists as they were, and a write behind the
+// end makes one longer. So where one asks for the length after such a write, it was read before all of them. Values
+// that are pushed come first, or the push could not be written as one.
+function inTurn(effects, helper, places) {
+  const plain = inOrder(effects, helper, places);
+  const late = lateLengths(plain, places);
+  if (!late.length) return plain;
+  const first = [];
+  const early = (f) => {
+    if (!late.some((length) => [...walk(f)].some((g) => same(g, length)))) return f;
+    first.push({ to: helper(), f });
+    return first.at(-1).to;
+  };
+  const values = effects.map((e) => (isLonger(e) ? e : { ...e, f: early(e.f) }));
+  const pushing = inOrder(values, helper, places);
+  if (!lateLengths(pushing, places).length) return [...first, ...pushing];
+  const kept = late.map((length) => ({ to: helper(), f: length }));
+  const old = (f, isTarget) => kept.reduce((g, k) => swap(g, k.f, k.to, isTarget), f);
+  const all = effects.map((e) => ({ ...e, to: old(e.to, true), f: old(e.f) }));
+  return [...kept, ...inOrder(all, helper, places)];
+}
+// The lengths that are read after something was written into their list.
+function lateLengths(effects, places) {
+  const [late, written] = [new Map(), []];
+  for (const { to, f, push, isNew } of pushes(effects)) {
+    // A push asks for no length, and another write may, to find its place.
+    const asked = [f, ...(to[0] === 'cell' && !push ? to.slice(1) : [])].flatMap((x) => [...walk(x)]);
+    const isLate = (g) => written.some((w) => !places.mayBe(w, g) && places.changes(w, g));
+    for (const g of asked) if (isLate(g)) late.set(str(g), g);
+    if (!isNew) written.push(to); // What this instruction makes is spoken of as it is when it is filled
+  }
+  return [...late.values()];
 }
 // An instruction that is not explained stands in the code by its number and address. What it did to registers and
 // memory is not known, so nothing before it may be left out. Where it went next is known from the recording.
@@ -468,6 +503,9 @@ function functionOf({ lifted, explained, guests, naming }, guest) {
   }
   for (const [id, blocks] of bodies) bodies.set(id, join(blocks, id === 'main' ? entry : id));
   let live = shortest(bodies, places, entry);
+  const says = programSays({ starts, tables, run, lifted });
+  const first = readAhead(starts, places);
+  while (carried(bodies, places, entry, says, first)) live = shortest(bodies, places, entry);
   const elsewhere = guest === guests.main ? guests.elsewhere : [];
   const targets = listsWritten(explained);
   // Writing to `lists[x]` can change any list that lies in another one.
@@ -790,6 +828,55 @@ function settle(bodies, live, know) {
     b.end = inEnd(b.end);
   }
   return true;
+}
+
+// What the program says at each place, and the texts that the interpreter holds in variables, such as an alphabet: only
+// what nothing ever writes to. For evaluate().
+function programSays({ starts, tables, run, lifted }) {
+  const at = starts.map((s) => s.initial.at({ program: s.run.memory }));
+  const same = (values) => (values.every((v) => Object.is(v, values[0])) ? values[0] : UNKNOWN);
+  const variables = new Map();
+  const reads = lifted.steps.flatMap((step) => step.stretches.map((x) => x.reads));
+  const isAlways = (name, v) => reads.every((all) => !all.has(name) || all.get(name) === v);
+  const variable = (name) => {
+    if (!tables.isSet(['var', name])) return UNKNOWN;
+    const v = same(at.map((x) => x.variable(name)));
+    if (v === run.memory) return v;
+    const isText = typeof v === 'string' && starts.every((s) => s.run.asWritten.has(name));
+    return isText && isAlways(name, v) ? v : UNKNOWN;
+  };
+  return {
+    variable: (name) => {
+      if (!variables.has(name)) variables.set(name, variable(name));
+      return variables.get(name);
+    },
+    object: (name) => (run.things.get(name) === run.memory ? run.memory : UNKNOWN),
+    read: (object, key) => {
+      if (object !== run.memory || tables.written.has(`${object.id}.${key}`)) return UNKNOWN;
+      return same(at.map((x) => x.read(object, key)));
+    },
+    results: [],
+  };
+}
+// The numbers that the interpreter had read from the program before its first instruction began.
+function readAhead(starts, places) {
+  const first = new Map();
+  for (const name of starts[0].run.asRead ?? []) {
+    const [v, ...others] = starts.map((s) => (s.run.asRead?.has(name) ? s.initial.variables.get(name) : undefined));
+    const isOne = typeof v === 'number' && others.every((x) => Object.is(x, v));
+    if (isOne && places.isOwn(['var', name])) first.set(str(['var', name]), num(v));
+  }
+  return first;
+}
+function carried(bodies, places, entry, says, first) {
+  let changed = false;
+  for (const [id, blocks] of bodies) {
+    const from = id === 'main' ? entry : id;
+    if (!carryNumbers(blocks, from, places, says, id === 'main' ? first : undefined)) continue;
+    bodies.set(id, join(reached(blocks, from), from));
+    changed = true;
+  }
+  return changed;
 }
 
 function shortest(bodies, places, entry) {

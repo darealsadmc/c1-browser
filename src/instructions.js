@@ -1,5 +1,6 @@
 // The instructions of a VM: what each address of its program held and did in all runs that began at one place.
 import { alwaysSays, areSame } from './always.js';
+import { keptAddress, timesOf } from './counted-from.js';
 import { HandlerStates } from './handler-state.js';
 import { endKey, isExplained, isMet, Memory } from './explain.js';
 import { change, evaluate, same, text, UNKNOWN, walk } from './formula.js';
@@ -423,26 +424,29 @@ export function functionsOf(visits, operands) {
   const calls = new Map(); // Id of the calling instruction -> { to, back }
   const returns = new Set();
   const from = new Set(); // Lists and variables that an address to go back to was taken out of
-  const storesAddress = (w) => w.effects.find((e) => e.target && e.f[0] === 'pc');
+  const storesAddress = (w) => w.effects.find((e) => e.target && keptAddress(e.f) !== null);
   for (const { node, way, step } of visits) {
     if (step.run !== run) [stack, run] = [[], step.run];
     if (!way || !way.next) continue;
     const stores = storesAddress(way);
     if (stores) {
-      stack.push({ node: node.id, address: step.pc + stores.f[1] });
+      stack.push({ node: node.id, address: step.pc + keptAddress(stores.f) });
       continue;
     }
     if (operands.is(way.next)) continue;
-    // With anything added to it, the address behind the call was only the same this time.
-    if (!placeIn(way.next)) return null;
-    if (stack.at(-1)?.address !== step.next) {
+    // With anything added to it, the address behind the call was only the same this time. If whole instructions are
+    // counted, `back * 4 + 3` is how each address is made.
+    const { f: place, by, more } = timesOf(way.next);
+    if (!placeIn(place) || (by === 1 && more)) return null;
+    if (stack.at(-1)?.address + more !== step.next) {
       if (way.conditions.some(([f]) => f[0] === 'threw')) continue; // On its way to a handler of errors
       return null;
     }
     const { node: caller } = stack.pop();
+    if (calls.has(caller) && calls.get(caller).back !== `${step.next}`) return null;
     calls.set(caller, { back: `${step.next}` });
     returns.add(node.id);
-    from.add(str(way.next[0] === 'cell' ? way.next[1] : way.next));
+    from.add(str(place[0] === 'cell' ? place[1] : place));
   }
   if (!calls.size) return null;
   for (const { node, way } of visits) {
@@ -461,7 +465,7 @@ export function addressLists(explained) {
     for (const e of [...o.blocks.values()].flat().flatMap((w) => w.effects)) {
       if (!e.target || e.target[1][1] === 'length') continue;
       const key = str(e.target[0]);
-      lists.set(key, (lists.get(key) ?? true) && e.f[0] === 'pc');
+      lists.set(key, (lists.get(key) ?? true) && keptAddress(e.f) !== null);
     }
   }
   return new Set([...lists].filter(([, only]) => only).map(([key]) => key));
