@@ -165,6 +165,39 @@ is that of reading alone, memory is the most that the process had; JavaScript ha
 The small one is mostly V8 getting its generated code ready. On the long trace Rust is about 2.7 times as fast, by the middle one of the three. Not in these numbers: writing the
 bytecodes and the steps into files for it, which a build for Node or WASM does not need.
 
+### Would the walk that follows values be faster in Rust?
+
+A prototype on top of the reader builds the formulas of `Shadow` as numbers in one list: registers, memory, calls with their arguments, new
+stretches at each loop head. It is not in the repository. At every jump the formula of its condition was compared with that of `Shadow`: of
+665,516 conditions on five traces 665,485 are the same (99.89 % on krak, at least 99.99 % on the others). Three runs each, other work beside:
+
+| | Steps | `Shadow` alone, JavaScript | Prototype | |
+|---|---|---|---|---|
+| krak | 0.43 million | 390 to 414 ms | 44 to 54 ms | 9 times |
+| virtualizer+confuser/gcd | 1.93 million | 797 to 910 ms | 99 to 101 ms | 8 times |
+| confuser-vm-light/weigh | 0.21 million | 167 to 182 ms | 11 to 17 ms | 16 times |
+| a VM over a long text | 3.58 million | 662 to 717 ms | 119 to 149 ms | 5.5 times |
+
+It leaves out typed arrays, names in eval code, private fields and most of what generators need, so the finished one will be slower.
+
+**Alone it brings little.** `Shadow` without anybody who looks through it takes about 0.19 µs for a step of the long text, and inside of the
+lift the same walk takes 0.9. The rest is what the lift asks at each step. So a `Shadow` in Rust that tells the lift in JavaScript everything makes
+the lift of the long text about 1.2 times as fast, and that of krak about 1.7 times. This is worked out from the times above, and what
+it costs to pass the answers over is not in it.
+
+What the lift asks has to be asked less often. One way is once for each different instruction, by its formulas:
+
+| | Instructions of the VM | Different ones |
+|---|---|---|
+| a VM over a long text | 59,985 | 29 |
+| confuser-vm-light/weigh | 552 | 26 |
+| krak | 211 | 48 |
+| virtualizer+confuser/gcd | 38 | 32 |
+
+That is enough for a VM that runs long, and does not help where a trace has few instructions with thousands of steps each. There the
+questions of each step have to be in Rust as well. Whether two instructions with the same formulas always get the same answer from the lift is
+not tested.
+
 ## What a lift by ways would save
 
 `src/lift-by-ways.js` against the lift of today, both with the search for decoders, in seconds of computing, three runs each in a process
