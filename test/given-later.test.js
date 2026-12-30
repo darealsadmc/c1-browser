@@ -94,6 +94,7 @@ for (const [name, body] of Object.entries(ZEROS)) {
     assert.equal(reading.state, 'fits', reading.candidates[0]?.dropped);
     // It was worked out before the VM began
     assert.match(reading.why.join(), /no other input: the program takes something that does not come straight/);
+    if (/choice|branch/.test(name)) assert.match(reading.why.join(), /was chosen before it ran/);
   });
 }
 

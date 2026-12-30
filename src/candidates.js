@@ -271,11 +271,13 @@ export function readingOf({ chosen, others }) {
   if (elsewhereText(chosen.work) && !chosen.trial?.isEnough)
     return { ...says('open', [...doubts, tried.why, trial.why]), ...more, ...assumed };
   if (rests.length) return { ...says('assumed', [RESTS, tried.why, trial.why, ...doubts]), ...more, ...assumed };
-  if (chosen.trial?.isPicked) return { ...says('open', [PICKED, tried.why, trial.why, ...doubts]), ...more };
+  // As a parameter of the program it is right for each choice. Where the program has none, the choice is in its code.
+  const picked = chosen.trial?.isPicked ? [PICKED] : [];
+  if (takesNothing && picked.length) return { ...says('open', [PICKED, tried.why, trial.why, ...doubts]), ...more };
   if (takesNothing) return says('fixed', [SAME_EACH_TIME, tried.why, ...doubts]);
   const state = chosen.trial?.isEnough ? 'checked' : 'fits';
   return {
-    ...says(state, [tried.why, trial.why, ...doubts]),
+    ...says(state, [tried.why, trial.why, ...picked, ...doubts]),
     ...more,
     ...(trial.unchanged.length && { unchanged: trial.unchanged }),
   };
