@@ -367,7 +367,7 @@ function chain(values, start, step, note) {
   return longest;
 }
 const FNV = [0x811c9dc5, 0x1000193];
-const USES_FNV = [`* ${FNV[1]}`, '<< 24']; // Also written out as a sum of shifts
+const USES_FNV = [`* ${FNV[1]}`]; // A sum of shifts counts as the product, see src/held-values.js
 function fnv(values, isMixedFirst) {
   const wordsOf = (h, c) => {
     const first = isMixedFirst ? u32(h ^ c) : times(h, FNV[1]);
