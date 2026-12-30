@@ -182,7 +182,7 @@ function askedOf(ways) {
 // in the code of the program, so an instruction that needs it cannot be written down.
 const NAMELESS = new Set(['result', 'here', 'at', 'op', 'pc', 'opcode', 'next', 'to', 'given', 'threw']);
 // The same for an object that nobody read or wrote. The lift found no name for it and says what it is: `Array:3`.
-const isUnknown = ([op, name]) => op === 'object' && name.includes(':') && !name.startsWith('function:');
+const isUnknown = ([op, name]) => op === 'object' && name.includes(':') && !/^(function|maker):/.test(name);
 const isNameless = (b, places) =>
   !b.unexplained &&
   formulasOf(asBlocks(b, () => ['var', 't'], places)).some((f) =>
@@ -765,7 +765,7 @@ export function decompile(lifted, explained, { run: index = 0, others = [] } = {
     taken: new Set(),
     common: new Map(),
     variables: lifted.variables,
-    functions: new NamedFunctions(lifted.textOf),
+    functions: new NamedFunctions(lifted.textOf, lifted.makers),
   };
   const about = { lifted, explained, guests, naming };
   const main = functionOf(about, guests.main);

@@ -134,6 +134,13 @@ test('nothing is said where the text leaves it open', { skip }, async () => {
   );
 });
 
+test('from a name that is worked out on, nothing is a constant of the literal', { skip }, async () => {
+  const found = await literalsOf(
+    '(() => { function f(x) { return [{ a: x, b: 1 }, { c: 2, [x]: 1, a: x, b: 3 }]; } return f(7).length; })()',
+  );
+  assert.deepEqual(found.get('f')().slice(-2), [[['b', 1, 'a']], [['c', 2]]]);
+});
+
 test('two lists of another length are told apart by it', { skip }, async () => {
   const body = 'if (false) x = [4, 5, 6, x]; return [[1, x], [2, 3, x]];';
   const found = await literalsOf(`(() => { function f(x) { ${body} } return f(7).length; })()`);

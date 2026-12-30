@@ -20,6 +20,7 @@ export function scriptOf(made, globals) {
 }
 
 // A list that says which entry was asked for first although the recording does not hold it. `length` is what it had.
+export const NAMES_OF = 'the names of ';
 const WATCHED = `let unseen = null;
 function watched(list, name, length, known = null) {
   const look = (key) => {
@@ -31,7 +32,11 @@ function watched(list, name, length, known = null) {
     get(target, key) { look(key); return target[key]; },
     has(target, key) { look(key); return key in target; },
   });
-}`;
+}
+// Which names an object has is in no recording, only those that somebody read.
+function watchedNames(object, name) {
+  return new Proxy(object, { ownKeys(target) { unseen ??= NAMES_OF + name; return Reflect.ownKeys(target); } });
+}`.replace('NAMES_OF', JSON.stringify(NAMES_OF));
 
 // A list or an object that stops the program where it asks for something that the recording does not hold. With another
 // input it may well ask for another entry of a table, and what was never read can not be told. `known`: the keys of a
@@ -144,7 +149,9 @@ export function peeled(made, globals = new Map(), { isWatched = false, heldFrom 
     const empty = isList ? '[]' : '{}';
     const watched = `watched([], ${literal(name)}, ${Number(v.about) || 0})`;
     const held = `held(${empty}, ${literal(name)}, ${heldFrom?.has(v.id)})`;
-    lines.push(`const ${name} = ${heldFrom ? held : isWatched && isList ? watched : empty};`);
+    lines.push(
+      `const ${name} = ${heldFrom ? held : isWatched ? (isList ? watched : `watchedNames({}, ${literal(name)})`) : empty};`,
+    );
     // Methods such as push are there without being written down.
     const isBuiltIn = (key, x) =>
       x instanceof Ref && x.what === 'native' && typeof (isList ? [] : {})[key] === 'function';
