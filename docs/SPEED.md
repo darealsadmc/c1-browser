@@ -246,6 +246,35 @@ For the whole lift this is worked out, not measured: with the shares of the prof
 each different instruction, and the rest as it is, the long text would take a third to a quarter of the 10 s of today and krak a bit less
 than half of the 1.7 s. A complete `Shadow` does more than the prototype and will be slower than it.
 
+### Where the time goes, and what asking once for each different instruction could save
+
+`findDispatch()` and `lift()` together, from a CPU profile, two runs each, other work beside them. They walk the trace four times: for
+functions that decode texts, for the dispatcher, and twice for the lift.
+
+| | Whole | `Shadow` itself | `close()`, the formulas of an instruction | What else is asked | Which formulas stay |
+|---|---|---|---|---|---|
+| a VM over a long text | 8.7 to 9.4 s | 49 % | 15 to 16 % | 27 % | 4 % |
+| krak-plain/fnv | 3.2 to 3.3 s | 52 to 54 % | 7 to 8 % | 25 % | 0 % |
+| blind/cipher | 4.2 to 4.4 s | 40 % | 16 to 17 % | 24 to 25 % | 2 % |
+| virtualizer+confuser/gcd | 0.9 s | 46 to 47 % | 1 % | 24 to 26 % | 0 % |
+| confuser-vm-light/weigh | 1.2 s | 38 to 39 % | 13 to 14 % | 34 to 37 % | 1 % |
+
+The rest is collecting garbage and what is done before and behind the walks.
+
+Only the last walk writes instructions down. If all that is asked there cost nothing, also the marks that would say which instructions are
+the same, the long text would be 1.4 times as fast as a whole, and with `close()` alone 1.2 times. So it is not built. The other three
+walks ask about values that come from an input and about functions, and an instruction that repeats does not answer that.
+
+The search for functions that decode texts began again for the lift when a trace is longer than the 3 million steps in which a
+dispatcher is looked for. Now it reads on. Old and new in turn, three runs each, in seconds for the whole:
+
+| | Steps | Anew | Read on |
+|---|---|---|---|
+| a VM over a long text | 3.58 million | 9.4, 9.7, 11.2 | 8.8, 8.9, 8.5 |
+| the same with a list | 3.58 million | 10.1, 12.0, 10.6 | 8.3, 8.8, 8.7 |
+
+It saves the first 3 million steps of one walk, whatever the length, so a trace of 100 million steps gains little.
+
 ## What a lift by ways would save
 
 `src/lift-by-ways.js` against the lift of today, both with the search for decoders, in seconds of computing, three runs each in a process
