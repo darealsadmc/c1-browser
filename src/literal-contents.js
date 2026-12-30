@@ -1,7 +1,9 @@
 // What V8 copies from the constants of a function when its code spells out a list or an object: `{ kind: 1, at: x }`
 // is made with `kind` in it, and only `at` is written by a bytecode. A recording has the text of the script, so the
-// rest is read there. Which literal of the text a bytecode belongs to is known by what the bytecodes behind it write.
-// If two literals fit that hold different constants, or one entry cannot be told, nothing is said.
+// rest is read there. V8 goes through a function in one order, so the third bytecode that makes a literal belongs to
+// the third literal, as long as there are as many of both and each one writes what its literal leaves open. Where that
+// does not hold, a literal is known by what the bytecodes behind it write. If two of those hold different constants, or
+// one entry cannot be told, nothing is said.
 import { below, isFunction, parse } from './scopes.js';
 
 const MOST_TEXT = 2e6; // Characters of one function
@@ -115,18 +117,51 @@ function untilSpread(elements) {
   const entries = entriesOf({ type: 'ArrayExpression', elements: first < 0 ? elements : elements.slice(0, first) });
   return { kind: 'CreateArrayLiteral', entries, behind: first < 0 ? 0 : elements.slice(first).filter(Boolean).length };
 }
+// The parts of a node in the order in which V8 makes their code, where that is not the order of the text.
+const isPattern = ({ type }) => type === 'ObjectPattern' || type === 'ArrayPattern';
+function inTurn(node) {
+  const cases = node.cases ?? [];
+  const [first, second] =
+    {
+      ForStatement: [[node.init, node.test, node.body], [node.update]],
+      SwitchStatement: [[node.discriminant, ...cases.map((c) => c.test)], cases.flatMap((c) => c.consequent)],
+      VariableDeclarator: [[node.init], [node.id]],
+      AssignmentPattern: [[node.right], [node.left]],
+      AssignmentExpression: node.left && isPattern(node.left) ? [[node.right], [node.left]] : [],
+      ForOfStatement: [[node.right, node.left], [node.body]],
+      ForInStatement: [[node.right, node.left], [node.body]],
+      // The value of a field of a class is made in a function of its own, and so is what stands in `static { }`.
+      PropertyDefinition: [node.computed ? [node.key] : [], []],
+      StaticBlock: [[], []],
+    }[node.type] ?? [];
+  if (node.arguments?.slice(0, -1).some(isSpread))
+    return [node.callee, { type: 'ArrayExpression', elements: node.arguments }];
+  return first ? [...first, ...second].filter(Boolean) : below(node);
+}
+// The parts of a literal that V8 can make together with it. Behind a name that is worked out bytecodes make each one.
+function insideOf(node) {
+  if (!/^(Array|Object)Expression$/.test(node.type)) return [];
+  const all = node.elements ?? node.properties;
+  const end = all.findIndex((p) => p && (isSpread(p) || p.computed));
+  const those = end < 0 ? all : all.slice(0, end);
+  return node.elements ? those.filter(Boolean) : those.map((p) => p.value);
+}
+// All literals of a function that a bytecode makes, in the order of those.
 function literalsIn(text) {
   const root = parseFunction(text);
   if (!root) return null;
   const found = [];
+  const madeWith = new Set();
   const left = [root];
   while (left.length) {
     const node = left.pop();
+    // A list of constants that lies in another literal is made with it, and by no bytecode of its own.
+    if (madeWith.has(node)) continue;
+    for (const e of insideOf(node)) if (![WRITTEN, UNSURE].includes(entryOf(e))) madeWith.add(e);
     if (node.type === 'ArrayExpression' && node.elements.length) found.push(untilSpread(node.elements));
     if (node.type === 'ObjectExpression' && node.properties.length)
       found.push({ kind: 'CreateObjectLiteral', entries: entriesOf(node) });
-    if (node.arguments?.slice(0, -1).some(isSpread)) found.push(untilSpread(node.arguments));
-    for (const b of below(node)) if (!isFunction(b)) left.push(b);
+    for (const b of inTurn(node).reverse()) if (!isFunction(b)) left.push(b);
   }
   return found.filter(Boolean);
 }
@@ -156,7 +191,23 @@ function fits({ entries, behind = 0 }, { names, count }) {
   const byNumber = written.length - named.length + behind;
   return byNumber === count && named.length === names.size && named.every((key) => names.has(key));
 }
-const spelling = ([key, { v }]) => [key, typeof v, Object.is(v, -0) ? '-0' : `${v}`];
+// The literals that belong to these bytecodes, one for each, or null if nothing proves that.
+function inOrder(makings, literals, behind) {
+  const isUnclear = ({ entries }) => !entries || [...entries.values()].includes(UNSURE);
+  const isRight = (l, n) => isUnclear(l) || fits(l, behind.get(makings[n]));
+  return literals.length === makings.length && literals.every(isRight) ? literals : null;
+}
+const spelling = ([key, v, after]) => [key, typeof v, Object.is(v, -0) ? '-0' : `${v}`, after];
+// The constants of a literal, each with the name of the field before it that a bytecode writes: the order of the fields
+// shows, for example in JSON.stringify().
+function ownOf(entries) {
+  let after;
+  return entries.flatMap(([key, e]) => {
+    if (e !== WRITTEN) return [after === undefined ? [key, e.v] : [key, e.v, after]];
+    if (typeof key === 'string') after = key;
+    return [];
+  });
+}
 
 /** Map offset of the bytecode that makes a literal -> Map number of its entries -> { own: [[key, value] …], text }. */
 export function literalContents({ at, constants }, text) {
@@ -165,18 +216,20 @@ export function literalContents({ at, constants }, text) {
   const found = new Map();
   if (!makings.length || !text || text.length > MOST_TEXT) return found;
   const literals = literalsIn(text);
+  const behind = new Map(makings.map((m) => [m, writtenBehind(code, m.offset, constants)]));
+  const ordered = literals && inOrder(makings, literals, behind);
   for (const making of literals ? makings : []) {
-    const written = writtenBehind(code, making.offset, constants);
-    const same = literals.filter((l) => l.kind === making.name);
+    const written = behind.get(making);
+    const same = ordered ? [ordered[makings.indexOf(making)]] : literals.filter((l) => l.kind === making.name);
     if (same.some(({ entries }) => !entries || [...entries.values()].includes(UNSURE))) continue;
     const fitting = same.filter((l) => fits(l, written)).map(({ entries }) => [...entries]);
     const bySize = new Map();
     for (const entries of fitting) {
-      const own = entries.filter(([, e]) => e !== WRITTEN);
-      const text = own.some(([, e]) => e === HELD) ? null : JSON.stringify(own.map(spelling));
+      const own = ownOf(entries);
+      const text = entries.some(([, e]) => e === HELD) ? null : JSON.stringify(own.map(spelling));
       const before = bySize.get(entries.length);
       if (before && before.text === text) continue;
-      bySize.set(entries.length, { text: before ? null : text, own: own.map(([key, { v }]) => [key, v]) });
+      bySize.set(entries.length, { text: before ? null : text, own });
     }
     found.set(making.offset, bySize);
   }
@@ -185,8 +238,8 @@ export function literalContents({ at, constants }, text) {
 
 const known = new WeakMap(); // Record of a script -> Map function -> its literals
 /**
- * Gives [[key, value] …], the entries that a literal has from the start, or null if the text of the script does not say
- * it for sure. `length` is that of a list.
+ * Gives [[key, value, after] …], the entries that a literal has from the start, or null if the text of the script does
+ * not say it for sure. `after`: the field before it that a bytecode writes, if there is one. `length`: that of a list.
  */
 export function literalReader(records) {
   const scripts = records.filter((r) => r.kind === 'ScriptCompiled' && typeof r.fields.source === 'string');

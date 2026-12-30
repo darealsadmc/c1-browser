@@ -405,6 +405,7 @@ export class Shadow {
   #sweepAt = MOST_CELLS;
   #aside = []; // Stretches that go on later: { epoch, keep }
   #lengths = new Map(); // Of arrays, by their number
+  #literals = new Map(); // Number of an object -> puts the constants of its literal behind a field that is written
   #sized = new Map(); // Number of an object -> when its length was written last
   texts = new Set(); // Places in the code that count up what can be a text, see src/unproven-numbers.js
   #epoch = 0;
@@ -1300,6 +1301,7 @@ export class Shadow {
       case 'DefineNamedOwnPropertyInLiteral':
         f.set = { by: i, object: this.#get(f, o[0]), node: acc };
         this.#store(this.#get(f, o[0]), pool(1), acc);
+        if (name.endsWith('InLiteral')) this.#literals.get(this.#get(f, o[0]).v?.id)?.(pool(1).v);
         f.acc = constant(OTHER);
         return;
       // As if it were a method of the object: it changes it, and gives whether it could.
@@ -1392,7 +1394,13 @@ export class Shadow {
         const length = kind === 'array' ? this.#lengths.get(v?.id) : undefined;
         const own = name.includes('Empty') ? null : this.#literalsOf(f.code, offset, length);
         const node = this.#made(f, { name: 'fresh', kind: own && !length ? 'object' : kind, args: [] }, v);
-        for (const [key, value] of own ?? []) this.#store(node, constant(key), constant(value));
+        const put = (after) => {
+          for (const [key, value, by] of own) if (by === after) this.#store(node, constant(key), constant(value));
+        };
+        if (!own) return node;
+        put(undefined);
+        // The rest is there already as well, but the fields have the order in which they stand in the code.
+        if (!length && own.some(([, , after]) => after !== undefined)) this.#literals.set(v.id, put);
         return node;
       });
       return;
