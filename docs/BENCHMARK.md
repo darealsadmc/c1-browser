@@ -139,7 +139,7 @@ Other work ran on the computer at the same time, so the seconds are higher than 
 
 ## The quick check
 
-`npm run benchmark:check` runs 15 quick cases that work, one of each kind, and one of each kind that does not work yet. It compares every number
+`npm run benchmark:check` runs 26 quick cases that work and 5 that do not work yet. It compares every number
 with `bench/benchmark/kept.json`, ends with 1 if one fell and says which. Time and memory are not judged, because a busy computer is slow
 without anybody's mistake. Who makes a number better writes the new ones down: `npm run benchmark -- --json bench/benchmark/kept.json`.
 
