@@ -123,6 +123,7 @@ export function evaluate(f, at) {
     case 'given':
     case 'new':
     case 'fresh':
+    case 'closure':
     case 'list':
     case 'spread':
     case 'global':
@@ -275,6 +276,11 @@ export function text(f, names = {}, outer = 0) {
     case 'global':
     case 'guest':
       return f[1];
+    case 'closure':
+      return `${t(f[1], 20)}(${f
+        .slice(2)
+        .map((a) => t(a))
+        .join(', ')})`;
     case 'fresh':
       return MADE[f[1]] ?? '<a new object>';
     case 'new':

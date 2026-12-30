@@ -25,7 +25,8 @@ import { CopiedLists } from './copied-lists.js';
 import { changerOf, movedBy } from './moved-handlers.js';
 import { KeptFormulas, KeptNode, stepsOfPosition } from './kept-formulas.js';
 import { noteBook } from './node-notes.js';
-import { functionTexts } from './named-functions.js';
+import { callsAtOnce, functionTexts } from './named-functions.js';
+import { MadeFunctions } from './made-functions.js';
 import { ScopeCopies } from './scope-copies.js';
 import { giveOneName, nameOutputs } from './one-name.js';
 import { joinCopies, workOf } from './same-code.js';
@@ -595,6 +596,7 @@ function liftWith(
       ran: new Set(), // Functions that were called, by the place of their code
       withInput: new Set(),
       copies: new ScopeCopies(),
+      functions: new MadeFunctions(records),
     };
     begins('lift, pass 1 of 2');
     return { looking, seen: cut(records, dispatch, { ...looking, part, parts }, most) };
@@ -605,10 +607,11 @@ function liftWith(
     dispatch = wider;
     ({ looking, seen } = look());
   }
-  const { names, handlers, chosen, literals, ran, withInput, copies } = looking;
+  const { names, handlers, chosen, literals, ran, withInput, copies, functions } = looking;
   const { runs, position: found, unproven, incoming, rewritten, eachStep, flows, before } = seen;
   names.settle();
   copies.settle();
+  functions.settle(({ script, start }) => copies.isCopied(`${script}:${start}`));
   // A dispatcher that was found by what it does has its position in a place that is known.
   if (found) position ??= placeName(found, names);
   const votes = runs.map((r) => countOf(r.counters.map(({ node }) => placeName(node, names))));
@@ -669,6 +672,7 @@ function liftWith(
       rewriting: incoming.sites,
       withInput,
       copies,
+      functions,
       before,
       rewritten,
       eachStep,
@@ -756,6 +760,7 @@ function cut(records, dispatch, about, most) {
     texts = new Set(),
     rewriting = new Set(),
     copies,
+    functions,
     withInput = new Set(), // Places in the code where `at` got a position that an input is in
     before: setUp, // What was set up before the first run, from the first pass
     rewritten = new Rewritten(),
@@ -1011,6 +1016,7 @@ function cut(records, dispatch, about, most) {
   const isChosen = (callee) => !first && chosen.has(variableOf(callee));
   const called = (node, of, pure) => {
     const { callee, args, v } = node;
+    if (node.kind === 'closure') return ['closure', makerOf(args[0].v), ...args.slice(1).map(of)];
     if (node.name === 'fresh' && args.length) return [node.kind, ...args.map(of)]; // Made of what is in others
     if (node.name === 'fresh') return ['fresh', isComplete(node) ? node.kind : 'unknown'];
     if (node.name === 'new') {
@@ -1031,6 +1037,12 @@ function cut(records, dispatch, about, most) {
   };
   const thing = (v) => {
     const name = names.of(v);
+    run.things.set(name, v);
+    return ['object', name];
+  };
+  // What gives a function that uses variables of a handler, see src/made-functions.js.
+  const makerOf = (v) => {
+    const name = `maker:${v.about}`;
     run.things.set(name, v);
     return ['object', name];
   };
@@ -1264,6 +1276,7 @@ function cut(records, dispatch, about, most) {
   // An instruction begins. `value` is what picked its code, `read` how that was read at the address `key` of the
   // program `id`.
   const select = ({ value, read, id, key, memory, opcode }, f) => {
+    if (first) for (const { within } of shadow.frames) functions.refuse(within);
     // Behind a call that left the VM, the interpreter that runs now is another one.
     const from = step ? shadow.frames.findIndex((frame) => frame.id === run.frame) : -1;
     const entered = from < 0 ? -1 : shadow.frames.findIndex((frame, n) => n > from && frame.outside);
@@ -1425,8 +1438,20 @@ function cut(records, dispatch, about, most) {
       if (step && f.from.v !== handler) copies.found(run.index, f.code, f.from, level, scope);
     };
   else shadowEyes.isCopy = (id) => copies.has(id);
+  functions.watch(shadow.codes);
+  if (first) {
+    shadowEyes.findsScope = (f, level, scope) => step && functions.found(f, level, scope);
+    shadowEyes.makes = (v, f) => step && !away() && functions.makes(v, f);
+  } else {
+    shadowEyes.takesOf = (v) => (step && !away() ? functions.takesOf(v) : null);
+    shadowEyes.isWritten = (v) => functions.isWritten(v);
+  }
   shadowEyes.outside = ({ callee, receiver, args, name }, code, site) => {
     if (!step) return false;
+    if (!first && callee?.v?.what === 'native' && callsAtOnce(name) && functions.asked.has(code.number)) {
+      leaving = null;
+      return true;
+    }
     if (isInterpreter(code)) {
       leaving = null;
       return true;
@@ -1481,6 +1506,7 @@ function cut(records, dispatch, about, most) {
     if (changes) saw(object, key, node.v, false);
     if (isBefore()) inputs.load(node, object);
     const isPage = object.v?.about === 'global';
+    if (first && step && !isPage && isScope(object.v)) functions.reads(running, node);
     // `globalThis.Math` is the same as `Math`, unless the page put something else there.
     const isNamed = !isPage && LANGUAGE.has(key.v) && globals.get(object.v?.id) === 'globalThis' && !node.from;
     if ((isPage || isNamed) && node.v instanceof Ref && !globals.has(node.v.id)) globals.set(node.v.id, key.v);
@@ -1515,6 +1541,7 @@ function cut(records, dispatch, about, most) {
   // The function that runs next. An opcode whose handler was replaced is an opcode of its own from then on.
   const picked = (node, object) => {
     handler = node.v;
+    if (first) functions.refuse(functions.codeOf(node.v)?.number);
     table = object.v;
     if (table instanceof Ref) tables.add(table.id);
     handlers.add(node.v);
@@ -1761,6 +1788,8 @@ function cut(records, dispatch, about, most) {
     for (const flow of bothFlows) flow.enter(f, passed, !run && !isLater);
     if (first) ran.add(`${f.code.script}:${f.code.start}`);
     if (f.outside && !caller.outside) strangers.add(f.id);
+    if (first && step) functions.enter(f, caller);
+    if (stretch && caller?.call && !caller.outside) seesEntry(caller.call, f.given);
     if (first && caller?.outside) copies.isBusy(caller.code);
     if (!isBefore()) return;
     inputs.enter(f, caller, passed);
@@ -1789,6 +1818,29 @@ function cut(records, dispatch, about, most) {
     if (!stretch || node.v === OTHER || f.outside) return;
     if (first && isCode(node.v)) chooses({ op: 'reg', code: f.code.number, name }, node);
     stretch.writes.set(registerName(f.code.number, name), { node, v: node.v, since: stretch.calls.length });
+  };
+  // `list.some(f)` reads the list without a word in the trace, but f gets what it read.
+  const seesEntry = (call, [, ...given]) => {
+    const { callee, receiver, args, name } = call;
+    if (callee?.v?.what !== 'native' || !/^(Array|typed)$/.test(receiver?.v?.what)) return;
+    if (!/^(forEach|map|flatMap|filter|find(Last)?(Index)?|some|every|reduce(Right)?)$/.test(name)) return;
+    const isReduce = name.startsWith('reduce');
+    const isBackward = /Last|Right/.test(name);
+    const length = shadow.lengthOf(receiver.v);
+    if (isBackward && length === undefined) return;
+    const see = (n, at) => {
+      const cell = `${receiver.v.id}.${isBackward ? length - 1 - n : n}`;
+      const isWritten = stretch.writes.has(cell) || stretch.aside.some(([place]) => place === cell);
+      if (at < given.length && given[at] !== OTHER && !isWritten && !stretch.reads.has(cell))
+        stretch.reads.set(cell, given[at]);
+    };
+    const rounds = (call.rounds = (call.rounds ?? -1) + 1);
+    const isLate = isReduce && args.length < 2; // The first entry is what it begins with
+    if (isLate && !rounds) see(0, 0);
+    const at = Number(isReduce); // Of the entry, behind what was gathered so far
+    const place = given[at + 1];
+    const told = isBackward ? length - 1 - place : place;
+    see(Number.isInteger(place) ? told : rounds + Number(isLate), at);
   };
   // What an instruction makes with a constructor is a new object each time, and so is a function that nobody called. If
   // it ran it is known by its code: a handler, a function of the program, or one that the interpreter has for itself.
@@ -1920,6 +1972,7 @@ function cut(records, dispatch, about, most) {
     versions,
     codes: shadow.codes,
     textOf: functionTexts(records, shadow.codes),
+    makers: functions.texts(),
     names: names.given,
   };
 }

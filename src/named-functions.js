@@ -4,7 +4,7 @@
 import { isFunction, parse, scopesOf, usedBy, walk } from './scopes.js';
 import { isAlwaysThere, isStandard } from './standard.js';
 
-const PLACE = /^function:(\d*):(\d+)$/;
+const PLACE = /^(function|maker):(\d*):(\d+)$/;
 const MOST_TEXT = 2000; // Characters. What is longer hides the program
 // These mean what the function stands in, or how it was called.
 const AROUND = new Set(['ThisExpression', 'Super', 'MetaProperty']);
@@ -48,22 +48,32 @@ export function isClosed(text) {
   }
 }
 
+const AT_ONCE =
+  /^(forEach|map|flatMap|filter|find|findIndex|findLast|findLastIndex|some|every|reduce|reduceRight|sort|toSorted|from|groupBy|replace|replaceAll)$/;
+/** Whether a function of the language calls the one it gets until it is over, and never again. */
+export const callsAtOnce = (name) => AT_ONCE.test(name);
+
 /** The names of these functions in one program, and the lines that declare them. */
 export class NamedFunctions {
   #names = new Map(); // Name in the formulas -> { name, line }
   #textOf;
-  constructor(textOf) {
+  #makers;
+  /** `makers`: texts of the functions that give one which uses variables of a handler, see src/made-functions.js. */
+  constructor(textOf, makers = new Map()) {
     this.#textOf = textOf;
+    this.#makers = makers;
   }
   /** What the code calls the function that has this name in the formulas, or null if it is none. */
   of(about, taken) {
-    const [, script, start] = PLACE.exec(about) ?? [];
+    const [, what, script, start] = PLACE.exec(about) ?? [];
     if (start === undefined) return null;
     if (!this.#names.has(about)) {
-      let name = `fn${start}`;
-      for (let n = 2; taken.has(name); n++) name = `fn${start}_${n}`;
+      const first = `${what === 'maker' ? 'make' : 'fn'}${start}`;
+      let name = first;
+      for (let n = 2; taken.has(name); n++) name = `${first}_${n}`;
       taken.add(name);
-      this.#names.set(about, { name, line: this.#declare(name, this.#textOf?.(script, Number(start))) });
+      const text = what === 'maker' ? this.#makers.get(about) : this.#textOf?.(script, Number(start));
+      this.#names.set(about, { name, line: this.#declare(name, text) });
     }
     return this.#names.get(about).name;
   }

@@ -708,7 +708,7 @@ export function decompile(lifted, explained, { run: index = 0, others = [] } = {
     taken: new Set(),
     common: new Map(),
     variables: lifted.variables,
-    functions: new NamedFunctions(lifted.textOf),
+    functions: new NamedFunctions(lifted.textOf, lifted.makers),
   };
   const about = { lifted, explained, guests, naming };
   const main = functionOf(about, guests.main);

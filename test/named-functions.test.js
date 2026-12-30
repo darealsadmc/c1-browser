@@ -47,8 +47,17 @@ test('a function that uses nothing from outside stands in the code', { skip }, a
   }
 });
 
-test('any other function has a name, and says what is missing when it is called', { skip }, async () => {
+test('a function that uses a variable of the interpreter gets its value', { skip }, async () => {
   const { made, reading } = await read('(x) => x + k', 7, 3, 'let k = 1;');
+  assert.match(made.code, /const make\d+ = \(k\) => \(x\) => x \+ k;/, made.code);
+  for (const given of ['7, 3', '1, 2', '40, 9'].map((t) => t.split(', ').map(Number)))
+    assert.equal(runs(made, ...given), vm.runInNewContext(source('(x) => x + k', ...given, 'let k = 1;')), made.code);
+  assert.match(reading.state, /^(checked|fits)$/, JSON.stringify(reading));
+});
+
+test('any other function has a name, and says what is missing when it is called', { skip }, async () => {
+  // It reads a register, which the program has no list for.
+  const { made, reading } = await read('(x) => x + r[1]', 7, 3);
   assert.doesNotMatch(made.code, /function:/);
   assert.throws(() => runs(made, 7, 3), /uses more than what it is given/, made.code);
   assert.equal(reading.state, 'open', JSON.stringify(reading));

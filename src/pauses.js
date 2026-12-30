@@ -11,7 +11,7 @@ const isPlain = (v) =>
 const variablesIn = (f) => [...walk(f)].filter(([op]) => op === 'var').map(([, name]) => name);
 // Whether a formula is made of variables and numbers only.
 const isOfVariables = (f) => [...walk(f)].every(([op]) => !OTHERS.has(op));
-const OTHERS = new Set(['cell', 'char', 'call', 'result', 'given', 'object', 'op', 'pc', 'next', 'here', 'at', 'to', 'threw', 'fresh', 'global', 'invoke']); // prettier-ignore
+const OTHERS = new Set(['cell', 'char', 'call', 'result', 'given', 'object', 'op', 'pc', 'next', 'here', 'at', 'to', 'threw', 'fresh', 'closure', 'global', 'invoke']); // prettier-ignore
 
 /** Takes the counts out of the ways of all instructions. `opcodes` as explain() has them. */
 export function dropPauses(opcodes, runs) {

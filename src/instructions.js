@@ -670,11 +670,15 @@ function takesEnd([op, name, list, start, count, ...more]) {
 // are nothing that it does.
 function withoutUnused(way) {
   const { conditions, effects, end, calls, cuts } = way;
-  const others = calls.filter(([op]) => op !== 'fresh');
+  const isMaking = ([op]) => op === 'fresh' || op === 'closure';
+  const others = calls.filter((f) => !isMaking(f));
   if (others.length === calls.length) return way;
   const formulas = [conditions.map(([f]) => f), effects.map(({ to, f }) => [to, f]), end, others];
   const used = new Set([...parts(formulas)].map(([, n]) => n));
-  const isLeft = (f, n) => f[0] !== 'fresh' || used.has(n);
+  // A function holds what was made before it.
+  for (let n = calls.length - 1; n >= 0; n--)
+    if (used.has(n) && calls[n][0] === 'closure') for (const [, k] of parts(calls[n])) used.add(k);
+  const isLeft = (f, n) => !isMaking(f) || used.has(n);
   const numberOf = (n) => calls.slice(0, n).filter(isLeft).length;
   const renumber = (f) => change(f, (g) => (g[0] === 'result' ? ['result', numberOf(g[1])] : g));
   const inEnd = (e) => {
