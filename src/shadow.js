@@ -18,6 +18,7 @@ import { outputsOf, row, ruleOf } from './bytecodes.js';
 import { longTexts } from './long-texts.js';
 import { Buffer } from './platform.js';
 import { literalReader } from './literal-contents.js';
+import { patternOf } from './patterns.js';
 import { numberLike } from './same-code.js';
 
 export class Ref {
@@ -47,6 +48,15 @@ export const isText = (v) => typeof v === 'string' || (v instanceof Ref && v.wha
 const MOST_ALIKE = 6; // Levels of two calculations that are compared
 const MOST_PARTS = 8; // Of a sum that is taken apart
 const MOST_LETTERS = 16; // Of a piece that is read letter by letter
+// How a DataView reads: how many bytes, and what makes the number out of them.
+const BYTES = {
+  getUint8: { size: 1 },
+  getInt8: { size: 1, as: 'i8' },
+  getUint16: { size: 2 },
+  getInt16: { size: 2, as: 'i16' },
+  getInt32: { size: 4 },
+  getUint32: { size: 4, as: 'u32' },
+};
 const letterOf = (char) => ({
   op: 'call',
   args: [constant(undefined), char],
@@ -403,6 +413,7 @@ export class Shadow {
   // For VMs: all ways to read a letter of a text become one, since a program can be kept in one, and every read says
   // how its own address was found.
   precise = false;
+  remembered = null; // Lists that keep what was decoded from the program, see src/remembered.js
   own = null; // And what the script gives names to and never changes is a constant, see src/own-constants.js
   unseen = new Set(); // Values that stood in a place which held another one, and nobody was seen writing them
   answers = new Map(); // Questions with only one answer, "object property" -> true or false
@@ -909,7 +920,14 @@ export class Shadow {
   #load(object, key, v) {
     if (key.op === 'const' && primitive(v) && (this.lists.has(object.v?.id) || this.#isOwn(object, key))) return constant(v); // prettier-ignore
     this.#eyes.touch?.(object, key);
+    const match = this.#matches.get(object.v?.id);
+    const piece = match && !this.#isOld(match) && match.pieces.get(key.v);
+    if (piece && isSame(piece.v, v)) return piece;
+    if (match && key.v === 'groups' && v instanceof Ref)
+      this.#matches.set(v.id, { pieces: match.named, epoch: match.epoch });
     const cell = this.#place(object, key);
+    const again = this.remembered?.get(cell, key, (node) => this.#again(node));
+    if (again && isSame(again.v, v)) return again;
     const held = cell && this.#cells.get(cell);
     let node = this.#eyes.isShared?.(object.v) ? undefined : held?.node;
     // How long a list is follows from what is put into it, and `arguments` has its length from the beginning.
@@ -939,6 +957,12 @@ export class Shadow {
     this.#eyes.load?.(node, object, key);
     return node;
   }
+  // A node as if it was made now.
+  #again(node) {
+    const made = { ...node, serial: ++this.#serial };
+    if (made.op === 'cell') this.#eyes.load?.(made, ...made.args);
+    return made;
+  }
   #isOwn({ v: object }, { v: key }) {
     if (!this.own || !(object instanceof Ref)) return false;
     if (object.what === 'scope') return this.own.places.has(`${object.id}.${key}`);
@@ -956,6 +980,8 @@ export class Shadow {
   #store(object, key, node) {
     this.#eyes.touch?.(object, key);
     const { v: target } = object;
+    this.#matches.get(target?.id)?.pieces.delete(key.v);
+    if (key.v === 'lastIndex' && this.#patterns.has(target?.id)) this.#patterns.get(target.id).isLost = false;
     const kind = target instanceof Ref && target.what === 'typed' ? target.about : '';
     let kept = node;
     if (kind in CALC && primitive(node.v) && !/^(bigint|symbol)$/.test(typeof node.v)) {
@@ -965,6 +991,7 @@ export class Shadow {
     const cell = this.#place(object, key);
     let longer;
     if (cell) this.#cells.set(cell, { node: kept, epoch: this.#epoch });
+    this.remembered?.put(cell, object, key, kept);
     if (target instanceof Ref && this.#lengths.has(target.id)) {
       if (Number.isInteger(key.v) && key.v >= this.#lengths.get(target.id)) {
         this.#lengths.set(target.id, key.v + 1);
@@ -1265,8 +1292,17 @@ export class Shadow {
         if (made.built && isSame(made.built.v, v)) return made.built;
         if (!native) return this.#given(v, `new ${callee.v instanceof Ref ? callee.v.about : ''}`);
         if (v instanceof Ref && COLLECTIONS.has(callee.v.about)) v.collection = callee.v.about;
+        if (callee.v.about === 'RegExp') this.#learn(v, patternOf(args[0]?.v, args[1]?.v));
         this.#workedOut(v, args, newest);
         return this.#made(f, { name: 'new', callee, args }, v);
+      });
+      return;
+    }
+    if (name === 'CreateRegExpLiteral' && this.#eyes.isProgram) {
+      const pattern = patternOf(f.code.constants[o[0]], o[2]);
+      wait((v) => {
+        this.#learn(v, pattern);
+        return this.#given(v, name);
       });
       return;
     }
@@ -1418,6 +1454,8 @@ export class Shadow {
   #variable({ context, slot }) {
     return [constant(this.#context(context)), constant(slot)];
   }
+  #matches = new Map(); // List that exec() gave -> { pieces, epoch }: the letters of the text that lie in it
+  #patterns = new Map(); // Regular expression that goes on at its lastIndex -> { source, flags }
   #contexts = new Map();
   #literalsOf;
   #suspended = new Map(); // Code -> generator -> its registers
@@ -1477,6 +1515,17 @@ export class Shadow {
         if (at) return this.#load(receiver, at, v);
       }
       if (native && !lookedUp && name === 'imul') return { op: 'imul', args, v };
+      if (native && !lookedUp && BYTES[name]) {
+        const read = this.#ofBytes(BYTES[name], receiver, args, v);
+        if (read) return read;
+      }
+      if (native && !lookedUp && /^(exec|match)$/.test(name)) {
+        const [expression, text] = name === 'exec' ? [receiver, args[0]] : [args[0], receiver];
+        const found = this.#found(name, expression, text, v);
+        if (found) return found;
+      }
+      // Any other search moves its lastIndex as well, and nobody says where to.
+      if (native && this.#patterns.size) this.#loseIndex([receiver, ...args]);
       // A program can be kept in a text. `charCodeAt.call(text, n)` reads it as well.
       const isBorrowed = name === 'call' && receiver.v?.what === 'native' && !isLookedUp(receiver) && args.length > 0;
       const [method, text, given] = isBorrowed ? [receiver.v.about, args[0], args.slice(1)] : [name, receiver, args];
@@ -1486,6 +1535,55 @@ export class Shadow {
       }
       return called(v);
     };
+  }
+  // A number that a DataView reads out of a buffer, put together from its bytes. Only for a program: what the VM works
+  // on can be written in ways that nobody sees here, so there it stays a call.
+  #ofBytes({ size, as }, view, [at, little], v) {
+    if (!(at?.v >= 0) || (little && !primitive(little.v)) || typeof v !== 'number' || !this.#eyes.isProgram?.(view.v))
+      return null;
+    const bytes = Array.from({ length: size }, (_, n) => {
+      const shift = 8 * (little?.v ? n : size - 1 - n);
+      const byte = this.#load(view, plus(at, n), (v >>> shift) & 255);
+      return shift ? this.#two('<<', byte, constant(shift)) : byte;
+    });
+    const whole = bytes.reduce((a, b) => this.#two('|', a, b));
+    return as ? { op: as, args: [whole], v } : whole;
+  }
+  #learn(expression, pattern) {
+    if (/[gy]/.test(pattern?.flags) && expression instanceof Ref) this.#patterns.set(expression.id, pattern);
+  }
+  #loseIndex(nodes) {
+    for (const node of nodes) {
+      const pattern = this.#patterns.get(node?.v?.id);
+      if (pattern) pattern.isLost = true;
+    }
+  }
+  // What a regular expression finds in a program, from its `lastIndex` on: each piece letter by letter. Null if it is not
+  // known what it looks for or where it begins.
+  #found(name, expression, text, v) {
+    const { id } = expression?.v ?? {};
+    const pattern = this.#patterns.get(id);
+    if (!pattern || pattern.isLost || typeof text?.v !== 'string' || !this.#eyes.isProgram?.(text.v)) return null;
+    if (name === 'match' && pattern.flags.includes('g')) return null; // Finds all of them
+    const from = this.#cells.get(`${id}.lastIndex`)?.node ?? constant(0);
+    const own = new RegExp(pattern.source, `${pattern.flags.replace('d', '')}d`);
+    own.lastIndex = from.v;
+    const found = own.exec(text.v);
+    if (!found || !(v instanceof Ref) || Number(v.about) !== found.length) return null;
+    this.#eyes.finds?.(id, text.v);
+    const { groups: places = {}, ...listed } = found.indices;
+    const lettersOf = (all, where) => {
+      const pieces = Object.entries(all).map(([n, piece]) => {
+        const letters = piece && this.#letters(text, plus(from, where[n][0] - from.v), piece);
+        return [Number.isNaN(Number(n)) ? n : Number(n), letters];
+      });
+      return new Map(pieces.filter(([, letters]) => letters));
+    };
+    const named = lettersOf(found.groups ?? {}, places);
+    this.#matches.set(v.id, { pieces: lettersOf([...found], listed), named, epoch: this.#epoch });
+    this.#store(constant(expression.v), constant('lastIndex'), plus(from, own.lastIndex - from.v));
+    // Not told as a call: to read the program is nothing that the program does.
+    return { op: 'call', name: 'fresh', kind: 'array', args: [], pure: false, v, serial: ++this.#serial };
   }
   // The number of a letter of a text. V8 says what it is, also where only the beginning of the text is known.
   #char(text, at, v) {
