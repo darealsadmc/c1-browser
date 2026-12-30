@@ -1,4 +1,6 @@
 // The harness for models: one MCP tool per verb, over newline-delimited JSON-RPC on stdio.
+import { asCall } from './mcp-calls.js';
+import { inVersion, ME, META, STATELESS } from './mcp-words.js';
 import { linesOf } from './message-lines.js';
 import { APPS, PANEL, panels, readPanel } from './panel.js';
 import { NotYetAsked, Questions } from './questions.js';
@@ -7,12 +9,9 @@ import { explained, toolList, withOldTitles } from './tool-list.js';
 import { json, RULE } from './untrusted.js';
 import { harness } from './verbs.js';
 
-const STATELESS = '2026-07-28'; // Each request says its version; there is no beginning to agree on one.
 const VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const IN_ONE = '2025-03-26'; // The only version in which a client can send several messages in one
 const TITLES = '2025-06-18'; // Since then a tool has a title of its own
-const META = 'io.modelcontextprotocol/';
-const ME = { name: 'c1-browser', title: 'C1 Browser', version: '0.1.0' };
 const LISTS = new Set(['server/discover', 'tools/list', 'prompts/list', 'resources/list', 'resources/templates/list', 'resources/read']);
 const FRESH = 3600_000; // The lists only change with a new version of C1.
 const CAN = { tools: {}, prompts: {}, resources: {}, extensions: { [APPS]: {} } };
@@ -56,7 +55,7 @@ function answerOf(result) {
 }
 
 export async function serveMcp(store, { input = process.stdin, output = process.stdout, structure = false, anySite = false } = {}) {
-  const { verbs, call, step, close } = harness(store, { typed: true, structure, anySite });
+  const { verbs, call, step, close, forget } = harness(store, { typed: true, structure, anySite });
   // Clients that read lines with node:readline would cut a message at these two.
   const inOneLine = (text) => text.replace(/[\u2028\u2029]/g, (c) => (c === '\u2028' ? '\\u2028' : '\\u2029'));
   const write = (m) => output.write(`${inOneLine(JSON.stringify(m))}\n`);
@@ -87,9 +86,10 @@ export async function serveMcp(store, { input = process.stdin, output = process.
     },
     ping: () => ({}),
     'tools/list': () => ({ tools: listed }),
-    'tools/call': (p) => {
+    'tools/call': (p, id) => {
       const { name, arguments: args, _meta: meta } = p;
-      return run(name, args, stepper(meta?.progressToken), questions.asker(p)).then(answerOf, (e) => e instanceof NotYetAsked ? e.result : ({ content: [{ type: 'text', text: json({ error: e.message }) }], isError: true }));
+      const work = () => run(name, args, stepper(meta?.progressToken), questions.asker(p));
+      return asCall(id, work, forget).then(answerOf, (e) => e instanceof NotYetAsked ? e.result : ({ content: [{ type: 'text', text: json({ error: e.message }) }], isError: true }));
     },
     'prompts/list': () => ({ prompts: RECIPES.map(promptOf) }),
     'prompts/get'({ name, arguments: args = {} }) {
@@ -111,9 +111,9 @@ export async function serveMcp(store, { input = process.stdin, output = process.
         throw failure(-32022, 'Unsupported protocol version', { supported: [STATELESS, ...VERSIONS], requested: version });
       }
       if (!Object.hasOwn(methods, method)) throw failure(-32601, `Unknown method ${method}`);
-      const result = await methods[method](p);
+      const result = await methods[method](p, id);
       const stateless = version === STATELESS || method === 'server/discover';
-      give({ id, result: stateless ? { resultType: 'complete', ...(LISTS.has(method) && { ttlMs: FRESH, cacheScope: 'private' }), ...result, _meta: { [`${META}serverInfo`]: ME } } : result });
+      give({ id, result: inVersion(result, stateless, LISTS.has(method) && { ttlMs: FRESH, cacheScope: 'private' }) });
     } catch ({ code = -32603, message, data }) {
       give({ id, error: { code, message, data } });
     }

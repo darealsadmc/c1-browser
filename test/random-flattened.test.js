@@ -5,10 +5,11 @@ import test from 'node:test';
 import vm from 'node:vm';
 import { deobfuscate } from '../src/deobfuscate.js';
 import { flatProgram, sumProgram } from './flat-programs.js';
+import { inTime } from './in-time.js';
 
 const [FROM, TO] = (process.env.C1_SEEDS ?? '1-200').split('-').map(Number);
 const PART = 25; // Programs in one test
-const run = (code) => vm.runInNewContext(code, {}, { timeout: 2000 });
+const run = (code) => inTime((timeout) => vm.runInNewContext(code, {}, { timeout }));
 
 let opened = 0;
 const KINDS = { programs: flatProgram, 'programs with a list for a state,': sumProgram };

@@ -22,6 +22,21 @@ export function versions() {
 const APART = /^(Wide|ExtraWide|DebugBreak\w*|Abort|Illegal|IncBlockCounter)$/;
 export const isReachable = (bytecode) => !APART.test(bytecode);
 
+// What the code generator of V8 writes only with a flag. Whether that is an experiment, which nobody has switched on
+// who did not ask for it, is read from the build.
+const WITH_FLAG = {
+  ArrayDestructure: 'array_destructure_bytecode',
+  ForOfNext: 'for_of_optimization',
+  GetPrivateField: 'private_field_bytecodes',
+  SetPrivateField: 'private_field_bytecodes',
+};
+/** Names of the bytecodes that belong to an experiment of V8, which is off. */
+export function experiments() {
+  const flags = read('v8/src/flags/flag-definitions.h');
+  const off = new Set([...flags.matchAll(/^DEFINE_EXPERIMENTAL_FEATURE\(\s*(\w+),/gm)].map(([, name]) => name));
+  return new Set(Object.keys(WITH_FLAG).filter((name) => off.has(WITH_FLAG[name])));
+}
+
 /** Names of all bytecodes. */
 export function bytecodes() {
   const text = read('v8/src/interpreter/bytecodes.h')

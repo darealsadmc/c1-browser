@@ -71,8 +71,12 @@ const pick = (value, options, onchange, more) =>
 function empty(tracer) {
   const { threads, error, stage, now } = tracer;
   const say = (title, ...more) => el('div', { class: 'empty' }, el('h2', {}, title), ...more);
-  if (error === 'Stopped')
-    return say(error, el('button', { type: 'button', class: 'plain', onclick: () => tracer.again() }, 'Read again'));
+  if (error.startsWith('Stopped'))
+    return say(
+      'Stopped',
+      error !== 'Stopped' && el('p', {}, error),
+      el('button', { type: 'button', class: 'plain', onclick: () => tracer.again() }, 'Read again'),
+    );
   if (error) return say(faultTitle(threads), el('p', {}, error), threads?.length > 1 && threadPick(tracer));
   if (threads && !threads.length)
     return say(
@@ -88,7 +92,7 @@ function empty(tracer) {
   return say(stage?.stage ?? 'Reading', el('p', {}, about), progress);
 }
 const threadPick = (tracer) =>
-  pick(String(tracer.now.thread), tracer.threads.map((t, k) => [String(k + 1), `thread ${t.name}  ${bytes(t.bytes)}`]), (v) => tracer.set({ thread: Number(v), dispatcher: 1, choices: {}, n: 0 }), { 'aria-label': 'Thread' }); // prettier-ignore
+  pick(String(tracer.now.thread), tracer.threads.map((t, k) => [String(k + 1), `thread ${t.name}  ${bytes(t.bytes)}`]), (v) => tracer.set({ thread: Number(v), dispatcher: 0, choices: {}, n: 0 }), { 'aria-label': 'Thread' }); // prettier-ignore
 
 // ---- Tables
 // What was not worked out. Where nothing is open the column would only take room.
@@ -471,6 +475,7 @@ export function tracerView(app, tracer) {
   const isEvery = now.role === EVERY_SLOT;
   const bar = viewBar(app, table, chips, isNarrow ? '' : known,
     tracer.threads.length > 1 && threadPick(tracer),
+    meta.isStopped && button('Read whole', () => tracer.again(), { title: 'The reading was stopped. Read the trace from its beginning' }),
     now.part === 'graph' && button('Fit', fitFlow, { title: 'The whole graph. Drag to move, wheel to zoom' }),
     now.part === 'values' && button('Every slot', () => tracer.set({ role: isEvery ? '' : EVERY_SLOT }), { class: 'plain', 'aria-pressed': String(isEvery), title: 'All values that were ever written, below each other' }),
     button(sure, () => tracer.set({ part: 'reading' }), { class: 'plain sure', 'data-state': meta.reading.state, title: about })); // prettier-ignore

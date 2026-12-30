@@ -112,6 +112,8 @@ export class Code {
     try {
       const doc = await this.doc(who.script);
       view.show(doc, who.line === undefined && who.offset === undefined ? undefined : placeIn(doc, who), height);
+      // With the code: above it the bar can take several lines, and code that is there must not move down.
+      if (view === this.#views.tab) this.#drawBar();
       this.#mark(view, doc);
     } catch (e) {
       view.clear(e.message);

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import { chooseVm, judge, noProgram, readingOf, withTrial } from './candidates.js';
 import { explain } from './explain.js';
 import { lift } from './lift.js';
+import { saysStopped } from './limit.js';
 import { moreWays } from './more-ways.js';
 import { canRun, resultOf } from './run-script.js';
 import { sourceOf, traceOf } from './step-traces.js';
@@ -11,8 +12,6 @@ import { TracedVm, dispatchOf } from './traced-vm.js';
 
 const MOVED =
   'when the script ran again its VM stood at another place, so there is no copy of the program: instructions that never ran are missing'; // prettier-ignore
-
-const LARGEST = 1 << 28; // Bytes of a trace with several inputs
 
 // Traces twice: the second time with a copy of the program, once it is known which bytecode reads it. `trace` runs
 // the script and gives the records of its threads; `first` is what it gave before.
@@ -67,7 +66,7 @@ async function withItsProgram({ site, fetch }, again) {
 // The same VM with the ways of other inputs, see src/more-ways.js. It says what was added, or why nothing was.
 async function widened(vm) {
   if (!canRun()) return { vm, note: 'No more ways: the V8 test program is not here' };
-  const trace = async (script) => (await withProgram((tag) => traceOf(script, tag, LARGEST)))[0];
+  const trace = async (script) => (await withProgram((tag) => traceOf(script, tag)))[0];
   const { why, inputs, records, reading, trial, ...ready } = await moreWays(vm.trial, trace, resultOf);
   if (why) return { vm, note: `No more ways: ${why}` };
   const runs = ready.lifted.runs.length;
@@ -163,5 +162,11 @@ export function vmOpener(store, hidden = () => [], alone = (job) => job(), resol
     return last.vm;
   };
   open.records = (source, how) => recordsOf(resolve(source), how);
+  // Somebody ended the reading of the last one. Until this is called its part answers every question about it.
+  open.forget = () => {
+    if (!saysStopped(last?.vm.lifted.ended)) return false;
+    last = traced = null;
+    return true;
+  };
   return open;
 }

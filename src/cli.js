@@ -7,9 +7,11 @@ import { ASKING } from './cli-ask.js';
 import { wordsOf } from './cli-words.js';
 import { Progress } from './cli-progress.js';
 import { roomFor } from './limit.js';
+import { serveThroughFront } from './mcp-front.js';
 
 const { command } = wordsOf(process.argv.slice(2));
-if (!ASKING.includes(command)) await import('./cli-run.js');
+if (command === 'mcp') serveThroughFront(process.argv.slice(2));
+else if (!ASKING.includes(command)) await import('./cli-run.js');
 else {
   const megabytes = roomFor();
   const progress = new Progress();

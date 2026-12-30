@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import vm from 'node:vm';
 import { deobfuscate, STEP_NAMES } from '../src/deobfuscate.js';
+import { inTime, isTooLong } from './in-time.js';
 import { plainProgram } from './plain-programs.js';
 
 const [FROM, TO] = (process.env.C1_SEEDS ?? '1-150').split('-').map(Number);
@@ -14,7 +15,8 @@ function show(value) {
   if (typeof value === 'function') return 'function';
   return `${typeof value} ${Object.is(value, -0) ? '-0' : String(JSON.stringify(value))}`;
 }
-function run(code, { second, names }) {
+const run = (code, program) => inTime((timeout) => runFor(timeout, code, program));
+function runFor(timeout, code, { second, names }) {
   const said = [];
   const say = (x) => {
     said.push(show(x));
@@ -23,8 +25,9 @@ function run(code, { second, names }) {
   const context = vm.createContext({ page: 'page', other: 'other', say });
   const tried = (text) => {
     try {
-      return vm.runInContext(text, context, { timeout: 2000 });
+      return vm.runInContext(text, context, { timeout });
     } catch (e) {
+      if (isTooLong(e, timeout)) throw e;
       said.push(`ended by ${e.name} ${e.code ?? ''}`);
       return undefined;
     }

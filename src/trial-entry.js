@@ -44,7 +44,7 @@ const pathKey = (path) => JSON.stringify(path.map(String));
  */
 export function entryOf(records, lifted, made, names) {
   let found;
-  begins('trial, what ran before the VM');
+  begins('trial');
   const why = untilLimit(
     () => 'what ran before the VM began',
     () => (found = entryIn(records, lifted, made, names)),

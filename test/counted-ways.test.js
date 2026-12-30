@@ -11,7 +11,12 @@ import { traceOf } from '../src/step-traces.js';
 import { skip } from './hook.js';
 import { LONG_PATHS, PATHS, programOf } from './input-paths.js';
 
-const WAYS = { ...PATHS, ...LONG_PATHS };
+const WAYS = {
+  ...PATHS,
+  ...LONG_PATHS,
+  'two entries that change places': '(() => { var l = [x, 0], t = l[0]; l[0] = l[1]; l[1] = t; return l[1]; })()',
+  'two fields that change places': '(() => { var l = { a: x, b: 0 }, t = l.a; l.a = l.b; l.b = t; return l.b; })()',
+};
 // These hand on a number that a typed array made, or give what holds it an own number first.
 const NUMBERS = new Set(['two views of one buffer']);
 
@@ -41,6 +46,7 @@ const SHOWN = ['a variable of a closure', 'a list that is turned round', 'a list
   'a list that loses its first',
   'a list that is cut',
   'a list that is sorted',
+  'two entries that change places',
 ]);
 for (const name of SHOWN)
   test(`it counts right for a text of digits: ${name}`, { skip }, async () => {

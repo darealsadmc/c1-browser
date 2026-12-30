@@ -2,7 +2,8 @@
 // page (vm-worker.js) says about it.
 import { Latest } from './latest.js';
 
-const FIRST = { part: 'steps', n: 0, thread: 1, dispatcher: 1, choices: {}, against: 'last', pin: null, role: '', changed: false, opcode: '' }; // prettier-ignore
+// dispatcher: 0 until the worker has chosen the best one.
+const FIRST = { part: 'steps', n: 0, thread: 1, dispatcher: 0, choices: {}, against: 'last', pin: null, role: '', changed: false, opcode: '' }; // prettier-ignore
 // What makes another place of the view for back and forward. The rest is how somebody looks at it.
 const OF_PLACE = ['part', 'thread', 'dispatcher', 'n', 'role', 'opcode'];
 /** In place of a role: the values of all of them. */
@@ -28,6 +29,7 @@ export class Tracer {
   #waiting = new Map();
   #asked = 0;
   #opened = '';
+  #stops = null; // Memory shared with the worker: how often somebody asked for an end
 
   #start;
   #end = () => {}; // Says that the lifting is over
@@ -56,8 +58,15 @@ export class Tracer {
     this.now = { ...FIRST };
     this.#clear();
   }
-  // The worker cannot be interrupted, so it goes, and what it knew with it.
+  // A worker that computes hears nothing. Where this page may share memory with it (#shared), it finds the order
+  // there and answers with what it has read. Otherwise, or when asked once more, it goes, and what it knew with it.
   stop() {
+    if (this.#stops && this.threads && !Atomics.load(this.#stops, 0)) {
+      Atomics.store(this.#stops, 0, 1);
+      this.stage = { ...this.stage, stage: 'Stopping' };
+      this.#later(0);
+      return;
+    }
     this.#end();
     this.#worker?.terminate();
     this.#worker = null;
@@ -92,12 +101,18 @@ export class Tracer {
         this.error = `The worker did not start: ${e.message || 'a file of it is missing'}`;
         this.#later(0);
       };
-      this.#worker.postMessage({ ask: 'begin', ...this.#source });
+      this.#stops = this.#shared();
+      this.#worker.postMessage({ ask: 'begin', stops: this.#stops, ...this.#source });
     }
     return new Promise((answer) => {
       this.#waiting.set(++this.#asked, answer);
       this.#worker.postMessage({ ...question, ask: what, to: this.#asked });
     });
+  }
+
+  // Only pages that the browser keeps apart from all others may share memory.
+  #shared() {
+    return globalThis.crossOriginIsolated ? new Int32Array(new SharedArrayBuffer(4)) : null;
   }
 
   // An opcode of the open interpreter, as names are kept for it.
@@ -169,6 +184,13 @@ export class Tracer {
     if (part === 'opcodes') this.opcodes.want({ ask: 'opcodes', run: this.moment.data?.top ?? 1 });
     if (part === 'sent') this.sent.want({ ask: 'sent' });
   }
+  // From now on the place says which dispatcher was chosen, so going back does not choose again.
+  #show(meta) {
+    this.meta = meta;
+    const { thread, choices } = this.now;
+    this.now.dispatcher = meta.dispatcher;
+    this.#opened = JSON.stringify([thread, meta.dispatcher, choices]);
+  }
   async #open(question, key) {
     this.meta = null;
     this.range = null;
@@ -183,10 +205,11 @@ export class Tracer {
     if (threads.error) this.error = threads.error;
     else this.threads = threads;
     if (this.threads?.length && !this.error) {
+      if (this.#stops) Atomics.store(this.#stops, 0, 0);
       const meta = await this.ask('open', question);
       if (this.#opened !== key) return;
       if (meta.error) this.error = meta.error;
-      else this.meta = meta;
+      else this.#show(meta);
       if (this.meta && this.now.n >= this.meta.steps) this.now.n = 0;
     }
     this.#end();

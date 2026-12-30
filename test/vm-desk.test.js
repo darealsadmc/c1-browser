@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
+import { compile } from '../bench/compile.js';
 import { caseNamed } from '../bench/benchmark/cases.js';
 import { MAGIC, recordBytes } from '../src/record-writer.js';
 import { readRecording } from '../src/recording.js';
@@ -14,13 +15,18 @@ import { LOOP, folderOf, traceFile } from './vm-loop.js';
 import { PROGRAMS, vm } from './window-vm.js';
 
 const PIECE = 1000; // Smaller than a record, so that the pieces have to be put together
-const deskOf = (file, tell) => {
+const deskOf = (file, tell, stops) => {
   const bytes = new Uint8Array(fs.readFileSync(file));
-  return new VmDesk(async (question) => {
-    const [what, , at] = question.split('/');
-    if (what === 'state') return { parts: [{ number: 1, size: bytes.length }] };
-    return bytes.slice(Number(at), Number(at) + PIECE).buffer;
-  }, tell);
+  const piece = Math.max(PIECE, bytes.length >> 6);
+  return new VmDesk(
+    async (question) => {
+      const [what, , at] = question.split('/');
+      if (what === 'state') return { parts: [{ number: 1, size: bytes.length }] };
+      return bytes.slice(Number(at), Number(at) + piece).buffer;
+    },
+    tell,
+    stops,
+  );
 };
 
 test('a step has its address, its values, and the steps before and after it at the same place', { skip }, async (t) => {
@@ -213,4 +219,23 @@ test('a recording without steps has no threads, and what is asked before a VM is
   const desk = deskOf(file);
   assert.deepEqual(await desk.threads(), []);
   assert.throws(() => desk.moment({ n: 0 }), /No VM is open/);
+});
+
+test('a reading that was stopped is shown as a part, and read again it is whole', { skip }, async (t) => {
+  const code =
+    'function f(n) { const list = []; for (let i = 0; i < n; i++) list[i] = i * 7 % 13; return list[n - 1]; }';
+  let [stops, now, isLeft] = [0, {}, false];
+  const tell = (told) => (now = told);
+  const isThere = () => now.stage.startsWith('lift, pass 2') && now.done > now.all * 0.3;
+  const file = await traceFile(t, compile(code, { seed: 3 }).source([2500]));
+  const desk = deskOf(file, tell, () => (stops ||= Number(!isLeft && isThere())));
+  const part = await desk.open();
+  assert.equal(part.isStopped, true);
+  assert.match(part.reading.why[0], /Stopped at step \d+ of the trace/);
+  assert.ok(desk.program({ run: 1 }).rows.length, 'its program is there');
+  [stops, isLeft] = [0, true];
+  const whole = await desk.open();
+  assert.equal(whole.isStopped, false);
+  assert.ok(whole.steps > part.steps, `${whole.steps} and ${part.steps} steps`);
+  assert.doesNotMatch(JSON.stringify(whole.reading), /Stopped/);
 });

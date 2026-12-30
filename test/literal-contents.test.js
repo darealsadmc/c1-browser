@@ -26,6 +26,8 @@ const TEXTS = {
   '{ nothing: void 0, some: undefined, half: 1.5 }': { half: 1.5 },
   '{ f() {}, g: (y) => ({ other: y, a: 1 }), h: 3 }': { h: 3 },
   '{ a: [x, x], b: 4 }.b': { b: 4 },
+  '{ a: 1, [x]: 2, b: 3, c: x }': { a: 1 }, // Behind a name that is worked out all are written by bytecodes
+  '{ a: 1, b: x, ...{ c: x }, d: 4 }': { a: 1 },
 };
 
 test('the constants of a literal are those that V8 has in it', { skip }, async () => {
@@ -49,7 +51,8 @@ test('nothing is said where the text leaves it open', { skip }, async () => {
   const texts = {
     'two that fit': 'return [{ a: x, b: 1 }, { a: x, b: 2 }];',
     'one with a list in it': 'return { a: x, b: [1, 2] };',
-    'one that takes others in': 'return [{ a: x, b: 1 }, { ...x, a: x }];',
+    'one with a name that is worked out': 'return [{ a: x, b: 1, [x]: 1 }, { a: x, b: 2, [x]: 1 }];',
+    'one that takes others in': 'return [{ a: x, b: 1, ...x }, { a: x, b: 2, ...x }];',
   };
   const functions = Object.values(texts).map((body, n) => `function f${n}(x) { ${body} }`);
   const calls = functions.map((_, n) => `f${n}(7)`);

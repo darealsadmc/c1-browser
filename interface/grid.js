@@ -6,6 +6,7 @@ import { fillRows } from './rows-in-sight.js';
 import { ShortNames } from './short-names.js';
 
 export const ROW = 24; // Also in style.css
+const BESIDE = 16; // The scroll bar of the view
 const text = (column, row) => String((column.text ?? column.value)(row) ?? '');
 
 // columns: { key, title, width: a CSS track, value(row) to sort by, text(row) to show and copy, cell(row) instead of text, head() instead of the title, num, soft,
@@ -46,7 +47,7 @@ function lettersIn(width) {
 // Gives cut(column, row, text): the name of a row as it fits.
 function cutter(room, table, columns) {
   // A pane that scrolls has its bar inside.
-  const letters = new Map(widthsOf(columns, room - 16).map((width, k) => [columns[k].key, lettersIn(width)]));
+  const letters = new Map(widthsOf(columns, room - BESIDE).map((width, k) => [columns[k].key, lettersIn(width)]));
   return (c, row, words) => {
     if (!c.apart) return words;
     const key = `${table} ${c.key}`;
@@ -62,7 +63,9 @@ export function grid(app, name, { columns, rows, attributes, most = Infinity, so
   const list = sorted(rows, columns, sort).slice(0, most);
   const shown = app.columns.shown(name, columns, app.room);
   const tracks = tracksOf(shown);
-  const cut = cutter(room, name, shown);
+  // More columns than there is room for: the table scrolls sideways.
+  const least = app.columns.isChanged(name) || shown.some(c => c.isMade) ? leastWidth(shown) : 0;
+  const cut = cutter(Math.max(room, least + BESIDE), name, shown);
   const line = (props, ...cells) => {
     const node = el('div', { role: 'row', ...props }, ...cells);
     node.style.gridTemplateColumns = tracks;
@@ -105,8 +108,7 @@ export function grid(app, name, { columns, rows, attributes, most = Infinity, so
   };
   app.grids.set(name, { fill, columns: app.columns.wanted(name, columns), every: columns, rows: list, attributes, height: box.style.height });
   const whole = el('div', { class: 'grid', role: 'table', 'data-key': `grid ${name}` }, head, box);
-  // More columns than there is room for: the table scrolls sideways.
-  if (app.columns.isChanged(name) || shown.some(c => c.isMade)) whole.style.minWidth = `${leastWidth(shown)}px`;
+  if (least) whole.style.minWidth = `${least}px`;
   return whole;
 }
 

@@ -70,13 +70,13 @@ function entriesOf(node) {
     node.elements.forEach((e, k) => entries.set(k, entryOf(e)));
     return entries;
   }
-  let isLate = false; // From a calculated name on, `[x]: 1`, bytecodes write all that is left, each by its key
+  let isBehind = false; // A name that is worked out, or `...more`. From there on bytecodes write each entry
   for (const p of node.properties) {
-    if (p.type !== 'Property' || p.kind !== 'init') return null;
-    isLate ||= p.computed;
-    if (isLate) {
-      if (!p.computed && nameOf(p) === '__proto__') return null;
-      entries.set({ node: p }, WRITTEN);
+    isBehind ||= isSpread(p) || p.computed;
+    if (isSpread(p)) continue;
+    if (p.kind !== 'init') return null;
+    if (p.computed || (isBehind && nameOf(p) !== '__proto__')) {
+      entries.set(Symbol('by its number'), WRITTEN);
       continue;
     }
     const name = nameOf(p);

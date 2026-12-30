@@ -10,7 +10,7 @@ import { addressed, SENT } from './repeated.js';
 
 const DEEP = 8;
 /** For whoever has to say what an answer of "nothing found" means. */
-export const OPENED = `JSON, forms with and without parts, percent signs, base64 and hex (also in lines, with 0x and between other text), lists of bytes, JWTs, data addresses, gzip and deflate, up to ${DEEP} layers deep`;
+export const OPENED = `JSON, forms with and without parts, percent signs (also those of escape()), base64 and hex (also in lines, with 0x and between other text), lists of bytes, JWTs, data addresses, gzip and deflate, up to ${DEEP} layers deep`;
 const SEALED = 32; // A shorter value is an ordinary number or name.
 const NESTED = 60;
 const DEEPEST = 1000;
@@ -26,6 +26,25 @@ export function textOf(bytes) {
   } catch {
     return undefined;
   }
+}
+// What btoa() makes of a text with letters such as ü, one byte each. Random bytes look like this in 1 of 650 cases
+// when there are 10 of them, in 1 of 2,000 when there are 12, and hardly ever when there are 16.
+const LEAST_LATIN = 8;
+function latinOf(bytes) {
+  if (bytes.length < LEAST_LATIN) return undefined;
+  const text = Buffer.from(bytes).toString('latin1');
+  if (!/^[\w\s.,:;!?'"()/@&=+\-À-ÖØ-öø-ÿ]+$/.test(text)) return undefined;
+  const special = text.match(/[À-ÿ]/g)?.length ?? 0;
+  // In a word, or a word of its own as the French "à".
+  const isAlone = /(?<![a-zÀ-ÿ])[À-ÿ](?![a-zÀ-ÿ])(?<!(?:^|\s).(?=\s|$))/i.test(text);
+  return special * 3 <= text.length && !isAlone ? text : undefined;
+}
+// escape() writes ü as %FC and я as %u044F. What it gave comes out the same when it is written once more, which other
+// texts with a percent sign in them do not.
+function unescaped(text) {
+  if (!/%u[\dA-F]{4}|%[89A-F][\dA-F]/.test(text)) return undefined;
+  const value = unescape(text);
+  return escape(value) === text ? value : undefined;
 }
 const packingOf = ([a, b] = []) =>
   a === 0x1f && b === 0x8b ? 'gzip' : a === 0x78 && [0x01, 0x5e, 0x9c, 0xda].includes(b) ? 'deflate' : undefined;
@@ -62,6 +81,7 @@ function addressOf(text) {
 
 // A "+" in a form is a space. Sites that send base64 without encoding it mean the sign itself.
 function meant(value, sent) {
+  if (/\ufffd|%u[\dA-F]{4}/.test(value)) return unescaped(sent) ?? value;
   if (!sent.includes('+') || !value.includes(' ')) return value;
   let whole;
   try {
@@ -118,6 +138,8 @@ function open(text, packed) {
       return { value: decodeURIComponent(text), how: 'percent' };
     } catch {}
   }
+  const plain = unescaped(text);
+  if (plain) return { value: plain, how: 'percent' };
   const coded = bytesIn(text);
   return coded ? within(text, coded, packed) : between(text, packed);
 }
@@ -129,7 +151,7 @@ function within(key, { how, bytes }, packed) {
     const { inner, packings } = packed.get(key);
     if (inner !== undefined) return { value: inner, how: [how, ...packings].join(', ') };
   }
-  const inner = textOf(bytes);
+  const inner = textOf(bytes) ?? (how === 'base64' ? latinOf(bytes) : undefined);
   return inner ? { value: inner, how } : undefined;
 }
 // `v1.<base64>.end`: the text in its pieces, those that open opened. The letters before one can belong to its
@@ -290,8 +312,7 @@ export function leaves(value, packed, most = MOST, names = undefined) {
       const bytes = opened < DEEP && bytesOfNumbers(v);
       const inside = bytes && within(`numbers ${bytes}`, { how: 'bytes', bytes }, packed);
       if (inside) walk(inside.value, `${at} (${inside.how})`.trim(), opened + 1, nested + 1);
-      else if (bytes?.length >= SEALED)
-        out.push({ at, text: String(bytes), numbers: true, found: judgedList(bytes) });
+      else if (bytes?.length >= SEALED) out.push({ at, text: String(bytes), numbers: true, found: judgedList(bytes) });
       const isList = Array.isArray(v);
       if (!Object.keys(v).length) (out.empty ??= []).push({ at, text: isList ? '[]' : '{}' });
       for (const [own, inner] of Object.entries(v)) {

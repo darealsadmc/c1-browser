@@ -129,8 +129,9 @@ broke first:
 
 - **The number of opcodes breaks nothing**, and neither does the form of the program up to 20,000 numbers. Before 5f4f001 no text of that length
   was found.
-- **Steps break first.** Each takes about 100 bytes of trace, so a million of them fill the 100 MB that a script of a file may write, and are
-  more than a minute of work. The rest of a longer trace is missing. `c1 vm` says so since 20cf0a4.
+- **Steps break first.** Each takes about 100 bytes of trace, so a million of them filled the 100 MB that a script of a file could write then, and are
+  more than a minute of work. The rest of a longer trace is missing. `c1 vm` says so since 20cf0a4. Since #437 a trace may be as
+  long as there is room for, see src/trace-room.js.
 - **Then the length of the program**, although only a quarter of it can run and few steps do: 20,000 numbers take three times as long
   as 1,000.
 - **Memory never broke first.** It stayed under 360 MB in all that got to the end; the others ran out of time before.
@@ -224,27 +225,38 @@ says what is new and what is gone.
 
 <!-- map of the language -->
 
-Chromium 159.1.101.0, Brave 1.101.67, V8 15.9.128.73, C1 61f5475, V8 flags `--no-sparkplug --no-maglev --no-turbofan --no-flush-bytecode --no-enable-lazy-source-positions`.
+Chromium 159.1.101.0, Brave 1.101.67, V8 15.9.128.73, C1 f230f78, V8 flags `--no-sparkplug --no-maglev --no-turbofan --no-flush-bytecode --no-enable-lazy-source-positions`.
 Seen in: interpreter. Nothing is known yet for: optimised, after a deopt, inside a builtin, WASM bridge, browser API, worker.
 Not in the table: 14 bytecodes that are prefixes, breakpoints or faults, which no code of a page is made of.
+Nor these, which belong to experiments of V8 that are off: ArrayDestructure, ForOfNext, GetPrivateField, SetPrivateField.
 
 | In the interpreter | There | Exact | Value only | Not handled | Wrong | Not tried |
 |---|---|---|---|---|---|---|
-| Bytecodes that code of a page can reach | 203 | 99 | 4 | 50 | 1 | 49 |
-| Functions | 959 | 183 | 2 | 120 | 11 | 643 |
-| Object | 36 | 19 | 0 | 11 | 0 | 6 |
-| Function | 11 | 2 | 0 | 3 | 0 | 6 |
-| Array | 44 | 16 | 1 | 23 | 2 | 2 |
+| Bytecodes that code of a page can reach | 199 | 150 | 1 | 44 | 0 | 4 |
+| Functions | 959 | 371 | 0 | 142 | 0 | 446 |
+| Object | 36 | 23 | 0 | 13 | 0 | 0 |
+| Function | 11 | 3 | 0 | 3 | 0 | 5 |
+| Array | 44 | 21 | 0 | 22 | 0 | 1 |
 | Number | 11 | 8 | 0 | 2 | 0 | 1 |
 | parseFloat | 1 | 1 | 0 | 0 | 0 | 0 |
 | parseInt | 1 | 1 | 0 | 0 | 0 | 0 |
-| Boolean | 3 | 1 | 0 | 0 | 0 | 2 |
-| String | 53 | 30 | 0 | 8 | 2 | 13 |
-| Symbol | 7 | 2 | 0 | 0 | 0 | 5 |
-| Date | 51 | 14 | 0 | 0 | 0 | 37 |
-| RegExp | 60 | 1 | 0 | 2 | 0 | 57 |
-| ArrayBuffer | 11 | 1 | 0 | 0 | 2 | 8 |
-| Uint8Array | 7 | 0 | 0 | 1 | 0 | 6 |
+| Boolean | 3 | 1 | 0 | 2 | 0 | 0 |
+| String | 53 | 50 | 0 | 3 | 0 | 0 |
+| Symbol | 7 | 5 | 0 | 2 | 0 | 0 |
+| Date | 51 | 47 | 0 | 3 | 0 | 1 |
+| Promise | 13 | 5 | 0 | 7 | 0 | 1 |
+| RegExp | 60 | 40 | 0 | 1 | 0 | 19 |
+| Error | 4 | 4 | 0 | 0 | 0 | 0 |
+| AggregateError | 1 | 1 | 0 | 0 | 0 | 0 |
+| EvalError | 1 | 1 | 0 | 0 | 0 | 0 |
+| RangeError | 1 | 1 | 0 | 0 | 0 | 0 |
+| ReferenceError | 1 | 1 | 0 | 0 | 0 | 0 |
+| SyntaxError | 1 | 1 | 0 | 0 | 0 | 0 |
+| TypeError | 1 | 1 | 0 | 0 | 0 | 0 |
+| URIError | 1 | 1 | 0 | 0 | 0 | 0 |
+| SuppressedError | 1 | 1 | 0 | 0 | 0 | 0 |
+| ArrayBuffer | 11 | 10 | 0 | 0 | 0 | 1 |
+| Uint8Array | 7 | 4 | 0 | 3 | 0 | 0 |
 | Int8Array | 1 | 0 | 0 | 1 | 0 | 0 |
 | Uint16Array | 1 | 0 | 0 | 1 | 0 | 0 |
 | Int16Array | 1 | 0 | 0 | 1 | 0 | 0 |
@@ -256,23 +268,41 @@ Not in the table: 14 bytecodes that are prefixes, breakpoints or faults, which n
 | Float32Array | 1 | 0 | 0 | 1 | 0 | 0 |
 | Float64Array | 1 | 0 | 0 | 1 | 0 | 0 |
 | Float16Array | 1 | 0 | 0 | 1 | 0 | 0 |
-| DataView | 26 | 23 | 0 | 0 | 3 | 0 |
+| DataView | 26 | 26 | 0 | 0 | 0 | 0 |
 | Map | 15 | 0 | 0 | 12 | 0 | 3 |
-| BigInt | 6 | 2 | 0 | 2 | 0 | 2 |
-| Set | 17 | 2 | 0 | 13 | 1 | 1 |
+| BigInt | 6 | 2 | 0 | 3 | 0 | 1 |
+| Set | 17 | 4 | 0 | 12 | 0 | 1 |
+| Iterator | 22 | 7 | 0 | 6 | 0 | 9 |
+| WeakMap | 7 | 5 | 0 | 0 | 0 | 2 |
+| WeakSet | 4 | 4 | 0 | 0 | 0 | 0 |
+| Proxy | 2 | 0 | 0 | 2 | 0 | 0 |
+| WeakRef | 2 | 2 | 0 | 0 | 0 | 0 |
 | decodeURI | 1 | 1 | 0 | 0 | 0 | 0 |
 | decodeURIComponent | 1 | 1 | 0 | 0 | 0 | 0 |
 | encodeURI | 1 | 1 | 0 | 0 | 0 | 0 |
 | encodeURIComponent | 1 | 1 | 0 | 0 | 0 | 0 |
 | escape | 1 | 1 | 0 | 0 | 0 | 0 |
 | unescape | 1 | 1 | 0 | 0 | 0 | 0 |
+| eval | 1 | 0 | 0 | 1 | 0 | 0 |
 | isFinite | 1 | 1 | 0 | 0 | 0 | 0 |
 | isNaN | 1 | 1 | 0 | 0 | 0 | 0 |
+| SharedArrayBuffer | 7 | 3 | 0 | 0 | 0 | 4 |
 | JSON | 4 | 1 | 0 | 1 | 0 | 2 |
 | Math | 37 | 36 | 0 | 0 | 0 | 1 |
-| Reflect | 13 | 7 | 0 | 6 | 0 | 0 |
-| TypedArray | 39 | 5 | 1 | 28 | 1 | 4 |
-| all other functions | 487 | 0 | 0 | 0 | 0 | 487 |
+| Atomics | 14 | 11 | 0 | 0 | 0 | 3 |
+| Reflect | 13 | 8 | 0 | 5 | 0 | 0 |
+| TypedArray | 39 | 16 | 0 | 20 | 0 | 3 |
+| GeneratorFunction | 1 | 0 | 0 | 1 | 0 | 0 |
+| AsyncFunction | 1 | 0 | 0 | 1 | 0 | 0 |
+| ArrayIterator | 1 | 0 | 0 | 1 | 0 | 0 |
+| StringIterator | 1 | 1 | 0 | 0 | 0 | 0 |
+| MapIterator | 1 | 1 | 0 | 0 | 0 | 0 |
+| SetIterator | 1 | 1 | 0 | 0 | 0 | 0 |
+| RegExpStringIterator | 1 | 1 | 0 | 0 | 0 | 0 |
+| IteratorHelper | 2 | 0 | 0 | 2 | 0 | 0 |
+| Generator | 3 | 0 | 0 | 3 | 0 | 0 |
+| AsyncGenerator | 3 | 0 | 0 | 3 | 0 | 0 |
+| all other functions | 388 | 0 | 0 | 0 | 0 | 388 |
 
 <!-- end of the map -->
 
