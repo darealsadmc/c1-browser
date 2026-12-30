@@ -22,7 +22,7 @@ test('idle turns and a few steps are no work, everything else is', (t) => {
   assert.equal(says(), false);
   assert.equal(says(record('StreamBegin')), true);
   assert.equal(says(), false, 'the same is not told twice');
-  assert.equal(says(record('Turns'), record('Run'), record('Counts')), false);
+  assert.equal(says(record('Turns'), record('Run'), record('Counts'), record('Answers')), false);
   assert.equal(says(record('Turns'), record('ApiCall'), record('Run')), true);
   assert.equal(says(record('Steps', { value: Buffer.alloc(300) })), false);
   assert.equal(says(record('Steps', { value: Buffer.alloc(200_000) })), true, 'code that calculates');
