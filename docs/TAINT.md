@@ -115,8 +115,10 @@ whose size a page decides pays with `spend()`, and now and then that looks, afte
 Whoever waits is told how far it is: `lift, pass 1 of 2: step 1560079 of the trace, 49 % of it, 274 MB used, 6836 MB free`, on stderr after two
 seconds, over the same line in a terminal and every ten seconds elsewhere. The first Ctrl+C ends the reading. What was read until then is
 lifted, explained and shown as `open`, with the step in `reading`, and nothing new is begun: no other place, no other inputs. A second one ends
-the program. The same is shown of a lift that ends for lack of memory. The C1 page shows the same line and share, and its Stop ends the
-worker with all it knew, since a page cannot reach a worker that computes.
+the program. The same is shown of a lift that ends for lack of memory. The C1 page shows the same line and share. Its Stop reaches a
+worker that computes only through memory that both share, which a browser allows to pages that it keeps apart from all others
+(`crossOriginIsolated`). There the part is shown, with `Read whole` beside it, and a second Stop ends the worker. The engine does not do
+this for the C1 page yet, see #437, so its Stop still ends the worker with all it knew.
 
 An agent waits for its tool, so it hears nothing while a trace is read. `c1 mcp` therefore works in a thread of its own, and
 `src/mcp-front.js` holds the connection. After 20 seconds it answers in the place of the tool: `unfinished`, the stage, the step and the

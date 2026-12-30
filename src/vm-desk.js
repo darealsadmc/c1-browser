@@ -2,7 +2,7 @@
 // that VM. The page runs it in a worker of its own, because lifting takes 0.2 ms a step.
 import { elsewhereText, signsOf, unexplainedText } from './against.js';
 import { grantedRows } from './granted.js';
-import { watched } from './limit.js';
+import { saysStopped, watched } from './limit.js';
 import { blocksOf } from './vm-blocks.js';
 import { Buffer } from './platform.js';
 import { RecordingReader } from './recording.js';
@@ -33,10 +33,14 @@ export class VmDesk {
   #tell;
   #threads = null;
   #vm = null;
+  #stops;
+  #isStopped = false; // The last lifting
   // ask(question): how the reader of a session asks, see interface/reader.js. tell({ stage, done, all })
-  constructor(ask, tell = () => {}) {
+  // `stops()`: how often somebody asked for an end of the lifting, if they can.
+  constructor(ask, tell = () => {}, stops = () => 0) {
     this.#ask = ask;
     this.#tell = tell;
+    this.#stops = stops;
   }
 
   // Reads the recording once and keeps only what the lifting needs.
@@ -66,21 +70,37 @@ export class VmDesk {
     }));
   }
 
-  // How far a walk through these records is. The page ends the whole worker when somebody stops it.
+  // How far a walk through these records is.
   #listen(records) {
     const all = bytesOf(records);
     const tell = ({ stage, at, part }) =>
       this.#tell({ stage: `${stage}: ${at}`, ...(part !== undefined && { done: Math.floor(part * all), all }) });
-    watched({ tell, stops: () => 0 });
+    watched({ tell, stops: this.#stops });
+  }
+
+  // Notes whether somebody stopped it, also when there is nothing to show for it.
+  #kept(lifting) {
+    try {
+      const vm = lifting();
+      this.#isStopped = saysStopped(vm.lifted.ended);
+      return vm;
+    } catch (e) {
+      this.#isStopped = saysStopped(e.message);
+      throw e;
+    }
   }
 
   // Lifts one VM. thread and dispatcher count from 1; choices: [[slot, role]], what a person says a value is.
   async open({ thread = 1, dispatcher = 1, choices = [] } = {}) {
     await this.threads();
     this.#vm = null;
+    // What is kept for these records is a part.
+    if (this.#isStopped) this.#threads = this.#threads.map((records) => [...records]);
+    this.#isStopped = false;
     this.#tell({ stage: 'Lifting' });
     this.#listen(this.#threads[thread - 1]);
-    const vm = new TracedVm(this.#threads[thread - 1], dispatcher, undefined, new Map(choices));
+    const records = this.#threads[thread - 1];
+    const vm = this.#kept(() => new TracedVm(records, dispatcher, undefined, new Map(choices)));
     const { runs } = vm.lifted;
     const steps = new Array(runs.length).fill(0);
     const first = [];
@@ -102,6 +122,7 @@ export class VmDesk {
         first: first[k],
       })),
       reading: readingOf(vm, dispatcher),
+      isStopped: this.#isStopped, // Somebody ended it, and it can be read again
       interpreter: await placeOf(vm),
       opcodes: score.opcodes,
       explained: score.explained,

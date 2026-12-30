@@ -28,6 +28,7 @@ export class Tracer {
   #waiting = new Map();
   #asked = 0;
   #opened = '';
+  #stops = null; // Memory shared with the worker: how often somebody asked for an end
 
   #start;
   #end = () => {}; // Says that the lifting is over
@@ -56,8 +57,15 @@ export class Tracer {
     this.now = { ...FIRST };
     this.#clear();
   }
-  // The worker cannot be interrupted, so it goes, and what it knew with it.
+  // A worker that computes hears nothing. Where this page may share memory with it (#shared), it finds the order
+  // there and answers with what it has read. Otherwise, or when asked once more, it goes, and what it knew with it.
   stop() {
+    if (this.#stops && this.threads && !Atomics.load(this.#stops, 0)) {
+      Atomics.store(this.#stops, 0, 1);
+      this.stage = { ...this.stage, stage: 'Stopping' };
+      this.#later(0);
+      return;
+    }
     this.#end();
     this.#worker?.terminate();
     this.#worker = null;
@@ -92,12 +100,18 @@ export class Tracer {
         this.error = `The worker did not start: ${e.message || 'a file of it is missing'}`;
         this.#later(0);
       };
-      this.#worker.postMessage({ ask: 'begin', ...this.#source });
+      this.#stops = this.#shared();
+      this.#worker.postMessage({ ask: 'begin', stops: this.#stops, ...this.#source });
     }
     return new Promise((answer) => {
       this.#waiting.set(++this.#asked, answer);
       this.#worker.postMessage({ ...question, ask: what, to: this.#asked });
     });
+  }
+
+  // Only pages that the browser keeps apart from all others may share memory.
+  #shared() {
+    return globalThis.crossOriginIsolated ? new Int32Array(new SharedArrayBuffer(4)) : null;
   }
 
   // An opcode of the open interpreter, as names are kept for it.
@@ -183,6 +197,7 @@ export class Tracer {
     if (threads.error) this.error = threads.error;
     else this.threads = threads;
     if (this.threads?.length && !this.error) {
+      if (this.#stops) Atomics.store(this.#stops, 0, 0);
       const meta = await this.ask('open', question);
       if (this.#opened !== key) return;
       if (meta.error) this.error = meta.error;
