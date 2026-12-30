@@ -38,7 +38,7 @@ const math = [
     [7, 0.5],
   ]),
   ['Math.imul', 'Math.imul(x, y)', [123456789, 31], [987654321, 33], [-5, 77], [2 ** 31, 3]],
-  ['Math.random', 'Math.random() < 2 ? x : y', [1, 0], [2, 0], [3, 0], [4, 0]],
+  ['Math.random', 'Math.random() < 2 ? x : y', [1, 5], [2, 6], [3, 7], [4, 8]],
 ];
 
 const string = [
@@ -85,7 +85,7 @@ const array = [
   ...same(['Array.prototype.reduce', 'Array.prototype.reduceRight'], (name) => `x.${last(name)}((sum, one) => sum * 3 + one, y)`, LISTS_AND), // prettier-ignore
   ['Array.prototype.forEach', '((sum) => (x.forEach((one) => (sum += one * y)), sum))(0)', ...LISTS_AND],
   ['Array.prototype.slice', 'x.slice(y, z)', [[1, 2, 3, 4], 1, 3], [[5, 6, 7, 8], 0, 2], [[9, 10], 1, 2], [[1, 2, 3], -2, 3]], // prettier-ignore
-  ['Array.prototype.splice', '[x.splice(y, z), x]', [[1, 2, 3, 4], 1, 2], [[5, 6, 7, 8], 0, 2], [[9, 10], 1, 1], [[1, 2, 3], 0, 1]], // prettier-ignore
+  ['Array.prototype.splice', '[x.splice(y, z), x]', [[1, 2, 3, 4], 1, 2], [[5, 6, 7, 8], 0, 3], [[9, 10], 1, 1], [[1, 2, 3], 0, 1]], // prettier-ignore
   ['Array.prototype.toSpliced', 'x.toSpliced(y, 1, z)', [[1, 2, 3, 4], 1, 7], [[5, 6, 7, 8], 0, 9], [[9, 10], 1, 8], [[1, 2, 3], 2, 5]], // prettier-ignore
   ['Array.prototype.with', 'x.with(y, z)', [[1, 2, 3, 4], 1, 7], [[5, 6, 7, 8], 0, 9], [[9, 10], 1, 8], [[1, 2, 3], 2, 5]], // prettier-ignore
   ['Array.prototype.copyWithin', 'x.copyWithin(0, y)', [[1, 2, 3, 4], 2], [[5, 6, 7, 8], 1], [[9, 10], 1], [[1, 2, 3], 2]], // prettier-ignore
