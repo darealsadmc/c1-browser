@@ -887,7 +887,9 @@ export class Shadow {
     const cell = this.#place(object, key);
     const held = cell && this.#cells.get(cell);
     let node = this.#eyes.isShared?.(object.v) ? undefined : held?.node;
-    if (cell && !(node && isSame(node.v, v))) this.#eyes.surprise?.(object, key, v, !node);
+    // How long a list is follows from what is put into it, and `arguments` has its length from the beginning.
+    const isLength = key.v === 'length' && (object.v.what === 'Array' || !node);
+    if (cell && !isLength && !(node && isSame(node.v, v))) this.#eyes.surprise?.(object, key, v, !node);
     // Nobody wrote it, so what the browser says there is asked for again.
     if (node?.op === 'cell' && node.cell === cell && !node.from && primitive(v) && this.#eyes.isAsked?.(object.v))
       node = undefined;
