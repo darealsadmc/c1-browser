@@ -126,6 +126,12 @@ test('a step shows its instruction, what was held and what changed', { skip, tim
   assert.match(cells.at(-1), /^registers\[2\] 5 10$/);
   await c1(`[...document.querySelectorAll('button')].find((b) => b.textContent === 'Every slot').click()`);
   await until('all values', () => c1(rows('vm-cells')), (r) => r.some((x) => /^position /.test(x)) && r.some((x) => /^registers\[1\]/.test(x))); // prettier-ignore
+  // The marks are seen, not only there.
+  const marks = await c1(`[...document.querySelectorAll('[data-grid="vm-cells"] .ticks path:first-child')].map((p) => p.getBoundingClientRect()).map(({ width, height }) => [width, height])`); // prettier-ignore
+  assert.ok(
+    marks.every(([width, height]) => width > 0 && height > 5),
+    JSON.stringify(marks),
+  );
   // A click on the line goes to the step.
   await c1(`(() => { const s = document.querySelector('[data-grid="vm-cells"] .ticks'); const { left, width } = s.getBoundingClientRect(); s.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: left + width * 0.5 })); })()`); // prettier-ignore
   await until(
