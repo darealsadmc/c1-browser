@@ -1025,6 +1025,8 @@ function cut(records, dispatch, about, most) {
         const { program, address: from, memory } = unitAt(node);
         if (program === run.program && isIndex(from.v)) {
           const cell = memory ? `${program}.${from.v}` : node.cell;
+          // The operand of the instruction behind this one, which this one has written right before.
+          if (node.from && node !== step.read && !isAsRead && stretch.writes.has(cell)) return of(node.from);
           if (next && contains(node, next)) {
             stretch.reads.set(cell, v);
             return ['next', from.v - unitAt(next).address.v];

@@ -170,6 +170,8 @@ export class BeforeRun {
   }
   /** Whether it is that in every run. An input that decided about a way can have decided what was written on it. */
   isFixed(place) {
-    return this.isSaid(place) && ![...this.#deciding.values()].some((ways) => ways.size);
+    // What the code read at a place that it counted itself, `C[p++]`, is as certain as a value that stands there.
+    const isCertain = this.isSaid(place) || (this.#own.has(place) && this.#ofCode.has(place));
+    return isCertain && ![...this.#deciding.values()].some((ways) => ways.size);
   }
 }

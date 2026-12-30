@@ -9,6 +9,7 @@ import { isEntry } from './operands.js';
 import { levelOf } from './scope-copies.js';
 import { isCode, Ref } from './shadow.js';
 import { SAME_PLACE, unroll, withKnown } from './unroll.js';
+import { WrittenOperands } from './written-operands.js';
 
 const str = JSON.stringify;
 const COMPARES = new Set(['<', '>', '<=', '>=', '==', '===', '!']);
@@ -91,6 +92,7 @@ export function instructionsOf(lifted, explained, runs, guests) {
   const keys = explained.operands.nameKeys((f) => fixed.formula(f));
   const bytes = new Map(); // Address -> what was read there, UNKNOWN if that changed
   const wanted = new Map([...blocksOf].map(([opcode, blocks]) => [opcode, operandsOf({ blocks }, explained.operands)]));
+  const live = new WrittenOperands(lifted, blocksOf, starts);
   const memories = new Map(starts.map((s) => [s.run.index, s.initial.copy()]));
   const handlers = HandlerStates.of(lifted.steps);
   const states = handlers.isFixed ? null : handlers.walk();
@@ -102,7 +104,9 @@ export function instructionsOf(lifted, explained, runs, guests) {
     const known = knownIn(step);
     const own = lifted.runs[step.run]; // Its list can be another one with the same program
     const here = memory.at({ pc: step.pc, opcode: step.opcode, program: own.memory, known });
-    const operands = new Map(wanted.get(step.kind).map((f) => [str(f), evaluate(f, here)]));
+    live.look(step.kind, here);
+    const isLive = (f) => live.has(f, step.kind, step.pc);
+    const operands = new Map(wanted.get(step.kind).map((f) => [str(f), isLive(f) ? UNKNOWN : evaluate(f, here)]));
     const key = new Map(keys.map((f) => [str(f), evaluate(f, here)])); // What the key was before this instruction
     const code = str([step.kind, ...[...operands.values()].map(String)]);
     // The same instruction, but what comes behind it means something else.
@@ -232,7 +236,7 @@ export function instructionsOf(lifted, explained, runs, guests) {
       .filter(Boolean) ?? [];
   const untried = { byteAt, program: run.memory, nodesAt, handlers };
   const about = { blocksOf: (kind) => blocksOf.get(kind), wantedOf: (kind) => wanted.get(kind), withoutLoops, untried };
-  return { found, starts, initial, entry: visits[0].id, pointers, keys, run, visits, fixed, ...about };
+  return { found, starts, initial, entry: visits[0].id, pointers, keys, run, visits, fixed, live, ...about };
 }
 
 // Objects that are found the same way during the whole run, such as the registers in `this.registers`, get one name,
@@ -545,7 +549,7 @@ export function pointersOf(explained) {
 }
 
 // Fills the operands into the formulas of one instruction. `ways` are left that can be gone at this address.
-export function blockOf(n, { fixed, operands, functions, lists, tables, leave, outputs, byteAt }) {
+export function blockOf(n, { live, fixed, operands, functions, lists, tables, leave, outputs, byteAt }) {
   if (n.unexplained) {
     return {
       id: n.id,
@@ -568,6 +572,7 @@ export function blockOf(n, { fixed, operands, functions, lists, tables, leave, o
         }
         if (g[0] === 'object' && n.makes?.has(g[1])) return ['guest', n.makes.get(g[1])];
         if (operands.is(g)) {
+          if (live.has(g, n.kind, n.pc)) return live.asRead(g, n.pc, byteAt);
           const key = str(g);
           const v = n.operands.has(key) ? n.operands.get(key) : UNKNOWN; // One can be undefined
           return v === UNKNOWN || v instanceof Ref ? null : num(v);

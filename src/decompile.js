@@ -613,7 +613,7 @@ function functionOf({ lifted, explained, guests, naming }, guest) {
   for (const key of functions?.from ?? [])
     if (!lists.has(key)) rests.add(`an address to go back to left alone in ${text(JSON.parse(key))}`);
   const { byteAt } = made.untried;
-  const about = { fixed, operands, functions, lists, tables, leave, outputs, byteAt };
+  const about = { live: made.live, fixed, operands, functions, lists, tables, leave, outputs, byteAt };
   const written = nodes.map((n) => blockOf(n, about));
   // Where no step went, as far as the copy of the program tells.
   const unseen = new NeverRan(lifted, explained, made);
