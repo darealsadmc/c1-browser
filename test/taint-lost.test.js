@@ -22,6 +22,10 @@ async function said(source) {
 
 // Each hands out the clock, if not said otherwise below.
 const LOST = {
+  'variable by its other name': `globalThis.T = Date.now(); Symbol.for(T);`,
+  'property by its other name': `var T = Date.now(); Symbol.for(globalThis.T);`,
+  'variable through this': `T = Date.now(); Symbol.for(this.T);`,
+  'variable by a name that was worked out': `var T; (() => { globalThis[['T'][0]] = Date.now(); })(); Symbol.for(T);`,
   'field of a literal': `const o = { a: Date.now() }; Symbol.for(o.a);`,
   'JSON of a literal': `Symbol.for(JSON.stringify({ a: Date.now() }));`,
   'spread text': `Symbol.for([...('k' + Date.now())].join(''));`,

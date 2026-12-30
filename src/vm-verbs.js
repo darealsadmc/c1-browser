@@ -318,7 +318,8 @@ const verbs = {
       };
     };
     const { code, functions, missing, assumed, params, listing, isInterpreter, algorithms } = vm.code(run, other);
-    const { purpose, reasons, uses } = purposeOf(vm.lifted, algorithms);
+    const { purpose, reasons, uses, around } = purposeOf(vm.lifted, algorithms, () => vm.around);
+    const caller = [...around.sent, ...around.kept];
     const { verdict, why } = isVm(vm.lifted, other && vm.like(other));
     return {
       is_it_a_vm: verdict,
@@ -328,6 +329,14 @@ const verbs = {
       because: reasons,
       browser_uses: fromPage('script', {
         values: uses.map((u) => `${u.api} ${u.calls ? `called ${u.calls}x` : `read ${u.reads}x`}`),
+      }),
+      ...(caller.length && {
+        caller_sent: fromPage('script', {
+          values: caller.map(
+            ({ to, argument, path, isSure }) =>
+              `${isSure ? '' : 'perhaps '}${to}${to.endsWith('=') ? '' : ` argument ${argument + 1}`}${path.length ? ` ${path.join('.')}` : ''}`,
+          ),
+        }),
       }),
       dispatcher: place(dispatch),
       other_dispatchers: dispatch.others.slice(0, 5).map(place),

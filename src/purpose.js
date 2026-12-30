@@ -54,28 +54,42 @@ export function browserUses(lifted) {
   return { uses, names };
 }
 
-// { purpose, reasons, uses: [{ api, group, reads, calls }] }. `algorithms` as src/algorithms.js gives them.
-export function purposeOf(lifted, algorithms = []) {
+// Who sent something: the program, or the code around it with what the program gave.
+function whoSent(isByProgram, { sent, kept, ended }) {
+  if (isByProgram) return 'the program itself sent something';
+  const nothing = 'the program itself sent nothing';
+  if (sent.some((s) => s.isSure)) return `${nothing}, the code around it sent what it gave`;
+  if (kept.some((s) => s.isSure)) return `${nothing}, the code around it put what it gave into a cookie`;
+  if (sent.length + kept.length) return `${nothing}, the code around it sent something that can hold what it gave`;
+  if (ended) return `${nothing}, and what the code around it sent was not followed to the end`;
+  return `${nothing}, and nothing that this script sent is made of what it gave; another script can send it`;
+}
+
+// { purpose, reasons, uses: [{ api, group, reads, calls }], around }. `algorithms` as src/algorithms.js gives them.
+// `caller()` gives what src/sent-by-caller.js found, and is only asked when the program itself sent nothing.
+export function purposeOf(lifted, algorithms, caller) {
   const uses = [...browserUses(lifted).uses].map(([api, n]) => ({ api, group: groupFor(api), ...n }));
   const called = (pattern) => uses.filter((u) => u.calls && pattern.test(u.api));
   // A method that was called is no reading by itself.
   const telling = uses.filter((u) => TELLING.has(u.group) && (!u.calls || READS_BACK.test(u.api) || u.group === 'Timing') && !SENDS.test(u.api) && !DRAWS.test(u.api)); // prettier-ignore
   const groups = new Set(telling.map((u) => u.group));
   const [sends, draws, back, listens] = [SENDS, DRAWS, READS_BACK, LISTENS].map(called);
+  const around = sends.length ? { sent: [], kept: [] } : caller();
+  const isSent = sends.length > 0 || [...around.sent, ...around.kept].some((s) => s.isSure);
   const mixes = algorithms.filter((a) => a.sure !== 'possible');
   const reasons = [
     telling.length
       ? `it read ${telling.length} things that differ between browsers, of ${groups.size} kinds`
       : 'it read nothing that differs between browsers',
     ...(mixes.length ? [`it holds ${mixes.length} known hashes or ciphers`] : []),
-    sends.length ? 'the program itself sent something' : 'the program itself sent nothing; its caller may do that',
+    whoSent(sends.length > 0, around),
     ...(draws.length ? [back.length ? 'it drew and read the picture back' : 'it drew and never read the picture back'] : []), // prettier-ignore
     ...(listens.length ? ['it listens for events'] : []),
   ];
   let purpose = 'unclear';
   if (!uses.length) purpose = 'calculation';
-  else if (telling.length >= MANY && (sends.length || mixes.length)) purpose = 'protection';
+  else if (telling.length >= MANY && (isSent || mixes.length)) purpose = 'protection';
   else if (telling.length >= MANY) purpose = 'readings';
   else if (draws.length && !back.length && telling.length < 3) purpose = 'game';
-  return { purpose, reasons, uses };
+  return { purpose, reasons, uses, around };
 }
