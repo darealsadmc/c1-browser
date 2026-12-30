@@ -23,11 +23,11 @@ export class TooMuch extends Error {
 let watcher = null;
 let stage = '';
 let told = 0;
-let heeded = 0; // How many of those stops have ended something
+const heeded = new WeakMap(); // Whoever waits -> how many of those stops have ended something
 const OFTEN = 250;
+// `who()`: an object for whoever waits now, if there are several.
 export function watched(by) {
-  watcher = by;
-  heeded = 0;
+  watcher = by && { ...by };
 }
 /** What is done from now on, in a few words for whoever waits. Gives what was done until now. */
 export function begins(name) {
@@ -35,6 +35,28 @@ export function begins(name) {
   stage = name;
   told = 0;
   return before;
+}
+/**
+ * Waits for `work(signal)`, which runs in another program and tells nothing by itself: whoever waits hears that it goes
+ * on. `signal` is aborted when they ask for an end.
+ */
+export async function during(name, work) {
+  if (!watcher) return work();
+  const before = begins(name);
+  const end = new AbortController();
+  const timer = setInterval(() => {
+    watcher.tell({ stage: name, at: '', used: memory().used, left: free() });
+    const who = watcher.who?.() ?? watcher;
+    if (watcher.stops() <= (heeded.get(who) ?? 0)) return;
+    heeded.set(who, watcher.stops());
+    end.abort();
+  }, watcher.often ?? OFTEN);
+  try {
+    return await work(end.signal);
+  } finally {
+    clearInterval(timer);
+    begins(before);
+  }
 }
 /** Whether somebody asked for an end. What is known already is still worked out, but nothing new is begun. */
 export const wasStopped = () => (watcher?.stops?.() ?? 0) > 0;
@@ -58,6 +80,8 @@ function counted() {
   const there = Number.isFinite(left) ? `, ${inMegabytes(left)} of ${inMegabytes(installed())} MB are free` : '';
   return `it uses ${inMegabytes(memory().used)} MB${there}`;
 }
+/** Whether this is why something ended, and not a lack of memory. */
+export const saysStopped = (words) => /^Stopped at /.test(words ?? '');
 const textOf = (at) => at.text ?? at;
 function tell() {
   const now = performance.now();
@@ -85,8 +109,9 @@ function look(n) {
   }
   if (!why && computed() >= run.until) why = `it takes more than ${run.seconds} seconds of computing`;
   if (!why && run.spent > run.all) why = `it makes more than ${run.all / 1e6} million values`;
-  if (watcher && watcher.stops() > heeded) {
-    heeded = watcher.stops();
+  const who = watcher?.who?.() ?? watcher;
+  if (who && watcher.stops() > (heeded.get(who) ?? 0)) {
+    heeded.set(who, watcher.stops());
     throw new TooMuch(`Stopped at ${textOf(run.where())} (${counted()})`);
   }
   if (why) throw new TooMuch(`Too much to follow, stopped at ${textOf(run.where())}: ${why} (${about ?? counted()})`);
@@ -104,6 +129,9 @@ export function isFuller(part) {
 }
 /** Megabytes for a thread that is begun now: all that nobody uses, apart from what stays free. */
 export const roomFor = () => Math.max(LEAST, inMegabytes(free()) - KEPT);
+
+/** The same for a thread that goes on for hours: what is free will be another number then, and it is asked again. */
+export const roomEver = () => Math.max(LEAST, inMegabytes(installed()) - KEPT);
 
 /** `n` is about how many entries or values are made now. Throws TooMuch, before they are made. */
 export function spend(n = 1) {
