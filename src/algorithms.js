@@ -12,6 +12,7 @@ import { FAMILIES, KNOWN, TABLES, tableNamed, valuesOf } from './algorithm-list.
 import { compareRun } from './algorithm-runs.js';
 import { isNum } from './flow.js';
 import { same, walk } from './formula.js';
+import { withHeld } from './held-values.js';
 
 const str = JSON.stringify;
 const u32 = (n) => n >>> 0;
@@ -74,30 +75,24 @@ function distancesIn(functions, initial) {
   return [...lists.values()].filter((list) => list.size >= 4 && [...list.values()].every(isDistance));
 }
 
-// The blocks with the constant itself wherever a place is read that nothing writes. `given`: Map place -> what it held
-// from the beginning on.
-function withGiven(blocks, given) {
-  if (!given.size) return blocks;
-  const put = (f) => {
-    if (!Array.isArray(f)) return f;
-    const isPlace = f[0] === 'var' || f[0] === 'cell';
-    const key = isPlace ? str(f) : null;
-    return given.has(key) ? ['num', given.get(key)] : f.map(put);
-  };
-  const ending = (end) => ({
-    ...end,
-    ...(end.test && { test: put(end.test), yes: ending(end.yes), no: ending(end.no) }),
-    ...(end.returns && { returns: put(end.returns) }),
-  });
-  return blocks.map((b) => ({
-    ...b,
-    body: b.body.map((s) => ({ ...s, to: put(s.to), f: put(s.f) })),
-    end: ending(b.end),
-  }));
+// Constants that nobody has by accident. Without one of them it is not looked what each register holds.
+const RARE = new Set([
+  ...FAMILIES.flatMap((f) => f.start),
+  ...KNOWN.flatMap((k) => [...k.needs, ...(k.any ?? []).flat()])
+    .flatMap((need) => (need.either ?? [need]).flat())
+    .filter((n) => typeof n === 'number' && n > 0xffff),
+]);
+function isWorthIt(blocks, given) {
+  // Also as a text, which becomes a number later.
+  const isRareOne = (v) => (typeof v === 'number' || typeof v === 'string') && RARE.has(u32(Number(v)));
+  if ([...given.values()].some(isRareOne)) return true;
+  return blocks.some((b) => b.body.some((s) => [...walk(s.f)].some((g) => g[0] === 'num' && isRareOne(g[1]))));
 }
 
 // What the formulas of one function do with constants. `at`: the address where a constant was used first.
-function usesIn(blocks) {
+function usesIn(whole, given) {
+  const known = isWorthIt(whole, given) ? withHeld(whole, given) : null;
+  const blocks = known?.blocks ?? whole;
   const statements = blocks.flatMap((b) => b.body);
   // A register that only ever holds one number is that number.
   const held = new Map();
@@ -143,7 +138,7 @@ function usesIn(blocks) {
     for (const s of b.body) [look(s.f, s.pc), look(s.to, s.pc)];
     ending(b.end, b.pc);
   }
-  return { seen, addresses, orders: ordersIn(blocks, valueOf), ...turnsIn(blocks, { seen, valueOf }) };
+  return { seen, addresses, orders: known?.orders ?? ordersIn(blocks, valueOf), ...turnsIn(blocks, { seen, valueOf }) };
 }
 
 // Turning a word to the left by n is `x << n | x >>> 32 - n`. Adds "turn n" to what was seen, and gives
@@ -362,7 +357,7 @@ export function algorithmsIn(functions, initial) {
   const written = new Set(functions.flatMap(({ blocks }) => blocks.flatMap((b) => b.body.map((s) => str(s.to)))));
   const used = functions.map(({ name: inside, blocks, numbers, given = [] }) => {
     const constants = new Map([...given].filter(([place]) => !written.has(place)));
-    return { inside, numbers, ...usesIn(withGiven(blocks, constants)) };
+    return { inside, numbers, ...usesIn(blocks, constants) };
   });
   const taken = new Set();
   for (const use of used) {

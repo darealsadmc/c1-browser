@@ -515,6 +515,12 @@ the one before. The final mix of a MurmurHash3 can stand in a function of its ow
 A VM can keep the constants of its program in a list that was made before the program began. What nothing writes there is looked up, so the
 hash is named as with constants in the bytecode.
 
+It does not matter either how a program multiplies and in how many instructions. `src/held-values.js` follows what each register holds from
+block to block, so `r4 = Math.imul` one instruction before its call is that function, and these are all one product: `Math.imul(h, 0x1000193)`,
+`h * 403 + (h << 24)`, the sum of five shifts, and `(h & 0xffff) * c + (((h >>> 16) * c & 0xffff) << 16)`. Tried with FNV-1a in js-virtualizer,
+js-vm-guard, js-confuser-vm and krakvm. Where two ways meet, a register is known only if both bring the same. It is looked at only if the program has
+a constant that nobody has by accident, and not if blocks times registers are more than 3 million.
+
 Two equal words can change places without giving anything else, so a recording does not show which of them a step takes. If all 16 words of a
 block are equal, or all four of a key, the answer is `likely` and says that; another input would show it. If only some are, `not_compared` has
 their number: of the block of "abc" 14 of 16 words are zero.
