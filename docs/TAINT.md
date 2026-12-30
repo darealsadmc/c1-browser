@@ -22,6 +22,10 @@ all of them, and rules can be mended without a build.
 - `unknown: ...`: the trace does not show where the value came from, such as the parameter of a callback that a built-in function calls. It is
   reported like any other source. Leaving it out would read as "a constant".
 
+A variable of the page has two names, `T` and `window.T`. What was written under one is known under the other, if the value that is read is the
+same; a `T` made with `let` is another variable. The object must have been met before as `window`, `self`, `globalThis` or the `this` of a
+script.
+
 Every source is one of three kinds:
 
 - `value`: it went into the calculation.

@@ -25,6 +25,13 @@ const MOST_OPEN = 1_000_000; // Values that wait for their sources at the same t
 const STOPPED = 'unknown: stopped, more sources may exist';
 // The interface of an object of the browser, such as Navigator.
 const interfaceOf = (v) => (v instanceof Ref && v.what === 'object' ? v.about : '');
+const VARIABLES = 'global'; // What src/shadow.js calls the object of the variables of the page
+// Whether a variable of this name holds the object whose properties the variables are. A script can use the name self
+// for something else.
+const isPage = (name, v) =>
+  v instanceof Ref &&
+  v.what === 'object' &&
+  (/^(globalThis|this)$/.test(name) || (/^(window|self)$/.test(name) && /^(Window|\w*GlobalScope)$/.test(v.about)));
 const canIterate = (v) => typeof v === 'string' || isList(v);
 const isNative = (v) => v instanceof Ref && v.what === 'native';
 const isList = (v) => v instanceof Ref && /^(Array|typed)$/.test(v.what);
@@ -138,6 +145,8 @@ export class Taint {
   #watched; // Functions whose code is in the recording, as "script:start"
   #by = new WeakMap(); // A read nobody wrote here -> what it was made of
   #seen = new WeakSet();
+  #page = null; // Number of the object whose properties are the variables of the page
+  #underOther = new WeakSet(); // Reads of such a variable that the script wrote under its other name
   #back = new WeakMap(); // Call -> what functions of the script gave while it ran
   #answers = new WeakMap(); // Call -> the same, one node for each time the function ran
   #promises = new Promises();
@@ -612,6 +621,12 @@ export class Taint {
     const by = (from) => from && this.#by.set(node, from);
     if (!(v instanceof Ref)) return by(unknown('a property'));
     if (v.what === 'text') return by(object);
+    if (v.about && v.what === 'scope' && isPage(key.v, node.v)) this.#page ??= node.v.id;
+    const twin = this.#underOtherName(node, v, key);
+    if (twin) {
+      this.#underOther.add(node);
+      return by(twin);
+    }
     const outside = this.#ownerOf(v);
     if (outside) {
       by(this.#touched.get(v.id)?.entry);
@@ -630,6 +645,12 @@ export class Taint {
     if (key.v === 'buffer' && node.v instanceof Ref) this.#bufferOf(v, node.v);
     if (key.v === 'prototype' && node.v instanceof Ref) this.#parents.add(node.v.id);
     return undefined;
+  }
+  // `T` and `window.T` are one variable, unless T was declared with let. So only the same value counts.
+  #underOtherName(node, v, key) {
+    const other = v.what === 'scope' && v.about ? this.#page : v.id === this.#page ? VARIABLES : null;
+    const written = other !== null && this.#fields.get(other)?.get(key.v);
+    return written && isSame(written.v, node.v) ? written : null;
   }
   // What a read is made of that Shadow did not see being written. Nothing means that it is a constant.
   #held(node, v, key) {
@@ -1446,7 +1467,7 @@ export class Taint {
   // The name of what the browser told here, if this is such a place.
   #own(node) {
     if (node.op === 'source') return node.name;
-    if (node.op === 'cell' && !node.from && node.as !== 'char') {
+    if (node.op === 'cell' && !node.from && node.as !== 'char' && !this.#underOther.has(node)) {
       const [object, key] = node.args;
       const plain = !(node.v instanceof Ref) || node.v.what === 'text';
       const owner = this.#ownerOf(object.v);
