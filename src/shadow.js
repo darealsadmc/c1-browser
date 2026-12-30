@@ -325,6 +325,12 @@ const isPure = (v) => v instanceof Ref && v.what === 'native' && isPureName(v.ab
 // What a script makes with `new` and only its methods can look into. The object says then which one it is.
 export const makesCode = (v) => v instanceof Ref && v.what === 'native' && /^(eval|\w*Function)$/.test(v.about);
 const COLLECTIONS = new Set(['Map', 'WeakMap', 'Set', 'WeakSet']);
+// Whether a value is a text whatever its inputs are.
+function isSurelyText(node) {
+  if (node.op === 'const') return typeof node.v === 'string';
+  if (node.op === '+') return node.args.some(isSurelyText);
+  return node.op === 'typeof' || (node.op === 'call' && /^(String|fromCharCode|fromCodePoint)$/.test(node.name));
+}
 export const isCode = (v) => v instanceof Ref && /^(function|native|bound)$/.test(v.what);
 
 // Watches nothing by itself. `eyes` may have:
@@ -700,7 +706,7 @@ export class Shadow {
     const code = this.#codes.get(in_.varint());
     if (!code) throw new Error('A function without its bytecodes: the trace cannot be read');
     const values = Array.from({ length: in_.varint() }, () => this.#value(in_));
-    const passed = this.#toSetter(this.#frames.at(-1), values) ?? this.#passed(this.#frames.at(-1), code);
+    const passed = this.#toSetter(this.#frames.at(-1), values) ?? this.#passed(this.#frames.at(-1), code, values);
     const caller = this.#frames.at(-1);
     const frame = {
       code,
@@ -762,15 +768,18 @@ export class Shadow {
   }
   // What the caller gave, when the caller is known: receiver first. When it gave a list to be spread, that is `list`,
   // and its entries begin at `at`.
-  #passed(caller, code) {
+  #passed(caller, code, values) {
     const call = caller?.call;
     if (!call) return [];
     const is = (node) => isFunctionOf(node, code);
     if (is(call.callee) && !call.isSpread) return [call.receiver, ...call.args];
     if (call.callee.v instanceof Ref && call.callee.v.what === 'bound') {
       const [target, bound = 0] = call.callee.v.about.split('+');
-      // What was bound, `this` first, is not known here.
-      if (target === `${code.script}:${code.start}`) return [...Array(1 + Number(bound)), ...call.args];
+      // What was bound, `this` first, is known if the same instruction did it.
+      const made = this.#bound.get(call.callee.v.id);
+      const own = made?.epoch === this.#epoch ? made.args : [];
+      const before = Array.from({ length: 1 + Number(bound) }, (_, n) => own[n]);
+      if (target === `${code.script}:${code.start}`) return [...before, ...call.args];
     }
     // Through a built-in that passes a list or its own arguments on.
     const { name } = call;
@@ -778,6 +787,10 @@ export class Shadow {
       const { id } = list?.v ?? {};
       if (id === undefined) return before;
       const passed = [...before, ...this.entriesOf(list)];
+      // What nobody wrote into a list that came from outside shows in what the function got of it.
+      const end = list.v.what === 'Array' ? (this.lengthOf(list.v) ?? Infinity) : 0;
+      for (let n = 0; n < end && before.length + n < values.length; n++)
+        passed[before.length + n] ??= this.#load(list, constant(n), values[before.length + n]);
       return Object.assign(passed, { list, at: before.length });
     };
     if (is(call.callee)) return listed(call.args.at(-1), call.receiver, ...call.args.slice(0, -1));
@@ -875,8 +888,10 @@ export class Shadow {
     if (f.last && this.#isCaught(f, offset)) {
       if (f.failed && !f.entered) f.failed();
       f.call = null;
-      f.acc = this.#given(v, 'error');
-      this.#eyes.caught?.(f);
+      // Behind `throw x` it is no question whether something was thrown, and it is known what.
+      const by = this.#thrown?.step === this.steps && this.#thrown.outside === f.outside ? this.#thrown.node : null;
+      f.acc = by && isSame(by.v, v) ? by : this.#given(v, 'error');
+      this.#eyes.caught?.(f, !!by);
     } else if (pending) {
       f.acc = pending(hasValue ? v : undefined);
       f.call = null;
@@ -1071,6 +1086,7 @@ export class Shadow {
     }
     if (does.loadsContext && context) {
       const [object, key] = [this.#scope(f, i, context), constant(does.isCurrent ? o[0] : o[1])];
+      this.#catches(f, i, object, key);
       f.pending = (v) => {
         const late = this.#byName?.look(context, key.v, v);
         if (late) this.#store(object, key, late);
@@ -1081,6 +1097,7 @@ export class Shadow {
     if (does.storesContext && context) {
       this.#byName?.wrote(context, does.isCurrent ? o[0] : o[1], acc.v);
       const [object, key] = [this.#scope(f, i, context), constant(does.isCurrent ? o[0] : o[1])];
+      if (key.v === CAUGHT) this.#caughtBy(f, i, true);
       this.#store(object, key, acc);
       if (this.#privates.has(acc)) this.#privates.set(this.#place(object, key), this.#privates.get(acc));
       return;
@@ -1126,6 +1143,15 @@ export class Shadow {
         return;
       case 'LdaConstant':
         f.acc = pool(0);
+        return;
+      // A name of a property. It is made to a text again where it is used, which gives the same unless it is an object.
+      case 'ToName':
+        if (!(acc.v instanceof Ref) || isText(acc.v)) return;
+        wait((v) => (v === undefined || v instanceof Ref ? constant(v) : this.#given(v, name)));
+        return;
+      case 'ToString':
+        if (isSurelyText(acc)) return;
+        wait((v) => this.#asText(f, acc, v ?? acc.v));
         return;
       case 'Inc':
         f.acc = this.#two('+', this.#counted(acc, f, i), constant(1));
@@ -1175,6 +1201,9 @@ export class Shadow {
         (f.scopes ??= new Map()).set(o[0], f.inner);
         f.own?.delete(f.inner);
         f.found?.delete(-f.inner - 1);
+        f.catches?.delete(f.inner);
+        if (f.thrown) (f.catches ??= new Map()).set(f.inner, f.thrown);
+        f.thrown = null;
         f.inner++;
         return;
       case 'PopContext':
@@ -1346,6 +1375,8 @@ export class Shadow {
       });
       return;
     }
+    if (name === 'Throw' || name === 'ReThrow') this.#thrown = { node: acc, step: this.steps, outside: f.outside };
+    if (name === 'CreateCatchContext') f.thrown = { node: this.#get(f, o[0]), epoch: this.#epoch };
     const rule = ruleOf(name);
     if (!rule) this.unhandled.set(name, (this.unhandled.get(name) ?? 0) + 1);
     for (const register of outputsOf(i))
@@ -1513,6 +1544,8 @@ export class Shadow {
   #patterns = new Map(); // Regular expression that goes on at its lastIndex -> { source, flags }
   #contexts = new Map();
   #literalsOf;
+  #thrown = null; // By the last `throw`: { node, step, outside }
+  #bound = new Map(); // Number of a function that bind() gave -> { args: `this` and what was bound, epoch }
   #suspended = new Map(); // Code -> generator -> its registers
   #context(id) {
     if (!this.#contexts.has(id)) {
@@ -1520,6 +1553,21 @@ export class Shadow {
       this.#contexts.set(id, isCopy ? copyOf(id) : new Ref(`c${id}`, 'scope', ''));
     }
     return this.#contexts.get(id);
+  }
+  // `catch (e)`: the scope begins with what was caught in it, which no bytecode writes there.
+  #catches(f, i, object, key) {
+    const { node, epoch } = this.#caughtBy(f, i) ?? {};
+    if (node && key.v === CAUGHT && epoch === this.#epoch && !this.#cells.has(this.#place(object, key)))
+      this.#store(object, key, node);
+  }
+  // What `catch` caught in the scope that a bytecode uses. With `isOver` it gets another value.
+  #caughtBy(f, { operands: o, [DOES]: does }, isOver) {
+    if (!f.catches?.size) return undefined;
+    const isCurrent = does.isCurrent || o[0] === '<context>';
+    const at = (isCurrent ? f.inner : (f.scopes?.get(o[0]) ?? NaN)) - (does.isCurrent ? 0 : o[2]) - 1;
+    const caught = f.catches.get(at);
+    if (isOver) f.catches.delete(at);
+    return caught;
   }
   // The scope that a bytecode names. One that there are copies of is found through the function that runs, see
   // src/scope-copies.js, as long as nobody forgot how that one was found.
@@ -1575,6 +1623,13 @@ export class Shadow {
     }
     for (const [level, node] of f.levels ?? []) this.#store(closure, constant(scopeKey(level + f.inner)), node);
     return closure;
+  }
+  // `${x}` in a text: the same as String(x), but for a symbol, where it throws.
+  #asText(f, acc, v) {
+    const about = { op: 'call', name: 'String', args: [constant(undefined), acc], callee: constant(OTHER) };
+    const node = { ...about, v, pure: !(acc.v instanceof Ref), serial: ++this.#serial };
+    this.#eyes.call?.(node, f);
+    return node;
   }
   // What lies in a place of memory: { v }, or undefined. Of an old value only that is kept.
   #heldAt(object, key) {
@@ -1667,6 +1722,7 @@ export class Shadow {
       if (native) this.#resized(name, receiver, args, v, isSpread);
       // What it holds now depends on how much was in the list, also if the script made it out of constants.
       if (isSpread && native && !node.pure && receiver.v instanceof Ref) this.#worked.add(receiver.v.id);
+      if (native && name === 'bind' && v instanceof Ref) this.#bound.set(v.id, { epoch: this.#epoch, args });
       this.#eyes.call?.(node, f);
       if (native && !lookedUp && !isSpread && name === 'splice') this.#cutOff(receiver, args, was);
       isOver?.();
@@ -1896,6 +1952,7 @@ const spread = (list) => ({ op: 'spread', args: [list], v: OTHER });
 const spreadLast = (args) => [...args.slice(0, -1), spread(args.at(-1))];
 const GLOBAL = constant(new Ref('global', 'scope', 'global'));
 const LENGTH = constant('length');
+const CAUGHT = 2; // The place of `e` in the scope of `catch (e)`
 const BOXES = 3e9; // Numbers of the objects that only the code has, behind those of all others
 // a + 2 - 1 is a + 1: the top of a stack has to look the same however it was reached.
 const NUMERIC = new Set(['-', '*', '/', '%', '**', '|', '^', '&', '<<', '>>', '>>>', 'neg', 'not', 'number', 'i8', 'u8', 'i16', 'u16', 'i32', 'u32']); // prettier-ignore

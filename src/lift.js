@@ -1472,8 +1472,9 @@ function cut(records, dispatch, about, most) {
   };
   const startsAgain = (run, code) =>
     !!code && (isApart || run.pc === undefined || run.pc.startsWith(`f${code.number}.`));
-  shadowEyes.caught = (f) => {
-    if (stretch && !f.outside) stretch.conditions.push({ node: THREW, outcome: true, key: `${place(f, f.last)}!` });
+  shadowEyes.caught = (f, isSure) => {
+    if (stretch && !f.outside && !isSure)
+      stretch.conditions.push({ node: THREW, outcome: true, key: `${place(f, f.last)}!` });
   };
   shadowEyes.pick = (node, f, i) => {
     if (isBefore()) inputs.pick(node, f, i);
