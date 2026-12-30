@@ -225,27 +225,29 @@ says what is new and what is gone.
 
 <!-- map of the language -->
 
-Chromium 159.1.101.0, Brave 1.101.67, V8 15.9.128.73, C1 f230f78, V8 flags `--no-sparkplug --no-maglev --no-turbofan --no-flush-bytecode --no-enable-lazy-source-positions`.
+Chromium 159.1.101.0, Brave 1.101.67, V8 15.9.128.73, C1 ac16403, V8 flags `--no-sparkplug --no-maglev --no-turbofan --no-flush-bytecode --no-enable-lazy-source-positions`.
 Seen in: interpreter. Nothing is known yet for: optimised, after a deopt, inside a builtin, WASM bridge, browser API, worker.
 Not in the table: 14 bytecodes that are prefixes, breakpoints or faults, which no code of a page is made of.
 Nor these, which belong to experiments of V8 that are off: ArrayDestructure, ForOfNext, GetPrivateField, SetPrivateField.
+Not tried, because the V8 test program runs no module (#459): LdaModuleVariable, StaModuleVariable.
+Not tried, because Node 26.7.0 does not have it, and the decompiled program runs there: Math.sumPrecise, Intl.v8BreakIterator, Iterator.zip, Iterator.zipKeyed, Intl.v8BreakIterator.supportedLocalesOf, Iterator.prototype.join, Iterator.prototype.includes, Intl.v8BreakIterator.prototype.resolvedOptions, get Intl.v8BreakIterator.prototype.adoptText, get Intl.v8BreakIterator.prototype.first, get Intl.v8BreakIterator.prototype.next, get Intl.v8BreakIterator.prototype.current, get Intl.v8BreakIterator.prototype.breakType.
 
 | In the interpreter | There | Exact | Value only | Not handled | Wrong | Not tried |
 |---|---|---|---|---|---|---|
-| Bytecodes that code of a page can reach | 199 | 150 | 1 | 44 | 0 | 4 |
-| Functions | 959 | 371 | 0 | 142 | 0 | 446 |
+| Bytecodes that code of a page can reach | 199 | 151 | 1 | 44 | 0 | 3 |
+| Functions | 959 | 775 | 0 | 171 | 0 | 13 |
 | Object | 36 | 23 | 0 | 13 | 0 | 0 |
-| Function | 11 | 3 | 0 | 3 | 0 | 5 |
-| Array | 44 | 21 | 0 | 22 | 0 | 1 |
-| Number | 11 | 8 | 0 | 2 | 0 | 1 |
+| Function | 11 | 5 | 0 | 6 | 0 | 0 |
+| Array | 44 | 22 | 0 | 22 | 0 | 0 |
+| Number | 11 | 11 | 0 | 0 | 0 | 0 |
 | parseFloat | 1 | 1 | 0 | 0 | 0 | 0 |
 | parseInt | 1 | 1 | 0 | 0 | 0 | 0 |
-| Boolean | 3 | 1 | 0 | 2 | 0 | 0 |
-| String | 53 | 50 | 0 | 3 | 0 | 0 |
-| Symbol | 7 | 5 | 0 | 2 | 0 | 0 |
-| Date | 51 | 47 | 0 | 3 | 0 | 1 |
-| Promise | 13 | 5 | 0 | 7 | 0 | 1 |
-| RegExp | 60 | 40 | 0 | 1 | 0 | 19 |
+| Boolean | 3 | 3 | 0 | 0 | 0 | 0 |
+| String | 53 | 52 | 0 | 1 | 0 | 0 |
+| Symbol | 7 | 7 | 0 | 0 | 0 | 0 |
+| Date | 51 | 51 | 0 | 0 | 0 | 0 |
+| Promise | 13 | 6 | 0 | 7 | 0 | 0 |
+| RegExp | 60 | 60 | 0 | 0 | 0 | 0 |
 | Error | 4 | 4 | 0 | 0 | 0 | 0 |
 | AggregateError | 1 | 1 | 0 | 0 | 0 | 0 |
 | EvalError | 1 | 1 | 0 | 0 | 0 | 0 |
@@ -255,7 +257,7 @@ Nor these, which belong to experiments of V8 that are off: ArrayDestructure, For
 | TypeError | 1 | 1 | 0 | 0 | 0 | 0 |
 | URIError | 1 | 1 | 0 | 0 | 0 | 0 |
 | SuppressedError | 1 | 1 | 0 | 0 | 0 | 0 |
-| ArrayBuffer | 11 | 10 | 0 | 0 | 0 | 1 |
+| ArrayBuffer | 11 | 11 | 0 | 0 | 0 | 0 |
 | Uint8Array | 7 | 4 | 0 | 3 | 0 | 0 |
 | Int8Array | 1 | 0 | 0 | 1 | 0 | 0 |
 | Uint16Array | 1 | 0 | 0 | 1 | 0 | 0 |
@@ -269,14 +271,17 @@ Nor these, which belong to experiments of V8 that are off: ArrayDestructure, For
 | Float64Array | 1 | 0 | 0 | 1 | 0 | 0 |
 | Float16Array | 1 | 0 | 0 | 1 | 0 | 0 |
 | DataView | 26 | 26 | 0 | 0 | 0 | 0 |
-| Map | 15 | 0 | 0 | 12 | 0 | 3 |
-| BigInt | 6 | 2 | 0 | 3 | 0 | 1 |
-| Set | 17 | 4 | 0 | 12 | 0 | 1 |
-| Iterator | 22 | 7 | 0 | 6 | 0 | 9 |
-| WeakMap | 7 | 5 | 0 | 0 | 0 | 2 |
+| Map | 15 | 2 | 0 | 13 | 0 | 0 |
+| BigInt | 6 | 5 | 0 | 1 | 0 | 0 |
+| Set | 17 | 5 | 0 | 12 | 0 | 0 |
+| Iterator | 22 | 10 | 0 | 8 | 0 | 4 |
+| WeakMap | 7 | 7 | 0 | 0 | 0 | 0 |
 | WeakSet | 4 | 4 | 0 | 0 | 0 | 0 |
 | Proxy | 2 | 0 | 0 | 2 | 0 | 0 |
+| FinalizationRegistry | 3 | 3 | 0 | 0 | 0 | 0 |
 | WeakRef | 2 | 2 | 0 | 0 | 0 | 0 |
+| DisposableStack | 7 | 0 | 0 | 7 | 0 | 0 |
+| AsyncDisposableStack | 7 | 0 | 0 | 7 | 0 | 0 |
 | decodeURI | 1 | 1 | 0 | 0 | 0 | 0 |
 | decodeURIComponent | 1 | 1 | 0 | 0 | 0 | 0 |
 | encodeURI | 1 | 1 | 0 | 0 | 0 | 0 |
@@ -286,23 +291,29 @@ Nor these, which belong to experiments of V8 that are off: ArrayDestructure, For
 | eval | 1 | 0 | 0 | 1 | 0 | 0 |
 | isFinite | 1 | 1 | 0 | 0 | 0 | 0 |
 | isNaN | 1 | 1 | 0 | 0 | 0 | 0 |
-| SharedArrayBuffer | 7 | 3 | 0 | 0 | 0 | 4 |
-| JSON | 4 | 1 | 0 | 1 | 0 | 2 |
+| SharedArrayBuffer | 7 | 7 | 0 | 0 | 0 | 0 |
+| JSON | 4 | 3 | 0 | 1 | 0 | 0 |
 | Math | 37 | 36 | 0 | 0 | 0 | 1 |
-| Atomics | 14 | 11 | 0 | 0 | 0 | 3 |
+| Intl | 79 | 69 | 0 | 2 | 0 | 8 |
+| Atomics | 14 | 14 | 0 | 0 | 0 | 0 |
 | Reflect | 13 | 8 | 0 | 5 | 0 | 0 |
-| TypedArray | 39 | 16 | 0 | 20 | 0 | 3 |
+| console | 23 | 21 | 0 | 2 | 0 | 0 |
+| Temporal | 232 | 224 | 0 | 8 | 0 | 0 |
+| WebAssembly | 34 | 25 | 0 | 9 | 0 | 0 |
+| TypedArray | 39 | 18 | 0 | 21 | 0 | 0 |
 | GeneratorFunction | 1 | 0 | 0 | 1 | 0 | 0 |
 | AsyncFunction | 1 | 0 | 0 | 1 | 0 | 0 |
+| AsyncGeneratorFunction | 1 | 0 | 0 | 1 | 0 | 0 |
 | ArrayIterator | 1 | 0 | 0 | 1 | 0 | 0 |
 | StringIterator | 1 | 1 | 0 | 0 | 0 | 0 |
 | MapIterator | 1 | 1 | 0 | 0 | 0 | 0 |
 | SetIterator | 1 | 1 | 0 | 0 | 0 | 0 |
 | RegExpStringIterator | 1 | 1 | 0 | 0 | 0 | 0 |
 | IteratorHelper | 2 | 0 | 0 | 2 | 0 | 0 |
+| WrapForValidIterator | 2 | 2 | 0 | 0 | 0 | 0 |
 | Generator | 3 | 0 | 0 | 3 | 0 | 0 |
 | AsyncGenerator | 3 | 0 | 0 | 3 | 0 | 0 |
-| all other functions | 388 | 0 | 0 | 0 | 0 | 388 |
+| all other functions | 0 | 0 | 0 | 0 | 0 | 0 |
 
 <!-- end of the map -->
 

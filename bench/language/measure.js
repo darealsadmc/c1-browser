@@ -12,7 +12,7 @@ import { vmOpener } from '../../src/vm-recording.js';
 import { tryProgram } from '../benchmark/analyse.js';
 import { Shadow, stepsOf } from '../../src/shadow.js';
 import { traceOf } from '../../src/step-traces.js';
-import { answerOf, hostOf, settled } from './host.js';
+import { answerOf, hostOf, quietly, settled } from './host.js';
 
 export const MARKS = ['exact', 'value only', 'not handled', 'wrong'];
 const PATIENCE = 3000; // Milliseconds for one run of a decompiled program
@@ -128,7 +128,7 @@ export async function measure(operations, tell = () => {}) {
   const ignore = () => {};
   process.on('unhandledRejection', ignore);
   try {
-    return await marksOf(operations, tell);
+    return await quietly(() => marksOf(operations, tell));
   } finally {
     process.off('unhandledRejection', ignore);
   }

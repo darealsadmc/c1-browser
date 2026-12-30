@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import * as build from './build.js';
-import { BYTECODES } from './bytecodes.js';
+import { BYTECODES, WITHOUT_EXAMPLE } from './bytecodes.js';
 import { FUNCTIONS } from './functions.js';
 import { bytecodesOf, MARKS, measure } from './measure.js';
 
@@ -54,9 +54,26 @@ async function marksFor(list, namesIn, isAsked, ranIn) {
   return new Map([...beside, ...byName].map(([name, some]) => [name, worst(some)]));
 }
 
+// Whether the Node that runs this has a function of the build. The decompiled program runs in it.
+function isInNode(name) {
+  const [first, ...rest] = name.replace(/^[gs]et /, '').split(/\.(?!\w*\])|(?=\[)/);
+  let holder = Object.getOwnPropertyDescriptor(globalThis, first)?.value;
+  for (const part of rest) {
+    const key = part.startsWith('[Symbol.') ? Symbol[part.slice(8, -1)] : part;
+    const found = holder && Object.getOwnPropertyDescriptor(holder, key);
+    if (!found) return false;
+    holder = found.value ?? found.get ?? found.set;
+  }
+  return holder !== undefined;
+}
+const reasonFor = (name, kind) => {
+  if (kind === 'bytecodes') return WITHOUT_EXAMPLE[name];
+  return isInNode(name) ? undefined : `Node ${process.versions.node} does not have it, and the decompiled program runs there`; // prettier-ignore
+};
+
 const groupOf = (name) => name.replace(/^[gs]et /, '').split(/[.[]/)[0];
 
-function tableOf({ build: about, bytecodes, functions }) {
+function tableOf({ build: about, bytecodes, functions, why }) {
   const row = (name, marks) => {
     const count = (mark) => marks.filter((one) => one === mark).length;
     return `| ${name} | ${marks.length} | ${ALL_MARKS.map(count).join(' | ')} |`;
@@ -69,11 +86,16 @@ function tableOf({ build: about, bytecodes, functions }) {
   const apart = Object.keys(bytecodes).length - written.length;
   const off = build.experiments();
   const reachable = written.filter((name) => !off.has(name));
+  const untried = Object.entries({ ...bytecodes, ...functions }).filter(
+    ([name, mark]) => mark === NOT_TRIED && why[name],
+  );
+  const reasons = Object.entries(Object.groupBy(untried, ([name]) => why[name]));
   return [
     `Chromium ${chromium}, Brave ${brave}, V8 ${v8}, C1 ${commit}, V8 flags \`${FLAGS}\`.`,
     `Seen in: ${PLACES[0]}. Nothing is known yet for: ${PLACES.slice(1).join(', ')}.`,
     `Not in the table: ${apart} bytecodes that are prefixes, breakpoints or faults, which no code of a page is made of.`,
     `Nor these, which belong to experiments of V8 that are off: ${[...off].join(', ')}.`,
+    ...reasons.map(([reason, names]) => `Not tried, because ${reason}: ${names.map(([name]) => name).join(', ')}.`),
     '',
     `| In the ${PLACES[0]} | There | ${ALL_MARKS.map((mark) => mark[0].toUpperCase() + mark.slice(1)).join(' | ')} |`,
     `|---|---|${ALL_MARKS.map(() => '---|').join('')}`,
@@ -102,8 +124,8 @@ for (const [kind, names, list, namesIn, ranIn] of [
   const asked = names.filter(isAsked);
   found[kind] = Object.fromEntries(asked.map((name) => [name, marks.get(name)?.mark ?? NOT_TRIED]));
   for (const name of asked) {
-    const { mark, why } = marks.get(name) ?? {};
-    if (!mark || mark === MARKS[0]) continue;
+    const { mark, why } = marks.get(name) ?? { mark: NOT_TRIED, why: reasonFor(name, kind) };
+    if (mark === MARKS[0] || (mark === NOT_TRIED && !why)) continue;
     found.why[name] = String(why).slice(0, 300);
     console.log(`${name}: ${mark}: ${found.why[name].slice(0, 200)}`);
   }
