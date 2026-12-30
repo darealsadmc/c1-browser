@@ -1545,8 +1545,10 @@ function cut(records, dispatch, about, most) {
       names.see(object.v, running, bytecode, isInside ? run.index : runs.length, isInside);
   };
   const leaves = (node, object, key) => {
-    // One that the program names itself is one of its variables, and it gives what is in it at the end.
+    // One that the program names itself is one of its variables, and it gives what is in it at the end. Of a list or an
+    // object the script reads what it wants behind that.
     if (object.v.about === 'global') {
+      if (node.v instanceof Ref) return;
       const name = `${names.of(object.v)}.${key.v}`;
       ended.outputs.set(name, ['var', name]);
       return;
@@ -1782,6 +1784,8 @@ function cut(records, dispatch, about, most) {
   shadowEyes.empty = (length) => {
     if (stretch && !away()) stretch.conditions.push({ node: length, outcome: false, key: 'empty' });
   };
+  shadowEyes.isOwnList = (list) =>
+    !!stretch && !away() && stretch.ends.isFixed(list, shadow.lengthOf(list), stretch.calls);
   shadowEyes.write = (cell, node, object, key, was) => {
     if (sinceEnd && !step) wasBusy();
     if (changes && cell) saw(object, key, node.v, true);

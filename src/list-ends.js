@@ -21,6 +21,7 @@ export class ListEnds {
     const isMade = this.#lists.get(id)?.made !== undefined;
     if (isMade && node.op === 'const') return node.v;
     const [from, more] = parted(node);
+    if (isMade && from.op === 'const') return from.v + more;
     if (from.op !== 'cell' || from.args[1].v !== 'length' || from.args[0].v?.id !== id) return undefined;
     const about = this.#about(id);
     if (about.start === undefined) about.lengths.add((about.start = from.v));

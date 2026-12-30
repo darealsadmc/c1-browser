@@ -45,6 +45,15 @@ for (const [name, end] of Object.entries({
       );
   });
 
+test('a result on the stack that a variable of the page holds', { skip }, async () => {
+  const inPage = (x) => `var out; ${script('out = s;', x)}; out.pop()`;
+  const choice = await chooseVm((await traceOf(inPage(5)))[0], resultOf);
+  assert.equal(readingOf(choice).state, 'checked', readingOf(choice).why.join('; '));
+  const { code, params } = decompile(choice.chosen.lifted, choice.chosen.explained);
+  const given = params.map(({ value }) => (value === 5 ? 7 : value));
+  assert.equal(vm.runInNewContext(`(${code})`)(...given), vm.runInNewContext(inPage(7)), code);
+});
+
 test('a script that calculates on with what the VM left says so', { skip }, async () => {
   const { reading } = await read('t = s.pop(); p = 0; done = false; run(); return t + s.pop();');
   assert.equal(reading.state, 'fits');
