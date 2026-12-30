@@ -167,9 +167,9 @@ button.turn[aria-expanded="true"]::before { margin: 5px 0 0 1px; border-color: c
 .graph-box { flex: 1; min-height: 0; }
 .graph { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; user-select: none; font: var(--code); }
 .graph:active { cursor: grabbing; }
-.graph .edge { fill: none; stroke: var(--axis); }
-.graph .edge.back { stroke-dasharray: 4 3; }
-.graph .edge:hover { stroke: var(--brand); }
+.graph .way { fill: none; stroke: var(--axis); }
+.graph .way.back { stroke-dasharray: 4 3; }
+.graph .way:hover { stroke: var(--brand); }
 .graph marker { fill: var(--axis); }
 .graph .box { cursor: default; }
 .graph .box rect { fill: var(--card); stroke: var(--rule); }
@@ -182,9 +182,9 @@ button.turn[aria-expanded="true"]::before { margin: 5px 0 0 1px; border-color: c
 .panes .flow-box { overflow: hidden; font: var(--code); }
 .flow-box > p { margin: 0; padding: 6px 12px; }
 .flow marker { fill: context-stroke; }
-.flow .edge { stroke: var(--soft); }
-.flow .edge.never { stroke: var(--axis); stroke-dasharray: 3 3; }
-.flow .edge[data-now] { stroke: var(--brand); stroke-width: 2px; }
+.flow .way { stroke: var(--soft); }
+.flow .way.never { stroke: var(--axis); stroke-dasharray: 3 3; }
+.flow .way[data-now] { stroke: var(--brand); stroke-width: 2px; }
 .flow .often { font-size: 10px; }
 .flow .box.never > rect { stroke: var(--axis); stroke-dasharray: 3 3; }
 .flow .box[aria-selected="true"] > rect:first-child { fill: var(--card); }

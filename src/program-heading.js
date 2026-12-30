@@ -3,7 +3,7 @@
 import { num, text, UNKNOWN } from './formula.js';
 import { Ref } from './shadow.js';
 
-const HEADING = /^function vm\(.*\) \{$/m;
+const HEADING = /^function vm\(.*\) \{(?: \/\/ .*)?$/m; // A known algorithm is named behind it
 const GIVEN = /^ {2}\[.*\] = Object\.assign\(\[.*\], arguments\);.*\n/m;
 
 /** The first lines of a program with these parameters, [{ name, value }]. `between` stands behind the heading. */

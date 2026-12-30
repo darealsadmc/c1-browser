@@ -23,6 +23,8 @@ export class GivenValues {
   chosen = new Set();
   /** Instruction that reads a variable of several functions -> { writers }, see writersIn() in src/other-ways.js. */
   variables = new Map();
+  /** Function -> where it stands when what is asked about begins. A `try` around that place was not left before. */
+  until = new Map();
   #notes = noteBook(); // Of a node that is such a value: whether a branch picked it
   #holding = new Set(); // Objects that such a value was put into
   #choices = new Map(); // Function -> offset of a branch -> { end, returns }, see choiceAt()
@@ -66,6 +68,8 @@ export class GivenValues {
     [frame.earlier, frame.now] = [frame.now, instruction];
     const attempt = instruction.name === 'Mov' && triesOf(frame.code).get(instruction);
     if (!attempt) return;
+    const until = this.until.get(frame.code.number);
+    if (until > instruction.offset && until < attempt.end) return;
     frame.isChosen ||= attempt.returns;
     this.#open(frame, instruction, attempt.end);
   }

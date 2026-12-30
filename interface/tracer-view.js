@@ -449,7 +449,7 @@ export function tracerView(app, tracer) {
     meta.runs.length > 1 && plural(meta.runs.length, 'run'),
     meta.with_formulas < meta.steps && `formulas for the first ${count(meta.with_formulas)}`,
     algorithms.length > 0 && [...new Set(algorithms.map((a) => a.name))].join(', '),
-    missing > 0 && `${count(missing)} ways never ran`,
+    missing > 0 && `${plural(missing, 'way')} never ran`,
     now.part === 'graph' && tracer.graph.data && blocksSaid(tracer.graph.data),
     now.part === 'values' &&
       written?.all > written?.rows.length &&

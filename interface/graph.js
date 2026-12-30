@@ -16,7 +16,7 @@ function line(edge, places, back) {
   // Back to a caller, or to itself: around the outside.
   const bend = back ? 40 : Math.max(24, (x2 - x1) / 2);
   const thick = Math.min(4, 1 + Math.log10(edge.n));
-  const path = svg('path', { class: back ? 'edge back' : 'edge', d: `M${x1} ${y1}C${x1 + bend} ${y1} ${x2 - bend} ${y2} ${x2} ${y2}`, 'stroke-width': thick.toFixed(1), 'marker-end': 'url(#arrow)' });
+  const path = svg('path', { class: back ? 'way back' : 'way', d: `M${x1} ${y1}C${x1 + bend} ${y1} ${x2 - bend} ${y2} ${x2} ${y2}`, 'stroke-width': thick.toFixed(1), 'marker-end': 'url(#arrow)' });
   path.append(svg('title', {}, `${count(edge.n)} events, called at ${edge.sites.slice(0, 8).join(', ')}`));
   return path;
 }

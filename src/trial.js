@@ -11,6 +11,7 @@ import { Ref } from './shadow.js';
 import { takesMemory } from './takes-memory.js';
 import { entryOf, placeText } from './trial-entry.js';
 import { changesFor, comparedIn, isChanged, valueAt } from './trial-inputs.js';
+import { leftInPage, LOOK, PAGE, pageOf, stateOf, withoutState, writtenBy } from './trial-page.js';
 import { KEY, withEntry } from './trial-source.js';
 import { withTurns } from './turns.js';
 
@@ -72,15 +73,20 @@ const inOneLine = (text) =>
   `JSON.stringify(${text}).replace(/[^ -~]/g, (c) => '\\\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'))`;
 const changeText = ({ path, value, length }) =>
   `[${JSON.stringify(path.map(String))}, ${length === undefined ? literal(value) : 'undefined'}, ${length}]`;
+const isInPage = ({ path }) => path[0] === PAGE;
+const inPage = (all) => all.some((changes) => changes.some(isInPage));
 
 // The script, once for each input. Each is over when the interpreter has given something. `most`: rounds and calls that
 // one input may take; the first one says how many it needs.
-const scriptFor = (source, all, { nth, loop, objects = [] }) => `${SPELL}
+const scriptFor = (source, all, { nth, loop, objects = [], page = [] }) => `${SPELL}
+${LOOK}
 var ${KEY} = (() => {
   const text = ${literal(source)};
   const all = [${all.map((changes) => `[${changes.map(changeText)}]`).join(',\n')}];
   const { stringify } = JSON, { is } = Object;
   const evaluate = eval, OVER = {}, held = [];
+  // What the variables of the page hold that are inputs. One that has something else there is no variable of the page.
+  const known = new Map([${page.map(({ path, value }) => `[${JSON.stringify(JSON.stringify(path))}, ${literal(value)}]`).join(', ')}]);
   // What the objects that came in held then: [[path, [[key, kind, text]]]].
   const contents = (n, v) => {
     for (const path of ${JSON.stringify(objects)}) {
@@ -98,30 +104,41 @@ var ${KEY} = (() => {
       held[held.length] = [path, own];
     }
   };
-  let steps, most, calls, runs, isIn, isOver, turned, out, changes, isTaken;
+  let steps, most, calls, runs, isIn, isOver, turned, out, changes, isTaken, before;
   const put = (holder, key, value) => { holder[key] = value; if (!is(holder[key], value)) isTaken = false; };
   const me = {
     step() { if (isOver || ++steps > most) { isOver = true; throw OVER; } },
-    enter() { if (isIn || ++calls !== ${nth}) return false; isIn = true; return true; },
+    enter() {
+      if (isIn || ++calls !== ${nth}) return false;
+      isIn = true;
+      if (changes.length) me.in('${PAGE}', globalThis);
+      return true;
+    },
     in(n, v) {
       let mine = v;
       if (${objects.length > 0}) contents(n, v);
       for (const [path, value, length] of changes) {
-        if (+path[0] !== n) continue;
+        if (path[0] !== '' + n) continue;
         if (length === undefined && path.length === 1) { mine = value; continue; }
         let holder = v;
         const last = length === undefined ? path.length - 1 : path.length;
         for (let k = 1; k < last; k++) holder = holder?.[path[k]];
         if (holder === null || typeof holder !== 'object') { isTaken = false; continue; }
+        const was = stringify(path);
+        if (known.has(was) && !is(holder[path[last]], known.get(was))) isTaken = false;
         if (length === undefined) put(holder, path[last], value); else put(holder, 'length', length);
       }
       return mine;
     },
-    begin() { return isIn ? ++runs : 0; },
+    begin() {
+      if (!isIn) return 0;
+      if (++runs === ${loop}) before = $c1page.look();
+      return runs;
+    },
     turn(run) { if (run === ${loop}) turned = true; },
     gave(run, v) {
       if (run !== ${loop} || out || isOver) return v;
-      out = turned ? ['gave', $c1spell(v), steps] : ['beside'];
+      out = turned ? ['gave', $c1spell(v), steps, $c1page.since(before)] : ['beside'];
       isOver = true;
       throw OVER;
     },
@@ -129,7 +146,9 @@ var ${KEY} = (() => {
   me.all = () => {
     const said = [];
     most = 1e8;
+    $c1page.begin();
     for (const one of all) {
+      $c1page.clear();
       [steps, calls, runs, isIn, isOver, turned, out, changes, isTaken] = [0, 0, 0, false, false, false, null, one, true];
       let error = null;
       try { evaluate(text); } catch (e) { error = e; }
@@ -158,11 +177,15 @@ var ${KEY} = (() => {
   const evaluate = eval;
   let calls, changes;
   const me = {
-    enter() { return ++calls === ${nth}; },
+    enter() {
+      if (++calls !== ${nth}) return false;
+      ${inPage(all) ? `me.in('${PAGE}', globalThis);` : ''}
+      return true;
+    },
     in(n, v) {
       let mine = v;
       for (const [path, value, length] of changes) {
-        if (+path[0] !== n) continue;
+        if (path[0] !== '' + n) continue;
         if (length === undefined && path.length === 1) { mine = value; continue; }
         let holder = v;
         const last = length === undefined ? path.length - 1 : path.length;
@@ -201,6 +224,9 @@ function programFor(made, lifted, entry, all, rounds) {
       const isThere = value === undefined && /^\d+$/.test(key) ? `if (!(${name}.length <= ${key})) ` : '';
       return `${isThere}${name}[${JSON.stringify(key)}] = ${literal(value)};`;
     });
+  const page = names.get(pageOf(lifted.globals));
+  // The page of the program is one of its objects. To look at it must not stop the program.
+  const seen = lines.map((line) => line.replace(/^const (o\d+) = held\(/, 'const $1 = $c1held('));
   const inputs = all.map((changes) => {
     const values = entry.inputs.map(({ path, value }) => literal(valueAt(path, value, changes)));
     const does = changes.flatMap(({ path, length, value }) => {
@@ -216,19 +242,29 @@ function programFor(made, lifted, entry, all, rounds) {
     const all = [...entered, ...does, ...rest].join(' ');
     return `[[${values}], ({ ${objects} }, $c1in) => { ${all} }]`;
   });
+  // Without a result, what vm() gives is only what the script reads afterwards.
+  const gives = lifted.runs[0].gave === undefined ? 'void ' : '';
   return `${SPELL}
+${LOOK}
+$c1page.begin();
 const $c1all = [${inputs.join(',\n')}];
 const $c1said = [];
 for (const [$c1in, $c1change] of $c1all) {
   let $c1stopped = false;
+  $c1page.clear();
   $c1said.push((() => {
+    let $c1there;
     try {
       const said = (() => {
-${lines.join('\n').replace('function stopped(why) {', 'function stopped(why) { $c1stopped = true;')}
+${seen.join('\n').replace('function stopped(why) {', 'function stopped(why) { $c1stopped = true;')}
+function $c1held(list, ...more) { const own = held(list, ...more); $c1page.raw.set(own, list); return own; }
 $c1change({ ${objects} }, $c1in);
-return $c1spell(vm(${given.join(', ')}));
+const $c1before = $c1page.look(${page ?? ''});
+const $c1gave = $c1spell(${gives}vm(${given.join(', ')}));
+$c1there = $c1page.since($c1before${page ? `, ${page}` : ''});
+return $c1gave;
       })();
-      return $c1stopped ? ['stopped'] : ['gave', said];
+      return $c1stopped ? ['stopped'] : ['gave', said, 0, $c1there];
     } catch (e) {
       if ($c1stopped) return ['stopped', String(e?.message)];
       if (/^went round more often/.test(e?.message)) return ['endless'];
@@ -247,9 +283,25 @@ const read = (text) => {
     return null;
   }
 };
-const isEqual = (a, b) => a[0] === b[0] && a[1] === b[1];
-const textOf = ([kind, v]) =>
-  kind === 'gave' ? short(v) : kind === 'threw' ? `the error ${v}` : kind === 'endless' ? 'no end' : 'nothing';
+const pageText = ([, , , page]) => JSON.stringify(page ?? null);
+const isEqual = (a, b) => a[0] === b[0] && a[1] === b[1] && pageText(a) === pageText(b);
+const answerOf = (said) => `${said[1]} ${pageText(said)}`;
+// `other`: what the other side gave. If only the page differs, that is what is told.
+const textOf = ([kind, v, , page], other) =>
+  kind === 'gave' && other[0] === 'gave' && other[1] === v
+    ? pageDifference(page, other[3])
+    : kind === 'gave'
+      ? short(v)
+      : kind === 'threw'
+        ? `the error ${v}`
+        : kind === 'endless'
+          ? 'no end'
+          : 'nothing';
+function pageDifference(page, other) {
+  const [mine, theirs] = [new Map(page), new Map(other)];
+  const name = [...mine.keys(), ...theirs.keys()].find((one) => mine.get(one) !== theirs.get(one));
+  return `${short(mine.get(name) ?? 'nothing new')} in the variable ${name}`;
+}
 // The one that is the easiest to read: few changes, and short ones.
 const sizeOf = (changes) =>
   changes.length * 1000 + changes.reduce((n, c) => n + literal(c.value ?? c.length).length, 0);
@@ -287,7 +339,14 @@ export async function tryNewInputs(records, lifted, made, runScript, base) {
   let how = {}; // Of the last run
   const ask = async (text) => read(await runScript(text, (how = {})));
   const scriptSays = (some, more = {}) =>
-    ask(scriptFor(source, some, { nth: entry.frame.nth, loop: entry.loop.nth, ...more }));
+    ask(
+      scriptFor(source, some, {
+        nth: entry.frame.nth,
+        loop: entry.loop.nth,
+        page: entry.inputs.filter(isInPage),
+        ...more,
+      }),
+    );
   const large = takesMemory(made.code, source);
   if (large?.isBuffer) {
     // The recorded input first, which tells whether this test program has a limit.
@@ -309,7 +368,7 @@ export async function tryNewInputs(records, lifted, made, runScript, base) {
     ? changesFor({ inputs: unused, lists: [], largest }, Math.min(most, MOST_UNUSED)).slice(1)
     : [];
   // Once more without a change at the end: what one input leaves behind must not change the next one.
-  const script = await scriptSays([...inputs, ...beside, []]);
+  let script = await scriptSays([...inputs, ...beside, []]);
   if (!script && how.why === 'memory') return { why: 'with other inputs the script needed more memory than allowed' };
   if (!script) return { why: 'the script does not run outside of its page' };
   // Where the script did not come to an end, or not to its VM, the program has nothing to be compared with.
@@ -322,25 +381,33 @@ export async function tryNewInputs(records, lifted, made, runScript, base) {
   if (!answers && how.why === 'memory') return { why: 'with other inputs the program needed more memory than allowed' };
   if (!answers) return { why: 'the program could not be run' };
   const said = inputs.map((changes) => answers[asked.indexOf(changes)] ?? ['not run']);
-  const fault = unlikeRecorded(lifted.runs[0], script, said[0]);
+  const written = writtenBy(lifted, lifted.runs[0]);
+  const fault = unlikeRecorded(lifted.runs[0], script, said[0], written);
   if (fault) return fault;
+  const clean = pagesOf(script[0], said[0], written);
+  for (const one of said) one[3] = clean.isCompared ? one[3] : null;
+  script = script.map((one, n) => clean.script(one, said[n]));
+  if (!isEqual(script[0], script.at(-1))) return { why: 'the script gives something else each time it runs' };
   const found = compare(inputs, script, said);
   let others = withoutProgram(unused, beside, script[0], script.slice(inputs.length));
   const rare = unused.filter((_, n) => others.unchanged[n].isInput).slice(0, MOST_ENTRIES);
   if (rare.length && !others.differing.length) {
     // Each of them alone, as often as it takes.
     const more = rare.flatMap((one) => changesFor({ inputs: [one], lists: [], largest }, 2 * LEAST + 1).slice(1));
-    const again = (await scriptSays([[], ...more, []])) ?? [];
+    const again = ((await scriptSays([[], ...more, []])) ?? []).map((one) => clean.script(one));
     if (again.length > more.length)
       others = withoutProgram(unused, [...beside, ...more], script[0], [
         ...script.slice(inputs.length, -1),
         ...again.slice(1),
       ]);
   }
-  const again = async (changes) => (await scriptSays([[], changes]))?.[1];
+  const again = async (changes, program) => {
+    const now = (await scriptSays([[], changes]))?.[1];
+    return now && clean.script(now, program);
+  };
   const [first, second] = [await confirmed(found.differing, again), await confirmed(others.differing, again)];
   const differs = first ?? (second && { ...second, isUnused: true });
-  const isConstant = found.answers.difference(new Set([script[0][1]])).size === 0;
+  const isConstant = found.answers.difference(new Set([answerOf(script[0])])).size === 0;
   const wasChanged = ({ path, value }) => found.stayed.some((changes) => isChanged(path, value, changes));
   const never = used.filter((one) => !wasChanged(one));
   const unchanged = [
@@ -373,7 +440,8 @@ export async function tryNewInputs(records, lifted, made, runScript, base) {
 // program, and how many inputs there is time for. Or { why }.
 function prepare(records, lifted, made, base) {
   const [run] = lifted.runs;
-  if (run.gave === undefined || typeof run.gave === 'symbol')
+  const isInPage = run.gave === undefined && writtenBy(lifted, run).size > 0 && leftInPage(lifted, run);
+  if ((run.gave === undefined && !isInPage) || typeof run.gave === 'symbol')
     return { why: 'the function of the interpreter gives nothing back that could be compared' };
   const text = base ?? sourceOf(records, lifted);
   if (text.why) return text;
@@ -398,14 +466,35 @@ function prepare(records, lifted, made, base) {
   }
 }
 // Both have to give what was recorded with the recorded input, or a difference says nothing.
-function unlikeRecorded({ gave }, script, program) {
+function unlikeRecorded({ gave }, script, program, written) {
   const recorded = isPlain(gave) ? spelled(gave) : null;
   const [first] = script;
   if (first[0] !== 'gave' || (recorded !== null && short(first[1]) !== short(recorded)))
     return { why: 'with a changed function the script does not give the recorded result again' };
-  if (!isEqual(first, script.at(-1))) return { why: 'the script gives something else each time it runs' };
-  if (isEqual(first, program)) return null;
+  if (first[1] === program[1] && first[0] === program[0]) {
+    if (!first[3] || !program[3]) return written.size ? { why: 'the page holds too much to be compared' } : null;
+    if (stateOf(first[3], program[3], written)) return null;
+    return { why: 'run with its lists held, the program does not leave in the page what the script does' };
+  }
   return { why: 'run with its lists held, the program does not give the recorded result', detail: program[1] };
+}
+// What the script left in the page, without the state that its interpreter keeps there. The recorded input tells what
+// that is: the script changes it and the program does not. `isCompared`: false if the page is too large.
+function pagesOf(first, program, written) {
+  const state = stateOf(first[3], program[3], written);
+  // `mine`: what the program did with the same input. Without one it is what it did with the recorded input.
+  const clean = (said, mine) => {
+    const own = mine?.[0] === 'gave' ? mine[3] : program[3];
+    const page = said[3] && withoutState(said[3], own, state);
+    // Written on this way only, and nothing tells whether by the program or by the interpreter for itself.
+    const isUnclear = page?.some(([name]) => !written.has(name) && !own?.some(([other]) => other === name));
+    return isUnclear || !page ? ['unclear'] : [...said.slice(0, 3), page];
+  };
+  const without = (said) => [...said.slice(0, 3), null];
+  return {
+    isCompared: !!state,
+    script: (said, mine) => (said[0] !== 'gave' ? said : state ? clean(said, mine) : without(said)),
+  };
 }
 function compare(inputs, script, said) {
   const found = { stayed: [], left: 0, beside: 0, differing: [], answers: new Set(), ways: new Map() };
@@ -418,7 +507,7 @@ function compare(inputs, script, said) {
     } else if (p[0] === 'memory') found.beside++;
     else if (s[0] === 'gave' && isEqual(s, p)) {
       found.stayed.push(inputs[n]);
-      found.answers.add(s[1]);
+      found.answers.add(answerOf(s));
     } else if (s[0] === 'gave' || (s[0] === 'threw' && p[0] === 'gave'))
       found.differing.push({ changes: inputs[n], script: s, program: p });
     else found.beside++;
@@ -444,9 +533,14 @@ function withoutProgram(unused, inputs, recorded, script) {
 async function confirmed(differing, again) {
   const all = differing.toSorted((a, b) => sizeOf(a.changes) - sizeOf(b.changes)).slice(0, MOST_AGAIN);
   for (const { changes, script, program } of all) {
-    const now = await again(changes);
+    const now = await again(changes, program);
     if (now && isEqual(now, script))
-      return { input: inputText(changes), script: textOf(script), program: textOf(program), count: differing.length };
+      return {
+        input: inputText(changes),
+        script: textOf(script, program),
+        program: textOf(program, script),
+        count: differing.length,
+      };
   }
   return null;
 }

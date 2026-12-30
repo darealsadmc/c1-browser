@@ -26,6 +26,7 @@ import { carryNumbers, reached } from './carried-numbers.js';
 import { EACH_TIME } from './granted.js';
 import { Beginning, cellOf, Guests } from './guests.js';
 import { addressLists, blockOf, functionsOf, instructionsOf } from './instructions.js';
+import { inLines, joinLetters } from './letters-together.js';
 import { NeverRan } from './never-ran.js';
 import { openParts } from './open-parts.js';
 import { headingOf, interpreterIn } from './program-heading.js';
@@ -549,6 +550,8 @@ function functionOf({ lifted, explained, guests, naming }, guest) {
       ? undefined
       : (ofProgram(f) ?? sameEverywhere(f, starts, elsewhere, { assumed, rests })));
   if (settle(bodies, live, known)) live = shortest(bodies, places, entry);
+  const { evaluated } = lifted;
+  live = joinLetters(bodies, places, { live, evaluated, pushes, shorten: () => shortest(bodies, places, entry) });
   const formulas = [...bodies.values()].flatMap(formulasOf);
   const names = namesFor(formulas, writtenIn(bodies), places, run.memory, initial, fixed, naming);
   return {
@@ -992,7 +995,7 @@ function write(list, depth, out, to, inner = null) {
     put(own ? `${kind};` : `${kind} ${to.names.get(label)};`);
   };
   for (const s of list) {
-    if (s.plain) put(to.statement(s.plain), s.plain);
+    if (s.plain) inLines(s.plain, to).forEach((t) => put(t, s.plain));
     else if (s.returns) put(`return ${to.show(s.returns)};`, { pcs: s.pcs });
     else if (s.back) put('return;');
     else if (s.stop !== undefined) put(`return stopped(${str(s.stop)});`);
