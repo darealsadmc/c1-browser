@@ -1708,6 +1708,7 @@ export class Shadow {
   }
   #makes(f, kind, args) {
     f.pending = (v) => {
+      this.#eyes.takes?.(args.slice(0, 1));
       if (v instanceof Ref && !args.every(isFirm)) this.#worked.add(v.id);
       return this.#made(f, { name: 'fresh', kind, args }, v);
     };

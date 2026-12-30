@@ -243,13 +243,13 @@ const unsigned = (v) => `0x${(v >>> 0).toString(16)} | 0`;
 const BITWISE = new Set(['|', '^', '&', '<<', '>>', '>>>']);
 export const numberText = (v) => (isWideNegative(v) ? unsigned(v) : literal(v));
 
-// `const { a, ...rest } = from` gives a new object without some of the names. The arrow has names of its own only, so
-// that none of the program is hidden in there.
-const restText = ([from, ...without]) => {
-  const names = without.map((_, n) => `k${n}`);
-  const left = names.map((name, n) => `[${name}]: _${n}, `).join('');
-  return `((o${names.map((name) => `, ${name}`).join('')}) => { const { ${left}...rest } = o; return rest; })(${[from, ...without].join(', ')})`; // prettier-ignore
-};
+// `const { a, ...rest } = from` gives a new object without some of the names. These are not read, or a getter would run
+// for nothing.
+const restText = (from, without) =>
+  `((o, ...left) => Object.fromEntries(Reflect.ownKeys(o).filter((k) => !left.includes(k) && ` +
+  `{}.propertyIsEnumerable.call(o, k)).map((k) => [k, o[k]])))(${[from, ...without].join(', ')})`;
+// The name that a number is in an object.
+const asName = (f) => (typeof f[1] === 'number' && f[0] === 'num' ? num(String(f[1])) : f);
 
 // JavaScript-like text. `names`: { variable(name), object(name), operand(n), address(n) } say what things are called.
 export function text(f, names = {}, outer = 0) {
@@ -288,7 +288,10 @@ export function text(f, names = {}, outer = 0) {
     case 'copy':
       return `({ ...${t(f[1])} })`;
     case 'rest':
-      return restText(f.slice(1).map((a) => t(a)));
+      return restText(
+        t(f[1]),
+        f.slice(2).map((a) => t(asName(a))),
+      );
     case 'names':
       return `((o) => { const names = []; for (const k in o) names.push(k); return names; })(${t(f[1])})`;
     case 'regexp':

@@ -37,3 +37,27 @@ test('what is written gives the same number', () => {
     assert.equal(new Function(`return ${text(f)}`)(), known[op](), text(f));
   }
 });
+
+test('the rest of an object is a copy that does not read what is left out', () => {
+  const rest = (...left) => text(['rest', ['var', 'x'], ...left.map((name) => ['num', name])], { variable: (n) => n });
+  const seen = [];
+  const hidden = Symbol('hidden');
+  const x = {
+    get a() {
+      seen.push('a');
+      return 1;
+    },
+    get b() {
+      seen.push('b');
+      return 2;
+    },
+    3: 4,
+    5: 6,
+    [hidden]: 7,
+  };
+  Object.defineProperty(x, 'none', { value: 8 }); // Not enumerable
+  const give = (...left) => new Function('x', `return ${rest(...left)}`)(x);
+  assert.deepEqual(give('a', 3), { b: 2, 5: 6, [hidden]: 7 });
+  assert.deepEqual(seen, ['b']);
+  assert.deepEqual(Object.keys(give()), ['3', '5', 'a', 'b']);
+});

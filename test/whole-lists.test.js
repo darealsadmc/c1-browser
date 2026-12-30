@@ -165,13 +165,20 @@ const READ = {
   'by a plus sign, in front': "out = L + '|' + out; L.push(n);",
   'by a plus sign, with a number': 'out = 3 + L; L.push(n);',
   'and taken apart': 'const s = [...L]; L[0] = 0; out += s.join();',
+  'and copied into an object': 'const o = { ...L }; L[0] = 0; out += JSON.stringify(o);',
+  'but for its first entry': 'const { 0: a, ...q } = L; L.push(n); out += JSON.stringify(q) + a;',
   'and how long that is written into it': "const a = L.join(); L.push(a.length); out = a + L.join(';');",
 };
 for (const [name, does] of Object.entries(READ))
   test(`a list is read as a whole ${name}`, { skip }, async () => {
     const make = longer(does);
     const choice = await chooseVm((await traceOf(make(6)))[0], resultOf);
-    assert.equal(readingOf(choice).state, 'checked', readingOf(choice).why.join('; '));
+    // JSON is a name of the page, which is taken for granted.
+    assert.match(
+      readingOf(choice).state,
+      does.includes('JSON') ? /^assumed$/ : /^checked$/,
+      readingOf(choice).why.join('; '),
+    );
     const { code, params } = decompile(choice.chosen.lifted, choice.chosen.explained);
     for (const x of [6, 0, -4, 1e6]) {
       const given = params.map(({ value }) => (value === 6 ? x : typeof value === 'object' ? [x, 2] : value));
