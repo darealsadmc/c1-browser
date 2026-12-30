@@ -7,7 +7,9 @@
 // got the list: it can have changed it.
 
 export class ListEnds {
-  #lists = new Map(); // Id -> { start, lengths, entries: Map of place -> its number behind `start`, isLost }
+  // Id -> { start, lengths, entries: Map of place -> its number behind `start`, isLost }. One that the instruction made
+  // has `made`, the length it had in the code, and `now`, how long it is for any input, or undefined.
+  #lists = new Map();
 
   #about(id) {
     if (!this.#lists.has(id)) this.#lists.set(id, { lengths: new Set(), entries: new Map(), isLost: false });
@@ -15,6 +17,8 @@ export class ListEnds {
   }
   // How far behind the first length a place or a new length is, or undefined.
   #counted(id, node) {
+    const isMade = this.#lists.get(id)?.made !== undefined;
+    if (isMade && node.op === 'const') return node.v;
     const [from, more] = parted(node);
     if (from.op !== 'cell' || from.args[1].v !== 'length' || from.args[0].v?.id !== id) return undefined;
     const about = this.#about(id);
@@ -22,11 +26,31 @@ export class ListEnds {
     return about.lengths.has(from.v) ? from.v - about.start + more : undefined;
   }
 
+  /** The instruction made this list. Its length stands in the code, so it is the same for every input. */
+  made(list, length) {
+    const counted = { start: 0, lengths: new Set([length]), entries: new Map(), isLost: false };
+    this.#lists.set(list.id, { ...counted, made: length, now: length });
+  }
+  /**
+   * Whether the length `v` that was read, after these `calls`, is the same for every input: the instruction made the
+   * list, and it is known what it did with it since.
+   */
+  isFixed(list, v, calls) {
+    const now = this.#lists.get(list?.id)?.now;
+    return now !== undefined && now === v && !calls.some((call) => gets(call, list));
+  }
+  /** Something else changed the list. */
+  lose(list) {
+    const about = this.#lists.get(list?.id);
+    if (about) [about.isLost, about.now] = [true, undefined];
+  }
+
   /** An entry was written to `place`, after which the list has `length` entries. */
   put(list, place, key, length) {
     const about = this.#about(list.id);
     const at = this.#counted(list.id, key);
     const canBeLonger = length === undefined || key.v + 1 === length;
+    if (about.now !== undefined) about.now = at === undefined ? undefined : Math.max(about.now, at + 1);
     if (at === undefined || length === undefined) {
       about.entries.delete(place);
       about.isLost ||= canBeLonger;
@@ -42,7 +66,10 @@ export class ListEnds {
   cut(list, node, calls) {
     const about = this.#about(list.id);
     const at = this.#counted(list.id, node);
-    about.isLost ||= at === undefined || calls.some((call) => gets(call, list));
+    if (about.now !== undefined) about.now = at;
+    // What stands in the literal itself is told as written, and the shorter length behind it.
+    const isInLiteral = at < about.made;
+    about.isLost ||= at === undefined || isInLiteral || calls.some((call) => gets(call, list));
     if (about.isLost) return [];
     about.lengths.add(node.v);
     const gone = [...about.entries].filter(([, n]) => n >= at).map(([place]) => place);

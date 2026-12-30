@@ -912,6 +912,7 @@ function cut(records, dispatch, about, most) {
   };
   // `next`: the read that fetched the next opcode, when the stretch ends with one.
   let size = 0;
+  const fixedLengths = new WeakSet(); // Reads of a length that is the same for every input, see src/list-ends.js
   const unclear = new WeakSet(); // Reads of what an instruction may have written itself, under a name nobody knows
   let isAsRead = false; // Name the places that a value was read from, not what was written there before
   let deepest = 0;
@@ -981,6 +982,7 @@ function cut(records, dispatch, about, most) {
             return node === step.read ? ['op', 0] : address(from.v, ['op', 'at']);
           }
         }
+        if (fixedLengths.has(node) && !isAsRead) return num(v);
         if (unclear.has(node)) return ['given', 'written before'];
         if (node.from && !isAsRead) return of(node.from);
         // A value that was decoded from the program has no place of its own.
@@ -1518,6 +1520,7 @@ function cut(records, dispatch, about, most) {
     ended.outputs.set(node.cell, ['cell', ['object', holder], num(key.v)]);
   };
   shadowEyes.load = (node, object, key) => {
+    if (key.v === 'length' && stretch?.ends.isFixed(object.v, node.v, stretch.calls)) fixedLengths.add(node);
     if (stretch?.unnamed.has(object.v?.id)) unclear.add(node);
     if (changes) saw(object, key, node.v, false);
     if (isBefore()) inputs.load(node, object);
@@ -1747,6 +1750,7 @@ function cut(records, dispatch, about, most) {
     if (stretch && !cell && !away() && object.v instanceof Ref) return void putUnnamed(object, key, node);
     if (!stretch || !cell) return;
     if (away()) {
+      stretch.ends.lose(object.v);
       stretch.aside.push([cell, node.v]);
       if (!began.has(cell)) began.set(cell, originOf(node));
       return;
@@ -1842,6 +1846,8 @@ function cut(records, dispatch, about, most) {
     if (changes) changedBy(node, f);
     copied.call(node, f);
     if (stretch && !f.outside) literals.made(node, f);
+    const isNewList = node.name === 'fresh' && node.kind === 'array' && !node.args.length;
+    if (isNewList && stretch && !away() && node.v instanceof Ref) stretch.ends.made(node.v, node.length);
     if (step && !away()) movesHandlers(node);
     if (step && !away()) rewritesByCall(node);
     if (first) unproven.call(node, (list) => shadow.entriesOf(list));
