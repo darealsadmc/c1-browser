@@ -451,16 +451,24 @@ class Names {
   see(v, f, i, run, isInside) {
     let use = this.#uses.get(v.id);
     this.#time++;
-    if (!use)
-      this.#uses.set(v.id, (use = { v, site: place(f, i), first: this.#time, runs: new Set(), ahead: new Set() }));
-    use.last = this.#time;
+    if (!use) {
+      const now = this.#time;
+      use = { v, site: place(f, i), first: now, last: now, runs: new Set(), ahead: new Set() };
+      this.#uses.set(v.id, use);
+    }
+    // A function that is written with the values of its variables does not need their scope any more.
+    if (f.within === undefined) use.last = this.#time;
+    else (use.later ??= new Map()).set(f.within, this.#time);
     (isInside ? use.runs : use.ahead).add(run);
   }
   /** The runs whose instructions use it. */
   runsOf(v) {
     return this.#uses.get(v.id)?.runs ?? NO_RUNS;
   }
-  settle() {
+  /** `isApart(n)`: whether the function with this number has the values of its variables from src/made-functions.js. */
+  settle(isApart) {
+    for (const use of this.#uses.values())
+      for (const [n, time] of use.later ?? []) if (!isApart(n)) use.last = Math.max(use.last, time);
     // Place of the code -> the names given there, with the last use in each run. An interpreter that starts itself
     // again has two of everything at the same time; they may share a name as long as no run uses both.
     const ends = new Map();
@@ -609,9 +617,9 @@ function liftWith(
   }
   const { names, handlers, chosen, literals, ran, withInput, copies, functions } = looking;
   const { runs, position: found, unproven, incoming, rewritten, eachStep, flows, before } = seen;
-  names.settle();
   copies.settle();
   functions.settle(({ script, start }) => copies.isCopied(`${script}:${start}`));
+  names.settle((n) => functions.asked.has(n));
   // A dispatcher that was found by what it does has its position in a place that is known.
   if (found) position ??= placeName(found, names);
   const votes = runs.map((r) => countOf(r.counters.map(({ node }) => placeName(node, names))));
@@ -1518,6 +1526,7 @@ function cut(records, dispatch, about, most) {
       ended.outputs.set(node.cell, ['cell', ['object', holder], num(key.v)]);
     }
     if (away()) {
+      if (!first && stretch && functions.asked.has(running.within)) sees(node, object, key);
       const was = step;
       load(node, object, key);
       if (step !== was) picked(node, object);
@@ -1714,6 +1723,7 @@ function cut(records, dispatch, about, most) {
     copied.write(object, key, node, bytecode?.name);
     if (first && cell) unproven.write(cell, node, object, key, !run && !isLater);
     if (first && cell) incoming.write(cell, node, object, !run && !isLater);
+    if (first && cell && step && !away() && isScope(object.v)) functions.wrote(cell, node);
     if (cell && isSetUp()) before.write(cell, node, object.v, key.v);
     if (cell) for (const flow of bothFlows) flow.write(node, object, key);
     // A program that writes something of its input into itself is another one for another input.
@@ -1789,7 +1799,7 @@ function cut(records, dispatch, about, most) {
     for (const flow of bothFlows) flow.enter(f, passed, !run && !isLater);
     if (first) ran.add(`${f.code.script}:${f.code.start}`);
     if (f.outside && !caller.outside) strangers.add(f.id);
-    if (first && step) functions.enter(f, caller);
+    if (step) first ? functions.enter(f, caller) : functions.marks(f, caller);
     if (stretch && caller?.call && !caller.outside) seesEntry(caller.call, f.given);
     if (first && caller?.outside) copies.isBusy(caller.code);
     if (!isBefore()) return;
@@ -1820,6 +1830,12 @@ function cut(records, dispatch, about, most) {
     if (first && isCode(node.v)) chooses({ op: 'reg', code: f.code.number, name }, node);
     stretch.writes.set(registerName(f.code.number, name), { node, v: node.v, since: stretch.calls.length });
   };
+  // What a function of a handler reads by itself was there before the instruction, unless that wrote it.
+  const sees = ({ op, cell, from, v }, object, key) => {
+    if (op !== 'cell' || !cell || from || v === OTHER || !isMemory(object, key) || isWritten(cell)) return;
+    if (!stretch.reads.has(cell)) stretch.reads.set(cell, v);
+  };
+  const isWritten = (cell) => stretch.writes.has(cell) || stretch.aside.some(([place]) => place === cell);
   // `list.some(f)` reads the list without a word in the trace, but f gets what it read.
   const seesEntry = (call, [, ...given]) => {
     const { callee, receiver, args, name } = call;
@@ -1831,8 +1847,7 @@ function cut(records, dispatch, about, most) {
     if (isBackward && length === undefined) return;
     const see = (n, at) => {
       const cell = `${receiver.v.id}.${isBackward ? length - 1 - n : n}`;
-      const isWritten = stretch.writes.has(cell) || stretch.aside.some(([place]) => place === cell);
-      if (at < given.length && given[at] !== OTHER && !isWritten && !stretch.reads.has(cell))
+      if (at < given.length && given[at] !== OTHER && !isWritten(cell) && !stretch.reads.has(cell))
         stretch.reads.set(cell, given[at]);
     };
     const rounds = (call.rounds = (call.rounds ?? -1) + 1);

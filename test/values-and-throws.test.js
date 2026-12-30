@@ -26,6 +26,10 @@ const RIGHT = {
     'const f = (a) => { throw { a, b: 1 }; }; try { f(y); } catch (e) { r[t] = `${e.a}${e.b}`; }',
   'what finally does on the way':
     'let n = 0; try { try { throw y; } finally { n = x[0]; } } catch (e) { r[t] = `${e}${n}`; }',
+  'what is caught and changed':
+    'try { throw y; } catch (e) { e = `${e}?`; r[t] = String(x.map((one) => `${one}${e}`)); }',
+  'what is caught, and used by a function':
+    'try { throw y; } catch (e) { r[t] = String(x.map((one) => `${one}${e}`)); }',
 };
 for (const [kind, scriptOf] of Object.entries(KINDS))
   for (const [name, body] of Object.entries(RIGHT))

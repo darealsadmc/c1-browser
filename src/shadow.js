@@ -1640,16 +1640,23 @@ export class Shadow {
   #withVariables(f, v) {
     const takes = this.#eyes.takesOf?.(v);
     if (!takes?.length) return null;
-    const places = takes.map(({ scope, slot }) => [constant(this.#context(scope)), constant(slot)]);
-    const held = places.map(([scope, slot]) => this.#heldAt(scope, slot));
-    const isKnown = (node, n) =>
-      node && node.v !== OTHER && places[n][0].v.what === 'scope' && (!isCode(node.v) || this.#eyes.isWritten(node.v));
-    if (!held.every(isKnown)) return null;
-    const values = held.flatMap((node, n) =>
-      takes[n].isWritten
-        ? []
-        : [takes[n].isFixed && isCode(node.v) ? constant(node.v) : this.#load(...places[n], node.v)],
-    );
+    const places = takes.map(({ scope, slot }) => {
+      const context = scope && this.#context(scope);
+      return context?.what === 'scope' ? [constant(context), constant(slot)] : null;
+    });
+    const held = takes.map(({ level, slot }, n) => {
+      const caught = slot === CAUGHT && f.catches?.get(f.inner - 1 - level);
+      if (caught) return caught.epoch === this.#epoch ? caught.node : undefined;
+      return places[n] && this.#heldAt(...places[n]);
+    });
+    if (!held.every((node) => node && node.v !== OTHER && (!isCode(node.v) || this.#eyes.isWritten(node.v))))
+      return null;
+    const valueOf = (node, n) => {
+      if (node.op) return node; // What was caught
+      return takes[n].isFixed && isCode(node.v) ? constant(node.v) : this.#load(...places[n], node.v);
+    };
+    const values = held.flatMap((node, n) => (takes[n].isWritten ? [] : [valueOf(node, n)]));
+    if (takes.some(({ isWritten }, n) => isWritten && !places[n])) return null;
     const changes = takes.flatMap(({ name, isWritten }, n) => (isWritten ? [{ name, place: places[n] }] : []));
     if (!changes.length) return this.#made(f, { name: 'fresh', kind: 'closure', args: [constant(v), ...values] }, v);
     return { ...this.#given(v, 'a function that changes variables'), changes, values };

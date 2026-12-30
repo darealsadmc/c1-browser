@@ -123,18 +123,21 @@ function usedOutside(code, inner, out = new Map(), above = 0) {
   return out;
 }
 
-// A list or a long text that no instruction has read out of its registers: the interpreter had it from the beginning.
+// A list or a long text that no instruction has read out of its registers or made: the interpreter had it from the
+// beginning. `known`: place of a variable -> whether that held for what a handler put there. A loop makes the shadow
+// forget where a value is from.
 const LONG = 200; // Characters
-function isOfInterpreter({ v, ...node }) {
+function isOfInterpreter({ v, ...node }, known) {
   const isObject = v instanceof Ref && !/^(function|native|bound|scope)$/.test(v.what);
   if (!isObject && !(typeof v === 'string' && v.length > LONG)) return false;
   let at = node;
   while (at?.op === 'cell') {
     if (at.from) at = at.from;
+    else if (known.has(at.cell)) return known.get(at.cell);
     else if (at.args[1].op !== 'const') return false;
     else at = at.args[0];
   }
-  return !at || at.op === 'const';
+  return at?.op !== 'call';
 }
 
 export class MadeFunctions {
@@ -147,6 +150,8 @@ export class MadeFunctions {
   #refused = new Set(); // Numbers of functions that are a part of the interpreter
   #calls = new Map(); // Number of one -> the numbers of others that it called
   #made = new Map(); // Number of a function object -> { code, scopes: level -> number of the scope, … }
+  #around = new Map(); // Number of a handler and level -> number of the scope
+  #origins = new Map(); // Place of a variable -> whether what a handler put there belongs to the interpreter
   #isSettled = false;
   constructor(records) {
     this.#scripts = records.filter((r) => r.kind === 'ScriptCompiled' && typeof r.fields.source === 'string');
@@ -290,7 +295,14 @@ export class MadeFunctions {
     const own = new Map(); // Those that the function has made itself can be others in the next round
     for (const [level, scope] of frame.found ?? []) if (level < 0) own.set(level + frame.inner, scope);
     frame.found ??= new Map();
-    this.#made.set(id, { code: code.number, scopes: own, found: frame.found, by: frame.made, inner: frame.inner });
+    this.#made.set(id, {
+      code: code.number,
+      scopes: own,
+      found: frame.found,
+      by: frame.made,
+      inner: frame.inner,
+      maker: frame.itself?.id,
+    });
   }
   /** A function begins: is it one of these, or was it called by one? */
   enter(f, caller) {
@@ -300,14 +312,18 @@ export class MadeFunctions {
     if (made && this.#known.get(made.code).isAtOnce && caller?.call?.callee.v?.what !== 'native')
       this.refuse(made.code);
     const by = caller?.within;
-    // Also one that something else than a call runs, such as a getter: then nobody knows which object it is.
-    f.within = this.#known.get(f.code.number) ? f.code.number : by;
+    this.marks(f, caller);
     if (by === undefined || by === f.within) {
       if (by !== undefined && !this.#isInside(f.code, by) && !this.#isClosed(f.code)) this.refuse(by);
       return;
     }
     if (!this.#calls.has(by)) this.#calls.set(by, new Set());
     this.#calls.get(by).add(f.within);
+  }
+  /** Says of a function that begins in which of these it runs, itself or one of them, or undefined. */
+  marks(f, caller) {
+    // Also one that something else than a call runs, such as a getter: then nobody knows which object it is.
+    f.within = this.#known.get(f.code.number) ? f.code.number : caller?.within;
   }
   // Which function a call of the language runs: the one with this code that it was given. Undefined if there are two.
   #givenTo(call, { script, start }) {
@@ -332,11 +348,21 @@ export class MadeFunctions {
   found(f, level, scope) {
     f.found ??= new Map();
     f.found.set(level, scope);
-    if (level >= 0) f.made?.scopes.set(level, scope);
+    if (level < 0) return;
+    f.made?.scopes.set(level, scope);
+    // The scopes around a handler are the same whenever it runs.
+    const outer = f.made ? level - f.made.inner : level;
+    const maker = f.made ? f.made.maker : f.itself?.id;
+    if (outer >= 0 && maker !== undefined) this.#around.set(`${maker}:${outer}`, scope);
   }
   /** It reads a variable from outside. What holds the registers or the program belongs to the interpreter. */
   reads(f, node) {
-    if (f.within !== undefined && isOfInterpreter(node)) this.refuse(f.within);
+    if (f.within !== undefined && isOfInterpreter(node, this.#origins)) this.refuse(f.within);
+  }
+  /** A handler puts something into a variable that functions share. */
+  wrote(cell, node) {
+    if (node.v instanceof Ref || node.v?.length > LONG) this.#origins.set(cell, isOfInterpreter(node, this.#origins));
+    else this.#origins.delete(cell);
   }
   /** One that does the work of the interpreter: a handler, or one that reads the program. */
   refuse(number) {
@@ -359,18 +385,17 @@ export class MadeFunctions {
   // ---- What the second one asks
 
   asked = new Set(); // Numbers of the functions that are such ones
-  /** Its variables with the numbers of their scopes, [{ name, scope, slot, isWritten }], or null. */
+  /** Its variables, [{ name, level, slot, isWritten, isFixed, scope: its number, if anybody saw it }], or null. */
   takesOf({ id }) {
     const made = this.#made.get(id);
     if (!made || !this.asked.has(made.code)) return null;
-    const takes = this.#known.get(made.code).takes.map((one) => ({ ...one, scope: this.#scopeOf(made, one.level) }));
-    return takes.every(({ scope }) => scope !== undefined) ? takes : null;
+    return this.#known.get(made.code).takes.map((one) => ({ ...one, scope: this.#scopeOf(made, one.level) }));
   }
-  #scopeOf({ scopes, found, by, inner }, level) {
+  #scopeOf({ scopes, found, by, inner, maker }, level) {
     if (scopes.has(level)) return scopes.get(level);
     const outer = level - inner;
     if (outer < 0) return undefined;
-    return found.get(outer) ?? (by && this.#scopeOf(by, outer));
+    return found.get(outer) ?? (by ? this.#scopeOf(by, outer) : this.#around.get(`${maker}:${outer}`));
   }
   /** Whether a function that the program holds can be written down. */
   isWritten(v) {
