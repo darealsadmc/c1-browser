@@ -52,6 +52,12 @@ const FORMS = {
     'const l = [h, 3]; l[1] = 9; const m = [...l]; l[1] = 1; h = h * 3 + m.length + m[1] | 0;',
   'a text of the entries of a list between two writes':
     "const l = [h, 3]; l[1] = 9; const m = ''.concat(...l); l[1] = 1; h = h * 3 + m.length + ''.concat(...l).length | 0;",
+  'a field that the instruction has just made':
+    "const o = { k: h }; o.m = 5; if ('m' in o) o.k = h * 3; h = o.k + o.m | 0;",
+  'a field that was made only sometimes': "const o = { k: h }; if (h > 9) o.m = 1; h = h * 3 + ('m' in o ? 5 : 7) | 0;",
+  'a field that was taken away': "const o = { k: h }; o.m = 1; delete o.m; h = h * 3 + ('m' in o ? 5 : 7) | 0;",
+  'a name that was worked out':
+    "const o = { k: h }, name = h > 9 ? 'm' : 'n'; o[name] = 1; h = h * 3 + ('m' in o ? 5 : 7) | 0;",
 };
 // These ask something of the input, so another one can take a way that nobody recorded.
 const ASKS = new Set(['a field that was made only sometimes', 'a name that was worked out']);

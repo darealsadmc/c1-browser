@@ -1124,6 +1124,7 @@ export class Shadow {
     if (variable) return this.#store(...variable, node);
     if (this.#paged.page && object.v?.id === this.#paged.page.v.id) this.#namesOfPage(key, node.v);
     this.#eyes.touch?.(object, key);
+    if (object.name === 'fresh' && key.op === 'const') (object.named ??= new Set()).add(key.v);
     const { v: target } = object;
     this.#matches.get(target?.id)?.pieces.delete(key.v);
     if (key.v === 'lastIndex' && this.#patterns.has(target?.id)) this.#patterns.get(target.id).isLost = false;
@@ -1645,8 +1646,15 @@ export class Shadow {
     if (node.op !== 'in') return node;
     const answer = key.op === 'const' ? this.answers.get(`${object.v?.id} ${key.v}`) : undefined;
     if (answer !== undefined && answer === node.v) return constant(answer);
+    if (node.v === true && this.#wasNamed(object, key)) return constant(true);
     this.#eyes.asked?.(node);
     return node;
+  }
+  // `const o = {}; o.m = x; 'm' in o`: an object that the instruction made has what it was given by name, whatever the
+  // input is. As a question it would be asked before the object is filled.
+  #wasNamed(object, key) {
+    const held = object.named?.has(key.v) && key.op === 'const' && this.heldAt(object.v.id, key.v);
+    return !!held && !held.isOver;
   }
   #construct(f, callee, args, isSpread) {
     const made = { callee, receiver: undefined, args, name: 'new', isSpread };
