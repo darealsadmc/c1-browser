@@ -4,13 +4,15 @@
 // every way that none of those went. src/instruction-ways.js says what counts as one way.
 //
 // What it gives has these instructions and no others, so it says what the handlers do. It is no program: what lay
-// between them is not in it. Nothing in C1 uses it: in 29 of 96 small programs it differs from the whole walk, and
-// why is not looked into.
+// between them is not in it. Nothing in C1 uses it yet.
+//
+// Some of what the whole walk says hangs on the order of all instructions: whether a counter can hold a text, and
+// whether an input gets into the program. src/possible-flows.js recognises the programs for which that can be, and they
+// have to be read as a whole.
 import { instructionWays } from './instruction-ways.js';
 import { lift } from './lift.js';
 
 const EACH = 3; // Times that each way through a function is read. One alone can prove nothing wrong
-const BEFORE = 1; // Instructions that are read before the one that is wanted
 
 /** Few numbers of `made` that have each of its entries `each` times, as far as there are so many. `costs`: of each. */
 export function coverOf(made, costs, each = EACH) {
@@ -50,25 +52,28 @@ export function withEveryWay(chosen, of, costs) {
   return [...chosen, ...cheapest.values()].sort((a, b) => a - b);
 }
 
-/** [[first, last]]: the wanted instructions with what is read before them, those that lie close together as one. */
-export function rangesOf(wanted) {
+/**
+ * [[first, last]]: the wanted instructions with what is read before them, those that lie close together as one.
+ * `before` and `last` as src/instruction-ways.js gives them.
+ */
+export function rangesOf(wanted, { before, last: lastOf }) {
   const ranges = [];
-  for (const k of wanted) {
-    const last = ranges.at(-1);
-    if (last && k - BEFORE <= last[1] + 1) last[1] = k;
-    else ranges.push([Math.max(0, k - BEFORE), k]);
+  for (const [first, last] of wanted.map((k) => [Math.max(0, before[k]), lastOf[k]]).sort(([a], [b]) => a - b)) {
+    const range = ranges.at(-1);
+    if (range && first <= range[1] + 1) range[1] = Math.max(range[1], last);
+    else ranges.push([first, last]);
   }
   return ranges;
 }
 
 /**
  * { lifted, visits, read }: what src/explain.js takes, how many instructions there are, and how many of them were read.
- * Null if functions decode what the program holds: they are found by reading the whole trace, and without them the
- * formulas are other ones.
+ * Null if a few instructions cannot tell what the whole walk would say. `evenUnsure`: also then, to compare the two.
  */
 export function liftByWays(records, dispatch, { each, ...options } = {}) {
-  if (!dispatch.plain) return null;
-  const { of, check, picking, behind, calledBy } = instructionWays(records, dispatch);
+  // The whole walk leaves out calls that decode a program, with everything in them. The index knows nothing of that.
+  if (!dispatch.plain && !options.evenUnsure) return null;
+  const { of, check, picking, behind, calledBy, ...around } = instructionWays(records, dispatch);
   if (!picking.length) return null;
   const { position, stretches, way } = check;
   const endOf = (k) => (k + 1 < picking.length ? behind(k + 1) : Infinity);
@@ -81,8 +86,9 @@ export function liftByWays(records, dispatch, { each, ...options } = {}) {
   const costs = picking.map((from, k) => 1 + Math.min(endOf(k), position[stretches - 1]) - position[from]);
   // The first one is always read, together with all that came before the VM: what it was given is known from there.
   const wanted = withEveryWay(coverOf(made, costs, each), of, costs);
-  const ranges = rangesOf([...new Set([0, ...wanted])]);
+  const ranges = rangesOf([...new Set([0, ...wanted])], around);
   const parts = {
+    isUnwritten: around.isUnwritten,
     *[Symbol.iterator]() {
       const [[, last], ...others] = ranges;
       yield { state: check.beginning, end: endOf(last) };
@@ -92,5 +98,6 @@ export function liftByWays(records, dispatch, { each, ...options } = {}) {
     },
   };
   const read = ranges.reduce((sum, [first, last]) => sum + last - first + 1, 0);
-  return { lifted: lift(records, { ...options, dispatch, parts }), visits: of.length, read };
+  const lifted = lift(records, { ...options, dispatch, parts });
+  return lifted && { lifted, visits: of.length, read };
 }
