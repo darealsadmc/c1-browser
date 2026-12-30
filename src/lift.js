@@ -33,6 +33,7 @@ import { ListChanges } from './list-changes.js';
 import { LANGUAGE } from './standard.js';
 import { LOST, States } from './vm-states.js';
 import { PossibleFlows } from './possible-flows.js';
+import { listsOf, Memories, Remembered } from './remembered.js';
 import { UnprovenNumbers } from './unproven-numbers.js';
 import { ValuesBefore } from './values-before.js';
 
@@ -274,7 +275,7 @@ function* looksAt(records, most) {
 // { site, places, kind, path, heads, count, opcodes } of a dispatcher, or null. `places`: all sites that pick for it.
 // `which`: 1 is the most used one. `others` are the rest, the most used first. `fetch`: { start, offset } of the
 // bytecode that reads the program, if a person knows it.
-export function findDispatch(records, { most = LOOKED, which = 1, plain, fetch, isKept, from } = {}) {
+export function findDispatch(records, { most = LOOKED, which = 1, plain, fetch, isKept, from, memories } = {}) {
   // The last instruction can read the number of the next one before the loop begins again. Then only a second look
   // finds it, which forgets nothing between two choices. The others begin where new code runs later on.
   if (isKept === undefined) {
@@ -300,10 +301,12 @@ export function findDispatch(records, { most = LOOKED, which = 1, plain, fetch, 
   const selections = new Selections((kind, value, reads, f, i, table) => {
     const site = `${kind}:${place(f, i)}`;
     ++time;
+    if (!memories) for (const cell of finding.picked(reads.map(({ node }) => node.args[1]))) changed.delete(cell);
     count(sites, site, { kind, site, f }, value, reads);
     if (table instanceof Ref) count(tables, table.id, { kind, site, f }, value, reads);
     if (isKept) shadow.cut();
   });
+  const finding = new Memories();
   const count = (all, key, { kind, site, f }, value, reads) => {
     let s = all.get(key);
     if (!s)
@@ -318,6 +321,7 @@ export function findDispatch(records, { most = LOOKED, which = 1, plain, fetch, 
           opcodes: new Set(),
           paths: new Map(),
           fetches: new Map(),
+          lists: new Set(), // Those that its numbers were read from
           rewritten: new Map(), // Path -> how often what is read there had been written since the last selection
           heads: null,
           passed: new Map(), // The same as `heads`, but each set of them that was passed between two selections
@@ -331,6 +335,7 @@ export function findDispatch(records, { most = LOOKED, which = 1, plain, fetch, 
       if (!s.paths.has(path)) s.paths.set(path, new Set());
       s.paths.get(path).add(node.args[1].v);
       s.fetches.set(path, node.by);
+      for (const id of listsOf(node)) s.lists.add(id);
       if (changed.get(node.cell) > s.last) s.rewritten.set(path, (s.rewritten.get(path) ?? 0) + 1);
     }
     const passed = [...hits].filter(([, at]) => at > s.last).map(([head]) => head);
@@ -341,15 +346,26 @@ export function findDispatch(records, { most = LOOKED, which = 1, plain, fetch, 
   const shadow = new Shadow(records, {
     ...selections.eyes(),
     isProgram: () => true, // Which one it is shows only at the end
-    write: (cell) => changed.set(cell, ++time),
+    write: (cell, node, object, key) => {
+      if (!memories) finding.write(cell, object, key, node);
+      if (!memories?.lists.has(object.v?.id)) changed.set(cell, ++time);
+    },
     head: (f, offset) => {
       hits.set(`${f.code.number}:${offset}`, ++time);
       if (!isKept) shadow.cutRound();
     },
   });
   const known = settle(shadow, records, plain, most);
+  if (memories) shadow.remembered = new Remembered(memories.lists);
   if (from) shadow.begin(from).run(stepsOf(records), most, from.position);
   else shadow.run(stepsOf(records), Math.min(most, known));
+  // Some numbers came out of the program, and others out of a list that remembers what was decoded from it.
+  if (!memories) {
+    const all = [...sites.values()].map((s) => finding.among(s.lists)).filter(Boolean);
+    const [lists, notes] = ['lists', 'notes'].map((name) => new Set(all.flatMap((m) => [...m[name]])));
+    if (lists.size)
+      return findDispatch(records, { most, which, plain, fetch, isKept, from, memories: { lists, notes } });
+  }
   const isTagged = (by) => fetch && by?.start === fetch.start && by.offset === fetch.offset;
   const found = [];
   for (const s of [...sites.values(), ...[...tables.values()].filter((t) => isShared(t, sites))]) {
@@ -364,6 +380,7 @@ export function findDispatch(records, { most = LOOKED, which = 1, plain, fetch, 
     s.path = (tagged ?? moving.sort((a, b) => b[0].length - a[0].length)[0])[0];
     s.fetch = s.fetches.get(s.path); // The bytecode that reads the program
     s.isKept = isKept;
+    if (memories) s.memories = memories;
     if (s.places.size > 1) s.site += `+${s.places.size - 1}`;
     found.push(s);
   }
@@ -709,6 +726,7 @@ function cut(records, dispatch, about, most) {
     rewritten = new Rewritten(),
     eachStep = new EachStep(),
   } = about;
+  const { memories } = dispatch;
   const steps = [];
   const states = first ? null : new States();
   const shared = new Map(); // Text of a formula -> the one that all steps with it use
@@ -829,6 +847,7 @@ function cut(records, dispatch, about, most) {
   shadow.texts = texts;
   if (part) shadow.precise = true;
   else settle(shadow, records, dispatch.plain);
+  if (memories) shadow.remembered = new Remembered(memories.lists);
 
   // ---- Formulas
   // -----------------------------------------------------------------------------------------------------------------
@@ -1064,7 +1083,7 @@ function cut(records, dispatch, about, most) {
     const taken = [];
     const dependsOnNext = (node) => next && contains(node, next);
     for (const { node, outcome, key } of stretch.conditions) {
-      if (dependsOnNext(node)) continue;
+      if (dependsOnNext(node) || (memories && asksNotes(node))) continue;
       const f = formula(node, next);
       if (!hasAtom(f)) continue;
       taken.push({ f: intern(f), outcome, key });
@@ -1073,6 +1092,7 @@ function cut(records, dispatch, about, most) {
     for (const [name, { node, target, v, since, isHandler, isUnnamed }] of stretch.writes) {
       if (target) run.written.add(name);
       if (isPosition(name) && isNumber(v)) continue; // A frame that is over can be emptied
+      if (target && isNote(target[0])) continue;
       if (target && isNumber(v) && (isOfFinder(target) || isPosition(placeName({ op: 'cell', args: target }, names))))
         continue;
       const f = intern(formula(node, next));
@@ -1142,6 +1162,17 @@ function cut(records, dispatch, about, most) {
     const writes = [...stretch.writes.values()];
     const gone = new Set(stretch.makes.filter((node) => !writes.some((w) => contains(w.node, node))));
     withoutCalls((c) => gone.has(c));
+  };
+  // What says which entries of the program were decoded already, see src/remembered.js, and is asked for nothing else.
+  const isNote = (node) => !!memories?.notes.has(node?.v?.id);
+  const asksNotes = (node) => {
+    let isIt = false;
+    const isRest = (n) => {
+      const isAsked = (n.op === 'cell' && isNote(n.args[0])) || (n.op === 'in' && isNote(n.args[1]));
+      isIt ||= isAsked;
+      return isAsked || n.op === 'const' || (n.op !== 'cell' && n.args.length > 0 && n.args.every(isRest));
+    };
+    return isRest(node) && isIt;
   };
   // A list of the code that is only read has no place in the program: its entries are constants.
   const withoutTables = () => {
@@ -1615,7 +1646,7 @@ function cut(records, dispatch, about, most) {
     if (cell && isSetUp()) before.write(cell, node, object.v, key.v);
     if (cell) for (const flow of bothFlows) flow.write(node, object, key);
     // A program that writes something of its input into itself is another one for another input.
-    const isOwn = step && isProgram(object.v, { args: [object, key] });
+    const isOwn = step && !isNote(object) && isProgram(object.v, { args: [object, key] });
     if (isOwn && !away()) asksIfGiven([key, node]);
     if (first && isOwn) rewritten.put(object.v.id, key.v);
     if (cell && isScope(object.v)) workedOut.set(cell, isWorkedOut(node));

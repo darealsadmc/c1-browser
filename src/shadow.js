@@ -412,6 +412,7 @@ export class Shadow {
   // For VMs: all ways to read a letter of a text become one, since a program can be kept in one, and every read says
   // how its own address was found.
   precise = false;
+  remembered = null; // Lists that keep what was decoded from the program, see src/remembered.js
   own = null; // And what the script gives names to and never changes is a constant, see src/own-constants.js
   unseen = new Set(); // Values that stood in a place which held another one, and nobody was seen writing them
   answers = new Map(); // Questions with only one answer, "object property" -> true or false
@@ -924,6 +925,8 @@ export class Shadow {
     if (match && key.v === 'groups' && v instanceof Ref)
       this.#matches.set(v.id, { pieces: match.named, epoch: match.epoch });
     const cell = this.#place(object, key);
+    const again = this.remembered?.get(cell, key, (node) => this.#again(node));
+    if (again && isSame(again.v, v)) return again;
     const held = cell && this.#cells.get(cell);
     let node = this.#eyes.isShared?.(object.v) ? undefined : held?.node;
     // How long a list is follows from what is put into it, and `arguments` has its length from the beginning.
@@ -953,6 +956,12 @@ export class Shadow {
     this.#eyes.load?.(node, object, key);
     return node;
   }
+  // A node as if it was made now.
+  #again(node) {
+    const made = { ...node, serial: ++this.#serial };
+    if (made.op === 'cell') this.#eyes.load?.(made, ...made.args);
+    return made;
+  }
   #isOwn({ v: object }, { v: key }) {
     if (!this.own || !(object instanceof Ref)) return false;
     if (object.what === 'scope') return this.own.places.has(`${object.id}.${key}`);
@@ -980,6 +989,7 @@ export class Shadow {
     }
     const cell = this.#place(object, key);
     if (cell) this.#cells.set(cell, { node: kept, epoch: this.#epoch });
+    this.remembered?.put(cell, object, key, kept);
     if (target instanceof Ref && this.#lengths.has(target.id)) {
       if (typeof key.v === 'number' && key.v >= this.#lengths.get(target.id)) this.#lengths.set(target.id, key.v + 1);
       if (key.v === 'length' && typeof node.v === 'number') this.#lengths.set(target.id, node.v);
