@@ -31,6 +31,7 @@ const SAME_EACH_TIME = 'it takes nothing from outside, gives the same each time'
 const NO_JAVASCRIPT = 'its code is no JavaScript, so nobody can run it: a part of it has no name that the code knows';
 const OTHER_THAN_LEFT =
   'the script gave something else than what this left in its memory, so it did more with it or did not use it';
+const BEHIND = 'or the script did more with what it took from the memory of the VM';
 const MOST_CODE = 2e6; // Characters that are read again to know that
 const ONLY_THAT = 'it was tried with no other input';
 export const RESTS = 'it takes for granted what was the same each time, and nothing proves that';
@@ -284,7 +285,9 @@ function whyOf(trial) {
   if (trial.why) return `${ONLY_THAT}: ${trial.why}`;
   const { tried, stayed, answers, left, differs, beside, largest } = trial;
   if (differs?.isUnused) return 'it does not use an input that decides about the result';
-  if (differs) return `for ${differs.count} of ${tried} other inputs it gives something else than the script`;
+  // The script can also have changed what it took out of the memory of the VM.
+  const orAfter = trial.isLeft ? `, ${BEHIND}` : '';
+  if (differs) return `for ${differs.count} of ${tried} other inputs it gives something else than the script${orAfter}`;
   if (!tried) return 'nothing that it takes could be changed';
   const rest = [left && `${left} led to something nobody recorded`, beside && `${beside} say nothing`].filter(Boolean);
   const small = largest ? `. No number beyond ${largest} was tried, because it makes something that large` : '';

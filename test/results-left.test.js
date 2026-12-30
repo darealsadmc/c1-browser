@@ -32,7 +32,7 @@ for (const [name, end] of Object.entries({
 }))
   test(`a result on the stack, ${name}`, { skip }, async () => {
     const { choice, reading } = await read(end);
-    assert.match(reading.state, /^(fits|checked)$/, reading.why.join('; '));
+    assert.equal(reading.state, 'checked', reading.why.join('; '));
     assert.equal(reading.detail, '45');
     assert.doesNotMatch(reading.why.join(), /gave (nothing back, so|something else)/);
     const { code, params } = decompile(choice.chosen.lifted, choice.chosen.explained);
@@ -55,4 +55,10 @@ test('a length that the script uses itself is still a part of the result', { ski
   const { reading } = await read('return s.length * 1000 + s.pop();');
   assert.doesNotMatch(reading.state, /^checked$/);
   assert.notEqual(reading.detail, '45');
+});
+
+test('a difference can also come from what the script does behind the VM, and that is said', { skip }, async () => {
+  const { reading } = await read('const taken = s.pop(); return x > 100 ? 0 : taken;');
+  assert.equal(reading.state, 'differs');
+  assert.match(reading.why[0], /than the script, or the script did more with what it took from the memory of the VM$/);
 });
