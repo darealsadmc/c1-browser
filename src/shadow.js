@@ -298,7 +298,7 @@ export const isPureName = (name) => PURE.test(name) && !/^(apply|call)$/.test(na
 const isPure = (v) => v instanceof Ref && v.what === 'native' && isPureName(v.about);
 // Whether a value can be called.
 // What a script makes with `new` and only its methods can look into. The object says then which one it is.
-const makesCode = (v) => v instanceof Ref && v.what === 'native' && /^(eval|\w*Function)$/.test(v.about);
+export const makesCode = (v) => v instanceof Ref && v.what === 'native' && /^(eval|\w*Function)$/.test(v.about);
 const COLLECTIONS = new Set(['Map', 'WeakMap', 'Set', 'WeakSet']);
 export const isCode = (v) => v instanceof Ref && /^(function|native|bound)$/.test(v.what);
 
@@ -563,12 +563,13 @@ export class Shadow {
   }
   #skip(in_, { to, text, steps, list, isGhost }) {
     if (isGhost) this.#ghosts++;
-    for (let n = after(this.definitions, this.position); this.definitions[n] < to; n++) {
+    const end = Math.min(to, in_.length); // A part of a trace can end in there
+    for (let n = after(this.definitions, this.position); this.definitions[n] < end; n++) {
       in_.goTo(this.definitions[n]);
       in_.varint();
       this.#define(in_);
     }
-    in_.goTo(to);
+    in_.goTo(end);
     this.steps += steps;
     this.skipped += steps;
     const caller = this.#frames.at(-1);

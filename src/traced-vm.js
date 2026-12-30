@@ -77,7 +77,7 @@ export class TracedVm {
   }
   // What it held at every step, for a view.
   get view() {
-    this.made ??= new VmView(this.lifted, this.explained, { choices: this.choices });
+    this.made ??= new VmView(this.lifted, this.explained, { choices: this.choices, records: this.records });
     return this.made;
   }
   // What reached the browser, { handed, ended }, see src/vm-sent.js.

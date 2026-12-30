@@ -47,9 +47,25 @@ Each layer reads only the one below. Everything is in arrays of numbers; objects
    generated loop. **A column can only prove a template wrong.** That a value never changed, or was always equal to another, proves nothing.
 4. **Links** (`src/links.js`). For every read, the stretch that wrote the value last, as one number. Where a value comes from, where it goes,
    what a request was made of and who else touched an object are walks over these numbers. They cost what the answer is long, not what the
-   trace is long. BotGuard has 3,475,802 reads and writes, 78 MB of arrays, and the pass takes about a sixth longer than the index alone.
-   At 100 million steps that would be about 330 MB. A read behind a built-in function that may have changed the object says so (`MAYBE`): it
-   means "not known", never "nobody".
+   trace is long. BotGuard has 3,475,802 reads and writes, 78 MB of arrays. A read says `MAYBE` when the writer is not certain: it means
+   "not known", never "nobody". `vm` uses them with `show: value`: `put_by` names the function that filled a cell when no instruction did.
+
+   An answer is certain only if no rule knows of something that could have changed the place since the write, and V8 gave what was written.
+   129 scripts that try to fool the links are a test (`test/link-traps.js`). On 119 recorded programs, 2,666,421 certain answers were compared
+   with walks that know nothing of the links: 0 different, also with the rules alone. What stays uncertain there (68,796 of 2,739,008
+   reads, 2.5 %; 6.7 % before): a name that an object can have from its prototype (53,877), variables that eval code can write (8,808),
+   lists behind a `push` whose values or length are not known (4,155), and a few that a built-in function was given. On BotGuard it was
+   11 % before; that was not measured again.
+
+   Left open: something that no rule knows writes the same value once more. Then the writer before it is named. With the rules alone ten of the
+   129 scripts get a wrong writer, among them a bound method that V8 calls as a getter, `JSON.parse` with a function and a revocable Proxy.
+
+   | trace | steps | index | links before | links now |
+   | --- | --- | --- | --- | --- |
+   | `confuser-vm-light` weigh | 213,396 | 132 to 154 ms | 178 to 244 ms | 215 to 264 ms |
+   | javascript-obfuscator sums | 3,877,825 | 329 to 430 ms | 589 to 874 ms | 1,147 to 1,247 ms |
+
+   Three times each, beside other work. At 100 million steps like the second row that is about 30 s, once, and only when somebody asks.
 5. **Full walk, only where somebody looks.** `Shadow` starts at a chosen stretch with the values of the index.
 
 ## What uses the index today
@@ -144,7 +160,23 @@ of its own, other work beside them. Of 59,985 instructions 258 were read:
 |---|---|---|---|
 | a VM over a long text | 3.58 million | 12.2 to 14.4 s, 343 to 366 MB | 3.7 to 4.4 s, 226 to 229 MB |
 
-The index takes 0.7 to 0.8 s of that. It gives the formulas only and no program, and nothing in C1 uses it yet. A program that lets an
-input get near a counter or near its own code has to be read as a whole, see `src/possible-flows.js`. Those are 29 of the 99 small test
-programs, and of the large copies of protections that were tried (krak-plain, confuser-vm-strong) all. A VM inside of a VM saves
+The index takes 0.7 to 0.8 s of that. It gives the formulas only and no program, and nothing in C1 uses it yet. A VM inside of a VM saves
 nothing, because its first instruction holds all others.
+
+A program that lets an input reach its position, its own code or the choice of an instruction has to be read as a whole.
+`src/possible-flows.js` knows from a few instructions that it cannot, and is not certain for 29 small programs. For those
+`src/input-walk.js` asks every step, with plain values. What it says about them, and about the larger ones:
+
+| | Taken | Why not |
+|---|---|---|
+| eval 3, functions/stack 2, hard 2 | all 7 | |
+| js-confuser-vm light 3, middle 3, strong 1 | 5 | middle/weigh, strong/gcd: one read of a counter is not certain |
+| krakvm 3 | all 3 | |
+| js-vm-guard 6, chosen/constant 1 | none | the position itself is a number that nothing proves; no input is in it |
+| functions captured, closures, direct, two each | none | an input is the position |
+| blind 3, a decoy, virtualizer+confuser/gcd, two of javascript-obfuscator | none | functions decode the program, which is refused before |
+
+The formulas of all that are taken are those of the whole walk. The question costs one more pass: 0.9 to 1.5 s for the krak VMs with
+0.41 to 0.55 million steps, 4.2 s for 2.2 million steps of confuser-vm-strong, up to 373 MB with the lift in the same process. Each was
+measured once, beside other work. The krak VMs gain nothing: 4.7 to 6.2 s by ways and 3.0 to 4.7 s as a whole, because they run only 96 to
+713 instructions, and 86 to 156 of them have to be read.

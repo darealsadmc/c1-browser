@@ -7,6 +7,7 @@
 import { evaluate, num, text, UNKNOWN } from './formula.js';
 import { isCode, OTHER, Ref } from './shadow.js';
 import { Follower } from './vm-follow.js';
+import { WhoPut } from './who-put.js';
 import { Moments } from './vm-moments.js';
 import { rolesOf } from './vm-roles.js';
 
@@ -26,8 +27,8 @@ export function show(v, most = LONG) {
 }
 
 export class VmView {
-  constructor(lifted, explained, { choices = new Map() } = {}) {
-    this.lifted = lifted;
+  constructor(lifted, explained, { choices = new Map(), records } = {}) {
+    Object.assign(this, { lifted, records });
     this.states = lifted.states;
     this.moments = new Moments(lifted, explained);
     this.roles = rolesOf(lifted, explained, this.moments, choices);
@@ -250,6 +251,18 @@ export class VmView {
     return depth;
   }
 
+  // The function that put a value into a cell before a step, if no instruction of the VM did, as WhoPut.of() gives it.
+  // `code` is undefined if that is not known. The first question reads
+  // the whole trace once more.
+  putBy(slot, n) {
+    const ids = this.placesOf(slot, n);
+    const by = ids.length === 1 ? this.states.writer(ids[0], n) : null;
+    const { key, first, seen } = this.states.places[ids[0]] ?? {};
+    if (!this.records || ids.length !== 1 || (by && by.how !== 'outside') || (!by && first < 0)) return undefined;
+    this.whoPut ??= new WhoPut(this.records, this.states);
+    const found = this.whoPut.of(key, by ? by.step : seen, by ? by.v : this.states.beginning(ids[0]));
+    return found ?? { code: undefined, isCertain: false };
+  }
   // One value at one step: what it was, who wrote it, when it changes next, and all it was.
   value(slot, n, { after = 0, limit = 100 } = {}) {
     const ids = this.placesOf(slot, n);
