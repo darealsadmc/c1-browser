@@ -10,7 +10,9 @@ import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { vmOpener } from '../../src/vm-recording.js';
 import { tryProgram } from '../benchmark/analyse.js';
-import { answerOf, hostOf } from './host.js';
+import { Shadow, stepsOf } from '../../src/shadow.js';
+import { traceOf } from '../../src/step-traces.js';
+import { answerOf, hostOf, settled } from './host.js';
 
 export const MARKS = ['exact', 'value only', 'not handled', 'wrong'];
 const PATIENCE = 3000; // Milliseconds for one run of a decompiled program
@@ -39,8 +41,26 @@ async function decompiled(operations) {
   }
 }
 
-// What the decompiled program gives for these inputs, as { said } or { why }.
-function answersOf(made, globals, given, input) {
+/** Names of the bytecodes that run when the operation gets its recorded input, in a VM that has nothing else. */
+export async function bytecodesOf(operation) {
+  const ran = new Set();
+  const [records] = await traceOf(hostOf([operation], 0).script);
+  new Shadow(records, { at: (step, frame, { name }) => ran.add(name) }).run(stepsOf(records));
+  return ran;
+}
+
+// Each result after all promise jobs, or { stop } where the program had to stop in one of them.
+const settledOrStop = async (one) => {
+  try {
+    return { value: await settled(one) };
+  } catch (error) {
+    return { stop: error.message };
+  }
+};
+
+// What the decompiled program gives for these inputs, as { said } or { why }. `said` has { value } or { stop } for
+// each of them.
+async function answersOf(made, globals, given, input) {
   let said;
   const machine = {
     run: (script) => (said = script.runInThisContext({ timeout: PATIENCE })),
@@ -48,7 +68,7 @@ function answersOf(made, globals, given, input) {
   };
   const test = { seen: given, given: (args) => args, answer: () => null };
   const { verdict, why, said: error } = tryProgram(made, globals, test, input, { machine });
-  if (Array.isArray(said)) return { said };
+  if (Array.isArray(said)) return { said: await Promise.all(said.map(settledOrStop)) };
   // What could not be explained is thrown with the number of its instruction only.
   if (/^\d+$/.test(why)) return { why: `instruction ${why} of the program is not explained` };
   return { why: why ?? (verdict === 'broken' ? error : 'no answer') };
@@ -80,17 +100,18 @@ async function marksTogether(operations) {
   const most = Math.max(...operations.map(({ inputs }) => inputs.length));
   for (let which = 2; which < most; which++) {
     const inputs = operations.map((one) => ({ ...one, inputs: [one.inputs[Math.min(which, one.inputs.length - 1)]] }));
-    const { said, why: reason } = answersOf(made, globals, given, hostOf(inputs, 0).given);
-    operations.forEach((operation, n) => {
+    const { said, why: reason } = await answersOf(made, globals, given, hostOf(inputs, 0).given);
+    const known = await Promise.all(operations.map((one, n) => answerOf(one, inputs[n].inputs[0])));
+    operations.forEach((_, n) => {
       const [input] = inputs[n].inputs;
-      if (!said || !(n in said)) {
-        if (OTHER_WAY.test(reason)) others[n] = reason;
-        else worse(n, 'not handled', reason ?? 'no answer');
+      const { value, stop = reason ?? 'no answer' } = said?.[n] ?? {};
+      if (!said?.[n] || 'stop' in said[n]) {
+        if (OTHER_WAY.test(stop)) others[n] = stop;
+        else worse(n, 'not handled', stop);
         return;
       }
-      const known = answerOf(operation, input);
-      if (isDeepStrictEqual(said[n], known)) return right[n]++;
-      const why = `for ${JSON.stringify(input)} it gives ${JSON.stringify(said[n])}, not ${JSON.stringify(known)}`;
+      if (isDeepStrictEqual(value, known[n])) return right[n]++;
+      const why = `for ${JSON.stringify(input)} it gives ${JSON.stringify(value)}, not ${JSON.stringify(known[n])}`;
       worse(n, saysSo(made, reading) ? 'value only' : 'wrong', why);
     });
   }
@@ -103,6 +124,16 @@ async function marksTogether(operations) {
 
 /** Map from the name of each operation to { mark, why }. What is not exact beside others gets its mark alone. */
 export async function measure(operations, tell = () => {}) {
+  // A decompiled program that fails in a promise job of its own would end this one.
+  const ignore = () => {};
+  process.on('unhandledRejection', ignore);
+  try {
+    return await marksOf(operations, tell);
+  } finally {
+    process.off('unhandledRejection', ignore);
+  }
+}
+async function marksOf(operations, tell) {
   const marks = new Map();
   for (let from = 0; from < operations.length; from += AT_ONCE) {
     const some = operations.slice(from, from + AT_ONCE);
