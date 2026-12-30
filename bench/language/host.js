@@ -59,5 +59,10 @@ export function faultOf(operation) {
   if (others.length < 2) return 'it needs a recorded input, a second one and two more';
   const [first, ...rest] = [seen, ...others].map((input) => answerOf(operation, input));
   if (rest.every((one) => isDeepStrictEqual(one, first))) return 'it gives the same for each input';
+  // One that both recordings have in common looks like a constant of the program, and nobody could tell.
+  const [one, other] = operation.inputs;
+  const isSame = (name, k) => k in one && takes(operation.code, name) && isDeepStrictEqual(one[k], other[k]);
+  const same = NAMES.filter(isSame);
+  if (same.length) return `${same.join(' and ')} is the same in both recordings`;
   return null;
 }
