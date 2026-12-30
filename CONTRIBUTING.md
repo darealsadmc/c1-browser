@@ -60,6 +60,8 @@ C++ that does not need a browser has its own tests: `scripts\test-engine.cmd`.
 
 ## Code
 
+- An editor finds the headers of the C++ files after `node scripts/editor.js <source tree of Brave>`. Without it VS Code
+  shows errors in nearly each of them that no compiler has.
 - `npm run format` lays the code out and `npm run lint` checks it. `npm install` sets a check before each commit that
   refuses a changed file with an error of either. `eslint-suppressions.json` counts the old errors that are left: the
   number of a file can only go down, with `npx eslint . --prune-suppressions` after a repair.
