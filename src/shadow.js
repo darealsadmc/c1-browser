@@ -1719,14 +1719,21 @@ export class Shadow {
     const called = (v) => {
       if (native) this.#workedOut(v, [receiver, ...args], newest);
       const passes = /^(apply|call)$/.test(name); // It is as pure as the function it runs
+      // log() of the console, or round() of a Temporal.PlainTime. Every function of Math gives a number.
+      const isNamesake = native && Object.hasOwn(Math, name) && typeof v !== 'number' && v !== OTHER;
       const pure =
-        native && !lookedUp && PURE.test(name) && (!passes || (receiver.op === 'const' && isPure(receiver.v)));
+        native &&
+        !lookedUp &&
+        !isNamesake &&
+        PURE.test(name) &&
+        (!passes || (receiver.op === 'const' && isPure(receiver.v)));
       const node = {
         op: 'call',
         args: [receiver, ...(isSpread ? spreadLast(args) : args)],
         callee,
         v,
         name: name || 'a function',
+        isNamesake,
         pure,
         serial: ++this.#serial,
       };
@@ -1807,8 +1814,8 @@ export class Shadow {
       if (pattern) pattern.isLost = true;
     }
   }
-  // What a regular expression finds in a program, from its `lastIndex` on: each piece letter by letter. Null if it is not
-  // known what it looks for or where it begins.
+  // What a regular expression finds in a program, from its `lastIndex` on: each piece letter by letter. Null if nobody
+  // knows what it looks for or where it begins.
   #found(name, expression, text, v) {
     const { id } = expression?.v ?? {};
     const pattern = this.#patterns.get(id);
@@ -1949,7 +1956,7 @@ export class Shadow {
     if (name === 'splice') return this.#newList(f, v, gave);
     return name === 'shift' ? (gave ?? constant(undefined)) : name === 'unshift' ? constant(gave) : list;
   }
-  // A list that such a function gave. Nobody else has it yet, so what is read from it in this stretch is what was taken.
+  // A list that such a function gave. Nobody else has it yet, so what this stretch reads from it is what was taken.
   #newList(f, v, entries) {
     const list = this.#listOf(f, v, entries, entries);
     const now = { epoch: this.#epoch, at: this.steps };
