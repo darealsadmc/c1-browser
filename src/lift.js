@@ -9,6 +9,7 @@
 // ['opcode']  ['result', n] what the n-th call gave
 // ['given', what] came from outside  ['call', name, this, ...]  ['invoke', function, this, ...]
 // ['here', n], ['at', n] the same as pc and op, but counted from where a loop inside the handler is now
+// ['list', ...] a new one of these  ['spread', list] what is in one, there or as the last argument of a call
 // ['threw'] whether an error was caught, or [operator, ...].
 import { BeforeRun } from './before-run.js';
 import { countedFrom } from './counted-from.js';
@@ -957,6 +958,7 @@ function cut(records, dispatch, about, most) {
   const isChosen = (callee) => !first && chosen.has(variableOf(callee));
   const called = (node, of, pure) => {
     const { callee, args, v } = node;
+    if (node.name === 'fresh' && args.length) return [node.kind, ...args.map(of)]; // Made of what is in others
     if (node.name === 'fresh') return ['fresh', isComplete(node) ? node.kind : 'unknown'];
     if (node.name === 'new') {
       const isGlobal = callee.op === 'cell' && callee.args[0].v.about === 'global';

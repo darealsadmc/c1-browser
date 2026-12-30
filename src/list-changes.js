@@ -65,7 +65,9 @@ export class ListChanges {
     if (!isNative(callee?.v)) return null;
     const isMethod = (f) => isNative(f) && METHODS.has(f.about);
     const [list, ...given] = values;
-    if (METHODS.has(name)) return this.#isFor(name, list) ? { method: name, list, given } : null;
+    const isSpread = args.at(-1)?.op === 'spread'; // Nobody knows how many arguments these are
+    if (METHODS.has(name) && !this.#isFor(name, list)) return null;
+    if (METHODS.has(name)) return { method: name, list, given: isSpread ? null : given };
     if (name === 'call' && isMethod(values[0])) return this.#borrowed(values[0], values[1], values.slice(2));
     if (name === 'apply') {
       const [f, on, all] = isMethod(list) ? values : given; // Reflect.apply() gets the function as well

@@ -92,8 +92,7 @@ const CHANGES = {
   'a pop': [['pop', 5, 1]],
 };
 for (const [read, instruction] of Object.entries(READS))
-  // todo: #417
-  test(`what was read before a list changed stays as it was: ${read}`, { skip, todo: read === 'spread' }, async () => {
+  test(`what was read before a list changed stays as it was: ${read}`, { skip }, async () => {
     for (const change of Object.values(CHANGES))
       await isRight([...FILLED, ['move', 3, 1], instruction, ...change, ...LATER]);
   });

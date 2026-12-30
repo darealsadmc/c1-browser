@@ -123,6 +123,8 @@ export function evaluate(f, at) {
     case 'given':
     case 'new':
     case 'fresh':
+    case 'list':
+    case 'spread':
     case 'global':
     case 'guest':
       return UNKNOWN;
@@ -251,6 +253,8 @@ export function text(f, names = {}, outer = 0) {
         .slice(1)
         .map((a) => t(a))
         .join(', ')}]`;
+    case 'spread':
+      return `...${t(f[1])}`;
     case 'here':
       return f[1] ? `here+${f[1]}` : 'here';
     case 'at':

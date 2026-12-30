@@ -418,6 +418,10 @@ export class Shadow {
     );
     this.#byName = isByName ? new ByName(records, isSame) : null;
   }
+  // Whether the formulas become code, and not a picture of where values come from.
+  get #isForCode() {
+    return !!this.#eyes.isNew;
+  }
   get codes() {
     return this.#codes;
   }
@@ -1214,33 +1218,37 @@ export class Shadow {
       }
       case 'SetKeyedProperty':
       case 'DefineKeyedOwnProperty':
-      case 'StaInArrayLiteral':
-        f.set = { by: i, object: this.#get(f, o[0]), node: acc };
-        this.#store(this.#get(f, o[0]), this.#keyOf(this.#get(f, o[1])), acc);
+      case 'StaInArrayLiteral': {
+        const [object, key] = [this.#get(f, o[0]), this.#keyOf(this.#get(f, o[1]))];
+        // Behind `...from` an entry of a list has no number of its own: it comes behind all that is there.
+        const isBehind = name === 'StaInArrayLiteral' && key.op !== 'const' && key.v === this.lengthOf(object.v);
+        f.set = { by: i, object, node: acc };
+        if (isBehind && this.#isForCode) this.#push(object, [acc], key.v + 1);
+        else this.#store(object, key, acc);
         f.acc = constant(OTHER);
         return;
+      }
       case 'DefineKeyedOwnPropertyInLiteral':
         this.#store(this.#get(f, o[0]), this.#get(f, o[1]), acc);
         return;
       case 'CallProperty0':
       case 'CallProperty1':
       case 'CallProperty2':
-        this.#call(f, o[0], this.#get(f, o[1]), (i[ROW] ??= o.slice(2, 2 + Number(name.at(-1)))));
+        this.#callOf(f, o[0], this.#get(f, o[1]), (i[ROW] ??= o.slice(2, 2 + Number(name.at(-1)))));
         return;
       case 'CallUndefinedReceiver0':
       case 'CallUndefinedReceiver1':
       case 'CallUndefinedReceiver2':
-        this.#call(f, o[0], constant(undefined), (i[ROW] ??= o.slice(1, 1 + Number(name.at(-1)))));
+        this.#callOf(f, o[0], constant(undefined), (i[ROW] ??= o.slice(1, 1 + Number(name.at(-1)))));
         return;
       case 'CallUndefinedReceiver':
-        this.#call(f, o[0], constant(undefined), (i[ROW] ??= row(o[1], o[2])));
+        this.#callOf(f, o[0], constant(undefined), (i[ROW] ??= row(o[1], o[2])));
         return;
       case 'CallProperty':
       case 'CallAnyReceiver':
       case 'CallWithSpread': {
         const [self, ...rest] = (i[ROW] ??= row(o[1], o[2]));
-        this.#call(f, o[0], self ? this.#get(f, self) : constant(undefined), rest);
-        if (name === 'CallWithSpread' && f.call) f.call.isSpread = true;
+        this.#callOf(f, o[0], self ? this.#get(f, self) : constant(undefined), rest, name === 'CallWithSpread');
         return;
       }
       case 'TestIn':
@@ -1255,21 +1263,10 @@ export class Shadow {
     if (name === 'CallRuntime') this.#directEval(f, row(o[1], o[2]));
     if (name === 'Construct' || name === 'ConstructWithSpread') {
       const args = (i[ROW] ??= row(o[1], o[2])).map((r) => this.#get(f, r));
-      const callee = this.#get(f, o[0]);
-      const made = { callee, receiver: undefined, args, name: 'new', isSpread: name === 'ConstructWithSpread' };
-      f.call = made;
-      const newest = this.#newest;
-      const native = name === 'Construct' && callee.v instanceof Ref && callee.v.what === 'native';
-      if (makesCode(callee.v)) this.#eyes.makesCode?.(args);
-      wait((v) => {
-        if (made.built && isSame(made.built.v, v)) return made.built;
-        if (!native) return this.#given(v, `new ${callee.v instanceof Ref ? callee.v.about : ''}`);
-        if (v instanceof Ref && COLLECTIONS.has(callee.v.about)) v.collection = callee.v.about;
-        this.#workedOut(v, args, newest);
-        return this.#made(f, { name: 'new', callee, args }, v);
-      });
+      this.#construct(f, this.#get(f, o[0]), args, name === 'ConstructWithSpread');
       return;
     }
+    if (this.#isForCode && this.#spreads(f, i)) return;
     if (/^Create(Empty)?(Array|Object)Literal$/.test(name)) {
       const kind = name.includes('Array') ? 'array' : name === 'CreateEmptyObjectLiteral' ? 'object' : 'filled object';
       const { offset } = i;
@@ -1382,6 +1379,40 @@ export class Shadow {
     this.#eyes.asked?.(node);
     return node;
   }
+  #construct(f, callee, args, isSpread) {
+    const made = { callee, receiver: undefined, args, name: 'new', isSpread };
+    f.call = made;
+    const newest = this.#newest;
+    const native = (!isSpread || this.#isForCode) && callee.v instanceof Ref && callee.v.what === 'native';
+    if (makesCode(callee.v)) this.#eyes.makesCode?.(args);
+    f.pending = (v) => {
+      if (made.built && isSame(made.built.v, v)) return made.built;
+      if (!native) return this.#given(v, `new ${callee.v instanceof Ref ? callee.v.about : ''}`);
+      if (v instanceof Ref && COLLECTIONS.has(callee.v.about)) v.collection = callee.v.about;
+      this.#workedOut(v, args, newest);
+      return this.#made(f, { name: 'new', callee, args: isSpread ? spreadLast(args) : args }, v);
+    };
+  }
+  // `f(...a, b)` and `new F(...a, b)`: V8 puts everything into a list and hands that to its own Reflect.apply() or
+  // Reflect.construct(). Only the first gets a list as its third argument.
+  #reflect(f, [callee, ...given]) {
+    if (given.length === 2 && given[1].v?.what === 'Array') this.#call(f, callee, given[0], [given[1]], true);
+    else this.#construct(f, callee, given.slice(0, 1), true);
+    return true;
+  }
+  // `[...from]`, and calls with `...from` in front of other arguments. Gives whether it was one of these.
+  #spreads(f, { name, operands: o }) {
+    if (name === 'CallJSRuntime') return this.#reflect(f, row(o[1], o[2]).map((r) => this.#get(f, r))); // prettier-ignore
+    if (name !== 'CreateArrayFromIterable') return false;
+    const from = f.acc;
+    f.pending = (v) => {
+      const node = this.#made(f, { name: 'fresh', kind: 'list', args: [spread(from)] }, v);
+      // What lies in it is known as a value. Whoever reads it, or is called with it, takes it out of the new list.
+      this.entriesOf(from).forEach((held, n) => held && this.#cells.set(`${v.id}.${n}`, { v: held.v, epoch: -1 }));
+      return node;
+    };
+    return true;
+  }
   // For a direct eval of a text V8 first asks its runtime for the function that the text becomes, with eval itself and
   // the text.
   #directEval(f, registers) {
@@ -1434,15 +1465,19 @@ export class Shadow {
     return (isLetter && this.#letters(object, key, v)) || this.#load(object, key, v);
   }
 
-  #call(f, target, receiver, names) {
-    const callee = this.#get(f, target);
+  #callOf(f, target, receiver, names, isSpread = false) {
     const args = names.map((r) => this.#get(f, r));
+    this.#call(f, this.#get(f, target), receiver, args, isSpread);
+  }
+  // `ofList`: the last argument is a list, and its entries are what is passed.
+  #call(f, callee, receiver, args, ofList) {
+    const isSpread = ofList && this.#isForCode;
     // A function that was looked up by a name from somewhere is not known by what it was this time.
     const isLookedUp = (node) => (node.op === 'cell' && node.args[1].op !== 'const') || !!this.#eyes.isChosen?.(node);
     const lookedUp = isLookedUp(callee);
     const native = callee.v instanceof Ref && callee.v.what === 'native';
     const name = native ? callee.v.about : '';
-    f.call = { callee, receiver, args, name };
+    f.call = { callee, receiver, args, name, ...(ofList && { isSpread: true }) };
     if (native) this.#makesCode(callee, receiver, args);
     const newest = this.#newest;
     const called = (v) => {
@@ -1452,7 +1487,7 @@ export class Shadow {
         native && !lookedUp && PURE.test(name) && (!passes || (receiver.op === 'const' && isPure(receiver.v)));
       const node = {
         op: 'call',
-        args: [receiver, ...args],
+        args: [receiver, ...(isSpread ? spreadLast(args) : args)],
         callee,
         v,
         name: name || 'a function',
@@ -1460,14 +1495,17 @@ export class Shadow {
         serial: ++this.#serial,
       };
       const was = this.lengthOf(receiver.v);
-      if (native) this.#resized(name, receiver, args, v);
+      if (native) this.#resized(name, receiver, args, v, isSpread);
+      // What it holds now depends on how much was in the list, also if the script made it out of constants.
+      if (isSpread && native && !node.pure && receiver.v instanceof Ref) this.#worked.add(receiver.v.id);
       this.#eyes.call?.(node, f);
-      if (native && !lookedUp && name === 'splice') this.#cutOff(receiver, args, was);
+      if (native && !lookedUp && !isSpread && name === 'splice') this.#cutOff(receiver, args, was);
       return node;
     };
     f.failed = () => called(OTHER);
     f.pending = (v) => {
       if (f.returned && isSame(f.returned.v, v)) return f.returned;
+      if (isSpread) return called(v); // How many arguments these are is another number the next time
       const list =
         !lookedUp && receiver.v instanceof Ref && this.#lengths.has(receiver.v.id) ? receiver.v.id : undefined;
       if (native && list !== undefined && name === 'push') return this.#push(receiver, args, v);
@@ -1547,8 +1585,11 @@ export class Shadow {
       .reduce((a, b) => ({ op: '+', args: [a, b], v: a.v + b.v }));
   }
   // How long a list is after these. push() and pop() are followed entry by entry.
-  #resized(name, list, args, v) {
+  #resized(name, list, args, v, isSpread) {
     const { id } = list?.v ?? {};
+    if (!this.#lengths.has(id)) return;
+    if (isSpread && name === 'push' && typeof v === 'number') this.#lengths.set(id, v);
+    if (isSpread && name === 'splice') this.#lengths.delete(id);
     if (!/^(shift|splice|unshift)$/.test(name) || !this.#lengths.has(id)) return;
     const before = this.#lengths.get(id);
     if (name === 'shift') this.#lengths.set(id, Math.max(before - 1, 0));
@@ -1617,6 +1658,8 @@ export const isFixed = (node) => {
   return node.op !== 'given' && node.op !== 'reg' && node.op !== 'call' && node.args.length > 0 && node.args.every(isFixed); // prettier-ignore
 };
 export const TYPES = ['number', 'string', 'symbol', 'boolean', 'bigint', 'undefined', 'function', 'object']; // V8's TestTypeOfFlags
+const spread = (list) => ({ op: 'spread', args: [list], v: OTHER });
+const spreadLast = (args) => [...args.slice(0, -1), spread(args.at(-1))];
 const GLOBAL = constant(new Ref('global', 'scope', 'global'));
 const LENGTH = constant('length');
 // a + 2 - 1 is a + 1: the top of a stack has to look the same however it was reached.
