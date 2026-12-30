@@ -42,16 +42,42 @@ export function joinLetters(bodies, places, { live, evaluated, pushes, shorten }
 
 // The new lists of a block that only get constants: { made, list, filling, values }
 function* constantLists(b, blocks, pushes) {
-  for (const made of b.body.filter((s) => s.f[0] === 'fresh' && s.f[1] === 'array' && s.to[0] === 'var')) {
+  for (const made of b.body.filter((s) => lengthMade(s.f) !== null && s.to[0] === 'var')) {
     const list = made.to;
     const own = b.body.slice(b.body.indexOf(made) + 1).filter((s) => count(s.to, list));
     if (!own.length || own.some((s) => !isPlain(s))) continue;
-    const filling = pushes(own);
-    if (!filling.every((s) => s.push && same(s.push, list) && s.f[0] === 'num' && typeof s.f[1] !== 'symbol')) continue;
+    const values =
+      byNumber(own, list, lengthMade(made.f)) ?? (made.f[0] === 'fresh' ? pushed(pushes(own), list) : null);
+    if (!values) continue;
     const inOwn = own.reduce((sum, s) => sum + count(s.f, list) + count(s.to, list), 0);
     const others = mentions(blocks, list) - inOwn - 1;
-    yield { made, own, list, others, values: filling.map((s) => s.f[1]) };
+    yield { made, own, list, others, values };
   }
+}
+// How long a new list is, `[]` or `new Array(4)`, or null for anything else.
+const lengthMade = ([op, about, length, ...more]) => {
+  if (op === 'fresh') return about === 'array' ? 0 : null;
+  if (op !== 'new' || !same(about, ['global', 'Array']) || more.length) return null;
+  return length === undefined ? 0 : length[0] === 'num' && Number.isInteger(length[1]) ? length[1] : null;
+};
+const isConstant = (f) => f[0] === 'num' && typeof f[1] !== 'symbol';
+const pushed = (filling, list) =>
+  filling.every((s) => s.push && same(s.push, list) && isConstant(s.f)) ? filling.map((s) => s.f[1]) : null;
+// What is in a list of which every entry was written once, by its number: `t[0] = "a"; t[1] = "b"; t.length = 2`. With
+// a gap, a second write or another length it is null.
+function byNumber(own, list, made) {
+  const values = new Map();
+  let length = null;
+  for (const { to, f } of own) {
+    if (to[0] !== 'cell' || !same(to[1], list) || to[2][0] !== 'num' || !isConstant(f)) return null;
+    const [, key] = to[2];
+    if (key === 'length' && length === null) [, length] = f;
+    else if (Number.isInteger(key) && key >= 0 && !values.has(key)) values.set(key, f[1]);
+    else return null;
+  }
+  const isWhole = made <= values.size && (length ?? values.size) === values.size;
+  if (!isWhole || [...values.keys()].some((key) => key >= values.size)) return null;
+  return Array.from({ length: values.size }, (_, n) => values.get(n));
 }
 function joinLists(b, blocks, pushes) {
   let changed = false;
