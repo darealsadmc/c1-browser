@@ -1521,8 +1521,10 @@ function cut(records, dispatch, about, most) {
       names.see(object.v, running, bytecode, isInside ? run.index : runs.length, isInside);
   };
   const leaves = (node, object, key) => {
-    // One that the program names itself is one of its variables, and it gives what is in it at the end.
+    // One that the program names itself is one of its variables, and it gives what is in it at the end. Of a list or an
+    // object the script reads what it wants behind that.
     if (object.v.about === 'global') {
+      if (node.v instanceof Ref) return;
       const name = `${names.of(object.v)}.${key.v}`;
       ended.outputs.set(name, ['var', name]);
       return;
