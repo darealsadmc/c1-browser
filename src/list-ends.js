@@ -9,6 +9,7 @@
 export class ListEnds {
   // Id -> { start, lengths, entries: Map of place -> its number behind `start`, isLost }. One that the instruction made
   // has `made`, the length it had in the code, and `now`, how long it is for any input, or undefined.
+  // `cutTo`: its length, if that is shorter than it was at the beginning.
   #lists = new Map();
 
   #about(id) {
@@ -39,6 +40,14 @@ export class ListEnds {
     const now = this.#lists.get(list?.id)?.now;
     return now !== undefined && now === v && !calls.some((call) => gets(call, list));
   }
+  /**
+   * The length that the list was cut to, if an entry with this key can lie behind it for another input: one that is not
+   * found from the end. A list that the instruction made has the same length each time.
+   */
+  cutTo(list, key) {
+    const about = this.#lists.get(list?.id);
+    return about?.cutTo && about.now === undefined && !isFromEnd(list.id, key) ? about.cutTo : null;
+  }
   /** Something else changed the list. */
   lose(list) {
     const about = this.#lists.get(list?.id);
@@ -66,6 +75,7 @@ export class ListEnds {
   cut(list, node, calls) {
     const about = this.#about(list.id);
     const at = this.#counted(list.id, node);
+    about.cutTo = at === undefined || at < 0 ? node : null;
     if (about.now !== undefined) about.now = at;
     // What stands in the literal itself is told as written, and the shorter length behind it.
     const isInLiteral = at < about.made;

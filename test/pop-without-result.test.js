@@ -51,3 +51,21 @@ for (const [name, handler] of Object.entries(LENGTHS))
     }
     assert.equal(gave, right, code);
   });
+
+// Whether an entry is still there depends on how long the list was. A way that nobody recorded is no wrong answer.
+const READS = {
+  'after pop()': "r[1].pop(); r[2] = 'n' + r[1][0];",
+  'before and after pop()': "const a = r[1][0]; r[1].pop(); r[2] = a + 'n' + r[1][0];",
+  'after two of them': "r[1].pop(); r[1].pop(); r[2] = 'n' + r[1][0];",
+};
+for (const [name, handler] of Object.entries(READS))
+  test(`an entry that is read by its number ${name}`, { skip }, async () => {
+    const { reading, code } = await read(handler);
+    assert.equal(reading.state, 'checked', `${reading.why.join('; ')}\n${code}`);
+  });
+
+test('a list that is as long as before is not asked how long it is', { skip }, async () => {
+  const { reading, code } = await read("r[1].push(5); r[1].pop(); r[2] = 'n' + r[1][0];");
+  assert.equal(reading.state, 'checked', `${reading.why.join('; ')}\n${code}`);
+  assert.doesNotMatch(code, /stopped|if \(/, code);
+});

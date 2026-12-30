@@ -1540,6 +1540,7 @@ function cut(records, dispatch, about, most) {
       return;
     }
     if (stretch && hasFormulas && (isMemory(object, key) || isKept(object, key))) meet(object, key);
+    if (stretch && hasFormulas && isIndex(key.v)) isStillThere(object, key);
     // Also what no formula names in the end: another step may need it to try its formula here.
     if (
       stretch &&
@@ -1711,6 +1712,13 @@ function cut(records, dispatch, about, most) {
       if (stretch.meetings.length >= 100) return;
       stretch.meetings.push({ read: key, written: target[1], isOver: found >= 0 && n > found, isWrite });
     });
+  };
+  // The same for `s.pop(); x = s[0]`: if the list had only one entry, there is none now.
+  const isStillThere = (object, key) => {
+    const length = stretch.ends.cutTo(object.v, key);
+    if (!length || stretch.conditions.length >= 100) return;
+    const node = { op: '<', args: [key, length], v: key.v < length.v };
+    stretch.conditions.push({ node, outcome: node.v, key: `${place(running, bytecode)}<length ` });
   };
   shadowEyes.branch = (node, outcome, f, i) => {
     if (isBefore()) inputs.branch(node, outcome, f, i);
