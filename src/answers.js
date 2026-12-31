@@ -134,31 +134,62 @@ export class AnswerReader {
   }
 }
 
+/** The other side of Unpacker. A page can ask millions of times, so no byte has an object of its own. */
+export class Packer {
+  #bytes = Buffer.alloc(1024);
+  #at = 0;
+  // Has to be asked before #bytes is taken in hand, since it can put a larger one in its place
+  #room(n) {
+    if (this.#at + n > this.#bytes.length) {
+      const larger = Buffer.alloc(Math.max(2 * this.#bytes.length, this.#at + n));
+      larger.set(this.#bytes.subarray(0, this.#at));
+      this.#bytes = larger;
+    }
+    this.#at += n;
+    return this.#at - n;
+  }
+  varint(n) {
+    let at = this.#room(1);
+    for (; n >= 128; n = Math.floor(n / 128)) {
+      this.#bytes[at] = (n % 128) + 128;
+      at = this.#room(1);
+    }
+    this.#bytes[at] = n;
+  }
+  double(n) {
+    const at = this.#room(8);
+    this.#bytes.writeDoubleLE(n, at);
+  }
+  put(bytes) {
+    const at = this.#room(bytes.length);
+    this.#bytes.set(bytes, at);
+  }
+  text(bytes) {
+    this.varint(bytes.length);
+    this.put(bytes);
+  }
+  bytes() {
+    return Buffer.from(this.#bytes.subarray(0, this.#at));
+  }
+}
+
 // Packs runs the same way, for a tape.
 export class AnswerWriter {
-  #out = [];
+  #out = new Packer();
   #names = new Map();
   #texts = new Map();
-  #varint(n) {
-    for (; n >= 128; n = Math.floor(n / 128)) this.#out.push(Buffer.from([(n % 128) + 128]));
-    this.#out.push(Buffer.from([n]));
-  }
-  #text(bytes) {
-    this.#varint(bytes.length);
-    this.#out.push(bytes);
-  }
   add(run) {
     let api = this.#names.get(run.api);
     if (!api) {
       this.#names.set(run.api, (api = this.#names.size + 1));
-      this.#varint(0);
-      this.#varint(api);
-      this.#text(Buffer.from(run.api, 'latin1'));
+      this.#out.varint(0);
+      this.#out.varint(api);
+      this.#out.text(Buffer.from(run.api, 'latin1'));
     }
-    this.#varint(api * 4 + (run.real ? 2 : 0) + (run.place ? 1 : 0));
-    this.#varint(run.first);
-    this.#varint(run.count);
-    if (run.place) for (const n of [run.place.script, run.place.line, run.place.column]) this.#varint(n);
+    this.#out.varint(api * 4 + (run.real ? 2 : 0) + (run.place ? 1 : 0));
+    this.#out.varint(run.first);
+    this.#out.varint(run.count);
+    if (run.place) for (const n of [run.place.script, run.place.line, run.place.column]) this.#out.varint(n);
     this.#answer(run);
   }
   #answer({ kind, number, text, of, size, digest }) {
@@ -167,39 +198,37 @@ export class AnswerWriter {
       return;
     }
     if (kind === ANSWER.digest) {
-      this.#varint(kind);
-      this.#varint(of);
-      this.#varint(size);
-      this.#out.push(digest);
+      this.#out.varint(kind);
+      this.#out.varint(of);
+      this.#out.varint(size);
+      this.#out.put(digest);
       return;
     }
     if (!hasText(kind)) {
-      this.#varint(kind);
+      this.#out.varint(kind);
       return;
     }
     const key = `${kind}:${text.toString('latin1')}`;
     const known = this.#texts.get(key);
-    this.#varint(known ? ANSWER.known : kind);
+    this.#out.varint(known ? ANSWER.known : kind);
     if (known) {
-      this.#varint(known);
+      this.#out.varint(known);
       return;
     }
     this.#texts.set(key, this.#texts.size + 1);
-    this.#varint(this.#texts.size);
-    this.#text(text);
+    this.#out.varint(this.#texts.size);
+    this.#out.text(text);
   }
   #number(n) {
     if ((n | 0) === n && !Object.is(n, -0)) {
-      this.#varint(ANSWER.integer);
-      this.#varint(n < 0 ? -n * 2 - 1 : n * 2);
+      this.#out.varint(ANSWER.integer);
+      this.#out.varint(n < 0 ? -n * 2 - 1 : n * 2);
       return;
     }
-    const bytes = Buffer.alloc(9);
-    bytes[0] = ANSWER.number;
-    bytes.writeDoubleLE(n, 1);
-    this.#out.push(bytes);
+    this.#out.varint(ANSWER.number);
+    this.#out.double(n);
   }
   bytes() {
-    return Buffer.concat(this.#out);
+    return this.#out.bytes();
   }
 }

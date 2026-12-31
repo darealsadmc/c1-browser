@@ -11,6 +11,11 @@ import { run, skip } from './hook.js';
 // Its loop is not found, because the position and the values are bytes of the same memory.
 const GAPS = new Set(['one memory of bytes']);
 
+test('all kinds have the same program, also for a text without letters', () => {
+  const answers = new Set(buildNames.map((name) => runInNewContext(buildOf(name, ''))));
+  assert.equal(answers.size, 1, [...answers].join(', '));
+});
+
 for (const name of buildNames) {
   test(`every kind gives the right answer: ${name}`, () => {
     for (const text of ['a', 'hello world', 'é and ü'])
@@ -24,7 +29,7 @@ for (const name of buildNames) {
     assert.ok(found.isRight, found.why);
     assert.deepEqual(found.lost, []);
     const made = (t) => runInNewContext(`(${found.code})`)(Object.fromEntries(found.given.map((i) => [i.name, t])));
-    for (const t of [1234567890123, 98765, 7]) assert.equal(String(made(t)), String(formAnswer(`hello ${t}`)), t);
+    for (const t of [1234567890123, 98765, 7]) assert.equal(String(made(t)), String(formAnswer(`hello ${t}`)), `${t}`);
     assert.ok(found.code.split('\n').length < 12, found.code);
   });
 }

@@ -2,7 +2,7 @@
 // `v3 = code[v + 1]` in the next. Where every way into a block brings the same number, the variable is that number
 // there, and what is read from the program at a known place is known too. Then nothing of reading the program is left.
 import { endsOf, fold } from './flow.js';
-import { evaluate, num, UNKNOWN } from './formula.js';
+import { evaluate, num, UNKNOWN, walk } from './formula.js';
 
 const str = JSON.stringify;
 const NAMED = new Set(['var', 'object', 'call']); // Their first part is a name and no formula
@@ -37,6 +37,82 @@ export function carryNumbers(blocks, entry, places, about, first = new Map()) {
     if (isOther) [b.body, b.end, changed] = [body, end.f, true];
   }
   return changed;
+}
+const NOTHING = { read: () => UNKNOWN, object: () => UNKNOWN, results: {} };
+// What a formula gives where nothing is known but these variables.
+const valueIn = (f, now) => {
+  if ([...walk(f)].some(isAssumed)) return UNKNOWN;
+  const variable = (name) => (now.has(str(['var', name])) ? now.get(str(['var', name])) : UNKNOWN);
+  return evaluate(f, { ...NOTHING, variable });
+};
+const isPlain = (v) => v === null || !/^(object|symbol|function)$/.test(typeof v);
+const MOST_BLOCKS = 20_000; // That a loop is followed through
+/**
+ * Runs the loops inside of one instruction that ask for nothing but what stands in the code, such as one that decodes a
+ * text letter by letter, and writes down what they leave. Loops of the program stay. Gives whether there was one.
+ */
+export function runLoops(blocks, places) {
+  const all = new Map(blocks.map((b) => [b.id, b]));
+  let found = false;
+  for (const b of blocks) {
+    if (b.end.go === undefined) continue;
+    const now = new Map();
+    for (const s of b.body) {
+      const v = !s.flag && s.to[0] === 'var' && places.isOwn(s.to) ? valueIn(s.f, now) : UNKNOWN;
+      if (s.wild || s.fn !== undefined) now.clear();
+      now.delete(str(s.to));
+      if (s.flag) now.delete(str(s.flag));
+      if (isPlain(v)) now.set(str(s.to), v);
+    }
+    const left = leftBehind(b.end.go, now, all, places);
+    if (!left) continue;
+    b.body.push(...left.statements);
+    b.end = { ...b.end, go: left.go };
+    found = true;
+  }
+  return found;
+}
+// { go, statements } behind the loops that begin at a block with these values, or null if there are none that end.
+function leftBehind(go, now, all, places) {
+  const seen = new Set();
+  const written = new Map(); // Text of a variable -> the statement that wrote it last
+  let isLoop = false;
+  for (let n = 0; n < MOST_BLOCKS; n++) {
+    const b = all.get(go);
+    const next = b && ranThrough(b, now, places);
+    if (!next) {
+      if (!isLoop || seen.has(go)) return null;
+      const pcs = new Set(
+        [...seen].flatMap((id) => [all.get(id).end, ...all.get(id).body].flatMap((s) => s.pcs ?? [])),
+      );
+      if (pcs.size !== 1) return null;
+      const statements = [...written.values()].map((s) => ({ ...s, f: num(now.get(str(s.to))), kept: false }));
+      return { go, statements };
+    }
+    isLoop ||= seen.has(go);
+    seen.add(go);
+    for (const s of b.body) written.set(str(s.to), s);
+    for (const [key, v] of next.now) now.set(key, v);
+    go = next.go;
+  }
+  return null;
+}
+// What a block writes and where it goes on, or null if that does not follow from what is known.
+function ranThrough({ body, end }, before, places) {
+  const now = new Map(before);
+  for (const s of body) {
+    if (s.wild || s.fn !== undefined || s.flag || s.to[0] !== 'var' || !places.isOwn(s.to)) return null;
+    const v = valueIn(s.f, now);
+    if (!isPlain(v)) return null;
+    now.set(str(s.to), v);
+  }
+  let e = end;
+  while (e.test) {
+    const v = valueIn(e.test, now);
+    if (v === UNKNOWN) return null;
+    e = v ? e.yes : e.no;
+  }
+  return e.go === undefined ? null : { go: e.go, now };
 }
 /** Those that can still be reached. */
 export function reached(blocks, entry) {

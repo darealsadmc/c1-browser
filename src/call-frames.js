@@ -35,7 +35,7 @@ import {
   regionOf,
   roomsIn,
 } from './frame-values.js';
-import { CALC, Ref } from './shadow.js';
+import { CALC, calculate, OTHER, Ref } from './shadow.js';
 
 const str = JSON.stringify;
 const ROUNDS = 60;
@@ -407,7 +407,8 @@ class Frames {
   #calculated(op, [a, b]) {
     if (a.op === 'num' && (!b || b.op === 'num')) {
       const isSimple = [a, b].every((x) => !x || !(x.v instanceof Ref));
-      return isSimple && CALC[op] ? constant(b ? CALC[op](a.v, b.v) : CALC[op](a.v)) : ANY;
+      const v = isSimple && CALC[op] ? calculate(op, a.v, b?.v) : OTHER;
+      return v === OTHER ? ANY : constant(v);
     }
     if (a.op === 'list' || b?.op === 'list') return this.#aboutLists(op, a, b);
     if (!b) {

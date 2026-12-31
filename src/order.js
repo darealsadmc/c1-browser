@@ -1,6 +1,6 @@
 // In which order the browser started a page's code: timers, events, messages, answers. engine/turns.h writes it down,
 // this reads it and finds where two runs part.
-import { Unpacker } from './answers.js';
+import { Packer, Unpacker } from './answers.js';
 import { Buffer } from './platform.js';
 
 // Names of CauseType in engine/causes.h.
@@ -125,14 +125,10 @@ export class OrderBook {
 // behind it. But no answer should be there before the code that ran before it: its place is written behind the turns.
 // Nothing waits for `answered` for the same reason; the answer of the network that brings it has its place already.
 export function packTurns(turns) {
-  const out = [];
+  const out = new Packer();
   const texts = new Map();
   const arrivals = []; // [behind how many entries, text]
   let entries = 0;
-  const varint = (n) => {
-    for (; n >= 128; n = Math.floor(n / 128)) out.push(Buffer.from([(n % 128) + 128]));
-    out.push(Buffer.from([n]));
-  };
   for (const [what, count] of turns) {
     if (what === UNKNOWN || isAnswered(what)) continue;
     if (what.startsWith('network ')) {
@@ -140,28 +136,26 @@ export function packTurns(turns) {
       continue;
     }
     entries++;
-    varint(count);
+    out.varint(count);
     const known = texts.get(what);
     if (known === undefined) {
       const text = Buffer.from(what, 'latin1');
       texts.set(what, texts.size);
-      varint(text.length);
-      out.push(text);
+      out.text(text);
     } else {
-      varint(0);
-      varint(known);
+      out.varint(0);
+      out.varint(known);
     }
   }
-  if (arrivals.length && entries) varint(0);
+  if (arrivals.length && entries) out.varint(0);
   let last = 0;
   for (const [behind, what] of entries ? arrivals : []) {
     const text = Buffer.from(what, 'latin1');
-    varint(behind - last);
-    varint(text.length);
-    out.push(text);
+    out.varint(behind - last);
+    out.text(text);
     last = behind;
   }
-  return Buffer.concat(out);
+  return out.bytes();
 }
 
 // Turns that are no code of the page: where the parser of a document stopped and went on, and when an answer from the

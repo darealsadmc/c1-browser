@@ -8,6 +8,24 @@ const NEEDED = new Set(['FunctionCode', 'Steps', 'ContextNames', 'Program', 'Scr
 // Said with everything that is read out of such a trace, so that nobody takes a part for the whole.
 const ENDS_EARLY =
   'the trace reached the length it may have and ends there: everything here is at least, and what ran later is missing';
+// What a trace lacks because functions of the page ran without being watched. `unwatched`: script:start -> how often,
+// as src/shadow.js counts it. What ran often can be the interpreter itself.
+const OFTEN = 100;
+const times = (n) => (n === 1 ? 'once' : `${n} times`);
+export function unwatchedNote(records, unwatched) {
+  if (!unwatched?.size) return null;
+  const sizes = new Map();
+  for (const { kind, fields } of records)
+    if (kind === 'ScriptCompiled') sizes.set(String(fields.script), fields.source?.length);
+  const scripts = Map.groupBy(unwatched, ([about]) => about.split(':')[0]);
+  const calls = (list) => list.reduce((sum, [, count]) => sum + count, 0);
+  const [[script, functions], ...others] = [...scripts].sort((a, b) => calls(b[1]) - calls(a[1]));
+  const size = sizes.get(script) === undefined ? '' : ` (${sizes.get(script)} characters)`;
+  const more = others.length ? `, and functions of ${others.length} other scripts` : '';
+  const isLarge = calls([...unwatched]) >= OFTEN;
+  return `${isLarge ? 'NOT WHOLE: ' : ''}functions of script ${script}${size} ran ${times(calls(functions))} without being watched${more}. What they did is missing, and what they were given can have changed${isLarge ? '. If the interpreter is among them, this says little about the VM: watch every script' : ''}`;
+}
+
 // The records of each thread that has steps, the one with the most first. `notes` says what is wrong with them.
 export class Threads {
   #threads = new Map();

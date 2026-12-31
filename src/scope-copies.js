@@ -27,6 +27,8 @@ export class ScopeCopies {
   #ids = new Set(); // Numbers of the scopes that are objects
   #sites = new Map(); // Where functions were called that a lookup gave -> their numbers
   #busy = new Set(); // Numbers of those that did more than read and write
+  #guests = new Set(); // Places of functions of the program: they run the interpreter again
+  #made = new Map(); // Run -> Map place of a function -> how many of it were made there
   /** `callee`: the node of the function that runs, `scope`: what it found `level` scopes outside of its own code. */
   found(run, { number, script, start }, callee, level, scope) {
     this.#places.set(number, `${script}:${start}`);
@@ -44,13 +46,29 @@ export class ScopeCopies {
   isBusy({ number }) {
     this.#busy.add(number);
   }
+  /** It runs the interpreter again. What it is made with says which one it is, see src/guests.js. */
+  isGuest({ script, start }) {
+    this.#guests.add(`${script}:${start}`);
+  }
+  makes(run, { about }) {
+    if (!this.#made.has(run)) this.#made.set(run, new Map());
+    this.#made.get(run).set(about, (this.#made.get(run).get(about) ?? 0) + 1);
+  }
+  /** Whether a run made several functions of the program with this code: their name does not say which is which. */
+  isOneOfMany({ about }) {
+    return this.#guests.has(about) && [...this.#made.values()].some((all) => all.get(about) > 1);
+  }
   /** Whether a function is one of those that there are copies of. `about`: the place of its code. */
   isCopied(about) {
     return this.#copied.has(about);
   }
   settle() {
-    for (const ids of this.#seen.values()) if (ids.size > 1) for (const id of ids) this.#ids.add(id);
-    const copied = [...this.#seen].filter(([, ids]) => ids.size > 1).map(([key]) => Number(key.split(':')[1]));
+    const numberOf = ([key]) => Number(key.split(':')[1]);
+    const several = [...this.#seen].filter(
+      (one) => one[1].size > 1 && !this.#guests.has(this.#places.get(numberOf(one))),
+    );
+    for (const [, ids] of several) for (const id of ids) this.#ids.add(id);
+    const copied = several.map(numberOf);
     this.#copied = new Set(copied.map((number) => this.#places.get(number)));
     // Where other functions are called too, what one of them does is no formula for the instruction: they are the
     // program's, such as those of `F[c[p++]](x)`.

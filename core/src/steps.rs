@@ -165,7 +165,7 @@ pub struct Reader<'a> {
 }
 
 // A number, seven bits in each byte, the lowest first, and how many bytes it has.
-fn varint(bytes: &[u8]) -> Result<(u64, usize), Fault> {
+pub(crate) fn varint(bytes: &[u8]) -> Result<(u64, usize), Fault> {
     let mut value = 0;
     for (n, b) in bytes.iter().take(9).enumerate() {
         value |= ((b & 127) as u64) << (7 * n);
@@ -175,7 +175,7 @@ fn varint(bytes: &[u8]) -> Result<(u64, usize), Fault> {
     }
     Err(if bytes.len() < 9 { Fault::Ends } else { Fault::Wrong("a number without an end") })
 }
-fn zigzag(n: u64) -> i64 {
+pub(crate) fn zigzag(n: u64) -> i64 {
     if n % 2 == 1 {
         -((n / 2) as i64) - 1
     } else {

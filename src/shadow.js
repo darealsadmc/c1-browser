@@ -448,6 +448,7 @@ export class Shadow {
   skipped = 0; // Those of functions that were left out
   compared = 0; // Results that both V8 and this gave: all of them when the recording has every value
   unhandled = new Map(); // Bytecodes that neither this file nor src/bytecodes.js knows, and how often they ran
+  unwatched = new Map(); // Functions of the page that ran without a step in the trace, as script:start, and how often
   odd = 0; // Results that came out differently here. More than none means that something is not understood.
   #codes;
   #eyes;
@@ -1055,6 +1056,7 @@ export class Shadow {
         code: f.code.number,
         serial: ++this.#serial,
         ...(held.node.itself && { itself: held.node.itself }),
+        ...(isLookedUp(held.node) && { isLookedUp: true }),
       };
       held.epoch = this.#epoch;
       this.#eyes.aged?.(held.node, was);
@@ -1590,7 +1592,12 @@ export class Shadow {
         if (!(v instanceof Ref)) return constant(v);
         this.#eyes.makes?.(v, f);
         if (this.#eyes.isNew(v)) return this.#withScopes(f, this.#made(f, { name: 'fresh', kind: 'function', args: [] }, v)); // prettier-ignore
-        return this.#withVariables(f, v) ?? constant(v);
+        return (
+          this.#withVariables(f, v) ??
+          (this.#eyes.isOneOfMany?.(v)
+            ? this.#made(f, { name: 'fresh', kind: 'closure', args: [constant(v)] }, v)
+            : constant(v))
+        );
       });
       return;
     }
@@ -1706,6 +1713,10 @@ export class Shadow {
     const held = isHere && this.#heldNow(object.v.id, key.v);
     return !!held && !held.isOver;
   }
+  #ranUnseen(f, v) {
+    if (f.entered || !(v instanceof Ref) || v.what !== 'function') return;
+    this.unwatched.set(v.about, (this.unwatched.get(v.about) ?? 0) + 1);
+  }
   #construct(f, callee, args, isSpread) {
     const made = { callee, receiver: undefined, args, name: 'new', isSpread };
     f.call = made;
@@ -1714,6 +1725,7 @@ export class Shadow {
     if (makesCode(callee.v)) this.#eyes.makesCode?.(args);
     f.pending = (v) => {
       if (made.built && isSame(made.built.v, v)) return made.built;
+      this.#ranUnseen(f, callee.v);
       if (!native) return this.#madeOf(v, `new ${callee.v instanceof Ref ? callee.v.about : ''}`);
       if (v instanceof Ref && COLLECTIONS.has(callee.v.about)) v.collection = callee.v.about;
       if (callee.v.about === 'Map' && !args.length) this.#maps.add(v.id);
@@ -2195,11 +2207,14 @@ export class Shadow {
     this.#call(f, this.#get(f, target), receiver, args, isSpread);
   }
   // `ofList`: the last argument is a list, and its entries are what is passed.
-  #call(f, called, receiver, given, ofList) {
-    const [callee, ...passed] = [called, ...given].map((node) => this.#late(f, node));
+  #call(f, called, on, given, ofList) {
+    const late = [called, ...given].map((node) => this.#late(f, node));
     const isSpread = ofList && this.#isForCode;
     // A function that was looked up by a name from somewhere is not known by what it was this time.
     const isLookedUp = (node) => (node.op === 'cell' && node.args[1].op !== 'const') || !!this.#eyes.isChosen?.(node);
+    const [callee, receiver, ...passed] = isSpread
+      ? [late[0], on, ...late.slice(1)]
+      : withoutCall(late, on, isLookedUp);
     const lookedUp = isLookedUp(callee);
     const native = callee.v instanceof Ref && callee.v.what === 'native';
     const name = native ? callee.v.about : '';
@@ -2210,6 +2225,7 @@ export class Shadow {
     const nodeOf = (v) => {
       if (native) this.#workedOut(v, [receiver, ...args], newest);
       const passes = /^(apply|call)$/.test(name); // It is as pure as the function it runs
+      this.#ranUnseen(f, native && passes ? receiver.v : callee.v);
       // log() of the console, or round() of a Temporal.PlainTime. Every function of Math gives a number.
       const isNamesake = native && Object.hasOwn(Math, name) && typeof v !== 'number' && v !== OTHER;
       const pure =
@@ -2532,6 +2548,13 @@ function after(list, number) {
 // The objects that a function of the language can write into. The trace does not show what it wrote, and the same value
 // from another source looks as if nothing had happened.
 const WRITES = /^(copyWithin|fill|reverse|set|shift|sort|splice|unshift)$/;
+// `apply.call(f, self, list)` is `f.apply(self, list)`, wherever the script keeps `apply`: [callee, receiver, ...args].
+function withoutCall([callee, ...args], receiver, isLookedUp) {
+  const isNative = ({ v } = {}, name) => v instanceof Ref && v.what === 'native' && name.test(v.about);
+  const isBoth = isNative(callee, /^call$/) && isNative(receiver, /^(apply|call)$/);
+  if (!isBoth || !args.length || [callee, receiver].some(isLookedUp)) return [callee, receiver, ...args];
+  return withoutCall([constant(receiver.v), ...args.slice(1)], args[0], isLookedUp);
+}
 // The functions of a list that call another one with every entry, from the first to the last.
 const GOES_OVER = /^(every|filter|find|findIndex|flatMap|forEach|map|some)$/;
 const WRITES_FIRST = /^(assign|defineProperty|defineProperties|deleteProperty|getRandomValues|set|setPrototypeOf)$/;
@@ -2546,6 +2569,8 @@ function writtenBy(name, receiver, args) {
   if (name === 'apply' && isWriter(args[0])) own.push(args[1]); // Reflect.apply()
   return own.flatMap((node) => (node?.v instanceof Ref ? [node.v.id] : []));
 }
+/** Whether it was found in memory under a name or a number that was calculated, also if that was some rounds ago. */
+export const isLookedUp = (node) => (node.op === 'cell' ? node.args[1].op !== 'const' : !!node.isLookedUp);
 // Written in the code, or read from a list of constants by a number that is written in the code. A part of a formula
 // can stand in it many times, `h ^ h >>> 7` in a loop: each is asked once, or it takes twice as long every round.
 const fixed = noteBook();

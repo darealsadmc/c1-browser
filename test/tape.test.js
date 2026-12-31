@@ -340,3 +340,22 @@ test('of an answer that was not kept the digest is read, put into the tape and s
   const again = compareReplay(recorded, [{ bytes: replayFile([{ url: tape.url, tape: 1, runs }]) }]);
   assert.deepEqual([again.same, again.real, again.notKept], [true, 0, 3]);
 });
+
+// #506: a page with a worker that asks in an endless loop. Each byte had a Buffer of its own.
+test('a million answers are packed in little memory and read back as they were', () => {
+  const kinds = [
+    (n) => ({ kind: ANSWER.number, number: n / 7 }),
+    (n) => ({ kind: ANSWER.number, number: n % 2 ? -n : n * 2 ** 21 }),
+    (n) => ({ kind: ANSWER.latin1, text: Buffer.from(`t${n % 300}`) }),
+    () => ({ kind: ANSWER.true }),
+  ];
+  const run = (n) => ({ api: `a${n % 3}`, first: n, count: 1 + (n % 200), real: n % 5 === 0, ...kinds[n % 4](n) });
+  const packed = new AnswerWriter();
+  const before = process.memoryUsage();
+  for (let n = 0; n < 1e6; n++) packed.add(run(n));
+  const { heapUsed, external } = process.memoryUsage();
+  assert.ok(heapUsed + external - before.heapUsed - before.external < 150e6, `${heapUsed + external}`);
+  const back = new AnswerReader().read(packed.bytes());
+  assert.equal(back.length, 1e6);
+  for (let n = 0; n < 1e6; n += 997) assert.deepEqual({ ...back[n] }, run(n));
+});
