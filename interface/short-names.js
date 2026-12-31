@@ -3,11 +3,14 @@
 // stays whole as long as it fits.
 export const CUT = '…';
 const FEWEST = 4; // Letters of the second part, the two spaces with them, below which it says nothing
+const LEAST_FRONT = 3; // Letters of an interface, below which its property is cut as well
 
-// Of what is left the end gets more: that is where a file or a property is named.
+// Of what is left the end gets more: that is where a file or a property is named. A property stays whole if it can.
 function middle(text, letters) {
   if (text.length <= letters) return text;
-  const front = Math.floor((letters - 1) / 3);
+  const property = /\.\w+$/.exec(text)?.[0].length ?? 0;
+  const half = Math.floor((letters - 1) / 3);
+  const front = letters - 1 - property >= LEAST_FRONT ? Math.min(half, letters - 1 - property) : half;
   return `${text.slice(0, front)}${CUT}${text.slice(text.length - (letters - 1 - front))}`;
 }
 // From the first letter on in which it is not like the other one.

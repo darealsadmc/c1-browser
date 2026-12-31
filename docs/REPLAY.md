@@ -105,7 +105,8 @@ What is compared (`src/sent-fields.js`):
 | What | How |
 |---|---|
 | address, body, order of names, bytes of a request | as sent |
-| messages of WebSockets, WebTransport and data channels | by connection and place: `WebSocket wss://host/path message#3 data` |
+| order of requests (`src/request-moves.js`) | between requests that scripts of one page or one worker asked for. A few that moved are named, `GET https://host/a#1 (order of requests)`. What changes places between the runs with nothing changed is left out |
+| messages of WebSockets, WebTransport and data channels | by connection and place: `WebSocket wss://host/path message#3 data`. The same letters as bytes and not as text are a difference in `(bytes)` |
 | headers that no script can set (`Cookie`, `User-Agent`, `Origin`, `Sec-*` and the rest of Chromium's list) | not compared |
 | headers that a script can set and the browser sets too (`Accept`, `Range`, `Cache-Control` ...) | only where a replay has them. No request of a replay goes to a server, and the browser adds its own on that way, so what a replay has was set in the page |
 | `Referer` | between the two replays: on the way to a server it can be made shorter |
@@ -117,7 +118,8 @@ fields that are in no message.
 It names requests as well whose body one of the runs did not record. Their fields are left out in all runs, and as long as nothing else is different
 the verdict is `undecided`.
 
-Not covered: the answers of servers are the recorded ones, also to a request with other contents. A worker asks `WorkerNavigator`, which is
+Not covered: the order of a message and a request, or of messages of two connections, and of requests that no script or another thread asked
+for. The answers of servers are the recorded ones, also to a request with other contents. A worker asks `WorkerNavigator`, which is
 another API; `change.not_changed` names it.
 
 ## Another script in the place of a recorded one

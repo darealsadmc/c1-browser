@@ -68,10 +68,11 @@ function cutter(room, table, columns) {
   // A pane that scrolls has its bar inside.
   const letters = new Map(widthsOf(columns, room - BESIDE).map((width, k) => [columns[k].key, lettersIn(width)]));
   return (c, row, words) => {
-    if (!c.apart) return words;
+    const whole = c.apart?.(row);
+    if (whole === undefined) return words;
     const key = `${table} ${c.key}`;
     if (!shorts.has(key)) shorts.set(key, new ShortNames());
-    return shorts.get(key).of(c.apart(row), letters.get(c.key));
+    return shorts.get(key).of(whole, letters.get(c.key));
   };
 }
 

@@ -89,6 +89,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {
     compileCommands: '${workspaceFolder}/compile_commands.json',
     cppStandard: 'c++23',
     intelliSenseMode: 'windows-clang-x64',
+    // Otherwise it reads all of Chromium for its list of names, which takes gigabytes.
+    browse: { path: ['${workspaceFolder}/engine', '${workspaceFolder}/launcher'], limitSymbolsToIncludedHeaders: true },
   };
   kept.configurations = [named, ...kept.configurations.filter(({ name }) => name !== named.name)];
   fs.writeFileSync(file, JSON.stringify(kept, null, 2));
