@@ -9,7 +9,7 @@ import { outputsOf, row, ruleOf } from './bytecodes.js';
 import { parsedJson } from './exact-json.js';
 import { OTHER, Ref, Shadow, isCode, isSame, stepsOf } from './shadow.js';
 import { Bytes, kindOfClass, kindOfMethod, widthOf } from './taint-bytes.js';
-import { Lists, placeIn } from './taint-lists.js';
+import { Lists, picked, placeIn } from './taint-lists.js';
 import { begins, filled, spend, untilLimit } from './limit.js';
 import { unwatchedNote } from './step-threads.js';
 import * as known from './taint-names.js';
@@ -175,6 +175,7 @@ export class Taint {
   // With `wanted` only: text -> what it was put together of, see kidsOf(). Object -> key -> the step in which the
   // script wrote it. Object -> the step in which it was made.
   #kids = new WeakMap();
+  #counts = new Map(); // List or bytes -> what chose how many entries they have, and none of the entries
   #wrote = new Map();
   #madeAt = new Map();
   #unsplit = new WeakMap(); // Sources of a text that was put together, nobody knows how -> the length of that text
@@ -304,6 +305,9 @@ export class Taint {
     if (gone.acc.v instanceof Ref) refs.push(gone.acc);
     caller.back.from = union(from, own);
     caller.back.sure = both(sure, certain(own));
+    // What reduce(), every() and the like give is what the last run gave, and a longer list has another last one.
+    const count = v?.what === 'native' && this.#counts.get(caller.call.receiver?.v?.id);
+    if (count && gone.acc.v !== undefined) gone.acc = picked(gone.acc, count);
   }
   // A built-in runs this function for the entries of a list, Map or Set, or for the letters of a text: { of, at, some,
   // before }. `at` is which entry it is, if that is known, `some` stands for one of them, and `before` is what the last
@@ -637,6 +641,7 @@ export class Taint {
   #copied(v, from, isExact) {
     if (!isExact) return false;
     this.#born.add(v.id);
+    this.#counted(v, from);
     const all = from.filter((one) => this.#rest(one));
     if (all.length) {
       const [whole, entry] = [false, true].map((isEntry) => together(all.map((one) => this.#rest(one, isEntry))));
@@ -723,9 +728,9 @@ export class Taint {
     if (!this.#when.has(node)) this.#when.set(node, this.shadow.steps);
     if (node.op !== 'cell' || node.from || this.#seen.has(node)) return;
     this.#seen.add(node);
-    // A function that nobody watched is told when it is called.
-    if (node.v === undefined || isCode(node.v)) return;
     const { v } = object;
+    // A function that nobody watched is told when it is called.
+    if ((node.v === undefined && !this.#counts.has(v?.id)) || isCode(node.v)) return;
     if (typeof v === 'string') return;
     const by = (from) => from && this.#by.set(node, from);
     if (!(v instanceof Ref)) return by(unknown('a property'));
@@ -771,9 +776,11 @@ export class Taint {
       const more = [this.#symbols.get(id), this.#rest(v, true)].filter(Boolean);
       return node.v === undefined || !more.length ? null : made(more);
     }
+    if (node.v === undefined && typeof key.v === 'number' && this.#counts.has(id)) return this.#counts.get(id);
     const view = this.#raw.viewOf(v);
     if (view && typeof key.v === 'number') return this.#byteAt(v, key.v * view.size, view.kind, true, node.v);
-    if (view?.store.lengthFrom && /^(length|byteLength)$/.test(key.v)) return view.store.lengthFrom;
+    const count = /^(length|byteLength)$/.test(key.v) && (view?.store.lengthFrom ?? this.#counts.get(id));
+    if (count) return count;
     const field = this.#lists.at(id, key.v);
     if (field?.op === 'next') {
       this.#entry(node, field);
@@ -877,6 +884,18 @@ export class Taint {
     if (view) this.#raw.choose(view, all);
     else this.#lists.choose(v, all);
   }
+  // How many entries a list has can hang on a reading that chose none of them: where slice() ends, or how many there
+  // were in the lists that this one was copied from. With another one there are more or less of the same entries. What
+  // moves by it, is counted from the end or is not there at all does have it, see #fromEnd.
+  #counted(v, from, end) {
+    const before = from.map((one) => this.#counts.get(one.id)).filter(Boolean);
+    const by = this.#choice(end, ...before);
+    if (by) this.#counts.set(v.id, by);
+  }
+  // What chose how long a list is, if one of these places in it is counted from its end.
+  #fromEnd = (v, ...places) =>
+    places.some((place) => typeof place?.v === 'number' && place.v < 0) ? this.#counts.get(v.id) : undefined;
+  #countOf = (v) => (this.#counts.has(v.id) ? this.sources(this.#counts.get(v.id)) : NONE);
   // One node for everything that was put in the same place, however often that was.
   #more(before, node) {
     const from = union(before ? this.sources(before) : NONE, this.sources(node));
@@ -964,6 +983,7 @@ export class Taint {
     if (!isWhole(start) || !isWhole(count) || this.#fields.get(first.v.id)?.size) return false;
     const of = this.#follow(first.v);
     this.#raw.share(v, of, { kind, start: start?.v, length: count?.v, by: this.#choice(start, of.by) });
+    this.#counted(v, [], count);
     return true;
   }
   // The window onto a buffer that is met for the first time. What touched it before touched its bytes.
@@ -982,6 +1002,7 @@ export class Taint {
       return;
     }
     if (!this.#raw.viewOf(buffer)) this.#raw.buffer(buffer, view);
+    this.#counted(buffer, [v]);
     this.#born.add(buffer.id);
   }
   // A typed array with the entries of a list, each as its kind writes it.
@@ -1044,8 +1065,9 @@ export class Taint {
     const view = this.#raw.viewOf(v);
     if (view) view.store.isShared = true;
     if (!view || !this.#changesBytes(view, { name, v, given, out: isNew ? out : null })) return false;
-    if (known.isView(name) || known.PLACES[name]) this.#chose(v, ...placesIn(name, given));
-    if (name === 'slice') this.#chose(out, ...given, view.by);
+    const places = placesIn(name, given);
+    if (known.isView(name) || known.PLACES[name]) this.#chose(v, ...places, this.#fromEnd(v, ...places));
+    if (name === 'slice') this.#chose(out, given[0], view.by, this.#fromEnd(v, given[0]));
     return true;
   }
   #changesBytes(view, { name, v, given, out }) {
@@ -1053,6 +1075,7 @@ export class Taint {
     const [first, second, third] = given;
     const start = placeIn(length, first?.v ?? 0) ?? (first?.v >= 0 || !first ? (first?.v ?? 0) : null);
     const end = placeIn(length, second?.v ?? length);
+    if (out && /^(slice|subarray)$/.test(name)) this.#counted(out, [v], second);
     if (known.isView(name)) {
       const written = kindOfMethod(name);
       if (!name.startsWith('set') || !Number.isInteger(first?.v ?? 0)) return false;
@@ -1067,7 +1090,7 @@ export class Taint {
           kind,
           start: start * size,
           length: end === null ? undefined : Math.max(end - start, 0),
-          by: this.#choice(first, view.by),
+          by: this.#choice(first, view.by, this.#fromEnd(v, first)),
         });
         this.#born.add(out.id);
         return true;
@@ -1208,7 +1231,10 @@ export class Taint {
     if (this.#promises.resolves(target.fn, target.given)) return;
     const { sure = NOTHING, all = [] } = frame.back ?? {};
     const back = [...this.#takeBack(frame), ...this.#callbacks(target)];
-    if (back.length) this.#back.set(node, back);
+    // A function that is called for each entry is called more often for a longer list.
+    const count = target.self?.v instanceof Ref && !isList(node.v) && this.#counts.get(target.self.v.id);
+    const isEach = count && target.given.some(({ v }) => isCode(v));
+    if (back.length || isEach) this.#back.set(node, isEach ? [...back, count] : back);
     if (all.length) this.#answers.set(node, all);
     if (this.#promises.called(target, node.v, (v) => this.#fieldsOf(v))) {
       if (node.v instanceof Ref) this.#born.add(node.v.id);
@@ -1233,6 +1259,8 @@ export class Taint {
       target.given.forEach((arg, n) => this.#hand(this.#title(target), arg, n));
     }
     if (target.name === 'create' && target.given[0]?.v instanceof Ref) this.#parents.add(target.given[0].v.id);
+    if (passes && isList(node.v) && !/^(slice|subarray|splice)$/.test(target.name))
+      this.#counted(node.v, [target.self?.v, target.given[0]?.v].filter(isList));
     if (passes && (back.length ? this.#collects(node, target, all) : this.#follows(node, target))) return;
     if (node.v instanceof Ref && !isCode(node.v)) {
       const isNew = !this.#known(node.v);
@@ -1317,7 +1345,11 @@ export class Taint {
     const wanted = given[0]?.v ?? 0;
     const at = { at: wanted >= 0 ? wanted : placeIn(length, wanted), pop: placeIn(length, -1), shift: 0 }[name];
     if (at === null) return;
-    this.#got.set(node, { from: this.#took(node, v, at), key: name === 'at' ? given[0] : undefined });
+    const place = { at: given[0] ?? CONSTANT, pop: { v: -1 }, shift: CONSTANT }[name];
+    this.#got.set(node, {
+      from: this.#took(node, v, at),
+      key: this.#choice(place.op && place, this.#fromEnd(v, place)),
+    });
   }
   #found(node, { self }, all) {
     if (!isList(self?.v) || !all.length) return;
@@ -1366,9 +1398,13 @@ export class Taint {
     if (name === 'assign') return given[0]?.v instanceof Ref && this.#copyFields(given[0].v, given.slice(1));
     if (out && !this.#known(out) && this.#copies(out, name, self, given)) return true;
     if (!known.CHANGES.has(name) || !this.#lists.change(name, v, given, node.v)) return false;
+    if (name === 'reverse') this.#chose(v, this.#counts.get(v.id));
     if (name !== 'splice') return true;
-    this.#chose(v, ...placesIn(name, given));
-    return this.#copied(out, [v], true);
+    this.#copied(out, [v], true); // Before the list tells of where it was cut
+    this.#chose(out, given[0], this.#fromEnd(v, given[0]));
+    this.#counted(out, [], given[1]);
+    this.#chose(v, ...placesIn(name, given), this.#fromEnd(v, given[0]));
+    return true;
   }
   // Object.create(object) and the like. True when there is nothing else to do.
   #followsObject(node, { name, self, given }) {
@@ -1433,13 +1469,18 @@ export class Taint {
     if (name === 'of') return this.#copied(out, [], this.#lists.copy(out, given.map((node) => ({ node })))); // prettier-ignore
     if (name === 'slice' && v?.what === 'Array') {
       if (!this.#copyList(out, self, given)) return false;
-      this.#chose(out, ...given);
+      this.#chose(out, given[0], this.#fromEnd(v, given[0]));
+      this.#counted(out, [v], given[1]);
       return true;
     }
     if (name === 'concat' && v?.what === 'Array') {
       const parts = [self, ...given].map((node) => (node.v?.what === 'Array' ? { list: node.v } : { node }));
       const lists = parts.flatMap(({ list }) => list ?? []);
-      return this.#copied(out, lists, this.#lists.copy(out, parts));
+      if (!this.#copied(out, lists, this.#lists.copy(out, parts))) return false;
+      // What stands behind a list has another place when that one is longer.
+      const before = parts.slice(0, -1).map(({ list }) => list && this.#counts.get(list.id));
+      this.#chose(out, ...before);
+      return true;
     }
     const pattern = this.#patterns.get(given[0]?.v?.id);
     if (typeof v === 'string' && pattern && given.length === 1) return this.#foundIn(out, name, self, pattern);
@@ -1544,6 +1585,8 @@ export class Taint {
       if (!(v instanceof Ref) || v.what === 'text') return put(path, value);
       if (isCode(v) || seen.has(v.id)) return undefined;
       seen.add(v.id);
+      const count = this.#counts.get(v.id);
+      if (count) put([...path, 'length'], { ...picked(count, count), v: this.#lengthOf(v) });
       if (this.#raw.viewOf(v))
         return put(path, this.#textOf(v) ?? made([...this.#fieldsOf(v).values(), this.#rest(v)]));
       const fields = this.#fields.get(v.id);
@@ -1748,7 +1791,7 @@ export class Taint {
           if (!closed) out.push(source(`${v.about}.*`));
           continue;
         }
-        out.push(this.#rest(v), ...this.#namesIn(v), this.#symbols.get(v.id));
+        out.push(this.#rest(v), ...this.#namesIn(v), this.#symbols.get(v.id), this.#counts.get(v.id));
       }
       for (const field of [...this.#fieldsOf(v).values(), ...(this.#lists.mapOf(v)?.values() ?? [])]) {
         out.push(field);
@@ -1995,12 +2038,16 @@ export class Taint {
         const between = given[0]?.v === undefined ? ',' : given[0].v;
         if (typeof between !== 'string') return null;
         const length = this.#lengthOf(self.v) ?? fields.size;
+        const count = this.#countOf(self.v);
         // Constants of a literal have no node. They are what stands between the separators.
         const texts = between ? node.v.split(between) : [];
         const isPlainText = texts.length === length && !this.#rest(self.v);
         const parts = [];
         for (let n = 0; n < length; n++) {
-          if (n) parts.push({ text: between, from: given[0] ? this.#text(given[0], depth).from : filled(1, NONE) });
+          if (n)
+            parts.push(
+              along({ text: between, from: given[0] ? this.#text(given[0], depth).from : filled(1, NONE) }, count),
+            );
           if (fields.has(n)) parts.push(text(fields.get(n)));
           else if (isPlainText) parts.push({ text: texts[n], from: filled(texts[n].length, NONE) });
           else return null;
@@ -2105,7 +2152,8 @@ export class Taint {
       const step = wrote?.get(key) ?? wrote?.get(Number(key)) ?? this.#madeAt.get(ref?.id) ?? put;
       return [say(n ? ',' : ''), ...colon, this.#json(from, value, depth + 1, step)];
     });
-    const whole = join([say(list ? '[' : '{'), ...parts, say(list ? ']' : '}')]);
+    const count = list && ref ? this.#countOf(ref) : NONE;
+    const whole = join([say(list ? '[' : '{', count), ...parts, say(list ? ']' : '}', count)]);
     // Where something stands in a list can tell something too.
     if (!list || !names.size) return whole;
     const places = [...names.values()].map((node) => this.sources(node)).reduce(union, NONE);
@@ -2118,6 +2166,8 @@ const fixed = (from) => ({ op: 'fixed', args: [], v: OTHER, from });
 // What a function was given with `...`, if its caller did that. A getter runs without a call.
 const spreadBy = (call) =>
   call?.isSpread && (call.name === 'call' || !isNative(call.callee?.v)) ? call.args.at(-1) : undefined;
+// A text whose letters have these sources as well.
+const along = (text, more) => (text && more.size ? { ...text, from: text.from.map((set) => union(set, more)) } : text);
 const isObject = (v) => v instanceof Ref && v.what !== 'text';
 // What came from somewhere that the walk did not see. A text too long for the trace looks like a constant there.
 const isGiven = ({ op, v }) => op === 'given' || (op === 'const' && v instanceof Ref && v.what === 'text');

@@ -92,6 +92,16 @@ const OUTS = [
   (g) => `${g('b')}.join()`,
 ];
 
+const ENDS = [
+  '.length',
+  '[0]',
+  '.at(-1)',
+  '.slice(-1)[0]',
+  '.reverse()[0]',
+  '.slice().length',
+  '.map((x) => x + 1).length',
+  '.reduce((a, b) => (a * 31 + b) | 0, 7)',
+];
 const MAKES = {
   n: [
     (g, p) => `(${g('n')} ${p.one(['+', '-', '^', '&', '|'])} ${g('n')})`,
@@ -105,6 +115,8 @@ const MAKES = {
     (g) => `(${g('l')}[(${g('n')} >>> 0) % 3] | 0)`,
     (g, p) => `(${g('l')}.at(${p.one([0, 1, -1, -2])}) | 0)`,
     (g) => `${g('l')}.length`,
+    // A reading says where the list ends. What only asks whether an entry is there is a decision, and is not here.
+    (g, p) => `(${g(p.one(['l', 'b']))}.slice(0, 1 + (${g('n')} & 1))${p.one(ENDS)} | 0)`,
     (g) => `${g('l')}.reduce((a, b) => (a * 31 + b) | 0, 7)`,
     (g) => `(${g('l')}.indexOf(${g('n')}))`,
     (g) => `(${g('o')}.p | 0)`,
