@@ -289,6 +289,7 @@ void WriteOutForAgent(base::OnceCallback<void(std::string)> done) {
 }
 
 void RegisterInterface(Surroundings surroundings) {
+  Settings::Get();  // Reads its file, which this thread must not do any more once the browser runs.
   Around() = std::move(surroundings);
   Rules::Get().Load();
   Agents::Get().Load();

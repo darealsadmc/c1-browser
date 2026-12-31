@@ -47,6 +47,7 @@ const CHROMIUM = [
     'third_party/blink/renderer/modules/cookie_store/cookie_store.cc',
     'third_party/blink/renderer/modules/crypto/subtle_crypto.cc',
     'third_party/blink/renderer/bindings/core/v8/v8_initializer.cc',
+    'third_party/blink/renderer/bindings/core/v8/local_window_proxy.cc',
     ...[
       'v8_script_runner.cc',
       'js_based_event_listener.cc',
@@ -107,6 +108,7 @@ const CHROMIUM = [
       'dom/container_node.cc',
       'dom/document.cc',
       'dom/node.cc',
+      'timing/performance.cc',
     ].map((n) => `third_party/blink/renderer/core/${n}`),
     'third_party/blink/renderer/modules/eventsource/event_source.h',
     'third_party/blink/renderer/modules/eventsource/event_source.cc',

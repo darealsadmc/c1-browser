@@ -1492,6 +1492,38 @@ index fb937b65e4..4f6f4abf51 100644
    ScriptState::Scope listener_script_state_scope(script_state_of_listener);
  
    // Step 6: Let |global| be listener callback’s associated Realm’s global
+diff --git a/third_party/blink/renderer/bindings/core/v8/local_window_proxy.cc b/third_party/blink/renderer/bindings/core/v8/local_window_proxy.cc
+index b5a48e7bf7..d78076dd2d 100644
+--- a/third_party/blink/renderer/bindings/core/v8/local_window_proxy.cc
++++ b/third_party/blink/renderer/bindings/core/v8/local_window_proxy.cc
+@@ -37,6 +37,8 @@
+ #include "base/memory/scoped_refptr.h"
+ #include "base/metrics/histogram_functions.h"
+ #include "base/metrics/single_sample_metrics.h"
++#include "brave/third_party/blink/renderer/core/c1/recorder.h"
++#include "base/strings/strcat.h"
+ #include "third_party/blink/renderer/bindings/core/v8/isolated_world_csp.h"
+ #include "third_party/blink/renderer/bindings/core/v8/script_state_impl.h"
+ #include "third_party/blink/renderer/bindings/core/v8/to_v8_traits.h"
+@@ -637,6 +639,18 @@ void Getter(v8::Local<v8::Name> property,
+           .ToLocal(&prototypeChainValue);
+ 
+   if (hasNamedProperty) {
++    if (C1Recording()) {
++      const ScriptWrappable* found = ToAnyScriptWrappable(
++          isolate, namedPropertyValue.As<v8::Object>());
++      const std::string kind =
++          base::StrCat({"object ", found->GetHumanReadableName()});
++      C1ByName(html_document->GetExecutionContext(),
++               {.api = "HTMLDocument",
++                .name = "namedItem",
++                .key = name.GetString(),
++                .kind = kind.c_str(),
++                .is_asked = true});
++    }
+     bindings::V8SetReturnValue(info, namedPropertyValue);
+     UseCounter::Count(
+         html_document,
 diff --git a/third_party/blink/renderer/bindings/core/v8/script_promise_resolver.cc b/third_party/blink/renderer/bindings/core/v8/script_promise_resolver.cc
 index c0890e2417..0bb8478a05 100644
 --- a/third_party/blink/renderer/bindings/core/v8/script_promise_resolver.cc
@@ -3169,6 +3201,30 @@ index 5acfcacfb8..b50b5efd34 100644
 +    C1Animated(GetDocument().GetExecutionContext());
      WillScheduleFirstTimedElement();
    }
+ 
+diff --git a/third_party/blink/renderer/core/timing/performance.cc b/third_party/blink/renderer/core/timing/performance.cc
+index 466ed2a21c..35dd319c62 100644
+--- a/third_party/blink/renderer/core/timing/performance.cc
++++ b/third_party/blink/renderer/core/timing/performance.cc
+@@ -35,6 +35,7 @@
+ #include <optional>
+ 
+ #include "base/check_op.h"
++#include "brave/third_party/blink/renderer/core/c1/recorder.h"
+ #include "base/metrics/histogram_functions.h"
+ #include "base/metrics/histogram_macros.h"
+ #include "base/not_fatal_until.h"
+@@ -1409,7 +1410,10 @@ ScriptObject Performance::toJSONForBinding(ScriptState* script_state) const {
+ }
+ 
+ void Performance::BuildJSONValue(V8ObjectBuilder& builder) const {
+-  builder.AddNumber("timeOrigin", timeOrigin());
++  // The objects beside it answer for themselves.
++  builder.AddNumber("timeOrigin",
++                    C1Answered(GetExecutionContext(),
++                               "Performance.toJSON timeOrigin", timeOrigin()));
+   // |memory| is not part of the spec, omitted.
+ }
  
 diff --git a/third_party/blink/renderer/core/workers/dedicated_worker.cc b/third_party/blink/renderer/core/workers/dedicated_worker.cc
 index 93b6fbf7a8..107aad3eee 100644

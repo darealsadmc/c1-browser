@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <utility>
 
+#include "brave/v8/include/v8-c1.h"
 #include "third_party/blink/renderer/core/css/invalidation/rule_invalidation_data.h"
 #include "third_party/blink/renderer/core/css/style_engine.h"
 #include "third_party/blink/renderer/core/dom/container_node.h"
@@ -154,9 +155,13 @@ void C1StyleChanged(Node& node) {
   if (!C1Recording() || !IsMainThread() || !node.InActiveDocument()) return;
   Document& document = node.GetDocument();
   if (C1StyleUpdate::Runs(document)) return;
+  // `body.dataset.a = 1` calls no function, so nobody says that it is over. It is a line of its own.
+  const bool by_name = v8::c1::IsAskedByName(document.GetAgent().isolate());
+  if (by_name) g_call++;
   auto result = TheBook().insert(&document, nullptr);
   if (result.is_new_entry) result.stored_value->value = MakeGarbageCollected<Changes>();
   result.stored_value->value->Add(node, g_call);
+  if (by_name) g_call++;
 }
 
 void C1StyleRules(const Document& document, const RuleInvalidationData& rules) {
