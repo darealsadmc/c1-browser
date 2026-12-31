@@ -2,6 +2,8 @@
 //! this part has. C1 does not use it yet.
 
 pub mod bytes;
+pub mod lists;
+pub mod ordered;
 pub mod sets;
 pub mod sources;
 pub mod store;

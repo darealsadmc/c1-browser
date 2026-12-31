@@ -2,6 +2,7 @@
 //! the other to one part of core/src/taint.
 
 mod bytes;
+mod lists;
 mod sources;
 
 use crate::{read_to, Told, DEEPEST};
@@ -13,6 +14,7 @@ pub fn told_all(_: &mut Formulas, line: &str) -> Told<()> {
     let done = line.get("do").and_then(Json::list).ok_or("`do` is a list")?;
     let told = match line.get("part").and_then(Json::text) {
         Some("bytes") => bytes::told(done)?,
+        Some("lists") => lists::told(done)?,
         _ => sources::told(&line, done)?,
     };
     println!("{told}");

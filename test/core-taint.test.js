@@ -9,6 +9,7 @@ import { test } from 'node:test';
 import { randomFrom } from '../bench/blind/random.js';
 import { OTHER, Ref } from '../src/shadow.js';
 import { Bytes, kindOfClass, kindOfMethod } from '../src/taint-bytes.js';
+import { Lists, placeOf } from '../src/taint-lists.js';
 import { Taint } from '../src/taint.js';
 import { programOf as built, skip } from './core.js';
 
@@ -363,4 +364,200 @@ test('bytes that are written, copied and read in random ways are of the same nod
   const says = compare([...random, { about: 'large', line: { part: 'bytes', do: large } }], bytesFromJavaScript, same);
   const told = says.flat(2).map((one) => str(one));
   assert.ok(told.filter((one) => /\[\d+,\d+\]/.test(one)).length > COUNT, 'some were chosen');
+});
+
+// ---- Which entry of a list or Map holds what
+/** src/taint-lists.js as c1-compare drives the lists of the core */
+function listsFromJavaScript({ do: all }) {
+  const fields = new Map();
+  const lists = new Lists(fields);
+  const [objects, nodes, picked] = [new Map(), new Map(), []];
+  const valueOf = (v) => {
+    if (v === null) return undefined;
+    if (Array.isArray(v)) return new Ref(v[0], 'object', '');
+    return typeof v === 'object' ? OTHER : v;
+  };
+  const shown = (one) => {
+    if (!one) return null;
+    if (one.op !== 'picked') return one.id;
+    if (!picked.includes(one)) picked.push(one);
+    return [picked.indexOf(one), ...one.args.map(shown)];
+  };
+  const of = (list) => list.map((id) => nodes.get(id));
+  const run = {
+    object: (id, isList, first) =>
+      void objects.set(id, new Ref(id, isList ? 'Array' : 'object', isList ? String(first ?? '') || 'x' : '')),
+    node: (id, v) => void nodes.set(id, { id, op: 'const', args: [], v: valueOf(v) }),
+    iterate: (id, node) => void lists.iterate(id, nodes.get(node)),
+    next: (id) => {
+      const next = lists.next(id);
+      return next && [shown(next.of), next.at];
+    },
+    write: (v, key, node) => {
+      if (!fields.has(v.id)) fields.set(v.id, new Map());
+      fields.get(v.id).set(placeOf(key), nodes.get(node));
+      lists.wrote(v, placeOf(key), nodes.get(node));
+    },
+    choose: (v, by) => void lists.choose(v, nodes.get(by)),
+    anywhere: (v, by) => void lists.choose(v, nodes.get(by), { isAny: true }),
+    named: (v, name, by) => void lists.choose(v, nodes.get(by), { name: placeOf(name) }),
+    change: (v, name, given, count, gone) => lists.change(name, v, of(given), count ?? objects.get(gone)),
+    slice: (into, v, given) => lists.slice(into, objects.get(v), of(given)),
+    copy: (into, parts) => {
+      const one = (part) => (Array.isArray(part) ? { list: objects.get(part[0]) } : { node: nodes.get(part) });
+      return lists.copy(into, parts.map(one));
+    },
+    mix: (v) => void lists.mix(v),
+    length: (v, length) => void lists.setLength(v, length ?? NaN),
+    count: (v) => lists.lengthOf(v) ?? null,
+    at: (v, key) => shown(lists.at(v.id, placeOf(key))),
+    all: (v) => [...(lists.all(v.id) ?? [])].map(([key, node]) => [String(key), shown(node)]),
+    map: (v) => void lists.addMap(v.id),
+    set: (v, key, node) => void lists.mapOf(v).set(Lists.keyOf(nodes.get(key)), nodes.get(node)),
+    get: (v, key) => shown(lists.mapOf(v).get(Lists.keyOf(nodes.get(key)))),
+    entries: (v) => [...lists.mapOf(v).values()].map((node) => [0, shown(node)]),
+  };
+  const out = [];
+  for (const [what, id, ...given] of all) {
+    const answer = run[what](/^(object|node|iterate|next)$/.test(what) ? id : objects.get(id), ...given);
+    if (answer !== undefined) out.push(answer);
+  }
+  return out;
+}
+
+/** Lists that are written and changed as V8 would do it: a real one beside each says how long it is. */
+function randomLists(seed) {
+  const { below, pick } = randomFrom(seed);
+  const all = [];
+  const real = new Map(); // The lists as they would be
+  const [nodes, others, maps, iterators] = [[], [], [], []];
+  let id = 0;
+  const node = (v) => {
+    all.push(['node', ++id, v]);
+    nodes.push(id);
+    return id;
+  };
+  const values = [5, 0, -3, 2.5, null, true, {}, [77], [78], '', 'a', '3', '😀b', 'x\ud800'];
+  const some = () => (nodes.length && below(4) ? pick(nodes) : node(pick(values)));
+  const list = (length) => {
+    const isKnown = length !== undefined || below(8) > 0;
+    const count = length ?? below(9);
+    all.push(['object', ++id, true, isKnown ? count : null]);
+    real.set(id, isKnown ? Array(count).fill(0) : null);
+    return id;
+  };
+  const one = () => pick([...real.keys()]);
+  const known = () => {
+    const ids = [...real].filter(([, entries]) => entries).map(([n]) => n);
+    return ids.length ? pick(ids) : list(3);
+  };
+  const names = ['a', 'b', 'length2', '-1', -1, '01', 'x.1', 1.5, '3', '0', '4294967295', 5e9];
+  const place = (v) => node(pick([0, 1, 2, below(12), -1 - below(4), null, 1.5, real.get(v)?.length ?? 0]));
+  const given = (most) => Array.from({ length: below(most) }, some);
+  // What V8 does with the real one says what it gives.
+  const change = (v, name, nodesGiven, numbers = []) => {
+    const entries = real.get(v);
+    if (!entries) return void all.push(['change', v, name, nodesGiven, null, null]);
+    const gave = entries[name](...(name === 'splice' ? numbers : nodesGiven));
+    if (name !== 'splice') return void all.push(['change', v, name, nodesGiven, typeof gave === 'number' && /^(push|unshift)$/.test(name) ? gave : null, null]); // prettier-ignore
+    all.push(['change', v, name, nodesGiven, null, list(gave.length)]);
+  };
+  const make = {
+    list: () => void list(),
+    object: () => {
+      all.push(['object', ++id, false, null]);
+      others.push(id);
+    },
+    write: () => {
+      const v = below(6) ? one() : pick([...others, one()]);
+      const entries = real.get(v);
+      const key = below(5) ? below((entries?.length ?? 5) + 2) : pick(names);
+      all.push(['write', v, key, some()]);
+      if (entries && typeof placeOf(key) === 'number') entries[key] = 0;
+    },
+    cut: () => {
+      const v = known();
+      const length = below(real.get(v).length + 3);
+      all.push(['write', v, 'length', node(length)]);
+      real.get(v).length = length;
+    },
+    choose: () => all.push([pick(['choose', 'anywhere']), pick([...others, one(), one()]), some()]),
+    named: () => all.push(['named', pick([...others, one()]), below(2) ? below(6) : pick(names), some()]),
+    push: () => change(one(), 'push', given(4)),
+    pop: () => change(one(), 'pop', []),
+    shift: () => change(one(), 'shift', []),
+    unshift: () => change(one(), 'unshift', given(4)),
+    reverse: () => change(one(), 'reverse', []),
+    splice: () => {
+      const v = one();
+      const [start, count] = [below(12) - 3, below(5)];
+      const more = given(3);
+      change(v, 'splice', [node(start), node(count), ...more], [start, count, ...more]);
+    },
+    unknown: () =>
+      below(3) || all.push(['change', pick([...others, one()]), pick(['sort', 'push', 'fill']), [], null, null]),
+    slice: () => {
+      const v = one();
+      const into = list(0);
+      all.push(['slice', into, v, Array.from({ length: below(3) }, () => place(v))]);
+      real.set(into, null);
+      all.push(['length', into, null]);
+    },
+    copy: () => {
+      const parts = Array.from({ length: below(4) }, () => (below(2) ? some() : [one()]));
+      const into = list(0);
+      all.push(['copy', into, parts]);
+      real.set(into, null);
+      all.push(['length', into, null]);
+    },
+    mix: () => below(3) || all.push(['mix', one()]),
+    lose: () => {
+      if (below(3)) return;
+      const v = one();
+      all.push(['length', v, null]);
+      real.set(v, null);
+    },
+    iterate: () => {
+      all.push(['iterate', ++id, some()]);
+      iterators.push(id);
+    },
+    next: () => {
+      const it = pick([...iterators, 1e6]);
+      for (let n = 0; n < 4; n++) all.push(['next', it]);
+    },
+    map: () => {
+      all.push(['object', ++id, false, null], ['map', id]);
+      maps.push(id);
+    },
+    set: () => maps.length && all.push(['set', pick(maps), some(), some()]),
+    get: () => maps.length && all.push(['get', pick(maps), some()]),
+    entries: () => maps.length && all.push(['entries', pick(maps)]),
+    at: () => all.push(['at', pick([...others, one()]), below(2) ? below(6) : pick([...names, 'length']), some()]),
+    all: () => all.push(['all', pick([...others, one()])]),
+    count: () => all.push(['count', pick([...others, one()])]),
+  };
+  list();
+  const often = ['write', 'write', 'write', 'choose', 'named', 'splice', 'push', 'all', 'all'];
+  for (let n = 10 + below(60); n > 0; n--) make[pick([...Object.keys(make), ...often])]();
+  for (const v of [...real.keys(), ...others]) all.push(['all', v], ['count', v], ['all', v]);
+  return { part: 'lists', do: all };
+}
+
+test('entries of lists and Maps that are moved in random ways are of the same nodes in Rust', { skip }, () => {
+  const random = Array.from({ length: COUNT }, (_, n) => ({ about: `lists ${SEED + n}`, line: randomLists(SEED + n) }));
+  // More than MOST_MOVED entries are not moved.
+  const long = (count) => [
+    ['object', 1, true, 0],
+    ['node', 2, 5],
+    ...Array.from({ length: count }, (_, key) => ['write', 1, key, 2]),
+    ['change', 1, 'shift', [], null, null],
+    ['count', 1],
+    ['at', 1, count - 1],
+  ];
+  const large = [1000, 1001].map((count) => ({ about: `${count}`, line: { part: 'lists', do: long(count) } }));
+  const says = compare([...random, ...large], listsFromJavaScript, (one) => one);
+  assert.deepEqual(
+    says.slice(-2).map(([is]) => is),
+    [true, false],
+  );
 });

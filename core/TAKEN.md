@@ -19,6 +19,7 @@ one of these files changes, the Rust file beside it has to follow, and this tabl
 | `walk/ways.rs` | `src/other-ways.js`, without `neverRan`, which reads the text of the scripts | the commit that adds this line |
 | `taint/sets.rs`, `sources.rs`, `store.rs` | the sets of sources of `src/taint.js`: `sources`, `#join`, `#close`, `#stop` | the commit that adds this line |
 | `taint/bytes.rs` | `src/taint-bytes.js` | the commit that adds this line |
+| `taint/lists.rs`, `ordered.rs` | `src/taint-lists.js` | the commit that adds this line |
 
 `src/bytecodes.js`, `src/literal-contents.js` and `src/standard.js` are not written again: `src/core.js` puts what they
 say into the tables that the core reads.
@@ -166,8 +167,15 @@ changes an answer, so whoever asks gives it: `Graph::most`.
 are written, copied, cleared and read in all kinds and both orders of bytes, also where they do not fit. 46 faults were
 planted in `src/taint-bytes.js` and all noticed. Of 4 in Rust 2 were noticed; the others only take room or time.
 `MOST_WRITTEN` (1,048,576 bytes that one call writes, or that are read as one text) changes an answer: more are not
-followed byte by byte. Lengths are whole numbers here, so whoever makes a window rounds them as V8 does. Which nodes the bytes still name (`Bytes::nodes`) is not compared before
-the eyes use it.
+followed byte by byte. Lengths are whole numbers here, so whoever makes a window rounds them as V8 does. Which
+nodes the bytes still name (`Bytes::nodes`) is not compared before the eyes use it.
+
+`taint/lists.rs` says which entry of a list or Map holds what. The same test writes, moves and cuts random lists, with a
+real list beside each that says what V8 would give, and also names places that could have been written. 40 faults were
+planted in `src/taint-lists.js` and 36 noticed. The four others change no answer: a list that is cut to the length it has
+loses nothing, one line only takes the shorter way, what `splice()` gives was met just then, and no two entries are moved
+to one place. `MOST_MOVED` (1,000 entries of a list that a call moves) changes an answer: with more of them nobody knows
+which entry is which. `Lists::nodes` waits for the eyes as well.
 
 ## Not taken yet
 
