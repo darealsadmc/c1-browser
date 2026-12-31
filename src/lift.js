@@ -92,7 +92,7 @@ const follow = (node, path) =>
 // A program can lie in pieces, such as `page(p >> 6)[p & 63]`: then the address is `p`, not the place in the piece.
 // Gives { program, address }, the number of the object and the node of the address. All pieces from one place, a
 // function or a list of lists, are one program.
-function unitOf({ args: [object, key] }, pieces) {
+export function unitOf({ args: [object, key] }, pieces) {
   const id = object.v instanceof Ref ? object.v.id : object.v;
   const whole = { program: id, address: key };
   const isRest = (key.op === '&' || key.op === '%') && key.args[1].op === 'const' && isNumber(key.args[0].v);
@@ -126,12 +126,17 @@ const isEnd = (node, id) =>
   node.op === 'const' || isLengthOf(node, id) || (/^[+-]$/.test(node.op) && node.args.every((a) => isEnd(a, id)));
 const PIECES = 1e9; // Numbers of programs in pieces, behind those of all objects
 const isFrom = (node, address) => comesFrom(node, address) || comesFrom(node, base(address));
-const comesFrom = (node, what) => node === what || isSamePlace(node, what) || node.args.some((a) => comesFrom(a, what));
+// Each part is asked once: a position can be made of several of the one before, and that of several again.
+const comesFrom = (node, what, seen = new Set()) => {
+  if (seen.has(node)) return false;
+  seen.add(node);
+  return node === what || isSamePlace(node, what) || node.args.some((a) => comesFrom(a, what, seen));
+};
 const isSamePlace = (a, b) => (a.op === 'cell' && a.cell !== null && a.cell === b.cell) || (a.op === 'reg' && a.code === b.code && a.name === b.name); // prettier-ignore
 const isLengthOf = ({ op, args }, id) =>
   op === 'cell' && args[1].v === 'length' && (args[0].v === id || (isNumber(id) && args[0].v?.id === id));
 // The name of a variable of the interpreter, or null for anything else.
-const placeName = (node, names) => {
+export const placeName = (node, names) => {
   if (node.op === 'reg') return registerName(node.code, node.name);
   if (node.op === 'cell' && isScope(node.args[0].v)) return `${names.of(node.args[0].v)}.${node.args[1].v}`;
   // Interpreters that keep everything in one list have their program counter there too.
@@ -493,7 +498,7 @@ const IDLE = 1000; // Rounds without a choice, after which the second look forge
 // A loop can run a few instructions a call and go on at the next call: `while (!done) some(3)`. All calls are one run
 // then, and the loop around them belongs to the interpreter. Gives the dispatcher with that loop among its heads, or
 // null if nothing goes on like this. `runs` are those of the first look.
-function withLoopAround(dispatch, runs) {
+export function withLoopAround(dispatch, runs) {
   const around = new Set();
   for (const [caller, those] of Map.groupBy(runs, (run) => run.caller)) {
     if (caller === undefined || those.length < 2) continue;
@@ -514,7 +519,7 @@ function withLoopAround(dispatch, runs) {
 // of the code, the second after the last use of the first, share a name. Needs one pass to see the uses and gives
 // names in the next.
 const NO_RUNS = new Set();
-class Names {
+export class Names {
   #uses = new Map(); // Object -> { site, first, last, runs }
   #names = new Map();
   #given; // Place of the code and a number -> name, for every name ever given. Shared by recordings of the same VM.
@@ -576,7 +581,7 @@ class Names {
 // Which functions carry out instructions. A list of handlers can hold the registers of the program as well, and these
 // hold functions too, such as `text.charCodeAt`. A handler is one that was picked, or that was there before any
 // instruction wrote to its place. In a list that gets nothing but functions, all of them are handlers.
-class Handlers {
+export class Handlers {
   #all = new Set(); // Numbers of the functions
   #picked = new Set(); // Those of them that a selection took
   #written = new Set(); // Places that instructions wrote to
@@ -805,7 +810,7 @@ const countOf = (list) => {
 };
 // Programs that write over their own instructions while they run. What was read there ahead of time is then not what
 // stands there now.
-class Rewritten {
+export class Rewritten {
   #lists = new Map(); // Number of a list -> { from, to, puts }: where instructions began, and what was written
   #of(id) {
     if (!this.#lists.has(id)) this.#lists.set(id, { from: Infinity, to: -Infinity, puts: new Set() });
@@ -830,7 +835,7 @@ class Rewritten {
 const MOST_OPERANDS = 16;
 // The places that get something new with every instruction: they belong to how the interpreter reads its program. A
 // register, a stack or an accumulator does not.
-class EachStep {
+export class EachStep {
   #counts = new Map(); // Place -> { n, last }: in how many steps it was written, and the last one
   #most = 1;
   wrote(place, step) {

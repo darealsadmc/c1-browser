@@ -27,7 +27,7 @@ export const isBundle = (file) => path.extname(String(file)).toLowerCase() === E
 
 /**
  * `files` are the parts of a recording, `programs` from kept-program.js, `build` from build.js, `without`
- * from Session.unasked. Gives { size, parts }.
+ * the { tasks, cookies } of leave-out.js. Gives { size, parts }.
  */
 export function writeBundle(files, to, { url = '', programs = [], build = {}, without } = {}) {
   const whole = files.map((file) => fs.readFileSync(file));

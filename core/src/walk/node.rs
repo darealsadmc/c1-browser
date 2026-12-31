@@ -166,6 +166,8 @@ pub struct Call {
     pub is_passed: bool, // A list that holds what the caller gave
     pub kind: Kind,
     pub length: f64,
+    /// Which literal of the code it is a copy of, as CodeLiterals counts them, or 0
+    pub site: u32,
 }
 
 #[derive(Clone, Copy)]
@@ -288,6 +290,14 @@ impl Nodes {
         };
         self.calls[at as usize] = Some(call);
         self.add(Node { count: MANY, args: [at, NONE], ..Node::new(op, v) })
+    }
+    pub fn call_mut(&mut self, n: N) -> Option<&mut Call> {
+        let node = self.all[n as usize];
+        if node.count == MANY {
+            self.calls[node.args[0] as usize].as_mut()
+        } else {
+            None
+        }
     }
     pub fn call(&self, n: N) -> Option<&Call> {
         let node = self.get(n);
@@ -446,20 +456,25 @@ impl Nodes {
         self.marks.clear();
         self.marks.resize(self.all.len().div_ceil(64), 0);
     }
-    /// It stays, with all that it was made of.
-    pub fn mark(&mut self, n: N) {
-        if n != NONE {
-            self.left.push(n);
-        }
+    /// It stays, with all that it was made of. `hangs_on` hears of each node that stays, once, and adds what somebody
+    /// noted about it: that stays as long as the node does, and not longer.
+    pub fn mark(&mut self, n: N, hangs_on: &mut impl FnMut(N, &mut Vec<N>)) {
+        self.left.push(n);
         while let Some(n) = self.left.pop() {
+            if n == NONE {
+                continue;
+            }
             let (at, bit) = (n as usize / 64, 1u64 << (n % 64));
             if self.marks[at] & bit != 0 {
                 continue;
             }
             self.marks[at] |= bit;
+            hangs_on(n, &mut self.left);
             let node = self.all[n as usize];
-            if node.from != NONE {
-                self.left.push(node.from);
+            self.left.push(node.from);
+            if node.is(SIZED) {
+                let size = self.size(n);
+                self.left.extend([size.exact, size.of]);
             }
             if node.is(SIZED) {
                 let size = self.size(n);
@@ -467,10 +482,8 @@ impl Nodes {
             }
             if node.count == MANY {
                 if let Some(call) = &self.calls[node.args[0] as usize] {
-                    self.left.extend(call.args.iter().filter(|n| **n != NONE));
-                    if call.callee != NONE {
-                        self.left.push(call.callee);
-                    }
+                    self.left.extend(&call.args);
+                    self.left.push(call.callee);
                 }
             } else {
                 self.left.extend(&node.args[..node.count as usize]);

@@ -3,6 +3,7 @@
 import { callGraph, executionTree, stackGroups } from './execution.js';
 import { itemLine } from './follow.js';
 import { by, step } from './overview.js';
+import { GONE } from './opened.js';
 import { choosePages } from './pages-of.js';
 
 const APIS = 12; // Names listed for one stack
@@ -15,7 +16,7 @@ const first = (list, n) => ({ items: list.slice(0, n), ...(list.length > n && { 
 export function scriptAt(opened, number) {
   const script = opened.session.scripts.find((s) => opened.scriptOf(s).script === number);
   if (!script) throw new Error(`No script ${number}; see scripts`);
-  if (script.veiled) throw new Error('The person has hidden this site from agents');
+  if (script.veiled) throw new Error(GONE);
   return script;
 }
 // A place in code with the number of its script, which other verbs take.

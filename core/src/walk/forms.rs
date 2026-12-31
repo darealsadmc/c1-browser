@@ -66,7 +66,7 @@ impl Forms {
         self.parents.values().chain(self.filled.values()).copied().chain(variables).collect()
     }
     /// Of a node that is gone nobody asks any more. What is known of the others stays with them.
-    pub fn forget_unmarked(&mut self, nodes: &mut Nodes) {
+    pub fn forget_unmarked(&mut self, nodes: &mut Nodes, hangs_on: &mut impl FnMut(N, &mut Vec<N>)) {
         loop {
             let of_chains = self.chains.iter().map(|(node, parents)| (*node, parents.to_vec()));
             let of_changes = self.changes.iter().map(|(node, changes)| (*node, changes.nodes().collect()));
@@ -76,7 +76,7 @@ impl Forms {
             let others: Vec<N> = all.flat_map(|(_, others)| others).filter(|n| *n != NONE).collect();
             for n in others {
                 is_more |= !nodes.is_marked(n);
-                nodes.mark(n);
+                nodes.mark(n, hangs_on);
             }
             if !is_more {
                 break;

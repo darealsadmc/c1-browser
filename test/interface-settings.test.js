@@ -127,7 +127,7 @@ test('the last line says how long a session is kept and that its beginning is go
   }
 }); // prettier-ignore
 
-test('the settings hold in the browser after a restart', { skip, todo: 'comes with build 53', timeout: 120000 }, async (t) => {
+test('the settings hold in the browser after a restart', { skip, todo: 'comes with build 54', timeout: 120000 }, async (t) => {
   const home = await serve(t, { '/': ['text/html', '<!doctype html><title>t</title><link rel=icon href="data:,">'] });
   const profile = folderOf(t);
   const first = await start(t, { profile });

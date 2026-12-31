@@ -402,6 +402,7 @@ async function captureIn(
         problems,
         places: whose,
         scripts,
+        sockets,
         unkept,
       } = readRun(record, (r) => {
         messages.add(r);
@@ -414,7 +415,7 @@ async function captureIn(
       store.update('instances', instance, {
         config: J({
           ...config,
-          ...keepTape(store, realms, threads(), { places: whose, scripts, unkept }),
+          ...keepTape(store, realms, threads(), { places: whose, scripts, sockets, unkept }),
           ...stored.keep(store),
           ...(report && { replay: report }),
         }),

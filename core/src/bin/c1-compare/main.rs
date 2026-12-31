@@ -17,12 +17,22 @@
 //!
 //! c1-compare written FILE: the instructions with their operands, also those that never ran, see written.rs.
 //!
+//! c1-compare taint FILE: where values came from, see taint.rs.
+//!
 //! c1-compare algorithms FILE: names the known algorithms in the programs of a file, see algorithms.rs.
+//!
+//! c1-compare before FILE: what variables hold before a run, see before.rs.
+//!
+//! c1-compare cutting FILE: what the lift remembers between two steps, see cutting.rs.
+//!
+//! c1-compare states FILE: what a VM held at every step, see states.rs.
 //!
 //! What JSON cannot hold is an object with one name: `{"u": 0}` is undefined, `{"n": "-0"}` a number, `{"b": "5"}` a
 //! BigInt, `{"o": 3}` an object, `{"x": 0}` a value that the recording did not keep.
 
 mod algorithms;
+mod before;
+mod cutting;
 mod keys;
 mod lifts;
 mod loops;
@@ -31,6 +41,8 @@ mod pops;
 mod said;
 mod searches;
 mod settled;
+mod states;
+mod taint;
 mod written;
 
 use c1_core::flow::carried::{reached, Says};
@@ -671,16 +683,20 @@ fn main() -> ExitCode {
         "frames" => opened,
         "loops" => loops::unrolled,
         "explain" => lifts::explained,
+        "before" => before::told_all,
+        "cutting" => cutting::told,
         "keys" => keys::told,
+        "states" => states::told,
         "instructions" => nodes::told_all,
         "regexp" => searches::searched,
         "algorithms" => algorithms::named,
         "pops" => pops::told_all,
         "said" => said::told_all,
         "settled" => settled::told_all,
+        "taint" => taint::told_all,
         "written" => written::told_all,
         _ => {
-            eprintln!("c1-compare formulas|flow|frames|loops|explain|keys|instructions|regexp|algorithms|pops|said|settled|written FILE");
+            eprintln!("c1-compare before|formulas|flow|frames|loops|explain|keys|instructions|regexp|algorithms|pops|said|settled|states|taint|written FILE");
             return ExitCode::FAILURE;
         }
     };

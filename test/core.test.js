@@ -36,6 +36,17 @@ test('the core compares every kind of value', { skip }, async () => {
   assert.deepEqual(index, fromJavaScript(records));
 });
 
+// A V8 test program before build 53 writes a BigInt as something it does not know. That is read as well.
+test('the core steps over a BigInt, in the code and on the way', { skip }, async () => {
+  const program = `const f = (x) => { let n = -x * 0x1234567890abcdef1234567890abcdefn, k = 0;
+    for (; n < -1n; n >>= 1n) k += 2; return [k, n, x << 70n]; }; f(5n); f(BigInt(77));`;
+  const records = await allValuesOf(program);
+  const { unknown, index } = fromCore(records);
+  assert.equal(unknown, 0);
+  assert.ok(index.compared > 100 && index.odd === 0, `${index.compared} compared, ${index.odd} odd`);
+  assert.deepEqual(index, fromJavaScript(records));
+});
+
 test('the core knows long texts that stand in the script only', { skip }, async () => {
   const [one, other] = ['a', 'b'].map((letter) => 'x'.repeat(1500) + letter);
   const read = (literals) => `var o = { ${literals} }, n = 0; for (var k in o) n += o[k].charCodeAt(1500); n`;

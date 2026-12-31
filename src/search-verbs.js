@@ -113,7 +113,7 @@ export function searchVerbs(store, { str, int, flag, open, held: whole, secret }
     const of = (n, what) => (n ? [`${n} ${what}`] : []);
     const missed = [
       ...of(left, 'recordings that are not read yet, so ask again'),
-      ...of(held.length, 'recordings with a site the person has hidden, so use find'),
+      ...of(held.length, 'recordings with a private window or a site the person has hidden, so use find'),
       ...of(failed.length, 'recordings that could not be read'),
       ...of(Number(isLive), 'recording that is being written, so use find with live'),
     ];

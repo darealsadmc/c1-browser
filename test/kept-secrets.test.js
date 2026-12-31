@@ -49,6 +49,13 @@ const cache =
 const both = (...all) => (site, at) => all.forEach((one) => one(site, at)); // prettier-ignore
 const RESPONSE = made('object Response');
 
+// The contents of a response come later than the call. 4 in the flags: it came out of a cache.
+const reads =
+  (value, { flags = 4, result = 1, name = 'text' } = {}) =>
+  (site, at) => {
+    site.read(at, 'Response', name, '', { kind: 'object Promise', edge: 900, flags });
+    site.add('ApiAnswer', { edge: 900, result, value, valueKind: typeof value === 'string' ? 'string' : 'bytes' });
+  };
 const HIDDEN = {
   'a value that was only written': store('setItem', [text('id'), text(SECRET)]),
   'one inside JSON': store('setItem', [text('state'), text(nested)]),
@@ -62,6 +69,8 @@ const HIDDEN = {
     ...Array.from({ length: 20 }, (_, n) => answered(`/large${n}`, { answer: JSON.stringify('x'.repeat(700000)) })),
     cache('add', text('/me')),
   ),
+  'what an earlier visit left in a cache': reads(nested),
+  'the bytes that an earlier visit left there': reads(Buffer.from(nested), { name: 'arrayBuffer' }),
   'a response that says its address': both(answered('/me'), cache('put', made('object Request'), made('object Response', `${HOST}/me`))), // prettier-ignore
 };
 for (const [name, keeps] of Object.entries(HIDDEN))
@@ -71,6 +80,8 @@ for (const [name, keeps] of Object.entries(HIDDEN))
     });
 
 const SHOWN = {
+  'what a response of the network holds': reads(nested, { flags: 0 }),
+  'why a response of a cache could not be read': reads(nested, { result: 0 }),
   'an answer without a cache': answered('/me'),
   'an answer beside the one in the cache': both(answered('/me'), cache('put', text('/you'), RESPONSE)),
   'a script in the cache': both(answered('/me', { got: 'content-type: text/javascript\n' }), cache('add', text('/me'))),

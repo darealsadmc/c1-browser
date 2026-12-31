@@ -259,6 +259,8 @@ export const BYTECODES = [
   ...waiting,
 ];
 
-const MODULES = 'the V8 test program runs no module (#459)';
-/** Bytecodes that cannot have an example yet, with the reason. */
-export const WITHOUT_EXAMPLE = { LdaModuleVariable: MODULES, StaModuleVariable: MODULES };
+// Only with the V8 test program of build 53, an older one runs no module.
+export const IN_MODULES = [
+  ['StaModuleVariable LdaModuleVariable', '(exported = x * y, exported + x)', ...TWO],
+  ['LdaModuleVariable', inFunction('exported = x; const add = (n) => { exported += n; }; add(y); add(3); return exported;'), ...TWO], // prettier-ignore
+];

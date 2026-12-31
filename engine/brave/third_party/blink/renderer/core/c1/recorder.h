@@ -2,11 +2,13 @@
 #ifndef BRAVE_THIRD_PARTY_BLINK_RENDERER_CORE_C1_RECORDER_H_
 #define BRAVE_THIRD_PARTY_BLINK_RENDERER_CORE_C1_RECORDER_H_
 
+#include <optional>
 #include <string>
 
 #include "base/containers/span.h"
 #include "brave/components/c1/cookie_recorder.h"
 #include "brave/components/c1/record_format.h"
+#include "brave/components/c1/socket_tape.h"
 #include "third_party/blink/renderer/core/core_export.h"
 #include "third_party/blink/renderer/platform/wtf/allocator/allocator.h"
 #include "third_party/blink/renderer/platform/wtf/text/wtf_string.h"
@@ -16,6 +18,7 @@
 
 namespace blink {
 
+class Element;
 class ExecutionContext;
 class KURL;
 
@@ -31,19 +34,25 @@ CORE_EXPORT double C1Answered(ExecutionContext*, const char* api, double real);
 
 // The same for a text that a script asks for, where Blink works it out. A null text is JavaScript's null.
 CORE_EXPORT String C1AnsweredText(ExecutionContext*, const char* api, const String& real);
-// A property that a script read, set or deleted by its name, such as localStorage.id. Call it where Blink does the work: it finds out by
+// The style of an element hangs on the moment as soon as something in its document moves. C1Animated() says that something does. From then on
+// C1ComputedStyle() is C1AnsweredText(), and before it gives `real` and writes nothing: a page that measures fonts reads thousands of styles.
+CORE_EXPORT void C1Animated(ExecutionContext*);
+CORE_EXPORT String C1ComputedStyle(ExecutionContext*, const Element*, const String& real);
+// A property that a script read, set, deleted or looked for by its name, such as localStorage.id. Call it where Blink does the work: it finds out by
 // itself whether the script called a function instead, which is recorded elsewhere.
 struct C1Named {
   STACK_ALLOCATED();
 
  public:
   const char* api;   // "Storage"
-  const char* name;  // Of the function that does the same: "getItem"
+  const char* name;  // Of the function that does the same: "getItem". There is none for "in" and "keys".
   const String& key;
   String result;               // Null is JavaScript's null
   const char* kind = nullptr;  // Instead of `result`: "undefined", "object Plugin"
   const String* set = nullptr;
+  const bool* found = nullptr;  // Instead of `result`
   bool is_answer = false;  // `result` came from C1AnsweredText().
+  bool is_asked = false;   // Nothing but a script that names or lists properties gets there.
 };
 CORE_EXPORT void C1ByName(ExecutionContext*, const C1Named&);
 // In a replay the text that C1AnsweredText() is going to give for the call that is running. Null when there is none.
@@ -62,6 +71,9 @@ inline void C1RecordDocumentCookie(ExecutionContext* context, const String& valu
 CORE_EXPORT void C1RecordRequest(ExecutionContext*, const String& id, const String& url);
 // The same request has its whole answer, or failed.
 CORE_EXPORT void C1RecordRequestEnd(ExecutionContext*, const String& id);
+
+// Only in a replay: the next connection of this page or worker to that address. Its messages live as long as the thread.
+CORE_EXPORT std::optional<c1::RecordedSocket> C1TakeSocket(ExecutionContext*, const String& url);
 
 // The browser process makes the request itself, for a new document or the script of a worker, so its id is not known here. Recorded with the
 // frame it is for, and only when a script asked.

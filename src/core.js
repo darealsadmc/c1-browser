@@ -54,7 +54,8 @@ export class Writer {
     this.#bytes.set(bytes, at);
   }
   constant(v) {
-    const kind = typeof v === 'number' ? 4 : typeof v === 'string' ? 5 : [undefined, null, false, true].indexOf(v);
+    const kinds = { number: 4, string: 5, bigint: 7 };
+    const kind = kinds[typeof v] ?? [undefined, null, false, true].indexOf(v);
     const at = this.#next(kind === 4 ? 9 : 1);
     this.#view.setUint8(at, kind < 0 ? 6 : kind);
     if (kind === 5) this.text(v);

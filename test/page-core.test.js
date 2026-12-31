@@ -94,32 +94,24 @@ async function open(t, worker = WORKER, source = `${INSIDE['in a variable']}\nf(
   return browser.open('chrome://c1');
 }
 
-test(
-  'the worker of the VM view gets the answers of JavaScript from Rust',
-  { skip, timeout: 60000, todo: 'comes with build 53' },
-  async (t) => {
-    const c1 = await open(t);
-    const said = await c1(
-      `new Promise((ok) => { const w = makeWorker(); w.onmessage = (e) => ok(e.data); w.onerror = (e) => ok({ error: e.message }); })`,
-    );
-    assert.equal(said.error, undefined);
-    assert.ok(said.script[1], 'JavaScript found the program');
-    assert.deepEqual(said.evals, ['EvalError', 'EvalError'], 'a text became code');
-    assert.deepEqual(said.by, ['Rust', 'Rust']);
-    assert.deepEqual(said.rust, said.script);
-  },
-);
+test('the worker of the VM view gets the answers of JavaScript from Rust', { skip, timeout: 60000 }, async (t) => {
+  const c1 = await open(t);
+  const said = await c1(
+    `new Promise((ok) => { const w = makeWorker(); w.onmessage = (e) => ok(e.data); w.onerror = (e) => ok({ error: e.message }); })`,
+  );
+  assert.equal(said.error, undefined);
+  assert.ok(said.script[1], 'JavaScript found the program');
+  assert.deepEqual(said.evals, ['EvalError', 'EvalError'], 'a text became code');
+  assert.deepEqual(said.by, ['Rust', 'Rust']);
+  assert.deepEqual(said.rust, said.script);
+});
 
-test(
-  'the page itself makes the core as well, and no text becomes code',
-  { skip, timeout: 60000, todo: 'comes with build 53' },
-  async (t) => {
-    const c1 = await open(t);
-    assert.deepEqual(await c1('evals'), ['EvalError', 'EvalError'], 'a text became code');
-    const made = await c1('made');
-    assert.ok(made.includes('answer') && made.includes('question'), String(made));
-  },
-);
+test('the page itself makes the core as well, and no text becomes code', { skip, timeout: 60000 }, async (t) => {
+  const c1 = await open(t);
+  assert.deepEqual(await c1('evals'), ['EvalError', 'EvalError'], 'a text became code');
+  const made = await c1('made');
+  assert.ok(made.includes('answer') && made.includes('question'), String(made));
+});
 
 test(
   'the page stops the core while it computes, and the next question is answered',

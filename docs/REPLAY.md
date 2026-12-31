@@ -69,6 +69,7 @@ before that reading, and code that waits for a moment would then never see it co
 | plain objects and lists: `navigator.languages`, `resolvedOptions()` | made again from their JSON when they differ. Compared only when something in them could not be written down. `undefined` in them comes back as `null` |
 | what a promise becomes, for the APIs in `kPromised`: `getHighEntropyValues`, `storage.estimate`, `decodingInfo`, `crypto.subtle.encrypt` and more | put in place. Kept under names such as `StorageManager.estimate result 3`, the fourth promise of this API. One that was broken is not turned into a kept one, or the other way round |
 | `localStorage.name` and `getItem` | put in place, both as `Storage.getItem` |
+| what `getComputedStyle` says, from the first animation or transition of the document on, also the `<animate>` of an SVG | put in place, both ways to ask as `CSSStyleDeclaration.computed`. Before that nothing is kept, because pages that measure fonts read thousands. |
 | the address of a blob | the browser process keeps the blob under the recorded address. A new one is made when that is taken; for a `MediaSource` always |
 | other objects | the real one. What is read from it has answers of its own |
 
@@ -112,7 +113,12 @@ What is compared (`src/sent-fields.js`):
 | `Referer` | between the two replays: on the way to a server it can be made shorter |
 | cookies that a script can read | their values at the end of the run |
 
-A replay opens no connection of its own. The address of a WebSocket is compared, but its messages are missing: `not_compared` counts those of the
+**WebSockets.** A replay opens no connection of its own. Since build 53 the engine takes the place of the server (`engine/socket_tape.h`,
+`src/socket-table.js`): the page's connection opens as it did, gets each recorded message as soon as the page has sent as many as it had sent
+then, and ends in the same way. What the page sends is compared with the recording and goes nowhere. A connection that the recording does not
+have breaks at once. Where a message was recorded only in part, the messages end there.
+
+In older builds, and always for WebTransport and data channels, the messages are missing: `not_compared` counts those of the
 recording and names the connections, and "same" becomes `undecided`, also in `try_script` and `probe_map`. With `where`, `test` still decides about
 fields that are in no message.
 It names requests as well whose body one of the runs did not record. Their fields are left out in all runs, and as long as nothing else is different
@@ -144,9 +150,9 @@ the APIs above is made anew. These were found by reading them in a recording and
 
 | Value | Why it differs |
 |---|---|
-| `performance.toJSON()` | holds the time origin and the timing of the page |
-| `startTime` and `currentTime` of an animation | come from the clock of the renderer |
-| computed style of something that moves | follows from the moment it is read |
+| `performance.toJSON()`, up to build 52 | holds the time origin and the timing of the page |
+| `startTime` and `currentTime` of an animation, up to build 52 | come from the clock of the renderer |
+| computed style of something that moves, before build 53 | follows from the moment it is read |
 | the boundary of a `FormData` body, in its text and in `content-type` | random, made by Blink outside of `kAnswered` |
 | names, files, descriptions and types of plugins (`Plugin`, `MimeType`) with Brave's shields on | made up by the key of the shields |
 | session number and `ice-ufrag` of an `RTCPeerConnection` offer, and the `RTCCertificate` | random, made by WebRTC |
@@ -180,9 +186,11 @@ asked, and after the first 2,000 runs of an API for all but every 16th.
 | 5 whole number | varint, sign in the lowest bit |
 | 6 Latin-1, 7 UTF-16, 8 bytes, 9 JSON | number of the text (0 when it cannot be named again), length, contents |
 | 10 known text | number of a text that came before in this realm |
+| 14 digest, since build 53 | kind, size in bytes, 8 bytes of digest (`HashText` in engine/answers.h) of a text that was not kept |
 
 `AnswerText` (61) holds a text or buffer of more than 256 bytes: `Object` is its number, `Type` its kind. It is always written before the
-entry that uses it. Together these may take 8 MB a second for each thread; beyond that an answer is "not kept".
+entry that uses it. Together these may take 8 MB a second for each thread. A buffer past that is still kept while half of the ring is free, up to 256 MB for each thread; beyond that only the digest of an answer is written. A replay gives the browser's own answer there, and counts it as
+the recorded one when the digest is the same.
 
 `Tape` (62) is `Type` ("page" or "worker"), `Url`, `Path` and `Value`, packed the same way with all texts inside. `Order` holds the turns of the
 thread for the first page of it: how many in a row, length of the reason, the reason; or length 0 and the number of one that came before. Page processes may not write it.
@@ -230,11 +238,14 @@ next, `core/c1/turn_order.cc`, and only in a replay; all others ask it.
 | scripts with an address: async, in order, blocking the parser, deferred | yes | `ScriptRunner`, `HTMLParserScriptRunner` |
 | the parser | it stops behind the recorded tag and goes on in its turn | `HTMLDocumentParser` |
 | events from a queue (media and others), `load` and `error` of images | yes, when code listens | `EventQueue`, `ImageLoader` |
-| when an answer of the network ended | recorded, not held | `ResourceLoadObserver` |
+| the end of an answer of the network | since build 53, until the code has run that ran before it | `ResourceLoader`, through `ResourceLoadObserver::C1MustWait` |
 | answers of the network among each other | yes, each until those before it are there | `src/answer-order.js` |
 | module scripts, scripts without an address, answers given to `fetch` and XMLHttpRequest, all other events, promises, idle callbacks | no | |
 
 - The order is there before the first code of a page runs, and not only with the first answer that it asks for (issue 114).
+- Since build 53 the moment at which a promise of the browser lets code go on is a turn as well, `answered` and what was asked. Nothing is
+  held for it, but a report names it when it came before or after other code than in the recording. A recording without such turns is
+  compared without them.
 - The tape of the first page of a thread carries the turns of the thread, with reasons as text, because their numbers differ between runs.
   `OrderBook` in `src/order.js` and `Describe()` in `recorder.cc` must make the same text. The event that hands over a message goes by the
   text of the message.
@@ -252,6 +263,10 @@ next, `core/c1/turn_order.cc`, and only in a replay; all others ask it.
     next, which no answer brings, and not for requests that were open already when something was passed over: they may never end.
   - after 0.1 seconds when something of the same name was passed over before and has not come since.
   - A script more than 256 entries ahead is not let go this way. Only what is next is passed over.
+- An answer that is held is let go when nothing in the order has moved for 1 second, and at once when its recorded place is more than 256
+  entries away. Nothing ever waits for an answer because of this. What the page sees at its end is held with it: `load`, `img.complete`, the
+  entry of a PerformanceObserver. Parts of a picture that are drawn while it loads are not held, nor are answers from the memory cache or
+  those a script stands still for.
 - After five of those in a row, or 30 seconds of such waiting in one thread, the order is given up and nothing is held any more. The report
   says so: which turn it waited for and what went first instead. These are per thread; a page with frames of other sites has several.
 - Between threads nothing else is needed: a message cannot come before it was sent.

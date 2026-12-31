@@ -36,7 +36,7 @@ What the C++ hooks write and every tool reads. Defined in `engine/record_format.
 | Test program | ClockRead, RandomRead, HostRead: only the small V8 program in `engine/v8` writes these. The browser writes Answers |
 | Cause | Cause, Run (see below). TaskSchedule, TaskBegin and TaskEnd are reserved for replay and not written |
 | Replay | Answers, AnswerText, Tape, Divergence, Turns: see [REPLAY.md](REPLAY.md). Looked: a variable somebody opened while script stood still, see [STEPPING.md](STEPPING.md) |
-| Evidence | ScriptCompiled, ScriptSeen (the address of a script on a stack that was not recorded itself), FunctionSeen (the function around a position, the first time it is on a stack; `Offset` and `End` are where it starts and ends in the script's text, absent for code outside a function), CookieWrite, CookieRead, WasmCall (see below), ApiCall, Counts (how often things were called by now, see below), ApiAnswer (what a promise from an ApiCall became; both have the same `Edge`), RequestStart (who asked for something from the network: `Name` is the DevTools request id, `Stack` is empty when the HTML or the browser asked; a redirect is not a new start. Without a `Name` the browser process makes the request, for a new document or a worker's script; `Frame` says for which frame), CookieOutcome (written by the browser process: whether a cookie was stored, and the rule that refused it) |
+| Evidence | ScriptCompiled, ScriptSeen (the address of a script on a stack that was not recorded itself), FunctionSeen (the function around a position, the first time it is on a stack; `Offset` and `End` are where it starts and ends in the script's text, absent for code outside a function), CookieWrite, CookieRead, WasmCall (see below), ApiCall, Counts (how often things were called by now, see below), ApiAnswer (what a promise from an ApiCall became; both have the same `Edge`), RequestStart (who asked for something from the network: `Name` is the DevTools request id, `Stack` is empty when the HTML or the browser asked; a redirect is not a new start. Without a `Name` the browser process makes the request, for a new document or a worker's script; `Frame` says for which frame. Since build 53 `Flags` says what the request has to do with a style: 0 nothing, 1 the script in `Stack` changed the style that asks, 2 one of `Count` lines did and `Stack` is the last of them, both empty when none is known, 3 no script changed it. No `Flags` for a font: a style or a script can have asked, and that is not told apart), CookieOutcome (written by the browser process: whether a cookie was stored, and the rule that refused it) |
 | V8 trace | PropertyLoad, PropertyStore, Call, Branch, Coverage, FunctionCode, Steps, Calls, Traced, Program, ContextNames, WasmSteps, Build (which V8 wrote the trace): only in a replay that was asked for a trace, see [TRACER.md](TRACER.md) |
 | Network | NetworkRequest, NetworkResponse, NetworkData, SocketData, NetworkEnd (written by the network service, see below) |
 | File | PartBegin (written by the browser process: what the date was at this moment of the recorder's clock) |
@@ -62,7 +62,8 @@ The network service decides. It reports to the browser process, where a hook in 
 `services/network` make it report all.
 
 - `Process` is the page process, `Stream` and `Sequence` are 0: the browser does not number its own records, and a page cannot write this kind.
-- `Request` is there when a server set the cookie. Otherwise a script did, and the reader joins the outcome to the `CookieWrite` of the
+- `Request` or `Task` is there when a server set the cookie. `Task` is the number of the network service, for pages, frames and moves to an
+  address, which have no other one without a debugger (since build 53; before that, neither was there). Otherwise a script did, and the reader joins the outcome to the `CookieWrite` of the
   same process with the same name and value. The outcome comes about 100 ms later; after 3 seconds a write is shown as "outcome not seen".
 - `Source` replaces name, value, domain and path when the cookie could not even be read.
 
@@ -79,7 +80,7 @@ The network service decides. It reports to the browser process, where a hook in 
 - An upload with files or streams in it is not in memory when the request starts. It is recorded while it is read to be sent. When a redirect or a retry sends it again, it is recorded once.
 - A WebSocket is one request that stays open. `SocketData` holds a piece of a message: `Type` is the opcode (1 text, 2 binary, 0 more of the message before), `Flags` 1 means the page sent it and 2 that the message ends here, and `Offset` counts each direction by itself. Its `NetworkEnd` has the close code in `Flags` and the reason in `Reason`. The network service does not know the DevTools number of a socket, so it is joined to the script that opened it by process, address and time.
 - WebTransport is recorded like a WebSocket. Its `NetworkRequest` has `Method` "WebTransport"; `Channel` in `SocketData` is the stream, and a piece without one is a datagram. The network service does not know which page opened it, so it is joined by address and time.
-- Requests of private, guest and Tor windows are not recorded, and neither are those the browser makes for itself outside a profile: inside the network service both look the same. A request is only written when it was let in at its start. `--c1-record-private` records them too.
+- Requests of private, guest and Tor windows are not recorded, and neither are those the browser makes for itself outside a profile: inside the network service both look the same. A request is only written when it was let in at its start. `--c1-record-private` records them too, and then the `NetworkRequest` with the `Url` has `Flags` 1.
 
 ## WebRTC
 
@@ -110,6 +111,24 @@ Why did this code run? `engine/causes.h` keeps the numbers, `recorder.cc` fills 
 ## Recording into a folder
 
 `--c1-record-folder=FOLDER` records into parts named `c1-<start>-<number>.c1rec`, 128 MB each (`--c1-record-part-mb`). When all of them are over 4096 MB (`--c1-record-keep-mb`), the oldest are removed; other files in the folder are never touched. A part never ends inside a record. Scripts and pages are only described the first time, so parts are read together, and what a removed part described is missing.
+
+**Settings** (since build 53) are in `C1 settings.json` beside the profiles. They hold from the next start on, and a switch wins over them.
+`chrome://c1/settings/<JSON>` changes those that are named, and `settings` in `chrome://c1/state` has all of them, with `restart` when they
+differ from what the browser goes by now. Agents see neither.
+
+| Name | Meaning | Usually |
+|---|---|---|
+| `private` | Private, guest and Tor windows are recorded too; like `--c1-record-private` | `false` |
+| `session_mb` | Size of a session; its oldest parts go first. 128 to 1048576 | `1024` |
+| `keep` | Each session is moved to "C1 recordings" when the browser closes, and after a crash at the next start | `false` |
+| `kept_mb` | Size of all sessions kept in this way; the oldest go first, the newest stays. What somebody kept by hand is never removed | `10240` |
+| `every_call` | A list of sites, or `true` for all; like `--c1-record-all` | `[]` |
+
+- `automatic` in the state says that this session is kept because of `keep`. `keep/` makes it one that somebody kept by hand.
+- The beginning of a session is gone when the first of `parts` has a number above 1.
+- What is of a private window says so: `Flags` 1 in `RealmBegin` and in the `NetworkRequest` with the `Url`, 2 in `StreamBegin`, 8 in
+  `CookieOutcome`. A thread says it in its first record, so it is known also when that of a page is lost. Agents never see any of it
+  (docs/AGENTS.md). In the C1 page these pages carry "private window".
 
 ## Without any switch
 
@@ -176,8 +195,27 @@ covers functions, getters, setters and constructors in pages, iframes and worker
 
 - **Names** come from the engine's own template, so a page cannot fake them.
 - **Values** are copied without running script. Buffers are read after the call, so a buffer the call filled is seen filled.
-- **Which calls are written** is decided in `engine/api_calls.h`. APIs that reveal the visitor: each calling line and result, for the
-  first 2,000 calls of an API on a thread. All others are counted. Both are written the 1st, 2nd, 4th, 8th... time.
+- **Which calls are written** is decided in `engine/api_calls.h`. Up to build 52: each calling line and result of APIs that reveal the
+  visitor, for the first 2,000 calls of an API on a thread. All others are counted. Both are written the 1st, 2nd, 4th, 8th... time.
+- **Since build 53** the first calls of every API have their line, arguments and result, and the list only decides how many:
+
+  | API | Looked at closely, on a thread | After that, for each line | Long values kept whole |
+  |---|---|---|---|
+  | Reveals the visitor or keeps something of it (`kWatched`) | 2,000 | 2,000 | 2 MB |
+  | Any other | 200 | 50 | 256 KB |
+  | Builds or moves the page (`kBusy`; `Flags` 2) | 20 | none | 64 KB |
+
+  Of one line, calls with another result or other arguments are kept apart. To find a line after the first limit V8 is asked who calls, at
+  most a million times on a thread. A line that V8 compiles again counts as a new one, so it can get its number more than once.
+- **`--c1-record-all=example.com,localhost:8080`**, or without a value for every site: every call of these sites and of the frames in their
+  pages is written, also of WASM, and the page waits when the browser cannot write as fast. Only the limits of a single value stay: 256K
+  characters, 64 KB of bytes. The oldest parts of a recording still go when it is over its size.
+- **Databases** (since 53): `put` and `add` of an `IDBObjectStore` have the value and the key. What a request returns is read from
+  `IDBRequest.result` later; an `ApiAnswer` with the same `Edge` as the call of `get` then has it too. What is stored in a `Cache` is an
+  argument of `new Response` or a body from the network, and what comes out is the answer of `text()` or `json()`.
+- **A call that throws** has the kind `threw` instead of a result. Since build 53 it has its line and arguments too, so it is known who
+  tried `new Navigator()`. Not recorded: what V8 refuses before it asks the browser, such as a getter called on a wrong object.
+- `chrome.loadTimes()` and `chrome.csi()` come from the renderer and not from Blink. Recorded since build 53.
 - `Count` is how often this line got this result in this realm, `Total` how often the API was called on this thread. Without `Count` the
   call was only counted. `Before` is how many of the `Count` were told already, so `Count - Before` calls are new.
 - Measured twice: 68 and 136 ns more per call in a loop of a million calls that V8 had optimised.
@@ -197,8 +235,31 @@ changed, when a frame goes and when a thread ends. `src/last-counts.js` reads th
   gone. More than 0 means that up to a second of calls is missing. A page that was quiet for a second before it closed is complete.
 - While a page is open its numbers are at most a second old, or as old as its longest script run.
 
-**Reads by name.** `localStorage.name` is no call, so no `ApiCall` tells of it. The `Answers` for a replay have it as `Storage.getItem`, and
-`src/property-reads.js` makes events of them, in recordings of any age that hold answers: `read by name`, with the line and the value.
+**Accesses by name.** `localStorage.name` calls no function. Since build 52 it has an `ApiCall` with `Flags` 1 all the same, named after the
+function that does the same, with the key, the value and the line:
+
+| Code | Recorded as | Since |
+|---|---|---|
+| `localStorage.id`, `localStorage['id']`, also of `sessionStorage`, also inside `JSON.stringify` and `{...localStorage}` | `Storage.getItem` | 52 |
+| `localStorage.id = 'x'`, `Reflect.set`, `Object.assign`, `Object.defineProperty` | `Storage.setItem` | 52 |
+| `delete localStorage.id` | `Storage.removeItem` | 52 |
+| `getComputedStyle(x).color`, `x.style.color` | `CSSStyleDeclaration.getPropertyValue` | 52 |
+| `navigator.plugins['...']`, `navigator.mimeTypes['...']` | `namedItem` | 52 |
+| the same of `localStorage` with a number as the name, such as `localStorage[7]` | as above | 53 |
+| `navigator.plugins[0]`, `navigator.mimeTypes[0]`, and the types of one plugin | `item`, `namedItem` | 53 |
+| `'id' in localStorage`, `hasOwnProperty` | `Storage.in`, true or false | 53 |
+| `Object.keys(localStorage)`, `for (k in localStorage)` | `Storage.keys` with all names, then `Storage.in` for each | 53 |
+| `'color' in style` | `CSSStyleDeclaration.in` | 53 |
+| `x.style.color = 'red'` | `CSSStyleDeclaration.setProperty` | 53 |
+| Any other list by its index: `NodeList`, `HTMLCollection`, `document.all`, `DOMTokenList`, `DOMRectList`, `getComputedStyle(x)[0]` | `item` of that interface | 53 |
+| The same by name: `form.email`, `document.name_of_a_form`, `window.name_of_a_frame`, `x.dataset.id` | `namedItem` of that interface | 53 |
+| `[...list]` where V8 asks for the whole list at once | `values` | 53 |
+
+The last three come from V8 (`SetListHook`), so a list that a new version of Chromium brings is covered as well. An index that
+is not there has the answer `undefined`; a name that is not there, `form.nothing`, leaves no record. Lists of the page are busy APIs, so a loop leaves its first 20 and then a count.
+
+**In older recordings** the `Answers` for a replay have the reads as `Storage.getItem`, and `src/property-reads.js` makes events of them:
+`read by name`, with the line and the value. For those:
 
 - The name is taken from the code at that line: `.id` and `['id']`. For `[key]` it is not known.
 - Of one line the first 5,000 different values are an event each. All others are one event without a value (`isRest`), and `gaps` counts them.
@@ -206,15 +267,15 @@ changed, when a frame goes and when a thread ends. `src/last-counts.js` reads th
 - A line gets what is surely its own. Equal answers in a row are one entry with the first line, and can hold calls and other lines too, so it
   counts once for that line.
 - The time is the one when the answers were written, up to 0.1 s of running code later. What started the read is not known.
-- A write (`localStorage.id = 'x'`), `getComputedStyle(x).color` and `navigator.plugins['...']` are in no record yet.
+- Writes, styles and plugins are in no record of them.
 - Calls that code of another world makes (Brave, an extension) have a realm, and so a number, of their own.
-- After 2,000 calls of a watched API on a thread, only the API is counted and no longer the line.
+- Up to build 52, after 2,000 calls of a watched API on a thread only the API is counted and no longer the line.
 
 What else is recorded:
 
 - **Plain objects and lists** in results are copied as JSON (kind `json`), up to 64K characters. Properties that would call a function are left
   out, because calling it could be noticed.
-- **Long values** (over 1 KB) are kept whole until an API has used 2 MB on a thread. After that only their first 1 KB is, and the kind says
+- **Long values** (over 1 KB) are kept whole until an API has used its share on a thread (table above). After that only their first 1 KB is, and the kind says
   how long the value really was.
 - **Answers that arrive later:** the recorder keeps the promise and looks at its state after the page's own code has run. It never adds
   a reaction to it. At most 1,000 promises per thread are waited for.

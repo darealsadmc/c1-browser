@@ -1,7 +1,7 @@
 // Which line asked for a picture: the one that wants it, or one that only measured after a style had changed.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { AFTER_STYLE, afterStyle, loadsItself } from '../src/style-askers.js';
+import { AFTER_STYLE, afterStyle, loadsItself, styleOf } from '../src/style-askers.js';
 
 // `|` stands where the engine says the script was.
 const loads = (code) => loadsItself(code.replace('|', ''), code.indexOf('|'));
@@ -61,4 +61,28 @@ test('a script that measured is never told as the one who asked', () => {
 test('a move to a place on the page is no request for a picture', () => {
   for (const code of ['location.hash |= "#a"', 'location.href |= "#a"', 'location.|replace("#a")'])
     assert.equal(loads(code), false, code);
+});
+
+test('since build 53 the engine says who changed the style, and the text of the script is not asked', () => {
+  const stack = [
+    { script: 1, line: 2, fn: 'changes' },
+    { script: 1, line: 9, fn: 'later' },
+  ];
+  // The place is a measurement by its text, which would decide in an older recording.
+  const script = { source: 'x\nbox.offsetWidth' };
+  const say = (flags, count, lines = stack) => afterStyle('Image', lines, script, styleOf({ flags, count }));
+  assert.equal(say(0), null, 'it comes from no style');
+  const sure = say(1, 1);
+  assert.deepEqual(
+    [sure.who.fn, sure.stack.length, sure.why.map((w) => w.who.fn)],
+    ['changes', 2, ['changes', 'later']],
+  );
+  const several = say(2, 3);
+  assert.deepEqual([several.who, several.stack, several.why[1].who.fn], [undefined, [], 'changes']);
+  assert.match(several.why[0].gap, /one of 3 lines/);
+  assert.match(say(2, 0, []).why[0].gap, /not known/);
+  assert.match(say(1, 1, []).why[0].gap, /not known/, 'a place that was lost');
+  const nobody = say(3, 0, []);
+  assert.deepEqual([nobody.who, nobody.stack, nobody.why.length], [undefined, [], 1]);
+  assert.equal(styleOf({}), undefined, 'an older recording');
 });

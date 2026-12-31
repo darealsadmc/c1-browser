@@ -174,7 +174,7 @@ const EVERY = {
 const total = (rows) => ({ calls: sum(rows, (r) => r.calls) });
 
 // Listening for the page's own events and packing say nothing about the visitor, so they come last.
-const LAST = ['Page events', 'Packing'];
+const LAST = ['Page events', 'Page building', 'Packing'];
 const INTO =
   'Hosts, cookies, messages, modules and packing functions in which a value of it was recognised. ? = the same value could be there by accident. A value the page encrypted itself is not recognised';
 const VIA = { send: '', store: 'cookie/storage ', message: '', wasm: 'WASM ', take: '' };

@@ -104,13 +104,13 @@ const digest = (value) =>
     .update(JSON.stringify(value) ?? '')
     .digest('hex');
 
-for (const [path, name, want, todo] of [
+for (const [path, name, want] of [
   ['/go', 'a page that needs hints behind a redirect', { isHinted: true }],
-  ['/reload', 'a page that loads itself again', { loads: 2 }, 'needs build 52, seen passing there'],
+  ['/reload', 'a page that loads itself again', { loads: 2 }],
   ['/around', 'a frame that needs hints', { frame: 'ran true' }],
   ['/itself', 'a page that its server sends to itself', { ran: 'yes' }],
 ])
-  test(`${name} runs in the replay`, { skip, todo, timeout: 90_000 }, async (t) => {
+  test(`${name} runs in the replay`, { skip, timeout: 90_000 }, async (t) => {
     const { run, again } = await site(t);
     const first = await run(path);
     if (!first.sent.length || digest(first.sent[0]) !== digest(want)) return t.skip('the visit did not go as planned');

@@ -327,6 +327,20 @@ test('answers the recorder did not keep are counted for each API, and a replay w
   assert.match(leftNote({ able: true, exact: true, ...report }), /5 from this browser; the recorder did not keep 5/);
 });
 
+test('of an answer that was not kept the digest is read, put into the tape and still counted', () => {
+  const api = 'AudioBuffer.getChannelData';
+  const digest = Buffer.from('0102030405060708', 'hex');
+  const runs = [{ api, first: 0, count: 3, kind: ANSWER.digest, of: ANSWER.bytes, size: 4000000, digest }];
+  const tape = { url: 'https://t.example/', worker: false, apis: new Map([[api, runs]]) };
+  const recorded = readTapes(makeTapes([tape]));
+  const [run] = recorded[0].apis.get(api);
+  assert.deepEqual([run.kind, run.of, run.size, run.digest], [ANSWER.digest, ANSWER.bytes, 4000000, digest]);
+  assert.deepEqual(notKept(recorded), [{ api, count: 3, of: 3 }]);
+  // The browser made the same one in the replay.
+  const again = compareReplay(recorded, [{ bytes: replayFile([{ url: tape.url, tape: 1, runs }]) }]);
+  assert.deepEqual([again.same, again.real, again.notKept], [true, 0, 3]);
+});
+
 // #506: a page with a worker that asks in an endless loop. Each byte had a Buffer of its own.
 test('a million answers are packed in little memory and read back as they were', () => {
   const kinds = [

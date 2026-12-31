@@ -28,8 +28,9 @@ namespace network {
 COMPONENT_EXPORT(NETWORK_SERVICE) void C1StartNetworkRecorder(base::OnceCallback<void(mojo::GenericPendingReceiver)> bind);
 
 // A network context that keeps nothing on disk belongs to a private window, or to the browser itself. What goes through it is not recorded,
-// unless --c1-record-private says so. Call with false before the context is gone: its address can be used again.
-void C1LeaveOut(const net::URLRequestContext* context, bool leave_out);
+// unless --c1-record-private says so, and then each request says where it is from: agents never see it.
+// Call with false before the context is gone: its address can be used again.
+void C1MarkPrivate(const net::URLRequestContext* context, bool is_private);
 
 // Before anything is sent, and again for every redirect that is followed. Answers from the cache never send headers, so this is separate.
 // `process` is the page process that asked, 0 for the browser itself. `id` is the DevTools request id.
@@ -43,6 +44,8 @@ void C1NetworkResponse(const net::URLRequest& request, const net::HttpResponseHe
 void C1NetworkEncoding(const net::URLRequest& request, const std::string& encoding);
 void C1NetworkBody(const net::URLRequest& request, base::span<const uint8_t> bytes);
 void C1NetworkEnd(const net::URLRequest& request, int error);
+// Names the request in what the browser process is told of its cookies: "c1:" and its number. Nothing when it is not recorded.
+std::optional<std::string> C1CookieRequest(const net::URLRequest& request);
 
 // A WebSocket starts as a request and keeps that request's number, which outlives the request itself.
 void C1SocketHeaders(uint32_t number, const std::vector<std::pair<std::string, std::string>>& headers);
@@ -50,6 +53,8 @@ void C1SocketResponse(uint32_t number, const net::HttpResponseHeaders* headers);
 // `opcode` as in the WebSocket protocol: 1 text, 2 binary, 0 more of the message before. `stream` is for WebTransport, whose streams run
 // side by side.
 void C1SocketData(uint32_t number, bool sent, int opcode, bool last, base::span<const uint8_t> bytes, std::optional<uint32_t> stream = std::nullopt);
+// The page began to close it. Without this the recording says that the page did not.
+void C1SocketClosedByPage(uint32_t number);
 // `code` and `reason` are what closed it. Only the first call for a socket counts.
 void C1SocketEnd(uint32_t number, int error, uint32_t code, const std::string& reason);
 

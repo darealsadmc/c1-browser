@@ -109,7 +109,7 @@ function answersOf({ store, name, session, files, instance, older, begun, live, 
     itemOf(event) {
       const item = numbers ? numbers.item(event) : session.items[event - 1];
       if (!item) throw new Error(`${numbers ? `Instance ${instance}` : 'This recording'} has no event ${event}`);
-      if (item.veiled) throw new Error('The person has hidden this site from agents');
+      if (item.veiled) throw new Error(GONE);
       return item;
     },
     // For a question about time a hidden event is a moment like any other: { id, at }.
@@ -119,6 +119,10 @@ function answersOf({ store, name, session, files, instance, older, begun, live, 
     },
   };
 }
+
+/** Of a hidden event or script. Which of the two it is, is not said. */
+export const GONE =
+  'This is of a site the person has hidden from agents, or of a private window, which agents never see';
 
 // Opening takes a second or more, and questions come in rows. `open.running` tells about the open browser without
 // failing when there is none.
@@ -134,13 +138,19 @@ export function opener(store, hidden = () => []) {
     running = new Running(store, () => new Session({ room: ROOM, hidden: sites, places: true }));
   };
   begin(hidden());
-  const open = (source) => {
+  const refresh = () => {
     const sites = hidden();
     if (sites.join() !== without.join()) begin(sites);
-    if (String(source) === LIVE) return answersOf({ store, name: LIVE, ...running.look() });
+  };
+  const keyOf = (source) => {
     const { files, instance } = findRecording(store, source);
     const sizes = files.map((f) => [f, fs.statSync(f).size, fs.statSync(f).mtimeMs]);
-    const key = JSON.stringify([instance, sizes]);
+    return JSON.stringify([instance, sizes]);
+  };
+  const open = (source) => {
+    refresh();
+    if (String(source) === LIVE) return answersOf({ store, name: LIVE, ...running.look() });
+    const key = keyOf(source);
     const opened = kept.get(key) ?? openRecording(store, source, without);
     kept.delete(key);
     kept.set(key, opened);
@@ -148,5 +158,10 @@ export function opener(store, hidden = () => []) {
     return opened;
   };
   open.running = () => running.state();
+  /** The same, but only when it was opened already, so it takes no time. */
+  open.known = (source) => {
+    refresh();
+    return String(source) === LIVE ? open(LIVE) : kept.get(keyOf(source));
+  };
   return open;
 }

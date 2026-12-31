@@ -187,6 +187,10 @@ impl Keys {
 }
 // The number of an entry as JavaScript writes it, such as 12 and not 012.
 fn index_of(units: &[u16]) -> Option<Key> {
+    entry_of(units).filter(|n| *n < NAME)
+}
+/// The number of the entry that a text names: `list['1']` is `list[1]`
+pub fn entry_of(units: &[u16]) -> Option<u32> {
     if units.is_empty() || units.len() > 10 || (units.len() > 1 && units[0] == b'0' as u16) {
         return None;
     }
@@ -195,7 +199,7 @@ fn index_of(units: &[u16]) -> Option<Key> {
         let digit = u.checked_sub(b'0' as u16).filter(|digit| *digit < 10)?;
         n = n * 10 + digit as u64;
     }
-    u32::try_from(n).ok().filter(|n| *n < NAME)
+    u32::try_from(n).ok().filter(|n| *n < u32::MAX)
 }
 pub fn small_id(id: u64) -> Result<u32, Fault> {
     if id < MOST_IDS {

@@ -174,7 +174,7 @@ impl FromInput {
         self.passed.swept(&s.nodes);
     }
 }
-fn is_in(s: &State, is_program: &IsProgram, source: Source) -> bool {
+pub(super) fn is_in(s: &State, is_program: &IsProgram, source: Source) -> bool {
     match source {
         Source::Nowhere => false,
         Source::Outside => true,

@@ -1,6 +1,7 @@
 // From the formulas of a VM (src/explain.js) to its program: a listing of its instructions, and code that a person
 // can read.
 // The code is JavaScript and runs, which is how the tests prove it.
+import { fromJson } from './big-int-json.js';
 import {
   condition,
   endsOf,
@@ -36,7 +37,7 @@ import { resultsInPlace, withObjects } from './listing-names.js';
 import { NeverRan } from './never-ran.js';
 import { openParts } from './open-parts.js';
 import { headingOf, interpreterIn } from './program-heading.js';
-import { nameScopes } from './scope-copies.js';
+import { isScopeKey, nameScopes } from './scope-copies.js';
 import { callDirectly, withoutKnownMethods } from './known-methods.js';
 import { Ref } from './shadow.js';
 import { isStandard, RESERVED } from './standard.js';
@@ -427,15 +428,33 @@ function remember(ask) {
   };
 }
 
+// All variables, objects and places that the formulas of a program name, each one once.
+function placesIn(instructions) {
+  const all = new Map();
+  for (const w of instructions.flatMap(({ ways }) => ways)) {
+    const formulas = [...w.conditions.map(([f]) => f), ...w.calls, ...w.effects.flatMap((e) => [e.f, e.to])];
+    for (const f of formulas) for (const g of walk(f)) if (/^(var|cell|object)$/.test(g[0])) all.set(str(g), g);
+  }
+  return [...all.values()];
+}
+// Number of an object -> the formulas that stood for it when a run began, such as `K` and `box.k`. `R[x]` is no name:
+// which one that is can be another each time.
+function namesAtStart(places, tables) {
+  const names = new Map();
+  for (const f of places.filter((f) => f[0] === 'var' || tables.isSet(f)))
+    for (const v of tables.valuesOf(f))
+      if (v instanceof Ref) names.set(v.id, (names.get(v.id) ?? new Map()).set(str(f), f));
+  return names;
+}
 // Whether a list can only be reached by its own name. `current = lists[x]` may find each list that was once put into
-// another one, so writing to `current` can change it.
-function othersOf(instructions, tables) {
-  const formulas = instructions.flatMap(({ ways }) =>
-    ways.flatMap((w) => [...w.conditions.map(([f]) => f), ...w.calls, ...w.effects.flatMap((e) => [e.f, e.to])]),
-  );
-  const holders = formulas.flatMap((f) => [...walk(f)]).flatMap((g) => (g[0] === 'cell' ? [g[1]] : []));
-  const isOpen = holders.some((f) => !tables.isSet(f));
-  return (list) => tables.isSet(list) && (!isOpen || !tables.wasListed(list));
+// another one, so writing to `current` can change it, and `current.k` each one that was seen under that name.
+function othersOf(places, tables, names) {
+  const isOpen = places.some(([op, holder]) => op === 'cell' && !tables.isSet(holder));
+  const isNamed = ([op, , key]) => op === 'cell' && typeof key[1] === 'string' && !isScopeKey(key[1]);
+  const open = new Set(places.filter((f) => isNamed(f) && !tables.isSet(f)).map((f) => f[2][1]));
+  const isAlone = (list) => tables.valuesOf(list).every((v) => !(names.get(v?.id)?.size > 1));
+  return (list) =>
+    tables.isSet(list) && isAlone(list) && !(isOpen && tables.wasListed(list)) && !tables.wasNamed(list, open);
 }
 
 // Whether the program can come to a way that nobody recorded while it works this out. That is no error of its own, and
@@ -498,7 +517,7 @@ export function namesFor(
   // A closure that is a register is called like one, `r3`, so no list of registers can be `r`.
   if ([...holders.values()].some((f) => registers.has(f[1]) && places.own.has(str(f)))) mine.add('r');
   // The registers are what the program writes to. A list that it only reads out of gets its name after them.
-  const targets = new Set([...written].map((key) => JSON.parse(key)).flatMap(([op, list]) => (op === 'cell' ? [str(list)] : []))); // prettier-ignore
+  const targets = new Set([...written].map((key) => fromJson(key)).flatMap(([op, list]) => (op === 'cell' ? [str(list)] : []))); // prettier-ignore
   const isRead = ([key]) => Number(!targets.has(key));
   for (const [key, f] of [...holders].sort((a, b) => isRead(a) - isRead(b))) {
     if ((f[0] !== 'var' && f[0] !== 'object') || (/^t\d+$/.test(f[1]) && !places.own.has(key))) continue;
@@ -849,7 +868,7 @@ function functionOf({ lifted, explained, guests, naming }, guest) {
   const outputs = [...run.outputs.values()];
   // A place that holds other things as well can be written over, and then a return goes somewhere else.
   for (const key of functions?.from ?? [])
-    if (!lists.has(key)) rests.add(`an address to go back to left alone in ${text(JSON.parse(key))}`);
+    if (!lists.has(key)) rests.add(`an address to go back to left alone in ${text(fromJson(key))}`);
   const { byteAt } = made.untried;
   const about = { live: made.live, fixed, operands, functions, lists, tables, leave, outputs, byteAt };
   const written = writtenOf(made, about, { lifted, explained });
@@ -861,13 +880,16 @@ function functionOf({ lifted, explained, guests, naming }, guest) {
   );
   if (scopes && !scopes.isSure) rests.add('nothing else changes the variables of the closures');
   const own = ownLists(written);
-  const isOther = othersOf(written, tables);
+  const named = placesIn(written);
+  const objects = namesAtStart(named, tables);
+  const isOther = othersOf(named, tables, objects);
   for (const key of own) {
-    const list = JSON.parse(key);
+    const list = fromJson(key);
     if (isShared(list) || !isOther(list) || scopes?.isOut(list) || besides(list).others.size) own.delete(key);
   }
   const places = new Places(own, guests.shared, showsSame);
   places.see(written.flatMap((b) => b.ways.flatMap((w) => w.effects)));
+  for (const all of objects.values()) if (all.size > 1) places.haveOneList(all.values());
   let helpers = 0;
   const helper = () => ['var', `t${helpers++}`];
   const { instructions, blocks } = blocksOf(written, places, helper);
@@ -1283,7 +1305,7 @@ function isDispatcher(blocks) {
   return [...compared].some(([key, numbers]) => {
     if (numbers.size < 4) return false;
     const read = statements.filter((s) => str(s.to) === key).map((s) => s.f);
-    const sources = [...read, JSON.parse(key)].flatMap((f) => [...walk(f)]).filter((g) => g[0] === 'cell');
+    const sources = [...read, fromJson(key)].flatMap((f) => [...walk(f)]).filter((g) => g[0] === 'cell');
     return sources.some((g) => {
       const places = [...walk(g[2])].filter((k) => k[0] === 'var' || k[0] === 'cell');
       return places.some((p) => statements.filter((s) => same(s.to, p)).length >= 3);
@@ -1347,7 +1369,7 @@ export function changingLists(explained, tables) {
   const ways = [...explained.opcodes.values()].flatMap((o) => [...o.blocks.values()].flat());
   const targets = new Set(ways.flatMap((w) => w.effects.filter((e) => e.target).map((e) => str(e.target[0]))));
   // Writing to `lists[x]` can change any list that lies in another one.
-  const reachesOthers = [...targets].some((key) => !tables.isSet(JSON.parse(key)));
+  const reachesOthers = [...targets].some((key) => !tables.isSet(fromJson(key)));
   return (list) => targets.has(str(list)) || (reachesOthers && tables.wasListed(list));
 }
 const writtenIn = (bodies) => new Set([...bodies.values()].flat().flatMap((b) => b.body.map((s) => str(s.to))));

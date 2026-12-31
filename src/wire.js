@@ -33,7 +33,7 @@ class Body {
 // is the same with streams that run side by side; each of them is one message here, and what has no stream is a
 // datagram.
 class Socket {
-  messages = [];
+  messages = []; // `hole`: something of the same direction was lost before it
   whole = true;
   #next = [0, 0];
   #open = new Map();
@@ -58,6 +58,7 @@ class Socket {
         opcode: type,
         at: time,
         ...(channel !== undefined && { stream: channel }),
+        ...(hole && { hole }),
         parts: [],
         whole: type !== 0 && !(hole && channel !== undefined),
       });
@@ -95,6 +96,7 @@ export class Wire {
       if (kind === 'NetworkRequest' && f.url !== undefined) {
         r.id ??= f.request;
         r.process = f.process;
+        if (f.flags & 1) r.isPrivate = true;
         if (f.method) r.method = f.method;
         r.hops.push({ url: f.url, at: time, ...(f.method && { method: f.method }) });
       } else if (kind === 'NetworkRequest') {
@@ -142,12 +144,13 @@ function markUploads(hops) {
   });
 }
 
-function finish({ task, id, process, method, hops, sent, got, encoding, socket, closed }, error, ended) {
+function finish({ task, id, process, isPrivate, method, hops, sent, got, encoding, socket, closed }, error, ended) {
   markUploads(hops);
   const out = {
     task,
     id,
     process,
+    ...(isPrivate && { isPrivate }),
     ...(method && { method }),
     hops,
     ended,

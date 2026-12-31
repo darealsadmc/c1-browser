@@ -195,11 +195,12 @@ const BYTES = 3;
 const [TYPE, URL_FIELD, VALUE, PATH, ORDER] = [2, 5, 8, 20, 51];
 const TAPE = 62;
 const SCRIPTS = 75;
+const SOCKETS = 78;
 const MAGIC = Buffer.from([0x43, 0x31, 0x52, 0x45, 0x43, 0, 0, 1]);
 
 // The tape file: a recording with nothing but Tape records. `change(run, realm)` may return another run, or
 // several for its parts, to see what follows from it. `threads` are those of an OrderBook; the first realm of a thread
-// carries the order for all of it. `tables` are those of a ScriptBook.
+// carries the order for all of it. `tables` are those of a ScriptBook and of a SocketBook.
 export function makeTapes(realms, change = (run) => run, threads = [], tables = []) {
   const out = [MAGIC];
   const put = (kind, { worker, url, path }, value, more = []) => {
@@ -227,7 +228,9 @@ export function makeTapes(realms, change = (run) => run, threads = [], tables = 
     orders.delete(thread);
     put(TAPE, realm, packed.bytes(), order?.length ? [field(ORDER, BYTES, order)] : []);
   }
-  for (const table of tables) put(SCRIPTS, table, table.packed ?? packScripts(table.scripts));
+  for (const table of tables) {
+    put(table.sockets ? SOCKETS : SCRIPTS, table, table.packed ?? packScripts(table.scripts));
+  }
   return Buffer.concat(out);
 }
 
@@ -246,11 +249,17 @@ export function readTapes(bytes) {
     });
 }
 
-// The tables of scripts in a tape file, as makeTapes() takes them.
+// The tables of scripts and of WebSockets in a tape file, as makeTapes() takes them.
 export function readTables(bytes) {
   return readRecording(bytes)
-    .records.filter((r) => r.kind === 'Scripts')
-    .map(({ fields: f }) => ({ worker: f.type === 'worker', url: f.url ?? '', path: f.path ?? '', packed: f.value }));
+    .records.filter((r) => r.kind === 'Scripts' || r.kind === 'Sockets')
+    .map(({ kind, fields: f }) => ({
+      worker: f.type === 'worker',
+      url: f.url ?? '',
+      path: f.path ?? '',
+      packed: f.value,
+      sockets: kind === 'Sockets',
+    }));
 }
 
 // The browser makes every blob address. A replay has it use the recorded one where it can; media sources and older
@@ -262,7 +271,7 @@ const isRename = (d) => d.api === RENAMED || (d.type === SIMILAR_PAGE && d.url.s
 export function notKept(tapes) {
   const found = new Map();
   for (const [api, runs] of tapes.flatMap((t) => [...t.apis])) {
-    const lost = calls(runs.filter((r) => r.kind === ANSWER.notKept));
+    const lost = calls(runs.filter((r) => r.kind === ANSWER.notKept || r.kind === ANSWER.digest));
     const old = found.get(api) ?? { api, count: 0, of: 0 };
     found.set(api, { api, count: old.count + lost, of: old.of + calls(runs) });
   }

@@ -10,10 +10,17 @@ import { fromPage } from './untrusted.js';
 
 const NEWEST = 20;
 const NAMELESS = 'requests, and cookies without one, of which no record says which page they are of';
-const leftIn = ({ session: { unasked } }) => {
-  const n = unasked.requests + unasked.alone;
-  return n ? { left_out: n, left_out_are: NAMELESS } : {};
+const PRIVATELY = 'requests and cookies of private windows';
+const leftIn = ({ session: { unasked, leftPrivate } }) => {
+  const [nameless, privately] = [unasked.requests + unasked.alone, leftPrivate.requests + leftPrivate.cookies];
+  const are = [nameless && NAMELESS, privately && PRIVATELY].filter(Boolean).join('; ');
+  return are ? { left_out: nameless + privately, left_out_are: are } : {};
 };
+// What a bundle for an agent must not hold, by the names of leave-out.js.
+const withoutIn = ({ session: { unasked, leftPrivate } }) => ({
+  tasks: unasked.tasks.union(leftPrivate.tasks),
+  cookies: unasked.cookies.union(leftPrivate.marks),
+});
 
 // The open browser goes on writing into its file, and a session is saved as a link to it.
 function still(files) {
@@ -24,7 +31,7 @@ function still(files) {
 }
 
 export function libraryVerbs(store, { str, int, open, held, summary, sessions, traces, book }) {
-  const everySession = () => store.all('SELECT * FROM instances ORDER BY id DESC').filter((i) => held.mayName(i.url));
+  const everySession = () => store.all('SELECT * FROM instances ORDER BY id DESC').filter((i) => held.mayList(i));
   const told = (instance) => {
     const { id, url, label, started, kind, browser, requests, scripts, events } = summary(instance);
     return {
@@ -107,7 +114,7 @@ export function libraryVerbs(store, { str, int, open, held, summary, sessions, t
             url: from.instance(id).url,
             programs,
             build: opened.build,
-            without: opened.session.unasked,
+            without: withoutIn(opened),
           });
           const told = programs.length && { programs: programs.map((p) => ({ script, instructions: lengthOf(p) })) };
           return { file, size, ...leftIn(opened), ...told, ...replayable(from, id) };

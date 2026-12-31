@@ -38,21 +38,17 @@ test('what a page only wrote is hidden in a capture', { skip, timeout: 60000 }, 
   const shown = await captured(t);
   assert.ok((await shown('open')).includes(OPEN));
   for (const name of ['local', 'session', 'cookie']) assert.ok(!(await shown(name)).includes(VALUES[name]), name);
-  await t.test('also by the name of a property', { todo: 'needs build 52' }, async () => {
+  await t.test('also by the name of a property', async () => {
     assert.ok(!(await shown('byName')).includes(VALUES.byName));
   });
 });
 
 // The page makes a request and puts its answer into a cache. Only objects are given, so the engine has to say which.
-for (const [name, put, todo] of [
+for (const [name, put] of [
   ['by its address', `cache.put('/me', answer)`],
-  [
-    'with a request',
-    `cache.put(new Request('/me'), answer)`,
-    'needs engine/pending/issue-13-address-of-a-response.patch',
-  ],
+  ['with a request', `cache.put(new Request('/me'), answer)`],
 ])
-  test(`an answer that goes into a cache ${name} is hidden`, { skip, todo, timeout: 60000 }, async (t) => {
+  test(`an answer that goes into a cache ${name} is hidden`, { skip, timeout: 60000 }, async (t) => {
     const code = `(async () => {
       const [cache, answer] = [await caches.open('c'), await fetch('/me')];
       const { token } = await answer.clone().json();
@@ -71,3 +67,29 @@ for (const [name, put, todo] of [
     assert.match(JSON.stringify(recordings), /mark-cached\\":\\"/, 'the page sent it');
     assert.ok(!JSON.stringify(recordings).includes(VALUES.local));
   });
+
+// Nobody saw this text being put there, as if an earlier visit had done it: a blob is no text.
+test('what a page reads out of a cache is hidden', { skip, timeout: 60000 }, async (t) => {
+  const code = `(async () => {
+    const cache = await caches.open('c');
+    const said = (name, token) => fetch('/sent', { method: 'POST', body: JSON.stringify({ ['mark-' + name]: token }) });
+    const values = ${JSON.stringify([VALUES.local, VALUES.session, VALUES.cookie])}.map((token) => JSON.stringify({ token }));
+    for (const [n, value] of values.entries()) await cache.put('/' + n, new Response(new Blob([value])));
+    const read = (n) => cache.match('/' + n);
+    said('json', (await (await read(0)).json()).token);
+    said('text', JSON.parse(await (await read(1)).text()).token);
+    said('bytes', JSON.parse(new TextDecoder().decode(await (await read(2)).arrayBuffer())).token);
+  })();`;
+  const page = `<!doctype html><title>t</title><link rel=icon href="data:,"><script src=/a.js></script>`;
+  const home = await serve(t, { '/': ['text/html', page], '/a.js': ['text/javascript', code] });
+  const store = Store.temporary();
+  t.after(() => store.remove());
+  const { call } = harness(store, { typed: true, mask: true });
+  await call('capture', { url: `${home}/`, headless: true });
+  for (const [name, value] of Object.entries({ json: VALUES.local, text: VALUES.session, bytes: VALUES.cookie })) {
+    const { total, recordings } = await call('search', { text: `mark-${name}` });
+    assert.ok(total > 0, name);
+    const sent = JSON.stringify(recordings).split(`mark-${name}`).slice(1).join();
+    assert.ok(!sent.includes(value), name);
+  }
+});

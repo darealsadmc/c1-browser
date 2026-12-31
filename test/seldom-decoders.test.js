@@ -9,15 +9,13 @@ import { traceOf } from '../src/step-traces.js';
 import { skip } from './hook.js';
 import { KINDS, read, runs } from './one-instruction.js';
 
-const LATER = 'comes with the V8 test program of build 53'; // Today's has no TextDecoder
 // What makes a text of a list of bytes: beside all decoders, and in each of them.
 const WAYS = {
   'TextDecoder in a function for all': {
     beside: 'const D = TextDecoder; const textOf = (bytes) => new D().decode(new Uint8Array(bytes));',
     make: 'textOf(out)',
-    todo: LATER,
   },
-  'TextDecoder in each': { beside: '', make: "new TextDecoder('utf-8').decode(Uint8Array.from(out))", todo: LATER },
+  'TextDecoder in each': { beside: '', make: "new TextDecoder('utf-8').decode(Uint8Array.from(out))" },
   'letters in a function for all': {
     beside: 'const textOf = (bytes) => String.fromCharCode(...bytes);',
     make: 'textOf(out)',
@@ -70,7 +68,7 @@ const direct = (source, inputs) => vm.runInNewContext(`${source}(...${JSON.strin
 
 for (const [what, way] of Object.entries(WAYS))
   for (const [kind, make] of Object.entries(VMS))
-    test(`a VM behind decoders that hardly run is read: ${what}, ${kind}`, { skip, todo: way.todo }, async () => {
+    test(`a VM behind decoders that hardly run is read: ${what}, ${kind}`, { skip }, async () => {
       for (const isOther of [false, true]) {
         // Each written another way: then only the function for all says that they belong together.
         if (isOther && !way.beside) continue;

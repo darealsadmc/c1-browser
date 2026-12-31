@@ -1,6 +1,7 @@
 //! What can be said of a formula itself, the functions below the class in src/shadow.js.
 
 use super::node::{Call, Kind, Node, Op, Size, N, NONE};
+use super::place::entry_of;
 use super::state::{State, CALL};
 use super::words::What;
 use crate::value::{int32, numbers, Sign, Val};
@@ -30,11 +31,11 @@ fn range_of_entries(kind: Op) -> Option<(f64, f64)> {
     })
 }
 // Uint8ClampedArray: to the nearest one, and to the even one of two.
-fn clamped(x: f64) -> f64 {
+pub(crate) fn clamped(x: f64) -> f64 {
     if x.is_nan() {
         0.0
     } else {
-        x.clamp(0.0, 255.0).round_ties_even()
+        x.clamp(0.0, 255.0).round_ties_even() + 0.0 // -0 becomes 0
     }
 }
 
@@ -98,6 +99,20 @@ impl State<'_> {
             (Val::Number(a), Val::Number(b)) => numbers(sign, a, b),
             _ => self.texts.two(sign, a, b, &self.cuts),
         }
+    }
+    /// The place of an entry as a number, for `list['1']` too, or nothing for another field
+    pub(super) fn entry_named(&mut self, key: N) -> N {
+        let v = self.v(key);
+        if is_whole(v) {
+            return key;
+        }
+        let Val::Text(text) = v else { return NONE };
+        let Some(at) = entry_of(self.texts.units(text)) else { return NONE };
+        let v = Val::Number(f64::from(at));
+        if self.is_const(key) {
+            return self.constant(v);
+        }
+        self.add(Node::one(Op::Number, key, v))
     }
     /// a + 2 - 1 is a + 1: the top of a stack has to look the same however it was reached.
     pub(super) fn plus(&mut self, node: N, n: f64) -> N {

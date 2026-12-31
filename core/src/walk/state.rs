@@ -1016,7 +1016,7 @@ impl<'a> State<'a> {
     }
 
     // ---- What nobody can reach any more
-    pub(super) fn collect(&mut self, more: &[N]) {
+    pub(super) fn collect(&mut self, more: &[N], mut hangs_on: impl FnMut(N, &mut Vec<N>)) {
         // What was set aside goes on later.
         let aside: Vec<i64> = self.set_aside.iter().map(|(epoch, _)| *epoch).collect();
         let now = self.epoch;
@@ -1058,9 +1058,9 @@ impl<'a> State<'a> {
         all.extend(self.by_name.iter().flat_map(ByName::nodes));
         all.extend(self.remembered.iter().flat_map(Remembered::nodes));
         for n in all {
-            self.nodes.mark(n);
+            self.nodes.mark(n, &mut hangs_on);
         }
-        self.forms.forget_unmarked(&mut self.nodes);
+        self.forms.forget_unmarked(&mut self.nodes, &mut hangs_on);
         self.nodes.sweep();
     }
 }
@@ -1113,4 +1113,5 @@ pub(super) const CALL: Call = Call {
     is_passed: false,
     kind: Kind::Plain,
     length: 0.0,
+    site: 0,
 };

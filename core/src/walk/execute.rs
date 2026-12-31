@@ -398,7 +398,10 @@ impl<E: Eyes> Walk<'_, E> {
             Does::True => self.state.constant(Val::Bool(true)),
             Does::False => self.state.constant(Val::Bool(false)),
             Does::Hole | Does::JumpLoop => self.state.constant(Val::Other),
-            Does::Constant => self.state.constant(pool(0)),
+            Does::Constant => match pool(0) {
+                Val::Other => return Err(Fault::Refused("a BigInt")),
+                v => self.state.constant(v),
+            },
             Does::Increase => {
                 let a = self.counted(acc);
                 self.with_number(Sign::Add, a, 1.0)

@@ -228,7 +228,9 @@ impl<E: Eyes> Walk<'_, E> {
             self.eyes.takes(&mut self.state, &all);
         }
         if is_native {
-            self.resized(&text, of, args, v, is_spread);
+            let given: Vec<Val> = args.iter().map(|n| self.value_or_none(*n)).collect();
+            let count = if call.is_spread { None } else { Some(args.len()) };
+            self.resized(&text, of, &given, v, count);
         }
         // What it holds now depends on how much was in the list, also if the script made it out of constants.
         if let (true, Some(id)) = (is_spread && is_native && !is_pure, self.state.id_of(of)) {
@@ -284,27 +286,84 @@ impl<E: Eyes> Walk<'_, E> {
             self.eyes.rewrote(&mut self.state, node, &ids);
         }
     }
-    // How long a list is after these. push() and pop() are followed entry by entry.
-    fn resized(&mut self, name: &str, list: Val, args: &[N], v: Val, is_spread: bool) {
-        let s = &mut self.state;
-        let Some(id) = s.id_of(list) else { return };
-        let Some(before) = s.lengths.get(&id).copied() else { return };
-        if is_spread && name == "splice" {
-            s.lengths.remove(&id);
-            return;
+    fn value_or_none(&self, n: N) -> Val {
+        if n == NONE {
+            Val::Undefined
+        } else {
+            self.state.v(n)
         }
-        let now = match name {
-            "push" if is_spread => number(v),
-            "shift" => Some((before - 1.0).max(0.0)),
-            "unshift" => number(v),
-            "splice" if v.is_ref() => {
-                let taken = crate::value::number_of_text(s.about(v));
-                Some(before - taken + (args.len() as f64 - 2.0).max(0.0))
+    }
+    // How long lists are after a function of the language. `on` is its `this`, `count` how many arguments it got if
+    // anybody knows. push() and pop() on a list that is known are followed entry by entry.
+    fn resized(&mut self, name: &str, on: Val, given: &[Val], v: Val, count: Option<usize>) {
+        if matches!(name, "apply" | "call") {
+            return self.resized_for(name == "call", on, given, v);
+        }
+        let s = &mut self.state;
+        let known = s.id_of(on).and_then(|id| Some((id, *s.lengths.get(&id)?)));
+        if let Some((id, before)) = known.filter(|_| matches!(name, "pop" | "push" | "shift" | "splice" | "unshift")) {
+            let now = match name {
+                "push" | "unshift" => number(v),
+                "pop" | "shift" => Some((before - 1.0).max(0.0)),
+                _ => count.filter(|_| v.is_ref()).map(|count| {
+                    let taken = crate::value::number_of_text(s.about(v));
+                    before - taken + (count as f64 - 2.0).max(0.0)
+                }),
+            };
+            match now {
+                Some(now) => s.lengths.insert(id, now),
+                None => s.lengths.remove(&id),
+            };
+        }
+        if let Some(id) = given.first().and_then(|first| s.id_of(*first)) {
+            let length = s.lengths.get(&id).copied().unwrap_or(f64::NAN);
+            let is_inside = given.get(1).and_then(|key| number(*key)).is_some_and(|key| key >= 0.0 && key < length);
+            let is_put = name == "defineProperty" || (name == "set" && given.len() > 2); // Reflect.set()
+            if matches!(name, "assign" | "defineProperties") || (is_put && !is_inside) {
+                s.lengths.remove(&id);
             }
-            _ => None,
-        };
-        if let Some(now) = now {
-            s.lengths.insert(id, now);
+        }
+        // `[1].forEach([].push, list)`: a function that no trace shows is called with what is given here.
+        if given.iter().any(|v| self.is_unseen_code(*v)) {
+            given.iter().for_each(|v| self.loses_length(*v));
+        }
+    }
+    // f.call(on, …), f.apply(on, all) and Reflect.apply(f, on, all). What a function of the script does is seen.
+    fn resized_for(&mut self, is_call: bool, own: Val, given: &[Val], v: Val) {
+        let all: Vec<Val> = Some(own).filter(|own| self.state.is_code(*own)).iter().chain(given).copied().collect();
+        let Some(f) = all.first().copied().filter(|f| self.is_unseen_code(*f)) else { return };
+        if self.state.what(f) == Some(What::Bound) {
+            return all.into_iter().for_each(|v| self.loses_length(v));
+        }
+        let on = all.get(1).copied().unwrap_or(Val::Undefined);
+        let name = self.state.about(f).to_string();
+        if is_call {
+            let rest = all.get(2..).unwrap_or(&[]);
+            return self.resized(&name, on, rest, v, Some(rest.len()));
+        }
+        match all.get(2).copied().filter(|all| !all.is_nothing()) {
+            None => self.resized(&name, on, &[], v, Some(0)),
+            Some(passed) => {
+                let s = &mut self.state;
+                let id = s.id_of(passed);
+                let entry = |n| id.and_then(|id| s.held_entry(id, n)).map_or(Val::Undefined, |held| held.v);
+                let values = [0.0, 1.0, 2.0].map(entry);
+                let count = self.state.length_of(passed).map(|length| length as usize);
+                self.resized(&name, on, &values, v, count);
+            }
+        }
+    }
+    fn is_unseen_code(&self, v: Val) -> bool {
+        matches!(self.state.what(v), Some(What::Native | What::Bound))
+    }
+    // Nobody knows how long a list is now, or one that was bound to a function.
+    fn loses_length(&mut self, v: Val) {
+        let s = &mut self.state;
+        let Some(id) = s.id_of(v) else { return };
+        s.lengths.remove(&id);
+        let bound = s.bound.get(&id).map_or(Vec::new(), |made| made.args.clone());
+        for id in bound.into_iter().filter(|n| *n != NONE).filter_map(|n| s.id_of(s.v(n))).collect::<Vec<_>>() {
+            s.lengths.remove(&id);
         }
     }
 

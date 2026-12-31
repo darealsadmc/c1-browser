@@ -64,6 +64,7 @@ impl<'a, E: Eyes> Walk<'a, E> {
                 let id = self.varint()? as usize;
                 self.state.by_object.get(id).copied().unwrap_or(Val::Undefined)
             }
+            8 => return Err(Fault::Refused("a BigInt")), // Its calculations are not here yet, and its pieces would follow
             _ => Val::Other,
         })
     }
@@ -148,7 +149,7 @@ impl<'a, E: Eyes> Walk<'a, E> {
             }
             if self.state.nodes.is_full() {
                 let more = self.eyes.nodes();
-                self.state.collect(&more);
+                self.state.collect(&more, |n, left| self.eyes.hangs_on(n, left));
                 self.eyes.swept(&mut self.state);
             }
         }
@@ -389,14 +390,14 @@ impl<'a, E: Eyes> Walk<'a, E> {
                 self.state.ghosts -= 1;
                 continue;
             }
-            let Some(gone) = self.state.frames.pop() else { break };
+            let Some(mut gone) = self.state.frames.pop() else { break };
             self.state.ghosts = gone.ghosts;
             let last = gone.last.map(|i| self.state.code.names[i.name as usize].text.as_str());
             // It ended in the middle of something: that threw.
             if !matches!(last, Some("Return" | "SuspendGenerator" | "Throw" | "ReThrow")) {
                 self.fails(Some(&gone))?;
             }
-            self.eyes.leave(&mut self.state, &gone);
+            self.eyes.leave(&mut self.state, &mut gone);
             // What a generator gives when it stops is what the call gives.
             let is_given = matches!(last, Some("Return" | "SuspendGenerator"));
             gave = Some((if is_given { gone.acc } else { NONE }, gone));

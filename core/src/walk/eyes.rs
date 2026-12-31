@@ -130,7 +130,8 @@ pub trait Eyes {
     fn enter(&mut self, s: &mut State) -> Option<u32> {
         None
     }
-    fn leave(&mut self, s: &mut State, gone: &Frame) {}
+    /// What the function gives, `gone.acc`, can be put into another node here: its caller goes on with that.
+    fn leave(&mut self, s: &mut State, gone: &mut Frame) {}
     /// What was thrown is in the accumulator now. `is_known`: the script threw it, and it is the same node.
     /// `by`: what was thrown, or the operation that failed, or NONE.
     fn caught(&mut self, s: &mut State, is_known: bool, by: N) {}
@@ -163,6 +164,8 @@ pub trait Eyes {
     fn nodes(&mut self) -> Vec<N> {
         Vec::new()
     }
+    /// This node stays, so what was noted about it does too: the nodes in there. NONE can be among them.
+    fn hangs_on(&mut self, node: N, left: &mut Vec<N>) {}
     /// Those that nobody needed are gone, and their numbers are given to others from now on.
     fn swept(&mut self, s: &mut State) {}
 }

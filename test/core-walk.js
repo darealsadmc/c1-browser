@@ -29,6 +29,7 @@ export const WAYS = {
 /** And those of whoever makes a program of the formulas */
 export const FOR_PROGRAMS = {
   'as for a program': { how: FOR_CODE | PROGRAM | PRECISE | CUT_ROUND, isSecond: true },
+  'as for a program, with the helpers of the lift': { how: HELPED | FOR_CODE | PROGRAM | PRECISE | CUT_ROUND },
   'as for parts of a program': { how: FOR_CODE | FOR_SOME | PROGRAM | PRECISE | CUT },
   'with some formulas kept': { how: FOR_CODE | PROGRAM | PRECISE | KEEPS, isSecond: true },
   'as for parts from the middle': { how: FOR_CODE | FOR_SOME | PROGRAM | PRECISE | CUT | BEGINS },
@@ -286,8 +287,8 @@ class Listener {
   // What the helpers of the lift say to what was heard just now
   help(ask) {
     if (!(this.how & HELPED)) return;
-    const { nodes, values, numbers } = ask((this.helped ??= new Helped(this.shadow)));
-    this.hear('helped', nodes, [...values.map(ofValue), ...numbers.map(ofNumber)]);
+    const { nodes = [], values = [], numbers = [], places = [] } = ask((this.helped ??= new Helped(this.shadow)));
+    this.hear('helped', nodes, [...values.map(ofValue), ...numbers.map(ofNumber), ...places.map(ofPlace)]);
   }
   helpQuietly(tell) {
     if (this.how & HELPED) tell((this.helped ??= new Helped(this.shadow)));
@@ -308,6 +309,10 @@ class Listener {
         if (new Set(nodes).size === 1) return first;
         const isOne = nodes.every(({ v }) => v !== OTHER && isSame(v, first.v));
         return { op: 'given', what: 'one', args: nodes, ...(isOne ? { v: first.v } : { v: OTHER, isOpen: true }) };
+      },
+      leave: (f) => {
+        this.hear('leave', [f.acc], [f.id, f.isGhost ? 1 : 0, f.last ? f.last.offset + 1 : 0]);
+        if (f.id % 3 === 1 && f.acc) f.acc = { op: 'given', what: 'picked', args: [f.acc], v: f.acc.v };
       },
       isShared: (v) => isChosen(v, 7),
       isAsked: (v) => isChosen(v, 5),
@@ -379,15 +384,26 @@ class Listener {
       },
       caught: (f, isKnown, by) => this.hear('caught', [f.acc, by], [isKnown ? 1 : 0]),
       rewrote: (node, ids) => this.hear('rewrote', [node], ids.map(ofId)),
-      view: (v, buffer, start, about) =>
-        this.hear('view', [], [ofValue(v), ofValue(buffer), ofValue(start), ofText(about)]),
-      bufferOf: (view, buffer) => this.hear('bufferOf', [], [ofValue(view), ofValue(buffer)]),
-      part: (from, start, v) => this.hear('part', [], [ofValue(from), ofValue(start), ofValue(v)]),
+      view: (v, buffer, start, about) => {
+        this.hear('view', [], [ofValue(v), ofValue(buffer), ofValue(start), ofText(about)]);
+        this.help((helped) => helped.view(v, buffer, start, about));
+      },
+      bufferOf: (view, buffer) => {
+        this.hear('bufferOf', [], [ofValue(view), ofValue(buffer)]);
+        this.help((helped) => helped.bufferOf(view, buffer));
+      },
+      part: (from, start, v) => {
+        this.hear('part', [], [ofValue(from), ofValue(start), ofValue(v)]);
+        this.help((helped) => helped.part(from, start, v));
+      },
       counts: (node) => this.hear('counts', [node]),
       takesAsMany: (count) => this.hear('takesAsMany', [count]),
       takes: (nodes) => this.hear('takes', nodes),
       makes: (v) => this.hear('makes', [], [ofValue(v)]),
-      numbered: (was, v) => this.hear('numbered', [], [ofValue(was), ofValue(v)]),
+      numbered: (was, v) => {
+        this.hear('numbered', [], [ofValue(was), ofValue(v)]);
+        this.helpQuietly((helped) => helped.numbered(was, v));
+      },
     };
   }
   eyes() {
@@ -402,6 +418,7 @@ class Listener {
       at: (_, f) => hear('at', [], [f.code.number, lastOf(f)]),
       head: (_, offset) => {
         hear('head', [], [offset]);
+        this.helpQuietly((helped) => helped.head());
         if (this.how & KEEPS) this.cutKeeping();
         else if (this.how & CUT) this.shadow.cut();
         if (this.how & CUT_ROUND) this.shadow.cutRound();
@@ -418,6 +435,7 @@ class Listener {
       branch: (node, answer, _, { offset }) => {
         hear('branch', [node], [yes(answer), offset]);
         const f = this.shadow.frames.at(-1);
+        this.helpQuietly((helped) => helped.branch(node, f, { offset }));
         this.helpQuietly((helped) => helped.asks([f.code.number, lastOf(f)], node));
         cutInside();
       },
@@ -429,7 +447,7 @@ class Listener {
       touch: (object, key) => hear('touch', [object, key]),
       load: (node, object, key) => {
         hear('load', [node, object, key]);
-        this.help((helped) => helped.load(node, key));
+        this.help((helped) => helped.load(node, object, key));
         const f = this.shadow.frames.at(-1);
         this.helpQuietly((helped) => helped.asks([f.code.number, lastOf(f)], key));
         cutInside();
@@ -450,8 +468,8 @@ class Listener {
       },
       call: (node) => {
         hear('call', [node], aside());
+        this.help((helped) => helped.call(node, this.shadow.frames.at(-1)));
         this.tellsContents(node);
-        this.helpQuietly((helped) => helped.call(node));
       },
       makesCode: (nodes) => hear('makesCode', nodes),
       enter: (f, caller, passed) => {

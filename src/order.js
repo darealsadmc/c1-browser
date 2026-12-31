@@ -14,8 +14,12 @@ const TYPES = {
   7: 'script',
   8: 'parser',
   9: 'network',
+  10: 'answered',
 };
 const UNKNOWN = 'not known';
+// Since the 53rd build: a promise of the browser was kept, and what waited for it ran. `answer` is another turn: a
+// function that was called while that code ran.
+const isAnswered = (what) => what.startsWith('answered ');
 
 // The number in a blob's address and the query of any other differ from visit to visit.
 export const withoutNonce = (url) =>
@@ -89,6 +93,11 @@ export class OrderBook {
           if (!c) return UNKNOWN;
           // The event that hands over a message: the message says more, because it names its sender.
           if (TYPES[c.type] === 'event' && TYPES[causes.get(c.because)?.type] === 'message') return words(c.because);
+          // The moment an answer let the code go on that waited for it. The answer says for whom.
+          if (TYPES[c.type] === 'answered') {
+            const answer = words(c.because);
+            return answer.startsWith('answer ') ? answer.replace('answer', 'answered') : UNKNOWN;
+          }
           const from = c.place
             ? ` from ${where(c.place)}`
             : c.script
@@ -112,13 +121,26 @@ export class OrderBook {
 
 // The turns of one thread as engine/turn_tape.h reads them: how many in a row, and the text, or nothing and the number
 // of a text that came before. What has no known reason cannot be waited for. The engine makes the same texts; both have
-// to change together.
+// to change together. Nothing waits for the network either, since an answer that never comes would hold up all that is
+// behind it. But no answer should be there before the code that ran before it: its place is written behind the turns.
+// Nothing waits for `answered` for the same reason; the answer of the network that brings it has its place already.
+// An XMLHttpRequest says `load` while its answer ends, and the end is written down after that. So events right before
+// an answer are taken for its own: waiting for them would be waiting for itself.
 export function packTurns(turns) {
   const out = new Packer();
   const texts = new Map();
+  const arrivals = []; // [behind how many entries, text]
+  let entries = 0;
+  let own = 0; // So many of them are events since the last other turn or answer
   for (const [what, count] of turns) {
-    // A replay does not wait for the network yet: an answer that never comes would hold up everything behind it.
-    if (what === UNKNOWN || what.startsWith('network ')) continue;
+    if (what === UNKNOWN || isAnswered(what)) continue;
+    if (what.startsWith('network ')) {
+      for (let i = 0; i < count; i++) arrivals.push([entries - own, what]);
+      own = 0;
+      continue;
+    }
+    entries++;
+    own = what.startsWith('event ') ? own + 1 : 0;
     out.varint(count);
     const known = texts.get(what);
     if (known === undefined) {
@@ -130,6 +152,14 @@ export function packTurns(turns) {
       out.varint(known);
     }
   }
+  if (arrivals.length && entries) out.varint(0);
+  let last = 0;
+  for (const [behind, what] of entries ? arrivals : []) {
+    const text = Buffer.from(what, 'latin1');
+    out.varint(behind - last);
+    out.text(text);
+    last = behind;
+  }
   return out.bytes();
 }
 
@@ -137,9 +167,10 @@ export function packTurns(turns) {
 // network had arrived. They are recorded since the 52nd build.
 const isMoment = ([what]) => /^(parser|network) /.test(what);
 // Without them, and what they stood between is one entry again when it is the same.
-function codeOf(turns) {
+function codeOf(turns, knowsAnswers) {
   const out = [];
-  for (const [what, count] of turns.filter((turn) => !isMoment(turn))) {
+  for (const [what, count] of turns) {
+    if (isMoment([what]) || (!knowsAnswers && isAnswered(what))) continue;
     if (out.at(-1)?.[0] === what) out.at(-1)[1] += count;
     else out.push([what, count]);
   }
@@ -152,9 +183,10 @@ const total = (turns) => turns.reduce((n, [, count]) => n + count, 0);
 
 // Where each thread of a replay leaves the recorded order of its code.
 export function compareOrder(recorded, replayed) {
-  const left = recorded.map((t) => ({ ...t, turns: codeOf(t.turns) }));
+  const knowsAnswers = recorded.some((t) => t.turns.some(([what]) => isAnswered(what)));
+  const left = recorded.map((t) => ({ ...t, turns: codeOf(t.turns, knowsAnswers) }));
   return replayed.map(({ url, path = '', worker, turns: all }) => {
-    const turns = codeOf(all);
+    const turns = codeOf(all, knowsAnswers);
     const alike = (t) => t.worker === worker && withoutNonce(t.url) === withoutNonce(url);
     const there = path ? left.findIndex((t) => alike(t) && t.path === path) : -1;
     const i = there < 0 ? left.findIndex(alike) : there;
