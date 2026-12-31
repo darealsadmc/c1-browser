@@ -236,10 +236,10 @@ export class Guests {
       own.set(run, new Map([...before.get(id), ...mine]));
       for (const [place] of mine) changed.add(place);
     };
-    // A function that one of these runs made works on what that one has.
+    // A function that one of these runs made works on what that one has, and so does a block that it runs at once.
     const runOf = (run) => {
       let at = run;
-      while (at && !objects.has(at)) at = this.makerOf(at);
+      while (at && !objects.has(at)) at = at.parent?.callee ? this.makerOf(at) : this.#lifted.runs[at.parent?.run];
       return at;
     };
     const isRead = (run, id, place, v) => {

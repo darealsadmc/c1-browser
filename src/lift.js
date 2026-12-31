@@ -1711,31 +1711,25 @@ function cut(records, dispatch, about, most) {
     shadowEyes.isWritten = (v) => functions.isWritten(v);
     shadowEyes.isOneOfMany = (v) => !!step && !away() && copies.isOneOfMany(v);
   }
+  const goesOut = (callee, by = null) => {
+    [leaving, through] = [callee, by];
+    return true;
+  };
   shadowEyes.outside = ({ callee, receiver, args, name }, code, site) => {
     if (!step) return false;
     const isGiven = callee?.v?.what === 'native' && callsAtOnce(name) && functions.asked.has(code.number);
-    if (!first && (isGiven || functions.staysWhole(code))) {
-      leaving = null;
-      return true;
-    }
-    if (isInterpreter(code)) {
-      leaving = null;
-      return true;
-    }
+    if ((!first && (isGiven || functions.staysWhole(code))) || isInterpreter(code)) return goesOut(null);
     const passes = name === 'apply' || name === 'call';
     const target = passes ? (isCode(receiver?.v) ? receiver : args[0]) : callee;
     if (!target || !isLookedUp(target) || target.v === handler || handlers.wasPicked(target.v)) return false;
     if (isAccessor(target)) {
       if (first && ofHandlers.has(target.v.id)) accesses.add(place(running, bytecode));
       if (!accesses.has(place(running, bytecode))) return false; // One of the interpreter
-      leaving = target.v;
-      return true;
+      return goesOut(target.v);
     }
     if (first) copies.calledFrom(site, code);
     else if (copies.accessors.has(code.number)) return false;
-    leaving = target.v;
-    through = passes ? { name, at: target === receiver ? 0 : 1 } : null;
-    return true;
+    return goesOut(target.v, passes ? { name, at: target === receiver ? 0 : 1 } : null);
   };
   // A getter or a setter under a name of the program. What else is read or written there is a step as well then: the
   // code of the handler says no more than `object[key]`.

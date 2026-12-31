@@ -112,6 +112,7 @@ const AT = {
   takesTwice: [0, 18],
   late: [0, 23],
   keeps: [0, 18],
+  deep: [0, 10, 16],
   scope: [0, 6],
 };
 const BLOCKS = {
@@ -124,6 +125,8 @@ const BLOCKS = {
   keeps: [6, 1, 8, 0, 9, 0, 1, 0, 7, 1, 9, 0, 1, 1, 7, 1, 3, 5, 1, 0, 8, 0, 9, 0, 2, 3, 4, 9, 0, 3, 5],
   late: [1, 1, 8, 1, 6, 1, 8, 0, 9, 0, 7, 0, 1, 0, 8, 1, 9, 0, 7, 0, 3, 5, 0, 9, 2, 2, 3, 4, 5], // d1 = a in between
 };
+// g(a) + b, where g(n) = (() => n * 3)() + 1
+BLOCKS.deep = [6, 1, 1, 0, 7, 1, 1, 1, 3, 5, 11, 2, 2, 1, 3, 5, 10, 0, 2, 3, 4, 5];
 BLOCKS.scope = [11, 1, 1, 1, 3, 5, 10, 0, 12, 4, 5]; // (() => a * scope.k)() + b
 const KEEPS = 'me.defs = []; for (let i = 0; i < 2; i++) me.defs[i] = { value: undefined };';
 const PLAIN = {
@@ -154,6 +157,7 @@ const SCOPE = {
   begin: `${PLAIN.begin} me.scope = this ?? W;`,
 };
 const MORE = {
+  'in a block, with its address in a table': { ...TABLE, program: 'deep' },
   'that runs at once and works on an object': SCOPE,
   'that is called once': { program: 'once' },
   'that runs at once': { program: 'atOnce' },
