@@ -2,7 +2,7 @@
 // an agent gives and gets.
 import { itemLine } from './follow.js';
 import { by } from './overview.js';
-import { aimAt, eventOf, requestOf, searchSender, sentBy } from './payload-verbs.js';
+import { eventOf, requestOf, searchSender, sentBy } from './payload-verbs.js';
 import { findSent, noField } from './payload.js';
 import { rebuild } from './rebuild.js';
 import { fromPage } from './untrusted.js';
@@ -90,11 +90,11 @@ export function rebuildVerbs({ str, int, open, traces }) {
         const { part, is, sent } = await sentBy(opened, item);
         const request = itemLine(opened, item);
         if (part === 'message') return { request, missing: NO_SOCKETS };
-        const look = (records, which) => {
-          const handed = rebuild(records, is, { sent, which });
-          return handed ? { handed } : findSent(records, is, { sent, which });
+        const look = (records) => {
+          const handed = rebuild(records, is, { sent });
+          return handed ? { handed } : findSent(records, is, { sent });
         };
-        const found = await searchSender(traces, recording, scripts, look, aimAt(opened, item));
+        const found = await searchSender(traces, recording, scripts, look);
         if (!found.handed) {
           return {
             request,
