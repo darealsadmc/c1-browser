@@ -16,13 +16,22 @@ export function headingOf(params, between = []) {
   return [...lines, { text: `  ${names} = Object.assign(${names}, arguments); // Also what is given as undefined` }];
 }
 
-// Whatever is looked up in it, also through an object that inherits from it, ends the program.
-const INTERPRETER = [
-  "  const inherited = () => stopped('needs code of the interpreter');",
-  '  const INTERPRETER = new Proxy({}, { get: inherited, has: inherited, ownKeys: inherited, getPrototypeOf: inherited });',
-].map((text) => ({ text }));
-/** The lines that define what these lines use of the interpreter. */
-export const interpreterIn = (lines) => (lines.some(({ text }) => /\bINTERPRETER\b/.test(text)) ? INTERPRETER : []);
+/**
+ * The lines that define what these lines use of the interpreter. Whatever is looked up in it, also through an object
+ * that inherits from it, ends the program, except for the names that it was seen not to have, `lacks`.
+ */
+export function interpreterIn(lines, lacks) {
+  if (!lines.some(({ text: line }) => /\bINTERPRETER\b/.test(line))) return [];
+  const isAsked = (name) => name !== 'code' && lines.some(({ text: line }) => line.includes(name));
+  const names = [...(lacks ?? [])].filter(isAsked).map((name) => text(num(name)));
+  const get = names.length
+    ? `(_, name) => ([${names.join(', ')}].includes(name) ? undefined : inherited())`
+    : 'inherited';
+  return [
+    "  const inherited = () => stopped('needs code of the interpreter');",
+    `  const INTERPRETER = new Proxy({}, { get: ${get}, has: inherited, ownKeys: inherited, getPrototypeOf: inherited });`,
+  ].map((line) => ({ text: line }));
+}
 
 /** The program for a caller that gives every parameter. In a trace each is an argument then, and nothing else. */
 export const withoutDefaults = (code, params) =>

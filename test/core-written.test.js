@@ -1,18 +1,22 @@
 // All instructions of random VMs, also those that no step reached, where each of them goes, and which lists are used
 // for nothing but their entries: the core compared with src/decompile.js. random-lifts.js says what can be set.
+import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { compile } from '../bench/compile.js';
-import { ownLists, writtenOf } from '../src/decompile.js';
+import { blocksOf, namesFor, needsOf, ownLists, writtenOf } from '../src/decompile.js';
 import { explain } from '../src/explain.js';
-import { UNKNOWN } from '../src/formula.js';
+import { UNKNOWN, walk } from '../src/formula.js';
+import { Places } from '../src/flow.js';
 import { Guests } from '../src/guests.js';
 import { addressLists, functionsOf, instructionsOf } from '../src/instructions.js';
+import { NamedFunctions } from '../src/named-functions.js';
+import { nameScopes } from '../src/scope-copies.js';
 import { skip as noCore } from './core.js';
 import { skip } from './hook.js';
 import { compareLifts, stackVm } from './random-lifts.js';
 import { waysOf } from './told-instructions.js';
 import { fresh, liftOf, valueOf } from './told-lifts.js';
-import { toldText } from './told-programs.js';
+import { told, toldBlocks, toldText } from './told-programs.js';
 
 const lineOf = (lifted) =>
   liftOf(fresh(lifted), {
@@ -94,14 +98,98 @@ function foundIn(lifted) {
   SEEN.left += ends.filter(({ go }) => go !== undefined && !found.has(go)).length;
   SEEN.stopped += ends.filter(({ stop }) => stop?.includes('something can be different')).length;
   SEEN.own += own.length;
+  const said = written.map((b) => [b.id, b.count, waysOf(found.get(b.id), b), b.unexplained?.next ?? null]);
   return {
-    written: written.map((b) => [b.id, b.count, waysOf(found.get(b.id), b), b.unexplained?.next ?? null]),
+    written: said,
     own: own.map((f) => JSON.stringify(f)).sort().map((f) => JSON.parse(f)), // prettier-ignore
     unseen: found.size - before,
+    ...named(lifted, made, written, { fixed, shared: guests.shared }),
+  };
+}
+const str = JSON.stringify;
+const sorted = (all) => all.map((one) => str(one)).sort().map((one) => JSON.parse(one)); // prettier-ignore
+// What two functions call the same places, and what each finds there when it begins
+function named(lifted, { fixed: tables, starts, initial, run }, written, { fixed, shared }) {
+  nameScopes(written, tables, starts.map((s) => s.initial.cells), lifted.steps); // prettier-ignore
+  const own = ownLists(written);
+  const ways = written.flatMap((b) => b.ways);
+  const effects = ways.flatMap((w) => w.effects);
+  const formulas = ways.flatMap((w) => [
+    ...w.conditions.map(([f]) => f),
+    ...w.calls,
+    ...w.effects.flatMap(({ to, f }) => [to, f]),
+    ...(w.end.returns ? [w.end.returns] : []),
+  ]);
+  const targets = new Set(effects.map(({ to }) => str(to)));
+  const live = new Set(ways.flatMap((w) => w.conditions.flatMap(([f]) => [...walk(f)].map((g) => str(g)))));
+  const naming = {
+    taken: new Set(),
+    common: new Map(),
+    variables: lifted.variables,
+    functions: new NamedFunctions(() => null),
+    registers: tables.registers,
+  };
+  const places = { own, shared };
+  const names = [0, 1].map(() => namesFor(formulas, targets, places, run.memory, initial, fixed, naming));
+  for (const { kind } of names[1].values()) SEEN[kind] = (SEEN[kind] ?? 0) + 1;
+  const needs = needsOf(formulas, names[1], live, targets);
+  SEEN.needs = (SEEN.needs ?? 0) + needs.length;
+  return {
+    names: names.map((all) => sorted([...all.values()].map((n) => [told(n.f), n.name, n.kind, !!n.isOne]))),
+    needs: needs.map((n) => [n.name, told(n.f), n.kind, n.live]),
+    ...blocksIn(written, own, shared),
   };
 }
 
+// Instructions that take entries off a list which is an input of the program: nobody knows how long another one is.
+const ENDS = Object.entries({
+  'two are taken off': 's.pop(); s.pop(); h += 1;',
+  'two are taken off, one is put': 'const a = s.pop(), b = s.pop(); s.push(a * 2 + b);',
+  'two are added': 'h += s.pop() + s.pop() * 3;',
+  'three are taken off, two are put': 'const a = s.pop(), b = s.pop(), c = s.pop(); s.push(b, a + c);',
+  'a call decides behind it': 'const a = parseInt(String(s.pop()), 12), b = s.pop(); if (a > 20) h += b; else h += 2;',
+  'a call gets what is left': 's.pop(); s.pop(); if (Math.max(...s) > 20) s.pop(); h += s.pop();',
+  'a call that throws':
+    'const a = s.pop(); s.pop(); try { h += decodeURIComponent(a > 9 ? "%" : a).length; } catch { h ^= 9; }',
+}).map(([name, handler]) => [
+  `end/${name}`,
+  `(function (s) {
+  const c = [0, 1, 4, 2, 0, 1, 4, 1, 1, 3, 0, 1, 2, 4];
+  let p = 0, h = 0, k = 3;
+  const H = [
+    () => { ${handler} },
+    () => { k = k * 3 + 1; },
+    () => { h = h * 7 + k; },
+    () => { h ^= s.length; },
+    () => { h = h * 5 + s[s.length - 1]; },
+  ];
+  while (p < c.length) H[c[p++]]();
+  return h;
+})([6, 5, 9, 14, 23, 31, 8, 40, 3, 17, 28, 9, 11])`,
+]);
+
+// The statements of the program, before anything is made shorter
+function blocksIn(written, own, shared) {
+  const places = new Places(own, shared);
+  places.see(written.flatMap((b) => b.ways.flatMap((w) => w.effects)));
+  let helpers = 0;
+  const { instructions, blocks } = blocksOf(written, places, () => ['var', `t${helpers++}`]);
+  const unnamed = instructions.filter((b) => b.unexplained).length;
+  const statements = blocks.flatMap((b) => b.body);
+  const add = (name, n) => (SEEN[name] = (SEEN[name] ?? 0) + n);
+  add('unnamed', unnamed - written.filter((b) => b.unexplained).length);
+  add('blocks', blocks.length);
+  add('sides', blocks.filter((b) => b.id.includes('/')).length);
+  add('helpers', helpers);
+  add('calls', statements.filter((s) => s.kept).length);
+  add('threw', statements.filter((s) => s.flag).length);
+  add('popped', statements.filter((s) => s.isPopped).length);
+  add('runs', statements.filter((s) => s.fn).length);
+  return { unnamed, blocks: [toldBlocks(blocks)] };
+}
+
 test('all instructions of random VMs are the same in Rust', { skip: skip || noCore }, async (t) => {
-  await compareLifts(t, 'written', lineOf, foundIn, { more: [...HALVES, ...JUMPS], withCopy: true });
+  await compareLifts(t, 'written', lineOf, foundIn, { more: [...HALVES, ...JUMPS, ...ENDS], withCopy: true });
   t.diagnostic(JSON.stringify(SEEN));
+  for (const [what, n] of Object.entries(SEEN)) assert.ok(n > 0, `the lifts have none: ${what}`);
 });

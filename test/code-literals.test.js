@@ -7,6 +7,7 @@ import { decompile } from '../src/decompile.js';
 import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
 import { skip } from './hook.js';
+import { answer, KINDS, read, runs } from './one-instruction.js';
 
 const PROGRAM = [1, 1, 0, 2, 0, 1, 1, 1, 3, 2, 0, 1, 3, 0, 4, 0, 60, 0, 5, 0];
 const vm = (handler, x) => `(function (x) {
@@ -86,3 +87,54 @@ for (const [name, handler] of Object.entries(CHANGED)) {
     }
   });
 }
+
+// Behind the head of a loop only the register tells which list it is, and what was put into it was forgotten.
+const RECORDED = [[5, 12, 7, 30], 6, 11];
+const OTHERS = [
+  [[1, 2, 3], 2, 0],
+  [[4, 4, 1, 0, 2, 9], 0, 1],
+  [[8], 7, 9],
+  [[-3, 40, 6, 6], 12, 5],
+  [[], 3, 1],
+];
+const STACK = [1, 0, 1, 1, 2, 1, 2, 3, 1, 0, 1, 2, 2, 3, 4];
+const WITH_STACK = {
+  ...KINDS,
+  stack: (body) => `(function (a, b, d) {
+  const c = [${STACK}], v = [a, b, d], r = []; let p = 0;
+  while (true) {
+    const o = c[p++];
+    if (o === 1) r.push(v[c[p++]]);
+    else if (o === 2) { const y = r.pop(), x = r.pop(), t = r.length; ${body} }
+    else if (o === 3) { const y = r.pop(), x = r.pop(); r.push(String(x) + '|' + String(y)); }
+    else return r.pop();
+  }
+})`,
+};
+const LOOPS = {
+  'a list that got one more': 'const q = [y, x.length]; q.push(3); for (const v of x) q[0] = v; r[t] = q[1];',
+  'a list that got one more, with its length':
+    'const q = [y, x.length]; q.push(3); for (const v of x.slice()) q[0] = x[0] + v; r[t] = Math.max(q.length, q[1]);',
+  'a list whose length was read': 'const q = [y, 2]; let n = q.length; for (const v of x) n += v; r[t] = q[0] + n;',
+  'a list whose constants were read': 'const q = [1, y, 3]; let n = q[0]; for (const v of x) n += v; r[t] = q[1] * n;',
+  'a list that was written to': 'const q = [4, 5]; q[1] = y; let n = q[0]; for (const v of x) n += v; r[t] = n + q[1];',
+  'a list of constants that a loop reads as well':
+    'const q = [4, 5, 6]; let n = q[1]; for (const v of x) n += q[v % 3]; r[t] = n;',
+  'an object': 'const q = { a: 7, b: y }; let n = q.a; for (const v of x) n += v; r[t] = n + q.b;',
+};
+for (const [name, body] of Object.entries(LOOPS))
+  for (const [kind, scriptOf] of Object.entries(WITH_STACK))
+    test(`${name}, read before a loop and behind it, ${kind}`, { skip }, async () => {
+      const source = scriptOf(body, '');
+      const found = await read(source, RECORDED);
+      assert.equal(found.state, 'checked', String(found.why));
+      let right = 0;
+      for (const inputs of [RECORDED, ...OTHERS])
+        try {
+          assert.equal(runs(found, inputs, RECORDED), answer(source, inputs), found.made.code);
+          right++;
+        } catch (e) {
+          if (inputs === RECORDED || !/never went|never ran/.test(e.message)) throw e;
+        }
+      assert.ok(right > 3, `${right} right`);
+    });

@@ -69,6 +69,7 @@ fn stretch(all: &mut Formulas, json: &Json) -> Told<Stretch> {
         here: maybe(all, "here")?,
         aliases: Vec::new(),
         reads: HashMap::new(),
+        read_order: Vec::new(),
         began: HashMap::new(),
         aside: Vec::new(),
         known: HashMap::new(),
@@ -122,7 +123,10 @@ fn stretch(all: &mut Formulas, json: &Json) -> Told<Stretch> {
     }
     for one in of(json, "reads") {
         let (at, v) = pair(one)?;
-        s.reads.insert(place(all, at, is_global(at))?, thing(all, v)?);
+        let at = place(all, at, is_global(at))?;
+        if s.reads.insert(at, thing(all, v)?).is_none() {
+            s.read_order.push(at);
+        }
     }
     for one in of(json, "began") {
         let (at, v) = pair(one)?;
@@ -195,6 +199,7 @@ pub fn lifted(all: &mut Formulas, json: &Json) -> Told<Lifted> {
         names: named_numbers(all, json, "names")?,
         spoken: named_numbers(all, json, "spoken")?,
         globals: named_numbers(all, json, "globals")?,
+        variables: HashMap::new(),
         origins: HashMap::new(),
         start: all.word("start"),
         is_pausing: matches!(json.get("pausing"), Some(Json::Bool(true))),
@@ -206,6 +211,10 @@ pub fn lifted(all: &mut Formulas, json: &Json) -> Told<Lifted> {
             length: count("length")?,
             beginning: word(all, need(cut, "text")?)?,
         });
+    }
+    for one_of in of(json, "originals") {
+        let (name, called) = pair(one_of)?;
+        one.variables.insert(word(all, name)?, word(all, called)?);
     }
     for (name, origin) in [("own", Origin::Own), ("workedOut", Origin::WorkedOut)] {
         for at in of(json, name) {
@@ -228,6 +237,7 @@ pub fn lifted(all: &mut Formulas, json: &Json) -> Told<Lifted> {
                 run.get("until").and_then(number).unwrap_or(f64::INFINITY),
             ),
             outputs: of(run, "outputs").iter().map(|f| formula(all, f)).collect::<Told<_>>()?,
+            unsaid: of(run, "unsaid").iter().map(|name| word(all, name)).collect::<Told<HashSet<_>>>()?,
             constants: of(run, "constants").iter().map(|name| word(all, name)).collect::<Told<HashSet<_>>>()?,
             said: of(run, "said").iter().map(|at| place(all, at, is_global(at))).collect::<Told<_>>()?,
             named: of(run, "named").iter().map(|at| place(all, at, is_global(at))).collect::<Told<_>>()?,

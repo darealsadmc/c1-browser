@@ -64,8 +64,8 @@ impl<E: Eyes> Walk<'_, E> {
             return held.node;
         }
         let was = held.node;
-        let code = gone.or(s.top()).map_or(NONE, |f| f.code);
-        let node = s.add(Node { p: code, q: slot, ..Node::new(Op::Reg, s.v(was)) });
+        let (code, frame) = gone.or(s.top()).map_or((NONE, 0), |f| (f.code, f.id));
+        let node = s.add(Node { p: code, q: slot, ..Node::new(Op::Reg, s.v(was)).in_frame(frame) });
         if let Some(itself) = s.nodes.itself(was) {
             s.nodes.set_itself(node, itself);
         }

@@ -4,7 +4,7 @@ use super::eyes::Eyes;
 use super::formula::{is_whole, number};
 use super::node::{Call, Kind, Node, Op, CHAR, N, NONE};
 use super::place::{Place, LAST_INDEX};
-use super::state::{Called, Match, Pattern, Pending, Source, State, CALL};
+use super::state::{Bound, Called, Match, Pattern, Pending, Source, State, CALL};
 use super::words::{What, Word};
 use super::Walk;
 use crate::fault::Fault;
@@ -61,8 +61,12 @@ impl<E: Eyes> Walk<'_, E> {
         let is_for_code = self.eyes.is_for_code();
         let is_one = is_spread && is_for_code;
         let (callee, args) = if is_for_code { self.all_late(callee, args)? } else { (callee, args) };
-        let (callee, receiver, args) =
-            if is_one { (callee, receiver, args) } else { self.without_call(callee, receiver, args) };
+        let (callee, receiver, args) = if is_one {
+            (callee, receiver, args)
+        } else {
+            let (callee, receiver, args) = self.without_bind(callee, receiver, args);
+            self.without_call(callee, receiver, args)
+        };
         let s = &mut self.state;
         let about = s.object(s.v(callee)).filter(|o| o.what == What::Native).map(|o| o.about);
         let is_native = about.is_some();
@@ -81,6 +85,44 @@ impl<E: Eyes> Walk<'_, E> {
         f.failed = Some(call.clone());
         f.pending = Some(Pending::Call(call));
         Ok(())
+    }
+    // A built-in function that was bound: `see()` is `a.join('-')` after `see = a.join.bind(a, '-')`. An object stays the
+    // same until the call. What another instruction calculated and bound is not known here, nor what an input decided.
+    fn without_bind(&mut self, mut callee: N, mut on: N, mut args: Vec<N>) -> (N, N, Vec<N>) {
+        let is_bindable =
+            |s: &State, n: N| n != NONE && matches!(s.what(s.v(n)), Some(What::Native | What::Bound));
+        loop {
+            let s = &self.state;
+            let of = s.v(callee);
+            let made = s.id_of(of).filter(|_| s.what(of) == Some(What::Bound)).and_then(|id| s.bound.get(&id)).cloned();
+            let Some(made) = made.filter(|made| is_bindable(s, made.target) && !self.is_looked_up(callee)) else {
+                return (callee, on, args);
+            };
+            let is_now = made.epoch == s.epoch;
+            if !is_now && !made.is_fixed {
+                return (callee, on, args);
+            }
+            let s = &mut self.state;
+            let mut own: Vec<N> = made.args;
+            if !is_now {
+                own = own.into_iter().map(|n| s.constant(s.v(n))).collect();
+            }
+            let given = if own.is_empty() { NONE } else { own.remove(0) };
+            // `fromCharCode.bind(null)` needs none.
+            let is_none = given == NONE || matches!(s.v(given), Val::Null);
+            let given = if is_none { s.constant(Val::Undefined) } else { given };
+            // `f = call.bind(join)` is join with the first argument for `this`.
+            let mut target = s.v(made.target);
+            on = given;
+            if s.about(target) == "call" && is_bindable(s, given) {
+                target = s.v(given);
+                let all = if own.is_empty() { &mut args } else { &mut own };
+                on = if all.is_empty() { s.constant(Val::Undefined) } else { all.remove(0) };
+            }
+            callee = s.constant(target);
+            own.append(&mut args);
+            args = own;
+        }
     }
     // `apply.call(f, self, list)` is `f.apply(self, list)`, wherever the script keeps `apply`.
     fn without_call(&mut self, mut callee: N, mut receiver: N, mut args: Vec<N>) -> (N, N, Vec<N>) {
@@ -199,7 +241,9 @@ impl<E: Eyes> Walk<'_, E> {
         let s = &mut self.state;
         if is_native && text == "bind" {
             if let Some(id) = s.id_of(v) {
-                s.bound.insert(id, (args.clone(), s.epoch));
+                let is_known = |s: &mut State, n: N| (s.is_const(n) || s.v(n).is_ref()) && !self.eyes.is_given(s, n);
+                let is_fixed = [receiver].iter().chain(args).all(|n| *n != NONE && is_known(s, *n));
+                s.bound.insert(id, Bound { target: receiver, args: args.clone(), epoch: s.epoch, is_fixed });
             }
         }
         self.eyes.call(&mut self.state, node);
@@ -896,7 +940,7 @@ impl<E: Eyes> Walk<'_, E> {
             if is_target && count <= MOST_BOUND {
                 // What was bound, `this` first, is known if the same instruction did it.
                 let made = self.state.id_of(of).and_then(|id| self.state.bound.get(&id));
-                let own = made.filter(|(_, epoch)| *epoch == self.state.epoch).map_or(&[][..], |(args, _)| args);
+                let own = made.filter(|made| made.epoch == self.state.epoch).map_or(&[][..], |made| &made.args);
                 let before = (0..count).map(|n| own.get(n).copied().unwrap_or(NONE)).collect();
                 return self.in_turn(before, args, is_spread, values);
             }

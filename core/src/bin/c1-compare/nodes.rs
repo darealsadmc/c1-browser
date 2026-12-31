@@ -138,6 +138,11 @@ fn node(all: &mut Formulas, made: &Instructions, id: NodeId, start: u32) -> Stri
     ];
     list(parts)
 }
+/// Where an instruction went that no formula explains
+pub fn gone(all: &mut Formulas, start: u32, went: &[Go]) -> String {
+    let told = went.iter().map(|to| end_told(all, start, &End::Go { to: to.clone(), call: None }));
+    list(told.map(|to| to.trim_start_matches("{\"go\":").trim_end_matches(",\"call\":null}").to_owned()))
+}
 pub fn quoted_spot(id: Spot) -> String {
     format!("\"{}\"", spot(id))
 }
@@ -328,7 +333,7 @@ fn blocks(all: &mut Formulas, made: &mut Instructions, given: (&Lifted, &HashSet
             left.push(format!("[{text},{},{}]", text_of_number(one.pc), one.is_sure));
         }
         let unexplained = b.unexplained.as_ref().map(|(opcode, went)| {
-            format!("[{},{}]", value(all, Some(*opcode)), list(went.iter().map(|id| quoted_spot(*id))))
+            format!("[{},{}]", value(all, Some(*opcode)), gone(all, lifted.start, went))
         });
         let node = end_told(all, lifted.start, &End::Go { to: Go::Node(id), call: None });
         let id = node.trim_start_matches("{\"go\":").trim_end_matches(",\"call\":null}").to_owned();

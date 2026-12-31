@@ -21,8 +21,14 @@ export function toldText(text) {
 export function toldEnd(end) {
   const pcs = end.pcs?.length ? { pcs: end.pcs } : {};
   if (end.test) return { test: told(end.test), yes: toldEnd(end.yes), no: toldEnd(end.no), ...pcs };
-  const { go, back, returns } = end;
-  return { ...(go !== undefined && { go }), ...(back && { back }), ...(returns && { returns: told(returns) }), ...pcs };
+  const { go, back, returns, stop } = end;
+  return {
+    ...(go !== undefined && { go }),
+    ...(back && { back }),
+    ...(returns && { returns: told(returns) }),
+    ...(stop !== undefined && { stop }),
+    ...pcs,
+  };
 }
 export const toldStatement = ({ to, f, kept, wild, fn, flag, push, isPopped, pcs, pc }) => ({
   to: told(to),

@@ -98,23 +98,25 @@ impl<E: Eyes> Walk<'_, E> {
         let is_other = |node: &Node| s.settings.is_precise && is_read(node) && node.args[1] != key && !is_const;
         let is_needed = !is_known || held.is_some_and(|held| s.is_old(held.epoch)) || is_other(s.nodes.get(node));
         let read = Node { cell, ..Node::two(Op::Cell, object, key, v) };
+        let is_every = self.eyes.is_every_read();
+        // Whether it can be another place the next time, and whether it was found by another object or key before.
+        let is_looked_for = !s.is_const(object) || !is_const;
+        let is_same = |was: N, now: N| was == now || s.is_const(was) && s.is_const(now);
+        let is_other_way = |node: &Node| !is_same(node.args[0], object) || !is_same(node.args[1], key);
         let node = if is_needed {
             let node = s.add(read);
             if cell.is_some() {
                 s.put_cell(cell, node);
             }
             node
-        } else if (number(name).is_some() || number(v).is_some())
+        } else if (number(name).is_some() || number(v).is_some() || is_every && is_looked_for)
             && !is_read(s.nodes.get(node))
             && s.what(of) != Some(What::Scope)
         {
             // Known, because it was written in this stretch. That it was read all the same matters when a VM runs code
             // it just wrote, or keeps its position as `machine.at`.
             s.add(Node { from: node, ..read })
-        } else if self.eyes.is_every_read() && {
-            let known = s.nodes.get(node);
-            known.op == Op::Cell && known.args[1] != key && !is_const
-        } {
+        } else if is_every && is_read(s.nodes.get(node)) && is_other_way(s.nodes.get(node)) {
             s.add(Node { from: node, ..read }) // The same place, but found in another way
         } else {
             node

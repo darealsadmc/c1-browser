@@ -318,6 +318,17 @@ pub(super) struct Match {
     pub epoch: i64,
 }
 
+/// What bind() made a function of
+#[derive(Clone)]
+pub(super) struct Bound {
+    pub target: N,
+    /// `this` and what was bound behind it
+    pub args: Vec<N>,
+    pub epoch: i64,
+    /// Whether it holds for any input
+    pub is_fixed: bool,
+}
+
 pub struct State<'a> {
     pub code: &'a Code,
     pub settings: &'a Settings,
@@ -343,7 +354,7 @@ pub struct State<'a> {
     pub(super) privates: Table<N, Val>,
     pub(super) private_places: Table<Place, Val>,
     pub(super) fields: HashMap<Vec<u16>, Vec<(u32, u32)>>,
-    pub(super) bound: Table<Holder, (Vec<N>, i64)>,
+    pub(super) bound: Table<Holder, Bound>,
     pub(super) inners: Table<Place, u32>,
     pub(super) named: Table<Holder, Set<Key>>,
     pub(super) suspended: Table<u32, Table<u64, Suspended>>,
@@ -835,7 +846,7 @@ impl<'a> State<'a> {
         all.extend(self.cells.values().map(|held| held.node));
         all.extend(self.literals.values().map(|(node, _)| *node));
         all.extend(self.privates.keys());
-        all.extend(self.bound.values().flat_map(|(args, _)| args));
+        all.extend(self.bound.values().flat_map(|made| made.args.iter().chain([&made.target])));
         all.extend(
             self.suspended.values().flat_map(|runs| runs.values()).flat_map(|run| &run.registers).map(|(_, r)| r.node),
         );

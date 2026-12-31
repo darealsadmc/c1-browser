@@ -5,19 +5,24 @@
 //! closures.rs and accessors.rs. core/TAKEN.md says from which commit each part was taken, and what is not here yet.
 
 mod accessors;
+mod book;
 mod by_name;
 mod calls;
 mod classes;
 mod closures;
 pub mod code;
+mod counted;
 mod decoders;
 pub mod digest;
 mod dispatch;
 mod execute;
 pub mod eyes;
+mod flows;
 mod forms;
 mod formula;
+mod from_input;
 mod given;
+mod helped;
 pub mod host;
 mod memory;
 pub mod node;
@@ -27,6 +32,7 @@ mod remembered;
 mod run;
 pub mod search;
 pub mod state;
+mod unproven;
 mod ways;
 pub mod words;
 

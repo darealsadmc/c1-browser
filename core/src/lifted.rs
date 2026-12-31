@@ -130,6 +130,8 @@ pub struct Stretch {
     pub here: Option<F>,
     pub aliases: Vec<Alias>,
     pub reads: HashMap<Place, Val>,
+    /// The places of `reads`, the one that was read first in front
+    pub read_order: Vec<Place>,
     /// What lay in lists before a built-in function moved it
     pub began: HashMap<Place, Val>,
     /// What functions that are no part of the interpreter wrote
@@ -194,6 +196,8 @@ pub struct Run {
     /// What the script read when it was over
     pub outputs: Vec<F>,
     pub constants: HashSet<Id>,
+    /// Variables with a list or object that holds something else for another input
+    pub unsaid: HashSet<Id>,
     /// Places that hold what the code of the script itself says, `var bits = 0`, and not what was given
     pub said: HashSet<Place>,
     /// Those with an object of the browser that the code names, `Math`
@@ -254,6 +258,8 @@ pub struct Lifted {
     pub spoken: HashMap<u32, Id>,
     /// Number of an object of the browser -> the name by which the script found it
     pub globals: HashMap<u32, Id>,
+    /// Variable of the interpreter -> what its script calls it
+    pub variables: HashMap<Id, Id>,
     pub origins: HashMap<Place, Origin>,
     /// The name of the beginning of an instruction
     pub start: Id,

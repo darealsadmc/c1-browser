@@ -358,7 +358,7 @@ impl Program {
                 parts.extend(last.go.map(|go| format!("\"go\":{}", quoted(&name_of(all, go)))));
                 parts.extend(last.is_back.then(|| "\"back\":true".to_owned()));
                 parts.extend(last.returns.map(|f| format!("\"returns\":{}", told(all, f))));
-                parts.extend(last.stop.as_ref().map(|why| format!("\"stop\":\"{why}\"")));
+                parts.extend(last.stop.as_ref().map(|why| format!("\"stop\":{}", quoted(&why.encode_utf16().collect::<Vec<_>>()))));
                 format!("{{{}{}}}", parts.join(","), Self::pcs(&last.made_of))
             }
         }

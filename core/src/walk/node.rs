@@ -191,6 +191,13 @@ impl Node {
     pub fn two(op: Op, a: N, b: N, v: Val) -> Self {
         Node { count: 2, args: [a, b], ..Node::new(op, v) }
     }
+    /// Reg: which run of the function it belongs to
+    pub fn frame(&self) -> u64 {
+        u64::from(self.args[0]) << 32 | u64::from(self.args[1])
+    }
+    pub fn in_frame(self, id: u64) -> Self {
+        Node { args: [(id >> 32) as N, id as N], ..self }
+    }
     pub fn is(&self, flag: u8) -> bool {
         self.flags & flag != 0
     }

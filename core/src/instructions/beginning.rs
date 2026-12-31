@@ -91,23 +91,29 @@ impl Beginning {
         let steps: Vec<_> = in_time(lifted, order, run).iter().map(|n| &lifted.steps[*n]).collect();
         let stretches = || steps.iter().flat_map(|step| step.stretches.iter().map(move |s| (*step, s)));
         let (mut initial, mut written) = (Memory::default(), HashSet::new());
+        let before = Run::of(lifted, run).before;
+        let mut by_others = HashSet::new(); // What functions between two runs wrote
+        let mut met = HashSet::new(); // Objects that were there and that an instruction came by
         let is_asking = |(f, answer): &(F, bool)| *answer && asked_for(all, *f).is_some();
         let asks = stretches().any(|(step, s)| step.run == run && s.conditions.iter().any(is_asking));
         let mut now = asks.then(Memory::default);
         for (step, s) in stretches() {
             let is_own = step.run == run;
             // What is read before anything wrote it was there from the beginning. Also what only a run inside this one
-            // reads, in an object that was there.
-            let Run { is_first, before, .. } = Run::of(lifted, run);
-            let was_there = |place: &Place| matches!(place, Place::Entry(id, _) if before.is_some_and(|b| *id <= b));
-            if is_own || is_first {
-                for (place, v) in &s.reads {
-                    if !written.contains(place) && (is_own || was_there(place)) {
-                        let first = s.began.get(place).unwrap_or(v);
-                        initial.places.entry(*place).or_insert(*first);
-                    }
+            // reads, in an object that was there. V8 counts objects when it meets them, so one that lies in such an
+            // object can have a higher number.
+            for place in s.read_order.iter().filter(|place| !written.contains(*place)) {
+                let first = *s.began.get(place).unwrap_or(&s.reads[place]);
+                let is_known = |id: &u32| before.is_some_and(|b| *id <= b) || met.contains(id);
+                let was_there = !by_others.contains(place) && matches!(place, Place::Entry(id, _) if is_known(id));
+                if let (true, Val::Object(id)) = (was_there, first) {
+                    met.insert(id);
+                }
+                if is_own || was_there {
+                    initial.places.entry(*place).or_insert(first);
                 }
             }
+            by_others.extend(s.aside.iter().map(|(place, _)| *place));
             let effects = s.effects.iter().filter(|e| is_own || e.target.is_some());
             if let Some(now) = &mut now {
                 if is_own {
@@ -139,14 +145,12 @@ impl Beginning {
 struct Run<'a> {
     memory: Val,
     things: &'a Things,
-    /// No instruction started it.
-    is_first: bool,
     before: Option<u32>,
 }
 impl<'a> Run<'a> {
     fn of(lifted: &'a Lifted, n: usize) -> Self {
-        let crate::lifted::Run { memory, things, caller, before, .. } = &lifted.runs[n];
-        Self { memory: *memory, things, is_first: caller.is_none(), before: *before }
+        let crate::lifted::Run { memory, things, before, .. } = &lifted.runs[n];
+        Self { memory: *memory, things, before: *before }
     }
 }
 
