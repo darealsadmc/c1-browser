@@ -3,9 +3,13 @@
 //!
 //! c1-compare flow FILE: shortens the programs of a file, one in each line, for test/core-flow.test.js.
 //!
+//! c1-compare algorithms FILE: names the known algorithms in the programs of a file, one in each line, for
+//! test/core-algorithms.test.js. A program has the numbers of its run with it.
+//!
 //! What JSON cannot hold is an object with one name: `{"u": 0}` is undefined, `{"n": "-0"}` a number, `{"b": "5"}` a
 //! BigInt, `{"o": 3}` an object, `{"x": 0}` a value that the recording did not keep.
 
+use c1_core::flow::algorithms::{algorithms_in, Cell, Numbers, Part};
 use c1_core::flow::carried::{reached, Says};
 use c1_core::flow::live::interfaces;
 use c1_core::flow::held::with_held;
@@ -198,6 +202,9 @@ impl Program {
         let pcs = json.get("pcs").and_then(Json::list).unwrap_or(&[]);
         pcs.iter().filter_map(|pc| if let Json::Number(n) = pc { Some(*n) } else { None }).collect()
     }
+    fn pc(json: &Json) -> f64 {
+        if let Some(Json::Number(n)) = json.get("pc") { *n } else { 0.0 }
+    }
     fn end(all: &mut Formulas, json: &Json) -> Told<End> {
         if let Some(test) = json.get("test") {
             let side = |name: &str| json.get(name).ok_or("a choice has one side");
@@ -231,11 +238,13 @@ impl Program {
                         runs: Self::id(all, s.get("fn")),
                         flag: s.get("flag").map(|f| formula(all, f)).transpose()?,
                         push: None,
+                        pc: Self::pc(s),
                         made_of: Self::made_of(s),
                     });
                 }
                 let id = Self::id(all, b.get("id")).ok_or("a block has no name")?;
-                blocks.push(Block { id, body, end: Self::end(all, b.get("end").ok_or("a block has no end")?)? });
+                let end = Self::end(all, b.get("end").ok_or("a block has no end")?)?;
+                blocks.push(Block { id, pc: Self::pc(b), body, end });
             }
             let id = Self::id(all, one.get("id")).ok_or("a function has no name")?;
             let entry = Self::id(all, one.get("entry")).ok_or("a function has no beginning")?;
@@ -463,14 +472,83 @@ fn shortened(all: &mut Formulas, line: &str) -> Told<()> {
     Ok(())
 }
 
+/// `steps`: for each instruction that ran its address and what it wrote, each with whether the program got it
+fn numbers_of(steps: &[Json]) -> Told<Numbers> {
+    let mut numbers = Numbers::default();
+    for step in steps {
+        let Some([Json::Number(pc), effects @ ..]) = step.list() else { return Err("a step has no address".into()) };
+        let given = effects.iter().filter_map(|one| match one.list() {
+            Some([Json::Number(n), Json::Bool(is_given)]) => Some((Val::Number(*n), *is_given)),
+            _ => None,
+        });
+        numbers.step(*pc, given);
+    }
+    Ok(numbers)
+}
+fn named(all: &mut Formulas, line: &str) -> Told<()> {
+    let line = read(line)?;
+    let Program { functions, .. } = Program::read(all, &line)?;
+    let of = |name: &str| line.get(name).and_then(Json::list).unwrap_or(&[]);
+    let (mut numbers, mut given) = (Vec::new(), Vec::new());
+    for one in of("functions") {
+        numbers.push(one.get("steps").and_then(Json::list).map(numbers_of).transpose()?);
+        let mut places = Vec::new();
+        for pair in one.get("given").and_then(Json::list).unwrap_or(&[]) {
+            let Some([to, v]) = pair.list() else { return Err("what is given is no pair".into()) };
+            places.push((formula(all, to)?, value(all, v)?));
+        }
+        given.push(places);
+    }
+    let mut cells = Vec::new();
+    for cell in of("cells") {
+        let Some([id, key, v]) = cell.list() else { return Err("a cell is no list of three".into()) };
+        let place = if let (Json::Number(id), Json::Number(key)) = (id, key) { Some((*id as u64, *key as u64)) } else { None };
+        cells.push(Cell { place, value: value(all, v)? });
+    }
+    let parts: Vec<Part> = functions
+        .iter()
+        .zip(&numbers)
+        .zip(&given)
+        .map(|((one, numbers), given)| Part { name: one.id, blocks: &one.blocks, numbers: numbers.as_ref(), given })
+        .collect();
+    let texts = |list: &[String]| {
+        let all: Vec<String> = list.iter().map(|text| quoted(&text.encode_utf16().collect::<Vec<_>>())).collect();
+        format!("[{}]", all.join(","))
+    };
+    let mut out = Vec::new();
+    for one in algorithms_in(all, &parts, &cells) {
+        let changed: Vec<String> = one
+            .changed
+            .iter()
+            .map(|c| format!("[{},{}]", c.entry.map_or("null".into(), |n| n.to_string()), texts(&[c.expected.clone(), c.is.clone()])))
+            .collect();
+        let place = one.pc.map_or("null".into(), text_of_number);
+        let within = one.within.map_or("null".into(), |id| quoted(&name_of(all, id)));
+        let object = one.object.map_or("null".into(), |n| n.to_string());
+        let compared: Vec<String> = one.compared.into_iter().collect();
+        out.push(format!(
+            "[{},{},{},[{}],{},{},{place},{within},{object}]",
+            texts(&[one.name, one.sure.text().into()]),
+            texts(&one.found),
+            texts(&one.missing),
+            changed.join(","),
+            texts(&compared),
+            texts(&one.not_compared),
+        ));
+    }
+    println!("[{}]", out.join(","));
+    Ok(())
+}
+
 fn main() -> ExitCode {
     let mut given = env::args().skip(1);
     let (what, path) = (given.next().unwrap_or_default(), given.next().unwrap_or_default());
     let one = match what.as_str() {
         "formulas" => answer,
         "flow" => shortened,
+        "algorithms" => named,
         _ => {
-            eprintln!("c1-compare formulas|flow FILE");
+            eprintln!("c1-compare formulas|flow|algorithms FILE");
             return ExitCode::FAILURE;
         }
     };

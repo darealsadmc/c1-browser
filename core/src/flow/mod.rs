@@ -1,6 +1,9 @@
 //! Fewer statements: what a decompiler does between the instructions of a machine and code that a person reads. The
 //! same as src/flow.js.
 
+pub mod algorithm_list;
+pub mod algorithm_runs;
+pub mod algorithms;
 pub mod carried;
 pub mod fold;
 pub mod gather;
@@ -35,6 +38,8 @@ pub struct Statement {
     pub flag: Option<F>,
     /// It is `list.push(f)` for this list.
     pub push: Option<F>,
+    /// The address of the instruction that wrote it
+    pub pc: f64,
     /// The addresses of the instructions that it was made of, each once
     pub made_of: Vec<f64>,
 }
@@ -94,6 +99,8 @@ impl End {
 #[derive(Clone, Debug)]
 pub struct Block {
     pub id: Id,
+    /// The address where it begins
+    pub pc: f64,
     pub body: Vec<Statement>,
     pub end: End,
 }
