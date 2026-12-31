@@ -10,7 +10,7 @@ import { dropUnseen, inOrder, interfaces } from '../src/flow.js';
 import { structure } from '../src/structure.js';
 import { programOf as built, skip } from './core.js';
 import { OWN, SHARED } from './flow-programs.js';
-import { cases, shorter, shortest, startOf, writtenAs } from './flow-shortened.js';
+import { carried, cases, shorter, shortest, startOf, withoutLoops, writtenAs } from './flow-shortened.js';
 
 const COUNT = Number(process.env.C1_COUNT ?? 2500);
 const SEED = Number(process.env.C1_SEED ?? 1);
@@ -84,6 +84,8 @@ function fromJavaScript(program, effects, same) {
     faces: faces.map(({ takes, gives }) => [takes.map(told), gives.map(told)]),
     went: dropUnseen(started.functions, started.places, new Set(), live),
     last: toldAll(started),
+    run: (withoutLoops(started, started.places), toldAll(started)),
+    carried: (carried(started, started.places), toldAll(started)),
     nested: [...started.functions].map(([id, blocks]) =>
       toldCode(structure(blocks, id === 'main' ? program.entry : id)),
     ),

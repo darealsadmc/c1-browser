@@ -6,6 +6,7 @@
 //! What JSON cannot hold is an object with one name: `{"u": 0}` is undefined, `{"n": "-0"}` a number, `{"b": "5"}` a
 //! BigInt, `{"o": 3}` an object, `{"x": 0}` a value that the recording did not keep.
 
+use c1_core::flow::carried::{reached, Says};
 use c1_core::flow::live::interfaces;
 use c1_core::flow::order::{join, reachable};
 use c1_core::flow::places::Places;
@@ -191,19 +192,24 @@ impl Program {
     fn id(all: &mut Formulas, json: Option<&Json>) -> Option<Id> {
         json.and_then(Json::text).map(|text| all.word(text))
     }
+    fn made_of(json: &Json) -> Vec<f64> {
+        let pcs = json.get("pcs").and_then(Json::list).unwrap_or(&[]);
+        pcs.iter().filter_map(|pc| if let Json::Number(n) = pc { Some(*n) } else { None }).collect()
+    }
     fn end(all: &mut Formulas, json: &Json) -> Told<End> {
         if let Some(test) = json.get("test") {
             let side = |name: &str| json.get(name).ok_or("a choice has one side");
             let (yes, no) = (side("yes")?, side("no")?);
             let (yes, no) = (Box::new(Self::end(all, yes)?), Box::new(Self::end(all, no)?));
-            return Ok(End::Choice { test: formula(all, test)?, yes, no, made_of: Vec::new() });
+            return Ok(End::Choice { test: formula(all, test)?, yes, no, made_of: Self::made_of(json) });
         }
         Ok(End::Last(Last {
             go: Self::id(all, json.get("go")),
             is_back: json.get("back").is_some(),
             returns: json.get("returns").map(|f| formula(all, f)).transpose()?,
+            is_left: false,
             stop: json.get("stop").and_then(Json::text).map(str::to_owned),
-            made_of: Vec::new(),
+            made_of: Self::made_of(json),
         }))
     }
     fn read(all: &mut Formulas, json: &Json) -> Told<Self> {
@@ -222,7 +228,7 @@ impl Program {
                         is_wild: s.get("wild").is_some(),
                         runs: Self::id(all, s.get("fn")),
                         flag: s.get("flag").map(|f| formula(all, f)).transpose()?,
-                        made_of: vec![f64::from(program.statements)],
+                        made_of: Self::made_of(s),
                     });
                 }
                 let id = Self::id(all, b.get("id")).ok_or("a block has no name")?;
@@ -333,6 +339,23 @@ impl Program {
     }
 }
 
+/// What test/flow-programs.js knows of the program that its interpreter reads
+struct Reads;
+const CODE: [f64; 8] = [3.0, 1.0, 4.0, 1.0, 5.0, 9.0, 2.0, 6.0];
+impl Says for Reads {
+    fn read(&mut self, _: &mut Formulas, object: Val, key: Val) -> Option<Val> {
+        let (Val::Object(9), Val::Number(n)) = (object, key) else { return None };
+        let n = Some(n as usize).filter(|k| *k as f64 == n)?;
+        CODE.get(n).map(|n| Val::Number(*n))
+    }
+    fn variable(&mut self, _: &mut Formulas, _: u32) -> Option<Val> {
+        None
+    }
+    fn object(&mut self, all: &mut Formulas, name: u32) -> Option<Val> {
+        Some(Val::Object(9)).filter(|_| all.is_word(name, "code"))
+    }
+}
+
 fn shortened(all: &mut Formulas, line: &str) -> Told<()> {
     let line = read(line)?;
     let of = |name: &str| line.get(name).and_then(Json::list).unwrap_or(&[]);
@@ -382,11 +405,29 @@ fn shortened(all: &mut Formulas, line: &str) -> Told<()> {
     }
     let faces = interfaces(&mut places, &functions, main);
     let went = places.drop_unseen(&mut functions, Some(&HashSet::new()), &live);
+    let last = Program::told(places.all, &functions);
+    for one in &mut functions {
+        let mut next = || {
+            statements += 1;
+            statements
+        };
+        if places.run_loops(&mut one.blocks, &mut next) {
+            one.blocks = join(reached(std::mem::take(&mut one.blocks), one.entry), one.entry);
+        }
+    }
+    let run = Program::told(places.all, &functions);
+    for one in &mut functions {
+        let first = [("r2", 2.0), ("t1", 4.0)].map(|(name, n)| (places.all.word(name), Val::Number(n)));
+        let first = if one.id == main { HashMap::from(first) } else { HashMap::new() };
+        if places.carry_numbers(&mut one.blocks, one.entry, &mut Reads, first) {
+            one.blocks = join(reached(std::mem::take(&mut one.blocks), one.entry), one.entry);
+        }
+    }
     let all = places.all;
     let order: Vec<String> = order.iter().map(|e| list(all, &[e.to, e.f])).collect();
     let faces: Vec<String> =
         faces.iter().map(|one| format!("[{},{}]", list(all, &one.takes), list(all, &one.gives))).collect();
-    let last = Program::told(all, &functions);
+    let carried = Program::told(all, &functions);
     let mut nested = Vec::new();
     for one in functions {
         let code = structure(all, one.blocks, one.entry, &mut |_, _| None);
@@ -396,7 +437,7 @@ fn shortened(all: &mut Formulas, line: &str) -> Told<()> {
     }
     let (order, faces, live) = (order.join(","), faces.join(","), list(all, &live));
     print!("{{\"order\":[{order}],\"first\":{first},\"live\":{live},\"faces\":[{faces}],\"went\":{went},");
-    println!("\"last\":{last},\"nested\":[{}]}}", nested.join(","));
+    println!("\"last\":{last},\"run\":{run},\"carried\":{carried},\"nested\":[{}]}}", nested.join(","));
     Ok(())
 }
 

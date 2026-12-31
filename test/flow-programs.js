@@ -1,7 +1,7 @@
 // Random programs as src/flow.js gets them, and what they do when they run: every call into the browser with what it
 // was given, what comes back, and what lies in places that others see. Shortening must not change any of it.
 import { randomFrom } from '../bench/blind/random.js';
-import { num } from '../src/formula.js';
+import { num, UNKNOWN } from '../src/formula.js';
 import { CALC } from '../src/shadow.js';
 
 const v = (name) => ['var', name];
@@ -12,8 +12,16 @@ const LISTS = ['mem', 'heap', 'p'];
 const SIGNS = '+ + + - * ^ & >>> == === != < >= && ||'.split(' ');
 const CALLS = ['log', 'touch'].map((name) => ['global', name]);
 const NOTHING = num(undefined);
-const LONGEST = 5000; // Letters of a text, which a loop can double in each round
+const LONGEST = 5000; // Letters of a text and entries of a list, which a loop can double in each round
 const LISTS_ARE_READ = false; // `list + 1` reads the whole list, which src/flow.js does not know yet: #512
+
+/** The program that a VM reads: a list which nothing writes to, and `about` as src/carried-numbers.js asks for it */
+export const CODE = Object.freeze([3, 1, 4, 1, 5, 9, 2, 6]);
+export const about = {
+  object: (name) => (name === 'code' ? CODE : UNKNOWN),
+  variable: () => UNKNOWN,
+  read: (list, key) => (list === CODE && CODE[key] !== undefined && key !== 'length' ? CODE[key] : UNKNOWN),
+};
 
 /** `{ entry, functions: Map id -> blocks }` for a seed */
 export function programOf(seed) {
@@ -32,6 +40,7 @@ export function programOf(seed) {
   const entry = () => {
     const list = v(pick(LISTS));
     if (!below(8)) return ['cell', list, ['+', ['cell', list, num('length')], num(pick([-1, -2]))]];
+    if (!below(6)) return ['cell', ['object', 'code'], pick([v('r2'), num(below(9)), ['+', v('r2'), num(1)]])];
     return below(3) ? ['cell', list, key()] : ['cell', OWN[0], num(below(4))];
   };
   const formula = (depth) => {
@@ -113,6 +122,19 @@ export function programOf(seed) {
       for (const s of body) if (s.f[0] === 'run') s.fn = s.f[1];
       return { id: name, body, end: below(2) ? { test: formula(2), yes: goes(n), no: goes(n) } : goes(n) };
     });
+    // One instruction with a loop that asks for nothing from outside: `for (r2 = 0; r2 < 3; r2++) r1 += "a"`
+    if (!below(3)) {
+      const pcs = [1000 + blocks.length];
+      const [before, ask, turn] = ['w', 'x', 'y'].map((letter) => `${id}${letter}`);
+      const one = (to, f) => ({ to: v(to), f, pcs });
+      const start = [one('r2', num(below(2))), one('r1', num(pick(['', 0])))];
+      const round = [one('r1', ['+', v('r1'), pick([num('a'), v('r2')])]), one('r2', ['+', v('r2'), num(1)])];
+      const at = below(blocks.length);
+      blocks.push({ id: before, body: start, end: { go: ask, pcs } });
+      blocks.push({ id: ask, body: [], end: { test: ['<', v('r2'), num(below(6))], yes: { go: turn }, no: { go: names[at] }, pcs } }); // prettier-ignore
+      blocks.push({ id: turn, body: round, end: { go: ask, pcs } });
+      if (blocks[0].end.go) blocks[0].end = { go: before };
+    }
     // `if (a) x = b; else x = c;`
     if (!below(3)) {
       const to = v(pick(PLAIN));
@@ -131,9 +153,8 @@ export function programOf(seed) {
     // A function begins at the block with its name.
     functions.set(id, [{ id, body: [], end: { go: first } }, ...all]);
   }
-  for (const all of functions.values()) all.flatMap((b) => b.body).forEach((s) => Object.assign(s, { pcs: [0] }));
   let n = 0;
-  for (const all of functions.values()) for (const b of all) for (const s of b.body) s.pcs = [++n];
+  for (const all of functions.values()) for (const b of all) for (const s of b.body) s.pcs ??= [++n];
   return { entry: entryOf, functions };
 }
 
@@ -168,6 +189,7 @@ export function behaviour({ entry, functions }, { most = 150, isUnset = () => fa
     // The entries of a list that became the arguments of a call are variables, and nothing makes the list any more.
     if (kind === 'var' && /^t\d\d/.test(a) && !all.has(a)) all.set(a, []);
     if (kind === 'var') return all.get(a);
+    if (kind === 'object') return CODE;
     if (kind === 'cell') return read(value(a), value(f[2]));
     if (kind === '&&') return value(a) && value(f[2]);
     if (kind === '||') return value(a) || value(f[2]);
@@ -196,6 +218,7 @@ export function behaviour({ entry, functions }, { most = 150, isUnset = () => fa
     if ((x?.length ?? 0) > LONGEST) throw new RangeError('too long');
     if (to[0] === 'var') all.set(to[1], x);
     if (to[0] !== 'cell') return;
+    if (Number(key === 'length' ? x : key) > LONGEST) throw new RangeError('too long');
     try {
       if (isList(list)) list[key] = x;
     } catch {

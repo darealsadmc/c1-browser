@@ -1,6 +1,7 @@
 //! Fewer statements: what a decompiler does between the instructions of a machine and code that a person reads. The
 //! same as src/flow.js.
 
+pub mod carried;
 pub mod fold;
 pub mod gather;
 pub mod live;
@@ -45,6 +46,8 @@ pub struct Last {
     /// It goes back to whoever called the function.
     pub is_back: bool,
     pub returns: Option<F>,
+    /// What it returns are places in which the interpreter leaves its result, and no value.
+    pub is_left: bool,
     /// Why nothing is known behind it
     pub stop: Option<String>,
     pub made_of: Vec<f64>,

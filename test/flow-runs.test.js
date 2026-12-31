@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { dropUnseen } from '../src/flow.js';
 import { structure } from '../src/structure.js';
 import { behaviour, SHARED } from './flow-programs.js';
-import { cases, shortest, startOf, writtenAs } from './flow-shortened.js';
+import { carried, cases, shortest, startOf, withoutLoops, writtenAs } from './flow-shortened.js';
 
 const COUNT = Number(process.env.C1_COUNT ?? 3000);
 const SEED = Number(process.env.C1_SEED ?? 1);
@@ -32,6 +32,10 @@ test('random programs do the same when they are shorter', () => {
     check('as nested code', { nested: structure });
     check('with nothing in places that are not needed', { isUnset });
     if (dropUnseen(program.functions, places, new Set(), live)) check('without objects that nobody sees');
+    withoutLoops(program, places);
+    check('with its loops run');
+    carried(program, places);
+    check('with numbers carried');
   }
   wrong.sort((a, b) => a.written.length - b.written.length);
   const told = wrong.slice(0, Number(process.env.C1_SHOW ?? 2)).map((one) => `=${one.seed} ${one.what}\n${one.written}\n--\n${one.short}\n-- does\n${one.does.join('\n')}\n-- now\n${one.now?.join('\n')}`); // prettier-ignore

@@ -1,8 +1,9 @@
 // What src/decompile.js does with src/flow.js, for programs of test/flow-programs.js.
 import { reachable } from '../src/decompile.js';
 import { gatherArguments, gatherChoices, join, Places, shorten } from '../src/flow.js';
-import { text } from '../src/formula.js';
-import { OWN, programOf, SHARED } from './flow-programs.js';
+import { num, text } from '../src/formula.js';
+import { carryNumbers, reached, runLoops } from '../src/carried-numbers.js';
+import { about, OWN, programOf, SHARED } from './flow-programs.js';
 
 export function* cases(seed, count) {
   for (let n = 0; n < count; n++) yield { seed: seed * 100_000 + n, program: programOf(seed * 100_000 + n) };
@@ -32,6 +33,19 @@ export function shortest(program) {
   }
   return { places, live };
 }
+// What two variables hold when a program begins, as test/flow-programs.js sets them
+const BEGINNING = new Map([['r2', 2], ['t1', 4]].map(([name, n]) => [JSON.stringify(['var', name]), num(n)])); // prettier-ignore
+const inAll = ({ functions, entry }, change) => {
+  for (const [id, blocks] of functions) {
+    const from = id === 'main' ? entry : id;
+    if (change(blocks, from, id === 'main')) functions.set(id, join(reached(blocks, from), from));
+  }
+};
+/** Numbers that every way into a block brings are written into it. */
+export const carried = (program, places) =>
+  inAll(program, (blocks, from, isMain) => carryNumbers(blocks, from, places, about, isMain ? BEGINNING : undefined));
+/** Loops inside of one instruction are run. */
+export const withoutLoops = (program, places) => inAll(program, (blocks) => runLoops(blocks, places));
 /** For a person to read */
 export function writtenAs({ functions }) {
   const t = (f) => (f[0] === 'run' ? `${f[1]}()` : f[0] === 'unused' ? '_' : text(f));

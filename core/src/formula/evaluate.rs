@@ -34,7 +34,8 @@ impl Formulas {
         }
         done[&f]
     }
-    fn one(&mut self, f: F, done: &HashMap<F, Option<Val>>, at: &mut impl Moment) -> Option<Val> {
+    /// The same where the values of its parts are known
+    pub(crate) fn one(&mut self, f: F, done: &HashMap<F, Option<Val>>, at: &mut impl Moment) -> Option<Val> {
         let kind = self.kind(f);
         let of = |item: Option<Item>| match item {
             Some(Item::Formula(part)) => done[&part],
