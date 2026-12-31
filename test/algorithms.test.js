@@ -324,3 +324,17 @@ test('turns in registers are seen in another function than the first numbers of 
   assert.deepEqual(missing(1, 5, 30), []);
   assert.deepEqual(missing(1, 6, 30), ['turn by 5']);
 });
+
+test('a distance counts by its last five bits', () => {
+  const back = (n, by) => ['|', ['<<', x, N(n)], ['>>>', x, N(by)]];
+  const found = (...formulas) => {
+    const body = [...SHA1.map((n) => N(n | 0)), ...formulas].map((f, pc) => ({ pc, to: R(pc), f }));
+    const [a] = algorithmsIn([{ name: 'f', blocks: [{ pc: 0, end: {}, body }] }]);
+    return [a.name, a.missing, a.changed];
+  };
+  assert.deepEqual(found(back(1, -1), back(5, -5), back(30, 34)), ['SHA-1', [], []]);
+  const changed = [{ expected: 'turn by 5', is: 'turn by 6' }];
+  assert.deepEqual(found(back(1, -1), back(6, -6), back(30, -30)), ['SHA-1', ['turn by 5'], changed]);
+  // No turn at all
+  assert.deepEqual(found(back(1, -1), back(5, -6), back(30, -30)), ['SHA-1', ['turn by 5'], []]);
+});

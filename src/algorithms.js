@@ -124,7 +124,9 @@ function usesIn(whole, given, isWorthIt) {
         [a, true],
         [b, false],
       ]) {
-        const v = x && valueOf(x);
+        const by = x && valueOf(x);
+        // `x >>> -7` is `x >>> 25`.
+        const v = by !== undefined && /^(<<|>>>)$/.test(op) ? by % WORD : by;
         // 1 << n and n - 5 are not n << 1 and 5 - n.
         if (v !== undefined && !(isLeft && /^(<<|>>|-|%)/.test(op))) note(`${op} ${v}`, pc);
         if (v !== undefined && op === '-' && !isLeft) note(`+ ${u32(-v)}`, pc);
@@ -160,8 +162,8 @@ function turnsIn(blocks, { seen, valueOf }) {
       const left = halves.find(([o]) => o === '<<');
       const right = halves.find(([o]) => o === '>>>');
       if (!left || !right || !same(left[1], right[1])) continue;
-      const n = valueOf(left[2]);
-      if (n > 0 && n + valueOf(right[2]) === WORD) turned.add(n);
+      const n = valueOf(left[2]) % WORD;
+      if (n > 0 && (n + valueOf(right[2])) % WORD === 0) turned.add(n);
     }
   }
   return { turned, isByVariable: byVariable.size === 2 };
