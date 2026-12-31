@@ -71,8 +71,7 @@ const TOGETHER = {
 };
 for (const [name, [program, text]] of Object.entries(TOGETHER))
   test(`a text stands in the code as one: ${name}`, { skip }, async () => {
-    // That String is String in String.fromCharCode.apply() is taken for granted.
-    const code = await isRight(program, /apply/.test(name) ? 'assumed' : 'checked');
+    const code = await isRight(program, 'checked');
     assert.ok(code.includes(JSON.stringify(text)), code);
     assert.doesNotMatch(code, /push|join|"h"/);
   });
