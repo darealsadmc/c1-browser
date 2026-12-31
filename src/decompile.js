@@ -565,7 +565,7 @@ const isPushed = ({ to, f, push }, n, s) =>
 // one gives undefined and stays as it is, where the two lines would end the program with an error. Only for lines next
 // to each other: what stands between them could read the list by another name. The second line alone is an a.pop() that
 // nobody uses the result of. `isSafe(list)`, see popsOf().
-function pops(body, isSafe) {
+export function pops(body, isSafe) {
   const out = [];
   for (const s of body) {
     const last = out.at(-1);
@@ -654,7 +654,7 @@ function shorter(s, list, length) {
 // `const b = a.pop(); a.push(a.pop() - b)`. `helper` gives a new variable.
 // `keeps(list)` is called for one that has other lines between by now: what stands there is right only if the list has
 // as many entries as it had in the recording.
-function refills(body, helper, keeps) {
+export function refills(body, helper, keeps) {
   const out = [];
   for (let n = 0; n < body.length; n++) {
     const s = body[n];
@@ -713,7 +713,7 @@ function takenFrom(f, list, length) {
 // Which lists pop() may be written for. `a[a.length - 2] = x` does something else than the script when the list is too
 // short, and nobody recorded that. There the program has to end with the error, and not go on with a wrong value. If it
 // asks how long the list is, that was recorded. The same if it calculates with `a.length - 1`, which is -1 there.
-function popsOf(blocks) {
+export function popsOf(blocks) {
   const isLength = (f, list) => same(f, ['cell', list, num('length')]);
   const testsOf = ({ test, yes, no }) => (test ? [test, ...testsOf(yes), ...testsOf(no)] : []);
   // An entry that is found with the length, `a[a.length - 1]`, does not ask for it.

@@ -25,6 +25,7 @@ mod keys;
 mod lifts;
 mod loops;
 mod nodes;
+mod pops;
 mod searches;
 
 use c1_core::flow::carried::{reached, Says};
@@ -264,6 +265,7 @@ impl Program {
                         flag: s.get("flag").map(|f| formula(all, f)).transpose()?,
                         push: None,
                         pc: Self::pc(s),
+                        is_popped: s.get("popped").is_some(),
                         made_of: Self::made_of(s),
                     });
                 }
@@ -371,17 +373,22 @@ impl Program {
         parts.extend(s.runs.map(|id| format!("\"fn\":{}", quoted(&name_of(all, id)))));
         parts.extend(s.flag.map(|f| format!("\"flag\":{}", told(all, f))));
         parts.extend(s.push.map(|f| format!("\"push\":{}", told(all, f))));
+        parts.extend(s.is_popped.then(|| "\"popped\":true".to_owned()));
         parts.push(format!("\"pcs\":{}{}", Self::addresses(&s.made_of), Self::at(s.pc)));
         format!("{{{}}}", parts.join(","))
+    }
+    fn told_body(all: &mut Formulas, body: &[Statement]) -> String {
+        let body: Vec<String> = body.iter().map(|s| Self::told_statement(all, s)).collect();
+        format!("[{}]", body.join(","))
     }
     fn told(all: &mut Formulas, functions: &[Function]) -> String {
         let mut out = Vec::new();
         for one in functions {
             let mut blocks = Vec::new();
             for b in &one.blocks {
-                let body: Vec<String> = b.body.iter().map(|s| Self::told_statement(all, s)).collect();
-                let (id, end) = (quoted(&name_of(all, b.id)), Self::told_end(all, &b.end));
-                blocks.push(format!("{{\"id\":{id},\"body\":[{}],\"end\":{end}{}}}", body.join(","), Self::at(b.pc)));
+                let (id, body) = (quoted(&name_of(all, b.id)), Self::told_body(all, &b.body));
+                let end = Self::told_end(all, &b.end);
+                blocks.push(format!("{{\"id\":{id},\"body\":{body},\"end\":{end}{}}}", Self::at(b.pc)));
             }
             out.push(format!("[{}]", blocks.join(",")));
         }
@@ -663,8 +670,9 @@ fn main() -> ExitCode {
         "instructions" => nodes::told_all,
         "regexp" => searches::searched,
         "algorithms" => algorithms::named,
+        "pops" => pops::told_all,
         _ => {
-            eprintln!("c1-compare formulas|flow|frames|loops|explain|keys|instructions|regexp|algorithms FILE");
+            eprintln!("c1-compare formulas|flow|frames|loops|explain|keys|instructions|regexp|algorithms|pops FILE");
             return ExitCode::FAILURE;
         }
     };

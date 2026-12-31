@@ -110,6 +110,9 @@ programs that calculate the known algorithms, each in many forms and some with o
 `C1_COUNT` and `C1_ONLY` choose others. `src/wasm-known.js` with its constants of 64 bits and its tables in memory is
 not taken.
 
+`core/src/flow/pops.rs` takes `refills`, `pops` and `popsOf` of `src/decompile.js`. `test/core-pops.test.js` compares both
+on random lines, and runs these before and after on real lists. All 33 planted faults showed.
+
 ## Not taken yet
 
 - What only the formulas of a program need, all that hangs on `isNew` of the eyes: spreads, `for in`, accessors,
