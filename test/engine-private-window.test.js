@@ -59,8 +59,9 @@ test(
         return new Set(JSON.stringify(answers).match(ANSWER));
       };
       const all = await told(asPerson);
+      // What a page stores is in no list, for nobody.
       for (const who of ['openPage', 'openSecret'])
-        for (const what of ['Cookie', 'Kept', 'Measured', 'Sent', 'Worker']) assert.ok(all.has(who + what), who + what);
+        for (const what of ['Cookie', 'Measured', 'Sent', 'Worker']) assert.ok(all.has(who + what), who + what);
       const some = await told(asAgent);
       assert.ok(some.has('openPageSent'));
       assert.deepEqual([...some].filter((word) => word.startsWith('openSecret')), []); // prettier-ignore

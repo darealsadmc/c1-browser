@@ -106,7 +106,7 @@ test('localStorage.name is counted when it is read', { skip }, () => assert.ok(c
 test('localStorage.name is counted when it is written', { skip }, () => assert.ok(counts.Storage >= 15));
 test('getComputedStyle().color is counted', { skip }, () => assert.equal(counts.CSSStyleDeclaration, 24));
 test('a plugin asked for by its name is counted', { skip }, () => assert.equal(counts.PluginArray, 36));
-test('entries that are named by a number are counted', { skip, todo: 'comes with build 53' }, () =>
+test('entries that are named by a number are counted', { skip }, () =>
   assert.deepEqual([counts.Storage, counts.MimeTypeArray], [15 + 23 + 29, 31]),
 );
 
@@ -121,11 +121,7 @@ test('a frame is recorded like the page, with name and value', { skip }, () => {
   assert.ok(did('MimeTypeArray.namedItem', 'read by name', 'application/pdf'));
 });
 test('a worker has none of them', { skip }, () => assert.equal(inWorker, ''));
-test(
-  'looking for a name, listing names and setting a style are recorded',
-  { skip, todo: 'comes with build 53' },
-  () => {
-    assert.ok(did('Storage.in', 'looked for by name', 'framed') && did('Storage.keys', 'listed'));
-    assert.ok(did('CSSStyleDeclaration.setProperty', 'set by name', 'color'));
-  },
-);
+test('looking for a name, listing names and setting a style are recorded', { skip }, () => {
+  assert.ok(did('Storage.in', 'looked for by name', 'framed') && did('Storage.keys', 'listed'));
+  assert.ok(did('CSSStyleDeclaration.setProperty', 'set by name', 'color'));
+});

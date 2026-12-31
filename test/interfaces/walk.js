@@ -226,7 +226,9 @@ self.walkInterfaces = async function walkInterfaces({ language, avoided, tags },
     const [first] = list;
     await useMembers(name, prototype, first);
     const isList = getOwnPropertyDescriptor(prototype, 'length') && Symbol.iterator in prototype;
-    if (isList || tags.named.includes(name)) use(name, 'by name', () => [first[0], first.c1]);
+    // The engine names those by the class of the object: a RadioNodeList is a NodeList as well.
+    const own = nameOf.get(getPrototypeOf(first)) ?? name;
+    if (isList || tags.named.includes(name)) use(own, 'by name', () => [first[0], first.c1]);
     return true;
   }
 

@@ -10,17 +10,15 @@ import { sourceOf, traceOf } from '../src/step-traces.js';
 import { skip } from './hook.js';
 import { folderOf } from './vm-loop.js';
 
-const waits = { skip, todo: 'comes with the V8 test program of build 53' };
-
 for (const [of, code, ...inputs] of IN_MODULES)
-  test(`a program that keeps values in what its module exports is read: ${of}, ${code}`, waits, async () => {
+  test(`a program that keeps values in what its module exports is read: ${of}, ${code}`, { skip }, async () => {
     const ran = await bytecodesOf({ of, code, inputs });
     for (const name of of.split(' ')) assert.ok(ran.has(name), name);
     const { mark, why } = (await measure([{ of, code, inputs }])).get(of);
     assert.equal(mark, 'exact', why);
   });
 
-test('a file that ends in .mjs is run as a module, also when it waits', waits, async (t) => {
+test('a file that ends in .mjs is run as a module, also when it { skip }', { skip }, async (t) => {
   const file = path.join(folderOf(t), 'program.mjs');
   fs.writeFileSync(
     file,
@@ -38,7 +36,7 @@ test('a file that ends in .mjs is run as a module, also when it waits', waits, a
   assert.ok(stored.includes(4) && stored.at(-1) === 42, String(stored));
 });
 
-test('an error in a module, and a module that wants another one, are told', waits, async () => {
+test('an error in a module, and a module that wants another one, are told', { skip }, async () => {
   const notesOf = async (source) =>
     (await traceOf(source, undefined, undefined, undefined, { isModule: true })).notes.join();
   assert.match(await notesOf('export const a = 1;\nmissing();'), /at line 2, column 1 .*missing is not defined/);

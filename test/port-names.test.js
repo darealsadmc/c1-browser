@@ -7,7 +7,6 @@ import { skip } from './c1-page.js';
 import { capture } from '../src/capture.js';
 import { Store } from '../src/store.js';
 
-const TODO = 'comes with build 53';
 // `sends` messages through a channel of its own; how many tells the ports of the two scripts apart.
 const own = (sends) => `{
   const { port1, port2 } = new MessageChannel();
@@ -66,7 +65,7 @@ for (const [name, make] of Object.entries({
       const first = await portsOf(t, scripts, [50, 900]);
       assert.ok(Object.keys(first).length > 1, JSON.stringify(first));
       assert.deepEqual(await portsOf(t, scripts, [50, 900]), first, 'the same order gives the same names');
-      await t.test('in the other order', { todo: TODO }, async () => {
+      await t.test('in the other order', async () => {
         assert.deepEqual(await portsOf(t, scripts, [900, 50]), first);
       });
     },
@@ -74,7 +73,7 @@ for (const [name, make] of Object.entries({
 test('ports that came with a message are counted by themselves', { skip, timeout: 60000 }, async (t) => {
   const counts = await portsOf(t, [sent(1), sent(3)], [50, 900]);
   assert.equal(Object.values(counts).reduce((a, b) => a + b, 0), 4, JSON.stringify(counts)); // prettier-ignore
-  await t.test('and not among those of the code', { todo: TODO }, () => {
+  await t.test('and not among those of the code', () => {
     assert.deepEqual(Object.values(counts).toSorted(), [1, 3]);
     assert.deepEqual(Object.keys(counts).map((what) => /port \d+/.exec(what)[0]).toSorted(), ['port 1', 'port 2']); // prettier-ignore
   });

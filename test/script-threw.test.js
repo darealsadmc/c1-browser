@@ -58,15 +58,14 @@ test('a VM that ran before the error is shown with it', { skip }, async (t) => {
   assert.match(found.notes[0], /missing is not defined/);
 });
 
-const waits = { skip, todo: 'comes with the V8 test program of build 53' };
-test('the place of the error is told, also of one in code that the script made', waits, async (t) => {
+test('the place of the error is told, also of one in code that the script made', { skip }, async (t) => {
   const { notes } = await open(t, `${LOOP};\n  missing();`);
   assert.match(notes[0], /at line \d+, column 3 and did not .*missing is not defined/);
   const made = await open(t, `${LOOP};\neval("1;\\n missing()");`);
   assert.match(made.notes[0], /at line 2, column 2 of code that it made and did not/);
 });
 
-test('a script has what a VM needs of a page and what is no question to the page', waits, async (t) => {
+test('a script has what a VM needs of a page and what is no question to the page', { skip }, async (t) => {
   // The program of the VM is in base64, as many have it.
   const [, numbers] = /^var C=\[([\d,]+)\]/.exec(LOOP);
   const program = Buffer.from(numbers.split(',').map(Number)).toString('base64');

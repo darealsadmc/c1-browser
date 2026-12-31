@@ -12,7 +12,6 @@ import { RecordingReader } from '../src/recording.js';
 import { Session } from '../src/session.js';
 
 const skip = !fs.existsSync(testBuild()) && 'needs our own browser build';
-const todo = 'comes with build 53';
 
 // Opens the page until it says it is done, and gives back what was recorded.
 async function visit(t, script, { args = [] } = {}) {
@@ -68,7 +67,7 @@ const MANY = `
   }
   fetch('/done');`;
 
-test('a new line is told after the limit of an API', { skip, todo, timeout: 90000 }, async (t) => {
+test('a new line is told after the limit of an API', { skip, timeout: 90000 }, async (t) => {
   const { calls } = await visit(t, MANY);
   const reads = calls.filter((c) => c.name === 'getItem');
   const late = reads.find((c) => c.arguments[0].value === 'late');
@@ -76,12 +75,12 @@ test('a new line is told after the limit of an API', { skip, todo, timeout: 9000
   assert.ok(reads.length < 100, `${reads.length} records for one line that always does the same`);
 });
 
-test('--c1-record-all writes every call of the sites it names', { skip, todo, timeout: 180000 }, async (t) => {
+test('--c1-record-all writes every call of the sites it names', { skip, timeout: 180000 }, async (t) => {
   const { calls } = await visit(t, MANY, { args: ['--c1-record-all=127.0.0.1'] });
   const reads = calls.filter((c) => c.name === 'getItem' && c.stack.length);
   assert.equal(reads.length, 100000);
 });
-test('--c1-record-all leaves other sites as they are', { skip, todo, timeout: 90000 }, async (t) => {
+test('--c1-record-all leaves other sites as they are', { skip, timeout: 90000 }, async (t) => {
   const { calls } = await visit(t, MANY, { args: ['--c1-record-all=example.com'] });
   assert.ok(calls.filter((c) => c.name === 'getItem').length < 100);
 });
@@ -111,7 +110,7 @@ const STORES = `
     location.href = '/again';
   })();`;
 
-test('what a page stores in IndexedDB and Cache and reads again is told', { skip, todo, timeout: 90000 }, async (t) => {
+test('what a page stores in IndexedDB and Cache and reads again is told', { skip, timeout: 90000 }, async (t) => {
   const { calls } = await visit(t, STORES);
   for (const who of ['page', 'worker']) {
     const has = (list, value) => list.some((v) => typeof v?.value === 'string' && v.value.includes(value));
@@ -151,7 +150,7 @@ const LISTS = `
 
 test(
   'what a script takes from a list, and who tried what throws, is told',
-  { skip, todo, timeout: 90000 },
+  { skip, todo: 'document.mine comes with build 54', timeout: 90000 },
   async (t) => {
     const { calls, items } = await visit(t, LISTS);
     const told = calls.filter((c) => c.stack?.length);

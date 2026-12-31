@@ -53,7 +53,7 @@ onload = () => { measure(); setTimeout(next, 100); };`;
 
 test(
   'the line that changed the style is named, not the one that measured',
-  { skip, timeout: 60000, todo: 'comes with build 53' },
+  { skip, timeout: 60000, todo: 'a line behind `dataset` comes with build 54' },
   async (t) => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'c1-test-'));
     const done = Promise.withResolvers();

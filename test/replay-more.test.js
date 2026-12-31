@@ -193,9 +193,9 @@ const HIDDEN_CLOCKS = page(`(async () => {
   send();
 })();`);
 const CLOCKS = {
-  'performance.toJSON()': [['origin', 'json'], 'comes with build 53'],
-  'the times of an animation': [['before', 'began', 'now'], 'comes with build 53'],
-  'the style of something that moves': [['style', 'byName'], 'comes with build 53'],
+  'performance.toJSON()': [['origin', 'json'], 'comes with build 54'],
+  'the times of an animation': [['before', 'began', 'now']],
+  'the style of something that moves': [['style', 'byName']],
   'an animation that the page set itself': [['set']],
 };
 test('clocks inside other answers are told again', { timeout: 60000 }, async (t) => {
@@ -229,11 +229,11 @@ test('styles are kept only where something moves', { timeout: 60000 }, async (t)
   if (old(t, still)) return;
   assert.equal(stylesKept(still).length, 0);
   const svg = '<svg><rect id=r><animate attributeName=opacity from=0 to=1 dur=9s /></rect></svg>';
-  await t.test('and there the animation of an SVG counts too', { todo: 'comes with build 53' }, async (t) => {
+  await t.test('and there the animation of an SVG counts too', async (t) => {
     const moving = await (await site(t, STYLES.replace('<body>', `<body>${svg}`)))();
     assert.ok(stylesKept(moving).length > 0);
   });
-  await t.test('and there they are kept', { todo: 'comes with build 53' }, async (t) => {
+  await t.test('and there they are kept', async (t) => {
     const moving = await (await site(t, STYLES.replace('var moves = false', 'var moves = true')))();
     assert.ok(stylesKept(moving).length > 0);
   });
@@ -249,7 +249,7 @@ const BUFFERS = page(`(async () => {
   out.sum = sound.getChannelData(0).reduce((a, b) => a + b);
   send();
 })();`);
-test('hundreds of buffers at once are all kept', { timeout: 60000, todo: 'comes with build 53' }, async (t) => {
+test('hundreds of buffers at once are all kept', { timeout: 60000 }, async (t) => {
   const first = await (await site(t, BUFFERS))();
   const kinds = answersOf(first, 'AudioBuffer.getChannelData').map(({ kind }) => kind);
   assert.ok(kinds.length > 290, `${kinds.length} readings`);

@@ -131,7 +131,7 @@ const NEW_TEXTS = {
 for (const [name, [main, functions]] of Object.entries(NEW_TEXTS))
   test(
     `made scripts are watched by who made them, whatever their text is: ${name}`,
-    { skip: !ours && 'this browser has no recorder', timeout: 120000, todo: 'comes with build 53' },
+    { skip: !ours && 'this browser has no recorder', timeout: 120000 },
     async (t) => {
       const code = main.replaceAll('const ', 'var ');
       const other = code.replace(/\b(first|second|third|fourth|small|inline|deeper|\w+Worker|(by|in)[A-Z]\w+)\b(?!Text)/g, 'not$1').replace("'function small'", "'function notsmall'").replace("} small'", "} notsmall'"); // prettier-ignore
