@@ -465,6 +465,7 @@ const NOT_FREE = new Set([
   'unexplained',
   'vm',
 ]);
+const IS_OBJECT = /^o#?\d+$/; // Named by its number or by where it was met, see src/instructions.js and src/lift.js
 // Short names: Map text of a formula -> { name, kind, f }. `kind` is own (r3 is a variable), list, variable,
 // or function, one of the script that the code declares.
 // `taken` are the names of lists and variables in all functions, `common` the variables that all of them share.
@@ -520,6 +521,9 @@ function namesFor(
     if (names.has(str(g))) continue;
     const called = g[0] === 'object' ? functions.of(g[1], taken) : null;
     if (called) names.set(str(g), { name: called, kind: 'function', f: g });
+    // An object that is only handed on, such as `this.scope`, is one that the program takes like any list.
+    if (!called && g[0] === 'object' && IS_OBJECT.test(g[1]))
+      names.set(str(g), { name: call('mem'), kind: 'list', f: g });
     if (g[0] !== 'var') continue;
     const name = /^t\d+$/.test(g[1]) ? g[1] : (common.get(g[1]) ?? call(original(g[1]) ?? 'v'));
     if (places.shared.has(g[1])) common.set(g[1], name);
@@ -1018,7 +1022,9 @@ export function decompile(lifted, explained, { run: index = 0, others = [] } = {
     taken: new Set(),
     common: new Map(),
     variables: lifted.variables,
-    functions: new NamedFunctions(lifted.textOf, lifted.makers),
+    functions: new NamedFunctions(lifted.textOf, lifted.makers, (name) =>
+      lifted.runs.find((r) => r.things.has(name))?.things.get(name),
+    ),
   };
   const about = { lifted, explained, guests, naming };
   const main = functionOf(about, guests.main);
@@ -1074,7 +1080,7 @@ export function decompile(lifted, explained, { run: index = 0, others = [] } = {
       `the handlers stand where they stood in the recording, and ${lifted.unfollowed.join(', ')} can move them`,
     );
   const heading = headingOf(takes, assumptions(leftOut.length, inside, [...same.values()].filter(Boolean)));
-  const lines = [...heading, ...interpreterIn(inside), ...inside, { text: '}' }];
+  const lines = [...heading, ...interpreterIn(inside, lifted.lacks), ...inside, { text: '}' }];
   const listed = joinedListing(parts.map((f) => f.listing()));
   const ran = new Set(listed.filter((r) => r.count).map((r) => r.pc));
   const code = marked(lines, found, new Set(listed.map((r) => r.pc).filter((pc) => !ran.has(pc))));
@@ -1180,7 +1186,7 @@ function guestText(f, { all, guests, main, start, naming }) {
     if (inside || known.some(({ v }) => v !== known[0].v)) return inside;
     // The same object each time, which only this function uses.
     const { v } = known[0];
-    if (known.length < 2 && !guests.isOfInterpreter(known[0].run, known[0].cell, v)) return null;
+    if (known.length < 2 && !guests.isOfInterpreter(known[0].run, known[0].cell)) return null;
     const extra = start.params.find((p) => p.value === v) ?? { name: `mem_${v.id}`, value: v };
     if (!start.params.includes(extra)) start.params.push(extra);
     naming.taken.add(extra.name);

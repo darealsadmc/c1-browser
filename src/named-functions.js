@@ -85,14 +85,21 @@ export class NamedFunctions {
   #names = new Map(); // Name in the formulas -> { name, line }
   #textOf;
   #makers;
-  /** `makers`: texts of the functions that give one which uses variables of a handler, see src/made-functions.js. */
-  constructor(textOf, makers = new Map()) {
+  #valueOf;
+  /**
+   * `makers`: texts of the functions that give one which uses variables of a handler, see src/made-functions.js.
+   * `valueOf`: gives the object that has a name of its own in the formulas.
+   */
+  constructor(textOf, makers = new Map(), valueOf = () => undefined) {
     this.#textOf = textOf;
     this.#makers = makers;
+    this.#valueOf = valueOf;
   }
   /** What the code calls the function that has this name in the formulas, or null if it is none. */
   of(about, taken) {
-    const [, what, script, start] = PLACE.exec(about) ?? [];
+    // One that an instruction only keeps, such as `me.fn ??= function () {}`, is an object like any other.
+    const kept = PLACE.test(about) ? null : this.#valueOf(about);
+    const [, what, script, start] = PLACE.exec(kept?.what === 'function' ? `function:${kept.about}` : about) ?? [];
     if (start === undefined) return null;
     if (!this.#names.has(about)) {
       const first = `${what === 'maker' ? 'make' : 'fn'}${start}`;

@@ -19,15 +19,23 @@ export const placeOf = (e) => (e.target ? ['cell', ...e.target] : ['var', e.plac
 export function beginningOf(run, inTime) {
   const initial = new Memory(run.things);
   const written = new Set();
+  const byOthers = new Set(); // What functions between two runs wrote
+  const met = new Set(); // Objects that were there and that an instruction came by
   const all = inTime(run).flatMap((step) => step.stretches.map((x) => ({ ...x, step, own: step.run === run.index })));
   const asks = all.some((s) => s.own && s.conditions.some(([f, answer]) => answer && askedFor(f)));
   const now = asks && new Memory(run.things);
   for (const s of all) {
     // What is read before anything wrote it was there from the beginning.
     const found = readFirst(s).filter(([place]) => !written.has(place));
-    // Also what only a run inside it reads, in an object that was there.
-    const isThere = ([place]) => s.own || (!run.parent && parseInt(place, 10) <= run.before);
-    initial.found(found.filter(isThere), { first: true });
+    // Also what only a run inside it reads, in an object that was there. V8 counts objects when it meets them, so one
+    // that lies in such an object can have a higher number.
+    const there = found.filter(([place, v]) => {
+      const isThere = !byOthers.has(place) && (parseInt(place, 10) <= run.before || met.has(parseInt(place, 10)));
+      if (isThere && v instanceof Ref) met.add(v.id);
+      return isThere;
+    });
+    initial.found(s.own ? found : there, { first: true });
+    for (const [place] of s.aside) byOthers.add(place);
     if (now) {
       if (s.own) now.found(s.reads);
       const at = now.at({ pc: s.step.pc, opcode: s.step.opcode, program: run.memory });
