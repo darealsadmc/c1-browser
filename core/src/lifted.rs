@@ -4,6 +4,7 @@
 use crate::formula::{Formulas, F};
 use crate::value::{text_of_number, CutText, Val};
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 /// A name, as a text of `Formulas`
 pub type Id = u32;
@@ -139,10 +140,17 @@ pub struct Stretch {
     pub from: Option<f64>,
     pub to: Option<f64>,
 }
+/// The numbers of a program, as they were when it was copied
+pub struct Copy {
+    pub object: u32,
+    pub numbers: Rc<[f64]>,
+}
 pub struct Step {
     /// Its opcode. One whose handler was replaced is another one from then on.
     pub kind: Id,
     pub opcode: Val,
+    /// What was read there to find it
+    pub read: Option<Val>,
     pub pc: f64,
     pub next: Option<f64>,
     pub run: usize,
@@ -153,6 +161,26 @@ pub struct Step {
     /// Places that it put another handler into: the handler, and the one that was there
     pub puts: Vec<(Id, Id, Option<Id>)>,
     pub stretches: Vec<Stretch>,
+}
+/// The call that started a run from inside of another one
+pub struct Caller {
+    pub run: usize,
+    /// The instruction, the part of it, and which call of that part
+    pub step: usize,
+    pub stretch: usize,
+    pub call: usize,
+    /// The function object that was called, if the program made one
+    pub callee: Option<Val>,
+    /// The built-in function that called it, `apply` or `call`, and which argument of that it was
+    pub through: Option<(Id, usize)>,
+}
+/// Where a place in memory got its first value from, if it was no argument
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Origin {
+    /// A constant of the interpreter's code
+    Own,
+    /// What that calculated, such as a counter
+    WorkedOut,
 }
 pub struct Run {
     pub memory: Val,
@@ -166,6 +194,23 @@ pub struct Run {
     /// What the script read when it was over
     pub outputs: Vec<F>,
     pub constants: HashSet<Id>,
+    /// Places that hold what the code of the script itself says, `var bits = 0`, and not what was given
+    pub said: HashSet<Place>,
+    /// Those with an object of the browser that the code names, `Math`
+    pub named: HashSet<Place>,
+    /// Variables that had something of the program in them before its first instruction began
+    pub ahead: Vec<Id>,
+    /// The address where it began
+    pub entry: f64,
+    pub caller: Option<Caller>,
+    /// What the call gave that started it, `this` first
+    pub values: Option<Vec<Val>>,
+    /// The number of the newest object at that time
+    pub newest: Option<u32>,
+    /// The number of the newest object when it began itself
+    pub before: Option<u32>,
+    /// Variables in scopes, with the scope that each was found in
+    pub scopes: Vec<(Id, Id)>,
 }
 /// The objects that have a name in formulas
 #[derive(Clone, Debug, Default)]
@@ -187,16 +232,29 @@ impl Things {
 pub struct Lifted {
     pub runs: Vec<Run>,
     pub steps: Vec<Step>,
+    /// Copies of the programs, the newest last
+    pub programs: Vec<Copy>,
     /// The objects that are functions with code
     pub code: HashSet<u32>,
     pub arrays: HashSet<u32>,
     /// Objects that are nothing special
     pub plain: HashSet<u32>,
+    /// Scopes that one function of the script made more than once
+    pub copied: HashSet<u32>,
     /// Functions that the interpreter chose as a handler
     pub handlers: HashSet<u32>,
     /// Objects that lay in a list under a number
     pub listed: HashSet<u32>,
     pub cuts: Vec<CutText>,
+    /// Number of a program -> the place in the script that makes it anew for each call
+    pub sites: HashMap<u32, Id>,
+    /// Number of a function -> what it is and where its code is
+    pub names: HashMap<u32, Id>,
+    /// The same -> its name in formulas, once an instruction has read what is in it
+    pub spoken: HashMap<u32, Id>,
+    /// Number of an object of the browser -> the name by which the script found it
+    pub globals: HashMap<u32, Id>,
+    pub origins: HashMap<Place, Origin>,
     /// The name of the beginning of an instruction
     pub start: Id,
     /// Its loop runs a few instructions for each call.

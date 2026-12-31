@@ -75,14 +75,15 @@ function distancesIn(functions, initial) {
   return [...lists.values()].filter((list) => list.size >= 4 && [...list.values()].every(isDistance));
 }
 
-// Constants that nobody has by accident. Without one of them it is not looked what each register holds.
-const RARE = new Set([
-  ...FAMILIES.flatMap((f) => f.start),
-  ...KNOWN.flatMap((k) => [...k.needs, ...(k.any ?? []).flat()])
-    .flatMap((need) => (need.either ?? [need]).flat())
-    .filter((n) => typeof n === 'number' && n > 0xffff),
-]);
-function isWorthIt(blocks, given) {
+// Constants that nobody has by accident. Without one of them it is not looked what each register holds. `x + c` can be
+// written as `x - (-c)`.
+const NUMBERS = KNOWN.flatMap((k) => [...k.needs, ...(k.any ?? []).flat()])
+  .flatMap((need) => (need.either ?? [need]).flat())
+  .filter((n) => typeof n === 'number');
+const RARE = new Set(
+  [...FAMILIES.flatMap((f) => f.start), ...NUMBERS].filter((n) => n > 0xff).flatMap((n) => [n, u32(-n)]),
+);
+function isWorthIt({ blocks, given }) {
   // Also as a text, which becomes a number later.
   const isRareOne = (v) => (typeof v === 'number' || typeof v === 'string') && RARE.has(u32(Number(v)));
   if ([...given.values()].some(isRareOne)) return true;
@@ -90,8 +91,8 @@ function isWorthIt(blocks, given) {
 }
 
 // What the formulas of one function do with constants. `at`: the address where a constant was used first.
-function usesIn(whole, given) {
-  const known = isWorthIt(whole, given) ? withHeld(whole, given) : null;
+function usesIn(whole, given, isWorthIt) {
+  const known = isWorthIt ? withHeld(whole, given) : null;
   const blocks = known?.blocks ?? whole;
   const statements = blocks.flatMap((b) => b.body);
   // A register that only ever holds one number is that number.
@@ -123,7 +124,9 @@ function usesIn(whole, given) {
         [a, true],
         [b, false],
       ]) {
-        const v = x && valueOf(x);
+        const by = x && valueOf(x);
+        // `x >>> -7` is `x >>> 25`.
+        const v = by !== undefined && /^(<<|>>>)$/.test(op) ? by % WORD : by;
         // 1 << n and n - 5 are not n << 1 and 5 - n.
         if (v !== undefined && !(isLeft && /^(<<|>>|-|%)/.test(op))) note(`${op} ${v}`, pc);
         if (v !== undefined && op === '-' && !isLeft) note(`+ ${u32(-v)}`, pc);
@@ -159,8 +162,8 @@ function turnsIn(blocks, { seen, valueOf }) {
       const left = halves.find(([o]) => o === '<<');
       const right = halves.find(([o]) => o === '>>>');
       if (!left || !right || !same(left[1], right[1])) continue;
-      const n = valueOf(left[2]);
-      if (n > 0 && n + valueOf(right[2]) === WORD) turned.add(n);
+      const n = valueOf(left[2]) % WORD;
+      if (n > 0 && (n + valueOf(right[2])) % WORD === 0) turned.add(n);
     }
   }
   return { turned, isByVariable: byVariable.size === 2 };
@@ -220,7 +223,7 @@ function changedFrom(expected, constants) {
 }
 const FAMILY_CONSTANTS = new Set([
   ...FAMILIES.flatMap((f) => [...f.start, ...f.members.flatMap((m) => m.all)]),
-  ...KNOWN.flatMap((k) => [...k.needs, ...(k.any ?? []).flat()]).map((n) => (Array.isArray(n) ? n[1] : n)),
+  ...NUMBERS,
 ]);
 
 // Which hash a function belongs to that has the start values of a family. The numbers of the rounds can stand in
@@ -334,11 +337,11 @@ function joined(places) {
 // What a recorded run says about something that was found by its signs. `names`: what it can be, `places`: the
 // functions it can stand in.
 function settled(found, names, places) {
-  if (found.sure === 'possible') return found;
   const run = joined(places);
   const looked = names.map((name) => ({ name, ...compareRun(name, run) }));
   const whole = looked.find((x) => x.compared);
   if (whole) return { ...found, ...whole, sure: 'strong', missing: [] };
+  if (found.sure !== 'strong' && found.sure !== 'likely') return found;
   const { notCompared } = looked.find((x) => x.name === found.name) ?? looked[0];
   return { ...found, sure: 'likely', notCompared };
 }
@@ -355,10 +358,17 @@ export function algorithmsIn(functions, initial) {
   const distances = distancesIn(functions, initial);
   const out = [];
   const written = new Set(functions.flatMap(({ blocks }) => blocks.flatMap((b) => b.body.map((s) => str(s.to)))));
-  const used = functions.map(({ name: inside, blocks, numbers, given = [] }) => {
-    const constants = new Map([...given].filter(([place]) => !written.has(place)));
-    return { inside, numbers, ...usesIn(blocks, constants) };
-  });
+  const read = functions.map(({ given = [], ...f }) => ({
+    ...f,
+    given: new Map([...given].filter(([place]) => !written.has(place))),
+  }));
+  // The rounds of a hash can stand in another function than its first numbers.
+  const isWorth = read.some(isWorthIt);
+  const used = read.map(({ name: inside, blocks, numbers, given }) => ({
+    inside,
+    numbers,
+    ...usesIn(blocks, given, isWorth),
+  }));
   const taken = new Set();
   for (const use of used) {
     for (const family of FAMILIES) {
@@ -375,12 +385,14 @@ export function algorithmsIn(functions, initial) {
     }
     const singles = singlesIn(use).map((a) => {
       const alone = settled(a, [a.name], [use]);
-      if (alone.sure !== 'likely') return alone;
+      if (alone.sure === 'strong' || used.length === 1) return alone;
       // The final mix of a hash can be a function of its own.
       const everywhere = settled(a, [a.name], used);
       return everywhere.sure === 'strong' ? everywhere : alone;
     });
-    out.push(...bothOrders(singles).filter((a) => !out.some((o) => o.in === a.in && o.name === a.name)));
+    out.push(
+      ...bothOrders(singles.filter((a) => a.sure)).filter((a) => !out.some((o) => o.in === a.in && o.name === a.name)),
+    );
   }
   const label = (name) => (/ table|S-box/.test(name) ? name : `${name} table`);
   return [...best(out), ...tables.filter((t) => !taken.has(t)).map((t) => ({ ...t, name: label(t.name) }))];
@@ -409,15 +421,23 @@ function singlesIn({ inside, seen, orders }) {
           .map((x) => (typeof x === 'number' ? hex(x) : x))
           .join(' ');
   for (const known of KNOWN) {
-    if (known.not?.some(placeOf)) continue;
     const spellings = (known.any ?? [[]]).map((more) => [...known.needs, ...more]);
     const tried = spellings.map((needs) => ({ needs, found: needs.map(placeOf).filter(Boolean) }));
     const share = (t) => t.found.length / t.needs.length;
     const [{ needs, found }] = tried.sort((a, b) => share(b) - share(a));
     const lost = needs.filter((need) => !placeOf(need));
     const isOrdered = !known.order || orders.has(known.order.join(''));
-    const sure = judge({ known, found, missing: lost.length, isOrdered });
-    if (!sure) continue;
+    const sure = known.not?.some(placeOf) ? null : judge({ known, found, missing: lost.length, isOrdered });
+    // Written in a way that nobody knows here, or with other code around it, only its run can tell. So it is looked for
+    // as soon as one of its numbers is there. But FNV-1 gives what FNV-1a makes of the same text behind a zero.
+    const isOther = !isOrdered && orders.size > 0;
+    const own = sure || known.weak || isOther ? [] : rareOf(known).filter((n) => seen.has(String(n)));
+    if (!sure && !own.length) continue;
+    if (!sure) {
+      const pc = Math.min(...own.map((n) => seen.get(String(n))));
+      out.push({ name: known.name, sure, found: own.map(hex), missing: [], changed: [], pc, in: inside });
+      continue;
+    }
     const changed = lost.flatMap((need) => {
       const expected = Array.isArray(need) ? need[1] : need;
       const is = expected > 0xffff ? changedFrom(expected, constants) : null;
@@ -435,6 +455,10 @@ function singlesIn({ inside, seen, orders }) {
   }
   return out;
 }
+const rareOf = ({ needs, any = [] }) =>
+  [...needs, ...any.flat()]
+    .flatMap((need) => (need.either ?? [need]).flat())
+    .filter((n) => typeof n === 'number' && n > 0xffff);
 const isRare = ({ need }) => {
   const n = Array.isArray(need) ? need[1] : need;
   return typeof n === 'number' && n > 0xffff;

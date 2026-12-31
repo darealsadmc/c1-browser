@@ -9,6 +9,7 @@ import { caseNamed } from '../bench/benchmark/cases.js';
 import { MAGIC, recordBytes } from '../src/record-writer.js';
 import { readRecording } from '../src/recording.js';
 import { VmDesk } from '../src/vm-desk.js';
+import { skip as noCore } from './core.js';
 import { skip } from './hook.js';
 import { Site } from './shop.js';
 import { LOOP, folderOf, traceFile } from './vm-loop.js';
@@ -138,6 +139,8 @@ test('each opcode with its ways, and that nobody checked the program', { skip },
   const desk = deskOf(await traceFile(t, LOOP));
   const { reading } = await desk.open();
   assert.equal(reading.state, 'open');
+  const by = noCore ? 'JavaScript, because there is no c1-core.wasm' : 'Rust';
+  assert.deepEqual(reading.searched, { decoders: by, dispatcher: by });
   assert.ok(reading.why.length > 0);
   assert.deepEqual([reading.candidates[0].times, reading.candidates[0].opcodes], [15, 5]);
 

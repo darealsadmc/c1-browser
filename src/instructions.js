@@ -24,7 +24,10 @@ export function beginningOf(run, inTime) {
   const now = asks && new Memory(run.things);
   for (const s of all) {
     // What is read before anything wrote it was there from the beginning.
-    if (s.own) initial.found(readFirst(s).filter(([place]) => !written.has(place)), { first: true }); // prettier-ignore
+    const found = readFirst(s).filter(([place]) => !written.has(place));
+    // Also what only a run inside it reads, in an object that was there.
+    const isThere = ([place]) => s.own || (!run.parent && parseInt(place, 10) <= run.before);
+    initial.found(found.filter(isThere), { first: true });
     if (now) {
       if (s.own) now.found(s.reads);
       const at = now.at({ pc: s.step.pc, opcode: s.step.opcode, program: run.memory });
@@ -564,8 +567,12 @@ function isAsBefore([[, ...keys], answer], now) {
   return a !== UNKNOWN && b !== UNKNOWN && isOnePlace(a, b) === answer;
 }
 
-// How far `x + 2` or `x - 1` is from x, null for any other formula.
-const stepOf = ([op, , by]) => ((op === '+' || op === '-') && isNum(by) ? (op === '+' ? by[1] : -by[1]) : null);
+// `x - 1 - 1 + 1` as [x, -1]. A handler that takes two entries off and puts one on writes it like that.
+export function stepsFrom(f) {
+  let by = 0;
+  for (; (f[0] === '+' || f[0] === '-') && isNum(f[2]); f = f[1]) by += f[0] === '+' ? f[2][1] : -f[2][1];
+  return [f, by];
+}
 
 // The tops of stacks: places that move both up and down and are used to find other places, also to write there. A place
 // that only reads is a cursor: where it begins and goes is a matter of the program and its input.
@@ -574,15 +581,14 @@ export function pointersOf(explained) {
   const keys = new Set(); // Places that say where something is written
   for (const o of explained.opcodes.values()) {
     for (const w of [...o.blocks.values()].flat()) {
-      for (const { target } of w.effects)
-        if (target) keys.add(str(stepOf(target[1]) === null ? target[1] : target[1][1]));
+      for (const { target } of w.effects) if (target) keys.add(str(stepsFrom(target[1])[0]));
       for (const e of w.effects) {
         const p = placeOf(e);
         const m = moves.get(str(p)) ?? { f: p, up: false, down: false, other: false };
         moves.set(str(p), m);
-        const step = same(e.f[1] ?? null, p) ? stepOf(e.f) : null;
-        if (step !== null) m[step > 0 ? 'up' : 'down'] = true;
-        else if (!isNum(e.f)) m.other = true;
+        const [from, by] = stepsFrom(e.f);
+        if (!same(from, p)) m.other ||= !isNum(e.f);
+        else if (by) m[by > 0 ? 'up' : 'down'] = true;
       }
     }
   }
@@ -762,7 +768,8 @@ function renumbered(way, numberOf, make = (f) => f) {
   };
 }
 const threw = (w) => w.conditions.some(([f]) => f[0] === 'threw');
-const isStep = (g) => (g[0] === 'result' || g[0] === 'threw') && typeof g[1] === 'number';
+// -1 stands for something that failed and is no step.
+const isStep = (g) => (g[0] === 'result' || g[0] === 'threw') && g[1] >= 0;
 
 // Where an operation failed once and the error was caught, each way that came past it says that it did not fail there.
 // An operation that is no call, such as `object[key]`, becomes a step of those ways too.
@@ -779,7 +786,7 @@ function withErrors(ways) {
     const isTried = all[n].tried.has(k);
     const before = all[n].conditions.slice(0, at(all[n]));
     const cameBy = (w) =>
-      same(w.calls.slice(0, k), all[n].calls.slice(0, k)) &&
+      same(w.calls.slice(0, Math.max(k, 0)), all[n].calls.slice(0, Math.max(k, 0))) &&
       !before.some((one) => w.conditions.some((other) => isOpposite(one, other))) &&
       !w.conditions.some(
         ([[op, m], answer]) => op === 'threw' && answer && (m < k || (m === k && same(w.calls[k], step))),

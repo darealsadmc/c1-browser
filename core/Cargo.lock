@@ -5,3 +5,10 @@ version = 4
 [[package]]
 name = "c1-core"
 version = "0.1.0"
+
+[[package]]
+name = "c1-core-wasm"
+version = "0.1.0"
+dependencies = [
+ "c1-core",
+]

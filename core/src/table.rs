@@ -20,6 +20,10 @@ impl<'a> Bytes<'a> {
     pub fn new(bytes: &'a [u8]) -> Self {
         Bytes { bytes, at: 0 }
     }
+    /// Of all that was given
+    pub fn size(&self) -> usize {
+        self.bytes.len()
+    }
     pub fn take(&mut self, size: usize) -> Result<&'a [u8], Fault> {
         let end = self.at.checked_add(size).filter(|end| *end <= self.bytes.len());
         let end = end.ok_or(SHORT)?;
@@ -32,6 +36,9 @@ impl<'a> Bytes<'a> {
     }
     pub fn number(&mut self) -> Result<u32, Fault> {
         Ok(u32::from_le_bytes(self.four()?))
+    }
+    pub fn long(&mut self) -> Result<u64, Fault> {
+        Ok(self.number()? as u64 | (self.number()? as u64) << 32)
     }
     fn many(&mut self, count: usize) -> Result<Vec<i32>, Fault> {
         let size = count.checked_mul(4).ok_or(SHORT)?;

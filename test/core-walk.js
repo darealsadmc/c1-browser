@@ -2,20 +2,16 @@
 // eye, in which step, and each formula that it got as a whole, with all values in it (core/src/walk/digest.rs). Where
 // the numbers part, both go there again and write down what they heard around that place.
 import { execFileSync } from 'node:child_process';
-import { OUTPUTS, ruleOf } from '../src/bytecodes.js';
+import { Writer, writeCode, writeLongTexts, writeSettings } from '../src/core.js';
 import { decodersOf } from '../src/decoders.js';
-import { Inner, literalContents } from '../src/literal-contents.js';
-import { bothLongTexts } from '../src/long-texts.js';
-import { codesOf, OTHER, Ref, Shadow, stepsOf } from '../src/shadow.js';
+import { isSame, OTHER, Ref, Shadow, stepsOf } from '../src/shadow.js';
 import { core } from './core.js';
 
-const MAGIC = 0x32573143;
-const RULES = [undefined, 'made', 'outside', 'nothing'];
 const SPECIAL = ['<this>', '<context>', '<closure>'];
 const SOME = 24; // Letters of each end of a text that are looked at
 const MOST_ANSWER = 1 << 28;
-const LARGE = 2 ** 32;
 export const [PROGRAM, PRECISE, MEMORY, CUT, CUT_ROUND, CUT_INSIDE, GLANCE, QUIET] = [1, 2, 4, 8, 16, 32, 64, 128];
+const SOURCES = 256;
 /** The ways to walk that are compared. `isSecond`: with what the search for decoders found, as those behind it do. */
 export const WAYS = {
   'as for decoders': { how: CUT },
@@ -23,138 +19,18 @@ export const WAYS = {
   'cut anywhere': { how: PRECISE | CUT_INSIDE },
   'without some functions': { how: GLANCE | CUT },
   'as one piece': { how: PRECISE },
+  'as for sources': { how: SOURCES },
 };
 
 // ---- What the core is asked
-class Writer {
-  #parts = [];
-  number(...all) {
-    const bytes = Buffer.alloc(all.length * 4);
-    all.forEach((n, at) => bytes.writeUInt32LE(n >>> 0, at * 4));
-    this.#parts.push(bytes);
-  }
-  long(n) {
-    this.number(n % LARGE, Math.floor(n / LARGE));
-  }
-  text(v) {
-    this.number(v.length);
-    this.#parts.push(Buffer.from(v, 'utf16le'));
-  }
-  bytes(bytes) {
-    this.number(bytes.length);
-    this.#parts.push(bytes);
-  }
-  constant(v) {
-    const kind = typeof v === 'number' ? 4 : typeof v === 'string' ? 5 : [undefined, null, false, true].indexOf(v);
-    this.#parts.push(Buffer.of(kind < 0 ? 6 : kind));
-    if (kind === 5) this.text(v);
-    if (kind !== 4) return;
-    const bytes = Buffer.alloc(8);
-    bytes.writeDoubleLE(v);
-    this.#parts.push(bytes);
-  }
-  all() {
-    return Buffer.concat(this.#parts);
-  }
-}
-function operandOf(operand) {
-  if (typeof operand === 'number') return [operand > 0x7fffffff ? 1 : 0, operand];
-  if (SPECIAL.includes(operand)) return [2, SPECIAL.indexOf(operand)];
-  const [, kind, n] = /^([ra])(\d+)$/.exec(operand);
-  return [kind === 'r' ? 3 : 4, Number(n)];
-}
-function writeInner(to, entries, isList) {
-  to.number(isList ? 1 : 0, entries.length);
-  for (const [key, v, after] of entries) {
-    to.constant(key);
-    to.number(v instanceof Inner ? 1 : 0);
-    if (v instanceof Inner) writeInner(to, v.entries, v.isList);
-    else to.constant(v);
-    to.number(after === undefined ? 0 : 1);
-    if (after !== undefined) to.constant(after);
-  }
-}
-/** The bytecodes of a recording as `read` in core/src/walk/code.rs takes them. */
-function writeCode(to, records) {
-  const codes = [...codesOf(records).values()];
-  const names = [...new Set(codes.flatMap(({ at }) => [...at.values()].map((i) => i.name)))];
-  const numberOf = new Map(names.map((name, n) => [name, n]));
-  to.number(MAGIC, names.length);
-  for (const name of names) {
-    const { at = 0, count = 0, countAt = 0 } = OUTPUTS[name] ?? {};
-    to.text(name);
-    to.number(RULES.indexOf(ruleOf(name)), OUTPUTS[name] ? 1 : 0, at, count, countAt);
-  }
-  const scripts = records.filter((r) => r.kind === 'ScriptCompiled' && typeof r.fields.source === 'string');
-  to.number(codes.length);
-  for (const code of codes) {
-    const all = [...code.at.values()];
-    to.number(code.number, code.script ?? 0, code.start, code.end, all.at(-1)?.next ?? 0, all.length);
-    for (const { offset, next, name, operands } of all) {
-      to.number(offset, next, numberOf.get(name), code.heads.has(offset) ? 1 : 0, operands.length);
-      to.number(...operands.flatMap(operandOf));
-    }
-    to.number(code.constants.length);
-    code.constants.forEach((v) => to.constant(v));
-    const source = scripts.find(({ fields: f }) => f.script === undefined || f.script === code.script)?.fields.source;
-    const literals = source ? literalContents(code, source.slice(code.start, code.end)) : new Map();
-    to.number(literals.size);
-    for (const [offset, sizes] of literals) {
-      to.number(offset, sizes.size);
-      for (const [size, { text, own }] of sizes) {
-        to.number(size, text === null ? 0 : 1);
-        if (text !== null) writeInner(to, own, true);
-      }
-    }
-  }
-}
-function placeOf(to, cell) {
-  const at = cell.search(/[. ]/);
-  to.text(cell.slice(0, at));
-  to.text(cell.slice(at + 1));
-}
-function writeSettings(to, settings, newest) {
-  const { calls = new Map(), definitions = [], lists = new Set(), answers = new Map(), own } = settings ?? {};
-  to.number(calls.size);
-  for (const [from, { to: end, gone, isGhost, steps, list, text }] of calls) {
-    to.long(from);
-    to.long(end);
-    to.number(gone, isGhost ? 1 : 0, steps, list ? 1 : 0);
-    if (list) to.number(list.id);
-    else to.text(text);
-  }
-  to.number(definitions.length);
-  definitions.forEach((at) => to.long(at));
-  to.number(lists.size, ...lists);
-  to.number(answers.size);
-  for (const [place, answer] of answers) {
-    placeOf(to, place);
-    to.number(answer ? 1 : 0);
-  }
-  to.number(own ? 1 : 0);
-  if (!own) return;
-  to.number(own.places.size);
-  for (const place of own.places) placeOf(to, place);
-  const objects = Array.from({ length: newest + 1 }, (_, id) => [id, own.objects.get(id)]);
-  const known = objects.filter(([, step]) => step !== undefined);
-  to.number(known.length);
-  for (const [id, step] of known) {
-    to.number(id);
-    to.long(step);
-  }
-}
 /** The question that `answer` in core/src/walk/digest.rs reads, with its size in front. */
-export function questionOf(records, steps, how, { every, log = [0, 0], settings, newest = 0, walks = 1 }) {
+export function questionOf(records, steps, how, { every, log = [0, 0], settings, walks = 1 }) {
   const to = new Writer();
   writeCode(to, records);
-  const { constants, inSource } = bothLongTexts(records);
-  for (const texts of [constants, inSource]) {
-    to.number(texts.length);
-    texts.forEach((text) => to.text(text));
-  }
+  writeLongTexts(to, records);
   to.number(how);
   [every, ...log].forEach((n) => to.long(n));
-  writeSettings(to, settings, newest);
+  writeSettings(to, settings);
   to.number(walks);
   to.bytes(steps);
   const question = to.all();
@@ -306,6 +182,27 @@ class Listener {
     const rest = more.map((n) => (n >>> 0).toString(16)).join(', ');
     this.lines.push(`${this.events} ${eye} step ${steps} ${h.toString(16).padStart(8, '0')}${parts} | [${rest}]`);
   }
+  // What only src/taint.js asks for. Which objects are shared, or are the browser's, their numbers say here.
+  eyesForSources() {
+    const isChosen = (v, part) => Number.isInteger(v?.id) && v.id % part === Math.floor(part / 2);
+    return {
+      everyRead: true,
+      caught: (f, isKnown) => this.hear('caught', [f.acc], [isKnown ? 1 : 0]),
+      runsWith: (runs, v) => {
+        this.hear('runsWith', [], [ofValue(v), ...runs]);
+        return runs;
+      },
+      oneOf: (nodes) => {
+        this.hear('oneOf', nodes);
+        const [first] = nodes;
+        if (new Set(nodes).size === 1) return first;
+        const isOne = nodes.every(({ v }) => v !== OTHER && isSame(v, first.v));
+        return { op: 'given', what: 'one', args: nodes, ...(isOne ? { v: first.v } : { v: OTHER, isOpen: true }) };
+      },
+      isShared: (v) => isChosen(v, 7),
+      isAsked: (v) => isChosen(v, 5),
+    };
+  }
   eyes() {
     const hear = (...all) => this.hear(...all);
     const yes = (is) => (is ? 1 : 0);
@@ -347,6 +244,7 @@ class Listener {
       makesCode: (nodes) => hear('makesCode', nodes),
       enter: (f, caller, passed) => {
         const more = [f.code.number, f.id, f.newest, ofValue(f.itself), ...f.given.map(ofValue)];
+        if (this.how & SOURCES) more.push((passed.at ?? -1) + 1);
         hear('enter', Array.from(passed), more);
         if (this.how & GLANCE && this.shadow.frames.length > 1 && f.id % 5 === 2) f.text = 'glance';
       },
@@ -354,7 +252,9 @@ class Listener {
       glanced: (f, { from, to, gone, isGhost, steps }) =>
         hear('glanced', [], [f.id, from, to, gone, yes(isGhost), steps]),
       empty: (length) => hear('empty', [length]),
+      finds: (id, text) => hear('finds', [], [ofId(id), ofText(text)]),
       ...(this.how & PROGRAM && { isProgram: () => true }),
+      ...(this.how & SOURCES && this.eyesForSources()),
       isMemory: () => (this.how & MEMORY) !== 0,
     };
   }
@@ -407,7 +307,7 @@ export function compared(records, { how, isSecond = false }, { steps = stepsOf(r
   if (isSecond) {
     const { calls, definitions, lists, answers, own } = decodersOf([...records]);
     options.settings = { calls, definitions, lists, answers, own };
-    options.newest = fromJavaScript(records, steps, QUIET, { every: EVERY }).newest;
+    fromJavaScript(records, steps, QUIET, { every: EVERY }); // What it finds out is known in the next one
   }
   const ask = (more) => [
     fromCore(questionOf(others, steps, how, { ...options, ...more })),

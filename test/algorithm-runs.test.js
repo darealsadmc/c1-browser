@@ -110,6 +110,62 @@ test('nothing else is ever certain', () => {
   }
 });
 
+test('the halves of a product belong to its calculation', () => {
+  const halves = (x, c) => `((${x} & 65535) * ${c} + ((((${x} >>> 16) * ${c}) & 65535) << 16)) & -1`;
+  const known = { 'FNV-1a, 32 bit': 1, 'FNV-1, 32 bit': 1, 'MurmurHash3, 32 bit': 4 };
+  for (const [name, count] of Object.entries(known)) {
+    const [source, [args]] = SAMPLES[name];
+    const PRODUCT = /Math\.imul\((\w), (0x\w{6,})\)/g;
+    assert.equal(source.match(PRODUCT).length, count);
+    const compared = (change) => {
+      const code = source.replace(PRODUCT, (_, x, c) => halves(x, change(Number(c))));
+      return compareRun(name, recorded(parse(code), code, args).run).compared;
+    };
+    assert.ok(
+      compared((c) => c),
+      name,
+    );
+    assert.equal(
+      compared((c) => c + 2),
+      undefined,
+      name,
+    );
+  }
+});
+
+test('an instruction can run as often as it wants', () => {
+  const [source, [args]] = SAMPLES['FNV-1a, 32 bit'];
+  const { run } = recorded(parse(source), source, args);
+  run.lines.set('busy', Array(300000).fill([7]));
+  assert.match(compareRun('FNV-1a, 32 bit', run).compared, /letters in a row$/);
+});
+
+test('one recording can have a cipher with several keys', () => {
+  const [key, another, third] = [[11, 22, 33, 44], [111, 222, 333, 444], [9, 8, 7, 0x12345678]]; // prettier-ignore
+  const both = (runs) => {
+    const lines = new Map();
+    for (const [line, times] of runs.flatMap((run) => [...run.lines]))
+      lines.set(line, [...(lines.get(line) ?? []), ...times]);
+    return { ...runs[0], lines, values: new Set(runs.flatMap((run) => [...run.values])) };
+  };
+  for (const name of ['TEA', 'XTEA']) {
+    const [source] = SAMPLES[name];
+    const runOf = (text, from, code = source) => recorded(parse(code), code, [text, from]).run;
+    const say = (...runs) => compareRun(name, both(runs)).compared;
+    assert.equal(say(runOf([1, 2], key), runOf([5, 6], another)), '2 blocks of 32 rounds', name);
+    assert.equal(say(runOf([1, 2], key), runOf([1, 2], another)), '2 blocks of 32 rounds', `${name}, the same text`);
+    assert.equal(
+      say(runOf([1, 2], key), runOf([5, 6], another), runOf([3, 4], third), runOf([7, 8], key)),
+      '4 blocks of 32 rounds',
+      `${name}, three keys`,
+    );
+    // The second run is another calculation.
+    const changed = source.replace('>>> 5', '>>> 6');
+    assert.notEqual(changed, source);
+    assert.equal(say(runOf([1, 2], key), runOf([5, 6], another, changed)), undefined, `${name}, changed`);
+  }
+});
+
 // Through V8 and the decompiler.
 const CHANGES = {
   MD4: [md4, other, ['[3, 7, 11, 19, 3, 5,', '[3, 7, 11, 19, 3, 7,']],

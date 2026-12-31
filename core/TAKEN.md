@@ -6,13 +6,47 @@ one of these files changes, the Rust file beside it has to follow, and this tabl
 
 | Rust | JavaScript | Commit |
 |---|---|---|
-| `walk/run.rs`, `execute.rs`, `memory.rs`, `calls.rs`, `formula.rs`, `state.rs`, `eyes.rs`, `node.rs` | `src/shadow.js` | 7d781135 and the repair of #505 |
+| `walk/run.rs`, `execute.rs`, `memory.rs`, `calls.rs`, `formula.rs`, `state.rs`, `eyes.rs`, `node.rs` | `src/shadow.js` | 5a504965 |
 | `walk/by_name.rs` | `src/by-name.js` | 91432fbd |
-| `walk/code.rs` | what a name of a bytecode does: `doingOf` of `src/shadow.js` | 7d781135 and the repair of #505 |
+| `walk/code.rs` | what a name of a bytecode does: `doingOf` of `src/shadow.js` | 5a504965 |
 | `walk/state.rs`, `LongTexts` | `src/long-texts.js` | 5ce9543e |
+| `walk/decoders.rs` | `src/decoders.js` | a3989399, which is d8d545ed |
+| `walk/given.rs` | `src/given-values.js` | e6124475 |
+| `walk/own.rs` | `src/own-constants.js` | 5a504965 |
+| `walk/host.rs` | nothing: who asks, and the steps in pieces | |
+| `walk/dispatch.rs` | `Selections` and the search for a dispatcher of `src/lift.js` | the commit that adds this line |
+| `walk/remembered.rs` | `src/remembered.js` | the commit that adds this line |
+| `walk/ways.rs` | `src/other-ways.js`, without `neverRan`, which reads the text of the scripts | the commit that adds this line |
 
-`src/bytecodes.js` and `src/literal-contents.js` are not written again: `test/core-walk.js` puts what they say into the
-tables that the core reads.
+`src/bytecodes.js`, `src/literal-contents.js` and `src/standard.js` are not written again: `src/core.js` puts what they
+say into the tables that the core reads.
+
+A `Node` of the walk is a value of one moment, and what a program is made of stands in `Formulas` of `core/src/formula`.
+One place turns the first into the second, where `src/lift.js` has `formulaOf`, and nothing behind it ever sees a `Node`.
+
+## What C1 uses
+
+`decodersOf` of `src/decoders.js` and `findDispatch` of `src/lift.js` ask the core first, for `vm`, `deobfuscate` and
+whoever else calls them. It runs inside of the same thread as WASM: `core/wasm` is a small crate around the core that has
+the names and the pointers, `src/in-core.js` is the other side of it, and `src/core.js` writes the questions and reads the
+answers of `walk/search.rs`. The steps of the trace are handed over in pieces (`walk/host.rs`), and after each piece the
+walk says how far it is and asks whether to go on.
+
+    cargo build --release -p c1-core-wasm --target wasm32-unknown-unknown
+
+`node scripts/interface.js copy <folder>` and `scripts/baseline.js` put it to the files of the C1 page, and Node takes it
+from there as well (`coreAt` of `src/platform.js`); `C1_CORE` names the target folder of a build instead. `decoders_by`
+and `dispatcher_by` in the answers, and "Searched in" on the C1 page, say which of the two ran and why it was not the
+core. Both searches in JavaScript are there for a time only. They go when nothing on this list is left:
+
+- the rules of chrome://c1 forbid WASM until build 53 (`test/page-core.test.js` waits for it);
+- c1-core.wasm is not there, or it is of another version than `src/`;
+- BigInt values in a trace;
+- `findDispatch` with `limits`, which only a test asks for.
+
+Where a walk is stopped or finds no room, the search for a dispatcher works out what it saw until then, as in JavaScript.
+JavaScript begins once more after it found no room, since it can collect garbage. The core does not: its memory never gets
+smaller.
 
 `core/src/formula` takes `src/formula.js` (evaluate, text, sum, sizes) as of the commit that adds this line. Both are
 compared on random formulas by `test/core-formula.test.js`; `C1_SEED` and `C1_COUNT` choose others. It says "not known"
@@ -44,8 +78,11 @@ instructions and on lifts that `test/lift-changes.js` changed at random. C1 does
 `core/src/instructions` takes `src/handler-state.js` and `src/written-operands.js` whole, and of `src/instructions.js`
 what goes over the steps: `instructionsOf`, `beginningOf` and `Fixed`, without `scope` and `valuesOf` of other
 recordings. `core/src/formula/always.rs` takes `src/always.js`, and `core/src/formula/times.rs` takes `timesOf` and
-`keptAddress` of `src/counted-from.js`. Still only in JavaScript: `blockOf`, `functionsOf`, `addressLists`, and which
-functions an instruction makes or calls (`src/guests.js`).
+`keptAddress` of `src/counted-from.js`. `block.rs` takes `blockOf` and `functions.rs` takes `functionsOf` and
+`addressLists`. `guests.rs` takes `Guests` of `src/guests.js`: which functions of the program an
+instruction makes or calls, and which run made what. Still only in JavaScript: `elsewhere`, for recordings with other
+input, and `Beginning`, which writes down where a function finds its values. All 27 faults that were planted in `Guests`
+showed, after random changes of the runs were added.
 
 `test/core-keys.test.js` compares the questions about keys. `test/core-instructions.test.js` compares all instructions
 with their ways, and what `Fixed` answers about each formula in them, on the lifts of random VMs and on random changes
@@ -54,23 +91,75 @@ one name that is another one in a second run, a list that a call got under its o
 writes and that is no value, an instruction that reads the operand which it writes, and the order of what follows two
 ways out of one loop.
 
+The same test compares the blocks and the functions of the program. `test/random-lifts.js` has small VMs with functions,
+with changes to their own program and with several runs for that. Of 46 planted faults 38 showed. Not reached: a stack of
+calls that a second run finds filled, an address to go back to with something added, a call that goes back to two
+places, a list that holds addresses and other things, a write of a length to itself, a function that only another unused
+one holds, a call whose function has no single name, and the place of a loop asked for outside of one.
+
+`scopes.rs` takes `nameScopes` of `src/scope-copies.js`, with `scope` and `registers` of `Fixed`. It is compared on small
+VMs whose registers are closures. Of 29 planted faults 25 showed. Not reached: a call to a function outside of the
+program that is given such a scope, a key of a place that is such a scope, both of these as what is handed on, and an
+object that a formula stood for when the run began and that no key leads to.
+
+`core/src/flow/algorithms.rs`, `algorithm_list.rs` and `algorithm_runs.rs` take `src/algorithms.js`,
+`src/algorithm-list.js` and `src/algorithm-runs.js` whole, as of the commit that adds this line. What `numbersOf` reads
+from the steps of a recording comes into `Numbers::step`. `test/core-algorithms.test.js` compares both on random
+programs that calculate the known algorithms, each in many forms and some with one number changed, and
+`test/algorithm-forms.test.js` checks the JavaScript on the same programs against what they really calculate. `C1_SEED`,
+`C1_COUNT` and `C1_ONLY` choose others. `src/wasm-known.js` with its constants of 64 bits and its tables in memory is
+not taken.
+
+`core/src/flow/pops.rs` takes `refills`, `pops` and `popsOf` of `src/decompile.js`. `test/core-pops.test.js` compares both
+on random lines, and runs these before and after on real lists. All 33 planted faults showed.
+
+`core/src/flow/settled.rs` takes `settle` and `usedOtherwise` of `src/decompile.js` and `withoutKnownMethods` of
+`src/known-methods.js`. Which methods the language has is a list in `core/src/formula/builtin.rs`, where the JavaScript
+asks the engine it runs in; `test/core-settled.test.js` looks whether each of them is really there. All 31 planted
+faults showed.
+
+`core/src/instructions/said.rs` takes `globalOf`, `sameEverywhere`, `ofProgram`, `changingLists`, `programSays` and
+`readAhead` of `src/decompile.js`. Constants that the interpreter spells out in a list, `saidFor` with
+`src/frame-start.js` behind it, come from the caller. `test/core-said.test.js` puts objects of the browser, lists of
+constants and texts into the lifts of random VMs, and gives them a second recording. 35 of 38 planted faults showed. Two
+others change nothing, and no lift has a program that is a text: there `ofProgram` could answer where it does not.
+
+`core/src/instructions/unseen.rs` and `untried.rs` take `src/never-ran.js` and `src/untried-ways.js`: instructions that
+no step reached, read from the copy of the program, and the ways that go on somewhere else than any step did.
+`core/src/decompile` takes `writtenOf` and `ownLists` of `src/decompile.js`. `test/core-written.test.js` compares them on
+random VMs, on programs that are not run to their end, and on stack machines that jump over code with a loop, another
+height, a hole or a number that is no opcode. 41 of 52 planted faults showed. The other eleven only decide in cases that
+none of these programs has, such as a VM whose functions were not all read, or an operand that is no number.
+
+`core/src/instructions/caught.rs` takes `withErrors` of `src/instructions.js`: ways that came past an operation which
+failed once say so. The comparison has 21 instructions in which something fails for one input and not for another. 17 of
+21 planted faults showed.
+
 ## Not taken yet
 
 - What only the formulas of a program need, all that hangs on `isNew` of the eyes: spreads, `for in`, accessors,
   closures with variables, rest parameters, aliases, `keep`, `setAside`, `begin`, `unseen`, `results`, classes with
   `super`, and how long a list is in the middle of an instruction.
-- `#found`: `exec()` and `match()` with a regular expression that reads the program and remembers where it stopped. The
-  core refuses such a trace there (`Fault::Refused`) and never answers differently.
-- `remembered` (`src/remembered.js`): lists that keep what was decoded from the program.
+
+- `Beginning` of `src/guests.js`, which says where a function of the program finds what it begins with, and what only that
+  asks of `Guests`: `isSetUp`, `isSaid`, `isOfInterpreter`, `memoryAt` and `wayTo`.
 
 ## Where the core refuses and JavaScript does not
 
-Only damaged traces have this: a number above 2^53, which JavaScript rounds, and an object or a text with a number above
-2^30. The core refuses them where they stand, JavaScript a few steps later or never. What V8 never writes otherwise is
-refused by both.
+`core/src/regexp.rs` finds what V8 finds and is not taken from anywhere: JavaScript asks V8 itself. It is used where a
+program is read with `exec()` or `match()`, and `test/core-regexp.test.js` compares it with V8 on random patterns. What
+it does not know is refused by name: the flag `v`, `i` together with `u`, `\p{…}`, groups with flags of their own, two
+groups with one name, a name with an escape, a negated class with `i` and letters above U+007F, more than 100 groups in
+one another, and a search of more than 50 million steps.
+
+Beside that only damaged traces have this: a number above 2^53, which JavaScript rounds, and an object or a text with a
+number above 2^30. The core refuses them where they stand, JavaScript a few steps later or never. What V8 never writes
+otherwise is refused by both.
 
 ## How they are compared
 
 `test/core-walk.js` makes one number of every call of an eye on both sides, with the whole formulas and all values in
-them. `node bench/core-walk.js FILE` does that for a recorded trace and prints only counts, the eye and the step of the
-first difference, time and memory.
+them. `test/core-decoders.test.js` and `test/core-dispatcher.test.js` compare all that the two searches give.
+`node bench/core-walk.js FILE` does the first for a recorded trace and prints only counts, the eye and the step of the
+first difference, time and memory. The way `as for sources` also has the eyes that only `src/taint.js` asks for: `caught`,
+`runsWith`, `oneOf`, `isShared`, `isAsked` and `everyRead`, and which list was passed entry by entry.

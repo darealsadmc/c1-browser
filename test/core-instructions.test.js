@@ -9,16 +9,12 @@ import { compareLifts } from './random-lifts.js';
 import { nodesOf } from './told-instructions.js';
 import { fresh, liftOf } from './told-lifts.js';
 
-const asked = (lifted) => new Guests(lifted, 0).main.runs;
+const lineOf = (lifted) => liftOf(fresh(lifted));
 
 test('the instructions of random VMs are the same in Rust', { skip: skip || noCore }, (t) =>
-  compareLifts(
-    t,
-    'instructions',
-    (lifted) => liftOf(fresh(lifted), { asks: asked(lifted).map((r) => r.index) }),
-    (lifted) => {
-      const guests = new Guests(lifted, 0);
-      return nodesOf(instructionsOf(lifted, explain(lifted), guests.main.runs, guests));
-    },
-  ),
+  compareLifts(t, 'instructions', lineOf, (lifted) => {
+    const guests = new Guests(lifted, 0);
+    const explained = explain(lifted);
+    return nodesOf(instructionsOf(lifted, explained, guests.main.runs, guests), explained, guests, lifted);
+  }),
 );

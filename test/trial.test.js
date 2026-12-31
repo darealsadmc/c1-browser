@@ -345,3 +345,21 @@ test('a box that the program finds with a key of the caller is picked by no inpu
   assert.equal(said.why, undefined, said.detail);
   assert.ok(said.tried > 20 && said.stayed === said.tried, JSON.stringify(said));
 });
+
+// The names of the machine's own fields are decoded, and something that came in is asked on the way. That looks like a
+// list that an input picked, but with other inputs it is the same one.
+const NAMES = {
+  'by ?:': "const name = (n) => (given.calls < 9 ? ['code', 'regs'][n] : 'none');",
+  'by a way out': "const name = (n) => { if (given.calls > 9) return 'none'; return ['code', 'regs'][n]; };",
+};
+for (const [how, name] of Object.entries(NAMES))
+  for (const [kind, loop] of Object.entries(LOOPS))
+    test(`registers whose name is decoded ${how} are picked by no input: ${kind}`, { skip }, async () => {
+      const said = await tried(`function start(x, given) { ${name}
+        const m = { code: ${JSON.stringify(PROGRAM)}, regs: [x, 7] };
+        const c = m[name(0)], g = m[name(1)]; let p = 0, out;
+        ${loop.replaceAll(/\br\b/g, 'g[0]').replaceAll('out = [g[0]]', 'out = [g[0] ^ g[1]]')} return out[0]; }
+        start(5, { calls: 0 })`);
+      assert.equal(said.why, undefined, said.detail);
+      assert.ok(said.tried > 20 && said.stayed === said.tried, JSON.stringify(said));
+    });

@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { copyInterface } from './interface.js';
+import { copyCore, copyInterface } from './interface.js';
 
 const {
   values: options,
@@ -50,7 +50,10 @@ for (const { name, replaces } of changed)
       });
     }
 for (const { name, src } of changed) fs.cpSync(src, path.join(to, name), { recursive: true, preserveTimestamps: true });
-if (!/baseline/i.test(to)) copyInterface(to);
+if (!/baseline/i.test(to)) {
+  copyInterface(to);
+  console.log(copyCore(to));
+}
 const files = changed.length,
   bytes = changed.reduce((n, c) => n + c.size, 0);
 if (options.update || !/baseline/i.test(to))

@@ -18,12 +18,13 @@ import { BeforeRun } from './before-run.js';
 import { countedFrom } from './counted-from.js';
 import { areSame, isOnePlace } from './always.js';
 import { programsOf } from './call-trace.js';
+import { dispatchFrom } from './core.js';
 import { CodeLiterals } from './code-literals.js';
 import { decodersOf } from './decoders.js';
 import { hasOwner, isStatic, num, sum, walk } from './formula.js';
 import { FromInput } from './from-input.js';
 import { GivenValues, isStandardObject } from './given-values.js';
-import { begins, isFuller, TooMuch, untilLimit, wasStopped } from './limit.js';
+import { begins, isFuller, REST, TooMuch, untilLimit, wasStopped } from './limit.js';
 import { CopiedLists } from './copied-lists.js';
 import { changerOf, movedBy } from './moved-handlers.js';
 import { KeptFormulas, KeptNode, stepsOfPosition } from './kept-formulas.js';
@@ -221,6 +222,7 @@ const pickerOfText = (texts) => {
   return null;
 };
 const MOST_MADE = 10_000; // Objects of which is kept who made them
+const MOST_LISTS = 100; // Lists of one function that are looked at when a program begins in it
 const MOST_LOOKS = 500_000; // Entries of lists that built-in functions got as a whole, in one run
 const MOST_PIECES = 100; // Of a text that becomes code
 
@@ -342,8 +344,19 @@ function readUntil(records, shadow, read, limits) {
 // { site, places, kind, path, heads, count, opcodes } of a dispatcher, or null. `places`: all sites that pick for it.
 // `which`: 1 is the most used one. `others` are the rest, the most used first. `fetch`: { start, offset } of the
 // bytecode that reads the program, if a person knows it. `limits` as in src/limit.js.
-export function findDispatch(records, { which = 1, limits, ...options } = {}) {
+// core/src/walk/dispatch.rs does the same, and is asked first. The search in here is only the way back.
+export function findDispatch(records, { limits, ...options } = {}) {
   endings.delete(records);
+  const found = limits ? null : dispatchFrom(records, decodersOf(records, options.most), options);
+  if (!found) return dispatchInJavaScript(records, { limits, ...options });
+  const { dispatch, unwatched, ended, until } = found;
+  unseen.set(records, unwatched);
+  if (ended) endings.set(records, `${ended}. ${REST}`);
+  if (ended && wasStopped()) stops.set(records, until);
+  return dispatch;
+}
+/** The same search without the core. */
+export function dispatchInJavaScript(records, { which = 1, limits, ...options } = {}) {
   // The last instruction can read the number of the next one before the loop begins again. Then only a second look
   // finds it, which forgets nothing between two choices.
   for (const isKept of [false, true]) {
@@ -355,7 +368,7 @@ export function findDispatch(records, { which = 1, limits, ...options } = {}) {
       if (ended) endings.set(records, ended);
       return found;
     };
-    begins(`dispatcher, ${isKept ? 'second' : 'first'} look`);
+    begins(`dispatcher, ${isKept ? 'second' : 'first'} look, in JavaScript`);
     const found = look(1);
     if (found) return which === 1 ? found : look(which);
     if (wasStopped()) break;
@@ -603,7 +616,7 @@ class Stretch {
   asFirst = new Set(); // Those of them that saw everything as it was when the stretch began
   seen = []; // What such a call saw in a place that was written again behind it: [place, write]
   makes = []; // Functions that were put into the list of handlers
-  aside = []; // What functions of others wrote: [place, value]
+  aside = []; // What functions of others wrote: [place, value, whether the code says it and nothing else was asked]
   shortest = new Map(); // Number of a list -> how long it was when it was shortest, if anything took entries off
   changed = null; // Object that a built-in function changed -> all that happened to it from then on
   unnamed = new Set(); // Objects that it wrote to under a name that nobody knows, see putUnnamed()
@@ -1577,6 +1590,8 @@ function cut(records, dispatch, about, most) {
       : null;
     if (parent) stretch.parents.push(parent);
     if (parent && first) for (const { code } of frames) copies.isGuest(code);
+    const aside = parent ? stretch.aside.slice(asideBefore.get(frames[0].id)) : [];
+    const setUp = parent && new Map(aside.map(([cell, v, isSaid]) => [cell, { v, isSaid }]));
     if (parent) pause();
     else if (step && (run.program !== id || run.frame !== outer.id)) finish(null);
     if (step) {
@@ -1598,6 +1613,8 @@ function cut(records, dispatch, about, most) {
         // What the call gave that started it: `this` first, and the number of the newest object at that time.
         values: frames[0]?.given ?? null,
         newest: frames[0]?.newest,
+        setUp, // Place -> { v, isSaid }: what the functions between that call and the interpreter put there before
+        before: shadow.newest, // Number of the newest object when it began
         from: shadow.steps,
         until: Infinity,
         gave: undefined, // What it returned, and what the call around it gave in the end
@@ -1631,6 +1648,22 @@ function cut(records, dispatch, about, most) {
           [...madeIn] // Lists of constants, by the function of the VM itself
             .filter(([, frame]) => frame === outer.id)
             .map(([id]) => id),
+        ),
+        // What lay in the lists of the functions around it, also where nobody read it: number -> { entries, isPassed },
+        // with { v, isSaid } for each entry
+        lists: new Map(
+          shadow.frames
+            .slice(shadow.frames.indexOf(outer))
+            .flatMap((frame) => frame.lists ?? [])
+            .map(({ v, isPassed }) => [
+              v.id,
+              { entries: shadow.contentOf(v)?.map((held) => entryOf(held, isPassed)), isPassed },
+            ])
+            .filter(([, { entries }]) => entries),
+        ),
+        // The same for the variables: name -> { v, isSaid }
+        variables: new Map(
+          [...outside].flatMap(([name, node]) => (name.startsWith('f') ? [[name, entryOf({ v: node.v, node })]] : [])),
         ),
         looks: 0, // Entries of them that were looked at
         positions: new Map(), // Place in a list -> how often the position was read there, from the first pass
@@ -1732,6 +1765,8 @@ function cut(records, dispatch, about, most) {
   const isBefore = () => !run && !first && !isLater;
   const isSetUp = () => first && !runs.length && !isLater;
   // Inside a function that the VM calls but that is no part of it, nothing belongs to the VM's instruction.
+  const asideBefore = new Map(); // Call that left the VM -> how much of the stretch others had written by then
+  let asksAside = false; // Whether such a call has asked something that its code does not say
   const away = () => running?.outside || shadow.isAside;
   if (first) {
     shadowEyes.usesScope = (f, level, scope) => {
@@ -2103,6 +2138,7 @@ function cut(records, dispatch, about, most) {
     if (first && !isLater) before.branch(node, f, i, runs.length > 0);
     const was = step;
     branch(node, outcome, f, i);
+    if (stretch && away() && !isFixed(node)) asksAside = true;
     if (!stretch || !hasFormulas || step !== was || away()) return;
     askedOfWritten(node);
     stretch.conditions.push({ node, outcome, key: place(f, i) });
@@ -2167,7 +2203,7 @@ function cut(records, dispatch, about, most) {
     if (!stretch || !cell) return;
     if (away()) {
       stretch.ends.lose(object.v);
-      stretch.aside.push([cell, node.v]);
+      stretch.aside.push([cell, node.v, originOf(node) === OWN && !asksAside]);
       if (!began.has(cell)) began.set(cell, originOf(node));
       return;
     }
@@ -2297,6 +2333,10 @@ function cut(records, dispatch, about, most) {
     for (const flow of bothFlows) flow.enter(f, passed, !run && !isLater);
     if (first) ran.add(`${f.code.script}:${f.code.start}`);
     if (f.outside && !caller.outside) strangers.add(f.id);
+    if (stretch && f.outside && !caller.outside) {
+      asideBefore.set(f.id, stretch.aside.length);
+      asksAside = false;
+    }
     if (step) first ? functions.enter(f, caller) : functions.marks(f, caller);
     if (stretch && caller?.call && !caller.outside) seesEntry(caller.call, f.given);
     if (first && caller?.outside) copies.isBusy(caller.code);
@@ -2378,11 +2418,21 @@ function cut(records, dispatch, about, most) {
     const told = isBackward ? length - 1 - place : place;
     see(Number.isInteger(place) ? told : rounds + Number(isLate), at);
   };
+  // The lists that a function made, for the program that begins in it. Its loop makes others, which are none of these.
+  // What the interpreter was called with is another thing the next time, also where the script says it: `vm(6)`.
+  const entryOf = (held, isPassed) =>
+    held && { v: held.v, isSaid: !isPassed && !!held.node && isSaid(held.node) && !inputs.isOpen(held.node) };
+  const listMade = ({ name, kind, v, isPassed }, f) => {
+    if (name !== 'fresh' || (kind !== 'array' && kind !== 'list') || !(v instanceof Ref)) return;
+    f.lists ??= [];
+    if (f.lists.length < MOST_LISTS) f.lists.push({ v, isPassed });
+  };
   // What an instruction makes with a constructor is a new object each time, and so is a function that nobody called. If
   // it ran it is known by its code: a handler, a function of the program, or one that the interpreter has for itself.
   shadowEyes.isNew = ({ what, about }) =>
     !!stretch && !away() && !(what === 'function' && (first || (ran.has(about) && !copies.isCopied(about))));
   shadowEyes.call = (node, f) => {
+    listMade(node, f);
     if (first && f.outside && node.name !== 'fresh') copies.isBusy(f.code);
     if (sinceEnd && !step) wasBusy();
     if (changes) changedBy(node, f);
@@ -2516,6 +2566,7 @@ function cut(records, dispatch, about, most) {
     picked: inputs.chosen,
     began,
     literalOf: (id) => copied.siteOf(id),
+    nameOf: (v) => names.of(v), // In the formulas
     made,
     evaluated,
     versions,

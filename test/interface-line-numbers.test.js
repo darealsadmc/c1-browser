@@ -35,7 +35,8 @@ function areAtTheEdge(codes) {
 
 test('line numbers stay where they are', { skip, timeout: 60000 }, async (t) => {
   const home = await serve(t, SITE);
-  const browser = await start(t);
+  // In a low window the code lies below its edge, where only the first lines are drawn.
+  const browser = await start(t, { args: ['--window-size=1280,900'] });
   await browser.open(`${home}/`);
   const c1 = await browser.open('chrome://c1/#Network');
   await until(

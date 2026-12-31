@@ -2,9 +2,10 @@
 //! which step, and every formula it got as a whole, with all values in it. test/core-walk.js does the same there.
 
 use super::eyes::{Eyes, Glanced};
-use super::node::{Kind, Op, CHAR, MADE, N, NONE};
+use super::node::{Call, Kind, Node, Op, CHAR, MADE, N, NONE, OPEN};
 use super::place::{Holder, Key, Place, Table};
-use super::state::{Frame, Gives, LongTexts, Settings, Shared, Skipped, State};
+use super::search::settings;
+use super::state::{Frame, LongTexts, Settings, Shared, State, CALL};
 use super::{code, Walk};
 use crate::fault::Fault;
 use crate::table::Bytes;
@@ -19,6 +20,7 @@ const CUT_ROUND: u32 = 16;
 const CUT_INSIDE: u32 = 32; // Also in the middle of a bytecode
 const GLANCE: u32 = 64;
 const QUIET: u32 = 128; // Only walks, to measure the time
+const SOURCES: u32 = 256; // With the eyes of whoever asks where a value came from
 
 #[inline]
 pub fn mix(h: u32, x: u32) -> u32 {
@@ -109,7 +111,11 @@ impl<const IS_PROGRAM: bool> Digest<IS_PROGRAM> {
         }
     }
     fn known(&self, n: N) -> u32 {
-        if n == NONE { 1 } else { self.nodes.get(n as usize).copied().unwrap_or(0) }
+        if n == NONE {
+            1
+        } else {
+            self.nodes.get(n as usize).copied().unwrap_or(0)
+        }
     }
     fn node(&mut self, s: &mut State, n: N) -> u32 {
         if self.known(n) != 0 {
@@ -242,6 +248,10 @@ impl<const IS_PROGRAM: bool> Digest<IS_PROGRAM> {
             s.cut_round();
         }
     }
+    // By their number, so that both languages choose the same objects
+    fn is_chosen(&self, s: &State, v: Val, part: u32) -> bool {
+        self.how & SOURCES != 0 && s.id_of(v).and_then(|id| s.id_text(id).ok()).is_some_and(|id| id % part == part / 2)
+    }
     fn place_now(s: &State) -> [u32; 2] {
         s.top().map_or([0, 0], |f| [s.function(f).number, f.last.map_or(0, |i| i.offset + 1)])
     }
@@ -319,12 +329,15 @@ impl<const IS_PROGRAM: bool> Eyes for Digest<IS_PROGRAM> {
     }
     fn enter(&mut self, s: &mut State) -> Option<u32> {
         let f = s.top()?;
-        let (passed, given) = (f.passed.clone(), f.given.clone());
+        let (passed, given, spread) = (f.passed.clone(), f.given.clone(), f.spread);
         let (itself, number, id, newest) = (f.itself, s.function(f).number, f.id, f.newest);
         if self.how & QUIET == 0 {
             let mut more = vec![number, id as u32, newest, self.value(s, itself)];
             for v in &given {
                 more.push(self.value(s, *v));
+            }
+            if self.how & SOURCES != 0 {
+                more.push(spread.map_or(0, |(_, at)| at as u32 + 1));
             }
             self.hear(s, "enter", &passed, &more);
         }
@@ -335,10 +348,52 @@ impl<const IS_PROGRAM: bool> Eyes for Digest<IS_PROGRAM> {
         let more = [gone.id as u32, yes(gone.is_ghost), gone.last.map_or(0, |i| i.offset + 1)];
         self.hear(s, "leave", &[gone.acc], &more);
     }
+    fn caught(&mut self, s: &mut State, is_known: bool) {
+        if self.how & SOURCES != 0 {
+            let acc = s.top().map_or(NONE, |f| f.acc);
+            self.hear(s, "caught", &[acc], &[yes(is_known)]);
+        }
+    }
+    fn runs_with(&mut self, s: &mut State, runs: &[u64], v: Val) -> Vec<u64> {
+        if self.how & SOURCES == 0 {
+            return Vec::new();
+        }
+        let mut more = vec![self.value(s, v)];
+        more.extend(runs.iter().map(|id| *id as u32));
+        self.hear(s, "runsWith", &[], &more);
+        runs.to_vec()
+    }
+    fn one_of(&mut self, s: &mut State, nodes: &[N]) -> N {
+        self.hear(s, "oneOf", nodes, &[]);
+        let first = s.v(nodes[0]);
+        if nodes.iter().all(|n| *n == nodes[0]) {
+            return nodes[0];
+        }
+        let is_one = nodes.iter().all(|n| !s.v(*n).is_other() && s.is_same(s.v(*n), first));
+        let node = s.nodes.add_call(Op::Given, Call { args: nodes.to_vec(), ..CALL }, Val::Other);
+        let of = Node { p: s.words.of("one"), ..*s.nodes.get(node) };
+        *s.nodes.get_mut(node) = if is_one { Node { v: first, ..of } } else { Node { flags: OPEN, ..of } };
+        node
+    }
+    fn is_shared(&self, s: &State, v: Val) -> bool {
+        self.is_chosen(s, v, 7)
+    }
+    fn is_asked(&self, s: &State, v: Val) -> bool {
+        self.is_chosen(s, v, 5)
+    }
+    fn is_every_read(&self) -> bool {
+        self.how & SOURCES != 0
+    }
     fn glanced(&mut self, s: &mut State, frame: &Frame, range: Glanced) {
         let Glanced { from, to, gone, is_ghost, steps } = range;
         let more = [frame.id as u32, from as u32, to as u32, gone as u32, yes(is_ghost), steps as u32];
         self.hear(s, "glanced", &[], &more);
+    }
+    fn finds(&mut self, s: &mut State, expression: Holder, text: Val) {
+        if self.how & QUIET == 0 {
+            let more = [Self::holder(s, expression), self.value(s, text)];
+            self.hear(s, "finds", &[], &more);
+        }
     }
     fn empty(&mut self, s: &mut State, length: N) {
         self.hear(s, "empty", &[length], &[]);
@@ -360,27 +415,6 @@ struct Question<'a> {
     settings: Settings,
     steps: &'a [u8],
 }
-// `c12`, `global` or the number of an object
-fn holder_of(text: &str) -> Option<Holder> {
-    use super::place::{small_id, BEFORE, EVAL, GLOBAL, SCOPE};
-    let number = |text: &str| text.parse::<u64>().ok().and_then(|n| small_id(n).ok());
-    match text {
-        "global" => Some(GLOBAL),
-        "ceval" => Some(EVAL),
-        _ if text.starts_with("cbefore") => Some(BEFORE + number(&text[7..])?),
-        _ if text.starts_with('c') => Some(SCOPE | number(&text[1..])?),
-        _ => number(text),
-    }
-}
-fn long(bytes: &mut Bytes) -> Result<u64, Fault> {
-    Ok(bytes.number()? as u64 | (bytes.number()? as u64) << 32)
-}
-const WRONG: Fault = Fault::Tables("the name of a place");
-fn place_in(bytes: &mut Bytes, keys: &mut super::place::Keys) -> Result<(Holder, Key), Fault> {
-    let holder = String::from_utf16_lossy(&bytes.text()?);
-    let key = keys.of_units(&bytes.text()?);
-    Ok((holder_of(&holder).ok_or(WRONG)?, key))
-}
 /// What test/core-walk.js asks, and what it gets.
 pub fn answer(question: &[u8], clock: &dyn Fn() -> u64) -> Result<Vec<u8>, Fault> {
     let bytes = &mut Bytes::new(question);
@@ -389,46 +423,11 @@ pub fn answer(question: &[u8], clock: &dyn Fn() -> u64) -> Result<Vec<u8>, Fault
     let constants = crate::table::long_texts(bytes, &mut texts)?;
     let in_source = crate::table::long_texts(bytes, &mut texts)?;
     let how = bytes.number()?;
-    let every = long(bytes)?.max(1);
-    let log = (long(bytes)?, long(bytes)?);
+    let every = bytes.long()?.max(1);
+    let log = (bytes.long()?, bytes.long()?);
     let mut keys = super::place::Keys::default();
-    let mut settings = Settings { is_precise: how & PRECISE != 0, ..Settings::default() };
-    for _ in 0..bytes.number()? {
-        let [from, to] = [long(bytes)?, long(bytes)?];
-        let [gone, is_ghost, steps, is_list] = [bytes.number()?, bytes.number()?, bytes.number()?, bytes.number()?];
-        let gives = if is_list > 0 { Gives::List(bytes.number()?) } else { Gives::Text(texts.add(bytes.text()?)) };
-        let skipped = Skipped { to, gone: gone as i64, is_ghost: is_ghost > 0, steps: steps as u64, gives };
-        settings.calls.insert(from, skipped);
-    }
-    for _ in 0..bytes.number()? {
-        settings.definitions.push(long(bytes)?);
-    }
-    for _ in 0..bytes.number()? {
-        settings.lists.insert(bytes.number()?);
-    }
-    for _ in 0..bytes.number()? {
-        let place = place_in(bytes, &mut keys)?;
-        settings.answers.insert(place, bytes.number()? > 0);
-    }
-    if bytes.number()? > 0 {
-        let mut own = super::state::Own::default();
-        for _ in 0..bytes.number()? {
-            let (holder, key) = place_in(bytes, &mut keys)?;
-            own.places.insert(Place::new(holder, key));
-        }
-        for _ in 0..bytes.number()? {
-            let id = bytes.number()? as usize;
-            let step = long(bytes)?;
-            if id > question.len() + (1 << 16) {
-                return Err(WRONG);
-            }
-            if own.objects.len() <= id {
-                own.objects.resize(id + 1, None);
-            }
-            own.objects[id] = Some(step);
-        }
-        settings.own = Some(own);
-    }
+    let settings = settings(bytes, &mut texts, &mut keys)?;
+    let settings = Settings { is_precise: how & PRECISE != 0, ..settings };
     let walks = bytes.number()?;
     let size = bytes.number()? as usize;
     let steps = bytes.take(size)?;
@@ -459,7 +458,7 @@ fn walked<const IS_PROGRAM: bool>(state: State, asked: &Question, clock: &dyn Fn
         lines: String::new(),
     };
     let begun = clock();
-    let mut walk = Walk::new(state, eyes, asked.steps);
+    let mut walk = Walk::new(state, eyes, &asked.steps, asked.steps.len());
     let fault = walk.run().err();
     let took = clock() - begun;
     let Walk { state: mut s, mut eyes, .. } = walk;

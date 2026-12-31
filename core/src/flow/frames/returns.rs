@@ -57,6 +57,8 @@ pub fn take_returns_out(
                 runs: None,
                 flag: None,
                 push: None,
+                is_popped: false,
+                pc: b.pc,
                 made_of: made_of.clone(),
             };
             b.body = values.iter().map(gives).collect();
@@ -67,7 +69,7 @@ pub fn take_returns_out(
         let mut body = Vec::with_capacity(b.body.len());
         for s in std::mem::take(&mut b.body) {
             let tail = s.runs.and_then(|id| tails.get(&id));
-            let made_of = s.made_of.clone();
+            let (pc, made_of) = (s.pc, s.made_of.clone());
             body.push(s);
             // Helpers of the return are helpers of this place from now on.
             let mut own: HashMap<F, F> = HashMap::new();
@@ -77,7 +79,7 @@ pub fn take_returns_out(
                     own.insert(t.to, (makes.helper)(all));
                 }
                 let to = with(all, t.to, &own);
-                body.push(Statement { id: (makes.id)(), to, f, made_of: made_of.clone(), ..t.clone() });
+                body.push(Statement { id: (makes.id)(), to, f, pc, made_of: made_of.clone(), ..t.clone() });
             }
         }
         b.body = body;

@@ -116,7 +116,11 @@ impl Keys {
         Some(match v {
             Val::Number(x) => {
                 let n = x as u32;
-                if n as f64 == x && n < NAME { n } else { self.named(&text_of_number(x)) }
+                if n as f64 == x && n < NAME {
+                    n
+                } else {
+                    self.named(&text_of_number(x))
+                }
             }
             Val::Text(n) => {
                 if let Some(known) = self.of_texts.get(n as usize).filter(|key| **key != UNKNOWN) {
@@ -185,7 +189,11 @@ fn index_of(units: &[u16]) -> Option<Key> {
     u32::try_from(n).ok().filter(|n| *n < NAME)
 }
 pub fn small_id(id: u64) -> Result<u32, Fault> {
-    if id < MOST_IDS { Ok(id as u32) } else { Err(Fault::Wrong("the number of a text or an object")) }
+    if id < MOST_IDS {
+        Ok(id as u32)
+    } else {
+        Err(Fault::Wrong("the number of a text or an object"))
+    }
 }
 
 #[cfg(test)]

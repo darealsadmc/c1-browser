@@ -26,6 +26,7 @@ test('only the code is marked as words of the page', async (t) => {
   assert.equal(seen.characters_before, code.length);
   assert.equal(typeof seen.characters, 'number');
   assert.equal(seen.items, undefined, JSON.stringify(seen.items));
+  if (seen.decoders_by) assert.equal(typeof seen.decoders_by, 'string');
   assert.equal(seen.code.source, 'untrusted_script');
   assert.ok(seen.done.every((line) => typeof line === 'string'));
   assert.deepEqual(Object.keys(seen), Object.keys(answer));

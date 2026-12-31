@@ -2,8 +2,16 @@
 //! same as src/instructions.js.
 
 pub mod beginning;
+pub mod block;
+mod caught;
 pub mod fixed;
+pub mod functions;
+pub mod guests;
 pub mod handlers;
+pub mod said;
+pub mod scopes;
+pub mod unseen;
+pub mod untried;
 pub mod written;
 
 use crate::explain::operands::{is_entry, Operands};
@@ -13,11 +21,12 @@ use crate::formula::kind::Kind;
 use crate::formula::{Formulas, Item, F};
 use crate::lifted::{is_it, Id, Key, Lifted, Place, Seen, Step, Stretch};
 use crate::loops::{is_looked_at, unroll, Asked, Call, Done, Effect, Ends, Instruction, To, Unrolled, Way};
-use crate::value::Val;
+use crate::value::{text_of_number, Val};
 use beginning::{Beginning, Here};
 use fixed::Fixed;
 use handlers::{pass, HandlerStates, Held};
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 use written::WrittenOperands;
 
 /// A way through a handler with all that is known of it
@@ -44,11 +53,39 @@ pub struct Spot {
     pub pc: u64,
     pub version: u32,
 }
+impl std::fmt::Display for Spot {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str(&text_of_number(f64::from_bits(self.pc)))?;
+        if self.version == 0 {
+            Ok(())
+        } else {
+            write!(f, "'{}", self.version)
+        }
+    }
+}
 /// An instruction, or a loop in it
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct NodeId {
     pub spot: Spot,
     pub at: Id,
+}
+/// What an instruction knows of its program
+#[derive(Clone)]
+pub enum Bytes {
+    /// By the address, what it read itself
+    Read(HashMap<u32, Val>),
+    Whole(Rc<[f64]>),
+}
+impl Bytes {
+    fn get(&self, address: f64) -> Option<Val> {
+        if address < 0.0 {
+            return None;
+        }
+        match self {
+            Bytes::Read(bytes) => bytes.get(&(address as u32)).copied(),
+            Bytes::Whole(numbers) => numbers.get(address as usize).map(|n| Val::Number(*n)),
+        }
+    }
 }
 /// A number of `Instructions::ways`
 pub type WayId = usize;
@@ -64,7 +101,7 @@ pub struct Node {
     pub count: usize,
     pub ways: Vec<WayId>,
     /// What was read of the program, by its address
-    pub bytes: HashMap<u32, Val>,
+    pub bytes: Bytes,
     /// Those that a step went
     pub seen: HashSet<WayId>,
     /// Which instructions came behind a way, in the order in which that was seen first
@@ -97,6 +134,8 @@ pub struct Visit {
 }
 pub struct Instructions<'a> {
     pub nodes: HashMap<NodeId, Node>,
+    /// The loops that were taken out of their instructions
+    gone: HashMap<NodeId, Node>,
     /// The instructions in the order in which they were found
     pub order: Vec<NodeId>,
     pub ways: Vec<Known>,
@@ -110,8 +149,9 @@ pub struct Instructions<'a> {
     /// What was read at an address of the program, if it never changed
     bytes: HashMap<u32, Agreed>,
     kinds: HashMap<Id, Handler>,
-    lasting: &'a HashSet<Id>,
-    start: Id,
+    /// With the keys under the names that `fixed` gives them
+    pub explained: &'a Explained,
+    pub start: Id,
     /// The program, if it is a text
     text: Option<Vec<u16>>,
 }
@@ -248,13 +288,16 @@ fn operands_of(all: &Formulas, blocks: &[Block], operands: &Operands) -> Vec<F> 
     }
     found
 }
-/// How far `x + 2` or `x - 1` is from x
-fn step_of(all: &Formulas, f: F) -> Option<f64> {
-    let by = all.part(f, 1).and_then(|by| all.as_number(by))?;
-    match all.kind(f) {
-        Kind::ADD => Some(by),
-        Kind::SUBTRACT => Some(-by),
-        _ => None,
+/// `x - 1 - 1 + 1` as x and -1. A handler that takes two entries off and puts one on writes it like that.
+fn steps_from(all: &Formulas, mut f: F) -> (F, f64) {
+    let mut sum = 0.0;
+    loop {
+        let parts = all.part(f, 0).zip(all.part(f, 1).and_then(|by| all.as_number(by)));
+        (f, sum) = match (all.kind(f), parts) {
+            (Kind::ADD, Some((from, by))) => (from, sum + by),
+            (Kind::SUBTRACT, Some((from, by))) => (from, sum - by),
+            _ => return (f, sum),
+        };
     }
 }
 pub fn place_of(all: &mut Formulas, to: To) -> F {
@@ -277,7 +320,7 @@ fn pointers_of(all: &mut Formulas, explained: &Explained) -> Vec<F> {
         for e in &w.effects {
             let to = match (e.target, e.place) {
                 (Some((object, key)), _) => {
-                    keys.insert(if step_of(all, key).is_some() { all.part(key, 0).unwrap_or(key) } else { key });
+                    keys.insert(steps_from(all, key).0);
                     To::Entry(object, key)
                 }
                 (None, Place::Variable(name) | Place::Named(name)) => To::Variable(name),
@@ -288,11 +331,12 @@ fn pointers_of(all: &mut Formulas, explained: &Explained) -> Vec<F> {
                 order.push(place);
                 Moves::default()
             });
-            match step_of(all, e.f).filter(|_| all.part(e.f, 0) == Some(place)) {
-                Some(by) if by > 0.0 => known.up = true,
-                Some(_) => known.down = true,
-                None if all.as_number(e.f).is_none() => known.other = true,
-                None => {}
+            let (from, by) = steps_from(all, e.f);
+            if from == place {
+                known.up |= by > 0.0;
+                known.down |= by < 0.0;
+            } else {
+                known.other |= all.as_number(e.f).is_none();
             }
         }
     }
@@ -363,6 +407,7 @@ pub fn instructions_of<'a>(
     let live = WrittenOperands::of(all, lifted, &runs.iter().copied().collect());
     let mut made = Instructions {
         nodes: HashMap::new(),
+        gone: HashMap::new(),
         order: Vec::new(),
         ways,
         fixed,
@@ -373,7 +418,7 @@ pub fn instructions_of<'a>(
         keys,
         bytes: HashMap::new(),
         kinds,
-        lasting: &explained.state.lasting,
+        explained,
         start: lifted.start,
         text,
     };
@@ -472,7 +517,7 @@ impl Instructions<'_> {
                     operands: operands.clone(),
                     count: 0,
                     ways: (first..first + count).collect(),
-                    bytes: HashMap::new(),
+                    bytes: Bytes::Read(HashMap::new()),
                     seen: HashSet::new(),
                     next: HashMap::new(),
                     went: Vec::new(),
@@ -521,8 +566,9 @@ impl Instructions<'_> {
                     continue;
                 }
                 let v = all.settled(*v);
-                if let Some(node) = self.nodes.get_mut(&NodeId { spot, at: self.start }) {
-                    node.bytes.entry(*address).or_insert(v);
+                let start = self.nodes.get_mut(&NodeId { spot, at: self.start });
+                if let Some(Node { bytes: Bytes::Read(bytes), .. }) = start {
+                    bytes.entry(*address).or_insert(v);
                 }
                 self.bytes.entry(*address).and_modify(|known| agree(known, Some(v))).or_insert(Some(v));
             }
@@ -572,7 +618,10 @@ impl Instructions<'_> {
                 }
             }
             let start = NodeId { spot: *spot, at: self.start };
-            self.nodes.retain(|id, _| id.spot != *spot || *id == start);
+            let loops: Vec<NodeId> = self.nodes.keys().filter(|id| id.spot == *spot && **id != start).copied().collect();
+            for id in loops {
+                self.gone.extend(self.nodes.remove(&id).map(|node| (id, node)));
+            }
             if let Some(node) = self.nodes.get_mut(&start) {
                 node.unexplained = Some(went);
             }
@@ -589,11 +638,7 @@ impl Instructions<'_> {
     }
     /// What the program holds at an address, if it was read and never changed
     pub fn byte_at(&self, address: f64) -> Option<Val> {
-        if let Some(text) = &self.text {
-            let unit = text.get(address as usize).filter(|_| address >= 0.0);
-            return Some(Val::Number(unit.map_or(f64::NAN, |unit| f64::from(*unit))));
-        }
-        self.bytes.get(&(address as u32)).copied().flatten().filter(|_| address >= 0.0)
+        byte_in(self.text.as_deref(), &self.bytes, address)
     }
     /// The loops of an instruction are done, as far as the program alone decides them.
     pub fn without_loops(&mut self, all: &mut Formulas, id: NodeId) {
@@ -611,7 +656,7 @@ impl Instructions<'_> {
                 let unit = text.get(address as usize).filter(|_| address >= 0.0);
                 return Some(Val::Number(unit.map_or(f64::NAN, |unit| f64::from(*unit))));
             }
-            bytes.get(&(address as u32)).copied().filter(|_| address >= 0.0)
+            bytes.get(address)
         };
         // Without those that are not known, as nothing can be worked out with them.
         let known = |held: &HashMap<F, Agreed>| -> HashMap<F, Val> {
@@ -644,7 +689,7 @@ impl Instructions<'_> {
             is_caught,
             paths: &paths,
         };
-        let Some(done) = unroll(all, &instruction, &kind.ways, self.lasting, &mut self.fixed) else { return };
+        let Some(done) = unroll(all, &instruction, &kind.ways, &self.explained.state.lasting, &mut self.fixed) else { return };
         // Which of the ways it was before
         let number_of = |way: &Way| {
             let known = kind
@@ -701,7 +746,7 @@ impl Instructions<'_> {
             let id = NodeId { at, ..id };
             let known = stays.as_ref().and_then(|stays| stays.iter().find(|(one, _)| *one == at));
             let Some((_, known)) = known else {
-                self.nodes.remove(&id);
+                self.gone.extend(self.nodes.remove(&id).map(|node| (id, node)));
                 continue;
             };
             // Loops behind a list of operands stay.
@@ -725,4 +770,11 @@ impl Instructions<'_> {
             }
         }
     }
+}
+fn byte_in(text: Option<&[u16]>, bytes: &HashMap<u32, Agreed>, address: f64) -> Option<Val> {
+    if let Some(text) = text {
+        let unit = text.get(address as usize).filter(|_| address >= 0.0);
+        return Some(Val::Number(unit.map_or(f64::NAN, |unit| f64::from(*unit))));
+    }
+    bytes.get(&(address as u32)).copied().flatten().filter(|_| address >= 0.0)
 }

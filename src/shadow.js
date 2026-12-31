@@ -40,9 +40,10 @@ export const isSame = (mine, v) =>
 const SMALL = 2 ** 31; // Below that, numbers can be parted by their bits
 const MOST_CELLS = 50_000; // Places that are known before the old ones are looked through
 const MOST_PASSED = 50; // Entries of a list that apply() passes on
+const MOST_HELD = 1000; // Entries of a list that is told as a whole
 const MOST_WHOLE = 5000; // Entries that a built-in function reads at once, in all lists that lie in one another
 const MOST_KEYED = 20_000; // Objects whose names are kept
-const UNNUMBERED = 2e9; // Numbers of lists that have none in the trace, behind those of all others
+const UNNUMBERED = 1.5e9; // Numbers of lists that have none in the trace, before those of src/scope-copies.js
 const PURE =
   /^(imul|fromCharCode|fromCodePoint|charCodeAt|codePointAt|charAt|at|apply|call|abs|ceil|floor|round|trunc|sign|sqrt|pow|min|max|log|exp|sin|cos|tan|atan|atan2|clz32|fround|hypot|cbrt|log2|log10|String|Number|Boolean|parseInt|parseFloat|toString|valueOf|slice|substring|substr|indexOf|join|concat|bind|keys|isArray|from|get|has|hasOwn|hasOwnProperty|split)$/;
 
@@ -284,7 +285,7 @@ function doingOf(name) {
     two: TWO[smi ? name.slice(0, -3) : name] ?? null,
     smi,
     asks: name.startsWith('JumpIf') ? (QUESTIONS[name.slice(6).replace(/Constant$/, '')] ?? null) : null,
-    isJumpIf: name.startsWith('JumpIf'),
+    isJumpIf: /^JumpIf(?!ForInDone)/.test(name),
     moves: /^(Jump|Switch)/.test(name),
     ends: /^(Return|SuspendGenerator|Throw|ReThrow)$/.test(name),
     // The same names as in ContextOf() of engine/v8/steps.cc. Where an eval can add variables, V8 looks them up by name
@@ -1233,6 +1234,7 @@ export class Shadow {
     return this.#frames.length > 1 && this.#paged.names.has(name) ? this.#paged.page : GLOBAL;
   }
   #store(object, key, node) {
+    if (object.v === undefined || object.v === null) return; // It throws, and nothing is written
     const variable = this.#aliases.get(object.v?.id)?.get(key.v);
     if (variable) return this.#store(...variable, node);
     if (this.#paged.page && object.v?.id === this.#paged.page.v.id) this.#namesOfPage(key, node.v);
@@ -1908,8 +1910,9 @@ export class Shadow {
   }
   // A new list `[...args]`. What lies in it is known as a value: whoever reads it, or is called with it, takes it out
   // of the new list.
-  #listOf(f, v, args, entries) {
-    const node = this.#made(f, { name: 'fresh', kind: args.length ? 'list' : 'array', args }, v);
+  // `isPassed`: it holds what the caller gave.
+  #listOf(f, v, args, entries, isPassed = false) {
+    const node = this.#made(f, { name: 'fresh', kind: args.length ? 'list' : 'array', args, isPassed }, v);
     if (args.some((one) => one.op === 'spread' && !isFirm(one))) this.#worked.add(v.id);
     this.#holds(v, entries);
     return node;
@@ -1932,9 +1935,10 @@ export class Shadow {
       this.#holds(v, nodes);
       return node;
     }
-    if (Array.from(nodes).includes(undefined) && !list) return null;
-    if (nodes.length !== this.lengthOf(v)) return null;
-    return this.#listOf(f, v, list ? [...passed.slice(formals, at), spread(list)] : nodes, nodes);
+    // What another instruction bound to the function is not known here.
+    const args = Array.from(list ? passed.slice(formals, at) : nodes);
+    if (args.includes(undefined) || nodes.length !== this.lengthOf(v)) return null;
+    return this.#listOf(f, v, list ? [...args, spread(list)] : args, nodes, true);
   }
   // The object itself has no name in the code. What it holds is what the caller passed.
   #arguments(f, { name, offset }, v) {
@@ -1944,13 +1948,18 @@ export class Shadow {
       const node = n < formals ? this.#get(f, `a${n - 1}`) : passed[n];
       if (node && isSame(node.v, given[n])) pieces.set(n - 1, node);
     }
+    const isAlias = name === 'CreateMappedArguments' && f.stored;
+    if (this.#isForCode && !isAlias && !passed.list && pieces.size === given.length - 1 && this.#eyes.isNew(v)) {
+      const entries = [...pieces.values()];
+      return this.#listOf(f, v, entries, entries, true);
+    }
     if (passed.list) {
       this.#worked.add(v.id);
       const length = this.#load(passed.list, LENGTH, this.lengthOf(passed.list.v));
       pieces.set('length', plus(length, passed.at - 1));
     }
     this.#matches.set(v.id, { pieces, named: new Map(), epoch: this.#epoch });
-    if (name === 'CreateMappedArguments' && f.stored) {
+    if (isAlias) {
       const slots = slotsOf(f.code[LIST], offset).filter(([n]) => n + 1 < given.length);
       this.#aliases.set(v.id, new Map(slots.map(([n, slot]) => [n, [f.stored, constant(slot)]])));
     }
@@ -2791,6 +2800,15 @@ export class Shadow {
     const length = Math.min(this.lengthOf(list?.v) ?? 0, MOST_PASSED);
     return Array.from({ length }, (_, n) => this.#heldIn(list, n));
   }
+  /** What lies in a list now: { v, node } for each entry, null for one nobody saw. Null if its length is not known. */
+  contentOf(object) {
+    const length = this.lengthOf(object);
+    if (length === undefined || length > MOST_HELD) return null;
+    return Array.from({ length }, (_, n) => {
+      const held = this.#heldNow(object.id, n);
+      return held ? { v: held.node ? held.node.v : held.v, node: held.node } : null;
+    });
+  }
   /** How long a list is now, if that is known. */
   lengthOf(object) {
     return this.#lengths.get(object?.id);
@@ -2888,6 +2906,10 @@ const spread = (list) => ({ op: 'spread', args: [list], v: OTHER });
 const spreadLast = (args) => [...args.slice(0, -1), spread(args.at(-1))];
 const GLOBAL = constant(new Ref('global', 'scope', 'global'));
 const pagedIn = new WeakMap(); // Records -> what #namesOfPage found, so that the next walk knows it from the beginning
+/** What the walks until now found of the page, { page, names }, for one elsewhere. */
+export const pageOf = (records) => ({ page: pagedIn.get(records)?.page?.v, names: pagedIn.get(records)?.names ?? [] });
+/** What a walk elsewhere found of the page, for the next one here. */
+export const givePage = (records, page, names) => pagedIn.set(records, { page: page && constant(page), names });
 const LENGTH = constant('length');
 // Functions that change an object and leave each name in it that was there.
 const TAKES_NOTHING = /^(push|set|add|assign|fill)$/;

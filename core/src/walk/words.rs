@@ -11,8 +11,7 @@ sign sqrt pow min max log exp sin cos tan atan atan2 clz32 fround hypot cbrt log
 parseFloat toString valueOf slice substring substr indexOf join concat bind keys isArray from get has hasOwn \
 hasOwnProperty split";
 const WRITES: &str = "copyWithin fill reverse set shift sort splice unshift";
-const WRITES_FIRST: &str =
-    "assign defineProperty defineProperties deleteProperty getRandomValues set setPrototypeOf";
+const WRITES_FIRST: &str = "assign defineProperty defineProperties deleteProperty getRandomValues set setPrototypeOf";
 const GOES_OVER: &str = "every filter find findIndex flatMap forEach map some";
 const MATH: &str = "\
 abs acos acosh asin asinh atan atanh atan2 ceil cbrt expm1 clz32 cos cosh exp floor fround hypot imul \
@@ -30,6 +29,20 @@ pub enum What {
     Bound,
     Scope,
     Else,
+}
+impl What {
+    /// As the trace says it
+    pub fn of(what: &[u8]) -> What {
+        match what {
+            b"Array" => What::Array,
+            b"object" => What::Object,
+            b"typed" => What::Typed,
+            b"function" => What::Function,
+            b"native" => What::Native,
+            b"bound" => What::Bound,
+            _ => What::Else,
+        }
+    }
 }
 #[derive(Clone, Copy, Default)]
 pub struct About {

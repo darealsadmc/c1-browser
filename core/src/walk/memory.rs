@@ -5,7 +5,7 @@ use super::eyes::Eyes;
 use super::formula::{is_whole, number};
 use super::node::{Node, Op, MADE, N, NONE};
 use super::place::{Holder, Key, Place, GLOBAL, LAST_INDEX};
-use super::state::{Held, State};
+use super::state::{Held, Match, State};
 use super::words::What;
 use super::Walk;
 use crate::value::Val;
@@ -13,6 +13,23 @@ use crate::value::Val;
 pub(super) const MOST_PASSED: usize = 50;
 
 impl<E: Eyes> Walk<'_, E> {
+    // A piece of a program that a regular expression found, see found().
+    fn piece_of_match(&mut self, list: Holder, name: Val, v: Val) -> Option<N> {
+        let s = &mut self.state;
+        let own = s.matches.get(&list)?;
+        let (is_old, epoch) = (s.is_old(own.epoch), own.epoch);
+        let pieces = if is_old { Vec::new() } else { own.pieces.clone() };
+        let piece = pieces.into_iter().find(|(key, _)| s.is_same(*key, name)).map(|(_, piece)| piece);
+        if let Some(piece) = piece.filter(|piece| s.is_same(s.v(*piece), v)) {
+            return Some(piece);
+        }
+        let groups = Val::Text(s.texts.add_str("groups"));
+        if v.is_ref() && s.is_same(name, groups) {
+            let pieces = s.matches.get(&list)?.named.clone();
+            s.matches.insert(s.id_of(v)?, Match { pieces, named: Vec::new(), epoch });
+        }
+        None
+    }
     // Reads a place. `v` is what V8 got there.
     pub(super) fn load(&mut self, object: N, key: N, v: Val) -> N {
         let s = &mut self.state;
@@ -26,15 +43,29 @@ impl<E: Eyes> Walk<'_, E> {
             self.names_of_page(name, v);
         }
         self.eyes.touch(&mut self.state, object, key);
+        if let Some(piece) = id.and_then(|id| self.piece_of_match(id, name, v)) {
+            return piece;
+        }
         let s = &mut self.state;
         let cell = s.place(object, key);
         if !s.inners.is_empty() && cell.is_some() {
             self.unpack(cell, v);
         }
+        if let Some((again, made)) = self.state.again(cell, key) {
+            for one in made.into_iter().filter(|n| self.state.nodes.get(*n).op == Op::Cell).collect::<Vec<N>>() {
+                let [object, key] = self.state.nodes.get(one).args;
+                self.eyes.load(&mut self.state, one, object, key);
+            }
+            let s = &mut self.state;
+            if s.is_same(s.v(again), v) {
+                return again;
+            }
+        }
         let s = &mut self.state;
         let held = if cell.is_some() { s.held_now(cell) } else { None };
-        let node = held.map_or(NONE, |held| held.node);
-        let is_known = node != NONE && s.is_same(s.v(node), v);
+        let is_shared = self.eyes.is_shared(s, of);
+        let mut node = held.filter(|_| !is_shared).map_or(NONE, |held| held.node);
+        let mut is_known = node != NONE && s.is_same(s.v(node), v);
         let is_length = s.is_length(name) && (s.is_array(of) || node == NONE);
         if cell.is_some() && !is_length && !is_known {
             let is_new = node == NONE && !held.is_some_and(|held| held.is_over);
@@ -42,6 +73,11 @@ impl<E: Eyes> Walk<'_, E> {
         }
         let s = &mut self.state;
         let is_read = |n: &Node| n.op == Op::Cell && n.cell == cell;
+        // Nobody wrote it, so what the browser says there is asked for again.
+        let is_told = |n: &Node| is_read(n) && n.from == NONE && v.is_plain();
+        if node != NONE && is_told(s.nodes.get(node)) && self.eyes.is_asked(s, of) {
+            (node, is_known) = (NONE, false);
+        }
         // An earlier read of the same place says how the address was found then. Two operands can name one by chance.
         let is_other = |node: &Node| s.settings.is_precise && is_read(node) && node.args[1] != key && !is_const;
         let is_needed = !is_known || held.is_some_and(|held| s.is_old(held.epoch)) || is_other(s.nodes.get(node));
@@ -59,6 +95,11 @@ impl<E: Eyes> Walk<'_, E> {
             // Known, because it was written in this stretch. That it was read all the same matters when a VM runs code
             // it just wrote, or keeps its position as `machine.at`.
             s.add(Node { from: node, ..read })
+        } else if self.eyes.is_every_read() && {
+            let known = s.nodes.get(node);
+            known.op == Op::Cell && known.args[1] != key && !is_const
+        } {
+            s.add(Node { from: node, ..read }) // The same place, but found in another way
         } else {
             node
         };
@@ -111,6 +152,9 @@ impl<E: Eyes> Walk<'_, E> {
     pub(super) fn store(&mut self, object: N, key: N, node: N) {
         let s = &mut self.state;
         let (target, name, v) = (s.v(object), s.v(key), s.v(node));
+        if matches!(target, Val::Undefined | Val::Null) {
+            return; // It throws, and nothing is written
+        }
         let id = s.id_of(target);
         if id.is_some_and(|id| s.is_page(id)) {
             self.names_of_page(name, v);
@@ -119,6 +163,10 @@ impl<E: Eyes> Walk<'_, E> {
         let s = &mut self.state;
         let is_length = s.is_length(name);
         let named = s.key(name);
+        if let Some(mut own) = id.filter(|_| !s.matches.is_empty()).and_then(|id| s.matches.remove(&id)) {
+            own.pieces.retain(|(key, _)| !s.is_same(*key, name));
+            s.matches.insert(id.unwrap_or_default(), own);
+        }
         if let (Some(id), Some(LAST_INDEX)) = (id, named) {
             if let Some(pattern) = s.patterns.get_mut(&id) {
                 pattern.is_lost = false;
@@ -142,6 +190,7 @@ impl<E: Eyes> Walk<'_, E> {
         let s = &mut self.state;
         if cell.is_some() {
             s.put_cell(cell, kept);
+            s.remember(cell, cell.holder(), key, kept);
             if let Some(id) = id.filter(|id| s.named.contains_key(id)) {
                 s.name_in(id, named);
             }

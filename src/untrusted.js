@@ -71,6 +71,9 @@ const OURS = {
   checked: /^/,
   only_for_this_recording: /^/,
   step: /^\d+(\.\d+)?$/,
+  // Whether Rust or JavaScript searched, and why. The core gives fixed texts and numbers as reasons.
+  decoders_by: /^(Rust|JavaScript)\b/,
+  dispatcher_by: /^(Rust|JavaScript)\b/,
   // Of WebAssembly modules: bytes, signatures and what an experiment changed.
   block: /^0x[\da-f]{4,}$/,
   end: /^0x[\da-f]{4,}$/,

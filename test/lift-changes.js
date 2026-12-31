@@ -27,17 +27,20 @@ function copyOf(lifted) {
     known: new Map(s.known),
     counter: { ...s.counter },
   });
+  const steps = lifted.steps.map((step) => ({
+    ...step,
+    ...(step.puts && { puts: step.puts.map((put) => [...put]) }),
+    stretches: step.stretches.map(ofStretch),
+  }));
+  const copies = new Map(lifted.steps.map((step, n) => [step, steps[n]]));
   return {
     dispatch: { ...lifted.dispatch },
     runs: lifted.runs.map((run) => {
       const [outputs, constants, things] = [new Map(run.outputs), new Set(run.constants), new Map(run.things)];
-      return { ...run, outputs, constants, things };
+      const parent = run.parent && { ...run.parent, step: copies.get(run.parent.step) };
+      return { ...run, outputs, constants, things, parent, scopes: new Map(run.scopes) };
     }),
-    steps: lifted.steps.map((step) => ({
-      ...step,
-      ...(step.puts && { puts: step.puts.map((put) => [...put]) }),
-      stretches: step.stretches.map(ofStretch),
-    })),
+    steps,
     listed: new Set(lifted.listed),
     isHandler: lifted.isHandler,
   };
@@ -353,9 +356,45 @@ export function changed(lifted, below) {
         const place = `6001.${below(2)}`;
         s.effects.push({ place, target: [list, key], f: num(1), v: 1, since, isSeen: pick([true, PERHAPS, PERHAPS]) });
         if (below(4)) s.calls.push({ ...call, ...(!below(4) && { isTried: !call.isTried }) });
-        if (hasThrown !== null && below(4)) s.conditions.push([['threw', since], hasThrown && !!below(4)]);
+        // Only what is a step can fail.
+        if (hasThrown !== null && s.calls.length > since && below(4))
+          s.conditions.push([['threw', since], hasThrown && !!below(4)]);
         if (below(4)) s.effects.push({ place, target: [list, key], f: num(2), v: 2, since: s.calls.length });
       }
+    },
+    // The same in every step of one opcode: a place that is written two or three times, or gets what it held
+    () => {
+      const kind = pick(kinds);
+      const list = v(pick(names));
+      const key = pick([num(1), num('length'), ['op', 1]]);
+      const calls = pick([[], [['call', 'send', num(undefined), list]], [['call', 'send', num(undefined), num(3)]]]);
+      const isSeen = pick([undefined, undefined, true, PERHAPS]);
+      const times = below(4);
+      for (const { s } of all.filter(({ step }) => step.kind === kind)) {
+        const add = (f, value, more) =>
+          s.effects.push({ place: '6001.1', target: [list, key], f, v: value, since: s.calls.length, ...more });
+        if (!times) add(['cell', list, key], 1);
+        if (times) add(num(1), 1, { isSeen });
+        for (const f of calls) s.calls.push({ f, v: undefined });
+        for (let n = 1; n < times; n++) add(num(n + 1), n + 1);
+      }
+    },
+    // One opcode asks something of a list of the interpreter, and an operand of another one is an object
+    () => {
+      const kind = pick(kinds);
+      const asked = ['cell', v('flags'), num(below(2))];
+      const isOften = !below(3);
+      one.steps[0].stretches[0].reads.set('flags', objectOf(7201, 'Array'));
+      one.steps[0].stretches[0].reads.set(`7201.${asked[2][1]}`, 1);
+      all.forEach(({ s, step }, n) => {
+        if (step.kind === kind && s.at === START) {
+          const answer = isOften ? n % 2 === 0 : true;
+          s.conditions.push([asked, answer]);
+          s.path += answer ? ' yes' : ' no';
+        } else if (program instanceof Ref && !below(8)) {
+          s.reads.set(`${program.id}.${step.pc + 1}`, objectOf(7202, 'object'));
+        }
+      });
     },
     // A question whether something is there, before anything wrote it
     () => {
@@ -441,7 +480,52 @@ export function changed(lifted, below) {
       if (!below(2)) some().reads.set(`${id}.length`, below(5));
     },
   ];
+  const inner = one.runs.filter((run) => run.parent);
+  const stretchesOf = (run) => all.filter(({ step }) => step.run === run.index).map(({ s }) => s);
+  // What a run was called with is in its memory, or in another one's.
+  const CHANGES_OF_RUNS = [
+    () => (pick(one.runs).entry = pick(one.runs).entry),
+    // Two programs, which the script makes at one place or at two
+    () => {
+      pick(one.runs).program = 7301;
+      one.literalOf = below(2) ? () => 'here' : (id) => (id === 7301 ? 'here' : undefined);
+    },
+    // Another instruction called it, or one whose trace ended there.
+    () => {
+      const [run, other] = [pick(inner), pick(inner)];
+      if (other.parent.run >= run.index) return;
+      run.parent = { ...other.parent, callee: below(2) ? run.parent.callee : other.parent.callee };
+      if (!below(3)) run.parent.nth = 99;
+      if (below(2)) run.parent.through = { name: 'apply', at: below(2) };
+    },
+    // A list or an object that it was given, and that it reads or not
+    () => {
+      const run = pick(inner);
+      const given = objectOf(8101 + below(2), pick(['Array', 'object']));
+      run.values = below(2) ? [given, 1] : [run.values?.[0], given];
+      const own = stretchesOf(run);
+      if (!own.length) return;
+      const place = `${given.id}.${pick(['length', '0', 'x'])}`;
+      const v = pick([0, undefined, 5, given, run.values[0]]);
+      pick(all).s.reads.set('given', given);
+      if (below(4)) pick(own).reads.set(place, v);
+      if (!below(3)) pick(all).s.effects.push({ place, target: null, f: num(1), v: 1, since: 0 });
+      if (!below(3)) one.began = new Map([...(one.began ?? []), [place, pick(['own', 'worked out', null])]]);
+      if (!below(3)) pick(own).reads.set('self', run.values[0]);
+    },
+    // A function that it was, made once more or by another instruction
+    () => {
+      const { callee } = pick(inner).parent;
+      if (callee instanceof Ref)
+        pick(all).s.effects.push({ place: 'made', target: null, f: num(1), v: callee, since: 0 });
+      if (callee instanceof Ref && below(2)) pick(inner).parent.callee = callee;
+    },
+    () => pick(one.runs).scopes.set(pick(['made', 'rounds', 'other']), below(2)),
+    // Objects that several runs read
+    () => pick(all).s.reads.set(`${8101 + below(2)}.${below(2)}`, objectOf(8101 + below(2), 'object')),
+  ];
   for (let left = 1 + below(5); left; left--) pick(CHANGES)();
   for (let left = below(4); left; left--) pick(CHANGES_OF_PLACES)();
+  if (inner.length) for (let left = below(6); left; left--) pick(CHANGES_OF_RUNS)();
   return one;
 }

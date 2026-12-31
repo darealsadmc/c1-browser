@@ -404,6 +404,13 @@ table stays an input: nothing tells it from `start(new VM([4, 8]))`, where the l
 size of the first frame, is taken for granted and named, so such a program is `assumed` and not `checked`. A number of the input is never written
 down as a constant.
 
+A function of the program can work on an object that the interpreter keeps for it: `makeFn()` gives a function that puts the arguments, an empty
+stack and the address in there and then calls `run()`. Those writes belong to no instruction, so each run keeps what its call set up
+(`setUp` in `src/lift.js`). `isSetUp` in `src/guests.js` goes through all steps and asks whether every call finds only what was set up for it or what
+it wrote itself. Then the object is written as one of its own for each call. A counter that stays in it, or an inner call that spoils what
+the outer one still needs, is a difference, and then the code says that nobody knows where the object comes from. What a call takes
+over from the function around it is written with the way that leads there, `mem.defs[1]`, if exactly one way leads there each time.
+
 ### Registers that are closures
 
 `function reg(v) { return { get: () => v, set: (w) => { v = w; } }; }` makes a scope for each register, and the program picks

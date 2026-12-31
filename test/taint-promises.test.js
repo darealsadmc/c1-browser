@@ -45,6 +45,25 @@ const CASES = {
     const o = await Promise.resolve({ b, t: Date.now(), k: 'k' }); out('t', o.t); out('k', o.k + 1); out('b', o.b[1]); out('z', o.b[0]); })();`,
     { t: NOW, b: DICE },
   ],
+  'what a promise failed with': [
+    `const no = (v) => new Promise((ok, no) => no(v)), fails = async (v) => { throw v; }, late = async (v) => { await null; throw v; };
+    const all = { r: () => Promise.reject('a' + Date.now()), n: () => no('a' + Date.now()), f: () => fails('a' + Date.now()),
+      l: () => late('a' + Date.now()), a: () => Promise.all([1, Promise.reject('a' + Date.now())]), k: () => Promise.reject('k'),
+      o: () => Promise.reject({ t: Date.now() }) };
+    (async () => { for (const [name, run] of Object.entries(all)) try { await run(); } catch (e) { out(name, e.t ?? e); } })();
+    Promise.reject(Math.random()).catch((e) => out('c', e)); Promise.reject(Math.random()).then(null, (e) => out('t', e));`,
+    { r: NOW, n: NOW, f: NOW, l: NOW, a: NOW, o: NOW, c: DICE, t: DICE },
+  ],
+  'the functions of Promise are no reading': [
+    `const p = new Promise((ok) => ok(Math.random()));
+    (async () => { for await (const x of [Promise.resolve('a' + Date.now())]) out('i', x); })();
+    (async () => { try { for await (const x of [Promise.reject('a' + Date.now())]) x; } catch (e) { out('f', e); } })();
+    (async () => { const [a] = await Promise.allSettled([p, 'k']); out('s', a.value); })();
+    (async () => { const [a, b] = await Promise.allSettled([Promise.reject(5), 'k']); out('k', a.reason + b.value + b.status); })();
+    (async () => out('t', await Promise.try(() => Date.now())))();
+    (async () => out('p', await Promise.resolve(p)))();`,
+    { i: NOW, f: NOW, s: 'Math.random maybe', t: NOW, p: DICE },
+  ],
   'race can be any of them': [
     `Promise.race([Promise.resolve(Date.now()), Promise.resolve(Math.random())]).then((v) => out('r', v));`,
     { r: 'Date.now maybe, Math.random maybe' },

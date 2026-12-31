@@ -8,6 +8,8 @@ const NEEDED = new Set(['FunctionCode', 'Steps', 'ContextNames', 'Program', 'Scr
 // Said with everything that is read out of such a trace, so that nobody takes a part for the whole.
 const ENDS_EARLY =
   'the trace reached the length it may have and ends there: everything here is at least, and what ran later is missing';
+const TORN =
+  'records of the steps were lost while they were written: everything here is at least, and what ran behind them is missing';
 // What a trace lacks because functions of the page ran without being watched. `unwatched`: script:start -> how often,
 // as src/shadow.js counts it. What ran often can be the interpreter itself.
 const OFTEN = 100;
@@ -46,6 +48,9 @@ export class Threads {
     const key = `${r.process}:${r.stream}`;
     if (!this.#threads.has(key)) this.#threads.set(key, { records: [], size: 0 });
     const t = this.#threads.get(key);
+    // Each piece goes on where the one before it ended, so nothing can be read behind one that is lost.
+    if (r.kind === 'Steps') t.isTorn ||= !r.fields.value;
+    if (r.kind === 'Steps' && t.isTorn) return;
     t.records.push(r);
     if (r.kind === 'Steps') t.size += r.fields.value.length;
   }
@@ -61,12 +66,13 @@ export class Threads {
       throw new Error(
         'This recording has no steps of V8. Name a script of it as well, and it runs again offline with every step written down. payload names the script that made a request, scripts lists them all',
       );
+    const isTorn = found.some((t) => t.isTorn);
     const isCut = found.some(({ records }) => endsEarly(records));
     const builds = found.map(({ records }) => buildOf(records));
     const doubts = new Set(builds.map(doubtOf).filter(Boolean));
     return Object.assign(
       found.map((t) => t.records),
-      { notes: [...(isCut ? [ENDS_EARLY + this.#room] : []), ...doubts], build: builds[0] },
+      { notes: [...(isCut ? [ENDS_EARLY + this.#room] : []), ...(isTorn ? [TORN] : []), ...doubts], build: builds[0] },
     );
   }
 }

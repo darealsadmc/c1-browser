@@ -1,6 +1,8 @@
 //! c1-compare formulas FILE: works out and writes the formulas of a file, for test/core-formula.test.js. Every line has
 //! a formula and the moment at which it is asked about, and gets one with the value and one with the text.
 //!
+//! c1-compare regexp FILE: what a pattern finds, see searches.rs.
+//!
 //! c1-compare flow FILE: shortens the programs of a file, one in each line, for test/core-flow.test.js.
 //!
 //! c1-compare frames FILE: the same for the frames of calls, for test/core-frames.test.js.
@@ -13,13 +15,23 @@
 //!
 //! c1-compare instructions FILE: what each address of a program did, see nodes.rs.
 //!
+//! c1-compare written FILE: the instructions with their operands, also those that never ran, see written.rs.
+//!
+//! c1-compare algorithms FILE: names the known algorithms in the programs of a file, see algorithms.rs.
+//!
 //! What JSON cannot hold is an object with one name: `{"u": 0}` is undefined, `{"n": "-0"}` a number, `{"b": "5"}` a
 //! BigInt, `{"o": 3}` an object, `{"x": 0}` a value that the recording did not keep.
 
+mod algorithms;
 mod keys;
 mod lifts;
 mod loops;
 mod nodes;
+mod pops;
+mod said;
+mod searches;
+mod settled;
+mod written;
 
 use c1_core::flow::carried::{reached, Says};
 use c1_core::flow::frames::{open_frames, Address, Found, Makes, Opened, Start};
@@ -221,6 +233,9 @@ impl Program {
         let pcs = json.get("pcs").and_then(Json::list).unwrap_or(&[]);
         pcs.iter().filter_map(|pc| if let Json::Number(n) = pc { Some(*n) } else { None }).collect()
     }
+    fn pc(json: &Json) -> f64 {
+        if let Some(Json::Number(n)) = json.get("pc") { *n } else { 0.0 }
+    }
     fn end(all: &mut Formulas, json: &Json) -> Told<End> {
         if let Some(test) = json.get("test") {
             let side = |name: &str| json.get(name).ok_or("a choice has one side");
@@ -254,11 +269,14 @@ impl Program {
                         runs: Self::id(all, s.get("fn")),
                         flag: s.get("flag").map(|f| formula(all, f)).transpose()?,
                         push: None,
+                        pc: Self::pc(s),
+                        is_popped: s.get("popped").is_some(),
                         made_of: Self::made_of(s),
                     });
                 }
                 let id = Self::id(all, b.get("id")).ok_or("a block has no name")?;
-                blocks.push(Block { id, body, end: Self::end(all, b.get("end").ok_or("a block has no end")?)? });
+                let end = Self::end(all, b.get("end").ok_or("a block has no end")?)?;
+                blocks.push(Block { id, pc: Self::pc(b), body, end });
             }
             let id = Self::id(all, one.get("id")).ok_or("a function has no name")?;
             let entry = Self::id(all, one.get("entry")).ok_or("a function has no beginning")?;
@@ -345,6 +363,14 @@ impl Program {
             }
         }
     }
+    /// The address, if there is one: random programs of some tests have none.
+    fn at(pc: f64) -> String {
+        if pc == 0.0 {
+            String::new()
+        } else {
+            format!(",\"pc\":{}", text_of_number(pc))
+        }
+    }
     fn told_statement(all: &mut Formulas, s: &Statement) -> String {
         let mut parts = vec![format!("\"to\":{},\"f\":{}", told(all, s.to), told(all, s.f))];
         parts.extend(s.is_kept.then(|| "\"kept\":true".to_owned()));
@@ -352,17 +378,22 @@ impl Program {
         parts.extend(s.runs.map(|id| format!("\"fn\":{}", quoted(&name_of(all, id)))));
         parts.extend(s.flag.map(|f| format!("\"flag\":{}", told(all, f))));
         parts.extend(s.push.map(|f| format!("\"push\":{}", told(all, f))));
-        parts.push(format!("\"pcs\":{}", Self::addresses(&s.made_of)));
+        parts.extend(s.is_popped.then(|| "\"popped\":true".to_owned()));
+        parts.push(format!("\"pcs\":{}{}", Self::addresses(&s.made_of), Self::at(s.pc)));
         format!("{{{}}}", parts.join(","))
+    }
+    fn told_body(all: &mut Formulas, body: &[Statement]) -> String {
+        let body: Vec<String> = body.iter().map(|s| Self::told_statement(all, s)).collect();
+        format!("[{}]", body.join(","))
     }
     fn told(all: &mut Formulas, functions: &[Function]) -> String {
         let mut out = Vec::new();
         for one in functions {
             let mut blocks = Vec::new();
             for b in &one.blocks {
-                let body: Vec<String> = b.body.iter().map(|s| Self::told_statement(all, s)).collect();
-                let (id, end) = (quoted(&name_of(all, b.id)), Self::told_end(all, &b.end));
-                blocks.push(format!("{{\"id\":{id},\"body\":[{}],\"end\":{end}}}", body.join(",")));
+                let (id, body) = (quoted(&name_of(all, b.id)), Self::told_body(all, &b.body));
+                let end = Self::told_end(all, &b.end);
+                blocks.push(format!("{{\"id\":{id},\"body\":{body},\"end\":{end}{}}}", Self::at(b.pc)));
             }
             out.push(format!("[{}]", blocks.join(",")));
         }
@@ -642,8 +673,14 @@ fn main() -> ExitCode {
         "explain" => lifts::explained,
         "keys" => keys::told,
         "instructions" => nodes::told_all,
+        "regexp" => searches::searched,
+        "algorithms" => algorithms::named,
+        "pops" => pops::told_all,
+        "said" => said::told_all,
+        "settled" => settled::told_all,
+        "written" => written::told_all,
         _ => {
-            eprintln!("c1-compare formulas|flow|frames|loops|explain|keys|instructions FILE");
+            eprintln!("c1-compare formulas|flow|frames|loops|explain|keys|instructions|regexp|algorithms|pops|said|settled|written FILE");
             return ExitCode::FAILURE;
         }
     };
