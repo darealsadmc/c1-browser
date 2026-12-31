@@ -15,7 +15,9 @@ says so and shows no program. So how a handler is picked makes no difference, an
 
 `extract` takes nothing of that for granted. It follows values and leaves out what only the interpreter needed. On the
 same 13 it gives the recorded result for all, and for 12 a program of 8 lines that holds for texts of other lengths.
-`test/builds.test.js` keeps that.
+`test/builds.test.js` keeps that. That says less than it seems: the program is
+one loop without a decision. With an `if` in the loop, or a number of rounds that the input decides, `extract` repeats the
+recorded way and is wrong for most other inputs, where the decompiler is right.
 
 | `builds` | Decompiler | `extract` |
 |---|---|---|
