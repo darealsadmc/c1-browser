@@ -1,6 +1,6 @@
 // How a VM is written down for a person, on the command line and in the VM view: values, the program and the opcodes as
 // rows, and what a handler read and wrote. All texts can hold what a page wrote.
-import { printer } from './decompile.js';
+import { atOnce, printer } from './decompile.js';
 import { isExplained } from './explain.js';
 import { numberText, UNKNOWN, walk } from './formula.js';
 import { resultsInPlace } from './listing-names.js';
@@ -39,7 +39,7 @@ function wayText(w, { show, statement }) {
     [
       `${w.count}x ${at}${when && `when ${when}: `}`.trim(),
       ...calls.map((c) => `${c};`),
-      ...effects.map(statement),
+      atOnce(effects, { show, statement }),
       go,
       loop,
       only && `(only seen with ${only})`,

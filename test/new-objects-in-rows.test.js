@@ -1,4 +1,5 @@
-// How the table of opcodes and the listing write down new lists and what calls gave: each can be told from the others.
+// How the table of opcodes and the listing write down new lists and what calls gave: each can be told from the others,
+// and formulas speak of what was there before the instruction.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { decompile } from '../src/decompile.js';
@@ -26,6 +27,8 @@ const HANDLERS = {
   'a list that is used twice': ['b=[];b.push(r[1]);r[a]=[b,b]', `${PAIR}r[a] = [result0, result0];`, `${PAIR}r2 = [result0, result0];`], // prettier-ignore
   'a list that lies in itself': ['b=[];b[0]=b;r[a]=b.length', 'result0 = []; result0[0] = result0; r[a] = 1;', 'result0 = []; result0[0] = result0; r2 = 1;'], // prettier-ignore
   'lists for a call': ['r[a]=[].concat([r[1]],[2])', 'r[a] = [].concat([r1], [2]);', 'r2 = [].concat([r1], [2]);'],
+  'a list of what is overwritten then': ['b=[r[a]];r[a]=5;r[0]=b', '[r[a], r0] = [5, [r[a]]];', '[r2, r0] = [5, [r2]];'], // prettier-ignore
+  'two registers that change places': ['b=r[a];r[a]=r[1];r[1]=b', '[r[a], r1] = [r1, r[a]];', '[r2, r1] = [r1, r2];'], // prettier-ignore
   'objects have names': [
     'r[a]={x:7,y:{z:r[1]}}',
     'result0 = {}; result1 = {}; result0.x = 7; result1.z = r1; result0.y = result1; r[a] = result0;',
