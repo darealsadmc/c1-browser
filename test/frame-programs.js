@@ -1,0 +1,251 @@
+// Random programs of an interpreter that keeps what belongs to a call in a list of its own, as src/call-frames.js gets
+// them, and what they do when they run: before, with the list, and after, with functions that have parameters.
+import { randomFrom } from '../bench/blind/random.js';
+import { openFrames } from '../src/call-frames.js';
+import { num } from '../src/formula.js';
+import { CALC } from '../src/shadow.js';
+
+const v = (name) => ['var', name];
+const NOTHING = num(undefined);
+const STACK = ['object', 'stack'];
+const TOP = v('top');
+const LENGTH = num('length');
+const plus = (f, n) => (n ? ['+', f, num(n)] : f);
+const put = (to, f) => ({ to, f });
+const said = (...given) => ({ to: ['unused'], f: ['invoke', ['global', 'log'], NOTHING, ...given], kept: true });
+const REGISTERS = ['r0', 'r1', 'out'];
+const MOST_STEPS = 3000;
+
+// How a VM finds the frame of a call, and what it does to begin and to leave one. `at(n)`: the n-th place of a frame,
+// `next(n)` the one of the call that begins. `size` is that of whoever calls.
+const WAYS = {
+  // The caller moves the base, and moves it back.
+  caller: (list) => ({
+    at: (n) => ['cell', list, plus(TOP, n)],
+    next: (n, { size }) => ['cell', list, plus(TOP, size + n)],
+    begin: ({ size }) => [put(TOP, ['+', TOP, num(size)])],
+    leave: () => [],
+    after: ({ size }) => [put(TOP, ['-', TOP, num(size)])],
+  }),
+  // All frames are as large, and the function moves it back.
+  callee: (list, most) => ({
+    at: (n) => ['cell', list, plus(TOP, n)],
+    next: (n) => ['cell', list, plus(TOP, most + n)],
+    begin: () => [put(TOP, ['+', TOP, num(most)])],
+    leave: () => [put(TOP, ['-', TOP, num(most)])],
+    after: () => [],
+  }),
+  // The old base lies in the new frame.
+  saved: (list) => ({
+    at: (n) => ['cell', list, plus(TOP, n + 1)],
+    next: (n, { size }) => ['cell', list, plus(TOP, size + n + 2)],
+    begin: ({ size }) => [put(['cell', list, plus(TOP, size + 1)], TOP), put(TOP, ['+', TOP, num(size + 1)])],
+    leave: () => [put(TOP, ['cell', list, TOP])],
+    after: () => [],
+  }),
+  // Counted from the end of the list
+  end: (list, most) => {
+    const length = ['cell', list, LENGTH];
+    const at = (n) => ['cell', list, ['+', length, num(n - most)]];
+    return {
+      at,
+      next: null,
+      enter: (given) =>
+        Array.from({ length: most }, (_, n) => [put(v(`t${n}`), given[n] ?? NOTHING)])
+          .flat()
+          .concat(
+            Array.from({ length: most }, (_, n) => [put(['cell', list, length], v(`t${n}`)), put(length, ['+', length, num(1)])]).flat(), // prettier-ignore
+          ),
+      begin: () => [],
+      leave: () => [put(length, ['-', length, num(most)])],
+      after: () => [],
+    };
+  },
+  // A list for each call, and the one of the caller in it
+  own: () => ({
+    at: (n) => ['cell', v('frame'), ['+', v('from'), num(n)]],
+    next: (n) => ['cell', v('t0'), ['+', v('from'), num(n)]],
+    begin: () => [put(['cell', v('t0'), num(0)], v('frame')), put(v('frame'), v('t0'))],
+    prepare: () => [put(v('t0'), ['fresh', 'array'])],
+    leave: () => [put(v('frame'), ['cell', v('frame'), num(0)])],
+    after: () => [],
+  }),
+};
+
+/** `{ entry, bodies, way }` for a seed */
+export function programOf(seed) {
+  const { below, pick } = randomFrom(seed);
+  const name = pick(Object.keys(WAYS));
+  const list = pick([STACK, STACK, v('list')]);
+  const functions = Array.from({ length: 1 + below(3) }, (_, n) => ({
+    id: `f${n} 0`,
+    size: 2 + below(3),
+    args: 1 + below(2),
+  }));
+  const main = { id: 'main 0', size: 2 + below(3), args: 0 };
+  const most = Math.max(main.size, ...functions.map((f) => f.size));
+  const way = WAYS[name](list, most);
+  const isLeaking = !below(12);
+  const isTree = below(2); // No function calls itself, also not through others
+  const constant = () => num(pick([0, 1, 2, 3, 7, 'x', true]));
+  const bodies = new Map();
+  for (const fn of [main, ...functions]) {
+    const isMain = fn === main;
+    const place = () => (below(3) ? way.at(isMain ? below(fn.size) : 1 + below(fn.size - 1)) : v(pick(REGISTERS)));
+    const atom = () => pick([constant, place, place, () => v(pick(['u0', 'u1']))])();
+    // What another call left behind the frame, or what the caller has
+    const strange = () => (name === 'own' ? atom() : way.at(pick([-1, fn.size, fn.size + 1])));
+    const formula = () =>
+      pick([
+        atom,
+        () => ['+', atom(), atom()],
+        () => [pick(['-', '*', '<', '===', '&']), atom(), atom()],
+        () => ['?', atom(), atom(), atom()],
+        () => (below(12) ? atom() : strange()),
+      ])();
+    const call = () => {
+      const to = pick(isTree ? functions.slice(functions.indexOf(fn) + 1) : functions);
+      const depth = isMain ? num(1 + below(3)) : ['-', way.at(0), num(1)];
+      const given = [depth, ...Array.from({ length: to.args - 1 }, formula)];
+      const enter = way.enter
+        ? way.enter(given)
+        : [...(way.prepare?.() ?? []), ...given.map((f, n) => put(way.next(n, fn), f))];
+      const run = { to: v('nothing'), f: NOTHING, fn: to.id };
+      return [...enter, ...way.begin(fn), run, ...way.after(fn), ...(below(2) ? [put(place(), v('out'))] : [])];
+    };
+    const statements = () =>
+      pick([
+        () => [put(place(), formula())],
+        () => [put(place(), formula())],
+        () => [said(formula(), atom())],
+        () => (isTree && fn === functions.at(-1) ? [said(formula())] : call()),
+        () => (isLeaking ? [said(list)] : [put(place(), formula())]),
+      ])();
+    const count = 2 + below(4);
+    const id = (n) => (n ? `${fn.id} ${n}` : fn.id);
+    // On to the next block, and sometimes past some
+    const goes = (n) => {
+      const next = { go: id(n + 2) };
+      return below(3) ? next : { test: atom(), yes: next, no: { go: id(n + 2 + below(count - n)) } };
+    };
+    const blocks = Array.from({ length: count }, (_, n) => {
+      const body = Array.from({ length: 1 + below(3) }, statements).flat();
+      return { id: id(n + 1), pc: n, body, end: goes(n) };
+    });
+    // Now and then once more around
+    const from = blocks.at(-1);
+    if (!below(3)) {
+      const turns = v(`n${bodies.size}`);
+      blocks[0].body.unshift(put(turns, num(0)));
+      from.body.push(put(turns, ['+', turns, num(1)]));
+      if (count > 2) from.end = { test: ['<', turns, num(2)], yes: { go: id(2) }, no: { go: id(count + 1) } };
+    }
+    const begin = isMain
+      ? [
+          put(TOP, num(below(2))),
+          put(v('frame'), ['fresh', 'array']),
+          put(v('from'), num(1)),
+          ...(name === 'end' ? way.enter([]) : []),
+        ]
+      : [];
+    const first = { id: id(0), pc: 0, body: begin, end: { go: id(1) } };
+    if (!isMain) first.end = { test: ['<', way.at(0), num(1)], yes: { go: id(count + 1) }, no: { go: id(1) } };
+    const last = { id: id(count + 1), pc: 99, body: [], end: { returns: formula() } };
+    if (!isMain) Object.assign(last, { body: [put(v('out'), formula()), ...way.leave()], end: { back: true } });
+    bodies.set(isMain ? 'main' : fn.id, [first, ...blocks, last]);
+  }
+  let pc = 0;
+  for (const s of [...bodies.values()].flat().flatMap((b) => b.body)) Object.assign(s, { pc: ++pc, pcs: [pc] });
+  // Only what main leads to, as the decompiler gives it
+  const reached = new Set(['main']);
+  for (const id of reached) for (const { fn } of bodies.get(id).flatMap((b) => b.body)) if (fn) reached.add(fn);
+  return { entry: main.id, bodies: new Map([...bodies].filter(([id]) => reached.has(id))), way: name };
+}
+
+/** What the interpreter began with. `u0` and `u1` came in, so nobody can know them. */
+export const START = { r0: 4, r1: 'r', out: 0, top: 0, n0: 0, n1: 0, n2: 0, n3: 0 };
+const start = {
+  variable: (name) => (name === 'list' ? { list: '1' } : name in START ? { value: START[name] } : undefined),
+  slot: (id, key) => (key === 'length' ? { value: 0 } : undefined),
+  object: (name) => (name === 'stack' ? '1' : undefined),
+  reachedFrom: (id) => [id],
+  isMap: () => false,
+};
+export function opened({ entry, bodies }) {
+  let helpers = 100;
+  const about = { start, isShared: () => false, helper: () => v(`t${helpers++}`), nameOf: (id) => id };
+  return openFrames(structuredClone(bodies), entry, about);
+}
+
+// `list[list.length] = x; list.length = list.length + 1` is one push, so only the second statement makes it longer.
+class List {
+  length = 0;
+  put(key, x) {
+    if (key === 'length') for (const k of Object.keys(this)) if (Number(k) >= x) delete this[k];
+    this[key] = x;
+  }
+}
+const isList = (x) => x instanceof List;
+const show = (x) => (isList(x) ? `[${x.length}]` : `${typeof x} ${String(x)}`);
+/** What a program does, or null if it takes too long. `takes` and `begins` are those of openFrames(). */
+export function behaviour({ entry, bodies, takes = new Map(), begins = new Map() }, given) {
+  const log = [];
+  const stack = new List();
+  const all = new Map(Object.entries({ ...START, ...given, list: stack }));
+  let left = MOST_STEPS;
+  // A function that has parameters has variables of its own as well: all that it writes to.
+  const localsOf = (id) => {
+    const written = bodies.get(id).flatMap((b) => b.body).flatMap((s) => [s.to, s.flag ?? []]); // prettier-ignore
+    return new Set([...written, ...takes.get(id)].filter(([op]) => op === 'var').map((f) => f[1]));
+  };
+  const own = new Map([...takes.keys()].filter((id) => bodies.has(id)).map((id) => [id, localsOf(id)]));
+  const run = (id, first, args) => {
+    const names = own.get(id);
+    const mine = new Map(takes.get(id)?.map((f, n) => [f[1], args[n]]));
+    const holder = (name) => (names?.has(name) ? mine : all);
+    const value = (f) => {
+      const [op, a, b, c] = f;
+      if (op === 'num') return a;
+      if (op === 'var') return holder(a).get(a);
+      if (op === 'object') return stack;
+      if (op === 'fresh') return new List();
+      if (op === 'list') return f.slice(1).map(value);
+      if (op === '?') return value(a) ? value(b) : value(c);
+      if (op === 'cell') {
+        const [list, key] = [value(a), value(b)];
+        return (isList(list) || Array.isArray(list)) && Object.hasOwn(list, key) ? list[key] : undefined;
+      }
+      if (op === 'invoke' && a[0] === 'guest') return run(a[1], a[1], f.slice(3).map(value));
+      if (op === 'invoke') return log.push(f.slice(3).map((g) => show(value(g))).join()); // prettier-ignore
+      const parts = f.slice(1).map(value);
+      return CALC[op](...parts.map((x) => (isList(x) ? 'a list' : x)));
+    };
+    const step = (s) => {
+      if (!left--) throw new RangeError('too long');
+      if (s.fn !== undefined) return run(s.fn, s.fn);
+      const [list, key] = s.to[0] === 'cell' ? s.to.slice(1).map(value) : [];
+      const x = value(s.f);
+      if (s.to[0] === 'var') holder(s.to[1]).set(s.to[1], x);
+      if (isList(list)) list.put(key, x);
+      return undefined;
+    };
+    const blocks = new Map(bodies.get(id).map((b) => [b.id, b]));
+    for (let b = blocks.get(first); ;) {
+      if (!left--) throw new RangeError('too long');
+      b.body.forEach(step);
+      let { end } = b;
+      while (end.test) end = value(end.test) ? end.yes : end.no;
+      if (end.returns) return value(end.returns);
+      if (end.go === undefined) return undefined;
+      b = blocks.get(end.go);
+    }
+  };
+  for (const [name, place] of begins) all.set(name, place[0] === 'var' ? all.get(place[1]) : stack[place[2][1]]);
+  try {
+    const gives = show(run('main', entry));
+    return [...log, `returns ${gives}`];
+  } catch (e) {
+    if (e instanceof RangeError) return null;
+    throw e;
+  }
+}

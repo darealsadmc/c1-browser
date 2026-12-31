@@ -43,6 +43,9 @@ const MOST_TRIES = 200;
 const MOST_BEGINNINGS = 300;
 const MOST_VISITS = 40; // Of one block in one round: a place that moves on in each of them has no address
 const MOST_PASSED = 64;
+// Parameters of a function. One that reads what an earlier call left behind its frame, and calls itself, has no end of
+// them.
+const MOST_TAKEN = 300;
 const MOST_ROUNDS = 100; // Of a loop inside of one instruction that are written one by one
 const MOST_WORK = 400_000; // Statements that are gone through for one program
 const EXACT_WORK = 20_000; // Then objects of the program are given up together and not one by one, see #tried()
@@ -641,6 +644,8 @@ class Frames {
     this.#sites.set(s.fn, all);
     const site = { ...this.#found.get(s.fn)?.get(key), from: fn, env: env.copy() };
     all.set(key, site);
+    // Nobody could get here in the round before, so what comes behind this call is not looked at yet.
+    if (!site.syms) this.#news = true;
     const exit = this.#left.get(s.fn);
     if (!exit || !site.syms) return false;
     this.#leaves(site, exit, s.fn, env);
@@ -791,7 +796,9 @@ class Frames {
     for (const [list, sym] of this.#uses.get(fn) ?? []) {
       const theirs = sites.map((s, n) => ({ list: this.#listToCaller(list, mine[n]), from: mine[n].syms.get(sym) }));
       if (sym && theirs.some(({ from }) => !from)) continue;
+      // No caller knows a list that the function makes itself.
       const mineOf = (n, k) =>
+        theirs[n].list &&
         this.#places.slot(theirs[n].list, sym ? theirs[n].from.sym : '', k + (sym ? theirs[n].from.k : 0));
       sites.forEach(
         (s, n) => theirs[n].list && s.from && this.#use(s.from, theirs[n].list, sym ? theirs[n].from.sym : ''),
@@ -1086,7 +1093,8 @@ class Frames {
         const value = s.fn === undefined && s.f[0] !== 'fresh' ? this.value(s.f, fn, env) : ANY;
         const target = s.to[0] === 'unused' || s.fn !== undefined ? null : this.placeOf(s.to, fn, env);
         const to = target ? ['place', target] : this.#target(s.to, fn, env);
-        const isKeptBack = madeBy(s.f) && !this.open.has(`@${fn} ${id} ${n}`);
+        const list = `@${fn} ${id} ${n}`;
+        const isKeptBack = madeBy(s.f) && !this.open.has(list);
         if (!this.#through(s, fn, env, { body: b.body, n, id })) {
           body.push({ s, call: this.#sites.get(s.fn).get(`${fn} ${id} ${n}`), to: null, f: null });
           isOver = true;
@@ -1094,8 +1102,9 @@ class Frames {
         }
         if (s.fn !== undefined)
           body.push({ s, call: this.#sites.get(s.fn).get(`${fn} ${id} ${n}`), after: env.copy(), to: null, f: null });
+        else if (isKeptBack) body.push({ s, made: list, to: null, f: null });
         // Where a list lies is known, so nothing has to be put anywhere.
-        else if (value.op !== 'list' && !isKeptBack) body.push({ s, f, to });
+        else if (value.op !== 'list') body.push({ s, f, to });
       }
       const end = isOver ? { stop: 'the function never came back' } : this.#end(b.end, fn, env, before.goes.get(id));
       for (const { go } of endsOf(end)) if (go !== undefined) todo.add(go);
@@ -1145,7 +1154,10 @@ class Frames {
     const sizeOf = () => [...about.values()].reduce((sum, a) => sum + a.takes.size + a.gives.size + a.wanted.size, 0);
     for (let before = -1; before !== sizeOf();) {
       before = sizeOf();
-      for (const [fn, blocks] of made) this.#live(fn, blocks, about);
+      for (const [fn, blocks] of made) {
+        this.#live(fn, blocks, about);
+        if (fn !== 'main' && about.get(fn).takes.size > MOST_TAKEN) throw new GivenUp();
+      }
     }
     return about;
   }
@@ -1171,7 +1183,11 @@ class Frames {
         const out = after(b.end);
         for (const x of [...b.body].reverse()) {
           if (x.call) this.#liveCall(x, about, out);
-          else {
+          else if (x.made) {
+            // Its entries are variables, and in the next round of a loop they still hold what the last one left.
+            x.unset = [...out].filter((p) => p.list === x.made);
+            for (const p of x.unset) out.delete(p);
+          } else {
             // What only leads to something that nobody reads is not read either, such as the height of a stack.
             x.isUseless = x.to[0] === 'place' && !out.has(x.to[1]) && !x.s.kept && !x.s.flag;
             if (x.isUseless) continue;
@@ -1251,6 +1267,8 @@ class Frames {
     };
     const statements = body.flatMap((x) => {
       if (x.isUseless) return [];
+      if (x.made)
+        return x.unset.map((p) => ({ ...x.s, to: this.#local(p, fn), f: num(this.#unset(p).v), kept: false }));
       if (!x.call) return [{ ...x.s, f: show(x.f), to: show(x.to) }];
       return this.#callOf(x, fn, about.get(x.s.fn));
     });
