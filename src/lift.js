@@ -92,7 +92,7 @@ const follow = (node, path) =>
 // A program can lie in pieces, such as `page(p >> 6)[p & 63]`: then the address is `p`, not the place in the piece.
 // Gives { program, address }, the number of the object and the node of the address. All pieces from one place, a
 // function or a list of lists, are one program.
-function unitOf({ args: [object, key] }, pieces) {
+export function unitOf({ args: [object, key] }, pieces) {
   const id = object.v instanceof Ref ? object.v.id : object.v;
   const whole = { program: id, address: key };
   const isRest = (key.op === '&' || key.op === '%') && key.args[1].op === 'const' && isNumber(key.args[0].v);
@@ -136,7 +136,7 @@ const isSamePlace = (a, b) => (a.op === 'cell' && a.cell !== null && a.cell === 
 const isLengthOf = ({ op, args }, id) =>
   op === 'cell' && args[1].v === 'length' && (args[0].v === id || (isNumber(id) && args[0].v?.id === id));
 // The name of a variable of the interpreter, or null for anything else.
-const placeName = (node, names) => {
+export const placeName = (node, names) => {
   if (node.op === 'reg') return registerName(node.code, node.name);
   if (node.op === 'cell' && isScope(node.args[0].v)) return `${names.of(node.args[0].v)}.${node.args[1].v}`;
   // Interpreters that keep everything in one list have their program counter there too.
@@ -519,7 +519,7 @@ function withLoopAround(dispatch, runs) {
 // of the code, the second after the last use of the first, share a name. Needs one pass to see the uses and gives
 // names in the next.
 const NO_RUNS = new Set();
-class Names {
+export class Names {
   #uses = new Map(); // Object -> { site, first, last, runs }
   #names = new Map();
   #given; // Place of the code and a number -> name, for every name ever given. Shared by recordings of the same VM.
@@ -810,7 +810,7 @@ const countOf = (list) => {
 };
 // Programs that write over their own instructions while they run. What was read there ahead of time is then not what
 // stands there now.
-class Rewritten {
+export class Rewritten {
   #lists = new Map(); // Number of a list -> { from, to, puts }: where instructions began, and what was written
   #of(id) {
     if (!this.#lists.has(id)) this.#lists.set(id, { from: Infinity, to: -Infinity, puts: new Set() });

@@ -656,7 +656,7 @@ fn walked<const IS_PROGRAM: bool>(state: State, asked: &Question, clock: &dyn Fn
     let fault = walk.run().err();
     let took = clock() - begun;
     let Walk { state: mut s, mut eyes, .. } = walk;
-    eyes.help(&mut s, |helped, _| helped.ends());
+    eyes.help(&mut s, |helped, s| helped.ends(s));
     // Neither side counts them in an order that has to be kept.
     let unwatched = std::mem::take(&mut s.unwatched);
     let unwatched = unwatched.iter().fold(0, |h, (word, n)| h ^ mix(eyes.word(&s, *word), *n as u32));

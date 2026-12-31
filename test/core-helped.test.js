@@ -22,9 +22,20 @@ export const ADDRESSES = `(function (list) { const p = new Uint8Array([3])[0];
   return sum + (list[p + 1] | 0) + (list[(p << 1) + p] | 0) + (list[(p << 2) | 1] | 0) + (list[(p * 4) | 7] | 0) + (list[(p << 2) | 4] | 0) + (list[p * 3 + p * 2] | 0) +
     (list[p - 1] | 0) + (list[1 - p] | 0) + (list[4 * p] | 0) + (list[2 << p] | 0) + (list[+p] | 0) + (list[p * 0.5] | 0) + (list[(((p << 1) | 1) << 1) | 1] | 0) + (list[p | 0] | 0);
 })(new Array(40).fill(7));`;
+// What an interpreter reads ahead, looked up in a text of its code and in one that is made while it runs.
+export const ALPHABET = `(function (starts) { const code = [3, 1, 4, 1, 5, 2, 6, 5, 3, 5, 0, 2, 4, 1, 3, 2, 1, 0, 2, 3];
+  let abc = 'abcdefgh', five = 5, dated = 'abcdefg' + (Date.now() % 2), p = starts[0], sum = 0;
+  const change = (to) => { abc = to; five = to.length; dated = to; };
+  for (let n = 0; n < 14; n++) {
+    const op = code[p], a = abc.charCodeAt(code[p + 1]), b = code[p + 1] + five, c = dated.charCodeAt(code[p + 2]);
+    const d = code[p + n % 3] + five, e = abc.charCodeAt(code[p + 1] + 1);
+    p = p + 1; sum += op + a + b + c + d + e;
+    if (n === 9) change('hgfedcba');
+  }
+  return sum; })(new Uint8Array([1]));`;
 // Random programs of what the helpers have a rule for: values that nobody knows before, in registers, lists,
-// objects and
-// variables of the page, functions of the language that change what they get or leave it, and functions in one another.
+// objects and variables of the page, functions of the language that change what they get or leave it, and functions in
+// one another.
 const START = `var w = { k0: 2, k1: 1, deep: { k1: 5 } };
   var page = 1; const bytes = new Uint8Array([3, 1, 200, 7]);
   const helper = (list, v) => { list[0] = v; list[1]++; return list; }, give = (v) => v, bound = helper.bind(null, [1, 2]);`;
@@ -115,15 +126,175 @@ export function viewsOf(seed) {
   }
   return `(function () {\n${lines.join('\n')}\n})();`;
 }
+// Small interpreters that keep their position in every kind of place and read their program in every way: ahead, in
+// steps of several places, in pieces, from its end, and out of a text. Some write over it, and some start themselves.
+export function machineOf(seed) {
+  const next = randomFrom(seed);
+  const below = (n) => next() % n;
+  const any = (all) => all[below(all.length)];
+  const [p, setup] = any([
+    ['p', 'let p = from;'],
+    ['p', 'let p = from; const at = () => p, move = (n) => { p = n; };'],
+    ['m.p', 'const m = { p: from, r: 1 };'],
+    ['m[2]', 'const m = [5, 1, from];'],
+    ['calls[depth]', 'const calls = [9, from]; let depth = 1;'],
+  ]);
+  const by = any([1, 1, 1, 2, 3]);
+  const at = (n) => {
+    const place = by === 1 ? p : any([`${p} * ${by}`, by === 2 ? `(${p} << 1)` : `(${p} * 2 + ${p})`]);
+    return n ? `${place} + ${n}` : place;
+  };
+  const size = any([4, 8]);
+  const shift = size === 4 ? 2 : 3;
+  const [low, high] = [(a) => any([`(${a}) & ${size - 1}`, `(${a}) % ${size}`]), (a) => `(${a}) >> ${shift}`];
+  const last = below(3) + 1;
+  const read = any([
+    (a) => `code[${a}]`,
+    (a) => `code[${a}]`,
+    (a) => `pages[${high(a)}][${low(a)}]`,
+    (a) => `pages.at(${high(a)})[${low(a)}]`,
+    (a) => `Reflect.get(pages, ${high(a)})[${low(a)}]`,
+    (a) => `pages[other & 1][${low(a)}]`,
+    (a) => `pages.at(other & 1)[${low(a)}]`,
+    (a) => `code[code.length - ${last} - (${a})]`,
+    (a) => `code[code.length - 1 - (${a})] + code[code.length - 2 - (${a})]`,
+    (a) => `code[(code.length + ${last}) - 6 - (${a})]`,
+    (a) => `code.at(-${last} - (${a}))`,
+    (a) => `code[code.length + (-1 - (${a}))] + code[code.length + 1 + (-2 - (${a}))]`,
+    (a) => `code[${a}] + five`,
+    (a) => `code[${a}] + dated.charCodeAt(code[${a}] & 3)`,
+    (a) => `text.charCodeAt(${a})`,
+    (a) => `ABC.indexOf(text[${a}])`,
+    (a) => `ABC.charCodeAt(code[${a}] & 7)`,
+    (a) => `ABC.charCodeAt(code[${a}] & 7)`,
+    (a) => `ABC[code[${a}] & 7].charCodeAt(0)`,
+    (a) => `flat.slice((${a}) >> ${shift} << ${shift})[${low(a)}]`,
+    (a) => `flat.toSpliced(0, (${a}) >> ${shift} << ${shift})[${low(a)}]`,
+  ]);
+  const operand = () =>
+    read(any([at(0), at(1), at(1), at(2), `${p} + 1`, `${p} - 1 & 15`, 'q', 'q + 1', 'z', 'z + 1']));
+  const [v, w] = [() => any(['a', 'b', 'c', 'op', 'q', 'k']), () => any(['a', 'b', 'c', 'k', 'other'])];
+  const line = () =>
+    any([
+      () => `${w()} = ${operand()};`,
+      () => `${w()} = ${operand()};`,
+      () => `${w()} = ${operand()} ${any(['^', '+', '&'])} ${any([3, v()])};`,
+      () => `${w()} = ${operand()} | ${operand()} << 8;`,
+      () => `${w()} = op ${any(['& 15', '>> 4', '^ 3', '+ op', `+ ${v()}`])};`,
+      () => `${w()} = Math.max(${v()}, ${any([2, v()])});`,
+      () => `${w()} = Number.parseInt(${any(['ABC[1]', 'ABC[k & 7]', `text[${at(0)}]`])}, 36);`,
+      () => `${w()} = Date.now() % 3 + ${v()};`,
+      () => `${w()} = peek(${any(['stack', 'code', 'pages'])}) + poke(own);`,
+      () => `poke(own); own = { r: ${v()} };`,
+      () => `{ const old = own; own = { r: ${v()} }; ${w()} = poke(old); }`,
+      () => `q = ${any([p, at(0), at(1), 'q + 1', `${p} + 1`])};`,
+      () => `z = ${below(3)}; ${w()} = z + ${v()};`,
+      () => `stack.push(${any([v(), v(), p, at(1)])});`,
+      () => `${w()} = stack[stack.length - 1] | 0;`,
+      () => `${w()} = stack.pop() | 0;`,
+      () => `code[${any([at(1), at(0), `${p} + 7 & 31`])}] = ${any([v(), 5])};`,
+      () => `ABC = ${any([`'klmnopqr'`, 'ABC + k'])}; ${w()} = ABC.length;`,
+      () => `${w()} = ((x) => x + ${p} + ${any(['a', 'q'])})(${v()});`,
+      () => `${w()} = String.fromCharCode(${v()} & 63).charCodeAt(0);`,
+      () => `if (n === ${below(5)} && deep < 2) ${w()} = run(${any([below(4), 'q & 3', `${p} & 7`])}, deep + 1);`,
+    ])();
+  const lines = (n) => Array.from({ length: n }, line).join('\n      ');
+  const step = any([1, 1, 2]);
+  const forward = [
+    `${p}++;`,
+    `${p} += ${step};`,
+    `${p} = (${p} + ${step}) % 9;`,
+    `${p} = q + 1 & 7;`,
+    `${p} = op + n & 7;`,
+    `${p} = ${read(at(1))} & 7;`,
+  ];
+  const numbers = `[${Array.from({ length: 64 }, () => below(64))}]`;
+  return `(function (starts) { let ABC = 'abcdefgh'; const text = 'abcdefghhgfedcbaabcdefghabcdabcdefabcdefghhgfedcbaabcdefghabcdabcdef';
+  const code = ${any([numbers, `new Uint8Array(${numbers})`])}; const pages = [], flat = Array.from(code);
+  for (let i = 0; i < 64; i += ${size}) pages.push(Array.from(code.slice(i, i + ${size})));
+  let five = 5, dated = 'abcd' + (Date.now() % 2); ${'(() => 0)(); '.repeat(below(4))}
+  const peek = (o) => o.length, poke = (o) => { o.r++; return ((x) => x.r)(o); };
+  function run(from, deep) {
+    let own = { r: 1 };
+    ${setup} const stack = [1, 2]; let a = 1, b = 2, c = 3, k = 4, q = from, other = 1, z = 0;
+    for (let n = 0; n < 9; n++) {
+      ${any(['', '', line()])}
+      let op = ${read(at(0))};
+      ${any(['', forward[0]])}
+      switch (op & 3) {
+        case 0: ${lines(4)} break;
+        case 1: ${lines(4)} break;
+        default: ${lines(5)}
+      }
+      ${any(forward)}
+      ${lines(2)}
+    }
+    return a + b;
+  }
+  run(starts[0], 0); run(${below(5)}, 1); run(starts[1], 0); run(starts[0] + 1, 1);
+  })(new Uint8Array([0, 1]));`;
+}
+// What functions of the language do to lists, with every kind of argument, and lists of which nothing is known.
+export function changesOf(seed) {
+  const next = randomFrom(seed);
+  const below = (n) => next() % n;
+  const any = (all) => all[below(all.length)];
+  const list = () => any(['a', 'a', 'b', 't', 't', 'f', 'c', 'u']);
+  const n = () => any(['0', '1', '2', '3', '-1', '-2', '9', 'k', 'undefined', '1.5', `'1'`, 'null']);
+  const v = () => any(['7', '-7', '300', `'x'`, `'10'`, 'k', 'null', 'undefined', '1.5', 'o', '-0', 'true', 'NaN']);
+  const some = (one, most) => Array.from({ length: below(most + 1) }, one).join(', ');
+  const [fills, places] = [() => `fill(${[v(), some(n, 2)].filter(Boolean)})`, () => `copyWithin(${some(n, 3)})`];
+  const method = () =>
+    any([
+      fills, places, () => 'reverse()', () => 'sort()', () => 'sort((x, y) => x - y)', () => `set?.(${list()}${any(['', ', 1', ', 0'])})`,
+      () => `set?.([${some(v, 3)}], ${any(['0', '1', '2'])})`, () => 'shift?.()', () => `unshift?.(${some(v, 3)})`, () => `splice?.(${[n(), any(['0', '1', '2', '9']), some(v, 3)].filter(Boolean)})`,
+      () => `splice?.(${some(n, 2)})`, () => `${any(['splice', 'fill', 'copyWithin'])}?.(...[${n()}, 1, 2])`,
+    ])(); // prettier-ignore
+  const borrowed = () => any(['splice', 'fill', 'reverse', 'sort', 'unshift', 'shift', 'copyWithin']);
+  const line = () =>
+    any([
+      () => `${list()}.${method()};`, () => `${list()}.${method()};`, () => `${list()}.${method()};`, () => `${list()}[${any(['0', '1', '2', '5'])}] = ${v()};`,
+      () => `s += ${list()}[${any(['0', '1', '2', '3', 'k'])}] | 0;`, () => `[].${borrowed()}.call(${list()}${any(['', ', 1', ', 1, 2', ', 0, 1, 5'])});`,
+      () => `[].${borrowed()}.apply(${list()}${any(['', ', [1, 2]', ', b', ', [0, 1, 6]'])});`, () => `Reflect.apply([].${borrowed()}, ${list()}, [${some(n, 3)}]);`,
+      () => `${any(['a', 'b', 'c'])}.length = ${below(6)};`, () => `delete ${any(['a', 'b', 'o'])}[${below(4)}];`, () => `Object.assign(${any(['a', 'o'])}, [${some(v, 2)}]);`,
+      () => `Object.defineProperty(${any(['a', 'o'])}, ${any(['0', `'k'`, '3'])}, { value: ${v()}, writable: true, configurable: true });`, () => `Object.defineProperties(o, {});`,
+      () => `crypto?.getRandomValues?.(t);`, () => `a.push(${v()});`, () => `s += t.subarray(1)[0];`, () => `s += t.buffer.byteLength;`, () => `t = new ${any(kinds)}Array(${3 + below(4)});`,
+      () => `a = [${some(v, 5)}];`, () => `s += ${list()}.length;`, () => `s += t[t.length - 1];`, () => `b = a.slice();`,
+    ])(); // prettier-ignore
+  const kinds = ['Uint8', 'Int8', 'Uint8Clamped', 'Int16', 'Uint32', 'Float32', 'Float64'];
+  const lines = Array.from({ length: 60 }, () => `try { ${line()} } catch { s++; }`);
+  return `(function (u, crypto) { let s = 0; const k = Date.now() % 3, o = { k: 1, 0: 2 }; let a = [3, 1, 2, 10], b = ['b', 2, null], t = new Uint8Array(6);
+    const f = new ${any(kinds)}Array([5, 3, 9, 1]), c = [];
+    ${lines.join('\n    ')}
+  })([4, 5, 6], globalThis.crypto);`;
+}
 const NO_NAMES = new Set(['new', 'Set', 'flatMap', 'names', 'split']);
 const [SEED, COUNT] = [Number(process.env.C1_SEED ?? 1), Number(process.env.C1_COUNT ?? 24)];
 const RANDOM = Object.fromEntries(Array.from({ length: COUNT }, (_, n) => [`random ${SEED + n}`, programOf(SEED + n)]));
-for (const [name, source] of Object.entries({ ADDRESSES, ...RANDOM }))
+for (const [name, source] of Object.entries({ ADDRESSES, ALPHABET, ...RANDOM }))
   test(`the helpers say the same: ${name.toLowerCase()}`, { skip: noCore || noHook }, async () => {
     const [records] = await traceOf(source);
     const found = compared(records, WAYS['with the helpers of the lift']);
     assert.ok(found.isEqual, `${found.eye} in step ${found.step}\n${JSON.stringify(found.lines, null, 1)}`);
     assert.ok(found.core.events > 100 && !found.core.fault);
+  });
+for (let n = 0; n < COUNT; n++)
+  test(`the helpers say the same of machine ${SEED + n}`, { skip: noCore || noHook }, async () => {
+    const [records] = await traceOf(machineOf(SEED + n));
+    const found = compared(records, WAYS['with the helpers of the lift']);
+    assert.ok(found.isEqual, `${found.eye} in step ${found.step}\n${JSON.stringify(found.lines, null, 1)}`);
+    assert.ok(found.core.events > 100 && !found.core.fault);
+  });
+for (let n = 0; n < Math.min(COUNT, 60); n++)
+  test(`the helpers know the same changes of ${SEED + n}`, { skip: noCore || noHook }, async () => {
+    const [records] = await traceOf(changesOf(SEED + n));
+    for (const way of [
+      WAYS['with the helpers of the lift'],
+      FOR_PROGRAMS['as for a program, with the helpers of the lift'],
+    ]) {
+      const found = compared(records, way);
+      assert.ok(found.isEqual, `${found.eye} in step ${found.step}\n${JSON.stringify(found.lines, null, 1)}`);
+    }
   });
 for (let n = 0; n < Math.min(COUNT, 40); n++)
   test(`the helpers know the same views of ${SEED + n}`, { skip: noCore || noHook }, async () => {

@@ -5,14 +5,19 @@ use super::counted::counted_from;
 use super::ends::ListEnds;
 use super::flows::PossibleFlows;
 use super::from_input::{FromInput, Source};
+use super::kept::{About, KeptByInstruction, KeptFormulas, MadeOfProgram, Rewritten, Run, Tables};
+use super::list_changes::{Change, ListChanges};
 use super::moved::{changer_of, CopiedLists};
-use super::node::{Kind, N};
-use super::place::Place;
+use super::names::{place_name, Names, Pieces, PlaceName, Program, Unit};
+use super::node::{Kind, Op, N, NONE};
+use super::place::{Holder, Key, Place, BOXES};
 use super::state::{Frame, State};
 use super::unproven::UnprovenNumbers;
 use super::views::ViewsOfBytes;
 use super::words::What;
 use crate::value::Val;
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 const OUTSIDE: usize = 2; // Functions in one another until the VM would run
 
@@ -32,6 +37,25 @@ pub struct Helped {
     calls: Vec<N>,
     copied: CopiedLists,
     views: ViewsOfBytes,
+    rules: Rules,
+    changes: ListChanges,
+    lengths: HashMap<Holder, Val>, // Of a list, how long it was when somebody asked last
+}
+/// What decides which formulas an instruction keeps. Every fourth read of an entry begins one here.
+#[derive(Default)]
+struct Rules {
+    names: Names,
+    seen: Vec<Val>, // All objects and scopes that have a name, in the order in which they were met
+    pieces: Pieces,
+    rewritten: Rewritten,
+    kept: KeptFormulas,
+    now: Option<KeptByInstruction>,
+    made: Option<MadeOfProgram>,
+    programs: Vec<Program>,
+    as_written: HashMap<(Holder, Key), Val>, // Variables that hold a text of the code, and their scope
+    reads: u64,
+    puts: u64,
+    last: Option<N>,
 }
 impl Default for Helped {
     fn default() -> Self {
@@ -44,13 +68,16 @@ impl Default for Helped {
             calls: Vec::new(),
             copied: CopiedLists::default(),
             views: ViewsOfBytes::default(),
+            rules: Rules::default(),
+            changes: ListChanges::default(),
+            lengths: HashMap::new(),
         }
     }
 }
 fn is_program(s: &State, object: Val, _: N) -> bool {
     match object {
         Val::Text(n) => s.texts.length(n) % 5 == 1,
-        _ => s.id_of(object).and_then(|id| s.id_text(id).ok()).is_some_and(|id| id % 7 == 3),
+        _ => s.id_of(object).is_some_and(|id| id < BOXES && id % 7 == 3),
     }
 }
 // One number for a text
@@ -82,8 +109,11 @@ impl Helped {
             said.nodes.push(counted.node);
             said.numbers.push(counted.by);
         }
+        self.rules.load(s, node, object, key, &mut said);
+        self.changes.saw(s, s.v(object), s.v(key), s.v(node));
         let Some(id) = s.id_of(s.v(object)) else { return said };
         if s.is_length(s.v(key)) {
+            self.lengths.insert(id, s.v(node));
             said.numbers.push(f64::from(self.ends.is_fixed(s, id, s.v(node), &self.calls)));
         } else if let Some(length) = self.ends.cut_to(s, id, key) {
             said.nodes.push(length);
@@ -98,6 +128,10 @@ impl Helped {
         self.flows.iter_mut().for_each(|flow| flow.write(s, ASKS, [node, object, key]));
         let mut said = self.about(s, node);
         self.copied.write(s, [node, object, key]);
+        self.rules.write(s, [node, object, key], cell);
+        if cell.is_some() {
+            self.wrote(s, [node, object, key]);
+        }
         let list = s.v(object);
         let Some(id) = s.id_of(list).filter(|_| cell.is_some() && s.what(list) == Some(What::Array)) else {
             return said;
@@ -142,14 +176,17 @@ impl Helped {
     }
     /// The nodes that they still ask about
     pub fn nodes(&self) -> Vec<N> {
-        self.ends.nodes().chain(self.calls.iter().copied()).collect()
+        let kept = self.rules.now.iter().flat_map(KeptByInstruction::nodes);
+        self.ends.nodes().chain(self.calls.iter().copied()).chain(self.rules.last).chain(kept).collect()
     }
     pub fn put(&mut self, s: &mut State, register: u32, node: N) -> Said {
         let Some((frame, code)) = s.top().map(|f| (f.id, f.code)) else { return Said::default() };
         self.unproven.put(s, &is_program, frame, register, node);
         self.input.put(s, &is_program, frame, register, node);
         self.flows.iter_mut().for_each(|flow| flow.put(s, ASKS, code, register, node));
-        self.about(s, node)
+        let mut said = self.about(s, node);
+        self.rules.put(s, node, &mut said);
+        said
     }
     pub fn folded(&mut self, s: &mut State, node: N, a: N, b: N) -> Said {
         self.input.folded(s, &is_program, node, a, b);
@@ -176,8 +213,22 @@ impl Helped {
         if !call.is_pure {
             self.calls.push(node);
         }
-        let name = changer_of(s, call, |id| id % 3 == 1).unwrap_or_default();
-        Said { numbers: vec![of_units(name.encode_utf16())], ..Said::default() }
+        let name = changer_of(s, call, |id| id < BOXES && id % 3 == 1).unwrap_or_default();
+        let mut said = Said { numbers: vec![of_units(name.encode_utf16())], ..Said::default() };
+        if let Some(change) = self.changes.of(s, node) {
+            said.change(s, change);
+        }
+        said
+    }
+    fn wrote(&mut self, s: &mut State, [node, object, key]: [N; 3]) {
+        self.changes.saw(s, s.v(object), s.v(key), s.v(node));
+        let Some(id) = s.id_of(s.v(object)).filter(|_| s.is_length(s.v(key))) else { return };
+        let was = self.lengths.insert(id, s.v(node));
+        if let (Val::Number(now), Some(Val::Number(was))) = (s.v(node), was) {
+            if now < was {
+                self.changes.shortened(s, id, now, was);
+            }
+        }
     }
     pub fn surprise(&mut self, s: &mut State, object: N, key: N) {
         self.unproven.spoil(s, s.v(object), s.v(key));
@@ -195,10 +246,135 @@ impl Helped {
     pub fn swept(&mut self, s: &State) {
         self.unproven.swept(s);
         self.input.swept(s);
+        self.rules.swept(s);
     }
-    /// At the end: the places in the code that something from outside could reach
-    pub fn ends(&self) -> Said {
+    /// At the end: the places in the code that something from outside could reach, and all names
+    pub fn ends(&mut self, s: &mut State) -> Said {
         let sites = self.flows.iter().flat_map(|flow| flow.reached().into_iter().chain([(0, 0)]));
-        Said { numbers: sites.flat_map(|(code, at)| [f64::from(code), f64::from(at)]).collect(), ..Said::default() }
+        let mut numbers: Vec<f64> = sites.flat_map(|(code, at)| [f64::from(code), f64::from(at)]).collect();
+        let Rules { names, seen, rewritten, programs, .. } = &mut self.rules;
+        names.settle(s, |function| function % 2 == 1);
+        for v in seen.iter() {
+            let name = names.of(s, *v);
+            numbers.push(of_units(s.words.text(name).encode_utf16()));
+            numbers.push(s.id_of(*v).map_or(0, |id| names.runs_of(id).len()) as f64);
+        }
+        numbers.extend(programs.iter().map(|program| f64::from(rewritten.has(*program))));
+        Said { numbers, ..Said::default() }
+    }
+}
+impl Said {
+    // What a call wrote and what was there before, as far as anybody knows
+    fn change(&mut self, s: &State, Change { id, name, before, after }: Change) {
+        let count = after.as_ref().map_or(-1.0, |after| after.len() as f64);
+        let id = s.id_text(id).map_or(0.0, f64::from);
+        self.numbers.extend([id, of_units(name.encode_utf16()), before.len() as f64, count]);
+        for (key, v) in before.into_iter().chain(after.unwrap_or_default()) {
+            self.values.push(key);
+            self.values.extend(v);
+            self.numbers.push(f64::from(v.is_none()));
+        }
+    }
+}
+const EACH: u64 = 4; // Reads of an entry until the next instruction begins
+const RUN: u64 = 32; // Reads until the next run
+const SETTLED: u64 = 50; // Reads until the names are given once more
+impl Rules {
+    // Something is asked of a value that was read or put somewhere.
+    fn ask(&mut self, s: &mut State, n: N, cell: Place, said: &mut Said) {
+        let mut tables = Tables { names: &self.names, pieces: &mut self.pieces, rewritten: &self.rewritten };
+        if let Some(now) = &mut self.now {
+            said.numbers.push(f64::from(self.kept.keeps(s, &mut tables, now, n, cell)));
+        }
+        if let Some(made) = &mut self.made {
+            said.numbers.push(f64::from(made.has(s, &mut tables, n)));
+        }
+    }
+    fn see(&mut self, s: &State, v: Val) {
+        let Some(f) = s.top().filter(|_| s.id_of(v).is_some()) else { return };
+        let site = (s.function(f).number, f.last.map_or(0, |i| i.offset));
+        let within = Some(s.function(f).number).filter(|number| number % 3 == 1);
+        if self.names.is_new(s, v) {
+            self.seen.push(v);
+        }
+        self.names.see(s, v, site, (self.reads / RUN) as i64, self.reads % 3 != 0, within);
+    }
+    fn load(&mut self, s: &mut State, n: N, object: N, key: N, said: &mut Said) {
+        self.see(s, s.v(object));
+        let is_cell = s.nodes.get(n).op == Op::Cell;
+        let is_entry =
+            is_cell && matches!((s.v(n), s.v(key)), (Val::Number(_) | Val::Text(_), Val::Number(x)) if x >= 0.0);
+        if is_cell {
+            self.ask(s, n, s.nodes.get(n).cell, said);
+        }
+        if !is_entry {
+            return;
+        }
+        self.reads += 1;
+        let Unit { program, address } = self.pieces.unit_of(s, n);
+        said.nodes.push(address);
+        if let Program::Pieces(number) = program {
+            said.numbers.push(f64::from(number));
+        }
+        if self.reads % SETTLED == 0 {
+            self.names.settle(s, |function| function % 2 == 1);
+        }
+        if self.reads % EACH != 0 {
+            return;
+        }
+        let origin = counted_from(&s.nodes, address, false);
+        let pc = place_name(s, &self.names, origin.node);
+        let variables = self.as_written.iter();
+        let as_written: HashSet<PlaceName> =
+            variables.map(|((_, key), v)| PlaceName::Variable(self.names.of(s, *v), *key)).collect();
+        let run = Run { program, pc, by: origin.by, as_written: Rc::new(as_written) };
+        if let Val::Number(at) = s.v(address) {
+            self.rewritten.begins(program, at);
+        }
+        self.programs.push(program);
+        let now = self.reads;
+        let position = self.last.unwrap_or(NONE);
+        let read_ahead = Some(origin).filter(|_| self.reads % (3 * EACH) != 0);
+        self.made = Some(MadeOfProgram::new(run.clone(), read_ahead));
+        let about = About { run, value: n, read: n, key: address, origin: read_ahead, position, now };
+        self.now = Some(self.kept.of_instruction(s, &self.names, about));
+    }
+    fn write(&mut self, s: &mut State, [n, object, key]: [N; 3], cell: Place) {
+        self.see(s, s.v(object));
+        let (v, at) = (s.v(object), s.v(key));
+        if s.what(v) == Some(What::Scope) {
+            if let (Some(id), Some(key)) = (s.id_of(v), s.key(at)) {
+                if s.is_const(n) {
+                    self.as_written.insert((id, key), v);
+                } else {
+                    self.as_written.remove(&(id, key));
+                }
+            }
+        }
+        // What was put there before any instruction began is the program itself.
+        if let (true, Some(id), Val::Number(at)) = (cell.is_some(), s.id_of(v), at) {
+            if self.programs.contains(&Program::Object(id)) {
+                self.rewritten.put(Program::Object(id), at);
+            }
+        }
+    }
+    fn put(&mut self, s: &mut State, n: N, said: &mut Said) {
+        self.puts += 1;
+        self.ask(s, n, Place::NONE, said);
+        if self.puts % 3 == 0 {
+            self.kept.was_put(n, self.reads);
+        }
+        if self.puts % 5 == 0 {
+            self.last = Some(n);
+        }
+    }
+    fn swept(&mut self, s: &State) {
+        self.kept.swept(s);
+        if let Some(now) = &mut self.now {
+            now.swept(s);
+        }
+        if let Some(made) = &mut self.made {
+            made.swept(s);
+        }
     }
 }

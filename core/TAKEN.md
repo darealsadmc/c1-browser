@@ -202,4 +202,13 @@ shown. Not shown: a list that gets its number later, the object that a borrowed 
 list, two memories that turn out to be one, and a view that begins between two elements of the first one. That a length
 is what was read before, and that a constant is counted from nothing, cannot be shown: the walk itself sees to it.
 
+Then came `kept-formulas`, `list-changes`, and of `src/lift.js` itself `Names`, `placeName`, `unitOf` and `Rewritten`.
+Both sides begin an instruction at every fourth read of an entry and ask of each value whether it stays known. Random
+interpreters keep their position in every kind of place and read their program ahead, in steps of several places, in
+pieces, from its end and out of a text; others change lists with every function of the language. 95 faults were
+planted, 83 were shown. Not shown: that a variable is only followed when it holds a text of the code, an address that
+lies before the one that was read, two registers of the same name in two functions, and what a function that has the
+values of its variables from elsewhere does to the name of an object. The other six cannot change an answer, such as
+`>=` for two times that are never the same. A BigInt in a list that sort() moves is not known in Rust.
+
 C1 does not use any of this yet: it waits for the rest of the lift.
