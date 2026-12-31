@@ -102,6 +102,14 @@ VMs whose registers are closures. Of 29 planted faults 25 showed. Not reached: a
 program that is given such a scope, a key of a place that is such a scope, both of these as what is handed on, and an
 object that a formula stood for when the run began and that no key leads to.
 
+`core/src/flow/algorithms.rs`, `algorithm_list.rs` and `algorithm_runs.rs` take `src/algorithms.js`,
+`src/algorithm-list.js` and `src/algorithm-runs.js` whole, as of the commit that adds this line. What `numbersOf` reads
+from the steps of a recording comes into `Numbers::step`. `test/core-algorithms.test.js` compares both on random
+programs that calculate the known algorithms, each in many forms and some with one number changed, and
+`test/algorithm-forms.test.js` checks the JavaScript on the same programs against what they really calculate. `C1_SEED`,
+`C1_COUNT` and `C1_ONLY` choose others. `src/wasm-known.js` with its constants of 64 bits and its tables in memory is
+not taken.
+
 ## Not taken yet
 
 - What only the formulas of a program need, all that hangs on `isNew` of the eyes: spreads, `for in`, accessors,

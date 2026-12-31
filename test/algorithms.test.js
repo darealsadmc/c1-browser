@@ -279,3 +279,69 @@ for (const [name, more] of Object.entries(NOT_SHA1)) {
     assert.ok(!found.some((a) => a.name === 'SHA-1' && a.sure === 'strong'));
   });
 }
+
+// Registers that are used again and again, as a machine has them: each statement is [register, formula].
+const R = (n) => ['var', `r${n}`];
+const N = (n) => ['num', n];
+const inRegisters = (...functions) => {
+  const blocksOf = (list) => [{ pc: 0, end: {}, body: list.map(([to, f], pc) => ({ pc, to: R(to), f })) }];
+  return algorithmsIn(functions.map((list, n) => ({ name: `f${n}`, blocks: blocksOf(list) })));
+};
+const namesIn = (...functions) => inRegisters(...functions).map((a) => `${a.in} ${a.name}`);
+const adler = (by) => [
+  [1, N(by)],
+  [2, ['%', R(5), R(1)]],
+  [1, N(16)],
+  [3, ['<<', R(2), R(1)]],
+  [1, N(3)],
+];
+const mulberry = (more) => [
+  [1, N(more)],
+  [5, ['-', R(5), R(1)]],
+  ...[15, 7, 14].flatMap((n) => [
+    [1, N(n)],
+    [2, ['>>>', R(5), R(1)]],
+  ]),
+  [1, N(9)],
+];
+test('small and negative numbers in registers that hold others later are seen', () => {
+  assert.deepEqual(namesIn(adler(65521)), ['f0 Adler-32']);
+  assert.deepEqual(namesIn(adler(65522)), []);
+  assert.deepEqual(namesIn(mulberry(-0x6d2b79f5)), ['f0 mulberry32']);
+  assert.deepEqual(namesIn(mulberry(0x6d2b79f5)), []);
+});
+
+test('turns in registers are seen in another function than the first numbers of a hash', () => {
+  const turnedBy = (n) => [
+    [1, N(n)],
+    [2, ['<<', R(5), R(1)]],
+    [1, N(32 - n)],
+    [3, ['>>>', R(5), R(1)]],
+    [5, ['|', R(2), R(3)]],
+  ];
+  const first = SHA1.map((n, k) => [k, N(n)]);
+  const missing = (...turns) => inRegisters(first, turns.flatMap(turnedBy))[0].missing;
+  assert.deepEqual(missing(1, 5, 30), []);
+  assert.deepEqual(missing(1, 6, 30), ['turn by 5']);
+});
+
+test('a distance counts by its last five bits', () => {
+  const back = (n, by) => ['|', ['<<', x, N(n)], ['>>>', x, N(by)]];
+  const found = (...formulas) => {
+    const body = [...SHA1.map((n) => N(n | 0)), ...formulas].map((f, pc) => ({ pc, to: R(pc), f }));
+    const [a] = algorithmsIn([{ name: 'f', blocks: [{ pc: 0, end: {}, body }] }]);
+    return [a.name, a.missing, a.changed];
+  };
+  assert.deepEqual(found(back(1, -1), back(5, -5), back(30, 34)), ['SHA-1', [], []]);
+  const changed = [{ expected: 'turn by 5', is: 'turn by 6' }];
+  assert.deepEqual(found(back(1, -1), back(6, -6), back(30, -30)), ['SHA-1', ['turn by 5'], changed]);
+  // No turn at all
+  assert.deepEqual(found(back(1, -1), back(5, -6), back(30, -30)), ['SHA-1', ['turn by 5'], []]);
+});
+
+test('the number of one algorithm is no changed number of another', () => {
+  const found = (more) => look([[['*', 0x85ebca77], ['*', 0xc2b2ae3d], ['*', 0x27d4eb2f], 0x165667b1, ['+', more]]]);
+  const changed = (more) => found(more).find((a) => a.name === 'xxHash32').changed;
+  assert.deepEqual(changed(0x9e3779b9), []); // That of TEA is one bit away
+  assert.deepEqual(changed(0x9e3779b3), [{ expected: '0x9e3779b1', is: '0x9e3779b3' }]);
+});
