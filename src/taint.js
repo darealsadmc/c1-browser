@@ -2171,7 +2171,8 @@ export class Taint {
       }
       case 'padStart':
       case 'padEnd': {
-        const missing = of && node.v.length - of.text.length;
+        if (!of) return null;
+        const missing = node.v.length - of.text.length;
         const filler = given[1]?.v === undefined ? plain(' ') : text(given[1]);
         if (!(missing >= 0) || !filler) return null;
         // How many there are follows from the length of the text.
