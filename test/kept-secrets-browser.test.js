@@ -46,11 +46,7 @@ test('what a page only wrote is hidden in a capture', { skip, timeout: 60000 }, 
 // The page makes a request and puts its answer into a cache. Only objects are given, so the engine has to say which.
 for (const [name, put, todo] of [
   ['by its address', `cache.put('/me', answer)`],
-  [
-    'with a request',
-    `cache.put(new Request('/me'), answer)`,
-    'needs engine/pending/issue-13-address-of-a-response.patch',
-  ],
+  ['with a request', `cache.put(new Request('/me'), answer)`, 'comes with build 53'],
 ])
   test(`an answer that goes into a cache ${name} is hidden`, { skip, todo, timeout: 60000 }, async (t) => {
     const code = `(async () => {

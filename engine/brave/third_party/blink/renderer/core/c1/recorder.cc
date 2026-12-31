@@ -58,11 +58,15 @@
 #include "third_party/blink/public/common/thread_safe_browser_interface_broker_proxy.h"
 #include "third_party/blink/public/platform/platform.h"
 #include "third_party/blink/renderer/bindings/core/v8/v8_binding_for_core.h"
+#include "third_party/blink/renderer/bindings/core/v8/v8_request.h"
+#include "third_party/blink/renderer/bindings/core/v8/v8_response.h"
 #include "third_party/blink/renderer/core/execution_context/execution_context.h"
 #include "third_party/blink/renderer/core/workers/worker_global_scope.h"
 #include "third_party/blink/renderer/core/dom/document.h"
 #include "third_party/blink/renderer/core/dom/events/event_target.h"
 #include "third_party/blink/renderer/core/dom/node.h"
+#include "third_party/blink/renderer/core/fetch/request.h"
+#include "third_party/blink/renderer/core/fetch/response.h"
 #include "third_party/blink/renderer/core/frame/local_dom_window.h"
 #include "third_party/blink/renderer/core/frame/frame.h"
 #include "third_party/blink/renderer/core/frame/local_frame.h"
@@ -265,6 +269,13 @@ std::pair<std::string, std::string> NamesOf(const v8::c1::ApiCall& call) {
   return {std::move(owner), std::move(name)};
 }
 
+// Of a request or an answer. It tells which answer of the network a page puts into a cache.
+String AddressOf(v8::Isolate* isolate, v8::Local<v8::Value> v) {
+  if (const Response* response = V8Response::ToWrappable(isolate, v)) return response->url();
+  if (const Request* request = V8Request::ToWrappable(isolate, v)) return request->url();
+  return String();
+}
+
 // A JavaScript value copied out without running any script: no getters, no conversions, no toString.
 struct Plain {
   static constexpr uint32_t kMaxText = 256 * 1024;
@@ -318,6 +329,8 @@ struct Plain {
         out.value = std::vector<uint8_t>(bytes.begin(), bytes.end());
       }
       if (whole > n) out.kind += ", first part of " + base::NumberToString(whole) + " bytes";
+    } else if (const String address = AddressOf(isolate, v); address.length()) {  // One that the page made with `new Response` has none.
+      out.value = Of(address).value;
     }
     return out;
   }

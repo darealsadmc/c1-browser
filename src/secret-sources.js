@@ -150,8 +150,8 @@ class Stores {
 }
 
 const plainAddress = (url) => url.replace(/#.*$/, '');
-// put(request, response), add(request) and addAll([request, ...]). An object says its address only with the change in
-// engine/pending.
+// put(request, response), add(request) and addAll([request, ...]). An object says its address
+// since build 53.
 function* addressesIn(given, page) {
   for (const { value, kind } of given) {
     if (typeof value !== 'string' || !value) continue;
