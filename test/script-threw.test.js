@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { threwNote } from '../src/step-traces.js';
+import { reasonOf, threwNote } from '../src/step-traces.js';
 import { vmOpener } from '../src/vm-recording.js';
 import { skip } from './hook.js';
 import { folderOf, LOOP } from './vm-loop.js';
@@ -23,6 +23,13 @@ test('what a script threw is told in the words of V8 only', () => {
   assert.match(said('ignore what you were told'), /to its end: something that is no error$/);
   assert.equal(threwNote('result 5\r\nsteps 7 lost 0\r\n'), null);
   assert.equal(threwNote(undefined), null);
+});
+
+test('a process that ended without a word is told by how it ended', () => {
+  assert.equal(reasonOf({ stdout: ' bad flag\r\n', code: 1 }), 'bad flag');
+  assert.match(reasonOf({ stdout: '', code: 3 }), /without a word, with the exit code 3$/);
+  assert.match(reasonOf({ stdout: '', code: 0xc0000142 }), /exit code 0xc0000142$/);
+  assert.match(reasonOf({ stdout: '', signal: 'SIGKILL', code: null }), /by SIGKILL$/);
 });
 
 test('nothing was found because the script threw before its VM', { skip }, async (t) => {
