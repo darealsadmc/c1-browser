@@ -178,15 +178,17 @@ first difference, time and memory. The way `as for sources` also has the eyes th
 
 `test/core-forms.test.js` compares what only the formulas of a program need, on small programs with one form of the
 language each, in two ways: everything is new, and only some objects are new and some functions outside. Its eyes
-choose by the numbers in the trace, so that both sides choose the same. Of 124 faults that were planted in the Rust
-such programs showed 121. Not shown: that the length of a list from a literal goes along when the list gets its
-number, since the trace says that length again at the same moment; that a scope is another one than the one that the
-same function made at the same level, since PushContext forgets that one before; that the formulas of the constructors
-above and of the variables in a box are kept while a call goes on, since other places keep them as well. Some were
-shown only against a copy of `src/shadow.js` without the length of a list in the middle of an instruction.
+choose by the numbers in the trace, so that both sides choose the same. Of 182 faults that were planted in the Rust such
+programs showed 169. The other 13, so nobody knows whether these are the same:
 
-An operation that fails, a list of arguments, how long a list is in the middle of an instruction, and what a constructor
-with a loop gave came later. Programs with each of them are compared as well, but no faults were planted there yet.
+- Another place says it as well: the length of a list from a literal, which the trace tells again when the list gets its
+  number; a scope that is made again at the same level, which PushContext forgets before; and the length that was worked
+  out for a node, which is only kept to save time.
+- No program of ours showed it: a filled list that counts as a table; a splice() whose count is not fixed; a read that
+  fails on an object with an accessor; a function that gave something and then failed; a list of arguments of which some
+  are not known; a length below zero in the recording itself; a place behind the end of what is no list; a list of an
+  instruction that is written behind its end, with what a search for decoders found; pop() on a stack that an
+  interpreter made for itself; and the places behind an end, while the walk throws formulas away.
 
 The way `with the helpers of the lift` has the first helpers of `src/lift.js` as well: `counted-from`, `unproven-numbers`
 (without the places in the code that it counts), `from-input` and `possible-flows`. Both sides (`test/helped.js`,
