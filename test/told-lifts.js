@@ -46,7 +46,14 @@ export function liftOf(lifted, more = {}, { hasSums = false } = {}) {
   const { runs, steps, dispatch, isHandler, listed, literalOf, began, globals, variables, nameOf } = lifted;
   const [code, cuts, arrays, plain, handlers] = [new Set(), new Map(), new Set(), new Set(), new Set()];
   const copied = new Set();
+  const [kinds, collections] = [new Map(), new Set()];
+  const kindOf = (v) => {
+    if (!(v instanceof Ref) || v.what === 'text') return;
+    if (!kinds.has(v.id)) kinds.set(v.id, [v.id, v.what, `${v.about}`]);
+    if (v.collection) collections.add(v.id);
+  };
   const value = (v) => {
+    kindOf(v);
     if (v instanceof Ref) {
       if (v.what === 'text') cuts.set(v.id, { id: v.id, length: v.length, text: v.about });
       else if (isCode(v)) code.add(v.id);
@@ -55,6 +62,10 @@ export function liftOf(lifted, more = {}, { hasSums = false } = {}) {
       if (v.what === COPY) copied.add(v.id);
       if (isHandler?.(v)) handlers.add(v.id);
     }
+    return valueOf(v);
+  };
+  const valueSeen = (v) => {
+    kindOf(v);
     return valueOf(v);
   };
   // What a function that was called is, and where its code is
@@ -83,7 +94,7 @@ export function liftOf(lifted, more = {}, { hasSums = false } = {}) {
       if (typeof answer !== 'boolean') throw new Untold('an answer');
       return [formula(f), answer];
     }),
-    effects: s.effects.map(({ place, target, f, v, low, since, isHandler: puts, isSeen }) => {
+    effects: s.effects.map(({ place, target, f, v, low, since, isHandler: puts, isUnnamed, isSeen }) => {
       return {
         place,
         ...(target && { target: target.map(formula) }),
@@ -92,14 +103,18 @@ export function liftOf(lifted, more = {}, { hasSums = false } = {}) {
         ...(low && { low: Number(low) }),
         ...(since && { since }),
         ...(puts && { handler: 1 }),
+        ...(isUnnamed && { unnamed: 1 }),
         ...(isSeen && { seen: isSeen }),
       };
     }),
-    calls: s.calls.map(({ f, v, key, moves, isTried }) => {
+    calls: s.calls.map(({ f, v, callee, given = [], key, moves, isTried }) => {
+      kindOf(callee);
       const more = {
         ...(key !== undefined && { key: value(key) }),
         ...(moves && { moves }),
         ...(isTried && { tried: 1 }),
+        ...(callee !== undefined && { callee: valueOf(callee) }),
+        ...(given.length && { given }),
       };
       return [formula(f), value(v), ...(Object.keys(more).length ? [more] : [])];
     }),
@@ -127,6 +142,7 @@ export function liftOf(lifted, more = {}, { hasSums = false } = {}) {
       unsaid: [...(unsaid ?? [])],
       ...{ said: known(r.asWritten), named: known(r.asNamed), ahead: known(r.asRead) },
       entry: r.entry,
+      ...{ gave: valueSeen(r.gave), got: valueSeen(r.got), ...('end' in r && { end: valueSeen(r.end) }) },
       ...(r.parent && { caller: callerOf(r.parent) }),
       ...(r.values && { values: r.values.map(value) }),
       ...(r.newest !== undefined && { newest: r.newest }),
@@ -149,6 +165,7 @@ export function liftOf(lifted, more = {}, { hasSums = false } = {}) {
     globals: [...(globals ?? [])],
     originals: [...(variables ?? [])],
     ...{ own: from(OWN), workedOut: from(WORKED_OUT), cuts: [...cuts.values()] },
+    ...{ kinds: [...kinds.values()], collections: [...collections], unseen: [...(lifted.unseen ?? [])].map(valueOf) },
   };
   return str({ ...all, ...more, ...about });
 }

@@ -1138,6 +1138,7 @@ impl Eyes for Lift<'_> {
             self.moves_handlers(s, node);
             self.rewrites_by_call(s, node);
         }
+        self.unproven.collects(s, node);
         if self.is_first {
             self.unproven.call(s, node, &entries_of);
             if self.runs.is_empty() {

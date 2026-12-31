@@ -72,6 +72,8 @@ pub struct Write {
     pub since: usize,
     /// It puts a handler into its place.
     pub is_handler: bool,
+    /// Only the browser knows the name under which it wrote there.
+    pub is_unnamed: bool,
     pub is_seen: Seen,
 }
 /// Whether a call saw what was written, before it was written over
@@ -101,10 +103,13 @@ pub struct Alias {
     pub is_read: bool,
 }
 /// Something that is a step at its place among the calls of a stretch
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct Call {
     pub f: F,
     pub v: Val,
+    /// The function that was called, and the numbers of the objects that it was given
+    pub callee: Option<Val>,
+    pub given: Vec<u64>,
     /// Which entry it was, if it is a read behind a call that wrote into the list
     pub key: Option<Val>,
     pub marks: Marks,
@@ -249,6 +254,8 @@ pub struct Beside {
     pub rewritten_by: Vec<Id>,
     /// Calls of functions that are no part of the VM, by their place in the trace
     pub strangers: Vec<u64>,
+    /// Values that stood in a place which held another one, and nobody was seen writing them
+    pub unseen: Vec<Val>,
     /// Texts that became code
     pub evaluated: HashSet<Id>,
     pub made: Vec<Made>,
@@ -269,6 +276,13 @@ pub struct Picker {
     pub code: u32,
     /// How often it picked something
     pub count: u64,
+}
+/// What an object is, as the trace said it when it was seen first
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Kind {
+    pub what: Id,
+    /// The length of a list, the kind of the numbers of a typed one, the name of a function
+    pub about: Id,
 }
 /// The objects that have a name in formulas
 #[derive(Clone, Debug, Default)]
@@ -304,6 +318,10 @@ pub struct Lifted {
     /// Objects that lay in a list under a number
     pub listed: HashSet<u32>,
     pub cuts: Vec<CutText>,
+    /// Of all objects that values of it name, and of the functions that were called
+    pub kinds: HashMap<u32, Kind>,
+    /// Those that a program made as a `Map`, `Set`, `WeakMap` or `WeakSet`
+    pub collections: HashSet<u32>,
     /// Number of a program -> the place in the script that makes it anew for each call
     pub sites: HashMap<u32, Id>,
     /// Number of a function -> what it is and where its code is

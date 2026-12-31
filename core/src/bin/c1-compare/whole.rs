@@ -103,6 +103,9 @@ fn stretch(all: &mut Formulas, s: &Stretch) -> String {
         if w.is_handler {
             one += ",\"handler\":1";
         }
+        if w.is_unnamed {
+            one += ",\"unnamed\":1";
+        }
         one += match w.is_seen {
             Seen::No => "}",
             Seen::Yes => ",\"seen\":true}",
@@ -121,6 +124,12 @@ fn stretch(all: &mut Formulas, s: &Stretch) -> String {
         }
         if call.marks.is_tried {
             more.push("\"tried\":1".into());
+        }
+        if let Some(callee) = call.callee {
+            more.push(format!("\"callee\":{}", value(all, callee)));
+        }
+        if !call.given.is_empty() {
+            more.push(format!("\"given\":{}", list(call.given.iter().map(|id| id.to_string()))));
         }
         let more = if more.is_empty() { String::new() } else { format!(",{{{}}}", more.join(",")) };
         calls.push(format!("[{},{}{more}]", told(all, call.f), value(all, call.v)));
@@ -196,6 +205,10 @@ fn run(all: &mut Formulas, one: &Run) -> String {
     out += &format!(",\"unsaid\":{}", words(all, one.unsaid.iter().copied().collect()));
     out += &format!(",\"said\":{},\"named\":{}", places(all, &one.said), places(all, &one.named));
     out += &format!(",\"ahead\":{},\"entry\":{}", words(all, one.ahead.clone()), number(one.entry));
+    out += &format!(",\"gave\":{},\"got\":{}", value(all, one.gave), value(all, one.got));
+    if let Some(end) = one.end {
+        out += &format!(",\"end\":{}", value(all, end));
+    }
     if let Some(caller) = &one.caller {
         let step = caller.step.map_or("-1".into(), |step| step.to_string());
         let (run, stretch, call) = (caller.run, caller.stretch, caller.call);
@@ -240,11 +253,7 @@ fn beside(all: &mut Formulas, one: &Lifted) -> String {
         format!("[{},{},{text},{at},{code},{script},{offset},{during}]", value(all, one.opcode), word(all, one.code))
     });
     out += &format!(",\"made\":{}", list(made));
-    let ends = one.runs.iter().map(|run| {
-        let end = run.end.map_or("null".into(), |v| format!("[{}]", value(all, v)));
-        format!("[{},{},{end}]", value(all, run.gave), value(all, run.got))
-    });
-    out + &format!(",\"ends\":{}}}", list(ends))
+    out + "}"
 }
 fn written(all: &mut Formulas, one: &Lifted) -> String {
     let numbers = |set: &HashSet<u32>| list(set.iter().map(|n| n.to_string()));
@@ -254,8 +263,11 @@ fn written(all: &mut Formulas, one: &Lifted) -> String {
     let mut out = format!("{{\"pausing\":{}", one.is_pausing);
     out += &format!(",\"runs\":{}", list(one.runs.iter().map(|one| run(all, one))));
     out += &format!(",\"steps\":{}", list(one.steps.iter().map(|one| step(all, one))));
-    let sets = [&one.code, &one.arrays, &one.plain, &one.copied, &one.handlers, &one.listed];
-    for (name, set) in ["code", "arrays", "plain", "copied", "handlers", "listed"].iter().zip(sets) {
+    let kinds = one.kinds.iter().map(|(id, of)| format!("[{id},{},{}]", word(all, of.what), word(all, of.about)));
+    out += &format!(",\"kinds\":{}", list(kinds));
+    out += &format!(",\"unseen\":{}", list(one.beside.unseen.iter().map(|v| value(all, *v))));
+    let sets = [&one.code, &one.arrays, &one.plain, &one.copied, &one.handlers, &one.listed, &one.collections];
+    for (name, set) in ["code", "arrays", "plain", "copied", "handlers", "listed", "collections"].iter().zip(sets) {
         out += &format!(",\"{name}\":{}", numbers(set));
     }
     let maps = [&one.sites, &one.names, &one.spoken, &one.globals];

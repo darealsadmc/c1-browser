@@ -340,6 +340,8 @@ impl<'r> Lift<'r> {
             handlers: HashSet::new(),
             listed: self.listed.iter().copied().collect(),
             cuts: Vec::new(),
+            kinds: HashMap::new(),
+            collections: HashSet::new(),
             sites,
             names: HashMap::new(),
             spoken: HashMap::new(),
@@ -392,6 +394,22 @@ impl<'r> Lift<'r> {
                 lifted.handlers.insert(id);
             }
         }
+        let called = lifted.steps.iter().flat_map(|step| &step.stretches).flat_map(|x| &x.calls);
+        let ids = |v: Val| if let Val::Object(id) = v { Some(id) } else { None };
+        met.extend(called.filter_map(|call| call.callee).filter_map(ids));
+        met.extend(
+            lifted.runs.iter().flat_map(|run| [Some(run.gave), Some(run.got), run.end]).flatten().filter_map(ids),
+        );
+        for n in 0..s.objects.len() {
+            let Some(id) = told_id(s, Val::Object(n as u32)).filter(|id| met.contains(id)) else { continue };
+            let object = &s.objects[n];
+            let [what, about] = [object.what_word, object.about].map(|word| self.all.word(s.words.text(word)));
+            lifted.kinds.entry(id).or_insert(lifted::Kind { what, about });
+            if s.id_of(Val::Object(n as u32)).is_some_and(|holder| self.unproven.is_collection(holder)) {
+                lifted.collections.insert(id);
+            }
+        }
+        lifted.beside.unseen = s.unseen.all.clone().into_iter().map(|v| self.value(s, v)).collect();
         let callees: Vec<u32> = lifted
             .runs
             .iter()

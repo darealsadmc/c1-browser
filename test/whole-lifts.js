@@ -12,7 +12,7 @@ import { liftOf, valueOf } from './told-lifts.js';
 
 // What has no order
 const SETS =
-  'code arrays plain copied handlers listed sites names spoken globals originals own workedOut constants unsaid said named ahead known reads began aside evaluated lacks'.split(
+  'code arrays plain copied handlers listed sites names spoken globals originals own workedOut constants unsaid said named ahead known reads began aside evaluated lacks kinds collections unseen'.split(
     ' ',
   );
 /** With everything in an order that does not depend on who found it first */
@@ -52,7 +52,6 @@ const besideOf = (lifted) => ({
     ...[valueOf(opcode), code, text, at, by.code, by.script, by.offset],
     ...[during.step, `${during.opcode}`, during.pc],
   ]),
-  ends: lifted.runs.map((run) => [valueOf(run.gave), valueOf(run.got), 'end' in run ? [valueOf(run.end)] : null]),
 });
 const hasSumsIn = (records) => stepsOf(records).length > LONG;
 /** The lift of the JavaScript, or null */

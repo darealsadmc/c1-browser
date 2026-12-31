@@ -110,15 +110,16 @@ impl Lift<'_> {
                 Some(if low != 0.0 || !is_length { low } else { s.nodes.size(node).low }).filter(|low| *low != 0.0)
             });
             let (place, v) = (self.place_of(s, at), self.value(s, v));
-            effects.push(lifted::Write { place, target: to, f, v, low, since, is_handler, is_seen });
+            let is_unnamed = matches!(at, At::Unnamed(..));
+            effects.push(lifted::Write { place, target: to, f, v, low, since, is_handler, is_unnamed, is_seen });
         }
         if let (Some((_, Some((at, target)))), Some(counter)) = (moved, self.counter) {
             let v = counter / self.by();
             let f = self.position(v);
             let (place, v, since) = (self.place_of(s, at), Val::Number(v), self.stretch().calls.len());
             let target = Some((target[0], target[1]));
-            let (low, is_handler, is_seen) = (None, false, Seen::No);
-            effects.insert(0, lifted::Write { place, target, f, v, low, since, is_handler, is_seen });
+            let (low, is_handler, is_unnamed, is_seen) = (None, false, false, Seen::No);
+            effects.insert(0, lifted::Write { place, target, f, v, low, since, is_handler, is_unnamed, is_seen });
         }
         let aliases = self.aliases(s, next);
         let calls = self.calls(s, next);
@@ -262,7 +263,16 @@ impl Lift<'_> {
                 }
             };
             let v = self.value(s, node.v);
-            out.push(lifted::Call { f, v, key, marks: Marks { moves, is_tried } });
+            let callee = s.nodes.call(n).filter(|call| !is_cell && call.callee != NONE).map(|call| s.v(call.callee));
+            let callee = callee.filter(|callee| !matches!(callee, Val::Undefined)).map(|callee| self.value(s, callee));
+            let given = s.nodes.args(n).to_vec().into_iter().filter(|arg| *arg != NONE);
+            let given = given.filter_map(|arg| match self.value(s, s.v(arg)) {
+                Val::Object(id) => Some(u64::from(id)),
+                Val::Cut(n) => Some(s.cuts[n as usize].id),
+                _ => None,
+            });
+            let given = given.collect();
+            out.push(lifted::Call { f, v, callee, given, key, marks: Marks { moves, is_tried } });
         }
         out
     }
