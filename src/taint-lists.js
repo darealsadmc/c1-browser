@@ -222,8 +222,12 @@ export class Lists {
 /** A value, and what chose that it stands where it was found. */
 export const picked = (node, by) => ({ op: 'picked', args: [node, by], v: node.v });
 
+/** A number as V8 takes it for a place: cut towards zero, and what is no number is 0. Anything else stays. */
+export const cutPlace = (n) => (typeof n === 'number' ? Math.trunc(n) || 0 : n);
+
 /** A place as slice and splice count it, from the end when it is negative. Null when it cannot be told. */
 export function placeIn(length, n) {
-  if (!Number.isInteger(n) || length === undefined) return null;
-  return n < 0 ? Math.max(length + n, 0) : Math.min(n, length);
+  if (typeof n !== 'number' || length === undefined) return null;
+  const at = cutPlace(n);
+  return at < 0 ? Math.max(length + at, 0) : Math.min(at, length);
 }
