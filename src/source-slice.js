@@ -122,7 +122,7 @@ class History {
   #handed({ to, pieces }, node, is, isMade) {
     if (node.op === 'bytes') return; // They are in this.bytes, with the buffer they stood in
     const text = pieces.map((p) => p.text).join('');
-    if (is(text)) this.found.push({ to, text, node, time: this.tick(), isMade });
+    if (is(text)) this.found.push({ to, text, pieces, node, time: this.tick(), isMade });
   }
   tick() {
     const { steps } = this.taint.shadow;
@@ -820,9 +820,9 @@ function choose(history, is, sent, which) {
   return constant ? cutAt(constant) : nearly;
 }
 
-// The lines behind the text or the bytes that `is` accepts: { lines, inputs, result, to, text or bytes }, or null
-// when
-// no script handed out such a thing. `sent` are the bytes that are looked for, if they are known.
+// The lines behind the text or the bytes that `is` accepts: { lines, inputs, result, to, text or bytes, pieces }, or
+// null when no script handed out such a thing. `sent` are the bytes that are looked for, if they are known. `pieces`
+// are those of src/taint.js, for the whole text.
 export function sliceOf(records, is, { thread, sent, limits, which } = {}) {
   const size = records.reduce((n, r) => n + (r.kind === 'Steps' ? r.fields.value.length : 0), 0);
   for (const t of thread ? [thread] : threadsOf(records)) {
@@ -839,7 +839,7 @@ export function sliceOf(records, is, { thread, sent, limits, which } = {}) {
 function partOf(history, is, sent, which) {
   const best = choose(history, is, sent, which);
   if (!best) return null;
-  const { slice, to, text, bytes, isUnsure } = best;
+  const { slice, to, text, pieces, bytes, isUnsure } = best;
   const { lines, inputs, result, limits, decisions } = slice;
   // What src/taint.js found and no input stands for: a sign that something is missing here.
   const names = new Set(inputs.flatMap((i) => [i.name, ...i.from]));
@@ -854,6 +854,7 @@ function partOf(history, is, sent, which) {
     decisions,
     to,
     text,
+    pieces,
     bytes,
     odd,
     steps,

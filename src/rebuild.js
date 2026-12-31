@@ -29,6 +29,29 @@ export function compareBytes(sent, got) {
   return { same, stretches };
 }
 
+/** The parts of a text with no reading in them, as { from, to }: the script has them as they are. */
+function fixedParts({ text, pieces = [] }) {
+  if (pieces.map((p) => p.text).join('') !== text) return [];
+  const parts = [];
+  let at = 0;
+  for (const { text: piece, from: readings } of pieces) {
+    if (!readings.size && parts.at(-1)?.to === at) parts.at(-1).to += piece.length;
+    else if (!readings.size) parts.push({ from: at, to: at + piece.length });
+    at += piece.length;
+  }
+  return parts;
+}
+
+/** How many bytes of them lie in no field. */
+function fixedBetween({ text, fixed }, places) {
+  const inside = new Uint8Array(text?.length ?? 0);
+  for (const { from, to } of fixed) inside.fill(1, from, to);
+  for (const { from, to } of places) inside.fill(0, from, to);
+  let all = '';
+  inside.forEach((is, n) => (all += is ? text[n] : ''));
+  return Buffer.byteLength(all);
+}
+
 // calculated: from readings by calculations that ran here. constant: from the script alone. copied: a value is in it
 // that only the trace has. unclear: such a value is in the text, and whether it is in this field is not known.
 // `state`: what is known of the whole text, for a field that cannot be cut out of it.
@@ -38,6 +61,7 @@ function fieldOf(records, is, whole, state, { name, from, to }, options) {
   try {
     part = cutOut(records, is, { ...options, field: name });
   } catch (e) {
+    if (state === 'calculated' && whole.fixed.some((p) => p.from <= from && to <= p.to)) state = 'constant';
     return { ...field, state, ...(state === 'unclear' && { why: e.message }) };
   }
   const inputs = inputsOf(part);
@@ -60,6 +84,7 @@ export function rebuild(records, is, options = {}) {
   const inputs = inputsOf(part);
   const copied = inputs.filter((i) => !i.name);
   const state = copied.length ? 'unclear' : inputs.length ? 'calculated' : 'constant';
+  part.fixed = fixedParts(part);
   const places = part.text === undefined ? [] : placesOfFields(part.text).filter((f) => f.name);
   const fields = places.map((place) => fieldOf(records, is, part, state, place, options));
   const run = writtenOut(part); // Changes the lines, so it comes last
@@ -67,10 +92,15 @@ export function rebuild(records, is, options = {}) {
   const isSame = 'got' in run && !stretches.length;
   const states = { calculated: 0, constant: 0, copied: 0, unclear: 0 };
   for (const f of fields) states[f.state] += f.bytes;
-  const rest = sent.length - fields.reduce((n, f) => n + f.bytes, 0);
+  let rest = sent.length - fields.reduce((n, f) => n + f.bytes, 0);
   // Without fields, or between them, only the whole is known.
   if (part.result.s?.op === 'input' && !part.result.s.name) states.copied += rest;
-  else states[state] += rest;
+  else {
+    const fixed = state === 'calculated' ? fixedBetween(part, places) : 0;
+    states.constant += fixed;
+    rest -= fixed;
+    states[state] += rest;
+  }
   return {
     size: sent.length,
     same,
