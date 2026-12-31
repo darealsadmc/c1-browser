@@ -654,7 +654,7 @@ function wrongLine({ lines, withConstant }, { made, constants }) {
   };
   for (const [line, times] of lines) {
     if (known.has(line)) look(times, true);
-    const most = Math.max(...times.map((list) => list.length));
+    const most = times.reduce((n, list) => Math.max(n, list.length), 0);
     for (let n = 0; n < most; n++) {
       look(times.filter((list) => n < list.length).map((list) => [list[n]]), false); // prettier-ignore
     }

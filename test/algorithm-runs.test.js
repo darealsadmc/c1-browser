@@ -133,6 +133,13 @@ test('the halves of a product belong to its calculation', () => {
   }
 });
 
+test('an instruction can run as often as it wants', () => {
+  const [source, [args]] = SAMPLES['FNV-1a, 32 bit'];
+  const { run } = recorded(parse(source), source, args);
+  run.lines.set('busy', Array(300000).fill([7]));
+  assert.match(compareRun('FNV-1a, 32 bit', run).compared, /letters in a row$/);
+});
+
 // Through V8 and the decompiler.
 const CHANGES = {
   MD4: [md4, other, ['[3, 7, 11, 19, 3, 5,', '[3, 7, 11, 19, 3, 7,']],
