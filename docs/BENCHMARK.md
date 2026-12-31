@@ -325,6 +325,20 @@ What the first map shows, for the interpreter only:
   instruction, a call that gets such a function (`map`, `filter`, `find`), and a list from outside that a function of the language reads whole.
 - **Not tried** is most of the functions, `Intl` and `Temporal` with it. Nothing is said about them.
 
+## Random instructions
+
+The map above tries one part of the language at a time. `npm run benchmark:mixed` puts up to five statements at random into one instruction of
+a small VM and compares the decompiled program with the script, for the recorded input and five others. Each number it prints makes the same
+instruction again: `node bench/mixed/index.js =4021`. A wrong one is made smaller as long as it stays wrong, and the command ends with 1.
+
+| 2026-12-31 | Tried | Right | Right but doubted | Not known | Wrong |
+|---|---|---|---|---|---|
+| with #480 and #482 repaired | 106 | 57 | 29 | 20 | 0 |
+| with #485 repaired too | 111 | 88 | 2 | 21 | 0 |
+
+Before #480 and #482 were repaired, one to three programs in each run were wrong. The runs take other instructions each time and as many as fit
+in the seconds given, so two rows are not about the same ones. Five inputs do not prove a program: "right" means none of them showed a fault.
+
 ## The next version of an ordinary script
 
 `node bench/benchmark/libraries.js OLD.js NEW.js [--others]` asks how many names `compare_code` brings over. Two published versions of a library
