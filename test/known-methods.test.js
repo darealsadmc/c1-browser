@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { chooseVm, readingOf } from '../src/candidates.js';
 import { decompile } from '../src/decompile.js';
+import { withoutKnownMethods } from '../src/known-methods.js';
 import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
 import { skip } from './hook.js';
@@ -75,4 +76,14 @@ test('a method that the language does not have goes the other way', { skip }, as
   const vm = await read(make);
   assert.doesNotMatch(vm.code, /imull\(/, vm.code);
   isRight(make, vm);
+});
+
+test('a question for a property that throws when it is read stays', () => {
+  for (const name of ['caller', 'arguments']) {
+    const end = { test: ['cell', ['global', 'Array'], ['num', name]], yes: { go: '1' }, no: { go: '2' } };
+    const blocks = [{ id: '0', pc: 0, body: [], end }];
+    const known = { places: { changes: () => false }, isText: () => false, leave: () => assert.fail(name) };
+    assert.equal(withoutKnownMethods(blocks, known), false);
+    assert.deepEqual(blocks[0].end, end);
+  }
 });
