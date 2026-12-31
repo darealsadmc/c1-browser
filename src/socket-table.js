@@ -45,7 +45,7 @@ export class SocketBook {
   #tasks = new Map(); // Number of a connection in the network service -> who closed it, once that is known
   #threads = new Map();
   #realms = new Map();
-  #askers = new Map();
+  #askers = []; // { process, url, realm }, for each connection that a page opened, until it is found
   #done = [];
 
   add(r) {
@@ -55,7 +55,8 @@ export class SocketBook {
     else if (r.kind === 'RealmBegin') {
       if (f.world === undefined) this.#realm(`${thread}:${r.realm}`, thread, f);
     } else if (r.kind === 'Answers' && f.url !== undefined) this.#realm(`${thread}:${r.realm}`, thread, f);
-    else if (r.kind === 'RequestStart' && isSocket(f.url)) this.#askers.set(f.name, `${thread}:${r.realm}`);
+    else if (r.kind === 'RequestStart' && isSocket(f.url))
+      this.#askers.push({ process: r.process, url: f.url, realm: `${thread}:${r.realm}` });
     else if (r.kind === 'NetworkRequest' && isSocket(f.url)) this.#tasks.set(f.task, undefined);
     if (!this.#tasks.has(f.task) || !(r.kind.startsWith('Network') || r.kind === 'SocketData')) return;
     if (r.kind === 'NetworkEnd') this.#tasks.set(f.task, f.type);
@@ -64,6 +65,13 @@ export class SocketBook {
   #realm(at, thread, { url = '', path = '' }) {
     if (this.#realms.has(at)) this.#realms.get(at).url = url;
     else this.#realms.set(at, { url, path, worker: !!this.#threads.get(thread), sockets: [] });
+  }
+
+  // The network service gets the page process and the address of a WebSocket and no number for it. Two of one process
+  // to the same address are taken in the order in which they were opened.
+  #askerOf({ process, hops: [{ url }] }) {
+    const at = this.#askers.findIndex((a) => a.process === process && a.url === url);
+    return at < 0 ? undefined : this.#realms.get(this.#askers.splice(at, 1)[0].realm);
   }
 
   /**
@@ -76,7 +84,7 @@ export class SocketBook {
       const hop = one.hops.at(-1);
       const { messages, sent } = messagesOf(one.socket);
       const end = endOf(one, this.#tasks.get(one.task));
-      this.#realms.get(this.#askers.get(one.id))?.sockets.push({
+      this.#askerOf(one)?.sockets.push({
         address: one.hops[0].url,
         protocol: headerOf(hop.got, 'sec-websocket-protocol'),
         extensions: headerOf(hop.got, 'sec-websocket-extensions'),

@@ -30,7 +30,8 @@ function connection(task, url, messages, { end, stream = 1, status = 101, hole =
   const at = [0, 0];
   return [
     record('RequestStart', { name: `1.${task}`, url }, stream),
-    net('NetworkRequest', { url, request: `1.${task}`, method: 'GET' }),
+    net('NetworkRequest', { url, process: 1 }), // And no number of the request: Chromium has none here
+    net('NetworkRequest', { method: 'GET', headers: 'Upgrade: websocket\n' }),
     net('NetworkResponse', { result: status, flags: 0, headers: 'Sec-WebSocket-Protocol: v2\nServer: x\n' }),
     ...messages.map(([who, type, text], n) => {
       const flags = LAST | (who === 'page' ? SENT : 0);
