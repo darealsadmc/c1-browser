@@ -47,6 +47,8 @@ import { ValuesBefore } from './values-before.js';
 const isNumber = (v) => typeof v === 'number';
 const isIndex = (v) => Number.isInteger(v) && v >= 0;
 const isSymbol = ({ v }) => typeof v === 'symbol' && v !== OTHER;
+// Whether a calculated name is on the way to it, `list[n].get`.
+const isLookedUpOnTheWay = ({ op, args }) => op === 'cell' && (args[1].op !== 'const' || isLookedUpOnTheWay(args[0]));
 const isScope = (v) => v instanceof Ref && v.what === 'scope';
 const isMemory = (object, key) =>
   isIndex(key.v) && (typeof object.v === 'string' || (object.v instanceof Ref && !isScope(object.v)));
@@ -1633,11 +1635,21 @@ function cut(records, dispatch, about, most) {
   const isSetUp = () => first && !runs.length && !isLater;
   // Inside a function that the VM calls but that is no part of it, nothing belongs to the VM's instruction.
   const away = () => running?.outside;
-  if (first)
+  if (first) {
     shadowEyes.usesScope = (f, level, scope) => {
       if (step && f.from.v !== handler) copies.found(run.index, f.code, f.from, level, scope);
     };
-  else shadowEyes.isCopy = (id) => copies.has(id);
+    shadowEyes.usesOwnScope = (f, level, scope) => {
+      if (step && f.id === run.frame) copies.isOfLoop(run.index, level, scope);
+    };
+  } else {
+    shadowEyes.isCopy = (id) => copies.has(id);
+    if (copies.isAny)
+      shadowEyes.usesScope = ({ code, from }, level, { what }) => {
+        if (what !== 'scope' || !step || from.v === handler || !copies.isSeveral(code, level)) return;
+        copies.isOwnPicked ||= isLookedUpOnTheWay(from);
+      };
+  }
   functions.watch(shadow.codes);
   if (first) {
     shadowEyes.findsScope = (f, level, scope) => step && functions.found(f, level, scope);
@@ -2204,7 +2216,7 @@ function cut(records, dispatch, about, most) {
   shadowEyes.isNew = ({ what, about }) =>
     !!stretch && !away() && !(what === 'function' && (first || (ran.has(about) && !copies.isCopied(about))));
   shadowEyes.call = (node, f) => {
-    if (first && f.outside) copies.isBusy(f.code);
+    if (first && f.outside && node.name !== 'fresh') copies.isBusy(f.code);
     if (sinceEnd && !step) wasBusy();
     if (changes) changedBy(node, f);
     copied.call(node, f);
@@ -2325,6 +2337,7 @@ function cut(records, dispatch, about, most) {
     // Whether a function is one of those that carry out the instructions.
     isHandler: (v) => handlers.wasPicked(v),
     strangers,
+    isOwnPicked: copies.isOwnPicked,
     unfollowed: [...unfollowed],
     rewrittenBy: [...rewrittenBy],
     views,

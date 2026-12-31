@@ -11,20 +11,37 @@ import { traceOf } from '../src/step-traces.js';
 import { skip } from './hook.js';
 
 // 1: set, 2: multiply, 3: add, 4: subtract, 5: go to an address unless it is 0, 6: xor and end, 7: the case
-const script = ({ make, get = (r) => `${r}.get()`, set = (r, v) => `${r}.set(${v})`, own = '', code = LOOP }) => {
-  const two = (body) => `function () { const x = R[c[p++]], y = R[c[p++]]; ${body} }`;
+const script = ({
+  make,
+  get = (r) => `${r}.get()`,
+  set = (r, v) => `${r}.set(${v})`,
+  own = '',
+  code = LOOP,
+  kind,
+  isIndex,
+}) => {
+  const one = isIndex ? 'c[p++]' : 'R[c[p++]]'; // What x and y are
+  const two = (body) => `const x = ${one}, y = ${one}; ${body}`;
   const does = (sum) => two(`${set('x', sum)};`);
+  const bodies = ['', does(get('y')), does(`Math.imul(${get('x')}, ${get('y')})`),
+    does(`${get('x')} + ${get('y')} | 0`), does(`${get('x')} - ${get('y')}`),
+    `const x = ${one}, to = c[p++]; if (${get('x')}) p = to;`, two(`out = ${get('x')} ^ ${get('y')};`), own]; // prettier-ignore
   return `(function (a) {
   const c = [${code}]; let p = 0, out;
   const START = [0, a, 4, 31, 1, 77, 0, 0];
   ${make}
-  const H = [, ${does(get('y'))}, ${does(`Math.imul(${get('x')}, ${get('y')})`)},
-    ${does(`${get('x')} + ${get('y')} | 0`)}, ${does(`${get('x')} - ${get('y')}`)},
-    function () { const x = R[c[p++]], to = c[p++]; if (${get('x')}) p = to; },
-    ${two(`out = ${get('x')} ^ ${get('y')};`)}, function () { ${own} }];
-  while (out === undefined) H[c[p++]]();
+  ${KINDS[kind ?? 'functions'](bodies)}
   return out;
 })`;
+};
+// How a handler is picked
+const KINDS = {
+  functions: (all) =>
+    `const H = [${all.map((body) => `function () { ${body} }`)}]; while (out === undefined) H[c[p++]]();`,
+  switch: (all) =>
+    `while (out === undefined) switch (c[p++]) { ${all.map((b, n) => `case ${n}: { ${b} break; }`).join(' ')} }`,
+  questions: (all) =>
+    `while (out === undefined) { const op = c[p++]; ${all.map((b, n) => `if (op === ${n}) { ${b} }`).join(' else ')} }`,
 };
 // Each kind of instruction gets several registers, so a formula that means one of them is right for a part of its steps
 const LOOP = [1, 6, 5, 2, 1, 3, 3, 1, 2, 2, 6, 1, 3, 6, 3, 4, 2, 4, 4, 1, 5, 5, 2, 3, 6, 1, 6];
@@ -32,7 +49,32 @@ const LONGER = [7, ...LOOP.slice(0, -3), 7, 3, 1, 7, 3, 1, 2, 6, 1, 6];
 const REG = 'const reg = (v) => ({ get: () => v, set: (w) => { v = w; } });';
 const ALL = 'const R = START.map((v) => reg(v));';
 const ONE = { get: (r) => `${r}()`, set: (r, v) => `${r}(${v})` };
+const REST = 'const reg = (v) => (...w) => (w.length ? (v = w[0]) : v);';
 const FORMS = {
+  // `(...w)` makes a list each time, and that is nothing that the program does
+  ...Object.fromEntries(
+    Object.keys(KINDS).map((kind) => [
+      `one closure that takes all it is given, picked by ${kind}`,
+      { make: `${REST} ${ALL}`, ...ONE, kind },
+    ]),
+  ),
+  'a closure with a loop': {
+    make: `const reg = (v) => (...w) => { let s = 0; for (let i = 0; i < 3; i++) s += i; return w.length ? (v = w[0]) : v + s - 3; };
+      ${ALL}`,
+    ...ONE,
+  },
+  'a closure that keeps the list it was given': {
+    make: `const reg = (v) => { let l = [v]; return (...w) => { if (w.length) l = w; return l[0]; }; }; ${ALL}`,
+    ...ONE,
+    isOpen: true,
+  },
+  'a closure for each number that is written': {
+    make: `${REST} ${ALL}`,
+    isMoving: true,
+    isIndex: true,
+    get: (r) => `R[${r}]()`,
+    set: (r, v) => `R[${r}] = reg(${v})`,
+  },
   'two closures': { make: `${REG} ${ALL}` },
   'one closure for both': {
     make: `const reg = (v) => function (w) { if (arguments.length) v = w; return v; }; ${ALL}`,
