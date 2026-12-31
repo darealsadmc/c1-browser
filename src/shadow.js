@@ -1881,9 +1881,10 @@ export class Shadow {
       this.#holds(v, nodes);
       return node;
     }
-    if (Array.from(nodes).includes(undefined) && !list) return null;
-    if (nodes.length !== this.lengthOf(v)) return null;
-    return this.#listOf(f, v, list ? [...passed.slice(formals, at), spread(list)] : nodes, nodes);
+    // What another instruction bound to the function is not known here.
+    const args = Array.from(list ? passed.slice(formals, at) : nodes);
+    if (args.includes(undefined) || nodes.length !== this.lengthOf(v)) return null;
+    return this.#listOf(f, v, list ? [...args, spread(list)] : args, nodes);
   }
   // The object itself has no name in the code. What it holds is what the caller passed.
   #arguments(f, { name, offset }, v) {

@@ -130,3 +130,11 @@ for (const [kind, scriptOf] of Object.entries(KINDS))
           assert.equal(gave, answer(source, inputs), reading.made.code);
         }
       });
+
+// What was bound is not known where the call stands, so the list of the rest parameter is not made of its arguments.
+for (const [kind, scriptOf] of Object.entries(KINDS))
+  test(`${kind}: a function that was bound elsewhere gets a list by a spread`, { skip }, async () => {
+    const own = 'const sum = ((...all) => all.length * 100 + all[0] + all[1]).bind(null, 3);';
+    const { made, state } = await read(scriptOf('r[t] = sum(...x);', own), INPUTS[0]);
+    assert.ok(!made || state === 'stopped', made?.code);
+  });
