@@ -19,7 +19,7 @@ export class ListEnds {
   // How far behind the first length a place or a new length is, or undefined.
   #counted(id, node) {
     const isMade = this.#lists.get(id)?.made !== undefined;
-    if (isMade && node.op === 'const') return node.v;
+    if (isMade && node.op === 'const') return typeof node.v === 'number' ? node.v : undefined;
     const [from, more] = parted(node);
     if (isMade && from.op === 'const') return from.v + more;
     if (from.op !== 'cell' || from.args[1].v !== 'length' || from.args[0].v?.id !== id) return undefined;

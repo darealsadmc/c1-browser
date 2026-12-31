@@ -166,6 +166,8 @@ pub struct Call {
     pub is_passed: bool, // A list that holds what the caller gave
     pub kind: Kind,
     pub length: f64,
+    /// Which literal of the code it is a copy of, as CodeLiterals counts them, or 0
+    pub site: u32,
 }
 
 #[derive(Clone, Copy)]
@@ -288,6 +290,14 @@ impl Nodes {
         };
         self.calls[at as usize] = Some(call);
         self.add(Node { count: MANY, args: [at, NONE], ..Node::new(op, v) })
+    }
+    pub fn call_mut(&mut self, n: N) -> Option<&mut Call> {
+        let node = self.all[n as usize];
+        if node.count == MANY {
+            self.calls[node.args[0] as usize].as_mut()
+        } else {
+            None
+        }
     }
     pub fn call(&self, n: N) -> Option<&Call> {
         let node = self.get(n);

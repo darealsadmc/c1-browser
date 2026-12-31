@@ -240,8 +240,16 @@ lies before the one that was read, two registers of the same name in two functio
 values of its variables from elsewhere does to the name of an object. The other six cannot change an answer, such as
 `>=` for two times that are never the same. A BigInt in a list that sort() moves is not known in Rust.
 
+Then came `code-literals` and `before-run`, with random lists and objects that the code spells out and random work of an
+interpreter before the first instruction of its program: 91 faults, 76 shown. That is seen after 40 reads, which stand
+for the beginning of the program. Not shown: an input that chose a way and turns out to be the program, and a function
+that the browser itself calls. The others cannot change an answer, because V8 writes `list['1']` as `list[1]`, tells
+`[...list, 1]` as two steps, or says itself that a list stands in the code. They found a fault of `list-ends` in
+JavaScript, which calculated with the length of `list.length = 'ab'`.
+
 `vm-states`, what a VM held at every step, is compared alone by `test/core-states.test.js`: random recordings, and then
 every question about every step and place. 3,000 of them had no difference. Of 40 planted faults 37 were shown; the other
-three cannot change an answer. How many bytes it takes (`bytes`) is not there yet.
+three cannot change an answer. How many bytes it takes (`bytes`) is not there yet. `values-before`, what variables hold
+before a run, is compared there as well: of 18 planted faults 16 were shown, and the other two cannot change an answer.
 
 C1 does not use any of this yet: it waits for the rest of the lift.

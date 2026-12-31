@@ -1,15 +1,12 @@
-// The states of a VM in Rust, core/src/walk/vm_states.rs, answer every question as src/vm-states.js does. `C1_SEED` and
-// `C1_COUNT` choose other random recordings.
+// Two stores of the lift in Rust answer every question as those in JavaScript do: the states of a VM, src/vm-states.js,
+// and what variables hold before a run, src/values-before.js. `C1_SEED` and `C1_COUNT` choose other random recordings.
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import { test } from 'node:test';
 import { randomFrom } from '../src/chosen-inputs.js';
 import { OTHER, Ref } from '../src/shadow.js';
+import { ValuesBefore } from '../src/values-before.js';
 import { LOST, States } from '../src/vm-states.js';
-import { programOf as built, skip } from './core.js';
+import { answersOf, skip } from './core.js';
 
 const [SEED, COUNT] = [Number(process.env.C1_SEED ?? 1), Number(process.env.C1_COUNT ?? 300)];
 const refs = Array.from({ length: 9 }, (_, n) => new Ref(n, 'object', ''));
@@ -120,17 +117,8 @@ function fromJavaScript(lines) {
 }
 /** What the core answers to each of these recordings */
 function fromCore(recordings) {
-  const folder = mkdtempSync(path.join(os.tmpdir(), 'c1-states-'));
   const plain = (part) => (Array.isArray(part) && VALUES_IN.has(part) ? part[0] : part);
-  const lines = recordings.map((lines) => JSON.stringify(lines.map((line) => line.map(plain))));
-  try {
-    const file = path.join(folder, 'lines');
-    writeFileSync(file, lines.join('\n'));
-    const out = execFileSync(built('c1-compare'), ['states', file], { encoding: 'utf8', maxBuffer: 1 << 29 });
-    return out.trimEnd().split('\n').map((line) => JSON.parse(line)); // prettier-ignore
-  } finally {
-    rmSync(folder, { recursive: true, force: true });
-  }
+  return answersOf('states', recordings.map((lines) => lines.map((line) => line.map(plain)))); // prettier-ignore
 }
 const VALUES_IN = new Set(ANY);
 
@@ -149,4 +137,55 @@ test('so many functions of the language that some are not told apart', { skip },
   const lines = manyCalls();
   for (const line of lines) if (line[0] === 'change') VALUES_IN.add(line[2]);
   assert.deepEqual(fromCore([lines])[0], fromJavaScript(lines));
+});
+
+// ---- What variables hold before a run
+/** What functions outside of any run do, with calls inside of each other and objects that only a later run uses */
+function beforeRuns(seed) {
+  const next = randomFrom(seed);
+  const below = (n) => next() % n;
+  const [lines, open] = [[], []];
+  let [calls, nodes, run] = [0, 0, 0];
+  const enter = () => {
+    open.push([++calls, 1 + below(3)]);
+    lines.push(['enter', ...open.at(-1)]);
+  };
+  const happens = [
+    enter,
+    () => open.length && lines.push(['leave', ...open.splice(below(4) ? -1 : below(open.length), 1)[0]]),
+    ...Array(3).fill(() => open.length && lines.push(['put', ...open.at(-1), below(3), ++nodes])),
+    () => lines.push(['put', 100 + below(3), 1 + below(4), below(3), ++nodes]),
+    () => lines.push(['set', below(8), below(40), ++nodes]),
+    () => lines.push(['delete', below(8), below(40)]),
+    () => lines.push(['uses', below(8), run + below(3)]),
+    ...Array(3).fill(() => lines.push(['write', below(8), below(3), ++nodes, run])),
+    () => lines.push(['begin', (run += below(2))]),
+  ];
+  for (let n = 0; n < 20 + below(200); n++) happens[below(happens.length)]();
+  return lines;
+}
+function valuesInJavaScript(lines) {
+  const all = new ValuesBefore();
+  const runs = Array.from({ length: 8 }, () => new Set());
+  const frame = (id, number) => ({ id, code: { number } });
+  const HAPPENS = {
+    enter: (id, code) => all.enter(frame(id, code)),
+    leave: (id, code) => all.leave(frame(id, code)),
+    put: (id, code, register, node) => all.put(frame(id, code), `f${code}.r${register}`, node),
+    set: (object, key, node) => all.set(`${object}.${key}`, node),
+    delete: (object, key) => all.delete(`${object}.${key}`),
+    uses: (object, run) => runs[object].add(run),
+    write: (object, key, node, run) =>
+      all.write(`${object}.${key}`, `n${Math.floor(object / 2)}.${key}`, node, runs[object], run),
+    begin: (run) => all.begin(run),
+  };
+  return lines.map(([what, ...given]) => {
+    HAPPENS[what](...given);
+    return [...all].map((one) => one.join(' ')).join(', ');
+  });
+}
+test('the core knows what variables hold before a run', { skip }, () => {
+  const all = Array.from({ length: COUNT }, (_, n) => beforeRuns(SEED + n));
+  for (const [n, answers] of answersOf('before', all).entries())
+    assert.deepEqual(answers.map((one) => one.slice(0, one.indexOf(' | '))), valuesInJavaScript(all[n]), `${SEED + n}`); // prettier-ignore
 });

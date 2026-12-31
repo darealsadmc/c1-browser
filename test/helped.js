@@ -1,6 +1,8 @@
 // The helpers of src/lift.js for test/core-walk.js: what they say to everything that a walk hears, as
 // core/src/walk/helped.rs asks those of the core. Which object is the program and what was never written, numbers
 // decide here.
+import { BeforeRun } from '../src/before-run.js';
+import { CodeLiterals } from '../src/code-literals.js';
 import { countedFrom } from '../src/counted-from.js';
 import { CopiedLists } from '../src/copied-lists.js';
 import { FromInput } from '../src/from-input.js';
@@ -27,6 +29,9 @@ const ofUnits = (text) =>
 const isOfTrace = (id) => Number.isInteger(id) && id < 2 ** 30;
 const isUnwritten = (_, key) => typeof key === 'number' && key % 3 === 1;
 
+// What src/code-literals.js looks through
+const stretch = () => ({ conditions: [], writes: [], meetings: [], calls: [], aside: [] });
+
 /** Each answer is { nodes, values, numbers }. `shadow`: the walk that is heard. */
 export class Helped {
   #unproven = new UnprovenNumbers(isProgram);
@@ -40,9 +45,14 @@ export class Helped {
   #rules;
   #changes;
   #lengths = new Map(); // Number of a list -> how long it was when somebody asked last
+  #literals = new CodeLiterals();
+  #done = stretch(); // Since the last round of a loop
+  #before;
+  #loads = 0; // The program begins with one of them
   #shadow;
   constructor(shadow) {
     this.#shadow = shadow;
+    this.#before = new BeforeRun(this.#input, () => shadow.frames);
     this.#rules = new Rules(shadow);
     this.#changes = new ListChanges(shadow);
   }
@@ -70,6 +80,13 @@ export class Helped {
       said.numbers.push(counted.by);
     }
     this.#rules.load(node, object, key, said);
+    if (++this.#loads === SET_UP) this.#before.end();
+    said.numbers.push(this.#ofSetup(node, object));
+    if (this.#literals.isTable(object)) {
+      const [, , ...entries] = this.#literals.pick(object, null);
+      said.numbers.push(entries.length / 2);
+      said.values.push(...entries.map(([, v]) => v));
+    }
     this.#changes.saw(object, key, node.v);
     if (object.v instanceof Ref && key.v === 'length') this.#lengths.set(object.v.id, node.v);
     if (!(object.v instanceof Ref)) return said;
@@ -82,6 +99,20 @@ export class Helped {
     said.numbers.push(site === undefined ? 0 : ofUnits(site));
     return said;
   }
+  // All that is known of a place and of its object from before the program began
+  #ofSetup({ cell }, { v }) {
+    const before = this.#before;
+    const all = ['isOwn', 'isOfCode', 'isSaid', 'isChosen', 'isFixed'].map((asks) => before[asks](cell));
+    if (v instanceof Ref) {
+      const passed = before.isPassed(v);
+      all.push(before.isMade(v), before.isEmptyMap(v.id), before.isSetUpWith(v), before.isPicked(v, PICKED));
+      all.push(passed === true, passed === 'early');
+    }
+    return all.reduceRight((sum, is) => sum * 2 + (is ? 1 : 0), 0);
+  }
+  branch(node, f, i) {
+    this.#before.branch(node, f, i, this.#loads >= SET_UP);
+  }
   write(cell, node, object, key) {
     this.#unproven.write(cell, node, object, key, this.#isOutside());
     this.#input.write(cell, node, object, this.#isOutside());
@@ -89,6 +120,8 @@ export class Helped {
     const said = this.#about(node);
     this.#copied.write(object, key, node, this.#shadow.frames.at(-1)?.last?.name);
     this.#rules.write(cell, node, object, key);
+    this.#done.writes.push(['1.1', { node, target: [object, key] }]);
+    if (cell && this.#loads < SET_UP) this.#before.write(cell, node, object.v, key.v);
     if (cell) this.#wrote(node, object, key);
     if (!cell || object.v.what !== 'Array') return said;
     if (typeof key.v === 'number') this.#ends.put(object.v, cell, key, this.#shadow.lengthOf(object.v));
@@ -96,6 +129,8 @@ export class Helped {
     return said;
   }
   head() {
+    this.#literals.look(this.#done, []);
+    this.#done = stretch();
     this.#ends = new ListEnds();
     this.#calls = [];
   }
@@ -118,9 +153,11 @@ export class Helped {
   put(f, name, node) {
     this.#unproven.put(f, name, node);
     this.#input.put(f, name, node);
+    if (this.#loads < SET_UP) this.#before.put(f, name, node);
     for (const flow of this.#flows) flow.put(f, name, node);
     const said = this.#about(node);
     this.#rules.put(node, said);
+    this.#done.writes.push(['f1.r1', { node }]);
     return said;
   }
   folded(node, a, b) {
@@ -130,11 +167,15 @@ export class Helped {
   enter(f, caller, passed) {
     this.#unproven.enter(f, passed, this.#isOutside(1));
     this.#input.enter(f, caller, passed, this.#isOutside(1));
+    if (this.#loads < SET_UP) this.#before.enter(f, caller, passed);
     for (const flow of this.#flows) flow.enter(f, passed, this.#isOutside(1));
   }
   call(node, f) {
     this.#unproven.call(node, () => []);
     this.#copied.call(node, f);
+    if (this.#loads < SET_UP) this.#before.call(node);
+    if (f?.last) this.#literals.made(node, f);
+    this.#done.calls.push(node);
     const { name, kind, args, v, length, pure } = node;
     if (name === 'fresh' && kind === 'array' && !args.length && v instanceof Ref) this.#ends.made(v, length);
     if (!pure) this.#calls.push(node);
@@ -168,6 +209,7 @@ export class Helped {
   }
   surprise(object, key) {
     this.#unproven.spoil(object.v, key.v);
+    this.#literals.look({ ...stretch(), aside: [['', object.v]] }, []);
     this.#ends.lose(object.v);
   }
   lost() {
@@ -176,6 +218,7 @@ export class Helped {
   /** `site`: the function and the place in it */
   asks(site, node) {
     for (const flow of this.#flows) flow.asks(site.join(), [node]);
+    this.#done.conditions.push({ node });
   }
   /** At the end: the places in the code that something from outside could reach, and all names */
   ends() {
@@ -184,6 +227,8 @@ export class Helped {
   }
 }
 
+const SET_UP = 40; // Reads until the program begins
+const PICKED = new Set([2, 9, 17, 23]);
 const EACH = 4; // Reads of an entry until the next instruction begins
 const RUN = 32; // Reads until the next run
 const SETTLED = 50; // Reads until the names are given once more

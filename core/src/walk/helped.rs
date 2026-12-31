@@ -1,6 +1,8 @@
 //! For test/core-helped.test.js: what the helpers of the lift say to everything that a walk hears. test/core-walk.js
 //! asks those of src/ the same. Which object is the program and what was never written, numbers decide here.
 
+use super::before_run::{BeforeRun, Spot};
+use super::code_literals::CodeLiterals;
 use super::counted::counted_from;
 use super::ends::ListEnds;
 use super::flows::PossibleFlows;
@@ -40,6 +42,17 @@ pub struct Helped {
     rules: Rules,
     changes: ListChanges,
     lengths: HashMap<Holder, Val>, // Of a list, how long it was when somebody asked last
+    literals: CodeLiterals,
+    done: Vec<Done>, // Since the last round of a loop
+    before: BeforeRun,
+    loads: u64, // The program begins with one of them
+}
+/// What the lift would find in a stretch
+enum Done {
+    Put(N),
+    Wrote([N; 3]),
+    Asked(N),
+    Called(N),
 }
 /// What decides which formulas an instruction keeps. Every fourth read of an entry begins one here.
 #[derive(Default)]
@@ -71,6 +84,10 @@ impl Default for Helped {
             rules: Rules::default(),
             changes: ListChanges::default(),
             lengths: HashMap::new(),
+            literals: CodeLiterals::default(),
+            done: Vec::new(),
+            before: BeforeRun::default(),
+            loads: 0,
         }
     }
 }
@@ -110,6 +127,15 @@ impl Helped {
             said.numbers.push(counted.by);
         }
         self.rules.load(s, node, object, key, &mut said);
+        self.loads += 1;
+        if self.loads == SET_UP {
+            self.before.end(s, &is_program);
+        }
+        said.numbers.push(self.of_setup(s, node, object));
+        if let Some(entries) = self.literals.table(s, object) {
+            said.numbers.push(entries.len() as f64);
+            said.values.extend(entries.iter().flat_map(|(key, v)| [*key, *v]));
+        }
         self.changes.saw(s, s.v(object), s.v(key), s.v(node));
         let Some(id) = s.id_of(s.v(object)) else { return said };
         if s.is_length(s.v(key)) {
@@ -121,6 +147,25 @@ impl Helped {
         said.numbers.push(self.copied.site_of(id).map_or(0.0, |site| of_units(site.iter().copied())));
         said
     }
+    // All that is known of a place and of its object from before the program began
+    fn of_setup(&mut self, s: &State, node: N, object: N) -> f64 {
+        let (cell, before) = (s.nodes.get(node).cell, &self.before);
+        let spot = Spot::Cell(cell);
+        let mut all = vec![before.is_own(spot), before.is_of_code(spot), before.is_said(spot)];
+        all.extend([before.is_chosen(spot), before.is_fixed(spot)]);
+        if let Some(id) = s.id_of(s.v(object)) {
+            let picked = HashSet::from([2, 9, 17, 23]);
+            let passed = before.is_passed(id) as u32;
+            all.extend([before.is_made(id), before.is_empty_map(id), before.is_set_up_with(s, id)]);
+            all.extend([before.is_picked(id, &picked), passed & 1 != 0, passed & 2 != 0]);
+        }
+        all.into_iter().rev().fold(0.0, |sum, is| sum * 2.0 + f64::from(is))
+    }
+    pub fn branch(&mut self, s: &mut State, node: N, at: u32) {
+        let Some(frame) = s.top().map(|f| f.id) else { return };
+        let is_over = self.loads >= SET_UP;
+        self.before.branch(s, &mut self.input, &is_program, node, [frame, at.into()], is_over);
+    }
     pub fn write(&mut self, s: &mut State, cell: Place, [node, object, key]: [N; 3]) -> Said {
         let is_outside = s.frames.len() <= OUTSIDE;
         self.unproven.write(s, &is_program, cell, [node, object, key], is_outside);
@@ -129,6 +174,10 @@ impl Helped {
         let mut said = self.about(s, node);
         self.copied.write(s, [node, object, key]);
         self.rules.write(s, [node, object, key], cell);
+        self.done.push(Done::Wrote([node, object, key]));
+        if cell.is_some() && self.loads < SET_UP {
+            self.before.write(s, &mut self.input, &is_program, cell, [node, object, key]);
+        }
         if cell.is_some() {
             self.wrote(s, [node, object, key]);
         }
@@ -144,7 +193,26 @@ impl Helped {
         }
         said
     }
-    pub fn head(&mut self) {
+    pub fn head(&mut self, s: &mut State) {
+        self.literals.begin();
+        let done = std::mem::take(&mut self.done);
+        for one in &done {
+            match *one {
+                Done::Put(n) => self.literals.written(s, n, None, true),
+                Done::Wrote([node, object, key]) => self.literals.written(s, node, Some([object, key]), false),
+                _ => {}
+            }
+        }
+        for one in &done {
+            if let Done::Asked(n) = *one {
+                self.literals.look(s, n);
+            }
+        }
+        for one in &done {
+            if let Done::Called(n) = *one {
+                self.literals.called(s, n);
+            }
+        }
         self.ends = ListEnds::default();
         self.calls.clear();
     }
@@ -177,15 +245,25 @@ impl Helped {
     /// The nodes that they still ask about
     pub fn nodes(&self) -> Vec<N> {
         let kept = self.rules.now.iter().flat_map(KeptByInstruction::nodes);
-        self.ends.nodes().chain(self.calls.iter().copied()).chain(self.rules.last).chain(kept).collect()
+        let done = self.done.iter().flat_map(|one| match one {
+            Done::Put(n) | Done::Asked(n) | Done::Called(n) => [*n, NONE, NONE],
+            Done::Wrote(nodes) => *nodes,
+        });
+        let all = self.ends.nodes().chain(self.calls.iter().copied());
+        all.chain(self.rules.last).chain(kept).chain(done.filter(|n| *n != NONE)).collect()
     }
     pub fn put(&mut self, s: &mut State, register: u32, node: N) -> Said {
         let Some((frame, code)) = s.top().map(|f| (f.id, f.code)) else { return Said::default() };
         self.unproven.put(s, &is_program, frame, register, node);
         self.input.put(s, &is_program, frame, register, node);
+        if self.loads < SET_UP {
+            let function = s.top().map_or(0, |f| s.function(f).number);
+            self.before.put(s, &mut self.input, &is_program, [frame, function.into()], register, node);
+        }
         self.flows.iter_mut().for_each(|flow| flow.put(s, ASKS, code, register, node));
         let mut said = self.about(s, node);
         self.rules.put(s, node, &mut said);
+        self.done.push(Done::Put(node));
         said
     }
     pub fn folded(&mut self, s: &mut State, node: N, a: N, b: N) -> Said {
@@ -198,12 +276,24 @@ impl Helped {
         let Some(frame) = s.frames.pop() else { return };
         self.unproven.enter(s, &is_program, &frame, is_outside);
         self.input.enter(s, &is_program, &frame, caller, is_outside);
+        if self.loads < SET_UP {
+            let caller = s.frames.len().checked_sub(1);
+            self.before.enter(s, &mut self.input, &is_program, &frame, caller);
+        }
         self.flows.iter_mut().for_each(|flow| flow.enter(s, ASKS, &frame, is_outside));
         s.frames.push(frame);
     }
     pub fn call(&mut self, s: &mut State, node: N) -> Said {
         self.unproven.call(s, node, &|_, _| Vec::new());
         self.copied.call(s, node);
+        if self.loads < SET_UP {
+            self.before.call(s, &mut self.input, &is_program, node);
+        }
+        let site = s.top().map(|f| (s.function(f).number, f.last.map_or(0, |i| i.offset)));
+        if let Some(site) = site {
+            self.literals.made(s, node, site);
+        }
+        self.done.push(Done::Called(node));
         let Some(call) = s.nodes.call(node) else { return Said::default() };
         if s.words.text(call.name) == "fresh" && call.kind == Kind::Array && call.args.is_empty() {
             if let Some(id) = s.id_of(s.v(node)) {
@@ -232,6 +322,7 @@ impl Helped {
     }
     pub fn surprise(&mut self, s: &mut State, object: N, key: N) {
         self.unproven.spoil(s, s.v(object), s.v(key));
+        self.literals.aside(s, s.v(object));
         if let Some(id) = s.id_of(s.v(object)) {
             self.ends.lose(id);
         }
@@ -242,10 +333,12 @@ impl Helped {
     pub fn asks(&mut self, s: &mut State, node: N) {
         let site = s.top().map_or((0, 0), |f: &Frame| (s.function(f).number, f.last.map_or(0, |i| i.offset + 1)));
         self.flows.iter_mut().for_each(|flow| flow.asks(s, ASKS, site, &[node]));
+        self.done.push(Done::Asked(node));
     }
     pub fn swept(&mut self, s: &State) {
         self.unproven.swept(s);
         self.input.swept(s);
+        self.before.swept(s);
         self.rules.swept(s);
     }
     /// At the end: the places in the code that something from outside could reach, and all names
@@ -276,6 +369,7 @@ impl Said {
         }
     }
 }
+const SET_UP: u64 = 40; // Reads until the program begins
 const EACH: u64 = 4; // Reads of an entry until the next instruction begins
 const RUN: u64 = 32; // Reads until the next run
 const SETTLED: u64 = 50; // Reads until the names are given once more
