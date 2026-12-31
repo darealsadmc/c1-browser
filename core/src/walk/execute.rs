@@ -749,7 +749,7 @@ impl<E: Eyes> Walk<'_, E> {
                     }
                 }
             }
-            Pending::Read { object, key } => self.read(object, key, v)?,
+            Pending::Read { object, key } => self.read(object, key, v),
             Pending::Delete { object, key, cell } => {
                 let s = &mut self.state;
                 let callee = s.constant(Val::Other);
@@ -808,26 +808,27 @@ impl<E: Eyes> Walk<'_, E> {
         node
     }
     // A property. The length of an array follows from what was put into it.
-    fn read(&mut self, object: N, key: N, v: Val) -> Result<N, Fault> {
+    fn read(&mut self, object: N, key: N, v: Val) -> N {
         let s = &mut self.state;
         let returned = s.top().map_or(NONE, |f| f.returned);
         if returned != NONE && s.is_same(s.v(returned), v) {
-            return Ok(returned); // A getter of the script
+            return returned; // A getter of the script
         }
         let (of, name) = (s.v(object), s.v(key));
         if s.is_length(name) {
             if let Some(place) = s.id_of(of).and_then(|id| s.lengths.get_mut(&id)) {
-                *place = number(v).ok_or(Fault::Wrong("the length of a list"))?;
+                // Anything else is the length of another object than the one that is known here.
+                *place = number(v).filter(|x| *x >= 0.0).unwrap_or(*place);
             }
         }
         if s.settings.is_precise && s.is_text(of) && super::formula::is_whole(name) {
             if let Val::Text(piece) = v {
                 if let Some(read) = self.letters(object, key, piece) {
-                    return Ok(read);
+                    return read;
                 }
             }
         }
-        Ok(self.load(object, key, v))
+        self.load(object, key, v)
     }
     fn literal(&mut self, kind: Literal, constants_at: Option<u32>, v: Val) -> N {
         let s = &mut self.state;
@@ -847,7 +848,7 @@ impl<E: Eyes> Walk<'_, E> {
         if let (Some(id), true) = (id, kind != Literal::Array) {
             s.name_in(id, None);
         }
-        let Some(inner) = own else { return node };
+        let Some(inner) = own.filter(|_| v.is_ref()) else { return node };
         self.fill(node, inner, None);
         let s = &mut self.state;
         // The rest is there already as well, but the fields have the order in which they stand in the code.

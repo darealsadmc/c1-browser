@@ -53,6 +53,7 @@ const primitive = (v) => v !== OTHER && !(v instanceof Ref);
 export const isText = (v) => typeof v === 'string' || (v instanceof Ref && v.what === 'text');
 const MOST_ALIKE = 6; // Levels of two calculations that are compared
 const MOST_PARTS = 8; // Of a sum that is taken apart
+const MOST_KEPT = 1024; // Letters of a text in the trace, which cuts the others off
 const MOST_LETTERS = 16; // Of a piece that is read letter by letter
 // How a DataView reads: how many bytes, and what makes the number out of them.
 const BYTES = {
@@ -640,7 +641,7 @@ export class Shadow {
           return { to, gone: rest, isGhost: true, steps: this.steps - before };
         running.length -= rest;
         if (kind === 2) continue;
-        running.push({ code: this.#codes.get(in_.varint()), next: 0 });
+        running.push({ code: this.#codeOf(in_), next: 0 });
         for (let n = in_.varint(); n; n--) this.#value(in_);
         continue;
       }
@@ -648,6 +649,7 @@ export class Shadow {
       const moved = number(Math.floor(rest / 2));
       if (rest % 2) this.#value(in_);
       const i = f.code.at.get(f.next + moved);
+      if (!i) throw this.#noBytecode(f.next + moved, f.code);
       f.next = i.next;
       f.last = i;
       this.steps++;
@@ -688,9 +690,10 @@ export class Shadow {
     const text = in_.varint();
     const id = in_.varint();
     const chars = () => {
-      const units = new Uint16Array(in_.varint());
-      for (let n = 0; n < units.length; n++) units[n] = in_.varint();
-      return String.fromCharCode.apply(null, units); // The trace cuts texts after 1,024
+      const count = in_.varint();
+      if (count > MOST_KEPT) throw this.#damaged('the length of a text');
+      const units = Array.from({ length: count }, () => in_.varint());
+      return String.fromCharCode.apply(null, units);
     };
     if (text) {
       const length = in_.varint();
@@ -703,7 +706,16 @@ export class Shadow {
     const [what, about] = [this.#once(in_), this.#once(in_)];
     this.#objects.set(id, new Ref(id, what, about));
     this.#newest = Math.max(this.#newest, id);
-    if (what === 'Array') this.#lengths.set(id, Number(about));
+    if (what !== 'Array') return;
+    if (Number.isNaN(Number(about))) throw this.#damaged('the length of a list');
+    this.#lengths.set(id, Number(about));
+  }
+  // What V8 never writes. Everything behind such a place would be made up.
+  #damaged(what) {
+    return new Error(`${what}, at step ${this.steps}: the trace cannot be read`);
+  }
+  #noBytecode(offset, { name }) {
+    return this.#damaged(`No bytecode at ${offset} of ${name || 'a function'}`);
   }
   // Millions of objects have the same few names, so each name is kept once.
   #once(in_) {
@@ -747,12 +759,18 @@ export class Shadow {
     return Object.assign(this.#given(v, what), { isMade: true });
   }
 
+  #codeOf(in_) {
+    const code = this.#codes.get(in_.varint());
+    if (!code) throw this.#damaged('A function without its bytecodes');
+    return code;
+  }
   #enter(in_, ended) {
     if (ended) this.#leave(ended);
     this.#endFinished();
-    const code = this.#codes.get(in_.varint());
-    if (!code) throw new Error('A function without its bytecodes: the trace cannot be read');
-    const values = Array.from({ length: in_.varint() }, () => this.#value(in_));
+    const code = this.#codeOf(in_);
+    const count = in_.varint();
+    if (count > in_.length) throw this.#damaged('how much a function was given');
+    const values = Array.from({ length: count }, () => this.#value(in_));
     const passed = this.#toSetter(this.#frames.at(-1), values) ?? this.#passed(this.#frames.at(-1), code, values);
     const caller = this.#frames.at(-1);
     const frame = {
@@ -942,7 +960,7 @@ export class Shadow {
     const offset = f.next + moved;
     this.#finish(f, hasValue, v, offset);
     const i = f.code[LIST][offset];
-    if (!i) throw new Error(`No bytecode at ${offset} of ${f.code.name || 'a function'}: the trace cannot be read`);
+    if (!i) throw this.#noBytecode(offset, f.code);
     this.steps++;
     spend();
     f.last = i;
@@ -1047,7 +1065,7 @@ export class Shadow {
     const held = cell && this.#heldNow(object.v.id, key.v);
     let node = this.#eyes.isShared?.(object.v) ? undefined : held?.node;
     // How long a list is follows from what is put into it, and `arguments` has its length from the beginning.
-    const isLength = key.v === 'length' && (object.v.what === 'Array' || !node);
+    const isLength = key.v === 'length' && (object.v?.what === 'Array' || !node);
     if (cell && !isLength && !(node && isSame(node.v, v)))
       this.#eyes.surprise?.(object, key, v, !node && !held?.isOver);
     // Nobody wrote it, so what the browser says there is asked for again.
@@ -1535,7 +1553,7 @@ export class Shadow {
           }
           this.isInLiteral = false;
         };
-        if (!own) return node;
+        if (!own || !(v instanceof Ref)) return node;
         put(undefined);
         // The rest is there already as well, but the fields have the order in which they stand in the code.
         if (!length && own.some(([, , after]) => after !== undefined)) this.#literals.set(v.id, put);
@@ -1576,14 +1594,14 @@ export class Shadow {
       return;
     }
     if (rule === 'nothing') return;
-    const isPrivate = name === 'CallRuntime' && o[2] === 1 && /^#/.test(this.#get(f, o[1]).v);
+    const isPrivate = name === 'CallRuntime' && o[2] === 1 && /^#/.test(String(this.#get(f, o[1]).v));
     const field = isPrivate && this.#fieldAt(this.#get(f, o[1]).v, `${f.code.number}:${i.offset}`);
     wait((v) => {
       // Which function that is follows from the code. Any other object is a new one each time, made of who knows what.
       if (v === undefined || (v instanceof Ref && (!this.#isForCode || name === 'CreateClosure'))) return constant(v);
-      if (name === 'GetTemplateObject') this.#firm.add(v.id);
-      if (name === 'CreateRestParameter') return this.#rest(f, v) ?? this.#madeOf(v, name);
-      if (/^Create(Unm|M)appedArguments$/.test(name)) return this.#arguments(f, i, v);
+      if (name === 'GetTemplateObject' && v instanceof Ref) this.#firm.add(v.id);
+      if (name === 'CreateRestParameter' && v instanceof Ref) return this.#rest(f, v) ?? this.#madeOf(v, name);
+      if (/^Create(Unm|M)appedArguments$/.test(name) && v instanceof Ref) return this.#arguments(f, i, v);
       const node = this.#madeOf(v, name);
       if (field && v === OTHER) this.#privates.set(node, constant(field));
       return node;
@@ -1679,7 +1697,7 @@ export class Shadow {
       this.#ranUnseen(f, callee.v);
       if (!native) return this.#madeOf(v, `new ${callee.v instanceof Ref ? callee.v.about : ''}`);
       if (v instanceof Ref && COLLECTIONS.has(callee.v.about)) v.collection = callee.v.about;
-      if (callee.v.about === 'Map' && !args.length) this.#maps.add(v.id);
+      if (callee.v.about === 'Map' && !args.length && v instanceof Ref) this.#maps.add(v.id);
       if (args[0]?.v instanceof Ref && !isSpread) this.#eyes.view?.(v, args[0].v, args[1]?.v, callee.v.about);
       if (callee.v.about === 'RegExp' && !isSpread) this.#learn(v, patternOf(args[0]?.v, args[1]?.v));
       this.#workedOut(v, args, newest);
@@ -2126,7 +2144,8 @@ export class Shadow {
   // A property. The length of an array follows from what was put into it.
   #read(f, object, key, v) {
     if (f.returned && isSame(f.returned.v, v)) return f.returned; // A getter of the script
-    if (key.v === 'length' && object.v instanceof Ref && this.#lengths.has(object.v.id))
+    // Anything else is the length of another object than the one that is known here.
+    if (key.v === 'length' && typeof v === 'number' && v >= 0 && this.#lengths.has(object.v?.id))
       this.#lengths.set(object.v.id, v);
     const isLetter = this.precise && isText(object.v) && Number.isInteger(key.v) && typeof v === 'string';
     return (isLetter && this.#letters(object, key, v)) || this.#load(object, key, v);
@@ -2269,7 +2288,13 @@ export class Shadow {
   // A number that a DataView reads out of a buffer, put together from its bytes. Only for a program: what the VM works
   // on can be written in ways that nobody sees here, so there it stays a call.
   #ofBytes({ size, as }, view, [at, little], v) {
-    if (!(at?.v >= 0) || (little && !primitive(little.v)) || typeof v !== 'number' || !this.#eyes.isProgram?.(view.v))
+    if (
+      !primitive(at?.v) ||
+      !(at?.v >= 0) ||
+      (little && !primitive(little.v)) ||
+      typeof v !== 'number' ||
+      !this.#eyes.isProgram?.(view.v)
+    )
       return null;
     const bytes = Array.from({ length: size }, (_, n) => {
       const shift = 8 * (little?.v ? n : size - 1 - n);
@@ -2332,6 +2357,7 @@ export class Shadow {
     const place = isFromEnd ? this.#fromEnd(f, text, args[0], text.v.length) : null;
     if (name === 'at' && !place) return null;
     const at = place ?? args[0] ?? constant(0);
+    if (at.v === OTHER) return null;
     if (name === 'charCodeAt')
       return (this.precise && at.v === 0 && !Number.isNaN(v) && numberOf(text)) || this.#char(text, at, v);
     if (!this.precise || !Number.isInteger(at.v) || at.v < 0) return null;
