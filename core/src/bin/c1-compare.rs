@@ -8,6 +8,7 @@
 
 use c1_core::flow::carried::{reached, Says};
 use c1_core::flow::live::interfaces;
+use c1_core::flow::held::with_held;
 use c1_core::flow::letters::pushes;
 use c1_core::flow::order::join;
 use c1_core::flow::places::Places;
@@ -347,7 +348,7 @@ struct Reads;
 const CODE: [f64; 8] = [3.0, 1.0, 4.0, 1.0, 5.0, 9.0, 2.0, 6.0];
 impl Says for Reads {
     fn read(&mut self, all: &mut Formulas, object: Val, key: Val) -> Option<Val> {
-        let n = match (object, key) {
+        let n = match (object, all.settled(key)) {
             (Val::Object(9), Val::Number(n)) => Some(n as usize).filter(|k| *k as f64 == n)?,
             (Val::Object(9), Val::Text(text)) => (0..CODE.len()).find(|n| all.is_word(text, &n.to_string()))?,
             _ => return None,
@@ -390,6 +391,28 @@ fn shortened(all: &mut Formulas, line: &str) -> Told<()> {
     let mut once = functions.clone();
     places.shorten(&mut once, main, &takes);
     let first = Program::told(places.all, &once);
+    let given = of("given").iter().map(|pair| match pair.list() {
+        Some([to, f]) => Ok((formula(places.all, to)?, formula(places.all, f)?)),
+        _ => Err("what is given is no pair".to_owned()),
+    });
+    let mut constants = HashMap::new();
+    for pair in given.collect::<Told<Vec<_>>>()? {
+        if let Some(Item::Value(v)) = places.all.value(pair.1) {
+            constants.insert(pair.0, v);
+        }
+    }
+    let mut held = Vec::new();
+    for one in once {
+        let Some(known) = with_held(places.all, &one.blocks, &constants) else {
+            held.push("null".to_owned());
+            continue;
+        };
+        let orders = [(known.is_mixed_first, "\"^*\""), (known.is_multiplied_first, "\"*^\"")];
+        let orders: Vec<&str> = orders.into_iter().filter(|(is_there, _)| *is_there).map(|(_, name)| name).collect();
+        let blocks = Program::told(places.all, &[Function { blocks: known.blocks, ..one }]);
+        held.push(format!("{{\"blocks\":{blocks},\"orders\":[{}]}}", orders.join(",")));
+    }
+    let held = held.join(",");
     let mut next = || {
         statements += 1;
         statements
@@ -434,7 +457,7 @@ fn shortened(all: &mut Formulas, line: &str) -> Told<()> {
     }
     let (order, faces) = (order.join(","), faces.join(","));
     let (live, begins) = (list(all, &live), list(all, &begins));
-    print!("{{\"order\":[{order}],\"first\":{first},\"live\":{live},\"faces\":[{faces}],\"went\":{went},");
+    print!("{{\"held\":[{held}],\"order\":[{order}],\"first\":{first},\"live\":{live},\"faces\":[{faces}],\"went\":{went},");
     print!("\"last\":{last},\"begins\":{begins},\"joined\":{joined},\"pushed\":{pushed},");
     println!("\"run\":{run},\"carried\":{carried},\"nested\":[{}]}}", nested.join(","));
     Ok(())

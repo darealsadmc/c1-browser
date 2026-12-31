@@ -8,6 +8,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { dropUnseen, inOrder, interfaces } from '../src/flow.js';
 import { pushes } from '../src/decompile.js';
+import { withHeld } from '../src/held-values.js';
 import { structure } from '../src/structure.js';
 import { programOf as built, skip } from './core.js';
 import { OWN, SHARED } from './flow-programs.js';
@@ -23,6 +24,12 @@ import {
   writtenAs,
 } from './flow-shortened.js';
 
+const GIVEN = [
+  [
+    ['var', 'r0'],
+    ['num', 24],
+  ],
+]; // What a place always holds, for src/held-values.js
 const COUNT = Number(process.env.C1_COUNT ?? 2500);
 const SEED = Number(process.env.C1_SEED ?? 1);
 
@@ -76,7 +83,15 @@ function lineOf({ entry, functions }, effects, same) {
     blocks: toldBlocks(blocks),
   }));
   const pairs = effects.map(({ to, f }) => [told(to), told(f)]);
-  return JSON.stringify({ functions: all, own: OWN, shared: SHARED, same, effects: pairs, evaluated: EVALUATED });
+  return JSON.stringify({
+    functions: all,
+    own: OWN,
+    shared: SHARED,
+    same,
+    effects: pairs,
+    evaluated: EVALUATED,
+    given: GIVEN,
+  });
 }
 function fromJavaScript(program, effects, same) {
   const isSame = (a, b) => [a, b].every((f) => same.some((g) => JSON.stringify(f) === JSON.stringify(g)));
@@ -95,6 +110,10 @@ function fromJavaScript(program, effects, same) {
   const { live } = shortest(started);
   const faces = [...interfaces(started.functions, started.entry).values()];
   return {
+    held: [...once.functions.values()].map((blocks) => {
+      const known = withHeld(blocks, new Map(GIVEN.map(([to, f]) => [JSON.stringify(to), f[1]])));
+      return known && { blocks: [toldBlocks(known.blocks)], orders: [...known.orders].sort().reverse() };
+    }),
     order,
     first: toldAll(once),
     live: places([...live.values()]).sort(),

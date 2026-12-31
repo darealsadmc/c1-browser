@@ -24,7 +24,7 @@ where the JavaScript calculates:
 
 `core/src/formula/accessor.rs` takes the half of `src/accessors.js` that reads formulas.
 
-`core/src/flow` takes `src/flow.js`, `src/structure.js`, `src/carried-numbers.js` and `src/letters-together.js` whole, `callDirectly` of `src/known-methods.js`, and `reachable`, `pushes` and `shortest` of `src/decompile.js`, as of the commit that adds this line.
+`core/src/flow` takes `src/flow.js`, `src/structure.js`, `src/carried-numbers.js`, `src/letters-together.js` and `src/held-values.js` whole, `callDirectly` of `src/known-methods.js`, and `reachable`, `pushes` and `shortest` of `src/decompile.js`, as of the commit that adds this line.
 Both are compared on random programs by `test/core-flow.test.js`, and `test/flow-runs.test.js` runs such programs before
 and after they are made shorter, so that a fault which both have is seen as well.
 
