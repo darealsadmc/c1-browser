@@ -69,7 +69,7 @@ export function viewBar(app, name, choices, facts, ...more) {
             'button',
             { type: 'button', 'aria-pressed': String(on), onfocus: inSight, onclick: choose },
             title,
-            n !== undefined && el('span', { class: 'soft' }, ` ${count(n)}`),
+            n !== undefined && el('span', { class: 'soft' }, ` ${typeof n === 'number' ? count(n) : n}`),
           ),
         ),
       ),
@@ -252,7 +252,7 @@ export const apis = (app, items) => {
       sort: ['n', true],
       attributes: (r) => ({ 'data-api': r.name, chosen: app.state.chosen === `api ${r.name}` }),
       columns: [
-        { key: 'name', title: 'API', width: 'minmax(0, 1.3fr)', value: (r) => r.name, apart: (r) => r.name },
+        { key: 'name', title: 'API', width: 'minmax(0, 1.7fr)', value: (r) => r.name, apart: (r) => r.name },
         { key: 'op', title: 'Op', width: '62px', from: 700, soft: true, value: (r) => r.op },
         EVERY,
         {
@@ -276,7 +276,7 @@ export const apis = (app, items) => {
           value: (r) => r.values,
           text: (r) => count(r.values),
         },
-        { key: 'value', title: 'Last value', width: 'minmax(0, 1.4fr)', value: (r) => resultOf(r.last) },
+        { key: 'value', title: 'Last value', width: 'minmax(0, 1.3fr)', value: (r) => resultOf(r.last) },
         { key: 'sites', title: 'Sites', about: 'Call sites', width: '48px', num: true, value: (r) => r.sites },
         {
           key: 'into',
