@@ -70,6 +70,7 @@ use c1_core::formula::evaluate::Moment;
 use c1_core::formula::text::{quoted, NoNames};
 use c1_core::formula::{Formulas, Item, F};
 use c1_core::ir::json::{read_to, Json};
+use c1_core::value::big::Big;
 use c1_core::value::{number_of_text, text_of_number, CutText, Val};
 use std::collections::{HashMap, HashSet};
 use std::process::ExitCode;
@@ -108,6 +109,15 @@ fn formula(all: &mut Formulas, json: &Json) -> Told<F> {
 fn value(all: &mut Formulas, json: &Json) -> Told<Val> {
     match item(all, json)? {
         Item::Value(v) => Ok(v),
+        Item::BigInt(digits) => {
+            let text = all.written(digits);
+            let ten = Big::of_number(10.0).unwrap_or_default();
+            let mut big = Big::default();
+            for digit in text.chars().filter_map(|c| c.to_digit(10)) {
+                big = big.times(&ten).plus(&Big::of_number(f64::from(digit)).unwrap_or_default());
+            }
+            Ok(all.texts.big(if text.starts_with('-') { big.negated() } else { big }))
+        }
         _ => Err("this is no value".into()),
     }
 }

@@ -66,7 +66,7 @@ export function liftOf(lifted, more = {}, { hasSums = false, hasBig = false } = 
   };
   const valueSeen = (v) => {
     kindOf(v);
-    return valueOf(v);
+    return valueOf(v, hasBig);
   };
   // What a function that was called is, and where its code is
   const names = new Map();

@@ -409,6 +409,16 @@ impl<'r> Lift<'r> {
                 lifted.collections.insert(id);
             }
         }
+        // A program in pieces has a number, but no object of the script stands behind it.
+        let first = s.id_text(PIECES).unwrap_or(u32::MAX);
+        for run in &lifted.runs {
+            let (Some(id), Val::Object(memory)) = (run.program, run.memory) else { continue };
+            if id != memory || id < first {
+                continue;
+            }
+            let [what, about] = ["pieces", ""].map(|word| self.all.word(word));
+            lifted.kinds.entry(id).or_insert(lifted::Kind { what, about });
+        }
         lifted.beside.unseen = s.unseen.all.clone().into_iter().map(|v| self.value(s, v)).collect();
         let callees: Vec<u32> = lifted
             .runs

@@ -78,6 +78,7 @@ pub fn literal(all: &mut Formulas, v: Val) -> Option<String> {
         Val::Number(n) if n == 0.0 && n.is_sign_negative() => "-0".into(),
         Val::Number(n) => text_of_number(n),
         Val::Text(text) => quoted(all.texts.units(text)),
+        Val::BigInt(n) => format!("{}n", all.texts.big_of(n).text()),
         _ => return None,
     })
 }

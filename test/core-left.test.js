@@ -14,7 +14,7 @@ const leftBy = (lifted, names) =>
     const { cells, seen, gone, changed, since } = memoryAfter(lifted, run);
     const found = recorded(lifted, run, names);
     return [
-      [...cells].map(([place, v]) => [place, valueOf(v), seen.has(place), gone.has(place)]),
+      [...cells].map(([place, v]) => [place, valueOf(v, true), seen.has(place), gone.has(place)]),
       [...changed].sort((a, b) => a - b),
       [...since].map(([id, later]) => [id, later.size]).sort(byNumber),
       found && [found.checks, found.more, found.gaps, found.text, found.compared],
@@ -104,6 +104,9 @@ const more = {
   filled: inTurn('new Array(3)', 'o.fill(0)', 'o[1] = 4'),
   'assigned later': inTurn('({ a: S.pop() })', 'Object.assign(o, { b: 1 })', 'o.b; o.c', 'o.a = 2'),
   'taken away later': inTurn('({ a: S.pop(), b: 1 })', 'delete o.b', 'o.b', 'o.c = undefined'),
+  'large whole numbers': gives('[BigInt(S.pop()) ** 30n, -5n, 0n]'),
+  'a large whole number': gives('-(BigInt(S.pop()) ** 60n)'),
+  'a large whole number in its memory': leaves('BigInt(S.pop())'),
   'a date': gives('[S.pop(), new Date(0), /a/g, new Error("x")]'),
 
   'a list in a list': gives('[S.pop(), [1, , "x"], [[]]]'),
@@ -130,7 +133,7 @@ test('what a run left and gave is told the same in Rust', { skip: skip || noCore
   compareLifts(
     t,
     'left',
-    (lifted) => liftOf(fresh(withOther(lifted)), { called: [...namesOf(lifted)] }),
+    (lifted) => liftOf(fresh(withOther(lifted)), { called: [...namesOf(lifted)] }, { hasBig: true }),
     (lifted) => [HELPERS, ...leftBy(withOther(lifted), namesOf(lifted))],
     { more: Object.entries(more) },
   ),
