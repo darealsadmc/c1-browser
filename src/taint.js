@@ -408,7 +408,8 @@ export class Taint {
       this.#comesOut(node, frame.reaction?.nodes ?? []);
     }
     if (each?.settles || each?.reacts) return;
-    const [, number] = (node.op === 'given' && /^parameter (\d+)$/.exec(node.what)) || [];
+    const isLong = isGiven(node) && node.op === 'const' && /^a\d+$/.test(name);
+    const [, number] = isLong ? [name, Number(name.slice(1)) + 1] : /^parameter (\d+)$/.exec(node.what) || [];
     if (number === undefined) {
       if (each?.gives && node.op === 'const' && /^a\d$/.test(name)) this.#objectGiven(node.v, Number(name[1]), each);
       return;
@@ -473,9 +474,9 @@ export class Taint {
     const all = made([node, ...this.#takeBack(frame)], name);
     for (const register of outputs) {
       const { node: out } = frame.regs.get(register) ?? {};
-      if (out?.op === 'given' && name !== 'ResumeGenerator') this.#by.set(out, all);
+      if (out && isGiven(out) && name !== 'ResumeGenerator') this.#by.set(out, all);
     }
-    if (acc.op === 'given' && !(acc.v instanceof Ref)) this.#by.set(acc, all);
+    if (isGiven(acc) && !isObject(acc.v)) this.#by.set(acc, all);
     const objects = node.args.filter(({ v }) => v instanceof Ref);
     // These can define getters or copy fields into an object they are given.
     if (/^(CallRuntime|CallJSRuntime|InvokeIntrinsic)/.test(name))
@@ -575,11 +576,11 @@ export class Taint {
   #comesOut(node, from) {
     const { v } = node;
     const found = this.#oneOf(from.map((one) => this.#settledWith(one)).map((one) => this.#failedWith(one, v)));
-    if (!found || (v instanceof Ref && found.v instanceof Ref && v.id === found.v.id)) return;
+    if (!found || (isObject(v) && found.v instanceof Ref && v.id === found.v.id)) return;
     if (v === undefined && found.v === undefined) return;
     const isIt = found.op === 'made' || isSame(found.v, v);
     const by = isIt ? found : unknown('what a promise gave');
-    if (!(v instanceof Ref)) this.#by.set(node, by);
+    if (!isObject(v)) this.#by.set(node, by);
     else if (found.entries && v.what === 'Array') {
       for (const [n, entry] of found.entries) this.#put(v.id, n, entry);
       this.#born.add(v.id);
@@ -1685,8 +1686,8 @@ export class Taint {
       return plain && owner && node.v !== undefined ? `${owner}.${nameOf(key)}` : null;
     }
     // Better a source without a proper name than one that nobody hears of.
-    if (node.op === 'given' && !this.#by.has(node))
-      return node.v === undefined || node.what === 'LdaConstant' ? null : `unknown: ${node.what}`;
+    if (isGiven(node) && !this.#by.has(node))
+      return node.v === undefined || node.what === 'LdaConstant' ? null : `unknown: ${node.what ?? 'a long text'}`;
     if (node.op !== 'call' || node.name === 'fresh') return null;
     const { v } = node.callee;
     if (isNew(node)) {
@@ -1709,7 +1710,7 @@ export class Taint {
       const from = node.from ?? this.#by.get(node);
       return [...value([from]), ...(typeof object.v === 'string' ? value([object]) : []), [key, 'choice']];
     }
-    if (node.op === 'given') return value([this.#by.get(node)]);
+    if (isGiven(node)) return value([this.#by.get(node)]);
     if (node.op === 'together' || node.op === 'picked') return value(node.args);
     if (node.op === 'call' && node.callee) {
       const named = this.#target(node);
@@ -2117,6 +2118,9 @@ const fixed = (from) => ({ op: 'fixed', args: [], v: OTHER, from });
 // What a function was given with `...`, if its caller did that. A getter runs without a call.
 const spreadBy = (call) =>
   call?.isSpread && (call.name === 'call' || !isNative(call.callee?.v)) ? call.args.at(-1) : undefined;
+const isObject = (v) => v instanceof Ref && v.what !== 'text';
+// What came from somewhere that the walk did not see. A text too long for the trace looks like a constant there.
+const isGiven = ({ op, v }) => op === 'given' || (op === 'const' && v instanceof Ref && v.what === 'text');
 // The trace writes no symbols down, and a private name is one.
 const isSymbol = ({ v }) => typeof v === 'symbol' || v instanceof Ref;
 // Values that the trace does not tell where they were made, such as the bytes of getRandomValues().
