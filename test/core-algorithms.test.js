@@ -218,7 +218,7 @@ test('decompiled programs are the same in Rust', { skip: skip || noHook }, async
   };
   for (const [name, { code, seen }] of Object.entries(programs)) {
     await look(name, code, seen, { seed: 6 });
-    if (name !== 'sort') await look(name, code, seen, { seed: 23, inText: true }); // src/instructions.js throws there
+    await look(name, code, seen, { seed: 23, inText: true });
   }
   const { fnv1a, murmur3 } = programs;
   const halves = (x, c) => `((${x} & 65535) * ${c} + ((((${x} >>> 16) * ${c}) & 65535) << 16)) & -1`;
@@ -228,6 +228,6 @@ test('decompiled programs are the same in Rust', { skip: skip || noHook }, async
   await look('MurmurHash3 by halves', byHalves(murmur3.code), murmur3.seen, {});
   await look('FNV-1a by shifts', fnv1a.code.replace('Math.imul(h, 0x01000193)', shifts), fnv1a.seen, {});
   const says = compare(heard);
-  assert.equal(heard.length, Object.keys(programs).length * 2 + 2);
+  assert.equal(heard.length, Object.keys(programs).length * 2 + 3);
   assert.ok(says.filter((found) => found.some(([[, sure]]) => sure === 'strong')).length >= heard.length / 2);
 });
