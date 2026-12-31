@@ -28,6 +28,21 @@ export const KINDS = {
   return out;
 })`,
 };
+// The same with a machine that has a stack and asks for one instruction after the other.
+const STACK = [1, 0, 1, 1, 2, 1, 2, 3, 1, 0, 1, 2, 2, 3, 4];
+export const WITH_STACK = {
+  ...KINDS,
+  stack: (body, own) => `(function (a, b, d) {
+  const c = [${STACK}], v = [a, b, d], r = []; let p = 0; ${own}
+  while (true) {
+    const o = c[p++];
+    if (o === 1) r.push(v[c[p++]]);
+    else if (o === 2) { const y = r.pop(), x = r.pop(), t = r.length; ${body} }
+    else if (o === 3) { const y = r.pop(), x = r.pop(); r.push(String(x) + '|' + String(y)); }
+    else return r.pop();
+  }
+})`,
+};
 const show = (inputs) => inputs.map((v) => JSON.stringify(v)).join(', ');
 export const answer = (source, inputs) => vm.runInNewContext(`${source}(${show(inputs)})`);
 // The program with other values for what it was given: these are the recorded ones, which are all different.

@@ -411,6 +411,8 @@ export const isCode = (v) => v instanceof Ref && /^(function|native|bound)$/.tes
 //                                            the script did not write is a reading of its own
 //   makesCode(nodes)                         these texts become code now
 //   empty(length)                            the last entry of a list without any was taken
+//   onlyFor(node)                            what comes out now holds for this value only: which argument was read, or
+//                                            how many entries were taken
 //   load(node, object, key)                  what a read gave, also when it was known already
 //   isOwnList(v)                             whether what goes on now made this list, and nobody else has it
 //   write(cell, node, object, key, was)      `cell` is null for a place that has no name, `was` the length of a
@@ -1159,13 +1161,19 @@ export class Shadow {
       if (key.v === 'raw' && v instanceof Ref) this.#firm.add(v.id);
     }
     const variable = this.#aliases.get(object.v?.id)?.get(key.v);
-    if (variable && isSame(this.heldAt(variable[0].v.id, variable[1].v)?.v, v)) return this.#load(...variable, v);
+    if (variable && isSame(this.heldAt(variable[0].v.id, variable[1].v)?.v, v)) {
+      this.#eyes.onlyFor?.(key);
+      return this.#load(...variable, v);
+    }
     if (this.#paged.page && object.v?.id === this.#paged.page.v.id) this.#namesOfPage(key, v);
     this.#eyes.touch?.(object, key);
     if (key.v === 'buffer' && v instanceof Ref && object.v instanceof Ref) this.#eyes.bufferOf?.(object.v, v);
     const match = this.#matches.get(object.v?.id);
     const piece = match && !this.#isOld(match) && match.pieces.get(key.v);
-    if (piece && isSame(piece.v, v)) return piece;
+    if (piece && isSame(piece.v, v)) {
+      this.#eyes.onlyFor?.(key);
+      return piece;
+    }
     if (match && key.v === 'groups' && v instanceof Ref)
       this.#matches.set(v.id, { pieces: match.named, epoch: match.epoch });
     const cell = this.#place(object, key);
@@ -2845,7 +2853,7 @@ export class Shadow {
     const held = Array.from({ length: end }, (_, n) => this.heldAt(list.v.id, was - end + n));
     // What a function of the language wrote there is not known, see #rewritten.
     if (!(v instanceof Ref) || held.some((one) => !one || one.isOver)) return null;
-    if (count.op !== 'const') this.#eyes.takesAsMany?.(count);
+    this.#eyes.onlyFor?.(count);
     const before = this.#load(list, LENGTH, was);
     const at = (n) => plus(before, n - end);
     const all = held.map((one, n) => this.#load(list, at(n), one.v));
