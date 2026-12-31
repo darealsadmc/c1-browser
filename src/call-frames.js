@@ -191,9 +191,12 @@ class Frames {
         for (const key of placesOf(to)) for (const id of lists) held.get(key).add(id);
       }
     }
-    return new Set(
-      statements.filter(({ to }) => to[0] === 'cell').flatMap(({ to }) => listsOf(to[1]).map((id) => `#${id}`)),
-    );
+    const isMap = (f) => f[0] === 'call' && f[1] === 'set' && Array.isArray(f[2]);
+    const written = statements.flatMap(({ to, f }) => [
+      ...(to[0] === 'cell' ? listsOf(to[1]) : []),
+      ...(isMap(f) ? listsOf(f[2]).filter((id) => start.isMap(id)) : []),
+    ]);
+    return new Set(written.map((id) => `#${id}`));
   }
 
   // ---- What the interpreter began with
@@ -886,7 +889,7 @@ class Frames {
     }
     const all = values.map(countOf);
     if (known.kind === 'same') {
-      if (all.every(({ sym, k }) => !sym && k === all[0].k)) return values[0];
+      if (all.every(({ sym, k }) => !sym && Object.is(k, all[0].k))) return values[0];
       learn('moves');
     }
     // One that is always as far from another one is counted from that.
@@ -894,7 +897,7 @@ class Frames {
     for (const s of syms) {
       if ((leader && s.sym !== leader) || apart.has(s.sym)) continue;
       const by = all[0].k - s.all[0].k;
-      if (all.every((x, n) => x.sym === s.all[n].sym && x.k - s.all[n].k === by)) {
+      if (all.every((x, n) => x.sym === s.all[n].sym && Object.is(s.all[n].k + by, x.k))) {
         if (!leader) learn('moves', s.sym);
         return at(s.sym, by);
       }
@@ -1096,6 +1099,7 @@ class Frames {
         const to = target ? ['place', target] : this.#target(s.to, fn, env);
         const list = `@${fn} ${id} ${n}`;
         const isKeptBack = madeBy(s.f) && !this.open.has(list);
+        const put = value.op === 'list' && s.f[0] === 'call' && s.f[1] === 'set' ? this.#putInMap(s, fn, env) : null;
         if (!this.#through(s, fn, env, { body: b.body, n, id })) {
           body.push({ s, call: this.#sites.get(s.fn).get(`${fn} ${id} ${n}`), to: null, f: null });
           isOver = true;
@@ -1104,14 +1108,34 @@ class Frames {
         if (s.fn !== undefined)
           body.push({ s, call: this.#sites.get(s.fn).get(`${fn} ${id} ${n}`), after: env.copy(), to: null, f: null });
         else if (isKeptBack) body.push({ s, made: list, to: null, f: null });
+        else if (put) body.push(put);
         // Where a list lies is known, so nothing has to be put anywhere.
         else if (value.op !== 'list') body.push({ s, f, to });
       }
+      const longer = isOver ? null : this.#longerIn(b, fn, env);
+      if (longer) body.push(longer);
       const end = isOver ? { stop: 'the function never came back' } : this.#end(b.end, fn, env, before.goes.get(id));
       for (const { go } of endsOf(end)) if (go !== undefined) todo.add(go);
       out.push({ id, pc: b.pc, body, end });
     }
     return out;
+  }
+  // `map.set(frame, 5)`: the entry is a variable.
+  #putInMap(s, fn, env) {
+    const [, , map, key, f] = s.f;
+    if (this.value(f, fn, env).op === 'list') return null;
+    const place = this.#entryOfMap(map, key, fn, env);
+    return { s: { ...s, kept: false }, f: this.#formula(f, fn, env), to: ['place', place] };
+  }
+  // A loop that made a list longer is not there any more, so its length is set in its place. Mostly nobody asks for it.
+  #longerIn({ pc, end }, fn, env) {
+    const { place } = this.#roomOf(end, fn, env) ?? {};
+    if (!place) return null;
+    const isShort = this.#truth(this.value(end.test, fn, env));
+    if (isShort === false) return null;
+    const limit = this.#formula(end.test[2], fn, env);
+    const f = isShort ? limit : ['?', this.#formula(end.test, fn, env), limit, ['place', place]];
+    return { s: { pc, pcs: end.pcs ?? [pc] }, f, to: ['place', place] };
   }
   #end(end, fn, env, goes) {
     if (end.test) {
@@ -1136,6 +1160,14 @@ class Frames {
     if (isPlace || CALC[f[0]] || SAYS_HOW_IT_IS.has(f[0])) {
       const value = this.value(f, fn, env);
       if (value.op === 'num') return num(value.v);
+      // Without an answer it would ask a variable for a list that is not put there any more.
+      const asked = isPlace ? [] : f.slice(1).map((a) => this.value(a, fn, env)).filter(({ op }) => op === 'list'); // prettier-ignore
+      if (asked.length) throw new IsOpen(...asked.map(({ list }) => list));
+    }
+    if (f[0] === 'call' && f[1] === 'get' && this.#isMap(f, fn, env)) {
+      const value = this.value(f, fn, env);
+      const place = this.#entryOfMap(f[2], f[3], fn, env);
+      return value.op === 'num' || !place ? num(value.v) : ['place', place];
     }
     const passed = this.#passed(f, fn, env);
     if (passed) return ['invoke', ...passed.map((g) => this.#formula(g, fn, env))];
