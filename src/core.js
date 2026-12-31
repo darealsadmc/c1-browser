@@ -12,7 +12,7 @@ import { neverRan } from './other-ways.js';
 import { codesOf, givePage, pageOf, Ref, stepsOf } from './shadow.js';
 import { STANDARD } from './standard.js';
 
-const MAGIC = 0x33573143;
+const MAGIC = 0x34573143;
 const RULES = [undefined, 'made', 'outside', 'nothing'];
 const SPECIAL = ['<this>', '<context>', '<closure>'];
 const LARGE = 2 ** 32;
@@ -89,6 +89,17 @@ function writeInner(to, entries, isList) {
     if (after !== undefined) to.constant(after);
   }
 }
+// Which constants stand for a function, and where that begins, and which are a BigInt
+function writeNoValues(to, constants) {
+  const inner = constants.flatMap((v, n) => (v?.function === undefined ? [] : [[n, v.function]]));
+  to.number(inner.length, ...inner.flat());
+  const large = [...constants.entries()].filter(([, v]) => typeof v === 'bigint');
+  to.number(large.length);
+  for (const [n, v] of large) {
+    to.number(n);
+    to.text(String(v));
+  }
+}
 /** The bytecodes of a recording as `read` in core/src/walk/code.rs takes them. */
 export function writeCode(to, records, codes = [...codesOf(records).values()]) {
   const names = [...new Set(codes.flatMap(({ at }) => [...at.values()].map((i) => i.name)))];
@@ -110,6 +121,7 @@ export function writeCode(to, records, codes = [...codesOf(records).values()]) {
     }
     to.number(code.constants.length);
     code.constants.forEach((v) => to.constant(v));
+    writeNoValues(to, code.constants);
     const source = scripts.find(({ fields: f }) => f.script === undefined || f.script === code.script)?.fields.source;
     const literals = source ? literalContents(code, source.slice(code.start, code.end)) : new Map();
     to.number(literals.size);
@@ -227,7 +239,7 @@ class Reader {
 }
 
 const BEFORE = 'before'; // As src/by-name.js calls a variable that nobody was seen writing
-const VERSION = 4; // Of question and answer. core/src/walk/search.rs has the same, or it says so and gives no answer
+const VERSION = 5; // Of question and answer. core/src/walk/search.rs has the same, or it says so and gives no answer
 const LOOKS = ['dispatcher, first look, in Rust', 'dispatcher, second look, in Rust'];
 const WHOLE = 2 ** 53; // More steps than any trace has
 const asked = new WeakMap(); // Records -> { decoders, dispatcher }: who looked for them, and why it was not the core
@@ -246,6 +258,16 @@ export function decodersFrom(records, most = Infinity) {
   const byNumber = codesOf(records);
   const codes = [...byNumber.values()];
   const to = questionOf(records, codes);
+  writeStandard(to, records, byNumber);
+  to.long(stepsOf(records).length);
+  to.long(Math.min(most, WHOLE));
+  const { from, ended } = ask(records, 'decoders', to, ['functions that decode texts, in Rust']);
+  if (ended) throw new TooMuch(ended);
+  return from ? readDecoders(from, records, byNumber, most) : null;
+}
+// The names that every page has, and what the script holds that never ran.
+function writeStandard(to, records, byNumber) {
+  const codes = [...byNumber.values()];
   to.texts([...STANDARD]);
   const { fields, globals, within } = neverRan(records, byNumber);
   to.texts([...fields]);
@@ -260,11 +282,6 @@ export function decodersFrom(records, most = Infinity) {
   );
   to.number(inner.length);
   for (const one of inner) to.number(...one);
-  to.long(stepsOf(records).length);
-  to.long(Math.min(most, WHOLE));
-  const { from, ended } = ask(records, 'decoders', to, ['functions that decode texts, in Rust']);
-  if (ended) throw new TooMuch(ended);
-  return from ? readDecoders(from, records, byNumber, most) : null;
 }
 function readDecoders(from, records, codes, most) {
   const code = () => codes.get(from.number());
@@ -309,8 +326,12 @@ function readDecoders(from, records, codes, most) {
  * words for why it did not look through all of the trace, and `until`: the last step that it saw then. `decoders`: what
  * decodersOf() gives for the same steps.
  */
-export function dispatchFrom(records, decoders, { which = 1, fetch, most = Infinity }) {
+export function dispatchFrom(records, decoders, how) {
   const byNumber = codesOf(records);
+  const { from, ended } = ask(records, 'dispatcher', searchOf(records, byNumber, decoders, how), LOOKS);
+  return from ? { ...readDispatch(from, records, byNumber), ended } : null;
+}
+function searchOf(records, byNumber, decoders, { which = 1, fetch, most = Infinity }) {
   const to = questionOf(records, [...byNumber.values()]);
   writeSettings(to, decoders);
   to.long(stepsOf(records).length);
@@ -319,8 +340,22 @@ export function dispatchFrom(records, decoders, { which = 1, fetch, most = Infin
   to.long(Math.min(most, WHOLE));
   to.number(fetch ? 1 : 0);
   if (fetch) to.number(fetch.start, fetch.offset);
-  const { from, ended } = ask(records, 'dispatcher', to, LOOKS);
-  return from ? { ...readDispatch(from, records, byNumber), ended } : null;
+  return to;
+}
+/** The question for a whole lift, `lifted` in core/src/walk/search.rs. `formulas`: how many instructions get some. */
+export function liftQuestion(records, decoders, { formulas = Infinity, ...how } = {}) {
+  const byNumber = codesOf(records);
+  const to = searchOf(records, byNumber, decoders, how);
+  writeStandard(to, records, byNumber);
+  to.long(Math.min(formulas, WHOLE));
+  const scopes = records.filter(({ kind }) => kind === 'ContextNames');
+  to.number(scopes.length);
+  for (const { fields } of scopes) {
+    const names = JSON.parse(fields.value);
+    to.number(fields.object, names.length);
+    for (const one of names.flat()) to.text(`${one}`);
+  }
+  return to.all();
 }
 function readDispatch(from, records, codes) {
   let dispatch = null;

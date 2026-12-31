@@ -4,7 +4,7 @@ use super::by_name::Variable;
 use super::code::{Does, Instruction, Literal, Question, Rule, Scope, Slot, CLOSURE, CONTEXT};
 use super::eyes::Eyes;
 use super::formula::number;
-use super::node::{Call, Kind, Node, Op, N, NONE};
+use super::node::{Call, Kind, Node, Op, LOOKED_UP, N, NONE};
 use super::place::{Holder, Place, SCOPE};
 use super::state::{Caught, Frame, Pending, Register, State, Suspended, Thrown, CALL};
 use super::words::{What, Word};
@@ -67,7 +67,10 @@ impl<E: Eyes> Walk<'_, E> {
         let s = &mut self.state;
         let was = held.node;
         let (code, frame) = gone.or(s.top()).map_or((NONE, 0), |f| (f.code, f.id));
-        let node = s.add(Node { p: code, q: slot, ..Node::new(Op::Reg, s.v(was)).in_frame(frame) });
+        let of = s.nodes.get(was);
+        let is_looked_up = of.is(LOOKED_UP) || (of.op == Op::Cell && !s.is_const(of.args[1]));
+        let flags = if is_looked_up { LOOKED_UP } else { 0 };
+        let node = s.add(Node { p: code, q: slot, flags, ..Node::new(Op::Reg, s.v(was)).in_frame(frame) });
         if let Some(itself) = s.nodes.itself(was) {
             s.nodes.set_itself(node, itself);
         }
@@ -205,7 +208,9 @@ impl<E: Eyes> Walk<'_, E> {
         if s.is_numeric(node) || matches!(s.v(node), Val::BigInt(_)) {
             return node;
         }
-        if number(s.v(node)).is_some() && !s.is_in_memory(node) {
+        let site = s.top().map(|f| s.code.site(f.code, f.last.map_or(0, |i| i.offset)));
+        let is_text = site.is_some_and(|site| s.as_texts.contains(&site));
+        if number(s.v(node)).is_some() && !s.is_in_memory(node) && !is_text {
             self.eyes.counts(&mut self.state, node);
             return node;
         }
@@ -676,7 +681,7 @@ impl<E: Eyes> Walk<'_, E> {
         let name_node = self.state.constant(name);
         match self.within(name_node, at) {
             Within::One(object) => self.store(object, name_node, acc),
-            Within::NobodyKnows => self.eyes.lost(&mut self.state),
+            Within::NobodyKnows => self.loses(name),
             Within::None => {
                 let s = &mut self.state;
                 let (v, position) = (s.v(acc), s.position);
@@ -687,11 +692,17 @@ impl<E: Eyes> Walk<'_, E> {
                         let (object, key) = self.variable(place)?;
                         self.store(object, key, acc);
                     }
-                    None => self.eyes.lost(&mut self.state),
+                    None => self.loses(name),
                 }
             }
         }
         Ok(())
+    }
+    fn loses(&mut self, name: Val) {
+        let name = self.state.texts.text_of(name);
+        let name = String::from_utf16_lossy(self.state.texts.units(name));
+        let name = self.state.words.of(&name);
+        self.eyes.lost(&mut self.state, Some(name));
     }
     // V8 finds a private field, `this.#at`, by a symbol that a variable of the class holds.
     fn key_of(&mut self, node: N) -> N {

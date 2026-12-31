@@ -271,6 +271,26 @@ pub struct Lifted {
     /// Its loop runs a few instructions for each call.
     pub is_pausing: bool,
 }
+impl Lifted {
+    /// All values of the recording in it
+    pub fn values(&self, see: &mut impl FnMut(Val)) {
+        for run in &self.runs {
+            see(run.memory);
+            run.things.held.values().for_each(|v| see(*v));
+            run.values.iter().flatten().for_each(|v| see(*v));
+            run.caller.iter().filter_map(|caller| caller.callee).for_each(&mut *see);
+        }
+        for step in &self.steps {
+            see(step.opcode);
+            for s in &step.stretches {
+                s.effects.iter().for_each(|w| see(w.v));
+                s.calls.iter().flat_map(|call| [Some(call.v), call.key]).flatten().for_each(&mut *see);
+                s.reads.values().chain(s.began.values()).chain(s.known.values()).for_each(|v| see(*v));
+                s.aside.iter().for_each(|(_, v)| see(*v));
+            }
+        }
+    }
+}
 /// `Object.is`, for values that are settled: equal texts can have several numbers before that.
 pub fn is_it(a: Val, b: Val) -> bool {
     match (a, b) {

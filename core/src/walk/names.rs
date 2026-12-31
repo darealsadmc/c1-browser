@@ -122,7 +122,7 @@ pub enum PlaceName {
     Entry(Word, Key),
 }
 /// Whether this is something in memory that has a name: an entry of a list or a field of an object
-fn is_kept(s: &State, object: Val, key: Val) -> bool {
+pub fn is_kept(s: &State, object: Val, key: Val) -> bool {
     object.is_ref() && s.what(object) != Some(What::Scope) && (is_index(key) || matches!(key, Val::Text(_)))
 }
 pub fn is_index(v: Val) -> bool {
@@ -136,7 +136,10 @@ pub fn place_name(s: &mut State, names: &Names, n: N) -> Option<PlaceName> {
     if node.op != Op::Cell {
         return None;
     }
-    let (object, key) = (s.v(node.args[0]), s.v(node.args[1]));
+    name_of_entry(s, names, s.v(node.args[0]), s.v(node.args[1]))
+}
+/// The same for the place `object[key]`
+pub fn name_of_entry(s: &mut State, names: &Names, object: Val, key: Val) -> Option<PlaceName> {
     if s.what(object) == Some(What::Scope) {
         let name = names.of(s, object);
         return s.key(key).map(|key| PlaceName::Variable(name, key));
@@ -181,6 +184,10 @@ impl Pieces {
     /// `page(p >> 6)[p & 63]`: then the address is `p`, not the place in the piece.
     pub fn unit_of(&mut self, s: &mut State, n: N) -> Unit {
         let [object, key] = s.nodes.get(n).args;
+        self.unit_at(s, object, key)
+    }
+    /// The same for the place `object[key]`
+    pub fn unit_at(&mut self, s: &mut State, object: N, key: N) -> Unit {
         let v = s.v(object);
         let program = match (s.id_of(v), v) {
             (Some(id), _) => Program::Object(id),
@@ -276,7 +283,7 @@ fn is_end(s: &mut State, n: N, program: Program) -> bool {
     }
     true
 }
-fn is_length_of(s: &mut State, n: N, program: Program) -> bool {
+pub(super) fn is_length_of(s: &mut State, n: N, program: Program) -> bool {
     let node = *s.nodes.get(n);
     if node.op != Op::Cell || !s.is_length(s.v(node.args[1])) {
         return false;

@@ -60,9 +60,15 @@ pub struct About {
     /// It calls the function that it gets until it is over, and never again.
     pub calls_at_once: bool,
 }
+#[derive(Clone)]
 pub struct Words {
     all: Vec<(Box<str>, About)>,
     by_text: HashMap<Box<str>, Word>,
+}
+impl Default for Words {
+    fn default() -> Self {
+        Words::new()
+    }
 }
 impl Words {
     pub fn new() -> Self {
@@ -102,10 +108,5 @@ impl Words {
     }
     pub fn about(&self, word: Word) -> About {
         self.all[word as usize].1
-    }
-}
-impl Default for Words {
-    fn default() -> Self {
-        Words::new()
     }
 }

@@ -13,6 +13,7 @@ use super::moved::{changer_of, CopiedLists};
 use super::names::{place_name, Names, Pieces, PlaceName, Program, Unit};
 use super::node::{Kind, Op, N, NONE};
 use super::place::{Holder, Key, Place, BOXES};
+use super::scope_copies::ScopeCopies;
 use super::state::{Frame, State};
 use super::unproven::UnprovenNumbers;
 use super::views::ViewsOfBytes;
@@ -46,6 +47,14 @@ pub struct Helped {
     done: Vec<Done>, // Since the last round of a loop
     before: BeforeRun,
     loads: u64, // The program begins with one of them
+    copies: ScopeCopies,
+    met: Met,
+}
+/// Whom the copies of scopes are asked about at the end, in the order in which they were met
+#[derive(Default)]
+struct Met {
+    scopes: Vec<(u32, i64, Holder)>, // With the function that used it, and the level
+    made: Vec<Val>,
 }
 /// What the lift would find in a stretch
 enum Done {
@@ -88,6 +97,8 @@ impl Default for Helped {
             done: Vec::new(),
             before: BeforeRun::default(),
             loads: 0,
+            copies: ScopeCopies::default(),
+            met: Met::default(),
         }
     }
 }
@@ -271,6 +282,7 @@ impl Helped {
         self.about(s, node)
     }
     pub fn enter(&mut self, s: &mut State) {
+        self.enters(s);
         let is_outside = s.frames.len() <= OUTSIDE + 1;
         let caller = s.frames.len().checked_sub(2).map(|n| s.frames[n].id);
         let Some(frame) = s.frames.pop() else { return };
@@ -282,6 +294,54 @@ impl Helped {
         }
         self.flows.iter_mut().for_each(|flow| flow.enter(s, ASKS, &frame, is_outside));
         s.frames.push(frame);
+    }
+    fn run(&self) -> usize {
+        (self.loads / SCOPED) as usize
+    }
+    /// The function `code` is called.
+    pub fn calls_from(&mut self, s: &State, code: u32) {
+        if let Some(caller) = s.top() {
+            let site = (s.function(caller).number, caller.last.map_or(0, |i| i.offset));
+            self.copies.called_from(site, s.code.functions[code as usize].number);
+        }
+    }
+    pub fn uses_scope(&mut self, s: &State, level: i64, scope: Val) {
+        let (Some(f), Some(scope)) = (s.top(), s.id_of(scope)) else { return };
+        let of = s.function(f);
+        self.copies.found(s, self.run(), of, f.forms.from, level, scope);
+        self.met.scopes.push((of.number, level, scope));
+    }
+    pub fn uses_own_scope(&mut self, s: &State, level: Option<i64>, scope: Val) {
+        if let (Some(scope), true) = (s.id_of(scope), s.top().is_some_and(|f| s.function(f).number % 2 == 1)) {
+            self.copies.is_of_loop(self.run(), level, scope);
+        }
+    }
+    pub fn makes(&mut self, s: &State, v: Val) {
+        self.copies.makes(s, self.run(), v);
+        self.met.made.push(v);
+    }
+    // Which functions run the interpreter again and which are busy, their numbers decide.
+    fn enters(&mut self, s: &State) {
+        let [.., caller, f] = s.frames.as_slice() else { return };
+        let (caller, of) = (s.function(caller).number, s.function(f));
+        if caller % 2 == 0 {
+            self.copies.is_busy(caller);
+        }
+        if of.number % 5 == 3 {
+            self.copies.is_guest(of);
+        }
+    }
+    fn of_copies(&mut self, s: &State) -> impl Iterator<Item = f64> {
+        self.copies.settle();
+        let (copies, mut all) = (&self.copies, vec![self.copies.is_any()]);
+        for (function, level, scope) in &self.met.scopes {
+            all.extend([copies.is_several(*function, *level), copies.has(*scope)]);
+        }
+        for of in &s.code.functions {
+            all.extend([copies.is_copied(&of.about), copies.is_accessor(of.number)]);
+        }
+        all.extend(self.met.made.iter().map(|v| copies.is_one_of_many(s, *v)));
+        all.into_iter().map(f64::from)
     }
     pub fn call(&mut self, s: &mut State, node: N) -> Said {
         self.unproven.call(s, node, &|_, _| Vec::new());
@@ -353,6 +413,7 @@ impl Helped {
             numbers.push(s.id_of(*v).map_or(0, |id| names.runs_of(id).len()) as f64);
         }
         numbers.extend(programs.iter().map(|program| f64::from(rewritten.has(*program))));
+        numbers.extend(self.of_copies(s));
         Said { numbers, ..Said::default() }
     }
 }
@@ -370,6 +431,7 @@ impl Said {
     }
 }
 const SET_UP: u64 = 40; // Reads until the program begins
+const SCOPED: u64 = 16; // Reads until the next run, for the copies of scopes
 const EACH: u64 = 4; // Reads of an entry until the next instruction begins
 const RUN: u64 = 32; // Reads until the next run
 const SETTLED: u64 = 50; // Reads until the names are given once more

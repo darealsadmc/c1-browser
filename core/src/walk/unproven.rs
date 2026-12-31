@@ -1,6 +1,7 @@
 //! Which numbers of an interpreter are proven to be numbers, and not only this time: src/unproven-numbers.js, where
 //! the rules are explained. `k++` makes a number of a text, so for a variable that got an input it is `+k + 1`.
 
+use super::before_run::Spot;
 use super::book::Book;
 use super::node::{Node, Op, CHAR, N, NONE};
 use super::place::{Holder, Key, Place, Set, Table, GLOBAL};
@@ -12,7 +13,7 @@ use std::collections::HashMap;
 /// Whether the VM reads its program out of this object. The node is the read, or NONE.
 pub type IsProgram<'a> = dyn Fn(&State, Val, N) -> bool + 'a;
 /// The nodes in a list of arguments
-pub type EntriesOf<'a> = dyn Fn(&State, N) -> Vec<N> + 'a;
+pub type EntriesOf<'a> = dyn Fn(&mut State, N) -> Vec<N> + 'a;
 
 /// They change nothing that they are given and keep nothing of it, except for what they hand to a function of the
 /// script.
@@ -42,6 +43,8 @@ pub struct UnprovenNumbers {
     spoiled: Set<Holder>,                     // Something changed them, or can change them, that is not followed
     globals: Set<Key>,                        // Names of variables of the page
     collections: Set<Holder>,                 // Maps and sets that the script made
+    /// Place in the code that counts up something unproven -> variable -> a node of it
+    pub sites: HashMap<(u32, u32), HashMap<Option<Spot>, N>>,
     known: Book<bool>,                        // Of a sum whether it is proven, and false of values from outside
 }
 impl UnprovenNumbers {
@@ -227,6 +230,22 @@ impl UnprovenNumbers {
         for n in given {
             self.spoil(s, v_of(s, Some(&n)), Val::Undefined);
         }
+    }
+    /// `++` counts this up at `site`.
+    pub fn counts(
+        &mut self,
+        s: &mut State,
+        is_program: &IsProgram,
+        n: N,
+        site: (u32, u32),
+        variable: Option<Spot>,
+    ) {
+        if !self.has(s, is_program, n) {
+            self.sites.entry(site).or_default().insert(variable, n);
+        }
+    }
+    pub fn nodes(&self) -> impl Iterator<Item = N> + '_ {
+        self.sites.values().flat_map(|nodes| nodes.values().copied())
     }
     pub fn swept(&mut self, s: &State) {
         self.known.swept(&s.nodes);

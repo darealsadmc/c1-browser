@@ -32,6 +32,11 @@ kinds! {
 impl Kind {
     pub const NUMBER: Kind = Kind(0);
     pub const OBJECT: Kind = Kind(7);
+    pub fn named(name: &str) -> Option<Kind> {
+        let types = TYPES.iter().position(|other| *other == name);
+        let n = types.or_else(|| Some(TYPES.len() + NAMES.iter().position(|other| *other == name)?));
+        n.map(|n| Kind(n as u32))
+    }
     /// Nothing for a kind that is not known here
     pub fn name(self) -> &'static str {
         let Some(n) = self.0.checked_sub(FIRST) else { return TYPES[self.0 as usize] };

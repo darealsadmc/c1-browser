@@ -107,7 +107,8 @@ const METHODS: &[(&str, &str)] = &[
     ("String", " fromCharCode fromCodePoint raw "),
     ("Symbol", " for keyFor "),
 ];
-fn is_of_language(name: &str) -> bool {
+/// `LANGUAGE` of src/standard.js
+pub fn is_of_language(name: &str) -> bool {
     [TYPED, ERRORS, ALONE].iter().any(|list| is_in(list, name)) || METHODS.iter().any(|(of, _)| *of == name)
 }
 /// Functions of the language that give the same for the same, and what else V8 lists beside them: src/language-functions.js,

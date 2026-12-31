@@ -397,7 +397,7 @@ mod tests {
     }
     #[test]
     fn a_division_and_what_is_left_give_the_whole() {
-        let mut state = 1;
+        let mut state = 1u64;
         for n in 0..20_000 {
             let (a, b) = (some(n % 9, &mut state), some(n / 9 % 6, &mut state));
             let Some((often, left)) = a.divided(&b) else {
@@ -412,7 +412,7 @@ mod tests {
     }
     #[test]
     fn small_ones_are_as_those_of_the_machine() {
-        let mut state = 5;
+        let mut state = 5u64;
         let big = |x: i128| Big::new(x < 0, [0, 32, 64, 96].map(|by| (x.unsigned_abs() >> by) as u32).to_vec());
         for _ in 0..20_000 {
             state = state.wrapping_mul(6364136223846793005u64).wrapping_add(1442695040888963407);

@@ -360,7 +360,10 @@ class Listener {
     return {
       isNew: ({ id, what }) => id >= BOXES || !(isOfSome(id, 5) || (what === 'function' && id % 3 === 1)),
       isInStep: () => !isOfSome(Math.floor(this.shadow.steps / 64), 4),
-      outside: (_, code) => !!isOfSome(code.number, 7),
+      outside: (_, code, site) => {
+        this.helpQuietly((helped) => helped.callsFrom(site, code));
+        return !!isOfSome(code.number, 7);
+      },
       isAccess: ({ v }) => isOfSomeObject(v, 9),
       isChosen: ({ v }) => isOfSomeObject(v, 11),
       isOwnList: (list) => isOfSomeObject(list, 4),
@@ -380,8 +383,14 @@ class Listener {
       isWritten: ({ id }) => numberOf(id) % 2 === 0,
       isOneOfMany: ({ id }) => id % 4 === 3,
       isCopy: (id) => !!(this.how & FOR_SOME) && Number(id.slice(1)) % 6 === 3,
-      usesScope: (f, level, scope) => this.hear('usesScope', [], [levelOf(level), ofValue(scope)]),
-      usesOwnScope: (f, level, scope) => this.hear('usesOwnScope', [], [levelOf(level), ofValue(scope)]),
+      usesScope: (f, level, scope) => {
+        this.hear('usesScope', [], [levelOf(level), ofValue(scope)]);
+        this.helpQuietly((helped) => helped.usesScope(f, level, scope));
+      },
+      usesOwnScope: (f, level, scope) => {
+        this.hear('usesOwnScope', [], [levelOf(level), ofValue(scope)]);
+        this.helpQuietly((helped) => helped.usesOwnScope(f, level, scope));
+      },
       findsScope: (f, level, scope) => {
         this.hear('findsScope', [], [levelOf(level), scope]);
         found.splice(0, 3, ...[scope, ...found.filter((one) => one !== scope)].slice(0, 3));
@@ -403,7 +412,10 @@ class Listener {
       counts: (node) => this.hear('counts', [node]),
       takesAsMany: (count) => this.hear('takesAsMany', [count]),
       takes: (nodes) => this.hear('takes', nodes),
-      makes: (v) => this.hear('makes', [], [ofValue(v)]),
+      makes: (v) => {
+        this.hear('makes', [], [ofValue(v)]);
+        this.helpQuietly((helped) => helped.makes(v));
+      },
       numbered: (was, v) => {
         this.hear('numbered', [], [ofValue(was), ofValue(v)]);
         this.helpQuietly((helped) => helped.numbered(was, v));

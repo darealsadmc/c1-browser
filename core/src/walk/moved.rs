@@ -35,6 +35,44 @@ pub fn changer_of(s: &State, call: &Call, is_one: impl Fn(Holder) -> bool) -> Op
     changes.then(|| about.into())
 }
 
+/// What a list holds after a method that moves its entries, or nothing for another method
+pub fn after(name: &str, before: &[Val], values: &[Val]) -> Option<Vec<Val>> {
+    let mut all = before.to_vec();
+    let length = all.len() as f64;
+    let at = |n: usize, other: f64| match values.get(n) {
+        None | Some(Val::Undefined) => other,
+        Some(Val::Number(x)) if *x < 0.0 => (length + x).max(0.0),
+        Some(Val::Number(x)) => x.min(length),
+        _ => 0.0,
+    } as usize;
+    match name {
+        "reverse" => all.reverse(),
+        "shift" => _ = (!all.is_empty()).then(|| all.remove(0)),
+        "unshift" => _ = all.splice(0..0, values.iter().copied()),
+        "fill" => {
+            let of = values.first().copied().unwrap_or(Val::Undefined);
+            let (from, to) = (at(1, 0.0), at(2, length));
+            (from..to).for_each(|n| all[n] = of);
+        }
+        "splice" => {
+            let from = at(0, 0.0);
+            let count = match values.get(1) {
+                None if values.is_empty() => 0,
+                None => all.len() - from,
+                Some(Val::Number(x)) => (x.max(0.0) as usize).min(all.len() - from),
+                _ => 0,
+            };
+            all.splice(from..from + count, values.iter().skip(2).copied());
+        }
+        "copyWithin" => {
+            let (to, from, end) = (at(0, 0.0), at(1, 0.0), at(2, length));
+            let part = all[from..end.max(from)].to_vec();
+            all.iter_mut().skip(to).zip(part).for_each(|(place, v)| *place = v);
+        }
+        _ => return None,
+    }
+    Some(all)
+}
 /// Lists that one literal of the script made. As long as nobody writes into them they hold the same.
 #[derive(Default)]
 pub struct CopiedLists {

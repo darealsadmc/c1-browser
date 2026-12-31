@@ -31,6 +31,8 @@ pub enum Op {
     Spread,
     /// A read of a global that failed, with its name in `p`
     Global,
+    /// Whether the call in `from` threw something, or whatever did
+    Threw,
     I8,
     U8,
     I16,
@@ -65,6 +67,7 @@ impl Op {
             Op::Imul => "imul",
             Op::Spread => "spread",
             Op::Global => "global",
+            Op::Threw => "threw",
             Op::I8 => "i8",
             Op::U8 => "u8",
             Op::I16 => "i16",
@@ -98,23 +101,26 @@ impl Op {
                 | Op::IsObject
                 | Op::Spread
                 | Op::Global
+                | Op::Threw
         )
     }
 }
 
 /// `as: 'char'`: the number of a letter
-pub const CHAR: u8 = 1;
+pub const CHAR: u16 = 1;
 /// What came to be just now
-pub const MADE: u8 = 2;
-const ASKED: u8 = 4; // Whether it is fixed, see Nodes::is_fixed()
-const FIXED: u8 = 8;
+pub const MADE: u16 = 2;
+const ASKED: u16 = 4; // Whether it is fixed, see Nodes::is_fixed()
+const FIXED: u16 = 8;
 /// One of several nodes with other values, and nobody knows which: whoever is given it has the value V8 says
-pub const OPEN: u8 = 16;
+pub const OPEN: u16 = 16;
 /// A function that was made before the variables it uses had values
-pub const EARLY: u8 = 32;
+pub const EARLY: u16 = 32;
 /// What a function of the language left in a variable of the one that calls it
-pub const LEFT: u8 = 64;
-const SIZED: u8 = 128; // How long a list is in the middle of an instruction: see Size
+pub const LEFT: u16 = 64;
+const SIZED: u16 = 128; // How long a list is in the middle of an instruction: see Size
+/// Reg: what it holds was found by a name that was worked out
+pub const LOOKED_UP: u16 = 256;
 
 /// What a call has beside its arguments, the receiver first
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -173,7 +179,7 @@ pub struct Call {
 #[derive(Clone, Copy)]
 pub struct Node {
     pub op: Op,
-    pub flags: u8,
+    pub flags: u16,
     pub(super) count: u8, // Of the arguments, or MANY
     pub args: [N; 2],     // Or the number of its call
     /// Cell: what was written there just before. Given: the object of a `with`
@@ -203,7 +209,7 @@ impl Node {
     pub fn in_frame(self, id: u64) -> Self {
         Node { args: [(id >> 32) as N, id as N], ..self }
     }
-    pub fn is(&self, flag: u8) -> bool {
+    pub fn is(&self, flag: u16) -> bool {
         self.flags & flag != 0
     }
 }

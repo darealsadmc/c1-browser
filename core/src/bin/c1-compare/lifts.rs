@@ -11,7 +11,7 @@ use c1_core::lifted::{
 use c1_core::value::{CutText, Val};
 use std::collections::{HashMap, HashSet};
 
-fn of<'a>(json: &'a Json, name: &str) -> &'a [Json] {
+pub fn of<'a>(json: &'a Json, name: &str) -> &'a [Json] {
     json.get(name).and_then(Json::list).unwrap_or(&[])
 }
 fn need<'a>(json: &'a Json, name: &str) -> Told<&'a Json> {
@@ -36,7 +36,7 @@ fn thing(all: &mut Formulas, json: &Json) -> Told<Val> {
     }
 }
 /// `5.3`, the entry 3 of the object 5, or the name of a variable
-fn place(all: &mut Formulas, json: &Json, is_entry: bool) -> Told<Place> {
+pub fn place(all: &mut Formulas, json: &Json, is_entry: bool) -> Told<Place> {
     let text = json.text().ok_or("this is no place")?;
     if let Some((id, name)) = text.split_once('.') {
         if let Ok(id) = id.parse() {
@@ -50,7 +50,7 @@ fn place(all: &mut Formulas, json: &Json, is_entry: bool) -> Told<Place> {
 fn is_global(json: &Json) -> bool {
     json.text().is_some_and(|text| text.starts_with("global."))
 }
-fn pair(json: &Json) -> Told<(&Json, &Json)> {
+pub fn pair(json: &Json) -> Told<(&Json, &Json)> {
     match json.list() {
         Some([a, b]) => Ok((a, b)),
         _ => Err("this is no pair".into()),

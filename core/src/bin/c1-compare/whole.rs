@@ -1,0 +1,264 @@
+//! Lifts the VM of a trace. Each line names two files: the question of src/core.js and the steps of the trace. What
+//! comes out is written as test/told-lifts.js writes the lift of the JavaScript.
+
+use crate::{name_of, read_to, Told, DEEPEST};
+use c1_core::formula::text::quoted;
+use c1_core::formula::{Formulas, Item, F};
+use c1_core::lifted::{Ends, Id, Key, Lifted, Origin, Place, Run, Seen, Step, Stretch};
+use c1_core::value::{text_of_number, Val};
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+use std::fs;
+
+thread_local! {
+    // Sums of formulas, if those are asked for: written out, what many formulas share fills gigabytes for a long trace.
+    static SUMS: RefCell<Option<HashMap<F, String>>> = const { RefCell::new(None) };
+}
+fn told(all: &mut Formulas, f: F) -> String {
+    match SUMS.take() {
+        None => crate::told(all, f),
+        Some(mut sums) => {
+            let sum = sum_of(all, &mut sums, f);
+            SUMS.set(Some(sums));
+            quoted(&sum.encode_utf16().collect::<Vec<_>>())
+        }
+    }
+}
+// Of its text with the sums of its parts in their place, as sumOf() of test/told-lifts.js has it
+fn sum_of(all: &mut Formulas, sums: &mut HashMap<F, String>, f: F) -> String {
+    if let Some(sum) = sums.get(&f) {
+        return sum.clone();
+    }
+    let mut parts = vec![quoted(&name_of(all, all.kind(f).0))];
+    for item in all.items(f).to_vec() {
+        parts.push(match item {
+            Item::Formula(part) => sum_of(all, sums, part),
+            item => crate::part_of(all, item),
+        });
+    }
+    let (mut a, mut b) = (0x811c_9dc5_u32, 0x9e37_79b9_u32);
+    for unit in parts.join(",").encode_utf16() {
+        a = (a ^ u32::from(unit)).wrapping_mul(16_777_619);
+        b = (b ^ u32::from(unit)).wrapping_mul(1_540_483_477).rotate_left(13);
+    }
+    let sum = format!("#{a:x}.{b:x}");
+    sums.insert(f, sum.clone());
+    sum
+}
+fn word(all: &mut Formulas, name: Id) -> String {
+    quoted(&name_of(all, name))
+}
+fn value(all: &mut Formulas, v: Val) -> String {
+    match v {
+        Val::Undefined => "{\"u\":0}".into(),
+        Val::Other | Val::Thing(_) => "{\"x\":0}".into(),
+        Val::Null => "null".into(),
+        Val::Bool(is) => is.to_string(),
+        Val::Number(n) if n == 0.0 && n.is_sign_negative() => "{\"n\":\"-0\"}".into(),
+        Val::Number(n) if !n.is_finite() => format!("{{\"n\":\"{}\"}}", text_of_number(n)),
+        Val::Number(n) => text_of_number(n),
+        Val::Text(n) => word(all, n),
+        Val::BigInt(n) => format!("{{\"b\":\"{}\"}}", all.texts.big_of(n).text()),
+        Val::Object(n) => format!("{{\"o\":{n}}}"),
+        Val::Cut(n) => format!("{{\"c\":{n}}}"),
+    }
+}
+fn place(all: &mut Formulas, place: Place) -> String {
+    let (id, key) = match place {
+        Place::Variable(name) | Place::Named(name) => return word(all, name),
+        Place::Entry(id, key) => (id, key),
+    };
+    let mut units: Vec<u16> = format!("{id}.").encode_utf16().collect();
+    match key {
+        Key::Index(n) => units.extend(n.to_string().encode_utf16()),
+        Key::Name(name) => units.extend(name_of(all, name)),
+    }
+    quoted(&units)
+}
+fn list(all: impl IntoIterator<Item = String>) -> String {
+    format!("[{}]", all.into_iter().collect::<Vec<_>>().join(","))
+}
+fn number(n: f64) -> String {
+    if n.is_finite() {
+        text_of_number(n)
+    } else {
+        "null".into()
+    }
+}
+fn stretch(all: &mut Formulas, s: &Stretch) -> String {
+    let mut out = format!("{{\"at\":{},\"path\":{}", word(all, s.at), word(all, s.path));
+    let asks = list(s.conditions.iter().map(|(f, answer)| format!("[{},{answer}]", told(all, *f))));
+    let mut effects = Vec::new();
+    for w in &s.effects {
+        let mut one = format!("{{\"place\":{}", place(all, w.place));
+        if let Some((object, key)) = w.target {
+            one += &format!(",\"target\":[{},{}]", told(all, object), told(all, key));
+        }
+        one += &format!(",\"f\":{},\"v\":{}", told(all, w.f), value(all, w.v));
+        if let Some(low) = w.low {
+            one += &format!(",\"low\":{}", number(low));
+        }
+        if w.since > 0 {
+            one += &format!(",\"since\":{}", w.since);
+        }
+        if w.is_handler {
+            one += ",\"handler\":1";
+        }
+        one += match w.is_seen {
+            Seen::No => "}",
+            Seen::Yes => ",\"seen\":true}",
+            Seen::Perhaps => ",\"seen\":\"perhaps\"}",
+        };
+        effects.push(one);
+    }
+    let mut calls = Vec::new();
+    for call in &s.calls {
+        let mut more = Vec::new();
+        if let Some(key) = call.key {
+            more.push(format!("\"key\":{}", value(all, key)));
+        }
+        if call.marks.moves {
+            more.push("\"moves\":true".into());
+        }
+        if call.marks.is_tried {
+            more.push("\"tried\":1".into());
+        }
+        let more = if more.is_empty() { String::new() } else { format!(",{{{}}}", more.join(",")) };
+        calls.push(format!("[{},{}{more}]", told(all, call.f), value(all, call.v)));
+    }
+    let aliases =
+        list(s.aliases.iter().map(|a| format!("[{},{},{},{}]", told(all, a.f), a.answer, a.is_over, a.is_read)));
+    let reads = list(s.read_order.iter().map(|at| format!("[{},{}]", place(all, *at), value(all, s.reads[at]))));
+    let known = list(s.known.iter().map(|(f, v)| format!("[{},{}]", told(all, *f), value(all, *v))));
+    let aside = list(s.aside.iter().map(|(at, v)| format!("[{},{}]", place(all, *at), value(all, *v))));
+    out += &format!(",\"asks\":{asks},\"effects\":{},\"calls\":{}", list(effects), list(calls));
+    out += &format!(",\"aliases\":{aliases},\"reads\":{reads},\"aside\":{aside},\"known\":{known}");
+    for (name, f) in [("next", s.next), ("here", s.here)] {
+        if let Some(f) = f {
+            out += &format!(",\"{name}\":{}", told(all, f));
+        }
+    }
+    match s.ends {
+        Ends::Loop(name) => out += &format!(",\"loop\":{}", word(all, name)),
+        Ends::Returns(f) => out += &format!(",\"returns\":{}", told(all, f)),
+        Ends::Open => {}
+    }
+    if !s.began.is_empty() {
+        let began = list(s.began.iter().map(|(at, v)| format!("[{},{}]", place(all, *at), value(all, *v))));
+        out += &format!(",\"began\":{began}");
+    }
+    for (name, n) in [("from", s.from), ("to", s.to)] {
+        if let Some(n) = n {
+            out += &format!(",\"{name}\":{}", number(n));
+        }
+    }
+    out + "}"
+}
+fn step(all: &mut Formulas, one: &Step) -> String {
+    let mut out = format!("{{\"kind\":{},\"opcode\":{}", word(all, one.kind), value(all, one.opcode));
+    out += &format!(",\"pc\":{},\"run\":{},\"at\":{}", number(one.pc), one.run, number(one.at));
+    if let Some(next) = one.next {
+        out += &format!(",\"next\":{}", number(next));
+    }
+    if let Some((slot, handler)) = one.from {
+        out += &format!(",\"from\":[{},{}]", word(all, slot), word(all, handler));
+    }
+    if !one.puts.is_empty() {
+        let puts = one.puts.iter().map(|(slot, handler, was)| {
+            let was = was.map_or("null".into(), |was| word(all, was));
+            format!("[{},{},{was}]", word(all, *slot), word(all, *handler))
+        });
+        out += &format!(",\"puts\":{}", list(puts));
+    }
+    let stretches = list(one.stretches.iter().map(|s| stretch(all, s)));
+    out + &format!(",\"stretches\":{stretches}}}")
+}
+fn run(all: &mut Formulas, one: &Run) -> String {
+    let words = |all: &mut Formulas, names: Vec<Id>| list(names.into_iter().map(|name| word(all, name)));
+    let places = |all: &mut Formulas, places: &HashSet<Place>| list(places.iter().map(|at| place(all, *at)));
+    let mut out = format!("{{\"from\":{},\"memory\":{}", number(one.time.0), value(all, one.memory));
+    if one.time.1.is_finite() {
+        out += &format!(",\"until\":{}", number(one.time.1));
+    }
+    if let Some(program) = one.program {
+        out += &format!(",\"program\":{program}");
+    }
+    if let Some(pc) = one.pc {
+        out += &format!(",\"pc\":{}", word(all, pc));
+    }
+    let things: Vec<(Id, Val)> =
+        one.things.names.iter().filter_map(|name| Some((*name, one.things.get(*name)?))).collect();
+    out += &format!(
+        ",\"things\":{}",
+        list(things.into_iter().map(|(name, v)| { format!("[{},{}]", word(all, name), value(all, v)) }))
+    );
+    out += &format!(",\"outputs\":{}", list(one.outputs.iter().map(|f| told(all, *f))));
+    out += &format!(",\"constants\":{}", words(all, one.constants.iter().copied().collect()));
+    out += &format!(",\"unsaid\":{}", words(all, one.unsaid.iter().copied().collect()));
+    out += &format!(",\"said\":{},\"named\":{}", places(all, &one.said), places(all, &one.named));
+    out += &format!(",\"ahead\":{},\"entry\":{}", words(all, one.ahead.clone()), number(one.entry));
+    if let Some(caller) = &one.caller {
+        let (run, step, stretch, call) = (caller.run, caller.step, caller.stretch, caller.call);
+        out += &format!(",\"caller\":{{\"run\":{run},\"step\":{step},\"stretch\":{stretch},\"call\":{call}");
+        if let Some(callee) = caller.callee {
+            out += &format!(",\"callee\":{}", value(all, callee));
+        }
+        if let Some((name, at)) = caller.through {
+            out += &format!(",\"through\":[{},{at}]", word(all, name));
+        }
+        out += "}";
+    }
+    if let Some(values) = &one.values {
+        out += &format!(",\"values\":{}", list(values.iter().map(|v| value(all, *v))));
+    }
+    for (name, id) in [("newest", one.newest), ("before", one.before)] {
+        if let Some(id) = id {
+            out += &format!(",\"{name}\":{id}");
+        }
+    }
+    let scopes = one.scopes.iter().map(|(name, scope)| format!("[{},{}]", word(all, *name), word(all, *scope)));
+    out + &format!(",\"scopes\":{}}}", list(scopes))
+}
+fn written(all: &mut Formulas, one: &Lifted) -> String {
+    let numbers = |set: &HashSet<u32>| list(set.iter().map(|n| n.to_string()));
+    let named = |all: &mut Formulas, map: &HashMap<u32, Id>| {
+        list(map.iter().map(|(id, name)| format!("[{id},{}]", word(all, *name))))
+    };
+    let mut out = format!("{{\"pausing\":{}", one.is_pausing);
+    out += &format!(",\"runs\":{}", list(one.runs.iter().map(|one| run(all, one))));
+    out += &format!(",\"steps\":{}", list(one.steps.iter().map(|one| step(all, one))));
+    let sets = [&one.code, &one.arrays, &one.plain, &one.copied, &one.handlers, &one.listed];
+    for (name, set) in ["code", "arrays", "plain", "copied", "handlers", "listed"].iter().zip(sets) {
+        out += &format!(",\"{name}\":{}", numbers(set));
+    }
+    let maps = [&one.sites, &one.names, &one.spoken, &one.globals];
+    for (name, map) in ["sites", "names", "spoken", "globals"].iter().zip(maps) {
+        out += &format!(",\"{name}\":{}", named(all, map));
+    }
+    let originals = one.variables.iter().map(|(name, called)| format!("[{},{}]", word(all, *name), word(all, *called)));
+    out += &format!(",\"originals\":{}", list(originals));
+    for (name, origin) in [("own", Origin::Own), ("workedOut", Origin::WorkedOut)] {
+        let those = one.origins.iter().filter(|(_, of)| **of == origin);
+        out += &format!(",\"{name}\":{}", list(those.map(|(at, _)| place(all, *at))));
+    }
+    let cuts = one
+        .cuts
+        .iter()
+        .map(|cut| format!("{{\"id\":{},\"length\":{},\"text\":{}}}", cut.id, cut.length, word(all, cut.beginning)));
+    out + &format!(",\"cuts\":{}}}", list(cuts))
+}
+pub fn told_all(_: &mut Formulas, line: &str) -> Told<()> {
+    let line = read_to(line, DEEPEST)?;
+    let read = |name: &str| {
+        let path = line.get(name).and_then(|path| path.text()).ok_or_else(|| format!("{name} has no file"))?;
+        fs::read(path.to_string()).map_err(|why| why.to_string())
+    };
+    let (question, steps) = (read("question")?, read("steps")?);
+    SUMS.set(line.get("sums").map(|_| HashMap::new()));
+    match c1_core::lift(&question, &steps.as_slice()) {
+        Err(fault) => println!("{{\"fault\":{}}}", quoted(&fault.to_string().encode_utf16().collect::<Vec<_>>())),
+        Ok(None) => println!("null"),
+        Ok(Some((mut all, lifted))) => println!("{}", written(&mut all, &lifted)),
+    }
+    Ok(())
+}

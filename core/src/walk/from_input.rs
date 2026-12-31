@@ -190,7 +190,7 @@ fn is_answer(s: &State, n: N) -> bool {
     s.is_native(of) && !s.v(n).is_ref() && !is_function_of_language(s.about(of))
 }
 /// `Math` in `(function (m) { … })(Math)`: the script itself says which object it is.
-fn is_standard_object(s: &mut State, n: N) -> bool {
+pub(super) fn is_standard_object(s: &mut State, n: N) -> bool {
     let node = *s.nodes.get(n);
     if node.op != Op::Cell || !node.v.is_ref() {
         return false;
