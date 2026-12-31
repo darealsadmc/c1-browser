@@ -3,20 +3,23 @@
 
 use super::by_name::{ByName, Found};
 use super::closures::Boxed;
-use super::code::{Code, Does, Function, Instruction, Literal, Slot};
+use super::code::{Code, Does, Function, Inner, Instruction, Kept, Literal, Slot};
 use super::forms::{Forms, FrameForms};
 use super::node::{Call, Kind, Node, Nodes, Op, N, NONE};
-use super::place::{Holder, Key, Keys, Place, Set, Table, ASSIGN, BEFORE, COPIES, EVAL, GLOBAL, LENGTH, SCOPE, SLICE};
+use super::place::{
+    Holder, Key, Keys, Place, Set, Table, ASSIGN, BEFORE, COPIES, EVAL, GLOBAL, LENGTH, PIECES, SCOPE, SLICE, UNNUMBERED,
+};
 use super::remembered::Remembered;
 use super::words::{What, Word, Words};
 use crate::fault::Fault;
 use crate::regexp::RegExp;
 use crate::value::{CutText, Texts, Val};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 pub(super) const MOST_CELLS: usize = 50_000; // Places that are known before the old ones are looked through
 const MOST_PASSED: f64 = 50.0; // Entries of a list that apply() passes on
+const MOST_WHOLE: usize = 5000; // Entries of a list and of what lies in it that are told at once
 const MOST_KEYED: usize = 20_000; // Objects whose names are kept
 pub(super) const NEVER: i64 = -1;
 
@@ -203,6 +206,25 @@ pub struct Frame {
     pub set: Option<Setting>,
     pub(super) forms: FrameForms,
 }
+/// Different values, in the order in which they came
+#[derive(Default)]
+pub struct Unseen {
+    pub all: Vec<Val>,
+    known: HashSet<(u8, u64)>,
+}
+/// The names in an object that are known, in the order in which they came
+#[derive(Default)]
+pub(super) struct Names {
+    pub all: Vec<Key>,
+    known: Set<Key>,
+}
+impl Names {
+    fn add(&mut self, key: Key) {
+        if self.known.insert(key) {
+            self.all.push(key);
+        }
+    }
+}
 /// What was thrown last, by `throw` or by an operation that failed
 #[derive(Clone, Copy)]
 pub(super) struct Thrown {
@@ -268,6 +290,7 @@ impl Page {
 #[derive(Default)]
 pub struct Shared {
     pub keys: Keys, // Only between two walks
+    pub words: Option<Words>, // The same, for a walk that takes names from the one before it
     pub page: Option<Page>,
     pub page_names: Set<Key>,
     pub found: Found,
@@ -360,7 +383,7 @@ pub struct State<'a> {
     pub(super) fields: HashMap<Vec<u16>, Vec<(u32, u32)>>,
     pub(super) bound: Table<Holder, Bound>,
     pub(super) inners: Table<Place, u32>,
-    pub(super) named: Table<Holder, Set<Key>>,
+    pub(super) named: Table<Holder, Names>,
     pub(super) suspended: Table<u32, Table<u64, Suspended>>,
     pub(super) patterns: Table<Holder, Pattern>, // Regular expressions that go on at their lastIndex
     pub(super) regexps: HashMap<Source, Rc<RegExp>>,
@@ -371,6 +394,16 @@ pub struct State<'a> {
     pub(super) epoch: i64,
     pub(super) epochs: i64,
     pub(super) rounds: bool,
+    /// The rule by which nodes of earlier stretches stay known, or 0. What it says is asked of `keeps` of the eyes.
+    pub(super) keep: u32,
+    /// Places in the code where `++` adds one to what another input makes a text: a function and a bytecode
+    pub as_texts: HashSet<(u32, u32)>,
+    pub(super) set_aside: Vec<(i64, u32)>, // Stretches that go on later, each with its rule
+    /// Variables of the page that a VM wrote while it ran: no constants, although it wrote them once
+    pub results: Set<Place>,
+    /// Values that stood in a place which held another one, and nobody was seen writing them
+    pub unseen: Unseen,
+    pub(super) unnumbered: u32, // Lists that have a number of their own here
     pub newest: Holder,
     pub(super) ghosts: i64,
     pub steps: u64,
@@ -462,7 +495,7 @@ impl<'a> State<'a> {
         let mut nodes = Nodes::default();
         let length_text = Val::Text(texts.add_str("length"));
         let length = nodes.add(Node::new(Op::Const, length_text));
-        let mut words = Words::new();
+        let mut words = shared.words.take().unwrap_or_default();
         let (what_word, about) = (words.of("scope"), words.of("global"));
         let global = Object { id: GLOBAL, what: What::Scope, what_word, about };
         let keys = std::mem::take(&mut shared.keys);
@@ -506,6 +539,12 @@ impl<'a> State<'a> {
             epoch: 0,
             epochs: 0,
             rounds: false,
+            keep: 0,
+            as_texts: HashSet::new(),
+            set_aside: Vec::new(),
+            results: Set::default(),
+            unseen: Unseen::default(),
+            unnumbered: 0,
             newest: 0,
             ghosts: 0,
             steps: 0,
@@ -553,19 +592,36 @@ impl<'a> State<'a> {
 
     // ---- What is forgotten
     pub fn cut(&mut self) {
+        self.cut_keeping(0, |_, _, _| false);
+    }
+    /// `keeps(state, rule, node)`: what the eyes say of nodes that are looked through now
+    pub fn cut_keeping(&mut self, rule: u32, keeps: impl FnMut(&mut Self, u32, N) -> bool) {
         self.epochs += 1;
-        self.epoch = self.epochs;
-        self.sweep_when_full();
+        (self.epoch, self.keep) = (self.epochs, rule);
+        self.sweep_when_full(keeps);
+    }
+    /// For what runs in the middle of a stretch and is cut on its own: what was calculated before goes on after it,
+    /// with go_on().
+    pub fn set_aside(&mut self) {
+        self.set_aside.push((self.epoch, self.keep));
+    }
+    pub fn go_on(&mut self) {
+        if let Some(before) = self.set_aside.pop() {
+            (self.epoch, self.keep) = before;
+        }
     }
     /// For a new round of a loop in the function that runs now: only this one and those it calls forget.
     pub fn cut_round(&mut self) {
+        self.cut_round_keeping(|_, _, _| false);
+    }
+    pub fn cut_round_keeping(&mut self, keeps: impl FnMut(&mut Self, u32, N) -> bool) {
         self.rounds = true;
         self.epochs += 1;
         self.epoch = self.epochs;
         if let Some(top) = self.frames.last_mut() {
             top.since = self.epochs;
         }
-        self.sweep_when_full();
+        self.sweep_when_full(keeps);
     }
     pub(super) fn is_old(&self, epoch: i64) -> bool {
         if self.rounds {
@@ -573,17 +629,32 @@ impl<'a> State<'a> {
         }
         epoch != self.epoch
     }
-    fn sweep_when_full(&mut self) {
+    fn sweep_when_full(&mut self, keeps: impl FnMut(&mut Self, u32, N) -> bool) {
         if self.cells.len() > self.sweep_at {
-            self.sweep();
+            self.sweep(keeps);
         }
     }
-    fn sweep(&mut self) {
+    fn sweep(&mut self, mut keeps: impl FnMut(&mut Self, u32, N) -> bool) {
         let since = self.frames.first().map_or(0, |f| f.since);
-        let State { cells, rounds, epoch, lengths, named, keys, nodes, .. } = self;
+        // In rounds the rule of now says nothing.
+        let own = [self.keep].into_iter().filter(|_| !self.rounds);
+        let rules: Vec<u32> = own.chain(self.set_aside.iter().map(|(_, rule)| *rule)).filter(|n| *n != 0).collect();
+        let State { rounds, epoch, set_aside, .. } = self;
+        let (is_rounds, now) = (*rounds, *epoch);
+        let aside: Vec<i64> = set_aside.iter().map(|(epoch, _)| *epoch).collect();
+        let is_needed = |epoch: i64| (if is_rounds { epoch >= since } else { epoch == now }) || aside.contains(&epoch);
+        let mut kept: Set<N> = Set::default();
+        if !rules.is_empty() {
+            let old = self.cells.values().filter(|held| held.node != NONE && !is_needed(held.epoch));
+            for node in old.map(|held| held.node).collect::<Vec<N>>() {
+                if rules.iter().any(|rule| keeps(self, *rule, node)) {
+                    kept.insert(node);
+                }
+            }
+        }
+        let State { cells, lengths, named, keys, nodes, .. } = self;
         cells.retain(|cell, held| {
-            let is_needed = if *rounds { held.epoch >= since } else { held.epoch == *epoch };
-            if held.node == NONE || is_needed {
+            if held.node == NONE || is_needed(held.epoch) || kept.contains(&held.node) {
                 return true;
             }
             let holder = cell.holder();
@@ -656,7 +727,7 @@ impl<'a> State<'a> {
     /// The object for a scope that there are copies of
     pub(super) fn copy_of(&mut self, scope: Holder) -> Result<Val, Fault> {
         let id = scope ^ SCOPE;
-        if id >= SCOPE - COPIES {
+        if id >= PIECES - COPIES {
             return Err(Fault::Wrong("the number of a scope"));
         }
         if let Some(v) = self.contexts.get(&(COPIES + id)) {
@@ -689,6 +760,78 @@ impl<'a> State<'a> {
         self.objects.push(Object { id, what: What::of(what_text.as_bytes()), what_word, about });
         Val::Object(self.objects.len() as u32 - 1)
     }
+    pub(super) fn is_unseen(&mut self, v: Val) {
+        let key = match v {
+            Val::Number(x) => (0, if x.is_nan() { u64::MAX } else { (x + 0.0).to_bits() }),
+            Val::Text(_) => (1, self.key(v).map_or(0, |key| key as u64)),
+            Val::Bool(is) => (2, is as u64),
+            _ => (3, matches!(v, Val::Null) as u64),
+        };
+        if self.unseen.known.len() < MOST_CELLS && self.unseen.known.insert(key) {
+            self.unseen.all.push(v);
+        }
+    }
+    // What a list or an object in a literal has in it, now that it has a number
+    pub(super) fn has_inner(&mut self, id: Holder, inner: u32) {
+        let code = self.code;
+        for entry in &code.inners[inner as usize].entries {
+            let Some(key) = self.key(entry.key) else { continue };
+            match entry.kept {
+                Kept::Inner(inner) => {
+                    self.inners.insert(Place::new(id, key), inner);
+                }
+                Kept::Plain(value) => self.put_value(Place::new(id, key), value),
+            }
+            self.name_in(id, Some(key));
+        }
+    }
+    // One that only a built-in function looks into never gets a number in the trace, so it gets one here.
+    fn is_unnumbered(&mut self, cell: Place, inner: u32) {
+        let Inner { is_list, entries } = &self.code.inners[inner as usize];
+        self.unnumbered += 1;
+        let id = UNNUMBERED + self.unnumbered;
+        let (text, about) = if *is_list { ("Array", entries.len().to_string()) } else { ("object", String::new()) };
+        let (what_word, about) = (self.words.of(text), self.words.of(&about));
+        self.objects.push(Object { id, what: What::of(text.as_bytes()), what_word, about });
+        if *is_list {
+            self.lengths.insert(id, entries.len() as f64);
+        }
+        let v = Val::Object(self.objects.len() as u32 - 1);
+        self.put_value(cell, v);
+        self.inners.remove(&cell);
+        self.name_in(id, None);
+        self.has_inner(id, inner);
+    }
+    /// What lies in a list or an object now, and in those that lie in it unless it `is_flat`, as far as it is known
+    pub fn contents_of(&mut self, whole: Val, is_flat: bool) -> Vec<(Place, Val)> {
+        let (mut found, mut left, mut seen) = (Vec::new(), vec![whole], Set::default());
+        while let Some(v) = left.pop().filter(|_| found.len() < MOST_WHOLE) {
+            let Some(Object { id, what, .. }) = self.object(v).copied() else { continue };
+            if !matches!(what, What::Array | What::Object | What::Typed) || !seen.insert(id) {
+                continue;
+            }
+            let length = self.lengths.get(&id).map_or(0, |length| length.min(MOST_WHOLE as f64) as Key);
+            let mut keys: Vec<Key> = (0..length).collect();
+            keys.extend(self.named.get(&id).into_iter().flat_map(|names| &names.all).filter(|key| **key >= length));
+            for key in keys {
+                let cell = Place::new(id, key);
+                if let Some(inner) = self.inners.get(&cell).copied().filter(|_| !self.forms.filled.contains_key(&cell))
+                {
+                    self.is_unnumbered(cell, inner);
+                }
+                let Some(held) = self.held_now(cell) else { continue };
+                let at = self.cells.get(&cell).map_or(0, |held| held.at);
+                if self.rewritten.get(&id).is_some_and(|step| at < *step) {
+                    continue; // Something else can lie there by now
+                }
+                found.push((cell, held.v));
+                if !is_flat {
+                    left.push(held.v);
+                }
+            }
+        }
+        found
+    }
     /// The number of an object, or the text that it has instead, such as `c12`
     pub fn id_text(&self, holder: Holder) -> Result<u32, String> {
         match holder {
@@ -698,7 +841,9 @@ impl<'a> State<'a> {
             SLICE => Err("slice".into()),
             BEFORE.. => Err(format!("cbefore{}", holder - BEFORE)),
             SCOPE.. => Err(format!("c{}", holder - SCOPE)),
+            PIECES.. => Ok(1_000_000_000 + holder - PIECES),
             COPIES.. => Ok(2_000_000_000 + holder - COPIES),
+            UNNUMBERED.. => Ok(1_500_000_000 + holder - UNNUMBERED),
             _ => Ok(holder),
         }
     }
@@ -803,9 +948,10 @@ impl<'a> State<'a> {
     }
     pub(super) fn name_in(&mut self, holder: Holder, key: Option<Key>) {
         if let Some(keys) = self.named.get_mut(&holder) {
-            keys.extend(key);
+            key.into_iter().for_each(|key| keys.add(key));
         } else if self.named.len() < MOST_KEYED {
-            let keys = key.into_iter().collect();
+            let mut keys = Names::default();
+            key.into_iter().for_each(|key| keys.add(key));
             self.named.insert(holder, keys);
         }
     }
@@ -814,7 +960,8 @@ impl<'a> State<'a> {
         let (object, key) = (self.v(object), self.v(key));
         let Some(Object { id, what, .. }) = self.object(object).copied() else { return false };
         if what == What::Scope {
-            return self.key(key).is_some_and(|key| own.places.contains(&Place::new(id, key)));
+            let place = self.key(key).map(|key| Place::new(id, key));
+            return place.is_some_and(|place| own.places.contains(&place) && !self.results.contains(&place));
         }
         if self.worked.contains(&id) || self.is_page(id) {
             return false;
@@ -826,7 +973,10 @@ impl<'a> State<'a> {
 
     // ---- What nobody can reach any more
     pub(super) fn collect(&mut self, more: &[N], mut hangs_on: impl FnMut(N, &mut Vec<N>)) {
-        let is_open = |epoch: i64| epoch == self.epoch;
+        // What was set aside goes on later.
+        let aside: Vec<i64> = self.set_aside.iter().map(|(epoch, _)| *epoch).collect();
+        let now = self.epoch;
+        let is_open = |epoch: i64| epoch == now || aside.contains(&epoch);
         self.reached.retain(|_, (epoch, _)| is_open(*epoch));
         // What was found in another stretch is not asked for again.
         if !self.rounds {

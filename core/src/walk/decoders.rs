@@ -8,7 +8,7 @@ use super::own::OwnConstants;
 use super::place::{Holder, Key, Place, Set, Table};
 use super::state::{Frame, Gives, Skipped, State};
 use super::ways::{named, Named};
-use super::words::What;
+use super::words::{What, Word};
 use crate::fault::Fault;
 use crate::value::Val;
 use std::collections::{HashMap, HashSet};
@@ -366,7 +366,7 @@ impl Eyes for Decoders<'_> {
     fn surprise(&mut self, s: &mut State, object: N, key: N, v: Val, is_new: bool) {
         self.own.surprise(s, object, key, v, is_new);
     }
-    fn lost(&mut self, _: &mut State) {
+    fn lost(&mut self, _: &mut State, _: Option<Word>) {
         self.own.lose();
     }
     fn call(&mut self, s: &mut State, node: N) {

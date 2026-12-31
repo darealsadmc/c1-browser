@@ -13,6 +13,8 @@
 //!
 //! c1-compare keys FILE: what is known of keys and addresses, see keys.rs.
 //!
+//! c1-compare lift FILE: lifts the VMs of whole traces, see whole.rs.
+//!
 //! c1-compare instructions FILE: what each address of a program did, see nodes.rs.
 //!
 //! c1-compare same-code FILE: which functions are the same, see same_code.rs.
@@ -27,6 +29,8 @@
 //!
 //! c1-compare before FILE: what variables hold before a run, see before.rs.
 //!
+//! c1-compare cutting FILE: what the lift remembers between two steps, see cutting.rs.
+//!
 //! c1-compare states FILE: what a VM held at every step, see states.rs.
 //!
 //! What JSON cannot hold is an object with one name: `{"u": 0}` is undefined, `{"n": "-0"}` a number, `{"b": "5"}` a
@@ -34,6 +38,7 @@
 
 mod algorithms;
 mod before;
+mod cutting;
 mod keys;
 mod lifts;
 mod loops;
@@ -46,6 +51,7 @@ mod searches;
 mod settled;
 mod states;
 mod taint;
+mod whole;
 mod written;
 
 use c1_core::flow::carried::{reached, Says};
@@ -211,21 +217,24 @@ fn answer(all: &mut Formulas, line: &str) -> Told<()> {
 /// The other way round: a formula as `formula` reads it
 fn told(all: &mut Formulas, f: F) -> String {
     let mut out = format!("[{}", quoted(&name_of(all, all.kind(f).0)));
-    for item in all.items(f).to_vec() {
+    for one in all.items(f).to_vec() {
         out.push(',');
-        out += &match item {
-            Item::Formula(part) => told(all, part),
-            Item::BigInt(digits) => format!("{{\"b\":{}}}", quoted(all.texts.units(digits))),
-            Item::Value(Val::Undefined) => "{\"u\":0}".into(),
-            Item::Value(Val::Other) => "{\"x\":0}".into(),
-            Item::Value(Val::Object(n)) => format!("{{\"o\":{n}}}"),
-            Item::Value(Val::Number(n)) if !n.is_finite() || n == 0.0 && n.is_sign_negative() => {
-                format!("{{\"n\":\"{}\"}}", written(all, Some(Val::Number(n))))
-            }
-            Item::Value(v) => written(all, Some(v)),
-        };
+        out += &part_of(all, one);
     }
     out + "]"
+}
+fn part_of(all: &mut Formulas, one: Item) -> String {
+    match one {
+        Item::Formula(part) => told(all, part),
+        Item::BigInt(digits) => format!("{{\"b\":{}}}", quoted(all.texts.units(digits))),
+        Item::Value(Val::Undefined) => "{\"u\":0}".into(),
+        Item::Value(Val::Other) => "{\"x\":0}".into(),
+        Item::Value(Val::Object(n)) => format!("{{\"o\":{n}}}"),
+        Item::Value(Val::Number(n)) if !n.is_finite() || n == 0.0 && n.is_sign_negative() => {
+            format!("{{\"n\":\"{}\"}}", written(all, Some(Val::Number(n))))
+        }
+        Item::Value(v) => written(all, Some(v)),
+    }
 }
 fn name_of(all: &mut Formulas, text: u32) -> Vec<u16> {
     all.texts.units(text).to_vec()
@@ -687,8 +696,10 @@ fn main() -> ExitCode {
         "loops" => loops::unrolled,
         "explain" => lifts::explained,
         "before" => before::told_all,
+        "cutting" => cutting::told,
         "keys" => keys::told,
         "states" => states::told,
+        "lift" => whole::told_all,
         "instructions" => nodes::told_all,
         "one-name" => one_name::told_all,
         "regexp" => searches::searched,
@@ -700,7 +711,10 @@ fn main() -> ExitCode {
         "taint" => taint::told_all,
         "written" => written::told_all,
         _ => {
-            eprintln!("c1-compare before|formulas|flow|frames|loops|explain|keys|instructions|one-name|regexp|algorithms|pops|said|same-code|settled|states|taint|written FILE");
+            eprintln!(
+                "c1-compare before|formulas|flow|frames|loops|explain|keys|instructions|lift|one-name|regexp|algorithms|\
+                 pops|said|same-code|settled|states|taint|written FILE"
+            );
             return ExitCode::FAILURE;
         }
     };

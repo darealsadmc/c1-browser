@@ -1,0 +1,66 @@
+// Whole lifts, in JavaScript and in Rust: from the trace of a script to what each instruction of its VM did.
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { liftQuestion } from '../src/core.js';
+import { decodersOf } from '../src/decoders.js';
+import { findDispatch, lift } from '../src/lift.js';
+import { stepsOf } from '../src/shadow.js';
+import { programOf } from './core.js';
+import { liftOf } from './told-lifts.js';
+
+// What has no order
+const SETS =
+  'code arrays plain copied handlers listed sites names spoken globals originals own workedOut constants unsaid said named ahead known reads began aside'.split(
+    ' ',
+  );
+/** With everything in an order that does not depend on who found it first */
+export function inOrder(v) {
+  if (Array.isArray(v)) return v.map(inOrder);
+  if (!v || typeof v !== 'object') return v;
+  // The steps first: when they differ, all else does too
+  const all = Object.keys(v).sort((a, b) => (b === 'steps') - (a === 'steps') || (a < b ? -1 : 1));
+  const sorted = (name) => {
+    const one = inOrder(v[name]);
+    return SETS.includes(name) ? one.map((entry) => JSON.stringify(entry)).sort() : one;
+  };
+  return Object.fromEntries(all.map((name) => [name, sorted(name)]));
+}
+/** The first places at which two lifts differ, as [path, mine, other] */
+export function differences(a, b, most = 5, at = '') {
+  if (JSON.stringify(a) === JSON.stringify(b)) return [];
+  const isBoth = a && b && typeof a === 'object' && typeof b === 'object' && Array.isArray(a) === Array.isArray(b);
+  if (!isBoth) return [[at, a, b]];
+  const found = [];
+  if (Array.isArray(a) && a.length !== b.length) found.push([`${at}.length`, a, b]);
+  for (const name of new Set([...Object.keys(a), ...Object.keys(b)])) {
+    if (found.length >= most) break;
+    if (Array.isArray(a) && !(name in a && name in b)) continue;
+    found.push(...differences(a[name], b[name], most - found.length, `${at}.${name}`));
+  }
+  return found;
+}
+const LONG = 20_000_000; // Bytes of steps from which on a sum stands for each formula
+/** { mine, other }: the lift of the JavaScript and the one of the core. `other.fault`: why there is none */
+export function both(records) {
+  const dispatch = findDispatch(records);
+  const lifted = dispatch && lift(records, { dispatch });
+  const hasSums = stepsOf(records).length > LONG;
+  const folder = mkdtempSync(path.join(tmpdir(), 'c1-whole-'));
+  try {
+    const [question, steps, lines] = ['question', 'steps', 'lines'].map((name) => path.join(folder, name));
+    writeFileSync(question, liftQuestion(records, decodersOf(records)));
+    writeFileSync(steps, stepsOf(records));
+    writeFileSync(lines, JSON.stringify({ question, steps, ...(hasSums && { sums: 1 }) }));
+    const out = execFileSync(programOf('c1-compare'), ['lift', lines], {
+      encoding: 'utf8',
+      maxBuffer: 1 << 29,
+      env: { ...process.env, RUST_BACKTRACE: '1' },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    return { mine: lifted && inOrder(JSON.parse(liftOf(lifted, {}, { hasSums }))), other: inOrder(JSON.parse(out)) };
+  } finally {
+    if (!process.env.C1_KEEP) rmSync(folder, { recursive: true });
+  }
+}

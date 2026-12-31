@@ -239,7 +239,7 @@ pub fn join_copies(code: &mut Code, texts: &mut Texts, but: Option<u32>) {
         for n in &those[1..] {
             let of = &mut code.functions[*n];
             if of.script != script {
-                of.number = number;
+                (of.number, of.copy_of) = (number, Some(those[0] as u32));
             }
         }
     }

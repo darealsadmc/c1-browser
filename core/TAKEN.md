@@ -172,8 +172,8 @@ the eyes use it.
 
 ## Not taken yet
 
-- Of what only the formulas of a program need: `keep`, `setAside`, `begin`, `unseen` and `results`. C1 does not use this
-  part yet.
+- Of what only the formulas of a program need: `begin`, for a walk from the middle of a trace. C1 does not use this part
+  yet.
 
 - What `src/structure.js` does with code that is nested very deep: from `NESTED` levels on it keeps a jump instead of one
   more level, and from `MOST_LEVELS` on it writes cases. `core/src/flow/structure.rs` nests however deep that is.
@@ -204,7 +204,8 @@ first difference, time and memory. The way `as for sources` also has the eyes th
 `runsWith`, `oneOf`, `isShared`, `isAsked` and `everyRead`, and which list was passed entry by entry.
 
 `test/core-forms.test.js` compares what only the formulas of a program need, on small programs with one form of the
-language each, in two ways: everything is new, and only some objects are new and some functions outside. Its eyes
+language each, in three ways: everything is new, only some objects are new and some functions outside, and some
+formulas stay known behind a cut, some functions are cut on their own and each list is told whole. Its eyes
 choose by the numbers in the trace, so that both sides choose the same. Of 182 faults that were planted in the Rust such
 programs showed 169. The other 13, so nobody knows whether these are the same:
 
@@ -258,6 +259,11 @@ every question about every step and place. 3,000 of them had no difference. Of 4
 three cannot change an answer. How many bytes it takes (`bytes`) is not there yet. `values-before`, what variables hold
 before a run, is compared there as well: of 18 planted faults 16 were shown, and the other two cannot change an answer.
 
+`walk/cutting.rs` is the first piece of the lift itself: `Handlers`, `EachStep`, `interpreterAmong` and `withLoopAround`
+of `src/lift.js`. `test/core-cutting.test.js` compares each answer of 3,300 random programs. Of 36 planted faults 35 were
+shown, and the other one cannot change an answer. The loops of a dispatcher are a set there, and their order is not
+compared.
+
 `same-code`, which functions of two recordings are the same and which were made from a text more than once, is compared
 alone by `test/core-same-code.test.js`: random functions in two recordings, with functions inside of them, loops and one
 thing changed here and there. 10,000 pairs had no difference. For that the tables say which constants are functions and
@@ -270,8 +276,16 @@ as the same on both sides.
 finished steps and is compared alone by `test/core-one-name.test.js`: random steps whose objects go from variable to
 variable in up to three runs. 32,000 of them had no difference, and neither had 236 lifts of random VMs, 62 of which
 got new names. Of 42 planted faults 39 were shown; the other three cannot change an answer, because the entry of an
-object is never the name of a variable. `name_outputs` needs the place of each output, which `Run` does not keep yet.
-When two names of one object ask the same question and the recording has two answers, JavaScript takes the one that was
-asked first later, and Rust the one whose formula is newer.
+object is never the name of a variable. When two names of one object ask the same question and the recording has two
+answers, JavaScript takes the one that was asked first later, and Rust the one whose formula is newer.
 
-C1 does not use any of this yet: it waits for the rest of the lift.
+`walk/lift/` is the lift itself, `cut` and `lift` of `src/lift.js`: from the trace of a script to its runs, steps and
+formulas. `test/core-lift.test.js` compares all of it on random programs and on the VMs of the benchmark, with the
+parts that Rust does not have yet taken out of the JavaScript by `test/lift-without.js`. Those are:
+
+- `made-functions.js`, functions that a program makes and calls
+- a dispatcher that calls what it picked by a name or out of a tree (`call-sites.js`)
+- `VmStates` during a lift, and the walk in parts that long traces need
+- how a run ends, and the lists and variables that it began with
+
+C1 does not use any of this yet: it waits for these.

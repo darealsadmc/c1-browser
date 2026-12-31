@@ -20,8 +20,12 @@ pub const BEFORE: Holder = 3 << 30;
 pub const MOST_IDS: u64 = 1 << 30;
 /// Objects that only the formulas have, with a number behind it
 pub const BOXES: Holder = 1 << 30;
+/// Lists in a literal that only a function of the language looks into: they never get a number in the trace.
+pub const UNNUMBERED: Holder = BOXES | 1 << 28;
 /// Scopes that there are copies of, with their number behind it
 pub const COPIES: Holder = BOXES | 1 << 29;
+/// Programs in pieces, which are no objects
+pub const PIECES: Holder = COPIES | 1 << 28;
 
 /// The number of an entry, or that of a name in `Keys` with NAME
 pub type Key = u32;
@@ -147,6 +151,11 @@ impl Keys {
             Val::Thing(_) => self.named("[object Object]"),
             Val::Other | Val::Object(_) | Val::Cut(_) => return None,
         })
+    }
+    /// The same for a text that `of` was asked for before
+    pub fn known(&self, v: Val) -> Option<Key> {
+        let Val::Text(n) = v else { return None };
+        self.of_texts.get(n as usize).copied().filter(|key| *key != UNKNOWN)
     }
     pub fn named(&mut self, name: &str) -> Key {
         self.of_units(&name.encode_utf16().collect::<Vec<_>>())

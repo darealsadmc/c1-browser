@@ -15,8 +15,34 @@ export function valueOf(v) {
   if (!(v instanceof Ref)) return told(v);
   return v.what === 'text' ? { c: v.id } : { o: v.id };
 }
-/** The lift as one line, without its shapes and ways. `more`: what else belongs into that line */
-export function liftOf(lifted, more = {}) {
+const { imul } = Math;
+// A short sum of a formula: of its text with the sums of its parts in their place, so each part is worked out once.
+// Written out, what many formulas share fills gigabytes for a long trace.
+function sumOf(f, sums) {
+  if (sums.has(f)) return sums.get(f);
+  const isMarked = f[0] === 'num' && f.length > 3;
+  const text = (isMarked ? told(f) : f)
+    .map((part) => (Array.isArray(part) ? sumOf(part, sums) : str(told(part))))
+    .join();
+  let [a, b] = [0x811c9dc5, 0x9e3779b9];
+  for (let i = 0; i < text.length; i++) {
+    const unit = text.charCodeAt(i);
+    a = imul(a ^ unit, 16777619);
+    b = imul(b ^ unit, 1540483477);
+    b = (b << 13) | (b >>> 19);
+  }
+  const sum = `#${(a >>> 0).toString(16)}.${(b >>> 0).toString(16)}`;
+  sums.set(f, sum);
+  return sum;
+}
+/**
+ * The lift as one line, without its shapes and ways. `more`: what else belongs into that line. `hasSums`: a sum stands
+ * for each formula.
+ */
+export function liftOf(lifted, more = {}, { hasSums = false } = {}) {
+  const sums = new Map();
+  const formula = hasSums ? (f) => sumOf(f, sums) : told;
+  const ofText = (f) => formula(toldText(f));
   const { runs, steps, dispatch, isHandler, listed, literalOf, began, globals, variables, nameOf } = lifted;
   const [code, cuts, arrays, plain, handlers] = [new Set(), new Map(), new Set(), new Set(), new Set()];
   const copied = new Set();
@@ -48,20 +74,20 @@ export function liftOf(lifted, more = {}) {
   const from = (origin) => [...(began ?? [])].filter(([place, o]) => place && o === origin).map(([place]) => place);
   const pairs = (all) => [...all].filter(([place]) => place).map(([place, v]) => [place, value(v)]);
   const known = (places) => [...(places ?? [])].filter(Boolean);
-  const endOf = (ends) => (ends?.returns ? { returns: told(ends.returns) } : ends && { loop: ends });
-  const maybe = (name, f) => f && { [name]: told(f) };
+  const endOf = (ends) => (ends?.returns ? { returns: formula(ends.returns) } : ends && { loop: ends });
+  const maybe = (name, f) => f && { [name]: formula(f) };
   const stretch = (s) => ({
     at: s.at,
     path: s.path,
     asks: s.conditions.map(([f, answer]) => {
       if (typeof answer !== 'boolean') throw new Untold('an answer');
-      return [told(f), answer];
+      return [formula(f), answer];
     }),
     effects: s.effects.map(({ place, target, f, v, low, since, isHandler: puts, isSeen }) => {
       return {
         place,
-        ...(target && { target: told(target) }),
-        f: told(f),
+        ...(target && { target: formula(target) }),
+        f: formula(f),
         v: value(v),
         ...(low && { low: Number(low) }),
         ...(since && { since }),
@@ -75,16 +101,16 @@ export function liftOf(lifted, more = {}) {
         ...(moves && { moves }),
         ...(isTried && { tried: 1 }),
       };
-      return [told(f), value(v), ...(Object.keys(more).length ? [more] : [])];
+      return [formula(f), value(v), ...(Object.keys(more).length ? [more] : [])];
     }),
     ...maybe('next', s.next),
     ...endOf(s.ends),
     ...maybe('here', s.here),
-    aliases: s.aliases.map(([f, ...is]) => [told(f), ...is.map(Boolean)]),
+    aliases: s.aliases.map(([f, ...is]) => [formula(f), ...is.map(Boolean)]),
     reads: pairs(s.reads),
     ...(s.began && { began: pairs(s.began) }),
     aside: pairs(s.aside),
-    known: [...s.known].map(([f, v]) => [toldText(f), value(v)]),
+    known: [...s.known].map(([f, v]) => [ofText(f), value(v)]),
     ...s.counter,
   });
   const all = {

@@ -190,6 +190,8 @@ type Sizes = Vec<(u32, Option<u32>)>;
 
 pub struct Function {
     pub number: u32,
+    /// The first one that does the same, by its place in the list, if this one is a copy of it: see same_code.rs
+    pub copy_of: Option<u32>,
     pub script: u32,
     pub start: u32,
     pub end: u32,
@@ -207,6 +209,12 @@ pub struct Function {
     literals: HashMap<u32, Sizes>,
     /// As the trace describes a function
     pub about: String,
+}
+impl Code {
+    /// A place in the code, which all copies of a function share
+    pub fn site(&self, function: u32, offset: u32) -> (u32, u32) {
+        (self.functions[function as usize].copy_of.unwrap_or(function), offset)
+    }
 }
 impl Function {
     pub fn at(&self, offset: i64) -> Option<Instruction> {
@@ -273,6 +281,16 @@ impl Function {
             (0, slot - NAMED)
         }
     }
+    /// The same as the formulas have it
+    pub fn name_of(&self, slot: Slot) -> String {
+        match self.register_name(slot) {
+            (0, n) => format!("r{n}"),
+            (1, n) => format!("a{n}"),
+            (_, THIS) => "<this>".into(),
+            (_, CONTEXT) => "<context>".into(),
+            _ => "<closure>".into(),
+        }
+    }
     /// The entries that the literal of this bytecode has from the start, if that is sure. `length`: that of a list
     pub fn literal(&self, offset: u32, length: Option<f64>) -> Option<u32> {
         let sizes = self.literals.get(&offset)?;
@@ -286,6 +304,7 @@ impl Function {
     }
 }
 
+#[derive(Default)]
 pub struct Code {
     pub names: Vec<Name>,
     pub functions: Vec<Function>,
@@ -557,6 +576,7 @@ impl Reader<'_, '_> {
         }
         let about = format!("{script}:{start}");
         Ok(Function {
+            copy_of: None,
             number,
             script,
             start,
