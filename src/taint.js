@@ -315,6 +315,9 @@ export class Taint {
     // What reduce(), every() and the like give is what the last run gave, and a longer list has another last one.
     const count = callee?.v?.what === 'native' && this.#counts.get(receiver?.v?.id);
     if (count && gone.acc.v !== undefined) gone.acc = picked(gone.acc, count);
+    // That there was a last run at all is what the ones before it decided.
+    if (isNative(callee?.v) && known.ASKS.has(callee.v.about) && from.size)
+      gone.acc = picked(gone.acc, fixed(asChoice(from)));
   }
   // A built-in runs this function for the entries of a list, Map or Set, or for the letters of a text: { of, at, some,
   // before }. `at` is which entry it is, if that is known, `some` stands for one of them, and `before` is what the last
@@ -747,8 +750,10 @@ export class Taint {
     if (node.op !== 'cell' || node.from || this.#seen.has(node)) return;
     this.#seen.add(node);
     const { v } = object;
-    // A function that nobody watched is told when it is called.
-    if ((node.v === undefined && !this.#counts.has(v?.id)) || isCode(node.v)) return;
+    // A function that nobody watched is told when it is called, and nothing holds nothing, unless a reading chose what
+    // was written there or how many there are.
+    const isNothing = node.v === undefined && !(v instanceof Ref && (this.#counts.has(v.id) || this.#isOpen(v)));
+    if (isNothing || isCode(node.v)) return;
     if (typeof v === 'string') return;
     const by = (from) => from && this.#by.set(node, from);
     if (!(v instanceof Ref)) return by(unknown('a property'));
@@ -2352,7 +2357,10 @@ const isGiven = ({ op, v }) => op === 'given' || (op === 'const' && v instanceof
 const isSymbol = ({ v }) => typeof v === 'symbol' || v instanceof Ref;
 // Values that the trace does not tell where they were made, such as the bytes of getRandomValues().
 const MOST_CHOICES = 32; // Promises that can be the one that came out
-const isUnseen = (node) => node.op === 'made' && /^(bytes|settled)$/.test(node.name) && node.v === OTHER;
+const isUnseen = (node) =>
+  node.op === 'picked'
+    ? isUnseen(node.args[0])
+    : node.op === 'made' && /^(bytes|settled)$/.test(node.name) && node.v === OTHER;
 // The arguments that say where something is written.
 const placesIn = (name, given) => (known.PLACES[name] ?? [0]).map((n) => given[n]);
 const nameOf = (key) => (isSymbol(key) ? 'a symbol' : String(key.v));

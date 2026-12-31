@@ -219,6 +219,48 @@ for (const [name, [code, how]] of Object.entries(CHOSEN))
     );
     assert.deepEqual(new Set(from.map(([, one]) => one)), new Set(how ? [`Math.random:${how}`] : []));
   });
+// What stands where a reading could have written: nothing, or a number made of two bytes. p is 0 and made of a reading.
+const OVER = {
+  // [program, sources of what is handed out]
+  'nothing was written': ['const v = [1, 7]; v[p] = undefined; v[0] | 0', 'Date.now:choice'],
+  'nothing was there': ['const v = [1, 7, undefined]; v[p] = 4; typeof v[2]', 'Date.now:choice'],
+  'nothing behind the end': ['const v = [1, 7]; v[p] = 4; typeof v[5]', 'Date.now:choice'],
+  'nothing under a name': ['const v = { a: 1 }; v["b" + p] = 4; typeof v.b1', 'Date.now:maybe'],
+  'nothing, and no reading': ['const v = [1, undefined]; v[0] = 4; typeof v[1]'],
+  'nothing under another name': ['const v = { a: 1 }; v["b" + p] = 4; typeof v.c'],
+  'two bytes, taken off': [
+    'const v = [...new Uint16Array(new Uint8Array([a, 1, 5, 2]).buffer)]; v[p + 1] = 4; v.shift()',
+    'Math.random:value,Date.now:choice',
+  ],
+  'two bytes, read': [
+    'const v = [...new Uint16Array(new Uint8Array([a, 1, 5, 2]).buffer)]; v[p + 1] = 4; v[0]',
+    'Math.random:value,Date.now:choice',
+  ],
+};
+for (const [name, [code, how]] of Object.entries(OVER))
+  test(`a place that could have been written: ${name}`, { skip }, async () => {
+    const from = await handedOut(
+      `const q = Date.now(), p = q - q, a = 3 + ((${R} * 200) | 0); Symbol.for(String(eval(${JSON.stringify(code)})));`,
+    );
+    assert.deepEqual(new Set(from.flatMap(([, one]) => one.split(' '))), new Set(how?.split(',') ?? []));
+  });
+// every() and some() stop at the first no or yes, so each answer before the last one had a part in it.
+const ASKED = {
+  // [program, sources of what is handed out]
+  every: ['[r, 1].every((x) => x === 1 || x === 0)', 'choice'],
+  'every, asked for the last': ['[r, 1].map((x) => x + 1).every((x) => x > 0)', 'choice'],
+  some: ['[r, 0].some((x) => x === 2)', 'choice'],
+  'some of bytes': ['new Uint8Array([r, 0]).some((x) => x === 2)', 'choice'],
+  'three entries': ['[1, r, 2, 0].some((x) => x === 3)', 'choice'],
+  'of constants': ['[1, 0].some((x) => x === 2)'],
+  'behind the one that stopped it': ['[2, r].some((x) => x === 2)'],
+  'reduce, which never stops': ['[r, 5].reduce((a, b) => b)'],
+};
+for (const [name, [code, how]] of Object.entries(ASKED))
+  test(`each answer has a part: ${name}`, { skip }, async () => {
+    const from = await handedOut(`const r = (${R} * 2) | 0; Symbol.for(String(eval(${JSON.stringify(code)})));`);
+    assert.deepEqual(new Set(from.map(([, one]) => one)), new Set(how ? [`Math.random:${how}`] : []));
+  });
 // Written to an object, or under a name, that a reading chose: with the other one it would stand somewhere else.
 const WROTE = {
   // [program, sources of what is handed out]

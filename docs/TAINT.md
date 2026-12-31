@@ -154,7 +154,7 @@ letters for every text on the way.
 Only what is written in the code, and what objects hold that were made while the trace watched and that only watched code or known built-in
 functions changed. Everything else is `unknown: ...`, with what it is: a field of an object, a parameter, a variable, a function without its code.
 
-- `undefined` is told as nothing, since it holds nothing that could be sent.
+- `undefined` is told as nothing, since it holds nothing that could be sent, unless a reading chose the place where it stands.
 - Callbacks, getters, `toString()`, generators and async functions of the script are followed. What a built-in function gives after it ran them
   has the sources of all that they returned.
 - A source belongs to the entry it was written to, and not to the list, Map or object around it. Entries are followed through `push`, `pop`,
@@ -171,7 +171,7 @@ functions changed. Everything else is `unknown: ...`, with what it is: a field o
   whole, and not of its entries: with another length there are more or less of the same ones. A packed body does not name it for each field.
   Its length is handed out beside the entries, as `length`. An entry does have it where another length gives another entry: behind such a list
   in `concat`, after `reverse`, with a place counted from the end (`pop`, `at(-1)`, `slice(-1)`), in what `reduce` or `every` made of all of
-  them, and where nothing is there. Whether an entry is there at all is a decision, and so is a loop over the list: neither is told.
+  them, and where nothing is there. Whether an entry is there at all is a decision, and so is a loop over the list, also one that `forEach` runs: neither is told.
 - The name of a field has sources of its own, also in a copy of the object. After functions that move fields and are not followed one by one,
   such as `JSON.parse` and `Object.fromEntries`, a name has the sources of the whole as `maybe`, as its value does.
 - A function that a built-in runs is given the entry, its place, or what it gave before (`reduce`). The place is a constant. A Map, a Set and
