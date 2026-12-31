@@ -29,7 +29,7 @@ script, not only as the `this` of a function.
 Every source is one of three kinds:
 
 - `value`: it went into the calculation.
-- `choice`: it only picked which element of a table was read.
+- `choice`: it only picked which element of a table was read, or in which place something was written.
 - `maybe`: it is in the same list, Map or object, and the trace does not tell whether it is in this entry. The verbs show it as `maybe_made_of`.
 
 `new Date()` and `new` of a class of the browser are sources by that name. `new Uint8Array(4)`, `new Date(5)` or `new URL(text)` are not: they
@@ -160,6 +160,14 @@ functions changed. Everything else is `unknown: ...`, with what it is: a field o
 - A source belongs to the entry it was written to, and not to the list, Map or object around it. Entries are followed through `push`, `pop`,
   `shift`, `unshift`, `splice`, `slice`, `concat`, `reverse`, `map`, `filter`, `find`, `at`, spreading, taking apart, iterating, `split` with a text
   and `set` and `get` of a Map. After other functions that move entries, such as `sort`, an entry has the sources of the whole list as `maybe`.
+- After `list[r] = 9` with `r` made of a reading, every entry could have been the one that was written. So each of them has the reading as a
+  `choice`, until something is written to it at a known place. The same holds for the places that `splice`, `fill`, `set`, `copyWithin` and the
+  functions of a `DataView` are given, for `slice(r)` and for a window onto a buffer that begins at `r`. An object with numbers as keys counts
+  as a list. A chosen name, `o['a' + r] = 9`, says nothing about the other fields.
+- The name of a field has sources of its own, also in a copy of the object. After functions that move fields and are not followed one by one,
+  such as `JSON.parse` and `Object.fromEntries`, a name has the sources of the whole as `maybe`, as its value does.
+- A function that a built-in runs is given the entry, its place, or what it gave before (`reduce`). The place is a constant. A Map, a Set and
+  `sort` do not tell which entry it is, so there it is `maybe` any of them.
 - What a method gives is not in its object afterwards: `Math.random()` leaves no trace on `Math.abs(560)` or `Math.PI`.
 - A function without a rule could have changed the objects it was given. Their entries have it as `maybe` from then on.
 - A byte belongs to its buffer and its place there (`src/taint-bytes.js`). Typed arrays, `DataView` and the buffer are windows onto it, so a
@@ -184,6 +192,8 @@ functions changed. Everything else is `unknown: ...`, with what it is: a field o
 
 - **Decisions.** `if (navigator.webdriver) x = 1` makes `x` depend on the reading, but its value is a constant and is told as one. Only a test
   shows such a dependency: change the reading in a replay and see what moves (`c1 what-if`).
+- **How many there are.** `Array.from({ length: r })` or `text.split(/\d/)` can give more or fewer pieces with another reading. That is a
+  decision too: the commas that `join` puts between them have no source.
 - **Texts longer than 1,024 characters** that a script makes while it runs are not in the trace whole. They get all sources, unsplit.
 - **WebCrypto, workers and WASM.** What comes out of them has the sources of what went in only when both ends are in the same call. Messages
   between threads are not followed yet.
@@ -192,6 +202,11 @@ functions changed. Everything else is `unknown: ...`, with what it is: a field o
 - **Classes with private methods or fields.** V8's trace numbers functions by their position, and two of such a class share one. The trace cannot
   be read then, and C1 says so. The next build repairs it.
 - Memory: every value keeps its history, so this is for one script and not for a whole site.
+
+## Whether it is true
+
+`test/taint-truth.test.js` writes random programs, runs each again with other readings, and compares: a piece that is called untouched must stay
+as it was. Only runs that give texts of the same shape are compared, because how many pieces there are is a decision.
 
 ## Measured
 
