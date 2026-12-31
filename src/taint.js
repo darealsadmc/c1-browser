@@ -576,15 +576,23 @@ export class Taint {
   // Object.assign() and `{ ...object }`, as long as all that is in the objects was seen being written.
   #copyFields(v, from) {
     const isClear = ({ v: one }) =>
-      !(one instanceof Ref) ||
-      (isPlain(one) && !isList(one) && !this.#rest(one) && !this.#symbols.has(one.id) && !this.#names.has(one.id));
+      !(one instanceof Ref) || (isPlain(one) && !isList(one) && !this.#rest(one) && !this.#symbols.has(one.id));
     if (!from.every((node) => node && typeof node.v !== 'string' && isClear(node))) return false;
     for (const { v: one } of from)
       for (const [key, node] of (one instanceof Ref && this.#fields.get(one.id)) || []) {
         this.#put(v.id, key, node);
         if (this.#wanted) this.#wroteIn(v.id, key, this.#wrote.get(one.id)?.get(key) ?? this.#madeAt.get(one.id));
       }
+    for (const { v: one } of from) if (one instanceof Ref) this.#copyNames(v, one);
     return true;
+  }
+  // A field takes along what its name is made of.
+  #copyNames(v, one) {
+    const names = this.#names.get(one.id);
+    if (!names) return;
+    const all = new Map(this.#names.get(v.id));
+    for (const [name, node] of names) all.set(name, this.#more(all.get(name), node));
+    this.#names.set(v.id, all);
   }
   // The sources that every entry of a list, or every character of a text, has.
   #inEach(node) {
@@ -1341,8 +1349,7 @@ export class Taint {
   }
   #defineAll(object, { v: all } = {}) {
     if (!(all instanceof Ref) || !this.#known(all) || this.#rest(all)) return false;
-    const names = this.#names.get(all.id); // What the names themselves are made of
-    if (names) this.#names.set(object.v.id, new Map([...(this.#names.get(object.v.id) ?? []), ...names]));
+    this.#copyNames(object.v, all);
     return [...this.#fieldsOf(all)].every(([key, how]) =>
       this.#define([object, { ...CONSTANT, op: 'const', v: key }, how]),
     );
@@ -2002,8 +2009,11 @@ export class Taint {
     const fields = ref && this.#fieldsOf(ref);
     const rest = ref ? this.#rest(ref, true) : node;
     const names = (ref && this.#names.get(ref.id)) ?? new Map();
-    const nameFrom = (key) => (names.has(key) ? this.sources(names.get(key)) : NONE);
     const list = Array.isArray(is);
+    // The name of a field that a built-in put there came the same way as its value.
+    const unseen = !list && ref && rest ? this.sources(maybe(rest)) : NONE;
+    const nameFrom = (key) =>
+      names.has(key) ? this.sources(names.get(key)) : fields?.has(key) || fields?.has(Number(key)) ? NONE : unseen;
     const parts = Object.entries(is).flatMap(([key, value], n) => {
       const field = fields?.get(list ? Number(key) : key) ?? fields?.get(Number(key));
       // One that is something else now was changed by what else the object holds, or by nobody that was seen.

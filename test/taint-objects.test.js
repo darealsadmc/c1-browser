@@ -88,3 +88,42 @@ test('an object of the language is asked for its version, which is a reading', {
   assert.match(String(await made(`Symbol.for(Object.getOwnPropertyNames(Math).join());`)), /getOwnPropertyNames/);
   assert.match(String(await made(`Symbol.for('' + Object.getOwnPropertyDescriptor(Math, 'PI').value);`)), /getOwn/);
 });
+
+// The name of a field stays what it was made of, also in another object. [program, sources of the name, of the value]
+const [SURE, MAY] = ['Math.random:value', 'Math.random:maybe'];
+const NAMES = {
+  'the object itself': ['o', SURE, ''],
+  spread: ['{ ...o, p: 1 }', SURE, ''],
+  assign: ['Object.assign({ p: 1 }, o)', SURE, ''],
+  'assign over another name': ['Object.assign({}, o, { p: 1 })', SURE, ''],
+  'the rest of the fields': ['(({ q, ...rest }) => rest)(o)', MAY, MAY],
+  'entries and back': ['Object.fromEntries(Object.entries(o))', MAY, MAY],
+  'JSON and back': ['JSON.parse(JSON.stringify(o))', MAY, MAY],
+  descriptors: ['Object.defineProperties({}, { [name]: { value: 5, enumerable: true } })', SURE, ''],
+};
+for (const [name, [code, ...want]] of Object.entries(NAMES))
+  test(`a name made of a reading is found: ${name}`, { skip }, async () => {
+    const { recording } = await run(
+      `const name = 'f' + Math.random(), o = { [name]: 5, q: 1 }; Symbol.for(JSON.stringify(${code}));`,
+      true,
+      undefined,
+      ['--steps'],
+    );
+    const { handed, odd } = follow(recording.records);
+    assert.equal(odd, 0);
+    const { pieces } = handed[0];
+    const text = pieces.map((p) => p.text).join('');
+    const at = (n) => {
+      let end = 0;
+      const { from } = pieces.find((p) => (end += p.text.length) > n);
+      return [...from].map(([source, how]) => `${source}:${how}`).join(' ');
+    };
+    assert.deepEqual([at(text.indexOf('0.')), at(text.indexOf(':5') + 1)], want, text);
+  });
+test('a name that the script wrote is no reading', { skip }, async () => {
+  const code = `const r = Math.random(), o = { p: r, q: 1 }, s = JSON.stringify; Symbol.for(s({ ...o }) + s(Object.assign({}, o)));`;
+  const { recording } = await run(code, true, undefined, ['--steps']);
+  const { handed } = follow(recording.records);
+  const mine = handed[0].pieces.filter(({ from }) => from.size).map(({ text }) => text);
+  assert.ok(mine.length && mine.every((text) => /^[\d.e-]+$/.test(text)), mine.join(' '));
+});
