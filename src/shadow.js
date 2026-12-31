@@ -811,6 +811,7 @@ export class Shadow {
     this.#frames.push(frame);
     this.#eyes.enter?.(frame, caller, passed);
     const built = this.#builtBy(caller, values[0]);
+    frame.built = built;
     values.forEach((v, n) => {
       const node =
         !n && built
@@ -962,6 +963,9 @@ export class Shadow {
     }
     if (!gone) return;
     const top = this.#frames.at(-1);
+    // A loop in the constructor has made a stretch of its own: from there on the new object is in a variable.
+    const built = top?.call?.built;
+    if (built && built === gone.built) top.call.built = this.#get(gone, '<this>');
     // What a generator gives when it stops is what the call gives.
     const gave = /^(Return|SuspendGenerator)$/.test(gone?.last?.name);
     if (top) top.returned = gave && gone.outside === top.outside ? gone.acc : undefined;
