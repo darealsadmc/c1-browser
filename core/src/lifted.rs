@@ -130,6 +130,8 @@ pub struct Stretch {
     pub here: Option<F>,
     pub aliases: Vec<Alias>,
     pub reads: HashMap<Place, Val>,
+    /// The places of `reads`, the one that was read first in front
+    pub read_order: Vec<Place>,
     /// What lay in lists before a built-in function moved it
     pub began: HashMap<Place, Val>,
     /// What functions that are no part of the interpreter wrote
