@@ -69,7 +69,7 @@ pub fn used_otherwise(all: &mut Formulas, functions: &[Function], at_start: &mut
     let mut used = |all: &mut Formulas, f: F| {
         let is_place = matches!(all.kind(f), Kind::VAR | Kind::CELL | Kind::OBJECT);
         if is_place && asked.insert(f) {
-            if let Some(Val::Thing(id)) = at_start(all, f) {
+            if let Some(Val::Object(id) | Val::Cut(id)) = at_start(all, f) {
                 ids.insert(id);
             }
         }

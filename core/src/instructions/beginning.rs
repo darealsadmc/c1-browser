@@ -144,6 +144,13 @@ impl Beginning {
         order.retain(|place| initial.places.contains_key(place));
         Self { run, initial, order, written, things }
     }
+    /// A variable that nobody had before begins with this.
+    pub fn begins_with(&mut self, name: Id, v: Val) {
+        let place = Place::Variable(name);
+        if self.initial.places.insert(place, v).is_none() {
+            self.order.push(place);
+        }
+    }
     /// The place in memory that a formula stood for when the run began
     pub fn place(&self, all: &mut Formulas, lifted: &Lifted, f: F) -> Option<Place> {
         if let Some(Item::Value(Val::Text(name))) = all.item(f, 0).filter(|_| all.is(f, Kind::VAR)) {

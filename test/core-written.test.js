@@ -5,6 +5,9 @@ import { test } from 'node:test';
 import { compile } from '../bench/compile.js';
 import {
   blocksOf,
+  formulasIn,
+  joinedListing,
+  listing,
   namesAtStart,
   namesFor,
   needsOf,
@@ -18,6 +21,7 @@ import { explain } from '../src/explain.js';
 import { UNKNOWN, walk } from '../src/formula.js';
 import { num, Places } from '../src/flow.js';
 import { Guests } from '../src/guests.js';
+import { withObjects } from '../src/listing-names.js';
 import { addressLists, functionsOf, instructionsOf } from '../src/instructions.js';
 import { NamedFunctions } from '../src/named-functions.js';
 import { OTHER, Ref } from '../src/shadow.js';
@@ -185,7 +189,7 @@ function startIn(needs, starts) {
 const str = JSON.stringify;
 const sorted = (all) => all.map((one) => str(one)).sort().map((one) => JSON.parse(one)); // prettier-ignore
 // What two functions call the same places, and what each finds there when it begins
-function named(lifted, { fixed: tables, starts, initial, run }, written, { fixed, shared }) {
+function named(lifted, { found, fixed: tables, starts, initial, run }, written, { fixed, shared }) {
   nameScopes(written, tables, starts.map((s) => s.initial.cells), lifted.steps); // prettier-ignore
   const others = othersIn(written, tables);
   const own = ownLists(written);
@@ -216,7 +220,7 @@ function named(lifted, { fixed: tables, starts, initial, run }, written, { fixed
     needs: needs.map((n) => [n.name, told(n.f), n.kind, n.live]),
     start: startIn(needs, starts),
     others,
-    ...blocksIn(written, own, shared),
+    ...blocksIn(written, own, shared, (known) => listed(known, names[1], { found, initial, program: run.memory })),
   };
 }
 
@@ -247,8 +251,32 @@ const ENDS = Object.entries({
 })([6, 5, 9, 14, 23, 31, 8, 40, 3, 17, 28, 9, 11])`,
 ]);
 
+// The listing of two functions that share instructions. In the first one most objects have no name of the code, and
+// what an instruction was counted differs.
+function listed(known, names, { found, initial, program }) {
+  const few = new Map([...names].filter(([, { f, name }]) => f[0] !== 'object' || /[13579]$/.test(name)));
+  const formulas = known.flatMap((b) => b.ways.flatMap(formulasIn));
+  const more = withObjects(few, formulas, { initial, program });
+  const half = listing(
+    known.filter((_, n) => n % 2 === 0),
+    found,
+    more,
+  );
+  half.forEach((row, n) => (row.count = Math.max(0, row.count + (n % 3) - 1)));
+  const rows = joinedListing([half, listing(known, found, names)]);
+  const ways = rows.flatMap((row) => row.ways);
+  const add = (name, n) => (SEEN[name] = (SEEN[name] ?? 0) + n);
+  add('named by what held it', more.size - few.size);
+  add('written at once', ways.filter((w) => w.does.startsWith('[')).length);
+  add('results with a name', ways.filter((w) => w.calls.some((text) => text.startsWith('result'))).length);
+  add('open', ways.filter((w) => w.open.length).length);
+  return rows.map(({ id, pc, opcode, count, goes, ways }) => [
+    ...[id, pc, opcode, count, goes ?? null],
+    ways.map((w) => [w.when, w.does, w.go ?? null, w.next.to ?? null, w.next.call ?? null, w.ran, w.calls, w.open]),
+  ]);
+}
 // The statements of the program, before anything is made shorter
-function blocksIn(written, own, shared) {
+function blocksIn(written, own, shared, list) {
   const places = new Places(own, shared);
   places.see(written.flatMap((b) => b.ways.flatMap((w) => w.effects)));
   let helpers = 0;
@@ -264,7 +292,7 @@ function blocksIn(written, own, shared) {
   add('threw', statements.filter((s) => s.flag).length);
   add('popped', statements.filter((s) => s.isPopped).length);
   add('runs', statements.filter((s) => s.fn).length);
-  return { unnamed, blocks: [toldBlocks(blocks)] };
+  return { unnamed, blocks: [toldBlocks(blocks)], listing: list(instructions) };
 }
 
 test('all instructions of random VMs are the same in Rust', { skip: skip || noCore }, async (t) => {

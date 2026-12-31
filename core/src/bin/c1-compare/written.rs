@@ -4,7 +4,8 @@
 use crate::nodes::{end_told, gone, list, sorted, value, ways_of};
 use crate::{lifts, read_to, told, Program, Told, DEEPEST};
 use c1_core::decompile::blocks::blocks_of;
-use c1_core::decompile::names::{self, names_for, needs_of, Is, Naming, Need};
+use c1_core::decompile::listing::{formulas_in, joined, listing, with_objects, Row};
+use c1_core::decompile::names::{self, names_for, needs_of, Is, Names, Naming, Need};
 use c1_core::decompile::others::{names_at_start, places_in, Others};
 use c1_core::decompile::own::own_lists;
 use c1_core::decompile::start::{start_of_main, Given};
@@ -23,7 +24,7 @@ use c1_core::instructions::said::Taken;
 use c1_core::instructions::scopes::name_scopes;
 use c1_core::instructions::{instructions_of, Instructions, Node};
 use c1_core::lifted::{Id, Lifted};
-use c1_core::value::Val;
+use c1_core::value::{text_of_number, Val};
 use std::collections::{HashMap, HashSet};
 
 pub fn told_all(all: &mut Formulas, line: &str) -> Told<()> {
@@ -132,6 +133,7 @@ fn named(
     let about = names::About { own: &own, shared, written: &targets, program, fixed, variables, registers: &registers };
     let mut naming = Naming::default();
     let mut both = Vec::new();
+    let mut last = Names::new();
     let (mut needs, mut begins) = (String::new(), String::new());
     for _ in 0..2 {
         let start = &made.fixed.starts[0];
@@ -146,6 +148,7 @@ fn named(
             format!("[{},{},\"{is}\",{}]", told(all, n.f), quote(&n.name), n.is_one)
         });
         both.push(sorted(one.collect::<Vec<_>>()));
+        last = names.clone();
         let found = needs_of(all, &formulas, &names, &live, &targets);
         begins = started(all, lifted, made, &found);
         needs = list(found.iter().map(|n| {
@@ -158,9 +161,42 @@ fn named(
     let mut helpers = Helpers { next: Some(0) };
     let (known, blocks) = blocks_of(&mut places, &mut helpers, written, lifted.start, |id| opcodes[id], &mut 0);
     drop(places);
+    let listing = listed(all, lifted, made, &known, last);
     let unnamed = known.iter().filter(|b| b.unexplained.is_some()).count();
     let nothing = all.word("");
     let blocks = Program::told(all, &[Function { id: nothing, entry: nothing, blocks }]);
     let about = format!("\"needs\":{needs},\"start\":{begins},\"others\":{others}");
-    format!("\"names\":{},{about},\"unnamed\":{unnamed},\"blocks\":{blocks}", list(both))
+    format!("\"names\":{},{about},\"unnamed\":{unnamed},\"blocks\":{blocks},\"listing\":{listing}", list(both))
+}
+/// The listing of two functions that share instructions. In the first one most objects have no name of the code, and
+/// what an instruction was counted differs.
+fn listed(all: &mut Formulas, lifted: &Lifted, made: &Instructions, known: &[Written], names: Names) -> String {
+    let start = &made.fixed.starts[0];
+    let is_kept = |name: &str| name.ends_with(['1', '3', '5', '7', '9']);
+    let few = names.iter().filter(|(f, n)| !all.is(**f, Kind::OBJECT) || is_kept(&n.name));
+    let few: Names = few.map(|(f, n)| (*f, n.clone())).collect();
+    let formulas: Vec<F> = known.iter().flat_map(|b| &b.ways).flat_map(formulas_in).collect();
+    let more = with_objects(all, lifted, &few, &formulas, start);
+    let half: Vec<Written> = known.iter().step_by(2).cloned().collect();
+    let mut one = listing(all, lifted.start, &half, &made.nodes, &more);
+    for (n, row) in one.iter_mut().enumerate() {
+        row.count = (row.count + n % 3).saturating_sub(1);
+    }
+    let other = listing(all, lifted.start, known, &made.nodes, &names);
+    let texts = |all: &[String]| list(all.iter().map(|text| quote(text)));
+    let maybe = |text: &Option<String>| text.as_ref().map_or("null".into(), |text| quote(text));
+    let mut out = Vec::new();
+    for Row { name, pc, opcode, count, goes, ways, .. } in joined(vec![one, other]) {
+        let ways = ways.iter().map(|w| {
+            let call = w.call.map_or("null".into(), |call| quote(&call.to_string()));
+            let (go, to) = (maybe(&w.go), maybe(&w.to));
+            let (calls, open) = (texts(&w.calls), texts(&w.open));
+            format!("[{},{},{go},{to},{call},{},{calls},{open}]", quote(&w.when), quote(&w.does), w.ran)
+        });
+        let ways = list(ways);
+        let goes = goes.map_or("null".into(), |went| gone(all, lifted.start, &went));
+        let opcode = quote(&all.written(opcode));
+        out.push(format!("[{},{},{opcode},{count},{goes},{ways}]", quote(&name), text_of_number(pc)));
+    }
+    list(out)
 }

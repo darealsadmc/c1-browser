@@ -1003,7 +1003,7 @@ function sharedFormulas(bodies, takes, shared) {
 const MOST_BLOCKS = 5000;
 const isTooLarge = (bodies) => [...bodies.values()].reduce((sum, blocks) => sum + blocks.length, 0) > MOST_BLOCKS;
 
-function linesOf(bodies, entry, names, opened, shared) {
+export function linesOf(bodies, entry, names, opened, shared) {
   const { show, statement } = printer(names);
   const lines = [];
   const about = interfaces(bodies, entry);
@@ -1278,7 +1278,7 @@ function constantsGiven({ needs, starts }) {
   return out;
 }
 // The names of known algorithms, behind the line where the first of their constants is used.
-function marked(lines, found, unseen) {
+export function marked(lines, found, unseen) {
   const notes = new Map();
   lines.forEach((l, n) => unseen.has(l.pc) && notes.set(n, ['never ran']));
   for (const { name, sure, pc } of found) {
@@ -1313,7 +1313,7 @@ function isDispatcher(blocks) {
   });
 }
 // The same instruction can belong to two functions.
-function joinedListing(listings) {
+export function joinedListing(listings) {
   const rows = new Map();
   for (const row of listings.flat()) {
     const known = rows.get(row.id);
@@ -1665,11 +1665,11 @@ function changes({ to }) {
   return isBehind ? [to, length] : [to];
 }
 
-const formulasIn = (w) => {
+export const formulasIn = (w) => {
   const effects = w.effects.flatMap((s) => [s.f, s.to, s.push, s.flag]);
   return [...w.conditions.map(([f]) => f), ...effects, ...w.calls, w.end.returns].filter(Array.isArray);
 };
-function listing(instructions, found, names) {
+export function listing(instructions, found, names) {
   const { show, statement } = printer(names);
   const rows = [];
   for (const b of instructions) {

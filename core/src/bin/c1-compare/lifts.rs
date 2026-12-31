@@ -18,7 +18,7 @@ fn of<'a>(json: &'a Json, name: &str) -> &'a [Json] {
 fn need<'a>(json: &'a Json, name: &str) -> Told<&'a Json> {
     json.get(name).ok_or_else(|| format!("{name} is missing"))
 }
-fn number(json: &Json) -> Option<f64> {
+pub fn number(json: &Json) -> Option<f64> {
     if let Json::Number(n) = json {
         Some(*n)
     } else {
@@ -28,7 +28,7 @@ fn number(json: &Json) -> Option<f64> {
 fn word(all: &mut Formulas, json: &Json) -> Told<Id> {
     Ok(all.word(json.text().ok_or("this is no name")?))
 }
-fn thing(all: &mut Formulas, json: &Json) -> Told<Val> {
+pub fn thing(all: &mut Formulas, json: &Json) -> Told<Val> {
     let id = |name| json.get(name).and_then(Json::count).map(|n| n as u32);
     match (id("o"), id("c")) {
         (Some(id), _) => Ok(Val::Object(id)),
@@ -47,6 +47,10 @@ fn place(all: &mut Formulas, json: &Json, is_entry: bool) -> Told<Place> {
     }
     let name = all.word(text);
     Ok(if is_entry { Place::Named(name) } else { Place::Variable(name) })
+}
+/// The same where nothing else says whether it is a variable: `c12.x` is one, `global.x` is none
+pub fn place_of(all: &mut Formulas, json: &Json) -> Told<Place> {
+    place(all, json, is_global(json))
 }
 fn is_global(json: &Json) -> bool {
     json.text().is_some_and(|text| text.starts_with("global."))

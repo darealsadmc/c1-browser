@@ -19,6 +19,10 @@
 //!
 //! c1-compare called FILE: where functions of a program find their values when they begin, see called.rs.
 //!
+//! c1-compare frame-start FILE: what an interpreter began a program with, see frame_start.rs.
+//!
+//! c1-compare lines FILE: programs as lines of code, see lines.rs.
+//!
 //! c1-compare taint FILE: where values came from, see taint.rs.
 //!
 //! c1-compare algorithms FILE: names the known algorithms in the programs of a file, see algorithms.rs.
@@ -33,8 +37,10 @@
 mod algorithms;
 mod before;
 mod called;
+mod frame_start;
 mod keys;
 mod lifts;
+mod lines;
 mod loops;
 mod nodes;
 mod pops;
@@ -599,10 +605,10 @@ impl Began {
     }
 }
 impl Start for Began {
-    fn variable(&mut self, name: u32) -> Option<Found> {
+    fn variable(&mut self, _: &mut Formulas, name: u32) -> Option<Found> {
         self.variables.get(&name).copied()
     }
-    fn entry(&mut self, object: u32, key: Val) -> Option<Found> {
+    fn entry(&mut self, _: &mut Formulas, object: u32, key: Val) -> Option<Found> {
         let key = match key {
             Val::Text(text) => text,
             Val::Number(n) => *self.texts.get(&n.to_bits())?,
@@ -610,10 +616,10 @@ impl Start for Began {
         };
         self.entries.get(&(object, key)).copied()
     }
-    fn object(&mut self, name: u32) -> Option<u32> {
+    fn object(&mut self, _: &mut Formulas, name: u32) -> Option<u32> {
         self.objects.get(&name).copied()
     }
-    fn reached_from(&mut self, object: u32) -> Vec<u32> {
+    fn reached_from(&mut self, _: &mut Formulas, object: u32) -> Vec<u32> {
         let inside = self.inside.get(&object).into_iter().flatten().copied();
         [object].into_iter().chain(inside).collect()
     }
@@ -691,6 +697,8 @@ fn main() -> ExitCode {
         "algorithms" => algorithms::named,
         "pops" => pops::told_all,
         "called" => called::told_all,
+        "frame-start" => frame_start::told_all,
+        "lines" => lines::told_all,
         "said" => said::told_all,
         "settled" => settled::told_all,
         "taint" => taint::told_all,

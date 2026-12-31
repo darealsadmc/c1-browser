@@ -1,7 +1,7 @@
 //! A formula as text that reads like JavaScript.
 
-use super::builtin::{is_of_math, is_of_texts};
 use super::accessor::{GETS, SETS};
+use super::builtin::{is_of_math, is_of_texts};
 use super::kind::Kind;
 use super::{Formulas, Item, F};
 use crate::value::{text_of_number, Val};
@@ -20,7 +20,7 @@ pub trait Names {
     fn address(&self, _n: f64) -> Option<String> {
         None
     }
-    fn cell(&self, _f: F) -> Option<String> {
+    fn cell(&self, _all: &Formulas, _f: F) -> Option<String> {
         None
     }
 }
@@ -128,12 +128,24 @@ struct Writer<'a, T> {
 impl Formulas {
     /// Nothing when it is too large to be read by anybody
     pub fn text(&mut self, f: F, names: &impl Names) -> Option<String> {
+        self.text_in(f, names, 0)
+    }
+    /// The same where something stands around it. `outer`: how strongly that binds, 20 for what a point follows
+    pub fn text_in(&mut self, f: F, names: &impl Names, outer: u8) -> Option<String> {
         let is_small = self.depth(f) <= DEEPEST && self.size(f) <= MOST;
-        is_small.then(|| Writer { all: self, names }.text(f, 0))
+        is_small.then(|| Writer { all: self, names }.text(f, outer))
+    }
+    /// Whether a constant says that it was only the same each time
+    pub fn has_note(&mut self, f: F) -> bool {
+        self.name(f, 1).is_some_and(|note| !note.is_empty())
     }
 }
 fn wrapped(text: String, rank: u8, outer: u8) -> String {
-    if rank < outer { format!("({text})") } else { text }
+    if rank < outer {
+        format!("({text})")
+    } else {
+        text
+    }
 }
 impl<T: Names> Writer<'_, T> {
     fn item(&mut self, item: Option<Item>) -> String {
@@ -170,7 +182,11 @@ impl<T: Names> Writer<'_, T> {
                 // `150.toFixed(2)` is no JavaScript: the point belongs to the number.
                 _ => {
                     let text = number_text(n);
-                    if text.starts_with('-') && outer > 11 || outer >= 20 { format!("({text})") } else { text }
+                    if text.starts_with('-') && outer > 11 || outer >= 20 {
+                        format!("({text})")
+                    } else {
+                        text
+                    }
                 }
             },
             item => self.item(item),
@@ -186,7 +202,11 @@ impl<T: Names> Writer<'_, T> {
             "num" => self.constant(f, outer),
             "op" => self.names.operand(number).unwrap_or_else(|| format!("op{}", text_of_number(number))),
             "pc" => self.names.address(number).unwrap_or_else(|| {
-                if number < 0.0 { format!("pc{}", text_of_number(number)) } else { plus("pc") }
+                if number < 0.0 {
+                    format!("pc{}", text_of_number(number))
+                } else {
+                    plus("pc")
+                }
             }),
             "here" => plus("here"),
             "next" | "result" | "at" => format!("{}{}", kind.name(), text_of_number(number)),
@@ -280,7 +300,7 @@ impl<T: Names> Writer<'_, T> {
         let (Some(a), Some(b)) = (self.all.part(f, 0), self.all.part(f, 1)) else { return kind.to_owned() };
         // a + -1 reads as a - 1, but not if a can be a text.
         if let ("+", Some(n), true) = (kind, self.all.as_number(b), self.all.is_whole(a)) {
-            if n < 0.0 && self.all.name(b, 1).is_none_or(|note| note.is_empty()) {
+            if n < 0.0 && !self.all.has_note(b) {
                 return wrapped(format!("{} - {}", self.text(a, 11), number_text(-n)), 11, outer);
             }
         }
@@ -291,7 +311,11 @@ impl<T: Names> Writer<'_, T> {
         let is_bitwise = matches!(kind, "|" | "^" | "&" | "<<" | ">>" | ">>>");
         let mut side = |part: F, rank: u8| {
             let is_wide = is_bitwise && self.all.as_number(part).and_then(wide_negative).is_some();
-            if is_wide { format!("({})", self.text(part, 0)) } else { self.text(part, rank) }
+            if is_wide {
+                format!("({})", self.text(part, 0))
+            } else {
+                self.text(part, rank)
+            }
         };
         let (a, b) = (side(a, rank), side(b, rank + 1));
         wrapped(format!("{a} {kind} {b}"), rank, outer)
@@ -301,7 +325,7 @@ impl<T: Names> Writer<'_, T> {
             let (object, key) = (self.part(f, 0, 0), self.text(key, 0));
             return format!("Object.getOwnPropertyDescriptor({object}, {key}).{kind}");
         }
-        if let Some(name) = self.names.cell(f) {
+        if let Some(name) = self.names.cell(self.all, f) {
             return name;
         }
         let object = self.part(f, 0, 20);

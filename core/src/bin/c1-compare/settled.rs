@@ -35,7 +35,7 @@ pub fn told_all(all: &mut Formulas, line: &str) -> Told<()> {
     let knows: HashMap<F, F> = pairs(all, &line, "knows")?.into_iter().collect();
     let mut objects = HashMap::new();
     for (f, id) in pairs(all, &line, "objects")? {
-        objects.insert(f, Val::Thing(all.as_number(id).unwrap_or(0.0) as u32));
+        objects.insert(f, Val::Object(all.as_number(id).unwrap_or(0.0) as u32));
     }
     let used = used_otherwise(all, &program.functions, &mut |_, f| objects.get(&f).copied());
     let used = used.map_or("null".to_owned(), |ids| {
