@@ -1160,7 +1160,7 @@ function guestText(f, { all, guests, main, start, naming }) {
     if (inside || known.some(({ v }) => v !== known[0].v)) return inside;
     // The same object each time, which only this function uses.
     const { v } = known[0];
-    if (known.length < 2 && !guests.isOfInterpreter(known[0].run, known[0].cell, v)) return null;
+    if (known.length < 2 && !guests.isOfInterpreter(known[0].run, known[0].cell)) return null;
     const extra = start.params.find((p) => p.value === v) ?? { name: `mem_${v.id}`, value: v };
     if (!start.params.includes(extra)) start.params.push(extra);
     naming.taken.add(extra.name);

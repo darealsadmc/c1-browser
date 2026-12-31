@@ -89,14 +89,16 @@ export const HOSTILE = {
   ),
 };
 
+const ONLY_READ = '[1, 7,12, 1, 0,3, 3, 7,12, 8, 3, 5, 1, 0,5, 3, 4, 1, 5]';
+const FILLED = '[1,0, 7,8, 8, 3, 5,0, 1,0, 0,5, 3, 4, 1,0, 5]'; // Its function writes n + 5 there and gives n
 // The interpreter runs a second program from inside of the first one, which calls a function that writes a variable of
 // the interpreter. The second one never calls a function, so its list of frames stays as it was made.
-const inside = (write, read, begin = '[]') => `let acc = 0;
+const inside = (write, read, { begin = '[]', program = ONLY_READ } = {}) => `let acc = 0;
   const box = { n: 0 };
   const inner = [9, 0,1, 3, 9, 3, 0,2, 3, 9, 3, 5];
   const f = (n) => {
     acc = 0;
-    return run([1, 7,12, 1, 0,3, 3, 7,12, 8, 3, 5, 1, 0,5, 3, 4, 1, 5], n);
+    return run(${program}, n);
   };
   function run(c, a) { const s = [], q = ${begin}; let p = 0; ${loop({
     call: 'q.push(p); q.push(a); a = s.pop(); p = t; break;',
@@ -106,5 +108,7 @@ const inside = (write, read, begin = '[]') => `let acc = 0;
 export const INSIDE = {
   'in a variable': inside('acc', 'acc'),
   'in an object': inside('box.n', 'box.n'),
-  'with something in the list of frames': inside('acc', 'acc', '[7]'),
+  'with something in the list of frames': inside('acc', 'acc', { begin: '[7]' }),
+  'in a variable that it fills': inside('acc', 'acc', { program: FILLED }),
+  'in an object that it fills': inside('box.n', 'box.n', { program: FILLED }),
 };

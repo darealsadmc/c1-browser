@@ -53,7 +53,7 @@ export class Guests {
   #viaObject = new Set(); // Program and address of instructions that called a function object, not the interpreter
   #touched = new Map(); // Number of an object -> runs that used what is in it
   #programs = new Map();
-  #places; // All that the instructions write to
+  #places; // All that the instructions and the functions between them write to
   // `others` are recordings with other input, lifted with `like: lifted`.
   constructor(lifted, index, others = []) {
     this.#lifted = lifted;
@@ -277,12 +277,13 @@ export class Guests {
    * Whether a run found something in a variable that was there before the program began, and that no instruction
    * writes to: another call finds the same.
    */
-  isOfInterpreter(run, name, v) {
-    const began = this.root(run).before;
-    return run.scopes.get(name) <= began && v.id <= began && !this.#writtenPlaces().has(name);
+  isOfInterpreter(run, name) {
+    const scope = Number(/^c(\d+)$/.exec(run.scopes.get(name))?.[1]); // Counted like the objects
+    return scope <= this.root(run).before && !this.#writtenPlaces().has(name);
   }
   #writtenPlaces() {
-    this.#places ??= new Set(this.#inTime.flatMap((s) => s.stretches.flatMap((x) => x.effects.map((e) => e.place))));
+    const placesIn = (s) => [...s.effects.map((e) => e.place), ...s.aside.map(([place]) => place)];
+    this.#places ??= new Set(this.#inTime.flatMap((step) => step.stretches.flatMap(placesIn)));
     return this.#places;
   }
   /**
