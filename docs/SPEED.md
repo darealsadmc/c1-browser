@@ -262,11 +262,50 @@ For the whole lift this is worked out, not measured: with the shares of the prof
 each different instruction, and the rest as it is, the long text would take a third to a quarter of the 10 s of today and krak a bit less
 than half of the 1.7 s. A complete `Shadow` does more than the prototype and will be slower than it.
 
-### Decided for later
+### What runs in Rust, and since when
 
-- Not before the release. Then whole walks move, with all they ask, and those for the dispatcher and the decoders first.
-- As a native program, not as WASM. The command line can start it, and the C1 page can ask a process of our own browser.
-- JavaScript stays the reference: 0 different, and both can be asked by anybody.
+C1 asks the core first since 2026-12-31. Three runs each on that day, other work beside them, the lowest and the highest time; `core/TAKEN.md`
+says what is not taken yet. The search for the dispatcher does not include that for the decoders, which it needs.
+
+| | Steps | Decoders, JavaScript | Rust | Dispatcher, JavaScript | Rust |
+|---|---|---|---|---|---|
+| 1,814 traces of our tests | | 19.8 to 21.0 s | 3.4 to 3.7 s | 14.2 to 15.1 s | 3.0 to 3.1 s |
+| 1,101 of single parts of the language | | 2.6 to 3.1 s | 1.4 to 1.7 s | 0.39 to 0.48 s | 0.80 to 0.94 s |
+| 600 random programs | | 3.2 to 3.4 s | 1.4 to 1.6 s | 0.52 to 0.55 s | 0.90 to 1.04 s |
+| krak-plain/fnv | 0.43 million | 1.07 to 1.33 s | 0.17 to 0.28 s | 0.54 to 0.73 s | 0.11 to 0.14 s |
+| virtualizer+confuser/gcd | 1.93 million | 0.88 to 1.02 s | 0.24 to 0.40 s | 0.03 to 0.07 s | 0.05 to 0.09 s |
+| confuser-vm-strong/gcd | 2.17 million | 3.9 to 5.6 s | 1.2 s | 2.2 to 3.1 s | 0.78 to 0.88 s |
+
+Reading the answer and writing the question are in these times. On traces of a few hundred steps they are most of it, so there the dispatcher
+alone takes longer than in JavaScript, 1.6 ms instead of 0.9. Both searches together are 1.4 to 5 times as fast.
+
+**WASM and not a program.** The same questions to both, with the same answers, byte for byte. In milliseconds, three runs each:
+
+| | Decoders, program | WASM | Dispatcher, program | WASM |
+|---|---|---|---|---|
+| 1,200 questions about 600 small traces, together | 27,449 to 30,612 | 700 to 773 | | |
+| krak-plain/fnv | 156 to 170 | 160 to 221 | 99 to 104 | 86 to 126 |
+| confuser-vm-strong/gcd | 604 to 673 | 683 to 751 | 416 to 482 | 437 to 588 |
+| virtualizer+confuser/fnv, 40 MB of steps | 356 to 387 | 368 to 685 | 113 to 135 | 76 to 100 |
+| a VM inside of a VM, 40 MB of steps | 5,367 to 5,958 | 5,293 to 6,061 | 1,032 to 1,148 | 1,066 to 1,172 |
+
+So a process for each question costs 22 to 25 ms, and WASM costs hardly anything behind that. Until that day it was planned as a program.
+
+**Memory.** The most that the program had, three runs, and the whole Node process with WASM in it and the recording read, right after each question.
+The first dispatcher of a process leaves more behind than later ones; why was not looked at. In MB:
+
+| | Decoders, program | Dispatcher, program | Node with WASM, after the decoders | After the dispatcher |
+|---|---|---|---|---|
+| krak-plain/fnv | 47 | 50 | 235 to 245 | 235 to 245 |
+| confuser-vm-strong/gcd | 66 | 87 | 182 to 188 | 181 to 186 |
+| virtualizer+confuser/fnv, 40 MB of steps | 97 | 90 to 93 | 293 to 296 | 255 to 303 |
+| a VM inside of a VM, 40 MB of steps, first question | 312 to 313 | 212 to 213 | 152 to 153 | 365 to 373 |
+| the same ten times, from the second time on | | | 192 to 230 | 186 to 222 |
+
+The highest while it worked was 524 MB in ten times, and 487 to 498 MB with six different traces one behind the other. So nothing stays behind.
+A memory of WASM never gets smaller: where it holds more than 64 MB after a question, C1 throws it away and makes a new one.
+
+- JavaScript stays the reference until the core refuses nothing: 0 different, and both can be asked by anybody.
 
 ### Where the time goes, and what asking once for each different instruction could save
 

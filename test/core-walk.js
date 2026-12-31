@@ -2,20 +2,18 @@
 // eye, in which step, and each formula that it got as a whole, with all values in it (core/src/walk/digest.rs). Where
 // the numbers part, both go there again and write down what they heard around that place.
 import { execFileSync } from 'node:child_process';
-import { OUTPUTS, ruleOf } from '../src/bytecodes.js';
+import { Writer, writeCode, writeLongTexts, writeSettings } from '../src/core.js';
 import { decodersOf } from '../src/decoders.js';
-import { Inner, literalContents } from '../src/literal-contents.js';
-import { bothLongTexts } from '../src/long-texts.js';
-import { codesOf, OTHER, Ref, Shadow, stepsOf } from '../src/shadow.js';
+import { isSame, OTHER, Ref, Shadow, stepsOf } from '../src/shadow.js';
 import { core } from './core.js';
+import { Helped } from './helped.js';
 
-const MAGIC = 0x32573143;
-const RULES = [undefined, 'made', 'outside', 'nothing'];
 const SPECIAL = ['<this>', '<context>', '<closure>'];
 const SOME = 24; // Letters of each end of a text that are looked at
 const MOST_ANSWER = 1 << 28;
-const LARGE = 2 ** 32;
 export const [PROGRAM, PRECISE, MEMORY, CUT, CUT_ROUND, CUT_INSIDE, GLANCE, QUIET] = [1, 2, 4, 8, 16, 32, 64, 128];
+const [SOURCES, FOR_CODE, FOR_SOME, HELPED] = [256, 512, 1024, 2048];
+const BOXES = 3e9; // Numbers of the objects that only the formulas have, as in src/shadow.js
 /** The ways to walk that are compared. `isSecond`: with what the search for decoders found, as those behind it do. */
 export const WAYS = {
   'as for decoders': { how: CUT },
@@ -23,139 +21,25 @@ export const WAYS = {
   'cut anywhere': { how: PRECISE | CUT_INSIDE },
   'without some functions': { how: GLANCE | CUT },
   'as one piece': { how: PRECISE },
+  'as for sources': { how: SOURCES },
+  'with the helpers of the lift': { how: HELPED | PRECISE },
+};
+/** And those of whoever makes a program of the formulas */
+export const FOR_PROGRAMS = {
+  'as for a program': { how: FOR_CODE | PROGRAM | PRECISE | CUT_ROUND, isSecond: true },
+  'as for a program, with the helpers of the lift': { how: HELPED | FOR_CODE | PROGRAM | PRECISE | CUT_ROUND },
+  'as for parts of a program': { how: FOR_CODE | FOR_SOME | PROGRAM | PRECISE | CUT },
 };
 
 // ---- What the core is asked
-class Writer {
-  #parts = [];
-  number(...all) {
-    const bytes = Buffer.alloc(all.length * 4);
-    all.forEach((n, at) => bytes.writeUInt32LE(n >>> 0, at * 4));
-    this.#parts.push(bytes);
-  }
-  long(n) {
-    this.number(n % LARGE, Math.floor(n / LARGE));
-  }
-  text(v) {
-    this.number(v.length);
-    this.#parts.push(Buffer.from(v, 'utf16le'));
-  }
-  bytes(bytes) {
-    this.number(bytes.length);
-    this.#parts.push(bytes);
-  }
-  constant(v) {
-    const kinds = { number: 4, string: 5, bigint: 7 };
-    const kind = kinds[typeof v] ?? [undefined, null, false, true].indexOf(v);
-    this.#parts.push(Buffer.of(kind < 0 ? 6 : kind));
-    if (kind === 5) this.text(v);
-    if (kind !== 4) return;
-    const bytes = Buffer.alloc(8);
-    bytes.writeDoubleLE(v);
-    this.#parts.push(bytes);
-  }
-  all() {
-    return Buffer.concat(this.#parts);
-  }
-}
-function operandOf(operand) {
-  if (typeof operand === 'number') return [operand > 0x7fffffff ? 1 : 0, operand];
-  if (SPECIAL.includes(operand)) return [2, SPECIAL.indexOf(operand)];
-  const [, kind, n] = /^([ra])(\d+)$/.exec(operand);
-  return [kind === 'r' ? 3 : 4, Number(n)];
-}
-function writeInner(to, entries, isList) {
-  to.number(isList ? 1 : 0, entries.length);
-  for (const [key, v, after] of entries) {
-    to.constant(key);
-    to.number(v instanceof Inner ? 1 : 0);
-    if (v instanceof Inner) writeInner(to, v.entries, v.isList);
-    else to.constant(v);
-    to.number(after === undefined ? 0 : 1);
-    if (after !== undefined) to.constant(after);
-  }
-}
-/** The bytecodes of a recording as `read` in core/src/walk/code.rs takes them. */
-function writeCode(to, records) {
-  const codes = [...codesOf(records).values()];
-  const names = [...new Set(codes.flatMap(({ at }) => [...at.values()].map((i) => i.name)))];
-  const numberOf = new Map(names.map((name, n) => [name, n]));
-  to.number(MAGIC, names.length);
-  for (const name of names) {
-    const { at = 0, count = 0, countAt = 0 } = OUTPUTS[name] ?? {};
-    to.text(name);
-    to.number(RULES.indexOf(ruleOf(name)), OUTPUTS[name] ? 1 : 0, at, count, countAt);
-  }
-  const scripts = records.filter((r) => r.kind === 'ScriptCompiled' && typeof r.fields.source === 'string');
-  to.number(codes.length);
-  for (const code of codes) {
-    const all = [...code.at.values()];
-    to.number(code.number, code.script ?? 0, code.start, code.end, all.at(-1)?.next ?? 0, all.length);
-    for (const { offset, next, name, operands } of all) {
-      to.number(offset, next, numberOf.get(name), code.heads.has(offset) ? 1 : 0, operands.length);
-      to.number(...operands.flatMap(operandOf));
-    }
-    to.number(code.constants.length);
-    code.constants.forEach((v) => to.constant(v));
-    const source = scripts.find(({ fields: f }) => f.script === undefined || f.script === code.script)?.fields.source;
-    const literals = source ? literalContents(code, source.slice(code.start, code.end)) : new Map();
-    to.number(literals.size);
-    for (const [offset, sizes] of literals) {
-      to.number(offset, sizes.size);
-      for (const [size, { text, own }] of sizes) {
-        to.number(size, text === null ? 0 : 1);
-        if (text !== null) writeInner(to, own, true);
-      }
-    }
-  }
-}
-function placeOf(to, cell) {
-  const at = cell.search(/[. ]/);
-  to.text(cell.slice(0, at));
-  to.text(cell.slice(at + 1));
-}
-function writeSettings(to, settings, newest) {
-  const { calls = new Map(), definitions = [], lists = new Set(), answers = new Map(), own } = settings ?? {};
-  to.number(calls.size);
-  for (const [from, { to: end, gone, isGhost, steps, list, text }] of calls) {
-    to.long(from);
-    to.long(end);
-    to.number(gone, isGhost ? 1 : 0, steps, list ? 1 : 0);
-    if (list) to.number(list.id);
-    else to.text(text);
-  }
-  to.number(definitions.length);
-  definitions.forEach((at) => to.long(at));
-  to.number(lists.size, ...lists);
-  to.number(answers.size);
-  for (const [place, answer] of answers) {
-    placeOf(to, place);
-    to.number(answer ? 1 : 0);
-  }
-  to.number(own ? 1 : 0);
-  if (!own) return;
-  to.number(own.places.size);
-  for (const place of own.places) placeOf(to, place);
-  const objects = Array.from({ length: newest + 1 }, (_, id) => [id, own.objects.get(id)]);
-  const known = objects.filter(([, step]) => step !== undefined);
-  to.number(known.length);
-  for (const [id, step] of known) {
-    to.number(id);
-    to.long(step);
-  }
-}
 /** The question that `answer` in core/src/walk/digest.rs reads, with its size in front. */
-export function questionOf(records, steps, how, { every, log = [0, 0], settings, newest = 0, walks = 1 }) {
+export function questionOf(records, steps, how, { every, log = [0, 0], settings, walks = 1 }) {
   const to = new Writer();
   writeCode(to, records);
-  const { constants, inSource } = bothLongTexts(records);
-  for (const texts of [constants, inSource]) {
-    to.number(texts.length);
-    texts.forEach((text) => to.text(text));
-  }
+  writeLongTexts(to, records);
   to.number(how);
   [every, ...log].forEach((n) => to.long(n));
-  writeSettings(to, settings, newest);
+  writeSettings(to, settings);
   to.number(walks);
   to.bytes(steps);
   const question = to.all();
@@ -213,7 +97,13 @@ function ofText(text) {
   if (text.length <= SOME && texts.size < 1e5) texts.set(text, h);
   return h;
 }
-const ofId = (id) => (/^\d+$/.test(id) ? mix(11, Number(id)) : ofText(String(id)));
+const boxes = new Map(); // Which of them came first: their numbers say how many nodes there were
+function ofId(id) {
+  if (!/^\d+$/.test(id)) return ofText(String(id));
+  if (Number(id) < BOXES) return mix(11, Number(id));
+  if (!boxes.has(Number(id))) boxes.set(Number(id), 2 ** 30 + boxes.size);
+  return mix(11, boxes.get(Number(id)));
+}
 function ofPlace(cell) {
   if (!cell) return 0;
   const at = cell.indexOf('.');
@@ -256,9 +146,11 @@ function madeOf(node) {
   h = mix(h, (node.as === 'char' ? 1 : 0) + (node.isMade ? 2 : 0));
   if (node.op === 'cell') h = mix(h, ofPlace(node.cell));
   if (node.op === 'reg') h = [node.code, ...ofRegister(node.name)].reduce(mix, h);
+  if (node.op === 'global') h = mix(h, ofText(node.name));
   if (node.op === 'given') h = mix(h, node.what === undefined ? 0 : ofText(node.what));
   if (node.op === 'call') {
-    const flags = (node.pure ? 1 : 0) + (node.isNamesake ? 2 : 0) + (node.isLiteral ? 4 : 0);
+    const about = [node.pure, node.isNamesake, node.isLiteral, node.isPassed];
+    const flags = about.reduce((all, is, n) => all + (is ? 1 << n : 0), 0);
     const parts = [
       of(node.callee),
       ofText(node.name ?? ''),
@@ -307,7 +199,102 @@ class Listener {
     const rest = more.map((n) => (n >>> 0).toString(16)).join(', ');
     this.lines.push(`${this.events} ${eye} step ${steps} ${h.toString(16).padStart(8, '0')}${parts} | [${rest}]`);
   }
+  // What the helpers of the lift say to what was heard just now
+  help(ask) {
+    if (!(this.how & HELPED)) return;
+    const { nodes = [], values = [], numbers = [], places = [] } = ask((this.helped ??= new Helped(this.shadow)));
+    this.hear('helped', nodes, [...values.map(ofValue), ...numbers.map(ofNumber), ...places.map(ofPlace)]);
+  }
+  helpQuietly(tell) {
+    if (this.how & HELPED) tell((this.helped ??= new Helped(this.shadow)));
+  }
+  // What only src/taint.js asks for. Which objects are shared, or are the browser's, their numbers say here.
+  eyesForSources() {
+    const isChosen = (v, part) => Number.isInteger(v?.id) && v.id % part === Math.floor(part / 2);
+    return {
+      everyRead: true,
+      caught: (f, isKnown, by) => this.hear('caught', [f.acc, by], [isKnown ? 1 : 0]),
+      runsWith: (runs, v) => {
+        this.hear('runsWith', [], [ofValue(v), ...runs]);
+        return runs;
+      },
+      oneOf: (nodes) => {
+        this.hear('oneOf', nodes);
+        const [first] = nodes;
+        if (new Set(nodes).size === 1) return first;
+        const isOne = nodes.every(({ v }) => v !== OTHER && isSame(v, first.v));
+        return { op: 'given', what: 'one', args: nodes, ...(isOne ? { v: first.v } : { v: OTHER, isOpen: true }) };
+      },
+      leave: (f) => {
+        this.hear('leave', [f.acc], [f.id, f.isGhost ? 1 : 0, f.last ? f.last.offset + 1 : 0]);
+        if (f.id % 3 === 1 && f.acc) f.acc = { op: 'given', what: 'picked', args: [f.acc], v: f.acc.v };
+      },
+      isShared: (v) => isChosen(v, 7),
+      isAsked: (v) => isChosen(v, 5),
+    };
+  }
+  // What only src/lift.js asks for. The numbers say again which objects are new, and which functions are outside.
+  eyesForCode() {
+    const isOfSome = (n, part) => this.how & FOR_SOME && n % part === Math.floor(part / 2);
+    const numberOf = (id) => (Number.isInteger(id) ? id : 0);
+    const isOfSomeObject = (v, part) => v instanceof Ref && v.id < BOXES && !!isOfSome(v.id, part);
+    const levelOf = (level) => (Number.isNaN(level) ? 0 : level + 1000);
+    const found = []; // The scopes that were found last
+    return {
+      isNew: ({ id, what }) => id >= BOXES || !(isOfSome(id, 5) || (what === 'function' && id % 3 === 1)),
+      isInStep: () => !isOfSome(Math.floor(this.shadow.steps / 64), 4),
+      outside: (_, code) => !!isOfSome(code.number, 7),
+      isAccess: ({ v }) => isOfSomeObject(v, 9),
+      isChosen: ({ v }) => isOfSomeObject(v, 11),
+      isOwnList: (list) => isOfSomeObject(list, 4),
+      isInput: ({ v }) => !!(this.how & FOR_SOME) && v % 5 === 2,
+      // Of the scopes that were found last, whatever the function really uses
+      takesOf: ({ id }) =>
+        id % 4 === 3
+          ? null
+          : found.slice(0, 1 + (id % 3)).map((scope, n) => ({
+              scope,
+              level: n,
+              slot: 2 + ((id + n) % 2),
+              isFixed: (id + n) % 3 !== 0,
+              isWritten: (id + n) % 5 === 4,
+              name: `v${n}`,
+            })),
+      isWritten: ({ id }) => numberOf(id) % 2 === 0,
+      isOneOfMany: ({ id }) => id % 4 === 3,
+      isCopy: (id) => !!(this.how & FOR_SOME) && Number(id.slice(1)) % 6 === 3,
+      usesScope: (f, level, scope) => this.hear('usesScope', [], [levelOf(level), ofValue(scope)]),
+      usesOwnScope: (f, level, scope) => this.hear('usesOwnScope', [], [levelOf(level), ofValue(scope)]),
+      findsScope: (f, level, scope) => {
+        this.hear('findsScope', [], [levelOf(level), scope]);
+        found.splice(0, 3, ...[scope, ...found.filter((one) => one !== scope)].slice(0, 3));
+      },
+      caught: (f, isKnown, by) => this.hear('caught', [f.acc, by], [isKnown ? 1 : 0]),
+      rewrote: (node, ids) => this.hear('rewrote', [node], ids.map(ofId)),
+      view: (v, buffer, start, about) => {
+        this.hear('view', [], [ofValue(v), ofValue(buffer), ofValue(start), ofText(about)]);
+        this.help((helped) => helped.view(v, buffer, start, about));
+      },
+      bufferOf: (view, buffer) => {
+        this.hear('bufferOf', [], [ofValue(view), ofValue(buffer)]);
+        this.help((helped) => helped.bufferOf(view, buffer));
+      },
+      part: (from, start, v) => {
+        this.hear('part', [], [ofValue(from), ofValue(start), ofValue(v)]);
+        this.help((helped) => helped.part(from, start, v));
+      },
+      counts: (node) => this.hear('counts', [node]),
+      takesAsMany: (count) => this.hear('takesAsMany', [count]),
+      takes: (nodes) => this.hear('takes', nodes),
+      makes: (v) => this.hear('makes', [], [ofValue(v)]),
+      numbered: (was, v) => {
+        this.hear('numbered', [], [ofValue(was), ofValue(v)]);
+        this.helpQuietly((helped) => helped.numbered(was, v));
+      },
+    };
+  }
   eyes() {
+    const aside = () => (this.how & FOR_CODE ? [this.shadow.isAside ? 1 : 0] : []);
     const hear = (...all) => this.hear(...all);
     const yes = (is) => (is ? 1 : 0);
     const cutInside = () => {
@@ -318,14 +305,23 @@ class Listener {
       at: (_, f) => hear('at', [], [f.code.number, lastOf(f)]),
       head: (_, offset) => {
         hear('head', [], [offset]);
+        this.helpQuietly((helped) => helped.head());
         if (this.how & CUT) this.shadow.cut();
         if (this.how & CUT_ROUND) this.shadow.cutRound();
       },
-      put: (_, name, node) => hear('put', [node], ofRegister(name)),
+      put: (f, name, node) => {
+        hear('put', [node], ofRegister(name));
+        this.help((helped) => helped.put(f, name, node));
+      },
       aged: (node, was) => hear('aged', [node, was]),
-      folded: (node, a, b) => hear('folded', [node, a, b]),
-      branch: (node, answer) => {
-        hear('branch', [node], [yes(answer)]);
+      folded: (node, a, b) => {
+        hear('folded', [node, a, b]);
+        this.help((helped) => helped.folded(node, a, b));
+      },
+      branch: (node, answer, _, { offset }) => {
+        hear('branch', [node], [yes(answer), offset]);
+        const f = this.shadow.frames.at(-1);
+        this.helpQuietly((helped) => helped.asks([f.code.number, lastOf(f)], node));
         cutInside();
       },
       pick: (node) => {
@@ -336,26 +332,44 @@ class Listener {
       touch: (object, key) => hear('touch', [object, key]),
       load: (node, object, key) => {
         hear('load', [node, object, key]);
+        this.help((helped) => helped.load(node, object, key));
+        const f = this.shadow.frames.at(-1);
+        this.helpQuietly((helped) => helped.asks([f.code.number, lastOf(f)], key));
         cutInside();
       },
       write: (cell, node, object, key, was) => {
-        const more = [ofPlace(cell), was === undefined ? 0 : ofNumber(was), yes(this.shadow.isInLiteral)];
+        const more = [ofPlace(cell), was === undefined ? 0 : ofNumber(was), yes(this.shadow.isInLiteral), ...aside()];
         hear('write', [node, object, key], more);
+        this.help((helped) => helped.write(cell, node, object, key));
       },
-      surprise: (object, key, v, isNew) => hear('surprise', [object, key], [ofValue(v), yes(isNew)]),
-      lost: () => hear('lost', []),
-      call: (node) => hear('call', [node]),
+      surprise: (object, key, v, isNew) => {
+        hear('surprise', [object, key], [ofValue(v), yes(isNew)]);
+        if (!isNew) this.helpQuietly((helped) => helped.surprise(object, key));
+      },
+      lost: () => {
+        hear('lost', []);
+        this.helpQuietly((helped) => helped.lost());
+      },
+      call: (node) => {
+        hear('call', [node], aside());
+        this.help((helped) => helped.call(node, this.shadow.frames.at(-1)));
+      },
       makesCode: (nodes) => hear('makesCode', nodes),
       enter: (f, caller, passed) => {
         const more = [f.code.number, f.id, f.newest, ofValue(f.itself), ...f.given.map(ofValue)];
+        if (this.how & SOURCES) more.push((passed.at ?? -1) + 1);
         hear('enter', Array.from(passed), more);
+        this.helpQuietly((helped) => helped.enter(f, caller, passed));
         if (this.how & GLANCE && this.shadow.frames.length > 1 && f.id % 5 === 2) f.text = 'glance';
       },
       leave: (f) => hear('leave', [f.acc], [f.id, yes(f.isGhost), lastOf(f)]),
       glanced: (f, { from, to, gone, isGhost, steps }) =>
         hear('glanced', [], [f.id, from, to, gone, yes(isGhost), steps]),
       empty: (length) => hear('empty', [length]),
+      finds: (id, text) => hear('finds', [], [ofId(id), ofText(text)]),
       ...(this.how & PROGRAM && { isProgram: () => true }),
+      ...(this.how & SOURCES && this.eyesForSources()),
+      ...(this.how & FOR_CODE && this.eyesForCode()),
       isMemory: () => (this.how & MEMORY) !== 0,
     };
   }
@@ -368,6 +382,7 @@ export function fromJavaScript(records, steps, how, { every, log = [0, 0], setti
   let milliseconds = 0;
   for (let n = 0; n < walks; n++) {
     listener = new Listener(how, every, log);
+    boxes.clear();
     listener.shadow = new Shadow(own, how & QUIET ? cutsOf(listener) : listener.eyes());
     if (how & PRECISE) listener.shadow.precise = true;
     Object.assign(listener.shadow, settings);
@@ -379,6 +394,7 @@ export function fromJavaScript(records, steps, how, { every, log = [0, 0], setti
       fault = error;
     }
     milliseconds = performance.now() - begun;
+    listener.help((helped) => helped.ends());
   }
   const { shadow, events, a, b, chunks, lines } = listener;
   const unhandled = [...shadow.unhandled.values()].reduce((sum, n) => sum + n, 0);
@@ -408,7 +424,7 @@ export function compared(records, { how, isSecond = false }, { steps = stepsOf(r
   if (isSecond) {
     const { calls, definitions, lists, answers, own } = decodersOf([...records]);
     options.settings = { calls, definitions, lists, answers, own };
-    options.newest = fromJavaScript(records, steps, QUIET, { every: EVERY }).newest;
+    fromJavaScript(records, steps, QUIET, { every: EVERY }); // What it finds out is known in the next one
   }
   const ask = (more) => [
     fromCore(questionOf(others, steps, how, { ...options, ...more })),

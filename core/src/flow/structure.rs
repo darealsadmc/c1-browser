@@ -150,7 +150,7 @@ impl Tree {
     }
     fn tree(&mut self, n: usize) -> Vec<Code> {
         let after: Vec<usize> = self.children[n].iter().rev().copied().filter(|c| self.is_merge[*c]).collect();
-        let Some(Block { id, body, end }) = self.graph.blocks[n].take() else { return Vec::new() };
+        let Some(Block { id, body, end, .. }) = self.graph.blocks[n].take() else { return Vec::new() };
         let mut inner: Vec<Code> = body.into_iter().map(Code::Plain).collect();
         self.ending(n, end, &mut inner);
         for next in after.into_iter().rev() {

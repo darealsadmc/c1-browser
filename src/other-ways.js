@@ -165,15 +165,18 @@ const isWrite = (name) => name.startsWith('Sta');
 
 const writtenBy = ({ type, left }) => (/^(AssignmentExpression|For(In|Of)Statement)$/.test(type) ? left : null);
 const MOST_TEXT = 4e6; // Characters of all scripts together that are parsed
-const nameOf = ({ computed, property }) =>
-  computed ? (property.type === 'Literal' ? String(property.value) : null) : property.name;
+const nameOf = ({ computed, property }) => {
+  if (property.type === 'Literal') return String(property.value); // Also `{ 'a b': 1 }`, where nothing is computed
+  return computed ? null : property.name;
+};
 // Names that `Object.assign(box, { a: 1 })` and `Object.defineProperty(box, 'a', …)` write.
 function namesGiven({ callee, arguments: [to, ...from] }) {
   const does = callee.type === 'MemberExpression' && nameOf(callee);
   if (does === 'defineProperty' && from[0]?.type === 'Literal') return [String(from[0].value)];
   if (does !== 'assign' || to?.type === 'ObjectExpression') return [];
   const listed = from.filter((x) => x.type === 'ObjectExpression').flatMap((x) => x.properties);
-  return listed.filter((p) => p.key).map((p) => nameOf({ computed: p.computed, property: p.key }));
+  const names = listed.filter((p) => p.key).map((p) => nameOf({ computed: p.computed, property: p.key }));
+  return names.filter((name) => name !== null);
 }
 /**
  * What the functions write that never ran: { fields: Set of names, globals: Set of names, within: Set of the numbers of

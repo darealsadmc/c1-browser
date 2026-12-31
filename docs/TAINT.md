@@ -29,7 +29,7 @@ script, not only as the `this` of a function.
 Every source is one of three kinds:
 
 - `value`: it went into the calculation.
-- `choice`: it only picked which element of a table was read.
+- `choice`: it only picked which element of a table was read, or in which place something was written.
 - `maybe`: it is in the same list, Map or object, and the trace does not tell whether it is in this entry. The verbs show it as `maybe_made_of`.
 
 `new Date()` and `new` of a class of the browser are sources by that name. `new Uint8Array(4)`, `new Date(5)` or `new URL(text)` are not: they
@@ -154,12 +154,28 @@ letters for every text on the way.
 Only what is written in the code, and what objects hold that were made while the trace watched and that only watched code or known built-in
 functions changed. Everything else is `unknown: ...`, with what it is: a field of an object, a parameter, a variable, a function without its code.
 
-- `undefined` is told as nothing, since it holds nothing that could be sent.
+- `undefined` is told as nothing, since it holds nothing that could be sent, unless a reading chose the place where it stands.
 - Callbacks, getters, `toString()`, generators and async functions of the script are followed. What a built-in function gives after it ran them
   has the sources of all that they returned.
 - A source belongs to the entry it was written to, and not to the list, Map or object around it. Entries are followed through `push`, `pop`,
   `shift`, `unshift`, `splice`, `slice`, `concat`, `reverse`, `map`, `filter`, `find`, `at`, spreading, taking apart, iterating, `split` with a text
   and `set` and `get` of a Map. After other functions that move entries, such as `sort`, an entry has the sources of the whole list as `maybe`.
+- After `list[r] = 9` with `r` made of a reading, every entry could have been the one that was written. So each of them has the reading as a
+  `choice`, until something is written to it at a known place. The same holds for the places that `splice`, `fill`, `set`, `copyWithin` and the
+  functions of a `DataView` are given, for `slice(r)` and for a window onto a buffer that begins at `r`. An object with numbers as keys counts
+  as a list.
+- After `o['a' + r] = 9` each field whose name could have been the chosen one, here all that begin with `a`, has the reading as `maybe`, and so
+  has a field `a` of every object in `O` after `O[r].a = 9`. It ends for a field when something is written to it at a known place. `delete
+  O[r].a` is not followed.
+- A reading that only decides how many entries there are, such as the end `r` of `slice(0, r)`, is a `choice` of the length and of the list as a
+  whole, and not of its entries: with another length there are more or less of the same ones. A packed body does not name it for each field.
+  Its length is handed out beside the entries, as `length`. An entry does have it where another length gives another entry: behind such a list
+  in `concat`, after `reverse`, with a place counted from the end (`pop`, `at(-1)`, `slice(-1)`), in what `reduce` or `every` made of all of
+  them, and where nothing is there. Whether an entry is there at all is a decision, and so is a loop over the list, also one that `forEach` runs: neither is told.
+- The name of a field has sources of its own, also in a copy of the object. After functions that move fields and are not followed one by one,
+  such as `JSON.parse` and `Object.fromEntries`, a name has the sources of the whole as `maybe`, as its value does.
+- A function that a built-in runs is given the entry, its place, or what it gave before (`reduce`). The place is a constant. A Map, a Set and
+  `sort` do not tell which entry it is, so there it is `maybe` any of them.
 - What a method gives is not in its object afterwards: `Math.random()` leaves no trace on `Math.abs(560)` or `Math.PI`.
 - A function without a rule could have changed the objects it was given. Their entries have it as `maybe` from then on.
 - A byte belongs to its buffer and its place there (`src/taint-bytes.js`). Typed arrays, `DataView` and the buffer are windows onto it, so a
@@ -183,7 +199,10 @@ functions changed. Everything else is `unknown: ...`, with what it is: a field o
 ## What is not followed
 
 - **Decisions.** `if (navigator.webdriver) x = 1` makes `x` depend on the reading, but its value is a constant and is told as one. Only a test
-  shows such a dependency: change the reading in a replay and see what moves (`c1 what-if`).
+  shows such a dependency: change the reading in a replay and see what moves (`c1 what-if`). `(r ? x : y).a = 9` is one too: whether `x.a` is
+  the 9 is not told, and neither is what chose the list in `(r ? l[0] : l[1])[0]`.
+- **How many there are.** `Array.from({ length: r })` or `text.split(/\d/)` can give more or fewer pieces with another reading. That is a
+  decision too: the commas that `join` puts between them have no source.
 - **Texts longer than 1,024 characters** that a script makes while it runs are not in the trace whole. They get all sources, unsplit.
 - **WebCrypto, workers and WASM.** What comes out of them has the sources of what went in only when both ends are in the same call. Messages
   between threads are not followed yet.
@@ -192,6 +211,11 @@ functions changed. Everything else is `unknown: ...`, with what it is: a field o
 - **Classes with private methods or fields.** V8's trace numbers functions by their position, and two of such a class share one. The trace cannot
   be read then, and C1 says so. The next build repairs it.
 - Memory: every value keeps its history, so this is for one script and not for a whole site.
+
+## Whether it is true
+
+`test/taint-truth.test.js` writes random programs, runs each again with other readings, and compares: a piece that is called untouched must stay
+as it was. Only runs that give texts of the same shape are compared, because how many pieces there are is a decision.
 
 ## Measured
 

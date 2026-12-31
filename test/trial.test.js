@@ -250,3 +250,116 @@ test('of very many missing inputs only some are tried, and the others stay as th
   );
   assert.ok(changed.every((paths) => paths.length <= 1));
 });
+
+// Each takes the input in an arrow function without braces. `loop` picks the handlers of r = (r * 3 + 5 ^ 9) * 3 + 4.
+const LOOPS = {
+  switch: `while (!out) switch (c[p++]) { case 0: r = r * 3 + c[p++] | 0; break; case 1: r = r ^ c[p++]; break;
+    case 2: out = [r]; break; case 3: r = r + 7 | 0; }`,
+  functions: `const h = [() => { r = r * 3 + c[p++] | 0; }, () => { r = r ^ c[p++]; }, () => { out = [r]; },
+    () => { r = r + 7 | 0; }]; while (!out) h[c[p++]]();`,
+  questions: `while (!out) { const op = c[p++]; if (op === 0) { r = r * 3 + c[p++] | 0; }
+    else if (op === 1) { r = r ^ c[p++]; } else if (op === 2) { out = [r]; } else { r = r + 7 | 0; } }`,
+};
+const ARROWS = {
+  'and gives what another one gives': 'const f = (x) => run(x); f(5)',
+  'without a bracket around its argument': 'const f = x => run(x); f(5)',
+  'that gives an object': 'const f = (x) => ({ v: run(x) }); f(5).v',
+  'that gives another one': 'const f = (x) => (y) => run(x + y); f(5)(6)',
+  'in brackets, with a comment and another arrow': 'const f = (x) /* => */ => ((run(((n) => n)(x)))); f(5)',
+  'in a list of the page': '[5].map((x) => run(x))[0]',
+  'beside `arguments` of the function around it':
+    '(function () { const f = (x) => run(x + arguments[0]); return f(5); })(6)',
+};
+for (const [how, call] of Object.entries(ARROWS))
+  for (const [kind, loop] of Object.entries(LOOPS)) {
+    const source = `const c = ${JSON.stringify(PROGRAM)};
+      function run(x) { let p = 0, r = x, out; ${loop} return out[0]; } ${call}`;
+    test(`an arrow function without braces takes other inputs, ${how}: ${kind}`, { skip }, async () => {
+      const said = await tried(source);
+      assert.equal(said.isEnough, true, JSON.stringify(said));
+      assert.ok(said.tried > 20 && said.stayed === said.tried && !said.isConstant, JSON.stringify(said));
+      // Another program is found, or the trial would say nothing.
+      const wrong = await tried(source, (made) => ({
+        ...made,
+        code: made.code.replace(/\breturn (.+);/, 'return ($1) < 0 ? 1 : ($1);'),
+      }));
+      assert.equal(wrong.isEnough, false);
+    });
+  }
+
+// The function that picks the handlers has no braces and no loop
+const GOES_ON = {
+  'by its handlers': `const go = () => h[c[p++]](), h = [() => { r = r * 3 + c[p++] | 0; return go(); },
+    () => { r = r ^ c[p++]; return go(); }, () => r, () => { r = r + 7 | 0; return go(); }];`,
+  'by itself': `const h = [() => { r = r * 3 + c[p++] | 0; }, () => { r = r ^ c[p++]; }, () => { out = r; },
+    () => { r = r + 7 | 0; }], go = () => (h[c[p++]](), out === undefined ? go() : out);`,
+};
+for (const [how, go] of Object.entries(GOES_ON))
+  test(`an interpreter that is an arrow function without braces is tried, called ${how}`, { skip }, async () => {
+    const said = await tried(`const c = ${JSON.stringify(PROGRAM)}; let p, r, out; ${go}
+      const run = (x) => { p = 0; r = x; out = undefined; return go(); }; run(5)`);
+    assert.equal(said.isEnough, true, JSON.stringify(said));
+    assert.ok(said.tried > 20 && !said.isConstant);
+  });
+
+// The list belongs to the function around the arrow function, whichever of them the other input goes into
+for (const [who, given, result] of [
+  ['the function around it', '6', 'r ^ arguments[0]'],
+  ['the arrow function', '', 'r ^ arguments.length'],
+  ['the arrow function, and the list is empty', '', 'r ^ (arguments[0] === undefined ? 1 : 2)'],
+])
+  test(`\`arguments\` in an arrow function, and the input is that of ${who}`, { skip }, async () => {
+    const loop = LOOPS.switch.replace('out = [r]', `out = [${result}]`);
+    const said = await tried(`const c = ${JSON.stringify(PROGRAM)}; (function () {
+      const f = (x) => { let p = 0, r = x, out; ${loop} return out[0]; }; return f(5); })(${given})`);
+    assert.equal(said.differs, null, JSON.stringify(said));
+    assert.ok(said.tried > 20 && said.stayed === said.tried, JSON.stringify(said));
+  });
+
+// The program comes in as an argument, and its numbers find the handlers in objects with other things.
+const BOXES = {
+  'in an object': [
+    '{ 0: { used: 0, f: A }, 1: { used: 0, f: B }, 2: { used: 0, f: D }, 3: { used: 0, f: E } }',
+    'box.f',
+  ],
+  'in a list': ['[{ used: 0, f: A }, { used: 0, f: B }, { used: 0, f: D }, { used: 0, f: E }]', 'box.f'],
+};
+for (const [where, [boxes, inside]] of Object.entries(BOXES))
+  test(`a handler that the program finds ${where} is picked by no input`, { skip }, async () => {
+    const said = await tried(`function machine(c, r) { let p = 0, out;
+      const A = () => { r[0] = r[0] * 3 + c[p++] | 0; }, B = () => { r[0] ^= c[p++]; };
+      const D = () => { out = [r[0]]; }, E = () => { r[0] = r[0] + 7 | 0; };
+      const boxes = ${boxes}, take = (n) => { const box = boxes[n]; box.used++; return ${inside}; };
+      while (!out) take(c[p++])(); return out[0]; }
+      machine(${JSON.stringify(PROGRAM)}, [5])`);
+    assert.equal(said.why, undefined);
+    assert.ok(said.tried > 20 && said.stayed === said.tried, JSON.stringify(said));
+  });
+
+test('a box that the program finds with a key of the caller is picked by no input', { skip }, async () => {
+  const said = await tried(`function machine(c, r, key) { let p = 0, out;
+    const boxes = [{ used: 0, f: () => { r[0] = r[0] * 3 + c[p++] | 0; } }, { used: 0, f: () => { r[0] ^= c[p++]; } },
+      { used: 0, f: () => { out = [r[0]]; } }, { used: 0, f: () => { r[0] = r[0] + 7 | 0; } }];
+    while (!out) { const box = boxes[c[p++] ^ key]; box.used++; box.f(); } return out[0]; }
+    machine([1, 5, 2, 0, 9, 2, 1, 4, 3], [5], 1)`);
+  assert.equal(said.why, undefined, said.detail);
+  assert.ok(said.tried > 20 && said.stayed === said.tried, JSON.stringify(said));
+});
+
+// The names of the machine's own fields are decoded, and something that came in is asked on the way. That looks like a
+// list that an input picked, but with other inputs it is the same one.
+const NAMES = {
+  'by ?:': "const name = (n) => (given.calls < 9 ? ['code', 'regs'][n] : 'none');",
+  'by a way out': "const name = (n) => { if (given.calls > 9) return 'none'; return ['code', 'regs'][n]; };",
+};
+for (const [how, name] of Object.entries(NAMES))
+  for (const [kind, loop] of Object.entries(LOOPS))
+    test(`registers whose name is decoded ${how} are picked by no input: ${kind}`, { skip }, async () => {
+      const said = await tried(`function start(x, given) { ${name}
+        const m = { code: ${JSON.stringify(PROGRAM)}, regs: [x, 7] };
+        const c = m[name(0)], g = m[name(1)]; let p = 0, out;
+        ${loop.replaceAll(/\br\b/g, 'g[0]').replaceAll('out = [g[0]]', 'out = [g[0] ^ g[1]]')} return out[0]; }
+        start(5, { calls: 0 })`);
+      assert.equal(said.why, undefined, said.detail);
+      assert.ok(said.tried > 20 && said.stayed === said.tried, JSON.stringify(said));
+    });

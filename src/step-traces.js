@@ -15,6 +15,7 @@ import { runNotes, traceRun, unreached } from './trace-run.js';
 
 const MEGABYTE = 1 << 20;
 const RUNS = 'the script runs, with every step written down';
+const HELD = 112; // Megabytes of steps. The ring in engine/v8/run.cc has 128, and all other records lie in it as well
 const PATIENCE = 600_000; // Milliseconds, only for a script that never ends
 const LARGEST = 1 << 28; // Characters the test program may print
 
@@ -36,6 +37,13 @@ export function threwNote(printed) {
   return `The script threw an error${place} and did not come to its end: ${what}${hint}`;
 }
 
+/** What an ended process says of itself, for one that printed nothing: its signal or its exit code. */
+export function reasonOf({ stdout, signal, code }) {
+  if (stdout?.trim()) return stdout.trim();
+  // Windows gives errors of its own as large numbers, 0xc0000142.
+  const number = code > 0xffff ? `0x${code.toString(16)}` : code;
+  return `the V8 test program ended without a word, ${signal ? `by ${signal}` : `with the exit code ${number}`}`;
+}
 const tooMuch = (megabytes) => `it asked for more than the ${megabytes} MB that the V8 test program may have here`;
 
 // Runs a script in the V8 test program, which writes down every step. It has no browser around it and no files.
@@ -47,7 +55,7 @@ export async function traceOf(source, fetch, most, keep, { isWhole = false, befo
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'c1-vm-'));
   const out = path.join(folder, 'trace.c1rec');
   const script = path.join(folder, 'script.js');
-  const { megabytes, why, memory } = traceRoom(folder);
+  const { megabytes, why, memory } = traceRoom(folder, { held: HELD });
   try {
     fs.writeFileSync(script, source);
     const args = [`--trace=${out}`, isWhole ? '--steps=all' : '--steps'];
@@ -67,7 +75,7 @@ export async function traceOf(source, fetch, most, keep, { isWhole = false, befo
       // What the clock cut off is another trace on another day.
       if (e.killed) throw new Error('The script ran for too long');
       if (e.isFull === undefined) throw e;
-      if (!fs.existsSync(out)) throw new Error(e.isFull ? `The script ended early: ${tooMuch(memory)}` : `The script failed: ${e.stdout}`); // prettier-ignore
+      if (!fs.existsSync(out)) throw new Error(`The script ${e.isFull ? `ended early: ${tooMuch(memory)}` : `failed: ${reasonOf(e)}`}`); // prettier-ignore
       threw = threwNote(e.stdout);
       return e;
     });

@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { yes } from '../bench/lookalikes.js';
 import { generate } from '../bench/vm.js';
-import { CALC, Shadow, stepsOf } from '../src/shadow.js';
+import { COPY } from '../src/scope-copies.js';
+import { CALC, Ref, Shadow, stepsOf } from '../src/shadow.js';
+import { traceOf } from '../src/step-traces.js';
 import { run, skip } from './hook.js';
 
 const INPUT = [9, 14, 3, 27];
@@ -36,6 +38,26 @@ test('a calculation that is wrong here does not go unnoticed', { skip }, async (
   } finally {
     CALC['+'] = right;
   }
+});
+
+test('one place is one node, unless an eye asks for each way to it', { skip }, async () => {
+  const records = await steps(
+    `const all = [{ a: 1, t: 'x' + 1 }, { a: 2, t: 'y' }]; let s = '';
+    for (const n of [0, 1, 0, 1]) { const one = all[n]; s += one.a + one.t; } all[0].a; all[1].a; s;`,
+    '--steps',
+  );
+  const readsOf = (everyRead) => {
+    const reads = new Map(); // Place -> the nodes that reading it gave
+    const load = (node, object, key) => {
+      if (key.v !== 'a' && key.v !== 't') return;
+      const place = `${object.v.id}.${key.v}`;
+      reads.set(place, (reads.get(place) ?? new Set()).add(node));
+    };
+    new Shadow(records, { load, everyRead }).run(stepsOf(records));
+    return [...reads.values()].map((nodes) => nodes.size);
+  };
+  assert.deepEqual(readsOf(undefined), [1, 1, 1, 1]);
+  assert.ok(readsOf(true).every((count) => count > 1));
 });
 
 // Each line has a value that src/shadow.js calculates with: the length of a list, a place in a text, a name.
@@ -73,4 +95,33 @@ test('a damaged trace is refused with a reason, and never by an error of our own
     }
   }
   assert.ok(refused > 1000, `${refused} were refused`);
+});
+
+// Both have no number in the trace. With the same one, a list would write into the variables of a scope.
+test('a list inside of a literal is never the object for a scope that there are copies of', { skip }, async () => {
+  const source = `const show = (x) => JSON.stringify(x);
+    function reg(v) { let w = v; return { get: () => w, set: (x) => { w = x; } }; }
+    let s = 0; const R = [reg(1), reg(2), reg(3), reg(4), reg(5), reg(6)];
+    for (let i = 0; i < 4; i++) { s += show([[10, 20, 30, 40, 50], [11, 21, 31, 41, 51], i]).length; R[i].set(i + 7); s += R[i].get(); } s;`;
+  const [records] = await traceOf(source);
+  const [lists, scopes, surprises] = [[], new Set(), []];
+  const isScope = (v) => v?.what === COPY;
+  const shadow = new Shadow(records, {
+    isNew: () => true,
+    isInStep: () => false,
+    isCopy: () => true,
+    takes: (nodes) => {
+      const found = nodes.flatMap(({ v }) => shadow.contentsOf(v));
+      lists.push(...found.map(([, value]) => value).filter((value) => value instanceof Ref));
+    },
+    touch: ({ v }) => isScope(v) && scopes.add(v.id),
+    surprise: ({ v }, key) => isScope(v) && surprises.push(key.v),
+  });
+  shadow.run(stepsOf(records));
+  assert.ok(lists.length > 6 && scopes.size > 3, 'the program has both');
+  assert.deepEqual(
+    lists.filter(({ id }) => scopes.has(id)),
+    [],
+  );
+  assert.deepEqual(surprises, []);
 });

@@ -533,8 +533,13 @@ export function replayer(store, id) {
   // The recording of a person holds other pages too, by their number. A capture has one, and names what asked.
   const ofPage = (url) => {
     const { recorded } = JSON.parse(store.instance(id).config);
-    const page = rows.find((r) => r.type === 'Document' && r.url.split('#')[0] === url.split('#')[0])?.target;
-    return recorded && page ? rows.filter((r) => r.target === page || r.target === null) : rows;
+    const first = rows.find((r) => r.type === 'Document' && r.url.split('#')[0] === url.split('#')[0]);
+    if (!recorded || !first?.target) return rows;
+    const askedAt = (r) => JSON.parse(r.moments ?? 'null')?.[0];
+    // Nobody knows who asked for some of them. Before there was a page it was the browser, such as for its own lists,
+    // and a replay never asks for that.
+    const mayBeIts = (r) => r.target === null && !(askedAt(r) < askedAt(first));
+    return rows.filter((r) => r.target === first.target || mayBeIts(r));
   };
   return { ofPage, serve, short, bodyOf: (networkId) => bodies.get(networkId), scriptOf: (hash) => scripts.get(hash) };
 }

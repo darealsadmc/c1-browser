@@ -51,6 +51,8 @@ export class Operands {
     // As long as no instruction writes into such a list or hands it to somebody.
     this.hasEntries = shapes.every(leavesInstructions);
     this.fixed = (name) => !written.has(name) && !changing.has(name);
+    // Lists that hold something else for another input
+    this.unsaid = new Set(runs.flatMap((run) => [...(run.unsaid ?? [])]));
     // Numbers that the script itself put into variables before, `var MUL = 77`, and that no instruction changes.
     this.constants = new Set([...constantsOf(runs)].filter(this.fixed));
     this.keys = new Set(
@@ -126,7 +128,8 @@ export class Operands {
     if (this.hasEntries && isEntry(f)) return true;
     if (NO_OPERANDS.has(f[0])) return false;
     // A look into a list that never changes, such as "does a new key begin here".
-    if (f[0] === 'call' && f[2]?.[0] === 'var') return this.fixed(f[2][1]) && f.slice(3).every((a) => this.is(a));
+    if (f[0] === 'call' && f[2]?.[0] === 'var')
+      return this.fixed(f[2][1]) && !this.unsaid.has(f[2][1]) && f.slice(3).every((a) => this.is(a));
     if (f[0] === 'call' && !isPureName(f[1])) return false;
     return f.slice(1).every((a) => !Array.isArray(a) || this.is(a) || (a[0] === 'num' && a[1] === undefined));
   }

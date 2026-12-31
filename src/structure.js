@@ -11,6 +11,23 @@
 const leaving = ({ returns, back, stop, pcs }) => (returns ? { returns, pcs } : back ? { back } : { stop });
 const targets = (end) => (end.test ? [...targets(end.yes), ...targets(end.no)] : end.go !== undefined ? [end.go] : []);
 
+// Runs a function that calls itself for each level of nested code, as a generator: `yield` gives it what the call that
+// stands there gives. A program can have more levels than fit on the stack.
+export function deep(call) {
+  const calls = [call];
+  let given;
+  while (calls.length) {
+    const { done, value } = calls.at(-1).next(given);
+    if (done) calls.pop();
+    else calls.push(value);
+    given = done ? value : undefined;
+  }
+  return given;
+}
+
+const NESTED = 100; // Levels from which on a jump is easier to read than one more of them
+const MOST_LEVELS = 1000; // More than some 3,000 is code that no engine can read.
+
 // `doing`: gives the statement that keeps what a condition does when both of its ways are the same, or null when it
 // only gives a value.
 export function structure(blocks, entry, doing = () => null) {
@@ -36,27 +53,30 @@ export function structure(blocks, entry, doing = () => null) {
   const children = new Map(order.map((id) => [id, []]));
   for (const id of order) if (id !== entry) children.get(dominator.get(id)).push(id);
 
-  const tree = (id) => {
+  // Each of these gives a part of the code, and `yield` waits for another one, see deep().
+  const tree = function* (id) {
     const after = children.get(id).filter((c) => merges.has(c));
     after.sort((a, b) => at.get(b) - at.get(a));
-    const inner = within(id, after);
+    const inner = yield within(id, after);
     return loops.has(id) ? [{ loop: [...inner, { again: id }], label: id }] : inner;
   };
-  const within = (id, after) => {
+  const within = function* (id, after) {
     if (!after.length) {
       const { body, end } = all.get(id);
-      return [...body.map((plain) => ({ plain })), ...ending(id, end)];
+      return [...body.map((plain) => ({ plain })), ...(yield ending(id, end))];
     }
     const [last, ...rest] = after;
-    return [{ block: within(id, rest), label: `to ${last}` }, ...tree(last)];
+    return [{ block: yield within(id, rest), label: `to ${last}` }, ...(yield tree(last))];
   };
-  const ending = (id, end) => {
-    if (end.test) return [{ test: end.test, yes: ending(id, end.yes), no: ending(id, end.no), pcs: end.pcs }];
+  const ending = function* (id, end) {
+    if (end.test)
+      return [{ test: end.test, yes: yield ending(id, end.yes), no: yield ending(id, end.no), pcs: end.pcs }];
     if (end.go === undefined) return [leaving(end)];
     if (back(id, end.go)) return [{ again: end.go }];
-    return merges.has(end.go) ? [{ leave: `to ${end.go}` }] : tree(end.go);
+    return merges.has(end.go) ? [{ leave: `to ${end.go}` }] : yield tree(end.go);
   };
-  return tidy(tree(entry), doing);
+  const code = tidy(deep(tree(entry)), doing);
+  return deep(levelsOf(code)) > MOST_LEVELS ? asSwitch(order, all, entry) : code;
 }
 
 function postorder(all, entry) {
@@ -117,19 +137,39 @@ function asSwitch(order, all, entry) {
 // ----------------------------------------------------------------------------------
 
 const last = (list) => list.at(-1);
+const inside = (s) => [s.yes, s.no, s.loop, s.block].filter(Boolean);
+const levels = new WeakMap(); // Of a list that does not change any more
+function* levelsOf(list) {
+  if (levels.has(list)) return levels.get(list);
+  let most = 0;
+  for (const inner of list.flatMap(inside)) most = Math.max(most, yield levelsOf(inner));
+  levels.set(list, most + 1);
+  return most + 1;
+}
 // Whether nothing after this list ever runs because of it.
 function leaves(list) {
-  const s = last(list);
-  if (!s) return false;
-  if (s.returns || s.back || s.stop !== undefined || s.leave !== undefined || s.again !== undefined) return true;
-  if (s.test) return leaves(s.yes) && leaves(s.no);
-  if (s.block) return leaves(s.block) && !uses(s.block, 'leave', s.label);
-  return !!s.loop && !s.while && !s.until && !uses(s.loop, 'leave', s.label);
+  const all = [list]; // Every one of them has to
+  while (all.length) {
+    const s = last(all.pop());
+    if (!s) return false;
+    if (s.returns || s.back || s.stop !== undefined || s.leave !== undefined || s.again !== undefined) continue;
+    if (s.test) all.push(s.yes, s.no);
+    else if (s.block && !uses(s.block, 'leave', s.label)) all.push(s.block);
+    else if (!s.loop || s.while || s.until || uses(s.loop, 'leave', s.label)) return false;
+  }
+  return true;
 }
-function uses(list, kind, label) {
-  return list.some(
-    (s) => s[kind] === label || [s.yes, s.no, s.loop, s.block].some((inner) => inner && uses(inner, kind, label)),
-  );
+const uses = (list, kind, label) => someOf(list, (s) => s[kind] === label);
+/** Whether something is true of a statement in the list, or in what lies in them. */
+export function someOf(list, isIt) {
+  const lists = [list];
+  while (lists.length) {
+    for (const s of lists.pop()) {
+      if (isIt(s)) return true;
+      lists.push(...inside(s));
+    }
+  }
+  return false;
 }
 const not = (f) => (f[0] === '!' ? f[1] : NEGATED[f[0]] ? [NEGATED[f[0]], ...f.slice(1)] : ['!', f]);
 // Only comparisons that stay right for NaN and undefined.
@@ -138,46 +178,66 @@ const NEGATED = { '===': '!==', '!==': '===', '==': '!=', '!=': '==' };
 function tidy(list, doing) {
   let now = list;
   for (let n = 0; n < 50; n++) {
-    const before = JSON.stringify(now);
-    now = pass(now, null, doing);
-    if (JSON.stringify(now) === before) break;
+    const before = now;
+    now = deep(pass(before, null, doing));
+    if (isAlike(now, before)) break;
   }
   return now;
 }
+function isAlike(one, other) {
+  const pairs = [[one, other]];
+  while (pairs.length) {
+    const [a, b] = pairs.pop();
+    if (Object.is(a, b)) continue;
+    if (typeof a !== 'object' || typeof b !== 'object' || !a || !b) return false;
+    const keys = Object.keys(a);
+    if (keys.length !== Object.keys(b).length) return false;
+    for (const key of keys) pairs.push([a[key], b[key]]);
+  }
+  return true;
+}
 // `falls`: where the code goes after the end of this list anyway, as { leave } or { again }.
-function pass(list, falls, doing) {
+function* pass(list, falls, doing) {
   const out = [];
-  list.forEach((s, n) => {
-    if (out.length && leaves(out)) return;
+  for (const [n, s] of list.entries()) {
+    if (out.length && leaves(out)) break;
     const next = n === list.length - 1 ? falls : null;
     if (s.test) {
       const { pcs } = s;
-      const yes = pass(s.yes, next, doing);
-      const no = pass(s.no, next, doing);
+      const yes = yield pass(s.yes, next, doing);
+      const no = yield pass(s.no, next, doing);
       if (!yes.length && !no.length) {
         const plain = doing(s.test);
         if (plain) out.push({ plain });
-      } else if (!yes.length) out.push({ test: not(s.test), yes: no, no: [], pcs });
-      else if (no.length && leaves(yes)) out.push({ test: s.test, yes, no: [], pcs }, ...no);
-      else if (no.length && leaves(no)) out.push({ test: not(s.test), yes: no, no: [], pcs }, ...yes);
+      } else if (!yes.length || !no.length) out.push(...(yield oneSided(s, { yes, no, doing })));
+      else if (leaves(yes)) out.push({ test: s.test, yes, no: [], pcs }, ...no);
+      else if (leaves(no)) out.push({ test: not(s.test), yes: no, no: [], pcs }, ...yes);
       else out.push({ test: s.test, yes, no, pcs });
     } else if (s.block) {
-      const inner = pass(s.block, { leave: s.label }, doing);
+      const inner = yield pass(s.block, { leave: s.label }, doing);
       if (uses(inner, 'leave', s.label)) out.push({ block: inner, label: s.label });
       else out.push(...inner);
     } else if (s.loop) {
-      out.push(...loop(s, doing));
+      out.push(...(yield loop(s, doing)));
     } else if (falls && n === list.length - 1 && sameWay(s, falls)) {
       // It goes there anyway.
     } else out.push(s);
-  });
+  }
   return out;
+}
+// Only one side does something, and behind it all goes on as from the other one. Where that would be too deep the other
+// side keeps its jump.
+function* oneSided(s, { yes, no, doing }) {
+  const [test, other, full] = yes.length ? [s.test, s.no, yes] : [not(s.test), s.yes, no];
+  const jump = (yield levelsOf(full)) < NESTED ? [] : yield pass(other, null, doing);
+  if (jump.length && leaves(jump)) return [{ test: not(test), yes: jump, no: [], pcs: s.pcs }, ...full];
+  return [{ test, yes: full, no: [], pcs: s.pcs }];
 }
 const sameWay = (s, falls) =>
   (s.leave !== undefined && s.leave === falls.leave) || (s.again !== undefined && s.again === falls.again);
 
-function loop(s, doing) {
-  let body = pass(s.loop, s.until ? null : { again: s.label }, doing);
+function* loop(s, doing) {
+  let body = yield pass(s.loop, s.until ? null : { again: s.label }, doing);
   const after = [];
   // What follows the loop ended up inside of it: `while (true) { if (done) { ...; return } ... }`.
   if (!s.while && !s.until) {
@@ -205,6 +265,4 @@ function loop(s, doing) {
   return [{ ...s, loop: body }, ...after];
 }
 // Whether the loop only ends at its n-th statement, so that what is there can as well stand behind it.
-const endless = (body, n) => !body.some((x, k) => k !== n && ends(x));
-const ends = (x) =>
-  !!x.returns || !!x.back || x.stop !== undefined || [x.yes, x.no, x.loop, x.block].some((inner) => inner?.some(ends));
+const endless = (body, n) => !someOf(body.toSpliced(n, 1), (x) => x.returns || x.back || x.stop !== undefined);

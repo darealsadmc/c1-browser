@@ -8,12 +8,21 @@ import { Ref } from './shadow.js';
 const MOST_MOVED = 1000; // Moving all entries of a long list for each shift() would take forever
 const isWhole = (n) => Number.isInteger(n) && n >= 0;
 const isArray = (v) => v instanceof Ref && v.what === 'Array';
+const MOST_ENTRIES = 2 ** 32 - 1; // Of a list. A larger number is a name like any other
+
+/** The name of a field as the tables here have it: `list['1']` is `list[1]`, and all that is no entry is a text. */
+export function placeOf(key) {
+  if (typeof key === 'symbol' || key instanceof Ref) return key;
+  const n = Number(key);
+  return isWhole(n) && n < MOST_ENTRIES && String(n) === String(key) ? n : String(key);
+}
 
 export class Lists {
   #fields; // Object -> key -> node, shared with src/taint.js
   #lengths = new Map();
   #iterators = new Map(); // Iterator -> { of, at }: the next entry it gives
   #maps = new Map(); // Map or WeakMap -> key -> node
+  #chosen = new Map(); // List -> { by, since, nodes }, see choose()
 
   constructor(fields) {
     this.#fields = fields;
@@ -30,8 +39,9 @@ export class Lists {
   setLength(v, length) {
     if (isArray(v)) this.#lengths.set(v.id, length);
   }
-  /** The script wrote `node` under `key`. */
+  /** The script wrote `node` under `key`, as placeOf() gives it. */
   wrote(v, key, node) {
+    this.#chosen.get(v.id)?.since.add(key);
     if (!isArray(v)) return;
     if (key === 'length') {
       this.#cut(v, node.v);
@@ -47,6 +57,48 @@ export class Lists {
     if (!isWhole(length) || !fields || length >= before) return;
     if (before - length < fields.size) for (let n = length; n < before; n++) fields.delete(n);
     else for (const key of fields.keys()) if (isWhole(key) && key >= length) fields.delete(key);
+  }
+
+  // --- Places that were chosen ---
+
+  /**
+   * Something was written to a place that `by` chose. It could have been any other one, so each entry tells of it.
+   * `name`: only what is there can have been written, and with `isAny` also what has no number as its name.
+   */
+  choose(v, by, { name, isAny = false } = {}) {
+    const before = this.#chosen.get(v.id);
+    const { names = new Set(), since = new Set() } = before ?? {};
+    const isWide = name === undefined;
+    if (isWide) since.clear();
+    else {
+      since.delete(name);
+      names.add(name);
+    }
+    this.#chosen.set(v.id, {
+      by,
+      since,
+      names,
+      isWhole: isWide || !!before?.isWhole,
+      isAny: isAny || !!before?.isAny,
+      nodes: new Map(),
+    });
+  }
+  isChosen = (v) => this.#chosen.has(v.id);
+  /** The node of an entry, together with what chose the last place, unless this one was written after that. */
+  at(id, key) {
+    const node = this.#fields.get(id)?.get(key);
+    const chosen = node && key !== 'length' ? this.#chosen.get(id) : undefined;
+    if (!chosen || chosen.since.has(key)) return node;
+    if (!(chosen.isWhole && isWhole(key)) && !chosen.isAny && !chosen.names.has(key)) return node;
+    // The same entry gives the same node each time, or a walk through a list that holds itself never ends.
+    if (!chosen.nodes.has(node)) chosen.nodes.set(node, picked(node, chosen.by));
+    return chosen.nodes.get(node);
+  }
+  /** Key -> node, as at() gives them. */
+  all(id) {
+    const fields = this.#fields.get(id);
+    if (!fields || !this.#chosen.has(id)) return fields;
+    return new Map([...fields.keys()].map((key) => [key, this.at(id, key)]));
   }
 
   // --- Iterators ---
@@ -112,7 +164,7 @@ export class Lists {
     if (start === null || !isWhole(removed)) return false;
     const fields = this.#fields.get(v.id) ?? new Map();
     for (let n = 0; n < removed && fields.size; n++)
-      if (fields.has(start + n)) this.#put(gone.id, n, fields.get(start + n));
+      if (fields.has(start + n)) this.#put(gone.id, n, this.at(v.id, start + n));
     const by = added.length - removed;
     const place = (n) => (n < start ? n : n < start + removed ? null : n + by);
     if (!this.#move(v.id, place)) return false;
@@ -128,8 +180,7 @@ export class Lists {
         this.#put(into.id, at++, part.node);
         continue;
       }
-      for (const [key, node] of this.#fields.get(part.list.id) ?? [])
-        if (isWhole(key)) this.#put(into.id, at + key, node);
+      for (const [key, node] of this.all(part.list.id) ?? []) if (isWhole(key)) this.#put(into.id, at + key, node);
       at += this.lengthOf(part.list) ?? NaN;
       if (Number.isNaN(at) && n < parts.length - 1) return false;
     }
@@ -141,7 +192,7 @@ export class Lists {
     const start = placeIn(length, given[0]?.v ?? 0);
     const end = placeIn(length, given[1]?.v ?? length);
     if (start === null || end === null) return false;
-    for (const [key, node] of this.#fields.get(v.id) ?? [])
+    for (const [key, node] of this.all(v.id) ?? [])
       if (isWhole(key) && key >= start && key < end) this.#put(into.id, key - start, node);
     return true;
   }
@@ -154,8 +205,10 @@ export class Lists {
   #put(id, key, node) {
     if (!this.#fields.has(id)) this.#fields.set(id, new Map());
     this.#fields.get(id).set(key, node);
+    this.#chosen.get(id)?.since.add(key);
   }
   #move(id, place) {
+    this.#chosen.get(id)?.since.clear(); // Which ones were written later is not moved along
     const fields = this.#fields.get(id);
     if (!fields?.size) return true;
     if (fields.size > MOST_MOVED) return false;
@@ -165,6 +218,9 @@ export class Lists {
     return true;
   }
 }
+
+/** A value, and what chose that it stands where it was found. */
+export const picked = (node, by) => ({ op: 'picked', args: [node, by], v: node.v });
 
 /** A place as slice and splice count it, from the end when it is negative. Null when it cannot be told. */
 export function placeIn(length, n) {

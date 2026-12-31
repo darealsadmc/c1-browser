@@ -263,6 +263,32 @@ test('callbacks that a built-in runs from deeper inside are not callbacks of eac
   assert.deepEqual(counts, { 'nobody > ': 1, ' > each': 6, ' > twice': 3, 'twice > each': 6 });
 });
 
+// The trace has the first 1024 letters of a text. Where nobody saw who gave it, it must not count as a constant.
+const LONG = {
+  // [program, what is said]. w is made of the clock.
+  'spread before others': ['((a, b) => Symbol.for(a))(...[w], 1);', /^Date.now|^unknown/],
+  'spread between others': ['((a, b) => Symbol.for(b))(1, ...[w], 2);', /^Date.now|^unknown/],
+  'spread into the rest': ['((...a) => Symbol.for(a.join("")))(...[w], ...[1]);', /^Date.now|^unknown/],
+  'a constructor': ['new (function (a) { Symbol.for(a); })(...[w], 1);', /^Date.now|^unknown/],
+  'Reflect.construct': ['Reflect.construct(function (a) { Symbol.for(a); }, [w]);', /^Date.now|^unknown/],
+  'into a generator': [
+    'const g = (function* () { Symbol.for(yield 1); })(); g.next(); g.next(w);',
+    /^Date.now|^unknown/,
+  ],
+  'a reviver': ['JSON.parse(JSON.stringify([w]), (k, v) => (k && Symbol.for(v), v));', /^Date.now|^unknown/],
+  await: ['(async () => Symbol.for(await w))();', /^Date.now$/],
+  'a promise': ['Promise.resolve(w).then((a) => Symbol.for(a));', /^Date.now$/],
+  'a Map': ['new Map([[1, w]]).forEach((a) => Symbol.for(a));', /^Date.now$/],
+  sort: ['[1, w].sort((a) => (Symbol.for(String(a)), 0));', /^Date.now$/],
+  'given as it is': ['((a) => Symbol.for(a))(w);', /^Date.now$/],
+  'a long constant': ['Symbol.for("y".repeat(3000)); (async () => Symbol.for(await "y".repeat(3000)))();', /^$/],
+  'written in the code': [`((a) => Symbol.for(a))('${'y'.repeat(3000)}');`, /^$/],
+};
+for (const [name, [code, want]] of Object.entries(LONG))
+  test(`a long text: ${name}`, { skip }, async () => {
+    assert.match(await said(`const w = String(Date.now()).repeat(100); ${code}`), want);
+  });
+
 // In a page the script finds window there and did not make it, and the trace does not say what it is.
 test('window, which was there before the script', { skip }, async (t) => {
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'c1-window-')), 'before.js');

@@ -3,7 +3,7 @@
 //! list are used again, so a long trace does not keep the formula of every step.
 
 use crate::value::{Sign, Val, SIGNS};
-use crate::walk::place::Place;
+use crate::walk::place::{Place, Table};
 
 pub type N = u32;
 pub const NONE: N = u32::MAX;
@@ -27,6 +27,10 @@ pub enum Op {
     BitNot,
     Number,
     Imul,
+    /// The entries of a list, each by itself
+    Spread,
+    /// A read of a global that failed, with its name in `p`
+    Global,
     I8,
     U8,
     I16,
@@ -59,6 +63,8 @@ impl Op {
             Op::BitNot => "not",
             Op::Number => "number",
             Op::Imul => "imul",
+            Op::Spread => "spread",
+            Op::Global => "global",
             Op::I8 => "i8",
             Op::U8 => "u8",
             Op::I16 => "i16",
@@ -90,6 +96,8 @@ impl Op {
                 | Op::InstanceOf
                 | Op::TypeOf
                 | Op::IsObject
+                | Op::Spread
+                | Op::Global
         )
     }
 }
@@ -100,6 +108,13 @@ pub const CHAR: u8 = 1;
 pub const MADE: u8 = 2;
 const ASKED: u8 = 4; // Whether it is fixed, see Nodes::is_fixed()
 const FIXED: u8 = 8;
+/// One of several nodes with other values, and nobody knows which: whoever is given it has the value V8 says
+pub const OPEN: u8 = 16;
+/// A function that was made before the variables it uses had values
+pub const EARLY: u8 = 32;
+/// What a function of the language left in a variable of the one that calls it
+pub const LEFT: u8 = 64;
+const SIZED: u8 = 128; // How long a list is in the middle of an instruction: see Size
 
 /// What a call has beside its arguments, the receiver first
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -109,6 +124,36 @@ pub enum Kind {
     Object,
     Filled,
     List,
+    Instance,
+    Function,
+    Closure,
+    Regexp,
+    Iterator,
+    Names,
+    Copy,
+    Rest,
+    /// The larger of two lengths, which no function of the script asked for
+    Longest,
+}
+impl Kind {
+    /// As it is called in src/shadow.js
+    pub fn name(self) -> &'static str {
+        match self {
+            Kind::Plain | Kind::Longest => "",
+            Kind::Array => "array",
+            Kind::Object => "object",
+            Kind::Filled => "filled object",
+            Kind::List => "list",
+            Kind::Instance => "instance",
+            Kind::Function => "function",
+            Kind::Closure => "closure",
+            Kind::Regexp => "regexp",
+            Kind::Iterator => "iterator",
+            Kind::Names => "names",
+            Kind::Copy => "copy",
+            Kind::Rest => "rest",
+        }
+    }
 }
 #[derive(Clone)]
 pub struct Call {
@@ -118,6 +163,7 @@ pub struct Call {
     pub is_pure: bool,
     pub is_namesake: bool,
     pub is_literal: bool,
+    pub is_passed: bool, // A list that holds what the caller gave
     pub kind: Kind,
     pub length: f64,
 }
@@ -127,7 +173,7 @@ pub struct Node {
     pub op: Op,
     pub flags: u8,
     pub(super) count: u8, // Of the arguments, or MANY
-    pub args: [N; 2], // Or the number of its call
+    pub args: [N; 2],     // Or the number of its call
     /// Cell: what was written there just before. Given: the object of a `with`
     pub from: N,
     /// Reg: the function and the register. Given: the word for what it is
@@ -148,10 +194,29 @@ impl Node {
     pub fn two(op: Op, a: N, b: N, v: Val) -> Self {
         Node { count: 2, args: [a, b], ..Node::new(op, v) }
     }
+    /// Reg: which run of the function it belongs to
+    pub fn frame(&self) -> u64 {
+        u64::from(self.args[0]) << 32 | u64::from(self.args[1])
+    }
+    pub fn in_frame(self, id: u64) -> Self {
+        Node { args: [(id >> 32) as N, id as N], ..self }
+    }
     pub fn is(&self, flag: u8) -> bool {
         self.flags & flag != 0
     }
 }
+
+/// What is known of the length of a list that an instruction changes
+#[derive(Clone, Copy)]
+pub struct Size {
+    /// How many entries below its length at the beginning the list was at the least, or 0
+    pub low: f64,
+    /// How long another list is there, once somebody asked
+    pub exact: N,
+    /// The length that this one is that for
+    pub of: N,
+}
+const NO_SIZE: Size = Size { low: 0.0, exact: NONE, of: NONE };
 
 pub struct Nodes {
     all: Vec<Node>,
@@ -161,13 +226,35 @@ pub struct Nodes {
     marks: Vec<u64>,
     left: Vec<N>, // Of a mark that is going on
     most: usize,  // How many there may be before the next look
+    /// By number, for whoever asks for them
+    notes: Option<Vec<Note>>,
+    serials: u32,
+    sizes: Table<N, Size>,
+}
+/// What is known of a node beside its formula
+#[derive(Clone, Copy, Default)]
+pub struct Note {
+    /// The function and the bytecode that read it first, both one more than they are, or 0
+    pub by: (u32, u32),
+    serial: u32,
 }
 const FIRST_LOOK: usize = 1 << 18;
 
 impl Default for Nodes {
     fn default() -> Self {
         let (all, calls, free, free_calls) = Default::default();
-        Nodes { all, calls, free, free_calls, marks: Vec::new(), left: Vec::new(), most: FIRST_LOOK }
+        Nodes {
+            all,
+            calls,
+            free,
+            free_calls,
+            marks: Vec::new(),
+            left: Vec::new(),
+            most: FIRST_LOOK,
+            notes: None,
+            serials: 0,
+            sizes: Table::default(),
+        }
     }
 }
 impl Nodes {
@@ -204,7 +291,11 @@ impl Nodes {
     }
     pub fn call(&self, n: N) -> Option<&Call> {
         let node = self.get(n);
-        if node.count == MANY { self.calls[node.args[0] as usize].as_ref() } else { None }
+        if node.count == MANY {
+            self.calls[node.args[0] as usize].as_ref()
+        } else {
+            None
+        }
     }
     pub fn args(&self, n: N) -> &[N] {
         let node = self.get(n);
@@ -218,18 +309,78 @@ impl Nodes {
     }
     /// The same node once more with another value
     pub fn with_value(&mut self, n: N, v: Val) -> N {
+        let made = self.copy(n, v, None);
+        if self.notes.is_some() {
+            self.serial_of(n);
+            *self.note(made) = *self.note(n);
+        }
+        made
+    }
+    /// The same calculation once more with other values
+    pub fn with_args(&mut self, n: N, args: &[N]) -> N {
+        let made = self.copy(n, self.v(n), Some(args));
+        if self.notes.is_some() {
+            *self.note(made) = Note { serial: 0, ..*self.note(n) };
+        }
+        made
+    }
+    fn copy(&mut self, n: N, v: Val, args: Option<&[N]>) -> N {
         let mut node = *self.get(n);
         node.v = v;
         node.flags &= !(ASKED | FIXED);
-        match self.call(n).cloned() {
-            Some(call) => {
+        let size = self.size(n);
+        let made = match self.call(n).cloned() {
+            Some(mut call) => {
+                if let Some(args) = args {
+                    call.args = args.to_vec();
+                }
                 let made = self.add_call(node.op, call, v);
                 let args = self.get(made).args;
                 *self.get_mut(made) = Node { args, ..node };
                 made
             }
-            None => self.add(node),
+            None => {
+                for (one, arg) in node.args.iter_mut().zip(args.unwrap_or_default()) {
+                    *one = *arg;
+                }
+                self.add(node)
+            }
+        };
+        if node.is(SIZED) {
+            self.sizes.insert(made, size);
         }
+        made
+    }
+    #[inline]
+    pub fn size(&self, n: N) -> Size {
+        if self.get(n).is(SIZED) {
+            self.sizes.get(&n).copied().unwrap_or(NO_SIZE)
+        } else {
+            NO_SIZE
+        }
+    }
+    pub fn set_size(&mut self, n: N, size: Size) {
+        self.get_mut(n).flags |= SIZED;
+        self.sizes.insert(n, size);
+    }
+    pub fn keep_notes(&mut self) {
+        self.notes.get_or_insert_default();
+    }
+    pub fn note(&mut self, n: N) -> &mut Note {
+        let count = self.all.len();
+        let notes = self.notes.get_or_insert_default();
+        if notes.len() <= n as usize {
+            notes.resize(count.max(n as usize + 1), Note::default());
+        }
+        &mut notes[n as usize]
+    }
+    /// A number that no other node ever had. One that is there twice with two values has one.
+    pub fn serial_of(&mut self, n: N) -> u32 {
+        if self.note(n).serial == 0 {
+            self.serials += 1;
+            self.note(n).serial = self.serials;
+        }
+        self.note(n).serial
     }
 
     /// The function that a node is, if only that is known of it
@@ -295,32 +446,39 @@ impl Nodes {
         self.marks.clear();
         self.marks.resize(self.all.len().div_ceil(64), 0);
     }
-    /// It stays, with all that it was made of.
-    pub fn mark(&mut self, n: N) {
-        if n != NONE {
-            self.left.push(n);
-        }
+    /// It stays, with all that it was made of. `hangs_on` hears of each node that stays, once, and adds what somebody
+    /// noted about it: that stays as long as the node does, and not longer.
+    pub fn mark(&mut self, n: N, hangs_on: &mut impl FnMut(N, &mut Vec<N>)) {
+        self.left.push(n);
         while let Some(n) = self.left.pop() {
+            if n == NONE {
+                continue;
+            }
             let (at, bit) = (n as usize / 64, 1u64 << (n % 64));
             if self.marks[at] & bit != 0 {
                 continue;
             }
             self.marks[at] |= bit;
+            hangs_on(n, &mut self.left);
             let node = self.all[n as usize];
-            if node.from != NONE {
-                self.left.push(node.from);
+            self.left.push(node.from);
+            if node.is(SIZED) {
+                let size = self.size(n);
+                self.left.extend([size.exact, size.of]);
             }
             if node.count == MANY {
                 if let Some(call) = &self.calls[node.args[0] as usize] {
-                    self.left.extend(call.args.iter().filter(|n| **n != NONE));
-                    if call.callee != NONE {
-                        self.left.push(call.callee);
-                    }
+                    self.left.extend(&call.args);
+                    self.left.push(call.callee);
                 }
             } else {
                 self.left.extend(&node.args[..node.count as usize]);
             }
         }
+    }
+    /// Only between begin_marks() and sweep()
+    pub fn is_marked(&self, n: N) -> bool {
+        self.marks[n as usize / 64] & 1 << (n % 64) != 0
     }
     pub fn sweep(&mut self) {
         self.free.clear();
@@ -332,8 +490,14 @@ impl Nodes {
                 self.calls[node.args[0] as usize] = None;
                 self.free_calls.push(node.args[0]);
             }
+            if node.is(SIZED) {
+                self.sizes.remove(&(n as N));
+            }
             *node = Node::new(Op::Free, Val::Other);
             self.free.push(n as N);
+            if let Some(note) = self.notes.as_mut().and_then(|notes| notes.get_mut(n)) {
+                *note = Note::default();
+            }
         }
         self.most = FIRST_LOOK.max(self.count() * 2);
     }

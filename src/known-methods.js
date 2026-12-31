@@ -9,7 +9,11 @@ const isPlace = (f) => f[0] === 'var' || f[0] === 'cell';
 const ends = (end) => (end.test ? [end, ...ends(end.yes), ...ends(end.no)] : []);
 
 // Whether the language has a function of this name in an object of its own, or in every text.
-const hasMethod = (holder, name) => typeof name === 'string' && typeof holder?.[name] === 'function';
+// Node has Error.prepareStackTrace too. In a browser it is only there when a page sets it. The others throw when they
+// are read.
+const NEVER = new Set(['prepareStackTrace', 'caller', 'arguments']);
+const hasMethod = (holder, name) =>
+  typeof name === 'string' && !NEVER.has(name) && typeof holder?.[name] === 'function';
 const isAlways = ([op, holder, key], isText) => {
   if (op !== 'cell' || key?.[0] !== 'num') return false;
   if (holder[0] === 'global') return LANGUAGE.has(holder[1]) && hasMethod(globalThis[holder[1]], key[1]);

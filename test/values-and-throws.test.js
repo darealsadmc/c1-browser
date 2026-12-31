@@ -57,3 +57,17 @@ test('whether a function of the language throws stays a question', { skip }, asy
     assert.equal(gave, answer(source, inputs), reading.made.code);
   }
 });
+
+// It is not followed so far, #561: C1 says that it does not know the way, and gives no wrong program.
+const INTO_NOTHING = [
+  'try { x[9].z = y; } catch { x[1] = y; } r[t] = x[1];',
+  'try { null.z = y; } catch { x[1] = y; } r[t] = x[1];',
+  'let n = 0; try { x[9][1] = y; n = 5; } catch { n = y; } r[t] = n;',
+];
+for (const [kind, scriptOf] of Object.entries(KINDS))
+  test(`${kind}: a write into nothing that is caught`, { skip }, async () => {
+    for (const body of INTO_NOTHING) {
+      const reading = await read(scriptOf(body, ''), INPUTS[0]);
+      assert.match(reading.state, /^(open|none)$/, body);
+    }
+  });

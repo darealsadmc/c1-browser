@@ -61,6 +61,54 @@ test('the core says that it does not calculate with a BigInt', { skip }, async (
     );
   }
 });
+// Several runs of one function wait at the same time, and each goes on with what it had or with what one of them had.
+const WAITING = `const same = (x) => x, later = []; const wait = () => new Promise((ok) => { later.push(ok); });
+  async function run(a, b) { let sum = a * 2; const got = await wait(); sum += got + b; const more = await wait(); return same(sum) + more; }
+  for (let i = 0; i < 4; i++) run(i % 2, i > 2 ? 1 : 5).then((v) => Symbol.for('sum ' + v));
+  let n = 0; const go = () => { const all = later.splice(0); all.reverse().forEach((ok) => ok(++n % 3)); if (all.length) Promise.resolve().then(() => {}).then(go); };
+  go(); function* count(a) { for (;;) a += yield a; } const [x, y] = [count(1), count(2)]; x.next(); y.next(); Symbol.for('' + x.next(3).value + y.next(4).value);
+  (async () => { for await (const v of [wait(), 5]) Symbol.for('v' + v); })(); try { null.x; } catch (e) { Symbol.for(e.name); }
+  const list = [3, 1, 2], at = [0, 1, 1]; let s = 0; for (const n of [0, 1, 2]) s += list[at[n]] + list[n]; Math.max(...list, s); ((...all) => all.length)(1, ...list);`;
+test('the core walks as JavaScript does through functions that wait', { skip }, async () => {
+  const records = await recordsOf(WAITING);
+  same(records);
+  const heard = { runsWith: 0, oneOf: 0, caught: 0 };
+  const eyes = {
+    runsWith: (runs) => (heard.runsWith++, runs),
+    oneOf: ([first]) => (heard.oneOf++, first),
+    caught: () => heard.caught++,
+  };
+  new Shadow([...records], eyes).run(stepsOf(records));
+  for (const [eye, count] of Object.entries(heard)) assert.ok(count, eye);
+});
+// Built-in functions that were bound, called where they were bound and later, with what a loop calculated or not.
+const BOUND = `const a = [4, 7], out = []; const put = a.push.bind(a), join = a.join.bind(a, '-'), take = a.pop.bind(a);
+  const both = put.bind(null, 3), call = Function.prototype.call.bind(a.join), code = String.fromCharCode.bind(null);
+  const apply = Function.prototype.apply.bind(Math.max), twice = Function.prototype.call.bind(Function.prototype.call, a.join);
+  const own = function (n) { return this.length + n; }.bind(a, 2), none = a.indexOf.bind(a), F = [join, a.at.bind(a, -1)];
+  for (let i = 0; i < 5; i++) { put(i); both(i * 2); take(); const late = a.concat.bind(a, i * 3), at = a.at.bind(a);
+    out.push(join(), call(a, '+'), call([i]), code(65 + i, 66), apply(null, [i, 2]), twice(a, i), own(), none(i), F[i & 1](), late(1).length, at(i));
+    put(...out.slice(0, 2)); Math.max.bind(null, ...a)(i); }
+  for (let i = 0, last; i < 4; i++) { if (last) out.push(last(i)); last = a.indexOf.bind(a, i + 3); } out.join();`;
+test('the core walks as JavaScript does through functions that were bound', { skip }, async () => {
+  same(await recordsOf(BOUND));
+});
+const CLASSES = {
+  'a constructor and a method above': `class A { constructor(x) { this.x = x; } get() { return this.x; } } class B extends A { constructor(x) { super(x + 1); this.y = 2; } get() { return super.get() * this.y; } } let s = 0; for (let i = 0; i < 6; i++) s += new B(i).get(); s;`,
+  'constructors that nobody wrote': `class A { constructor(...x) { this.x = x; } } class B extends A {} class C extends B { z = 3; } let s = 0; for (let i = 0; i < 6; i++) s += new C(i, 2).x.length; s;`,
+  fields: `class B { q = 1; } class C extends B { constructor() { super(); this.r = this.q + 1; } } let s = 0; for (let i = 0; i < 6; i++) s += new C().r; s;`,
+  'classes of the browser': `class E extends Error { constructor(m) { super(m); this.n = m.length; } } class L extends Array { sum() { return this.reduce((a, b) => a + b, 0); } } let s = 0; for (let i = 0; i < 5; i++) { s += new E('ab' + i).n; s += L.of(1, i).sum(); s += new L(3).length; } s;`,
+  'entries under text keys': `const a = [1, 2], b = {}, from = [3, 4, 5, 6, 7]; let s = 0; for (const k in from) { a[k] = from[k] * 2; b[k] = a.length; s += a[a.length - 1]; } a['7'] = s; a['08'] = 1; a['-1'] = 2; a[String(s % 3 + 8)] = a.length; s += a.length; a['12'] = 1; a.pop(); s + a.length + a.pop();`,
+  'a list of arguments': `class A { constructor(a, b) { this.v = a - b; } } class B extends A { constructor(...x) { super(...x); } } let s = 0; for (let i = 0; i < 6; i++) s += new B(...[i, 1]).v; s;`,
+  'private fields, a getter and a setter': `class A { #p; constructor(p) { this.#p = p; } get p() { return this.#p; } set p(v) { this.#p = v; } static of(x) { return new this(x); } } class B extends A { #q = 5; sum() { return super.p + this.#q; } } let s = 0; for (let i = 0; i < 6; i++) { const b = B.of(i); b.p = i * 2; s += b.sum(); } s;`,
+  'classes that are made anew': `let s = 0; for (let i = 0; i < 5; i++) { const K = class extends (i % 2 ? Object : Map) { constructor() { super(); this.i = i; } }; s += new K().i; } const mix = (B) => class extends B { m() { return 1; } }; s += new (mix(mix(Object)))().m(); s;`,
+  'a constructor that gives another object': `class A { constructor(x) { return { x }; } } class B extends A { constructor(x) { const t = () => super(x); t(); this.k = 1; } } let s = 0; for (let i = 0; i < 5; i++) s += new B(i).x; s;`,
+  'a private field with a value that is given': `class A { #p = Date.now(); get() { return this.#p; } } Symbol.for(new A().get());`,
+};
+for (const [name, source] of Object.entries(CLASSES))
+  test(`the core walks as JavaScript does through classes: ${name}`, { skip }, async () => {
+    same(await recordsOf(source));
+  });
 test('the core walks as JavaScript does through random instructions', { skip }, async () => {
   const kinds = Object.values(KINDS);
   for (let seed = 0; seed < 12; seed++) {
@@ -111,17 +159,31 @@ test('a difference is found, with its eye and its step', { skip }, async () => {
   );
 });
 
-test(
-  'the core refuses a regular expression that reads the program and goes on where it stopped',
-  { skip },
-  async () => {
-    const records = await recordsOf(`const re = /\\d/g, text = '123'; let n = 0; while (re.exec(text)) n++; n;`);
-    const found = compared(records, { how: PROGRAM | PRECISE });
-    assert.ok(found.isRefused && !found.isEqual, 'it does not answer');
-    assert.equal(found.eye, undefined, 'and heard the same until then');
-    same(records, ['as for decoders']);
-  },
-);
+// A program can be kept in a text and be read by a pattern that goes on where it stopped.
+const READERS = {
+  'every number': String.raw`const re = /\d+/g, text = '12 345 6'; let n = 0, m; while ((m = re.exec(text))) n += +m[0]; n;`,
+  'names and groups': String.raw`const re = /(?<op>[a-z])(?<at>\d)?(;)|(-)/gy, text = 'a1;b;-c2;'; let m, out = '';
+    while ((m = re.exec(text))) out += (m.groups.op ?? 'none') + (m[2] ?? '') + (m[3]?.length ?? 0) + m.index; out;`,
+  'from a place of its own': String.raw`const re = /\w/g, text = 'abcdef'; let out = '';
+    for (const at of [3, 0, 5]) { re.lastIndex = at; out += re.exec(text)[0] + re.lastIndex; } out;`,
+  'match and without a flag': String.raw`const text = 'k=7,j=8'; const all = text.match(/\w=\d/g), one = text.match(/(\w)=(\d)/), re = /j=(\d)/;
+    all.join() + one[1] + one[2] + re.exec(text)[1] + re.exec(text)[0].length;`,
+  'one that is lost and found again': String.raw`const re = /[a-c]/g, text = 'abcabc'; let out = re.exec(text)[0]; text.replace(re, ''); re.test(text);
+    out += re.exec(text)[0]; re.lastIndex = 0; out + re.exec(text)[0] + (re.exec('zz') === null);`,
+};
+for (const [name, source] of Object.entries(READERS))
+  test(`the core reads with a regular expression as JavaScript does: ${name}`, { skip }, async () => {
+    same(await recordsOf(source));
+  });
+test('the core refuses a pattern that it cannot read, by name', { skip }, async () => {
+  const records = await recordsOf(
+    String.raw`const re = /\p{L}/gu, text = 'abc'; let n = 0; while (re.exec(text)) n++; n;`,
+  );
+  const found = compared(records, { how: PROGRAM | PRECISE });
+  assert.ok(found.isRefused && !found.isEqual, 'it does not answer');
+  assert.equal(found.eye, undefined, 'and heard the same until then');
+  same(records, ['as for decoders']);
+});
 
 const DAMAGE = {
   'the end is gone': (bytes, at) => bytes.subarray(0, at),

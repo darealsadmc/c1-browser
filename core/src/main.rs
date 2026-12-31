@@ -1,7 +1,7 @@
 //! c1-core TABLES STEPS INDEX [goes-on]: reads the first two files and writes the third. Prints how many microseconds
 //! that took, without the files.
 //! c1-core walk: reads the size of a question, eight bytes, and the question from its standard input, and writes the
-//! answer to its standard output in the same way.
+//! answer to its standard output in the same way. For the tests: C1 itself has the core as WASM, see core/wasm.
 
 use std::io::{stdin, stdout, Read, Write};
 use std::{env, fs, process::ExitCode, time::Instant};
@@ -26,10 +26,8 @@ fn walk() -> Result<(), String> {
 }
 fn run() -> Result<(), String> {
     let given: Vec<String> = env::args().skip(1).collect();
-    if given == ["walk"] {
-        return walk();
-    }
     let (tables, steps, out, goes_on) = match given.as_slice() {
+        [verb] if verb == "walk" => return walk(),
         [tables, steps, out] => (tables, steps, out, false),
         [tables, steps, out, word] if word == "goes-on" => (tables, steps, out, true),
         _ => return Err("c1-core TABLES STEPS INDEX [goes-on]".into()),

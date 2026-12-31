@@ -6,7 +6,7 @@ use crate::table::Bytes;
 use crate::value::{Sign, Texts, Val};
 use std::collections::HashMap;
 
-pub const MAGIC: u32 = 0x3257_3143; // "C1W2"
+pub const MAGIC: u32 = 0x3357_3143; // "C1W3"
 const MOST_REGISTERS: usize = 1 << 20;
 
 /// A register of a function by its place in the frame: `<this>`, `<context>`, `<closure>`, then r0, r1, … and a0, a1, …
@@ -75,13 +75,17 @@ pub enum Does {
     Nothing,
     JumpLoop,
     Switch,
-    Lookup { has_slot: bool },
+    Lookup {
+        has_slot: bool,
+    },
     StoreLookup,
     Global,
     StoreGlobal,
     Named,
     Keyed,
-    SetNamed { is_literal: bool },
+    SetNamed {
+        is_literal: bool,
+    },
     Delete,
     SetKeyed,
     SetInLiteral,
@@ -102,6 +106,26 @@ pub enum Does {
     With,
     Suspend,
     Resume,
+    ToObject,
+    /// `for (const k in x)`
+    Names,
+    PrepareNames,
+    NamesDone,
+    NextName,
+    ListOf, // [...x]
+    Copy,   // { ...x }
+    Iterator,
+    Intrinsic,
+    Reflect,
+    Closure,
+    Rest,
+    Arguments {
+        is_mapped: bool,
+    },
+    Template,
+    Super,
+    FindConstructor,
+    ForwardAll,
     Else,
 }
 /// The rules of src/bytecodes.js
@@ -169,6 +193,8 @@ pub struct Function {
     pub script: u32,
     pub start: u32,
     pub end: u32,
+    /// With `this`
+    pub parameters: u32,
     list: Vec<Option<u32>>, // By offset
     pub all: Vec<Instruction>,
     operands: Vec<Operand>,
@@ -185,6 +211,13 @@ impl Function {
     }
     fn operand(&self, i: &Instruction, n: u32) -> Option<Operand> {
         (n < i.count).then(|| self.operands[(i.first + n) as usize])
+    }
+    pub fn operands(&self, i: &Instruction) -> &[Operand] {
+        &self.operands[i.first as usize..(i.first + i.count) as usize]
+    }
+    /// Where a jump goes
+    pub fn goal(&self, i: &Instruction) -> i64 {
+        self.number(i, i.count.wrapping_sub(1))
     }
     pub fn number(&self, i: &Instruction, n: u32) -> i64 {
         match self.operand(i, n) {
@@ -206,7 +239,7 @@ impl Function {
     pub fn row(&self, i: &Instruction, first: u32, count: u32) -> Result<std::ops::Range<Slot>, Fault> {
         self.row_of(i, first, self.number(i, count).max(0) as u32)
     }
-    fn row_of(&self, i: &Instruction, first: u32, count: u32) -> Result<std::ops::Range<Slot>, Fault> {
+    pub fn row_of(&self, i: &Instruction, first: u32, count: u32) -> Result<std::ops::Range<Slot>, Fault> {
         let first = self.register(i, first)?;
         Ok(first..first + if first < NAMED { count.min(1) } else { count })
     }
@@ -241,7 +274,11 @@ impl Function {
         let sizes = self.literals.get(&offset)?;
         let mut fitting = sizes.iter().filter(|(size, _)| length.is_none_or(|length| length == *size as f64));
         let (_, only) = fitting.next()?;
-        if fitting.next().is_some() { None } else { *only }
+        if fitting.next().is_some() {
+            None
+        } else {
+            *only
+        }
     }
 }
 
@@ -299,7 +336,7 @@ fn does(name: &str) -> Does {
     if let Some(sign) = sign_of(name) {
         return Does::Two(sign);
     }
-    if let Some(question) = name.strip_prefix("JumpIf") {
+    if let Some(question) = name.strip_prefix("JumpIf").filter(|rest| !rest.starts_with("ForInDone")) {
         return Does::JumpIf(question_of(question));
     }
     match name {
@@ -375,6 +412,24 @@ fn does(name: &str) -> Does {
         "CreateWithContext" => Does::With,
         "SuspendGenerator" => Does::Suspend,
         "ResumeGenerator" => Does::Resume,
+        "ToObject" => Does::ToObject,
+        "ForInEnumerate" => Does::Names,
+        "ForInPrepare" => Does::PrepareNames,
+        "ForInNext" => Does::NextName,
+        "JumpIfForInDone" | "JumpIfForInDoneConstant" => Does::NamesDone,
+        "CreateArrayFromIterable" => Does::ListOf,
+        "CloneObject" => Does::Copy,
+        "GetIterator" => Does::Iterator,
+        "InvokeIntrinsic" => Does::Intrinsic,
+        "CallJSRuntime" => Does::Reflect,
+        "CreateClosure" => Does::Closure,
+        "CreateRestParameter" => Does::Rest,
+        "CreateMappedArguments" => Does::Arguments { is_mapped: true },
+        "CreateUnmappedArguments" => Does::Arguments { is_mapped: false },
+        "GetTemplateObject" => Does::Template,
+        "GetNamedPropertyFromSuper" => Does::Super,
+        "FindNonDefaultConstructorOrConstruct" => Does::FindConstructor,
+        "ConstructForwardAllArgs" => Does::ForwardAll,
         _ => Does::Else,
     }
 }
@@ -433,8 +488,8 @@ impl Reader<'_, '_> {
         })
     }
     fn function(&mut self, names: &[Name]) -> Result<Function, Fault> {
-        let [number, script, start, end, length] =
-            [self.number()?, self.number()?, self.number()?, self.number()?, self.number()?];
+        let [number, script, start, end] = [self.number()?, self.number()?, self.number()?, self.number()?];
+        let [parameters, length] = [self.number()?, self.number()?];
         if length as usize > 1 << 26 {
             return Err(SHORT);
         }
@@ -490,7 +545,20 @@ impl Reader<'_, '_> {
             literals.insert(offset, sizes);
         }
         let about = format!("{script}:{start}");
-        Ok(Function { number, script, start, end, list, all, operands, constants, registers, literals, about })
+        Ok(Function {
+            number,
+            script,
+            start,
+            end,
+            parameters,
+            list,
+            all,
+            operands,
+            constants,
+            registers,
+            literals,
+            about,
+        })
     }
     fn constant(&mut self) -> Result<Val, Fault> {
         self.bytes.constant(self.texts, &mut self.things)

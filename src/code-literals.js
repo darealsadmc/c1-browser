@@ -37,7 +37,10 @@ export class CodeLiterals {
       const node = left.pop();
       if (!node || seen.has(node)) continue;
       seen.add(node);
-      if (node.site) this.#gone(node.site); // It is more than read here: kept, compared or handed on
+      // It is more than read here: kept, compared or handed on. Behind the head of a loop it is only known as what a
+      // register holds, and nobody would see that something was put into it before.
+      const site = node.site ?? (node.v instanceof Ref ? this.#ids.get(node.v.id) : undefined);
+      if (site) this.#gone(site);
       const [list, key] = node.args ?? [];
       const isEntry = node.op === 'cell' && list?.site;
       if (isEntry) this.#read(list, key, node);

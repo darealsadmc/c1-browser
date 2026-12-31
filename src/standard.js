@@ -28,7 +28,8 @@ export const BROWSER = new Set(
 // Names that no page is without, so reading one never fails.
 const ALWAYS = new Set(['undefined', 'NaN', 'Infinity', 'window', 'self', 'document', 'navigator', 'location']);
 export const isAlwaysThere = (name) => LANGUAGE.has(name) || ALWAYS.has(name);
-export const isStandard = (name) => LANGUAGE.has(name) || NOT_EVERYWHERE.has(name) || BROWSER.has(name);
+export const STANDARD = new Set([...LANGUAGE, ...NOT_EVERYWHERE, ...BROWSER]);
+export const isStandard = (name) => STANDARD.has(name);
 // Words of the language, also those that only strict code keeps for itself.
 export const RESERVED = new Set(
   `await break case catch class const continue debugger default delete do else enum export extends false finally for

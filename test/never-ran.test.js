@@ -5,6 +5,7 @@ import { compile } from '../bench/compile.js';
 import { decompile } from '../src/decompile.js';
 import { explain } from '../src/explain.js';
 import { findDispatch, lift } from '../src/lift.js';
+import { neverRan } from '../src/other-ways.js';
 import { harness } from '../src/verbs.js';
 import { desk } from './desk.js';
 import { run, skip } from './hook.js';
@@ -51,3 +52,15 @@ test(
     assert.match(shown.code.text, /\/\/ never ran/);
   },
 );
+
+test('the fields that such code writes are known by every name that the text says', () => {
+  const source = `function never(box, k) {
+    Object.assign(box, { 'a b': 1, plain: 2, 3: 4, [k]: 5, ['calculated']: 6 });
+    box['by key'] = 7;
+    box[k] = 8;
+  }`;
+  const records = [{ kind: 'ScriptCompiled', fields: { source, script: 1 } }];
+  const codes = new Map([[1, { number: 1, script: 1, start: 0, end: source.length + 1 }]]);
+  const { fields } = neverRan(records, codes);
+  assert.deepEqual([...fields].sort(), ['3', 'a b', 'by key', 'calculated', 'plain']);
+});

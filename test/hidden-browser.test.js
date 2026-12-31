@@ -72,16 +72,20 @@ function desk(t) {
     else process.env.C1_PROFILE = before;
   });
   const leaks = [];
+  const seen = []; // What stood around each
   // Gives the answer, or { error }.
   const ask = async (name, input = {}) => {
     const steps = [];
     const told = await agent.call(name, input, (...step) => steps.push(step)).catch((e) => ({ error: e.message }));
     const text = JSON.stringify([told, steps]);
     const words = Object.keys(PLANTED).filter((word) => text.includes(PLANTED[word]));
-    if (words.length) leaks.push(`${name} ${JSON.stringify(input).slice(0, 100)}: ${words}`);
+    if (words.length) {
+      leaks.push(`${name} ${JSON.stringify(input).slice(0, 100)}: ${words}`);
+      seen.push(...words.map((word) => text.slice(Math.max(text.indexOf(PLANTED[word]) - 400, 0)).slice(0, 800)));
+    }
     return told;
   };
-  return { profile, store, ask, person: person.call, leaks, takesTab: (name) => !!agent.verbs[name].props.tab };
+  return { profile, store, ask, person: person.call, leaks, seen, takesTab: (name) => !!agent.verbs[name].props.tab };
 }
 
 const IN_TAB = [
@@ -94,7 +98,7 @@ const TABS = [1, 2, 3, 4, 5, 6];
 test('the verbs of the open browser', { skip, timeout: 170_000 }, async (t) => {
   const { shop, vault } = await serve(t);
   const d = desk(t);
-  const { ask, person, profile, leaks } = d;
+  const { ask, person, profile, leaks, seen } = d;
   const browser = await start(t, { profile });
   const c1 = await browser.open('chrome://c1/#Agents');
   await until('the choices', () => c1("!!document.querySelector('[data-level=act]')"), Boolean);
@@ -161,7 +165,7 @@ test('the verbs of the open browser', { skip, timeout: 170_000 }, async (t) => {
     for (const name of ['why', 'value', 'source', 'follow', 'request'])
       assert.ok((await ask(name, { recording: 'live', event: e.event })).error, `${name} of a hidden event`);
   }
-  assert.deepEqual(leaks, []);
+  assert.deepEqual(leaks, [], seen.join('\n\n'));
 
   // The same visit when it is saved: nothing runs it again, because a replay would do all of it.
   const last = [...partsIn(path.join(profile, 'C1 session')).values()].at(-1);
@@ -177,12 +181,12 @@ test('the verbs of the open browser', { skip, timeout: 170_000 }, async (t) => {
   }
   // The first leaves the pages of the hidden site out, the second has nothing to end.
   assert.deepEqual([...answered], ['calls', 'end_replay'], 'every other verb refuses');
-  assert.deepEqual(leaks, []);
+  assert.deepEqual(leaks, [], seen.join('\n\n'));
 }); // prettier-ignore
 
 test('the verbs that open a page in a browser of their own', { skip, timeout: 170_000 }, async (t) => {
   const { shop } = await serve(t);
-  const { store, profile, ask, person, leaks } = desk(t);
+  const { store, profile, ask, person, leaks, seen } = desk(t);
   const url = `${shop}framed`;
   fs.writeFileSync(path.join(profile, 'C1 agents.json'), JSON.stringify({ level: 'read', sites: [], hidden: [HIDDEN] }));
   const [captured] = await ask('capture', { url, headless: true });
@@ -211,5 +215,5 @@ test('the verbs that open a page in a browser of their own', { skip, timeout: 17
   const { events } = await ask('events', { id: ids[1] });
   assert.ok(events.some((e) => JSON.stringify(e).includes('/shop')), 'the shown page is told');
   for (const text of ['Vault', 'fetch']) await ask('search', { text });
-  assert.deepEqual(leaks, []);
+  assert.deepEqual(leaks, [], seen.join('\n\n'));
 }); // prettier-ignore

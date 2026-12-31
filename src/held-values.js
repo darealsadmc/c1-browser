@@ -28,6 +28,10 @@ class Values {
     }
     return this.#ids.get(key);
   }
+  // By its name too, because JSON writes NaN, null and undefined all as null, and -0 as 0.
+  number(v) {
+    return this.of('num', v, Object.is(v, -0) ? '-0' : String(v));
+  }
   // The number or text that a value is, or undefined.
   constant(id) {
     const { head, parts } = this.nodes[id];
@@ -163,7 +167,7 @@ function through(block, before, { values, given }) {
   const held = new Map(before);
   // A formula as { f: with what is known put in, id: its value }.
   const see = (f, isTarget = false) => {
-    if (f[0] === 'num') return { f, id: values.of('num', f[1]) };
+    if (f[0] === 'num') return { f, id: values.number(f[1]) };
     const parts = f.slice(1).map((a) => (Array.isArray(a) ? see(a) : a));
     const g = [f[0], ...parts.map((p) => (p?.f ? p.f : p))];
     if (isTarget) return { f: g };
@@ -184,7 +188,7 @@ function through(block, before, { values, given }) {
     const v = values.constant(id);
     return v === undefined ? { f: g, id } : constant(v);
   };
-  const constant = (v) => ({ f: ['num', v], id: values.of('num', v) });
+  const constant = (v) => ({ f: ['num', v], id: values.number(v) });
   const calculated = (g, parts) => {
     const ids = parts.filter((p) => p?.id !== undefined).map((p) => p.id);
     const makesNumber = g[0] === 'number' || (g[0] === 'call' && g[1] === 'Number');
@@ -208,7 +212,7 @@ function through(block, before, { values, given }) {
       if (base !== values.word(id)) {
         values.order('*', [base]);
         // As what is multiplied, the sum itself is good enough: only the factor is looked at.
-        return { f: ['*', g, ['num', factor]], id: values.of('*', base, values.of('num', factor)) };
+        return { f: ['*', g, ['num', factor]], id: values.of('*', base, values.number(factor)) };
       }
     }
     values.order(head, given);

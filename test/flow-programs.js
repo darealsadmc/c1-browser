@@ -116,6 +116,23 @@ export function programOf(seed) {
     const passed = below(2) ? ['invoke', call, NOTHING, ['spread', list]] : ['call', 'apply', call, NOTHING, list];
     return [{ to: list, f: made }, ...fill, { to: v(pick(PLAIN)), f: passed, kept: true }];
   };
+  // Steps of a hash as a VM does them, each operand in a register first
+  const hashed = () => {
+    const [x, a, b, c] = ['r0', 'r1', 'r2', 't3'].map(v);
+    const by = num(pick([1, 3, 24, 403, 0x193, -5]));
+    const half = (f) => ['&', f, num(0xffff)];
+    const put = (to, f) => ({ to, f });
+    const bare = (f) => pick([f, ['&', f, num(-1)], ['>>>', f, num(0)], ['|', f, num(0)]]);
+    const high = (op) => ['<<', half([op, ['>>>', x, num(16)], by]), num(16)];
+    const multiplied = { to: a, f: ['invoke', b, ['global', 'Math'], x, by], kept: true };
+    return pick([
+      [put(a, x), put(b, by), put(a, ['*', a, b]), put(b, x), put(c, num(below(30))), put(b, ['<<', b, c]), put(a, [pick(['+', '-']), a, bare(b)])], // prettier-ignore
+      [put(a, ['*', half(x), by]), put(b, high('*')), put(a, below(2) ? ['+', a, b] : ['+', b, a])],
+      [put(a, ['+', half(x), by]), put(b, high('+')), put(a, ['+', a, b])],
+      [put(b, ['cell', ['global', 'Math'], num('imul')]), multiplied, put(x, ['^', bare(a), c])],
+      [put(b, ['^', x, c]), put(c, ['number', num('403')]), put(x, ['imul', b, c])],
+    ]);
+  };
   // A text that is put together in a list, and one that gets longer
   const letters = () => {
     const list = v(pick([`t${helpers++}`, `t${helpers++}`, 'p']));
@@ -164,6 +181,7 @@ export function programOf(seed) {
       if (!below(5)) body.push(...borrowed());
       if (!below(4)) body.splice(below(body.length + 1), 0, ...longer());
       if (!below(4)) body.push(...letters());
+      if (!below(4)) body.push(...hashed());
       for (const s of body) if (s.f[0] === 'run') s.fn = s.f[1];
       return { id: name, body, end: below(2) ? { test: formula(2), yes: goes(n), no: goes(n) } : goes(n) };
     });
@@ -239,6 +257,7 @@ export function behaviour({ entry, functions: given }, { most = 150, isUnset = (
     if (kind === 'var' && /^t\d\d/.test(a) && !all.has(a)) all.set(a, []);
     if (kind === 'var') return all.get(a);
     if (kind === 'object') return CODE;
+    if (kind === 'cell' && a[0] === 'global') return `${a[1]}.${f[2][1]}`;
     if (kind === 'cell') return read(value(a), value(f[2]));
     if (kind === '&&') return value(a) && value(f[2]);
     if (kind === '||') return value(a) || value(f[2]);
@@ -246,6 +265,7 @@ export function behaviour({ entry, functions: given }, { most = 150, isUnset = (
     if (kind === 'typeof') return typeof value(a);
     if (kind === 'fresh') return a === 'array' ? [] : { length: undefined };
     if (kind === 'new') return new Array(f[2][1]);
+    if (kind === 'invoke' && (a[0] === 'var' || a[2]?.[1] === 'imul')) return value(['imul', ...f.slice(3)]);
     if (kind === 'invoke' && a[0] === 'cell') return String.fromCharCode(...listed(f.slice(3)));
     if (kind === 'invoke') return browser(a[1], listed(f.slice(3)));
     if (kind === 'call' && a === 'apply' && f[2][0] === 'cell') return String.fromCharCode(...entriesOf(value(f[4])));

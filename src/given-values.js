@@ -194,8 +194,15 @@ export class GivenValues {
     if (isLeft) this.#give(node, null);
     if (isObject(object)) this.#holding.add(object.id);
   }
-  load(node, { v: object }) {
-    if (isObject(object) && this.#holding.has(object.id)) this.#give(node, null);
+  /** `key`: only for who asks which objects are chosen. The clock can choose one too, `tables[Date.now() % 2]`. */
+  load(node, { v: object }, key) {
+    if (!isObject(object)) return;
+    if (this.#holding.has(object.id)) this.#give(node, null);
+    if (key && (this.chosen.has(object.id) || this.isOpen(key) || !this.isSaid(key))) this.finds(node.v);
+  }
+  /** `tables[n]`: another input finds another object there, and another one in that. */
+  finds(v) {
+    if (isObject(v)) this.chosen.add(v.id);
   }
 
   #give(node, source) {

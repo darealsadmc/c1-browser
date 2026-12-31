@@ -24,7 +24,7 @@ export function takeReturnsOut(bodies, helper) {
     }
     if (ends.some((b) => b.body.some((s) => s.kept || s.flag || s.fn !== undefined || s.wild))) return null;
     const [first] = ends;
-    const tail = commonTail(ends, helper);
+    const tail = commonTail(ends, id);
     if (!tail) return null;
     ends.forEach(
       (b, n) =>
@@ -54,8 +54,9 @@ export function takeReturnsOut(bodies, helper) {
   return out;
 }
 // { statements, values: [{ to, all }] }: the statements of all ends, where `all` has what each of them has instead of
-// the variable `to`. Null if they do different things.
-function commonTail(ends, helper) {
+// the variable `to`. It has a name of its own, since those of helpers never leave their block. Null if they do
+// different things.
+function commonTail(ends, id) {
   const [first, ...others] = ends.map((b) => b.body);
   if (others.some((o) => o.length !== first.length)) return null;
   const own = [first, ...others].map(() => new Map()); // A helper of another end -> that of the first
@@ -64,14 +65,18 @@ function commonTail(ends, helper) {
     const [f] = all;
     if (all.every((g) => str(g) === str(f))) return f;
     const isAlike = all.every(
-      (g) => g[0] === f[0] && g.length === f.length && !['num', 'var', 'object'].includes(g[0]),
+      (g) =>
+        g[0] === f[0] &&
+        g.length === f.length &&
+        !['num', 'var', 'object'].includes(g[0]) &&
+        g.every((a, n) => (Array.isArray(a) ? Array.isArray(f[n]) : Object.is(a, f[n]))), // Names in it: Math or JSON
     );
     // `regs[base + 3]` and `regs[base + 5]` are two values, and not one place with two numbers.
     if (isAlike && f[0] !== 'cell')
       return [f[0], ...f.slice(1).map((a, n) => (Array.isArray(a) ? join(all.map((g) => g[n + 1])) : a))];
     const known = values.find((v) => v.all.every((g, n) => str(g) === str(all[n])));
     if (known) return known.to;
-    values.push({ to: helper(), all });
+    values.push({ to: ['var', `given ${id} ${values.length}`], all });
     return values.at(-1).to;
   };
   const written = [];

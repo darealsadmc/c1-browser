@@ -207,3 +207,28 @@ test('a cookie with the number of its request goes to that request, whatever els
   ]);
   assert.deepEqual(items.problems, []);
 });
+test('a window of the browser in a process that is recorded says nothing, and the page beside it does', () => {
+  const record = (realm, kind, fields, sequence) => ({
+    process: 7,
+    stream: 1,
+    realm,
+    time: 5e6,
+    sequence,
+    kind,
+    fields,
+  });
+  const script = (id, source) => ({ script: id, type: 0, line: 0, column: 0, stack: [], source });
+  const windows = ['chrome://c1/#Agents', 'chrome-untrusted://x/', 'https://a.example/', 'about:blank'];
+  const records = windows.flatMap((url, n) => [
+    record(n + 1, 'RealmBegin', { url, frame: `F${n}`, top: `F${n}` }, n * 3 + 1),
+    record(n + 1, 'ScriptCompiled', script(n + 1, `code of ${url}`), n * 3 + 2),
+    record(n + 1, 'RequestStart', { name: `7.${n}`, url: 'https://a.example/', stack: [] }, n * 3 + 3),
+  ]);
+  const scripts = [];
+  const items = new EngineItems((script) => scripts.push(script.source) - 1, { problems: [], feed: () => records });
+  assert.deepEqual(
+    items.feed(Buffer.alloc(0)).map((i) => i.request),
+    ['7.2', '7.3'],
+  );
+  assert.deepEqual(scripts, ['code of https://a.example/', 'code of about:blank']);
+});

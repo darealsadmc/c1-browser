@@ -2,11 +2,15 @@
 //! `eyes` (see eyes.rs) look at it while it changes.
 
 use super::by_name::{ByName, Found};
-use super::code::{Code, Function, Instruction, Literal, Slot};
+use super::closures::Boxed;
+use super::code::{Code, Does, Function, Instruction, Literal, Slot};
+use super::forms::{Forms, FrameForms};
 use super::node::{Call, Kind, Node, Nodes, Op, N, NONE};
-use super::place::{Holder, Key, Keys, Place, Set, Table, BEFORE, EVAL, GLOBAL, LENGTH, SCOPE};
+use super::place::{Holder, Key, Keys, Place, Set, Table, ASSIGN, BEFORE, COPIES, EVAL, GLOBAL, LENGTH, SCOPE, SLICE};
+use super::remembered::Remembered;
 use super::words::{What, Word, Words};
 use crate::fault::Fault;
+use crate::regexp::RegExp;
 use crate::value::{CutText, Texts, Val};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -53,41 +57,118 @@ pub struct Called {
     pub receiver: N, // NONE behind `new`
     pub args: Vec<N>,
     pub name: Word,
+    /// The last argument is a list, and its entries are what is passed.
     pub is_spread: bool,
     pub newest: Holder,
+    /// Behind `super()`: the constructors above, from the nearest one on
+    pub parents: Rc<[N]>,
+    pub boxed: Option<Boxed>,
 }
 /// What becomes of the value that V8 gives for the last bytecode
 #[derive(Clone)]
 pub enum Pending {
-    Slot { object: N, key: N, context: Holder },
+    Slot {
+        object: N,
+        key: N,
+        context: Holder,
+    },
     AsText(N),
     Text(N),
     Undetectable(N),
-    Within { object: N, key: N },
-    Lookup { name: N, slot: Option<Key>, is_lost: bool },
+    Within {
+        object: N,
+        key: N,
+    },
+    Lookup {
+        name: N,
+        slot: Option<Key>,
+        is_lost: bool,
+    },
     Global(N),
-    Read { object: N, key: N },
-    Delete { object: N, key: N, cell: Place },
-    Asked { op: Op, key: N, object: N },
-    RegExp { finds_all: bool, is_sticky: bool },
-    Literal { kind: Literal, constants_at: Option<u32> },
+    Read {
+        object: N,
+        key: N,
+    },
+    Delete {
+        object: N,
+        key: N,
+        cell: Place,
+    },
+    Asked {
+        op: Op,
+        key: N,
+        object: N,
+    },
+    RegExp(Source),
+    Literal {
+        kind: Literal,
+        constants_at: Option<u32>,
+    },
     With(N),
     Resume(Slot),
-    Made { field: Option<Val> },
+    Made {
+        field: Option<Val>,
+        does: Does,
+        is_class: bool,
+    },
+    Closure,
+    Constant,
+    /// `{ ...x }` and what is like it, made of these
+    Makes {
+        kind: Kind,
+        args: Vec<N>,
+    },
+    Iterates(N),
+    /// `[...x]`
+    ListOf(N),
+    /// `{ a: 1, ...x }`: the object, and all that V8's function got
+    CopiesInto(Vec<N>),
+    NextName {
+        names: N,
+        at: N,
+        since: u64,
+    },
+    Super,
+    /// A setter of the script that perhaps was not seen to run
+    Sets {
+        object: N,
+        key: N,
+        node: N,
+    },
+    /// A read or a write that can run a function of the program
+    GetsAsStep {
+        object: N,
+        key: N,
+    },
+    SetsAsStep {
+        object: N,
+        key: N,
+        node: N,
+        is_known: bool,
+    },
     New(Rc<Called>),
     Call(Rc<Called>),
-    Joins { a: N, b: N, is_first: bool },
+    Joins {
+        a: N,
+        b: N,
+        is_first: bool,
+    },
 }
 #[derive(Clone, Copy)]
 pub struct Setting {
     pub by: u32, // Offset of the bytecode
     pub object: N,
-    pub node: N,
+    pub node: N, // NONE for a read
 }
 #[derive(Clone, Copy)]
 pub struct Caught {
     pub node: N,
     pub epoch: i64,
+}
+/// A run of a function that stopped, until it goes on
+pub(super) struct Suspended {
+    pub since: u64, // The step in which it stopped
+    pub registers: Vec<(Slot, Register)>,
 }
 pub struct Frame {
     pub code: u32, // Its place in `Code`
@@ -101,6 +182,8 @@ pub struct Frame {
     pub id: u64,
     pub given: Vec<Val>,
     pub passed: Vec<N>,
+    /// The list whose entries were passed one by one, and which of `passed` is the first of them
+    pub spread: Option<(N, usize)>,
     pub itself: Val, // Undefined if nobody saw which function it is
     pub newest: Holder,
     pub since: i64,
@@ -114,9 +197,20 @@ pub struct Frame {
     pub entry: i64, // Which entry of a list the function that it calls got last
     pub failed: Option<Rc<Called>>,
     pub returned: N,
+    pub was: N, // The accumulator before the last bytecode
     pub entered: bool,
     pub is_ghost: bool,
     pub set: Option<Setting>,
+    pub(super) forms: FrameForms,
+}
+/// What was thrown last, by `throw` or by an operation that failed
+#[derive(Clone, Copy)]
+pub(super) struct Thrown {
+    pub node: N, // NONE if nobody knows what failed
+    pub step: u64,
+    pub is_outside: bool, // Whether the function counts as outside
+    /// `node` is the operation, and what it gives is the error.
+    pub is_step: bool,
 }
 fn put_in<K: PartialEq, V>(list: &mut Vec<(K, V)>, key: K, v: V) {
     match list.iter_mut().find(|(other, _)| *other == key) {
@@ -162,8 +256,13 @@ impl Frame {
 pub struct Page {
     pub id: Holder,
     what: What,
-    what_text: String,
-    about: String,
+    pub what_text: String,
+    pub about: String,
+}
+impl Page {
+    pub fn new(id: Holder, what_text: String, about: String) -> Self {
+        Page { id, what: What::of(what_text.as_bytes()), what_text, about }
+    }
 }
 /// What one walk leaves for the next one through the same trace
 #[derive(Default)]
@@ -182,7 +281,7 @@ pub struct Settings {
     pub definitions: Vec<u64>,
     pub lists: Set<Holder>,
     pub answers: Table<(Holder, Key), bool>,
-    pub own: Option<Own>,
+    pub own: Option<Rc<Own>>,
 }
 /// A call that is left out, since what it gives is known
 #[derive(Clone, Copy)]
@@ -205,10 +304,29 @@ pub struct Own {
     pub objects: Vec<Option<u64>>, // By number: the step from which on it is one
 }
 
+/// The source and the flags of a regular expression, the flags as V8 writes `gimyusldv` down
+pub(super) type Source = (u32, u16);
 #[derive(Clone, Copy)]
 pub(super) struct Pattern {
     pub is_lost: bool, // Where it goes on
-    pub finds_all: bool,
+    pub of: Source,
+}
+/// The letters of a program in a list that exec() gave: what lies in there, by its number or name
+pub(super) struct Match {
+    pub pieces: Vec<(Val, N)>,
+    pub named: Vec<(Val, N)>,
+    pub epoch: i64,
+}
+
+/// What bind() made a function of
+#[derive(Clone)]
+pub(super) struct Bound {
+    pub target: N,
+    /// `this` and what was bound behind it
+    pub args: Vec<N>,
+    pub epoch: i64,
+    /// Whether it holds for any input
+    pub is_fixed: bool,
 }
 
 pub struct State<'a> {
@@ -231,17 +349,24 @@ pub struct State<'a> {
     pub(super) lengths: Table<Holder, f64>,
     pub(super) literals: Table<Holder, (N, u32)>,
     pub(super) sized: Table<Holder, i64>,
+    /// Lists that were made empty before an instruction ran: none that came in
+    pub(super) stacks: Set<Holder>,
+    /// The places in a list that were written since anybody asked how long it is, and in which stretch
+    pub(super) reached: Table<Holder, (i64, Vec<N>)>,
     pub(super) worked: Set<Holder>,
     pub(super) maps: Set<Holder>,
     pub(super) privates: Table<N, Val>,
     pub(super) private_places: Table<Place, Val>,
     pub(super) fields: HashMap<Vec<u16>, Vec<(u32, u32)>>,
-    pub(super) bound: Table<Holder, (Vec<N>, i64)>,
+    pub(super) bound: Table<Holder, Bound>,
     pub(super) inners: Table<Place, u32>,
     pub(super) named: Table<Holder, Set<Key>>,
-    pub(super) suspended: Table<u32, Table<u64, Vec<(Slot, Register)>>>,
+    pub(super) suspended: Table<u32, Table<u64, Suspended>>,
     pub(super) patterns: Table<Holder, Pattern>, // Regular expressions that go on at their lastIndex
-    pub(super) thrown: Option<(N, u64)>,
+    pub(super) regexps: HashMap<Source, Rc<RegExp>>,
+    pub(super) matches: Table<Holder, Match>,
+    pub(super) remembered: Option<Remembered>,
+    pub(super) thrown: Option<Thrown>,
     pub(super) by_name: Option<ByName>,
     pub(super) epoch: i64,
     pub(super) epochs: i64,
@@ -258,6 +383,9 @@ pub struct State<'a> {
     pub position: u64,
     pub defined: Vec<u64>,
     pub is_in_literal: bool,
+    /// What is noted now is no part of the instruction.
+    pub is_aside: bool,
+    pub(super) forms: Forms,
     /// The name `length` as a constant
     pub(super) length: N,
     pub(super) length_text: Val,
@@ -302,7 +430,11 @@ impl LongTexts {
             self.add(&more, shared, texts);
             fitting = self.fitting(beginning, length, texts);
         }
-        if let [only] = fitting[..] { Some(only) } else { None }
+        if let [only] = fitting[..] {
+            Some(only)
+        } else {
+            None
+        }
     }
     fn fitting(&self, beginning: u32, length: usize, texts: &mut Texts) -> Vec<u32> {
         let all = self.by_length.get(&length).into_iter().flatten();
@@ -354,6 +486,8 @@ impl<'a> State<'a> {
             lengths: Table::default(),
             literals: Table::default(),
             sized: Table::default(),
+            stacks: Set::default(),
+            reached: Table::default(),
             worked: Set::default(),
             maps: Set::default(),
             privates: Table::default(),
@@ -364,6 +498,9 @@ impl<'a> State<'a> {
             named: Table::default(),
             suspended: Table::default(),
             patterns: Table::default(),
+            regexps: HashMap::new(),
+            matches: Table::default(),
+            remembered: None,
             thrown: None,
             by_name: code.by_name.then(ByName::default),
             epoch: 0,
@@ -380,6 +517,8 @@ impl<'a> State<'a> {
             position: 0,
             defined: Vec::new(),
             is_in_literal: false,
+            is_aside: false,
+            forms: Forms::default(),
             length,
             length_text,
             page: Val::Undefined,
@@ -514,13 +653,52 @@ impl<'a> State<'a> {
         self.contexts.insert(holder, v);
         v
     }
+    /// The object for a scope that there are copies of
+    pub(super) fn copy_of(&mut self, scope: Holder) -> Result<Val, Fault> {
+        let id = scope ^ SCOPE;
+        if id >= SCOPE - COPIES {
+            return Err(Fault::Wrong("the number of a scope"));
+        }
+        if let Some(v) = self.contexts.get(&(COPIES + id)) {
+            return Ok(*v);
+        }
+        let (what_word, about) = (self.words.of("copied scope"), self.words.of(&format!("c{id}")));
+        self.objects.push(Object { id: COPIES + id, what: What::Copied, what_word, about });
+        let v = Val::Object(self.objects.len() as u32 - 1);
+        self.contexts.insert(COPIES + id, v);
+        Ok(v)
+    }
+    /// A function of the language that no script named here
+    pub(super) fn built_in(&mut self, holder: Holder, name: &str) -> N {
+        let v = match self.contexts.get(&holder) {
+            Some(v) => *v,
+            None => {
+                let (what_word, about) = (self.words.of("native"), self.words.of(name));
+                self.objects.push(Object { id: holder, what: What::Native, what_word, about });
+                let v = Val::Object(self.objects.len() as u32 - 1);
+                self.contexts.insert(holder, v);
+                v
+            }
+        };
+        self.constant(v)
+    }
+    /// An object that only the formulas have
+    pub(super) fn box_of(&mut self, what_text: &str, about: &str) -> Val {
+        let id = self.forms.next_box();
+        let (what_word, about) = (self.words.of(what_text), self.words.of(about));
+        self.objects.push(Object { id, what: What::of(what_text.as_bytes()), what_word, about });
+        Val::Object(self.objects.len() as u32 - 1)
+    }
     /// The number of an object, or the text that it has instead, such as `c12`
     pub fn id_text(&self, holder: Holder) -> Result<u32, String> {
         match holder {
             GLOBAL => Err("global".into()),
             EVAL => Err("ceval".into()),
+            ASSIGN => Err("assign".into()),
+            SLICE => Err("slice".into()),
             BEFORE.. => Err(format!("cbefore{}", holder - BEFORE)),
             SCOPE.. => Err(format!("c{}", holder - SCOPE)),
+            COPIES.. => Ok(2_000_000_000 + holder - COPIES),
             _ => Ok(holder),
         }
     }
@@ -552,7 +730,7 @@ impl<'a> State<'a> {
                 text
             }
         };
-        let [receiver, callee] = [self.constant(Val::Undefined), self.constant(Val::Undefined)];
+        let [receiver, callee] = [self.constant(Val::Undefined), self.constant(Val::Other)];
         let name = self.words.of("fromCharCode");
         self.add_call(name, callee, vec![receiver, char], Val::Text(text), Call { is_pure: true, ..CALL })
     }
@@ -570,6 +748,9 @@ impl<'a> State<'a> {
     }
     pub fn held_now(&self, cell: Place) -> Option<Now> {
         let Held { node, v, epoch, at } = *self.cells.get(&cell)?;
+        if self.forms.is_spoiled(cell.holder(), at) {
+            return None;
+        }
         let is_over = node != NONE && self.rewritten.get(&cell.holder()).is_some_and(|step| at < *step);
         if is_over {
             return Some(Now { v: self.v(node), node: NONE, epoch: NEVER, is_over });
@@ -581,7 +762,9 @@ impl<'a> State<'a> {
         self.held_now(Place::new(holder, key))
     }
     pub(super) fn put_cell(&mut self, cell: Place, node: N) {
-        self.cells.insert(cell, Held { node, v: Val::Other, epoch: self.epoch, at: self.steps });
+        // What a call that stays one did to an object is no part of the formulas behind it: they read what is there then.
+        let epoch = if self.top().is_some_and(|f| f.forms.outside) { NEVER } else { self.epoch };
+        self.cells.insert(cell, Held { node, v: Val::Other, epoch, at: self.steps });
     }
     pub(super) fn put_value(&mut self, cell: Place, v: Val) {
         self.cells.insert(cell, Held { node: NONE, v, epoch: NEVER, at: self.steps });
@@ -642,35 +825,55 @@ impl<'a> State<'a> {
     }
 
     // ---- What nobody can reach any more
-    pub(super) fn collect(&mut self, more: &[N]) {
+    pub(super) fn collect(&mut self, more: &[N], mut hangs_on: impl FnMut(N, &mut Vec<N>)) {
+        let is_open = |epoch: i64| epoch == self.epoch;
+        self.reached.retain(|_, (epoch, _)| is_open(*epoch));
+        // What was found in another stretch is not asked for again.
+        if !self.rounds {
+            self.matches.retain(|_, own| is_open(own.epoch));
+        }
         self.nodes.begin_marks();
         let mut all: Vec<N> = more.to_vec();
         all.push(self.length);
         for f in &self.frames {
-            all.extend([f.acc, f.returned]);
+            all.extend([f.acc, f.was, f.returned]);
             all.extend(f.registers.iter().map(|r| r.node));
             all.extend(&f.passed);
+            all.extend(f.spread.iter().map(|(list, _)| *list));
             all.extend(f.withs.iter().map(|(_, n)| *n));
             all.extend(f.catches.iter().map(|(_, caught)| caught.node));
             all.extend(f.thrown.iter().map(|caught| caught.node));
             all.extend(f.set.iter().flat_map(|set| [set.object, set.node]));
             for call in f.call.iter().chain(&f.failed) {
-                all.extend([call.callee, call.receiver]);
-                all.extend(&call.args);
+                all.extend(call.nodes());
             }
             all.extend(f.pending.iter().flat_map(Pending::nodes));
+            all.extend(f.forms.nodes());
         }
         all.extend(self.cells.values().map(|held| held.node));
         all.extend(self.literals.values().map(|(node, _)| *node));
         all.extend(self.privates.keys());
-        all.extend(self.bound.values().flat_map(|(args, _)| args));
-        all.extend(self.suspended.values().flat_map(|runs| runs.values()).flatten().map(|(_, r)| r.node));
-        all.extend(self.thrown.map(|(node, _)| node));
+        all.extend(self.bound.values().flat_map(|made| made.args.iter().chain([&made.target])));
+        all.extend(
+            self.suspended.values().flat_map(|runs| runs.values()).flat_map(|run| &run.registers).map(|(_, r)| r.node),
+        );
+        all.extend(self.thrown.map(|thrown| thrown.node));
+        all.extend(self.reached.values().flat_map(|(_, keys)| keys));
+        all.extend(self.forms.nodes());
+        all.extend(self.matches.values().flat_map(|m| m.pieces.iter().chain(&m.named)).map(|(_, node)| *node));
         all.extend(self.by_name.iter().flat_map(ByName::nodes));
+        all.extend(self.remembered.iter().flat_map(Remembered::nodes));
         for n in all {
-            self.nodes.mark(n);
+            self.nodes.mark(n, &mut hangs_on);
         }
+        self.forms.forget_unmarked(&mut self.nodes, &mut hangs_on);
         self.nodes.sweep();
+    }
+}
+impl Called {
+    fn nodes(&self) -> impl Iterator<Item = N> + '_ {
+        let all = [self.callee, self.receiver].into_iter().chain(self.args.iter().chain(self.parents.iter()).copied());
+        all.chain(self.boxed.iter().flat_map(Boxed::nodes))
     }
 }
 impl Pending {
@@ -687,24 +890,33 @@ impl Pending {
             Pending::Lookup { name, .. } => vec![*name],
             Pending::Delete { object, key, .. } | Pending::Asked { key, object, .. } => vec![*object, *key],
             Pending::Joins { a, b, .. } => vec![*a, *b],
-            Pending::New(call) | Pending::Call(call) => {
-                let mut all = vec![call.callee, call.receiver];
-                all.extend(&call.args);
-                all
+            Pending::New(call) | Pending::Call(call) => call.nodes().collect(),
+            Pending::Makes { args, .. } | Pending::CopiesInto(args) => args.clone(),
+            Pending::Iterates(n) | Pending::ListOf(n) => vec![*n],
+            Pending::NextName { names, at, .. } => vec![*names, *at],
+            Pending::GetsAsStep { object, key } => vec![*object, *key],
+            Pending::Sets { object, key, node } | Pending::SetsAsStep { object, key, node, .. } => {
+                vec![*object, *key, *node]
             }
-            Pending::RegExp { .. } | Pending::Literal { .. } | Pending::Resume(_) | Pending::Made { .. } => Vec::new(),
+            Pending::RegExp(_)
+            | Pending::Literal { .. }
+            | Pending::Resume(_)
+            | Pending::Made { .. }
+            | Pending::Closure
+            | Pending::Constant
+            | Pending::Super => Vec::new(),
         }
     }
 }
 /// What is the same in most calls
-pub(super) const CALL: Call =
-    Call {
-        args: Vec::new(),
-        callee: NONE,
-        name: 0,
-        is_pure: false,
-        is_namesake: false,
-        is_literal: false,
-        kind: Kind::Plain,
-        length: 0.0,
-    };
+pub(super) const CALL: Call = Call {
+    args: Vec::new(),
+    callee: NONE,
+    name: 0,
+    is_pure: false,
+    is_namesake: false,
+    is_literal: false,
+    is_passed: false,
+    kind: Kind::Plain,
+    length: 0.0,
+};

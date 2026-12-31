@@ -40,9 +40,147 @@ pub fn makes_list(name: &str) -> bool {
     is_in(LISTS, name) || is_in(TEXTS, name)
 }
 
+const TYPED: &str =
+    " BigInt64Array BigUint64Array Float32Array Float64Array Int16Array Int32Array Int8Array Uint16Array \
+    Uint32Array Uint8Array Uint8ClampedArray ";
+const ERRORS: &str = " EvalError RangeError ReferenceError SyntaxError TypeError URIError ";
+/// Those that have no method of their own
+const ALONE: &str =
+    " Boolean DataView Set WeakMap WeakRef WeakSet parseInt parseFloat isNaN isFinite escape unescape encodeURI \
+    encodeURIComponent decodeURI decodeURIComponent ";
+/// The methods of every text
+const OF_TEXTS: &str =
+    " constructor anchor at big blink bold charAt charCodeAt codePointAt concat endsWith fontcolor fontsize fixed \
+    includes indexOf isWellFormed italics lastIndexOf link localeCompare match matchAll normalize padEnd padStart \
+    repeat replace replaceAll search slice small split strike sub substr substring sup startsWith toString \
+    toWellFormed trim trimStart trimLeft trimEnd trimRight toLocaleLowerCase toLocaleUpperCase toLowerCase \
+    toUpperCase valueOf ";
+/// Those of every function
+const OF_FUNCTIONS: &str = " constructor apply bind call toString ";
+/// Those of every object
+const OF_OBJECTS: &str =
+    " constructor __defineGetter__ __defineSetter__ hasOwnProperty __lookupGetter__ __lookupSetter__ isPrototypeOf \
+    propertyIsEnumerable toString valueOf toLocaleString ";
+/// Of the language too, but not every browser has them
+const NEWER: &str =
+    " AggregateError AsyncDisposableStack Atomics DisposableStack FinalizationRegistry Float16Array Iterator \
+    SharedArrayBuffer SuppressedError Temporal ";
+/// Of the browser
+const BROWSER: &str =
+    " window self top parent frames document navigator location screen history localStorage sessionStorage indexedDB \
+    caches performance crypto visualViewport speechSynthesis chrome console fetch atob btoa matchMedia \
+    getComputedStyle postMessage requestAnimationFrame addEventListener setTimeout setInterval queueMicrotask Intl \
+    WebAssembly XMLHttpRequest WebSocket Worker SharedWorker Blob URL URLSearchParams Headers Request Response \
+    FormData FileReader TextEncoder TextDecoder AudioContext OfflineAudioContext webkitAudioContext OffscreenCanvas \
+    Image Audio Path2D RTCPeerConnection Notification MutationObserver IntersectionObserver ResizeObserver \
+    PerformanceObserver MediaSource MediaRecorder EventSource ";
+/// The objects of the language and their own methods. Node also has Error.prepareStackTrace, and no browser does.
+const METHODS: &[(&str, &str)] = &[
+    ("Array", " isArray from fromAsync of "),
+    ("ArrayBuffer", " isView "),
+    ("BigInt", " asUintN asIntN "),
+    ("Date", " now parse UTC "),
+    ("Error", " captureStackTrace isError "),
+    ("Function", " prototype "),
+    ("JSON", " parse stringify rawJSON isRawJSON "),
+    ("Map", " groupBy "),
+    (
+        "Math",
+        " abs acos acosh asin asinh atan atanh atan2 ceil cbrt expm1 clz32 cos cosh exp floor fround hypot imul log \
+        log1p log2 log10 max min pow random round sign sin sinh sqrt tan tanh trunc f16round ",
+    ),
+    ("Number", " isFinite isInteger isNaN isSafeInteger parseFloat parseInt "),
+    (
+        "Object",
+        " assign getOwnPropertyDescriptor getOwnPropertyDescriptors getOwnPropertyNames getOwnPropertySymbols hasOwn \
+        is preventExtensions seal create defineProperties defineProperty freeze getPrototypeOf setPrototypeOf \
+        isExtensible isFrozen isSealed keys entries fromEntries values groupBy ",
+    ),
+    ("Promise", " all allSettled any race resolve reject withResolvers try "),
+    ("Proxy", " revocable "),
+    (
+        "Reflect",
+        " defineProperty deleteProperty apply construct get getOwnPropertyDescriptor getPrototypeOf has isExtensible \
+        ownKeys preventExtensions set setPrototypeOf ",
+    ),
+    ("RegExp", " escape "),
+    ("String", " fromCharCode fromCodePoint raw "),
+    ("Symbol", " for keyFor "),
+];
+fn is_of_language(name: &str) -> bool {
+    [TYPED, ERRORS, ALONE].iter().any(|list| is_in(list, name)) || METHODS.iter().any(|(of, _)| *of == name)
+}
+/// Functions of the language that give the same for the same, and what else V8 lists beside them: src/language-functions.js,
+/// where V8 is asked. test/core-helped.test.js compares both.
+const LANGUAGE: &str = " Array ArrayBuffer BigInt Boolean DataView E EPSILON Error Function LN10 LN2 LOG10E LOG2E \
+    MAX_SAFE_INTEGER MAX_VALUE MIN_SAFE_INTEGER MIN_VALUE Map NEGATIVE_INFINITY NaN Number Object PI \
+    POSITIVE_INFINITY Promise Proxy RegExp SQRT1_2 SQRT2 Set String Symbol TypedArray WeakMap WeakSet \
+    __defineGetter__ __defineSetter__ __lookupGetter__ __lookupSetter__ __proto__ abs acos acosh add all allSettled \
+    anchor any apply arguments asIntN asUintN asin asinh assign asyncDispose asyncIterator at atan atan2 atanh big \
+    bind blink bold buffer byteLength byteOffset call caller captureStackTrace catch cbrt ceil charAt charCodeAt \
+    clear clz32 codePointAt compile concat construct constructor copyWithin cos cosh create decodeURI \
+    decodeURIComponent defineProperties defineProperty delete deleteProperty description detached difference dispose \
+    dotAll encodeURI encodeURIComponent endsWith entries escape eval every exec exp expm1 f16round fill filter \
+    finally find findIndex findLast findLastIndex fixed flags flat flatMap floor fontcolor fontsize for forEach \
+    freeze from fromAsync fromCharCode fromCodePoint fromEntries fround get getBigInt64 getBigUint64 getFloat16 \
+    getFloat32 getFloat64 getInt16 getInt32 getInt8 getOrInsert getOrInsertComputed getOwnPropertyDescriptor \
+    getOwnPropertyDescriptors getOwnPropertyNames getOwnPropertySymbols getPrototypeOf getUint16 getUint32 getUint8 \
+    global groupBy has hasIndices hasInstance hasOwn hasOwnProperty hypot ignoreCase imul includes indexOf input \
+    intersection is isArray isConcatSpreadable isDisjointFrom isError isExtensible isFinite isFrozen isInteger isNaN \
+    isPrototypeOf isRawJSON isSafeInteger isSealed isSubsetOf isSupersetOf isView isWellFormed italics iterator join \
+    keyFor keys lastIndexOf lastMatch lastParen leftContext length link log log10 log1p log2 map match matchAll max \
+    maxByteLength message min multiline name next normalize of ownKeys padEnd padStart parse parseFloat parseInt pop \
+    pow prepareStackTrace preventExtensions propertyIsEnumerable prototype push race raw rawJSON reduce reduceRight \
+    reject repeat replace replaceAll resizable resize resolve reverse revocable rightContext round seal search set \
+    setBigInt64 setBigUint64 setFloat16 setFloat32 setFloat64 setInt16 setInt32 setInt8 setPrototypeOf setUint16 \
+    setUint32 setUint8 shift sign sin sinh size slice small some sort source species splice split sqrt \
+    stackTraceLimit startsWith sticky strike stringify sub subarray substr substring sup symmetricDifference tan \
+    tanh test then toExponential toFixed toLowerCase toPrecision toPrimitive toReversed toSorted toSpliced toString \
+    toStringTag toUpperCase toWellFormed transfer transferToFixedLength trim trimEnd trimLeft trimRight trimStart \
+    trunc try unescape unicode unicodeSets union unscopables unshift valueOf values with withResolvers ";
+/// By its name only: a function of the browser that is called `get` counts as one of the language.
+pub fn is_function_of_language(name: &str) -> bool {
+    is_in(LANGUAGE, name)
+}
+/// Whether a script finds something of the language or of the browser by this name. The same as src/standard.js.
+pub fn is_standard(name: &str) -> bool {
+    is_of_language(name) || is_in(NEWER, name) || is_in(BROWSER, name)
+}
+/// Words of the language, also those that only strict code keeps for itself
+const RESERVED: &str = " await break case catch class const continue debugger default delete do else enum export extends \
+    false finally for function if implements import in instanceof interface let new null package private protected public \
+    return static super switch this throw true try typeof var void while with yield ";
+pub fn is_reserved(name: &str) -> bool {
+    is_in(RESERVED, name)
+}
+/// Whether the language has a function of this name in one of its own objects, such as Math.imul, or in every text for
+/// a holder without a name.
+pub fn has_method(holder: &str, name: &str) -> bool {
+    if holder.is_empty() {
+        return is_in(OF_TEXTS, name) || is_in(OF_OBJECTS, name);
+    }
+    let is_own = |holder: &str| METHODS.iter().any(|(of, own)| *of == holder && is_in(own, name));
+    let inherited = match holder {
+        "JSON" | "Math" | "Reflect" => false,
+        _ if is_in(TYPED, holder) => {
+            is_in(OF_FUNCTIONS, name)
+                || is_in(" of from ", name)
+                || holder == "Uint8Array" && is_in(" fromBase64 fromHex ", name)
+        }
+        _ if is_in(ERRORS, holder) => is_in(OF_FUNCTIONS, name) || is_own("Error"),
+        _ if is_of_language(holder) => is_in(OF_FUNCTIONS, name),
+        _ => return false,
+    };
+    inherited || is_own(holder) || is_in(OF_OBJECTS, name)
+}
+
 /// The place in a text or a list that a value stands for: whole, and with its sign when it is infinite
 fn whole(n: f64) -> f64 {
-    if n.is_nan() { 0.0 } else { n.trunc() }
+    if n.is_nan() {
+        0.0
+    } else {
+        n.trunc()
+    }
 }
 /// A place counted from the end if it is negative, within a text of this length
 fn from_end(n: f64, length: usize) -> usize {
@@ -181,13 +319,23 @@ fn math(name: &str, args: &[f64]) -> Option<f64> {
         "trunc" => a.trunc(),
         "sqrt" => a.sqrt(),
         "fround" => f64::from(a as f32),
-        "sign" => if a == 0.0 || a.is_nan() { a } else { a.signum() },
+        "sign" => {
+            if a == 0.0 || a.is_nan() {
+                a
+            } else {
+                a.signum()
+            }
+        }
         "clz32" => f64::from((int32(a) as u32).leading_zeros()),
         "imul" => int32(a).wrapping_mul(int32(args.get(1).copied().unwrap_or(f64::NAN))).into(),
         "round" => {
             let below = a.floor();
             let nearest = if a - below >= 0.5 { below + 1.0 } else { below };
-            if nearest == 0.0 { 0.0_f64.copysign(a) } else { nearest }
+            if nearest == 0.0 {
+                0.0_f64.copysign(a)
+            } else {
+                nearest
+            }
         }
         "max" | "min" => {
             let is_max = name == "max";
@@ -195,7 +343,11 @@ fn math(name: &str, args: &[f64]) -> Option<f64> {
                 if x.is_nan() || y.is_nan() {
                     f64::NAN
                 } else if x == y {
-                    if x.is_sign_negative() == is_max { y } else { x } // 0 is more than -0
+                    if x.is_sign_negative() == is_max {
+                        y
+                    } else {
+                        x
+                    } // 0 is more than -0
                 } else if (x > y) == is_max {
                     x
                 } else {

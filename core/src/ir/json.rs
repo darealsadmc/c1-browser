@@ -113,13 +113,18 @@ impl Json {
 }
 
 struct Reader<'a> {
+    deepest: usize,
     bytes: &'a [u8],
     at: usize,
 }
 type Read<T> = Result<T, String>;
 
 pub fn read(text: &str) -> Read<Json> {
-    let mut reader = Reader { bytes: text.as_bytes(), at: 0 };
+    read_to(text, DEEPEST)
+}
+/// Where lists lie `deepest` in one another. Each needs a part of the stack, see `crate::deep`.
+pub fn read_to(text: &str, deepest: usize) -> Read<Json> {
+    let mut reader = Reader { deepest, bytes: text.as_bytes(), at: 0 };
     let value = reader.value(0)?;
     reader.space();
     if reader.at < reader.bytes.len() {
@@ -148,7 +153,7 @@ impl Reader<'_> {
         is_there
     }
     fn value(&mut self, depth: usize) -> Read<Json> {
-        if depth > DEEPEST {
+        if depth > self.deepest {
             return self.wrong("it lies too deep");
         }
         self.space();

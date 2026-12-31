@@ -34,6 +34,29 @@ const say = (name, ...codes) => Symbol.for(name + ':' + String.fromCharCode(...c
 `;
 const sources = async (source) => Object.fromEntries(await said(START + source));
 
+test('bytes made of a list that a built-in changed hold what it put there', { skip }, async () => {
+  const found = await sources(`
+const r = R(), d = D(), all = (list) => new Uint8Array(list);
+say('fill', ...all(new Array(3).fill(r)));
+say('from the second on', ...all([65, 66, 67].fill(r, 1)));
+say('flat', ...all([[r], [66, 67]].flat()));
+say('from', ...Uint8Array.from([65, 66].fill(d)));
+say('two letters', ...all(new Uint16Array([65, 66].fill(r))));
+say('one written later', ...all(((list) => { list[1] = d; return list; })([65, 66, 67].fill(r))));
+const read = all([65, 66].fill(r)); say('read', read[0], read[1]);
+Symbol.for('joined:' + all([65, 66].fill(r)).join(''));
+say('nothing', ...all([[65], [66]].flat()));`);
+  assert.deepEqual(found, {
+    fill: 'm? m? m?',
+    'from the second on': 'm? m? m?',
+    flat: 'm? m? m?',
+    from: 'w? w?',
+    'two letters': 'm? m?',
+    'one written later': 'm? w m?',
+    read: 'm? m?',
+    joined: 'm m m m',
+  });
+});
 test('two views on one buffer show the same bytes', { skip }, async () => {
   const found = await sources(`
 const a = new Uint8Array(6), b = new Uint8Array(a.buffer), c = new Uint8Array(a.buffer, 2, 3), i = new Int8Array(a.buffer);
@@ -167,5 +190,25 @@ test('random writes and copies agree with a plain model of the bytes', { skip },
       }),
     );
     for (const [label, from] of want) assert.equal(found.get(label) ?? '', from, `${label} in ${code.join('\n')}`);
+  }
+});
+// The list has as many entries as V8 makes of the number, and what comes behind it is followed as before.
+test('a length that is no whole number', { skip }, async () => {
+  const from = async (made) => {
+    const { handed, ended } =
+      await traced(`${START}const n = Date.now(), u = ${made}; new Uint8Array(u.buffer ?? u)[1] = D();
+Symbol.for(u); say('a', ...new Uint8Array(u.buffer ?? u)); Symbol.for('end' + n);`);
+    assert.equal(ended, undefined, made);
+    return handed.map(({ pieces }) => pieces.map((p) => [p.text.replace(/\d/g, '0').length, ...p.from]));
+  };
+  const same = {
+    'new Uint8Array(3)': ['new Uint8Array(3.7)', 'new Uint8Array(7 / 2)', 'new Uint8Array(new Float64Array([3.2])[0])'],
+    'new ArrayBuffer(8)': ['new ArrayBuffer(8.9)'],
+    'new Uint8Array(0)': ['new Uint8Array(NaN)', 'new Uint8Array(-0.5)', 'new Float64Array(0.9)'],
+  };
+  for (const [whole, others] of Object.entries(same)) {
+    const is = await from(whole);
+    assert.equal(is.at(-1).at(-1)[1][0], 'Date.now', 'the end was reached');
+    for (const made of others) assert.deepEqual(await from(made), is, made);
   }
 });

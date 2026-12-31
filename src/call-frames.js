@@ -9,6 +9,7 @@
 // A list only counts as long as nothing else can reach it and each place in it is known. If one is not, the list stays
 // what it is, and all is worked out again without it. Nothing is taken from the recording but what the interpreter
 // began with, see `start` of openFrames().
+import { fromJson } from './big-int-json.js';
 import { endsOf, fold, isNum } from './flow.js';
 import { num, text, walk } from './formula.js';
 import { takeReturnsOut } from './frame-returns.js';
@@ -34,6 +35,7 @@ import {
   Places,
   regionOf,
   roomsIn,
+  withNumber,
 } from './frame-values.js';
 import { CALC, calculate, OTHER, Ref } from './shadow.js';
 
@@ -43,6 +45,9 @@ const MOST_TRIES = 200;
 const MOST_BEGINNINGS = 300;
 const MOST_VISITS = 40; // Of one block in one round: a place that moves on in each of them has no address
 const MOST_PASSED = 64;
+// Parameters of a function. One that reads what an earlier call left behind its frame, and calls itself, has no end of
+// them.
+const MOST_TAKEN = 300;
 const MOST_ROUNDS = 100; // Of a loop inside of one instruction that are written one by one
 const MOST_WORK = 400_000; // Statements that are gone through for one program
 const EXACT_WORK = 20_000; // Then objects of the program are given up together and not one by one, see #tried()
@@ -102,7 +107,7 @@ export function openFrames(bodies, entry, about) {
   return null;
 }
 
-const listOf = (key) => (key.startsWith('s ') ? JSON.parse(key.slice(2))[0] : undefined); // See Places in frame-values.js
+const listOf = (key) => (key.startsWith('s ') ? fromJson(key.slice(2))[0] : undefined); // See Places in frame-values.js
 // What lies in a list can be found by everybody who has it.
 const withInside = (list, start) =>
   list[0] === '#' ? [...start.reachedFrom(list.slice(1))].map((id) => `#${id}`) : [list];
@@ -187,9 +192,12 @@ class Frames {
         for (const key of placesOf(to)) for (const id of lists) held.get(key).add(id);
       }
     }
-    return new Set(
-      statements.filter(({ to }) => to[0] === 'cell').flatMap(({ to }) => listsOf(to[1]).map((id) => `#${id}`)),
-    );
+    const isMap = (f) => f[0] === 'call' && f[1] === 'set' && Array.isArray(f[2]);
+    const written = statements.flatMap(({ to, f }) => [
+      ...(to[0] === 'cell' ? listsOf(to[1]) : []),
+      ...(isMap(f) ? listsOf(f[2]).filter((id) => start.isMap(id)) : []),
+    ]);
+    return new Set(written.map((id) => `#${id}`));
   }
 
   // ---- What the interpreter began with
@@ -270,7 +278,7 @@ class Frames {
     if (f[0] !== 'cell') return null;
     const holder = this.value(f[1], fn, env);
     if (holder.op !== 'list') return null;
-    const key = this.value(f[2], fn, env);
+    const key = withNumber(this.value(f[2], fn, env));
     if (key.op === 'num' && (typeof key.v === 'string' || Number.isInteger(key.v)) && !isEntry({ k: key.v })) {
       if (typeof key.v === 'number') this.#use(fn, holder.list, '', key.v);
       return this.#places.slot(holder.list, '', key.v);
@@ -642,6 +650,8 @@ class Frames {
     this.#sites.set(s.fn, all);
     const site = { ...this.#found.get(s.fn)?.get(key), from: fn, env: env.copy() };
     all.set(key, site);
+    // Nobody could get here in the round before, so what comes behind this call is not looked at yet.
+    if (!site.syms) this.#news = true;
     const exit = this.#left.get(s.fn);
     if (!exit || !site.syms) return false;
     this.#leaves(site, exit, s.fn, env);
@@ -660,7 +670,7 @@ class Frames {
       for (const those of [over, env.beyond]) those.set(region, Math.min(p.k, those.get(region) ?? Infinity));
     };
     for (const [region, k] of exit.beyond) {
-      const [list, sym] = JSON.parse(region);
+      const [list, sym] = fromJson(region);
       const p = this.#toCaller(this.#places.slot(list, sym, k), site);
       if (p) writesFrom(p);
     }
@@ -792,7 +802,9 @@ class Frames {
     for (const [list, sym] of this.#uses.get(fn) ?? []) {
       const theirs = sites.map((s, n) => ({ list: this.#listToCaller(list, mine[n]), from: mine[n].syms.get(sym) }));
       if (sym && theirs.some(({ from }) => !from)) continue;
+      // No caller knows a list that the function makes itself.
       const mineOf = (n, k) =>
+        theirs[n].list &&
         this.#places.slot(theirs[n].list, sym ? theirs[n].from.sym : '', k + (sym ? theirs[n].from.k : 0));
       sites.forEach(
         (s, n) => theirs[n].list && s.from && this.#use(s.from, theirs[n].list, sym ? theirs[n].from.sym : ''),
@@ -879,7 +891,7 @@ class Frames {
     }
     const all = values.map(countOf);
     if (known.kind === 'same') {
-      if (all.every(({ sym, k }) => !sym && k === all[0].k)) return values[0];
+      if (all.every(({ sym, k }) => !sym && Object.is(k, all[0].k))) return values[0];
       learn('moves');
     }
     // One that is always as far from another one is counted from that.
@@ -887,7 +899,7 @@ class Frames {
     for (const s of syms) {
       if ((leader && s.sym !== leader) || apart.has(s.sym)) continue;
       const by = all[0].k - s.all[0].k;
-      if (all.every((x, n) => x.sym === s.all[n].sym && x.k - s.all[n].k === by)) {
+      if (all.every((x, n) => x.sym === s.all[n].sym && Object.is(s.all[n].k + by, x.k))) {
         if (!leader) learn('moves', s.sym);
         return at(s.sym, by);
       }
@@ -1087,7 +1099,9 @@ class Frames {
         const value = s.fn === undefined && s.f[0] !== 'fresh' ? this.value(s.f, fn, env) : ANY;
         const target = s.to[0] === 'unused' || s.fn !== undefined ? null : this.placeOf(s.to, fn, env);
         const to = target ? ['place', target] : this.#target(s.to, fn, env);
-        const isKeptBack = madeBy(s.f) && !this.open.has(`@${fn} ${id} ${n}`);
+        const list = `@${fn} ${id} ${n}`;
+        const isKeptBack = madeBy(s.f) && !this.open.has(list);
+        const put = value.op === 'list' && s.f[0] === 'call' && s.f[1] === 'set' ? this.#putInMap(s, fn, env) : null;
         if (!this.#through(s, fn, env, { body: b.body, n, id })) {
           body.push({ s, call: this.#sites.get(s.fn).get(`${fn} ${id} ${n}`), to: null, f: null });
           isOver = true;
@@ -1095,14 +1109,35 @@ class Frames {
         }
         if (s.fn !== undefined)
           body.push({ s, call: this.#sites.get(s.fn).get(`${fn} ${id} ${n}`), after: env.copy(), to: null, f: null });
+        else if (isKeptBack) body.push({ s, made: list, to: null, f: null });
+        else if (put) body.push(put);
         // Where a list lies is known, so nothing has to be put anywhere.
-        else if (value.op !== 'list' && !isKeptBack) body.push({ s, f, to });
+        else if (value.op !== 'list') body.push({ s, f, to });
       }
+      const longer = isOver ? null : this.#longerIn(b, fn, env);
+      if (longer) body.push(longer);
       const end = isOver ? { stop: 'the function never came back' } : this.#end(b.end, fn, env, before.goes.get(id));
       for (const { go } of endsOf(end)) if (go !== undefined) todo.add(go);
       out.push({ id, pc: b.pc, body, end });
     }
     return out;
+  }
+  // `map.set(frame, 5)`: the entry is a variable.
+  #putInMap(s, fn, env) {
+    const [, , map, key, f] = s.f;
+    if (this.value(f, fn, env).op === 'list') return null;
+    const place = this.#entryOfMap(map, key, fn, env);
+    return { s: { ...s, kept: false }, f: this.#formula(f, fn, env), to: ['place', place] };
+  }
+  // A loop that made a list longer is not there any more, so its length is set in its place. Mostly nobody asks for it.
+  #longerIn({ pc, end }, fn, env) {
+    const { place } = this.#roomOf(end, fn, env) ?? {};
+    if (!place) return null;
+    const isShort = this.#truth(this.value(end.test, fn, env));
+    if (isShort === false) return null;
+    const limit = this.#formula(end.test[2], fn, env);
+    const f = isShort ? limit : ['?', this.#formula(end.test, fn, env), limit, ['place', place]];
+    return { s: { pc, pcs: end.pcs ?? [pc] }, f, to: ['place', place] };
   }
   #end(end, fn, env, goes) {
     if (end.test) {
@@ -1127,6 +1162,14 @@ class Frames {
     if (isPlace || CALC[f[0]] || SAYS_HOW_IT_IS.has(f[0])) {
       const value = this.value(f, fn, env);
       if (value.op === 'num') return num(value.v);
+      // Without an answer it would ask a variable for a list that is not put there any more.
+      const asked = isPlace ? [] : f.slice(1).map((a) => this.value(a, fn, env)).filter(({ op }) => op === 'list'); // prettier-ignore
+      if (asked.length) throw new IsOpen(...asked.map(({ list }) => list));
+    }
+    if (f[0] === 'call' && f[1] === 'get' && this.#isMap(f, fn, env)) {
+      const value = this.value(f, fn, env);
+      const place = this.#entryOfMap(f[2], f[3], fn, env);
+      return value.op === 'num' || !place ? num(value.v) : ['place', place];
     }
     const passed = this.#passed(f, fn, env);
     if (passed) return ['invoke', ...passed.map((g) => this.#formula(g, fn, env))];
@@ -1146,7 +1189,10 @@ class Frames {
     const sizeOf = () => [...about.values()].reduce((sum, a) => sum + a.takes.size + a.gives.size + a.wanted.size, 0);
     for (let before = -1; before !== sizeOf();) {
       before = sizeOf();
-      for (const [fn, blocks] of made) this.#live(fn, blocks, about);
+      for (const [fn, blocks] of made) {
+        this.#live(fn, blocks, about);
+        if (fn !== 'main' && about.get(fn).takes.size > MOST_TAKEN) throw new GivenUp();
+      }
     }
     return about;
   }
@@ -1172,7 +1218,11 @@ class Frames {
         const out = after(b.end);
         for (const x of [...b.body].reverse()) {
           if (x.call) this.#liveCall(x, about, out);
-          else {
+          else if (x.made) {
+            // Its entries are variables, and in the next round of a loop they still hold what the last one left.
+            x.unset = [...out].filter((p) => p.list === x.made);
+            for (const p of x.unset) out.delete(p);
+          } else {
             // What only leads to something that nobody reads is not read either, such as the height of a stack.
             x.isUseless = x.to[0] === 'place' && !out.has(x.to[1]) && !x.s.kept && !x.s.flag;
             if (x.isUseless) continue;
@@ -1252,6 +1302,8 @@ class Frames {
     };
     const statements = body.flatMap((x) => {
       if (x.isUseless) return [];
+      if (x.made)
+        return x.unset.map((p) => ({ ...x.s, to: this.#local(p, fn), f: num(this.#unset(p).v), kept: false }));
       if (!x.call) return [{ ...x.s, f: show(x.f), to: show(x.to) }];
       return this.#callOf(x, fn, about.get(x.s.fn));
     });

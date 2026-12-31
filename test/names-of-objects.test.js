@@ -75,3 +75,66 @@ for (const [kind, scriptOf] of Object.entries(KINDS))
         assert.equal(gave, answer(source, inputs), made.code);
       }
     });
+
+// The end of the loop is a question of its own: another object can have more names, or fewer.
+for (const [kind, scriptOf] of Object.entries(KINDS))
+  test(`${kind}: a list with more entries stops behind the last name of the recording`, { skip }, async () => {
+    const source = scriptOf('let n = 0; for (const k in x) n += x[k]; r[t] = n;', '');
+    const reading = await read(source, INPUTS[0]);
+    assert.match(reading.state, /^(checked|fits)$/, String(reading.why));
+    const other = [[4, 5, 9, 1], 6, 11];
+    assert.equal(runs(reading, other, INPUTS[0]), answer(source, other), reading.made.code);
+    for (const x of [[1, 2, 3, 4, 5, 6], [1, 2], []])
+      assert.throws(
+        () => runs(reading, [x, 6, 11], INPUTS[0]),
+        (e) => e.isStop || /stopped|never went/.test(e.message),
+      );
+  });
+
+// The other loops of the language. Which of them has to be right and which one stops for another list, today.
+const LOOPS = {
+  right: {
+    'for of a list': 'let n = 0; for (const v of x) n += v; r[t] = n;',
+    'for of the entries of a list': 'let n = 0; for (const [i, v] of x.entries()) n += i * v; r[t] = n;',
+    'for of a Set': 'let n = 0; for (const v of new Set(x)) n += v; r[t] = n;',
+    'for of a Map': 'let n = 0; for (const [k, v] of new Map(x.map((v, i) => [i, v]))) n += k + v; r[t] = n;',
+    'for of a text': 'let n = 0; for (const c of x.join("")) n += +c; r[t] = n;',
+    'for of a generator':
+      'const g = function* (l) { for (let i = 0; i < l.length; i++) yield l[i]; }; let n = 0; for (const v of g(x)) n += v; r[t] = n;',
+    'a spread': 'r[t] = Math.max(0, ...x) + [...x].length;',
+  },
+  stops: {
+    'for of that ends early': 'let n = 0; for (const v of x) { if (v > 20) break; n += v; } r[t] = n;',
+    'a pattern with a rest': 'const [a, ...m] = x; let n = 0; for (const v of m) n += v; r[t] = n + m.length;',
+    'an iterator of its own':
+      'const it = { [Symbol.iterator]() { let i = 0; return { next: () => ({ done: i >= x.length, value: x[i++] }) }; } }; let n = 0; for (const v of it) n += v; r[t] = n;',
+    'while over a list': 'let n = 0, i = 0; while (i < x.length) n += x[i++]; r[t] = n;',
+  },
+};
+for (const [kind, scriptOf] of Object.entries(KINDS))
+  for (const [what, loops] of Object.entries(LOOPS))
+    for (const [name, body] of Object.entries(loops))
+      test(`${kind}, with more entries and with fewer: ${name}`, { skip }, async () => {
+        const source = scriptOf(body, '');
+        const reading = await read(source, INPUTS[0]);
+        assert.ok(reading.made, 'no program was found');
+        for (const x of [[4, 5, 9, 1], [1, 2, 3, 4, 5, 6], [1, 2], []]) {
+          const inputs = [x, 6, 11];
+          let gave;
+          try {
+            gave = runs(reading, inputs, INPUTS[0]);
+          } catch (e) {
+            if (what === 'stops' && (e.isStop || /stopped|never went/.test(e.message))) continue;
+            throw e;
+          }
+          assert.equal(gave, answer(source, inputs), reading.made.code);
+        }
+      });
+
+// What was bound is not known where the call stands, so the list of the rest parameter is not made of its arguments.
+for (const [kind, scriptOf] of Object.entries(KINDS))
+  test(`${kind}: a function that was bound elsewhere gets a list by a spread`, { skip }, async () => {
+    const own = 'const sum = ((...all) => all.length * 100 + all[0] + all[1]).bind(null, 3);';
+    const { made, state } = await read(scriptOf('r[t] = sum(...x);', own), INPUTS[0]);
+    assert.ok(!made || state === 'stopped', made?.code);
+  });

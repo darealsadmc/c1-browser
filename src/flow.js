@@ -59,7 +59,7 @@ const TEXTS =
 const makesList = ([op, name]) => op === 'text' || (op === 'call' && (NEW_LISTS.test(name) || TEXTS.test(name)));
 const isPlace = (f) => f[0] === 'var' || f[0] === 'cell' || f[0] === 'object';
 // The lists and objects that a formula looks into as a whole, as far as it names them.
-const wholeOf = (g) => (takesLists(g) ? parts(g).filter(isPlace) : []);
+export const wholeOf = (g) => (takesLists(g) ? parts(g).filter(isPlace) : []);
 
 // Which places can be the same one. `own`: the lists that only the interpreter itself can reach, such as its
 // registers;
@@ -76,6 +76,10 @@ export class Places {
   /** Notes which variables get a list that can have another name: any value but a new list. */
   see(statements) {
     for (const { to, f } of statements) if (to[0] === 'var' && f[0] !== 'fresh') this.moving.add(to[1]);
+  }
+  /** Notes formulas that had the same list from the beginning, `const L = K`. */
+  haveOneList(formulas) {
+    for (const [op, name] of formulas) if (op === 'var') this.moving.add(name);
   }
   // Whether two formulas can stand for the same list.
   isOneList(a, b) {

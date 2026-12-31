@@ -1,18 +1,23 @@
 //! Reads the records of a trace: `run` of src/shadow.js and the functions that run in it.
 
-use super::code::{Slot, THIS};
+use super::calls::Passed;
+use super::code::{Instruction, Slot, THIS};
 use super::execute::holder_of_scope;
 use super::eyes::{Eyes, Glanced};
-use super::node::{Op, N, NONE};
+use super::forms::FrameForms;
+use super::host::{Host, Steps};
+use super::node::{Op, N, NONE, OPEN};
 use super::place::{small_id, Holder};
 use super::state::{Frame, Gives, Object, Skipped, State, CALL};
-use super::words::What;
+use super::words::{What, Word};
 use super::Walk;
 use crate::fault::Fault;
 use crate::steps::{varint, zigzag};
 use crate::value::{number_of_text, CutText, Val, BEGINNING};
 
 const EXACT: u64 = 1 << 53;
+const LONGEST: usize = 9; // Bytes of a number
+const LOOKS: usize = 1 << 16; // Bytes of the trace after which the host is asked whether to go on
 
 struct Running {
     code: u32,
@@ -21,17 +26,18 @@ struct Running {
 }
 
 impl<'a, E: Eyes> Walk<'a, E> {
-    pub fn new(state: State<'a>, eyes: E, bytes: &'a [u8]) -> Self {
-        Walk { state, eyes, bytes, at: 0, gone: 0 }
+    /// `size`: how many bytes the steps have that `host` reads
+    pub fn new(state: State<'a>, eyes: E, host: &'a dyn Host, size: usize) -> Self {
+        Walk { state, eyes, steps: Steps::new(host, size), at: 0, gone: 0, look: 0, looks_at: 0 }
     }
     // ---- Numbers and values
     #[inline]
     fn varint(&mut self) -> Result<u64, Fault> {
-        if let Some(b) = self.bytes.get(self.at).copied().filter(|b| *b < 128) {
+        if let Some(b) = self.steps.byte(self.at).filter(|b| *b < 128) {
             self.at += 1;
             return Ok(b as u64);
         }
-        let (value, size) = varint(&self.bytes[self.at..])?;
+        let (value, size) = varint(self.steps.part(self.at, LONGEST))?;
         self.at += size;
         // JavaScript rounds what is larger, so the two would read another number. No trace of V8 has one.
         if value > EXACT {
@@ -62,10 +68,10 @@ impl<'a, E: Eyes> Walk<'a, E> {
             _ => Val::Other,
         })
     }
-    fn word(&mut self) -> Result<&'a [u8], Fault> {
+    fn word(&mut self) -> Result<Word, Fault> {
         let size = usize::try_from(self.varint()?).map_err(|_| Fault::Ends)?;
-        let end = self.at.checked_add(size).filter(|end| *end <= self.bytes.len()).ok_or(Fault::Ends)?;
-        let word = &self.bytes[self.at..end];
+        let end = self.at.checked_add(size).filter(|end| *end <= self.steps.size).ok_or(Fault::Ends)?;
+        let word = self.state.words.of_bytes(self.steps.part(self.at, size));
         self.at = end;
         Ok(word)
     }
@@ -73,24 +79,15 @@ impl<'a, E: Eyes> Walk<'a, E> {
         let is_text = self.varint()? != 0;
         let id = small_id(self.varint()?)?;
         // Numbers go up by one, so there are no more of them than bytes in the trace.
-        if id as usize > self.bytes.len() + (1 << 16) {
+        if id as usize > self.steps.size + (1 << 16) {
             return Err(Fault::Wrong("the number of a text or an object"));
         }
         if is_text {
             return self.define_text(id);
         }
-        let (what, about) = (self.word()?, self.word()?);
+        let (what_word, about) = (self.word()?, self.word()?);
         let s = &mut self.state;
-        let (what_word, about) = (s.words.of_bytes(what), s.words.of_bytes(about));
-        let what = match what {
-            b"Array" => What::Array,
-            b"object" => What::Object,
-            b"typed" => What::Typed,
-            b"function" => What::Function,
-            b"native" => What::Native,
-            b"bound" => What::Bound,
-            _ => What::Else,
-        };
+        let what = What::of(s.words.text(what_word).as_bytes());
         s.objects.push(Object { id, what, what_word, about });
         set(&mut s.by_object, id, Val::Object(s.objects.len() as u32 - 1));
         s.newest = s.newest.max(id);
@@ -131,14 +128,24 @@ impl<'a, E: Eyes> Walk<'a, E> {
     // ---- Records
     /// Reads all of it.
     pub fn run(&mut self) -> Result<(), Fault> {
-        while self.at < self.bytes.len() {
+        self.run_to(u64::MAX)
+    }
+    /// Reads on until there were so many steps, without those that are left out. Asked again, it goes on from there.
+    pub fn run_to(&mut self, steps: u64) -> Result<(), Fault> {
+        while self.at < self.steps.size && self.state.steps - self.state.skipped < steps {
             self.record()?;
+            if self.at >= self.looks_at {
+                self.looks_at = self.at + LOOKS;
+                if !self.steps.host.goes_on(self.look, self.at, self.state.steps) {
+                    return Err(Fault::Stopped);
+                }
+            }
             if self.state.texts.is_full {
                 return Err(Fault::TooMuch("texts that are put together"));
             }
             if self.state.nodes.is_full() {
                 let more = self.eyes.nodes();
-                self.state.collect(&more);
+                self.state.collect(&more, |n, left| self.eyes.hangs_on(n, left));
                 self.eyes.swept(&mut self.state);
             }
         }
@@ -190,7 +197,7 @@ impl<'a, E: Eyes> Walk<'a, E> {
             let over = |walk: &Self, gone: usize, is_ghost: bool| {
                 Ok(Glanced { from: 0, to, gone: gone as i64, is_ghost, steps: walk.state.steps - before })
             };
-            if self.at >= self.bytes.len() {
+            if self.at >= self.steps.size {
                 return over(self, running.len(), false); // The recording ends in here
             }
             let head = self.varint()?;
@@ -241,7 +248,7 @@ impl<'a, E: Eyes> Walk<'a, E> {
         if skipped.is_ghost {
             self.state.ghosts += 1;
         }
-        let end = (skipped.to as usize).min(self.bytes.len()); // A part of a trace can end in there
+        let end = (skipped.to as usize).min(self.steps.size); // A part of a trace can end in there
         let first = settings.definitions.partition_point(|at| *at <= self.state.position);
         for at in &settings.definitions[first..] {
             if *at >= end as u64 {
@@ -286,17 +293,29 @@ impl<'a, E: Eyes> Walk<'a, E> {
         }
         self.end_finished()?;
         let code = self.code()?;
-        let count = usize::try_from(self.varint()?).ok().filter(|count| *count <= self.bytes.len() - self.at);
+        let count = usize::try_from(self.varint()?).ok().filter(|count| *count <= self.steps.size - self.at);
         let count = count.ok_or(Fault::Ends)?;
         let mut values = Vec::with_capacity(count);
         for _ in 0..count {
             values.push(self.value()?);
         }
-        let passed = match self.to_setter(&values) {
-            Some(passed) => passed,
+        self.picks_parent(code)?;
+        let Passed { nodes: passed, spread } = match self.to_accessor(&values) {
+            Some(passed) => passed.into(),
             None => self.passed(code, &values),
         };
-        let itself = self.itself(code);
+        for (node, v) in passed.iter().zip(&values) {
+            self.is_seen(*node, *v);
+        }
+        let from = self.callee_of(code);
+        let itself = self.itself(from);
+        let mut forms = FrameForms::default();
+        (forms.from, forms.formals, forms.found_at) = (from, values.len(), self.state.epoch);
+        if let Some(caller) = self.state.top() {
+            let call = caller.call.clone();
+            forms.outside =
+                caller.forms.outside || call.is_some_and(|call| self.eyes.outside(&mut self.state, &call, code));
+        }
         let s = &mut self.state;
         // `this` and every argument, also those without a parameter, which only the caller shows.
         let more = passed.iter().skip(values.len()).map(|n| if *n == NONE { Val::Other } else { s.nodes.v(*n) });
@@ -317,6 +336,7 @@ impl<'a, E: Eyes> Walk<'a, E> {
             id: s.position,
             given,
             passed: passed.clone(),
+            spread,
             itself,
             newest: s.newest,
             since,
@@ -329,21 +349,29 @@ impl<'a, E: Eyes> Walk<'a, E> {
             call: None,
             entry: -1,
             failed: None,
+            was: NONE,
             returned: NONE,
             entered: false,
             is_ghost: false,
             set: None,
+            forms,
         });
         s.ghosts = 0;
         let text = self.eyes.enter(&mut self.state);
+        let built = self.built_by(values.first().copied())?;
+        self.state.frame()?.forms.got = built;
         let of = &self.state.code.functions[code as usize];
         for (n, v) in values.into_iter().enumerate() {
             let s = &mut self.state;
             let own = passed.get(n).copied().unwrap_or(NONE);
-            let node: N = if own != NONE && s.is_same(s.v(own), v) {
+            let node: N = if n == 0 && built != NONE {
+                built
+            } else if own != NONE && s.is_same(s.v(own), v) {
                 own
             } else if v.is_ref() || matches!(v, Val::Undefined) {
                 s.constant(v)
+            } else if own != NONE && s.nodes.get(own).is(OPEN) {
+                s.nodes.with_value(own, v)
             } else {
                 while s.parameters.len() <= n {
                     let word = s.words.of(&format!("parameter {}", s.parameters.len()));
@@ -378,16 +406,24 @@ impl<'a, E: Eyes> Walk<'a, E> {
             let Some(mut gone) = self.state.frames.pop() else { break };
             self.state.ghosts = gone.ghosts;
             let last = gone.last.map(|i| self.state.code.names[i.name as usize].text.as_str());
-            // It ended in the middle of a call: that call threw.
-            if let Some(call) = gone.failed.take().filter(|_| last != Some("Return") && !gone.entered) {
-                self.node_of(&call, Val::Other, false)?;
+            // It ended in the middle of something: that threw.
+            if !matches!(last, Some("Return" | "SuspendGenerator" | "Throw" | "ReThrow")) {
+                self.fails(Some(&gone))?;
             }
-            self.eyes.leave(&mut self.state, &gone);
+            self.eyes.leave(&mut self.state, &mut gone);
             // What a generator gives when it stops is what the call gives.
-            gave = Some(if matches!(last, Some("Return" | "SuspendGenerator")) { gone.acc } else { NONE });
+            let is_given = matches!(last, Some("Return" | "SuspendGenerator"));
+            gave = Some((if is_given { gone.acc } else { NONE }, gone));
         }
-        if let (Some(gave), Some(top)) = (gave, self.state.frames.last_mut()) {
-            top.returned = gave;
+        let Some((gave, gone)) = gave else { return Ok(()) };
+        // A loop in the constructor has made a stretch of its own: from there on the new object is in a variable.
+        let got = gone.forms.got;
+        if got != NONE && self.state.top().is_some_and(|top| top.forms.built == got) {
+            let built = self.get_in(Some(&gone), THIS);
+            self.state.frame()?.forms.built = built;
+        }
+        if let Some(top) = self.state.frames.last_mut() {
+            top.returned = if gone.forms.outside == top.forms.outside { gave } else { NONE };
         }
         Ok(())
     }
@@ -408,6 +444,7 @@ impl<'a, E: Eyes> Walk<'a, E> {
         let f = self.state.frame()?;
         f.last = Some(i);
         f.next = i.next as i64;
+        f.was = f.acc;
         self.eyes.at(&mut self.state);
         if i.is_head {
             self.eyes.head(&mut self.state, i.offset);
@@ -420,6 +457,7 @@ impl<'a, E: Eyes> Walk<'a, E> {
     fn finish(&mut self, given: Option<Val>, offset: i64) -> Result<(), Fault> {
         let between = self.between(offset)?;
         let v = given.unwrap_or(Val::Undefined);
+        self.names_are_over(offset)?;
         let f = self.state.frame()?;
         let pending = f.pending.take();
         let last = f.last;
@@ -428,24 +466,28 @@ impl<'a, E: Eyes> Walk<'a, E> {
         let f = self.state.frame()?;
         let is_caught = last.is_some_and(|i| offset != f.next && !i.moves && between.is_none());
         if is_caught {
-            let failed = f.failed.take().filter(|_| !f.entered);
-            if let Some(call) = failed {
-                self.node_of(&call, Val::Other, false)?;
-            }
+            self.fails(None)?;
             let s = &mut self.state;
             // Behind `throw x` it is no question whether something was thrown, and it is known what.
-            let by = s.thrown.filter(|(_, step)| *step == s.steps).map(|(node, _)| node);
-            let by = by.filter(|node| s.is_same(s.v(*node), v));
-            let node = match by {
-                Some(node) => node,
-                None => {
-                    let what = s.words.of("error");
-                    self.made_of(v, what)
-                }
+            let (by, is_step) = s.thrown.map_or((NONE, false), |thrown| (thrown.node, thrown.is_step));
+            if is_step {
+                s.nodes.get_mut(by).v = v;
+            }
+            let node = if by != NONE && s.is_same(s.v(by), v) {
+                by
+            } else {
+                let what = s.words.of("error");
+                self.made_of(v, what)
             };
             let f = self.state.frame()?;
             f.acc = node;
             f.call = None;
+            self.eyes.caught(&mut self.state, by != NONE && !is_step, by);
+        } else if last.is_some_and(|i| self.is_behind_parents(&i)) {
+            if offset != self.state.frame()?.next {
+                self.builds()?;
+            }
+            self.state.frame()?.forms.parents = NONE;
         } else if let Some(pending) = pending {
             let node = self.gave(pending, v, what)?;
             let f = self.state.frame()?;
@@ -465,7 +507,14 @@ impl<'a, E: Eyes> Walk<'a, E> {
         }
         Ok(())
     }
+    // The jump that asks whether a constructor above is to be called
+    fn is_behind_parents(&self, i: &Instruction) -> bool {
+        self.state.top().is_some_and(|f| f.forms.parents != NONE)
+            && self.state.code.names[i.name as usize].text.starts_with("JumpIfTrue")
+    }
     fn compare(&mut self, v: Val, has_last: bool, what: u32) -> Result<(), Fault> {
+        let acc = self.state.frame()?.acc;
+        self.is_seen(acc, v);
         let s = &mut self.state;
         let acc = s.frame()?.acc;
         let mine = s.v(acc);
@@ -482,9 +531,8 @@ impl<'a, E: Eyes> Walk<'a, E> {
         if same {
             return Ok(());
         }
-        let is_known = mine.is_other()
-            && !s.nodes.args(acc).is_empty()
-            && !matches!(s.nodes.get(acc).op, Op::Cell | Op::Call);
+        let is_known =
+            mine.is_other() && !s.nodes.args(acc).is_empty() && !matches!(s.nodes.get(acc).op, Op::Cell | Op::Call);
         let node = if is_known { s.nodes.with_value(acc, v) } else { s.given(v, what) };
         s.frame()?.acc = node;
         Ok(())

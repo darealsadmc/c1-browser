@@ -1,14 +1,49 @@
 //! c1-compare formulas FILE: works out and writes the formulas of a file, for test/core-formula.test.js. Every line has
 //! a formula and the moment at which it is asked about, and gets one with the value and one with the text.
 //!
+//! c1-compare regexp FILE: what a pattern finds, see searches.rs.
+//!
 //! c1-compare flow FILE: shortens the programs of a file, one in each line, for test/core-flow.test.js.
+//!
+//! c1-compare frames FILE: the same for the frames of calls, for test/core-frames.test.js.
+//!
+//! c1-compare loops FILE: the same for the loops inside of an instruction, see loops.rs.
+//!
+//! c1-compare explain FILE: the same for the meaning of the opcodes of a lifted VM, see lifts.rs.
+//!
+//! c1-compare keys FILE: what is known of keys and addresses, see keys.rs.
+//!
+//! c1-compare instructions FILE: what each address of a program did, see nodes.rs.
+//!
+//! c1-compare written FILE: the instructions with their operands, also those that never ran, see written.rs.
+//!
+//! c1-compare taint FILE: where values came from, see taint.rs.
+//!
+//! c1-compare algorithms FILE: names the known algorithms in the programs of a file, see algorithms.rs.
+//!
+//! c1-compare states FILE: what a VM held at every step, see states.rs.
 //!
 //! What JSON cannot hold is an object with one name: `{"u": 0}` is undefined, `{"n": "-0"}` a number, `{"b": "5"}` a
 //! BigInt, `{"o": 3}` an object, `{"x": 0}` a value that the recording did not keep.
 
+mod algorithms;
+mod keys;
+mod lifts;
+mod loops;
+mod nodes;
+mod pops;
+mod said;
+mod searches;
+mod settled;
+mod states;
+mod taint;
+mod written;
+
 use c1_core::flow::carried::{reached, Says};
-use c1_core::flow::live::interfaces;
+use c1_core::flow::frames::{open_frames, Address, Found, Makes, Opened, Start};
+use c1_core::flow::held::with_held;
 use c1_core::flow::letters::pushes;
+use c1_core::flow::live::interfaces;
 use c1_core::flow::order::join;
 use c1_core::flow::places::Places;
 use c1_core::flow::structure::{structure, Code, Condition, Label};
@@ -16,7 +51,7 @@ use c1_core::flow::{Block, End, Function, Id, Last, Statement};
 use c1_core::formula::evaluate::Moment;
 use c1_core::formula::text::{quoted, NoNames};
 use c1_core::formula::{Formulas, Item, F};
-use c1_core::ir::json::{read, Json};
+use c1_core::ir::json::{read_to, Json};
 use c1_core::value::{number_of_text, text_of_number, CutText, Val};
 use std::collections::{HashMap, HashSet};
 use std::process::ExitCode;
@@ -44,6 +79,9 @@ fn item(all: &mut Formulas, json: &Json) -> Told<Item> {
         },
     }))
 }
+/// Formulas of real programs lie deeper than an IR may.
+const DEEPEST: usize = 100_000;
+
 fn formula(all: &mut Formulas, json: &Json) -> Told<F> {
     let Some([Json::Text(kind), items @ ..]) = json.list() else { return Err("a formula has no name".into()) };
     let items: Vec<Item> = items.iter().map(|one| item(all, one)).collect::<Told<_>>()?;
@@ -100,7 +138,11 @@ impl Moment for At {
         self.known.get(&f).copied()
     }
     fn result(&self, n: f64) -> Option<Val> {
-        if n < 0.0 { None } else { self.values.get(n as usize).copied() }
+        if n < 0.0 {
+            None
+        } else {
+            self.values.get(n as usize).copied()
+        }
     }
     fn is_code(&self, object: Val) -> bool {
         matches!(object, Val::Object(n) if n % 3 == 1)
@@ -129,7 +171,7 @@ impl Moment for At {
 }
 
 fn answer(all: &mut Formulas, line: &str) -> Told<()> {
-    let line = read(line)?;
+    let line = read_to(line, DEEPEST)?;
     let f = formula(all, line.get("f").ok_or("no formula")?)?;
     let list = |name: &str| line.get(name).and_then(Json::list).unwrap_or(&[]);
     let beginning = all.word("abc");
@@ -197,6 +239,9 @@ impl Program {
         let pcs = json.get("pcs").and_then(Json::list).unwrap_or(&[]);
         pcs.iter().filter_map(|pc| if let Json::Number(n) = pc { Some(*n) } else { None }).collect()
     }
+    fn pc(json: &Json) -> f64 {
+        if let Some(Json::Number(n)) = json.get("pc") { *n } else { 0.0 }
+    }
     fn end(all: &mut Formulas, json: &Json) -> Told<End> {
         if let Some(test) = json.get("test") {
             let side = |name: &str| json.get(name).ok_or("a choice has one side");
@@ -230,11 +275,14 @@ impl Program {
                         runs: Self::id(all, s.get("fn")),
                         flag: s.get("flag").map(|f| formula(all, f)).transpose()?,
                         push: None,
+                        pc: Self::pc(s),
+                        is_popped: s.get("popped").is_some(),
                         made_of: Self::made_of(s),
                     });
                 }
                 let id = Self::id(all, b.get("id")).ok_or("a block has no name")?;
-                blocks.push(Block { id, body, end: Self::end(all, b.get("end").ok_or("a block has no end")?)? });
+                let end = Self::end(all, b.get("end").ok_or("a block has no end")?)?;
+                blocks.push(Block { id, pc: Self::pc(b), body, end });
             }
             let id = Self::id(all, one.get("id")).ok_or("a function has no name")?;
             let entry = Self::id(all, one.get("entry")).ok_or("a function has no beginning")?;
@@ -243,7 +291,11 @@ impl Program {
         Ok(program)
     }
     fn pcs(made_of: &[f64]) -> String {
-        if made_of.is_empty() { String::new() } else { format!(",\"pcs\":{}", Self::addresses(made_of)) }
+        if made_of.is_empty() {
+            String::new()
+        } else {
+            format!(",\"pcs\":{}", Self::addresses(made_of))
+        }
     }
     fn told_code(all: &mut Formulas, list: &[Code], out: &mut String) {
         out.push('[');
@@ -312,9 +364,17 @@ impl Program {
                 parts.extend(last.go.map(|go| format!("\"go\":{}", quoted(&name_of(all, go)))));
                 parts.extend(last.is_back.then(|| "\"back\":true".to_owned()));
                 parts.extend(last.returns.map(|f| format!("\"returns\":{}", told(all, f))));
-                parts.extend(last.stop.as_ref().map(|why| format!("\"stop\":\"{why}\"")));
+                parts.extend(last.stop.as_ref().map(|why| format!("\"stop\":{}", quoted(&why.encode_utf16().collect::<Vec<_>>()))));
                 format!("{{{}{}}}", parts.join(","), Self::pcs(&last.made_of))
             }
+        }
+    }
+    /// The address, if there is one: random programs of some tests have none.
+    fn at(pc: f64) -> String {
+        if pc == 0.0 {
+            String::new()
+        } else {
+            format!(",\"pc\":{}", text_of_number(pc))
         }
     }
     fn told_statement(all: &mut Formulas, s: &Statement) -> String {
@@ -324,17 +384,22 @@ impl Program {
         parts.extend(s.runs.map(|id| format!("\"fn\":{}", quoted(&name_of(all, id)))));
         parts.extend(s.flag.map(|f| format!("\"flag\":{}", told(all, f))));
         parts.extend(s.push.map(|f| format!("\"push\":{}", told(all, f))));
-        parts.push(format!("\"pcs\":{}", Self::addresses(&s.made_of)));
+        parts.extend(s.is_popped.then(|| "\"popped\":true".to_owned()));
+        parts.push(format!("\"pcs\":{}{}", Self::addresses(&s.made_of), Self::at(s.pc)));
         format!("{{{}}}", parts.join(","))
+    }
+    fn told_body(all: &mut Formulas, body: &[Statement]) -> String {
+        let body: Vec<String> = body.iter().map(|s| Self::told_statement(all, s)).collect();
+        format!("[{}]", body.join(","))
     }
     fn told(all: &mut Formulas, functions: &[Function]) -> String {
         let mut out = Vec::new();
         for one in functions {
             let mut blocks = Vec::new();
             for b in &one.blocks {
-                let body: Vec<String> = b.body.iter().map(|s| Self::told_statement(all, s)).collect();
-                let (id, end) = (quoted(&name_of(all, b.id)), Self::told_end(all, &b.end));
-                blocks.push(format!("{{\"id\":{id},\"body\":[{}],\"end\":{end}}}", body.join(",")));
+                let (id, body) = (quoted(&name_of(all, b.id)), Self::told_body(all, &b.body));
+                let end = Self::told_end(all, &b.end);
+                blocks.push(format!("{{\"id\":{id},\"body\":{body},\"end\":{end}{}}}", Self::at(b.pc)));
             }
             out.push(format!("[{}]", blocks.join(",")));
         }
@@ -347,7 +412,7 @@ struct Reads;
 const CODE: [f64; 8] = [3.0, 1.0, 4.0, 1.0, 5.0, 9.0, 2.0, 6.0];
 impl Says for Reads {
     fn read(&mut self, all: &mut Formulas, object: Val, key: Val) -> Option<Val> {
-        let n = match (object, key) {
+        let n = match (object, all.settled(key)) {
             (Val::Object(9), Val::Number(n)) => Some(n as usize).filter(|k| *k as f64 == n)?,
             (Val::Object(9), Val::Text(text)) => (0..CODE.len()).find(|n| all.is_word(text, &n.to_string()))?,
             _ => return None,
@@ -363,7 +428,7 @@ impl Says for Reads {
 }
 
 fn shortened(all: &mut Formulas, line: &str) -> Told<()> {
-    let line = read(line)?;
+    let line = read_to(line, DEEPEST)?;
     let of = |name: &str| line.get(name).and_then(Json::list).unwrap_or(&[]);
     let Program { mut functions, mut statements } = Program::read(all, &line)?;
     let own = of("own").iter().map(|f| formula(all, f)).collect::<Told<HashSet<F>>>()?;
@@ -390,6 +455,28 @@ fn shortened(all: &mut Formulas, line: &str) -> Told<()> {
     let mut once = functions.clone();
     places.shorten(&mut once, main, &takes);
     let first = Program::told(places.all, &once);
+    let given = of("given").iter().map(|pair| match pair.list() {
+        Some([to, f]) => Ok((formula(places.all, to)?, formula(places.all, f)?)),
+        _ => Err("what is given is no pair".to_owned()),
+    });
+    let mut constants = HashMap::new();
+    for pair in given.collect::<Told<Vec<_>>>()? {
+        if let Some(Item::Value(v)) = places.all.value(pair.1) {
+            constants.insert(pair.0, v);
+        }
+    }
+    let mut held = Vec::new();
+    for one in once {
+        let Some(known) = with_held(places.all, &one.blocks, &constants) else {
+            held.push("null".to_owned());
+            continue;
+        };
+        let orders = [(known.is_mixed_first, "\"^*\""), (known.is_multiplied_first, "\"*^\"")];
+        let orders: Vec<&str> = orders.into_iter().filter(|(is_there, _)| *is_there).map(|(_, name)| name).collect();
+        let blocks = Program::told(places.all, &[Function { blocks: known.blocks, ..one }]);
+        held.push(format!("{{\"blocks\":{blocks},\"orders\":[{}]}}", orders.join(",")));
+    }
+    let held = held.join(",");
     let mut next = || {
         statements += 1;
         statements
@@ -434,9 +521,150 @@ fn shortened(all: &mut Formulas, line: &str) -> Told<()> {
     }
     let (order, faces) = (order.join(","), faces.join(","));
     let (live, begins) = (list(all, &live), list(all, &begins));
-    print!("{{\"order\":[{order}],\"first\":{first},\"live\":{live},\"faces\":[{faces}],\"went\":{went},");
+    print!("{{\"held\":[{held}],\"order\":[{order}],\"first\":{first},\"live\":{live},\"faces\":[{faces}],\"went\":{went},");
     print!("\"last\":{last},\"begins\":{begins},\"joined\":{joined},\"pushed\":{pushed},");
     println!("\"run\":{run},\"carried\":{carried},\"nested\":[{}]}}", nested.join(","));
+    Ok(())
+}
+
+/// What the interpreter of test/frame-programs.js began with: `variables`, `entries` of its objects, `objects` by their
+/// name, `maps`, `inside` with what can be found from an object, and `shared` variables
+struct Began {
+    variables: HashMap<u32, Found>,
+    entries: HashMap<(u32, u32), Found>,
+    objects: HashMap<u32, u32>,
+    maps: HashSet<u32>,
+    inside: HashMap<u32, Vec<u32>>,
+    shared: HashSet<u32>,
+    /// The text of a number
+    texts: HashMap<u64, u32>,
+}
+impl Began {
+    fn found(all: &mut Formulas, json: &Json) -> Told<Found> {
+        let is = |name: &str| json.get(name).is_some();
+        Ok(Found {
+            object: json.get("list").and_then(Json::count).map(|n| n as u32),
+            is_taken: is("isTaken"),
+            value: json.get("value").map(|v| value(all, v)).transpose()?,
+            is_said: is("isSaid"),
+            is_sure: is("isSure"),
+            is_given: is("isGiven"),
+        })
+    }
+    fn read(all: &mut Formulas, json: &Json) -> Told<Self> {
+        let of = |name: &str| json.get(name).and_then(Json::list).unwrap_or(&[]);
+        let number = |json: Option<&Json>| json.and_then(Json::count).map(|n| n as u32).ok_or("no number".to_owned());
+        let mut began = Began {
+            variables: HashMap::new(),
+            entries: HashMap::new(),
+            objects: HashMap::new(),
+            maps: of("maps").iter().map(|n| number(Some(n))).collect::<Told<_>>()?,
+            inside: HashMap::new(),
+            shared: of("shared").iter().filter_map(Json::text).map(|name| all.word(name)).collect(),
+            texts: HashMap::new(),
+        };
+        for one in of("variables") {
+            let name = one.get("name").and_then(Json::text).ok_or("a variable has no name")?;
+            let (name, found) = (all.word(name), Self::found(all, one)?);
+            began.variables.insert(name, found);
+        }
+        for one in of("entries") {
+            let key = one.get("key").and_then(Json::text).ok_or("an entry has no key")?;
+            let (key, found) = (all.word(key), Self::found(all, one)?);
+            began.entries.insert((number(one.get("object"))?, key), found);
+        }
+        for one in of("objects") {
+            let name = one.get("name").and_then(Json::text).ok_or("an object has no name")?;
+            began.objects.insert(all.word(name), number(one.get("object"))?);
+        }
+        for one in of("inside") {
+            let those = one.get("objects").and_then(Json::list).unwrap_or(&[]);
+            let those = those.iter().map(|n| number(Some(n))).collect::<Told<_>>()?;
+            began.inside.insert(number(one.get("object"))?, those);
+        }
+        let keys: Vec<u32> = began.entries.keys().map(|(_, key)| *key).collect();
+        for key in keys {
+            let text = String::from_utf16_lossy(all.texts.units(key));
+            if let Some(n) = text.parse::<f64>().ok().filter(|n| text_of_number(*n) == text) {
+                began.texts.insert(n.to_bits(), key);
+            }
+        }
+        Ok(began)
+    }
+}
+impl Start for Began {
+    fn variable(&mut self, name: u32) -> Option<Found> {
+        self.variables.get(&name).copied()
+    }
+    fn entry(&mut self, object: u32, key: Val) -> Option<Found> {
+        let key = match key {
+            Val::Text(text) => text,
+            Val::Number(n) => *self.texts.get(&n.to_bits())?,
+            _ => return None,
+        };
+        self.entries.get(&(object, key)).copied()
+    }
+    fn object(&mut self, name: u32) -> Option<u32> {
+        self.objects.get(&name).copied()
+    }
+    fn reached_from(&mut self, object: u32) -> Vec<u32> {
+        let inside = self.inside.get(&object).into_iter().flatten().copied();
+        [object].into_iter().chain(inside).collect()
+    }
+    fn is_map(&mut self, object: u32) -> bool {
+        self.maps.contains(&object)
+    }
+    fn is_shared(&self, name: u32) -> bool {
+        self.shared.contains(&name)
+    }
+}
+
+fn opened(all: &mut Formulas, line: &str) -> Told<()> {
+    let line = read_to(line, DEEPEST)?;
+    let Program { functions, mut statements } = Program::read(all, &line)?;
+    let mut start = Began::read(all, line.get("start").ok_or("no beginning")?)?;
+    let mut helpers = 99;
+    let mut helper = |all: &mut Formulas| {
+        helpers += 1;
+        let name = all.word(&format!("t{helpers}"));
+        all.make("var", &[Item::Value(Val::Text(name))])
+    };
+    let mut id = || {
+        statements += 1;
+        statements
+    };
+    let (main, mut work) = (all.word("main"), 0);
+    let name = |all: &mut Formulas, id: u32| {
+        let text = String::from_utf16_lossy(all.texts.units(id));
+        let plain: String = text.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
+        all.word(&format!("f{plain}"))
+    };
+    let mut makes = Makes { helper: &mut helper, id: &mut id, name: &name };
+    let found = open_frames(all, &functions, main, &mut start, &mut makes, &mut work);
+    let Some(Opened { functions, takes, own, begins, taken, addresses }) = found else {
+        println!("null");
+        return Ok(());
+    };
+    let mut names = Vec::new();
+    for one in &functions {
+        let takes = takes.get(&one.id).cloned().unwrap_or_default();
+        names.push(format!("[{},{}]", quoted(&name_of(all, one.id)), list(all, &takes)));
+    }
+    let begins: Vec<String> =
+        begins.into_iter().map(|(name, f)| format!("[{},{}]", quoted(&name_of(all, name)), told(all, f))).collect();
+    let taken: Vec<String> = taken.iter().map(|text| quoted(&text.encode_utf16().collect::<Vec<u16>>())).collect();
+    let mut places = Vec::new();
+    for one in addresses {
+        places.push(match one {
+            Address::Variable(name) => quoted(&name_of(all, name)),
+            Address::Entry(object, key) => format!("[{object},{}]", told(all, key)),
+        });
+    }
+    let (bodies, own) = (Program::told(all, &functions), list(all, &own));
+    let (names, begins) = (names.join(","), begins.join(","));
+    let (taken, places) = (taken.join(","), places.join(","));
+    print!("{{\"bodies\":{bodies},\"takes\":[{names}],\"own\":{own},\"begins\":[{begins}],");
+    println!("\"taken\":[{taken}],\"addresses\":[{places}]}}");
     Ok(())
 }
 
@@ -446,8 +674,21 @@ fn main() -> ExitCode {
     let one = match what.as_str() {
         "formulas" => answer,
         "flow" => shortened,
+        "frames" => opened,
+        "loops" => loops::unrolled,
+        "explain" => lifts::explained,
+        "keys" => keys::told,
+        "states" => states::told,
+        "instructions" => nodes::told_all,
+        "regexp" => searches::searched,
+        "algorithms" => algorithms::named,
+        "pops" => pops::told_all,
+        "said" => said::told_all,
+        "settled" => settled::told_all,
+        "taint" => taint::told_all,
+        "written" => written::told_all,
         _ => {
-            eprintln!("c1-compare formulas|flow FILE");
+            eprintln!("c1-compare formulas|flow|frames|loops|explain|keys|instructions|regexp|algorithms|pops|said|settled|states|taint|written FILE");
             return ExitCode::FAILURE;
         }
     };

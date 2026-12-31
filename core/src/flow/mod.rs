@@ -1,14 +1,21 @@
 //! Fewer statements: what a decompiler does between the instructions of a machine and code that a person reads. The
 //! same as src/flow.js.
 
+pub mod algorithm_list;
+pub mod algorithm_runs;
+pub mod algorithms;
 pub mod carried;
 pub mod fold;
+pub mod frames;
 pub mod gather;
+pub mod held;
 pub mod known;
 pub mod letters;
 pub mod live;
 pub mod order;
 pub mod places;
+pub mod pops;
+pub mod settled;
 pub mod shorten;
 pub mod structure;
 
@@ -34,6 +41,10 @@ pub struct Statement {
     pub flag: Option<F>,
     /// It is `list.push(f)` for this list.
     pub push: Option<F>,
+    /// It fills the place of an entry that was taken off the end, or makes the list shorter, see pops.rs.
+    pub is_popped: bool,
+    /// The address of the instruction that wrote it
+    pub pc: f64,
     /// The addresses of the instructions that it was made of, each once
     pub made_of: Vec<f64>,
 }
@@ -81,6 +92,13 @@ impl End {
             End::Last(last) => vec![last],
         }
     }
+    /// What it asks
+    pub fn tests(&self) -> Vec<F> {
+        match self {
+            End::Choice { test, yes, no, .. } => [vec![*test], yes.tests(), no.tests()].concat(),
+            End::Last(_) => Vec::new(),
+        }
+    }
     /// What it asks and what it returns
     pub fn formulas(&self) -> Vec<F> {
         match self {
@@ -93,6 +111,8 @@ impl End {
 #[derive(Clone, Debug)]
 pub struct Block {
     pub id: Id,
+    /// The address where it begins
+    pub pc: f64,
     pub body: Vec<Statement>,
     pub end: End,
 }

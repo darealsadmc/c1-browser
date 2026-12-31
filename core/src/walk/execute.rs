@@ -6,14 +6,14 @@ use super::eyes::Eyes;
 use super::formula::number;
 use super::node::{Call, Kind, Node, Op, N, NONE};
 use super::place::{Holder, SCOPE};
-use super::state::{Caught, Pending, Register, Setting, CALL};
+use super::state::{Caught, Frame, Pending, Register, State, Suspended, Thrown, CALL};
 use super::words::{What, Word};
 use super::Walk;
 use crate::fault::Fault;
 use crate::value::{Sign, Val, TYPES};
 
 const CAUGHT: i64 = 2; // The place of `e` in the scope of `catch (e)`
-// What an object without any names of its own has all the same
+                       // What an object without any names of its own has all the same
 const OF_OBJECT: &str = "\
 constructor __defineGetter__ __defineSetter__ hasOwnProperty __lookupGetter__ __lookupSetter__ \
 isPrototypeOf propertyIsEnumerable toString valueOf __proto__ toLocaleString";
@@ -45,19 +45,33 @@ impl<E: Eyes> Walk<'_, E> {
         Ok(())
     }
     pub(super) fn get(&mut self, slot: Slot) -> N {
+        self.get_in(None, slot)
+    }
+    /// `gone`: the function that it is a register of, if that one is over
+    pub(super) fn get_in(&mut self, gone: Option<&Frame>, slot: Slot) -> N {
         let s = &mut self.state;
-        let Some(held) = s.top().and_then(|f| f.register(slot)).copied() else { return s.constant(Val::Other) };
+        // Only a call asks which function it is: a handler can be made anew each time, and be another one.
+        if slot == CLOSURE {
+            let itself = gone.or(s.top()).map_or(Val::Undefined, |f| f.itself);
+            let node = s.constant(Val::Other);
+            s.nodes.set_itself(node, itself);
+            return node;
+        }
+        let Some(held) = gone.or(s.top()).and_then(|f| f.register(slot)).copied() else {
+            return s.constant(Val::Other);
+        };
         if !s.is_old(held.epoch) {
             return held.node;
         }
         let was = held.node;
-        let code = s.top().map_or(NONE, |f| f.code);
-        let node = s.add(Node { p: code, q: slot, ..Node::new(Op::Reg, s.v(was)) });
+        let (code, frame) = gone.or(s.top()).map_or((NONE, 0), |f| (f.code, f.id));
+        let node = s.add(Node { p: code, q: slot, ..Node::new(Op::Reg, s.v(was)).in_frame(frame) });
         if let Some(itself) = s.nodes.itself(was) {
             s.nodes.set_itself(node, itself);
         }
         let epoch = s.epoch;
-        if let Some(place) = s.frames.last_mut().and_then(|f| f.registers.get_mut(slot as usize)) {
+        let top = s.frames.last_mut().filter(|_| gone.is_none());
+        if let Some(place) = top.and_then(|f| f.registers.get_mut(slot as usize)) {
             place.node = node;
             place.epoch = epoch;
         }
@@ -65,12 +79,106 @@ impl<E: Eyes> Walk<'_, E> {
         node
     }
 
+    // ---- What fails
+    /// An operation that fails is a step of the program like a call, and what it gives is the error. When a function that
+    /// it ran threw, that is known already.
+    pub(super) fn fails(&mut self, gone: Option<&Frame>) -> Result<(), Fault> {
+        let is_for_code = self.eyes.is_for_code();
+        let Some(f) = gone.or(self.state.top()) else { return Ok(()) };
+        let (is_outside, entered, step) = (f.forms.outside, f.entered, self.state.steps);
+        if self.state.thrown.is_some_and(|thrown| thrown.step == step && thrown.is_outside == is_outside) {
+            return Ok(());
+        }
+        // Without a program nobody asks which call it was that a function of the script left.
+        let mut node = match f.failed.clone().filter(|_| is_for_code || !entered) {
+            Some(call) => self.node_of(&call, Val::Other, entered)?,
+            None => NONE,
+        };
+        if is_for_code {
+            if node == NONE {
+                node = self.operation(gone)?;
+            }
+            let s = &self.state;
+            let is_step = |n: N| s.nodes.get(n).op == Op::Call && s.nodes.call(n).is_some_and(|call| !call.is_pure);
+            if node != NONE && !is_step(node) {
+                node = self.accessed("tried", vec![node], Val::Other);
+            }
+        } else {
+            node = NONE;
+        }
+        self.state.thrown = Some(Thrown { node, step, is_outside, is_step: node != NONE });
+        Ok(())
+    }
+    // What the last bytecode did, or NONE if there is no formula for that.
+    fn operation(&mut self, gone: Option<&Frame>) -> Result<N, Fault> {
+        let code = self.state.code;
+        let Some(f) = gone.or(self.state.top()) else { return Ok(NONE) };
+        let Some(i) = f.last else { return Ok(NONE) };
+        let (of, name) = (&code.functions[f.code as usize], code.names[i.name as usize].text.as_str());
+        let (was, acc, call) = (f.was, f.acc, f.call.clone());
+        let pool = |n: u32| of.constant(&i, n);
+        let slot = |n: u32| of.register(&i, n);
+        Ok(match i.does {
+            Does::Two(_) | Does::WithNumber(_) => acc,
+            Does::Increase | Does::Decrease | Does::Negate | Does::BitNot | Does::ToNumber | Does::ToNumeric
+                if acc != was =>
+            {
+                acc
+            }
+            Does::ToName | Does::ToText => self.state.add(Node::one(Op::Text, was, Val::Other)),
+            Does::Named => {
+                let object = self.get_in(gone, slot(0)?);
+                let key = self.state.constant(pool(1));
+                self.failed_read(object, key)
+            }
+            Does::Keyed if name == "GetKeyedProperty" => {
+                let object = self.get_in(gone, slot(0)?);
+                let key = self.key_of(was);
+                self.failed_read(object, key)
+            }
+            Does::Global if name == "LdaGlobal" => {
+                let s = &mut self.state;
+                let name =
+                    if let Val::Text(n) = pool(0) { String::from_utf16_lossy(s.texts.units(n)) } else { String::new() };
+                let word = s.words.of(&name);
+                s.add(Node { p: word, ..Node::new(Op::Global, Val::Other) })
+            }
+            Does::In | Does::InstanceOf => {
+                let op = if i.does == Does::In { Op::In } else { Op::InstanceOf };
+                let key = self.get_in(gone, slot(0)?);
+                self.state.add(Node::two(op, key, was, Val::Other))
+            }
+            Does::Construct => {
+                let Some(call) = call else { return Ok(NONE) };
+                self.eyes.takes(&mut self.state, &call.args);
+                let node = self.state.add_call(call.name, call.callee, call.args.clone(), Val::Other, CALL);
+                self.eyes.call(&mut self.state, node);
+                node
+            }
+            Does::Iterator => {
+                let from = self.get_in(gone, slot(0)?);
+                self.made(Kind::Iterator, false, vec![from], Val::Other)
+            }
+            Does::ListOf => {
+                let all = self.state.spread(was);
+                self.made(Kind::List, false, vec![all], Val::Other)
+            }
+            _ => NONE,
+        })
+    }
+    fn failed_read(&mut self, object: N, key: N) -> N {
+        if self.eyes.is_access(&self.state, object) {
+            return self.accessed("get []", vec![object, key], Val::Other);
+        }
+        self.state.add(Node::two(Op::Cell, object, key, Val::Other))
+    }
+
     // ---- Calculations
     pub(super) fn two(&mut self, sign: Sign, a: N, b: N) -> N {
         let s = &mut self.state;
         let (x, y) = (s.v(a), s.v(b));
         let v = s.calculated(sign, x, y);
-        if !x.is_plain() || !y.is_plain() || !s.is_const(a) || !s.is_const(b) {
+        if v.is_other() || !x.is_plain() || !y.is_plain() || !s.is_const(a) || !s.is_const(b) {
             return s.add(Node::two(Op::Two(sign), a, b, v));
         }
         let node = s.constant(v);
@@ -85,7 +193,11 @@ impl<E: Eyes> Walk<'_, E> {
     // of the interpreter that held a number counts something.
     fn counted(&mut self, node: N) -> N {
         let s = &mut self.state;
-        if s.is_numeric(node) || (number(s.v(node)).is_some() && !s.is_in_memory(node)) {
+        if s.is_numeric(node) {
+            return node;
+        }
+        if number(s.v(node)).is_some() && !s.is_in_memory(node) {
+            self.eyes.counts(&mut self.state, node);
             return node;
         }
         s.one(Op::Number, node)
@@ -125,10 +237,11 @@ impl<E: Eyes> Walk<'_, E> {
     }
 
     // ---- Scopes
-    fn variable(&mut self, place: Variable) -> (N, N) {
+    fn variable(&mut self, place: Variable) -> Result<(N, N), Fault> {
+        let context = self.context_of(place.context)?;
         let s = &mut self.state;
-        let (context, slot) = (s.context(place.context), s.slot(place.slot));
-        (s.constant(context), s.constant(slot))
+        let slot = s.slot(place.slot);
+        Ok((s.constant(context), s.constant(slot)))
     }
     // How many scopes of the function lie outside of the one that a bytecode uses.
     fn level_of(&self, i: &Instruction, scope: Scope) -> Option<i64> {
@@ -163,8 +276,8 @@ impl<E: Eyes> Walk<'_, E> {
         if let (true, Some(by_name)) = (scope.stores, &mut s.by_name) {
             by_name.wrote(context, slot_key, v, &mut s.texts);
         }
-        let of = s.context(context);
-        let (object, key) = (s.constant(of), s.constant(Val::Number(slot as f64)));
+        let object = self.scope_of(i, scope, context)?;
+        let key = self.state.constant(Val::Number(slot as f64));
         if !scope.stores {
             self.catches(i, scope, object, key);
             self.state.frame()?.pending = Some(Pending::Slot { object, key, context });
@@ -175,7 +288,16 @@ impl<E: Eyes> Walk<'_, E> {
                 self.state.frame()?.forget_caught(level); // It gets another value
             }
         }
-        self.store(object, key, acc);
+        let s = &self.state;
+        let is_class = !s.forms.classes.is_empty() && s.id_of(v).is_some_and(|id| s.forms.classes.contains(&id));
+        if is_class || s.privates.contains_key(&acc) {
+            self.apart(|walk| walk.store(object, key, acc));
+        } else {
+            self.store(object, key, acc);
+        }
+        if scope.is_current {
+            self.state.frame()?.forms.stored = object;
+        }
         let s = &mut self.state;
         if let Some(name) = s.privates.get(&acc).copied() {
             let place = s.place(object, key);
@@ -185,7 +307,7 @@ impl<E: Eyes> Walk<'_, E> {
     }
     // Inside of `with (object) { k = 1; }` V8 asks the objects from the inside out which of them has `k`, and so does
     // the program.
-    fn within(&mut self, key: N) -> Within {
+    fn within(&mut self, key: N, at: u32) -> Within {
         let inner = self.state.top().map_or(0, |f| f.inner);
         for level in (1..=inner).rev() {
             let Some(object) = self.state.top().and_then(|f| f.with_at(level)) else { continue };
@@ -194,7 +316,7 @@ impl<E: Eyes> Walk<'_, E> {
             // An object that the instruction made has the same names for every input.
             let asked = s.add(Node::two(Op::In, key, object, Val::Bool(has)));
             if s.name_of(object) != "fresh" {
-                self.eyes.branch(&mut self.state, asked, has);
+                self.eyes.branch(&mut self.state, asked, has, at);
             }
             if has {
                 return Within::One(object);
@@ -252,7 +374,9 @@ impl<E: Eyes> Walk<'_, E> {
                     let asked = self.question(question, acc);
                     let v = self.state.v(asked);
                     let answer = !v.is_plain() || self.state.texts.truth(v);
-                    self.eyes.branch(&mut self.state, asked, answer);
+                    if !self.is_answered(&i, acc) {
+                        self.eyes.branch(&mut self.state, asked, answer, i.offset);
+                    }
                 }
                 return Ok(());
             }
@@ -261,13 +385,6 @@ impl<E: Eyes> Walk<'_, E> {
             Does::Move => {
                 let from = slot(0)?;
                 let node = match from {
-                    // Only a call asks which function it is: a handler can be made anew each time, and be another one.
-                    CLOSURE => {
-                        let itself = self.state.top().map_or(Val::Undefined, |f| f.itself);
-                        let node = self.state.constant(Val::Other);
-                        self.state.nodes.set_itself(node, itself);
-                        node
-                    }
                     CONTEXT => self.state.constant(Val::Other),
                     _ => self.get(from),
                 };
@@ -321,6 +438,8 @@ impl<E: Eyes> Walk<'_, E> {
                 let within = if node.op == Op::Given { node.from } else { NONE };
                 let slot = slot(0)?;
                 let f = self.state.frame()?;
+                let inner = f.inner;
+                f.forms.own.retain(|own| own.at != inner);
                 // It holds the scope from before now
                 if let Some(place) = f.registers.get_mut(slot as usize) {
                     place.node = NONE;
@@ -341,7 +460,7 @@ impl<E: Eyes> Walk<'_, E> {
             }
             Does::Lookup { has_slot } => {
                 let key = self.state.constant(pool(0));
-                let within = self.within(key);
+                let within = self.within(key, i.offset);
                 if let Within::One(object) = within {
                     return self.wait(Pending::Within { object, key });
                 }
@@ -349,7 +468,7 @@ impl<E: Eyes> Walk<'_, E> {
                 let is_lost = matches!(within, Within::NobodyKnows);
                 return self.wait(Pending::Lookup { name: key, slot, is_lost });
             }
-            Does::StoreLookup => return self.store_lookup(pool(0), acc),
+            Does::StoreLookup => return self.store_lookup(pool(0), acc, i.offset),
             Does::Global => {
                 let key = self.state.constant(pool(0));
                 return self.wait(Pending::Global(key));
@@ -370,18 +489,20 @@ impl<E: Eyes> Walk<'_, E> {
             Does::Named => {
                 let object = self.get(slot(0)?);
                 let key = self.state.constant(pool(1));
-                return self.wait(Pending::Read { object, key });
+                return self.gets(&i, object, key);
             }
             Does::Keyed => {
                 let object = self.get(slot(0)?);
                 let key = self.key_of(acc);
-                return self.wait(Pending::Read { object, key });
+                return self.gets(&i, object, key);
             }
             Does::SetNamed { is_literal } => {
+                if self.state.is_length(pool(1)) {
+                    self.deletes();
+                }
                 let object = self.get(slot(0)?);
-                self.state.frame()?.set = Some(Setting { by: i.offset, object, node: acc });
                 let key = self.state.constant(pool(1));
-                self.store(object, key, acc);
+                self.assign(&i, object, key, acc)?;
                 let s = &self.state;
                 let filled = s.id_of(s.v(object)).filter(|_| is_literal).and_then(|id| s.literals.get(&id)).copied();
                 if let Some((node, inner)) = filled {
@@ -399,8 +520,20 @@ impl<E: Eyes> Walk<'_, E> {
                 let object = self.get(slot(0)?);
                 let key = self.get(slot(1)?);
                 let key = self.key_of(key);
-                self.state.frame()?.set = Some(Setting { by: i.offset, object, node: acc });
-                self.store(object, key, acc);
+                if self.state.is_length_name(key) {
+                    self.deletes();
+                }
+                let length = self.state.length_of(self.state.v(object));
+                let is_behind = name.text == "StaInArrayLiteral"
+                    && self.eyes.is_for_code()
+                    && !self.state.is_const(key)
+                    && length.is_some_and(|length| super::formula::number(self.state.v(key)) == Some(length));
+                if is_behind {
+                    // Behind `...from` an entry of a list has no number of its own: it comes behind all that is there.
+                    self.push(object, &[acc], Val::Number(length.unwrap_or(0.0) + 1.0));
+                } else {
+                    self.assign(&i, object, key, acc)?;
+                }
                 self.state.constant(Val::Other)
             }
             Does::SetInLiteral => {
@@ -439,6 +572,13 @@ impl<E: Eyes> Walk<'_, E> {
         };
         self.state.frame()?.acc = made;
         Ok(())
+    }
+    // `{} == null` has one answer, whatever the input is, and so has the way that super() goes.
+    fn is_answered(&self, i: &Instruction, acc: N) -> bool {
+        let s = &self.state;
+        let is_of_parents = s.top().is_some_and(|f| f.forms.parents != NONE);
+        self.eyes.is_for_code() && s.v(acc).is_ref() && s.name_of(acc) == "fresh"
+            || is_of_parents && s.code.names[i.name as usize].text.starts_with("JumpIfTrue")
     }
     fn wait(&mut self, pending: Pending) -> Result<(), Fault> {
         self.state.frame()?.pending = Some(pending);
@@ -489,7 +629,11 @@ impl<E: Eyes> Walk<'_, E> {
         let own = match v {
             Val::Text(n) => {
                 let whole = s.texts.units(n);
-                if is_first { whole.strip_suffix(&beside[..]) } else { whole.strip_prefix(&beside[..]) }
+                if is_first {
+                    whole.strip_suffix(&beside[..])
+                } else {
+                    whole.strip_prefix(&beside[..])
+                }
             }
             _ => None,
         };
@@ -498,7 +642,11 @@ impl<E: Eyes> Walk<'_, E> {
         };
         let own = Val::Text(s.texts.add(own));
         let text = self.as_text(if is_first { a } else { b }, own);
-        if is_first { self.two(Sign::Add, text, b) } else { self.two(Sign::Add, a, text) }
+        if is_first {
+            self.two(Sign::Add, text, b)
+        } else {
+            self.two(Sign::Add, a, text)
+        }
     }
     // `${x}` in a text: the same as String(x), but for a symbol, where it throws.
     fn as_text(&mut self, node: N, v: Val) -> N {
@@ -506,13 +654,17 @@ impl<E: Eyes> Walk<'_, E> {
         let (receiver, callee) = (s.constant(Val::Undefined), s.constant(Val::Other));
         let is_pure = !s.v(node).is_ref();
         let name = s.words.of("String");
-        let node = s.add_call(name, callee, vec![receiver, node], v, Call { is_pure, ..CALL });
+        let made = s.add_call(name, callee, vec![receiver, node], v, Call { is_pure, ..CALL });
+        if !is_pure {
+            self.eyes.takes(&mut self.state, &[node]);
+        }
+        let node = made;
         self.eyes.call(&mut self.state, node);
         node
     }
-    fn store_lookup(&mut self, name: Val, acc: N) -> Result<(), Fault> {
+    fn store_lookup(&mut self, name: Val, acc: N, at: u32) -> Result<(), Fault> {
         let name_node = self.state.constant(name);
-        match self.within(name_node) {
+        match self.within(name_node, at) {
             Within::One(object) => self.store(object, name_node, acc),
             Within::NobodyKnows => self.eyes.lost(&mut self.state),
             Within::None => {
@@ -522,7 +674,7 @@ impl<E: Eyes> Walk<'_, E> {
                 let by_name = s.by_name.as_mut().ok_or(Fault::Wrong("the name of a variable"))?;
                 match by_name.write(&s.shared.found, key, acc, v, position, &mut s.texts) {
                     Some(place) => {
-                        let (object, key) = self.variable(place);
+                        let (object, key) = self.variable(place)?;
                         self.store(object, key, acc);
                     }
                     None => self.eyes.lost(&mut self.state),
@@ -571,6 +723,11 @@ impl<E: Eyes> Walk<'_, E> {
         let name = &code.names[i.name as usize];
         let what = self.state.names[i.name as usize];
         let slot = |n: u32| of.register(&i, n);
+        let is_for_code = self.eyes.is_for_code();
+        let mut is_class = false;
+        if is_for_code && self.of_form(&i, acc)? {
+            return Ok(());
+        }
         match i.does {
             // For a direct eval of a text V8 first asks its runtime for the function that the text becomes, with eval
             // itself and the text.
@@ -582,6 +739,15 @@ impl<E: Eyes> Walk<'_, E> {
                         self.eyes.makes_code(&mut self.state, &[text]);
                     }
                 }
+                if is_for_code && of.number(&i, 2) > 2 {
+                    if let [about, constructor, parent] = self.get_all(of.row_of(&i, 1, 3)?)[..] {
+                        is_class = self.gets_parent(about, constructor, parent);
+                    }
+                }
+                if is_for_code && matches!(of.number(&i, 2), 4 | 5) {
+                    let all = self.get_all(of.row(&i, 1, 2)?);
+                    self.gets_accessor(&all);
+                }
             }
             Does::Construct => {
                 let args = self.get_all(of.row(&i, 1, 2)?);
@@ -589,14 +755,20 @@ impl<E: Eyes> Walk<'_, E> {
                 return self.construct(callee, args, name.text.ends_with("WithSpread"));
             }
             Does::RegExp if E::IS_PROGRAM => {
-                // As V8 writes the flags `gimyusldv` down. Nobody knows `l` here.
-                let flags = if of.number(&i, 2) & 1 << 6 != 0 { 0 } else { of.number(&i, 2) };
-                return self.wait(Pending::RegExp { finds_all: flags & 1 != 0, is_sticky: flags & 8 != 0 });
+                let source = match of.constant(&i, 0) {
+                    Val::Text(n) => n,
+                    _ => return Err(Fault::Wrong("the text of a regular expression")),
+                };
+                return self.wait(Pending::RegExp((source, of.number(&i, 2) as u16)));
             }
             Does::Literal(kind, has_constants) => {
                 return self.wait(Pending::Literal { kind, constants_at: has_constants.then_some(i.offset) });
             }
-            Does::Throw => self.state.thrown = Some((acc, self.state.steps)),
+            Does::Throw => {
+                let is_outside = self.state.top().is_some_and(|f| f.forms.outside);
+                let step = self.state.steps;
+                self.state.thrown = Some(Thrown { node: acc, step, is_outside, is_step: false });
+            }
             Does::Catch => {
                 let node = self.get(slot(0)?);
                 let epoch = self.state.epoch;
@@ -612,17 +784,20 @@ impl<E: Eyes> Walk<'_, E> {
             *self.state.unhandled.entry(i.name).or_default() += 1;
         }
         for register in of.outputs(&i, name)? {
-            let node = if name.text == "ToObject" && self.state.v(acc).is_ref() {
+            let node = if i.does == Does::ToObject && self.state.v(acc).is_ref() {
                 acc
             } else {
                 self.state.given(Val::Other, what)
             };
             self.put(register, node)?;
         }
+        if is_for_code && i.does == Does::FindConstructor {
+            self.finds_parents(slot(0)?, of.outputs(&i, name)?.start + 1)?;
+        }
         if i.does == Does::Suspend {
             self.suspend(slot(0)?)?;
         }
-        if i.does == Does::Resume && !self.resume(slot(0)?)? {
+        if i.does == Does::Resume && !self.resume(slot(0)?, None)? {
             return self.wait(Pending::Resume(slot(0)?));
         }
         if name.rule == Rule::Nothing {
@@ -636,7 +811,7 @@ impl<E: Eyes> Walk<'_, E> {
                 field = self.field_at(name, &i);
             }
         }
-        self.wait(Pending::Made { field })
+        self.wait(Pending::Made { field, does: i.does, is_class })
     }
 
     // ---- Generators
@@ -651,11 +826,59 @@ impl<E: Eyes> Walk<'_, E> {
             f.registers.iter().enumerate().filter(|(_, r)| r.node != NONE).map(|(n, r)| (n as Slot, *r)).collect();
         registers.sort_by_key(|(_, r)| r.since);
         let (code, id) = (f.code, id.unwrap_or(f.id));
-        s.suspended.entry(code).or_default().insert(id, registers);
+        let runs = s.suspended.entry(code).or_default();
+        let since = runs.get(&id).map_or(s.steps, |run| run.since);
+        runs.insert(id, Suspended { since, registers });
         Ok(())
     }
-    // False when several runs of it wait and nobody knows which one this is.
-    fn resume(&mut self, register: Slot) -> Result<bool, Fault> {
+    // The runs of the function on top that stopped with the arguments that this one goes on with, in their order.
+    fn runs_with_arguments(&mut self) -> Vec<u64> {
+        let State { frames, code, suspended, texts, nodes, cuts, .. } = &mut self.state;
+        let Some(f) = frames.last() else { return Vec::new() };
+        let of = &code.functions[f.code as usize];
+        let given = f.registers.iter().enumerate().skip(of.argument(0) as usize).filter(|(_, r)| r.node != NONE);
+        let given: Vec<(Slot, Val)> = given.map(|(slot, r)| (slot as Slot, nodes.v(r.node))).collect();
+        let mut runs: Vec<(u64, u64)> = Vec::new();
+        for (id, run) in suspended.get(&f.code).into_iter().flatten() {
+            let is_like = given.iter().filter(|(_, v)| !v.is_other()).all(|(slot, v)| {
+                let old = run.registers.iter().find(|(own, _)| own == slot).map(|(_, r)| nodes.v(r.node));
+                old.is_none_or(|old| old.is_other() || texts.is_same(old, *v, cuts))
+            });
+            if is_like {
+                runs.push((run.since, *id));
+            }
+        }
+        runs.sort_unstable();
+        runs.into_iter().map(|(_, id)| id).collect()
+    }
+    // Nothing tells these runs apart, so a variable of each can be that of any. Only its generator stays its own.
+    fn mix(&mut self, runs: &[u64], generator: Slot) -> Result<(), Fault> {
+        let code = self.state.top().ok_or(Fault::Outside)?.code;
+        let Some(all) = self.state.suspended.get(&code) else { return Ok(()) };
+        let mut held: Vec<(Slot, Vec<Register>)> = Vec::new();
+        for (slot, register) in runs.iter().filter_map(|id| all.get(id)).flat_map(|run| &run.registers) {
+            match held.iter_mut().find(|(own, _)| own == slot) {
+                _ if *slot == generator => {}
+                Some((_, same)) => same.push(*register),
+                None => held.push((*slot, vec![*register])),
+            }
+        }
+        for (slot, same) in held {
+            let nodes: Vec<N> = same.iter().map(|r| r.node).collect();
+            let one = Register { node: self.eyes.one_of(&mut self.state, &nodes), ..same[0] };
+            let Some(all) = self.state.suspended.get_mut(&code) else { return Ok(()) };
+            for id in runs {
+                let Some(run) = all.get_mut(id) else { continue };
+                match run.registers.iter_mut().find(|(own, _)| *own == slot) {
+                    Some(own) => own.1 = one,
+                    None => run.registers.push((slot, one)),
+                }
+            }
+        }
+        Ok(())
+    }
+    // False when several runs of it wait and `known` does not say which one this is.
+    fn resume(&mut self, register: Slot, known: Option<u64>) -> Result<bool, Fault> {
         let s = &mut self.state;
         let code = s.top().ok_or(Fault::Outside)?.code;
         let caller = s.frames.len().checked_sub(2).map(|n| &s.frames[n]);
@@ -664,8 +887,8 @@ impl<E: Eyes> Walk<'_, E> {
         let Some(all) = s.suspended.get_mut(&code) else { return Ok(true) };
         // Without a call to next() it is only certain when no other one waits.
         let only = if all.len() == 1 { all.keys().next().copied() } else { None };
-        let Some(id) = asked.filter(|id| all.contains_key(id)).or(only) else { return Ok(false) };
-        let held = all.remove(&id).unwrap_or_default();
+        let Some(id) = asked.filter(|id| all.contains_key(id)).or(only).or(known) else { return Ok(false) };
+        let held = all.remove(&id).map_or_else(Vec::new, |run| run.registers);
         for (slot, Register { node, .. }) in held {
             let s = &mut self.state;
             let f = s.top().ok_or(Fault::Outside)?;
@@ -727,7 +950,7 @@ impl<E: Eyes> Walk<'_, E> {
                 }
                 match place {
                     Some(place) => {
-                        let (object, key) = self.variable(place);
+                        let (object, key) = self.variable(place)?;
                         self.load(object, key, v)
                     }
                     None => self.state.given(v, what),
@@ -743,7 +966,7 @@ impl<E: Eyes> Walk<'_, E> {
                 }
                 match place {
                     Some(place) => {
-                        let (object, key) = self.variable(place);
+                        let (object, key) = self.variable(place)?;
                         self.load(object, key, v)
                     }
                     None => {
@@ -759,13 +982,21 @@ impl<E: Eyes> Walk<'_, E> {
                 let name = s.words.of("delete []");
                 let node = s.add_call(name, callee, vec![object, key], v, CALL);
                 s.cells.remove(&cell);
+                self.deletes();
+                if self.eyes.is_for_code() {
+                    self.forget_alias(object, key);
+                    self.without_accessor(object, key);
+                }
                 self.eyes.call(&mut self.state, node);
                 node
             }
             Pending::Asked { op, key, object } => self.asked(op, key, object, v),
-            Pending::RegExp { finds_all, is_sticky } => {
-                self.learn(v, finds_all, is_sticky);
-                self.made_of(v, what)
+            Pending::RegExp(of) => {
+                self.learn(v, of);
+                match self.eyes.is_for_code().then(|| self.pattern(of)).flatten() {
+                    Some(args) => self.made(Kind::Regexp, false, args, v),
+                    None => self.made_of(v, what),
+                }
             }
             Pending::Literal { kind, constants_at } => self.literal(kind, constants_at, v),
             Pending::With(within) => {
@@ -774,11 +1005,33 @@ impl<E: Eyes> Walk<'_, E> {
                 node
             }
             Pending::Resume(register) => {
-                self.resume(register)?;
+                // Which run of the function this is can be known by the value that it goes on with.
+                let runs = self.runs_with_arguments();
+                let those = self.eyes.runs_with(&mut self.state, &runs, v);
+                if those.len() > 1 {
+                    self.mix(&those, register)?;
+                }
+                self.resume(register, those.first().copied())?;
                 let is_known = matches!(v, Val::Undefined) || v.is_ref();
-                if is_known { self.state.constant(v) } else { self.state.given(v, what) }
+                if is_known {
+                    self.state.constant(v)
+                } else {
+                    self.state.given(v, what)
+                }
             }
-            Pending::Made { field } => {
+            Pending::Made { field, does, is_class } if self.eyes.is_for_code() => {
+                let node = self.gave_made(does, is_class, v, what)?;
+                if let (Some(field), true) = (field, v.is_other()) {
+                    self.state.privates.insert(node, field);
+                }
+                node
+            }
+            Pending::Made { field, does, .. } => {
+                // `[...x]` and `(...x) => x`
+                if matches!(does, Does::ListOf | Does::Rest) {
+                    let id = self.state.id_of(v);
+                    self.state.worked.extend(id);
+                }
                 // Which function that is follows from the code.
                 if matches!(v, Val::Undefined) || v.is_ref() {
                     return Ok(self.state.constant(v));
@@ -792,6 +1045,10 @@ impl<E: Eyes> Walk<'_, E> {
             Pending::New(call) => self.constructed(&call, v),
             Pending::Call(call) => self.called(&call, v)?,
             Pending::Joins { a, b, is_first } => self.joined(a, b, is_first, v),
+            Pending::Sets { .. } | Pending::GetsAsStep { .. } | Pending::SetsAsStep { .. } => {
+                self.gave_access(pending, v, self.has_entered())
+            }
+            _ => self.gave_form(pending, v, what)?,
         })
     }
     fn asked(&mut self, op: Op, key: N, object: N, v: Val) -> N {
@@ -804,7 +1061,10 @@ impl<E: Eyes> Walk<'_, E> {
                 }
             }
         }
-        let node = s.add(Node::two(op, key, object, v));
+        if op == Op::In && matches!(v, Val::Bool(true)) && self.was_named(object, key) {
+            return self.state.constant(v);
+        }
+        let node = self.state.add(Node::two(op, key, object, v));
         if op == Op::In {
             self.eyes.asked(&mut self.state, node);
         }
@@ -848,6 +1108,13 @@ impl<E: Eyes> Walk<'_, E> {
         let node = self.made(kind_of, own.is_some(), Vec::new(), v);
         let s = &mut self.state;
         let id = s.id_of(v);
+        // Only an empty one that is written as such has no constants.
+        let is_outside = s.top().is_some_and(|f| f.forms.outside);
+        if let (Some(id), None, Literal::Array) = (id, constants_at, kind) {
+            if is_outside || !self.eyes.is_in_step(s) {
+                s.stacks.insert(id);
+            }
+        }
         if let (Some(id), true) = (id, kind != Literal::Array) {
             s.name_in(id, None);
         }
