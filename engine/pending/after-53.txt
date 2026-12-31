@@ -9,7 +9,7 @@ BEFORE THE BUILD
    an include and one line are ours there), and agent_pipe_none.cc is for other systems. No linker has seen any of it.
 4. The V8 test program is a build of its own: scripts/build-v8-hook.js, which makes limited.exe too. Without limited.exe no script runs in it.
    It was built and run apart from the others. The folder that all tests use (C1_HOOK) still has the old one: build it there, then the marks
-   `comes with the V8 test program of build 53` can go (big-int-steps, module-steps, script-threw), and
+   `comes with the V8 test program of build 53` can go (big-int-steps, module-steps, script-threw, seldom-decoders), and
    `node bench/language/index.js --keep` writes the map with the two bytecodes of modules.
    core/ changed as well: cargo build --release.
 
