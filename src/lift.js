@@ -1806,7 +1806,7 @@ function cut(records, dispatch, about, most) {
     if (stretch?.unnamed.has(object.v?.id)) unclear.add(node);
     if (stretch?.shorter && node.v === undefined && hasGone(object.v, key.v)) takenAway.add(node);
     if (changes) saw(object, key, node.v, false);
-    if (isBefore()) inputs.load(node, object);
+    if (isBefore()) inputs.load(node, object, key);
     const isPage = object.v?.about === 'global';
     if (first && step && !isPage && isScope(object.v)) functions.reads(running, node);
     // `globalThis.Math` is the same as `Math`, unless the page put something else there.
@@ -2435,6 +2435,7 @@ function cut(records, dispatch, about, most) {
     rewrittenBy: [...rewrittenBy],
     views,
     listed,
+    picked: inputs.chosen,
     began,
     literalOf: (id) => copied.siteOf(id),
     made,
