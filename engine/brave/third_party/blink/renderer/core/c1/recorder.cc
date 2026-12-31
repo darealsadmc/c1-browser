@@ -584,13 +584,14 @@ class Stream : public C1Answers::Recorder {
   }
   // Keeps a reason as the same text that OrderBook in order.js makes of its record, because the recorded order is told in those.
   void Describe(uint64_t number, uint32_t realm, c1::CauseType type, std::string_view name, std::span<const c1::StackFrame> callers, uint32_t script, std::string_view sender, uint64_t because) {
-    static constexpr auto kTypes = std::to_array<std::string_view>({"", "task", "event", "callback", "answer", "message", "several answers", "script", "parser", "network"});
+    static constexpr auto kTypes = std::to_array<std::string_view>({"", "task", "event", "callback", "answer", "message", "several answers", "script", "parser", "network", "answered"});
     auto address = [this](uint32_t id) { auto it = addresses_.find(id); return it == addresses_.end() ? std::string() : it->second; };
     std::string text(kTypes[static_cast<size_t>(type)]);
     if (!name.empty()) text += " " + std::string(name);
     // The event that hands over a message: the message says more, because it names its sender.
     const bool hands_over = type == c1::CauseType::kEvent && TextOf(because).starts_with("message ");
     if (hands_over) text = TextOf(because);
+    if (type == c1::CauseType::kAnswered && TextOf(because).starts_with("answer ")) text += TextOf(because).substr(std::string_view("answer").size());
     if (!callers.empty()) {
       const c1::StackFrame place = made_.Recorded(callers[0]).value_or(callers[0]);
       text += " from " + address(callers[0].script) + ":" + base::NumberToString(place.line) + ":" + base::NumberToString(place.column);
@@ -723,6 +724,11 @@ class Stream : public C1Answers::Recorder {
     const uint64_t before = causes_.answer();
     causes_.Answer(before && before != cause ? Cause(c1::CauseType::kSeveral, 0, "", {}, 0) : cause);
     WatchTasks(state->GetIsolate(), state->GetContext());
+    ExecutionContext* context = ExecutionContext::From(state);
+    if (!IsMoment(context)) return;
+    base::AutoReset<bool> guard(&inside_, true);
+    // The code runs without BeginRun(). The recorded order has no such entry, see packTurns() in order.js: it is only compared.
+    AddMoment(c1::CauseType::kAnswered, 0, "", true, cause);
   }
 
   static bool ScriptRunning(v8::Isolate* isolate) {
@@ -1343,10 +1349,10 @@ class Stream : public C1Answers::Recorder {
     open_requests_.insert_or_assign(id.Latin1(), std::move(address));
   }
 
-  // Something that is no code of the page, but has its place among its turns.
-  // `is_ticked`: the recorded order knows of it already.
-  void AddMoment(c1::CauseType type, uint32_t realm, std::string_view name, bool is_ticked = false) {
-    const uint64_t cause = Cause(type, realm, name, {}, 0);
+  // Something that does not go through BeginRun(), but has its place among the turns.
+  // `is_ticked`: the recorded order knows of it already, or never does.
+  void AddMoment(c1::CauseType type, uint32_t realm, std::string_view name, bool is_ticked = false, uint64_t because = 0) {
+    const uint64_t cause = Cause(type, realm, name, {}, because);
     if (C1Replaying() && !is_ticked) order_.Began(TextOf(cause));
     if (turns_.Add(cause, Now())) WriteTurns();
     else WriteTurnsLater();

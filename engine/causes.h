@@ -27,6 +27,9 @@ enum class CauseType : uint64_t {
   // No code of the page. These two stand in the order of its turns, so that a replay can do them at the same moment.
   kParser = 8,    // "stops 1234": it has read so many tags of the document and lets other work go first. "goes on"
   kNetwork = 9,   // An answer has arrived as a whole, or failed: its address
+  // The code that waits for a kAnswer runs now. A type of its own, because a function that is called in that code has the kAnswer as its
+  // reason, and recordings from before this one have such turns without the answers themselves. Its reason is the kAnswer.
+  kAnswered = 10,
 };
 
 // One per thread.

@@ -154,6 +154,24 @@ for (const [name, code] of Object.entries(BEHIND))
     },
   );
 
+test(
+  'the recorded order has the moment at which an answer let code go on',
+  { timeout: 90000, todo: 'comes with build 53' },
+  async (t) => {
+    const visit = await site(t, page(START(5) + BEHIND['timers and a fetch']), { '/wait': wait });
+    const { store, id, turns, given } = await visit();
+    const answered = turns.findIndex((what) => what.startsWith('answered Window.fetch from '));
+    assert.ok(answered > 0, turns.join('\n'));
+    assert.equal(given.log.at(-1), 'after 1200', 'this run shows nothing');
+    assert.ok(answered > turns.findLastIndex((what) => what.startsWith('task setTimeout')), turns.join('\n'));
+    const again = await visit(store.instance(id));
+    assert.deepEqual(
+      again.config.replay.order.map((thread) => thread.got),
+      [undefined],
+    );
+  },
+);
+
 const quietly = (store, url) => captureQuiet(store, url, { args: ['--headless=new'] });
 
 test('the same for a session that was watched without the debugging interface', { timeout: 90000 }, async (t) => {

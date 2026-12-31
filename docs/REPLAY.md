@@ -237,6 +237,9 @@ next, `core/c1/turn_order.cc`, and only in a replay; all others ask it.
 | module scripts, scripts without an address, answers given to `fetch` and XMLHttpRequest, all other events, promises, idle callbacks | no | |
 
 - The order is there before the first code of a page runs, and not only with the first answer that it asks for (issue 114).
+- Since build 53 the moment at which a promise of the browser lets code go on is a turn as well, `answered` and what was asked. Nothing is
+  held for it, but a report names it when it came before or after other code than in the recording. A recording without such turns is
+  compared without them.
 - The tape of the first page of a thread carries the turns of the thread, with reasons as text, because their numbers differ between runs.
   `OrderBook` in `src/order.js` and `Describe()` in `recorder.cc` must make the same text. The event that hands over a message goes by the
   text of the message.
