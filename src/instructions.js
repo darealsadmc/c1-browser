@@ -565,8 +565,12 @@ function isAsBefore([[, ...keys], answer], now) {
   return a !== UNKNOWN && b !== UNKNOWN && isOnePlace(a, b) === answer;
 }
 
-// How far `x + 2` or `x - 1` is from x, null for any other formula.
-const stepOf = ([op, , by]) => ((op === '+' || op === '-') && isNum(by) ? (op === '+' ? by[1] : -by[1]) : null);
+// `x - 1 - 1 + 1` as [x, -1]. A handler that takes two entries off and puts one on writes it like that.
+export function stepsFrom(f) {
+  let by = 0;
+  for (; (f[0] === '+' || f[0] === '-') && isNum(f[2]); f = f[1]) by += f[0] === '+' ? f[2][1] : -f[2][1];
+  return [f, by];
+}
 
 // The tops of stacks: places that move both up and down and are used to find other places, also to write there. A place
 // that only reads is a cursor: where it begins and goes is a matter of the program and its input.
@@ -575,15 +579,14 @@ export function pointersOf(explained) {
   const keys = new Set(); // Places that say where something is written
   for (const o of explained.opcodes.values()) {
     for (const w of [...o.blocks.values()].flat()) {
-      for (const { target } of w.effects)
-        if (target) keys.add(str(stepOf(target[1]) === null ? target[1] : target[1][1]));
+      for (const { target } of w.effects) if (target) keys.add(str(stepsFrom(target[1])[0]));
       for (const e of w.effects) {
         const p = placeOf(e);
         const m = moves.get(str(p)) ?? { f: p, up: false, down: false, other: false };
         moves.set(str(p), m);
-        const step = same(e.f[1] ?? null, p) ? stepOf(e.f) : null;
-        if (step !== null) m[step > 0 ? 'up' : 'down'] = true;
-        else if (!isNum(e.f)) m.other = true;
+        const [from, by] = stepsFrom(e.f);
+        if (!same(from, p)) m.other ||= !isNum(e.f);
+        else if (by) m[by > 0 ? 'up' : 'down'] = true;
       }
     }
   }
