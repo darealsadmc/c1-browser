@@ -757,7 +757,10 @@ export class Shadow {
     const code = this.#codes.get(in_.varint());
     if (!code) throw new Error('A function without its bytecodes: the trace cannot be read');
     const values = Array.from({ length: in_.varint() }, () => this.#value(in_));
+    const { call } = this.#frames.at(-1) ?? {};
+    if (call?.parents) call.callee = call.parents.find((node) => isFunctionOf(node, code)) ?? call.callee;
     const passed = this.#toAccessor(this.#frames.at(-1), values) ?? this.#passed(this.#frames.at(-1), code, values);
+    passed.forEach((node, n) => this.#isSeen(node, values[n]));
     const caller = this.#frames.at(-1);
     const frame = {
       code,
@@ -967,10 +970,14 @@ export class Shadow {
       const by = this.#thrown?.step === this.steps && this.#thrown.outside === f.outside ? this.#thrown.node : null;
       f.acc = by && isSame(by.v, v) ? by : this.#madeOf(v, 'error');
       this.#eyes.caught?.(f, !!by);
+    } else if (f.parents && f.last.name.startsWith('JumpIfTrue')) {
+      if (offset !== f.next) this.#builds(f);
+      f.parents = null;
     } else if (pending) {
       f.acc = pending(hasValue ? v : undefined);
       f.call = null;
     } else if (hasValue) {
+      this.#isSeen(f.acc, v);
       const same = isSame(f.acc.v, v);
       // The trace has only the beginning of a long text, and now it is known whole.
       if (same && typeof f.acc.v === 'string' && v instanceof Ref) this.#texts.set(v.id, f.acc.v);
@@ -1009,6 +1016,8 @@ export class Shadow {
   }
   #get(f, name) {
     const held = f.regs.get(name);
+    // Only a call asks which function it is: a handler can be made anew each time, and be another one.
+    if (name === '<closure>') return { ...constant(OTHER), itself: f.itself };
     if (!held) return constant(OTHER);
     if (this.#isOld(held) && !this.#keep?.keeps(held.node)) {
       const was = held.node;
@@ -1186,8 +1195,9 @@ export class Shadow {
     }
     if (does.isJumpIf) {
       const asked = does.asks?.(acc);
-      // `{} == null` has one answer, whatever the input is.
-      const isKnown = this.#isForCode && acc.op === 'call' && acc.name === 'fresh' && acc.v instanceof Ref;
+      // `{} == null` has one answer, whatever the input is, and so has the way that super() goes.
+      const isNew = this.#isForCode && acc.op === 'call' && acc.name === 'fresh' && acc.v instanceof Ref;
+      const isKnown = isNew || (f.parents && name.startsWith('JumpIfTrue'));
       if (asked && !isKnown) this.#eyes.branch?.(asked, !falsy(asked.v), f, i);
       return;
     }
@@ -1205,7 +1215,8 @@ export class Shadow {
       this.#byName?.wrote(context, does.isCurrent ? o[0] : o[1], acc.v);
       const [object, key] = [this.#scope(f, i, context), constant(does.isCurrent ? o[0] : o[1])];
       if (key.v === CAUGHT) this.#caughtBy(f, i, true);
-      this.#store(object, key, acc);
+      if (this.#classes.has(acc.v?.id) || this.#privates.has(acc)) this.#apart(() => this.#store(object, key, acc));
+      else this.#store(object, key, acc);
       if (does.isCurrent) f.stored = object; // Where a function keeps its variables, see #arguments()
       if (this.#privates.has(acc)) this.#privates.set(this.#place(object, key), this.#privates.get(acc));
       return;
@@ -1223,9 +1234,7 @@ export class Shadow {
         this.#put(f, o[0], acc);
         return;
       case 'Mov':
-        // Only a call asks which function it is: a handler can be made anew each time, and be another one.
-        if (o[0] === '<closure>') this.#put(f, o[1], { ...constant(OTHER), itself: f.itself });
-        else this.#put(f, o[1], o[0] === '<context>' ? constant(OTHER) : this.#get(f, o[0]));
+        this.#put(f, o[1], o[0] === '<context>' ? constant(OTHER) : this.#get(f, o[0]));
         return;
       case 'LdaZero':
         f.acc = constant(0);
@@ -1380,6 +1389,13 @@ export class Shadow {
         this.#store(GLOBAL, pool(0), acc);
         f.acc = constant(OTHER);
         return;
+      case 'GetNamedPropertyFromSuper':
+        f.set = { by: i, object: this.#get(f, o[0]), args: [] };
+        wait((v) => {
+          if (isCode(v)) return constant(v); // A method: which one it is follows from the classes
+          return f.returned && isSame(f.returned.v, v) ? f.returned : this.#given(v, name);
+        });
+        return;
       case 'GetNamedProperty': {
         const [object, key] = [this.#get(f, o[0]), pool(1)];
         this.#gets(f, object, key);
@@ -1461,11 +1477,20 @@ export class Shadow {
       default:
     }
     if (name === 'CallRuntime') this.#directEval(f, row(o[1], o[2]));
+    const isClass = name === 'CallRuntime' && o[2] > 2 && this.#getsParent(...row(o[1], 3).map((r) => this.#get(f, r)));
     if (name === 'CallRuntime' && (o[2] === 4 || o[2] === 5))
       this.#getsAccessor(...row(o[1], o[2]).map((r) => this.#get(f, r)));
     if (name === 'Construct' || name === 'ConstructWithSpread') {
       const args = (i[ROW] ??= row(o[1], o[2])).map((r) => this.#get(f, r));
       this.#construct(f, this.#get(f, o[0]), args, name === 'ConstructWithSpread');
+      return;
+    }
+    if (name === 'ConstructForwardAllArgs') {
+      const { list, at } = f.passed;
+      const args = f.given.map((v, n) =>
+        f.passed[n] && isSame(f.passed[n].v, v) ? f.passed[n] : this.#given(v, name),
+      );
+      this.#construct(f, this.#get(f, o[0]), list ? [...args.slice(1, at), list] : args.slice(1), !!list);
       return;
     }
     if (this.#isForCode && this.#goesOverNames(f, i, acc)) return;
@@ -1530,6 +1555,7 @@ export class Shadow {
     if (!rule) this.unhandled.set(name, (this.unhandled.get(name) ?? 0) + 1);
     for (const register of outputsOf(i))
       this.#put(f, register, name === 'ToObject' && acc.v instanceof Ref ? acc : this.#given(OTHER, name));
+    if (name === 'FindNonDefaultConstructorOrConstruct') this.#findsParents(f, o[0], outputsOf(i)[1]);
     if (name === 'SuspendGenerator') this.#suspend(f, o[0]);
     if (name === 'ResumeGenerator' && !this.#resume(f, o[0])) {
       // Which run of the function this is can be known by the value that it goes on with.
@@ -1546,9 +1572,16 @@ export class Shadow {
     const isPrivate = name === 'CallRuntime' && o[2] === 1 && /^#/.test(this.#get(f, o[1]).v);
     const field = isPrivate && this.#fieldAt(this.#get(f, o[1]).v, `${f.code.number}:${i.offset}`);
     wait((v) => {
+      // `[...x]` and `(...x) => x`
+      if (!this.#isForCode && /^Create(ArrayFromIterable|RestParameter)$/.test(name)) this.#worked.add(v?.id);
       // Which function that is follows from the code. Any other object is a new one each time, made of who knows what.
       if (v === undefined || (v instanceof Ref && (!this.#isForCode || name === 'CreateClosure'))) return constant(v);
       if (name === 'GetTemplateObject') this.#firm.add(v.id);
+      // Its prototype. Only `super` asks for that one, and what is found there follows from the classes.
+      if (isClass && this.#eyes.isNew?.(v)) {
+        this.#classes.add(v.id);
+        return this.#made(f, { name: 'fresh', kind: 'object', args: [] }, v);
+      }
       if (name === 'CreateRestParameter') return this.#rest(f, v) ?? this.#madeOf(v, name);
       if (/^Create(Unm|M)appedArguments$/.test(name)) return this.#arguments(f, i, v);
       const node = this.#madeOf(v, name);
@@ -1622,14 +1655,50 @@ export class Shadow {
     this.#eyes.asked?.(node);
     return node;
   }
-  #construct(f, callee, args, isSpread) {
-    const made = { callee, receiver: undefined, args, name: 'new', isSpread };
+  // `class A extends B`: V8 hands a description, the constructor and B to its runtime. A parent that the program picks
+  // is another one the next time.
+  #getsParent({ v: about }, { v: constructor }, parent) {
+    if (about !== OTHER || constructor?.what !== 'function') return false;
+    const [holder, key] = parent.op === 'cell' ? parent.args : [];
+    if (this.#eyes.isInStep?.()) this.#classes.add(constructor.id);
+    const isFixed = key ? key.op === 'const' : /^(const|global|reg)$/.test(parent.op) || parent.name === 'fresh';
+    if (isCode(parent.v) && (isFixed || !this.#eyes.isInStep?.()))
+      this.#parents.set(constructor.id, holder?.v.about === 'global' ? parent : constant(parent.v));
+    return true;
+  }
+  // `super()`: V8 looks for the next constructor above that somebody wrote. If there is none it makes the object at
+  // once and leaves the call out. Which of them it was shows only behind that.
+  #findsParents(f, from, register) {
+    const { v, itself = v } = this.#get(f, from);
+    const parents = [];
+    for (let up = this.#parents.get(itself?.id); up; up = this.#parents.get(up.v.id)) parents.push(up);
+    if (!parents.length) return;
+    f.parents = { ...this.#given(OTHER, 'a constructor'), parents };
+    this.#put(f, register, f.parents);
+  }
+  #builds(f) {
+    const v = Object.assign(new Ref(BOXES + ++this.#serial, 'object', ''), { isUnseen: true });
+    if (!this.#eyes.isNew?.(v)) return;
+    const node = this.#made(f, { name: 'fresh', kind: 'instance', args: [] }, v);
+    this.#named(v.id);
+    for (const [name, held] of f.regs) if (held.node === f.parents) this.#put(f, name, node);
+  }
+  // An object of #builds() gets its number.
+  #isSeen(node, v) {
+    if (node?.v?.isUnseen && v instanceof Ref && !v.isUnseen) this.#isRead(node, v);
+  }
+  #construct(f, called, args, isSpread) {
+    const { parents } = called;
+    const callee = parents?.at(-1).v.what === 'native' ? parents.at(-1) : called;
+    const made = { callee, receiver: undefined, args, name: 'new', isSpread, parents };
     f.call = made;
     const newest = this.#newest;
     const native = (!isSpread || this.#isForCode) && callee.v instanceof Ref && callee.v.what === 'native';
     if (makesCode(callee.v)) this.#eyes.makesCode?.(args);
     f.pending = (v) => {
       if (made.built && isSame(made.built.v, v)) return made.built;
+      if (!native) this.#isSeen(f.returned, v);
+      if (!native && f.returned && isSame(f.returned.v, v)) return f.returned; // From the constructor of a class above
       if (!native) return this.#madeOf(v, `new ${callee.v instanceof Ref ? callee.v.about : ''}`);
       if (v instanceof Ref && COLLECTIONS.has(callee.v.about)) v.collection = callee.v.about;
       if (callee.v.about === 'Map' && !args.length) this.#maps.add(v.id);
@@ -1797,6 +1866,9 @@ export class Shadow {
   }
   // What such an object holds is no constant, although the script never wrote it. Of an object that it was made of only
   // the number is known here, and not whether another one can be there the next time.
+  isWorkedOut(v) {
+    return this.#worked.has(v?.id);
+  }
   #workedOut(v, from, newest) {
     if (v instanceof Ref && v.id > newest && !from.every(isFirm)) this.#worked.add(v.id);
   }
@@ -1814,6 +1886,10 @@ export class Shadow {
   #variable({ context, slot }) {
     return [constant(this.#context(context)), constant(slot)];
   }
+  // The constructors of the classes that an instruction made, and their prototypes, by number. A variable of V8's own
+  // that holds one says nothing about the program: what is found with it is known here.
+  #classes = new Set();
+  #parents = new Map(); // Constructor of a class -> what its class extends
   #firm = new Set(); // Numbers of the lists that a tag of a template gets: one for each place in the code, and frozen
   #aliases = new Map(); // `arguments` of a sloppy function -> { its key -> the variable of that parameter }
   #matches = new Map(); // List that exec() gave -> { pieces, epoch }: the letters of the text that lie in it
@@ -2162,6 +2238,11 @@ export class Shadow {
   }
   #gets(f, object, key) {
     f.set = { by: f.last, object, args: [] };
+    // What a class has under a name of V8's own are the values of its fields, as one function.
+    if (object.itself && key.v === null) {
+      f.pending = constant;
+      return;
+    }
     this.#callsAccessor(f, 'get', object, key, []);
     const isStep = this.#eyes.isAccess?.(object);
     f.pending = (v) => (isStep ? this.#accessed(f, GETS, [object, key], v) : this.#read(f, object, key, v));
@@ -2174,12 +2255,19 @@ export class Shadow {
       f.pending = () => {
         this.#accessed(f, SETS, [object, key, node], undefined);
         // What a setter wrote shows by itself.
-        this.isAside = true;
-        if (!isKnown) this.#store(object, key, node);
-        this.isAside = false;
+        this.#apart(() => !isKnown && this.#store(object, key, node));
         return constant(OTHER);
       };
+    else if (key.v === null)
+      this.#apart(() => this.#store(object, key, node)); // The fields of a class, see #gets()
     else if (!isKnown) this.#store(object, key, node);
+  }
+  // What is noted here is no part of the instruction.
+  #apart(note) {
+    const was = this.isAside;
+    this.isAside = true;
+    note();
+    this.isAside = was;
   }
   // A step of the program, like a call.
   #accessed(f, name, args, v) {

@@ -11,7 +11,7 @@ const RULES = {
     CreateFunctionContext CreateFunctionContextWithCells CreateMappedArguments CreateRegExpLiteral CreateRestParameter
     CreateUnmappedArguments CreateWithContext Debugger ForInEnumerate ForInNext ForInPrepare ForOfNext GetIterator
     GetTemplateObject InvokeIntrinsic SetPendingMessage SetPrivateField SetPrototypeProperties`,
-  outside: `GetNamedPropertyFromSuper GetPrivateField LdaModuleVariable ResumeGenerator`,
+  outside: `GetPrivateField LdaModuleVariable ResumeGenerator`,
   nothing: `Abort FindNonDefaultConstructorOrConstruct GetSuperConstructor Illegal IncBlockCounter JumpIfForInDone
     JumpIfForInDoneConstant ReThrow StaModuleVariable SuspendGenerator SwitchOnGeneratorState Throw
     ThrowIfNotSuperConstructor ThrowSuperAlreadyCalledIfNotTdzHole ThrowSuperNotCalledIfTdzHole ToObject`,
