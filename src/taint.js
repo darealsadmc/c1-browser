@@ -900,7 +900,7 @@ export class Taint {
     const from = this.#raw.viewOf(list);
     if (from?.kind === view.kind) return this.#raw.copy(from, 0, from.length * from.size, view, at * view.size);
     const fields = this.#fieldsOf(list); // Before anything is written: these can be the same bytes
-    if (!this.#overwrite(view, at, this.#lengthOf(list))) return false;
+    if (!this.#overwrite(view, at, this.#lengthOf(list), this.#rest(list, true))) return false;
     for (const [n, node] of fields)
       if (typeof n === 'number') this.#raw.write(view, (at + n) * view.size, { node, kind: view.kind });
     return true;
@@ -999,11 +999,12 @@ export class Taint {
         return false;
     }
   }
-  // Constants of a list have no node. Where they are written, what stood there before is gone.
-  #overwrite(view, at, count) {
+  // Constants of a list have no node, and what a built-in put there has none either: that is `rest`. Where they are
+  // written, what stood there before is gone.
+  #overwrite(view, at, count, rest = CONSTANT) {
     if (count > MOST_FILLED) return false;
-    const zero = { node: CONSTANT, size: view.size, kind: 'any' };
-    for (let n = 0; n < count; n++) this.#raw.write(view, (at + n) * view.size, zero);
+    const entry = { node: rest, size: view.size, kind: 'any' };
+    for (let n = 0; n < count; n++) this.#raw.write(view, (at + n) * view.size, entry);
     return true;
   }
   // Something happens to these bytes that is not followed: from now on they are only known all together.
