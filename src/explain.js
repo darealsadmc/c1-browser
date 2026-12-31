@@ -54,6 +54,9 @@ function stateOf(shapes, runs) {
   return { lasting, has };
 }
 
+/** What a stretch read, as it was when the stretch began: shift() and others move what is read behind them. */
+export const readFirst = ({ reads, began }) =>
+  began ? [...reads].map(([place, v]) => [place, began.has(place) ? began.get(place) : v]) : [...reads];
 // The state of the VM: variables of the interpreter by name, and what is in its arrays and objects.
 export class Memory {
   variables = new Map();
@@ -465,7 +468,7 @@ export class Machine {
       if (!this.opcodeAt.has(step.pc)) this.opcodeAt.set(step.pc, step);
       for (const s of step.stretches) {
         this.memory.found(
-          [...s.reads].filter(([place]) => !written.has(place)),
+          readFirst(s).filter(([place]) => !written.has(place)),
           { first: true },
         );
         for (const e of s.effects) written.add(e.place);
