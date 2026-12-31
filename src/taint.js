@@ -2048,6 +2048,12 @@ export class Taint {
     const map = (a, b) => [a + start, b + start];
     return { text, from, kids: whole.node && [{ node: whole.node, start: 0, end: text.length, map }] };
   }
+  // What an object in `ref` is made of that nobody saw being put there. It can be one that `ref` got from another
+  // object, and that has changed since.
+  #withHeld(ref, rest) {
+    const held = [...((ref && this.#holds.get(ref.id)) ?? NONE).values()];
+    return held.length ? made([rest, maybe(made(held))]) : rest;
+  }
   // As JSON.stringify writes it. `is` is what came out. What the script did not write itself while it was watched,
   // such as the constants of a literal, has the sources of the call that made the object, or none.
   #json(node, is, depth, put) {
@@ -2074,7 +2080,8 @@ export class Taint {
       const field = fields?.get(list ? Number(key) : key) ?? fields?.get(Number(key));
       // One that is something else now was changed by what else the object holds, or by nobody that was seen.
       const same = field && (field.v instanceof Ref || field.v === OTHER || isSame(field.v, value));
-      const from = same ? field : field ? made([maybe(field), rest ?? SOME_OBJECT]) : rest;
+      const known = same ? field : field ? made([maybe(field), rest ?? SOME_OBJECT]) : rest;
+      const from = known === rest && value && typeof value === 'object' ? this.#withHeld(ref, rest) : known;
       const colon = list ? [] : [say(JSON.stringify(key), nameFrom(key)), say(':')];
       const wrote = ref && this.#wrote.get(ref.id);
       const step = wrote?.get(key) ?? wrote?.get(Number(key)) ?? this.#madeAt.get(ref?.id) ?? put;

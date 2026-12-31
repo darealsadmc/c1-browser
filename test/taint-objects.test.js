@@ -120,6 +120,26 @@ for (const [name, [code, ...want]] of Object.entries(NAMES))
     };
     assert.deepEqual([at(text.indexOf('0.')), at(text.indexOf(':5') + 1)], want, text);
   });
+// An object inside a copy is the same one as in the object it was copied from.
+const SHARED = {
+  'the rest of the fields': '(({ q, ...rest }) => rest)({ q: 1, l })',
+  'entries and back': 'Object.fromEntries([["l", l]])',
+  'a sorted copy': '[3, l].toSorted()',
+  'deep inside': '(({ q, ...rest }) => rest)({ q: 1, o: { l } })',
+  'a copy of a copy': '(({ q, ...rest }) => rest)(Object.fromEntries([["q", 1], ["l", l]]))',
+};
+for (const [name, code] of Object.entries(SHARED))
+  for (const later of ['l[0] = Math.random()', 'l[0] = 5; Math.random()'])
+    test(`${name}, then ${later}`, { skip }, async () => {
+      const { recording } = await run(
+        `const l = ['k'], c = ${code}; ${later}; Symbol.for(JSON.stringify(c));`,
+        true,
+        undefined,
+        ['--steps'],
+      );
+      const from = follow(recording.records).handed.flatMap(({ pieces }) => pieces.flatMap((p) => [...p.from.keys()]));
+      assert.deepEqual([...new Set(from)], later.startsWith('l[0] = M') ? ['Math.random'] : []);
+    });
 test('a name that the script wrote is no reading', { skip }, async () => {
   const code = `const r = Math.random(), o = { p: r, q: 1 }, s = JSON.stringify; Symbol.for(s({ ...o }) + s(Object.assign({}, o)));`;
   const { recording } = await run(code, true, undefined, ['--steps']);
