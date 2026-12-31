@@ -1,0 +1,141 @@
+// The Rust walk hears the same as `Shadow` of src/shadow.js in every call of an eye, or refuses with a reason.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { caseNamed } from '../bench/benchmark/cases.js';
+import { statementsOf } from '../bench/mixed/index.js';
+import { Shadow, stepsOf } from '../src/shadow.js';
+import { traceOf } from '../src/step-traces.js';
+import { skip as noCore } from './core.js';
+import { compared, PRECISE, PROGRAM, WAYS } from './core-walk.js';
+import { skip as noHook } from './hook.js';
+import { MIXED } from './mixed-program.js';
+import { KINDS } from './one-instruction.js';
+
+const skip = noCore || noHook;
+const recordsOf = async (source) => (await traceOf(source))[0];
+const same = (records, ways = Object.keys(WAYS), steps = stepsOf(records)) =>
+  ways.map((name) => {
+    const found = compared(records, WAYS[name], { steps });
+    assert.ok(found.isEqual, `${name}: ${found.eye} in step ${found.step}\n${JSON.stringify(found.lines, null, 1)}`);
+    return found;
+  });
+
+for (const name of ['plain/fnv1a', 'merged/sort', 'text/murmur3', 'functions/closures', 'hard/3', 'forms/bound'])
+  test(`the core walks as JavaScript does: ${name}`, { skip }, async () => {
+    const { script, seen } = caseNamed(name);
+    for (const { core } of same(await recordsOf(script(seen)))) assert.ok(core.events > 10 && !core.fault);
+  });
+
+// Each line is a way in which a value can come somewhere that no other line has.
+const LANGUAGE = `
+  class A { #at = 1; static made = 0; #next() { return ++this.#at; } constructor(v) { this.v = v; A.made++; }
+    get twice() { return this.v * 2; } set twice(v) { this.v = v / 2; } step(o) { return this.#next() + (#at in o); } }
+  class B extends A { constructor(v) { super(v + 1); } step(o) { return super.step(o) + 1; } }
+  const b = new B(3); b.twice = b.twice + 4; let out = [b.step(b), b.step({}), A.made, b instanceof A];
+  (function () { var k = 1; eval('k = k + 1; var late = k * 2'); out.push(k, late); })();
+  Function('o', 'with (o) { a = a + b; } return o.a')({ a: 1, b: 2 });
+  const f = function (a, ...more) { return a + more.length + arguments.length + (this ? this.n : 0); };
+  out.push(f(...out), f.call({ n: 5 }, 1, 2), f.apply({ n: 6 }, [1, 2, 3]), f.bind({ n: 7 }, 1)(2), Reflect.apply(f, null, [4]));
+  const bytes = new Uint8Array([1, 2, 300]), view = new DataView(bytes.buffer); bytes[1] = -1; view.setUint8(0, 9);
+  out.push(bytes[1], view.getUint16(0), bytes.subarray(1)[0], new Float32Array([0.1])[0]);
+  const map = new Map([[1, 'a']]); map.set(2, 'b'); out.push(map.get(2), map.has(3), [...map.keys()].length);
+  const list = [5, 1, 4]; list.push(2, 3); list.pop(); list.splice(1, 1, 7, 8); list.length = 3; list[5] = 1; out.push(list.at(-1), list.length);
+  const text = 'program', letters = { ['x' + 1]: text.charCodeAt(2), y: text[3], z: text.at(-1), w: text.slice(1, 3) };
+  out.push(\`\${letters.x1}\${[1, 2]}\` + list, letters?.y, delete letters.y, 'y' in letters, typeof letters, void 0 ?? null);
+  label: for (const [k, v] of Object.entries(letters)) { for (const i in v) { if (i > 1) continue label; out.push(k + i); } }
+  try { try { throw { e: 1 }; } finally { out.push(1); } } catch ({ e }) { out.push(e); }
+  out.push(/r(o)/.exec(text)[1], text.replace(/[aeiou]/g, (c) => c.toUpperCase()), 2n ** 3n, NaN, -0, 1e21, 7 % -3, -7 >>> 28);
+  (async () => { out.push(await 1); for await (const v of [1, 2]) out.push(v); })();
+  switch (out.length) { case 1: out = 0; break; default: globalThis.answer = out.join(); } answer = answer + globalThis['answer'];`;
+test('the core walks as JavaScript does through the language', { skip }, async () => {
+  for (const source of [LANGUAGE, MIXED]) same(await recordsOf(source));
+});
+test('the core walks as JavaScript does through random instructions', { skip }, async () => {
+  const kinds = Object.values(KINDS);
+  for (let seed = 0; seed < 12; seed++) {
+    const { lines, end } = statementsOf(seed);
+    const source = `${kinds[seed % 2]([...lines, end].join(' '), '')}([5, 12, 7, 30], 6, 11)`;
+    same(await recordsOf(source), ['as for a dispatcher', 'cut anywhere']);
+  }
+});
+
+// The steps without those of the functions with these names, as if their script had not been watched
+function stepsWithout(names, records) {
+  const [steps, parts] = [stepsOf(records), []];
+  let [from, unseen] = [0, null];
+  const enter = (f) => {
+    if (unseen || !names.includes(f.code.name)) return;
+    parts.push(steps.subarray(from, shadow.position));
+    unseen = f;
+  };
+  const at = (f) => {
+    if (!unseen || f === unseen) return;
+    [from, unseen] = [shadow.position, null];
+  };
+  const shadow = new Shadow([...records], { enter, at });
+  shadow.run(steps);
+  return Buffer.concat([...parts, steps.subarray(from)]);
+}
+test('both count the functions that ran without being watched', { skip }, async () => {
+  const records = await recordsOf(`const f1 = (x) => x, f2 = (x) => x, Made = function () { this.a = 1; };
+    const own = (x) => f1(x) + 1; own(1); f1(2); f2.call(null, 1); f2.apply(null, [1]); f2(...[1, 2]);
+    for (let i = 0; i < 4; i++) new Made(); [1, 2].map(f2); own.call(null, 1); f1(3);`);
+  const found = same(records, Object.keys(WAYS), stepsWithout(['f1', 'f2', 'Made'], records));
+  for (const { core, script } of found) assert.ok(core.unwatched && core.unwatched === script.unwatched);
+  for (const { core } of same(records)) assert.equal(core.unwatched, 0);
+});
+
+test('a difference is found, with its eye and its step', { skip }, async () => {
+  const records = await recordsOf('let n = 0; for (let i = 0; i < 9; i++) n += i * 3; n;');
+  const other = records.map((r) => {
+    if (r.kind !== 'FunctionCode') return r;
+    return { ...r, fields: { ...r.fields, value: r.fields.value.replace('"MulSmi",3', '"MulSmi",4') } };
+  });
+  const found = compared(records, WAYS['as one piece'], { others: other });
+  assert.deepEqual([found.isEqual, found.isRefused, found.eye], [false, false, 'folded']);
+  assert.ok(found.step > 5 && found.step < found.script.steps, `step ${found.step}`);
+  assert.ok(
+    found.lines.core.at(-2).includes('=4') || found.lines.core.at(-1).includes('=4'),
+    found.lines.core.join('\n'),
+  );
+});
+
+test(
+  'the core refuses a regular expression that reads the program and goes on where it stopped',
+  { skip },
+  async () => {
+    const records = await recordsOf(`const re = /\\d/g, text = '123'; let n = 0; while (re.exec(text)) n++; n;`);
+    const found = compared(records, { how: PROGRAM | PRECISE });
+    assert.ok(found.isRefused && !found.isEqual, 'it does not answer');
+    assert.equal(found.eye, undefined, 'and heard the same until then');
+    same(records, ['as for decoders']);
+  },
+);
+
+const DAMAGE = {
+  'the end is gone': (bytes, at) => bytes.subarray(0, at),
+  'a piece is gone': (bytes, at, far) => Buffer.concat([bytes.subarray(0, at), bytes.subarray(at + 1 + (far % 400))]),
+  'a piece is there twice': (bytes, at, far) => Buffer.concat([bytes.subarray(0, at), bytes.subarray(at - (far % at))]),
+  'bytes are others': (bytes, at, far) => {
+    const other = Buffer.from(bytes);
+    for (const n of [at, far]) other[n] ^= 1 + (at % 255);
+    return other;
+  },
+};
+test('a damaged trace is walked the same way or refused', { skip }, async () => {
+  const records = await recordsOf(MIXED);
+  const whole = stepsOf(records);
+  let refused = 0;
+  for (const [what, damaged] of Object.entries(DAMAGE))
+    for (let n = 1; n < 12; n++) {
+      const [at, far] = [n * 7919, n * 104_729].map((x) => 1 + (x % (whole.length - 1)));
+      const found = compared(records, WAYS['cut anywhere'], { steps: damaged(whole, at, far) });
+      // Where a number is wrong JavaScript goes on or breaks, and the core says what is wrong.
+      assert.ok(
+        found.isEqual || found.isRefused || found.isBroken,
+        `${what}, round ${n}: ${found.eye} in step ${found.step}`,
+      );
+      refused += found.core.fault ? 1 : 0;
+    }
+  assert.ok(refused > 0);
+});

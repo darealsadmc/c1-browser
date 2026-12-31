@@ -108,7 +108,7 @@ export class Operands {
   nameKeys(spell) {
     const places = [...this.keys].map((key) => (key.startsWith('[') ? JSON.parse(key) : ['var', key])).map(spell);
     for (const f of places) this.keys.add(f[0] === 'var' ? f[1] : JSON.stringify(f));
-    return this.keys.size ? [...places, ...[...this.constants].map((name) => ['var', name])] : places;
+    return [...places, ...[...this.constants].map((name) => ['var', name])];
   }
   // Whether a formula depends on nothing but the instruction and the key. Formulas share their parts, and one that
   // carries a key through many reads is deep, so each part is asked once for as long as the keys stay.

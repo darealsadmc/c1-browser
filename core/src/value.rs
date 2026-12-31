@@ -30,10 +30,10 @@ impl Val {
     pub fn is_ref(self) -> bool {
         matches!(self, Object(_) | Cut(_))
     }
-    fn is_plain(self) -> bool {
+    pub fn is_plain(self) -> bool {
         !self.is_other() && !self.is_ref()
     }
-    fn is_nothing(self) -> bool {
+    pub fn is_nothing(self) -> bool {
         matches!(self, Null | Undefined)
     }
 }
@@ -395,7 +395,7 @@ impl Texts {
             _ => f64::NAN,
         }
     }
-    fn text_of(&mut self, v: Val) -> u32 {
+    pub fn text_of(&mut self, v: Val) -> u32 {
         let text = match v {
             Text(n) => return n,
             Number(x) => return self.add_str(&text_of_number(x)),

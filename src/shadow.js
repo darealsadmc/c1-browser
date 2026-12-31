@@ -1036,6 +1036,7 @@ export class Shadow {
         code: f.code.number,
         serial: ++this.#serial,
         ...(held.node.itself && { itself: held.node.itself }),
+        ...(isLookedUp(held.node) && { isLookedUp: true }),
       };
       held.epoch = this.#epoch;
       this.#eyes.aged?.(held.node, was);
@@ -1607,7 +1608,12 @@ export class Shadow {
         if (!(v instanceof Ref)) return constant(v);
         this.#eyes.makes?.(v, f);
         if (this.#eyes.isNew(v)) return this.#withScopes(f, this.#made(f, { name: 'fresh', kind: 'function', args: [] }, v)); // prettier-ignore
-        return this.#withVariables(f, v) ?? constant(v);
+        return (
+          this.#withVariables(f, v) ??
+          (this.#eyes.isOneOfMany?.(v)
+            ? this.#made(f, { name: 'fresh', kind: 'closure', args: [constant(v)] }, v)
+            : constant(v))
+        );
       });
       return;
     }
@@ -2390,15 +2396,17 @@ export class Shadow {
     this.#call(f, this.#get(f, target), receiver, args, isSpread);
   }
   // `ofList`: the last argument is a list, and its entries are what is passed.
-  #call(f, called, receiver, given, ofList) {
+  #call(f, called, on, given, ofList) {
     const isAtOnce = called.v?.what === 'native' && callsAtOnce(called.v.about);
-    const [callee, ...passed] = [called, ...given].map((node, n) => {
-      const late = this.#late(f, node);
-      return !n || isAtOnce ? withoutMaking(late) : late;
-    });
+    const late = [called, ...given].map((node, n) =>
+      !n || isAtOnce ? withoutMaking(this.#late(f, node)) : this.#late(f, node),
+    );
     const isSpread = ofList && this.#isForCode;
     // A function that was looked up by a name from somewhere is not known by what it was this time.
     const isLookedUp = (node) => (node.op === 'cell' && node.args[1].op !== 'const') || !!this.#eyes.isChosen?.(node);
+    const [callee, receiver, ...passed] = isSpread
+      ? [late[0], on, ...late.slice(1)]
+      : withoutCall(late, on, isLookedUp);
     const lookedUp = isLookedUp(callee);
     const native = callee.v instanceof Ref && callee.v.what === 'native';
     const name = native ? callee.v.about : '';
@@ -2738,6 +2746,13 @@ function after(list, number) {
 // The objects that a function of the language can write into. The trace does not show what it wrote, and the same value
 // from another source looks as if nothing had happened.
 const WRITES = /^(copyWithin|fill|reverse|set|shift|sort|splice|unshift)$/;
+// `apply.call(f, self, list)` is `f.apply(self, list)`, wherever the script keeps `apply`: [callee, receiver, ...args].
+function withoutCall([callee, ...args], receiver, isLookedUp) {
+  const isNative = ({ v } = {}, name) => v instanceof Ref && v.what === 'native' && name.test(v.about);
+  const isBoth = isNative(callee, /^call$/) && isNative(receiver, /^(apply|call)$/);
+  if (!isBoth || !args.length || [callee, receiver].some(isLookedUp)) return [callee, receiver, ...args];
+  return withoutCall([constant(receiver.v), ...args.slice(1)], args[0], isLookedUp);
+}
 // The functions of a list that call another one with every entry, from the first to the last.
 const GOES_OVER = /^(every|filter|find|findIndex|flatMap|forEach|map|some)$/;
 const WRITES_FIRST = /^(assign|defineProperty|defineProperties|deleteProperty|getRandomValues|set|setPrototypeOf)$/;
@@ -2752,6 +2767,8 @@ function writtenBy(name, receiver, args) {
   if (name === 'apply' && isWriter(args[0])) own.push(args[1]); // Reflect.apply()
   return own.flatMap((node) => (node?.v instanceof Ref ? [node.v.id] : []));
 }
+/** Whether it was found in memory under a name or a number that was calculated, also if that was some rounds ago. */
+export const isLookedUp = (node) => (node.op === 'cell' ? node.args[1].op !== 'const' : !!node.isLookedUp);
 // Written in the code, or read from a list of constants by a number that is written in the code. A part of a formula
 // can stand in it many times, `h ^ h >>> 7` in a loop: each is asked once, or it takes twice as long every round.
 const fixed = noteBook();

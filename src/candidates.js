@@ -180,10 +180,17 @@ export async function chooseVm(records, runScript, first = findDispatch(records)
   const all = first ? await judgeAll(records, runScript, first, limits) : [];
   const best = bestOf(all);
   const isSure = best?.tried?.verdict === 'same' || wasStopped();
-  const chosen = isSure
+  let chosen = isSure
     ? (best ?? null)
     : ((await byItsCalls(records, runScript, all.length + 1, limits)) ?? best ?? null);
   await withTrial(records, chosen, runScript);
+  // A reader of texts gives its text, whatever the VM around it is. Unless other inputs say that the script does no
+  // more than that, the place where most of the work happens is the one to look at, though its result is open.
+  const wider = isSmall(chosen) && bestOf(all.filter((one) => one.work >= HALF));
+  if (wider) {
+    chosen = { ...(await judge(records, wider.dispatch, runScript, { limits })), number: wider.number };
+    all[all.indexOf(wider)] = chosen;
+  }
   for (const one of all) delete one.made;
   return { chosen, others: all.filter((one) => one !== chosen) };
 }
@@ -192,6 +199,8 @@ export async function withTrial(records, one, runScript) {
   if (one?.made) one.trial = await tryNewInputs(records, one.lifted, one.made, runScript);
   return one;
 }
+// The right result of a small part says little about the script. Enough other inputs that agree say more.
+const isSmall = (one) => one?.tried?.verdict === 'same' && !!elsewhereText(one.work) && !one.trial?.isEnough;
 const bestOf = (all) => all.filter((one) => !one.against.length).sort(isBetter)[0];
 async function judgeAll(records, runScript, first, limits) {
   const { others, plain } = first;
@@ -267,9 +276,7 @@ export function readingOf({ chosen, others }) {
   const more = { trial: countsOf(chosen.trial) };
   if (trial.differs)
     return { ...says('differs', [trial.why, tried.why, ...doubts]), ...more, ...assumed, differs: trial.differs };
-  // The right result of a small part says little about the script. Enough other inputs that agree say more.
-  if (elsewhereText(chosen.work) && !chosen.trial?.isEnough)
-    return { ...says('open', [...doubts, tried.why, trial.why]), ...more, ...assumed };
+  if (isSmall(chosen)) return { ...says('open', [...doubts, tried.why, trial.why]), ...more, ...assumed };
   if (rests.length) return { ...says('assumed', [RESTS, tried.why, trial.why, ...doubts]), ...more, ...assumed };
   // As a parameter of the program it is right for each choice. Where the program has none, the choice is in its code.
   const picked = chosen.trial?.isPicked ? [PICKED] : [];

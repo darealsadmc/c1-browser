@@ -29,7 +29,7 @@ for (const name of buildNames) {
     assert.ok(found.isRight, found.why);
     assert.deepEqual(found.lost, []);
     const made = (t) => runInNewContext(`(${found.code})`)(Object.fromEntries(found.given.map((i) => [i.name, t])));
-    for (const t of [1234567890123, 98765, 7]) assert.equal(String(made(t)), String(formAnswer(`hello ${t}`)), t);
+    for (const t of [1234567890123, 98765, 7]) assert.equal(String(made(t)), String(formAnswer(`hello ${t}`)), `${t}`);
     assert.ok(found.code.split('\n').length < 12, found.code);
   });
 }

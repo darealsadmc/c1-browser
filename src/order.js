@@ -1,6 +1,6 @@
 // In which order the browser started a page's code: timers, events, messages, answers. engine/turns.h writes it down,
 // this reads it and finds where two runs part.
-import { Unpacker } from './answers.js';
+import { Packer, Unpacker } from './answers.js';
 import { Buffer } from './platform.js';
 
 // Names of CauseType in engine/causes.h.
@@ -114,28 +114,23 @@ export class OrderBook {
 // of a text that came before. What has no known reason cannot be waited for. The engine makes the same texts; both have
 // to change together.
 export function packTurns(turns) {
-  const out = [];
+  const out = new Packer();
   const texts = new Map();
-  const varint = (n) => {
-    for (; n >= 128; n = Math.floor(n / 128)) out.push(Buffer.from([(n % 128) + 128]));
-    out.push(Buffer.from([n]));
-  };
   for (const [what, count] of turns) {
     // A replay does not wait for the network yet: an answer that never comes would hold up everything behind it.
     if (what === UNKNOWN || what.startsWith('network ')) continue;
-    varint(count);
+    out.varint(count);
     const known = texts.get(what);
     if (known === undefined) {
       const text = Buffer.from(what, 'latin1');
       texts.set(what, texts.size);
-      varint(text.length);
-      out.push(text);
+      out.text(text);
     } else {
-      varint(0);
-      varint(known);
+      out.varint(0);
+      out.varint(known);
     }
   }
-  return Buffer.concat(out);
+  return out.bytes();
 }
 
 // Turns that are no code of the page: where the parser of a document stopped and went on, and when an answer from the
