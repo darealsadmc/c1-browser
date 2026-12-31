@@ -28,35 +28,57 @@ function record(process, kind, time, fields, stream = 0) {
   start.writeUInt32LE(kind, 4);
   start.writeBigUInt64LE(BigInt(time), 16);
   start.writeUInt32LE(stream, 24);
-  const body = Buffer.concat([start, ...fields.map(f => field(...f))]);
+  const body = Buffer.concat([start, ...fields.map((f) => field(...f))]);
   const head = Buffer.alloc(8);
   head.writeUInt32LE(body.length, 0);
   head.writeUInt32LE(crc32(body), 4);
   return Buffer.concat([head, body]);
 }
-const gone = (process, time) => record(process, 65, time, [[RESULT, 3], [VALUE, 0x80000003]]);
-const page = (process, time) => record(process, 3, time, [[FRAME, 7], [URL_, 'https://example.test/']], 9);
-const ringEnd = (process, time) => record(process, 6, time, [[COUNT, 0], [RESULT, 1]]);
+const gone = (process, time) =>
+  record(process, 65, time, [
+    [RESULT, 3],
+    [VALUE, 0x80000003],
+  ]);
+const page = (process, time) =>
+  record(
+    process,
+    3,
+    time,
+    [
+      [FRAME, 7],
+      [URL_, 'https://example.test/'],
+    ],
+    9,
+  );
+const ringEnd = (process, time) =>
+  record(process, 6, time, [
+    [COUNT, 0],
+    [RESULT, 1],
+  ]);
 
 test('a crash is an event that names the last thing the page did', () => {
   const session = new Session();
-  const last = session.feed(new Uint8Array(recording)).findLast(i => i.pid);
+  const last = session.feed(new Uint8Array(recording)).findLast((i) => i.pid);
   const time = 1e15;
   session.feed(new Uint8Array(page(last.pid, time - 1)));
-  const [crash] = session.feed(new Uint8Array(gone(last.pid, time))).filter(i => i.kind === 'crash');
+  const [crash] = session.feed(new Uint8Array(gone(last.pid, time))).filter((i) => i.kind === 'crash');
   assert.ok(crash, 'the event');
   assert.equal(crash.name, 'crashed');
   assert.equal(crash.code, '0x80000003');
   assert.match(crash.because, /own checks/);
-  const deeds = session.items.filter(i => i.pid === last.pid && i.kind !== 'crash' && i.kind !== 'run' && !i.world);
+  const deeds = session.items.filter((i) => i.pid === last.pid && i.kind !== 'crash' && i.kind !== 'run' && !i.world);
   const named = session.items[crash.last - 1];
-  assert.equal(named.at, Math.max(...deeds.map(i => i.at)), 'by time, also when another thread was read later');
+  assert.equal(named.at, Math.max(...deeds.map((i) => i.at)), 'by time, also when another thread was read later');
   assert.notEqual(named.kind, 'run', 'that a script ran is written when it has ended, and is no deed');
   assert.equal(session.pages.get(crash.page).url, 'https://example.test/');
   assert.equal(crash.part, undefined, 'the whole page, not a frame of it');
   assert.equal(crash.over, undefined);
   session.feed(new Uint8Array(ringEnd(last.pid, time + 1)));
-  assert.equal(session.items.filter(i => i.kind === 'crash').length, 1, 'the end of its records is not a second crash');
+  assert.equal(
+    session.items.filter((i) => i.kind === 'crash').length,
+    1,
+    'the end of its records is not a second crash',
+  );
   session.feed(new Uint8Array(page(last.pid, time + 2)));
   assert.equal(crash.over, true, 'loaded again');
 });
@@ -64,22 +86,53 @@ test('a crash is an event that names the last thing the page did', () => {
 test('a process that never showed a page is left out', () => {
   const session = new Session();
   session.feed(new Uint8Array(recording));
-  assert.equal(session.feed(new Uint8Array(gone(987654, 1e15))).some(i => i.kind === 'crash'), false);
+  assert.equal(
+    session.feed(new Uint8Array(gone(987654, 1e15))).some((i) => i.kind === 'crash'),
+    false,
+  );
 });
 
-const SITE = { '/': ['text/html', '<!doctype html><title>t</title><link rel=icon href="data:,"><script>navigator.maxTouchPoints</script>'] };
-test('the C1 page says that a page crashed, until it is loaded again', { skip, timeout: 60000 }, async t => {
+const SITE = {
+  '/': [
+    'text/html',
+    '<!doctype html><title>t</title><link rel=icon href="data:,"><script>navigator.maxTouchPoints</script>',
+  ],
+};
+test('the C1 page says that a page crashed, until it is loaded again', { skip, timeout: 60000 }, async (t) => {
   const home = await serve(t, SITE);
   const browser = await start(t);
   const site = await browser.open(`${home}/`);
   const c1 = await browser.open('chrome://c1/#Trace');
-  await until('the page', () => c1("document.getElementById('view').innerText"), s => /maxTouchPoints/.test(s));
+  await until(
+    'the page',
+    () => c1("document.getElementById('view').innerText"),
+    (s) => /maxTouchPoints/.test(s),
+  );
   await site.send('Page.crash').catch(() => {});
-  const banner = await until('the banner', () => c1("document.getElementById('stopped').innerText"), s => /127\.0\.0\.1:\d+ \w+/.test(s));
+  const banner = await until(
+    'the banner',
+    () => c1("document.getElementById('stopped').innerText"),
+    (s) => /127\.0\.0\.1:\d+ \w+/.test(s),
+  );
   assert.match(banner, /crashed|ended/);
   await c1("document.querySelector('#stopped button').click()");
-  assert.match(await until('its detail', () => c1("document.getElementById('detail').innerText"), s => /last events?/i.test(s)), /maxTouchPoints/);
+  assert.match(
+    await until(
+      'its detail',
+      () => c1("document.getElementById('detail').innerText"),
+      (s) => /last events?/i.test(s),
+    ),
+    /maxTouchPoints/,
+  );
   await site.send('Page.reload');
-  await until('the banner to go', () => c1("document.getElementById('stopped').hidden"), x => x === true);
-  assert.equal(await c1("document.getElementById('state').textContent.includes('gap')"), false, 'the new process is not a gap in the old one');
+  await until(
+    'the banner to go',
+    () => c1("document.getElementById('stopped').hidden"),
+    (x) => x === true,
+  );
+  assert.equal(
+    await c1("document.getElementById('state').textContent.includes('gap')"),
+    false,
+    'the new process is not a gap in the old one',
+  );
 });

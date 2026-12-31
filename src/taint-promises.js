@@ -142,7 +142,8 @@ export class Promises {
   }
 
   /**
-   * What comes out of a promise: a node, { entries } or { some }, or { maker } when the browser settled it. A value that
+   * What comes out of a promise: a node, { entries } or { some }, or { maker } when the browser settled it. A value
+   * that
    * is no promise is itself.
    */
   settled(node) {

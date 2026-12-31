@@ -1,5 +1,5 @@
-// What concat(), slice() or map() gives is a list of its own. What is written into the lists it was made of comes before
-// it, also when an entry with the same number is read from it.
+// What concat(), slice() or map() gives is a list of its own. What is written into the lists it was made of comes
+// before it, also when an entry with the same number is read from it.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { chooseVm, readingOf } from '../src/candidates.js';

@@ -1,0 +1,35 @@
+Changes to the engine that wait for the batch after 53. Each patch is made against work/engine-batch53 at 0078245e and fits there, alone and
+after the others, in this order. None was compiled with Chromium. After a patch is in: git rm it, and take the `todo` from its test.
+  git apply engine/pending/issue-<n>-*.patch     in the project folder, then scripts/engine.js copy
+
+issue-73-names-of-ports.patch
+  Stream::AddPort() and PortName() in recorder.cc. A port is called "port 1 from <address>:<line>:<column>" and counted among those of that
+  place. order.js needs no change: it takes the name as it is. A replay of a recording from before has other names for its ports, so its
+  messages are not held in order; the first of them costs a second, and after more than five in a row the order is given up, as with any other run.
+  Still the same number for two: channels made by one function that both scripts call, and ports that came with messages.
+  Test: test/port-names.test.js.
+
+issue-329-clocks-in-answers.patch
+  kAnswered in answers.h gets Performance.toJSON and startTime and currentTime of Animation. The static_assert in answers_test.cc was compiled.
+  With it, src/replay.js (UNRECORDED) and the table in docs/REPLAY.md no longer name the two.
+  Look at in the build: performance.toJSON() is kept as JSON by Inside::Read(). Should the browser put an object of its own into it, that
+  would come back as the text "[object]". The test compares the whole of it.
+  Test: test/replay-more.test.js, "clocks inside other answers are told again".
+
+Issue 329, the style of something that moves: no patch, because the tree of the paused build was not opened to look at the lines.
+  Where: CSSComputedStyleDeclaration::GetPropertyValue(CSSPropertyID), core/css/css_computed_style_declaration.cc. getPropertyValue('margin-left')
+  and .marginLeft should both come through it; that has to be checked first.
+  What: return C1AnsweredText(GetExecutionContext(), "CSSStyleDeclaration.computed", text), as StorageArea::getItem() does it.
+  When: only in a document in which something has ever been animated, or every reading of a style would be written down: pages that measure
+  fonts read thousands. "Ever" and not "now", because an animation can have ended in the replay a moment earlier than in the recording, and
+  the readings would no longer fit each other. The mark belongs where Blink makes an Animation, as one bool of the document.
+  Then experiments have to know it: a style follows from sizes, so src/read-back.js must let it be worked out anew after a change.
+  Test: the same, "the style of something that moves".
+
+issue-13-address-of-a-response.patch
+  Plain::Read() in recorder.cc gives a Request or a Response its address as value. src/secret-sources.js reads it already.
+  Look at in the build: whether url() of both gives a String; if one gives a KURL, .GetString() belongs behind it.
+  Test: test/kept-secrets-browser.test.js, "an answer that goes into a cache with a request is hidden".
+
+Issue 13, what an earlier visit put into a cache: no patch. The text of such an answer is in no record. Response.text(), json() and
+  arrayBuffer() would have to record their result, but only of an answer that came out of a cache; of all others the network has it already.

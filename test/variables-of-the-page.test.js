@@ -66,6 +66,14 @@ const CHECKED = {
   'the same, and it reads by a name that is worked out': `var input = 5; ${vm(PROGRAM, { set: 'answer = v' })}(); answer`,
   'the variable was never declared': `${vm(PROGRAM, { args: 'q', get: 'q', set: 'answer = v' })}(5); answer`,
   'it is written by its name and given back': `${vm(PROGRAM, { args: 'q', get: 'q', set: 'answer = v', end: 'return answer;' })}(5)`,
+  'a result that the interpreter gives back by its other name': `var input = 5;
+    ${vm(PROGRAM, { end: 'return answer ^ 1;' })}() + answer`,
+  'written by its name, and given back by the one that is worked out': `var input = 5;
+    ${vm(PROGRAM, { set: 'answer = v', end: 'return globalThis[W[1]] ^ 1;' })}() + answer`,
+  'written under both names': `var input = 5, answer = 0;
+    ${vm(TWICE, { set: 'globalThis[name] = v; answer = answer + 1', end: 'return globalThis.answer;' })}()`,
+  'read by its name after the program changed it by the other': `var input = 5;
+    ${vm(BACK, { get: "name === 'input' ? input : globalThis[name]" })}(); answer + input`,
   'an argument and a variable': `var input = 5;
     ${vm([READ, 0, READ, 2, MUL, ...MORE], { args: 'x', get: "name === 'other' ? x : globalThis[name]" })}(9); answer`,
 };
@@ -128,13 +136,6 @@ test('a variable that is only read on another way stops the program there', { sk
   const { state, why, trial } = await readingFor(`var input = 5, other = 77; ${vm(program)}(); answer`);
   assert.equal(state, 'checked', why.join('; '));
   assert.ok(trial.left > 0, 'large inputs leave the recorded way');
-});
-
-// The lift takes `answer` and `globalThis.answer` for two places, so the program gives what stood there when it was
-// recorded.
-test('a result that is read under its other name is not checked', { skip }, async () => {
-  const { state } = await readingFor(`var input = 5; ${vm(PROGRAM, { end: 'return answer ^ 1;' })}() + answer`);
-  assert.equal(state, 'differs');
 });
 
 // As a wrong lift would have it. Each is right for the recorded input, and wrong in what it leaves in the page.

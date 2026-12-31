@@ -11,8 +11,8 @@ const isHigh = (name) => name === 'dock' || name === 'below';
 
 export class Layout {
   #store;
-  // { nav: open or not, dock: open or not, folded: whether the list of views is, below: whether a request opens below its
-  // list, sizes: { name: pixels } }
+  // { nav: open or not, dock: open or not, folded: whether the list of views is, below: whether a request opens below
+  // its list, sizes: { name: pixels } }
   #now = {};
   constructor(store) {
     this.#store = store;

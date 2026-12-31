@@ -133,7 +133,9 @@ export class Memories {
         return one.left >= 0;
       }
       const source = sourceOf(node, key);
-      if (source) this.#copies.set(id, (this.#copies.get(id) ?? new Set()).add(listOf(source)));
+      // `C[p + 2] = r[2] * C[p]` writes a new operand. What is decoded in its own place comes from there.
+      const isOther = source && source.cell !== cell && listOf(source) === id;
+      if (source && !isOther) this.#copies.set(id, (this.#copies.get(id) ?? new Set()).add(listOf(source)));
       else if (isConstant(node)) this.#marked.add(id);
       else this.#others.add(id);
       if (source?.cell === cell) inPlace.push(cell);

@@ -46,6 +46,21 @@ export function bytesIn(text) {
   return bytes && { how: 'base64', bytes };
 }
 
+const SHORT_RUN = /^[\w+/-]{4,}={0,2}$/;
+/**
+ * What btoa() may have been given, one letter for each byte, for whoever looks for a text in there. A list, as a text
+ * can hold several. Any word is in the letters of base64, so this proves nothing and is never shown by itself. Bytes
+ * with control characters are left out: of random ones 1 of 5 stays when there are 6, and hardly any when there are 32.
+ */
+export function lettersIn(text) {
+  const runs = SHORT_RUN.test(text) ? [text] : cutAtRuns(text).flatMap(({ run }) => run ?? []);
+  return runs.flatMap((run) => {
+    const bytes = fromBase64(run);
+    const letters = bytes ? String.fromCharCode(...bytes) : '';
+    return /^[\t\n\r\x20-\x7e\xa0-\xff]+$/.test(letters) ? [letters] : [];
+  });
+}
+
 /** The bytes of a list of numbers, or of an object with the keys 0, 1, 2... as JSON writes a typed array. */
 export function bytesOfNumbers(value) {
   let list = value;

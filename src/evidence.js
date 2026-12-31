@@ -15,7 +15,9 @@ const OTHERWISE = words(
   'import replay bundle ghidra note revise confirm name check_name check_code check_program mark names marks codes seen_before',
 );
 const STANDS_IN_REPLAY = words('step open_variable');
-const RUNS_AGAIN = words('vm deobfuscate payload rebuild extract go_to_call test what_if trace taint try_script check_readable');
+const RUNS_AGAIN = words(
+  'vm deobfuscate payload rebuild extract go_to_call test what_if trace taint try_script check_readable',
+);
 const SCRIPT_IN = /^(.+):\d+(:all)?$/; // RECORDING:SCRIPT
 const isSaved = (recording) => /^\d+$/.test(String(recording));
 

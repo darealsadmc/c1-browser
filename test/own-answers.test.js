@@ -30,6 +30,28 @@ const PAGES = {
   await isTaken;
   await tell('made', fetch('/made'));
   await tell('passed', fetch('/passed'));`),
+  '/worker-with-a-cache': page(`await navigator.serviceWorker.register('/caching.js');
+  await navigator.serviceWorker.ready;
+  await new Promise((r) => setTimeout(r, 300));
+  const { active } = await navigator.serviceWorker.ready;
+  const { port1, port2 } = new MessageChannel();
+  const answer = new Promise((r) => { port1.onmessage = ({ data }) => r(data); });
+  active.postMessage('what is kept', [port2]);
+  out.kept = await answer;`),
+  '/worker-of-modules': page(`const { serviceWorker } = navigator;
+  const heard = new Promise((r) => { serviceWorker.onmessage = ({ data }) => r(data); });
+  await serviceWorker.register('/module.js', { type: 'module' });
+  serviceWorker.startMessages();
+  out.heard = await heard;`),
+  '/shared': page(`const { port } = new SharedWorker('/shared.js');
+  const heard = [];
+  await new Promise((r) => {
+    port.onmessage = ({ data }) => { if (heard.push(data) === 3) r(); };
+    port.postMessage(['/one', '/two', '/three']);
+  });
+  out.heard = heard;`),
+  '/refused': page(`await navigator.serviceWorker.register('/not-there.js').catch((e) => { out.refused = e.name; });
+  await tell('after', fetch('/after'));`),
 };
 const WORKER = `oninstall = () => skipWaiting();
 onactivate = (e) => e.waitUntil(clients.claim());
@@ -38,8 +60,32 @@ onfetch = (e) => {
   if (e.request.url.endsWith('/made')) e.respondWith(made);
   if (e.request.url.endsWith('/passed')) e.respondWith(fetch(e.request));
 };`;
+const script = (text) => [200, { 'content-type': 'text/javascript' }, text];
 const ANSWERS = {
-  '/worker.js': [200, { 'content-type': 'text/javascript' }, WORKER],
+  '/worker.js': script(WORKER),
+  '/caching.js': script(`importScripts('/part.js');
+    oninstall = (e) => e.waitUntil(caches.open('c').then((c) => c.addAll(PARTS)));
+    onactivate = (e) => e.waitUntil(clients.claim());
+    onmessage = async ({ data, ports }) => {
+      const c = await caches.open('c');
+      const kept = await Promise.all(PARTS.map(async (p) => (await c.match(p)).text()));
+      ports[0].postMessage([data, ...kept]);
+    };`),
+  '/part.js': script("const PARTS = ['/part-a', '/part-b'];"),
+  '/module.js': script(`import { word } from '/word.js';
+    oninstall = () => skipWaiting();
+    onactivate = (e) => e.waitUntil((async () => {
+      await clients.claim();
+      const text = await (await fetch('/asked-by-the-worker')).text();
+      for (const c of await clients.matchAll()) c.postMessage([word, text]);
+    })());`),
+  '/word.js': script("export const word = 'imported';"),
+  '/shared.js': script(`onconnect = ({ ports: [port] }) => {
+    port.onmessage = async ({ data }) => {
+      for (const path of data) port.postMessage(await (await fetch(path)).text());
+    };
+  };`),
+  '/not-there.js': [404, { 'content-type': 'text/plain' }, 'nothing'],
   '/moved': [307, { location: '/there' }],
   '/nowhere': [307, { 'content-type': 'text/x-nowhere' }, 'no location'],
 };
@@ -79,7 +125,7 @@ async function site(t) {
     all(id)
       .filter((r) => r.type === 'Document')
       .map((r) => r.status);
-  return { store, home, result, replay, statuses };
+  return { store, home, all, result, replay, statuses };
 }
 
 test('a page that the browser asked for twice runs in the replay', { skip, timeout: 100000 }, async (t) => {
@@ -101,10 +147,30 @@ test(
   },
 );
 
-for (const [path, todo] of [['/answers'], ['/worker', 'the page of a service worker sends no result in the replay']])
-  test(`answers of ${path} are the same in the replay`, { skip, todo, timeout: 100000 }, async (t) => {
-    const { store, home, result, replay } = await site(t);
+const WITH_WORKERS = ['/worker', '/worker-with-a-cache', '/worker-of-modules', '/shared', '/refused'];
+for (const path of ['/answers', ...WITH_WORKERS])
+  test(`answers of ${path} are the same in the replay`, { skip, timeout: 100000 }, async (t) => {
+    const { store, home, all, result, replay } = await site(t);
     const id = await capture(store, home + path, { headless: true });
     assert.ok(result(id), 'the page sent no result');
-    assert.deepEqual(result(await replay(id)), result(id));
+    const empty = all(id).filter((r) => r.status === 200 && !store.get(r.resp_body).length);
+    assert.deepEqual(empty, [], 'an answer was saved without its content');
+    const again = await replay(id);
+    assert.deepEqual(result(again), result(id));
+    assert.deepEqual(store.all("SELECT detail FROM gaps WHERE instance=? AND what LIKE 'replay-%'", again), []);
   });
+
+test(
+  'a worker whose script the recording lacks is told, and nothing is made up',
+  { skip, timeout: 100000 },
+  async (t) => {
+    const { store, home, result, replay } = await site(t);
+    const id = await capture(store, `${home}/worker`, { headless: true });
+    assert.ok(result(id), 'the page sent no result');
+    store.db.prepare("DELETE FROM requests WHERE instance=? AND url LIKE '%/worker.js'").run(id);
+    const again = await replay(id);
+    assert.equal(result(again), undefined);
+    const misses = store.all("SELECT detail FROM gaps WHERE instance=? AND what='replay-miss'", again);
+    assert.ok(misses.some(({ detail }) => detail === `GET ${home}/worker.js`), JSON.stringify(misses)); // prettier-ignore
+  },
+);

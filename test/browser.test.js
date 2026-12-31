@@ -7,12 +7,15 @@ import { controlVerbs } from '../src/control-verbs.js';
 import { render } from '../src/untrusted.js';
 import { serve } from './c1-page.js';
 
-const flag = async o => {
+const flag = async (o) => {
   const b = await launch(o);
   try {
-    const { targetId } = await b.cdp.send('Target.createTarget', { url: 'about:blank' }), { sessionId } = await b.cdp.send('Target.attachToTarget', { targetId, flatten: true });
+    const { targetId } = await b.cdp.send('Target.createTarget', { url: 'about:blank' }),
+      { sessionId } = await b.cdp.send('Target.attachToTarget', { targetId, flatten: true });
     return (await b.cdp.send('Runtime.evaluate', { expression: 'navigator.webdriver' }, sessionId)).result.value;
-  } finally { await b.close(); }
+  } finally {
+    await b.close();
+  }
 };
 // Outside of the screen.
 const args = ['--window-position=-3000,-3000'];

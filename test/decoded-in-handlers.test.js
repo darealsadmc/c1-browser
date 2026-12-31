@@ -83,9 +83,7 @@ for (const [name, form] of Object.entries(FORMS))
   test(`what a handler decodes is a constant: ${name}`, { skip }, async () => {
     const source = script(form);
     const { reading, code } = await read(source);
-    // Only that String is String is taken for granted.
-    assert.equal(reading.state, 'assumed', `${reading.why}\n${code}`);
-    assert.match(`${reading.assumed}`, /^\S+ being String: so it was each time$/);
+    assert.equal(reading.state, 'checked', `${reading.why} ${reading.assumed}\n${code}`);
     assert.match(code, /70000/);
     assert.match(code, /"sum: "/);
     assert.match(code, /" and "/);

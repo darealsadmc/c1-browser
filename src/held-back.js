@@ -9,7 +9,9 @@ const EARLIER =
 
 const LEFT = 'of a site the person has hidden from agents, or nothing says whose they are';
 const NOWHERE = 'on a script or an event that no saved session has, so nothing says whether it is of a hidden site';
-/** How many were left out of a list, for its answer. `nowhere`: how many more, because no saved session has the thing. */
+/**
+ * How many were left out of a list, for its answer. `nowhere`: how many more, because no saved session has the thing.
+ */
 export const leftOut = (n, nowhere = 0) => ({
   ...(n && { left_out: n, left_out_are: LEFT }),
   ...(nowhere && { in_no_session: nowhere, in_no_session_are: NOWHERE }),

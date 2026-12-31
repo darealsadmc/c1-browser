@@ -171,7 +171,8 @@ function between(text, packed) {
 // Long, in the letters of base64 or hex, and nothing we know how to open: encrypted, or packed by the page's own code.
 // A digest is not: nothing is in it.
 const DIGEST = /^(?:[\da-f]{32}|[\da-f]{40}|[\da-f]{64}|[\da-f]{128})$/i;
-const UUID = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i; // A number and nothing more, though its letters are those of base64
+// A number and nothing more, though its letters are those of base64
+const UUID = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 const isMixed = (text) => /\d/.test(text) && /[a-z]/.test(text) && /[A-Z]/.test(text);
 const isTelling = (text) => text.length >= SEALED && !DIGEST.test(text.replace(/^0x/i, '')) && !UUID.test(text);
 // Looks packed, or is in the letters of base64 or hex and nothing we know how to open.
@@ -295,11 +296,10 @@ function judgedList(bytes) {
 
 // Every value in there with the way to it, such as `data (base64).screen.width`. A wrapped value is listed closed and
 // opened. `name` is the name that was sent, where several values share one and `at` counts them. `sealed` marks what
-// could not be opened, `found` is what judged() says of a text, and `numbers` a list that can be bytes or just numbers. Compressed
-// texts stay closed; leavesLater() opens them too.
-// On the list: `empty`, the lists and objects with nothing in them, as { at, text }.
-// `most` is for whoever must not miss one, however many a page puts before it. `names`: a list that gets the names of
-// all fields as { at, text }, for whoever looks for values there too, as in {"Arial": 1}.
+// could not be opened, `found` is what judged() says of a text, and `numbers` a list that can be bytes or just numbers.
+// Compressed texts stay closed; leavesLater() opens them too. On the list: `empty`, the lists and objects with nothing
+// in them, as { at, text }. `most` is for whoever must not miss one, however many a page puts before it. `names`: a
+// list that gets the names of all fields as { at, text }, for whoever looks for values there too, as in {"Arial": 1}.
 export function leaves(value, packed, most = MOST, names = undefined) {
   const out = [];
   const walk = (v, at, opened, nested, name) => {

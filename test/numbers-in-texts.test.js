@@ -46,7 +46,9 @@ const FORMS = {
 };
 const DIGITS = `'${BACK.map(hex).join('')}'`;
 const LETTERS = JSON.stringify(letters(BACK));
-// Their code is right, but not short: how an address goes down is still seen in it.
+// `T[END - n]` does not say which of the two is the position, so the code keeps how it is read. It is right.
+const LONG = 'a list, with a variable for its end';
+// Read from the end: the address goes down while the position goes up.
 const BACKWARDS = {
   'digits, slice': [DIGITS, 'parseInt(T.slice(T.length - 2 - n * 2, T.length - n * 2), 16)'],
   'digits, substring': [DIGITS, 'parseInt(T.substring(T.length - 2 - n * 2, T.length - n * 2), 16)'],
@@ -54,12 +56,15 @@ const BACKWARDS = {
   'letters, charCodeAt': [LETTERS, 'T.charCodeAt(T.length - 1 - n) - 40'],
   'letters, at': [LETTERS, 'T.at(-1 - n).charCodeAt(0) - 40'],
   'a list, at': [`[${BACK}]`, 'T.at(-1 - n)'],
+  'a list, by its length': [`[${BACK}]`, 'T[T.length - 1 - n]'],
+  'a list, by a number': [`[${BACK}]`, `T[${BACK.length - 1} - n]`],
+  [LONG]: [`[${BACK}], END = T.length - 1`, 'T[END - n]'],
 };
 for (const [name, [setup, read]] of Object.entries({ ...FORMS, ...BACKWARDS }))
   test(`found and checked${name in BACKWARDS ? ' backwards' : ''}: ${name}`, { skip }, async () => {
     const { state, why, code } = await readingFor(vm(setup, read));
     assert.equal(state, 'checked', why.join('; '));
-    if (name in BACKWARDS) return;
+    if (name === LONG) return;
     // Nothing of how the program is read stays in it.
     assert.doesNotMatch(code, /stopped|unexplained|length/, code);
     assert.ok(code.split('\n').length <= 13, code);

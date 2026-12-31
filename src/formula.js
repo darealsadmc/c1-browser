@@ -105,7 +105,24 @@ export function sizeOf(f) {
     );
   return sizes.get(f);
 }
-export const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+// Whether both are the same as JSON. Nothing is asked more often, and nearly always the first part differs.
+export const same = (a, b) =>
+  Array.isArray(a) && Array.isArray(b) ? areSame(a, b) : JSON.stringify(a) === JSON.stringify(b);
+function areSame(a, b) {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let n = 0; n < a.length; n++) {
+    const [v, w] = [a[n], b[n]];
+    if (v === w) continue;
+    if (Array.isArray(v) && Array.isArray(w)) {
+      if (!areSame(v, w)) return false;
+    } else if (typeof v === 'string' || typeof w === 'string') {
+      // An object can become a text in JSON.
+      if (typeof v === typeof w || JSON.stringify(v) !== JSON.stringify(w)) return false;
+    } else if (JSON.stringify([v]) !== JSON.stringify([w])) return false; // In a list undefined and NaN are null
+  }
+  return true;
+}
 
 // `at`: { read(object, key), variable(name), object(name), pc, next, program, opcode, results }
 export function evaluate(f, at) {

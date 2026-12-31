@@ -11,6 +11,7 @@ import { Cdp } from '../src/cdp.js';
 import { tell } from '../src/replay.js';
 import { Store } from '../src/store.js';
 
+const BUILD = 'needs build 52';
 const sleep = (ms) =>
   new Promise((r) => {
     setTimeout(r, ms);
@@ -55,7 +56,7 @@ async function twice(t, site, late = {}) {
   const server = http.createServer(async (q, r) => {
     const [body, wait] = site[q.url] ?? ['', 0];
     await sleep(wait);
-    r.setHeader('content-type', q.url === '/' ? 'text/html' : 'text/javascript');
+    r.setHeader('content-type', /^\/$|\.html$/.test(q.url) ? 'text/html' : 'text/javascript');
     r.end(body);
   });
   await new Promise((r) => {
@@ -104,7 +105,7 @@ test('scripts run in the order their answers came', { timeout: 90000 }, async (t
   same(await twice(t, site), ['b', 'c', 'a']);
 });
 
-test('as many redraws come before a script as then', { timeout: 90000 }, async (t) => {
+test('as many redraws come before a script as then', { timeout: 90000, todo: BUILD }, async (t) => {
   const code = `load('/a.js');
     const redraw = () => { if (window.ran) return done(); note('redraw'); requestAnimationFrame(redraw); };
     requestAnimationFrame(redraw);`;
@@ -117,12 +118,40 @@ test('as many redraws come before a script as then', { timeout: 90000 }, async (
 // that turn_order.cc waits.
 const TIMERS = `load('/a.js'); setTimeout(() => { note('t'); done(); }, 2500);`;
 
-test('a timer waits for a script that comes later than the patience', { timeout: 90000 }, async (t) => {
+test('a timer waits for a script that comes later than the patience', { timeout: 90000, todo: BUILD }, async (t) => {
   const site = { '/': [page(2, `note(Date.now()); ${TIMERS}`), 0], '/a.js': [script('a'), 100] };
   same(await twice(t, site, { '/a.js': 6000 }), ['a', 't']);
 });
 
-test('the order is kept before the page asks for its first answer', { timeout: 90000 }, async (t) => {
+test('the order is kept before the page asks for its first answer', { timeout: 90000, todo: BUILD }, async (t) => {
   const site = { '/': [page(2, TIMERS), 0], '/a.js': [script('a'), 100] };
+  same(await twice(t, site, { '/a.js': 3000 }), ['a', 't']);
+});
+
+// Nothing here asks for an answer, and no code of the page runs before the first of the scripts is there.
+test(
+  'the order is kept where the first turn of the page is a script that was loaded',
+  { timeout: 90000 },
+  async (t) => {
+    const note = (name) => `(window.log ??= []).push('${name}');
+    if (log.length === 2) fetch('/result', { method: 'POST', body: JSON.stringify(log) });`;
+    const site = {
+      '/': [
+        '<!doctype html><title>arrival</title><script async src=/a.js></script><script async src=/b.js></script>',
+        0,
+      ],
+      '/a.js': [note('a'), 100],
+      '/b.js': [note('b'), 1200],
+    };
+    same(await twice(t, site, { '/a.js': 1800 }), ['a', 'b']);
+  },
+);
+
+test('the order is kept in a frame that asks for no answer', { timeout: 90000, todo: BUILD }, async (t) => {
+  const site = {
+    '/': ['<!doctype html><title>arrival</title><iframe src=/frame.html></iframe>', 0],
+    '/frame.html': [page(2, TIMERS), 0],
+    '/a.js': [script('a'), 100],
+  };
   same(await twice(t, site, { '/a.js': 3000 }), ['a', 't']);
 });

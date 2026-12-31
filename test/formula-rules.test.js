@@ -78,3 +78,44 @@ test('numbers that differ are not the same formula', () => {
   const all = VALUES.map((v) => num(v));
   for (const a of all) for (const b of all) assert.equal(same(a, b), a === b, `${text(a)} and ${text(b)}`);
 });
+
+test('two formulas are the same when their JSON is', () => {
+  const { next, make } = maker(77);
+  const ref = { what: 'Array', id: 3 };
+  const dates = [new Date(0), new Date(0).toJSON(), new Date(1)]; // An object that JSON writes as a text
+  const odd = [
+    undefined,
+    null,
+    NaN,
+    0,
+    -0,
+    '0',
+    '',
+    'null',
+    true,
+    ref,
+    { ...ref },
+    { id: 4 },
+    [],
+    [null],
+    Symbol('a'),
+    ...dates,
+  ];
+  const asJson = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const pairs = odd.flatMap((a) => odd.flatMap((b) => [[a, b], [['num', a], ['num', b]], [['+', a, 'x'], ['+', b, 'x']]])); // prettier-ignore
+  for (let n = 0; n < 3000; n++) {
+    const f = make(4);
+    const g = structuredClone(f);
+    pairs.push([f, structuredClone(f)], [f, make(4)], [f, f]);
+    let inner = g; // One part of it is another one
+    while (Array.isArray(inner.at(-1)) && next(3)) inner = inner.at(-1);
+    inner[inner.length - 1] = odd[next(odd.length)];
+    pairs.push([f, g], [f, f.slice(0, -1)]);
+  }
+  let equal = 0;
+  for (const [a, b] of pairs) {
+    assert.equal(same(a, b), asJson(a, b), `${JSON.stringify(a)} and ${JSON.stringify(b)}`);
+    equal += same(a, b);
+  }
+  assert.ok(equal > 6000 && equal < pairs.length - 6000, `${equal} of ${pairs.length}`);
+});

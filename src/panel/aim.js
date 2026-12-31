@@ -1,5 +1,5 @@
-// What an agent is about to press, framed in a picture of the page. The frame is only here; the page itself is not touched. The person can
-// let it happen or not.
+// What an agent is about to press, framed in a picture of the page. The frame is only here; the page itself is not
+// touched. The person can let it happen or not.
 import { ask, tell, VIEWS } from './chat.js';
 import { el, plainButton, shortFile, textOf } from './parts.js';
 
@@ -14,16 +14,38 @@ VIEWS.aim = ({ tab, element, act, site, about, frame }, meta) => {
     } catch (error) {
       tell(error.message);
     }
-    ask('ui/message', { role: 'user', content: { type: 'text', text: `I pressed element ${Number(element)} of tab ${Number(tab)} in the panel. Go on from there.` } }).catch(() => {});
+    ask('ui/message', {
+      role: 'user',
+      content: {
+        type: 'text',
+        text: `I pressed element ${Number(element)} of tab ${Number(tab)} in the panel. Go on from there.`,
+      },
+    }).catch(() => {});
   };
   const refuse = (e) => {
     e.target.parentNode.replaceChildren(el('span', { class: 'soft' }, 'Not pressed'));
-    ask('ui/message', { role: 'user', content: { type: 'text', text: `Do not press element ${Number(element)} of tab ${Number(tab)}.` } }).catch(() => tell('Tell Claude not to press it.'));
+    ask('ui/message', {
+      role: 'user',
+      content: { type: 'text', text: `Do not press element ${Number(element)} of tab ${Number(tab)}.` },
+    }).catch(() => tell('Tell Claude not to press it.'));
   };
   return [
-    el('header', {}, el('b', { class: 'cut' }, `${act === 'click' ? 'Press' : 'Use'} "${textOf(about)}"`), el('span', { class: 'soft cut' }, shortFile(textOf(site)))),
-    picture && el('div', { class: 'picture' }, el('img', { src: `data:image/jpeg;base64,${picture}`, alt: 'The page as it is now' }),
-      frame && el('i', { style: `left:${percent(frame.x)};top:${percent(frame.y)};width:${percent(frame.width)};height:${percent(frame.height)}` })),
+    el(
+      'header',
+      {},
+      el('b', { class: 'cut' }, `${act === 'click' ? 'Press' : 'Use'} "${textOf(about)}"`),
+      el('span', { class: 'soft cut' }, shortFile(textOf(site))),
+    ),
+    picture &&
+      el(
+        'div',
+        { class: 'picture' },
+        el('img', { src: `data:image/jpeg;base64,${picture}`, alt: 'The page as it is now' }),
+        frame &&
+          el('i', {
+            style: `left:${percent(frame.x)};top:${percent(frame.y)};width:${percent(frame.width)};height:${percent(frame.height)}`,
+          }),
+      ),
     el('div', { class: 'bar' }, plainButton('Press it', press), plainButton('Do not', refuse)),
   ];
 };

@@ -1,5 +1,5 @@
 // Arguments for every verb of the harness, so that a test can call them all. A verb that is added without a line here
-// fails test/secrets-everywhere.test.js: whoever adds one says how it is reached.
+// fails test/every-verb.test.js, which starts nothing: whoever adds one says how it is reached.
 //
 // `x` is what the test has ready: a saved session `id`, a recording `file`, the numbers of events `cookie`, `stored`,
 // `login`, `packed` and `saved` (of the login in the session), `request`, `hashes`, `script`, `note` and `address`.
@@ -98,6 +98,7 @@ export const FROM_FILES = {
   seen_before: (x) => [{ recording: x.file }, ...x.scripts.map((script) => ({ recording: x.file, script }))],
   compare: (x) => [{ a: x.file, b: x.other }],
   calls: (x) => [{ id: x.id }, { id: x.id, api: 'Document.cookie' }, { id: x.id, api: 'Storage.getItem' }],
+  stop_reading: () => [{}, { again: true }],
   show_site: () => [{}, { row: 'reads', name: 'Storage' }, { row: 'host', name: 'shop.example' }],
   show_request: (x) => x.sends.map((event) => ({ recording: x.file, event })),
   show_compare: (x) => [{ a: x.file, b: x.other }],

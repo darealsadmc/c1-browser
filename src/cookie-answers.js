@@ -1,6 +1,6 @@
-// Which answer of a server set a cookie. The browser tells what became of each cookie, but the number of the request only
-// when the page itself asked for something: not for the page, a frame or a move to another address. So the answers that
-// set cookies are remembered, with the names of these cookies, and the address, the name and the time decide.
+// Which answer of a server set a cookie. The browser tells what became of each cookie, but the number of the request
+// only when the page itself asked for something: not for the page, a frame or a move to another address. So the answers
+// that set cookies are remembered, with the names of these cookies, and the address, the name and the time decide.
 const KEPT = 1000;
 const LATER = 60000; // An answer can be told late when the computer is busy
 const EARLIER = 1000;

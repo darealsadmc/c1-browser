@@ -1,5 +1,5 @@
-// Makes "C1 Browser.mcpb": one file that adds C1 to the Claude desktop app with a double-click. It holds the server and what it needs, and
-// no recordings. The format: https://github.com/modelcontextprotocol/mcpb
+// Makes "C1 Browser.mcpb": one file that adds C1 to the Claude desktop app with a double-click. It holds the server and
+// what it needs, and no recordings. The format: https://github.com/modelcontextprotocol/mcpb
 //   node scripts/extension.js [folder of C1's data] [file]
 import fs from 'node:fs';
 import path from 'node:path';
@@ -67,15 +67,33 @@ export function zip(files) {
 export function manifest(tools, data) {
   const { version, description, license } = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
   return {
-    manifest_version: '0.3', name: 'c1-browser', display_name: 'C1 Browser', version, description, license, author: { name: 'C1 Browser' },
+    manifest_version: '0.3',
+    name: 'c1-browser',
+    display_name: 'C1 Browser',
+    version,
+    description,
+    license,
+    author: { name: 'C1 Browser' },
     server: {
-      type: 'node', entry_point: 'src/cli.js',
+      type: 'node',
+      entry_point: 'src/cli.js',
       mcp_config: { command: 'node', args: ['${__dirname}/src/cli.js', 'mcp', '--data', '${user_config.data}'] },
     },
     tools: Object.entries(tools).map(([name, { about }]) => ({ name, description: about })),
-    prompts: RECIPES.map(({ name, title, about, input, steps }) => ({ name, description: `${title} ${about}`, arguments: [input.name], text: `${title}\n${input.name}: \${arguments.${input.name}}\n\n${steps.map((s, n) => `${n + 1}. ${s}`).join('\n')}` })),
+    prompts: RECIPES.map(({ name, title, about, input, steps }) => ({
+      name,
+      description: `${title} ${about}`,
+      arguments: [input.name],
+      text: `${title}\n${input.name}: \${arguments.${input.name}}\n\n${steps.map((s, n) => `${n + 1}. ${s}`).join('\n')}`,
+    })),
     user_config: {
-      data: { type: 'directory', title: 'Data folder of C1', description: 'The folder named data beside C1.exe', required: true, ...(data && { default: path.resolve(data) }) },
+      data: {
+        type: 'directory',
+        title: 'Data folder of C1',
+        description: 'The folder named data beside C1.exe',
+        required: true,
+        ...(data && { default: path.resolve(data) }),
+      },
     },
     compatibility: { platforms: ['win32'], runtimes: { node: '>=24' } },
   };

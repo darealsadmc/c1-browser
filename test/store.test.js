@@ -19,12 +19,17 @@ test('programs that open and write one new store at once wait for each other', {
     for (let i = 0; i < 100; i++) s.insert('notes', { target: 't', text: String(i) });
     s.close();`;
   const moment = String(Date.now() + 1500);
-  const run = () => new Promise((done) => {
-    const p = spawn(process.execPath, ['--input-type=module', '-e', code, dir, moment], { stdio: ['ignore', 'ignore', 'pipe'] });
-    let said = '';
-    p.stderr.on('data', (d) => { said += d; });
-    p.on('exit', (status) => done({ status, said }));
-  });
+  const run = () =>
+    new Promise((done) => {
+      const p = spawn(process.execPath, ['--input-type=module', '-e', code, dir, moment], {
+        stdio: ['ignore', 'ignore', 'pipe'],
+      });
+      let said = '';
+      p.stderr.on('data', (d) => {
+        said += d;
+      });
+      p.on('exit', (status) => done({ status, said }));
+    });
   for (const { status, said } of await Promise.all(Array.from({ length: 6 }, run))) assert.equal(status, 0, said);
   const store = new Store(dir);
   assert.equal(store.all('SELECT count(*) n FROM notes')[0].n, 600);

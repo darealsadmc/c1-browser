@@ -27,7 +27,9 @@ export function whereTheyPart(name, a, b) {
 
 const callSaid = (call) =>
   call
-    ? [call.args?.length && `(${call.args.join(', ')})`, call.value].filter((part) => part !== undefined && part !== 0).join(' → ')
+    ? [call.args?.length && `(${call.args.join(', ')})`, call.value]
+        .filter((part) => part !== undefined && part !== 0)
+        .join(' → ')
     : 'no such call';
 function callsApart(pair) {
   const [x, y] = pair.map(callSaid);

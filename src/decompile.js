@@ -82,7 +82,9 @@ function asBlocks(b, helper, places) {
       if (early.length) {
         const isMade = (e) => e.to[0] === 'cell' && e.to[1][0] === 'result';
         const all = early.map((e) => ({ to: insideOf(named(e.to), kept), f: kept(named(e.f)), isNew: isMade(e) }));
-        keep(keeper((g) => all.some((e) => !e.isNew && places.changes(e.to, g, e.f)), helper));
+        const isChanged = (g) =>
+          all.some((e) => !e.isNew && places.changes(e.to, g, e.f)) && !speaksOfLater(g, names, done.length + n);
+        keep(keeper(isChanged, helper));
         body.push(...inTurn(all, helper, places));
       }
       const call = kept(named(f));
@@ -217,6 +219,12 @@ function endWith(e, make) {
 }
 // The parts of a place that is written to: which list, and where in it.
 const insideOf = (to, make) => [to[0], ...to.slice(1).map((a) => (Array.isArray(a) ? make(a) : a))];
+// Whether a formula speaks of what a call gives that was not made yet: `names` of the results, the first `made` of them
+// are there. Nothing that is written before the call can change that, and nobody could keep it.
+const speaksOfLater = (f, names, made) => {
+  const later = names.slice(made);
+  return [...walk(f)].some((g) => g[0] === 'var' && later.some((name) => same(name, g)));
+};
 // Keeps what formulas speak of and what is about to change: `save` gives a formula with helpers in it, `saved` has what
 // they hold.
 function keeper(isChanged, helper) {
@@ -255,7 +263,8 @@ function withCalls(w, { done, names, named, rest, helper, places }) {
       return saved;
     };
     if (early.some((e) => !e.isNew)) {
-      const isChanged = (g) => early.some((e) => !e.isNew && places.changes(e.to, g, e.f));
+      const isChanged = (g) =>
+        early.some((e) => !e.isNew && places.changes(e.to, g, e.f)) && !speaksOfLater(g, names, done.length + n);
       const saved = keepAll(keeper(isChanged, helper));
       out.push(...saved.values());
     }
@@ -278,6 +287,9 @@ function inTurn(effects, helper, places) {
   const first = [];
   const early = (f) => {
     if (!late.some((read) => [...walk(f)].some((g) => same(g, read)))) return f;
+    // What looks through a whole list that is written to has to wait, and only what it is asked for does not.
+    if (effects.some((e) => places.looksInto({ f, to: [] }, e)) && !late.some((read) => same(f, read)))
+      return [f[0], ...f.slice(1).map((a) => (Array.isArray(a) ? early(a) : a))];
     first.push({ to: helper(), f });
     return first.at(-1).to;
   };
@@ -291,6 +303,11 @@ function inTurn(effects, helper, places) {
 }
 // What is read after something was written that changes it without naming it: the length of a list that got an entry,
 // and the entries of one that was made shorter.
+const isBehindEnd = (to, f) => {
+  if (to[0] !== 'cell') return false;
+  const length = ['cell', to[1], num('length')];
+  return [...walk(same(to, length) ? f : to[2])].some((g) => same(g, length));
+};
 function lateReads(effects, places) {
   const [late, written] = [new Map(), []];
   for (const { to, f, push, isNew } of pushes(effects)) {
@@ -298,7 +315,9 @@ function lateReads(effects, places) {
     const asked = [f, ...(to[0] === 'cell' && !push ? to.slice(1) : [])].flatMap((x) => [...walk(x)]);
     const isLate = (g) => written.some((w) => !places.mayBe(w.to, g) && places.changes(w.to, g, w.f));
     for (const g of asked) if (isLate(g)) late.set(str(g), g);
-    if (!isNew) written.push({ to, f }); // What this instruction makes is spoken of as it is when it is filled
+    // What this instruction makes is spoken of as it is when it is filled. Only how long `[...list]` was is not known,
+    // so what is put behind its end counts from there.
+    if (!isNew || isBehindEnd(to, f)) written.push({ to, f });
   }
   // An entry goes before the length that finds it.
   return [...late.values()].sort((a, b) => str(b).length - str(a).length);
@@ -613,7 +632,7 @@ function functionOf({ lifted, explained, guests, naming }, guest) {
   for (const key of functions?.from ?? [])
     if (!lists.has(key)) rests.add(`an address to go back to left alone in ${text(JSON.parse(key))}`);
   const { byteAt } = made.untried;
-  const about = { fixed, operands, functions, lists, tables, leave, outputs, byteAt };
+  const about = { live: made.live, fixed, operands, functions, lists, tables, leave, outputs, byteAt };
   const written = nodes.map((n) => blockOf(n, about));
   // Where no step went, as far as the copy of the program tells.
   const unseen = new NeverRan(lifted, explained, made);
@@ -740,6 +759,7 @@ function functionOf({ lifted, explained, guests, naming }, guest) {
     initial,
     begins: opened?.begins,
     keys: made.keys,
+    addresses: opened?.addresses ?? [],
     names,
     blocks: [...bodies.values()].flat(),
     // Only when all names are settled.
@@ -885,6 +905,7 @@ export function decompile(lifted, explained, { run: index = 0, others = [] } = {
     params: takes,
     initial: main.initial,
     keys: main.keys, // Variables that were taken for keys of the program and left out
+    addresses: main.addresses, // Places with which only the interpreter finds its memory: { name } or { list, k }
     names: new Map([...parts].reverse().flatMap((f) => [...f.names])),
     listing: listed,
     missing: [...new Set(parts.flatMap((f) => f.missing))],
@@ -1055,7 +1076,10 @@ function globalOf(f, starts, globals, rests) {
   const known = new Set(values.filter((v) => v !== UNKNOWN).map(nameOf));
   const [name] = known;
   if (known.size !== 1 || !isStandard(name)) return undefined;
-  const isOwn = ({ run, initial }) => run.asNamed.has(cellOf(f, initial.at({ program: run.memory })));
+  // The code of the interpreter names it, where it uses it or when it put it there.
+  const isOwn = ({ run, initial }) =>
+    (f[0] === 'var' && run.scopes.get(f[1]) === 'global' && f[1].endsWith(`.${name}`)) ||
+    run.asNamed.has(cellOf(f, initial.at({ program: run.memory })));
   if (!starts.every(isOwn)) rests.add(`${text(f)} being ${name}`);
   return ['global', name];
 }
