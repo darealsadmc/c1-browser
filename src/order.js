@@ -124,18 +124,23 @@ export class OrderBook {
 // to change together. Nothing waits for the network either, since an answer that never comes would hold up all that is
 // behind it. But no answer should be there before the code that ran before it: its place is written behind the turns.
 // Nothing waits for `answered` for the same reason; the answer of the network that brings it has its place already.
+// An XMLHttpRequest says `load` while its answer ends, and the end is written down after that. So events right before
+// an answer are taken for its own: waiting for them would be waiting for itself.
 export function packTurns(turns) {
   const out = new Packer();
   const texts = new Map();
   const arrivals = []; // [behind how many entries, text]
   let entries = 0;
+  let own = 0; // So many of them are events since the last other turn or answer
   for (const [what, count] of turns) {
     if (what === UNKNOWN || isAnswered(what)) continue;
     if (what.startsWith('network ')) {
-      for (let i = 0; i < count; i++) arrivals.push([entries, what]);
+      for (let i = 0; i < count; i++) arrivals.push([entries - own, what]);
+      own = 0;
       continue;
     }
     entries++;
+    own = what.startsWith('event ') ? own + 1 : 0;
     out.varint(count);
     const known = texts.get(what);
     if (known === undefined) {

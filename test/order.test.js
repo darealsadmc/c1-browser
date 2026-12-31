@@ -132,6 +132,23 @@ test('the parser and the network have their place in the order, but are no code 
   assert.ok(!packTurns(before.turns).includes(0));
 });
 
+// The end of an XMLHttpRequest says `load` before it is written down. A replay that held the answer back until that
+// `load` had run waited a second for each one.
+test('an answer is not held back for the events that it brings itself', () => {
+  const at = 'network https://t.example/x';
+  // Behind all turns: no turns, then for each answer how many more entries came before it, and its text.
+  const isAt = (turns, ...behind) => {
+    const places = behind.map((more) => `${String.fromCharCode(more, at.length)}${at}`).join('');
+    const tape = packTurns(turns.map((what) => [what, 1])).toString('latin1');
+    assert.ok(tape.endsWith(`\0${places}`), JSON.stringify([turns, tape]));
+  };
+  isAt(['timer a', 'event load', at], 1);
+  isAt(['timer a', 'event progress', 'event load', at], 1);
+  isAt(['event click', 'timer a', at], 2);
+  // Of two answers in a row each has its own.
+  isAt(['timer a', 'event load', at, 'event load', at], 1, 1);
+});
+
 test('an answer that code waited for has its place in the order', () => {
   const book = (causes, turns) => {
     const made = new OrderBook();

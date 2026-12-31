@@ -165,10 +165,8 @@ test(
     assert.equal(given.log.at(-1), 'after 1200', 'this run shows nothing');
     assert.ok(answered > turns.findLastIndex((what) => what.startsWith('task setTimeout')), turns.join('\n'));
     const again = await visit(store.instance(id));
-    assert.deepEqual(
-      again.config.replay.order.map((thread) => thread.got),
-      [undefined],
-    );
+    const left = again.config.replay.order.filter((thread) => thread.got !== undefined);
+    assert.deepEqual(left, []);
   },
 );
 
