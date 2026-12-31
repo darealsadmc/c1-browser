@@ -996,7 +996,9 @@ export function decompile(lifted, explained, { run: index = 0, others = [] } = {
     taken: new Set(),
     common: new Map(),
     variables: lifted.variables,
-    functions: new NamedFunctions(lifted.textOf, lifted.makers),
+    functions: new NamedFunctions(lifted.textOf, lifted.makers, (name) =>
+      lifted.runs.find((r) => r.things.has(name))?.things.get(name),
+    ),
   };
   const about = { lifted, explained, guests, naming };
   const main = functionOf(about, guests.main);
@@ -1052,7 +1054,7 @@ export function decompile(lifted, explained, { run: index = 0, others = [] } = {
       `the handlers stand where they stood in the recording, and ${lifted.unfollowed.join(', ')} can move them`,
     );
   const heading = headingOf(takes, assumptions(leftOut.length, inside, [...same.values()].filter(Boolean)));
-  const lines = [...heading, ...interpreterIn(inside), ...inside, { text: '}' }];
+  const lines = [...heading, ...interpreterIn(inside, lifted.lacks), ...inside, { text: '}' }];
   const listed = joinedListing(parts.map((f) => f.listing()));
   const ran = new Set(listed.filter((r) => r.count).map((r) => r.pc));
   const code = marked(lines, found, new Set(listed.map((r) => r.pc).filter((pc) => !ran.has(pc))));

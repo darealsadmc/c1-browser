@@ -832,7 +832,7 @@ export class Shadow {
     const { call } = caller ?? {};
     if (call?.name !== 'new' || call.built || !(v instanceof Ref) || !this.#eyes.isNew?.(v)) return null;
     if (call.callee.v?.what !== 'function') return null;
-    call.built = this.#made(caller, { name: 'fresh', kind: 'instance', args: [] }, v);
+    call.built = this.#made(caller, { name: 'fresh', kind: 'instance', args: [], by: call.callee.v.id }, v);
     return call.built;
   }
   // `this` and every argument, also those without a parameter, which only the caller shows.

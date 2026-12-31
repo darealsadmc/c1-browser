@@ -2236,7 +2236,13 @@ function cut(records, dispatch, about, most) {
     outside.enter(f);
     passed.forEach((node, n) => n && node && outside.put(f, `f${f.code.number}.a${n - 1}`, node));
   };
-  shadowEyes.surprise = (object, key, v, isNew) => first && !isNew && unproven.spoil(object.v, key.v);
+  // What the classes of the interpreter were seen not to have: Map class -> names. The code cannot know it otherwise.
+  const lacks = new Map();
+  const classOf = new Map(); // Number of an object that an instruction made -> its class
+  shadowEyes.surprise = (object, key, v, isNew) => {
+    if (first && !isNew) unproven.spoil(object.v, key.v);
+    if (isNew && v === undefined && typeof key.v === 'string') lacks.get(classOf.get(object.v?.id))?.add(key.v);
+  };
   shadowEyes.lost = (name, node) => {
     if (first) unproven.forget();
     if (!node || !stretch || away()) return;
@@ -2320,6 +2326,11 @@ function cut(records, dispatch, about, most) {
     copied.call(node, f);
     if (stretch && !f.outside) literals.made(node, f);
     if (!step && node.name === 'fresh' && node.v instanceof Ref && madeIn.size < MOST_MADE) madeIn.set(node.v.id, f.id);
+    if (step && node.name === 'fresh' && /^(instance|function)$/.test(node.kind)) {
+      const by = node.by ?? node.kind;
+      classOf.set(node.v?.id, by);
+      if (!lacks.has(by)) lacks.set(by, new Set());
+    }
     const isNewList = node.name === 'fresh' && node.kind === 'array' && !node.args.length;
     if (isNewList && stretch && !away() && node.v instanceof Ref) stretch.ends.made(node.v, node.length);
     if (step && !away()) movesHandlers(node);
@@ -2450,6 +2461,8 @@ function cut(records, dispatch, about, most) {
     codes: shadow.codes,
     textOf: functionTexts(records, shadow.codes),
     makers: functions.texts(),
+    // What none of them has
+    lacks: [...lacks.values()].reduce((all, names) => all?.intersection(names) ?? names, null),
     names: names.given,
   };
   // What is given back has functions of this pass in it, and each of them holds all that is named here: every value of

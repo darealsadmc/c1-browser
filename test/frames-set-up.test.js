@@ -150,6 +150,7 @@ const LISTED = {
   sets: `${PLAIN.sets} this.own = []; if (up) for (let i = 0; i < 1; i++) this.own.push([2, up.defs[1]]);`,
   defs: `${KEEPS} for (let i = 0; i < me.own.length; i++) me.defs[me.own[i][0]] = me.own[i][1];`,
 };
+const KEPT = { kept: 'me.fn || (me.fn = ' };
 const SCOPE = {
   program: 'scope',
   before: 'const W = { k: 2 };',
@@ -157,6 +158,8 @@ const SCOPE = {
   begin: `${PLAIN.begin} me.scope = this ?? W;`,
 };
 const MORE = {
+  'whose function is kept': KEPT,
+  'that runs at once, its function kept': { ...KEPT, program: 'atOnce' },
   'in a block, with its address in a table': { ...TABLE, program: 'deep' },
   'that runs at once and works on an object': SCOPE,
   'that is called once': { program: 'once' },
@@ -176,7 +179,19 @@ const MORE = {
   },
 };
 const blocksOf = (pick, more) => {
-  const { program, sets, child, defs, begin, goes, out, puts, names = '', before = '' } = { ...PLAIN, ...more };
+  const {
+    program,
+    sets,
+    child,
+    defs,
+    begin,
+    goes,
+    out,
+    puts,
+    names = '',
+    kept = '',
+    before = '',
+  } = { ...PLAIN, ...more };
   const all = [
     ...['', 'f.s.push(f.args[C[f.ip++]]);', 'f.s.push(C[f.ip++]);', two('+'), two('*'), out],
     ...['f.s.push(f.child(C[f.ip++]).makeFn());', `${EACH} f.s.push(f.s.pop().apply(undefined, l));`, puts],
@@ -186,7 +201,7 @@ const blocksOf = (pick, more) => {
   ].map((body) => (body === puts ? `${names} ${body}` : body));
   return `${before} const C = [${BLOCKS[program]}], AT = [${AT[program]}], T = [${AT[program].map((at, n) => `[${at}, ${n - 1}]`)}];
     class VM { constructor(at, up) { ${sets} } child(id) { ${child} }
-      makeFn() { const me = this; return function () { me.args = arguments; me.ip = me.at; me.s = []; ${defs} ${begin} return me.run(); }; }
+      makeFn() { const me = this; return ${kept}function () { me.args = arguments; me.ip = me.at; me.s = []; ${defs} ${begin} return me.run(); }${kept && ')'}; }
       ${pick(all).replace('!f.out', goes)} }
     const main = new VM(0, null).makeFn();`;
 };
