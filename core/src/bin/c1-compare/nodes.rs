@@ -17,7 +17,7 @@ use c1_core::value::{text_of_number, Val};
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 /// A value as test/told-lifts.js writes it
-fn value(all: &mut Formulas, v: Option<Val>) -> String {
+pub fn value(all: &mut Formulas, v: Option<Val>) -> String {
     match v {
         None => "\"?\"".into(),
         Some(Val::Other) => "{\"x\":0}".into(),
@@ -30,10 +30,10 @@ fn value(all: &mut Formulas, v: Option<Val>) -> String {
         }
     }
 }
-fn list(all: impl IntoIterator<Item = String>) -> String {
+pub fn list(all: impl IntoIterator<Item = String>) -> String {
     format!("[{}]", all.into_iter().collect::<Vec<_>>().join(","))
 }
-fn sorted(all: impl IntoIterator<Item = String>) -> String {
+pub fn sorted(all: impl IntoIterator<Item = String>) -> String {
     let mut all: Vec<String> = all.into_iter().collect();
     all.sort_by(|a, b| a.encode_utf16().cmp(b.encode_utf16()));
     list(all)

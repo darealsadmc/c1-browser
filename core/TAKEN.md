@@ -118,6 +118,12 @@ on random lines, and runs these before and after on real lists. All 33 planted f
 asks the engine it runs in; `test/core-settled.test.js` looks whether each of them is really there. All 31 planted
 faults showed.
 
+`core/src/instructions/said.rs` takes `globalOf`, `sameEverywhere`, `ofProgram`, `changingLists`, `programSays` and
+`readAhead` of `src/decompile.js`. Constants that the interpreter spells out in a list, `saidFor` with
+`src/frame-start.js` behind it, come from the caller. `test/core-said.test.js` puts objects of the browser, lists of
+constants and texts into the lifts of random VMs, and gives them a second recording. 35 of 38 planted faults showed. Two
+others change nothing, and no lift has a program that is a text: there `ofProgram` could answer where it does not.
+
 ## Not taken yet
 
 - What only the formulas of a program need, all that hangs on `isNew` of the eyes: spreads, `for in`, accessors,

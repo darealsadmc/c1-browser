@@ -178,6 +178,7 @@ pub fn lifted(all: &mut Formulas, json: &Json) -> Told<Lifted> {
         cuts: Vec::new(),
         sites: named_numbers(all, json, "sites")?,
         names: named_numbers(all, json, "names")?,
+        globals: named_numbers(all, json, "globals")?,
         origins: HashMap::new(),
         start: all.word("start"),
         is_pausing: matches!(json.get("pausing"), Some(Json::Bool(true))),
@@ -212,6 +213,9 @@ pub fn lifted(all: &mut Formulas, json: &Json) -> Told<Lifted> {
             ),
             outputs: of(run, "outputs").iter().map(|f| formula(all, f)).collect::<Told<_>>()?,
             constants: of(run, "constants").iter().map(|name| word(all, name)).collect::<Told<HashSet<_>>>()?,
+            said: of(run, "said").iter().map(|at| place(all, at, is_global(at))).collect::<Told<_>>()?,
+            named: of(run, "named").iter().map(|at| place(all, at, is_global(at))).collect::<Told<_>>()?,
+            ahead: of(run, "ahead").iter().map(|name| word(all, name)).collect::<Told<_>>()?,
             entry: number(need(run, "entry")?).ok_or("a run begins nowhere")?,
             caller: run.get("caller").map(|json| caller(all, json)).transpose()?,
             values: run

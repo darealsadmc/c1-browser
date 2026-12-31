@@ -16,7 +16,7 @@ export function valueOf(v) {
   return v.what === 'text' ? { c: v.id } : { o: v.id };
 }
 /** The lift as one line, without its shapes and ways. `more`: what else belongs into that line */
-export function liftOf({ runs, steps, dispatch, isHandler, listed, literalOf, began }, more = {}) {
+export function liftOf({ runs, steps, dispatch, isHandler, listed, literalOf, began, globals }, more = {}) {
   const [code, cuts, arrays, plain, handlers] = [new Set(), new Map(), new Set(), new Set(), new Set()];
   const copied = new Set();
   const value = (v) => {
@@ -44,6 +44,7 @@ export function liftOf({ runs, steps, dispatch, isHandler, listed, literalOf, be
   const sites = new Map(runs.map((r) => [r.program, literalOf?.(r.program)]).filter(([, site]) => site !== undefined));
   const from = (origin) => [...(began ?? [])].filter(([place, o]) => place && o === origin).map(([place]) => place);
   const pairs = (all) => [...all].filter(([place]) => place).map(([place, v]) => [place, value(v)]);
+  const known = (places) => [...(places ?? [])].filter(Boolean);
   const endOf = (ends) => (ends?.returns ? { returns: told(ends.returns) } : ends && { loop: ends });
   const maybe = (name, f) => f && { [name]: told(f) };
   const stretch = (s) => ({
@@ -87,6 +88,7 @@ export function liftOf({ runs, steps, dispatch, isHandler, listed, literalOf, be
       things: pairs(things),
       outputs: [...outputs.values()].map(told),
       constants: [...(constants ?? [])],
+      ...{ said: known(r.asWritten), named: known(r.asNamed), ahead: known(r.asRead) },
       entry: r.entry,
       ...(r.parent && { caller: callerOf(r.parent) }),
       ...(r.values && { values: r.values.map(value) }),
@@ -106,6 +108,7 @@ export function liftOf({ runs, steps, dispatch, isHandler, listed, literalOf, be
   for (const [name, set] of Object.entries(sets)) all[name] = [...set];
   const about = {
     ...{ sites: [...sites].map(([id, site]) => [id, `${site}`]), names: [...names] },
+    globals: [...(globals ?? [])],
     ...{ own: from(OWN), workedOut: from(WORKED_OUT), cuts: [...cuts.values()] },
   };
   return str({ ...all, ...more, ...about });

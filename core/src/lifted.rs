@@ -169,6 +169,12 @@ pub struct Run {
     /// What the script read when it was over
     pub outputs: Vec<F>,
     pub constants: HashSet<Id>,
+    /// Places that hold what the code of the script itself says, `var bits = 0`, and not what was given
+    pub said: HashSet<Place>,
+    /// Those with an object of the browser that the code names, `Math`
+    pub named: HashSet<Place>,
+    /// Variables that had something of the program in them before its first instruction began
+    pub ahead: Vec<Id>,
     /// The address where it began
     pub entry: f64,
     pub caller: Option<Caller>,
@@ -215,6 +221,8 @@ pub struct Lifted {
     pub sites: HashMap<u32, Id>,
     /// Number of a function -> what it is and where its code is
     pub names: HashMap<u32, Id>,
+    /// Number of an object of the browser -> the name by which the script found it
+    pub globals: HashMap<u32, Id>,
     pub origins: HashMap<Place, Origin>,
     /// The name of the beginning of an instruction
     pub start: Id,

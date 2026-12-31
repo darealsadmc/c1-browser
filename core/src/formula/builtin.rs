@@ -61,6 +61,19 @@ const OF_FUNCTIONS: &str = " constructor apply bind call toString ";
 const OF_OBJECTS: &str =
     " constructor __defineGetter__ __defineSetter__ hasOwnProperty __lookupGetter__ __lookupSetter__ isPrototypeOf \
     propertyIsEnumerable toString valueOf toLocaleString ";
+/// Of the language too, but not every browser has them
+const NEWER: &str =
+    " AggregateError AsyncDisposableStack Atomics DisposableStack FinalizationRegistry Float16Array Iterator \
+    SharedArrayBuffer SuppressedError Temporal ";
+/// Of the browser
+const BROWSER: &str =
+    " window self top parent frames document navigator location screen history localStorage sessionStorage indexedDB \
+    caches performance crypto visualViewport speechSynthesis chrome console fetch atob btoa matchMedia \
+    getComputedStyle postMessage requestAnimationFrame addEventListener setTimeout setInterval queueMicrotask Intl \
+    WebAssembly XMLHttpRequest WebSocket Worker SharedWorker Blob URL URLSearchParams Headers Request Response \
+    FormData FileReader TextEncoder TextDecoder AudioContext OfflineAudioContext webkitAudioContext OffscreenCanvas \
+    Image Audio Path2D RTCPeerConnection Notification MutationObserver IntersectionObserver ResizeObserver \
+    PerformanceObserver MediaSource MediaRecorder EventSource ";
 /// The objects of the language and their own methods. Node also has Error.prepareStackTrace, and no browser does.
 const METHODS: &[(&str, &str)] = &[
     ("Array", " isArray from fromAsync of "),
@@ -94,6 +107,13 @@ const METHODS: &[(&str, &str)] = &[
     ("String", " fromCharCode fromCodePoint raw "),
     ("Symbol", " for keyFor "),
 ];
+fn is_of_language(name: &str) -> bool {
+    [TYPED, ERRORS, ALONE].iter().any(|list| is_in(list, name)) || METHODS.iter().any(|(of, _)| *of == name)
+}
+/// Whether a script finds something of the language or of the browser by this name. The same as src/standard.js.
+pub fn is_standard(name: &str) -> bool {
+    is_of_language(name) || is_in(NEWER, name) || is_in(BROWSER, name)
+}
 /// Whether the language has a function of this name in one of its own objects, such as Math.imul, or in every text for
 /// a holder without a name.
 pub fn has_method(holder: &str, name: &str) -> bool {
@@ -109,7 +129,7 @@ pub fn has_method(holder: &str, name: &str) -> bool {
                 || holder == "Uint8Array" && is_in(" fromBase64 fromHex ", name)
         }
         _ if is_in(ERRORS, holder) => is_in(OF_FUNCTIONS, name) || is_own("Error"),
-        _ if is_in(ALONE, holder) || METHODS.iter().any(|(of, _)| *of == holder) => is_in(OF_FUNCTIONS, name),
+        _ if is_of_language(holder) => is_in(OF_FUNCTIONS, name),
         _ => return false,
     };
     inherited || is_own(holder) || is_in(OF_OBJECTS, name)

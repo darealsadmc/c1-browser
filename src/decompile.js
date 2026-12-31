@@ -860,18 +860,7 @@ function functionOf({ lifted, explained, guests, naming }, guest) {
   const first = readAhead(starts, places);
   while (carried(bodies, places, entry, says, first)) live = shortest(bodies, places, entry, takes);
   const elsewhere = guest === guests.main ? guests.elsewhere : [];
-  const targets = listsWritten(explained);
-  // Writing to `lists[x]` can change any list that lies in another one.
-  const reachesOthers = [...targets].some((key) => !tables.isSet(JSON.parse(key)));
-  const isChanging = (list) => targets.has(str(list)) || (reachesOthers && tables.wasListed(list));
-  // Entries of the program, where its operands are put together from pieces of them.
-  const ofProgram = (f) => {
-    if (f[0] !== 'cell' || !isNum(f[2]) || !(run.memory instanceof Ref)) return undefined;
-    const at = starts.map((s) => s.initial.at({ program: s.run.memory }));
-    if (!at.every((x) => evaluate(f[1], x) === run.memory)) return undefined;
-    const [v, ...others] = at.map((x) => evaluate(f, x));
-    return typeof v === 'number' && others.every((x) => x === v) ? num(v) : undefined;
-  };
+  const isChanging = changingLists(explained, tables);
   // Constants that the interpreter keeps in a list which its code spells out, and in which it does nothing but look.
   const atStart = (f) => evaluate(f, initial.at({ program: run.memory }));
   let used; // Null if one instruction could do anything
@@ -886,7 +875,7 @@ function functionOf({ lifted, explained, guests, naming }, guest) {
     globalOf(f, starts, lifted.globals, rests) ??
     (f[0] === 'cell' && isChanging(f[1])
       ? undefined
-      : (ofProgram(f) ?? saidFor(f) ?? sameEverywhere(f, starts, elsewhere, { assumed, rests })));
+      : (ofProgram(f, starts) ?? saidFor(f) ?? sameEverywhere(f, starts, elsewhere, { assumed, rests })));
   if (settle(bodies, live, known)) live = shortest(bodies, places, entry, takes);
   if (askNoMethods(bodies, entry, { places, initial, program: run.memory, leave }))
     live = shortest(bodies, places, entry, takes);
@@ -1225,7 +1214,7 @@ function joinedListing(listings) {
 
 // The name of an object of the browser, such as Math, that every run found in this place.
 // One that was given to the interpreter can be another one next time.
-function globalOf(f, starts, globals, rests) {
+export function globalOf(f, starts, globals, rests) {
   const values = starts.map(({ run, initial }) => evaluate(f, initial.at({ program: run.memory })));
   const nameOf = (v) => (v instanceof Ref ? globals.get(v.id) : undefined);
   const known = new Set(values.filter((v) => v !== UNKNOWN).map(nameOf));
@@ -1241,7 +1230,7 @@ function globalOf(f, starts, globals, rests) {
 // An interpreter can keep the constants of its program in a list of their own. An entry of a list that no instruction
 // writes to is taken for one if it was the same in every recording. Nothing proves that, so it is marked in the code.
 // Everything else, such as the length of a text that was given, stays what it is: where it came from is known.
-function sameEverywhere(f, starts, elsewhere, { assumed, rests }) {
+export function sameEverywhere(f, starts, elsewhere, { assumed, rests }) {
   if (!elsewhere.length || f[0] !== 'cell' || !isNum(f[2]) || typeof f[2][1] !== 'number') return undefined;
   const isList = f[1][0] === 'var' || f[1][0] === 'object' || (f[1][0] === 'cell' && f[1][1][0] === 'object');
   if (!isList) return undefined;
@@ -1255,10 +1244,22 @@ function sameEverywhere(f, starts, elsewhere, { assumed, rests }) {
   rests.add(`${place} being ${value}`); // The mark in the code goes when it is calculated with
   return Object.assign(num(v), { 2: 'assumed' });
 }
-// The lists that any instruction of the VM writes to: registers, stacks and memory.
-function listsWritten(explained) {
+// Entries of the program, where its operands are put together from pieces of them.
+export function ofProgram(f, starts) {
+  const [{ run }] = starts;
+  if (f[0] !== 'cell' || !isNum(f[2]) || !(run.memory instanceof Ref)) return undefined;
+  const at = starts.map((s) => s.initial.at({ program: s.run.memory }));
+  if (!at.every((x) => evaluate(f[1], x) === run.memory)) return undefined;
+  const [v, ...others] = at.map((x) => evaluate(f, x));
+  return typeof v === 'number' && others.every((x) => x === v) ? num(v) : undefined;
+}
+// Whether an instruction of the VM can write to a list: registers, stacks and memory.
+export function changingLists(explained, tables) {
   const ways = [...explained.opcodes.values()].flatMap((o) => [...o.blocks.values()].flat());
-  return new Set(ways.flatMap((w) => w.effects.filter((e) => e.target).map((e) => str(e.target[0]))));
+  const targets = new Set(ways.flatMap((w) => w.effects.filter((e) => e.target).map((e) => str(e.target[0]))));
+  // Writing to `lists[x]` can change any list that lies in another one.
+  const reachesOthers = [...targets].some((key) => !tables.isSet(JSON.parse(key)));
+  return (list) => targets.has(str(list)) || (reachesOthers && tables.wasListed(list));
 }
 const writtenIn = (bodies) => new Set([...bodies.values()].flat().flatMap((b) => b.body.map((s) => str(s.to))));
 // Such a value stands in the code itself, unless its place gets another value later.
@@ -1307,7 +1308,7 @@ export function usedOtherwise(bodies, atStart) {
 
 // What the program says at each place, and the texts that the interpreter holds in variables, such as an alphabet: only
 // what nothing ever writes to. For evaluate().
-function programSays({ starts, tables, run, lifted }) {
+export function programSays({ starts, tables, run, lifted }) {
   const at = starts.map((s) => s.initial.at({ program: s.run.memory }));
   const same = (values) => (values.every((v) => Object.is(v, values[0])) ? values[0] : UNKNOWN);
   const variables = new Map();
@@ -1334,7 +1335,7 @@ function programSays({ starts, tables, run, lifted }) {
   };
 }
 // The numbers that the interpreter had read from the program before its first instruction began.
-function readAhead(starts, places) {
+export function readAhead(starts, places) {
   const first = new Map();
   for (const name of starts[0].run.asRead ?? []) {
     const [v, ...others] = starts.map((s) => (s.run.asRead?.has(name) ? s.initial.variables.get(name) : undefined));

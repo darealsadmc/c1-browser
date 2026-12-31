@@ -26,6 +26,7 @@ mod lifts;
 mod loops;
 mod nodes;
 mod pops;
+mod said;
 mod searches;
 mod settled;
 
@@ -672,9 +673,10 @@ fn main() -> ExitCode {
         "regexp" => searches::searched,
         "algorithms" => algorithms::named,
         "pops" => pops::told_all,
+        "said" => said::told_all,
         "settled" => settled::told_all,
         _ => {
-            eprintln!("c1-compare formulas|flow|frames|loops|explain|keys|instructions|regexp|algorithms|pops|settled FILE");
+            eprintln!("c1-compare formulas|flow|frames|loops|explain|keys|instructions|regexp|algorithms|pops|said|settled FILE");
             return ExitCode::FAILURE;
         }
     };
