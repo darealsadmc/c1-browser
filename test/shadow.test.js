@@ -40,6 +40,26 @@ test('a calculation that is wrong here does not go unnoticed', { skip }, async (
   }
 });
 
+test('one place is one node, unless an eye asks for each way to it', { skip }, async () => {
+  const records = await steps(
+    `const all = [{ a: 1, t: 'x' + 1 }, { a: 2, t: 'y' }]; let s = '';
+    for (const n of [0, 1, 0, 1]) { const one = all[n]; s += one.a + one.t; } all[0].a; all[1].a; s;`,
+    '--steps',
+  );
+  const readsOf = (everyRead) => {
+    const reads = new Map(); // Place -> the nodes that reading it gave
+    const load = (node, object, key) => {
+      if (key.v !== 'a' && key.v !== 't') return;
+      const place = `${object.v.id}.${key.v}`;
+      reads.set(place, (reads.get(place) ?? new Set()).add(node));
+    };
+    new Shadow(records, { load, everyRead }).run(stepsOf(records));
+    return [...reads.values()].map((nodes) => nodes.size);
+  };
+  assert.deepEqual(readsOf(undefined), [1, 1, 1, 1]);
+  assert.ok(readsOf(true).every((count) => count > 1));
+});
+
 // Each line has a value that src/shadow.js calculates with: the length of a list, a place in a text, a name.
 const LISTS = `class A { #next(n) { return n + 1; } step(n) { return this.#next(n); } }
   const list = [3, 1, 2], a = new A(), text = 'some letters'; let out = 0;

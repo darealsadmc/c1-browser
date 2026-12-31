@@ -170,6 +170,62 @@ const PLACED = {
   'a place without a reading': ['const l = [1, 2], n = [1]; l[n[0]] = 9; l.join()'],
   'another field': ['const l = { a: 1 }; l["x" + r] = 9; l.a'],
 };
+// An object that a reading chose: r is 0 or 1, and with the other one all that is in it would be something else.
+const OBJECTS = 'const O = [{ a: 1, l: [5] }, { a: 2, l: [6] }], L = [[1, 9], [2, 9]];';
+const CHOSEN = {
+  // [program, sources of what is handed out]
+  'a field': ['O[r].a', 'choice'],
+  'a field read before': ['O[0].a; O[1].a; O[r].a', 'choice'],
+  'a field of a field': ['O[r].l[0]', 'choice'],
+  'an entry': ['L[r][0]', 'choice'],
+  'a text that was written': ['const x = [{ t: String(1) }, { t: String(2) }]; x[r].t', 'choice'],
+  'bytes in a list': ['[new Uint8Array([1]), new Uint8Array([2])][r][0]', 'choice'],
+  'out of a Map': ['[new Map([["k", 1]]), new Map([["k", 2]])][r].get("k")', 'choice'],
+  'by at()': ['O.at(r).a', 'choice'],
+  'by find()': ['O.find((x, n) => n === r).a', 'choice'],
+  'given to a function': ['((x) => x.a)(O[r])', 'choice'],
+  'given with others': ['((...x) => x[0].a)(O[r])', 'choice'],
+  'kept in an object': ['const h = { v: O[r] }; h.v.a', 'choice'],
+  JSON: ['JSON.stringify(L[r])', 'choice'],
+  join: ['L[r].join()', 'choice'],
+  loop: ['let s = ""; for (const x of L[r]) s += x; s', 'choice'],
+  callback: ['let s = ""; L[r].forEach((x) => { s += x; }); s', 'choice'],
+  'taken apart': ['const [x] = L[r]; x', 'choice'],
+  'fields taken apart': ['const { a } = O[r]; a', 'choice'],
+  copy: ['({ ...O[r] }).a', 'maybe'],
+  'copy of a list': ['[...L[r]][0]', 'maybe'],
+  slice: ['L[r].slice()[0]', 'maybe'],
+  map: ['L[r].map((x) => x)[0]', 'maybe'],
+  assign: ['Object.assign({}, O[r]).a', 'maybe'],
+  names: ['Object.keys([{ a: 1 }, { b: 1 }][r])[0]', 'maybe'],
+  'in a Map': ['new Map([["k", O[r]]]).get("k").a', 'maybe'],
+  'a function': ['[() => 1, () => 2][r]()', 'choice'],
+  'a function by its name': ['({ f: () => 1, g: () => 2 })["fg"[r]]()', 'choice'],
+  'a method': ['[{ f: () => 1 }, { f: () => 2 }][r].f()', 'choice'],
+  'a function with call()': ['[() => 1, () => 2][r].call(null)', 'choice'],
+  'a built-in function': ['[Math.floor, Math.ceil][r](1.5)', 'choice'],
+  // What was read in a chosen place before is not chosen by that when it is read in a fixed one.
+  'the first one after that': ['O[r].a; O[0].a'],
+  'its field after that': ['O[r].a; O[r].l; O[0].l[0]'],
+  'an entry after that': ['const l = [1, 2]; l[r]; l[0] + l[1]'],
+  'a text after that': ['const l = ["ab", "cd"]; l[r]; l[0]'],
+  'bytes after that': ['const l = new Uint8Array([5, 6]); l[r]; l[0]'],
+  'both of them': ['L[r]; L[0][0] + L[1][0]'],
+};
+for (const [name, [code, how]] of Object.entries(CHOSEN))
+  test(`an object that a reading chose: ${name}`, { skip }, async () => {
+    const from = await handedOut(
+      `const r = (${R} * 2) | 0; ${OBJECTS} Symbol.for(String(eval(${JSON.stringify(code)})));`,
+    );
+    assert.deepEqual(new Set(from.map(([, one]) => one)), new Set(how ? [`Math.random:${how}`] : []));
+  });
+test('a reading in a chosen place has what chose it beside its own source', { skip }, async () => {
+  const said = async (code) =>
+    (await handedOut(`const r = (${R} * 2) | 0, l = ['q' + Date.now(), 'b']; ${code}`)).map(([, from]) => from);
+  assert.ok((await said('Symbol.for(l[r]);')).every((from) => from.includes('Math.random:choice')));
+  assert.deepEqual(await said('l[r]; Symbol.for(l[0]);'), ['Date.now:value']);
+});
+
 for (const [name, [code, how]] of Object.entries(PLACED))
   test(`a place that a reading chose: ${name}`, { skip }, async () => {
     const from = await handedOut(`const r = (${R} * 2) | 0; Symbol.for(String(eval(${JSON.stringify(code)})));`);

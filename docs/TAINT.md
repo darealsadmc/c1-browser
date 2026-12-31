@@ -164,6 +164,11 @@ functions changed. Everything else is `unknown: ...`, with what it is: a field o
   `choice`, until something is written to it at a known place. The same holds for the places that `splice`, `fill`, `set`, `copyWithin` and the
   functions of a `DataView` are given, for `slice(r)` and for a window onto a buffer that begins at `r`. An object with numbers as keys counts
   as a list. A chosen name, `o['a' + r] = 9`, says nothing about the other fields.
+- A reading that only decides how many entries there are, such as the end `r` of `slice(0, r)`, is a `choice` of the length and of the list as a
+  whole, and not of its entries: with another length there are more or less of the same ones. A packed body does not name it for each field.
+  Its length is handed out beside the entries, as `length`. An entry does have it where another length gives another entry: behind such a list
+  in `concat`, after `reverse`, with a place counted from the end (`pop`, `at(-1)`, `slice(-1)`), in what `reduce` or `every` made of all of
+  them, and where nothing is there. Whether an entry is there at all is a decision, and so is a loop over the list: neither is told.
 - The name of a field has sources of its own, also in a copy of the object. After functions that move fields and are not followed one by one,
   such as `JSON.parse` and `Object.fromEntries`, a name has the sources of the whole as `maybe`, as its value does.
 - A function that a built-in runs is given the entry, its place, or what it gave before (`reduce`). The place is a constant. A Map, a Set and

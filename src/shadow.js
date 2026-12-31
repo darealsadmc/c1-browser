@@ -414,6 +414,11 @@ const numbered = (list = [], isKept = false) => ({
     if (!isKept || list[id] === undefined) list[id] = v;
   },
 });
+// Whether the place that is read can be another one the next time.
+const isLookedFor = (object, key) => object.op !== 'const' || key.op !== 'const';
+// Whether a place was found by another object or another key than these. Two constants are the same one.
+const isOtherWay = (was, ...now) =>
+  was.some((node, n) => node !== now[n] && !(node.op === 'const' && now[n].op === 'const'));
 // Where in the code a function is right now.
 const siteOf = ({ code, last }) => `${code.number}:${last?.offset}`;
 const isFunctionOf = (node, { script, start }) => {
@@ -1150,14 +1155,14 @@ export class Shadow {
       node = { op: 'cell', args: [object, key], v, cell, serial: ++this.#serial };
       if (cell) this.#cells.set(cell, { node, epoch: this.#written, at: this.steps });
     } else if (
-      (typeof key.v === 'number' || typeof v === 'number') &&
+      (typeof key.v === 'number' || typeof v === 'number' || (this.#eyes.everyRead && isLookedFor(object, key))) &&
       node.cell !== cell &&
       object.v.what !== 'scope'
     ) {
       // Known, because it was written in this stretch. That it was read all the same matters when a VM runs code it
       // just wrote, or keeps its position as `machine.at`.
       node = { op: 'cell', args: [object, key], v, cell, from: node, serial: ++this.#serial };
-    } else if (this.#eyes.everyRead && node.op === 'cell' && node.args[1] !== key && key.op !== 'const') {
+    } else if (this.#eyes.everyRead && node.op === 'cell' && node.cell === cell && isOtherWay(node.args, object, key)) {
       // The same place, but found in another way.
       node = { op: 'cell', args: [object, key], v, cell, from: node, serial: ++this.#serial };
     }
