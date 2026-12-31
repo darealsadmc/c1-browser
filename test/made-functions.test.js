@@ -2,6 +2,8 @@
 // `x.filter((one) => one > y)`: what they do depends on the list, so the call has to stay in the code with all of them.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { lift } from '../src/lift.js';
+import { traceOf } from '../src/step-traces.js';
 import { skip } from './hook.js';
 import { answer, KINDS, read, runs } from './one-instruction.js';
 
@@ -86,4 +88,19 @@ for (const [kind, scriptOf] of Object.entries(KINDS))
         }
         assert.equal(gave, answer(source, inputs), made.code);
       }
+    });
+
+// Functions in front of the VM that only one of the inputs calls: V8 has other numbers for all behind them.
+for (const [kind, scriptOf] of Object.entries(KINDS))
+  for (const [name, inputs] of Object.entries({ fewer: [9, 1], more: [1, 9] }))
+    test(`${kind}: another input that calls ${name} functions before`, { skip }, async () => {
+      const source = `((x, y, z) => { const a = () => 1, b = () => 2, c = () => 3; if (z > 5) { a(); b(); c(); }
+        return ${scriptOf('r[t] = x.filter((one) => one > y);', '')}(x, y, z); })`;
+      const [[first], [second]] = [
+        await traceOf(`${source}([5, 12, 7, 30], 6, ${inputs[0]})`),
+        await traceOf(`${source}([5, 12, 7, 30], 6, ${inputs[1]})`),
+      ];
+      const like = lift(first);
+      assert.equal(like.makers.size, 1);
+      assert.deepEqual([...lift(second, { like }).makers], [...like.makers]);
     });
