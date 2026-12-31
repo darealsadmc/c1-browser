@@ -2,6 +2,7 @@
 import { md5 } from './digests.js';
 
 const MOST_SITES = 200;
+const NO_READING = new Set(['Page events', 'Page building', 'Packing']);
 export const MOST_NAMES = 400;
 
 const nameOf = (url) => {
@@ -34,7 +35,7 @@ export function summary(items, scripts, at) {
   for (const [url, digest] of scripts) if (nameOf(url)) (texts[nameOf(url)] ??= new Set()).add(digest);
   const names = {
     hosts: all('send', (i) => nameOf(i.url).split('/')[0]),
-    readings: all('take', (i) => (i.group === 'Page events' || i.group === 'Packing' ? '' : i.name)),
+    readings: all('take', (i) => (NO_READING.has(i.group) ? '' : i.name)),
     cookies: all('store', (i) => i.name),
     scripts: Object.keys(texts),
   };

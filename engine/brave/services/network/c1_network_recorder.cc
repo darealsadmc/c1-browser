@@ -10,6 +10,7 @@
 #include "base/command_line.h"
 #include "base/memory/unsafe_shared_memory_region.h"
 #include "base/no_destructor.h"
+#include "base/strings/string_number_conversions.h"
 #include "base/synchronization/lock.h"
 #include "base/time/time.h"
 #include "brave/components/c1/c1.mojom.h"
@@ -71,6 +72,16 @@ class Recorder {
     base::AutoLock lock(lock_);
     std::erase_if(followed_, [&](const auto& f) { return f.second == number; });
     sizes_.erase(number);
+    closed_by_page_.erase(number);
+  }
+
+  void ClosedByPage(uint32_t number) {
+    base::AutoLock lock(lock_);
+    if (sizes_.contains(number)) closed_by_page_.insert(number);
+  }
+  bool IsClosedByPage(uint32_t number) {
+    base::AutoLock lock(lock_);
+    return closed_by_page_.contains(number);
   }
 
   void Follow(uint32_t number, const net::UploadDataStream* upload) {
@@ -93,6 +104,7 @@ class Recorder {
   uint64_t next_ GUARDED_BY(lock_) = 0;
   std::map<uint32_t, std::array<uint64_t, 2>> sizes_ GUARDED_BY(lock_);  // Received and sent, of requests that are still running
   std::map<const void*, uint32_t> followed_ GUARDED_BY(lock_);
+  std::set<uint32_t> closed_by_page_ GUARDED_BY(lock_);  // Of the sockets in `sizes_`
 };
 
 std::atomic<Recorder*> g_recorder{nullptr};
@@ -100,7 +112,7 @@ Recorder* Get() { return g_recorder.load(std::memory_order_acquire); }
 uint32_t Number(const net::URLRequest& request) { return request.net_log().source().id; }
 
 // Contexts can be older than the recorder.
-class LeftOut {
+class PrivateContexts {
  public:
   void Set(const net::URLRequestContext* context, bool on) {
     base::AutoLock lock(lock_);
@@ -110,8 +122,8 @@ class LeftOut {
     base::AutoLock lock(lock_);
     return contexts_.contains(Key(context));
   }
-  static LeftOut& Get() {
-    static base::NoDestructor<LeftOut> all;
+  static PrivateContexts& Get() {
+    static base::NoDestructor<PrivateContexts> all;
     return *all;
   }
 
@@ -121,6 +133,11 @@ class LeftOut {
   base::Lock lock_;
   std::set<uintptr_t> contexts_ GUARDED_BY(lock_);
 };
+
+bool RecordsPrivate() {
+  static const bool yes = base::CommandLine::ForCurrentProcess()->HasSwitch(c1::kRecordPrivateSwitch);
+  return yes;
+}
 
 constexpr size_t kPart = 32 * 1024;
 
@@ -160,18 +177,17 @@ void C1StartNetworkRecorder(base::OnceCallback<void(mojo::GenericPendingReceiver
   });
 }
 
-void C1LeaveOut(const net::URLRequestContext* context, bool leave_out) {
-  static const bool everything = base::CommandLine::ForCurrentProcess()->HasSwitch(c1::kRecordPrivateSwitch);
-  if (!everything) LeftOut::Get().Set(context, leave_out);
-}
+void C1MarkPrivate(const net::URLRequestContext* context, bool is_private) { PrivateContexts::Get().Set(context, is_private); }
 
 void C1NetworkRequest(const net::URLRequest& request, const std::string& url, const std::optional<std::string>& id, uint32_t process) {
   Recorder* recorder = Get();
-  if (!recorder || LeftOut::Get().Has(request.context())) return;
+  const bool is_private = PrivateContexts::Get().Has(request.context());
+  if (!recorder || (is_private && !RecordsPrivate())) return;
   recorder->Open(Number(request));
   recorder->Write(Kind::kNetworkRequest, Number(request), [&](BrowserRecord& r) {
     r.Latin1(Id::kUrl, url).U64(Id::kProcess, process);
     if (id) r.Latin1(Id::kRequest, *id);
+    if (is_private) r.U64(Id::kFlags, 1);
   });
 }
 
@@ -211,6 +227,12 @@ void C1NetworkEnd(const net::URLRequest& request, int error) {
   recorder->Close(Number(request));
 }
 
+std::optional<std::string> C1CookieRequest(const net::URLRequest& request) {
+  Recorder* recorder = Get();
+  if (!recorder || !recorder->Sizes(Number(request))) return std::nullopt;
+  return "c1:" + base::NumberToString(Number(request));
+}
+
 void C1SocketHeaders(uint32_t number, const std::vector<std::pair<std::string, std::string>>& headers) {
   if (Recorder* recorder = Get())
     recorder->Write(Kind::kNetworkRequest, number, [&](BrowserRecord& r) { r.Latin1(Id::kMethod, "GET").Latin1(Id::kHeaders, Lines(headers)); });
@@ -240,23 +262,32 @@ void C1SocketData(uint32_t number, bool sent, int opcode, bool last, base::span<
   } while (!bytes.empty());
 }
 
+void C1SocketClosedByPage(uint32_t number) {
+  if (Recorder* recorder = Get()) recorder->ClosedByPage(number);
+}
+
 void C1SocketEnd(uint32_t number, int error, uint32_t code, const std::string& reason) {
   Recorder* recorder = Get();
   if (!recorder) return;
   const auto sizes = recorder->Sizes(number);
   if (!sizes) return;
+  const uint64_t by_page = recorder->IsClosedByPage(number) ? 1 : 0;  // Not below: Write() holds the lock.
   recorder->Write(Kind::kNetworkEnd, number, [&](BrowserRecord& r) {
-    r.U64(Id::kResult, static_cast<uint64_t>(-static_cast<int64_t>(error))).U64(Id::kTotal, (*sizes)[0]).U64(Id::kCount, (*sizes)[1]).U64(Id::kFlags, code).Bytes(Id::kReason, base::as_byte_span(reason));
+    r.U64(Id::kResult, static_cast<uint64_t>(-static_cast<int64_t>(error))).U64(Id::kTotal, (*sizes)[0]).U64(Id::kCount, (*sizes)[1]).U64(Id::kFlags, code).Bytes(Id::kReason, base::as_byte_span(reason)).U64(Id::kType, by_page);
   });
   recorder->Close(number);
 }
 
 uint32_t C1TransportStart(const net::URLRequestContext* context, const std::string& url) {
   Recorder* recorder = Get();
-  if (!recorder || LeftOut::Get().Has(context)) return 0;  // No request ever has the number 0, so nothing more is written.
+  const bool is_private = PrivateContexts::Get().Has(context);
+  if (!recorder || (is_private && !RecordsPrivate())) return 0;  // No request ever has the number 0, so nothing more is written.
   const uint32_t number = net::NetLog::Get()->NextID();
   recorder->Open(number);
-  recorder->Write(Kind::kNetworkRequest, number, [&](BrowserRecord& r) { r.Latin1(Id::kUrl, url).Latin1(Id::kMethod, "WebTransport"); });
+  recorder->Write(Kind::kNetworkRequest, number, [&](BrowserRecord& r) {
+    r.Latin1(Id::kUrl, url).Latin1(Id::kMethod, "WebTransport");
+    if (is_private) r.U64(Id::kFlags, 1);
+  });
   return number;
 }
 

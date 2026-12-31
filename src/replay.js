@@ -5,6 +5,7 @@ import path from 'node:path';
 import { NOBODY_KNOWN, RealmPlaces } from './hidden-places.js';
 import { compareOrder, knowsParser, OrderBook } from './order.js';
 import { ScriptBook } from './script-table.js';
+import { SocketBook } from './socket-table.js';
 import { compareReplay, makeTapes, readAnswers, readTapes } from './tape.js';
 import { apisOf, UnkeptBook, unlike } from './unkept.js';
 
@@ -27,10 +28,15 @@ export function* pieces(files) {
 
 // What to add to a session's settings so that it can be replayed: { tape, order } name stored files. `exact` is false
 // when the recording is from a browser that did not keep every answer.
-// `places` (RealmPlaces) says whose each page and worker is, for the answers that an agent may be told. `scripts` is a
-// ScriptBook that read the same recording. `unkept` is what UnkeptBook read: no replay can give it back, so the report
-// compares it.
-export function keepTape(store, realms, threads = [], { places, scripts = new ScriptBook(), unkept = [] } = {}) {
+// `places` (RealmPlaces) says whose each page and worker is, for the answers that an agent may be told. `scripts` and
+// `sockets` are a ScriptBook and a SocketBook that read the same recording. `unkept` is what UnkeptBook read: no replay
+// can give it back, so the report compares it.
+export function keepTape(
+  store,
+  realms,
+  threads = [],
+  { places, scripts = new ScriptBook(), sockets = new SocketBook(), unkept = [] } = {},
+) {
   if (!realms.length) return {};
   const order = threads.length ? { order: store.put(Buffer.from(JSON.stringify(threads))) } : {};
   // Which page each tape belongs to, as records name it: so an event leads to its place in the tape.
@@ -40,11 +46,12 @@ export function keepTape(store, realms, threads = [], { places, scripts = new Sc
       : run;
   const pages = realms.map((r) => [r.process, r.stream, r.realm]);
   return {
-    tape: store.put(makeTapes(realms, known, threads, scripts.tables())),
+    tape: store.put(makeTapes(realms, known, threads, [...scripts.tables(), ...sockets.tables()])),
     scripts: true,
+    sockets: true,
     exact: realms.every((r) => !!r.exact),
     realms: pages,
-    tape_places: realms.map(({ home }) => (home ? places.of(home) : [NOBODY_KNOWN])),
+    tape_places: realms.map(({ home, process }) => (home ? places.of(home, process) : [NOBODY_KNOWN])),
     unkept: store.put(Buffer.from(JSON.stringify(unkept))),
     ...order,
   };
@@ -52,11 +59,14 @@ export function keepTape(store, realms, threads = [], { places, scripts = new Sc
 
 /** `seen` gets each record once more. */
 export function readRun(files, seen = () => {}) {
-  const [order, places, scripts, unkept] = [new OrderBook(), new RealmPlaces(), new ScriptBook(), new UnkeptBook()];
+  const [order, places, scripts] = [new OrderBook(), new RealmPlaces(), new ScriptBook()];
+  const [sockets, unkept] = [new SocketBook(), new UnkeptBook()];
   const each = (r) => {
     order.add(r);
     scripts.add(r);
+    sockets.add(r);
     unkept.add(r);
+    if (r.kind === 'StreamBegin' || r.kind === 'RealmBegin') places.began(r);
     if (r.kind === 'RealmBegin') places.add(r.process, r.fields, r.time);
     seen(r);
   };
@@ -65,18 +75,19 @@ export function readRun(files, seen = () => {}) {
     threads: () => order.threads(),
     places,
     scripts,
+    sockets,
     unkept: unkept.readings(),
   };
 }
 
 // The settings of a session, with a tape made now if its recording was kept but none was made yet, or one that does
-// not say which scripts there are or what was read of the things that no replay gives back.
+// not say which scripts or WebSockets there are or what was read of the things that no replay gives back.
 export function tapeOf(store, source) {
   const config = JSON.parse(source.config ?? '{}');
   const file = path.join(store.dir, 'recordings', `${source.id}.c1rec`);
-  if ((config.tape && config.scripts && config.unkept) || !fs.existsSync(file)) return config;
-  const { realms, threads, places, scripts, unkept } = readRun(file);
-  const made = { ...config, ...keepTape(store, realms, threads(), { places, scripts, unkept }) };
+  if ((config.tape && config.scripts && config.sockets && config.unkept) || !fs.existsSync(file)) return config;
+  const { realms, threads, places, scripts, sockets, unkept } = readRun(file);
+  const made = { ...config, ...keepTape(store, realms, threads(), { places, scripts, sockets, unkept }) };
   store.update('instances', source.id, { config: JSON.stringify(made) });
   return made;
 }
@@ -164,7 +175,7 @@ const times = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 // What a page can read without the recording knowing of it, as far as somebody found it: docs/REPLAY.md, "What is not
 // recorded".
 export const UNRECORDED =
-  'What is not recorded can differ. Known so far: performance.toJSON(), times of an animation, the computed style of something that moves, the boundary of a FormData body, and in WebRTC the session number, the ice-ufrag and the certificate. There can be more.';
+  'What is not recorded can differ. Known so far: performance.toJSON(), times of an animation and the computed style of something that moves before build 53, the boundary of a FormData body, and in WebRTC the session number, the ice-ufrag and the certificate. There can be more.';
 const place = (w) => (w ? ` at ${w.url || 'code without an address'}:${w.line}:${w.column}` : '');
 
 // The report in short sentences.

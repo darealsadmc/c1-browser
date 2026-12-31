@@ -1,5 +1,5 @@
 diff --git a/src/api/api-arguments-inl.h b/src/api/api-arguments-inl.h
-index bc44e0ae..0c4a35de 100644
+index bc44e0ae..fa228c1e 100644
 --- a/src/api/api-arguments-inl.h
 +++ b/src/api/api-arguments-inl.h
 @@ -9,6 +9,7 @@
@@ -26,21 +26,58 @@ index bc44e0ae..0c4a35de 100644
  
    Tagged<Object> result = *slot_at(T::kReturnValueIndex);
    DCHECK(Is<JSAny>(result));
+@@ -323,6 +326,7 @@ DirectHandle<JSAny> PropertyCallbackArguments::CallNamedGetter(
+                                     ExceptionContext::kNamedGetter);
+   v8::Intercepted intercepted = f(v8::Utils::ToLocal(name), callback_info);
+   if (intercepted == v8::Intercepted::kNo) return {};
++  if (C1WatchingLists()) C1TellListed(isolate, holder(), name, GetReturnValue<JSAny>());
+   return GetReturnValue<JSAny>();
+ }
+ 
+@@ -451,6 +455,8 @@ DirectHandle<JSAny> PropertyCallbackArguments::CallIndexedGetter(
+   PREPARE_CALLBACK_INFO_INTERCEPTOR(isolate, f, v8::Value, interceptor,
+                                     ExceptionContext::kIndexedGetter);
+   v8::Intercepted intercepted = f(index, callback_info);
++  // Also where the list has nothing: a script that asks for one more plugin than there should be learns from that.
++  if (C1WatchingLists()) C1TellListed(isolate, holder(), isolate->factory()->NewNumberFromUint(index), GetReturnValue<JSAny>());
+   if (intercepted == v8::Intercepted::kNo) return {};
+   return GetReturnValue<JSAny>();
+ }
+@@ -595,6 +601,7 @@ DirectHandle<JSAny> PropertyCallbackArguments::CallIndexedIterableToList(
+   PREPARE_CALLBACK_INFO_INTERCEPTOR(isolate, f, v8::Value, interceptor,
+                                     ExceptionContext::kUnknown);
+   f(callback_info);
++  if (C1WatchingLists()) C1TellListed(isolate, holder(), {}, GetReturnValue<JSAny>());
+   return GetReturnValue<JSAny>();
+ }
+ 
 diff --git a/src/api/api.cc b/src/api/api.cc
-index 63f61bcb..46b0ed4c 100644
+index 63f61bcb..5782583d 100644
 --- a/src/api/api.cc
 +++ b/src/api/api.cc
-@@ -37,6 +37,9 @@
+@@ -37,6 +37,10 @@
  #include "src/api/api-arguments.h"
  #include "src/api/api-inl.h"
  #include "src/api/api-natives.h"
++#include "brave/v8/include/v8-c1-caller.h"
 +#include "src/api/c1-api-hook.h"
 +#include "src/api/c1-builtin-hook.h"
 +#include "src/api/c1-script-hook.h"
  #include "src/base/bit-field.h"
  #include "src/base/hashing.h"
  #include "src/base/logging.h"
-@@ -12484,6 +12487,7 @@ inline void InvokeFunctionCallback(
+@@ -12438,6 +12442,10 @@ v8::Intercepted InvokeNamedInterceptorGetterCallback(
+   ExternalCallbackScope call_scope(i_isolate, FUNCTION_ADDR(getter),
+                                    v8::ExceptionContext::kNamedGetter, &info);
+   v8::Intercepted intercepted = getter(property, info);
++  if (C1WatchingLists() && intercepted == v8::Intercepted::kYes) {
++    C1TellListed(i_isolate, Cast<JSObject>(Utils::OpenDirectHandle(*info.Holder())), Utils::OpenDirectHandle(*property),
++                 Utils::OpenDirectHandle(*info.GetReturnValue().Get()));
++  }
+   return intercepted;
+ }
+ 
+@@ -12484,6 +12492,7 @@ inline void InvokeFunctionCallback(
    Tagged<FunctionTemplateInfo> fti = GetTargetFunctionTemplateInfo(info);
    v8::FunctionCallback callback =
        reinterpret_cast<v8::FunctionCallback>(fti->callback(i_isolate));
@@ -48,7 +85,7 @@ index 63f61bcb..46b0ed4c 100644
    switch (mode) {
      case CallApiCallbackMode::kGeneric: {
        if (V8_UNLIKELY(i_isolate->should_check_side_effects())) {
-@@ -12517,9 +12521,91 @@ inline void InvokeFunctionCallback(
+@@ -12517,9 +12526,111 @@ inline void InvokeFunctionCallback(
                                         : v8::ExceptionContext::kOperation,
                                     &info);
    callback(info);
@@ -73,11 +110,31 @@ index 63f61bcb..46b0ed4c 100644
 +  v8::c1::ApiCall call{reinterpret_cast<v8::Isolate*>(isolate), &info, 0,
 +                       text(fti->interface_name()), text(fti->class_name()),
 +                       isolate->has_exception()};
++  // V8 gives no stack while an error is on its way. It waits here, unless it ends the whole script.
++  std::optional<Isolate::ExceptionScope> error_waits;
++  if (call.threw && !isolate->is_execution_terminating()) error_waits.emplace(isolate);
 +  for (v8::Local<v8::String> s : {call.interface_name, call.name}) {
 +    call.key = (call.key << 32) |
 +               (s.IsEmpty() ? 0 : Utils::OpenDirectHandle(*s)->EnsureHash());
 +  }
 +  g_c1_api_hook.load(std::memory_order_relaxed)(call);
++}
++
++std::atomic<v8::c1::ListHook> g_c1_list_hook{nullptr};
++
++void C1TellListed(Isolate* isolate, DirectHandle<JSObject> holder, DirectHandle<Object> asked, DirectHandle<Object> value) {
++  if (isolate->has_exception()) return;
++  // Every object of the browser is made by the function of its interface, and that by a template.
++  Tagged<Object> made_by = holder->map()->GetConstructor();
++  Tagged<JSFunction> function;
++  if (TryCast(made_by, &function) && function->shared()->IsApiFunction()) made_by = function->shared()->api_func_data();
++  Tagged<FunctionTemplateInfo> info;
++  Tagged<String> owner;
++  if (!TryCast(made_by, &info) || !TryCast(info->class_name(), &owner)) return;
++  const uint64_t kind = asked.is_null() ? 3 : IsNumber(*asked) ? 2 : 1;
++  const uint64_t key = uint64_t{owner->EnsureHash()} << 32 | kind;
++  g_c1_list_hook.load(std::memory_order_relaxed)({reinterpret_cast<v8::Isolate*>(isolate), key, Utils::ToLocal(direct_handle(owner, isolate)),
++                                                  asked.is_null() ? v8::Local<v8::Value>() : Utils::ToLocal(asked), Utils::ToLocal(value)});
 +}
 +
 +std::atomic<v8::c1::ScriptHook> g_c1_script_hook{nullptr};
@@ -140,7 +197,7 @@ index 63f61bcb..46b0ed4c 100644
  void InvokeFunctionCallbackGeneric(
      const v8::FunctionCallbackInfo<v8::Value>& info) {
    InvokeFunctionCallback(info, CallApiCallbackMode::kGeneric);
-@@ -12800,3 +12886,60 @@ std::string SourceLocation::ToString() const {
+@@ -12800,3 +12911,87 @@ std::string SourceLocation::ToString() const {
  #ifdef ENABLE_SLOW_DCHECKS
  EXPORT_CONTEXTUAL_VARIABLE(i::StackAllocatedCheck)
  #endif
@@ -166,13 +223,40 @@ index 63f61bcb..46b0ed4c 100644
 +  if (!scope) return false;
 +  switch (scope->exception_context()) {
 +    case ExceptionContext::kNamedGetter:
++    case ExceptionContext::kNamedDescriptor:
 +    case ExceptionContext::kNamedSetter:
 +    case ExceptionContext::kNamedDefiner:
 +    case ExceptionContext::kNamedDeleter:
++    // V8 takes localStorage['7'] for an index.
++    case ExceptionContext::kIndexedGetter:
++    case ExceptionContext::kIndexedDescriptor:
++    case ExceptionContext::kIndexedSetter:
++    case ExceptionContext::kIndexedDefiner:
++    case ExceptionContext::kIndexedDeleter:
 +      return true;
 +    default:
 +      return false;
 +  }
++}
++
++uint64_t CallerNow(Isolate* isolate) {
++  i::Isolate* i_isolate = reinterpret_cast<i::Isolate*>(isolate);
++  i::DisallowGarbageCollection no_gc;
++  i::JavaScriptStackFrameIterator it(i_isolate);
++  if (it.done()) return 0;
++  const i::JavaScriptFrame* frame = it.frame();
++  i::Tagged<i::SharedFunctionInfo> shared = frame->function()->shared();
++  i::Tagged<i::Script> script;
++  if (!i::TryCast(shared->script(), &script)) return 0;
++  // Compiled code does not carry the place in the function, only its own address.
++  const int at = frame->is_interpreted()
++                     ? i::InterpretedFrame::cast(frame)->GetBytecodeOffset()
++                     : ~frame->LookupCode()->GetOffsetFromInstructionStart(i_isolate, frame->pc());
++  return base::hash_combine(script->id(), shared->function_literal_id(kRelaxedLoad), at) | 1;
++}
++
++void SetListHook(ListHook hook) {
++  i::g_c1_list_hook.store(hook, std::memory_order_relaxed);
 +}
 +
 +TextRange FunctionRange(Local<StackFrame> frame) {

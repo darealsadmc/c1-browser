@@ -1,4 +1,5 @@
-// The file a replay reads: one Tape record for each page, frame and worker of the recording, and one with its scripts, made by src/tape.js. The browser process
+// The file a replay reads: one Tape record for each page, frame and worker of the recording, and one with its scripts and one with its
+// WebSockets, made by src/tape.js. The browser process
 // gives a page process the tape for its address and nothing else. The answers themselves are only unpacked in the page process.
 #ifndef C1_ENGINE_TAPES_H_
 #define C1_ENGINE_TAPES_H_
@@ -45,6 +46,7 @@ class Tapes {
     file_ = std::move(file);
     tapes_.clear();
     scripts_.clear();
+    sockets_.clear();
     const std::span<const uint8_t> all(file_);
     if (all.size() < sizeof(kFileMagic) || std::memcmp(all.data(), kFileMagic, sizeof(kFileMagic))) return false;
     Envelope envelope;
@@ -57,6 +59,7 @@ class Tapes {
       if (!ParseRecord(all.subspan(at + 16, head[0] - 8), envelope, fields)) return false;
       if (head[3] == static_cast<uint32_t>(Kind::kTape)) Add(tapes_, fields);
       if (head[3] == static_cast<uint32_t>(Kind::kScripts)) Add(scripts_, fields);
+      if (head[3] == static_cast<uint32_t>(Kind::kSockets)) Add(sockets_, fields);
       at += 8 + head[0];
     }
     return true;
@@ -69,6 +72,8 @@ class Tapes {
   }
   // The same for its table of scripts, which is in `answers`. A page that never asked for anything has one too.
   std::optional<Taken> TakeScripts(bool worker, std::string_view address, std::string_view path = {}) { return Take(scripts_, worker, address, path); }
+  // And for that of its WebSockets, which only a page that opened one has.
+  std::optional<Taken> TakeSockets(bool worker, std::string_view address, std::string_view path = {}) { return Take(sockets_, worker, address, path); }
   size_t size() const { return tapes_.size(); }
 
  private:
@@ -109,7 +114,7 @@ class Tapes {
   }
 
   std::vector<uint8_t> file_;
-  std::vector<Tape> tapes_, scripts_;
+  std::vector<Tape> tapes_, scripts_, sockets_;
 };
 inline Tapes::Tapes() = default;
 inline Tapes::~Tapes() = default;

@@ -52,6 +52,9 @@ class C1TurnOrder {
   // Whether something has to wait although it could begin. Then say with WhenItsTurn() how to begin later. `task` is only an address, or 0.
   bool MustWait(ExecutionContext*, const std::string& what, uintptr_t task);
   void WhenItsTurn(base::OnceClosure again);
+  // Whether an answer of the network is here before code that ran before it in the recording. Then `again` is run when that code has run, or
+  // when nothing has moved for a while. Nothing in the order ever waits for an answer.
+  bool AnswerMustWait(ExecutionContext*, const std::string& what, base::OnceClosure again);
   // The same for what is asked again by itself, such as a callback for the next frame. Nothing is put on the list.
   bool NotYet(const std::string& what);
   void SetTimer(uintptr_t task, const std::string& what, C1Hurry hurry);
@@ -75,6 +78,12 @@ class C1TurnOrder {
     base::OnceClosure again;
     bool released = false;
   };
+  struct Answer {
+    WeakPersistent<ExecutionContext> context;
+    std::string what;
+    base::TimeTicks since;
+    base::OnceClosure again;
+  };
   struct Timer { uintptr_t task; std::string what; C1Hurry hurry; };
 
   base::TimeDelta Patience() const;  // How long nothing may move before somebody goes first
@@ -85,6 +94,7 @@ class C1TurnOrder {
   void LookLater(base::TimeDelta delay);
   void Look(uint64_t look);
   void Release(Waiting&);
+  void ReleaseAnswers();
   void Run(uint64_t number);
   void Hurry();
   void GiveUp(const std::string& instead);
@@ -92,6 +102,7 @@ class C1TurnOrder {
   std::optional<c1::TurnTape> tape_;
   std::vector<std::string> early_ ALLOW_DISCOURAGED_TYPE("texts that go to turn_tape.h");
   std::list<std::pair<uint64_t, Waiting>> waiting_ ALLOW_DISCOURAGED_TYPE("few, and they must not move while they run");
+  std::vector<Answer> answers_ ALLOW_DISCOURAGED_TYPE("cleaned with std::erase_if");
   std::vector<Timer> timers_ ALLOW_DISCOURAGED_TYPE("cleaned with std::erase_if");
   uint64_t numbers_ = 0;
   base::TimeTicks progress_;
@@ -124,6 +135,8 @@ CORE_EXPORT bool C1ScriptMustWait(ExecutionContext*, const KURL&, const void* sc
 // Only for an event that starts code. The recording names no other, and would take it for the next of its type that does.
 CORE_EXPORT bool C1EventMustWait(EventTarget&, const AtomicString& type);
 CORE_EXPORT void C1WhenItsTurn(base::OnceClosure again);
+// The whole answer to a request of C1RecordRequest() is there, or it failed. True when `again` was kept for later.
+CORE_EXPORT bool C1AnswerMustWait(ExecutionContext*, const String& id, base::OnceClosure again);
 // Whether a callback for a frame has to be kept for the next one, because something else came before it in the recording.
 CORE_EXPORT bool C1FrameMustWait(const void* task);
 CORE_EXPORT void C1TimerSet(const void* task, C1Hurry hurry);

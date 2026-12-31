@@ -5,7 +5,7 @@
 // and may read and change everything. Blocks are those of src/structure.js.
 import { propertyOf } from './accessors.js';
 import { change, evaluate, isOfMath, num, parts, pure, same, sum, UNKNOWN, walk } from './formula.js';
-import { CALC } from './shadow.js';
+import { CALC, calculate, OTHER } from './shadow.js';
 
 const str = JSON.stringify;
 export { num };
@@ -41,7 +41,8 @@ const foldOne = (g) => {
   if (op === 'typeof' && a[0] === 'num') return num(evaluate(g, {}));
   if (op === 'char' && isWord(a) && isNum(b)) return num(a[1].charCodeAt(b[1]));
   if (!CALC[op] || !parts(g).every((x) => x[0] === 'num')) return g;
-  return num(CALC[op](...parts(g).map((x) => x[1])));
+  const v = calculate(op, ...parts(g).map((x) => x[1]));
+  return v === OTHER ? g : num(v);
 };
 
 // What only takes numbers or letters. Every other method can look into a whole list or object that it gets, such as

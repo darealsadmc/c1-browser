@@ -856,7 +856,8 @@ function drawSites() {
   const now = current();
   const vm = shownVm();
   $('site').title = vm?.title ?? '';
-  const label = (p) => `${host(p.url)}${new URL(p.url, 'http://x').pathname.slice(0, 40)}`;
+  const label = (p) =>
+    `${host(p.url)}${new URL(p.url, 'http://x').pathname.slice(0, 40)}${p.private ? ' (private window)' : ''}`;
   const options = [...pages]
     .reverse()
     .map((p) => el('option', { value: p.id, selected: p.id === app.state.page }, label(p)));
@@ -1847,7 +1848,11 @@ const palette = new Palette({
     },
     {
       kind: 'Sites',
-      rows: [...pages].reverse().map((p) => ({ name: host(p.url), about: p.url, run: () => app.set({ page: p.id }) })),
+      rows: [...pages].reverse().map((p) => ({
+        name: host(p.url),
+        about: `${p.url}${p.private ? '  private window' : ''}`,
+        run: () => app.set({ page: p.id }),
+      })),
     },
   ],
 });

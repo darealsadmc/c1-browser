@@ -1,5 +1,5 @@
-// A page makes its interpreter out of a text that is new in each run, so it is not watched. The answers have to say
-// so, and first of all: what is left of the VM looks like a VM that nobody can read.
+// The functions of an interpreter stand in another script of the page than the one that is watched. The answers have to
+// say so, and first of all: what is left of the VM looks like a VM that nobody can read.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -33,19 +33,24 @@ const VM = `const code = [0, 1, 7, 0, 2, 5, 1, 1, 2, 2, 1, 3]; const r = [];
     }
   }`;
 const PAGE = {
-  '/main.js': `(0, eval)('/* ' + performance.now() + ' */' + ${JSON.stringify(HELPER)});
-    f1(1); f2.call(null, 1); f2.call(null, 2); f3.apply(null, [1]); f3(1); f3(...[1, 2]);
+  '/helper.js': HELPER,
+  '/main.js': `f1(1); f2.call(null, 1); f2.call(null, 2); f3.apply(null, [1]); f3(1); f3(...[1, 2]);
     for (let i = 0; i < 4; i++) new Made();
     ${VM}`,
 };
 
 test(
-  'an interpreter with a new text in each run is named',
+  'an interpreter with functions in another script is named',
   { skip: !ours && 'this browser has no recorder', timeout: 90000 },
   async (t) => {
     const server = http.createServer((q, r) => {
       r.setHeader('content-type', q.url === '/' ? 'text/html' : 'text/javascript');
-      r.end({ '/': '<!doctype html><title>t</title><script src=/main.js></script>', ...PAGE }[q.url] ?? '');
+      r.end(
+        {
+          '/': '<!doctype html><title>t</title><script src=/helper.js></script><script src=/main.js></script>',
+          ...PAGE,
+        }[q.url] ?? '',
+      );
     });
     await new Promise((ok) => {
       server.listen(0, '127.0.0.1', ok);
@@ -59,10 +64,6 @@ test(
     });
     const id = await captureQuiet(store, `http://127.0.0.1:${server.address().port}/`, { args: ['--headless=new'] });
     const [{ id: script }] = store.all("SELECT id FROM scripts WHERE instance=? AND url LIKE '%/main.js'", id);
-    // As if the text of the recorded page had been another one, whatever the clock of a replay says.
-    const [made] = store.all('SELECT id FROM scripts WHERE instance=? AND maker=?', id, script);
-    store.db.prepare('UPDATE scripts SET hash=? WHERE id=?').run(store.put('1 // another text'), made.id);
-
     const [records] = await sourceOf(store, `${id}:${script}`).trace();
     const shadow = new Shadow(records);
     shadow.run(stepsOf(records));

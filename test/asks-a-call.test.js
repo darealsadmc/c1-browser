@@ -64,6 +64,11 @@ test('a program that throws where the script did not is no reading', { skip }, a
   assert.equal((await tryOnRecorded(handed, lifted, run, resultOf)).verdict, 'same');
   const worked = { ...handed, code: 'function vm(v) { return v * 2 - 5; }' };
   assert.equal((await tryOnRecorded(worked, unseen, run, resultOf)).verdict, 'same');
+  const full = await tryOnRecorded(worked, lifted, run, async (_source, how = {}) => {
+    how.why = 'memory';
+    return null;
+  });
+  assert.deepEqual([full.verdict, /more memory/.test(full.why)], ['stopped', true]);
   // A read behind the end of a list does not make it longer.
   const list = new Ref(7, 'Array', '0');
   const empty = {

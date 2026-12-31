@@ -82,6 +82,8 @@ export async function walkIn(t, place, { seconds = 50, args = [] } = {}) {
   }
 }
 
+// The object is of the one interface and its functions are of the other.
+const STYLE = /^CSSStyle(Declaration|Properties)$/;
 const RANK = ['missing', 'counted', 'threw', 'line', 'told'];
 function howMuch({ stack, value, valueKind }) {
   if (valueKind === 'threw') return stack?.length ? 'told' : 'threw';
@@ -97,7 +99,8 @@ export function recorded(records) {
   for (const { kind, fields: f } of records) {
     if (kind !== 'ApiCall') continue;
     const how = howMuch(f);
-    const key = `${f.api || f.name} ${f.name}`;
+    const isNamed = f.flags & 1; // A property was named: list[0], localStorage.id
+    const key = isNamed ? `${STYLE.test(f.api) ? 'CSSStyle' : f.api} by name` : `${f.api || f.name} ${f.name}`;
     if (RANK.indexOf(found.get(key)) < RANK.indexOf(how)) found.set(key, how);
   }
   return found;
@@ -106,5 +109,6 @@ export function recorded(records) {
 export function stateOf(found, use) {
   const at = use.indexOf(' ');
   const [api, member] = [use.slice(0, at), use.slice(at + 1).replace(/^static /, '')];
+  if (member === 'by name') return found.get(`${STYLE.test(api) ? 'CSSStyle' : api} by name`) ?? 'missing';
   return found.get(`${api} ${member === 'constructor' ? api : member}`) ?? 'missing';
 }

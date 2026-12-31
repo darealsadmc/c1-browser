@@ -12,6 +12,7 @@
 // back than that. It may be given a rule, { keeps(node, cell) }, for nodes that keep their history all the same, see
 // src/kept-formulas.js.
 import { spend } from './limit.js';
+import './big-int-json.js';
 import { accessorKey, GETS, SETS } from './accessors.js';
 import { Unpacker } from './answers.js';
 import { ByName } from './by-name.js';
@@ -25,6 +26,15 @@ import { numberLike } from './same-code.js';
 import { callsAtOnce } from './named-functions.js';
 import { COPY, copyOf, scopeKey } from './scope-copies.js';
 
+export const MOST_PIECES = 512; // As kMostWords in engine/v8/steps.cc has it, for pieces of half a word
+// How many pieces of 32 bits times 2, and 1 more for one below 0; then the pieces, the lowest first.
+function bigIntIn(in_) {
+  const head = in_.varint();
+  if (head > MOST_PIECES * 2 + 1) throw new Error('the length of a BigInt: the trace cannot be read');
+  let v = 0n;
+  for (let n = 0n, count = BigInt(Math.floor(head / 2)); n < count; n++) v |= BigInt(in_.varint()) << (32n * n);
+  return head % 2 ? -v : v;
+}
 export class Ref {
   constructor(id, what, about) {
     Object.assign(this, { id, what, about });
@@ -52,14 +62,6 @@ export const constant = (v) => ({ op: 'const', args: [], v });
 // The name of the call that stands for `delete list[key]`. A method can be called `delete` as well.
 export const DELETES = 'delete []';
 export const TRIED = 'tried'; // An operation that threw, as a step
-// `1n + 1` throws, and then there is an error and no result.
-const resultOf = (op, ...values) => {
-  try {
-    return CALC[op](...values);
-  } catch {
-    return OTHER;
-  }
-};
 const primitive = (v) => v !== OTHER && !(v instanceof Ref);
 export const isText = (v) => typeof v === 'string' || (v instanceof Ref && v.what === 'text');
 const MOST_ALIKE = 6; // Levels of two calculations that are compared
@@ -230,6 +232,27 @@ export const CALC = {
   f64: Number,
   imul: Math.imul,
 };
+const WITH_BIG = /^([-+*/%|^&]|\*\*|<<|>>|neg|not)$/;
+const MOST_BITS = 16384n; // Of a BigInt, as kMostWords in engine/v8/steps.cc has it. A longer one is not kept
+const isTooBig = (v) => typeof v === 'bigint' && (v >> MOST_BITS !== 0n) && (v >> MOST_BITS !== -1n); // prettier-ignore
+/**
+ * What a calculation gives. V8 ends one that mixes a BigInt with a number with an error, and the recording goes on
+ * behind that, so its result is not known. The same for one that would not fit into the trace.
+ */
+export function calculate(op, a, b) {
+  if (typeof a !== 'bigint' && typeof b !== 'bigint') return CALC[op](a, b);
+  if (op === 'number' || op === '>>>') return OTHER;
+  if (!WITH_BIG.test(op) || typeof a === 'string' || typeof b === 'string') return CALC[op](a, b);
+  if (b !== undefined && typeof a !== typeof b) return OTHER;
+  if ((op === '**' || op === '<<') && b > MOST_BITS) return OTHER;
+  if (op === '>>' && b < -MOST_BITS) return OTHER;
+  try {
+    const v = CALC[op](a, b);
+    return isTooBig(v) ? OTHER : v;
+  } catch {
+    return OTHER; // `1n / 0n`
+  }
+}
 // Whether two values are equal as far as it can be known here. V8 says the rest: `[] == ''` runs code, two BigInts look
 // the same, and so do two texts that are only known up to a point.
 export function equal(a, b, strict) {
@@ -298,6 +321,12 @@ function doingOf(name) {
   doings.set(name, doing);
   return doing;
 }
+// JSON has no word for -0 and none for a BigInt. "-0x1f" is one below 0.
+function constantOf(c) {
+  if (typeof c?.number === 'string') return Number(c.number);
+  if (typeof c?.bigint !== 'string') return c;
+  return c.bigint.startsWith('-') ? -BigInt(c.bigint.slice(1)) : BigInt(c.bigint);
+}
 export function codesOf(records) {
   const codes = new Map();
   for (const { kind, fields: f } of records) {
@@ -325,7 +354,7 @@ export function codesOf(records) {
       params,
       at,
       heads,
-      constants: constants.map((c) => (c && typeof c === 'object' && 'number' in c ? Number(c.number) : c)),
+      constants: constants.map(constantOf),
     });
   }
   return codes;
@@ -772,6 +801,8 @@ export class Shadow {
         return this.#texts.get(in_.varint());
       case 7:
         return this.#objects.get(in_.varint());
+      case 8:
+        return bigIntIn(in_);
       default:
         return OTHER;
     }
@@ -1312,7 +1343,7 @@ export class Shadow {
       const v = /^==/.test(op) ? equal(a.v, b.v, op === '===') : OTHER;
       return { op, args: [a, b], v };
     }
-    const v = resultOf(op, a.v, b.v);
+    const v = calculate(op, a.v, b.v);
     if (a.op !== 'const' || b.op !== 'const' || v === OTHER) return { op, args: [a, b], v };
     const node = constant(v);
     this.#eyes.folded?.(node, a, b);
@@ -1321,14 +1352,18 @@ export class Shadow {
   // What `++` adds one to. What lies in memory can be a text the next time, which becomes a number first. A variable of
   // the interpreter that held a number counts something, unless this place is one of `texts`.
   #counted(node, f, i) {
-    if (isNumeric(node)) return node;
+    if (isNumeric(node) || typeof node.v === 'bigint') return node;
     if (typeof node.v !== 'number' || isInMemory(node) || this.texts.has(`${f.code.number}:${i.offset}`))
       return this.#one('number', node);
     this.#eyes.counts?.(node, f, i);
     return node;
   }
   #one(op, a) {
-    return { op, args: [a], v: primitive(a.v) ? resultOf(op, a.v) : op === '!' ? false : op === 'bool' ? true : OTHER };
+    return {
+      op,
+      args: [a],
+      v: primitive(a.v) ? calculate(op, a.v) : op === '!' ? false : op === 'bool' ? true : OTHER,
+    };
   }
 
   #execute(f, i, context) {
@@ -1413,13 +1448,13 @@ export class Shadow {
         return;
       // A name of a property. It is made to a text again where it is used, which gives the same unless it is an object.
       case 'Inc':
-        f.acc = this.#two('+', this.#counted(acc, f, i), constant(1));
+        f.acc = this.#two('+', this.#counted(acc, f, i), oneFor(acc));
         return;
       case 'ForInStep':
         this.#put(f, o[0], this.#two('+', this.#get(f, o[0]), constant(1)));
         return;
       case 'Dec':
-        f.acc = this.#two('-', acc, constant(1));
+        f.acc = this.#two('-', acc, oneFor(acc));
         return;
       case 'Negate':
         f.acc = this.#one('neg', acc);
@@ -1535,6 +1570,15 @@ export class Shadow {
         });
         return;
       }
+      // What a module exports is kept in its cells, for all functions in it. What it imports can change in between.
+      case 'LdaModuleVariable': {
+        const place = this.#variable({ context: `module ${f.code.script}`, slot: o[0] });
+        wait((v) => this.#load(...place, v));
+        return;
+      }
+      case 'StaModuleVariable':
+        this.#store(...this.#variable({ context: `module ${f.code.script}`, slot: o[0] }), acc);
+        return;
       case 'StaGlobal':
         this.#store(this.#ofPage(pool(0), acc.v), pool(0), acc);
         if (this.#frames.length === 1 && this.#paged.names.has(pool(0).v))
@@ -2744,7 +2788,7 @@ export class Shadow {
   // What V8 does here hangs on this comparison, as if the script had a branch for it.
   #asks(f, op, a, b) {
     if (a.op === 'const') return;
-    const is = { op, args: [a, b], v: CALC[op](a.v, b.v) };
+    const is = { op, args: [a, b], v: calculate(op, a.v, b.v) };
     this.#eyes.branch?.({ op: '!', args: [is], v: !is.v }, !is.v, f, f.last);
   }
   #letters(text, at, v) {
@@ -2965,6 +3009,8 @@ const isFirm = (node) => isFixed(node) && (!(node?.v instanceof Ref) || isCode(n
 export const TYPES = ['number', 'string', 'symbol', 'boolean', 'bigint', 'undefined', 'function', 'object']; // V8's TestTypeOfFlags
 const ASSIGN = constant(new Ref('assign', 'native', 'assign'));
 const SLICE = constant(new Ref('slice', 'native', 'slice'));
+// What `++` and `--` count by.
+const oneFor = ({ v }) => constant(typeof v === 'bigint' ? 1n : 1);
 const spread = (list) => ({ op: 'spread', args: [list], v: OTHER });
 const spreadLast = (args) => [...args.slice(0, -1), spread(args.at(-1))];
 const GLOBAL = constant(new Ref('global', 'scope', 'global'));

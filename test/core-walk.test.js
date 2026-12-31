@@ -44,11 +44,22 @@ const LANGUAGE = `
   out.push(\`\${letters.x1}\${[1, 2]}\` + list, letters?.y, delete letters.y, 'y' in letters, typeof letters, void 0 ?? null);
   label: for (const [k, v] of Object.entries(letters)) { for (const i in v) { if (i > 1) continue label; out.push(k + i); } }
   try { try { throw { e: 1 }; } finally { out.push(1); } } catch ({ e }) { out.push(e); }
-  out.push(/r(o)/.exec(text)[1], text.replace(/[aeiou]/g, (c) => c.toUpperCase()), 2n ** 3n, NaN, -0, 1e21, 7 % -3, -7 >>> 28);
+  out.push(/r(o)/.exec(text)[1], text.replace(/[aeiou]/g, (c) => c.toUpperCase()), NaN, -0, 1e21, 7 % -3, -7 >>> 28);
   (async () => { out.push(await 1); for await (const v of [1, 2]) out.push(v); })();
   switch (out.length) { case 1: out = 0; break; default: globalThis.answer = out.join(); } answer = answer + globalThis['answer'];`;
 test('the core walks as JavaScript does through the language', { skip }, async () => {
   for (const source of [LANGUAGE, MIXED]) same(await recordsOf(source));
+});
+const REFUSED = 7; // See core/src/fault.rs
+// Since the tracer writes what a BigInt is, src/shadow.js calculates with it and the walk does not.
+test('the core says that it does not calculate with a BigInt', { skip }, async () => {
+  for (const source of ['var n = 5n; n = n + 2n;', 'var n = BigInt(5); n = n * n;']) {
+    const found = compared(await recordsOf(source), WAYS['as one piece']);
+    assert.ok(
+      found.isEqual || (found.isRefused && found.core.fault.kind === REFUSED),
+      `${found.eye} in step ${found.step}`,
+    );
+  }
 });
 // Several runs of one function wait at the same time, and each goes on with what it had or with what one of them had.
 const WAITING = `const same = (x) => x, later = []; const wait = () => new Promise((ok) => { later.push(ok); });

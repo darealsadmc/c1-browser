@@ -17,6 +17,7 @@
 using namespace c1;
 
 static_assert(Answered("Performance", "now") && Answered("Navigator", "get userAgent") && Answered("Document", "get cookie") && Answered("DOMRectReadOnly", "get top"));
+static_assert(Answered("Performance", "toJSON") && Answered("Animation", "get startTime") && Answered("Animation", "get currentTime") && !Answered("Animation", "set currentTime") && !Answered("Animation", "play"));
 static_assert(!Answered("Document", "set cookie") && !Answered("", "AudioContext") && !Answered("AudioContext", "AudioContext") && !Answered("Document", "createElement") && !Answered("Window", "get localStorage"));
 static_assert(FilledArgument("Crypto.getRandomValues") == 0 && FilledArgument("WebGL2RenderingContext.readPixels") == 6 && FilledArgument("AnalyserNode.getByteFrequencyData") == 0 && FilledArgument("Crypto.randomUUID") == -1);
 static_assert(WithoutNonce("https://a.b/c?d#e") == "https://a.b/c" && WithoutNonce("blob:https://a.b/123-4") == "blob:https://a.b" && WithoutNonce("about:blank") == "about:blank");
@@ -25,7 +26,9 @@ static_assert(WithoutNonce("https://a.b/c?d#e") == "https://a.b/c" && WithoutNon
 struct Sink : AnswerSink {
   void Entries(std::span<const uint8_t> packed) override { bytes.insert(bytes.end(), packed.begin(), packed.end()); records++; }
   void Text(uint64_t, AnswerKind, std::string_view) override { texts++; }
+  uint64_t Room() const override { return room; }
   std::vector<uint8_t> bytes;
+  uint64_t room = 0;
   int records = 0, texts = 0;
 };
 Answer Number(double n) { return {AnswerKind::kNumber, n, {}}; }
@@ -146,6 +149,54 @@ void Turning() {
   wrong.Varint(7);  // No such text
   CHECK(!TurnTape().Load(wrong.out()));
   CHECK(!tape.has_parser());
+}
+
+// Answers of the network do not come before the code that ran before them, and nothing waits for them.
+void Arriving() {
+  Packer p;
+  auto turn = [&](std::string_view text) { p.Varint(1); p.Text(text); };
+  auto arrival = [&](uint64_t more, std::string_view text) { p.Varint(more); p.Text(text); };
+  for (const char* what : {"script a", "timer x", "timer y"}) turn(what);
+  const size_t turns_alone = p.out().size();
+  p.Varint(0);
+  arrival(0, "network /first");
+  arrival(2, "network /image");
+  arrival(1, "network /image");
+  using When = TurnTape::When;
+  TurnTape tape;
+  CHECK(tape.Load(p.out()) && tape.Ask("script a") == When::kNow && tape.Ask("network /image") == When::kUnknown);
+  CHECK(!tape.IsTooEarly("network /first") && tape.IsTooEarly("network /image") && !tape.IsTooEarly("network /other"));
+  tape.Happened("script a");
+  CHECK(tape.IsTooEarly("network /image"));
+  tape.Happened("timer x");
+  CHECK(!tape.IsTooEarly("network /image") && tape.Ask("timer y") == When::kNow);
+  tape.Happened("network /image");
+  CHECK(tape.IsTooEarly("network /image") && tape.Ask("timer y") == When::kNow);
+  tape.Happened("timer y");
+  CHECK(!tape.IsTooEarly("network /image") && tape.done());
+  for (int i = 0; i < 3; i++) tape.Happened("network /image");  // More often than recorded
+  CHECK(!tape.IsTooEarly("network /image"));
+  Packer many;
+  for (size_t i = 0; i < TurnTape::kLookAhead + 2; i++) { many.Varint(1); many.Text("timer " + std::to_string(i)); }
+  many.Varint(0);
+  many.Varint(TurnTape::kLookAhead + 1);
+  many.Text("network /late");
+  TurnTape late;
+  CHECK(late.Load(many.out()) && !late.IsTooEarly("network /late"));  // Too far away to be waited for
+  late.Happened("timer 0");
+  CHECK(late.IsTooEarly("network /late"));
+  for (size_t cut = turns_alone; cut < p.out().size(); cut++) {
+    TurnTape damaged;
+    damaged.Load(std::span<const uint8_t>(p.out()).first(cut));
+    CHECK(damaged.Ask("timer y") == When::kLater);
+  }
+  Packer far;
+  far.Varint(1);
+  far.Text("script a");
+  far.Varint(0);
+  far.Varint(2);  // There is only one entry.
+  far.Text("network /a");
+  CHECK(!TurnTape().Load(far.out()));
 }
 
 // Where a parser stopped, in two documents of one thread.
@@ -349,9 +400,37 @@ void Limits() {
   page.Call("HTMLCanvasElement.toDataURL", Text(std::string(100000, 'x')));
   CHECK(page.sink.texts == 1);  // The same picture again costs nothing.
   for (int i = 0; i < 100; i++) page.Call("HTMLCanvasElement.toDataURL", Text(std::string(200000, static_cast<char>('A' + i % 50)) + std::to_string(i)));
-  CHECK(page.sink.texts > 30 && page.sink.texts < 45);  // 8 MB, then the rest is only counted.
+  CHECK(page.sink.texts > 30 && page.sink.texts < 45);  // 8 MB, then only the digest is written.
+  Page late;
+  const std::string text(200000, 'x');
+  CHECK(late.allowance.Afford(Allowance::kBytesPerSecond, 0));
+  late.Call("HTMLCanvasElement.toDataURL", Text(text));
+  late.log.Flush();
+  CHECK(late.sink.texts == 0);
+  AnswerTape tape;
+  CHECK(tape.Load(late.sink.bytes));
+  const auto found = tape.Next("HTMLCanvasElement.toDataURL", At(1, 1));
+  CHECK(found.match == Match::kNotKept && AnswerTape::IsDigestOf(*found.run, Text(text)));
+  CHECK(!AnswerTape::IsDigestOf(*found.run, Text(std::string(200000, 'y'))) && !AnswerTape::IsDigestOf(*found.run, Text(text + "x")));
+  CHECK(!AnswerTape::IsDigestOf(*found.run, {AnswerKind::kBytes, 0, text}));
   Allowance a;
   CHECK(a.Afford(8 << 20, 0) && !a.Afford(1, 0) && a.Afford(4 << 20, 500'000'000) && !a.Afford(1 << 20, 500'000'000));
+}
+
+// An audio page reads 506 buffers in a moment, each another one: the shields change them at every reading.
+void ManyBuffers() {
+  auto read = [](Page& page, AnswerKind kind) {
+    for (int i = 0; i < 506; i++) page.Call("AudioBuffer.getChannelData", {kind, 0, std::string(200000, 'x') + std::to_string(i)});
+    return page.sink.texts;
+  };
+  Page free, busy, pictures;
+  free.sink.room = pictures.sink.room = 16 << 20;
+  busy.sink.room = 8 << 20;
+  CHECK(read(free, AnswerKind::kBytes) == 506);
+  CHECK(read(busy, AnswerKind::kBytes) < 45);  // The rest of the ring is for others.
+  CHECK(read(pictures, AnswerKind::kLatin1) < 45);
+  Allowance a;
+  CHECK(a.AffordBuffer(Allowance::kBuffers - 1, uint64_t{1} << 40) && !a.AffordBuffer(2, uint64_t{1} << 40) && a.AffordBuffer(1, uint64_t{1} << 40));
 }
 
 // What a real recorder would write; src/tape.js turns it into the tape that is read below.
@@ -371,6 +450,7 @@ std::vector<uint8_t> Sample() {
     void Text(uint64_t number, AnswerKind kind, std::string_view text) override {
       w.Begin(Kind::kAnswerText, realm, 10).U64(Id::kObject, number).U64(Id::kType, static_cast<uint64_t>(kind)).Bytes(Id::kValue, {reinterpret_cast<const uint8_t*>(text.data()), text.size()}).Commit();
     }
+    uint64_t Room() const override { return 0; }
     StreamWriter& w;
     uint32_t realm;
     std::string url;
@@ -512,6 +592,7 @@ int main(int argc, char** argv) {
   Slow();
   Peeking();
   Turning();
+  Arriving();
   Missing();
   Parsers();
   OtherWay();
@@ -519,6 +600,7 @@ int main(int argc, char** argv) {
   InPlace();
   Holes();
   Limits();
+  ManyBuffers();
   MovedLines();
   if (argc > 1) {
     const std::string folder(argv[1]);

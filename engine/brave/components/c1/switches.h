@@ -5,7 +5,8 @@
 
 namespace c1 {
 
-// Browser process: the file to write. Page processes get it with no value, so they never learn the path.
+// Browser process: the file to write. Page processes get it with no value or with kPrivateWindow, so
+// they never learn the path.
 inline constexpr char kRecordSwitch[] = "c1-record";
 // Browser process: record nothing. Without any of these switches C1 records into a folder of its profile and removes that on closing.
 inline constexpr char kNoRecordSwitch[] = "c1-no-record";
@@ -17,6 +18,10 @@ inline constexpr char kKeepMegabytesSwitch[] = "c1-record-keep-mb";
 inline constexpr char kInterfaceFolderSwitch[] = "c1-interface";
 // Browser process: also record private windows, which are left out otherwise.
 inline constexpr char kRecordPrivateSwitch[] = "c1-record-private";
+inline constexpr char kPrivateWindow[] = "private";
+// Browser process: record every call of these sites, with line and values and without a limit: "example.com,localhost:8080", or every site
+// when nothing follows. Such pages are slower and their recordings large. Page processes get the same sites, spelled as in addresses.
+inline constexpr char kRecordAllSwitch[] = "c1-record-all";
 // Browser process: a file made by src/tape.js. Pages are told what it says. Page processes get the switch with no value. It only works while
 // recording, and only in a browser that can reach no server: what was recorded must not be given to one as if it were new.
 inline constexpr char kReplaySwitch[] = "c1-replay";

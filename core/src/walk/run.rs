@@ -64,6 +64,7 @@ impl<'a, E: Eyes> Walk<'a, E> {
                 let id = self.varint()? as usize;
                 self.state.by_object.get(id).copied().unwrap_or(Val::Undefined)
             }
+            8 => return Err(Fault::Refused("a BigInt")), // Its calculations are not here yet, and its pieces would follow
             _ => Val::Other,
         })
     }

@@ -172,7 +172,7 @@ export class TargetIndex {
     const sql = `SELECT s.hash, e.kind, e.name, e.method FROM (
         SELECT ${field('who.script')} script, ${field('kind')} kind, ${field('name')} name, ${field('method')} method,
           ${field('group')} part, ${field('world')} world FROM events WHERE instance=?) e
-      JOIN scripts s ON s.id=e.script WHERE e.world IS NULL AND e.part IS NOT 'Page events'
+      JOIN scripts s ON s.id=e.script WHERE e.world IS NULL AND ifnull(e.part, '') NOT IN ('Page events', 'Page building')
       GROUP BY s.hash, e.kind, e.name, e.method`;
     const byHash = Map.groupBy(
       this.#store.whole(() => this.#store.all(sql, instance)),

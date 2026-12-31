@@ -1,3 +1,572 @@
+diff --git a/chrome/app/chrome_dll.rc b/chrome/app/chrome_dll.rc
+index 02e08e0d49..4b30e6b08a 100644
+--- a/chrome/app/chrome_dll.rc
++++ b/chrome/app/chrome_dll.rc
+@@ -1,222 +1,243 @@
+-// Microsoft Visual C++ generated resource script.
+-//
+-#include "build/branding_buildflags.h"
+-#include "chrome_dll_resource.h"
+-#include "chrome_command_ids.h"
+-#include "printing/buildflags/buildflags.h"
+-
+-#define APSTUDIO_READONLY_SYMBOLS
+-/////////////////////////////////////////////////////////////////////////////
+-//
+-// Generated from the TEXTINCLUDE 2 resource.
+-//
+-#define APSTUDIO_HIDDEN_SYMBOLS
+-#include "windows.h"
+-#undef APSTUDIO_HIDDEN_SYMBOLS
+-
+-/////////////////////////////////////////////////////////////////////////////
+-#undef APSTUDIO_READONLY_SYMBOLS
+-
+-/////////////////////////////////////////////////////////////////////////////
+-// English (U.S.) resources
+-
+-#if !defined(AFX_RESOURCE_DLL) || defined(AFX_TARG_ENU)
+-#ifdef _WIN32
+-LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+-#pragma code_page(1252)
+-#endif //_WIN32
+-
+-/////////////////////////////////////////////////////////////////////////////
+-//
+-// Accelerator
+-//
+-
+-// Note that we don't handle any of the VK_BROWSER_* commands here. We will
+-// pick those up in the WM_APPCOMMAND message.
+-IDR_MAINFRAME ACCELERATORS
+-BEGIN
+-    VK_BACK,        IDC_BACK,                   VIRTKEY
+-    VK_LEFT,        IDC_BACK,                   VIRTKEY, ALT
+-#if BUILDFLAG(ENABLE_PRINTING)
+-    "P",            IDC_BASIC_PRINT,            VIRTKEY, CONTROL, SHIFT
+-#endif
+-    "D",            IDC_BOOKMARK_ALL_TABS,      VIRTKEY, CONTROL, SHIFT
+-    "D",            IDC_BOOKMARK_THIS_TAB,      VIRTKEY, CONTROL
+-    VK_F7,          IDC_CARET_BROWSING_TOGGLE,  VIRTKEY
+-    VK_DELETE,      IDC_CLEAR_BROWSING_DATA,    VIRTKEY, CONTROL, SHIFT
+-    "W",            IDC_CLOSE_TAB,              VIRTKEY, CONTROL
+-    VK_F4,          IDC_CLOSE_TAB,              VIRTKEY, CONTROL
+-    "W",            IDC_CLOSE_WINDOW,           VIRTKEY, CONTROL, SHIFT
+-    "I",            IDC_DEV_TOOLS,              VIRTKEY, CONTROL, SHIFT
+-    "J",            IDC_DEV_TOOLS_CONSOLE,      VIRTKEY, CONTROL, SHIFT
+-    "C",            IDC_DEV_TOOLS_INSPECT,      VIRTKEY, CONTROL, SHIFT
+-    VK_F12,         IDC_DEV_TOOLS_TOGGLE,       VIRTKEY
+-    "F",            IDC_FIND,                   VIRTKEY, CONTROL
+-    "G",            IDC_FIND_NEXT,              VIRTKEY, CONTROL
+-    VK_F3,          IDC_FIND_NEXT,              VIRTKEY
+-    "G",            IDC_FIND_PREVIOUS,          VIRTKEY, CONTROL, SHIFT
+-    VK_F3,          IDC_FIND_PREVIOUS,          VIRTKEY, SHIFT
+-    "B",            IDC_FOCUS_BOOKMARKS,        VIRTKEY, SHIFT, ALT
+-    "A",            IDC_FOCUS_INACTIVE_POPUP_FOR_ACCESSIBILITY,         VIRTKEY, SHIFT, ALT
+-    "D",            IDC_FOCUS_LOCATION,         VIRTKEY, ALT
+-    "L",            IDC_FOCUS_LOCATION,         VIRTKEY, CONTROL
+-    VK_F10,         IDC_FOCUS_MENU_BAR,         VIRTKEY
+-    VK_MENU,        IDC_FOCUS_MENU_BAR,         VIRTKEY
+-    VK_F6,          IDC_FOCUS_NEXT_PANE,        VIRTKEY
+-    VK_F6,          IDC_FOCUS_PREVIOUS_PANE,    VIRTKEY, SHIFT
+-    "E",            IDC_FOCUS_SEARCH,           VIRTKEY, CONTROL
+-    "K",            IDC_FOCUS_SEARCH,           VIRTKEY, CONTROL
+-    "T",            IDC_FOCUS_TOOLBAR,          VIRTKEY, SHIFT, ALT
+-    VK_BACK,        IDC_FORWARD,                VIRTKEY, SHIFT
+-    VK_RIGHT,       IDC_FORWARD,                VIRTKEY, ALT
+-    VK_F11,         IDC_FULLSCREEN,             VIRTKEY
+-    VK_F1,          IDC_HELP_PAGE_VIA_KEYBOARD, VIRTKEY
+-    VK_HOME,        IDC_HOME,                   VIRTKEY, ALT
+-    "N",            IDC_NEW_INCOGNITO_WINDOW,   VIRTKEY, CONTROL, SHIFT
+-    "T",            IDC_NEW_TAB,                VIRTKEY, CONTROL
+-    "N",            IDC_NEW_WINDOW,             VIRTKEY, CONTROL
+-    "O",            IDC_OPEN_FILE,              VIRTKEY, CONTROL
+-    "P",            IDC_PRINT,                  VIRTKEY, CONTROL
+-    "R",            IDC_RELOAD,                 VIRTKEY, CONTROL
+-    VK_F5,          IDC_RELOAD,                 VIRTKEY
+-    "R",            IDC_RELOAD_BYPASSING_CACHE, VIRTKEY, CONTROL, SHIFT
+-    VK_F5,          IDC_RELOAD_BYPASSING_CACHE, VIRTKEY, CONTROL
+-    VK_F5,          IDC_RELOAD_BYPASSING_CACHE, VIRTKEY, SHIFT
+-    "T",            IDC_RESTORE_TAB,            VIRTKEY, CONTROL, SHIFT
+-    "S",            IDC_SAVE_PAGE,              VIRTKEY, CONTROL
+-    "9",            IDC_SELECT_LAST_TAB,        VIRTKEY, CONTROL
+-    VK_NUMPAD9,     IDC_SELECT_LAST_TAB,        VIRTKEY, CONTROL
+-    VK_NEXT,        IDC_MOVE_TAB_NEXT,          VIRTKEY, CONTROL, SHIFT
+-    VK_PRIOR,       IDC_MOVE_TAB_PREVIOUS,      VIRTKEY, CONTROL, SHIFT
+-    VK_NEXT,        IDC_SELECT_NEXT_TAB,        VIRTKEY, CONTROL
+-    VK_TAB,         IDC_CYCLE_TO_NEXT_TAB,      VIRTKEY, CONTROL
+-    VK_PRIOR,       IDC_SELECT_PREVIOUS_TAB,    VIRTKEY, CONTROL
+-    VK_TAB,         IDC_CYCLE_TO_PREV_TAB,      VIRTKEY, CONTROL, SHIFT
+-    // NOTE: IDC_SELECT_TAB_N is bound to the key ctrl-(N+1), and selects the
+-    // tab at index N. For example, IDC_SELECT_TAB_0 is bound to ctrl-1, and
+-    // selects the tab at index 0.
+-    "1",            IDC_SELECT_TAB_0,           VIRTKEY, CONTROL
+-    VK_NUMPAD1,     IDC_SELECT_TAB_0,           VIRTKEY, CONTROL
+-    "2",            IDC_SELECT_TAB_1,           VIRTKEY, CONTROL
+-    VK_NUMPAD2,     IDC_SELECT_TAB_1,           VIRTKEY, CONTROL
+-    "3",            IDC_SELECT_TAB_2,           VIRTKEY, CONTROL
+-    VK_NUMPAD3,     IDC_SELECT_TAB_2,           VIRTKEY, CONTROL
+-    "4",            IDC_SELECT_TAB_3,           VIRTKEY, CONTROL
+-    VK_NUMPAD4,     IDC_SELECT_TAB_3,           VIRTKEY, CONTROL
+-    "5",            IDC_SELECT_TAB_4,           VIRTKEY, CONTROL
+-    VK_NUMPAD5,     IDC_SELECT_TAB_4,           VIRTKEY, CONTROL
+-    "6",            IDC_SELECT_TAB_5,           VIRTKEY, CONTROL
+-    VK_NUMPAD6,     IDC_SELECT_TAB_5,           VIRTKEY, CONTROL
+-    "7",            IDC_SELECT_TAB_6,           VIRTKEY, CONTROL
+-    VK_NUMPAD7,     IDC_SELECT_TAB_6,           VIRTKEY, CONTROL
+-    "8",            IDC_SELECT_TAB_7,           VIRTKEY, CONTROL
+-    VK_NUMPAD8,     IDC_SELECT_TAB_7,           VIRTKEY, CONTROL
+-    "E",            IDC_SHOW_APP_MENU,          VIRTKEY, ALT
+-    "F",            IDC_SHOW_APP_MENU,          VIRTKEY, ALT
+-    "M",            IDC_SHOW_AVATAR_MENU,       VIRTKEY, CONTROL, SHIFT
+-    "B",            IDC_SHOW_BOOKMARK_BAR,      VIRTKEY, CONTROL, SHIFT
+-    "O",            IDC_SHOW_BOOKMARK_MANAGER,  VIRTKEY, CONTROL, SHIFT
+-    "J",            IDC_SHOW_DOWNLOADS,         VIRTKEY, CONTROL
+-    "H",            IDC_SHOW_HISTORY,           VIRTKEY, CONTROL
+-    VK_ESCAPE,      IDC_CLOSE_FIND_OR_STOP,     VIRTKEY
+-    VK_ESCAPE,      IDC_TASK_MANAGER_SHORTCUT,  VIRTKEY, SHIFT
+-    "U",            IDC_VIEW_SOURCE,            VIRTKEY, CONTROL
+-    VK_OEM_MINUS,   IDC_ZOOM_MINUS,             VIRTKEY, CONTROL
+-    VK_OEM_MINUS,   IDC_ZOOM_MINUS,             VIRTKEY, CONTROL, SHIFT
+-    VK_SUBTRACT,    IDC_ZOOM_MINUS,             VIRTKEY, CONTROL
+-    "0",            IDC_ZOOM_NORMAL,            VIRTKEY, CONTROL
+-    VK_NUMPAD0,     IDC_ZOOM_NORMAL,            VIRTKEY, CONTROL
+-    VK_ADD,         IDC_ZOOM_PLUS,              VIRTKEY, CONTROL
+-    VK_OEM_PLUS,    IDC_ZOOM_PLUS,              VIRTKEY, CONTROL
+-    VK_OEM_PLUS,    IDC_ZOOM_PLUS,              VIRTKEY, CONTROL, SHIFT
+-END
+-
+-#ifdef APSTUDIO_INVOKED
+-/////////////////////////////////////////////////////////////////////////////
+-//
+-// TEXTINCLUDE
+-//
+-
+-1 TEXTINCLUDE
+-BEGIN
+-    "chrome_dll_resource.h\0"
+-END
+-
+-2 TEXTINCLUDE
+-BEGIN
+-    "#define APSTUDIO_HIDDEN_SYMBOLS\r\n"
+-    "#include ""windows.h""\r\n"
+-    "#undef APSTUDIO_HIDDEN_SYMBOLS\r\n"
+-    "\0"
+-END
+-
+-3 TEXTINCLUDE
+-BEGIN
+-    "\r\n"
+-    "\0"
+-END
+-
+-#endif    // APSTUDIO_INVOKED
+-
+-/////////////////////////////////////////////////////////////////////////////
+-//
+-// Icons
+-//
+-// This is duplicated from the .exe file to make ATL happy (it tries to load
+-// the icon from the current module). We can perhaps work around this in the
+-// future to get the icon from the .exe, which would save a copy.
+-
+-#if BUILDFLAG(GOOGLE_CHROME_BRANDING)
+-IDR_MAINFRAME       ICON                        "theme\google_chrome\win\chrome.ico"
+-IDR_SXS             ICON                        "theme\google_chrome\win\chrome_sxs.ico"
+-IDR_X004_DEV        ICON                        "theme\google_chrome\win\chrome_dev.ico"
+-IDR_X005_BETA       ICON                        "theme\google_chrome\win\chrome_beta.ico"
+-#elif BUILDFLAG(GOOGLE_CHROME_FOR_TESTING_BRANDING)
+-IDR_MAINFRAME       ICON                        "theme\google_chrome\google_chrome_for_testing\win\chrome.ico"
+-#else
+-IDR_MAINFRAME       ICON                        "theme\chromium\win\chromium.ico"
+-#endif
+-
+-// We include these resources because all ICON types need to be in the
+-// same .rc file.  See:
+-// http://www.technewsgroups.net/group/microsoft.public.dotnet.general/topic2111.aspx
+-IDI_THROBBER_01     ICON                        "theme\vista_frame_throbber_01.ico"
+-IDI_THROBBER_02     ICON                        "theme\vista_frame_throbber_02.ico"
+-IDI_THROBBER_03     ICON                        "theme\vista_frame_throbber_03.ico"
+-IDI_THROBBER_04     ICON                        "theme\vista_frame_throbber_04.ico"
+-IDI_THROBBER_05     ICON                        "theme\vista_frame_throbber_05.ico"
+-IDI_THROBBER_06     ICON                        "theme\vista_frame_throbber_06.ico"
+-IDI_THROBBER_07     ICON                        "theme\vista_frame_throbber_07.ico"
+-IDI_THROBBER_08     ICON                        "theme\vista_frame_throbber_08.ico"
+-IDI_THROBBER_09     ICON                        "theme\vista_frame_throbber_09.ico"
+-IDI_THROBBER_10     ICON                        "theme\vista_frame_throbber_10.ico"
+-IDI_THROBBER_11     ICON                        "theme\vista_frame_throbber_11.ico"
+-IDI_THROBBER_12     ICON                        "theme\vista_frame_throbber_12.ico"
+-IDI_THROBBER_13     ICON                        "theme\vista_frame_throbber_13.ico"
+-IDI_THROBBER_14     ICON                        "theme\vista_frame_throbber_14.ico"
+-IDI_THROBBER_15     ICON                        "theme\vista_frame_throbber_15.ico"
+-IDI_THROBBER_16     ICON                        "theme\vista_frame_throbber_16.ico"
+-IDI_THROBBER_17     ICON                        "theme\vista_frame_throbber_17.ico"
+-IDI_THROBBER_18     ICON                        "theme\vista_frame_throbber_18.ico"
+-IDI_THROBBER_19     ICON                        "theme\vista_frame_throbber_19.ico"
+-IDI_THROBBER_20     ICON                        "theme\vista_frame_throbber_20.ico"
+-IDI_THROBBER_21     ICON                        "theme\vista_frame_throbber_21.ico"
+-IDI_THROBBER_22     ICON                        "theme\vista_frame_throbber_22.ico"
+-IDI_THROBBER_23     ICON                        "theme\vista_frame_throbber_23.ico"
+-IDI_THROBBER_24     ICON                        "theme\vista_frame_throbber_24.ico"
+-
+-#endif    // English (U.S.) resources
+-/////////////////////////////////////////////////////////////////////////////
+-
+-#ifndef APSTUDIO_INVOKED
+-/////////////////////////////////////////////////////////////////////////////
+-//
+-// Generated from the TEXTINCLUDE 3 resource.
+-//
+-
+-
+-/////////////////////////////////////////////////////////////////////////////
+-#endif    // not APSTUDIO_INVOKED
+-
+-// (temp change to touch this file or incremental builds may break now
+-// that we removed chrome_dll_version.rc from it)
++// Microsoft Visual C++ generated resource script.
++//
++#include "build/branding_buildflags.h"
++#include "chrome_dll_resource.h"
++#include "chrome_command_ids.h"
++#include "printing/buildflags/buildflags.h"
++
++#define APSTUDIO_READONLY_SYMBOLS
++/////////////////////////////////////////////////////////////////////////////
++//
++// Generated from the TEXTINCLUDE 2 resource.
++//
++#define APSTUDIO_HIDDEN_SYMBOLS
++#include "windows.h"
++#undef APSTUDIO_HIDDEN_SYMBOLS
++
++/////////////////////////////////////////////////////////////////////////////
++#undef APSTUDIO_READONLY_SYMBOLS
++
++/////////////////////////////////////////////////////////////////////////////
++// English (U.S.) resources
++
++#if !defined(AFX_RESOURCE_DLL) || defined(AFX_TARG_ENU)
++#ifdef _WIN32
++LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
++#pragma code_page(1252)
++#endif //_WIN32
++
++/////////////////////////////////////////////////////////////////////////////
++//
++// Accelerator
++//
++
++// Note that we don't handle any of the VK_BROWSER_* commands here. We will
++// pick those up in the WM_APPCOMMAND message.
++IDR_MAINFRAME ACCELERATORS
++BEGIN
++    VK_BACK,        IDC_BACK,                   VIRTKEY
++    VK_LEFT,        IDC_BACK,                   VIRTKEY, ALT
++#if BUILDFLAG(ENABLE_PRINTING)
++    "P",            IDC_BASIC_PRINT,            VIRTKEY, CONTROL, SHIFT
++#endif
++    "D",            IDC_BOOKMARK_ALL_TABS,      VIRTKEY, CONTROL, SHIFT
++    "D",            IDC_BOOKMARK_THIS_TAB,      VIRTKEY, CONTROL
++    VK_F7,          IDC_CARET_BROWSING_TOGGLE,  VIRTKEY
++    VK_DELETE,      IDC_CLEAR_BROWSING_DATA,    VIRTKEY, CONTROL, SHIFT
++    "W",            IDC_CLOSE_TAB,              VIRTKEY, CONTROL
++    VK_F4,          IDC_CLOSE_TAB,              VIRTKEY, CONTROL
++    "W",            IDC_CLOSE_WINDOW,           VIRTKEY, CONTROL, SHIFT
++    "I",            IDC_DEV_TOOLS,              VIRTKEY, CONTROL, SHIFT
++    "J",            IDC_DEV_TOOLS_CONSOLE,      VIRTKEY, CONTROL, SHIFT
++    "C",            IDC_DEV_TOOLS_INSPECT,      VIRTKEY, CONTROL, SHIFT
++    VK_F12,         IDC_DEV_TOOLS_TOGGLE,       VIRTKEY
++    "F",            IDC_FIND,                   VIRTKEY, CONTROL
++    "G",            IDC_FIND_NEXT,              VIRTKEY, CONTROL
++    VK_F3,          IDC_FIND_NEXT,              VIRTKEY
++    "G",            IDC_FIND_PREVIOUS,          VIRTKEY, CONTROL, SHIFT
++    VK_F3,          IDC_FIND_PREVIOUS,          VIRTKEY, SHIFT
++    "B",            IDC_FOCUS_BOOKMARKS,        VIRTKEY, SHIFT, ALT
++    "A",            IDC_FOCUS_INACTIVE_POPUP_FOR_ACCESSIBILITY,         VIRTKEY, SHIFT, ALT
++    "D",            IDC_FOCUS_LOCATION,         VIRTKEY, ALT
++    "L",            IDC_FOCUS_LOCATION,         VIRTKEY, CONTROL
++    VK_F10,         IDC_FOCUS_MENU_BAR,         VIRTKEY
++    VK_MENU,        IDC_FOCUS_MENU_BAR,         VIRTKEY
++    VK_F6,          IDC_FOCUS_NEXT_PANE,        VIRTKEY
++    VK_F6,          IDC_FOCUS_PREVIOUS_PANE,    VIRTKEY, SHIFT
++    "E",            IDC_FOCUS_SEARCH,           VIRTKEY, CONTROL
++    "K",            IDC_FOCUS_SEARCH,           VIRTKEY, CONTROL
++    "T",            IDC_FOCUS_TOOLBAR,          VIRTKEY, SHIFT, ALT
++    VK_BACK,        IDC_FORWARD,                VIRTKEY, SHIFT
++    VK_RIGHT,       IDC_FORWARD,                VIRTKEY, ALT
++    VK_F11,         IDC_FULLSCREEN,             VIRTKEY
++    VK_F1,          IDC_HELP_PAGE_VIA_KEYBOARD, VIRTKEY
++    VK_HOME,        IDC_HOME,                   VIRTKEY, ALT
++    "N",            IDC_NEW_INCOGNITO_WINDOW,   VIRTKEY, CONTROL, SHIFT
++    "T",            IDC_NEW_TAB,                VIRTKEY, CONTROL
++    "N",            IDC_NEW_WINDOW,             VIRTKEY, CONTROL
++    "O",            IDC_OPEN_FILE,              VIRTKEY, CONTROL
++    "P",            IDC_PRINT,                  VIRTKEY, CONTROL
++    "R",            IDC_RELOAD,                 VIRTKEY, CONTROL
++    VK_F5,          IDC_RELOAD,                 VIRTKEY
++    "R",            IDC_RELOAD_BYPASSING_CACHE, VIRTKEY, CONTROL, SHIFT
++    VK_F5,          IDC_RELOAD_BYPASSING_CACHE, VIRTKEY, CONTROL
++    VK_F5,          IDC_RELOAD_BYPASSING_CACHE, VIRTKEY, SHIFT
++    "T",            IDC_RESTORE_TAB,            VIRTKEY, CONTROL, SHIFT
++    "S",            IDC_SAVE_PAGE,              VIRTKEY, CONTROL
++    "9",            IDC_SELECT_LAST_TAB,        VIRTKEY, CONTROL
++    VK_NUMPAD9,     IDC_SELECT_LAST_TAB,        VIRTKEY, CONTROL
++    VK_NEXT,        IDC_MOVE_TAB_NEXT,          VIRTKEY, CONTROL, SHIFT
++    VK_PRIOR,       IDC_MOVE_TAB_PREVIOUS,      VIRTKEY, CONTROL, SHIFT
++    VK_NEXT,        IDC_SELECT_NEXT_TAB,        VIRTKEY, CONTROL
++    VK_TAB,         IDC_CYCLE_TO_NEXT_TAB,      VIRTKEY, CONTROL
++    VK_PRIOR,       IDC_SELECT_PREVIOUS_TAB,    VIRTKEY, CONTROL
++    VK_TAB,         IDC_CYCLE_TO_PREV_TAB,      VIRTKEY, CONTROL, SHIFT
++    // NOTE: IDC_SELECT_TAB_N is bound to the key ctrl-(N+1), and selects the
++    // tab at index N. For example, IDC_SELECT_TAB_0 is bound to ctrl-1, and
++    // selects the tab at index 0.
++    "1",            IDC_SELECT_TAB_0,           VIRTKEY, CONTROL
++    VK_NUMPAD1,     IDC_SELECT_TAB_0,           VIRTKEY, CONTROL
++    "2",            IDC_SELECT_TAB_1,           VIRTKEY, CONTROL
++    VK_NUMPAD2,     IDC_SELECT_TAB_1,           VIRTKEY, CONTROL
++    "3",            IDC_SELECT_TAB_2,           VIRTKEY, CONTROL
++    VK_NUMPAD3,     IDC_SELECT_TAB_2,           VIRTKEY, CONTROL
++    "4",            IDC_SELECT_TAB_3,           VIRTKEY, CONTROL
++    VK_NUMPAD4,     IDC_SELECT_TAB_3,           VIRTKEY, CONTROL
++    "5",            IDC_SELECT_TAB_4,           VIRTKEY, CONTROL
++    VK_NUMPAD5,     IDC_SELECT_TAB_4,           VIRTKEY, CONTROL
++    "6",            IDC_SELECT_TAB_5,           VIRTKEY, CONTROL
++    VK_NUMPAD6,     IDC_SELECT_TAB_5,           VIRTKEY, CONTROL
++    "7",            IDC_SELECT_TAB_6,           VIRTKEY, CONTROL
++    VK_NUMPAD7,     IDC_SELECT_TAB_6,           VIRTKEY, CONTROL
++    "8",            IDC_SELECT_TAB_7,           VIRTKEY, CONTROL
++    VK_NUMPAD8,     IDC_SELECT_TAB_7,           VIRTKEY, CONTROL
++    "E",            IDC_SHOW_APP_MENU,          VIRTKEY, ALT
++    "F",            IDC_SHOW_APP_MENU,          VIRTKEY, ALT
++    "M",            IDC_SHOW_AVATAR_MENU,       VIRTKEY, CONTROL, SHIFT
++    "B",            IDC_SHOW_BOOKMARK_BAR,      VIRTKEY, CONTROL, SHIFT
++    "O",            IDC_SHOW_BOOKMARK_MANAGER,  VIRTKEY, CONTROL, SHIFT
++    "J",            IDC_SHOW_DOWNLOADS,         VIRTKEY, CONTROL
++    "H",            IDC_SHOW_HISTORY,           VIRTKEY, CONTROL
++    VK_ESCAPE,      IDC_CLOSE_FIND_OR_STOP,     VIRTKEY
++    VK_ESCAPE,      IDC_TASK_MANAGER_SHORTCUT,  VIRTKEY, SHIFT
++    "U",            IDC_VIEW_SOURCE,            VIRTKEY, CONTROL
++    VK_OEM_MINUS,   IDC_ZOOM_MINUS,             VIRTKEY, CONTROL
++    VK_OEM_MINUS,   IDC_ZOOM_MINUS,             VIRTKEY, CONTROL, SHIFT
++    VK_SUBTRACT,    IDC_ZOOM_MINUS,             VIRTKEY, CONTROL
++    "0",            IDC_ZOOM_NORMAL,            VIRTKEY, CONTROL
++    VK_NUMPAD0,     IDC_ZOOM_NORMAL,            VIRTKEY, CONTROL
++    VK_ADD,         IDC_ZOOM_PLUS,              VIRTKEY, CONTROL
++    VK_OEM_PLUS,    IDC_ZOOM_PLUS,              VIRTKEY, CONTROL
++    VK_OEM_PLUS,    IDC_ZOOM_PLUS,              VIRTKEY, CONTROL, SHIFT
++END
++
++#ifdef APSTUDIO_INVOKED
++/////////////////////////////////////////////////////////////////////////////
++//
++// TEXTINCLUDE
++//
++
++1 TEXTINCLUDE
++BEGIN
++    "chrome_dll_resource.h\0"
++END
++
++2 TEXTINCLUDE
++BEGIN
++    "#define APSTUDIO_HIDDEN_SYMBOLS\r\n"
++    "#include ""windows.h""\r\n"
++    "#undef APSTUDIO_HIDDEN_SYMBOLS\r\n"
++    "\0"
++END
++
++3 TEXTINCLUDE
++BEGIN
++    "\r\n"
++    "\0"
++END
++
++#endif    // APSTUDIO_INVOKED
++
++/////////////////////////////////////////////////////////////////////////////
++//
++// Icons
++//
++// This is duplicated from the .exe file to make ATL happy (it tries to load
++// the icon from the current module). We can perhaps work around this in the
++// future to get the icon from the .exe, which would save a copy.
++
++#if defined(OFFICIAL_BUILD)
++#if defined(IS_BRAVE_ORIGIN_BRANDED)
++IDR_MAINFRAME       ICON                        "theme\brave_origin\win\brave.ico"
++IDR_SXS             ICON                        "theme\brave_origin\win\brave_canary.ico"
++IDR_X004_DEV        ICON                        "theme\brave_origin\win\brave_dev.ico"
++IDR_X005_BETA       ICON                        "theme\brave_origin\win\brave_beta.ico"
++#else
++IDR_MAINFRAME       ICON                        "theme\brave\win\brave.ico"
++IDR_SXS             ICON                        "theme\brave\win\brave_canary.ico"
++IDR_X004_DEV        ICON                        "theme\brave\win\brave_dev.ico"
++IDR_X005_BETA       ICON                        "theme\brave\win\brave_beta.ico"
++#endif
++#else
++#if defined(IS_BRAVE_ORIGIN_BRANDED)
++IDR_MAINFRAME       ICON                        "theme\brave_origin\win\brave_development.ico"
++#else
++IDR_MAINFRAME       ICON                        "theme\brave\win\c1.ico"
++#endif
++#endif
++#if 0
++#if BUILDFLAG(GOOGLE_CHROME_BRANDING)
++IDR_MAINFRAME       ICON                        "theme\google_chrome\win\chrome.ico"
++IDR_SXS             ICON                        "theme\google_chrome\win\chrome_sxs.ico"
++IDR_X004_DEV        ICON                        "theme\google_chrome\win\chrome_dev.ico"
++IDR_X005_BETA       ICON                        "theme\google_chrome\win\chrome_beta.ico"
++#elif BUILDFLAG(GOOGLE_CHROME_FOR_TESTING_BRANDING)
++IDR_MAINFRAME       ICON                        "theme\google_chrome\google_chrome_for_testing\win\chrome.ico"
++#else
++IDR_MAINFRAME       ICON                        "theme\chromium\win\chromium.ico"
++#endif
++#endif
++
++// We include these resources because all ICON types need to be in the
++// same .rc file.  See:
++// http://www.technewsgroups.net/group/microsoft.public.dotnet.general/topic2111.aspx
++IDI_THROBBER_01     ICON                        "theme\vista_frame_throbber_01.ico"
++IDI_THROBBER_02     ICON                        "theme\vista_frame_throbber_02.ico"
++IDI_THROBBER_03     ICON                        "theme\vista_frame_throbber_03.ico"
++IDI_THROBBER_04     ICON                        "theme\vista_frame_throbber_04.ico"
++IDI_THROBBER_05     ICON                        "theme\vista_frame_throbber_05.ico"
++IDI_THROBBER_06     ICON                        "theme\vista_frame_throbber_06.ico"
++IDI_THROBBER_07     ICON                        "theme\vista_frame_throbber_07.ico"
++IDI_THROBBER_08     ICON                        "theme\vista_frame_throbber_08.ico"
++IDI_THROBBER_09     ICON                        "theme\vista_frame_throbber_09.ico"
++IDI_THROBBER_10     ICON                        "theme\vista_frame_throbber_10.ico"
++IDI_THROBBER_11     ICON                        "theme\vista_frame_throbber_11.ico"
++IDI_THROBBER_12     ICON                        "theme\vista_frame_throbber_12.ico"
++IDI_THROBBER_13     ICON                        "theme\vista_frame_throbber_13.ico"
++IDI_THROBBER_14     ICON                        "theme\vista_frame_throbber_14.ico"
++IDI_THROBBER_15     ICON                        "theme\vista_frame_throbber_15.ico"
++IDI_THROBBER_16     ICON                        "theme\vista_frame_throbber_16.ico"
++IDI_THROBBER_17     ICON                        "theme\vista_frame_throbber_17.ico"
++IDI_THROBBER_18     ICON                        "theme\vista_frame_throbber_18.ico"
++IDI_THROBBER_19     ICON                        "theme\vista_frame_throbber_19.ico"
++IDI_THROBBER_20     ICON                        "theme\vista_frame_throbber_20.ico"
++IDI_THROBBER_21     ICON                        "theme\vista_frame_throbber_21.ico"
++IDI_THROBBER_22     ICON                        "theme\vista_frame_throbber_22.ico"
++IDI_THROBBER_23     ICON                        "theme\vista_frame_throbber_23.ico"
++IDI_THROBBER_24     ICON                        "theme\vista_frame_throbber_24.ico"
++
++#endif    // English (U.S.) resources
++/////////////////////////////////////////////////////////////////////////////
++
++#ifndef APSTUDIO_INVOKED
++/////////////////////////////////////////////////////////////////////////////
++//
++// Generated from the TEXTINCLUDE 3 resource.
++//
++
++
++/////////////////////////////////////////////////////////////////////////////
++#endif    // not APSTUDIO_INVOKED
++
++// (temp change to touch this file or incremental builds may break now
++// that we removed chrome_dll_version.rc from it)
+diff --git a/chrome/app/chrome_version.rc.version b/chrome/app/chrome_version.rc.version
+index 15f2fec0c8..c609489489 100644
+--- a/chrome/app/chrome_version.rc.version
++++ b/chrome/app/chrome_version.rc.version
+@@ -1,47 +1,47 @@
+-// Copyright 2011 The Chromium Authors
+-// Use of this source code is governed by a BSD-style license that can be
+-// found in the LICENSE file.
+-
+-#include <verrsrc.h>
+-
+-/////////////////////////////////////////////////////////////////////////////
+-//
+-// Version
+-//
+-
+-VS_VERSION_INFO VERSIONINFO
+- FILEVERSION @MAJOR@,@MINOR@,@BUILD@,@PATCH@
+- PRODUCTVERSION @MAJOR@,@MINOR@,@BUILD@,@PATCH@
+- FILEFLAGSMASK 0x17L
+-#ifdef _DEBUG
+- FILEFLAGS 0x1L
+-#else
+- FILEFLAGS 0x0L
+-#endif
+- FILEOS 0x4L
+- FILETYPE 0x1L
+- FILESUBTYPE 0x0L
+-BEGIN
+-    BLOCK "StringFileInfo"
+-    BEGIN
+-        BLOCK "040904b0"
+-        BEGIN
+-            VALUE "CompanyName", "@COMPANY_FULLNAME@"
+-            VALUE "FileDescription", "@PRODUCT_FULLNAME@"
+-            VALUE "FileVersion", "@MAJOR@.@MINOR@.@BUILD@.@PATCH@"
+-            VALUE "InternalName", "@INTERNAL_NAME@"
+-            VALUE "LegalCopyright", "@COPYRIGHT@"
+-            VALUE "OriginalFilename", "@ORIGINAL_FILENAME@"
+-            VALUE "ProductName", "@PRODUCT_FULLNAME@"
+-            VALUE "ProductVersion", "@MAJOR@.@MINOR@.@BUILD@.@PATCH@"
+-            VALUE "CompanyShortName", "@COMPANY_SHORTNAME@"
+-            VALUE "ProductShortName", "@PRODUCT_SHORTNAME@"
+-            VALUE "LastChange", "@LASTCHANGE@"
+-            VALUE "Official Build", "@OFFICIAL_BUILD@"
+-        END
+-    END
+-    BLOCK "VarFileInfo"
+-    BEGIN
+-        VALUE "Translation", 0x409, 1200
+-    END
+-END
++// Copyright 2011 The Chromium Authors
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++
++#include <verrsrc.h>
++
++/////////////////////////////////////////////////////////////////////////////
++//
++// Version
++//
++
++VS_VERSION_INFO VERSIONINFO
++ FILEVERSION @MAJOR@,@MINOR@,@BUILD@,@PATCH@
++ PRODUCTVERSION @MAJOR@,@MINOR@,@BUILD@,@PATCH@
++ FILEFLAGSMASK 0x17L
++#ifdef _DEBUG
++ FILEFLAGS 0x1L
++#else
++ FILEFLAGS 0x0L
++#endif
++ FILEOS 0x4L
++ FILETYPE 0x1L
++ FILESUBTYPE 0x0L
++BEGIN
++    BLOCK "StringFileInfo"
++    BEGIN
++        BLOCK "040904b0"
++        BEGIN
++            VALUE "CompanyName", "@COMPANY_FULLNAME@"
++            VALUE "FileDescription", "C1"
++            VALUE "FileVersion", "@MAJOR@.@MINOR@.@BUILD@.@PATCH@"
++            VALUE "InternalName", "@INTERNAL_NAME@"
++            VALUE "LegalCopyright", "@COPYRIGHT@"
++            VALUE "OriginalFilename", "@ORIGINAL_FILENAME@"
++            VALUE "ProductName", "C1"
++            VALUE "ProductVersion", "@MAJOR@.@MINOR@.@BUILD@.@PATCH@"
++            VALUE "CompanyShortName", "@COMPANY_SHORTNAME@"
++            VALUE "ProductShortName", "@PRODUCT_SHORTNAME@"
++            VALUE "LastChange", "@LASTCHANGE@"
++            VALUE "Official Build", "@OFFICIAL_BUILD@"
++        END
++    END
++    BLOCK "VarFileInfo"
++    BEGIN
++        VALUE "Translation", 0x409, 1200
++    END
++END
 diff --git a/chrome/browser/ui/actions/chrome_action_id.h b/chrome/browser/ui/actions/chrome_action_id.h
 index 04e31117fc..80167049e6 100644
 --- a/chrome/browser/ui/actions/chrome_action_id.h
@@ -51,8 +620,49 @@ index 3e9dc27c0b..87d1dd2603 100644
    V(kAboutThisSite, kActionSidePanelShowAboutThisSite, "AboutThisSite")       \
    V(kCustomizeChrome, kActionSidePanelShowCustomizeChrome, "CustomizeChrome") \
    V(kSearchCompanion, kActionSidePanelShowSearchCompanion, "Companion")       \
+diff --git a/chrome/renderer/loadtimes_bindings.cc b/chrome/renderer/loadtimes_bindings.cc
+index e33ce39a4a..f950fc9997 100644
+--- a/chrome/renderer/loadtimes_bindings.cc
++++ b/chrome/renderer/loadtimes_bindings.cc
+@@ -28,6 +28,18 @@
+ 
+ namespace {
+ 
++// chrome.loadTimes and chrome.csi, made as v8::Function::New() makes them. The name is for C1's recorder: the function keeps none, so a
++// page sees no difference.
++v8::MaybeLocal<v8::Function> NamedForC1(v8::Local<v8::Context> context,
++                                        v8::FunctionCallback callback,
++                                        v8::Local<v8::Value> data,
++                                        const char* name) {
++  v8::Isolate* isolate = v8::Isolate::GetCurrent();
++  auto made = v8::FunctionTemplate::New(isolate, callback, data);
++  made->SetInterfaceName(gin::StringToV8(isolate, name).As<v8::String>());
++  return made->GetFunction(context);
++}
++
+ // Values for CSI "tran" property
+ constexpr int kTransitionLink = 0;
+ constexpr int kTransitionForwardBack = 6;
+@@ -151,14 +163,15 @@ void LoadTimesBindings::Install(v8::Local<v8::Context> context) {
+       content::GetOrCreateChromeObject(isolate, context);
+ 
+   v8::Local<v8::Function> load_times_func;
+-  if (v8::Function::New(context, LoadTimesCallback, wrapper)
++  if (NamedForC1(context, LoadTimesCallback, wrapper, "chrome.loadTimes")
+           .ToLocal(&load_times_func)) {
+     chrome->Set(context, gin::StringToV8(isolate, "loadTimes"), load_times_func)
+         .Check();
+   }
+ 
+   v8::Local<v8::Function> csi_func;
+-  if (v8::Function::New(context, CSICallback, wrapper).ToLocal(&csi_func)) {
++  if (NamedForC1(context, CSICallback, wrapper, "chrome.csi")
++          .ToLocal(&csi_func)) {
+     chrome->Set(context, gin::StringToV8(isolate, "csi"), csi_func).Check();
+   }
+ }
 diff --git a/content/browser/renderer_host/cookie_utils.cc b/content/browser/renderer_host/cookie_utils.cc
-index abbf28815f..54bffb1021 100644
+index abbf28815f..4c0f031c09 100644
 --- a/content/browser/renderer_host/cookie_utils.cc
 +++ b/content/browser/renderer_host/cookie_utils.cc
 @@ -14,6 +14,7 @@
@@ -74,16 +684,30 @@ index abbf28815f..54bffb1021 100644
  namespace content {
  
  namespace {
-@@ -263,6 +268,9 @@ void SplitCookiesIntoAllowedAndBlocked(
+@@ -263,6 +268,13 @@ void SplitCookiesIntoAllowedAndBlocked(
  void EmitCookieWarningsAndMetrics(
      RenderFrameHostImpl* rfh,
      const network::mojom::CookieAccessDetailsPtr& cookie_details) {
 +  if (c1::g_cookie_hook) {
 +    c1::g_cookie_hook(*rfh, *cookie_details);
 +  }
++  // An id of the recorder says nothing to the developer tools.
++  const bool c1_own_id =
++      cookie_details->devtools_request_id &&
++      cookie_details->devtools_request_id->starts_with(c1::kOwnRequest);
    RenderFrameHostImpl* root_frame_host = rfh->GetMainFrame();
  
    if (!root_frame_host->IsActive())
+@@ -309,7 +321,8 @@ void EmitCookieWarningsAndMetrics(
+           cookie_details->type == CookieAccessDetails::Type::kRead
+               ? blink::mojom::CookieOperation::kReadCookie
+               : blink::mojom::CookieOperation::kSetCookie,
+-          cookie_details->devtools_request_id, devtools_issue_id);
++          c1_own_id ? std::nullopt : cookie_details->devtools_request_id,
++          devtools_issue_id);
+     }
+ 
+     if (cookie->access_result.status.ShouldWarn()) {
 diff --git a/content/browser/webui/url_data_manager_backend.cc b/content/browser/webui/url_data_manager_backend.cc
 index 88e840caaa..a0bdeedb2f 100644
 --- a/content/browser/webui/url_data_manager_backend.cc
@@ -223,7 +847,7 @@ index ebc6e1788b..a95dcc9c95 100644
    if (is_linux || is_chromeos) {
      deps += [
 diff --git a/services/network/network_context.cc b/services/network/network_context.cc
-index 512fd635fa..e90048bb38 100644
+index 512fd635fa..cc5cf1dca8 100644
 --- a/services/network/network_context.cc
 +++ b/services/network/network_context.cc
 @@ -50,6 +50,7 @@
@@ -239,7 +863,7 @@ index 512fd635fa..e90048bb38 100644
        std::move(on_url_request_context_builder_configured));
    url_request_context_ = url_request_context_owner_.url_request_context.get();
 +  if (!params_->file_paths) {
-+    C1LeaveOut(url_request_context_, true);
++    C1MarkPrivate(url_request_context_, true);
 +  }
 +  url_request_context_->set_tor_mode(
 +      ToURLRequestContextTorMode(params_->tor_mode));
@@ -250,7 +874,7 @@ index 512fd635fa..e90048bb38 100644
  #endif  // BUILDFLAG(ENABLE_WEBSOCKETS)
  
  NetworkContext::~NetworkContext() {
-+  C1LeaveOut(url_request_context_, false);
++  C1MarkPrivate(url_request_context_, false);
    is_destructing_ = true;
  
    // Clear pending HttpCacheDataRemovers and counters explicitly to cancel
@@ -272,7 +896,7 @@ index 071489be83..b180313910 100644
        std::vector<mojom::CookieOrLineWithAccessResultPtr> notify;
        notify.push_back(mojom::CookieOrLineWithAccessResult::New(
 diff --git a/services/network/url_loader.cc b/services/network/url_loader.cc
-index a03063d075..0a824719e6 100644
+index a03063d075..2d5a97306c 100644
 --- a/services/network/url_loader.cc
 +++ b/services/network/url_loader.cc
 @@ -4,6 +4,8 @@
@@ -408,7 +1032,20 @@ index a03063d075..0a824719e6 100644
        mojom::CookieOrLinePtr cookie_or_line;
        if (cookie_line_and_access_result.cookie.has_value()) {
          cookie_or_line = mojom::CookieOrLine::NewCookie(
-@@ -2672,6 +2725,13 @@ void URLLoader::ResetRawHeadersForRedirect() {
+@@ -2593,7 +2646,11 @@ void URLLoader::ReportFlaggedResponseCookies(bool call_cookie_observer) {
+         url_request_->isolation_info().top_frame_origin().value_or(
+             url::Origin()),
+         url_request_->site_for_cookies(), std::move(reported_cookies),
+-        devtools_request_id(), url_request_->ad_tagged(),
++        // C1: without a debugger, pages and frames have no id. This one is only
++        // for the recorder; the loader itself goes on without one.
++        devtools_request_id() ? devtools_request_id()
++                              : C1CookieRequest(*url_request_),
++        url_request_->ad_tagged(),
+         url_request_->cookie_setting_overrides()));
+     if (call_cookie_observer) {
+       cookie_observer_->OnCookiesAccessed(std::move(cookie_access_details_));
+@@ -2672,6 +2729,13 @@ void URLLoader::ResetRawHeadersForRedirect() {
  
  void URLLoader::MaybeCollectDurableMessage(size_t new_data_offset,
                                             int num_bytes) {
@@ -555,7 +1192,7 @@ index d634afa4e9..8bd2c35a7d 100644
    // This must be the last member.
    base::WeakPtrFactory<WebTransport> weak_factory_{this};
 diff --git a/services/network/websocket.cc b/services/network/websocket.cc
-index 016192d3ec..71d3ace600 100644
+index 016192d3ec..3387db1788 100644
 --- a/services/network/websocket.cc
 +++ b/services/network/websocket.cc
 @@ -4,6 +4,8 @@
@@ -650,7 +1287,15 @@ index 016192d3ec..71d3ace600 100644
    if (channel_ && handshake_succeeded_) {
      StartClosingHandshake(static_cast<uint16_t>(net::kWebSocketErrorGoingAway),
                            "");
-@@ -965,6 +983,8 @@ bool WebSocket::ReadAndSendFrameFromDataPipe(DataFrame* data_frame) {
+@@ -709,6 +727,7 @@ void WebSocket::StartClosingHandshake(uint16_t code,
+   DCHECK(channel_) << "WebSocket::StartClosingHandshake is called but there is "
+                       "no active channel.";
+   DCHECK(handshake_succeeded_);
++  C1SocketClosedByPage(net_log_source_id_);
+   if (!pending_send_data_frames_.empty()) {
+     // This has only been observed happening on Windows 7, but the Mojo API
+     // doesn't guarantee that it won't happen on other platforms.
+@@ -965,6 +984,8 @@ bool WebSocket::ReadAndSendFrameFromDataPipe(DataFrame* data_frame) {
    while (true) {
      if (data_frame->data_length == 0) {
        auto data_to_pass = base::MakeRefCounted<net::IOBufferWithSize>();
@@ -659,7 +1304,7 @@ index 016192d3ec..71d3ace600 100644
        if (channel_->SendFrame(true, MessageTypeToOpCode(data_frame->type),
                                std::move(data_to_pass),
                                0) == net::WebSocketChannel::CHANNEL_DELETED) {
-@@ -1016,6 +1036,9 @@ bool WebSocket::ReadAndSendFrameFromDataPipe(DataFrame* data_frame) {
+@@ -1016,6 +1037,9 @@ bool WebSocket::ReadAndSendFrameFromDataPipe(DataFrame* data_frame) {
        if (bytes_reassembled_ == data_frame->data_length) {
          bytes_reassembled_ = 0;
          blocked_on_websocket_channel_ = true;
@@ -669,7 +1314,7 @@ index 016192d3ec..71d3ace600 100644
          if (channel_->SendFrame(
                  /*fin=*/true, MessageTypeToOpCode(data_frame->type),
                  std::move(message_under_reassembly_),
-@@ -1038,6 +1061,9 @@ bool WebSocket::ReadAndSendFrameFromDataPipe(DataFrame* data_frame) {
+@@ -1038,6 +1062,9 @@ bool WebSocket::ReadAndSendFrameFromDataPipe(DataFrame* data_frame) {
  
      const bool is_final = (size_to_send == data_frame->data_length);
      blocked_on_websocket_channel_ = true;
@@ -847,6 +1492,38 @@ index fb937b65e4..4f6f4abf51 100644
    ScriptState::Scope listener_script_state_scope(script_state_of_listener);
  
    // Step 6: Let |global| be listener callback’s associated Realm’s global
+diff --git a/third_party/blink/renderer/bindings/core/v8/local_window_proxy.cc b/third_party/blink/renderer/bindings/core/v8/local_window_proxy.cc
+index b5a48e7bf7..d78076dd2d 100644
+--- a/third_party/blink/renderer/bindings/core/v8/local_window_proxy.cc
++++ b/third_party/blink/renderer/bindings/core/v8/local_window_proxy.cc
+@@ -37,6 +37,8 @@
+ #include "base/memory/scoped_refptr.h"
+ #include "base/metrics/histogram_functions.h"
+ #include "base/metrics/single_sample_metrics.h"
++#include "brave/third_party/blink/renderer/core/c1/recorder.h"
++#include "base/strings/strcat.h"
+ #include "third_party/blink/renderer/bindings/core/v8/isolated_world_csp.h"
+ #include "third_party/blink/renderer/bindings/core/v8/script_state_impl.h"
+ #include "third_party/blink/renderer/bindings/core/v8/to_v8_traits.h"
+@@ -637,6 +639,18 @@ void Getter(v8::Local<v8::Name> property,
+           .ToLocal(&prototypeChainValue);
+ 
+   if (hasNamedProperty) {
++    if (C1Recording()) {
++      const ScriptWrappable* found = ToAnyScriptWrappable(
++          isolate, namedPropertyValue.As<v8::Object>());
++      const std::string kind =
++          base::StrCat({"object ", found->GetHumanReadableName()});
++      C1ByName(html_document->GetExecutionContext(),
++               {.api = "HTMLDocument",
++                .name = "namedItem",
++                .key = name.GetString(),
++                .kind = kind.c_str(),
++                .is_asked = true});
++    }
+     bindings::V8SetReturnValue(info, namedPropertyValue);
+     UseCounter::Count(
+         html_document,
 diff --git a/third_party/blink/renderer/bindings/core/v8/script_promise_resolver.cc b/third_party/blink/renderer/bindings/core/v8/script_promise_resolver.cc
 index c0890e2417..0bb8478a05 100644
 --- a/third_party/blink/renderer/bindings/core/v8/script_promise_resolver.cc
@@ -1001,6 +1678,68 @@ index 4b3652b680..0617639d03 100644
  
      LocalDOMWindow* window = DynamicTo<LocalDOMWindow>(execution_context);
      LocalFrame* frame = window ? window->GetFrame() : nullptr;
+diff --git a/third_party/blink/renderer/core/animation/animation_timeline.cc b/third_party/blink/renderer/core/animation/animation_timeline.cc
+index 113bb0cfa8..c800941959 100644
+--- a/third_party/blink/renderer/core/animation/animation_timeline.cc
++++ b/third_party/blink/renderer/core/animation/animation_timeline.cc
+@@ -5,6 +5,7 @@
+ #include "third_party/blink/renderer/core/animation/animation_timeline.h"
+ 
+ #include "base/trace_event/trace_event.h"
++#include "brave/third_party/blink/renderer/core/c1/recorder.h"
+ #include "third_party/blink/renderer/bindings/core/v8/v8_union_cssnumericvalue_double.h"
+ #include "third_party/blink/renderer/core/animation/css/css_animation.h"
+ #include "third_party/blink/renderer/core/animation/document_animations.h"
+@@ -32,6 +33,9 @@ void AnimationTimeline::AnimationAttached(Animation* animation) {
+   DCHECK(!animations_.Contains(animation));
+   DCHECK(!in_trigger_attachments_update_);
+   animations_.insert(animation);
++  if (GetDocument()) {
++    C1Animated(GetDocument()->GetExecutionContext());
++  }
+   animation->ResolveTimelineOffsets(GetTimelineRange());
+ }
+ 
+diff --git a/third_party/blink/renderer/core/css/css_computed_style_declaration.cc b/third_party/blink/renderer/core/css/css_computed_style_declaration.cc
+index df4e9957f2..df164f0724 100644
+--- a/third_party/blink/renderer/core/css/css_computed_style_declaration.cc
++++ b/third_party/blink/renderer/core/css/css_computed_style_declaration.cc
+@@ -25,6 +25,7 @@
+ #include "third_party/blink/renderer/core/css/css_computed_style_declaration.h"
+ 
+ #include "base/memory/values_equivalent.h"
++#include "brave/third_party/blink/renderer/core/c1/recorder.h"
+ #include "third_party/blink/renderer/core/animation/css/css_animation_data.h"
+ #include "third_party/blink/renderer/core/css/computed_style_css_value_mapping.h"
+ #include "third_party/blink/renderer/core/css/css_identifier_value.h"
+@@ -494,14 +495,15 @@ String CSSComputedStyleDeclaration::getPropertyValue(
+   if (property_id == CSSPropertyID::kVariable) {
+     const CSSValue* value = GetPropertyCSSValue(AtomicString(property_name));
+     if (value) {
+-      return value->CssText();
++      return C1ComputedStyle(GetExecutionContext(), element_, value->CssText());
+     }
+     return String();
+   }
+ #if DCHECK_IS_ON
+   DCHECK(CSSProperty::Get(property_id).IsEnabled());
+ #endif
+-  return GetPropertyValue(property_id);
++  return C1ComputedStyle(GetExecutionContext(), element_,
++                         GetPropertyValue(property_id));
+ }
+ 
+ String CSSComputedStyleDeclaration::getPropertyPriority(const String&) {
+@@ -557,7 +559,8 @@ const CSSValue* CSSComputedStyleDeclaration::GetPropertyCSSValueInternal(
+ 
+ String CSSComputedStyleDeclaration::GetPropertyValueInternal(
+     CSSPropertyID property_id) {
+-  return GetPropertyValue(property_id);
++  return C1ComputedStyle(GetExecutionContext(), element_,
++                         GetPropertyValue(property_id));
+ }
+ 
+ String CSSComputedStyleDeclaration::GetPropertyValueWithHint(
 diff --git a/third_party/blink/renderer/core/css/css_font_face_src_value.h b/third_party/blink/renderer/core/css/css_font_face_src_value.h
 index 05c40ed337..6e796b3615 100644
 --- a/third_party/blink/renderer/core/css/css_font_face_src_value.h
@@ -1068,7 +1807,7 @@ index b1a5791fab..a6ab167714 100644
  
    // Cached image data.
 diff --git a/third_party/blink/renderer/core/css/css_style_declaration.cc b/third_party/blink/renderer/core/css/css_style_declaration.cc
-index b1fd1f8f27..d7cd82d6d7 100644
+index b1fd1f8f27..349e7f9c9e 100644
 --- a/third_party/blink/renderer/core/css/css_style_declaration.cc
 +++ b/third_party/blink/renderer/core/css/css_style_declaration.cc
 @@ -30,6 +30,8 @@
@@ -1091,6 +1830,31 @@ index b1fd1f8f27..d7cd82d6d7 100644
  }
  
  NamedPropertySetterResult CSSStyleDeclaration::AnonymousNamedSetter(
+@@ -195,6 +199,13 @@ NamedPropertySetterResult CSSStyleDeclaration::AnonymousNamedSetter(
+   // TODO(crbug.com/1499981): This should be removed once synchronized scrolling
+   // impact is understood.
+   SyncScrollAttemptHeuristic::DidSetStyle();
++  if (C1Recording()) {
++    // Turning anything else into text can run script.
++    const String text = value->IsString() ? ToCoreString(script_state->GetIsolate(), value.As<v8::String>())
++                        : value->IsNumber() ? String::Number(value.As<v8::Number>()->Value())
++                                            : String();
++    C1ByName(GetExecutionContext(), {.api = "CSSStyleDeclaration", .name = "setProperty", .key = name.GetString(), .kind = "undefined", .set = &text});
++  }
+   if (value->IsNumber()) {
+     double double_value = value.As<v8::Number>()->Value();
+     if (FastPathSetProperty(unresolved_property, double_value)) {
+@@ -287,7 +298,9 @@ void CSSStyleDeclaration::NamedPropertyEnumerator(Vector<String>& names,
+ 
+ bool CSSStyleDeclaration::NamedPropertyQuery(const AtomicString& name,
+                                              ExceptionState&) {
+-  return IsValidCSSPropertyID(CssPropertyInfo(GetExecutionContext(), name));
++  const bool found = IsValidCSSPropertyID(CssPropertyInfo(GetExecutionContext(), name));
++  C1ByName(GetExecutionContext(), {.api = "CSSStyleDeclaration", .name = "in", .key = name.GetString(), .found = &found, .is_asked = true});
++  return found;
+ }
+ 
+ }  // namespace blink
 diff --git a/third_party/blink/renderer/core/css/font_face.cc b/third_party/blink/renderer/core/css/font_face.cc
 index 88ea9ba2af..a8f6c29423 100644
 --- a/third_party/blink/renderer/core/css/font_face.cc
@@ -1103,23 +1867,53 @@ index 88ea9ba2af..a8f6c29423 100644
          item.Fetch(context, source);
          css_font_face_->AddSource(source);
        }
+diff --git a/third_party/blink/renderer/core/css/invalidation/pending_invalidations.cc b/third_party/blink/renderer/core/css/invalidation/pending_invalidations.cc
+index b1d999c055..f99c743b77 100644
+--- a/third_party/blink/renderer/core/css/invalidation/pending_invalidations.cc
++++ b/third_party/blink/renderer/core/css/invalidation/pending_invalidations.cc
+@@ -4,6 +4,7 @@
+ 
+ #include "third_party/blink/renderer/core/css/invalidation/pending_invalidations.h"
+ 
++#include "brave/third_party/blink/renderer/core/c1/style_changes.h"
+ #include "third_party/blink/renderer/core/css/invalidation/invalidation_set.h"
+ #include "third_party/blink/renderer/core/css/invalidation/style_invalidator.h"
+ #include "third_party/blink/renderer/core/css/style_change_reason.h"
+@@ -23,6 +24,7 @@ void PendingInvalidations::ScheduleInvalidationSetsForNode(
+     ContainerNode& node) {
+   DCHECK(node.InActiveDocument());
+   DCHECK(!node.GetDocument().InStyleRecalc());
++  C1StyleChanged(node);
+   bool requires_descendant_invalidation = false;
+ 
+   if (node.GetStyleChangeType() < kSubtreeStyleChange) {
+@@ -140,6 +142,7 @@ void PendingInvalidations::ScheduleSiblingInvalidationsAsDescendants(
+       EnsurePendingInvalidations(scheduling_parent);
+ 
+   scheduling_parent.SetNeedsStyleInvalidation();
++  C1StyleChanged(scheduling_parent);
+ 
+   Element* subtree_root = DynamicTo<Element>(scheduling_parent);
+   if (!subtree_root) {
 diff --git a/third_party/blink/renderer/core/css/remote_font_face_source.cc b/third_party/blink/renderer/core/css/remote_font_face_source.cc
-index daeff6ade5..1a37d3ee21 100644
+index daeff6ade5..083079bc7c 100644
 --- a/third_party/blink/renderer/core/css/remote_font_face_source.cc
 +++ b/third_party/blink/renderer/core/css/remote_font_face_source.cc
-@@ -4,6 +4,7 @@
+@@ -4,6 +4,8 @@
  
  #include "third_party/blink/renderer/core/css/remote_font_face_source.h"
  
 +#include "brave/third_party/blink/renderer/core/c1/recorder.h"
++#include "brave/third_party/blink/renderer/core/c1/style_changes.h"
  #include "base/debug/crash_logging.h"
  #include "base/metrics/histogram_functions.h"
  #include "base/task/single_thread_task_runner.h"
-@@ -415,6 +416,7 @@ void RemoteFontFaceSource::BeginLoadIfNeeded() {
+@@ -415,6 +417,8 @@ void RemoteFontFaceSource::BeginLoadIfNeeded() {
    }
  
    DCHECK(GetResource());
 +  C1OnBehalfOf c1_scope(c1_callers_);
++  C1StyleAsks c1_asks(nullptr);
  
    SetDisplay(face_->GetFontFace()->GetFontDisplay());
  
@@ -1143,6 +1937,126 @@ index eea250ffc2..a904945ecd 100644
    Member<CSSFontFace> face_;
    Member<FontSelector> font_selector_;
  
+diff --git a/third_party/blink/renderer/core/css/resolver/element_style_resources.cc b/third_party/blink/renderer/core/css/resolver/element_style_resources.cc
+index 3f714f3972..ec9cf1c20a 100644
+--- a/third_party/blink/renderer/core/css/resolver/element_style_resources.cc
++++ b/third_party/blink/renderer/core/css/resolver/element_style_resources.cc
+@@ -23,6 +23,7 @@
+ 
+ #include "third_party/blink/renderer/core/css/resolver/element_style_resources.h"
+ 
++#include "brave/third_party/blink/renderer/core/c1/style_changes.h"
+ #include "third_party/blink/renderer/core/css/css_crossfade_value.h"
+ #include "third_party/blink/renderer/core/css/css_gradient_value.h"
+ #include "third_party/blink/renderer/core/css/css_image_set_option_value.h"
+@@ -563,6 +564,7 @@ void ElementStyleResources::LoadPendingImages(
+ void ElementStyleResources::LoadPendingResources(
+     ComputedStyleBuilder& builder,
+     const CSSLengthResolver& length_resolver) {
++  C1StyleAsks c1_asks(&element_);
+   LoadPendingImages(builder, length_resolver);
+   LoadPendingSVGResources(builder);
+ }
+@@ -573,6 +575,7 @@ void ElementStyleResources::LoadPendingCursorImages(
+   if (!pending_image_properties_.Contains(CSSPropertyID::kCursor)) {
+     return;
+   }
++  C1StyleAsks c1_asks(&element_);
+   StyleImageLoader loader(element_.GetDocument(), builder, conversion_data_,
+                           pre_cached_container_sizes_, device_scale_factor_);
+   LoadCursorImages(loader, builder, length_resolver);
+diff --git a/third_party/blink/renderer/core/css/style_engine.cc b/third_party/blink/renderer/core/css/style_engine.cc
+index 6424570c58..8715dbd743 100644
+--- a/third_party/blink/renderer/core/css/style_engine.cc
++++ b/third_party/blink/renderer/core/css/style_engine.cc
+@@ -33,6 +33,7 @@
+ #include <ranges>
+ 
+ #include "base/auto_reset.h"
++#include "brave/third_party/blink/renderer/core/c1/style_changes.h"
+ #include "base/functional/function_ref.h"
+ #include "base/hash/hash.h"
+ #include "base/rand_util.h"
+@@ -887,9 +888,11 @@ void StyleEngine::UpdateActiveStyle() {
+   CHECK(GetDocument().IsActive());
+   CHECK(IsMainThread());
+   TRACE_EVENT0("blink", "Document::updateActiveStyle");
++  C1StyleUpdate c1_update(GetDocument(), C1StyleUpdate::kPart);
+   UpdateViewport();
+   UpdateActiveStyleSheets();
+   UpdateGlobalRuleSet();
++  C1StyleRules(GetDocument(), GetRuleFeatureSet().GetRuleInvalidationData());
+ }
+ 
+ const ActiveStyleSheetVector StyleEngine::ActiveStyleSheetsForInspector() {
+@@ -1193,6 +1196,7 @@ void StyleEngine::RemoveFontFaceRules(
+ }
+ 
+ void StyleEngine::MarkTreeScopeDirty(TreeScope& scope) {
++  C1StyleChanged(scope.RootNode());
+   if (scope == document_) {
+     MarkDocumentDirty();
+     return;
+diff --git a/third_party/blink/renderer/core/dom/container_node.cc b/third_party/blink/renderer/core/dom/container_node.cc
+index 72408736cf..97717d2685 100644
+--- a/third_party/blink/renderer/core/dom/container_node.cc
++++ b/third_party/blink/renderer/core/dom/container_node.cc
+@@ -26,6 +26,7 @@
+ #include <algorithm>
+ 
+ #include "base/compiler_specific.h"
++#include "brave/third_party/blink/renderer/core/c1/style_changes.h"
+ #include "third_party/blink/renderer/bindings/core/v8/v8_get_html_options.h"
+ #include "third_party/blink/renderer/bindings/core/v8/v8_union_sethtmlunsafeoptions_trustedhtmlparseroptions.h"
+ #include "third_party/blink/renderer/core/accessibility/ax_object_cache.h"
+@@ -1512,6 +1513,9 @@ void ContainerNode::ChildrenChanged(const ChildrenChange& change) {
+   InvalidateNodeListCachesInAncestors(nullptr, nullptr, &change);
+   if (change.IsChildRemoval() ||
+       change.type == ChildrenChangeType::kAllChildrenRemoved) {
++    if (change.affects_elements == ChildrenChangeAffectsElements::kYes) {
++      C1StyleChanged(*this);
++    }
+     GetDocument().GetStyleEngine().ChildrenRemoved(*this);
+     return;
+   }
+@@ -1525,6 +1529,9 @@ void ContainerNode::ChildrenChanged(const ChildrenChange& change) {
+   }
+   if (!InActiveDocument())
+     return;
++  if (change.affects_elements == ChildrenChangeAffectsElements::kYes) {
++    C1StyleChanged(*inserted_node);
++  }
+   if (Element* element = inserted_node->ParentOrShadowHostElement()) {
+     if (GetDocument().StatePreservingAtomicMoveInProgress()) {
+       // This is always safe, since `inserted_node` is either an element or text
+diff --git a/third_party/blink/renderer/core/dom/document.cc b/third_party/blink/renderer/core/dom/document.cc
+index 40a4b96949..ee1e0ffef9 100644
+--- a/third_party/blink/renderer/core/dom/document.cc
++++ b/third_party/blink/renderer/core/dom/document.cc
+@@ -36,6 +36,7 @@
+ #include <utility>
+ 
+ #include "base/auto_reset.h"
++#include "brave/third_party/blink/renderer/core/c1/style_changes.h"
+ #include "base/dcheck_is_on.h"
+ #include "base/debug/dump_without_crashing.h"
+ #include "base/i18n/time_formatting.h"
+@@ -2831,6 +2832,7 @@ void Document::UpdateStyleAndLayoutTreeForThisDocument() {
+   unsigned start_element_count = style_engine.StyleForElementCount();
+ 
+   probe::RecalculateStyle recalculate_style_scope(this);
++  C1StyleUpdate c1_update(*this);
+ 
+   document_animations_->UpdateAnimationTimingIfNeeded();
+   EvaluateMediaQueryListIfNeeded();
+@@ -7858,6 +7860,7 @@ KURL Document::CompleteURLWithOverride(
+   if (result.IsEmpty()) {
+     result = Encoding().IsValid() ? KURL(base_url_override, url, Encoding())
+                                   : KURL(base_url_override, url);
++    result = RewriteBraveToChrome(result);
+     url_cache_.Put(base_url_override, url, result);
+   }
+   // If the conditions are met for
 diff --git a/third_party/blink/renderer/core/dom/events/event_queue.cc b/third_party/blink/renderer/core/dom/events/event_queue.cc
 index 7661780385..e69c19212c 100644
 --- a/third_party/blink/renderer/core/dom/events/event_queue.cc
@@ -1219,6 +2133,26 @@ index 1b6f23026c..bd83e47547 100644
    callbacks_to_invoke.clear();
  }
  
+diff --git a/third_party/blink/renderer/core/dom/node.cc b/third_party/blink/renderer/core/dom/node.cc
+index ef74da857d..70f9c79d4f 100644
+--- a/third_party/blink/renderer/core/dom/node.cc
++++ b/third_party/blink/renderer/core/dom/node.cc
+@@ -29,6 +29,7 @@
+ #include <algorithm>
+ #include <ranges>
+ 
++#include "brave/third_party/blink/renderer/core/c1/style_changes.h"
+ #include "third_party/blink/public/common/dom/dom_node_id.h"
+ #include "third_party/blink/public/mojom/input/focus_type.mojom-blink.h"
+ #include "third_party/blink/renderer/bindings/core/v8/v8_get_root_node_options.h"
+@@ -1711,6 +1712,7 @@ void Node::SetNeedsStyleRecalc(StyleChangeType change_type,
+       inspector_style_recalc_invalidation_tracking_event::Data, this,
+       change_type, reason);
+ 
++  C1StyleChanged(*this);
+   StyleChangeType existing_change_type = GetStyleChangeType();
+   if (change_type > existing_change_type) {
+     SetStyleChange(change_type);
 diff --git a/third_party/blink/renderer/core/fileapi/public_url_manager.cc b/third_party/blink/renderer/core/fileapi/public_url_manager.cc
 index 98a5951750..0357d7c2cc 100644
 --- a/third_party/blink/renderer/core/fileapi/public_url_manager.cc
@@ -1815,19 +2749,20 @@ index 3178416c44..c80541b1e4 100644
      // procedure given moduleRequest, fetch client settings object, destination,
      // options, module script's settings object, visited set, and module
 diff --git a/third_party/blink/renderer/core/loader/resource_load_observer_for_frame.cc b/third_party/blink/renderer/core/loader/resource_load_observer_for_frame.cc
-index c3dacd069a..383c611ccc 100644
+index c3dacd069a..9a2c874486 100644
 --- a/third_party/blink/renderer/core/loader/resource_load_observer_for_frame.cc
 +++ b/third_party/blink/renderer/core/loader/resource_load_observer_for_frame.cc
-@@ -6,6 +6,8 @@
+@@ -6,6 +6,9 @@
  
  #include <optional>
  
 +#include "brave/third_party/blink/renderer/core/c1/recorder.h"
++#include "brave/third_party/blink/renderer/core/c1/turn_order.h"
 +#include "third_party/blink/renderer/core/inspector/identifiers_factory.h"
  #include "base/numerics/safe_conversions.h"
  #include "base/types/optional_util.h"
  #include "services/network/public/cpp/cors/cors_error_status.h"
-@@ -153,6 +155,7 @@ void ResourceLoadObserverForFrame::WillSendRequest(
+@@ -153,6 +156,7 @@ void ResourceLoadObserverForFrame::WillSendRequest(
                                                  request.Priority());
    }
  
@@ -1835,7 +2770,7 @@ index c3dacd069a..383c611ccc 100644
    probe::WillSendRequest(
        document_->domWindow(), document_loader_,
        fetcher_properties_->GetFetchClientSettingsObject().GlobalObjectUrl(),
-@@ -329,6 +332,7 @@ void ResourceLoadObserverForFrame::DidFinishLoading(
+@@ -329,6 +333,7 @@ void ResourceLoadObserverForFrame::DidFinishLoading(
    DCHECK(frame);
    frame->Loader().Progress().CompleteProgress(identifier);
    resource_metrics_by_identifier_.erase(identifier);
@@ -1843,7 +2778,23 @@ index c3dacd069a..383c611ccc 100644
    probe::DidFinishLoading(GetProbe(), identifier, document_loader_, finish_time,
                            encoded_data_length, encoded_body_length,
                            decoded_body_length);
-@@ -353,6 +357,7 @@ void ResourceLoadObserverForFrame::DidFailLoading(
+@@ -342,6 +347,15 @@ void ResourceLoadObserverForFrame::DidFinishLoading(
+   document_->CheckCompleted();
+ }
+ 
++bool ResourceLoadObserverForFrame::C1MustWait(uint64_t identifier,
++                                              base::OnceClosure again) {
++  return C1Replaying() &&
++         C1AnswerMustWait(
++             document_->domWindow(),
++             IdentifiersFactory::RequestId(document_loader_, identifier),
++             std::move(again));
++}
++
+ void ResourceLoadObserverForFrame::DidFailLoading(
+     const KURL&,
+     uint64_t identifier,
+@@ -353,6 +367,7 @@ void ResourceLoadObserverForFrame::DidFailLoading(
    frame->Loader().Progress().CompleteProgress(identifier);
    resource_metrics_by_identifier_.erase(identifier);
  
@@ -1851,20 +2802,33 @@ index c3dacd069a..383c611ccc 100644
    probe::DidFailLoading(GetProbe(), identifier, document_loader_, error,
                          frame->GetDevToolsFrameToken());
  
+diff --git a/third_party/blink/renderer/core/loader/resource_load_observer_for_frame.h b/third_party/blink/renderer/core/loader/resource_load_observer_for_frame.h
+index c9b7620f3b..b83115dd71 100644
+--- a/third_party/blink/renderer/core/loader/resource_load_observer_for_frame.h
++++ b/third_party/blink/renderer/core/loader/resource_load_observer_for_frame.h
+@@ -61,6 +61,7 @@ class CORE_EXPORT ResourceLoadObserverForFrame final
+                       const ResourceError&,
+                       int64_t encoded_data_length,
+                       IsInternalRequest) override;
++  bool C1MustWait(uint64_t identifier, base::OnceClosure again) override;
+   void DidChangeRenderBlockingBehavior(Resource* resource,
+                                        const FetchParameters& params) override;
+   bool InterestedInAllRequests() override;
 diff --git a/third_party/blink/renderer/core/loader/resource_load_observer_for_worker.cc b/third_party/blink/renderer/core/loader/resource_load_observer_for_worker.cc
-index 901ee5059b..506875c8a5 100644
+index 901ee5059b..033b565ae8 100644
 --- a/third_party/blink/renderer/core/loader/resource_load_observer_for_worker.cc
 +++ b/third_party/blink/renderer/core/loader/resource_load_observer_for_worker.cc
-@@ -4,6 +4,8 @@
+@@ -4,6 +4,9 @@
  
  #include "third_party/blink/renderer/core/loader/resource_load_observer_for_worker.h"
  
 +#include "brave/third_party/blink/renderer/core/c1/recorder.h"
++#include "brave/third_party/blink/renderer/core/c1/turn_order.h"
 +#include "third_party/blink/renderer/core/inspector/identifiers_factory.h"
  #include "services/network/public/cpp/ip_address_space_util.h"
  #include "third_party/blink/renderer/core/core_probe_sink.h"
  #include "third_party/blink/renderer/core/core_probes_inl.h"
-@@ -39,6 +41,8 @@ void ResourceLoadObserverForWorker::WillSendRequest(
+@@ -39,6 +42,8 @@ void ResourceLoadObserverForWorker::WillSendRequest(
      const ResourceLoaderOptions& options,
      RenderBlockingBehavior render_blocking_behavior,
      const Resource* resource) {
@@ -1873,7 +2837,7 @@ index 901ee5059b..506875c8a5 100644
    probe::WillSendRequest(
        worker_fetch_context_->GetExecutionContext(), nullptr,
        fetcher_properties_->GetFetchClientSettingsObject().GlobalObjectUrl(),
-@@ -128,6 +132,7 @@ void ResourceLoadObserverForWorker::DidFinishLoading(
+@@ -128,16 +133,27 @@ void ResourceLoadObserverForWorker::DidFinishLoading(
      int64_t encoded_data_length,
      uint64_t encoded_body_length,
      int64_t decoded_body_length) {
@@ -1881,7 +2845,19 @@ index 901ee5059b..506875c8a5 100644
    probe::DidFinishLoading(probe_, identifier, nullptr, finish_time,
                            encoded_data_length, encoded_body_length,
                            decoded_body_length);
-@@ -138,6 +143,7 @@ void ResourceLoadObserverForWorker::DidFailLoading(const KURL&,
+ }
+ 
++bool ResourceLoadObserverForWorker::C1MustWait(uint64_t identifier,
++                                               base::OnceClosure again) {
++  auto* context = worker_fetch_context_->GetExecutionContext();
++  return context && C1Replaying() &&
++         C1AnswerMustWait(context,
++                          IdentifiersFactory::RequestId(context, identifier),
++                          std::move(again));
++}
++
+ void ResourceLoadObserverForWorker::DidFailLoading(const KURL&,
+                                                    uint64_t identifier,
                                                     const ResourceError& error,
                                                     int64_t,
                                                     IsInternalRequest) {
@@ -1889,6 +2865,18 @@ index 901ee5059b..506875c8a5 100644
    probe::DidFailLoading(probe_, identifier, nullptr, error,
                          devtools_worker_token_);
  }
+diff --git a/third_party/blink/renderer/core/loader/resource_load_observer_for_worker.h b/third_party/blink/renderer/core/loader/resource_load_observer_for_worker.h
+index 80ade030ce..7e37270f15 100644
+--- a/third_party/blink/renderer/core/loader/resource_load_observer_for_worker.h
++++ b/third_party/blink/renderer/core/loader/resource_load_observer_for_worker.h
+@@ -58,6 +58,7 @@ class ResourceLoadObserverForWorker final : public ResourceLoadObserver {
+                       const ResourceError&,
+                       int64_t encoded_data_length,
+                       IsInternalRequest) override;
++  bool C1MustWait(uint64_t identifier, base::OnceClosure again) override;
+   void DidChangeRenderBlockingBehavior(Resource* resource,
+                                        const FetchParameters& params) override {
+   }
 diff --git a/third_party/blink/renderer/core/loader/worker_fetch_context.cc b/third_party/blink/renderer/core/loader/worker_fetch_context.cc
 index 0c6724a03d..d569236c5d 100644
 --- a/third_party/blink/renderer/core/loader/worker_fetch_context.cc
@@ -2194,6 +3182,50 @@ index 83b1a03952..1d45ffbbf0 100644
    pending_script->ExecuteScriptBlock();
  
    document_->DecrementLoadEventDelayCount();
+diff --git a/third_party/blink/renderer/core/svg/animation/smil_time_container.cc b/third_party/blink/renderer/core/svg/animation/smil_time_container.cc
+index 5acfcacfb8..b50b5efd34 100644
+--- a/third_party/blink/renderer/core/svg/animation/smil_time_container.cc
++++ b/third_party/blink/renderer/core/svg/animation/smil_time_container.cc
+@@ -28,6 +28,7 @@
+ #include <algorithm>
+ 
+ #include "base/auto_reset.h"
++#include "brave/third_party/blink/renderer/core/c1/recorder.h"
+ #include "third_party/blink/renderer/core/animation/document_timeline.h"
+ #include "third_party/blink/renderer/core/dom/document.h"
+ #include "third_party/blink/renderer/core/dom/element_traversal.h"
+@@ -192,6 +193,7 @@ void SMILTimeContainer::Schedule(SVGSMILElement* animation) {
+   CHECK(AnimationTargetsMutationsAllowed());
+ 
+   if (priority_queue_.IsEmpty()) {
++    C1Animated(GetDocument().GetExecutionContext());
+     WillScheduleFirstTimedElement();
+   }
+ 
+diff --git a/third_party/blink/renderer/core/timing/performance.cc b/third_party/blink/renderer/core/timing/performance.cc
+index 466ed2a21c..35dd319c62 100644
+--- a/third_party/blink/renderer/core/timing/performance.cc
++++ b/third_party/blink/renderer/core/timing/performance.cc
+@@ -35,6 +35,7 @@
+ #include <optional>
+ 
+ #include "base/check_op.h"
++#include "brave/third_party/blink/renderer/core/c1/recorder.h"
+ #include "base/metrics/histogram_functions.h"
+ #include "base/metrics/histogram_macros.h"
+ #include "base/not_fatal_until.h"
+@@ -1409,7 +1410,10 @@ ScriptObject Performance::toJSONForBinding(ScriptState* script_state) const {
+ }
+ 
+ void Performance::BuildJSONValue(V8ObjectBuilder& builder) const {
+-  builder.AddNumber("timeOrigin", timeOrigin());
++  // The objects beside it answer for themselves.
++  builder.AddNumber("timeOrigin",
++                    C1Answered(GetExecutionContext(),
++                               "Performance.toJSON timeOrigin", timeOrigin()));
+   // |memory| is not part of the spec, omitted.
+ }
+ 
 diff --git a/third_party/blink/renderer/core/workers/dedicated_worker.cc b/third_party/blink/renderer/core/workers/dedicated_worker.cc
 index 93b6fbf7a8..107aad3eee 100644
 --- a/third_party/blink/renderer/core/workers/dedicated_worker.cc
@@ -2721,7 +3753,7 @@ index 12d08682af..1af03264d6 100644
  
  }  // namespace blink
 diff --git a/third_party/blink/renderer/modules/plugins/dom_mime_type_array.cc b/third_party/blink/renderer/modules/plugins/dom_mime_type_array.cc
-index 662db05099..eda9756ae5 100644
+index 662db05099..dd1f3bbafc 100644
 --- a/third_party/blink/renderer/modules/plugins/dom_mime_type_array.cc
 +++ b/third_party/blink/renderer/modules/plugins/dom_mime_type_array.cc
 @@ -20,6 +20,8 @@
@@ -2741,7 +3773,18 @@ index 662db05099..eda9756ae5 100644
  #include "third_party/blink/renderer/platform/wtf/text/atomic_string.h"
  #include "third_party/blink/renderer/platform/wtf/vector.h"
  
-@@ -60,9 +63,11 @@ DOMMimeType* DOMMimeTypeArray::item(unsigned index) {
+@@ -51,7 +54,9 @@ unsigned DOMMimeTypeArray::length() const {
+ }
+ 
+ DOMMimeType* DOMMimeTypeArray::item(unsigned index) {
+-  if (index >= dom_mime_types_.size()) {
++  const bool is_there = index < dom_mime_types_.size();
++  C1ByName(CurrentExecutionContext(v8::Isolate::GetCurrent()), {.api = "MimeTypeArray", .name = "item", .key = String::Number(index), .kind = is_there ? "object MimeType" : "null"});
++  if (!is_there) {
+     return nullptr;
+   }
+   return dom_mime_types_[index].Get();
+@@ -60,9 +65,11 @@ DOMMimeType* DOMMimeTypeArray::item(unsigned index) {
  DOMMimeType* DOMMimeTypeArray::namedItem(const AtomicString& property_name) {
    for (const auto& mimetype : dom_mime_types_) {
      if (mimetype->type() == property_name) {
@@ -2753,8 +3796,37 @@ index 662db05099..eda9756ae5 100644
    return nullptr;
  }
  
+diff --git a/third_party/blink/renderer/modules/plugins/dom_plugin.cc b/third_party/blink/renderer/modules/plugins/dom_plugin.cc
+index d675d2025b..7cf5f612f4 100644
+--- a/third_party/blink/renderer/modules/plugins/dom_plugin.cc
++++ b/third_party/blink/renderer/modules/plugins/dom_plugin.cc
+@@ -19,6 +19,8 @@
+ 
+ #include "third_party/blink/renderer/modules/plugins/dom_plugin.h"
+ 
++#include "brave/third_party/blink/renderer/core/c1/recorder.h"
++
+ #include "third_party/blink/renderer/core/frame/local_dom_window.h"
+ #include "third_party/blink/renderer/core/page/plugin_data.h"
+ #include "third_party/blink/renderer/platform/heap/garbage_collected.h"
+@@ -53,6 +55,7 @@ unsigned DOMPlugin::length() const {
+ 
+ DOMMimeType* DOMPlugin::item(unsigned index) {
+   const MimeClassInfo* mime = plugin_info_->GetMimeClassInfo(index);
++  C1ByName(DomWindow(), {.api = "Plugin", .name = "item", .key = String::Number(index), .kind = mime ? "object MimeType" : "null"});
+ 
+   if (!mime)
+     return nullptr;
+@@ -62,6 +65,7 @@ DOMMimeType* DOMPlugin::item(unsigned index) {
+ 
+ DOMMimeType* DOMPlugin::namedItem(const AtomicString& property_name) {
+   const MimeClassInfo* mime = plugin_info_->GetMimeClassInfo(property_name);
++  C1ByName(DomWindow(), {.api = "Plugin", .name = "namedItem", .key = property_name.GetString(), .kind = mime ? "object MimeType" : "null"});
+ 
+   if (!mime)
+     return nullptr;
 diff --git a/third_party/blink/renderer/modules/plugins/dom_plugin_array.cc b/third_party/blink/renderer/modules/plugins/dom_plugin_array.cc
-index 3608837758..64248b4f15 100644
+index 3608837758..1639f0cfbc 100644
 --- a/third_party/blink/renderer/modules/plugins/dom_plugin_array.cc
 +++ b/third_party/blink/renderer/modules/plugins/dom_plugin_array.cc
 @@ -20,6 +20,8 @@
@@ -2774,7 +3846,18 @@ index 3608837758..64248b4f15 100644
    }
  }
  
-@@ -87,9 +90,11 @@ DOMPlugin* DOMPluginArray::item(unsigned index) {
+@@ -78,7 +81,9 @@ unsigned DOMPluginArray::length() const {
+ }
+ 
+ DOMPlugin* DOMPluginArray::item(unsigned index) {
+-  if (index >= dom_plugins_.size()) {
++  const bool is_there = index < dom_plugins_.size();
++  C1ByName(window_, {.api = "PluginArray", .name = "item", .key = String::Number(index), .kind = is_there ? "object Plugin" : "null"});
++  if (!is_there) {
+     return nullptr;
+   }
+   return dom_plugins_[index].Get();
+@@ -87,9 +92,11 @@ DOMPlugin* DOMPluginArray::item(unsigned index) {
  DOMPlugin* DOMPluginArray::namedItem(const AtomicString& property_name) {
    for (const auto& plugin : dom_plugins_) {
      if (plugin->name() == property_name) {
@@ -2882,7 +3965,7 @@ index 5458b70b56..4f0ff34207 100644
        MessagePort::EntanglePorts(*this, std::move(msg.ports));
    scoped_refptr<const SecurityOrigin> origin = std::move(event->source_origin);
 diff --git a/third_party/blink/renderer/modules/storage/storage_area.cc b/third_party/blink/renderer/modules/storage/storage_area.cc
-index 131a62a60d..983eba90f1 100644
+index 131a62a60d..fe53f37321 100644
 --- a/third_party/blink/renderer/modules/storage/storage_area.cc
 +++ b/third_party/blink/renderer/modules/storage/storage_area.cc
 @@ -28,6 +28,8 @@
@@ -2894,7 +3977,15 @@ index 131a62a60d..983eba90f1 100644
  #include "third_party/blink/public/common/features.h"
  #include "third_party/blink/public/platform/task_type.h"
  #include "third_party/blink/renderer/core/dom/document.h"
-@@ -116,7 +118,9 @@ String StorageArea::getItem(const String& key,
+@@ -43,6 +45,7 @@
+ #include "third_party/blink/renderer/platform/storage/blink_storage_key.h"
+ #include "third_party/blink/renderer/platform/weborigin/security_origin.h"
+ #include "third_party/blink/renderer/platform/wtf/functional.h"
++#include "third_party/blink/renderer/platform/wtf/text/string_builder.h"
+ #include "third_party/blink/renderer/platform/wtf/text/wtf_string.h"
+ 
+ namespace blink {
+@@ -116,7 +119,9 @@ String StorageArea::getItem(const String& key,
      exception_state.ThrowSecurityError(StorageArea::kAccessDeniedMessage);
      return String();
    }
@@ -2905,7 +3996,7 @@ index 131a62a60d..983eba90f1 100644
  }
  
  NamedPropertySetterResult StorageArea::setItem(
-@@ -133,6 +137,7 @@ NamedPropertySetterResult StorageArea::setItem(
+@@ -133,6 +138,7 @@ NamedPropertySetterResult StorageArea::setItem(
          StrCat({"Setting the value of '", key, "' exceeded the quota."}));
      return NamedPropertySetterResult::kIntercepted;
    }
@@ -2913,7 +4004,7 @@ index 131a62a60d..983eba90f1 100644
    return NamedPropertySetterResult::kIntercepted;
  }
  
-@@ -144,6 +149,7 @@ NamedPropertyDeleterResult StorageArea::removeItem(
+@@ -144,6 +150,7 @@ NamedPropertyDeleterResult StorageArea::removeItem(
      return NamedPropertyDeleterResult::kDidNotDelete;
    }
    cached_area_->RemoveItem(key, this);
@@ -2921,6 +4012,101 @@ index 131a62a60d..983eba90f1 100644
    return NamedPropertyDeleterResult::kDeleted;
  }
  
+@@ -180,6 +187,14 @@ void StorageArea::NamedPropertyEnumerator(Vector<String>& names,
+       return;
+     names[i] = key;
+   }
++  if (C1Recording()) {
++    StringBuilder all;
++    for (const String& name : names) {
++      if (!all.empty()) all.Append('\n');
++      all.Append(name);
++    }
++    C1ByName(DomWindow(), {.api = "Storage", .name = "keys", .key = g_empty_string, .result = all.ToString(), .is_asked = true});
++  }
+ }
+ 
+ bool StorageArea::NamedPropertyQuery(const AtomicString& name,
+@@ -187,6 +202,8 @@ bool StorageArea::NamedPropertyQuery(const AtomicString& name,
+   if (name == "length")
+     return false;
+   bool found = Contains(name, exception_state);
++  if (!exception_state.HadException())
++    C1ByName(DomWindow(), {.api = "Storage", .name = "in", .key = name.GetString(), .found = &found, .is_asked = true});
+   return found && !exception_state.HadException();
+ }
+ 
+diff --git a/third_party/blink/renderer/modules/websockets/BUILD.gn b/third_party/blink/renderer/modules/websockets/BUILD.gn
+index 551d4cae50..04da4dd758 100644
+--- a/third_party/blink/renderer/modules/websockets/BUILD.gn
++++ b/third_party/blink/renderer/modules/websockets/BUILD.gn
+@@ -6,6 +6,8 @@ import("//third_party/blink/renderer/modules/modules.gni")
+ 
+ blink_modules_sources("websockets") {
+   sources = [
++    "//brave/third_party/blink/renderer/modules/c1/replay_socket.cc",
++    "//brave/third_party/blink/renderer/modules/c1/replay_socket.h",
+     "close_event.cc",
+     "close_event.h",
+     "dom_websocket.cc",
+diff --git a/third_party/blink/renderer/modules/websockets/dom_websocket.cc b/third_party/blink/renderer/modules/websockets/dom_websocket.cc
+index 8cbcf7f418..6689d35fac 100644
+--- a/third_party/blink/renderer/modules/websockets/dom_websocket.cc
++++ b/third_party/blink/renderer/modules/websockets/dom_websocket.cc
+@@ -30,6 +30,9 @@
+ 
+ #include "third_party/blink/renderer/modules/websockets/dom_websocket.h"
+ 
++#include "brave/third_party/blink/renderer/core/c1/replay.h"
++#include "brave/third_party/blink/renderer/modules/c1/replay_socket.h"
++
+ #include <optional>
+ #include <string>
+ #include <utility>
+@@ -272,6 +275,7 @@ WebSocketChannel* DOMWebSocket::CreateChannel(ExecutionContext* context,
+   if (GetChannelCreateFunction()) {
+     return GetChannelCreateFunction().Run(context, client);
+   }
++  if (C1Replaying()) return MakeGarbageCollected<C1ReplaySocket>(context, client);
+   return WebSocketChannelImpl::Create(context, client,
+                                       CaptureSourceLocation(context));
+ }
+@@ -709,6 +713,10 @@ void DOMWebSocket::DidStartClosingHandshake() {
+   common_.SetState(kClosing);
+ }
+ 
++bool DOMWebSocket::C1HasEventsLeft() const {
++  return !event_queue_->IsEmpty();
++}
++
+ void DOMWebSocket::DidClose(
+     ClosingHandshakeCompletionStatus closing_handshake_completion,
+     uint16_t code,
+diff --git a/third_party/blink/renderer/modules/websockets/dom_websocket.h b/third_party/blink/renderer/modules/websockets/dom_websocket.h
+index d77cb5daf3..daf71fb51b 100644
+--- a/third_party/blink/renderer/modules/websockets/dom_websocket.h
++++ b/third_party/blink/renderer/modules/websockets/dom_websocket.h
+@@ -151,6 +151,7 @@ class MODULES_EXPORT DOMWebSocket
+   void DidError() override;
+   void DidConsumeBufferedAmount(uint64_t) override;
+   void DidStartClosingHandshake() override;
++  bool C1HasEventsLeft() const override;
+   void DidClose(ClosingHandshakeCompletionStatus,
+                 uint16_t code,
+                 const String& reason) override;
+diff --git a/third_party/blink/renderer/modules/websockets/websocket_channel_client.h b/third_party/blink/renderer/modules/websockets/websocket_channel_client.h
+index 0d170faea3..5350112911 100644
+--- a/third_party/blink/renderer/modules/websockets/websocket_channel_client.h
++++ b/third_party/blink/renderer/modules/websockets/websocket_channel_client.h
+@@ -59,6 +59,8 @@ class MODULES_EXPORT WebSocketChannelClient : public GarbageCollectedMixin {
+   virtual void DidClose(ClosingHandshakeCompletionStatus,
+                         uint16_t /* code */,
+                         const String& /* reason */) {}
++  // C1: whether something it was told has not reached the page yet. Only asked in a replay.
++  virtual bool C1HasEventsLeft() const { return false; }
+   void Trace(Visitor* visitor) const override {}
+ 
+  protected:
 diff --git a/third_party/blink/renderer/modules/websockets/websocket_channel_impl.cc b/third_party/blink/renderer/modules/websockets/websocket_channel_impl.cc
 index ff3dd99e98..2454ab7de9 100644
 --- a/third_party/blink/renderer/modules/websockets/websocket_channel_impl.cc
@@ -2942,6 +4128,29 @@ index ff3dd99e98..2454ab7de9 100644
    probe::WillCreateWebSocket(execution_context_, identifier_, url, protocol,
                               &devtools_throttling_token);
  
+diff --git a/third_party/blink/renderer/modules/websockets/websocket_stream.cc b/third_party/blink/renderer/modules/websockets/websocket_stream.cc
+index f23c7e4bbf..7370466d0a 100644
+--- a/third_party/blink/renderer/modules/websockets/websocket_stream.cc
++++ b/third_party/blink/renderer/modules/websockets/websocket_stream.cc
+@@ -4,6 +4,9 @@
+ 
+ #include "third_party/blink/renderer/modules/websockets/websocket_stream.h"
+ 
++#include "brave/third_party/blink/renderer/core/c1/replay.h"
++#include "brave/third_party/blink/renderer/modules/c1/replay_socket.h"
++
+ #include <ios>
+ #include <memory>
+ #include <ostream>
+@@ -472,6 +475,8 @@ WebSocketStream* WebSocketStream::CreateInternal(
+       MakeGarbageCollected<WebSocketStream>(execution_context, script_state);
+   if (channel) {
+     stream->channel_ = channel;
++  } else if (C1Replaying()) {
++    stream->channel_ = MakeGarbageCollected<C1ReplaySocket>(execution_context, stream);
+   } else {
+     stream->channel_ = WebSocketChannelImpl::Create(
+         execution_context, stream, CaptureSourceLocation(execution_context));
 diff --git a/third_party/blink/renderer/modules/webtransport/web_transport.cc b/third_party/blink/renderer/modules/webtransport/web_transport.cc
 index 17ab1df726..1de8f46fcb 100644
 --- a/third_party/blink/renderer/modules/webtransport/web_transport.cc
@@ -2965,3 +4174,90 @@ index 17ab1df726..1de8f46fcb 100644
  
    uint32_t outgoing_max_buffered_datagrams = 1;
    datagrams_ = MakeGarbageCollected<DatagramDuplexStream>(
+diff --git a/third_party/blink/renderer/platform/loader/fetch/resource_load_observer.h b/third_party/blink/renderer/platform/loader/fetch/resource_load_observer.h
+index fb100706b4..26f9ab0d3c 100644
+--- a/third_party/blink/renderer/platform/loader/fetch/resource_load_observer.h
++++ b/third_party/blink/renderer/platform/loader/fetch/resource_load_observer.h
+@@ -8,6 +8,7 @@
+ #include <inttypes.h>
+ 
+ #include "base/containers/span_or_size.h"
++#include "base/functional/callback.h"
+ #include "base/types/strong_alias.h"
+ #include "third_party/blink/renderer/platform/heap/garbage_collected.h"
+ #include "third_party/blink/renderer/platform/loader/fetch/resource.h"
+@@ -96,6 +97,12 @@ class PLATFORM_EXPORT ResourceLoadObserver
+                               int64_t encoded_data_length,
+                               IsInternalRequest) = 0;
+ 
++  // C1, only in a replay: whether the end of this request came sooner than in
++  // the recording and has to wait. Then `again` is kept, and run when it is time.
++  virtual bool C1MustWait(uint64_t identifier, base::OnceClosure again) {
++    return false;
++  }
++
+   // Called when the RenderBlockingBehavior given to WillSendRequest changes.
+   virtual void DidChangeRenderBlockingBehavior(
+       Resource* resource,
+diff --git a/third_party/blink/renderer/platform/loader/fetch/resource_loader.cc b/third_party/blink/renderer/platform/loader/fetch/resource_loader.cc
+index 5a4608385b..afd1d7c7a8 100644
+--- a/third_party/blink/renderer/platform/loader/fetch/resource_loader.cc
++++ b/third_party/blink/renderer/platform/loader/fetch/resource_loader.cc
+@@ -1127,6 +1127,9 @@ void ResourceLoader::DidFinishLoading(base::TimeTicks response_end_time,
+                                       int64_t encoded_data_length,
+                                       uint64_t encoded_body_length,
+                                       int64_t decoded_body_length) {
++  if (c1_has_waited_ && finished_) {
++    return;  // Cancelled while it waited.
++  }
+   if (resource_->response_.WasFetchedViaServiceWorker()) {
+     encoded_body_length = received_body_length_from_service_worker_;
+     decoded_body_length = received_body_length_from_service_worker_;
+@@ -1152,6 +1155,16 @@ void ResourceLoader::DidFinishLoading(base::TimeTicks response_end_time,
+     return;
+   }
+ 
++  if (auto* observer = fetcher_->GetResourceLoadObserver();
++      observer && !std::exchange(c1_has_waited_, true) &&
++      observer->C1MustWait(
++          resource_->InspectorId(),
++          blink::BindOnce(&ResourceLoader::DidFinishLoading, WrapWeakPersistent(this),
++                   response_end_time, encoded_data_length, encoded_body_length,
++                   decoded_body_length))) {
++    return;
++  }
++
+   Release(ResourceLoadScheduler::ReleaseOption::kReleaseAndSchedule,
+           ResourceLoadScheduler::TrafficReportHints(encoded_data_length,
+                                                     decoded_body_length));
+@@ -1176,6 +1189,18 @@ void ResourceLoader::DidFail(const WebURLError& error,
+                              int64_t encoded_data_length,
+                              uint64_t encoded_body_length,
+                              int64_t decoded_body_length) {
++  if (c1_has_waited_ && finished_) {
++    return;  // Cancelled while it waited.
++  }
++  if (auto* observer = fetcher_->GetResourceLoadObserver();
++      observer && !std::exchange(c1_has_waited_, true) &&
++      observer->C1MustWait(
++          resource_->InspectorId(),
++          blink::BindOnce(&ResourceLoader::DidFail, WrapWeakPersistent(this), error,
++                   response_end_time, encoded_data_length, encoded_body_length,
++                   decoded_body_length))) {
++    return;
++  }
+   response_end_time_for_error_cases_ = response_end_time;
+ 
+   resource_->SetEncodedDataLength(encoded_data_length);
+diff --git a/third_party/blink/renderer/platform/loader/fetch/resource_loader.h b/third_party/blink/renderer/platform/loader/fetch/resource_loader.h
+index 6d3ae3551b..69298835b1 100644
+--- a/third_party/blink/renderer/platform/loader/fetch/resource_loader.h
++++ b/third_party/blink/renderer/platform/loader/fetch/resource_loader.h
+@@ -297,6 +297,7 @@ class PLATFORM_EXPORT ResourceLoader final
+   int64_t received_body_length_from_service_worker_ = 0;
+   CnameAliasInfoForTesting cname_alias_info_for_testing_;
+   bool finished_ = false;
++  bool c1_has_waited_ = false;  // See ResourceLoadObserver::C1MustWait().
+ 
+   // This is used to keep the body handle of 304 Not Modified response until
+   // Blink receives the URLLoaderClient's OnComplete IPC.

@@ -133,6 +133,8 @@ class C1Answers::Realm : public c1::AnswerSink {
     if (!tape_) return false;
     auto [match, run] = tape_->Next(api.name, place);
     const double real = answer.number;
+    // Only its digest was kept, and the browser made the same one here.
+    if (match == Match::kNotKept && c1::AnswerTape::IsDigestOf(*run, answer)) return true;
     if (c1::HandedBack(match)) {
       c1::Answer recorded{run->kind, c1::AnswerTape::NumberOf(*run), {}};
       if (c1::HasText(run->kind)) recorded.text = tape_->TextOf(*run);
@@ -249,6 +251,7 @@ class C1Answers::Realm : public c1::AnswerSink {
     owner_->recorder_->writer().Begin(Kind::kAnswerText, number_, Now())
         .U64(Id::kObject, number).U64(Id::kType, static_cast<uint64_t>(kind)).Bytes(Id::kValue, base::as_byte_span(text)).Commit();
   }
+  uint64_t Room() const override { return owner_->recorder_->writer().room(); }
 
   const raw_ref<C1Answers> owner_;
   const uint32_t number_;
