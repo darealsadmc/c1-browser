@@ -40,6 +40,8 @@ BEHIND THE BUILD: what no test of ours says by itself
 - src/recorded-work.js decides when a page with a trace is done. It took the place of src/replay-work.js, which was made for this build.
   test/recorded-work-browser.test.js has the pages of both. A kind of record that is new in 53 and is written while nothing happens would
   keep every page open: it belongs into IDLE there.
+  Its page with many short turns leaves the recorded order in a traced replay with build 51, after about 30 of 310 turns, with the old file as
+  with the new one (three runs each). d293f5a2 saw it hold with build 52. If it holds with 53, the test may ask for no gap at all again.
 - A replay of a recording from build 52 or before: its ports have other names, so its messages are not held in order. The first costs a second,
   and after more than five in a row the order is given up. Replay one with a port and see that it ends.
 - What a page puts into IndexedDB and Cache is recorded each time now, not only the 1st, 2nd, 4th. test/kept-secrets-browser and
