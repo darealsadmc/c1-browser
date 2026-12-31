@@ -156,10 +156,7 @@
   },
   "src/verbs.js": {
     "max-len": {
-      "count": 12
-    },
-    "max-statements-per-line": {
-      "count": 9
+      "count": 3
     }
   },
   "src/visits.js": {
