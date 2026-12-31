@@ -2,9 +2,13 @@
 // numbers differ from run to run. Functions are the same when their bytecode is; several with equal bytecode are told
 // apart by how far they stand from the others in the text of the script.
 
-// A function made inside this one is named by where it stands in the script, which moves with the text before it.
-const constantsOf = ({ constants, start }) =>
-  constants.map((c) => (c && typeof c === 'object' && 'function' in c ? { function: c.function - start } : c));
+// A function made inside this one is named by where it stands in the script, which moves with the text before it. JSON
+// has one word for NaN, Infinity and null.
+const constantsOf = ({ constants, start }, inside = (at) => at - start) =>
+  constants.map((c) => {
+    if (typeof c === 'number') return [Object.is(c, -0) ? '-0' : String(c)];
+    return c && typeof c === 'object' && 'function' in c ? { function: inside(c.function) } : c;
+  });
 export const contentOf = (code) =>
   JSON.stringify([code.params, code.end - code.start, [...code.at.values()], constantsOf(code)]);
 // What a function does, without how long its text is: one that is made anew under a longer name, a100 after a99, is the
@@ -15,10 +19,7 @@ export const workOf = (code, find) => {
     const inner = find(code.script, at);
     return inner && inner !== code ? workOf(inner, find) : at - code.start;
   };
-  const constants = code.constants.map((c) =>
-    c && typeof c === 'object' && 'function' in c ? { function: inside(c.function) } : c,
-  );
-  return JSON.stringify([code.params, [...code.at.values()], constants]);
+  return JSON.stringify([code.params, [...code.at.values()], constantsOf(code, inside)]);
 };
 const bytecodeOf = (code) => JSON.stringify([code.params, [...code.at.values()]]);
 // Small numbers of the input stand in the bytecode itself. A short function could look like another one without them.

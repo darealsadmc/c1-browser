@@ -149,6 +149,7 @@ const isWhole = (node) =>
 export class MadeFunctions {
   #scripts;
   #codes;
+  #byNumber; // The one with a number, which is not the one the trace has for it: see numberLike()
   #byPlace = new Map(); // What a function object says of itself -> its code
   #parsed = new Map(); // Number of a script -> Script, or null
   #known = new Map(); // Number of a function -> what is known of it, or null
@@ -164,7 +165,9 @@ export class MadeFunctions {
   }
   /** `codes`: all functions of the trace. */
   watch(codes) {
-    this.#codes ??= codes;
+    if (this.#codes) return;
+    this.#codes = codes;
+    this.#byNumber = new Map([...codes.values()].reverse().map((code) => [code.number, code])); // The first of copies
   }
   codeOf(v) {
     if (v?.what !== 'function') return undefined;
@@ -349,7 +352,7 @@ export class MadeFunctions {
     return ids.size === 1 ? [...ids][0] : undefined;
   }
   #isInside(code, number) {
-    const { script, start, end } = this.#codes.get(number);
+    const { script, start, end } = this.#byNumber.get(number);
     return code.script === script && code.start >= start && code.end <= end;
   }
   #isClosed(code) {
@@ -386,7 +389,7 @@ export class MadeFunctions {
   }
   settle(isCopied) {
     this.#isSettled = true;
-    for (const { code } of this.#made.values()) if (isCopied(this.#codes.get(code))) this.refuse(code);
+    for (const { code } of this.#made.values()) if (isCopied(this.#byNumber.get(code))) this.refuse(code);
     for (let more = true; more;) {
       more = false;
       for (const [by, others] of this.#calls)
@@ -422,6 +425,6 @@ export class MadeFunctions {
   /** Map from the place of such a function to the text of the one that makes it. */
   texts() {
     const placeOf = ({ script, start }) => `maker:${script ?? ''}:${start}`;
-    return new Map([...this.asked].map((n) => [placeOf(this.#codes.get(n)), this.#known.get(n).text]));
+    return new Map([...this.asked].map((n) => [placeOf(this.#byNumber.get(n)), this.#known.get(n).text]));
   }
 }

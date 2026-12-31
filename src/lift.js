@@ -498,7 +498,7 @@ const IDLE = 1000; // Rounds without a choice, after which the second look forge
 // A loop can run a few instructions a call and go on at the next call: `while (!done) some(3)`. All calls are one run
 // then, and the loop around them belongs to the interpreter. Gives the dispatcher with that loop among its heads, or
 // null if nothing goes on like this. `runs` are those of the first look.
-function withLoopAround(dispatch, runs) {
+export function withLoopAround(dispatch, runs) {
   const around = new Set();
   for (const [caller, those] of Map.groupBy(runs, (run) => run.caller)) {
     if (caller === undefined || those.length < 2) continue;
@@ -581,7 +581,7 @@ export class Names {
 // Which functions carry out instructions. A list of handlers can hold the registers of the program as well, and these
 // hold functions too, such as `text.charCodeAt`. A handler is one that was picked, or that was there before any
 // instruction wrote to its place. In a list that gets nothing but functions, all of them are handlers.
-class Handlers {
+export class Handlers {
   #all = new Set(); // Numbers of the functions
   #picked = new Set(); // Those of them that a selection took
   #written = new Set(); // Places that instructions wrote to
@@ -835,7 +835,7 @@ export class Rewritten {
 const MOST_OPERANDS = 16;
 // The places that get something new with every instruction: they belong to how the interpreter reads its program. A
 // register, a stack or an accumulator does not.
-class EachStep {
+export class EachStep {
   #counts = new Map(); // Place -> { n, last }: in how many steps it was written, and the last one
   #most = 1;
   wrote(place, step) {
@@ -2161,9 +2161,9 @@ function cut(records, dispatch, about, most) {
   shadowEyes.empty = (length) => {
     if (stretch && !away()) stretch.conditions.push({ node: length, outcome: false, key: 'empty' });
   };
-  // How long a list is afterwards hangs on how many entries are taken: another number is another way.
-  shadowEyes.takesAsMany = (count) => {
-    if (stretch && !away()) stretch.conditions.push(isThat(count));
+  // Another number is another way.
+  shadowEyes.onlyFor = (node) => {
+    if (node.op !== 'const' && stretch && !away()) stretch.conditions.push(isThat(node));
   };
   shadowEyes.isOwnList = (list) =>
     !!stretch && !away() && stretch.ends.isFixed(list, shadow.lengthOf(list), stretch.calls);
