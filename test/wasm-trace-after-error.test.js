@@ -18,18 +18,22 @@ const CODE = `const { exports } = new WebAssembly.Instance(new WebAssembly.Modul
   out.sums = [5].map((n) => [n].map((m) => exports.g(m))[0]);
   send();`;
 
-test('after a caught trap the next WebAssembly function has no caller', { skip, timeout: 120000 }, async (t) => {
-  const visit = await site(t, page(CODE));
-  const { store, id, given } = await visit();
-  assert.deepEqual(given, { isCaught: true, sums: [6] });
-  const { recording } = await traceRun(store, id, { level: 'wasm', parts: [{ source: Uint8Array.from(WASM) }] });
-  assert.deepEqual(
-    [...wasmEvents(recording.records)].map((e) => [e.do, e.fn?.index ?? e.value ?? e.count]),
-    [
-      ['call', 0],
-      ['fails', 1],
-      ['call', 1],
-      ['returns', 6],
-    ],
-  );
-});
+test(
+  'after a caught trap the next WebAssembly function has no caller',
+  { skip, timeout: 120000, todo: 'needs build 52' },
+  async (t) => {
+    const visit = await site(t, page(CODE));
+    const { store, id, given } = await visit();
+    assert.deepEqual(given, { isCaught: true, sums: [6] });
+    const { recording } = await traceRun(store, id, { level: 'wasm', parts: [{ source: Uint8Array.from(WASM) }] });
+    assert.deepEqual(
+      [...wasmEvents(recording.records)].map((e) => [e.do, e.fn?.index ?? e.value ?? e.count]),
+      [
+        ['call', 0],
+        ['fails', 1],
+        ['call', 1],
+        ['returns', 6],
+      ],
+    );
+  },
+);
