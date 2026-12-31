@@ -112,6 +112,7 @@ const AT = {
   takesTwice: [0, 18],
   late: [0, 23],
   keeps: [0, 18],
+  scope: [0, 6],
 };
 const BLOCKS = {
   twice: [6, 1, 8, 0, 9, 0, 1, 0, 7, 1, 9, 0, 1, 1, 7, 1, 3, 5, 1, 0, 2, 3, 4, 2, 1, 3, 5],
@@ -123,6 +124,7 @@ const BLOCKS = {
   keeps: [6, 1, 8, 0, 9, 0, 1, 0, 7, 1, 9, 0, 1, 1, 7, 1, 3, 5, 1, 0, 8, 0, 9, 0, 2, 3, 4, 9, 0, 3, 5],
   late: [1, 1, 8, 1, 6, 1, 8, 0, 9, 0, 7, 0, 1, 0, 8, 1, 9, 0, 7, 0, 3, 5, 0, 9, 2, 2, 3, 4, 5], // d1 = a in between
 };
+BLOCKS.scope = [11, 1, 1, 1, 3, 5, 10, 0, 12, 4, 5]; // (() => a * scope.k)() + b
 const KEEPS = 'me.defs = []; for (let i = 0; i < 2; i++) me.defs[i] = { value: undefined };';
 const PLAIN = {
   program: 'twice',
@@ -145,7 +147,14 @@ const LISTED = {
   sets: `${PLAIN.sets} this.own = []; if (up) for (let i = 0; i < 1; i++) this.own.push([2, up.defs[1]]);`,
   defs: `${KEEPS} for (let i = 0; i < me.own.length; i++) me.defs[me.own[i][0]] = me.own[i][1];`,
 };
+const SCOPE = {
+  program: 'scope',
+  before: 'const W = { k: 2 };',
+  sets: PLAIN.sets.replace('undefined', 'W'),
+  begin: `${PLAIN.begin} me.scope = this ?? W;`,
+};
 const MORE = {
+  'that runs at once and works on an object': SCOPE,
   'that is called once': { program: 'once' },
   'that runs at once': { program: 'atOnce' },
   'with its address in a table': TABLE,
@@ -163,14 +172,15 @@ const MORE = {
   },
 };
 const blocksOf = (pick, more) => {
-  const { program, sets, child, defs, begin, goes, out, puts, names = '' } = { ...PLAIN, ...more };
+  const { program, sets, child, defs, begin, goes, out, puts, names = '', before = '' } = { ...PLAIN, ...more };
   const all = [
     ...['', 'f.s.push(f.args[C[f.ip++]]);', 'f.s.push(C[f.ip++]);', two('+'), two('*'), out],
     ...['f.s.push(f.child(C[f.ip++]).makeFn());', `${EACH} f.s.push(f.s.pop().apply(undefined, l));`, puts],
     ...['f.s.push(f.defs[C[f.ip++]].value);', 'f.s.push(f.up.args[C[f.ip++]]);'],
     'f.s.push(f.child(C[f.ip++]).makeFn().apply(f.scope));',
+    'f.s.push(f.scope.k);',
   ].map((body) => (body === puts ? `${names} ${body}` : body));
-  return `const C = [${BLOCKS[program]}], AT = [${AT[program]}], T = [${AT[program].map((at, n) => `[${at}, ${n - 1}]`)}];
+  return `${before} const C = [${BLOCKS[program]}], AT = [${AT[program]}], T = [${AT[program].map((at, n) => `[${at}, ${n - 1}]`)}];
     class VM { constructor(at, up) { ${sets} } child(id) { ${child} }
       makeFn() { const me = this; return function () { me.args = arguments; me.ip = me.at; me.s = []; ${defs} ${begin} return me.run(); }; }
       ${pick(all).replace('!f.out', goes)} }

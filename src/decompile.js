@@ -434,6 +434,7 @@ const NOT_FREE = new Set([
   'unexplained',
   'vm',
 ]);
+const IS_OBJECT = /^o#?\d+$/; // Named by its number or by where it was met, see src/instructions.js and src/lift.js
 // Short names: Map text of a formula -> { name, kind, f }. `kind` is own (r3 is a variable), list, variable,
 // or function, one of the script that the code declares.
 // `taken` are the names of lists and variables in all functions, `common` the variables that all of them share.
@@ -489,6 +490,9 @@ function namesFor(
     if (names.has(str(g))) continue;
     const called = g[0] === 'object' ? functions.of(g[1], taken) : null;
     if (called) names.set(str(g), { name: called, kind: 'function', f: g });
+    // An object that is only handed on, such as `this.scope`, is one that the program takes like any list.
+    if (!called && g[0] === 'object' && IS_OBJECT.test(g[1]))
+      names.set(str(g), { name: call('mem'), kind: 'list', f: g });
     if (g[0] !== 'var') continue;
     const name = /^t\d+$/.test(g[1]) ? g[1] : (common.get(g[1]) ?? call(original(g[1]) ?? 'v'));
     if (places.shared.has(g[1])) common.set(g[1], name);
