@@ -14,6 +14,10 @@ import { traceRoom } from './trace-room.js';
 
 export const LEVELS = ['calls', 'calls+natives', 'steps', 'accesses', 'program', 'wasm'];
 const SECONDS = 120;
+// The engine follows what a script makes by who made it (`made=1`). Build 51 does not know that rule, and 52 only for
+// code that runs at once. So the texts that the recording has are given to it as well. They and this limit can go when
+// nobody has such a build any more.
+const BY_MAKER = 2; // From this version of the rules on it needs no texts, see kRules in trace.cc
 const MOST_MADE = 700; // A command line of Windows holds 32,767 characters, and Chromium needs some of them
 const QUIET = 4000; // How long nothing may happen before the replay counts as over, in ms. The interpreter is slow.
 
@@ -70,7 +74,10 @@ function madeParts(store, id, script) {
 }
 // What became of them in the replay. `unmet`: those whose exact text did not come again. `unwatched`: scripts that a
 // watched one made in the replay, with a text that the recording does not have.
-function metOf(records, traced, made, left) {
+// `known`: whether the recording says who made which. The engine needs neither that nor the texts when it follows by
+// maker, and then none is `left`.
+function metOf(records, traced, made, { left, known }) {
+  const isByMaker = traced.some((r) => r.fields.version >= BY_MAKER);
   const at = (r) => `${r.process}:${r.stream}:${r.fields.script}`;
   const watched = new Set(traced.map(at));
   const compiled = records.filter((r) => r.kind === 'ScriptCompiled');
@@ -78,10 +85,11 @@ function metOf(records, traced, made, left) {
   const isMade = ({ process, stream, fields: { stack } }) =>
     stack?.length && watched.has(`${process}:${stream}:${stack[0].script}`);
   return {
+    known: known || isByMaker,
     texts: made.length + left,
     unmet: made.filter(({ key }) => !keys.has(key)).flatMap(({ scripts }) => scripts),
     unwatched: compiled.filter((r) => r.fields.type === 1 && isMade(r) && !watched.has(at(r))).length,
-    left,
+    left: isByMaker ? 0 : left,
   };
 }
 
@@ -193,7 +201,7 @@ export async function traceRun(store, id, want, { seconds = SECONDS, keep, until
     const made = await capture(room, copy.url, {
       headless: true,
       replay: copy,
-      args: [traceSwitch({ megabytes, ...want, parts })],
+      args: [traceSwitch({ megabytes, made: isFollowed, ...want, parts })],
       flags: want.level === 'wasm' ? [...TRACED, ...TRACED_WASM] : TRACED, // For a replay that has flags of its own
       idle: QUIET,
       soonest: soonestEnd(store, id),
@@ -226,8 +234,10 @@ export async function traceRun(store, id, want, { seconds = SECONDS, keep, until
       isMet: again?.isMet,
       ...(isFollowed && {
         made: {
-          known: knowsMakers(store, id),
-          ...metOf(recording.records, traced, followed, all.length - followed.length),
+          ...metOf(recording.records, traced, followed, {
+            left: all.length - followed.length,
+            known: knowsMakers(store, id),
+          }),
           ...(isCut && { unmet: [] }), // They may have come later
         },
       }),

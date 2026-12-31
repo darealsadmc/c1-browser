@@ -1027,7 +1027,7 @@ class Stream : public C1Answers::Recorder {
       if (!trace_) trace_.emplace(writer_, KnownRealm);
       const bool loaded = script.kind != v8::c1::ReadyScript::kWasm && script.kind != v8::c1::ReadyScript::kEval && !address.empty() && !address.starts_with("about:") &&
                           !(context && address == context->Url().GetString().Utf8());
-      trace_->OnScript(script, realm, made_, place && !loaded ? place->script : 0);
+      trace_->OnScript(script, realm, made_, place && !loaded ? place->script : 0, address);
     }
   }
 
@@ -1054,6 +1054,10 @@ class Stream : public C1Answers::Recorder {
       Expect(Realm(CurrentExecutionContext(isolate)), base::StrCat({Latin1(isolate, call.interface_name), ".", Latin1(isolate, call.name)}), reinterpret_cast<const void*>(resolver));
     }
     if (!api->at_source) answers_.Forget();
+    if (trace_ && !call.threw && isolate->InContext()) {
+      v8::HandleScope scope(isolate);
+      trace_->OnCall(isolate, NamesOf(call).second, *call.info);
+    }
     uint32_t realm = 0;
     if (isolate->InContext()) {
       v8::HandleScope scope(isolate);

@@ -52,15 +52,19 @@ one, so the slowness cannot be measured; the depth can.
 |---|---|
 | level | `calls`, `calls+natives`, `accesses` (level A), `steps` (level B), `program` or `wasm` |
 | script | Length and FNV-1a of the script's text or the module's bytes, then optionally the range in which functions begin. May come more than once; none means everything. All of it is in the recorded text: the script is also found when the page gives it another text in this run, see [REPLAY.md](REPLAY.md), "Matching" |
-| made | `1` adds what these scripts make, at any depth |
+| made | `1` adds what these scripts make, at any depth and whatever its text is |
 | fetch | Start of a function and offset of a bytecode in it: this is where the VM reads its program, in the first script named. Your tag, it overrides the finder |
 | max | Megabytes for each thread. A trace that reaches it ends early and says so (`Flags` 1 on its last block) |
 
 `src/trace-run.js` writes the switch and runs the replay; `c1 trace` and the verb `trace` give the numbers.
 
 **What a script makes is traced with it**: code from eval, new Function, a timer with a text, a blob, a worker or a frame written from a
-text, at any depth (`src/made-scripts.js`). The switch names each of these texts, at most 700 of them, because a command line has an end.
-The answer says how many were left out, which did not come again with the same text, and how many new ones nobody watched. `--all`, or
+text, at any depth. Since build 53 the engine finds them by who made them (`made=1`), so one whose text is new in each run is watched as
+well. Its rules are the same as those of `src/made-scripts.js`: code that runs at once belongs to the script on top of the stack, code behind a
+`blob:` address to who called `createObjectURL`, behind a `data:` address to who gave that to the browser, and code in a frame to who wrote its
+`srcdoc`. V8 keeps the code of a text it has seen, so a text that a script nobody watches ran before in the same page stays unwatched.
+Older builds find only the texts that the recording has. The switch names these for them, at most 700, because a command line has an end, and
+the answer says how many were left out, which did not come again with the same text, and how many new ones nobody watched. `--all`, or
 `12:3:all` in place of `12:3`, watches every script of the page. A session of the debugging interface does not say who made what, and one
 that was imported before this knows it only for code with a stack, so not for timers, blobs, workers and frames. A blob belongs to the script
 that called `createObjectURL`, a script in a frame to the one that wrote the HTML with exactly this text; when two scripts wrote the same
