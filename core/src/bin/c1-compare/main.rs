@@ -217,21 +217,24 @@ fn answer(all: &mut Formulas, line: &str) -> Told<()> {
 /// The other way round: a formula as `formula` reads it
 fn told(all: &mut Formulas, f: F) -> String {
     let mut out = format!("[{}", quoted(&name_of(all, all.kind(f).0)));
-    for item in all.items(f).to_vec() {
+    for one in all.items(f).to_vec() {
         out.push(',');
-        out += &match item {
-            Item::Formula(part) => told(all, part),
-            Item::BigInt(digits) => format!("{{\"b\":{}}}", quoted(all.texts.units(digits))),
-            Item::Value(Val::Undefined) => "{\"u\":0}".into(),
-            Item::Value(Val::Other) => "{\"x\":0}".into(),
-            Item::Value(Val::Object(n)) => format!("{{\"o\":{n}}}"),
-            Item::Value(Val::Number(n)) if !n.is_finite() || n == 0.0 && n.is_sign_negative() => {
-                format!("{{\"n\":\"{}\"}}", written(all, Some(Val::Number(n))))
-            }
-            Item::Value(v) => written(all, Some(v)),
-        };
+        out += &part_of(all, one);
     }
     out + "]"
+}
+fn part_of(all: &mut Formulas, one: Item) -> String {
+    match one {
+        Item::Formula(part) => told(all, part),
+        Item::BigInt(digits) => format!("{{\"b\":{}}}", quoted(all.texts.units(digits))),
+        Item::Value(Val::Undefined) => "{\"u\":0}".into(),
+        Item::Value(Val::Other) => "{\"x\":0}".into(),
+        Item::Value(Val::Object(n)) => format!("{{\"o\":{n}}}"),
+        Item::Value(Val::Number(n)) if !n.is_finite() || n == 0.0 && n.is_sign_negative() => {
+            format!("{{\"n\":\"{}\"}}", written(all, Some(Val::Number(n))))
+        }
+        Item::Value(v) => written(all, Some(v)),
+    }
 }
 fn name_of(all: &mut Formulas, text: u32) -> Vec<u16> {
     all.texts.units(text).to_vec()

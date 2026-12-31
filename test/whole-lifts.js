@@ -41,23 +41,25 @@ export function differences(a, b, most = 5, at = '') {
   }
   return found;
 }
+const LONG = 20_000_000; // Bytes of steps from which on a sum stands for each formula
 /** { mine, other }: the lift of the JavaScript and the one of the core. `other.fault`: why there is none */
 export function both(records) {
   const dispatch = findDispatch(records);
   const lifted = dispatch && lift(records, { dispatch });
+  const hasSums = stepsOf(records).length > LONG;
   const folder = mkdtempSync(path.join(tmpdir(), 'c1-whole-'));
   try {
     const [question, steps, lines] = ['question', 'steps', 'lines'].map((name) => path.join(folder, name));
     writeFileSync(question, liftQuestion(records, decodersOf(records)));
     writeFileSync(steps, stepsOf(records));
-    writeFileSync(lines, JSON.stringify({ question, steps }));
+    writeFileSync(lines, JSON.stringify({ question, steps, ...(hasSums && { sums: 1 }) }));
     const out = execFileSync(programOf('c1-compare'), ['lift', lines], {
       encoding: 'utf8',
       maxBuffer: 1 << 29,
       env: { ...process.env, RUST_BACKTRACE: '1' },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
-    return { mine: lifted && inOrder(JSON.parse(liftOf(lifted))), other: inOrder(JSON.parse(out)) };
+    return { mine: lifted && inOrder(JSON.parse(liftOf(lifted, {}, { hasSums }))), other: inOrder(JSON.parse(out)) };
   } finally {
     if (!process.env.C1_KEEP) rmSync(folder, { recursive: true });
   }

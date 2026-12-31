@@ -1,14 +1,50 @@
 //! Lifts the VM of a trace. Each line names two files: the question of src/core.js and the steps of the trace. What
 //! comes out is written as test/told-lifts.js writes the lift of the JavaScript.
 
-use crate::{name_of, read_to, told, Told, DEEPEST};
+use crate::{name_of, read_to, Told, DEEPEST};
 use c1_core::formula::text::quoted;
-use c1_core::formula::Formulas;
+use c1_core::formula::{Formulas, Item, F};
 use c1_core::lifted::{Ends, Id, Key, Lifted, Origin, Place, Run, Seen, Step, Stretch};
 use c1_core::value::{text_of_number, Val};
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 
+thread_local! {
+    // Sums of formulas, if those are asked for: written out, what many formulas share fills gigabytes for a long trace.
+    static SUMS: RefCell<Option<HashMap<F, String>>> = const { RefCell::new(None) };
+}
+fn told(all: &mut Formulas, f: F) -> String {
+    match SUMS.take() {
+        None => crate::told(all, f),
+        Some(mut sums) => {
+            let sum = sum_of(all, &mut sums, f);
+            SUMS.set(Some(sums));
+            quoted(&sum.encode_utf16().collect::<Vec<_>>())
+        }
+    }
+}
+// Of its text with the sums of its parts in their place, as sumOf() of test/told-lifts.js has it
+fn sum_of(all: &mut Formulas, sums: &mut HashMap<F, String>, f: F) -> String {
+    if let Some(sum) = sums.get(&f) {
+        return sum.clone();
+    }
+    let mut parts = vec![quoted(&name_of(all, all.kind(f).0))];
+    for item in all.items(f).to_vec() {
+        parts.push(match item {
+            Item::Formula(part) => sum_of(all, sums, part),
+            item => crate::part_of(all, item),
+        });
+    }
+    let (mut a, mut b) = (0x811c_9dc5_u32, 0x9e37_79b9_u32);
+    for unit in parts.join(",").encode_utf16() {
+        a = (a ^ u32::from(unit)).wrapping_mul(16_777_619);
+        b = (b ^ u32::from(unit)).wrapping_mul(1_540_483_477).rotate_left(13);
+    }
+    let sum = format!("#{a:x}.{b:x}");
+    sums.insert(f, sum.clone());
+    sum
+}
 fn word(all: &mut Formulas, name: Id) -> String {
     quoted(&name_of(all, name))
 }
@@ -217,6 +253,7 @@ pub fn told_all(_: &mut Formulas, line: &str) -> Told<()> {
         fs::read(path.to_string()).map_err(|why| why.to_string())
     };
     let (question, steps) = (read("question")?, read("steps")?);
+    SUMS.set(line.get("sums").map(|_| HashMap::new()));
     match c1_core::lift(&question, &steps.as_slice()) {
         Err(fault) => println!("{{\"fault\":{}}}", quoted(&fault.to_string().encode_utf16().collect::<Vec<_>>())),
         Ok(None) => println!("null"),
