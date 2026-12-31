@@ -340,6 +340,12 @@ impl<const IS_PROGRAM: bool> Eyes for Digest<IS_PROGRAM> {
         let more = [frame.id as u32, from as u32, to as u32, gone as u32, yes(is_ghost), steps as u32];
         self.hear(s, "glanced", &[], &more);
     }
+    fn finds(&mut self, s: &mut State, expression: Holder, text: Val) {
+        if self.how & QUIET == 0 {
+            let more = [Self::holder(s, expression), self.value(s, text)];
+            self.hear(s, "finds", &[], &more);
+        }
+    }
     fn empty(&mut self, s: &mut State, length: N) {
         self.hear(s, "empty", &[length], &[]);
     }

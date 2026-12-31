@@ -263,6 +263,7 @@ class Listener {
       glanced: (f, { from, to, gone, isGhost, steps }) =>
         hear('glanced', [], [f.id, from, to, gone, yes(isGhost), steps]),
       empty: (length) => hear('empty', [length]),
+      finds: (id, text) => hear('finds', [], [ofId(id), ofText(text)]),
       ...(this.how & PROGRAM && { isProgram: () => true }),
       isMemory: () => (this.how & MEMORY) !== 0,
     };

@@ -1,6 +1,9 @@
 //! c1-compare formulas FILE: works out and writes the formulas of a file, for test/core-formula.test.js. Every line has
 //! a formula and the moment at which it is asked about, and gets one with the value and one with the text.
 //!
+//! c1-compare regexp FILE: what a pattern finds, for test/core-regexp.test.js. Every line is
+//! `[pattern, flags, text, from]`, and gets the places of its groups or a text that says why it was refused.
+//!
 //! c1-compare flow FILE: shortens the programs of a file, one in each line, for test/core-flow.test.js.
 //!
 //! What JSON cannot hold is an object with one name: `{"u": 0}` is undefined, `{"n": "-0"}` a number, `{"b": "5"}` a
@@ -14,6 +17,7 @@ use c1_core::formula::evaluate::Moment;
 use c1_core::formula::text::{quoted, NoNames};
 use c1_core::formula::{Formulas, Item, F};
 use c1_core::ir::json::{read, Json};
+use c1_core::regexp::RegExp;
 use c1_core::value::{number_of_text, text_of_number, CutText, Val};
 use std::collections::{HashMap, HashSet};
 use std::process::ExitCode;
@@ -337,14 +341,35 @@ fn shortened(all: &mut Formulas, line: &str) -> Told<()> {
     Ok(())
 }
 
+fn searched(_: &mut Formulas, line: &str) -> Told<()> {
+    let line = read(line)?;
+    let Some([Json::Text(source), Json::Text(flags), Json::Text(text), from]) = line.list() else {
+        return Err("a line is no search".into());
+    };
+    let from = from.count().ok_or("a search begins at no number")? as usize;
+    let found = RegExp::new(&source.units(), flags.as_str().unwrap_or("")).and_then(|of| of.exec(&text.units(), from));
+    match found {
+        Err(why) => println!("\"{why}\""),
+        Ok(None) => println!("null"),
+        Ok(Some(all)) => {
+            let place = |one: &Option<std::ops::Range<usize>>| {
+                one.as_ref().map_or("null".into(), |place| format!("[{},{}]", place.start, place.end))
+            };
+            println!("[{}]", all.iter().map(place).collect::<Vec<String>>().join(","));
+        }
+    }
+    Ok(())
+}
+
 fn main() -> ExitCode {
     let mut given = env::args().skip(1);
     let (what, path) = (given.next().unwrap_or_default(), given.next().unwrap_or_default());
     let one = match what.as_str() {
         "formulas" => answer,
         "flow" => shortened,
+        "regexp" => searched,
         _ => {
-            eprintln!("c1-compare formulas|flow FILE");
+            eprintln!("c1-compare formulas|flow|regexp FILE");
             return ExitCode::FAILURE;
         }
     };

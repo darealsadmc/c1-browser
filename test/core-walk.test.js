@@ -100,17 +100,31 @@ test('a difference is found, with its eye and its step', { skip }, async () => {
   );
 });
 
-test(
-  'the core refuses a regular expression that reads the program and goes on where it stopped',
-  { skip },
-  async () => {
-    const records = await recordsOf(`const re = /\\d/g, text = '123'; let n = 0; while (re.exec(text)) n++; n;`);
-    const found = compared(records, { how: PROGRAM | PRECISE });
-    assert.ok(found.isRefused && !found.isEqual, 'it does not answer');
-    assert.equal(found.eye, undefined, 'and heard the same until then');
-    same(records, ['as for decoders']);
-  },
-);
+// A program can be kept in a text and be read by a pattern that goes on where it stopped.
+const READERS = {
+  'every number': String.raw`const re = /\d+/g, text = '12 345 6'; let n = 0, m; while ((m = re.exec(text))) n += +m[0]; n;`,
+  'names and groups': String.raw`const re = /(?<op>[a-z])(?<at>\d)?(;)|(-)/gy, text = 'a1;b;-c2;'; let m, out = '';
+    while ((m = re.exec(text))) out += (m.groups.op ?? 'none') + (m[2] ?? '') + (m[3]?.length ?? 0) + m.index; out;`,
+  'from a place of its own': String.raw`const re = /\w/g, text = 'abcdef'; let out = '';
+    for (const at of [3, 0, 5]) { re.lastIndex = at; out += re.exec(text)[0] + re.lastIndex; } out;`,
+  'match and without a flag': String.raw`const text = 'k=7,j=8'; const all = text.match(/\w=\d/g), one = text.match(/(\w)=(\d)/), re = /j=(\d)/;
+    all.join() + one[1] + one[2] + re.exec(text)[1] + re.exec(text)[0].length;`,
+  'one that is lost and found again': String.raw`const re = /[a-c]/g, text = 'abcabc'; let out = re.exec(text)[0]; text.replace(re, ''); re.test(text);
+    out += re.exec(text)[0]; re.lastIndex = 0; out + re.exec(text)[0] + (re.exec('zz') === null);`,
+};
+for (const [name, source] of Object.entries(READERS))
+  test(`the core reads with a regular expression as JavaScript does: ${name}`, { skip }, async () => {
+    same(await recordsOf(source));
+  });
+test('the core refuses a pattern that it cannot read, by name', { skip }, async () => {
+  const records = await recordsOf(
+    String.raw`const re = /\p{L}/gu, text = 'abc'; let n = 0; while (re.exec(text)) n++; n;`,
+  );
+  const found = compared(records, { how: PROGRAM | PRECISE });
+  assert.ok(found.isRefused && !found.isEqual, 'it does not answer');
+  assert.equal(found.eye, undefined, 'and heard the same until then');
+  same(records, ['as for decoders']);
+});
 
 const DAMAGE = {
   'the end is gone': (bytes, at) => bytes.subarray(0, at),

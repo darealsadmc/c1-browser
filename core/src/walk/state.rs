@@ -7,6 +7,7 @@ use super::node::{Call, Kind, Node, Nodes, Op, N, NONE};
 use super::place::{Holder, Key, Keys, Place, Set, Table, BEFORE, EVAL, GLOBAL, LENGTH, SCOPE};
 use super::words::{What, Word, Words};
 use crate::fault::Fault;
+use crate::regexp::RegExp;
 use crate::value::{CutText, Texts, Val};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -69,7 +70,7 @@ pub enum Pending {
     Read { object: N, key: N },
     Delete { object: N, key: N, cell: Place },
     Asked { op: Op, key: N, object: N },
-    RegExp { finds_all: bool, is_sticky: bool },
+    RegExp(Source),
     Literal { kind: Literal, constants_at: Option<u32> },
     With(N),
     Resume(Slot),
@@ -207,10 +208,18 @@ pub struct Own {
     pub objects: Vec<Option<u64>>, // By number: the step from which on it is one
 }
 
+/// The source and the flags of a regular expression, the flags as V8 writes `gimyusldv` down
+pub(super) type Source = (u32, u16);
 #[derive(Clone, Copy)]
 pub(super) struct Pattern {
     pub is_lost: bool, // Where it goes on
-    pub finds_all: bool,
+    pub of: Source,
+}
+/// The letters of a program in a list that exec() gave: what lies in there, by its number or name
+pub(super) struct Match {
+    pub pieces: Vec<(Val, N)>,
+    pub named: Vec<(Val, N)>,
+    pub epoch: i64,
 }
 
 pub struct State<'a> {
@@ -243,6 +252,8 @@ pub struct State<'a> {
     pub(super) named: Table<Holder, Set<Key>>,
     pub(super) suspended: Table<u32, Table<u64, Vec<(Slot, Register)>>>,
     pub(super) patterns: Table<Holder, Pattern>, // Regular expressions that go on at their lastIndex
+    pub(super) regexps: HashMap<Source, Rc<RegExp>>,
+    pub(super) matches: Table<Holder, Match>,
     pub(super) thrown: Option<(N, u64)>,
     pub(super) by_name: Option<ByName>,
     pub(super) epoch: i64,
@@ -366,6 +377,8 @@ impl<'a> State<'a> {
             named: Table::default(),
             suspended: Table::default(),
             patterns: Table::default(),
+            regexps: HashMap::new(),
+            matches: Table::default(),
             thrown: None,
             by_name: code.by_name.then(ByName::default),
             epoch: 0,
@@ -653,6 +666,11 @@ impl<'a> State<'a> {
 
     // ---- What nobody can reach any more
     pub(super) fn collect(&mut self, more: &[N]) {
+        // What was found in another stretch is not asked for again.
+        if !self.rounds {
+            let now = self.epoch;
+            self.matches.retain(|_, own| own.epoch == now);
+        }
         self.nodes.begin_marks();
         let mut all: Vec<N> = more.to_vec();
         all.push(self.length);
@@ -676,6 +694,7 @@ impl<'a> State<'a> {
         all.extend(self.bound.values().flat_map(|(args, _)| args));
         all.extend(self.suspended.values().flat_map(|runs| runs.values()).flatten().map(|(_, r)| r.node));
         all.extend(self.thrown.map(|(node, _)| node));
+        all.extend(self.matches.values().flat_map(|m| m.pieces.iter().chain(&m.named)).map(|(_, node)| *node));
         all.extend(self.by_name.iter().flat_map(ByName::nodes));
         for n in all {
             self.nodes.mark(n);
@@ -702,7 +721,7 @@ impl Pending {
                 all.extend(&call.args);
                 all
             }
-            Pending::RegExp { .. } | Pending::Literal { .. } | Pending::Resume(_) | Pending::Made { .. } => Vec::new(),
+            Pending::RegExp(_) | Pending::Literal { .. } | Pending::Resume(_) | Pending::Made { .. } => Vec::new(),
         }
     }
 }

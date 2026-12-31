@@ -592,9 +592,11 @@ impl<E: Eyes> Walk<'_, E> {
                 return self.construct(callee, args, name.text.ends_with("WithSpread"));
             }
             Does::RegExp if E::IS_PROGRAM => {
-                // As V8 writes the flags `gimyusldv` down. Nobody knows `l` here.
-                let flags = if of.number(&i, 2) & 1 << 6 != 0 { 0 } else { of.number(&i, 2) };
-                return self.wait(Pending::RegExp { finds_all: flags & 1 != 0, is_sticky: flags & 8 != 0 });
+                let source = match of.constant(&i, 0) {
+                    Val::Text(n) => n,
+                    _ => return Err(Fault::Wrong("the text of a regular expression")),
+                };
+                return self.wait(Pending::RegExp((source, of.number(&i, 2) as u16)));
             }
             Does::Literal(kind, has_constants) => {
                 return self.wait(Pending::Literal { kind, constants_at: has_constants.then_some(i.offset) });
@@ -766,8 +768,8 @@ impl<E: Eyes> Walk<'_, E> {
                 node
             }
             Pending::Asked { op, key, object } => self.asked(op, key, object, v),
-            Pending::RegExp { finds_all, is_sticky } => {
-                self.learn(v, finds_all, is_sticky);
+            Pending::RegExp(of) => {
+                self.learn(v, of);
                 self.made_of(v, what)
             }
             Pending::Literal { kind, constants_at } => self.literal(kind, constants_at, v),

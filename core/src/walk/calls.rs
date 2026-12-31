@@ -3,13 +3,18 @@
 use super::eyes::Eyes;
 use super::formula::{is_whole, number};
 use super::node::{Call, Kind, Node, Op, CHAR, N, NONE};
-use super::state::{Called, Pattern, Pending, State, CALL};
+use super::place::{Place, LAST_INDEX};
+use super::state::{Called, Match, Pattern, Pending, Source, State, CALL};
 use super::words::{What, Word};
 use super::Walk;
 use crate::fault::Fault;
+use crate::regexp::RegExp;
 use crate::value::{number_of_text, Sign, Val};
+use std::ops::Range;
 use std::rc::Rc;
 
+const FINDS_ALL: u16 = 1; // g and y
+const IS_STICKY: u16 = 8;
 const MOST_BOUND: usize = 1 << 16;
 const MOST_LETTERS: usize = 16; // Of a piece that is read letter by letter
 const MOST_MOVED: f64 = 16.0; // Entries that one call moves
@@ -269,7 +274,9 @@ impl<E: Eyes> Walk<'_, E> {
         }
         if !is_looked_up && (name == "exec" || name == "match") {
             let (expression, text) = if name == "exec" { (receiver, first) } else { (first, receiver) };
-            self.found(&name, expression, text)?;
+            if let Some(found) = self.found(&name, expression, text, v)? {
+                return Ok(found);
+            }
         }
         // Any other search moves its lastIndex as well, and nobody says where to.
         if !self.state.patterns.is_empty() {
@@ -345,26 +352,79 @@ impl<E: Eyes> Walk<'_, E> {
         }
         Some(kind.map_or(sum, |kind| self.state.add(Node::one(kind, sum, v))))
     }
-    /// A regular expression that begins where it ended the last time, as its flags say
-    pub(super) fn learn(&mut self, expression: Val, finds_all: bool, is_sticky: bool) {
-        if let Some(id) = self.state.id_of(expression).filter(|_| finds_all || is_sticky) {
-            self.state.patterns.insert(id, Pattern { is_lost: false, finds_all });
+    /// A regular expression that begins where it ended the last time, as its flags say. Nobody knows `l` here.
+    pub(super) fn learn(&mut self, expression: Val, of: Source) {
+        let has = |flag: u16| of.1 & flag != 0;
+        if let Some(id) = self.state.id_of(expression).filter(|_| (has(FINDS_ALL) || has(IS_STICKY)) && !has(1 << 6)) {
+            self.state.patterns.insert(id, Pattern { is_lost: false, of });
         }
     }
-    // What a regular expression finds in a program is followed letter by letter there. That takes the expression to
-    // run here, which this part does not do yet.
-    fn found(&mut self, name: &str, expression: N, text: N) -> Result<(), Fault> {
-        let s = &self.state;
-        if !E::IS_PROGRAM || expression == NONE || text == NONE || !matches!(s.v(text), Val::Text(_)) {
-            return Ok(());
+    // What a regular expression finds in a program, from its `lastIndex` on: each piece letter by letter. None if
+    // nobody knows where it began or if something else came out than in V8.
+    fn found(&mut self, name: &str, expression: N, text: N, v: Val) -> Result<Option<N>, Fault> {
+        let s = &mut self.state;
+        if !E::IS_PROGRAM || expression == NONE || text == NONE {
+            return Ok(None);
         }
-        match s.id_of(s.v(expression)).and_then(|id| s.patterns.get(&id)) {
-            // match() with the flag g finds all of them, and that is not followed.
-            Some(pattern) if !pattern.is_lost && !(name == "match" && pattern.finds_all) => {
-                Err(Fault::Refused("a regular expression that reads the program"))
+        let (own, Val::Text(whole)) = (s.v(expression), s.v(text)) else { return Ok(None) };
+        let Some(id) = s.id_of(own) else { return Ok(None) };
+        // match() with the flag g finds all of them.
+        let is_followed = |p: &&Pattern| !p.is_lost && !(name == "match" && p.of.1 & FINDS_ALL != 0);
+        let Some(Pattern { of, .. }) = s.patterns.get(&id).filter(is_followed).copied() else { return Ok(None) };
+        let regexp = match s.regexps.get(&of) {
+            Some(regexp) => regexp.clone(),
+            None => {
+                let flags = "gimyusldv".chars().enumerate().filter(|(n, _)| of.1 & 1 << n != 0).map(|(_, c)| c);
+                let made = RegExp::new(s.texts.units(of.0), &flags.collect::<String>()).map_err(Fault::Refused)?;
+                let made = Rc::new(made);
+                s.regexps.insert(of, made.clone());
+                made
             }
-            _ => Ok(()),
+        };
+        let held = s.cells.get(&Place::new(id, LAST_INDEX)).map_or(NONE, |held| held.node);
+        let from = if held == NONE { s.constant(Val::Number(0.0)) } else { held };
+        let Some(begin) = number(s.v(from)).filter(|x| *x >= 0.0 && x.fract() == 0.0) else {
+            return Err(Fault::Refused("a search that begins at no number"));
+        };
+        let Some(found) = regexp.exec(s.texts.units(whole), begin as usize).map_err(Fault::Refused)? else {
+            return Ok(None);
+        };
+        if !v.is_ref() || number_of_text(s.about(v)) != found.len() as f64 {
+            return Ok(None);
         }
+        self.eyes.finds(&mut self.state, id, Val::Text(whole));
+        let mut named = Vec::new();
+        for (name, number) in &regexp.names {
+            let piece = self.piece(text, from, begin, whole, &found[*number]);
+            let name = Val::Text(self.state.texts.add(name.clone()));
+            named.extend(piece.map(|node| (name, node)));
+        }
+        let mut pieces = Vec::new();
+        for (n, range) in found.iter().enumerate() {
+            let piece = self.piece(text, from, begin, whole, range);
+            pieces.extend(piece.map(|node| (Val::Number(n as f64), node)));
+        }
+        let holder = self.state.id_of(v).ok_or(Fault::Wrong("a list without a number"))?;
+        let epoch = self.state.epoch;
+        self.state.matches.insert(holder, Match { pieces, named, epoch });
+        let end = found[0].as_ref().map_or(begin, |whole| whole.end as f64);
+        let s = &mut self.state;
+        let object = s.constant(own);
+        let key = Val::Text(s.texts.add_str("lastIndex"));
+        let key = s.constant(key);
+        let last = s.plus(from, end - begin);
+        self.store(object, key, last);
+        // Not told as a call: to read the program is nothing that the program does.
+        let s = &mut self.state;
+        let name = s.words.of("fresh");
+        Ok(Some(s.add_call(name, NONE, Vec::new(), v, Call { kind: Kind::Array, ..CALL })))
+    }
+    fn piece(&mut self, text: N, from: N, begin: f64, whole: u32, range: &Option<Range<usize>>) -> Option<N> {
+        let range = range.clone().filter(|range| !range.is_empty())?;
+        let at = self.state.plus(from, range.start as f64 - begin);
+        let letters = self.state.texts.units(whole)[range].to_vec();
+        let piece = self.state.texts.add(letters);
+        self.letters(text, at, piece)
     }
 
     // ---- Texts
@@ -655,8 +715,9 @@ impl<E: Eyes> Walk<'_, E> {
             }
         }
         if about == "RegExp" {
-            let [finds_all, is_sticky] = [b'g', b'y'].map(|flag| self.has_flag(&call.args, flag));
-            self.learn(v, finds_all, is_sticky);
+            if let Some(source) = self.source_of(&call.args) {
+                self.learn(v, source);
+            }
         }
         self.worked_out(v, &call.args, call.newest);
         let node = self.state.add_call(call.name, call.callee, call.args.clone(), v, CALL);
@@ -665,13 +726,16 @@ impl<E: Eyes> Walk<'_, E> {
     }
     // `patternOf(source, flags)` of src/patterns.js for `new RegExp()`. A source that is no regular expression made
     // `new` throw, so it does not come here.
-    fn has_flag(&mut self, args: &[N], flag: u8) -> bool {
+    fn source_of(&mut self, args: &[N]) -> Option<Source> {
         let s = &mut self.state;
-        let Some(Val::Text(_)) = args.first().map(|n| s.v(*n)) else { return false };
-        match args.get(1).map(|n| s.v(*n)) {
-            Some(Val::Text(n)) => s.texts.units(n).contains(&(flag as u16)),
-            _ => false,
-        }
+        let Some(Val::Text(source)) = args.first().map(|n| s.v(*n)) else { return None };
+        let flags = match args.get(1).map(|n| s.v(*n)) {
+            Some(Val::Text(n)) => s.texts.units(n).to_vec(),
+            Some(Val::Undefined) | None => Vec::new(),
+            _ => return None,
+        };
+        let bit = |c: &u16| "gimyusldv".bytes().position(|own| own as u16 == *c);
+        Some((source, flags.iter().filter_map(bit).fold(0, |all, n| all | 1 << n)))
     }
 
     // ---- What the caller gave

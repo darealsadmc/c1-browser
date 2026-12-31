@@ -51,15 +51,19 @@ and after they are made shorter, so that a fault which both have is seen as well
 - What only the formulas of a program need, all that hangs on `isNew` of the eyes: spreads, `for in`, accessors,
   closures with variables, rest parameters, aliases, `keep`, `setAside`, `begin`, `unseen`, `results`, classes with
   `super`, and how long a list is in the middle of an instruction.
-- `#found`: `exec()` and `match()` with a regular expression that reads the program and remembers where it stopped. The
-  core refuses such a trace there (`Fault::Refused`) and never answers differently.
 - `remembered` (`src/remembered.js`): lists that keep what was decoded from the program.
 
 ## Where the core refuses and JavaScript does not
 
-Only damaged traces have this: a number above 2^53, which JavaScript rounds, and an object or a text with a number above
-2^30. The core refuses them where they stand, JavaScript a few steps later or never. What V8 never writes otherwise is
-refused by both.
+`core/src/regexp.rs` finds what V8 finds and is not taken from anywhere: JavaScript asks V8 itself. It is used where a
+program is read with `exec()` or `match()`, and `test/core-regexp.test.js` compares it with V8 on random patterns. What
+it does not know is refused by name: the flag `v`, `i` together with `u`, `\p{…}`, groups with flags of their own, two
+groups with one name, a name with an escape, a negated class with `i` and letters above U+007F, more than 100 groups in
+one another, and a search of more than 50 million steps.
+
+Beside that only damaged traces have this: a number above 2^53, which JavaScript rounds, and an object or a text with a
+number above 2^30. The core refuses them where they stand, JavaScript a few steps later or never. What V8 never writes
+otherwise is refused by both.
 
 ## How they are compared
 
