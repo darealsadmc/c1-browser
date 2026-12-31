@@ -11,6 +11,7 @@ const isHeld = (place, id) => place?.startsWith(`${id}.`);
 const idOf = (place) => /^\d+(?=\.)/.exec(place ?? '')?.[0];
 
 const MOST_AROUND = 3; // Entries on the way to an object
+const ASSUMED = ' /* assumed */';
 const IS_NAME = /^[\p{ID_Start}$_][\p{ID_Continue}$]*$/u;
 const entryOf = (key) => (IS_NAME.test(key) ? `.${key}` : `[${/^\d+$/.test(key) ? key : JSON.stringify(key)}]`);
 /**
@@ -374,7 +375,11 @@ export class Beginning {
     const isThis = known.every(({ run, v }) => v instanceof Ref && run.values[0] === v);
     const own = !isThis && this.#guests.isSetUp(known) && this.#ownList(known, isNamed && name, true);
     if (own) return own;
-    const outside = this.#argument(known, name, at) ?? this.#constant(known) ?? this.#outside(known);
+    const argument = this.#argument(known, name, at);
+    const constant = argument ? null : this.#constant(known);
+    // Where it lies says more than that it was the same each time.
+    const entry = constant?.endsWith(ASSUMED) ? this.#entry(known) : null;
+    const outside = argument ?? entry ?? constant ?? this.#outside(known);
     if (outside) return outside;
     if (isThis) return 'this';
     return this.#ownList(known, isNamed && name);
@@ -401,8 +406,18 @@ export class Beginning {
     if (v instanceof Ref || typeof v === 'symbol' || !known.every((x) => Object.is(x.v, v))) return null;
     // Nothing says why it was the same each time.
     const isSaid = v === undefined || known.every(({ run, cell }) => this.#guests.isSaid(run, cell));
-    const mark = isSaid ? '' : ' /* assumed */';
-    return `${typeof v === 'string' ? JSON.stringify(v) : String(v)}${mark}`;
+    return `${typeof v === 'string' ? JSON.stringify(v) : String(v)}${isSaid ? '' : ASSUMED}`;
+  }
+  // `this.up.args[0]`: an entry of an object that was there before and that has a way to it.
+  #entry(known) {
+    const [, key] = /^\d+\.(.*)$/s.exec(known[0].cell ?? '') ?? [];
+    if (key === undefined || !known.every(({ cell }) => cell === `${idOf(cell)}.${key}`)) return null;
+    const holders = known.map(({ run, initial, cell }) => {
+      const isHolder = (v) => v instanceof Ref && String(v.id) === idOf(cell);
+      return { run, initial, v: [...run.values, ...initial.cells.values()].find(isHolder) };
+    });
+    const way = holders.every(({ v }) => v) && !this.#guests.isSetUp(holders) ? this.#outside(holders) : null;
+    return way && way + entryOf(key);
   }
   // Something that a function around this one has a name for.
   #outside(known) {
