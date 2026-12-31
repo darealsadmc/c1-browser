@@ -390,7 +390,7 @@ impl<'a, E: Eyes> Walk<'a, E> {
             if let Some(call) = gone.failed.take().filter(|_| last != Some("Return") && !gone.entered) {
                 self.node_of(&call, Val::Other, false)?;
             }
-            self.eyes.leave(&mut self.state, &gone);
+            self.eyes.leave(&mut self.state, &mut gone);
             // What a generator gives when it stops is what the call gives.
             gave = Some(if matches!(last, Some("Return" | "SuspendGenerator")) { gone.acc } else { NONE });
         }

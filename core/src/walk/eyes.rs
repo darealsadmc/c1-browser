@@ -46,7 +46,8 @@ pub trait Eyes {
     fn enter(&mut self, s: &mut State) -> Option<u32> {
         None
     }
-    fn leave(&mut self, s: &mut State, gone: &Frame) {}
+    /// What the function gives, `gone.acc`, can be put into another node here: its caller goes on with that.
+    fn leave(&mut self, s: &mut State, gone: &mut Frame) {}
     /// What was thrown is in the accumulator now. `is_known`: the script threw it, and it is the same node.
     fn caught(&mut self, s: &mut State, is_known: bool) {}
     /// Which of these runs of a function, all of them stopped, can go on with this value. Without an answer none does.
