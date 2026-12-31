@@ -48,8 +48,9 @@ function withoutGrown({ cells }, stretches) {
   const lengths = new Map();
   for (const { began, reads } of given.size ? stretches : [])
     for (const [place, v] of [...(began ?? []), ...reads]) {
-      const [id, key] = place.split('.');
-      if (key === 'length' && typeof v === 'number' && given.has(id) && !lengths.has(id)) lengths.set(id, v);
+      if (typeof v !== 'number' || !place?.endsWith('.length')) continue; // Some reads name no place
+      const [id] = place.split('.');
+      if (given.has(id) && !lengths.has(id)) lengths.set(id, v);
     }
   for (const [place, v] of lengths.size ? cells : []) {
     const [id, key] = place.split('.');
