@@ -12,12 +12,14 @@ export class FrameStart {
   #guests;
   #before;
   #listed;
+  #picked; // Numbers of the objects that an input found among others
   #own; // Numbers of the objects that only the interpreter has
   #setUp; // The same with those that it was made with
   #names; // Of everything that was looked up in an object
   #inside = new Map(); // Number of an object -> numbers of the objects that lay in it
-  constructor({ run, initial }, guests, { before, listed }) {
-    [this.#run, this.#initial, this.#guests, this.#before, this.#listed] = [run, initial, guests, before, listed];
+  constructor({ run, initial }, guests, { before, listed, picked }) {
+    [this.#run, this.#initial, this.#guests, this.#before] = [run, initial, guests, before];
+    [this.#listed, this.#picked] = [listed, picked];
   }
   // What lay in a place, or nothing where that is not known: { list: number of an object that only the interpreter has,
   // isTaken: it came in there }, or { value, isSaid, isSure }. `isSaid`: the value stands in the code of the page.
@@ -41,6 +43,7 @@ export class FrameStart {
    * of one that it was made with, `new VM(['a', 'b'])`, if the call that runs the program brings something else.
    */
   saidIn(list, key) {
+    if (this.#before.isPicked(list, this.#picked)) return undefined;
     this.#setUp ??= this.#findOwn(true);
     const { isSaid, value } = (this.#setUp.has(String(list.id)) && this.slot(String(list.id), key)) || {};
     return isSaid ? value : undefined;

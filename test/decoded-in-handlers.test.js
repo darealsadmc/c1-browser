@@ -237,3 +237,51 @@ test('an entry that is not always the same stays an input beside those that the 
   const { chosen } = await chooseVm(records, resultOf);
   assert.match(decompile(chosen.lifted, chosen.explained).code, /function vm\(\w+ = 0\.\d+/);
 });
+
+// Which of several lists the machine is made with hangs on something that came in. All of them stand in the code.
+const LISTS = `const T = [[4, 8, 15], [1, 2, 3]], N = { a: [4, 8, 15], b: [1, 2, 3] }, S = [{ k: [4, 8, 15] }, { k: [1, 2, 3] }];
+  function pick(n) { return n > 1 ? T[1] : T[0]; }
+  function find(n) { return T[n]; }`;
+const PICKED = {
+  'by ?:': 'function f(n, x) { return new VM(n > 1 ? [1, 2, 3] : [4, 8, 15]).run(x); } f(0, 3)',
+  'by if': 'function f(n, x) { let l = [4, 8, 15]; if (n > 1) l = [1, 2, 3]; return new VM(l).run(x); } f(0, 3)',
+  'out of a list': 'function f(n, x) { return new VM(T[n]).run(x); } f(0, 3)',
+  'by its name': 'function f(n, x) { return new VM(N[n]).run(x); } f("a", 3)',
+  'by a function': 'function f(n, x) { return new VM(pick(n)).run(x); } f(0, 3)',
+  'by a function, out of a list': 'function f(n, x) { return new VM(find(n)).run(x); } f(0, 3)',
+  'with the settings that it is in': 'function f(n, x) { return new VM(S[n].k).run(x); } f(0, 3)',
+  'and copied': 'function f(n, x) { return new VM([...T[n]]).run(x); } f(0, 3)',
+};
+const readOf = async (script) => {
+  const [records] = await traceOf(script);
+  const choice = await chooseVm(records, resultOf);
+  return { ...readingOf(choice), code: decompile(choice.chosen.lifted, choice.chosen.explained).code };
+};
+for (const [how, call] of Object.entries(PICKED))
+  for (const [kind, pick] of Object.entries(PICKS))
+    test(`a list that an input picks is no constant, ${how}: ${kind}`, { skip }, async () => {
+      const { code } = await readOf(`${works(pick)} ${LISTS} ${call}`);
+      assert.match(code, /= 8, \w+ = 15/, 'both entries are parameters');
+    });
+
+// Here the machine is there before anything is called, and the script says nothing of what the clock does.
+const BY_CLOCK = {
+  'out of a list': 'T[Date.now() % 1]',
+  'and copied': '[...T[Math.floor(Math.random())]]',
+  'by ?:': 'Date.now() > 5 ? T[0] : T[1]',
+  'by a function': '(() => { if (Date.now() > 5) return T[0]; return T[1]; })()',
+  'with the settings that it is in': 'S[Date.now() % 1].k',
+};
+const made = (pick, which) => `${works(pick)} ${LISTS} const m = new VM(${which}); m.run(3)`;
+for (const [how, which] of Object.entries(BY_CLOCK))
+  for (const [kind, pick] of Object.entries(PICKS))
+    test(`a list that the clock picks is no constant, ${how}: ${kind}`, { skip }, async () => {
+      assert.match((await readOf(made(pick, which))).code, /= 8, \w+ = 15/);
+    });
+for (const which of ['T[0]', 'S[0].k', '[...T[0]]'])
+  for (const [kind, pick] of Object.entries(PICKS))
+    test(`a list that nothing picks is one, ${which}: ${kind}`, { skip }, async () => {
+      const { state, code } = await readOf(made(pick, which));
+      assert.equal(state, 'checked');
+      assert.match(code, /39/, '8 * 3 + 15');
+    });

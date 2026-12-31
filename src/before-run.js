@@ -197,14 +197,22 @@ export class BeforeRun {
     if (!this.#passed.has(id)) this.#passed.set(id, new Set());
     this.#passed.get(id).add(call);
   }
+  // An object, and all that it stands in or is a copy of
+  #outOf(id) {
+    const all = [];
+    for (let one = String(id); one !== undefined; one = this.#within.get(one)) all.push(one);
+    return all;
+  }
+  /** Whether an input found an object among others, `tables[n]`, or what it is out of. `picked`: numbers of those. */
+  isPicked({ id }, picked) {
+    return this.#outOf(id).some((one) => picked.has(Number(one)));
+  }
   /**
    * What the interpreter was called with: `true` for an object that a call got in which the program runs, `early` if
    * all of them were over before, such as `new VM(code, constants)`.
    */
   isPassed({ id }) {
-    const calls = [];
-    for (let one = String(id); one !== undefined; one = this.#within.get(one))
-      calls.push(...(this.#passed.get(one) ?? []));
+    const calls = this.#outOf(id).flatMap((one) => [...(this.#passed.get(one) ?? [])]);
     return calls.length > 0 && (this.#running.some((call) => calls.includes(call)) || 'early');
   }
   /**
