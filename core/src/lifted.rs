@@ -254,6 +254,8 @@ pub struct Lifted {
     pub spoken: HashMap<u32, Id>,
     /// Number of an object of the browser -> the name by which the script found it
     pub globals: HashMap<u32, Id>,
+    /// Variable of the interpreter -> what its script calls it
+    pub variables: HashMap<Id, Id>,
     pub origins: HashMap<Place, Origin>,
     /// The name of the beginning of an instruction
     pub start: Id,

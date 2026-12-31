@@ -122,7 +122,7 @@ pub struct Written {
     pub count: usize,
     pub left_out: Vec<LeftOut>,
     /// The opcode and where it went, if no formula explains it
-    pub unexplained: Option<(Val, Vec<Spot>)>,
+    pub unexplained: Option<(Val, Vec<Go>)>,
 }
 
 /// Puts operands into the formulas of one instruction
@@ -238,7 +238,8 @@ impl Instructions<'_> {
         let mut written =
             Written { id, pc: n.pc, ways: Vec::new(), count: n.count, left_out: Vec::new(), unexplained: None };
         if let Some(went) = &n.unexplained {
-            written.unexplained = Some((n.opcode, went.clone()));
+            let went = went.iter().map(|spot| Go::Node(NodeId { spot: *spot, at: *start })).collect();
+            written.unexplained = Some((n.opcode, went));
             return Some(written);
         }
         let byte = |address: f64| super::byte_in(text.as_deref(), bytes, address);

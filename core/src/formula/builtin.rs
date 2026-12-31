@@ -114,6 +114,13 @@ fn is_of_language(name: &str) -> bool {
 pub fn is_standard(name: &str) -> bool {
     is_of_language(name) || is_in(NEWER, name) || is_in(BROWSER, name)
 }
+/// Words of the language, also those that only strict code keeps for itself
+const RESERVED: &str = " await break case catch class const continue debugger default delete do else enum export extends \
+    false finally for function if implements import in instanceof interface let new null package private protected public \
+    return static super switch this throw true try typeof var void while with yield ";
+pub fn is_reserved(name: &str) -> bool {
+    is_in(RESERVED, name)
+}
 /// Whether the language has a function of this name in one of its own objects, such as Math.imul, or in every text for
 /// a holder without a name.
 pub fn has_method(holder: &str, name: &str) -> bool {

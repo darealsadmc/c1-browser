@@ -468,7 +468,7 @@ const NOT_FREE = new Set([
 // Short names: Map text of a formula -> { name, kind, f }. `kind` is own (r3 is a variable), list, variable,
 // or function, one of the script that the code declares.
 // `taken` are the names of lists and variables in all functions, `common` the variables that all of them share.
-function namesFor(
+export function namesFor(
   formulas,
   written,
   places,
@@ -1489,7 +1489,7 @@ export function reachable(all, entry) {
 
 // The places a function finds something in when it begins: [{ name, f, kind, live }]. A variable for a list that the
 // program sets each time before it reads it is none of them.
-function needsOf(formulas, names, live, written) {
+export function needsOf(formulas, names, live, written) {
   const needs = new Map();
   const isLive = (f) => live.has(str(f)) || !written.has(str(f));
   const add = (name, f, kind) => needs.has(name) || needs.set(name, { name, f, kind, live: live.has(str(f)) });

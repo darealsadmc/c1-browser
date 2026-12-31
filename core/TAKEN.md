@@ -135,6 +135,13 @@ none of these programs has, such as a VM whose functions were not all read, or a
 failed once say so. The comparison has 21 instructions in which something fails for one input and not for another. 17 of
 21 planted faults showed.
 
+`core/src/decompile/names.rs` takes `namesFor` and `needsOf` of `src/decompile.js`. `core/src/decompile/blocks.rs` and
+`turns.rs` take `asBlocks`, `withExactPlaces`, `withoutNameless` and what they call: the ways of an instruction become
+blocks of statements in the order in which it did things. `test/core-written.test.js` compares both, also on seven
+machines that take entries off a list whose length nobody knows. 61 of 93 planted faults showed on 1,242 lifts. Most of the
+others decide about names that no program of ours has, such as a reserved word or a register of an outer function, and
+nine are about what a call finds that was made in the same instruction.
+
 ## Not taken yet
 
 - What only the formulas of a program need, all that hangs on `isNew` of the eyes: spreads, `for in`, accessors,
