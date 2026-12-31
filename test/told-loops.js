@@ -2,7 +2,7 @@
 import { UNKNOWN } from '../src/formula.js';
 import { Ref } from '../src/shadow.js';
 import { SAME_PLACE } from '../src/unroll.js';
-import { told } from './told-programs.js';
+import { told, toldText } from './told-programs.js';
 
 const str = JSON.stringify;
 const effectOf = ({ target, place, f, since, isSeen }) => ({
@@ -25,7 +25,7 @@ const wayOf = (w) => ({
   ...(!w.proven && { unproven: true }),
 });
 const isPlain = (v) => v !== undefined && v !== UNKNOWN && !(v instanceof Ref);
-const valuesOf = (all) => [...(all ?? [])].filter(([, v]) => isPlain(v)).map(([f, v]) => [JSON.parse(f), told(v)]);
+const valuesOf = (all) => [...(all ?? [])].filter(([, v]) => isPlain(v)).map(([f, v]) => [toldText(f), told(v)]);
 /**
  * An instruction as c1-compare reads it. `says`: `{ bytes, apart, arrays, kept }`, what the program holds at each
  * address and what its tables know: pairs of formulas that are never the same object, arrays, and what only the

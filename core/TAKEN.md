@@ -36,6 +36,11 @@ instructions, `test/unroll-runs.test.js` runs such instructions with and without
 The JavaScript walks all writes of an instruction for each read. Here they are kept for each object, so that a loop of
 many rounds stays fast.
 
+`core/src/explain` takes `src/explain.js`, `src/pauses.js`, and of `src/operands.js` what an operand is: `is` and the
+keys. What writes operands into formulas (`replace`, `in`, the names of keys) is still only in JavaScript.
+`core/src/lifted.rs` holds the lift that the walk makes. `test/core-explain.test.js` compares both on the VMs of random
+instructions and on lifts that `test/lift-changes.js` changed at random. C1 does not use it yet.
+
 ## Not taken yet
 
 - What only the formulas of a program need, all that hangs on `isNew` of the eyes: spreads, `for in`, accessors,

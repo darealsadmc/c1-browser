@@ -7,9 +7,12 @@
 //!
 //! c1-compare loops FILE: the same for the loops inside of an instruction, see loops.rs.
 //!
+//! c1-compare explain FILE: the same for the meaning of the opcodes of a lifted VM, see lifts.rs.
+//!
 //! What JSON cannot hold is an object with one name: `{"u": 0}` is undefined, `{"n": "-0"}` a number, `{"b": "5"}` a
 //! BigInt, `{"o": 3}` an object, `{"x": 0}` a value that the recording did not keep.
 
+mod lifts;
 mod loops;
 
 use c1_core::flow::carried::{reached, Says};
@@ -630,8 +633,9 @@ fn main() -> ExitCode {
         "flow" => shortened,
         "frames" => opened,
         "loops" => loops::unrolled,
+        "explain" => lifts::explained,
         _ => {
-            eprintln!("c1-compare formulas|flow|frames|loops FILE");
+            eprintln!("c1-compare formulas|flow|frames|loops|explain FILE");
             return ExitCode::FAILURE;
         }
     };
