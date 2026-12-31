@@ -12,6 +12,7 @@ import { withHeld } from '../src/held-values.js';
 import { structure } from '../src/structure.js';
 import { programOf as built, skip } from './core.js';
 import { OWN, SHARED } from './flow-programs.js';
+import { told, toldBlocks, toldEnd, toldStatement } from './told-programs.js';
 import {
   carried,
   cases,
@@ -33,30 +34,6 @@ const GIVEN = [
 const COUNT = Number(process.env.C1_COUNT ?? 2500);
 const SEED = Number(process.env.C1_SEED ?? 1);
 
-/** Formulas as src/bin/c1-compare.rs reads them */
-function told(v) {
-  if (Array.isArray(v)) return v[0] === 'num' && v.length > 3 ? ['num', told(v[1])] : v.map(told);
-  if (v === undefined) return { u: 0 };
-  if (typeof v === 'number' && (!Number.isFinite(v) || Object.is(v, -0)))
-    return { n: Object.is(v, -0) ? '-0' : `${v}` };
-  return v;
-}
-function toldEnd(end) {
-  const pcs = end.pcs?.length ? { pcs: end.pcs } : {};
-  if (end.test) return { test: told(end.test), yes: toldEnd(end.yes), no: toldEnd(end.no), ...pcs };
-  const { go, back, returns } = end;
-  return { ...(go !== undefined && { go }), ...(back && { back }), ...(returns && { returns: told(returns) }), ...pcs };
-}
-const toldStatement = ({ to, f, kept, wild, fn, flag, push, pcs }) => ({
-  to: told(to),
-  f: told(f),
-  ...(kept && { kept }),
-  ...(wild && { wild }),
-  ...(fn !== undefined && { fn }),
-  ...(flag && { flag: told(flag) }),
-  ...(push && { push: told(push) }),
-  pcs,
-});
 /** Nested code of src/structure.js */
 const toldCode = (list) =>
   list.map(({ plain, test, yes, no, loop, block, cases, pcs, ...one }) => {
@@ -70,8 +47,6 @@ const toldCode = (list) =>
     const until = one.until ? { until: told(one.until) } : {};
     return { loop: toldCode(loop), label: one.label, ...(one.while && { while: told(one.while) }), ...until, ...from };
   });
-const toldBlocks = (blocks) =>
-  blocks.map(({ id, body, end }) => ({ id, body: body.map(toldStatement), end: toldEnd(end) }));
 const toldAll = ({ functions }) => [...functions.values()].map(toldBlocks);
 const inPushes = (blocks) => blocks.map((b) => ({ ...b, body: pushes(b.body) }));
 const places = (all) => all.map((f) => JSON.stringify(told(f)));

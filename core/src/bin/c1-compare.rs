@@ -3,10 +3,13 @@
 //!
 //! c1-compare flow FILE: shortens the programs of a file, one in each line, for test/core-flow.test.js.
 //!
+//! c1-compare frames FILE: the same for the frames of calls, for test/core-frames.test.js.
+//!
 //! What JSON cannot hold is an object with one name: `{"u": 0}` is undefined, `{"n": "-0"}` a number, `{"b": "5"}` a
 //! BigInt, `{"o": 3}` an object, `{"x": 0}` a value that the recording did not keep.
 
 use c1_core::flow::carried::{reached, Says};
+use c1_core::flow::frames::{open_frames, Address, Found, Makes, Opened, Start};
 use c1_core::flow::live::interfaces;
 use c1_core::flow::held::with_held;
 use c1_core::flow::letters::pushes;
@@ -17,7 +20,7 @@ use c1_core::flow::{Block, End, Function, Id, Last, Statement};
 use c1_core::formula::evaluate::Moment;
 use c1_core::formula::text::{quoted, NoNames};
 use c1_core::formula::{Formulas, Item, F};
-use c1_core::ir::json::{read, Json};
+use c1_core::ir::json::{read_to, Json};
 use c1_core::value::{number_of_text, text_of_number, CutText, Val};
 use std::collections::{HashMap, HashSet};
 use std::process::ExitCode;
@@ -45,6 +48,9 @@ fn item(all: &mut Formulas, json: &Json) -> Told<Item> {
         },
     }))
 }
+/// Formulas of real programs lie deeper than an IR may.
+const DEEPEST: usize = 100_000;
+
 fn formula(all: &mut Formulas, json: &Json) -> Told<F> {
     let Some([Json::Text(kind), items @ ..]) = json.list() else { return Err("a formula has no name".into()) };
     let items: Vec<Item> = items.iter().map(|one| item(all, one)).collect::<Told<_>>()?;
@@ -130,7 +136,7 @@ impl Moment for At {
 }
 
 fn answer(all: &mut Formulas, line: &str) -> Told<()> {
-    let line = read(line)?;
+    let line = read_to(line, DEEPEST)?;
     let f = formula(all, line.get("f").ok_or("no formula")?)?;
     let list = |name: &str| line.get(name).and_then(Json::list).unwrap_or(&[]);
     let beginning = all.word("abc");
@@ -364,7 +370,7 @@ impl Says for Reads {
 }
 
 fn shortened(all: &mut Formulas, line: &str) -> Told<()> {
-    let line = read(line)?;
+    let line = read_to(line, DEEPEST)?;
     let of = |name: &str| line.get(name).and_then(Json::list).unwrap_or(&[]);
     let Program { mut functions, mut statements } = Program::read(all, &line)?;
     let own = of("own").iter().map(|f| formula(all, f)).collect::<Told<HashSet<F>>>()?;
@@ -463,14 +469,156 @@ fn shortened(all: &mut Formulas, line: &str) -> Told<()> {
     Ok(())
 }
 
+/// What the interpreter of test/frame-programs.js began with: `variables`, `entries` of its objects, `objects` by their
+/// name, `maps`, `inside` with what can be found from an object, and `shared` variables
+struct Began {
+    variables: HashMap<u32, Found>,
+    entries: HashMap<(u32, u32), Found>,
+    objects: HashMap<u32, u32>,
+    maps: HashSet<u32>,
+    inside: HashMap<u32, Vec<u32>>,
+    shared: HashSet<u32>,
+    /// The text of a number
+    texts: HashMap<u64, u32>,
+}
+impl Began {
+    fn found(all: &mut Formulas, json: &Json) -> Told<Found> {
+        let is = |name: &str| json.get(name).is_some();
+        Ok(Found {
+            object: json.get("list").and_then(Json::count).map(|n| n as u32),
+            is_taken: is("isTaken"),
+            value: json.get("value").map(|v| value(all, v)).transpose()?,
+            is_said: is("isSaid"),
+            is_sure: is("isSure"),
+            is_given: is("isGiven"),
+        })
+    }
+    fn read(all: &mut Formulas, json: &Json) -> Told<Self> {
+        let of = |name: &str| json.get(name).and_then(Json::list).unwrap_or(&[]);
+        let number = |json: Option<&Json>| json.and_then(Json::count).map(|n| n as u32).ok_or("no number".to_owned());
+        let mut began = Began {
+            variables: HashMap::new(),
+            entries: HashMap::new(),
+            objects: HashMap::new(),
+            maps: of("maps").iter().map(|n| number(Some(n))).collect::<Told<_>>()?,
+            inside: HashMap::new(),
+            shared: of("shared").iter().filter_map(Json::text).map(|name| all.word(name)).collect(),
+            texts: HashMap::new(),
+        };
+        for one in of("variables") {
+            let name = one.get("name").and_then(Json::text).ok_or("a variable has no name")?;
+            let (name, found) = (all.word(name), Self::found(all, one)?);
+            began.variables.insert(name, found);
+        }
+        for one in of("entries") {
+            let key = one.get("key").and_then(Json::text).ok_or("an entry has no key")?;
+            let (key, found) = (all.word(key), Self::found(all, one)?);
+            began.entries.insert((number(one.get("object"))?, key), found);
+        }
+        for one in of("objects") {
+            let name = one.get("name").and_then(Json::text).ok_or("an object has no name")?;
+            began.objects.insert(all.word(name), number(one.get("object"))?);
+        }
+        for one in of("inside") {
+            let those = one.get("objects").and_then(Json::list).unwrap_or(&[]);
+            let those = those.iter().map(|n| number(Some(n))).collect::<Told<_>>()?;
+            began.inside.insert(number(one.get("object"))?, those);
+        }
+        let keys: Vec<u32> = began.entries.keys().map(|(_, key)| *key).collect();
+        for key in keys {
+            let text = String::from_utf16_lossy(all.texts.units(key));
+            if let Some(n) = text.parse::<f64>().ok().filter(|n| text_of_number(*n) == text) {
+                began.texts.insert(n.to_bits(), key);
+            }
+        }
+        Ok(began)
+    }
+}
+impl Start for Began {
+    fn variable(&mut self, name: u32) -> Option<Found> {
+        self.variables.get(&name).copied()
+    }
+    fn entry(&mut self, object: u32, key: Val) -> Option<Found> {
+        let key = match key {
+            Val::Text(text) => text,
+            Val::Number(n) => *self.texts.get(&n.to_bits())?,
+            _ => return None,
+        };
+        self.entries.get(&(object, key)).copied()
+    }
+    fn object(&mut self, name: u32) -> Option<u32> {
+        self.objects.get(&name).copied()
+    }
+    fn reached_from(&mut self, object: u32) -> Vec<u32> {
+        let inside = self.inside.get(&object).into_iter().flatten().copied();
+        [object].into_iter().chain(inside).collect()
+    }
+    fn is_map(&mut self, object: u32) -> bool {
+        self.maps.contains(&object)
+    }
+    fn is_shared(&self, name: u32) -> bool {
+        self.shared.contains(&name)
+    }
+}
+
+fn opened(all: &mut Formulas, line: &str) -> Told<()> {
+    let line = read_to(line, DEEPEST)?;
+    let Program { functions, mut statements } = Program::read(all, &line)?;
+    let mut start = Began::read(all, line.get("start").ok_or("no beginning")?)?;
+    let mut helpers = 99;
+    let mut helper = |all: &mut Formulas| {
+        helpers += 1;
+        let name = all.word(&format!("t{helpers}"));
+        all.make("var", &[Item::Value(Val::Text(name))])
+    };
+    let mut id = || {
+        statements += 1;
+        statements
+    };
+    let (main, mut work) = (all.word("main"), 0);
+    let name = |all: &mut Formulas, id: u32| {
+        let text = String::from_utf16_lossy(all.texts.units(id));
+        let plain: String = text.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
+        all.word(&format!("f{plain}"))
+    };
+    let mut makes = Makes { helper: &mut helper, id: &mut id, name: &name };
+    let found = open_frames(all, &functions, main, &mut start, &mut makes, &mut work);
+    let Some(Opened { functions, takes, own, begins, taken, addresses }) = found else {
+        println!("null");
+        return Ok(());
+    };
+    let mut names = Vec::new();
+    for one in &functions {
+        let takes = takes.get(&one.id).cloned().unwrap_or_default();
+        names.push(format!("[{},{}]", quoted(&name_of(all, one.id)), list(all, &takes)));
+    }
+    let begins: Vec<String> =
+        begins.into_iter().map(|(name, f)| format!("[{},{}]", quoted(&name_of(all, name)), told(all, f))).collect();
+    let taken: Vec<String> = taken.iter().map(|text| quoted(&text.encode_utf16().collect::<Vec<u16>>())).collect();
+    let mut places = Vec::new();
+    for one in addresses {
+        places.push(match one {
+            Address::Variable(name) => quoted(&name_of(all, name)),
+            Address::Entry(object, key) => format!("[{object},{}]", told(all, key)),
+        });
+    }
+    let (bodies, own) = (Program::told(all, &functions), list(all, &own));
+    let (names, begins) = (names.join(","), begins.join(","));
+    let (taken, places) = (taken.join(","), places.join(","));
+    print!("{{\"bodies\":{bodies},\"takes\":[{names}],\"own\":{own},\"begins\":[{begins}],");
+    println!("\"taken\":[{taken}],\"addresses\":[{places}]}}");
+    Ok(())
+}
+
 fn main() -> ExitCode {
     let mut given = env::args().skip(1);
     let (what, path) = (given.next().unwrap_or_default(), given.next().unwrap_or_default());
     let one = match what.as_str() {
         "formulas" => answer,
         "flow" => shortened,
+        "frames" => opened,
         _ => {
-            eprintln!("c1-compare formulas|flow FILE");
+            eprintln!("c1-compare formulas|flow|frames FILE");
             return ExitCode::FAILURE;
         }
     };
