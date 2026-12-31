@@ -5,7 +5,7 @@ use super::code::{Does, Instruction, Literal, Question, Rule, Scope, Slot, CLOSU
 use super::eyes::Eyes;
 use super::formula::number;
 use super::node::{Call, Kind, Node, Op, N, NONE};
-use super::place::{Holder, SCOPE};
+use super::place::{Holder, Place, SCOPE};
 use super::state::{Caught, Frame, Pending, Register, State, Suspended, Thrown, CALL};
 use super::words::{What, Word};
 use super::Walk;
@@ -60,9 +60,10 @@ impl<E: Eyes> Walk<'_, E> {
         let Some(held) = gone.or(s.top()).and_then(|f| f.register(slot)).copied() else {
             return s.constant(Val::Other);
         };
-        if !s.is_old(held.epoch) {
+        if !s.is_old(held.epoch) || self.is_kept(held.node, Place::NONE) {
             return held.node;
         }
+        let s = &mut self.state;
         let was = held.node;
         let (code, frame) = gone.or(s.top()).map_or((NONE, 0), |f| (f.code, f.id));
         let node = s.add(Node { p: code, q: slot, ..Node::new(Op::Reg, s.v(was)).in_frame(frame) });

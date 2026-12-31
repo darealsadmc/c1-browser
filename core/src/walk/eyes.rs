@@ -26,6 +26,11 @@ pub trait Eyes {
     fn is_memory(&self, id: Holder) -> bool {
         false
     }
+    /// Whether a node of an earlier stretch stays known, by the rule that `cut_keeping` got. `cell`: the place that is read
+    /// now, or none.
+    fn keeps(&mut self, s: &mut State, rule: u32, node: N, cell: Place) -> bool {
+        false
+    }
     /// Whether the formulas become code, and not a picture of where values come from. Then each new object has to be
     /// told from those that were there before, and all that is asked from here to `numbered` counts.
     fn is_for_code(&self) -> bool {

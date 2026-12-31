@@ -476,6 +476,10 @@ impl Nodes {
                 let size = self.size(n);
                 self.left.extend([size.exact, size.of]);
             }
+            if node.is(SIZED) {
+                let size = self.size(n);
+                self.left.extend([size.exact, size.of].iter().filter(|n| **n != NONE));
+            }
             if node.count == MANY {
                 if let Some(call) = &self.calls[node.args[0] as usize] {
                     self.left.extend(&call.args);

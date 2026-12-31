@@ -12,7 +12,7 @@ const SPECIAL = ['<this>', '<context>', '<closure>'];
 const SOME = 24; // Letters of each end of a text that are looked at
 const MOST_ANSWER = 1 << 28;
 export const [PROGRAM, PRECISE, MEMORY, CUT, CUT_ROUND, CUT_INSIDE, GLANCE, QUIET] = [1, 2, 4, 8, 16, 32, 64, 128];
-const [SOURCES, FOR_CODE, FOR_SOME, HELPED] = [256, 512, 1024, 2048];
+const [SOURCES, FOR_CODE, FOR_SOME, HELPED, KEEPS] = [256, 512, 1024, 2048, 4096];
 const BOXES = 3e9; // Numbers of the objects that only the formulas have, as in src/shadow.js
 /** The ways to walk that are compared. `isSecond`: with what the search for decoders found, as those behind it do. */
 export const WAYS = {
@@ -29,6 +29,7 @@ export const FOR_PROGRAMS = {
   'as for a program': { how: FOR_CODE | PROGRAM | PRECISE | CUT_ROUND, isSecond: true },
   'as for a program, with the helpers of the lift': { how: HELPED | FOR_CODE | PROGRAM | PRECISE | CUT_ROUND },
   'as for parts of a program': { how: FOR_CODE | FOR_SOME | PROGRAM | PRECISE | CUT },
+  'with some formulas kept': { how: FOR_CODE | PROGRAM | PRECISE | KEEPS, isSecond: true },
 };
 
 // ---- What the core is asked
@@ -233,6 +234,34 @@ class Listener {
       isAsked: (v) => isChosen(v, 5),
     };
   }
+  // By a rule some nodes stay known, some functions are cut on their own, and lists are told whole.
+  rules = 0;
+  asides = []; // { id, goOn }
+  cutKeeping() {
+    const rule = ++this.rules;
+    const isKept = (node) => ((ofNode(node) >>> 4) + rule) % 3 === 0;
+    this.shadow.cut({ keeps: (node, cell) => isKept(node) && !(cell && node.cell === cell) });
+  }
+  tellsContents({ args: [whole] }) {
+    if (!whole || !(this.how & KEEPS)) return;
+    const contents = this.shadow.contentsOf(whole.v, this.shadow.steps % 2 === 0);
+    this.hear(
+      'contents',
+      [],
+      contents.flatMap(([cell, v]) => [ofPlace(cell), ofValue(v)]),
+    );
+  }
+  setsAside({ id }) {
+    if (!(this.how & KEEPS) || id % 4 !== 1) return;
+    this.asides.push({ id, goOn: this.shadow.setAside() });
+    this.cutKeeping();
+  }
+  goesOn({ id }) {
+    if (!(this.how & KEEPS)) return;
+    const { unseen } = this.shadow;
+    this.hear('unseen', [], [unseen.size, ofValue([...unseen].at(-1))]);
+    if (this.asides.at(-1)?.id === id) this.asides.pop().goOn();
+  }
   // What only src/lift.js asks for. The numbers say again which objects are new, and which functions are outside.
   eyesForCode() {
     const isOfSome = (n, part) => this.how & FOR_SOME && n % part === Math.floor(part / 2);
@@ -306,7 +335,8 @@ class Listener {
       head: (_, offset) => {
         hear('head', [], [offset]);
         this.helpQuietly((helped) => helped.head());
-        if (this.how & CUT) this.shadow.cut();
+        if (this.how & KEEPS) this.cutKeeping();
+        else if (this.how & CUT) this.shadow.cut();
         if (this.how & CUT_ROUND) this.shadow.cutRound();
       },
       put: (f, name, node) => {
@@ -341,6 +371,7 @@ class Listener {
       write: (cell, node, object, key, was) => {
         const more = [ofPlace(cell), was === undefined ? 0 : ofNumber(was), yes(this.shadow.isInLiteral), ...aside()];
         hear('write', [node, object, key], more);
+        if (this.how & KEEPS && this.shadow.steps % 3 === 0) this.shadow.results.add(cell);
         this.help((helped) => helped.write(cell, node, object, key));
       },
       surprise: (object, key, v, isNew) => {
@@ -354,6 +385,7 @@ class Listener {
       call: (node) => {
         hear('call', [node], aside());
         this.help((helped) => helped.call(node, this.shadow.frames.at(-1)));
+        this.tellsContents(node);
       },
       makesCode: (nodes) => hear('makesCode', nodes),
       enter: (f, caller, passed) => {
@@ -361,9 +393,13 @@ class Listener {
         if (this.how & SOURCES) more.push((passed.at ?? -1) + 1);
         hear('enter', Array.from(passed), more);
         this.helpQuietly((helped) => helped.enter(f, caller, passed));
+        this.setsAside(f);
         if (this.how & GLANCE && this.shadow.frames.length > 1 && f.id % 5 === 2) f.text = 'glance';
       },
-      leave: (f) => hear('leave', [f.acc], [f.id, yes(f.isGhost), lastOf(f)]),
+      leave: (f) => {
+        hear('leave', [f.acc], [f.id, yes(f.isGhost), lastOf(f)]);
+        this.goesOn(f);
+      },
       glanced: (f, { from, to, gone, isGhost, steps }) =>
         hear('glanced', [], [f.id, from, to, gone, yes(isGhost), steps]),
       empty: (length) => hear('empty', [length]),
