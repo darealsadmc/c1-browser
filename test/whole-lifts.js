@@ -8,11 +8,11 @@ import { decodersOf } from '../src/decoders.js';
 import { findDispatch, lift } from '../src/lift.js';
 import { stepsOf } from '../src/shadow.js';
 import { programOf } from './core.js';
-import { liftOf } from './told-lifts.js';
+import { liftOf, valueOf } from './told-lifts.js';
 
 // What has no order
 const SETS =
-  'code arrays plain copied handlers listed sites names spoken globals originals own workedOut constants unsaid said named ahead known reads began aside'.split(
+  'code arrays plain copied handlers listed sites names spoken globals originals own workedOut constants unsaid said named ahead known reads began aside evaluated lacks'.split(
     ' ',
   );
 /** With everything in an order that does not depend on who found it first */
@@ -23,7 +23,7 @@ export function inOrder(v) {
   const all = Object.keys(v).sort((a, b) => (b === 'steps') - (a === 'steps') || (a < b ? -1 : 1));
   const sorted = (name) => {
     const one = inOrder(v[name]);
-    return SETS.includes(name) ? one.map((entry) => JSON.stringify(entry)).sort() : one;
+    return one && SETS.includes(name) ? one.map((entry) => JSON.stringify(entry)).sort() : one;
   };
   return Object.fromEntries(all.map((name) => [name, sorted(name)]));
 }
@@ -42,27 +42,42 @@ export function differences(a, b, most = 5, at = '') {
   return found;
 }
 const LONG = 20_000_000; // Bytes of steps from which on a sum stands for each formula
-/** { mine, other }: the lift of the JavaScript and the one of the core. `other.fault`: why there is none */
-export function both(records) {
+// What else was seen while the VM ran, as core/src/bin/c1-compare/whole.rs writes it
+const besideOf = (lifted) => ({
+  onlyAdded: lifted.onlyAdded.map(String),
+  ...{ unfollowed: lifted.unfollowed, rewrittenBy: lifted.rewrittenBy, strangers: [...lifted.strangers] },
+  ...{ evaluated: [...lifted.evaluated], isOwnPicked: lifted.isOwnPicked, lacks: lifted.lacks && [...lifted.lacks] },
+  counts: [lifted.cut, lifted.total, lifted.read],
+  made: lifted.made.map(({ opcode, code, text = null, at, by, during }) => [
+    ...[valueOf(opcode), code, text, at, by.code, by.script, by.offset],
+    ...[during.step, `${during.opcode}`, during.pc],
+  ]),
+  ends: lifted.runs.map((run) => [valueOf(run.gave), valueOf(run.got), 'end' in run ? [valueOf(run.end)] : null]),
+});
+const hasSumsIn = (records) => stepsOf(records).length > LONG;
+/** The lift of the JavaScript, or null */
+export function mineOf(records) {
   const dispatch = findDispatch(records);
   const lifted = dispatch && lift(records, { dispatch });
-  const hasSums = stepsOf(records).length > LONG;
+  const hasSums = hasSumsIn(records);
+  return lifted && inOrder(JSON.parse(liftOf(lifted, { beside: besideOf(lifted) }, { hasSums, hasBig: true })));
+}
+/** { mine, other }: the lift of the JavaScript and the one of the core. `other.fault`: why there is none */
+export function both(records) {
+  const mine = mineOf(records);
   const folder = mkdtempSync(path.join(tmpdir(), 'c1-whole-'));
   try {
     const [question, steps, lines] = ['question', 'steps', 'lines'].map((name) => path.join(folder, name));
     writeFileSync(question, liftQuestion(records, decodersOf(records)));
     writeFileSync(steps, stepsOf(records));
-    writeFileSync(lines, JSON.stringify({ question, steps, ...(hasSums && { sums: 1 }) }));
+    writeFileSync(lines, JSON.stringify({ question, steps, ...(hasSumsIn(records) && { sums: 1 }) }));
     const out = execFileSync(programOf('c1-compare'), ['lift', lines], {
       encoding: 'utf8',
       maxBuffer: 1 << 29,
       env: { ...process.env, RUST_BACKTRACE: '1' },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
-    return {
-      mine: lifted && inOrder(JSON.parse(liftOf(lifted, {}, { hasSums, hasBig: true }))),
-      other: inOrder(JSON.parse(out)),
-    };
+    return { mine, other: inOrder(JSON.parse(out)) };
   } finally {
     if (!process.env.C1_KEEP) rmSync(folder, { recursive: true });
   }

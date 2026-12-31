@@ -203,6 +203,7 @@ pub fn lifted(all: &mut Formulas, json: &Json) -> Told<Lifted> {
         origins: HashMap::new(),
         start: all.word("start"),
         is_pausing: matches!(json.get("pausing"), Some(Json::Bool(true))),
+        beside: Default::default(),
     };
     for cut in of(json, "cuts") {
         let count = |name| need(cut, name)?.count().ok_or_else(|| format!("{name} is no number"));
@@ -243,6 +244,9 @@ pub fn lifted(all: &mut Formulas, json: &Json) -> Told<Lifted> {
             named: of(run, "named").iter().map(|at| place(all, at, is_global(at))).collect::<Told<_>>()?,
             ahead: of(run, "ahead").iter().map(|name| word(all, name)).collect::<Told<_>>()?,
             entry: number(need(run, "entry")?).ok_or("a run begins nowhere")?,
+            gave: Val::Undefined,
+            got: Val::Undefined,
+            end: None,
             caller: run.get("caller").map(|json| caller(all, json)).transpose()?,
             values: run
                 .get("values")

@@ -275,7 +275,10 @@ impl Lift<'_> {
         // The bytes of a program can be written through another view of them. Which of them that are is not worked out.
         if self.step.is_some() && !is_own && !is_away && holder.is_some() {
             if self.views.others(s, of).into_iter().any(|v| self.is_program(s, v)) {
-                self.asks_if_given(s, &[key, node]);
+                if self.asks_if_given(s, &[key, node]) && !self.is_first {
+                    let what = format!("a write to its {}", s.about(of));
+                    self.is_rewritten_by(&what);
+                }
             }
         }
         if let (true, true, Some(id), Val::Number(at)) = (self.is_first, is_own, holder, at) {
@@ -384,6 +387,7 @@ impl Lift<'_> {
             } else {
                 stretch.makes.push(node);
             }
+            self.makes_handler(s, key, node);
             return;
         }
         if is_scope {

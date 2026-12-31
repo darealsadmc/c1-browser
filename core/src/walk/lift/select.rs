@@ -209,6 +209,9 @@ impl Lift<'_> {
         let index = self.runs.len();
         let (values, newest) = entered.map(|n| (s.frames[n].given.clone(), s.frames[n].newest)).unzip();
         let first = entered.unwrap_or(s.frames.len());
+        if let Some(f) = s.frames.get(first) {
+            self.started.insert(f.id, index);
+        }
         s.frames[first..].iter_mut().for_each(|f| f.forms.outside = false);
         let names = &self.about.names;
         self.outside.begin(|cell| names.runs_of(cell.holder()).contains(&(index as i64)));
@@ -232,6 +235,9 @@ impl Lift<'_> {
             values,
             newest,
             before: s.newest,
+            gave: Val::Undefined,
+            got: Val::Undefined,
+            end: None,
             scopes: InOrder::default(),
             things: Things::default(),
             written: HashSet::new(),

@@ -338,7 +338,11 @@ impl Lift<'_> {
                 if self.may_be_text(s, n) {
                     let opcode = self.step().opcode;
                     let is_text = matches!(v, Val::Text(_));
-                    if is_text { &mut self.joined } else { &mut self.added }.insert(opcode);
+                    if is_text {
+                        self.joined.insert(opcode);
+                    } else if !self.added.contains(&opcode) {
+                        self.added.push(opcode);
+                    }
                 }
                 let [a, b] = node.args.map(|a| self.formula(s, a, next, depth + 1));
                 let f = self.all.sum(a, b);

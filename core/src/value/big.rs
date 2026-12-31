@@ -416,7 +416,7 @@ mod tests {
         let big = |x: i128| Big::new(x < 0, [0, 32, 64, 96].map(|by| (x.unsigned_abs() >> by) as u32).to_vec());
         for _ in 0..20_000 {
             state = state.wrapping_mul(6364136223846793005u64).wrapping_add(1442695040888963407);
-            let (x, y) = ((state as i32 >> (state >> 58)) as i128, (state as i64 >> 33) as i128);
+            let (x, y) = ((state as i32 >> (state >> 59)) as i128, (state as i64 >> 33) as i128);
             let (a, b) = (big(x), big(y));
             assert_eq!(a.plus(&b), big(x + y));
             assert_eq!(a.minus(&b), big(x - y));

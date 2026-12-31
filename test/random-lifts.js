@@ -104,6 +104,16 @@ const VMS = {
   'two results in the memory': stackVm([2, 0, 1, 4, 3, 1, 0, 3, 8, 1, 2, 1, 8, 0, 10], {
     calls: '(run(0, [6, 11]), M[0] + "|" + M[1])',
   }),
+  // Its program gives the instructions 7 and 8 their handlers, one as a function and one as a text.
+  'handlers that are made on the way': `(() => {
+    const H = [], C = [1, 0, 5, 7, 7, 6, 8, 8, 1, 7, 8, 7], S = [];
+    H[1] = () => S.push(6 + C[p++]);
+    H[5] = () => { H[C[p++]] = (n) => S.push(S.pop() * 2 + n); };
+    H[6] = () => { H[C[p++]] = new Function('n', 'this.push(this.pop() - n)').bind(S); };
+    let p = 0;
+    while (p < C.length) H[C[p++]](2);
+    return S.pop();
+  })()`,
   'a function that nobody uses': stackVm([2, 0, 2, 1, 3, 1, 0, 3, 1, 0, 3, 9], {
     keeps: 'const o = { a }, g = () => o; M[1] = p;',
   }),
