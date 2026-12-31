@@ -399,8 +399,8 @@ export function after(lifted, step, s, memory, state) {
   if (pc) memory.variables.delete(pc);
 }
 
-// What it was before: push and pop in one handler leave the length alone.
-const leaves = (e) => text(e.f) === text(e.target ? ['cell', ...e.target] : ['var', e.place]);
+// What it was before: push and pop in one handler leave the length alone, unless the list was too short for that.
+const leaves = (e) => !e.low && text(e.f) === text(e.target ? ['cell', ...e.target] : ['var', e.place]);
 
 // true, false, or null when something in it cannot be worked out.
 export function predicts(shape, { at: before, real }, s, step) {

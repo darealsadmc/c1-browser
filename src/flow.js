@@ -3,6 +3,7 @@
 // A statement is { to: place, f: formula }. `kept` ones do something besides, such as calling into the browser; `fn`
 // runs a function of the VM; `flag` is a variable that says whether the statement threw; `wild` ones are not explained
 // and may read and change everything. Blocks are those of src/structure.js.
+import { propertyOf } from './accessors.js';
 import { change, evaluate, isOfMath, num, parts, pure, same, sum, UNKNOWN, walk } from './formula.js';
 import { CALC, calculate, OTHER } from './shadow.js';
 
@@ -10,6 +11,8 @@ const str = JSON.stringify;
 export { num };
 export const isNum = (f) => f[0] === 'num' && typeof f[1] === 'number';
 const isWord = (f) => f[0] === 'num' && typeof f[1] === 'string';
+// A name that is no index: `l['5']` is `l[5]`.
+const isName = (f) => isWord(f) && !/^(0|[1-9]\d*)$/.test(f[1]);
 
 // Calculates what is known. Unrolled loops put formulas into formulas, so each part is done once and then known.
 const folded = new WeakMap();
@@ -89,19 +92,20 @@ export class Places {
     if (a[0] === 'var') return a[1] === b[1];
     if (a[0] !== 'cell') return false;
     if (this.showsSame(a[1], b[1])) return true;
-    if (a[2][0] === 'num' && b[2][0] === 'num' && a[2][1] !== b[2][1]) return false;
+    const [one, other] = [propertyOf(a[2]), propertyOf(b[2])];
+    if (one[0] === 'num' && other[0] === 'num' && String(one[1]) !== String(other[1])) return false;
     if (!this.isOneList(a[1], b[1])) return false;
     // An index is not the word "length", and a calculated name can be anything.
     const index = (key) => key[0] === '+' || isNum(key) || (key[0] === 'cell' && same(key[2], num('length')));
-    return !(isWord(a[2]) && index(b[2])) && !(isWord(b[2]) && index(a[2]));
+    return !(isName(one) && index(other)) && !(isName(other) && index(one));
   }
   // Whether what is written to `to` can change what `g` holds. An entry behind the end makes its list longer, and a
   // shorter list has lost its last entries. `f`: what is written, if that is known.
   changes(to, g, f) {
     if (this.mayBe(to, g)) return true;
     if (g[0] !== 'cell' || to[0] !== 'cell' || !this.mayBe(['cell', to[1], g[2]], g)) return false;
-    if (same(g[2], num('length'))) return !isWord(to[2]);
-    return same(to[2], num('length')) && !isWord(g[2]) && !(f && isLonger({ to, f }));
+    if (same(g[2], num('length'))) return !isName(to[2]) && !isInFront(to);
+    return same(to[2], num('length')) && !isName(g[2]) && !(f && isLonger({ to, f }));
   }
   // Whether `g` is a call that looks into the list that is written to. next() looks into one that it does not name.
   isInside(to, g) {
@@ -126,12 +130,16 @@ export class Places {
   }
 }
 
+// `list[list.length - 2]`: a write there leaves the length as it is.
+const isInFront = ([, list, [op, from, by]]) =>
+  op === '+' && isNum(by) && by[1] < 0 && same(from, ['cell', list, num('length')]);
 // `list.length += 2`
 export const isLonger = ({ to, f }) =>
   to[0] === 'cell' &&
-  to[2][1] === 'length' &&
+  same(to[2], num('length')) &&
   f[0] === '+' &&
   same(f[1], to) &&
+  isNum(f[2]) &&
   Number.isInteger(f[2][1]) &&
   f[2][1] > 0;
 
@@ -303,9 +311,10 @@ export function interfaces(functions, entry) {
   for (const [id, blocks] of functions) {
     if (id === 'main') continue;
     const { live } = livenessOf(blocks, { needs, leaves, atEnd: new Map(), everything });
-    const gives = [...leaves.get(id)].filter(([k]) => about.get(id).writes.has(k));
+    // In the order in which the program names them
+    const gives = [...everything].filter(([k]) => leaves.get(id).has(k) && about.get(id).writes.has(k));
     // What only has to survive the call is no parameter.
-    const takes = [...live.get(id)].filter(([k]) => about.get(id).reads.has(k));
+    const takes = [...everything].filter(([k]) => live.get(id).has(k) && about.get(id).reads.has(k));
     out.set(id, { takes: takes.map(([, g]) => g), gives: gives.map(([, g]) => g) });
   }
   return out;
@@ -380,12 +389,12 @@ export function shorten(functions, places, entry, takes = new Map()) {
 // `[]`, `{}` or `new Array(4)`: making one does nothing else.
 const isNewObject = ([op, about, length, ...more]) =>
   op === 'fresh' || (op === 'new' && same(about, ['global', 'Array']) && !more.length && (!length || isNum(length)));
-// The variables that only ever hold objects which the program has just made itself.
-function holdersOfNew(statements, places) {
+// The variables that only ever hold objects which the program has just made itself, and nothing from before it began.
+function holdersOfNew(statements, places, live) {
   const holders = new Map(); // Text of a variable -> whether that holds for all that is put there
   for (const { to, f, fn, flag } of statements) {
     if (to[0] !== 'var') continue;
-    const isNew = fn === undefined && !flag && isNewObject(f) && places.isOwn(to);
+    const isNew = fn === undefined && !flag && isNewObject(f) && places.isOwn(to) && !live.has(str(to));
     holders.set(str(to), isNew && (holders.get(str(to)) ?? true));
   }
   return new Set([...holders].filter(([, isNew]) => isNew).map(([key]) => key));
@@ -396,14 +405,14 @@ function dropUseless(functions, places) {
 }
 /**
  * The same, and an object that nothing looks at goes with all that was put into it, such as the bytes that a number
- * was made of. `stays`: Set of statements that are not dropped, or null if all such objects stay. Gives whether
- * anything went.
+ * was made of. `stays`: Set of statements that are not dropped, or null if all such objects stay. `live`: the places
+ * that have to be right when the program begins, from shorten(). Gives whether anything went.
  */
-export function dropUnseen(functions, places, stays) {
+export function dropUnseen(functions, places, stays, live) {
   const blocks = [...functions.values()].flat();
   const statements = blocks.flatMap((b) => b.body);
   if (statements.some((s) => s.wild)) return false;
-  const holders = stays ? holdersOfNew(statements, places) : new Set();
+  const holders = stays ? holdersOfNew(statements, places, live) : new Set();
   const isInNew = ({ to, f }) =>
     to[0] === 'cell' && holders.has(str(to[1])) && to[2][0] === 'num' && (to[2][1] !== 'length' || isNum(f));
   const canGo = (s) => {
@@ -506,7 +515,8 @@ function shortenBlock(b, after, about, places) {
       changed = true;
       continue;
     }
-    if (seen.ended || !seen.clear || total || !inEnd || (s.kept && !canReturn(b, n, places))) continue;
+    const isElsewhere = seen.ended || seen.hidden || !seen.clear || total;
+    if (isElsewhere || !inEnd || (s.kept && !canReturn(b, n, places))) continue;
     if (b.end.test && inEnd === count(b.end.test, s.to) && (inEnd === 1 || isTiny(s.f))) {
       const still = [b.end.yes, b.end.no].some((e) => wanted(after(e), s.to));
       if (still && !isTiny(s.f)) continue;
@@ -514,7 +524,11 @@ function shortenBlock(b, after, about, places) {
       b.end.pcs = madeOf(s, b.end);
       if (!still) b.body.splice(n, 1);
       changed = true;
-    } else if (b.end.returns && (inEnd === 1 || s.f[0] === 'num')) {
+    } else if (
+      b.end.returns &&
+      (inEnd === 1 || s.f[0] === 'num') &&
+      !(seen.isShared && isBehindCall([b.end.returns], s.to))
+    ) {
       b.end.returns = fold(swap(b.end.returns, s.to, s.f));
       b.end.pcs = madeOf(s, b.end);
       b.body.splice(n, 1);
@@ -529,13 +543,40 @@ function canReturn({ body, end }, n, places) {
   const s = body[n];
   if (n < body.length - 1 || s.wild || s.fn !== undefined || !end.returns || !/^(call|invoke)$/.test(s.f[0]))
     return false;
-  return [...walk(end.returns)].every((g) => !/^(call|invoke)$/.test(g[0]) && (g[0] !== 'cell' || places.isOwn(g)));
+  return isInTurn([end.returns], s.to, places);
+}
+const FIRST_ONLY = new Set(['?', '&&', '||']); // The other sides are only worked out sometimes
+// What is worked out before a place when these formulas are, one after the other: null if the place is not always
+// reached, nothing if it is not in them.
+function workedOutBefore(formulas, place) {
+  const before = [];
+  for (const f of formulas) {
+    if (same(f, place)) return before;
+    const inside = parts(f);
+    const isSure = !FIRST_ONLY.has(f[0]);
+    const found = workedOutBefore(isSure ? inside : inside.slice(0, 1), place);
+    if (found) return [...before, ...found];
+    if (found === null || (!isSure && inside.slice(1).some((g) => count(g, place)))) return null;
+    before.push(f);
+  }
+  return undefined;
+}
+// Whether a call can stand where its result is used: it is always made there, and nothing is looked up before it that
+// it could change.
+function isInTurn(formulas, place, places) {
+  const before = workedOutBefore(formulas, place);
+  if (!before) return false;
+  const isLeft = (g) => (isPlace(g) ? places.isOwn(g) || isStandard(g) : g[0] !== 'invoke' && !wholeOf(g).length);
+  return before.every((f) => [...walk(f)].every(isLeft));
 }
 // Whether a call can move into the next statement: nothing there may be done or looked up before it that it could
 // change.
 function canHold(o, place, places, isNew) {
   // `{}.x = 1` is no JavaScript, and the object would be lost.
   if (isNew && count(o.to, place)) return false;
+  // To make an object changes nothing, but where it is made only sometimes, or one for all, is not looked into.
+  const target = o.to[0] === 'cell' ? o.to.slice(1) : [];
+  if (!isNew && !isInTurn([...target, o.f], place, places)) return false;
   if (!o.kept) return true;
   if (o.fn !== undefined || o.flag || !/^(call|invoke)$/.test(o.f[0])) return false;
   const inner = parts(o.f).flatMap((f) => [...walk(f)]).filter((f) => !isStandard(f)); // prettier-ignore
@@ -544,6 +585,21 @@ function canHold(o, place, places, isNew) {
   );
 }
 const isStandard = (f) => f[0] === 'cell' && f[1][0] === 'global'; // Math.imul is always the same
+const READING = new Set(
+  'at charAt charCodeAt codePointAt concat fromCharCode fromCodePoint includes indexOf join lastIndexOf slice substr substring'.split(' '),
+); // prettier-ignore
+// Whether something that can change others runs before one of the places where `place` stands in these formulas.
+function isBehindCall(formulas, place) {
+  let isCalled = false;
+  const isIn = (f) => {
+    if (same(f, place)) return isCalled;
+    const found = parts(f).some(isIn);
+    if (f[0] === 'invoke' || f[0] === 'new' || (f[0] === 'call' && !READING.has(f[1]) && !isOfMath(f[1])))
+      isCalled = true;
+    return found;
+  };
+  return formulas.some(isIn);
+}
 // Where the value of statement n is used until its place gets another one. `clear`: nothing it was made of has
 // changed
 // up to there. `hidden`: it is used in a way that cannot be replaced.
@@ -552,14 +608,15 @@ function usesOf(b, n, about, places) {
   const isInput = (g) => (g[0] === 'cell' && !isStandard(g)) || g[0] === 'var' || wholeOf(g).length > 0;
   const inputs = [...walk(s.f)].filter(isInput);
   const shared = inputs.some((g) => (isPlace(g) ? !places.isOwn(g) : true));
-  const out = { uses: [], ended: false, clear: true, hidden: false };
+  const out = { uses: [], ended: false, clear: true, hidden: false, isShared: shared };
   for (let k = n + 1; k < b.body.length && !out.ended; k++) {
     const o = b.body[k];
     const times = count(o.f, s.to) + (o.to[0] === 'cell' ? count(o.to[1], s.to) + count(o.to[2], s.to) : 0);
     const run = o.fn !== undefined ? about.get(o.fn) : null;
     if (run && [...run.reads.values()].some((g) => places.mayBe(g, s.to))) out.hidden = true;
     if (o.wild || (!times && places.reads(o, s.to))) out.hidden = true;
-    if (times) out.uses.push({ k, times, clear: out.clear });
+    const isLate = () => shared && o.kept && isBehindCall([...(o.to[0] === 'cell' ? o.to.slice(1) : []), o.f], s.to);
+    if (times) out.uses.push({ k, times, clear: out.clear && !isLate() });
     const writes = [o.to, ...(o.flag ? [o.flag] : []), ...(run?.writes.values() ?? [])];
     const spoils = (w, g) => places.changes(w, g, w === o.to ? o.f : undefined) || places.isInside(w, g);
     if (writes.some((w) => inputs.some((g) => spoils(w, g)))) out.clear = false;

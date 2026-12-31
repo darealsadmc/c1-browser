@@ -6,26 +6,42 @@ one of these files changes, the Rust file beside it has to follow, and this tabl
 
 | Rust | JavaScript | Commit |
 |---|---|---|
-| `walk/run.rs`, `execute.rs`, `memory.rs`, `calls.rs`, `formula.rs`, `state.rs`, `eyes.rs`, `node.rs` | `src/shadow.js` | 7d781135 |
+| `walk/run.rs`, `execute.rs`, `memory.rs`, `calls.rs`, `formula.rs`, `state.rs`, `eyes.rs`, `node.rs` | `src/shadow.js` | 7d781135 and the repair of #505 |
 | `walk/by_name.rs` | `src/by-name.js` | 91432fbd |
-| `walk/code.rs` | what a name of a bytecode does: `doingOf` of `src/shadow.js` | 7d781135 |
+| `walk/code.rs` | what a name of a bytecode does: `doingOf` of `src/shadow.js` | 7d781135 and the repair of #505 |
 | `walk/state.rs`, `LongTexts` | `src/long-texts.js` | 5ce9543e |
 
 `src/bytecodes.js` and `src/literal-contents.js` are not written again: `test/core-walk.js` puts what they say into the
 tables that the core reads.
 
+`core/src/formula` takes `src/formula.js` (evaluate, text, sum, sizes) as of the commit that adds this line. Both are
+compared on random formulas by `test/core-formula.test.js`; `C1_SEED` and `C1_COUNT` choose others. It says "not known"
+where the JavaScript calculates:
+
+- the sine, the logarithm, `Math.pow` and their like: V8 has its own, whose last digit can differ, so they are to be
+  written after V8's and not taken from Rust;
+- BigInt, `parseInt` of a number above 2^53 in a base other than 10, and `Math.random`, which nobody can know.
+
+`core/src/formula/accessor.rs` takes the half of `src/accessors.js` that reads formulas.
+
+`core/src/flow` takes `src/flow.js`, `src/structure.js`, `src/carried-numbers.js` and `src/letters-together.js` whole, `callDirectly` of `src/known-methods.js`, and `reachable`, `pushes` and `shortest` of `src/decompile.js`, as of the commit that adds this line.
+Both are compared on random programs by `test/core-flow.test.js`, and `test/flow-runs.test.js` runs such programs before
+and after they are made shorter, so that a fault which both have is seen as well.
+
 ## Not taken yet
 
 - What only the formulas of a program need, all that hangs on `isNew` of the eyes: spreads, `for in`, accessors,
-  closures with variables, rest parameters, aliases, `keep`, `setAside`, `begin`, `unseen`, `results`.
+  closures with variables, rest parameters, aliases, `keep`, `setAside`, `begin`, `unseen`, `results`, classes with
+  `super`, and how long a list is in the middle of an instruction.
 - `#found`: `exec()` and `match()` with a regular expression that reads the program and remembers where it stopped. The
   core refuses such a trace there (`Fault::Refused`) and never answers differently.
 - `remembered` (`src/remembered.js`): lists that keep what was decoded from the program.
 
 ## Where the core refuses and JavaScript does not
 
-Only damaged traces have these. A number above 2^53 is rounded by JavaScript, which then takes another sign. The length
-of a list that is no number is kept by JavaScript, which goes on with it or breaks later with a `TypeError`.
+Only damaged traces have this: a number above 2^53, which JavaScript rounds, and an object or a text with a number above
+2^30. The core refuses them where they stand, JavaScript a few steps later or never. What V8 never writes otherwise is
+refused by both.
 
 ## How they are compared
 

@@ -37,3 +37,40 @@ test('a calculation that is wrong here does not go unnoticed', { skip }, async (
     CALC['+'] = right;
   }
 });
+
+// Each line has a value that src/shadow.js calculates with: the length of a list, a place in a text, a name.
+const LISTS = `class A { #next(n) { return n + 1; } step(n) { return this.#next(n); } }
+  const list = [3, 1, 2], a = new A(), text = 'some letters'; let out = 0;
+  for (let i = 0; i < 6; i++) {
+    list.push(i, i + 1); list.pop(); list.shift(); list.unshift(i); list.splice(1, 1); list[list.length] = i;
+    const seen = new Map(); seen.set(i, list); out += seen.get(i).length + a.step(i) + text.charCodeAt(i) + list.at(-1);
+    out += new DataView(new Uint8Array([i, 2, 3]).buffer).getUint16(0) + [i, 1].map((n) => n * 2).length;
+  }
+  out`;
+test('a damaged trace is refused with a reason, and never by an error of our own', { skip }, async () => {
+  const records = await steps(LISTS, '--steps');
+  const whole = Buffer.from(stepsOf(records));
+  const reason = /cannot be read$|^A step outside any function$/;
+  let refused = 0;
+  let seed = 505;
+  const die = (n) => {
+    seed = (Math.imul(seed, 1103515245) + 12345) >>> 0;
+    return Math.floor((seed / 2 ** 32) * n);
+  };
+  for (let round = 0; round < 3000; round++) {
+    const [at, from] = [1 + die(whole.length - 1), die(whole.length)];
+    const others = Buffer.from(whole);
+    for (let n = 0; n < 3; n++) others[die(whole.length)] = die(256);
+    const damaged = [others, Buffer.concat([whole.subarray(0, at), whole.subarray(from)])][round % 2];
+    // Every second pair passes over functions, whose steps are read by other code.
+    const passes = { enter: (f) => void (f.text = f.id % 5 === 2 ? 'known' : undefined), glanced() {} };
+    const shadow = new Shadow([...records], round % 4 < 2 ? passes : {});
+    try {
+      shadow.run(damaged);
+    } catch (error) {
+      assert.match(error.message, reason, `round ${round}: ${error.stack}`);
+      refused++;
+    }
+  }
+  assert.ok(refused > 1000, `${refused} were refused`);
+});

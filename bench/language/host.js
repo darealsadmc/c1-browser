@@ -3,7 +3,7 @@
 // and z, `inputs` are lists of what these are. The first is recorded, the second is the other recording, and the rest
 // is what the decompiled program has to answer by itself.
 import { Writable } from 'node:stream';
-import { isDeepStrictEqual } from 'node:util';
+import { isDeepStrictEqual, types } from 'node:util';
 import vm from 'node:vm';
 
 const [END, LOAD, OUT, FIRST] = [0, 1, 2, 3];
@@ -56,7 +56,7 @@ const LATE = Symbol('late');
 
 /** What a value is after all promise jobs: that of a promise, or { rejected }. Throws where a program had to stop. */
 export async function settled(value) {
-  if (!(value instanceof Promise)) return value;
+  if (!types.isPromise(value)) return value; // Also one of another realm
   let timer;
   const late = new Promise((ok) => (timer = setTimeout(ok, PATIENCE, LATE)));
   try {
@@ -82,10 +82,10 @@ export async function quietly(run) {
   }
 }
 
-/** What the operation gives for an input, without any VM. */
-export async function answerOf({ code }, input) {
+/** What the operation gives for an input, without any VM. `run`: runs a script, here or in another realm. */
+export async function answerOf({ code }, input, run = vm.runInThisContext) {
   const names = NAMES.map((_, k) => JSON.stringify(at(input, k))).join(', ');
-  return settled(vm.runInThisContext(`((x, y, z, ${EXPORTED}) => (${code}))(${names})`));
+  return settled(run(`((x, y, z, ${EXPORTED}) => (${code}))(${names})`));
 }
 
 /** Why an operation cannot show anything, or null. */

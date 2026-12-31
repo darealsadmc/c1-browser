@@ -12,17 +12,29 @@ impl Text {
     pub fn as_str(&self) -> Option<&str> {
         std::str::from_utf8(&self.0).ok()
     }
-    /// As a text of JavaScript, in letters that every file can hold
-    pub fn quoted(&self) -> String {
-        let mut out = String::from("\"");
+    /// Its letters as JavaScript counts them
+    pub fn units(&self) -> Vec<u16> {
+        self.letters().flat_map(|letter| match char::from_u32(letter) {
+            Some(c) => c.encode_utf16(&mut [0; 2]).to_vec(),
+            None => vec![letter as u16], // Half a pair
+        }).collect()
+    }
+    fn letters(&self) -> impl Iterator<Item = u32> + '_ {
         let mut at = 0;
-        while let Some(first) = self.0.get(at) {
+        std::iter::from_fn(move || {
+            let first = self.0.get(at)?;
             // UTF-8, and half a pair written as if it were a letter
             let length = [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 3, 4][usize::from(first >> 4)];
             let bits = u32::from(first & (0xff >> if length == 1 { 0 } else { length + 1 }));
             let more = self.0[at + 1..].iter().take(length - 1);
-            let letter = more.fold(bits, |all, byte| all << 6 | u32::from(byte & 63));
             at += length;
+            Some(more.fold(bits, |all, byte| all << 6 | u32::from(byte & 63)))
+        })
+    }
+    /// As a text of JavaScript, in letters that every file can hold
+    pub fn quoted(&self) -> String {
+        let mut out = String::from("\"");
+        for letter in self.letters() {
             match char::from_u32(letter) {
                 Some(c @ ('"' | '\\')) => out.extend(['\\', c]),
                 Some(c @ ' '..='~') => out.push(c),

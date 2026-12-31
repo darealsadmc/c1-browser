@@ -22,6 +22,7 @@ const TWO = {
   '>>>': (a, b) => a >>> b,
 };
 const WRITTEN = { isWritten: true }; // By a bytecode, each time
+const ACCESSOR = { isAccessor: true }; // Its functions come when all other fields are there, but it stands here
 const HELD = { isHeld: true }; // A constant that is no plain value and is not read here, such as 5n
 const UNSURE = {};
 const isNumber = (x) => typeof x.v === 'number';
@@ -58,7 +59,7 @@ function entryOf(node) {
     case 'ObjectExpression': {
       const entries = entriesOf(node);
       const all = [...(entries?.values() ?? [UNSURE])];
-      if (all.includes(WRITTEN)) return WRITTEN;
+      if (all.includes(WRITTEN) || all.includes(ACCESSOR)) return WRITTEN;
       if (all.includes(UNSURE)) return UNSURE;
       return all.includes(HELD)
         ? HELD
@@ -80,6 +81,7 @@ function entryOf(node) {
 const isIndex = (key) => /^(0|[1-9]\d{0,8})$/.test(key);
 const isSpread = ({ type }) => type === 'SpreadElement';
 const nameOf = ({ key }) => `${key.type === 'Identifier' ? key.name : key.value}`;
+const keyOf = (p) => (isIndex(nameOf(p)) ? Number(nameOf(p)) : nameOf(p));
 
 // Map key -> entry, or null for a literal with something in it that is not read here.
 function entriesOf(node) {
@@ -93,14 +95,19 @@ function entriesOf(node) {
   for (const p of node.properties) {
     isBehind ||= isSpread(p) || p.computed;
     if (isSpread(p)) continue;
-    if (p.kind !== 'init') return null;
+    if (p.kind !== 'init') {
+      if (isBehind) continue;
+      const key = keyOf(p);
+      if (entries.has(key) && entries.get(key) !== ACCESSOR) return null;
+      entries.set(key, ACCESSOR);
+      continue;
+    }
     if (p.computed || (isBehind && nameOf(p) !== '__proto__')) {
       entries.set(Symbol('by its number'), WRITTEN);
       continue;
     }
-    const name = nameOf(p);
-    const key = isIndex(name) ? Number(name) : name;
-    if (name === '__proto__' || entries.has(key)) return null;
+    const key = keyOf(p);
+    if (key === '__proto__' || entries.has(key)) return null;
     entries.set(key, entryOf(p.value));
   }
   return entries;
@@ -222,9 +229,13 @@ const spelling = ([key, v, after]) => {
 // shows, for example in JSON.stringify().
 function ownOf(entries) {
   let after;
-  return entries.flatMap(([key, e]) => {
-    if (e !== WRITTEN) return [after === undefined ? [key, e.v] : [key, e.v, after]];
-    if (typeof key === 'string') after = key;
+  const last = entries.findLastIndex(([, e]) => e === WRITTEN);
+  return entries.flatMap(([key, e], n) => {
+    // Something else holds its place until then, if fields behind it are written before.
+    if (e === ACCESSOR && n < last) return [[key, undefined, after]];
+    if (e === ACCESSOR) after = key;
+    else if (e !== WRITTEN) return [after === undefined ? [key, e.v] : [key, e.v, after]];
+    else if (typeof key === 'string') after = key;
     return [];
   });
 }

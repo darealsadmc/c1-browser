@@ -491,7 +491,7 @@ const rare = [
   ['Iterator.concat', '[...Iterator.concat(x, [1])]', ...RUN],
   ['get Iterator.prototype[Symbol.toStringTag]', 'Iterator.prototype[Symbol.toStringTag] + x', ...SMALL],
   ['set Iterator.prototype[Symbol.toStringTag]', stepped('const o = Object.create(Iterator.prototype); o[Symbol.toStringTag] = x; return String(o);'), ...TEXTS], // prettier-ignore
-  ['Iterator.prototype[Symbol.dispose]', stepped('const i = Iterator.from({ next: () => ({ value: x }), return: () => ({ value: y }) }); i[Symbol.dispose](); return i.next().value;'), [1, 5], [2, 6], [3, 7], [4, 8]], // prettier-ignore
+  ['Iterator.prototype[Symbol.dispose]', stepped('let n = x; const i = Iterator.from({ next: () => ({}), return: () => ((n = y * 2), {}) }); i[Symbol.dispose](); return [n, x];'), [1, 5], [2, 6], [3, 7], [4, 8]], // prettier-ignore
   ['WrapForValidIterator.prototype.next', 'Iterator.from({ next: () => ({ value: x }) }).next().value', ...SMALL],
   ['WrapForValidIterator.prototype.return', 'Iterator.from({ next() {}, return: () => ({ value: x }) }).return().value', ...SMALL], // prettier-ignore
   ['Map.prototype.getOrInsert', '[new Map([[1, y]]).getOrInsert(x, 3)]', [1, 5], [2, 6], [3, 7], [1, 8]],

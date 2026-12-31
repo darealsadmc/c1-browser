@@ -56,7 +56,7 @@ export class Unpacker {
     return this.#at >= this.#bytes.length;
   }
   take(n) {
-    if (n > this.#bytes.length - this.#at) throw new Error('packed answers end too early');
+    if (n > this.#bytes.length - this.#at) throw new Error('the packed numbers end too early and cannot be read');
     this.#at += n;
     return this.#bytes.subarray(this.#at - n, this.#at);
   }
@@ -73,11 +73,11 @@ export class Unpacker {
     let value = 0;
     for (let unit = 1; unit < 2 ** 63; unit *= 128) {
       const b = this.#bytes[this.#at++];
-      if (b === undefined) throw new Error('packed answers end too early');
+      if (b === undefined) throw new Error('the packed numbers end too early and cannot be read');
       value += (b & 127) * unit;
       if (b < 128) return value;
     }
-    throw new Error('a packed number is too long');
+    throw new Error('a packed number is too long and cannot be read');
   }
   text() {
     return this.take(this.varint());

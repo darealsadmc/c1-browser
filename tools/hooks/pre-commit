@@ -1,8 +1,19 @@
 #!/bin/sh
-# Refuses a commit that adds a link, or whose changed files have errors of the linter or another layout.
+# Refuses a commit that adds a link or new JavaScript to the analysis, or whose changed files have errors of the linter or another layout.
 # A link such as node_modules in a second worktree replaces the real folder of whoever checks it out.
 if git diff --cached --raw --diff-filter=ACMRT | grep -E '^:[0-9]+ (120000|160000) '; then
   echo 'Refused: a link must not be part of a commit.' >&2
+  exit 1
+fi
+# The analysis is written in Rust, in core/. What is in src/ is repaired until its other half there is done.
+added=$(git diff --cached --name-only --diff-filter=A -- 'src/*.js')
+# What a merge brings was asked about when it was made.
+if [ -n "$added" ] && git rev-parse -q --verify MERGE_HEAD >/dev/null; then
+  added=$(for file in $added; do git cat-file -e "MERGE_HEAD:$file" 2>/dev/null || printf '%s ' "$file"; done)
+fi
+if [ -n "$added" ] && [ -z "$C1_NEW_JS" ]; then
+  echo "Refused: new JavaScript in src/: $added" >&2
+  echo 'Analysis belongs into core/, in Rust. If this is none, say what it is: C1_NEW_JS="..." git commit' >&2
   exit 1
 fi
 changed=$(git diff --cached --name-only --diff-filter=ACMR -- '*.js' '*.mjs')

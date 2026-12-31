@@ -4,14 +4,15 @@
 // any other. It lies in the function, `R[C[p]].get.<scope 0>`, and its variables are its fields.
 //
 // A scope that a function finds without a choice keeps its name, and so do those of the handlers: which handler runs is
-// what the instruction is.
+// what the instruction is. The same holds for the scope of the function with the loop of the interpreter: that one was
+// called long before the instruction, so nothing of what it does says which copy is meant, and it is always the same.
 import { change } from './formula.js';
 import { Ref } from './shadow.js';
 
 export const COPY = 'copied scope';
 const SCOPES = 2e9; // Numbers of such scopes, behind those of all objects and of the programs in pieces
 /** The object for the scope that V8 gave a number. */
-export const copyOf = (id) => new Ref(SCOPES + id, COPY, '');
+export const copyOf = (id) => new Ref(SCOPES + id, COPY, `c${id}`);
 /** The name that the trace has for an object with this number: such a scope is `c20` there. */
 export const tracedName = (id) => (Number(id) >= SCOPES ? `c${Number(id) - SCOPES}` : String(id));
 
@@ -22,7 +23,9 @@ export const isScopeKey = (key) => typeof key === 'string' && /^<scope \d+>$/.te
 
 export class ScopeCopies {
   #seen = new Map(); // Run, function and level -> numbers of the scopes that were found there
+  #own = new Map(); // Run and level -> numbers of the scopes that the function with the loop used there
   #places = new Map(); // Number of a function -> the place of its code
+  #several = new Set(); // Function and level
   #copied = new Set();
   #ids = new Set(); // Numbers of the scopes that are objects
   #sites = new Map(); // Where functions were called that a lookup gave -> their numbers
@@ -36,6 +39,21 @@ export class ScopeCopies {
     const key = `${run}:${number}:${level}`;
     if (!this.#seen.has(key)) this.#seen.set(key, new Set());
     this.#seen.get(key).add(scope.id);
+  }
+  /** The function with the loop of the interpreter uses it. */
+  isOfLoop(run, level, scope) {
+    const key = `${run}:${level}`;
+    if (!this.#own.has(key)) this.#own.set(key, new Set());
+    this.#own.get(key).add(scope.id);
+  }
+  get isAny() {
+    return this.#several.size > 0;
+  }
+  /** Whether the program picked one of several, and it was that of the loop, which has a name of its own. */
+  isOwnPicked = false;
+  /** Whether a function was found with several scopes at this level, so that which one it is has to be said. */
+  isSeveral({ number }, level) {
+    return this.#several.has(`${number}:${level}`);
   }
   /** A function that was looked up under a calculated name runs. `site`: where the interpreter calls it. */
   calledFrom(site, { number }) {
@@ -67,7 +85,11 @@ export class ScopeCopies {
     const several = [...this.#seen].filter(
       (one) => one[1].size > 1 && !this.#guests.has(this.#places.get(numberOf(one))),
     );
-    for (const [, ids] of several) for (const id of ids) this.#ids.add(id);
+    for (const [key, ids] of several) {
+      this.#several.add(key.slice(key.indexOf(':') + 1));
+      for (const id of ids) this.#ids.add(id);
+    }
+    for (const ids of this.#own.values()) if (ids.size === 1) for (const id of ids) this.#ids.delete(id);
     const copied = several.map(numberOf);
     this.#copied = new Set(copied.map((number) => this.#places.get(number)));
     // Where other functions are called too, what one of them does is no formula for the instruction: they are the

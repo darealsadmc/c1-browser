@@ -128,6 +128,13 @@ export class OwnConstants {
     if (isObject(node.v)) doubt.see(node.v.id, this.#objects);
     return doubt;
   }
+  // Taken out of a list that was made of something else, such as the length of `[...x]`.
+  #isWorkedOut(node, seen = new Set()) {
+    if (!node.args.length || seen.has(node)) return false;
+    seen.add(node);
+    if (node.op === 'cell' && this.#shadow.isWorkedOut(node.args[0].v)) return true;
+    return node.args.some((a) => this.#isWorkedOut(a, seen));
+  }
   #ageOf(scope) {
     if (scope.id === 'global') return 0;
     if (!this.#ages.has(scope.id)) this.#ages.set(scope.id, this.#shadow.newest + 0.5);
@@ -139,15 +146,16 @@ export class OwnConstants {
       const age = isScope(object) ? this.#ageOf(object) : object.id;
       if (/^(Sta|SetNamed)/.test(this.#now.name)) doubt.isOpen ||= this.#given.isChosen(age);
     }
+    const isConstant = isFixed(node) && !this.#given.has(node) && !this.#isWorkedOut(node);
     if (isScope(object)) {
       const place = `${object.id}.${key}`;
-      const isKnown = isFixed(node) && isPlain(node.v) && !this.#given.has(node) && !this.#places.has(place);
+      const isKnown = isConstant && isPlain(node.v) && !this.#places.has(place);
       this.#places.set(place, isKnown ? 1 : Infinity);
       return;
     }
     if (typeof key === 'string') this.#named.add(key);
     // One calculated value, or one that was given, and it is no table of constants.
-    const isOpen = () => !isFixed(node) || this.#given.has(node) || this.#given.isChosen(object.id);
+    const isOpen = () => !isConstant || this.#given.isChosen(object.id);
     const isValue = isPlain(node.v) || isNothing(node.v);
     if (isObject(object) && typeof key === 'string' && isValue && isOpen()) this.#objects.never(object.id);
     else if (isObject(object)) this.#objects.wrote(object.id, this.#shadow.steps);
