@@ -3,6 +3,7 @@
 // byte but a calculation. Whatever is made only of program bytes, addresses and such a key is one operand here, with
 // one value at each
 // address, and the key itself is no part of the program.
+import { fromJson } from './big-int-json.js';
 import { walk } from './formula.js';
 import { isPureName } from './shadow.js';
 
@@ -106,7 +107,7 @@ export class Operands {
   }
   // The places of the key, and of the constants that it can need, as formulas. `spell` gives objects their names.
   nameKeys(spell) {
-    const places = [...this.keys].map((key) => (key.startsWith('[') ? JSON.parse(key) : ['var', key])).map(spell);
+    const places = [...this.keys].map((key) => (key.startsWith('[') ? fromJson(key) : ['var', key])).map(spell);
     for (const f of places) this.keys.add(f[0] === 'var' ? f[1] : JSON.stringify(f));
     return this.keys.size ? [...places, ...[...this.constants].map((name) => ['var', name])] : places;
   }

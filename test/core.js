@@ -34,6 +34,7 @@ function constant(v) {
     bytes.writeDoubleLE(v, 1);
     return bytes;
   }
+  if (typeof v === 'bigint') return Buffer.of(7);
   if (typeof v !== 'string') return Buffer.of(6);
   return Buffer.concat([Buffer.of(5), text(v)]);
 }

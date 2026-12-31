@@ -12,7 +12,7 @@
 import { outputsOf, row, ruleOf } from './bytecodes.js';
 import { spend } from './limit.js';
 import { longTexts } from './long-texts.js';
-import { CALC, OTHER, Ref, TWO, TYPES, codesOf, equal, isSame, stepsOf, typeOf } from './shadow.js';
+import { CALC, MOST_PIECES, OTHER, Ref, TWO, TYPES, codesOf, equal, isSame, stepsOf, typeOf } from './shadow.js';
 
 const FIRST = 1 << 12; // Stretches there is room for at the beginning
 const PROOF = 300; // Entries that have to fit before the reader begins again behind a hole
@@ -180,6 +180,8 @@ export class Program {
     this.next = new Int32Array(size); // 0 where no instruction begins
     for (const name of ['x', 'y', 'z']) this[name] = new Int32Array(size);
     this.lists = new Map();
+    // This reader only checks, and leaves everything with a BigInt to V8, see value().
+    this.constants = code.constants.map((c) => (typeof c === 'bigint' ? OTHER : c));
     this.jumps = []; // By offset: one of JUMPS
     for (const i of code.at.values()) this.#take(i);
     for (const offset of code.at.keys()) this.uses(offset); // Now every register has its number
@@ -403,7 +405,7 @@ export function pieceOf(program, offset, isWatched = false) {
     const learn = `S.learn(R[${program.x[at]}], a);`;
     if (program.does[at] !== GET) return answered;
     if (program.z[at] < 0) return `x = a; ${answered} if (x === 'length') ${learn}`;
-    return program.code.constants[program.z[at]] === 'length' ? `${answered} ${learn}` : answered;
+    return program.constants[program.z[at]] === 'length' ? `${answered} ${learn}` : answered;
   };
   const stop = (k) => `{ f.acc = a; f.last = ${offsets[k]}; S.steps += n; return ${k}; }`;
   for (let k = 1; k < offsets.length; k++) {
@@ -433,7 +435,7 @@ function isTelling({ does, code }, offset) {
 // { run, sums }: for each number of bytecodes that ran, what they add to the two numbers of a way.
 function compiled(program, offset, isWatched) {
   const { offsets, text } = pieceOf(program, offset, isWatched);
-  const given = { P: program, C: program.code.constants, OTHER, Ref, TYPES, two, one, typeOf };
+  const given = { P: program, C: program.constants, OTHER, Ref, TYPES, two, one, typeOf };
   const run = new Function(...Object.keys(given), text)(...Object.values(given));
   const sums = new Int32Array(offsets.length * 4);
   let [one_, two_, first, second] = [0, 0, 1, 1];
@@ -540,6 +542,9 @@ export class StepCheck {
         return this.#texts[this.varint()] ?? OTHER;
       case 7:
         return this.#objects[this.varint()] ?? OTHER;
+      case 8:
+        if (!this.#passBigInt()) throw new Error('the length of a BigInt: the trace cannot be read');
+        return OTHER;
       default:
         return OTHER;
     }
@@ -693,9 +698,18 @@ export class StepCheck {
     for (let n = given; n; n--) if (!this.#passValue()) return false;
     return true;
   }
+  // Its pieces, see bigIntIn() in src/shadow.js.
+  // Whether that is as long as one can be
+  #passBigInt() {
+    const head = this.varint();
+    if (head > MOST_PIECES * 2 + 1) return false;
+    for (let n = Math.floor(head / 2); n > 0; n--) this.varint();
+    return true;
+  }
   #passValue() {
     const kind = this.varint();
     if (kind === 5) this.varint();
+    if (kind === 8 && !this.#passBigInt()) return false;
     if (kind >= 4 && kind <= 7) this.varint();
     return kind <= 9;
   }
@@ -894,7 +908,7 @@ export class StepCheck {
         f.acc = VALUES[x];
         return;
       case CONSTANT:
-        f.acc = program.code.constants[x];
+        f.acc = program.constants[x];
         return;
       case CALCULATE:
         f.acc = calculated(x, R[program.y[offset]], f.acc);
@@ -955,9 +969,9 @@ export class StepCheck {
     if (typeof key === 'number' && key >= length) this.#lengths.set(object.id, key + 1);
     else if (key === 'length' && typeof f.acc === 'number') this.#lengths.set(object.id, f.acc);
   }
-  #key({ y, z, code }, offset, f) {
+  #key({ y, z, constants }, offset, f) {
     if (y[offset] >= 0) return f.R[y[offset]];
-    return z[offset] < 0 ? f.acc : code.constants[z[offset]];
+    return z[offset] < 0 ? f.acc : constants[z[offset]];
   }
   // Remembers a call that can change how long a list is, until V8 says what it gave.
   call(target, program, offset, f) {

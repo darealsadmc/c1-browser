@@ -1,6 +1,7 @@
 // From the formulas of a VM (src/explain.js) to its program: a listing of its instructions, and code that a person
 // can read.
 // The code is JavaScript and runs, which is how the tests prove it.
+import { fromJson } from './big-int-json.js';
 import {
   condition,
   endsOf,
@@ -456,7 +457,7 @@ function namesFor(
   // A closure that is a register is called like one, `r3`, so no list of registers can be `r`.
   if ([...holders.values()].some((f) => registers.has(f[1]) && places.own.has(str(f)))) mine.add('r');
   // The registers are what the program writes to. A list that it only reads out of gets its name after them.
-  const targets = new Set([...written].map((key) => JSON.parse(key)).flatMap(([op, list]) => (op === 'cell' ? [str(list)] : []))); // prettier-ignore
+  const targets = new Set([...written].map((key) => fromJson(key)).flatMap(([op, list]) => (op === 'cell' ? [str(list)] : []))); // prettier-ignore
   const isRead = ([key]) => Number(!targets.has(key));
   for (const [key, f] of [...holders].sort((a, b) => isRead(a) - isRead(b))) {
     if ((f[0] !== 'var' && f[0] !== 'object') || (/^t\d+$/.test(f[1]) && !places.own.has(key))) continue;
@@ -630,7 +631,7 @@ function functionOf({ lifted, explained, guests, naming }, guest) {
   const outputs = [...run.outputs.values()];
   // A place that holds other things as well can be written over, and then a return goes somewhere else.
   for (const key of functions?.from ?? [])
-    if (!lists.has(key)) rests.add(`an address to go back to left alone in ${text(JSON.parse(key))}`);
+    if (!lists.has(key)) rests.add(`an address to go back to left alone in ${text(fromJson(key))}`);
   const { byteAt } = made.untried;
   const about = { live: made.live, fixed, operands, functions, lists, tables, leave, outputs, byteAt };
   const written = nodes.map((n) => blockOf(n, about));
@@ -665,7 +666,7 @@ function functionOf({ lifted, explained, guests, naming }, guest) {
   const own = ownLists(written);
   const isOther = othersOf(written, tables);
   for (const key of own) {
-    const list = JSON.parse(key);
+    const list = fromJson(key);
     if (isShared(list) || !isOther(list) || scopes?.isOut(list) || besides(list).others.size) own.delete(key);
   }
   const places = new Places(own, guests.shared, showsSame);
@@ -711,7 +712,7 @@ function functionOf({ lifted, explained, guests, naming }, guest) {
   const elsewhere = guest === guests.main ? guests.elsewhere : [];
   const targets = listsWritten(explained);
   // Writing to `lists[x]` can change any list that lies in another one.
-  const reachesOthers = [...targets].some((key) => !tables.isSet(JSON.parse(key)));
+  const reachesOthers = [...targets].some((key) => !tables.isSet(fromJson(key)));
   const isChanging = (list) => targets.has(str(list)) || (reachesOthers && tables.wasListed(list));
   // Entries of the program, where its operands are put together from pieces of them.
   const ofProgram = (f) => {
@@ -1034,7 +1035,7 @@ function isDispatcher(blocks) {
   return [...compared].some(([key, numbers]) => {
     if (numbers.size < 4) return false;
     const read = statements.filter((s) => str(s.to) === key).map((s) => s.f);
-    const sources = [...read, JSON.parse(key)].flatMap((f) => [...walk(f)]).filter((g) => g[0] === 'cell');
+    const sources = [...read, fromJson(key)].flatMap((f) => [...walk(f)]).filter((g) => g[0] === 'cell');
     return sources.some((g) => {
       const places = [...walk(g[2])].filter((k) => k[0] === 'var' || k[0] === 'cell');
       return places.some((p) => statements.filter((s) => same(s.to, p)).length >= 3);

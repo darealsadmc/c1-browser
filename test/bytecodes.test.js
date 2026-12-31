@@ -121,7 +121,7 @@ test('a field of a literal keeps what it was made of', { skip: noHook }, async (
 });
 
 test('comparing with an object or a BigInt keeps what it was made of', { skip: noHook }, async () => {
-  const source = `let n = 0, big = 5n, list = [], long = 'a'.repeat(2000);
+  const source = `let n = 0, list = [], big = BigInt(list.length + 5), long = 'a'.repeat(2000);
     if (list == '') n++;
     if (big == 5) n++;
     if (big === 5n) n++;
