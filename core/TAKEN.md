@@ -184,13 +184,11 @@ same test asks both about every name in these lists, about parts of two names an
 
 `taint/parts.rs` takes `src/text-parts.js`: texts whose letters have sources of their own, and what `btoa`, `decodeURI`,
 `replace` and the like make of them. Where the pieces of a text stand in it (`kids`) is not taken yet: only `kidsOf`
-asks for that. In JavaScript what is known of a letter of `btoa` hangs on the map with its sources, and is missing where
-two bytes share one map. Here it is a note at the number of the set and always there, so the core can say for certain
-what JavaScript only calls possible; the test gives each letter a map of its own. Patterns are searched by
-`core/src/regexp.rs`. One that it does not know gives no places, and the text is not split. 44 faults were planted in
-`src/text-parts.js` and 39 noticed. The five others change no answer: one is about the pieces, one lets a byte through
-that `decodeURI` refuses anyway, and three only take the shorter way. `MOST_FOUND` (100,000 places in one text) changes
-an answer: with more of them the text is not split.
+asks for that. In JavaScript what is known of a letter of `btoa` hangs on the map with its sources, here it is a note at
+the number of the set. Patterns are searched by `core/src/regexp.rs`. One that it does not know gives no places, and the
+text is not split. 44 faults were planted in `src/text-parts.js` and 39 noticed. The five others change no answer: one
+is about the pieces, one lets a byte through that `decodeURI` refuses anyway, and three only take the shorter way.
+`MOST_FOUND` (100,000 places in one text) changes an answer: with more of them the text is not split.
 
 `taint/promises.rs` takes `src/taint-promises.js`: which value every promise got, and which ones a function that goes on
 can have waited for. 42 faults were planted in `src/taint-promises.js` and 40 noticed. The two others change no answer:

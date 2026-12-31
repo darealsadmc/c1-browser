@@ -627,13 +627,7 @@ function union(a, b) {
 /** src/text-parts.js as c1-compare drives the texts of the core. A text that nobody knows is null. */
 function partsFromJavaScript({ do: all }) {
   const made = [];
-  const halves = new WeakSet(); // Letters of btoa, of which src/text-parts.js knows more
   const set = (list) => (list.length ? mapOf(list) : NONE);
-  // Two letters that share one set are the same source to it, and those of the core are two.
-  const apart = (part) => ({
-    ...part,
-    from: part.from.map((one, n) => (one.size && !halves.has(one) && one === part.from[n - 1] ? new Map(one) : one)),
-  });
   const run = {
     text: (text, from) => ({ text, from: from.map(set) }),
     upper: (of) => parts.letterwise(of, (char) => char.toUpperCase()),
@@ -642,13 +636,7 @@ function partsFromJavaScript({ do: all }) {
     escape: (of, isWhole) =>
       parts.letterwise(of, (char) => (char.isWellFormed() ? (isWhole ? encodeURI : encodeURIComponent)(char) : null)),
     unescape: (of, isWhole) => parts.unescaped(of, isWhole ? decodeURI : decodeURIComponent, union),
-    btoa: (of) => {
-      if (/[^\0-\xff]/.test(of.text)) return null;
-      const known = new Set(of.from);
-      const out = parts.toBase64(apart(of), union);
-      for (const one of out.from) if (!known.has(one)) halves.add(one);
-      return out;
-    },
+    btoa: (of) => (/[^\0-\xff]/.test(of.text) ? null : parts.toBase64(of, union)),
     atob: (of, isOne) => parts.fromBase64(of, union, isOne),
     along: (of, more) => (more.length ? { ...of, from: of.from.map((one) => union(one, set(more))) } : of),
     replace: (of, by, what, flags, isAll) => {

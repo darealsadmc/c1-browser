@@ -175,11 +175,18 @@ pub fn to_base64(part: &Part, sets: &mut Sets) -> Option<Part> {
             out.from.push(match at {
                 1 | 2 => {
                     let (high, low) = (from(at - 1), from(at));
-                    let both = sets.union(high, low);
-                    sets.noted(both, Note::Half { at: at as u8, high, low })
+                    if high == low && matches!(sets.note(high), Some(Note::Loose(_))) {
+                        high
+                    } else {
+                        let both = sets.union(high, low);
+                        sets.noted(both, Note::Half { at: at as u8, high, low })
+                    }
                 }
-                0 => from(0),
-                _ => from(2),
+                // What it was in a text before is over.
+                _ => match (from(at.min(2)), sets.note(from(at.min(2)))) {
+                    (set, Some(Note::Half { .. })) => sets.changed(set, |_, how| how),
+                    (set, _) => set,
+                },
             });
         }
     }
