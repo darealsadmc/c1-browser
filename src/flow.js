@@ -76,6 +76,10 @@ export class Places {
   see(statements) {
     for (const { to, f } of statements) if (to[0] === 'var' && f[0] !== 'fresh') this.moving.add(to[1]);
   }
+  /** Notes formulas that had the same list from the beginning, `const L = K`. */
+  haveOneList(formulas) {
+    for (const [op, name] of formulas) if (op === 'var') this.moving.add(name);
+  }
   // Whether two formulas can stand for the same list.
   isOneList(a, b) {
     if (same(a, b)) return true;
