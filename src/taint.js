@@ -9,7 +9,7 @@ import { outputsOf, row, ruleOf } from './bytecodes.js';
 import { parsedJson } from './exact-json.js';
 import { OTHER, Ref, Shadow, isCode, isSame, stepsOf } from './shadow.js';
 import { Bytes, kindOfClass, kindOfMethod, widthOf } from './taint-bytes.js';
-import { Lists, picked, placeIn } from './taint-lists.js';
+import { Lists, picked, placeIn, placeOf } from './taint-lists.js';
 import { begins, filled, spend, untilLimit } from './limit.js';
 import { unwatchedNote } from './step-threads.js';
 import * as known from './taint-names.js';
@@ -778,8 +778,9 @@ export class Taint {
     by(from);
     this.#adopt(node.v, from);
     // What was read there was there, though nobody saw it being put there: an object inside a literal.
-    if (node.v instanceof Ref && !isSymbol(key) && !this.#fields.get(v.id)?.has(key.v)) {
-      this.#put(v.id, key.v, key.op === 'const' && object.op === 'const' ? node : this.#withoutWay(node));
+    const place = placeOf(key.v);
+    if (node.v instanceof Ref && !isSymbol(key) && !this.#fields.get(v.id)?.has(place)) {
+      this.#put(v.id, place, key.op === 'const' && object.op === 'const' ? node : this.#withoutWay(node));
       const around = isObject(node.v) && !isCode(node.v) && this.#around.get(v.id);
       if (around) this.#mayHaveWritten(node.v, around.by, around);
       if (around) this.#around.set(node.v.id, around);
@@ -791,7 +792,7 @@ export class Taint {
   // `T` and `window.T` are one variable, unless T was declared with let. So only the same value counts.
   #underOtherName(node, v, key) {
     const other = v.what === 'scope' && v.about ? this.#page : v.id === this.#page ? VARIABLES : null;
-    const written = other !== null && this.#fields.get(other)?.get(key.v);
+    const written = other !== null && this.#fields.get(other)?.get(placeOf(key.v));
     return written && isSame(written.v, node.v) ? written : null;
   }
   // What a read is made of that Shadow did not see being written. Nothing means that it is a constant.
@@ -807,12 +808,14 @@ export class Taint {
       const more = [this.#symbols.get(id), this.#rest(v, true)].filter(Boolean);
       return node.v === undefined || !more.length ? null : made(more);
     }
-    if (node.v === undefined && typeof key.v === 'number' && this.#counts.has(id)) return this.#counts.get(id);
+    const place = placeOf(key.v);
+    const isNumber = typeof key.v === 'number' || typeof place === 'number';
+    if (node.v === undefined && isNumber && this.#counts.has(id)) return this.#counts.get(id);
     const view = this.#raw.viewOf(v);
-    if (view && typeof key.v === 'number') return this.#byteAt(v, key.v * view.size, view.kind, true, node.v);
+    if (view && isNumber) return this.#byteAt(v, Number(place) * view.size, view.kind, true, node.v);
     const count = /^(length|byteLength)$/.test(key.v) && (view?.store.lengthFrom ?? this.#counts.get(id));
     if (count) return count;
-    const field = this.#lists.at(id, key.v);
+    const field = this.#lists.at(id, place);
     if (field?.op === 'next') {
       this.#entry(node, field);
       return this.#by.get(node);
@@ -826,7 +829,7 @@ export class Taint {
     return this.#inherited(node, key);
   }
   #variable(node, id, key) {
-    const field = this.#fields.get(id)?.get(key.v);
+    const field = this.#fields.get(id)?.get(placeOf(key.v));
     if (field && isSame(field.v, node.v)) return field;
     // V8 puts the value of a `catch` there itself.
     const error = this.#caught.get(node.v);
@@ -843,7 +846,7 @@ export class Taint {
       : this.#told(`${v.about || 'a built-in function'}.${nameOf(key)}`);
   }
   #inherited(node, key) {
-    const found = [...this.#parents].map((id) => this.#fields.get(id)?.get(key.v)).filter(Boolean);
+    const found = [...this.#parents].map((id) => this.#fields.get(id)?.get(placeOf(key.v))).filter(Boolean);
     const same = found.find((field) => isSame(field.v, node.v));
     return same ?? (found.length ? maybe(made(found)) : null);
   }
@@ -872,24 +875,25 @@ export class Taint {
   #write(node, object, key) {
     const { v } = object;
     if (!(v instanceof Ref)) return;
+    const place = placeOf(key.v);
+    const view = this.#raw.viewOf(v);
     if (isSymbol(key)) {
       if (key.cell) this.#put(v.id, key.cell, node);
       this.#symbols.set(v.id, this.#more(this.#symbols.get(v.id), node));
-    } else if (this.#raw.viewOf(v) && typeof key.v === 'number') {
-      const view = this.#raw.viewOf(v);
-      if (Number.isInteger(key.v)) this.#raw.write(view, key.v * view.size, { node, kind: view.kind });
+    } else if (view && (typeof key.v === 'number' || typeof place === 'number')) {
+      if (typeof place === 'number') this.#raw.write(view, place * view.size, { node, kind: view.kind });
     } else {
-      this.#put(v.id, key.v, node);
-      this.#lists.wrote(v, key.v, node);
-      if (this.#wanted && v.what !== 'scope' && v.what !== 'typed') this.#wroteIn(v.id, key.v, this.shadow.steps);
+      this.#put(v.id, place, node);
+      this.#lists.wrote(v, place, node);
+      if (this.#wanted && v.what !== 'scope' && v.what !== 'typed') this.#wroteIn(v.id, place, this.shadow.steps);
     }
     if (key.v === '__proto__' && node.v instanceof Ref) this.#parents.add(node.v.id);
     this.#mark(v, node);
     if (v.what === 'scope') return;
     this.#name(v, key);
     if (isList(v) || (isPlain(v) && typeof key.v === 'number')) this.#chose(v, key);
-    else if (isPlain(v)) this.#wroteUnder(v, key);
-    this.#wroteInOneOf(object, key.op === 'const' ? key.v : undefined);
+    if (isPlain(v) && !isList(v)) this.#wroteUnder(v, key);
+    this.#wroteInOneOf(object, key.op === 'const' ? place : undefined);
     // Setting a property of a browser object, such as document.cookie, hands the value out.
     if (interfaceOf(v)) this.#hand(`${v.about}.${nameOf(key)} =`, node, 0);
   }
@@ -933,9 +937,9 @@ export class Taint {
   // Something was written under a name that is made of a reading. With another one it would stand in another field: in
   // each whose name has the letters that do not come from it.
   #wroteUnder(v, key) {
-    if (typeof key.v !== 'string') return;
     const all = this.#chosenNames.get(v.id) ?? new Map();
-    for (const { since } of all.values()) since.add(key.v);
+    for (const { since } of all.values()) since.add(String(key.v));
+    if (typeof key.v !== 'string') return;
     const by = this.#choice(key);
     if (!by) return;
     const like = this.pieces(key).map(({ text, from }) => (from.size ? '.*' : RegExp.escape(text)));
@@ -952,9 +956,10 @@ export class Taint {
     this.#shared.add(v.id);
   }
   // The same value, with what may have written another one under this name.
-  #orWritten({ id }, name, node, v = node?.v) {
+  #orWritten({ id }, key, node, v = node?.v) {
     const all = this.#chosenNames.get(id);
-    if (!all || typeof name !== 'string') return node;
+    if (!all || typeof key === 'symbol' || key instanceof Ref) return node;
+    const name = String(key);
     const by = [...all.values()].filter(({ fits, since }) => !since.has(name) && fits.test(name)).map((one) => one.by);
     return by.length ? picked(node ?? { ...CONSTANT, v }, made(by)) : node;
   }
@@ -1084,7 +1089,8 @@ export class Taint {
     if (about !== 'DataView' && (first?.v === undefined || typeof first.v === 'number')) {
       if (about === 'ArrayBuffer' && start) return false; // One that can grow
       const lengthFrom = first && this.sources(first).size ? first : undefined;
-      this.#raw.add(v, { kind, length: first?.v ?? 0, lengthFrom });
+      // V8 rounds it down, and what is no number is 0.
+      this.#raw.add(v, { kind, length: Math.trunc(first?.v ?? 0) || 0, lengthFrom });
       return true;
     }
     if (about === 'ArrayBuffer') return false;
@@ -1435,7 +1441,7 @@ export class Taint {
     if (fields.has('get') || fields.has('set')) return false;
     // A constant has no node.
     if (fields.has('value') || isList(object.v)) this.#write(fields.get('value') ?? CONSTANT, object, key);
-    else this.#fields.get(object.v.id)?.delete(key.v);
+    else this.#fields.get(object.v.id)?.delete(placeOf(key.v));
     return true;
   }
   // The sources that every entry of a new object has.
@@ -1564,7 +1570,7 @@ export class Taint {
         if (key?.v instanceof Ref) this.#parents.add(key.v.id);
         return true;
       case 'getOwnPropertyDescriptor': {
-        const field = object?.v instanceof Ref && !isSymbol(key) && this.#fieldsOf(object.v).get(key?.v);
+        const field = object?.v instanceof Ref && !isSymbol(key) && this.#fieldsOf(object.v).get(placeOf(key?.v));
         if (!out || !field || this.#rest(object.v)) return false;
         this.#born.add(out.id);
         this.#put(out.id, 'value', field);
@@ -2315,9 +2321,9 @@ export class Taint {
     // The name of a field that a built-in put there came the same way as its value, also in an object inside another.
     const unseen = !list && rest ? this.sources(maybe(rest)) : NONE;
     const nameFrom = (key) =>
-      names.has(key) ? this.sources(names.get(key)) : fields?.has(key) || fields?.has(Number(key)) ? NONE : unseen;
+      names.has(key) ? this.sources(names.get(key)) : fields?.has(placeOf(key)) ? NONE : unseen;
     const parts = Object.entries(is).flatMap(([key, value], n) => {
-      const field = fields?.get(list ? Number(key) : key) ?? fields?.get(Number(key));
+      const field = fields?.get(placeOf(key));
       // One that is something else now was changed by what else the object holds, or by nobody that was seen.
       const same = field && (field.v instanceof Ref || field.v === OTHER || isSame(field.v, value));
       const known = same ? field : field ? made([maybe(field), rest ?? SOME_OBJECT]) : rest;
@@ -2325,7 +2331,7 @@ export class Taint {
       const from = field || !ref ? held : this.#orWritten(ref, key, held, value ?? undefined);
       const colon = list ? [] : [say(JSON.stringify(key), nameFrom(key)), say(':')];
       const wrote = ref && this.#wrote.get(ref.id);
-      const step = wrote?.get(key) ?? wrote?.get(Number(key)) ?? this.#madeAt.get(ref?.id) ?? put;
+      const step = wrote?.get(placeOf(key)) ?? this.#madeAt.get(ref?.id) ?? put;
       return [say(n ? ',' : ''), ...colon, this.#json(from, value, depth + 1, step)];
     });
     const count = list && ref ? this.#countOf(ref) : NONE;

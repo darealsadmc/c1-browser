@@ -19,6 +19,7 @@ one of these files changes, the Rust file beside it has to follow, and this tabl
 | `walk/forms.rs`, `classes.rs`, `accessors.rs`, `closures.rs` | what `isNew` of the eyes turns on in `src/shadow.js` | b5e968cf |
 | `walk/ways.rs` | `src/other-ways.js`, without `neverRan`, which reads the text of the scripts | the commit that adds this line |
 | `taint/sets.rs`, `sources.rs`, `store.rs` | the sets of sources of `src/taint.js`: `sources`, `#join`, `#close`, `#stop` | the commit that adds this line |
+| `taint/bytes.rs` | `src/taint-bytes.js` | the commit that adds this line |
 
 `src/bytecodes.js`, `src/literal-contents.js` and `src/standard.js` are not written again: `src/core.js` puts what they
 say into the tables that the core reads.
@@ -161,6 +162,13 @@ Three things are other than in JavaScript. In a circle only those are joined aga
 the same order: JavaScript joins all of them once for each step that a source goes. The sources of a set are in the order in which they were first named, not in
 the one in which they came into it. And `MOST_OPEN` (1,000,000 nodes that wait for their sources at the same time)
 changes an answer, so whoever asks gives it: `Graph::most`.
+
+`taint/bytes.rs` says which byte of a buffer holds what. The same test compares it on random windows onto buffers that
+are written, copied, cleared and read in all kinds and both orders of bytes, also where they do not fit. 46 faults were
+planted in `src/taint-bytes.js` and all noticed. Of 4 in Rust 2 were noticed; the others only take room or time.
+`MOST_WRITTEN` (1,048,576 bytes that one call writes, or that are read as one text) changes an answer: more are not
+followed byte by byte. Lengths are whole numbers here, so whoever makes a window rounds them as V8 does. Which nodes the bytes still name (`Bytes::nodes`) is not compared before
+the eyes use it.
 
 ## Not taken yet
 

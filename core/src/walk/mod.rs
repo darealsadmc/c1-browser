@@ -20,7 +20,7 @@ mod execute;
 pub mod eyes;
 mod flows;
 mod forms;
-mod formula;
+pub(crate) mod formula;
 mod from_input;
 mod given;
 mod helped;

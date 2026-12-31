@@ -31,7 +31,7 @@ fn range_of_entries(kind: Op) -> Option<(f64, f64)> {
     })
 }
 // Uint8ClampedArray: to the nearest one, and to the even one of two.
-fn clamped(x: f64) -> f64 {
+pub(crate) fn clamped(x: f64) -> f64 {
     if x.is_nan() {
         0.0
     } else {

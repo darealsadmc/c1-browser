@@ -37,6 +37,14 @@ const EXACT = {
   'spread of arguments': `const f = (...r) => [r[1], r[0]]; f(...[560, ${R}])`,
   'spread after an argument': `const f = (a, b, c) => [a, b, c]; f(1, ...[560, ${R}])`,
   'taken apart': `const [a, , b] = [1, 2, ${R}]; [a, b]`,
+  'under text keys': `const a = [1, 2, 3]; for (const k in a) a[k] = ${R}; a[1] = 560; [...a]`,
+  'under a text key, then moved': `const a = [1, 2, 3], k = String(a.length - 2); a[k] = ${R}; [a.slice(1)[0], a[1], a[0]]`,
+  'under a text key, then joined': `const a = [1, 2, 3], k = String(a.length - 2); a[k] = ${R}; [...a.concat(4)]`,
+  'under a text key, then turned round': `const a = [1, 2, 3], k = String(a.length - 3); a[k] = ${R}; a.reverse(); [...a]`,
+  'an object under text keys': `const o = {}; for (const k of ['0', '1']) o[k] = ${R}; o[1] = 560; [o[0], o['1']]`,
+  'an object under a number, by its text': `const o = {}, k = '2'; o[2] = ${R}; const { [k]: y } = o; [y]`,
+  'numbers under text keys': `const u = new Float64Array(2); for (const k in u) u[k] = ${R}; u[0] = 560; [u[0], u[1]]`,
+  'a Map has both keys': `const m = new Map(); m.set('1', ${R}); m.set(1, 560); [m.get(1), m.get('1')]`,
   iterated: `const out = []; for (const x of [1, ${R}, 3]) out.push(x); out`,
   'given to a callback': `const out = []; [1, ${R}, 3].forEach((x, i) => out.push(x, i)); out`,
   map: `[1, ${R}, 3].map((x) => x)`,
@@ -449,6 +457,32 @@ function programs(seed) {
     ...Array.from({ length: 25 }, () => lines[any(lines.length)]()),
   ].join('\n');
 }
+test('an entry that was written under a text key is in the text of the list', { skip }, async () => {
+  const all = await handedOut(`
+const a = [1, 2, 3], o = {};
+for (const k in a) (a[k] = ${R}), (o[k] = a[k]);
+let all = '';
+for (const x of a) all += x;
+Symbol.for(all);
+Symbol.for(a.join());
+Symbol.for(JSON.stringify(a));
+Symbol.for(JSON.stringify(o));
+Symbol.for(String.fromCharCode(...a.map((x) => 65 + x * 9)));`);
+  assert.equal(all.length, 5);
+  for (const [text, from] of all) assert.match(from, /Math\.random:value/, text);
+});
+test('a field under a name that was read is met under its number too', { skip }, async () => {
+  const all = await handedOut(`
+const o = {}, name = String((${R} * 3) | 0);
+o[name] = 7;
+Symbol.for('a' + o[1]);
+o[1] = 5;
+Symbol.for('b' + o[1]);`);
+  assert.deepEqual(
+    all.map(([text, from]) => [text[0], from]),
+    [['a', 'Math.random:maybe']],
+  );
+});
 test('random programs: no constant has a reading for certain, and no reading is lost', { skip }, async () => {
   for (let seed = 1; seed <= 25; seed++) {
     const code = programs(seed * 7919);
