@@ -2209,7 +2209,7 @@ export class Taint {
       }
       case 'btoa': {
         const plain = text(given[0]);
-        return plain && toBase64(plain, union);
+        return plain && toBase64(plain, union, (set) => this.#unsplit.has(set));
       }
       case 'join': {
         if (!isList(self?.v)) return null;
