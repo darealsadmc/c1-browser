@@ -1,14 +1,17 @@
-Batch 53: what goes into the build, and what has to be looked at behind it. The branch is work/engine-batch53. Nothing here has run.
+Batch 53: what goes into the build, and what has to be looked at behind it. The branch is work/engine-batch53. Of all this only the V8 test program has run.
 This file goes away when its last line is done.
 
 BEFORE THE BUILD
-1. The tree of Chromium still has the engine files of 0078245e or older. Changed since then, all by `node scripts/engine.js copy`:
-     engine/brave/third_party/blink/renderer/core/c1/recorder.cc   #73 names of ports, #13 address of a Request or Response
-     engine/answers.h                                              #329 Performance.toJSON, startTime and currentTime of Animation
-2. engine/pending/chromium.patch, see README.txt. Whether it fits the tree was not tried here.
-3. recorder.cc first, alone: it includes core/fetch/request.h and response.h and the two bindings for the first time.
-   url() of a Request and of a Response has to give a String. If one gives a KURL, `.GetString()` belongs behind it (AddressOf()).
+1. The tree of Chromium has the engine files of 0078245e. `node scripts/engine.js copy` brings all that changed since.
+2. The two patches of README.txt that are not in the tree. chromium.patch is there already.
+3. recorder.cc first, alone. All files of engine/, those of Chromium in chromium.patch and the three of moving-style.patch passed the syntax
+   check of the compiler against this tree, one at a time. Two did not: core/dom/document.cc needs more than the 2.5 GB that check allows (only
+   an include and one line are ours there), and agent_pipe_none.cc is for other systems. No linker has seen any of it.
 4. The V8 test program is a build of its own: scripts/build-v8-hook.js, which makes limited.exe too. Without limited.exe no script runs in it.
+   It was built and run apart from the others. The folder that all tests use (C1_HOOK) still has the old one: build it there, then the marks
+   `comes with the V8 test program of build 53` can go (big-int-steps, module-steps, script-threw), and
+   `node bench/language/index.js --keep` writes the map with the two bytecodes of modules.
+   core/ changed as well: cargo build --release.
 
 BEHIND THE BUILD: tests that are marked with `todo: comes with build 53`
 A test with `todo` never fails a run, also when it still fails. So read the lines with the warning sign, and take each mark out only after it was
@@ -16,10 +19,19 @@ seen passing. C1_BROWSER is the new build.
   test/port-names.test.js             #73   the names of ports in two orders, four forms
   test/replay-more.test.js            #329  performance.toJSON() and the times of an animation. toJSON() is kept as JSON by Inside::Read(). An
                                             object of the browser's own in it would come back as the text "[object]"
-  test/kept-secrets-browser.test.js   #13   an answer that goes into a cache with a request
+                                      #329  the style of something that moves, and that nothing is kept where nothing moves
+                                      #261  hundreds of buffers at once. How fast the ring is read decides it: if some are not kept, look at
+                                            kLeftFree in engine/answers.h
+  test/kept-secrets-browser.test.js   #13   an answer that goes into a cache with a request, and what a page reads out of one
   test/replay-arrival.test.js         #308  a picture is not there before the code that ran before it
   test/replay-answer-order.test.js    #308  code runs before an answer as it did then
-  test/closely.test.js                #371  a new line behind the limit of an API, and --c1-record-all
+  test/replay-answer-order.test.js    #479  an answer that code waited for has a turn of its own in the order
+  test/engine-made-scripts.test.js    #501  four tests: what a watched script makes is watched by who made it
+  test/replay-socket.test.js          #369  a WebSocket in a page and in a worker: messages, bytes and the end, without the server
+  test/sent-socket.test.js            #369  has no mark and will fail: its first test expects that messages are not compared. With 53 they are, so
+                                            the changed width has to be found in message#1
+  test/closely.test.js                #368  what a page stores in IndexedDB and Cache, in a page and a worker, and reads on its next visit
+                                      #371  a new line behind the limit of an API, and --c1-record-all
   test/every-interface.test.js        #367 #371 #22
   test/by-property.test.js            #22   entries by number, `in`, keys
   test/cookie-request.test.js               the request that set a cookie
@@ -48,18 +60,12 @@ BEHIND THE BUILD: what no test of ours says by itself
   test/secrets-browser say whether the values are hidden; how large such a recording gets is not measured.
 - What a private window stored is in the list of what is hidden, which a session keeps. It must be in no answer: test/engine-private-window.
 - The speed against build 51, with nothing else running. The first 200 calls of every API have a line now, and nobody measured the cost.
+- More replays can say "another order" now, and be right: the turn at which an answer let code go on was in no order before. Look at every
+  test that counts leftOrder.
+- The name and the icon (#349): a page must see nothing of them. test/integrity.test.js and the list of brands in navigator.userAgentData say so;
+  the window title, the task bar and the properties of the exe are looked at by hand.
+- How large the recording of a page with very many buffers gets, and whether its replay still starts quickly: up to 256 MB for each thread.
 
-WITHOUT A CHANGE OF THE ENGINE SO FAR
+NOT IN THIS BATCH
 Issue 73: channels that one function makes, called by both scripts, and ports that came with messages still share their numbers.
-
-Issue 329, the style of something that moves (test/replay-more.test.js, marked):
-  Where: CSSComputedStyleDeclaration::GetPropertyValue(CSSPropertyID), core/css/css_computed_style_declaration.cc. getPropertyValue('margin-left')
-  and .marginLeft should both come through it; that has to be checked first.
-  What: return C1AnsweredText(GetExecutionContext(), "CSSStyleDeclaration.computed", text), as StorageArea::getItem() does it.
-  When: only in a document in which something has ever been animated, or every reading of a style would be written down: pages that measure
-  fonts read thousands. "Ever" and not "now", because an animation can have ended in the replay a moment earlier than in the recording, and
-  the readings would no longer fit each other. The mark belongs where Blink makes an Animation, as one bool of the document.
-  Then experiments have to know it: a style follows from sizes, so src/read-back.js must let it be worked out anew after a change.
-
-Issue 13, what an earlier visit put into a cache: the text of such an answer is in no record. Response.text(), json() and arrayBuffer() would
-  have to record their result, but only of an answer that came out of a cache; of all others the network has it already.
+Issue 13: what a page reads out of a cache through response.body or blob() is in no record.
