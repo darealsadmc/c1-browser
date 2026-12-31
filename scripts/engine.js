@@ -1,5 +1,5 @@
-// Keeps our engine code and the Brave tree in step. The project is the master for our own files; edits to files that belong
-// to Brave or Chromium are kept as patches.
+// Keeps our engine code and the Brave tree in step. The project is the master for our own files; edits to files that
+// belong to Brave or Chromium are kept as patches.
 //   node scripts/engine.js copy    our files -> Brave tree (only what changed, so little is rebuilt)
 //   node scripts/engine.js save    edits to Brave's and Chromium's files -> engine/patches
 //   node scripts/engine.js check   says whether both sides agree
@@ -207,7 +207,8 @@ function hasReleaseLine() {
 const what = process.argv[2];
 if (what === 'copy') {
   const changed = ours.filter(([a, b]) => !same(a, b));
-  // A copy keeps the time of the original on Windows. The build would skip it when that is older than what it built last.
+  // A copy keeps the time of the original on Windows. The build would skip it when that is older than what it built
+  // last.
   const now = new Date();
   for (const [a, b] of changed) {
     fs.mkdirSync(path.dirname(b), { recursive: true });

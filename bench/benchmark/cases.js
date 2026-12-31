@@ -15,6 +15,7 @@ import { WAYS } from '../blind/outer.js';
 import { compile } from '../compile.js';
 import { inBoxes } from '../boxed-vm.js';
 import { behindEval } from '../eval-vm.js';
+import { buildNames, buildOf } from '../builds.js';
 import { formAnswer, formNames, formOf } from '../forms.js';
 import { functionVms } from '../function-vms.js';
 import { hard } from '../hard-vm.js';
@@ -134,8 +135,8 @@ const withFunctions = (name) => () => {
   };
 };
 
-const picking = (name) => () => ({
-  script: ([input]) => formOf(name, input),
+const picking = (scriptOf, name) => () => ({
+  script: ([input]) => scriptOf(name, input),
   answer: ([input]) => formAnswer(input),
   seen: ['hello world, this is a text'],
   second: ['another'],
@@ -238,7 +239,13 @@ export const CASES = [
     'forms',
     1,
     'one small program behind different ways of picking the handler',
-    formNames.map((name) => [`forms/${name}`, picking(name)]),
+    formNames.map((name) => [`forms/${name}`, picking(formOf, name)]),
+  ),
+  ...all(
+    'builds',
+    1,
+    'the same small program in interpreters that are built in other ways than a loop over a list of numbers',
+    buildNames.map((name) => [`builds/${name}`, picking(buildOf, name)]),
   ),
   ...[0, 2, 4, 8].flatMap((choices) =>
     all(

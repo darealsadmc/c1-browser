@@ -162,8 +162,8 @@ export class EngineItems {
   #scriptOf;
   #hides;
   #namesRead = new Map(); // By place
-  // `keep` stores a script and returns its number in the store, `scriptOf` gives what has a number: { source, line, column }.
-  // `hides` says of a script or a place { url, home, frame, mark } whether nothing of it may be told.
+  // `keep` stores a script and returns its number in the store, `scriptOf` gives what has a number: { source, line,
+  // column }. `hides` says of a script or a place { url, home, frame, mark } whether nothing of it may be told.
   constructor(keep = () => undefined, reader = new RecordingReader(), scriptOf = () => undefined, hides = () => false) {
     this.#hides = hides;
     this.#keep = keep;
@@ -264,8 +264,8 @@ export class EngineItems {
     this.#untold(out, left);
     for (const at of this.#byName.threads) this.#threadOver(out, at, [], undefined, left);
   }
-  // Time is measured in the recording: a busy computer can hand us the verdict late, although it came at once. When the recording says
-  // nothing more, our own clock decides.
+  // Time is measured in the recording: a busy computer can hand us the verdict late, although it came at once. When the
+  // recording says nothing more, our own clock decides.
   #release(out, all = false) {
     const late = (time, since) => this.#newest - time > PATIENCE || performance.now() - since > 5 * PATIENCE;
     const over = (w) => late(w.item.time, w.since);
@@ -674,7 +674,8 @@ export class EngineItems {
         ...(world && { world }),
       });
   }
-  // How often things were called since the thread said so last. `later` is for an event that came before: its line did the same again.
+  // How often things were called since the thread said so last. `later` is for an event that came before: its line did
+  // the same again.
   #counts(out, r, at) {
     const f = r.fields,
       realm = this.#realms.get(`${at}:${r.realm}`) ?? {},
@@ -700,8 +701,8 @@ export class EngineItems {
   #countByName(out, n, where) {
     if (n) this.#count(out, STORED, { ...where, n });
   }
-  // Values that a page read as localStorage.name. The recording has them among the answers for a replay, with the line but
-  // without what started it, and the time is the one when they were written down.
+  // Values that a page read as localStorage.name. The recording has them among the answers for a replay, with the line
+  // but without what started it, and the time is the one when they were written down.
   #readByName(out, r, at) {
     const realm = this.#realms.get(`${at}:${r.realm}`) ?? {};
     const place = { frame: realm.frame, home: realm, url: realm.url, time: r.time / 1e6 };

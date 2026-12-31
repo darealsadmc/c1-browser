@@ -1,4 +1,5 @@
-// Turns files of the C++ recorder into a saved session, the same kind `live` saves, without any help from the debugging interface.
+// Turns files of the C++ recorder into a saved session, the same kind `live` saves, without any help from the debugging
+// interface.
 import fs from 'node:fs';
 import path from 'node:path';
 import { whoSet } from './cookie-answers.js';
@@ -57,8 +58,8 @@ function talk({ messages, closed }) {
   };
 }
 
-// The recording stays with the session, so that exact values can be read and followed later. The browser removes its own parts after a
-// while, but not the names we give them here. Only another drive needs a real copy.
+// The recording stays with the session, so that exact values can be read and followed later. The browser removes its
+// own parts after a while, but not the names we give them here. Only another drive needs a real copy.
 function keep(store, instance, files) {
   const place = placeOf(store, instance);
   fs.mkdirSync(files.length > 1 ? place : path.dirname(place), { recursive: true });
@@ -181,7 +182,8 @@ function imported(store, files, { label = 'recorded', url, config = {} } = {}) {
   }
   items.push(...engine.rest().filter((i) => i.kind !== 'count'));
   requests.push(...wire.rest());
-  // Recordings from before 28 December do not say when they were made. Their times then count from the moment of saving.
+  // Recordings from before 28 December do not say when they were made. Their times then count from the moment of
+  // saving.
   const hasClock = clock !== null;
   if (!hasClock && earliest < Infinity) clock = saved - earliest;
   // A worker is on a page, but does not say which. It is only named when its process has just one.

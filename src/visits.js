@@ -15,8 +15,8 @@ const nameOf = (url) => {
 };
 const LISTS = ['hosts', 'readings', 'cookies'];
 
-// Names behind the first MOST_NAMES are kept as { n, sum }: how many, and the sum of a number made of each. So two lists
-// can be told to be the same or not, though not in what. The order of the names is that of the alphabet.
+// Names behind the first MOST_NAMES are kept as { n, sum }: how many, and the sum of a number made of each. So two
+// lists can be told to be the same or not, though not in what. The order of the names is that of the alphabet.
 const RANGE = 2 ** 48;
 const sumOf = (names) =>
   names.reduce((sum, name) => (sum + parseInt(md5(new TextEncoder().encode(name)).slice(0, 12), 16)) % RANGE, 0);

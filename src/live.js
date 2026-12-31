@@ -1,7 +1,8 @@
 // The live activity map: what each site runs, takes, sends and stores, as it happens.
 //
-// What scripts do, and why, comes from the C++ recorder in our own build, which misses nothing in between. Another browser has only
-// Chromium's own trace log, which can only be read by stopping it for a moment: its short blind spots are measured and shown.
+// What scripts do, and why, comes from the C++ recorder in our own build, which misses nothing in between. Another
+// browser has only Chromium's own trace log, which can only be read by stopping it for a moment: its short blind spots
+// are measured and shown.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -132,7 +133,8 @@ async function watched(
     pages.set(id, p);
     tell('page', p);
   };
-  const wall = (monotonic) => (clock === null ? Date.now() : Math.round(monotonic + clock)); // Trace and network times share one clock.
+  // Trace and network times share one clock.
+  const wall = (monotonic) => (clock === null ? Date.now() : Math.round(monotonic + clock));
 
   async function attach({ sessionId: s, targetInfo: t }, from) {
     // Requests of a worker or a cross-site iframe belong to the page they are on.
@@ -148,8 +150,8 @@ async function watched(
       page(t.targetId, { url: t.url, title: t.title });
     }
     const send = (m, p) => cdp.send(m, p, s);
-    // The order is kept, so everything is on before the target starts. Waiting for the answers first would hang a service worker:
-    // it cannot answer until it runs.
+    // The order is kept, so everything is on before the target starts. Waiting for the answers first would hang a
+    // service worker: it cannot answer until it runs.
     await Promise.allSettled([
       send('Network.enable', NETWORK),
       ...(t.type === 'page' || t.type === 'iframe' ? [send('Page.enable')] : []),
@@ -185,7 +187,8 @@ async function watched(
     });
   const opened = new Map(),
     ready = new Map();
-  // Answers from the memory of a page process or from a service worker never pass the network service, where our recorder sits.
+  // Answers from the memory of a page process or from a service worker never pass the network service, where our
+  // recorder sits.
   const elsewhere = new Set(),
     wire = new Wire(),
     peers = new Peers(),
@@ -212,8 +215,9 @@ async function watched(
         });
     }
   }
-  // The text of a page is read at the end, when nothing is measured any more: on a large page it is a pause the page could notice. A
-  // person ends a session by closing the window, which is too late, so there it is also read once after loading.
+  // The text of a page is read at the end, when nothing is measured any more: on a large page it is a pause the page
+  // could notice. A person ends a session by closing the window, which is too late, so there it is also read once after
+  // loading.
   const inner = new Map();
   async function readText(s, moment) {
     const p = pages.get(sessions.get(s));
@@ -376,7 +380,8 @@ async function watched(
 
   // The trace may name a request before or after the network report does.
   const causes = new Map();
-  // Our recorder sees every request start, with all callers; the network report knows only the last function. Both use the same id.
+  // Our recorder sees every request start, with all callers; the network report knows only the last function. Both use
+  // the same id.
   const askers = new Map();
   function asked(id, i) {
     const r = requests.get(id);
@@ -415,8 +420,8 @@ async function watched(
     doubt = (item, i) => {
       if (item.why.some((w) => /^who sent/.test(w.gap ?? ''))) doubts.push([item, i]);
     };
-  // New documents and worker scripts are asked for by the browser process under an id the page process does not know. They are joined by
-  // frame and address, and by time when the same address is opened again.
+  // New documents and worker scripts are asked for by the browser process under an id the page process does not know.
+  // They are joined by frame and address, and by time when the same address is opened again.
   const placeKey = (frame, url) => `${frame ?? ''}|${url.split('#')[0]}`,
     starts = [],
     unpaired = [];
@@ -582,7 +587,8 @@ async function watched(
     ]);
   }
   async function readCookies() {
-    // The recorder's file runs up to 50 ms behind, so a change nobody has explained gets one more round before it is shown.
+    // The recorder's file runs up to 50 ms behind, so a change nobody has explained gets one more round before it is
+    // shown.
     if (engine) {
       readRecorder();
       for (const [k, i] of unexplained) {
@@ -678,7 +684,8 @@ async function watched(
     }
   }
   async function loop() {
-    // Stopping to read takes longer on a busy computer. Watching at least four times as long as that keeps the blind share small.
+    // Stopping to read takes longer on a busy computer. Watching at least four times as long as that keeps the blind
+    // share small.
     let began = performance.now(),
       took = 0;
     while (!stopped) {
@@ -732,7 +739,8 @@ async function watched(
     await cdp.send('Target.setDiscoverTargets', { discover: true });
     await cdp.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true });
     if (url) {
-      // An address given to createTarget is asked for before anybody listens, so the page is opened empty and sent there.
+      // An address given to createTarget is asked for before anybody listens, so the page is opened empty and sent
+      // there.
       const { targetInfos: before } = await cdp.send('Target.getTargets');
       const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
       for (const t of before)

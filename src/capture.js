@@ -20,18 +20,18 @@ import { StoredValues } from './secret-sources.js';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const J = JSON.stringify;
 
-// Ends when the thread has time for it: this command never interrupts a script (ShouldInterruptForMethod in Blink), runs
-// nothing, and fails, since there is no such object.
+// Ends when the thread has time for it: this command never interrupts a script (ShouldInterruptForMethod in Blink),
+// runs nothing, and fails, since there is no such object.
 const isFree = (cdp, sid) => cdp.send('Runtime.getProperties', { objectId: 'none' }, sid).catch(() => {});
 
-// Records one page load as an instance. With `replay`, every request is answered from that instance instead of the network, and in our own
-// browser every answer an API gave as well (replay.js). How well that went is in the settings of the new instance, under `replay`.
-// `flags` are for V8, in a replay.
-// `recorded(file, { killed })` may read what the engine wrote; then a page is not done while more of it comes than idle turns. `readAfter(file)` is the same without
-// that, so the page takes no longer than otherwise.
-// `soonest`: a page that did nothing for so long is done already when every thread of it is free. After `idle` only its own thread has to be,
-// and that no longer than LONGEST_BUSY.
-// `steer(run)` takes the browser over: the page is only recorded until its promise ends, and nothing is worked out from that afterwards.
+// Records one page load as an instance. With `replay`, every request is answered from that instance instead of the
+// network, and in our own browser every answer an API gave as well (replay.js). How well that went is in the settings
+// of the new instance, under `replay`. `flags` are for V8, in a replay. `recorded(file, { killed })` may read what the
+// engine wrote; then a page is not done while more of it comes than idle turns. `readAfter(file)` is the same without
+// that, so the page takes no longer than otherwise. `soonest`: a page that did nothing for so long is done already when
+// every thread of it is free. After `idle` only its own thread has to be, and that no longer than LONGEST_BUSY.
+// `steer(run)` takes the browser over: the page is only recorded until its promise ends, and nothing is worked out from
+// that afterwards.
 export const capture = (store, url, opts) => store.whole(() => captured(store, url, opts));
 async function captured(store, url, opts = {}) {
   const {
@@ -75,11 +75,12 @@ async function captured(store, url, opts = {}) {
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 }
-// A replay is at work while its order waits up to a second for each thing that never comes, and only the recording grows
-// then. That counts for as long as the visit took and this much more, because a page with endless timers never rests.
+// A replay is at work while its order waits up to a second for each thing that never comes, and only the recording
+// grows then. That counts for as long as the visit took and this much more, because a page with endless timers never
+// rests.
 const LONGER_THAN_THE_VISIT = 5000;
-// A page that lays out a long document does nothing that is heard of for seconds. One that never gets free is not waited
-// for any longer than this. A worker is not waited for: it may stand in Atomics.wait() for good.
+// A page that lays out a long document does nothing that is heard of for seconds. One that never gets free is not
+// waited for any longer than this. A worker is not waited for: it may stand in Atomics.wait() for good.
 const LONGEST_BUSY = 10_000;
 // What sends requests of its own. A dedicated worker asks through its page. The browser itself asks for the script of a
 // service worker, and that request belongs to the worker.
@@ -290,7 +291,8 @@ async function captureIn(
         if (quiet > soonest && free === lastActivity) return true;
         return quiet > idle && (pagesFree === lastActivity || quiet > idle + LONGEST_BUSY);
       };
-      // Without the page there is only the browser's own page that says so. It never rests: it has a game in it, and asks again and again.
+      // Without the page there is only the browser's own page that says so. It never rests: it has a game in it, and
+      // asks again and again.
       const isGone = nav.errorText && nav.errorText !== 'net::ERR_ABORTED';
       while (
         !isGone &&
@@ -420,7 +422,8 @@ async function captureIn(
   }
 }
 
-// The same without the debugging interface. The page is taken to be done when the recorder has had nothing new to write for a while.
+// The same without the debugging interface. The page is taken to be done when the recorder has had nothing new to write
+// for a while.
 export async function captureQuiet(
   store,
   url,
@@ -485,8 +488,8 @@ export function replayer(store, id) {
     push(exact, `${r.method} ${r.url.split('#')[0]}`, r);
     push(loose, `${r.method} ${path(r.url)}`, r);
   }
-  // What the page is given again is not read back from the browser: tens of megabytes would go through the connection that also has to tell
-  // of every held request, and the page would wait for its answers that long.
+  // What the page is given again is not read back from the browser: tens of megabytes would go through the connection
+  // that also has to tell of every held request, and the page would wait for its answers that long.
   const bodies = new Map(),
     scripts = new Map();
   for (const { hash } of store.all(
@@ -530,6 +533,7 @@ export function replayer(store, id) {
   };
   return { ofPage, serve, short, bodyOf: (networkId) => bodies.get(networkId), scriptOf: (hash) => scripts.get(hash) };
 }
-// How V8 names the text of a script: SHA-256 of its UTF-8 or of its UTF-16, depending on the version. A script with another name is read.
+// How V8 names the text of a script: SHA-256 of its UTF-8 or of its UTF-16, depending on the version. A script with
+// another name is read.
 const digests = (text) =>
   [text, Buffer.from(text.toString('utf8'), 'utf16le')].map((b) => createHash('sha256').update(b).digest('hex'));

@@ -119,8 +119,8 @@ export class Store {
       .prepare(`UPDATE main.${table} SET ${k.map((x) => `${x}=?`)} WHERE id=?`)
       .run(...k.map((x) => row[x] ?? null), id);
   }
-  // Items of a live session change while they are being watched (a request gets its answer), so each is written again as a whole.
-  // `placeOf(item)` says whose it is.
+  // Items of a live session change while they are being watched (a request gets its answer), so each is written again
+  // as a whole. `placeOf(item)` says whose it is.
   saveEvents(instance, items, placeOf = () => undefined) {
     const put = this.db.prepare(
       'INSERT INTO main.events(instance,item,data,place) VALUES(?,?,?,?) ON CONFLICT(instance,item) DO UPDATE SET data=excluded.data, place=excluded.place',
@@ -146,7 +146,10 @@ export class Store {
   askedBy(hidden, run) {
     return this.#asker.during(hidden, run);
   }
-  /** What `run` reads is whole again. For the few places that sort the rows themselves; test/one-decision.test.js names them. */
+  /**
+   * What `run` reads is whole again. For the few places that sort the rows themselves; test/one-decision.test.js names
+   * them.
+   */
   whole(run) {
     return this.#asker.during(undefined, run);
   }
@@ -160,7 +163,9 @@ export class Store {
     if (sizeOf(file) !== bytes.byteLength) writeWhole(file, bytes);
     return hash;
   }
-  /** Rows of `frames`, each with `bytes`. A session can have 100,000 messages, so small ones get no file of their own. */
+  /**
+   * Rows of `frames`, each with `bytes`. A session can have 100,000 messages, so small ones get no file of their own.
+   */
   putFrames(frames) {
     const rows = frames.map(({ bytes, ...row }) => {
       const isSmall = bytes.length <= SMALL;
@@ -248,7 +253,8 @@ export class Store {
       if (has(s.hash)) hits.push({ instance: s.instance, in: `script:${s.kind}`, id: s.id, url: s.url });
     for (const w of this.all('SELECT * FROM frames'))
       if (has(w.body)) hits.push({ instance: w.instance, in: `ws:${w.direction}`, id: w.id, url: w.url });
-    // Quotes and line breaks are escaped in the stored form, so look for the escaped text first and then in the values alone.
+    // Quotes and line breaks are escaped in the stored form, so look for the escaped text first and then in the values
+    // alone.
     const within = (v) =>
       typeof v === 'string' ? v.includes(text) : !!v && typeof v === 'object' && Object.values(v).some(within);
     for (const e of this.all('SELECT * FROM events WHERE instr(data, ?)', JSON.stringify(text).slice(1, -1))) {

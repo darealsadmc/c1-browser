@@ -1,5 +1,6 @@
-// Everything a recording says, as one growing list of what each page did. Feed it the bytes as they are written; it returns what is new
-// or changed. The C1 page inside the browser runs on this, without Node and without a debugging connection.
+// Everything a recording says, as one growing list of what each page did. Feed it the bytes as they are written; it
+// returns what is new or changed. The C1 page inside the browser runs on this, without Node and without a debugging
+// connection.
 import { afterStyle } from './style-askers.js';
 import { whoSet } from './cookie-answers.js';
 import { Buffer } from './platform.js';
@@ -124,9 +125,9 @@ export class Session {
   #newest = 0;
   #ending; // Everything wrong with a recording that is over
 
-  // `light` keeps no bodies, values or code: enough to notice that something happened. `room` is how many bytes of each may be kept.
-  // Of `hidden` sites only the places in the list remain, empty, so that the numbers of events stay the same for everybody.
-  // `places`: also writes down whose each item and script is, for placeOf() and `sites`.
+  // `light` keeps no bodies, values or code: enough to notice that something happened. `room` is how many bytes of each
+  // may be kept. Of `hidden` sites only the places in the list remain, empty, so that the numbers of events stay the
+  // same for everybody. `places`: also writes down whose each item and script is, for placeOf() and `sites`.
   constructor({ light = false, room = {}, hidden = [], places = false } = {}) {
     this.#hidden = hidden;
     if (places) this.#told = new Owners();
@@ -143,7 +144,8 @@ export class Session {
   get least() {
     return this.#engine.least;
   }
-  // Of those that ended: pid -> names of the APIs that can have been called more often. The others are exact all the same.
+  // Of those that ended: pid -> names of the APIs that can have been called more often. The others are exact all the
+  // same.
   get untold() {
     return this.#engine.untold;
   }
@@ -151,8 +153,8 @@ export class Session {
     this.#engine.nextPart();
   }
 
-  // Returns the items that are new or changed, oldest first. When it matters whose they are, the last ones wait until the
-  // pages of that time are known; `isOver` says that nothing more comes for now.
+  // Returns the items that are new or changed, oldest first. When it matters whose they are, the last ones wait until
+  // the pages of that time are known; `isOver` says that nothing more comes for now.
   feed(bytes, isOver = !this.#hidden.length && !this.#told) {
     this.#ahead.add(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.length));
     for (const records of this.#ahead.take(isOver)) this.#take(records);
@@ -170,7 +172,8 @@ export class Session {
       );
   }
 
-  // Nothing more comes. Adds what was still waiting, and requests without an end as far as they were recorded. Returns what is new or changed.
+  // Nothing more comes. Adds what was still waiting, and requests without an end as far as they were recorded. Returns
+  // what is new or changed.
   end() {
     for (const records of this.#ahead.take(true)) this.#take(records);
     for (const i of this.#engine.rest()) this.#item(i);
@@ -844,7 +847,8 @@ export class Session {
     const latest = (list) => list.reduce((a, b) => (a && a.at > b.at ? a : b), undefined);
     // Brave's own scripts and extensions also run in the page, often last. Where the site was matters more.
     const last = latest(deeds.filter((i) => !i.world)) ?? latest(deeds);
-    // Of what is done again and again only the number is written, about once a second: which of them was last is not known.
+    // Of what is done again and again only the number is written, about once a second: which of them was last is not
+    // known.
     const maybe = deeds.filter((i) => i !== last && !i.world === !last.world && i.again?.until >= last.at).length;
     if (last)
       this.#change(item, {
