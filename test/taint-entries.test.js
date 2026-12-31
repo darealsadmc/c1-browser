@@ -176,6 +176,69 @@ for (const [name, [code, how]] of Object.entries(PLACED))
     assert.deepEqual(new Set(from.map(([, one]) => one)), new Set(how ? [`Math.random:${how}`] : []));
   });
 
+// Where slice() ends says how many entries there are, and nothing about any of them. r is 0 or 1.
+const COUNTED = {
+  // [program, sources of what is handed out]
+  'an entry': ['[5, 6, 7, 8].slice(0, 2 + r)[1]'],
+  'a byte': ['new Uint8Array([5, 6, 7, 8]).slice(0, 2 + r)[1]'],
+  'an entry behind a chosen start': ['[5, 6, 7, 8].slice(r, 3)[0]', 'choice'],
+  'an entry counted from the end': ['[5, 6, 7, 8].slice(-2 - r, 4)[0]', 'choice'],
+  'a byte behind a chosen start': ['new Uint8Array([5, 6, 7, 8]).slice(r, 3)[0]', 'choice'],
+  'an entry that was cut out': ['[5, 6, 7, 8].splice(0, 2 + r)[1]'],
+  'an entry cut out at a chosen place': ['[5, 6, 7, 8].splice(r, 2)[1]', 'choice'],
+  'how many were cut out': ['[5, 6, 7, 8].splice(0, 2 + r).length', 'choice'],
+  'an entry of a list that was put behind another': ['[1, 2].concat([5, 6, 7, 8].slice(0, 2 + r))[2]'],
+  // Another length moves these, or takes another entry
+  'an entry behind such a list': ['[5, 6, 7, 8].slice(0, 2 + r).concat(9)[2]', 'choice'],
+  'the last entry': ['[5, 6, 7, 8].slice(0, 2 + r).at(-1)', 'choice'],
+  'the last byte': ['new Uint8Array([5, 6, 7, 8]).slice(0, 2 + r).at(-1)', 'choice'],
+  'the last entry, taken off': ['[5, 6, 7, 8].slice(0, 2 + r).pop()', 'choice'],
+  'the last entries': ['[5, 6, 7, 8].slice(0, 2 + r).slice(-1)[0]', 'choice'],
+  'the last bytes': ['new Uint8Array([5, 6, 7, 8]).slice(0, 2 + r).subarray(-1)[0]', 'choice'],
+  'the last entry, cut out': ['[5, 6, 7, 8].slice(0, 2 + r).splice(-1)[0]', 'choice'],
+  'written over the last byte': ['new Uint8Array([5, 6, 7, 8]).slice(0, 2 + r).fill(1, -1)[1]', 'choice'],
+  'turned round': ['[5, 6, 7, 8].slice(0, 2 + r).reverse()[0]', 'choice'],
+  'the first entry': ['[5, 6, 7, 8].slice(0, 2 + r).shift()'],
+  'all added up': ['[5, 6, 7, 8].slice(0, 2 + r).reduce((a, b) => a + b)', 'choice'],
+  'asked of every entry': ['[5, 6, 7, 8].slice(0, 2 + r).every((x) => x < 7)', 'choice'],
+  'an entry that is not there': ['[5, 6, 7, 8].slice(0, 2 + r)[3]', 'choice'],
+  'a byte that is not there': ['new Uint8Array([5, 6, 7, 8]).slice(0, 2 + r)[3]', 'choice'],
+  'how many entries': ['[5, 6, 7, 8].slice(0, 2 + r).length', 'choice'],
+  'how many bytes': ['new Uint8Array(4).slice(0, 2 + r).length', 'choice'],
+  'how long a window is': ['new Uint8Array(4).subarray(0, 2 + r).byteLength', 'choice'],
+  'how long a window onto a buffer is': ['new Uint8Array(new Uint8Array(4).buffer, 0, 2 + r).length', 'choice'],
+  'how many in a copy': ['[...[5, 6, 7, 8].slice(0, 2 + r)].length', 'choice'],
+  'how many after map()': ['[5, 6, 7, 8].slice(0, 2 + r).map((x) => x + 1).length', 'choice'],
+  'how long the buffer is': ['new Uint8Array(4).slice(0, 2 + r).buffer.byteLength', 'choice'],
+  'how many bytes in a copy': ['new Uint8Array(4).slice(0, 2 + r).slice().length', 'choice'],
+};
+for (const [name, [code, how]] of Object.entries(COUNTED))
+  test(`where a list ends was chosen: ${name}`, { skip }, async () => {
+    const from = await handedOut(`const r = (${R} * 2) | 0; Symbol.for(String(eval(${JSON.stringify(code)})));`);
+    assert.deepEqual(new Set(from.map(([, one]) => one)), new Set(how ? [`Math.random:${how}`] : []));
+  });
+test('a whole list tells what chose how long it is, beside its entries', { skip }, async () => {
+  for (const list of ['[65, q, 67, 68]', 'new Uint8Array([65, q, 67, 68])']) {
+    const { recording } = await run(
+      `const r = (Math.random() * 2) | 0, q = Date.now() & 63; Symbol.for(${list}.slice(0, 3 + r));`,
+      true,
+      undefined,
+      ['--steps'],
+    );
+    const { handed } = follow(recording.records);
+    const said = (one) => one.pieces.flatMap((p) => [...p.from].map(([name, how]) => `${name}:${how}`));
+    const [length] = handed.filter(({ path }) => path.at(-1) === 'length');
+    assert.deepEqual(said(length), ['Math.random:choice']);
+    assert.match(length.pieces[0].text, /^[34]$/);
+    const others = handed.filter((one) => one !== length).flatMap(said);
+    assert.deepEqual(new Set(others), new Set(['Date.now:value']));
+  }
+  const texts = await handedOut(
+    `const l = [5, 6, 7].slice(0, 2 + ((${R} * 2) | 0)); Symbol.for(l.join()); Symbol.for(JSON.stringify(l));`,
+  );
+  assert.ok(texts.every(([, from]) => from.includes('Math.random')));
+});
+
 test('what a function is given with `...` keeps its sources, whatever is spread', { skip }, async () => {
   const said = async (code) => {
     const [found] = await handedOut(`const r = ${R}, all = (...a) => a.join('_'); Symbol.for(String(${code}));`);
