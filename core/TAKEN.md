@@ -260,4 +260,12 @@ time, and a function that has its pair already finds no other one. This found a 
 Infinity, -Infinity and null for one constant. V8 cuts long texts off, so two functions that differ behind that count
 as the same on both sides.
 
+`one-name`, the one name that all variables with the same object get, and the names of what a run leaves behind, works on
+finished steps and is compared alone by `test/core-one-name.test.js`: random steps whose objects go from variable to
+variable in up to three runs. 32,000 of them had no difference, and neither had 236 lifts of random VMs, 62 of which
+got new names. Of 42 planted faults 39 were shown; the other three cannot change an answer, because the entry of an
+object is never the name of a variable. `name_outputs` needs the place of each output, which `Run` does not keep yet.
+When two names of one object ask the same question and the recording has two answers, JavaScript takes the one that was
+asked first later, and Rust the one whose formula is newer.
+
 C1 does not use any of this yet: it waits for the rest of the lift.

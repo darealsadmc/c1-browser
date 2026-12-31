@@ -33,6 +33,7 @@ mod memory;
 mod moved;
 mod names;
 pub mod node;
+pub mod one_name;
 mod own;
 pub mod place;
 mod remembered;
