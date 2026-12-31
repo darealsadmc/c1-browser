@@ -953,6 +953,9 @@ function cut(records, dispatch, about, most) {
   const bothFlows = flows ? Object.values(flows) : [];
   // Those that hold what the code itself says: `var bits = 0`, and not what was given.
   const isSaid = (node) => inputs.isSaid(node);
+  // Objects that something was put into which another input or visit changes, before any instruction ran
+  const unsaid = new Set();
+  const isUnsaid = ({ v }) => v instanceof Ref && unsaid.has(v.id);
   const placesOf = (isIt) =>
     new Set([...outside].filter(([, node]) => isIt(node) && !inputs.isOpen(node)).map(([name]) => name));
   // The position moves to another place in the list: this instruction called a function of the program, or left one.
@@ -1637,6 +1640,7 @@ function cut(records, dispatch, about, most) {
         by: factors[runs.length] ?? 1,
         asWritten: placesOf(isSaid),
         // Numbers that its code sets, and the length of the program.
+        unsaid: new Set([...outside].filter(([, node]) => isUnsaid(node)).map(([name]) => name)),
         constants: placesOf((node) => typeof node.v === 'number' && (isSaid(node) || isLengthOf(node, id))),
         asNamed: placesOf(isStandardObject), // Those with an object of the browser that the code names, `Math`
         calls: [], // Where the position of each caller lies, for a program that calls itself
@@ -1797,31 +1801,25 @@ function cut(records, dispatch, about, most) {
     shadowEyes.isWritten = (v) => functions.isWritten(v);
     shadowEyes.isOneOfMany = (v) => !!step && !away() && copies.isOneOfMany(v);
   }
+  const goesOut = (callee, by = null) => {
+    [leaving, through] = [callee, by];
+    return true;
+  };
   shadowEyes.outside = ({ callee, receiver, args, name }, code, site) => {
     if (!step) return false;
     const isGiven = callee?.v?.what === 'native' && callsAtOnce(name) && functions.asked.has(code.number);
-    if (!first && (isGiven || functions.staysWhole(code))) {
-      leaving = null;
-      return true;
-    }
-    if (isInterpreter(code)) {
-      leaving = null;
-      return true;
-    }
+    if ((!first && (isGiven || functions.staysWhole(code))) || isInterpreter(code)) return goesOut(null);
     const passes = name === 'apply' || name === 'call';
     const target = passes ? (isCode(receiver?.v) ? receiver : args[0]) : callee;
     if (!target || !isLookedUp(target) || target.v === handler || handlers.wasPicked(target.v)) return false;
     if (isAccessor(target)) {
       if (first && ofHandlers.has(target.v.id)) accesses.add(place(running, bytecode));
       if (!accesses.has(place(running, bytecode))) return false; // One of the interpreter
-      leaving = target.v;
-      return true;
+      return goesOut(target.v);
     }
     if (first) copies.calledFrom(site, code);
     else if (copies.accessors.has(code.number)) return false;
-    leaving = target.v;
-    through = passes ? { name, at: target === receiver ? 0 : 1 } : null;
-    return true;
+    return goesOut(target.v, passes ? { name, at: target === receiver ? 0 : 1 } : null);
   };
   // A getter or a setter under a name of the program. What else is read or written there is a step as well then: the
   // code of the handler says no more than `object[key]`.
@@ -1856,6 +1854,9 @@ function cut(records, dispatch, about, most) {
     if (first) incoming.folded(node, a, b);
     if (passedOn.get(a) || passedOn.get(b)) passedOn.set(node, true);
   };
+  // Which object it is, and not what lies in it
+  const isPicked = (node) => inputs.isPicked(node) || inputs.chosen.has(node.v.id);
+  shadowEyes.isGiven = (node) => (node.v instanceof Ref ? isPicked(node) : inputs.has(node));
   shadowEyes.at = (n, f, i) => {
     if (isBefore()) inputs.at(n, f, i);
     running = f;
@@ -2164,6 +2165,8 @@ function cut(records, dispatch, about, most) {
   shadowEyes.write = (cell, node, object, key, was) => {
     if (sinceEnd && !step) wasBusy();
     if (!step && (node.op !== 'const' || inputs.has(node))) madeIn.delete(object.v?.id);
+    if (!step && !isScope(object.v) && (isUnsaid(node) || inputs.isOpen(node) || !isSaid(node)))
+      unsaid.add(object.v?.id);
     if (changes && cell) saw(object, key, node.v, true);
     copied.write(object, key, node, bytecode?.name);
     if (first && cell) unproven.write(cell, node, object, key, !run && !isLater);
@@ -2325,7 +2328,11 @@ function cut(records, dispatch, about, most) {
     const from = variableOf(node);
     if (from ? chosen.has(from) : !isNamed(node)) chosen.add(variableOf(place));
   };
+  // Where no loop is around the place that picks a handler, the function that it stands in calls itself. It begins then
+  // like a round of a loop: `p = 0` in front of it is what was there, and no number of the first instruction.
+  const again = new Set(dispatch.heads.size ? [] : [...dispatch.places].map((at) => Number(at.split(':')[1])));
   shadowEyes.enter = (f, caller, passed) => {
+    if (!step && again.has(f.code.number)) shadow.cut();
     for (const node of passed) if (node) passedOn.set(node, true);
     if (first) unproven.enter(f, passed, !run && !isLater);
     if (first) incoming.enter(f, caller, passed, !run && !isLater);
@@ -2345,7 +2352,13 @@ function cut(records, dispatch, about, most) {
     outside.enter(f);
     passed.forEach((node, n) => n && node && outside.put(f, `f${f.code.number}.a${n - 1}`, node));
   };
-  shadowEyes.surprise = (object, key, v, isNew) => first && !isNew && unproven.spoil(object.v, key.v);
+  // What the classes of the interpreter were seen not to have: Map class -> names. The code cannot know it otherwise.
+  const lacks = new Map();
+  const classOf = new Map(); // Number of an object that an instruction made -> its class
+  shadowEyes.surprise = (object, key, v, isNew) => {
+    if (first && !isNew) unproven.spoil(object.v, key.v);
+    if (isNew && v === undefined && typeof key.v === 'string') lacks.get(classOf.get(object.v?.id))?.add(key.v);
+  };
   shadowEyes.lost = (name, node) => {
     if (first) unproven.forget();
     if (!node || !stretch || away()) return;
@@ -2439,6 +2452,11 @@ function cut(records, dispatch, about, most) {
     copied.call(node, f);
     if (stretch && !f.outside) literals.made(node, f);
     if (!step && node.name === 'fresh' && node.v instanceof Ref && madeIn.size < MOST_MADE) madeIn.set(node.v.id, f.id);
+    if (step && node.name === 'fresh' && /^(instance|function)$/.test(node.kind)) {
+      const by = node.by ?? node.kind;
+      classOf.set(node.v?.id, by);
+      if (!lacks.has(by)) lacks.set(by, new Set());
+    }
     const isNewList = node.name === 'fresh' && node.kind === 'array' && !node.args.length;
     if (isNewList && stretch && !away() && node.v instanceof Ref) stretch.ends.made(node.v, node.length);
     if (step && !away()) movesHandlers(node);
@@ -2573,6 +2591,8 @@ function cut(records, dispatch, about, most) {
     codes: shadow.codes,
     textOf: functionTexts(records, shadow.codes),
     makers: functions.texts(),
+    // What none of them has
+    lacks: [...lacks.values()].reduce((all, names) => all?.intersection(names) ?? names, null),
     names: names.given,
   };
   // What is given back has functions of this pass in it, and each of them holds all that is named here: every value of

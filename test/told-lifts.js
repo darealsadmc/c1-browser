@@ -16,7 +16,8 @@ export function valueOf(v) {
   return v.what === 'text' ? { c: v.id } : { o: v.id };
 }
 /** The lift as one line, without its shapes and ways. `more`: what else belongs into that line */
-export function liftOf({ runs, steps, dispatch, isHandler, listed, literalOf, began, globals, nameOf }, more = {}) {
+export function liftOf(lifted, more = {}) {
+  const { runs, steps, dispatch, isHandler, listed, literalOf, began, globals, variables, nameOf } = lifted;
   const [code, cuts, arrays, plain, handlers] = [new Set(), new Map(), new Set(), new Set(), new Set()];
   const copied = new Set();
   const value = (v) => {
@@ -88,7 +89,7 @@ export function liftOf({ runs, steps, dispatch, isHandler, listed, literalOf, be
   });
   const all = {
     pausing: !!dispatch.isPausing,
-    runs: runs.map(({ memory, program, pc, things, outputs, constants, from, until, ...r }) => ({
+    runs: runs.map(({ memory, program, pc, things, outputs, constants, unsaid, from, until, ...r }) => ({
       ...(Number.isFinite(from) && { from }),
       ...(Number.isFinite(until) && { until }),
       memory: value(memory),
@@ -97,6 +98,7 @@ export function liftOf({ runs, steps, dispatch, isHandler, listed, literalOf, be
       things: pairs(things),
       outputs: [...outputs.values()].map(told),
       constants: [...(constants ?? [])],
+      unsaid: [...(unsaid ?? [])],
       ...{ said: known(r.asWritten), named: known(r.asNamed), ahead: known(r.asRead) },
       entry: r.entry,
       ...(r.parent && { caller: callerOf(r.parent) }),
@@ -119,6 +121,7 @@ export function liftOf({ runs, steps, dispatch, isHandler, listed, literalOf, be
   const about = {
     ...{ sites: [...sites].map(([id, site]) => [id, `${site}`]), names: [...names], spoken: [...spoken] },
     globals: [...(globals ?? [])],
+    originals: [...(variables ?? [])],
     ...{ own: from(OWN), workedOut: from(WORKED_OUT), cuts: [...cuts.values()] },
   };
   return str({ ...all, ...more, ...about });

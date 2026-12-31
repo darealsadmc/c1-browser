@@ -70,6 +70,18 @@ test('the core walks as JavaScript does through functions that wait', { skip }, 
   new Shadow([...records], eyes).run(stepsOf(records));
   for (const [eye, count] of Object.entries(heard)) assert.ok(count, eye);
 });
+// Built-in functions that were bound, called where they were bound and later, with what a loop calculated or not.
+const BOUND = `const a = [4, 7], out = []; const put = a.push.bind(a), join = a.join.bind(a, '-'), take = a.pop.bind(a);
+  const both = put.bind(null, 3), call = Function.prototype.call.bind(a.join), code = String.fromCharCode.bind(null);
+  const apply = Function.prototype.apply.bind(Math.max), twice = Function.prototype.call.bind(Function.prototype.call, a.join);
+  const own = function (n) { return this.length + n; }.bind(a, 2), none = a.indexOf.bind(a), F = [join, a.at.bind(a, -1)];
+  for (let i = 0; i < 5; i++) { put(i); both(i * 2); take(); const late = a.concat.bind(a, i * 3), at = a.at.bind(a);
+    out.push(join(), call(a, '+'), call([i]), code(65 + i, 66), apply(null, [i, 2]), twice(a, i), own(), none(i), F[i & 1](), late(1).length, at(i));
+    put(...out.slice(0, 2)); Math.max.bind(null, ...a)(i); }
+  for (let i = 0, last; i < 4; i++) { if (last) out.push(last(i)); last = a.indexOf.bind(a, i + 3); } out.join();`;
+test('the core walks as JavaScript does through functions that were bound', { skip }, async () => {
+  same(await recordsOf(BOUND));
+});
 const CLASSES = {
   'a constructor and a method above': `class A { constructor(x) { this.x = x; } get() { return this.x; } } class B extends A { constructor(x) { super(x + 1); this.y = 2; } get() { return super.get() * this.y; } } let s = 0; for (let i = 0; i < 6; i++) s += new B(i).get(); s;`,
   'constructors that nobody wrote': `class A { constructor(...x) { this.x = x; } } class B extends A {} class C extends B { z = 3; } let s = 0; for (let i = 0; i < 6; i++) s += new C(i, 2).x.length; s;`,

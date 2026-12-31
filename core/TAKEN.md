@@ -135,6 +135,13 @@ none of these programs has, such as a VM whose functions were not all read, or a
 failed once say so. The comparison has 21 instructions in which something fails for one input and not for another. 17 of
 21 planted faults showed.
 
+`core/src/decompile/names.rs` takes `namesFor` and `needsOf` of `src/decompile.js`. `core/src/decompile/blocks.rs` and
+`turns.rs` take `asBlocks`, `withExactPlaces`, `withoutNameless` and what they call: the ways of an instruction become
+blocks of statements in the order in which it did things. `test/core-written.test.js` compares both, also on seven
+machines that take entries off a list whose length nobody knows. 61 of 93 planted faults showed on 1,242 lifts. Most of the
+others decide about names that no program of ours has, such as a reserved word or a register of an outer function, and
+nine are about what a call finds that was made in the same instruction.
+
 ## Not taken yet
 
 - What only the formulas of a program need, all that hangs on `isNew` of the eyes: spreads, `for in`, accessors,
@@ -163,3 +170,12 @@ them. `test/core-decoders.test.js` and `test/core-dispatcher.test.js` compare al
 `node bench/core-walk.js FILE` does the first for a recorded trace and prints only counts, the eye and the step of the
 first difference, time and memory. The way `as for sources` also has the eyes that only `src/taint.js` asks for: `caught`,
 `runsWith`, `oneOf`, `isShared`, `isAsked` and `everyRead`, and which list was passed entry by entry.
+
+The way `with the helpers of the lift` has the first helpers of `src/lift.js` as well: `counted-from`, `unproven-numbers`
+(without the places in the code that it counts), `from-input` and `possible-flows`. Both sides (`test/helped.js`,
+`core/src/walk/helped.rs`) tell them everything that the walk hears and make a number of each answer.
+`test/core-helped.test.js` has random programs of what these helpers have a rule for. 65 faults were planted, 47 were
+shown. Not shown, so not known to be the same: what `apply` and `call` in one another hand on, a borrowed `add` on
+something that is no collection, bound functions of the script that a built-in function calls, a row of flows that takes
+more than one round, and what is forgotten when nobody knows where something was written.
+C1 does not use them yet: they wait for the rest of the lift.

@@ -55,9 +55,11 @@ function asBlocks(b, helper, places) {
   const asking = (ways, asked) => {
     const done = ways[0].names ?? [];
     const names = [...done, ...Array.from({ length: asked }, helper)];
-    const flags = new Map(); // Number of a call -> the variable that says whether it threw
+    // Number of a call -> the variable that says whether it threw. What no call threw has a number below 0: nothing
+    // could set a variable for it.
+    const flags = new Map();
     for (const [f] of ways.flatMap((w) => w.conditions))
-      if (f[0] === 'threw' && f[1] < names.length && !flags.has(f[1])) flags.set(f[1], helper());
+      if (f[0] === 'threw' && f[1] >= 0 && f[1] < names.length && !flags.has(f[1])) flags.set(f[1], helper());
     const named = (f) =>
       change(f, (g) => (g[0] === 'result' ? (names[g[1]] ?? g) : g[0] === 'threw' ? (flags.get(g[1]) ?? g) : g));
     const body = [];
@@ -72,7 +74,12 @@ function asBlocks(b, helper, places) {
       const early = ways[0].effects.filter((e) => e.since === done.length + n);
       if (early.length) {
         const isMade = (e) => e.to[0] === 'cell' && e.to[1][0] === 'result';
-        const all = early.map((e) => ({ to: insideOf(named(e.to), kept), f: kept(named(e.f)), isNew: isMade(e) }));
+        const all = early.map((e) => ({
+          to: insideOf(named(e.to), kept),
+          f: kept(named(e.f)),
+          isNew: isMade(e),
+          isPopped: e.isPopped,
+        }));
         const isChanged = (g) =>
           all.some((e) => !e.isNew && places.changes(e.to, g, e.f)) && !speaksOfLater(g, names, done.length + n);
         keep(keeper(isChanged, helper));
@@ -164,6 +171,19 @@ function asBlocks(b, helper, places) {
   };
   block(b.id, end);
   return blocks;
+}
+/**
+ * The instructions as they can be written down, and their blocks. `written`: with their operands, see writtenOf().
+ * `helper`: gives the name of another variable.
+ */
+export function blocksOf(written, places, helper) {
+  const instructions = written.map((b) => withoutNameless(b, places));
+  // Which place the handlers are in is a matter of the interpreter.
+  const withoutHandlers = (b) => ({
+    ...b,
+    ways: b.ways.map((w) => withExactPlaces({ ...w, effects: w.effects.filter((e) => !e.isHandler) }, places.own)),
+  });
+  return { instructions, blocks: instructions.map(withoutHandlers).flatMap((b) => asBlocks(b, helper, places)) };
 }
 // Whether a question asks if the same value is another number than the one in `test`.
 function otherValue([op, of, is]) {
@@ -305,6 +325,7 @@ const isBehindEnd = (to, f) => {
   const length = ['cell', to[1], num('length')];
   return [...walk(same(to, length) ? f : to[2])].some((g) => same(g, length));
 };
+const sizeOf = (f) => [...walk(f)].length;
 function lateReads(effects, places) {
   const [late, written] = [new Map(), []];
   for (const { to, f, push, isNew } of pushes(effects)) {
@@ -317,7 +338,7 @@ function lateReads(effects, places) {
     if (!isNew || isBehindEnd(to, f)) written.push({ to, f });
   }
   // An entry goes before the length that finds it.
-  return [...late.values()].sort((a, b) => str(b).length - str(a).length);
+  return [...late.values()].sort((a, b) => sizeOf(b) - sizeOf(a));
 }
 // An instruction that is not explained stands in the code by its number and address. What it did to registers and
 // memory is not known, so nothing before it may be left out. Where it went next is known from the recording.
@@ -340,7 +361,15 @@ const asNumber = (test) => (isYesOrNo(test) ? ['number', test] : ['?', test, num
 // `c ? a : b` instead of two sides, when all they do is give one place another value.
 function choice(test, yes, no) {
   const [a, b] = [yes.body ?? [], no.body ?? []];
-  if (yes.go !== undefined && yes.go === no.go && a.length === 1 && b.length === 1 && same(a[0].to, b[0].to)) {
+  if (
+    yes.go !== undefined &&
+    yes.go === no.go &&
+    a.length === 1 &&
+    b.length === 1 &&
+    same(a[0].to, b[0].to) &&
+    !a[0].kept &&
+    !b[0].kept
+  ) {
     const f =
       a[0].f[1] === 1 && b[0].f[1] === 0 && isNum(a[0].f) && isNum(b[0].f)
         ? asNumber(test)
@@ -436,10 +465,11 @@ const NOT_FREE = new Set([
   'unexplained',
   'vm',
 ]);
+const IS_OBJECT = /^o#?\d+$/; // Named by its number or by where it was met, see src/instructions.js and src/lift.js
 // Short names: Map text of a formula -> { name, kind, f }. `kind` is own (r3 is a variable), list, variable,
 // or function, one of the script that the code declares.
 // `taken` are the names of lists and variables in all functions, `common` the variables that all of them share.
-function namesFor(
+export function namesFor(
   formulas,
   written,
   places,
@@ -491,6 +521,9 @@ function namesFor(
     if (names.has(str(g))) continue;
     const called = g[0] === 'object' ? functions.of(g[1], taken) : null;
     if (called) names.set(str(g), { name: called, kind: 'function', f: g });
+    // An object that is only handed on, such as `this.scope`, is one that the program takes like any list.
+    if (!called && g[0] === 'object' && IS_OBJECT.test(g[1]))
+      names.set(str(g), { name: call('mem'), kind: 'list', f: g });
     if (g[0] !== 'var') continue;
     const name = /^t\d+$/.test(g[1]) ? g[1] : (common.get(g[1]) ?? call(original(g[1]) ?? 'v'));
     if (places.shared.has(g[1])) common.set(g[1], name);
@@ -835,15 +868,9 @@ function functionOf({ lifted, explained, guests, naming }, guest) {
   }
   const places = new Places(own, guests.shared, showsSame);
   places.see(written.flatMap((b) => b.ways.flatMap((w) => w.effects)));
-  const instructions = written.map((b) => withoutNameless(b, places));
   let helpers = 0;
   const helper = () => ['var', `t${helpers++}`];
-  // Which place the handlers are in is a matter of the interpreter.
-  const withoutHandlers = (b) => ({
-    ...b,
-    ways: b.ways.map((w) => withExactPlaces({ ...w, effects: w.effects.filter((e) => !e.isHandler) }, own)),
-  });
-  const blocks = instructions.map(withoutHandlers).flatMap((b) => asBlocks(b, helper, places));
+  const { instructions, blocks } = blocksOf(written, places, helper);
   const all = new Map(blocks.map((b) => [b.id, b]));
   // Addresses that no step reached.
   const goals = [...all.values()].flatMap((b) => endsOf(b.end).map((e) => e.go));
@@ -995,7 +1022,9 @@ export function decompile(lifted, explained, { run: index = 0, others = [] } = {
     taken: new Set(),
     common: new Map(),
     variables: lifted.variables,
-    functions: new NamedFunctions(lifted.textOf, lifted.makers),
+    functions: new NamedFunctions(lifted.textOf, lifted.makers, (name) =>
+      lifted.runs.find((r) => r.things.has(name))?.things.get(name),
+    ),
   };
   const about = { lifted, explained, guests, naming };
   const main = functionOf(about, guests.main);
@@ -1051,7 +1080,7 @@ export function decompile(lifted, explained, { run: index = 0, others = [] } = {
       `the handlers stand where they stood in the recording, and ${lifted.unfollowed.join(', ')} can move them`,
     );
   const heading = headingOf(takes, assumptions(leftOut.length, inside, [...same.values()].filter(Boolean)));
-  const lines = [...heading, ...interpreterIn(inside), ...inside, { text: '}' }];
+  const lines = [...heading, ...interpreterIn(inside, lifted.lacks), ...inside, { text: '}' }];
   const listed = joinedListing(parts.map((f) => f.listing()));
   const ran = new Set(listed.filter((r) => r.count).map((r) => r.pc));
   const code = marked(lines, found, new Set(listed.map((r) => r.pc).filter((pc) => !ran.has(pc))));
@@ -1157,7 +1186,7 @@ function guestText(f, { all, guests, main, start, naming }) {
     if (inside || known.some(({ v }) => v !== known[0].v)) return inside;
     // The same object each time, which only this function uses.
     const { v } = known[0];
-    if (known.length < 2 && !guests.isOfInterpreter(known[0].run, known[0].cell, v)) return null;
+    if (known.length < 2 && !guests.isOfInterpreter(known[0].run, known[0].cell)) return null;
     const extra = start.params.find((p) => p.value === v) ?? { name: `mem_${v.id}`, value: v };
     if (!start.params.includes(extra)) start.params.push(extra);
     naming.taken.add(extra.name);
@@ -1466,7 +1495,7 @@ export function reachable(all, entry) {
 
 // The places a function finds something in when it begins: [{ name, f, kind, live }]. A variable for a list that the
 // program sets each time before it reads it is none of them.
-function needsOf(formulas, names, live, written) {
+export function needsOf(formulas, names, live, written) {
   const needs = new Map();
   const isLive = (f) => live.has(str(f)) || !written.has(str(f));
   const add = (name, f, kind) => needs.has(name) || needs.set(name, { name, f, kind, live: live.has(str(f)) });

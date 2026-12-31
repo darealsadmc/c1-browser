@@ -15,14 +15,14 @@ fn word(all: &mut Formulas, text: &str) -> F {
     let text = all.word(text);
     all.constant(Val::Text(text))
 }
-fn length_of(all: &mut Formulas, list: F) -> F {
+pub fn length_of(all: &mut Formulas, list: F) -> F {
     let length = word(all, "length");
     all.make_as(Kind::CELL, &[Item::Formula(list), Item::Formula(length)])
 }
-fn cell(all: &mut Formulas, list: F, at: F) -> F {
+pub fn cell(all: &mut Formulas, list: F, at: F) -> F {
     all.make_as(Kind::CELL, &[Item::Formula(list), Item::Formula(at)])
 }
-fn plus(all: &mut Formulas, a: F, n: f64) -> F {
+pub fn plus(all: &mut Formulas, a: F, n: f64) -> F {
     let n = all.number(n);
     all.make_as(Kind::ADD, &[Item::Formula(a), Item::Formula(n)])
 }
@@ -38,7 +38,7 @@ fn added(all: &Formulas, f: F, of: F) -> Option<f64> {
 
 /// How far from the end of the list each entry lies that a formula reads, in the order in which it reads them. Nothing
 /// if it does something else with the list, or does not read an entry each time.
-fn taken_from(all: &Formulas, f: F, list: F, length: F) -> Option<Vec<f64>> {
+pub fn taken_from(all: &Formulas, f: F, list: F, length: F) -> Option<Vec<f64>> {
     if f == list {
         return None;
     }

@@ -53,16 +53,35 @@ export class Lists {
 
   // --- Places that were chosen ---
 
-  /** Something was written to a place that `by` chose. It could have been any other one, so each entry tells of it. */
-  choose(v, by) {
-    this.#chosen.set(v.id, { by, since: new Set(), nodes: new Map() });
+  /**
+   * Something was written to a place that `by` chose. It could have been any other one, so each entry tells of it.
+   * `name`: only what is there can have been written, and with `isAny` also what has no number as its name.
+   */
+  choose(v, by, { name, isAny = false } = {}) {
+    const before = this.#chosen.get(v.id);
+    const { names = new Set(), since = new Set() } = before ?? {};
+    const isWide = name === undefined;
+    if (isWide) since.clear();
+    else {
+      since.delete(name);
+      names.add(name);
+    }
+    this.#chosen.set(v.id, {
+      by,
+      since,
+      names,
+      isWhole: isWide || !!before?.isWhole,
+      isAny: isAny || !!before?.isAny,
+      nodes: new Map(),
+    });
   }
   isChosen = (v) => this.#chosen.has(v.id);
   /** The node of an entry, together with what chose the last place, unless this one was written after that. */
   at(id, key) {
     const node = this.#fields.get(id)?.get(key);
-    const chosen = node && isWhole(key) ? this.#chosen.get(id) : undefined;
+    const chosen = node && key !== 'length' ? this.#chosen.get(id) : undefined;
     if (!chosen || chosen.since.has(key)) return node;
+    if (!(chosen.isWhole && isWhole(key)) && !chosen.isAny && !chosen.names.has(key)) return node;
     // The same entry gives the same node each time, or a walk through a list that holds itself never ends.
     if (!chosen.nodes.has(node)) chosen.nodes.set(node, picked(node, chosen.by));
     return chosen.nodes.get(node);

@@ -32,6 +32,8 @@ export const CALLS = words(
 export const JOINS = words('concat join replace replaceAll stringify toString');
 // These call a function they are given with one entry of a list after the other.
 export const EACH = words('every filter find findIndex flatMap forEach map some');
+// These stop at the first entry for which the function says yes, or no.
+export const ASKS = words('every find findIndex findLast findLastIndex some');
 // What the first parameters of a function are that these call: an entry, the place of one, or what it gave before.
 export const GIVES = {
   ...Object.fromEntries([...EACH, 'findLast', 'findLastIndex'].map((name) => [name, ['entry', 'at']])),

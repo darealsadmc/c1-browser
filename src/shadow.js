@@ -416,6 +416,11 @@ const numbered = (list = [], isKept = false) => ({
     if (!isKept || list[id] === undefined) list[id] = v;
   },
 });
+// Whether the place that is read can be another one the next time.
+const isLookedFor = (object, key) => object.op !== 'const' || key.op !== 'const';
+// Whether a place was found by another object or another key than these. Two constants are the same one.
+const isOtherWay = (was, ...now) =>
+  was.some((node, n) => node !== now[n] && !(node.op === 'const' && now[n].op === 'const'));
 // Where in the code a function is right now.
 const siteOf = ({ code, last }) => `${code.number}:${last?.offset}`;
 const isFunctionOf = (node, { script, start }) => {
@@ -823,6 +828,7 @@ export class Shadow {
     this.#frames.push(frame);
     this.#eyes.enter?.(frame, caller, passed);
     const built = this.#builtBy(caller, values[0]);
+    frame.built = built;
     values.forEach((v, n) => {
       const node =
         !n && built
@@ -843,7 +849,7 @@ export class Shadow {
     const { call } = caller ?? {};
     if (call?.name !== 'new' || call.built || !(v instanceof Ref) || !this.#eyes.isNew?.(v)) return null;
     if (call.callee.v?.what !== 'function') return null;
-    call.built = this.#made(caller, { name: 'fresh', kind: 'instance', args: [] }, v);
+    call.built = this.#made(caller, { name: 'fresh', kind: 'instance', args: [], by: call.callee.v.id }, v);
     return call.built;
   }
   // `this` and every argument, also those without a parameter, which only the caller shows.
@@ -974,6 +980,9 @@ export class Shadow {
     }
     if (!gone) return;
     const top = this.#frames.at(-1);
+    // A loop in the constructor has made a stretch of its own: from there on the new object is in a variable.
+    const built = top?.call?.built;
+    if (built && built === gone.built) top.call.built = this.#get(gone, '<this>');
     // What a generator gives when it stops is what the call gives.
     const gave = /^(Return|SuspendGenerator)$/.test(gone?.last?.name);
     if (top) top.returned = gave && gone.outside === top.outside ? gone.acc : undefined;
@@ -1154,14 +1163,14 @@ export class Shadow {
       node = { op: 'cell', args: [object, key], v, cell, serial: ++this.#serial };
       if (cell) this.#cells.set(cell, { node, epoch: this.#written, at: this.steps });
     } else if (
-      (typeof key.v === 'number' || typeof v === 'number') &&
+      (typeof key.v === 'number' || typeof v === 'number' || (this.#eyes.everyRead && isLookedFor(object, key))) &&
       node.cell !== cell &&
       object.v.what !== 'scope'
     ) {
       // Known, because it was written in this stretch. That it was read all the same matters when a VM runs code it
       // just wrote, or keeps its position as `machine.at`.
       node = { op: 'cell', args: [object, key], v, cell, from: node, serial: ++this.#serial };
-    } else if (this.#eyes.everyRead && node.op === 'cell' && node.args[1] !== key && key.op !== 'const') {
+    } else if (this.#eyes.everyRead && node.op === 'cell' && node.cell === cell && isOtherWay(node.args, object, key)) {
       // The same place, but found in another way.
       node = { op: 'cell', args: [object, key], v, cell, from: node, serial: ++this.#serial };
     }
@@ -2489,6 +2498,22 @@ export class Shadow {
       };
     return true;
   }
+  // A built-in function that was bound: `see()` is `a.join('-')` after `see = a.join.bind(a, '-')`. An object stays the
+  // same until the call. What another instruction calculated and bound is not known here, nor what an input decided.
+  #withoutBind([callee, ...args], on, isLookedUp) {
+    const made = callee.v instanceof Ref && callee.v.what === 'bound' && this.#bound.get(callee.v.id);
+    if (!made || isLookedUp(callee) || !/^(native|bound)$/.test(made.target.v?.what)) return [[callee, ...args], on];
+    const isNow = made.epoch === this.#epoch;
+    if (!isNow && !made.isFixed) return [[callee, ...args], on];
+    const [given, ...first] = made.args.map((node) => (isNow ? node : constant(node.v)));
+    const self = !given || given.v === null ? constant(undefined) : given; // `fromCharCode.bind(null)` needs none
+    // `f = call.bind(join)` is join with the first argument for `this`.
+    const isCall = made.target.v.about === 'call' && /^(native|bound)$/.test(self.v?.what);
+    const [target, receiver, ...passed] = isCall
+      ? [self.v, first[0] ?? args.shift() ?? constant(undefined), ...first.slice(1)]
+      : [made.target.v, self, ...first];
+    return this.#withoutBind([constant(target), ...passed, ...args], receiver, isLookedUp);
+  }
   #callOf(f, target, receiver, names, isSpread = false) {
     const args = names.map((r) => this.#get(f, r));
     this.#call(f, this.#get(f, target), receiver, args, isSpread);
@@ -2504,7 +2529,7 @@ export class Shadow {
     const isLookedUp = (node) => (node.op === 'cell' && node.args[1].op !== 'const') || !!this.#eyes.isChosen?.(node);
     const [callee, receiver, ...passed] = isSpread
       ? [late[0], on, ...late.slice(1)]
-      : withoutCall(late, on, isLookedUp);
+      : withoutCall(...this.#withoutBind(late, on, isLookedUp), isLookedUp);
     const lookedUp = isLookedUp(callee);
     const native = callee.v instanceof Ref && callee.v.what === 'native';
     const name = native ? callee.v.about : '';
@@ -2541,7 +2566,14 @@ export class Shadow {
       // What it holds now depends on how much was in the list, also if the script made it out of constants.
       if (isSpread && native && !node.pure && receiver.v instanceof Ref) this.#worked.add(receiver.v.id);
       if (native && v !== OTHER && this.#isForCode) this.#definesAccessor(name, receiver, args);
-      if (native && name === 'bind' && v instanceof Ref) this.#bound.set(v.id, { epoch: this.#epoch, args });
+      const isFixedHere = (n) => (n.op === 'const' || n.v instanceof Ref) && !this.#eyes.isGiven?.(n);
+      if (native && name === 'bind' && v instanceof Ref)
+        this.#bound.set(v.id, {
+          epoch: this.#epoch,
+          target: receiver,
+          args,
+          isFixed: [receiver, ...args].every(isFixedHere),
+        });
       this.#eyes.call?.(node, f);
       const isCut = native && !lookedUp && !isSpread && name === 'splice' && this.#cutOff(receiver, args, was);
       const changed = native && !isCut ? writtenBy(name, receiver, args) : [];
