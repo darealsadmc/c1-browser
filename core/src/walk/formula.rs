@@ -151,7 +151,7 @@ impl State<'_> {
             return size.exact;
         }
         let whole = *self.nodes.get(node);
-        let (base, more) = if whole.op == Op::Two(Sign::Add) {
+        let (base, more) = if whole.op == Op::Two(Sign::Add) && self.is_const(whole.args[1]) {
             (whole.args[0], number(self.v(whole.args[1])).unwrap_or(0.0))
         } else {
             let base = self.nodes.with_value(node, whole.v);
@@ -167,10 +167,10 @@ impl State<'_> {
         self.nodes.set_size(node, Size { exact, ..size });
         exact
     }
-    /// The same node once more, with another `low`
+    /// The same length once more. How long the list is hangs on `low`, so it is worked out again.
     pub(super) fn with_low(&mut self, node: N, low: f64) -> N {
         let made = self.nodes.with_value(node, self.v(node));
-        self.nodes.set_size(made, Size { low, ..self.nodes.size(node) });
+        self.nodes.set_size(made, Size { low, exact: NONE, ..self.nodes.size(node) });
         made
     }
     /// Whether a place is counted from how long its list is. `end`: that length, if the instruction made it longer
