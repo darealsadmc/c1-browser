@@ -176,6 +176,7 @@ export class Taint {
   // script wrote it. Object -> the step in which it was made.
   #kids = new WeakMap();
   #counts = new Map(); // List or bytes -> what chose how many entries they have, and none of the entries
+  #plain = new WeakMap(); // The first read of a place -> the same without what chose the place, see heldBy()
   #wrote = new Map();
   #madeAt = new Map();
   #unsplit = new WeakMap(); // Sources of a text that was put together, nobody knows how -> the length of that text
@@ -295,8 +296,11 @@ export class Taint {
     if (gone.reaction && gone.last?.name === 'Return') this.#promises.gives(gone.reaction, gone.acc);
     if (!caller || !/^(Return|SuspendGenerator)$/.test(gone.last?.name)) return;
     caller.ran = true;
-    const { v } = caller.call?.callee ?? {};
-    if (v instanceof Ref && v.what === 'function' && v.about === `${gone.code.script}:${gone.code.start}`) return;
+    const { callee, receiver, args, name } = caller.call ?? {};
+    const isIt = (one) => one?.v?.what === 'function' && one.v.about === `${gone.code.script}:${gone.code.start}`;
+    const called = [callee, ...(/^(call|apply)$/.test(name) ? [receiver, args[0]] : [])].find(isIt);
+    if (called) gone.acc = this.#pickedIn(gone.acc, called); // Another function would have given something else
+    if (called && called === callee) return;
     const own = this.sources(gone.acc);
     const { from, refs, sure, all } = (caller.back ??= { from: NONE, refs: [], sure: null, all: [], count: 0 });
     caller.back.count++;
@@ -306,7 +310,7 @@ export class Taint {
     caller.back.from = union(from, own);
     caller.back.sure = both(sure, certain(own));
     // What reduce(), every() and the like give is what the last run gave, and a longer list has another last one.
-    const count = v?.what === 'native' && this.#counts.get(caller.call.receiver?.v?.id);
+    const count = callee?.v?.what === 'native' && this.#counts.get(receiver?.v?.id);
     if (count && gone.acc.v !== undefined) gone.acc = picked(gone.acc, count);
   }
   // A built-in runs this function for the entries of a list, Map or Set, or for the letters of a text: { of, at, some,
@@ -343,9 +347,9 @@ export class Taint {
   #entryGiven(node, what, { of, at, some, before }) {
     if (what === 'at') this.#by.set(node, CONSTANT);
     if (what === 'before' && before && isSame(before.v, node.v)) this.#by.set(node, before);
-    else if (what === 'before' && !before && at === 1 && this.#isAt(of.v, 0, node.v)) this.#took(node, of.v, 0);
+    else if (what === 'before' && !before && at === 1 && this.#isAt(of.v, 0, node.v)) this.#tookFrom(node, of, 0);
     else if (what === 'entry' && at !== undefined && isList(of.v) && this.#isAt(of.v, at, node.v))
-      this.#took(node, of.v, at);
+      this.#tookFrom(node, of, at);
     else if (what === 'entry' && at !== undefined && typeof of.v === 'string') this.#letterGiven(node, of, at);
     if (what === 'at' || node.v === undefined || this.#by.has(node)) return;
     this.#by.set(node, some);
@@ -613,9 +617,15 @@ export class Taint {
   }
   // `node` is what the list or text `of` holds at `at`.
   #entry(node, { of, at }) {
-    if (typeof of.v !== 'string') return this.#took(node, of.v, at);
+    if (typeof of.v !== 'string') return this.#tookFrom(node, of, at);
     if (typeof node.v === 'string') this.#by.set(node, partOf(of, at, node.v));
     return undefined;
+  }
+  // The same from an object that was chosen itself.
+  #tookFrom(node, of, key) {
+    const from = this.#pickedIn(this.#took(node, of.v, key), of);
+    this.#by.set(node, from);
+    return from;
   }
   #took(node, v, key) {
     const from = this.#held(node, v, { op: 'const', v: key }) ?? CONSTANT;
@@ -625,6 +635,7 @@ export class Taint {
   }
   // A new list with the entries of another one, or with the characters of a text.
   #copyList(v, node, given = []) {
+    if (this.#chosenBy(node).size) return false;
     if (typeof node?.v === 'string') {
       let at = 0;
       const parts = [...node.v].map((char) => ({ node: partOf(node, (at += char.length) - char.length, char) }));
@@ -655,7 +666,8 @@ export class Taint {
   #copyFields(v, from) {
     const isClear = ({ v: one }) =>
       !(one instanceof Ref) || (isPlain(one) && !isList(one) && !this.#rest(one) && !this.#symbols.has(one.id));
-    if (!from.every((node) => node && typeof node.v !== 'string' && isClear(node))) return false;
+    if (!from.every((node) => node && typeof node.v !== 'string' && isClear(node) && !this.#chosenBy(node).size))
+      return false;
     for (const { v: one } of from)
       for (const [key, node] of (one instanceof Ref && this.#fields.get(one.id)) || []) {
         this.#put(v.id, key, node);
@@ -1261,7 +1273,9 @@ export class Taint {
     if (target.name === 'create' && target.given[0]?.v instanceof Ref) this.#parents.add(target.given[0].v.id);
     if (passes && isList(node.v) && !/^(slice|subarray|splice)$/.test(target.name))
       this.#counted(node.v, [target.self?.v, target.given[0]?.v].filter(isList));
-    if (passes && (back.length ? this.#collects(node, target, all) : this.#follows(node, target))) return;
+    // A copy of an object that was chosen is made of it as a whole.
+    const isCopy = isObject(node.v) && !this.#known(node.v) && objects.some((one) => this.#chosenBy(one).size);
+    if (passes && !isCopy && (back.length ? this.#collects(node, target, all) : this.#follows(node, target))) return;
     if (node.v instanceof Ref && !isCode(node.v)) {
       const isNew = !this.#known(node.v);
       const entry = maybe(node, isNew ? this.#sure(node, target, passes, sure) : NOTHING);
@@ -1336,7 +1350,7 @@ export class Taint {
     if (map && name === 'get') {
       const entry = map.get(Lists.keyOf(given[0]));
       const from = entry && isSame(entry.v, node.v) ? entry : (this.#rest(v, true) ?? CONSTANT);
-      this.#got.set(node, { from, key: given[0] });
+      this.#got.set(node, { from, key: given[0], of: self });
       this.#adopt(node.v, from);
       return;
     }
@@ -1349,12 +1363,13 @@ export class Taint {
     this.#got.set(node, {
       from: this.#took(node, v, at),
       key: this.#choice(place.op && place, this.#fromEnd(v, place)),
+      of: self,
     });
   }
   #found(node, { self }, all) {
     if (!isList(self?.v) || !all.length) return;
     const from = node.v === undefined ? CONSTANT : this.#took(node, self.v, all.length - 1);
-    this.#got.set(node, { from, key: made(this.#back.get(node)) });
+    this.#got.set(node, { from, key: made(this.#back.get(node)), of: self });
   }
   // Lists made of what functions of the script gave, one entry each time.
   #collects(node, { name, self, given }, all) {
@@ -1593,7 +1608,10 @@ export class Taint {
       if (!isPlain(v)) return put(path, value);
       for (const [key, field] of fields ?? []) visit([...path, String(key)], field);
       for (const field of this.#lists.mapOf(v)?.values() ?? []) visit([...path, '*'], field);
-      const rest = [this.#rest(v), ...this.#namesIn(v), this.#symbols.get(v.id)].filter(Boolean);
+      const way = this.#chosenBy(value);
+      const rest = [this.#rest(v), ...this.#namesIn(v), this.#symbols.get(v.id), way.size && fixed(way)].filter(
+        Boolean,
+      );
       if (rest.length) put(path, made(rest));
       for (const held of this.#holds.get(v.id)?.values() ?? []) visit([...path, '*'], held);
       return undefined;
@@ -1700,7 +1718,8 @@ export class Taint {
   #join(node, inputs) {
     const own = this.#own(node);
     if (own) this.#readAt(own, this.#when.get(node));
-    const sets = inputs.map(([input, how]) => [this.#sources.get(input) ?? NONE, how]).filter(([set]) => set.size);
+    const setOf = (input, how) => (how === 'way' ? choices : (set) => set)(this.#sources.get(input) ?? NONE);
+    const sets = inputs.map(([input, how]) => [setOf(input, how), how]).filter(([set]) => set.size);
     if (node.op === 'fixed') return node.from;
     if (!own && !sets.length) return NONE;
     if (!own && sets.length === 1 && sets[0][1] === 'value') return sets[0][0];
@@ -1740,9 +1759,44 @@ export class Taint {
     const target = this.#target(node);
     return this.#passes(target) ? null : this.#title(target);
   }
+  // What a value is made of that was read from a place. A place that was read before in another way has the node of
+  // that first read. What chose it there says nothing about this read.
+  #heldBy(node) {
+    const { from, cell } = node;
+    if (!from) return this.#by.get(node);
+    let first = from;
+    while (cell && first.op === 'cell' && first.cell === cell && first.from) first = first.from;
+    if (first.op !== 'cell' || first.cell !== cell || !cell) return first;
+    if (!this.#plain.has(first)) {
+      const [object, key] = first.args;
+      const plain = {
+        ...first,
+        args: [isObject(object.v) ? { ...CONSTANT, v: object.v } : object, { ...CONSTANT, v: key.v }],
+      };
+      this.#plain.set(first, plain);
+      for (const known of [this.#by, this.#when]) if (known.has(first)) known.set(plain, known.get(first));
+      if (this.#underOther.has(first)) this.#underOther.add(plain);
+    }
+    return this.#plain.get(first);
+  }
+  // What chose this place or its object, where a reading did.
+  #way({ args: [object, key] }) {
+    const way = this.#chosenBy(object);
+    return key.op === 'const' ? way : union(asChoice(this.sources(key)), way);
+  }
+  // What chose this object among others. What is in it is told by its fields.
+  #chosenBy(node) {
+    return isObject(node?.v) && node.v.what !== 'scope' ? choices(this.sources(node)) : NONE;
+  }
+  // The same value, which was found in an object that was chosen.
+  #pickedIn(node, object) {
+    const way = this.#chosenBy(object);
+    return way.size ? picked(node, fixed(way)) : node;
+  }
   #inputs(node) {
     if (this.#watch.nameOf?.(node)) return [];
     const value = (list) => list.filter(Boolean).map((input) => [input, 'value']);
+    const way = (object) => (isObject(object?.v) && object.v.what !== 'scope' ? [[object, 'way']] : []);
     if (node.op === 'cell') {
       const [object, key] = node.args;
       if (node.as === 'char')
@@ -1750,10 +1804,10 @@ export class Taint {
           [object, 'value'],
           [key, 'choice'],
         ];
-      const from = node.from ?? this.#by.get(node);
-      return [...value([from]), ...(typeof object.v === 'string' ? value([object]) : []), [key, 'choice']];
+      const whole = typeof object.v === 'string' ? value([object]) : [];
+      return [...value([this.#heldBy(node)]), ...whole, [key, 'choice'], ...way(object)];
     }
-    if (isGiven(node)) return value([this.#by.get(node)]);
+    if (node.op === 'const' || isGiven(node)) return value([this.#by.get(node)]);
     if (node.op === 'together' || node.op === 'picked') return value(node.args);
     if (node.op === 'call' && node.callee) {
       const named = this.#target(node);
@@ -1761,7 +1815,7 @@ export class Taint {
     }
     if (node.op === 'maybe') return [[node.args[0], 'maybe']];
     const got = this.#got.get(node);
-    if (got) return [...value([got.from]), ...(got.key ? [[got.key, 'choice']] : [])];
+    if (got) return [...value([got.from]), ...(got.key ? [[got.key, 'choice']] : []), ...way(got.of)];
     const target = node.op === 'call' && !isNew(node) ? this.#target(node) : null;
     const { self } = target ?? {};
     const isTaken = known.TAKES.has(target?.name) && self?.v instanceof Ref && this.#passes(target);
@@ -1770,10 +1824,16 @@ export class Taint {
     const args = [...node.args.filter((arg) => !isIdle(arg)), ...(this.#back.get(node) ?? [])];
     if (target && known.ABOUT.has(target.name) && !target.given[1]?.v?.id && this.#passes(target)) return value(args);
     if (isTaken) return [...value([...args, ...this.#inside(args)]), ...this.#inside([self]).map((in_) => [in_, 'maybe'])]; // prettier-ignore
-    if (!args.some(({ v }) => v instanceof Ref)) return value(args);
+    if (node.op === 'call' && node.callee)
+      return [...way(node.callee), ...this.#ofParts(node, args).map((input) => [input, 'value'])];
+    return value(this.#ofParts(node, args));
+  }
+  // What a call or a calculation is made of, with all that is in the objects among it.
+  #ofParts(node, args) {
+    if (!args.some(({ v }) => v instanceof Ref)) return args;
     // A calculation with an object asks it for a value; a typeof or a comparison of two objects does not.
-    if (/^(typeof|isObject|instanceof|===|!|bool)$/.test(node.op)) return value(args);
-    return value([...args, ...this.#inside(args, node.op === 'call' && !this.#passes(this.#target(node)))]);
+    if (/^(typeof|isObject|instanceof|===|!|bool)$/.test(node.op)) return args;
+    return [...args, ...this.#inside(args, node.op === 'call' && !this.#passes(this.#target(node)))];
   }
   // Everything the script put into objects, also into those inside them. For an object of the browser it is all that
   // can be read there, unless `closed`: a function of the browser that is given a <div> does not tell what is in it.
@@ -1818,7 +1878,8 @@ export class Taint {
     const { v } = node ?? {};
     if (!(v instanceof Ref)) return node;
     if (interfaceOf(v)) return source(`${v.about}.*`);
-    return made([...this.#namesIn(v), this.#rest(v)]);
+    const way = this.#chosenBy(node);
+    return made([...this.#namesIn(v), this.#rest(v), way.size && fixed(way)]);
   }
   // One character of a text has its own sources, not those of the whole text.
   #letter(node) {
@@ -1899,8 +1960,8 @@ export class Taint {
     const { op, v, args } = node;
     if (typeof v !== 'string' || this.#watch.nameOf?.(node)) return null;
     if (op === 'cell') {
-      const by = node.from ?? this.#by.get(node);
-      return by?.v === v ? { parts: [by], next: by } : null;
+      const by = this.#heldBy(node);
+      return by?.v === v && !this.#way(node).size ? { parts: [by], next: by } : null;
     }
     if (op !== '+' || !args.every((n) => typeof n.v === 'string' || typeof n.v === 'number')) return null;
     const [first, last] = args.map((n) => String(n.v));
@@ -1935,17 +1996,15 @@ export class Taint {
     const glue = (parts) => (parts.every(Boolean) ? join(parts) : null);
     if (op === '+') return glue(args.map(text));
     if (op === 'cell') {
-      if (node.from) return text(node.from);
-      const by = this.#by.get(node);
-      if (by && isSame(by.v, node.v)) return text(by);
+      const by = this.#heldBy(node);
+      if (by && isSame(by.v, node.v)) return along(text(by), this.#way(node));
       const [object, key] = args;
       if (typeof object.v !== 'string' || typeof key.v !== 'number') return null;
       return this.#part(text(object), key.v, key.v + 1, this.sources(key));
     }
     if (op === 'given') return this.#ofGiven(node, text);
     if (op === 'picked') {
-      const [inner, by] = [text(args[0]), this.sources(args[1])];
-      return inner && { ...inner, from: inner.from.map((set) => union(set, by)) };
+      return along(text(args[0]), this.sources(args[1]));
     }
     if (op === 'bytes') return { text: node.v, from: node.letters, kids: node.kids };
     if (op === 'part') return this.#part(text(args[0]), node.start, node.start + node.v.length, NONE);
@@ -2153,11 +2212,12 @@ export class Taint {
       return [say(n ? ',' : ''), ...colon, this.#json(from, value, depth + 1, step)];
     });
     const count = list && ref ? this.#countOf(ref) : NONE;
-    const whole = join([say(list ? '[' : '{', count), ...parts, say(list ? ']' : '}', count)]);
+    const text = join([say(list ? '[' : '{', count), ...parts, say(list ? ']' : '}', count)]);
+    const whole = along(text, this.#chosenBy(ref && node));
     // Where something stands in a list can tell something too.
     if (!list || !names.size) return whole;
     const places = [...names.values()].map((node) => this.sources(node)).reduce(union, NONE);
-    return { ...whole, from: whole.from.map((set) => union(set, places)) };
+    return along(whole, places);
   }
 }
 
@@ -2166,6 +2226,11 @@ const fixed = (from) => ({ op: 'fixed', args: [], v: OTHER, from });
 // What a function was given with `...`, if its caller did that. A getter runs without a call.
 const spreadBy = (call) =>
   call?.isSpread && (call.name === 'call' || !isNative(call.callee?.v)) ? call.args.at(-1) : undefined;
+// Only the readings of a set that chose something, or that may have.
+const choices = (set) => {
+  const some = [...set].filter(([, how]) => how !== 'value');
+  return some.length === set.size ? set : some.length ? new Map(some) : NONE;
+};
 // A text whose letters have these sources as well.
 const along = (text, more) => (text && more.size ? { ...text, from: text.from.map((set) => union(set, more)) } : text);
 const isObject = (v) => v instanceof Ref && v.what !== 'text';
