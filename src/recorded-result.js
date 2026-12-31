@@ -80,7 +80,7 @@ export function memoryAfter(lifted, run) {
 export const leftBy = (run, cells) => [...run.outputs.keys()].map((place) => cells.get(place));
 
 // The functions that the comparison uses inside of the V8 test program. Each gives what is wrong as a text, or null.
-const HELPERS = `
+export const HELPERS = `
 function said(at, what) { return at.replace('result', 'it') + ' is ' + what; }
 function differs(is, was, at) {
   if (Object.is(is, was)) return null;
@@ -253,7 +253,7 @@ function toOutside(lifted, run, cells, names) {
  * Tells what the run gave: { checks, more, gaps, text, compared } with what Comparison finds of `result`, or null if
  * the script got nothing from it that could be compared. `names`: number of an object -> its name in that JavaScript.
  */
-function recorded(lifted, run, names) {
+export function recorded(lifted, run, names) {
   const known = memoryAfter(lifted, run);
   const { cells } = known;
   const found = new Comparison(known, lifted.globals);

@@ -139,8 +139,7 @@ fn stretch(all: &mut Formulas, json: &Json) -> Told<Stretch> {
     }
     for one in of(json, "aside") {
         let (at, v) = pair(one)?;
-        let is_scope = at.text().is_some_and(|text| text.starts_with('c'));
-        s.aside.push((place(all, at, !is_scope)?, thing(all, v)?));
+        s.aside.push((place(all, at, is_global(at))?, thing(all, v)?));
     }
     for one in of(json, "known") {
         let (f, v) = pair(one)?;
@@ -258,6 +257,7 @@ pub fn lifted(all: &mut Formulas, json: &Json) -> Told<Lifted> {
                 run.get("from").and_then(number).unwrap_or(f64::NEG_INFINITY),
                 run.get("until").and_then(number).unwrap_or(f64::INFINITY),
             ),
+            left: of(run, "left").iter().map(|at| place(all, at, is_global(at))).collect::<Told<_>>()?,
             outputs: of(run, "outputs").iter().map(|f| formula(all, f)).collect::<Told<_>>()?,
             unsaid: of(run, "unsaid").iter().map(|name| word(all, name)).collect::<Told<HashSet<_>>>()?,
             constants: of(run, "constants").iter().map(|name| word(all, name)).collect::<Told<HashSet<_>>>()?,

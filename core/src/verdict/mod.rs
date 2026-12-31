@@ -1,6 +1,8 @@
 //! Whether the place that picks code by numbers is the dispatcher of a VM, as far as the lifted steps tell. The same as
 //! src/is-vm.js, src/against.js and `signs` of src/detect.js. Nothing is run here.
 
+pub mod after;
+pub mod comparison;
 mod ties;
 
 use crate::formula::text::NoNames;

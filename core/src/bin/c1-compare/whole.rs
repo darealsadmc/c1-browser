@@ -48,7 +48,7 @@ fn sum_of(all: &mut Formulas, sums: &mut HashMap<F, String>, f: F) -> String {
 fn word(all: &mut Formulas, name: Id) -> String {
     quoted(&name_of(all, name))
 }
-fn value(all: &mut Formulas, v: Val) -> String {
+pub fn value(all: &mut Formulas, v: Val) -> String {
     match v {
         Val::Undefined => "{\"u\":0}".into(),
         Val::Other | Val::Thing(_) => "{\"x\":0}".into(),
@@ -62,7 +62,7 @@ fn value(all: &mut Formulas, v: Val) -> String {
         Val::Cut(n) => format!("{{\"c\":{n}}}"),
     }
 }
-fn place(all: &mut Formulas, place: Place) -> String {
+pub fn place(all: &mut Formulas, place: Place) -> String {
     let (id, key) = match place {
         Place::Variable(name) | Place::Named(name) => return word(all, name),
         Place::Entry(id, key) => (id, key),
@@ -200,6 +200,7 @@ fn run(all: &mut Formulas, one: &Run) -> String {
         ",\"things\":{}",
         list(things.into_iter().map(|(name, v)| { format!("[{},{}]", word(all, name), value(all, v)) }))
     );
+    out += &format!(",\"left\":{}", list(one.left.iter().map(|at| place(all, *at))));
     out += &format!(",\"outputs\":{}", list(one.outputs.iter().map(|f| told(all, *f))));
     out += &format!(",\"constants\":{}", words(all, one.constants.iter().copied().collect()));
     out += &format!(",\"unsaid\":{}", words(all, one.unsaid.iter().copied().collect()));

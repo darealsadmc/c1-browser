@@ -137,6 +137,7 @@ export function liftOf(lifted, more = {}, { hasSums = false } = {}) {
       ...(Number.isInteger(program) && { program }),
       ...(pc && { pc }),
       things: pairs(things),
+      left: [...outputs.keys()],
       outputs: [...outputs.values()].map(told),
       constants: [...(constants ?? [])],
       unsaid: [...(unsaid ?? [])],

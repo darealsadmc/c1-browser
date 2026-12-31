@@ -295,3 +295,8 @@ C1 does not use any of this yet: it waits for these.
 compares both on random VMs, on code that only looks like one, and on lifts that were changed at random. A text of a
 formula that is too large to be read is told by the number of the formula there, so nothing is written out. C1 does not
 use it yet.
+
+`core/src/verdict/after.rs` and `comparison.rs` take `memoryAfter` and `recorded` of `src/recorded-result.js`: what lies
+in each place when a run is over, and the JavaScript that compares it with what a decompiled program gives. Running that
+JavaScript stays with the host. `test/core-left.test.js` compares both. Of 292 small faults in the JavaScript about 260
+show there. The rest are guards that change nothing, the limit of 50,000 values, and a list whose length nobody told.

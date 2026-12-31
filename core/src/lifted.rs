@@ -201,6 +201,8 @@ pub struct Run {
     pub time: (f64, f64),
     /// What the script read when it was over
     pub outputs: Vec<F>,
+    /// The places of them, one for each
+    pub left: Vec<Place>,
     pub constants: HashSet<Id>,
     /// Variables with a list or object that holds something else for another input
     pub unsaid: HashSet<Id>,

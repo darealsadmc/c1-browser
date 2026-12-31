@@ -21,6 +21,10 @@ abs acos acosh asin asinh atan atanh atan2 ceil cbrt expm1 clz32 cos cosh exp fl
 log log1p log2 log10 max min pow random round sign sin sinh sqrt tan tanh trunc E LN10 LN2 LOG10E LOG2E PI SQRT1_2 \
 SQRT2 f16round";
 
+/// Whether a function of the language with this name writes into an object that it gets
+pub fn is_writing(name: &str) -> bool {
+    [WRITES, WRITES_FIRST].iter().any(|list| list.split(' ').any(|one| one == name))
+}
 /// Of `what` of an object
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum What {

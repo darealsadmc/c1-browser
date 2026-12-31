@@ -35,6 +35,7 @@ test('what is a VM, a list or a parser is the same in Rust', { skip: skip || noC
       const compared = told(isVm(lifted, otherOf(lifted)));
       return [tieOf(lifted), compared, told(signs), work, share, missing, kind, elsewhereText(work)];
     },
-    { more },
+    // Nothing in it picks code by a number.
+    { more, without: ['sort'] },
   ),
 );
