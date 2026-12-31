@@ -1,5 +1,5 @@
-// The last numbers of the counters in our own browser build: a page that knows how often it called something has to find
-// exactly that in the recording.
+// The last numbers of the counters in our own browser build: a page that knows how often it called something has to
+// find exactly that in the recording.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -60,7 +60,8 @@ async function visit(t) {
     const late = AbortSignal.timeout(40000);
     late.onabort = () => done.reject(new Error('the page did not finish'));
     await done.promise;
-    await new Promise((ok) => setTimeout(ok, 1500)); // The browser ends page processes at once, and that request was a call too.
+    // The browser ends page processes at once, and that request was a call too.
+    await new Promise((ok) => setTimeout(ok, 1500));
   } finally {
     await browser.close();
   }

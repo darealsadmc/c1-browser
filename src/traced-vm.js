@@ -3,10 +3,11 @@
 import { callSitesText, doingLikeOne } from './call-sites.js';
 import { decompile } from './decompile.js';
 import { explain } from './explain.js';
-import { findDispatch, lift } from './lift.js';
+import { findDispatch, lift, unwatchedIn } from './lift.js';
 import { mostReadText } from './most-read.js';
 import { scriptOf } from './peel.js';
 import { sentByCaller } from './sent-by-caller.js';
+import { unwatchedNote } from './step-threads.js';
 import { test } from './verdicts.js';
 import { sentBy } from './vm-sent.js';
 import { VmView } from './vm-view.js';
@@ -42,6 +43,7 @@ function ranText(records) {
 
 const nothingFound = (records) =>
   [
+    unwatchedNote(records, unwatchedIn(records)),
     'No place was found where a number read from memory picks the code that runs next',
     ranText(records),
     mostReadText(records),

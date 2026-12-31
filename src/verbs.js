@@ -84,8 +84,8 @@ const TAKES_STORED = /cookie|storage|indexeddb|caches/i;
 const HIDES =
   'What is marked <hidden is a cookie, stored value, token, password or card number. The person can show them in C1 under Agents';
 const SHOWN = 'off: the person turned redaction off';
-// `mask` is for tests. Otherwise the setting is read for every answer, so that a click in C1 counts from the next one on.
-// `structure`: an agent sees no contents, whatever the person allows in C1.
+// `mask` is for tests. Otherwise the setting is read for every answer, so that a click in C1 counts from the next one
+// on. `structure`: an agent sees no contents, whatever the person allows in C1.
 export function harness(store, { mask, typed = false, structure = false, anySite = false } = {}) {
   const isBare = () => typed && (structure || !seesContents(readRights(profileOf(store))));
   const withheld = new Withheld(store.dir);
@@ -597,8 +597,8 @@ export function harness(store, { mask, typed = false, structure = false, anySite
       return [];
     }
   };
-  // The recordings and files an answer is about. Nothing for a verb that looks through all of them, and nothing when it is
-  // asked by the number of an event or by a digest: then every secret counts.
+  // The recordings and files an answer is about. Nothing for a verb that looks through all of them, and nothing when it
+  // is asked by the number of an event or by a digest: then every secret counts.
   const aboutOf = (name, input) => {
     const from = input?.recording ?? input?.module;
     if (from === undefined || !Object.hasOwn(verbs, name) || SPANS.has(name)) return undefined;
@@ -654,7 +654,8 @@ export function harness(store, { mask, typed = false, structure = false, anySite
     const told = typed ? withNames(input, render(answer, typed)) : render(answer, typed);
     return evidence && !Array.isArray(told) ? { ...told, evidence } : told;
   };
-  // `step(done, total, words)` is told how far a long task is. `ask({ host, message })` asks the person, see caution.js.
+  // `step(done, total, words)` is told how far a long task is. `ask({ host, message })` asks the person, see
+  // caution.js.
   const call = (...asked) => {
     const run = () => store.askedBy(hidden, () => answered(...asked));
     return typed ? answerFor(profileOf(store), run) : run();

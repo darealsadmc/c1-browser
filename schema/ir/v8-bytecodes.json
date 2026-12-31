@@ -1,0 +1,906 @@
+{
+  "version": "1.0",
+  "engine": "V8 15.9",
+  "bytecodes": {
+    "Star15": {
+      "is": [],
+      "note": "a register is no part of the program: its value is used"
+    },
+    "Star14": {
+      "is": [],
+      "note": "a register is no part of the program: its value is used"
+    },
+    "Star13": {
+      "is": [],
+      "note": "a register is no part of the program: its value is used"
+    },
+    "Star12": {
+      "is": [],
+      "note": "a register is no part of the program: its value is used"
+    },
+    "Star11": {
+      "is": [],
+      "note": "a register is no part of the program: its value is used"
+    },
+    "Star10": {
+      "is": [],
+      "note": "a register is no part of the program: its value is used"
+    },
+    "Star9": {
+      "is": [],
+      "note": "a register is no part of the program: its value is used"
+    },
+    "Star8": {
+      "is": [],
+      "note": "a register is no part of the program: its value is used"
+    },
+    "Star7": {
+      "is": [],
+      "note": "a register is no part of the program: its value is used"
+    },
+    "Star6": {
+      "is": [],
+      "note": "a register is no part of the program: its value is used"
+    },
+    "Star5": {
+      "is": [],
+      "note": "a register is no part of the program: its value is used"
+    },
+    "Star4": {
+      "is": [],
+      "note": "a register is no part of the program: its value is used"
+    },
+    "Star3": {
+      "is": [],
+      "note": "a register is no part of the program: its value is used"
+    },
+    "Star2": {
+      "is": [],
+      "note": "a register is no part of the program: its value is used"
+    },
+    "Star1": {
+      "is": [],
+      "note": "a register is no part of the program: its value is used"
+    },
+    "Star0": {
+      "is": [],
+      "note": "a register is no part of the program: its value is used"
+    },
+    "Star": {
+      "is": [],
+      "note": "a register is no part of the program: its value is used"
+    },
+    "Ldar": {
+      "is": [],
+      "note": "a register is no part of the program: its value is used"
+    },
+    "Mov": {
+      "is": [],
+      "note": "a register is no part of the program: its value is used"
+    },
+    "LdaZero": {
+      "is": [],
+      "note": "a literal is written where it is used"
+    },
+    "LdaSmi": {
+      "is": [],
+      "note": "a literal is written where it is used"
+    },
+    "LdaUndefined": {
+      "is": [],
+      "note": "a literal is written where it is used"
+    },
+    "LdaNull": {
+      "is": [],
+      "note": "a literal is written where it is used"
+    },
+    "LdaTheHole": {
+      "is": [],
+      "note": "a literal is written where it is used"
+    },
+    "LdaTdzHole": {
+      "is": [],
+      "note": "a literal is written where it is used"
+    },
+    "LdaTrue": {
+      "is": [],
+      "note": "a literal is written where it is used"
+    },
+    "LdaFalse": {
+      "is": [],
+      "note": "a literal is written where it is used"
+    },
+    "LdaConstant": {
+      "is": [],
+      "note": "a literal is written where it is used"
+    },
+    "PushContext": {
+      "is": [],
+      "note": "which scope is current follows from the slots"
+    },
+    "PopContext": {
+      "is": [],
+      "note": "which scope is current follows from the slots"
+    },
+    "SetPendingMessage": {
+      "is": [],
+      "note": "the console's text for an error, no value of the program"
+    },
+    "SwitchOnGeneratorState": {
+      "is": [],
+      "note": "part of suspend"
+    },
+    "ResumeGenerator": {
+      "is": [],
+      "note": "part of suspend"
+    },
+    "LdaContextSlotNoCell": {
+      "is": ["slot_get"]
+    },
+    "LdaContextSlot": {
+      "is": ["slot_get"]
+    },
+    "LdaImmutableContextSlot": {
+      "is": ["slot_get"]
+    },
+    "LdaCurrentContextSlotNoCell": {
+      "is": ["slot_get"]
+    },
+    "LdaCurrentContextSlot": {
+      "is": ["slot_get"]
+    },
+    "LdaImmutableCurrentContextSlot": {
+      "is": ["slot_get"]
+    },
+    "StaContextSlotNoCell": {
+      "is": ["slot_set"]
+    },
+    "StaCurrentContextSlotNoCell": {
+      "is": ["slot_set"]
+    },
+    "StaContextSlot": {
+      "is": ["slot_set"]
+    },
+    "StaCurrentContextSlot": {
+      "is": ["slot_set"]
+    },
+    "TestReferenceEqual": {
+      "is": ["same"]
+    },
+    "TestNull": {
+      "is": ["same"]
+    },
+    "TestUndefined": {
+      "is": ["same"]
+    },
+    "TestEqualStrict": {
+      "is": ["same"]
+    },
+    "TestTypeOf": {
+      "is": ["same", "typeof"]
+    },
+    "TestUndetectable": {
+      "is": ["equal"]
+    },
+    "TestEqual": {
+      "is": ["equal"]
+    },
+    "LdaGlobal": {
+      "is": ["global_get"]
+    },
+    "LdaGlobalInsideTypeof": {
+      "is": ["global_get"]
+    },
+    "StaGlobal": {
+      "is": ["global_set"]
+    },
+    "LdaLookupSlot": {
+      "is": ["name_get"]
+    },
+    "LdaLookupContextSlotNoCell": {
+      "is": ["name_get"]
+    },
+    "LdaLookupContextSlot": {
+      "is": ["name_get"]
+    },
+    "LdaLookupGlobalSlot": {
+      "is": ["name_get"]
+    },
+    "LdaLookupSlotInsideTypeof": {
+      "is": ["name_get"]
+    },
+    "LdaLookupContextSlotNoCellInsideTypeof": {
+      "is": ["name_get"]
+    },
+    "LdaLookupContextSlotInsideTypeof": {
+      "is": ["name_get"]
+    },
+    "LdaLookupGlobalSlotInsideTypeof": {
+      "is": ["name_get"]
+    },
+    "StaLookupSlot": {
+      "is": ["name_set"]
+    },
+    "GetNamedProperty": {
+      "is": ["get"]
+    },
+    "GetNamedPropertyFromSuper": {
+      "is": ["get"]
+    },
+    "GetKeyedProperty": {
+      "is": ["get"]
+    },
+    "GetEnumeratedKeyedProperty": {
+      "is": ["get"]
+    },
+    "GetPrivateField": {
+      "is": ["private_get"]
+    },
+    "SetPrivateField": {
+      "is": ["private_set"]
+    },
+    "LdaModuleVariable": {
+      "is": ["module_get"]
+    },
+    "StaModuleVariable": {
+      "is": ["module_set"]
+    },
+    "SetNamedProperty": {
+      "is": ["set"]
+    },
+    "SetKeyedProperty": {
+      "is": ["set"]
+    },
+    "DefineNamedOwnProperty": {
+      "is": ["define"]
+    },
+    "DefineNamedOwnPropertyInLiteral": {
+      "is": ["define"]
+    },
+    "DefineKeyedOwnProperty": {
+      "is": ["define"]
+    },
+    "DefineKeyedOwnPropertyInLiteral": {
+      "is": ["define"]
+    },
+    "StaInArrayLiteral": {
+      "is": ["define"]
+    },
+    "SetPrototypeProperties": {
+      "is": ["define"]
+    },
+    "Add": {
+      "is": ["add"]
+    },
+    "AddSmi": {
+      "is": ["add"]
+    },
+    "Sub": {
+      "is": ["sub"]
+    },
+    "SubSmi": {
+      "is": ["sub"]
+    },
+    "Mul": {
+      "is": ["mul"]
+    },
+    "MulSmi": {
+      "is": ["mul"]
+    },
+    "Div": {
+      "is": ["div"]
+    },
+    "DivSmi": {
+      "is": ["div"]
+    },
+    "Mod": {
+      "is": ["mod"]
+    },
+    "ModSmi": {
+      "is": ["mod"]
+    },
+    "Exp": {
+      "is": ["exp"]
+    },
+    "ExpSmi": {
+      "is": ["exp"]
+    },
+    "BitwiseOr": {
+      "is": ["bit_or"]
+    },
+    "BitwiseOrSmi": {
+      "is": ["bit_or"]
+    },
+    "BitwiseXor": {
+      "is": ["bit_xor"]
+    },
+    "BitwiseXorSmi": {
+      "is": ["bit_xor"]
+    },
+    "BitwiseAnd": {
+      "is": ["bit_and"]
+    },
+    "BitwiseAndSmi": {
+      "is": ["bit_and"]
+    },
+    "ShiftLeft": {
+      "is": ["shift_left"]
+    },
+    "ShiftLeftSmi": {
+      "is": ["shift_left"]
+    },
+    "ShiftRight": {
+      "is": ["shift_right"]
+    },
+    "ShiftRightSmi": {
+      "is": ["shift_right"]
+    },
+    "ShiftRightLogical": {
+      "is": ["shift_right_zero"]
+    },
+    "ShiftRightLogicalSmi": {
+      "is": ["shift_right_zero"]
+    },
+    "Add_StringConstant_Internalize": {
+      "is": ["add"]
+    },
+    "Inc": {
+      "is": ["increment"]
+    },
+    "Dec": {
+      "is": ["decrement"]
+    },
+    "Negate": {
+      "is": ["negate"]
+    },
+    "BitwiseNot": {
+      "is": ["bit_not"]
+    },
+    "ToBooleanLogicalNot": {
+      "is": ["not"]
+    },
+    "LogicalNot": {
+      "is": ["not"]
+    },
+    "TypeOf": {
+      "is": ["typeof"]
+    },
+    "DeletePropertyStrict": {
+      "is": ["delete"]
+    },
+    "DeletePropertySloppy": {
+      "is": ["delete"]
+    },
+    "GetSuperConstructor": {
+      "is": ["super_constructor"]
+    },
+    "FindNonDefaultConstructorOrConstruct": {
+      "is": ["super_constructor", "construct"]
+    },
+    "CallProperty": {
+      "is": ["call"]
+    },
+    "CallProperty0": {
+      "is": ["call"]
+    },
+    "CallProperty1": {
+      "is": ["call"]
+    },
+    "CallProperty2": {
+      "is": ["call"]
+    },
+    "CallAnyReceiver": {
+      "is": ["call"]
+    },
+    "CallUndefinedReceiver": {
+      "is": ["call"]
+    },
+    "CallUndefinedReceiver0": {
+      "is": ["call"]
+    },
+    "CallUndefinedReceiver1": {
+      "is": ["call"]
+    },
+    "CallUndefinedReceiver2": {
+      "is": ["call"]
+    },
+    "CallWithSpread": {
+      "is": ["call"]
+    },
+    "CallJSRuntime": {
+      "is": ["call"]
+    },
+    "CallRuntime": {
+      "is": ["unknown"],
+      "note": "a function of V8 itself: each one that code can reach has its own operation, see runtime. One that is not listed is unknown"
+    },
+    "CallRuntimeForPair": {
+      "is": ["unknown"],
+      "note": "a function of V8 itself: each one that code can reach has its own operation, see runtime. One that is not listed is unknown"
+    },
+    "InvokeIntrinsic": {
+      "is": ["unknown"],
+      "note": "a function of V8 itself: each one that code can reach has its own operation, see runtime. One that is not listed is unknown"
+    },
+    "Construct": {
+      "is": ["construct"]
+    },
+    "ConstructWithSpread": {
+      "is": ["construct"]
+    },
+    "ConstructForwardAllArgs": {
+      "is": ["construct"]
+    },
+    "TestLessThan": {
+      "is": ["less"]
+    },
+    "TestGreaterThan": {
+      "is": ["greater"]
+    },
+    "TestLessThanOrEqual": {
+      "is": ["less_equal"]
+    },
+    "TestGreaterThanOrEqual": {
+      "is": ["greater_equal"]
+    },
+    "TestInstanceOf": {
+      "is": ["instance_of"]
+    },
+    "TestIn": {
+      "is": ["has"]
+    },
+    "ToName": {
+      "is": ["to_key"]
+    },
+    "ToNumber": {
+      "is": ["to_number"]
+    },
+    "ToNumeric": {
+      "is": ["to_numeric"]
+    },
+    "ToObject": {
+      "is": ["to_object"]
+    },
+    "ToString": {
+      "is": ["to_string"]
+    },
+    "ToBoolean": {
+      "is": ["to_boolean"]
+    },
+    "CreateRegExpLiteral": {
+      "is": ["regexp"]
+    },
+    "CreateArrayLiteral": {
+      "is": ["array"]
+    },
+    "CreateEmptyArrayLiteral": {
+      "is": ["array"]
+    },
+    "CreateArrayFromIterable": {
+      "is": ["array", "array_append"]
+    },
+    "CreateObjectLiteral": {
+      "is": ["object", "define"]
+    },
+    "CreateEmptyObjectLiteral": {
+      "is": ["object"]
+    },
+    "CloneObject": {
+      "is": ["object", "copy_fields"]
+    },
+    "GetTemplateObject": {
+      "is": ["template"]
+    },
+    "CreateClosure": {
+      "is": ["closure"]
+    },
+    "CreateBlockContext": {
+      "is": ["slot"]
+    },
+    "CreateCatchContext": {
+      "is": ["slot"]
+    },
+    "CreateFunctionContext": {
+      "is": ["slot"]
+    },
+    "CreateFunctionContextWithCells": {
+      "is": ["slot"]
+    },
+    "CreateEvalContext": {
+      "is": ["scope"]
+    },
+    "CreateWithContext": {
+      "is": ["scope"]
+    },
+    "CreateMappedArguments": {
+      "is": ["arguments"]
+    },
+    "CreateUnmappedArguments": {
+      "is": ["arguments"]
+    },
+    "CreateRestParameter": {
+      "is": ["rest_arguments"]
+    },
+    "JumpLoop": {
+      "is": ["jump"]
+    },
+    "Jump": {
+      "is": ["jump"]
+    },
+    "JumpConstant": {
+      "is": ["jump"]
+    },
+    "JumpIfTrueConstant": {
+      "is": ["branch"]
+    },
+    "JumpIfFalseConstant": {
+      "is": ["branch"]
+    },
+    "JumpIfToBooleanTrueConstant": {
+      "is": ["branch"]
+    },
+    "JumpIfToBooleanFalseConstant": {
+      "is": ["branch"]
+    },
+    "JumpIfToBooleanTrue": {
+      "is": ["branch"]
+    },
+    "JumpIfToBooleanFalse": {
+      "is": ["branch"]
+    },
+    "JumpIfTrue": {
+      "is": ["branch"]
+    },
+    "JumpIfFalse": {
+      "is": ["branch"]
+    },
+    "JumpIfNullConstant": {
+      "is": ["same", "branch"]
+    },
+    "JumpIfNotNullConstant": {
+      "is": ["same", "branch"]
+    },
+    "JumpIfUndefinedConstant": {
+      "is": ["same", "branch"]
+    },
+    "JumpIfNotUndefinedConstant": {
+      "is": ["same", "branch"]
+    },
+    "JumpIfNull": {
+      "is": ["same", "branch"]
+    },
+    "JumpIfNotNull": {
+      "is": ["same", "branch"]
+    },
+    "JumpIfUndefined": {
+      "is": ["same", "branch"]
+    },
+    "JumpIfNotUndefined": {
+      "is": ["same", "branch"]
+    },
+    "JumpIfUndefinedOrNullConstant": {
+      "is": ["equal", "branch"]
+    },
+    "JumpIfUndefinedOrNull": {
+      "is": ["equal", "branch"]
+    },
+    "JumpIfJSReceiverConstant": {
+      "is": ["check"],
+      "note": "V8 asks here whether what an iterator or a constructor gave is an object"
+    },
+    "JumpIfJSReceiver": {
+      "is": ["check"],
+      "note": "V8 asks here whether what an iterator or a constructor gave is an object"
+    },
+    "JumpIfForInDoneConstant": {
+      "is": ["names_step"]
+    },
+    "JumpIfForInDone": {
+      "is": ["names_step"]
+    },
+    "ForInNext": {
+      "is": ["names_step"]
+    },
+    "ForInStep": {
+      "is": ["names_step"]
+    },
+    "ForInEnumerate": {
+      "is": ["names_open"]
+    },
+    "ForInPrepare": {
+      "is": ["names_open"]
+    },
+    "SwitchOnSmiNoFeedback": {
+      "is": ["switch"]
+    },
+    "ForOfNext": {
+      "is": ["iterator_step"]
+    },
+    "Throw": {
+      "is": ["throw"]
+    },
+    "ReThrow": {
+      "is": ["throw"]
+    },
+    "Return": {
+      "is": ["return"]
+    },
+    "ThrowReferenceErrorIfTdzHole": {
+      "is": ["check"]
+    },
+    "ThrowSuperNotCalledIfTdzHole": {
+      "is": ["check"]
+    },
+    "ThrowSuperAlreadyCalledIfNotTdzHole": {
+      "is": ["check"]
+    },
+    "ThrowIfNotSuperConstructor": {
+      "is": ["check"]
+    },
+    "SuspendGenerator": {
+      "is": ["suspend"]
+    },
+    "GetIterator": {
+      "is": ["iterator_open"]
+    },
+    "ArrayDestructure": {
+      "is": ["iterator_open", "iterator_step", "iterator_close"]
+    },
+    "Debugger": {
+      "is": ["debugger"]
+    },
+    "Wide": {
+      "is": [],
+      "note": "no code of a page is made of these"
+    },
+    "ExtraWide": {
+      "is": [],
+      "note": "no code of a page is made of these"
+    },
+    "DebugBreakWide": {
+      "is": [],
+      "note": "no code of a page is made of these"
+    },
+    "DebugBreakExtraWide": {
+      "is": [],
+      "note": "no code of a page is made of these"
+    },
+    "DebugBreak0": {
+      "is": [],
+      "note": "no code of a page is made of these"
+    },
+    "DebugBreak1": {
+      "is": [],
+      "note": "no code of a page is made of these"
+    },
+    "DebugBreak2": {
+      "is": [],
+      "note": "no code of a page is made of these"
+    },
+    "DebugBreak3": {
+      "is": [],
+      "note": "no code of a page is made of these"
+    },
+    "DebugBreak4": {
+      "is": [],
+      "note": "no code of a page is made of these"
+    },
+    "DebugBreak5": {
+      "is": [],
+      "note": "no code of a page is made of these"
+    },
+    "DebugBreak6": {
+      "is": [],
+      "note": "no code of a page is made of these"
+    },
+    "IncBlockCounter": {
+      "is": [],
+      "note": "no code of a page is made of these"
+    },
+    "Abort": {
+      "is": [],
+      "note": "no code of a page is made of these"
+    },
+    "Illegal": {
+      "is": [],
+      "note": "no code of a page is made of these"
+    }
+  },
+  "runtime": {
+    "ThrowUsingAssignError": {
+      "is": ["check"]
+    },
+    "ThrowAwaitUsingAssignError": {
+      "is": ["check"]
+    },
+    "ThrowIteratorResultNotAnObject": {
+      "is": ["check"]
+    },
+    "ThrowConstAssignError": {
+      "is": ["check"]
+    },
+    "ThrowUnsupportedSuperError": {
+      "is": ["check"]
+    },
+    "ThrowThrowMethodMissing": {
+      "is": ["check"]
+    },
+    "ThrowSymbolAsyncIteratorInvalid": {
+      "is": ["check"]
+    },
+    "ThrowStaticPrototypeError": {
+      "is": ["check"]
+    },
+    "ThrowPatternAssignmentNonCoercible": {
+      "is": ["check"]
+    },
+    "NewTypeError": {
+      "is": ["error"]
+    },
+    "NewError": {
+      "is": ["error"]
+    },
+    "LoadKeyedFromSuper": {
+      "is": ["get"]
+    },
+    "LoadFromSuper": {
+      "is": ["get"]
+    },
+    "StoreToSuper": {
+      "is": ["set"]
+    },
+    "StoreKeyedToSuper": {
+      "is": ["set"]
+    },
+    "InlineGeneratorGetResumeMode": {
+      "is": ["suspend"]
+    },
+    "InlineAsyncGeneratorResolve": {
+      "is": ["suspend"]
+    },
+    "InlineGeneratorYieldResult": {
+      "is": ["suspend"]
+    },
+    "InlineGeneratorClose": {
+      "is": ["suspend"]
+    },
+    "InlineCreateJSGeneratorObject": {
+      "is": ["suspend"]
+    },
+    "InlineAsyncGeneratorYieldWithAwait": {
+      "is": ["suspend"]
+    },
+    "InlineAsyncGeneratorAwait": {
+      "is": ["suspend"]
+    },
+    "InlineAsyncFunctionEnter": {
+      "is": ["suspend"]
+    },
+    "InlineAsyncFunctionAwait": {
+      "is": ["suspend"]
+    },
+    "InlineCreateIterResultObject": {
+      "is": ["suspend"]
+    },
+    "InlineAsyncFunctionResolve": {
+      "is": ["return"]
+    },
+    "InlineAsyncFunctionReject": {
+      "is": ["throw"]
+    },
+    "InlineAsyncGeneratorReject": {
+      "is": ["throw"]
+    },
+    "InlineCreateAsyncFromSyncIterator": {
+      "is": ["iterator_open"]
+    },
+    "InlineCopyDataPropertiesWithExcludedPropertiesOnStack": {
+      "is": ["copy_fields"]
+    },
+    "InlineCopyDataProperties": {
+      "is": ["copy_fields"]
+    },
+    "InternalSetPrototype": {
+      "is": ["set_prototype"]
+    },
+    "CreatePrivateNameSymbol": {
+      "is": ["private_name"]
+    },
+    "CreatePrivateBrandSymbol": {
+      "is": ["private_name"]
+    },
+    "CreatePrivateAccessors": {
+      "is": ["private_define"]
+    },
+    "AddPrivateBrand": {
+      "is": ["private_define"]
+    },
+    "SetPrivateMember": {
+      "is": ["private_set"]
+    },
+    "LoadPrivateSetter": {
+      "is": ["private_set"]
+    },
+    "GetPrivateMember": {
+      "is": ["private_get"]
+    },
+    "LoadPrivateGetter": {
+      "is": ["private_get"]
+    },
+    "HasPrivateMember": {
+      "is": ["private_has"]
+    },
+    "SetFunctionName": {
+      "is": ["define"]
+    },
+    "DefineSetterPropertyUnchecked": {
+      "is": ["define_accessor"]
+    },
+    "DefineGetterPropertyUnchecked": {
+      "is": ["define_accessor"]
+    },
+    "DefineAccessorPropertyUnchecked": {
+      "is": ["define_accessor"]
+    },
+    "DefineClass": {
+      "is": ["closure", "define"]
+    },
+    "StoreGlobalNoHoleCheckForReplLetOrConst": {
+      "is": ["global_set"]
+    },
+    "DeclareGlobals": {
+      "is": ["global_declare"]
+    },
+    "DeclareEvalVar": {
+      "is": ["name_set"]
+    },
+    "DeclareEvalFunction": {
+      "is": ["name_set"]
+    },
+    "LoadLookupSlotForCall": {
+      "is": ["name_get"]
+    },
+    "DeleteLookupSlot": {
+      "is": ["name_delete"]
+    },
+    "ResolvePossiblyDirectEval": {
+      "is": ["eval"]
+    },
+    "NewFunctionContext": {
+      "is": ["slot"]
+    },
+    "GetModuleNamespace": {
+      "is": ["module_object"]
+    },
+    "InlineGetImportMetaObject": {
+      "is": ["module_object"]
+    },
+    "DeclareModuleExports": {
+      "is": ["module_set"]
+    },
+    "DynamicImportCall": {
+      "is": ["import"]
+    },
+    "InitializeDisposableStack": {
+      "is": ["dispose_open"]
+    },
+    "AddDisposableValue": {
+      "is": ["dispose_add"]
+    },
+    "AddAsyncDisposableValue": {
+      "is": ["dispose_add"]
+    },
+    "DisposeDisposableStack": {
+      "is": ["dispose"]
+    },
+    "HandleExceptionsInDisposeDisposableStack": {
+      "is": ["dispose"]
+    },
+    "TraceExit": {
+      "is": []
+    },
+    "TraceEnter": {
+      "is": []
+    }
+  }
+}

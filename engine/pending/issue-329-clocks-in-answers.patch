@@ -1,0 +1,28 @@
+diff --git a/engine/answers.h b/engine/answers.h
+index 5b4f028..cb1a578 100644
+--- a/engine/answers.h
++++ b/engine/answers.h
+@@ -43,9 +43,9 @@ inline constexpr Watch kAnswered[] = {
+     {"BaseAudioContext", ""}, {"AudioContext", ""}, {"AnalyserNode", ""}, {"DynamicsCompressorNode", "reduction"}, {"AudioBuffer", ""},
+     {"PermissionStatus", ""}, {"MediaDeviceInfo", ""}, {"HTMLMediaElement", "canPlayType"}, {"MediaSource", "isTypeSupported"}, {"MediaRecorder", "isTypeSupported"}, {"SpeechSynthesis", "getVoices"}, {"SpeechSynthesisVoice", ""}, {"Notification", "permission"},
+     {"Storage", "key length"},
+-    {"Performance", "now timeOrigin"}, {"PerformanceTiming", ""}, {"PerformanceNavigation", ""}, {"PerformanceEntry", ""}, {"PerformanceResourceTiming", ""}, {"PerformanceNavigationTiming", ""}, {"PerformanceServerTiming", ""}, {"PerformanceEventTiming", ""}, {"PerformanceLongTaskTiming", ""}, {"LargestContentfulPaint", ""}, {"LayoutShift", ""}, {"MemoryInfo", ""},
++    {"Performance", "now timeOrigin toJSON"}, {"PerformanceTiming", ""}, {"PerformanceNavigation", ""}, {"PerformanceEntry", ""}, {"PerformanceResourceTiming", ""}, {"PerformanceNavigationTiming", ""}, {"PerformanceServerTiming", ""}, {"PerformanceEventTiming", ""}, {"PerformanceLongTaskTiming", ""}, {"LargestContentfulPaint", ""}, {"LayoutShift", ""}, {"MemoryInfo", ""},
+     {"Crypto", "getRandomValues randomUUID"},
+-    {"Event", "timeStamp"}, {"IdleDeadline", ""}, {"AnimationTimeline", "currentTime"}, {"IntersectionObserverEntry", ""}, {"File", "lastModified"},
++    {"Event", "timeStamp"}, {"IdleDeadline", ""}, {"AnimationTimeline", "currentTime"}, {"Animation", "startTime currentTime"}, {"IntersectionObserverEntry", ""}, {"File", "lastModified"},
+     {"Element", "clientWidth clientHeight clientTop clientLeft scrollWidth scrollHeight scrollTop scrollLeft"}, {"HTMLElement", "offsetWidth offsetHeight offsetTop offsetLeft"}, {"DOMRect", ""}, {"DOMRectReadOnly", ""}, {"SVGTextContentElement", "getComputedTextLength getSubStringLength"},
+ };
+ // What is told where Blink works it out and not at its door: a page reads localStorage.name and localStorage.getItem('name') there alike.
+diff --git a/engine/answers_test.cc b/engine/answers_test.cc
+index 26a25ae..4a0237b 100644
+--- a/engine/answers_test.cc
++++ b/engine/answers_test.cc
+@@ -17,6 +17,7 @@
+ using namespace c1;
+ 
+ static_assert(Answered("Performance", "now") && Answered("Navigator", "get userAgent") && Answered("Document", "get cookie") && Answered("DOMRectReadOnly", "get top"));
++static_assert(Answered("Performance", "toJSON") && Answered("Animation", "get startTime") && Answered("Animation", "get currentTime") && !Answered("Animation", "set currentTime") && !Answered("Animation", "play"));
+ static_assert(!Answered("Document", "set cookie") && !Answered("", "AudioContext") && !Answered("AudioContext", "AudioContext") && !Answered("Document", "createElement") && !Answered("Window", "get localStorage"));
+ static_assert(FilledArgument("Crypto.getRandomValues") == 0 && FilledArgument("WebGL2RenderingContext.readPixels") == 6 && FilledArgument("AnalyserNode.getByteFrequencyData") == 0 && FilledArgument("Crypto.randomUUID") == -1);
+ static_assert(WithoutNonce("https://a.b/c?d#e") == "https://a.b/c" && WithoutNonce("blob:https://a.b/123-4") == "blob:https://a.b" && WithoutNonce("about:blank") == "about:blank");

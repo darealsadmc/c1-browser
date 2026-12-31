@@ -1,4 +1,5 @@
-// The C1 page: one state and its views. The worker sends what happened; the views show the part that passes the filters.
+// The C1 page: one state and its views. The worker sends what happened; the views show the part that passes the
+// filters.
 import { agents } from './agents.js';
 import { Lanes, Strip } from './charts.js';
 import { functionDetail, siteDetail, stackDetail } from './calls-detail.js';
@@ -67,6 +68,7 @@ let front = null; // The page in the tab in front, which this page follows until
 let looked = { page: null, count: -1, at: 0 }; // What the two slow questions of the overview were last asked about.
 let sourced = { page: undefined, count: -1, at: 0 }; // The same for the list of scripts
 const visits = new Visits(localStorage);
+let refused = null; // A file that could not be shown, { name, why }, until the person goes on
 let opened = null; // The names of the files that are shown instead of this browser's session.
 let trouble = '';
 let broken = ''; // Why the worker that reads the recording can say nothing any more
@@ -134,6 +136,7 @@ const app = {
     // What was marked belongs to what was shown before. In a field the selection is the cursor of whoever types there.
     if (!document.activeElement?.matches('input, textarea')) getSelection().removeAllRanges();
     Object.assign(app.state, more);
+    refused = null;
     draw();
   },
   // With `query`, only what fits it is shown. Such a filter was not typed, so it ends with the view it was made for.
@@ -169,7 +172,9 @@ const app = {
   traced: null, // The last answer of the worker for that view
   ends: undefined, // API -> where its values were recognised, see src/probes.js; undefined until the worker answered
   isSampled: false, // Whether the recording has CPU time
-  counts: null, // API -> the engine's number of calls in what is shown, or null when the filter asks for more than the recorder counts
+  // API -> the engine's number of calls in what is shown, or null when the filter asks for more than the recorder
+  // counts
+  counts: null,
   rules: { watch: [], stop: [] },
   start: 0, // When the chosen page began; all times count from there.
   room: 0, // The width of the view
@@ -443,6 +448,7 @@ function turn(way) {
 // Puts everything the way it was at a place.
 function stand({ detail: open, tops, at, vm, key, said, ...state }) {
   isTurning = true;
+  refused = null;
   if (vm) tracer.stand(vm);
   Object.assign(app.state, state);
   $('find').value = state.query;
@@ -580,7 +586,8 @@ function busiest() {
   return app.sources?.toSorted((a, b) => (b.size ?? 0) - (a.size ?? 0))[0]?.id;
 }
 
-// Not more often than drawing is quick, so that a busy site cannot make the page slow. Nobody waits longer than MOST for it.
+// Not more often than drawing is quick, so that a busy site cannot make the page slow. Nobody waits longer than MOST
+// for it.
 const MOST = 2000;
 let cost = 0;
 const nextDraw = new Planned(draw);
@@ -868,7 +875,8 @@ function drawSites() {
   if (!same && document.activeElement !== $('site')) $('site').replaceChildren(...next);
 }
 
-// What left the computer, and what is new since the last visit. Both look through everything, so they are asked for now and then only.
+// What left the computer, and what is new since the last visit. Both look through everything, so they are asked for now
+// and then only.
 async function look(page, count) {
   if (looked.page === page && looked.count === count) return;
   const early = looked.page === page ? looked.at + 2500 - Date.now() : 0;
@@ -1081,7 +1089,8 @@ const message = (title, text, ...more) =>
 
 let carded = ''; // The view and step at the last drawing
 let inSight = ''; // With the width
-let isMissed = false; // A drawing that had to wait. It is made up for also in a paused view, which only holds back the site
+// A drawing that had to wait. It is made up for also in a paused view, which only holds back the site
+let isMissed = false;
 const makeUp = () => {
   if (isMissed || !app.state.paused) later(0);
 };
@@ -1176,7 +1185,8 @@ function drawAgent() {
 // A sidebar cannot ask for a file, so it does that in a tab.
 const chooseFiles = () => (innerWidth < 900 ? window.open(new URL('#Recordings', location.href)) : $('files').click());
 
-// The recordings in the folder of this browser. Their sites come one after another, because each takes a look into the file.
+// The recordings in the folder of this browser. Their sites come one after another, because each takes a look into the
+// file.
 const kept = { list: undefined, sites: new Map(), at: 0 };
 async function findKept() {
   if (Date.now() - kept.at < 5000) return;
@@ -1351,6 +1361,10 @@ function drawView() {
   $('dock').hidden = !docked();
   $('docked').setAttribute('aria-pressed', String(layout.isOpen('dock')));
   drawNavigator();
+  if (refused) {
+    show(message(refused.name, refused.why));
+    return;
+  }
   const { tab, page } = app.state;
   if (ready && OWN_EVENTS.includes(tab)) {
     setStart(stockHere().start);
@@ -1667,7 +1681,8 @@ const fold = () => {
   draw();
 };
 $('tabs').append(...rail({ open: (t) => app.open(t), fold }));
-// With Ctrl or the middle button a view or a row opens in a tab of its own: a new one is made, and the click acts there.
+// With Ctrl or the middle button a view or a row opens in a tab of its own: a new one is made, and the click acts
+// there.
 const LEADS = '#tabs [role=group] button, #view .row';
 addEventListener(
   'click',
@@ -1860,7 +1875,8 @@ async function readFiles(files) {
     try {
       await code.openReadable(await f.text());
     } catch (e) {
-      show(message(f.name, e.message));
+      refused = { name: f.name, why: e.message };
+      draw();
     }
 }
 $('files').onchange = (e) => {

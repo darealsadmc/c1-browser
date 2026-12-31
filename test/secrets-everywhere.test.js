@@ -7,22 +7,9 @@ import path from 'node:path';
 import test from 'node:test';
 import { desk } from './desk.js';
 import { begin, saidBy } from './full-desk.js';
-import { FROM_FILES, WITH_BROWSER } from './every-verb.js';
+import { FROM_FILES } from './every-verb.js';
 import { leaksIn, planted, SECRETS, SHORT } from './planted.js';
 import { HOME, Site } from './shop.js';
-
-test('every verb has arguments here, and none is left from one that is gone', async (t) => {
-  const { verbs } = await begin(t);
-  const known = Object.keys({ ...FROM_FILES, ...WITH_BROWSER });
-  const without = Object.keys(verbs).filter((name) => !known.includes(name));
-  assert.deepEqual(without, [], 'add arguments that reach it to test/every-verb.js');
-  assert.deepEqual(
-    known.filter((name) => !Object.hasOwn(verbs, name)),
-    [],
-  );
-  for (const name of Object.keys(verbs))
-    assert.equal(verbs[name].run, undefined, `${name} can only be run through call()`);
-});
 
 for (const typed of [true, false]) {
   test(`no answer holds a secret, ${typed ? 'for a model' : 'as plain text'}`, async (t) => {

@@ -1,4 +1,5 @@
-// Two recordings side by side: what one page reads, asks for, stores and runs that the other does not. The same site on two days, or two sites.
+// Two recordings side by side: what one page reads, asks for, stores and runs that the other does not. The same site on
+// two days, or two sites.
 import { buildNote, sayBuild } from './build.js';
 import { callsOf } from './counts.js';
 import { cutOf } from './cut-values.js';
@@ -27,7 +28,6 @@ const placeOf = (url) => {
   const u = URL.parse(url);
   return u?.host ? `${u.host}${u.pathname}` : String(url).split(/[?#]/)[0].slice(0, 200);
 };
-
 
 // getParameter(1) and getParameter(2) are two questions, so each has values of its own.
 function note(reading, item, whole, kind = '', event) {

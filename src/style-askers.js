@@ -11,9 +11,9 @@ const LOADS = new Set(
     /\s+/,
   ),
 );
-// Writing these makes Blink work out the style first, so what is asked for then belongs to an earlier change. The address
-// is among them because of moves within the page. For the same reason `replace` is no call that loads: it is a move, or
-// it gives a style sheet a new text, whose pictures are asked for later.
+// Writing these makes Blink work out the style first, so what is asked for then belongs to an earlier change. The
+// address is among them because of moves within the page. For the same reason `replace` is no call that loads: it is a
+// move, or it gives a style sheet a new text, whose pictures are asked for later.
 const MEASURES = /^(scroll(Top|Left)|selection(Start|End|Direction)|innerText|location|href|hash)$/;
 const LONGEST = 200;
 

@@ -50,4 +50,12 @@ test('both sides of a script are at the same place', { skip, timeout: 60000 }, a
   await c1(drop('b.js.map', '{"version":3}'));
   const said = `document.querySelector('.empty')?.textContent`;
   assert.match(await until('the reason', () => c1(said), Boolean), /not made by c1 deobfuscate/);
+  // It stays while a site goes on, and ends with the next step of the person.
+  const pages = `document.querySelector('#site').options.length`;
+  const before = await c1(pages);
+  await browser.open(`${home}/?later`);
+  await until('the new page in the list', () => c1(pages), (n) => n > before); // prettier-ignore
+  assert.match((await c1(said)) ?? '', /not made by c1 deobfuscate/);
+  await c1(`[...document.querySelectorAll('#tabs button')].find((b) => b.textContent === 'Scripts').click()`);
+  await until('the scripts', () => c1(`!document.querySelector('.empty') && !!document.querySelector('.row[data-url$="a.js"]')`), Boolean); // prettier-ignore
 });

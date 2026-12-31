@@ -164,7 +164,8 @@ export function inOrder(effects, helper, places) {
       continue;
     }
     // One that only may read the place has no part to replace, so what it reads is calculated before. A call in it that
-    // looks into the list as it is behind the write, `[l[0], Math.max(...m)]`, has to wait, and only the entry does not.
+    // looks into the list as it is behind the write, `[l[0], Math.max(...m)]`, has to wait, and only the entry does
+    // not.
     const early = (f) => {
       if (!places.mentions(f, e.to)) return f;
       if (!places.mayBe(f, e.to) && places.looksInto({ f, to: [] }, e))

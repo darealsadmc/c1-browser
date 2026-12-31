@@ -152,13 +152,24 @@ function isLike(part, whole) {
   return Object.keys(part).every((key) => part[key] === NOT_HELD || isLike(part[key], whole[key]));
 }
 
+const LONG = 8; // Letters of a text that nothing else holds by chance
 /** Puts the arguments of another input where those of the recording were. `made`: list -> what stands for it. */
 export function instead(value, seen, args, made = new Map()) {
   const same = seen.findIndex((arg) => isDeepStrictEqual(value, arg));
   const at = same >= 0 ? same : seen.findIndex((arg) => typeof arg === 'object' && isLike(value, arg));
   if (at >= 0) return args[at];
-  if (!Array.isArray(value)) return value;
+  if (typeof value !== 'object' || value === null || value === NOT_HELD) return value;
   if (made.has(value)) return made.get(value);
+  if (!Array.isArray(value)) {
+    if (Object.getPrototypeOf(value) !== Object.prototype) return value;
+    // An object of the interpreter with the input in it, as `machine.input`. A short text can be there by chance.
+    const own = Object.assign({}, value);
+    made.set(value, own);
+    for (const [key, one] of Object.entries(value))
+      if (typeof one === 'object' || (typeof one === 'string' && one.length >= LONG))
+        own[key] = instead(one, seen, args, made);
+    return own;
+  }
   // The list that the registers of an outer VM begin with: the arguments, and more behind them.
   // One that is written before it is read is not in the recording, and what stands there makes no difference.
   const isHeld = (_, n) => n in value && value[n] !== NOT_HELD;

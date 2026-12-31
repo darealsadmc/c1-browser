@@ -2,10 +2,11 @@
 import fs from 'node:fs';
 import { chooseVm, judge, noProgram, readingOf, withTrial } from './candidates.js';
 import { explain } from './explain.js';
-import { lift } from './lift.js';
+import { lift, unwatchedIn } from './lift.js';
 import { saysStopped } from './limit.js';
 import { moreWays } from './more-ways.js';
 import { canRun, resultOf } from './run-script.js';
+import { unwatchedNote } from './step-threads.js';
 import { sourceOf, traceOf } from './step-traces.js';
 import { callSitesText, doingLikeOne } from './call-sites.js';
 import { TracedVm, dispatchOf } from './traced-vm.js';
@@ -148,7 +149,8 @@ export function vmOpener(store, hidden = () => [], alone = (job) => job(), resol
       const again = async (tag) => (await recordsOf(at, { thread, fetch: tag, until })).records;
       const how = { dispatcher, fetch, choices: layer === 1 ? choices : undefined };
       let vm = await telling(notes, () => vmOf(records, how, again));
-      const said = new Set(notes);
+      const unwatched = unwatchedNote(records, unwatchedIn(records));
+      const said = new Set([unwatched, ...notes].filter(Boolean));
       for (let n = 1; n < layer; n++) {
         const script = vm.inner(n === 1 ? run : 1);
         const trace = (tag) => traceOf(script, tag);
