@@ -31,7 +31,10 @@ export function threwNote(printed) {
   const what = PLAIN.test(message) ? `${kind}: ${message}` : (kind ?? 'something that is no error');
   const isMissing = kind === 'ReferenceError' && PLAIN.test(message);
   const hint = isMissing ? '. It ran in V8 alone, without what a page has' : '';
-  return `The script threw an error and did not come to its end: ${what}${hint}`;
+  // Below the error stands where it was thrown.
+  const [, line, column, made] = [...printed.matchAll(/^at (\d{1,9}):(\d{1,9})( of made code)?\r?$/gm)].at(-1) ?? [];
+  const place = line ? ` at line ${line}, column ${column}${made ? ' of code that it made' : ''}` : '';
+  return `The script threw an error${place} and did not come to its end: ${what}${hint}`;
 }
 
 /** What an ended process says of itself, for one that printed nothing: its signal or its exit code. */
@@ -47,8 +50,8 @@ const tooMuch = (megabytes) => `it asked for more than the ${megabytes} MB that 
 // `fetch`: the bytecode that reads the VM's program, which then is in the trace as a whole.
 // `most`: how many bytes the trace may have. Without it as many as there is room for. `keep`: a file that gets the
 // recording as well. `before`: a script that runs first and is not in the trace, as on a page of which one script was
-// chosen.
-export async function traceOf(source, fetch, most, keep, { isWhole = false, before } = {}) {
+// chosen. `isModule`: it can export and wait, and import nothing.
+export async function traceOf(source, fetch, most, keep, { isWhole = false, before, isModule = false } = {}) {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'c1-vm-'));
   const out = path.join(folder, 'trace.c1rec');
   const script = path.join(folder, 'script.js');
@@ -56,6 +59,7 @@ export async function traceOf(source, fetch, most, keep, { isWhole = false, befo
   try {
     fs.writeFileSync(script, source);
     const args = [`--trace=${out}`, isWhole ? '--steps=all' : '--steps'];
+    if (isModule) args.push('--module');
     if (fetch) args.push(`--fetch=${fetch.start}.${fetch.offset}`);
     if (before) {
       const first = path.join(folder, 'before.js');
@@ -79,6 +83,7 @@ export async function traceOf(source, fetch, most, keep, { isWhole = false, befo
     // For texts that the steps hold only the beginning of, see src/long-texts.js.
     const compiled = { kind: 'ScriptCompiled', fields: { source } };
     if (keep) keepWithSource(out, keep, source);
+    if (threw && !hasSteps(out)) throw new Error(threw); // It could not even be compiled
     const threads = threadsOf([out], [], most ? undefined : why);
     return Object.assign(
       threads.map((records) => [...records, compiled]),
@@ -87,6 +92,13 @@ export async function traceOf(source, fetch, most, keep, { isWhole = false, befo
   } finally {
     fs.rmSync(folder, { recursive: true });
   }
+}
+
+function hasSteps(file) {
+  const reader = new RecordingReader();
+  for (const { bytes } of pieces(file))
+    if (reader.feed(bytes).some((r) => r.kind === 'Steps' && r.fields.value.length)) return true;
+  return false;
 }
 
 // The test program writes no source. A browser does, and what reads the file needs it: for long texts, and to know the
@@ -163,7 +175,8 @@ export function sourceOf(store, name, { hidden = [], alone = (job) => job(), kee
   }
   if (/\.[cm]?js$/.test(name) && fs.existsSync(name)) {
     const source = () => fs.readFileSync(name, 'utf8');
-    return { trace: (fetch) => traceOf(source(), fetch, undefined, keep), source };
+    const isModule = name.endsWith('.mjs');
+    return { trace: (fetch) => traceOf(source(), fetch, undefined, keep, { isModule }), source };
   }
   return { trace: async () => threadsOf(findRecording(store, name).files, hidden), isRecorded: true };
 }

@@ -34,7 +34,7 @@ namespace c1 {
 // APIs whose answer depends on the moment, on chance or on the computer. What follows from the page's own doing is left out: the
 // replayed page does it again. An object is never kept, only what is read from it.
 inline constexpr Watch kAnswered[] = {
-    {"Navigator", ""}, {"WorkerNavigator", ""}, {"NavigatorUAData", ""}, {"PluginArray", "length"}, {"MimeTypeArray", "length"}, {"GPUAdapterInfo", ""}, {"GPUSupportedLimits", ""},
+    {"Navigator", ""}, {"WorkerNavigator", ""}, {"NavigatorUAData", ""}, {"PluginArray", "length"}, {"Plugin", "length name filename description"}, {"MimeTypeArray", "length"}, {"MimeType", "type suffixes description"}, {"GPUAdapterInfo", ""}, {"GPUSupportedLimits", ""},
     {"Screen", ""}, {"ScreenOrientation", ""}, {"VisualViewport", ""}, {"MediaQueryList", ""}, {"NetworkInformation", ""}, {"BatteryManager", ""},
     {"Window", "innerWidth innerHeight outerWidth outerHeight screenX screenY screenLeft screenTop devicePixelRatio crossOriginIsolated isSecureContext scrollX scrollY pageXOffset pageYOffset"},
     {"Document", "cookie referrer hidden visibilityState hasFocus lastModified"},
@@ -43,14 +43,14 @@ inline constexpr Watch kAnswered[] = {
     {"BaseAudioContext", ""}, {"AudioContext", ""}, {"AnalyserNode", ""}, {"DynamicsCompressorNode", "reduction"}, {"AudioBuffer", ""},
     {"PermissionStatus", ""}, {"MediaDeviceInfo", ""}, {"HTMLMediaElement", "canPlayType"}, {"MediaSource", "isTypeSupported"}, {"MediaRecorder", "isTypeSupported"}, {"SpeechSynthesis", "getVoices"}, {"SpeechSynthesisVoice", ""}, {"Notification", "permission"},
     {"Storage", "key length"},
-    {"Performance", "now timeOrigin"}, {"PerformanceTiming", ""}, {"PerformanceNavigation", ""}, {"PerformanceEntry", ""}, {"PerformanceResourceTiming", ""}, {"PerformanceNavigationTiming", ""}, {"PerformanceServerTiming", ""}, {"PerformanceEventTiming", ""}, {"PerformanceLongTaskTiming", ""}, {"LargestContentfulPaint", ""}, {"LayoutShift", ""}, {"MemoryInfo", ""},
+    {"Performance", "now timeOrigin toJSON"}, {"PerformanceTiming", ""}, {"PerformanceNavigation", ""}, {"PerformanceEntry", ""}, {"PerformanceResourceTiming", ""}, {"PerformanceNavigationTiming", ""}, {"PerformanceServerTiming", ""}, {"PerformanceEventTiming", ""}, {"PerformanceLongTaskTiming", ""}, {"LargestContentfulPaint", ""}, {"LayoutShift", ""}, {"MemoryInfo", ""},
     {"Crypto", "getRandomValues randomUUID"},
-    {"Event", "timeStamp"}, {"IdleDeadline", ""}, {"AnimationTimeline", "currentTime"}, {"IntersectionObserverEntry", ""}, {"File", "lastModified"},
+    {"Event", "timeStamp"}, {"IdleDeadline", ""}, {"AnimationTimeline", "currentTime"}, {"Animation", "startTime currentTime"}, {"IntersectionObserverEntry", ""}, {"File", "lastModified"},
     {"Element", "clientWidth clientHeight clientTop clientLeft scrollWidth scrollHeight scrollTop scrollLeft"}, {"HTMLElement", "offsetWidth offsetHeight offsetTop offsetLeft"}, {"DOMRect", ""}, {"DOMRectReadOnly", ""}, {"SVGTextContentElement", "getComputedTextLength getSubStringLength"},
 };
 // What is told where Blink works it out and not at its door: a page reads localStorage.name and localStorage.getItem('name') there alike.
 // The address of a blob has to be known before the blob is made.
-inline constexpr char kStorageItem[] = "Storage.getItem", kBlobAddress[] = "URL.createObjectURL";
+inline constexpr char kStorageItem[] = "Storage.getItem", kBlobAddress[] = "URL.createObjectURL", kComputedStyle[] = "CSSStyleDeclaration.computed";
 constexpr bool AnsweredAtSource(std::string_view interface_name, std::string_view name) {
   return (interface_name == "Storage" && name == "getItem") || (interface_name == "URL" && name == "createObjectURL");
 }
@@ -94,6 +94,7 @@ enum class AnswerKind : uint8_t {
   kObject = 11,   // Something of the browser's. What is read from it has answers of its own.
   kThrew = 12,
   kNotKept = 13,  // Too long, or too much at once
+  kDigest = 14,   // The same for a text whose kind, size and HashText() are known, so a replay can say whether it is given that one again
 };
 constexpr bool HasText(AnswerKind k) { return k >= AnswerKind::kLatin1 && k <= AnswerKind::kJson; }
 
@@ -121,9 +122,10 @@ class Packer {
       return;
     }
     Byte(static_cast<uint8_t>(AnswerKind::kNumber));
-    std::array<uint8_t, 8> bytes;
-    std::memcpy(bytes.data(), &v, 8);
-    out_.insert(out_.end(), bytes.begin(), bytes.end());
+    Eight(std::bit_cast<uint64_t>(v));
+  }
+  void Eight(uint64_t v) {
+    for (int i = 0; i < 64; i += 8) out_.push_back(static_cast<uint8_t>(v >> i));
   }
   std::vector<uint8_t>& out() { return out_; }
 
@@ -193,9 +195,17 @@ class Allowance {
     room_ -= bytes;
     return true;
   }
+  // Buffers past that. A page can read hundreds within a second, and what the shields put into them no replay makes again. They get what is
+  // `free` in the ring at this moment, as long as enough of it is left for all other records.
+  static constexpr uint64_t kBuffers = 256 << 20, kLeftFree = 8 << 20;
+  bool AffordBuffer(size_t bytes, uint64_t free) {
+    if (bytes > buffers_ || free < kLeftFree + bytes) return false;
+    buffers_ -= bytes;
+    return true;
+  }
 
  private:
-  uint64_t room_ = kBytesPerSecond, filled_ = 0;
+  uint64_t room_ = kBytesPerSecond, filled_ = 0, buffers_ = kBuffers;
 };
 
 // Where the packed answers go.
@@ -205,6 +215,8 @@ class AnswerSink {
   virtual void Entries(std::span<const uint8_t> packed) = 0;
   // A long text, by the number that later entries use for it.
   virtual void Text(uint64_t number, AnswerKind kind, std::string_view text) = 0;
+  // How many bytes can be written now without waiting for the reader
+  virtual uint64_t Room() const = 0;
 };
 
 // The answers one realm was given, in the order of its calls of each API.
@@ -287,7 +299,8 @@ class AnswerLog {
   static uint64_t TextKey(const Run& run) { return ApiCalls::Mix(run.hash, static_cast<uint64_t>(run.kind)); }
   bool KeepLong(const Run& run, std::string_view text, uint64_t now) {
     if (texts_.contains(TextKey(run))) return true;
-    if (texts_.size() >= 2 * kMostTexts || !allowance_.Afford(text.size(), now)) return false;
+    if (texts_.size() >= 2 * kMostTexts) return false;
+    if (!allowance_.Afford(text.size(), now) && !(run.kind == AnswerKind::kBytes && allowance_.AffordBuffer(text.size(), sink_.Room()))) return false;
     texts_.emplace(TextKey(run), ++last_text_);
     sink_.Text(last_text_, run.kind, text);
     return true;
@@ -301,7 +314,13 @@ class AnswerLog {
     PutAnswer(run);
   }
   void PutAnswer(const Run& run) {
-    if (!run.kept) { packed_.Byte(static_cast<uint8_t>(AnswerKind::kNotKept)); return; }
+    if (!run.kept) {
+      packed_.Byte(static_cast<uint8_t>(AnswerKind::kDigest));
+      packed_.Byte(static_cast<uint8_t>(run.kind));
+      packed_.Varint(run.size);
+      packed_.Eight(run.hash);
+      return;
+    }
     if (run.kind == AnswerKind::kNumber) { packed_.Number(run.number); return; }
     if (HasText(run.kind)) {
       if (auto it = texts_.find(TextKey(run)); it != texts_.end()) {

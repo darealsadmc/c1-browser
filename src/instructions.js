@@ -388,6 +388,13 @@ class Fixed {
       return v instanceof Ref && [...(this.#held.get(v.id) ?? [])].every((place) => place === own);
     });
   }
+  // Whether it was seen in an object under one of these names.
+  wasNamed(f, names) {
+    if (!names.size) return false;
+    this.#held ??= heldIn(this.steps);
+    const nameIn = (place) => place.slice(place.indexOf('.') + 1);
+    return this.valuesOf(f).some((v) => [...(this.#held.get(v?.id) ?? [])].some((place) => names.has(nameIn(place))));
+  }
   // Whether it lay in a list under a number at any time.
   wasListed(f) {
     return this.starts.some((start) => this.listed.has(this.#value(f, start)?.id));

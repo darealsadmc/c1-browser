@@ -192,3 +192,23 @@ test('random writes and copies agree with a plain model of the bytes', { skip },
     for (const [label, from] of want) assert.equal(found.get(label) ?? '', from, `${label} in ${code.join('\n')}`);
   }
 });
+// The list has as many entries as V8 makes of the number, and what comes behind it is followed as before.
+test('a length that is no whole number', { skip }, async () => {
+  const from = async (made) => {
+    const { handed, ended } =
+      await traced(`${START}const n = Date.now(), u = ${made}; new Uint8Array(u.buffer ?? u)[1] = D();
+Symbol.for(u); say('a', ...new Uint8Array(u.buffer ?? u)); Symbol.for('end' + n);`);
+    assert.equal(ended, undefined, made);
+    return handed.map(({ pieces }) => pieces.map((p) => [p.text.replace(/\d/g, '0').length, ...p.from]));
+  };
+  const same = {
+    'new Uint8Array(3)': ['new Uint8Array(3.7)', 'new Uint8Array(7 / 2)', 'new Uint8Array(new Float64Array([3.2])[0])'],
+    'new ArrayBuffer(8)': ['new ArrayBuffer(8.9)'],
+    'new Uint8Array(0)': ['new Uint8Array(NaN)', 'new Uint8Array(-0.5)', 'new Float64Array(0.9)'],
+  };
+  for (const [whole, others] of Object.entries(same)) {
+    const is = await from(whole);
+    assert.equal(is.at(-1).at(-1)[1][0], 'Date.now', 'the end was reached');
+    for (const made of others) assert.deepEqual(await from(made), is, made);
+  }
+});

@@ -2,7 +2,7 @@
 // src/structure.js. Conditions are ['js', text, whether it only gives a value].
 import { withSingleEntries } from './loop-entries.js';
 import { bare } from './origins.js';
-import { structure } from './structure.js';
+import { deep, someOf, structure } from './structure.js';
 
 export const EXIT = 'exit'; // The block behind the loop
 
@@ -12,7 +12,7 @@ export function textOfBlocks(blocks, entry, taken) {
   const list = joined(all.blocks, all.entry);
   const treeOf = (some) => {
     const tree = structure(some, all.entry, doing);
-    return some.length > 1 && [...walkTree(tree)].some((s) => s.cases) ? null : tree;
+    return some.length > 1 && someOf(tree, (s) => s.cases) ? null : tree;
   };
   let tree = treeOf(list);
   if (!tree) {
@@ -108,21 +108,14 @@ function joined(all, entry) {
   return [...reached].filter((id) => !gone.has(id)).map((id) => all.get(id));
 }
 
-function* walkTree(list) {
-  for (const s of list) {
-    yield s;
-    for (const inner of [s.yes, s.no, s.loop, s.block]) if (inner) yield* walkTree(inner);
-  }
-}
-
-// Writes the result of src/structure.js as JavaScript.
+// Writes the result of src/structure.js as JavaScript. `yield` waits for the text of what lies in it, see deep().
 class Writer {
   #taken;
   #labels = new Map(); // Label -> its name, once something needs it
   #isLeft = false;
   constructor(tree, taken) {
     this.#taken = taken;
-    const text = this.#list(tree, { isLast: true, near: null });
+    const text = deep(this.#list(tree, { isLast: true, near: null }));
     this.text = this.#isLeft ? `${this.#nameOf(EXIT)}: {\n${text}\n}` : text;
   }
   #nameOf(label) {
@@ -135,13 +128,13 @@ class Writer {
     return this.#labels.get(label);
   }
   // `isLast`: whether the code behind the loop comes next anyway. `near`: the loop that break and continue mean.
-  #list(list, { isLast, near }) {
-    return list
-      .map((s, n) => this.#one(s, { isLast: isLast && n === list.length - 1, near }))
-      .filter(Boolean)
-      .join('\n');
+  *#list(list, { isLast, near }) {
+    const texts = [];
+    for (const [n, s] of list.entries())
+      texts.push(yield this.#one(s, { isLast: isLast && n === list.length - 1, near }));
+    return texts.filter(Boolean).join('\n');
   }
-  #one(s, at) {
+  *#one(s, at) {
     if (s.plain !== undefined) return s.plain;
     if (s.stop === EXIT) {
       if (at.isLast) return '';
@@ -152,14 +145,14 @@ class Writer {
     if (s.leave !== undefined) return s.leave === at.near ? 'break;' : `break ${this.#nameOf(s.leave)};`;
     if (s.again !== undefined) return s.again === at.near ? 'continue;' : `continue ${this.#nameOf(s.again)};`;
     if (s.test) {
-      const no = this.#list(s.no, at);
-      return `if (${condition(s.test)}) {\n${this.#list(s.yes, at)}\n}${no ? ` else {\n${no}\n}` : ''}`;
+      const no = yield this.#list(s.no, at);
+      return `if (${condition(s.test)}) {\n${yield this.#list(s.yes, at)}\n}${no ? ` else {\n${no}\n}` : ''}`;
     }
     if (s.block) {
-      const text = this.#list(s.block, { ...at, isLast: at.isLast });
+      const text = yield this.#list(s.block, { ...at, isLast: at.isLast });
       return this.#labels.has(s.label) ? `${this.#nameOf(s.label)}: {\n${text}\n}` : text;
     }
-    const body = this.#list(s.loop, { isLast: false, near: s.label });
+    const body = yield this.#list(s.loop, { isLast: false, near: s.label });
     const label = this.#labels.has(s.label) ? `${this.#nameOf(s.label)}: ` : '';
     if (s.until) return `${label}do {\n${body}\n} while (${condition(s.until)});`;
     return `${label}while (${s.while ? condition(s.while) : 'true'}) {\n${body}\n}`;

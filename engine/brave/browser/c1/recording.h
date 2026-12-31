@@ -15,6 +15,9 @@
 #include "brave/components/c1/c1.mojom.h"
 #include "mojo/public/cpp/bindings/pending_receiver.h"
 
+namespace base {
+class CommandLine;
+}
 namespace content {
 class BrowserContext;
 }
@@ -26,8 +29,10 @@ class Recording {
  public:
   // Starts with the first call. Null when the browser was started with --c1-no-record.
   static Recording* Get();
-  // Whether windows of this profile are recorded. Private ones, guests and Tor are not, unless --c1-record-private says so.
+  // Whether windows of this profile are recorded. Private ones, guests and Tor are not, unless the settings or --c1-record-private say so.
   static bool May(content::BrowserContext* context);
+  // The switches with which a page process of this profile learns that it is recorded and how. Only when May() says so.
+  static void TellPage(content::BrowserContext* context, base::CommandLine* command);
   // Closes the recording if there is one. Call once page processes are gone.
   static void Finish();
 
@@ -75,13 +80,15 @@ class Recording {
   const base::FilePath& path() const { return path_; }
 
   // Whether this recording goes away when the browser closes, and a way to prevent that. UI thread.
-  bool temporary() const { return !session_folder_.empty() && !kept_; }
+  bool temporary() const { return !session_folder_.empty() && !kept_ && !automatic_; }
   void Keep();
+  // Whether it is kept without anybody having asked, until newer ones need the room.
+  bool automatic() const { return automatic_ && !kept_; }
 
  private:
   class Files;
   friend class base::NoDestructor<Recording>;
-  // A `session_folder` is a temporary one: see Settle().
+  // A `session_folder` is one that is emptied in the end: see Settle().
   Recording(base::FilePath path, bool folder, base::FilePath session_folder = {});
   void Close();
   ~Recording();
@@ -90,6 +97,7 @@ class Recording {
 
   const base::FilePath path_, session_folder_;
   const bool replaying_;
+  const bool automatic_;
   bool kept_ = false;
   mutable base::Lock parts_lock_;
   std::vector<Part> parts_ GUARDED_BY(parts_lock_);

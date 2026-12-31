@@ -7,6 +7,7 @@ import { diff as compare, notCompared, pick } from './diff.js';
 import { evidenceOf } from './evidence.js';
 import { live } from './live.js';
 import { channel } from './channel.js';
+import { forAgents } from './hidden-places.js';
 import { answerFor, hiddenIn, isAsBefore, readRights, redacts, seesContents } from './rights.js';
 import { codeVerbs } from './code-verbs.js';
 import { controlVerbs } from './control-verbs.js';
@@ -178,7 +179,7 @@ export function harness(store, { mask, typed = false, structure = false, anySite
 
   const browser = channel({ rights: () => readRights(profileOf(store)) });
   // Commands for a person leave nothing out.
-  const hidden = () => (typed ? hiddenIn(profileOf(store)) : []);
+  const hidden = () => (typed ? forAgents(hiddenIn(profileOf(store))) : []);
   const open = opener(store, hidden);
   const held = new HeldBack(store, hidden);
   const wholeSession = (id) => held.session(id);
@@ -269,7 +270,7 @@ export function harness(store, { mask, typed = false, structure = false, anySite
       run: () =>
         store
           .all('SELECT * FROM instances ORDER BY id')
-          .filter((i) => held.mayName(i.url))
+          .filter((i) => held.mayList(i))
           .map(summary),
     },
     watch: {
@@ -626,6 +627,17 @@ export function harness(store, { mask, typed = false, structure = false, anySite
       return answer; // A capture has no recording, and other numbers are no session
     }
   };
+  // An answer about a recording with private windows says that they are not in it.
+  const windowsOf = (input) => {
+    const from = recordingOf(input);
+    if (from === undefined) return {};
+    try {
+      const { pages, requests, cookies } = open.known(String(from))?.session.leftPrivate ?? {};
+      return pages || requests || cookies ? { private_windows: 'left out, agents never see them' } : {};
+    } catch {
+      return {}; // Not a recording. Then the answer has said so
+    }
+  };
   const caution = new Caution();
   const kept = new KeptAnswer(isLate);
   // The pages of the open browser and of the recording that was asked about last.
@@ -652,6 +664,7 @@ export function harness(store, { mask, typed = false, structure = false, anySite
     const answer = await kept.of([name, input, hidden()], () => verbs[name].run(input, step));
     const evidence = evidenceOf(store, name, verbs[name], input);
     const told = typed ? withNames(input, render(answer, typed)) : render(answer, typed);
+    if (typed && told && typeof told === 'object' && !Array.isArray(told)) Object.assign(told, windowsOf(input));
     return evidence && !Array.isArray(told) ? { ...told, evidence } : told;
   };
   // `step(done, total, words)` is told how far a long task is. `ask({ host, message })` asks the person, see

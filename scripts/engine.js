@@ -18,28 +18,36 @@ const SHARED = [
   'api_calls.h',
   'causes.h',
   'cookie_recorder.h',
+  'kept_sessions.h',
   'made_scripts.h',
   'record_format.h',
+  'record_sites.h',
+  'socket_tape.h',
   'tapes.h',
   'telemetry_ring.h',
   'turn_tape.h',
   'turns.h',
   'wasm_calls.h',
 ];
-const HOOK_TEST = ['run.cc', 'host_inputs.h']; // Of the test program for the V8 hook, not of the browser
+const HOOK_TEST = ['run.cc', 'host_inputs.h', 'page_functions.h']; // Of the test program for the V8 hook, not of the browser
 // Files of Chromium's that we change. Brave changes many others itself, so ours are named rather than guessed.
 const CHROMIUM = [
     'content/browser/webui/url_data_manager_backend.cc',
     'third_party/blink/renderer/modules/plugins/dom_plugin_array.cc',
+    'third_party/blink/renderer/modules/plugins/dom_plugin.cc',
     'third_party/blink/renderer/modules/plugins/dom_mime_type_array.cc',
     'third_party/blink/renderer/core/workers/worker_thread.cc',
     'chrome/browser/ui/actions/chrome_action_id.h',
+    'chrome/app/chrome_dll.rc',
+    'chrome/app/chrome_version.rc.version',
+    'chrome/renderer/loadtimes_bindings.cc',
     'sandbox/policy/win/sandbox_win.cc',
     'chrome/browser/ui/side_panel/side_panel_entry_id.h',
     'third_party/blink/renderer/core/loader/cookie_jar.cc',
     'third_party/blink/renderer/modules/cookie_store/cookie_store.cc',
     'third_party/blink/renderer/modules/crypto/subtle_crypto.cc',
     'third_party/blink/renderer/bindings/core/v8/v8_initializer.cc',
+    'third_party/blink/renderer/bindings/core/v8/local_window_proxy.cc',
     ...[
       'v8_script_runner.cc',
       'js_based_event_listener.cc',
@@ -62,6 +70,11 @@ const CHROMIUM = [
     'third_party/blink/renderer/core/frame/remote_dom_window.cc',
     'third_party/blink/renderer/core/frame/local_frame.cc',
     'third_party/blink/renderer/core/frame/remote_dom_window.h',
+    ...['resource_load_observer.h', 'resource_loader.h', 'resource_loader.cc'].map(
+      (n) => `third_party/blink/renderer/platform/loader/fetch/${n}`,
+    ),
+    'third_party/blink/renderer/core/loader/resource_load_observer_for_frame.h',
+    'third_party/blink/renderer/core/loader/resource_load_observer_for_worker.h',
     ...[
       'loader/document_loader.cc',
       'probe/async_task_context.cc',
@@ -85,7 +98,17 @@ const CHROMIUM = [
       'script/script_runner.cc',
       'script/html_parser_script_runner.h',
       'script/html_parser_script_runner.cc',
+      'animation/animation_timeline.cc',
+      'css/css_computed_style_declaration.cc',
+      'svg/animation/smil_time_container.cc',
       'css/css_style_declaration.cc',
+      'css/invalidation/pending_invalidations.cc',
+      'css/resolver/element_style_resources.cc',
+      'css/style_engine.cc',
+      'dom/container_node.cc',
+      'dom/document.cc',
+      'dom/node.cc',
+      'timing/performance.cc',
     ].map((n) => `third_party/blink/renderer/core/${n}`),
     'third_party/blink/renderer/modules/eventsource/event_source.h',
     'third_party/blink/renderer/modules/eventsource/event_source.cc',
@@ -97,6 +120,9 @@ const CHROMIUM = [
     'services/network/websocket_factory.cc',
     'net/base/upload_data_stream.cc',
     'services/network/BUILD.gn',
+    ...['BUILD.gn', 'dom_websocket.cc', 'dom_websocket.h', 'websocket_channel_client.h', 'websocket_stream.cc'].map(
+      (n) => `third_party/blink/renderer/modules/websockets/${n}`,
+    ),
     'storage/browser/blob/blob_url_store_impl.h',
     'storage/browser/blob/blob_url_store_impl.cc',
     'third_party/blink/public/mojom/blob/blob_url_store.mojom',
@@ -155,6 +181,7 @@ const tree = (dir, to) =>
     });
 const ours = tree('brave', brave)
   .concat(tree('v8-src', path.join(src, 'v8')))
+  .concat([[path.join(here, '../launcher/c1.ico'), path.join(brave, 'app/theme/brave/win/c1.ico')]])
   .concat(SHARED.map((n) => [path.join(here, n), path.join(brave, 'components/c1', n)]))
   .concat(
     tree('v8', path.join(brave, 'components/c1/v8')).filter(([from]) => !HOOK_TEST.includes(path.basename(from))),

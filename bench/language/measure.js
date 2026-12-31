@@ -29,8 +29,9 @@ async function decompiled(operations) {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'c1-language-'));
   try {
     const [seen, second] = [0, 1].map((which) => {
-      const file = path.join(folder, `${which}.js`);
-      fs.writeFileSync(file, hostOf(operations, which).script);
+      const { script, isModule } = hostOf(operations, which);
+      const file = path.join(folder, `${which}.${isModule ? 'mjs' : 'js'}`);
+      fs.writeFileSync(file, script);
       return file;
     });
     const one = await vmOpener(null)(seen);
@@ -44,7 +45,8 @@ async function decompiled(operations) {
 /** Names of the bytecodes that run when the operation gets its recorded input, in a VM that has nothing else. */
 export async function bytecodesOf(operation) {
   const ran = new Set();
-  const [records] = await traceOf(hostOf([operation], 0).script);
+  const { script, isModule } = hostOf([operation], 0);
+  const [records] = await traceOf(script, undefined, undefined, undefined, { isModule });
   new Shadow(records, { at: (step, frame, { name }) => ran.add(name) }).run(stepsOf(records));
   return ran;
 }

@@ -1,6 +1,7 @@
 // Formulas of a lifted VM, see src/lift.js: what they are made of, what they give, and how they read.
+import './big-int-json.js';
 import { accessorOf, GETS, SETS } from './accessors.js';
-import { CALC, DELETES, equal, isCode, OTHER, Ref } from './shadow.js';
+import { CALC, calculate, DELETES, equal, isCode, OTHER, Ref } from './shadow.js';
 
 // What the interpreter made with its own constructors and functions inherits its code, which no program holds.
 // `INTERPRETER` is defined by src/program-heading.js.
@@ -88,7 +89,10 @@ const isSurelyNumber = (f) => {
 };
 // a + b, with the constants behind a whole number added up.
 export function sum(a, b) {
-  if (a[0] === 'num' && b[0] === 'num' && !isRef(a[1]) && !isRef(b[1])) return num(a[1] + b[1]);
+  if (a[0] === 'num' && b[0] === 'num' && !isRef(a[1]) && !isRef(b[1])) {
+    const v = calculate('+', a[1], b[1]);
+    return v === OTHER ? ['+', a, b] : num(v);
+  }
   const isJoined = a[0] === '+' && isWholeNumber(a[2]) && isWholeNumber(b) && isWhole(a[1]);
   if (!isJoined) return ['+', a, b];
   const more = a[2][1] + b[1];
@@ -215,7 +219,10 @@ export function evaluate(f, at) {
     default: {
       const values = all(f.slice(1));
       if (!values || !CALC[f[0]]) return UNKNOWN;
-      if (!values.some((v) => v instanceof Ref)) return CALC[f[0]](...values);
+      if (!values.some((v) => v instanceof Ref)) {
+        const v = calculate(f[0], ...values);
+        return v === OTHER ? UNKNOWN : v;
+      }
       if (f[0] === '!') return false;
       const is = /^[=!]=/.test(f[0]) ? equal(...values, f[0].length === 3) : OTHER;
       // Which number or text an object gives is only in the recording: `0 == object` asks its valueOf().

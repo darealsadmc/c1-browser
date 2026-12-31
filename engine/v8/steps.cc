@@ -7,12 +7,14 @@
 #include <algorithm>
 #include <cstdio>
 #include <map>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "../answers.h"
 #include "known_objects.h"
+#include "src/api/api-inl.h"
 #include "src/execution/frame-constants.h"
 #include "src/interpreter/bytecode-decoder.h"
 #include "src/interpreter/bytecode-register.h"
@@ -43,6 +45,8 @@ namespace {
 constexpr int kMostText = 1024;           // Of a text a script makes while it runs. How long it really is, is always said.
 constexpr int kMostConstant = 4 << 20;    // Of a text written in the script: a VM can keep its whole program there.
 
+constexpr int kMostWords = 256;           // Of a BigInt, with 64 bits each. One that is longer counts as not kept.
+
 uint64_t ZigZag(int64_t v) { return static_cast<uint64_t>(v) << 1 ^ static_cast<uint64_t>(v >> 63); }
 
 std::u16string TextOf(Tagged<i::String> s, int most) {
@@ -66,6 +70,31 @@ void AppendNumber(std::string& out, double v) {
   // JSON has no word for these.
   if (std::isfinite(v) && !(v == 0 && std::signbit(v))) out += text;
   else out += std::isnan(v) ? "{\"number\":\"NaN\"}" : v == 0 ? "{\"number\":\"-0\"}" : v > 0 ? "{\"number\":\"Infinity\"}" : "{\"number\":\"-Infinity\"}";
+}
+
+// A BigInt without its sign, the lowest word first. Nothing when it is too long.
+struct Words { bool is_negative = false; std::vector<uint64_t> all; };
+std::optional<Words> WordsOf(Tagged<i::Object> o) {
+  i::Isolate* const isolate = i::Isolate::Current();
+  i::HandleScope scope(isolate);
+  const v8::Local<v8::BigInt> big = v8::Utils::ToLocal(i::direct_handle(i::Cast<i::BigInt>(o), isolate));
+  int count = big->WordCount(), sign = 0;
+  if (count > kMostWords) return std::nullopt;
+  Words words;
+  words.all.resize(count);
+  big->ToWordsArray(&sign, &count, words.all.data());
+  words.is_negative = sign != 0;
+  return words;
+}
+void AppendBigInt(std::string& out, const Words& words) {
+  out += words.is_negative ? "{\"bigint\":\"-0x" : "{\"bigint\":\"0x";
+  if (words.all.empty()) out += '0';
+  for (size_t n = words.all.size(); n > 0; n--) {
+    char digits[20];
+    std::snprintf(digits, sizeof(digits), n == words.all.size() ? "%llx" : "%016llx", static_cast<unsigned long long>(words.all[n - 1]));
+    out += digits;
+  }
+  out += "\"}";
 }
 
 // What a typed array makes of a number that is stored in it.
@@ -139,12 +168,21 @@ struct StepRecorder::Impl {
     if (i::IsNull(o)) { to.Varint(1); return; }
     if (i::IsFalse(o)) { to.Varint(2); return; }
     if (i::IsTrue(o)) { to.Varint(3); return; }
+    if (i::IsBigInt(o)) { PutBigInt(to, o); return; }
     const bool text = i::IsString(o);
     if (!text && !i::IsJSReceiver(o)) { to.Varint(9); return; }
     const uint32_t id = id_of(o);
     if (IsFirst(defined, id)) Define(id, o);
     to.Varint(text ? 6 : 7);
     to.Varint(id);
+  }
+  // How many pieces of 32 bits times 2, and 1 more for one below 0; then the pieces, the lowest first.
+  void PutBigInt(Packer& to, Tagged<i::Object> o) {
+    const std::optional<Words> words = WordsOf(o);
+    if (!words) { to.Varint(9); return; }
+    to.Varint(8);
+    to.Varint(words->all.size() * 2 << 1 | (words->is_negative ? 1 : 0));
+    for (const uint64_t word : words->all) { to.Varint(word & 0xffffffff); to.Varint(word >> 32); }
   }
   void Text(std::u16string_view text) {
     out.Varint(text.size());
@@ -363,6 +401,7 @@ void StepRecorder::Impl::WriteCode(uint32_t number, uint32_t realm, int script, 
     Tagged<i::Object> c = pool->get(n);
     if (i::IsNumber(c)) AppendNumber(json, i::Object::NumberValue(c));
     else if (i::IsString(c)) AppendJson(json, TextOf(i::Cast<i::String>(c), kMostConstant));
+    else if (const auto words = i::IsBigInt(c) ? WordsOf(c) : std::nullopt) AppendBigInt(json, *words);
     else if (i::IsSharedFunctionInfo(c)) json += "{\"function\":" + std::to_string(i::Cast<i::SharedFunctionInfo>(c)->StartPosition()) + "}";
     else json += "null";
   }

@@ -16,6 +16,8 @@ interface RecorderHost {
   [Sync, NoInterrupt] TakeTape(string address, bool worker, string path) => (mojo_base.mojom.BigBuffer? answers, mojo_base.mojom.BigBuffer? order, uint32 number, bool similar);
   // In a replay: the scripts of that recorded page, frame or worker, as made_scripts.h reads them. Asked when its first script arrives.
   [Sync, NoInterrupt] TakeScripts(string address, bool worker, string path) => (mojo_base.mojom.BigBuffer? scripts);
+  // In a replay: its WebSockets, as socket_tape.h reads them. Asked when it opens its first one.
+  [Sync, NoInterrupt] TakeSockets(string address, bool worker, string path) => (mojo_base.mojom.BigBuffer? sockets);
   // In a replay: where to stop, asked before the first script runs. Otherwise the first calls would get past.
   [Sync, NoInterrupt] GetStops() => (array<Stop> stops);
 };

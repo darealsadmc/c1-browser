@@ -344,7 +344,7 @@ impl Eyes for Decoders<'_> {
     fn head(&mut self, s: &mut State, _: u32) {
         s.cut();
     }
-    fn branch(&mut self, s: &mut State, node: N, _: bool) {
+    fn branch(&mut self, s: &mut State, node: N, _: bool, _: u32) {
         let done = self.given.branch(s, node);
         self.hold(done);
     }
@@ -417,7 +417,7 @@ impl Eyes for Decoders<'_> {
             self.functions[code as usize].ranges.push((from, skipped));
         }
     }
-    fn leave(&mut self, s: &mut State, gone: &Frame) {
+    fn leave(&mut self, s: &mut State, gone: &mut Frame) {
         self.given.leave(s, gone.acc);
         let ran = self.ran.pop();
         self.stack = self.ran.last().map_or(0, |ran| ran.stack);

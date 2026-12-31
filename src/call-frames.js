@@ -9,6 +9,7 @@
 // A list only counts as long as nothing else can reach it and each place in it is known. If one is not, the list stays
 // what it is, and all is worked out again without it. Nothing is taken from the recording but what the interpreter
 // began with, see `start` of openFrames().
+import { fromJson } from './big-int-json.js';
 import { endsOf, fold, isNum } from './flow.js';
 import { num, text, walk } from './formula.js';
 import { takeReturnsOut } from './frame-returns.js';
@@ -36,7 +37,7 @@ import {
   roomsIn,
   withNumber,
 } from './frame-values.js';
-import { CALC, Ref } from './shadow.js';
+import { CALC, calculate, OTHER, Ref } from './shadow.js';
 
 const str = JSON.stringify;
 const ROUNDS = 60;
@@ -106,7 +107,7 @@ export function openFrames(bodies, entry, about) {
   return null;
 }
 
-const listOf = (key) => (key.startsWith('s ') ? JSON.parse(key.slice(2))[0] : undefined); // See Places in frame-values.js
+const listOf = (key) => (key.startsWith('s ') ? fromJson(key.slice(2))[0] : undefined); // See Places in frame-values.js
 // What lies in a list can be found by everybody who has it.
 const withInside = (list, start) =>
   list[0] === '#' ? [...start.reachedFrom(list.slice(1))].map((id) => `#${id}`) : [list];
@@ -414,7 +415,8 @@ class Frames {
   #calculated(op, [a, b]) {
     if (a.op === 'num' && (!b || b.op === 'num')) {
       const isSimple = [a, b].every((x) => !x || !(x.v instanceof Ref));
-      return isSimple && CALC[op] ? constant(b ? CALC[op](a.v, b.v) : CALC[op](a.v)) : ANY;
+      const v = isSimple && CALC[op] ? calculate(op, a.v, b?.v) : OTHER;
+      return v === OTHER ? ANY : constant(v);
     }
     if (a.op === 'list' || b?.op === 'list') return this.#aboutLists(op, a, b);
     if (!b) {
@@ -668,7 +670,7 @@ class Frames {
       for (const those of [over, env.beyond]) those.set(region, Math.min(p.k, those.get(region) ?? Infinity));
     };
     for (const [region, k] of exit.beyond) {
-      const [list, sym] = JSON.parse(region);
+      const [list, sym] = fromJson(region);
       const p = this.#toCaller(this.#places.slot(list, sym, k), site);
       if (p) writesFrom(p);
     }

@@ -390,7 +390,7 @@ impl Eyes for Search {
             self.offer(s, Kind::Text, picker, None);
         }
     }
-    fn branch(&mut self, s: &mut State, node: N, _: bool) {
+    fn branch(&mut self, s: &mut State, node: N, _: bool, _: u32) {
         use Sign::{AtLeast, AtMost, Equal, Less, More, Same};
         if !matches!(s.nodes.get(node).op, Op::Two(Same | Equal | Less | More | AtMost | AtLeast)) {
             return;

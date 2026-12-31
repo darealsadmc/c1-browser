@@ -1,6 +1,7 @@
 // An interpreter hands its state from function to function, so one object has many names: `f4.r0`, `f11.a0`, `f20.a0`.
 // Here each of them gets the name of a variable that holds this object during the whole run and is never written, if it
 // held nothing else in any step, and if it was only handed on: `current = lists[x]` can find another list next time.
+import { fromJson } from './big-int-json.js';
 import { Ref } from './shadow.js';
 
 const isFormula = Array.isArray;
@@ -59,7 +60,7 @@ export function giveOneName(steps) {
   };
   const texts = new Map(); // The same for formulas that are written out
   const renamed = (text) => {
-    if (!texts.has(text)) texts.set(text, JSON.stringify(rename(JSON.parse(text))));
+    if (!texts.has(text)) texts.set(text, JSON.stringify(rename(fromJson(text))));
     return texts.get(text);
   };
   for (const { run, stretches } of steps) {

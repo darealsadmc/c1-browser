@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import * as build from './build.js';
-import { BYTECODES, WITHOUT_EXAMPLE } from './bytecodes.js';
+import { BYTECODES, IN_MODULES } from './bytecodes.js';
 import { FUNCTIONS } from './functions.js';
 import { bytecodesOf, MARKS, measure } from './measure.js';
 
@@ -67,7 +67,7 @@ function isInNode(name) {
   return holder !== undefined;
 }
 const reasonFor = (name, kind) => {
-  if (kind === 'bytecodes') return WITHOUT_EXAMPLE[name];
+  if (kind === 'bytecodes') return /ModuleVariable$/.test(name) ? 'this V8 test program runs no module' : undefined;
   return isInNode(name) ? undefined : `Node ${process.versions.node} does not have it, and the decompiled program runs there`; // prettier-ignore
 };
 
@@ -111,11 +111,22 @@ const { values, positionals } = parseArgs({
   options: { keep: { type: 'boolean' }, check: { type: 'boolean' } },
 });
 if (!build.isHere) throw new Error('The build and its V8 test program are not here');
+const [module] = operationsOf(IN_MODULES);
+const runsModules = await bytecodesOf(module).then(
+  () => true,
+  () => false,
+);
 const isAsked = (name) => !positionals.length || positionals.some((one) => name.startsWith(one));
 const commit = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { encoding: 'utf8' }).trim();
 const found = { build: { ...build.versions(), flags: FLAGS, commit }, place: PLACES[0], why: {} };
 for (const [kind, names, list, namesIn, ranIn] of [
-  ['bytecodes', build.bytecodes(), BYTECODES, (of) => of.split(' '), bytecodesOf],
+  [
+    'bytecodes',
+    build.bytecodes(),
+    runsModules ? [...BYTECODES, ...IN_MODULES] : BYTECODES,
+    (of) => of.split(' '),
+    bytecodesOf,
+  ],
   ['functions', build.functions(), FUNCTIONS, (of) => [of]],
 ]) {
   const marks = await marksFor(list, namesIn, isAsked, ranIn);

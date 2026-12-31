@@ -13,6 +13,9 @@ hasOwnProperty split";
 const WRITES: &str = "copyWithin fill reverse set shift sort splice unshift";
 const WRITES_FIRST: &str = "assign defineProperty defineProperties deleteProperty getRandomValues set setPrototypeOf";
 const GOES_OVER: &str = "every filter find findIndex flatMap forEach map some";
+const CALLS_AT_ONCE: &str = "\
+forEach getOrInsertComputed map flatMap filter find findIndex findLast findLastIndex some every reduce reduceRight \
+sort toSorted from groupBy replace replaceAll";
 const MATH: &str = "\
 abs acos acosh asin asinh atan atanh atan2 ceil cbrt expm1 clz32 cos cosh exp floor fround hypot imul \
 log log1p log2 log10 max min pow random round sign sin sinh sqrt tan tanh trunc E LN10 LN2 LOG10E LOG2E PI SQRT1_2 \
@@ -28,6 +31,8 @@ pub enum What {
     Native,
     Bound,
     Scope,
+    /// One of several that are the same scope of the code, see src/scope-copies.js
+    Copied,
     Else,
 }
 impl What {
@@ -52,6 +57,8 @@ pub struct About {
     pub goes_over: bool,
     pub is_math: bool,
     pub makes_code: bool,
+    /// It calls the function that it gets until it is over, and never again.
+    pub calls_at_once: bool,
 }
 pub struct Words {
     all: Vec<(Box<str>, About)>,
@@ -81,6 +88,7 @@ impl Words {
             writes: is_in(WRITES),
             writes_first: is_in(WRITES_FIRST),
             goes_over: is_in(GOES_OVER),
+            calls_at_once: is_in(CALLS_AT_ONCE),
             is_math: is_in(MATH),
             makes_code: text == "eval" || text.strip_suffix("Function").is_some_and(is_word),
         };

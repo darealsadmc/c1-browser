@@ -12,9 +12,16 @@ pub const SCOPE: u32 = 1 << 31;
 pub const GLOBAL: Holder = u32::MAX;
 /// Those that a direct eval made
 pub const EVAL: Holder = u32::MAX - 1;
+/// Two functions of the language that the formulas call without a script that names them
+pub const ASSIGN: Holder = u32::MAX - 2;
+pub const SLICE: Holder = u32::MAX - 3;
 /// Those that nobody was seen writing, with a number behind it for each one of a name
 pub const BEFORE: Holder = 3 << 30;
 pub const MOST_IDS: u64 = 1 << 30;
+/// Objects that only the formulas have, with a number behind it
+pub const BOXES: Holder = 1 << 30;
+/// Scopes that there are copies of, with their number behind it
+pub const COPIES: Holder = BOXES | 1 << 29;
 
 /// The number of an entry, or that of a name in `Keys` with NAME
 pub type Key = u32;
@@ -178,6 +185,10 @@ impl Keys {
 }
 // The number of an entry as JavaScript writes it, such as 12 and not 012.
 fn index_of(units: &[u16]) -> Option<Key> {
+    entry_of(units).filter(|n| *n < NAME)
+}
+/// The number of the entry that a text names: `list['1']` is `list[1]`
+pub fn entry_of(units: &[u16]) -> Option<u32> {
     if units.is_empty() || units.len() > 10 || (units.len() > 1 && units[0] == b'0' as u16) {
         return None;
     }
@@ -186,7 +197,7 @@ fn index_of(units: &[u16]) -> Option<Key> {
         let digit = u.checked_sub(b'0' as u16).filter(|digit| *digit < 10)?;
         n = n * 10 + digit as u64;
     }
-    u32::try_from(n).ok().filter(|n| *n < NAME)
+    u32::try_from(n).ok().filter(|n| *n < u32::MAX)
 }
 pub fn small_id(id: u64) -> Result<u32, Fault> {
     if id < MOST_IDS {

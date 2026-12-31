@@ -17,6 +17,7 @@ export const ANSWER = {
   object: 11,
   threw: 12,
   notKept: 13,
+  digest: 14,
 };
 const NAMES = Object.fromEntries(Object.entries(ANSWER).map(([name, n]) => [n, name]));
 const hasText = (kind) => kind >= ANSWER.latin1 && kind <= ANSWER.json;
@@ -124,6 +125,7 @@ export class AnswerReader {
       return { kind: ANSWER.number, number: n % 2 ? -(n + 1) / 2 : n / 2 };
     }
     if (kind === ANSWER.known) return this.#texts.get(at.varint()) ?? { kind: ANSWER.notKept };
+    if (kind === ANSWER.digest) return { kind, of: at.byte(), size: at.varint(), digest: Buffer.from(at.take(8)) };
     if (!hasText(kind)) return { kind };
     const number = at.varint();
     const found = { kind, text: at.text() };
@@ -190,9 +192,16 @@ export class AnswerWriter {
     if (run.place) for (const n of [run.place.script, run.place.line, run.place.column]) this.#out.varint(n);
     this.#answer(run);
   }
-  #answer({ kind, number, text }) {
+  #answer({ kind, number, text, of, size, digest }) {
     if (kind === ANSWER.number) {
       this.#number(number);
+      return;
+    }
+    if (kind === ANSWER.digest) {
+      this.#out.varint(kind);
+      this.#out.varint(of);
+      this.#out.varint(size);
+      this.#out.put(digest);
       return;
     }
     if (!hasText(kind)) {

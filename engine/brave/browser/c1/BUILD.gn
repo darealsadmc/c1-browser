@@ -17,6 +17,8 @@ source_set("c1") {
     "recording.h",
     "rules.cc",
     "rules.h",
+    "settings.cc",
+    "settings.h",
     "sites.cc",
     "sites.h",
     "tab.cc",

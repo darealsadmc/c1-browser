@@ -47,6 +47,7 @@ self.walkInterfaces = async function walkInterfaces({ language, avoided, tags },
     }
   }
   const promises = [];
+  const late = new Set(); // Answers that did not come yet. Some never will.
   async function resultOf(request) {
     const done = new Promise((ok) => {
       request.onsuccess = ok;
@@ -62,7 +63,9 @@ self.walkInterfaces = async function walkInterfaces({ language, avoided, tags },
   function take(answer) {
     if (!isObject(answer)) return;
     if (typeof answer.then === 'function') {
-      promises.push(Promise.race([answer.then(take, () => {}), pause(400)]));
+      const taken = answer.then(take, () => {}).then(() => late.delete(taken));
+      late.add(taken);
+      promises.push(Promise.race([taken, pause(400)]));
       return;
     }
     keep(answer);
@@ -226,7 +229,9 @@ self.walkInterfaces = async function walkInterfaces({ language, avoided, tags },
     const [first] = list;
     await useMembers(name, prototype, first);
     const isList = getOwnPropertyDescriptor(prototype, 'length') && Symbol.iterator in prototype;
-    if (isList || tags.named.includes(name)) use(name, 'by name', () => [first[0], first.c1]);
+    // The engine names those by the class of the object: a RadioNodeList is a NodeList as well.
+    const own = nameOf.get(getPrototypeOf(first)) ?? name;
+    if (isList || tags.named.includes(name)) use(own, 'by name', () => [first[0], first.c1]);
     return true;
   }
 
@@ -261,12 +266,17 @@ self.walkInterfaces = async function walkInterfaces({ language, avoided, tags },
   for (const [name, made] of factories) call(name, 'constructor', made.length, (args) => new made(...args));
   // The global object was used just now, with everything it inherits.
   const left = new Map(walked.filter(([, made]) => !(global instanceof made)));
-  // Every round can bring objects of interfaces that had none before.
-  for (let round = 0; round < 6 && left.size; round++) {
+  // Every round can bring objects of interfaces that had none before. A service worker takes seconds to start when the
+  // computer has much to do, so what is late has some time as well.
+  let over;
+  for (let round = 0; round < 12 && left.size; round++) {
     const before = left.size;
     for (const [name, made] of [...left]) if (await useInterface(name, made)) left.delete(name);
     await Promise.all(promises.splice(0));
-    if (left.size === before) break;
+    if (left.size < before) continue;
+    if (!late.size) break;
+    over ??= pause(8000).then(() => late.clear());
+    await Promise.race([over, ...late]);
   }
   setGlobals();
   await pause(300);

@@ -8,6 +8,14 @@ import { Ref } from './shadow.js';
 const MOST_MOVED = 1000; // Moving all entries of a long list for each shift() would take forever
 const isWhole = (n) => Number.isInteger(n) && n >= 0;
 const isArray = (v) => v instanceof Ref && v.what === 'Array';
+const MOST_ENTRIES = 2 ** 32 - 1; // Of a list. A larger number is a name like any other
+
+/** The name of a field as the tables here have it: `list['1']` is `list[1]`, and all that is no entry is a text. */
+export function placeOf(key) {
+  if (typeof key === 'symbol' || key instanceof Ref) return key;
+  const n = Number(key);
+  return isWhole(n) && n < MOST_ENTRIES && String(n) === String(key) ? n : String(key);
+}
 
 export class Lists {
   #fields; // Object -> key -> node, shared with src/taint.js
@@ -31,7 +39,7 @@ export class Lists {
   setLength(v, length) {
     if (isArray(v)) this.#lengths.set(v.id, length);
   }
-  /** The script wrote `node` under `key`. */
+  /** The script wrote `node` under `key`, as placeOf() gives it. */
   wrote(v, key, node) {
     this.#chosen.get(v.id)?.since.add(key);
     if (!isArray(v)) return;

@@ -12,6 +12,7 @@ import { Buffer } from './platform.js';
 import { Places } from './places.js';
 import { PropertyReads, nameAt } from './property-reads.js';
 import { RecordingReader } from './recording.js';
+import { styleOf } from './style-askers.js';
 import { didOf, readCall } from './wasm.js';
 
 // What `document.cookie = text` asks for, read the way browsers do: name before the first "=", attributes after ";".
@@ -68,7 +69,16 @@ export const refusal = (text) =>
 const PEER_DATA = { 1: 'text', 2: 'binary', 3: 'description', 4: 'candidate' }; // Of WebRTC, see engine/record_format.h
 const AT_ONCE = 20;
 const BY_NAME = 1; // In the flags of ApiCall: no function was called, a property was named
-const DONE_BY_NAME = { setItem: 'set by name', removeItem: 'deleted by name' };
+const BUSY = 2; // The same: it builds or moves the page, so only its first calls are told
+const DONE_BY_NAME = {
+  setItem: 'set by name',
+  setProperty: 'set by name',
+  removeItem: 'deleted by name',
+  in: 'looked for by name',
+  item: 'read by index',
+  keys: 'listed',
+  values: 'listed',
+};
 const STORED = { name: 'Storage.getItem', group: 'Storage' };
 const isStored = ({ counted }) => counted.api.replace(' by name', '') === STORED.name;
 const PATIENCE = 3000; // The verdict comes from another process, some 100 ms after the write.
@@ -78,7 +88,7 @@ const GROUPS = [
   ['Packing', /^(JSON|SubtleCrypto|TextEncoder|CompressionStream)\b|^(Window|WorkerGlobalScope)\.btoa$/],
   [
     'Storage',
-    /^(Storage|StorageManager|CookieStore|IDBFactory|CacheStorage)(\.|$)|^(Document\.cookie|Window\.(localStorage|sessionStorage|indexedDB|caches|cookieStore|name|openDatabase))$/,
+    /^(Storage|StorageManager|CookieStore|IDB\w+|CacheStorage|Cache)(\.|$)|^(Document\.cookie|Window\.(localStorage|sessionStorage|indexedDB|caches|cookieStore|name|openDatabase))$/,
   ],
   ['WebGL and GPU', /^(WebGL|GPU)/],
   ['Canvas', /Canvas|^TextMetrics/],
@@ -97,7 +107,7 @@ const GROUPS = [
   ],
   ['Fonts', /^FontFace|^Window\.queryLocalFonts|^Document\.fonts/],
   ['Time zone and language', /^Intl|^Date\.(get|to)/],
-  ['Timing', /^(Performance|MemoryInfo)|^Date\.now/],
+  ['Timing', /^(Performance|MemoryInfo)|^Date\.now|^chrome\.(loadTimes|csi)$/],
   ['Randomness', /^Crypto/],
   ['Element sizes', /^(Element|HTMLElement|Range|SVGTextContentElement)\./],
   ['Page state', /^Document\./],
@@ -419,6 +429,7 @@ export class EngineItems {
         request: f.name,
         address: f.url,
         target: f.frame,
+        style: styleOf(f),
         ...where,
       });
       return;
@@ -551,13 +562,17 @@ export class EngineItems {
     if (r.kind === 'ApiCall') {
       this.#byName.call(at, r.realm, f);
       this.#texts.add(f, stack[0]?.script);
-      // Calls that are only counted say nothing about the visitor; they stay in the recording.
       const word = /^(get|set) /.exec(f.name)?.[1],
         made = !f.api || f.api === f.name,
         listens = listening(f),
         isIdle = f.name === 'addEventListener' && !listens;
       const api = listens ? listens.name : made ? `new ${f.name}` : `${f.api}.${word ? f.name.slice(4) : f.name}`,
-        group = isIdle || listens?.how === TOOK_AWAY ? 'Page events' : groupOf(made ? f.name : api);
+        group =
+          isIdle || listens?.how === TOOK_AWAY
+            ? 'Page events'
+            : f.flags & BUSY
+              ? 'Page building'
+              : groupOf(made ? f.name : api);
       const isNamed = !!(f.flags & BY_NAME);
       const counted = {
         api: `${f.api}.${f.name}${isNamed ? ' by name' : ''}`,
@@ -797,11 +812,18 @@ export class EngineItems {
     const { name, value, ...line } = f.source === undefined ? f : parseCookie(f.source);
     const verdict = { stored: !!f.result, ...(!f.result && { refused: true, because: refusal(f.reason) }) };
     const time = r.time / 1e6;
-    const told = { process: r.process, name, value, url: f.url, time, verdict, since: performance.now() };
-    const mine = f.request ? [] : this.#undecided.filter((w) => w.process === r.process && w.name === name);
+    const told = { process: r.process, name, value, url: f.url, task: f.task, time, verdict, since: performance.now() };
+    const isServer = f.request !== undefined || f.task !== undefined;
+    const mine = isServer ? [] : this.#undecided.filter((w) => w.process === r.process && w.name === name);
     // Every page of a service worker's site is told the same at once.
     const isSame = (t) =>
-      t && t.name === name && t.value === value && t.url === f.url && Math.abs(t.time - time) < AT_ONCE;
+      t &&
+      t.name === name &&
+      t.value === value &&
+      t.url === f.url &&
+      t.task === f.task &&
+      (f.task === undefined || t.process !== r.process) && // One request can set the same cookie at two of its hops
+      Math.abs(t.time - time) < AT_ONCE;
     const write = mine.find((w) => w.value === value) ?? mine[0];
     if (write) {
       this.#undecided.splice(this.#undecided.indexOf(write), 1);
@@ -825,6 +847,7 @@ export class EngineItems {
       stack: [],
       url: f.url,
       mark: [r.process, 0, 0],
+      isPrivate: !!(f.flags & 8),
       ...verdict,
     };
     if (f.request) {
@@ -836,16 +859,18 @@ export class EngineItems {
     if (![this.#decided, ...this.#strays].some(isSame)) this.#strays.push(told);
   }
   // A cookie nobody was seen writing. When an answer of its address set it, it is that one. Otherwise it is not known.
-  #stray(out, { item, verdict, process, name, value }) {
-    const write = this.#undecided.find((w) => w.process === process && w.name === name && w.value === value);
+  #stray(out, { item, verdict, process, name, value, task }) {
+    const write =
+      task === undefined && this.#undecided.find((w) => w.process === process && w.name === name && w.value === value);
     if (write) {
       this.#undecided.splice(this.#undecided.indexOf(write), 1);
       this.#cookie(out, { ...write.item, ...verdict });
       return;
     }
     this.cookies.add(name);
-    const answer = this.#answers.find(item.url, name, item.time);
-    // Scripts cannot write an HttpOnly cookie, so then it was a server all the same.
-    this.#cookie(out, { ...item, ...(answer ? { answer } : { unsure: item.httpOnly ? 'request' : 'writer' }) });
+    const answer = this.#answers.find(item.url, name, item.time, task);
+    // Scripts cannot write an HttpOnly cookie, and have no request, so then it was a server all the same.
+    const unsure = item.httpOnly || task !== undefined ? 'request' : 'writer';
+    this.#cookie(out, { ...item, ...(answer ? { answer } : { unsure }) });
   }
 }
