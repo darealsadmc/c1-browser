@@ -30,8 +30,7 @@ for (const [kind, scriptOf] of Object.entries(KINDS))
       assert.ok(reading.made, 'no program was found');
       for (const inputs of INPUTS)
         assert.equal(runs(reading, inputs, INPUTS[0]), answer(source, inputs), reading.made.code);
-      const states = name === 'names from above' ? /^assumed$/ : /^(checked|fits)$/; // Of setPrototypeOf()
-      assert.match(reading.state, states, reading.made.code);
+      assert.match(reading.state, /^(checked|fits)$/, reading.made.code);
     });
 
 // Another input can go another way here. Then the program has to stop, and not give something else.
