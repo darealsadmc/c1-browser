@@ -15,6 +15,7 @@ const built = process.env.C1_CORE ?? fileURLToPath(new URL('../core/target', imp
 /** Where a program of the core lies */
 export const programOf = (name) => join(built, 'release', process.platform === 'win32' ? `${name}.exe` : name);
 export const core = programOf('c1-core');
+process.env.C1_CORE = built; // Where src/platform.js looks for it in a test
 export const skip = existsSync(core)
   ? false
   : 'core/ is not built: cargo build --release, C1_CORE is its target folder if that lies elsewhere';

@@ -2834,6 +2834,8 @@ const spread = (list) => ({ op: 'spread', args: [list], v: OTHER });
 const spreadLast = (args) => [...args.slice(0, -1), spread(args.at(-1))];
 const GLOBAL = constant(new Ref('global', 'scope', 'global'));
 const pagedIn = new WeakMap(); // Records -> what #namesOfPage found, so that the next walk knows it from the beginning
+/** What a walk elsewhere found of the page, for the next one here. */
+export const givePage = (records, page, names) => pagedIn.set(records, { page: page && constant(page), names });
 const LENGTH = constant('length');
 // Functions that change an object and leave each name in it that was there.
 const TAKES_NOTHING = /^(push|set|add|assign|fill)$/;

@@ -6,13 +6,31 @@ one of these files changes, the Rust file beside it has to follow, and this tabl
 
 | Rust | JavaScript | Commit |
 |---|---|---|
-| `walk/run.rs`, `execute.rs`, `memory.rs`, `calls.rs`, `formula.rs`, `state.rs`, `eyes.rs`, `node.rs` | `src/shadow.js` | 7d781135 and the repair of #505 |
+| `walk/run.rs`, `execute.rs`, `memory.rs`, `calls.rs`, `formula.rs`, `state.rs`, `eyes.rs`, `node.rs` | `src/shadow.js` | df4919b2 |
 | `walk/by_name.rs` | `src/by-name.js` | 91432fbd |
-| `walk/code.rs` | what a name of a bytecode does: `doingOf` of `src/shadow.js` | 7d781135 and the repair of #505 |
+| `walk/code.rs` | what a name of a bytecode does: `doingOf` of `src/shadow.js` | df4919b2 |
 | `walk/state.rs`, `LongTexts` | `src/long-texts.js` | 5ce9543e |
+| `walk/decoders.rs` | `src/decoders.js` | a3989399, which is d8d545ed |
+| `walk/given.rs` | `src/given-values.js` | e6124475 |
+| `walk/own.rs` | `src/own-constants.js` | f2772857 |
+| `walk/ways.rs` | `src/other-ways.js`, without `neverRan`, which reads the text of the scripts | the commit that adds this line |
 
-`src/bytecodes.js` and `src/literal-contents.js` are not written again: `test/core-walk.js` puts what they say into the
-tables that the core reads.
+`src/bytecodes.js`, `src/literal-contents.js` and `src/standard.js` are not written again: `src/core.js` puts what they
+say into the tables that the core reads.
+
+A `Node` of the walk is a value of one moment, and what a program is made of stands in `Formulas` of `core/src/formula`.
+One place turns the first into the second, where `src/lift.js` has `formulaOf`, and nothing behind it ever sees a `Node`.
+
+## What C1 uses
+
+`decodersOf` of `src/decoders.js` asks `c1-core decoders` first (`src/core.js`, `walk/search.rs`), for `vm`, `deobfuscate`
+and whoever else calls it. `node scripts/interface.js copy <folder>` and `scripts/baseline.js` put the program beside the
+browser, and `src/platform.js` looks for it in `browser` of `C1_SRC`; `C1_CORE` names the target folder of a build
+instead. The answers of both commands say in `decoders_by` which of the two ran, and why it was not the core. The search
+in JavaScript is there for a time only. It goes when nothing on this list is left:
+
+- the C1 page reads a VM in a worker of its own, and a page can start no program;
+- the program is not there, or it is of another version than `src/`.
 
 `core/src/formula` takes `src/formula.js` (evaluate, text, sum, sizes) as of the commit that adds this line. Both are
 compared on random formulas by `test/core-formula.test.js`; `C1_SEED` and `C1_COUNT` choose others. It says "not known"
@@ -46,5 +64,6 @@ refused by both.
 ## How they are compared
 
 `test/core-walk.js` makes one number of every call of an eye on both sides, with the whole formulas and all values in
-them. `node bench/core-walk.js FILE` does that for a recorded trace and prints only counts, the eye and the step of the
+them. `test/core-decoders.test.js` compares all that the search for decoders gives.
+`node bench/core-walk.js FILE` does the first for a recorded trace and prints only counts, the eye and the step of the
 first difference, time and memory.

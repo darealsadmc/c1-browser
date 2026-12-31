@@ -2,6 +2,7 @@
 // in verbs.js.
 import { doingLikeOne } from './call-sites.js';
 import { MOST_NAMED, RESTS } from './candidates.js';
+import { searchedBy } from './core.js';
 import { isVm } from './is-vm.js';
 import { marked } from './known-names.js';
 import { byOpcode } from './operands.js';
@@ -481,7 +482,12 @@ export function vmVerbs(store, { str, int, hidden, alone, traces: open = vmOpene
         });
         const said = (answer, notes) => {
           const all = [...notes, answer.note].filter(Boolean);
-          return { ...answer, browser: vm.browser, ...(all.length && { note: all.join('; ') }) };
+          return {
+            ...answer,
+            browser: vm.browser,
+            decoders_by: searchedBy(vm.records),
+            ...(all.length && { note: all.join('; ') }),
+          };
         };
         const named = book?.handlers(vm) ?? NAMELESS;
         if (DATA.has(show)) return said(verbs[show](vm, { against, ...o, named }), vm.notes);

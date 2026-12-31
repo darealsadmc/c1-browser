@@ -13,6 +13,7 @@ use crate::steps::{varint, zigzag};
 use crate::value::{number_of_text, CutText, Val, BEGINNING};
 
 const EXACT: u64 = 1 << 53;
+const LOOKS: usize = 1 << 16; // Bytes of the trace between two looks at the memory
 
 struct Running {
     code: u32,
@@ -22,7 +23,7 @@ struct Running {
 
 impl<'a, E: Eyes> Walk<'a, E> {
     pub fn new(state: State<'a>, eyes: E, bytes: &'a [u8]) -> Self {
-        Walk { state, eyes, bytes, at: 0, gone: 0 }
+        Walk { state, eyes, bytes, at: 0, gone: 0, looks_at: 0 }
     }
     // ---- Numbers and values
     #[inline]
@@ -130,8 +131,19 @@ impl<'a, E: Eyes> Walk<'a, E> {
     // ---- Records
     /// Reads all of it.
     pub fn run(&mut self) -> Result<(), Fault> {
-        while self.at < self.bytes.len() {
+        self.run_to(u64::MAX)
+    }
+    /// Reads on until there were so many steps, without those that are left out. Asked again, it goes on from there.
+    pub fn run_to(&mut self, steps: u64) -> Result<(), Fault> {
+        let most = self.state.settings.most;
+        while self.at < self.bytes.len() && self.state.steps - self.state.skipped < steps {
             self.record()?;
+            if most > 0 && self.at >= self.looks_at {
+                self.looks_at = self.at + LOOKS;
+                if self.state.size() + self.eyes.size() > most {
+                    return Err(Fault::NoRoom(most));
+                }
+            }
             if self.state.texts.is_full {
                 return Err(Fault::TooMuch("texts that are put together"));
             }

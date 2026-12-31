@@ -36,6 +36,8 @@ export function begins(name) {
   told = 0;
   return before;
 }
+/** Tells whoever waits what is done now: a program that this thread waits for tells nothing by itself. */
+export const saysSo = () => watcher?.tell({ stage, at: '', used: memory().used, left: free() });
 /**
  * Waits for `work(signal)`, which runs in another program and tells nothing by itself: whoever waits hears that it goes
  * on. `signal` is aborted when they ask for an end.

@@ -33,6 +33,11 @@ pub fn walk(question: &[u8], clock: &dyn Fn() -> u64) -> Result<Vec<u8>, Fault> 
     walk::digest::answer(question, clock)
 }
 
+/// Which functions of a trace only decode constants. src/core.js says what stands where.
+pub fn decoders(question: &[u8]) -> Result<Vec<u8>, Fault> {
+    walk::search::decoders(question)
+}
+
 fn written(reader: &Reader) -> Vec<u8> {
     let mut out = Vec::new();
     let mut put = |n: u32| out.extend_from_slice(&n.to_le_bytes());

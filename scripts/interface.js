@@ -1,10 +1,12 @@
 // The files of chrome://c1.
-//   node scripts/interface.js copy <folder>          puts them beside a browser, in <folder>\c1-interface
+//   node scripts/interface.js copy <folder>          puts them beside a browser, in <folder>\c1-interface, and the
+//                                                    analysis in Rust as <folder>\c1-core.exe
 //   node scripts/interface.js serve <recording> …    shows them with a recording in any browser, to work on their look
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { CORE } from '../src/platform.js';
 
 const root = path.join(import.meta.dirname, '..');
 
@@ -41,6 +43,18 @@ export function copyInterface(folder) {
     JSON.stringify({ program: process.execPath, arguments: [path.join(root, 'src', 'cli.js')] }),
   );
   return files.size;
+}
+
+/**
+ * Puts the analysis in Rust beside a browser, where src/platform.js looks for it, and says in words what it did. It has
+ * to be built from the same files as src/, or it says so itself and gives no answers: `cargo build --release` in core/,
+ * and C1_CORE is its target folder if that lies elsewhere.
+ */
+export function copyCore(folder) {
+  const from = path.join(process.env.C1_CORE ?? path.join(root, 'core/target'), 'release', CORE);
+  if (!fs.existsSync(from)) return `${CORE} is not built, so ${from} was not copied and JavaScript does its work`;
+  fs.copyFileSync(from, path.join(folder, CORE));
+  return `${CORE} -> ${folder}`;
 }
 
 const TYPES = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml' };
@@ -138,7 +152,7 @@ export function serveInterface(recording, others = [], names = {}, more = {}) {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const [, , what, where, ...others] = process.argv;
-  if (what === 'copy' && where) console.log(`${copyInterface(where)} files -> ${where}`);
+  if (what === 'copy' && where) console.log(`${copyInterface(where)} files -> ${where}\n${copyCore(where)}`);
   else if (what === 'serve' && where) console.log((await serveInterface(where, others)).url);
   else throw new Error('usage: interface.js copy <folder> | serve <recording> [others]');
 }

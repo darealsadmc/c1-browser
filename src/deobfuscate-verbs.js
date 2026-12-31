@@ -1,4 +1,5 @@
 // The verb that makes obfuscated code readable. Part of the harness in verbs.js.
+import { searchedBy } from './core.js';
 import { decodersOf } from './decoders.js';
 import { deobfuscate } from './deobfuscate.js';
 import { parse } from './scopes.js';
@@ -67,6 +68,7 @@ export function deobfuscateVerbs(store, { str, int, flag, hidden, alone, resolve
       notes.push('places are those in the script that was taken out of a text');
     made.notes.unshift(...notes);
     made.before = source.length;
+    made.searchedBy = threads.map(searchedBy);
     last = { name, source, isAlone, made };
     return made;
   };
@@ -88,7 +90,7 @@ export function deobfuscateVerbs(store, { str, int, flag, hidden, alone, resolve
         map: flag('Also give all places as a source map. Long; meant for --map of the command'),
       },
       async run({ script, only_script, after = 0, limit = 400, place, places, map }) {
-        const { code, counts, notes, decoders, before, synced } = await open(script, !!only_script);
+        const { code, counts, notes, decoders, before, synced, searchedBy: by } = await open(script, !!only_script);
         if (!synced && (place || places || map)) throw new Error('The places of this script cannot be followed');
         const became = place && synced.toReadable(place);
         const lines = code.split('\n');
@@ -99,6 +101,7 @@ export function deobfuscateVerbs(store, { str, int, flag, hidden, alone, resolve
           done: Object.keys(NAMES).flatMap((key) => (counts[key] ? [`${counts[key]} ${NAMES[key]}`] : [])),
           ...(notes.length && { notes }),
           ...(decoders.length && { decoders: fromPage('script', { values: decoders }) }),
+          ...(by.length && { decoders_by: [...new Set(by)].join('; ') }),
           total: lines.length,
           ...(became && { became: { asked: place, stands_at: became.places.slice(0, 20), is_exact: became.isExact } }),
           ...(places && { comes_from: synced.lines().slice(after, end).map(comesFrom) }),

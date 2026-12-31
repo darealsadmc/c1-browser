@@ -137,3 +137,6 @@ const gigabytes = Math.min(MOST, globalThis.navigator?.deviceMemory ?? USUAL);
 export const BOUND = { megabytes: 150 * gigabytes, spent: 3.75e6 * gigabytes };
 // A page is not told how long it computed. The clock is the nearest to it.
 export const computed = () => performance.now() / 1000;
+
+/** What the analysis in Rust answers, see src/platform.js. A page can start no program. */
+export const native = () => ({ why: 'a page can start no program' });

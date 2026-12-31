@@ -7,15 +7,20 @@
 mod by_name;
 mod calls;
 pub mod code;
+mod decoders;
 pub mod digest;
 mod execute;
 pub mod eyes;
 mod formula;
+mod given;
 mod memory;
 pub mod node;
+mod own;
 pub mod place;
 mod run;
+pub mod search;
 pub mod state;
+mod ways;
 pub mod words;
 
 use eyes::Eyes;
@@ -27,4 +32,5 @@ pub struct Walk<'a, E: Eyes> {
     pub(crate) bytes: &'a [u8],
     pub(crate) at: usize,
     gone: i64, // Functions that end in the next entry and were left out
+    looks_at: usize, // Where it is asked again how much memory all this takes
 }

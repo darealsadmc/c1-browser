@@ -3,7 +3,7 @@
 use super::eyes::Eyes;
 use super::formula::{is_whole, number};
 use super::node::{Call, Kind, Node, Op, CHAR, N, NONE};
-use super::state::{Called, Pattern, Pending, CALL};
+use super::state::{Called, Pattern, Pending, State, CALL};
 use super::words::{What, Word};
 use super::Walk;
 use crate::fault::Fault;
@@ -39,6 +39,7 @@ impl<E: Eyes> Walk<'_, E> {
         slots.map(|slot| self.get(slot)).collect()
     }
     pub(super) fn call(&mut self, callee: N, receiver: N, args: Vec<N>, is_spread: bool) -> Result<(), Fault> {
+        let (callee, receiver, args) = self.without_call(callee, receiver, args);
         let s = &mut self.state;
         let about = s.object(s.v(callee)).filter(|o| o.what == What::Native).map(|o| o.about);
         let is_native = about.is_some();
@@ -53,6 +54,22 @@ impl<E: Eyes> Walk<'_, E> {
         f.failed = Some(call.clone());
         f.pending = Some(Pending::Call(call));
         Ok(())
+    }
+    // `apply.call(f, self, list)` is `f.apply(self, list)`, wherever the script keeps `apply`.
+    fn without_call(&mut self, mut callee: N, mut receiver: N, mut args: Vec<N>) -> (N, N, Vec<N>) {
+        let is_native = |s: &State, n: N, names: &[&str]| {
+            n != NONE && s.is_native(s.v(n)) && names.contains(&s.about(s.v(n)))
+        };
+        while !args.is_empty()
+            && is_native(&self.state, callee, &["call"])
+            && is_native(&self.state, receiver, &["apply", "call"])
+            && !self.is_looked_up(callee)
+            && !self.is_looked_up(receiver)
+        {
+            callee = self.state.constant(self.state.v(receiver));
+            receiver = args.remove(0);
+        }
+        (callee, receiver, args)
     }
     // A call of eval or of the constructor of functions, also through apply(), call() or Reflect.
     fn calls_maker(&mut self, call: &Called) {

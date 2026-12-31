@@ -288,6 +288,10 @@ impl Nodes {
     pub fn is_full(&self) -> bool {
         self.all.len() - self.free.len() > self.most
     }
+    /// Bytes that they take, about
+    pub fn size(&self) -> usize {
+        self.all.capacity() * size_of::<Node>() + self.calls.capacity() * size_of::<Option<Call>>()
+    }
     pub fn count(&self) -> usize {
         self.all.len() - self.free.len()
     }

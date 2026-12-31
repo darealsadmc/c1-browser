@@ -162,8 +162,8 @@ impl Frame {
 pub struct Page {
     pub id: Holder,
     what: What,
-    what_text: String,
-    about: String,
+    pub what_text: String,
+    pub about: String,
 }
 /// What one walk leaves for the next one through the same trace
 #[derive(Default)]
@@ -178,6 +178,8 @@ pub struct Shared {
 #[derive(Default)]
 pub struct Settings {
     pub is_precise: bool,
+    /// Bytes that a walk may take, or 0 for all that there are
+    pub most: u64,
     pub calls: HashMap<u64, Skipped>,
     pub definitions: Vec<u64>,
     pub lists: Set<Holder>,
@@ -639,6 +641,14 @@ impl<'a> State<'a> {
         // Only by name: a number that is known now can be the address of the next instruction.
         let from = own.objects.get(id as usize).copied().flatten();
         matches!(key, Val::Text(_)) && from.is_some_and(|step| step < self.steps)
+    }
+
+    /// Bytes that all this takes, about: what grows with the length of a trace
+    pub(super) fn size(&self) -> u64 {
+        let cells = self.cells.capacity() * (size_of::<Place>() + size_of::<Held>() + 1);
+        let objects = self.objects.capacity() * size_of::<Object>();
+        let numbers = (self.by_object.capacity() + self.by_text.capacity()) * size_of::<Val>();
+        (self.nodes.size() + self.texts.size() + cells + objects + numbers) as u64
     }
 
     // ---- What nobody can reach any more

@@ -1,7 +1,10 @@
 // What the reading code needs from its surroundings. The C1 page inside the browser has its own file of this name
 // (interface/platform.js), so recording.js, engine.js, cause.js and wire.js run in both places unchanged.
 import { Buffer } from 'node:buffer';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
 import os from 'node:os';
+import path from 'node:path';
 import v8 from 'node:v8';
 import vm from 'node:vm';
 import zlib from 'node:zlib';
@@ -66,4 +69,24 @@ export function collect() {
 export function computed() {
   const { user, system } = process.threadCpuUsage?.() ?? process.cpuUsage();
   return (user + system) / 1e6;
+}
+
+// The part of the analysis that is written in Rust, core/. It lies beside the browser that a person uses, where
+// scripts/interface.js puts it. C1_CORE names the folder of a build, as cargo calls it, and the tests use only that.
+export const CORE = process.platform === 'win32' ? 'c1-core.exe' : 'c1-core';
+function programPath() {
+  if (process.env.C1_CORE !== undefined) return path.join(process.env.C1_CORE, 'release', CORE);
+  const isTest = process.env.NODE_TEST_CONTEXT !== undefined;
+  return isTest ? null : path.join(process.env.C1_SRC ?? 'C:\\src\\c1', 'browser', CORE);
+}
+/** What the program answers, { answer }, or { why } it gave none. */
+export function native(verb, question) {
+  const program = programPath();
+  if (!program || !fs.existsSync(program)) return { why: 'there is no c1-core' };
+  const size = Buffer.alloc(8);
+  size.writeBigUInt64LE(BigInt(question.length));
+  const options = { input: Buffer.concat([size, question]), maxBuffer: 2 ** 32, windowsHide: true };
+  const { status, stdout, stderr, error } = spawnSync(program, [verb], options);
+  if (error || status !== 0) return { why: `c1-core: ${error?.message ?? stderr.toString().trim()}` };
+  return { answer: stdout.subarray(8) };
 }

@@ -11,8 +11,9 @@
 //
 // Asking whether an object that the script found by its name has a certain property says nothing if nobody ever wrote
 // into that object: that is a disguise for true or false.
+import { decodersFrom } from './core.js';
 import { GivenValues } from './given-values.js';
-import { begins, withLimit } from './limit.js';
+import { begins, saysSo, withLimit } from './limit.js';
 import { OwnConstants } from './own-constants.js';
 import { isFixed, Ref, Shadow, stepsOf } from './shadow.js';
 
@@ -65,18 +66,28 @@ const cache = new WeakMap(); // Records -> { known: Map of steps -> what was fou
 //   isWhole: the search came to the end of the trace, left: how many steps outside of `calls` it saw at most }.
 // Up to `most` steps outside of what was found are looked at, for whoever does not look further either. What was found
 // then holds for these steps: later ones can still show that a function is no decoder.
+// core/src/walk/decoders.rs does the same, and is asked first. The search in here is only the way back.
 export function decodersOf(records, most = Infinity) {
   if (!cache.has(records)) cache.set(records, { known: new Map(), search: null, seen: 0 });
   const kept = cache.get(records);
   const { known } = kept;
   if (known.has(Infinity)) return known.get(Infinity);
   if (!known.has(most)) {
-    const found = searchFor(records, most, kept);
+    const found = inCore(records, most) ?? searchFor(records, most, kept);
     known.set(found.isWhole ? Infinity : most, found);
     if (found.isWhole) kept.search = null; // It holds as much as a whole walk does
     return found;
   }
   return known.get(most);
+}
+function inCore(records, most) {
+  const before = begins('functions that decode texts, in Rust');
+  saysSo();
+  try {
+    return decodersFrom(records, most);
+  } finally {
+    begins(before);
+  }
 }
 // Where nearly all that runs decodes texts, the program itself can begin late. A trace that was looked at up to some
 // step already is read on from there: `kept` holds how far.
@@ -85,7 +96,7 @@ function searchFor(records, most, kept) {
   for (let steps = most; ; steps *= WIDER) {
     const { search } = kept;
     kept.search = null; // One that ends in the middle of an instruction cannot read on
-    const before = begins('functions that decode texts');
+    const before = begins('functions that decode texts, in JavaScript');
     const found = withLimit(search.where, () => search.to(steps));
     begins(before);
     Object.assign(kept, { search, seen: steps });
@@ -369,3 +380,6 @@ function outermost(ranges) {
   }
   return out;
 }
+/** The same search without the core, to compare both. */
+export const inJavaScript = (records, most = Infinity) =>
+  searchFor(records, most, { known: new Map(), search: null, seen: 0 });

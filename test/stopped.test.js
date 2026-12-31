@@ -14,6 +14,7 @@ import { skip } from './hook.js';
 const CODE = `function f(n) { const list = []; for (let i = 0; i < n; i++) list[i] = i * 7 % 13;
   let sum = 0; for (let i = 0; i < n; i++) sum = sum + list[i]; return sum; }`;
 const ROUNDS = 1500;
+process.env.C1_CORE = ''; // A walk in another program does not say how far it is, and nobody stops it
 const traced = async () => (await traceOf(compile(CODE, { seed: 3 }).source([ROUNDS])))[0];
 
 test('how far it is grows with the trace, and every stage has a name', { skip }, async (t) => {
@@ -25,7 +26,7 @@ test('how far it is grows with the trace, and every stage has a name', { skip },
   assert.equal(chosen.tried.verdict, 'same');
   const stages = [...new Set(told.map((one) => one.stage))];
   for (const name of [
-    'functions that decode texts',
+    'functions that decode texts, in JavaScript',
     'dispatcher, first look',
     'lift, pass 1 of 2',
     'lift, pass 2 of 2',

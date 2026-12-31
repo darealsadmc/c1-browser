@@ -130,6 +130,12 @@ impl<E: Eyes> Walk<'_, E> {
         let (context, slot) = (s.context(place.context), s.slot(place.slot));
         (s.constant(context), s.constant(slot))
     }
+    // `object.key = value` can run a setter. The same in a literal or a class does not.
+    fn assigns(&mut self, i: &Instruction, object: N, node: N) -> Result<(), Fault> {
+        let is_one = self.state.code.names[i.name as usize].text.starts_with("Set");
+        self.state.frame()?.set = is_one.then_some(Setting { by: i.offset, object, node });
+        Ok(())
+    }
     // How many scopes of the function lie outside of the one that a bytecode uses.
     fn level_of(&self, i: &Instruction, scope: Scope) -> Option<i64> {
         let f = self.state.top()?;
@@ -376,7 +382,7 @@ impl<E: Eyes> Walk<'_, E> {
             }
             Does::SetNamed { is_literal } => {
                 let object = self.get(slot(0)?);
-                self.state.frame()?.set = Some(Setting { by: i.offset, object, node: acc });
+                self.assigns(&i, object, acc)?;
                 let key = self.state.constant(pool(1));
                 self.store(object, key, acc);
                 let s = &self.state;
@@ -396,7 +402,7 @@ impl<E: Eyes> Walk<'_, E> {
                 let object = self.get(slot(0)?);
                 let key = self.get(slot(1)?);
                 let key = self.key_of(key);
-                self.state.frame()?.set = Some(Setting { by: i.offset, object, node: acc });
+                self.assigns(&i, object, acc)?;
                 self.store(object, key, acc);
                 self.state.constant(Val::Other)
             }
@@ -776,6 +782,11 @@ impl<E: Eyes> Walk<'_, E> {
                 if is_known { self.state.constant(v) } else { self.state.given(v, what) }
             }
             Pending::Made { field } => {
+                // `[...x]` and `(...x) => x`
+                if ["CreateArrayFromIterable", "CreateRestParameter"].contains(&self.state.words.text(what)) {
+                    let id = self.state.id_of(v);
+                    self.state.worked.extend(id);
+                }
                 // Which function that is follows from the code.
                 if matches!(v, Val::Undefined) || v.is_ref() {
                     return Ok(self.state.constant(v));
