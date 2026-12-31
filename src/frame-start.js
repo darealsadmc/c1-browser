@@ -35,6 +35,11 @@ export class FrameStart {
     const place = `${id}.${key}`;
     return this.#initial.cells.has(place) ? this.#about(this.#initial.cells.get(place), place) : undefined;
   }
+  /** The value that the code of the page put into an entry of a list that only the interpreter has, or undefined. */
+  saidIn(list, key) {
+    const { isSaid, value } = (this.#isOwn(list) && this.slot(String(list.id), key)) || {};
+    return isSaid ? value : undefined;
+  }
   object(name) {
     const v = this.#run.things.get(name);
     return v instanceof Ref ? this.#about(v)?.list : undefined;

@@ -33,7 +33,7 @@ import { MadeFunctions } from './made-functions.js';
 import { ScopeCopies } from './scope-copies.js';
 import { giveOneName, nameOutputs } from './one-name.js';
 import { joinCopies, workOf } from './same-code.js';
-import { isCode, isFixed, isText, mayBeText, OTHER, Ref, Shadow, stepsOf, unnamedPlace } from './shadow.js';
+import { isCode, isFixed, isLookedUp, isText, mayBeText, OTHER, Ref, Shadow, stepsOf, unnamedPlace } from './shadow.js';
 import { ViewsOfBytes } from './link-bytes.js';
 import { ListChanges } from './list-changes.js';
 import { isFromEnd, ListEnds } from './list-ends.js';
@@ -582,6 +582,7 @@ class Stretch {
   known = new Map(); // What functions gave whose result depends on nothing else, by their formula
   reads = new Map(); // What was in the places that were read
   began = null; // The same for lists that a built-in function got, before it moved what lies in them
+  moved = null; // What it put into the program counter last
   constructor(at, here, sameAs = new Map()) {
     this.at = at; // 'start', or the beginning of a loop inside the handler
     this.here = here; // The program counter when this began, for loops
@@ -872,6 +873,7 @@ function cut(records, dispatch, about, most) {
   let total = 0; // Steps so far
   let hasFormulas = true; // This one, or it is the first pass, which has to look at what formulas would hold
   let leaving = null; // The function that a call led to, out of the VM
+  let through = null; // The built-in function that called it, `apply` or `call`, and which argument of that it was
   // What got a value outside of any run -> its node: variables, and cells like `12.3` with an object of the browser.
   let outside = new ValuesBefore();
   const passedOn = noteBook(); // Values that a function was called with, and what was calculated from them
@@ -894,8 +896,9 @@ function cut(records, dispatch, about, most) {
   const flows = first && parts && { counts: flowsOf(true), input: flowsOf(false) };
   const bothFlows = flows ? Object.values(flows) : [];
   // Those that hold what the code itself says: `var bits = 0`, and not what was given.
+  const isSaid = (node) => inputs.isSaid(node);
   const placesOf = (isIt) =>
-    new Set([...outside].filter(([, node]) => isIt(node) && !inputs.has(node)).map(([name]) => name));
+    new Set([...outside].filter(([, node]) => isIt(node) && !inputs.isOpen(node)).map(([name]) => name));
   // The position moves to another place in the list: this instruction called a function of the program, or left one.
   // A call leaves the address behind it in the place of the caller.
   const moveTo = (position) => {
@@ -941,11 +944,13 @@ function cut(records, dispatch, about, most) {
     if (name === (run && !away() ? run.pc : counters[runs.length])) written = node;
     if (moving && name?.endsWith(']')) held.set(name, v);
     if (run && !away()) {
-      if (name === run.pc) counter = v * run.by;
+      if (name === run.pc) [counter, stretch.moved] = [v * run.by, node];
     } else if (name === counters[runs.length]) upcoming = v * (factors[runs.length] ?? 1);
   };
   // An address, counted from the instruction, or in a loop from where the counter was when this round began.
   const address = (v, [own, inLoop]) => (stretch.here === undefined ? [own, v - step.pc] : [inLoop, v - stretch.here]);
+  // Where the counter is when a stretch ends. `ip = -1` is no way from here to there: it is -1 wherever that was.
+  const standsAt = () => (stretch.moved?.op === 'const' ? num(counter) : address(counter, ['pc', 'here']));
   // What the program counter holds: the address itself, or a part of it if it counts whole instructions.
   const position = (v) => {
     const f = address(v * run.by, ['pc', 'here']);
@@ -1343,7 +1348,7 @@ function cut(records, dispatch, about, most) {
       calls,
       next: to,
       ends,
-      here: next || typeof ends !== 'string' || counter === undefined ? null : address(counter, ['pc', 'here']),
+      here: next || typeof ends !== 'string' || counter === undefined ? null : standsAt(),
       counter: { from: stretch.here, to: counter },
       reads: stretch.reads,
       ...(stretch.began && { began: stretch.began }),
@@ -1469,8 +1474,9 @@ function cut(records, dispatch, about, most) {
     const outer = interpreter(isInner) ?? (dispatch.heads.size || from < 0 || entered >= 0 ? f : inside[0]);
     const frames = entered < 0 ? [] : shadow.frames.slice(entered);
     const parent = frames.length
-      ? { run: run.index, step, callee: leaving, nth: step.stretches.length, call: stretch.calls.length }
+      ? { run: run.index, step, callee: leaving, through, nth: step.stretches.length, call: stretch.calls.length }
       : null;
+    if (parent && first) for (const { code } of frames) copies.isGuest(code);
     if (parent) pause();
     else if (step && (run.program !== id || run.frame !== outer.id)) finish(null);
     if (step) {
@@ -1512,9 +1518,9 @@ function cut(records, dispatch, about, most) {
           counters[runs.length],
         home: positionOf(key, FRESH)?.cell, // Where the first position lay, if that was in a list, as in the trace
         by: factors[runs.length] ?? 1,
-        asWritten: placesOf(isFixed),
+        asWritten: placesOf(isSaid),
         // Numbers that its code sets, and the length of the program.
-        constants: placesOf((node) => typeof node.v === 'number' && (isFixed(node) || isLengthOf(node, id))),
+        constants: placesOf((node) => typeof node.v === 'number' && (isSaid(node) || isLengthOf(node, id))),
         asNamed: placesOf(isStandardObject), // Those with an object of the browser that the code names, `Math`
         calls: [], // Where the position of each caller lies, for a program that calls itself
         position: null,
@@ -1635,10 +1641,15 @@ function cut(records, dispatch, about, most) {
   functions.watch(shadow.codes);
   if (first) {
     shadowEyes.findsScope = (f, level, scope) => step && functions.found(f, level, scope);
-    shadowEyes.makes = (v, f) => step && !away() && functions.makes(v, f);
+    shadowEyes.makes = (v, f) => {
+      if (!step || away()) return;
+      functions.makes(v, f);
+      copies.makes(run.index, v);
+    };
   } else {
     shadowEyes.takesOf = (v) => (step && !away() ? functions.takesOf(v) : null);
     shadowEyes.isWritten = (v) => functions.isWritten(v);
+    shadowEyes.isOneOfMany = (v) => !!step && !away() && copies.isOneOfMany(v);
   }
   shadowEyes.outside = ({ callee, receiver, args, name }, code, site) => {
     if (!step) return false;
@@ -1653,11 +1664,11 @@ function cut(records, dispatch, about, most) {
     }
     const passes = name === 'apply' || name === 'call';
     const target = passes ? (isCode(receiver?.v) ? receiver : args[0]) : callee;
-    if (target?.op !== 'cell' || target.v === handler || handlers.wasPicked(target.v)) return false;
-    if (target.args[1].op === 'const') return false;
+    if (!target || !isLookedUp(target) || target.v === handler || handlers.wasPicked(target.v)) return false;
     if (first) copies.calledFrom(site, code);
     else if (copies.accessors.has(code.number)) return false;
     leaving = target.v;
+    through = passes ? { name, at: target === receiver ? 0 : 1 } : null;
     return true;
   };
   // A handler may call the interpreter itself. One whose address is no variable of its own just goes on that way. But

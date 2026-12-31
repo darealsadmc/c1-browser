@@ -276,7 +276,9 @@ export function text(f, names = {}, outer = 0) {
     case 'num': {
       if (outer === 0 && isWideNegative(f[1])) return `${unsigned(f[1])}${f[2] ? ` /* ${f[2]} */` : ''}`;
       const isSigned = typeof f[1] === 'number' && literal(f[1])[0] === '-';
-      const plain = isSigned && outer > 11 ? `(${literal(f[1])})` : literal(f[1]);
+      // `150.toFixed(2)` is no JavaScript: the point belongs to the number.
+      const isHolder = typeof f[1] === 'number' && outer >= 20;
+      const plain = (isSigned && outer > 11) || isHolder ? `(${literal(f[1])})` : literal(f[1]);
       return f[2] ? `${plain} /* ${f[2]} */` : plain;
     }
     case 'op':
