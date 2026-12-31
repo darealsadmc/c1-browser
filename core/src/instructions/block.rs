@@ -535,9 +535,13 @@ fn end_of(all: &mut Formulas, (n, number): (&Node, WayId), known: &Known, fill: 
     let to = fill.fill(all, next);
     let went = n.next.get(&number).map_or(&[][..], |went| went);
     if all.is(to, Kind::NUM) {
-        let known = all.as_number(to).map(|pc| {
-            went.iter().find(|spot| f64::from_bits(spot.pc) == pc).map_or_else(|| address(pc), |spot| node(*spot))
-        });
+        // A program can hold an address as a text, and it is the same one there.
+        let text = all.name(to, 0);
+        let is_there = |spot: &&Spot| {
+            let pc = f64::from_bits(spot.pc);
+            all.as_number(to) == Some(pc) || text.as_deref() == Some(&text_of_number(pc))
+        };
+        let known = went.iter().find(is_there).copied().map(node).or_else(|| all.as_number(to).map(address));
         return End::Go { to: known.map_or(Go::Value(to), Go::Node), call: None };
     }
     if went.is_empty() {
