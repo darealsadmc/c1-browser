@@ -46,8 +46,8 @@ pub struct CalledWith<'a> {
     pub uses: Vec<String>,
     /// The numbers of an object in the runs -> its name in this function
     names: HashMap<Vec<u32>, String>,
-    /// The same of one without a name -> where it lies, or nothing while its entries are written down
-    places: HashMap<Vec<u32>, Option<Vec<Option<Place>>>>,
+    /// A run and the number of an object in it -> where it lies, or nothing while its entries are written down
+    places: HashMap<(usize, u32), Option<Option<Place>>>,
 }
 /// The entries of an object when a run began, by the names that it has there
 struct Content {
@@ -280,13 +280,14 @@ impl<'a> CalledWith<'a> {
             add(&mut self.uses, name);
             return Some(name.clone());
         }
-        let place = Some(known.iter().map(|one| one.place).collect());
-        if name.is_none() && self.places.get(&ids).is_some_and(|other| *other != place) {
+        // Not in one run either: there it would be two objects then.
+        let places = || known.iter().zip(&ids).map(|(one, id)| ((one.run, *id), Some(one.place)));
+        if places().any(|(object, place)| self.places.get(&object).is_some_and(|other| *other != place)) {
             return None;
         }
-        self.places.insert(ids.clone(), None); // What lies in itself would have no end.
+        self.places.extend(places().map(|(object, _)| (object, None))); // What lies in itself would have no end.
         let text = self.content_of(all, known);
-        self.places.insert(ids, place);
+        self.places.extend(places());
         text
     }
     fn content_of(&mut self, all: &mut Formulas, known: &[Found]) -> Option<String> {

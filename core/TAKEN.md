@@ -83,8 +83,8 @@ what goes over the steps: `instructionsOf`, `beginningOf` and `Fixed`, without `
 recordings. `core/src/formula/always.rs` takes `src/always.js`, and `core/src/formula/times.rs` takes `timesOf` and
 `keptAddress` of `src/counted-from.js`. `block.rs` takes `blockOf` and `functions.rs` takes `functionsOf` and
 `addressLists`. `guests.rs` takes `Guests` of `src/guests.js`: which functions of the program an
-instruction makes or calls, and which run made what. Still only in JavaScript: `elsewhere`, for recordings with other
-input. All 27 faults that were planted in `Guests` showed, after random changes of the runs were added.
+instruction makes or calls, and which run made what. All 27 faults that were planted in `Guests` showed, after random
+changes of the runs were added.
 
 `test/core-keys.test.js` compares the questions about keys. `test/core-instructions.test.js` compares all instructions
 with their ways, and what `Fixed` answers about each formula in them, on the lifts of random VMs and on random changes
@@ -153,6 +153,16 @@ faults showed. A text with letters that are not ASCII is ordered by their number
 `core/src/instructions/fixed.rs` the `wasNamed` that these ask: which lists can only be reached by their own name. The
 same test asks it for every place of each lift. 15 of 17 planted faults showed. The others need an object with an entry
 that is called like a variable, and a list that only a later run knows under a second name.
+
+`core/src/decompile/called_with.rs` takes `Beginning` of `src/guests.js`, which says where a function of the program
+finds what it begins with, and `core/src/instructions/ways.rs` what only that asks of `Guests`: `isSetUp`, `isSaid`,
+`isOfInterpreter`, `memoryAt` and `wayTo`. `test/core-called.test.js` asks both for every place that a function reads,
+and for some that it does not, on random VMs whose functions get their values in seven ways. 70 of 84 planted faults
+showed. One of the others changes nothing, and one compares two times that are never equal. No VM of this test does what
+the last twelve decide about: a number of the interpreter's own code in one of two runs, a counter that is the same as
+an argument, entries under different names in two runs, a new memory with handlers in it, a way through more than four
+objects, a variable of a scope that came after the run, and a memory that each call sets up while a function made by
+another one works on it as well.
 
 ## Where values came from
 
