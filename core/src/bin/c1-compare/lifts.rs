@@ -5,7 +5,9 @@ use c1_core::explain::{explain, Way};
 use c1_core::formula::text::quoted;
 use c1_core::formula::{Formulas, F};
 use c1_core::ir::json::Json;
-use c1_core::lifted::{Alias, Ends, Id, Key, Lifted, Place, Run, Seen, Step, Stretch, Things, Write};
+use c1_core::lifted::{
+    Alias, Call, Caller, Copy, Ends, Id, Key, Lifted, Marks, Origin, Place, Run, Seen, Step, Stretch, Things, Write,
+};
 use c1_core::value::{CutText, Val};
 use std::collections::{HashMap, HashSet};
 
@@ -107,8 +109,11 @@ fn stretch(all: &mut Formulas, json: &Json) -> Told<Stretch> {
         });
     }
     for one in of(json, "calls") {
-        let (f, v) = pair(one)?;
-        s.calls.push((formula(all, f)?, thing(all, v)?));
+        let Some([f, v, rest @ ..]) = one.list() else { return Err("a call is no pair".into()) };
+        let more = |name: &str| rest.first().and_then(|more| more.get(name));
+        let marks = Marks { moves: more("moves").is_some(), is_tried: more("tried").is_some() };
+        let key = more("key").map(|key| thing(all, key)).transpose()?;
+        s.calls.push(Call { f: formula(all, f)?, v: thing(all, v)?, key, marks });
     }
     for one in of(json, "aliases") {
         let Some([f, rest @ ..]) = one.list() else { return Err("an alias is empty".into()) };
@@ -142,16 +147,55 @@ fn put_of(all: &mut Formulas, json: &Json) -> Told<(Id, Id, Option<Id>)> {
 fn numbers(json: &Json, name: &str) -> HashSet<u32> {
     of(json, name).iter().filter_map(|id| Some(id.count()? as u32)).collect()
 }
+fn named_numbers(all: &mut Formulas, json: &Json, name: &str) -> Told<HashMap<u32, Id>> {
+    let mut found = HashMap::new();
+    for one in of(json, name) {
+        let (id, text) = pair(one)?;
+        found.insert(id.count().ok_or("this is no number of an object")? as u32, word(all, text)?);
+    }
+    Ok(found)
+}
+fn caller(all: &mut Formulas, json: &Json) -> Told<Caller> {
+    let count = |name| Ok::<usize, String>(need(json, name)?.count().ok_or("this is no number of a caller")? as usize);
+    let through = json.get("through").map(pair).transpose()?;
+    Ok(Caller {
+        run: count("run")?,
+        step: count("step")?,
+        stretch: count("stretch")?,
+        call: count("call")?,
+        callee: json.get("callee").map(|v| thing(all, v)).transpose()?,
+        through: match through {
+            Some((name, at)) => Some((word(all, name)?, at.count().ok_or("this is no argument")? as usize)),
+            None => None,
+        },
+    })
+}
+fn copy(json: &Json) -> Told<Copy> {
+    let object = need(json, "object")?.count().ok_or("a program has no number")? as u32;
+    let one = |json: &Json| match json.get("n").and_then(Json::text) {
+        Some(text) => text.parse().ok(),
+        None => number(json),
+    };
+    let numbers: Option<Vec<f64>> = of(json, "numbers").iter().map(one).collect();
+    Ok(Copy { object, numbers: numbers.ok_or("a program has something else than numbers")?.into() })
+}
 pub fn lifted(all: &mut Formulas, json: &Json) -> Told<Lifted> {
     let mut one = Lifted {
         runs: Vec::new(),
         steps: Vec::new(),
+        programs: of(json, "programs").iter().map(copy).collect::<Told<_>>()?,
         code: numbers(json, "code"),
         arrays: numbers(json, "arrays"),
         plain: numbers(json, "plain"),
+        copied: numbers(json, "copied"),
         handlers: numbers(json, "handlers"),
         listed: numbers(json, "listed"),
         cuts: Vec::new(),
+        sites: named_numbers(all, json, "sites")?,
+        names: named_numbers(all, json, "names")?,
+        spoken: named_numbers(all, json, "spoken")?,
+        globals: named_numbers(all, json, "globals")?,
+        origins: HashMap::new(),
         start: all.word("start"),
         is_pausing: matches!(json.get("pausing"), Some(Json::Bool(true))),
     };
@@ -162,6 +206,11 @@ pub fn lifted(all: &mut Formulas, json: &Json) -> Told<Lifted> {
             length: count("length")?,
             beginning: word(all, need(cut, "text")?)?,
         });
+    }
+    for (name, origin) in [("own", Origin::Own), ("workedOut", Origin::WorkedOut)] {
+        for at in of(json, name) {
+            one.origins.insert(place(all, at, is_global(at))?, origin);
+        }
     }
     for run in of(json, "runs") {
         let mut things = Things::default();
@@ -180,12 +229,32 @@ pub fn lifted(all: &mut Formulas, json: &Json) -> Told<Lifted> {
             ),
             outputs: of(run, "outputs").iter().map(|f| formula(all, f)).collect::<Told<_>>()?,
             constants: of(run, "constants").iter().map(|name| word(all, name)).collect::<Told<HashSet<_>>>()?,
+            said: of(run, "said").iter().map(|at| place(all, at, is_global(at))).collect::<Told<_>>()?,
+            named: of(run, "named").iter().map(|at| place(all, at, is_global(at))).collect::<Told<_>>()?,
+            ahead: of(run, "ahead").iter().map(|name| word(all, name)).collect::<Told<_>>()?,
+            entry: number(need(run, "entry")?).ok_or("a run begins nowhere")?,
+            caller: run.get("caller").map(|json| caller(all, json)).transpose()?,
+            values: run
+                .get("values")
+                .and_then(Json::list)
+                .map(|values| values.iter().map(|v| thing(all, v)).collect::<Told<_>>())
+                .transpose()?,
+            newest: run.get("newest").and_then(Json::count).map(|n| n as u32),
+            before: run.get("before").and_then(Json::count).map(|n| n as u32),
+            scopes: of(run, "scopes")
+                .iter()
+                .map(|one| {
+                    let (name, scope) = pair(one)?;
+                    Ok((word(all, name)?, word(all, scope)?))
+                })
+                .collect::<Told<_>>()?,
         });
     }
     for step in of(json, "steps") {
         one.steps.push(Step {
             kind: word(all, need(step, "kind")?)?,
             opcode: thing(all, need(step, "opcode")?)?,
+            read: of(json, "read").get(one.steps.len()).map(|v| thing(all, v)).transpose()?,
             pc: number(need(step, "pc")?).ok_or("a step is nowhere")?,
             next: step.get("next").and_then(number),
             run: need(step, "run")?.count().ok_or("a step has no run")? as usize,

@@ -2,7 +2,7 @@
 // and so on. Told by how the instructions reach it, which their formulas say, and never by a name. Every role has the
 // count it rests on. A choice of a person stands above all counts, and the rest is worked out around it.
 import { evaluate, same, walk } from './formula.js';
-import { placeOf, pointersOf } from './instructions.js';
+import { placeOf, pointersOf, stepsFrom } from './instructions.js';
 import { CALC, isCode, Ref } from './shadow.js';
 
 export const ROLES = [
@@ -24,7 +24,7 @@ const STRONG = 0.95;
 const LIKELY = 0.6;
 
 const isLength = (f) => f[0] === 'cell' && f[2][0] === 'num' && f[2][1] === 'length';
-const withoutStep = (f) => ((f[0] === '+' || f[0] === '-') && f[2][0] === 'num' ? f[1] : f);
+const withoutStep = (f) => stepsFrom(f)[0];
 const isCalculation = (f) => [...walk(f)].some(([op]) => op in CALC || op === 'call');
 const share = (n, all) => (all ? n / all : 0);
 const times = (n, all) => `${n} of ${all}`;

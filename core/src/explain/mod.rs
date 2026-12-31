@@ -8,7 +8,7 @@ mod settle;
 
 use crate::formula::kind::Kind;
 use crate::formula::{Formulas, Item, F};
-use crate::lifted::{Ends, Id, Lifted, Place, Write};
+use crate::lifted::{Ends, Id, Lifted, Marks, Place, Write};
 use crate::value::Val;
 pub use memory::Memory;
 use operands::Operands;
@@ -23,6 +23,7 @@ pub struct Shape {
     pub conditions: Vec<(F, bool)>,
     pub effects: Vec<Write>,
     pub calls: Vec<F>,
+    pub marks: Vec<Marks>,
     pub next: Option<F>,
     pub ends: Ends,
     pub here: Option<F>,
@@ -51,6 +52,7 @@ pub struct Way {
     pub ending: Ends,
     pub effects: Vec<Write>,
     pub calls: Vec<F>,
+    pub marks: Vec<Marks>,
     pub next: Option<F>,
     pub ends: Ends,
     pub here: Option<F>,
@@ -169,7 +171,7 @@ fn shapes_of(lifted: &Lifted) -> (Vec<Shape>, Vec<usize>) {
     let mut of = Vec::new();
     for step in &lifted.steps {
         for s in &step.stretches {
-            let calls: Vec<F> = s.calls.iter().map(|(f, _)| *f).collect();
+            let calls: Vec<F> = s.calls.iter().map(|call| call.f).collect();
             let effects = s.effects.iter().map(|e| (e.target, e.target.is_none().then_some(e.place), e.f)).collect();
             let look = (step.kind, s.at, &s.conditions[..], effects, calls.clone(), s.next, s.here, s.ends);
             let n = *known.entry(look).or_insert_with(|| {
@@ -180,6 +182,7 @@ fn shapes_of(lifted: &Lifted) -> (Vec<Shape>, Vec<usize>) {
                     conditions: s.conditions.clone(),
                     effects: s.effects.clone(),
                     calls,
+                    marks: s.calls.iter().map(|call| call.marks).collect(),
                     next: s.next,
                     ends: s.ends,
                     here: s.here,
@@ -246,6 +249,7 @@ fn told(all: &mut Formulas, shapes: &[Shape], way: &settle::Way) -> Way {
         ending: way.ending,
         effects: Vec::new(),
         calls: Vec::new(),
+        marks: Vec::new(),
         next: None,
         ends: Ends::Open,
         here: None,
@@ -257,6 +261,7 @@ fn told(all: &mut Formulas, shapes: &[Shape], way: &settle::Way) -> Way {
         one.conditions.clone_from(&shape.conditions);
         one.effects = shape.effects.iter().filter(|e| !leaves(all, e)).copied().collect();
         one.calls.clone_from(&shape.calls);
+        one.marks.clone_from(&shape.marks);
         (one.next, one.ends, one.here) = (shape.next, shape.ends, shape.here);
     }
     one.conditions.extend(&way.split);

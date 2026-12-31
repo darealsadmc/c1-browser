@@ -1,8 +1,9 @@
 // Programs as core/src/bin/c1-compare/main.rs reads and writes them.
 
+const marked = ([, , mark]) => (mark ? [mark] : []); // `assumed`
 /** Formulas as that program reads them */
 export function told(v) {
-  if (Array.isArray(v)) return v[0] === 'num' && v.length > 3 ? ['num', told(v[1])] : v.map(told);
+  if (Array.isArray(v)) return v[0] === 'num' && v.length > 3 ? ['num', told(v[1]), ...marked(v)] : v.map(told);
   if (v === undefined) return { u: 0 };
   if (typeof v === 'number' && (!Number.isFinite(v) || Object.is(v, -0)))
     return { n: Object.is(v, -0) ? '-0' : `${v}` };
@@ -12,7 +13,7 @@ export function told(v) {
 export function toldText(text) {
   const read = (f) => {
     if (!Array.isArray(f)) return f;
-    if (f[0] === 'num' && f.length > 3) return ['num', f[3] === 'undefined' ? { u: 0 } : { n: f[3] }];
+    if (f[0] === 'num' && f.length > 3) return ['num', f[3] === 'undefined' ? { u: 0 } : { n: f[3] }, ...marked(f)];
     return f.map(read);
   };
   return read(JSON.parse(text));
@@ -23,7 +24,7 @@ export function toldEnd(end) {
   const { go, back, returns } = end;
   return { ...(go !== undefined && { go }), ...(back && { back }), ...(returns && { returns: told(returns) }), ...pcs };
 }
-export const toldStatement = ({ to, f, kept, wild, fn, flag, push, pcs }) => ({
+export const toldStatement = ({ to, f, kept, wild, fn, flag, push, isPopped, pcs, pc }) => ({
   to: told(to),
   f: told(f),
   ...(kept && { kept }),
@@ -31,7 +32,11 @@ export const toldStatement = ({ to, f, kept, wild, fn, flag, push, pcs }) => ({
   ...(fn !== undefined && { fn }),
   ...(flag && { flag: told(flag) }),
   ...(push && { push: told(push) }),
+  ...(isPopped && { popped: true }),
   pcs,
+  ...(pc && { pc }),
 });
 export const toldBlocks = (blocks) =>
-  blocks.map(({ id, body, end }) => ({ id, body: body.map(toldStatement), end: toldEnd(end) }));
+  blocks.map(({ id, pc, body, end }) => {
+    return { id, body: body.map(toldStatement), end: toldEnd(end), ...(pc && { pc }) };
+  });

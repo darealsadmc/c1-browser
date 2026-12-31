@@ -171,6 +171,9 @@ impl<E: Eyes> Walk<'_, E> {
         }
         let s = &mut self.state;
         let (target, name, v) = (s.v(object), s.v(key), s.v(node));
+        if matches!(target, Val::Undefined | Val::Null) {
+            return; // It throws, and nothing is written
+        }
         let id = s.id_of(target);
         if id.is_some_and(|id| s.is_page(id)) {
             self.names_of_page(name, v);

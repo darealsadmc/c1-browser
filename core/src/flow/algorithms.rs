@@ -527,9 +527,8 @@ impl Program<'_> {
     /// own: that one has its rounds for itself.
     fn family_of(&self, family: &Family, at: usize) -> Option<(Looked, Vec<usize>)> {
         let own: HashSet<u32> = self.used[at].constants().collect();
-        let has_start = |constants: &HashSet<u32>| {
-            family.start.iter().filter(|n| constants.contains(n)).count() >= family.least
-        };
+        let has_start =
+            |constants: &HashSet<u32>| family.start.iter().filter(|n| constants.contains(n)).count() >= family.least;
         if !has_start(&own) {
             return None;
         }
@@ -566,8 +565,7 @@ impl Program<'_> {
         let has_uses = member.uses.len() + member.turns.len() > 0 && unseen.is_empty() && lost_turns.is_empty();
         missing.extend(unseen.into_iter().chain(lost_turns));
         let is_near = |n: u32| pool.has(n) || changed_from(n, strange).is_some();
-        let mut signs: Vec<Speaks> =
-            member.all.iter().filter(|n| is_near(**n)).map(|n| Speaks::Constant(*n)).collect();
+        let mut signs: Vec<Speaks> = member.all.iter().filter(|n| is_near(**n)).map(|n| Speaks::Constant(*n)).collect();
         signs.extend(is_there.then_some(Speaks::Table));
         let own: HashSet<u32> = self.used[at].constants().collect();
         let of_others = family.members.iter().flat_map(|other| &other.all);
@@ -653,9 +651,8 @@ impl Program<'_> {
 }
 /// One member, or all that the same signs speak for
 fn chosen(mut looked: Vec<Looked>) -> Looked {
-    let contains = |a: &Looked, b: &Looked| {
-        a.signs.len() > b.signs.len() && b.signs.iter().all(|sign| a.signs.contains(sign))
-    };
+    let contains =
+        |a: &Looked, b: &Looked| a.signs.len() > b.signs.len() && b.signs.iter().all(|sign| a.signs.contains(sign));
     let largest = |list: &[usize]| -> Vec<usize> {
         let is_largest = |m: &&usize| !list.iter().any(|x| contains(&looked[*x], &looked[**m]));
         list.iter().filter(is_largest).copied().collect()
@@ -833,7 +830,11 @@ pub fn algorithms_in(all: &mut Formulas, parts: &[Part], cells: &[Cell]) -> Vec<
             }
             // The final mix of a hash can be a function of its own.
             let together = program.settled(one, &[&name], &everywhere);
-            if together.sure == Sure::Strong { together } else { alone }
+            if together.sure == Sure::Strong {
+                together
+            } else {
+                alone
+            }
         });
         for one in both_orders(singles.filter(|one| one.sure > Sure::Tried).collect()) {
             if !out.iter().any(|other| other.within == one.within && other.name == one.name) {

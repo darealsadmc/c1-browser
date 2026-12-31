@@ -17,6 +17,7 @@ export class Promises {
   //   node: the value or promise it is settled with
   //   entries: Map place -> node, all() of these
   //   some: [node], race() or any() of these
+  //   parts: [node], allSettled() of these, which gives a list of objects that hold what came out
   //   maker: the call of the browser that gave it
   #states = new Map();
   #resolvers = new Map(); // A function that settles a promise -> its state
@@ -28,7 +29,8 @@ export class Promises {
     if (isPromise(v) && !this.#states.has(v.id)) this.#states.set(v.id, { maker });
   }
   #settle(v, what) {
-    if (isRef(v)) this.#states.set(v.id, what);
+    if (!isRef(v) || what.node?.v?.id === v.id) return; // Promise.resolve() of a promise gives the same one
+    this.#states.set(v.id, what);
   }
   /** `new Promise(run)`: `run` gets two functions, before anybody has the promise. `call` is the same for all three. */
   resolver(call, v) {
@@ -86,8 +88,9 @@ export class Promises {
     const [first] = given;
     if (isRef(self?.v) && self.v.what === 'native' && self.v.about === 'Promise') {
       const list = () => (isRef(first?.v) ? fieldsOf(first.v) : new Map());
-      if (name === 'resolve') this.#settle(out, { node: first });
+      if (name === 'resolve' || name === 'reject') this.#settle(out, { node: first });
       else if (name === 'all') this.#settle(out, { entries: list() });
+      else if (name === 'allSettled') this.#settle(out, { parts: [...list().values()] });
       else if (name === 'race' || name === 'any') this.#settle(out, { some: [...list().values()] });
       else return false;
       return true;
@@ -103,7 +106,7 @@ export class Promises {
       state.node = null;
     }
     const failed = name === 'catch' ? first : name === 'then' ? given[1] : undefined;
-    if (isScript(failed?.v)) this.#reacts(failed.v, { nodes: [], states: [state] });
+    if (isScript(failed?.v)) this.#reacts(failed.v, { nodes: [self], states: [state] });
     return true;
   }
   #reacts({ about }, reaction) {
@@ -142,9 +145,8 @@ export class Promises {
   }
 
   /**
-   * What comes out of a promise: a node, { entries } or { some }, or { maker } when the browser settled it. A value
-   * that
-   * is no promise is itself.
+   * What comes out of a promise: a node, { entries }, { some } or { parts }, or { maker } when the browser settled it.
+   * A value that is no promise is itself.
    */
   settled(node) {
     for (let n = 0; n < LONGEST && node; n++) {

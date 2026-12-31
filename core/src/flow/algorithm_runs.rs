@@ -803,7 +803,11 @@ impl Cipher<'_> {
         }
     }
     fn sum_at(&self, n: usize, sum: u32) -> u32 {
-        if (n % 2 == 0) == self.is_x { sum } else { sum.wrapping_add(DELTA) }
+        if (n % 2 == 0) == self.is_x {
+            sum
+        } else {
+            sum.wrapping_add(DELTA)
+        }
     }
     fn next(&self, n: usize, now: &State) -> Vec<State> {
         let sum = self.sum_at(n, now.sum);
@@ -811,11 +815,12 @@ impl Cipher<'_> {
             return Vec::new();
         }
         let grows = n % 2;
-        let after = self.mix(now.v[1 - grows], &now.key, sum, self.place(sum, n)).into_iter().filter_map(|(term, key)| {
-            let mut v = now.v;
-            v[grows] = v[grows].wrapping_add(term);
-            self.values.has(v[grows]).then_some(State { v, key, sum })
-        });
+        let after =
+            self.mix(now.v[1 - grows], &now.key, sum, self.place(sum, n)).into_iter().filter_map(|(term, key)| {
+                let mut v = now.v;
+                v[grows] = v[grows].wrapping_add(term);
+                self.values.has(v[grows]).then_some(State { v, key, sum })
+            });
         after.collect()
     }
     fn replay(&self, mut v: [u32; 2], key: &Key, made: &mut Made, words: &mut HashSet<u32>) {
@@ -845,7 +850,11 @@ impl Cipher<'_> {
     }
     /// The sum in the first half of a round
     fn first(&self) -> u32 {
-        if self.is_x { 0 } else { DELTA }
+        if self.is_x {
+            0
+        } else {
+            DELTA
+        }
     }
     fn find(&self) -> Option<Found> {
         let (values, sum) = (self.values, self.first());
@@ -864,7 +873,7 @@ impl Cipher<'_> {
         let mut blocks = 0;
         let mut starts: HashSet<u32> = HashSet::new();
         let mut words: HashSet<u32> = HashSet::new(); // What the blocks that were found have in their rounds
-        // Each time for one key more. A block with another key leaves the words of its rounds over.
+                                                      // Each time for one key more. A block with another key leaves the words of its rounds over.
         loop {
             let before = keys.len();
             let old = keys.clone();

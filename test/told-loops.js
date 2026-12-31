@@ -20,6 +20,8 @@ const wayOf = (w) => ({
   asks: w.conditions.map(([f, answer, kind]) => [told(f), answer, kind === SAME_PLACE]),
   effects: w.effects.map(effectOf),
   calls: w.calls.map(({ f }) => told(f)),
+  moves: w.calls.flatMap(({ moves }, n) => (moves ? [n] : [])),
+  tried: w.calls.flatMap(({ isTried }, n) => (isTried ? [n] : [])),
   ...endOf(w),
   ...(w.here && { here: told(w.here) }),
   ...(!w.proven && { unproven: true }),
@@ -38,6 +40,7 @@ export function lineOf({ n, blocks, lasting }, { bytes, apart, arrays, kept }) {
   };
   return JSON.stringify({
     pc: n.pc,
+    ...(n.isCaught && { caught: true }),
     opcode: told(n.opcode),
     bytes: [...bytes].filter(([, v]) => isPlain(v)).map(([at, v]) => [at, told(v)]),
     key: valuesOf(n.key),

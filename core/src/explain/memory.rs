@@ -44,7 +44,7 @@ impl Moment for Now<'_> {
         self.stretch.known.get(&f).copied()
     }
     fn result(&self, n: f64) -> Option<Val> {
-        self.stretch.calls.get(n as usize).filter(|_| n >= 0.0).map(|(_, v)| *v)
+        self.stretch.calls.get(n as usize).filter(|_| n >= 0.0).map(|call| call.v)
     }
     fn is_code(&self, object: Val) -> bool {
         matches!(object, Val::Object(id) if self.lifted.code.contains(&id))

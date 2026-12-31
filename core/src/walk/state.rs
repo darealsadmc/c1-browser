@@ -703,7 +703,7 @@ impl<'a> State<'a> {
                 text
             }
         };
-        let [receiver, callee] = [self.constant(Val::Undefined), self.constant(Val::Undefined)];
+        let [receiver, callee] = [self.constant(Val::Undefined), self.constant(Val::Other)];
         let name = self.words.of("fromCharCode");
         self.add_call(name, callee, vec![receiver, char], Val::Text(text), Call { is_pure: true, ..CALL })
     }

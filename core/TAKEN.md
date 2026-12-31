@@ -79,8 +79,11 @@ instructions and on lifts that `test/lift-changes.js` changed at random. C1 does
 `core/src/instructions` takes `src/handler-state.js` and `src/written-operands.js` whole, and of `src/instructions.js`
 what goes over the steps: `instructionsOf`, `beginningOf` and `Fixed`, without `scope` and `valuesOf` of other
 recordings. `core/src/formula/always.rs` takes `src/always.js`, and `core/src/formula/times.rs` takes `timesOf` and
-`keptAddress` of `src/counted-from.js`. Still only in JavaScript: `blockOf`, `functionsOf`, `addressLists`, and which
-functions an instruction makes or calls (`src/guests.js`).
+`keptAddress` of `src/counted-from.js`. `block.rs` takes `blockOf` and `functions.rs` takes `functionsOf` and
+`addressLists`. `guests.rs` takes `Guests` of `src/guests.js`: which functions of the program an
+instruction makes or calls, and which run made what. Still only in JavaScript: `elsewhere`, for recordings with other
+input, and `Beginning`, which writes down where a function finds its values. All 27 faults that were planted in `Guests`
+showed, after random changes of the runs were added.
 
 `test/core-keys.test.js` compares the questions about keys. `test/core-instructions.test.js` compares all instructions
 with their ways, and what `Fixed` answers about each formula in them, on the lifts of random VMs and on random changes
@@ -88,6 +91,17 @@ of those. Of 52 faults that were planted in the JavaScript such changes showed 4
 one name that is another one in a second run, a list that a call got under its own formula, an operand that the program
 writes and that is no value, an instruction that reads the operand which it writes, and the order of what follows two
 ways out of one loop.
+
+The same test compares the blocks and the functions of the program. `test/random-lifts.js` has small VMs with functions,
+with changes to their own program and with several runs for that. Of 46 planted faults 38 showed. Not reached: a stack of
+calls that a second run finds filled, an address to go back to with something added, a call that goes back to two
+places, a list that holds addresses and other things, a write of a length to itself, a function that only another unused
+one holds, a call whose function has no single name, and the place of a loop asked for outside of one.
+
+`scopes.rs` takes `nameScopes` of `src/scope-copies.js`, with `scope` and `registers` of `Fixed`. It is compared on small
+VMs whose registers are closures. Of 29 planted faults 25 showed. Not reached: a call to a function outside of the
+program that is given such a scope, a key of a place that is such a scope, both of these as what is handed on, and an
+object that a formula stood for when the run began and that no key leads to.
 
 `core/src/flow/algorithms.rs`, `algorithm_list.rs` and `algorithm_runs.rs` take `src/algorithms.js`,
 `src/algorithm-list.js` and `src/algorithm-runs.js` whole, as of the commit that adds this line. What `numbersOf` reads
@@ -97,10 +111,38 @@ programs that calculate the known algorithms, each in many forms and some with o
 `C1_COUNT` and `C1_ONLY` choose others. `src/wasm-known.js` with its constants of 64 bits and its tables in memory is
 not taken.
 
+`core/src/flow/pops.rs` takes `refills`, `pops` and `popsOf` of `src/decompile.js`. `test/core-pops.test.js` compares both
+on random lines, and runs these before and after on real lists. All 33 planted faults showed.
+
+`core/src/flow/settled.rs` takes `settle` and `usedOtherwise` of `src/decompile.js` and `withoutKnownMethods` of
+`src/known-methods.js`. Which methods the language has is a list in `core/src/formula/builtin.rs`, where the JavaScript
+asks the engine it runs in; `test/core-settled.test.js` looks whether each of them is really there. All 31 planted
+faults showed.
+
+`core/src/instructions/said.rs` takes `globalOf`, `sameEverywhere`, `ofProgram`, `changingLists`, `programSays` and
+`readAhead` of `src/decompile.js`. Constants that the interpreter spells out in a list, `saidFor` with
+`src/frame-start.js` behind it, come from the caller. `test/core-said.test.js` puts objects of the browser, lists of
+constants and texts into the lifts of random VMs, and gives them a second recording. 35 of 38 planted faults showed. Two
+others change nothing, and no lift has a program that is a text: there `ofProgram` could answer where it does not.
+
+`core/src/instructions/unseen.rs` and `untried.rs` take `src/never-ran.js` and `src/untried-ways.js`: instructions that
+no step reached, read from the copy of the program, and the ways that go on somewhere else than any step did.
+`core/src/decompile` takes `writtenOf` and `ownLists` of `src/decompile.js`. `test/core-written.test.js` compares them on
+random VMs, on programs that are not run to their end, and on stack machines that jump over code with a loop, another
+height, a hole or a number that is no opcode. 41 of 52 planted faults showed. The other eleven only decide in cases that
+none of these programs has, such as a VM whose functions were not all read, or an operand that is no number.
+
+`core/src/instructions/caught.rs` takes `withErrors` of `src/instructions.js`: ways that came past an operation which
+failed once say so. The comparison has 21 instructions in which something fails for one input and not for another. 17 of
+21 planted faults showed.
+
 ## Not taken yet
 
 - Of what only the formulas of a program need, all that hangs on `isNew` of the eyes: `keep`, `setAside`, `begin`,
   `unseen`, `results`, and how long a list is in the middle of an instruction. C1 does not use this part yet.
+
+- `Beginning` of `src/guests.js`, which says where a function of the program finds what it begins with, and what only that
+  asks of `Guests`: `isSetUp`, `isSaid`, `isOfInterpreter`, `memoryAt` and `wayTo`.
 
 ## Where the core refuses and JavaScript does not
 

@@ -1,6 +1,9 @@
 // What instructionsOf() of src/instructions.js found, as core/src/bin/c1-compare/nodes.rs writes it.
 import { UNKNOWN, walk } from '../src/formula.js';
+import { addressLists, blockOf, functionsOf } from '../src/instructions.js';
+import { nameScopes } from '../src/scope-copies.js';
 import { SAME_PLACE } from '../src/unroll.js';
+import { Ref } from '../src/shadow.js';
 import { valueOf } from './told-lifts.js';
 import { told, toldText } from './told-programs.js';
 
@@ -82,7 +85,104 @@ function answersOf({ found, fixed, live, untried }) {
     read: sorted(read),
   };
 }
-export const nodesOf = (made) => ({ ...answersOf(made), ...foundIn(made) });
+const endTold = (end) => {
+  if (end.test) return { test: told(end.test), yes: end.yes.go, no: endTold(end.no) };
+  if (end.returns) return { returns: told(end.returns), isLeft: !!end.isLeft };
+  if (end.back) return { back: true };
+  return end.stop ? { stop: end.stop, call: end.call ?? null } : { go: end.go, call: end.call ?? null };
+};
+export const waysOf = (n, b) =>
+  b.ways.map((w) => [
+    w.conditions.map(([f, answer]) => [told(f), answer]),
+    w.effects.map(({ to, f, since, isHandler, isSeen, low }) => {
+      return [told(to), told(f), since, !!isHandler, !!isSeen, low ? Number(low) : null];
+    }),
+    endTold(w.end),
+    n.ways.indexOf(w.way),
+    w.calls.map(told),
+    [...w.cuts].sort((x, y) => x - y),
+    [...w.moves].sort((x, y) => x - y),
+    [...w.tried].sort((x, y) => x - y),
+    w.seen,
+  ]);
+// What blockOf() makes of all instructions, as src/decompile.js calls it, and the functions of the program
+function blocksOf(made, explained, steps) {
+  const { found, visits, pointers, fixed: tables, live, untried, run } = made;
+  const { operands } = explained;
+  const isSame = (values) => values.size === 1 && !values.has(UNKNOWN);
+  const fixed = pointers.filter((p) => [...found.values()].every((n) => isSame(n.pointers.get(p))));
+  const functions = functionsOf(visits, operands);
+  const lists = functions ? addressLists(explained) : new Set();
+  const [blocks, written] = [[], []];
+  for (const n of found.values()) {
+    const left = [];
+    const leave = (check, pc, isSure) => left.push([check, pc, isSure]);
+    const { byteAt } = untried;
+    const outputs = [...run.outputs.values()];
+    const b = blockOf(n, { live, fixed, operands, functions, lists, tables, leave, outputs, byteAt });
+    written.push(b);
+    const ways = waysOf(n, b);
+    blocks.push([b.id, b.count, ways, left, b.unexplained ? [value(b.unexplained.opcode), b.unexplained.next] : null]);
+  }
+  const { calls = [], returns = [], from = [] } = functions ?? {};
+  return {
+    blocks,
+    functions: functions && [
+      sorted([...calls].map(([id, { to, back }]) => [id, to ?? null, back === null ? null : Number(back)])),
+      sorted([...returns]),
+      sorted([...from].map(toldText)),
+    ],
+    lists: sorted([...lists].map(toldText)),
+    ...scopesOf(made, written, steps),
+  };
+}
+// The names of the scopes that there are copies of, and what else can reach those. nameScopes() changes the blocks.
+function scopesOf({ found, fixed: tables, starts }, written, steps) {
+  const all = [...found.values()];
+  const cells = starts.map((s) => s.initial.cells);
+  const scopes = nameScopes(written, tables, cells, steps);
+  if (!scopes) return { scopes: null };
+  const formulas = written.flatMap((b) => b.ways.flatMap((w) => w.effects.flatMap(({ to, f }) => [to, f])));
+  const parts = new Map(formulas.flatMap((f) => [...walk(f)]).map((f) => [JSON.stringify(told(f)), f]));
+  const out = [...parts.values()].filter((f) => scopes.isOut(f)).map(told);
+  const registers = [...tables.registers].map(([name, { number, level }]) => [name, number ?? null, level]);
+  return { scopes: [scopes.isSure, sorted(out), sorted(registers), written.map((b, n) => waysOf(all[n], b))] };
+}
+/** What the instructions make and call of the program's functions, for c1-compare */
+const guestsOf = (guests, run, pcs) =>
+  [...new Set(pcs)].map((pc) => {
+    const ran = [...(guests.calledAt(run, pc) ?? [])];
+    const calls = ran.map(([place, { name, self, isDirect, through }]) => {
+      return [place, { name, self, isDirect, ...(through && { through: [through.name, through.at] }) }];
+    });
+    return [pc, [...(guests.madeAt(run, pc) ?? [])], calls];
+  });
+/** What Guests answers about each run, and what is seen from each function */
+function guestsTold(guests, { runs, steps }) {
+  const all = [...new Set(runs.map((r) => guests.of(r)))];
+  const objects = [...new Set(steps.flatMap((step) => step.stretches.flatMap((s) => [...s.reads].map(([, v]) => v))))];
+  const refs = objects.filter((v) => v instanceof Ref && v.what !== 'text').sort((a, b) => a.id - b.id);
+  const ofRun = (r) => [
+    guests.of(r).name,
+    guests.root(r).index,
+    guests.makerOf(r)?.index ?? null,
+    all.map((guest) => guests.above(r, guest)?.index ?? null),
+    refs.filter((v) => guests.isShared(v, r)).map((v) => v.id),
+  ];
+  const pcs = steps.map((step) => step.pc);
+  const seen = all.map(({ runs: [first] }) => {
+    const some = guestsOf(guests, first, pcs).filter(([, made, ran]) => made.length || ran.length);
+    return sorted(some.map(([pc, made, ran]) => [pc, sorted(made), sorted(ran)]));
+  });
+  const closures = refs.filter((v) => guests.closure(v)).map((v) => [v.id, guests.closure(v).name]);
+  return { runs: runs.map(ofRun), seen, closures, shared: sorted([...guests.shared]) };
+}
+export const nodesOf = (made, explained, guests, lifted) => ({
+  guests: guestsTold(guests, lifted),
+  ...answersOf(made),
+  ...foundIn(made),
+  ...blocksOf(made, explained, lifted.steps),
+});
 const foundIn = ({ found, starts }) => ({
   nodes: [...found.values()].map(node),
   starts: starts.map(({ run, initial, written }) => {

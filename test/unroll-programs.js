@@ -2,7 +2,7 @@
 // variables and lists behind them, each call with what it was given and with the list that the page can see, and where
 // it goes on. Taking the loops apart must not change any of it.
 import { randomFrom } from '../bench/blind/random.js';
-import { num, UNKNOWN } from '../src/formula.js';
+import { num, UNKNOWN, walk } from '../src/formula.js';
 import { CALC, Ref } from '../src/shadow.js';
 import { unroll, withKnown } from '../src/unroll.js';
 
@@ -165,6 +165,9 @@ export function instructionOf(seed) {
     ways.push(below(2) ? way([[asked, false]], round(false), { next: next() }) : way([[asked, false]], round(false, [[v('i'), num(1)]]), enters)); // prettier-ignore
   }
 
+  const mayFail = failing(loop[0], randomFrom(seed ^ 0x5bd1e995), hasSecond);
+  if (mayFail) loop.unshift(mayFail);
+
   const stateOf = (random) => {
     const list = () => Array.from({ length: 1 + random(4) }, () => random(6));
     const [a, b, stack, page] = [list(), list(), list(), list()];
@@ -190,6 +193,7 @@ export function instructionOf(seed) {
     operands: new Map([[str(OPERAND), 3]]),
     ways,
     paths: new Map(),
+    ...(mayFail && { isCaught: true }),
   };
   const blocks = new Map([['loop', loop], ...(hasSecond ? [['search', search]] : [])]);
   const lasting = new Set(['a', 'b', 'r0', 'r1', 'acc']);
@@ -206,6 +210,26 @@ export function instructionOf(seed) {
   if (path) n.paths.set('recorded', path);
   return given;
 }
+
+// At the end of some rounds something is called that fails for an odd number, and a handler catches it. Gives the way
+// where it does, with the error as what the call gave. `turn` only gets the call: no way says that nothing failed.
+function failing(turn, { below, pick }, hasSecond) {
+  if (below(3)) return null;
+  const k = turn.calls.length;
+  const given = pick([v('i'), v('r0'), ['at', 0], ['cell', v('b'), num(0)], ['+', v('i'), v('r1')]]);
+  turn.calls.push({ f: ['invoke', ['global', 'fails'], NOTHING, given] });
+  const isFree = !turn.effects.some((e) => e.place === 'r1');
+  const caught = { place: 'r1', target: null, f: pick([['result', k], num(9)]), since: k + 1 };
+  const { ends: _ends, here: _here, ...way } = turn;
+  return {
+    ...way,
+    conditions: [...turn.conditions, [['threw', k], true]],
+    effects: [...turn.effects, ...(isFree ? [caught] : [])],
+    // The address of a handler lies in memory.
+    ...(hasSecond && below(2) ? { ends: 'search', here: ['cell', v('b'), num(0)] } : { next: ['pc', 9] }),
+  };
+}
+const fails = ([op, name, , x], value) => op === 'invoke' && name[1] === 'fails' && value(x) % 2 === 1;
 
 class Unclear extends Error {}
 // Runs one round after another. Gives what can be seen behind it, or null if no way leads on or it takes too long.
@@ -265,7 +289,12 @@ export function run({ n, blocks, program }, state, { ways = n.ways, known, isTog
       return CALC[op](...f.slice(1).map((g) => value(g)).map((x) => (typeof x === 'object' ? 'a list' : x))); // prettier-ignore
     };
     // A question about something that the way itself makes needs it first, so nothing is known without it.
-    const holds = (w) => w.conditions.every(([f, answer]) => !!value(f) === answer);
+    const holds = (w) =>
+      w.conditions.every(([f, answer]) => {
+        if (f[0] !== 'threw') return !!value(f) === answer;
+        const { f: call } = w.calls[f[1]];
+        return [...walk(call)].some(([op]) => op === 'result') || fails(call, value) === answer;
+      });
     const way = ways.find(holds);
     if (!way) return null;
     path.push(way);
@@ -296,7 +325,12 @@ export function run({ n, blocks, program }, state, { ways = n.ways, known, isTog
           [list, place, ...(key === 'length' ? ['length'] : [])].forEach((p) => places.add(p));
         }
       todo.forEach((go) => go());
-      if (k < way.calls.length) results.push(value(way.calls[k].f));
+      if (k === way.calls.length) continue;
+      const { f } = way.calls[k];
+      results.push(value(f));
+      // Nobody recorded what comes behind it.
+      if (fails(f, value) !== way.conditions.some(([[op, n]]) => op === 'threw' && n === k)) return null;
+      if (fails(f, value)) results[k] = 'an error';
     }
     const goal = way.next && value(way.next);
     const returns = way.ends?.returns && value(way.ends.returns);

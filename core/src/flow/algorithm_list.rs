@@ -17,7 +17,11 @@ pub enum Sign {
 impl Sign {
     /// The number of it, but not a distance by which a word is turned
     pub fn number(self) -> Option<u32> {
-        if let Sign::Number(n) | Sign::With(_, n) = self { Some(n) } else { None }
+        if let Sign::Number(n) | Sign::With(_, n) = self {
+            Some(n)
+        } else {
+            None
+        }
     }
     pub fn text(self) -> String {
         match self {
@@ -30,7 +34,11 @@ impl Sign {
     }
 }
 pub fn hex(n: u32) -> String {
-    if n > 255 { format!("{n:#x}") } else { n.to_string() }
+    if n > 255 {
+        format!("{n:#x}")
+    } else {
+        n.to_string()
+    }
 }
 
 /// One sign, or one of several that mean the same
@@ -129,15 +137,7 @@ pub const KNOWN: &[Known] = &[
     weak("xorshift32", &[&[left(13)], &[right(17)], &[left(5)], &[XOR]], &[]),
     known(
         "Mersenne Twister",
-        &[
-            &[n(0x9908b0df)],
-            &[n(0x9d2c5680)],
-            &[n(0xefc60000)],
-            &[right(11)],
-            &[left(7)],
-            &[left(15)],
-            &[right(18)],
-        ],
+        &[&[n(0x9908b0df)], &[n(0x9d2c5680)], &[n(0xefc60000)], &[right(11)], &[left(7)], &[left(15)], &[right(18)]],
     ),
     Known {
         any: &[
@@ -318,11 +318,7 @@ pub fn families() -> &'static [Family] {
                         ..member("RIPEMD-160")
                     },
                     Member { all: ROUNDS[..2].to_vec(), turns: vec![3, 7, 11, 19, 5, 9, 13, 15], ..member("MD4") },
-                    Member {
-                        all: [ROUNDS, PARALLEL].concat(),
-                        turns: RIPEMD_TURNS.to_vec(),
-                        ..member("RIPEMD-128")
-                    },
+                    Member { all: [ROUNDS, PARALLEL].concat(), turns: RIPEMD_TURNS.to_vec(), ..member("RIPEMD-128") },
                 ],
             },
             Family {

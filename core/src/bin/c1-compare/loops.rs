@@ -4,7 +4,7 @@ use crate::{formula, list, name_of, read_to, told, value, Told, DEEPEST};
 use c1_core::formula::text::quoted;
 use c1_core::formula::{Formulas, F};
 use c1_core::ir::json::Json;
-use c1_core::loops::{unroll, Asked, Call, Done, Effect, Ends, Id, Instruction, Known, Tables, To, Unrolled, Way};
+use c1_core::loops::{unroll, Asked, Call, Done, Effect, Ends, Id, Instruction, Known, Marks, Tables, To, Unrolled, Way};
 use c1_core::value::{text_of_number, Val};
 use std::collections::{HashMap, HashSet};
 
@@ -63,8 +63,10 @@ fn way(all: &mut Formulas, json: &Json) -> Told<Way> {
             (formula(all, e.get("f").ok_or("an effect writes nothing")?)?, number(e.get("since"))? as usize);
         one.effects.push(Effect { to, f, since, is_handler: false, low: None, is_seen: false });
     }
-    for f in of(json, "calls") {
-        one.calls.push(Call { f: formula(all, f)?, place: None });
+    let [moves, tried] = ["moves", "tried"].map(|name| of(json, name).iter().map(Json::count).collect::<Vec<_>>());
+    for (n, f) in of(json, "calls").iter().enumerate() {
+        let [moves, is_tried] = [&moves, &tried].map(|all| all.contains(&Some(n as _)));
+        one.calls.push(Call { f: formula(all, f)?, place: None, marks: Marks { moves, is_tried } });
     }
     if let Some(name) = json.get("loop").and_then(Json::text) {
         one.ends = Ends::Loop(all.word(name));
@@ -156,7 +158,8 @@ pub fn unrolled(all: &mut Formulas, line: &str) -> Told<()> {
     let opcode = value(all, line.get("opcode").ok_or("no opcode")?)?;
     let lasting: HashSet<Id> = of(&line, "lasting").iter().filter_map(Json::text).map(|name| all.word(name)).collect();
     let [key, operands] = &places;
-    let n = Instruction { pc, opcode, byte: &byte, key, operands, ways: &own, paths: &paths };
+    let is_caught = line.get("caught").is_some();
+    let n = Instruction { pc, opcode, byte: &byte, key, operands, ways: &own, is_caught, paths: &paths };
     let done = unroll(all, &n, &blocks, &lasting, &mut tables);
     let (made, known, is_whole, was_recorded) = match &done {
         None => {

@@ -1,6 +1,6 @@
 // Instructions that no step ever reached. The recording has a copy of the whole program (or the program is a text), and
 // what each opcode does is known from other places, so these can be read as well. They were never tested.
-import { evaluate, UNKNOWN } from './formula.js';
+import { evaluate, UNKNOWN, walk } from './formula.js';
 import { isExplained } from './explain.js';
 import { Ref } from './shadow.js';
 import { heldBehind } from './untried-ways.js';
@@ -39,7 +39,9 @@ export class NeverRan {
     const here = memory.at({ pc: address, program: run.memory, opcode: Number.parseFloat(kind) });
     const read = here.read;
     here.read = (object, key) => (object === run.memory ? (this.#program(key) ?? UNKNOWN) : read(object, key));
-    const operands = new Map(wantedOf(kind).map((f) => [str(f), evaluate(f, here)]));
+    // Where a round of a loop reads is known when the loop is taken out, below.
+    const wanted = wantedOf(kind).filter((f) => ![...walk(f)].some(([op]) => op === 'here' || op === 'at'));
+    const operands = new Map(wanted.map((f) => [str(f), evaluate(f, here)]));
     // Something that only a run would tell.
     if ([...operands.values()].some((v) => v === UNKNOWN || v instanceof Ref || Number.isNaN(v))) return null;
     const program = { byteAt: (n) => this.#program(n) ?? UNKNOWN, program: run.memory };
@@ -52,6 +54,11 @@ export class NeverRan {
     }; // prettier-ignore
     if (!node.ways?.every(isExplained)) return null;
     found.set(node.id, node);
+    this.made.withoutLoops(node.id, node);
+    if (node.ways.some((w) => typeof w.ends === 'string')) {
+      found.delete(node.id);
+      return null;
+    }
     this.left--;
     return node;
   }

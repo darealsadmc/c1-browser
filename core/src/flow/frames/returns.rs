@@ -57,6 +57,7 @@ pub fn take_returns_out(
                 runs: None,
                 flag: None,
                 push: None,
+                is_popped: false,
                 pc: b.pc,
                 made_of: made_of.clone(),
             };
