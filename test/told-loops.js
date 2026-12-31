@@ -38,6 +38,7 @@ export function lineOf({ n, blocks, lasting }, { bytes, apart, arrays, kept }) {
   };
   return JSON.stringify({
     pc: n.pc,
+    ...(n.isCaught && { caught: true }),
     opcode: told(n.opcode),
     bytes: [...bytes].filter(([, v]) => isPlain(v)).map(([at, v]) => [at, told(v)]),
     key: valuesOf(n.key),

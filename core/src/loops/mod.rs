@@ -93,6 +93,8 @@ pub struct Instruction<'a> {
     pub key: &'a HashMap<F, Val>,
     pub operands: &'a HashMap<F, Val>,
     pub ways: &'a [Way],
+    /// Whether something failed on one of its ways and the error was caught
+    pub is_caught: bool,
     /// The ways that were recorded here, one behind the other
     pub paths: &'a [Vec<&'a Way>],
 }

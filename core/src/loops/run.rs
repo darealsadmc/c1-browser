@@ -36,6 +36,9 @@ pub struct Run<'a, 't> {
     /// It follows a recording, and so it may ask whether two places are the same.
     asks: bool,
     here: Option<f64>,
+    /// The formula for it, if it lay in memory
+    kept: Option<F>,
+    is_caught: bool,
     /// All of them in their order. The number of a write is its place in here.
     writes: Vec<Write>,
     /// Place -> what was written there last
@@ -214,6 +217,8 @@ impl<'a, 't> Run<'a, 't> {
             n: InstructionAt { pc, opcode, byte, key, operands, tables },
             asks,
             here: None,
+            kept: None,
+            is_caught: n.is_caught,
             writes: Vec::new(),
             last: HashMap::new(),
             objects: Vec::new(),
@@ -273,9 +278,16 @@ impl<'a, 't> Run<'a, 't> {
             (Kind::PC, Some(n)) => all.number(self.n.pc + n),
             (Kind::OPCODE, _) => all.constant(self.n.opcode),
             (Kind::OP, Some(n)) => self.byte(all, self.n.pc + n).unwrap_or(g),
-            (Kind::HERE, Some(n)) => all.number(self.here.ok_or(Unknown)? + n),
+            (Kind::HERE, Some(n)) => match self.kept {
+                Some(kept) if n == 0.0 => kept,
+                Some(kept) => {
+                    let by = all.number(n);
+                    all.make_as(Kind::ADD, &[Item::Formula(kept), Item::Formula(by)])
+                }
+                None => all.number(self.here.ok_or(Unknown)? + n),
+            },
             (Kind::AT, Some(n)) => self.byte(all, self.here.ok_or(Unknown)? + n).unwrap_or(g),
-            (Kind::RESULT, Some(n)) => result_of(all, n as i64 + calls as i64),
+            (Kind::RESULT | Kind::THREW, Some(n)) => step_of(all, kind, n as i64 + calls as i64),
             (Kind::VAR, _) => match self.last.get(&g) {
                 Some(at) => self.writes[*at].e.f,
                 None => Self::held(all, self.n.key, g).unwrap_or(g),
@@ -604,8 +616,8 @@ impl<'a, 't> Run<'a, 't> {
     pub fn goes(&mut self, all: &mut Formulas, way: &'a Way) -> Told<bool> {
         self.going = Some(way);
         for asked in &way.conditions {
-            if all.is(asked.f, Kind::THREW) {
-                return Ok(false);
+            if all.is(asked.f, Kind::THREW) && !self.is_caught {
+                return Ok(false); // It did not do so here
             }
             let f = self.question(all, asked.f)?;
             if all.value(f).is_some_and(|v| is_true(all, v) != asked.answer) {
@@ -649,6 +661,7 @@ impl<'a, 't> Run<'a, 't> {
             self.write(all, e)?;
         }
         self.here = here.and_then(|f| all.as_number(f));
+        self.kept = here.filter(|f| all.is(*f, Kind::CELL));
         Ok(())
     }
     fn write(&mut self, all: &mut Formulas, e: Effect) -> Told<()> {
@@ -747,8 +760,9 @@ fn without_buffers(all: &mut Formulas, made: &mut Unrolled, buffers: &Buffers) {
     }
     let mut renumber = |f: &mut F| {
         *f = all.change(*f, |all, g| {
-            let n = all.result(g).and_then(|n| usize::try_from(n).ok()).and_then(|n| numbers.get(n));
-            n.map_or(g, |n| result_of(all, *n as i64))
+            let kind = all.kind(g);
+            let n = all.offset(g).filter(|_| matches!(kind, Kind::RESULT | Kind::THREW));
+            n.and_then(|n| numbers.get(n as usize)).map_or(g, |n| step_of(all, kind, *n as i64))
         });
     };
     let mut n = 0;
@@ -795,7 +809,11 @@ fn is_given(all: &Formulas, f: F, object: F) -> bool {
     false
 }
 fn result_of(all: &mut Formulas, n: i64) -> F {
-    all.make_as(Kind::RESULT, &[Item::Value(Val::Number(n as f64))])
+    step_of(all, Kind::RESULT, n)
+}
+/// What the nth call gave, or whether it failed
+fn step_of(all: &mut Formulas, kind: Kind, n: i64) -> F {
+    all.make_as(kind, &[Item::Value(Val::Number(n as f64))])
 }
 fn length_of(all: &mut Formulas, list: F) -> F {
     let length = all.word("length");

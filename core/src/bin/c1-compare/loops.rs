@@ -156,7 +156,8 @@ pub fn unrolled(all: &mut Formulas, line: &str) -> Told<()> {
     let opcode = value(all, line.get("opcode").ok_or("no opcode")?)?;
     let lasting: HashSet<Id> = of(&line, "lasting").iter().filter_map(Json::text).map(|name| all.word(name)).collect();
     let [key, operands] = &places;
-    let n = Instruction { pc, opcode, byte: &byte, key, operands, ways: &own, paths: &paths };
+    let is_caught = line.get("caught").is_some();
+    let n = Instruction { pc, opcode, byte: &byte, key, operands, ways: &own, is_caught, paths: &paths };
     let done = unroll(all, &n, &blocks, &lasting, &mut tables);
     let (made, known, is_whole, was_recorded) = match &done {
         None => {
