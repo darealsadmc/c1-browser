@@ -78,8 +78,8 @@ pub trait Eyes {
     fn finds_scope(&mut self, s: &mut State, level: Option<i64>, scope: Holder) {}
     /// What a built-in function gets, before it runs: it can read all of it, and no bytecode says so.
     fn takes(&mut self, s: &mut State, nodes: &[N]) {}
-    /// These objects were written into by a function of the language.
-    fn rewrote(&mut self, s: &mut State, ids: &[Holder]) {}
+    /// These objects were written into by a function of the language, which `node` is the call of.
+    fn rewrote(&mut self, s: &mut State, node: N, ids: &[Holder]) {}
     /// A view of a buffer was made with `new`: `about` says which kind.
     fn view(&mut self, s: &mut State, v: Val, buffer: Val, start: Val, about: Word) {}
     fn buffer_of(&mut self, s: &mut State, view: Val, buffer: Val) {}
@@ -119,7 +119,8 @@ pub trait Eyes {
     }
     fn leave(&mut self, s: &mut State, gone: &Frame) {}
     /// What was thrown is in the accumulator now. `is_known`: the script threw it, and it is the same node.
-    fn caught(&mut self, s: &mut State, is_known: bool) {}
+    /// `by`: what was thrown, or the operation that failed, or NONE.
+    fn caught(&mut self, s: &mut State, is_known: bool, by: N) {}
     /// Which of these runs of a function, all of them stopped, can go on with this value. Without an answer none does.
     fn runs_with(&mut self, s: &mut State, runs: &[u64], v: Val) -> Vec<u64> {
         Vec::new()

@@ -197,10 +197,20 @@ pub struct Frame {
     pub entry: i64, // Which entry of a list the function that it calls got last
     pub failed: Option<Rc<Called>>,
     pub returned: N,
+    pub was: N, // The accumulator before the last bytecode
     pub entered: bool,
     pub is_ghost: bool,
     pub set: Option<Setting>,
     pub(super) forms: FrameForms,
+}
+/// What was thrown last, by `throw` or by an operation that failed
+#[derive(Clone, Copy)]
+pub(super) struct Thrown {
+    pub node: N, // NONE if nobody knows what failed
+    pub step: u64,
+    pub is_outside: bool, // Whether the function counts as outside
+    /// `node` is the operation, and what it gives is the error.
+    pub is_step: bool,
 }
 fn put_in<K: PartialEq, V>(list: &mut Vec<(K, V)>, key: K, v: V) {
     match list.iter_mut().find(|(other, _)| *other == key) {
@@ -341,7 +351,7 @@ pub struct State<'a> {
     pub(super) regexps: HashMap<Source, Rc<RegExp>>,
     pub(super) matches: Table<Holder, Match>,
     pub(super) remembered: Option<Remembered>,
-    pub(super) thrown: Option<(N, u64, bool)>, // With its step, and whether the function counts as outside
+    pub(super) thrown: Option<Thrown>,
     pub(super) by_name: Option<ByName>,
     pub(super) epoch: i64,
     pub(super) epochs: i64,
@@ -808,7 +818,7 @@ impl<'a> State<'a> {
         let mut all: Vec<N> = more.to_vec();
         all.push(self.length);
         for f in &self.frames {
-            all.extend([f.acc, f.returned]);
+            all.extend([f.acc, f.was, f.returned]);
             all.extend(f.registers.iter().map(|r| r.node));
             all.extend(&f.passed);
             all.extend(f.spread.iter().map(|(list, _)| *list));
@@ -829,7 +839,7 @@ impl<'a> State<'a> {
         all.extend(
             self.suspended.values().flat_map(|runs| runs.values()).flat_map(|run| &run.registers).map(|(_, r)| r.node),
         );
-        all.extend(self.thrown.map(|(node, ..)| node));
+        all.extend(self.thrown.map(|thrown| thrown.node));
         all.extend(self.forms.nodes());
         all.extend(self.matches.values().flat_map(|m| m.pieces.iter().chain(&m.named)).map(|(_, node)| *node));
         all.extend(self.by_name.iter().flat_map(ByName::nodes));
@@ -887,6 +897,7 @@ pub(super) const CALL: Call = Call {
     is_pure: false,
     is_namesake: false,
     is_literal: false,
+    is_passed: false,
     kind: Kind::Plain,
     length: 0.0,
 };

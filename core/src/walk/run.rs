@@ -348,6 +348,7 @@ impl<'a, E: Eyes> Walk<'a, E> {
             call: None,
             entry: -1,
             failed: None,
+            was: NONE,
             returned: NONE,
             entered: false,
             is_ghost: false,
@@ -400,12 +401,12 @@ impl<'a, E: Eyes> Walk<'a, E> {
                 self.state.ghosts -= 1;
                 continue;
             }
-            let Some(mut gone) = self.state.frames.pop() else { break };
+            let Some(gone) = self.state.frames.pop() else { break };
             self.state.ghosts = gone.ghosts;
             let last = gone.last.map(|i| self.state.code.names[i.name as usize].text.as_str());
-            // It ended in the middle of a call: that call threw.
-            if let Some(call) = gone.failed.take().filter(|_| last != Some("Return") && !gone.entered) {
-                self.node_of(&call, Val::Other, false)?;
+            // It ended in the middle of something: that threw.
+            if !matches!(last, Some("Return" | "SuspendGenerator" | "Throw" | "ReThrow")) {
+                self.fails(Some(&gone))?;
             }
             self.eyes.leave(&mut self.state, &gone);
             // What a generator gives when it stops is what the call gives.
@@ -434,6 +435,7 @@ impl<'a, E: Eyes> Walk<'a, E> {
         let f = self.state.frame()?;
         f.last = Some(i);
         f.next = i.next as i64;
+        f.was = f.acc;
         self.eyes.at(&mut self.state);
         if i.is_head {
             self.eyes.head(&mut self.state, i.offset);
@@ -455,27 +457,23 @@ impl<'a, E: Eyes> Walk<'a, E> {
         let f = self.state.frame()?;
         let is_caught = last.is_some_and(|i| offset != f.next && !i.moves && between.is_none());
         if is_caught {
-            let failed = f.failed.take().filter(|_| !f.entered);
-            if let Some(call) = failed {
-                self.node_of(&call, Val::Other, false)?;
-            }
+            self.fails(None)?;
             let s = &mut self.state;
             // Behind `throw x` it is no question whether something was thrown, and it is known what.
-            let is_outside = s.top().is_some_and(|f| f.forms.outside);
-            let by = s.thrown.filter(|(_, step, outside)| *step == s.steps && *outside == is_outside);
-            let by = by.map(|(node, ..)| node);
-            let is_known = by.is_some();
-            let node = match by.filter(|node| s.is_same(s.v(*node), v)) {
-                Some(node) => node,
-                None => {
-                    let what = s.words.of("error");
-                    self.made_of(v, what)
-                }
+            let (by, is_step) = s.thrown.map_or((NONE, false), |thrown| (thrown.node, thrown.is_step));
+            if is_step {
+                s.nodes.get_mut(by).v = v;
+            }
+            let node = if by != NONE && s.is_same(s.v(by), v) {
+                by
+            } else {
+                let what = s.words.of("error");
+                self.made_of(v, what)
             };
             let f = self.state.frame()?;
             f.acc = node;
             f.call = None;
-            self.eyes.caught(&mut self.state, is_known);
+            self.eyes.caught(&mut self.state, by != NONE && !is_step, by);
         } else if last.is_some_and(|i| self.is_behind_parents(&i)) {
             if offset != self.state.frame()?.next {
                 self.builds()?;

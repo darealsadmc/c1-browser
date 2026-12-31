@@ -205,7 +205,7 @@ impl<E: Eyes> Walk<'_, E> {
         self.eyes.call(&mut self.state, node);
         let is_cut = is_native && !is_looked_up && !is_spread && text == "splice" && self.cut_off(receiver, args, was);
         if is_native && !is_cut {
-            self.writes(own, receiver, args);
+            self.writes(node, own, receiver, args);
         }
         if let Some(boxed) = &call.boxed {
             self.out_of_box(boxed)?;
@@ -214,7 +214,7 @@ impl<E: Eyes> Walk<'_, E> {
     }
     // The objects that a function of the language can write into. The trace does not show what it wrote, and the same
     // value from another source looks as if nothing had happened.
-    fn writes(&mut self, name: Word, receiver: N, args: &[N]) {
+    fn writes(&mut self, node: N, name: Word, receiver: N, args: &[N]) {
         let s = &mut self.state;
         let first = args.first().copied().unwrap_or(NONE);
         let (about, name) = (s.words.about(name), s.words.text(name));
@@ -238,7 +238,7 @@ impl<E: Eyes> Walk<'_, E> {
             s.rewritten.insert(*id, s.steps);
         }
         if !ids.is_empty() {
-            self.eyes.rewrote(&mut self.state, &ids);
+            self.eyes.rewrote(&mut self.state, node, &ids);
         }
     }
     // How long a list is after these. push() and pop() are followed entry by entry.
@@ -759,10 +759,13 @@ impl<E: Eyes> Walk<'_, E> {
     // ---- New objects
     // Like a call, it stays where it is: made twice, it is two objects.
     pub(super) fn made(&mut self, kind: Kind, is_literal: bool, args: Vec<N>, v: Val) -> N {
+        self.made_as(Call { kind, is_literal, ..CALL }, args, v)
+    }
+    pub(super) fn made_as(&mut self, about: Call, args: Vec<N>, v: Val) -> N {
         let s = &mut self.state;
-        let length = if kind == Kind::Array { s.length_of(v).unwrap_or(0.0) } else { 0.0 };
+        let length = if about.kind == Kind::Array { s.length_of(v).unwrap_or(0.0) } else { 0.0 };
         let name = s.words.of("fresh");
-        let node = s.add_call(name, NONE, args, v, Call { kind, is_literal, length, ..CALL });
+        let node = s.add_call(name, NONE, args, v, Call { length, ..about });
         self.eyes.call(&mut self.state, node);
         node
     }

@@ -5,7 +5,7 @@
 use super::closures::{Changes, OwnScope};
 use super::code::{Does, Instruction, Kept};
 use super::eyes::Eyes;
-use super::node::{Kind, Node, Nodes, Op, N, NONE};
+use super::node::{Call, Kind, Node, Nodes, Op, N, NONE};
 use super::place::{Holder, Key, Place, Set, Table, ASSIGN, BOXES, LENGTH, SLICE};
 use super::state::{Match, Pending, Setting, State, CALL};
 use super::words::Word;
@@ -252,7 +252,7 @@ impl<E: Eyes> Walk<'_, E> {
                 self.takes_all(&[from]);
                 let entries = self.entries_in(from);
                 let all = self.state.spread(from);
-                self.list_of(v, vec![all], &entries)
+                self.list_of(v, vec![all], &entries, false)
             }
             Pending::CopiesInto(args) => {
                 let into = *args.first().ok_or(Fault::Wrong("a copy into nothing"))?;
@@ -316,7 +316,11 @@ impl<E: Eyes> Walk<'_, E> {
                     return Ok(list);
                 }
             }
-            Does::Arguments { is_mapped } => self.arguments(is_mapped, id)?,
+            Does::Arguments { is_mapped } => {
+                if let Some(list) = self.arguments(is_mapped, v, id)? {
+                    return Ok(list);
+                }
+            }
             _ => {}
         }
         Ok(self.made_of(v, what))
@@ -331,9 +335,9 @@ impl<E: Eyes> Walk<'_, E> {
     }
     // A new list `[...args]`. What lies in it is known as a value: whoever reads it, or is called with it, takes it out
     // of the new list.
-    fn list_of(&mut self, v: Val, args: Vec<N>, entries: &[N]) -> N {
+    fn list_of(&mut self, v: Val, args: Vec<N>, entries: &[N], is_passed: bool) -> N {
         let kind = if args.is_empty() { Kind::Array } else { Kind::List };
-        let node = self.made(kind, false, args.clone(), v);
+        let node = self.made_as(Call { kind, is_passed, ..CALL }, args.clone(), v);
         let nodes = &self.state.nodes;
         let spreads: Vec<N> = args.into_iter().filter(|n| *n != NONE && nodes.get(*n).op == Op::Spread).collect();
         self.is_made_of(v, &spreads);
@@ -358,11 +362,11 @@ impl<E: Eyes> Walk<'_, E> {
         let own = spread.filter(|(_, at)| *at >= formals).map_or(nodes, |(_, at)| &passed[formals..at]);
         let is_known = !own.contains(&NONE); // What another instruction bound to the function is not known here.
         let Some((list, at)) = spread else {
-            return is_known.then(|| self.list_of(v, own.to_vec(), nodes));
+            return is_known.then(|| self.list_of(v, own.to_vec(), nodes, true));
         };
         if at >= formals {
             let args = own.iter().copied().chain([self.state.spread(list)]).collect();
-            return is_known.then(|| self.list_of(v, args, nodes));
+            return is_known.then(|| self.list_of(v, args, nodes, true));
         }
         // The parameters took the first ones of the list.
         if !self.state.is_array(self.state.v(list)) {
@@ -379,8 +383,9 @@ impl<E: Eyes> Walk<'_, E> {
         self.holds(v, nodes);
         Some(node)
     }
-    // `arguments` itself has no name in the code. What it holds is what the caller passed.
-    fn arguments(&mut self, is_mapped: bool, id: Holder) -> Result<(), Fault> {
+    // `arguments` itself has no name in the code. What it holds is what the caller passed: for a program a list of that,
+    // or None if it is not known as a whole or has other names for variables.
+    fn arguments(&mut self, is_mapped: bool, v: Val, id: Holder) -> Result<Option<N>, Fault> {
         let f = self.state.top().ok_or(Fault::Outside)?;
         let of = self.state.function(f);
         let (given, passed, spread) = (f.given.clone(), f.passed.clone(), f.spread);
@@ -392,6 +397,12 @@ impl<E: Eyes> Walk<'_, E> {
                 pieces.push((Val::Number((n - 1) as f64), node));
             }
         }
+        let is_alias = is_mapped && stored != NONE;
+        let is_whole = spread.is_none() && pieces.len() + 1 == given.len();
+        if is_whole && !is_alias && self.eyes.is_for_code() && self.eyes.is_new(&self.state, v) {
+            let entries: Vec<N> = pieces.into_iter().map(|(_, node)| node).collect();
+            return Ok(Some(self.list_of(v, entries.clone(), &entries, true)));
+        }
         if let Some((list, at)) = spread {
             self.state.worked.insert(id);
             let s = &mut self.state;
@@ -402,7 +413,7 @@ impl<E: Eyes> Walk<'_, E> {
         }
         let s = &mut self.state;
         s.matches.insert(id, Match { pieces, named: Vec::new(), epoch: s.epoch });
-        let Some(last) = last.filter(|_| is_mapped && stored != NONE) else { return Ok(()) };
+        let Some(last) = last.filter(|_| is_alias) else { return Ok(None) };
         // The variables that the function copied its parameters into before
         let mut slots = Vec::new();
         for i in of.all.iter().take_while(|i| i.offset < last.offset).filter(|i| i.does == Does::Load) {
@@ -425,7 +436,7 @@ impl<E: Eyes> Walk<'_, E> {
             variables.push((n, (stored, key)));
         }
         s.forms.aliases.insert(id, variables);
-        Ok(())
+        Ok(None)
     }
     /// The variable that an entry of `arguments` is another name for
     pub(super) fn alias(&self, object: N, key: N) -> Option<(N, N)> {

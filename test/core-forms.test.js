@@ -61,9 +61,6 @@ const FORMS = {
     const u = new Uint8Array(b, i); const d = new DataView(b, 2); u[0] = i; s += u.length + d.getUint8(0) +
     d.getUint16(0, true) + u.subarray(1).length + u.subarray(i % 2, 4)[0] + u.buffer.byteLength + new Uint8Array([1,
     i]).length; } s;`,
-  'splice with counts': `let s = 0; for (let i = 0; i < 6; i++) { const l = [1, 2, 3, 4, i]; const t = l.splice(1,
-    i % 3); s += t.length + l.length; const u = l.splice(-1); s += u[0]; l.splice(0, 1, 9, 8); s += l[0];
-    const n = l.length; s += l.splice(n - 1, 1).length; } s;`,
   counts: `let s = 0; let n = 0; const o = { c: 0 }; const l = [0, 0]; for (let i = 0; i < 6; i++) { n++; o.c++;
     l[i % 2]++; let k = i; k++; ++k; k--; s += n + o.c + l[0] + k + -i + +'3'; let t = '4'; t++; s += t; } s;`,
   'entries by input': `let s = 0; const l = [1, 2, 3, 4, 5]; const t = 'abcde'; for (let i = 0; i < 12; i++) {
@@ -236,11 +233,60 @@ const CLOSURES = {
     } function a5(x) { return x - a - b; } function a6(x) { return x * b; } function a7(x) { return a - x;
     } function a8(x) { return b - x; } } for (let i = 0; i < 9; i++) s += m(i); s;`,
 };
-for (const [name, source] of Object.entries({ ...FORMS, ...CLASSES, ...ACCESSORS, ...CLOSURES }))
+// An operation that fails is a step, and what it gives is the error.
+const FAILS = {
+  'what fails': `let s = 0; const t = (f) => { try { return f(); } catch (e) { return e.name.length +
+    e.message.length; } }; for (let i = 0; i < 6; i++) { const o = [[1], null][i & 1]; s += t(() => o[0]);
+    s += t(() => o.length + 1); s += t(() => o.join()); s += t(() => 0 in o); s += t(() => [] instanceof (i & 1 ? 5 :
+    Array)); s += t(() => nobody); s += t(() => new (i & 1 ? 5 : Set)([1]).size); s += t(() => [...(i & 1 ? 5 : [1,
+    2])].length); } s;`,
+  'what fails where it is caught': `let s = 0; for (let i = 0; i < 6; i++) { const o = [[1], null][i & 1]; try {
+    s += o[0]; } catch (e) { s += e.message.length; } try { s += o[i]; } catch (e) { s += e.name.length; } try {
+    for (const v of (i & 1 ? 5 : [1])) s += v; } catch (e) { s += e.message.length; } try { const [a, b] = o; s += a;
+    } catch { s++; } try { nobody; } catch (e) { s += e.message.length; } } s;`,
+  'symbols that fail': `let s = 0; const y = Symbol('a'); for (let i = 0; i < 6; i++) { const v = i & 1 ? y : 3;
+    try { s += v + 1; } catch (e) { s += e.message.length; } try { s += -v; } catch (e) { s++; } try {
+    s += \`\${v}\`.length; } catch (e) { s += 2; } try { let w = v; w++; s += w; } catch (e) { s += 3; } try {
+    s += v & 1; } catch (e) { s += 4; } try { s += +v; } catch (e) { s += 5; } } s;`,
+  'values that fail when they become numbers': `let s = 0; for (let i = 0; i < 6; i++) { const o = { valueOf() {
+    if (i & 1) throw i; return 2; } }; try { s += o + 1; } catch (e) { s += e; } try { s += o * i; } catch (e) {
+    s += e; } try { s += -o; } catch (e) { s += e; } try { s += Math.max(o, 1); } catch (e) { s += e; } } s;`,
+  'accessors that fail': `let s = 0; for (let i = 0; i < 6; i++) { const o = { get v() { if (i & 1) throw { i };
+    return 1; }, set v(w) { null.x; } }; try { s += o.v; } catch (e) { s += e.i; } try { o.v = 3; } catch (e) {
+    s += e.message.length; } try { null.q = i; } catch (e) { s++; } try { delete null.q; } catch (e) { s++; } } s;`,
+  'functions of the language that fail': `let s = 0; for (let i = 0; i < 6; i++) { try { s += JSON.parse(['[1]',
+    '[1,'][i & 1])[0]; } catch (e) { s += e.name.length; } try { s += new Array(i - 3).length; } catch (e) {
+    s += e.message.length; } try { s += 'a'.repeat(2 - i).length; } catch (e) { s++; } try { s += [1, 2].map((x) => {
+    if (x > i) throw x; return x; }).length; } catch (e) { s += e; } try { [].reduce((a, b) => a); } catch (e) {
+    s += e.message.length; } } s;`,
+  'functions that fail many levels up': `let s = 0; const a = (o) => o.x.y, b = (o) => a(o) + 1, c = (o) => { try {
+    return b(o); } finally { s++; } }; for (let i = 0; i < 6; i++) { try { s += c(i & 1 ? {} : { x: { y: i } });
+    } catch (e) { s += e.message.length; } } s;`,
+  'too many calls': `let s = 0; const f = (n) => f(n + 1) + 1; for (let i = 0; i < 1; i++) { try { f(0);
+    } catch (e) { s += e.name.length; } } s;`,
+  'an error thrown again': `let s = 0; for (let i = 0; i < 6; i++) { try { try { if (i & 1) null.x; s++;
+    } catch (e) { s += e.message.length; throw e; } finally { s += 2; } } catch (e) { s += e.name.length; } try {
+    try { throw { i }; } finally { s++; } } catch (e) { s += e.i; } } s;`,
+  'generators that fail': `let s = 0; function* g(i) { try { yield 1; yield null.x; } catch (e) {
+    yield e.message.length; } if (i & 1) throw i; yield 5; } for (let i = 0; i < 6; i++) { try {
+    for (const v of g(i)) s += v; } catch (e) { s += e; } const h = g(i); h.next(); try { h.throw(new Error('a'));
+    s++; h.throw(4); } catch (e) { s += e; } } s;`,
+  'classes that fail': `class A { constructor(i) { if (i & 1) null.x; this.i = i; } } class B extends A {
+    constructor(i) { super(i); this.j = i; } } class C extends A { constructor(i) { if (i > 3) super(i);
+    } } let s = 0; for (let i = 0; i < 6; i++) { try { s += new B(i).j; } catch (e) { s += e.message.length; } try {
+    s += new C(i).i; } catch (e) { s += e.name.length; } try { A(); } catch (e) { s += e.message.length; } } s;`,
+  'constants that are not there yet': `let s = 0; for (let i = 0; i < 4; i++) { try { s += late; } catch (e) {
+    s += e.name.length; } const late = i; s += late; try { const k = 1; k = i; } catch (e) { s += e.message.length;
+    } } s;`,
+};
+for (const [name, source] of Object.entries({ ...FORMS, ...CLASSES, ...ACCESSORS, ...CLOSURES, ...FAILS }))
   test(`the core has the formulas of a program as JavaScript has them: ${name}`, { skip }, () => same(source));
 
 // How long a list is in the middle of an instruction is still only in src/shadow.js, see core/TAKEN.md.
 const NOT_YET = {
+  'splice with counts': `let s = 0; for (let i = 0; i < 6; i++) { const l = [1, 2, 3, 4, i]; const t = l.splice(1,
+    i % 3); s += t.length + l.length; const u = l.splice(-1); s += u[0]; l.splice(0, 1, 9, 8); s += l[0];
+    const n = l.length; s += l.splice(n - 1, 1).length; } s;`,
   arguments: `function f(a, b) { a = a + 1; return arguments[0] + arguments[1] + arguments.length;
     } function g(a) { "use strict"; a = 5; return arguments[0] + arguments[1]; } let s = 0; for (let i = 0; i < 4;
     i++) s += f(i, 2, 3) + g(i, 7) + f(...[i, 2]) + f.call(null, i, 1); s;`,

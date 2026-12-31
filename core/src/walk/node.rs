@@ -29,6 +29,8 @@ pub enum Op {
     Imul,
     /// The entries of a list, each by itself
     Spread,
+    /// A read of a global that failed, with its name in `p`
+    Global,
     I8,
     U8,
     I16,
@@ -62,6 +64,7 @@ impl Op {
             Op::Number => "number",
             Op::Imul => "imul",
             Op::Spread => "spread",
+            Op::Global => "global",
             Op::I8 => "i8",
             Op::U8 => "u8",
             Op::I16 => "i16",
@@ -94,6 +97,7 @@ impl Op {
                 | Op::TypeOf
                 | Op::IsObject
                 | Op::Spread
+                | Op::Global
         )
     }
 }
@@ -156,6 +160,7 @@ pub struct Call {
     pub is_pure: bool,
     pub is_namesake: bool,
     pub is_literal: bool,
+    pub is_passed: bool, // A list that holds what the caller gave
     pub kind: Kind,
     pub length: f64,
 }

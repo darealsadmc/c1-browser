@@ -143,9 +143,11 @@ function madeOf(node) {
   h = mix(h, (node.as === 'char' ? 1 : 0) + (node.isMade ? 2 : 0));
   if (node.op === 'cell') h = mix(h, ofPlace(node.cell));
   if (node.op === 'reg') h = [node.code, ...ofRegister(node.name)].reduce(mix, h);
+  if (node.op === 'global') h = mix(h, ofText(node.name));
   if (node.op === 'given') h = mix(h, node.what === undefined ? 0 : ofText(node.what));
   if (node.op === 'call') {
-    const flags = (node.pure ? 1 : 0) + (node.isNamesake ? 2 : 0) + (node.isLiteral ? 4 : 0);
+    const about = [node.pure, node.isNamesake, node.isLiteral, node.isPassed];
+    const flags = about.reduce((all, is, n) => all + (is ? 1 << n : 0), 0);
     const parts = [
       of(node.callee),
       ofText(node.name ?? ''),
@@ -199,7 +201,7 @@ class Listener {
     const isChosen = (v, part) => Number.isInteger(v?.id) && v.id % part === Math.floor(part / 2);
     return {
       everyRead: true,
-      caught: (f, isKnown) => this.hear('caught', [f.acc], [isKnown ? 1 : 0]),
+      caught: (f, isKnown, by) => this.hear('caught', [f.acc, by], [isKnown ? 1 : 0]),
       runsWith: (runs, v) => {
         this.hear('runsWith', [], [ofValue(v), ...runs]);
         return runs;
@@ -250,7 +252,8 @@ class Listener {
         this.hear('findsScope', [], [levelOf(level), scope]);
         found.splice(0, 3, ...[scope, ...found.filter((one) => one !== scope)].slice(0, 3));
       },
-      rewrote: (ids) => this.hear('rewrote', [], ids.map(ofId)),
+      caught: (f, isKnown, by) => this.hear('caught', [f.acc, by], [isKnown ? 1 : 0]),
+      rewrote: (node, ids) => this.hear('rewrote', [node], ids.map(ofId)),
       view: (v, buffer, start, about) =>
         this.hear('view', [], [ofValue(v), ofValue(buffer), ofValue(start), ofText(about)]),
       bufferOf: (view, buffer) => this.hear('bufferOf', [], [ofValue(view), ofValue(buffer)]),

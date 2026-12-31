@@ -6,9 +6,9 @@ one of these files changes, the Rust file beside it has to follow, and this tabl
 
 | Rust | JavaScript | Commit |
 |---|---|---|
-| `walk/run.rs`, `execute.rs`, `memory.rs`, `calls.rs`, `formula.rs`, `state.rs`, `eyes.rs`, `node.rs` | `src/shadow.js` | 5a504965 |
+| `walk/run.rs`, `execute.rs`, `memory.rs`, `calls.rs`, `formula.rs`, `state.rs`, `eyes.rs`, `node.rs` | `src/shadow.js` | 28bbf55c |
 | `walk/by_name.rs` | `src/by-name.js` | 91432fbd |
-| `walk/code.rs` | what a name of a bytecode does: `doingOf` of `src/shadow.js` | 5a504965 |
+| `walk/code.rs` | what a name of a bytecode does: `doingOf` of `src/shadow.js` | 28bbf55c |
 | `walk/state.rs`, `LongTexts` | `src/long-texts.js` | 5ce9543e |
 | `walk/decoders.rs` | `src/decoders.js` | a3989399, which is d8d545ed |
 | `walk/given.rs` | `src/given-values.js` | e6124475 |
@@ -16,7 +16,7 @@ one of these files changes, the Rust file beside it has to follow, and this tabl
 | `walk/host.rs` | nothing: who asks, and the steps in pieces | |
 | `walk/dispatch.rs` | `Selections` and the search for a dispatcher of `src/lift.js` | the commit that adds this line |
 | `walk/remembered.rs` | `src/remembered.js` | the commit that adds this line |
-| `walk/forms.rs`, `classes.rs`, `accessors.rs`, `closures.rs` | what `isNew` of the eyes turns on in `src/shadow.js` | c552e177 |
+| `walk/forms.rs`, `classes.rs`, `accessors.rs`, `closures.rs` | what `isNew` of the eyes turns on in `src/shadow.js` | 28bbf55c |
 | `walk/ways.rs` | `src/other-ways.js`, without `neverRan`, which reads the text of the scripts | the commit that adds this line |
 
 `src/bytecodes.js`, `src/literal-contents.js` and `src/standard.js` are not written again: `src/core.js` puts what they
@@ -144,6 +144,8 @@ failed once say so. The comparison has 21 instructions in which something fails 
 - What `src/structure.js` does with code that is nested very deep: from `NESTED` levels on it keeps a jump instead of one
   more level, and from `MOST_LEVELS` on it writes cases. `core/src/flow/structure.rs` nests however deep that is.
 
+- `contentOf` of `src/shadow.js`: what lies in a list now, entry by entry, up to `MOST_HELD` of them.
+
 - `Beginning` of `src/guests.js`, which says where a function of the program finds what it begins with, and what only that
   asks of `Guests`: `isSetUp`, `isSaid`, `isOfInterpreter`, `memoryAt` and `wayTo`.
 
@@ -175,3 +177,6 @@ number, since the trace says that length again at the same moment; that a scope 
 same function made at the same level, since PushContext forgets that one before; that the formulas of the constructors
 above and of the variables in a box are kept while a call goes on, since other places keep them as well. Some were
 shown only against a copy of `src/shadow.js` without the length of a list in the middle of an instruction.
+
+An operation that fails, and a list of arguments, came later. Programs in which operations fail are compared as well, but
+no faults were planted in that part yet.

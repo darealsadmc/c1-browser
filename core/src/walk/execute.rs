@@ -6,7 +6,7 @@ use super::eyes::Eyes;
 use super::formula::number;
 use super::node::{Call, Kind, Node, Op, N, NONE};
 use super::place::{Holder, SCOPE};
-use super::state::{Caught, Pending, Register, State, Suspended, CALL};
+use super::state::{Caught, Frame, Pending, Register, State, Suspended, Thrown, CALL};
 use super::words::{What, Word};
 use super::Walk;
 use crate::fault::Fault;
@@ -45,26 +45,33 @@ impl<E: Eyes> Walk<'_, E> {
         Ok(())
     }
     pub(super) fn get(&mut self, slot: Slot) -> N {
+        self.get_in(None, slot)
+    }
+    /// `gone`: the function that it is a register of, if that one is over
+    fn get_in(&mut self, gone: Option<&Frame>, slot: Slot) -> N {
         let s = &mut self.state;
         // Only a call asks which function it is: a handler can be made anew each time, and be another one.
         if slot == CLOSURE {
-            let itself = s.top().map_or(Val::Undefined, |f| f.itself);
+            let itself = gone.or(s.top()).map_or(Val::Undefined, |f| f.itself);
             let node = s.constant(Val::Other);
             s.nodes.set_itself(node, itself);
             return node;
         }
-        let Some(held) = s.top().and_then(|f| f.register(slot)).copied() else { return s.constant(Val::Other) };
+        let Some(held) = gone.or(s.top()).and_then(|f| f.register(slot)).copied() else {
+            return s.constant(Val::Other);
+        };
         if !s.is_old(held.epoch) {
             return held.node;
         }
         let was = held.node;
-        let code = s.top().map_or(NONE, |f| f.code);
+        let code = gone.or(s.top()).map_or(NONE, |f| f.code);
         let node = s.add(Node { p: code, q: slot, ..Node::new(Op::Reg, s.v(was)) });
         if let Some(itself) = s.nodes.itself(was) {
             s.nodes.set_itself(node, itself);
         }
         let epoch = s.epoch;
-        if let Some(place) = s.frames.last_mut().and_then(|f| f.registers.get_mut(slot as usize)) {
+        let top = s.frames.last_mut().filter(|_| gone.is_none());
+        if let Some(place) = top.and_then(|f| f.registers.get_mut(slot as usize)) {
             place.node = node;
             place.epoch = epoch;
         }
@@ -72,12 +79,106 @@ impl<E: Eyes> Walk<'_, E> {
         node
     }
 
+    // ---- What fails
+    /// An operation that fails is a step of the program like a call, and what it gives is the error. When a function that
+    /// it ran threw, that is known already.
+    pub(super) fn fails(&mut self, gone: Option<&Frame>) -> Result<(), Fault> {
+        let is_for_code = self.eyes.is_for_code();
+        let Some(f) = gone.or(self.state.top()) else { return Ok(()) };
+        let (is_outside, entered, step) = (f.forms.outside, f.entered, self.state.steps);
+        if self.state.thrown.is_some_and(|thrown| thrown.step == step && thrown.is_outside == is_outside) {
+            return Ok(());
+        }
+        // Without a program nobody asks which call it was that a function of the script left.
+        let mut node = match f.failed.clone().filter(|_| is_for_code || !entered) {
+            Some(call) => self.node_of(&call, Val::Other, entered)?,
+            None => NONE,
+        };
+        if is_for_code {
+            if node == NONE {
+                node = self.operation(gone)?;
+            }
+            let s = &self.state;
+            let is_step = |n: N| s.nodes.get(n).op == Op::Call && s.nodes.call(n).is_some_and(|call| !call.is_pure);
+            if node != NONE && !is_step(node) {
+                node = self.accessed("tried", vec![node], Val::Other);
+            }
+        } else {
+            node = NONE;
+        }
+        self.state.thrown = Some(Thrown { node, step, is_outside, is_step: node != NONE });
+        Ok(())
+    }
+    // What the last bytecode did, or NONE if there is no formula for that.
+    fn operation(&mut self, gone: Option<&Frame>) -> Result<N, Fault> {
+        let code = self.state.code;
+        let Some(f) = gone.or(self.state.top()) else { return Ok(NONE) };
+        let Some(i) = f.last else { return Ok(NONE) };
+        let (of, name) = (&code.functions[f.code as usize], code.names[i.name as usize].text.as_str());
+        let (was, acc, call) = (f.was, f.acc, f.call.clone());
+        let pool = |n: u32| of.constant(&i, n);
+        let slot = |n: u32| of.register(&i, n);
+        Ok(match i.does {
+            Does::Two(_) | Does::WithNumber(_) => acc,
+            Does::Increase | Does::Decrease | Does::Negate | Does::BitNot | Does::ToNumber | Does::ToNumeric
+                if acc != was =>
+            {
+                acc
+            }
+            Does::ToName | Does::ToText => self.state.add(Node::one(Op::Text, was, Val::Other)),
+            Does::Named => {
+                let object = self.get_in(gone, slot(0)?);
+                let key = self.state.constant(pool(1));
+                self.failed_read(object, key)
+            }
+            Does::Keyed if name == "GetKeyedProperty" => {
+                let object = self.get_in(gone, slot(0)?);
+                let key = self.key_of(was);
+                self.failed_read(object, key)
+            }
+            Does::Global if name == "LdaGlobal" => {
+                let s = &mut self.state;
+                let name =
+                    if let Val::Text(n) = pool(0) { String::from_utf16_lossy(s.texts.units(n)) } else { String::new() };
+                let word = s.words.of(&name);
+                s.add(Node { p: word, ..Node::new(Op::Global, Val::Other) })
+            }
+            Does::In | Does::InstanceOf => {
+                let op = if i.does == Does::In { Op::In } else { Op::InstanceOf };
+                let key = self.get_in(gone, slot(0)?);
+                self.state.add(Node::two(op, key, was, Val::Other))
+            }
+            Does::Construct => {
+                let Some(call) = call else { return Ok(NONE) };
+                self.eyes.takes(&mut self.state, &call.args);
+                let node = self.state.add_call(call.name, call.callee, call.args.clone(), Val::Other, CALL);
+                self.eyes.call(&mut self.state, node);
+                node
+            }
+            Does::Iterator => {
+                let from = self.get_in(gone, slot(0)?);
+                self.made(Kind::Iterator, false, vec![from], Val::Other)
+            }
+            Does::ListOf => {
+                let all = self.state.spread(was);
+                self.made(Kind::List, false, vec![all], Val::Other)
+            }
+            _ => NONE,
+        })
+    }
+    fn failed_read(&mut self, object: N, key: N) -> N {
+        if self.eyes.is_access(&self.state, object) {
+            return self.accessed("get []", vec![object, key], Val::Other);
+        }
+        self.state.add(Node::two(Op::Cell, object, key, Val::Other))
+    }
+
     // ---- Calculations
     pub(super) fn two(&mut self, sign: Sign, a: N, b: N) -> N {
         let s = &mut self.state;
         let (x, y) = (s.v(a), s.v(b));
         let v = s.calculated(sign, x, y);
-        if !x.is_plain() || !y.is_plain() || !s.is_const(a) || !s.is_const(b) {
+        if v.is_other() || !x.is_plain() || !y.is_plain() || !s.is_const(a) || !s.is_const(b) {
             return s.add(Node::two(Op::Two(sign), a, b, v));
         }
         let node = s.constant(v);
@@ -662,7 +763,8 @@ impl<E: Eyes> Walk<'_, E> {
             }
             Does::Throw => {
                 let is_outside = self.state.top().is_some_and(|f| f.forms.outside);
-                self.state.thrown = Some((acc, self.state.steps, is_outside));
+                let step = self.state.steps;
+                self.state.thrown = Some(Thrown { node: acc, step, is_outside, is_step: false });
             }
             Does::Catch => {
                 let node = self.get(slot(0)?);

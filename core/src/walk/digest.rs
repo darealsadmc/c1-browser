@@ -158,11 +158,13 @@ impl<const IS_PROGRAM: bool> Digest<IS_PROGRAM> {
                 let (kind, number) = of.register_name(node.q);
                 h = mix(mix(mix(h, of.number), kind), number);
             }
+            Op::Global => h = mix(h, self.word(s, node.p)),
             Op::Given => h = mix(h, if node.p == NONE { 0 } else { self.word(s, node.p) }),
             _ => {}
         }
         if let Some(call) = s.nodes.call(n).filter(|_| node.op == Op::Call) {
-            let flags = call.is_pure as u32 + 2 * call.is_namesake as u32 + 4 * call.is_literal as u32;
+            let flags = [call.is_pure, call.is_namesake, call.is_literal, call.is_passed];
+            let flags = flags.iter().rev().fold(0, |all, is| 2 * all + yes(*is));
             let (callee, name, kind, length) = (call.callee, call.name, call.kind, call.length);
             h = mix(mix(h, self.known(callee)), self.word(s, name));
             h = mix(mix(mix(h, flags), of_text(kind.name())), of_number(length));
@@ -354,10 +356,10 @@ impl<const IS_PROGRAM: bool> Eyes for Digest<IS_PROGRAM> {
         self.found.insert(0, scope);
         self.found.truncate(3);
     }
-    fn rewrote(&mut self, s: &mut State, ids: &[Holder]) {
+    fn rewrote(&mut self, s: &mut State, node: N, ids: &[Holder]) {
         if self.how & FOR_CODE != 0 {
             let more: Vec<u32> = ids.iter().map(|id| Self::holder(s, *id)).collect();
-            self.hear(s, "rewrote", &[], &more);
+            self.hear(s, "rewrote", &[node], &more);
         }
     }
     fn view(&mut self, s: &mut State, v: Val, buffer: Val, start: Val, about: Word) {
@@ -488,10 +490,10 @@ impl<const IS_PROGRAM: bool> Eyes for Digest<IS_PROGRAM> {
         let more = [gone.id as u32, yes(gone.is_ghost), gone.last.map_or(0, |i| i.offset + 1)];
         self.hear(s, "leave", &[gone.acc], &more);
     }
-    fn caught(&mut self, s: &mut State, is_known: bool) {
-        if self.how & SOURCES != 0 {
+    fn caught(&mut self, s: &mut State, is_known: bool, by: N) {
+        if self.how & (SOURCES | FOR_CODE) != 0 {
             let acc = s.top().map_or(NONE, |f| f.acc);
-            self.hear(s, "caught", &[acc], &[yes(is_known)]);
+            self.hear(s, "caught", &[acc, by], &[yes(is_known)]);
         }
     }
     fn runs_with(&mut self, s: &mut State, runs: &[u64], v: Val) -> Vec<u64> {
