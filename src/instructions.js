@@ -544,6 +544,9 @@ export function pointersOf(explained) {
   return [...moves].filter(([key, m]) => m.up && m.down && !m.other && keys.has(key)).map(([, m]) => m.f);
 }
 
+// The name that a function has which is made here with nothing from outside, as src/lift.js names objects.
+const madeName = ([, maker, ...values]) => (values.length ? null : maker[1].replace('maker:', 'function:'));
+
 // Fills the operands into the formulas of one instruction. `ways` are left that can be gone at this address.
 export function blockOf(n, { fixed, operands, functions, lists, tables, leave, outputs, byteAt }) {
   if (n.unexplained) {
@@ -567,6 +570,7 @@ export function blockOf(n, { fixed, operands, functions, lists, tables, leave, o
           return typeof v === 'number' ? num(v) : null;
         }
         if (g[0] === 'object' && n.makes?.has(g[1])) return ['guest', n.makes.get(g[1])];
+        if (g[0] === 'closure' && n.makes?.has(madeName(g))) return ['guest', n.makes.get(madeName(g))];
         if (operands.is(g)) {
           const key = str(g);
           const v = n.operands.has(key) ? n.operands.get(key) : UNKNOWN; // One can be undefined
@@ -708,6 +712,8 @@ const withPlaces = (at, way) => ({ ...way, calls: way.calls.map((c, n) => ({ ...
 // and `self` whether that needs to know what it was called on.
 function callOf(f, guest) {
   if (!guest) return f;
+  // `f.apply(self, list)` and `Reflect.apply(f, self, list)`: what is called is a value of the program.
+  if (guest.through) return ['call', guest.through.name, ...f.slice(2 + guest.through.at)];
   const [op, callee, self, ...args] = f;
   const by = (op === 'call' || guest.isDirect) && guest.name ? ['guest', guest.name] : callee;
   if (op === 'call' && !guest.name) return f;

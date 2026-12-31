@@ -100,11 +100,12 @@ export class Guests {
       if (!this.#called.has(at)) this.#called.set(at, new Map());
       if (run.parent.callee) this.#viaObject.add(at);
       const calls = this.#called.get(at);
-      const { step, nth, call } = run.parent;
+      const { step, nth, call, through } = run.parent;
       const stretch = step.stretches[nth];
       if (!stretch) continue; // The trace ended inside of it
       const place = callPlace(stretch.at, stretch, call);
-      calls.set(place, new Set([...(calls.get(place) ?? []), this.of(run)]));
+      if (!calls.has(place)) calls.set(place, { those: new Set(), through });
+      calls.get(place).those.add(this.of(run));
     }
   }
   of(run) {
@@ -128,18 +129,19 @@ export class Guests {
     const names = [...(this.#made.get(this.#at(run, pc)) ?? [])].filter(([, name]) => name);
     return names.length ? new Map(names) : null;
   }
-  // The calls of an instruction that ran the interpreter: Map callPlace() -> { name, self, isDirect }. `isDirect`: it
-  // called the interpreter itself with an address, and no function that the program made.
+  // The calls of an instruction that ran the interpreter: Map callPlace() -> { name, self, isDirect, through }.
+  // `isDirect`: it called the interpreter itself with an address, and no function that the program made. `through`: as
+  // src/lift.js has it.
   calledAt(run, pc) {
     const calls = this.#called.get(this.#at(run, pc));
     if (!calls) return null;
     const isDirect = !this.#viaObject.has(this.#at(run, pc));
     return new Map(
-      [...calls].map(([n, those]) => {
+      [...calls].map(([n, { those, through }]) => {
         const [guest, ...more] = those;
         return [
           n,
-          { name: more.length ? null : guest.name, self: [...those].some((g) => this.#usesThis(g)), isDirect },
+          { name: more.length ? null : guest.name, self: [...those].some((g) => this.#usesThis(g)), isDirect, through },
         ];
       }),
     );

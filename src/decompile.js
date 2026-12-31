@@ -238,7 +238,7 @@ const cutBy = (way, n, [, , list], places) =>
 function withCalls(w, { done, names, named, rest, helper, places }) {
   const out = [];
   let end = endWith(rest, named);
-  let calls = w.calls.map((f, n) => ({ to: names[done.length + n], f: named(f), kept: true }));
+  let calls = w.calls.map((f, n) => ({ to: names[done.length + n], f: named(f), kept: f[0] !== 'guest' }));
   let left = w.effects.map((e) => ({
     to: named(e.to),
     f: named(e.f),
@@ -626,7 +626,8 @@ function functionOf({ lifted, explained, guests, naming }, guest) {
       written.push(blockOf(n, about));
     }
   }
-  const built = [...fixed, ...made.keys]; // What stands in the code as a number, or not at all
+  // What stands in the code as a number, or not at all. What no instruction ever writes to is the same everywhere.
+  const built = [...fixed, ...made.keys].filter((f) => f[0] !== 'var' || !operands.constants.has(f[1]));
   for (const b of written) {
     for (const w of b.ways) {
       const [from, to] = [found.get(b.id), found.get(w.end.go)];

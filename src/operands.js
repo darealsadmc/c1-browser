@@ -6,7 +6,19 @@
 import { walk } from './formula.js';
 import { isPureName } from './shadow.js';
 
-const NO_OPERANDS = new Set(['cell', 'char', 'object', 'result', 'given', 'invoke', 'threw', 'new', 'fresh', 'closure', 'global']);
+const NO_OPERANDS = new Set([
+  'cell',
+  'char',
+  'object',
+  'result',
+  'given',
+  'invoke',
+  'threw',
+  'new',
+  'fresh',
+  'closure',
+  'global',
+]);
 const READ = new Set(['op', 'next', 'at', 'opcode']); // What was read from the program
 const FROM_PROGRAM = new Set(['op', 'next', 'to', 'pc', 'here', 'at', 'opcode', 'num']);
 
@@ -96,7 +108,7 @@ export class Operands {
   nameKeys(spell) {
     const places = [...this.keys].map((key) => (key.startsWith('[') ? JSON.parse(key) : ['var', key])).map(spell);
     for (const f of places) this.keys.add(f[0] === 'var' ? f[1] : JSON.stringify(f));
-    return this.keys.size ? [...places, ...[...this.constants].map((name) => ['var', name])] : places;
+    return [...places, ...[...this.constants].map((name) => ['var', name])];
   }
   // Whether a formula depends on nothing but the instruction and the key. Formulas share their parts, and one that
   // carries a key through many reads is deep, so each part is asked once for as long as the keys stay.
