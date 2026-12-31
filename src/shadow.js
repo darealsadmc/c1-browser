@@ -40,6 +40,7 @@ export const isSame = (mine, v) =>
 const SMALL = 2 ** 31; // Below that, numbers can be parted by their bits
 const MOST_CELLS = 50_000; // Places that are known before the old ones are looked through
 const MOST_PASSED = 50; // Entries of a list that apply() passes on
+const MOST_HELD = 1000; // Entries of a list that is told as a whole
 const MOST_WHOLE = 5000; // Entries that a built-in function reads at once, in all lists that lie in one another
 const MOST_KEYED = 20_000; // Objects whose names are kept
 const UNNUMBERED = 1.5e9; // Numbers of lists that have none in the trace, before those of src/scope-copies.js
@@ -1903,8 +1904,9 @@ export class Shadow {
   }
   // A new list `[...args]`. What lies in it is known as a value: whoever reads it, or is called with it, takes it out
   // of the new list.
-  #listOf(f, v, args, entries) {
-    const node = this.#made(f, { name: 'fresh', kind: args.length ? 'list' : 'array', args }, v);
+  // `isPassed`: it holds what the caller gave.
+  #listOf(f, v, args, entries, isPassed = false) {
+    const node = this.#made(f, { name: 'fresh', kind: args.length ? 'list' : 'array', args, isPassed }, v);
     if (args.some((one) => one.op === 'spread' && !isFirm(one))) this.#worked.add(v.id);
     this.#holds(v, entries);
     return node;
@@ -1930,7 +1932,7 @@ export class Shadow {
     // What another instruction bound to the function is not known here.
     const args = Array.from(list ? passed.slice(formals, at) : nodes);
     if (args.includes(undefined) || nodes.length !== this.lengthOf(v)) return null;
-    return this.#listOf(f, v, list ? [...args, spread(list)] : args, nodes);
+    return this.#listOf(f, v, list ? [...args, spread(list)] : args, nodes, true);
   }
   // The object itself has no name in the code. What it holds is what the caller passed.
   #arguments(f, { name, offset }, v) {
@@ -1943,7 +1945,7 @@ export class Shadow {
     const isAlias = name === 'CreateMappedArguments' && f.stored;
     if (this.#isForCode && !isAlias && !passed.list && pieces.size === given.length - 1 && this.#eyes.isNew(v)) {
       const entries = [...pieces.values()];
-      return this.#listOf(f, v, entries, entries);
+      return this.#listOf(f, v, entries, entries, true);
     }
     if (passed.list) {
       this.#worked.add(v.id);
@@ -2791,6 +2793,15 @@ export class Shadow {
   entriesOf(list) {
     const length = Math.min(this.lengthOf(list?.v) ?? 0, MOST_PASSED);
     return Array.from({ length }, (_, n) => this.#heldIn(list, n));
+  }
+  /** What lies in a list now: { v, node } for each entry, null for one nobody saw. Null if its length is not known. */
+  contentOf(object) {
+    const length = this.lengthOf(object);
+    if (length === undefined || length > MOST_HELD) return null;
+    return Array.from({ length }, (_, n) => {
+      const held = this.#heldNow(object.id, n);
+      return held ? { v: held.node ? held.node.v : held.v, node: held.node } : null;
+    });
   }
   /** How long a list is now, if that is known. */
   lengthOf(object) {

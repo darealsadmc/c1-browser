@@ -1175,7 +1175,14 @@ function guestText(f, { all, guests, main, start, naming }) {
       continue;
     }
     const at = place[0] === 'cell' && isNum(place[2]) ? place[2][1] : undefined;
-    const from = beginning.found(beginning.valuesOf(place), name, { at, cells: beginning.cellsOf(place) });
+    let values = beginning.valuesOf(place);
+    // Only code that never ran reads it.
+    if (values.every((v) => v === UNKNOWN)) {
+      const held = f.starts.map((one) => heldAtStart(place, one));
+      values = held.map((one) => (one ? one.v : UNKNOWN));
+      if (held.some((one) => !one)) f.rests.add(`${name} of ${f.guest.name} ${NEVER_READ} being undefined`);
+    }
+    const from = beginning.found(values, name, { at, cells: beginning.cellsOf(place) });
     if (from === null) unclear.push(name);
     else if (beginning.uses.size) uses.set(name, [...beginning.uses]);
     // The same list has the same name everywhere.
@@ -1471,21 +1478,42 @@ function needsOf(formulas, names, live, written) {
   }
   return [...needs.values()];
 }
-// What the program finds when it starts: plain values are written down, objects become parameters.
-function startOfMain({ needs, starts: runs, begins }) {
+const NEVER_READ = '(only code that never ran reads it)';
+// What a place held when the program began, where no instruction read it: { v, isSaid }, or null if nobody knows.
+// `isSaid`: the code of the interpreter says so, and it is the same for every input.
+function heldAtStart(f, { run, initial }) {
+  if (f[0] === 'var') return run.variables?.get(f[1]) ?? null;
+  if (f[0] !== 'cell') return null;
+  const [list, key] = [f[1], f[2]].map((g) => evaluate(g, initial.at({ program: run.memory })));
+  const { entries, isPassed } = (list instanceof Ref && run.lists?.get(list.id)) || {};
+  if (!entries || !Number.isInteger(key) || key < 0) return null;
+  return key < entries.length ? entries[key] : { v: undefined, isSaid: !isPassed };
+}
+// What the program finds when it starts: plain values are written down, objects become parameters. `rests` gets the
+// places of which nobody knows what they held.
+function startOfMain({ needs, starts: runs, begins, rests }) {
   const params = [];
   const given = [];
   const starts = [];
+  const unknown = [];
   for (const { name, f, kind, live } of needs) {
     const values = runs.map(({ run, initial }) => evaluate(f, initial.at({ program: run.memory })));
     const value = values.find((v) => v !== UNKNOWN && v !== undefined) ?? values[0];
     if (kind === 'list' && live) params.push({ name, value });
-    else if (!live || value === UNKNOWN) starts.push(name);
-    else if (value instanceof Ref) params.push({ name, value });
+    else if (!live) starts.push(name);
+    else if (value === UNKNOWN) {
+      const held = heldAtStart(f, runs[0]);
+      if (!held) unknown.push({ name, value, f });
+      else if (!held.isSaid || held.v instanceof Ref) given.push({ name, value: held.v, f });
+      else starts.push(held.v === undefined ? name : `${name} = ${text(num(held.v))}`);
+    } else if (value instanceof Ref) params.push({ name, value });
     // What it began with came from outside, so it can be another value next time, also where it was nothing.
     else given.push({ name, value, f: begins?.get(f[1]) ?? f });
   }
   given.sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true }));
+  // They stand behind the others, so that those keep their places.
+  given.push(...unknown);
+  for (const { name } of unknown) rests.add(`${name} ${NEVER_READ} being given by the caller`);
   return { params, given, starts, names: new Set(needs.map((n) => n.name)) };
 }
 

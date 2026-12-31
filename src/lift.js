@@ -222,6 +222,7 @@ const pickerOfText = (texts) => {
   return null;
 };
 const MOST_MADE = 10_000; // Objects of which is kept who made them
+const MOST_LISTS = 100; // Lists of one function that are looked at when a program begins in it
 const MOST_LOOKS = 500_000; // Entries of lists that built-in functions got as a whole, in one run
 const MOST_PIECES = 100; // Of a text that becomes code
 
@@ -1646,6 +1647,22 @@ function cut(records, dispatch, about, most) {
             .filter(([, frame]) => frame === outer.id)
             .map(([id]) => id),
         ),
+        // What lay in the lists of the functions around it, also where nobody read it: number -> { entries, isPassed },
+        // with { v, isSaid } for each entry
+        lists: new Map(
+          shadow.frames
+            .slice(shadow.frames.indexOf(outer))
+            .flatMap((frame) => frame.lists ?? [])
+            .map(({ v, isPassed }) => [
+              v.id,
+              { entries: shadow.contentOf(v)?.map((held) => entryOf(held, isPassed)), isPassed },
+            ])
+            .filter(([, { entries }]) => entries),
+        ),
+        // The same for the variables: name -> { v, isSaid }
+        variables: new Map(
+          [...outside].flatMap(([name, node]) => (name.startsWith('f') ? [[name, entryOf({ v: node.v, node })]] : [])),
+        ),
         looks: 0, // Entries of them that were looked at
         positions: new Map(), // Place in a list -> how often the position was read there, from the first pass
         fetches: 0,
@@ -2396,11 +2413,21 @@ function cut(records, dispatch, about, most) {
     const told = isBackward ? length - 1 - place : place;
     see(Number.isInteger(place) ? told : rounds + Number(isLate), at);
   };
+  // The lists that a function made, for the program that begins in it. Its loop makes others, which are none of these.
+  // What the interpreter was called with is another thing the next time, also where the script says it: `vm(6)`.
+  const entryOf = (held, isPassed) =>
+    held && { v: held.v, isSaid: !isPassed && !!held.node && isSaid(held.node) && !inputs.isOpen(held.node) };
+  const listMade = ({ name, kind, v, isPassed }, f) => {
+    if (name !== 'fresh' || (kind !== 'array' && kind !== 'list') || !(v instanceof Ref)) return;
+    f.lists ??= [];
+    if (f.lists.length < MOST_LISTS) f.lists.push({ v, isPassed });
+  };
   // What an instruction makes with a constructor is a new object each time, and so is a function that nobody called. If
   // it ran it is known by its code: a handler, a function of the program, or one that the interpreter has for itself.
   shadowEyes.isNew = ({ what, about }) =>
     !!stretch && !away() && !(what === 'function' && (first || (ran.has(about) && !copies.isCopied(about))));
   shadowEyes.call = (node, f) => {
+    listMade(node, f);
     if (first && f.outside && node.name !== 'fresh') copies.isBusy(f.code);
     if (sinceEnd && !step) wasBusy();
     if (changes) changedBy(node, f);
