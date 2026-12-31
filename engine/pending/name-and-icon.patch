@@ -1,0 +1,80 @@
+diff --git a/brave/app/brave_exe.rc b/brave/app/brave_exe.rc
+index b9b41c7..27bfed3 100644
+--- a/brave/app/brave_exe.rc
++++ b/brave/app/brave_exe.rc
+@@ -62,7 +62,7 @@ IDR_SXS                 ICON       "theme\\brave\\win\\brave_canary.ico"
+ #if defined(IS_BRAVE_ORIGIN_BRANDED)
+ IDR_MAINFRAME           ICON       "theme\\brave_origin\\win\\brave_development.ico"
+ #else
+-IDR_MAINFRAME           ICON       "theme\\brave\\win\\brave_development.ico"
++IDR_MAINFRAME           ICON       "theme\\brave\\win\\c1.ico"
+ #endif
+ #endif
+ 
+diff --git a/brave/app/brave_strings.grd b/brave/app/brave_strings.grd
+index 2bb40da..574745e 100644
+--- a/brave/app/brave_strings.grd
++++ b/brave/app/brave_strings.grd
+@@ -293,10 +293,10 @@ If you update this file, be sure also to update google_chrome_strings.grd. -->
+         </then>
+         <else>
+           <message name="IDS_PRODUCT_NAME" desc="The Brave application name" translateable="false">
+-            Brave
++            C1
+           </message>
+           <message name="IDS_SHORT_PRODUCT_NAME" desc="The Brave application short name." translateable="false">
+-            Brave
++            C1
+           </message>
+         </else>
+       </if>
+@@ -460,7 +460,7 @@ New bookmarks can’t be saved in your account until you delete some. If you sig
+           </then>
+           <else>
+             <message name="IDS_BROWSER_WINDOW_TITLE_FORMAT" desc="The format for titles displayed in tabs and popup windows">
+-              <ph name="PAGE_TITLE">$1<ex>Brave</ex></ph> - Brave
++              <ph name="PAGE_TITLE">$1<ex>Brave</ex></ph> - C1
+             </message>
+           </else>
+         </if>
+@@ -499,7 +499,7 @@ New bookmarks can’t be saved in your account until you delete some. If you sig
+         </then>
+         <else>
+           <message name="IDS_ACCESSIBLE_BROWSER_WINDOW_TITLE_FORMAT" desc="The format for the accessible name of a tabbed browser window">
+-            <ph name="PAGE_TITLE">$1<ex>Brave</ex></ph> - Brave
++            <ph name="PAGE_TITLE">$1<ex>Brave</ex></ph> - C1
+           </message>
+         </else>
+       </if>
+diff --git a/chrome/app/chrome_dll.rc b/chrome/app/chrome_dll.rc
+index 95509e9..dbd9fbb 100644
+--- a/chrome/app/chrome_dll.rc
++++ b/chrome/app/chrome_dll.rc
+@@ -182,7 +182,7 @@ IDR_X005_BETA       ICON                        "theme\brave\win\brave_beta.ico"
+ #if defined(IS_BRAVE_ORIGIN_BRANDED)
+ IDR_MAINFRAME       ICON                        "theme\brave_origin\win\brave_development.ico"
+ #else
+-IDR_MAINFRAME       ICON                        "theme\brave\win\brave_development.ico"
++IDR_MAINFRAME       ICON                        "theme\brave\win\c1.ico"
+ #endif
+ #endif
+ #if 0
+diff --git a/chrome/app/chrome_version.rc.version b/chrome/app/chrome_version.rc.version
+index 15f2fec..d33f490 100644
+--- a/chrome/app/chrome_version.rc.version
++++ b/chrome/app/chrome_version.rc.version
+@@ -27,12 +27,12 @@ BEGIN
+         BLOCK "040904b0"
+         BEGIN
+             VALUE "CompanyName", "@COMPANY_FULLNAME@"
+-            VALUE "FileDescription", "@PRODUCT_FULLNAME@"
++            VALUE "FileDescription", "C1"
+             VALUE "FileVersion", "@MAJOR@.@MINOR@.@BUILD@.@PATCH@"
+             VALUE "InternalName", "@INTERNAL_NAME@"
+             VALUE "LegalCopyright", "@COPYRIGHT@"
+             VALUE "OriginalFilename", "@ORIGINAL_FILENAME@"
+-            VALUE "ProductName", "@PRODUCT_FULLNAME@"
++            VALUE "ProductName", "C1"
+             VALUE "ProductVersion", "@MAJOR@.@MINOR@.@BUILD@.@PATCH@"
+             VALUE "CompanyShortName", "@COMPANY_SHORTNAME@"
+             VALUE "ProductShortName", "@PRODUCT_SHORTNAME@"

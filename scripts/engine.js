@@ -38,6 +38,8 @@ const CHROMIUM = [
     'third_party/blink/renderer/modules/plugins/dom_mime_type_array.cc',
     'third_party/blink/renderer/core/workers/worker_thread.cc',
     'chrome/browser/ui/actions/chrome_action_id.h',
+    'chrome/app/chrome_dll.rc',
+    'chrome/app/chrome_version.rc.version',
     'chrome/renderer/loadtimes_bindings.cc',
     'sandbox/policy/win/sandbox_win.cc',
     'chrome/browser/ui/side_panel/side_panel_entry_id.h',
@@ -177,6 +179,7 @@ const tree = (dir, to) =>
     });
 const ours = tree('brave', brave)
   .concat(tree('v8-src', path.join(src, 'v8')))
+  .concat([[path.join(here, '../launcher/c1.ico'), path.join(brave, 'app/theme/brave/win/c1.ico')]])
   .concat(SHARED.map((n) => [path.join(here, n), path.join(brave, 'components/c1', n)]))
   .concat(
     tree('v8', path.join(brave, 'components/c1/v8')).filter(([from]) => !HOOK_TEST.includes(path.basename(from))),
