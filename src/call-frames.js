@@ -75,8 +75,9 @@ const isExpected = (e) => e instanceof IsOpen || e instanceof IsAddress || e ins
  * function. `work`: { done } counts the statements that it goes through, if somebody wants to know.
  *
  * Gives { bodies, takes: Map function -> its parameters, own: the lists of which only entries with a number are left,
- * begins: Map variable -> the place that it stands for when the program begins, taken: what was taken for granted }, or
- * null if nothing is gained.
+ * begins: Map variable -> the place that it stands for when the program begins, taken: what was taken for granted,
+ * addresses: the places among those with a number that finds the memory of the interpreter }, or null if nothing is
+ * gained.
  */
 export function openFrames(bodies, entry, about) {
   const ready = takeReturnsOut(bodies, about.helper);
@@ -1042,6 +1043,7 @@ class Frames {
       own: this.own,
       begins: this.begins,
       taken: [...new Set([...this.taken].map(([p, isSaid]) => this.#says(p, isSaid)))],
+      addresses: [...this.taken.keys()].filter((p) => this.addresses.has(p.key)),
     };
   }
   #says(place, isSaid) {

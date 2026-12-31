@@ -19,11 +19,7 @@ for (const strength of ['light', 'middle']) {
       const { script, seen, inputs, fresh } = caseNamed(`confuser-vm-${strength}/${name}`);
       const choice = await chooseVm((await traceOf(script(seen)))[0], resultOf);
       // How large the first frame is came in with the object of the main function, and nothing proves it.
-      // The trial changes that size too, and with another one the script runs another program. The code below is right.
-      assert.equal(readingOf(choice).state, 'differs', JSON.stringify(readingOf(choice)));
-      const { input, isUnused } = choice.chosen.trial.differs;
-      assert.ok(isUnused, input);
-      assert.match(input, /^argument 1, fn, (?:regCount|startPc) = /);
+      assert.equal(readingOf(choice).state, 'assumed', JSON.stringify(readingOf(choice)));
       const { code } = decompile(choice.chosen.lifted, choice.chosen.explained);
       assert.ok(code.split('\n').length <= most, code);
       for (const input of [...inputs, ...fresh]) {

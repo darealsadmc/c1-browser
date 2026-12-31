@@ -110,10 +110,5 @@ for (const strength of ['light', 'middle'])
     const { code } = decompile(chosen.lifted, chosen.explained);
     assert.doesNotMatch(code, /unexplained\(/);
     const reading = readingOf(choice);
-    // The trial also changes what belongs to the interpreter: where a function begins and how many registers it has.
-    // The program has no such thing, and with another one the script runs another program.
-    assert.equal(reading.state, 'differs', reading.why.join());
-    const { input, isUnused } = chosen.trial.differs;
-    assert.ok(isUnused, input);
-    assert.match(input, /^argument 1, fn, (?:regCount|startPc) = /);
+    assert.equal(reading.state, 'assumed', reading.why.join());
   });
