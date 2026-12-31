@@ -121,7 +121,8 @@ pub trait Eyes {
     fn enter(&mut self, s: &mut State) -> Option<u32> {
         None
     }
-    fn leave(&mut self, s: &mut State, gone: &Frame) {}
+    /// What the function gives, `gone.acc`, can be put into another node here: its caller goes on with that.
+    fn leave(&mut self, s: &mut State, gone: &mut Frame) {}
     /// What was thrown is in the accumulator now. `is_known`: the script threw it, and it is the same node.
     /// `by`: what was thrown, or the operation that failed, or NONE.
     fn caught(&mut self, s: &mut State, is_known: bool, by: N) {}

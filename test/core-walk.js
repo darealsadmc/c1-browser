@@ -225,6 +225,10 @@ class Listener {
         const isOne = nodes.every(({ v }) => v !== OTHER && isSame(v, first.v));
         return { op: 'given', what: 'one', args: nodes, ...(isOne ? { v: first.v } : { v: OTHER, isOpen: true }) };
       },
+      leave: (f) => {
+        this.hear('leave', [f.acc], [f.id, f.isGhost ? 1 : 0, f.last ? f.last.offset + 1 : 0]);
+        if (f.id % 3 === 1 && f.acc) f.acc = { op: 'given', what: 'picked', args: [f.acc], v: f.acc.v };
+      },
       isShared: (v) => isChosen(v, 7),
       isAsked: (v) => isChosen(v, 5),
     };

@@ -522,9 +522,15 @@ impl<const IS_PROGRAM: bool> Eyes for Digest<IS_PROGRAM> {
         let is_glance = self.how & GLANCE != 0 && s.frames.len() > 1 && id % 5 == 2;
         is_glance.then(|| s.texts.add_str("glance"))
     }
-    fn leave(&mut self, s: &mut State, gone: &Frame) {
+    fn leave(&mut self, s: &mut State, gone: &mut Frame) {
         let more = [gone.id as u32, yes(gone.is_ghost), gone.last.map_or(0, |i| i.offset + 1)];
         self.hear(s, "leave", &[gone.acc], &more);
+        // Some give what they gave in another node, as where a reading chose the function.
+        if self.how & SOURCES != 0 && gone.id % 3 == 1 && gone.acc != NONE {
+            let node = s.nodes.add_call(Op::Given, Call { args: vec![gone.acc], ..CALL }, s.v(gone.acc));
+            s.nodes.get_mut(node).p = s.words.of("picked");
+            gone.acc = node;
+        }
     }
     fn caught(&mut self, s: &mut State, is_known: bool, by: N) {
         if self.how & (SOURCES | FOR_CODE) != 0 {

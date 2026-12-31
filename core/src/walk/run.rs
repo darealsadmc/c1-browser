@@ -408,7 +408,7 @@ impl<'a, E: Eyes> Walk<'a, E> {
             if !matches!(last, Some("Return" | "SuspendGenerator" | "Throw" | "ReThrow")) {
                 self.fails(Some(&gone))?;
             }
-            self.eyes.leave(&mut self.state, &gone);
+            self.eyes.leave(&mut self.state, &mut gone);
             // What a generator gives when it stops is what the call gives.
             let is_given = matches!(last, Some("Return" | "SuspendGenerator"));
             gave = Some((if is_given { gone.acc } else { NONE }, gone.forms.outside));
