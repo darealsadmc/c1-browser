@@ -1993,7 +1993,10 @@ export class Shadow {
     const isCurrent = does.isCurrent || o[0] === '<context>';
     const level = (does.isCurrent ? 0 : o[2]) - (isCurrent ? f.inner : (f.scopes?.get(o[0]) ?? NaN));
     if (level < 0 && scope.what === COPY) return this.#ownScope(f, -level - 1, scope);
-    if (!(level >= 0) || !f.from || f.foundAt !== this.#epoch) return constant(scope);
+    if (!(level >= 0) || !f.from || f.foundAt !== this.#epoch) {
+      this.#eyes.usesOwnScope?.(f, level, scope);
+      return constant(scope);
+    }
     this.#eyes.usesScope?.(f, level, scope);
     if (scope.what !== COPY) return constant(scope);
     const [key, { id: holder }] = [scopeKey(level), f.from.v];

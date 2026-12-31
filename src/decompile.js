@@ -886,6 +886,7 @@ export function decompile(lifted, explained, { run: index = 0, others = [] } = {
     ...main.lines(),
   ];
   if (hasAssumed(inside)) rests.push('a value marked as assumed was the same each time');
+  if (lifted.isOwnPicked) rests.push('where the program picked the interpreter itself out of several, it always does');
   if (lifted.rewrittenBy?.length)
     rests.push(`the program says what it said in the recording, and ${lifted.rewrittenBy.join(', ')} can change it`);
   if (lifted.unfollowed?.length)
