@@ -3,7 +3,7 @@
 //! list are used again, so a long trace does not keep the formula of every step.
 
 use crate::value::{Sign, Val, SIGNS};
-use crate::walk::place::Place;
+use crate::walk::place::{Place, Table};
 
 pub type N = u32;
 pub const NONE: N = u32::MAX;
@@ -114,6 +114,7 @@ pub const OPEN: u8 = 16;
 pub const EARLY: u8 = 32;
 /// What a function of the language left in a variable of the one that calls it
 pub const LEFT: u8 = 64;
+const SIZED: u8 = 128; // How long a list is in the middle of an instruction: see Size
 
 /// What a call has beside its arguments, the receiver first
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -131,12 +132,14 @@ pub enum Kind {
     Names,
     Copy,
     Rest,
+    /// The larger of two lengths, which no function of the script asked for
+    Longest,
 }
 impl Kind {
     /// As it is called in src/shadow.js
     pub fn name(self) -> &'static str {
         match self {
-            Kind::Plain => "",
+            Kind::Plain | Kind::Longest => "",
             Kind::Array => "array",
             Kind::Object => "object",
             Kind::Filled => "filled object",
@@ -203,6 +206,18 @@ impl Node {
     }
 }
 
+/// What is known of the length of a list that an instruction changes
+#[derive(Clone, Copy)]
+pub struct Size {
+    /// How many entries below its length at the beginning the list was at the least, or 0
+    pub low: f64,
+    /// How long another list is there, once somebody asked
+    pub exact: N,
+    /// The length that this one is that for
+    pub of: N,
+}
+const NO_SIZE: Size = Size { low: 0.0, exact: NONE, of: NONE };
+
 pub struct Nodes {
     all: Vec<Node>,
     calls: Vec<Option<Call>>,
@@ -214,6 +229,7 @@ pub struct Nodes {
     /// By number, for whoever asks for them
     notes: Option<Vec<Note>>,
     serials: u32,
+    sizes: Table<N, Size>,
 }
 /// What is known of a node beside its formula
 #[derive(Clone, Copy, Default)]
@@ -237,6 +253,7 @@ impl Default for Nodes {
             most: FIRST_LOOK,
             notes: None,
             serials: 0,
+            sizes: Table::default(),
         }
     }
 }
@@ -311,7 +328,8 @@ impl Nodes {
         let mut node = *self.get(n);
         node.v = v;
         node.flags &= !(ASKED | FIXED);
-        match self.call(n).cloned() {
+        let size = self.size(n);
+        let made = match self.call(n).cloned() {
             Some(mut call) => {
                 if let Some(args) = args {
                     call.args = args.to_vec();
@@ -327,7 +345,23 @@ impl Nodes {
                 }
                 self.add(node)
             }
+        };
+        if node.is(SIZED) {
+            self.sizes.insert(made, size);
         }
+        made
+    }
+    #[inline]
+    pub fn size(&self, n: N) -> Size {
+        if self.get(n).is(SIZED) {
+            self.sizes.get(&n).copied().unwrap_or(NO_SIZE)
+        } else {
+            NO_SIZE
+        }
+    }
+    pub fn set_size(&mut self, n: N, size: Size) {
+        self.get_mut(n).flags |= SIZED;
+        self.sizes.insert(n, size);
     }
     pub fn keep_notes(&mut self) {
         self.notes.get_or_insert_default();
@@ -427,6 +461,10 @@ impl Nodes {
             if node.from != NONE {
                 self.left.push(node.from);
             }
+            if node.is(SIZED) {
+                let size = self.size(n);
+                self.left.extend([size.exact, size.of].iter().filter(|n| **n != NONE));
+            }
             if node.count == MANY {
                 if let Some(call) = &self.calls[node.args[0] as usize] {
                     self.left.extend(call.args.iter().filter(|n| **n != NONE));
@@ -452,6 +490,9 @@ impl Nodes {
             if node.count == MANY {
                 self.calls[node.args[0] as usize] = None;
                 self.free_calls.push(node.args[0]);
+            }
+            if node.is(SIZED) {
+                self.sizes.remove(&(n as N));
             }
             *node = Node::new(Op::Free, Val::Other);
             self.free.push(n as N);

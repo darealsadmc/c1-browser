@@ -246,6 +246,7 @@ class Listener {
       outside: (_, code) => !!isOfSome(code.number, 7),
       isAccess: ({ v }) => isOfSomeObject(v, 9),
       isChosen: ({ v }) => isOfSomeObject(v, 11),
+      isOwnList: (list) => isOfSomeObject(list, 4),
       isInput: ({ v }) => !!(this.how & FOR_SOME) && v % 5 === 2,
       // Of the scopes that were found last, whatever the function really uses
       takesOf: ({ id }) =>

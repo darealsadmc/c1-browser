@@ -279,11 +279,8 @@ const FAILS = {
     s += e.name.length; } const late = i; s += late; try { const k = 1; k = i; } catch (e) { s += e.message.length;
     } } s;`,
 };
-for (const [name, source] of Object.entries({ ...FORMS, ...CLASSES, ...ACCESSORS, ...CLOSURES, ...FAILS }))
-  test(`the core has the formulas of a program as JavaScript has them: ${name}`, { skip }, () => same(source));
-
-// How long a list is in the middle of an instruction is still only in src/shadow.js, see core/TAKEN.md.
-const NOT_YET = {
+// How long a list is in the middle of an instruction hangs on what it was before.
+const LENGTHS = {
   'splice with counts': `let s = 0; for (let i = 0; i < 6; i++) { const l = [1, 2, 3, 4, i]; const t = l.splice(1,
     i % 3); s += t.length + l.length; const u = l.splice(-1); s += u[0]; l.splice(0, 1, 9, 8); s += l[0];
     const n = l.length; s += l.splice(n - 1, 1).length; } s;`,
@@ -325,10 +322,8 @@ const NOT_YET = {
     1, 5); let s = 0; for (let i = 0; i < 4; i++) { const l = [i, 2]; s += g(...l) + new g(...l).constructor.length +
     [i].map(g)[0]; } s;`,
 };
-for (const [name, source] of Object.entries(NOT_YET))
-  test(`the core has the formulas of a program as JavaScript has them: ${name}`, { skip, todo: true }, () =>
-    same(source),
-  );
+for (const [name, source] of Object.entries({ ...FORMS, ...CLASSES, ...ACCESSORS, ...CLOSURES, ...FAILS, ...LENGTHS }))
+  test(`the core has the formulas of a program as JavaScript has them: ${name}`, { skip }, () => same(source));
 
 test('the core has the formulas of random instructions as JavaScript has them', { skip }, async () => {
   const kinds = Object.values(KINDS);

@@ -81,6 +81,9 @@ impl<E: Eyes> Walk<'_, E> {
         let held = if cell.is_some() { s.held_now(cell) } else { None };
         let is_shared = self.eyes.is_shared(s, of);
         let mut node = held.filter(|_| !is_shared).map_or(NONE, |held| held.node);
+        if node != NONE && s.nodes.size(node).low != 0.0 {
+            node = s.exact_length(node);
+        }
         let mut is_known = node != NONE && s.is_same(s.v(node), v);
         let is_length = s.is_length(name) && (s.is_array(of) || node == NONE);
         if cell.is_some() && !is_length && !is_known {
@@ -122,7 +125,39 @@ impl<E: Eyes> Walk<'_, E> {
             node
         };
         self.eyes.load(&mut self.state, node, object, key);
+        if is_length && !self.state.reached.is_empty() {
+            return id.map_or(node, |id| self.longer(id, node));
+        }
         node
+    }
+    // Whoever asks how long a list is gets at least the places that were written.
+    fn longer(&mut self, id: Holder, length: N) -> N {
+        let s = &mut self.state;
+        let Some((epoch, keys)) = s.reached.remove(&id) else { return length };
+        if epoch != s.epoch {
+            return length;
+        }
+        let now = number(s.v(length)).unwrap_or(f64::NAN);
+        let mut node = length;
+        for key in keys {
+            let end = s.plus(key, 1.0);
+            node = s.longest(node, end, now);
+        }
+        s.put_cell(State::length_cell(id), node);
+        node
+    }
+    // An entry that was there can lie behind the end of another list. Not one that is found from the end.
+    fn reaches(&mut self, id: Holder, key: N) {
+        let s = &mut self.state;
+        if !s.lengths.contains_key(&id) || !self.eyes.is_for_code() {
+            return;
+        }
+        let now = s.epoch;
+        let own = s.reached.entry(id).or_default();
+        if own.0 != now {
+            *own = (now, Vec::new());
+        }
+        own.1.push(key);
     }
     // What lay behind the end of a list that got shorter is gone, and must not come up again when it grows.
     fn forget_behind(&mut self, id: Holder, length: f64, was: f64) {
@@ -218,13 +253,31 @@ impl<E: Eyes> Walk<'_, E> {
             }
         }
         let mut longer = NONE;
+        let at = number(name).filter(|_| is_whole(name));
+        let has_low = s.nodes.size(key).low != 0.0;
         if let (Some(id), Some(length)) = (id, length) {
-            if let Some(at) = number(name).filter(|at| is_whole(name) && *at >= length) {
-                s.lengths.insert(id, at + 1.0);
+            // A list that an instruction fills is as long as its input says, and no table of the code.
+            if at.is_some() && self.eyes.is_in_step(s) {
+                s.worked.insert(id);
+            }
+            if let Some(at) = at.filter(|at| *at >= length) {
                 // Who asks for the length behind that gets another one: `list[list.length] = 1; list[list.length] = 2;`
                 longer = s.plus(key, 1.0);
+                // Another list can have ended behind this place already.
+                let end = s.cells.get(&State::length_cell(id)).map_or(NONE, |held| held.node);
+                if self.eyes.is_for_code() && !has_low && !s.is_from_end(key, target, end) {
+                    let before = if self.eyes.is_own_list(s, target) {
+                        s.constant(Val::Number(length))
+                    } else {
+                        self.length_node(object, length)
+                    };
+                    longer = self.state.longest(before, longer, at + 1.0);
+                }
+                let s = &mut self.state;
+                s.lengths.insert(id, at + 1.0);
                 s.put_cell(State::length_cell(id), longer);
             }
+            let s = &mut self.state;
             if let Some(now) = written {
                 s.lengths.insert(id, now);
             }
@@ -232,6 +285,13 @@ impl<E: Eyes> Walk<'_, E> {
         self.eyes.write(&mut self.state, cell, kept, object, key, was);
         let s = &mut self.state;
         let Some(id) = id else { return };
+        if is_length {
+            s.reached.remove(&id);
+        } else if longer == NONE && !has_low && at.is_some() && s.is_array(target) && !s.is_from_end(key, target, NONE)
+        {
+            self.reaches(id, key);
+        }
+        let s = &mut self.state;
         if is_length {
             s.sized.insert(id, s.epoch);
         } else if longer != NONE && s.sized.get(&id) == Some(&s.epoch) {

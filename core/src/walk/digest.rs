@@ -405,6 +405,10 @@ impl<const IS_PROGRAM: bool> Eyes for Digest<IS_PROGRAM> {
             self.hear(s, "counts", &[node], &[]);
         }
     }
+    fn is_own_list(&mut self, s: &mut State, list: Val) -> bool {
+        let is_box = s.id_of(list).is_some_and(|id| (BOXES..COPIES).contains(&id));
+        !is_box && self.is_for_some(Self::number(s, list), 4)
+    }
     fn takes_as_many(&mut self, s: &mut State, count: N) {
         if self.how & FOR_CODE != 0 {
             self.hear(s, "takesAsMany", &[count], &[]);

@@ -358,6 +358,7 @@ impl<'a, E: Eyes> Walk<'a, E> {
         s.ghosts = 0;
         let text = self.eyes.enter(&mut self.state);
         let built = self.built_by(values.first().copied())?;
+        self.state.frame()?.forms.got = built;
         let of = &self.state.code.functions[code as usize];
         for (n, v) in values.into_iter().enumerate() {
             let s = &mut self.state;
@@ -411,10 +412,17 @@ impl<'a, E: Eyes> Walk<'a, E> {
             self.eyes.leave(&mut self.state, &mut gone);
             // What a generator gives when it stops is what the call gives.
             let is_given = matches!(last, Some("Return" | "SuspendGenerator"));
-            gave = Some((if is_given { gone.acc } else { NONE }, gone.forms.outside));
+            gave = Some((if is_given { gone.acc } else { NONE }, gone));
         }
-        if let (Some((gave, is_outside)), Some(top)) = (gave, self.state.frames.last_mut()) {
-            top.returned = if is_outside == top.forms.outside { gave } else { NONE };
+        let Some((gave, gone)) = gave else { return Ok(()) };
+        // A loop in the constructor has made a stretch of its own: from there on the new object is in a variable.
+        let got = gone.forms.got;
+        if got != NONE && self.state.top().is_some_and(|top| top.forms.built == got) {
+            let built = self.get_in(Some(&gone), THIS);
+            self.state.frame()?.forms.built = built;
+        }
+        if let Some(top) = self.state.frames.last_mut() {
+            top.returned = if gone.forms.outside == top.forms.outside { gave } else { NONE };
         }
         Ok(())
     }
