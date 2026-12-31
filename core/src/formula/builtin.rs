@@ -110,6 +110,38 @@ const METHODS: &[(&str, &str)] = &[
 fn is_of_language(name: &str) -> bool {
     [TYPED, ERRORS, ALONE].iter().any(|list| is_in(list, name)) || METHODS.iter().any(|(of, _)| *of == name)
 }
+/// Functions of the language that give the same for the same, and what else V8 lists beside them: src/language-functions.js,
+/// where V8 is asked. test/core-helped.test.js compares both.
+const LANGUAGE: &str = " Array ArrayBuffer BigInt Boolean DataView E EPSILON Error Function LN10 LN2 LOG10E LOG2E \
+    MAX_SAFE_INTEGER MAX_VALUE MIN_SAFE_INTEGER MIN_VALUE Map NEGATIVE_INFINITY NaN Number Object PI \
+    POSITIVE_INFINITY Promise Proxy RegExp SQRT1_2 SQRT2 Set String Symbol TypedArray WeakMap WeakSet \
+    __defineGetter__ __defineSetter__ __lookupGetter__ __lookupSetter__ __proto__ abs acos acosh add all allSettled \
+    anchor any apply arguments asIntN asUintN asin asinh assign asyncDispose asyncIterator at atan atan2 atanh big \
+    bind blink bold buffer byteLength byteOffset call caller captureStackTrace catch cbrt ceil charAt charCodeAt \
+    clear clz32 codePointAt compile concat construct constructor copyWithin cos cosh create decodeURI \
+    decodeURIComponent defineProperties defineProperty delete deleteProperty description detached difference dispose \
+    dotAll encodeURI encodeURIComponent endsWith entries escape eval every exec exp expm1 f16round fill filter \
+    finally find findIndex findLast findLastIndex fixed flags flat flatMap floor fontcolor fontsize for forEach \
+    freeze from fromAsync fromCharCode fromCodePoint fromEntries fround get getBigInt64 getBigUint64 getFloat16 \
+    getFloat32 getFloat64 getInt16 getInt32 getInt8 getOrInsert getOrInsertComputed getOwnPropertyDescriptor \
+    getOwnPropertyDescriptors getOwnPropertyNames getOwnPropertySymbols getPrototypeOf getUint16 getUint32 getUint8 \
+    global groupBy has hasIndices hasInstance hasOwn hasOwnProperty hypot ignoreCase imul includes indexOf input \
+    intersection is isArray isConcatSpreadable isDisjointFrom isError isExtensible isFinite isFrozen isInteger isNaN \
+    isPrototypeOf isRawJSON isSafeInteger isSealed isSubsetOf isSupersetOf isView isWellFormed italics iterator join \
+    keyFor keys lastIndexOf lastMatch lastParen leftContext length link log log10 log1p log2 map match matchAll max \
+    maxByteLength message min multiline name next normalize of ownKeys padEnd padStart parse parseFloat parseInt pop \
+    pow prepareStackTrace preventExtensions propertyIsEnumerable prototype push race raw rawJSON reduce reduceRight \
+    reject repeat replace replaceAll resizable resize resolve reverse revocable rightContext round seal search set \
+    setBigInt64 setBigUint64 setFloat16 setFloat32 setFloat64 setInt16 setInt32 setInt8 setPrototypeOf setUint16 \
+    setUint32 setUint8 shift sign sin sinh size slice small some sort source species splice split sqrt \
+    stackTraceLimit startsWith sticky strike stringify sub subarray substr substring sup symmetricDifference tan \
+    tanh test then toExponential toFixed toLowerCase toPrecision toPrimitive toReversed toSorted toSpliced toString \
+    toStringTag toUpperCase toWellFormed transfer transferToFixedLength trim trimEnd trimLeft trimRight trimStart \
+    trunc try unescape unicode unicodeSets union unscopables unshift valueOf values with withResolvers ";
+/// By its name only: a function of the browser that is called `get` counts as one of the language.
+pub fn is_function_of_language(name: &str) -> bool {
+    is_in(LANGUAGE, name)
+}
 /// Whether a script finds something of the language or of the browser by this name. The same as src/standard.js.
 pub fn is_standard(name: &str) -> bool {
     is_of_language(name) || is_in(NEWER, name) || is_in(BROWSER, name)

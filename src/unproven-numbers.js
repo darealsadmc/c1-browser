@@ -60,6 +60,10 @@ export class UnprovenNumbers {
     if (typeof known === 'boolean') return known;
     return node.as === 'char' || this.#isProgram(node.args[0].v, node);
   }
+  /** Whether a value can be something else than a number. */
+  isOpen(node) {
+    return !this.#has(node);
+  }
   // A sum can be the last one of a very long row, so what was found out about a part of it is kept.
   #ofSum(node) {
     const isProven = node.args.every((a) => this.#has(a));

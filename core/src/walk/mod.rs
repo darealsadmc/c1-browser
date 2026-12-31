@@ -4,16 +4,21 @@
 //! Here is what the searches for decoders and for a dispatcher need. What makes a program out of the formulas, all that
 //! `isNew` of the eyes turns on there, is not here yet. core/TAKEN.md says from which commit each part was taken.
 
+mod book;
 mod by_name;
 mod calls;
 pub mod code;
+mod counted;
 mod decoders;
 pub mod digest;
 mod dispatch;
 mod execute;
 pub mod eyes;
+mod flows;
 mod formula;
+mod from_input;
 mod given;
+mod helped;
 pub mod host;
 mod memory;
 pub mod node;
@@ -23,6 +28,7 @@ mod remembered;
 mod run;
 pub mod search;
 pub mod state;
+mod unproven;
 mod ways;
 pub mod words;
 
