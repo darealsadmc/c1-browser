@@ -193,8 +193,8 @@ const HIDDEN_CLOCKS = page(`(async () => {
   send();
 })();`);
 const CLOCKS = {
-  'performance.toJSON()': [['origin', 'json'], 'needs engine/pending/issue-329-clocks-in-answers.patch'],
-  'the times of an animation': [['before', 'began', 'now'], 'needs engine/pending/issue-329-clocks-in-answers.patch'],
+  'performance.toJSON()': [['origin', 'json'], 'comes with build 53'],
+  'the times of an animation': [['before', 'began', 'now'], 'comes with build 53'],
   'the style of something that moves': [['style', 'byName'], 'needs the engine, see engine/pending/after-53.txt'],
   'an animation that the page set itself': [['set']],
 };

@@ -17,6 +17,7 @@
 using namespace c1;
 
 static_assert(Answered("Performance", "now") && Answered("Navigator", "get userAgent") && Answered("Document", "get cookie") && Answered("DOMRectReadOnly", "get top"));
+static_assert(Answered("Performance", "toJSON") && Answered("Animation", "get startTime") && Answered("Animation", "get currentTime") && !Answered("Animation", "set currentTime") && !Answered("Animation", "play"));
 static_assert(!Answered("Document", "set cookie") && !Answered("", "AudioContext") && !Answered("AudioContext", "AudioContext") && !Answered("Document", "createElement") && !Answered("Window", "get localStorage"));
 static_assert(FilledArgument("Crypto.getRandomValues") == 0 && FilledArgument("WebGL2RenderingContext.readPixels") == 6 && FilledArgument("AnalyserNode.getByteFrequencyData") == 0 && FilledArgument("Crypto.randomUUID") == -1);
 static_assert(WithoutNonce("https://a.b/c?d#e") == "https://a.b/c" && WithoutNonce("blob:https://a.b/123-4") == "blob:https://a.b" && WithoutNonce("about:blank") == "about:blank");

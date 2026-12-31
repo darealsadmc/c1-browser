@@ -43,9 +43,9 @@ inline constexpr Watch kAnswered[] = {
     {"BaseAudioContext", ""}, {"AudioContext", ""}, {"AnalyserNode", ""}, {"DynamicsCompressorNode", "reduction"}, {"AudioBuffer", ""},
     {"PermissionStatus", ""}, {"MediaDeviceInfo", ""}, {"HTMLMediaElement", "canPlayType"}, {"MediaSource", "isTypeSupported"}, {"MediaRecorder", "isTypeSupported"}, {"SpeechSynthesis", "getVoices"}, {"SpeechSynthesisVoice", ""}, {"Notification", "permission"},
     {"Storage", "key length"},
-    {"Performance", "now timeOrigin"}, {"PerformanceTiming", ""}, {"PerformanceNavigation", ""}, {"PerformanceEntry", ""}, {"PerformanceResourceTiming", ""}, {"PerformanceNavigationTiming", ""}, {"PerformanceServerTiming", ""}, {"PerformanceEventTiming", ""}, {"PerformanceLongTaskTiming", ""}, {"LargestContentfulPaint", ""}, {"LayoutShift", ""}, {"MemoryInfo", ""},
+    {"Performance", "now timeOrigin toJSON"}, {"PerformanceTiming", ""}, {"PerformanceNavigation", ""}, {"PerformanceEntry", ""}, {"PerformanceResourceTiming", ""}, {"PerformanceNavigationTiming", ""}, {"PerformanceServerTiming", ""}, {"PerformanceEventTiming", ""}, {"PerformanceLongTaskTiming", ""}, {"LargestContentfulPaint", ""}, {"LayoutShift", ""}, {"MemoryInfo", ""},
     {"Crypto", "getRandomValues randomUUID"},
-    {"Event", "timeStamp"}, {"IdleDeadline", ""}, {"AnimationTimeline", "currentTime"}, {"IntersectionObserverEntry", ""}, {"File", "lastModified"},
+    {"Event", "timeStamp"}, {"IdleDeadline", ""}, {"AnimationTimeline", "currentTime"}, {"Animation", "startTime currentTime"}, {"IntersectionObserverEntry", ""}, {"File", "lastModified"},
     {"Element", "clientWidth clientHeight clientTop clientLeft scrollWidth scrollHeight scrollTop scrollLeft"}, {"HTMLElement", "offsetWidth offsetHeight offsetTop offsetLeft"}, {"DOMRect", ""}, {"DOMRectReadOnly", ""}, {"SVGTextContentElement", "getComputedTextLength getSubStringLength"},
 };
 // What is told where Blink works it out and not at its door: a page reads localStorage.name and localStorage.getItem('name') there alike.

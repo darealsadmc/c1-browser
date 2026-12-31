@@ -144,8 +144,8 @@ the APIs above is made anew. These were found by reading them in a recording and
 
 | Value | Why it differs |
 |---|---|
-| `performance.toJSON()` | holds the time origin and the timing of the page |
-| `startTime` and `currentTime` of an animation | come from the clock of the renderer |
+| `performance.toJSON()`, up to build 52 | holds the time origin and the timing of the page |
+| `startTime` and `currentTime` of an animation, up to build 52 | come from the clock of the renderer |
 | computed style of something that moves | follows from the moment it is read |
 | the boundary of a `FormData` body, in its text and in `content-type` | random, made by Blink outside of `kAnswered` |
 | names, files, descriptions and types of plugins (`Plugin`, `MimeType`) with Brave's shields on | made up by the key of the shields |
