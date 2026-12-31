@@ -456,6 +456,15 @@ with each thing that never changed:
 | Whether a later write hit the place that is read | Asked for with `==`, since `4` and `'4'` name one place | `fits` |
 | How large an object is that a function of the language made | Kept as a formula if an input is in it | `fits` |
 
+### What a call moved
+
+A formula speaks of what was there when the instruction began. What is read behind `shift()`, `sort()` or another function
+that writes into a list is therefore a step of its own at its place among the calls. C1 says that it does not know:
+
+- a question about two such reads, if one way takes its `push()` back before it
+- a question about an entry of a map behind its `set()`
+- a list that a function given to its own `forEach()` writes into
+
 **What counts as input** (`src/from-input.js`): the arguments of the outermost call that has any, what is read out of them, and what the
 browser answers. Not what the interpreter works out from its own constants, and not what a function of the language gives for those
 (`src/language-functions.js`). In the first pass each place is noted where such a value goes into the program, a handler or code, and the

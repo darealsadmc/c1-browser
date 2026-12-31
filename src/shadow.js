@@ -1262,16 +1262,23 @@ export class Shadow {
       // A list that an instruction fills is as long as its input says, and no table of the code.
       if (Number.isInteger(key.v) && this.#eyes.isInStep?.()) this.#worked.add(target.id);
       if (Number.isInteger(key.v) && key.v >= this.#lengths.get(target.id)) {
-        this.#lengths.set(target.id, key.v + 1);
         // Who asks for the length behind that gets another one: `list[list.length] = 1; list[list.length] = 2;`
         longer = plus(key, 1);
+        // Another list can have ended behind this place already.
+        const end = this.#cells.get(`${target.id}.length`)?.node;
+        if (this.#isForCode && !key.low && !isFromEnd(key, target, end)) {
+          const before = this.#lengths.get(target.id);
+          const isKnown = this.#eyes.isOwnList?.(target);
+          longer = longest(isKnown ? constant(before) : this.#load(object, LENGTH, before), longer, longer.v);
+        }
+        this.#lengths.set(target.id, key.v + 1);
         this.#cells.set(`${target.id}.length`, { node: longer, epoch: this.#written, at: this.steps });
       }
       if (key.v === 'length' && typeof node.v === 'number') this.#lengths.set(target.id, node.v);
     }
     this.#eyes.write?.(cell, kept, object, key, was);
     if (key.v === 'length') this.#reached.delete(target?.id);
-    else if (!longer && !key.low && target instanceof Ref && target.what === 'Array' && Number.isInteger(key.v))
+    else if (!longer && !key.low && target?.what === 'Array' && Number.isInteger(key.v) && !isFromEnd(key, target))
       this.#reaches(target.id, key);
     if (key.v === 'length') this.#sized.set(target?.id, this.#epoch);
     // An entry behind the end says itself that the list is longer, unless a length was written right before, as pop()
@@ -1281,8 +1288,7 @@ export class Shadow {
 
   // An entry that was there can lie behind the end of another list. Not one that is found from the end.
   #reaches(id, key) {
-    const isFromEnd = key.op === '+' && key.args[0].op === 'cell' && key.args[0].args[1].v === 'length';
-    if (isFromEnd || !this.#lengths.has(id) || !this.#isForCode) return;
+    if (!this.#lengths.has(id) || !this.#isForCode) return;
     if (this.#reached.get(id)?.epoch !== this.#epoch) this.#reached.set(id, { epoch: this.#epoch, keys: [] });
     this.#reached.get(id).keys.push(key);
   }
@@ -2902,10 +2908,21 @@ export function isNumeric(node) {
 /** Whether a sum has a part from memory that nothing proves to be a number, so that it could join texts as well. */
 export const mayBeText = (node) => (node.op === '+' ? node.args.some(mayBeText) : isInMemory(node) && !isNumeric(node));
 const isInMemory = ({ op, args }) => op === 'cell' && args[0].v instanceof Ref && args[0].v.what !== 'scope';
-const longest = (a, b, v) =>
-  a.op === 'const' && b.op === 'const'
-    ? constant(v)
-    : { op: 'call', name: 'max', args: [constant(undefined), a, b], callee: constant(OTHER), v, pure: true, serial: 0 };
+// Whether a place is counted from how long its list is. `end`: that length, if the instruction made the list longer.
+const isFromEnd = (key, list, end) => {
+  const base = key.op === '+' && key.args[1].op === 'const' ? key.args[0] : key;
+  return base.op === 'cell' ? base.args[1].v === 'length' && base.args[0].v === list : !!end && base === end;
+};
+const longest = (a, end, v) => {
+  const b = end.op === '+' && end.args.every(({ op }) => op === 'const') ? constant(end.v) : end;
+  if (a.op === 'const' && b.op === 'const') return constant(v);
+  // `max(max(n, 1), 2)` is `max(n, 2)`, or a loop that fills a list gives one around the other.
+  const was = a.from?.isLongest ? a.from : a;
+  if (was.isLongest && was.args[2].op === 'const' && b.op === 'const')
+    return longest(was.args[1], constant(Math.max(was.args[2].v, b.v)), v);
+  const args = [constant(undefined), a, b];
+  return { op: 'call', name: 'max', args, callee: constant(OTHER), v, pure: true, serial: 0, isLongest: true };
+};
 export function plus(node, n) {
   if (!n) return node;
   const [base, more] =

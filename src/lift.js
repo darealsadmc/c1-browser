@@ -610,10 +610,9 @@ class Stretch {
   known = new Map(); // What functions gave whose result depends on nothing else, by their formula
   reads = new Map(); // What was in the places that were read
   asked = new Map(); // Number of a list that something was read from -> how long it was then
-  rewritten = new Set(); // All lists that a call wrote into
-  shifted = new Set(); // Those of them that something was read from or written into before
-  // What was read behind such a call or looked at in front of one: { node, since, at, written, isAsked, isUsed }.
-  // `written`: the targets written until then. isAsked, isUsed: it is a step if a question or anything else needs it.
+  shifted = new Map(); // Lists that a call wrote into -> the last such call
+  // What was read behind such a call or looked at in front of one: { node, since, at, written, isAsked }.
+  // `written`: the targets written until then. isAsked: it is a step also if only a question needs it.
   late = [];
   parents = []; // Runs of another program that a call in it began, see src/guests.js
   moves = new Set(); // These calls
@@ -1101,9 +1100,7 @@ function cut(records, dispatch, about, most) {
       case 'cell': {
         const [object, key] = node.args;
         // push() and pop() count on from a copy of the length that they found.
-        const turn = stretch.rewritten.has(object.v?.id)
-          ? stretch.calls.findIndex((c) => c.serial === node.serial)
-          : -1;
+        const turn = stretch.shifted.has(object.v?.id) ? stretch.calls.findIndex((c) => c.serial === node.serial) : -1;
         if (turn >= 0) return ['result', turn];
         if (isScope(object.v)) {
           run.scopes.set(placeName(node, names), object.v.id);
@@ -1459,18 +1456,23 @@ function cut(records, dispatch, about, most) {
   };
   const neededBy = (nodes) => {
     const needed = new Set(nodes.filter(Boolean));
-    for (const node of needed) for (const a of node.args ?? []) if (a) needed.add(a);
+    // `from`: what was written to the place that a read found
+    for (const node of needed) for (const a of [...(node.args ?? []), node.from]) if (a) needed.add(a);
     return needed;
   };
   // A formula speaks of what was there when the stretch began, and a question stands in front of all calls. What was
   // read behind a call that wrote into the list is a step at its place among the calls, if anything needs it.
   const withLateReads = (goals) => {
-    const { asSteps, calls, conditions, late, parents, seen, writes } = stretch;
-    const asked = neededBy(conditions.map(({ node }) => node));
-    const used = neededBy([...writtenNodes(), ...goals, ...calls]);
+    const { asSteps, calls, conditions, late, meetings, parents, seen, writes } = stretch;
+    // push() and pop() count on from a copy of the length that they read, which has its number.
+    const numbersIn = (nodes) => new Set([...neededBy(nodes)].map((node) => node.serial ?? node));
+    const places = meetings.flatMap(({ read, written }) => [read, written]); // Whether two are one is asked as well
+    const asked = numbersIn([...conditions.map(({ node }) => node), ...places]);
+    const used = numbersIn([...writtenNodes(), ...goals, ...calls]);
     const all = [...writes.values(), ...seen.map(([, w]) => w)];
-    for (const { node, since, written, isAsked, isUsed } of late.sort((a, b) => b.since - a.since || b.at - a.at)) {
-      if (!((isAsked && asked.has(node)) || (isUsed && used.has(node))) || calls.includes(node)) continue;
+    for (const { node, since, written, isAsked } of late.sort((a, b) => b.since - a.since || b.at - a.at)) {
+      const isIn = (needed) => needed.has(node.serial ?? node);
+      if (!((isAsked && isIn(asked)) || isIn(used)) || calls.includes(node)) continue;
       if (node.op !== 'cell') asSteps.add(node);
       for (const w of all) if (w.since > since || (w.since === since && !written.has(w.target))) w.since++;
       for (const parent of parents) if (parent.call >= since) parent.call++;
@@ -1883,17 +1885,16 @@ function cut(records, dispatch, about, most) {
       return;
     }
     const isInTurn = !!stretch?.shifted.has(object.v?.id);
-    if (stretch && hasFormulas && !isInTurn && (isMemory(object, key) || isKept(object, key))) meet(object, key);
+    if (stretch && hasFormulas && (isMemory(object, key) || isKept(object, key))) meet(object, key);
     if (stretch && hasFormulas && isIndex(key.v)) isStillThere(object, key);
     // Also what no formula names in the end: another step may need it to try its formula here.
     const isEntry = isMemory(object, key) || (isKept(object, key) && !isCode(node.v));
     if (stretch && isEntry && node.op === 'cell' && !node.from) {
-      const { asked, calls, late, rewritten, writes } = stretch;
-      if (rewritten.has(object.v.id)) {
+      const { asked, calls, late, writes } = stretch;
+      if (isInTurn) {
         const written = new Set([...writes.values()].flatMap((w) => (w.target ? [w.target] : [])));
-        late.push({ node, since: calls.length, at: node.serial, written, isAsked: true, isUsed: isInTurn });
-      }
-      if (!isInTurn && !asked.has(object.v.id)) {
+        late.push({ node, since: calls.length, at: node.serial, written, isAsked: true });
+      } else if (!asked.has(object.v.id)) {
         const isWritten = [...writes.values()].some(({ target }) => target?.[0].v === object.v);
         asked.set(object.v.id, isWritten ? undefined : shadow.lengthOf(object.v));
       }
@@ -2072,7 +2073,11 @@ function cut(records, dispatch, about, most) {
   // `isOver`: the read found what a write put there, and this is a later write, which would have replaced it.
   // `isWrite`: `key` is written to as well, and of two writes to one place only the later one is an effect.
   const meet = (object, key, isWrite = false) => {
-    const inIt = [...stretch.writes.values()].map(({ target }) => target).filter((t) => t && t[0].v === object.v);
+    // What was written before a call that moved it lies elsewhere by now.
+    const turn = stretch.calls.indexOf(stretch.shifted.get(object.v?.id));
+    const inIt = [...stretch.writes.values()].flatMap(({ target, since }) =>
+      target?.[0].v === object.v && since > turn ? [target] : [],
+    );
     const found = inIt.findLastIndex((target) => isOnePlace(target[1].v, key.v));
     const read = key.accessor ?? key; // A getter and a setter are one property with what else has its name
     inIt.forEach(([, to], n) => {
@@ -2237,15 +2242,15 @@ function cut(records, dispatch, about, most) {
     if (stretch?.calls.includes(node)) for (const id of ids) rewrites(node, id);
   };
   const rewrites = (node, id) => {
-    const { asked, late, looks, moves, rewritten, shifted, writes } = stretch;
+    const { asked, late, looks, moves, shifted, writes } = stretch;
     for (const [n, look] of looks.entries()) {
       if (!canSee(look.node, inside, (v) => v?.id === id)) continue;
       const written = new Set([...writes.values()].flatMap((w) => (w.target && !(w.looks > n) ? [w.target] : [])));
-      late.push({ ...look, at: look.node.serial, written, isAsked: rewritten.has(id), isUsed: true });
+      late.push({ ...look, at: look.node.serial, written, isAsked: shifted.has(id) });
     }
-    rewritten.add(id);
+    shifted.set(id, node);
     const isWritten = [...writes.values()].some(({ target }) => target?.[0].v?.id === id);
-    if (asked.has(id) || isWritten) moves.add(node) && shifted.add(id);
+    if (asked.has(id) || isWritten) moves.add(node);
   };
   // `o.m = x; if (o.hasOwnProperty('m')) …`: conditions are asked at the beginning of an instruction, so a call that
   // looks at what was written before it has to be a step for that.

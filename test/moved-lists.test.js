@@ -100,6 +100,22 @@ const QUESTIONS = {
   'looked at before reverse()': 'const f = x.join(); x.reverse(); r[t] = f + x.join();',
   'looked at behind shift()': 'x.shift(); if (x.includes(12)) x.shift(); r[t] = x.join();',
 };
+// Which entry is the last one depends on how long the list was, also behind a write that made it longer (#570).
+const ENDS = {
+  'at() behind shift() and a write': 'x.shift(); x[3] = x.length; r[t] = x.at(-1) + x.indexOf(5);',
+  'length - 1 behind shift() and a write': 'x.shift(); x[3] = y; r[t] = x[x.length - 1] + x[0];',
+  'pop() behind shift() and a write': 'x.shift(); x[3] = y; r[t] = x.pop() + "," + x.length;',
+  'slice() behind shift() and a write': 'x.shift(); x[3] = y; r[t] = x.slice(-1)[0] + x[0];',
+  'lastIndexOf() behind shift() and a write': 'x.shift(); x[3] = y; r[t] = x.lastIndexOf(y) + x.length;',
+  'the last two behind shift() and a write': 'x.shift(); x[2] = y; r[t] = x.at(-1) + "," + x.at(-2);',
+  'at() behind a write': 'x[4] = y; r[t] = x.at(-1) + "," + x.length;',
+  'pop() behind a write': 'x[3] = y; r[t] = x.pop() + "," + x.join();',
+  'a write to the last behind splice()': 'x.splice(1, 1); x[2] = y; x[x.length - 1] += 1; r[t] = x.join();',
+  'at() behind sort() and a write': 'x.sort(); x[0] = y; r[t] = x[y & 1] + "," + x.at(-1);',
+  'an entry behind shift() and push()': 'x.shift(); x.push(y); r[t] = x.at(-1) + x[3];',
+  'the length behind shift() and push()': 'x.shift(); x.push(y); if (x.length > 4) r[t] = 1; else r[t] = x.length;',
+  'an entry behind unshift() and pop()': 'x.unshift(y); const a = x.pop(); r[t] = a + "," + x[4];',
+};
 // The list that the program begins with: what of it stands in the lines before the call.
 function beginOf({ made, lifted }) {
   const { lines } = peeled(made, lifted.globals);
@@ -126,17 +142,20 @@ const MORE = [
   [[6, 5, 12, 7], 6, 6],
   [[2, 2, 2, 2, 2], 2, 2],
 ];
-for (const [name, body] of Object.entries(QUESTIONS))
+for (const [name, body] of Object.entries({ ...QUESTIONS, ...ENDS }))
   for (const [kind, scriptOf] of Object.entries(KINDS))
     test(`a question about a list that moved, ${kind}: ${name}`, { skip }, async () => {
       const source = scriptOf(body, '');
       const found = await read(source, RECORDED);
       const { code } = found.made ?? {};
       assert.ok(code && !code.includes('unexplained('), String(found.why));
+      let right = 0;
       for (const inputs of [RECORDED, ...OTHERS, ...MORE])
         try {
           assert.equal(runs(found, inputs, RECORDED), answer(source, inputs), code);
+          right++;
         } catch (e) {
           if (inputs === RECORDED || !/never went|never ran/.test(e.message)) throw e;
         }
+      if (name in ENDS) assert.ok(right > 3, `${right} right`);
     });
