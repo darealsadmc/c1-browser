@@ -4,7 +4,8 @@
 import { execFileSync } from 'node:child_process';
 import { Writer, writeCode, writeLongTexts, writeSettings } from '../src/core.js';
 import { decodersOf } from '../src/decoders.js';
-import { isSame, OTHER, Ref, Shadow, stepsOf } from '../src/shadow.js';
+import { MadeFunctions } from '../src/made-functions.js';
+import { codesOf, isSame, OTHER, Ref, Shadow, stepsOf } from '../src/shadow.js';
 import { core } from './core.js';
 import { Helped } from './helped.js';
 
@@ -32,6 +33,25 @@ export const FOR_PROGRAMS = {
 };
 
 // ---- What the core is asked
+// What the texts of the functions say, which core/src/walk/made_functions.rs has no parser for
+function writeMade(to, records) {
+  const codes = records.length ? codesOf(records) : new Map();
+  const functions = new MadeFunctions(records);
+  functions.watch(codes);
+  to.number(codes.size);
+  for (const code of codes.values()) {
+    const known = functions.read(code);
+    const all = [functions.isClosed(code), known, known?.isAtOnce, known?.isWhole];
+    to.number(all.reduce((sum, is, n) => sum + (is ? 2 ** n : 0), 0));
+    if (!known) continue;
+    to.number(known.takes.length);
+    for (const { level, slot, isWritten, isFixed, name } of known.takes) {
+      to.number(level, slot, (isWritten ? 1 : 0) + (isFixed ? 2 : 0));
+      to.text(name);
+    }
+    to.text(known.text);
+  }
+}
 /** The question that `answer` in core/src/walk/digest.rs reads, with its size in front. */
 export function questionOf(records, steps, how, { every, log = [0, 0], settings, walks = 1 }) {
   const to = new Writer();
@@ -42,6 +62,7 @@ export function questionOf(records, steps, how, { every, log = [0, 0], settings,
   writeSettings(to, settings);
   to.number(walks);
   to.bytes(steps);
+  writeMade(to, how & HELPED ? records : []);
   const question = to.all();
   const size = Buffer.alloc(8);
   size.writeBigUInt64LE(BigInt(question.length));
@@ -202,11 +223,16 @@ class Listener {
   // What the helpers of the lift say to what was heard just now
   help(ask) {
     if (!(this.how & HELPED)) return;
-    const { nodes = [], values = [], numbers = [], places = [] } = ask((this.helped ??= new Helped(this.shadow)));
+    const {
+      nodes = [],
+      values = [],
+      numbers = [],
+      places = [],
+    } = ask((this.helped ??= new Helped(this.shadow, this.records)));
     this.hear('helped', nodes, [...values.map(ofValue), ...numbers.map(ofNumber), ...places.map(ofPlace)]);
   }
   helpQuietly(tell) {
-    if (this.how & HELPED) tell((this.helped ??= new Helped(this.shadow)));
+    if (this.how & HELPED) tell((this.helped ??= new Helped(this.shadow, this.records)));
   }
   // What only src/taint.js asks for. Which objects are shared, or are the browser's, their numbers say here.
   eyesForSources() {
@@ -276,6 +302,7 @@ class Listener {
       },
       findsScope: (f, level, scope) => {
         this.hear('findsScope', [], [levelOf(level), scope]);
+        this.helpQuietly((helped) => helped.findsScope(f, level, scope));
         found.splice(0, 3, ...[scope, ...found.filter((one) => one !== scope)].slice(0, 3));
       },
       caught: (f, isKnown, by) => this.hear('caught', [f.acc, by], [isKnown ? 1 : 0]),
@@ -295,9 +322,9 @@ class Listener {
       counts: (node) => this.hear('counts', [node]),
       takesAsMany: (count) => this.hear('takesAsMany', [count]),
       takes: (nodes) => this.hear('takes', nodes),
-      makes: (v) => {
+      makes: (v, f) => {
         this.hear('makes', [], [ofValue(v)]);
-        this.helpQuietly((helped) => helped.makes(v));
+        this.helpQuietly((helped) => helped.makes(v, f));
       },
       numbered: (was, v) => {
         this.hear('numbered', [], [ofValue(was), ofValue(v)]);
@@ -395,6 +422,7 @@ export function fromJavaScript(records, steps, how, { every, log = [0, 0], setti
   let milliseconds = 0;
   for (let n = 0; n < walks; n++) {
     listener = new Listener(how, every, log);
+    listener.records = own;
     boxes.clear();
     listener.shadow = new Shadow(own, how & QUIET ? cutsOf(listener) : listener.eyes());
     if (how & PRECISE) listener.shadow.precise = true;

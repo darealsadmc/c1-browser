@@ -29,6 +29,7 @@ mod helped;
 pub mod host;
 mod kept;
 pub mod list_changes;
+pub mod made_functions;
 mod memory;
 mod moved;
 mod names;

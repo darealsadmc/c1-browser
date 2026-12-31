@@ -293,7 +293,7 @@ impl<const IS_PROGRAM: bool> Digest<IS_PROGRAM> {
     }
 }
 // A scope is called `c12`.
-fn scope_number(s: &State, scope: Holder) -> u32 {
+pub(super) fn scope_number(s: &State, scope: Holder) -> u32 {
     s.id_text(scope).err().and_then(|name| name[1..].parse().ok()).unwrap_or(0)
 }
 fn level_of(level: Option<i64>) -> u32 {
@@ -374,6 +374,7 @@ impl<const IS_PROGRAM: bool> Eyes for Digest<IS_PROGRAM> {
     fn finds_scope(&mut self, s: &mut State, level: Option<i64>, scope: Holder) {
         let more = [level_of(level), scope_number(s, scope)];
         self.hear(s, "findsScope", &[], &more);
+        self.help_quietly(s, |helped, s| helped.finds_scope(s, level, scope));
         self.found.retain(|one| *one != scope);
         self.found.insert(0, scope);
         self.found.truncate(3);
@@ -628,18 +629,25 @@ pub fn answer(question: &[u8], clock: &dyn Fn() -> u64) -> Result<Vec<u8>, Fault
     let walks = bytes.number()?;
     let size = bytes.number()? as usize;
     let steps = bytes.take(size)?;
+    let mut in_text = super::made_functions::read(bytes)?;
     let asked = Question { how, every, log, settings, steps };
     let mut shared = Shared { keys, ..Shared::default() };
     let mut out = Vec::new();
     for _ in 0..walks {
         let long = LongTexts::new(&constants, in_source.clone(), &shared, &mut texts);
         let state = State::new(&code, &asked.settings, &mut shared, std::mem::take(&mut texts), long);
+        let helped = Helped::new(&code, std::mem::take(&mut in_text));
         let walked = if how & PROGRAM != 0 { walked::<true> } else { walked::<false> };
-        (out, texts) = walked(state, &asked, clock);
+        (out, texts) = walked(state, &asked, helped, clock);
     }
     Ok(out)
 }
-fn walked<const IS_PROGRAM: bool>(state: State, asked: &Question, clock: &dyn Fn() -> u64) -> (Vec<u8>, Texts) {
+fn walked<const IS_PROGRAM: bool>(
+    state: State,
+    asked: &Question,
+    helped: Helped,
+    clock: &dyn Fn() -> u64,
+) -> (Vec<u8>, Texts) {
     let eyes = Digest::<IS_PROGRAM> {
         how: asked.how,
         every: asked.every,
@@ -654,7 +662,7 @@ fn walked<const IS_PROGRAM: bool>(state: State, asked: &Question, clock: &dyn Fn
         events: 0,
         chunks: Vec::new(),
         lines: String::new(),
-        helped: Helped::default(),
+        helped,
     };
     let begun = clock();
     let mut walk = Walk::new(state, eyes, &asked.steps, asked.steps.len());

@@ -440,6 +440,9 @@ impl<E: Eyes> Walk<'_, E> {
                 let f = self.state.frame()?;
                 let inner = f.inner;
                 f.forms.own.retain(|own| own.at != inner);
+                if let Some(found) = &f.forms.found {
+                    found.borrow_mut().remove(&(-inner - 1));
+                }
                 // It holds the scope from before now
                 if let Some(place) = f.registers.get_mut(slot as usize) {
                     place.node = NONE;

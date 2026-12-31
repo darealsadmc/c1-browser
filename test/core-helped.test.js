@@ -433,6 +433,103 @@ export function scopesOf(seed) {
     return s;
   })(new Uint8Array(400).map((_, n) => n * 7 % 11), 2);`;
 }
+// Handlers that make functions of their own variables and hand them to the language, to others or keep them. What such
+// a function uses was seen in some of them only when it ran, when its maker ran, or in another call of that one.
+export function madeOf(seed) {
+  const next = randomFrom(seed);
+  const below = (n) => next() % n;
+  const any = (all) => all[below(all.length)];
+  const own = () => any(['y', 'y', 'k', 't', 'x.length', 'own', 'word.length', 'plus(y)', 'last', '7', 'n']);
+  const shared = () =>
+    any(['long.length', 'table[0]', 'mark', 'mark', 'abs(y)', 'tied(1)', 'r[1]', 'c[1]', 'texts[1].length']);
+  const used = () => (below(4) ? own() : shared());
+  // Some programs only make functions that call others or keep some.
+  const isNarrow = below(3) === 0;
+  const does = () => any(isNarrow ? [calls, calls, keeps] : [simple, simple, nested, calls, keeps])();
+  const simple = () =>
+    any([
+      () => `one + ${used()}`,
+      () => `one * ${used()} - ${used()}`,
+      () => `(one > 9 ? ${used()} : ${used()})`,
+      () => `{ sum += one * ${used()}; return sum; }`,
+      () => `{ let q; for (q in { a: 1 }) one++; return one + ${used()} + q.length; }`,
+    ])();
+  const nested = () =>
+    any([
+      () => `x.filter((two) => two > one + ${used()}).length`,
+      () => `{ let far = one; return (() => far + ${used()})() + ${used()}; }`,
+      () => `{ const more = (w) => w + y + ${used()}; return more(one) + inner(one); }`,
+      () => `{ const all = [1].map((two) => two + one + ${used()}); return all[0]; }`,
+    ])();
+  const wide = `{${' '.repeat(60)}/*here*/`;
+  const calls = () =>
+    any([
+      () => `${any(['early', 'after', 'held', 'inner', 'zero', 'zero'])}(one) + ${own()}`,
+      () => `${wide} return other(one) + ${own()}; }`,
+    ])();
+  const keeps = () =>
+    any([
+      () => `{ lost.push(() => one + ${used()}); return ${used()}; }`,
+      () => `{ lost.push((w) => w + mark + ${own()}); return here + mark; }`,
+      () => `{ if (one > 6) lost.push(() => ${used()}); return [].map((two) => two + one + ${used()}).length; }`,
+    ])();
+  const inside = () => `{ 'use strict'; return (() => (this ? 0 : one) + ${own()})(); }`;
+  const made = () =>
+    any([
+      () => `(one) => ${does()}`,
+      () => `(one) => ${does()}`,
+      () =>
+        `function (one) ${any([inside(), `{ return ${used()} + one; }`, `{ return (() => one + arguments.length)(); }`])}`,
+    ])();
+  const call = () =>
+    any([
+      () => `r[t] = x.${any(['map', 'filter', 'some', 'find', 'forEach', 'flatMap'])}(${made()});`,
+      () => `r[t] = x.map(${made()}).map(${made()});`,
+      () => `r[t] = x.reduce((sum, one) => sum + one * ${used()}, ${own()});`,
+      () => `kept = ${made()}; r[t] = kept(y);`,
+      () => `r[t] = x.map(kept);`,
+      () => `lost.push(${made()});`,
+      () => `if (y > 5) lost.push(${made()}); else mark = y;`,
+      () => `r[t] = [].map(${made()}).length;`,
+      () => `r[t] = own_.map(${made()});`,
+      () => `F.push(${made()}); r[t] = ${any(['F[c[p++] % F.length](k)', 'x.map(F[F.length - 1])'])};`,
+      () => `for (let n = 0; n < 2; n++) { r[t] = x.map((one) => one * n + ${used()}); }`,
+      () => `for (let n = 0; n < 2; n++) { let far = n + y; F.push(() => far + ${used()}); r[t] = F.at(-1)(); }`,
+      () => `{ const all = [1, 2].map((n) => (one) => one * n + ${own()}); r[t] = x.map(all[1], all[${below(2)}]); }`,
+      () => `try { throw y; } catch (e) { lost.push((one) => one + e + ${used()}); if (y > 4) r[t] = e; }`,
+      () => `{ const all = [1, 2].map((n) => { try { throw n; } catch (e) { return (one) => one + e + ${own()}; } });
+        r[t] = x.map(all[1], all[0]); }`,
+      () =>
+        `{ const get = () => y + ${used()}, o = {}; Object.defineProperty(o, 'a', { get }); held(get); r[t] = o.a; }`,
+      () =>
+        `for (let m = 0; m < 2; m++) try { throw m; } catch (e) { lost.push((one) => one + e + ${used()}); r[t] = e; }`,
+      () => `try { throw y; } catch (e) { r[t] = x.map((one) => one + e + ${used()}); }`,
+      () => `long = '${any(['a', 'ab', 'abcd'])}'.repeat(${any([60, 101, 120])}); r[t] = x.map(() => long.length);`,
+      () => `long = '${'z'.repeat(any([198, 205]))}'; r[t] = x.map((one) => one + long.length);`,
+      () => `table = ${any(['c', 'x', 'r', '[1, 2]', 'x.slice()', 'X[y % 3]', 'X[1]', 'c[0]', 'texts'])};`,
+      () => `r[4] = ${any(['[1, 2]', 'x', 'c'])}; table = r[4]; r[t] = x.map((one) => one + table[0]);`,
+      () => `r[t] = x.map((one) => one + table[0]);`,
+      () =>
+        `abs = ${any(['Math.abs', 'plus', 'tied', 'hold', 'hold', '(w) => w + y'])}; r[t] = x.map((one) => abs(one) + ${own()});`,
+    ])();
+  const body = () => `const x = X[c[p++] % 3], y = c[p++], t = 2 + c[p++] % 3; let k = y + 1, sum = 0, n = 2;
+      const own = y * 2, word = 'ab', last = r[t]; const inner = (w) => w + ${used()}, held = (w) => ${any(['w', 'w + k', 'w + X.length'])};
+      ${call()} ${call()} ${any([call, () => ''])()} ${any(['k = 5;', '', '', 'after = (w) => w + here;'])}`;
+  const far = `let mark = 3, long = 'cd'.repeat(${any([99, 101, 110])}), table = ${any(['[3, 4]', 'given'])}, abs = Math.abs, after = (w) => w;
+    const lost = [], plus = (w) => w + 1, tied = plus.bind(null, 2), texts = ['ab', 'ef'.repeat(105)], early = (w) => w + here, zero = (0, eval)('(w) => w + 1');
+    const other = (0, eval)(' '.repeat(00000) + '(w) => w + here');`;
+  const start = `const X = [[5, 12, 7], [1, 2], [40, 3, 9]], r = [1, 2, 3, 4, 5], F = [(w) => w]; let p = 0, kept = (w) => w; const hold = tied;
+    const own_ = { map(f) { kept = f; return f(1); } };`;
+  const rounds = `for (let i = 0; i < ${any([4, 9, 14])}; i++)`;
+  const [a, b, d] = [body(), body(), body()];
+  const run = below(2)
+    ? `${rounds} { switch (c[p++] % 3) { case 0: { ${a} break; } case 1: { ${b} break; } default: { ${d} } } }`
+    : `const H = [() => { ${a} }, function () { ${b} }, () => { ${d} }]; ${rounds} H[c[p++] % 3]();`;
+  const given = 'new Uint8Array(400).map((_, n) => (n * 7 + (n >> 3)) % 11)';
+  const text = `globalThis.here = 1; (function (given) { ${far} return (function (c) { ${start} ${run} return r; })(given); })(${given});`;
+  // A function of another script, at the same place in it as one that calls it
+  return text.replace('00000', String(Math.max(0, text.indexOf('/*here*/') - 30)).padEnd(5));
+}
 const NO_NAMES = new Set(['new', 'Set', 'flatMap', 'names', 'split']);
 const [SEED, COUNT] = [Number(process.env.C1_SEED ?? 1), Number(process.env.C1_COUNT ?? 24)];
 const RANDOM = Object.fromEntries(Array.from({ length: COUNT }, (_, n) => [`random ${SEED + n}`, programOf(SEED + n)]));
@@ -507,6 +604,13 @@ test('Rust knows which functions leave what they get as it is', () => {
 for (let n = 0; n < COUNT; n++)
   test(`the helpers know the same scopes of ${SEED + n}`, { skip: noCore || noHook }, async () => {
     const [records] = await traceOf(scopesOf(SEED + n));
+    const found = compared(records, FOR_PROGRAMS['as for a program, with the helpers of the lift']);
+    assert.ok(found.isEqual, `${found.eye} in step ${found.step}\n${JSON.stringify(found.lines, null, 1)}`);
+    assert.ok(found.core.events > 100 && !found.core.fault);
+  });
+for (let n = 0; n < COUNT; n++)
+  test(`the helpers know the same functions of ${SEED + n}`, { skip: noCore || noHook }, async () => {
+    const [records] = await traceOf(madeOf(SEED + n));
     const found = compared(records, FOR_PROGRAMS['as for a program, with the helpers of the lift']);
     assert.ok(found.isEqual, `${found.eye} in step ${found.step}\n${JSON.stringify(found.lines, null, 1)}`);
     assert.ok(found.core.events > 100 && !found.core.fault);

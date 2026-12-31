@@ -2,6 +2,7 @@
 //! asks those of src/ the same. Which object is the program and what was never written, numbers decide here.
 
 use super::before_run::{BeforeRun, Spot};
+use super::code::Code;
 use super::code_literals::CodeLiterals;
 use super::counted::counted_from;
 use super::ends::ListEnds;
@@ -9,6 +10,7 @@ use super::flows::PossibleFlows;
 use super::from_input::{FromInput, Source};
 use super::kept::{About, KeptByInstruction, KeptFormulas, MadeOfProgram, Rewritten, Run, Tables};
 use super::list_changes::{Change, ListChanges};
+use super::made_functions::{InText, MadeFunctions};
 use super::moved::{changer_of, CopiedLists};
 use super::names::{place_name, Names, Pieces, PlaceName, Program, Unit};
 use super::node::{Kind, Op, N, NONE};
@@ -49,6 +51,7 @@ pub struct Helped {
     loads: u64, // The program begins with one of them
     copies: ScopeCopies,
     met: Met,
+    functions: MadeFunctions,
 }
 /// Whom the copies of scopes are asked about at the end, in the order in which they were met
 #[derive(Default)]
@@ -79,8 +82,8 @@ struct Rules {
     puts: u64,
     last: Option<N>,
 }
-impl Default for Helped {
-    fn default() -> Self {
+impl Helped {
+    pub fn new(code: &Code, in_text: Vec<InText>) -> Self {
         let flows = [PossibleFlows::new(true), PossibleFlows::new(false)];
         Helped {
             unproven: UnprovenNumbers::default(),
@@ -99,6 +102,7 @@ impl Default for Helped {
             loads: 0,
             copies: ScopeCopies::default(),
             met: Met::default(),
+            functions: MadeFunctions::new(code, in_text),
         }
     }
 }
@@ -143,6 +147,7 @@ impl Helped {
             self.before.end(s, &is_program);
         }
         said.numbers.push(self.of_setup(s, node, object));
+        self.of_made(s, node, object, &mut said);
         if let Some(entries) = self.literals.table(s, object) {
             said.numbers.push(entries.len() as f64);
             said.values.extend(entries.iter().flat_map(|(key, v)| [*key, *v]));
@@ -191,6 +196,9 @@ impl Helped {
         }
         if cell.is_some() {
             self.wrote(s, [node, object, key]);
+            if self.loads < FIRST_WALK && s.what(s.v(object)) == Some(What::Scope) {
+                self.functions.wrote(s, cell, node);
+            }
         }
         let list = s.v(object);
         let Some(id) = s.id_of(list).filter(|_| cell.is_some() && s.what(list) == Some(What::Array)) else {
@@ -283,6 +291,11 @@ impl Helped {
     }
     pub fn enter(&mut self, s: &mut State) {
         self.enters(s);
+        if self.loads < FIRST_WALK {
+            self.functions.enter(s);
+        } else {
+            self.functions.marks(s);
+        }
         let is_outside = s.frames.len() <= OUTSIDE + 1;
         let caller = s.frames.len().checked_sub(2).map(|n| s.frames[n].id);
         let Some(frame) = s.frames.pop() else { return };
@@ -316,8 +329,49 @@ impl Helped {
             self.copies.is_of_loop(self.run(), level, scope);
         }
     }
-    pub fn makes(&mut self, s: &State, v: Val) {
+    pub fn finds_scope(&mut self, s: &mut State, level: Option<i64>, scope: Holder) {
+        if self.loads < FIRST_WALK {
+            self.functions.found(s, level, scope);
+        }
+    }
+    // One read is the end of the first walk through the program, and the rest is the second one.
+    fn of_made(&mut self, s: &mut State, node: N, object: N, said: &mut Said) {
+        let made = &mut self.functions;
+        if self.loads < FIRST_WALK {
+            if s.what(s.v(object)) == Some(What::Scope) {
+                made.reads(s, node);
+            }
+            if self.loads % 64 == 63 {
+                made.refuse_running(s);
+            }
+            if let Some(function) = made.number_of(s, s.v(node)).filter(|function| function % 6 == 5) {
+                made.refuse(function);
+            }
+        } else if self.loads == FIRST_WALK {
+            made.settle(s.code, |of| of.start % 7 == 3);
+        }
+        said.numbers.push(made.running(s).map_or(0.0, |function| f64::from(function) + 1.0));
+        if self.loads >= FIRST_WALK {
+            self.of_function(s, s.v(node), said);
+        }
+    }
+    fn of_function(&self, s: &mut State, v: Val, said: &mut Said) {
+        let made = &self.functions;
+        if s.what(v) != Some(What::Function) {
+            return;
+        }
+        said.numbers.extend([made.calls_stay(s, v), made.is_written(s, v)].map(f64::from));
+        let Some(takes) = made.takes_of(s, v) else { return };
+        for one in takes.iter() {
+            let scope = one.scope.map_or(-1.0, |scope| f64::from(super::digest::scope_number(s, scope)));
+            let name = of_units(s.words.text(one.name).encode_utf16());
+            let is = [one.is_fixed, one.is_written].map(f64::from);
+            said.numbers.extend([one.level as f64, f64::from(one.slot), is[0], is[1], scope, name]);
+        }
+    }
+    pub fn makes(&mut self, s: &mut State, v: Val) {
         self.copies.makes(s, self.run(), v);
+        self.functions.makes(s, v);
         self.met.made.push(v);
     }
     // Which functions run the interpreter again and which are busy, their numbers decide.
@@ -414,7 +468,18 @@ impl Helped {
         }
         numbers.extend(programs.iter().map(|program| f64::from(rewritten.has(*program))));
         numbers.extend(self.of_copies(s));
-        Said { numbers, ..Said::default() }
+        let mut said = Said { numbers, ..Said::default() };
+        if self.loads < FIRST_WALK {
+            self.functions.settle(s.code, |of| of.start % 7 == 3);
+        }
+        for v in &self.met.made {
+            self.of_function(s, *v, &mut said);
+        }
+        let texts = self.functions.texts(s.code);
+        let mut texts: Vec<_> = texts.map(|(about, text)| (about, of_units(text.iter().copied()))).collect();
+        texts.sort_unstable_by_key(|(about, _)| *about);
+        said.numbers.extend(texts.iter().map(|(_, text)| *text));
+        said
     }
 }
 impl Said {
@@ -432,6 +497,7 @@ impl Said {
 }
 const SET_UP: u64 = 40; // Reads until the program begins
 const SCOPED: u64 = 16; // Reads until the next run, for the copies of scopes
+const FIRST_WALK: u64 = 150; // Reads until what it found of functions is asked for
 const EACH: u64 = 4; // Reads of an entry until the next instruction begins
 const RUN: u64 = 32; // Reads until the next run
 const SETTLED: u64 = 50; // Reads until the names are given once more

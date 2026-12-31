@@ -5,6 +5,7 @@
 use super::closures::{Changes, OwnScope};
 use super::code::{Does, Instruction, Kept};
 use super::eyes::Eyes;
+use super::made_functions::Found;
 use super::node::{Call, Kind, Node, Nodes, Op, N, NONE};
 use super::place::{Holder, Key, Place, Set, Table, ASSIGN, BOXES, LENGTH, SLICE};
 use super::state::{Match, Pending, Setting, State, CALL};
@@ -102,6 +103,10 @@ pub(super) struct FrameForms {
     pub own: Vec<OwnScope>,
     /// The scopes outside of its code, by their level
     pub levels: Vec<(i64, N)>,
+    // What core/src/walk/made_functions.rs knows of it
+    pub found: Option<Found>,
+    pub made: Option<usize>,
+    pub within: Option<u32>,
     names: Option<(N, u64)>,
     /// The number of the round and the names, when it was asked whether there is one more
     over: Option<(N, N, u32)>,
@@ -119,6 +124,9 @@ impl Default for FrameForms {
             found_at: 0,
             own: Vec::new(),
             levels: Vec::new(),
+            found: None,
+            made: None,
+            within: None,
             names: None,
             over: None,
         }
