@@ -23,7 +23,7 @@ export function toldEnd(end) {
   const { go, back, returns } = end;
   return { ...(go !== undefined && { go }), ...(back && { back }), ...(returns && { returns: told(returns) }), ...pcs };
 }
-export const toldStatement = ({ to, f, kept, wild, fn, flag, push, pcs }) => ({
+export const toldStatement = ({ to, f, kept, wild, fn, flag, push, isPopped, pcs }) => ({
   to: told(to),
   f: told(f),
   ...(kept && { kept }),
@@ -31,6 +31,7 @@ export const toldStatement = ({ to, f, kept, wild, fn, flag, push, pcs }) => ({
   ...(fn !== undefined && { fn }),
   ...(flag && { flag: told(flag) }),
   ...(push && { push: told(push) }),
+  ...(isPopped && { popped: true }),
   pcs,
 });
 export const toldBlocks = (blocks) =>

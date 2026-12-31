@@ -268,6 +268,7 @@ impl<'a> Frames<'a> {
             runs: None,
             flag: None,
             push: None,
+            is_popped: false,
             made_of: made_of.clone(),
         };
         Ok(Some(Row { s: Cow::Owned(s), is_useless: false, does: Does::Writes { to, f } }))

@@ -57,6 +57,7 @@ pub fn take_returns_out(
                 runs: None,
                 flag: None,
                 push: None,
+                is_popped: false,
                 made_of: made_of.clone(),
             };
             b.body = values.iter().map(gives).collect();

@@ -11,6 +11,7 @@ pub mod letters;
 pub mod live;
 pub mod order;
 pub mod places;
+pub mod pops;
 pub mod shorten;
 pub mod structure;
 
@@ -36,6 +37,8 @@ pub struct Statement {
     pub flag: Option<F>,
     /// It is `list.push(f)` for this list.
     pub push: Option<F>,
+    /// It fills the place of an entry that was taken off the end, or makes the list shorter, see pops.rs.
+    pub is_popped: bool,
     /// The addresses of the instructions that it was made of, each once
     pub made_of: Vec<f64>,
 }
@@ -81,6 +84,13 @@ impl End {
         match self {
             End::Choice { yes, no, .. } => [yes.lasts(), no.lasts()].concat(),
             End::Last(last) => vec![last],
+        }
+    }
+    /// What it asks
+    pub fn tests(&self) -> Vec<F> {
+        match self {
+            End::Choice { test, yes, no, .. } => [vec![*test], yes.tests(), no.tests()].concat(),
+            End::Last(_) => Vec::new(),
         }
     }
     /// What it asks and what it returns

@@ -68,6 +68,9 @@ VMs whose registers are closures. Of 29 planted faults 25 showed. Not reached: a
 program that is given such a scope, a key of a place that is such a scope, both of these as what is handed on, and an
 object that a formula stood for when the run began and that no key leads to.
 
+`core/src/flow/pops.rs` takes `refills`, `pops` and `popsOf` of `src/decompile.js`. `test/core-pops.test.js` compares both
+on random lines, and runs these before and after on real lists. All 33 planted faults showed.
+
 ## Not taken yet
 
 - What only the formulas of a program need, all that hangs on `isNew` of the eyes: spreads, `for in`, accessors,
