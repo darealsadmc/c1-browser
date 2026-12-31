@@ -252,4 +252,12 @@ every question about every step and place. 3,000 of them had no difference. Of 4
 three cannot change an answer. How many bytes it takes (`bytes`) is not there yet. `values-before`, what variables hold
 before a run, is compared there as well: of 18 planted faults 16 were shown, and the other two cannot change an answer.
 
+`same-code`, which functions of two recordings are the same and which were made from a text more than once, is compared
+alone by `test/core-same-code.test.js`: random functions in two recordings, with functions inside of them, loops and one
+thing changed here and there. 10,000 pairs had no difference. For that the tables say which constants are functions and
+have the digits of a BigInt. Of 45 planted faults 42 were shown; the other three cannot change an answer: two only save
+time, and a function that has its pair already finds no other one. This found a fault in JavaScript, which took NaN,
+Infinity, -Infinity and null for one constant. V8 cuts long texts off, so two functions that differ behind that count
+as the same on both sides.
+
 C1 does not use any of this yet: it waits for the rest of the lift.

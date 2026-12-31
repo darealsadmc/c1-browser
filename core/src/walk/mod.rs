@@ -37,6 +37,7 @@ mod own;
 pub mod place;
 mod remembered;
 mod run;
+pub mod same_code;
 pub mod search;
 pub mod state;
 mod unproven;

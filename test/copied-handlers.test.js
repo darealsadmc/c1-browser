@@ -33,9 +33,9 @@ for (const [name, names] of [
     assert.match(reading.state, /^(checked|fits|assumed)$/, JSON.stringify(reading));
   });
 
-const codeOf = (number, script, name, heads = []) => {
+const codeOf = (number, script, name, heads = [], constants = []) => {
   const at = new Map([[0, { offset: 0, name, operands: [], next: 1 }]]);
-  return [number, { number, script, start: 0, end: 9, params: 1, at, heads: new Set(heads), constants: [] }];
+  return [number, { number, script, start: 0, end: 9, params: 1, at, heads: new Set(heads), constants }];
 };
 test('copies get the number of the first one, and nothing else does', () => {
   const codes = new Map([
@@ -49,4 +49,10 @@ test('copies get the number of the first one, and nothing else does', () => {
   joinCopies(codes, 5);
   // 4 has a loop, 5 is the dispatcher, and 6 stands in the same script as the first.
   assert.deepEqual([...codes.values()].map((c) => c.number), [1, 1, 3, 4, 5, 6]); // prettier-ignore
+});
+test('functions with other numbers that JSON has no word for are no copies', () => {
+  const numbers = [Infinity, -Infinity, NaN, null, -0, 0];
+  const codes = new Map(numbers.map((v, n) => codeOf(n + 1, n + 1, 'LdaConstant', [], [v])));
+  joinCopies(codes);
+  assert.deepEqual([...codes.values()].map((c) => c.number), [1, 2, 3, 4, 5, 6]); // prettier-ignore
 });
