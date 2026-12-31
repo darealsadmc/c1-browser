@@ -411,6 +411,7 @@ export class Shadow {
   skipped = 0; // Those of functions that were left out
   compared = 0; // Results that both V8 and this gave: all of them when the recording has every value
   unhandled = new Map(); // Bytecodes that neither this file nor src/bytecodes.js knows, and how often they ran
+  unwatched = new Map(); // Functions of the page that ran without a step in the trace, as script:start, and how often
   odd = 0; // Results that came out differently here. More than none means that something is not understood.
   #codes;
   #eyes;
@@ -1663,6 +1664,10 @@ export class Shadow {
     const held = isHere && this.#heldNow(object.v.id, key.v);
     return !!held && !held.isOver;
   }
+  #ranUnseen(f, v) {
+    if (f.entered || !(v instanceof Ref) || v.what !== 'function') return;
+    this.unwatched.set(v.about, (this.unwatched.get(v.about) ?? 0) + 1);
+  }
   #construct(f, callee, args, isSpread) {
     const made = { callee, receiver: undefined, args, name: 'new', isSpread };
     f.call = made;
@@ -1671,6 +1676,7 @@ export class Shadow {
     if (makesCode(callee.v)) this.#eyes.makesCode?.(args);
     f.pending = (v) => {
       if (made.built && isSame(made.built.v, v)) return made.built;
+      this.#ranUnseen(f, callee.v);
       if (!native) return this.#madeOf(v, `new ${callee.v instanceof Ref ? callee.v.about : ''}`);
       if (v instanceof Ref && COLLECTIONS.has(callee.v.about)) v.collection = callee.v.about;
       if (callee.v.about === 'Map' && !args.length) this.#maps.add(v.id);
@@ -2167,6 +2173,7 @@ export class Shadow {
     const nodeOf = (v) => {
       if (native) this.#workedOut(v, [receiver, ...args], newest);
       const passes = /^(apply|call)$/.test(name); // It is as pure as the function it runs
+      this.#ranUnseen(f, native && passes ? receiver.v : callee.v);
       // log() of the console, or round() of a Temporal.PlainTime. Every function of Math gives a number.
       const isNamesake = native && Object.hasOwn(Math, name) && typeof v !== 'number' && v !== OTHER;
       const pure =

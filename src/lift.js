@@ -297,6 +297,8 @@ const isShared = ({ places, count }, sites) =>
   places.size > 1 && [...places].every((site) => sites.get(site).count < count * HALF);
 
 const endings = new WeakMap(); // Records -> where the search ended early
+const unseen = new WeakMap(); // Records -> functions that ran without being watched, as src/shadow.js counts them
+export const unwatchedIn = (records) => unseen.get(records);
 /** Words for why a part of the trace was not looked through for a dispatcher, or nothing. */
 export const searchEnded = (records) => endings.get(records);
 // Records -> the step at which somebody stopped it. Nothing reads on behind that: what came before is worked out.
@@ -305,6 +307,7 @@ const lastStep = (records) => stops.get(records) ?? Infinity;
 // Reads a trace up to `most` or the end that src/limit.js finds, and gives words for the latter, or nothing.
 function readUntil(records, shadow, read, limits) {
   const ended = untilLimit(() => shadow.where, read, limits);
+  unseen.set(records, shadow.unwatched);
   if (ended && wasStopped()) stops.set(records, Math.max(0, shadow.steps - shadow.skipped - 1));
   return ended;
 }

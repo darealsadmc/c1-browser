@@ -11,6 +11,7 @@ import { OTHER, Ref, Shadow, isCode, isSame, stepsOf } from './shadow.js';
 import { Bytes, kindOfClass, kindOfMethod, widthOf } from './taint-bytes.js';
 import { Lists, placeIn } from './taint-lists.js';
 import { begins, filled, spend, untilLimit } from './limit.js';
+import { unwatchedNote } from './step-threads.js';
 import * as known from './taint-names.js';
 import { INTRINSIC, Promises } from './taint-promises.js';
 import { NOTHING_FROM as NONE, addKid, fromBase64, join, kidsIn, letterwise, placesOf, plain, replaced, toBase64, unescaped, written } from './text-parts.js'; // prettier-ignore
@@ -72,7 +73,7 @@ export function follow(records, thread = threadsOf(records)[0], { wanted, most =
     limits,
   );
   const { handed, calls, read, stopped } = taint;
-  const { steps, odd, unhandled } = shadow;
+  const { steps, odd, unhandled, unwatched } = shadow;
   return {
     handed,
     calls,
@@ -81,6 +82,7 @@ export function follow(records, thread = threadsOf(records)[0], { wanted, most =
     stopped,
     odd,
     unhandled: Object.fromEntries(unhandled),
+    unwatched,
     ...(ended && { ended }),
   };
 }
@@ -88,7 +90,7 @@ export function follow(records, thread = threadsOf(records)[0], { wanted, most =
 // Why an answer can lack something, one sentence each. "Nothing left" is only true when this is empty.
 export function doubts(records, runs) {
   const out = [];
-  for (const { thread, odd, unhandled, stopped, handed, ended } of runs) {
+  for (const { thread, odd, unhandled, unwatched, stopped, handed, ended } of runs) {
     const names = Object.keys(unhandled);
     if (ended) out.push(ended);
     if (names.length) out.push(`bytecodes that C1 does not know ran: ${names.join(', ')}`);
@@ -96,6 +98,8 @@ export function doubts(records, runs) {
     if (odd) out.push(`${odd} results came out differently than in V8, so their sources can be wrong`);
     const mine = records.filter((r) => `${r.process}:${r.stream}` === thread);
     const scripts = new Set(mine.filter((r) => r.kind === 'FunctionCode').map((r) => r.fields.script));
+    const note = unwatchedNote(mine, unwatched);
+    if (note) out.unshift(note);
     const byIt = ({ fields: f }) => f.stack?.some(({ script }) => scripts.has(script));
     const requests = mine.filter((r) => r.kind === 'RequestStart' && byIt(r)).length;
     if (requests && !handed.length)
