@@ -69,6 +69,7 @@ fn stretch(all: &mut Formulas, json: &Json) -> Told<Stretch> {
         here: maybe(all, "here")?,
         aliases: Vec::new(),
         reads: HashMap::new(),
+        read_order: Vec::new(),
         began: HashMap::new(),
         aside: Vec::new(),
         known: HashMap::new(),
@@ -122,7 +123,10 @@ fn stretch(all: &mut Formulas, json: &Json) -> Told<Stretch> {
     }
     for one in of(json, "reads") {
         let (at, v) = pair(one)?;
-        s.reads.insert(place(all, at, is_global(at))?, thing(all, v)?);
+        let at = place(all, at, is_global(at))?;
+        if s.reads.insert(at, thing(all, v)?).is_none() {
+            s.read_order.push(at);
+        }
     }
     for one in of(json, "began") {
         let (at, v) = pair(one)?;

@@ -118,6 +118,11 @@ fn original(all: &mut Formulas, about: &About, name: Id) -> Option<String> {
 fn is_helper(name: &str) -> bool {
     name.strip_prefix('t').is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 }
+/// Whether an object is named by its number, `o12`, or by where it was met, `o#3`
+fn is_numbered(name: &str) -> bool {
+    let number = name.strip_prefix('o').map(|rest| rest.strip_prefix('#').unwrap_or(rest));
+    number.is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
 fn name_in(all: &Formulas, f: F) -> Option<Id> {
     if let Some(Item::Value(Val::Text(name))) = all.item(f, 0) {
         Some(name)
@@ -204,6 +209,11 @@ pub fn names_for(
         if all.is(g, Kind::OBJECT) {
             if let Some(name) = naming.function(all, about_it) {
                 names.insert(g, Name { name, is: Is::Function, f: g, is_one: false });
+            } else if is_numbered(&all.written(about_it)) {
+                // An object that is only handed on, such as `this.scope`, is one that the program takes like any list.
+                let name = free(&naming.taken, &mine, "mem");
+                naming.taken.insert(name.clone());
+                names.insert(g, Name { name, is: Is::List, f: g, is_one: false });
             }
         }
         if !all.is(g, Kind::VAR) {
