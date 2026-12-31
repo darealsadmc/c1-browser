@@ -699,10 +699,7 @@ impl<'a, 't> Run<'a, 't> {
     }
     fn is_looked_at(&mut self, all: &mut Formulas, earlier: usize, until: usize) -> bool {
         let Effect { to: To::Entry(object, _), since, .. } = self.writes[earlier].e else { return false };
-        let is_kept = self.n.tables.is_kept(all, object);
-        let between = self.calls.get(since..until).unwrap_or(&[]);
-        // What makes a list reads another one only if it is given it, `[...list]`.
-        between.iter().any(|call| (!is_kept && !is_making(all, call.f)) || is_given(all, call.f, object))
+        is_looked_at(all, object, self.calls.get(since..until).unwrap_or(&[]), &mut *self.n.tables)
     }
     /// `lasting`: the variables that matter behind the instruction, or nothing for all
     pub fn result(
@@ -795,6 +792,12 @@ fn is_true(all: &Formulas, v: Item) -> bool {
 }
 fn mentions(all: &Formulas, f: F, what: F) -> bool {
     f == what || f > what && all.within(f).binary_search(&what).is_ok()
+}
+/// Whether one of these calls can look into a list: it was given it, or not only the interpreter has it
+pub fn is_looked_at(all: &mut Formulas, list: F, calls: &[Call], tables: &mut dyn Tables) -> bool {
+    // What makes a list reads another one only if it is given it, `[...list]`.
+    calls.iter().any(|call| is_given(all, call.f, list))
+        || calls.iter().any(|call| !is_making(all, call.f)) && !tables.is_kept(all, list)
 }
 /// Whether a call gets an object itself, and not only something that lies in it
 fn is_given(all: &Formulas, f: F, object: F) -> bool {

@@ -16,7 +16,7 @@
 // ['threw'] whether an error was caught, or [operator, ...].
 import { BeforeRun } from './before-run.js';
 import { countedFrom } from './counted-from.js';
-import { areSame } from './always.js';
+import { areSame, isOnePlace } from './always.js';
 import { programsOf } from './call-trace.js';
 import { CodeLiterals } from './code-literals.js';
 import { decodersOf } from './decoders.js';
@@ -1377,7 +1377,7 @@ function cut(records, dispatch, about, most) {
       const [, , wasOver, wasRead] = aliases.get(text) ?? [];
       aliases.set(text, [
         ['===', ...keys],
-        read.v === written.v,
+        isOnePlace(read.v, written.v),
         (isOver && !isWrite) || !!wasOver,
         !isWrite || !!wasRead,
       ]);
@@ -2013,12 +2013,13 @@ function cut(records, dispatch, about, most) {
   // `isWrite`: `key` is written to as well, and of two writes to one place only the later one is an effect.
   const meet = (object, key, isWrite = false) => {
     const inIt = [...stretch.writes.values()].map(({ target }) => target).filter((t) => t && t[0].v === object.v);
-    const found = inIt.findLastIndex((target) => target[1].v === key.v);
+    const found = inIt.findLastIndex((target) => isOnePlace(target[1].v, key.v));
     const read = key.accessor ?? key; // A getter and a setter are one property with what else has its name
     inIt.forEach(([, to], n) => {
       const written = to.accessor ?? to;
       const { v } = written;
-      if (typeof v !== typeof read.v || !(isIndex(v) || typeof v === 'string')) return;
+      if (!(isIndex(v) || typeof v === 'string')) return;
+      if (typeof v !== typeof read.v && !isOnePlace(v, read.v)) return; // A number is no name otherwise, `length`
       // Two names that stand in the code are known.
       if (written === read || (read.op === 'const' && written.op === 'const')) return;
       if (stretch.meetings.length >= 100) return;

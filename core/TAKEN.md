@@ -36,6 +36,24 @@ instructions, `test/unroll-runs.test.js` runs such instructions with and without
 The JavaScript walks all writes of an instruction for each read. Here they are kept for each object, so that a loop of
 many rounds stays fast.
 
+`core/src/explain` takes `src/explain.js`, `src/pauses.js`, and of `src/operands.js` what an operand is: `is` and the
+keys. What writes operands into formulas (`replace`, `in`, the names of keys) is still only in JavaScript.
+`core/src/lifted.rs` holds the lift that the walk makes. `test/core-explain.test.js` compares both on the VMs of random
+instructions and on lifts that `test/lift-changes.js` changed at random. C1 does not use it yet.
+
+`core/src/instructions` takes `src/handler-state.js` and `src/written-operands.js` whole, and of `src/instructions.js`
+what goes over the steps: `instructionsOf`, `beginningOf` and `Fixed`, without `scope` and `valuesOf` of other
+recordings. `core/src/formula/always.rs` takes `src/always.js`, and `core/src/formula/times.rs` takes `timesOf` and
+`keptAddress` of `src/counted-from.js`. Still only in JavaScript: `blockOf`, `functionsOf`, `addressLists`, and which
+functions an instruction makes or calls (`src/guests.js`).
+
+`test/core-keys.test.js` compares the questions about keys. `test/core-instructions.test.js` compares all instructions
+with their ways, and what `Fixed` answers about each formula in them, on the lifts of random VMs and on random changes
+of those. Of 52 faults that were planted in the JavaScript such changes showed 47. They do not reach: an object with
+one name that is another one in a second run, a list that a call got under its own formula, an operand that the program
+writes and that is no value, an instruction that reads the operand which it writes, and the order of what follows two
+ways out of one loop.
+
 ## Not taken yet
 
 - What only the formulas of a program need, all that hangs on `isNew` of the eyes: spreads, `for in`, accessors,
