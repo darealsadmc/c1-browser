@@ -6,6 +6,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { num } from '../src/formula.js';
 import { unroll } from '../src/unroll.js';
 import { programOf as built, skip } from './core.js';
 import { lineOf, saidBy } from './told-loops.js';
@@ -26,6 +27,11 @@ const BENDS = [
   ({ blocks }) => (blocks.get('loop').at(-1).proven = false),
   ({ n }) => (n.ways[0].proven = false),
   ({ blocks }) => blocks.get('loop')[0].conditions.push([['threw', 0], true]),
+  // A read in a round failed, or is a step of its own.
+  ({ blocks }) => blocks.get('loop').forEach((w) => w.calls.push({ f: ['cell', num(null), num('x')], isTried: true })),
+  ({ blocks }) => blocks.get('loop').forEach((w) => w.calls.push({ f: ['cell', ['object', 'stack'], num(0)] })),
+  // A call in a round moves what lies in a list.
+  ({ blocks }) => blocks.get('loop').forEach((w) => w.calls.slice(-1).forEach((c) => (c.moves = true))),
   // The address where it goes on lies in memory, and the code behind it is asked for as well.
   ({ blocks }) => {
     const [w] = blocks.get('loop').slice(-1);

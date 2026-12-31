@@ -188,6 +188,15 @@ fn predicts(all: &mut Formulas, shape: &Shape, mut now: Now, real: &HashMap<Plac
             return Some(false);
         }
     }
+    // The recording says what a read behind a call gave, and the formula which entry that was.
+    for (n, f) in shape.calls.iter().enumerate() {
+        let call = now.stretch.calls.get(n);
+        let Some((_, key)) = all.cell(*f).filter(|_| !call.is_some_and(|call| call.marks.is_tried)) else { continue };
+        let Some(key) = all.evaluate(key, &mut now).map(|key| all.settled(key)) else { continue };
+        if !call.and_then(|call| call.key).is_some_and(|is| is_it(is, key)) {
+            return Some(false);
+        }
+    }
     if let Some(here) = shape.here {
         let v = all.evaluate(here, &mut now);
         let is_there = match (v, now.stretch.to) {

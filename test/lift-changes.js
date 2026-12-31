@@ -340,13 +340,20 @@ export function changed(lifted, below) {
       const call = pick([
         { f: ['call', 'send', num(undefined), given], v: undefined },
         { f: ['new', 'Array', list], v: undefined },
+        // What is a step as well: a read that failed, one behind a call that moved the list, and a call that did
+        { f: ['cell', num(null), key], v: undefined, isTried: true },
+        { f: ['call', 'send', num(undefined), num(3)], v: undefined, isTried: true },
+        { f: ['cell', list, num(1)], v: 3, key: pick([1, 1, 2]), moves: true },
+        { f: ['call', 'shift', list], v: 1, moves: true },
       ]);
+      const hasThrown = below(3) ? null : !below(4);
       for (const { s } of all) {
         if (below(3)) continue;
         const since = s.calls.length;
         const place = `6001.${below(2)}`;
         s.effects.push({ place, target: [list, key], f: num(1), v: 1, since, isSeen: pick([true, PERHAPS, PERHAPS]) });
-        if (below(4)) s.calls.push({ ...call });
+        if (below(4)) s.calls.push({ ...call, ...(!below(4) && { isTried: !call.isTried }) });
+        if (hasThrown !== null && below(4)) s.conditions.push([['threw', since], hasThrown && !!below(4)]);
         if (below(4)) s.effects.push({ place, target: [list, key], f: num(2), v: 2, since: s.calls.length });
       }
     },

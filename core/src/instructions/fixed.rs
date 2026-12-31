@@ -6,7 +6,7 @@ use super::beginning::Beginning;
 use super::Known;
 use crate::formula::kind::Kind;
 use crate::formula::{Formulas, Item, F};
-use crate::lifted::{Id, Lifted, Place};
+use crate::lifted::{Call, Id, Lifted, Place};
 use crate::loops::{Ends, Tables, To};
 use crate::value::Val;
 use std::collections::{HashMap, HashSet};
@@ -336,7 +336,7 @@ fn held_in(all: &Formulas, lifted: &Lifted) -> Held {
         for (_, v) in &s.aside {
             hold(*v, Spot::InCall);
         }
-        for (f, v) in &s.calls {
+        for Call { f, v, .. } in &s.calls {
             hold(*v, Spot::InCall);
             held.given.extend(all.items(*f).iter().skip(2).filter_map(|item| {
                 if let Item::Formula(g) = item {

@@ -37,6 +37,7 @@ test('an opcode whose handler is replaced is two opcodes', { skip }, async (t) =
 test('a formula is wrong if one of its results is, also when another cannot be worked out', () => {
   const shape = {
     conditions: [],
+    calls: [],
     effects: [
       { place: 'a', target: null, f: ['given', 'x'] },
       { place: 'b', target: null, f: ['num', 1] },

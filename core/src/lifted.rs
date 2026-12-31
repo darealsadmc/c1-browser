@@ -99,6 +99,23 @@ pub struct Alias {
     /// One of them was read.
     pub is_read: bool,
 }
+/// Something that is a step at its place among the calls of a stretch
+#[derive(Clone, Copy, Debug)]
+pub struct Call {
+    pub f: F,
+    pub v: Val,
+    /// Which entry it was, if it is a read behind a call that wrote into the list
+    pub key: Option<Val>,
+    pub marks: Marks,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Marks {
+    /// It wrote into a list that was read before, or it is a read behind such a call. The same place has another value
+    /// before and behind it.
+    pub moves: bool,
+    /// It is no call, but something else that failed.
+    pub is_tried: bool,
+}
 pub struct Stretch {
     /// Its loop, or `start`
     pub at: Id,
@@ -106,7 +123,7 @@ pub struct Stretch {
     pub path: Id,
     pub conditions: Vec<(F, bool)>,
     pub effects: Vec<Write>,
-    pub calls: Vec<(F, Val)>,
+    pub calls: Vec<Call>,
     pub next: Option<F>,
     pub ends: Ends,
     pub here: Option<F>,

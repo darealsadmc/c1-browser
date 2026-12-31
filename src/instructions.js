@@ -704,6 +704,7 @@ export function blockOf(n, { live, fixed, operands, functions, lists, tables, le
       way: one,
       calls: w.calls.map((c) => callOf(fillAll(c.f), n.runs?.get(c.place))),
       cuts: new Set([...w.calls.keys()].filter((k) => takesEnd(w.calls[k].f))),
+      moves: new Set([...w.calls.keys()].filter((k) => w.calls[k].moves)),
       tried: new Set([...w.calls.keys()].filter((k) => w.calls[k].isTried)),
       path: w.path,
       seen: n.seen.has(one),
@@ -756,6 +757,7 @@ function renumbered(way, numberOf, make = (f) => f) {
     end: inEnd(way.end),
     calls: way.calls.map(renumber),
     cuts: new Set([...way.cuts].map(numberOf)),
+    moves: new Set([...way.moves].map(numberOf)),
     tried: new Set([...way.tried].map(numberOf)),
   };
 }

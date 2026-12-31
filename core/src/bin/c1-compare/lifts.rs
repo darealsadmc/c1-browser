@@ -5,7 +5,7 @@ use c1_core::explain::{explain, Way};
 use c1_core::formula::text::quoted;
 use c1_core::formula::{Formulas, F};
 use c1_core::ir::json::Json;
-use c1_core::lifted::{Alias, Ends, Id, Key, Lifted, Place, Run, Seen, Step, Stretch, Things, Write};
+use c1_core::lifted::{Alias, Call, Ends, Id, Key, Lifted, Marks, Place, Run, Seen, Step, Stretch, Things, Write};
 use c1_core::value::{CutText, Val};
 use std::collections::{HashMap, HashSet};
 
@@ -107,8 +107,11 @@ fn stretch(all: &mut Formulas, json: &Json) -> Told<Stretch> {
         });
     }
     for one in of(json, "calls") {
-        let (f, v) = pair(one)?;
-        s.calls.push((formula(all, f)?, thing(all, v)?));
+        let Some([f, v, rest @ ..]) = one.list() else { return Err("a call is no pair".into()) };
+        let more = |name: &str| rest.first().and_then(|more| more.get(name));
+        let marks = Marks { moves: more("moves").is_some(), is_tried: more("tried").is_some() };
+        let key = more("key").map(|key| thing(all, key)).transpose()?;
+        s.calls.push(Call { f: formula(all, f)?, v: thing(all, v)?, key, marks });
     }
     for one in of(json, "aliases") {
         let Some([f, rest @ ..]) = one.list() else { return Err("an alias is empty".into()) };

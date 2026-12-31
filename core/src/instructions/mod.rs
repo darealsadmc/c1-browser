@@ -148,7 +148,8 @@ fn known_of(all: &mut Formulas, fixed: &mut Fixed, at: Id, w: &explain::Way) -> 
     let split = |f: F| w.split.iter().any(|(g, _)| *g == f);
     let asked = w.conditions.iter().map(|(f, answer)| Asked { f: *f, answer: *answer, is_place: split(*f) });
     let assumed = w.assumes.iter().map(|(f, answer)| Asked { f: *f, answer: *answer, is_place: true });
-    let calls: Vec<Call> = w.calls.iter().map(|f| Call { f: *f, place: None }).collect();
+    let calls = w.calls.iter().zip(&w.marks).map(|(f, marks)| Call { f: *f, place: None, marks: *marks });
+    let calls: Vec<Call> = calls.collect();
     let mut effects = Vec::new();
     for (n, e) in w.effects.iter().enumerate() {
         // Of a write that another one follows, whether a call between them can have seen it
@@ -601,6 +602,9 @@ impl Instructions<'_> {
             return;
         }
         let kind = &self.kinds[&node.kind];
+        let has_thrown = |n: &WayId| self.ways[*n].way.conditions.iter().any(|asked| all.is(asked.f, Kind::THREW));
+        let parts = kind.blocks.iter().filter_map(|block| self.nodes.get(&NodeId { at: block.at, ..id }));
+        let is_caught = parts.chain([node]).any(|node| node.seen.iter().any(has_thrown));
         let (text, bytes) = (self.text.clone(), node.bytes.clone());
         let byte = move |address: f64| {
             if let Some(text) = &text {
@@ -637,6 +641,7 @@ impl Instructions<'_> {
             key: &key,
             operands: &operands,
             ways: &kind.ways[&self.start],
+            is_caught,
             paths: &paths,
         };
         let Some(done) = unroll(all, &instruction, &kind.ways, self.lasting, &mut self.fixed) else { return };

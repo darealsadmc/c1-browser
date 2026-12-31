@@ -627,6 +627,9 @@ impl<'a, 't> Run<'a, 't> {
         Ok(true)
     }
     pub fn does(&mut self, all: &mut Formulas, way: &'a Way) -> Told<()> {
+        if way.calls.iter().any(|call| call.marks.moves) {
+            return Err(Unknown);
+        }
         let before = self.calls.len();
         (self.going, self.is_doing) = (Some(way), true);
         for asked in &way.conditions {
@@ -796,8 +799,15 @@ fn mentions(all: &Formulas, f: F, what: F) -> bool {
 /// Whether one of these calls can look into a list: it was given it, or not only the interpreter has it
 pub fn is_looked_at(all: &mut Formulas, list: F, calls: &[Call], tables: &mut dyn Tables) -> bool {
     // What makes a list reads another one only if it is given it, `[...list]`.
-    calls.iter().any(|call| is_given(all, call.f, list))
-        || calls.iter().any(|call| !is_making(all, call.f)) && !tables.is_kept(all, list)
+    let is_read = |f: F| all.cell(f).is_some_and(|(object, _)| object == list);
+    if calls.iter().any(|call| is_given(all, call.f, list) || is_read(call.f)) {
+        return true;
+    }
+    // A read that failed, `null[x]`, is a step and looks at nothing.
+    let runs_nothing = |all: &Formulas, call: &Call| {
+        call.marks.is_tried && matches!(all.kind(call.f), Kind::CELL | Kind::GLOBAL)
+    };
+    calls.iter().any(|call| !is_making(all, call.f) && !runs_nothing(all, call)) && !tables.is_kept(all, list)
 }
 /// Whether a call gets an object itself, and not only something that lies in it
 fn is_given(all: &Formulas, f: F, object: F) -> bool {

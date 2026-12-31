@@ -2521,7 +2521,9 @@ export class Shadow {
       if (native && name === 'bind' && v instanceof Ref) this.#bound.set(v.id, { epoch: this.#epoch, args });
       this.#eyes.call?.(node, f);
       const isCut = native && !lookedUp && !isSpread && name === 'splice' && this.#cutOff(receiver, args, was);
-      if (native && !isCut) for (const id of writtenBy(name, receiver, args)) this.#rewritten.set(id, this.steps);
+      const changed = native && !isCut ? writtenBy(name, receiver, args) : [];
+      for (const id of changed) this.#rewritten.set(id, this.steps);
+      if (changed.length) this.#eyes.rewrote?.(node, changed);
       isOver?.();
       return node;
     };
@@ -2840,6 +2842,7 @@ const GOES_OVER = /^(every|filter|find|findIndex|flatMap|forEach|map|some)$/;
 const WRITES_FIRST = /^(assign|defineProperty|defineProperties|deleteProperty|getRandomValues|set|setPrototypeOf)$/;
 /** Whether a function of the language with this name writes into an object that it gets. */
 export const isWriting = (name) => WRITES.test(name) || WRITES_FIRST.test(name);
+/** The numbers of the objects that a function of the language with this name writes into. */
 function writtenBy(name, receiver, args) {
   // push() and pop() are followed entry by entry only where they are called on the list itself.
   const isWriter = ({ v } = {}) => v?.what === 'native' && (WRITES.test(v.about) || /^(push|pop)$/.test(v.about));

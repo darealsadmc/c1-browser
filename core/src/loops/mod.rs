@@ -8,6 +8,7 @@
 mod buffers;
 mod run;
 
+pub use crate::lifted::Marks;
 pub use run::is_looked_at;
 
 use crate::formula::kind::Kind;
@@ -56,6 +57,7 @@ pub struct Call {
     pub f: F,
     /// Where it stands in the code of the script
     pub place: Option<u32>,
+    pub marks: Marks,
 }
 #[derive(Clone, Copy, Debug)]
 pub enum Ends {

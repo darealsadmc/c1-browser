@@ -49,11 +49,13 @@ function isGiven(f, object) {
 }
 /** Of a write that another one follows: a call between them saw it only if it has the object from elsewhere. */
 export const PERHAPS = 'perhaps';
+// A read that failed, `null[x]`, is a step and looks at nothing.
+const runsNothing = ({ f, isTried }) => !!isTried && /^(cell|global)$/.test(f[0]);
 /** Whether one of these calls can look into a list: it was given it, or not only the interpreter has it. */
 export function isLookedAt(list, calls, tables) {
   // What makes a list reads another one only if it is given it, `[...list]`.
-  if (calls.some(({ f }) => isGiven(f, list))) return true;
-  return calls.some(({ f }) => !isMaking(f)) && !tables.isKept(list);
+  if (calls.some(({ f }) => isGiven(f, list) || (f[0] === 'cell' && str(f[1]) === str(list)))) return true;
+  return calls.some((c) => !isMaking(c.f) && !runsNothing(c)) && !tables.isKept(list);
 }
 const YES_OR_NO = new Set(['===', '!==', '==', '!=', '<', '<=', '>', '>=', '!']);
 const isYesOrNo = (f) => YES_OR_NO.has(f[0]) || (f[0] === 'num' && typeof f[1] === 'boolean');
@@ -476,6 +478,8 @@ class Run {
     return true;
   }
   does(way) {
+    // What was read behind such a call has another value than the same place had before.
+    if (way.calls.some((c) => c.moves)) throw new CannotUnroll();
     const before = this.#calls.length;
     [this.#going, this.#ahead, this.#isDoing] = [way.calls, way.effects, true];
     const conditions = way.conditions.map(([f, ...rest]) => [this.#question(f, before), ...rest]);

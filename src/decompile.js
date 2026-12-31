@@ -18,6 +18,7 @@ import {
   shorten,
   swap,
   fold,
+  wholeOf,
 } from './flow.js';
 import { change, evaluate, isWhole, same, text, UNKNOWN, walk } from './formula.js';
 import { numbersOf } from './algorithm-runs.js';
@@ -77,8 +78,8 @@ function asBlocks(b, helper, places) {
         keep(keeper(isChanged, helper));
         body.push(...inTurn(all, helper, places));
       }
-      const call = kept(named(f));
-      const { saved, save } = keeper(cutBy(ways[0], done.length + n, call, places), helper);
+      const call = inItsTurn(named(f), kept);
+      const { saved, save } = keeper(cutBy(ways[0], done.length + n, call, { names, places }), helper);
       keep({ saved, save });
       body.push({ to: names[done.length + n], f: call, kept: true, flag: flags.get(done.length + n) });
     }
@@ -91,7 +92,7 @@ function asBlocks(b, helper, places) {
         .filter((e) => e.since >= done.length + asked)
         .map((e) => ({ ...e, to: insideOf(named(e.to), kept), f: speaks(e.f) })),
       end: endWith(w.end, speaks),
-      calls: w.calls.map((f, n) => (n < asked ? f : speaks(f))).slice(asked),
+      calls: w.calls.slice(asked).map((f) => inItsTurn(named(f), kept)),
     }));
     const end = build(after);
     return { ...end, body: [...body.flatMap((s) => (s instanceof Map ? [...s.values()] : [s])), ...(end.body ?? [])] };
@@ -227,9 +228,15 @@ function keeper(isChanged, helper) {
   };
   return { saved, save };
 }
-// What the nth call of a way changes, if it takes the end off a list.
-const cutBy = (way, n, [, , list], places) =>
-  way.cuts.has(n) ? (g) => places.changes(['cell', list, num('length')], g) : () => false;
+// What the nth call of a way changes, if it takes the end off a list or moves what lies in one.
+function cutBy(way, n, call, { names, places }) {
+  if (way.cuts.has(n)) return (g) => places.changes(['cell', call[2], num('length')], g);
+  if (!way.moves.has(n)) return () => false;
+  const isIn = (g) => wholeOf(call).some((list) => places.isOneList(list, g[1]));
+  return (g) => g[0] === 'cell' && !speaksOfLater(g, names, n) && isIn(g);
+}
+// A read that has its turn among the calls finds what is there by then. Only where it reads was known before.
+const inItsTurn = (f, save) => (f[0] === 'cell' ? insideOf(f, save) : save(f));
 // The calls of a way with what was written before each of them, and the effects after the last one. All formulas speak
 // of what was there when the instruction began, so what an early effect changes is kept for those that come later.
 function withCalls(w, { done, names, named, rest, helper, places }) {
@@ -248,7 +255,7 @@ function withCalls(w, { done, names, named, rest, helper, places }) {
     left = left.filter((e) => e.since !== n);
     const keepAll = ({ saved, save }) => {
       left = left.map((e) => ({ ...e, to: insideOf(e.to, save), f: save(e.f) }));
-      calls = calls.map((c) => ({ ...c, f: save(c.f) }));
+      calls = calls.map((c) => ({ ...c, f: inItsTurn(c.f, save) }));
       end = endWith(end, save);
       return saved;
     };
@@ -260,7 +267,7 @@ function withCalls(w, { done, names, named, rest, helper, places }) {
     }
     out.push(...inTurn(early, helper, places));
     const call = calls.shift();
-    const saved = keepAll(keeper(cutBy(w, done.length + n, call.f, places), helper));
+    const saved = keepAll(keeper(cutBy(w, done.length + n, call.f, { names, places }), helper));
     out.push(...saved.values(), call);
   }
   return [end, inTurn(left, helper, places), out];
@@ -612,9 +619,9 @@ function withExactPlaces(w, own) {
     }
     const length = ['cell', list, num('length')];
     const exact = (f) => {
-      const more = f[0] === '+' && same(f[1], length) && isNum(f[2]) ? f[2][1] : same(f, length) ? 0 : null;
-      if (more === null) return f;
-      const place = ['call', 'max', num(undefined), ['+', length, num(-e.low)], num(0)];
+      if (isNum(f)) return f;
+      const [first, more] = f[0] === '+' && isNum(f[2]) ? [f[1], f[2][1]] : [f, 0]; // How long it was, or is by now
+      const place = ['call', 'max', num(undefined), ['+', first, num(-e.low)], num(0)];
       return more + e.low ? ['+', place, num(more + e.low)] : place;
     };
     const isLength = same(e.to, length);

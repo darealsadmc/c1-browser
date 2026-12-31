@@ -48,7 +48,14 @@ export function liftOf({ runs, steps, dispatch, isHandler, listed }, more = {}) 
         ...(isSeen && { seen: isSeen }),
       };
     }),
-    calls: s.calls.map(({ f, v }) => [told(f), value(v)]),
+    calls: s.calls.map(({ f, v, key, moves, isTried }) => {
+      const more = {
+        ...(key !== undefined && { key: value(key) }),
+        ...(moves && { moves }),
+        ...(isTried && { tried: 1 }),
+      };
+      return [told(f), value(v), ...(Object.keys(more).length ? [more] : [])];
+    }),
     ...maybe('next', s.next),
     ...endOf(s.ends),
     ...maybe('here', s.here),

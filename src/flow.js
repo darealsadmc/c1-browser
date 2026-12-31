@@ -58,7 +58,7 @@ const TEXTS =
 const makesList = ([op, name]) => op === 'text' || (op === 'call' && (NEW_LISTS.test(name) || TEXTS.test(name)));
 const isPlace = (f) => f[0] === 'var' || f[0] === 'cell' || f[0] === 'object';
 // The lists and objects that a formula looks into as a whole, as far as it names them.
-const wholeOf = (g) => (takesLists(g) ? parts(g).filter(isPlace) : []);
+export const wholeOf = (g) => (takesLists(g) ? parts(g).filter(isPlace) : []);
 
 // Which places can be the same one. `own`: the lists that only the interpreter itself can reach, such as its
 // registers;
