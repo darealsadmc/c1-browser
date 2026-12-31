@@ -104,6 +104,19 @@ const GIVEN = {
   reduceRight: ['[3, 1].reduceRight((a, x, n) => a + x + n, q)', MAYBE],
   sort: ['let s = ""; [q, "b"].sort((a, b) => { s += a; return 0; }); s', MAYBE],
   'sort of constants': ['q; [3, 1, 2].sort((a, b) => a - b).join()'],
+  // Functions that run a callback leave out the holes of a list
+  'holes behind the end': ['const l = [1, 2]; l[4] = q; let s = ""; l.forEach((x) => { s += x; }); s', MAYBE],
+  'holes in a literal': ['let s = ""; [1, , q].map((x) => { s += x; }); s', MAYBE],
+  'holes in a new list': ['const l = new Array(5); l[3] = q; let s = ""; l.some((x) => { s += x; }); s', MAYBE],
+  'holes for reduce': ['const l = [1, 2]; l[4] = q; l.reduce((a, x) => a + x, "")', MAYBE],
+  'holes for reduce without a start': ['[, q, , "b"].reduce((a, x) => a + x)', MAYBE],
+  'holes for filter': ['[1, , q].filter((x) => x !== 1)[0]', MAYBE],
+  'holes and objects': [
+    'const l = [{ a: 1 }]; l[2] = { a: q }; let s = ""; l.forEach((x) => { s += x.a; }); s',
+    SURELY,
+  ],
+  'holes and constants': ['q; const l = [1, 2]; l[4] = 3; let s = ""; l.forEach((x) => { s += x; }); s'],
+  'a list without holes': ['let s = ""; [1, q, 3].forEach((x) => { s = x; }); s'],
   'a generator': ['Array.from((function* () { yield q; })(), (x) => x).join()', SURELY],
   'objects from JSON': ['JSON.parse(JSON.stringify([{ a: q }])).map((x) => x.a).join()', MAYBE],
 };

@@ -339,18 +339,30 @@ export class Taint {
   #entryGiven(node, what, { of, at, some, before }) {
     if (what === 'at') this.#by.set(node, CONSTANT);
     if (what === 'before' && before && isSame(before.v, node.v)) this.#by.set(node, before);
-    else if (what === 'before' && !before && at === 1) this.#took(node, of.v, 0);
-    else if (what !== 'at' && at !== undefined && isList(of.v)) this.#took(node, of.v, at);
+    else if (what === 'before' && !before && at === 1 && this.#isAt(of.v, 0, node.v)) this.#took(node, of.v, 0);
+    else if (what === 'entry' && at !== undefined && isList(of.v) && this.#isAt(of.v, at, node.v))
+      this.#took(node, of.v, at);
     else if (what === 'entry' && at !== undefined && typeof of.v === 'string') this.#letterGiven(node, of, at);
     if (what === 'at' || node.v === undefined || this.#by.has(node)) return;
     this.#by.set(node, some);
     this.sources(some); // Now: it can hold something else later
     this.#adopt(node.v, some);
   }
+  // Whether this entry of a list can be the one with this value. The functions that run a callback leave holes out, and
+  // the trace does not tell where a list has some: then the callback is given a later one.
+  #isAt(list, at, v) {
+    if (this.#raw.viewOf(list)) return true;
+    const field = this.#lists.at(list.id, at);
+    if (field) return field.op === 'next' || isUnseen(field) || isSame(field.v, v);
+    const fields = this.#fields.get(list.id) ?? NONE;
+    if (fields.size > MOST_PARTS) return false; // Too many to look through each time: it is one of them
+    for (const [n, one] of fields) if (n > at && isSame(one.v, v) && this.sources(one).size) return false;
+    return true;
+  }
   // An object that nobody has seen before, such as the pair that a Map gives, holds what is in the Map.
   #objectGiven(v, n, { of, gives, at, some }) {
     if (gives[n] !== 'entry' || !isPlain(v) || this.#known(v)) return;
-    const isExact = at !== undefined && isList(of.v);
+    const isExact = at !== undefined && isList(of.v) && this.#isAt(of.v, at, v);
     this.sources(some);
     this.#adopt(v, isExact ? this.#held({ v }, of.v, { op: 'const', v: at }) : some);
   }
@@ -1316,7 +1328,7 @@ export class Taint {
     const isAll = name === 'map' ? isList(self?.v) : name === 'from' && given.length === 2;
     if (isAll && all.length === length)
       return this.#copied(v, [], this.#lists.copy(v, all.map((one) => ({ node: one })))); // prettier-ignore
-    if (name !== 'filter' || self?.v?.what !== 'Array') return false;
+    if (name !== 'filter' || self?.v?.what !== 'Array' || all.length !== this.#lengthOf(self.v)) return false;
     const kept = [...all.keys()].filter((n) => all[n].v);
     if (kept.length !== length) return false;
     const fields = this.#fields.get(self.v.id);
