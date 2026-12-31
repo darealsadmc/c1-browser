@@ -558,7 +558,7 @@ async function confirmed(differing, again) {
 }
 // What the script says that the objects held which came in. The recording has only what was read of them.
 function addEntries(entry, contents, names) {
-  const known = new Set(entry.inputs.map(({ path }) => JSON.stringify(path.map(String))));
+  const known = entry.ofProgram.union(new Set(entry.inputs.map(({ path }) => JSON.stringify(path.map(String)))));
   for (const [path, own] of contents) {
     const { id } = entry.objects.find((o) => JSON.stringify(o.path.map(String)) === JSON.stringify(path));
     for (const [key, kind, text] of own) {

@@ -39,6 +39,7 @@ const pathKey = (path) => JSON.stringify(path.map(String));
  *   objects    [{ path, id, isList, length, isHeld }]: the lists and objects that came in, and whether the program has
  *              them
  *   others     paths of what came in and can not be written down, such as functions
+ *   ofProgram  texts of the paths that belong to the program or the interpreter and are no inputs
  *   unchanged  [{ name, why }]: what the program takes and nobody can change there
  * `made` is what decompile() gives for the first run, `names` the objects that its script builds, see src/peel.js.
  */
@@ -81,6 +82,7 @@ const PICKED_OR_CHANGED = 'chosen or changed before the VM began, by something t
 const isFunction = (f) => f.code.start > 0;
 const isInPage = (path) => path[0] === PAGE;
 const isUsed = ({ params, cells }) => params.length + cells.length > 0;
+const NO_USE = { params: [], cells: [] };
 function isAllFromPage({ inputs, objects }) {
   const used = [...inputs.filter(isUsed), ...objects.filter((o) => o.isHeld)];
   return used.length > 0 && used.every(({ path }) => isInPage(path));
@@ -152,6 +154,7 @@ function follow(records, made, names, { frame: { code, nth, given }, loop, run, 
   for (const { path } of taken.filter(isOwn).slice(0, MOST_NAMED))
     unchanged.push({ name: placeText(path), why: 'only the interpreter uses it, and nothing came in there' });
   unchanged.push(...program.unchanged);
+  const ofProgram = program.paths.union(new Set(taken.filter(isOwn).map(({ path }) => pathKey(path))));
   if (!all.length && !objects.length)
     return { why: 'nothing that the program takes comes from an argument', unchanged };
   return {
@@ -159,6 +162,7 @@ function follow(records, made, names, { frame: { code, nth, given }, loop, run, 
     loop: { code: loop.code, nth: loop.nth - from.before(loop.code.number) },
     inputs: all,
     objects,
+    ofProgram,
     unchanged,
     others: from.others(given),
   };
@@ -218,7 +222,13 @@ function codeAmong(inputs, from, made, run) {
   for (const { name, value } of made.params)
     if (value instanceof Ref && value.id === run.program && from.pathOf(run.program))
       unchanged.push({ name, why: 'it is the program, and it is used as data too', isInput: true });
-  take(from.startOf(run.pc && variable(run.pc, run)), 'it is the address where the program begins');
+  // `o19[6]` is no variable, but an entry of a list.
+  const position = run.pc?.endsWith(']') ? run.home : run.pc && variable(run.pc, run);
+  take(from.startOf(position), 'it is the address where the program begins');
+  // One that the program works with as well stays an input.
+  for (const { name, list, k } of made.addresses ?? [])
+    for (const path of from.pathsOf(name !== undefined ? variable(name, run) : `${tracedName(list.slice(1))}.${k}`))
+      if (!isUsed(inputs.get(pathKey(path)) ?? NO_USE)) take(path, 'only the interpreter finds its memory with it');
   const before = made.initial.at({ program: run.memory });
   const keys = (made.keys ?? []).flatMap((f) => from.pathsOf(placeOf(f, before, run)));
   for (const path of from.ofFirstOpcode()) take(path, 'the first opcode is made of it');

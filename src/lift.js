@@ -1507,6 +1507,7 @@ function cut(records, dispatch, about, most) {
           (moving && placeName(positionOf(key, moving) ?? key, names)) ||
           (!first && dispatch.position && placeName(key, names)) ||
           counters[runs.length],
+        home: positionOf(key, FRESH)?.cell, // Where the first position lay, if that was in a list, as in the trace
         by: factors[runs.length] ?? 1,
         asWritten: placesOf(isFixed),
         // Numbers that its code sets, and the length of the program.
