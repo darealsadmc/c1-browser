@@ -1,6 +1,7 @@
 import { cutOf } from './cut-values.js';
 import { FOLDED, foldChain } from './fold-chain.js';
 import { separate } from './comments.js';
+import { callersOf } from './callers.js';
 import { isOurs } from './cause.js';
 import { differentIn, isFailed } from './counts.js';
 import { show } from './engine.js';
@@ -313,12 +314,6 @@ export function sensorsOf({ pages, items }, different = differentIn) {
   };
 }
 
-// Everybody who was on the stack, the function itself first.
-export const callersOf = (x) =>
-  (x.stack?.length
-    ? x.stack
-    : [x.who, ...(x.why ?? []).filter((y) => y.what === 'called from').map((y) => y.who)]
-  ).filter(Boolean);
 function locate(store, instance, w) {
   // Without our recorder there is an address but no script number. An address with several scripts is not guessed at.
   const found = w.script

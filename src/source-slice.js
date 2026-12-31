@@ -6,6 +6,7 @@
 // Nothing is guessed. Every calculation is done again while the list is made, and one that does not give what V8 had
 // becomes an input with its recorded value, named as such. So the list always gives the recorded text, and the
 // inputs say how much of it is explained.
+import { chosenOf, isWayOut } from './equal-requests.js';
 import { begins, spend, untilLimit, withLimit } from './limit.js';
 import { parsedJson } from './exact-json.js';
 import { CALC, isCode, isSame, OTHER, Ref, stepsOf } from './shadow.js';
@@ -13,7 +14,6 @@ import { Taint, threadsOf } from './taint.js';
 
 const MOST_LOOPS = 50; // Inside each other, at one place in the code
 const LONGEST = 200_000; // Calculations. More would not be read by anybody
-const WAYS_OUT = /(fetch|sendBeacon|send|open|set \w+|Request|Blob|postMessage)$/;
 
 const words = (text) => new Set(text.split(' '));
 // Functions that give the same for the same, by what they are called on.
@@ -110,16 +110,19 @@ class History {
       leave: (gone, caller) => this.#leave(gone, caller),
       branch: (node, answer, frame, { offset }) =>
         this.#branch(node, answer, `${frame.code.number}:${offset}`, frame.code),
-      hand: (handed, node) => {
-        if (node.op === 'bytes') return; // They are in this.bytes, with the buffer they stood in
-        const text = handed.pieces.map((p) => p.text).join('');
-        if (is(text)) this.found.push({ to: handed.to, text, node, time: this.tick() });
-      },
+      hand: (handed, node) => this.#handed(handed, node, is, true),
+      constant: (handed, node) => isWayOut(handed.to) && this.#handed(handed, node, is, false),
     });
     const { shadow } = this.taint;
     const run = () => shadow.run(stepsOf(mine));
     begins('following values');
     this.ended = untilLimit(() => shadow.where, run, limits);
+  }
+  // `isMade`: of a reading, and not a constant.
+  #handed({ to, pieces }, node, is, isMade) {
+    if (node.op === 'bytes') return; // They are in this.bytes, with the buffer they stood in
+    const text = pieces.map((p) => p.text).join('');
+    if (is(text)) this.found.push({ to, text, pieces, node, time: this.tick(), isMade });
   }
   tick() {
     const { steps } = this.taint.shadow;
@@ -798,46 +801,65 @@ export function bytesOf(v) {
 // What was handed out as text, or as bytes: { slice, to, text } or { slice, to, bytes }. Bytes that `is` does not
 // accept
 // are given too, as `nearly`, when they are as many as were `sent`: a part of them came from somewhere else.
-function choose(history, is, sent) {
-  const last = (list) => [...list].reverse().sort((p, q) => WAYS_OUT.test(q.to) - WAYS_OUT.test(p.to));
-  const [text] = last(history.found);
-  if (text) return { slice: new Slice(history, text.node, text.time), ...text };
+// `which` is placeAmong() for a page that sent the same several times. Of equal bytes nobody can tell which they are.
+function choose(history, is, sent, which) {
+  const last = (list) => [...list].reverse().sort((p, q) => isWayOut(q.to) - isWayOut(p.to));
+  const { chosen, isUnsure } = chosenOf(history.found, which);
+  const text = chosen ?? last(history.found.filter((h) => h.isMade))[0];
+  const cutAt = ({ node, time, ...rest }) => ({ slice: new Slice(history, node, time), ...rest, isUnsure });
+  if (text) return cutAt(text);
   let nearly = null;
   const all = new Map(last(history.bytes).map((b) => [`${b.node.v.id} ${b.time}`, b]));
   for (const { to, node, time } of [...all.values()].slice(0, MOST_BYTES)) {
     const slice = new Slice(history, node, time);
     const bytes = bytesOf(slice.result.s?.v);
-    if (bytes && is(bytes)) return { slice, to, bytes: Uint8Array.from(bytes) };
+    if (bytes && is(bytes)) return { slice, to, bytes: Uint8Array.from(bytes), isUnsure };
     if (bytes && sent && bytes.length === sent.length) nearly ??= { slice, to, bytes: sent };
   }
-  return nearly;
+  const [constant] = history.found;
+  return constant ? cutAt(constant) : nearly;
 }
 
-// The lines behind the text or the bytes that `is` accepts: { lines, inputs, result, to, text or bytes }, or null
-// when
-// no script handed out such a thing. `sent` are the bytes that are looked for, if they are known.
-export function sliceOf(records, is, { thread, sent, limits } = {}) {
+// The lines behind the text or the bytes that `is` accepts: { lines, inputs, result, to, text or bytes, pieces }, or
+// null when no script handed out such a thing. `sent` are the bytes that are looked for, if they are known. `pieces`
+// are those of src/taint.js, for the whole text.
+export function sliceOf(records, is, { thread, sent, limits, which } = {}) {
   const size = records.reduce((n, r) => n + (r.kind === 'Steps' ? r.fields.value.length : 0), 0);
   for (const t of thread ? [thread] : threadsOf(records)) {
     const history = new History(records, t, is, limits);
     const part = withLimit(
       () => 'the calculations behind what was sent',
-      () => partOf(history, is, sent),
+      () => partOf(history, is, sent, which),
       BEHIND,
     );
     if (part) return { ...part, thread: t, size };
   }
   return null;
 }
-function partOf(history, is, sent) {
-  const best = choose(history, is, sent);
+function partOf(history, is, sent, which) {
+  const best = choose(history, is, sent, which);
   if (!best) return null;
-  const { slice, to, text, bytes } = best;
+  const { slice, to, text, pieces, bytes, isUnsure } = best;
   const { lines, inputs, result, limits, decisions } = slice;
   // What src/taint.js found and no input stands for: a sign that something is missing here.
   const names = new Set(inputs.flatMap((i) => [i.name, ...i.from]));
   const lost = [...history.taint.sources(slice.target).keys()].filter((name) => !names.has(name));
   const { odd, steps } = history.taint.shadow;
   for (const d of decisions) d.made_of = [...history.taint.sources(d.node).keys()];
-  return { lines, inputs, result, limits, decisions, to, text, bytes, odd, steps, lost, ended: history.ended };
+  return {
+    lines,
+    inputs,
+    result,
+    limits,
+    decisions,
+    to,
+    text,
+    pieces,
+    bytes,
+    odd,
+    steps,
+    lost,
+    ended: history.ended,
+    isUnsure,
+  };
 }

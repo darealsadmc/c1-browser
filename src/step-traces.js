@@ -119,17 +119,18 @@ export async function runParts(program, calls) {
 }
 
 // A script of a recorded session, in an offline replay of that session with every step of V8 written down.
-async function replayOf(store, { instance, script, isAll, hidden, keep }, fetch) {
+async function replayOf(store, { instance, script, isAll, hidden, keep, until }, fetch) {
   const source = storedScript(store, { instance, script });
   const chosen = isAll ? {} : { parts: [{ source }], follow: script };
   const want = { level: 'steps', fetch, ...chosen };
-  const run = await during(RUNS, () => traceRun(store, instance, want, { keep }));
-  if (!run.traced.length) throw new Error(unreached(run));
+  const run = await during(RUNS, () => traceRun(store, instance, want, { keep, until }));
+  const { isCut, isMet } = run;
+  if (!run.traced.length) throw Object.assign(new Error(unreached(run)), { isCut });
   const threads = new Threads(hidden, run.room);
   run.recording.records.forEach((r) => threads.take(r));
   const found = threads.sorted();
   found.notes.unshift(...runNotes(run, `The name ${instance}:${script}:all`));
-  return Object.assign(found, { browser: sayBuild(run.replay?.builds?.replayed) });
+  return Object.assign(found, { browser: sayBuild(run.replay?.builds?.replayed), isCut, isMet });
 }
 function threadsOf(files, hidden, room) {
   const threads = new Threads(hidden, room);
@@ -145,11 +146,11 @@ function threadsOf(files, hidden, room) {
 // script of the page, a path ending in .js a script, everything else a
 // recording. `trace(fetch)` gives the records of every thread, the one with the most steps first; `source()` the text
 // of the script, if it is one; `isRecorded`: it cannot run again. `alone` waits until no other browser of ours runs.
-// `keep`: a file for the recording of the last run.
-export function sourceOf(store, name, { hidden = [], alone = (job) => job(), keep } = {}) {
+// `keep`: a file for the recording of the last run. `until`: the request that a replay runs for, see traceRun().
+export function sourceOf(store, name, { hidden = [], alone = (job) => job(), keep, until } = {}) {
   const [, instance, script, all] = /^(\d+):(\d+)(:all)?$/.exec(name) ?? [];
   if (script) {
-    const about = { instance: Number(instance), script: Number(script), isAll: Boolean(all), hidden, keep };
+    const about = { instance: Number(instance), script: Number(script), isAll: Boolean(all), hidden, keep, until };
     return { trace: (fetch) => alone(() => replayOf(store, about, fetch)), source: () => storedScript(store, about) };
   }
   if (/\.[cm]?js$/.test(name) && fs.existsSync(name)) {
