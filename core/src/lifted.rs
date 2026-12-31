@@ -224,7 +224,8 @@ pub struct Run {
 /// A function that became a handler while the VM ran
 #[derive(Clone, Copy, Debug)]
 pub struct Made {
-    pub opcode: Id,
+    /// Under what it lies in the list of handlers from then on
+    pub opcode: Val,
     /// The place of its code
     pub code: Id,
     /// What was given to `new Function()` or to a direct eval, if it was made of a text

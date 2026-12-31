@@ -387,7 +387,7 @@ impl Lift<'_> {
             } else {
                 stretch.makes.push(node);
             }
-            self.makes_handler(s, node);
+            self.makes_handler(s, key, node);
             return;
         }
         if is_scope {

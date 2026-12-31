@@ -443,7 +443,7 @@ impl Lift<'_> {
         }
     }
     // A function was put into the list of handlers.
-    pub(super) fn makes_handler(&mut self, s: &mut State, node: N) {
+    pub(super) fn makes_handler(&mut self, s: &mut State, key: N, node: N) {
         let Some(f) = s.top() else { return };
         let (function, offset) = (s.function(f), f.last.map_or(0, |i| i.offset));
         let by = (function.number, function.script, offset);
@@ -451,9 +451,10 @@ impl Lift<'_> {
         let text = texts.filter(|v| matches!(v, Val::Text(_))).last();
         let text = text.and_then(|v| if let Val::Text(n) = self.value(s, v) { Some(n) } else { None });
         let (code, at) = (self.all.word(s.about(s.v(node))), s.steps as f64);
+        let opcode = self.value(s, s.v(key));
         let step = self.step();
         let during = (self.steps.len(), step.out.kind, step.pc);
-        self.beside.made.push(lifted::Made { opcode: step.opcode, code, text, at, by, during });
+        self.beside.made.push(lifted::Made { opcode, code, text, at, by, during });
     }
     /// The outermost function is over: this is what the script gave, or a function that the browser called.
     pub(super) fn ends_with(&mut self, s: &mut State, acc: N, last: Option<Instruction>) {

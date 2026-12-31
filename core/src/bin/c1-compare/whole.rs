@@ -236,7 +236,7 @@ fn beside(all: &mut Formulas, one: &Lifted) -> String {
         let (code, script, offset) = one.by;
         let (step, opcode, pc) = one.during;
         let (at, during) = (number(one.at), format!("{step},{},{}", word(all, opcode), number(pc)));
-        format!("[{},{},{text},{at},{code},{script},{offset},{during}]", word(all, one.opcode), word(all, one.code))
+        format!("[{},{},{text},{at},{code},{script},{offset},{during}]", value(all, one.opcode), word(all, one.code))
     });
     out += &format!(",\"made\":{}", list(made));
     let ends = one.runs.iter().map(|run| {
