@@ -31,12 +31,15 @@ class TurnTape {
   ~TurnTape();
 
   // Entries of how many turns in a row, and what for: a text, or an empty one and the number of a text that came before, from 0.
-  // False when it is damaged; what came before the damage is kept.
+  // False when it is damaged; what came before the damage is kept. After an entry of no turns come the answers of the network, which
+  // are no turns: behind how many entries each one had arrived, counted from the one before, and its text. An engine that does not know
+  // them takes that entry for the damage and has the whole order.
   bool Load(std::span<const uint8_t> tape) {
     Unpacker in(tape);
     uint32_t texts = 0;
     while (!in.done()) {
       const uint64_t count = in.Varint();
+      if (in.ok() && !count) return LoadArrivals(in);
       const auto bytes = in.Text();
       uint64_t number = texts;
       if (bytes.empty()) number = in.Varint();
@@ -62,8 +65,20 @@ class TurnTape {
     const size_t at = Find(what);
     return at == turns_.size() ? When::kUnknown : at == front_ ? When::kNow : When::kLater;
   }
-  // Code started for this reason, whether it was its turn or not.
+  // Whether an answer is there sooner than in the recording: code that ran before it then has not run yet. Never true for one that the
+  // recording does not have, not that often, or only much later.
+  bool IsTooEarly(std::string_view answer) const {
+    auto it = arrivals_.find(answer);
+    if (it == arrivals_.end() || it->second.next >= it->second.behind.size()) return false;
+    const size_t behind = it->second.behind[it->second.next];
+    return behind > front_ && behind - front_ <= kLookAhead;
+  }
+  // Code started for this reason, whether it was its turn or not. Or an answer of the network has arrived.
   void Happened(std::string_view what) {
+    if (auto it = arrivals_.find(what); it != arrivals_.end()) {
+      it->second.next++;
+      return;
+    }
     const size_t at = Find(what);
     if (at == turns_.size()) return;
     lost_[turns_[at].what] = false;
@@ -123,6 +138,7 @@ class TurnTape {
  private:
   struct Turn { uint32_t what; uint64_t left; };
   struct Stop { uint64_t read; std::string where; };
+  struct Arrivals { std::vector<size_t> behind; size_t next = 0; };  // Of one address
   static std::optional<Stop> StopIn(std::string_view text) {
     constexpr std::string_view kStops = "parser stops ";
     if (!text.starts_with(kStops)) return std::nullopt;
@@ -137,6 +153,17 @@ class TurnTape {
     using is_transparent = void;
     size_t operator()(std::string_view s) const { return std::hash<std::string_view>()(s); }
   };
+  bool LoadArrivals(Unpacker& in) {
+    size_t behind = 0;
+    while (!in.done()) {
+      const uint64_t more = in.Varint();
+      const auto text = in.Text();
+      if (!in.ok() || text.empty() || more > turns_.size() - behind) return false;
+      behind += more;
+      arrivals_[std::string(text.begin(), text.end())].behind.push_back(behind);
+    }
+    return in.ok();
+  }
   static bool IsScript(std::string_view text) { return text.starts_with("script "); }
   size_t Find(std::string_view what) const {
     auto it = numbers_.find(what);
@@ -168,6 +195,7 @@ class TurnTape {
   std::vector<std::vector<size_t>> scripts_;  // For each text, where it is when it names a script
   std::vector<bool> lost_;  // For each text
   std::unordered_map<std::string, uint32_t, Hash, std::equal_to<>> numbers_;
+  std::unordered_map<std::string, Arrivals, Hash, std::equal_to<>> arrivals_;
   size_t front_ = 0;
   bool has_parser_ = false;
   uint64_t changes_ = 0;

@@ -35,8 +35,10 @@ function compare(source, made) {
   const at = made.params.findIndex((p) => p.value === SEEN);
   const found = { right: 0, wrong: 0, stops: 0 };
   for (let x = -2; x <= 17; x++) {
+    const objects = new Map(); // Two parameters can be one list
+    const held = (v) => objects.get(v.id) ?? objects.set(v.id, heldBy(v, made)).get(v.id);
     const given = made.params.map((p, n) =>
-      n === at ? x : /^(Array|object)$/.test(p.value?.what) ? heldBy(p.value, made) : p.value,
+      n === at ? x : /^(Array|object)$/.test(p.value?.what) ? held(p.value) : p.value,
     );
     let is;
     try {

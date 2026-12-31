@@ -13,6 +13,7 @@ use std::hash::BuildHasher;
 pub const NO_CALLER: u32 = u32::MAX;
 const PROOF: usize = 300; // Entries that have to fit before the reader begins again behind a hole
 const MOST_ARGUMENTS: u64 = 300;
+const MOST_PIECES: u64 = 512; // Of a BigInt, with 32 bits each
 const SPARE: usize = 1 << 16; // Numbers of texts and objects that a trace may have more than bytes
 const MOST_REGISTERS: usize = 1 << 25; // Of all functions that run or wait at once
 
@@ -282,8 +283,23 @@ impl<'a> Reader<'a> {
                 let id = self.varint()? as usize;
                 self.object_by_id.get(id).copied().unwrap_or(Val::Other)
             }
+            8 => {
+                self.pass_big_int()?;
+                Val::Other
+            }
             _ => Val::Other,
         })
+    }
+    /// How many pieces of 32 bits times 2, and 1 more for one below 0; then the pieces. V8 says what is made of them.
+    fn pass_big_int(&mut self) -> Result<(), Fault> {
+        let head = self.varint()?;
+        if head > MOST_PIECES * 2 + 1 {
+            return Err(Fault::Wrong("the length of a BigInt"));
+        }
+        for _ in 0..head / 2 {
+            self.varint()?;
+        }
+        Ok(())
     }
     fn word(&mut self) -> Result<&'a [u8], Fault> {
         let size = usize::try_from(self.varint()?).map_err(|_| Fault::Ends)?;
@@ -871,6 +887,15 @@ impl Glance<'_> {
         }
         if (4..=7).contains(&kind) {
             self.varint()?;
+        }
+        if kind == 8 {
+            let head = self.varint()?;
+            if head > MOST_PIECES * 2 + 1 {
+                return Some(false);
+            }
+            for _ in 0..head / 2 {
+                self.varint()?;
+            }
         }
         Some(kind <= 9)
     }

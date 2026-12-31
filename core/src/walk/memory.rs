@@ -2,10 +2,10 @@
 
 use super::code::Kept;
 use super::eyes::Eyes;
-use super::formula::{is_whole, number};
+use super::formula::number;
 use super::node::{Node, Op, MADE, N, NONE};
 use super::place::{Holder, Key, Place, GLOBAL, LAST_INDEX};
-use super::state::{Held, Match, State};
+use super::state::{Match, State};
 use super::words::What;
 use super::Walk;
 use crate::value::Val;
@@ -39,10 +39,26 @@ impl<E: Eyes> Walk<'_, E> {
         if is_const && v.is_plain() && (id.is_some_and(|id| s.settings.lists.contains(&id)) || s.is_own(object, key)) {
             return s.constant(v);
         }
+        if self.is_of_template(object, key, v) {
+            return self.state.constant(v);
+        }
+        if let Some((object, key)) = self.alias(object, key) {
+            let s = &mut self.state;
+            let cell = s.place(object, key);
+            let held = s.held_now(cell).map_or(Val::Undefined, |held| held.v);
+            if s.is_same(held, v) {
+                return self.load(object, key, v);
+            }
+        }
+        let s = &mut self.state;
         if id.is_some_and(|id| s.is_page(id)) {
             self.names_of_page(name, v);
         }
         self.eyes.touch(&mut self.state, object, key);
+        let s = &mut self.state;
+        if self.eyes.is_for_code() && of.is_ref() && v.is_ref() && s.key(name) == Some(s.keys.named("buffer")) {
+            self.eyes.buffer_of(s, of, v);
+        }
         if let Some(piece) = id.and_then(|id| self.piece_of_match(id, name, v)) {
             return piece;
         }
@@ -65,6 +81,9 @@ impl<E: Eyes> Walk<'_, E> {
         let held = if cell.is_some() { s.held_now(cell) } else { None };
         let is_shared = self.eyes.is_shared(s, of);
         let mut node = held.filter(|_| !is_shared).map_or(NONE, |held| held.node);
+        if node != NONE && s.nodes.size(node).low != 0.0 {
+            node = s.exact_length(node);
+        }
         let mut is_known = node != NONE && s.is_same(s.v(node), v);
         let is_length = s.is_length(name) && (s.is_array(of) || node == NONE);
         if cell.is_some() && !is_length && !is_known {
@@ -106,7 +125,39 @@ impl<E: Eyes> Walk<'_, E> {
             node
         };
         self.eyes.load(&mut self.state, node, object, key);
+        if is_length && !self.state.reached.is_empty() {
+            return id.map_or(node, |id| self.longer(id, node));
+        }
         node
+    }
+    // Whoever asks how long a list is gets at least the places that were written.
+    fn longer(&mut self, id: Holder, length: N) -> N {
+        let s = &mut self.state;
+        let Some((epoch, keys)) = s.reached.remove(&id) else { return length };
+        if epoch != s.epoch {
+            return length;
+        }
+        let now = number(s.v(length)).unwrap_or(f64::NAN);
+        let mut node = length;
+        for key in keys {
+            let end = s.plus(key, 1.0);
+            node = s.longest(node, end, now);
+        }
+        s.put_cell(State::length_cell(id), node);
+        node
+    }
+    // An entry that was there can lie behind the end of another list. Not one that is found from the end.
+    fn reaches(&mut self, id: Holder, key: N) {
+        let s = &mut self.state;
+        if !s.lengths.contains_key(&id) || !self.eyes.is_for_code() {
+            return;
+        }
+        let now = s.epoch;
+        let own = s.reached.entry(id).or_default();
+        if own.0 != now {
+            *own = (now, Vec::new());
+        }
+        own.1.push(key);
     }
     // What lay behind the end of a list that got shorter is gone, and must not come up again when it grows.
     fn forget_behind(&mut self, id: Holder, length: f64, was: f64) {
@@ -152,6 +203,9 @@ impl<E: Eyes> Walk<'_, E> {
         s.constant(if is_named { s.page } else { Val::Object(0) })
     }
     pub(super) fn store(&mut self, object: N, key: N, node: N) {
+        if let Some((object, key)) = self.alias(object, key) {
+            return self.store(object, key, node);
+        }
         let s = &mut self.state;
         let (target, name, v) = (s.v(object), s.v(key), s.v(node));
         if matches!(target, Val::Undefined | Val::Null) {
@@ -162,6 +216,7 @@ impl<E: Eyes> Walk<'_, E> {
             self.names_of_page(name, v);
         }
         self.eyes.touch(&mut self.state, object, key);
+        self.is_named(object, key);
         let s = &mut self.state;
         let is_length = s.is_length(name);
         let named = s.key(name);
@@ -198,13 +253,33 @@ impl<E: Eyes> Walk<'_, E> {
             }
         }
         let mut longer = NONE;
+        let has_low = s.nodes.size(key).low != 0.0;
+        // A list that gets another entry can get longer, for `list['1']` too.
+        let entry = length.map_or(NONE, |_| s.entry_named(key));
+        let at = if entry == NONE { None } else { number(s.v(entry)) };
         if let (Some(id), Some(length)) = (id, length) {
-            if let Some(at) = number(name).filter(|at| is_whole(name) && *at >= length) {
-                s.lengths.insert(id, at + 1.0);
+            // A list that an instruction fills is as long as its input says, and no table of the code.
+            if at.is_some() && self.eyes.is_in_step(s) {
+                s.worked.insert(id);
+            }
+            if let Some(at) = at.filter(|at| *at >= length) {
                 // Who asks for the length behind that gets another one: `list[list.length] = 1; list[list.length] = 2;`
-                longer = s.plus(key, 1.0);
+                longer = s.plus(entry, 1.0);
+                // Another list can have ended behind this place already.
+                let end = s.cells.get(&State::length_cell(id)).map_or(NONE, |held| held.node);
+                if self.eyes.is_for_code() && !has_low && !s.is_from_end(key, target, end) {
+                    let before = if self.eyes.is_own_list(s, target) {
+                        s.constant(Val::Number(length))
+                    } else {
+                        self.length_node(object, length)
+                    };
+                    longer = self.state.longest(before, longer, at + 1.0);
+                }
+                let s = &mut self.state;
+                s.lengths.insert(id, at + 1.0);
                 s.put_cell(State::length_cell(id), longer);
             }
+            let s = &mut self.state;
             if let Some(now) = written {
                 s.lengths.insert(id, now);
             }
@@ -212,6 +287,13 @@ impl<E: Eyes> Walk<'_, E> {
         self.eyes.write(&mut self.state, cell, kept, object, key, was);
         let s = &mut self.state;
         let Some(id) = id else { return };
+        if is_length {
+            s.reached.remove(&id);
+        } else if longer == NONE && !has_low && at.is_some() && s.is_array(target) && !s.is_from_end(key, target, NONE)
+        {
+            self.reaches(id, entry);
+        }
+        let s = &mut self.state;
         if is_length {
             s.sized.insert(id, s.epoch);
         } else if longer != NONE && s.sized.get(&id) == Some(&s.epoch) {
@@ -224,11 +306,9 @@ impl<E: Eyes> Walk<'_, E> {
 
     // ---- Literals
     // `[[1, 2], x]`: the inner list has a number only when somebody reads it.
-    fn keeps(&mut self, id: Holder, key: Val, inner: u32) {
-        let s = &mut self.state;
-        let Some(key) = s.key(key) else { return };
-        s.inners.insert(Place::new(id, key), inner);
-        s.name_in(id, Some(key));
+    pub(super) fn keeps(&mut self, cell: Place, inner: u32) {
+        self.state.inners.insert(cell, inner);
+        self.state.name_in(cell.holder(), Some(cell.key()));
     }
     // Nobody wrote it: it was there when the literal was made.
     fn unpack(&mut self, cell: Place, v: Val) {
@@ -237,9 +317,16 @@ impl<E: Eyes> Walk<'_, E> {
         s.inners.remove(&cell);
         s.name_in(id, None);
         let code = s.code;
+        if self.is_filled(cell, v) {
+            return;
+        }
         for entry in &code.inners[inner as usize].entries {
             match entry.kept {
-                Kept::Inner(inner) => self.keeps(id, entry.key, inner),
+                Kept::Inner(inner) => {
+                    if let Some(key) = self.state.key(entry.key) {
+                        self.keeps(Place::new(id, key), inner);
+                    }
+                }
                 Kept::Plain(value) => {
                     let s = &mut self.state;
                     if let Some(key) = s.key(entry.key) {
@@ -254,6 +341,8 @@ impl<E: Eyes> Walk<'_, E> {
     pub(super) fn fill(&mut self, node: N, inner: u32, after: Option<Val>) {
         self.state.is_in_literal = true;
         let code = self.state.code;
+        let is_outside = self.state.top().is_some_and(|f| f.forms.outside);
+        let is_made_here = self.eyes.is_in_step(&self.state) && !is_outside;
         for entry in &code.inners[inner as usize].entries {
             let s = &mut self.state;
             let is_now = match (entry.after, after) {
@@ -265,9 +354,10 @@ impl<E: Eyes> Walk<'_, E> {
                 continue;
             }
             match entry.kept {
+                Kept::Inner(inner) if is_made_here => self.fills(node, entry.key, inner),
                 Kept::Inner(inner) => {
-                    if let Some(id) = s.id_of(s.v(node)) {
-                        self.keeps(id, entry.key, inner);
+                    if let (Some(id), Some(key)) = (s.id_of(s.v(node)), s.key(entry.key)) {
+                        self.keeps(Place::new(id, key), inner);
                     }
                 }
                 Kept::Plain(value) => {
@@ -321,8 +411,7 @@ impl<E: Eyes> Walk<'_, E> {
         let s = &mut self.state;
         let Some(id) = s.id_of(list) else { return };
         for (n, node) in entries.iter().enumerate().filter(|(_, node)| **node != NONE) {
-            let held = Held { node: *node, v: Val::Other, epoch: s.epoch, at: s.steps };
-            s.cells.insert(Place::new(id, n as Key), held);
+            s.put_cell(Place::new(id, n as Key), *node);
         }
     }
     pub(super) fn length_node(&mut self, list: N, length: f64) -> N {

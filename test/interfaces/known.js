@@ -60,7 +60,7 @@ export const UNREACHED = {
 
 /** What the recorder does not have at all, by `Interface member`. */
 export const MISSING = {
-  '\\w+ by name': 'reading by index or by a name of the page passes no function of the browser (#22)',
+  '\\w+ by name': 'reading a list by index or name passes no function; V8 tells it since build 53 (#22)',
   '\\w+ (entries|keys|values|forEach)': 'of a list these are the functions of Array, which V8 has and not Blink',
-  'chrome (loadTimes|csi)': 'made by the renderer and not by Blink (#367)',
+  'chrome (loadTimes|csi)': 'made by the renderer and not by Blink; recorded since build 53 (#367)',
 };

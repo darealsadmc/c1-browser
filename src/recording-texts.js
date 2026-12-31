@@ -3,7 +3,7 @@
 import { insideCode } from './code-inside.js';
 import { occurrences } from './occurrences.js';
 import { Buffer } from './platform.js';
-import { NOBODY_KNOWN } from './hidden-places.js';
+import { NOBODY_KNOWN, SENT_IN_PRIVATE } from './hidden-places.js';
 import { SECRET_HEADER } from './secret-headers.js';
 import { leavesLater, textOf } from './unwrap.js';
 
@@ -69,6 +69,7 @@ async function code(out, source) {
 export async function textsOf(opened) {
   const out = new Texts();
   const { session } = opened;
+  const itself = new Set(); // What an item says of its place that the whole session does not
   for (const script of session.scripts) {
     if (!script.source) continue;
     out.at({ group: 'code', ...opened.scriptOf(script) });
@@ -79,11 +80,12 @@ export async function textsOf(opened) {
   for (const item of session.items) {
     const group = GROUP_OF[item.kind];
     if (!group || item.own) continue;
+    if (session.placeOf(item)?.includes(SENT_IN_PRIVATE)) itself.add(SENT_IN_PRIVATE);
     const isPrivate = item.kind === 'store' || item.group === 'Storage';
     out.at({ group, event: opened.eventOf(item), ...(isPrivate && { isPrivate }) });
     await occurrences(session, out, { items: [item], scripts: [] });
   }
-  return out.from(session.sites);
+  return out.from([...session.sites, ...itself]);
 }
 
 /** Of a saved session without such a recording: what a capture keeps in the store, and events that were watched. */

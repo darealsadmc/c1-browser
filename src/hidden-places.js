@@ -12,16 +12,34 @@ export const NOBODY_KNOWN = 'unknown';
  * session.
  */
 export const NO_ASKER = 'no asker';
+/**
+ * In the place of everything of a private window. Agents never see that, whatever the person chose, so it stands in
+ * their list of what is hidden and never in the file of the person's choices. No site can have such a name.
+ */
+export const PRIVATE = 'private window';
+/** The same for a request or a cookie, which counts for itself and not for the whole session, as NO_ASKER does. */
+export const SENT_IN_PRIVATE = 'sent in a private window';
+/** What an agent may not see: the sites the person has hidden, and private windows. */
+export const forAgents = (sites) => [...sites, PRIVATE];
 const UNKNOWN = [NOBODY_KNOWN];
+const JUST_PRIVATE = [PRIVATE];
+const PRIVATE_UNKNOWN = [NOBODY_KNOWN, PRIVATE];
+const FOR_ITSELF = new Set([NO_ASKER, SENT_IN_PRIVATE]);
 const SAYS_NOTHING = /^(blob:|data:|about:|$)/i;
 
+/** Whether a site is hidden, and not only private windows. Then what nobody knows the site of is out as well. */
+export const hidesSites = (hidden) => hidden.some((site) => site !== PRIVATE);
+const isPrivate = (site) => site === PRIVATE || site === SENT_IN_PRIVATE;
 /**
- * The one decision: whether nothing of this place may be told while these sites are hidden. A place that was never
- * written down is not told either.
+ * The one decision: whether nothing of this place may be told while these are hidden. A place that was never written
+ * down is not told either, while that is a site.
  */
-export const isOut = (place, hidden) =>
-  hidden.length > 0 &&
-  (!place || place.some((site) => site === NOBODY_KNOWN || site === NO_ASKER || covers(hidden, site)));
+export const isOut = (place, hidden) => {
+  if (!hidden.length) return false;
+  if (hidden.includes(PRIVATE) && place?.some(isPrivate)) return true;
+  if (!hidesSites(hidden)) return false;
+  return !place || place.some((site) => site === NOBODY_KNOWN || site === NO_ASKER || covers(hidden, site));
+};
 
 const NOTHING = [];
 const named = new Map(); // Address -> its site. The same few come with every event
@@ -50,6 +68,9 @@ export const ownPlace = (url = '', origin = '') => {
   return known.length || !SAYS_NOTHING.test(url) ? known : undefined;
 };
 
+const saysPrivate = (kind, flags = 0) => (kind === 'StreamBegin' ? flags & 2 : flags & 1) > 0;
+const withWindow = (place, { flags }) => (saysPrivate('RealmBegin', flags) ? both(place, JUST_PRIVATE) : place);
+
 /**
  * A frame is of its own site and of every page around it: what runs in it can read their addresses, and what it did was
  * done in them. Records of two processes can come in the other order, so what is around is looked up when somebody
@@ -62,6 +83,7 @@ export class RealmPlaces {
   #inPage = new Map(); // Outermost frame -> all sites that ever were in it
   #outermost = new Map(); // Outermost frame -> [{ time, own }] of the documents that were in it, by time
   #isKnown = new WeakSet(); // Fields that ahead() has taken
+  #privately = new Set(); // Processes of private windows. All pages of a process are of one profile
   #inner = []; // What is known of the frames in a page
   #unknown = 0; // Of the others
   #now = 0;
@@ -77,18 +99,26 @@ export class RealmPlaces {
     if (world !== undefined || !frame || this.#isKnown.has(realm)) return;
     this.#isKnown.add(realm);
     const own = ownPlace(url, origin);
-    if (own) this.#inPage.set(top, both(this.#inPage.get(top) ?? [], own));
+    if (own) this.#inPage.set(top, both(this.#inPage.get(top) ?? [], withWindow(own, realm)));
     if (frame !== top) return;
     // An empty document is around nothing yet: the page that a frame is in is still to come, or was never seen.
-    const documents = [...(this.#outermost.get(top) ?? []), { time, own: own ?? UNKNOWN }];
+    const documents = [...(this.#outermost.get(top) ?? []), { time, own: withWindow(own ?? UNKNOWN, realm) }];
     this.#outermost.set(top, documents.sort((a, b) => a.time - b.time)); // prettier-ignore
+  }
+
+  /** Each StreamBegin and RealmBegin. The first is there also when the second was lost. */
+  began({ kind, process, fields }) {
+    if (saysPrivate(kind, fields.flags)) this.#privately.add(process);
+  }
+  isPrivate(process) {
+    return this.#privately.has(process);
   }
 
   /** The fields of a RealmBegin, and when it was. The one that made a place is always told before it. */
   add(process, realm, time = ++this.#now) {
     const { world, frame, top = frame, path } = realm;
     this.ahead(realm, time);
-    const own = this.#ownOf(process, realm);
+    const own = withWindow(this.#ownOf(process, realm), realm);
     const isInner = !!frame && frame !== top;
     const isUnknown = own.includes(NOBODY_KNOWN);
     const known = { own, top: isInner ? top : undefined, time, isDeep: isInner && isNested(path), isUnknown };
@@ -126,10 +156,11 @@ export class RealmPlaces {
   }
 
   /** Of a realm that no record began, nobody knows whose it is. Without a realm nothing ran there. */
-  of(realm) {
-    if (!realm) return NOTHING;
+  of(realm, process) {
+    const isIn = this.isPrivate(process);
+    if (!realm) return isIn ? JUST_PRIVATE : NOTHING;
     const known = this.#places.get(realm);
-    if (!known) return [NOBODY_KNOWN];
+    if (!known) return isIn ? PRIVATE_UNKNOWN : UNKNOWN;
     if (known.top === undefined) return known.own;
     const around = this.#around(known);
     // A path does not say for certain which frame is the one around, because they are counted in each process.
@@ -160,7 +191,7 @@ export class Owners {
     for (const sites of places) {
       // An empty document begins in the process of a frame of another site, with nothing in it and no word of its
       // maker.
-      for (const site of sites) if (site !== NO_ASKER && (thing || site !== NOBODY_KNOWN)) this.sites.add(site);
+      for (const site of sites) if (!FOR_ITSELF.has(site) && (thing || site !== NOBODY_KNOWN)) this.sites.add(site);
       if (!place)
         place = sites; // Shared by all that are of the same place
       else if (sites.some((site) => !place.includes(site))) place = both(place, sites);
@@ -181,7 +212,10 @@ export class HiddenPlaces {
     this.#sites = sites;
   }
   get unknown() {
-    return this.#sites.length ? this.#realms.unknown : 0;
+    return hidesSites(this.#sites) ? this.#realms.unknown : 0;
+  }
+  began(record) {
+    this.#realms.began(record);
   }
   add(process, realm, time) {
     this.#realms.add(process, realm, time);
@@ -189,13 +223,16 @@ export class HiddenPlaces {
   ahead(realm, time) {
     this.#realms.ahead(realm, time);
   }
-  of(realm) {
-    return this.#realms.of(realm);
+  of(realm, process) {
+    return this.#realms.of(realm, process);
+  }
+  isPrivate(process) {
+    return this.#realms.isPrivate(process);
   }
   /** Whether nothing that ran there may be told. */
-  isOut(realm) {
-    if (!realm || !this.#sites.length) return false;
-    const place = this.of(realm);
+  isOut(realm, process) {
+    if (!this.#sites.length) return false;
+    const place = this.of(realm, process);
     if (!this.#verdicts.has(place)) this.#verdicts.set(place, isOut(place, this.#sites));
     return this.#verdicts.get(place);
   }

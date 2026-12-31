@@ -6,9 +6,9 @@ one of these files changes, the Rust file beside it has to follow, and this tabl
 
 | Rust | JavaScript | Commit |
 |---|---|---|
-| `walk/run.rs`, `execute.rs`, `memory.rs`, `calls.rs`, `formula.rs`, `state.rs`, `eyes.rs`, `node.rs` | `src/shadow.js` | 5a504965 |
+| `walk/run.rs`, `execute.rs`, `memory.rs`, `calls.rs`, `formula.rs`, `state.rs`, `eyes.rs`, `node.rs` | `src/shadow.js` | b5e968cf |
 | `walk/by_name.rs` | `src/by-name.js` | 91432fbd |
-| `walk/code.rs` | what a name of a bytecode does: `doingOf` of `src/shadow.js` | 5a504965 |
+| `walk/code.rs` | what a name of a bytecode does: `doingOf` of `src/shadow.js` | b5e968cf |
 | `walk/state.rs`, `LongTexts` | `src/long-texts.js` | 5ce9543e |
 | `walk/decoders.rs` | `src/decoders.js` | a3989399, which is d8d545ed |
 | `walk/given.rs` | `src/given-values.js` | e6124475 |
@@ -16,6 +16,7 @@ one of these files changes, the Rust file beside it has to follow, and this tabl
 | `walk/host.rs` | nothing: who asks, and the steps in pieces | |
 | `walk/dispatch.rs` | `Selections` and the search for a dispatcher of `src/lift.js` | the commit that adds this line |
 | `walk/remembered.rs` | `src/remembered.js` | the commit that adds this line |
+| `walk/forms.rs`, `classes.rs`, `accessors.rs`, `closures.rs` | what `isNew` of the eyes turns on in `src/shadow.js` | b5e968cf |
 | `walk/ways.rs` | `src/other-ways.js`, without `neverRan`, which reads the text of the scripts | the commit that adds this line |
 | `taint/sets.rs`, `sources.rs`, `store.rs` | the sets of sources of `src/taint.js`: `sources`, `#join`, `#close`, `#stop` | the commit that adds this line |
 | `taint/bytes.rs` | `src/taint-bytes.js` | the commit that adds this line |
@@ -179,9 +180,13 @@ which entry is which. `Lists::nodes` waits for the eyes as well.
 
 ## Not taken yet
 
-- What only the formulas of a program need, all that hangs on `isNew` of the eyes: spreads, `for in`, accessors,
-  closures with variables, rest parameters, aliases, `keep`, `setAside`, `begin`, `unseen`, `results`, classes with
-  `super`, and how long a list is in the middle of an instruction.
+- Of what only the formulas of a program need: `keep`, `setAside`, `begin`, `unseen` and `results`. C1 does not use this
+  part yet.
+
+- What `src/structure.js` does with code that is nested very deep: from `NESTED` levels on it keeps a jump instead of one
+  more level, and from `MOST_LEVELS` on it writes cases. `core/src/flow/structure.rs` nests however deep that is.
+
+- `contentOf` of `src/shadow.js`: what lies in a list now, entry by entry, up to `MOST_HELD` of them.
 
 - `Beginning` of `src/guests.js`, which says where a function of the program finds what it begins with, and what only that
   asks of `Guests`: `isSetUp`, `isSaid`, `isOfInterpreter`, `memoryAt` and `wayTo`.
@@ -206,6 +211,20 @@ them. `test/core-decoders.test.js` and `test/core-dispatcher.test.js` compare al
 first difference, time and memory. The way `as for sources` also has the eyes that only `src/taint.js` asks for: `caught`,
 `runsWith`, `oneOf`, `isShared`, `isAsked` and `everyRead`, and which list was passed entry by entry.
 
+`test/core-forms.test.js` compares what only the formulas of a program need, on small programs with one form of the
+language each, in two ways: everything is new, and only some objects are new and some functions outside. Its eyes
+choose by the numbers in the trace, so that both sides choose the same. Of 182 faults that were planted in the Rust such
+programs showed 169. The other 13, so nobody knows whether these are the same:
+
+- Another place says it as well: the length of a list from a literal, which the trace tells again when the list gets its
+  number; a scope that is made again at the same level, which PushContext forgets before; and the length that was worked
+  out for a node, which is only kept to save time.
+- No program of ours showed it: a filled list that counts as a table; a splice() whose count is not fixed; a read that
+  fails on an object with an accessor; a function that gave something and then failed; a list of arguments of which some
+  are not known; a length below zero in the recording itself; a place behind the end of what is no list; a list of an
+  instruction that is written behind its end, with what a search for decoders found; pop() on a stack that an
+  interpreter made for itself; and the places behind an end, while the walk throws formulas away.
+
 The way `with the helpers of the lift` has the first helpers of `src/lift.js` as well: `counted-from`, `unproven-numbers`
 (without the places in the code that it counts), `from-input` and `possible-flows`. Both sides (`test/helped.js`,
 `core/src/walk/helped.rs`) tell them everything that the walk hears and make a number of each answer.
@@ -213,4 +232,32 @@ The way `with the helpers of the lift` has the first helpers of `src/lift.js` as
 shown. Not shown, so not known to be the same: what `apply` and `call` in one another hand on, a borrowed `add` on
 something that is no collection, bound functions of the script that a built-in function calls, a row of flows that takes
 more than one round, and what is forgotten when nobody knows where something was written.
-C1 does not use them yet: they wait for the rest of the lift.
+
+Then came `list-ends`, `copied-lists`, `changerOf` of `moved-handlers`, and of `link-bytes` what the lift asks: `made`,
+`behind`, `part` and `others`. Its views of one memory have random programs of their own. 62 faults were planted, 44 were
+shown. Not shown: a list that gets its number later, the object that a borrowed method was read from, `delete` on a
+list, two memories that turn out to be one, and a view that begins between two elements of the first one. That a length
+is what was read before, and that a constant is counted from nothing, cannot be shown: the walk itself sees to it.
+
+Then came `kept-formulas`, `list-changes`, and of `src/lift.js` itself `Names`, `placeName`, `unitOf` and `Rewritten`.
+Both sides begin an instruction at every fourth read of an entry and ask of each value whether it stays known. Random
+interpreters keep their position in every kind of place and read their program ahead, in steps of several places, in
+pieces, from its end and out of a text; others change lists with every function of the language. 95 faults were
+planted, 83 were shown. Not shown: that a variable is only followed when it holds a text of the code, an address that
+lies before the one that was read, two registers of the same name in two functions, and what a function that has the
+values of its variables from elsewhere does to the name of an object. The other six cannot change an answer, such as
+`>=` for two times that are never the same. A BigInt in a list that sort() moves is not known in Rust.
+
+Then came `code-literals` and `before-run`, with random lists and objects that the code spells out and random work of an
+interpreter before the first instruction of its program: 91 faults, 76 shown. That is seen after 40 reads, which stand
+for the beginning of the program. Not shown: an input that chose a way and turns out to be the program, and a function
+that the browser itself calls. The others cannot change an answer, because V8 writes `list['1']` as `list[1]`, tells
+`[...list, 1]` as two steps, or says itself that a list stands in the code. They found a fault of `list-ends` in
+JavaScript, which calculated with the length of `list.length = 'ab'`.
+
+`vm-states`, what a VM held at every step, is compared alone by `test/core-states.test.js`: random recordings, and then
+every question about every step and place. 3,000 of them had no difference. Of 40 planted faults 37 were shown; the other
+three cannot change an answer. How many bytes it takes (`bytes`) is not there yet. `values-before`, what variables hold
+before a run, is compared there as well: of 18 planted faults 16 were shown, and the other two cannot change an answer.
+
+C1 does not use any of this yet: it waits for the rest of the lift.

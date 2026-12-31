@@ -12,6 +12,7 @@
 // back than that. It may be given a rule, { keeps(node, cell) }, for nodes that keep their history all the same, see
 // src/kept-formulas.js.
 import { spend } from './limit.js';
+import './big-int-json.js';
 import { accessorKey, GETS, SETS } from './accessors.js';
 import { Unpacker } from './answers.js';
 import { ByName } from './by-name.js';
@@ -25,6 +26,15 @@ import { numberLike } from './same-code.js';
 import { callsAtOnce } from './named-functions.js';
 import { COPY, copyOf, scopeKey } from './scope-copies.js';
 
+export const MOST_PIECES = 512; // As kMostWords in engine/v8/steps.cc has it, for pieces of half a word
+// How many pieces of 32 bits times 2, and 1 more for one below 0; then the pieces, the lowest first.
+function bigIntIn(in_) {
+  const head = in_.varint();
+  if (head > MOST_PIECES * 2 + 1) throw new Error('the length of a BigInt: the trace cannot be read');
+  let v = 0n;
+  for (let n = 0n, count = BigInt(Math.floor(head / 2)); n < count; n++) v |= BigInt(in_.varint()) << (32n * n);
+  return head % 2 ? -v : v;
+}
 export class Ref {
   constructor(id, what, about) {
     Object.assign(this, { id, what, about });
@@ -52,14 +62,6 @@ export const constant = (v) => ({ op: 'const', args: [], v });
 // The name of the call that stands for `delete list[key]`. A method can be called `delete` as well.
 export const DELETES = 'delete []';
 export const TRIED = 'tried'; // An operation that threw, as a step
-// `1n + 1` throws, and then there is an error and no result.
-const resultOf = (op, ...values) => {
-  try {
-    return CALC[op](...values);
-  } catch {
-    return OTHER;
-  }
-};
 const primitive = (v) => v !== OTHER && !(v instanceof Ref);
 export const isText = (v) => typeof v === 'string' || (v instanceof Ref && v.what === 'text');
 const MOST_ALIKE = 6; // Levels of two calculations that are compared
@@ -230,6 +232,27 @@ export const CALC = {
   f64: Number,
   imul: Math.imul,
 };
+const WITH_BIG = /^([-+*/%|^&]|\*\*|<<|>>|neg|not)$/;
+const MOST_BITS = 16384n; // Of a BigInt, as kMostWords in engine/v8/steps.cc has it. A longer one is not kept
+const isTooBig = (v) => typeof v === 'bigint' && (v >> MOST_BITS !== 0n) && (v >> MOST_BITS !== -1n); // prettier-ignore
+/**
+ * What a calculation gives. V8 ends one that mixes a BigInt with a number with an error, and the recording goes on
+ * behind that, so its result is not known. The same for one that would not fit into the trace.
+ */
+export function calculate(op, a, b) {
+  if (typeof a !== 'bigint' && typeof b !== 'bigint') return CALC[op](a, b);
+  if (op === 'number' || op === '>>>') return OTHER;
+  if (!WITH_BIG.test(op) || typeof a === 'string' || typeof b === 'string') return CALC[op](a, b);
+  if (b !== undefined && typeof a !== typeof b) return OTHER;
+  if ((op === '**' || op === '<<') && b > MOST_BITS) return OTHER;
+  if (op === '>>' && b < -MOST_BITS) return OTHER;
+  try {
+    const v = CALC[op](a, b);
+    return isTooBig(v) ? OTHER : v;
+  } catch {
+    return OTHER; // `1n / 0n`
+  }
+}
 // Whether two values are equal as far as it can be known here. V8 says the rest: `[] == ''` runs code, two BigInts look
 // the same, and so do two texts that are only known up to a point.
 export function equal(a, b, strict) {
@@ -298,6 +321,12 @@ function doingOf(name) {
   doings.set(name, doing);
   return doing;
 }
+// JSON has no word for -0 and none for a BigInt. "-0x1f" is one below 0.
+function constantOf(c) {
+  if (typeof c?.number === 'string') return Number(c.number);
+  if (typeof c?.bigint !== 'string') return c;
+  return c.bigint.startsWith('-') ? -BigInt(c.bigint.slice(1)) : BigInt(c.bigint);
+}
 export function codesOf(records) {
   const codes = new Map();
   for (const { kind, fields: f } of records) {
@@ -325,7 +354,7 @@ export function codesOf(records) {
       params,
       at,
       heads,
-      constants: constants.map((c) => (c && typeof c === 'object' && 'number' in c ? Number(c.number) : c)),
+      constants: constants.map(constantOf),
     });
   }
   return codes;
@@ -414,6 +443,8 @@ const numbered = (list = [], isKept = false) => ({
     if (!isKept || list[id] === undefined) list[id] = v;
   },
 });
+// The same length once more. How long the list is hangs on `low`, so it is worked out again.
+const withLow = (node, low) => ({ ...node, low, exact: undefined });
 // Whether the place that is read can be another one the next time.
 const isLookedFor = (object, key) => object.op !== 'const' || key.op !== 'const';
 // Whether a place was found by another object or another key than these. Two constants are the same one.
@@ -770,6 +801,8 @@ export class Shadow {
         return this.#texts.get(in_.varint());
       case 7:
         return this.#objects.get(in_.varint());
+      case 8:
+        return bigIntIn(in_);
       default:
         return OTHER;
     }
@@ -1174,7 +1207,8 @@ export class Shadow {
   // `low`: how many entries below its length at the beginning a list was at the least. A place with it is counted from
   // there, and src/decompile.js writes it as the pop() and push() that it was.
   #lengthOf(node) {
-    const [base, more] = node.op === '+' ? [node.args[0], node.args[1].v] : [{ ...node, low: 0 }, 0];
+    const isMoved = node.op === '+' && node.args[1].op === 'const';
+    const [base, more] = isMoved ? [node.args[0], node.args[1].v] : [{ ...node, low: 0 }, 0];
     const v = Math.max(base.v - node.low, 0);
     return (node.exact ??= Object.assign(plus(longest(plus(base, -node.low), constant(0), v), more + node.low), {
       of: node,
@@ -1269,12 +1303,13 @@ export class Shadow {
     if (cell) this.#cells.set(cell, { node: kept, epoch: this.#written, at: this.steps });
     this.remembered?.put(cell, object, key, kept);
     if (this.#keys.has(target?.id) && cell) this.#named(target.id, key.v);
+    const entry = target instanceof Ref && this.#lengths.has(target.id) ? entryOf(key) : null;
     if (target instanceof Ref && this.#lengths.has(target.id)) {
       // A list that an instruction fills is as long as its input says, and no table of the code.
-      if (Number.isInteger(key.v) && this.#eyes.isInStep?.()) this.#worked.add(target.id);
-      if (Number.isInteger(key.v) && key.v >= this.#lengths.get(target.id)) {
+      if (entry && this.#eyes.isInStep?.()) this.#worked.add(target.id);
+      if (entry?.v >= this.#lengths.get(target.id)) {
         // Who asks for the length behind that gets another one: `list[list.length] = 1; list[list.length] = 2;`
-        longer = plus(key, 1);
+        longer = plus(entry, 1);
         // Another list can have ended behind this place already.
         const end = this.#cells.get(`${target.id}.length`)?.node;
         if (this.#isForCode && !key.low && !isFromEnd(key, target, end)) {
@@ -1282,15 +1317,15 @@ export class Shadow {
           const isKnown = this.#eyes.isOwnList?.(target);
           longer = longest(isKnown ? constant(before) : this.#load(object, LENGTH, before), longer, longer.v);
         }
-        this.#lengths.set(target.id, key.v + 1);
+        this.#lengths.set(target.id, entry.v + 1);
         this.#cells.set(`${target.id}.length`, { node: longer, epoch: this.#written, at: this.steps });
       }
       if (key.v === 'length' && typeof node.v === 'number') this.#lengths.set(target.id, node.v);
     }
     this.#eyes.write?.(cell, kept, object, key, was);
     if (key.v === 'length') this.#reached.delete(target?.id);
-    else if (!longer && !key.low && target?.what === 'Array' && Number.isInteger(key.v) && !isFromEnd(key, target))
-      this.#reaches(target.id, key);
+    else if (entry && !longer && !key.low && target.what === 'Array' && !isFromEnd(key, target))
+      this.#reaches(target.id, entry);
     if (key.v === 'length') this.#sized.set(target?.id, this.#epoch);
     // An entry behind the end says itself that the list is longer, unless a length was written right before, as pop()
     // does: that one would be told as the last one.
@@ -1308,7 +1343,7 @@ export class Shadow {
       const v = /^==/.test(op) ? equal(a.v, b.v, op === '===') : OTHER;
       return { op, args: [a, b], v };
     }
-    const v = resultOf(op, a.v, b.v);
+    const v = calculate(op, a.v, b.v);
     if (a.op !== 'const' || b.op !== 'const' || v === OTHER) return { op, args: [a, b], v };
     const node = constant(v);
     this.#eyes.folded?.(node, a, b);
@@ -1317,14 +1352,18 @@ export class Shadow {
   // What `++` adds one to. What lies in memory can be a text the next time, which becomes a number first. A variable of
   // the interpreter that held a number counts something, unless this place is one of `texts`.
   #counted(node, f, i) {
-    if (isNumeric(node)) return node;
+    if (isNumeric(node) || typeof node.v === 'bigint') return node;
     if (typeof node.v !== 'number' || isInMemory(node) || this.texts.has(`${f.code.number}:${i.offset}`))
       return this.#one('number', node);
     this.#eyes.counts?.(node, f, i);
     return node;
   }
   #one(op, a) {
-    return { op, args: [a], v: primitive(a.v) ? resultOf(op, a.v) : op === '!' ? false : op === 'bool' ? true : OTHER };
+    return {
+      op,
+      args: [a],
+      v: primitive(a.v) ? calculate(op, a.v) : op === '!' ? false : op === 'bool' ? true : OTHER,
+    };
   }
 
   #execute(f, i, context) {
@@ -1409,13 +1448,13 @@ export class Shadow {
         return;
       // A name of a property. It is made to a text again where it is used, which gives the same unless it is an object.
       case 'Inc':
-        f.acc = this.#two('+', this.#counted(acc, f, i), constant(1));
+        f.acc = this.#two('+', this.#counted(acc, f, i), oneFor(acc));
         return;
       case 'ForInStep':
         this.#put(f, o[0], this.#two('+', this.#get(f, o[0]), constant(1)));
         return;
       case 'Dec':
-        f.acc = this.#two('-', acc, constant(1));
+        f.acc = this.#two('-', acc, oneFor(acc));
         return;
       case 'Negate':
         f.acc = this.#one('neg', acc);
@@ -1531,6 +1570,15 @@ export class Shadow {
         });
         return;
       }
+      // What a module exports is kept in its cells, for all functions in it. What it imports can change in between.
+      case 'LdaModuleVariable': {
+        const place = this.#variable({ context: `module ${f.code.script}`, slot: o[0] });
+        wait((v) => this.#load(...place, v));
+        return;
+      }
+      case 'StaModuleVariable':
+        this.#store(...this.#variable({ context: `module ${f.code.script}`, slot: o[0] }), acc);
+        return;
       case 'StaGlobal':
         this.#store(this.#ofPage(pool(0), acc.v), pool(0), acc);
         if (this.#frames.length === 1 && this.#paged.names.has(pool(0).v))
@@ -2554,7 +2602,7 @@ export class Shadow {
       if (native && (lookedUp || !(pure || TAKES_NOTHING.test(name)))) this.#deleted = this.steps;
       const was = this.lengthOf(receiver.v);
       if (native && !/^(push|pop)$/.test(name)) this.#eyes.takes?.([receiver, ...args]);
-      if (native) this.#resized(name, receiver, args, v, isSpread);
+      if (native) this.#resized(name, receiver.v, valuesOf(args), v, ofList ? undefined : args.length);
       // What it holds now depends on how much was in the list, also if the script made it out of constants.
       if (isSpread && native && !node.pure && receiver.v instanceof Ref) this.#worked.add(receiver.v.id);
       if (native && v !== OTHER && this.#isForCode) this.#definesAccessor(name, receiver, args);
@@ -2740,7 +2788,7 @@ export class Shadow {
   // What V8 does here hangs on this comparison, as if the script had a branch for it.
   #asks(f, op, a, b) {
     if (a.op === 'const') return;
-    const is = { op, args: [a, b], v: CALC[op](a.v, b.v) };
+    const is = { op, args: [a, b], v: calculate(op, a.v, b.v) };
     this.#eyes.branch?.({ op: '!', args: [is], v: !is.v }, !is.v, f, f.last);
   }
   #letters(text, at, v) {
@@ -2750,18 +2798,37 @@ export class Shadow {
       .map((n) => letterOf(this.#char(text, plus(at, n), v.charCodeAt(n))))
       .reduce((a, b) => ({ op: '+', args: [a, b], v: a.v + b.v }));
   }
-  // How long a list is after these. push() and pop() are followed entry by entry.
-  #resized(name, list, args, v, isSpread) {
-    const { id } = list?.v ?? {};
-    if (!this.#lengths.has(id)) return;
-    if (isSpread && name === 'push' && typeof v === 'number') this.#lengths.set(id, v);
-    if (isSpread && name === 'splice') this.#lengths.delete(id);
-    if (!/^(shift|splice|unshift)$/.test(name) || !this.#lengths.has(id)) return;
-    const before = this.#lengths.get(id);
-    if (name === 'shift') this.#lengths.set(id, Math.max(before - 1, 0));
-    if (name === 'unshift' && typeof v === 'number') this.#lengths.set(id, v);
-    if (name === 'splice' && v instanceof Ref)
-      this.#lengths.set(id, before - Number(v.about) + Math.max(args.length - 2, 0));
+  // How long lists are after a function of the language. `on` is its `this`, `count` how many arguments it got, or
+  // undefined if nobody knows. push() and pop() on a list that is known are followed entry by entry.
+  #resized(name, on, given, v, count) {
+    if (/^(apply|call)$/.test(name)) return this.#resizedFor(name, on, given, v);
+    const before = this.#lengths.get(on?.id);
+    if (before !== undefined && RESIZES.test(name)) {
+      const now = lengthAfter(name, before, v, count);
+      if (now === undefined) this.#lengths.delete(on.id);
+      else this.#lengths.set(on.id, now);
+    }
+    const [first, key] = given;
+    const isInside = typeof key === 'number' && key >= 0 && key < this.#lengths.get(first?.id);
+    const isPut = name === 'defineProperty' || (name === 'set' && given.length > 2); // Reflect.set()
+    if (/^(assign|defineProperties)$/.test(name) || (isPut && !isInside)) this.#lengths.delete(first?.id);
+    // `[1].forEach([].push, list)`: a function that no trace shows is called with what is given here.
+    if (given.some(isUnseenCode)) for (const one of given) this.#losesLength(one);
+  }
+  // f.call(on, …), f.apply(on, all) and Reflect.apply(f, on, all). What a function of the script does is seen.
+  #resizedFor(name, self, given, v) {
+    const [f, on, ...rest] = isCode(self) ? [self, ...given] : given;
+    if (!isUnseenCode(f)) return;
+    if (f.what === 'bound') return void [f, on, ...rest].forEach((one) => this.#losesLength(one));
+    if (name === 'call') return this.#resized(f.about, on, rest, v, rest.length);
+    const all = rest[0] ?? null;
+    const values = all === null ? [] : [0, 1, 2].map((n) => this.heldAt(all.id, n)?.v);
+    this.#resized(f.about, on, values, v, all === null ? 0 : this.lengthOf(all));
+  }
+  // Nobody knows how long a list is now, or one that was bound to a function.
+  #losesLength(v) {
+    this.#lengths.delete(v?.id);
+    if (v?.what === 'bound') for (const node of this.#bound.get(v.id)?.args ?? []) this.#lengths.delete(node?.v?.id);
   }
   // `list.splice(list.length - 3, 1, x)`: how many entries lie behind the place is a number of the code, so each one is
   // followed to where it goes, as push() and pop() are. Null for any other form, and if an entry was never seen.
@@ -2850,7 +2917,7 @@ export class Shadow {
     const length = typeof v === 'number' ? v - args.length : this.#lengths.get(id);
     const before = this.#lengthBefore(list, length);
     const { low } = before;
-    const behind = (n) => (low && n ? { ...plus(before, n), low } : plus(before, n));
+    const behind = (n) => (low && n ? withLow(plus(before, n), low) : plus(before, n));
     args.forEach((node, n) => this.#store(list, behind(n), node));
     const after = behind(args.length);
     this.#lengths.set(id, after.v);
@@ -2867,7 +2934,7 @@ export class Shadow {
     let last = plus(before, -1);
     const more = last.op === '+' && last.args[0].v !== undefined ? last.args[1].v : 0;
     const low = Math.max(before.low ?? 0, -more);
-    if (this.#isForCode && last.op !== 'const' && low && !this.#stacks.has(id)) last = { ...last, low };
+    if (this.#isForCode && last.op !== 'const' && low && !this.#stacks.has(id)) last = withLow(last, low);
     const node = this.#load(list, last, v);
     this.#store(list, LENGTH, last);
     return node;
@@ -2899,6 +2966,14 @@ const WRITES_FIRST = /^(assign|defineProperty|defineProperties|deleteProperty|ge
 /** Whether a function of the language with this name writes into an object that it gets. */
 export const isWriting = (name) => WRITES.test(name) || WRITES_FIRST.test(name);
 /** The numbers of the objects that a function of the language with this name writes into. */
+const RESIZES = /^(pop|push|shift|splice|unshift)$/;
+const isUnseenCode = (v) => v instanceof Ref && /^(native|bound)$/.test(v.what);
+const valuesOf = (nodes) => nodes.map((node) => node?.v);
+function lengthAfter(name, before, v, count) {
+  if (/^(push|unshift)$/.test(name)) return typeof v === 'number' ? v : undefined;
+  if (/^(pop|shift)$/.test(name)) return Math.max(before - 1, 0);
+  return v instanceof Ref && count !== undefined ? before - Number(v.about) + Math.max(count - 2, 0) : undefined;
+}
 function writtenBy(name, receiver, args) {
   // push() and pop() are followed entry by entry only where they are called on the list itself.
   const isWriter = ({ v } = {}) => v?.what === 'native' && (WRITES.test(v.about) || /^(push|pop)$/.test(v.about));
@@ -2934,6 +3009,8 @@ const isFirm = (node) => isFixed(node) && (!(node?.v instanceof Ref) || isCode(n
 export const TYPES = ['number', 'string', 'symbol', 'boolean', 'bigint', 'undefined', 'function', 'object']; // V8's TestTypeOfFlags
 const ASSIGN = constant(new Ref('assign', 'native', 'assign'));
 const SLICE = constant(new Ref('slice', 'native', 'slice'));
+// What `++` and `--` count by.
+const oneFor = ({ v }) => constant(typeof v === 'bigint' ? 1n : 1);
 const spread = (list) => ({ op: 'spread', args: [list], v: OTHER });
 const spreadLast = (args) => [...args.slice(0, -1), spread(args.at(-1))];
 const GLOBAL = constant(new Ref('global', 'scope', 'global'));
@@ -2977,6 +3054,14 @@ const longest = (a, end, v) => {
   const args = [constant(undefined), a, b];
   return { op: 'call', name: 'max', args, callee: constant(OTHER), v, pure: true, serial: 0, isLongest: true };
 };
+const MOST_ENTRIES = 2 ** 32 - 1; // Of a list
+// The place of an entry as a number, for `list['1']` too, or null for another field
+function entryOf(key) {
+  if (typeof key.v !== 'string') return Number.isInteger(key.v) ? key : null;
+  const v = Number(key.v);
+  if (!Number.isInteger(v) || v < 0 || v >= MOST_ENTRIES || String(v) !== key.v) return null;
+  return key.op === 'const' ? constant(v) : { op: 'number', args: [key], v };
+}
 export function plus(node, n) {
   if (!n) return node;
   const [base, more] =

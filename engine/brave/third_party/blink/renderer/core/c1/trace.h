@@ -4,6 +4,8 @@
 
 #include <cstdint>
 #include <set>
+#include <string>
+#include <string_view>
 
 #include "brave/components/c1/made_scripts.h"
 #include "brave/components/c1/record_format.h"
@@ -24,8 +26,12 @@ class C1Trace {
 
   // Whether anything was chosen for this process.
   static bool On();
-  // Before a new script runs, and after its own record. `known` has already met it. `maker` is the script that made it, or 0.
-  void OnScript(const v8::c1::ReadyScript& script, uint32_t realm, const c1::MadeScripts& known, uint32_t maker);
+  // Before a new script runs, and after its own record. `known` has already met it. `maker` is the script that made it, or 0. `address` is
+  // where it was loaded from, or what stands for that.
+  void OnScript(const v8::c1::ReadyScript& script, uint32_t realm, const c1::MadeScripts& known, uint32_t maker, const std::string& address);
+  // Behind a call of the browser that did not throw. A watched script can give its text away: as a blob:, as a data: address or as the HTML of a
+  // frame. What runs there, in this thread or in a worker, does not say who wrote it.
+  void OnCall(v8::Isolate* isolate, std::string_view name, const v8::FunctionCallbackInfo<v8::Value>& info);
   // While V8 is there. The destructor can come after it.
   void Flush();
 
@@ -37,6 +43,10 @@ class C1Trace {
   bool running_ = false;
   std::set<uint32_t> watched_ ALLOW_DISCOURAGED_TYPE("0 is a valid key here");
 };
+
+// Waits until a large record fits into the ring, or for some seconds when nobody empties it. Only where the page cannot notice, or was told
+// to be slow.
+void C1WaitForRoom(const c1::StreamWriter& writer);
 
 }  // namespace blink
 

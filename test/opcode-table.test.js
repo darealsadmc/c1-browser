@@ -20,8 +20,8 @@ const isBetween = (sign) => {
 };
 const DOES = {
   ...Object.fromEntries(Object.entries(SIGNS).map(([name, sign]) => [name, isBetween(sign)])),
-  LOAD_CONST: /\.constants\[|\] = a;/,
-  LOAD_GLOBAL: /= [^=;]*(globals\[|mem\d*\[a\])/,
+  LOAD_CONST: /\.constants\[|\] = a;|\.push\(a\)/,
+  LOAD_GLOBAL: /(= |push\()[^=;]*(globals\[|mem\d*\[a\])/,
   STORE_GLOBAL: /globals\[[^=]*\] = /,
   GET_PROP: /\]\[[^=;]*\];/,
   JUMP: /-> (a|\d+)$/,

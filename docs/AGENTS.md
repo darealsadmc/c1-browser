@@ -77,6 +77,12 @@ something is in it with its own address, from its document. So a replay may use 
   a session saved before that was written tells none of them while any site is hidden.
 - `body` by digest gives what a shown place has too, and refuses what only a hidden one has.
 - A session that began on a hidden site is in no list.
+- **Private windows.** Agents never see what a private, guest or Tor window did, also when the person has it recorded and hides no site. The
+  same function decides: such a place holds `private window`, or `sent in a private window` for a request or cookie that no page of the
+  recording asked for, and `forAgents()` puts that into every agent's list. Every answer about such a recording has `private_windows`, `gaps` counts pages, requests
+  and cookies, and what takes a recording as a whole (`replay`, `bundle`) is refused. A session of private windows alone is in no list.
+  Unlike a hidden site this leaves out nothing else: what nobody knows the site of is still told. `gaps` can show an agent that
+  there was a private window, and never which site was in it.
 - A session saved by an earlier version has no places. While any site is hidden it answers from its recording, and where that cannot answer, or is
   not there, the refusal says how to save it again: `import` its `.c1rec` file, or open the page once more.
 - What somebody made from sessions (`marks`, `names`, `notebook`, `codes`) has a column `place` too: all places it was made from, also those a note
@@ -148,9 +154,9 @@ What it does **not** do:
 - A value of fewer than 8 characters, up to four plain words, a number, a date or an address without a telling part is hidden only where it is
   read, not everywhere. Hiding "dark" or "en-US" in every answer would make them useless.
 - What a page puts into the Cache API is known when the page made it itself, with `new Response(text)`, and when the call names the address of an
-  answer of the network that is JSON or plain text: `cache.add('/me')`, `cache.put('/me', response)`. Where only objects are given, a recording
-  does not say which answer it was; the change of the engine for it is in `engine/pending`. Code, pages and pictures in a cache are no secrets. What an earlier visit put there is not
-  known.
+  answer of the network that is JSON or plain text: `cache.add('/me')`, `cache.put('/me', response)`. Where only objects are given, a browser before
+  build 53 does not say which answer it was. Code, pages and pictures in a cache are no secrets. What an earlier visit put there is known
+  since build 53 as soon as the page reads it with `text()`, `json()`, `arrayBuffer()` or `bytes()`; through `body` or `blob()` it is not.
 - Of the calls to IndexedDB and to a cache, a browser before build 53 records only the 1st, 2nd, 4th, 8th and so on. What the others put there is
   not known.
 - A session keeps what its pages stored, so that it stays hidden when its recording is deleted. That holds for what `capture` and `import` saved
@@ -350,7 +356,7 @@ records can be lost. So "the site never did this" is only as good as the recordi
 - A cut value says so in every answer: `(first 1024 of 90000 characters)`, and `cut` in the answer of `value`.
 - The C1 page can use `blindSpots(session, { page })` as it is: rows with `what`, `n`, `note` and the names behind them.
 
-It cannot name what the recorder does not know itself, such as reads of a list by its index. Those stand in `test/interfaces/known.js`.
+It cannot name what the recorder does not know itself, such as reads of a list by its index before build 53. Those stand in `test/interfaces/known.js`.
 
 ## Talking to an agent beside the page
 

@@ -65,6 +65,7 @@ impl<'a> Bytes<'a> {
                 *things += 1;
                 Val::Thing(*things)
             }
+            7 => Val::Other, // A BigInt
             _ => return Err(Fault::Tables("a constant of no known kind")),
         })
     }

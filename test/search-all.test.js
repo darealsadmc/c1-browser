@@ -97,7 +97,9 @@ test('a hidden site stays hidden, also when it was read before', async (t) => {
   );
   const found = await x.call('search', { text: VALUE });
   assert.equal(found.total, 0);
-  assert.deepEqual(found.not_searched, ['1 recordings with a site the person has hidden, so use find']);
+  assert.deepEqual(found.not_searched, [
+    '1 recordings with a private window or a site the person has hidden, so use find',
+  ]);
 });
 
 test('what a page wrote stays marked, and a file shows none of it', async (t) => {

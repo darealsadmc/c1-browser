@@ -405,8 +405,14 @@ async function watched(
           }
         : { pid },
     );
-    const late = !r.redirected && afterStyle(r.type, stack.map(named), store?.script(stack[0]?.script));
-    if (late) change(r, { ...late, stack: undefined, exact: undefined, why: [...late.why, ...engine.why(i)] });
+    const late = !r.redirected && afterStyle(r.type, stack.map(named), store?.script(stack[0]?.script), i.style);
+    if (late)
+      change(r, {
+        ...late,
+        stack: late.stack.length ? late.stack : undefined,
+        exact: late.stack.length ? true : undefined,
+        why: [...late.why, ...engine.why(i)],
+      });
     else if (stack.length && !r.redirected) doubt(r, i);
   }
   // The sender of a message can be a process whose records arrive a moment later. Such a chain is looked at once more.

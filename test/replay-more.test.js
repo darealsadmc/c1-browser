@@ -193,9 +193,9 @@ const HIDDEN_CLOCKS = page(`(async () => {
   send();
 })();`);
 const CLOCKS = {
-  'performance.toJSON()': [['origin', 'json'], 'needs engine/pending/issue-329-clocks-in-answers.patch'],
-  'the times of an animation': [['before', 'began', 'now'], 'needs engine/pending/issue-329-clocks-in-answers.patch'],
-  'the style of something that moves': [['style', 'byName'], 'needs the engine, see engine/pending/after-53.txt'],
+  'performance.toJSON()': [['origin', 'json'], 'comes with build 54'],
+  'the times of an animation': [['before', 'began', 'now']],
+  'the style of something that moves': [['style', 'byName']],
   'an animation that the page set itself': [['set']],
 };
 test('clocks inside other answers are told again', { timeout: 60000 }, async (t) => {
@@ -208,4 +208,50 @@ test('clocks inside other answers are told again', { timeout: 60000 }, async (t)
     await t.test(name, { todo }, () => {
       assert.deepEqual(of(again, parts), of(first, parts), tell(again.config.replay).join('\n'));
     });
+});
+
+// Three styles in a page where nothing moves, then three after a transition began, in a document of its own.
+const STYLES = page(`var moves = false;
+(async () => {
+  const read = () => getComputedStyle(document.body).marginLeft;
+  for (const font of ['serif', 'monospace', 'fantasy']) { document.body.style.fontFamily = font; getComputedStyle(document.body).fontFamily; }
+  out.still = [read(), read(), read()];
+  if (moves) { document.body.style.transition = 'margin-left 1s'; read(); document.body.style.marginLeft = '900px'; }
+  await new Promise((r) => setTimeout(r, 100));
+  out.moved = [read(), read(), read()];
+  send();
+})();`);
+const answersOf = ({ store, config }, api) =>
+  readTapes(store.get(config.tape)).flatMap(({ apis }) => apis.get(api) ?? []);
+const stylesKept = (visit) => answersOf(visit, 'CSSStyleDeclaration.computed');
+test('styles are kept only where something moves', { timeout: 60000 }, async (t) => {
+  const still = await (await site(t, STYLES))();
+  if (old(t, still)) return;
+  assert.equal(stylesKept(still).length, 0);
+  const svg = '<svg><rect id=r><animate attributeName=opacity from=0 to=1 dur=9s /></rect></svg>';
+  await t.test('and there the animation of an SVG counts too', async (t) => {
+    const moving = await (await site(t, STYLES.replace('<body>', `<body>${svg}`)))();
+    assert.ok(stylesKept(moving).length > 0);
+  });
+  await t.test('and there they are kept', async (t) => {
+    const moving = await (await site(t, STYLES.replace('var moves = false', 'var moves = true')))();
+    assert.ok(stylesKept(moving).length > 0);
+  });
+});
+
+// 53 MB within a second or two, and no two readings alike. An audio page does that, and shields change what it reads.
+const BUFFERS = page(`(async () => {
+  const sound = new AudioBuffer({ length: 44100, sampleRate: 44100 });
+  for (let n = 0; n < 300; n++) {
+    sound.getChannelData(0)[n] = n + 1;
+    if (n % 10 === 9) await new Promise((r) => setTimeout(r, 25));
+  }
+  out.sum = sound.getChannelData(0).reduce((a, b) => a + b);
+  send();
+})();`);
+test('hundreds of buffers at once are all kept', { timeout: 60000 }, async (t) => {
+  const first = await (await site(t, BUFFERS))();
+  const kinds = answersOf(first, 'AudioBuffer.getChannelData').map(({ kind }) => kind);
+  assert.ok(kinds.length > 290, `${kinds.length} readings`);
+  assert.equal(kinds.filter((kind) => kind === ANSWER.notKept || kind === ANSWER.digest).length, 0);
 });

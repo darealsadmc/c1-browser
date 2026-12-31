@@ -124,9 +124,68 @@ test('the parser and the network have their place in the order, but are no code 
   // The older recording has neither, and is the same all the same.
   const [report] = compareOrder([before], [now]);
   assert.deepEqual([report.turns, report.same, report.expected, report.got], [4, 4, undefined, undefined]);
-  // A replay waits for the parser and not for the network.
+  // A replay waits for the parser and not for the network, whose place is written behind all turns: no turns, behind 3.
   const tape = packTurns(turns).toString('latin1');
-  assert.ok(tape.includes('parser stops 100') && tape.includes('parser goes on') && !tape.includes('network'));
+  assert.ok(tape.includes('parser stops 100') && tape.includes('parser goes on'));
+  const address = 'network https://t.example/b';
+  assert.ok(tape.endsWith(`script b\0\x03${String.fromCharCode(address.length)}${address}`));
+  assert.ok(!packTurns(before.turns).includes(0));
+});
+
+// The end of an XMLHttpRequest says `load` before it is written down. A replay that held the answer back until that
+// `load` had run waited a second for each one.
+test('an answer is not held back for the events that it brings itself', () => {
+  const at = 'network https://t.example/x';
+  // Behind all turns: no turns, then for each answer how many more entries came before it, and its text.
+  const isAt = (turns, ...behind) => {
+    const places = behind.map((more) => `${String.fromCharCode(more, at.length)}${at}`).join('');
+    const tape = packTurns(turns.map((what) => [what, 1])).toString('latin1');
+    assert.ok(tape.endsWith(`\0${places}`), JSON.stringify([turns, tape]));
+  };
+  isAt(['timer a', 'event load', at], 1);
+  isAt(['timer a', 'event progress', 'event load', at], 1);
+  isAt(['event click', 'timer a', at], 2);
+  // Of two answers in a row each has its own.
+  isAt(['timer a', 'event load', at, 'event load', at], 1, 1);
+});
+
+test('an answer that code waited for has its place in the order', () => {
+  const book = (causes, turns) => {
+    const made = new OrderBook();
+    const stack = [{ script: 7, line: 3, column: 9 }];
+    [
+      record('StreamBegin', { type: 'page' }),
+      record('RealmBegin', { url: 'https://t.example/' }),
+      record('ScriptCompiled', { script: 7, url: 'https://t.example/a.js' }),
+      record('Cause', { task: 1, type: 7, script: 7 }),
+      record('Cause', { task: 2, type: 1, name: 'setTimeout', stack }),
+      record('Cause', { task: 3, type: 4, name: 'Window.fetch', stack }),
+      ...causes,
+      record('Turns', { offset: 0, value: varints(turns.flatMap((n) => [n, 1, 5])) }),
+    ].forEach((r) => made.add(r));
+    return made.threads();
+  };
+  const answered = [record('Cause', { task: 4, type: 10, cause: 3 })];
+  const timersFirst = book(answered, [1, 2, 2, 4]);
+  const answerFirst = book(answered, [1, 4, 2, 2]);
+  const [timer, answer] = ['task setTimeout', 'answered Window.fetch'].map(
+    (s) => `${s} from https://t.example/a.js:3:9`,
+  );
+  assert.deepEqual(timersFirst[0].turns, [
+    ['script https://t.example/a.js', 1],
+    [timer, 2],
+    [answer, 1],
+  ]);
+  const [report] = compareOrder(timersFirst, answerFirst);
+  assert.deepEqual([report.same, report.expected, report.got], [1, timer, answer]);
+  assert.equal(compareOrder(timersFirst, timersFirst)[0].got, undefined);
+  // A recording from before has no such turns, and that is no difference. Its other turns can still differ.
+  const older = book([], [1, 2, 2]);
+  const [with_] = compareOrder(older, answerFirst);
+  assert.deepEqual([with_.turns, with_.same, with_.expected, with_.got], [3, 3, undefined, undefined]);
+  assert.equal(compareOrder(book([], [2, 1, 2]), answerFirst)[0].got, 'script https://t.example/a.js');
+  // Nothing waits for it: an answer that never comes would hold up all that is behind it.
+  assert.ok(!packTurns(timersFirst[0].turns).toString('latin1').includes('answered'));
 });
 
 test('a page in a tab that began empty is compared with the page, a frame that stays empty is not renamed', () => {

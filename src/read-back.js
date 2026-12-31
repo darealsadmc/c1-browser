@@ -34,7 +34,7 @@ const FAMILIES = [
   { results: /^(AudioBuffer|AnalyserNode|DynamicsCompressorNode)\./, hidden: true },
   {
     results:
-      /^((HTML|SVGTextContent)?Element|DOMRect(ReadOnly)?|IntersectionObserverEntry|MediaQueryList|VisualViewport)\./,
+      /^((HTML|SVGTextContent)?Element|CSSStyleDeclaration|DOMRect(ReadOnly)?|IntersectionObserverEntry|MediaQueryList|VisualViewport)\./,
     hidden: true,
   },
   { results: /^Window\.get (scroll[XY]|page[XY]Offset)$/, hidden: true },

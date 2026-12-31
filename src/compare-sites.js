@@ -8,7 +8,7 @@ import { choosePages } from './pages-of.js';
 import { wholeOf } from './run-diff.js';
 import { fromPage } from './untrusted.js';
 
-const NOISE = new Set(['Timing', 'Packing', 'Page events', 'Movement and input']); // Their values differ on every visit
+const NOISE = new Set(['Timing', 'Packing', 'Page events', 'Page building', 'Movement and input']); // Their values differ on every visit
 const FEW = 3; // Different values that are remembered of one question to an API
 const NOTHING = { whole: '', shown: '(nothing)' };
 const QUESTIONS = 500; // Different arguments that are remembered of one API

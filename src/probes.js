@@ -6,8 +6,8 @@ import { PACKING } from './flows.js';
 import { host } from './names.js';
 import { differentValues } from './whole-values.js';
 
-// Listening for the page's own events and packing ask nothing about anybody.
-const NO_PROBE = new Set([PACKING, 'Page events']);
+// Listening for the page's own events, building the page and packing ask nothing about anybody.
+const NO_PROBE = new Set([PACKING, 'Page events', 'Page building']);
 const VALUES = 5;
 const isProbe = (i) => i.kind === 'take' && i.how !== 'set' && !i.world && !i.own && !NO_PROBE.has(i.group);
 

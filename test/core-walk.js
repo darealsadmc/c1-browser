@@ -12,7 +12,8 @@ const SPECIAL = ['<this>', '<context>', '<closure>'];
 const SOME = 24; // Letters of each end of a text that are looked at
 const MOST_ANSWER = 1 << 28;
 export const [PROGRAM, PRECISE, MEMORY, CUT, CUT_ROUND, CUT_INSIDE, GLANCE, QUIET] = [1, 2, 4, 8, 16, 32, 64, 128];
-const [SOURCES, HELPED] = [256, 512];
+const [SOURCES, FOR_CODE, FOR_SOME, HELPED] = [256, 512, 1024, 2048];
+const BOXES = 3e9; // Numbers of the objects that only the formulas have, as in src/shadow.js
 /** The ways to walk that are compared. `isSecond`: with what the search for decoders found, as those behind it do. */
 export const WAYS = {
   'as for decoders': { how: CUT },
@@ -22,6 +23,12 @@ export const WAYS = {
   'as one piece': { how: PRECISE },
   'as for sources': { how: SOURCES },
   'with the helpers of the lift': { how: HELPED | PRECISE },
+};
+/** And those of whoever makes a program of the formulas */
+export const FOR_PROGRAMS = {
+  'as for a program': { how: FOR_CODE | PROGRAM | PRECISE | CUT_ROUND, isSecond: true },
+  'as for a program, with the helpers of the lift': { how: HELPED | FOR_CODE | PROGRAM | PRECISE | CUT_ROUND },
+  'as for parts of a program': { how: FOR_CODE | FOR_SOME | PROGRAM | PRECISE | CUT },
 };
 
 // ---- What the core is asked
@@ -90,7 +97,13 @@ function ofText(text) {
   if (text.length <= SOME && texts.size < 1e5) texts.set(text, h);
   return h;
 }
-const ofId = (id) => (/^\d+$/.test(id) ? mix(11, Number(id)) : ofText(String(id)));
+const boxes = new Map(); // Which of them came first: their numbers say how many nodes there were
+function ofId(id) {
+  if (!/^\d+$/.test(id)) return ofText(String(id));
+  if (Number(id) < BOXES) return mix(11, Number(id));
+  if (!boxes.has(Number(id))) boxes.set(Number(id), 2 ** 30 + boxes.size);
+  return mix(11, boxes.get(Number(id)));
+}
 function ofPlace(cell) {
   if (!cell) return 0;
   const at = cell.indexOf('.');
@@ -133,9 +146,11 @@ function madeOf(node) {
   h = mix(h, (node.as === 'char' ? 1 : 0) + (node.isMade ? 2 : 0));
   if (node.op === 'cell') h = mix(h, ofPlace(node.cell));
   if (node.op === 'reg') h = [node.code, ...ofRegister(node.name)].reduce(mix, h);
+  if (node.op === 'global') h = mix(h, ofText(node.name));
   if (node.op === 'given') h = mix(h, node.what === undefined ? 0 : ofText(node.what));
   if (node.op === 'call') {
-    const flags = (node.pure ? 1 : 0) + (node.isNamesake ? 2 : 0) + (node.isLiteral ? 4 : 0);
+    const about = [node.pure, node.isNamesake, node.isLiteral, node.isPassed];
+    const flags = about.reduce((all, is, n) => all + (is ? 1 << n : 0), 0);
     const parts = [
       of(node.callee),
       ofText(node.name ?? ''),
@@ -187,8 +202,8 @@ class Listener {
   // What the helpers of the lift say to what was heard just now
   help(ask) {
     if (!(this.how & HELPED)) return;
-    const { nodes, values, numbers } = ask((this.helped ??= new Helped(this.shadow)));
-    this.hear('helped', nodes, [...values.map(ofValue), ...numbers.map(ofNumber)]);
+    const { nodes = [], values = [], numbers = [], places = [] } = ask((this.helped ??= new Helped(this.shadow)));
+    this.hear('helped', nodes, [...values.map(ofValue), ...numbers.map(ofNumber), ...places.map(ofPlace)]);
   }
   helpQuietly(tell) {
     if (this.how & HELPED) tell((this.helped ??= new Helped(this.shadow)));
@@ -198,7 +213,7 @@ class Listener {
     const isChosen = (v, part) => Number.isInteger(v?.id) && v.id % part === Math.floor(part / 2);
     return {
       everyRead: true,
-      caught: (f, isKnown) => this.hear('caught', [f.acc], [isKnown ? 1 : 0]),
+      caught: (f, isKnown, by) => this.hear('caught', [f.acc, by], [isKnown ? 1 : 0]),
       runsWith: (runs, v) => {
         this.hear('runsWith', [], [ofValue(v), ...runs]);
         return runs;
@@ -218,7 +233,68 @@ class Listener {
       isAsked: (v) => isChosen(v, 5),
     };
   }
+  // What only src/lift.js asks for. The numbers say again which objects are new, and which functions are outside.
+  eyesForCode() {
+    const isOfSome = (n, part) => this.how & FOR_SOME && n % part === Math.floor(part / 2);
+    const numberOf = (id) => (Number.isInteger(id) ? id : 0);
+    const isOfSomeObject = (v, part) => v instanceof Ref && v.id < BOXES && !!isOfSome(v.id, part);
+    const levelOf = (level) => (Number.isNaN(level) ? 0 : level + 1000);
+    const found = []; // The scopes that were found last
+    return {
+      isNew: ({ id, what }) => id >= BOXES || !(isOfSome(id, 5) || (what === 'function' && id % 3 === 1)),
+      isInStep: () => !isOfSome(Math.floor(this.shadow.steps / 64), 4),
+      outside: (_, code) => !!isOfSome(code.number, 7),
+      isAccess: ({ v }) => isOfSomeObject(v, 9),
+      isChosen: ({ v }) => isOfSomeObject(v, 11),
+      isOwnList: (list) => isOfSomeObject(list, 4),
+      isInput: ({ v }) => !!(this.how & FOR_SOME) && v % 5 === 2,
+      // Of the scopes that were found last, whatever the function really uses
+      takesOf: ({ id }) =>
+        id % 4 === 3
+          ? null
+          : found.slice(0, 1 + (id % 3)).map((scope, n) => ({
+              scope,
+              level: n,
+              slot: 2 + ((id + n) % 2),
+              isFixed: (id + n) % 3 !== 0,
+              isWritten: (id + n) % 5 === 4,
+              name: `v${n}`,
+            })),
+      isWritten: ({ id }) => numberOf(id) % 2 === 0,
+      isOneOfMany: ({ id }) => id % 4 === 3,
+      isCopy: (id) => !!(this.how & FOR_SOME) && Number(id.slice(1)) % 6 === 3,
+      usesScope: (f, level, scope) => this.hear('usesScope', [], [levelOf(level), ofValue(scope)]),
+      usesOwnScope: (f, level, scope) => this.hear('usesOwnScope', [], [levelOf(level), ofValue(scope)]),
+      findsScope: (f, level, scope) => {
+        this.hear('findsScope', [], [levelOf(level), scope]);
+        found.splice(0, 3, ...[scope, ...found.filter((one) => one !== scope)].slice(0, 3));
+      },
+      caught: (f, isKnown, by) => this.hear('caught', [f.acc, by], [isKnown ? 1 : 0]),
+      rewrote: (node, ids) => this.hear('rewrote', [node], ids.map(ofId)),
+      view: (v, buffer, start, about) => {
+        this.hear('view', [], [ofValue(v), ofValue(buffer), ofValue(start), ofText(about)]);
+        this.help((helped) => helped.view(v, buffer, start, about));
+      },
+      bufferOf: (view, buffer) => {
+        this.hear('bufferOf', [], [ofValue(view), ofValue(buffer)]);
+        this.help((helped) => helped.bufferOf(view, buffer));
+      },
+      part: (from, start, v) => {
+        this.hear('part', [], [ofValue(from), ofValue(start), ofValue(v)]);
+        this.help((helped) => helped.part(from, start, v));
+      },
+      counts: (node) => this.hear('counts', [node]),
+      takesAsMany: (count) => this.hear('takesAsMany', [count]),
+      takes: (nodes) => this.hear('takes', nodes),
+      makes: (v) => this.hear('makes', [], [ofValue(v)]),
+      numbered: (was, v) => {
+        this.hear('numbered', [], [ofValue(was), ofValue(v)]);
+        this.helpQuietly((helped) => helped.numbered(was, v));
+      },
+    };
+  }
   eyes() {
+    const aside = () => (this.how & FOR_CODE ? [this.shadow.isAside ? 1 : 0] : []);
     const hear = (...all) => this.hear(...all);
     const yes = (is) => (is ? 1 : 0);
     const cutInside = () => {
@@ -229,6 +305,7 @@ class Listener {
       at: (_, f) => hear('at', [], [f.code.number, lastOf(f)]),
       head: (_, offset) => {
         hear('head', [], [offset]);
+        this.helpQuietly((helped) => helped.head());
         if (this.how & CUT) this.shadow.cut();
         if (this.how & CUT_ROUND) this.shadow.cutRound();
       },
@@ -241,9 +318,10 @@ class Listener {
         hear('folded', [node, a, b]);
         this.help((helped) => helped.folded(node, a, b));
       },
-      branch: (node, answer) => {
-        hear('branch', [node], [yes(answer)]);
+      branch: (node, answer, _, { offset }) => {
+        hear('branch', [node], [yes(answer), offset]);
         const f = this.shadow.frames.at(-1);
+        this.helpQuietly((helped) => helped.branch(node, f, { offset }));
         this.helpQuietly((helped) => helped.asks([f.code.number, lastOf(f)], node));
         cutInside();
       },
@@ -255,13 +333,13 @@ class Listener {
       touch: (object, key) => hear('touch', [object, key]),
       load: (node, object, key) => {
         hear('load', [node, object, key]);
-        this.help((helped) => helped.load(node, key));
+        this.help((helped) => helped.load(node, object, key));
         const f = this.shadow.frames.at(-1);
         this.helpQuietly((helped) => helped.asks([f.code.number, lastOf(f)], key));
         cutInside();
       },
       write: (cell, node, object, key, was) => {
-        const more = [ofPlace(cell), was === undefined ? 0 : ofNumber(was), yes(this.shadow.isInLiteral)];
+        const more = [ofPlace(cell), was === undefined ? 0 : ofNumber(was), yes(this.shadow.isInLiteral), ...aside()];
         hear('write', [node, object, key], more);
         this.help((helped) => helped.write(cell, node, object, key));
       },
@@ -274,8 +352,8 @@ class Listener {
         this.helpQuietly((helped) => helped.lost());
       },
       call: (node) => {
-        hear('call', [node]);
-        this.helpQuietly((helped) => helped.call(node));
+        hear('call', [node], aside());
+        this.help((helped) => helped.call(node, this.shadow.frames.at(-1)));
       },
       makesCode: (nodes) => hear('makesCode', nodes),
       enter: (f, caller, passed) => {
@@ -292,6 +370,7 @@ class Listener {
       finds: (id, text) => hear('finds', [], [ofId(id), ofText(text)]),
       ...(this.how & PROGRAM && { isProgram: () => true }),
       ...(this.how & SOURCES && this.eyesForSources()),
+      ...(this.how & FOR_CODE && this.eyesForCode()),
       isMemory: () => (this.how & MEMORY) !== 0,
     };
   }
@@ -304,6 +383,7 @@ export function fromJavaScript(records, steps, how, { every, log = [0, 0], setti
   let milliseconds = 0;
   for (let n = 0; n < walks; n++) {
     listener = new Listener(how, every, log);
+    boxes.clear();
     listener.shadow = new Shadow(own, how & QUIET ? cutsOf(listener) : listener.eyes());
     if (how & PRECISE) listener.shadow.precise = true;
     Object.assign(listener.shadow, settings);

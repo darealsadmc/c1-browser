@@ -44,11 +44,22 @@ const LANGUAGE = `
   out.push(\`\${letters.x1}\${[1, 2]}\` + list, letters?.y, delete letters.y, 'y' in letters, typeof letters, void 0 ?? null);
   label: for (const [k, v] of Object.entries(letters)) { for (const i in v) { if (i > 1) continue label; out.push(k + i); } }
   try { try { throw { e: 1 }; } finally { out.push(1); } } catch ({ e }) { out.push(e); }
-  out.push(/r(o)/.exec(text)[1], text.replace(/[aeiou]/g, (c) => c.toUpperCase()), 2n ** 3n, NaN, -0, 1e21, 7 % -3, -7 >>> 28);
+  out.push(/r(o)/.exec(text)[1], text.replace(/[aeiou]/g, (c) => c.toUpperCase()), NaN, -0, 1e21, 7 % -3, -7 >>> 28);
   (async () => { out.push(await 1); for await (const v of [1, 2]) out.push(v); })();
   switch (out.length) { case 1: out = 0; break; default: globalThis.answer = out.join(); } answer = answer + globalThis['answer'];`;
 test('the core walks as JavaScript does through the language', { skip }, async () => {
   for (const source of [LANGUAGE, MIXED]) same(await recordsOf(source));
+});
+const REFUSED = 7; // See core/src/fault.rs
+// Since the tracer writes what a BigInt is, src/shadow.js calculates with it and the walk does not.
+test('the core says that it does not calculate with a BigInt', { skip }, async () => {
+  for (const source of ['var n = 5n; n = n + 2n;', 'var n = BigInt(5); n = n * n;']) {
+    const found = compared(await recordsOf(source), WAYS['as one piece']);
+    assert.ok(
+      found.isEqual || (found.isRefused && found.core.fault.kind === REFUSED),
+      `${found.eye} in step ${found.step}`,
+    );
+  }
 });
 // Several runs of one function wait at the same time, and each goes on with what it had or with what one of them had.
 const WAITING = `const same = (x) => x, later = []; const wait = () => new Promise((ok) => { later.push(ok); });
@@ -87,6 +98,7 @@ const CLASSES = {
   'constructors that nobody wrote': `class A { constructor(...x) { this.x = x; } } class B extends A {} class C extends B { z = 3; } let s = 0; for (let i = 0; i < 6; i++) s += new C(i, 2).x.length; s;`,
   fields: `class B { q = 1; } class C extends B { constructor() { super(); this.r = this.q + 1; } } let s = 0; for (let i = 0; i < 6; i++) s += new C().r; s;`,
   'classes of the browser': `class E extends Error { constructor(m) { super(m); this.n = m.length; } } class L extends Array { sum() { return this.reduce((a, b) => a + b, 0); } } let s = 0; for (let i = 0; i < 5; i++) { s += new E('ab' + i).n; s += L.of(1, i).sum(); s += new L(3).length; } s;`,
+  'entries under text keys': `const a = [1, 2], b = {}, from = [3, 4, 5, 6, 7]; let s = 0; for (const k in from) { a[k] = from[k] * 2; b[k] = a.length; s += a[a.length - 1]; } a['7'] = s; a['08'] = 1; a['-1'] = 2; a[String(s % 3 + 8)] = a.length; s += a.length; a['12'] = 1; a.pop(); s + a.length + a.pop();`,
   'a list of arguments': `class A { constructor(a, b) { this.v = a - b; } } class B extends A { constructor(...x) { super(...x); } } let s = 0; for (let i = 0; i < 6; i++) s += new B(...[i, 1]).v; s;`,
   'private fields, a getter and a setter': `class A { #p; constructor(p) { this.#p = p; } get p() { return this.#p; } set p(v) { this.#p = v; } static of(x) { return new this(x); } } class B extends A { #q = 5; sum() { return super.p + this.#q; } } let s = 0; for (let i = 0; i < 6; i++) { const b = B.of(i); b.p = i * 2; s += b.sum(); } s;`,
   'classes that are made anew': `let s = 0; for (let i = 0; i < 5; i++) { const K = class extends (i % 2 ? Object : Map) { constructor() { super(); this.i = i; } }; s += new K().i; } const mix = (B) => class extends B { m() { return 1; } }; s += new (mix(mix(Object)))().m(); s;`,

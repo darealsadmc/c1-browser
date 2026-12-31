@@ -114,7 +114,10 @@ export function scripts(opened, { kind, after = 0, limit = 50 }) {
   const left = opened.session.scripts.filter((s) => s.veiled && (!kind || s.kind === kind)).length;
   return {
     total: all.length,
-    ...(left && { left_out: left, left_out_are: 'scripts of a site the person has hidden from agents' }),
+    ...(left && {
+      left_out: left,
+      left_out_are: 'scripts of a site the person has hidden from agents, or of a private window',
+    }),
     scripts: rows,
     ...(list.length > limit && { more: `after: ${rows.at(-1).script}` }),
   };

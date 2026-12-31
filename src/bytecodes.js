@@ -11,9 +11,9 @@ const RULES = {
     CreateFunctionContext CreateFunctionContextWithCells CreateMappedArguments CreateRegExpLiteral CreateRestParameter
     CreateUnmappedArguments CreateWithContext Debugger ForInEnumerate ForInNext ForInPrepare ForOfNext GetIterator
     GetTemplateObject InvokeIntrinsic SetPendingMessage SetPrivateField SetPrototypeProperties`,
-  outside: `GetNamedPropertyFromSuper GetPrivateField LdaModuleVariable ResumeGenerator`,
+  outside: `GetNamedPropertyFromSuper GetPrivateField ResumeGenerator`,
   nothing: `Abort FindNonDefaultConstructorOrConstruct GetSuperConstructor Illegal IncBlockCounter JumpIfForInDone
-    JumpIfForInDoneConstant ReThrow StaModuleVariable SuspendGenerator SwitchOnGeneratorState Throw
+    JumpIfForInDoneConstant ReThrow SuspendGenerator SwitchOnGeneratorState Throw
     ThrowIfNotSuperConstructor ThrowSuperAlreadyCalledIfNotTdzHole ThrowSuperNotCalledIfTdzHole ToObject`,
 };
 const OF = new Map(Object.entries(RULES).flatMap(([rule, names]) => names.split(/\s+/).map((name) => [name, rule])));

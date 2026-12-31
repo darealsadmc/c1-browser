@@ -73,10 +73,11 @@ class AnswerTape {
 
   struct Run {
     uint64_t first;
-    uint64_t bits;  // Of the number, or where the text begins in the tape
+    uint64_t bits;  // Of the number, or where the text begins in the tape, or its hash when only that was kept
     uint32_t count, size;
     StackFrame place;
     AnswerKind kind;
+    AnswerKind of;  // With kDigest: the kind of the text
     bool has_place, used;
   };
   struct Found { Match match; C1_RAW const Run* run; };  // `run` is what the recording has here, also when it was not used. Null if nothing.
@@ -125,6 +126,10 @@ class AnswerTape {
     return {reinterpret_cast<const char*>(bytes.data()), bytes.size()};
   }
   static double NumberOf(const Run& run) { return std::bit_cast<double>(run.bits); }
+  // Whether `real` is the answer of which the recording only has the digest.
+  static bool IsDigestOf(const Run& run, const Answer& real) {
+    return run.kind == AnswerKind::kDigest && run.of == real.kind && run.size == real.text.size() && run.bits == HashText(real.text);
+  }
 
  private:
   struct Text { AnswerKind kind; uint64_t at; uint32_t size; };
@@ -172,6 +177,13 @@ class AnswerTape {
       return true;
     }
     const bool known = run.kind == AnswerKind::kKnown;
+    if (run.kind == AnswerKind::kDigest) {
+      run.of = static_cast<AnswerKind>(in.Byte());
+      const uint64_t size = in.Varint();
+      run.size = static_cast<uint32_t>(size);
+      run.bits = std::bit_cast<uint64_t>(in.Double());
+      return HasText(run.of) && size <= UINT32_MAX;
+    }
     if (!known && !HasText(run.kind)) return run.kind <= AnswerKind::kNotKept;
     const uint64_t number = in.Varint();
     if (!known) {
@@ -194,7 +206,7 @@ class AnswerTape {
   static bool Append(Track& t, const Run& run) {
     const uint64_t next = t.runs.empty() ? 0 : t.runs.back().first + t.runs.back().count;
     if (run.first < next || run.first - next > UINT32_MAX) return false;
-    if (run.first > next) t.runs.push_back({.first = next, .bits = 0, .count = static_cast<uint32_t>(run.first - next), .size = 0, .place = {}, .kind = AnswerKind::kNotKept, .has_place = false, .used = false});
+    if (run.first > next) t.runs.push_back({.first = next, .bits = 0, .count = static_cast<uint32_t>(run.first - next), .size = 0, .place = {}, .kind = AnswerKind::kNotKept, .of = {}, .has_place = false, .used = false});
     t.runs.push_back(run);
     return true;
   }
@@ -217,7 +229,7 @@ class AnswerTape {
   }
   static Found Give(const Track& t, size_t i, Match match = Match::kSame) {
     const Run& run = t.runs[i];
-    return {run.kind == AnswerKind::kNotKept ? Match::kNotKept : match, &run};
+    return {run.kind == AnswerKind::kNotKept || run.kind == AnswerKind::kDigest ? Match::kNotKept : match, &run};
   }
   static void SkipUsed(Track& t) {
     while (t.front < t.runs.size() && t.runs[t.front].used) t.front++;

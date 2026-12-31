@@ -17,7 +17,8 @@ const group = (list, keyOf) => [...Map.groupBy(list, keyOf)];
 
 const CALLS =
   'calls_are says how good this number of the engine is. at least: the page process lost records or ended before it could write the last second of calls, the recording is older than last numbers, or the stretch cuts a second in which it changed';
-const SEEN = 'at least; calls whose caller is known, which are the first 2,000 of an API on a thread';
+const SEEN =
+  'at least; calls whose caller is known, which are the first 2,000 of an API on a thread and then of each new line; fewer for an API that says nothing about the visitor';
 const DIGEST = 'SHA-256 of each request body, as far as it was recorded';
 
 // view -> what names a row, what its numbers count, which fields hold text the page wrote, and the rows themselves
