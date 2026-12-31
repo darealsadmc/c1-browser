@@ -1262,7 +1262,7 @@ function listsWritten(explained) {
 }
 const writtenIn = (bodies) => new Set([...bodies.values()].flat().flatMap((b) => b.body.map((s) => str(s.to))));
 // Such a value stands in the code itself, unless its place gets another value later.
-function settle(bodies, live, know) {
+export function settle(bodies, live, know) {
   const blocks = [...bodies.values()].flat();
   const written = writtenIn(bodies);
   const names = new Map(); // Text of a place -> the formula for what it always holds
@@ -1285,7 +1285,7 @@ function settle(bodies, live, know) {
 
 // Numbers of the objects that some code does more with than to look into them, under any name: it writes to them,
 // deletes from them, gives them another name or hands them to a call, `sort(list)`. `atStart(f)`: what lay there.
-function usedOtherwise(bodies, atStart) {
+export function usedOtherwise(bodies, atStart) {
   if ([...bodies.values()].flat().some((b) => b.body.some((s) => s.wild))) return null;
   const ids = new Set();
   const asked = new Set();

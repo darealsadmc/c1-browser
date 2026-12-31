@@ -15,6 +15,7 @@ pub mod live;
 pub mod order;
 pub mod places;
 pub mod pops;
+pub mod settled;
 pub mod shorten;
 pub mod structure;
 

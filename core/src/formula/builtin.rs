@@ -40,9 +40,88 @@ pub fn makes_list(name: &str) -> bool {
     is_in(LISTS, name) || is_in(TEXTS, name)
 }
 
+const TYPED: &str =
+    " BigInt64Array BigUint64Array Float32Array Float64Array Int16Array Int32Array Int8Array Uint16Array \
+    Uint32Array Uint8Array Uint8ClampedArray ";
+const ERRORS: &str = " EvalError RangeError ReferenceError SyntaxError TypeError URIError ";
+/// Those that have no method of their own
+const ALONE: &str =
+    " Boolean DataView Set WeakMap WeakRef WeakSet parseInt parseFloat isNaN isFinite escape unescape encodeURI \
+    encodeURIComponent decodeURI decodeURIComponent ";
+/// The methods of every text
+const OF_TEXTS: &str =
+    " constructor anchor at big blink bold charAt charCodeAt codePointAt concat endsWith fontcolor fontsize fixed \
+    includes indexOf isWellFormed italics lastIndexOf link localeCompare match matchAll normalize padEnd padStart \
+    repeat replace replaceAll search slice small split strike sub substr substring sup startsWith toString \
+    toWellFormed trim trimStart trimLeft trimEnd trimRight toLocaleLowerCase toLocaleUpperCase toLowerCase \
+    toUpperCase valueOf ";
+/// Those of every function
+const OF_FUNCTIONS: &str = " constructor apply bind call toString ";
+/// Those of every object
+const OF_OBJECTS: &str =
+    " constructor __defineGetter__ __defineSetter__ hasOwnProperty __lookupGetter__ __lookupSetter__ isPrototypeOf \
+    propertyIsEnumerable toString valueOf toLocaleString ";
+/// The objects of the language and their own methods. Node also has Error.prepareStackTrace, and no browser does.
+const METHODS: &[(&str, &str)] = &[
+    ("Array", " isArray from fromAsync of "),
+    ("ArrayBuffer", " isView "),
+    ("BigInt", " asUintN asIntN "),
+    ("Date", " now parse UTC "),
+    ("Error", " captureStackTrace isError "),
+    ("Function", " prototype "),
+    ("JSON", " parse stringify rawJSON isRawJSON "),
+    ("Map", " groupBy "),
+    (
+        "Math",
+        " abs acos acosh asin asinh atan atanh atan2 ceil cbrt expm1 clz32 cos cosh exp floor fround hypot imul log \
+        log1p log2 log10 max min pow random round sign sin sinh sqrt tan tanh trunc f16round ",
+    ),
+    ("Number", " isFinite isInteger isNaN isSafeInteger parseFloat parseInt "),
+    (
+        "Object",
+        " assign getOwnPropertyDescriptor getOwnPropertyDescriptors getOwnPropertyNames getOwnPropertySymbols hasOwn \
+        is preventExtensions seal create defineProperties defineProperty freeze getPrototypeOf setPrototypeOf \
+        isExtensible isFrozen isSealed keys entries fromEntries values groupBy ",
+    ),
+    ("Promise", " all allSettled any race resolve reject withResolvers try "),
+    ("Proxy", " revocable "),
+    (
+        "Reflect",
+        " defineProperty deleteProperty apply construct get getOwnPropertyDescriptor getPrototypeOf has isExtensible \
+        ownKeys preventExtensions set setPrototypeOf ",
+    ),
+    ("RegExp", " escape "),
+    ("String", " fromCharCode fromCodePoint raw "),
+    ("Symbol", " for keyFor "),
+];
+/// Whether the language has a function of this name in one of its own objects, such as Math.imul, or in every text for
+/// a holder without a name.
+pub fn has_method(holder: &str, name: &str) -> bool {
+    if holder.is_empty() {
+        return is_in(OF_TEXTS, name) || is_in(OF_OBJECTS, name);
+    }
+    let is_own = |holder: &str| METHODS.iter().any(|(of, own)| *of == holder && is_in(own, name));
+    let inherited = match holder {
+        "JSON" | "Math" | "Reflect" => false,
+        _ if is_in(TYPED, holder) => {
+            is_in(OF_FUNCTIONS, name)
+                || is_in(" of from ", name)
+                || holder == "Uint8Array" && is_in(" fromBase64 fromHex ", name)
+        }
+        _ if is_in(ERRORS, holder) => is_in(OF_FUNCTIONS, name) || is_own("Error"),
+        _ if is_in(ALONE, holder) || METHODS.iter().any(|(of, _)| *of == holder) => is_in(OF_FUNCTIONS, name),
+        _ => return false,
+    };
+    inherited || is_own(holder) || is_in(OF_OBJECTS, name)
+}
+
 /// The place in a text or a list that a value stands for: whole, and with its sign when it is infinite
 fn whole(n: f64) -> f64 {
-    if n.is_nan() { 0.0 } else { n.trunc() }
+    if n.is_nan() {
+        0.0
+    } else {
+        n.trunc()
+    }
 }
 /// A place counted from the end if it is negative, within a text of this length
 fn from_end(n: f64, length: usize) -> usize {
@@ -181,13 +260,23 @@ fn math(name: &str, args: &[f64]) -> Option<f64> {
         "trunc" => a.trunc(),
         "sqrt" => a.sqrt(),
         "fround" => f64::from(a as f32),
-        "sign" => if a == 0.0 || a.is_nan() { a } else { a.signum() },
+        "sign" => {
+            if a == 0.0 || a.is_nan() {
+                a
+            } else {
+                a.signum()
+            }
+        }
         "clz32" => f64::from((int32(a) as u32).leading_zeros()),
         "imul" => int32(a).wrapping_mul(int32(args.get(1).copied().unwrap_or(f64::NAN))).into(),
         "round" => {
             let below = a.floor();
             let nearest = if a - below >= 0.5 { below + 1.0 } else { below };
-            if nearest == 0.0 { 0.0_f64.copysign(a) } else { nearest }
+            if nearest == 0.0 {
+                0.0_f64.copysign(a)
+            } else {
+                nearest
+            }
         }
         "max" | "min" => {
             let is_max = name == "max";
@@ -195,7 +284,11 @@ fn math(name: &str, args: &[f64]) -> Option<f64> {
                 if x.is_nan() || y.is_nan() {
                     f64::NAN
                 } else if x == y {
-                    if x.is_sign_negative() == is_max { y } else { x } // 0 is more than -0
+                    if x.is_sign_negative() == is_max {
+                        y
+                    } else {
+                        x
+                    } // 0 is more than -0
                 } else if (x > y) == is_max {
                     x
                 } else {
