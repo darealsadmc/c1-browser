@@ -12,9 +12,16 @@ pub const SCOPE: u32 = 1 << 31;
 pub const GLOBAL: Holder = u32::MAX;
 /// Those that a direct eval made
 pub const EVAL: Holder = u32::MAX - 1;
+/// Two functions of the language that the formulas call without a script that names them
+pub const ASSIGN: Holder = u32::MAX - 2;
+pub const SLICE: Holder = u32::MAX - 3;
 /// Those that nobody was seen writing, with a number behind it for each one of a name
 pub const BEFORE: Holder = 3 << 30;
 pub const MOST_IDS: u64 = 1 << 30;
+/// Objects that only the formulas have, with a number behind it
+pub const BOXES: Holder = 1 << 30;
+/// Scopes that there are copies of, with their number behind it
+pub const COPIES: Holder = BOXES | 1 << 29;
 
 /// The number of an entry, or that of a name in `Keys` with NAME
 pub type Key = u32;

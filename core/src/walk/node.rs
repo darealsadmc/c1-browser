@@ -27,6 +27,10 @@ pub enum Op {
     BitNot,
     Number,
     Imul,
+    /// The entries of a list, each by itself
+    Spread,
+    /// A read of a global that failed, with its name in `p`
+    Global,
     I8,
     U8,
     I16,
@@ -59,6 +63,8 @@ impl Op {
             Op::BitNot => "not",
             Op::Number => "number",
             Op::Imul => "imul",
+            Op::Spread => "spread",
+            Op::Global => "global",
             Op::I8 => "i8",
             Op::U8 => "u8",
             Op::I16 => "i16",
@@ -90,6 +96,8 @@ impl Op {
                 | Op::InstanceOf
                 | Op::TypeOf
                 | Op::IsObject
+                | Op::Spread
+                | Op::Global
         )
     }
 }
@@ -102,6 +110,10 @@ const ASKED: u8 = 4; // Whether it is fixed, see Nodes::is_fixed()
 const FIXED: u8 = 8;
 /// One of several nodes with other values, and nobody knows which: whoever is given it has the value V8 says
 pub const OPEN: u8 = 16;
+/// A function that was made before the variables it uses had values
+pub const EARLY: u8 = 32;
+/// What a function of the language left in a variable of the one that calls it
+pub const LEFT: u8 = 64;
 
 /// What a call has beside its arguments, the receiver first
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -111,6 +123,34 @@ pub enum Kind {
     Object,
     Filled,
     List,
+    Instance,
+    Function,
+    Closure,
+    Regexp,
+    Iterator,
+    Names,
+    Copy,
+    Rest,
+}
+impl Kind {
+    /// As it is called in src/shadow.js
+    pub fn name(self) -> &'static str {
+        match self {
+            Kind::Plain => "",
+            Kind::Array => "array",
+            Kind::Object => "object",
+            Kind::Filled => "filled object",
+            Kind::List => "list",
+            Kind::Instance => "instance",
+            Kind::Function => "function",
+            Kind::Closure => "closure",
+            Kind::Regexp => "regexp",
+            Kind::Iterator => "iterator",
+            Kind::Names => "names",
+            Kind::Copy => "copy",
+            Kind::Rest => "rest",
+        }
+    }
 }
 #[derive(Clone)]
 pub struct Call {
@@ -120,6 +160,7 @@ pub struct Call {
     pub is_pure: bool,
     pub is_namesake: bool,
     pub is_literal: bool,
+    pub is_passed: bool, // A list that holds what the caller gave
     pub kind: Kind,
     pub length: f64,
 }
@@ -397,6 +438,10 @@ impl Nodes {
                 self.left.extend(&node.args[..node.count as usize]);
             }
         }
+    }
+    /// Only between begin_marks() and sweep()
+    pub fn is_marked(&self, n: N) -> bool {
+        self.marks[n as usize / 64] & 1 << (n % 64) != 0
     }
     pub fn sweep(&mut self) {
         self.free.clear();

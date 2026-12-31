@@ -344,7 +344,7 @@ impl Eyes for Decoders<'_> {
     fn head(&mut self, s: &mut State, _: u32) {
         s.cut();
     }
-    fn branch(&mut self, s: &mut State, node: N, _: bool) {
+    fn branch(&mut self, s: &mut State, node: N, _: bool, _: u32) {
         let done = self.given.branch(s, node);
         self.hold(done);
     }
