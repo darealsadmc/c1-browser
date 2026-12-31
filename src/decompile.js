@@ -245,6 +245,7 @@ function withCalls(w, { done, names, named, rest, helper, places }) {
     f: named(e.f),
     since: Math.min(Math.max(e.since - done.length, 0), calls.length),
     isNew: e.to[0] === 'cell' && e.to[1][0] === 'result',
+    isPopped: e.isPopped,
   }));
   for (let n = 0; calls.length; n++) {
     const early = left.filter((e) => e.since === n);
@@ -548,6 +549,68 @@ function pops(body, isSafe) {
   }
   return out;
 }
+const LAZY = /^(\?|&&|\|\||\?\?|pick)$/; // Not all of what these name is worked out
+const CALLS = /^(call|invoke|new)$/;
+// `a[a.length - 1] = x` is a.pop() and a.push(x) if the script did it that way: an empty list has one entry behind
+// that, and not one at -1. The same for more of them, `const b = a.pop(); a.push(a.pop() - b)`. The lift marks such a
+// write.
+// Writes them so in the statements of a block. `helper` gives a new variable. `keeps(list)` is called for one where
+// that is not possible: what stands there is right only if the list has as many entries as it had in the recording.
+function refills(body, helper, keeps) {
+  const out = [];
+  let settled = null; // The list that the statement before put right: what comes behind that entry is right as well
+  for (let n = 0; n < body.length; n++) {
+    const s = body[n];
+    const [, list, at] = s.isPopped && !s.flag && s.to[0] === 'cell' ? s.to : []; // Or a variable by now
+    const length = ['cell', list, num('length')];
+    const isFromEnd = same(at, length) || (at?.[0] === '+' && same(at[1], length)); // Or its number is known
+    const count = isFromEnd && at[0] === '+' && isNum(at[2]) ? -at[2][1] : 0;
+    const cut = body[n + 1];
+    const isCut = count === 1 || (!cut?.flag && same(cut?.to, length) && same(cut.f, ['+', length, num(1 - count)]));
+    const taken = count > 0 && isCut ? takenFrom(s.f, list, length) : null;
+    if (!taken?.every((k) => k <= count)) {
+      if (!list || count > 0 || !same(settled, list)) settled = null;
+      if (isFromEnd && !settled) keeps(list);
+      out.push(s);
+      continue;
+    }
+    if (count > 1) n++;
+    settled = list;
+    const pcs = [...new Set([...(s.pcs ?? []), ...(count > 1 ? (cut.pcs ?? []) : [])])];
+    const put = (to, f) => out.push({ ...s, to, f, isPopped: false, pcs });
+    const pop = ['call', 'pop', list];
+    const values = new Map(); // How far from the end -> what stands for that entry
+    const isInTurn = taken.length === count && taken.every((k, m) => k === m + 1) && !isBehindCall(s.f, list);
+    for (let k = 1; k <= count; k++) {
+      const isLast = k === count && taken.filter((m) => m === k).length === 1 && !isBehindCall(s.f, list);
+      if (isInTurn || isLast) values.set(k, pop);
+      else {
+        const to = taken.includes(k) ? helper() : ['unused'];
+        values.set(k, to);
+        put(to, pop);
+      }
+    }
+    put(
+      ['cell', list, length],
+      change(s.f, (g) => (isEntry(g, list) && g[2][0] === '+' ? values.get(-g[2][2][1]) : g)),
+    );
+    put(length, ['+', length, num(1)]);
+  }
+  return out;
+}
+const isEntry = (g, list) => Array.isArray(g) && g[0] === 'cell' && same(g[1], list);
+// Whether a call could run before an entry is read, unless the entry is what it gets.
+const isBehindCall = (f, list) =>
+  [...walk(f)].filter(([op]) => CALLS.test(op)).length > (CALLS.test(f[0]) && f.some((g) => isEntry(g, list)) ? 1 : 0);
+// How far from the end of the list each entry lies that a formula reads, in the order in which it reads them. Null if
+// it does something else with the list, or does not read an entry each time.
+function takenFrom(f, list, length) {
+  if (same(f, list)) return null;
+  if (isEntry(f, list)) return f[2][0] === '+' && same(f[2][1], length) && isNum(f[2][2]) ? [-f[2][2][1]] : null;
+  if (LAZY.test(f[0]) && [...walk(f)].some((g) => same(g, list))) return null;
+  const parts = f.slice(1).map((g) => (Array.isArray(g) ? takenFrom(g, list, length) : []));
+  return parts.includes(null) ? null : parts.flat();
+}
 // Which lists pop() may be written for. `a[a.length - 2] = x` does something else than the script when the list is too
 // short, and nobody recorded that. There the program has to end with the error, and not go on with a wrong value. If it
 // asks how long the list is, that was recorded. The same if it calculates with `a.length - 1`, which is -1 there.
@@ -719,6 +782,9 @@ function functionOf({ lifted, explained, guests, naming }, guest) {
   const { evaluated } = lifted;
   const shorten = () => shortest(bodies, places, entry, takes);
   live = joinLetters(bodies, places, { live, evaluated, pushes, shorten });
+  // A list of the interpreter alone holds what the program put there.
+  const keeps = (list) => own.has(str(list)) || rests.add(`${text(list)} having entries for each pop()`);
+  for (const b of [...bodies.values()].flat()) b.body = refills(b.body, helper, keeps);
   const formulas = [...bodies.values()].flatMap(formulasOf);
   const names = namesFor(formulas, writtenIn(bodies), places, run.memory, initial, fixed, {
     ...naming,

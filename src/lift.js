@@ -1270,6 +1270,7 @@ function cut(records, dispatch, about, most) {
         since,
         ...(isHandler && { isHandler }),
         ...(isUnnamed && { isUnnamed }),
+        ...((target?.[1].isPopped || target?.[1].from?.isPopped) && { isPopped: true }),
         ...(isSeen && { isSeen }), // By a call, and written again behind it
       });
     }

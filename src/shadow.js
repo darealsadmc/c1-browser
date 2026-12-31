@@ -2609,8 +2609,10 @@ export class Shadow {
     const { id } = list.v;
     const length = typeof v === 'number' ? v - args.length : this.#lengths.get(id);
     const before = this.#load(list, LENGTH, length);
-    args.forEach((node, n) => this.#store(list, plus(before, n), node));
-    const after = plus(before, args.length);
+    const isPopped = before.isPopped || before.from?.isPopped;
+    const behind = (n) => (isPopped && n ? { ...plus(before, n), isPopped } : plus(before, n));
+    args.forEach((node, n) => this.#store(list, behind(n), node));
+    const after = behind(args.length);
     this.#lengths.set(id, after.v);
     this.#store(list, LENGTH, after);
     return after;
@@ -2623,6 +2625,7 @@ export class Shadow {
       return constant(undefined);
     }
     const last = plus(before, -1);
+    if (last.op === '+') last.isPopped = true; // What is put there says so, see refills() in src/decompile.js
     const node = this.#load(list, last, v);
     this.#store(list, LENGTH, last);
     return node;

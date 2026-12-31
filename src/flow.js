@@ -100,7 +100,7 @@ export class Places {
   changes(to, g, f) {
     if (this.mayBe(to, g)) return true;
     if (g[0] !== 'cell' || to[0] !== 'cell' || !this.mayBe(['cell', to[1], g[2]], g)) return false;
-    if (same(g[2], num('length'))) return !isWord(to[2]);
+    if (same(g[2], num('length'))) return !isWord(to[2]) && !isInFront(to);
     return same(to[2], num('length')) && !isWord(g[2]) && !(f && isLonger({ to, f }));
   }
   // Whether `g` is a call that looks into the list that is written to. next() looks into one that it does not name.
@@ -126,6 +126,9 @@ export class Places {
   }
 }
 
+// `list[list.length - 2]`: a write there leaves the length as it is.
+const isInFront = ([, list, [op, from, by]]) =>
+  op === '+' && isNum(by) && by[1] < 0 && same(from, ['cell', list, num('length')]);
 // `list.length += 2`
 export const isLonger = ({ to, f }) =>
   to[0] === 'cell' &&
