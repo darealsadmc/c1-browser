@@ -1,7 +1,7 @@
 //! A formula as text that reads like JavaScript.
 
 use super::builtin::{is_of_math, is_of_texts};
-use super::accessor::{GETS, READ_NOW, SETS};
+use super::accessor::{GETS, SETS};
 use super::kind::Kind;
 use super::{Formulas, Item, F};
 use crate::value::{text_of_number, Val};
@@ -325,11 +325,11 @@ impl<T: Names> Writer<'_, T> {
     }
     fn call(&mut self, f: F, outer: u8) -> String {
         let name = self.item(self.all.item(f, 0));
-        if name == GETS || name == READ_NOW || name == SETS {
+        if name == GETS || name == SETS {
             let (Some(object), Some(key)) = (self.all.part(f, 1), self.all.part(f, 2)) else { return "?()".into() };
             let place = self.all.make_as(Kind::CELL, &[Item::Formula(object), Item::Formula(key)]);
             let place = self.text(place, 20);
-            if name != SETS {
+            if name == GETS {
                 return place;
             }
             return wrapped(format!("{place} = {}", self.part(f, 3, 2)), 2, outer);

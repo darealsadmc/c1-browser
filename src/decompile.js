@@ -18,10 +18,11 @@ import {
   shorten,
   swap,
   fold,
+  wholeOf,
 } from './flow.js';
 import { change, evaluate, isWhole, same, text, UNKNOWN, walk } from './formula.js';
 import { numbersOf } from './algorithm-runs.js';
-import { accessorOf, placeRead } from './accessors.js';
+import { accessorOf } from './accessors.js';
 import { algorithmsIn } from './algorithms.js';
 import { carryNumbers, reached, runLoops } from './carried-numbers.js';
 import { FrameStart } from './frame-start.js';
@@ -30,44 +31,35 @@ import { EACH_TIME } from './granted.js';
 import { Beginning, cellOf, Guests, wayTo } from './guests.js';
 import { addressLists, blockOf, functionsOf, instructionsOf } from './instructions.js';
 import { inLines, joinLetters } from './letters-together.js';
-import { NamedFunctions } from './named-functions.js';
+import { callsAtOnce, NamedFunctions } from './named-functions.js';
 import { withObjects } from './listing-names.js';
 import { NeverRan } from './never-ran.js';
 import { openParts } from './open-parts.js';
 import { headingOf, interpreterIn } from './program-heading.js';
 import { nameScopes } from './scope-copies.js';
 import { callDirectly, withoutKnownMethods } from './known-methods.js';
-import { objectWritten, Ref } from './shadow.js';
+import { Ref } from './shadow.js';
 import { isStandard, RESERVED } from './standard.js';
 import { structure } from './structure.js';
 import { joined } from './untried-ways.js';
 
 const str = JSON.stringify;
+const ERROR = 'error'; // What `catch` calls it
 
 // Blocks with statements and an end, from the ways of an instruction: one, and one more for each side that does
 // something of its own.
 function asBlocks(b, helper, places) {
   if (b.unexplained) return [unexplainedBlock(b, helper)];
-  // A call that may throw comes first, and what follows asks whether it did.
-  const before = [];
-  let ways = b.ways;
-  const threw = ways.find((w) => w.conditions.some(([f]) => f[0] === 'threw'));
-  if (threw) {
-    const flag = helper();
-    const names = threw.calls.map(() => helper());
-    threw.calls.forEach((f, n) => before.push({ ...madeBy(names[n], f), flag: n === names.length - 1 ? flag : null }));
-    ways = ways.map((w) => ({
-      ...w,
-      names,
-      conditions: w.conditions.map(([f, answer]) => [f[0] === 'threw' ? flag : f, answer]),
-      calls: w.calls.slice(names.length),
-    }));
-  }
-  // So does a call whose result decides which of these ways it goes, if all of them begin with it.
+  // A call whose result decides which of these ways it goes comes first, if all of them begin with it. So does one that
+  // may throw.
   const asking = (ways, asked) => {
     const done = ways[0].names ?? [];
     const names = [...done, ...Array.from({ length: asked }, helper)];
-    const named = (f) => change(f, (g) => (g[0] === 'result' ? (names[g[1]] ?? g) : g));
+    const flags = new Map(); // Number of a call -> the variable that says whether it threw
+    for (const [f] of ways.flatMap((w) => w.conditions))
+      if (f[0] === 'threw' && f[1] < names.length && !flags.has(f[1])) flags.set(f[1], helper());
+    const named = (f) =>
+      change(f, (g) => (g[0] === 'result' ? (names[g[1]] ?? g) : g[0] === 'threw' ? (flags.get(g[1]) ?? g) : g));
     const body = [];
     let kept = (f) => f;
     const keep = ({ saved, save }) => {
@@ -86,10 +78,10 @@ function asBlocks(b, helper, places) {
         keep(keeper(isChanged, helper));
         body.push(...inTurn(all, helper, places));
       }
-      const call = kept(named(f));
-      const { saved, save } = keeper(cutBy(ways[0], done.length + n, call, places, names), helper);
+      const call = inItsTurn(named(f), kept);
+      const { saved, save } = keeper(cutBy(ways[0], done.length + n, call, { names, places }), helper);
       keep({ saved, save });
-      body.push(madeBy(names[done.length + n], call));
+      body.push({ to: names[done.length + n], f: call, kept: true, flag: flags.get(done.length + n) });
     }
     const speaks = (f) => kept(named(f));
     const after = ways.map((w) => ({
@@ -100,7 +92,7 @@ function asBlocks(b, helper, places) {
         .filter((e) => e.since >= done.length + asked)
         .map((e) => ({ ...e, to: insideOf(named(e.to), kept), f: speaks(e.f) })),
       end: endWith(w.end, speaks),
-      calls: w.calls.map((f, n) => (n < asked ? f : speaks(f))).slice(asked),
+      calls: w.calls.slice(asked).map((f) => inItsTurn(named(f), kept)),
     }));
     const end = build(after);
     return { ...end, body: [...body.flatMap((s) => (s instanceof Map ? [...s.values()] : [s])), ...(end.body ?? [])] };
@@ -154,8 +146,7 @@ function asBlocks(b, helper, places) {
     const [yes, no] = [branch(true), branch(false)];
     return choice(test, yes, no);
   };
-  const end = build(ways);
-  if (before.length) end.body = [...before, ...(end.body ?? [])];
+  const end = build(b.ways);
   const blocks = [];
   const block = (id, { body = [], ...rest }) => {
     const at = { id, pc: b.pc, body: body.map((s) => ({ ...s, pc: b.pc, pcs: [b.pc] })) };
@@ -183,7 +174,7 @@ function otherValue([op, of, is]) {
 }
 // How many calls have to be made before the next question can be asked: 0 if no way asks for a result, or if they do
 // other things until then.
-const resultsIn = (f) => [...walk(f)].filter(([op]) => op === 'result').map(([, n]) => n);
+const resultsIn = (f) => [...walk(f)].filter(([op]) => op === 'result' || op === 'threw').map(([, n]) => n);
 const asksResult = (f) => resultsIn(f).length > 0;
 function askedOf(ways) {
   const done = ways[0].names?.length ?? 0;
@@ -237,24 +228,21 @@ function keeper(isChanged, helper) {
   };
   return { saved, save };
 }
-// What the nth call of a way changes: how long a list is if it takes the end off, or anything in an object.
-const cutBy = (way, n, call, places, names) => {
+// What the nth call of a way changes, if it takes the end off a list or moves what lies in one.
+function cutBy(way, n, call, { names, places }) {
   if (way.cuts.has(n)) return (g) => places.changes(['cell', call[2], num('length')], g);
-  const object = objectWritten(call);
-  const any = ['cell', object, ['given', 'any place']];
-  return object ? (g) => places.changes(any, g) && !speaksOfLater(g, names, n) : () => false;
-};
-// The statement of a call. What was only read behind another call is one that can be moved and left out.
-const madeBy = (to, f) => {
-  const place = placeRead(f);
-  return place === f ? { to, f, kept: f[0] !== 'guest' } : { to, f: place };
-};
+  if (!way.moves.has(n)) return () => false;
+  const isIn = (g) => wholeOf(call).some((list) => places.isOneList(list, g[1]));
+  return (g) => g[0] === 'cell' && !speaksOfLater(g, names, n) && isIn(g);
+}
+// A read that has its turn among the calls finds what is there by then. Only where it reads was known before.
+const inItsTurn = (f, save) => (f[0] === 'cell' ? insideOf(f, save) : save(f));
 // The calls of a way with what was written before each of them, and the effects after the last one. All formulas speak
 // of what was there when the instruction began, so what an early effect changes is kept for those that come later.
 function withCalls(w, { done, names, named, rest, helper, places }) {
   const out = [];
   let end = endWith(rest, named);
-  let calls = w.calls.map((f, n) => ({ to: names[done.length + n], f: named(f) }));
+  let calls = w.calls.map((f, n) => ({ to: names[done.length + n], f: named(f), kept: f[0] !== 'guest' }));
   let left = w.effects.map((e) => ({
     to: named(e.to),
     f: named(e.f),
@@ -267,7 +255,7 @@ function withCalls(w, { done, names, named, rest, helper, places }) {
     left = left.filter((e) => e.since !== n);
     const keepAll = ({ saved, save }) => {
       left = left.map((e) => ({ ...e, to: insideOf(e.to, save), f: save(e.f) }));
-      calls = calls.map((c) => ({ ...c, f: save(c.f) }));
+      calls = calls.map((c) => ({ ...c, f: inItsTurn(c.f, save) }));
       end = endWith(end, save);
       return saved;
     };
@@ -279,8 +267,8 @@ function withCalls(w, { done, names, named, rest, helper, places }) {
     }
     out.push(...inTurn(early, helper, places));
     const call = calls.shift();
-    const saved = keepAll(keeper(cutBy(w, done.length + n, call.f, places, names), helper));
-    out.push(...saved.values(), madeBy(call.to, call.f));
+    const saved = keepAll(keeper(cutBy(w, done.length + n, call.f, { names, places }), helper));
+    out.push(...saved.values(), call);
   }
   return [end, inTurn(left, helper, places), out];
 }
@@ -421,10 +409,24 @@ function othersOf(instructions, tables) {
   return (list) => tables.isSet(list) && (!isOpen || !tables.wasListed(list));
 }
 
+// Whether the program can come to a way that nobody recorded while it works this out. That is no error of its own, and
+// no `catch` of it may take it for one.
+const mayStop = (f, code) =>
+  /(?<![.\w$])(stopped|unexplained|missing)\(/.test(code) ||
+  [...walk(f)].some(
+    ([op, name]) =>
+      op === 'invoke' ||
+      op === 'guest' ||
+      (op === 'new' && name[0] !== 'global') ||
+      (op === 'call' &&
+        (typeof name !== 'string' || callsAtOnce(name) || /^(apply|call|next|[gs]et \[\])$/.test(name))),
+  );
+
 // Names that a variable would hide or that strict code refuses: those the written code calls by itself, such as
 // stopped(), and what V8 lists beside the variables of a function.
 const NOT_FREE = new Set([
   'arguments',
+  ERROR,
   'eval',
   'inherited',
   'missing',
@@ -526,7 +528,10 @@ export function printer(names) {
     if (s.to[0] === 'unused' && !s.flag) return `${alone(show(s.f))};`;
     if (s.flag) {
       const does = s.to[0] === 'unused' ? show(s.f) : `${show(s.to)} = ${show(s.f)}`;
-      return `try { ${alone(does)}; ${show(s.flag)} = false; } catch { ${show(s.flag)} = true; }`;
+      const passes = mayStop(s.f, does) ? `if (${ERROR}?.isStop) throw ${ERROR}; ` : '';
+      const keeps = s.to[0] === 'unused' ? '' : ` ${show(s.to)} = ${ERROR};`;
+      const head = passes || keeps ? `catch (${ERROR})` : 'catch';
+      return `try { ${alone(does)}; ${show(s.flag)} = false; } ${head} { ${passes}${show(s.flag)} = true;${keeps} }`;
     }
     const [op, a, b] = written(s.f);
     const short = /^(\+|-|\*|\/|%|\||\^|&|<<|>>>?)$/.test(op) && same(a, s.to);
@@ -614,9 +619,9 @@ function withExactPlaces(w, own) {
     }
     const length = ['cell', list, num('length')];
     const exact = (f) => {
-      const more = f[0] === '+' && same(f[1], length) && isNum(f[2]) ? f[2][1] : same(f, length) ? 0 : null;
-      if (more === null) return f;
-      const place = ['call', 'max', num(undefined), ['+', length, num(-e.low)], num(0)];
+      if (isNum(f)) return f;
+      const [first, more] = f[0] === '+' && isNum(f[2]) ? [f[1], f[2][1]] : [f, 0]; // How long it was, or is by now
+      const place = ['call', 'max', num(undefined), ['+', first, num(-e.low)], num(0)];
       return more + e.low ? ['+', place, num(more + e.low)] : place;
     };
     const isLength = same(e.to, length);

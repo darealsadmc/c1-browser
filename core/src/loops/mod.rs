@@ -8,6 +8,7 @@
 mod buffers;
 mod run;
 
+pub use crate::lifted::Marks;
 pub use run::is_looked_at;
 
 use crate::formula::kind::Kind;
@@ -56,6 +57,7 @@ pub struct Call {
     pub f: F,
     /// Where it stands in the code of the script
     pub place: Option<u32>,
+    pub marks: Marks,
 }
 #[derive(Clone, Copy, Debug)]
 pub enum Ends {
@@ -95,6 +97,8 @@ pub struct Instruction<'a> {
     pub key: &'a HashMap<F, Val>,
     pub operands: &'a HashMap<F, Val>,
     pub ways: &'a [Way],
+    /// Whether something failed on one of its ways and the error was caught
+    pub is_caught: bool,
     /// The ways that were recorded here, one behind the other
     pub paths: &'a [Vec<&'a Way>],
 }

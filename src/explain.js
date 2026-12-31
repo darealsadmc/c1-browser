@@ -418,6 +418,12 @@ export function predicts(shape, { at: before, real }, s, step) {
     const v = evaluate(shape.next, at);
     if (v !== UNKNOWN && v !== step.next) return false;
   }
+  // The recording says what a read behind a call gave, and the formula which entry that was.
+  for (const [n, { f }] of shape.calls.entries()) {
+    const call = s.calls[n];
+    const key = f[0] === 'cell' && !call?.isTried ? evaluate(f[2], at) : UNKNOWN;
+    if (key !== UNKNOWN && !Object.is(key, call?.key)) return false;
+  }
   if (shape.here && evaluate(shape.here, at) !== s.counter.to) return false;
   const writes = writesOf(shape, at, true);
   const said = new Map(writes.filter(([place]) => place !== UNKNOWN));

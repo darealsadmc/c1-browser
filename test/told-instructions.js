@@ -101,6 +101,8 @@ export const waysOf = (n, b) =>
     n.ways.indexOf(w.way),
     w.calls.map(told),
     [...w.cuts].sort((x, y) => x - y),
+    [...w.moves].sort((x, y) => x - y),
+    [...w.tried].sort((x, y) => x - y),
     w.seen,
   ]);
 // What blockOf() makes of all instructions, as src/decompile.js calls it, and the functions of the program

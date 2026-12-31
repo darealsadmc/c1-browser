@@ -9,8 +9,6 @@ use crate::value::Val;
 pub const GETS: &str = "get []";
 /// What `object[key] = value` is called there
 pub const SETS: &str = "set []";
-/// What is read from an object behind a call that changed it, see readNow() in src/lift.js
-pub const READ_NOW: &str = "now []";
 const HEADS: [(&str, &str); 2] = [("get", "\0get "), ("set", "\0set ")];
 
 impl Formulas {

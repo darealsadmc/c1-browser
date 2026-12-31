@@ -131,6 +131,10 @@ random VMs, on programs that are not run to their end, and on stack machines tha
 height, a hole or a number that is no opcode. 41 of 52 planted faults showed. The other eleven only decide in cases that
 none of these programs has, such as a VM whose functions were not all read, or an operand that is no number.
 
+`core/src/instructions/caught.rs` takes `withErrors` of `src/instructions.js`: ways that came past an operation which
+failed once say so. The comparison has 21 instructions in which something fails for one input and not for another. 17 of
+21 planted faults showed.
+
 ## Not taken yet
 
 - What only the formulas of a program need, all that hangs on `isNew` of the eyes: spreads, `for in`, accessors,

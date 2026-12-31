@@ -13,6 +13,7 @@ import { chooseVm } from '../src/candidates.js';
 import { lift } from '../src/lift.js';
 import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { FORMS } from './caught-forms.js';
 import { programOf as built } from './core.js';
 import { changed } from './lift-changes.js';
 import { Untold } from './told-lifts.js';
@@ -35,6 +36,7 @@ const BODIES = [
   'const n = x.splice(x.length - 1, 1); r[t] = n[0] + y;',
   'const n = y % 3; const o = { n }; const f = () => o; x.splice(x.length - n, n); const g = () => f; r[t] = x.length;',
   'const q = [x[1], y]; x.push(q[0]); const n = x.splice(x.length - 1, 1); r[t] = n[0] + q[1];',
+  ...Object.values(FORMS),
 ];
 
 // A stack VM: 1 a constant, 2 an argument, 3 adds, 4 writes into its own program, 5 jumps back while an entry is above

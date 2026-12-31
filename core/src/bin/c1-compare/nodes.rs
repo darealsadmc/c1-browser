@@ -284,8 +284,11 @@ pub fn ways_of(all: &mut Formulas, start: u32, numbers: &[WayId], ways_there: &[
             effects.push(format!("[{to},{f},{},{},{},{low}]", e.since, e.is_handler, e.is_seen));
         }
         let calls: Vec<_> = w.calls.iter().map(|f| told(all, *f)).collect();
-        let mut cuts: Vec<usize> = w.cuts.iter().copied().collect();
-        cuts.sort_unstable();
+        let [cuts, moves, tried] = [&w.cuts, &w.moves, &w.tried].map(|calls| {
+            let mut calls: Vec<usize> = calls.iter().copied().collect();
+            calls.sort_unstable();
+            list(calls.iter().map(usize::to_string))
+        });
         let number = numbers.iter().position(|n| *n == w.way).map_or("-1".into(), |n| n.to_string());
         ways.push(list([
             list(asked),
@@ -293,7 +296,9 @@ pub fn ways_of(all: &mut Formulas, start: u32, numbers: &[WayId], ways_there: &[
             end_told(all, start, &w.end),
             number,
             list(calls),
-            list(cuts.iter().map(usize::to_string)),
+            cuts,
+            moves,
+            tried,
             w.is_seen.to_string(),
         ]));
     }

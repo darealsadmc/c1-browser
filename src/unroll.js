@@ -49,11 +49,13 @@ function isGiven(f, object) {
 }
 /** Of a write that another one follows: a call between them saw it only if it has the object from elsewhere. */
 export const PERHAPS = 'perhaps';
+// A read that failed, `null[x]`, is a step and looks at nothing.
+const runsNothing = ({ f, isTried }) => !!isTried && /^(cell|global)$/.test(f[0]);
 /** Whether one of these calls can look into a list: it was given it, or not only the interpreter has it. */
 export function isLookedAt(list, calls, tables) {
   // What makes a list reads another one only if it is given it, `[...list]`.
-  if (calls.some(({ f }) => isGiven(f, list))) return true;
-  return calls.some(({ f }) => !isMaking(f)) && !tables.isKept(list);
+  if (calls.some(({ f }) => isGiven(f, list) || (f[0] === 'cell' && str(f[1]) === str(list)))) return true;
+  return calls.some((c) => !isMaking(c.f) && !runsNothing(c)) && !tables.isKept(list);
 }
 const YES_OR_NO = new Set(['===', '!==', '==', '!=', '<', '<=', '>', '>=', '!']);
 const isYesOrNo = (f) => YES_OR_NO.has(f[0]) || (f[0] === 'num' && typeof f[1] === 'boolean');
@@ -245,9 +247,11 @@ class Run {
   #conditions = [];
   #apart = new Map(); // Two keys that were not the same -> the question that asks for it
   #end = null;
-  constructor({ pc, opcode, bytes, key, operands }, tables) {
+  constructor({ pc, opcode, bytes, key, operands, isCaught }, tables) {
     this.at = { pc, opcode, bytes, key, operands, tables };
     this.here = undefined;
+    this.kept = null; // The formula for it, if it lay in memory
+    this.isCaught = isCaught;
   }
   #byte(address) {
     const v = this.at.bytes.get(address);
@@ -270,10 +274,11 @@ class Run {
         if (op === 'opcode') return num(opcode);
         if (op === 'op') return this.#byte(pc + a) ?? g;
         if (op === 'here' || op === 'at') {
+          if (this.kept && op === 'here') return a ? ['+', this.kept, num(a)] : this.kept;
           if (this.here === undefined) throw new CannotUnroll();
           return op === 'here' ? num(this.here + a) : (this.#byte(this.here + a) ?? g);
         }
-        if (op === 'result') return ['result', a + calls];
+        if (op === 'result' || op === 'threw') return [op, a + calls];
         if (op === 'var') return this.#writes.get(str(g))?.f ?? this.#key(str(g)) ?? g;
         if (LOOKS.has(op) || (op === 'call' && LOOKS.has(a))) this.#isUntouched(g);
         if (op !== 'cell') return g;
@@ -466,13 +471,15 @@ class Run {
   goes(way) {
     [this.#going, this.#ahead] = [way.calls, way.effects];
     for (const [f, answer] of way.conditions) {
-      if (f[0] === 'threw') return false;
+      if (f[0] === 'threw' && !this.isCaught) return false; // It did not do so here
       const g = this.#question(f);
       if (g[0] === 'num' && !!g[1] !== answer) return false;
     }
     return true;
   }
   does(way) {
+    // What was read behind such a call has another value than the same place had before.
+    if (way.calls.some((c) => c.moves)) throw new CannotUnroll();
     const before = this.#calls.length;
     [this.#going, this.#ahead, this.#isDoing] = [way.calls, way.effects, true];
     const conditions = way.conditions.map(([f, ...rest]) => [this.#question(f, before), ...rest]);
@@ -505,7 +512,8 @@ class Run {
       this.#grow(e);
       if (e.target) this.#buffers.write(e.target, e.f);
     }
-    this.here = typeof here[1] === 'number' ? here[1] : undefined;
+    this.here = here[0] === 'num' && typeof here[1] === 'number' ? here[1] : undefined;
+    this.kept = here[0] === 'cell' ? here : null;
     this.#end = { next, ends: returns ? { returns } : way.ends };
   }
   // Whether a write matters that another one to the same place follows: a call between them can have looked there, or
@@ -554,7 +562,7 @@ class Run {
     const isGone = (n) => this.#buffers.has(n) && ![...used].some((u) => this.#buffers.has(u));
     const numbers = new Map();
     this.#calls.forEach((_, n) => !isGone(n) && numbers.set(n, numbers.size));
-    const renumber = (f) => change(f, (g) => (g[0] === 'result' ? ['result', numbers.get(g[1])] : g));
+    const renumber = (f) => change(f, (g) => (g[0] === 'result' || g[0] === 'threw' ? [g[0], numbers.get(g[1])] : g));
     return {
       renumber,
       calls: this.#calls.filter((_, n) => !isGone(n)).map((c) => ({ ...c, f: renumber(c.f) })),

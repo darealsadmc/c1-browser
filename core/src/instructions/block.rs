@@ -1,6 +1,7 @@
 //! One instruction with its operands filled in: which ways it can go at its address, and what each of them does. The
 //! same as blockOf() in src/instructions.js.
 
+use super::caught::{renumbered, with_errors};
 use super::fixed::Fixed;
 use super::functions::Functions;
 use super::written::WrittenOperands;
@@ -97,6 +98,12 @@ pub struct Way {
     pub calls: Vec<F>,
     /// The calls that take the end off a list
     pub cuts: HashSet<usize>,
+    /// Those that write into a list that was read before, and the reads behind them
+    pub moves: HashSet<usize>,
+    /// Those that are no calls, but something else that failed
+    pub tried: HashSet<usize>,
+    /// The way through the code of the handler
+    pub path: Id,
     pub is_seen: bool,
 }
 /// A check that the interpreter makes of itself, and that is left out. `is_sure`: nothing else can be asked there.
@@ -238,7 +245,8 @@ impl Instructions<'_> {
         let blocks = &kinds.get(&n.kind)?.blocks;
         let is_start = id.at == *start;
         let mut fill = Fill { node: n, is_start, about, live, blocks, byte: &byte, known: HashMap::new() };
-        // Where nothing ever threw, a call is just a call: an error there leaves the program, as in any function.
+        // Where nothing ever threw, a call is just a call: an error there leaves the program, as in any function. But a
+        // handler that caught one elsewhere and went on at a known place does so here as well.
         let threw = |all: &Formulas, w: &Known| w.way.conditions.iter().any(|asked| all.is(asked.f, Kind::THREW));
         let is_caught = n.seen.iter().any(|w| threw(all, &known[*w]));
         // What each question was answered by the ways: an instruction that reads a long text asks hundreds.
@@ -252,11 +260,18 @@ impl Instructions<'_> {
             let whole = &known[*number];
             let w = &whole.way;
             let is_throwing = threw(all, whole);
-            if !is_explained(all, w) || (!is_caught && is_throwing) {
+            if !is_explained(all, w) {
                 continue;
             }
+            let to = w.next.map(|next| fill.fill(all, next)).and_then(|next| all.as_number(next));
+            if is_throwing && !is_caught && to.is_none() {
+                continue;
+            }
+            // Which place something is was settled before anything failed.
+            let mut asked_there: Vec<_> = w.conditions.iter().collect();
+            asked_there.sort_by_key(|asked| is_throwing && !asked.is_place);
             let mut conditions = Vec::new(); // The question, or what always is its answer
-            for asked in &w.conditions {
+            for asked in &asked_there {
                 let sides = all.part(asked.f, 0).zip(all.part(asked.f, 1));
                 // Asked of both sides: as a value `7 === '7'` is false.
                 let (f, said) = if let Some((a, b)) = sides.filter(|_| asked.is_place && all.is(asked.f, Kind::SAME)) {
@@ -273,12 +288,11 @@ impl Instructions<'_> {
                 conditions.push((f, said));
             }
             // An operand decides this one: it can never go this way here.
-            if conditions.iter().zip(&w.conditions).any(|((_, said), asked)| said.is_some_and(|v| v != asked.answer)) {
+            if conditions.iter().zip(&asked_there).any(|((_, said), asked)| said.is_some_and(|v| v != asked.answer)) {
                 continue;
             }
-            let mut asks =
-                if is_caught && !is_throwing { vec![(all.make_as(Kind::THREW, &[]), false)] } else { vec![] };
-            for ((f, said), asked) in conditions.into_iter().zip(&w.conditions) {
+            let mut asks = Vec::new();
+            for ((f, said), asked) in conditions.into_iter().zip(asked_there) {
                 if said.is_some() {
                     continue;
                 }
@@ -304,7 +318,6 @@ impl Instructions<'_> {
                     asks.push((f, asked.answer));
                 }
             }
-            let to = w.next.map(|next| fill.fill(all, next)).and_then(|next| all.as_number(next));
             let way = Way {
                 conditions: asks,
                 effects: effects_of(all, whole, &mut fill, tables, to),
@@ -321,6 +334,9 @@ impl Instructions<'_> {
                     calls
                 },
                 cuts: (0..w.calls.len()).filter(|k| takes_end(all, w.calls[*k].f)).collect(),
+                moves: (0..w.calls.len()).filter(|k| w.calls[*k].marks.moves).collect(),
+                tried: (0..w.calls.len()).filter(|k| w.calls[*k].marks.is_tried).collect(),
+                path: whole.path,
                 is_seen: n.seen.contains(number),
             };
             let way = without_unused(all, way);
@@ -334,6 +350,7 @@ impl Instructions<'_> {
                 }
             }
         }
+        written.ways = with_errors(all, written.ways);
         Some(written)
     }
 }
@@ -458,34 +475,9 @@ fn without_unused(all: &mut Formulas, mut way: Way) -> Way {
     let is_left: Vec<bool> =
         way.calls.iter().enumerate().map(|(n, f)| !is_making(all, *f) || used.contains(&n)).collect();
     let number_of = |n: usize| is_left.iter().take(n).filter(|is| **is).count();
-    let renumber = |all: &mut Formulas, f: &mut F| {
-        *f = all.change(*f, |all, g| match result_in(all, g) {
-            Some(n) => all.make_as(Kind::RESULT, &[Item::Value(Val::Number(number_of(n) as f64))]),
-            None => g,
-        });
-    };
-    way.conditions.iter_mut().for_each(|(f, _)| renumber(all, f));
-    for e in &mut way.effects {
-        renumber(all, &mut e.to);
-        renumber(all, &mut e.f);
-        e.since = number_of(e.since);
-    }
-    let mut end = &mut way.end;
-    loop {
-        match end {
-            End::Choice { test, no, .. } => {
-                renumber(all, test);
-                end = no;
-            }
-            End::Returns { f, .. } => break renumber(all, f),
-            _ => break,
-        }
-    }
     let mut left = is_left.iter();
     way.calls.retain(|_| left.next().copied().unwrap_or(true));
-    way.calls.iter_mut().for_each(|f| renumber(all, f));
-    way.cuts = way.cuts.into_iter().map(number_of).collect();
-    way
+    renumbered(all, way, number_of, None)
 }
 fn formulas_in(mut end: &End) -> Vec<F> {
     let mut all = Vec::new();
