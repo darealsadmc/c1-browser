@@ -125,6 +125,10 @@ export function show(value, kind = '') {
 // Numbers up to 11 belong to the browser itself (isolated_world_ids.h); extensions come after.
 const worldName = (r) => r.name || `${r.world <= 11 ? 'Brave itself' : 'an extension'} (world ${r.world})`;
 
+// A window of the browser itself, above all the one that shows this. The recorder leaves them out by their process, but
+// Chromium can open one in a process that is recorded already.
+const OF_BROWSER = /^(chrome(-untrusted)?|brave|devtools):/;
+
 // A script of a site the person has hidden: no name, address, line or function.
 const NOBODY = { url: HIDDEN, fn: '', line: 0, column: 0, isHidden: true };
 
@@ -296,6 +300,7 @@ export class EngineItems {
         ...(f.end && { range: [f.offset, f.end] }),
       });
     if (r.kind === 'RealmBegin') this.#realms.set(`${at}:${r.realm}`, f);
+    if (OF_BROWSER.test(this.#realms.get(`${at}:${r.realm}`)?.url)) return;
     if (r.kind === 'StreamBegin' && f.type === 'worker') this.#workers.add(at);
     if (r.kind === 'RealmBegin' && this.#workers.has(at))
       this.#causes.workerBegan(at, { url: f.url, place: f.path, time: r.time });
