@@ -2216,7 +2216,11 @@ function cut(records, dispatch, about, most) {
     const from = variableOf(node);
     if (from ? chosen.has(from) : !isNamed(node)) chosen.add(variableOf(place));
   };
+  // Where no loop is around the place that picks a handler, the function that it stands in calls itself. It begins then
+  // like a round of a loop: `p = 0` in front of it is what was there, and no number of the first instruction.
+  const again = new Set(dispatch.heads.size ? [] : [...dispatch.places].map((at) => Number(at.split(':')[1])));
   shadowEyes.enter = (f, caller, passed) => {
+    if (!step && again.has(f.code.number)) shadow.cut();
     for (const node of passed) if (node) passedOn.set(node, true);
     if (first) unproven.enter(f, passed, !run && !isLater);
     if (first) incoming.enter(f, caller, passed, !run && !isLater);
