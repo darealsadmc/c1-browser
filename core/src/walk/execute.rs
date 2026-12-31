@@ -46,6 +46,13 @@ impl<E: Eyes> Walk<'_, E> {
     }
     pub(super) fn get(&mut self, slot: Slot) -> N {
         let s = &mut self.state;
+        // Only a call asks which function it is: a handler can be made anew each time, and be another one.
+        if slot == CLOSURE {
+            let itself = s.top().map_or(Val::Undefined, |f| f.itself);
+            let node = s.constant(Val::Other);
+            s.nodes.set_itself(node, itself);
+            return node;
+        }
         let Some(held) = s.top().and_then(|f| f.register(slot)).copied() else { return s.constant(Val::Other) };
         if !s.is_old(held.epoch) {
             return held.node;
@@ -267,13 +274,6 @@ impl<E: Eyes> Walk<'_, E> {
             Does::Move => {
                 let from = slot(0)?;
                 let node = match from {
-                    // Only a call asks which function it is: a handler can be made anew each time, and be another one.
-                    CLOSURE => {
-                        let itself = self.state.top().map_or(Val::Undefined, |f| f.itself);
-                        let node = self.state.constant(Val::Other);
-                        self.state.nodes.set_itself(node, itself);
-                        node
-                    }
                     CONTEXT => self.state.constant(Val::Other),
                     _ => self.get(from),
                 };

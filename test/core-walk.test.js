@@ -50,6 +50,21 @@ const LANGUAGE = `
 test('the core walks as JavaScript does through the language', { skip }, async () => {
   for (const source of [LANGUAGE, MIXED]) same(await recordsOf(source));
 });
+const CLASSES = {
+  'a constructor and a method above': `class A { constructor(x) { this.x = x; } get() { return this.x; } } class B extends A { constructor(x) { super(x + 1); this.y = 2; } get() { return super.get() * this.y; } } let s = 0; for (let i = 0; i < 6; i++) s += new B(i).get(); s;`,
+  'constructors that nobody wrote': `class A { constructor(...x) { this.x = x; } } class B extends A {} class C extends B { z = 3; } let s = 0; for (let i = 0; i < 6; i++) s += new C(i, 2).x.length; s;`,
+  fields: `class B { q = 1; } class C extends B { constructor() { super(); this.r = this.q + 1; } } let s = 0; for (let i = 0; i < 6; i++) s += new C().r; s;`,
+  'classes of the browser': `class E extends Error { constructor(m) { super(m); this.n = m.length; } } class L extends Array { sum() { return this.reduce((a, b) => a + b, 0); } } let s = 0; for (let i = 0; i < 5; i++) { s += new E('ab' + i).n; s += L.of(1, i).sum(); s += new L(3).length; } s;`,
+  'a list of arguments': `class A { constructor(a, b) { this.v = a - b; } } class B extends A { constructor(...x) { super(...x); } } let s = 0; for (let i = 0; i < 6; i++) s += new B(...[i, 1]).v; s;`,
+  'private fields, a getter and a setter': `class A { #p; constructor(p) { this.#p = p; } get p() { return this.#p; } set p(v) { this.#p = v; } static of(x) { return new this(x); } } class B extends A { #q = 5; sum() { return super.p + this.#q; } } let s = 0; for (let i = 0; i < 6; i++) { const b = B.of(i); b.p = i * 2; s += b.sum(); } s;`,
+  'classes that are made anew': `let s = 0; for (let i = 0; i < 5; i++) { const K = class extends (i % 2 ? Object : Map) { constructor() { super(); this.i = i; } }; s += new K().i; } const mix = (B) => class extends B { m() { return 1; } }; s += new (mix(mix(Object)))().m(); s;`,
+  'a constructor that gives another object': `class A { constructor(x) { return { x }; } } class B extends A { constructor(x) { const t = () => super(x); t(); this.k = 1; } } let s = 0; for (let i = 0; i < 5; i++) s += new B(i).x; s;`,
+  'a private field with a value that is given': `class A { #p = Date.now(); get() { return this.#p; } } Symbol.for(new A().get());`,
+};
+for (const [name, source] of Object.entries(CLASSES))
+  test(`the core walks as JavaScript does through classes: ${name}`, { skip }, async () => {
+    same(await recordsOf(source));
+  });
 test('the core walks as JavaScript does through random instructions', { skip }, async () => {
   const kinds = Object.values(KINDS);
   for (let seed = 0; seed < 12; seed++) {
