@@ -1,5 +1,5 @@
 // Formulas of a lifted VM, see src/lift.js: what they are made of, what they give, and how they read.
-import { CALC, DELETES, isCode, OTHER, Ref } from './shadow.js';
+import { CALC, DELETES, equal, isCode, OTHER, Ref } from './shadow.js';
 
 // What the interpreter made with its own constructors and functions inherits its code, which no program holds.
 // `INTERPRETER` is defined by src/program-heading.js.
@@ -124,6 +124,11 @@ function areSame(a, b) {
   return true;
 }
 
+// What only the recording knows. A call that gave nothing gave `undefined`, and that is known as well.
+function knownOf(f, { known }) {
+  const key = JSON.stringify(f);
+  return known?.has(key) ? known.get(key) : UNKNOWN;
+}
 // `at`: { read(object, key), variable(name), object(name), pc, next, program, opcode, results }
 export function evaluate(f, at) {
   const all = (list) => {
@@ -173,11 +178,11 @@ export function evaluate(f, at) {
       if (!values) return UNKNOWN;
       const [object, key] = values;
       // `object[[]]`: only the browser knows what the key is as a text.
-      if (isRef(key)) return at.known?.get(JSON.stringify(f)) ?? UNKNOWN;
+      if (isRef(key)) return knownOf(f, at);
       if (typeof object !== 'string') return at.read(object, key);
       if (f[0] === 'char') return object.charCodeAt(key);
       // A method of a text is one of the browser's functions, which only the recording knows.
-      return typeof key === 'number' || key === 'length' ? object[key] : (at.known?.get(JSON.stringify(f)) ?? UNKNOWN);
+      return typeof key === 'number' || key === 'length' ? object[key] : knownOf(f, at);
     }
     case 'typeof': {
       const v = evaluate(f[1], at);
@@ -186,7 +191,7 @@ export function evaluate(f, at) {
     }
     case 'isObject': {
       const v = evaluate(f[1], at);
-      return v === UNKNOWN ? v : v instanceof Ref;
+      return v === UNKNOWN ? v : v instanceof Ref && v.what !== 'text';
     }
     case 'pick': {
       const key = evaluate(f[1], at);
@@ -198,7 +203,7 @@ export function evaluate(f, at) {
     case 'invoke':
     case 'in':
     case 'instanceof':
-      return at.known?.get(JSON.stringify(f)) ?? UNKNOWN;
+      return knownOf(f, at);
     case 'call': {
       const key = JSON.stringify(f);
       if (at.known?.has(key)) return at.known.get(key);
@@ -209,10 +214,11 @@ export function evaluate(f, at) {
     default: {
       const values = all(f.slice(1));
       if (!values || !CALC[f[0]]) return UNKNOWN;
-      if (/^[=!]/.test(f[0])) return CALC[f[0]](...values.map((v) => (v instanceof Ref && f[0] === '!' ? true : v)));
-      // Which number or text an object gives is only in the recording.
-      if (values.some((v) => v instanceof Ref)) return at.known?.get(JSON.stringify(f)) ?? UNKNOWN;
-      return CALC[f[0]](...values);
+      if (!values.some((v) => v instanceof Ref)) return CALC[f[0]](...values);
+      if (f[0] === '!') return false;
+      const is = /^[=!]=/.test(f[0]) ? equal(...values, f[0].length === 3) : OTHER;
+      // Which number or text an object gives is only in the recording: `0 == object` asks its valueOf().
+      return is === OTHER ? knownOf(f, at) : is === (f[0][0] === '=');
     }
   }
 }
