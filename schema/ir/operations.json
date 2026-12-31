@@ -1,0 +1,782 @@
+{
+  "version": "1.0",
+  "language": "js",
+  "effects": {
+    "none": "May be moved, done twice or left out",
+    "read": "Reads what a write can change",
+    "make": "Makes something with an identity: never twice, and left out only when nobody uses it",
+    "write": "Changes something",
+    "any": "Can run code of the page or the browser, so it can do all of this"
+  },
+  "calm": {
+    "primitives": "Without an effect when no argument is an object",
+    "plain": "Only reads or writes when the object is known to have no getter, setter or Proxy in the way"
+  },
+  "operations": {
+    "add": {
+      "args": ["a", "b"],
+      "out": 1,
+      "effect": "any",
+      "throws": true,
+      "calm": "primitives",
+      "says": "Sum, or two texts joined",
+      "js": "a + b"
+    },
+    "sub": {
+      "args": ["a", "b"],
+      "out": 1,
+      "effect": "any",
+      "throws": true,
+      "calm": "primitives",
+      "says": "Difference",
+      "js": "a - b"
+    },
+    "mul": {
+      "args": ["a", "b"],
+      "out": 1,
+      "effect": "any",
+      "throws": true,
+      "calm": "primitives",
+      "says": "Product",
+      "js": "a * b"
+    },
+    "div": {
+      "args": ["a", "b"],
+      "out": 1,
+      "effect": "any",
+      "throws": true,
+      "calm": "primitives",
+      "says": "Quotient",
+      "js": "a / b"
+    },
+    "mod": {
+      "args": ["a", "b"],
+      "out": 1,
+      "effect": "any",
+      "throws": true,
+      "calm": "primitives",
+      "says": "Remainder",
+      "js": "a % b"
+    },
+    "exp": {
+      "args": ["a", "b"],
+      "out": 1,
+      "effect": "any",
+      "throws": true,
+      "calm": "primitives",
+      "says": "Power",
+      "js": "a ** b"
+    },
+    "bit_and": {
+      "args": ["a", "b"],
+      "out": 1,
+      "effect": "any",
+      "throws": true,
+      "calm": "primitives",
+      "says": "Bits in both",
+      "js": "a & b"
+    },
+    "bit_or": {
+      "args": ["a", "b"],
+      "out": 1,
+      "effect": "any",
+      "throws": true,
+      "calm": "primitives",
+      "says": "Bits in either",
+      "js": "a | b"
+    },
+    "bit_xor": {
+      "args": ["a", "b"],
+      "out": 1,
+      "effect": "any",
+      "throws": true,
+      "calm": "primitives",
+      "says": "Bits in one of them",
+      "js": "a ^ b"
+    },
+    "shift_left": {
+      "args": ["a", "b"],
+      "out": 1,
+      "effect": "any",
+      "throws": true,
+      "calm": "primitives",
+      "says": "Bits moved up",
+      "js": "a << b"
+    },
+    "shift_right": {
+      "args": ["a", "b"],
+      "out": 1,
+      "effect": "any",
+      "throws": true,
+      "calm": "primitives",
+      "says": "Bits moved down, the sign stays",
+      "js": "a >> b"
+    },
+    "shift_right_zero": {
+      "args": ["a", "b"],
+      "out": 1,
+      "effect": "any",
+      "throws": true,
+      "calm": "primitives",
+      "says": "Bits moved down, zeros come in",
+      "js": "a >>> b"
+    },
+    "equal": {
+      "args": ["a", "b"],
+      "out": 1,
+      "effect": "any",
+      "throws": true,
+      "calm": "primitives",
+      "says": "Equal after conversion",
+      "js": "a == b"
+    },
+    "less": {
+      "args": ["a", "b"],
+      "out": 1,
+      "effect": "any",
+      "throws": true,
+      "calm": "primitives",
+      "says": "Smaller",
+      "js": "a < b"
+    },
+    "greater": {
+      "args": ["a", "b"],
+      "out": 1,
+      "effect": "any",
+      "throws": true,
+      "calm": "primitives",
+      "says": "Larger",
+      "js": "a > b"
+    },
+    "less_equal": {
+      "args": ["a", "b"],
+      "out": 1,
+      "effect": "any",
+      "throws": true,
+      "calm": "primitives",
+      "says": "Not larger",
+      "js": "a <= b"
+    },
+    "greater_equal": {
+      "args": ["a", "b"],
+      "out": 1,
+      "effect": "any",
+      "throws": true,
+      "calm": "primitives",
+      "says": "Not smaller",
+      "js": "a >= b"
+    },
+    "same": {
+      "args": ["a", "b"],
+      "out": 1,
+      "effect": "none",
+      "throws": false,
+      "says": "Equal without conversion",
+      "js": "a === b"
+    },
+    "not": {
+      "args": ["a"],
+      "out": 1,
+      "effect": "none",
+      "throws": false,
+      "says": "True for what counts as false",
+      "js": "!a"
+    },
+    "typeof": {
+      "args": ["a"],
+      "out": 1,
+      "effect": "none",
+      "throws": false,
+      "says": "The name of the type",
+      "js": "typeof a"
+    },
+    "to_boolean": {
+      "args": ["a"],
+      "out": 1,
+      "effect": "none",
+      "throws": false,
+      "says": "Whether it counts as true",
+      "js": "!!a"
+    },
+    "negate": {
+      "args": ["a"],
+      "out": 1,
+      "effect": "any",
+      "throws": true,
+      "calm": "primitives",
+      "says": "The other sign",
+      "js": "-a"
+    },
+    "bit_not": {
+      "args": ["a"],
+      "out": 1,
+      "effect": "any",
+      "throws": true,
+      "calm": "primitives",
+      "says": "Every bit turned around",
+      "js": "~a"
+    },
+    "increment": {
+      "args": ["a"],
+      "out": 1,
+      "effect": "any",
+      "throws": true,
+      "calm": "primitives",
+      "says": "One more, of a number or a BigInt",
+      "js": "a++"
+    },
+    "decrement": {
+      "args": ["a"],
+      "out": 1,
+      "effect": "any",
+      "throws": true,
+      "calm": "primitives",
+      "says": "One less, of a number or a BigInt",
+      "js": "a--"
+    },
+    "to_number": {
+      "args": ["a"],
+      "out": 1,
+      "effect": "any",
+      "throws": true,
+      "calm": "primitives",
+      "says": "As a number",
+      "js": "+a"
+    },
+    "to_numeric": {
+      "args": ["a"],
+      "out": 1,
+      "effect": "any",
+      "throws": true,
+      "calm": "primitives",
+      "says": "As a number or a BigInt",
+      "js": "a++ without the sum"
+    },
+    "to_string": {
+      "args": ["a"],
+      "out": 1,
+      "effect": "any",
+      "throws": true,
+      "calm": "primitives",
+      "says": "As a text",
+      "js": "`${a}`"
+    },
+    "to_key": {
+      "args": ["a"],
+      "out": 1,
+      "effect": "any",
+      "throws": true,
+      "calm": "primitives",
+      "says": "As the name of a field: a text or a symbol",
+      "js": "{ [a]: 0 }"
+    },
+    "to_object": {
+      "args": ["a"],
+      "out": 1,
+      "effect": "make",
+      "throws": true,
+      "says": "As an object",
+      "js": "Object(a)"
+    },
+    "instance_of": {
+      "args": ["a", "class"],
+      "out": 1,
+      "effect": "any",
+      "throws": true,
+      "says": "Whether the class made it",
+      "js": "a instanceof class"
+    },
+    "has": {
+      "args": ["key", "object"],
+      "out": 1,
+      "effect": "any",
+      "throws": true,
+      "says": "Whether there is such a field",
+      "js": "key in object"
+    },
+    "get": {
+      "args": ["object", "key", "receiver?"],
+      "out": 1,
+      "effect": "any",
+      "throws": true,
+      "calm": "plain",
+      "says": "What a field holds. receiver: for super.key",
+      "js": "object[key]"
+    },
+    "set": {
+      "args": ["object", "key", "value", "receiver?"],
+      "out": 0,
+      "effect": "any",
+      "throws": true,
+      "calm": "plain",
+      "flags": ["strict"],
+      "says": "Writes a field",
+      "js": "object[key] = value"
+    },
+    "define": {
+      "args": ["object", "key", "value"],
+      "out": 0,
+      "effect": "any",
+      "throws": true,
+      "calm": "plain",
+      "flags": ["enumerable", "writable", "configurable"],
+      "says": "Makes a field of its own, without asking a setter",
+      "js": "{ [key]: value }"
+    },
+    "define_accessor": {
+      "args": ["object", "key", "get?", "set?"],
+      "out": 0,
+      "effect": "any",
+      "throws": true,
+      "calm": "plain",
+      "flags": ["enumerable", "configurable"],
+      "says": "Makes a getter or a setter",
+      "js": "{ get [key]() {} }"
+    },
+    "delete": {
+      "args": ["object", "key"],
+      "out": 1,
+      "effect": "any",
+      "throws": true,
+      "calm": "plain",
+      "flags": ["strict"],
+      "says": "Takes a field away",
+      "js": "delete object[key]"
+    },
+    "set_prototype": {
+      "args": ["object", "prototype"],
+      "out": 0,
+      "effect": "any",
+      "throws": true,
+      "calm": "plain",
+      "says": "__proto__ in a literal",
+      "js": "{ __proto__: prototype }"
+    },
+    "private_name": {
+      "args": [],
+      "out": 1,
+      "effect": "make",
+      "throws": false,
+      "flags": ["name"],
+      "says": "A new private name of a class",
+      "js": "#name"
+    },
+    "private_get": {
+      "args": ["object", "private"],
+      "out": 1,
+      "effect": "any",
+      "throws": true,
+      "says": "Reads a private field, method or getter",
+      "js": "object.#name"
+    },
+    "private_set": {
+      "args": ["object", "private", "value"],
+      "out": 0,
+      "effect": "any",
+      "throws": true,
+      "says": "Writes one",
+      "js": "object.#name = value"
+    },
+    "private_define": {
+      "args": ["object", "private", "value"],
+      "out": 0,
+      "effect": "write",
+      "throws": true,
+      "says": "Gives an object one",
+      "js": "class { #name = value }"
+    },
+    "private_has": {
+      "args": ["object", "private"],
+      "out": 1,
+      "effect": "read",
+      "throws": true,
+      "says": "Whether it has one",
+      "js": "#name in object"
+    },
+    "object": {
+      "args": [],
+      "out": 1,
+      "effect": "make",
+      "throws": false,
+      "says": "A new object without fields",
+      "js": "{}"
+    },
+    "array": {
+      "args": ["items*"],
+      "out": 1,
+      "effect": "make",
+      "throws": false,
+      "says": "A new list. An item can be a hole",
+      "js": "[a, , b]"
+    },
+    "array_append": {
+      "args": ["array", "iterable"],
+      "out": 0,
+      "effect": "any",
+      "throws": true,
+      "says": "Puts everything of something at the end",
+      "js": "[...array, ...iterable]"
+    },
+    "copy_fields": {
+      "args": ["object", "from", "except*"],
+      "out": 0,
+      "effect": "any",
+      "throws": true,
+      "says": "Copies fields that can be listed",
+      "js": "{ ...from }"
+    },
+    "regexp": {
+      "args": [],
+      "out": 1,
+      "effect": "make",
+      "throws": false,
+      "flags": ["source", "flags"],
+      "says": "A new regular expression",
+      "js": "/a/g"
+    },
+    "template": {
+      "args": [],
+      "out": 1,
+      "effect": "read",
+      "throws": false,
+      "flags": ["strings", "raw"],
+      "says": "The texts of a tagged template: one object for each place in the code",
+      "js": "tag`a${b}`"
+    },
+    "closure": {
+      "args": ["captures*"],
+      "out": 1,
+      "effect": "make",
+      "throws": false,
+      "flags": ["function"],
+      "says": "A new function",
+      "js": "() => {}"
+    },
+    "arguments": {
+      "args": [],
+      "out": 1,
+      "effect": "make",
+      "throws": false,
+      "flags": ["mapped"],
+      "says": "The object `arguments`. mapped: it is tied to the parameters",
+      "js": "arguments"
+    },
+    "rest_arguments": {
+      "args": [],
+      "out": 1,
+      "effect": "make",
+      "throws": false,
+      "flags": ["from"],
+      "says": "The arguments from a number on, as a list",
+      "js": "(...rest) => {}"
+    },
+    "slot": {
+      "args": ["value?"],
+      "out": 1,
+      "effect": "make",
+      "throws": false,
+      "flags": ["name"],
+      "says": "A new variable that a closure shares, or that outlives a try. Without a value it is not there yet",
+      "js": "let a"
+    },
+    "slot_get": {
+      "args": ["slot"],
+      "out": 1,
+      "effect": "read",
+      "throws": true,
+      "says": "What it holds. Throws when it is not there yet",
+      "js": "a"
+    },
+    "slot_set": {
+      "args": ["slot", "value"],
+      "out": 0,
+      "effect": "write",
+      "throws": true,
+      "flags": ["first"],
+      "says": "Writes it. first: this is its declaration",
+      "js": "a = value"
+    },
+    "global_get": {
+      "args": [],
+      "out": 1,
+      "effect": "any",
+      "throws": true,
+      "flags": ["name", "quiet"],
+      "says": "A variable of the page by name. quiet: undefined when there is none, as typeof asks",
+      "js": "name"
+    },
+    "global_set": {
+      "args": ["value"],
+      "out": 0,
+      "effect": "any",
+      "throws": true,
+      "flags": ["name", "strict"],
+      "says": "Writes one",
+      "js": "name = value"
+    },
+    "global_declare": {
+      "args": ["value?"],
+      "out": 0,
+      "effect": "any",
+      "throws": true,
+      "flags": ["name", "kind"],
+      "says": "var and function at the top of a script, let, const and class",
+      "js": "var name"
+    },
+    "scope": {
+      "args": ["object?"],
+      "out": 1,
+      "effect": "make",
+      "throws": true,
+      "flags": ["kind"],
+      "says": "A scope that is asked by name: with (object), or the variables of a direct eval",
+      "js": "with (object) {}"
+    },
+    "name_get": {
+      "args": ["scope"],
+      "out": 1,
+      "effect": "any",
+      "throws": true,
+      "flags": ["name", "quiet"],
+      "says": "Looks a name up, scope by scope",
+      "js": "name"
+    },
+    "name_set": {
+      "args": ["scope", "value"],
+      "out": 0,
+      "effect": "any",
+      "throws": true,
+      "flags": ["name", "strict"],
+      "says": "Writes where the name is found",
+      "js": "name = value"
+    },
+    "name_delete": {
+      "args": ["scope"],
+      "out": 1,
+      "effect": "any",
+      "throws": true,
+      "flags": ["name"],
+      "says": "delete of a name",
+      "js": "delete name"
+    },
+    "module_get": {
+      "args": [],
+      "out": 1,
+      "effect": "read",
+      "throws": true,
+      "flags": ["module", "name"],
+      "says": "A variable of this module or an imported one",
+      "js": "name"
+    },
+    "module_set": {
+      "args": ["value"],
+      "out": 0,
+      "effect": "write",
+      "throws": true,
+      "flags": ["name"],
+      "says": "Writes an exported variable",
+      "js": "name = value"
+    },
+    "module_object": {
+      "args": [],
+      "out": 1,
+      "effect": "read",
+      "throws": false,
+      "flags": ["module", "kind"],
+      "says": "import.meta, or everything a module exports",
+      "js": "import.meta"
+    },
+    "import": {
+      "args": ["specifier", "options?"],
+      "out": 1,
+      "effect": "any",
+      "throws": true,
+      "says": "Loads a module and gives a promise",
+      "js": "import(specifier)"
+    },
+    "call": {
+      "args": ["callee", "this", "args*"],
+      "out": 1,
+      "effect": "any",
+      "throws": true,
+      "flags": ["optional"],
+      "says": "Calls a function. An argument can be a list to spread",
+      "js": "callee(...args)"
+    },
+    "construct": {
+      "args": ["callee", "new_target", "args*"],
+      "out": 1,
+      "effect": "any",
+      "throws": true,
+      "says": "Makes an instance",
+      "js": "new callee(...args)"
+    },
+    "super_constructor": {
+      "args": ["function"],
+      "out": 1,
+      "effect": "read",
+      "throws": true,
+      "says": "What super() calls",
+      "js": "super()"
+    },
+    "eval": {
+      "args": ["scope", "args*"],
+      "out": 1,
+      "effect": "any",
+      "throws": true,
+      "flags": ["strict"],
+      "says": "A direct eval: its text sees the variables around it",
+      "js": "eval(text)"
+    },
+    "iterator_open": {
+      "args": ["iterable"],
+      "out": 1,
+      "effect": "any",
+      "throws": true,
+      "flags": ["kind"],
+      "says": "Begins to go through something",
+      "js": "for (const a of iterable)"
+    },
+    "iterator_step": {
+      "args": ["iterator"],
+      "out": 2,
+      "effect": "any",
+      "throws": true,
+      "says": "The next one: whether it is over, and the value",
+      "js": "iterator.next()"
+    },
+    "iterator_close": {
+      "args": ["iterator"],
+      "out": 0,
+      "effect": "any",
+      "throws": true,
+      "flags": ["after"],
+      "says": "Ends it early",
+      "js": "iterator.return()"
+    },
+    "names_open": {
+      "args": ["object"],
+      "out": 1,
+      "effect": "any",
+      "throws": true,
+      "says": "Begins to go through the names of an object",
+      "js": "for (const name in object)"
+    },
+    "names_step": {
+      "args": ["names"],
+      "out": 2,
+      "effect": "any",
+      "throws": true,
+      "says": "The next name that is still there: whether it is over, and the name",
+      "js": "for (const name in object)"
+    },
+    "check": {
+      "args": ["value"],
+      "out": 0,
+      "effect": "none",
+      "throws": true,
+      "flags": ["is", "name"],
+      "says": "Throws the error of the language when the value is not what is asked",
+      "js": "null.x"
+    },
+    "error": {
+      "args": ["message?"],
+      "out": 1,
+      "effect": "make",
+      "throws": false,
+      "flags": ["kind"],
+      "says": "An error that the language itself makes",
+      "js": "new TypeError(message)"
+    },
+    "dispose_open": {
+      "args": [],
+      "out": 1,
+      "effect": "make",
+      "throws": false,
+      "flags": ["kind"],
+      "says": "Begins to collect what `using` has to end",
+      "js": "using a = value"
+    },
+    "dispose_add": {
+      "args": ["stack", "value"],
+      "out": 1,
+      "effect": "any",
+      "throws": true,
+      "says": "One more to end",
+      "js": "using a = value"
+    },
+    "dispose": {
+      "args": ["stack", "error?"],
+      "out": 1,
+      "effect": "any",
+      "throws": true,
+      "says": "Ends them, the last one first. Gives a promise if one has to be waited for",
+      "js": "the end of a block with using"
+    },
+    "debugger": {
+      "args": [],
+      "out": 0,
+      "effect": "any",
+      "throws": false,
+      "says": "The statement debugger",
+      "js": "debugger"
+    },
+    "assume": {
+      "args": ["condition"],
+      "out": 0,
+      "effect": "none",
+      "throws": false,
+      "flags": ["assumption"],
+      "says": "Stops the program, visibly, when this does not hold. The only way to take something for granted",
+      "js": "if (!condition) stop()"
+    },
+    "unknown": {
+      "args": ["args*"],
+      "out": 1,
+      "effect": "any",
+      "throws": true,
+      "flags": ["why"],
+      "says": "Something happened here that C1 cannot say",
+      "js": "unknown()"
+    }
+  },
+  "ends": {
+    "jump": {
+      "args": [],
+      "edges": ["to"],
+      "says": "Goes on there"
+    },
+    "branch": {
+      "args": ["test"],
+      "edges": ["yes", "no"],
+      "says": "Two ways. test: a value, counted as true or false"
+    },
+    "switch": {
+      "args": ["on"],
+      "edges": ["cases*", "other"],
+      "says": "Many ways, by a number or a text without conversion"
+    },
+    "return": {
+      "args": ["value"],
+      "edges": [],
+      "says": "The end of the function"
+    },
+    "throw": {
+      "args": ["value"],
+      "edges": [],
+      "says": "An error. It goes to the handler of the block, or to the caller"
+    },
+    "suspend": {
+      "args": ["value"],
+      "edges": ["next", "throw", "return"],
+      "flags": ["kind"],
+      "says": "yield or await. Three ways back: with a value, with an error, with an end"
+    },
+    "stop": {
+      "args": [],
+      "edges": [],
+      "flags": ["why"],
+      "says": "Nobody knows what comes here: it never ran, or the recording ends"
+    }
+  }
+}
