@@ -3,6 +3,7 @@
   "language": "js",
   "effects": {
     "none": "May be moved, done twice or left out",
+    "guard": "Changes nothing, and is never left out. It is not moved over a write or an any, and nothing that relies on it is moved before it",
     "read": "Reads what a write can change",
     "make": "Makes something with an identity: never twice, and left out only when nobody uses it",
     "write": "Changes something",
@@ -10,7 +11,8 @@
   },
   "calm": {
     "primitives": "Without an effect when no argument is an object",
-    "plain": "Only reads or writes when the object is known to have no getter, setter or Proxy in the way"
+    "plain": "Only reads or writes when there is no getter, setter or Proxy in the way. JavaScript cannot ask that, so an assume cannot stand for it: it is proved, or marked as unchecked",
+    "callee": "Without an effect when it is known which function runs, and that this one has none"
   },
   "operations": {
     "add": {
@@ -378,12 +380,16 @@
       "js": "object.#name = value"
     },
     "private_define": {
-      "args": ["object", "private", "value"],
+      "args": ["object", "private", "value?", "get?", "set?"],
       "out": 0,
       "effect": "write",
       "throws": true,
+      "flags": ["kind"],
       "says": "Gives an object one",
-      "js": "class { #name = value }"
+      "js": "class { #name = value }",
+      "marks": {
+        "kind": ["field", "method", "accessor"]
+      }
     },
     "private_has": {
       "args": ["object", "private"],
@@ -406,7 +412,7 @@
       "out": 1,
       "effect": "make",
       "throws": false,
-      "says": "A new list. An item can be a hole",
+      "says": "A new list. An item can be a hole. For a spread see array_append",
       "js": "[a, , b]"
     },
     "array_append": {
@@ -414,7 +420,7 @@
       "out": 0,
       "effect": "any",
       "throws": true,
-      "says": "Puts everything of something at the end",
+      "says": "Puts everything of something at the end. A list for a call with a spread is made this way, before the arguments behind it run",
       "js": "[...array, ...iterable]"
     },
     "copy_fields": {
@@ -439,8 +445,8 @@
       "out": 1,
       "effect": "read",
       "throws": false,
-      "flags": ["strings", "raw"],
-      "says": "The texts of a tagged template: one object for each place in the code",
+      "flags": ["strings", "raw", "site"],
+      "says": "The texts of a tagged template. site: a number, since two places with the same text have two objects",
       "js": "tag`a${b}`"
     },
     "closure": {
@@ -453,12 +459,11 @@
       "js": "() => {}"
     },
     "arguments": {
-      "args": [],
+      "args": ["slots*"],
       "out": 1,
       "effect": "make",
       "throws": false,
-      "flags": ["mapped"],
-      "says": "The object `arguments`. mapped: it is tied to the parameters",
+      "says": "The object `arguments`. With slots it is tied to them, as in code that is not strict: they hold the parameters",
       "js": "arguments"
     },
     "rest_arguments": {
@@ -521,24 +526,30 @@
       "throws": true,
       "flags": ["name", "kind"],
       "says": "var and function at the top of a script, let, const and class",
-      "js": "var name"
+      "js": "var name",
+      "marks": {
+        "kind": ["var", "function", "let", "const", "class"]
+      }
     },
     "scope": {
-      "args": ["object?"],
+      "args": ["around", "holds*"],
       "out": 1,
       "effect": "make",
       "throws": true,
-      "flags": ["kind"],
-      "says": "A scope that is asked by name: with (object), or the variables of a direct eval",
-      "js": "with (object) {}"
+      "flags": ["kind", "names"],
+      "says": "A scope that is asked by name, in the one around it. holds: the object of a `with`, or slots, whose names stand in names",
+      "js": "with (object) {}",
+      "marks": {
+        "kind": ["with", "eval"]
+      }
     },
     "name_get": {
       "args": ["scope"],
-      "out": 1,
+      "out": 2,
       "effect": "any",
       "throws": true,
       "flags": ["name", "quiet"],
-      "says": "Looks a name up, scope by scope",
+      "says": "Looks a name up, scope by scope: what it holds, and the `this` for a call of it",
       "js": "name"
     },
     "name_set": {
@@ -584,7 +595,10 @@
       "throws": false,
       "flags": ["module", "kind"],
       "says": "import.meta, or everything a module exports",
-      "js": "import.meta"
+      "js": "import.meta",
+      "marks": {
+        "kind": ["meta", "namespace"]
+      }
     },
     "import": {
       "args": ["specifier", "options?"],
@@ -599,17 +613,18 @@
       "out": 1,
       "effect": "any",
       "throws": true,
-      "flags": ["optional"],
-      "says": "Calls a function. An argument can be a list to spread",
-      "js": "callee(...args)"
+      "calm": "callee",
+      "says": "Calls a function. The last argument can be a list to spread",
+      "js": "callee(a, b, ...rest)"
     },
     "construct": {
       "args": ["callee", "new_target", "args*"],
       "out": 1,
       "effect": "any",
       "throws": true,
-      "says": "Makes an instance",
-      "js": "new callee(...args)"
+      "calm": "callee",
+      "says": "Makes an instance. The last argument can be a list to spread",
+      "js": "new callee(a, b, ...rest)"
     },
     "super_constructor": {
       "args": ["function"],
@@ -635,24 +650,38 @@
       "throws": true,
       "flags": ["kind"],
       "says": "Begins to go through something",
-      "js": "for (const a of iterable)"
+      "js": "for (const a of iterable)",
+      "marks": {
+        "kind": ["sync", "async"]
+      }
     },
-    "iterator_step": {
+    "iterator_next": {
       "args": ["iterator"],
+      "out": 1,
+      "effect": "any",
+      "throws": true,
+      "says": "Asks for the next one. Of an async iterator that is a promise",
+      "js": "iterator.next()"
+    },
+    "iterator_result": {
+      "args": ["result"],
       "out": 2,
       "effect": "any",
       "throws": true,
-      "says": "The next one: whether it is over, and the value",
-      "js": "iterator.next()"
+      "says": "What such an answer says: whether it is over, and the value",
+      "js": "{ done, value }"
     },
     "iterator_close": {
       "args": ["iterator"],
-      "out": 0,
+      "out": 1,
       "effect": "any",
       "throws": true,
       "flags": ["after"],
-      "says": "Ends it early",
-      "js": "iterator.return()"
+      "says": "Ends it early and gives what it answers. after: whether an error or a jump led here",
+      "js": "iterator.return()",
+      "marks": {
+        "after": ["throw", "jump"]
+      }
     },
     "names_open": {
       "args": ["object"],
@@ -673,11 +702,25 @@
     "check": {
       "args": ["value"],
       "out": 0,
-      "effect": "none",
+      "effect": "guard",
       "throws": true,
       "flags": ["is", "name"],
       "says": "Throws the error of the language when the value is not what is asked",
-      "js": "null.x"
+      "js": "null.x",
+      "marks": {
+        "is": [
+          "there",
+          "written once",
+          "object",
+          "iterator",
+          "iterator result",
+          "constructor",
+          "super called",
+          "super not called",
+          "not nullish",
+          "no static prototype"
+        ]
+      }
     },
     "error": {
       "args": ["message?"],
@@ -686,7 +729,20 @@
       "throws": false,
       "flags": ["kind"],
       "says": "An error that the language itself makes",
-      "js": "new TypeError(message)"
+      "js": "new TypeError(message)",
+      "marks": {
+        "kind": [
+          "Error",
+          "EvalError",
+          "RangeError",
+          "ReferenceError",
+          "SyntaxError",
+          "TypeError",
+          "URIError",
+          "AggregateError",
+          "SuppressedError"
+        ]
+      }
     },
     "dispose_open": {
       "args": [],
@@ -695,7 +751,10 @@
       "throws": false,
       "flags": ["kind"],
       "says": "Begins to collect what `using` has to end",
-      "js": "using a = value"
+      "js": "using a = value",
+      "marks": {
+        "kind": ["sync", "async"]
+      }
     },
     "dispose_add": {
       "args": ["stack", "value"],
@@ -724,7 +783,7 @@
     "assume": {
       "args": ["condition"],
       "out": 0,
-      "effect": "none",
+      "effect": "guard",
       "throws": false,
       "flags": ["assumption"],
       "says": "Stops the program, visibly, when this does not hold. The only way to take something for granted",
@@ -757,9 +816,9 @@
       "says": "Many ways, by a number or a text without conversion"
     },
     "return": {
-      "args": ["value"],
+      "args": ["value*"],
       "edges": [],
-      "says": "The end of the function"
+      "says": "The end of the function. In JavaScript with one value"
     },
     "throw": {
       "args": ["value"],
@@ -768,15 +827,21 @@
     },
     "suspend": {
       "args": ["value"],
-      "edges": ["next", "throw", "return"],
+      "edges": ["next", "return?"],
       "flags": ["kind"],
-      "says": "yield or await. Three ways back: with a value, with an error, with an end"
+      "says": "yield or await. What comes back is the first value that the next block takes. An error goes where every error goes. Only a yield can be told to end: return",
+      "marks": {
+        "kind": ["yield", "yield*", "await"]
+      }
     },
     "stop": {
       "args": [],
       "edges": [],
       "flags": ["why"],
-      "says": "Nobody knows what comes here: it never ran, or the recording ends"
+      "says": "Nobody knows what comes here: it never ran, or the recording ends",
+      "marks": {
+        "why": ["never ran", "the recording ends", "not understood", "an assumption was wrong"]
+      }
     }
   }
 }

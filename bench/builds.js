@@ -27,7 +27,7 @@ const BUILDS = {
     ['set', 'h', ['times', ['xor', ['get', 'h'], ['letter', ['get', 'i']]], ['num', ${PRIME}]]],
     ['set', 'i', ['add', ['get', 'i'], ['num', 1]]]];
   const begin = ['both', ['set', 'h', ['num', ${BASIS}]], ['set', 'i', ['num', 0]]];
-  const tree = ['both', begin, ['both', ['while', ['less', ['get', 'i'], ['size']], more], ['whole', ['get', 'h']]]];
+  const tree = ['both', begin, ['both', more, ['both', ['while', ['less', ['get', 'i'], ['size']], more], ['whole', ['get', 'h']]]]];
   const names = {};
   const walk = ([kind, a, b]) => {
     switch (kind) {
