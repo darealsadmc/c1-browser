@@ -87,6 +87,7 @@ export function liftOf(lifted, more = {}) {
     known: [...s.known].map(([f, v]) => [toldText(f), value(v)]),
     ...s.counter,
   });
+  const held = (one) => (one ? [value(one.v), !!one.isSaid] : null);
   const all = {
     pausing: !!dispatch.isPausing,
     runs: runs.map(({ memory, program, pc, things, outputs, constants, unsaid, from, until, ...r }) => ({
@@ -105,6 +106,8 @@ export function liftOf(lifted, more = {}) {
       ...(r.values && { values: r.values.map(value) }),
       ...(r.newest !== undefined && { newest: r.newest }),
       ...(r.before !== undefined && { before: r.before }),
+      lists: [...(r.lists ?? [])].map(([id, { entries, isPassed }]) => [id, !!isPassed, entries.map(held)]),
+      variables: [...(r.variables ?? [])].map(([name, one]) => [name, held(one)]),
       scopes: [...(r.scopes ?? [])].map(([name, scope]) => [name, `${scope}`]),
     })),
     steps: steps.map(({ kind, opcode, pc, next, run, stretches, at, from, puts }) => ({

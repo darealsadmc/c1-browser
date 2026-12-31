@@ -145,6 +145,11 @@ machines that take entries off a list whose length nobody knows. 61 of 93 plante
 others decide about names that no program of ours has, such as a reserved word or a register of an outer function, and
 nine are about what a call finds that was made in the same instruction.
 
+`core/src/decompile/start.rs` takes `startOfMain` of `src/decompile.js`, and `name_order.rs` the order of names, which is
+`localeCompare` for English with numbers. The same test gives each run other values in the variables and lists around
+it, also in those that no instruction read, and on machines that run twice something else each time. All 25 planted
+faults showed. A text with letters that are not ASCII is ordered by their numbers: names have none.
+
 ## Where values came from
 
 `core/src/taint` takes `src/taint.js` piece by piece, and C1 does not use it before it is whole. So far it has the sets of

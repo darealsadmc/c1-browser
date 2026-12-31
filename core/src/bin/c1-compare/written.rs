@@ -1,24 +1,28 @@
 //! c1-compare written FILE: all instructions of a program, also those that no step reached, and the lists that only the
 //! interpreter uses, for test/core-written.test.js. Every line is a lift.
 
-use crate::nodes::{end_told, gone, list, sorted, ways_of};
+use crate::nodes::{end_told, gone, list, sorted, value, ways_of};
 use crate::{lifts, read_to, told, Program, Told, DEEPEST};
 use c1_core::decompile::blocks::blocks_of;
-use c1_core::decompile::names::{self, names_for, needs_of, Is, Naming};
+use c1_core::decompile::names::{self, names_for, needs_of, Is, Naming, Need};
 use c1_core::decompile::own::own_lists;
+use c1_core::decompile::start::{start_of_main, Given};
 use c1_core::decompile::turns::Helpers;
 use c1_core::decompile::written::written_of;
 use c1_core::explain::explain;
 use c1_core::flow::places::Places;
 use c1_core::flow::Function;
 use c1_core::formula::text::quoted;
-use c1_core::formula::{Formulas, F};
+use c1_core::formula::kind::Kind;
+use c1_core::formula::{Formulas, Item, F};
 use c1_core::instructions::block::{About, End, Go, Written};
 use c1_core::instructions::functions::address_lists;
 use c1_core::instructions::guests::AllGuests;
+use c1_core::instructions::said::Taken;
 use c1_core::instructions::scopes::name_scopes;
 use c1_core::instructions::{instructions_of, Instructions, Node};
 use c1_core::lifted::{Id, Lifted};
+use c1_core::value::Val;
 use std::collections::{HashMap, HashSet};
 
 pub fn told_all(all: &mut Formulas, line: &str) -> Told<()> {
@@ -55,6 +59,32 @@ pub fn told_all(all: &mut Formulas, line: &str) -> Told<()> {
     Ok(())
 }
 
+fn quote(text: &str) -> String {
+    quoted(&text.encode_utf16().collect::<Vec<_>>())
+}
+/// What the program finds when it starts. Every second variable was made of an entry of an object.
+fn started(all: &mut Formulas, lifted: &Lifted, made: &Instructions, needs: &[Need]) -> String {
+    let mut begins = HashMap::new();
+    for (n, need) in needs.iter().enumerate().step_by(2) {
+        let Some(Item::Value(Val::Text(name))) = all.item(need.f, 0).filter(|_| all.is(need.f, Kind::VAR)) else {
+            continue;
+        };
+        let (object, key) = (Item::Value(Val::Text(all.word("o1"))), all.number(n as f64));
+        let object = all.make_as(Kind::OBJECT, &[object]);
+        begins.insert(name, all.make_as(Kind::CELL, &[Item::Formula(object), Item::Formula(key)]));
+    }
+    let mut taken = Taken::default();
+    let start = start_of_main(all, lifted, needs, &made.fixed.starts, &begins, &mut taken);
+    let mut each = |given: &[Given]| {
+        list(given.iter().map(|one| {
+            let f = one.f.map_or("null".to_owned(), |f| told(all, f));
+            format!("[{},{},{f}]", quote(&one.name), value(all, one.value))
+        }))
+    };
+    let (params, given) = (each(&start.params), each(&start.given));
+    let texts = |all: &[String]| list(all.iter().map(|text| quote(text)));
+    format!("[{params},{given},{},{},{}]", texts(&start.starts), texts(&taken.rests), start.names.len())
+}
 /// What two functions call the same places, and what each finds there when it begins
 fn named(
     all: &mut Formulas,
@@ -83,11 +113,10 @@ fn named(
     let about = names::About { own: &own, shared, written: &targets, program, fixed, variables, registers: &registers };
     let mut naming = Naming::default();
     let mut both = Vec::new();
-    let mut needs = String::new();
+    let (mut needs, mut begins) = (String::new(), String::new());
     for _ in 0..2 {
         let start = &made.fixed.starts[0];
         let names = names_for(all, &formulas, &mut naming, &about, |all, f| start.value(all, lifted, f));
-        let quoted_name = |name: &str| quoted(&name.encode_utf16().collect::<Vec<_>>());
         let one = names.values().map(|n| {
             let is = match n.is {
                 Is::Own => "own",
@@ -95,12 +124,14 @@ fn named(
                 Is::Variable => "variable",
                 Is::Function => "function",
             };
-            format!("[{},{},\"{is}\",{}]", told(all, n.f), quoted_name(&n.name), n.is_one)
+            format!("[{},{},\"{is}\",{}]", told(all, n.f), quote(&n.name), n.is_one)
         });
         both.push(sorted(one.collect::<Vec<_>>()));
-        needs = list(needs_of(all, &formulas, &names, &live, &targets).iter().map(|n| {
+        let found = needs_of(all, &formulas, &names, &live, &targets);
+        begins = started(all, lifted, made, &found);
+        needs = list(found.iter().map(|n| {
             let is = if n.is_list { "list" } else { "value" };
-            format!("[{},{},\"{is}\",{}]", quoted_name(&n.name), told(all, n.f), n.is_live)
+            format!("[{},{},\"{is}\",{}]", quote(&n.name), told(all, n.f), n.is_live)
         }));
     }
     let opcodes: HashMap<_, _> = made.nodes.iter().map(|(id, n)| (*id, n.opcode)).collect();
@@ -111,5 +142,5 @@ fn named(
     let unnamed = known.iter().filter(|b| b.unexplained.is_some()).count();
     let nothing = all.word("");
     let blocks = Program::told(all, &[Function { id: nothing, entry: nothing, blocks }]);
-    format!("\"names\":{},\"needs\":{needs},\"unnamed\":{unnamed},\"blocks\":{blocks}", list(both))
+    format!("\"names\":{},\"needs\":{needs},\"start\":{begins},\"unnamed\":{unnamed},\"blocks\":{blocks}", list(both))
 }

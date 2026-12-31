@@ -1542,7 +1542,7 @@ function heldAtStart(f, { run, initial }) {
 }
 // What the program finds when it starts: plain values are written down, objects become parameters. `rests` gets the
 // places of which nobody knows what they held.
-function startOfMain({ needs, starts: runs, begins, rests }) {
+export function startOfMain({ needs, starts: runs, begins, rests }) {
   const params = [];
   const given = [];
   const starts = [];
@@ -1555,7 +1555,9 @@ function startOfMain({ needs, starts: runs, begins, rests }) {
     else if (value === UNKNOWN) {
       const held = heldAtStart(f, runs[0]);
       if (!held) unknown.push({ name, value, f });
-      else if (!held.isSaid || held.v instanceof Ref) given.push({ name, value: held.v, f });
+      // A symbol has no text that the code could say.
+      else if (!held.isSaid || held.v instanceof Ref || typeof held.v === 'symbol')
+        given.push({ name, value: held.v, f });
       else starts.push(held.v === undefined ? name : `${name} = ${text(num(held.v))}`);
     } else if (value instanceof Ref) params.push({ name, value });
     // What it began with came from outside, so it can be another value next time, also where it was nothing.

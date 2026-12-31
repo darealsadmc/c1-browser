@@ -184,6 +184,19 @@ pub enum Origin {
     /// What that calculated, such as a counter
     WorkedOut,
 }
+/// What lay in a place when a run began
+#[derive(Clone, Copy, Debug)]
+pub struct Held {
+    pub v: Val,
+    /// The code of the script says it, and nothing that was given to it
+    pub is_said: bool,
+}
+/// All entries of a list when a run began, also those that nobody read. Nothing for one that is not known
+pub struct Entries {
+    pub entries: Vec<Option<Held>>,
+    /// It came from outside of the script.
+    pub is_passed: bool,
+}
 pub struct Run {
     pub memory: Val,
     /// The number of its program
@@ -213,6 +226,10 @@ pub struct Run {
     pub newest: Option<u32>,
     /// The number of the newest object when it began itself
     pub before: Option<u32>,
+    /// The lists of the functions around the interpreter, by their numbers
+    pub lists: HashMap<u32, Entries>,
+    /// The variables of these functions
+    pub variables: HashMap<Id, Held>,
     /// Variables in scopes, with the scope that each was found in
     pub scopes: Vec<(Id, Id)>,
 }

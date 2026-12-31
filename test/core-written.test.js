@@ -3,26 +3,61 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { compile } from '../bench/compile.js';
-import { blocksOf, namesFor, needsOf, ownLists, writtenOf } from '../src/decompile.js';
+import { blocksOf, namesFor, needsOf, ownLists, startOfMain, writtenOf } from '../src/decompile.js';
 import { explain } from '../src/explain.js';
 import { UNKNOWN, walk } from '../src/formula.js';
-import { Places } from '../src/flow.js';
+import { num, Places } from '../src/flow.js';
 import { Guests } from '../src/guests.js';
 import { addressLists, functionsOf, instructionsOf } from '../src/instructions.js';
 import { NamedFunctions } from '../src/named-functions.js';
+import { OTHER, Ref } from '../src/shadow.js';
 import { nameScopes } from '../src/scope-copies.js';
 import { skip as noCore } from './core.js';
 import { skip } from './hook.js';
-import { compareLifts, stackVm } from './random-lifts.js';
+import { compareLifts, randomFrom, stackVm } from './random-lifts.js';
 import { waysOf } from './told-instructions.js';
 import { fresh, liftOf, valueOf } from './told-lifts.js';
 import { told, toldBlocks, toldText } from './told-programs.js';
 
-const lineOf = (lifted) =>
-  liftOf(fresh(lifted), {
+// What lay in the variables and lists of the script when a run began: random values, also where no instruction read
+// them, and nothing for some.
+const CUT = Object.assign(new Ref(90002, 'text', 'ab'), { length: 9 });
+const BEFORE_RUN = [5, -0, NaN, 'a"\n', null, undefined, true, OTHER, new Ref(90001, 'object'), CUT];
+const begun = new WeakMap();
+function withBefore(lifted) {
+  if (begun.has(lifted)) return begun.get(lifted);
+  const below = randomFrom(begunBefore++);
+  const held = () => (below(6) ? { v: BEFORE_RUN[below(BEFORE_RUN.length)], isSaid: below(3) > 0 } : null);
+  const stretches = lifted.steps.flatMap((step) => step.stretches);
+  const places = new Set(stretches.flatMap((s) => [...s.reads.keys(), ...s.effects.map((e) => e.place)]));
+  const names = [...places].filter((place) => place && !/^\d+\./.test(place));
+  const ids = new Set([...places].map((place) => Number(/^\d+(?=\.)/.exec(place)?.[0])).filter(Boolean));
+  const listOf = (id) => [id, { entries: Array.from({ length: below(9) }, held), isPassed: !below(3) }];
+  const runs = lifted.runs.map((run) => ({
+    ...run,
+    variables: new Map(names.filter(() => below(4)).map((name) => [name, held()])),
+    lists: new Map([...ids].filter(() => below(4)).map(listOf)),
+  }));
+  begun.set(lifted, runs.length > 1 ? lessRead({ ...lifted, runs }, below) : { ...lifted, runs });
+  return begun.get(lifted);
+}
+let begunBefore = 1;
+// Of several runs each reads other variables, or finds nothing there.
+function lessRead(lifted, below) {
+  const change = ([place, v]) => (/^\d/.test(place ?? '') || below(4) ? [[place, v]] : below(2) ? [] : [[place, below(3) ? undefined : null]]); // prettier-ignore
+  const less = (s) => ({ ...s, reads: new Map([...s.reads].flatMap(change)) });
+  const steps = lifted.steps.map((step) => ({ ...step, stretches: step.stretches.map(less) }));
+  const now = new Map(lifted.steps.map((step, n) => [step, steps[n]]));
+  const runs = lifted.runs.map((r) => (r.parent ? { ...r, parent: { ...r.parent, step: now.get(r.parent.step) } } : r));
+  return { ...lifted, steps, runs };
+}
+const lineOf = (given) => {
+  const lifted = withBefore(given);
+  return liftOf(fresh(lifted), {
     programs: lifted.programs.map(({ object, elements }) => ({ object, numbers: elements.map(valueOf) })),
     read: lifted.steps.map(({ read }) => valueOf(read.v)),
   });
+};
 // The input goes one way at each choice behind the loop, and the other sides are only in the program.
 const HALF = `function f(n, m) { let k = m * 3 - 1;
   for (let i = 0; i < 2; i++) { k = k + i; } if (n > 100) { n = n - 50 * m; k = k + 7; } else { n = n + k; }
@@ -71,14 +106,17 @@ const JUMPS = Object.entries(JUMPED).flatMap(([name, [over, behind]]) => {
   const goals = { '<': FIRST, '>': FIRST + 4 + over.length };
   const code = [...BEFORE, 2, 0, 15, '>', ...over, ...behind].map((x) => goals[x] ?? x);
   const source = stackVm(code, { more });
+  const twice = stackVm(code, { more, calls: 'run(0, [6, 11]) + "," + run(0, [7, 2])' });
   return [
     [name, source],
     [`${name}, with a height`, withTop(source)],
+    ...(over.length > 4 ? [[`${name}, twice`, twice]] : []),
   ];
 });
 const SEEN = { unseen: 0, left: 0, stopped: 0, own: 0 };
 
-function foundIn(lifted) {
+function foundIn(given) {
+  const lifted = withBefore(given);
   const guests = new Guests(lifted, 0);
   const explained = explain(lifted);
   const made = instructionsOf(lifted, explained, guests.main.runs, guests);
@@ -105,6 +143,22 @@ function foundIn(lifted) {
     unseen: found.size - before,
     ...named(lifted, made, written, { fixed, shared: guests.shared }),
   };
+}
+const orUnknown = (v) => (v === UNKNOWN ? '?' : valueOf(v));
+// What the program finds when it starts. Every second variable was made of an entry of an object.
+function startIn(needs, starts) {
+  const second = needs.flatMap(({ f }, n) =>
+    n % 2 || f[0] !== 'var' ? [] : [[f[1], ['cell', ['object', 'o1'], num(n)]]],
+  );
+  const rests = new Set();
+  const start = startOfMain({ needs, starts, begins: new Map(second), rests });
+  const each = (all) => all.map((one) => [one.name, orUnknown(one.value), one.f ? told(one.f) : null]);
+  const add = (name, n) => (SEEN[name] = (SEEN[name] ?? 0) + n);
+  add('params', start.params.length);
+  add('given', start.given.length);
+  add('said', start.starts.filter((text) => text.includes('=')).length);
+  add('unknown', rests.size);
+  return [each(start.params), each(start.given), start.starts, [...rests], start.names.size];
 }
 const str = JSON.stringify;
 const sorted = (all) => all.map((one) => str(one)).sort().map((one) => JSON.parse(one)); // prettier-ignore
@@ -137,6 +191,7 @@ function named(lifted, { fixed: tables, starts, initial, run }, written, { fixed
   return {
     names: names.map((all) => sorted([...all.values()].map((n) => [told(n.f), n.name, n.kind, !!n.isOne]))),
     needs: needs.map((n) => [n.name, told(n.f), n.kind, n.live]),
+    start: startIn(needs, starts),
     ...blocksIn(written, own, shared),
   };
 }

@@ -6,7 +6,8 @@ use c1_core::formula::text::quoted;
 use c1_core::formula::{Formulas, F};
 use c1_core::ir::json::Json;
 use c1_core::lifted::{
-    Alias, Call, Caller, Copy, Ends, Id, Key, Lifted, Marks, Origin, Place, Run, Seen, Step, Stretch, Things, Write,
+    Alias, Call, Caller, Copy, Ends, Entries, Held, Id, Key, Lifted, Marks, Origin, Place, Run, Seen, Step, Stretch,
+    Things, Write,
 };
 use c1_core::value::{CutText, Val};
 use std::collections::{HashMap, HashSet};
@@ -183,6 +184,34 @@ fn copy(json: &Json) -> Told<Copy> {
     let numbers: Option<Vec<f64>> = of(json, "numbers").iter().map(one).collect();
     Ok(Copy { object, numbers: numbers.ok_or("a program has something else than numbers")?.into() })
 }
+/// `[value, isSaid]`, or null for what is not known
+fn held(all: &mut Formulas, json: &Json) -> Told<Option<Held>> {
+    if matches!(json, Json::Null) {
+        return Ok(None);
+    }
+    let (v, is_said) = pair(json)?;
+    Ok(Some(Held { v: thing(all, v)?, is_said: matches!(is_said, Json::Bool(true)) }))
+}
+fn lists(all: &mut Formulas, run: &Json) -> Told<HashMap<u32, Entries>> {
+    let mut found = HashMap::new();
+    for one in of(run, "lists") {
+        let Some([id, is_passed, Json::List(entries)]) = one.list() else { return Err("this is no list".into()) };
+        let entries = entries.iter().map(|one| held(all, one)).collect::<Told<_>>()?;
+        let id = id.count().ok_or("a list has no number")? as u32;
+        found.insert(id, Entries { entries, is_passed: matches!(is_passed, Json::Bool(true)) });
+    }
+    Ok(found)
+}
+fn variables(all: &mut Formulas, run: &Json) -> Told<HashMap<Id, Held>> {
+    let mut found = HashMap::new();
+    for one in of(run, "variables") {
+        let (name, one) = pair(one)?;
+        if let Some(one) = held(all, one)? {
+            found.insert(word(all, name)?, one);
+        }
+    }
+    Ok(found)
+}
 pub fn lifted(all: &mut Formulas, json: &Json) -> Told<Lifted> {
     let mut one = Lifted {
         runs: Vec::new(),
@@ -251,6 +280,8 @@ pub fn lifted(all: &mut Formulas, json: &Json) -> Told<Lifted> {
                 .transpose()?,
             newest: run.get("newest").and_then(Json::count).map(|n| n as u32),
             before: run.get("before").and_then(Json::count).map(|n| n as u32),
+            lists: lists(all, run)?,
+            variables: variables(all, run)?,
             scopes: of(run, "scopes")
                 .iter()
                 .map(|one| {

@@ -28,7 +28,7 @@ pub struct Taken {
     pub rests: Vec<String>,
 }
 impl Taken {
-    fn rests_on(&mut self, check: String) {
+    pub fn rests_on(&mut self, check: String) {
         if !self.rests.contains(&check) {
             self.rests.push(check);
         }
