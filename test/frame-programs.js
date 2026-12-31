@@ -2,6 +2,7 @@
 // them, and what they do when they run: before, with the list, and after, with functions that have parameters.
 import { randomFrom } from '../bench/blind/random.js';
 import { openFrames } from '../src/call-frames.js';
+import { isNum } from '../src/flow.js';
 import { num } from '../src/formula.js';
 import { CALC } from '../src/shadow.js';
 
@@ -71,6 +72,8 @@ const WAYS = {
     after: () => [],
   }),
 };
+// The list of the interpreter has the same entry under a number and under its text.
+const asText = (f) => (f[0] === 'cell' && isNum(f[2]) && Number.isInteger(f[2][1]) ? [...f.slice(0, 2), num(String(f[2][1]))] : f); // prettier-ignore
 
 /** `{ entry, bodies, way }` for a seed */
 export function programOf(seed) {
@@ -86,12 +89,22 @@ export function programOf(seed) {
   const most = Math.max(main.size, ...functions.map((f) => f.size));
   const way = WAYS[name](list, most);
   const isLeaking = !below(12);
+  const isInTexts = !below(6);
+  const hasMap = !below(3); // It keeps something for each frame in a map
+  const makesRoom = !below(4) && name !== 'own' && name !== 'end'; // The list gets as long as each frame needs it
+  const fills = !below(3); // An instruction has a loop of its own
+  const known = () => ['cell', list, num(below(4))]; // An entry of the list that is found without an address
   const isTree = below(2); // No function calls itself, also not through others
   const constant = () => num(pick([0, 1, 2, 3, 7, 'x', true]));
   const bodies = new Map();
   for (const fn of [main, ...functions]) {
     const isMain = fn === main;
-    const place = () => (below(3) ? way.at(isMain ? below(fn.size) : 1 + below(fn.size - 1)) : v(pick(REGISTERS)));
+    const place = () =>
+      isInTexts && !below(5)
+        ? pick([known(), asText(known())])
+        : below(3)
+          ? way.at(isMain ? below(fn.size) : 1 + below(fn.size - 1))
+          : v(pick(REGISTERS));
     const atom = () => pick([constant, place, place, () => v(pick(['u0', 'u1']))])();
     // What another call left behind the frame, or what the caller has
     const strange = () => (name === 'own' ? atom() : way.at(pick([-1, fn.size, fn.size + 1])));
@@ -102,6 +115,7 @@ export function programOf(seed) {
         () => [pick(['-', '*', '<', '===', '&']), atom(), atom()],
         () => ['?', atom(), atom(), atom()],
         () => (below(12) ? atom() : strange()),
+        () => (below(6) ? atom() : isInTexts && below(2) ? asText(known()) : known()),
       ])();
     const call = () => {
       const to = pick(isTree ? functions.slice(functions.indexOf(fn) + 1) : functions);
@@ -113,8 +127,29 @@ export function programOf(seed) {
       const run = { to: v('nothing'), f: NOTHING, fn: to.id };
       return [...enter, ...way.begin(fn), run, ...way.after(fn), ...(below(2) ? [put(place(), v('out'))] : [])];
     };
+    // What it asks about its list, and what it passes on in one
+    const about = () => {
+      const [mine, other] = [name === 'own' ? v('frame') : list, pick([v('t0'), v('args'), v('frame'), num(null)])];
+      return pick([
+        [pick(['===', '!==', '==', '!=']), ...(below(2) ? [mine, other] : [other, mine])],
+        [pick(['!', 'bool', 'typeof']), mine],
+        ['<', ['cell', mine, LENGTH], atom()],
+      ]);
+    };
+    const passed = () => {
+      const [args, length] = [v('args'), ['cell', v('args'), LENGTH]];
+      const all = Array.from({ length: below(3) }, () => [put(['cell', args, length], atom()), put(length, ['+', length, num(1)])]).flat(); // prettier-ignore
+      return [put(args, ['fresh', 'array']), ...all, { to: ['unused'], f: ['call', 'apply', ['global', 'log'], NOTHING, args], kept: true }]; // prettier-ignore
+    };
+    const inMap = () => {
+      const [map, key] = [v('map'), name === 'own' ? v('frame') : v('args')];
+      const set = { to: ['unused'], f: ['call', 'set', map, key, atom()], kept: true };
+      return pick([[set], [put(place(), ['call', 'get', map, key])]]);
+    };
     const statements = () =>
       pick([
+        ...(hasMap ? [inMap] : []),
+        ...(below(4) ? [] : [passed, () => [said(about())]]),
         () => [put(place(), formula())],
         () => [put(place(), formula())],
         () => [said(formula(), atom())],
@@ -132,6 +167,23 @@ export function programOf(seed) {
       const body = Array.from({ length: 1 + below(3) }, statements).flat();
       return { id: id(n + 1), pc: n, body, end: goes(n) };
     });
+    // Now and then a loop inside of one instruction, between a block and the next
+    const between = (b, test, round) => {
+      const [ask, turn] = [`${b.id}@0`, `${b.id}@1`];
+      inner.push({ id: ask, pc: b.pc, body: [], end: { test, yes: { go: turn }, no: b.end } });
+      inner.push({ id: turn, pc: b.pc, body: round, end: { go: ask } });
+      b.end = { go: ask };
+    };
+    const inner = [];
+    if (fills) {
+      const [b, k] = [pick(blocks.slice(0, -1)), v('k')];
+      if (b.end.go) {
+        b.body.push(put(k, num(1)));
+        const at = way.at(0);
+        const filled = [...at.slice(0, 2), ['+', at[2], k]];
+        between(b, ['<', k, num(fn.size)], [put(below(3) ? filled : place(), atom()), put(k, ['+', k, num(1)])]);
+      }
+    }
     // Now and then once more around
     const from = blocks.at(-1);
     if (!below(3)) {
@@ -142,7 +194,7 @@ export function programOf(seed) {
     }
     const begin = isMain
       ? [
-          put(TOP, num(below(2))),
+          put(TOP, below(5) ? num(below(2)) : v('base')),
           put(v('frame'), ['fresh', 'array']),
           put(v('from'), num(1)),
           ...(name === 'end' ? way.enter([]) : []),
@@ -152,7 +204,24 @@ export function programOf(seed) {
     if (!isMain) first.end = { test: ['<', way.at(0), num(1)], yes: { go: id(count + 1) }, no: { go: id(1) } };
     const last = { id: id(count + 1), pc: 99, body: [], end: { returns: formula() } };
     if (!isMain) Object.assign(last, { body: [put(v('out'), formula()), ...way.leave()], end: { back: true } });
-    bodies.set(isMain ? 'main' : fn.id, [first, ...blocks, last]);
+    if (makesRoom) {
+      const length = ['cell', list, LENGTH];
+      const push = [put(['cell', list, length], NOTHING), put(length, ['+', length, num(1)])];
+      const room = below(8) ? fn.size + 6 : fn.size;
+      between(first, ['<', length, plus(TOP, room)], push);
+    }
+    const all = [first, ...blocks, last, ...inner];
+    // Another way out, which gives something else or does something else
+    if (!isMain && !below(3)) {
+      const given = () => pick([formula, () => ['call', pick(['indexOf', 'includes']), num('xyz'), atom()], () => ['global', pick(['Math', 'JSON'])], () => num(pick([null, undefined, NaN, 0, -0]))])(); // prettier-ignore
+      last.body[0] = put(v('out'), given());
+      const other = { id: id(count + 2), pc: 98, body: [put(v('out'), given()), ...way.leave()], end: { back: true } };
+      if (!below(4)) other.body.unshift(put(v('r1'), num(1)));
+      const from = pick(blocks);
+      if (from.end.go) from.end = { test: atom(), yes: { go: other.id }, no: from.end };
+      all.push(other);
+    }
+    bodies.set(isMain ? 'main' : fn.id, all);
   }
   let pc = 0;
   for (const s of [...bodies.values()].flat().flatMap((b) => b.body)) Object.assign(s, { pc: ++pc, pcs: [pc] });
@@ -163,17 +232,34 @@ export function programOf(seed) {
 }
 
 /** What the interpreter began with. `u0` and `u1` came in, so nobody can know them. */
-export const START = { r0: 4, r1: 'r', out: 0, top: 0, n0: 0, n1: 0, n2: 0, n3: 0 };
+export const START = { base: 1, k: 0, r0: 4, r1: 'r', out: 0, top: 0, n0: 0, n1: 0, n2: 0, n3: 0 };
+const found = ({ name, key, object, ...about }) => about;
+/** The same as src/bin/c1-compare.rs of the core reads it. `stack` is object 1. */
+export const BEGAN = {
+  variables: [
+    { name: 'list', list: 1 },
+    { name: 'map', list: 2, isTaken: true },
+    ...Object.entries(START).map(([name, value]) => ({ name, value, ...(name === 'base' && { isGiven: true }) })),
+  ],
+  maps: [2],
+  entries: [{ object: 1, key: 'length', value: 0 }],
+  objects: [{ name: 'stack', object: 1 }],
+};
+const known = (one) => {
+  const about = one && found(one);
+  return about?.list === undefined ? about : { ...about, list: String(about.list) };
+};
 const start = {
-  variable: (name) => (name === 'list' ? { list: '1' } : name in START ? { value: START[name] } : undefined),
-  slot: (id, key) => (key === 'length' ? { value: 0 } : undefined),
+  variable: (name) => known(BEGAN.variables.find((one) => one.name === name)),
+  slot: (id, key) => known(BEGAN.entries.find((one) => String(one.object) === id && one.key === String(key))),
   object: (name) => (name === 'stack' ? '1' : undefined),
   reachedFrom: (id) => [id],
-  isMap: () => false,
+  isMap: (id) => id === '2',
 };
+const nameOf = (id) => `f${id.replace(/\W/g, '_')}`; // As src/decompile.js writes a function
 export function opened({ entry, bodies }) {
   let helpers = 100;
-  const about = { start, isShared: () => false, helper: () => v(`t${helpers++}`), nameOf: (id) => id };
+  const about = { start, isShared: () => false, helper: () => v(`t${helpers++}`), nameOf };
   return openFrames(structuredClone(bodies), entry, about);
 }
 
@@ -184,14 +270,17 @@ class List {
     if (key === 'length') for (const k of Object.keys(this)) if (Number(k) >= x) delete this[k];
     this[key] = x;
   }
+  [Symbol.iterator]() {
+    return Array.from({ length: this.length }, (_, n) => this[n])[Symbol.iterator]();
+  }
 }
 const isList = (x) => x instanceof List;
-const show = (x) => (isList(x) ? `[${x.length}]` : `${typeof x} ${String(x)}`);
+const show = (x) => (isList(x) ? `[${x.length}]` : `${typeof x} ${Object.is(x, -0) ? '-0' : String(x)}`);
 /** What a program does, or null if it takes too long. `takes` and `begins` are those of openFrames(). */
 export function behaviour({ entry, bodies, takes = new Map(), begins = new Map() }, given) {
   const log = [];
   const stack = new List();
-  const all = new Map(Object.entries({ ...START, ...given, list: stack }));
+  const all = new Map(Object.entries({ ...START, ...given, list: stack, map: new Map() }));
   let left = MOST_STEPS;
   // A function that has parameters has variables of its own as well: all that it writes to.
   const localsOf = (id) => {
@@ -199,6 +288,7 @@ export function behaviour({ entry, bodies, takes = new Map(), begins = new Map()
     return new Set([...written, ...takes.get(id)].filter(([op]) => op === 'var').map((f) => f[1]));
   };
   const own = new Map([...takes.keys()].filter((id) => bodies.has(id)).map((id) => [id, localsOf(id)]));
+  const named = new Map([...bodies.keys()].map((id) => [nameOf(id), id]));
   const run = (id, first, args) => {
     const names = own.get(id);
     const mine = new Map(takes.get(id)?.map((f, n) => [f[1], args[n]]));
@@ -215,10 +305,15 @@ export function behaviour({ entry, bodies, takes = new Map(), begins = new Map()
         const [list, key] = [value(a), value(b)];
         return (isList(list) || Array.isArray(list)) && Object.hasOwn(list, key) ? list[key] : undefined;
       }
-      if (op === 'invoke' && a[0] === 'guest') return run(a[1], a[1], f.slice(3).map(value));
+      if (op === 'call' && a === 'apply') return log.push([...value(f[4])].map(show).join());
+      if (op === 'call' && b[0] === 'var') return a === 'get' ? value(b).get(value(c)) : value(b).set(value(c), value(f[4])); // prettier-ignore
+      if (op === 'call') return b[1][a](String(value(c)));
+      if (op === 'global') return a;
+      if (op === 'invoke' && a[0] === 'guest') return run(named.get(a[1]), named.get(a[1]), f.slice(3).map(value));
       if (op === 'invoke') return log.push(f.slice(3).map((g) => show(value(g))).join()); // prettier-ignore
       const parts = f.slice(1).map(value);
-      return CALC[op](...parts.map((x) => (isList(x) ? 'a list' : x)));
+      if (op === 'typeof') return typeof parts[0];
+      return CALC[op](...(/^(!|bool|[!=]==?)$/.test(op) ? parts : parts.map((x) => (isList(x) ? 'a list' : x))));
     };
     const step = (s) => {
       if (!left--) throw new RangeError('too long');
