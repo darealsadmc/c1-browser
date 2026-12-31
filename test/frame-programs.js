@@ -152,7 +152,18 @@ export function programOf(seed) {
     if (!isMain) first.end = { test: ['<', way.at(0), num(1)], yes: { go: id(count + 1) }, no: { go: id(1) } };
     const last = { id: id(count + 1), pc: 99, body: [], end: { returns: formula() } };
     if (!isMain) Object.assign(last, { body: [put(v('out'), formula()), ...way.leave()], end: { back: true } });
-    bodies.set(isMain ? 'main' : fn.id, [first, ...blocks, last]);
+    const all = [first, ...blocks, last];
+    // Another way out, which gives something else or does something else
+    if (!isMain && !below(3)) {
+      const given = () => pick([formula, () => ['call', pick(['indexOf', 'includes']), num('xyz'), atom()], () => ['global', pick(['Math', 'JSON'])]])(); // prettier-ignore
+      last.body[0] = put(v('out'), given());
+      const other = { id: id(count + 2), pc: 98, body: [put(v('out'), given()), ...way.leave()], end: { back: true } };
+      if (!below(4)) other.body.unshift(put(v('r1'), num(1)));
+      const from = pick(blocks);
+      if (from.end.go) from.end = { test: atom(), yes: { go: other.id }, no: from.end };
+      all.push(other);
+    }
+    bodies.set(isMain ? 'main' : fn.id, all);
   }
   let pc = 0;
   for (const s of [...bodies.values()].flat().flatMap((b) => b.body)) Object.assign(s, { pc: ++pc, pcs: [pc] });
@@ -215,6 +226,8 @@ export function behaviour({ entry, bodies, takes = new Map(), begins = new Map()
         const [list, key] = [value(a), value(b)];
         return (isList(list) || Array.isArray(list)) && Object.hasOwn(list, key) ? list[key] : undefined;
       }
+      if (op === 'call') return b[1][a](String(value(c)));
+      if (op === 'global') return a;
       if (op === 'invoke' && a[0] === 'guest') return run(a[1], a[1], f.slice(3).map(value));
       if (op === 'invoke') return log.push(f.slice(3).map((g) => show(value(g))).join()); // prettier-ignore
       const parts = f.slice(1).map(value);
