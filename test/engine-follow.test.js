@@ -9,7 +9,7 @@ import test from 'node:test';
 import { findBrave } from '../src/browser.js';
 import { capture } from '../src/capture.js';
 import { Store } from '../src/store.js';
-import { follow } from '../src/taint.js';
+import { followInJavaScript, threadsOf } from '../src/taint.js';
 import { traceRun } from '../src/trace-run.js';
 import { IN_BROWSER } from './core-follow-edges.js';
 import { fromCore, told } from './core-follow.js';
@@ -43,7 +43,9 @@ test(
     });
     const id = await capture(store, `http://127.0.0.1:${server.address().port}/`, { headless: true });
     const { recording } = await traceRun(store, id, { level: 'steps', parts: [{ source: SCRIPT }] });
-    const [js, rust] = [told(follow(recording.records)), told(fromCore(recording.records))];
+    const [thread] = threadsOf(recording.records);
+    const mine = recording.records.filter((r) => `${r.process}:${r.stream}` === thread);
+    const [js, rust] = [followInJavaScript, fromCore].map((how) => told(how([...mine])));
     const texts = js.handed.map(({ pieces }) => pieces.map(({ text }) => text).join(''));
     assert.deepEqual(
       texts.filter((text) => /^#\d+ failed/.test(text)),

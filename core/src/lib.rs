@@ -60,6 +60,11 @@ pub fn dispatcher(question: &[u8], host: &dyn Host) -> Result<Vec<u8>, Fault> {
     walk::search::dispatcher(question, host)
 }
 
+/// What a script handed to the outside, and where each piece of it came from.
+pub fn follow(question: &[u8], host: &dyn Host) -> Result<Vec<u8>, Fault> {
+    taint::follow::follow(question, host)
+}
+
 fn written(reader: &Reader) -> Vec<u8> {
     let mut out = Vec::new();
     let mut put = |n: u32| out.extend_from_slice(&n.to_le_bytes());

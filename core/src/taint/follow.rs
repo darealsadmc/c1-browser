@@ -2,83 +2,107 @@
 
 use super::at::{Taint, MOST_OPEN};
 use super::hand::Wanted;
-use super::sets::{How, Set, Sets};
+use super::sets::{How, Set};
 use crate::fault::Fault;
-use crate::table::{long_texts, Bytes};
-use crate::value::Texts;
-use crate::walk::code;
-use crate::walk::state::{LongTexts, Settings, Shared, State};
+use crate::table::Bytes;
+use crate::walk::host::Host;
+use crate::walk::place;
+use crate::walk::search::{known, left_for_the_next, size_of_steps, Answer, Known};
+use crate::walk::state::{LongTexts, Settings, State};
 use crate::walk::Walk;
-use std::fmt::Write;
 
-fn quoted(text: &[u16]) -> String {
-    crate::formula::text::quoted(text)
+/// The number of a set in the answer, where each is told once
+#[derive(Default)]
+struct Told {
+    numbers: place::Table<Set, u32>,
+    all: Vec<Set>,
 }
-fn listed(all: impl IntoIterator<Item = String>) -> String {
-    format!("[{}]", all.into_iter().collect::<Vec<_>>().join(","))
-}
-fn numbers(all: &[u64]) -> String {
-    listed(all.iter().map(u64::to_string))
-}
-/// [[name, how], …]
-fn sources(sets: &Sets, set: Set) -> String {
-    listed(sets.of(set).map(|(name, how)| {
-        let how = match how {
-            How::Choice => "choice",
-            How::Maybe => "maybe",
-            How::Value => "value",
-        };
-        format!("[{},\"{how}\"]", quoted(sets.text(name)))
-    }))
+impl Told {
+    fn number(&mut self, set: Set) -> u32 {
+        *self.numbers.entry(set).or_insert_with(|| {
+            self.all.push(set);
+            self.all.len() as u32 - 1
+        })
+    }
 }
 
-/// The question: the code and the long texts as src/core.js writes them, how many values may wait for their sources at
-/// the same time or 0, the places among what is handed out whose steps are asked for, and the steps of the trace. The
-/// answer is JSON.
-pub fn follow(question: &[u8]) -> Result<String, Fault> {
+/// The question: what all begin with, how many values may wait for their sources at the same time or 0, the places among
+/// what is handed out whose steps are asked for, and how long the trace is. Where the host ends the walk, what was
+/// handed out until then is told. `followFrom` of src/core.js reads the answer.
+pub fn follow(question: &[u8], host: &dyn Host) -> Result<Vec<u8>, Fault> {
     let bytes = &mut Bytes::new(question);
-    let mut texts = Texts::new();
-    let code = code::read(bytes, &mut texts)?;
-    let constants = long_texts(bytes, &mut texts)?;
-    let in_source = long_texts(bytes, &mut texts)?;
+    let Known { code, constants, in_source, mut texts, mut shared } = known(bytes)?;
     let most = match bytes.number()? as usize {
         0 => MOST_OPEN,
         most => most,
     };
-    let count = bytes.number()?;
-    let mut asked = crate::walk::place::Set::default();
-    for _ in 0..count {
+    let mut asked = place::Set::default();
+    for _ in 0..bytes.number()? {
         asked.insert(bytes.number()? as usize);
     }
     let wanted = if asked.is_empty() { Wanted::Nothing } else { Wanted::Some(asked) };
-    let size = bytes.number()? as usize;
-    let steps = bytes.take(size)?;
-    let mut shared = Shared::default();
+    let size = size_of_steps(bytes)?;
     let long = LongTexts::new(&constants, in_source, &shared, &mut texts);
     let settings = Settings::default();
     let mut state = State::new(&code, &settings, &mut shared, texts, long);
-    let taint = Taint::new(&mut state, most, wanted);
-    let mut walk = Walk::new(state, taint, &steps, steps.len());
-    walk.run()?;
-    let Walk { state: mut s, eyes: taint, .. } = walk;
-    let sets = &taint.store.sets;
-    let handed = taint.handed.iter().map(|one| {
-        let pieces = one.pieces.iter().map(|piece| {
-            let steps = piece.steps.as_ref().map_or(String::new(), |steps| format!(",\"steps\":{}", numbers(steps)));
-            format!("{{\"text\":{},\"from\":{}{steps}}}", quoted(&piece.text), sources(sets, piece.from))
-        });
-        let path = listed(one.path.iter().map(|name| quoted(name)));
-        let head = format!("\"step\":{},\"to\":{},\"argument\":{}", one.step, quoted(&one.to), one.argument);
-        let is_bytes = if one.is_bytes { ",\"isBytes\":true" } else { "" };
-        format!("{{{head},\"path\":{path},\"pieces\":{}{is_bytes}}}", listed(pieces))
+    let taint = Taint::new(&mut state, most, wanted, host.finder());
+    let mut walk = Walk::new(state, taint, host, size);
+    match walk.run() {
+        Err(Fault::Stopped) | Ok(()) => {}
+        Err(fault) => return Err(fault),
+    }
+    let Walk { state: s, eyes: taint, .. } = walk;
+    let units = |text: &str| text.encode_utf16().collect::<Vec<_>>();
+
+    let mut to = Answer::default();
+    for n in [taint.calls, s.steps, s.odd, taint.refused] {
+        to.long(n);
+    }
+    to.number(taint.stopped as u32);
+    let in_order = |counts: Vec<(u32, u64)>| {
+        let mut all = counts;
+        all.sort_unstable();
+        all
+    };
+    to.many(in_order(s.unhandled.into_iter().collect()), |to, (name, count)| {
+        to.text(&units(&code.names[name as usize].text));
+        to.long(count);
     });
-    let handed = listed(handed);
-    let read = taint.read.iter().map(|(name, steps)| format!("[{},{}]", quoted(sets.text(name)), numbers(&steps.all)));
-    let read = listed(read);
-    let mut out = format!("{{\"handed\":{handed},\"read\":{read},\"calls\":{}", taint.calls);
-    let _ = write!(out, ",\"steps\":{},\"stopped\":{},\"odd\":{}", s.steps, taint.stopped, s.odd);
-    let unwatched: u64 = std::mem::take(&mut s.unwatched).values().map(|n| *n as u64).sum();
-    let unhandled: u64 = s.unhandled.values().map(|n| *n as u64).sum();
-    let _ = write!(out, ",\"unwatched\":{unwatched},\"unhandled\":{unhandled},\"refused\":{}}}", taint.refused);
-    Ok(out)
+    to.many(in_order(s.unwatched.into_iter().collect()), |to, (about, count)| {
+        to.text(&units(s.words.text(about)));
+        to.long(count);
+    });
+    let mut told = Told::default();
+    to.many(&taint.handed, |to, one| {
+        to.long(one.step);
+        to.text(&one.to);
+        to.number(one.argument as u32);
+        to.number(one.is_bytes as u32);
+        to.many(one.path.iter(), |to, name| to.text(name));
+        to.many(&one.pieces, |to, piece| {
+            to.text(&piece.text);
+            to.number(told.number(piece.from));
+            to.number(piece.steps.is_some() as u32);
+            if let Some(steps) = &piece.steps {
+                to.many(steps.iter(), |to, step| to.long(*step));
+            }
+        });
+    });
+    let sets = &taint.store.sets;
+    to.many(told.all, |to, set| {
+        to.many(sets.of(set).collect::<Vec<_>>(), |to, (name, how)| {
+            to.text(sets.text(name));
+            to.number(match how {
+                How::Choice => 1,
+                How::Maybe => 2,
+                How::Value => 3,
+            });
+        });
+    });
+    to.many(taint.read.iter().collect::<Vec<_>>(), |to, (name, steps)| {
+        to.text(sets.text(name));
+        to.many(&steps.all, |to, step| to.long(*step));
+    });
+    left_for_the_next(&mut to, s.shared, &s.keys)?;
+    Ok(to.whole())
 }

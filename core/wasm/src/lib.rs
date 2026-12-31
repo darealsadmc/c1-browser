@@ -2,7 +2,7 @@
 //! other side: it writes a question to where `question` says and reads what `answer` gives from `answered`.
 #![deny(unsafe_code)]
 
-use c1_core::walk::host::Host;
+use c1_core::walk::host::{Finder, Host};
 use std::cell::RefCell;
 
 /// What the other side gives
@@ -14,6 +14,19 @@ mod outside {
         pub fn read(at: usize, to: *mut u8, size: usize);
         /// Hears how far a walk is, and gives 0 to end it
         pub fn goes_on(look: u32, at: usize, step: f64) -> u32;
+        /// Looks for a pattern in a text, both with two bytes for each letter, up to `most` times. Gives how many numbers
+        /// `found` writes, or less than 0 when it cannot be looked for.
+        pub fn finds(
+            pattern: *const u16,
+            a: usize,
+            flags: *const u8,
+            b: usize,
+            text: *const u16,
+            c: usize,
+            most: usize,
+        ) -> i32;
+        /// Writes the numbers of the last search to `to`
+        pub fn found(to: *mut u32);
     }
 }
 struct Outside;
@@ -27,6 +40,19 @@ impl Host for Outside {
         // SAFETY: three numbers go out and one comes back.
         unsafe { outside::goes_on(look, at, step as f64) != 0 }
     }
+    fn finder(&self) -> Finder {
+        finds
+    }
+}
+#[allow(unsafe_code)]
+fn finds(pattern: &[u16], flags: &str, text: &[u16], most: usize) -> Option<Vec<u32>> {
+    let (a, b, c) = (pattern.len(), flags.len(), text.len());
+    // SAFETY: the other side only reads these three, as long as they are.
+    let count = unsafe { outside::finds(pattern.as_ptr(), a, flags.as_ptr(), b, text.as_ptr(), c, most) };
+    let mut all = vec![0; usize::try_from(count).ok()?];
+    // SAFETY: it writes as many numbers as it said just now.
+    unsafe { outside::found(all.as_mut_ptr()) };
+    Some(all)
 }
 
 thread_local! {
@@ -39,15 +65,16 @@ pub extern "C" fn question(size: usize) -> *mut u8 {
     HELD.set(vec![0; size]);
     HELD.with_borrow_mut(|held| held.as_mut_ptr())
 }
-/// Works out the answer, `verb` 0 for `decoders` and 1 for `dispatcher`, and says how many bytes it has. Less than 0:
-/// they are words for why there is none.
+/// Works out the answer, `verb` 0 for `decoders`, 1 for `dispatcher` and 2 for `follow`, and says how many bytes it has.
+/// Less than 0: they are words for why there is none.
 #[allow(unsafe_code)]
 #[no_mangle]
 pub extern "C" fn answer(verb: u32) -> f64 {
     let question = HELD.take();
     let answer = match verb {
         0 => c1_core::decoders(&question, &Outside),
-        _ => c1_core::dispatcher(&question, &Outside),
+        1 => c1_core::dispatcher(&question, &Outside),
+        _ => c1_core::follow(&question, &Outside),
     };
     let (bytes, sign) = match answer {
         Ok(bytes) => (bytes, 1.0),

@@ -21,6 +21,8 @@ one of these files changes, the Rust file beside it has to follow, and this tabl
 | `taint/sets.rs`, `sources.rs`, `store.rs` | the sets of sources of `src/taint.js`: `sources`, `#join`, `#close`, `#stop` | the commit that adds this line |
 | `taint/bytes.rs` | `src/taint-bytes.js` | the commit that adds this line |
 | `taint/lists.rs`, `ordered.rs` | `src/taint-lists.js` | the commit that adds this line |
+| `taint/names.rs`, `promises.rs`, `parts.rs` | `src/taint-names.js`, `src/taint-promises.js`, `src/text-parts.js` | the commit that adds this line |
+| the others in `taint/` | the rest of `src/taint.js`, without what only those need who watch | the commit that adds this line |
 
 `src/bytecodes.js`, `src/literal-contents.js` and `src/standard.js` are not written again: `src/core.js` puts what they
 say into the tables that the core reads.
@@ -33,8 +35,9 @@ One place turns the first into the second, where `src/lift.js` has `formulaOf`, 
 `decodersOf` of `src/decoders.js` and `findDispatch` of `src/lift.js` ask the core first, for `vm`, `deobfuscate` and
 whoever else calls them. It runs inside of the same thread as WASM: `core/wasm` is a small crate around the core that has
 the names and the pointers, `src/in-core.js` is the other side of it, and `src/core.js` writes the questions and reads the
-answers of `walk/search.rs`. The steps of the trace are handed over in pieces (`walk/host.rs`), and after each piece the
-walk says how far it is and asks whether to go on.
+answers of `walk/search.rs`. `follow` of `src/taint.js` asks it in the same way, `taint/follow.rs` answers, for the verb
+`taint` and for what the page did with the values of a VM (`src/vm-sent.js`). The steps of the trace are handed over in
+pieces (`walk/host.rs`), and after each piece the walk says how far it is and asks whether to go on.
 
     cargo build --release -p c1-core-wasm --target wasm32-unknown-unknown
 
@@ -46,7 +49,8 @@ core. Both searches in JavaScript are there for a time only. They go when nothin
 - the rules of chrome://c1 forbid WASM until build 53 (`test/page-core.test.js` waits for it);
 - c1-core.wasm is not there, or it is of another version than `src/`;
 - BigInt values in a trace;
-- `findDispatch` with `limits`, which only a test asks for.
+- `findDispatch` with `limits`, which only a test asks for, and `follow` with them;
+- `follow` for whoever watches it: `src/put-by.js`, `src/sent-by-caller.js` and `src/source-slice.js`.
 
 Where a walk is stopped or finds no room, the search for a dispatcher works out what it saw until then, as in JavaScript.
 JavaScript begins once more after it found no room, since it can collect garbage. The core does not: its memory never gets
@@ -148,8 +152,8 @@ nine are about what a call finds that was made in the same instruction.
 
 ## Where values came from
 
-`core/src/taint` takes `src/taint.js`, and C1 does not use it yet. It has the sets of sources, which are there once each and named by a number, the nodes that `src/taint.js` makes beside those of the walk,
-and the search that joins the sets, also in circles. `test/core-taint.test.js` compares both on random graphs that grow
+`core/src/taint` takes `src/taint.js`. It has the sets of sources, which are there once each and named by a number, the
+nodes that `src/taint.js` makes beside those of the walk, and the search that joins the sets, also in circles. `test/core-taint.test.js` compares both on random graphs that grow
 while they are asked about, with circles that are closed later. In between, what nobody needs is thrown away and its
 numbers are used again; JavaScript keeps everything there, so a number that speaks of a node that is gone gives another
 answer. `C1_SEED` and `C1_COUNT` choose other graphs.
@@ -184,8 +188,8 @@ same test asks both about every name in these lists, about parts of two names an
 `taint/parts.rs` takes `src/text-parts.js`: texts whose letters have sources of their own, and what `btoa`, `decodeURI`,
 `replace` and the like make of them. Where the pieces of a text stand in it (`kids`) is not taken yet: only `kidsOf`
 asks for that. In JavaScript what is known of a letter of `btoa` hangs on the map with its sources, here it is a note at
-the number of the set. Patterns are searched by `core/src/regexp.rs`. One that it does not know gives no places, and the
-text is not split. 44 faults were planted in `src/text-parts.js` and 39 noticed. The five others change no answer: one
+the number of the set. Patterns are searched by `core/src/regexp.rs`, and one that it does not know by the host, see
+below. 44 faults were planted in `src/text-parts.js` and 39 noticed. The five others change no answer: one
 is about the pieces, one lets a byte through that `decodeURI` refuses anyway, and three only take the shorter way.
 `MOST_FOUND` (100,000 places in one text) changes an answer: with more of them the text is not split.
 
@@ -197,10 +201,32 @@ promises that are settled with one another) changes an answer: what comes out of
 `taint/follow.rs` answers for a whole trace as `follow()` of `src/taint.js` does, with the steps of each piece. The rest of
 the class is in `at.rs`, `events.rs`, `objects.rs`, `buffers.rs`, `calls.rs`, `made_of.rs`, `letters.rs` and `hand.rs`, and
 `written.rs` reads what `JSON.stringify` wrote. `test/core-follow.test.js` compares both on traces of random programs and of
-programs written for what those do not reach, `test/engine-follow.test.js` on a page in the browser. **Not finished:** the
-faults that were to be planted in `src/taint.js` are missing, and so is a list of the limits that change an answer. Not
-taken yet: `watch`, `textIn`, `readsIn`, `explain` and `kidsOf`. A pattern that `core/src/regexp.rs` does not know, such as
-one with `\p{…}`, leaves the text whole and is counted in `refused`; that has to be closed before the JavaScript goes.
+programs written for what those do not reach, `test/engine-follow.test.js` on a page in the browser. Not taken yet: `watch`,
+`textIn`, `readsIn`, `explain` and `kidsOf`.
+Of the faults that can be planted in `src/taint.js` every tenth was tried on those traces and on the ones of the tests of
+following: 189 of 279 showed. 22 programs were written for the lines of the others, and of the first 82 of those five more
+showed then. The remaining ones were not looked at one by one. Many stand in conditions that something else asks again.
+
+A pattern that `core/src/regexp.rs` does not know, such as one with `\p{…}` or with the flags `i` and `u`, goes to the host
+(`Finder` of `walk/host.rs`): `src/in-core.js` lets V8 search with it. A host without JavaScript finds nothing. Then the
+text stays whole: each piece of it has the sources of all of it, and such searches are counted in `refused`. A search that
+takes the core too long is not passed on.
+
+These limits change an answer. All but that of `written.rs` are the same in JavaScript. Behind each one less is told apart:
+
+| Limit | What is no longer told apart |
+| --- | --- |
+| `MOST_OPEN`, 1,000,000 nodes that wait for their sources | the search stops, and `stopped` says so |
+| `MOST_WRITTEN`, 1,048,576 bytes of one call | which byte came from where |
+| `MOST_FILLED`, 65,536 elements that one call writes | the same for lists |
+| `MOST_MOVED`, 1,000 entries that one call moves | which entry is which |
+| `MOST_PARTS`, 2,000 entries of a list made of a text | which letters are in which entry |
+| `MOST_FOUND`, 100,000 places in one text | the pieces of the text |
+| `NESTED`, 300 pieces of texts made of pieces, and `DEEPEST`, 400 texts made of texts | the letters of the text |
+| `DEEPEST` of `written.rs`, 10,000 lists in lists of one JSON text | its entries |
+| `LONGEST`, 1,000 promises settled with one another, and `MOST_CHOICES`, 32 that can be the one | which promise gave the value |
+
+`BLOCK` (100) only says how often the letters of a long row of texts are kept.
 
 ## Not taken yet
 

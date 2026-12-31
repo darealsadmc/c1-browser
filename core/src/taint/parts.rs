@@ -4,9 +4,10 @@
 use super::sets::{How, Note, Set, Sets};
 use crate::formula::text::quoted;
 use crate::regexp::RegExp;
+use crate::walk::host::NOWHERE;
 
 /// Places in one text that are looked for
-const MOST_FOUND: usize = 100_000;
+pub const MOST_FOUND: usize = 100_000;
 
 /// `from` has one entry for each unit of the text.
 #[derive(Clone, PartialEq, Debug, Default)]
@@ -292,6 +293,23 @@ pub fn places_of(text: &[u16], what: &RegExp, is_all: bool) -> Option<Vec<Place>
             return None;
         }
         from = if end > start { end } else { what.behind(text, end) };
+    }
+    Some(out)
+}
+/// The same as a host says it
+pub fn places_from(found: &[u32], length: usize) -> Option<Vec<Place>> {
+    let mut out = Vec::new();
+    let mut rest = found;
+    while let Some((count, behind)) = rest.split_first() {
+        let numbers = (*count as usize).checked_mul(2)?;
+        let ranges = behind.get(..numbers)?;
+        rest = &behind[numbers..];
+        let mut groups = ranges.chunks_exact(2).map(|range| {
+            let (start, end) = (range[0] as usize, range[1] as usize);
+            (range[0] != NOWHERE && start <= end && end <= length).then_some((start, end))
+        });
+        let (start, end) = groups.next().flatten()?;
+        out.push(Place { start, end, groups: groups.collect() });
     }
     Some(out)
 }

@@ -3,7 +3,7 @@
 
 use super::at::{interface, units, At, Back, Each, Entry, Opaque, Regex, Running, MOST_PARTS};
 use super::names::{gives, Facts, Gives};
-use super::parts::{places_of, places_of_text, Place};
+use super::parts::{places_from, places_of, places_of_text, Place, MOST_FOUND};
 use super::promises::{intrinsic, Found, With};
 use super::sets::Set;
 use super::store::{Label, Of, What};
@@ -300,16 +300,26 @@ impl At<'_, '_, '_> {
             let what = self.units_of(v);
             return places_of_text(text, &what, is_all);
         };
-        let of = self.known_pattern(pattern.of.clone())?;
-        places_of(text, &of, of.finds_all)
+        self.places(text, &pattern, false, pattern.flags.contains('g'))
     }
     pub fn pattern_of(&self, v: Val) -> Option<Rc<Regex>> {
         self.t.patterns.get(&self.id(v)?).cloned()
     }
-    /// One that the core does not know is counted.
-    pub fn known_pattern(&mut self, of: Option<Rc<RegExp>>) -> Option<Rc<RegExp>> {
-        self.t.refused += u64::from(of.is_none());
-        of
+    /// Where a pattern finds something, `all_of_it` with the flag g. JavaScript itself says it for one that the core
+    /// does not know. Without anybody who does, that is counted.
+    pub fn places(&mut self, text: &[u16], what: &Regex, all_of_it: bool, is_all: bool) -> Option<Vec<Place>> {
+        if let Some(of) = if all_of_it { &what.of_all } else { &what.of } {
+            return places_of(text, of, is_all);
+        }
+        if what.flags.contains('y') {
+            return None;
+        }
+        let most = if is_all { MOST_FOUND + 1 } else { 1 };
+        let Some(found) = (self.t.finds)(&what.source, &what.flags, text, most) else {
+            self.t.refused += 1;
+            return None;
+        };
+        places_from(&found, text.len()).filter(|all| all.len() <= MOST_FOUND)
     }
     fn learn(&mut self, id: Holder, source: Val, flags: Option<String>) {
         self.t.patterns.remove(&id);
@@ -318,7 +328,7 @@ impl At<'_, '_, '_> {
         let of = RegExp::new(&source, &flags).ok().map(Rc::new);
         let of_all = if flags.contains('g') { of.clone() } else { None };
         let of_all = of_all.or_else(|| RegExp::new(&source, &format!("{flags}g")).ok().map(Rc::new));
-        self.t.patterns.insert(id, Rc::new(Regex { flags, of, of_all }));
+        self.t.patterns.insert(id, Rc::new(Regex { source, flags, of, of_all }));
     }
     /// What the function is given that a built-in runs for the entries of something
     fn entry_given(&mut self, node: N, what: Gives, each: &Entry) {

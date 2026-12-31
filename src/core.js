@@ -5,7 +5,7 @@ import { giveNames, namesOf } from './by-name.js';
 import { OUTPUTS, ruleOf } from './bytecodes.js';
 import { keyOf } from './decoders.js';
 import { askCore } from './in-core.js';
-import { TooMuch } from './limit.js';
+import { REST, TooMuch } from './limit.js';
 import { Inner, literalContents } from './literal-contents.js';
 import { bothLongTexts, longTexts } from './long-texts.js';
 import { neverRan } from './other-ways.js';
@@ -220,7 +220,7 @@ class Reader {
 }
 
 const BEFORE = 'before'; // As src/by-name.js calls a variable that nobody was seen writing
-const VERSION = 4; // Of question and answer. core/src/walk/search.rs has the same, or it says so and gives no answer
+const VERSION = 5; // Of question and answer. core/src/walk/search.rs has the same, or it says so and gives no answer
 const LOOKS = ['dispatcher, first look, in Rust', 'dispatcher, second look, in Rust'];
 const WHOLE = 2 ** 53; // More steps than any trace has
 const asked = new WeakMap(); // Records -> { decoders, dispatcher }: who looked for them, and why it was not the core
@@ -328,6 +328,40 @@ function readDispatch(from, records, codes) {
   const unwatched = new Map(from.many(() => [from.text(), from.long()]));
   readForTheNext(from, records);
   return { dispatch, unwatched, until: isStopped ? step : Infinity };
+}
+const HOW = [undefined, 'choice', 'maybe', 'value'];
+/**
+ * What follow() of src/taint.js gives for these records of one thread, or null if the core did not say it. `wanted`:
+ * places in `handed` whose pieces get their steps. `refused`: searches with a pattern that nobody could read.
+ */
+export function followFrom(records, { most = 0, wanted = [] } = {}) {
+  const to = questionOf(records, [...codesOf(records).values()]);
+  to.number(most, wanted.length, ...wanted);
+  to.long(stepsOf(records).length);
+  const { from, ended } = ask(records, 'follow', to, ['following values, in Rust']);
+  return from ? { ...readFollowed(from, records), ...(ended && { ended: `${ended}. ${REST}` }) } : null;
+}
+function readFollowed(from, records) {
+  const [calls, steps, odd, refused] = [from.long(), from.long(), from.long(), from.long()];
+  const stopped = from.number() === 1;
+  const counts = () => from.many(() => [from.text(), from.long()]);
+  const [unhandled, unwatched] = [Object.fromEntries(counts()), new Map(counts())];
+  const longs = () => from.many(() => from.long());
+  const handed = from.many(() => {
+    const one = { step: from.long(), to: from.text(), argument: from.number() };
+    const isBytes = from.number() === 1;
+    const path = from.many(() => from.text());
+    const pieces = from.many(() => {
+      const piece = { text: from.text(), from: from.number() };
+      return from.number() ? { ...piece, steps: longs() } : piece;
+    });
+    return { ...one, path, pieces, ...(isBytes && { isBytes }) };
+  });
+  const sets = from.many(() => new Map(from.many(() => [from.text(), HOW[from.number()]])));
+  for (const { pieces } of handed) for (const piece of pieces) piece.from = sets[piece.from];
+  const read = new Map(from.many(() => [from.text(), new Set(longs())]));
+  readForTheNext(from, records);
+  return { handed, calls, read, steps, stopped, odd, unhandled, unwatched, refused };
 }
 function readPlace(from, codes, more) {
   const head = () => `${from.number()}:${from.number()}`;

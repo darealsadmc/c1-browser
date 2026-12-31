@@ -2,7 +2,7 @@
 // piece, and when each of them was read. `C1_SEED` and `C1_COUNT` choose other random programs.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { follow } from '../src/taint.js';
+import { followInJavaScript } from '../src/taint.js';
 import { skip as skipCore } from './core.js';
 import { programs } from './core-follow-edges.js';
 import { fromCore, told } from './core-follow.js';
@@ -17,12 +17,13 @@ const skip = skipCore || skipHook;
 const fromJavaScript = (records, asked) => {
   const those = new Set(asked);
   let n = 0;
-  return follow(records, undefined, asked && { wanted: () => those.has(n++) });
+  return followInJavaScript(records, asked && { wanted: () => those.has(n++) });
 };
 
 /** The first thing that is not the same in each program, with its code */
 function differences(records, codes, asked) {
-  const [js, rust] = [told(fromJavaScript(records, asked)), told(fromCore(records, asked))];
+  // What a walk finds out about records is kept for the next one, and here neither may know more than the other.
+  const [js, rust] = [fromJavaScript, fromCore].map((how) => told(how([...records], asked)));
   const found = [];
   let at = -1;
   let last = -1;

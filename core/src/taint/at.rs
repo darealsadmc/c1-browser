@@ -12,6 +12,7 @@ use crate::regexp::RegExp;
 use crate::value::{number_of_text, Val};
 use crate::walk::book::Book;
 use crate::walk::code::{Rule, Slot};
+use crate::walk::host::Finder;
 use crate::walk::node::{Node, Op, N, NONE, OPEN};
 use crate::walk::place::{Holder, Key, Set as Those, Table};
 use crate::walk::state::State;
@@ -75,8 +76,9 @@ pub(super) struct Target {
     pub given: Vec<Of>,
 }
 pub(super) struct Regex {
+    pub source: Vec<u16>,
     pub flags: String,
-    /// None: the core does not know such a pattern.
+    /// None: the core does not know such a pattern, and its host is asked.
     pub of: Option<Rc<RegExp>>,
     /// The same with the flag g
     pub of_all: Option<Rc<RegExp>>,
@@ -238,14 +240,15 @@ pub struct Taint {
     pub(super) calls: u64,
     pub(super) read: Ordered<Name, super::hand::Steps>,
     pub(super) stopped: bool,
-    /// Patterns that the core does not know
+    /// Searches with a pattern that neither the core knows nor its host
     pub(super) refused: u64,
     pub(super) most: usize,
     pub(super) wanted: super::hand::Wanted,
+    pub(super) finds: Finder,
 }
 
 impl Taint {
-    pub fn new(s: &mut State, most: usize, wanted: super::hand::Wanted) -> Self {
+    pub fn new(s: &mut State, most: usize, wanted: super::hand::Wanted, finds: Finder) -> Self {
         let mut store = Store::default();
         let constant = store.add(What::Fixed(Set::EMPTY), Vec::new(), Val::Other);
         let mut source = |what: &str| {
@@ -315,6 +318,7 @@ impl Taint {
             refused: 0,
             most,
             wanted,
+            finds,
         }
     }
     pub(super) fn with<'t, 's, 'a>(&'t mut self, s: &'s mut State<'a>) -> At<'t, 's, 'a> {

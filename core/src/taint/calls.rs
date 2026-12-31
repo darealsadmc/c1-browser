@@ -5,7 +5,7 @@ use super::at::{interface, units, whole, At, Got, Target, MOST_PARTS};
 use super::buffers::places_in;
 use super::lists::{cut_place, place_in, Moved, Part};
 use super::names::Facts;
-use super::parts::{places_of, Place};
+use super::parts::Place;
 use super::sets::Set;
 use super::store::{Of, What};
 use crate::value::Val;
@@ -738,8 +738,7 @@ impl At<'_, '_, '_> {
             return false;
         }
         let whole = self.units_of(self.v(text));
-        let of = if is_match { &pattern.of } else { &pattern.of_all };
-        let Some(places) = self.known_pattern(of.clone()).and_then(|of| places_of(&whole, &of, true)) else {
+        let Some(places) = self.places(&whole, pattern, !is_match, true) else {
             return false;
         };
         if !is_match && places.iter().any(|Place { start, end, groups }| start == end || !groups.is_empty()) {

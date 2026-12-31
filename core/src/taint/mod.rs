@@ -1,5 +1,4 @@
-//! Where the values of a trace came from, as src/taint.js says it: `follow::follow` answers for a whole trace. C1 does not
-//! use it yet.
+//! Where the values of a trace came from, as src/taint.js says it: `follow::follow` answers for a whole trace.
 
 mod at;
 mod buffers;
