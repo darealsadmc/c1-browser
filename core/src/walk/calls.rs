@@ -7,7 +7,7 @@ use super::state::{Called, Pattern, Pending, CALL};
 use super::words::{What, Word};
 use super::Walk;
 use crate::fault::Fault;
-use crate::value::{Sign, Val};
+use crate::value::{number_of_text, Sign, Val};
 use std::rc::Rc;
 
 const MOST_BOUND: usize = 1 << 16;
@@ -101,7 +101,8 @@ impl<E: Eyes> Walk<'_, E> {
     }
 
     /// What the function gave, when nothing more is known of it. Also for one that threw, then with nothing.
-    pub(super) fn node_of(&mut self, call: &Called, v: Val) -> Result<N, Fault> {
+    /// `has_entered`: whether a function of the trace ran for this call.
+    pub(super) fn node_of(&mut self, call: &Called, v: Val, has_entered: bool) -> Result<N, Fault> {
         let Called { callee, receiver, name, newest, .. } = *call;
         let args = &call.args;
         let is_native = self.state.is_native(self.state.v(callee));
@@ -116,6 +117,9 @@ impl<E: Eyes> Walk<'_, E> {
         let text = s.words.text(name).to_string();
         let passes = text == "apply" || text == "call"; // It is as pure as the function it runs
         let of = s.v(receiver);
+        if !has_entered {
+            s.ran_unseen(if is_native && passes { of } else { s.v(callee) });
+        }
         // log() of the console, or round() of a Temporal.PlainTime. Every function of Math gives a number.
         let is_namesake = is_native && about.is_math && number(v).is_none() && !v.is_other();
         let is_pure_one = || {
@@ -202,7 +206,7 @@ impl<E: Eyes> Walk<'_, E> {
         }
         let Called { callee, receiver, name, .. } = *call;
         if !s.is_native(s.v(callee)) {
-            return self.node_of(call, v);
+            return self.node_of(call, v, self.has_entered());
         }
         let args = &call.args;
         let is_looked_up = self.is_looked_up(callee);
@@ -273,7 +277,7 @@ impl<E: Eyes> Walk<'_, E> {
                 return Ok(read);
             }
         }
-        self.node_of(call, v)
+        self.node_of(call, v, self.has_entered())
     }
 
     // ---- Maps, bytes and searches
@@ -610,9 +614,16 @@ impl<E: Eyes> Walk<'_, E> {
         self.state.frame()?.pending = Some(Pending::New(call));
         Ok(())
     }
+    fn has_entered(&self) -> bool {
+        self.state.top().is_some_and(|f| f.entered)
+    }
     pub(super) fn constructed(&mut self, call: &Called, v: Val) -> N {
+        let has_entered = self.has_entered();
         let s = &mut self.state;
         let of = s.v(call.callee);
+        if !has_entered {
+            s.ran_unseen(of);
+        }
         let about = s.about(of).to_string();
         if call.is_spread || !s.is_native(of) {
             let what = s.words.of(&format!("new {about}"));
@@ -669,12 +680,14 @@ impl<E: Eyes> Walk<'_, E> {
             let about = self.state.about(of);
             let (target, count) = about.split_once('+').unwrap_or((about, "0"));
             let is_target = target == self.state.words.text(self.state.codes[code as usize]);
-            let count = count.split('+').next().and_then(|n| n.parse::<usize>().ok()).unwrap_or(0);
+            // `this` and what was bound. None of it when the number is damaged, as in JavaScript.
+            let count = 1.0 + number_of_text(count.split('+').next().unwrap_or(""));
+            let count = if count > 0.0 { count as usize } else { 0 };
             if is_target && count <= MOST_BOUND {
                 // What was bound, `this` first, is known if the same instruction did it.
                 let made = self.state.id_of(of).and_then(|id| self.state.bound.get(&id));
                 let own = made.filter(|(_, epoch)| *epoch == self.state.epoch).map_or(&[][..], |(args, _)| args);
-                let before = (0..=count).map(|n| own.get(n).copied().unwrap_or(NONE)).collect();
+                let before = (0..count).map(|n| own.get(n).copied().unwrap_or(NONE)).collect();
                 return self.in_turn(before, args, is_spread, values);
             }
         }

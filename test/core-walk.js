@@ -164,7 +164,19 @@ export function questionOf(records, steps, how, { every, log = [0, 0], settings,
 }
 
 // ---- What it says
-const COUNTS = ['steps', 'skipped', 'compared', 'odd', 'unhandled', 'defined', 'newest', 'events', 'a', 'b'];
+const COUNTS = [
+  'steps',
+  'skipped',
+  'compared',
+  'odd',
+  'unhandled',
+  'unwatched',
+  'defined',
+  'newest',
+  'events',
+  'a',
+  'b',
+];
 export function answerOf(bytes) {
   let at = 0;
   const next = () => Number(bytes.readBigInt64LE((at += 8) - 8));
@@ -369,8 +381,9 @@ export function fromJavaScript(records, steps, how, { every, log = [0, 0], setti
   }
   const { shadow, events, a, b, chunks, lines } = listener;
   const unhandled = [...shadow.unhandled.values()].reduce((sum, n) => sum + n, 0);
+  const unwatched = [...shadow.unwatched].reduce((h, [about, n]) => h ^ mix(ofText(about), n), 0) >>> 0;
   const { skipped, compared, odd, newest, defined } = shadow;
-  const counts = { steps: shadow.steps, skipped, compared, odd, unhandled, defined: defined.length, newest };
+  const counts = { steps: shadow.steps, skipped, compared, odd, unhandled, unwatched, defined: defined.length, newest };
   return { ...counts, events, a, b, milliseconds, fault, chunks, lines };
 }
 // Only what changes the walk, to measure the time

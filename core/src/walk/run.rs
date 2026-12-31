@@ -95,6 +95,9 @@ impl<'a, E: Eyes> Walk<'a, E> {
         s.newest = s.newest.max(id);
         if what == What::Array {
             let length = number_of_text(s.words.text(about));
+            if length.is_nan() {
+                return Err(Fault::Wrong("the length of a list"));
+            }
             s.lengths.insert(id, length);
         }
         Ok(())
@@ -376,7 +379,7 @@ impl<'a, E: Eyes> Walk<'a, E> {
             let last = gone.last.map(|i| self.state.code.names[i.name as usize].text.as_str());
             // It ended in the middle of a call: that call threw.
             if let Some(call) = gone.failed.take().filter(|_| last != Some("Return") && !gone.entered) {
-                self.node_of(&call, Val::Other)?;
+                self.node_of(&call, Val::Other, false)?;
             }
             self.eyes.leave(&mut self.state, &gone);
             // What a generator gives when it stops is what the call gives.
@@ -426,7 +429,7 @@ impl<'a, E: Eyes> Walk<'a, E> {
         if is_caught {
             let failed = f.failed.take().filter(|_| !f.entered);
             if let Some(call) = failed {
-                self.node_of(&call, Val::Other)?;
+                self.node_of(&call, Val::Other, false)?;
             }
             let s = &mut self.state;
             // Behind `throw x` it is no question whether something was thrown, and it is known what.

@@ -253,6 +253,8 @@ pub struct State<'a> {
     pub compared: u64,
     pub odd: u64,
     pub unhandled: HashMap<u32, u64>,
+    /// Functions of the page that ran without a step in the trace, as script:start, and how often
+    pub unwatched: HashMap<Word, u64>,
     pub position: u64,
     pub defined: Vec<u64>,
     pub is_in_literal: bool,
@@ -374,6 +376,7 @@ impl<'a> State<'a> {
             compared: 0,
             odd: 0,
             unhandled: HashMap::new(),
+            unwatched: HashMap::new(),
             position: 0,
             defined: Vec::new(),
             is_in_literal: false,
@@ -485,6 +488,12 @@ impl<'a> State<'a> {
     }
     pub(super) fn makes_code(&self, v: Val) -> bool {
         self.object(v).is_some_and(|o| o.what == What::Native && self.words.about(o.about).makes_code)
+    }
+    /// This was called, and no function of the trace ran for it.
+    pub(super) fn ran_unseen(&mut self, callee: Val) {
+        if let Some(o) = self.object(callee).filter(|o| o.what == What::Function).copied() {
+            *self.unwatched.entry(o.about).or_default() += 1;
+        }
     }
     pub fn about(&self, v: Val) -> &str {
         self.object(v).map_or("", |o| self.words.text(o.about))

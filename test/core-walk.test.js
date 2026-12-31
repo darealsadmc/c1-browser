@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { caseNamed } from '../bench/benchmark/cases.js';
 import { statementsOf } from '../bench/mixed/index.js';
-import { stepsOf } from '../src/shadow.js';
+import { Shadow, stepsOf } from '../src/shadow.js';
 import { traceOf } from '../src/step-traces.js';
 import { skip as noCore } from './core.js';
 import { compared, PRECISE, PROGRAM, WAYS } from './core-walk.js';
@@ -57,6 +57,32 @@ test('the core walks as JavaScript does through random instructions', { skip }, 
     const source = `${kinds[seed % 2]([...lines, end].join(' '), '')}([5, 12, 7, 30], 6, 11)`;
     same(await recordsOf(source), ['as for a dispatcher', 'cut anywhere']);
   }
+});
+
+// The steps without those of the functions with these names, as if their script had not been watched
+function stepsWithout(names, records) {
+  const [steps, parts] = [stepsOf(records), []];
+  let [from, unseen] = [0, null];
+  const enter = (f) => {
+    if (unseen || !names.includes(f.code.name)) return;
+    parts.push(steps.subarray(from, shadow.position));
+    unseen = f;
+  };
+  const at = (f) => {
+    if (!unseen || f === unseen) return;
+    [from, unseen] = [shadow.position, null];
+  };
+  const shadow = new Shadow([...records], { enter, at });
+  shadow.run(steps);
+  return Buffer.concat([...parts, steps.subarray(from)]);
+}
+test('both count the functions that ran without being watched', { skip }, async () => {
+  const records = await recordsOf(`const f1 = (x) => x, f2 = (x) => x, Made = function () { this.a = 1; };
+    const own = (x) => f1(x) + 1; own(1); f1(2); f2.call(null, 1); f2.apply(null, [1]); f2(...[1, 2]);
+    for (let i = 0; i < 4; i++) new Made(); [1, 2].map(f2); own.call(null, 1); f1(3);`);
+  const found = same(records, Object.keys(WAYS), stepsWithout(['f1', 'f2', 'Made'], records));
+  for (const { core, script } of found) assert.ok(core.unwatched && core.unwatched === script.unwatched);
+  for (const { core } of same(records)) assert.equal(core.unwatched, 0);
 });
 
 test('a difference is found, with its eye and its step', { skip }, async () => {

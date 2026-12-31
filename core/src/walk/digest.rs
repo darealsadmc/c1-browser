@@ -462,14 +462,18 @@ fn walked<const IS_PROGRAM: bool>(state: State, asked: &Question, clock: &dyn Fn
     let mut walk = Walk::new(state, eyes, asked.steps);
     let fault = walk.run().err();
     let took = clock() - begun;
-    let Walk { state: mut s, eyes, .. } = walk;
+    let Walk { state: mut s, mut eyes, .. } = walk;
+    // Neither side counts them in an order that has to be kept.
+    let unwatched = std::mem::take(&mut s.unwatched);
+    let unwatched = unwatched.iter().fold(0, |h, (word, n)| h ^ mix(eyes.word(&s, *word), *n as u32));
     let mut out = Vec::new();
     let mut put = |n: u64| out.extend_from_slice(&n.to_le_bytes());
     let unhandled = s.unhandled.values().sum();
     let [kind, first, second] = fault.as_ref().map_or([-1; 3], Fault::numbers);
-    let counts = [s.steps, s.skipped, s.compared, s.odd, unhandled, s.defined.len() as u64, s.newest as u64];
+    let own = [unhandled, unwatched as u64, s.defined.len() as u64, s.newest as u64];
+    let counts = [s.steps, s.skipped, s.compared, s.odd].into_iter().chain(own);
     let ends = [eyes.events, eyes.a as u64, eyes.b as u64, took, s.nodes.most_at_once() as u64];
-    counts.into_iter().chain(ends).chain([kind, first, second].map(|n| n as u64)).for_each(&mut put);
+    counts.chain(ends).chain([kind, first, second].map(|n| n as u64)).for_each(&mut put);
     put(eyes.chunks.len() as u64);
     for (number, step) in &eyes.chunks {
         put(*number as u64);
