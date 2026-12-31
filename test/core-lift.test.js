@@ -41,3 +41,23 @@ test('the VMs of the benchmark', { skip }, async () => {
   }
   assert.ok(found > 0, 'no script had a VM');
 });
+
+// Registers that hold BigInt values. The V8 test program of build 53 writes them into its trace; an older one does not
+// say what they are.
+const WITH_BIG = (more) => `((x) => {
+  const C = [0, 5n, 1, 2, 1, 3, 0, 9007199254740993n, 4, 5, 1, 0, 7n, 2, 5, 0, 3n, 1, 3, 5, 0, 1n, 1, 4, 5, 6], S = [], M = [x, 0n];
+  for (let p = 0; ; )
+    switch (C[p++]) {
+      case 0: S.push(C[p++]); break;
+      case 1: S.push(M[0]); break;
+      case 2: S.push(S.pop() * S.pop()); break;
+      case 3: S.push(BigInt.asUintN(64, S.pop() - (S.pop() << 3n))); break;
+      case 4: S.push(-S.pop() ^ ~S.pop()); break;
+      case 5: M[0] = S.at(-1); M[1] += M[0] & 0xffn; ${more} break;
+      case 6: return M.join() + typeof S[0] + S;
+    }
+})(12345678901234567890n)`;
+test('calculations with BigInts', { skip }, async () => {
+  for (const more of ['', 'if (M[1] > 100) M[1] -= 3n;', 'S.push(M[1] == 7 ? 1n : 2n);', 'M[M[1] % 2n] ??= M[1]++;'])
+    assert.ok(await compare(WITH_BIG(more), more || 'nothing more'), more);
+});

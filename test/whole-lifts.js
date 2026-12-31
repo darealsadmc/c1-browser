@@ -59,7 +59,7 @@ export function mineOf(records) {
   const dispatch = findDispatch(records);
   const lifted = dispatch && lift(records, { dispatch });
   const hasSums = hasSumsIn(records);
-  return lifted && inOrder(JSON.parse(liftOf(lifted, { beside: besideOf(lifted) }, { hasSums })));
+  return lifted && inOrder(JSON.parse(liftOf(lifted, { beside: besideOf(lifted) }, { hasSums, hasBig: true })));
 }
 /** { mine, other }: the lift of the JavaScript and the one of the core. `other.fault`: why there is none */
 export function both(records) {

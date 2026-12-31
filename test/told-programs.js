@@ -5,6 +5,7 @@ const marked = ([, , mark]) => (mark ? [mark] : []); // `assumed`
 export function told(v) {
   if (Array.isArray(v)) return v[0] === 'num' && v.length > 3 ? ['num', told(v[1]), ...marked(v)] : v.map(told);
   if (v === undefined) return { u: 0 };
+  if (typeof v === 'bigint') return { b: `${v}` };
   if (typeof v === 'number' && (!Number.isFinite(v) || Object.is(v, -0)))
     return { n: Object.is(v, -0) ? '-0' : `${v}` };
   return v;
@@ -12,7 +13,7 @@ export function told(v) {
 /** The same for a formula that is a text: num() marks the values that JSON does not have. */
 export function toldText(text) {
   const read = (f) => {
-    if (!Array.isArray(f)) return f;
+    if (!Array.isArray(f)) return typeof f?.bigint === 'string' ? { b: f.bigint } : f;
     if (f[0] === 'num' && f.length > 3) return ['num', f[3] === 'undefined' ? { u: 0 } : { n: f[3] }, ...marked(f)];
     return f.map(read);
   };

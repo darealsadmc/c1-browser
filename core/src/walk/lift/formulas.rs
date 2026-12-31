@@ -84,10 +84,15 @@ impl Lift<'_> {
                 Val::Text(*self.texts.entry(n).or_insert_with(|| all.text_of(s.texts.units(n))))
             }
             Val::Object(_) => told_id(s, v).map_or(Val::Other, Val::Object),
+            Val::BigInt(n) => self.all.texts.big(s.texts.big_of(n).clone()),
             v => v,
         }
     }
     pub(super) fn constant(&mut self, s: &mut State, v: Val) -> F {
+        if let Val::BigInt(n) = v {
+            let digits = self.all.word(&s.texts.big_of(n).text());
+            return self.all.make_as(Kind::NUM, &[Item::BigInt(digits)]);
+        }
         let v = self.value(s, v);
         self.all.constant(v)
     }

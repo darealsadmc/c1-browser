@@ -28,6 +28,7 @@ const HELPED: u32 = 2048; // Also what the helpers of the lift say to it
 const SOURCES: u32 = 256; // With the eyes of whoever asks where a value came from
 const FOR_CODE: u32 = 512; // With those of whoever makes a program of the formulas
 const FOR_SOME: u32 = 1024; // And only some objects are new, some functions are outside, and so on
+const BEGINS: u32 = 8192; // In several places in the middle, one after the other
 const KEEPS: u32 = 4096; // By a rule some nodes stay known, some functions are cut on their own, and lists are told whole
 
 #[inline]
@@ -100,6 +101,7 @@ impl<const IS_PROGRAM: bool> Digest<IS_PROGRAM> {
             Val::Bool(b) => 0x102 + b as u32,
             Val::Number(x) => of_number(x),
             Val::Text(n) => of_units(s.texts.units(n)),
+            Val::BigInt(n) => mix(0x106, of_text(&s.texts.big_of(n).text())),
             Val::Other => 0x104,
             Val::Thing(_) => 0x105,
             Val::Cut(n) => {
@@ -246,6 +248,7 @@ impl<const IS_PROGRAM: bool> Digest<IS_PROGRAM> {
                 format!("{beginning:?}")
             }
             Val::Number(x) => crate::value::text_of_number(x),
+            Val::BigInt(n) => format!("{}n", s.texts.big_of(n).text()),
             Val::Object(_) => s.object(node.v).map_or("?".into(), |o| match s.id_text(o.id) {
                 Ok(id) => format!("#{id} {}", s.words.text(o.about)),
                 Err(text) => format!("#{text}"),
@@ -296,12 +299,18 @@ impl<const IS_PROGRAM: bool> Digest<IS_PROGRAM> {
         s.cut_keeping(self.rules, |s, rule, node| self.keeps(s, rule, node, Place::NONE));
     }
     fn tells_contents(&mut self, s: &mut State, node: N) {
-        let Some(whole) = s.nodes.args(node).first().map(|n| s.v(*n)).filter(|_| self.how & KEEPS != 0) else { return };
-        let mut more = Vec::new();
-        for (cell, v) in s.contents_of(whole, s.steps % 2 == 0) {
-            more.extend([self.place(s, cell), self.value(s, v)]);
+        if self.how & KEEPS == 0 {
+            return;
         }
-        self.hear(s, "contents", &[], &more);
+        // The object it was called on, and what it was given first
+        let all: Vec<Val> = s.nodes.args(node).iter().take(2).map(|n| s.v(*n)).collect();
+        for whole in all {
+            let mut more = Vec::new();
+            for (cell, v) in s.contents_of(whole, s.steps % 2 == 0) {
+                more.extend([self.place(s, cell), self.value(s, v)]);
+            }
+            self.hear(s, "contents", &[], &more);
+        }
     }
     fn place_now(s: &State) -> [u32; 2] {
         s.top().map_or([0, 0], |f| [s.function(f).number, f.last.map_or(0, |i| i.offset + 1)])
@@ -561,7 +570,7 @@ impl<const IS_PROGRAM: bool> Eyes for Digest<IS_PROGRAM> {
         is_glance.then(|| s.texts.add_str("glance"))
     }
     fn leave(&mut self, s: &mut State, gone: &mut Frame) {
-        let more = [gone.id as u32, yes(gone.is_ghost), gone.last.map_or(0, |i| i.offset + 1)];
+        let more = [gone.id as u32, yes(gone.is_ghost), gone.last.map_or(0, |i| i.offset + 1), gone.newest];
         self.hear(s, "leave", &[gone.acc], &more);
         // Some give what they gave in another node, as where a reading chose the function.
         if self.how & SOURCES != 0 && gone.id % 3 == 1 && gone.acc != NONE {
@@ -649,6 +658,8 @@ struct Question<'a> {
     log: (u64, u64),
     settings: Settings,
     steps: &'a [u8],
+    /// Where it begins, if that is not at the beginning
+    parts: &'a [u8],
 }
 /// What test/core-walk.js asks, and what it gets.
 pub fn answer(question: &[u8], clock: &dyn Fn() -> u64) -> Result<Vec<u8>, Fault> {
@@ -666,7 +677,9 @@ pub fn answer(question: &[u8], clock: &dyn Fn() -> u64) -> Result<Vec<u8>, Fault
     let walks = bytes.number()?;
     let size = bytes.number()? as usize;
     let steps = bytes.take(size)?;
-    let asked = Question { how, every, log, settings, steps };
+    let size = bytes.number()? as usize;
+    let parts = bytes.take(size)?;
+    let asked = Question { how, every, log, settings, steps, parts };
     let mut shared = Shared { keys, ..Shared::default() };
     let mut out = Vec::new();
     for _ in 0..walks {
@@ -676,6 +689,18 @@ pub fn answer(question: &[u8], clock: &dyn Fn() -> u64) -> Result<Vec<u8>, Fault
         (out, texts) = walked(state, &asked, clock);
     }
     Ok(out)
+}
+fn run_parts<E: Eyes>(walk: &mut Walk<'_, E>, parts: &[u8]) -> Result<(), Fault> {
+    let bytes = &mut Bytes::new(parts);
+    walk.state.read_things(bytes)?;
+    for _ in 0..bytes.number()? {
+        walk.state.steps = bytes.long()?;
+        let end = bytes.long()? as usize;
+        let beginning = walk.state.read_beginning(bytes)?;
+        walk.begin(beginning, end);
+        walk.run()?;
+    }
+    Ok(())
 }
 fn walked<const IS_PROGRAM: bool>(state: State, asked: &Question, clock: &dyn Fn() -> u64) -> (Vec<u8>, Texts) {
     let eyes = Digest::<IS_PROGRAM> {
@@ -698,7 +723,7 @@ fn walked<const IS_PROGRAM: bool>(state: State, asked: &Question, clock: &dyn Fn
     };
     let begun = clock();
     let mut walk = Walk::new(state, eyes, &asked.steps, asked.steps.len());
-    let fault = walk.run().err();
+    let fault = if asked.how & BEGINS == 0 { walk.run() } else { run_parts(&mut walk, asked.parts) }.err();
     let took = clock() - begun;
     let Walk { state: mut s, mut eyes, .. } = walk;
     eyes.help(&mut s, |helped, s| helped.ends(s));

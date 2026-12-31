@@ -101,6 +101,7 @@ impl Formulas {
             Val::Undefined => "undefined",
             Val::Bool(_) => "boolean",
             Val::Number(_) => "number",
+            Val::BigInt(_) => "bigint",
             Val::Thing(_) | Val::Other => return None,
         })
     }
@@ -185,7 +186,13 @@ impl Formulas {
             "u32" => (bits as u32).into(),
             "f32" => f64::from(n as f32),
             // The nearest, and the even one of two that are equally near
-            "clamped" => if n.is_nan() { 0.0 } else { n.clamp(0.0, 255.0).round_ties_even() + 0.0 },
+            "clamped" => {
+                if n.is_nan() {
+                    0.0
+                } else {
+                    n.clamp(0.0, 255.0).round_ties_even() + 0.0
+                }
+            }
             _ => return None,
         }))
     }

@@ -220,6 +220,7 @@ fn mark_of(v: Val, texts: &mut Texts) -> u64 {
         Val::Object(n) => 1 << 40 | n as u64,
         Val::Cut(n) => 2 << 40 | n as u64,
         Val::Thing(n) => 3 << 40 | n as u64,
+        Val::BigInt(n) => 4 << 40 | n as u64,
         Val::Bool(b) => 2 + b as u64,
         Val::Undefined => 4,
         Val::Null => 5,

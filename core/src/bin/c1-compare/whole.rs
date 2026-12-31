@@ -58,6 +58,7 @@ pub fn value(all: &mut Formulas, v: Val) -> String {
         Val::Number(n) if !n.is_finite() => format!("{{\"n\":\"{}\"}}", text_of_number(n)),
         Val::Number(n) => text_of_number(n),
         Val::Text(n) => word(all, n),
+        Val::BigInt(n) => format!("{{\"b\":\"{}\"}}", all.texts.big_of(n).text()),
         Val::Object(n) => format!("{{\"o\":{n}}}"),
         Val::Cut(n) => format!("{{\"c\":{n}}}"),
     }

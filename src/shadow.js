@@ -242,7 +242,7 @@ const isTooBig = (v) => typeof v === 'bigint' && (v >> MOST_BITS !== 0n) && (v >
 export function calculate(op, a, b) {
   if (typeof a !== 'bigint' && typeof b !== 'bigint') return CALC[op](a, b);
   if (op === 'number' || op === '>>>') return OTHER;
-  if (!WITH_BIG.test(op) || typeof a === 'string' || typeof b === 'string') return CALC[op](a, b);
+  if (!WITH_BIG.test(op) || (op === '+' && (typeof a === 'string' || typeof b === 'string'))) return CALC[op](a, b);
   if (b !== undefined && typeof a !== typeof b) return OTHER;
   if ((op === '**' || op === '<<') && b > MOST_BITS) return OTHER;
   if (op === '>>' && b < -MOST_BITS) return OTHER;
@@ -622,7 +622,8 @@ export class Shadow {
       const regs = new Map(registers.map(([name, v]) => [name, { node: constant(v), epoch: -1 }]));
       const given = this.#given(acc, 'before');
       const pending = waits ? (v) => this.#given(v, i.name) : null;
-      const old = { outside: false, id: began, given: [], newest: this.#newest, since: 0 };
+      // Nobody saw the call, nor how many scopes of its own are around what runs there.
+      const old = { outside: false, id: began, given: [], passed: [], inner: NaN, newest: this.#newest, since: 0 };
       return { ...old, code, regs, acc: given, next, last: i, pending, ghosts: above };
     });
     return this;
@@ -1505,14 +1506,14 @@ export class Shadow {
         f.own?.delete(f.inner);
         f.found?.delete(-f.inner - 1);
         f.catches?.delete(f.inner);
-        if (f.thrown) (f.catches ??= new Map()).set(f.inner, f.thrown);
+        if (f.thrown && f.inner >= 0) (f.catches ??= new Map()).set(f.inner, f.thrown);
         f.thrown = null;
         f.inner++;
         if (acc.within) (f.withs ??= new Map()).set(f.inner, acc.within);
         else f.withs?.delete(f.inner);
         return;
       case 'PopContext':
-        f.inner = f.scopes?.get(o[0]) ?? 0;
+        f.inner = f.scopes?.get(o[0]) ?? (f.inner >= 0 ? 0 : NaN);
         return;
       case 'Return':
       case 'Jump':
@@ -1980,6 +1981,7 @@ export class Shadow {
   // `(a, ...rest) => rest` is a list of what the caller passed. Null if nobody saw all of that.
   #rest(f, v) {
     const { formals, passed } = f;
+    if (!formals) return null;
     const { list, at } = passed;
     const nodes = passed.slice(formals);
     if (list && at < formals) {
@@ -2044,15 +2046,15 @@ export class Shadow {
         { name: 'fresh', kind: 'names', args: [of] },
         new Ref(BOXES + ++this.#serial, 'Array', ''),
       );
-      f.names.since = this.steps;
+      f.names.v.since = this.steps;
     } else if (name === 'ForInPrepare') for (const register of outputsOf(i)) this.#put(f, register, f.names);
     else if (/^JumpIfForInDone/.test(name)) f.over = { at: this.#get(f, o[1]), names: this.#get(f, o[2]), i };
     else if (name === 'ForInNext') {
       const [names, at] = [this.#get(f, o[2]), this.#get(f, o[1])];
-      const { since } = f.names;
+      const { since } = names.v ?? {}; // Unknown if this walk began inside of the loop
       f.pending = (v) => {
         // V8 leaves out what is gone by now, and which name that was is not in the trace.
-        if (!isText(v) || !names.v || this.#deleted > since) return this.#given(v, name);
+        if (!isText(v) || since === undefined || this.#deleted > since) return this.#given(v, name);
         return this.#load(names, at, v);
       };
     } else return false;

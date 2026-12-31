@@ -140,6 +140,7 @@ enum Opcode {
     Number(u64),
     Text(u32), // Its name in `Keys`
     Object(Holder),
+    BigInt(u32),
     Else(u8),
 }
 fn opcode(s: &mut State, v: Val) -> Opcode {
@@ -148,6 +149,7 @@ fn opcode(s: &mut State, v: Val) -> Opcode {
         Val::Text(_) => s.key(v).map_or(Opcode::Else(0), Opcode::Text),
         Val::Object(_) | Val::Cut(_) => s.id_of(v).map_or(Opcode::Else(0), Opcode::Object),
         Val::Bool(is) => Opcode::Else(1 + is as u8),
+        Val::BigInt(n) => Opcode::BigInt(n),
         Val::Undefined => Opcode::Else(3),
         Val::Null => Opcode::Else(4),
         Val::Other | Val::Thing(_) => Opcode::Else(5),

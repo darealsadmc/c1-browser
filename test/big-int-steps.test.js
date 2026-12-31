@@ -83,6 +83,8 @@ test('what V8 answers with an error, and what is too long for the trace, is not 
     ['*', -HUGE, HUGE, OTHER],
     ['+', 1n, 2n, 3n],
     ['+', 'a', 2n, 'a2'],
+    ['-', '5', 2n, OTHER],
+    ['|', 2n, 'a', OTHER],
     ['-', 1n, HUGE, 1n - HUGE],
     ['==', 1n, 1, true],
     ['===', 1n, 1, false],

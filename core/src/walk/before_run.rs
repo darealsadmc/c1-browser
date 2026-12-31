@@ -61,6 +61,7 @@ fn add<T: PartialEq>(all: &mut Vec<T>, one: T) {
 fn is_index(s: &mut State, key: Val) -> bool {
     match key {
         Val::Number(_) => true,
+        Val::BigInt(n) => !s.texts.big_of(n).is_below(),
         Val::Text(n) => {
             let units = s.texts.units(n);
             !units.is_empty() && units.iter().all(|u| (48..58).contains(u))

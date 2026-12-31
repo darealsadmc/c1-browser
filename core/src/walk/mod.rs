@@ -6,6 +6,7 @@
 
 mod accessors;
 pub mod before_run;
+pub mod begin;
 pub mod book;
 mod by_name;
 mod calls;

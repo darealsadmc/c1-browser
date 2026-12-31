@@ -115,6 +115,7 @@ impl CopiedLists {
             Val::Number(x) if x == 0.0 && x.is_sign_negative() => "-0".encode_utf16().collect(),
             Val::Number(x) => text_of_number(x).encode_utf16().collect(),
             Val::Bool(is) => is.to_string().encode_utf16().collect(),
+            Val::BigInt(n) => s.texts.big_of(n).text().encode_utf16().collect(),
             Val::Null => "null".encode_utf16().collect(),
             _ => "undefined".encode_utf16().collect::<Vec<u16>>(),
         };
@@ -122,6 +123,7 @@ impl CopiedLists {
             Val::Text(_) => "string",
             Val::Number(_) => "number",
             Val::Bool(_) => "boolean",
+            Val::BigInt(_) => "bigint",
             Val::Null => "object",
             _ => "undefined",
         };

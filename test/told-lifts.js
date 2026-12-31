@@ -9,9 +9,9 @@ const str = JSON.stringify;
 export class Untold extends Error {}
 
 /** A value as c1-compare reads and writes it */
-export function valueOf(v) {
+export function valueOf(v, hasBig = false) {
   if (v === OTHER) return { x: 0 };
-  if (/^(bigint|symbol)$/.test(typeof v)) throw new Untold(typeof v);
+  if (typeof v === 'symbol' || (typeof v === 'bigint' && !hasBig)) throw new Untold(typeof v);
   if (!(v instanceof Ref)) return told(v);
   return v.what === 'text' ? { c: v.id } : { o: v.id };
 }
@@ -37,9 +37,9 @@ function sumOf(f, sums) {
 }
 /**
  * The lift as one line, without its shapes and ways. `more`: what else belongs into that line. `hasSums`: a sum stands
- * for each formula.
+ * for each formula. `hasBig`: a value can be a BigInt, which only the lift in Rust gives and nothing there reads yet.
  */
-export function liftOf(lifted, more = {}, { hasSums = false } = {}) {
+export function liftOf(lifted, more = {}, { hasSums = false, hasBig = false } = {}) {
   const sums = new Map();
   const formula = hasSums ? (f) => sumOf(f, sums) : told;
   const ofText = (f) => formula(toldText(f));
@@ -62,7 +62,7 @@ export function liftOf(lifted, more = {}, { hasSums = false } = {}) {
       if (v.what === COPY) copied.add(v.id);
       if (isHandler?.(v)) handlers.add(v.id);
     }
-    return valueOf(v);
+    return valueOf(v, hasBig);
   };
   const valueSeen = (v) => {
     kindOf(v);

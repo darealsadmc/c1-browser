@@ -13,6 +13,7 @@ one of these files changes, the Rust file beside it has to follow, and this tabl
 | `walk/decoders.rs` | `src/decoders.js` | a3989399, which is d8d545ed |
 | `walk/given.rs` | `src/given-values.js` | e6124475 |
 | `walk/own.rs` | `src/own-constants.js` | 5a504965 |
+| `walk/begin.rs` | `begin` of `src/shadow.js` | the commit that adds this line |
 | `walk/host.rs` | nothing: who asks, and the steps in pieces | |
 | `walk/dispatch.rs` | `Selections` and the search for a dispatcher of `src/lift.js` | the commit that adds this line |
 | `walk/remembered.rs` | `src/remembered.js` | the commit that adds this line |
@@ -44,7 +45,6 @@ core. Both searches in JavaScript are there for a time only. They go when nothin
 
 - the rules of chrome://c1 forbid WASM until build 53 (`test/page-core.test.js` waits for it);
 - c1-core.wasm is not there, or it is of another version than `src/`;
-- BigInt values in a trace;
 - `findDispatch` with `limits`, which only a test asks for.
 
 Where a walk is stopped or finds no room, the search for a dispatcher works out what it saw until then, as in JavaScript.
@@ -57,7 +57,7 @@ where the JavaScript calculates:
 
 - the sine, the logarithm, `Math.pow` and their like: V8 has its own, whose last digit can differ, so they are to be
   written after V8's and not taken from Rust;
-- BigInt, `parseInt` of a number above 2^53 in a base other than 10, and `Math.random`, which nobody can know.
+- `BigInt` in a formula of a program, `parseInt` of a number above 2^53 in a base other than 10, and `Math.random`, which nobody can know.
 
 `core/src/formula/accessor.rs` takes the half of `src/accessors.js` that reads formulas.
 
@@ -172,9 +172,7 @@ the eyes use it.
 
 ## Not taken yet
 
-- Of what only the formulas of a program need: `begin`, for a walk from the middle of a trace. C1 does not use this part
-  yet.
-
+- C1 does not use yet what only the formulas of a program need.
 - What `src/structure.js` does with code that is nested very deep: from `NESTED` levels on it keeps a jump instead of one
   more level, and from `MOST_LEVELS` on it writes cases. `core/src/flow/structure.rs` nests however deep that is.
 
@@ -204,8 +202,9 @@ first difference, time and memory. The way `as for sources` also has the eyes th
 `runsWith`, `oneOf`, `isShared`, `isAsked` and `everyRead`, and which list was passed entry by entry.
 
 `test/core-forms.test.js` compares what only the formulas of a program need, on small programs with one form of the
-language each, in three ways: everything is new, only some objects are new and some functions outside, and some
-formulas stay known behind a cut, some functions are cut on their own and each list is told whole. Its eyes
+language each, in four ways: everything is new; only some objects are new and some functions outside; some formulas
+stay known behind a cut, some functions are cut on their own and each list is told whole; and three walks from places
+in the middle, with what `statesAt` of `src/step-check.js` says of them. Its eyes
 choose by the numbers in the trace, so that both sides choose the same. Of 182 faults that were planted in the Rust such
 programs showed 169. The other 13, so nobody knows whether these are the same:
 
@@ -217,6 +216,21 @@ programs showed 169. The other 13, so nobody knows whether these are the same:
   are not known; a length below zero in the recording itself; a place behind the end of what is no list; a list of an
   instruction that is written behind its end, with what a search for decoders found; pop() on a stack that an
   interpreter made for itself; and the places behind an end, while the walk throws formulas away.
+
+`test/core-random-walks.test.js` compares random programs (`test/walk-programs.js`) in two more ways: some formulas stay
+known behind a cut and some functions are set aside, with every formula or only those of some objects. It asks for what
+lies in the lists that a function gets, and which values changed unseen. Of 40 faults that were planted in the
+JavaScript of `keep`, `setAside`, `contentsOf`, `unseen` and `results` 36 were shown. The other four cannot change an
+answer: a stretch that stays aside only takes room; the length of a list without a number is also in its names; and
+`contentsOf` looks into typed arrays, but the walk knows neither names nor a length of them, so it finds nothing there,
+nor would it in any other object. What a built-in function reads out of a typed array is told by neither side.
+
+The same test lets walks begin at random places of programs with generators, async functions, scopes that closures keep,
+errors and loops over names (`begin`, with what `statesAt` says of these places). Of 33 faults that were planted in the
+JavaScript 27 were shown. Three of the others cannot change an answer: what was set aside before only takes room, a
+length of before is told again for every list, and nobody asks when the registers of a waiting generator were written.
+Not shown, so not known to be the same: functions that ended without a word of the trace and lie between others that run
+(in these programs only below all others), and a walk that leaves functions out and then begins where it stopped.
 
 The way `with the helpers of the lift` has the first helpers of `src/lift.js` as well: `counted-from`, `unproven-numbers`
 (without the places in the code that it counts), `from-input` and `possible-flows`. Both sides (`test/helped.js`,
@@ -239,7 +253,7 @@ pieces, from its end and out of a text; others change lists with every function 
 planted, 83 were shown. Not shown: that a variable is only followed when it holds a text of the code, an address that
 lies before the one that was read, two registers of the same name in two functions, and what a function that has the
 values of its variables from elsewhere does to the name of an object. The other six cannot change an answer, such as
-`>=` for two times that are never the same. A BigInt in a list that sort() moves is not known in Rust.
+`>=` for two times that are never the same.
 
 Then came `code-literals` and `before-run`, with random lists and objects that the code spells out and random work of an
 interpreter before the first instruction of its program: 91 faults, 76 shown. That is seen after 40 reads, which stand
@@ -263,6 +277,12 @@ before a run, is compared there as well: of 18 planted faults 16 were shown, and
 of `src/lift.js`. `test/core-cutting.test.js` compares each answer of 3,300 random programs. Of 36 planted faults 35 were
 shown, and the other one cannot change an answer. The loops of a dispatcher are a set there, and their order is not
 compared.
+
+BigInt values are calculated in `value/big.rs` as `calculate` of `src/shadow.js` does it, up to 16,384 bits. The random
+programs of `test/walk-programs.js` have them in calculations, comparisons, lists, texts and keys: 2,750 walks in 13 ways
+were the same, and all of 16 faults planted in the JavaScript were shown. Only the V8 test program of build 53 writes
+them into a trace, `C1_HOOK` names it. A formula of the lift has them too, and what Rust makes of such a formula later on
+is not compared.
 
 `same-code`, which functions of two recordings are the same and which were made from a text more than once, is compared
 alone by `test/core-same-code.test.js`: random functions in two recordings, with functions inside of them, loops and one

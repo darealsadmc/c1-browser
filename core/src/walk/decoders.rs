@@ -178,6 +178,7 @@ pub(super) fn is_identical(s: &mut State, a: Val, b: Val) -> bool {
         (Val::Number(a), Val::Number(b)) => a.to_bits() == b.to_bits() || (a.is_nan() && b.is_nan()),
         (Val::Object(a), Val::Object(b)) | (Val::Cut(a), Val::Cut(b)) | (Val::Thing(a), Val::Thing(b)) => a == b,
         (Val::Bool(a), Val::Bool(b)) => a == b,
+        (Val::BigInt(a), Val::BigInt(b)) => a == b,
         _ => std::mem::discriminant(&a) == std::mem::discriminant(&b), // Those with one value
     }
 }

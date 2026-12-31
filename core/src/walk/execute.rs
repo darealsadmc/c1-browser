@@ -10,6 +10,7 @@ use super::state::{Caught, Frame, Pending, Register, State, Suspended, Thrown, C
 use super::words::{What, Word};
 use super::Walk;
 use crate::fault::Fault;
+use crate::value::big::Big;
 use crate::value::{Sign, Val, TYPES};
 
 const CAUGHT: i64 = 2; // The place of `e` in the scope of `catch (e)`
@@ -193,11 +194,18 @@ impl<E: Eyes> Walk<'_, E> {
         let b = self.state.constant(Val::Number(n));
         self.two(sign, a, b)
     }
+    // What `++` and `--` count by
+    fn one_for(&mut self, node: N) -> N {
+        let s = &mut self.state;
+        let is_big = matches!(s.v(node), Val::BigInt(_));
+        let one = if is_big { s.texts.big(Big::one()) } else { Val::Number(1.0) };
+        s.constant(one)
+    }
     // What `++` adds one to. What lies in memory can be a text the next time, which becomes a number first. A variable
     // of the interpreter that held a number counts something.
     fn counted(&mut self, node: N) -> N {
         let s = &mut self.state;
-        if s.is_numeric(node) {
+        if s.is_numeric(node) || matches!(s.v(node), Val::BigInt(_)) {
             return node;
         }
         let site = s.top().map(|f| s.code.site(f.code, f.last.map_or(0, |i| i.offset)));
@@ -215,6 +223,7 @@ impl<E: Eyes> Walk<'_, E> {
             Val::Number(_) => type_named("number"),
             Val::Text(_) | Val::Cut(_) => type_named("string"),
             Val::Bool(_) => type_named("boolean"),
+            Val::BigInt(_) => type_named("bigint"),
             Val::Undefined => type_named("undefined"),
             v if s.is_code(v) => type_named("function"),
             _ => type_named("object"),
@@ -254,10 +263,10 @@ impl<E: Eyes> Walk<'_, E> {
         let f = self.state.top()?;
         let of = self.state.function(f);
         if scope.is_current {
-            return Some(f.inner - 1);
+            return Some(f.inner? - 1);
         }
         let slot = of.register(i, 0).ok()?;
-        let at = if slot == CONTEXT { f.inner } else { f.scope_in(slot)? };
+        let at = if slot == CONTEXT { f.inner? } else { f.scope_in(slot)? };
         Some(at - of.number(i, 2) - 1)
     }
     // `catch (e)`: the scope begins with what was caught in it, which no bytecode writes there.
@@ -314,7 +323,7 @@ impl<E: Eyes> Walk<'_, E> {
     // Inside of `with (object) { k = 1; }` V8 asks the objects from the inside out which of them has `k`, and so does
     // the program.
     fn within(&mut self, key: N, at: u32) -> Within {
-        let inner = self.state.top().map_or(0, |f| f.inner);
+        let inner = self.state.top().and_then(|f| f.inner).unwrap_or(0);
         for level in (1..=inner).rev() {
             let Some(object) = self.state.top().and_then(|f| f.with_at(level)) else { continue };
             let Some(has) = self.has_name(object, key) else { return Within::NobodyKnows };
@@ -403,20 +412,20 @@ impl<E: Eyes> Walk<'_, E> {
             Does::True => self.state.constant(Val::Bool(true)),
             Does::False => self.state.constant(Val::Bool(false)),
             Does::Hole | Does::JumpLoop => self.state.constant(Val::Other),
-            Does::Constant => match pool(0) {
-                Val::Other => return Err(Fault::Refused("a BigInt")),
-                v => self.state.constant(v),
-            },
+            Does::Constant => self.state.constant(pool(0)),
             Does::Increase => {
-                let a = self.counted(acc);
-                self.with_number(Sign::Add, a, 1.0)
+                let (a, by) = (self.counted(acc), self.one_for(acc));
+                self.two(Sign::Add, a, by)
             }
             Does::ForInStep => {
                 let a = self.get(slot(0)?);
                 let next = self.with_number(Sign::Add, a, 1.0);
                 return self.put(slot(0)?, next);
             }
-            Does::Decrease => self.with_number(Sign::Subtract, acc, 1.0),
+            Does::Decrease => {
+                let by = self.one_for(acc);
+                self.two(Sign::Subtract, acc, by)
+            }
             Does::Negate => self.state.one(Op::Neg, acc),
             Does::BitNot => self.state.one(Op::BitNot, acc),
             Does::ToNumber if self.state.is_numeric(acc) => acc,
@@ -445,7 +454,7 @@ impl<E: Eyes> Walk<'_, E> {
                 let slot = slot(0)?;
                 let f = self.state.frame()?;
                 let inner = f.inner;
-                f.forms.own.retain(|own| own.at != inner);
+                f.forms.own.retain(|own| Some(own.at) != inner);
                 // It holds the scope from before now
                 if let Some(place) = f.registers.get_mut(slot as usize) {
                     place.node = NONE;
@@ -456,7 +465,7 @@ impl<E: Eyes> Walk<'_, E> {
             Does::PopContext => {
                 let slot = slot(0)?;
                 let f = self.state.frame()?;
-                f.inner = f.scope_in(slot).unwrap_or(0);
+                f.pop_scope(slot);
                 return Ok(());
             }
             Does::Nothing => return Ok(()),
@@ -839,7 +848,7 @@ impl<E: Eyes> Walk<'_, E> {
         registers.sort_by_key(|(_, r)| r.since);
         let (code, id) = (f.code, id.unwrap_or(f.id));
         let runs = s.suspended.entry(code).or_default();
-        let since = runs.get(&id).map_or(s.steps, |run| run.since);
+        let since = runs.get(&id).map_or(s.steps as i64, |run| run.since);
         runs.insert(id, Suspended { since, registers });
         Ok(())
     }
@@ -850,7 +859,7 @@ impl<E: Eyes> Walk<'_, E> {
         let of = &code.functions[f.code as usize];
         let given = f.registers.iter().enumerate().skip(of.argument(0) as usize).filter(|(_, r)| r.node != NONE);
         let given: Vec<(Slot, Val)> = given.map(|(slot, r)| (slot as Slot, nodes.v(r.node))).collect();
-        let mut runs: Vec<(u64, u64)> = Vec::new();
+        let mut runs: Vec<(i64, u64)> = Vec::new();
         for (id, run) in suspended.get(&f.code).into_iter().flatten() {
             let is_like = given.iter().filter(|(_, v)| !v.is_other()).all(|(slot, v)| {
                 let old = run.registers.iter().find(|(own, _)| own == slot).map(|(_, r)| nodes.v(r.node));

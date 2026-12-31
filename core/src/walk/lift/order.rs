@@ -66,6 +66,6 @@ mod tests {
         all.put_last(1, 10);
         let left: Vec<(i32, i32)> = all.iter().map(|(key, v)| (key, *v)).collect();
         assert_eq!(left, [(0, 0), (2, 2), (3, 30), (4, 4), (95, 95), (96, 96), (97, 97), (98, 98), (99, 99), (1, 10)]);
-        assert_eq!((all.get(1), all.get(5), all.has(3), all.len()), (Some(&10), None, true, 10));
+        assert_eq!((all.get(1), all.get(5), all.has(3), all.iter().count()), (Some(&10), None, true, 10));
     }
 }

@@ -53,19 +53,26 @@ export class Writer {
     const at = this.#next(bytes.length);
     this.#bytes.set(bytes, at);
   }
+  // Whether it is below 0, and its pieces of 32 bits, the lowest first
+  bigInt(v) {
+    const pieces = [];
+    for (let left = v < 0n ? -v : v; left; left >>= 32n) pieces.push(Number(left & 0xffffffffn));
+    this.number(v < 0n ? 1 : 0, pieces.length, ...pieces);
+  }
   constant(v) {
     const kinds = { number: 4, string: 5, bigint: 7 };
     const kind = kinds[typeof v] ?? [undefined, null, false, true].indexOf(v);
     const at = this.#next(kind === 4 ? 9 : 1);
     this.#view.setUint8(at, kind < 0 ? 6 : kind);
     if (kind === 5) this.text(v);
+    if (kind === 7) this.bigInt(v);
     if (kind === 4) this.#view.setFloat64(at + 1, v, true);
   }
   all() {
     return this.#bytes.subarray(0, this.#at);
   }
 }
-function operandOf(operand) {
+export function operandOf(operand) {
   if (typeof operand === 'number') return [operand > 0x7fffffff ? 1 : 0, operand];
   if (SPECIAL.includes(operand)) return [2, SPECIAL.indexOf(operand)];
   const [, kind, n] = /^([ra])(\d+)$/.exec(operand);
