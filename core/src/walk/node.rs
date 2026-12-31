@@ -161,13 +161,33 @@ pub struct Nodes {
     marks: Vec<u64>,
     left: Vec<N>, // Of a mark that is going on
     most: usize,  // How many there may be before the next look
+    /// By number, for whoever asks for them
+    notes: Option<Vec<Note>>,
+    serials: u32,
+}
+/// What is known of a node beside its formula
+#[derive(Clone, Copy, Default)]
+pub struct Note {
+    /// The function and the bytecode that read it first, both one more than they are, or 0
+    pub by: (u32, u32),
+    serial: u32,
 }
 const FIRST_LOOK: usize = 1 << 18;
 
 impl Default for Nodes {
     fn default() -> Self {
         let (all, calls, free, free_calls) = Default::default();
-        Nodes { all, calls, free, free_calls, marks: Vec::new(), left: Vec::new(), most: FIRST_LOOK }
+        Nodes {
+            all,
+            calls,
+            free,
+            free_calls,
+            marks: Vec::new(),
+            left: Vec::new(),
+            most: FIRST_LOOK,
+            notes: None,
+            serials: 0,
+        }
     }
 }
 impl Nodes {
@@ -218,18 +238,61 @@ impl Nodes {
     }
     /// The same node once more with another value
     pub fn with_value(&mut self, n: N, v: Val) -> N {
+        let made = self.copy(n, v, None);
+        if self.notes.is_some() {
+            self.serial_of(n);
+            *self.note(made) = *self.note(n);
+        }
+        made
+    }
+    /// The same calculation once more with other values
+    pub fn with_args(&mut self, n: N, args: &[N]) -> N {
+        let made = self.copy(n, self.v(n), Some(args));
+        if self.notes.is_some() {
+            *self.note(made) = Note { serial: 0, ..*self.note(n) };
+        }
+        made
+    }
+    fn copy(&mut self, n: N, v: Val, args: Option<&[N]>) -> N {
         let mut node = *self.get(n);
         node.v = v;
         node.flags &= !(ASKED | FIXED);
         match self.call(n).cloned() {
-            Some(call) => {
+            Some(mut call) => {
+                if let Some(args) = args {
+                    call.args = args.to_vec();
+                }
                 let made = self.add_call(node.op, call, v);
                 let args = self.get(made).args;
                 *self.get_mut(made) = Node { args, ..node };
                 made
             }
-            None => self.add(node),
+            None => {
+                for (one, arg) in node.args.iter_mut().zip(args.unwrap_or_default()) {
+                    *one = *arg;
+                }
+                self.add(node)
+            }
         }
+    }
+    pub fn keep_notes(&mut self) {
+        self.notes.get_or_insert_default();
+    }
+    pub fn note(&mut self, n: N) -> &mut Note {
+        let count = self.all.len();
+        let notes = self.notes.get_or_insert_default();
+        if notes.len() <= n as usize {
+            notes.resize(count.max(n as usize + 1), Note::default());
+        }
+        &mut notes[n as usize]
+    }
+    /// A number that no other node ever had. One that is there twice with two values has one.
+    pub fn serial_of(&mut self, n: N) -> u32 {
+        if self.note(n).serial == 0 {
+            self.serials += 1;
+            self.note(n).serial = self.serials;
+        }
+        self.note(n).serial
     }
 
     /// The function that a node is, if only that is known of it
@@ -290,7 +353,8 @@ impl Nodes {
     }
     /// Bytes that they take, about
     pub fn size(&self) -> usize {
-        self.all.capacity() * size_of::<Node>() + self.calls.capacity() * size_of::<Option<Call>>()
+        let notes = self.notes.as_ref().map_or(0, Vec::capacity) * size_of::<Note>();
+        self.all.capacity() * size_of::<Node>() + self.calls.capacity() * size_of::<Option<Call>>() + notes
     }
     pub fn count(&self) -> usize {
         self.all.len() - self.free.len()
@@ -338,6 +402,9 @@ impl Nodes {
             }
             *node = Node::new(Op::Free, Val::Other);
             self.free.push(n as N);
+            if let Some(note) = self.notes.as_mut().and_then(|notes| notes.get_mut(n)) {
+                *note = Note::default();
+            }
         }
         self.most = FIRST_LOOK.max(self.count() * 2);
     }

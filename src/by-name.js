@@ -17,6 +17,11 @@ const UNSEEN = 'before'; // And those that nobody was seen writing, with a numbe
 const made = new WeakMap(); // Records -> names of such variables
 const found = new WeakMap(); // Records -> Map position of the write in the trace -> { context, slot }
 
+/** What the walks until now found, for one elsewhere. */
+export const namesOf = (records) => ({
+  places: found.get(records) ?? new Map(),
+  names: made.get(records) ?? new Set(),
+});
 /** What a walk elsewhere found, for the next one here. */
 export function giveNames(records, places, names) {
   found.set(records, places);

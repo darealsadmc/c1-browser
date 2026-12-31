@@ -2,7 +2,7 @@
 // in verbs.js.
 import { doingLikeOne } from './call-sites.js';
 import { MOST_NAMED, RESTS } from './candidates.js';
-import { searchedBy } from './core.js';
+import { pickerFoundBy, searchedBy } from './core.js';
 import { isVm } from './is-vm.js';
 import { marked } from './known-names.js';
 import { byOpcode } from './operands.js';
@@ -486,6 +486,7 @@ export function vmVerbs(store, { str, int, hidden, alone, traces: open = vmOpene
             ...answer,
             browser: vm.browser,
             decoders_by: searchedBy(vm.records),
+            dispatcher_by: pickerFoundBy(vm.records),
             ...(all.length && { note: all.join('; ') }),
           };
         };

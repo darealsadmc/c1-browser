@@ -13,6 +13,8 @@ one of these files changes, the Rust file beside it has to follow, and this tabl
 | `walk/decoders.rs` | `src/decoders.js` | a3989399, which is d8d545ed |
 | `walk/given.rs` | `src/given-values.js` | e6124475 |
 | `walk/own.rs` | `src/own-constants.js` | f2772857 |
+| `walk/dispatch.rs` | `Selections` and the search for a dispatcher of `src/lift.js` | the commit that adds this line |
+| `walk/remembered.rs` | `src/remembered.js` | the commit that adds this line |
 | `walk/ways.rs` | `src/other-ways.js`, without `neverRan`, which reads the text of the scripts | the commit that adds this line |
 
 `src/bytecodes.js`, `src/literal-contents.js` and `src/standard.js` are not written again: `src/core.js` puts what they
@@ -23,14 +25,17 @@ One place turns the first into the second, where `src/lift.js` has `formulaOf`, 
 
 ## What C1 uses
 
-`decodersOf` of `src/decoders.js` asks `c1-core decoders` first (`src/core.js`, `walk/search.rs`), for `vm`, `deobfuscate`
-and whoever else calls it. `node scripts/interface.js copy <folder>` and `scripts/baseline.js` put the program beside the
-browser, and `src/platform.js` looks for it in `browser` of `C1_SRC`; `C1_CORE` names the target folder of a build
-instead. The answers of both commands say in `decoders_by` which of the two ran, and why it was not the core. The search
-in JavaScript is there for a time only. It goes when nothing on this list is left:
+`decodersOf` of `src/decoders.js` asks `c1-core decoders` first, and `findDispatch` of `src/lift.js` asks `c1-core
+dispatcher` (`src/core.js`, `walk/search.rs`), for `vm`, `deobfuscate` and whoever else calls them. `node
+scripts/interface.js copy <folder>` and `scripts/baseline.js` put the program beside the browser, and `src/platform.js`
+looks for it in `browser` of `C1_SRC`; `C1_CORE` names the target folder of a build instead. `decoders_by` and
+`dispatcher_by` in the answers say which of the two ran, and why it was not the core. Both searches in JavaScript are
+there for a time only. They go when nothing on this list is left:
 
 - the C1 page reads a VM in a worker of its own, and a page can start no program;
-- the program is not there, or it is of another version than `src/`.
+- the program is not there, or it is of another version than `src/`;
+- it tells nothing while it runs, and whoever waits cannot stop it and keep what was found until then;
+- `findDispatch` with `limits`, which only a test asks for.
 
 `core/src/formula` takes `src/formula.js` (evaluate, text, sum, sizes) as of the commit that adds this line. Both are
 compared on random formulas by `test/core-formula.test.js`; `C1_SEED` and `C1_COUNT` choose others. It says "not known"
@@ -51,7 +56,6 @@ and after they are made shorter, so that a fault which both have is seen as well
 - What only the formulas of a program need, all that hangs on `isNew` of the eyes: spreads, `for in`, accessors,
   closures with variables, rest parameters, aliases, `keep`, `setAside`, `begin`, `unseen`, `results`, classes with
   `super`, and how long a list is in the middle of an instruction.
-- `remembered` (`src/remembered.js`): lists that keep what was decoded from the program.
 
 ## Where the core refuses and JavaScript does not
 
@@ -68,6 +72,6 @@ otherwise is refused by both.
 ## How they are compared
 
 `test/core-walk.js` makes one number of every call of an eye on both sides, with the whole formulas and all values in
-them. `test/core-decoders.test.js` compares all that the search for decoders gives.
+them. `test/core-decoders.test.js` and `test/core-dispatcher.test.js` compare all that the two searches give.
 `node bench/core-walk.js FILE` does the first for a recorded trace and prints only counts, the eye and the step of the
 first difference, time and memory.

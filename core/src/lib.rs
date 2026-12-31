@@ -39,6 +39,11 @@ pub fn decoders(question: &[u8]) -> Result<Vec<u8>, Fault> {
     walk::search::decoders(question)
 }
 
+/// Says where the program of a VM picks the code that runs next.
+pub fn dispatcher(question: &[u8]) -> Result<Vec<u8>, Fault> {
+    walk::search::dispatcher(question)
+}
+
 fn written(reader: &Reader) -> Vec<u8> {
     let mut out = Vec::new();
     let mut put = |n: u32| out.extend_from_slice(&n.to_le_bytes());

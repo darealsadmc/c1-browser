@@ -27,7 +27,7 @@ test('how far it is grows with the trace, and every stage has a name', { skip },
   const stages = [...new Set(told.map((one) => one.stage))];
   for (const name of [
     'functions that decode texts, in JavaScript',
-    'dispatcher, first look',
+    'dispatcher, first look, in JavaScript',
     'lift, pass 1 of 2',
     'lift, pass 2 of 2',
   ])
@@ -39,7 +39,7 @@ test('how far it is grows with the trace, and every stage has a name', { skip },
 });
 
 for (const [stage, part] of [
-  ['dispatcher, first look', 0.5],
+  ['dispatcher, first look, in JavaScript', 0.5],
   ['lift, pass 1 of 2', 0.6],
   ['lift, pass 2 of 2', 0.3],
 ])

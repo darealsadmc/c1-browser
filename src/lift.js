@@ -18,12 +18,13 @@ import { BeforeRun } from './before-run.js';
 import { countedFrom } from './counted-from.js';
 import { areSame } from './always.js';
 import { programsOf } from './call-trace.js';
+import { dispatchFrom } from './core.js';
 import { CodeLiterals } from './code-literals.js';
 import { decodersOf } from './decoders.js';
 import { hasOwner, isStatic, num, sum, walk } from './formula.js';
 import { FromInput } from './from-input.js';
 import { GivenValues, isStandardObject } from './given-values.js';
-import { begins, isFuller, TooMuch, untilLimit, wasStopped } from './limit.js';
+import { begins, isFuller, saysSo, TooMuch, untilLimit, wasStopped } from './limit.js';
 import { CopiedLists } from './copied-lists.js';
 import { changerOf, movedBy } from './moved-handlers.js';
 import { KeptFormulas, KeptNode, stepsOfPosition } from './kept-formulas.js';
@@ -317,8 +318,22 @@ function readUntil(records, shadow, read, limits) {
 // { site, places, kind, path, heads, count, opcodes } of a dispatcher, or null. `places`: all sites that pick for it.
 // `which`: 1 is the most used one. `others` are the rest, the most used first. `fetch`: { start, offset } of the
 // bytecode that reads the program, if a person knows it. `limits` as in src/limit.js.
-export function findDispatch(records, { which = 1, limits, ...options } = {}) {
+// core/src/walk/dispatch.rs does the same, and is asked first. The search in here is only the way back.
+export function findDispatch(records, { limits, ...options } = {}) {
   endings.delete(records);
+  const found = limits ? null : inCore(records, options);
+  if (!found) return dispatchInJavaScript(records, { limits, ...options });
+  unseen.set(records, found.unwatched);
+  return found.dispatch;
+}
+function inCore(records, options) {
+  const decoders = decodersOf(records, options.most);
+  begins('dispatcher, in Rust');
+  saysSo();
+  return dispatchFrom(records, decoders, options);
+}
+/** The same search without the core. */
+export function dispatchInJavaScript(records, { which = 1, limits, ...options } = {}) {
   // The last instruction can read the number of the next one before the loop begins again. Then only a second look
   // finds it, which forgets nothing between two choices.
   for (const isKept of [false, true]) {
@@ -330,7 +345,7 @@ export function findDispatch(records, { which = 1, limits, ...options } = {}) {
       if (ended) endings.set(records, ended);
       return found;
     };
-    begins(`dispatcher, ${isKept ? 'second' : 'first'} look`);
+    begins(`dispatcher, ${isKept ? 'second' : 'first'} look, in JavaScript`);
     const found = look(1);
     if (found) return which === 1 ? found : look(which);
     if (wasStopped()) break;

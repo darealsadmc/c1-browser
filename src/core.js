@@ -1,7 +1,7 @@
 // What is asked of core/, the part of the analysis that is written in Rust, and what it says. It runs as a program of
 // its own, `c1-core`, and nothing in here is analysis: records go in as numbers, and answers come out as the objects
 // that the JavaScript beside it gives. Where no such program can run, as on the C1 page, that JavaScript is the answer.
-import { giveNames } from './by-name.js';
+import { giveNames, namesOf } from './by-name.js';
 import { OUTPUTS, ruleOf } from './bytecodes.js';
 import { keyOf } from './decoders.js';
 import { roomFor } from './limit.js';
@@ -9,7 +9,7 @@ import { Inner, literalContents } from './literal-contents.js';
 import { bothLongTexts, longTexts } from './long-texts.js';
 import { neverRan } from './other-ways.js';
 import { Buffer, native } from './platform.js';
-import { codesOf, givePage, Ref, stepsOf } from './shadow.js';
+import { codesOf, givePage, pageOf, Ref, stepsOf } from './shadow.js';
 import { STANDARD } from './standard.js';
 
 const MAGIC = 0x32573143;
@@ -108,6 +108,69 @@ export function writeLongTexts(to, records) {
   to.texts(constants);
   to.texts(inSource);
 }
+function placeOf(to, cell) {
+  const at = cell.search(/[. ]/);
+  to.text(cell.slice(0, at));
+  to.text(cell.slice(at + 1));
+}
+/** What a search for decoders found, for a walk behind it. */
+export function writeSettings(to, { calls = [], definitions = [], lists = [], answers = [], own } = {}) {
+  const all = [...calls];
+  to.number(all.length);
+  for (const [from, { to: end, gone, isGhost, steps, list, text }] of all) {
+    to.long(from);
+    to.long(end);
+    to.number(gone, isGhost ? 1 : 0, steps, list ? 1 : 0);
+    if (list) to.number(list.id);
+    else to.text(text);
+  }
+  to.number(definitions.length);
+  definitions.forEach((at) => to.long(at));
+  const ids = [...lists];
+  to.number(ids.length, ...ids);
+  const said = [...answers];
+  to.number(said.length);
+  for (const [place, answer] of said) {
+    placeOf(to, place);
+    to.number(answer ? 1 : 0);
+  }
+  to.number(own ? 1 : 0);
+  if (!own) return;
+  to.number(own.places.size);
+  for (const place of own.places) placeOf(to, place);
+  const objects = [...own.objects];
+  to.number(objects.length);
+  for (const [id, step] of objects) {
+    to.number(id);
+    to.long(step);
+  }
+}
+// What each question begins with: the bytecodes, and what earlier walks through the same trace found.
+function questionOf(records, codes) {
+  const to = new Writer();
+  to.number(VERSION);
+  writeCode(to, records, codes);
+  writeLongTexts(to, records);
+  const { page, names } = pageOf(records);
+  to.number(page ? 1 : 0);
+  if (page) {
+    to.number(page.id);
+    to.text(page.what);
+    to.text(page.about);
+  }
+  to.texts([...names]);
+  to.texts([...longTexts(records).refuted]);
+  const known = namesOf(records);
+  to.number(known.places.size);
+  for (const [position, { context, slot }] of known.places) {
+    to.long(position);
+    if (typeof context === 'number') to.number(0, context);
+    else to.number(...(context === 'eval' ? [1, 0] : [2, Number(context.slice(BEFORE.length))]));
+    to.text(String(slot));
+  }
+  to.texts([...known.names]);
+  return to;
+}
 
 // ---- What it says
 class Reader {
@@ -143,20 +206,26 @@ class Reader {
   }
 }
 
-const VERSION = 1; // Of question and answer. core/src/walk/search.rs has the same, or it says so and gives no answer
+const BEFORE = 'before'; // As src/by-name.js calls a variable that nobody was seen writing
+const VERSION = 2; // Of question and answer. core/src/walk/search.rs has the same, or it says so and gives no answer
 const WHOLE = 2 ** 53; // More steps than any trace has
 const MEGABYTE = 1 << 20;
-const asked = new WeakMap(); // Records -> who searched them, and why it was not the core
+const asked = new WeakMap(); // Records -> { decoders, dispatcher }: who looked for them, and why it was not the core
+const ask = (records, verb, to) => {
+  const { answer, why } = native(verb, to.all());
+  if (!asked.has(records)) asked.set(records, {});
+  asked.get(records)[verb] = why ? `JavaScript, because ${why}` : 'Rust';
+  return answer && new Reader(answer);
+};
 /** Who looked for the functions that decode texts: `Rust`, or `JavaScript` and why the core gave no answer. */
-export const searchedBy = (records) => asked.get(records);
+export const searchedBy = (records) => asked.get(records)?.decoders;
+/** The same for the place that picks the code of the next instruction. */
+export const pickerFoundBy = (records) => asked.get(records)?.dispatcher;
 /** What decodersOf() of src/decoders.js gives, or null if the core did not say it. */
 export function decodersFrom(records, most = Infinity) {
   const byNumber = codesOf(records);
   const codes = [...byNumber.values()];
-  const to = new Writer();
-  to.number(VERSION);
-  writeCode(to, records, codes);
-  writeLongTexts(to, records);
+  const to = questionOf(records, codes);
   to.texts([...STANDARD]);
   const { fields, globals, within } = neverRan(records, byNumber);
   to.texts([...fields]);
@@ -174,9 +243,8 @@ export function decodersFrom(records, most = Infinity) {
   to.bytes(stepsOf(records));
   to.long(Math.min(most, WHOLE));
   to.long(roomFor() * MEGABYTE);
-  const { answer, why } = native('decoders', to.all());
-  asked.set(records, why ? `JavaScript, because ${why}` : 'Rust');
-  return answer ? readDecoders(new Reader(answer), records, byNumber, most) : null;
+  const from = ask(records, 'decoders', to);
+  return from ? readDecoders(from, records, byNumber, most) : null;
 }
 function readDecoders(from, records, codes, most) {
   const code = () => codes.get(from.number());
@@ -216,6 +284,56 @@ function readDecoders(from, records, codes, most) {
     left,
   };
 }
+/**
+ * What findDispatch() of src/lift.js gives, as { dispatch, unwatched }, or null if the core did not say it. `decoders`:
+ * what decodersOf() gives for the same steps.
+ */
+export function dispatchFrom(records, decoders, { which = 1, fetch, most = Infinity }) {
+  const byNumber = codesOf(records);
+  const to = questionOf(records, [...byNumber.values()]);
+  writeSettings(to, decoders);
+  to.bytes(stepsOf(records));
+  to.long(roomFor() * MEGABYTE);
+  to.number(which, decoders.numbers.size || decoders.lists.size ? 1 : 0);
+  to.long(Math.min(most, decoders.isWhole ? WHOLE : decoders.left, WHOLE));
+  to.long(Math.min(most, WHOLE));
+  to.number(fetch ? 1 : 0);
+  if (fetch) to.number(fetch.start, fetch.offset);
+  const from = ask(records, 'dispatcher', to);
+  return from ? readDispatch(from, records, byNumber) : null;
+}
+function readDispatch(from, records, codes) {
+  let dispatch = null;
+  if (from.number()) {
+    const [plain, isKept] = [from.number() === 1, from.number() === 1];
+    const ids = () => new Set(from.many(() => from.number()));
+    const more = { isKept, ...(from.number() && { memories: { lists: ids(), notes: ids() } }) };
+    const chosen = readPlace(from, codes, more);
+    dispatch = { ...chosen, plain, others: from.many(() => readPlace(from, codes, more)) };
+  }
+  const unwatched = new Map(from.many(() => [from.text(), from.long()]));
+  readForTheNext(from, records);
+  return { dispatch, unwatched };
+}
+function readPlace(from, codes, more) {
+  const head = () => `${from.number()}:${from.number()}`;
+  const kind = from.text();
+  const [code, offset] = [from.number(), from.number()];
+  const places = new Set(from.many(() => `${from.text()}:${head()}`));
+  const [count, size] = [from.long(), from.number()];
+  const path = from.many(() => `.${from.number()}`).join('');
+  const { script, start } = from.number() ? codes.get(from.number()) : {};
+  const fetch = script === undefined ? undefined : { script, start, offset: from.number() };
+  const heads = new Set(from.many(head));
+  const passed = new Map(
+    from.many(() => {
+      const all = from.many(head).sort();
+      return [all.join(), all];
+    }),
+  );
+  const site = `${kind}:${code}:${offset}${places.size > 1 ? `+${places.size - 1}` : ''}`;
+  return { site, places, kind, code, count, opcodes: { size }, path, fetch, heads, passed, ...more };
+}
 const tablesIn = (all) =>
   new Map(
     all.map((t) => [
@@ -230,7 +348,7 @@ function readForTheNext(from, records) {
   for (const text of from.many(() => from.text())) longTexts(records).refute(text);
   const context = () => {
     const [kind, n] = [from.number(), from.number()];
-    return [n, 'eval', `before${n}`][kind];
+    return [n, 'eval', `${BEFORE}${n}`][kind];
   };
   const places = from.many(() => {
     const [position, where, isNumber, slot] = [from.long(), context(), from.number(), from.text()];

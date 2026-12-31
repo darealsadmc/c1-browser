@@ -42,8 +42,8 @@ impl Marks {
 }
 
 /// A set that remembers in which order its entries came, as those of JavaScript do
-struct Ordered<K> {
-    all: Vec<K>,
+pub(super) struct Ordered<K> {
+    pub all: Vec<K>,
     known: Option<HashSet<K>>, // When there are many
 }
 impl<K> Default for Ordered<K> {
@@ -53,13 +53,13 @@ impl<K> Default for Ordered<K> {
 }
 const FEW: usize = 16;
 impl<K: Copy + Eq + Hash> Ordered<K> {
-    fn has(&self, key: K) -> bool {
+    pub fn has(&self, key: K) -> bool {
         match &self.known {
             Some(known) => known.contains(&key),
             None => self.all.contains(&key),
         }
     }
-    fn add(&mut self, key: K) {
+    pub fn add(&mut self, key: K) {
         if self.all.last() == Some(&key) || self.has(key) {
             return;
         }
@@ -172,7 +172,7 @@ fn written(s: &mut State, values: &[Val]) -> Arguments {
     out.into()
 }
 // `Object.is`
-fn is_identical(s: &mut State, a: Val, b: Val) -> bool {
+pub(super) fn is_identical(s: &mut State, a: Val, b: Val) -> bool {
     match (a, b) {
         (Val::Text(a), Val::Text(b)) => s.texts.is_equal(a, b),
         (Val::Number(a), Val::Number(b)) => a.to_bits() == b.to_bits() || (a.is_nan() && b.is_nan()),

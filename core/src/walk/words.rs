@@ -31,6 +31,20 @@ pub enum What {
     Scope,
     Else,
 }
+impl What {
+    /// As the trace says it
+    pub fn of(what: &[u8]) -> What {
+        match what {
+            b"Array" => What::Array,
+            b"object" => What::Object,
+            b"typed" => What::Typed,
+            b"function" => What::Function,
+            b"native" => What::Native,
+            b"bound" => What::Bound,
+            _ => What::Else,
+        }
+    }
+}
 #[derive(Clone, Copy, Default)]
 pub struct About {
     pub is_pure: bool,

@@ -20,6 +20,10 @@ impl<'a> Bytes<'a> {
     pub fn new(bytes: &'a [u8]) -> Self {
         Bytes { bytes, at: 0 }
     }
+    /// Of all that was given
+    pub fn size(&self) -> usize {
+        self.bytes.len()
+    }
     pub fn take(&mut self, size: usize) -> Result<&'a [u8], Fault> {
         let end = self.at.checked_add(size).filter(|end| *end <= self.bytes.len());
         let end = end.ok_or(SHORT)?;

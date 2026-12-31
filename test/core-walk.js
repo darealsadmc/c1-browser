@@ -2,7 +2,7 @@
 // eye, in which step, and each formula that it got as a whole, with all values in it (core/src/walk/digest.rs). Where
 // the numbers part, both go there again and write down what they heard around that place.
 import { execFileSync } from 'node:child_process';
-import { Writer, writeCode, writeLongTexts } from '../src/core.js';
+import { Writer, writeCode, writeLongTexts, writeSettings } from '../src/core.js';
 import { decodersOf } from '../src/decoders.js';
 import { OTHER, Ref, Shadow, stepsOf } from '../src/shadow.js';
 import { core } from './core.js';
@@ -21,49 +21,14 @@ export const WAYS = {
 };
 
 // ---- What the core is asked
-function placeOf(to, cell) {
-  const at = cell.search(/[. ]/);
-  to.text(cell.slice(0, at));
-  to.text(cell.slice(at + 1));
-}
-function writeSettings(to, settings, newest) {
-  const { calls = new Map(), definitions = [], lists = new Set(), answers = new Map(), own } = settings ?? {};
-  to.number(calls.size);
-  for (const [from, { to: end, gone, isGhost, steps, list, text }] of calls) {
-    to.long(from);
-    to.long(end);
-    to.number(gone, isGhost ? 1 : 0, steps, list ? 1 : 0);
-    if (list) to.number(list.id);
-    else to.text(text);
-  }
-  to.number(definitions.length);
-  definitions.forEach((at) => to.long(at));
-  to.number(lists.size, ...lists);
-  to.number(answers.size);
-  for (const [place, answer] of answers) {
-    placeOf(to, place);
-    to.number(answer ? 1 : 0);
-  }
-  to.number(own ? 1 : 0);
-  if (!own) return;
-  to.number(own.places.size);
-  for (const place of own.places) placeOf(to, place);
-  const objects = Array.from({ length: newest + 1 }, (_, id) => [id, own.objects.get(id)]);
-  const known = objects.filter(([, step]) => step !== undefined);
-  to.number(known.length);
-  for (const [id, step] of known) {
-    to.number(id);
-    to.long(step);
-  }
-}
 /** The question that `answer` in core/src/walk/digest.rs reads, with its size in front. */
-export function questionOf(records, steps, how, { every, log = [0, 0], settings, newest = 0, walks = 1 }) {
+export function questionOf(records, steps, how, { every, log = [0, 0], settings, walks = 1 }) {
   const to = new Writer();
   writeCode(to, records);
   writeLongTexts(to, records);
   to.number(how);
   [every, ...log].forEach((n) => to.long(n));
-  writeSettings(to, settings, newest);
+  writeSettings(to, settings);
   to.number(walks);
   to.bytes(steps);
   const question = to.all();
@@ -317,7 +282,7 @@ export function compared(records, { how, isSecond = false }, { steps = stepsOf(r
   if (isSecond) {
     const { calls, definitions, lists, answers, own } = decodersOf([...records]);
     options.settings = { calls, definitions, lists, answers, own };
-    options.newest = fromJavaScript(records, steps, QUIET, { every: EVERY }).newest;
+    fromJavaScript(records, steps, QUIET, { every: EVERY }); // What it finds out is known in the next one
   }
   const ask = (more) => [
     fromCore(questionOf(others, steps, how, { ...options, ...more })),

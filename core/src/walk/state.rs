@@ -5,6 +5,7 @@ use super::by_name::{ByName, Found};
 use super::code::{Code, Function, Instruction, Literal, Slot};
 use super::node::{Call, Kind, Node, Nodes, Op, N, NONE};
 use super::place::{Holder, Key, Keys, Place, Set, Table, BEFORE, EVAL, GLOBAL, LENGTH, SCOPE};
+use super::remembered::Remembered;
 use super::words::{What, Word, Words};
 use crate::fault::Fault;
 use crate::regexp::RegExp;
@@ -166,6 +167,11 @@ pub struct Page {
     pub what_text: String,
     pub about: String,
 }
+impl Page {
+    pub fn new(id: Holder, what_text: String, about: String) -> Self {
+        Page { id, what: What::of(what_text.as_bytes()), what_text, about }
+    }
+}
 /// What one walk leaves for the next one through the same trace
 #[derive(Default)]
 pub struct Shared {
@@ -185,7 +191,7 @@ pub struct Settings {
     pub definitions: Vec<u64>,
     pub lists: Set<Holder>,
     pub answers: Table<(Holder, Key), bool>,
-    pub own: Option<Own>,
+    pub own: Option<Rc<Own>>,
 }
 /// A call that is left out, since what it gives is known
 #[derive(Clone, Copy)]
@@ -254,6 +260,7 @@ pub struct State<'a> {
     pub(super) patterns: Table<Holder, Pattern>, // Regular expressions that go on at their lastIndex
     pub(super) regexps: HashMap<Source, Rc<RegExp>>,
     pub(super) matches: Table<Holder, Match>,
+    pub(super) remembered: Option<Remembered>,
     pub(super) thrown: Option<(N, u64)>,
     pub(super) by_name: Option<ByName>,
     pub(super) epoch: i64,
@@ -379,6 +386,7 @@ impl<'a> State<'a> {
             patterns: Table::default(),
             regexps: HashMap::new(),
             matches: Table::default(),
+            remembered: None,
             thrown: None,
             by_name: code.by_name.then(ByName::default),
             epoch: 0,
@@ -696,6 +704,7 @@ impl<'a> State<'a> {
         all.extend(self.thrown.map(|(node, _)| node));
         all.extend(self.matches.values().flat_map(|m| m.pieces.iter().chain(&m.named)).map(|(_, node)| *node));
         all.extend(self.by_name.iter().flat_map(ByName::nodes));
+        all.extend(self.remembered.iter().flat_map(Remembered::nodes));
         for n in all {
             self.nodes.mark(n);
         }

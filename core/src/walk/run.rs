@@ -82,15 +82,7 @@ impl<'a, E: Eyes> Walk<'a, E> {
         let (what, about) = (self.word()?, self.word()?);
         let s = &mut self.state;
         let (what_word, about) = (s.words.of_bytes(what), s.words.of_bytes(about));
-        let what = match what {
-            b"Array" => What::Array,
-            b"object" => What::Object,
-            b"typed" => What::Typed,
-            b"function" => What::Function,
-            b"native" => What::Native,
-            b"bound" => What::Bound,
-            _ => What::Else,
-        };
+        let what = What::of(what);
         s.objects.push(Object { id, what, what_word, about });
         set(&mut s.by_object, id, Val::Object(s.objects.len() as u32 - 1));
         s.newest = s.newest.max(id);

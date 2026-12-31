@@ -1,6 +1,6 @@
 //! c1-core TABLES STEPS INDEX [goes-on]: reads the first two files and writes the third. Prints how many microseconds
 //! that took, without the files.
-//! c1-core walk, c1-core decoders: reads the size of a question, eight bytes, and the question from its standard input,
+//! c1-core walk, c1-core decoders, c1-core dispatcher: reads the size of a question, eight bytes, and the question from its standard input,
 //! and writes the answer to its standard output in the same way.
 
 use std::io::{stdin, stdout, Read, Write};
@@ -19,6 +19,7 @@ fn answers(verb: &str) -> Result<(), String> {
     }
     let answer = match verb {
         "walk" => c1_core::walk(&question, &|| begun.elapsed().as_micros() as u64),
+        "dispatcher" => c1_core::dispatcher(&question),
         _ => c1_core::decoders(&question),
     };
     let answer = answer.map_err(|fault| fault.to_string())?;
@@ -31,7 +32,7 @@ fn answers(verb: &str) -> Result<(), String> {
 fn run() -> Result<(), String> {
     let given: Vec<String> = env::args().skip(1).collect();
     let (tables, steps, out, goes_on) = match given.as_slice() {
-        [verb] if verb == "walk" || verb == "decoders" => return answers(verb),
+        [verb] if ["walk", "decoders", "dispatcher"].contains(&verb.as_str()) => return answers(verb),
         [tables, steps, out] => (tables, steps, out, false),
         [tables, steps, out, word] if word == "goes-on" => (tables, steps, out, true),
         _ => return Err("c1-core TABLES STEPS INDEX [goes-on]".into()),

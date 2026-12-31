@@ -4,7 +4,8 @@
 use super::eyes::{Eyes, Glanced};
 use super::node::{Kind, Op, CHAR, MADE, N, NONE};
 use super::place::{Holder, Key, Place, Table};
-use super::state::{Frame, Gives, LongTexts, Settings, Shared, Skipped, State};
+use super::search::settings;
+use super::state::{Frame, LongTexts, Settings, Shared, State};
 use super::{code, Walk};
 use crate::fault::Fault;
 use crate::table::Bytes;
@@ -366,27 +367,6 @@ struct Question<'a> {
     settings: Settings,
     steps: &'a [u8],
 }
-// `c12`, `global` or the number of an object
-fn holder_of(text: &str) -> Option<Holder> {
-    use super::place::{small_id, BEFORE, EVAL, GLOBAL, SCOPE};
-    let number = |text: &str| text.parse::<u64>().ok().and_then(|n| small_id(n).ok());
-    match text {
-        "global" => Some(GLOBAL),
-        "ceval" => Some(EVAL),
-        _ if text.starts_with("cbefore") => Some(BEFORE + number(&text[7..])?),
-        _ if text.starts_with('c') => Some(SCOPE | number(&text[1..])?),
-        _ => number(text),
-    }
-}
-fn long(bytes: &mut Bytes) -> Result<u64, Fault> {
-    Ok(bytes.number()? as u64 | (bytes.number()? as u64) << 32)
-}
-const WRONG: Fault = Fault::Tables("the name of a place");
-fn place_in(bytes: &mut Bytes, keys: &mut super::place::Keys) -> Result<(Holder, Key), Fault> {
-    let holder = String::from_utf16_lossy(&bytes.text()?);
-    let key = keys.of_units(&bytes.text()?);
-    Ok((holder_of(&holder).ok_or(WRONG)?, key))
-}
 /// What test/core-walk.js asks, and what it gets.
 pub fn answer(question: &[u8], clock: &dyn Fn() -> u64) -> Result<Vec<u8>, Fault> {
     let bytes = &mut Bytes::new(question);
@@ -395,46 +375,11 @@ pub fn answer(question: &[u8], clock: &dyn Fn() -> u64) -> Result<Vec<u8>, Fault
     let constants = crate::table::long_texts(bytes, &mut texts)?;
     let in_source = crate::table::long_texts(bytes, &mut texts)?;
     let how = bytes.number()?;
-    let every = long(bytes)?.max(1);
-    let log = (long(bytes)?, long(bytes)?);
+    let every = bytes.long()?.max(1);
+    let log = (bytes.long()?, bytes.long()?);
     let mut keys = super::place::Keys::default();
-    let mut settings = Settings { is_precise: how & PRECISE != 0, ..Settings::default() };
-    for _ in 0..bytes.number()? {
-        let [from, to] = [long(bytes)?, long(bytes)?];
-        let [gone, is_ghost, steps, is_list] = [bytes.number()?, bytes.number()?, bytes.number()?, bytes.number()?];
-        let gives = if is_list > 0 { Gives::List(bytes.number()?) } else { Gives::Text(texts.add(bytes.text()?)) };
-        let skipped = Skipped { to, gone: gone as i64, is_ghost: is_ghost > 0, steps: steps as u64, gives };
-        settings.calls.insert(from, skipped);
-    }
-    for _ in 0..bytes.number()? {
-        settings.definitions.push(long(bytes)?);
-    }
-    for _ in 0..bytes.number()? {
-        settings.lists.insert(bytes.number()?);
-    }
-    for _ in 0..bytes.number()? {
-        let place = place_in(bytes, &mut keys)?;
-        settings.answers.insert(place, bytes.number()? > 0);
-    }
-    if bytes.number()? > 0 {
-        let mut own = super::state::Own::default();
-        for _ in 0..bytes.number()? {
-            let (holder, key) = place_in(bytes, &mut keys)?;
-            own.places.insert(Place::new(holder, key));
-        }
-        for _ in 0..bytes.number()? {
-            let id = bytes.number()? as usize;
-            let step = long(bytes)?;
-            if id > question.len() + (1 << 16) {
-                return Err(WRONG);
-            }
-            if own.objects.len() <= id {
-                own.objects.resize(id + 1, None);
-            }
-            own.objects[id] = Some(step);
-        }
-        settings.own = Some(own);
-    }
+    let settings = settings(bytes, &mut texts, &mut keys)?;
+    let settings = Settings { is_precise: how & PRECISE != 0, ..settings };
     let walks = bytes.number()?;
     let size = bytes.number()? as usize;
     let steps = bytes.take(size)?;

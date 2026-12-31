@@ -51,6 +51,16 @@ impl<E: Eyes> Walk<'_, E> {
         if !s.inners.is_empty() && cell.is_some() {
             self.unpack(cell, v);
         }
+        if let Some((again, made)) = self.state.again(cell, key) {
+            for one in made.into_iter().filter(|n| self.state.nodes.get(*n).op == Op::Cell).collect::<Vec<N>>() {
+                let [object, key] = self.state.nodes.get(one).args;
+                self.eyes.load(&mut self.state, one, object, key);
+            }
+            let s = &mut self.state;
+            if s.is_same(s.v(again), v) {
+                return again;
+            }
+        }
         let s = &mut self.state;
         let held = if cell.is_some() { s.held_now(cell) } else { None };
         let node = held.map_or(NONE, |held| held.node);
@@ -166,6 +176,7 @@ impl<E: Eyes> Walk<'_, E> {
         let s = &mut self.state;
         if cell.is_some() {
             s.put_cell(cell, kept);
+            s.remember(cell, cell.holder(), key, kept);
             if let Some(id) = id.filter(|id| s.named.contains_key(id)) {
                 s.name_in(id, named);
             }
