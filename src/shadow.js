@@ -1188,6 +1188,7 @@ export class Shadow {
     return this.#frames.length > 1 && this.#paged.names.has(name) ? this.#paged.page : GLOBAL;
   }
   #store(object, key, node) {
+    if (object.v === undefined || object.v === null) return; // It throws, and nothing is written
     const variable = this.#aliases.get(object.v?.id)?.get(key.v);
     if (variable) return this.#store(...variable, node);
     if (this.#paged.page && object.v?.id === this.#paged.page.v.id) this.#namesOfPage(key, node.v);
