@@ -1,6 +1,8 @@
 //! c1-compare formulas FILE: works out and writes the formulas of a file, for test/core-formula.test.js. Every line has
 //! a formula and the moment at which it is asked about, and gets one with the value and one with the text.
 //!
+//! c1-compare regexp FILE: what a pattern finds, see searches.rs.
+//!
 //! c1-compare flow FILE: shortens the programs of a file, one in each line, for test/core-flow.test.js.
 //!
 //! c1-compare frames FILE: the same for the frames of calls, for test/core-frames.test.js.
@@ -23,6 +25,7 @@ mod keys;
 mod lifts;
 mod loops;
 mod nodes;
+mod searches;
 
 use c1_core::flow::carried::{reached, Says};
 use c1_core::flow::frames::{open_frames, Address, Found, Makes, Opened, Start};
@@ -651,8 +654,9 @@ fn main() -> ExitCode {
         "keys" => keys::told,
         "instructions" => nodes::told_all,
         "algorithms" => algorithms::named,
+        "regexp" => searches::searched,
         _ => {
-            eprintln!("c1-compare formulas|flow|frames|loops|explain|keys|instructions|algorithms FILE");
+            eprintln!("c1-compare formulas|flow|frames|loops|explain|keys|instructions|algorithms|regexp FILE");
             return ExitCode::FAILURE;
         }
     };

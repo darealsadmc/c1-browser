@@ -5,7 +5,7 @@ use super::eyes::Eyes;
 use super::formula::{is_whole, number};
 use super::node::{Node, Op, MADE, N, NONE};
 use super::place::{Holder, Key, Place, GLOBAL, LAST_INDEX};
-use super::state::{Held, State};
+use super::state::{Held, Match, State};
 use super::words::What;
 use super::Walk;
 use crate::value::Val;
@@ -13,6 +13,23 @@ use crate::value::Val;
 pub(super) const MOST_PASSED: usize = 50;
 
 impl<E: Eyes> Walk<'_, E> {
+    // A piece of a program that a regular expression found, see found().
+    fn piece_of_match(&mut self, list: Holder, name: Val, v: Val) -> Option<N> {
+        let s = &mut self.state;
+        let own = s.matches.get(&list)?;
+        let (is_old, epoch) = (s.is_old(own.epoch), own.epoch);
+        let pieces = if is_old { Vec::new() } else { own.pieces.clone() };
+        let piece = pieces.into_iter().find(|(key, _)| s.is_same(*key, name)).map(|(_, piece)| piece);
+        if let Some(piece) = piece.filter(|piece| s.is_same(s.v(*piece), v)) {
+            return Some(piece);
+        }
+        let groups = Val::Text(s.texts.add_str("groups"));
+        if v.is_ref() && s.is_same(name, groups) {
+            let pieces = s.matches.get(&list)?.named.clone();
+            s.matches.insert(s.id_of(v)?, Match { pieces, named: Vec::new(), epoch });
+        }
+        None
+    }
     // Reads a place. `v` is what V8 got there.
     pub(super) fn load(&mut self, object: N, key: N, v: Val) -> N {
         let s = &mut self.state;
@@ -26,10 +43,23 @@ impl<E: Eyes> Walk<'_, E> {
             self.names_of_page(name, v);
         }
         self.eyes.touch(&mut self.state, object, key);
+        if let Some(piece) = id.and_then(|id| self.piece_of_match(id, name, v)) {
+            return piece;
+        }
         let s = &mut self.state;
         let cell = s.place(object, key);
         if !s.inners.is_empty() && cell.is_some() {
             self.unpack(cell, v);
+        }
+        if let Some((again, made)) = self.state.again(cell, key) {
+            for one in made.into_iter().filter(|n| self.state.nodes.get(*n).op == Op::Cell).collect::<Vec<N>>() {
+                let [object, key] = self.state.nodes.get(one).args;
+                self.eyes.load(&mut self.state, one, object, key);
+            }
+            let s = &mut self.state;
+            if s.is_same(s.v(again), v) {
+                return again;
+            }
         }
         let s = &mut self.state;
         let held = if cell.is_some() { s.held_now(cell) } else { None };
@@ -119,6 +149,10 @@ impl<E: Eyes> Walk<'_, E> {
         let s = &mut self.state;
         let is_length = s.is_length(name);
         let named = s.key(name);
+        if let Some(mut own) = id.filter(|_| !s.matches.is_empty()).and_then(|id| s.matches.remove(&id)) {
+            own.pieces.retain(|(key, _)| !s.is_same(*key, name));
+            s.matches.insert(id.unwrap_or_default(), own);
+        }
         if let (Some(id), Some(LAST_INDEX)) = (id, named) {
             if let Some(pattern) = s.patterns.get_mut(&id) {
                 pattern.is_lost = false;
@@ -142,6 +176,7 @@ impl<E: Eyes> Walk<'_, E> {
         let s = &mut self.state;
         if cell.is_some() {
             s.put_cell(cell, kept);
+            s.remember(cell, cell.holder(), key, kept);
             if let Some(id) = id.filter(|id| s.named.contains_key(id)) {
                 s.name_in(id, named);
             }

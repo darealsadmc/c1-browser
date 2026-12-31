@@ -2476,7 +2476,12 @@ export class Shadow {
       if (native && name === 'bind' && v instanceof Ref) this.#bound.set(v.id, { epoch: this.#epoch, args });
       this.#eyes.call?.(node, f);
       const isCut = native && !lookedUp && !isSpread && name === 'splice' && this.#cutOff(receiver, args, was);
-      if (native && !isCut) for (const id of writtenBy(name, receiver, args)) this.#rewritten.set(id, this.steps);
+      const changed = native && !isCut ? writtenBy(name, receiver, args) : [];
+      for (const id of changed) {
+        this.#rewritten.set(id, this.steps);
+        this.#reached.delete(id); // How long it is now counts what was written before
+      }
+      if (changed.length) this.#eyes.rewrote?.(changed);
       isOver?.();
       return node;
     };
@@ -2793,6 +2798,13 @@ function withoutCall([callee, ...args], receiver, isLookedUp) {
 // The functions of a list that call another one with every entry, from the first to the last.
 const GOES_OVER = /^(every|filter|find|findIndex|flatMap|forEach|map|some)$/;
 const WRITES_FIRST = /^(assign|defineProperty|defineProperties|deleteProperty|getRandomValues|set|setPrototypeOf)$/;
+/** The formula of a call that is none: what lies in an object behind a call that changed it, `[…, object, key]`. */
+export const READ_NOW = 'read now';
+/** The object that a call of this name writes into, as a formula, or null: `['call', 'splice', list, …]`. */
+export const objectWritten = ([op, name, receiver, first]) => {
+  if (op !== 'call' || typeof name !== 'string') return null;
+  return WRITES.test(name) ? receiver : WRITES_FIRST.test(name) ? (first ?? null) : null;
+};
 /** Whether a function of the language with this name writes into an object that it gets. */
 export const isWriting = (name) => WRITES.test(name) || WRITES_FIRST.test(name);
 function writtenBy(name, receiver, args) {
@@ -2834,6 +2846,10 @@ const spread = (list) => ({ op: 'spread', args: [list], v: OTHER });
 const spreadLast = (args) => [...args.slice(0, -1), spread(args.at(-1))];
 const GLOBAL = constant(new Ref('global', 'scope', 'global'));
 const pagedIn = new WeakMap(); // Records -> what #namesOfPage found, so that the next walk knows it from the beginning
+/** What the walks until now found of the page, { page, names }, for one elsewhere. */
+export const pageOf = (records) => ({ page: pagedIn.get(records)?.page?.v, names: pagedIn.get(records)?.names ?? [] });
+/** What a walk elsewhere found of the page, for the next one here. */
+export const givePage = (records, page, names) => pagedIn.set(records, { page: page && constant(page), names });
 const LENGTH = constant('length');
 // Functions that change an object and leave each name in it that was there.
 const TAKES_NOTHING = /^(push|set|add|assign|fill)$/;

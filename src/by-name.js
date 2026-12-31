@@ -17,6 +17,17 @@ const UNSEEN = 'before'; // And those that nobody was seen writing, with a numbe
 const made = new WeakMap(); // Records -> names of such variables
 const found = new WeakMap(); // Records -> Map position of the write in the trace -> { context, slot }
 
+/** What the walks until now found, for one elsewhere. */
+export const namesOf = (records) => ({
+  places: found.get(records) ?? new Map(),
+  names: made.get(records) ?? new Set(),
+});
+/** What a walk elsewhere found, for the next one here. */
+export function giveNames(records, places, names) {
+  found.set(records, places);
+  made.set(records, names);
+}
+
 export class ByName {
   #at = new Map(); // Name -> its place, as far as it is known now
   #open = new Map(); // Name -> { v, node, writes }: the last value it was given, and the writes since the last read

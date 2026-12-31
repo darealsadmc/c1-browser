@@ -54,6 +54,9 @@ class Times {
     const [written, handed] = [this.#steps[id * 2], this.#steps[id * 2 + 1]];
     return written && handed <= written ? written - 1 : undefined;
   }
+  *[Symbol.iterator]() {
+    for (let id = 0; id * 2 < this.#steps.length; id++) if (this.get(id) !== undefined) yield [id, this.get(id)];
+  }
 }
 
 const MOST = 100_000; // Objects that are kept for one name, or for one place that makes them

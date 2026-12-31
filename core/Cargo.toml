@@ -22,3 +22,4 @@ codegen-units = 1
 panic = "abort"
 
 [workspace]
+members = ["wasm"]

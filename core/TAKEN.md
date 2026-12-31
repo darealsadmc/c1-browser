@@ -6,13 +6,47 @@ one of these files changes, the Rust file beside it has to follow, and this tabl
 
 | Rust | JavaScript | Commit |
 |---|---|---|
-| `walk/run.rs`, `execute.rs`, `memory.rs`, `calls.rs`, `formula.rs`, `state.rs`, `eyes.rs`, `node.rs` | `src/shadow.js` | 7d781135 and the repair of #505 |
+| `walk/run.rs`, `execute.rs`, `memory.rs`, `calls.rs`, `formula.rs`, `state.rs`, `eyes.rs`, `node.rs` | `src/shadow.js` | 5a504965 |
 | `walk/by_name.rs` | `src/by-name.js` | 91432fbd |
-| `walk/code.rs` | what a name of a bytecode does: `doingOf` of `src/shadow.js` | 7d781135 and the repair of #505 |
+| `walk/code.rs` | what a name of a bytecode does: `doingOf` of `src/shadow.js` | 5a504965 |
 | `walk/state.rs`, `LongTexts` | `src/long-texts.js` | 5ce9543e |
+| `walk/decoders.rs` | `src/decoders.js` | a3989399, which is d8d545ed |
+| `walk/given.rs` | `src/given-values.js` | e6124475 |
+| `walk/own.rs` | `src/own-constants.js` | 5a504965 |
+| `walk/host.rs` | nothing: who asks, and the steps in pieces | |
+| `walk/dispatch.rs` | `Selections` and the search for a dispatcher of `src/lift.js` | the commit that adds this line |
+| `walk/remembered.rs` | `src/remembered.js` | the commit that adds this line |
+| `walk/ways.rs` | `src/other-ways.js`, without `neverRan`, which reads the text of the scripts | the commit that adds this line |
 
-`src/bytecodes.js` and `src/literal-contents.js` are not written again: `test/core-walk.js` puts what they say into the
-tables that the core reads.
+`src/bytecodes.js`, `src/literal-contents.js` and `src/standard.js` are not written again: `src/core.js` puts what they
+say into the tables that the core reads.
+
+A `Node` of the walk is a value of one moment, and what a program is made of stands in `Formulas` of `core/src/formula`.
+One place turns the first into the second, where `src/lift.js` has `formulaOf`, and nothing behind it ever sees a `Node`.
+
+## What C1 uses
+
+`decodersOf` of `src/decoders.js` and `findDispatch` of `src/lift.js` ask the core first, for `vm`, `deobfuscate` and
+whoever else calls them. It runs inside of the same thread as WASM: `core/wasm` is a small crate around the core that has
+the names and the pointers, `src/in-core.js` is the other side of it, and `src/core.js` writes the questions and reads the
+answers of `walk/search.rs`. The steps of the trace are handed over in pieces (`walk/host.rs`), and after each piece the
+walk says how far it is and asks whether to go on.
+
+    cargo build --release -p c1-core-wasm --target wasm32-unknown-unknown
+
+`node scripts/interface.js copy <folder>` and `scripts/baseline.js` put it to the files of the C1 page, and Node takes it
+from there as well (`coreAt` of `src/platform.js`); `C1_CORE` names the target folder of a build instead. `decoders_by`
+and `dispatcher_by` in the answers, and "Searched in" on the C1 page, say which of the two ran and why it was not the
+core. Both searches in JavaScript are there for a time only. They go when nothing on this list is left:
+
+- the rules of chrome://c1 forbid WASM until build 53 (`test/page-core.test.js` waits for it);
+- c1-core.wasm is not there, or it is of another version than `src/`;
+- BigInt values in a trace;
+- `findDispatch` with `limits`, which only a test asks for.
+
+Where a walk is stopped or finds no room, the search for a dispatcher works out what it saw until then, as in JavaScript.
+JavaScript begins once more after it found no room, since it can collect garbage. The core does not: its memory never gets
+smaller.
 
 `core/src/formula` takes `src/formula.js` (evaluate, text, sum, sizes) as of the commit that adds this line. Both are
 compared on random formulas by `test/core-formula.test.js`; `C1_SEED` and `C1_COUNT` choose others. It says "not known"
@@ -67,18 +101,22 @@ not taken.
 - What only the formulas of a program need, all that hangs on `isNew` of the eyes: spreads, `for in`, accessors,
   closures with variables, rest parameters, aliases, `keep`, `setAside`, `begin`, `unseen`, `results`, classes with
   `super`, and how long a list is in the middle of an instruction.
-- `#found`: `exec()` and `match()` with a regular expression that reads the program and remembers where it stopped. The
-  core refuses such a trace there (`Fault::Refused`) and never answers differently.
-- `remembered` (`src/remembered.js`): lists that keep what was decoded from the program.
 
 ## Where the core refuses and JavaScript does not
 
-Only damaged traces have this: a number above 2^53, which JavaScript rounds, and an object or a text with a number above
-2^30. The core refuses them where they stand, JavaScript a few steps later or never. What V8 never writes otherwise is
-refused by both.
+`core/src/regexp.rs` finds what V8 finds and is not taken from anywhere: JavaScript asks V8 itself. It is used where a
+program is read with `exec()` or `match()`, and `test/core-regexp.test.js` compares it with V8 on random patterns. What
+it does not know is refused by name: the flag `v`, `i` together with `u`, `\p{…}`, groups with flags of their own, two
+groups with one name, a name with an escape, a negated class with `i` and letters above U+007F, more than 100 groups in
+one another, and a search of more than 50 million steps.
+
+Beside that only damaged traces have this: a number above 2^53, which JavaScript rounds, and an object or a text with a
+number above 2^30. The core refuses them where they stand, JavaScript a few steps later or never. What V8 never writes
+otherwise is refused by both.
 
 ## How they are compared
 
 `test/core-walk.js` makes one number of every call of an eye on both sides, with the whole formulas and all values in
-them. `node bench/core-walk.js FILE` does that for a recorded trace and prints only counts, the eye and the step of the
+them. `test/core-decoders.test.js` and `test/core-dispatcher.test.js` compare all that the two searches give.
+`node bench/core-walk.js FILE` does the first for a recorded trace and prints only counts, the eye and the step of the
 first difference, time and memory.

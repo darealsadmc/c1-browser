@@ -186,6 +186,13 @@ impl Function {
     fn operand(&self, i: &Instruction, n: u32) -> Option<Operand> {
         (n < i.count).then(|| self.operands[(i.first + n) as usize])
     }
+    pub fn operands(&self, i: &Instruction) -> &[Operand] {
+        &self.operands[i.first as usize..(i.first + i.count) as usize]
+    }
+    /// Where a jump goes
+    pub fn goal(&self, i: &Instruction) -> i64 {
+        self.number(i, i.count.wrapping_sub(1))
+    }
     pub fn number(&self, i: &Instruction, n: u32) -> i64 {
         match self.operand(i, n) {
             Some(Operand::Number(x)) => x,
@@ -241,7 +248,11 @@ impl Function {
         let sizes = self.literals.get(&offset)?;
         let mut fitting = sizes.iter().filter(|(size, _)| length.is_none_or(|length| length == *size as f64));
         let (_, only) = fitting.next()?;
-        if fitting.next().is_some() { None } else { *only }
+        if fitting.next().is_some() {
+            None
+        } else {
+            *only
+        }
     }
 }
 

@@ -7,6 +7,7 @@ import { serveInterface } from '../scripts/interface.js';
 import { readRecording } from '../src/recording.js';
 import { recordBytes } from '../src/record-writer.js';
 import { skip as noBrowser, start, until } from './c1-page.js';
+import { skip as noCore } from './core.js';
 import { skip as noHook } from './hook.js';
 import { Site } from './shop.js';
 import { LOOP, folderOf, traceFile } from './vm-loop.js';
@@ -121,6 +122,10 @@ test('a step shows its instruction, what was held and what changed', { skip, tim
   await c1(`document.querySelector('.sure').click()`);
   const reading = await until('the candidates', () => c1(`document.getElementById('view').innerText`), (s) => /Signs/.test(s)); // prettier-ignore
   assert.match(reading, /Not compared\s+Its result was not compared[^]+Compared[^]+Command\s+c1 vm/);
+  assert.match(
+    reading,
+    noCore ? /Searched in\s+Decoders: JavaScript/ : /Searched in\s+Decoders: Rust\s+Dispatcher: Rust/,
+  );
   await c1(part('Values'));
   const cells = await until('the registers', () => c1(rows('vm-cells')), (r) => r.length > 1); // prettier-ignore
   assert.match(cells.at(-1), /^registers\[2\] 5 10$/);

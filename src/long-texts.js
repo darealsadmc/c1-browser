@@ -56,6 +56,9 @@ class LongTexts {
   constructor(records) {
     this.#records = records;
   }
+  get refuted() {
+    return this.#refuted;
+  }
   // A text of the script that was not the one that the program read after all.
   refute(text) {
     this.#byLength?.get(text.length)?.delete(text);

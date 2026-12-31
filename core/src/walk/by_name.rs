@@ -14,8 +14,8 @@ pub struct Variable {
 /// What one walk finds out for the next one
 #[derive(Default)]
 pub struct Found {
-    at: Table<u64, Variable>, // Position of the write in the trace
-    made: Set<Key>,           // Names of variables that a direct eval made
+    pub at: Table<u64, Variable>, // Position of the write in the trace
+    pub made: Set<Key>,           // Names of variables that a direct eval made
 }
 struct Open {
     v: Val,

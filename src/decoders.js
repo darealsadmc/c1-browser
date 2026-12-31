@@ -11,6 +11,7 @@
 //
 // Asking whether an object that the script found by its name has a certain property says nothing if nobody ever wrote
 // into that object: that is a disguise for true or false.
+import { decodersFrom } from './core.js';
 import { GivenValues } from './given-values.js';
 import { begins, withLimit } from './limit.js';
 import { OwnConstants } from './own-constants.js';
@@ -65,13 +66,14 @@ const cache = new WeakMap(); // Records -> { known: Map of steps -> what was fou
 //   isWhole: the search came to the end of the trace, left: how many steps outside of `calls` it saw at most }.
 // Up to `most` steps outside of what was found are looked at, for whoever does not look further either. What was found
 // then holds for these steps: later ones can still show that a function is no decoder.
+// core/src/walk/decoders.rs does the same, and is asked first. The search in here is only the way back.
 export function decodersOf(records, most = Infinity) {
   if (!cache.has(records)) cache.set(records, { known: new Map(), search: null, seen: 0 });
   const kept = cache.get(records);
   const { known } = kept;
   if (known.has(Infinity)) return known.get(Infinity);
   if (!known.has(most)) {
-    const found = searchFor(records, most, kept);
+    const found = decodersFrom(records, most) ?? searchFor(records, most, kept);
     known.set(found.isWhole ? Infinity : most, found);
     if (found.isWhole) kept.search = null; // It holds as much as a whole walk does
     return found;
@@ -85,7 +87,7 @@ function searchFor(records, most, kept) {
   for (let steps = most; ; steps *= WIDER) {
     const { search } = kept;
     kept.search = null; // One that ends in the middle of an instruction cannot read on
-    const before = begins('functions that decode texts');
+    const before = begins('functions that decode texts, in JavaScript');
     const found = withLimit(search.where, () => search.to(steps));
     begins(before);
     Object.assign(kept, { search, seen: steps });
@@ -181,10 +183,12 @@ function searchIn(records) {
         fits: true,
         callers: new Set(), // Stacks that called it since its texts are these, and those before
         before: new Set(),
+        from: new Set(), // All stacks that called it
       };
       functions.set(code.number, f);
       const given = frame.given.slice(1);
       f.calls++;
+      f.from.add(above);
       // Without a parameter there is nothing to decode.
       if (!given.length || !given.every(isPlain)) refuse(f);
       if (f.fits) {
@@ -312,12 +316,18 @@ function foundIn({ functions, things, usedOutside, marks, lists, asked, own, sha
   const isBusy = ({ calls, texts, lists }) =>
     calls >= CALLS && (lists.size > 0 || new Set(texts.values()).size >= DIFFERENT);
   const numbers = new Set([...able].filter((n) => isBusy(functions.get(n))));
-  // One that was called less often is taken for the same if it works with something that these change.
+  // One that was called less often is taken for the same if it works with something that these change, or with a helper
+  // that only decoders call. A script can also have a copy in each of its functions, and most are hardly used.
   const busy = (s) => [...s.codes].some((c) => numbers.has(c));
   const shared = changed.filter((t) => [...t.changed].some(busy)).flatMap((t) => [...t.used]);
+  for (const [helper, { from }] of functions)
+    if (!able.has(helper) && [...from].every(inside) && [...from].some(busy)) shared.push(...from);
+  const shapeOf = (n) => Array.from(functions.get(n).code.at.values(), ({ name }) => name).join();
+  const shapes = new Set([...numbers].map(shapeOf));
   // One around everything else is the program itself, not a part of the disguise.
   const isPart = (c) => functions.get(c).steps < shadow.steps * PART;
   for (const s of shared) for (const c of s.codes) if (able.has(c) && isPart(c)) numbers.add(c);
+  for (const c of able) if (!numbers.has(c) && shapes.has(shapeOf(c))) numbers.add(c);
   const tables = new Map();
   const placesOf = (s) => [...s.codes].map((c) => functions.get(c).code);
   for (const n of numbers) {
@@ -361,3 +371,6 @@ function outermost(ranges) {
   }
   return out;
 }
+/** The same search without the core, to compare both. */
+export const inJavaScript = (records, most = Infinity) =>
+  searchFor(records, most, { known: new Map(), search: null, seen: 0 });
