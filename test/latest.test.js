@@ -6,7 +6,10 @@ import { pageModule } from './page-files.js';
 const { Latest } = await pageModule('latest.js');
 function slow() {
   const open = [];
-  const latest = new Latest((question) => new Promise((answer) => open.push({ question, answer })), () => {}); // prettier-ignore
+  const latest = new Latest(
+    (question) => new Promise((answer) => open.push({ question, answer })),
+    () => {},
+  );
   return { latest, open };
 }
 const turn = () =>

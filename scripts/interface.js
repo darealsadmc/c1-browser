@@ -14,11 +14,17 @@ const PACKAGED = { 'acorn.js': 'prettier/plugins/acorn' };
 // Our own files, and what they need of src/. A file in interface/ goes before one of the same name in src/.
 export function interfaceFiles() {
   const own = path.join(root, 'interface');
-  const files = new Map(fs.readdirSync(own).map(n => [n, path.join(own, n)]));
+  const files = new Map(fs.readdirSync(own).map((n) => [n, path.join(own, n)]));
   for (const [, from] of files) {
     if (!from.endsWith('.js')) continue;
-    for (const [, name] of fs.readFileSync(from, 'utf8').matchAll(/^(?:import|export)[^';]* from '\.\/([\w-]+\.js)';/gm)) {
-      if (!files.has(name)) files.set(name, PACKAGED[name] ? fileURLToPath(import.meta.resolve(PACKAGED[name])) : path.join(root, 'src', name));
+    for (const [, name] of fs
+      .readFileSync(from, 'utf8')
+      .matchAll(/^(?:import|export)[^';]* from '\.\/([\w-]+\.js)';/gm)) {
+      if (!files.has(name))
+        files.set(
+          name,
+          PACKAGED[name] ? fileURLToPath(import.meta.resolve(PACKAGED[name])) : path.join(root, 'src', name),
+        );
     }
   }
   return files;
@@ -30,20 +36,23 @@ export function copyInterface(folder) {
   const files = interfaceFiles();
   for (const [name, from] of files) fs.copyFileSync(from, path.join(to, name));
   // What the browser runs when somebody connects Claude on the C1 page, see docs/AGENTS.md.
-  fs.writeFileSync(path.join(to, 'connect.json'), JSON.stringify({ program: process.execPath, arguments: [path.join(root, 'src', 'cli.js')] }));
+  fs.writeFileSync(
+    path.join(to, 'connect.json'),
+    JSON.stringify({ program: process.execPath, arguments: [path.join(root, 'src', 'cli.js')] }),
+  );
   return files.size;
 }
 
 const TYPES = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml' };
 // Under the name a recording would have in the folder of kept ones.
-const nameOf = file => fs.statSync(file).mtime.toISOString().replace(/[-:Z]/g, '').replace(/[T.]/g, '-');
+const nameOf = (file) => fs.statSync(file).mtime.toISOString().replace(/[-:Z]/g, '').replace(/[T.]/g, '-');
 
 // What engine/brave/browser/c1/settings.cc takes: undefined when something in it is not valid.
 const USUAL = { private: false, session_mb: 1024, keep: false, kept_mb: 10240, every_call: [] };
 export const SETTINGS = { ...USUAL, restart: false };
-const isSize = n => Number.isInteger(n) && n >= 128 && n <= 1048576;
-const isSwitch = x => typeof x === 'boolean';
-const isSites = x => isSwitch(x) || (Array.isArray(x) && x.every(s => /^[^/\\@?#*%\s]+$/.test(s)));
+const isSize = (n) => Number.isInteger(n) && n >= 128 && n <= 1048576;
+const isSwitch = (x) => typeof x === 'boolean';
+const isSites = (x) => isSwitch(x) || (Array.isArray(x) && x.every((s) => /^[^/\\@?#*%\s]+$/.test(s)));
 const FITS = { private: isSwitch, keep: isSwitch, session_mb: isSize, kept_mb: isSize, every_call: isSites };
 function changed(settings, atStart, text) {
   const more = JSON.parse(text);
@@ -57,7 +66,7 @@ function changed(settings, atStart, text) {
 // the state; without `settings` it is that of a browser before build 53.
 export function serveInterface(recording, others = [], names = {}, more = {}) {
   const files = interfaceFiles();
-  const kept = new Map([recording, ...others].map(file => [nameOf(file), file]));
+  const kept = new Map([recording, ...others].map((file) => [nameOf(file), file]));
   const state = { recording: true, temporary: true, parts: [{ number: 1, size: 0 }], ...more };
   let rules = '{}';
   let agents = { level: 'read', sites: [], hidden: [] };
@@ -65,23 +74,49 @@ export function serveInterface(recording, others = [], names = {}, more = {}) {
   const added = [];
   const server = http.createServer((q, r) => {
     const name = q.url.slice(1).split('?')[0] || 'index.html';
-    const settings = name.startsWith('settings/') && state.settings && changed(state.settings, more.settings, decodeURIComponent(name.slice(9)));
+    const settings =
+      name.startsWith('settings/') &&
+      state.settings &&
+      changed(state.settings, more.settings, decodeURIComponent(name.slice(9)));
     if (settings) state.settings = settings;
-    if (name === 'state' || name === 'keep' || settings || /^(rules|agents|connect)\//.test(name) || name.startsWith('names/%7B')) {
+    if (
+      name === 'state' ||
+      name === 'keep' ||
+      settings ||
+      /^(rules|agents|connect)\//.test(name) ||
+      name.startsWith('names/%7B')
+    ) {
       if (name === 'keep') state.temporary = state.automatic = false;
-      if (name.startsWith('names/')) added.push(`${JSON.stringify({ ...JSON.parse(decodeURIComponent(name.slice(6))), person: true })}\n`);
+      if (name.startsWith('names/'))
+        added.push(`${JSON.stringify({ ...JSON.parse(decodeURIComponent(name.slice(6))), person: true })}\n`);
       if (name.startsWith('agents/')) agents = JSON.parse(decodeURIComponent(name.slice(7)));
-      if (name.startsWith('connect/')) claude = { doing: false, ok: name === 'connect/on', text: name === 'connect/on' ? 'Connected to Claude Code.' : 'Not connected to a Claude app.' };
+      if (name.startsWith('connect/'))
+        claude = {
+          doing: false,
+          ok: name === 'connect/on',
+          text: name === 'connect/on' ? 'Connected to Claude Code.' : 'Not connected to a Claude app.',
+        };
       if (name.startsWith('rules/')) rules = decodeURIComponent(name.slice(6));
       const parts = state.parts.map(({ number }) => ({ number, size: fs.statSync(recording).size }));
-      r.end(JSON.stringify({ ...state, claude, rules, agents: { ...agents, connected: Number(agents.level === 'act') }, parts }));
+      r.end(
+        JSON.stringify({
+          ...state,
+          claude,
+          rules,
+          agents: { ...agents, connected: Number(agents.level === 'act') },
+          parts,
+        }),
+      );
     } else if (name === 'names') r.end(JSON.stringify(names));
     else if (name === 'names/new') r.end(added.join(''));
     else if (name.startsWith('data/')) {
       const start = Number(name.split('/')[2]);
       fs.createReadStream(recording, { start, end: start + (4 << 20) - 1 }).pipe(r);
     } else if (name === 'kept') {
-      const list = [...kept].map(([began, file]) => ({ name: began, parts: [{ number: 1, size: fs.statSync(file).size }] }));
+      const list = [...kept].map(([began, file]) => ({
+        name: began,
+        parts: [{ number: 1, size: fs.statSync(file).size }],
+      }));
       r.end(JSON.stringify(list));
     } else if (name.startsWith('kept/')) {
       const [, began, , offset] = name.split('/');
@@ -94,7 +129,11 @@ export function serveInterface(recording, others = [], names = {}, more = {}) {
       r.end(name === 'index.html' ? text.replace(/.*"\/\/resources\/.*\n/g, '') : text);
     } else r.writeHead(404).end();
   });
-  return new Promise(done => { server.listen(0, '127.0.0.1', () => done({ url: `http://127.0.0.1:${server.address().port}/`, added, close: () => server.close() })); });
+  return new Promise((done) => {
+    server.listen(0, '127.0.0.1', () =>
+      done({ url: `http://127.0.0.1:${server.address().port}/`, added, close: () => server.close() }),
+    );
+  });
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

@@ -1,4 +1,5 @@
-// A data channel can carry more messages than are kept. What was read is found in every one, and what is missing is said.
+// A data channel can carry more messages than are kept. What was read is found in every one, and what is missing is
+// said.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { aroundTheGap, endsOf } from '../interface/frames.js';

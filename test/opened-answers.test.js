@@ -48,7 +48,10 @@ test('the panel has the numbers of the events, opens its rows, and marks the wor
   const { panel, told } = await call('show_site', {});
   assert.equal(panel.totals.reads, total);
   assert.equal(panel.live, true);
-  assert.equal(panel.activity.find((l) => l.kind === 'take').counts.reduce((a, b) => a + b), total);
+  assert.equal(
+    panel.activity.find((l) => l.kind === 'take').counts.reduce((a, b) => a + b),
+    total,
+  );
   assert.ok(told.totals.events > 0);
   const answers = [panel, told];
   for (const { group, count } of panel.reads) {
@@ -60,7 +63,10 @@ test('the panel has the numbers of the events, opens its rows, and marks the wor
   const { panel: requests } = await call('show_site', { row: 'host', name: host.url });
   assert.ok(requests.lines.length > 0);
   for (const answer of [...answers, requests]) {
-    assert.deepEqual(outside(answer).filter((s) => s.includes(CANARY)), []);
+    assert.deepEqual(
+      outside(answer).filter((s) => s.includes(CANARY)),
+      [],
+    );
     assert.deepEqual(unknownFields(answer), []);
   }
   await assert.rejects(call('show_site', { page: 99 }), /no page 99/);

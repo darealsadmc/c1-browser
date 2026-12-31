@@ -1,5 +1,5 @@
-// A recording can lack the page itself. The browser then shows its own page that says so, and a replay does not wait for
-// that one: it plays a game and asks for the address again and again (197).
+// A recording can lack the page itself. The browser then shows its own page that says so, and a replay does not wait
+// for that one: it plays a game and asks for the address again and again (197).
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { skip } from './c1-page.js';

@@ -41,8 +41,7 @@ export function shownValue(value) {
 const wayOf = (name) => (/^\$|^[^() ]*$/.test(name) ? ((readPath(name) && wayTo(readPath(name))) ?? name) : name);
 
 // Whether a value was sent under this name: "body v" for v[0] and v[1], when v came twice.
-const wasSentAs = ({ at, name: own }, name) =>
-  own !== undefined && name === wayAsSent(at, own);
+const wasSentAs = ({ at, name: own }, name) => own !== undefined && name === wayAsSent(at, own);
 
 // The value of one name among { at, name, text }. With members, all of them one after the other.
 function pick(fields, name) {

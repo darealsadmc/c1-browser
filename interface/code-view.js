@@ -94,8 +94,8 @@ export class CodeView {
     return this.#state.pressed ?? this.#lines?.at[this.#state.chosen];
   }
 
-  // Shows a script, at a character when one is given. height: that of a place, which holds as long as the same functions
-  // are folded.
+  // Shows a script, at a character when one is given. height: that of a place, which holds as long as the same
+  // functions are folded.
   show(doc, at, height) {
     if (this.#doc !== doc) {
       const same = this.#doc?.id === doc.id;
@@ -198,7 +198,8 @@ export class CodeView {
     });
     this.#widen();
   }
-  // Every line is as wide as the widest seen so far. The number of a line only stays at the edge as far as the line goes.
+  // Every line is as wide as the widest seen so far. The number of a line only stays at the edge as far as the line
+  // goes.
   #widen() {
     const widest = Math.max(this.#widest, ...[...this.rows.children].map((row) => row.offsetWidth));
     if (widest === this.#widest) return;

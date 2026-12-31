@@ -10,12 +10,14 @@ export function showTip(at, ...lines) {
   tip.style.left = `${Math.max(6, Math.min(innerWidth - width - 6, at.clientX + 14))}px`;
   tip.style.top = `${Math.max(6, Math.min(innerHeight - height - 6, at.clientY + 14))}px`;
 }
-export const hideTip = () => { tip.hidden = true; };
+export const hideTip = () => {
+  tip.hidden = true;
+};
 
-const weigh = { run: i => i.ms, take: callsOf, send: () => 1, store: i => i.count ?? 1, message: () => 1 };
+const weigh = { run: (i) => i.ms, take: callsOf, send: () => 1, store: (i) => i.count ?? 1, message: () => 1 };
 const sayWeight = { run: millis, take: count, send: count, store: count, message: count };
 const UNITS = { run: '', take: ' calls', send: ' requests', store: ' writes', message: ' messages' };
-export const colour = name => {
+export const colour = (name) => {
   const probe = el('span');
   probe.style.color = `var(--${name})`;
   document.body.append(probe);
@@ -24,13 +26,16 @@ export const colour = name => {
   return out;
 };
 const STEPS = [100, 200, 500, 1000, 2000, 5000, 10000, 15000, 30000, 60000, 120000, 300000, 600000, 1800000, 3600000];
-const since = ms => (ms < 60000 ? `${Number((ms / 1000).toPrecision(2))} s` : `${Math.floor(ms / 60000)}:${String(Math.round(ms % 60000 / 1000)).padStart(2, '0')}`);
+const since = (ms) =>
+  ms < 60000
+    ? `${Number((ms / 1000).toPrecision(2))} s`
+    : `${Math.floor(ms / 60000)}:${String(Math.round((ms % 60000) / 1000)).padStart(2, '0')}`;
 
 // The moment the views stand at, when somebody chose one.
 function playhead(g, { from, to, head }, width, height) {
   if (head === undefined || head === null || head < from || head > to) return;
   g.fillStyle = colour('brand');
-  g.fillRect(Math.round((head - from) / (to - from) * width) - 1, 0, 2, height);
+  g.fillRect(Math.round(((head - from) / (to - from)) * width) - 1, 0, 2, height);
 }
 
 // The whole visit in one low row, on every view. Dragging picks a time, a click goes to a moment.
@@ -42,23 +47,28 @@ export class Strip {
 
   constructor(picked, put) {
     const { node } = this;
-    const time = x => this.#data.from + Math.max(0, Math.min(1, x / node.clientWidth)) * (this.#data.to - this.#data.from);
-    node.onpointerdown = e => {
+    const time = (x) =>
+      this.#data.from + Math.max(0, Math.min(1, x / node.clientWidth)) * (this.#data.to - this.#data.from);
+    node.onpointerdown = (e) => {
       this.#drag = e.offsetX;
       node.setPointerCapture(e.pointerId);
     };
-    node.onpointermove = e => {
+    node.onpointermove = (e) => {
       this.#hover = e.offsetX;
       this.#draw();
       const at = time(e.offsetX);
-      showTip(e, el('b', {}, `${((at - this.#data.from) / 1000).toFixed(3)} s`), el('span', { class: 'soft' }, clock(at)));
+      showTip(
+        e,
+        el('b', {}, `${((at - this.#data.from) / 1000).toFixed(3)} s`),
+        el('span', { class: 'soft' }, clock(at)),
+      );
     };
     node.onpointerleave = () => {
       this.#hover = null;
       this.#draw();
       hideTip();
     };
-    node.onpointerup = e => {
+    node.onpointerup = (e) => {
       const [a, b] = [this.#drag, e.offsetX].sort((x, y) => x - y);
       this.#drag = null;
       if (b - a > 4) picked(time(a), time(b));
@@ -83,7 +93,7 @@ export class Strip {
     const bins = kinds.map(() => new Float64Array(n));
     for (const i of items) {
       const kind = kinds.indexOf(i.kind);
-      if (kind >= 0) bins[kind][Math.min(n - 1, Math.max(0, Math.floor((i.at - from) / (to - from) * n)))]++;
+      if (kind >= 0) bins[kind][Math.min(n - 1, Math.max(0, Math.floor(((i.at - from) / (to - from)) * n)))]++;
     }
     node.width = width * devicePixelRatio;
     node.height = height * devicePixelRatio;
@@ -96,12 +106,17 @@ export class Strip {
       g.fillStyle = colour(kind);
       for (let k = 0; k < n; k++) {
         if (!bins[row][k]) continue;
-        const whole = Math.max(2, Math.sqrt(total[k]) / most * (height - 2));
+        const whole = Math.max(2, (Math.sqrt(total[k]) / most) * (height - 2));
         const below = bins.slice(0, row).reduce((sum, b) => sum + b[k], 0);
-        g.fillRect(k * width / n, height - whole * (below + bins[row][k]) / total[k], Math.max(1, width / n - 1), whole * bins[row][k] / total[k]);
+        g.fillRect(
+          (k * width) / n,
+          height - (whole * (below + bins[row][k])) / total[k],
+          Math.max(1, width / n - 1),
+          (whole * bins[row][k]) / total[k],
+        );
       }
     });
-    const x = at => (at - from) / (to - from) * width;
+    const x = (at) => ((at - from) / (to - from)) * width;
     const shown = head === null || head === undefined ? range : [from, head];
     if (shown) {
       g.fillStyle = colour('card');
@@ -138,7 +153,7 @@ export class Lanes {
   // `picked` gets a time that was dragged over, `put` one that was clicked.
   constructor(picked, put = () => {}) {
     this.#picked = picked;
-    this.node.onpointermove = e => {
+    this.node.onpointermove = (e) => {
       this.#hover = e.offsetX;
       this.#draw();
       this.#tell(e);
@@ -148,11 +163,11 @@ export class Lanes {
       this.#draw();
       hideTip();
     };
-    this.node.onpointerdown = e => {
+    this.node.onpointerdown = (e) => {
       this.#drag = e.offsetX;
       this.node.setPointerCapture(e.pointerId);
     };
-    this.node.onpointerup = e => {
+    this.node.onpointerup = (e) => {
       const [a, b] = [this.#drag, e.offsetX].sort((x, y) => x - y);
       this.#drag = null;
       if (b - a > 4) this.#picked(this.#time(a), this.#time(b));
@@ -164,26 +179,44 @@ export class Lanes {
 
   set(data) {
     this.#data = data;
-    this.#kinds = Object.keys(KINDS).filter(k => k !== 'run' || data.isSampled);
+    this.#kinds = Object.keys(KINDS).filter((k) => k !== 'run' || data.isSampled);
     this.node.style.height = `${this.#kinds.length * LANE + AXIS}px`;
     const n = Math.max(20, Math.floor(this.node.clientWidth / 6));
     const long = data.to - data.from || 1;
-    this.#bins = Object.fromEntries(this.#kinds.map(k => [k, new Float64Array(n)]));
+    this.#bins = Object.fromEntries(this.#kinds.map((k) => [k, new Float64Array(n)]));
     for (const i of data.items) {
-      const at = Math.floor((i.at - data.from) / long * n);
+      const at = Math.floor(((i.at - data.from) / long) * n);
       if (at >= 0 && i.kind in this.#bins) this.#bins[i.kind][Math.min(n - 1, at)] += weigh[i.kind](i);
     }
-    this.node.setAttribute('aria-label', `Activity over time: ${Object.entries(this.#bins).map(([k, b]) => `${KINDS[k]} ${sayWeight[k](b.reduce((x, y) => x + y, 0))}`).join(', ')}`);
+    this.node.setAttribute(
+      'aria-label',
+      `Activity over time: ${Object.entries(this.#bins)
+        .map(([k, b]) => `${KINDS[k]} ${sayWeight[k](b.reduce((x, y) => x + y, 0))}`)
+        .join(', ')}`,
+    );
     this.#draw();
   }
 
-  #time(x) { return this.#data.from + x / this.node.clientWidth * (this.#data.to - this.#data.from); }
+  #time(x) {
+    return this.#data.from + (x / this.node.clientWidth) * (this.#data.to - this.#data.from);
+  }
 
   #tell(e) {
     const n = this.#bins.take.length;
-    const at = Math.max(0, Math.min(n - 1, Math.floor(e.offsetX / this.node.clientWidth * n)));
-    showTip(e, el('b', {}, clock(this.#time(e.offsetX))), ...this.#kinds.map(k =>
-      el('div', { 'data-kind': k }, el('span', { class: 'key' }), el('b', {}, sayWeight[k](this.#bins[k][at])), el('span', { class: 'soft' }, KINDS[k]))));
+    const at = Math.max(0, Math.min(n - 1, Math.floor((e.offsetX / this.node.clientWidth) * n)));
+    showTip(
+      e,
+      el('b', {}, clock(this.#time(e.offsetX))),
+      ...this.#kinds.map((k) =>
+        el(
+          'div',
+          { 'data-kind': k },
+          el('span', { class: 'key' }),
+          el('b', {}, sayWeight[k](this.#bins[k][at])),
+          el('span', { class: 'soft' }, KINDS[k]),
+        ),
+      ),
+    );
   }
 
   #draw() {
@@ -214,7 +247,7 @@ export class Lanes {
       const step = width / bins.length;
       bins.forEach((v, i) => {
         if (!v) return;
-        const h = Math.max(2, v / most * (lane - 18));
+        const h = Math.max(2, (v / most) * (lane - 18));
         g.beginPath();
         g.roundRect(i * step, base - h, Math.max(1, step - 2), h, [2, 2, 0, 0]);
         g.fill();
@@ -224,7 +257,11 @@ export class Lanes {
       g.fillText(KINDS[kind], 0, top + 12);
       if (most) {
         g.textAlign = 'right';
-        g.fillText(`peak ${sayWeight[kind](most)}${UNITS[kind]} / ${since((this.#data.to - this.#data.from) / bins.length)}`, width, top + 12);
+        g.fillText(
+          `peak ${sayWeight[kind](most)}${UNITS[kind]} / ${since((this.#data.to - this.#data.from) / bins.length)}`,
+          width,
+          top + 12,
+        );
       }
     });
     this.#axis(g, width, height, soft);
@@ -243,10 +280,10 @@ export class Lanes {
 
   #axis(g, width, height, soft) {
     const { from, to, start } = this.#data;
-    const step = STEPS.find(s => (to - from) / s <= width / 70) ?? STEPS.at(-1);
+    const step = STEPS.find((s) => (to - from) / s <= width / 70) ?? STEPS.at(-1);
     g.fillStyle = soft;
     for (let t = Math.ceil((from - start) / step) * step; t <= to - start; t += step) {
-      const x = (t + start - from) / (to - from) * width;
+      const x = ((t + start - from) / (to - from)) * width;
       g.textAlign = x < 16 ? 'left' : x > width - 16 ? 'right' : 'center';
       g.fillText(since(t), x, height - 3);
     }

@@ -248,5 +248,13 @@ export async function simplify(f, { kinds: chosen, ...options } = {}) {
   if (counter) return { formula: named, kinds, before: sizeOf(named), after: sizeOf(named), proven: [], open: [] };
   const { proven, open } = worker;
   const isSigned = hasSign || proven.some((p) => p.hasSign);
-  return { formula, kinds, before: sizeOf(named), after: sizeOf(formula), proven, open, ...(isSigned && { hasSign: true }) }; // prettier-ignore
+  return {
+    formula,
+    kinds,
+    before: sizeOf(named),
+    after: sizeOf(formula),
+    proven,
+    open,
+    ...(isSigned && { hasSign: true }),
+  };
 }

@@ -28,7 +28,10 @@ test('rules of an agent join those of the person', async () => {
   const { call } = begin();
   assert.equal((await call('rules')).tell[0].note, 'any site sends to mine.test');
   const { tell } = await call('tell', { on: 'take', what: 'canvas', site: 'shop.example' });
-  assert.deepEqual(tell.map((r) => r.number), [1, 2]);
+  assert.deepEqual(
+    tell.map((r) => r.number),
+    [1, 2],
+  );
   const { stops } = await call('stop_at', { name: 'Navigator.userAgent', site: 'https://shop.example/x', skip: 2 });
   assert.equal(stops[1].note, 'Navigator.userAgent, on shop.example, after 2 times');
   assert.equal((await call('tell_no_more', { number: 2 })).tell.length, 1);
@@ -40,7 +43,9 @@ test('a page that an agent stopped does not go on by itself, and goes on when as
   const { call, orders } = begin();
   await call('stop_at', { name: 'Navigator.userAgent' });
   const before = orders.filter((o) => o === 'state').length;
-  await new Promise((r) => { setTimeout(r, 1300); });
+  await new Promise((r) => {
+    setTimeout(r, 1300);
+  });
   assert.ok(orders.filter((o) => o === 'state').length > before, 'the browser hears that somebody is still there');
   await call('continue', { process: 7 });
   assert.equal(orders.at(-1), 'continue');

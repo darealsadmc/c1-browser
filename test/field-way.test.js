@@ -67,7 +67,11 @@ test('a payload is asked by the same names, and a name with a dot also without q
 
 test('a reading stands beside its own field in a body', () => {
   const place = (as, text, field) => {
-    const { sites, fields, text: shown } = bodyOf(Buffer.from(text), {
+    const {
+      sites,
+      fields,
+      text: shown,
+    } = bodyOf(Buffer.from(text), {
       as,
       holds: [{ from: 1, name: 'Screen.width', field: `body ${field}`, how: 'as it is', sure: true }],
     });

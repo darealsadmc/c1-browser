@@ -214,8 +214,8 @@ export function findPath(text, tokens, path) {
   return placeOf(tokens, found);
 }
 
-// The same for a way as src/unwrap.js writes it, "data.d (base64).screen", in which a name with a point stands in quotes.
-// What is inside something wrapped stands where its wrapping does.
+// The same for a way as src/unwrap.js writes it, "data.d (base64).screen", in which a name with a point stands in
+// quotes. What is inside something wrapped stands where its wrapping does.
 export function findField(text, tokens, field) {
   const outside = field.replace(/(^| )\([a-z0-9 ]+\).*$/i, '');
   const look = (value, rest) => {
@@ -223,7 +223,10 @@ export function findField(text, tokens, field) {
     for (const m of membersOf(text, tokens, value)) {
       const name = step(m.step);
       if (rest === name) return m;
-      const deeper = /^(\.|\[")/.test(rest.slice(name.length)) && rest.startsWith(name) && look(m.value, rest.slice(name.length).replace(/^\./, ''));
+      const deeper =
+        /^(\.|\[")/.test(rest.slice(name.length)) &&
+        rest.startsWith(name) &&
+        look(m.value, rest.slice(name.length).replace(/^\./, ''));
       if (deeper) return deeper;
     }
     return undefined;

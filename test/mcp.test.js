@@ -11,7 +11,9 @@ import { serveMcp } from '../src/mcp.js';
 import { RECIPES } from '../src/recipes.js';
 import { Store } from '../src/store.js';
 
-const NEW = { _meta: { 'io.modelcontextprotocol/protocolVersion': '2026-07-28', 'io.modelcontextprotocol/clientCapabilities': {} } };
+const NEW = {
+  _meta: { 'io.modelcontextprotocol/protocolVersion': '2026-07-28', 'io.modelcontextprotocol/clientCapabilities': {} },
+};
 
 function begin(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'c1-mcp-'));
@@ -25,9 +27,16 @@ function begin(t) {
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
   const waiting = new Map();
-  readline.createInterface({ input: output }).on('line', (l) => { const m = JSON.parse(l); waiting.get(m.id)(m); });
+  readline.createInterface({ input: output }).on('line', (l) => {
+    const m = JSON.parse(l);
+    waiting.get(m.id)(m);
+  });
   let id = 0;
-  return (method, params) => new Promise((r) => { waiting.set(++id, r); input.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`); });
+  return (method, params) =>
+    new Promise((r) => {
+      waiting.set(++id, r);
+      input.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`);
+    });
 }
 
 test('a client of the newest protocol needs no beginning, an older one still has it', async (t) => {
@@ -68,12 +77,17 @@ test('a tool with a panel names a page that is there', async (t) => {
 test('ways of working are commands for a person and steps for a model, and name tools that exist', async (t) => {
   const ask = begin(t);
   const { prompts } = (await ask('prompts/list')).result;
-  assert.deepEqual(prompts.map((p) => p.name), RECIPES.map((r) => r.name));
-  const { messages } = (await ask('prompts/get', { name: 'why-broken', arguments: { site: 'https://shop.example' } })).result;
+  assert.deepEqual(
+    prompts.map((p) => p.name),
+    RECIPES.map((r) => r.name),
+  );
+  const { messages } = (await ask('prompts/get', { name: 'why-broken', arguments: { site: 'https://shop.example' } }))
+    .result;
   assert.match(messages[0].content.text, /site: https:\/\/shop\.example[^]*1\. blame/);
 
   const names = (await ask('tools/list')).result.tools.map((x) => x.name);
-  for (const { name, steps } of RECIPES) assert.ok(steps.filter((s) => names.some((n) => new RegExp(`\\b${n}\\b`).test(s))).length >= 2, name);
+  for (const { name, steps } of RECIPES)
+    assert.ok(steps.filter((s) => names.some((n) => new RegExp(`\\b${n}\\b`).test(s))).length >= 2, name);
 
   const start = JSON.parse((await ask('tools/call', { name: 'start', arguments: {} })).result.content[0].text).result;
   assert.equal(start.allowed.level, 'read');
@@ -89,9 +103,15 @@ test('the desktop app keeps its other servers and settings', (t) => {
   const read = () => JSON.parse(fs.readFileSync(file, 'utf8'));
   assert.equal(changeDesktop(path.join(dir, 'none'), { command: 'x' }), false, 'the app is not installed');
   assert.equal(changeDesktop(dir, { command: 'node' }), true, 'installed, but nobody made settings yet');
-  fs.writeFileSync(file, JSON.stringify({ theme: 'dark', mcpServers: { other: { command: 'y' }, 'c1-browser': { command: 'old' } } }));
+  fs.writeFileSync(
+    file,
+    JSON.stringify({ theme: 'dark', mcpServers: { other: { command: 'y' }, 'c1-browser': { command: 'old' } } }),
+  );
   changeDesktop(dir, { command: 'new' });
-  assert.deepEqual(read(), { theme: 'dark', mcpServers: { other: { command: 'y' }, 'c1-browser': { command: 'new' } } });
+  assert.deepEqual(read(), {
+    theme: 'dark',
+    mcpServers: { other: { command: 'y' }, 'c1-browser': { command: 'new' } },
+  });
   assert.equal(changeDesktop(dir, null), true);
   assert.deepEqual(read(), { theme: 'dark', mcpServers: { other: { command: 'y' } } });
   assert.equal(changeDesktop(dir, null), false);

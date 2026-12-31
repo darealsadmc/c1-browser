@@ -1,5 +1,5 @@
-// Two data folders can use one profile, and names go from one to the other through a file for the C1 page. What a name was
-// made from has to go with it. The second test is about the list of hidden sites itself.
+// Two data folders can use one profile, and names go from one to the other through a file for the C1 page. What a name
+// was made from has to go with it. The second test is about the list of hidden sites itself.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';

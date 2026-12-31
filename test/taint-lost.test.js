@@ -192,8 +192,8 @@ test('an answer of nothing beside a request is doubted', () => {
   assert.equal(doubts(records, [{ ...run, handed: [{}], odd: 2, unhandled: { New: 1 } }]).length, 2);
 });
 
-// A view and its buffer are each a reason for the other. Followed in a thread with a small heap, so that only the thread
-// ends if this never does.
+// A view and its buffer are each a reason for the other. Followed in a thread with a small heap, so that only the
+// thread ends if this never does.
 test('a part of a typed array can be followed', { skip, timeout: 600_000 }, async () => {
   const { recording } = await run('Symbol.for(new Uint8Array(8).subarray(1, 4).join())', true, undefined, ['--steps']);
   const follower = `const { workerData: w } = require('node:worker_threads');
