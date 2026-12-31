@@ -105,7 +105,7 @@ What is compared (`src/sent-fields.js`):
 | What | How |
 |---|---|
 | address, body, order of names, bytes of a request | as sent |
-| order of requests (`src/request-moves.js`) | between requests that scripts of one page or one worker asked for. A few that moved are named, `GET https://host/a#1 (order of requests)`. What changes places between the runs with nothing changed is left out |
+| order of requests (`src/request-moves.js`) | between requests that scripts of one page or one worker asked for. The one that changed places with most others is named first, then the next, `GET https://host/a#1 (order of requests)`: few, not always the fewest. What changes places between the runs with nothing changed is left out |
 | messages of WebSockets, WebTransport and data channels | by connection and place: `WebSocket wss://host/path message#3 data`. The same letters as bytes and not as text are a difference in `(bytes)` |
 | headers that no script can set (`Cookie`, `User-Agent`, `Origin`, `Sec-*` and the rest of Chromium's list) | not compared |
 | headers that a script can set and the browser sets too (`Accept`, `Range`, `Cache-Control` ...) | only where a replay has them. No request of a replay goes to a server, and the browser adds its own on that way, so what a replay has was set in the page |
