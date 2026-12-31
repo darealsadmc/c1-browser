@@ -20,6 +20,10 @@ impl<T: Copy> Book<T> {
         }
         self.0[n] = Some(note);
     }
+    /// All that it says
+    pub fn notes(&self) -> impl Iterator<Item = T> + '_ {
+        self.0.iter().copied().flatten()
+    }
     /// Forgets the nodes that are gone.
     pub fn swept(&mut self, nodes: &Nodes) {
         for (n, note) in self.0.iter_mut().enumerate() {
