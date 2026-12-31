@@ -42,7 +42,7 @@ const MOST_CELLS = 50_000; // Places that are known before the old ones are look
 const MOST_PASSED = 50; // Entries of a list that apply() passes on
 const MOST_WHOLE = 5000; // Entries that a built-in function reads at once, in all lists that lie in one another
 const MOST_KEYED = 20_000; // Objects whose names are kept
-const UNNUMBERED = 2e9; // Numbers of lists that have none in the trace, behind those of all others
+const UNNUMBERED = 1.5e9; // Numbers of lists that have none in the trace, before those of src/scope-copies.js
 const PURE =
   /^(imul|fromCharCode|fromCodePoint|charCodeAt|codePointAt|charAt|at|apply|call|abs|ceil|floor|round|trunc|sign|sqrt|pow|min|max|log|exp|sin|cos|tan|atan|atan2|clz32|fround|hypot|cbrt|log2|log10|String|Number|Boolean|parseInt|parseFloat|toString|valueOf|slice|substring|substr|indexOf|join|concat|bind|keys|isArray|from|get|has|hasOwn|hasOwnProperty|split)$/;
 
@@ -284,7 +284,7 @@ function doingOf(name) {
     two: TWO[smi ? name.slice(0, -3) : name] ?? null,
     smi,
     asks: name.startsWith('JumpIf') ? (QUESTIONS[name.slice(6).replace(/Constant$/, '')] ?? null) : null,
-    isJumpIf: name.startsWith('JumpIf'),
+    isJumpIf: /^JumpIf(?!ForInDone)/.test(name),
     moves: /^(Jump|Switch)/.test(name),
     ends: /^(Return|SuspendGenerator|Throw|ReThrow)$/.test(name),
     // The same names as in ContextOf() of engine/v8/steps.cc. Where an eval can add variables, V8 looks them up by name
@@ -1927,9 +1927,10 @@ export class Shadow {
       this.#holds(v, nodes);
       return node;
     }
-    if (Array.from(nodes).includes(undefined) && !list) return null;
-    if (nodes.length !== this.lengthOf(v)) return null;
-    return this.#listOf(f, v, list ? [...passed.slice(formals, at), spread(list)] : nodes, nodes);
+    // What another instruction bound to the function is not known here.
+    const args = Array.from(list ? passed.slice(formals, at) : nodes);
+    if (args.includes(undefined) || nodes.length !== this.lengthOf(v)) return null;
+    return this.#listOf(f, v, list ? [...args, spread(list)] : args, nodes);
   }
   // The object itself has no name in the code. What it holds is what the caller passed.
   #arguments(f, { name, offset }, v) {

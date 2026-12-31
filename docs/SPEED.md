@@ -291,6 +291,20 @@ alone takes longer than in JavaScript, 1.6 ms instead of 0.9. Both searches toge
 
 So a process for each question costs 22 to 25 ms, and WASM costs hardly anything behind that. Until that day it was planned as a program.
 
+**Memory.** The most that the program had, three runs, and the whole Node process with WASM in it and the recording read, right after each question.
+The first dispatcher of a process leaves more behind than later ones; why was not looked at. In MB:
+
+| | Decoders, program | Dispatcher, program | Node with WASM, after the decoders | After the dispatcher |
+|---|---|---|---|---|
+| krak-plain/fnv | 47 | 50 | 235 to 245 | 235 to 245 |
+| confuser-vm-strong/gcd | 66 | 87 | 182 to 188 | 181 to 186 |
+| virtualizer+confuser/fnv, 40 MB of steps | 97 | 90 to 93 | 293 to 296 | 255 to 303 |
+| a VM inside of a VM, 40 MB of steps, first question | 312 to 313 | 212 to 213 | 152 to 153 | 365 to 373 |
+| the same ten times, from the second time on | | | 192 to 230 | 186 to 222 |
+
+The highest while it worked was 524 MB in ten times, and 487 to 498 MB with six different traces one behind the other. So nothing stays behind.
+A memory of WASM never gets smaller: where it holds more than 64 MB after a question, C1 throws it away and makes a new one.
+
 - JavaScript stays the reference until the core refuses nothing: 0 different, and both can be asked by anybody.
 
 ### Where the time goes, and what asking once for each different instruction could save
