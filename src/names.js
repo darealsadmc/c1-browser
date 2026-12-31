@@ -89,9 +89,10 @@ let given = new Map();
 const placeOf = (script, start) => `${script} ${start}`;
 /** functions: [{ script, start, name }] */
 export function setGiven(functions) {
-  given = new Map(functions.map(({ script, start, name }) => [placeOf(script, start), name]));
+  const next = new Map(functions.map(({ script, start, name }) => [placeOf(script, start), name]));
+  if (next.size !== given.size || [...next].some(([at, name]) => given.get(at) !== name)) given = next;
 }
-/** Another object after every change. */
+/** Another object after every change and only then, because what was worked out with the old one is thrown away. */
 export const givenNames = () => given;
 export const givenTo = (script, start) => given.get(placeOf(script, start));
 export const fnOf = (who) =>
@@ -140,7 +141,9 @@ const TARGET = {
 export const targetOf = (item) => TARGET[item.kind](item);
 export const say = (item) => `${opOf(item)} ${targetOf(item)}`;
 
-const args = (i) => (i.args?.length ? `(${i.args.map((a) => String(a).slice(0, 60)).join(', ')})` : '');
+const MOST = 60; // Letters of an argument in a cell
+const short = (text) => (text.length > MOST ? `${text.slice(0, MOST - 1)}…` : text);
+const args = (i) => (i.args?.length ? `(${i.args.map((a) => short(String(a))).join(', ')})` : '');
 const gave = (i) => [args(i), i.threw ? 'throws' : valueOf(i)].filter(Boolean).join(' → ');
 // Everything about an item that fits in one cell.
 const RESULT = {

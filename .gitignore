@@ -13,6 +13,7 @@ node_modules/
 *.obj
 *.pdb
 *.ilk
+/core/target/
 
 # Logs and temporary files
 *.log
@@ -38,3 +39,6 @@ CLAUDE.local.md
 
 # The second blind VM, until the first one is read (docs/BENCHMARK.md)
 /bench/blind-two/
+
+# How an editor reads the C++ files, made by scripts/editor.js for one computer
+/compile_commands.json

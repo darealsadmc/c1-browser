@@ -1,7 +1,7 @@
 // What a run of a VM left behind in the recording, and whether its decompiled program leaves the same when it runs with
 // the recorded input. Formulas can fit every step of a loop that is no program at all, so this asks for the result.
-import { NEEDS, peeled } from './peel.js';
-import { Ref } from './shadow.js';
+import { NAMES_OF, NEEDS, peeled } from './peel.js';
+import { isWriting, Ref } from './shadow.js';
 import { isNoRoom } from './run-script.js';
 import { isStandard } from './standard.js';
 import { TURNS, withTurns } from './turns.js';
@@ -23,38 +23,61 @@ const short = (text) => (text.length > LONG ? `${text.slice(0, LONG)}…` : text
 
 // Functions of the language that only read what they are given. After any other, such as splice or Object.assign, the
 // recording does not say what a list or an object holds.
-const READS =
+export const READS =
   /^(at|codePointAt|concat|entries|every|filter|find|findIndex|findLast|findLastIndex|flat|forEach|from|fromCharCode|get|getOwnPropertyNames|has|hasOwn|hasOwnProperty|includes|indexOf|isArray|join|keys|lastIndexOf|map|reduce|reduceRight|slice|some|String|stringify|subarray|toString|values|\w+Array)$/;
 
-// What is known when a run is over: { cells: place -> value, seen: the places that were only read, changed: the numbers
-// of the objects that something changed without a word about what they hold now }.
-function memoryAfter(lifted, run) {
-  const [cells, seen, changed] = [new Map(), new Set(), new Set()];
+// What is known when a run is over:
+//   cells    place -> value
+//   seen     the places that were only read
+//   changed  numbers of the objects that something changed without a word about what they hold now
+//   gone     entries that lay behind the end when a list was made shorter
+//   since    number of an object that shift() or its like changed -> the places in it that are known from later on
+export function memoryAfter(lifted, run) {
+  const [cells, seen, changed, gone, since] = [new Map(), new Set(), new Set(), new Set(), new Map()];
   const inside = lifted.steps.filter((s) => s.at >= run.from && s.at <= run.until).sort((a, b) => a.at - b.at);
+  const laterOf = (place) => (since.size && place ? since.get(Number.parseInt(place, 10)) : undefined);
   const write = (place, v) => {
+    const was = cells.get(place);
     cells.set(place, v);
     seen.delete(place);
+    gone.delete(place);
+    laterOf(place)?.add(place);
+    // `list.length = 3`, as pop() does it.
+    if (typeof v !== 'number' || !place?.endsWith('.length')) return;
+    const list = place.slice(0, -'length'.length);
+    for (let n = v; n < Math.min(was, v + MOST) || cells.has(`${list}${n}`); n++) gone.add(`${list}${n}`);
   };
   for (const { stretches } of inside) {
     for (const s of stretches) {
       for (const [place, v] of s.reads) {
-        if (cells.has(place)) continue;
+        const later = laterOf(place);
+        if (later ? later.has(place) : cells.has(place)) continue;
         cells.set(place, v);
         seen.add(place);
+        later?.add(place);
       }
-      for (const e of s.effects) write(e.place, e.v);
+      for (const e of s.effects) {
+        if (e.isUnnamed) changed.add(Number.parseInt(e.place, 10));
+        else write(e.place, e.v);
+      }
       for (const [place, v] of s.aside) write(place, v);
       for (const { f, v, callee, given = [] } of s.calls) {
         // A literal such as { a: 1 }: nothing says what it began with.
         if (f?.[0] === 'fresh' && f[1] === 'unknown' && v instanceof Ref) changed.add(v.id);
         // What functions of the script write is in `aside`.
         const isKnown = callee instanceof Ref && (callee.what === 'function' || READS.test(callee.about));
-        if (!isKnown) for (const id of given) changed.add(id);
+        if (isKnown) continue;
+        for (const id of given) {
+          changed.add(id);
+          if (callee instanceof Ref && isWriting(callee.about)) since.set(id, new Set());
+        }
       }
     }
   }
-  return { cells, seen, changed };
+  return { cells, seen, changed, gone, since };
 }
+/** What the script read afterwards out of the memory of a run. */
+export const leftBy = (run, cells) => [...run.outputs.keys()].map((place) => cells.get(place));
 
 // The functions that the comparison uses inside of the V8 test program. Each gives what is wrong as a text, or null.
 const HELPERS = `
@@ -115,6 +138,8 @@ class Comparison {
         const dot = place?.indexOf('.') ?? -1;
         if (dot < 0) continue;
         const holder = place.slice(0, dot);
+        const later = this.#known.since.get(Number(holder));
+        if (later && !later.has(place)) continue;
         if (!this.#own.has(holder)) this.#own.set(holder, []);
         this.#own.get(holder).push([place.slice(dot + 1), x, this.#known.seen.has(place)]);
       }
@@ -181,7 +206,8 @@ class Comparison {
     const told = entries.find(([key]) => key === 'length')?.[1];
     // What was said when the list was first seen, which may have been before the program filled it.
     const first = v.what === 'Array' ? Number(v.about) : NaN;
-    const listed = entries.filter(([key]) => isIndex(key)).sort(([a], [b]) => a - b);
+    const isGone = (key) => v.what === 'Array' && this.#known.gone.has(`${v.id}.${key}`);
+    const listed = entries.filter(([key]) => isIndex(key) && !isGone(key)).sort(([a], [b]) => a - b);
     // A read behind the end of a list finds nothing, and is no entry.
     const end = typeof told === 'number' ? told : first || 0;
     const own = listed.filter(([key, x, isRead]) => !(isRead && x === undefined && !(Number(key) < end)));
@@ -241,7 +267,7 @@ function recorded(lifted, run, names) {
     return { ...found, text, compared: 'returned' };
   }
   // It gave nothing, but the script read something afterwards that it had left in its memory.
-  const left = [...run.outputs.keys()].map((place) => cells.get(place));
+  const left = leftBy(run, cells);
   const one = left.length === 1;
   left.forEach((v, n) => found.add(v, one ? 'result' : `result?.[${n}]`));
   for (const [it, v] of outside) found.add(v, it);
@@ -293,7 +319,11 @@ async function missingEntry(made, lifted, runScript) {
 const inOneLine = (text) =>
   `JSON.stringify(${text}).replace(/[^ -~]/g, (c) => '\\\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'))`;
 
+const NO_ENTRY = 'it reads an entry of a list that is not in the recording';
+const NO_NAMES = 'it asks which names an object has, and that is not in the recording';
 const NOT_THERE = 'it needs something that is not in the recording';
+const cutText = ({ length, known }) =>
+  `it reads a text of ${length} characters: the recording holds the first ${known}, and the script does not show the rest`;
 const NO_ROOM = 'it needed more memory than the V8 test program may take';
 const stopped = (why, detail) => ({ verdict: 'stopped', why, detail });
 
@@ -305,10 +335,11 @@ const stopped = (why, detail) => ({ verdict: 'stopped', why, detail });
  */
 export async function tryOnRecorded(made, lifted, run, runScript) {
   if (!runScript) return stopped('the program was not run here');
-  const { lines, call, unknown, names, missing, collections } = peeled(counted(made, lifted), lifted.globals);
+  const { lines, call, unknown, cutTexts, names, missing, collections } = peeled(counted(made, lifted), lifted.globals);
   const expected = recorded(lifted, run, names);
   const asks = lifted.steps.some((s) => s.run === run.index && s.stretches.some((x) => x.calls.length));
   if (!expected && !asks) return { verdict: 'nothing', why: 'nothing that it gives or leaves is used by the script' };
+  if (cutTexts.length) return stopped(cutText(cutTexts[0]), unknown.slice(0, 3).join('; '));
   if (unknown.length) return stopped(NOT_THERE, unknown.slice(0, 3).join('; '));
   const source = `${lines.join('\n')}
 ${HELPERS}
@@ -331,13 +362,13 @@ ${inOneLine(`(() => {
   const unseen = text.startsWith('stopped') ? null : await missingEntry(made, lifted, runScript);
   if (unseen)
     return {
-      ...stopped('it reads an entry of a list that is not in the recording', `${unseen}, and then ${said}`),
+      ...stopped(unseen.startsWith(NAMES_OF) ? NO_NAMES : NO_ENTRY, `${unseen}, and then ${said}`),
       isMissing: true,
     };
   if (said.startsWith(TURNS))
     return { verdict: 'other', why: 'with the recorded input it does not come to an end', detail: said };
   if (said.startsWith(NEEDS) || (missing.length && !text.startsWith('stopped'))) return stopped(NOT_THERE, said);
-  if (text.startsWith('stopped')) return stopped('it came to a way that nobody recorded', said);
+  if (text.startsWith('stopped')) return { ...stopped('it came to a way that nobody recorded', said), isAstray: true };
   const isFailed = text.startsWith('threw');
   const detail = isFailed ? said : `${said}, but the script got ${expected.text}`;
   return (

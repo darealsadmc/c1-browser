@@ -36,8 +36,10 @@ function exportsOf(name) {
     if (type === 'ExportAllDeclaration' && !exported) names.push(...exportsOf(source.value.slice(2)));
     if (type !== 'ExportNamedDeclaration') continue;
     names.push(...specifiers.map((s) => s.exported.name));
-    const made = declaration?.declarations?.flatMap(({ id }) => (id.type === 'ObjectPattern' ? id.properties.map((p) => p.value) : [id])); // prettier-ignore
-    if (declaration) names.push(...(made ?? [declaration.id]).map((id) => id.name));
+    const made = declaration?.declarations?.flatMap(({ id }) =>
+      id.type === 'ObjectPattern' ? id.properties.map((p) => p.value) : id.type === 'ArrayPattern' ? id.elements : [id],
+    );
+    if (declaration) names.push(...(made ?? [declaration.id]).map((id) => id?.name));
   }
   return names;
 }

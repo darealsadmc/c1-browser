@@ -15,8 +15,11 @@ const PIECE = 8 << 20;
 const MAGIC = 'C1REC';
 const KEEPS_VALUES =
   /^(?:Storage\.|CookieStore\.|Document\.cookie$|Window\.name$|IDBObjectStore\.(?:put|add)$|IDBRequest\.result$|IDBCursorWithValue\.value$)/;
-const INTO_CACHE = /^Cache\.put$/;
+const INTO_CACHE = /^Cache\.(?:put|add|addAll)$/;
 const RESPONSES = 1000; // Made by one page before it puts the first one into a cache
+// Of the network. A cache also holds the code and the pictures of a site, which are no secret.
+const HAS_VALUES = /^$|\bjson\b|^text\/plain\b/i;
+const ANSWERS = { most: 16 << 20, one: 1 << 20 }; // Bytes that are remembered until somebody puts them into a cache
 const IS_NAME = /\.keys?$/;
 // A page cannot change what the browser answers here.
 const IS_BROWSER = /^(?:Worker)?Navigator\.(?:userAgent|appVersion|platform|vendor|language)$/;
@@ -48,6 +51,146 @@ function* valuesOf(pair) {
   yield behind(pair);
   if (/&[^=&]+=/.test(pair)) yield* pair.split('&').map(behind);
   if (/^[^=]+={1,2}$/.test(pair) && leaves(pair)[0].opened) yield pair;
+}
+
+/** Tells `kept(api, value)` what the pages of one recording put into their stores and read from them, call by call. */
+class Stores {
+  #kept;
+  #pages = new Map(); // Page or worker -> its address, and what it has to do with caches
+  #open = new Map(); // Requests that go on
+  #answers = new Map(); // Address -> the last { bytes, packed } it answered with
+  #size = 0;
+  constructor(kept) {
+    this.#kept = kept;
+  }
+  add({ kind, process, stream, realm, fields: f }) {
+    const at = `${process}:${stream}:${realm}`;
+    if (kind === 'RealmBegin') this.#page(at).url = f.url;
+    else if (kind === 'ApiCall') this.#call(f, at);
+    else if (kind === 'CookieWrite') this.#cookie(f.value, f.api === 'document.cookie');
+    else if (kind === 'CookieOutcome') this.#cookie(f.source ?? f.value, f.source !== undefined);
+    else if (kind.startsWith('Network')) this.#network(kind, f);
+  }
+  #cookie(value, isLine) {
+    this.#kept(isLine ? 'Document.set cookie' : 'Document.cookie', value);
+  }
+  #page(at) {
+    if (!this.#pages.has(at)) this.#pages.set(at, { url: undefined, isUsed: false, made: [], wanted: new Set() });
+    return this.#pages.get(at);
+  }
+  #call(f, at) {
+    this.#cache(this.#page(at), f);
+    if (!f.api) return;
+    const api = `${f.api}.${f.name}`;
+    if (!isStore(api) || IS_NAME.test(api)) return;
+    this.#kept(api, f.value);
+    // The first argument is a name, unless it is the value that is set. A database gets the value first, then its key.
+    const isDatabase = f.api === 'IDBObjectStore';
+    const given = (f.arguments ?? []).slice(isDatabase || /\.set /.test(api) ? 0 : 1, isDatabase ? 1 : undefined);
+    for (const { value } of given) this.#kept(api, value);
+  }
+  // Which response goes into a cache is not recorded. In a page that has one, every text it made a response of counts,
+  // and of the network the answers of the addresses that the calls name.
+  #cache(page, { api, name, arguments: given = [] }) {
+    const isMade = name === 'Response' && (!api || api === name);
+    const isStored = INTO_CACHE.test(`${api}.${name}`);
+    if (!isMade && !isStored) return;
+    page.isUsed ||= isStored;
+    if (isMade && typeof given[0]?.value === 'string') page.made.push(given[0].value);
+    if (!page.isUsed && page.made.length > RESPONSES) page.made.shift();
+    if (page.isUsed) for (const text of page.made.splice(0)) this.#kept('Cache.put', text);
+    if (isStored) for (const url of addressesIn(given, page.url)) this.#stored(page, url);
+  }
+  #stored(page, url) {
+    page.wanted.add(url); // Its answer can still be on its way, and the next one goes there as well.
+    if (this.#answers.has(url)) this.#cached(this.#answers.get(url));
+  }
+  #network(kind, f) {
+    if (kind === 'NetworkRequest' && f.url) {
+      const { urls = [] } = this.#open.get(f.task) ?? {}; // After a redirect it has another address.
+      this.#open.set(f.task, { urls: [...urls, plainAddress(f.url)], parts: [], size: 0, type: '', packed: '' });
+      return;
+    }
+    const open = this.#open.get(f.task);
+    if (!open) return;
+    if (kind === 'NetworkResponse') {
+      open.type = /^content-type: *(.*)$/im.exec(f.headers ?? '')?.[1] ?? open.type;
+      open.packed = f.encoding ?? open.packed;
+    } else if (kind === 'NetworkData' && !(f.flags & 1)) {
+      open.size += f.value.length;
+      if (open.size <= ANSWERS.one) open.parts.push(Buffer.from(f.value));
+    } else if (kind === 'NetworkEnd') {
+      this.#open.delete(f.task);
+      if (open.parts.length && open.size <= ANSWERS.one && HAS_VALUES.test(open.type)) this.#answered(open);
+    }
+  }
+  #cached({ bytes, packed }) {
+    this.#kept('Cache.put', textIn(unpacked(packed, bytes)));
+  }
+  #answered({ urls, parts, packed }) {
+    const answer = { bytes: Buffer.concat(parts), packed };
+    if ([...this.#pages.values()].some(({ wanted }) => urls.some((url) => wanted.has(url)))) this.#cached(answer);
+    for (const url of urls) {
+      this.#forget(url);
+      this.#answers.set(url, answer);
+      this.#size += answer.bytes.length;
+    }
+    for (const url of this.#answers.keys()) if (this.#size > ANSWERS.most) this.#forget(url);
+  }
+  #forget(url) {
+    this.#size -= this.#answers.get(url)?.bytes.length ?? 0;
+    this.#answers.delete(url);
+  }
+  /** Nothing more comes, so no answer has to be remembered for later. */
+  end() {
+    this.#answers.clear();
+    this.#open.clear();
+    this.#size = 0;
+  }
+}
+
+const plainAddress = (url) => url.replace(/#.*$/, '');
+// put(request, response), add(request) and addAll([request, ...]). An object says its address only with the change in
+// engine/pending.
+function* addressesIn(given, page) {
+  for (const { value, kind } of given) {
+    if (typeof value !== 'string' || !value) continue;
+    const all = kind === 'json' ? listIn(value) : [value];
+    for (const url of all)
+      if (typeof url === 'string' && URL.canParse(url, page)) yield plainAddress(new URL(url, page).href);
+  }
+}
+function listIn(text) {
+  try {
+    return [JSON.parse(text)].flat();
+  } catch {
+    return []; // Only its beginning was recorded.
+  }
+}
+function unpacked(encodings, bytes) {
+  try {
+    return encodings
+      .split(',')
+      .filter(Boolean)
+      .reduce((all, encoding) => unpack(encoding, all), bytes);
+  } catch {
+    return Buffer.alloc(0); // It cannot be read here, so no answer shows its text either.
+  }
+}
+
+/** What the pages of a recording kept, for a session whose recording can be deleted later. Takes every record once. */
+export class StoredValues {
+  #found = new Set();
+  #stores = new Stores((api, value) => {
+    if (typeof value === 'string' && value) this.#found.add(JSON.stringify([api, value]));
+  });
+  add(record) {
+    this.#stores.add(record);
+  }
+  /** What to add to the settings of the session. */
+  keep(store) {
+    return this.#found.size ? { stored: store.put(Buffer.from(`[${[...this.#found].join()}]`)) } : {};
+  }
 }
 
 export class SecretSources {
@@ -97,11 +240,13 @@ export class SecretSources {
       } catch {} // The body is gone, so no answer can hold it either.
     }
     this.#recording(files);
+    if (isOver) this.#files.get(files[0])?.stores.end();
   }
 
-  // A capture keeps no recording, only the answers its page was given.
+  // A capture keeps no recording, only the answers its page was given and what it put into its stores.
   #tape(store, config) {
-    const { tape } = JSON.parse(config ?? '{}');
+    const { tape, stored } = JSON.parse(config ?? '{}');
+    if (stored) for (const [api, value] of JSON.parse(store.get(stored).toString('utf8'))) this.#kept(api, value);
     if (!tape) return;
     try {
       for (const { apis } of readTapes(store.get(tape)))
@@ -118,7 +263,7 @@ export class SecretSources {
       reader: new RecordingReader(),
       realms: new Map(),
       sent: new Map(),
-      caches: new Map(), // Page or worker -> whether it puts anything into a cache, and the responses it made before
+      stores: new Stores((api, value) => this.#kept(api, value)),
       at: new Map(),
     };
     this.#files.set(files[0], known);
@@ -154,16 +299,16 @@ export class SecretSources {
     return read;
   }
 
-  #record({ realms, sent, caches }, { kind, process, stream, realm, fields: f }) {
-    if (kind === 'ApiCall') this.#call(f, caches, `${process}:${stream}:${realm}`);
+  #record({ realms, sent, stores }, record) {
+    const { kind, process, stream, realm, fields: f } = record;
+    stores.add(record);
+    if (kind === 'ApiCall') this.#browser(f);
     else if (kind === 'AnswerText' || kind === 'Answers') {
       const at = `${process}:${stream}:${realm}`;
       if (!realms.has(at)) realms.set(at, new AnswerReader());
       if (kind === 'AnswerText') realms.get(at).text(f.object, f.type, f.value ?? Buffer.alloc(0));
       else this.#answers(realms.get(at), f.value);
-    } else if (kind === 'CookieWrite') this.#cookie(f.value, f.api === 'document.cookie');
-    else if (kind === 'CookieOutcome') this.#cookie(f.source ?? f.value, f.source !== undefined);
-    else this.#network(sent, kind, f);
+    } else this.#network(sent, kind, f);
   }
   #network(sent, kind, f) {
     if (kind === 'NetworkRequest' || kind === 'NetworkResponse') {
@@ -182,30 +327,8 @@ export class SecretSources {
   #upload(parts) {
     if (parts?.length) this.#body(Buffer.concat(parts));
   }
-  #call(f, caches, at) {
-    this.#cache(caches, at, f);
-    if (!f.api) return;
-    const api = `${f.api}.${f.name}`;
-    if (IS_BROWSER.test(spoken(api)) && typeof f.value === 'string') this.#values.addBrowser(f.value);
-    if (!isStore(api) || IS_NAME.test(api)) return;
-    this.#kept(api, f.value);
-    // The first argument is a name, unless it is the value that is set. A database gets the value first, then its key.
-    const isDatabase = f.api === 'IDBObjectStore';
-    const given = (f.arguments ?? []).slice(isDatabase || /\.set /.test(api) ? 0 : 1, isDatabase ? 1 : undefined);
-    for (const { value } of given) this.#kept(api, value);
-  }
-  // Which response goes into a cache is not recorded. In a page that has one, every text it made a response of counts.
-  // Those of the network are not taken: nearly every page reads answers, and nothing of them would be shown then.
-  #cache(caches, at, { api, name, arguments: given = [] }) {
-    const isMade = name === 'Response' && (!api || api === name);
-    const isStored = INTO_CACHE.test(`${api}.${name}`);
-    if (!isMade && !isStored) return;
-    if (!caches.has(at)) caches.set(at, { isUsed: false, made: [] });
-    const cache = caches.get(at);
-    cache.isUsed ||= isStored;
-    if (isMade && typeof given[0]?.value === 'string') cache.made.push(given[0].value);
-    if (!cache.isUsed && cache.made.length > RESPONSES) cache.made.shift();
-    if (cache.isUsed) for (const text of cache.made.splice(0)) this.#kept('Cache.put', text);
+  #browser({ api, name, value }) {
+    if (api && IS_BROWSER.test(spoken(`${api}.${name}`)) && typeof value === 'string') this.#values.addBrowser(value);
   }
   #answers(reader, packed) {
     if (!packed) return;

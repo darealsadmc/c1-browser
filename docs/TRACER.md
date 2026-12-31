@@ -68,10 +68,9 @@ HTML, no maker is named.
 
 **When the replay is over**: nothing was asked, loaded or written for a while, and every thread of the page has time to answer a command
 that runs no script. The while is 1 to 4 s: three times the longest pause between two events of the recording, plus 0.5 s
-(`soonestEnd` in `src/trace-run.js`). After 4 s it is over whatever the threads say, and after 120 s in any case.
-A timer that does nothing is no work (`src/replay-work.js`): that code ran, and its steps, count only until the page has run as many
-turns as in the visit, or while one turn fills whole blocks of 64 KB with steps. Whatever the page reads, sends or makes always counts. When the
-limit ended the replay, the answer says that something can be missing.
+(`soonestEnd` in `src/trace-run.js`). After 4 s it is over whatever the threads say, and after 120 s in any case. Every answer that is read
+out of such a trace says when one of these two cut it off (`runNotes`), and when the trace reached the length it may have, with the reason
+for that length (`src/trace-room.js`).
 
 **Records of a trace**
 
@@ -117,8 +116,9 @@ the two traces must agree.
 3. The position follows a steady path and splits at a few places. Lookups in a table jump anywhere.
 4. One opcode uses values another one stored: registers or a stack.
 
-Otherwise the verdict is `possible`, `parser`, `states`, `list` or nothing, always with reasons. One run alone never gives more than
-`possible`. You can always overrule it with a manual tag.
+Otherwise the verdict is `possible`, `parser`, `states`, `list`, `apart` or nothing, always with reasons. `apart` are pieces that have
+nothing to do with one another, such as templates (`src/ordinary-picks.js`). One run alone never gives more than `possible`. Nor does a place
+where only a value that is handed on ties the pieces together, without operands and jumps: a reducer looks just like that. You can always overrule it with a manual tag.
 
 Measured on 2026-12-28: 11 VMs (8 `vm`, 3 `possible`), one of them a Game Boy emulator written by others, and 34 ordinary programs
 (0 `vm`, 2 `possible`). The rules were adjusted after mistakes on some of these, so this is not a blind score. Known gaps: programs kept in strings,
@@ -146,8 +146,8 @@ Then `src/site-program.js` follows up to 40 of its calls back: the check gives t
 formulas from there to the call, through all loops. Where these formulas read one list at the number divided by 1, 2, 4 … 32, that list is
 named as the program.
 
-Such a place `looks like a dispatcher`. That is no proof, and the answer says `proven: false` beside the counts. When no other place stands
-and the trace is smaller than about 5 million steps, the VM is lifted from there: each call begins an instruction, the function is its opcode
+Such a place `looks like a dispatcher`. That is no proof, and the answer says `proven: false` beside the counts. When no other place stands,
+the VM is lifted from there: each call begins an instruction, the function is its opcode
 and the number its address. A handler that runs without a new number, because the instruction before put it in place, belongs to that one.
 Only a program that gives the recorded result is taken; everything else stays a hint. In a recorded page with
 26.2 million steps one place of all passes: 5,564 calls of 53 functions, 3,315 numbers, 2,249 calls that came back to one of them and 13 of
@@ -260,8 +260,12 @@ that are found the same way in the whole run get one name, arguments put into an
 began with becomes a parameter, and what is read from its memory afterwards becomes the result. Checks of the interpreter on tables that
 never change are left out if they never failed. The program is then called `assumed`, because another input could still fail one.
 With a second recording, an entry of a list that no instruction writes to becomes a constant if it was the same both times. In the code it
-is marked, `3 /* assumed */`, and the first lines say what is assumed and how many checks are left out. A field such as `s.length` or a value
-that was given always stays under the name of its source.
+is marked, `3 /* assumed */`. The mark goes when the number is calculated with, so the first lines name up to ten of these places with their
+values, and say how many checks are left out. A field such as `s.length` or a value that was given always stays under the name of its source.
+
+A parameter has the recorded value as its default, so the program can be run as it stands. The line behind the heading,
+`[v, v2] = Object.assign([v, v2], arguments)`, is there because JavaScript uses a default for `undefined` too, and that is an input like
+any other (`src/program-heading.js`).
 
 **How sure a program is** stands before it, in `summary`, `listing` and `code`, and in the interface:
 
@@ -276,7 +280,7 @@ that was given always stays under the name of its source.
 | `wrong`, `none` | Something speaks against it, or against every place that picks code |
 
 **Trial with new inputs** (`src/trial.js`). The script and its decompiled program run in the V8 test program with the same changed inputs, and
-what the function of the interpreter gives is compared.
+what the function of the interpreter gives is compared, and so is what it leaves in variables of the page.
 
 - **Where the input goes in.** A program takes registers and lists as they stood when the VM began. So the arguments of one function that was
   running then are changed, the outermost one that will do. `src/trial-entry.js` follows in the trace which part of the program came from
@@ -286,10 +290,16 @@ what the function of the interpreter gives is compared.
 - **What says nothing.** An input that leads the program to a way or an entry that nobody recorded is counted and not judged. So is one that the
   script refuses before its VM begins. A program that is right for few inputs and stops for the others stays `fits`.
 - **An input that the program does not use** is changed for the script alone. If the result changes, that is a difference too.
-- **No trial** is made if a value of the program is worked out from an argument before the VM begins, if it comes from a variable of the page, if
-  the interpreter leaves its result in memory or was made by `eval`, or if the script does not run without its page. `why` says which.
-- **Memory.** A script that makes a text or list as large as a value says only gets numbers up to 65,535. For buffers a trial needs a V8 test
-  program with a limit of its own; without one there is no trial, and `why` says so (`src/takes-memory.js`).
+- **Variables of the page** (`src/trial-page.js`) are inputs like arguments, whether the script reads them as `input` or as `window.input`. After
+  each run every variable that is something else than before is compared, in objects and lists entry by entry. What the script changes with the
+  recorded input and no instruction does is the state of the interpreter, such as its stack, and is left out. A variable that only the script
+  changes with another input could be either, so that input says nothing. `let` and `const` outside of all functions are no variables of the page.
+  What the script itself sets there before the call, by a constant or a literal, and only the interpreter uses (`var KEY = 90`, a table of
+  handlers) is no input: with another one it would be another VM. The answer names it under what was not changed.
+- **No trial** is made if a value of the program is worked out from an argument before the VM begins, if the interpreter leaves its result
+  elsewhere in memory or was made by `eval`, or if the script does not run without its page. `why` says which.
+- **Memory.** A script that makes a text or list as large as a value says only gets numbers up to 65,535 (`src/takes-memory.js`).
+  The V8 test program has a limit for its memory as well, see "What works today"; `why` says when a trial ended there.
 
 An agreement is no proof: a fault in a small range that no input meets stays unseen.
 
@@ -324,6 +334,17 @@ meanings, objects and texts in registers. For those:
 
 - **Operands** (`src/operands.js`). What is made only of program bytes, addresses and a key that itself is made of nothing else is one
   operand with one value at each address. The key disappears, and ways that differ only in how they decode become one.
+- **Positions that count whole instructions** (`src/counted-from.js`). In `code[p * 4 + 1]` or `text.slice(p * 8 + 2, p * 8 + 4)` one step
+  of `p` is several places of the program. Formulas keep the address, and the position is the address divided by that. Only for addresses
+  that go up: a program that is read backwards comes out right, but with this arithmetic in its code.
+- **An interpreter that runs itself** (`src/values-before.js`). Before its loop a function can call the same interpreter once more. The one
+  that runs is the outermost function that stands in the loop, and each run gets the variables that were set for it.
+- **Texts built letter by letter** (`src/letters-together.js`): `t = []; t.push("a"); …; x = t.join("")` and `s += "a"` are one text in the code,
+  if every part is a constant, no branch lies in between and nothing else sees the list or the text half done. A list that the program fills
+  and never reads is written as a text only if `eval` or `new Function` got exactly this text in the recording. The code does not show that
+  the interpreter evaluated it.
+- **Operands that are read ahead** (`src/carried-numbers.js`) lie in variables when their instruction begins. A variable of the interpreter
+  that holds the same number on every way into a block is that number there. A program that writes over its own instructions keeps the reads.
 - **Functions.** An instruction that stores the address behind itself is a call if a later one goes back there. Calls and returns have to
   fit together over the whole recorded run, otherwise nothing is shown as a function.
 - **Calls out of the VM.** A function that the VM looked up in its own memory is not part of the instruction: the call stays in the code.
@@ -336,6 +357,17 @@ also on inputs that were not recorded.
 Still missing: parameters and results of the VM's functions (they share its registers), code that never
 ran (its bytes are not in the recording), and names. Names and corrections will be stored by
 behaviour, not by opcode number, so they survive a reshuffle.
+
+### Loops that pause
+
+A loop can run a few instructions a call and go on at the next call: `while (!done) some(50)`. All these calls are one run if each time the
+position goes on where it stopped, and the function around the loop did nothing in between but to call it again (`withLoopAround` in
+`src/lift.js`). The loop around it is then one more loop of the interpreter. What counts the instructions of a call is left out of the program
+if it decides about nothing but itself: with each of its answers the same instruction comes next and does the same (`src/pauses.js`). A count
+that had one answer only stays, as it can be a limit.
+
+Limits: a loop that goes on in a timer or after an `await`, and one whose caller writes something down between two calls. These are read as
+runs of their own, as before.
 
 ### Functions of the program
 
@@ -351,6 +383,39 @@ A program calls its own functions in one of two ways.
 
 Limits: a number that a function object keeps from where it was made is not found. A list that a function finds empty is taken for a new one if it
 was never seen before the call. A function that never ran is not in the code.
+
+A function of the script itself that the program hands to a built-in one, `[v].map((x) => x + 1)`, is declared at the
+top of the code with its own text, `const fn198 = (x) => x + 1;`, if it uses nothing from outside
+(`src/named-functions.js`). Any other one is declared as a function that calls `stopped()` and says why. Code that does
+not parse is `open`, and the reading says so.
+
+### What belongs to one call
+
+An interpreter can keep the registers of all calls in one list, each call behind a base of its own, or have one stack, one list or one chain
+of frames for all of them. `src/call-frames.js` works out the functions of a program with addresses: a place is "where this call began + 3". What
+always has such an address becomes a variable of its function, with parameters and results, and a state that only the interpreter reads (the
+height of a stack, a counter for noise) is left out, because nothing of the program hangs on it.
+
+A list is only followed as long as nobody else can reach it (`src/frame-start.js`) and each place in it is known. One write to a place that an
+input names, one list handed to a function of the page, and the list stays in the code. What the interpreter had set up before its first
+instruction comes from `src/before-run.js`: only what its code says counts for every run. An address that came in with an object, such as the
+size of the first frame, is taken for granted and named, so such a program is `assumed` and not `checked`. A number of the input is never written
+down as a constant.
+
+### Registers that are closures
+
+`function reg(v) { return { get: () => v, set: (w) => { v = w; } }; }` makes a scope for each register, and the program picks
+the closure, `R[c[p++]].get()`. A formula with the name of one such scope holds for one register only. So a scope that one function of the
+script finds in several copies is an object in memory like any other (`src/scope-copies.js`): it lies in the function, `R[x].get.<scope 0>`,
+and its variables are its fields. The first walk sees which scopes these are, the second one reads them that way. A scope that is there
+once keeps its name. A function that only reads and writes such variables belongs to the instruction, also when the lookup gave the function
+itself, `R[c[p++]]()`; where functions of several kinds are called at one place, they belong to the program and stay calls.
+
+A register that always is the same closure becomes a variable, `r3`. One that is replaced or moved while the program runs says in the code
+where it looks: `q6.get["<scope 0>"][2]`. If the program hands a function to somebody else, its scope stays in memory, and that nobody
+else changes the others is named as assumed. A register that an input picks is not explained.
+
+Limits: getters and setters over a closure (#442), and a register that was found before the reading had to begin anew after a gap in the trace.
 
 ### Constants in the code of a handler
 
@@ -461,7 +526,21 @@ on the way has to be among the recorded ones; one other constant, turn, order or
 A changed copy can still have rounds that are right. So the calculation also counts how often its lines ran: a line with a constant of the
 algorithm must give a word of the standard every time, and so must a line for each result of a round. Otherwise the answer is `likely` and says
 `only 1 of 11 rounds in the recording are those of the standard`. Of a text of several blocks each one is calculated, beginning with the sums of
-the one before. If all 16 words of a block are equal, their order does not show, and the answer is `likely` too.
+the one before. The final mix of a MurmurHash3 can stand in a function of its own; without it, or without the length before it, the answer is
+`likely` and names what does not follow.
+
+A VM can keep the constants of its program in a list that was made before the program began. What nothing writes there is looked up, so the
+hash is named as with constants in the bytecode.
+
+It does not matter either how a program multiplies and in how many instructions. `src/held-values.js` follows what each register holds from
+block to block, so `r4 = Math.imul` one instruction before its call is that function, and these are all one product: `Math.imul(h, 0x1000193)`,
+`h * 403 + (h << 24)`, the sum of five shifts, and `(h & 0xffff) * c + (((h >>> 16) * c & 0xffff) << 16)`. Tried with FNV-1a in js-virtualizer,
+js-vm-guard, js-confuser-vm and krakvm. Where two ways meet, a register is known only if both bring the same. It is looked at only if the program has
+a constant that nobody has by accident, and not if blocks times registers are more than 3 million.
+
+Two equal words can change places without giving anything else, so a recording does not show which of them a step takes. If all 16 words of a
+block are equal, or all four of a key, the answer is `likely` and says that; another input would show it. If only some are, `not_compared` has
+their number: of the block of "abc" 14 of 16 words are zero.
 
 | Answer | Stands on |
 |---|---|
@@ -470,7 +549,7 @@ the one before. If all 16 words of a block are equal, their order does not show,
 | `possible` | a sign that other code has too |
 
 `not_compared` is there for both of the first two. For `strong` it names what stands around the calculation: how a text becomes the words of a
-block, or what is done with the result. A program that reads one word wrongly still calculates SHA-1, of another block. For `likely` it says why
+block, or what is done with the result, and equal words. A program that reads one word wrongly still calculates SHA-1, of another block. For `likely` it says why
 the calculation is open: the recorded numbers are not those of a whole one, there is no recorded run (a WASM module that is only read), or C1
 has no copy of this algorithm to compare with. It has MD4, MD5, SHA-1, SHA-256, RIPEMD-128 and -160, FNV-1 and -1a, MurmurHash3, CRC-32 and
 -32C, TEA and XTEA. `test/algorithm-runs.test.js` changes every number in a sample of each, one after the other, and
@@ -486,16 +565,16 @@ lacks it), those of MD4 and of BLAKE2. BLAKE2s and BLAKE3 are not told apart.
 `src/purpose.js` follows the objects of the browser through the steps, so `navigator.languages` is known by its name wherever the program
 keeps it. The summary lists what was read and called, and says what the program looks like: `protection` (many things that differ between
 browsers, and a hash, a cipher or something sent), `readings` (the same, but neither was seen), `game` (it draws and never reads the picture
-back), `calculation` (nothing of the browser), or `unclear`. It is a guess with reasons, no proof. Whether the caller of the VM sends its
-result is not looked at yet; that needs steps in a recording of the browser.
+back), `calculation` (nothing of the browser), or `unclear`. It is a guess with reasons, no proof. It does not look at whether the caller of
+the VM sends its result. `sent` names the steps of the VM whose readings are in what any code of the page handed to the browser.
 
 ### What the VM held at every step
 
 `c1 vm <trace> values`, `state` and `value` show the data beside the code. `src/vm-states.js` keeps every write of every step in packed
 arrays, in order and sorted by place, so a value at any step is found by halving and nothing is replayed. A run of 325,725 VM steps with
 1.4 million writes takes 35 MB. One state takes 0.1 ms, the changes since the step before 0.01 ms, since step 0 up to 23 ms. Reading the
-trace is what costs: 54 s for that run, 3 s for 16,295 steps. Formulas are made for the first 200,000 steps only; later steps have their
-state, and their formula is looked up among those already known.
+trace is what costs: 54 s for that run, 3 s for 16,295 steps. Formulas are made for as long as less than 60 % of the memory for the
+analysis is in use; later steps have their state, and their formula is looked up among those already known.
 
 `state --step N --against last|here|M` compares with the step before, the last time this run was at the same address, or a chosen step.
 `@5` behind a value is the step that wrote it. Limits:
@@ -526,7 +605,7 @@ change from outside, or `unknown`. `argument2` stands for what the call of that 
   Steps that only moved the top of a stack are such steps. They stand behind the others and count in `only_picked`, not in `total`.
   What is made of something that a value only picked was not calculated with that value either.
 - A branch that decided whether a step ran at all is listed under `uses`, but `origin` does not count it as part of the value.
-- Steps behind the first 200,000 have no recorded reads. `uses` does not see them, and `origin` goes through
+- Steps behind those with formulas have no recorded reads. `uses` does not see them, and `origin` goes through
   them only where a known formula fits what the step wrote; what a call gave there is taken from where it was put.
 - 100,000 instructions are followed at most, then the answer says `cut`.
 
@@ -632,6 +711,11 @@ recording with every step of V8. Until the browser writes one, a `.js` file is r
   of address 88, whose code had changed.
 - **`tests`** needs `--against`, a second trace of the same VM with other input.
 - `--dispatcher 2` takes the next place that looks like a dispatcher, `--run 2` the next run of the VM, `--thread 2` the next thread.
+- `--more-ways` (`more_ways` for an agent): the code has the ways of its recorded input only and stops elsewhere. The trial with other
+  inputs knows some that go elsewhere, so the script runs once more with the recorded input and up to 16 of these, and all runs are lifted
+  as one recording (`src/more-ways.js`). Run 1 stays the recorded one, and an answer says how many inputs were added. The wider program
+  has to give the recorded result and stand in the same trial, or it is not taken. In these runs only the input is changed: what counts
+  steps in a trial would stand in the program. It needs a script that the V8 test program can run.
 - An agent gets everything that is made of the page's code in marked fields, and nothing from a recording with a hidden site.
 
 ## Obfuscated code without a VM
@@ -783,7 +867,10 @@ properties, so a minifier that shortens them makes a function look changed.
 ## What works today
 
 `engine/v8/tracer.cc` is the hook. `scripts/build-v8-hook.js` builds it with a small program, `engine/v8/run.cc`, against the
-`v8.dll` of our Brave build, without writing to the build folder. `test/v8-hook.test.js` checks it:
+`v8.dll` of our Brave build, without writing to the build folder. C1 never starts `run.exe` alone: `limited.exe`
+(`engine/v8/limited.cc`, a Windows job object) holds the memory of it and of all that it starts below a number of megabytes, 512 for a trial
+and what is free for a trace. A script that asks for more gets V8's error for that, or ends, and the answer says so. Without `limited.exe`
+no script is run. `node scripts/build-v8-hook.js <folder> limited` makes it alone in a second. `test/v8-hook.test.js` checks the hook:
 
 - Eight variants of `bench/vm.js` (function tables with a plain or hidden fetch, scattered and dense switches) are recovered from real V8
   traces: dispatcher found without a tag, every step with the right address and opcode, the right explanation kept.

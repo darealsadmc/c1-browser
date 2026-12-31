@@ -1,6 +1,14 @@
 // Formulas of a lifted VM, see src/lift.js: what they are made of, what they give, and how they read.
 import { CALC, DELETES, isCode, OTHER, Ref } from './shadow.js';
 
+// What the interpreter made with its own constructors and functions inherits its code, which no program holds.
+// `INTERPRETER` is defined by src/program-heading.js.
+const MADE = {
+  array: '[]',
+  object: '{}',
+  instance: '{ __proto__: INTERPRETER }',
+  function: 'Object.setPrototypeOf(function () { INTERPRETER.code; }, INTERPRETER)',
+};
 export const UNKNOWN = Symbol('cannot be worked out');
 const isFormula = Array.isArray;
 
@@ -17,10 +25,20 @@ const TEXT = new Set([
   'concat',
   'toString',
 ]);
+const OF_TEXTS = new Set(['fromCharCode', 'fromCodePoint']); // They belong to String, whatever they are called on
+/** Whether this is a function of Math itself. `Math.toString` is there as well, and it belongs to every object. */
+export const isOfMath = (name) => Object.hasOwn(Math, name) && typeof Math[name] === 'function';
+const ALONE =
+  /^(parseInt|parseFloat|isNaN|isFinite|escape|unescape|(en|de)codeURI(Component)?|String|Number|Boolean|BigInt)$/;
+/** Whether a function is the same one wherever it is called, and is written without what it was called on. */
+export const isStatic = (name) => isOfMath(name) || OF_TEXTS.has(name) || ALONE.test(name);
+/** Whether text() knows by its name alone where a function of the language lives. */
+export const hasOwner = (name) => isStatic(name) || name === 'assign' || /^as(Int|Uint)N$/.test(name);
 export function pure(name, self, values) {
   if (values.some((v) => v instanceof Ref || typeof v === 'symbol')) return UNKNOWN;
-  if (typeof Math[name] === 'function' && values.every((v) => typeof v === 'number')) return Math[name](...values);
+  if (isOfMath(name) && values.every((v) => typeof v === 'number')) return Math[name](...values);
   if (name === 'fromCharCode') return String.fromCharCode(...values);
+  if (name === 'parseInt' || name === 'parseFloat') return Number[name](...values);
   return typeof self === 'string' && TEXT.has(name) ? self[name](...values) : UNKNOWN;
 }
 
@@ -32,6 +50,14 @@ export function* walk(f) {
     const g = left.pop();
     yield g;
     for (let n = g.length - 1; n > 0; n--) if (isFormula(g[n])) left.push(g[n]);
+  }
+}
+/** The same for several formulas, but what they share only once: `h ^ h >>> 7` in a loop doubles with every round. */
+export function* walkShared(formulas) {
+  const seen = new Set(formulas);
+  for (const f of seen) {
+    yield f;
+    for (let n = 1; n < f.length; n++) if (isFormula(f[n])) seen.add(f[n]);
   }
 }
 // A number, a text or another plain value. Formulas are compared as JSON, which writes all of these the same or not at
@@ -50,6 +76,14 @@ export const isWhole = (f) => {
   if (f[0] === '+' || f[0] === '-') return f.length === 3 && isWhole(f[1]) && isWhole(f[2]);
   if (f[0] === 'cell') return f[2][0] === 'num' && f[2][1] === 'length';
   return f[0] === 'call' && /^(charCodeAt|codePointAt|indexOf)$/.test(f[1]);
+};
+const COUNTS = new Set(['-', '*', '/', '%', '**', '|', '^', '&', '<<', '>>', '>>>']);
+// Whether it is a number whatever its inputs are, so that a `+` in front of it says nothing. A calculation can give a
+// BigInt as well, but not with a number on one side.
+const isSurelyNumber = (f) => {
+  if (f[0] === 'number' || (f[0] === 'num' && typeof f[1] === 'number')) return true;
+  if (f[0] === '+') return f.length === 3 && isSurelyNumber(f[1]) && isSurelyNumber(f[2]);
+  return COUNTS.has(f[0]) && f.length === 3 && (isSurelyNumber(f[1]) || isSurelyNumber(f[2]));
 };
 // a + b, with the constants behind a whole number added up.
 export function sum(a, b) {
@@ -71,7 +105,24 @@ export function sizeOf(f) {
     );
   return sizes.get(f);
 }
-export const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+// Whether both are the same as JSON. Nothing is asked more often, and nearly always the first part differs.
+export const same = (a, b) =>
+  Array.isArray(a) && Array.isArray(b) ? areSame(a, b) : JSON.stringify(a) === JSON.stringify(b);
+function areSame(a, b) {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let n = 0; n < a.length; n++) {
+    const [v, w] = [a[n], b[n]];
+    if (v === w) continue;
+    if (Array.isArray(v) && Array.isArray(w)) {
+      if (!areSame(v, w)) return false;
+    } else if (typeof v === 'string' || typeof w === 'string') {
+      // An object can become a text in JSON.
+      if (typeof v === typeof w || JSON.stringify(v) !== JSON.stringify(w)) return false;
+    } else if (JSON.stringify([v]) !== JSON.stringify([w])) return false; // In a list undefined and NaN are null
+  }
+  return true;
+}
 
 // `at`: { read(object, key), variable(name), object(name), pc, next, program, opcode, results }
 export function evaluate(f, at) {
@@ -105,6 +156,14 @@ export function evaluate(f, at) {
     case 'given':
     case 'new':
     case 'fresh':
+    case 'closure':
+    case 'list':
+    case 'copy':
+    case 'rest':
+    case 'regexp':
+    case 'iterator':
+    case 'names':
+    case 'spread':
     case 'global':
     case 'guest':
       return UNKNOWN;
@@ -113,6 +172,8 @@ export function evaluate(f, at) {
       const values = all(f.slice(1));
       if (!values) return UNKNOWN;
       const [object, key] = values;
+      // `object[[]]`: only the browser knows what the key is as a text.
+      if (isRef(key)) return at.known?.get(JSON.stringify(f)) ?? UNKNOWN;
       if (typeof object !== 'string') return at.read(object, key);
       if (f[0] === 'char') return object.charCodeAt(key);
       // A method of a text is one of the browser's functions, which only the recording knows.
@@ -149,7 +210,9 @@ export function evaluate(f, at) {
       const values = all(f.slice(1));
       if (!values || !CALC[f[0]]) return UNKNOWN;
       if (/^[=!]/.test(f[0])) return CALC[f[0]](...values.map((v) => (v instanceof Ref && f[0] === '!' ? true : v)));
-      return values.some((v) => v instanceof Ref) ? UNKNOWN : CALC[f[0]](...values);
+      // Which number or text an object gives is only in the recording.
+      if (values.some((v) => v instanceof Ref)) return at.known?.get(JSON.stringify(f)) ?? UNKNOWN;
+      return CALC[f[0]](...values);
     }
   }
 }
@@ -197,6 +260,14 @@ const unsigned = (v) => `0x${(v >>> 0).toString(16)} | 0`;
 const BITWISE = new Set(['|', '^', '&', '<<', '>>', '>>>']);
 export const numberText = (v) => (isWideNegative(v) ? unsigned(v) : literal(v));
 
+// `const { a, ...rest } = from` gives a new object without some of the names. These are not read, or a getter would run
+// for nothing.
+const restText = (from, without) =>
+  `((o, ...left) => Object.fromEntries(Reflect.ownKeys(o).filter((k) => !left.includes(k) && ` +
+  `{}.propertyIsEnumerable.call(o, k)).map((k) => [k, o[k]])))(${[from, ...without].join(', ')})`;
+// The name that a number is in an object.
+const asName = (f) => (typeof f[1] === 'number' && f[0] === 'num' ? num(String(f[1])) : f);
+
 // JavaScript-like text. `names`: { variable(name), object(name), operand(n), address(n) } say what things are called.
 export function text(f, names = {}, outer = 0) {
   const t = (a, rank = 0) => text(a, names, rank);
@@ -229,6 +300,21 @@ export function text(f, names = {}, outer = 0) {
         .slice(1)
         .map((a) => t(a))
         .join(', ')}]`;
+    case 'spread':
+      return `...${t(f[1])}`;
+    case 'copy':
+      return `({ ...${t(f[1])} })`;
+    case 'rest':
+      return restText(
+        t(f[1]),
+        f.slice(2).map((a) => t(asName(a))),
+      );
+    case 'names':
+      return `((o) => { const names = []; for (const k in o) names.push(k); return names; })(${t(f[1])})`;
+    case 'regexp':
+      return `/${f[1][1]}/${f[2][1]}`;
+    case 'iterator':
+      return `${t(f[1], 20)}[Symbol.iterator]()`;
     case 'here':
       return f[1] ? `here+${f[1]}` : 'here';
     case 'at':
@@ -249,8 +335,13 @@ export function text(f, names = {}, outer = 0) {
     case 'global':
     case 'guest':
       return f[1];
+    case 'closure':
+      return `${t(f[1], 20)}(${f
+        .slice(2)
+        .map((a) => t(a))
+        .join(', ')})`;
     case 'fresh':
-      return { array: '[]', object: '{}' }[f[1]] ?? '<a new object>';
+      return MADE[f[1]] ?? '<a new object>';
     case 'new':
       return `new ${t(f[1], 20)}(${f
         .slice(2)
@@ -269,8 +360,9 @@ export function text(f, names = {}, outer = 0) {
       const [, name, self, ...args] = f;
       if (name === DELETES) return wrap(`delete ${t(self, 20)}[${t(args[0])}]`, 14);
       if (/^as(Int|Uint)N$/.test(name)) return `BigInt.${name}(${args.map((a) => t(a)).join(', ')})`;
-      const plain = !self || (self[0] === 'num' && self[1] === undefined) || typeof Math[name] === 'function';
-      return `${plain ? (typeof Math[name] === 'function' ? 'Math.' : '') : `${t(self, 20)}.`}${name}(${args.map((a) => t(a)).join(', ')})`;
+      const isAlone = !self || (self[0] === 'num' && self[1] === undefined);
+      const owner = isOfMath(name) ? 'Math.' : isAlone ? (OF_TEXTS.has(name) ? 'String.' : name === 'assign' ? 'Object.' : '') : `${t(self, 20)}.`; // prettier-ignore
+      return `${owner}${name}(${args.map((a) => t(a)).join(', ')})`;
     }
     case 'neg':
       return wrap(`-${t(f[1], 15)}`, 14);
@@ -281,11 +373,15 @@ export function text(f, names = {}, outer = 0) {
     case 'bool':
       return wrap(`!!${t(f[1], 15)}`, 14);
     case 'number':
-      return wrap(`+${t(f[1], 15)}`, 14);
+      return isSurelyNumber(f[1]) ? t(f[1], outer) : wrap(`+${t(f[1], 15)}`, 14);
     case 'typeof':
       return wrap(`typeof ${t(f[1], 15)}`, 14);
+    case 'text':
+      return `\`\${${t(f[1])}}\``;
     case 'f32':
       return `Math.fround(${t(f[1])})`;
+    case 'isObject': // An arrow, so that what is asked about runs once
+      return `((v) => Object(v) === v)(${t(f[1])})`;
     case 'clamped':
       return `Uint8ClampedArray.of(${t(f[1])})[0]`;
     case 'imul':

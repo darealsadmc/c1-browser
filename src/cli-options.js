@@ -32,6 +32,7 @@ export const OPTIONS = {
   limit: { type: 'string' },
   manual: { type: 'boolean' },
   memory: { type: 'string', multiple: true },
+  'more-ways': { type: 'boolean' },
   n: { type: 'string', default: '1' },
   'no-open': { type: 'boolean' },
   not: { type: 'boolean' },

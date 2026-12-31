@@ -51,36 +51,32 @@ test(
   },
 );
 
-test(
-  'answers that cannot both be true stand above, and lead to their events',
-  { skip, timeout: 60000, todo: 'not seen passing yet' },
-  async (t) => {
-    const home = await serve(t, {
-      '/': ['text/html', '<title>Two languages</title><script src="/two.js"></script>'],
-      // A page can choose this header.
-      '/two.js': [
-        'text/javascript',
-        "document.title = navigator.language; fetch('/x', { headers: { 'accept-language': 'xh-ZA' } });",
-      ],
-      '/x': ['text/plain', 'ok'],
-    });
-    const browser = await start(t, { args: ['--window-size=1400,900'] });
-    await browser.open(`${home}/`);
-    const c1 = await browser.open('chrome://c1/#Fingerprint');
-    const list = () => c1("document.querySelector('.contradictions')?.innerText ?? ''");
-    const text = await until('the contradiction', list, (s) => /language/.test(s) && /xh-ZA/.test(s));
-    assert.match(text, /Navigator\.language/);
-    assert.match(text, /accept-language \(request\)/);
-    await c1(
-      "[...document.querySelectorAll('.contradictions .side')].find((s) => s.textContent.includes('xh-ZA')).querySelector('button').click()",
-    );
-    await until(
-      'the request',
-      () => c1('document.body.innerText'),
-      (s) => /xh-ZA/.test(s) && /\/x\b/.test(s),
-    );
-  },
-);
+test('answers that cannot both be true stand above, and lead to their events', { skip, timeout: 60000 }, async (t) => {
+  const home = await serve(t, {
+    '/': ['text/html', '<title>Two languages</title><script src="/two.js"></script>'],
+    // A page can choose this header.
+    '/two.js': [
+      'text/javascript',
+      "document.title = navigator.language; fetch('/x', { headers: { 'accept-language': 'xh-ZA' } });",
+    ],
+    '/x': ['text/plain', 'ok'],
+  });
+  const browser = await start(t, { args: ['--window-size=1400,900'] });
+  await browser.open(`${home}/`);
+  const c1 = await browser.open('chrome://c1/#Fingerprint');
+  const list = () => c1("document.querySelector('.contradictions')?.innerText ?? ''");
+  const text = await until('the contradiction', list, (s) => /language/.test(s) && /xh-ZA/.test(s));
+  assert.match(text, /Navigator\.language/);
+  assert.match(text, /accept-language \(request\)/);
+  await c1(
+    "[...document.querySelectorAll('.contradictions .side')].find((s) => s.textContent.includes('xh-ZA')).querySelector('button').click()",
+  );
+  await until(
+    'the request',
+    () => c1('document.body.innerText'),
+    (s) => /xh-ZA/.test(s) && /\/x\b/.test(s),
+  );
+});
 
 // Each picture has another colour, as equal ones are one card.
 const drawing = (n) => `for (let k = 0; k < ${n}; k++) {
@@ -91,7 +87,7 @@ const drawing = (n) => `for (let k = 0; k < ${n}; k++) {
   canvas.toDataURL();
 }`;
 
-// The colour of the page in the middle of the place after the last card, as it was painted.
+// The colour in the middle of the place after the last card, as it was painted, and that of the view it lies in.
 async function paintedAfterLast(c1) {
   const place = await c1(`(() => {
     const box = document.querySelector('.pictures').getBoundingClientRect();
@@ -108,7 +104,10 @@ async function paintedAfterLast(c1) {
     const pen = new OffscreenCanvas(1, 1).getContext('2d');
     pen.drawImage(await createImageBitmap(new Blob([bytes], { type: 'image/png' })), 0, 0);
     const [r, g, b] = pen.getImageData(0, 0, 1, 1).data;
-    return { painted: 'rgb(' + [r, g, b].join(', ') + ')', page: getComputedStyle(document.body).backgroundColor };
+    let view = document.querySelector('.pictures').parentElement;
+    const colour = () => getComputedStyle(view).backgroundColor;
+    while (colour() === 'rgba(0, 0, 0, 0)') view = view.parentElement;
+    return { painted: 'rgb(' + [r, g, b].join(', ') + ')', view: colour(), is: view.className || view.id };
   })()`);
 }
 
@@ -116,21 +115,17 @@ for (const [n, scheme] of [1, 2, 5].flatMap((n) => [
   [n, 'light'],
   [n, 'dark'],
 ]))
-  test(
-    `a place without a card looks like the page: ${n} in ${scheme}`,
-    { skip, timeout: 60000, todo: 'not seen passing yet' },
-    async (t) => {
-      const home = await serve(t, {
-        '/': ['text/html', '<title>Pictures</title><script src="/draw.js"></script>'],
-        '/draw.js': ['text/javascript', drawing(n)],
-      });
-      const browser = await start(t, { args: ['--window-size=1700,900'] });
-      await browser.open(`${home}/`);
-      const c1 = await browser.open('chrome://c1/#Fingerprint');
-      await c1.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] });
-      await until('the cards', () => c1("document.querySelectorAll('.picture-card').length"), (all) => all === n); // prettier-ignore
-      const found = await paintedAfterLast(c1);
-      assert.ok(found, 'at this width the last row has room');
-      assert.equal(found.painted.replace(/\s/g, ''), found.page.replace(/\s/g, ''));
-    },
-  );
+  test(`a place without a card looks like the view: ${n} in ${scheme}`, { skip, timeout: 60000 }, async (t) => {
+    const home = await serve(t, {
+      '/': ['text/html', '<title>Pictures</title><script src="/draw.js"></script>'],
+      '/draw.js': ['text/javascript', drawing(n)],
+    });
+    const browser = await start(t, { args: ['--window-size=1700,900'] });
+    await browser.open(`${home}/`);
+    const c1 = await browser.open('chrome://c1/#Fingerprint');
+    await c1.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] });
+    await until('the cards', () => c1("document.querySelectorAll('.picture-card').length"), (all) => all === n); // prettier-ignore
+    const found = await paintedAfterLast(c1);
+    assert.ok(found, 'at this width the last row has room');
+    assert.equal(found.painted, found.view, `beside the cards, in ${found.is}`);
+  });

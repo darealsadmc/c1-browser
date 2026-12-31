@@ -13,14 +13,15 @@ import { KEYS } from './untrusted.js';
 const WORDS = new Set(
   (
     'recording id ids event script kind after limit page run runs show step a b against all name opcode dispatcher layer ' +
-    'thread how depth from_ms to_ms caller argument type state agrees'
+    'thread how depth from_ms to_ms caller argument type state agrees again'
   ).split(' '),
 );
 const SAID = new Set(['note', 'revise', 'name', 'check_name']); // What the agent writes itself
 export const ALLOWED = new Set(
   (
     'start recipe recordings instances import overview events why scripts sensors follow payload vm compare diff show ' +
-    'request execution variants trace_diff probe_map blind_spots notebook names note revise name check_name'
+    'request execution variants trace_diff probe_map blind_spots notebook names note revise name check_name ' +
+    'stop_reading'
   ).split(' '),
 );
 const REFUSED =
@@ -83,14 +84,14 @@ const wordsOf = (text) => new Set(text.split(' '));
 const WORD = wordsOf('did group sensor how holds where goes outcome type unit of encoding result expect columns part');
 const LISTED = {
   kind: wordsOf(
-    'table compare switch watched capture url eval anonymous blob data wasm finding question todo diff constant machine signal unknown run take send store message function handler',
+    'table compare switch text calls watched capture url eval anonymous blob data wasm finding question todo diff constant machine signal unknown run take send store message function handler',
   ),
   state: wordsOf(
     'suggestion stated supported refuted confirmed checked disputed carried differs fits fixed assumed open wrong none',
   ),
   method: wordsOf('GET POST PUT DELETE HEAD OPTIONS PATCH'),
   level: wordsOf('off structure read ask act'),
-  is_it_a_vm: wordsOf('vm possible list parser'),
+  is_it_a_vm: wordsOf('vm possible apart list parser'),
   looks_like: wordsOf('protection readings game calculation unclear'),
   confidence: wordsOf('strong likely possible unsure chosen'),
   role: wordsOf('position program stack registers variables memory output pointer counter key handlers unknown object'),

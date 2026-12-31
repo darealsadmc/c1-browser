@@ -10,6 +10,7 @@ import { brokenPrograms, changesSince, wrongWithoutDoubt } from '../bench/benchm
 import { walk } from '../bench/benchmark/truth.js';
 import { firstBreak } from '../bench/benchmark/sizes.js';
 import { FORMS, sizedVm } from '../bench/benchmark/size-vm.js';
+import { Ref } from '../src/shadow.js';
 
 for (const { name } of CASES) {
   test(`the known answers of ${name} give what the script gives`, () => {
@@ -21,6 +22,14 @@ for (const { name } of CASES) {
     }
   });
 }
+
+test('a list keeps its length when the program read behind its end', () => {
+  // As the recording has it: entries 1 and 5 were read of a list of two.
+  const [list, cells] = [new Ref(7, 'Array', '2'), new Map(Object.entries({ 7.1: 4, 7.5: undefined }))];
+  const made = { code: '(list) => list.length', params: [{ value: list }], initial: { cells, variables: new Map() } };
+  const known = { given: (args) => args, seen: [0], answer: () => 2 };
+  assert.deepEqual(tryProgram(made, new Map(), known, [0]), { verdict: 'right' });
+});
 
 test('a run that the clock stopped before it computed anything is done again', () => {
   const given = { given: (args) => args, seen: [1], answer: ([n]) => n + 1 };
@@ -192,6 +201,16 @@ test('wrong answers are counted over all cases, and new ones are told from known
       { name: 'own a', count: 2, known: 0, ran: true },
       { name: 'blind b', count: 11, known: 11, ran: false },
     ],
+  });
+});
+
+test('code that gets much longer is named, also in the quick check, but it is no fault', () => {
+  const kept = { 'own a failed': 0, 'own a lines': 40 };
+  const isQuick = { isTimed: false };
+  assert.deepEqual(changesSince(kept, { ...kept, 'own a lines': 55 }, isQuick).lines, []);
+  assert.deepEqual(changesSince(kept, { ...kept, 'own a lines': 3271 }, isQuick), {
+    lines: ['changed  own a lines: 40 -> 3271'],
+    worse: false,
   });
 });
 

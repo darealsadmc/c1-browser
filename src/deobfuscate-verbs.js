@@ -130,7 +130,12 @@ export function deobfuscateVerbs(store, { str, int, flag, hidden, alone, resolve
           if (!isExpression(text)) throw new Error('calls holds JavaScript expressions, such as run(5)');
         const original = code === undefined ? null : sourceOfScript(script);
         const made = original === null ? await open(script, isAlone) : null;
-        const found = await twins(original ?? last.source, code ?? made.code, { calls, seconds, isAlone, isCounted: true });
+        const found = await twins(original ?? last.source, code ?? made.code, {
+          calls,
+          seconds,
+          isAlone,
+          isCounted: true,
+        });
         return twinSaid(found, { isAlone });
       },
     },

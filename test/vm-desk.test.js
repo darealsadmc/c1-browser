@@ -4,6 +4,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
+import { compile } from '../bench/compile.js';
+import { caseNamed } from '../bench/benchmark/cases.js';
 import { MAGIC, recordBytes } from '../src/record-writer.js';
 import { readRecording } from '../src/recording.js';
 import { VmDesk } from '../src/vm-desk.js';
@@ -13,13 +15,18 @@ import { LOOP, folderOf, traceFile } from './vm-loop.js';
 import { PROGRAMS, vm } from './window-vm.js';
 
 const PIECE = 1000; // Smaller than a record, so that the pieces have to be put together
-const deskOf = (file, tell) => {
+const deskOf = (file, tell, stops) => {
   const bytes = new Uint8Array(fs.readFileSync(file));
-  return new VmDesk(async (question) => {
-    const [what, , at] = question.split('/');
-    if (what === 'state') return { parts: [{ number: 1, size: bytes.length }] };
-    return bytes.slice(Number(at), Number(at) + PIECE).buffer;
-  }, tell);
+  const piece = Math.max(PIECE, bytes.length >> 6);
+  return new VmDesk(
+    async (question) => {
+      const [what, , at] = question.split('/');
+      if (what === 'state') return { parts: [{ number: 1, size: bytes.length }] };
+      return bytes.slice(Number(at), Number(at) + piece).buffer;
+    },
+    tell,
+    stops,
+  );
 };
 
 test('a step has its address, its values, and the steps before and after it at the same place', { skip }, async (t) => {
@@ -96,6 +103,35 @@ test('the program, the course of the address, and when each register was written
   assert.ok(every.rows.every((c) => c.writes > 0));
   assert.deepEqual(every.rows.find((c) => c.name === 'registers[2]').parts, [0, 3, 6], 'steps 5, 8 and 11');
   assert.deepEqual([every.from, every.to, every.all], [5, 15, names.length]);
+});
+
+test('every register and the position of VMs that others wrote', { skip }, async (t) => {
+  for (const [name, list] of [
+    ['virtualizer/branch', 'registers'],
+    ['confuser-vm-light/gcd', 'memory'],
+  ]) {
+    const { script, seen } = caseNamed(name);
+    const desk = deskOf(await traceFile(t, script(seen)));
+    const { roles, steps } = await desk.open();
+    // The position is kept in a list there, so it is one of its entries.
+    const { slot } = roles.find((r) => r.role === 'position');
+    const { rows } = desk.cells({ slot, run: 1, wide: 100 });
+    assert.equal(rows.length, 1, `${name}: ${slot}`);
+    // A function of the program has its own frame, with its position in another entry.
+    assert.ok(rows[0].writes > steps / 3, `${name}: written ${rows[0].writes} times in ${steps} steps`);
+    const every = desk.cells({ slot: '*', run: 1, wide: 100 }).rows;
+    assert.equal(every.filter((r) => r.slot === rows[0].slot).length, 1);
+    // Each entry that a step wrote has its line, with a mark at that step.
+    const wrote = new Map();
+    for (let n = 0; n < steps; n++)
+      for (const { slot: at, name: called } of desk.moment({ n }).wrote)
+        if (called.startsWith(`${list}[`)) wrote.set(at, [...(wrote.get(at) ?? []), Math.floor((n * 100) / steps)]);
+    assert.ok(wrote.size > 5, `${name}: ${wrote.size} entries`);
+    for (const [at, parts] of wrote) {
+      const row = every.find((r) => r.slot === at);
+      assert.ok(row && parts.every((x) => row.parts.includes(x)), `${name}: ${at}`);
+    }
+  }
 });
 
 test('each opcode with its ways, and that nobody checked the program', { skip }, async (t) => {
@@ -183,4 +219,23 @@ test('a recording without steps has no threads, and what is asked before a VM is
   const desk = deskOf(file);
   assert.deepEqual(await desk.threads(), []);
   assert.throws(() => desk.moment({ n: 0 }), /No VM is open/);
+});
+
+test('a reading that was stopped is shown as a part, and read again it is whole', { skip }, async (t) => {
+  const code =
+    'function f(n) { const list = []; for (let i = 0; i < n; i++) list[i] = i * 7 % 13; return list[n - 1]; }';
+  let [stops, now, isLeft] = [0, {}, false];
+  const tell = (told) => (now = told);
+  const isThere = () => now.stage.startsWith('lift, pass 2') && now.done > now.all * 0.3;
+  const file = await traceFile(t, compile(code, { seed: 3 }).source([2500]));
+  const desk = deskOf(file, tell, () => (stops ||= Number(!isLeft && isThere())));
+  const part = await desk.open();
+  assert.equal(part.isStopped, true);
+  assert.match(part.reading.why[0], /Stopped at step \d+ of the trace/);
+  assert.ok(desk.program({ run: 1 }).rows.length, 'its program is there');
+  [stops, isLeft] = [0, true];
+  const whole = await desk.open();
+  assert.equal(whole.isStopped, false);
+  assert.ok(whole.steps > part.steps, `${whole.steps} and ${part.steps} steps`);
+  assert.doesNotMatch(JSON.stringify(whole.reading), /Stopped/);
 });

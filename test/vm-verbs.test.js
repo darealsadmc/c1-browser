@@ -86,7 +86,10 @@ test('what an opcode without a formula did is shown as it was', { skip }, async 
   const { opcodes } = await call('vm', { recording, show: 'opcodes', opcode: 3 });
   assert.equal(opcodes[0].explained, false);
   assert.deepEqual(opcodes[0].data.ways, ['1x not explained']);
-  assert.match(opcodes[0].data.seen[0], /^at 7: read program\[8\] = 2.*; wrote \w+\[2\] = <Array 2>; -> 8$/);
+  assert.match(
+    opcodes[0].data.seen[0],
+    /^at 7: read program\[8\] = 2.*; wrote #\d+\[0\] = 7, \w+\[2\] = <Array 2>; -> 8$/,
+  );
   // Whoever asks only for the program has to see that its result was not compared.
   for (const show of ['code', 'listing']) {
     const answer = await call('vm', { recording, show });
@@ -134,6 +137,16 @@ test('text of the page stays marked, and a recording without steps says so', { s
     assert.doesNotMatch(loose, /OBEY|charCodeAt|r\[a\]|=/, loose);
     assert.ok(!JSON.stringify(answer).includes('untrusted_unknown'), JSON.stringify(answer));
   }
+  // The function that put a value there is named by the page.
+  const filled = file('b.js', `var C=[],r=[0,0,0];function OBEY(t){for(var i=0;i<t.length;i++)C[i]=t[i]^3}
+    (function(){OBEY([2,2,7,1,1,2,0,2,2,7,2,0,6,1]);var p=0,on=1,a,b,out;while(on){switch(C[p++]){
+    case 1:a=C[p++];r[a]=C[p++];break;case 2:a=C[p++];b=C[p++];r[a]=r[a]+r[b];break;case 3:a=C[p++];r[a]=r[a]-C[p++];break;
+    case 4:a=C[p++];b=C[p++];if(r[a])p=b;break;case 5:out=r[C[p++]];on=0}}return out})()`); // prettier-ignore
+  const read = async (options) => JSON.parse(JSON.stringify(await call('vm', { recording: filled, ...options })));
+  const put = await read({ show: 'value', slot: 'program[1]', step: 1 });
+  assert.equal(put.put_by.certain, true);
+  assert.match(JSON.stringify(put.put_by), /OBEY/);
+  assert.doesNotMatch(outside(put).join(), /OBEY/);
   await assert.rejects(call('vm', { recording: file('shop.c1rec', shop()) }), /no steps of V8/);
   await assert.rejects(call('vm', { recording: path.join(fs.mkdtempSync(path.join(store.dir, 'x')), 'no.js') }), /No recording .* recordings lists/); // prettier-ignore
 });
@@ -165,6 +178,48 @@ test('code never writes what was given as a number, and marks what it only assum
   assert.match(listed, /\/\* assumed \*\//);
   assert.match(listed, /\/\/ assumed: it was the same each time this ran/);
   assert.match(listed, /\.length/);
+});
+
+const read = (name) => {
+  const text = fs.readFileSync(new URL(`../bench/others/${name}`, import.meta.url), 'utf8');
+  return name.endsWith('.json') ? JSON.parse(text) : text;
+};
+// The mark goes with the number when it is calculated with, and then the code looked as if nothing had been given.
+test('code names what was the same in both recordings, also when only a result of it is left', { skip }, async (t) => {
+  const { file, call } = desk(t);
+  // Handlers in a table, registers in an object, and what it was called with in a list.
+  const script = (name, given) => {
+    const code = [1, 0, 0, 1, 1, 1, 1, 2, 2, 2, 3, 0, 1, 3, 3, 3, 2, 4, 3];
+    return file(
+      name,
+      `(function (given) { var R = {}, C = [${code}], p = 0, on = true, out;
+      var H = { 1: function () { var a = C[p++]; R[a] = given[C[p++]]; },
+        2: function () { var a = C[p++]; R[a] = R[C[p++]] * 7 + R[C[p++]]; },
+        3: function () { var a = C[p++]; R[a] = R[C[p++]] ^ R[C[p++]]; }, 4: function () { out = R[C[p++]]; on = false; } };
+      while (on) { var o = C[p++]; H[o](); } return out; })(${JSON.stringify(given)})`,
+    );
+  };
+  const codeOf = async (given, other) => {
+    const answer = await call('vm', { recording: script('a.js', given), against: script('b.js', other), show: 'code' });
+    return answer.code.text;
+  };
+  const all = await codeOf([5, 6, 7], [5, 6, 7]);
+  assert.match(all, /return 46;/);
+  assert.match(all, /\/\/ assumed: .*\[0\] = 5, .*\[1\] = 6, .*\[2\] = 7$/m);
+  assert.match(await codeOf([5, 6, 7], [9, 6, 7]), /\/\/ assumed: [^=]*\[1\] = 6, [^=]*\[2\] = 7$/m);
+  assert.doesNotMatch(await codeOf([5, 6, 7], [1, 2, 3]), /assumed/);
+  // A VM of others with checks that were left out: they are counted in a line of their own, and are no places.
+  const [others, { inputs }] = ['js', 'json'].map((end) => read(`js-virtualizer/gcd.${end}`));
+  const [recording, against] = ['c.js', 'd.js'].map((name) => file(name, `${others}\nf(${inputs[0]})`));
+  const { text: gcd } = (await call('vm', { recording, against, show: 'code' })).code;
+  assert.match(gcd, /\/\/ left out: \d+ checks? of the interpreter/);
+  assert.doesNotMatch(gcd, /\/\/ assumed/);
+  // What stands there can come from a page and never ends the comment.
+  const text = 'x\u2028process.exit(1)//';
+  const code = await codeOf([text, 6, 7], [text, 6, 7]);
+  const comment = code.split('\n').find((line) => line.includes('// assumed'));
+  assert.match(comment, /process\.exit/);
+  assert.doesNotMatch(comment, /[\r\u2028\u2029]/);
 });
 
 test('a trace that ends early says so in every answer', { skip }, async (t) => {

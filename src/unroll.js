@@ -4,7 +4,7 @@
 // Others depend on what the program holds as well, such as a search for a variable from scope to scope. Of these there
 // is one way for each path that was recorded, with the questions it answered on the path as its conditions.
 import { Buffers } from './buffers.js';
-import { fold, num } from './flow.js';
+import { fold, isNum, num } from './flow.js';
 import { change, sizeOf, UNKNOWN, walk } from './formula.js';
 import { isEntry } from './operands.js';
 import { Ref } from './shadow.js';
@@ -29,6 +29,18 @@ const isCount = (f) =>
   (f[0] === 'num' && typeof f[1] === 'number') ||
   (f[0] === 'cell' && f[2][1] === 'length') ||
   (f[0] === '+' ? isCount(f[1]) && isCount(f[2]) : COUNTS.has(f[0]));
+// `new Array(3)`: with one number it says how long the list is, with anything else what is in it. Of `[1, 2]` the
+// entries are written one by one.
+function lengthMade(f) {
+  if (f[0] === 'fresh' && f[1] === 'array') return 0;
+  const isList = f[0] === 'new' && f[1][0] === 'global' && f[1][1] === 'Array';
+  const [length, ...others] = isList ? f.slice(2) : [];
+  return length?.[0] === 'num' && !others.length && length[1] >>> 0 === length[1] ? length[1] : null;
+}
+// Whether a key can be no name of a function that every list has, such as 'push'. With a number behind it, it is a
+// number or a text that ends with one.
+const isEntryKey = (f) =>
+  (f[0] === 'num' && typeof f[1] === 'number') || (f[0] === '+' && f[2][0] === 'num' && typeof f[2][1] === 'number');
 const mentions = (f, g) => [...walk(f)].some((x) => str(x) === str(g));
 const isName = (f) => f[0] === 'num' && typeof f[1] === 'string';
 const offsetOf = (f) => (f[0] === '+' && f[2][0] === 'num' ? [str(f[1]), f[2][1]] : [str(f), 0]);
@@ -40,6 +52,9 @@ function isOtherKey(a, b) {
   return base === other && x !== y && isCount(a) && isCount(b);
 }
 
+// Two names that the code spells out differ in every object. The length of a list follows from its entries.
+const areOtherNames = (a, b) => isName(a) && isName(b) && a[1] !== b[1] && a[1] !== 'length' && b[1] !== 'length';
+
 export function unroll(n, blocks, lasting, tables) {
   if (!n.ways.some((w) => typeof w.ends === 'string')) return null;
   if (n.ways.some((w) => !w.proven)) return null;
@@ -48,8 +63,24 @@ export function unroll(n, blocks, lasting, tables) {
   const first = orNull(() => firstRounds(n, blocks, tables));
   // A loop that stays is good for every input, the paths of a recording only for the rounds that it had.
   if (first?.isWhole) return first;
+  // How often one goes round that asks what a call gave, such as next(), is for the input to say.
+  if (asksCalls(n, blocks)) return first;
   const paths = orNull(() => recorded(n, lasting, tables));
   return paths ? { ways: paths } : first;
+}
+// Whether a round of a loop asks for something that a call in it gave.
+function asksCalls(n, blocks) {
+  const left = n.ways.map((w) => w.ends);
+  const seen = new Set();
+  while (left.length) {
+    const at = left.pop();
+    if (typeof at !== 'string' || seen.has(at)) continue;
+    seen.add(at);
+    const ways = blocks.get(at) ?? [];
+    if (ways.some((w) => w.conditions.some(([f]) => [...walk(f)].some(([op]) => op === 'result')))) return true;
+    left.push(...ways.map((w) => w.ends));
+  }
+  return false;
 }
 function orNull(make) {
   try {
@@ -169,6 +200,8 @@ function recorded(n, lasting, tables) {
 class Run {
   #writes = new Map(); // Text of a place -> { place, target, f }
   #calls = [];
+  #going = []; // The calls of the round that is worked out now
+  #ahead = []; // What it writes
   #buffers = new Buffers();
   #conditions = [];
   #apart = new Map(); // Two keys that were not the same -> the question that asks for it
@@ -216,10 +249,69 @@ class Run {
   #isHandedOn(made) {
     return [...this.#calls, ...this.#writes.values()].some(({ f, target }) => target !== null && mentions(f, made));
   }
+  #callOf(n) {
+    return this.#calls[n] ?? this.#going[n - this.#calls.length];
+  }
+  // How long an array is after something was written behind its end, `list[list.length] = 5`, or null if nothing was.
+  // Two of these in one instruction are two entries.
+  #lengthAfter(g) {
+    const behind = [...this.#writes.values()]
+      .filter(({ target }) => target && str(target[0]) === str(g[1]) && !isName(target[1]))
+      .map(({ target }) => offsetOf(target[1]))
+      .filter(([base, k]) => base === str(g) && k >= 0);
+    if (!behind.length) return null;
+    if (!this.at.tables.isArray(g[1])) throw new CannotUnroll();
+    return ['+', g, num(Math.max(...behind.map(([, k]) => k)) + 1)];
+  }
+  // The same for a list of which this instruction has set the length before, such as one that it took an entry from.
+  #grow({ target }) {
+    if (!target || isName(target[1])) return;
+    const length = this.#writes.get(str(['cell', target[0], num('length')]));
+    if (!length) return;
+    const [[base, at], [other, end]] = [target[1], length.f].map((f) => (isNum(f) ? ['', f[1]] : offsetOf(f)));
+    if (base === other && at >= end) length.f = fold(['+', target[1], num(1)]);
+  }
+  #isMade([op, n]) {
+    return op === 'result' && isMaking(this.#callOf(n)?.f);
+  }
+  // What a list holds that this instruction made itself, as long as nobody else had it: its length, and nothing in an
+  // entry that was not written.
+  #inMade([, made, key]) {
+    if (!this.#isMade(made)) return null;
+    const length = lengthMade(this.#callOf(made[1]).f);
+    if (length === null || !this.#isAlone(made)) return null;
+    if (key[1] !== 'length') return isEntryKey(key) ? num(undefined) : null;
+    // One that gets an entry behind its end is longer. If the way that asks for it makes the list as well, nothing says
+    // what came first.
+    const isEntryOf = ([op, at]) => op === 'num' && Number.isInteger(at) && at >= 0;
+    const n = made[1] - this.#calls.length;
+    const ahead = this.#ahead.filter(({ target }) => target?.[0][0] === 'result' && target[0][1] === n);
+    if (!ahead.every(({ target }) => isEntryOf(target[1]) && target[1][1] < length)) return null;
+    const into = [...this.#writes.values()].filter(({ target }) => target && str(target[0]) === str(made));
+    if (!into.every(({ target }) => isEntryOf(target[1]))) return null;
+    return num(Math.max(length, ...into.map(({ target }) => target[1][1] + 1)));
+  }
+  // Whether nothing can have changed an object since it was made but what is written here: no call was given it, and if
+  // it lies anywhere, nothing was called that could look there. The calls of this round have numbers that begin with 0.
+  #isAlone([, n]) {
+    const before = this.#calls.length;
+    const others = [
+      ...this.#calls.slice(n + 1).map(({ f }) => [f, n]),
+      ...this.#going.slice(Math.max(n + 1 - before, 0)).map(({ f }) => [f, n - before]),
+    ].filter(([f]) => !isMaking(f) || f.length > 2);
+    if (others.some(([f, own]) => mentions(f, ['result', own]))) return false;
+    const isStored = [...this.#writes.values()].some(({ f, target }) => target && mentions(f, ['result', n]));
+    return !isStored || others.every(([f]) => isMaking(f));
+  }
+  // What a way asks. An object that this instruction made itself is there: `{} && 5`.
+  #question(f, calls) {
+    const g = this.#fill(f, calls);
+    return this.#isMade(g) ? num(true) : g;
+  }
   // Whether two formulas stand for different objects. A list made by this instruction is none that was there before,
   // and what is still a place in memory here was read there before the instruction.
   #isApart(a, b) {
-    const isNew = ([op, n]) => op === 'result' && isMaking(this.#calls[n]?.f);
+    const isNew = (f) => this.#isMade(f);
     const { tables } = this.at;
     if (isNew(a) && isNew(b)) return a[1] !== b[1];
     if (isNew(a) || isNew(b)) {
@@ -245,16 +337,21 @@ class Run {
     if (key) return key;
     const byte = this.#buffers.read(g.slice(1));
     if (byte) return byte;
+    if (g[2][1] === 'length') {
+      const longer = this.#lengthAfter(g);
+      if (longer) return longer;
+    }
     for (const [place, { target }] of this.#writes) {
       if (!target || this.at.key?.has(place)) continue;
       const [object, key] = target;
-      const isOther = str(object) === str(g[1]) ? isOtherKey(key, g[2]) : this.#isApart(object, g[1]);
+      const isInOne = str(object) === str(g[1]);
+      const isOther = isInOne ? isOtherKey(key, g[2]) : areOtherNames(key, g[2]) || this.#isApart(object, g[1]);
       if (isOther) continue;
       // Two places of one list, such as in the registers of the caller and of what it calls.
       if (!this.asks || str(object) !== str(g[1])) throw new CannotUnroll();
       this.#apart.set(str([key, g[2]]), [['===', key, g[2]], false, SAME_PLACE]);
     }
-    return g;
+    return this.#inMade(g) ?? g;
   }
   /** Map text of a variable -> the constant that it holds now, and where in the program it goes on reading. */
   numbers() {
@@ -267,16 +364,18 @@ class Run {
   // Whether it can go this way. What depends on more than the program, such as a check of the interpreter itself, is
   // kept as a condition of the whole instruction.
   goes(way) {
+    [this.#going, this.#ahead] = [way.calls, way.effects];
     for (const [f, answer] of way.conditions) {
       if (f[0] === 'threw') return false;
-      const g = this.#fill(f);
+      const g = this.#question(f);
       if (g[0] === 'num' && !!g[1] !== answer) return false;
     }
     return true;
   }
   does(way) {
     const before = this.#calls.length;
-    const conditions = way.conditions.map(([f, ...rest]) => [this.#fill(f, before), ...rest]);
+    [this.#going, this.#ahead] = [way.calls, way.effects];
+    const conditions = way.conditions.map(([f, ...rest]) => [this.#question(f, before), ...rest]);
     this.#conditions.push(...conditions.filter(([f]) => f[0] !== 'num'));
     const calls = way.calls.map((c, n) => {
       const f = this.#fill(c.f, before);
@@ -291,8 +390,10 @@ class Run {
     const returns = way.ends?.returns && this.#fill(way.ends.returns, before);
     const here = way.here ? this.#fill(way.here, before) : num(UNKNOWN);
     this.#calls.push(...calls);
+    [this.#going, this.#ahead] = [[], []];
     for (const e of effects) {
       this.#writes.set(str(e.target ? ['cell', ...e.target] : ['var', e.place]), e);
+      this.#grow(e);
       if (e.target) this.#buffers.write(e.target, e.f);
     }
     this.here = typeof here[1] === 'number' ? here[1] : undefined;

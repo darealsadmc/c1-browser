@@ -2,14 +2,15 @@
 // the page every answer it got before, so it does the same again; only this time everything it does inside is written
 // as well. docs/TRACER.md has the levels.
 import fs from 'node:fs';
+import os from 'node:os';
 import { cutNote } from './browser-end.js';
 import { TRACED, TRACED_WASM } from './build.js';
 import { capture } from './capture.js';
 import { knowsMakers, madeBy } from './made-scripts.js';
-import { Buffer } from './platform.js';
-import { readRecording } from './recording.js';
-import { copyToReplay, leftNote } from './replay.js';
+import { RecordingReader } from './recording.js';
+import { copyToReplay, leftNote, pieces } from './replay.js';
 import { Store } from './store.js';
+import { traceRoom } from './trace-room.js';
 
 export const LEVELS = ['calls', 'calls+natives', 'steps', 'accesses', 'program', 'wasm'];
 const SECONDS = 120;
@@ -118,11 +119,36 @@ export function unreached({ late, replay, killed }) {
   return `The replay did not reach this script${why.length ? `: ${why.join('; ')}` : ''}`;
 }
 
-// The recording of that replay, its bytes, how well it went (`replay`, see replay.js), and `traced`: what the hook
-// found of the chosen parts. `want.follow` is the number of a script whose made scripts are watched as well; then
-// `made` says what became of them, with `left`: how many texts did not fit into the command line. `late`: the seconds
-// after which a replay that was still running was ended. `killed`: what is missing when the browser did not close.
-export async function traceRun(store, id, want, { seconds = SECONDS } = {}) {
+/** What somebody has to know who reads the trace of a replay, as sentences. `run` is what traceRun gives. */
+export function runNotes({ killed, late, isBusy, replay, made }, all) {
+  const still = 'so what it did later is missing';
+  return [
+    killed,
+    late && `the replay was ended after ${late} seconds, while the page was still at work, ${still}`,
+    isBusy && `the page was still busy when the replay ended, ${still}`,
+    leftNote(replay),
+    ...(made ? madeNotes(made, all) : []),
+  ].filter(Boolean);
+}
+
+// A trace can be larger than what Node reads at once.
+function readWhole(file) {
+  const reader = new RecordingReader();
+  const records = [];
+  for (const { bytes } of pieces(file)) for (const r of reader.feed(bytes)) records.push(r);
+  return { records, problems: reader.finish() };
+}
+
+// The recording of that replay, how well it went (`replay`, see replay.js), and `traced`: what the hook found of the
+// chosen parts. `want.follow` is the number of a script whose made scripts are watched as well; then `made` says what
+// became of them, with `left`: how many texts did not fit into the command line. What is missing in it is said by
+//   late     the seconds after which a replay that was still running was ended
+//   isBusy   nothing was heard of the page for long, but it was still computing
+//   killed   what is missing when the browser did not close
+//   room     how long the trace could get and why, in words
+// `keep`: a file that gets the recording as well.
+export async function traceRun(store, id, want, { seconds = SECONDS, keep } = {}) {
+  const { megabytes, why } = traceRoom(os.tmpdir()); // For each thread of the page
   const room = Store.temporary();
   const isFollowed = want.follow !== undefined && want.level !== 'wasm';
   const all = isFollowed ? madeParts(store, id, want.follow) : [];
@@ -130,30 +156,32 @@ export async function traceRun(store, id, want, { seconds = SECONDS } = {}) {
   const parts = [...(want.parts ?? []), ...followed];
   try {
     const copy = copyToReplay(store, id, room);
-    let bytes = Buffer.alloc(0);
+    let recording = { records: [], problems: [] };
     let killed = false;
     const made = await capture(room, copy.url, {
       headless: true,
       replay: copy,
-      args: [traceSwitch({ ...want, parts })],
+      args: [traceSwitch({ megabytes, ...want, parts })],
       flags: want.level === 'wasm' ? [...TRACED, ...TRACED_WASM] : TRACED, // For a replay that has flags of its own
       idle: QUIET,
       soonest: soonestEnd(store, id),
       timeout: seconds * 1000,
       recorded: (file, end) => {
-        bytes = fs.readFileSync(file);
+        recording = readWhole(file);
+        if (keep) fs.copyFileSync(file, keep);
         ({ killed } = end);
       },
     });
-    const recording = readRecording(bytes);
+    const hasGap = (what) => room.all('SELECT id FROM gaps WHERE instance=? AND what=?', made, what).length > 0;
     const traced = recording.records.filter((r) => r.kind === 'Traced');
     if (traced.some((r) => !r.fields.result)) throw new Error('V8 would not start the trace');
     return {
       recording,
-      bytes,
       traced,
+      room: want.megabytes ? undefined : why,
       killed: killed ? cutNote(recording.problems) : undefined,
-      late: room.all("SELECT id FROM gaps WHERE instance=? AND what='timeout'", made).length ? seconds : undefined,
+      late: hasGap('timeout') ? seconds : undefined,
+      isBusy: hasGap('busy'),
       replay: JSON.parse(room.instance(made).config).replay,
       ...(isFollowed && {
         made: {

@@ -83,6 +83,7 @@ const ASK = {
   value: (rest) => ({ ...single(rest), argument: numbered(after(rest)) }),
   vm: ([recording, show], o) => ({
     ...{ recording, show, against: o.against, fetch: o.fetch, slot: o.slot, as: o.as },
+    ...{ more_ways: o['more-ways'] },
     ...all(o, ['step', 'run', 'opcode', 'dispatcher', 'layer', 'thread', 'after', 'limit']),
   }),
   watch: ([url], o) => ({ url, seconds: Number(o.seconds ?? 15), headless: o.headless }),

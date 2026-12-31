@@ -3,7 +3,7 @@
 // A statement is { to: place, f: formula }. `kept` ones do something besides, such as calling into the browser; `fn`
 // runs a function of the VM; `flag` is a variable that says whether the statement threw; `wild` ones are not explained
 // and may read and change everything. Blocks are those of src/structure.js.
-import { change, evaluate, num, parts, pure, same, sum, UNKNOWN, walk } from './formula.js';
+import { change, evaluate, isOfMath, num, parts, pure, same, sum, UNKNOWN, walk } from './formula.js';
 import { CALC } from './shadow.js';
 
 const str = JSON.stringify;
@@ -40,14 +40,44 @@ const foldOne = (g) => {
   return num(CALC[op](...parts(g).map((x) => x[1])));
 };
 
+// What only takes numbers or letters. Every other method can look into a whole list or object that it gets, such as
+// join(), slice(), indexOf() or JSON.stringify().
+const OF_LETTERS = /^(charCodeAt|codePointAt|charAt|substring|substr|fromCharCode|fromCodePoint|parseInt|parseFloat)$/;
+const takesLists = ([op, name]) =>
+  /^(invoke|in|new|spread|copy|rest|text)$/.test(op) || (op === 'call' && !OF_LETTERS.test(name) && !isOfMath(name));
+// These give a list that nobody else has.
+const NEW_LISTS =
+  /^(concat|slice|splice|map|filter|flat|flatMap|split|toReversed|toSorted|toSpliced|with|keys|values|entries|getOwnPropertyNames)$/;
+// And these a text, which is no list at all.
+const TEXTS =
+  /^(join|String|stringify|toString|charAt|fromCharCode|fromCodePoint|substring|substr|repeat|padStart|padEnd|trim|toUpperCase|toLowerCase|toFixed|replace|replaceAll)$/;
+const makesList = ([op, name]) => op === 'text' || (op === 'call' && (NEW_LISTS.test(name) || TEXTS.test(name)));
+const isPlace = (f) => f[0] === 'var' || f[0] === 'cell' || f[0] === 'object';
+// The lists and objects that a formula looks into as a whole, as far as it names them.
+const wholeOf = (g) => (takesLists(g) ? parts(g).filter(isPlace) : []);
+
 // Which places can be the same one. `own`: the lists that only the interpreter itself can reach, such as its
 // registers;
 // what the program does with objects never touches those.
 export class Places {
   // `shared`: variables of the interpreter that other runs of it use as well.
-  constructor(own = new Set(), shared = new Set()) {
+  // `showsSame(a, b)`: whether two lists are views of the same bytes.
+  constructor(own = new Set(), shared = new Set(), showsSame = () => false) {
     this.own = own;
     this.shared = shared;
+    this.showsSame = showsSame;
+    this.moving = new Set();
+  }
+  /** Notes which variables get a list that can have another name: any value but a new list. */
+  see(statements) {
+    for (const { to, f } of statements) if (to[0] === 'var' && f[0] !== 'fresh') this.moving.add(to[1]);
+  }
+  // Whether two formulas can stand for the same list.
+  isOneList(a, b) {
+    if (same(a, b)) return true;
+    if (makesList(a) || makesList(b)) return false;
+    if (this.own.has(str(a)) || this.own.has(str(b))) return false;
+    return !(a[0] === 'var' && b[0] === 'var') || this.moving.has(a[1]) || this.moving.has(b[1]);
   }
   isOwn(p) {
     return p[0] === 'cell' ? this.own.has(str(p[1])) : !this.shared.has(p[1]);
@@ -56,23 +86,52 @@ export class Places {
     if (a[0] !== b[0]) return false;
     if (a[0] === 'var') return a[1] === b[1];
     if (a[0] !== 'cell') return false;
+    if (this.showsSame(a[1], b[1])) return true;
     if (a[2][0] === 'num' && b[2][0] === 'num' && a[2][1] !== b[2][1]) return false;
-    if (!same(a[1], b[1])) {
-      if (this.isOwn(a) || this.isOwn(b)) return false;
-      if (a[1][0] === 'var' && b[1][0] === 'var') return false;
-    }
+    if (!this.isOneList(a[1], b[1])) return false;
     // An index is not the word "length", and a calculated name can be anything.
     const index = (key) => key[0] === '+' || isNum(key) || (key[0] === 'cell' && same(key[2], num('length')));
     return !(isWord(a[2]) && index(b[2])) && !(isWord(b[2]) && index(a[2]));
   }
+  // Whether what is written to `to` can change what `g` holds. An entry behind the end makes its list longer, and a
+  // shorter list has lost its last entries. `f`: what is written, if that is known.
+  changes(to, g, f) {
+    if (this.mayBe(to, g)) return true;
+    if (g[0] !== 'cell' || to[0] !== 'cell' || !this.mayBe(['cell', to[1], g[2]], g)) return false;
+    if (same(g[2], num('length'))) return !isWord(to[2]);
+    return same(to[2], num('length')) && !isWord(g[2]) && !(f && isLonger({ to, f }));
+  }
+  // Whether `g` is a call that looks into the list that is written to. next() looks into one that it does not name.
+  isInside(to, g) {
+    if (to[0] === 'cell' && wholeOf(g).some((list) => this.showsSame(to[1], list))) return true;
+    if (to[0] === 'cell' && g[0] === 'call' && g[1] === 'next') return !this.isOwn(to);
+    return to[0] === 'cell' && wholeOf(g).some((list) => this.isOneList(to[1], list));
+  }
   mentions(f, to) {
     return [...walk(f)].some((g) => this.mayBe(g, to));
+  }
+  // Whether a formula has another value after something is written to `to`.
+  isStale(f, { to, f: value }) {
+    return [...walk(f)].some((g) => this.changes(to, g, value) || this.isInside(to, g));
+  }
+  // Whether a call in a statement looks into the list that another one writes to.
+  looksInto(s, { to }) {
+    return [s.f, s.to].some((f) => [...walk(f)].some((g) => this.isInside(to, g)));
   }
   // Whether a statement reads a place that `to` may be.
   reads(s, to) {
     return this.mentions(s.f, to) || (s.to[0] === 'cell' && (this.mentions(s.to[1], to) || this.mentions(s.to[2], to)));
   }
 }
+
+// `list.length += 2`
+export const isLonger = ({ to, f }) =>
+  to[0] === 'cell' &&
+  to[2][1] === 'length' &&
+  f[0] === '+' &&
+  same(f[1], to) &&
+  Number.isInteger(f[2][1]) &&
+  f[2][1] > 0;
 
 // `what` becomes `by`. With `onlyInside` the formula itself stays: the target of a statement is no reading.
 export const swap = (f, what, by, onlyInside) =>
@@ -81,12 +140,16 @@ export const swap = (f, what, by, onlyInside) =>
     : change(f, (g) => (same(g, what) ? by : g));
 
 // Puts effects that all happen at once into an order. What would read a place that was just changed goes through a
-// helper variable.
+// helper variable. A call that looks into a whole list does not say how it was then. It stays where the trace has it,
+// before or behind what is written into that list.
 export function inOrder(effects, helper, places) {
   const out = [];
   let left = [...effects];
+  const isFree = (e, at) =>
+    !left.some((o) => o !== e && places.reads(o, e.to)) &&
+    !left.slice(0, at).some((o) => places.looksInto(o, e) || places.looksInto(e, o));
   while (left.length) {
-    const free = left.find((e) => !left.some((o) => o !== e && places.reads(o, e.to)));
+    const free = left.find(isFree);
     if (free) {
       out.push(free);
       left = left.filter((e) => e !== free);
@@ -100,9 +163,12 @@ export function inOrder(effects, helper, places) {
       left = swapped;
       continue;
     }
-    // One that only may read the place has no part to replace, so what it reads is calculated before.
+    // One that only may read the place has no part to replace, so what it reads is calculated before. A call in it that
+    // looks into the list as it is behind the write, `[l[0], Math.max(...m)]`, has to wait, and only the entry does not.
     const early = (f) => {
       if (!places.mentions(f, e.to)) return f;
+      if (!places.mayBe(f, e.to) && places.looksInto({ f, to: [] }, e))
+        return [f[0], ...f.slice(1).map((a) => (Array.isArray(a) ? early(a) : a))];
       const name = helper();
       out.push({ to: name, f });
       return name;
@@ -139,7 +205,15 @@ export function join(blocks, entry) {
 }
 
 const isFixed = (p) => p[0] === 'var' || (p[0] === 'cell' && p[2][0] === 'num');
-const inputsOf = (f) => [...walk(f)].filter((g) => g[0] === 'var' || g[0] === 'cell');
+const inputs = new WeakMap();
+// The places that a formula reads, as [its text, place]. Each formula is asked in every round, and never changes.
+function inputsOf(f) {
+  if (!inputs.has(f)) inputs.set(f, [...walk(f)].filter((g) => g[0] === 'var' || g[0] === 'cell').map((g) => [str(g), g])); // prettier-ignore
+  return inputs.get(f);
+}
+const addInputs = (f, all) => {
+  for (const [key, g] of inputsOf(f)) all.set(key, g);
+};
 const size = (f) => [...walk(f)].length;
 const count = (f, p) => [...walk(f)].filter((g) => same(g, p)).length;
 const countEnd = (end, p) =>
@@ -150,7 +224,7 @@ const isTiny = (f) => f[0] === 'num' || f[0] === 'guest' || isHelper(f);
 // Every place that any statement names. One that is not explained may use and change all of them.
 function placesIn(functions) {
   const all = new Map();
-  const see = (f) => inputsOf(f).forEach((g) => all.set(str(g), g));
+  const see = (f) => addInputs(f, all);
   const ending = (end) => {
     if (end.test) [see(end.test), ending(end.yes), ending(end.no)];
     if (end.returns) see(end.returns);
@@ -168,7 +242,7 @@ function summaries(functions) {
   const everything = placesIn(functions);
   for (const [id, blocks] of functions) {
     const s = { reads: new Map(), writes: new Map(), runs: new Set() };
-    const read = (f) => inputsOf(f).forEach((g) => s.reads.set(str(g), g));
+    const read = (f) => addInputs(f, s.reads);
     for (const b of blocks) {
       for (const o of b.body) {
         if (o.fn !== undefined) s.runs.add(o.fn);
@@ -235,16 +309,16 @@ export function interfaces(functions, entry) {
 }
 function livenessOf(blocks, { needs, leaves, atEnd, everything }) {
   const live = new Map(blocks.map((b) => [b.id, new Map()]));
-  const reading = (f, out) => inputsOf(f).forEach((g) => out.set(str(g), g));
   const after = (end) => {
     if (end.test) {
-      const out = new Map([...after(end.yes), ...after(end.no)]);
-      reading(end.test, out);
+      const out = after(end.yes);
+      for (const [k, g] of after(end.no)) out.set(k, g);
+      addInputs(end.test, out);
       return out;
     }
     if (end.back) return new Map(atEnd);
     const out = new Map(live.get(end.go) ?? []);
-    if (end.returns) reading(end.returns, out);
+    if (end.returns) addInputs(end.returns, out);
     return out;
   };
   const over = (s, out) => {
@@ -257,8 +331,8 @@ function livenessOf(blocks, { needs, leaves, atEnd, everything }) {
     if (isFixed(s.to)) out.delete(str(s.to));
     if (s.flag) out.delete(str(s.flag));
     if (s.wild) for (const [k, g] of everything) out.set(k, g);
-    reading(s.f, out);
-    if (s.to[0] === 'cell') [s.to[1], s.to[2]].forEach((f) => reading(f, out));
+    addInputs(s.f, out);
+    if (s.to[0] === 'cell') [s.to[1], s.to[2]].forEach((f) => addInputs(f, out));
   };
   for (let changed = true; changed;) {
     changed = false;
@@ -277,8 +351,9 @@ function livenessOf(blocks, { needs, leaves, atEnd, everything }) {
 // nobody
 // reads. `functions`: Map id -> blocks, with the one called main beginning at `entry`. Changes the blocks and gives
 // which
-// places main finds when it starts.
-export function shorten(functions, places, entry) {
+// places main finds when it starts. `takes`: Map id -> the parameters of a function that has variables of its own.
+export function shorten(functions, places, entry, takes = new Map()) {
+  places.see([...functions.values()].flat().flatMap((b) => b.body));
   dropUseless(functions, places);
   for (let round = 0; round < 300; round++) {
     const about = summaries(functions);
@@ -290,17 +365,54 @@ export function shorten(functions, places, entry) {
     }
     if (!changed) break;
   }
-  return liveness(functions, entry).needs.get('main');
+  const { needs } = liveness(functions, entry);
+  const live = new Map(needs.get('main'));
+  for (const [id, those] of takes) {
+    const own = new Set(those.map(str));
+    for (const [k, g] of needs.get(id)) if (!own.has(k)) live.set(k, g);
+  }
+  return live;
 }
 
+// `[]`, `{}` or `new Array(4)`: making one does nothing else.
+const isNewObject = ([op, about, length, ...more]) =>
+  op === 'fresh' || (op === 'new' && same(about, ['global', 'Array']) && !more.length && (!length || isNum(length)));
+// The variables that only ever hold objects which the program has just made itself.
+function holdersOfNew(statements, places) {
+  const holders = new Map(); // Text of a variable -> whether that holds for all that is put there
+  for (const { to, f, fn, flag } of statements) {
+    if (to[0] !== 'var') continue;
+    const isNew = fn === undefined && !flag && isNewObject(f) && places.isOwn(to);
+    holders.set(str(to), isNew && (holders.get(str(to)) ?? true));
+  }
+  return new Set([...holders].filter(([, isNew]) => isNew).map(([key]) => key));
+}
 // Drops what is only calculated for itself, such as a counter that nothing asks: junk code looks like that.
 function dropUseless(functions, places) {
+  dropUnseen(functions, places, null);
+}
+/**
+ * The same, and an object that nothing looks at goes with all that was put into it, such as the bytes that a number
+ * was made of. `stays`: Set of statements that are not dropped, or null if all such objects stay. Gives whether
+ * anything went.
+ */
+export function dropUnseen(functions, places, stays) {
   const blocks = [...functions.values()].flat();
   const statements = blocks.flatMap((b) => b.body);
-  if (statements.some((s) => s.wild)) return;
-  const canGo = (s) => !s.kept && !s.flag && s.fn === undefined && isFixed(s.to) && places.isOwn(s.to);
+  if (statements.some((s) => s.wild)) return false;
+  const holders = stays ? holdersOfNew(statements, places) : new Set();
+  const isInNew = ({ to, f }) =>
+    to[0] === 'cell' && holders.has(str(to[1])) && to[2][0] === 'num' && (to[2][1] !== 'length' || isNum(f));
+  const canGo = (s) => {
+    if (s.flag || s.fn !== undefined || stays?.has(s)) return false;
+    if (s.to[0] === 'var' && holders.has(str(s.to))) return true;
+    return !s.kept && isFixed(s.to) && (places.isOwn(s.to) || isInNew(s));
+  };
+  // Whether anything asks for what a statement writes. An entry of a new object is only found by who has the object.
+  const isWanted = (s) =>
+    isInNew(s) ? wanted.has(str(s.to[1])) : [...wanted.values()].some((g) => places.mayBe(g, s.to));
   const wanted = new Map();
-  const want = (f) => inputsOf(f).forEach((g) => wanted.set(str(g), g));
+  const want = (f) => addInputs(f, wanted);
   const ending = (end) => {
     if (end.test) [want(end.test), ending(end.yes), ending(end.no)];
     if (end.returns) want(end.returns);
@@ -310,7 +422,7 @@ function dropUseless(functions, places) {
   for (let before = -1; before !== left.length;) {
     before = left.length;
     left = left.filter((s) => {
-      if (canGo(s) && ![...wanted.values()].some((g) => places.mayBe(g, s.to))) return true;
+      if (canGo(s) && !isWanted(s)) return true;
       want(s.f);
       if (s.to[0] === 'cell') s.to.slice(1).forEach(want);
       return false;
@@ -318,6 +430,7 @@ function dropUseless(functions, places) {
   }
   const useless = new Set(left);
   if (useless.size) for (const b of blocks) b.body = b.body.filter((s) => !useless.has(s));
+  return useless.size > 0;
 }
 // `if (a) x = b; else x = c;` is one statement, whatever instructions it was made of. Gives whether it found any.
 export function gatherChoices(blocks, entry) {
@@ -358,7 +471,8 @@ function shortenBlock(b, after, about, places) {
     const later = seen.hidden || (!seen.ended && (wanted(live, s.to) || inEnd > 0));
     const total = seen.uses.reduce((t, u) => t + u.times, 0);
     if (!total && !later) {
-      if (s.kept) b.body[n] = { ...s, to: ['unused'] };
+      // To make an object does nothing else.
+      if (s.kept && s.f[0] !== 'fresh') b.body[n] = { ...s, to: ['unused'] };
       else b.body.splice(n, 1);
       changed = true;
       continue;
@@ -421,19 +535,20 @@ function canHold(o, place, places, isNew) {
   if (isNew && count(o.to, place)) return false;
   if (!o.kept) return true;
   if (o.fn !== undefined || o.flag || !/^(call|invoke)$/.test(o.f[0])) return false;
-  const isStandard = (f) => f[0] === 'cell' && f[1][0] === 'global'; // Math.imul is always the same
   const inner = parts(o.f).flatMap((f) => [...walk(f)]).filter((f) => !isStandard(f)); // prettier-ignore
   return !inner.some(
-    (g) => /^(call|invoke)$/.test(g[0]) || (inputsOf(g).some((x) => !places.isOwn(x)) && !same(g, place)),
+    (g) => /^(call|invoke)$/.test(g[0]) || (inputsOf(g).some(([, x]) => !places.isOwn(x)) && !same(g, place)),
   );
 }
+const isStandard = (f) => f[0] === 'cell' && f[1][0] === 'global'; // Math.imul is always the same
 // Where the value of statement n is used until its place gets another one. `clear`: nothing it was made of has
 // changed
 // up to there. `hidden`: it is used in a way that cannot be replaced.
 function usesOf(b, n, about, places) {
   const s = b.body[n];
-  const inputs = inputsOf(s.f);
-  const shared = inputs.some((g) => !places.isOwn(g));
+  const isInput = (g) => (g[0] === 'cell' && !isStandard(g)) || g[0] === 'var' || wholeOf(g).length > 0;
+  const inputs = [...walk(s.f)].filter(isInput);
+  const shared = inputs.some((g) => (isPlace(g) ? !places.isOwn(g) : true));
   const out = { uses: [], ended: false, clear: true, hidden: false };
   for (let k = n + 1; k < b.body.length && !out.ended; k++) {
     const o = b.body[k];
@@ -443,39 +558,60 @@ function usesOf(b, n, about, places) {
     if (o.wild || (!times && places.reads(o, s.to))) out.hidden = true;
     if (times) out.uses.push({ k, times, clear: out.clear });
     const writes = [o.to, ...(o.flag ? [o.flag] : []), ...(run?.writes.values() ?? [])];
-    if (writes.some((w) => inputs.some((g) => places.mayBe(w, g)))) out.clear = false;
-    if (o.wild || (o.kept && shared)) out.clear = false;
+    const spoils = (w, g) => places.changes(w, g, w === o.to ? o.f : undefined) || places.isInside(w, g);
+    if (writes.some((w) => inputs.some((g) => spoils(w, g)))) out.clear = false;
+    if (o.wild || (o.kept && shared && o.f[0] !== 'fresh')) out.clear = false;
     if (same(o.to, s.to)) out.ended = true;
     else if (writes.some((w) => places.mayBe(w, s.to))) out.clear = false;
   }
   return out;
 }
-// Arguments that are put into a new array for apply() become the arguments of a call. Gives whether it changed
-// anything;
-// the entries of such an array are then like variables.
+// How long a new list is that is only filled and then passed on: `new Array(3)`, or `[]` with an entry at each place.
+function lengthOfNew(f, entries) {
+  if (f[0] === 'call' && f[1] === 'Array') return f.length === 4 && isNum(f[3]) && f[3][1] <= 64 ? f[3][1] : null;
+  if (f[0] !== 'fresh' || f[1] !== 'array' || f.length > 2) return null;
+  const filled = new Set(entries.map((o) => o.to[2][1]));
+  const isFull = entries.length <= 64 && Array.from({ length: filled.size }, (_, n) => n).every((n) => filled.has(n));
+  return isFull ? filled.size : null;
+}
+// Arguments that are put into a new array for apply(), or for `f(...list)`, become the arguments of a call. Gives
+// whether it changed anything; the entries of such an array are then like variables.
 export function gatherArguments(blocks, places) {
   let changed = false;
   for (const b of blocks) {
     for (const s of [...b.body]) {
       const { to: t, f } = s;
-      const isNew = isHelper(t) && f[0] === 'call' && f[1] === 'Array' && f.length === 4;
-      if (!isNew || !isNum(f[3]) || f[3][1] > 64) continue;
+      if (!isHelper(t) || !(f[0] === 'fresh' || (f[0] === 'call' && f[1] === 'Array'))) continue;
       const others = b.body.slice(b.body.indexOf(s) + 1);
       const isEntry = (o) => o.to[0] === 'cell' && same(o.to[1], t) && isNum(o.to[2]) && !count(o.f, t);
-      const last = others.findIndex((o) => count(o.f, t));
+      const user = others.find((o) => count(o.f, t));
+      const isInEnd = !user && !!b.end.returns; // `return f(...list)`
+      const last = user ? others.indexOf(user) : isInEnd ? others.length : -1;
+      const whole = user ? user.f : b.end.returns;
       const entries = others.filter(isEntry);
       if (last < 0 || !entries.every((o) => others.indexOf(o) < last)) continue;
-      const passes = (g) => g[0] === 'call' && g[1] === 'apply' && g.length === 5 && same(g[4], t);
-      if (![...walk(others[last].f)].some(passes)) continue;
+      const length = lengthOfNew(f, entries);
+      if (length === null) continue;
+      const applies = (g) => g[0] === 'call' && g[1] === 'apply' && g.length === 5 && same(g[4], t);
+      const spreads = (g) =>
+        (g[0] === 'invoke' || (g[0] === 'call' && g[1] === 'call')) && same(g.at(-1), ['spread', t]);
+      const passes = (g) => applies(g) || spreads(g);
+      if (![...walk(whole)].some(passes)) continue;
       const formulas = blocks.flatMap((x) => x.body.flatMap((o) => [o.f, o.to]));
       const uses = formulas.reduce((sum, g) => sum + count(g, t), 0);
+      const atEnds = blocks.reduce((sum, x) => sum + countEnd(x.end, t), 0);
       // Where it is made, filled and passed on, and nowhere else.
-      if (uses !== entries.length + 2 || blocks.some((x) => countEnd(x.end, t))) continue;
-      const list = Array.from({ length: f[3][1] }, (_, n) => {
+      if (uses + atEnds !== entries.length + 2 || atEnds !== Number(isInEnd)) continue;
+      const list = Array.from({ length }, (_, n) => {
         const entry = ['cell', t, num(n)];
         return entries.some((o) => same(o.to, entry)) ? entry : num(undefined);
       });
-      others[last].f = change(others[last].f, (g) => (passes(g) ? ['invoke', g[2], g[3], ...list] : g));
+      const passed = change(whole, (g) => {
+        if (spreads(g)) return [...g.slice(0, -1), ...list];
+        return applies(g) ? ['invoke', g[2], g[3], ...list] : g;
+      });
+      if (user) user.f = passed;
+      else b.end.returns = passed;
       b.body.splice(b.body.indexOf(s), 1);
       places.own.add(str(t));
       changed = true;

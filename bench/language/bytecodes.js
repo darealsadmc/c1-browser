@@ -189,17 +189,41 @@ const names = [
   ],
   ['LdaLookupContextSlotNoCellInsideTypeof', '(function (t) { let n = x; return (function () { eval(t); return typeof n; })(); })("1")', [1], ['a'], [{}], [2]], // prettier-ignore
   ['LdaLookupGlobalSlotInsideTypeof', '(function (t) { eval(t); return typeof notThere + x; })("1")', ...ONE],
-  ['LdaLookupContextSlot', '(function (t) { let n = x; n += y; const f = () => (n += 1); f(); return (function () { eval(t); return n; })(); })("1")', ...TWO], // prettier-ignore
+  // V8 keeps cells only for a context of at most two variables, and eval() puts all of a function there.
+  ['LdaLookupContextSlot', '((n) => ((n += y), (function () { eval("1"); return n; })()))(x)', ...TWO], // prettier-ignore
   ['Debugger', inFunction('debugger; return x;'), ...ONE],
 ];
 
 const values = [
-  ['LdaTrue LdaFalse', inFunction('let a = true; if (x < 0) a = false; return [a];'), ...ONE],
-  ['LdaNull LdaUndefined', inFunction('let a = null; if (x < 0) a = undefined; return [a];'), ...ONE],
+  ['LdaTrue LdaFalse', inFunction('let a = true; if (x > 0) a = false; return [a, x];'), ...ONE],
+  ['LdaNull LdaUndefined', inFunction('let a = null; if (x > 0) a = undefined; return [a, x];'), ...ONE],
   ['LdaConstant', 'x + 1.25', ...ONE],
   ['Star13 Star14 Star15', inFunction(`${Array.from({ length: 18 }, (_, n) => `const v${n} = x * ${n + 2};`).join(' ')} return v13 + v14 - v15 + v17;`), ...ONE], // prettier-ignore
   ['ToBoolean', '!!x', ...TRUTH],
   ['Mov', inFunction('let a = x, b = y; [a, b] = [b, a]; return [a, b];'), ...TWO],
+];
+
+// What scripts of today are written with: destructuring, fields that nobody else can read, iterators that end early.
+const modern = [
+  ['GetSuperConstructor ThrowSuperNotCalledIfTdzHole ThrowSuperAlreadyCalledIfNotTdzHole', inFunction('class P {} class Q extends P { constructor() { const f = () => super(); f(); this.a = x; } } return new Q().a;'), ...ONE], // prettier-ignore
+  ['GetEnumeratedKeyedProperty JumpIfForInDone', inFunction('let t = ""; for (const k in x) t += x[k]; return t;'), ...ENTRY], // prettier-ignore
+  ['JumpIfJSReceiver', inFunction('function* g() { yield x; yield 1; } for (const a of g()) return a + y;'), ...TWO], // prettier-ignore
+  ['JumpIfNull', 'x !== null ? y : z', ...NOTHING],
+  ['JumpIfUndefined', inFunction('const v = x || undefined; return v !== undefined ? y : z;'), ...TRUTH],
+  ['ToObject', '(function () { with (x) { return a; } })()', ...ENTRY],
+  ['Add_StringConstant_Internalize', inFunction('const o = { ka: x, kb: y }; return o["k" + z];'), [1, 2, 'a'], [3, 4, 'b'], [5, 6, 'a'], [7, 8, 'b']], // prettier-ignore
+  ['CallRuntimeForPair', '(function () { with ({ f(a) { return a * 3; } }) { return f(x); } })()', ...ONE],
+  ['LdaLookupContextSlotInsideTypeof', '((n) => ((n = y), (function () { eval("1"); return typeof n; })()))(x)', [1, 2], ['a', 'b'], [1, {}], [2, 3]], // prettier-ignore
+  ['LdaImmutableCurrentContextSlot LdaImmutableContextSlot', inFunction('const n = x; const f = () => { const g = () => n * 2; return g() + n; }; return f() + n;'), ...ONE], // prettier-ignore
+  ['CreateFunctionContext', '(function (a) { eval(""); return (() => a)(); })(x)', ...ONE],
+  ['TestReferenceEqual', 'x === true ? y : z', [true, 1, 2], [false, 3, 4], [true, 5, 6], [false, 7, 8]], // prettier-ignore
+];
+
+const inAsync = (code) => `(async () => { ${code} })()`;
+const waiting = [
+  ['SuspendGenerator ResumeGenerator SwitchOnGeneratorState', inAsync('const a = await x; const b = await y; return a - b;'), ...TWO], // prettier-ignore
+  ['SuspendGenerator', inAsync('try { await Promise.reject(x); } catch (e) { return e * y; }'), ...TWO],
+  ['GetIterator SuspendGenerator', inAsync('let t = 0; for (const a of x) t = t * 3 + (await a); return t;'), ...LIST],
 ];
 
 export const BYTECODES = [
@@ -212,4 +236,10 @@ export const BYTECODES = [
   ...errors,
   ...names,
   ...values,
+  ...modern,
+  ...waiting,
 ];
+
+const MODULES = 'the V8 test program runs no module (#459)';
+/** Bytecodes that cannot have an example yet, with the reason. */
+export const WITHOUT_EXAMPLE = { LdaModuleVariable: MODULES, StaModuleVariable: MODULES };

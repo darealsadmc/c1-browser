@@ -26,20 +26,34 @@ class Page {
     return id;
   }
   pack(name, value, args, fn = 'pack') {
-    const id = this.#put({ kind: 'take', group: PACKING, how: 'called', name, who: { url: 'https://a.test/x.js', fn } });
+    const id = this.#put({
+      kind: 'take',
+      group: PACKING,
+      how: 'called',
+      name,
+      who: { url: 'https://a.test/x.js', fn },
+    });
     this.raws.set(id, { value, kind: typeof value, args });
     return id;
   }
   send(url, upload = '', fn = 'send') {
-    const id = this.#put({ kind: 'send', url, done: true, took: 5, sent: upload.length, who: { url: 'https://a.test/x.js', fn } });
+    const id = this.#put({
+      kind: 'send',
+      url,
+      done: true,
+      took: 5,
+      sent: upload.length,
+      who: { url: 'https://a.test/x.js', fn },
+    });
     this.bodies.set(id, { upload: Buffer.from(upload), body: Buffer.alloc(0) });
     return id;
   }
 }
-const names = found => found.holds.map(h => `${h.name} > ${h.field}: ${h.how}`).sort();
+const names = (found) => found.holds.map((h) => `${h.name} > ${h.field}: ${h.how}`).sort();
 
 test('digests are the ones everybody else computes', async () => {
-  for (const text of ['', 'abc', 'x'.repeat(55), 'y'.repeat(56), 'z'.repeat(1000)]) assert.equal(md5(Buffer.from(text)), crypto.createHash('md5').update(text).digest('hex'));
+  for (const text of ['', 'abc', 'x'.repeat(55), 'y'.repeat(56), 'z'.repeat(1000)])
+    assert.equal(md5(Buffer.from(text)), crypto.createHash('md5').update(text).digest('hex'));
   const all = await digests(Buffer.from('hello'));
   assert.ok(all.some(([n, d]) => n === 'FNV-1a' && d === '4f9f2cab'));
   assert.ok(all.some(([n, d]) => n === 'SHA-256' && d === crypto.createHash('sha256').update('hello').digest('hex')));
@@ -49,7 +63,10 @@ test('digests are the ones everybody else computes', async () => {
 test('wrapped values are opened, and hostile ones do not break anything', () => {
   const inner = Buffer.from(JSON.stringify({ screen: { width: 1920 } })).toString('base64url');
   const all = leaves(`a=1&data=${encodeURIComponent(JSON.stringify({ p: inner }))}`);
-  assert.ok(all.some(l => l.at === 'data.p (base64).screen.width' && l.text === '1920'), JSON.stringify(all));
+  assert.ok(
+    all.some((l) => l.at === 'data.p (base64).screen.width' && l.text === '1920'),
+    JSON.stringify(all),
+  );
   assert.ok(leaves('['.repeat(200000) + ']'.repeat(200000)).length >= 1);
   assert.ok(leaves(Array.from({ length: 20000 }, (_, i) => i)).length <= 5001);
 });
@@ -61,11 +78,20 @@ test('a reading is found in the address, in a body and as a digest', async () =>
   p.read('Navigator.hardwareConcurrency', 8);
   p.read('Navigator.webdriver', false);
   p.read('HTMLCanvasElement.toDataURL', `data:image/png;base64,${'A'.repeat(300)}`);
-  const picture = crypto.createHash('md5').update(`data:image/png;base64,${'A'.repeat(300)}`).digest('hex');
-  const to = p.send('https://t.test/c?res=1920x1080&n=8&wd=false', JSON.stringify({ ua: 'Mozilla/5.0 (Windows NT 10.0) Test', hardwareConcurrency: 8, img: picture }));
+  const picture = crypto
+    .createHash('md5')
+    .update(`data:image/png;base64,${'A'.repeat(300)}`)
+    .digest('hex');
+  const to = p.send(
+    'https://t.test/c?res=1920x1080&n=8&wd=false',
+    JSON.stringify({ ua: 'Mozilla/5.0 (Windows NT 10.0) Test', hardwareConcurrency: 8, img: picture }),
+  );
   const flows = new Flows(p);
   assert.deepEqual(names(await flows.of(to)), [
-    'HTMLCanvasElement.toDataURL > body img: as MD5', 'Navigator.hardwareConcurrency > body hardwareConcurrency: as it is', 'Navigator.userAgent > body ua: as it is', 'Screen.width > address res: inside a longer text',
+    'HTMLCanvasElement.toDataURL > body img: as MD5',
+    'Navigator.hardwareConcurrency > body hardwareConcurrency: as it is',
+    'Navigator.userAgent > body ua: as it is',
+    'Screen.width > address res: inside a longer text',
   ]);
   assert.deepEqual((await flows.of(agent)).into, [{ to, field: 'body ua', how: 'as it is', sure: true }]);
   assert.deepEqual((await flows.left('P'))[0].names.length, 4);
@@ -77,8 +103,13 @@ test('a reading is found in a header the page set and in a cookie, not in what t
   const read = p.read('Navigator.userAgent', agent);
   p.read('Navigator.platform', 'Win32-late');
   const inner = Buffer.from(JSON.stringify({ ua: agent })).toString('base64');
-  const sentHeaders = [['User-Agent', agent], ['Sec-CH-UA', agent], ['X-Agent', agent], ['Cookie', `sid=${inner}; other=Win32-late`]];
-  const ask = url => {
+  const sentHeaders = [
+    ['User-Agent', agent],
+    ['Sec-CH-UA', agent],
+    ['X-Agent', agent],
+    ['Cookie', `sid=${inner}; other=Win32-late`],
+  ];
+  const ask = (url) => {
     const id = p.send(url);
     Object.assign(p.items[id - 1], { sentHeaders });
     return id;
@@ -87,11 +118,21 @@ test('a reading is found in a header the page set and in a cookie, not in what t
   ask('https://t.test/b');
   const other = ask('https://u.test/c');
   const flows = new Flows(p);
-  assert.deepEqual(names(await flows.of(to)), ['Navigator.platform > cookie other: as it is', 'Navigator.userAgent > cookie sid (base64).ua: as it is', 'Navigator.userAgent > header x-agent: as it is']);
+  assert.deepEqual(names(await flows.of(to)), [
+    'Navigator.platform > cookie other: as it is',
+    'Navigator.userAgent > cookie sid (base64).ua: as it is',
+    'Navigator.userAgent > header x-agent: as it is',
+  ]);
   // A cookie goes along with every request, so it is one row for each host. A header is told each time.
   const { into } = await flows.of(read);
-  assert.deepEqual(into.filter(i => i.field.startsWith('cookie')).map(i => [i.to, i.calls]), [[to, 2], [other, 1]]);
-  assert.equal(into.filter(i => i.field === 'header x-agent').length, 3);
+  assert.deepEqual(
+    into.filter((i) => i.field.startsWith('cookie')).map((i) => [i.to, i.calls]),
+    [
+      [to, 2],
+      [other, 1],
+    ],
+  );
+  assert.equal(into.filter((i) => i.field === 'header x-agent').length, 3);
 });
 
 test('what is read after a request began is not in its headers', async () => {
@@ -105,10 +146,17 @@ test('what is read after a request began is not in its headers', async () => {
 test('a value read again went to the same places, but not to those before it was read', async () => {
   const p = new Page();
   p.read('Navigator.userAgent', 'Something Long');
-  const [early, again] = [p.send('https://t.test/early?a=Something+Long'), p.read('Navigator.userAgent', 'Something Long')];
+  const [early, again] = [
+    p.send('https://t.test/early?a=Something+Long'),
+    p.read('Navigator.userAgent', 'Something Long'),
+  ];
   const late = p.send('https://t.test/late?a=Something+Long');
   const found = await new Flows(p).of(again);
-  assert.deepEqual(found.into.map(i => i.to), [late], `not ${early}`);
+  assert.deepEqual(
+    found.into.map((i) => i.to),
+    [late],
+    `not ${early}`,
+  );
 });
 
 test('a short value is only probably the same one', async () => {
@@ -116,13 +164,23 @@ test('a short value is only probably the same one', async () => {
   p.read('Screen.width', 1920);
   p.read('Navigator.userAgent', 'Something Long');
   const { holds, total } = await new Flows(p).of(p.send('https://t.test/?w=1920&a=Something+Long'));
-  assert.deepEqual(holds.map(h => [h.name, h.sure]), [['Screen.width', false], ['Navigator.userAgent', true]]);
+  assert.deepEqual(
+    holds.map((h) => [h.name, h.sure]),
+    [
+      ['Screen.width', false],
+      ['Navigator.userAgent', true],
+    ],
+  );
   assert.equal(total.holds, 2);
 });
 
 test('the address of the page itself is not a finding', async () => {
   const p = new Page();
-  p.read('CookieStore.getAll', '[{"name":"d","value":"www.shop.test"},{"name":"e","value":"https%3A%2F%2Fwww.shop.test%2Fstart"},{"name":"id","value":"q8c1-77aa-person"}]', 'json');
+  p.read(
+    'CookieStore.getAll',
+    '[{"name":"d","value":"www.shop.test"},{"name":"e","value":"https%3A%2F%2Fwww.shop.test%2Fstart"},{"name":"id","value":"q8c1-77aa-person"}]',
+    'json',
+  );
   const to = p.send('https://t.test/c?url=https%3A%2F%2Fwww.shop.test%2Fstart&id=q8c1-77aa-person');
   assert.deepEqual(names(await new Flows(p).of(to)), ['CookieStore.getAll > address id: as it is']);
 });
@@ -143,14 +201,19 @@ test('the way of a payload is followed back through text, encryption and base64'
   p.pack('JSON.stringify', JSON.stringify({ other: 'not sent anywhere at all' }), [], 'elsewhere');
   const second = p.pack('TextEncoder.encode', plain, [text]);
   const third = p.pack('SubtleCrypto.encrypt', closed, [{}, {}, plain]);
-  [first, second, third].forEach((id, n) => { p.raws.get(id).mark = [1, 1, n]; });
+  [first, second, third].forEach((id, n) => {
+    p.raws.get(id).mark = [1, 1, n];
+  });
   Object.assign(p.items[third - 1], { how: 'was answered', at: 45 });
   const fourth = p.pack('Window.btoa', closed.toString('base64'), [closed.toString('latin1')]);
   p.raws.get(fourth).mark = [1, 1, 3];
   const to = p.send('https://t.test/', JSON.stringify({ d: closed.toString('base64') }));
   const { packed } = await new Flows(p).of(to);
   assert.equal(packed.sure, true);
-  assert.deepEqual(packed.steps.map(s => s.id), [first, second, third, fourth]);
+  assert.deepEqual(
+    packed.steps.map((s) => s.id),
+    [first, second, third, fourth],
+  );
   assert.equal(packed.steps[0].who.fn, 'collect');
 });
 
@@ -161,7 +224,10 @@ test('a call is found although it was read after the request', async () => {
   const late = p.pack('JSON.stringify', text, []);
   p.items[late - 1].at = 0;
   p.items[to - 1].at = 5;
-  assert.deepEqual((await new Flows(p).of(to)).packed.steps.map(s => s.id), [late]);
+  assert.deepEqual(
+    (await new Flows(p).of(to)).packed.steps.map((s) => s.id),
+    [late],
+  );
 });
 
 test('a body packed with gzip is opened, and an unknown way of packing is said to be unknown', async () => {
@@ -176,16 +242,46 @@ test('a body packed with gzip is opened, and an unknown way of packing is said t
 });
 
 test('two visits are compared by names, and the last one is remembered', () => {
-  const items = reads => [...reads.map(name => ({ kind: 'take', name })), { kind: 'send', url: 'https://t.test/a?secret=1' }];
+  const items = (reads) => [
+    ...reads.map((name) => ({ kind: 'take', name })),
+    { kind: 'send', url: 'https://t.test/a?secret=1' },
+  ];
   const kept = {};
-  const store = Object.defineProperties(kept, Object.fromEntries(Object.entries({ getItem: k => kept[k] ?? null, setItem: (k, v) => { kept[k] = v; }, removeItem: k => { delete kept[k]; } }).map(([k, value]) => [k, { value }])));
+  const store = Object.defineProperties(
+    kept,
+    Object.fromEntries(
+      Object.entries({
+        getItem: (k) => kept[k] ?? null,
+        setItem: (k, v) => {
+          kept[k] = v;
+        },
+        removeItem: (k) => {
+          delete kept[k];
+        },
+      }).map(([k, value]) => [k, { value }]),
+    ),
+  );
   const visits = new Visits(store);
-  const old = summary(items(['Navigator.userAgent']), [['https://t.test/x.js?v=1', 'aa'], ['https://t.test/old.js', 'cc']], 1);
+  const old = summary(
+    items(['Navigator.userAgent']),
+    [
+      ['https://t.test/x.js?v=1', 'aa'],
+      ['https://t.test/old.js', 'cc'],
+    ],
+    1,
+  );
   const now = summary(items(['Navigator.userAgent', 'Screen.width']), [['https://t.test/x.js?v=2', 'bb']], 2);
   assert.equal(visits.note('https://t.test/p?q=1', 1, old), undefined);
   const change = visits.note('https://t.test/p?q=2', 2, now);
-  assert.deepEqual([change.readings.added, change.scripts.changed, change.scripts.gone, change.hosts.added], [['Screen.width'], ['t.test/x.js'], ['t.test/old.js'], []]);
-  assert.deepEqual(visits.note('https://t.test/p', 2, now), change, 'the same visit does not replace the one before it');
+  assert.deepEqual(
+    [change.readings.added, change.scripts.changed, change.scripts.gone, change.hosts.added],
+    [['Screen.width'], ['t.test/x.js'], ['t.test/old.js'], []],
+  );
+  assert.deepEqual(
+    visits.note('https://t.test/p', 2, now),
+    change,
+    'the same visit does not replace the one before it',
+  );
   assert.ok(compare(now, now).same);
   assert.ok(!JSON.stringify(kept).includes('secret'));
   visits.forget();
@@ -193,14 +289,22 @@ test('two visits are compared by names, and the last one is remembered', () => {
 });
 
 test('rules match what they name, on the site they name', () => {
-  const { watch, stop } = parseRules('{"watch":[{"on":"take","what":"canvas","site":"a.test"},{"on":"nothing","what":""},7],"stop":["Navigator.userAgent",5]}');
+  const { watch, stop } = parseRules(
+    '{"watch":[{"on":"take","what":"canvas","site":"a.test"},{"on":"nothing","what":""},7],"stop":["Navigator.userAgent",5]}',
+  );
   assert.equal(watch.length, 1);
-  assert.deepEqual(stop.map((s) => s.name), ['Navigator.userAgent']);
+  assert.deepEqual(
+    stop.map((s) => s.name),
+    ['Navigator.userAgent'],
+  );
   const item = { kind: 'take', name: 'HTMLCanvasElement.toDataURL' };
   assert.ok(matches(watch[0], item, 'https://a.test/x'));
   assert.ok(!matches(watch[0], item, 'https://b.test/x'));
   assert.ok(!matches(watch[0], { ...item, world: 'an extension' }, 'https://a.test/x'));
   assert.deepEqual(parseRules('null'), { watch: [], stop: [] });
-  assert.deepEqual(stopNames({ kind: 'take', name: 'new AudioContext' }), ['.AudioContext', 'AudioContext.AudioContext']);
+  assert.deepEqual(stopNames({ kind: 'take', name: 'new AudioContext' }), [
+    '.AudioContext',
+    'AudioContext.AudioContext',
+  ]);
   assert.deepEqual(stopNames({ kind: 'store', by: 'script', api: 'document.cookie' }), ['Document.cookie']);
 });

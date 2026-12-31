@@ -79,10 +79,11 @@ export class Runs {
     if (isOther) await readInside(sessionB, this.#other.fields, query);
     // The rows that are kept for detail() are those of the newest question.
     if (mine !== this.#asked) throw new Error('Something else was asked');
-    const { lanes, rows: all, elsewhere } = compareRuns(
-      ...[itemsOf(this.#session, runA), itemsOf(sessionB, runB)],
-      ...[this.#session, sessionB],
-    );
+    const {
+      lanes,
+      rows: all,
+      elsewhere,
+    } = compareRuns(...[itemsOf(this.#session, runA), itemsOf(sessionB, runB)], ...[this.#session, sessionB]);
     const fits = filterOf(query);
     const isWanted = (side) => side?.items.some((i) => fits(i, side.item.at - side.since));
     const rows = query ? all.filter((r) => isWanted(r.a) || isWanted(r.b)) : all;

@@ -38,6 +38,11 @@ class Times {
     this.know(id);
     this.#steps[id * 2 + 1] = Math.max(this.#steps[id * 2 + 1], step + 1);
   }
+  copy() {
+    const copy = new Times();
+    copy.#steps = this.#steps.slice();
+    return copy;
+  }
   never(id) {
     this.know(id);
     this.#steps[id * 2 + 1] = NEVER;
@@ -62,12 +67,15 @@ class Doubt {
     if (!this.#isOver) this.#ids.add(id);
     else objects.never(id);
     if (this.#ids.size > MOST) this.#isOver = true;
-    if (this.#isOver) this.settle(objects, true);
+    if (this.#isOver) this.settle(objects);
   }
-  settle(objects, isSure = this.isOpen || this.waiting.size > 0) {
-    if (!isSure) return;
+  settle(objects) {
     for (const id of this.#ids) objects.never(id);
     this.#ids.clear();
+  }
+  /** The objects that it speaks against, as far as the trace was read. */
+  get ids() {
+    return this.isOpen || this.waiting.size > 0 ? this.#ids : [];
   }
 }
 
@@ -81,6 +89,9 @@ export class OwnConstants {
   #shadow;
   #fields = new Map(); // Name -> Doubt
   #variables = new Map(); // Instruction that reads or writes one -> Doubt
+  #filled = new Set(); // Objects and lists that had something in them from the beginning, and those inside of them
+  #isLost = false;
+  #named = new Set(); // Names of fields that were written. An object can have the variables of the page as its fields
   #ages = new Map(); // Scope -> the newest object when it was seen first
   constructor(given) {
     this.#given = given;
@@ -134,6 +145,7 @@ export class OwnConstants {
       this.#places.set(place, isKnown ? 1 : Infinity);
       return;
     }
+    if (typeof key === 'string') this.#named.add(key);
     // One calculated value, or one that was given, and it is no table of constants.
     const isOpen = () => !isFixed(node) || this.#given.has(node) || this.#given.isChosen(object.id);
     const isValue = isPlain(node.v) || isNothing(node.v);
@@ -148,25 +160,45 @@ export class OwnConstants {
     if (isScope(object) ? isObject(node.v) : key.op === 'const') this.#doubt(node, object, key.v);
     if (isObject(node.v) && !(key.op === 'const' && isScope(object))) this.#hand(node.v);
   }
+  // V8 found something that nobody was seen writing: a built-in function did, or it comes from a prototype. What the
+  // script wrote down in the braces of an object is in it from the beginning.
+  surprise({ v: object }, { v: key }, v, isNew) {
+    const isFromBraces = isNew && this.#filled.has(object?.id);
+    if (isScope(object)) {
+      if (!isNew) this.#places.set(`${object.id}.${key}`, Infinity);
+    } else if (isFromBraces) {
+      if (isObject(v)) this.#filled.add(v.id);
+    } else if (isObject(object) && typeof key === 'string' && isPlain(v)) this.#objects.never(object.id);
+  }
+  /** Something was written, and nobody knows where. */
+  lose() {
+    this.#isLost = true;
+  }
   enter(passed) {
     for (const node of passed) if (node) this.#hand(node.v);
   }
-  call({ args = [], name }) {
+  call({ args = [], name, kind, length, v }) {
+    if (name === 'fresh' && (kind === 'filled object' || length > 0)) this.#filled.add(v.id);
     if (!LOOKS.test(name)) for (const node of args) this.#hand(node?.v);
   }
   // { objects, places }: `objects.get(number)` is the step from which on it is one, `places` a Set
   get found() {
-    for (const doubt of [...this.#fields.values(), ...this.#variables.values()]) doubt.settle(this.#objects);
-    for (const id of this.#given.chosen) this.#objects.never(id);
+    // The trace can be read on from here, and a doubt can end there.
+    if (this.#isLost) return { objects: new Times(), places: new Set() };
+    const objects = this.#objects.copy();
+    for (const doubt of new Set([...this.#fields.values(), ...this.#variables.values()]))
+      for (const id of doubt.ids) objects.never(id);
+    for (const id of this.#given.chosen) objects.never(id);
     const places = [...this.#places].filter(([place, times]) => times === 1 && this.#isWrittenOnce(place));
     return {
-      objects: this.#objects,
+      objects,
       places: new Set(places.map(([place]) => place)),
     };
   }
   #isWrittenOnce(place) {
     if (!place.startsWith('global.')) return !this.#changing.has(place);
-    return this.writers.get(place.slice('global.'.length)) === 1;
+    const name = place.slice('global.'.length);
+    return this.writers.get(name) === 1 && !this.#named.has(name);
   }
 }
 

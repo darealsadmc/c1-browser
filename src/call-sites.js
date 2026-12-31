@@ -12,6 +12,7 @@
 // that a place is a dispatcher; it says where to look.
 import { listBehind } from './site-program.js';
 import { StepCheck } from './step-check.js';
+import { begins, untilLimit } from './limit.js';
 import { codesOf, Ref, stepsOf } from './shadow.js';
 
 const FEWEST_CALLS = 30;
@@ -286,14 +287,22 @@ export function callSitesText(sites) {
         : 'no list was found that the choice is read from',
     ].join(', ');
   });
+  if (sites.ended) return sites.ended;
   return texts.length ? `Looks like a dispatcher by what it does, not proven: ${texts.join('. ')}` : '';
 }
 
 const placesOf = new WeakMap(); // Records -> their places
 /** The same, kept: it reads the trace twice more, so it is asked only when the formulas do not settle it. */
 export function doingLikeOne(records) {
-  if (!placesOf.has(records)) placesOf.set(records, callSites(records));
-  return placesOf.get(records);
+  if (placesOf.has(records)) return placesOf.get(records);
+  let places = [];
+  begins('calls of many functions');
+  const ended = untilLimit(
+    () => 'the search for calls of many functions',
+    () => (places = callSites(records)),
+  );
+  placesOf.set(records, Object.assign(places, { ended }));
+  return places;
 }
 
 // Where lift() finds the position: { register } of the function that calls, or { key, object } or { key, what } for the

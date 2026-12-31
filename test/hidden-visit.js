@@ -1,5 +1,5 @@
-// A page of a shown site with a frame of the hidden one, which starts work in the page, for the tests of what an agent is
-// not told.
+// A page of a shown site with a frame of the hidden one, which starts work in the page, for the tests of what an agent
+// is not told.
 import { planted } from './planted.js';
 
 export const HIDDEN = 'vault.example';

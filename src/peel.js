@@ -1,5 +1,7 @@
 // The program of a VM as a script that runs by itself, with what it found in the recording. If the program is itself an
 // interpreter, this script is recorded and lifted again, which takes the next VM out.
+import { withoutDefaults } from './program-heading.js';
+import { COPY, isScopeKey } from './scope-copies.js';
 import { Ref } from './shadow.js';
 import { KINDS } from './source-slice.js';
 import { isStandard } from './standard.js';
@@ -18,6 +20,7 @@ export function scriptOf(made, globals) {
 }
 
 // A list that says which entry was asked for first although the recording does not hold it. `length` is what it had.
+export const NAMES_OF = 'the names of ';
 const WATCHED = `let unseen = null;
 function watched(list, name, length, known = null) {
   const look = (key) => {
@@ -29,7 +32,11 @@ function watched(list, name, length, known = null) {
     get(target, key) { look(key); return target[key]; },
     has(target, key) { look(key); return key in target; },
   });
-}`;
+}
+// Which names an object has is in no recording, only those that somebody read.
+function watchedNames(object, name) {
+  return new Proxy(object, { ownKeys(target) { unseen ??= NAMES_OF + name; return Reflect.ownKeys(target); } });
+}`.replace('NAMES_OF', JSON.stringify(NAMES_OF));
 
 // A list or an object that stops the program where it asks for something that the recording does not hold. With another
 // input it may well ask for another entry of a table, and what was never read can not be told. `known`: the keys of a
@@ -65,14 +72,16 @@ const HELD = `function held(list, name, isInput = false, known = new Set()) {
   });
 }`;
 
-// `made` is what decompile() gives. { lines, call, args, unknown, names, missing, collections }: the script without the
-// call that starts it, and what it calls the objects of the recording, by their numbers. `missing`: functions of the
-// script, such as the handlers of the VM itself. Most programs only hold them or pass them on, so the script stops only
-// if one is called. `collections`: a Map and its like, which are empty here. What was put into them before nobody can
-// tell. `isWatched`: the variable `unseen` of the script then says which entry of a list was missing. `heldFrom`: the
-// program stops there, see HELD. It is the set of those lists that came in as a whole, by their numbers.
+// `made` is what decompile() gives. { lines, call, args, unknown, cutTexts, names, missing, collections }: the script
+// without the call that starts it, and what it calls the objects of the recording, by their numbers. `missing`:
+// functions of the script, such as the handlers of the VM itself. Most programs only hold them or pass them on, so the
+// script stops only if one is called. `collections`: a Map and its like, which are empty here. What was put into them
+// before nobody can tell. `isWatched`: the variable `unseen` of the script then says which entry of a list was missing.
+// `heldFrom`: the program stops there, see HELD. It is the set of those lists that came in as a whole, by their
+// numbers.
 export function peeled(made, globals = new Map(), { isWatched = false, heldFrom = null } = {}) {
   const unknown = [];
+  const cutTexts = []; // { length, known } of texts that the recording holds only the beginning of
   const lines = [];
   const missing = [];
   const collections = [];
@@ -114,10 +123,19 @@ export function peeled(made, globals = new Map(), { isWatched = false, heldFrom 
     if (names.has(v.id)) return names.get(v.id);
     if (v.what === 'function') {
       missing.push(`${about}: a function ${v.about}`.trim());
-      return `missing(${literal(missing.at(-1))})`;
+      const made = `missing(${literal(missing.at(-1))})`;
+      const scopes = (contents.get(String(v.id)) ?? []).filter(([key]) => isScopeKey(key));
+      if (!scopes.length) return made;
+      // The program looks into its scopes, see src/scope-copies.js. They can hold the function itself.
+      const name = `o${names.size + 1}`;
+      names.set(v.id, name);
+      lines.push(`const ${name} = ${made};`);
+      for (const [key, x] of scopes) lines.push(`${name}[${literal(key)}] = ${textOf(x, `${about}.${key}`)};`);
+      return name;
     }
     if (v.what === 'typed' && KINDS[v.about]) return typedOf(v, about);
-    if (v.what !== 'Array' && v.what !== 'object') {
+    if (v.what === 'text') cutTexts.push({ length: v.length, known: v.about.length });
+    if (v.what !== 'Array' && v.what !== 'object' && v.what !== COPY) {
       unknown.push(`${about}: a ${v.what} ${v.about}`.trim());
       return 'undefined';
     }
@@ -132,7 +150,9 @@ export function peeled(made, globals = new Map(), { isWatched = false, heldFrom 
     const empty = isList ? '[]' : '{}';
     const watched = `watched([], ${literal(name)}, ${Number(v.about) || 0})`;
     const held = `held(${empty}, ${literal(name)}, ${heldFrom?.has(v.id)})`;
-    lines.push(`const ${name} = ${heldFrom ? held : isWatched && isList ? watched : empty};`);
+    lines.push(
+      `const ${name} = ${heldFrom ? held : isWatched ? (isList ? watched : `watchedNames({}, ${literal(name)})`) : empty};`,
+    );
     // Methods such as push are there without being written down.
     const isBuiltIn = (key, x) =>
       x instanceof Ref && x.what === 'native' && typeof (isList ? [] : {})[key] === 'function';
@@ -156,7 +176,16 @@ export function peeled(made, globals = new Map(), { isWatched = false, heldFrom 
     ...(missing.length ? [`function missing(what) { return () => stopped(${literal(NEEDS)} + what); }`] : []),
     ...(isWatched ? [WATCHED] : []),
     ...(heldFrom ? [HELD] : []),
-    made.code,
+    withoutDefaults(made.code, made.params),
   ];
-  return { lines: [...before, ...lines], call: `vm(${args.join(', ')})`, args, unknown, names, missing, collections };
+  return {
+    lines: [...before, ...lines],
+    call: `vm(${args.join(', ')})`,
+    args,
+    unknown,
+    cutTexts,
+    names,
+    missing,
+    collections,
+  };
 }

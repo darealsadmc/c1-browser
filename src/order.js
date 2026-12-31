@@ -154,21 +154,6 @@ export function packTurns(turns) {
   return Buffer.concat(out);
 }
 
-/** How many turns packTurns() wrote. The answers that had arrived stand behind them and are not counted. */
-export function turnsIn(packed) {
-  const in_ = new Unpacker(packed);
-  let turns = 0;
-  while (!in_.done) {
-    const count = in_.varint();
-    if (!count) break;
-    turns += count;
-    const length = in_.varint();
-    if (length) in_.take(length);
-    else in_.varint();
-  }
-  return turns;
-}
-
 // Turns that are no code of the page: where the parser of a document stopped and went on, and when an answer from the
 // network had arrived. They are recorded since the 52nd build.
 const isMoment = ([what]) => /^(parser|network) /.test(what);

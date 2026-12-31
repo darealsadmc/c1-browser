@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import vm from 'node:vm';
 import { deobfuscate, STEP_NAMES } from '../src/deobfuscate.js';
+import { inTime, isTooLong } from './in-time.js';
 import { newerProgram } from './newer-programs.js';
 
 const [FROM, TO] = (process.env.C1_SEEDS ?? '1-300').split('-').map(Number);
@@ -36,7 +37,8 @@ function show(value) {
     return `object ${e.name}`;
   }
 }
-function run(code) {
+const run = (code) => inTime((timeout) => runFor(timeout, code));
+function runFor(timeout, code) {
   const said = [];
   const say = (x) => {
     said.push(show(x));
@@ -44,8 +46,9 @@ function run(code) {
   };
   const context = vm.createContext({ page: 'page', say }, { microtaskMode: 'afterEvaluate' });
   try {
-    vm.runInContext(code, context, { timeout: 2000 });
+    vm.runInContext(code, context, { timeout });
   } catch (e) {
+    if (isTooLong(e, timeout)) throw e;
     said.push(`ended by ${e.name} ${e.code ?? ''}`);
     if (e.name === 'SyntaxError') said.push('no script');
   }

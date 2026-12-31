@@ -79,7 +79,8 @@ export const SAMPLES = {
   'CRC-32, polynomial 0xedb88320': [programs.crc32.code, [['hello world'], ['c1 é']]],
   'CRC-32C, polynomial 0x82f63b78': [programs.crc32.code.replace('0xedb88320', '0x82f63b78'), [['hello world'], ['c1 é']]], // prettier-ignore
   TEA: [programs.tea.code, [programs.tea.seen]],
-  XTEA: [programs.xtea.code, [programs.xtea.seen, programs.xtea.unseen[0]]],
+  // A key of equal words hides which one a round takes, see algorithm-equal-words.test.js.
+  XTEA: [programs.xtea.code, [programs.xtea.seen, [[0, 0], [0, 0, 0, 9]]]], // prettier-ignore
 };
 
 export const certain = (name, run) =>

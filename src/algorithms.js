@@ -12,6 +12,7 @@ import { FAMILIES, KNOWN, TABLES, tableNamed, valuesOf } from './algorithm-list.
 import { compareRun } from './algorithm-runs.js';
 import { isNum } from './flow.js';
 import { same, walk } from './formula.js';
+import { withHeld } from './held-values.js';
 
 const str = JSON.stringify;
 const u32 = (n) => n >>> 0;
@@ -74,8 +75,24 @@ function distancesIn(functions, initial) {
   return [...lists.values()].filter((list) => list.size >= 4 && [...list.values()].every(isDistance));
 }
 
+// Constants that nobody has by accident. Without one of them it is not looked what each register holds.
+const RARE = new Set([
+  ...FAMILIES.flatMap((f) => f.start),
+  ...KNOWN.flatMap((k) => [...k.needs, ...(k.any ?? []).flat()])
+    .flatMap((need) => (need.either ?? [need]).flat())
+    .filter((n) => typeof n === 'number' && n > 0xffff),
+]);
+function isWorthIt(blocks, given) {
+  // Also as a text, which becomes a number later.
+  const isRareOne = (v) => (typeof v === 'number' || typeof v === 'string') && RARE.has(u32(Number(v)));
+  if ([...given.values()].some(isRareOne)) return true;
+  return blocks.some((b) => b.body.some((s) => [...walk(s.f)].some((g) => g[0] === 'num' && isRareOne(g[1]))));
+}
+
 // What the formulas of one function do with constants. `at`: the address where a constant was used first.
-function usesIn(blocks) {
+function usesIn(whole, given) {
+  const known = isWorthIt(whole, given) ? withHeld(whole, given) : null;
+  const blocks = known?.blocks ?? whole;
   const statements = blocks.flatMap((b) => b.body);
   // A register that only ever holds one number is that number.
   const held = new Map();
@@ -121,7 +138,7 @@ function usesIn(blocks) {
     for (const s of b.body) [look(s.f, s.pc), look(s.to, s.pc)];
     ending(b.end, b.pc);
   }
-  return { seen, addresses, orders: ordersIn(blocks, valueOf), ...turnsIn(blocks, { seen, valueOf }) };
+  return { seen, addresses, orders: known?.orders ?? ordersIn(blocks, valueOf), ...turnsIn(blocks, { seen, valueOf }) };
 }
 
 // Turning a word to the left by n is `x << n | x >>> 32 - n`. Adds "turn n" to what was seen, and gives
@@ -326,7 +343,8 @@ function settled(found, names, places) {
   return { ...found, sure: 'likely', notCompared };
 }
 
-// `functions`: [{ name, blocks, numbers: () => numbersOf() of its recorded run, if there is one }],
+// `functions`: [{ name, blocks, numbers: () => numbersOf() of its recorded run, if there is one,
+// given: Map of a place -> the number or text that it held when the function began }],
 // `initial`: what the program found.
 // [{ name, sure, found, missing: what was not seen, changed: [{ expected, is }], compared, notCompared, pc, in }]
 export function algorithmsIn(functions, initial) {
@@ -336,7 +354,11 @@ export function algorithmsIn(functions, initial) {
     : [];
   const distances = distancesIn(functions, initial);
   const out = [];
-  const used = functions.map(({ name: inside, blocks, numbers }) => ({ inside, numbers, ...usesIn(blocks) }));
+  const written = new Set(functions.flatMap(({ blocks }) => blocks.flatMap((b) => b.body.map((s) => str(s.to)))));
+  const used = functions.map(({ name: inside, blocks, numbers, given = [] }) => {
+    const constants = new Map([...given].filter(([place]) => !written.has(place)));
+    return { inside, numbers, ...usesIn(blocks, constants) };
+  });
   const taken = new Set();
   for (const use of used) {
     for (const family of FAMILIES) {
@@ -351,7 +373,13 @@ export function algorithmsIn(functions, initial) {
       for (const t of tables) if (name.startsWith(t.name.split(',')[0])) taken.add(t);
       break;
     }
-    const singles = singlesIn(use).map((a) => settled(a, [a.name], [use]));
+    const singles = singlesIn(use).map((a) => {
+      const alone = settled(a, [a.name], [use]);
+      if (alone.sure !== 'likely') return alone;
+      // The final mix of a hash can be a function of its own.
+      const everywhere = settled(a, [a.name], used);
+      return everywhere.sure === 'strong' ? everywhere : alone;
+    });
     out.push(...bothOrders(singles).filter((a) => !out.some((o) => o.in === a.in && o.name === a.name)));
   }
   const label = (name) => (/ table|S-box/.test(name) ? name : `${name} table`);

@@ -10,12 +10,15 @@
 // made from these numbers and words of our own, never from a text of the page. Where a page may not make functions, one
 // loop runs the numbers, up to twice as slowly and with the same results.
 import { outputsOf, row, ruleOf } from './bytecodes.js';
+import { spend } from './limit.js';
 import { longTexts } from './long-texts.js';
 import { CALC, OTHER, Ref, TWO, TYPES, codesOf, equal, isSame, stepsOf, typeOf } from './shadow.js';
 
 const FIRST = 1 << 12; // Stretches there is room for at the beginning
 const PROOF = 300; // Entries that have to fit before the reader begins again behind a hole
 const MOST_ARGUMENTS = 300;
+const SPARE = 1 << 16;
+const MOST_LETTERS = 1024; // Of a text that a trace describes, see kMostText in engine/v8/steps.cc
 const SNAPSHOT = 1 << 21; // Bytes of the trace between two places where a reader can begin again
 export const NO_CALLER = 0xffffffff;
 const CUT = 'the trace ends inside of a number';
@@ -89,7 +92,11 @@ const CONTEXT = 15; // the number of a scope follows
 const SPOIL = 16; // the registers of `lists` get something that is not known
 const GET = 17; // object in register x, key in register y, or in constant z, or in the accumulator
 const PUT_KEPT = 18; // like PUT, and the accumulator stays
-const REMOVE = 19; // object in register x, key in the accumulator
+// The same in words, for those who follow the registers themselves.
+const KINDS = [
+  ...['nothing', 'load', 'store', 'move', 'number', 'fixed', 'constant', 'calculate', 'with-number', 'change'],
+  ...['compare', 'type', 'count', 'put', 'call', 'scope', 'spoil', 'get', 'put'],
+];
 const VALUES = [undefined, null, true, false, OTHER];
 const ONES = ['neg', 'not', 'number', 'bool', '!'];
 const SIMPLE = {
@@ -118,6 +125,9 @@ const SIMPLE = {
 const LEAVES = /^(PushContext|PopContext|Return|Jump(Constant)?|ThrowReferenceErrorIfTdzHole|SwitchOnSmiNoFeedback)$/;
 const STORES = /^(Set(Named|Keyed)Property|Define(Named|Keyed)OwnProperty(InLiteral)?|StaInArrayLiteral)$/;
 const RESIZES = /^(push|pop|shift|splice|unshift)$/; // Built-in functions that make a list longer or shorter
+const MOVES_ENTRIES = /^(push|pop|shift|splice|unshift|reverse|sort)$/;
+// Bytecodes that change something without naming an object that they write to, or make one that is written so.
+const SPECIAL = /^(DeleteProperty(Sloppy|Strict)|StaLookupSlot|StaGlobal|CreateMappedArguments|CreateWithContext)$/;
 
 // Of an instruction
 const WAITS = 1; // V8 says what comes out
@@ -130,7 +140,7 @@ const CALLS = 64;
 
 // When a jump is taken, by its name: what the accumulator must be. For objects that are turned into true or false the
 // answer is not known, because V8 has objects that count as false.
-const JUMPS = {
+export const JUMPS = {
   True: (a) => a === true,
   False: (a) => a === false,
   ToBooleanTrue: (a) => (isPlain(a) ? CALC.bool(a) : undefined),
@@ -162,7 +172,6 @@ export class Program {
   pieces = [];
   #uses = [];
   #slots = new Map();
-  #sharesArguments;
   constructor(code) {
     this.code = code;
     const size = 1 + Math.max(0, ...code.at.keys());
@@ -174,6 +183,13 @@ export class Program {
     this.jumps = []; // By offset: one of JUMPS
     for (const i of code.at.values()) this.#take(i);
     for (const offset of code.at.keys()) this.uses(offset); // Now every register has its number
+  }
+  /** What one bytecode does: { kind, name, x, y, z, registers, waits }, for the eye `runs`. */
+  about(offset) {
+    const { name } = this.code.at.get(offset);
+    const [x, y, z] = [this.x[offset], this.y[offset], this.z[offset]];
+    const waits = (this.flags[offset] & WAITS) !== 0;
+    return { kind: KINDS[this.does[offset]], name, x, y, z, registers: this.lists.get(offset) ?? [], waits };
   }
   slot(name) {
     if (!this.#slots.has(name)) this.#slots.set(name, this.#slots.size);
@@ -187,10 +203,6 @@ export class Program {
   }
   get names() {
     return [...this.#slots.keys()];
-  }
-  /** Whether a parameter and an entry of `arguments` are the same variable in this function. */
-  get sharesArguments() {
-    return (this.#sharesArguments ??= [...this.code.at.values()].some((i) => i.name === 'CreateMappedArguments'));
   }
 
   #take(i) {
@@ -212,7 +224,7 @@ export class Program {
   }
   #waits(name, does) {
     if (does === CONTEXT) return name.startsWith('Lda');
-    if (does === CALL || does === GET || does === REMOVE) return true;
+    if (does === CALL || does === GET) return true;
     if ((does !== NOTHING && does !== SPOIL) || name === 'Mov') return false;
     const isJump = name.startsWith('JumpIf') && !/^JumpIfForIn/.test(name);
     return !LEAVES.test(name) && !isJump && ruleOf(name) !== 'nothing';
@@ -247,9 +259,6 @@ export class Program {
       case 'GetKeyedProperty':
       case 'GetEnumeratedKeyedProperty':
         return [GET, this.slot(o[0]), -1, -1];
-      case 'DeletePropertySloppy':
-      case 'DeletePropertyStrict':
-        return [REMOVE, this.slot(o[0]), -1, -1];
       case 'LdaSmi':
         return [NUMBER, o[0]];
       case 'LdaConstant':
@@ -300,19 +309,34 @@ export class Program {
 // Watches nothing by itself. `eyes` may have these, and each costs only when it is there:
 //   open(stretch, frame), close(stretch, way, frame)
 //                                     a stretch begins; frame.R are the registers, frame.program.names their names
-//   enter(frame), leave(frame)        a function begins or has ended; frame.acc is then what it gave, if it returned
+//   enter(frame, caller), leave(frame)  a function begins or has ended; frame.acc is then what it gave, if it returned
 //   resume(frame, before)             a generator goes on; `before` is its frame when it stopped
 //   call(target, given, hasReceiver, frame, offset)  something is called; the receiver is the first of `given`, if it
-//                                     has one. `offset` is where: frame.last is still at the piece before
-//   resized(name, list, before, given, frame)  push, pop, shift, splice or unshift is over; `before` is how long the
-//                                     list was, or undefined, and `given` how many values were given
+//                                     has one. `offset` is where: frame.last is still the piece before
+//   resized(name, list, before, given, frame, values, since)  push, pop, shift, splice, unshift, reverse or sort is
+//                                     over; `before` is how long the list was, or undefined, `given` how many values
+//                                     were given and `values` which, or null. `since`: what `calls` gave when it began
+//   calls()                           something for `since`
+//   failed(list, frame)               one of them threw an error, and nobody knows how far it came
+//   grown(list, isKnown, frame)       an entry was written, and it makes the list longer; or that is not known
+//   gave(value, frame, offset)        what a read, a call or one of SPECIAL gave, when V8 has said it
+//   special(name, frame, instruction)  one of SPECIAL is about to run
 //   touch(object, key, isWrite, frame)  a property is read or written
-//   remove(object, key, frame)        a property is deleted
 //   scope(number, slot, isWrite, frame)  the same for a variable of a closure
+//   runs(offset, frame)               a bytecode is about to run, also a short store that V8 ran itself
+//   caught(frame)                     it goes on behind an error, which is in frame.acc
+//   pick(values, frame)               a bytecode of `picks` is about to run with these values
 // What an instruction does, as JavaScript with the registers `R` and the accumulator `a`. Everything that is put in is
 // an integer out of a list of integers, or a word of ours.
 const WORDS = ['undefined', 'null', 'true', 'false', 'OTHER'];
 function wordsOf(program, offset, isWatched) {
+  const own = wordsFor(program, offset, isWatched);
+  const isTold = isWatched && SPECIAL.test(program.code.at.get(offset)?.name);
+  const does = isTold ? `f.acc = a; S.special(P, ${offset}, f); ${own}` : own;
+  const all = program.picks?.has(offset) ? `f.acc = a; S.pick(P, ${offset}, f); ${does}` : does;
+  return program.isFollowed ? `f.acc = a; S.runs(${offset}, f); ${all}` : all;
+}
+function wordsFor(program, offset, isWatched) {
   const [x, y] = [program.x[offset], program.y[offset]];
   const list = program.lists.get(offset);
   switch (program.does[offset]) {
@@ -354,8 +378,6 @@ function wordsOf(program, offset, isWatched) {
       return `x = R[${x}]; if (x instanceof Ref) S.call(x, P, ${offset}, f);`;
     case GET:
       return isWatched ? `f.acc = a; S.get(P, ${offset}, f);` : '';
-    case REMOVE:
-      return isWatched ? `f.acc = a; S.remove(P, ${offset}, f);` : '';
     case CONTEXT:
       return isWatched ? `f.acc = a; S.scope(P, ${offset}, f);` : 'S.varint();';
     default:
@@ -374,8 +396,15 @@ export function pieceOf(program, offset, isWatched = false) {
   // It goes on as long as the trace says that they ran one after another, and gives how many did, with short stores
   // that V8 ran itself. The header of a step is 0, or 4 with a value behind it, and 16 or 20 behind such a store.
   const lines = ['let h = 0, x, n = 1, skipped = false;', wordsOf(program, offset, isWatched)];
-  const finish = (at) =>
-    flags[at] & WAITS ? 'a = h & 4 ? S.value() : undefined;' : 'if (h & 4) a = S.check(a, S.value());';
+  const finish = (at) => {
+    if (!(flags[at] & WAITS)) return 'if (h & 4) a = S.check(a, S.value());';
+    const gave = isWatched && isTelling(program, at) ? ` S.gave(a, f, ${at});` : '';
+    const answered = `a = h & 4 ? S.value() : undefined;${gave}`;
+    const learn = `S.learn(R[${program.x[at]}], a);`;
+    if (program.does[at] !== GET) return answered;
+    if (program.z[at] < 0) return `x = a; ${answered} if (x === 'length') ${learn}`;
+    return program.code.constants[program.z[at]] === 'length' ? `${answered} ${learn}` : answered;
+  };
   const stop = (k) => `{ f.acc = a; f.last = ${offsets[k]}; S.steps += n; return ${k}; }`;
   for (let k = 1; k < offsets.length; k++) {
     const [before, now] = [offsets[k - 1], offsets[k]];
@@ -397,6 +426,10 @@ export function pieceOf(program, offset, isWatched = false) {
   lines.push(stop(offsets.length - 1));
   return { offsets, text: `return (S, f, R, a) => { const B = S.bytes; ${lines.join('\n')} };` };
 }
+// Whether somebody who watches is told what this bytecode gave.
+function isTelling({ does, code }, offset) {
+  return [GET, CALL, CONTEXT].includes(does[offset]) || SPECIAL.test(code.at.get(offset)?.name);
+}
 // { run, sums }: for each number of bytecodes that ran, what they add to the two numbers of a way.
 function compiled(program, offset, isWatched) {
   const { offsets, text } = pieceOf(program, offset, isWatched);
@@ -412,6 +445,19 @@ function compiled(program, offset, isWatched) {
     sums.set([first, one_, second, two_], k * 4);
   });
   return { run, sums, offsets };
+}
+
+/** Whether a function waits for what a property holds. When another one begins then, it is a getter. */
+export const isReading = ({ program, last }) => last >= 0 && program.does[last] === GET;
+/** Whether it has just written a property. When another one begins then, it is a setter, or gives the name. */
+export const isWriting = ({ program, last }) => last >= 0 && [PUT, PUT_KEPT].includes(program.does[last]);
+/** Whether it waits for what a call gives. */
+export const isCalling = ({ program, last }) => last >= 0 && program.does[last] === CALL;
+// The object whose method a function calls now, if it does.
+function receiverOf(f) {
+  if (!f || !isCalling(f) || !f.program.z[f.last]) return undefined;
+  const v = f.R[f.program.lists.get(f.last)[0]];
+  return v instanceof Ref ? v : undefined;
 }
 
 export class StepCheck {
@@ -447,10 +493,13 @@ export class StepCheck {
 
   #isWatched;
   #generates;
+  #picks;
 
-  constructor(records, bytes = stepsOf(records), eyes = {}, { generates = canGenerate } = {}) {
+  // `picks`: Map number of a function -> Set of the offsets in it that `eyes.pick` is called for.
+  constructor(records, bytes = stepsOf(records), eyes = {}, { generates = canGenerate, picks = new Map() } = {}) {
     this.eyes = eyes;
-    this.#isWatched = !!(eyes.touch || eyes.scope || eyes.call);
+    this.#picks = picks;
+    this.#isWatched = !!(eyes.touch || eyes.scope || eyes.call || eyes.special || eyes.gave || eyes.runs);
     this.#generates = generates;
     this.#codes = codesOf(records);
     this.#long = longTexts(records);
@@ -463,12 +512,13 @@ export class StepCheck {
     if (b < 128) return b;
     if (b === undefined) throw new Error(CUT);
     let value = b & 127;
-    for (let unit = 128; ; unit *= 128) {
+    for (let unit = 128; unit < 2 ** 63; unit *= 128) {
       b = bytes[this.p++];
       if (b === undefined) throw new Error(CUT);
       value += (b & 127) * unit;
       if (b < 128) return value;
     }
+    throw new Error('a number without an end: the trace cannot be read');
   }
   value() {
     switch (this.varint()) {
@@ -517,6 +567,8 @@ export class StepCheck {
   #define() {
     const isText = this.varint();
     const id = this.varint();
+    // They go up by one, so there are no more of them than bytes.
+    if (id >= this.bytes.length + SPARE) throw new Error('the number of a text or an object: the trace cannot be read');
     if (!isText) {
       const what = this.#word();
       const about = this.#word();
@@ -527,7 +579,9 @@ export class StepCheck {
       return;
     }
     const length = this.varint();
-    const units = new Uint16Array(this.varint());
+    const count = this.varint();
+    if (count > MOST_LETTERS) throw new Error('the length of a text: the trace cannot be read');
+    const units = new Uint16Array(count);
     for (let n = 0; n < units.length; n++) units[n] = this.varint();
     const here = String.fromCharCode.apply(null, units);
     if (this.#isAgain && this.#texts[id] !== undefined) return;
@@ -537,6 +591,7 @@ export class StepCheck {
   // Millions of objects have the same few names, so each name is kept once.
   #word() {
     const size = this.varint();
+    if (size > this.bytes.length - this.p) throw new Error(CUT);
     const text = this.bytes.latin1Slice(this.p, this.p + size);
     this.p += size;
     if (!this.#words.has(text) && this.#words.size < 10_000) this.#words.set(text, text);
@@ -547,7 +602,10 @@ export class StepCheck {
     if (!this.#programs.has(number)) {
       const code = this.#codes.get(number);
       if (!code) throw new Error('A function without its bytecodes: the trace cannot be read');
-      this.#programs.set(number, new Program(code));
+      this.#programs.set(
+        number,
+        Object.assign(new Program(code), { picks: this.#picks.get(number), isFollowed: !!this.eyes.runs }),
+      );
     }
     return this.#programs.get(number);
   }
@@ -561,6 +619,7 @@ export class StepCheck {
    */
   run(until = this.bytes.length, { goesOn = false } = {}) {
     while (this.p < until) {
+      spend();
       const from = this.p;
       if (from >= this.#nextSnapshot && !this.#isAgain) this.#takeSnapshot();
       if (!goesOn) {
@@ -586,7 +645,7 @@ export class StepCheck {
     else if (head % 4 === 3) this.#define();
     else {
       if (rest) this.#leave(rest);
-      if (head % 4 === 1) this.#enter();
+      if (head % 4 === 1) this.#enter(from);
     }
   }
 
@@ -645,7 +704,9 @@ export class StepCheck {
     this.varint();
     if (isText) {
       this.varint();
-      for (let n = this.varint(); n; n--) this.varint();
+      const count = this.varint();
+      if (count > MOST_LETTERS) return false;
+      for (let n = count; n; n--) this.varint();
     } else {
       for (let n = 0; n < 2; n++) {
         const size = this.varint(); // Not in one statement with `p`, which varint() moves as well
@@ -654,6 +715,18 @@ export class StepCheck {
     }
     return isText < 2 && this.p <= this.bytes.length;
   }
+  /** The function that ran in a stretch. */
+  codeOf(stretch) {
+    return this.#programs.get(this.ways[this.way[stretch]].code)?.code;
+  }
+  /** How long a list is, or undefined. */
+  lengthOf({ id }) {
+    return this.#lengths.get(id);
+  }
+  /** Functions that run now and wait for what their last bytecode gives. */
+  get waiting() {
+    return this.#frames.filter(({ program, last }) => last >= 0 && program.flags[last] & WAITS);
+  }
   // Nothing more comes.
   end() {
     while (this.#frames.length) this.#close(this.#frames.pop());
@@ -661,7 +734,7 @@ export class StepCheck {
     return this;
   }
 
-  #enter() {
+  #enter(began) {
     this.#endFinished();
     const program = this.#program(this.varint());
     const R = [];
@@ -670,11 +743,11 @@ export class StepCheck {
     const above = this.#frames.at(-1);
     const caller = above?.stretch ?? NO_CALLER;
     const site = Math.max(above?.last ?? 0, 0);
-    const frame = { program, R, acc: undefined, next: 0, last: -1, ghosts: this.#ghosts, caller, site };
+    const frame = { program, R, acc: undefined, next: 0, last: -1, ghosts: this.#ghosts, caller, site, began };
     Object.assign(frame, { stretch: NO_CALLER, begun: 0, one: 0, two: 0, count: 0, path: [] });
     this.#ghosts = 0;
     this.#frames.push(frame);
-    this.eyes.enter?.(frame);
+    this.eyes.enter?.(frame, above);
   }
   #leave(count) {
     for (let n = 0; n < count && this.#frames.length; n++) {
@@ -712,10 +785,12 @@ export class StepCheck {
       const jumped = moved !== 0 && !(flags[last] & MOVES);
       const isStored = jumped && (flags[f.next] & SHORT) !== 0 && next[f.next] === offset;
       // It went on somewhere else, and no jump took it there: an error was caught.
-      if ((jumped && !isStored) || flags[last] & WAITS) f.acc = v;
+      if (jumped && !isStored) this.#caught(f, v);
+      else if (flags[last] & WAITS) this.#answered(f, v);
       else if (hasValue) f.acc = this.check(f.acc, v);
       if (f.resizes) this.#resized(f);
       if (isStored) {
+        if (program.isFollowed) this.runs(f.next, f);
         f.R[program.x[f.next]] = f.acc;
         this.#mark(f, f.next);
       }
@@ -734,12 +809,39 @@ export class StepCheck {
     f.next = next[offset];
     this.#execute(f, program, offset);
   }
+  #caught(f, v) {
+    f.acc = v;
+    this.eyes.caught?.(f);
+    if (!f.resizes) return;
+    this.eyes.failed?.(f.resizes.list, f);
+    this.#lengths.delete(f.resizes.list?.id);
+    f.resizes = null;
+  }
+  // V8 said what the last bytecode gave.
+  #answered(f, v) {
+    const { program, last } = f;
+    const isLength = isReading(f) && this.#key(program, last, f) === 'length';
+    f.acc = v;
+    if (this.eyes.gave && isTelling(program, last)) this.eyes.gave(v, f, last);
+    if (isLength) this.learn(f.R[program.x[last]], v);
+  }
   // These are not private because the functions of pieceOf() call them.
+  // V8 said how long a list is. Something that was not seen can have changed it.
+  learn(list, length) {
+    if (list instanceof Ref && this.#lengths.has(list.id)) this.#lengths.set(list.id, length);
+  }
+  runs(offset, f) {
+    this.eyes.runs(offset, f);
+  }
+  gave(v, f, offset) {
+    this.eyes.gave?.(v, f, offset);
+  }
+  special(program, offset, f) {
+    const i = program.code.at.get(offset);
+    this.eyes.special?.(i.name, f, i);
+  }
   get(program, offset, f) {
     if (this.eyes.touch) this.eyes.touch(f.R[program.x[offset]], this.#key(program, offset, f), false, f);
-  }
-  remove(program, offset, f) {
-    if (this.eyes.remove) this.eyes.remove(f.R[program.x[offset]], f.acc, f);
   }
   scope(program, offset, f) {
     const number = this.varint();
@@ -769,6 +871,9 @@ export class StepCheck {
   }
   #execute(f, program, offset) {
     const { R } = f;
+    if (program.isFollowed) this.runs(offset, f);
+    if (program.picks?.has(offset)) this.pick(program, offset, f);
+    if (this.eyes.special && SPECIAL.test(program.code.at.get(offset).name)) this.special(program, offset, f);
     const x = program.x[offset];
     switch (program.does[offset]) {
       case NOTHING:
@@ -822,9 +927,6 @@ export class StepCheck {
       case GET:
         this.get(program, offset, f);
         return;
-      case REMOVE:
-        this.remove(program, offset, f);
-        return;
       case CONTEXT:
         this.scope(program, offset, f);
         return;
@@ -832,11 +934,24 @@ export class StepCheck {
         this.spoil(f, program, offset);
     }
   }
+  // What a bytecode chooses by: the object and the key, both sides of a comparison, a function, or a number.
+  pick(program, offset, f) {
+    if (!this.eyes.pick) return;
+    const [x, y] = [program.x[offset], program.y[offset]];
+    const values = {
+      [GET]: () => [f.R[x], this.#key(program, offset, f)],
+      [CALCULATE]: () => [f.R[y], f.acc],
+      [CALL]: () => [f.R[x]],
+    }[program.does[offset]]?.() ?? [f.acc];
+    this.eyes.pick(values, f);
+  }
   put(object, program, offset, f) {
     if (this.eyes.touch) this.eyes.touch(object, this.#key(program, offset, f), true, f);
     if (!(object instanceof Ref) || object.what !== 'Array') return;
     const key = this.#key(program, offset, f);
     const length = this.#lengths.get(object.id);
+    if (typeof key !== 'number' || !(key < length))
+      this.eyes.grown?.(object, typeof key === 'number' && length !== undefined, f);
     if (typeof key === 'number' && key >= length) this.#lengths.set(object.id, key + 1);
     else if (key === 'length' && typeof f.acc === 'number') this.#lengths.set(object.id, f.acc);
   }
@@ -849,8 +964,12 @@ export class StepCheck {
     const registers = program.lists.get(offset);
     const hasReceiver = program.z[offset] === 1;
     if (this.eyes.call) this.eyes.call(target, registers.map((n) => f.R[n]), hasReceiver, f, offset); // prettier-ignore
-    if (!hasReceiver || !(target instanceof Ref) || target.what !== 'native' || !RESIZES.test(target.about)) return;
-    f.resizes = { name: target.about, list: f.R[registers[0]], given: registers.length - 1 };
+    if (!hasReceiver || !(target instanceof Ref) || target.what !== 'native') return;
+    if (!(this.eyes.resized ? MOVES_ENTRIES : RESIZES).test(target.about)) return;
+    const isSpread = program.code.at.get(offset).name.endsWith('WithSpread');
+    const values = this.eyes.resized && !isSpread ? registers.slice(1).map((n) => f.R[n]) : null;
+    const since = this.eyes.calls?.();
+    f.resizes = { name: target.about, list: f.R[registers[0]], given: registers.length - 1, values, since };
   }
   spoil(f, program, offset) {
     const [generator, does, isObject] = [program.x[offset], program.y[offset], program.z[offset]];
@@ -893,14 +1012,16 @@ export class StepCheck {
 
   // V8 has said what a built-in function gave that makes a list longer or shorter.
   #resized(f) {
-    const { name, list, given } = f.resizes;
+    const { name, list, given, values, since } = f.resizes;
     f.resizes = null;
     const before = this.#lengths.get(list?.id);
-    if (list instanceof Ref) this.eyes.resized?.(name, list, before, given, f);
+    if (list instanceof Ref) this.eyes.resized?.(name, list, before, given, f, values, since);
     if (before === undefined) return;
     const after = {
       push: () => (typeof f.acc === 'number' ? f.acc : before + given),
       unshift: () => (typeof f.acc === 'number' ? f.acc : before),
+      reverse: () => before,
+      sort: () => before,
       splice: () => (f.acc instanceof Ref ? before - Number(f.acc.about) + Math.max(given - 2, 0) : before),
     }[name];
     this.#lengths.set(list.id, after ? after() : Math.max(before - 1, 0));
@@ -913,37 +1034,59 @@ export class StepCheck {
   #snapshot() {
     const frames = this.#frames.map((f) => ({ ...f, R: [...f.R], path: [...f.path] }));
     const suspended = [...this.#suspended].map(([program, all]) => [program, new Map(all)]);
-    return { p: this.p, frames, ghosts: this.#ghosts, lengths: new Map(this.#lengths), suspended };
+    const { p, steps } = this;
+    return { p, steps, frames, ghosts: this.#ghosts, lengths: new Map(this.#lengths), suspended };
   }
   /** What is known where this stretch begins, for Shadow.begin(). Call it after run(). */
   stateAt(stretch) {
-    const position = this.position[stretch];
-    const from = this.#snapshots.findLast(({ p }) => p <= position);
+    const [state] = this.statesAt([stretch]);
+    return state;
+  }
+  /** The same for several, in the order of the trace. No part of it is read again more than once. */
+  *statesAt(stretches) {
     const now = this.#snapshot();
     const { steps, compared, decided, odd, eyes } = this;
     this.eyes = {};
     this.#isAgain = true;
-    this.#goTo(from);
-    this.run(position);
+    let isBegun = false;
+    try {
+      for (const stretch of stretches) {
+        const position = this.position[stretch];
+        const from = this.#snapshots.findLast(({ p }) => p <= position);
+        if (!isBegun || from.p > this.p) this.#goTo(from);
+        isBegun = true;
+        this.run(position);
+        yield this.#state(position);
+      }
+    } finally {
+      this.#goTo(now);
+      this.#isAgain = false;
+      Object.assign(this, { steps, compared, decided, odd, eyes });
+    }
+  }
+  /** The same for the beginning of the trace. Whoever reads other parts too meets the same objects in all of them. */
+  get beginning() {
+    const [objects, texts] = [this.#objects, this.#texts];
+    return { position: 0, steps: 0, frames: [], suspended: [], ghosts: 0, lengths: new Map(), objects, texts };
+  }
+  #state(position) {
     const there = this.#snapshot();
-    this.#goTo(now);
-    this.#isAgain = false;
-    Object.assign(this, { steps, compared, decided, odd, eyes });
     const named = ({ names }, R) => names.map((name, n) => [name, R[n]]).filter(([, v]) => v !== OTHER);
-    const frames = there.frames.map(({ program, R, acc, next, last, ghosts }) => {
+    const frames = there.frames.map(({ program, R, acc, next, last, ghosts, began }) => {
       const registers = named(program, R);
       const waits = last >= 0 && (program.flags[last] & WAITS) !== 0;
-      return { code: program.code.number, registers, acc, next, last, waits, ghosts };
+      return { code: program.code.number, registers, acc, next, last, waits, ghosts, began };
     });
     // Generators and async functions that wait: { code, generator: number of the object, registers }
     const suspended = there.suspended.flatMap(([program, all]) =>
       [...all].map(([generator, { R }]) => ({ code: program.code.number, generator, registers: named(program, R) })),
     );
-    const { ghosts, lengths } = there;
-    return { position, frames, suspended, ghosts, lengths, objects: this.#objects, texts: this.#texts };
+    const { steps, ghosts, lengths } = there;
+    return { position, steps, frames, suspended, ghosts, lengths, objects: this.#objects, texts: this.#texts };
   }
-  #goTo({ p, frames, ghosts, lengths, suspended }) {
+  #goTo({ p, steps, frames, ghosts, lengths, suspended }) {
     this.p = p;
+    this.steps = steps;
     this.#frames = frames.map((f) => ({ ...f, R: [...f.R], path: [...f.path] }));
     this.#ghosts = ghosts;
     this.#lengths = new Map(lengths);
@@ -967,9 +1110,12 @@ export class StepCheck {
   }
   #resume(f) {
     const all = this.#suspended.get(f.program);
-    // Only certain when no other one waits.
-    if (all?.size !== 1) return;
-    const [[id, { R, frame }]] = all;
+    if (!all?.size) return;
+    // The one whose next() was called. Without such a call it is only certain when no other one waits.
+    const asked = receiverOf(this.#frames.at(-2))?.id;
+    if (!all.has(asked) && all.size > 1) return;
+    const id = all.has(asked) ? asked : [...all.keys()][0];
+    const { R, frame } = all.get(id);
     this.eyes.resume?.(f, frame);
     R.forEach((v, n) => {
       if (f.R[n] === OTHER) f.R[n] = v;

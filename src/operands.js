@@ -6,7 +6,19 @@
 import { walk } from './formula.js';
 import { isPureName } from './shadow.js';
 
-const NO_OPERANDS = new Set(['cell', 'char', 'object', 'result', 'given', 'invoke', 'threw', 'new', 'fresh', 'global']);
+const NO_OPERANDS = new Set([
+  'cell',
+  'char',
+  'object',
+  'result',
+  'given',
+  'invoke',
+  'threw',
+  'new',
+  'fresh',
+  'closure',
+  'global',
+]);
 const READ = new Set(['op', 'next', 'at', 'opcode']); // What was read from the program
 const FROM_PROGRAM = new Set(['op', 'next', 'to', 'pc', 'here', 'at', 'opcode', 'num']);
 
@@ -21,9 +33,10 @@ const isFixedCell = (key) => /^\["cell",\["(var|object)","[^"]*"\],\["num",[^[\]
 export const isEntry = (f) => f[0] === 'cell' && f[2][0] === 'num' && (READ.has(f[1][0]) || isEntry(f[1]));
 
 export class Operands {
+  #asked = { size: -1, answers: null }; // Keys are only dropped, or get a second name, so their number tells a change
   // `shapes` are all ways of all opcodes. `varied`: places in memory that an instruction found by a calculated address.
   // The last one is the lift: `steps` show what was in a key each time.
-  constructor(shapes, lasting, varied = new Set(), { steps, runs } = { steps: [] }) {
+  constructor(shapes, lasting, varied = new Set(), { steps, runs } = { steps: [], runs: [] }) {
     const written = new Map(); // Variable, or place in memory with a fixed address -> the formulas it gets
     const lost = new Set();
     for (const s of shapes) {
@@ -37,6 +50,8 @@ export class Operands {
     // As long as no instruction writes into such a list or hands it to somebody.
     this.hasEntries = shapes.every(leavesInstructions);
     this.fixed = (name) => !written.has(name) && !changing.has(name);
+    // Numbers that the script itself put into variables before, `var MUL = 77`, and that no instruction changes.
+    this.constants = new Set([...constantsOf(runs)].filter(this.fixed));
     this.keys = new Set(
       [...written.keys()].filter((name) => lasting.has(name) || (isFixedCell(name) && !lost.has(name))),
     );
@@ -51,8 +66,7 @@ export class Operands {
       changed = false;
       for (const name of this.keys) {
         const formulas = written.get(name);
-        const readsProgram = formulas.some((f) => [...walk(f)].some(([op]) => op === 'op' || op === 'next'));
-        if (readsProgram && formulas.every((f) => this.is(f)) && this.#onlyDecodes(name, shapes)) continue;
+        if (formulas.every((f) => this.is(f)) && this.#onlyDecodes(name, shapes, formulas)) continue;
         this.keys.delete(name);
         changed = true;
       }
@@ -60,7 +74,8 @@ export class Operands {
   }
   // A key is only used to decode what was read from the program. The height of a stack is calculated from the program
   // too, but it is an address of its own.
-  #onlyDecodes(name, shapes) {
+  // It is made of what was read, or moves on by itself, `key * 77 + 41`: then something has to be decoded with it.
+  #onlyDecodes(name, shapes, formulas) {
     const isIt = (g) => (g[0] === 'var' ? g[1] === name : g[0] === 'cell' && fixedCell(g) === name);
     // Formulas share their parts, so each part is asked once.
     const once = (ask) => {
@@ -75,26 +90,37 @@ export class Operands {
     const isRead = once((f) => READ.has(f[0]) || parts(f).some(isRead));
     const isOperand = once((f) => this.is(f));
     const decodes = once((f) => !hasKey(f) || (isOperand(f) ? isRead(f) : parts(f).every(decodes)));
-    return shapes.every((s) => {
+    let isUsed = formulas.some((f) => [...walk(f)].some(([op]) => op === 'op' || op === 'next'));
+    const isDecoding = shapes.every((s) => {
       const others = s.effects.filter((e) => keyOf(e) !== name).flatMap((e) => [e.f, ...(e.target ?? [])]);
       const rest = [...s.conditions.map(([f]) => f), ...s.calls.map((c) => c.f), s.next, s.ends?.returns];
-      return [...others, ...rest].every((f) => !f || decodes(f));
+      const all = [...others, ...rest].filter(Boolean);
+      isUsed ||= all.some(hasKey);
+      return all.every(decodes);
     });
+    return isUsed && isDecoding;
   }
   // Whether an effect only moves the key on.
   isKey(e) {
     return this.keys.has(keyOf(e));
   }
-  // The places of the key as formulas, by the names that `spell` gives to objects as well.
+  // The places of the key, and of the constants that it can need, as formulas. `spell` gives objects their names.
   nameKeys(spell) {
     const places = [...this.keys].map((key) => (key.startsWith('[') ? JSON.parse(key) : ['var', key])).map(spell);
     for (const f of places) this.keys.add(f[0] === 'var' ? f[1] : JSON.stringify(f));
-    return places;
+    return this.keys.size ? [...places, ...[...this.constants].map((name) => ['var', name])] : places;
   }
-  // Whether a formula depends on nothing but the instruction and the key.
+  // Whether a formula depends on nothing but the instruction and the key. Formulas share their parts, and one that
+  // carries a key through many reads is deep, so each part is asked once for as long as the keys stay.
   is(f) {
+    if (this.#asked.size !== this.keys.size) this.#asked = { size: this.keys.size, answers: new WeakMap() };
+    const { answers } = this.#asked;
+    if (!answers.has(f)) answers.set(f, this.#isOne(f));
+    return answers.get(f);
+  }
+  #isOne(f) {
     if (FROM_PROGRAM.has(f[0])) return true;
-    if (f[0] === 'var') return this.keys.has(f[1]);
+    if (f[0] === 'var') return this.keys.has(f[1]) || this.constants.has(f[1]);
     if (f[0] === 'cell' && this.keys.has(fixedCell(f))) return true;
     if (this.hasEntries && isEntry(f)) return true;
     if (NO_OPERANDS.has(f[0])) return false;
@@ -105,18 +131,34 @@ export class Operands {
   }
   // Calls `make` for the largest parts of a formula that are operands.
   replace(f, make) {
-    if (this.is(f)) return f[0] === 'num' ? f : make(f);
+    if (this.is(f)) return f[0] === 'num' || this.#isConstant(f) ? f : make(f);
     return [f[0], ...f.slice(1).map((a) => (Array.isArray(a) ? this.replace(a, make) : a))];
   }
+  // Constants alone keep their names. An address is none, `here + 3`: it is another number for each instruction.
+  #isConstant(f) {
+    return [...walk(f)].every(
+      ([op, name]) => !READ.has(op) && !FROM_PROGRAM.has(op) && (op !== 'var' || this.constants.has(name)),
+    );
+  }
+  // The largest parts of a formula that are operands, each once.
   *in(f) {
-    const found = [];
-    this.replace(f, (g) => {
-      found.push(g);
-      return g;
-    });
-    yield* found;
+    const left = [f];
+    const seen = new Set();
+    while (left.length) {
+      const g = left.pop();
+      if (seen.has(g)) continue;
+      seen.add(g);
+      if (this.is(g)) {
+        if (g[0] !== 'num' && !this.#isConstant(g)) yield g;
+      } else for (let n = g.length - 1; n > 0; n--) if (Array.isArray(g[n])) left.push(g[n]);
+    }
   }
 }
+
+const constantsOf = (runs) => {
+  const [first, ...others] = runs.map(({ constants }) => constants ?? new Set());
+  return [...(first ?? [])].filter((name) => others.every((names) => names.has(name)));
+};
 
 // The program is the same each time an address is reached, so its key is as well, over whichever way it came. A place
 // that ever held something else there is a value that the program calculates, also when it does that with nothing but

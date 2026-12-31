@@ -102,7 +102,7 @@ export class Wire {
       } else if (kind === 'NetworkResponse' && f.encoding !== undefined)
         r.encoding = f.encoding.split(',').filter(Boolean);
       else if (kind === 'NetworkResponse') {
-        if (hop) Object.assign(hop, { status: f.result, cached: !!f.flags, got: lines(f.headers) });
+        if (hop) Object.assign(hop, { status: f.result, began: time, cached: !!f.flags, got: lines(f.headers) });
       } else if (kind === 'NetworkData') (f.flags ? r.sent : r.got).add(f.offset, f.value);
       else if (kind === 'SocketData') (r.socket ??= new Socket()).add(f, time);
       else if (kind === 'NetworkEnd' && f.flags !== undefined) {

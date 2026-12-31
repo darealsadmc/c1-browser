@@ -6,7 +6,8 @@ import { isReally } from './small-pictures.js';
 const valueOf = (headers, name) => headers?.find(([key]) => key.toLowerCase() === name)?.[1];
 
 /**
- * { type, encoding, file, sha256, digested, isCut, missing } of one half of a request. The digest is one of `digested` bytes,
+ * { type, encoding, file, sha256, digested, isCut, missing } of one half of a request. The digest is one of `digested`
+ * bytes,
  * `file` is what fileIn() of src/body-forms.js says of them.
  */
 export function bodyFacts(item, isSent, bytes, digest) {
@@ -27,10 +28,11 @@ export const notRecorded = (missing) => (missing ? `${count(missing)} B not reco
 // The format that the bytes have, the size of a picture, and what stands behind its end.
 function fileFacts(file) {
   if (!file) return [];
-  const { says, width, height, after } = file;
+  const { says, width, height, frames, after } = file;
   return [
     (says || file.format) && el('span', { class: says && 'bad', title: 'Format by the bytes' }, `${says ? '≠ ' : ''}${isReally(file)}`), // prettier-ignore
     width && el('span', {}, `${width} × ${height}`),
+    frames && el('span', {}, `the first of ${count(frames)} frames`),
     after && el('span', { class: 'bad', title: 'Bytes behind the end of the picture' }, `+${count(after)} B`),
   ];
 }

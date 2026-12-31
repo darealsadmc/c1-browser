@@ -3,7 +3,7 @@
 import { CONTINUED, INDENT, lineAt, piecesOf, textOf, textOfLine } from './code-layout.js';
 import { lineOf, within, wordAt } from './code-line.js';
 import { bytes, count, el } from './format.js';
-import { fillRows } from './rows-in-sight.js';
+import { fillRows, hasMarked } from './rows-in-sight.js';
 
 const ROW = 18;
 const NOTHING = { sites: [], calls: [], functions: [] };
@@ -80,7 +80,13 @@ export class CodeView {
   }
   // Where the reader is, to come back to.
   get place() {
-    return this.#doc && { id: this.#doc.id, at: this.#place().at };
+    if (!this.#doc) return undefined;
+    const { scrollTop, scrollLeft } = this.scroller;
+    return {
+      id: this.#doc.id,
+      at: this.#state.here?.[0] ?? this.#state.pressed ?? this.#place().at,
+      height: { top: scrollTop, left: scrollLeft, rows: this.#rows.length },
+    };
   }
 
   // The character that was chosen last, by a press or by going there.
@@ -88,8 +94,9 @@ export class CodeView {
     return this.#state.pressed ?? this.#lines?.at[this.#state.chosen];
   }
 
-  // Shows a script, at a character when one is given.
-  show(doc, at) {
+  // Shows a script, at a character when one is given. height: that of a place, which holds as long as the same
+  // functions are folded.
+  show(doc, at, height) {
     if (this.#doc !== doc) {
       const same = this.#doc?.id === doc.id;
       this.#doc = doc;
@@ -102,6 +109,7 @@ export class CodeView {
     }
     if (at !== undefined) this.goTo(at);
     else this.#fill();
+    if (height?.rows === this.#rows.length) this.scroller.scrollTo(height.left, height.top);
   }
   clear(why = '') {
     this.#doc = null;
@@ -190,7 +198,8 @@ export class CodeView {
     });
     this.#widen();
   }
-  // Every line is as wide as the widest seen so far. The number of a line only stays at the edge as far as the line goes.
+  // Every line is as wide as the widest seen so far. The number of a line only stays at the edge as far as the line
+  // goes.
   #widen() {
     const widest = Math.max(this.#widest, ...[...this.rows.children].map((row) => row.offsetWidth));
     if (widest === this.#widest) return;
@@ -341,7 +350,7 @@ export class CodeView {
 
   // --- What was pressed
   #pressed(e) {
-    if (!getSelection().isCollapsed) return;
+    if (hasMarked(e)) return;
     const line = Number(e.target.closest('.line')?.dataset.line ?? -1);
     const { turn } = e.target.closest('[data-turn]')?.dataset ?? {};
     const {

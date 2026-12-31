@@ -43,6 +43,9 @@ import { wasmVerbs } from './wasm-verbs.js';
 import { ghidraVerbs } from './ghidra-verbs.js';
 import { extractVerbs } from './extract-verbs.js';
 import { proofVerbs } from './proof-verbs.js';
+import { readingVerbs } from './reading-verbs.js';
+import { KeptAnswer } from './kept-answer.js';
+import { isLate } from './mcp-calls.js';
 import { payloadVerbs } from './payload-verbs.js';
 import { rebuildVerbs } from './rebuild-verbs.js';
 import { REFUSED } from './asker.js';
@@ -470,7 +473,8 @@ export function harness(store, { mask, typed = false, structure = false, anySite
         if ((recording === undefined) !== (event === undefined) || (id === undefined) === (event === undefined))
           throw new Error('Give either id, or recording and event');
         if (recording !== undefined) return unsaved.request(open(recording), { event }, secret);
-        const r = row('requests', id);
+        // `moments` puts answers in order for a replay, and says nothing on its own.
+        const { moments, ...r } = row('requests', id);
         wholeSession(r.instance);
         return {
           ...r,
@@ -579,6 +583,7 @@ export function harness(store, { mask, typed = false, structure = false, anySite
     ...codeVerbs(store, { str, int, open, held, byModel: typed }),
     ...extractVerbs({ str, int, open, traces }),
     ...proofVerbs({ str, int, flag }),
+    ...readingVerbs({ flag }, traces),
     ...deobfuscateVerbs(store, { str, int, flag, hidden, alone, resolve: sessions.resolve }),
     ...versionVerbs(store, { str, int, hidden, resolve: sessions.resolve }),
     ...wasmVerbs(store, { str, int, resolve: sessions.resolve }),
@@ -634,6 +639,7 @@ export function harness(store, { mask, typed = false, structure = false, anySite
     }
   };
   const caution = new Caution();
+  const kept = new KeptAnswer(isLate);
   // The pages of the open browser and of the recording that was asked about last.
   let asked = 'live';
   const pagesNow = () =>
@@ -654,7 +660,8 @@ export function harness(store, { mask, typed = false, structure = false, anySite
     if (isBare()) askable(name, input);
     if (typed && !anySite) await caution.before(name, input, { ask, isFine: (...site) => isFine(name, ...site) });
     asked = recordingOf(input)?.toString() ?? asked;
-    const answer = await verbs[name].run(input, step);
+    // An answer that came too late is given when the same is asked again, unless other things are hidden by then.
+    const answer = await kept.of([name, input, hidden()], () => verbs[name].run(input, step));
     const evidence = evidenceOf(store, name, verbs[name], input);
     const told = typed ? withNames(input, render(answer, typed)) : render(answer, typed);
     if (typed && told && typeof told === 'object' && !Array.isArray(told)) Object.assign(told, windowsOf(input));
@@ -718,5 +725,5 @@ export function harness(store, { mask, typed = false, structure = false, anySite
   );
   // For what a command prints without a verb.
   const clear = (text, input) => cleared(input, text, { isCode: true }).result;
-  return { verbs: told, call, clear, step, close };
+  return { verbs: told, call, clear, step, close, forget: traces.forget };
 }

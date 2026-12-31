@@ -41,6 +41,27 @@ test('the methods of one interface stay apart', () => {
   assert.deepEqual(short.map((s, k) => s.slice(-6) === all[k].slice(-6)), [true, true, true]); // prettier-ignore
 });
 
+test('the property of an API stays whole as long as it fits beside a part of its interface', () => {
+  for (const [name, letters, short] of [
+    ['Navigator.hardwareConcurrency', 25, 'Navi….hardwareConcurrency'],
+    ['Navigator.hardwareConcurrency', 28, 'Navigat….hardwareConcurrency'],
+    ['WebGLRenderingContext.getSupportedExtensions', 30, 'WebGLR….getSupportedExtensions'],
+    ['CanvasRenderingContext2D.getImageData', 31, 'CanvasRend…ntext2D.getImageData'],
+    ['Navigator.hardwareConcurrency', 22, 'Navigat…areConcurrency'],
+  ])
+    assert.equal(new ShortNames().of(name, letters), short);
+  // No property: an address, a number of a version and a dot at the end.
+  for (const name of [
+    'cdn.example/a/long/way/to/the/file',
+    'shop.example/assets/js/collect.min.js',
+    'a text that ends here.',
+  ])
+    assert.equal(new ShortNames().of(name, 16).length, 16);
+  const names = new ShortNames();
+  const alike = ['HTMLDivElement', 'HTMLDetailsElement', 'HTMLDialogElement'].map((i) => names.of(`${i}.getBoundingClientRect`, 27)); // prettier-ignore
+  assert.equal(new Set(alike).size, 3, alike.join());
+});
+
 test('another width begins anew', () => {
   const names = new ShortNames();
   names.of('registers[117]', 8);

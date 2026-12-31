@@ -3,6 +3,7 @@
 // works with constants wherever it can, so such a value looks like one that the script wrote down for itself.
 //
 // An exception is such a branch as well: whatever is in a `try` can have been left out.
+import { noteBook } from './node-notes.js';
 import { triesOf, writtenBetween } from './other-ways.js';
 import { isFixed, Ref } from './shadow.js';
 import { isStandard } from './standard.js';
@@ -22,10 +23,12 @@ export class GivenValues {
   chosen = new Set();
   /** Instruction that reads a variable of several functions -> { writers }, see writersIn() in src/other-ways.js. */
   variables = new Map();
-  #nodes = new WeakSet();
-  #picked = new WeakSet(); // Those of them that a branch picked
+  /** Function -> where it stands when what is asked about begins. A `try` around that place was not left before. */
+  until = new Map();
+  #notes = noteBook(); // Of a node that is such a value: whether a branch picked it
   #holding = new Set(); // Objects that such a value was put into
   #choices = new Map(); // Function -> offset of a branch -> { end, returns }, see choiceAt()
+  #others = new Map(); // Instruction that opens a choice -> what the other way writes, always the same
   #frame = null; // The function that runs
   #shadow;
   watch(shadow) {
@@ -33,14 +36,14 @@ export class GivenValues {
   }
   // Calculations share their parts, so each part is asked once.
   has(node, seen = new Set()) {
-    if (this.#nodes.has(node)) return true;
+    if (this.#notes.get(node) !== undefined) return true;
     if (!node.args.length || seen.has(node)) return false;
     seen.add(node);
     return node.args.some((a) => this.has(a, seen));
   }
   /** Whether another way of a branch would have left another value there. */
   isPicked(node) {
-    return this.#picked.has(node);
+    return this.#notes.get(node) === true;
   }
   /** Whether an object was there before a branch that decided about what is done now. */
   isChosen(id) {
@@ -52,7 +55,7 @@ export class GivenValues {
     // The newest object there was when a function above it chose for the last time.
     frame.before = newestBefore(caller);
     frame.choices = []; // Those that are open: the ways that part have not met again. The first to end is the last
-    for (const node of passed) if (node && !isStandardObject(node)) this.#nodes.add(node);
+    for (const node of passed) if (node && !isStandardObject(node)) this.#give(node);
   }
   // What a function gives was chosen if one of its other ends hangs on a branch.
   leave(frame, caller) {
@@ -65,6 +68,8 @@ export class GivenValues {
     [frame.earlier, frame.now] = [frame.now, instruction];
     const attempt = instruction.name === 'Mov' && triesOf(frame.code).get(instruction);
     if (!attempt) return;
+    const until = this.until.get(frame.code.number);
+    if (until > instruction.offset && until < attempt.end) return;
     frame.isChosen ||= attempt.returns;
     this.#open(frame, instruction, attempt.end);
   }
@@ -86,10 +91,12 @@ export class GivenValues {
       writers.length > 0 && writers.every((w) => w && code.at.get(w.offset) === w && w.offset >= from && w.offset < end)
     );
   }
-  #open(frame, { offset: from, next }, end) {
+  #open(frame, instruction, end) {
+    const { offset: from, next } = instruction;
     if (frame.choices.some((c) => c.from === from)) return;
     const { newest } = this.#shadow;
-    const others = writtenBetween(frame.code, next, end);
+    let others = this.#others.get(instruction);
+    if (!others) this.#others.set(instruction, (others = writtenBetween(frame.code, next, end)));
     frame.choices.push({ from, end, newest, puts: new Set(), others });
     frame.choices.sort((a, b) => b.end - a.end);
   }
@@ -99,20 +106,28 @@ export class GivenValues {
   put(frame, name) {
     for (const { puts } of frame.choices) puts.add(name);
   }
+  // A register is read that was written in an earlier step: it holds what it held.
+  aged(node, was) {
+    const note = this.#notes.get(was);
+    if (note !== undefined) this.#notes.set(node, note);
+    else if (this.has(was)) this.#give(node);
+  }
   // Two constants that were calculated with, and the constant that came out.
   folded(node, a, b) {
-    if (this.#nodes.has(a) || this.#nodes.has(b)) this.#nodes.add(node);
+    if (this.#notes.get(a) !== undefined || this.#notes.get(b) !== undefined) this.#give(node);
   }
   write(_, node, { v: object }) {
     if (isObject(object) && this.has(node)) this.#holding.add(object.id);
   }
   load(node, { v: object }) {
-    if (isObject(object) && this.#holding.has(object.id)) this.#nodes.add(node);
+    if (isObject(object) && this.#holding.has(object.id)) this.#give(node);
   }
 
+  #give(node) {
+    if (this.#notes.get(node) === undefined) this.#notes.set(node, false);
+  }
   #pick(node) {
-    this.#nodes.add(node);
-    this.#picked.add(node);
+    this.#notes.set(node, true);
   }
   // Both ways met again: what was put somewhere since could be something else, and so could what the other way puts.
   #settle(frame) {

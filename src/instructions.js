@@ -1,12 +1,15 @@
 // The instructions of a VM: what each address of its program held and did in all runs that began at one place.
 import { alwaysSays, areSame } from './always.js';
+import { keptAddress, timesOf } from './counted-from.js';
 import { HandlerStates } from './handler-state.js';
-import { endKey, isExplained, isMet, Memory } from './explain.js';
+import { endKey, isExplained, isMet, Memory, readFirst } from './explain.js';
 import { change, evaluate, same, text, UNKNOWN, walk } from './formula.js';
 import { fold, isNum, num } from './flow.js';
 import { isEntry } from './operands.js';
+import { levelOf } from './scope-copies.js';
 import { isCode, Ref } from './shadow.js';
 import { SAME_PLACE, unroll, withKnown } from './unroll.js';
+import { WrittenOperands } from './written-operands.js';
 
 const str = JSON.stringify;
 const COMPARES = new Set(['<', '>', '<=', '>=', '==', '===', '!']);
@@ -21,7 +24,7 @@ export function beginningOf(run, inTime) {
   const now = asks && new Memory(run.things);
   for (const s of all) {
     // What is read before anything wrote it was there from the beginning.
-    if (s.own) initial.found([...s.reads].filter(([place]) => !written.has(place)), { first: true }); // prettier-ignore
+    if (s.own) initial.found(readFirst(s).filter(([place]) => !written.has(place)), { first: true }); // prettier-ignore
     if (now) {
       if (s.own) now.found(s.reads);
       const at = now.at({ pc: s.step.pc, opcode: s.step.opcode, program: run.memory });
@@ -31,7 +34,22 @@ export function beginningOf(run, inTime) {
     }
     for (const e of s.effects) if (s.own || e.target) written.add(e.place);
   }
+  withoutGrown(initial, all);
   return { run, initial, written };
+}
+// Behind the length that a list began with nothing can have been. unshift() and splice() moved it there, and what was
+// read there later is no part of the beginning. Only for lists that a built-in function got as a whole.
+function withoutGrown({ cells }, stretches) {
+  const lengths = new Map(); // Object -> how long it was when the first of those functions got it
+  for (const { began } of stretches)
+    for (const [place, v] of began ?? []) {
+      const [id, key] = place.split('.');
+      if (key === 'length' && !lengths.has(id)) lengths.set(id, v);
+    }
+  for (const [place, v] of lengths.size ? cells : []) {
+    const [id, key] = place.split('.');
+    if (v !== undefined && /^\d+$/.test(key) && Number(key) >= lengths.get(id)) cells.delete(place);
+  }
 }
 // The object and the key of a question whether something is there, or null.
 function askedFor(f) {
@@ -49,8 +67,22 @@ function foundIn({ conditions }, at) {
 }
 // Whether two places of one list were the same was the same each time in some ways, and the formulas are only right for
 // that answer. So it is a condition of the way like any other.
-const asRecorded = (w) =>
-  w.assumes.length ? { ...w, conditions: [...w.conditions, ...w.assumes.map((c) => [...c, SAME_PLACE])] } : w;
+const asRecorded = (w) => {
+  const split = new Set(w.split.map(([f]) => str(f)));
+  const conditions = w.conditions.map(([f, answer]) => (split.has(str(f)) ? [f, answer, SAME_PLACE] : [f, answer]));
+  return { ...w, conditions: [...conditions, ...w.assumes.map((c) => [...c, SAME_PLACE])] };
+};
+
+// Whether all loops of a handler begin and end at one place of the program, whichever way it goes. One that reads
+// operands can take more of them for another input than it did in the recording.
+function isStaying(blocks) {
+  const goesOn = [...blocks].flatMap(([at, ways]) =>
+    ways.filter((w) => typeof w.ends === 'string').map((w) => [at, w]),
+  );
+  const begins = new Set(goesOn.filter(([at]) => at === 'start').map(([, { here }]) => str(here)));
+  const loops = goesOn.filter(([at]) => at !== 'start');
+  return begins.size === 1 && loops.every(([, { here }]) => here?.[0] === 'here' && here[1] === 0);
+}
 
 // Goes through runs that began at one address and gives what each address held and did: Map id -> instruction. An
 // address gets one entry for each version, if its code was changed between two visits.
@@ -75,6 +107,7 @@ export function instructionsOf(lifted, explained, runs, guests) {
   const keys = explained.operands.nameKeys((f) => fixed.formula(f));
   const bytes = new Map(); // Address -> what was read there, UNKNOWN if that changed
   const wanted = new Map([...blocksOf].map(([opcode, blocks]) => [opcode, operandsOf({ blocks }, explained.operands)]));
+  const live = new WrittenOperands(lifted, blocksOf, starts);
   const memories = new Map(starts.map((s) => [s.run.index, s.initial.copy()]));
   const handlers = HandlerStates.of(lifted.steps);
   const states = handlers.isFixed ? null : handlers.walk();
@@ -84,8 +117,11 @@ export function instructionsOf(lifted, explained, runs, guests) {
     if (!memory) continue;
     memory.found(step.stretches[0].reads);
     const known = knownIn(step);
-    const here = memory.at({ pc: step.pc, opcode: step.opcode, program: run.memory, known });
-    const operands = new Map(wanted.get(step.kind).map((f) => [str(f), evaluate(f, here)]));
+    const own = lifted.runs[step.run]; // Its list can be another one with the same program
+    const here = memory.at({ pc: step.pc, opcode: step.opcode, program: own.memory, known });
+    live.look(step.kind, here);
+    const isLive = (f) => live.has(f, step.kind, step.pc);
+    const operands = new Map(wanted.get(step.kind).map((f) => [str(f), isLive(f) ? UNKNOWN : evaluate(f, here)]));
     const key = new Map(keys.map((f) => [str(f), evaluate(f, here)])); // What the key was before this instruction
     const code = str([step.kind, ...[...operands.values()].map(String)]);
     // The same instruction, but what comes behind it means something else.
@@ -100,7 +136,7 @@ export function instructionsOf(lifted, explained, runs, guests) {
     const path = [];
     for (const s of step.stretches) {
       memory.found(s.reads);
-      const now = memory.at({ pc: step.pc, opcode: step.opcode, program: run.memory });
+      const now = memory.at({ pc: step.pc, opcode: step.opcode, program: own.memory });
       const node = s.at === 'start' ? id : `${id}@${s.at}`;
       if (!found.has(node)) {
         found.set(node, {
@@ -122,11 +158,15 @@ export function instructionsOf(lifted, explained, runs, guests) {
       n.key ??= key;
       if (n.key !== key) for (const [f, v] of key) if (n.key.get(f) !== v) n.key.set(f, UNKNOWN);
       for (const [place, v] of s.reads) {
-        if (!place?.startsWith(`${run.program}.`)) continue;
-        const own = found.get(id).bytes;
-        const address = Number(place.slice(String(run.program).length + 1));
-        if (!own.has(address)) own.set(address, v);
+        if (!place?.startsWith(`${own.program}.`)) continue;
+        const read = found.get(id).bytes;
+        const address = Number(place.slice(String(own.program).length + 1));
+        if (!read.has(address)) read.set(address, v);
         bytes.set(address, bytes.has(address) && bytes.get(address) !== v ? UNKNOWN : v);
+      }
+      if (s.at !== 'start') {
+        const { from } = s.counter;
+        n.here = n.count > 1 && n.here !== from ? UNKNOWN : from;
       }
       const way = n.ways.find((w) => wentBy(w, s, now));
       if (!way || !isExplained(way)) unexplained.add(id);
@@ -149,6 +189,10 @@ export function instructionsOf(lifted, explained, runs, guests) {
     if (!node.next.has(way)) node.next.set(way, new Set());
     node.next.get(way).add(next.id);
   });
+  const staying = new Set(
+    [...explained.opcodes].filter(([, { blocks }]) => isStaying(blocks)).map(([opcode]) => opcode),
+  );
+  for (const n of found.values()) if (typeof n.here !== 'number' || !staying.has(n.kind)) n.here = UNKNOWN;
   for (const id of unexplained) {
     const n = found.get(id);
     n.unexplained = new Set(
@@ -207,13 +251,13 @@ export function instructionsOf(lifted, explained, runs, guests) {
       .filter(Boolean) ?? [];
   const untried = { byteAt, program: run.memory, nodesAt, handlers };
   const about = { blocksOf: (kind) => blocksOf.get(kind), wantedOf: (kind) => wanted.get(kind), withoutLoops, untried };
-  return { found, starts, initial, entry: visits[0].id, pointers, keys, run, visits, fixed, ...about };
+  return { found, starts, initial, entry: visits[0].id, pointers, keys, run, visits, fixed, live, ...about };
 }
 
 // Objects that are found the same way during the whole run, such as the registers in `this.registers`, get one name,
 // and conditions on tables that never change are recognised.
 class Fixed {
-  #held = null; // Numbers of the objects that were in a place in memory, or that went to a call or came from one
+  #held = null; // Which objects were in a place in memory, or went to a call or came from one, see heldIn()
   constructor(starts, written, { steps, isHandler, listed }) {
     this.steps = steps;
     this.listed = listed;
@@ -221,6 +265,7 @@ class Fixed {
     [{ run: this.run, initial: this.initial }] = starts;
     this.starts = starts;
     this.written = written;
+    this.registers = new Map(); // Name of a scope -> { number, level }: where it was found first
     this.names = new Map([...this.run.things].map(([name, v]) => [v.id, name]));
   }
   #value(f, { run, initial } = this) {
@@ -248,6 +293,25 @@ class Fixed {
   }
   formula(f) {
     return change(f, (g) => this.#object(g) ?? g);
+  }
+  // The name for a scope that lies at one place during the whole run, or null. See src/scope-copies.js.
+  scope(f) {
+    if (!this.isSet(f)) return null;
+    const values = this.starts.map((start) => this.#value(f, start));
+    if (!values.every((v) => v instanceof Ref)) return null;
+    const name = this.names.get(values[0].id) ?? `o#${values[0].id}`;
+    // One name is one scope in each run, however it was found.
+    if (this.starts.some(({ run }, n) => (run.things.get(name)?.id ?? values[n].id) !== values[n].id)) return null;
+    this.names.set(values[0].id, name);
+    // The register that it belongs to: 3 for `R[3].get.<scope 0>`.
+    const number = [...walk(f)].flatMap((g) => (g[0] === 'cell' && Number.isInteger(g[2][1]) ? [g[2][1]] : []))[0];
+    if (!this.registers.has(name)) this.registers.set(name, { number, level: levelOf(f[2][1]) });
+    this.starts.forEach(({ run }, n) => run.things.set(name, values[n]));
+    return ['object', name];
+  }
+  // What a formula stood for when each run began.
+  valuesOf(f) {
+    return this.starts.map((start) => this.#value(f, start));
   }
   // `fill`: puts in what else is known about a formula.
   way(w, fill = (f) => f) {
@@ -278,13 +342,20 @@ class Fixed {
       return a instanceof Ref && b instanceof Ref && a.id !== b.id;
     });
   }
+  // Whether it is an array each time, so that an entry behind its end makes it longer.
+  isArray(f) {
+    return this.isSet(f) && this.starts.every((start) => this.#value(f, start)?.what === 'Array');
+  }
   // Whether only the interpreter has this object, such as its stack: then no value of the program can be it.
+  // It can lie in an object of the interpreter, `context.stack`, but in no other place.
   isKept(f) {
-    if (f[0] === 'cell' || !this.isSet(f)) return false;
+    if (!this.isSet(f) || (f[0] === 'cell' && !this.isKept(f[1]))) return false;
     this.#held ??= heldIn(this.steps);
+    if (this.#held.has(str(f))) return false;
     return this.starts.every((start) => {
       const v = this.#value(f, start);
-      return v instanceof Ref && !this.#held.has(v.id) && !this.#held.has(str(f));
+      const own = f[0] === 'cell' ? `${this.#value(f[1], start).id}.${f[2][1]}` : null;
+      return v instanceof Ref && [...(this.#held.get(v.id) ?? [])].every((place) => place === own);
     });
   }
   // Whether it lay in a list under a number at any time.
@@ -296,12 +367,17 @@ class Fixed {
   // Any other list that is only read can be the input: that a question about it had one answer so far proves nothing.
   isTable(f) {
     if (f[0] === 'num' || f[0] === 'object') return true;
-    // A number in a variable can be the input as well.
-    if (f[0] === 'var') return !this.written.has(f[1]) && this.#isInterpreters(f);
+    // A number in a variable can be the input as well, if the code did not set it itself.
+    if (f[0] === 'var') return !this.written.has(f[1]) && (this.#isConstant(f[1]) || this.#isInterpreters(f));
+    // The program can lie in an object that changes otherwise, `context.code`.
+    if (f[0] === 'cell' && this.isSet(f) && this.#value(f) === this.run.memory) return true;
     if (f[0] === 'cell') return this.#isInterpreters(f[1]) && f.slice(1).every((a) => this.isTable(a));
     const [object, key] = memberOf(f);
     if (object) return this.#isInterpreters(object, key) && this.isTable(key);
     return COMPARES.has(f[0]) && f.slice(1).every((a) => this.isTable(a));
+  }
+  #isConstant(name) {
+    return this.starts.every(({ run }) => run.constants?.has(name));
   }
   // Whether it asks if a register of the program is one that the interpreter has a name for, `NAMES.POSITION`.
   asksForOwnPlace([, ...sides]) {
@@ -347,22 +423,28 @@ const MEMBER = {
   hasOwn: (f) => [f[3], f[4]],
   hasOwnProperty: (f) => [f[2], f[3]],
 };
+// Number of an object, or the text of a formula that a call was given -> the places where it was seen.
 function heldIn(steps) {
-  const held = new Set();
-  const hold = (v) => v instanceof Ref && held.add(v.id);
+  const held = new Map();
+  const add = (key, place) => {
+    if (!held.has(key)) held.set(key, new Set());
+    held.get(key).add(place);
+  };
+  const hold = (v, place) => v instanceof Ref && add(v.id, place);
   for (const { stretches } of steps) {
     for (const s of stretches) {
-      for (const [place, v] of s.reads) if (/^(\d|global)/.test(place ?? '')) hold(v);
-      for (const e of s.effects) if (e.target) hold(e.v);
-      for (const [, v] of s.aside) hold(v);
+      for (const [place, v] of s.reads) if (/^(\d|global)/.test(place ?? '')) hold(v, place);
+      for (const e of s.effects) if (e.target) hold(e.v, e.place);
+      for (const [, v] of s.aside) hold(v, IN_CALL);
       for (const { f, v } of s.calls) {
-        hold(v);
-        for (const given of f.slice(3)) held.add(str(given));
+        hold(v, IN_CALL);
+        for (const given of f.slice(3)) add(str(given), IN_CALL);
       }
     }
   }
   return held;
 }
+const IN_CALL = 'in a call';
 const pathsOf = (n) => (n.paths ??= new Map());
 class Numbers {
   #all = new Map();
@@ -408,26 +490,29 @@ export function functionsOf(visits, operands) {
   const calls = new Map(); // Id of the calling instruction -> { to, back }
   const returns = new Set();
   const from = new Set(); // Lists and variables that an address to go back to was taken out of
-  const storesAddress = (w) => w.effects.find((e) => e.target && e.f[0] === 'pc');
+  const storesAddress = (w) => w.effects.find((e) => e.target && keptAddress(e.f) !== null);
   for (const { node, way, step } of visits) {
     if (step.run !== run) [stack, run] = [[], step.run];
     if (!way || !way.next) continue;
     const stores = storesAddress(way);
     if (stores) {
-      stack.push({ node: node.id, address: step.pc + stores.f[1] });
+      stack.push({ node: node.id, address: step.pc + keptAddress(stores.f) });
       continue;
     }
     if (operands.is(way.next)) continue;
-    // With anything added to it, the address behind the call was only the same this time.
-    if (!placeIn(way.next)) return null;
-    if (stack.at(-1)?.address !== step.next) {
+    // With anything added to it, the address behind the call was only the same this time. If whole instructions are
+    // counted, `back * 4 + 3` is how each address is made.
+    const { f: place, by, more } = timesOf(way.next);
+    if (!placeIn(place) || (by === 1 && more)) return null;
+    if (stack.at(-1)?.address + more !== step.next) {
       if (way.conditions.some(([f]) => f[0] === 'threw')) continue; // On its way to a handler of errors
       return null;
     }
     const { node: caller } = stack.pop();
+    if (calls.has(caller) && calls.get(caller).back !== `${step.next}`) return null;
     calls.set(caller, { back: `${step.next}` });
     returns.add(node.id);
-    from.add(str(way.next[0] === 'cell' ? way.next[1] : way.next));
+    from.add(str(place[0] === 'cell' ? place[1] : place));
   }
   if (!calls.size) return null;
   for (const { node, way } of visits) {
@@ -446,7 +531,7 @@ export function addressLists(explained) {
     for (const e of [...o.blocks.values()].flat().flatMap((w) => w.effects)) {
       if (!e.target || e.target[1][1] === 'length') continue;
       const key = str(e.target[0]);
-      lists.set(key, (lists.get(key) ?? true) && e.f[0] === 'pc');
+      lists.set(key, (lists.get(key) ?? true) && keptAddress(e.f) !== null);
     }
   }
   return new Set([...lists].filter(([, only]) => only).map(([key]) => key));
@@ -479,7 +564,7 @@ export function pointersOf(explained) {
 }
 
 // Fills the operands into the formulas of one instruction. `ways` are left that can be gone at this address.
-export function blockOf(n, { fixed, operands, functions, lists, tables, leave, outputs }) {
+export function blockOf(n, { live, fixed, operands, functions, lists, tables, leave, outputs, byteAt }) {
   if (n.unexplained) {
     return {
       id: n.id,
@@ -494,8 +579,15 @@ export function blockOf(n, { fixed, operands, functions, lists, tables, leave, o
       put(f, (g) => {
         if (g[0] === 'pc') return num(n.pc + g[1]);
         if (g[0] === 'opcode') return num(n.opcode);
+        // Where the interpreter reads on after a loop that reads nothing of the program.
+        if (g[0] === 'here' && n.at !== 'start' && n.here !== UNKNOWN) return num(n.here + g[1]);
+        if (g[0] === 'at' && n.at !== 'start' && n.here !== UNKNOWN) {
+          const v = byteAt(n.here + g[1]);
+          return typeof v === 'number' ? num(v) : null;
+        }
         if (g[0] === 'object' && n.makes?.has(g[1])) return ['guest', n.makes.get(g[1])];
         if (operands.is(g)) {
+          if (live.has(g, n.kind, n.pc)) return live.asRead(g, n.pc, byteAt);
           const key = str(g);
           const v = n.operands.has(key) ? n.operands.get(key) : UNKNOWN; // One can be undefined
           return v === UNKNOWN || v instanceof Ref ? null : num(v);
@@ -504,9 +596,33 @@ export function blockOf(n, { fixed, operands, functions, lists, tables, leave, o
         return p ? num([...n.pointers.get(p)][0]) : null;
       }),
     );
+  // What an interpreter does with the number of the next instruction before that one begins, `uses[c[p]]++`. It stands
+  // in the program, if only one address can come next.
+  const fillAhead = (w) => {
+    const to = w.next ? fill(w.next) : null;
+    if (!to || !isNum(to)) return fill;
+    const ahead = (g) => {
+      const v = g[0] === 'next' ? byteAt(to[1] + g[1]) : UNKNOWN;
+      return typeof v === 'number' ? num(v) : g;
+    };
+    return (f) => fill(change(f, ahead));
+  };
   // Where nothing ever threw, a call is just a call: an error there leaves the program, as it does in any function.
   const threw = (w) => w.conditions.some(([f]) => f[0] === 'threw');
   const caught = [...n.seen].some(threw);
+  // What each question was answered by the ways, worked out once: an instruction that reads a long text asks hundreds.
+  let answers = null;
+  const isSplit = (f, answer) => {
+    if (!answers) {
+      answers = new Map();
+      for (const [g, said] of n.ways.flatMap((o) => o.conditions)) {
+        const key = str(fill(g));
+        if (!answers.has(key)) answers.set(key, new Set());
+        answers.get(key).add(said);
+      }
+    }
+    return [...(answers.get(str(f)) ?? [])].some((said) => said !== answer);
+  };
   const ways = new Map();
   for (const w of n.ways) {
     if (!isExplained(w) || (!caught && threw(w))) continue;
@@ -524,23 +640,24 @@ export function blockOf(n, { fixed, operands, functions, lists, tables, leave, o
       const isSure = tables.isTable(f);
       const [asked, , kind] = w.conditions[k];
       if (!isSure && !(kind === SAME_PLACE ? tables.asksForOwnPlace(f) : tables.asksForPlace(asked, w))) return false;
-      if (n.ways.some((o) => o.conditions.some(([g, other]) => same(fill(g), f) && other !== answer))) return false;
+      if (isSplit(f, answer)) return false;
       leave(answer ? text(f) : `!(${text(f)})`, n.pc, isSure);
       return true;
     });
     const effects = [];
+    const fillAll = fillAhead(w);
     for (const e of w.effects) {
       if (operands.isKey(e)) continue;
       if (fixed.some((p) => same(p, placeOf(e)))) continue;
       if (functions && e.target && lists.has(str(e.target[0]))) continue;
-      const to = e.target ? ['cell', ...e.target.map(fill)] : ['var', e.place];
-      const f = fill(e.f);
+      const to = e.target ? ['cell', ...e.target.map(fillAll)] : ['var', e.place];
+      const f = fillAll(e.f);
       // Two operands that name the same place here: what was written last stays.
-      const earlier = effects.findIndex((o) => same(o.to, to));
-      if (earlier >= 0) effects.splice(earlier, 1);
-      if (!same(to, f)) effects.push({ to, f, since: e.since, isHandler: e.isHandler });
+      const earlier = effects.findLastIndex((o) => same(o.to, to));
+      if (earlier >= 0 && !effects[earlier].isSeen) effects.splice(earlier, 1);
+      if (!same(to, f)) effects.push({ to, f, since: e.since, isHandler: e.isHandler, isSeen: e.isSeen });
     }
-    const way = {
+    const way = withoutUnused({
       conditions: [
         ...(caught && !threw(w) ? [[['threw'], false]] : []),
         ...conditions.filter(([f], k) => f[0] !== 'num' && !isCheck[k] && !operands.is(w.conditions[k][0])),
@@ -548,14 +665,60 @@ export function blockOf(n, { fixed, operands, functions, lists, tables, leave, o
       effects,
       end: endOf(n, w, fill, functions, operands, outputs),
       way: w,
-      calls: w.calls.map((c) => callOf(fill(c.f), n.runs?.get(c.place))),
+      calls: w.calls.map((c) => callOf(fillAll(c.f), n.runs?.get(c.place))),
+      cuts: new Set([...w.calls.keys()].filter((k) => takesEnd(w.calls[k].f))),
       seen: n.seen.has(w),
-    };
+    });
     // Ways that only differ in how they read the program are one.
     const key = str(way.conditions);
     if (!ways.has(key) || (way.seen && !ways.get(key).seen)) ways.set(key, way);
   }
   return { id: n.id, pc: n.pc, opcode: n.opcode, ways: [...ways.values()], count: n.count };
+}
+// Whether a call takes the end off a list: `list.splice(list.length - n, n)`. The formulas of its instruction speak of
+// the list as it was before, see #cutOff in src/shadow.js.
+function takesEnd([op, name, list, start, count, ...more]) {
+  if (op !== 'call' || name !== 'splice' || !start || more.length) return false;
+  const [kind, from, by] = start;
+  if (kind === 'num') return from < 0 && (!count || same(count, num(-from)));
+  if (kind === 'neg') return !!count && same(from, count);
+  if (!same(from, ['cell', list, num('length')])) return false;
+  if (kind === '-') return !count || same(by, count);
+  return kind === '+' && by[0] === 'num' && by[1] < 0 && (!count || same(count, num(-by[1])));
+}
+// Without the objects that an instruction makes and nobody uses, such as a function in a check of the interpreter. They
+// are nothing that it does.
+function withoutUnused(way) {
+  const { conditions, effects, end, calls, cuts } = way;
+  const isMaking = ([op]) => op === 'fresh' || op === 'closure';
+  const others = calls.filter((f) => !isMaking(f));
+  if (others.length === calls.length) return way;
+  const formulas = [conditions.map(([f]) => f), effects.map(({ to, f }) => [to, f]), end, others];
+  const used = new Set([...parts(formulas)].map(([, n]) => n));
+  // A function holds what was made before it.
+  for (let n = calls.length - 1; n >= 0; n--)
+    if (used.has(n) && calls[n][0] === 'closure') for (const [, k] of parts(calls[n])) used.add(k);
+  const isLeft = (f, n) => !isMaking(f) || used.has(n);
+  const numberOf = (n) => calls.slice(0, n).filter(isLeft).length;
+  const renumber = (f) => change(f, (g) => (g[0] === 'result' ? ['result', numberOf(g[1])] : g));
+  const inEnd = (e) => {
+    if (e.test) return { ...e, test: renumber(e.test), yes: inEnd(e.yes), no: inEnd(e.no) };
+    return e.returns ? { ...e, returns: renumber(e.returns) } : e;
+  };
+  return {
+    ...way,
+    conditions: conditions.map(([f, ...rest]) => [renumber(f), ...rest]),
+    effects: effects.map((e) => ({ ...e, to: renumber(e.to), f: renumber(e.f), since: numberOf(e.since) })),
+    end: inEnd(end),
+    calls: calls.filter(isLeft).map(renumber),
+    cuts: new Set([...cuts].map(numberOf)),
+  };
+}
+// All ['result', n] in there.
+function* parts(x) {
+  if (!x || typeof x !== 'object' || x instanceof Ref) return;
+  if (x[0] === 'result' && typeof x[1] === 'number') yield x;
+  else for (const part of Object.values(x)) yield* parts(part);
 }
 // The `n`th call on one way through a handler.
 export const callPlace = (at, { path }, n) => `${at} | ${path} | ${n}`;

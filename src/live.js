@@ -570,14 +570,16 @@ async function watched(
       );
     else change(channels.get(key), item);
     const place = ranIn(channels.get(key), i, channels.get(key).page);
-    store?.insert('frames', {
-      instance,
-      place: JSON.stringify(place),
-      url: item.url,
-      direction: m.sent ? 'sent' : 'received',
-      opcode: m.opcode,
-      body: store.put(m.bytes),
-    });
+    store?.putFrames([
+      {
+        instance,
+        place: JSON.stringify(place),
+        url: item.url,
+        direction: m.sent ? 'sent' : 'received',
+        opcode: m.opcode,
+        bytes: m.bytes,
+      },
+    ]);
   }
   async function readCookies() {
     // The recorder's file runs up to 50 ms behind, so a change nobody has explained gets one more round before it is shown.

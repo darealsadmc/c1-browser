@@ -2,18 +2,25 @@
 // step that went that
 // way. And a machine that runs those formulas, so that the whole explanation can be tried on the recorded run and on
 // other inputs.
-import { change, evaluate, text as written, UNKNOWN, walk } from './formula.js';
+import { change, evaluate, text as written, UNKNOWN, walkShared } from './formula.js';
+import { begins, spend, withLimit } from './limit.js';
 import { Operands } from './operands.js';
-import { Ref } from './shadow.js';
+import { dropPauses } from './pauses.js';
+import { Ref, unnamedPlace } from './shadow.js';
 
 const text = JSON.stringify;
-const cellOf = (object, key) => (object instanceof Ref ? `${object.id}.${String(key)}` : null);
+const cellOf = (object, key) => {
+  if (!(object instanceof Ref)) return null;
+  return typeof key === 'symbol' || key instanceof Ref ? unnamedPlace(object, key) : `${object.id}.${String(key)}`;
+};
 
 // Variables of the interpreter that a stretch reads before it writes them: those that last from one instruction to
 // the next, and for each
-// opcode those that only carry something into a loop of its handler. All others are scratch paper.
-function stateOf(shapes) {
-  const lasting = new Set();
+// opcode those that only carry something into a loop of its handler. What the script reads after a run lasts as well.
+// All others are scratch paper.
+function stateOf(shapes, runs) {
+  const left = [...walkShared(runs.flatMap((run) => [...run.outputs.values()]))];
+  const lasting = new Set(left.filter(([op]) => op === 'var').map(([, name]) => name));
   const local = new Map();
   const starts = new Map();
   for (const s of shapes) {
@@ -23,7 +30,7 @@ function stateOf(shapes) {
   }
   const take = (s, f) => {
     let more = false;
-    for (const [op, name] of f ? walk(f) : []) {
+    for (const [op, name] of f ? walkShared([f]) : []) {
       if (op !== 'var') continue;
       const inside = s.at !== 'start' && starts.get(s.opcode)?.every((places) => places.has(name));
       const known = inside ? local.get(s.opcode) : lasting;
@@ -47,6 +54,9 @@ function stateOf(shapes) {
   return { lasting, has };
 }
 
+/** What a stretch read, as it was when the stretch began: shift() and others move what is read behind them. */
+export const readFirst = ({ reads, began }) =>
+  began ? [...reads].map(([place, v]) => [place, began.has(place) ? began.get(place) : v]) : [...reads];
 // The state of the VM: variables of the interpreter by name, and what is in its arrays and objects.
 export class Memory {
   variables = new Map();
@@ -115,10 +125,18 @@ function writesOf(shape, at, inParts = false) {
 // `blocks` the beginning of a
 // stretch to its ways: { conditions, effects, calls, next, ends, count, proven, open }.
 export function explain(lifted) {
+  begins('formulas');
+  return withLimit(
+    () => 'the meaning of the opcodes',
+    () => explained(lifted),
+  );
+}
+function explained(lifted) {
   // Every shape a stretch had, once.
   const shapes = new Map();
   for (const step of lifted.steps) {
     for (const s of step.stretches) {
+      spend(EACH);
       const key = text([
         step.kind,
         s.at,
@@ -150,7 +168,7 @@ export function explain(lifted) {
       s.shape = shape;
     }
   }
-  const state = stateOf([...shapes.values()]);
+  const state = stateOf([...shapes.values()], lifted.runs);
   for (const shape of shapes.values()) shape.effects = shape.effects.filter(isKept(state, shape.opcode));
   const ways = settle(lifted, state);
   const opcodes = new Map();
@@ -182,7 +200,9 @@ export function explain(lifted) {
     if (best?.[1] !== 0 || isOpen(shape)) op.explained = false;
   }
   for (const step of lifted.steps) opcodes.get(step.kind).count++;
-  const explained = [...opcodes.values()].filter((o) => o.explained);
+  const known = [...opcodes.values()].filter((o) => o.explained);
+  if (lifted.dispatch.isPausing) dropPauses(opcodes, lifted.runs);
+  for (const o of opcodes.values()) for (const list of o.blocks.values()) tellFilled(list);
   dropGuards(opcodes);
   const all = [...opcodes.values()].flatMap((o) => [...o.blocks.values()].flat());
   const operands = new Operands(all, state.lasting, variedPlaces(lifted), lifted);
@@ -209,11 +229,29 @@ export function explain(lifted) {
     has: state.has, // Whether a variable outlives a stretch of an opcode
     score: {
       opcodes: opcodes.size,
-      explained: explained.length,
+      explained: known.length,
       steps: lifted.steps.length,
-      stepsExplained: explained.reduce((n, o) => n + o.count, 0),
+      stepsExplained: known.reduce((n, o) => n + o.count, 0),
     },
   };
+}
+
+// `r[a] = r[b].pop()` goes two ways, and only the one for an empty list says what it is for. Any other that takes
+// something off the same list is for one with entries: without that it would be taken for both.
+function tellFilled(ways) {
+  const text = JSON.stringify;
+  const lengths = ways.flatMap((w) => w.conditions).filter(([f, answer]) => !answer && f[0] === 'cell' && f[2][1] === 'length'); // prettier-ignore
+  for (const [length] of lengths) {
+    const isShorter = ({ target, f }) =>
+      target &&
+      text(['cell', ...target]) === text(length) &&
+      f[0] === '+' &&
+      text(f[1]) === text(length) &&
+      f[2][1] < 0;
+    for (const w of ways)
+      if (w.effects.some(isShorter) && !w.conditions.some(([f]) => text(f) === text(length)))
+        w.conditions = [...w.conditions, [length, true]];
+  }
 }
 
 // Places in memory that an instruction wrote to at an address that it calculated.
@@ -230,7 +268,8 @@ export const isExplained = (w) => w.proven && !isOpen(w);
 const isOpen = (w) =>
   [w.next, w.ends?.returns, ...w.calls.map((c) => c.f), ...w.effects.flatMap((e) => [e.f, ...(e.target ?? [])])]
     .filter(Boolean)
-    .some((f) => [...walk(f)].some(([op, what]) => op === 'given' || (op === 'fresh' && what === 'unknown')));
+    .some((f) => [...walkShared([f])].some(([op, what]) => op === 'given' || (op === 'fresh' && what === 'unknown')));
+const EACH = 20; // About how many values are made for a stretch
 const NOTHING = { conditions: [], effects: [], calls: [], next: null, ends: null, here: null };
 export const endKey = (ends) => (ends && typeof ends === 'object' ? 'end' : ends);
 
@@ -238,8 +277,9 @@ export const endKey = (ends) => (ends && typeof ends === 'object' ? 'end' : ends
 // way through the same handler are candidates for one another.
 function settle(lifted, state) {
   const ways = new Map();
+  const keyOf = (w) => text([w.opcode, w.at, w.path, w.ending, w.split]);
   const wayOf = (step, s, split) => {
-    const key = text([step.kind, s.at, s.path, endKey(s.ends), split]);
+    const key = keyOf({ opcode: step.kind, at: s.at, path: s.path, ending: endKey(s.ends), split });
     if (!ways.has(key))
       ways.set(key, {
         opcode: step.kind,
@@ -254,20 +294,23 @@ function settle(lifted, state) {
     const way = ways.get(key);
     way.count++;
     way.candidates.set(s.shape, 0);
-    for (const [f, answer, isOver] of s.aliases) {
+    for (const [f, answer, isOver, isRead] of s.aliases) {
       const k = text(f);
       if (!way.aliases.has(k)) way.aliases.set(k, { f, answers: new Set() });
       way.aliases.get(k).answers.add(answer);
       if (isOver) way.aliases.get(k).isOver = true;
+      if (isRead) way.aliases.get(k).isRead = true;
     }
     return way;
   };
   for (const step of lifted.steps) for (const s of step.stretches) s.way = wayOf(step, s, []);
   predictAll(lifted, state, () => true);
   // Where nothing predicts every step, it can matter whether two operands name the same place: then these are two ways.
-  const failed = new Set([...ways].filter(([, w]) => !w.candidates.size && doubts(w).length).map(([key]) => key));
+  const isOpen = (w) => ![...w.candidates.values()].includes(0);
+  const failed = new Set([...ways].filter(([, w]) => isOpen(w) && doubts(w).length).map(([key]) => key));
   if (!failed.size) return ways;
   const again = new Map([...failed].map((key) => [ways.get(key), doubts(ways.get(key))]));
+  const parts = new Map([...again.keys()].map((way) => [way, new Set()]));
   for (const key of failed) ways.delete(key);
   for (const step of lifted.steps) {
     for (const s of step.stretches) {
@@ -275,11 +318,18 @@ function settle(lifted, state) {
       const doubted = again.get(s.way);
       const answers = new Map(s.aliases.map(([f, answer]) => [text(f), answer]));
       const split = doubted.filter(({ f }) => answers.has(text(f))).map(({ f }) => [f, answers.get(text(f))]);
+      const whole = s.way;
       s.way = wayOf(step, s, split);
-      s.split = true;
+      s.whole = whole;
+      parts.get(whole).add(s.way);
     }
   }
-  predictAll(lifted, state, (s) => s.split);
+  predictAll(lifted, state, (s) => s.whole);
+  // One that a formula fits, but for what nobody can tell, is only taken apart if that explains all of it.
+  const back = new Set([...parts].filter(([way, all]) => way.candidates.size && [...all].some(isOpen)).map(([w]) => w));
+  for (const [key, w] of ways) if ([...back].some((way) => parts.get(way).has(w))) ways.delete(key);
+  for (const way of back) ways.set(keyOf(way), way);
+  for (const step of lifted.steps) for (const s of step.stretches) if (back.has(s.whole)) s.way = s.whole;
   return ways;
 }
 const doubts = (way) => [...way.aliases.values()].filter(({ answers }) => answers.size > 1);
@@ -291,9 +341,12 @@ function assumptions(way, shape) {
     ...shape.calls.map((c) => c.f),
     ...[shape.next, shape.ends?.returns].filter(Boolean),
   ];
-  const keys = new Set(formulas.flatMap((f) => [...walk(f)]).flatMap((g) => (g[0] === 'cell' ? [text(g[2])] : [])));
+  const keys = new Set([...walkShared(formulas)].flatMap((g) => (g[0] === 'cell' ? [text(g[2])] : [])));
   return [...way.aliases.values()]
-    .filter(({ f, answers, isOver }) => answers.size === 1 && (isOver || answers.has(true) || keys.has(text(f[1]))))
+    .filter(
+      ({ f, answers, isOver, isRead }) =>
+        answers.size === 1 && (isOver || answers.has(true) || (isRead && keys.has(text(f[1])))),
+    )
     .map(({ f: [, ...places], answers: [answer] }) =>
       // 7 and the text '7' name one place. So "not the same" is only taken for true if they are not even alike.
       [[answer ? '===' : '==', ...places], answer],
@@ -415,7 +468,7 @@ export class Machine {
       if (!this.opcodeAt.has(step.pc)) this.opcodeAt.set(step.pc, step);
       for (const s of step.stretches) {
         this.memory.found(
-          [...s.reads].filter(([place]) => !written.has(place)),
+          readFirst(s).filter(([place]) => !written.has(place)),
           { first: true },
         );
         for (const e of s.effects) written.add(e.place);

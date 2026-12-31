@@ -91,7 +91,10 @@ function addressOf(text) {
   return fields && fields.map((f) => ({ ...f, from: f.from + start, to: f.to + start }));
 }
 
-/** [{ name, from, to }]: `from` and `to` are characters of the text. One field without a name when it has no known shape. */
+/**
+ * [{ name, from, to }]: `from` and `to` are characters of the text. One field without a name when it has no known
+ * shape.
+ */
 export function placesOfFields(text) {
   try {
     return new Json(text).read();

@@ -18,10 +18,12 @@ for (const [name, { source, expected, seen, unseen, functions: count = 1 }] of O
     const { code, params, functions } = decompile(lifted, explained);
     assert.equal(functions, count, code);
     const vm = new Function('stopped', `return ${code}`)((why) => assert.fail(why));
-    // What is not an object is an argument, in the order it was used first.
+    // What is not an object is an argument, in the order it was used first. Behind them is what the interpreter counts.
     for (const input of [seen, ...unseen]) {
       const given = [...input];
-      const answer = vm(...params.map(({ value }) => (value instanceof Ref ? [] : given.shift())));
+      const answer = vm(
+        ...params.map(({ value }) => (value instanceof Ref ? [] : given.length ? given.shift() : value)),
+      );
       assert.equal(answer, expected(input), `${input}\n${code}`);
     }
   });

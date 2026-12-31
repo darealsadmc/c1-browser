@@ -33,10 +33,8 @@ export function check({ made, name, vm, options }) {
   }
 }
 
-// Known not to work yet, see "Dispatcher of a program in a text" in PLAN.md.
-const isOpenGap = (name, options) => options.inText && name === 'md5';
 export async function comesBack(options) {
-  for (const name of Object.keys(programs).filter((n) => !isOpenGap(n, options))) {
+  for (const name of Object.keys(programs)) {
     const vm = compile(programs[name].code, options);
     const { result, made } = await codeOf(
       vm.source(programs[name].seen),

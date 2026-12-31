@@ -108,6 +108,12 @@ function placeMenu(x, y) {
   box.style.left = `${Math.max(4, Math.min(innerWidth - width - 4, x))}px`;
   box.style.top = `${Math.max(4, Math.min(innerHeight - height - 4, y))}px`;
 }
+/** Where the menu of a press belongs: at the pointer, or below what was pressed with the keyboard. */
+export function placeOf({ clientX: x, clientY: y, target }) {
+  if (x || y) return { x, y };
+  const { left, bottom } = target.getBoundingClientRect();
+  return { x: left, y: bottom + 2 };
+}
 export function showMenu(x, y, ...nodes) {
   document.getElementById('menu').replaceChildren(...nodes);
   placeMenu(x, y);

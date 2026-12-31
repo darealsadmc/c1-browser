@@ -24,14 +24,22 @@ missing there. The last column says how far that is.
 
 | Rule | Shared part | Test |
 | --- | --- | --- |
-| Marked text stays that text while one scrolls and while a site is busy. Copying gives all marked rows, also those that are not drawn. Ctrl+A takes the list that was pressed last | `interface/rows-in-sight.js` | `test/interface-marking.test.js`: Network, Trace, Code |
+| Marked text stays that text while one scrolls and while a site is busy. Copying gives all marked rows, also those that are not drawn, one line each. Ctrl+A takes the list that was pressed last | `interface/rows-in-sight.js` | `test/interface-marking.test.js`: Network, Trace, Code |
 | A press arrives at the row that was under the pointer | `held` in `interface/app.js` | `test/interface-steady.test.js`: Network |
-| Going back leads to the same row at the same height | `interface/trail.js` | none for all views yet |
+| The wheel right after a press keeps the height it gave, and marks nothing | `findChosen` in `interface/app.js` | `test/windows-*.test.js` |
+| A press on marked text opens its row; a drag, a double click and Shift mark and open nothing | `hasMarked` in `interface/rows-in-sight.js` | `test/windows-*.test.js` |
+| A press does the same in a paused view | `held` in `interface/app.js` | `test/windows-*.test.js` |
+| A value that is missing is never written as `undefined` | none | `test/windows-*.test.js` |
+| Going back leads to the same row at the same height, also in panes that scroll by themselves | `interface/trail.js`, `scrollers` in `interface/app.js` | `test/windows-*.test.js` |
 | Everything can be reached with keys, and one sees where one is | none yet | none yet |
 | From 320 to 1,600 pixels, at 100, 125 and 150 percent, nothing is cut off without a way to read it | `interface/columns.js`, `interface/short-names.js` | none for all views yet |
 | Loading, nothing there, nothing fits the filter, and broken are four different things, and each says which one it is | `message` in `interface/app.js` | none for all views yet |
 | With 300,000 events a letter, a press or a step of the wheel is answered within 100 ms | none yet | none yet |
 | What a site wrote is only ever text | `el` in `interface/format.js` | `test/interface.test.js`: not all views |
+
+`test/every-window.js` has a place for each view and each longer list in it, and `test/window-rules.js` the rules that are tried in
+all of them with a mouse: quiet, and while a recording grows four times a second (`test/full-visit.js`). `test/windows.test.js`
+fails for a view without a place, and for a place that no file tries. What single windows show is in `test/window-details.test.js`.
 
 ## Views
 
@@ -77,7 +85,12 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
 - Timeline (`interface/timeline-view.js`, `interface/lines.js`) has every event on one clock, in lines by script, host, kind or thread. A bar is
   how long a request or a run took. A click opens the event at that place, a drag picks the time for all views.
 - In the VM view the pointer on a value, or on what was sent, shows how it was made (`interface/provenance.js`, `interface/value-chain.js`):
-  where it began and the operations up to it. Of a long way the middle is left out, with its number; a click opens the whole.
+  where it began and the operations up to it. Of a long way the middle is left out, with its number; a click opens the whole, as a tree
+  (`interface/value-tree.js`): what went into an instruction stands below it, and the longest way goes on at the same depth.
+- Graph in the VM view (`interface/flow-graph.js`) draws the program by blocks (`src/vm-blocks.js`, `src/block-layout.js`). A line has the address,
+  the opcode or its name, the operands and the effect; what the interpreter checked and never failed is only in its title. The number at a way
+  is how often it was taken, and what never ran is dashed. A click on a line goes to the next step there, and the way that the open step took is
+  marked. Drag moves, the wheel zooms. Letters are drawn when a block comes into sight.
 - The same menu marks a row of Network, Trace, Scripts or Hits with a colour and a short text (`interface/marks.js`, `interface/mark-menu.js`).
   Marks are lines of `C1 names.jsonl` and belong to the event or to the text of the script (`src/name-lines.js`, `src/known-marks.js`), so they
   are there in every copy of the recording. `mark:red`, `mark:odd` and `mark:*` filter by them. A marked event is never folded into another row.
@@ -128,6 +141,7 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
   `interface/font-characters.js` when the page cannot unpack a WOFF2); a sound as the outline of its first channel; WASM as its sections.
   A picture over 40 million pixels and a sound over 240 s are not unpacked: a small file can unpack to a huge one. The same view stands in
   the details of a call that got or gave a data: address or the bytes of a file, such as `toDataURL`.
+  Of a picture that moves the first frame is shown, with the number of all.
   A picture is made to fit its pane, with the percent in the last line, and a click turns between that and its own size.
 - An answer that was not recorded, or only in part, says how many bytes are missing: in place of the body, above it and in Raw. `Down` has all
   bytes that came; `≥` stands there where nobody knows how many are missing. `none` is an answer without a body.
@@ -157,6 +171,10 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
 - Overview says at its end what is behind a site (`interface/behind-view.js`, data in `src/behind.js`): hosting, delivery, server,
   framework and protection, each with the header, cookie or path that says so, and the API routes. Nothing is asked of the site. What
   other software uses as well has a `?`.
+- `Not recorded` (`interface/blind-view.js`, data in `src/blind-spots.js`) lists what the recording cannot tell: APIs whose calls were only
+  counted, or only counted after the first ones, values of which only the beginning was kept, records that were lost. At most five APIs of
+  each kind, those with the most calls first; the head has the numbers of all. It ends the Overview, and stands below a search or a filter that
+  found nothing, because there it could be taken for "the page did not do it". After a search the APIs with that text in their name come first.
 - VM (`interface/tracer-view.js`) shows the VM in a recording that holds every step of V8. `c1 vm 12:3 --keep trace.c1rec` makes one from a
   script of a session or a `.js` file; the page opens it like any other recording. A worker of its own (`interface/vm-worker.js`, answers in
   `src/vm-desk.js`) reads and lifts it with the code the command line uses, 0.2 to 0.5 ms for each step of the VM. Once that is done, going to
@@ -275,6 +293,13 @@ brave.exe --c1-interface=FOLDER                                               an
 
 A session is at most 1 GB and is removed when the browser closes. After a crash it is removed at the next start. "Keep recording" moves it to
 `C1 recordings` in the profile folder instead. `--c1-no-record` turns recording off.
+
+From build 53 on the Recordings view has the settings of the recorder (`interface/settings-view.js`; what each means is in
+[RECORDING.md](RECORDING.md), "Settings"): private windows, the size of a session, keeping each session with a limit for all, and every call
+of listed sites or of all. Each change goes to the browser alone and at once (`settings/<JSON>`); the head says when something waits for the
+next start, and what the browser rejects stands below in red and changes nothing. Without `settings` in the state they are not shown.
+The last line says `beginning removed` when the first files of a session went to make room, and `kept with each session` when the setting
+keeps it. "Keep recording" then still makes it one that no limit removes.
 
 The Recordings view lists kept recordings with their date, first sites and size, and one press opens one in the same views. For that the
 browser has to answer two more questions, which the engine does not do yet; until then the page says so and only opens files:

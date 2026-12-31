@@ -1,7 +1,9 @@
 // The views. Each gets the items that pass the filters and gives back elements; the rows are all made by grid.js.
 import { behindBlocks } from './behind-view.js';
-import { COPIES_FROM, SLICES } from './column-menu.js';
-import { callsIn, callsOf, differentIn } from './counts.js';
+import { blindBlock } from './blind-view.js';
+import { COPIES_FROM, SLICES, placeOf } from './column-menu.js';
+import { callsIn, callsOf } from './counts.js';
+import { differentAnswers, groupOf, tally } from './event-groups.js';
 import { only } from './filter.js';
 import { barred, grid } from './grid.js';
 import { markColumn, markOf } from './mark-menu.js';
@@ -33,7 +35,6 @@ import {
 } from './format.js';
 
 const sum = (list, of) => list.reduce((n, i) => n + (of(i) ?? 0), 0);
-const by = (items, kind) => items.filter((i) => i.kind === kind);
 const maximum = (rows, of) => rows.reduce((n, r) => Math.max(n, of(r)), 0) || 1;
 // Its own name first: in a narrow column the end of a long address is what tells two apart.
 const inOne = (parts) => parts.filter(Boolean).join('  ');
@@ -68,7 +69,7 @@ export function viewBar(app, name, choices, facts, ...more) {
             'button',
             { type: 'button', 'aria-pressed': String(on), onfocus: inSight, onclick: choose },
             title,
-            n !== undefined && el('span', { class: 'soft' }, ` ${count(n)}`),
+            n !== undefined && el('span', { class: 'soft' }, ` ${typeof n === 'number' ? count(n) : n}`),
           ),
         ),
       ),
@@ -85,12 +86,12 @@ export function viewBar(app, name, choices, facts, ...more) {
     name &&
       button(
         'Columns',
-        (e) => app.chooseColumns(name, { x: e.clientX, y: e.target.getBoundingClientRect().bottom + 2 }),
+        (e) => app.chooseColumns(name, { ...placeOf(e), y: e.target.getBoundingClientRect().bottom + 2 }),
         { title: 'Choose columns. Drag the edge of a head for its width' },
       ),
   );
 }
-const block = (title, note, ...children) =>
+export const block = (title, note, ...children) =>
   el(
     'section',
     { class: 'block', 'data-key': title },
@@ -177,29 +178,33 @@ const INTO =
   'Hosts, cookies, messages, modules and packing functions in which a value of it was recognised. ? = the same value could be there by accident. A value the page encrypted itself is not recognised';
 const VIA = { send: '', store: 'cookie/storage ', message: '', wasm: 'WASM ', take: '' };
 const intoText = (into) => into.map((w) => `${VIA[w.kind]}${w.to}${w.sure ? '' : ' ?'}`).join(', ');
-function apiRows(app, items) {
-  return [...Map.groupBy(by(items, 'take'), reading)].map(([name, list]) => {
-    const last = list.at(-1);
-    const seen = callsIn(list);
+const ofKind = (groups, kind) => groups.filter((g) => g.first.kind === kind);
+const latest = (groups) => groups.reduce((a, b) => (b.at > a.at ? b : a)).last;
+const howMany = (groups, of) => new Set(groups.map((g) => of(g.first))).size;
+function apiRows(app, items, { groups }) {
+  const different = differentAnswers(items);
+  return [...Map.groupBy(ofKind(groups, 'take'), (g) => reading(g.first))].map(([name, list]) => {
+    const last = latest(list);
+    const seen = sum(list, (g) => g.calls);
     const known = app.counts?.get(name)?.n;
     return {
       name,
-      list,
       last,
-      first: list[0],
+      first: list[0].first,
+      events: sum(list, (g) => g.n),
       seen,
       calls: Math.max(seen, known ?? 0),
-      op: [...new Set(list.map(opOf))].join(' '),
-      values: differentIn(list),
+      op: [...new Set(list.map((g) => opOf(g.first)))].join(' '),
+      values: different.get(name) ?? 0,
       into: app.ends?.[name] ?? [],
-      sites: new Set(list.map((i) => `${i.who?.script} ${i.who?.line}:${i.who?.column}`)).size,
-      scripts: new Set(list.map((i) => i.who?.script ?? i.who?.url)).size,
+      sites: howMany(list, (i) => `${i.who?.script} ${i.who?.line}:${i.who?.column}`),
+      scripts: howMany(list, (i) => i.who?.script ?? i.who?.url),
       group: last.group,
     };
   });
 }
 export const apis = (app, items) => {
-  const rows = apiRows(app, items);
+  const rows = apiRows(app, items, tally(items));
   const names = new Set(rows.map((r) => r.name));
   const others = [...(app.counts ?? [])]
     .filter(([name]) => !names.has(name))
@@ -247,7 +252,7 @@ export const apis = (app, items) => {
       sort: ['n', true],
       attributes: (r) => ({ 'data-api': r.name, chosen: app.state.chosen === `api ${r.name}` }),
       columns: [
-        { key: 'name', title: 'API', width: 'minmax(0, 1.3fr)', value: (r) => r.name, apart: (r) => r.name },
+        { key: 'name', title: 'API', width: 'minmax(0, 1.7fr)', value: (r) => r.name, apart: (r) => r.name },
         { key: 'op', title: 'Op', width: '62px', from: 700, soft: true, value: (r) => r.op },
         EVERY,
         {
@@ -271,7 +276,7 @@ export const apis = (app, items) => {
           value: (r) => r.values,
           text: (r) => count(r.values),
         },
-        { key: 'value', title: 'Last value', width: 'minmax(0, 1.4fr)', value: (r) => resultOf(r.last) },
+        { key: 'value', title: 'Last value', width: 'minmax(0, 1.3fr)', value: (r) => resultOf(r.last) },
         { key: 'sites', title: 'Sites', about: 'Call sites', width: '48px', num: true, value: (r) => r.sites },
         {
           key: 'into',
@@ -326,8 +331,8 @@ export const apis = (app, items) => {
           num: true,
           soft: true,
           extra: true,
-          value: (r) => r.list.length,
-          text: (r) => count(r.list.length),
+          value: (r) => r.events,
+          text: (r) => count(r.events),
         },
       ],
     }),
@@ -342,9 +347,10 @@ const pathOf = (i) => {
   const u = URL.parse(i.url);
   return u ? `${u.pathname}${u.search}` : i.url;
 };
+const LEAST = 340; // Below this the path needs the place of the time, and the order says it as well
 const APART = 900; // Host and path have a column of their own from here
 export function network(app, items) {
-  const all = by(items, 'send');
+  const all = items.filter((i) => i.kind === 'send');
   const list = all.filter(SHOW[app.state.show][1]);
   const from = list.reduce((n, i) => Math.min(n, i.at), Infinity);
   const to = list.reduce((n, i) => Math.max(n, i.at + (i.took ?? 0)), from + 1);
@@ -374,8 +380,13 @@ export function network(app, items) {
       attributes: eventRow(app),
       empty: app.state.show === 'all' ? 'No requests' : `No requests of the kind ${SHOW[app.state.show][0]}`,
       columns: [
-        T(app),
-        { key: 'method', title: 'Method', width: narrow(app) ? '46px' : '58px', value: (i) => i.method },
+        { ...T(app), from: LEAST },
+        {
+          key: 'method',
+          title: 'Method',
+          width: app.room < LEAST ? '30px' : narrow(app) ? '46px' : '58px',
+          value: (i) => i.method,
+        },
         {
           key: 'status',
           title: 'Status',
@@ -502,9 +513,9 @@ export function network(app, items) {
 // --- Scripts
 const keyOf = (who) => who.script ?? `?${who.url}`;
 // Every script the engine compiled, also those that did nothing that is recorded, and what each of them did.
-function scriptRows(app, items) {
+function scriptRows(app, { groups }) {
   const all = new Map(app.sources.map((s) => [s.id, { ...s, ms: 0, apis: new Set(), calls: 0, sends: 0, writes: 0 }]));
-  for (const i of items) {
+  for (const { first: i, n, calls, ms } of groups) {
     if (!i.who) continue;
     const key = keyOf(i.who);
     if (!all.has(key))
@@ -519,12 +530,12 @@ function scriptRows(app, items) {
         writes: 0,
       });
     const row = all.get(key);
-    if (i.kind === 'run') row.ms += i.ms;
+    if (i.kind === 'run') row.ms += ms;
     else if (i.kind === 'take') {
       row.apis.add(i.name);
-      row.calls += callsOf(i);
-    } else if (i.kind === 'send') row.sends++;
-    else if (i.kind === 'store') row.writes++;
+      row.calls += calls;
+    } else if (i.kind === 'send') row.sends += n;
+    else if (i.kind === 'store') row.writes += n;
   }
   return [...all.values()];
 }
@@ -668,24 +679,28 @@ const SCRIPT_COLUMNS = (app) => {
     },
   ].filter(Boolean);
 };
-const functionRows = (items) =>
+const functionOf = ({ first: { who } }) => `${keyOf(who)}|${who.fn}|${who.range?.[0] ?? who.line}`;
+const functionRows = ({ groups }) =>
   [
     ...Map.groupBy(
-      items.filter((i) => i.who),
-      (i) => `${keyOf(i.who)}|${i.who.fn}|${i.who.range?.[0] ?? i.who.line}`,
+      groups.filter((g) => g.first.who),
+      functionOf,
     ).values(),
-  ].map((list) => ({
-    who: list[0].who,
-    last: list.at(-1),
-    ms: sum(by(list, 'run'), (i) => i.ms),
-    runs: sum(by(list, 'run'), (i) => i.count ?? 1),
-    apis: new Set(by(list, 'take').map(reading)).size,
-    calls: callsIn(by(list, 'take')),
-    sends: by(list, 'send').length,
-  }));
+  ].map((list) => {
+    const [runs, takes, sends] = ['run', 'take', 'send'].map((kind) => ofKind(list, kind));
+    return {
+      who: list[0].first.who,
+      last: latest(list),
+      ms: sum(runs, (g) => g.ms),
+      runs: sum(runs, (g) => g.times),
+      apis: howMany(takes, reading),
+      calls: sum(takes, (g) => g.calls),
+      sends: sum(sends, (g) => g.n),
+    };
+  });
 // Totals only grow, so the last event of a function has the right one.
-const wasmRows = (items) =>
-  [...Map.groupBy(by(items, 'wasm'), (i) => `${i.pid} ${i.worker} ${i.module} ${i.how} ${i.function}`).values()].map(
+const wasmRows = ({ rest }) =>
+  [...Map.groupBy(rest.wasm ?? [], (i) => `${i.pid} ${i.worker} ${i.module} ${i.how} ${i.function}`).values()].map(
     (list) => ({ last: list.findLast((i) => i.args) ?? list.at(-1), calls: maximum(list, (i) => i.total) }),
   );
 
@@ -693,10 +708,11 @@ const cpuOf = (app, rows) => (app.isSampled ? `${millis(sum(rows, (r) => r.ms))}
 const costOf = (app) => (app.isSampled ? 'ms' : 'calls'); // What scripts are sorted by
 export function scripts(app, items) {
   const { part, query } = app.state;
+  const tallied = tally(items);
   const [all, functions, wasm] = [
-    scriptRows(app, items).filter((s) => !(query || app.state.party) || s.ms || s.apis.size || s.sends || s.writes),
-    functionRows(items),
-    wasmRows(items),
+    scriptRows(app, tallied).filter((s) => !(query || app.state.party) || s.ms || s.apis.size || s.sends || s.writes),
+    functionRows(tallied),
+    wasmRows(tallied),
   ];
   const distinct = families(all);
   const choices = [
@@ -820,36 +836,33 @@ export function scripts(app, items) {
 // --- Trace
 // The same call from the same place again and again, such as a script that asks for the time, is one row.
 const ALONE = ['send', 'store', 'pause', 'crash', 'agent'];
-const again = (a, b) =>
-  !a.marked &&
-  !b.marked &&
-  a.kind === b.kind &&
-  !ALONE.includes(a.kind) &&
-  a.name === b.name &&
-  a.how === b.how &&
-  a.who?.script === b.who?.script &&
-  a.who?.line === b.who?.line &&
-  a.who?.column === b.who?.column;
-function fold(list) {
+function fold(items, isWanted) {
   const rows = [];
-  for (const i of list) {
-    const row = rows.at(-1);
-    if (row && again(row.i, i)) {
+  let row;
+  let site = -1; // Of the last row, if more can be added to it
+  for (const i of items) {
+    if (!isWanted(i)) continue;
+    const own = groupOf(i).site;
+    if (own === site && !i.marked) {
       row.i = i;
       row.calls += callsOf(i);
-    } else rows.push({ i, at: i.at, calls: callsOf(i) });
+      continue;
+    }
+    rows.push((row = { i, at: i.at, calls: callsOf(i) }));
+    site = i.marked || ALONE.includes(i.kind) ? -1 : own;
   }
   return rows;
 }
 export function trace(app, items) {
   const wanted = app.state.kind;
-  const rows = fold(wanted === 'all' ? items : items.filter((i) => (wanted ? i.kind === wanted : i.kind !== 'run')));
-  const counts = Object.groupBy(items, (i) => i.kind);
+  const rows = fold(items, wanted === 'all' ? () => true : (i) => (wanted ? i.kind === wanted : i.kind !== 'run'));
+  const counts = {};
+  for (const { kind } of items) counts[kind] = (counts[kind] ?? 0) + 1;
   const choices = [
     ['', 'Default'],
     ...Object.entries({ ...KINDS, ...OTHER_KINDS }).filter(([k]) => counts[k] || k === wanted),
     ['all', 'All'],
-  ].map(([k, title]) => [title, k === wanted, () => app.set({ kind: k }), counts[k]?.length]);
+  ].map(([k, title]) => [title, k === wanted, () => app.set({ kind: k }), counts[k]]);
   return el(
     'div',
     { class: 'whole' },
@@ -920,6 +933,8 @@ export function trace(app, items) {
 // --- Overview
 const DIFF = { added: '+', changed: '~', gone: '-' };
 const WHAT = { scripts: 'script', hosts: 'host', readings: 'api', cookies: 'cookie' };
+const CARD = 472; // The least width of a card of the overview, and the space after it
+const cardRoom = (app) => (app.room + 12) / Math.max(1, Math.floor((app.room + 12) / CARD)) - 12;
 function changes(app) {
   const c = app.change;
   if (!c) return null;
@@ -937,6 +952,7 @@ function changes(app) {
     'Diff to previous visit',
     new Date(c.since).toLocaleString([], { dateStyle: 'short', timeStyle: 'medium' }),
     grid(app, 'diff', {
+      room: cardRoom(app),
       rows,
       most: 40,
       empty: 'Same scripts, hosts, APIs and cookies',
@@ -957,9 +973,14 @@ const topColumns = (app) => {
     .filter((c) => keys.includes(c.key))
     .map((c) => (c.key === 'calls' ? { ...c, from: 0 } : c));
 };
+const several = (groups, of) => count(new Set(groups.map((g) => of(g.first)).filter(Boolean)).size);
 export function overview(app, items) {
-  const [runs, sends, stores] = ['run', 'send', 'store'].map((k) => by(items, k));
-  const api = apiRows(app, items);
+  const tallied = tally(items);
+  const {
+    groups: alike,
+    rest: { send: sends = [], store: stores = [] },
+  } = tallied;
+  const api = apiRows(app, items, tallied);
   const every = total(api);
   const groups = [...Map.groupBy(api, (r) => r.group)]
     .map(([name, rows]) => ({
@@ -981,7 +1002,7 @@ export function overview(app, items) {
     downSaid: downOf(list),
     bad: list.filter(SHOW.bad[1]).length,
   }));
-  const list = scriptRows(app, items);
+  const list = scriptRows(app, tallied);
   app.most = maximum(list, (s) => s.ms);
   const [wideGroup, wideHost] = [maximum(groups, (g) => g.apis), maximum(hosts, (h) => h.up)];
   const cookies = [...Map.groupBy(stores, (i) => `${i.name} ${i.domain}`).values()].map((l) => ({
@@ -1002,7 +1023,7 @@ export function overview(app, items) {
     el(
       'div',
       { class: 'strip', 'data-key': 'strip' },
-      fact('cpu', app.isSampled ? millis(sum(runs, (i) => i.ms)) : 'not sampled', 'Scripts'),
+      fact('cpu', app.isSampled ? millis(sum(ofKind(alike, 'run'), (g) => g.ms)) : 'not sampled', 'Scripts'),
       fact('APIs', count(api.length), 'API'),
       fact('API calls', atLeast(every), 'API'),
       fact('requests', count(sends.length), 'Network'),
@@ -1018,8 +1039,16 @@ export function overview(app, items) {
         'Scripts',
       ),
       fact('WASM modules', count(list.filter((s) => s.kind === 'wasm').length), 'Scripts'),
-      fact('processes', count(new Set(items.map((i) => i.pid).filter(Boolean)).size), 'Trace'),
-      fact('workers', count(new Set(items.map((i) => i.worker).filter(Boolean)).size), 'Trace'),
+      fact(
+        'processes',
+        several(alike, (i) => i.pid),
+        'Trace',
+      ),
+      fact(
+        'workers',
+        several(alike, (i) => i.worker),
+        'Trace',
+      ),
     ),
     el('section', { class: 'lanes', 'data-key': 'Activity', 'data-own': true }),
     el(
@@ -1029,6 +1058,7 @@ export function overview(app, items) {
         app.isSampled ? 'Scripts by CPU' : 'Scripts by API calls',
         plural(list.length, 'script'),
         grid(app, 'top scripts', {
+          room: cardRoom(app),
           rows: list,
           most: 12,
           sort: [costOf(app), true],
@@ -1040,6 +1070,7 @@ export function overview(app, items) {
         'API surface',
         `${plural(api.length, 'API')}  ${atLeast(every)} calls`,
         grid(app, 'groups', {
+          room: cardRoom(app),
           rows: groups,
           most: 14,
           attributes: (g) => ({ 'data-query': `API ${only('cat', g.name)}` }),
@@ -1067,6 +1098,7 @@ export function overview(app, items) {
         'Hosts',
         `${plural(hosts.length, 'host')}  ${plural(sends.length, 'request')}`,
         grid(app, 'hosts', {
+          room: cardRoom(app),
           rows: hosts,
           most: 14,
           sort: ['up', true],
@@ -1103,12 +1135,13 @@ export function overview(app, items) {
           ],
         }),
       ),
-      ...(app.behind ? behindBlocks(app, app.behind, block) : []),
+      ...(app.behind ? behindBlocks(app, app.behind, block, cardRoom(app)) : []),
       app.left?.length > 0 &&
         block(
           'API values found in uploads',
           plural(app.left.length, 'host'),
           grid(app, 'left', {
+            room: cardRoom(app),
             rows: app.left,
             most: 12,
             attributes: (r) => ({ 'data-query': `Network ${only('host', r.host)}` }),
@@ -1124,6 +1157,7 @@ export function overview(app, items) {
           'Cookies',
           `${plural(cookies.length, 'cookie')}  ${plural(callsIn(stores), 'write')}`,
           grid(app, 'cookies', {
+            room: cardRoom(app),
             rows: cookies,
             most: 14,
             attributes: (r) => itemRow(app)(r.last),
@@ -1147,6 +1181,7 @@ export function overview(app, items) {
             ],
           }),
         ),
+      blindBlock(app, app.blind, block, cardRoom(app)),
       changes(app),
     ),
   );

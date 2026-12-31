@@ -13,7 +13,10 @@ export class Threads {
   #threads = new Map();
   #places;
   #realms = [];
-  constructor(hidden) {
+  #room;
+  /** `room`: why the trace could not be longer, in words. Only who had it written knows that. */
+  constructor(hidden, room) {
+    this.#room = room ? `. It could have ${room}` : '';
     this.#places = new HiddenPlaces(hidden);
   }
   take(r) {
@@ -48,7 +51,7 @@ export class Threads {
     const doubts = new Set(builds.map(doubtOf).filter(Boolean));
     return Object.assign(
       found.map((t) => t.records),
-      { notes: [...(isCut ? [ENDS_EARLY] : []), ...doubts], build: builds[0] },
+      { notes: [...(isCut ? [ENDS_EARLY + this.#room] : []), ...doubts], build: builds[0] },
     );
   }
 }

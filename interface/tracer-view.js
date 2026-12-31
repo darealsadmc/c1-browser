@@ -3,6 +3,7 @@
 import { colour, hideTip, showTip } from './charts.js';
 import { coloured } from './code-line.js';
 import { comparedText } from './compared-text.js';
+import { fitFlow } from './flow-graph.js';
 import { bytes, count, el, plural } from './format.js';
 import { barred, grid } from './grid.js';
 import { marked } from './known-names.js';
@@ -13,6 +14,7 @@ import { viewBar } from './views.js';
 const PARTS = {
   steps: 'Steps',
   program: 'Program',
+  graph: 'Graph',
   opcodes: 'Opcodes',
   values: 'Values',
   sent: 'Sent',
@@ -44,12 +46,12 @@ const STATES = {
     'Not compared',
     'Its result was not compared with the recorded one. Another loop than the VM can look like this too',
   ],
-  wrong: ['Wrong result', 'With the recorded input this program gives another result than was recorded'],
+  wrong: ['Not the program', 'What the recording shows speaks against this place. Signs says what'],
   none: ['No program found', 'No candidate explains the work of the script'],
 };
 /** What a place in this view is called in the list of the last ones. */
 export function placeSaid({ part, n, opcode }) {
-  const more = part === 'opcodes' ? opcode && `opcode ${opcode}` : ['steps', 'program'].includes(part) && `step ${count(n)}`; // prettier-ignore
+  const more = part === 'opcodes' ? opcode && `opcode ${opcode}` : ['steps', 'program', 'graph'].includes(part) && `step ${count(n)}`; // prettier-ignore
   return [PARTS[part], more].filter(Boolean).join('  ');
 }
 const COMMAND = 'c1 vm <session>:<script> --keep trace.c1rec';
@@ -69,8 +71,12 @@ const pick = (value, options, onchange, more) =>
 function empty(tracer) {
   const { threads, error, stage, now } = tracer;
   const say = (title, ...more) => el('div', { class: 'empty' }, el('h2', {}, title), ...more);
-  if (error === 'Stopped')
-    return say(error, el('button', { type: 'button', class: 'plain', onclick: () => tracer.again() }, 'Read again'));
+  if (error.startsWith('Stopped'))
+    return say(
+      'Stopped',
+      error !== 'Stopped' && el('p', {}, error),
+      el('button', { type: 'button', class: 'plain', onclick: () => tracer.again() }, 'Read again'),
+    );
   if (error) return say(faultTitle(threads), el('p', {}, error), threads?.length > 1 && threadPick(tracer));
   if (threads && !threads.length)
     return say(
@@ -86,7 +92,7 @@ function empty(tracer) {
   return say(stage?.stage ?? 'Reading', el('p', {}, about), progress);
 }
 const threadPick = (tracer) =>
-  pick(String(tracer.now.thread), tracer.threads.map((t, k) => [String(k + 1), `thread ${t.name}  ${bytes(t.bytes)}`]), (v) => tracer.set({ thread: Number(v), dispatcher: 1, choices: {}, n: 0 }), { 'aria-label': 'Thread' }); // prettier-ignore
+  pick(String(tracer.now.thread), tracer.threads.map((t, k) => [String(k + 1), `thread ${t.name}  ${bytes(t.bytes)}`]), (v) => tracer.set({ thread: Number(v), dispatcher: 0, choices: {}, n: 0 }), { 'aria-label': 'Thread' }); // prettier-ignore
 
 // ---- Tables
 // What was not worked out. Where nothing is open the column would only take room.
@@ -101,12 +107,15 @@ const nameColumn = (app, tracer, rows) => {
   const text = (r) => (nameOf(r) ? marked(nameOf(r)) : '');
   return [{ key: 'name', title: 'Name', about: 'What a person or an agent called the handler. ? = nobody else has agreed', width: '110px', from: 600, value: text }];
 }; // prettier-ignore
+// Two panes stand beside each other, except in a narrow window: there one is above the other.
+const paneRoom = (app) => (innerWidth < 900 ? app.room : app.room / 2.1);
 function program(app, tracer) {
   const { rows = [], code: lines = [] } = tracer.program.data ?? {};
   const { address } = tracer.moment.data ?? {};
   const together = new Set(lines[lineOf(lines, address)]?.pcs); // What stands in the same line of the code
   const most = rows.reduce((n, r) => Math.max(n, r.count), 1);
   return grid(app, 'vm-program', {
+    room: paneRoom(app),
     rows, fixed: true, empty: 'Lifting the program…',
     attributes: (r) => ({ 'data-address': r.pc, chosen: r.pc === address, 'data-together': together.has(r.pc) || undefined, 'data-off': r.count ? undefined : true }),
     columns: [
@@ -132,6 +141,7 @@ function code(app, tracer) {
   const { address } = tracer.moment.data ?? {};
   const line = lineOf(lines, address);
   return grid(app, 'vm-code', {
+    room: paneRoom(app),
     rows: lines.map((l, k) => ({ ...l, k })), fixed: true, empty: 'Lifting the program…',
     attributes: (r) => ({ 'data-address': r.pc ?? r.pcs?.at(-1), 'data-vm-part': r.about, chosen: r.k === line, 'data-together': addressesOf(r).includes(address) || undefined }),
     columns: [
@@ -223,10 +233,11 @@ function held(app, tracer) {
   const now = tracer.moment.data ?? {};
   const rows = stateRows(now, tracer.now.changed);
   return grid(app, 'vm-state', {
+    room: paneRoom(app),
     rows, fixed: true, empty: tracer.moment.error || (now.n === undefined ? 'Reading the step…' : 'Nothing changed'),
     attributes: (r) => ({ 'data-slot': r.slot, 'data-changed': r.isChanged || undefined, chosen: app.state.chosen === `value ${r.slot}` }),
     columns: [
-      { key: 'name', title: 'Value of', about: 'Registers, stack and variables as the lifting names them; the role is worked out from their use', width: app.room < 500 ? 'minmax(0, 1fr)' : 'minmax(0, 0.8fr)', value: (r) => r.name, apart: (r) => r.name },
+      { key: 'name', title: 'Value of', about: 'Registers, stack and variables as the lifting names them; the role is worked out from their use', width: app.room < 500 ? 'minmax(96px, 1fr)' : 'minmax(96px, 0.8fr)', value: (r) => r.name, apart: (r) => r.name },
       { key: 'value', title: 'Held', about: 'When this step began', width: 'minmax(0, 1.5fr)', value: (r) => r.value ?? '' },
       { key: 'before', title: 'Before', about: 'In the step it is held against', width: 'minmax(0, 1fr)', soft: true, from: 760, value: (r) => r.before ?? '' },
       { key: 'step', title: 'By step', about: 'The step that wrote it. Nothing: it was there from the beginning. * = changed by code outside of the VM', width: '64px', num: true, soft: true, value: (r) => r.step ?? null, text: (r) => (r.step === undefined ? '' : `${r.step}${r.outside ? '*' : ''}`) },
@@ -238,11 +249,12 @@ function roles(app, tracer) {
   const { choices, role } = tracer.now;
   const chosen = role || tracer.cells.data?.slot;
   return grid(app, 'vm-roles', {
+    room: paneRoom(app),
     rows, fixed: true,
     attributes: (r) => ({ 'data-role': r.slot, chosen: r.slot === chosen }),
     columns: [
       { key: 'role', title: 'Role', about: 'Choose another one and everything is lifted again with it', width: '112px', value: (r) => r.role, cell: (r) => pick(r.role, kinds.map((k) => [k, k]), (v) => tracer.say(r.slot, v), { 'aria-label': `Role of ${r.name}` }) },
-      { key: 'name', title: 'Name', width: 'minmax(0, 0.8fr)', value: (r) => r.name, apart: (r) => r.name },
+      { key: 'name', title: 'Name', width: 'minmax(96px, 0.8fr)', value: (r) => r.name, apart: (r) => r.name },
       { key: 'slot', title: 'Slot', about: '#17 is object 17, s0.4 a variable of the interpreter', width: '64px', soft: true, from: 700, value: (r) => r.slot },
       { key: 'sure', title: 'Sure', about: 'strong: 95% of at least 8 uses fit the role; likely: 60%', width: '64px', soft: true, value: (r) => (choices[r.slot] ? 'chosen' : r.sure) },
       { key: 'uses', title: 'Uses', width: '58px', num: true, value: (r) => r.uses ?? null, text: (r) => (r.uses === undefined ? '' : count(r.uses)) },
@@ -274,10 +286,11 @@ function ticks({ parts }, { wide, from, to }, tracer) {
 function cells(app, tracer) {
   const { rows = [], slot, ...picture } = tracer.cells.data ?? {};
   return grid(app, 'vm-cells', {
+    room: paneRoom(app),
     rows, empty: tracer.cells.error || (tracer.cells.data ? 'Nothing was seen in it' : 'Reading…'),
     attributes: (r) => ({ 'data-slot': r.slot, chosen: app.state.chosen === `value ${r.slot}` }),
     columns: [
-      { key: 'name', title: 'Value of', width: app.room < 500 ? 'minmax(0, 1.2fr)' : 'minmax(0, 0.8fr)', value: (r) => r.name, apart: (r) => r.name },
+      { key: 'name', title: 'Value of', width: app.room < 500 ? 'minmax(96px, 1.2fr)' : 'minmax(96px, 0.8fr)', value: (r) => r.name, apart: (r) => r.name },
       { key: 'parts', title: 'Written', about: 'When it was written, over the steps in the picture above. A click goes to that step', width: 'minmax(0, 1.4fr)', value: (r) => r.begin, cell: (r) => ticks(r, picture, tracer), text: (r) => (r.begin === null ? '' : `${r.begin}-${r.end}`) },
       { key: 'writes', title: '×', about: 'How often it was written', width: '56px', num: true, value: (r) => r.writes, text: (r) => count(r.writes) },
       { key: 'value', title: 'Last value', width: 'minmax(0, 1.2fr)', value: (r) => r.value },
@@ -316,6 +329,7 @@ function opcodes(app, tracer) {
   const { rows = [] } = tracer.opcodes.data ?? {};
   const chosen = shownOpcode(tracer);
   return grid(app, 'vm-opcodes', {
+    room: paneRoom(app),
     rows, fixed: true, empty: tracer.opcodes.error || 'Reading the opcodes…',
     attributes: (r) => ({ 'data-opcode': r.opcode, chosen: r === chosen }),
     columns: [
@@ -357,6 +371,7 @@ function opcodeText(app, tracer) {
 // Every place that picks code by a number, and why the open one may be the VM.
 function candidates(app, reading, now) {
   return grid(app, 'vm-candidates', {
+    room: paneRoom(app),
     rows: reading.candidates, fixed: true, empty: 'No code is picked by a number',
     attributes: (r) => ({ 'data-dispatcher': r.number, chosen: r.number === now.dispatcher }),
     columns: [
@@ -418,6 +433,10 @@ function stepBar(tracer) {
     now.part === 'steps' && pick(now.against, Object.entries(AGAINST).filter(([k]) => k !== 'pin' || now.pin !== null).map(([k, text]) => [k, k === 'pin' ? `step ${now.pin}` : text]), (against) => tracer.set({ against }), { title: 'What the values are held against', 'aria-label': 'Held against' }),
     now.part === 'steps' && button('Pin', () => tracer.set({ pin: now.n, against: 'pin' }), { title: 'Hold the values of other steps against this one' })); // prettier-ignore
 }
+const blocksSaid = ({ blocks }) => {
+  const never = blocks.filter((b) => !b.count).length;
+  return `${plural(blocks.length, 'block')}${never ? `, ${count(never)} never ran` : ''}`;
+};
 export function tracerView(app, tracer) {
   const { meta, now } = tracer;
   if (!meta) return el('div', { class: 'whole' }, empty(tracer));
@@ -434,7 +453,8 @@ export function tracerView(app, tracer) {
     meta.runs.length > 1 && plural(meta.runs.length, 'run'),
     meta.with_formulas < meta.steps && `formulas for the first ${count(meta.with_formulas)}`,
     algorithms.length > 0 && [...new Set(algorithms.map((a) => a.name))].join(', '),
-    missing > 0 && `${count(missing)} ways never ran`,
+    missing > 0 && `${plural(missing, 'way')} never ran`,
+    now.part === 'graph' && tracer.graph.data && blocksSaid(tracer.graph.data),
     now.part === 'values' &&
       written?.all > written?.rows.length &&
       `the first ${count(written.rows.length)} of ${count(written.all)} values`,
@@ -455,6 +475,8 @@ export function tracerView(app, tracer) {
   const isEvery = now.role === EVERY_SLOT;
   const bar = viewBar(app, table, chips, isNarrow ? '' : known,
     tracer.threads.length > 1 && threadPick(tracer),
+    meta.isStopped && button('Read whole', () => tracer.again(), { title: 'The reading was stopped. Read the trace from its beginning' }),
+    now.part === 'graph' && button('Fit', fitFlow, { title: 'The whole graph. Drag to move, wheel to zoom' }),
     now.part === 'values' && button('Every slot', () => tracer.set({ role: isEvery ? '' : EVERY_SLOT }), { class: 'plain', 'aria-pressed': String(isEvery), title: 'All values that were ever written, below each other' }),
     button(sure, () => tracer.set({ part: 'reading' }), { class: 'plain sure', 'data-state': meta.reading.state, title: about })); // prettier-ignore
   const pane = (name, ...nodes) => el('div', { class: 'pane', 'data-key': `pane ${name}` }, ...nodes);
@@ -469,6 +491,7 @@ export function tracerView(app, tracer) {
           : [readingText(meta.reading)]),
       ),
     ],
+    graph: () => [el('div', { class: 'pane flow-box', 'data-own': true, 'data-key': 'pane graph' })],
     opcodes: () => [pane('opcodes', opcodes(app, tracer)), pane('ways', opcodeText(app, tracer))],
     values: () => [pane('roles', roles(app, tracer)), pane('cells', cells(app, tracer))],
     sent: () => {

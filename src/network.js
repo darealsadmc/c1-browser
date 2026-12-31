@@ -31,6 +31,14 @@ export function networkRecorder({
     return r;
   };
   const placeOf = (where) => J(places.of({}, where));
+  // When it was asked for, when its answer began and when all of it was there, only to be compared with others of the
+  // same session: a replay gives the answers in this order. `null` for what no replay is asked for: a blob, a copy in
+  // the memory of the page, and what a service worker answered.
+  const cameWhole = (r, began) => {
+    if (!r?.hops.length || !began) return;
+    const moments = J(r.isOwn ? null : [r.asked, began, performance.now()]);
+    store.update('requests', r.hops.at(-1), { moments });
+  };
   // Headers that came can also change what belongs to the requests before.
   function writeHeads(r) {
     for (const [n, { sent, got }] of r.heads.all().entries()) {
@@ -56,14 +64,27 @@ export function networkRecorder({
   function frame(p, s, direction) {
     const { opcode, payloadData } = p.response;
     const url = sockets.get(`${s}:${p.requestId}`);
-    store.insert('frames', {
-      instance,
-      place: placeOf({ session: s, urls: [url] }),
-      url,
-      direction,
-      opcode,
-      body: store.put(Buffer.from(payloadData, opcode === 1 ? 'utf8' : 'base64')),
+    store.putFrames([
+      {
+        instance,
+        place: placeOf({ session: s, urls: [url] }),
+        url,
+        direction,
+        opcode,
+        bytes: Buffer.from(payloadData, opcode === 1 ? 'utf8' : 'base64'),
+      },
+    ]);
+  }
+  async function readBody(requestId, s, id, r) {
+    let why;
+    const b = await cdp.send('Network.getResponseBody', { requestId }, s).catch((e) => {
+      why = e.message;
     });
+    if (b)
+      store.update('requests', id, { resp_body: store.put(Buffer.from(b.body, b.base64Encoded ? 'base64' : 'utf8')) });
+    // A service worker that hands an answer on to its page never has the bytes, and Chromium says that there are none.
+    if (b && !b.body && r.came) why = 'the browser did not give its content';
+    if (why && lost(requestId, why, id) !== true) throw new Error(`request ${id}: ${why}`);
   }
   const ofSocket = (p, s, found) => store.update('requests', live.get(`${s}:${p.requestId}`).hops[0], found);
   const on = {
@@ -71,7 +92,13 @@ export function networkRecorder({
       const key = `${s}:${p.requestId}`,
         r = entry(key),
         q = p.request;
-      if (p.redirectResponse) finishHead(r, p.redirectResponse, p.redirectHasExtraInfo);
+      if (p.redirectResponse) {
+        finishHead(r, p.redirectResponse, p.redirectHasExtraInfo);
+        cameWhole(r, performance.now());
+      }
+      r.asked = performance.now();
+      const isOfNetwork = /^https?:/.test(q.url);
+      r.isOwn = !isOfNetwork;
       places.names({ headers: q.headers, initiator: p.initiator });
       const place = placeOf({ frame: p.frameId, session: s, urls: [q.url, p.documentURL] });
       const id = store.insert('requests', {
@@ -90,7 +117,7 @@ export function networkRecorder({
       // The browser's own question before a cross-site request. Its answer is only headers.
       r.headersOnly = p.initiator.type === 'preflight' || q.method === 'HEAD';
       // Worker blob: loads never report completion on the page session; their source is saved as a script instead.
-      if (/^https?:/.test(q.url)) inflight.add(key);
+      if (isOfNetwork) inflight.add(key);
       if (q.hasPostData) {
         const parts = q.postDataEntries;
         if (parts?.length && parts.every((e) => e.bytes))
@@ -100,13 +127,11 @@ export function networkRecorder({
         else
           track(
             'request-body',
-            cdp
-              .send('Network.getRequestPostData', { requestId: p.requestId }, s)
-              .then((x) =>
-                store.update('requests', id, {
-                  req_body: store.put(Buffer.from(x.postData, x.base64Encoded ? 'base64' : 'utf8')),
-                }),
-              ),
+            cdp.send('Network.getRequestPostData', { requestId: p.requestId }, s).then((x) =>
+              store.update('requests', id, {
+                req_body: store.put(Buffer.from(x.postData, x.base64Encoded ? 'base64' : 'utf8')),
+              }),
+            ),
           );
       }
     },
@@ -115,28 +140,27 @@ export function networkRecorder({
     'Network.responseReceivedExtraInfo': (p, s) => extraInfo(p, s, (heads) => heads.addGot(p.headers, p.statusCode)),
     'Network.responseReceived': (p, s) => {
       const r = live.get(keyOf(s, p.requestId));
-      if (r?.hops.length) finishHead(r, p.response, p.hasExtraInfo);
+      if (!r?.hops.length) return;
+      r.began = performance.now();
+      r.isOwn ||= p.response.fromServiceWorker;
+      finishHead(r, p.response, p.hasExtraInfo);
+    },
+    'Network.requestServedFromCache': (p, s) => {
+      entry(keyOf(s, p.requestId)).isOwn = true;
+    },
+    'Network.dataReceived': (p, s) => {
+      const r = live.get(keyOf(s, p.requestId));
+      if (r) r.came ||= p.dataLength + p.encodedDataLength > 0;
     },
     'Network.loadingFinished': (p, s) => {
       const key = keyOf(s, p.requestId),
         r = live.get(key),
         id = r?.hops.at(-1);
       inflight.delete(key);
+      cameWhole(r, r?.began);
       const body = known(p.requestId);
       if (id && body && !r.headersOnly) store.update('requests', id, { resp_body: body });
-      else if (id && !r.headersOnly && !recorded(p.requestId))
-        track(
-          'response-body',
-          cdp.send('Network.getResponseBody', { requestId: p.requestId }, s).then(
-            (b) =>
-              store.update('requests', id, {
-                resp_body: store.put(Buffer.from(b.body, b.base64Encoded ? 'base64' : 'utf8')),
-              }),
-            (e) => {
-              if (lost(p.requestId, e.message, id) !== true) throw new Error(`request ${id}: ${e.message}`);
-            },
-          ),
-        );
+      else if (id && !r.headersOnly && !recorded(p.requestId)) track('response-body', readBody(p.requestId, s, id, r));
     },
     'Network.loadingFailed': (p, s) => {
       const key = keyOf(s, p.requestId),

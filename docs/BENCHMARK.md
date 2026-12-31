@@ -94,6 +94,8 @@ by them. `first.json` keeps the old name of the part as well: it holds the one r
 - Blind is only its first result, on 7985577: 0 of 2,841 instructions, no answer.
 - Everything later is not, that of d23cb41 included. At least e88ac40, a0204c9 and e09d21e were made with a look at it, and later 050c3c0.
   Its good numbers say that the repairs work there, not that they work for a VM that nobody has seen.
+- On the same evening a debug print of the worker who repaired the lifter showed fragments of conditions of `blind/checksum` once more, so
+  this program is not fully blind and its number says no more than that of any known one.
 - Only the second blind VM can still say that. The worker vm has seen none of its code, trace or formulas, only results and one message
   of an error.
 - From now on nobody who changes the lifter prints formulas or code of a blind program, also not from a trace. The benchmark gives numbers.
@@ -127,8 +129,9 @@ broke first:
 
 - **The number of opcodes breaks nothing**, and neither does the form of the program up to 20,000 numbers. Before 5f4f001 no text of that length
   was found.
-- **Steps break first.** Each takes about 100 bytes of trace, so a million of them fill the 100 MB that a script of a file may write, and are
-  more than a minute of work. The rest of a longer trace is missing. `c1 vm` says so since 20cf0a4.
+- **Steps break first.** Each takes about 100 bytes of trace, so a million of them filled the 100 MB that a script of a file could write then, and are
+  more than a minute of work. The rest of a longer trace is missing. `c1 vm` says so since 20cf0a4. Since #437 a trace may be as
+  long as there is room for, see src/trace-room.js.
 - **Then the length of the program**, although only a quarter of it can run and few steps do: 20,000 numbers take three times as long
   as 1,000.
 - **Memory never broke first.** It stayed under 360 MB in all that got to the end; the others ran out of time before.
@@ -137,20 +140,38 @@ Other work ran on the computer at the same time, so the seconds are higher than 
 
 ## The quick check
 
-`npm run benchmark:check` runs 15 quick cases that work, one of each kind, and one of each kind that does not work yet. It compares every number
+`npm run benchmark:check` runs 26 quick cases that work and 5 that do not work yet. It compares every number
 with `bench/benchmark/kept.json`, ends with 1 if one fell and says which. Time and memory are not judged, because a busy computer is slow
 without anybody's mistake. Who makes a number better writes the new ones down: `npm run benchmark -- --json bench/benchmark/kept.json`.
 
 To see that it notices something, a mistake was planted in a copy: `>>>` read as `>>`. Within one run the check named
 plain/fnv1a, text/crc32, nested/fnv1a and random-2/2 with wrong formulas and wrong answers, and ended with 1.
 
-A mistake that changes only how the analysis checks itself, and no formula, is not found by it: with `(a >>> b) | 0` in the table of
-calculations all numbers stay the same.
+A mistake in the table of calculations agrees with itself: with `(a >>> b) | 0` in it every formula, every answer and the state stay the
+same. So each quick case is traced once more with every value that V8 had, and `values odd` counts what came out differently here. It has to
+be 0. With that mistake plain/fnv1a and nested/fnv1a have 1; the other cases tried never shift a number that large.
+
+What the analysis says about itself is compared too, but not counted as right: `says1 state`, `explained`, `known` opcodes, `assumed`, and how
+many other inputs gave the `same`. The digit is the layer.
+
+### Recordings of real pages
+
+    c1 vm SESSION:SCRIPT --keep data/traces/NAME.c1rec                      a trace with every step
+    npm run benchmark:saved -- data/traces --json data/traces.json          what the analysis says about each of them
+    npm run benchmark:saved -- data/traces --against data/traces.json       what changed since; ends with 1 if a number fell
+
+`SESSION:SCRIPT` can stand there as well; it is replayed in the browser each time. A recording that was read before and is not there now is
+named. `code: another text` means that the program changed although no count did.
+
+- Nobody knows the right answers there. A number that fell is a question, and one that did not fall is no proof.
+- `odd` counts only the values and jumps that a usual trace holds. A wrong `^` in the table is not seen there, only by the quick check.
+- The numbers name recordings of real pages, so they belong into `data/`, which is never committed.
 
 **Wrong without doubt** is a number of its own, over all cases: formulas and answers that are wrong and were given like right ones. It has to
 be 0. Only stopping or showing no program is a doubt; a remark beside a wrong answer is none. As long as the number is not 0, every run names
-the cases, those that did not run with the count from `kept.json`. One that is not known yet is called NEW, and the check ends with 1. Today it
-is 56, all in the second blind VM: 13 answers and 43 of new inputs.
+the cases, those that did not run with the count from `kept.json`. One that is not known yet is called NEW, and the check ends with 1. It is 0 since
+2026-12-30. Until then it was 56, all in the second blind VM: a loop of its script was taken for the VM. C1 finds no program there now and
+says so, which is right and still leaves 657 of its instructions unread.
 
 **Does not run** is counted beside it: the decompiled program threw an error or did not end. It has to be 0 as well, but everybody sees this
 fault, so a new one is named and does not fail the check by itself. Until 2026-12-29 these counted as wrong; none was among them.
@@ -204,27 +225,40 @@ says what is new and what is gone.
 
 <!-- map of the language -->
 
-Chromium 159.1.101.0, Brave 1.101.67, V8 15.9.128.73, C1 61f5475, V8 flags `--no-sparkplug --no-maglev --no-turbofan --no-flush-bytecode --no-enable-lazy-source-positions`.
+Chromium 159.1.101.0, Brave 1.101.67, V8 15.9.128.73, C1 ac16403, V8 flags `--no-sparkplug --no-maglev --no-turbofan --no-flush-bytecode --no-enable-lazy-source-positions`.
 Seen in: interpreter. Nothing is known yet for: optimised, after a deopt, inside a builtin, WASM bridge, browser API, worker.
 Not in the table: 14 bytecodes that are prefixes, breakpoints or faults, which no code of a page is made of.
+Nor these, which belong to experiments of V8 that are off: ArrayDestructure, ForOfNext, GetPrivateField, SetPrivateField.
+Not tried, because the V8 test program runs no module (#459): LdaModuleVariable, StaModuleVariable.
+Not tried, because Node 26.7.0 does not have it, and the decompiled program runs there: Math.sumPrecise, Intl.v8BreakIterator, Iterator.zip, Iterator.zipKeyed, Intl.v8BreakIterator.supportedLocalesOf, Iterator.prototype.join, Iterator.prototype.includes, Intl.v8BreakIterator.prototype.resolvedOptions, get Intl.v8BreakIterator.prototype.adoptText, get Intl.v8BreakIterator.prototype.first, get Intl.v8BreakIterator.prototype.next, get Intl.v8BreakIterator.prototype.current, get Intl.v8BreakIterator.prototype.breakType.
 
 | In the interpreter | There | Exact | Value only | Not handled | Wrong | Not tried |
 |---|---|---|---|---|---|---|
-| Bytecodes that code of a page can reach | 203 | 99 | 4 | 50 | 1 | 49 |
-| Functions | 959 | 183 | 2 | 120 | 11 | 643 |
-| Object | 36 | 19 | 0 | 11 | 0 | 6 |
-| Function | 11 | 2 | 0 | 3 | 0 | 6 |
-| Array | 44 | 16 | 1 | 23 | 2 | 2 |
-| Number | 11 | 8 | 0 | 2 | 0 | 1 |
+| Bytecodes that code of a page can reach | 199 | 151 | 1 | 44 | 0 | 3 |
+| Functions | 959 | 775 | 0 | 171 | 0 | 13 |
+| Object | 36 | 23 | 0 | 13 | 0 | 0 |
+| Function | 11 | 5 | 0 | 6 | 0 | 0 |
+| Array | 44 | 22 | 0 | 22 | 0 | 0 |
+| Number | 11 | 11 | 0 | 0 | 0 | 0 |
 | parseFloat | 1 | 1 | 0 | 0 | 0 | 0 |
 | parseInt | 1 | 1 | 0 | 0 | 0 | 0 |
-| Boolean | 3 | 1 | 0 | 0 | 0 | 2 |
-| String | 53 | 30 | 0 | 8 | 2 | 13 |
-| Symbol | 7 | 2 | 0 | 0 | 0 | 5 |
-| Date | 51 | 14 | 0 | 0 | 0 | 37 |
-| RegExp | 60 | 1 | 0 | 2 | 0 | 57 |
-| ArrayBuffer | 11 | 1 | 0 | 0 | 2 | 8 |
-| Uint8Array | 7 | 0 | 0 | 1 | 0 | 6 |
+| Boolean | 3 | 3 | 0 | 0 | 0 | 0 |
+| String | 53 | 52 | 0 | 1 | 0 | 0 |
+| Symbol | 7 | 7 | 0 | 0 | 0 | 0 |
+| Date | 51 | 51 | 0 | 0 | 0 | 0 |
+| Promise | 13 | 6 | 0 | 7 | 0 | 0 |
+| RegExp | 60 | 60 | 0 | 0 | 0 | 0 |
+| Error | 4 | 4 | 0 | 0 | 0 | 0 |
+| AggregateError | 1 | 1 | 0 | 0 | 0 | 0 |
+| EvalError | 1 | 1 | 0 | 0 | 0 | 0 |
+| RangeError | 1 | 1 | 0 | 0 | 0 | 0 |
+| ReferenceError | 1 | 1 | 0 | 0 | 0 | 0 |
+| SyntaxError | 1 | 1 | 0 | 0 | 0 | 0 |
+| TypeError | 1 | 1 | 0 | 0 | 0 | 0 |
+| URIError | 1 | 1 | 0 | 0 | 0 | 0 |
+| SuppressedError | 1 | 1 | 0 | 0 | 0 | 0 |
+| ArrayBuffer | 11 | 11 | 0 | 0 | 0 | 0 |
+| Uint8Array | 7 | 4 | 0 | 3 | 0 | 0 |
 | Int8Array | 1 | 0 | 0 | 1 | 0 | 0 |
 | Uint16Array | 1 | 0 | 0 | 1 | 0 | 0 |
 | Int16Array | 1 | 0 | 0 | 1 | 0 | 0 |
@@ -236,23 +270,50 @@ Not in the table: 14 bytecodes that are prefixes, breakpoints or faults, which n
 | Float32Array | 1 | 0 | 0 | 1 | 0 | 0 |
 | Float64Array | 1 | 0 | 0 | 1 | 0 | 0 |
 | Float16Array | 1 | 0 | 0 | 1 | 0 | 0 |
-| DataView | 26 | 23 | 0 | 0 | 3 | 0 |
-| Map | 15 | 0 | 0 | 12 | 0 | 3 |
-| BigInt | 6 | 2 | 0 | 2 | 0 | 2 |
-| Set | 17 | 2 | 0 | 13 | 1 | 1 |
+| DataView | 26 | 26 | 0 | 0 | 0 | 0 |
+| Map | 15 | 2 | 0 | 13 | 0 | 0 |
+| BigInt | 6 | 5 | 0 | 1 | 0 | 0 |
+| Set | 17 | 5 | 0 | 12 | 0 | 0 |
+| Iterator | 22 | 10 | 0 | 8 | 0 | 4 |
+| WeakMap | 7 | 7 | 0 | 0 | 0 | 0 |
+| WeakSet | 4 | 4 | 0 | 0 | 0 | 0 |
+| Proxy | 2 | 0 | 0 | 2 | 0 | 0 |
+| FinalizationRegistry | 3 | 3 | 0 | 0 | 0 | 0 |
+| WeakRef | 2 | 2 | 0 | 0 | 0 | 0 |
+| DisposableStack | 7 | 0 | 0 | 7 | 0 | 0 |
+| AsyncDisposableStack | 7 | 0 | 0 | 7 | 0 | 0 |
 | decodeURI | 1 | 1 | 0 | 0 | 0 | 0 |
 | decodeURIComponent | 1 | 1 | 0 | 0 | 0 | 0 |
 | encodeURI | 1 | 1 | 0 | 0 | 0 | 0 |
 | encodeURIComponent | 1 | 1 | 0 | 0 | 0 | 0 |
 | escape | 1 | 1 | 0 | 0 | 0 | 0 |
 | unescape | 1 | 1 | 0 | 0 | 0 | 0 |
+| eval | 1 | 0 | 0 | 1 | 0 | 0 |
 | isFinite | 1 | 1 | 0 | 0 | 0 | 0 |
 | isNaN | 1 | 1 | 0 | 0 | 0 | 0 |
-| JSON | 4 | 1 | 0 | 1 | 0 | 2 |
+| SharedArrayBuffer | 7 | 7 | 0 | 0 | 0 | 0 |
+| JSON | 4 | 3 | 0 | 1 | 0 | 0 |
 | Math | 37 | 36 | 0 | 0 | 0 | 1 |
-| Reflect | 13 | 7 | 0 | 6 | 0 | 0 |
-| TypedArray | 39 | 5 | 1 | 28 | 1 | 4 |
-| all other functions | 487 | 0 | 0 | 0 | 0 | 487 |
+| Intl | 79 | 69 | 0 | 2 | 0 | 8 |
+| Atomics | 14 | 14 | 0 | 0 | 0 | 0 |
+| Reflect | 13 | 8 | 0 | 5 | 0 | 0 |
+| console | 23 | 21 | 0 | 2 | 0 | 0 |
+| Temporal | 232 | 224 | 0 | 8 | 0 | 0 |
+| WebAssembly | 34 | 25 | 0 | 9 | 0 | 0 |
+| TypedArray | 39 | 18 | 0 | 21 | 0 | 0 |
+| GeneratorFunction | 1 | 0 | 0 | 1 | 0 | 0 |
+| AsyncFunction | 1 | 0 | 0 | 1 | 0 | 0 |
+| AsyncGeneratorFunction | 1 | 0 | 0 | 1 | 0 | 0 |
+| ArrayIterator | 1 | 0 | 0 | 1 | 0 | 0 |
+| StringIterator | 1 | 1 | 0 | 0 | 0 | 0 |
+| MapIterator | 1 | 1 | 0 | 0 | 0 | 0 |
+| SetIterator | 1 | 1 | 0 | 0 | 0 | 0 |
+| RegExpStringIterator | 1 | 1 | 0 | 0 | 0 | 0 |
+| IteratorHelper | 2 | 0 | 0 | 2 | 0 | 0 |
+| WrapForValidIterator | 2 | 2 | 0 | 0 | 0 | 0 |
+| Generator | 3 | 0 | 0 | 3 | 0 | 0 |
+| AsyncGenerator | 3 | 0 | 0 | 3 | 0 | 0 |
+| all other functions | 0 | 0 | 0 | 0 | 0 | 0 |
 
 <!-- end of the map -->
 
@@ -263,6 +324,20 @@ What the first map shows, for the interpreter only:
 - **Not handled:** that is what C1 says itself, it gives no answer there. The most frequent reasons are a function of the script's own inside an
   instruction, a call that gets such a function (`map`, `filter`, `find`), and a list from outside that a function of the language reads whole.
 - **Not tried** is most of the functions, `Intl` and `Temporal` with it. Nothing is said about them.
+
+## Random instructions
+
+The map above tries one part of the language at a time. `npm run benchmark:mixed` puts up to five statements at random into one instruction of
+a small VM and compares the decompiled program with the script, for the recorded input and five others. Each number it prints makes the same
+instruction again: `node bench/mixed/index.js =4021`. A wrong one is made smaller as long as it stays wrong, and the command ends with 1.
+
+| 2026-12-31 | Tried | Right | Right but doubted | Not known | Wrong |
+|---|---|---|---|---|---|
+| with #480 and #482 repaired | 106 | 57 | 29 | 20 | 0 |
+| with #485 repaired too | 111 | 88 | 2 | 21 | 0 |
+
+Before #480 and #482 were repaired, one to three programs in each run were wrong. The runs take other instructions each time and as many as fit
+in the seconds given, so two rows are not about the same ones. Five inputs do not prove a program: "right" means none of them showed a fault.
 
 ## The next version of an ordinary script
 

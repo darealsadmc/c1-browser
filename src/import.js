@@ -9,6 +9,7 @@ import { OrderBook } from './order.js';
 import { Peers } from './peers.js';
 import { keepTape } from './replay.js';
 import { UnkeptBook } from './unkept.js';
+import { StoredValues } from './secret-sources.js';
 import { afterStyle } from './style-askers.js';
 import { ScriptBook } from './script-table.js';
 import { SocketBook } from './socket-table.js';
@@ -130,13 +131,15 @@ function imported(store, files, { label = 'recorded', url, config = {} } = {}) {
     order = new OrderBook(),
     table = new ScriptBook(),
     sockets = new SocketBook(),
-    unkept = new UnkeptBook();
+    unkept = new UnkeptBook(),
+    stored = new StoredValues();
   engine.seen = (r) => {
     answers.add(r);
     order.add(r);
     table.add(r);
     sockets.add(r);
     unkept.add(r);
+    stored.add(r);
     const f = r.fields,
       ms = r.time / 1e6;
     if (r.kind === 'StreamBegin' || r.kind === 'RealmBegin') realms.began(r);
@@ -227,6 +230,9 @@ function imported(store, files, { label = 'recorded', url, config = {} } = {}) {
       else moves.push(i);
     }
   requests.sort((a, b) => (a.hops[0]?.at ?? 0) - (b.hops[0]?.at ?? 0));
+  const talked = [],
+    frame = (place, address, { sent, opcode, bytes }) =>
+      talked.push({ instance, place: J(place), url: address, direction: sent ? 'sent' : 'received', opcode, bytes });
   for (const r of requests) {
     if (!r.hops.length) continue;
     const begun = r.hops[0].at / 1e6,
@@ -269,6 +275,7 @@ function imported(store, files, { label = 'recorded', url, config = {} } = {}) {
       if (r.isPrivate) owners.add(h, [SENT_IN_PRIVATE]);
       const place = placeAs(h, { home: asker?.home ?? born?.realm, url: h.url, page, time: begun, mark: [r.process] });
       owners.add(undefined, sitesInHeaders(h.sent), sitesInHeaders(h.got));
+      const came = end ? r.ended : r.hops[n + 1].at; // As in network.js
       const row = store.insert('requests', {
         instance,
         place: J(place),
@@ -284,19 +291,12 @@ function imported(store, files, { label = 'recorded', url, config = {} } = {}) {
         ...(h.uploads && r.upload.bytes.length && { req_body: store.put(r.upload.bytes) }),
         ...(end && r.body.bytes.length && { resp_body: store.put(r.body.bytes) }),
         ...(end && r.error && { error: `net error ${r.error}` }),
+        ...(came !== undefined && h.began && !r.error && { moments: J([h.at, h.began, came]) }),
       });
       if (h.uploads && !r.upload.whole)
         store.insert('gaps', { instance, what: 'upload', detail: `request ${row}: part of what was sent was lost` });
       if (end && socket) {
-        for (const m of socket.messages)
-          store.insert('frames', {
-            instance,
-            place: J(place),
-            url: h.url,
-            direction: m.sent ? 'sent' : 'received',
-            opcode: m.opcode,
-            body: store.put(m.bytes),
-          });
+        for (const m of socket.messages) frame(place, h.url, m);
         if (!socket.whole)
           store.insert('gaps', { instance, what: 'socket', detail: `request ${row}: part of its messages was lost` });
       } else if (end && !r.body.whole)
@@ -367,14 +367,7 @@ function imported(store, files, { label = 'recorded', url, config = {} } = {}) {
         });
       const place = placeAs(Object.assign(channels.get(key), { item }), { ...i, page });
       const m = messages.at(-1);
-      store.insert('frames', {
-        instance,
-        place: J(place),
-        url: item.url,
-        direction: m.sent ? 'sent' : 'received',
-        opcode: m.opcode,
-        body: store.put(m.bytes),
-      });
+      frame(place, item.url, m);
       if (!m.whole)
         store.insert('gaps', {
           instance,
@@ -382,6 +375,7 @@ function imported(store, files, { label = 'recorded', url, config = {} } = {}) {
           detail: `${item.url}: only the first ${m.bytes.length} of ${m.size} bytes of a message were kept`,
         });
     }
+  store.putFrames(talked);
   for (const channel of channels.values()) {
     const { item, ...rest } = channel,
       event = { ...rest, ...item };
@@ -424,6 +418,7 @@ function imported(store, files, { label = 'recorded', url, config = {} } = {}) {
         sockets,
         unkept: unkept.readings(),
       }),
+      ...stored.keep(store),
       pages: [...pages.values()],
     }),
   });

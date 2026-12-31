@@ -1,5 +1,6 @@
 // Saved sessions can run again offline. A recording that is only a file, or the browser that is open now, gets a saved
-// session of its own in a store of its own, which is removed at the end. So every tool can be asked about any recording.
+// session of its own in a store of its own, which is removed at the end. So every tool can be asked about any
+// recording.
 import fs from 'node:fs';
 import { borrow } from './stepper.js';
 

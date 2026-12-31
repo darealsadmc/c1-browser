@@ -105,7 +105,8 @@ What is compared (`src/sent-fields.js`):
 | What | How |
 |---|---|
 | address, body, order of names, bytes of a request | as sent |
-| messages of WebSockets, WebTransport and data channels | by connection and place: `WebSocket wss://host/path message#3 data` |
+| order of requests (`src/request-moves.js`) | between requests that scripts of one page or one worker asked for. The one that changed places with most others is named first, then the next, `GET https://host/a#1 (order of requests)`: few, not always the fewest. What changes places between the runs with nothing changed is left out |
+| messages of WebSockets, WebTransport and data channels | by connection and place: `WebSocket wss://host/path message#3 data`. The same letters as bytes and not as text are a difference in `(bytes)` |
 | headers that no script can set (`Cookie`, `User-Agent`, `Origin`, `Sec-*` and the rest of Chromium's list) | not compared |
 | headers that a script can set and the browser sets too (`Accept`, `Range`, `Cache-Control` ...) | only where a replay has them. No request of a replay goes to a server, and the browser adds its own on that way, so what a replay has was set in the page |
 | `Referer` | between the two replays: on the way to a server it can be made shorter |
@@ -117,7 +118,8 @@ fields that are in no message.
 It names requests as well whose body one of the runs did not record. Their fields are left out in all runs, and as long as nothing else is different
 the verdict is `undecided`.
 
-Not covered: the answers of servers are the recorded ones, also to a request with other contents. A worker asks `WorkerNavigator`, which is
+Not covered: the order of a message and a request, or of messages of two connections, and of requests that no script or another thread asked
+for. The answers of servers are the recorded ones, also to a request with other contents. A worker asks `WorkerNavigator`, which is
 another API; `change.not_changed` names it.
 
 ## Another script in the place of a recorded one
@@ -231,6 +233,7 @@ next, `core/c1/turn_order.cc`, and only in a replay; all others ask it.
 | the parser | it stops behind the recorded tag and goes on in its turn | `HTMLDocumentParser` |
 | events from a queue (media and others), `load` and `error` of images | yes, when code listens | `EventQueue`, `ImageLoader` |
 | the end of an answer of the network | since build 53, until the code has run that ran before it | `ResourceLoader`, through `ResourceLoadObserver::C1MustWait` |
+| answers of the network among each other | yes, each until those before it are there | `src/answer-order.js` |
 | module scripts, scripts without an address, answers given to `fetch` and XMLHttpRequest, all other events, promises, idle callbacks | no | |
 
 - The order is there before the first code of a page runs, and not only with the first answer that it asks for (issue 114).
@@ -259,6 +262,12 @@ next, `core/c1/turn_order.cc`, and only in a replay; all others ask it.
   says so: which turn it waited for and what went first instead. These are per thread; a page with frames of other sites has several.
 - Between threads nothing else is needed: a message cannot come before it was sent.
 
+Which of two answers comes first is decided outside of the engine: `Fetch.requestPaused` holds every request, and `src/answer-order.js` answers
+it when all that had ended before it have ended. The moments are kept with each request (`moments`: asked, begun, ended). What was asked for
+after an answer had begun is not waited for, since it can come from that answer, as the scripts of a page do. When nothing moved for a second
+(five while an answer is on its way) and the page is free, the missing ones are passed over and the gap `replay-order` counts them. After five
+times in a row nothing is held. Sessions saved before have no moments and are answered at once.
+
 Why it has to be held. Each of these is decided by real time, which no tape gives back:
 
 - The HTML parser gives the thread back when it has worked for 10 ms (`GetDefaultTimedBudget` in `html_document_parser.cc`). Whether a redraw or an
@@ -272,6 +281,8 @@ Known limits:
 
 - A script is held by the address it was asked for. After a redirect, or with a `sourceURL` in it, the recording has another name, and it is
   not held. `c1 replay` still names the first turn that came in another order.
+- An answer is given whole. A page that reads the first bytes of a long one, or only waits for its head, gets them where the end was.
+- Between an answer and a timer or a message nothing decides yet but the engine: see the table.
 - An older recording does not say where the parser stopped or when an answer ended. It is replayed with the rest.
 - All answers go through one debugging connection as base64. A small script that was asked for together with 20 answers of 1 MB ran after
   780 ms in the recording and after 1,350 to 1,440 ms in three replays, with 92 to 173 redraws before it and not none

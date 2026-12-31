@@ -1,4 +1,5 @@
-// A replay is ended when its time is over. A script that was not reached may then only have been late, and that is told.
+// A replay is ended when its time is over. A script that was not reached may then only have been late, and that is
+// told.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';

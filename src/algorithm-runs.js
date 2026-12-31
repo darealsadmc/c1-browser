@@ -86,6 +86,21 @@ const other = (x, y, z) => both(z, x, y);
 const repeated = (rounds) => rounds.flatMap((r) => [r, r, r, r].flat());
 
 /**
+ * Two equal words can change places without giving anything else, so it does not show which of them a step takes.
+ * `lists`: the words of each block or key. Gives { open } if that is so for all of them, { unseen } for some.
+ */
+function hiddenOrder(lists, whose) {
+  const size = lists[0].length;
+  const places = range(size, (n) => lists.map((words) => words[n]).join());
+  const equal = places.filter((x) => places.indexOf(x) !== places.lastIndexOf(x)).length;
+  if (new Set(places).size === 1)
+    return {
+      open: `its calculation: all ${size} words of ${whose} are equal, so which one a step takes does not show`,
+    };
+  return equal ? { unseen: `which word of ${whose} a step takes: ${equal} of ${size} are equal to another one` } : {};
+}
+
+/**
  * All blocks from the numbers of the standard on, also those that go on where another one ended. `blocksFrom(start,
  * budget)` gives { words, next: the numbers that the block after it begins with }, `replay(start, words, made)` says
  * all that a block makes.
@@ -95,23 +110,22 @@ function everyBlock(values, { start, steps, constants, blocksFrom, replay }) {
   const budget = new Budget();
   const waiting = [start];
   const seen = new Set([start.join()]);
-  let count = 0;
-  let isOrdered = false; // With 16 equal words nobody sees which one a step takes
+  const blocks = [];
   for (const from of waiting) {
     made.add(...from);
     for (const { words, next } of blocksFrom(from, budget)) {
       if (!next.every((x) => values.has(x))) continue;
-      count++;
-      isOrdered ||= new Set(words.slice(0, 16)).size > 1;
+      blocks.push(words.slice(0, 16));
       replay(from, words, made);
       made.result(...next);
       if (!seen.has(next.join())) waiting.push(next);
       seen.add(next.join());
     }
   }
-  if (!count || !isOrdered) return null;
+  const count = blocks.length;
+  if (!count) return null;
   const compared = count === 1 ? `a block of ${steps} steps` : `${count} blocks of ${steps} steps`;
-  return { compared, made, constants, unit: 'steps' };
+  return { compared, made, constants, unit: 'steps', ...hiddenOrder(blocks, 'the block') };
 }
 /** The states after a step that uses one word of the block: `apply(state, word)`, and whether all it made is known. */
 function* withWord(values, { state, words }, at, { apply, made, budget }) {
@@ -353,7 +367,7 @@ function chain(values, start, step, note) {
   return longest;
 }
 const FNV = [0x811c9dc5, 0x1000193];
-const USES_FNV = [`* ${FNV[1]}`, '<< 24']; // Also written out as a sum of shifts
+const USES_FNV = [`* ${FNV[1]}`]; // A sum of shifts counts as the product, see src/held-values.js
 function fnv(values, isMixedFirst) {
   const wordsOf = (h, c) => {
     const first = isMixedFirst ? u32(h ^ c) : times(h, FNV[1]);
@@ -441,6 +455,7 @@ function murmur3(values) {
   const count = new Set(real.map((r) => r.x)).size;
   const before = new Map(real.map(({ x, from }) => [afterOf(x), from]));
   const goesOn = new Set(real.map((r) => r.from));
+  const isMixedIn = (last) => rests.some((rest) => isMixed(values, u32(last ^ rest)));
   const isEnded = (last) => {
     const seen = new Set();
     for (let h = last; before.has(h) && !seen.has(h); h = before.get(h)) seen.add(h);
@@ -450,8 +465,9 @@ function murmur3(values) {
   };
   const constants = [`+ ${MURMUR[2]}`, `* ${MURMUR[0]}`, `* ${MURMUR[1]}`];
   const compared = count > 1 ? `${count} rounds` : 'a round';
-  const isWhole = [...before.keys()].every((h) => goesOn.has(h) || isEnded(h));
-  const open = isWhole ? null : `its calculation: ${compared}, but not followed by the length and the final mix`;
+  const left = [...before.keys()].filter((h) => !goesOn.has(h) && !isEnded(h));
+  const lacks = left.every(isMixedIn) ? 'the final mix follows without the length' : 'the final mix does not follow';
+  const open = left.length ? `its calculation: ${compared}, but ${lacks}` : null;
   return { compared, open, made, constants, unit: 'rounds' };
 }
 const FINAL = [0x85ebca6b, 0xc2b2ae35];
@@ -528,6 +544,7 @@ function cipher(values, isX) {
   const budget = new Budget(MOST / 4);
   const made = new Made();
   const seen = new Set();
+  const keys = [];
   let known = null; // The key of the first block: the others are found faster with it
   for (const b of values) {
     if (![b << 4, b >>> 5].every((x) => values.has(u32(x)))) continue;
@@ -541,6 +558,7 @@ function cipher(values, isX) {
           if ([...next(64, end)].length) return null;
           seen.add(`${a} ${b}`);
           known ??= end.key;
+          keys.push(end.key);
           replay([a, b], end.key);
         }
       }
@@ -548,7 +566,7 @@ function cipher(values, isX) {
   }
   if (!seen.size) return null;
   const compared = seen.size === 1 ? '32 rounds' : `${seen.size} blocks of 32 rounds`;
-  return { compared, made, constants: [`+ ${DELTA}`], unit: 'rounds' };
+  return { compared, made, constants: [`+ ${DELTA}`], unit: 'rounds', ...hiddenOrder(keys, 'its key') };
 
   function replay(v, key) {
     let now = 0;
@@ -647,22 +665,19 @@ export function compareRun(name, run) {
     return { notCompared: [`its calculation: only ${count} in the recording are those of the standard`] };
   }
   if (found.open) return { notCompared: [found.open] };
-  return { compared: found.compared, notCompared: [AROUND.find(([names]) => names.test(name))[1]] };
+  const around = AROUND.find(([names]) => names.test(name))[1];
+  return { compared: found.compared, notCompared: [around, ...(found.unseen ? [found.unseen] : [])] };
 }
 /**
  * What some steps of a lifted recording read and made, as 32 bits without a sign: { values: all numbers, lines: Map of
  * the address of an instruction -> for each time that it ran a list of the numbers that it gave the program }.
+ * `addressed`: the numbers of which the addresses of these steps were made.
  */
-export function numbersOf(steps) {
-  const values = new Set();
+export function numbersOf(steps, addressed = []) {
+  const values = new Set(addressed);
   const lines = new Map();
   const add = (v) => Number.isInteger(v) && values.add(u32(v));
-  const visit = (node) => {
-    add(node.v);
-    node.args?.forEach(visit);
-  };
-  for (const { pc, read, stretches = [] } of steps) {
-    if (read) visit(read);
+  for (const { pc, stretches = [] } of steps) {
     const given = [];
     for (const { effects } of stretches) {
       for (const { v, target } of effects) {

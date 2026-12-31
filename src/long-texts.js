@@ -33,12 +33,22 @@ function* longLiterals(source) {
 }
 
 const known = new WeakMap(); // Records -> their texts, since each recording is read several times
+export const bothLongTexts = (records) => LongTexts.both(records);
 export function longTexts(records) {
   if (!known.has(records)) known.set(records, new LongTexts(records));
   return known.get(records);
 }
 
 class LongTexts {
+  /** The long constants of a recording, and what else its source may have: for a reader that is no JavaScript. */
+  static both(records) {
+    const all = new LongTexts(records);
+    const constants = [...all.#constants().values()].flatMap((same) => [...same]);
+    all.#addSource();
+    const known = new Set(constants);
+    const inSource = [...all.#byLength.values()].flatMap((same) => [...same]).filter((text) => !known.has(text));
+    return { constants, inSource };
+  }
   #records;
   #byLength = null;
   #fromSource = false;
@@ -57,12 +67,15 @@ class LongTexts {
     const found = this.#find(beginning, length);
     if (found !== undefined || this.#fromSource) return found ?? null;
     // Texts inside of literals such as { code: "..." } are in the source only.
+    this.#addSource();
+    return this.#find(beginning, length) ?? null;
+  }
+  #addSource() {
     this.#fromSource = true;
     for (const { kind, fields } of this.#records) {
       if (kind !== 'ScriptCompiled' || !(fields.source?.length > LONG) || typeof fields.source !== 'string') continue;
       for (const text of longLiterals(fields.source)) this.#add(text);
     }
-    return this.#find(beginning, length) ?? null;
   }
   // undefined if there is none, null if there are several.
   #find(beginning, length) {

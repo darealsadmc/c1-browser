@@ -4,7 +4,13 @@ import { Reader } from './reader.js';
 import { matches, parseRules, subject } from './rules.js';
 
 const QUIET = 30000; // The same rule on the same page speaks up once in this time.
-const SAY = { take: 'read', send: 'sent something to', store: 'wrote the cookie', message: 'sent a message with', wasm: 'called the WASM function' };
+const SAY = {
+  take: 'read',
+  send: 'sent something to',
+  store: 'wrote the cookie',
+  message: 'sent a message with',
+  wasm: 'called the WASM function',
+};
 const reader = new Reader({ light: true, question: 'state?background' });
 const started = Date.now();
 const spoken = new Map();

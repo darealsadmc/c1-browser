@@ -1,5 +1,7 @@
 // Functions of the language with a small example of each:
 // [name, code, input that is recorded, that of the second recording, others…]
+import { INTERNATIONAL } from './international.js';
+
 const same = (names, make, inputs) => names.map((name) => [name, make(name), ...inputs]);
 const last = (name) => name.split('.').at(-1);
 
@@ -38,7 +40,7 @@ const math = [
     [7, 0.5],
   ]),
   ['Math.imul', 'Math.imul(x, y)', [123456789, 31], [987654321, 33], [-5, 77], [2 ** 31, 3]],
-  ['Math.random', 'Math.random() < 2 ? x : y', [1, 0], [2, 0], [3, 0], [4, 0]],
+  ['Math.random', 'Math.random() < 2 ? x : y', [1, 5], [2, 6], [3, 7], [4, 8]],
 ];
 
 const string = [
@@ -85,7 +87,7 @@ const array = [
   ...same(['Array.prototype.reduce', 'Array.prototype.reduceRight'], (name) => `x.${last(name)}((sum, one) => sum * 3 + one, y)`, LISTS_AND), // prettier-ignore
   ['Array.prototype.forEach', '((sum) => (x.forEach((one) => (sum += one * y)), sum))(0)', ...LISTS_AND],
   ['Array.prototype.slice', 'x.slice(y, z)', [[1, 2, 3, 4], 1, 3], [[5, 6, 7, 8], 0, 2], [[9, 10], 1, 2], [[1, 2, 3], -2, 3]], // prettier-ignore
-  ['Array.prototype.splice', '[x.splice(y, z), x]', [[1, 2, 3, 4], 1, 2], [[5, 6, 7, 8], 0, 2], [[9, 10], 1, 1], [[1, 2, 3], 0, 1]], // prettier-ignore
+  ['Array.prototype.splice', '[x.splice(y, z), x]', [[1, 2, 3, 4], 1, 2], [[5, 6, 7, 8], 0, 3], [[9, 10], 1, 1], [[1, 2, 3], 0, 1]], // prettier-ignore
   ['Array.prototype.toSpliced', 'x.toSpliced(y, 1, z)', [[1, 2, 3, 4], 1, 7], [[5, 6, 7, 8], 0, 9], [[9, 10], 1, 8], [[1, 2, 3], 2, 5]], // prettier-ignore
   ['Array.prototype.with', 'x.with(y, z)', [[1, 2, 3, 4], 1, 7], [[5, 6, 7, 8], 0, 9], [[9, 10], 1, 8], [[1, 2, 3], 2, 5]], // prettier-ignore
   ['Array.prototype.copyWithin', 'x.copyWithin(0, y)', [[1, 2, 3, 4], 2], [[5, 6, 7, 8], 1], [[9, 10], 1], [[1, 2, 3], 2]], // prettier-ignore
@@ -287,4 +289,333 @@ const others = [
   ...DATE_PARTS.map((part) => [`Date.prototype.getUTC${part}`, `new Date(x * 1.000123).getUTC${part}()`, ...TIMES]),
 ];
 
-export const FUNCTIONS = [...math, ...string, ...array, ...typed, ...dataView, ...object, ...collections, ...others];
+// The clock of the computer that answers must not matter, so what is local is asked for at noon and compared as a time.
+const LOCAL = 'new Date(2024, 0, 15 + (x % 9), 12, 30, 15, 250)';
+const SMALL = [[1], [2], [5], [7]];
+const localParts = 'Date Day FullYear Hours Milliseconds Minutes Month Seconds'.split(' ');
+const setters = 'Date FullYear Hours Milliseconds Minutes Month Seconds'.split(' ');
+const dates = [
+  ...localParts.map((part) => [`Date.prototype.get${part}`, `${LOCAL}.get${part}() * 10 + x`, ...SMALL]),
+  ...setters.map((part) => [`Date.prototype.set${part}`, `new Date(${LOCAL}.set${part}(x)).get${part}()`, ...SMALL]),
+  ...setters.map((part) => [`Date.prototype.setUTC${part}`, `new Date(86400000 * 365).setUTC${part}(x)`, ...SMALL]),
+  ['Date.prototype.setTime', 'new Date(0).setTime(x)', ...TIMES],
+  ['Date.prototype.valueOf', 'new Date(x).valueOf()', ...TIMES],
+  ['Date.prototype.toJSON', 'new Date(x).toJSON()', ...TIMES],
+  ['Date.prototype.getYear', `${LOCAL}.getYear() + x`, ...SMALL],
+  ['Date.prototype.setYear', `new Date(${LOCAL}.setYear(90 + x)).getFullYear()`, ...SMALL],
+  ['Date.prototype.getTimezoneOffset', 'new Date(x).getTimezoneOffset() * 0 + x', ...TIMES],
+  ...same(['toString', 'toDateString', 'toTimeString', 'toLocaleString', 'toLocaleDateString', 'toLocaleTimeString'].map((name) => `Date.prototype.${name}`), (name) => `new Date(x).${last(name)}()`, TIMES), // prettier-ignore
+  ['Date.prototype[Symbol.toPrimitive]', "new Date(x)[Symbol.toPrimitive]('number')", ...TIMES],
+  ['Date.now', 'Date.now() > x ? y : 0', [1, 2], [2, 3], [3, 4], [4, 5]],
+];
+
+const FLAGGED = [['g'], ['i'], ['gimsuyd'], ['v']];
+const flagOf = { dotAll: 's', global: 'g', hasIndices: 'd', ignoreCase: 'i', multiline: 'm', sticky: 'y', unicode: 'u', unicodeSets: 'v' }; // prettier-ignore
+const CUT = [['a1b22c'], ['3de45'], ['f6g7h'], ['ij']];
+// What the last match left behind, under both of its names. The names with a sign can only be read with brackets.
+const LEFT = { input: '$_', lastMatch: '$&', lastParen: '$+', leftContext: '$`', rightContext: "$'" };
+const leftBy = (name) => `(/([a-z])(\\d)/.exec(x), RegExp[${JSON.stringify(name)}])`;
+const MATCHED = [['--a1+'], ['b2 '], ['..c3..'], ['d4e5']];
+const nine = '/(.)(.)(.)(.)(.)(.)(.)(.)(.)/';
+const expressions = [
+  ...Object.entries(flagOf).map(([name, flag]) => [`get RegExp.prototype.${name}`, `new RegExp('a', x).${name}`, [flag], [flag === 'g' ? 'gi' : `${flag}g`], [''], [flag]]), // prettier-ignore
+  ['get RegExp.prototype.flags', "new RegExp('a', x).flags", ...FLAGGED],
+  ['get RegExp.prototype.source', 'new RegExp(x).source', ['a+'], ['b/c'], ['[d]'], ['']],
+  ['RegExp.prototype.toString', "new RegExp(x, 'g').toString()", ['a+'], ['b/c'], ['[d]'], ['e']],
+  ['RegExp.prototype.compile', '/z/.compile(x).test(y)', ['a+', 'baa'], ['c', 'd'], ['^e', 'fe'], ['g$', 'hg']],
+  ['RegExp.prototype[Symbol.match]', '/\\d/g[Symbol.match](x)', ...CUT],
+  ['RegExp.prototype[Symbol.matchAll]', '[.../\\d/g[Symbol.matchAll](x)].length', ...CUT],
+  ['RegExp.prototype[Symbol.replace]', "/\\d/g[Symbol.replace](x, '-')", ...CUT],
+  ['RegExp.prototype[Symbol.search]', '/\\d/[Symbol.search](x)', ...CUT],
+  ['RegExp.prototype[Symbol.split]', '/\\d+/[Symbol.split](x)', ...CUT],
+  ['RegExpStringIterator.prototype.next', 'x.matchAll(/\\d/g).next().done', ...CUT],
+  ['RegExp.escape', 'RegExp.escape(x)', ['a.b'], ['(c)'], ['d+e'], ['f']],
+  ['get RegExp[Symbol.species]', '(RegExp[Symbol.species] === RegExp) + x', ...SMALL],
+  ...Object.entries(LEFT)
+    .flat()
+    .map((name) => [`get RegExp.${name}`, leftBy(name), ...MATCHED]),
+  ...Array.from({ length: 9 }, (_, k) => [`get RegExp.$${k + 1}`, `(${nine}.exec(x), RegExp.$${k + 1})`, ['abcdefghi'], ['123456789'], ['jklmnopqr'], ['ABCDEFGHI']]), // prettier-ignore
+];
+
+const TAGS = 'big blink bold fixed italics small strike sub sup'.split(' ');
+const markup = [
+  ...TAGS.map((name) => [`String.prototype.${name}`, `x.${name}()`, ['a'], ['b'], ['c'], ['<d>']]),
+  ...['anchor', 'fontcolor', 'fontsize', 'link'].map((name) => [`String.prototype.${name}`, `x.${name}(y)`, ['a', 'b'], ['c', 'd'], ['e', '"'], ['f', '1']]), // prettier-ignore
+];
+
+const RUN = [[[1, 2, 3, 4]], [[5, 6, 7]], [[8, 9, 10, 11, 12]], [[2, 4]]];
+const stepped = (code) => `(() => { ${code} })()`;
+const iterators = [
+  ...['map((a) => a * 2)', 'filter((a) => a % 2)', 'take(2)', 'drop(1)', 'flatMap((a) => [a, a])'].map((call) => [`Iterator.prototype.${call.split('(')[0]}`, `[...x.values().${call}]`, ...RUN]), // prettier-ignore
+  ['Iterator.prototype.toArray', 'x.values().toArray()', ...RUN],
+  ['Iterator.prototype.reduce', 'x.values().reduce((a, b) => a * 3 + b)', ...RUN],
+  ['Iterator.prototype.forEach', stepped('let n = 0; x.values().forEach((a) => (n = n * 3 + a)); return n;'), ...RUN],
+  ['Iterator.prototype.some', 'x.values().some((a) => a > 8)', ...RUN],
+  ['Iterator.prototype.every', 'x.values().every((a) => a < 8)', ...RUN],
+  ['Iterator.prototype.find', 'x.values().find((a) => a > 1)', ...RUN],
+  ['Iterator.prototype[Symbol.iterator]', '[...x.values()[Symbol.iterator]()]', ...RUN],
+  ['Iterator.from', '[...Iterator.from(x)]', ...RUN],
+  ['ArrayIterator.prototype.next', 'x.values().next().value', ...RUN],
+  ['StringIterator.prototype.next', 'x[Symbol.iterator]().next().value', ['ab'], ['cd'], ['ef'], ['g']],
+  ['MapIterator.prototype.next', 'new Map([[x, y]]).entries().next().value', ['a', 1], ['b', 2], ['c', 3], ['d', 4]],
+  ['SetIterator.prototype.next', 'new Set([x]).values().next().value', ...SMALL],
+  ['IteratorHelper.prototype.next', 'x.values().map((a) => a + 1).next().value', ...RUN],
+  ['IteratorHelper.prototype.return', stepped('const i = x.values().map((a) => a + 1); const { value } = i.next(); i.return(); return [value, i.next().done];'), ...RUN], // prettier-ignore
+  ['Generator.prototype.next', stepped('function* g() { const a = yield x; yield a * 2; } const i = g(); return [i.next().value, i.next(y).value];'), [1, 5], [2, 6], [3, 7], [4, 8]], // prettier-ignore
+  ['Generator.prototype.return', stepped('function* g() { try { yield x; } finally { yield y; } } const i = g(); i.next(); return [i.return(3).value, i.next().value];'), [1, 5], [2, 6], [3, 7], [4, 8]], // prettier-ignore
+  ['Generator.prototype.throw', stepped('function* g() { try { yield x; } catch (e) { yield e + y; } } const i = g(); i.next(); return i.throw(10).value;'), [1, 5], [2, 6], [3, 7], [4, 8]], // prettier-ignore
+];
+
+const FAULTS = 'Error EvalError RangeError ReferenceError SyntaxError TypeError URIError'.split(' ');
+const TEXTS = [['a'], ['b'], ['c'], ['']];
+const faults = [
+  ...FAULTS.map((name) => [name, `String(new ${name}(x))`, ...TEXTS]),
+  ['AggregateError', 'new AggregateError([x, 1], "m").errors', ...SMALL],
+  ['SuppressedError', 'new SuppressedError(x, y, "m").suppressed', [1, 2], [3, 4], [5, 6], [7, 8]],
+  ['Error.prototype.toString', 'Error.prototype.toString.call({ name: x, message: y })', ['a', 'b'], ['c', 'd'], ['e', ''], ['', 'f']], // prettier-ignore
+  ['Error.isError', 'Error.isError(x > 4 ? new Error("m") : x)', [5], [6], [1], [7]],
+  ['Error.captureStackTrace', stepped('const o = { x }; Error.captureStackTrace(o); return typeof o.stack + o.x;'), ...SMALL], // prettier-ignore
+];
+
+const KEYED = [[{ a: 1, b: 2 }, 'a'], [{ a: 3, b: 4 }, 'b'], [{ a: 5, b: 6 }, 'a'], [{ a: 7, b: 8 }, 'c']]; // prettier-ignore
+const objects = [
+  ['Proxy', 'new Proxy(x, { get: (o, k) => `${k}${o[k]}` })[y]', ...KEYED],
+  ['Proxy.revocable', stepped('const { proxy, revoke } = Proxy.revocable(x, {}); const a = proxy[y]; revoke(); try { return proxy[y]; } catch (e) { return [a ?? 0, e.name]; }'), ...KEYED], // prettier-ignore
+  ['WeakMap', 'new WeakMap([[x, y]]).get(x)', ...KEYED],
+  ['WeakMap.prototype.get', 'new WeakMap([[x, y]]).get(x)', ...KEYED],
+  ['WeakMap.prototype.set', 'new WeakMap().set(x, y).get(x)', ...KEYED],
+  ['WeakMap.prototype.has', 'new WeakMap([[x, 1]]).has(y === "c" ? {} : x)', ...KEYED],
+  [
+    'WeakMap.prototype.delete',
+    stepped('const m = new WeakMap([[x, y]]); return [m.delete(x), m.has(x), y];'),
+    ...KEYED,
+  ],
+  ['WeakSet', 'new WeakSet([x]).has(y === "c" ? {} : x)', ...KEYED],
+  ['WeakSet.prototype.has', 'new WeakSet([x]).has(y === "c" ? {} : x)', ...KEYED],
+  ['WeakSet.prototype.add', 'new WeakSet().add(x).has(y === "c" ? {} : x)', ...KEYED],
+  ['WeakSet.prototype.delete', stepped('const m = new WeakSet([x]); return [m.delete(x), m.has(x), y];'), ...KEYED],
+  ['WeakRef', 'new WeakRef(x).deref()[y] ?? 0', ...KEYED],
+  ['WeakRef.prototype.deref', 'new WeakRef(x).deref()[y] ?? 0', ...KEYED],
+  ['Object.prototype.__defineGetter__', stepped('const o = {}; o.__defineGetter__(x, () => y); return o[x];'), ['a', 1], ['b', 2], ['c', 3], ['d', 4]], // prettier-ignore
+  ['Object.prototype.__defineSetter__', stepped('let n = 0; const o = {}; o.__defineSetter__(x, (v) => (n = v * 2)); o[x] = y; return n;'), ['a', 1], ['b', 2], ['c', 3], ['d', 4]], // prettier-ignore
+  ['Object.prototype.__lookupGetter__', '({ get a() { return y; } }).__lookupGetter__("a")() + x', [1, 5], [2, 6], [3, 7], [4, 8]], // prettier-ignore
+  ['Object.prototype.__lookupSetter__', 'typeof ({ set a(v) {} }).__lookupSetter__(x)', ['a'], ['b'], ['c'], ['a']],
+  ['get Object.prototype.__proto__', 'Object.create(x).__proto__[y] ?? 0', ...KEYED],
+  ['set Object.prototype.__proto__', stepped('const o = {}; o.__proto__ = x; return o[y] ?? 0;'), ...KEYED],
+  ['Function.prototype[Symbol.hasInstance]', 'Array[Symbol.hasInstance](x)', [[1]], [2], [{}], [[3]]],
+  ['Symbol', 'typeof Symbol(x) + x', ...TEXTS],
+  ['Symbol.keyFor', 'Symbol.keyFor(Symbol.for(x))', ...TEXTS],
+  ['Symbol.prototype.toString', 'Symbol(x).toString()', ...TEXTS],
+  ['Symbol.prototype.valueOf', 'Symbol(x).valueOf().description', ...TEXTS],
+  ['Symbol.prototype[Symbol.toPrimitive]', 'Symbol(x)[Symbol.toPrimitive]().description', ...TEXTS],
+  ['Boolean.prototype.toString', '(x > 4).toString()', [5], [6], [1], [7]],
+  ['Boolean.prototype.valueOf', '(x > 4).valueOf()', [5], [6], [1], [7]],
+  ['BigInt.prototype.valueOf', 'Number(BigInt(x).valueOf())', ...SMALL],
+  ['eval', 'eval(x)', ['1+2'], ['3*4'], ['5-6'], ['7']],
+  ['GeneratorFunction', '[...new (function* () {}).constructor("a", "yield a; yield a * 2")(x)]', ...SMALL],
+];
+
+const buffers = [
+  ['get ArrayBuffer.prototype.byteLength', 'new ArrayBuffer(x).byteLength', ...SMALL],
+  ['get ArrayBuffer.prototype.maxByteLength', 'new ArrayBuffer(1, { maxByteLength: x + 8 }).maxByteLength', ...SMALL],
+  ['get ArrayBuffer.prototype.resizable', 'new ArrayBuffer(1, x > 4 ? { maxByteLength: 9 } : {}).resizable', [5], [6], [1], [7]], // prettier-ignore
+  ['ArrayBuffer.prototype.resize', stepped('const b = new ArrayBuffer(1, { maxByteLength: 9 }); b.resize(x); return b.byteLength;'), ...SMALL], // prettier-ignore
+  ['ArrayBuffer.prototype.transfer', '[...new Uint8Array(new Uint8Array(x).buffer.transfer())]', ...RUN],
+  ['ArrayBuffer.prototype.transferToFixedLength', '[...new Uint8Array(new Uint8Array(x).buffer.transferToFixedLength())]', ...RUN], // prettier-ignore
+  ['get ArrayBuffer.prototype.detached', stepped('const b = new ArrayBuffer(4); if (x > 4) b.transfer(); return b.detached;'), [5], [6], [1], [7]], // prettier-ignore
+  ['Uint8Array.prototype.toHex', 'new Uint8Array(x).toHex()', ...RUN],
+  ['Uint8Array.prototype.toBase64', 'new Uint8Array(x).toBase64()', ...RUN],
+  ['Uint8Array.fromHex', '[...Uint8Array.fromHex(x)]', ['0102'], ['a0ff'], ['7f'], ['00c1d2']],
+  ['Uint8Array.fromBase64', '[...Uint8Array.fromBase64(x)]', ['AQI='], ['oP8='], ['fw=='], ['AMHS']],
+  ['Uint8Array.prototype.setFromHex', stepped('const b = new Uint8Array(4); b.setFromHex(x); return [...b];'), ['0102'], ['a0ff'], ['7f'], ['00c1d2']], // prettier-ignore
+  ['Uint8Array.prototype.setFromBase64', stepped('const b = new Uint8Array(4); b.setFromBase64(x); return [...b];'), ['AQI='], ['oP8='], ['fw=='], ['AMHS']], // prettier-ignore
+  ['get TypedArray.prototype[Symbol.toStringTag]', 'new Uint8Array(x)[Symbol.toStringTag] + x', ...SMALL],
+  ['SharedArrayBuffer', 'new SharedArrayBuffer(x).byteLength', ...SMALL],
+  ['get SharedArrayBuffer.prototype.byteLength', 'new SharedArrayBuffer(x).byteLength', ...SMALL],
+  ['SharedArrayBuffer.prototype.slice', 'new SharedArrayBuffer(9).slice(x).byteLength', ...SMALL],
+];
+const COUNTED = [[12, 5], [9, 3], [255, 16], [7, 7]]; // prettier-ignore
+const atomics = [
+  ...['add', 'sub', 'and', 'or', 'xor', 'exchange', 'store'].map((name) => [`Atomics.${name}`, stepped(`const l = new Int32Array([x]); return [Atomics.${name}(l, 0, y), l[0]];`), ...COUNTED]), // prettier-ignore
+  ['Atomics.load', 'Atomics.load(new Int32Array([x, y]), 1)', ...COUNTED],
+  ['Atomics.compareExchange', stepped('const l = new Int32Array([x]); return [Atomics.compareExchange(l, 0, y, 1), l[0]];'), ...COUNTED], // prettier-ignore
+  ['Atomics.isLockFree', 'Atomics.isLockFree(x)', [1], [4], [3], [8]],
+  ['Atomics.notify', 'Atomics.notify(new Int32Array(new SharedArrayBuffer(8)), 0, x) + y', ...COUNTED],
+];
+
+// Each gives a promise. What it became is compared, see settled() in host.js.
+const PAIR = [[1, 5], [2, 6], [3, 7], [4, 8]]; // prettier-ignore
+const later = (code) => `(async () => { ${code} })()`;
+const promises = [
+  ['Promise', 'new Promise((ok) => ok(x + y))', ...PAIR],
+  ['Promise.resolve', 'Promise.resolve(x)', ...SMALL],
+  ['Promise.reject', later('try { await Promise.reject(x); } catch (e) { return e + y; }'), ...PAIR],
+  ['Promise.prototype.then', 'Promise.resolve(x).then((a) => a * y)', ...PAIR],
+  ['Promise.prototype.catch', 'Promise.reject(x).catch((a) => a * y)', ...PAIR],
+  ['Promise.prototype.finally', later('let n = 0; const a = await Promise.resolve(x).finally(() => (n = y)); return [a, n];'), ...PAIR], // prettier-ignore
+  ['Promise.all', 'Promise.all([x, Promise.resolve(y)])', ...PAIR],
+  ['Promise.allSettled', later('const l = await Promise.allSettled([x, Promise.reject(y)]); return l.map((o) => o.value ?? o.reason);'), ...PAIR], // prettier-ignore
+  ['Promise.any', 'Promise.any([Promise.reject(x), Promise.resolve(y)])', ...PAIR],
+  ['Promise.race', 'Promise.race([Promise.resolve(x), new Promise(() => {})])', ...SMALL],
+  ['Promise.withResolvers', stepped('const { promise, resolve } = Promise.withResolvers(); resolve(x * 2); return promise;'), ...SMALL], // prettier-ignore
+  ['Promise.try', 'Promise.try((a) => a + 1, x)', ...SMALL],
+  ['Array.fromAsync', 'Array.fromAsync(x, async (a) => a * 2)', ...RUN],
+  ['AsyncFunction', 'new (async () => {}).constructor("a", "return (await a) * 2")(x)', ...SMALL],
+  ['AsyncGenerator.prototype.next', later('async function* g() { yield x; yield y; } const l = []; for await (const a of g()) l.push(a); return l;'), ...PAIR], // prettier-ignore
+  ['AsyncGenerator.prototype.return', later('async function* g() { yield x; yield 9; } const i = g(); const { value } = await i.next(); return [value, (await i.return(y)).value];'), ...PAIR], // prettier-ignore
+  ['AsyncGenerator.prototype.throw', later('async function* g() { try { yield x; } catch (e) { yield e * 2; } } const i = g(); await i.next(); return (await i.throw(y)).value;'), ...PAIR], // prettier-ignore
+];
+
+const SET = "lastMatch $& lastParen $+ leftContext $` rightContext $'".split(' ');
+const setBy = (name) => `RegExp[${JSON.stringify(name)}]`;
+// Node has no Iterator.zip, Iterator.zipKeyed, Iterator.prototype.join, Iterator.prototype.includes and Math.sumPrecise
+// yet. The decompiled program runs there, so these stay without an example.
+const rare = [
+  ...['input', '$_'].map((name) => [`set RegExp.${name}`, stepped(`${setBy(name)} = x; return ${setBy(name)};`), ...TEXTS]), // prettier-ignore
+  ...[...SET, ...Array.from({ length: 9 }, (_, k) => `$${k + 1}`)].map((name) => [`set RegExp.${name}`, stepped(`/(.)(.)/.exec(x); ${setBy(name)} = 1; return [${setBy(name)}, x];`), ...MATCHED]), // prettier-ignore
+  ...['Array', 'Promise', 'ArrayBuffer', 'Map', 'Set', 'SharedArrayBuffer'].map((name) => [`get ${name}[Symbol.species]`, `(${name}[Symbol.species] === ${name}) + x`, ...SMALL]), // prettier-ignore
+  ['get TypedArray[Symbol.species]', '(Uint8Array[Symbol.species] === Uint8Array) + x', ...SMALL],
+  ['TypedArray', stepped('try { new (Object.getPrototypeOf(Uint8Array))(); } catch (e) { return e.name + x; }'), ...SMALL], // prettier-ignore
+  ['TypedArray.prototype.toLocaleString', 'new Uint16Array([x, y]).toLocaleString("en")', ...NUMBERS],
+  ['Number.prototype.toLocaleString', 'x.toLocaleString("en")', [1234.5], [98765], [0.25], [-1e6]],
+  ['BigInt.prototype.toLocaleString', 'BigInt(x).toLocaleString("en")', [12345], [9876], [5], [-1e6]],
+  [
+    'Date.prototype.toTemporalInstant',
+    'new Date(x).toTemporalInstant().epochMilliseconds',
+    [1234],
+    [98765],
+    [5],
+    [1e12],
+  ],
+  ['Iterator', '(Reflect.construct(Iterator, [], Array) instanceof Iterator) + x', ...SMALL],
+  ['Iterator.concat', '[...Iterator.concat(x, [1])]', ...RUN],
+  ['get Iterator.prototype[Symbol.toStringTag]', 'Iterator.prototype[Symbol.toStringTag] + x', ...SMALL],
+  ['set Iterator.prototype[Symbol.toStringTag]', stepped('const o = Object.create(Iterator.prototype); o[Symbol.toStringTag] = x; return String(o);'), ...TEXTS], // prettier-ignore
+  ['Iterator.prototype[Symbol.dispose]', stepped('const i = Iterator.from({ next: () => ({ value: x }), return: () => ({ value: y }) }); i[Symbol.dispose](); return i.next().value;'), [1, 5], [2, 6], [3, 7], [4, 8]], // prettier-ignore
+  ['WrapForValidIterator.prototype.next', 'Iterator.from({ next: () => ({ value: x }) }).next().value', ...SMALL],
+  ['WrapForValidIterator.prototype.return', 'Iterator.from({ next() {}, return: () => ({ value: x }) }).return().value', ...SMALL], // prettier-ignore
+  ['Map.prototype.getOrInsert', '[new Map([[1, y]]).getOrInsert(x, 3)]', [1, 5], [2, 6], [3, 7], [1, 8]],
+  ['Map.prototype.getOrInsertComputed', '[new Map([[1, y]]).getOrInsertComputed(x, (k) => k * 2)]', [1, 5], [2, 6], [3, 7], [1, 8]], // prettier-ignore
+  ['WeakMap.prototype.getOrInsert', 'new WeakMap().getOrInsert(x, y)', ...KEYED],
+  ['WeakMap.prototype.getOrInsertComputed', 'new WeakMap().getOrInsertComputed(x, (o) => o[y] ?? 0)', ...KEYED],
+  ['JSON.rawJSON', 'JSON.stringify([JSON.rawJSON(x)])', ['1'], ['"a"'], ['true'], ['1e3']],
+  ['JSON.isRawJSON', 'JSON.isRawJSON(x > 4 ? JSON.rawJSON("1") : x)', [5], [6], [1], [7]],
+  ['Function.prototype', '[Function.prototype(x) ?? x]', ...SMALL],
+  ['get Function.prototype.arguments', stepped('function f() { return f.arguments[0]; } return f(x);'), ...SMALL],
+  ['set Function.prototype.arguments', stepped('function f() { f.arguments = 1; return f.arguments[0]; } return f(x);'), ...SMALL], // prettier-ignore
+  ['get Function.prototype.caller', stepped('function f() { return f.caller; } function g() { return f() === g; } return g() + x;'), ...SMALL], // prettier-ignore
+  ['set Function.prototype.caller', stepped('function f() { f.caller = 1; return f.caller; } function g() { return f() === g; } return g() + x;'), ...SMALL], // prettier-ignore
+  ['AsyncGeneratorFunction', later('const G = (async function* () {}).constructor; const l = []; for await (const a of new G("a", "yield a; yield a * 2")(x)) l.push(a); return l;'), ...SMALL], // prettier-ignore
+  ['FinalizationRegistry', '(new FinalizationRegistry(() => {}) instanceof FinalizationRegistry) + x', ...SMALL],
+  ['FinalizationRegistry.prototype.register', '[new FinalizationRegistry(() => {}).register(x, y) ?? y]', ...KEYED],
+  ['FinalizationRegistry.prototype.unregister', stepped('const r = new FinalizationRegistry(() => {}); r.register({}, 1, x); return r.unregister(y === "c" ? {} : x);'), ...KEYED], // prettier-ignore
+  ['get SharedArrayBuffer.prototype.maxByteLength', 'new SharedArrayBuffer(1, { maxByteLength: x + 8 }).maxByteLength', ...SMALL], // prettier-ignore
+  ['get SharedArrayBuffer.prototype.growable', 'new SharedArrayBuffer(1, x > 4 ? { maxByteLength: 9 } : {}).growable', [5], [6], [1], [7]], // prettier-ignore
+  ['SharedArrayBuffer.prototype.grow', stepped('const b = new SharedArrayBuffer(1, { maxByteLength: 9999 }); b.grow(x + 1); return b.byteLength;'), ...SMALL], // prettier-ignore
+  ['Atomics.wait', 'Atomics.wait(new Int32Array(new SharedArrayBuffer(8)), 0, x, 0) + y', [1, 5], [2, 6], [0, 7], [4, 8]], // prettier-ignore
+  ['Atomics.waitAsync', 'Atomics.waitAsync(new Int32Array(new SharedArrayBuffer(8)), 0, x, 0).value + y', [1, 5], [2, 6], [0, 7], [4, 8]], // prettier-ignore
+  ['Atomics.pause', '[Atomics.pause() ?? x]', ...SMALL],
+];
+
+// Two values that are given back at the end of a block, the last one first.
+const stack = 'const l = [], s = new DisposableStack();';
+const asyncStack = 'const l = [], s = new AsyncDisposableStack();';
+const disposal = [
+  ['DisposableStack', stepped(`${stack} s.defer(() => l.push(x)); s.defer(() => l.push(y)); s.dispose(); return l;`)],
+  ['DisposableStack.prototype.use', stepped(`${stack} s.use({ [Symbol.dispose]: () => l.push(x) }); s.dispose(); return [l[0], y];`)], // prettier-ignore
+  ['DisposableStack.prototype.dispose', stepped(`${stack} s.defer(() => l.push(x)); s.dispose(); s.dispose(); return [...l, y];`)], // prettier-ignore
+  ['DisposableStack.prototype.adopt', stepped(`${stack} s.adopt(x, (a) => l.push(a * y)); s.dispose(); return l;`)],
+  ['DisposableStack.prototype.defer', stepped(`${stack} s.defer(() => l.push(x + y)); s.dispose(); return l;`)],
+  ['DisposableStack.prototype.move', stepped(`${stack} s.defer(() => l.push(x)); const t = s.move(); s.dispose(); l.push(y); t.dispose(); return l;`)], // prettier-ignore
+  ['get DisposableStack.prototype.disposed', stepped(`${stack} l.push(s.disposed, x); s.dispose(); l.push(s.disposed, y); return l;`)], // prettier-ignore
+  ['AsyncDisposableStack', later(`${asyncStack} s.defer(async () => l.push(x)); s.defer(() => l.push(y)); await s.disposeAsync(); return l;`)], // prettier-ignore
+  ['AsyncDisposableStack.prototype.use', later(`${asyncStack} s.use({ [Symbol.asyncDispose]: async () => l.push(x) }); await s.disposeAsync(); return [l[0], y];`)], // prettier-ignore
+  ['AsyncDisposableStack.prototype.disposeAsync', later(`${asyncStack} s.defer(() => l.push(x)); await s.disposeAsync(); await s.disposeAsync(); return [...l, y];`)], // prettier-ignore
+  ['AsyncDisposableStack.prototype.adopt', later(`${asyncStack} s.adopt(x, async (a) => l.push(a * y)); await s.disposeAsync(); return l;`)], // prettier-ignore
+  ['AsyncDisposableStack.prototype.defer', later(`${asyncStack} s.defer(async () => l.push(x + y)); await s.disposeAsync(); return l;`)], // prettier-ignore
+  ['AsyncDisposableStack.prototype.move', later(`${asyncStack} s.defer(() => l.push(x)); const t = s.move(); await s.disposeAsync(); l.push(y); await t.disposeAsync(); return l;`)], // prettier-ignore
+  ['get AsyncDisposableStack.prototype.disposed', later(`${asyncStack} l.push(s.disposed, x); await s.disposeAsync(); l.push(s.disposed, y); return l;`)], // prettier-ignore
+].map((one) => [...one, ...PAIR]);
+
+const HEAD = '0, 97, 115, 109, 1, 0, 0, 0';
+// f(a, b) = a + b
+const ADDS = `new Uint8Array([${HEAD}, 1, 7, 1, 96, 2, 127, 127, 1, 127, 3, 2, 1, 0, 7, 5, 1, 1, 102, 0, 0, 10, 9, 1, 7, 0, 32, 0, 32, 1, 106, 11])`; // prettier-ignore
+// Wants a function m.f
+const WANTS = `new Uint8Array([${HEAD}, 1, 4, 1, 96, 0, 0, 2, 7, 1, 1, 109, 1, 102, 0, 0])`;
+// One byte that its section "a" holds
+const HOLDS = `new Uint8Array([${HEAD}, 0, 3, 1, 97, x])`;
+const [added, table, memory, global, tag] = [
+  `const { exports } = new WebAssembly.Instance(new WebAssembly.Module(${ADDS}));`,
+  'const t = new WebAssembly.Table({ element: "externref", initial: 3 });',
+  'const m = new WebAssembly.Memory({ initial: 1, maximum: 20 });',
+  'const g = new WebAssembly.Global({ value: "i32", mutable: true }, x);',
+  'const t = new WebAssembly.Tag({ parameters: ["i32"] });',
+];
+const wasm = [
+  ['WebAssembly.compile', later(`return WebAssembly.Module.exports(await WebAssembly.compile(${ADDS}))[0].name + x;`), ...SMALL], // prettier-ignore
+  ['WebAssembly.validate', `WebAssembly.validate(new Uint8Array(x > 4 ? [${HEAD}] : [x]))`, [5], [6], [1], [7]],
+  ['WebAssembly.instantiate', later(`return (await WebAssembly.instantiate(${ADDS})).instance.exports.f(x, y);`), ...PAIR], // prettier-ignore
+  ['WebAssembly.Module', `WebAssembly.Module.exports(new WebAssembly.Module(${ADDS})).length + x`, ...SMALL],
+  ['WebAssembly.Module.exports', `WebAssembly.Module.exports(new WebAssembly.Module(${ADDS}))[0].kind + x`, ...SMALL],
+  ['WebAssembly.Module.imports', `WebAssembly.Module.imports(new WebAssembly.Module(${WANTS}))[0].module + x`, ...SMALL], // prettier-ignore
+  ['WebAssembly.Module.customSections', `new Uint8Array(WebAssembly.Module.customSections(new WebAssembly.Module(${HOLDS}), "a")[0])[0]`, ...SMALL], // prettier-ignore
+  ['WebAssembly.Instance', stepped(`${added} return exports.f(x, y);`), ...PAIR],
+  ['get WebAssembly.Instance.prototype.exports', stepped(`${added} return Object.keys(exports)[0] + exports.f(x, y);`), ...PAIR], // prettier-ignore
+  ['WebAssembly.Table', 'new WebAssembly.Table({ element: "externref", initial: x }).length', ...SMALL],
+  ['get WebAssembly.Table.prototype.length', stepped(`${table} t.grow(x); return t.length;`), ...SMALL],
+  ['WebAssembly.Table.prototype.grow', stepped(`${table} return [t.grow(x), t.grow(y)];`), ...PAIR],
+  ['WebAssembly.Table.prototype.set', stepped(`${table} t.set(0, x); return t.get(0);`), ...SMALL],
+  ['WebAssembly.Table.prototype.get', stepped(`${table} t.set(2, x); return [t.get(2), t.get(1) ?? y];`), ...PAIR],
+  ['WebAssembly.Memory', 'new WebAssembly.Memory({ initial: x }).buffer.byteLength', ...SMALL],
+  ['WebAssembly.Memory.prototype.grow', stepped(`${memory} return [m.grow(x), m.grow(y)];`), ...PAIR],
+  ['get WebAssembly.Memory.prototype.buffer', stepped(`${memory} new Uint8Array(m.buffer)[y] = x; return new Uint8Array(m.buffer)[y];`), ...PAIR], // prettier-ignore
+  ['WebAssembly.Memory.prototype.toFixedLengthBuffer', stepped(`${memory} m.grow(x); return [m.toFixedLengthBuffer().byteLength, m.buffer.resizable];`), ...SMALL], // prettier-ignore
+  ['WebAssembly.Memory.prototype.toResizableBuffer', stepped(`${memory} m.grow(x); return [m.toResizableBuffer().byteLength, m.buffer.resizable];`), ...SMALL], // prettier-ignore
+  ['WebAssembly.Global', 'new WebAssembly.Global({ value: "f64" }, x).value', ...FRACTIONS],
+  ['WebAssembly.Global.prototype.valueOf', stepped(`${global} return g.valueOf();`), ...SMALL],
+  ['get WebAssembly.Global.prototype.value', stepped(`${global} return g.value + 1;`), ...SMALL],
+  ['set WebAssembly.Global.prototype.value', stepped(`${global} g.value = y; return g.value;`), ...PAIR],
+  ['WebAssembly.Tag', stepped(`${tag} return (t instanceof WebAssembly.Tag) + x;`), ...SMALL],
+  ['WebAssembly.Exception', stepped(`${tag} return new WebAssembly.Exception(t, [x]).getArg(t, 0);`), ...SMALL],
+  ['WebAssembly.Exception.prototype.getArg', stepped(`${tag} return new WebAssembly.Exception(t, [x]).getArg(t, 0) * y;`), ...PAIR], // prettier-ignore
+  ['WebAssembly.Exception.prototype.is', stepped(`${tag} return new WebAssembly.Exception(t, [x]).is(x > 4 ? t : new WebAssembly.Tag({ parameters: [] }));`), [5], [6], [1], [7]], // prettier-ignore
+  ['get WebAssembly.Exception.prototype.stack', stepped(`${tag} return typeof new WebAssembly.Exception(t, [x], { traceStack: x > 4 }).stack;`), [5], [6], [1], [7]], // prettier-ignore
+  ...['CompileError', 'LinkError', 'RuntimeError', 'SuspendError'].map((name) => [`WebAssembly.${name}`, `String(new WebAssembly.${name}(x))`, ...TEXTS]), // prettier-ignore
+  ['WebAssembly.Suspending', '(new WebAssembly.Suspending(() => x) instanceof WebAssembly.Suspending) + x', ...SMALL],
+  ['WebAssembly.promising', later(`${added} return (await WebAssembly.promising(exports.f)(x, y)) * 2;`), ...PAIR],
+];
+
+// They give nothing back, so what stands beside them shows that the program goes on with the right value.
+const told = [
+  ...'debug error info log warn dir dirxml table trace count countReset profile profileEnd time timeLog timeEnd timeStamp context'
+    .split(' ')
+    .map((name) => [`console.${name}`, `[typeof console.${name}(x), x]`, ...TEXTS]),
+  ...['groupEnd', 'clear'].map((name) => [`console.${name}`, `[typeof console.${name}(), x]`, ...TEXTS]),
+  ...['group', 'groupCollapsed'].map((name) => [`console.${name}`, `[typeof console.${name}(x), console.groupEnd() ?? x]`, ...TEXTS]), // prettier-ignore
+  ['console.assert', '[typeof console.assert(x > 0, x), x]', ...SMALL],
+];
+
+export const FUNCTIONS = [
+  ...math,
+  ...string,
+  ...array,
+  ...typed,
+  ...dataView,
+  ...object,
+  ...collections,
+  ...others,
+  ...dates,
+  ...expressions,
+  ...markup,
+  ...iterators,
+  ...faults,
+  ...objects,
+  ...buffers,
+  ...atomics,
+  ...promises,
+  ...rare,
+  ...disposal,
+  ...wasm,
+  ...told,
+  ...INTERNATIONAL,
+];
