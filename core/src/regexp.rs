@@ -822,7 +822,7 @@ mod tests {
             ("a[a-z]{2,4}?", "", "abcdefghi", "abc"),
             ("(aa|aabaac|ba|b|c)*", "", "aabaac", "aaba,ba"),
             ("(z)((a+)?(b+)?(c))*", "", "zaacbbbcac", "zaacbbbcac,z,ac,a,undefined,c"),
-            ("(a*)*", "", "b", ","),
+            ("(a*)*", "", "b", ",undefined"),
             ("(?=(a+))a*b\\1", "", "baaabac", "aba,a"),
             ("(.*?)a(?!(a+)b\\2c)\\2(.*)", "", "baaabaac", "baaabaac,ba,undefined,abaac"),
             ("(?<=\\$)\\d+", "", "a$42", "42"),
