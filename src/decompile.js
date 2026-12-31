@@ -621,9 +621,10 @@ function withExactPlaces(w, own) {
   return own.size ? changed({ ...w, effects }, plain) : { ...w, effects };
 }
 // `Math.max(a.length - 1, 0)`: how long a list is behind a pop().
-const isLengthBehind = ([op, name, , less, least]) =>
+const isLengthBehind = ([op, name, , less, least, ...more]) =>
   op === 'call' &&
   name === 'max' &&
+  !more.length &&
   less[0] === '+' &&
   isNum(less[2]) &&
   less[1][0] === 'cell' &&
