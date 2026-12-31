@@ -9,6 +9,7 @@ import { OrderBook } from './order.js';
 import { Peers } from './peers.js';
 import { keepTape } from './replay.js';
 import { UnkeptBook } from './unkept.js';
+import { StoredValues } from './secret-sources.js';
 import { afterStyle } from './style-askers.js';
 import { ScriptBook } from './script-table.js';
 import { AnswerBook } from './tape.js';
@@ -128,12 +129,14 @@ function imported(store, files, { label = 'recorded', url, config = {} } = {}) {
   const answers = new AnswerBook(),
     order = new OrderBook(),
     table = new ScriptBook(),
-    unkept = new UnkeptBook();
+    unkept = new UnkeptBook(),
+    stored = new StoredValues();
   engine.seen = (r) => {
     answers.add(r);
     order.add(r);
     table.add(r);
     unkept.add(r);
+    stored.add(r);
     const f = r.fields,
       ms = r.time / 1e6;
     if (r.kind === 'RealmBegin') {
@@ -397,6 +400,7 @@ function imported(store, files, { label = 'recorded', url, config = {} } = {}) {
         scripts: table,
         unkept: unkept.readings(),
       }),
+      ...stored.keep(store),
       pages: [...pages.values()],
     }),
   });

@@ -147,10 +147,13 @@ What it does **not** do:
 
 - A value of fewer than 8 characters, up to four plain words, a number, a date or an address without a telling part is hidden only where it is
   read, not everywhere. Hiding "dark" or "en-US" in every answer would make them useless.
-- Values that a page keeps in IndexedDB or in the Cache API are not collected, because the engine does not record what is put into them or
-  read from them, only that they were opened. When a page sends such a value, it can be read in the body.
-- When the recording of a saved session is deleted, only what its page read is still known from the tape. A value that a page wrote into its
-  storage and never read again is then no longer hidden, for example in what `search` shows of a body.
+- What a page puts into the Cache API is known when the page made it itself, with `new Response(text)`, and when the call names the address of an
+  answer of the network that is JSON or plain text: `cache.add('/me')`, `cache.put('/me', response)`. Where only objects are given, a recording
+  before build 54 does not say which answer it was. Code, pages and pictures in a cache are no secrets. What an earlier visit put there is not
+  known.
+- IndexedDB and the Cache API need a recording of build 53 or later. An earlier one says only that they were opened.
+- A session keeps what its pages stored, so that it stays hidden when its recording is deleted. That holds for what `capture` and `import` saved
+  since the end of 2026. Of an older session, and of one that `watch` saved, only what the tape says is still known then.
 - A page that wants to can take a secret apart. Pieces with dashes, spaces, commas or invisible characters between them are found while at
   least 12 letters and digits in a row are the secret's, also as a list, backwards, with the last piece first or with each piece turned round. Letters or digits in
   between, pieces in any other order, turned pieces of a secret that has other signs than letters and digits in it,

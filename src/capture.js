@@ -15,6 +15,7 @@ import { pageText } from './pagetext.js';
 import { RecordedWork } from './recorded-work.js';
 import { Wire } from './wire.js';
 import { hadShields, judge, keepTape, leftNote, readRun, replaySwitches, tapeOf, tell } from './replay.js';
+import { StoredValues } from './secret-sources.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const J = JSON.stringify;
@@ -387,7 +388,18 @@ async function captureIn(
     try {
       const config = JSON.parse(store.instance(instance).config);
       const messages = new PageMessages();
-      const { realms, threads, problems, places: whose, scripts, unkept } = readRun(record, (r) => messages.add(r));
+      const stored = new StoredValues();
+      const {
+        realms,
+        threads,
+        problems,
+        places: whose,
+        scripts,
+        unkept,
+      } = readRun(record, (r) => {
+        messages.add(r);
+        stored.add(r);
+      });
       messages.keep(store, instance, whose);
       if (killed) gap('recording', cutNote(problems));
       const report = replay && judge(store, source, record, { shields });
@@ -396,6 +408,7 @@ async function captureIn(
         config: J({
           ...config,
           ...keepTape(store, realms, threads(), { places: whose, scripts, unkept }),
+          ...stored.keep(store),
           ...(report && { replay: report }),
         }),
       });
