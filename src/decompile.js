@@ -743,6 +743,7 @@ function functionOf({ lifted, explained, guests, naming }, guest) {
     initial,
     begins: opened?.begins,
     keys: made.keys,
+    addresses: opened?.addresses ?? [],
     names,
     blocks: [...bodies.values()].flat(),
     // Only when all names are settled.
@@ -888,6 +889,7 @@ export function decompile(lifted, explained, { run: index = 0, others = [] } = {
     params: takes,
     initial: main.initial,
     keys: main.keys, // Variables that were taken for keys of the program and left out
+    addresses: main.addresses, // Places with which only the interpreter finds its memory: { name } or { list, k }
     names: new Map([...parts].reverse().flatMap((f) => [...f.names])),
     listing: listed,
     missing: [...new Set(parts.flatMap((f) => f.missing))],
