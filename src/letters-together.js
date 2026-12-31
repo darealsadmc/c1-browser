@@ -61,7 +61,7 @@ export function joinLetters(bodies, places, { live, evaluated, pushes, shorten }
   const all = [...bodies.values()].flat();
   const left = new Mentions(all);
   const texts = new Set(all.flatMap((b) => textsOfCode(b, left, { evaluated, pushes })));
-  return dropUnseen(bodies, places, texts) && !texts.size ? shorten() : now;
+  return dropUnseen(bodies, places, texts, now) && !texts.size ? shorten() : now;
 }
 
 // The new lists of a block that only get constants: { made, list, filling, values }

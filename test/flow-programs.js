@@ -1,0 +1,239 @@
+// Random programs as src/flow.js gets them, and what they do when they run: every call into the browser with what it
+// was given, what comes back, and what lies in places that others see. Shortening must not change any of it.
+import { randomFrom } from '../bench/blind/random.js';
+import { num } from '../src/formula.js';
+import { CALC } from '../src/shadow.js';
+
+const v = (name) => ['var', name];
+export const SHARED = ['s0'];
+export const OWN = [v('stack')];
+const PLAIN = ['r0', 'r1', 'r2', 's0', 't1', 't2'];
+const LISTS = ['mem', 'heap', 'p'];
+const SIGNS = '+ + + - * ^ & >>> == === != < >= && ||'.split(' ');
+const CALLS = ['log', 'touch'].map((name) => ['global', name]);
+const NOTHING = num(undefined);
+const LONGEST = 5000; // Letters of a text, which a loop can double in each round
+const LISTS_ARE_READ = false; // `list + 1` reads the whole list, which src/flow.js does not know yet: #512
+
+/** `{ entry, functions: Map id -> blocks }` for a seed */
+export function programOf(seed) {
+  const { below, pick } = randomFrom(seed);
+  let helpers = 10;
+  const constant = () => num(pick([0, 1, 2, 3, 5, -1, 'x', 'length', '1', true, undefined]));
+  const key = () =>
+    [
+      () => num(below(4)),
+      () => num(below(4)),
+      () => num(pick(['length', 'x', 'x1', '1'])),
+      () => v(pick(PLAIN)),
+      () => ['+', v(pick(PLAIN)), num(pick([1, 2]))],
+    ][below(5)]();
+  const entry = () => (below(3) ? ['cell', v(pick(LISTS)), key()] : ['cell', OWN[0], num(below(4))]);
+  const formula = (depth) => {
+    const part = () => formula(depth - 1);
+    if (!depth || !below(4)) return [constant, () => v(pick(PLAIN)), () => v(pick(PLAIN)), entry][below(4)]();
+    return [
+      () => [pick(SIGNS), part(), part()],
+      () => [pick(SIGNS), part(), part()],
+      () => [pick(['!', 'neg', 'typeof', 'text', 'number', 'i32', 'bool']), part()],
+      () => ['?', part(), part(), part()],
+      () => ['call', 'join', v(pick(LISTS)), num('-')],
+      () => ['call', 'indexOf', v(pick(LISTS)), part()],
+      () => ['call', 'slice', v(pick(LISTS)), num(below(2)), num(3)],
+      entry,
+      entry,
+    ][below(9)]();
+  };
+  const args = () => Array.from({ length: below(3) }, () => (below(4) ? formula(2) : v(pick(LISTS))));
+  const statement = (ids) =>
+    [
+      () => ({ to: v(pick(PLAIN)), f: formula(1 + below(3)) }),
+      () => ({ to: v(pick(PLAIN)), f: formula(2) }),
+      () => ({ to: entry(), f: formula(2) }),
+      () => ({ to: ['cell', OWN[0], num(below(4))], f: formula(2) }),
+      () => ({ to: v(pick([...PLAIN, 'p'])), f: v(pick(LISTS)) }),
+      () => ({ to: v(pick([...PLAIN, 'p'])), f: pick([['fresh', 'array'], ['fresh', 'object'], ['new', ['global', 'Array'], num(2)]]) }), // prettier-ignore
+      () => ({
+        to: below(2) ? v(pick(PLAIN)) : ['unused'],
+        f: ['invoke', pick(CALLS), NOTHING, ...args()],
+        kept: true,
+      }),
+      () => ({
+        to: below(2) ? v(pick(PLAIN)) : ['unused'],
+        f: ['invoke', pick(CALLS), NOTHING, ...args()],
+        kept: true,
+      }),
+      () => (ids.length ? { to: ['unused'], f: ['run', pick(ids)], kept: true } : { to: v('r0'), f: constant() }),
+      () => {
+        const list = pick(LISTS);
+        const length = ['cell', v(list), num('length')];
+        return { to: length, f: pick([num(below(4)), ['+', length, num(1 + below(2))], ['+', length, num(-1)], ['+', length, v('r1')]]) }; // prettier-ignore
+      },
+      () => {
+        const flag = v(`t${helpers++}`);
+        return { to: v(`t${helpers++}`), f: ['invoke', ['global', 'throws'], NOTHING, ...args()], kept: true, flag };
+      },
+      () =>
+        below(6)
+          ? { to: v('r1'), f: formula(1) }
+          : { to: v('r2'), f: ['call', 'unexplained', NOTHING], kept: true, wild: true },
+    ][below(12)]();
+  // f(...list) and f.apply(this, list), as a compiler makes them
+  const spread = () => {
+    const list = v(`t${helpers++}`);
+    const count = below(3);
+    const [made, call] = [
+      pick([
+        ['fresh', 'array'],
+        ['call', 'Array', NOTHING, num(count)],
+      ]),
+      pick(CALLS),
+    ];
+    const fill = Array.from({ length: count }, (_, n) => ({ to: ['cell', list, num(n)], f: formula(1) }));
+    const passed = below(2) ? ['invoke', call, NOTHING, ['spread', list]] : ['call', 'apply', call, NOTHING, list];
+    return [{ to: list, f: made }, ...fill, { to: v(pick(PLAIN)), f: passed, kept: true }];
+  };
+  const made = (id, ids) => {
+    const names = Array.from({ length: 2 + below(5) }, (_, n) => `${id}${n}`);
+    const last = () => (id === 'main' ? { returns: formula(2) } : { back: true });
+    // Mostly on to a later block, and sometimes back
+    const goes = (n) => {
+      const later = names.length - n - 1;
+      if (!below(5) || !later) return last();
+      return { go: names[below(6) ? n + 1 + below(later) : below(names.length)] };
+    };
+    const blocks = names.map((name, n) => {
+      const body = Array.from({ length: below(6) }, () => statement(ids));
+      if (!below(4)) body.push(...spread());
+      for (const s of body) if (s.f[0] === 'run') s.fn = s.f[1];
+      return { id: name, body, end: below(2) ? { test: formula(2), yes: goes(n), no: goes(n) } : goes(n) };
+    });
+    // `if (a) x = b; else x = c;`
+    if (!below(3)) {
+      const to = v(pick(PLAIN));
+      const [a, b, go] = [`${id}a`, `${id}b`, names[0]];
+      const side = (name) => ({ id: name, body: [{ to, f: formula(1) }], end: { go } });
+      return [`${id}c`, [{ id: `${id}c`, body: [], end: { test: formula(1), yes: { go: a }, no: { go: b } } }, side(a), side(b), ...blocks]]; // prettier-ignore
+    }
+    return [names[0], blocks];
+  };
+  const functions = new Map();
+  const ids = below(2) ? ['f'] : [];
+  const [entryOf, blocks] = made('main', ids);
+  functions.set('main', blocks);
+  for (const id of ids) {
+    const [first, all] = made(id, []);
+    // A function begins at the block with its name.
+    functions.set(id, [{ id, body: [], end: { go: first } }, ...all]);
+  }
+  for (const all of functions.values()) all.flatMap((b) => b.body).forEach((s) => Object.assign(s, { pcs: [0] }));
+  let n = 0;
+  for (const all of functions.values()) for (const b of all) for (const s of b.body) s.pcs = [++n];
+  return { entry: entryOf, functions };
+}
+
+const show = (x, depth = 3) =>
+  x && typeof x === 'object' ? `[${depth ? [...Object.entries(x), ['length', x.length]].map(([k, y]) => `${k}:${show(y, depth - 1)}`) : ''}]` : `${typeof x} ${Object.is(x, -0) ? '-0' : String(x)}`; // prettier-ignore
+class Thrown extends Error {}
+
+/** What a program does, or null if it takes too long. `unset`: places that begin with something else */
+export function behaviour({ entry, functions }, { most = 150, isUnset = () => false } = {}) {
+  const log = [];
+  const lists = { mem: [1, 2, 3], heap: ['x', 4], p: [7], stack: [5, 6, 7, 8] };
+  const all = new Map(Object.entries({ r0: 1, r1: 'x', r2: 2, s0: 3, t1: 4, t2: 'length', ...lists }));
+  for (const name of all.keys()) if (name !== 'stack' && isUnset(v(name))) all.set(name, 'not set');
+  for (let n = 0; n < 4; n++) if (isUnset(['cell', v('stack'), num(n)])) lists.stack[n] = 'not set';
+  const isList = (x) => x !== null && typeof x === 'object';
+  const read = (list, key) => (isList(list) || typeof list === 'string') && (isList(list) ? Object.hasOwn(list, key) : typeof key === 'number' || key === 'length') ? list[key] : undefined; // prettier-ignore
+  const browser = (name, given) => {
+    log.push(`${name} ${given.map((x) => show(x))}`);
+    if (name === 'throws' && log.length % 2) throw new Thrown();
+    if (name !== 'touch') return log.length;
+    all.set('s0', log.length);
+    for (const list of [lists.mem, lists.heap, lists.p, ...given.filter(isList)]) list[0] = `t${log.length}`;
+    return log.length;
+  };
+  const value = (f) => {
+    const [kind, a] = f;
+    const listed = (some) => some.flatMap((g) => (g[0] === 'spread' ? [...value(g[1])] : [value(g)]));
+    if (kind === 'num') return a;
+    // The entries of a list that became the arguments of a call are variables, and nothing makes the list any more.
+    if (kind === 'var' && /^t\d\d/.test(a) && !all.has(a)) all.set(a, []);
+    if (kind === 'var') return all.get(a);
+    if (kind === 'cell') return read(value(a), value(f[2]));
+    if (kind === '&&') return value(a) && value(f[2]);
+    if (kind === '||') return value(a) || value(f[2]);
+    if (kind === '?') return value(a) ? value(f[2]) : value(f[3]);
+    if (kind === 'typeof') return typeof value(a);
+    if (kind === 'fresh') return a === 'array' ? [] : { length: undefined };
+    if (kind === 'new') return new Array(2);
+    if (kind === 'invoke') return browser(a[1], listed(f.slice(3)));
+    if (kind === 'call' && a === 'apply') return browser(f[2][1], [...value(f[4])]);
+    if (kind === 'call' && a === 'Array') return new Array(f[3][1]);
+    if (kind === 'call') {
+      const list = value(f[2]);
+      const given = f.slice(3).map(value);
+      return Array.isArray(list) ? list[a](...given) : undefined;
+    }
+    return CALC[kind](
+      ...f
+        .slice(1)
+        .map(value)
+        .map((x) => (isList(x) && !LISTS_ARE_READ ? 'a list' : x)),
+    );
+  };
+  // JavaScript looks for the entry before it works out what is written there.
+  const placeOf = (to) => (to[0] === 'cell' ? [value(to[1]), value(to[2])] : []);
+  const put = (to, x, [list, key] = placeOf(to)) => {
+    if ((x?.length ?? 0) > LONGEST) throw new RangeError('too long');
+    if (to[0] === 'var') all.set(to[1], x);
+    if (to[0] !== 'cell') return;
+    try {
+      if (isList(list)) list[key] = x;
+    } catch {
+      // A length that is none
+    }
+  };
+  let left = most;
+  const run = (id, first) => {
+    const blocks = new Map(functions.get(id).map((b) => [b.id, b]));
+    for (let b = blocks.get(first); ;) {
+      if (!left--) throw new RangeError('too long');
+      for (const s of b.body) {
+        if (s.fn !== undefined) run(s.fn, s.fn);
+        else if (s.wild) {
+          const seen = [...all].filter(([name]) => /^(r|s|t[12]$|mem|heap|p)/.test(name));
+          log.push(`everything ${seen.map(([name, x]) => `${name}=${name === 'stack' ? '' : show(x)}`)} ${lists.stack.slice(0, 4).map((x) => show(x))}`); // prettier-ignore
+          for (const name of PLAIN) all.set(name, `${name} ${log.length}`);
+          lists.stack.fill(log.length);
+        } else if (s.flag) {
+          let x;
+          let isThrown = false;
+          try {
+            x = value(s.f);
+          } catch (error) {
+            if (!(error instanceof Thrown)) throw error;
+            isThrown = true;
+          }
+          put(s.to, x);
+          put(s.flag, isThrown);
+        } else {
+          const place = placeOf(s.to);
+          put(s.to, value(s.f), place);
+        }
+      }
+      let { end } = b;
+      while (end.test) end = value(end.test) ? end.yes : end.no;
+      if (end.back) return undefined;
+      if (end.returns) return value(end.returns);
+      b = blocks.get(end.go);
+    }
+  };
+  try {
+    const gives = show(run('main', entry));
+    return [...log, `returns ${gives}`, ...[all.get('s0'), lists.mem, lists.heap, lists.p].map((x) => show(x))];
+  } catch (error) {
+    if (error instanceof RangeError) return null;
+    throw error;
+  }
+}

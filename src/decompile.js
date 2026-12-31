@@ -1236,7 +1236,7 @@ function askNoMethods(bodies, entry, { places, initial, program, leave }) {
 }
 
 // Copies of the blocks that can be reached from one of them without calling anything.
-function reachable(all, entry) {
+export function reachable(all, entry) {
   const out = new Map();
   const todo = [entry];
   while (todo.length) {
