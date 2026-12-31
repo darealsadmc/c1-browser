@@ -129,7 +129,7 @@ pub enum Pending {
     NextName {
         names: N,
         at: N,
-        since: u64,
+        since: Option<u64>,
     },
     Super,
     /// A setter of the script that perhaps was not seen to run
