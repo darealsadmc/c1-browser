@@ -8,18 +8,20 @@ const [BEGIN, END] = ['<!-- operations -->', '<!-- end of operations -->'];
 const code = (text) => `\`${text.replaceAll('|', '\\|')}\``;
 
 export function table({ operations, ends }) {
-  const rows = Object.entries(operations).map(([name, { args, out, effect, calm, throws, flags = [], says, js }]) => {
-    const marks = [...args, ...flags.map((flag) => `${flag}=`)].join(' ');
-    const results = out === 1 ? '' : ` → ${out || 'nothing'}`;
-    const what = `${effect}${calm ? `, calm with ${calm}` : ''}${throws ? ', throws' : ''}`;
-    return `| ${code(name)} | ${marks && code(marks)}${results} | ${what} | ${says} | ${code(js)} |`;
-  });
+  const rows = Object.entries(operations).map(
+    ([name, { args, out, effect, calm, throws, flags = [], optional = [], says, js }]) => {
+      const marks = [...args, ...flags.map((flag) => `${flag}${optional.includes(flag) ? '?' : ''}=`)].join(' ');
+      const results = out === 1 ? '' : ` → ${out || 'nothing'}`;
+      const what = `${effect}${calm ? `, calm with ${calm}` : ''}${throws ? ', throws' : ''}`;
+      return `| ${code(name)} | ${marks && code(marks)}${results} | ${what} | ${says} | ${code(js)} |`;
+    },
+  );
   const last = Object.entries(ends).map(([name, { args, edges, flags = [], says }]) => {
     const marks = [...args, ...flags.map((flag) => `${flag}=`)].join(' ');
     return `| ${code(name)} | ${marks && code(marks)} | ${edges.map(code).join(' ')} | ${says} |`;
   });
   return [
-    '`a?` can be missing, `a*` is any number of them, `name=` is a mark that is no value.',
+    '`a?` can be missing, `a*` is any number of them, `name=` is a mark that is no value. A yes or no that is missing is a no.',
     '',
     '| Operation | Takes | Effect | What it does | In JavaScript |',
     '|---|---|---|---|---|',

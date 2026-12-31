@@ -80,39 +80,39 @@
     },
     "LdaZero": {
       "is": [],
-      "note": "a literal is written where it is used"
+      "note": "a constant is written where it is used"
     },
     "LdaSmi": {
       "is": [],
-      "note": "a literal is written where it is used"
+      "note": "a constant is written where it is used"
     },
     "LdaUndefined": {
       "is": [],
-      "note": "a literal is written where it is used"
+      "note": "a constant is written where it is used"
     },
     "LdaNull": {
       "is": [],
-      "note": "a literal is written where it is used"
-    },
-    "LdaTheHole": {
-      "is": [],
-      "note": "a literal is written where it is used"
-    },
-    "LdaTdzHole": {
-      "is": [],
-      "note": "a literal is written where it is used"
+      "note": "a constant is written where it is used"
     },
     "LdaTrue": {
       "is": [],
-      "note": "a literal is written where it is used"
+      "note": "a constant is written where it is used"
     },
     "LdaFalse": {
       "is": [],
-      "note": "a literal is written where it is used"
+      "note": "a constant is written where it is used"
     },
     "LdaConstant": {
       "is": [],
-      "note": "a literal is written where it is used"
+      "note": "a constant is written where it is used"
+    },
+    "LdaTheHole": {
+      "is": ["slot"],
+      "note": "a slot without a value, or the hole of a list"
+    },
+    "LdaTdzHole": {
+      "is": ["slot"],
+      "note": "a slot without a value, or the hole of a list"
     },
     "PushContext": {
       "is": [],
@@ -614,7 +614,7 @@
       "is": ["switch"]
     },
     "ForOfNext": {
-      "is": ["iterator_step"]
+      "is": ["iterator_next", "iterator_result"]
     },
     "Throw": {
       "is": ["throw"]
@@ -644,7 +644,7 @@
       "is": ["iterator_open"]
     },
     "ArrayDestructure": {
-      "is": ["iterator_open", "iterator_step", "iterator_close"]
+      "is": ["iterator_open", "iterator_next", "iterator_result", "iterator_close"]
     },
     "Debugger": {
       "is": ["debugger"]

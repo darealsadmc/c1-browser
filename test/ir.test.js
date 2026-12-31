@@ -20,12 +20,25 @@ test('every operation says what it takes, gives and does', () => {
     assert.ok([0, 1, 2].includes(one.out) && typeof one.throws === 'boolean', name);
     if (one.calm) assert.ok(one.effect === 'any' && Object.hasOwn(calm, one.calm), `${name}: calm`);
     assert.ok(one.says && one.js && one.args.every((arg) => /^[a-z_]+[?*]?$/.test(arg)), name);
+    for (const [mark, values] of Object.entries(one.marks ?? {}))
+      assert.ok(one.flags.includes(mark) && values.length > 1, `${name}: ${mark}`);
     // What can be missing stands behind what cannot, and only the last can be many.
     const order = one.args.map((arg) => ({ '?': 1, '*': 2 })[arg.at(-1)] ?? 0);
     assert.deepEqual(order, order.toSorted(), name);
     assert.ok(order.filter((n) => n === 2).length < 2, name);
   }
   assert.deepEqual(Object.keys(operations).filter((name) => ends[name]), []); // prettier-ignore
+});
+
+// A tool may leave out what has no effect. That must not hold for anything that stops a program or throws.
+test('what only checks is never taken for something without an effect', () => {
+  for (const [name, { effect, out }] of Object.entries(operations)) {
+    if (!out)
+      assert.ok(['write', 'any', 'guard'].includes(effect), `${name} gives nothing and has the effect ${effect}`);
+    if (effect === 'guard') assert.equal(out, 0, name);
+  }
+  assert.equal(operations.check.effect, 'guard');
+  assert.equal(operations.assume.effect, 'guard');
 });
 
 test('what V8 has is mapped to operations that are there', () => {

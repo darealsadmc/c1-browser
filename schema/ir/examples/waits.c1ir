@@ -1,0 +1,15 @@
+{"c1ir": "1.0", "language": "js", "begins": "f0", "scripts": [], "recordings": [], "whole": true}
+{"input": "i0", "kind": "network", "what": "the answer"}
+{"input": "i1", "kind": "argument", "what": "a list"}
+{"function": "f0", "kind": "async", "name": "", "length": 1, "strict": true, "receives": ["v0"], "captures": []}
+{"block": "b0", "of": "f0", "takes": [], "does": [{"v": "v1", "op": "slot", "args": [{"number": 0}], "name": "tries"}, {"v": "v2", "op": "closure", "args": ["v1"], "function": "f1"}], "end": {"op": "jump", "args": [], "to": {"to": "b1", "gives": []}}}
+{"block": "b1", "of": "f0", "takes": [], "caught": {"to": "b3", "gives": []}, "does": [{"v": "v3", "op": "array", "args": [{"number": 1}]}, {"op": "array_append", "args": ["v3", "v0"]}, {"v": "v4", "op": "global_get", "args": [], "name": "ask"}, {"v": "v5", "op": "call", "args": ["v4", {"undefined": 0}, {"spread": "v3"}]}], "end": {"op": "suspend", "args": ["v5"], "kind": "await", "next": {"to": "b2", "gives": []}}}
+{"block": "b2", "of": "f0", "takes": ["v6"], "caught": {"to": "b3", "gives": []}, "does": [{"v": "v7", "op": "call", "args": ["v2", {"undefined": 0}]}], "end": {"op": "return", "args": ["v6"]}}
+{"block": "b3", "of": "f0", "takes": ["v8"], "does": [{"v": "v9", "op": "slot_get", "args": ["v1"], "sure": "a0"}], "end": {"op": "switch", "args": ["v9"], "cases": [{"is": 0, "to": "b4", "gives": ["v8"]}, {"is": "0", "to": "b5", "gives": []}], "other": {"to": "b5", "gives": []}}}
+{"block": "b4", "of": "f0", "takes": ["v10"], "does": [], "end": {"op": "return", "args": ["v10"]}}
+{"block": "b5", "of": "f0", "takes": [], "does": [], "end": {"op": "stop", "args": [], "why": "never ran"}}
+{"evidence": "f0", "state": "open", "ran": 2, "values": {"v0": {"holds": "open", "from": {"i1": "value"}}, "v1": {"holds": "fixed"}, "v2": {"holds": "fixed"}, "v3": {"holds": "open", "from": {"i1": "value"}}, "v4": {"holds": "fixed"}, "v5": {"holds": "unknown", "why": "nobody watched ask"}}}
+{"evidence": "f0", "values": {"v6": {"holds": "open", "from": {"i0": "value"}, "perhaps": ["i1"]}, "v7": {"holds": "fixed"}, "v8": {"holds": "unknown", "why": "v5", "perhaps": ["i0"]}, "v9": {"holds": "open", "from": {"i0": "choice"}}, "v10": {"holds": "unknown", "why": "v8"}}, "ways": {"b0/to": 2, "b1/caught": 1, "b1/next": 1, "b2/caught": 0, "b3/cases/0": 1, "b3/cases/1": 0, "b3/other": 0}, "assumes": {"a0": {"why": "the slot has a value from its first moment", "kind": "proved"}}}
+{"function": "f1", "kind": "arrow", "name": "next", "length": 0, "strict": true, "receives": [], "captures": ["v0"]}
+{"block": "b0", "of": "f1", "takes": [], "does": [{"v": "v1", "op": "slot_get", "args": ["v0"]}, {"v": "v2", "op": "increment", "args": ["v1"]}, {"op": "slot_set", "args": ["v0", "v2"]}], "end": {"op": "return", "args": [{"undefined": 0}]}}
+{"evidence": "f1", "state": "checked", "ran": 1, "values": {"v0": {"holds": "fixed"}, "v1": {"holds": "fixed"}, "v2": {"holds": "fixed"}}}
