@@ -58,15 +58,19 @@ impl<E: Eyes> Walk<'_, E> {
     }
     /// `is_spread`: the last argument is a list, and its entries are what is passed.
     pub(super) fn call(&mut self, callee: N, receiver: N, args: Vec<N>, is_spread: bool) -> Result<(), Fault> {
-        let is_one = is_spread && self.eyes.is_for_code();
+        let is_for_code = self.eyes.is_for_code();
+        let is_one = is_spread && is_for_code;
+        let (callee, args) = if is_for_code { self.all_late(callee, args)? } else { (callee, args) };
         let (callee, receiver, args) =
             if is_one { (callee, receiver, args) } else { self.without_call(callee, receiver, args) };
         let s = &mut self.state;
         let about = s.object(s.v(callee)).filter(|o| o.what == What::Native).map(|o| o.about);
         let is_native = about.is_some();
         let name = about.unwrap_or(0);
+        let (args, boxed) = if is_for_code { self.in_boxes(name, args)? } else { (args, None) };
+        let s = &mut self.state;
         let parents = Rc::from([]);
-        let call = Rc::new(Called { callee, receiver, args, name, is_spread, newest: s.newest, parents });
+        let call = Rc::new(Called { callee, receiver, args, name, is_spread, newest: s.newest, parents, boxed });
         let f = s.frame()?;
         f.call = Some(call.clone());
         f.entry = -1;
@@ -202,6 +206,9 @@ impl<E: Eyes> Walk<'_, E> {
         let is_cut = is_native && !is_looked_up && !is_spread && text == "splice" && self.cut_off(receiver, args, was);
         if is_native && !is_cut {
             self.writes(own, receiver, args);
+        }
+        if let Some(boxed) = &call.boxed {
+            self.out_of_box(boxed)?;
         }
         Ok(node)
     }
@@ -765,7 +772,8 @@ impl<E: Eyes> Walk<'_, E> {
         // Above all that a script wrote there can be one of the language, which then is the one that makes the object.
         let callee = parents.last().copied().filter(|n| s.is_native(s.v(*n))).unwrap_or(called);
         let name = s.words.of("new");
-        let call = Rc::new(Called { callee, receiver: NONE, args, name, is_spread, newest: s.newest, parents });
+        let call =
+            Rc::new(Called { callee, receiver: NONE, args, name, is_spread, newest: s.newest, parents, boxed: None });
         let f = s.frame()?;
         f.forms.built = NONE;
         f.call = Some(call.clone());

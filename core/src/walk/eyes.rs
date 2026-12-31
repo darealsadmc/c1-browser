@@ -1,10 +1,12 @@
 //! What others hear of a walk: the eyes of `Shadow` in src/shadow.js, where the names are explained.
 
+use super::closures::Taken;
 use super::node::N;
 use super::place::{Holder, Place};
 use super::state::{Called, Frame, State};
 use super::words::Word;
 use crate::value::Val;
+use std::rc::Rc;
 
 /// A function whose result was known, so that it was passed over
 #[derive(Clone, Copy)]
@@ -49,6 +51,31 @@ pub trait Eyes {
     fn is_chosen(&self, s: &State, n: N) -> bool {
         false
     }
+    /// What a function uses from outside, if the program can make it of that
+    fn takes_of(&self, s: &mut State, v: Val) -> Option<Rc<[Taken]>> {
+        None
+    }
+    /// Whether the program has the text of this function
+    fn is_written(&self, s: &State, v: Val) -> bool {
+        false
+    }
+    /// Whether the code made this function more than once, so that it matters which one it is
+    fn is_one_of_many(&self, s: &State, v: Val) -> bool {
+        false
+    }
+    /// Whether there are copies of this scope, so that it is an object in memory
+    fn is_copy(&self, s: &State, scope: Holder) -> bool {
+        false
+    }
+    /// Whether the next two are asked
+    fn asks_scopes(&self) -> bool {
+        false
+    }
+    /// The function that runs found a scope that many levels outside of its own code.
+    fn uses_scope(&mut self, s: &mut State, level: i64, scope: Val) {}
+    /// It found one of its own, or nobody knows any more how it was found.
+    fn uses_own_scope(&mut self, s: &mut State, level: Option<i64>, scope: Val) {}
+    fn finds_scope(&mut self, s: &mut State, level: Option<i64>, scope: Holder) {}
     /// What a built-in function gets, before it runs: it can read all of it, and no bytecode says so.
     fn takes(&mut self, s: &mut State, nodes: &[N]) {}
     /// These objects were written into by a function of the language.

@@ -144,7 +144,16 @@ impl<E: Eyes> Walk<'_, E> {
         let callee = self.load(object, place, v);
         let newest = self.state.newest;
         let args = set.into_iter().collect();
-        let call = Called { callee, receiver: object, args, name: 0, is_spread: false, newest, parents: Rc::from([]) };
+        let call = Called {
+            callee,
+            receiver: object,
+            args,
+            name: 0,
+            is_spread: false,
+            newest,
+            parents: Rc::from([]),
+            boxed: None,
+        };
         let f = self.state.frame()?;
         f.call = Some(Rc::new(call));
         f.entry = -1;

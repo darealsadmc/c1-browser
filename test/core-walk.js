@@ -218,7 +218,10 @@ class Listener {
   // What only src/lift.js asks for. The numbers say again which objects are new, and which functions are outside.
   eyesForCode() {
     const isOfSome = (n, part) => this.how & FOR_SOME && n % part === Math.floor(part / 2);
+    const numberOf = (id) => (Number.isInteger(id) ? id : 0);
     const isOfSomeObject = (v, part) => v instanceof Ref && v.id < BOXES && !!isOfSome(v.id, part);
+    const levelOf = (level) => (Number.isNaN(level) ? 0 : level + 1000);
+    const found = []; // The scopes that were found last
     return {
       isNew: ({ id, what }) => id >= BOXES || !(isOfSome(id, 5) || (what === 'function' && id % 3 === 1)),
       isInStep: () => !isOfSome(Math.floor(this.shadow.steps / 64), 4),
@@ -226,6 +229,27 @@ class Listener {
       isAccess: ({ v }) => isOfSomeObject(v, 9),
       isChosen: ({ v }) => isOfSomeObject(v, 11),
       isInput: ({ v }) => !!(this.how & FOR_SOME) && v % 5 === 2,
+      // Of the scopes that were found last, whatever the function really uses
+      takesOf: ({ id }) =>
+        id % 4 === 3
+          ? null
+          : found.slice(0, 1 + (id % 3)).map((scope, n) => ({
+              scope,
+              level: n,
+              slot: 2 + ((id + n) % 2),
+              isFixed: (id + n) % 3 !== 0,
+              isWritten: (id + n) % 5 === 4,
+              name: `v${n}`,
+            })),
+      isWritten: ({ id }) => numberOf(id) % 2 === 0,
+      isOneOfMany: ({ id }) => id % 4 === 3,
+      isCopy: (id) => !!(this.how & FOR_SOME) && Number(id.slice(1)) % 6 === 3,
+      usesScope: (f, level, scope) => this.hear('usesScope', [], [levelOf(level), ofValue(scope)]),
+      usesOwnScope: (f, level, scope) => this.hear('usesOwnScope', [], [levelOf(level), ofValue(scope)]),
+      findsScope: (f, level, scope) => {
+        this.hear('findsScope', [], [levelOf(level), scope]);
+        found.splice(0, 3, ...[scope, ...found.filter((one) => one !== scope)].slice(0, 3));
+      },
       rewrote: (ids) => this.hear('rewrote', [], ids.map(ofId)),
       view: (v, buffer, start, about) =>
         this.hear('view', [], [ofValue(v), ofValue(buffer), ofValue(start), ofText(about)]),

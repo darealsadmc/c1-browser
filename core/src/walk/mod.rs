@@ -2,12 +2,13 @@
 //! it the calculation it came from. `Eyes` hear of every step.
 //!
 //! What only the formulas of a program need, all that `isNew` of the eyes turns on there, is in forms.rs,
-//! classes.rs and accessors.rs. core/TAKEN.md says from which commit each part was taken, and what is not here yet.
+//! closures.rs and accessors.rs. core/TAKEN.md says from which commit each part was taken, and what is not here yet.
 
 mod accessors;
 mod by_name;
 mod calls;
 mod classes;
+mod closures;
 pub mod code;
 mod decoders;
 pub mod digest;

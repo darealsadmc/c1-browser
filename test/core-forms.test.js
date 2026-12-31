@@ -1,12 +1,14 @@
 // What the walk does only for whoever makes a program of its formulas, beside src/shadow.js:
-// forms.rs, classes.rs and accessors.rs of core/src/walk. Each
+// forms.rs, classes.rs, accessors.rs and closures.rs of core/src/walk. Each
 // program has one form of the language that the trace says little about.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { statementsOf } from '../bench/mixed/index.js';
 import { traceOf } from '../src/step-traces.js';
 import { skip as noCore } from './core.js';
 import { compared, FOR_PROGRAMS } from './core-walk.js';
 import { skip as noHook } from './hook.js';
+import { KINDS } from './one-instruction.js';
 
 const skip = noCore || noHook;
 async function same(source) {
@@ -181,5 +183,111 @@ const ACCESSORS = {
     } } let s = 0; for (let i = 0; i < 6; i++) { const l = new L(i), m = new M(i); s += l.length + l.k + m.length +
     m[0] + m[2]; l.push(i); m.push(3); s += l.length + m.length + m.pop(); } s;`,
 };
-for (const [name, source] of Object.entries({ ...FORMS, ...CLASSES, ...ACCESSORS }))
+const CLOSURES = {
+  'closures over variables': `let s = 0; for (let i = 0; i < 6; i++) { const a = i + 1; let b = 2;
+    const f = (x) => x + a; const g = (x) => x * b + a; s += f(1) + g(2) + [1, 2].map(f)[1] + [3,
+    4].filter((x) => x > a).length; b = 3; s += g(1); } s;`,
+  'closures that change variables': `let s = 0; for (let i = 0; i < 6; i++) { let sum = i, n = 0; [1, 2,
+    3].forEach((x) => { sum += x; n++; }); s += sum + n; const h = () => { n++; }; h(); [4].forEach(h); s += n; } s;`,
+  'two that change them': `let s = 0; for (let i = 0; i < 6; i++) { let n = i; const t = [1, 2].map((x) => { n += x;
+    return n; }).reduce((a, b) => { n = a; return a + b; }, 0); s += t + n; s += 'abc'.replace(/b/, () => { n = 7;
+    return 'z'; }).length + n; } s;`,
+  'functions made early': `let s = 0; for (let i = 0; i < 6; i++) { s += f(1); const a = i; s += g(2);
+    function g(x) { return x + a; } let c = 5; function f(x) { return x + 1; } const l = [g]; s += l[0](3) +
+    [1].map(g)[0] + c; } s;`,
+  'functions made early and called late': `function m(i) { const q = h; const a = i * 2; const b = a + 1;
+    return q(1) + h(2) + [5].map(h)[0]; function h(x) { return x + a + b; } } let s = 0; for (let i = 0; i < 6;
+    i++) s += m(i); s;`,
+  'functions in functions': `const mk = (a) => { let c = a; return { up: () => ++c, get: () => c, both: () => {
+    const d = c; return () => d + c; } }; }; let s = 0; for (let i = 0; i < 6; i++) { const o = mk(i); o.up(); o.up();
+    s += o.get() + o.both()(); } s;`,
+  'scopes in loops': `let s = 0; const all = []; for (let i = 0; i < 5; i++) { for (let j = 0; j < 2; j++) {
+    const k = i * j; { const m = k + 1; all.push(() => m + k + j + i); } } } for (const f of all) s += f(); s;`,
+  'what is caught in a closure': `let s = 0; for (let i = 0; i < 6; i++) { try { throw i; } catch (e) {
+    const f = () => e + 1; s += f() + [1].map((x) => x + e)[0]; e = 3; s += e; } } s;`,
+  'functions that are the same': `function k() { return 1; } let s = 0; for (let i = 0; i < 6; i++) {
+    const f = () => 4; const g = function () { return k(); }; s += f() + g() + [1].map(f)[0] + (f === g ? 1 : 0); } s;`,
+  'generators in closures': `let s = 0; for (let i = 0; i < 5; i++) { const g = function* () { let q = i;
+    while (q < 7) yield q++; }; for (const v of g()) s += v; s += [...g()].length; } s;`,
+  'with and eval scopes': `let s = 0; for (let i = 0; i < 5; i++) { const o = { a: i }; s += new Function('o',
+    'with (o) { const f = () => a + 1; return f() + a; }')(o); s += (0, eval)('((x) => () => x)')(i)(); } s;`,
+  'functions made early, many of them': `function m(i) { const q = [h, k, l]; const a = i * 2; const b = a + 1;
+    const c = b + a; return q[0](1) + h(2) + k(3) + l(4) + [5].map(h)[0] + [6].map(k)[0]; function h(x) { return x +
+    a + b; } function k(x) { return x * b; } function l(x) { return x - c; } } let s = 0; for (let i = 0; i < 14;
+    i++) s += m(i); s;`,
+  'early functions with constants': `function run(i) { { const w = use; const a = 3; let b = i; b++; s += use(1) +
+    w(2) + [b].map(use)[0]; function use(x) { return x + a; } } } let s = 0; for (let i = 0; i < 14; i++) run(i); s;`,
+  'long calls that change variables': `let s = 0; const all = Array.from({ length: 40 }, (_, n) => n);
+    for (let i = 0; i < 6; i++) { let sum = i, n = 0; all.forEach((x) => { sum += x; n++; }); s += sum + n;
+    all.forEach((x) => { n -= x; }); s += n; } class A { constructor(l) { this.v = 0; for (const x of l) this.v += x;
+    } } class B extends A { constructor(l) { super(l); this.w = this.v; } } class C extends B {} s += new C(all).w; s;`,
+  'objects with a name that are made of what changes': `const mk = (k) => { const C = { ...{ a: k, b: 2 } },
+    L = [...[k, 2], 3], R = ((a, ...r) => r)(...[1, k, 3]), N = []; N.push(...L); return () => C.a + C.b + L.length +
+    R.length + N.length; }; const fs = [mk(1), mk(2)]; let s = 0; for (let i = 0; i < 6; i++) s += fs[i % 2](); s;`,
+  'early functions that are kept first': `let s = 0; const seen = []; function m(i) { const q = [h, k];
+    const a = i * 2; const b = a + 1; seen.push(h); const o = { f: null }; Reflect.set(o, 'f', k); return o.f(1) +
+    seen.length + q[0](2) + String(k).length; function h(x) { return x + a + b; } function k(x) { return x * b;
+    } } for (let i = 0; i < 14; i++) s += m(i); s;`,
+  'early functions of many places': `let s = 0; const seen = []; function m(i) { const o = {}; const q = [a1, a2, a3,
+    a4, a5, a6, a7, a8]; const a = i * 2; const b = a + 1; Reflect.set(o, 'a', a1); Reflect.set(o, 'b', a2);
+    Reflect.set(o, 'c', a3); Reflect.set(o, 'd', a4); Reflect.set(o, 'e', a5); Reflect.set(o, 'f', a6); Reflect.set(o,
+    'g', a7); Reflect.set(o, 'h', a8); return q[i % 8](1) + o.b(2) + o.c(3) + o.g(1); function a1(x) { return x + a;
+    } function a2(x) { return x + b; } function a3(x) { return x + a + b; } function a4(x) { return x * a + b;
+    } function a5(x) { return x - a - b; } function a6(x) { return x * b; } function a7(x) { return a - x;
+    } function a8(x) { return b - x; } } for (let i = 0; i < 9; i++) s += m(i); s;`,
+};
+for (const [name, source] of Object.entries({ ...FORMS, ...CLASSES, ...ACCESSORS, ...CLOSURES }))
   test(`the core has the formulas of a program as JavaScript has them: ${name}`, { skip }, () => same(source));
+
+// How long a list is in the middle of an instruction is still only in src/shadow.js, see core/TAKEN.md.
+const NOT_YET = {
+  arguments: `function f(a, b) { a = a + 1; return arguments[0] + arguments[1] + arguments.length;
+    } function g(a) { "use strict"; a = 5; return arguments[0] + arguments[1]; } let s = 0; for (let i = 0; i < 4;
+    i++) s += f(i, 2, 3) + g(i, 7) + f(...[i, 2]) + f.call(null, i, 1); s;`,
+  'lists that are filled': `let s = 0; for (let i = 0; i < 6; i++) { const l = []; for (let j = 0; j < i;
+    j++) l[j] = j * 2; s += l.length + (l[1] ?? 0); const m = [7, 8]; m[i % 2] = i; s += m[0] + m.length; } s;`,
+  'variables that a text of code uses': `const all = []; function f(t) { let n = 0; const g = function () {
+    all[n] = eval(t); n++; return typeof n; }; g(); return g(); } f('1'); f('n + all.length'); f('all[0]');
+    f('var late = n; late + 1'); all.length;`,
+  'a stack over instructions': `const st = []; let s = 0; for (let i = 0; i < 9; i++) { switch (i % 3) { case 0:
+    st.push(i); st.push(i + 1); break; case 1: st.push(st.pop() + st.pop()); st[st.length] = 1; break; default:
+    s += st.pop() + st.pop(); s += st.length; } } s;`,
+  'splice of a spread': `let s = 0; for (let i = 0; i < 4; i++) { const l = [1, 2, 3, i]; l.splice(...[0, 1]);
+    s += l.length + l[0]; l.push(8); s += l.length + l[3]; const n = [4, 5]; n.push(...[i, 2]); s += n.length + n[2];
+    n.push(1); s += n.length; } s;`,
+  'splice that takes as many as somebody says': `let s = 0; for (let i = 0; i < 9; i++) { const st = [i, 1, 2, 3, 4,
+    5]; const n = i % 4 + 1; const got = st.splice(st.length - n, n); s += got.length + got[0] + st.length;
+    const m = st.splice(-n, n); s += m.length; } s;`,
+  'literals of many functions': `const f1 = (a) => ({ x: [[a, 1], [2, 3]] }), f2 = (a) => ({ x: [[a, 1], [2, 3]] }),
+    f3 = (a) => ({ x: [[a, 1], [2, 3]] }), f4 = (a) => ({ x: [[a, 1], [2, 3]] }), f5 = (a) => ({ x: [[a, 1], [2,
+    3]] }), f6 = (a) => ({ x: [[a, 1], [2, 3]] }), f7 = (a) => ({ x: [[a, 1], [2, 3]] }); let s = 0; for (let i = 0;
+    i < 3; i++) for (const f of [f1, f2, f3, f4, f5, f6, f7]) { const o = f(i); s += o.x[1][0] + o.x[0][1] +
+    o.x.length; } s;`,
+  'splice in the middle': `let s = 0; for (let i = 0; i < 9; i++) { const st = [i, 1, 2, 3, 4, 5]; const n = i % 3 +
+    1; const got = st.splice(st.length - 4, n, 9); s += got.length + got[0] + st.length + st[st.length - 1]; } s;`,
+  'lists inside of a literal that change once they have a number': `const f1 = (a) => ({ x: [a, 1], y: [2] }),
+    f2 = (a) => ({ x: [a, 1], y: [2] }), f3 = (a) => ({ x: [a, 1], y: [2] }), f4 = (a) => ({ x: [a, 1], y: [2] }),
+    f5 = (a) => ({ x: [a, 1], y: [2] }), f6 = (a) => ({ x: [a, 1], y: [2] }); let s = 0; for (let i = 0; i < 4;
+    i++) for (const f of [f1, f2, f3, f4, f5, f6]) { const o = f(i); const l = o.x; l[l.length] = 7; l.push(i);
+    s += l.length + l.pop() + l.length; o.y.push(i); o.y.push(4); s += o.y.length + o.y[1] + o.y.pop(); l.length = 1;
+    s += l.length; } s;`,
+  'arguments behind a spread': `function f(a, b) { let t = arguments[0] + arguments[1] + arguments.length; a = 3;
+    return t + a + arguments[0]; } function g(a, b) { 'use strict'; return arguments[0] * 2 + arguments[1] + a;
+    } let s = 0; for (let i = 0; i < 6; i++) { const l = [i, 2]; s += f(...l) + g(...l) + f(1, ...l) + g(i, ...l);
+    } s;`,
+  'rest behind bind of two': `const g = function (a, ...all) { return a + all.length + arguments.length; }.bind(null,
+    1, 5); let s = 0; for (let i = 0; i < 4; i++) { const l = [i, 2]; s += g(...l) + new g(...l).constructor.length +
+    [i].map(g)[0]; } s;`,
+};
+for (const [name, source] of Object.entries(NOT_YET))
+  test(`the core has the formulas of a program as JavaScript has them: ${name}`, { skip, todo: true }, () =>
+    same(source),
+  );
+
+test('the core has the formulas of random instructions as JavaScript has them', { skip }, async () => {
+  const kinds = Object.values(KINDS);
+  for (const seed of [1, 2, 3, 5, 7, 8, 9, 10, 11, 12, 13, 15]) {
+    const { lines, end } = statementsOf(seed);
+    await same(`${kinds[seed % 2]([...lines, end].join(' '), '')}([5, 12, 7, 30], 6, 11)`);
+  }
+});

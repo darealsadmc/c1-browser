@@ -2,10 +2,11 @@
 //! `eyes` (see eyes.rs) look at it while it changes.
 
 use super::by_name::{ByName, Found};
+use super::closures::Boxed;
 use super::code::{Code, Does, Function, Instruction, Literal, Slot};
 use super::forms::{Forms, FrameForms};
 use super::node::{Call, Kind, Node, Nodes, Op, N, NONE};
-use super::place::{Holder, Key, Keys, Place, Set, Table, ASSIGN, BEFORE, EVAL, GLOBAL, LENGTH, SCOPE, SLICE};
+use super::place::{Holder, Key, Keys, Place, Set, Table, ASSIGN, BEFORE, COPIES, EVAL, GLOBAL, LENGTH, SCOPE, SLICE};
 use super::remembered::Remembered;
 use super::words::{What, Word, Words};
 use crate::fault::Fault;
@@ -61,6 +62,7 @@ pub struct Called {
     pub newest: Holder,
     /// Behind `super()`: the constructors above, from the nearest one on
     pub parents: Rc<[N]>,
+    pub boxed: Option<Boxed>,
 }
 /// What becomes of the value that V8 gives for the last bytecode
 #[derive(Clone)]
@@ -624,6 +626,21 @@ impl<'a> State<'a> {
         self.contexts.insert(holder, v);
         v
     }
+    /// The object for a scope that there are copies of
+    pub(super) fn copy_of(&mut self, scope: Holder) -> Result<Val, Fault> {
+        let id = scope ^ SCOPE;
+        if id >= SCOPE - COPIES {
+            return Err(Fault::Wrong("the number of a scope"));
+        }
+        if let Some(v) = self.contexts.get(&(COPIES + id)) {
+            return Ok(*v);
+        }
+        let (what_word, about) = (self.words.of("copied scope"), self.words.of(&format!("c{id}")));
+        self.objects.push(Object { id: COPIES + id, what: What::Copied, what_word, about });
+        let v = Val::Object(self.objects.len() as u32 - 1);
+        self.contexts.insert(COPIES + id, v);
+        Ok(v)
+    }
     /// A function of the language that no script named here
     pub(super) fn built_in(&mut self, holder: Holder, name: &str) -> N {
         let v = match self.contexts.get(&holder) {
@@ -654,6 +671,7 @@ impl<'a> State<'a> {
             SLICE => Err("slice".into()),
             BEFORE.. => Err(format!("cbefore{}", holder - BEFORE)),
             SCOPE.. => Err(format!("c{}", holder - SCOPE)),
+            COPIES.. => Ok(2_000_000_000 + holder - COPIES),
             _ => Ok(holder),
         }
     }
@@ -825,7 +843,8 @@ impl<'a> State<'a> {
 }
 impl Called {
     fn nodes(&self) -> impl Iterator<Item = N> + '_ {
-        [self.callee, self.receiver].into_iter().chain(self.args.iter().chain(self.parents.iter()).copied())
+        let all = [self.callee, self.receiver].into_iter().chain(self.args.iter().chain(self.parents.iter()).copied());
+        all.chain(self.boxed.iter().flat_map(Boxed::nodes))
     }
 }
 impl Pending {

@@ -2,6 +2,7 @@
 //! language has a sign for and no function, such as `[...x]`, `{ ...x }`, `(...x) => x` and `for (const k in x)`,
 //! and `arguments`. Classes, getters and setters, and closures have files of their own.
 
+use super::closures::{Changes, OwnScope};
 use super::code::{Does, Instruction, Kept};
 use super::eyes::Eyes;
 use super::node::{Kind, Node, Nodes, Op, N, NONE};
@@ -34,6 +35,10 @@ pub(super) struct Forms {
     /// `7.\0get v` -> the function that runs when v of object 7 is read, and the same for `set`
     pub accessors: Table<Place, Val>,
     pub accessor_names: Table<(bool, Key), Val>,
+    /// A function that changes variables of the one that makes it -> which
+    pub changes: Table<N, Rc<Changes>>,
+    /// A function that was made too early -> the same with its variables
+    pub late: Table<N, N>,
     /// Place in a literal -> the list that the program makes for it, see fills()
     pub filled: Table<Place, N>,
     /// An object that is new -> the names that it was given, each with the stretch in which that was
@@ -64,8 +69,10 @@ impl Forms {
     pub fn forget_unmarked(&mut self, nodes: &mut Nodes) {
         loop {
             let of_chains = self.chains.iter().map(|(node, parents)| (*node, parents.to_vec()));
+            let of_changes = self.changes.iter().map(|(node, changes)| (*node, changes.nodes().collect()));
+            let of_late = self.late.iter().map(|(node, late)| (*node, vec![*late]));
             let mut is_more = false;
-            let all = of_chains.filter(|(node, _)| nodes.is_marked(*node));
+            let all = of_chains.chain(of_changes).chain(of_late).filter(|(node, _)| nodes.is_marked(*node));
             let others: Vec<N> = all.flat_map(|(_, others)| others).filter(|n| *n != NONE).collect();
             for n in others {
                 is_more |= !nodes.is_marked(n);
@@ -76,6 +83,8 @@ impl Forms {
             }
         }
         self.chains.retain(|(node, _)| nodes.is_marked(*node));
+        self.changes.retain(|node, _| nodes.is_marked(*node));
+        self.late.retain(|node, _| nodes.is_marked(*node));
         self.named.retain(|node, _| nodes.is_marked(*node));
     }
 }
@@ -88,6 +97,10 @@ pub(super) struct FrameForms {
     pub parents: N,     // What `super()` is about to call
     pub built: N,       // The object that the constructor which it calls got as `this`
     pub stored: N,      // The scope that it stored a variable of its own into last
+    pub found_at: i64,  // When its caller found it
+    pub own: Vec<OwnScope>,
+    /// The scopes outside of its code, by their level
+    pub levels: Vec<(i64, N)>,
     names: Option<(N, u64)>,
     /// The number of the round and the names, when it was asked whether there is one more
     over: Option<(N, N, u32)>,
@@ -101,6 +114,9 @@ impl Default for FrameForms {
             parents: NONE,
             built: NONE,
             stored: NONE,
+            found_at: 0,
+            own: Vec::new(),
+            levels: Vec::new(),
             names: None,
             over: None,
         }
@@ -110,7 +126,8 @@ impl FrameForms {
     pub fn nodes(&self) -> impl Iterator<Item = N> + '_ {
         let names = self.names.map_or(NONE, |(node, _)| node);
         let (at, of) = self.over.map_or((NONE, NONE), |(at, of, _)| (at, of));
-        [self.from, self.parents, self.built, self.stored, names, at, of].into_iter()
+        let all = [self.from, self.parents, self.built, self.stored, names, at, of].into_iter();
+        all.chain(self.levels.iter().map(|(_, node)| *node)).chain(self.own.iter().flat_map(OwnScope::nodes))
     }
 }
 
@@ -259,7 +276,7 @@ impl<E: Eyes> Walk<'_, E> {
                 }
             }
             Pending::Closure if !v.is_ref() => s.constant(v),
-            Pending::Closure => self.closure(v),
+            Pending::Closure => self.closure(v)?,
             _ => return Err(Fault::Wrong("a bytecode that gives nothing")),
         })
     }
@@ -303,15 +320,6 @@ impl<E: Eyes> Walk<'_, E> {
             _ => {}
         }
         Ok(self.made_of(v, what))
-    }
-
-    // A function that is made now, and is none of those that the program has from the beginning
-    fn closure(&mut self, v: Val) -> N {
-        self.eyes.makes(&mut self.state, v);
-        if self.eyes.is_new(&self.state, v) {
-            return self.made(Kind::Function, false, Vec::new(), v);
-        }
-        self.state.constant(v)
     }
 
     // ---- Lists and objects made of others

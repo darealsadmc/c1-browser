@@ -309,7 +309,7 @@ impl<'a, E: Eyes> Walk<'a, E> {
         let from = self.callee_of(code);
         let itself = self.itself(from);
         let mut forms = FrameForms::default();
-        (forms.from, forms.formals) = (from, values.len());
+        (forms.from, forms.formals, forms.found_at) = (from, values.len(), self.state.epoch);
         if let Some(caller) = self.state.top() {
             let call = caller.call.clone();
             forms.outside =

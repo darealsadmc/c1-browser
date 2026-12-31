@@ -1,9 +1,10 @@
 //! One number for all that the eyes of a walk hear, to compare it with `Shadow` of src/shadow.js: which eye it was, in
 //! which step, and every formula it got as a whole, with all values in it. test/core-walk.js does the same there.
 
+use super::closures::Taken;
 use super::eyes::{Eyes, Glanced};
 use super::node::{Call, Node, Op, CHAR, MADE, N, NONE, OPEN};
-use super::place::{Holder, Key, Place, Table, BOXES, SCOPE};
+use super::place::{Holder, Key, Place, Table, BOXES, COPIES};
 use super::search::settings;
 use super::state::{Called, Frame, LongTexts, Settings, Shared, State, CALL};
 use super::words::{What, Word};
@@ -11,6 +12,7 @@ use super::{code, Walk};
 use crate::fault::Fault;
 use crate::table::Bytes;
 use crate::value::{Texts, Val};
+use std::rc::Rc;
 
 const SOME: usize = 24; // Letters of each end of a text that are looked at
 const PROGRAM: u32 = 1;
@@ -56,6 +58,7 @@ pub struct Digest<const IS_PROGRAM: bool> {
     words: Vec<u32>,
     keys: Table<Key, u32>,
     left: Vec<N>,
+    found: Vec<Holder>, // The scopes that were found last
     a: u32,
     b: u32,
     events: u64,
@@ -254,7 +257,7 @@ impl<const IS_PROGRAM: bool> Digest<IS_PROGRAM> {
     }
     // None of those that only the formulas have
     fn is_some_object(&self, s: &State, n: N, part: u32) -> bool {
-        let is_box = s.id_of(s.v(n)).is_some_and(|id| (BOXES..SCOPE).contains(&id));
+        let is_box = s.id_of(s.v(n)).is_some_and(|id| (BOXES..COPIES).contains(&id));
         !is_box && self.is_for_some(Self::number(s, s.v(n)), part)
     }
     fn aside(&self, s: &State) -> Vec<u32> {
@@ -267,6 +270,13 @@ impl<const IS_PROGRAM: bool> Digest<IS_PROGRAM> {
     fn place_now(s: &State) -> [u32; 2] {
         s.top().map_or([0, 0], |f| [s.function(f).number, f.last.map_or(0, |i| i.offset + 1)])
     }
+}
+// A scope is called `c12`.
+fn scope_number(s: &State, scope: Holder) -> u32 {
+    s.id_text(scope).err().and_then(|name| name[1..].parse().ok()).unwrap_or(0)
+}
+fn level_of(level: Option<i64>) -> u32 {
+    level.map_or(0, |level| (level + 1000) as u32)
 }
 fn yes(is: bool) -> u32 {
     is as u32
@@ -285,7 +295,7 @@ impl<const IS_PROGRAM: bool> Eyes for Digest<IS_PROGRAM> {
         }
         let holder = s.id_of(v).unwrap_or(0);
         let id = Self::number(s, v);
-        (BOXES..SCOPE).contains(&holder)
+        (BOXES..COPIES).contains(&holder)
             || !(self.is_for_some(id, 5) || (s.what(v) == Some(What::Function) && id % 3 == 1))
     }
     fn is_in_step(&self, s: &State) -> bool {
@@ -299,6 +309,50 @@ impl<const IS_PROGRAM: bool> Eyes for Digest<IS_PROGRAM> {
     }
     fn is_chosen(&self, s: &State, n: N) -> bool {
         self.is_some_object(s, n, 11)
+    }
+    // Of the scopes that were found last, whatever the function really uses
+    fn takes_of(&self, s: &mut State, v: Val) -> Option<Rc<[Taken]>> {
+        let id = Self::number(s, v);
+        if self.how & FOR_CODE == 0 || id % 4 == 3 {
+            return None;
+        }
+        let some = self.found.iter().take(1 + id as usize % 3).zip(0..);
+        let takes = some.map(|(scope, n)| Taken {
+            scope: Some(*scope),
+            level: n as i64,
+            slot: 2 + (id + n) % 2,
+            is_fixed: (id + n) % 3 != 0,
+            is_written: (id + n) % 5 == 4,
+            name: s.words.of(&format!("v{n}")),
+        });
+        Some(takes.collect())
+    }
+    fn is_written(&self, s: &State, v: Val) -> bool {
+        Self::number(s, v) % 2 == 0
+    }
+    fn is_one_of_many(&self, s: &State, v: Val) -> bool {
+        Self::number(s, v) % 4 == 3
+    }
+    fn is_copy(&self, s: &State, scope: Holder) -> bool {
+        self.how & FOR_SOME != 0 && scope_number(s, scope) % 6 == 3
+    }
+    fn asks_scopes(&self) -> bool {
+        self.how & FOR_CODE != 0
+    }
+    fn uses_scope(&mut self, s: &mut State, level: i64, scope: Val) {
+        let more = [level_of(Some(level)), self.value(s, scope)];
+        self.hear(s, "usesScope", &[], &more);
+    }
+    fn uses_own_scope(&mut self, s: &mut State, level: Option<i64>, scope: Val) {
+        let more = [level_of(level), self.value(s, scope)];
+        self.hear(s, "usesOwnScope", &[], &more);
+    }
+    fn finds_scope(&mut self, s: &mut State, level: Option<i64>, scope: Holder) {
+        let more = [level_of(level), scope_number(s, scope)];
+        self.hear(s, "findsScope", &[], &more);
+        self.found.retain(|one| *one != scope);
+        self.found.insert(0, scope);
+        self.found.truncate(3);
     }
     fn rewrote(&mut self, s: &mut State, ids: &[Holder]) {
         if self.how & FOR_CODE != 0 {
@@ -537,6 +591,7 @@ fn walked<const IS_PROGRAM: bool>(state: State, asked: &Question, clock: &dyn Fn
         words: Vec::new(),
         keys: Table::default(),
         left: Vec::new(),
+        found: Vec::new(),
         a: 1,
         b: 2,
         events: 0,

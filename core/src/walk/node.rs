@@ -106,6 +106,10 @@ const ASKED: u8 = 4; // Whether it is fixed, see Nodes::is_fixed()
 const FIXED: u8 = 8;
 /// One of several nodes with other values, and nobody knows which: whoever is given it has the value V8 says
 pub const OPEN: u8 = 16;
+/// A function that was made before the variables it uses had values
+pub const EARLY: u8 = 32;
+/// What a function of the language left in a variable of the one that calls it
+pub const LEFT: u8 = 64;
 
 /// What a call has beside its arguments, the receiver first
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -117,6 +121,7 @@ pub enum Kind {
     List,
     Instance,
     Function,
+    Closure,
     Regexp,
     Iterator,
     Names,
@@ -134,6 +139,7 @@ impl Kind {
             Kind::List => "list",
             Kind::Instance => "instance",
             Kind::Function => "function",
+            Kind::Closure => "closure",
             Kind::Regexp => "regexp",
             Kind::Iterator => "iterator",
             Kind::Names => "names",

@@ -136,10 +136,11 @@ impl<E: Eyes> Walk<'_, E> {
     }
 
     // ---- Scopes
-    fn variable(&mut self, place: Variable) -> (N, N) {
+    fn variable(&mut self, place: Variable) -> Result<(N, N), Fault> {
+        let context = self.context_of(place.context)?;
         let s = &mut self.state;
-        let (context, slot) = (s.context(place.context), s.slot(place.slot));
-        (s.constant(context), s.constant(slot))
+        let slot = s.slot(place.slot);
+        Ok((s.constant(context), s.constant(slot)))
     }
     // How many scopes of the function lie outside of the one that a bytecode uses.
     fn level_of(&self, i: &Instruction, scope: Scope) -> Option<i64> {
@@ -174,8 +175,8 @@ impl<E: Eyes> Walk<'_, E> {
         if let (true, Some(by_name)) = (scope.stores, &mut s.by_name) {
             by_name.wrote(context, slot_key, v, &mut s.texts);
         }
-        let of = s.context(context);
-        let (object, key) = (s.constant(of), s.constant(Val::Number(slot as f64)));
+        let object = self.scope_of(i, scope, context)?;
+        let key = self.state.constant(Val::Number(slot as f64));
         if !scope.stores {
             self.catches(i, scope, object, key);
             self.state.frame()?.pending = Some(Pending::Slot { object, key, context });
@@ -333,6 +334,8 @@ impl<E: Eyes> Walk<'_, E> {
                 let within = if node.op == Op::Given { node.from } else { NONE };
                 let slot = slot(0)?;
                 let f = self.state.frame()?;
+                let inner = f.inner;
+                f.forms.own.retain(|own| own.at != inner);
                 // It holds the scope from before now
                 if let Some(place) = f.registers.get_mut(slot as usize) {
                     place.node = NONE;
@@ -567,7 +570,7 @@ impl<E: Eyes> Walk<'_, E> {
                 let by_name = s.by_name.as_mut().ok_or(Fault::Wrong("the name of a variable"))?;
                 match by_name.write(&s.shared.found, key, acc, v, position, &mut s.texts) {
                     Some(place) => {
-                        let (object, key) = self.variable(place);
+                        let (object, key) = self.variable(place)?;
                         self.store(object, key, acc);
                     }
                     None => self.eyes.lost(&mut self.state),
@@ -842,7 +845,7 @@ impl<E: Eyes> Walk<'_, E> {
                 }
                 match place {
                     Some(place) => {
-                        let (object, key) = self.variable(place);
+                        let (object, key) = self.variable(place)?;
                         self.load(object, key, v)
                     }
                     None => self.state.given(v, what),
@@ -858,7 +861,7 @@ impl<E: Eyes> Walk<'_, E> {
                 }
                 match place {
                     Some(place) => {
-                        let (object, key) = self.variable(place);
+                        let (object, key) = self.variable(place)?;
                         self.load(object, key, v)
                     }
                     None => {
