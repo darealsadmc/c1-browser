@@ -237,3 +237,34 @@ for (let i = 0; i < 3; i++) {
 }
 s;`;
 }
+// Functions that a built-in one calls from deeper and deeper in it. V8 says that the first of them has ended only when
+// the next one is over, so it lies between others that run.
+export function endedOf(seed) {
+  const { below, pick } = randomFrom(seed);
+  const statement = () =>
+    pick([
+      's++;',
+      `for (let i = 0; i < ${1 + below(3)}; i++) s += i;`,
+      `at = s % ${2 + below(5)};`,
+      `if (s % 2) return ${pick(['s', 'at', '[s, at]'])};`,
+      `try { if (s % 3 === 1) throw at; } catch (e) { s += e; }`,
+      `if (turns++ < 6) s += run${below(2)}(1);`,
+      `[2, 1].forEach((v) => { s += v; });`,
+    ]);
+  const some = () => Array.from({ length: 1 + below(4) }, statement).join(' ');
+  const called = () => `deep(${below(4)}, () => { let at = s; ${some()} return at; })`;
+  const calls = () =>
+    pick([
+      () => `JSON.stringify([${Array.from({ length: 2 + below(4) }, called).join()}]).length`,
+      () => `JSON.stringify({ a: ${called()}, get b() { let at = 1; ${some()} return ${called()}; } }).length`,
+      () => `Array.from(three(), (v) => { let at = v; ${some()} return at; }).length`,
+      () => `[3, 1, 2].sort((a, b) => { let at = a; s += at; return a - b; })[0]`,
+    ])();
+  const run = (n) => `function run${n}(x) { let at = x; s += ${calls()}; ${some()} s += ${calls()}; return at; }`;
+  return `let s = 0, turns = 0; const deep = (n, toJSON) => (n ? [deep(n - 1, toJSON)] : { toJSON });
+function three() { let n = 0; return { [Symbol.iterator]: () => ({ next() { n++; return { done: n > 3, value: n }; } }) }; }
+${run(0)}
+${run(1)}
+for (let i = 0; i < 3; i++) { run0(i); run1(i); }
+s;`;
+}

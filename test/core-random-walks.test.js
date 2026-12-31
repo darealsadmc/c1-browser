@@ -9,7 +9,7 @@ import { skip as noCore } from './core.js';
 import { compared, FOR_PROGRAMS, partsOf, WAYS } from './core-walk.js';
 import { skip as noHook } from './hook.js';
 import { skip as noBigInts } from './with-big-ints.js';
-import { bigIntsOf, keepsOf, manyPlacesOf, middlesOf, placesOf } from './walk-programs.js';
+import { bigIntsOf, endedOf, keepsOf, manyPlacesOf, middlesOf, placesOf } from './walk-programs.js';
 
 const skip = noCore || noHook;
 const [SEED, COUNT] = [Number(process.env.C1_SEED ?? 1), Number(process.env.C1_COUNT ?? 24)];
@@ -81,4 +81,15 @@ test('a walk from the middle', { skip }, async () => {
   }
   if (COUNT >= 24) assert.ok(seen.waits > 20 && seen.runs > 20, JSON.stringify(seen));
   if (process.env.C1_TELL) console.log(seen);
+});
+test('a walk from the middle, with functions that ended between those that run', { skip }, async () => {
+  let between = 0;
+  for (const seed of seeds(COUNT)) {
+    const [records] = await traceOf(endedOf(seed));
+    const places = placesOf(seed);
+    heardIn(records, MIDDLE, `program ${seed}`, places);
+    for (const { state } of partsOf(records, stepsOf(records), places))
+      between += state.frames.slice(1).some(({ ghosts }) => ghosts);
+  }
+  assert.ok(between > COUNT / 4, `${between} walks`);
 });
