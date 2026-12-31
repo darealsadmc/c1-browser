@@ -1,8 +1,8 @@
 // The instructions of a VM: what each address of its program held and did in all runs that began at one place.
-import { alwaysSays, areSame } from './always.js';
+import { alwaysSays, areSame, askPlace, isOnePlace } from './always.js';
 import { keptAddress, timesOf } from './counted-from.js';
 import { HandlerStates } from './handler-state.js';
-import { endKey, isExplained, isMet, Memory, readFirst } from './explain.js';
+import { endKey, isExplained, Memory, readFirst } from './explain.js';
 import { change, evaluate, same, text, UNKNOWN, walk } from './formula.js';
 import { fold, isNum, num } from './flow.js';
 import { isEntry } from './operands.js';
@@ -481,8 +481,9 @@ function operandsOf(opcode, operands) {
   for (const w of [...opcode.blocks.values()].flat()) {
     const effects = w.effects.filter((e) => !operands.isKey(e));
     const formulas = [
-      ...w.conditions.map(([f]) => f), w.next, w.ends?.returns, ...w.calls.map((c) => c.f),
-      ...effects.flatMap((e) => [e.f, ...(e.target ?? [])]),
+      // Of a question about two places each side counts: as values 7 and '7' are not the same.
+      ...w.conditions.flatMap(([f, , kind]) => (kind === SAME_PLACE ? f.slice(1) : [f])),
+      w.next, w.ends?.returns, ...w.calls.map((c) => c.f), ...effects.flatMap((e) => [e.f, ...(e.target ?? [])]),
     ]; // prettier-ignore
     for (const f of formulas) {
       if (!f) continue;
@@ -550,7 +551,13 @@ export function addressLists(explained) {
   }
   return new Set([...lists].filter(([, only]) => only).map(([key]) => key));
 }
-const wentBy = (w, s, now) => w.path === s.path && w.ending === endKey(s.ends) && w.split.every((c) => isMet(c, now));
+const wentBy = (w, s, now) =>
+  w.path === s.path && w.ending === endKey(s.ends) && w.split.every((c) => isAsBefore(c, now));
+// Whether two operands name one place, or two, as they did in this way
+function isAsBefore([[, ...keys], answer], now) {
+  const [a, b] = keys.map((f) => evaluate(f, now));
+  return a !== UNKNOWN && b !== UNKNOWN && isOnePlace(a, b) === answer;
+}
 
 // How far `x + 2` or `x - 1` is from x, null for any other formula.
 const stepOf = ([op, , by]) => ((op === '+' || op === '-') && isNum(by) ? (op === '+' ? by[1] : -by[1]) : null);
@@ -645,9 +652,10 @@ export function blockOf(n, { live, fixed, operands, functions, lists, tables, le
   for (const w of n.ways) {
     if (!isExplained(w) || (!caught && threw(w))) continue;
     const conditions = w.conditions.map(([f, answer, kind]) => {
-      const filled = fill(f);
-      const isPlace = kind === SAME_PLACE && filled[0] === '===';
-      const always = isPlace ? areSame(filled[1], filled[2]) : alwaysSays(filled);
+      // Asked of both sides: as a value `7 === '7'` is false.
+      const sides = kind === SAME_PLACE && f[0] === '===' ? f.slice(1).map(fill) : null;
+      const filled = sides ? askPlace(...sides) : fill(f);
+      const always = sides ? areSame(...sides) : alwaysSays(filled);
       return [always === null ? filled : num(always ? 1 : 0), answer];
     });
     // An operand decides this one: it can never go this way here.

@@ -1,6 +1,6 @@
 // Questions that have the same answer whatever they ask about: `(x * x + x) % 2 === 0`. Junk code is full of them, so
 // that a program seems to have ways that it never goes. Here such an answer is proven, by trying every value there is.
-import { change, evaluate, same, text, walk } from './formula.js';
+import { change, evaluate, num, same, text, walk } from './formula.js';
 
 const MOST = 65_535; // The largest value that is tried
 const FROM_OUTSIDE = new Set([
@@ -15,6 +15,14 @@ const FROM_OUTSIDE = new Set([
   'threw',
   'invoke',
   'new',
+  // Of an operand that nobody knows
+  'op',
+  'next',
+  'at',
+  'opcode',
+  'pc',
+  'here',
+  'to',
 ]);
 const isMask = (f) => f?.[0] === 'num' && Number.isInteger(f[1]) && f[1] >= 0 && f[1] <= MOST;
 // `mask` of `a & mask`: a whole number from 0 up to it, whatever `a` is.
@@ -43,13 +51,29 @@ function parted(f) {
   }
   return { rest: JSON.stringify(rest), more, joined };
 }
+const isText = (v) => typeof v === 'string' || typeof v === 'number';
+/** Whether two keys name one place of a list. 7 and the text '7' do, and so does NaN, which is not equal to itself. */
+export const isOnePlace = (a, b) => (isText(a) && isText(b) ? String(a) === String(b) : a === b);
+
+// `${x}` names the same place as x.
+const nameOf = (f) => (f[0] === 'text' ? nameOf(f[1]) : f);
+const isSurelyText = (f) =>
+  f[0] === 'text' || (f[0] === 'num' ? typeof f[1] === 'string' : f[0] === '+' && f.slice(1).some(isSurelyText));
+/** The question whether two keys name one place, as code: 7 and the text '7' do, but `7 === '7'` is false. */
+export function askPlace(a, b) {
+  const asText = (f, other) => {
+    if (!isSurelyText(other) || isSurelyText(f)) return f;
+    return f[0] === 'num' ? num(String(f[1])) : ['text', f];
+  };
+  return ['===', asText(a, b), asText(b, a)];
+}
+
 /**
- * Whether two keys of a list are always the same (true), never (false), or it depends on something (null). For keys:
- * NaN is not equal to itself, but it names the same place.
+ * Whether two keys of a list are always the same (true), never (false), or it depends on something (null).
  */
 export function areSame(a, b) {
-  if (a[0] === 'num' && b[0] === 'num') return a[1] === b[1];
-  const [x, y] = [parted(a), parted(b)];
+  if (a[0] === 'num' && b[0] === 'num') return isOnePlace(a[1], b[1]);
+  const [x, y] = [parted(nameOf(a)), parted(nameOf(b))];
   if (x.rest !== y.rest || (x.more === y.more) !== (x.joined === y.joined)) return null;
   return x.more === y.more;
 }
