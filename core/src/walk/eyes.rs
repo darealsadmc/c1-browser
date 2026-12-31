@@ -28,6 +28,10 @@ pub trait Eyes {
     fn put(&mut self, s: &mut State, register: u32, node: N) {}
     fn aged(&mut self, s: &mut State, node: N, was: N) {}
     fn folded(&mut self, s: &mut State, node: N, a: N, b: N) {}
+    /// Whether another input gives another value here
+    fn is_given(&self, s: &State, node: N) -> bool {
+        false
+    }
     fn branch(&mut self, s: &mut State, node: N, answer: bool) {}
     fn pick(&mut self, s: &mut State, node: N) {}
     fn asked(&mut self, s: &mut State, node: N) {}

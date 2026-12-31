@@ -1848,6 +1848,9 @@ function cut(records, dispatch, about, most) {
     if (first) incoming.folded(node, a, b);
     if (passedOn.get(a) || passedOn.get(b)) passedOn.set(node, true);
   };
+  // Which object it is, and not what lies in it
+  const isPicked = (node) => inputs.isPicked(node) || inputs.chosen.has(node.v.id);
+  shadowEyes.isGiven = (node) => (node.v instanceof Ref ? isPicked(node) : inputs.has(node));
   shadowEyes.at = (n, f, i) => {
     if (isBefore()) inputs.at(n, f, i);
     running = f;

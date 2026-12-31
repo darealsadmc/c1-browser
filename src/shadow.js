@@ -2479,6 +2479,22 @@ export class Shadow {
       };
     return true;
   }
+  // A built-in function that was bound: `see()` is `a.join('-')` after `see = a.join.bind(a, '-')`. An object stays the
+  // same until the call. What another instruction calculated and bound is not known here, nor what an input decided.
+  #withoutBind([callee, ...args], on, isLookedUp) {
+    const made = callee.v instanceof Ref && callee.v.what === 'bound' && this.#bound.get(callee.v.id);
+    if (!made || isLookedUp(callee) || !/^(native|bound)$/.test(made.target.v?.what)) return [[callee, ...args], on];
+    const isNow = made.epoch === this.#epoch;
+    if (!isNow && !made.isFixed) return [[callee, ...args], on];
+    const [given, ...first] = made.args.map((node) => (isNow ? node : constant(node.v)));
+    const self = !given || given.v === null ? constant(undefined) : given; // `fromCharCode.bind(null)` needs none
+    // `f = call.bind(join)` is join with the first argument for `this`.
+    const isCall = made.target.v.about === 'call' && /^(native|bound)$/.test(self.v?.what);
+    const [target, receiver, ...passed] = isCall
+      ? [self.v, first[0] ?? args.shift() ?? constant(undefined), ...first.slice(1)]
+      : [made.target.v, self, ...first];
+    return this.#withoutBind([constant(target), ...passed, ...args], receiver, isLookedUp);
+  }
   #callOf(f, target, receiver, names, isSpread = false) {
     const args = names.map((r) => this.#get(f, r));
     this.#call(f, this.#get(f, target), receiver, args, isSpread);
@@ -2494,7 +2510,7 @@ export class Shadow {
     const isLookedUp = (node) => (node.op === 'cell' && node.args[1].op !== 'const') || !!this.#eyes.isChosen?.(node);
     const [callee, receiver, ...passed] = isSpread
       ? [late[0], on, ...late.slice(1)]
-      : withoutCall(late, on, isLookedUp);
+      : withoutCall(...this.#withoutBind(late, on, isLookedUp), isLookedUp);
     const lookedUp = isLookedUp(callee);
     const native = callee.v instanceof Ref && callee.v.what === 'native';
     const name = native ? callee.v.about : '';
@@ -2531,7 +2547,14 @@ export class Shadow {
       // What it holds now depends on how much was in the list, also if the script made it out of constants.
       if (isSpread && native && !node.pure && receiver.v instanceof Ref) this.#worked.add(receiver.v.id);
       if (native && v !== OTHER && this.#isForCode) this.#definesAccessor(name, receiver, args);
-      if (native && name === 'bind' && v instanceof Ref) this.#bound.set(v.id, { epoch: this.#epoch, args });
+      const isFixedHere = (n) => (n.op === 'const' || n.v instanceof Ref) && !this.#eyes.isGiven?.(n);
+      if (native && name === 'bind' && v instanceof Ref)
+        this.#bound.set(v.id, {
+          epoch: this.#epoch,
+          target: receiver,
+          args,
+          isFixed: [receiver, ...args].every(isFixedHere),
+        });
       this.#eyes.call?.(node, f);
       const isCut = native && !lookedUp && !isSpread && name === 'splice' && this.#cutOff(receiver, args, was);
       const changed = native && !isCut ? writtenBy(name, receiver, args) : [];
