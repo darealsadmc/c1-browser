@@ -21,6 +21,7 @@ import {
 } from './flow.js';
 import { change, evaluate, isWhole, same, text, UNKNOWN, walk } from './formula.js';
 import { numbersOf } from './algorithm-runs.js';
+import { accessorOf } from './accessors.js';
 import { algorithmsIn } from './algorithms.js';
 import { carryNumbers, reached, runLoops } from './carried-numbers.js';
 import { FrameStart } from './frame-start.js';
@@ -252,6 +253,7 @@ function withCalls(w, { done, names, named, rest, helper, places }) {
     f: named(e.f),
     since: Math.min(Math.max(e.since - done.length, 0), calls.length),
     isNew: e.to[0] === 'cell' && e.to[1][0] === 'result',
+    isPopped: e.isPopped,
   }));
   for (let n = 0; calls.length; n++) {
     const early = left.filter((e) => e.since === n);
@@ -356,7 +358,8 @@ function choice(test, yes, no) {
 // ---- Names and text
 
 const AS = {
-  u32: (f) => ['>>>', f, num(0)], i32: (f) => ['|', f, num(0)], u8: (f) => ['&', f, num(255)], u16: (f) => ['&', f, num(65535)],
+  u32: (f) => ['>>>', f, num(0)], i32: (f) => ['|', f, num(0)], u8: (f) => ['&', f, num(255)],
+  u16: (f) => ['&', f, num(65535)],
   i8: (f) => ['>>', ['<<', f, num(24)], num(24)], i16: (f) => ['>>', ['<<', f, num(16)], num(16)], f64: (f) => ['number', f],
 }; // prettier-ignore
 const written = (f) => change(f, (g) => (AS[g[0]] ? AS[g[0]](g[1]) : g));
@@ -508,6 +511,11 @@ export function printer(names) {
   const statement = (s) => {
     if (s.push) return `${show(s.push, 20)}.push(${show(s.f)});`;
     if (s.fn !== undefined) return `${nameOf(s.fn)}();`;
+    const accessor = s.to[0] === 'cell' && accessorOf(s.to[2]);
+    if (accessor) {
+      const { kind, key } = accessor;
+      return `Object.defineProperty(${show(s.to[1])}, ${show(key)}, { ${kind}: ${show(s.f)}, enumerable: true, configurable: true });`;
+    }
     if (s.to[0] === 'unused' && !s.flag) return `${alone(show(s.f))};`;
     if (s.flag) {
       const does = s.to[0] === 'unused' ? show(s.f) : `${show(s.to)} = ${show(s.f)}`;
@@ -561,6 +569,139 @@ function pops(body, isSafe) {
   }
   return out;
 }
+const LAZY = /^(\?|&&|\|\||\?\?|pick)$/; // Not all of what these name is worked out
+const CALLS = /^(call|invoke|new)$/;
+// What a handler puts into a list behind a pop(), see #lengthOf() in src/shadow.js. In a list that is shorter than the
+// recorded one `a[a.length - 1]` can be an entry -1, and the script wrote the first one. One value for what was taken
+// stays so, and refills() makes it pop() and push(). For any other the place is written as it is for each length.
+// A list that only the interpreter reaches holds what the program put there.
+function withExactPlaces(w, own) {
+  const marked = Map.groupBy(
+    w.effects.filter((e) => e.low && e.to[0] === 'cell'),
+    (e) => str(e.to[1]),
+  );
+  const isOneRefill = ([, effects]) => {
+    const [, list] = effects[0].to;
+    const length = ['cell', list, num('length')];
+    const [put, ...more] = effects.filter((e) => !same(e.to, length));
+    const count = put?.low;
+    const end = effects.find((e) => same(e.to, length));
+    return (
+      count &&
+      !more.length &&
+      effects.every((e) => e.since === put.since) &&
+      same(put.to[2], ['+', length, num(-count)]) &&
+      same(end?.f, count > 1 ? ['+', length, num(1 - count)] : length) &&
+      takenFrom(put.f, list, length)?.every((k) => k <= count)
+    );
+  };
+  const isOwn = ([key]) => own.has(key);
+  const short = new Set([...marked].filter((one) => isOwn(one) || isOneRefill(one)).map(([key]) => key));
+  const effects = [];
+  for (const e of w.effects) {
+    const [, list] = e.to;
+    const key = e.low && e.to[0] === 'cell' ? str(list) : null;
+    if (key === null || short.has(key)) {
+      if (!e.low || !same(e.to, e.f)) effects.push({ ...e, isPopped: key !== null && !own.has(key) });
+      continue;
+    }
+    const length = ['cell', list, num('length')];
+    const exact = (f) => {
+      const more = f[0] === '+' && same(f[1], length) && isNum(f[2]) ? f[2][1] : same(f, length) ? 0 : null;
+      if (more === null) return f;
+      const place = ['call', 'max', num(undefined), ['+', length, num(-e.low)], num(0)];
+      return more + e.low ? ['+', place, num(more + e.low)] : place;
+    };
+    const isLength = same(e.to, length);
+    const isOnlyShorter = isLength && marked.get(key).length === 1;
+    if (isOnlyShorter) effects.push({ ...e, isPopped: e.low > 1 });
+    else effects.push(isLength ? { ...e, f: exact(e.f) } : { ...e, to: ['cell', list, exact(e.to[2])] });
+  }
+  const plain = (f) => change(f, (g) => (isLengthBehind(g) && own.has(str(g[3][1][1])) ? g[3] : g));
+  return own.size ? changed({ ...w, effects }, plain) : { ...w, effects };
+}
+// `Math.max(a.length - 1, 0)`: how long a list is behind a pop().
+const isLengthBehind = ([op, name, , less, least]) =>
+  op === 'call' &&
+  name === 'max' &&
+  less[0] === '+' &&
+  isNum(less[2]) &&
+  less[1][0] === 'cell' &&
+  same(less[1][2], num('length')) &&
+  same(least, num(0));
+const changed = (w, make) => ({
+  ...w,
+  effects: w.effects.map((e) => ({ ...e, to: insideOf(e.to, make), f: make(e.f) })),
+  calls: w.calls.map(make),
+  conditions: w.conditions.map(([f, ...more]) => [make(f), ...more]),
+  end: endWith(w.end, make),
+});
+// `a.length -= 2` throws for a list with one entry. Each pop() for itself leaves an empty one as it is.
+function shorter(s, list, length) {
+  const less = same(s.f[1], length) && isNum(s.f[2]) ? -s.f[2][1] : 0;
+  const pop = { ...s, to: ['unused'], f: ['call', 'pop', list], isPopped: false };
+  return less > 0 ? Array(less).fill(pop) : [s];
+}
+// `a[a.length - 1] = x` that came from a pop() is a.pop() and a.push(x). The same for more of them,
+// `const b = a.pop(); a.push(a.pop() - b)`. `helper` gives a new variable.
+// `keeps(list)` is called for one that has other lines between by now: what stands there is right only if the list has
+// as many entries as it had in the recording.
+function refills(body, helper, keeps) {
+  const out = [];
+  for (let n = 0; n < body.length; n++) {
+    const s = body[n];
+    const [, list, at] = s.isPopped && !s.flag && s.to[0] === 'cell' ? s.to : []; // Or a variable by now
+    const length = ['cell', list, num('length')];
+    const isFromEnd = same(at, length) || (at?.[0] === '+' && same(at[1], length)); // Or its number is known
+    const count = isFromEnd && at[0] === '+' && isNum(at[2]) ? -at[2][1] : 0;
+    const cut = body[n + 1];
+    const isCut = count === 1 || (!cut?.flag && same(cut?.to, length) && same(cut.f, ['+', length, num(1 - count)]));
+    if (list && same(at, num('length'))) {
+      out.push(...shorter(s, list, length));
+      continue;
+    }
+    const taken = count > 0 && isCut ? takenFrom(s.f, list, length) : null;
+    if (!taken?.every((k) => k <= count)) {
+      if (isFromEnd && count) keeps(list);
+      out.push(s);
+      continue;
+    }
+    if (count > 1) n++;
+    const pcs = [...new Set([...(s.pcs ?? []), ...(count > 1 ? (cut.pcs ?? []) : [])])];
+    const put = (to, f) => out.push({ ...s, to, f, isPopped: false, pcs });
+    const pop = ['call', 'pop', list];
+    const values = new Map(); // How far from the end -> what stands for that entry
+    const isInTurn = taken.length === count && taken.every((k, m) => k === m + 1) && !isBehindCall(s.f, list);
+    for (let k = 1; k <= count; k++) {
+      const isLast = k === count && taken.filter((m) => m === k).length === 1 && !isBehindCall(s.f, list);
+      if (isInTurn || isLast) values.set(k, pop);
+      else {
+        const to = taken.includes(k) ? helper() : ['unused'];
+        values.set(k, to);
+        put(to, pop);
+      }
+    }
+    put(
+      ['cell', list, length],
+      change(s.f, (g) => (isEntry(g, list) && g[2][0] === '+' ? values.get(-g[2][2][1]) : g)),
+    );
+    put(length, ['+', length, num(1)]);
+  }
+  return out;
+}
+const isEntry = (g, list) => Array.isArray(g) && g[0] === 'cell' && same(g[1], list);
+// Whether a call could run before an entry is read, unless the entry is what it gets.
+const isBehindCall = (f, list) =>
+  [...walk(f)].filter(([op]) => CALLS.test(op)).length > (CALLS.test(f[0]) && f.some((g) => isEntry(g, list)) ? 1 : 0);
+// How far from the end of the list each entry lies that a formula reads, in the order in which it reads them. Null if
+// it does something else with the list, or does not read an entry each time.
+function takenFrom(f, list, length) {
+  if (same(f, list)) return null;
+  if (isEntry(f, list)) return f[2][0] === '+' && same(f[2][1], length) && isNum(f[2][2]) ? [-f[2][2][1]] : null;
+  if (LAZY.test(f[0]) && [...walk(f)].some((g) => same(g, list))) return null;
+  const parts = f.slice(1).map((g) => (Array.isArray(g) ? takenFrom(g, list, length) : []));
+  return parts.includes(null) ? null : parts.flat();
+}
 // Which lists pop() may be written for. `a[a.length - 2] = x` does something else than the script when the list is too
 // short, and nobody recorded that. There the program has to end with the error, and not go on with a wrong value. If it
 // asks how long the list is, that was recorded. The same if it calculates with `a.length - 1`, which is -1 there.
@@ -578,6 +719,7 @@ function popsOf(blocks) {
   // Also not as an entry: behind both ends of a list is nothing.
   const calculates = (f, list) =>
     Array.isArray(f) &&
+    !isLengthBehind(f) &&
     (isLess(f, list) ||
       f.slice(1).some((g, n) => !(n === 1 && f[0] === 'cell' && same(f[1], list)) && calculates(g, list)));
   const statements = blocks.flatMap(({ body }) => body);
@@ -677,7 +819,7 @@ function functionOf({ lifted, explained, guests, naming }, guest) {
   // Which place the handlers are in is a matter of the interpreter.
   const withoutHandlers = (b) => ({
     ...b,
-    ways: b.ways.map((w) => ({ ...w, effects: w.effects.filter((e) => !e.isHandler) })),
+    ways: b.ways.map((w) => withExactPlaces({ ...w, effects: w.effects.filter((e) => !e.isHandler) }, own)),
   });
   const blocks = instructions.map(withoutHandlers).flatMap((b) => asBlocks(b, helper, places));
   const all = new Map(blocks.map((b) => [b.id, b]));
@@ -748,6 +890,9 @@ function functionOf({ lifted, explained, guests, naming }, guest) {
     bodies.set(id, join(reached(blocks, id === 'main' ? entry : id), id === 'main' ? entry : id));
     live = shorten();
   }
+  // A list of the interpreter alone holds what the program put there.
+  const keeps = (list) => own.has(str(list)) || rests.add(`${text(list)} having entries for each pop()`);
+  for (const b of [...bodies.values()].flat()) b.body = refills(b.body, helper, keeps);
   const formulas = [...bodies.values()].flatMap(formulasOf);
   const names = namesFor(formulas, writtenIn(bodies), places, run.memory, initial, fixed, {
     ...naming,
@@ -958,7 +1103,7 @@ function guestText(f, { all, guests, main, start, naming }) {
     if (inMain) return inMain;
     const makers = new Set(known.map(({ run }) => guests.makerOf(run)).map((run) => run && guests.of(run)));
     const [maker] = makers;
-    const isInside = makers.size === 1 && maker && maker !== f.guest;
+    const isInside = makers.size === 1 && maker !== f.guest && all.has(maker);
     const name = isInside ? nameIn(all.get(maker), (run) => guests.makerOf(run)) : null;
     if (name) home = all.get(maker);
     if (name || known.some(({ v }) => v !== known[0].v)) return name;

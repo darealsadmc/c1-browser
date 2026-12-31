@@ -2,6 +2,7 @@
 //! once and named by a number, and its parts have lower numbers than itself. So two are the same when their numbers
 //! are, what is shared is worked out once, and nothing here has to call itself for each level but the writing of text.
 
+pub mod accessor;
 pub mod builtin;
 pub mod evaluate;
 pub mod kind;

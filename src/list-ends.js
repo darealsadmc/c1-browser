@@ -49,6 +49,13 @@ export class ListEnds {
     const about = this.#lists.get(list?.id);
     return about?.cutTo && about.now === undefined && !isFromEnd(list.id, key) ? about.cutTo : null;
   }
+  /** The number of a list that the instruction made shows only now. */
+  numbered(was, { id }) {
+    const about = this.#lists.get(was.id);
+    if (!about) return;
+    const entries = [...about.entries].map(([place, n]) => [`${id}${place.slice(place.indexOf('.'))}`, n]);
+    this.#lists.set(id, { ...about, entries: new Map(entries) });
+  }
   /** Something else changed the list. */
   lose(list) {
     const about = this.#lists.get(list?.id);

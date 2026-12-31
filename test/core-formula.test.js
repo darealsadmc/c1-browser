@@ -70,7 +70,11 @@ function maker(next) {
       () => ['regexp', num('a+'), num('g')],
       () => ['unheard', ...parts(3)],
       () => ['call', 'delete []', part(), part()],
-    ][next(7)]();
+      () => ['call', 'get []', part(), part()],
+      () => ['call', 'set []', part(), part(), part()],
+      () => ['cell', part(), num(of(['\0get v', '\0set a b', '\0get 3']))],
+      () => ['cell', part(), ['+', num('\0set '), part()]],
+    ][next(11)]();
   };
   return { of, value, formula };
 }

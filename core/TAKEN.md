@@ -22,6 +22,8 @@ where the JavaScript calculates:
   written after V8's and not taken from Rust;
 - BigInt, `parseInt` of a number above 2^53 in a base other than 10, and `Math.random`, which nobody can know.
 
+`core/src/formula/accessor.rs` takes the half of `src/accessors.js` that reads formulas.
+
 `core/src/flow` takes `src/flow.js` whole, and `reachable` of `src/decompile.js`, as of the commit that adds this line.
 Both are compared on random programs by `test/core-flow.test.js`, and `test/flow-runs.test.js` runs such programs before
 and after they are made shorter, so that a fault which both have is seen as well.
@@ -29,7 +31,8 @@ and after they are made shorter, so that a fault which both have is seen as well
 ## Not taken yet
 
 - What only the formulas of a program need, all that hangs on `isNew` of the eyes: spreads, `for in`, accessors,
-  closures with variables, rest parameters, aliases, `keep`, `setAside`, `begin`, `unseen`, `results`.
+  closures with variables, rest parameters, aliases, `keep`, `setAside`, `begin`, `unseen`, `results`, classes with
+  `super`, and how long a list is in the middle of an instruction.
 - `#found`: `exec()` and `match()` with a regular expression that reads the program and remembers where it stopped. The
   core refuses such a trace there (`Fault::Refused`) and never answers differently.
 - `remembered` (`src/remembered.js`): lists that keep what was decoded from the program.

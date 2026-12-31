@@ -7,6 +7,7 @@ import { BYTECODES } from '../bench/language/bytecodes.js';
 import { FUNCTIONS } from '../bench/language/functions.js';
 import { answerOf, faultOf, settled } from '../bench/language/host.js';
 import { bytecodesOf, measure } from '../bench/language/measure.js';
+import { hasReceiver, receivers } from '../bench/language/receivers.js';
 
 const skip = !isHere && 'the build and its V8 test program are not here';
 const operations = (list) => list.map(([of, code, ...inputs]) => ({ of, code, inputs }));
@@ -23,6 +24,19 @@ test('each example can show something: its answers differ, and so does each inpu
   assert.equal(await faultOf(splice), 'z is the same in both recordings');
   const unused = { code: 'y + 1', inputs: [[0, 1], [0, 2], [0, 3], [0, 4]] }; // prettier-ignore
   assert.equal(await faultOf(unused), null, 'x is not used');
+});
+
+// A program that calls it on something else would be called exact.
+test('each example gives another answer when its function is called on something else', async () => {
+  const blind = [];
+  const isNoticed = receivers();
+  for (const one of operations(FUNCTIONS).filter(hasReceiver))
+    if (!(await isNoticed(one))) blind.push(`${one.of}: ${one.code}`);
+  assert.deepEqual(blind, []);
+  const inputs = [[1, 5], [2, 6], [3, 7], [4, 4]]; // prettier-ignore
+  const has = (code) => isNoticed({ of: 'Array.prototype.includes', code, inputs });
+  assert.equal(await has('[x, 4].includes(y)'), true);
+  assert.equal(await has('[[].includes(x), y]'), false);
 });
 
 test('each example is for something that this build has, and no function is there twice', { skip }, () => {

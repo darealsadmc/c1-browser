@@ -1,6 +1,7 @@
 //! A formula as text that reads like JavaScript.
 
 use super::builtin::{is_of_math, is_of_texts};
+use super::accessor::{GETS, SETS};
 use super::kind::Kind;
 use super::{Formulas, Item, F};
 use crate::value::{text_of_number, Val};
@@ -229,16 +230,7 @@ impl<T: Names> Writer<'_, T> {
             "closure" => format!("{}({})", self.part(f, 0, 20), self.list(f, 1)),
             "new" => format!("new {}({})", self.part(f, 0, 20), self.list(f, 1)),
             "char" => format!("{}.charCodeAt({})", self.part(f, 0, 20), self.part(f, 1, 0)),
-            "cell" => self.names.cell(f).unwrap_or_else(|| {
-                let object = self.part(f, 0, 20);
-                let key = self.all.part(f, 1).and_then(|key| self.all.value(key));
-                match key {
-                    Some(Item::Value(Val::Text(n))) if is_name(&self.all.written(n)) => {
-                        format!("{object}.{}", self.all.written(n))
-                    }
-                    _ => format!("{object}[{}]", self.part(f, 1, 0)),
-                }
-            }),
+            "cell" => self.cell(f),
             "call" => self.call(f, outer),
             "number" if self.all.part(f, 0).is_some_and(|part| self.all.is_surely_number(part)) => {
                 self.part(f, 0, outer)
@@ -304,6 +296,22 @@ impl<T: Names> Writer<'_, T> {
         let (a, b) = (side(a, rank), side(b, rank + 1));
         wrapped(format!("{a} {kind} {b}"), rank, outer)
     }
+    fn cell(&mut self, f: F) -> String {
+        if let Some((kind, key)) = self.all.part(f, 1).and_then(|key| self.all.accessor_of(key)) {
+            let (object, key) = (self.part(f, 0, 0), self.text(key, 0));
+            return format!("Object.getOwnPropertyDescriptor({object}, {key}).{kind}");
+        }
+        if let Some(name) = self.names.cell(f) {
+            return name;
+        }
+        let object = self.part(f, 0, 20);
+        match self.all.part(f, 1).and_then(|key| self.all.value(key)) {
+            Some(Item::Value(Val::Text(n))) if is_name(&self.all.written(n)) => {
+                format!("{object}.{}", self.all.written(n))
+            }
+            _ => format!("{object}[{}]", self.part(f, 1, 0)),
+        }
+    }
     fn invoke(&mut self, f: F) -> String {
         let (Some(callee), Some(this)) = (self.all.part(f, 0), self.all.part(f, 1)) else { return "?()".into() };
         let args = self.list(f, 2);
@@ -317,6 +325,15 @@ impl<T: Names> Writer<'_, T> {
     }
     fn call(&mut self, f: F, outer: u8) -> String {
         let name = self.item(self.all.item(f, 0));
+        if name == GETS || name == SETS {
+            let (Some(object), Some(key)) = (self.all.part(f, 1), self.all.part(f, 2)) else { return "?()".into() };
+            let place = self.all.make_as(Kind::CELL, &[Item::Formula(object), Item::Formula(key)]);
+            let place = self.text(place, 20);
+            if name == GETS {
+                return place;
+            }
+            return wrapped(format!("{place} = {}", self.part(f, 3, 2)), 2, outer);
+        }
         if name == "delete []" {
             return wrapped(format!("delete {}[{}]", self.part(f, 1, 20), self.part(f, 2, 0)), 14, outer);
         }

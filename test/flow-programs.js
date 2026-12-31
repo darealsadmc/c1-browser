@@ -24,11 +24,16 @@ export function programOf(seed) {
     [
       () => num(below(4)),
       () => num(below(4)),
-      () => num(pick(['length', 'x', 'x1', '1'])),
+      () => num(pick(['length', 'x', 'x1', '1', '\0get x', '\0set 1'])),
       () => v(pick(PLAIN)),
       () => ['+', v(pick(PLAIN)), num(pick([1, 2]))],
-    ][below(5)]();
-  const entry = () => (below(3) ? ['cell', v(pick(LISTS)), key()] : ['cell', OWN[0], num(below(4))]);
+      () => ['+', num('\0get '), v(pick(PLAIN))],
+    ][below(6)]();
+  const entry = () => {
+    const list = v(pick(LISTS));
+    if (!below(8)) return ['cell', list, ['+', ['cell', list, num('length')], num(pick([-1, -2]))]];
+    return below(3) ? ['cell', list, key()] : ['cell', OWN[0], num(below(4))];
+  };
   const formula = (depth) => {
     const part = () => formula(depth - 1);
     if (!depth || !below(4)) return [constant, () => v(pick(PLAIN)), () => v(pick(PLAIN)), entry][below(4)]();

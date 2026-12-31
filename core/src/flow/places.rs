@@ -143,11 +143,18 @@ impl<'a> Places<'a> {
         if (self.shows_same)(self.all, a.0, b.0) {
             return true;
         }
-        let are_known = self.all.is(a.1, Kind::NUM) && self.all.is(b.1, Kind::NUM);
-        if are_known && a.1 != b.1 && !self.is_same_name(a.1, b.1) || !self.is_one_list(a.0, b.0) {
+        let [one, other] = [a.1, b.1].map(|key| self.all.property_of(key));
+        let are_known = self.all.is(one, Kind::NUM) && self.all.is(other, Kind::NUM);
+        if are_known && one != other && !self.is_same_name(one, other) || !self.is_one_list(a.0, b.0) {
             return false;
         }
-        !(self.all.is_name(a.1) && self.is_index(b.1)) && !(self.all.is_name(b.1) && self.is_index(a.1))
+        !(self.all.is_name(one) && self.is_index(other)) && !(self.all.is_name(other) && self.is_index(one))
+    }
+    /// `list[list.length - 2]`: a write there leaves the length as it is.
+    fn is_in_front(&self, list: F, key: F) -> bool {
+        self.all.is(key, Kind::ADD)
+            && self.all.part(key, 0).and_then(|from| self.all.cell(from)) == Some((list, self.length))
+            && self.all.part(key, 1).and_then(|by| self.all.as_number(by)).is_some_and(|by| by < 0.0)
     }
     /// `list.length += 2`
     pub fn is_longer(&self, to: F, f: F) -> bool {
@@ -167,7 +174,7 @@ impl<'a> Places<'a> {
             return false;
         }
         if key == self.length {
-            return !self.all.is_name(name);
+            return !self.all.is_name(name) && !self.is_in_front(list, name);
         }
         name == self.length && !self.all.is_name(key) && !f.is_some_and(|f| self.is_longer(to, f))
     }

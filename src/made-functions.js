@@ -6,7 +6,7 @@
 // The trace knows variables that functions share by the number of their scope and their place in it, and the text of
 // the script knows their names. V8 gives them their places in the order of the text, which brings the two together. The
 // bytecodes of the function have to use exactly those places in the same way, or nothing is said.
-import { callsAtOnce, isClosed } from './named-functions.js';
+import { callsAtOnce, isClosed, methodText } from './named-functions.js';
 import { Ref } from './shadow.js';
 import { isFunction, parse, scopesOf, walk } from './scopes.js';
 import { isAlwaysThere, isStandard } from './standard.js';
@@ -20,7 +20,8 @@ const HEAD = /^(async\s+)?function\s*\*?\s*[\w$]*\s*$/;
 // V8 has a function begin at its parameters.
 const beginsAt = (node, start, text) => {
   const head = text.slice(node.start, start);
-  return node.type === 'ArrowFunctionExpression' ? /^(async\s*)?$/.test(head) : HEAD.test(head);
+  if (node.type === 'ArrowFunctionExpression') return /^(async\s*)?$/.test(head);
+  return HEAD.test(head) || (!head && node.type === 'FunctionExpression'); // A method begins there itself
 };
 
 // What the functions of one script use from outside of them.
@@ -271,8 +272,10 @@ export class MadeFunctions {
   }
   // The text of a function that gives this one for the values of its variables.
   #textOf(script, node, takes, uses) {
+    const isMethod = node.type === 'FunctionExpression' && script.text[node.start] === '(';
+    const whole = (text) => (isMethod ? methodText(script.text.slice(0, node.start), text) : text);
     const own = script.text.slice(node.start, node.end);
-    if (!takes.length) return own;
+    if (!takes.length) return `() => ${whole(own)}`;
     const taken = new Set([...walk(node)].filter((x) => x.type === 'Identifier').map((x) => x.name));
     let box = BOX;
     for (let n = 2; taken.has(box); n++) box = `${BOX}${n}`;
@@ -286,7 +289,7 @@ export class MadeFunctions {
       text = `${text.slice(0, at)}${isShort ? `${id.name}: ` : ''}${box}.${id.name}${text.slice(id.end - node.start)}`;
     }
     const names = takes.filter((one) => !one.isWritten).map((one) => one.name);
-    return `(${[...names, ...(changed.size ? [box] : [])].join(', ')}) => ${text}`;
+    return `(${[...names, ...(changed.size ? [box] : [])].join(', ')}) => ${whole(text)}`;
   }
 
   // ---- What the first walk sees
