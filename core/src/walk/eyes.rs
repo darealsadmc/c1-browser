@@ -2,7 +2,8 @@
 
 use super::node::N;
 use super::place::{Holder, Place};
-use super::state::{Frame, State};
+use super::state::{Called, Frame, State};
+use super::words::Word;
 use crate::value::Val;
 
 /// A function whose result was known, so that it was passed over
@@ -23,12 +24,55 @@ pub trait Eyes {
     fn is_memory(&self, id: Holder) -> bool {
         false
     }
+    /// Whether the formulas become code, and not a picture of where values come from. Then each new object has to be
+    /// told from those that were there before, and all that is asked from here to `numbered` counts.
+    fn is_for_code(&self) -> bool {
+        false
+    }
+    /// Whether what goes on now made this object
+    fn is_new(&self, s: &State, v: Val) -> bool {
+        false
+    }
+    /// Whether an instruction of the program runs, and not what comes before it
+    fn is_in_step(&self, s: &State) -> bool {
+        false
+    }
+    /// Asked when a function of the script begins: is it something the VM calls, and no part of it?
+    fn outside(&mut self, s: &mut State, call: &Called, code: u32) -> bool {
+        false
+    }
+    /// Whether this object is one of several that the program can have meant
+    fn is_chosen(&self, s: &State, n: N) -> bool {
+        false
+    }
+    /// What a built-in function gets, before it runs: it can read all of it, and no bytecode says so.
+    fn takes(&mut self, s: &mut State, nodes: &[N]) {}
+    /// These objects were written into by a function of the language.
+    fn rewrote(&mut self, s: &mut State, ids: &[Holder]) {}
+    /// A view of a buffer was made with `new`: `about` says which kind.
+    fn view(&mut self, s: &mut State, v: Val, buffer: Val, start: Val, about: Word) {}
+    fn buffer_of(&mut self, s: &mut State, view: Val, buffer: Val) {}
+    /// subarray() gave a part of a list.
+    fn part(&mut self, s: &mut State, of: Val, start: Val, v: Val) {}
+    /// This counts something: `++` adds one to it.
+    fn counts(&mut self, s: &mut State, node: N) {}
+    /// How many entries splice() takes, which no code says
+    fn takes_as_many(&mut self, s: &mut State, count: N) {}
+    /// Whether the program was given this place of a list or a text
+    fn is_input(&self, s: &State, at: N, holder: N) -> bool {
+        false
+    }
+    /// This function was made here.
+    fn makes(&mut self, s: &mut State, v: Val) {}
+    /// An object that only the formulas had is this one of the trace.
+    fn numbered(&mut self, s: &mut State, was: Val, v: Val) {}
     fn at(&mut self, s: &mut State) {}
     fn head(&mut self, s: &mut State, offset: u32) {}
     fn put(&mut self, s: &mut State, register: u32, node: N) {}
     fn aged(&mut self, s: &mut State, node: N, was: N) {}
     fn folded(&mut self, s: &mut State, node: N, a: N, b: N) {}
-    fn branch(&mut self, s: &mut State, node: N, answer: bool) {}
+    /// `at`: the place of the bytecode that asks
+    fn branch(&mut self, s: &mut State, node: N, answer: bool, at: u32) {}
     fn pick(&mut self, s: &mut State, node: N) {}
     fn asked(&mut self, s: &mut State, node: N) {}
     fn touch(&mut self, s: &mut State, object: N, key: N) {}

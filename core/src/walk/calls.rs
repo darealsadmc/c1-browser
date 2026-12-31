@@ -56,12 +56,16 @@ impl<E: Eyes> Walk<'_, E> {
     pub(super) fn get_all(&mut self, slots: impl Iterator<Item = u32>) -> Vec<N> {
         slots.map(|slot| self.get(slot)).collect()
     }
+    /// `is_spread`: the last argument is a list, and its entries are what is passed.
     pub(super) fn call(&mut self, callee: N, receiver: N, args: Vec<N>, is_spread: bool) -> Result<(), Fault> {
-        let (callee, receiver, args) = self.without_call(callee, receiver, args);
+        let is_one = is_spread && self.eyes.is_for_code();
+        let (callee, receiver, args) =
+            if is_one { (callee, receiver, args) } else { self.without_call(callee, receiver, args) };
         let s = &mut self.state;
         let about = s.object(s.v(callee)).filter(|o| o.what == What::Native).map(|o| o.about);
         let is_native = about.is_some();
-        let call = Rc::new(Called { callee, receiver, args, name: about.unwrap_or(0), is_spread, newest: s.newest });
+        let name = about.unwrap_or(0);
+        let call = Rc::new(Called { callee, receiver, args, name, is_spread, newest: s.newest });
         let f = s.frame()?;
         f.call = Some(call.clone());
         f.entry = -1;
@@ -121,7 +125,7 @@ impl<E: Eyes> Walk<'_, E> {
     // A function that was looked up by a name from somewhere is not known by what it was this time.
     fn is_looked_up(&self, n: N) -> bool {
         let node = self.state.nodes.get(n);
-        node.op == Op::Cell && !self.state.is_const(node.args[1])
+        node.op == Op::Cell && !self.state.is_const(node.args[1]) || self.eyes.is_chosen(&self.state, n)
     }
     // What such an object holds is no constant, although the script never wrote it. Of an object that it was made of
     // only the number is known here, and not whether another one can be there the next time.
@@ -141,6 +145,7 @@ impl<E: Eyes> Walk<'_, E> {
         let args = &call.args;
         let is_native = self.state.is_native(self.state.v(callee));
         let is_looked_up = self.is_looked_up(callee);
+        let is_spread = call.is_spread && self.eyes.is_for_code();
         let mut all = vec![receiver];
         all.extend(args);
         if is_native {
@@ -165,10 +170,23 @@ impl<E: Eyes> Walk<'_, E> {
         let is_pure = is_native && !is_looked_up && !is_namesake && about.is_pure && (!passes || is_pure_one());
         let own = name;
         let name = if name == 0 { s.words.of("a function") } else { name };
-        let node = s.add_call(name, callee, all, v, Call { is_pure, is_namesake, ..CALL });
+        let given = if is_spread { s.spread_last(all.clone()) } else { all.clone() };
+        let node = s.add_call(name, callee, given, v, Call { is_pure, is_namesake, ..CALL });
         let was = s.length_of(of);
+        // Functions that change an object and leave each name in it that was there
+        let takes_nothing = ["push", "set", "add", "assign", "fill"].contains(&text.as_str());
+        if is_native && (is_looked_up || !(is_pure || takes_nothing)) {
+            self.deletes();
+        }
+        if is_native && text != "push" && text != "pop" {
+            self.eyes.takes(&mut self.state, &all);
+        }
         if is_native {
-            self.resized(&text, of, args, v);
+            self.resized(&text, of, args, v, is_spread);
+        }
+        // What it holds now depends on how much was in the list, also if the script made it out of constants.
+        if let (true, Some(id)) = (is_spread && is_native && !is_pure, self.state.id_of(of)) {
+            self.state.worked.insert(id);
         }
         let s = &mut self.state;
         if is_native && text == "bind" {
@@ -177,7 +195,7 @@ impl<E: Eyes> Walk<'_, E> {
             }
         }
         self.eyes.call(&mut self.state, node);
-        let is_cut = is_native && !is_looked_up && text == "splice" && self.cut_off(receiver, args, was);
+        let is_cut = is_native && !is_looked_up && !is_spread && text == "splice" && self.cut_off(receiver, args, was);
         if is_native && !is_cut {
             self.writes(own, receiver, args);
         }
@@ -204,18 +222,25 @@ impl<E: Eyes> Walk<'_, E> {
         if name == "apply" && is_writer(first) {
             own.push(args.get(1).copied().unwrap_or(NONE)); // Reflect.apply()
         }
-        for n in own.into_iter().filter(|n| *n != NONE) {
-            if let Some(id) = s.id_of(s.v(n)) {
-                s.rewritten.insert(id, s.steps);
-            }
+        let ids: Vec<_> = own.into_iter().filter(|n| *n != NONE).filter_map(|n| s.id_of(s.v(n))).collect();
+        for id in &ids {
+            s.rewritten.insert(*id, s.steps);
+        }
+        if !ids.is_empty() {
+            self.eyes.rewrote(&mut self.state, &ids);
         }
     }
     // How long a list is after these. push() and pop() are followed entry by entry.
-    fn resized(&mut self, name: &str, list: Val, args: &[N], v: Val) {
+    fn resized(&mut self, name: &str, list: Val, args: &[N], v: Val, is_spread: bool) {
         let s = &mut self.state;
         let Some(id) = s.id_of(list) else { return };
         let Some(before) = s.lengths.get(&id).copied() else { return };
+        if is_spread && name == "splice" {
+            s.lengths.remove(&id);
+            return;
+        }
         let now = match name {
+            "push" if is_spread => number(v),
             "shift" => Some((before - 1.0).max(0.0)),
             "unshift" => number(v),
             "splice" if v.is_ref() => {
@@ -242,6 +267,14 @@ impl<E: Eyes> Walk<'_, E> {
             return self.node_of(call, v, self.has_entered());
         }
         let args = &call.args;
+        if call.is_spread && self.eyes.is_for_code() {
+            // How many arguments these are is another number the next time, so that none is followed by itself.
+            if !self.state.patterns.is_empty() {
+                let entries = self.entries_in(args.last().copied().unwrap_or(NONE));
+                self.lose_index(args.iter().chain([&receiver]).chain(&entries));
+            }
+            return self.node_of(call, v, self.has_entered());
+        }
         let is_looked_up = self.is_looked_up(callee);
         let s = &mut self.state;
         let name = s.words.text(name).to_string();
@@ -271,6 +304,10 @@ impl<E: Eyes> Walk<'_, E> {
                 _ => {}
             }
         }
+        if let (true, true, false) = (name == "subarray", v.is_ref(), receiver == NONE) {
+            let start = if first == NONE { Val::Undefined } else { self.state.v(first) };
+            self.eyes.part(&mut self.state, of, start, v);
+        }
         if !is_looked_up && name == "imul" {
             return Ok(match args[..] {
                 [a] => self.state.add(Node::one(Op::Imul, a, v)),
@@ -290,14 +327,7 @@ impl<E: Eyes> Walk<'_, E> {
             }
         }
         // Any other search moves its lastIndex as well, and nobody says where to.
-        if !self.state.patterns.is_empty() {
-            for n in args.iter().chain([&receiver]).filter(|n| **n != NONE) {
-                let id = self.state.id_of(self.state.v(*n));
-                if let Some(pattern) = id.and_then(|id| self.state.patterns.get_mut(&id)) {
-                    pattern.is_lost = true;
-                }
-            }
-        }
+        self.lose_index(args.iter().chain([&receiver]));
         // A program can be kept in a text. `charCodeAt.call(text, n)` reads it as well.
         let is_borrowed =
             name == "call" && self.state.is_native(of) && !self.is_looked_up(receiver) && !args.is_empty();
@@ -315,6 +345,18 @@ impl<E: Eyes> Walk<'_, E> {
     }
 
     // ---- Maps, bytes and searches
+    fn lose_index<'n>(&mut self, nodes: impl Iterator<Item = &'n N>) {
+        let s = &mut self.state;
+        if s.patterns.is_empty() {
+            return;
+        }
+        for n in nodes.filter(|n| **n != NONE) {
+            let id = s.id_of(s.v(*n));
+            if let Some(pattern) = id.and_then(|id| s.patterns.get_mut(&id)) {
+                pattern.is_lost = true;
+            }
+        }
+    }
     // A Map with numbers as its keys that remembers what was decoded from the program, see src/remembered.js: the same
     // as a list.
     fn of_map(&mut self, name: &str, map: N, args: &[N], v: Val) -> Option<N> {
@@ -535,6 +577,13 @@ impl<E: Eyes> Walk<'_, E> {
         if from < 0.0 && length + from < 0.0 {
             return None;
         }
+        // The call is right for every input, but only what was seen of a list can be given by it.
+        if !self.state.is_const(at) && self.eyes.is_input(&self.state, at, holder) {
+            let of = self.state.v(holder);
+            if self.state.is_text(of) || (0..length as usize).all(|n| self.peek(of, n as f64) != NONE) {
+                return None;
+            }
+        }
         // Of 1.5 and of undefined it takes the whole part.
         let zero = self.state.constant(Val::Number(0.0));
         let whole = self.two(Sign::Or, at, zero);
@@ -560,7 +609,8 @@ impl<E: Eyes> Walk<'_, E> {
         let is = s.add(Node::two(Op::Two(sign), a, b, v));
         let not = !s.texts.truth(v);
         let asked = s.add(Node::one(Op::Not, is, Val::Bool(not)));
-        self.eyes.branch(&mut self.state, asked, not);
+        let at = self.state.top().and_then(|f| f.last).map_or(0, |i| i.offset);
+        self.eyes.branch(&mut self.state, asked, not, at);
     }
     pub(super) fn letters(&mut self, text: N, at: N, piece: u32) -> Option<N> {
         let s = &mut self.state;
@@ -610,6 +660,9 @@ impl<E: Eyes> Walk<'_, E> {
             // What a function of the language wrote there is not known.
             held.push(s.held_entry(id, was - end as f64 + n as f64).filter(|one| !one.is_over)?.v);
         }
+        if !self.state.is_const(*count) {
+            self.eyes.takes_as_many(&mut self.state, *count);
+        }
         let before = self.length_node(list, was);
         let mut all = Vec::new();
         for (n, v) in held.into_iter().enumerate() {
@@ -652,11 +705,11 @@ impl<E: Eyes> Walk<'_, E> {
         self.store(list, self.state.length, now);
         true
     }
-    fn push(&mut self, list: N, args: &[N], v: Val) -> N {
+    pub(super) fn push(&mut self, list: N, args: &[N], v: Val) -> N {
         let of = self.state.v(list);
         let known = self.state.length_of(of).unwrap_or(0.0);
         let length = number(v).map_or(known, |v| v - args.len() as f64);
-        let before = self.length_node(list, length);
+        let before = self.length_before(list, length);
         for (n, node) in args.iter().enumerate() {
             let at = self.state.plus(before, n as f64);
             self.store(list, at, *node);
@@ -669,8 +722,19 @@ impl<E: Eyes> Walk<'_, E> {
         self.store(list, self.state.length, after);
         after
     }
+    // The length that push() and pop() begin with, as it is kept
+    fn length_before(&mut self, list: N, length: f64) -> N {
+        let node = self.length_node(list, length);
+        let from = self.state.nodes.get(node).from;
+        let is_sum = from != NONE && self.state.nodes.get(from).op == Op::Two(Sign::Add);
+        if self.eyes.is_for_code() && is_sum {
+            from
+        } else {
+            node
+        }
+    }
     fn pop(&mut self, list: N, length: f64, v: Val) -> N {
-        let before = self.length_node(list, length);
+        let before = self.length_before(list, length);
         if !self.state.texts.truth(self.state.v(before)) {
             self.eyes.empty(&mut self.state, before);
             return self.state.constant(Val::Undefined);
@@ -704,18 +768,19 @@ impl<E: Eyes> Walk<'_, E> {
         self.state.frame()?.pending = Some(Pending::New(call));
         Ok(())
     }
-    fn has_entered(&self) -> bool {
+    pub(super) fn has_entered(&self) -> bool {
         self.state.top().is_some_and(|f| f.entered)
     }
     pub(super) fn constructed(&mut self, call: &Called, v: Val) -> N {
         let has_entered = self.has_entered();
+        let of = self.state.v(call.callee);
+        let is_native = self.state.is_native(of);
         let s = &mut self.state;
-        let of = s.v(call.callee);
         if !has_entered {
             s.ran_unseen(of);
         }
         let about = s.about(of).to_string();
-        if call.is_spread || !s.is_native(of) {
+        if !is_native || (call.is_spread && !self.eyes.is_for_code()) {
             let what = s.words.of(&format!("new {about}"));
             return self.made_of(v, what);
         }
@@ -724,15 +789,36 @@ impl<E: Eyes> Walk<'_, E> {
                 s.maps.insert(id);
             }
         }
-        if about == "RegExp" {
+        let given = call.args.first().map(|n| s.v(*n)).filter(|v| v.is_ref());
+        if let Some(buffer) = given.filter(|_| !call.is_spread) {
+            let start = call.args.get(1).map_or(Val::Undefined, |n| s.v(*n));
+            let about = s.words.of(&about);
+            self.eyes.view(s, v, buffer, start, about);
+        }
+        if about == "RegExp" && !call.is_spread {
             if let Some(source) = self.source_of(&call.args) {
                 self.learn(v, source);
             }
         }
         self.worked_out(v, &call.args, call.newest);
-        let node = self.state.add_call(call.name, call.callee, call.args.clone(), v, CALL);
+        let s = &mut self.state;
+        let args = if call.is_spread { s.spread_last(call.args.clone()) } else { call.args.clone() };
+        let node = s.add_call(call.name, call.callee, args.clone(), v, CALL);
+        self.eyes.takes(&mut self.state, &args);
         self.eyes.call(&mut self.state, node);
         node
+    }
+    /// The source and the flags of a regular expression in the code, if this is one
+    pub(super) fn pattern(&mut self, of: Source) -> Option<Vec<N>> {
+        let s = &mut self.state;
+        let flags: String =
+            "gimyusldv".chars().enumerate().filter(|(n, _)| of.1 & 1 << n != 0).map(|(_, c)| c).collect();
+        // Nobody knows `l` here, and what a script holds became one in V8.
+        if flags.contains('l') {
+            return None;
+        }
+        let flags = Val::Text(s.texts.add_str(&flags));
+        Some(vec![s.constant(Val::Text(of.0)), s.constant(flags)])
     }
     // `patternOf(source, flags)` of src/patterns.js for `new RegExp()`. A source that is no regular expression made
     // `new` throw, so it does not come here.
@@ -749,7 +835,7 @@ impl<E: Eyes> Walk<'_, E> {
     }
 
     // ---- What the caller gave
-    fn is_function(&self, n: N, code: u32) -> bool {
+    pub(super) fn is_function(&self, n: N, code: u32) -> bool {
         if n == NONE {
             return false;
         }
@@ -842,6 +928,10 @@ impl<E: Eyes> Walk<'_, E> {
     }
     // `list.map(f)` calls f with each entry, its number and the list. Which entry it is shows in what f got.
     fn entry_for(&mut self, list: N, receiver: N, values: &[Val]) -> Vec<N> {
+        // Only before the program: what an instruction hands to such a function stays in one piece.
+        if self.eyes.is_in_step(&self.state) {
+            return Vec::new();
+        }
         let s = &mut self.state;
         let Some(f) = s.frames.last_mut() else { return Vec::new() };
         f.entry += 1;
@@ -868,13 +958,19 @@ impl<E: Eyes> Walk<'_, E> {
         (of.is_ref() && self.state.is_same(of, *receiver)).then(|| vec![set.object, set.node])
     }
     /// The function itself, which its own code reads when it calls itself by its name. Undefined if nobody saw it.
-    pub(super) fn itself(&self, code: u32) -> Val {
-        let Some(call) = self.state.top().and_then(|f| f.call.as_ref()) else { return Val::Undefined };
+    pub(super) fn itself(&self, callee: N) -> Val {
+        if callee == NONE {
+            return Val::Undefined;
+        }
+        self.state.nodes.itself(callee).unwrap_or_else(|| self.state.v(callee))
+    }
+    /// The same as the caller found it
+    pub(super) fn callee_of(&self, code: u32) -> N {
+        let Some(call) = self.state.top().and_then(|f| f.call.as_ref()) else { return NONE };
         let name = self.state.words.text(call.name);
         let first = call.args.first().copied().unwrap_or(NONE);
         let passes = name == "call" || name == "apply";
         let all = if passes { vec![call.callee, call.receiver, first] } else { vec![call.callee] };
-        let found = all.into_iter().find(|n| self.is_function(*n, code));
-        found.map_or(Val::Undefined, |n| self.state.nodes.itself(n).unwrap_or_else(|| self.state.v(n)))
+        all.into_iter().find(|n| self.is_function(*n, code)).unwrap_or(NONE)
     }
 }

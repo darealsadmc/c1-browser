@@ -27,6 +27,8 @@ pub enum Op {
     BitNot,
     Number,
     Imul,
+    /// The entries of a list, each by itself
+    Spread,
     I8,
     U8,
     I16,
@@ -59,6 +61,7 @@ impl Op {
             Op::BitNot => "not",
             Op::Number => "number",
             Op::Imul => "imul",
+            Op::Spread => "spread",
             Op::I8 => "i8",
             Op::U8 => "u8",
             Op::I16 => "i16",
@@ -90,6 +93,7 @@ impl Op {
                 | Op::InstanceOf
                 | Op::TypeOf
                 | Op::IsObject
+                | Op::Spread
         )
     }
 }
@@ -111,6 +115,30 @@ pub enum Kind {
     Object,
     Filled,
     List,
+    Function,
+    Regexp,
+    Iterator,
+    Names,
+    Copy,
+    Rest,
+}
+impl Kind {
+    /// As it is called in src/shadow.js
+    pub fn name(self) -> &'static str {
+        match self {
+            Kind::Plain => "",
+            Kind::Array => "array",
+            Kind::Object => "object",
+            Kind::Filled => "filled object",
+            Kind::List => "list",
+            Kind::Function => "function",
+            Kind::Regexp => "regexp",
+            Kind::Iterator => "iterator",
+            Kind::Names => "names",
+            Kind::Copy => "copy",
+            Kind::Rest => "rest",
+        }
+    }
 }
 #[derive(Clone)]
 pub struct Call {
@@ -390,6 +418,10 @@ impl Nodes {
                 self.left.extend(&node.args[..node.count as usize]);
             }
         }
+    }
+    /// Only between begin_marks() and sweep()
+    pub fn is_marked(&self, n: N) -> bool {
+        self.marks[n as usize / 64] & 1 << (n % 64) != 0
     }
     pub fn sweep(&mut self) {
         self.free.clear();

@@ -92,7 +92,11 @@ impl<E: Eyes> Walk<'_, E> {
     // of the interpreter that held a number counts something.
     fn counted(&mut self, node: N) -> N {
         let s = &mut self.state;
-        if s.is_numeric(node) || (number(s.v(node)).is_some() && !s.is_in_memory(node)) {
+        if s.is_numeric(node) {
+            return node;
+        }
+        if number(s.v(node)).is_some() && !s.is_in_memory(node) {
+            self.eyes.counts(&mut self.state, node);
             return node;
         }
         s.one(Op::Number, node)
@@ -188,7 +192,14 @@ impl<E: Eyes> Walk<'_, E> {
                 self.state.frame()?.forget_caught(level); // It gets another value
             }
         }
-        self.store(object, key, acc);
+        if self.state.privates.contains_key(&acc) {
+            self.apart(|walk| walk.store(object, key, acc));
+        } else {
+            self.store(object, key, acc);
+        }
+        if scope.is_current {
+            self.state.frame()?.forms.stored = object;
+        }
         let s = &mut self.state;
         if let Some(name) = s.privates.get(&acc).copied() {
             let place = s.place(object, key);
@@ -198,7 +209,7 @@ impl<E: Eyes> Walk<'_, E> {
     }
     // Inside of `with (object) { k = 1; }` V8 asks the objects from the inside out which of them has `k`, and so does
     // the program.
-    fn within(&mut self, key: N) -> Within {
+    fn within(&mut self, key: N, at: u32) -> Within {
         let inner = self.state.top().map_or(0, |f| f.inner);
         for level in (1..=inner).rev() {
             let Some(object) = self.state.top().and_then(|f| f.with_at(level)) else { continue };
@@ -207,7 +218,7 @@ impl<E: Eyes> Walk<'_, E> {
             // An object that the instruction made has the same names for every input.
             let asked = s.add(Node::two(Op::In, key, object, Val::Bool(has)));
             if s.name_of(object) != "fresh" {
-                self.eyes.branch(&mut self.state, asked, has);
+                self.eyes.branch(&mut self.state, asked, has, at);
             }
             if has {
                 return Within::One(object);
@@ -265,7 +276,9 @@ impl<E: Eyes> Walk<'_, E> {
                     let asked = self.question(question, acc);
                     let v = self.state.v(asked);
                     let answer = !v.is_plain() || self.state.texts.truth(v);
-                    self.eyes.branch(&mut self.state, asked, answer);
+                    if !self.is_answered(acc) {
+                        self.eyes.branch(&mut self.state, asked, answer, i.offset);
+                    }
                 }
                 return Ok(());
             }
@@ -344,7 +357,7 @@ impl<E: Eyes> Walk<'_, E> {
             }
             Does::Lookup { has_slot } => {
                 let key = self.state.constant(pool(0));
-                let within = self.within(key);
+                let within = self.within(key, i.offset);
                 if let Within::One(object) = within {
                     return self.wait(Pending::Within { object, key });
                 }
@@ -352,7 +365,7 @@ impl<E: Eyes> Walk<'_, E> {
                 let is_lost = matches!(within, Within::NobodyKnows);
                 return self.wait(Pending::Lookup { name: key, slot, is_lost });
             }
-            Does::StoreLookup => return self.store_lookup(pool(0), acc),
+            Does::StoreLookup => return self.store_lookup(pool(0), acc, i.offset),
             Does::Global => {
                 let key = self.state.constant(pool(0));
                 return self.wait(Pending::Global(key));
@@ -381,6 +394,9 @@ impl<E: Eyes> Walk<'_, E> {
                 return self.wait(Pending::Read { object, key });
             }
             Does::SetNamed { is_literal } => {
+                if self.state.is_length(pool(1)) {
+                    self.deletes();
+                }
                 let object = self.get(slot(0)?);
                 self.assigns(&i, object, acc)?;
                 let key = self.state.constant(pool(1));
@@ -402,8 +418,21 @@ impl<E: Eyes> Walk<'_, E> {
                 let object = self.get(slot(0)?);
                 let key = self.get(slot(1)?);
                 let key = self.key_of(key);
-                self.assigns(&i, object, acc)?;
-                self.store(object, key, acc);
+                if self.state.is_length_name(key) {
+                    self.deletes();
+                }
+                let length = self.state.length_of(self.state.v(object));
+                let is_behind = name.text == "StaInArrayLiteral"
+                    && self.eyes.is_for_code()
+                    && !self.state.is_const(key)
+                    && length.is_some_and(|length| super::formula::number(self.state.v(key)) == Some(length));
+                if is_behind {
+                    // Behind `...from` an entry of a list has no number of its own: it comes behind all that is there.
+                    self.push(object, &[acc], Val::Number(length.unwrap_or(0.0) + 1.0));
+                } else {
+                    self.assigns(&i, object, acc)?;
+                    self.store(object, key, acc);
+                }
                 self.state.constant(Val::Other)
             }
             Does::SetInLiteral => {
@@ -442,6 +471,11 @@ impl<E: Eyes> Walk<'_, E> {
         };
         self.state.frame()?.acc = made;
         Ok(())
+    }
+    // `{} == null` has one answer, whatever the input is.
+    fn is_answered(&self, acc: N) -> bool {
+        let s = &self.state;
+        self.eyes.is_for_code() && s.v(acc).is_ref() && s.name_of(acc) == "fresh"
     }
     fn wait(&mut self, pending: Pending) -> Result<(), Fault> {
         self.state.frame()?.pending = Some(pending);
@@ -517,13 +551,17 @@ impl<E: Eyes> Walk<'_, E> {
         let (receiver, callee) = (s.constant(Val::Undefined), s.constant(Val::Other));
         let is_pure = !s.v(node).is_ref();
         let name = s.words.of("String");
-        let node = s.add_call(name, callee, vec![receiver, node], v, Call { is_pure, ..CALL });
+        let made = s.add_call(name, callee, vec![receiver, node], v, Call { is_pure, ..CALL });
+        if !is_pure {
+            self.eyes.takes(&mut self.state, &[node]);
+        }
+        let node = made;
         self.eyes.call(&mut self.state, node);
         node
     }
-    fn store_lookup(&mut self, name: Val, acc: N) -> Result<(), Fault> {
+    fn store_lookup(&mut self, name: Val, acc: N, at: u32) -> Result<(), Fault> {
         let name_node = self.state.constant(name);
-        match self.within(name_node) {
+        match self.within(name_node, at) {
             Within::One(object) => self.store(object, name_node, acc),
             Within::NobodyKnows => self.eyes.lost(&mut self.state),
             Within::None => {
@@ -582,6 +620,10 @@ impl<E: Eyes> Walk<'_, E> {
         let name = &code.names[i.name as usize];
         let what = self.state.names[i.name as usize];
         let slot = |n: u32| of.register(&i, n);
+        let is_for_code = self.eyes.is_for_code();
+        if is_for_code && self.of_form(&i, acc)? {
+            return Ok(());
+        }
         match i.does {
             // For a direct eval of a text V8 first asks its runtime for the function that the text becomes, with eval
             // itself and the text.
@@ -609,7 +651,10 @@ impl<E: Eyes> Walk<'_, E> {
             Does::Literal(kind, has_constants) => {
                 return self.wait(Pending::Literal { kind, constants_at: has_constants.then_some(i.offset) });
             }
-            Does::Throw => self.state.thrown = Some((acc, self.state.steps)),
+            Does::Throw => {
+                let is_outside = self.state.top().is_some_and(|f| f.forms.outside);
+                self.state.thrown = Some((acc, self.state.steps, is_outside));
+            }
             Does::Catch => {
                 let node = self.get(slot(0)?);
                 let epoch = self.state.epoch;
@@ -625,7 +670,7 @@ impl<E: Eyes> Walk<'_, E> {
             *self.state.unhandled.entry(i.name).or_default() += 1;
         }
         for register in of.outputs(&i, name)? {
-            let node = if name.text == "ToObject" && self.state.v(acc).is_ref() {
+            let node = if i.does == Does::ToObject && self.state.v(acc).is_ref() {
                 acc
             } else {
                 self.state.given(Val::Other, what)
@@ -649,7 +694,7 @@ impl<E: Eyes> Walk<'_, E> {
                 field = self.field_at(name, &i);
             }
         }
-        self.wait(Pending::Made { field })
+        self.wait(Pending::Made { field, does: i.does })
     }
 
     // ---- Generators
@@ -820,13 +865,20 @@ impl<E: Eyes> Walk<'_, E> {
                 let name = s.words.of("delete []");
                 let node = s.add_call(name, callee, vec![object, key], v, CALL);
                 s.cells.remove(&cell);
+                self.deletes();
+                if self.eyes.is_for_code() {
+                    self.forget_alias(object, key);
+                }
                 self.eyes.call(&mut self.state, node);
                 node
             }
             Pending::Asked { op, key, object } => self.asked(op, key, object, v),
             Pending::RegExp(of) => {
                 self.learn(v, of);
-                self.made_of(v, what)
+                match self.eyes.is_for_code().then(|| self.pattern(of)).flatten() {
+                    Some(args) => self.made(Kind::Regexp, false, args, v),
+                    None => self.made_of(v, what),
+                }
             }
             Pending::Literal { kind, constants_at } => self.literal(kind, constants_at, v),
             Pending::With(within) => {
@@ -849,9 +901,16 @@ impl<E: Eyes> Walk<'_, E> {
                     self.state.given(v, what)
                 }
             }
-            Pending::Made { field } => {
+            Pending::Made { field, does } if self.eyes.is_for_code() => {
+                let node = self.gave_made(does, v, what)?;
+                if let (Some(field), true) = (field, v.is_other()) {
+                    self.state.privates.insert(node, field);
+                }
+                node
+            }
+            Pending::Made { field, does } => {
                 // `[...x]` and `(...x) => x`
-                if ["CreateArrayFromIterable", "CreateRestParameter"].contains(&self.state.words.text(what)) {
+                if matches!(does, Does::ListOf | Does::Rest) {
                     let id = self.state.id_of(v);
                     self.state.worked.extend(id);
                 }
@@ -868,6 +927,7 @@ impl<E: Eyes> Walk<'_, E> {
             Pending::New(call) => self.constructed(&call, v),
             Pending::Call(call) => self.called(&call, v)?,
             Pending::Joins { a, b, is_first } => self.joined(a, b, is_first, v),
+            _ => self.gave_form(pending, v, what)?,
         })
     }
     fn asked(&mut self, op: Op, key: N, object: N, v: Val) -> N {
@@ -880,7 +940,10 @@ impl<E: Eyes> Walk<'_, E> {
                 }
             }
         }
-        let node = s.add(Node::two(op, key, object, v));
+        if op == Op::In && matches!(v, Val::Bool(true)) && self.was_named(object, key) {
+            return self.state.constant(v);
+        }
+        let node = self.state.add(Node::two(op, key, object, v));
         if op == Op::In {
             self.eyes.asked(&mut self.state, node);
         }

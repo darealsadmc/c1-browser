@@ -4,6 +4,7 @@ use super::calls::Passed;
 use super::code::{Slot, THIS};
 use super::execute::holder_of_scope;
 use super::eyes::{Eyes, Glanced};
+use super::forms::FrameForms;
 use super::host::{Host, Steps};
 use super::node::{Op, N, NONE, OPEN};
 use super::place::{small_id, Holder};
@@ -301,7 +302,15 @@ impl<'a, E: Eyes> Walk<'a, E> {
             Some(passed) => passed.into(),
             None => self.passed(code, &values),
         };
-        let itself = self.itself(code);
+        let from = self.callee_of(code);
+        let itself = self.itself(from);
+        let mut forms = FrameForms::default();
+        (forms.from, forms.formals) = (from, values.len());
+        if let Some(caller) = self.state.top() {
+            let call = caller.call.clone();
+            forms.outside =
+                caller.forms.outside || call.is_some_and(|call| self.eyes.outside(&mut self.state, &call, code));
+        }
         let s = &mut self.state;
         // `this` and every argument, also those without a parameter, which only the caller shows.
         let more = passed.iter().skip(values.len()).map(|n| if *n == NONE { Val::Other } else { s.nodes.v(*n) });
@@ -339,6 +348,7 @@ impl<'a, E: Eyes> Walk<'a, E> {
             entered: false,
             is_ghost: false,
             set: None,
+            forms,
         });
         s.ghosts = 0;
         let text = self.eyes.enter(&mut self.state);
@@ -392,10 +402,11 @@ impl<'a, E: Eyes> Walk<'a, E> {
             }
             self.eyes.leave(&mut self.state, &gone);
             // What a generator gives when it stops is what the call gives.
-            gave = Some(if matches!(last, Some("Return" | "SuspendGenerator")) { gone.acc } else { NONE });
+            let is_given = matches!(last, Some("Return" | "SuspendGenerator"));
+            gave = Some((if is_given { gone.acc } else { NONE }, gone.forms.outside));
         }
-        if let (Some(gave), Some(top)) = (gave, self.state.frames.last_mut()) {
-            top.returned = gave;
+        if let (Some((gave, is_outside)), Some(top)) = (gave, self.state.frames.last_mut()) {
+            top.returned = if is_outside == top.forms.outside { gave } else { NONE };
         }
         Ok(())
     }
@@ -428,6 +439,7 @@ impl<'a, E: Eyes> Walk<'a, E> {
     fn finish(&mut self, given: Option<Val>, offset: i64) -> Result<(), Fault> {
         let between = self.between(offset)?;
         let v = given.unwrap_or(Val::Undefined);
+        self.names_are_over(offset)?;
         let f = self.state.frame()?;
         let pending = f.pending.take();
         let last = f.last;
@@ -442,7 +454,9 @@ impl<'a, E: Eyes> Walk<'a, E> {
             }
             let s = &mut self.state;
             // Behind `throw x` it is no question whether something was thrown, and it is known what.
-            let by = s.thrown.filter(|(_, step)| *step == s.steps).map(|(node, _)| node);
+            let is_outside = s.top().is_some_and(|f| f.forms.outside);
+            let by = s.thrown.filter(|(_, step, outside)| *step == s.steps && *outside == is_outside);
+            let by = by.map(|(node, ..)| node);
             let is_known = by.is_some();
             let node = match by.filter(|node| s.is_same(s.v(*node), v)) {
                 Some(node) => node,

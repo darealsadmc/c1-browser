@@ -2,10 +2,11 @@
 //! which step, and every formula it got as a whole, with all values in it. test/core-walk.js does the same there.
 
 use super::eyes::{Eyes, Glanced};
-use super::node::{Call, Kind, Node, Op, CHAR, MADE, N, NONE, OPEN};
-use super::place::{Holder, Key, Place, Table};
+use super::node::{Call, Node, Op, CHAR, MADE, N, NONE, OPEN};
+use super::place::{Holder, Key, Place, Table, BOXES, SCOPE};
 use super::search::settings;
-use super::state::{Frame, LongTexts, Settings, Shared, State, CALL};
+use super::state::{Called, Frame, LongTexts, Settings, Shared, State, CALL};
+use super::words::{What, Word};
 use super::{code, Walk};
 use crate::fault::Fault;
 use crate::table::Bytes;
@@ -21,6 +22,8 @@ const CUT_INSIDE: u32 = 32; // Also in the middle of a bytecode
 const GLANCE: u32 = 64;
 const QUIET: u32 = 128; // Only walks, to measure the time
 const SOURCES: u32 = 256; // With the eyes of whoever asks where a value came from
+const FOR_CODE: u32 = 512; // With those of whoever makes a program of the formulas
+const FOR_SOME: u32 = 1024; // And only some objects are new, some functions are outside, and so on
 
 #[inline]
 pub fn mix(h: u32, x: u32) -> u32 {
@@ -43,15 +46,6 @@ fn of_text(text: &str) -> u32 {
 fn of_number(x: f64) -> u32 {
     let bits = if x.is_nan() { 0x7ff8 << 48 } else { x.to_bits() };
     mix(mix(4, bits as u32), (bits >> 32) as u32)
-}
-fn kind_text(kind: Kind) -> &'static str {
-    match kind {
-        Kind::Plain => "",
-        Kind::Array => "array",
-        Kind::Object => "object",
-        Kind::Filled => "filled object",
-        Kind::List => "list",
-    }
 }
 
 pub struct Digest<const IS_PROGRAM: bool> {
@@ -168,7 +162,7 @@ impl<const IS_PROGRAM: bool> Digest<IS_PROGRAM> {
             let flags = call.is_pure as u32 + 2 * call.is_namesake as u32 + 4 * call.is_literal as u32;
             let (callee, name, kind, length) = (call.callee, call.name, call.kind, call.length);
             h = mix(mix(h, self.known(callee)), self.word(s, name));
-            h = mix(mix(mix(h, flags), of_text(kind_text(kind))), of_number(length));
+            h = mix(mix(mix(h, flags), of_text(kind.name())), of_number(length));
         }
         match s.nodes.itself(n) {
             Some(v) => mix(h, self.value(s, v)),
@@ -252,6 +246,24 @@ impl<const IS_PROGRAM: bool> Digest<IS_PROGRAM> {
     fn is_chosen(&self, s: &State, v: Val, part: u32) -> bool {
         self.how & SOURCES != 0 && s.id_of(v).and_then(|id| s.id_text(id).ok()).is_some_and(|id| id % part == part / 2)
     }
+    fn number(s: &State, v: Val) -> u32 {
+        s.id_of(v).and_then(|id| s.id_text(id).ok()).unwrap_or(0)
+    }
+    fn is_for_some(&self, n: u32, part: u32) -> bool {
+        self.how & FOR_SOME != 0 && n % part == part / 2
+    }
+    // None of those that only the formulas have
+    fn is_some_object(&self, s: &State, n: N, part: u32) -> bool {
+        let is_box = s.id_of(s.v(n)).is_some_and(|id| (BOXES..SCOPE).contains(&id));
+        !is_box && self.is_for_some(Self::number(s, s.v(n)), part)
+    }
+    fn aside(&self, s: &State) -> Vec<u32> {
+        if self.how & FOR_CODE != 0 {
+            vec![yes(s.is_aside)]
+        } else {
+            Vec::new()
+        }
+    }
     fn place_now(s: &State) -> [u32; 2] {
         s.top().map_or([0, 0], |f| [s.function(f).number, f.last.map_or(0, |i| i.offset + 1)])
     }
@@ -263,6 +275,75 @@ impl<const IS_PROGRAM: bool> Eyes for Digest<IS_PROGRAM> {
     const IS_PROGRAM: bool = IS_PROGRAM;
     fn is_memory(&self, _: Holder) -> bool {
         self.how & MEMORY != 0
+    }
+    fn is_for_code(&self) -> bool {
+        self.how & FOR_CODE != 0
+    }
+    fn is_new(&self, s: &State, v: Val) -> bool {
+        if self.how & FOR_CODE == 0 {
+            return false;
+        }
+        let holder = s.id_of(v).unwrap_or(0);
+        let id = Self::number(s, v);
+        (BOXES..SCOPE).contains(&holder)
+            || !(self.is_for_some(id, 5) || (s.what(v) == Some(What::Function) && id % 3 == 1))
+    }
+    fn is_in_step(&self, s: &State) -> bool {
+        self.how & FOR_CODE != 0 && !self.is_for_some((s.steps >> 6) as u32, 4)
+    }
+    fn outside(&mut self, s: &mut State, _: &Called, code: u32) -> bool {
+        self.is_for_some(s.code.functions[code as usize].number, 7)
+    }
+    fn is_chosen(&self, s: &State, n: N) -> bool {
+        self.is_some_object(s, n, 11)
+    }
+    fn rewrote(&mut self, s: &mut State, ids: &[Holder]) {
+        if self.how & FOR_CODE != 0 {
+            let more: Vec<u32> = ids.iter().map(|id| Self::holder(s, *id)).collect();
+            self.hear(s, "rewrote", &[], &more);
+        }
+    }
+    fn view(&mut self, s: &mut State, v: Val, buffer: Val, start: Val, about: Word) {
+        if self.how & FOR_CODE != 0 {
+            let more = [self.value(s, v), self.value(s, buffer), self.value(s, start), self.word(s, about)];
+            self.hear(s, "view", &[], &more);
+        }
+    }
+    fn buffer_of(&mut self, s: &mut State, view: Val, buffer: Val) {
+        let more = [self.value(s, view), self.value(s, buffer)];
+        self.hear(s, "bufferOf", &[], &more);
+    }
+    fn part(&mut self, s: &mut State, of: Val, start: Val, v: Val) {
+        if self.how & FOR_CODE != 0 {
+            let more = [self.value(s, of), self.value(s, start), self.value(s, v)];
+            self.hear(s, "part", &[], &more);
+        }
+    }
+    fn counts(&mut self, s: &mut State, node: N) {
+        if self.how & FOR_CODE != 0 {
+            self.hear(s, "counts", &[node], &[]);
+        }
+    }
+    fn takes_as_many(&mut self, s: &mut State, count: N) {
+        if self.how & FOR_CODE != 0 {
+            self.hear(s, "takesAsMany", &[count], &[]);
+        }
+    }
+    fn is_input(&self, s: &State, at: N, _: N) -> bool {
+        matches!(s.v(at), Val::Number(x) if self.how & FOR_SOME != 0 && x % 5.0 == 2.0)
+    }
+    fn takes(&mut self, s: &mut State, nodes: &[N]) {
+        if self.how & FOR_CODE != 0 {
+            self.hear(s, "takes", nodes, &[]);
+        }
+    }
+    fn makes(&mut self, s: &mut State, v: Val) {
+        let more = [self.value(s, v)];
+        self.hear(s, "makes", &[], &more);
+    }
+    fn numbered(&mut self, s: &mut State, was: Val, v: Val) {
+        let more = [self.value(s, was), self.value(s, v)];
+        self.hear(s, "numbered", &[], &more);
     }
     fn at(&mut self, s: &mut State) {
         let more = Self::place_now(s);
@@ -287,8 +368,8 @@ impl<const IS_PROGRAM: bool> Eyes for Digest<IS_PROGRAM> {
     fn folded(&mut self, s: &mut State, node: N, a: N, b: N) {
         self.hear(s, "folded", &[node, a, b], &[]);
     }
-    fn branch(&mut self, s: &mut State, node: N, answer: bool) {
-        self.hear(s, "branch", &[node], &[yes(answer)]);
+    fn branch(&mut self, s: &mut State, node: N, answer: bool, at: u32) {
+        self.hear(s, "branch", &[node], &[yes(answer), at]);
         self.cut_inside(s);
     }
     fn pick(&mut self, s: &mut State, node: N) {
@@ -309,7 +390,8 @@ impl<const IS_PROGRAM: bool> Eyes for Digest<IS_PROGRAM> {
         if self.how & QUIET != 0 {
             return;
         }
-        let more = [self.place(s, cell), was.map_or(0, of_number), yes(s.is_in_literal)];
+        let mut more = vec![self.place(s, cell), was.map_or(0, of_number), yes(s.is_in_literal)];
+        more.extend(self.aside(s));
         self.hear(s, "write", &[node, object, key], &more);
     }
     fn surprise(&mut self, s: &mut State, object: N, key: N, v: Val, is_new: bool) {
@@ -322,7 +404,8 @@ impl<const IS_PROGRAM: bool> Eyes for Digest<IS_PROGRAM> {
         self.hear(s, "lost", &[], &[]);
     }
     fn call(&mut self, s: &mut State, node: N) {
-        self.hear(s, "call", &[node], &[]);
+        let more = self.aside(s);
+        self.hear(s, "call", &[node], &more);
     }
     fn makes_code(&mut self, s: &mut State, nodes: &[N]) {
         self.hear(s, "makesCode", nodes, &[]);

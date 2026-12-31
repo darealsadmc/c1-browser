@@ -1,0 +1,114 @@
+// What the walk does only for whoever makes a program of its formulas, beside src/shadow.js:
+// forms.rs of core/src/walk. Each
+// program has one form of the language that the trace says little about.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { traceOf } from '../src/step-traces.js';
+import { skip as noCore } from './core.js';
+import { compared, FOR_PROGRAMS } from './core-walk.js';
+import { skip as noHook } from './hook.js';
+
+const skip = noCore || noHook;
+async function same(source) {
+  const [records] = await traceOf(source);
+  for (const [name, way] of Object.entries(FOR_PROGRAMS)) {
+    const found = compared(records, way);
+    assert.ok(found.isEqual, `${name}: ${found.eye} in step ${found.step}\n${JSON.stringify(found.lines, null, 1)}`);
+    assert.ok(found.core.events > 10 && !found.core.fault);
+  }
+}
+
+const FORMS = {
+  'spread of a list': `const f = (a) => [...a, 1].length; let s = 0; for (let i = 0; i < 4; i++) s += f([i, 2]); s;`,
+  'spread into a call': `const g = (a, b, c) => a + b + c; const f = (l) => g(1, ...l); let s = 0; for (let i = 0;
+    i < 4; i++) s += f([i, 2]) + Math.max(...[i, 3]) + Math.max(4, ...[i, 3]); s;`,
+  copies: `let s = 0; for (let i = 0; i < 4; i++) { const o = { ...{ a: i, b: 2 } }; const p = { c: 3, ...o };
+    const { a, ...rest } = p; s += a + rest.b + rest.c + p.a; } s;`,
+  iterators: `let s = 0; function* g(n) { yield n; yield 2; } for (let i = 0; i < 4; i++) { const [a, b] = [i, 5];
+    for (const x of [a, b]) s += x; for (const y of g(i)) s += y; const [p, ...q] = [i, 6, 7]; s += p + q[1]; } s;`,
+  rest: `const f = (a, ...m) => a + m.length + (m[0] ?? 0); let s = 0; for (let i = 0; i < 4; i++) s += f(1, i) +
+    f(...[i, 2, 3]) + f(1) + f.apply(null, [i, 4]) + ((...all) => all[1])(i, 9); s;`,
+  'rest behind a spread': `const f = (a, ...m) => m[0] + m.length; let s = 0; for (let i = 0; i < 4; i++) s += f(1,
+    2, ...[i, 3]) + f(...[i, 3]) + ((a, b, c, ...m) => m.length)(1, ...[i, 2, 3, 4]); s;`,
+  'arguments are written': `function f(a, b) { arguments[0] = b; arguments[1]++; delete arguments[1]; b = 3;
+    return a + b + (arguments[1] ?? 7); } let s = 0; for (let i = 0; i < 4; i++) s += f(i, 2) + f(i, 2, 5); s;`,
+  names: `let s = ''; const o = { a: 1, b: 2, c: 3 }; for (let i = 0; i < 4; i++) { for (const k in o) {
+    if (k === 'b') continue; s += k + o[k]; } for (const k in 'ab') s += k; for (const k in [1, 2]) s += k;
+    for (const k in null) s += k; for (const k in {}) s += k; } s;`,
+  'names that go': `let s = ''; for (let i = 0; i < 4; i++) { const o = { a: 1, b: 2, c: 3 }; for (const k in o) {
+    if (i > 1) delete o.b; s += k; } } s;`,
+  'regular expressions': `let s = 0; for (let i = 0; i < 4; i++) { const r = /b(.)/g; r.exec('abcbd' + i);
+    s += r.lastIndex + 'x1y2'.replace(/\\d/g, 'z').length + 'a-b'.split(/-/u).length; } s;`,
+  templates: `const t = (l, ...v) => l[0] + v[0] + l.raw[1] + l.length; let s = ''; for (let i = 0; i < 4;
+    i++) s += t\`a\${i}b\\n\` + \`\${[i]}\` + \`\${{}}\`; s;`,
+  'functions that are made': `let s = 0; for (let i = 0; i < 4; i++) { const f = (x) => x + i; s += f(1) + [1,
+    2].map((x) => x * i)[1]; } s;`,
+  'a throw': `let s = 0; for (let i = 0; i < 4; i++) { try { if (i % 2) throw { a: i }; null.x; } catch (e) {
+    s += e.a ?? 7; } } s;`,
+  'literals in literals': `let s = 0; for (let i = 0; i < 6; i++) { const o = { a: { b: [1, 2, { c: 3 }], d: 'x' },
+    e: [[i], [5, 6]] }; s += o.a.b[2].c + o.a.b[i % 2] + o.e[1][1] + o.a.d.length; o.a.b[2].c = i; s += o.a.b[2].c;
+    const p = [[1, 2], [3, 4]]; p[0] = [i]; s += p[0][0] + p[1][0] + p[1].length; } s;`,
+  'literals that nobody reads': `let s = 0; for (let i = 0; i < 6; i++) { const o = { a: { b: 1 }, l: [[1], [2]] };
+    o.a = i; o.l[1] = 4; s += o.a + o.l[1] + JSON.stringify(o).length + Object.keys(o).length; } s;`,
+  'names of new objects': `let s = 0; for (let i = 0; i < 6; i++) { const o = {}; o.m = i; o['n' + (i % 2)] = 2;
+    s += ('m' in o) + ('n0' in o) + ('z' in o) + ('1' in [1, 2]); delete o.m; s += 'm' in o; const l = []; l[0] = i;
+    s += (0 in l) + ('0' in l); } s;`,
+  'names of new objects in a condition': `let s = 0; for (let i = 0; i < 6; i++) { const o = {}; if (i % 2) o.a = 1;
+    o.b = i; s += ('a' in o) + ('b' in o) + o.b; const p = { q: 1 }; s += 'q' in p; } s;`,
+  'views of buffers': `const b = new ArrayBuffer(16); let s = 0; for (let i = 0; i < 6; i++) {
+    const u = new Uint8Array(b, i); const d = new DataView(b, 2); u[0] = i; s += u.length + d.getUint8(0) +
+    d.getUint16(0, true) + u.subarray(1).length + u.subarray(i % 2, 4)[0] + u.buffer.byteLength + new Uint8Array([1,
+    i]).length; } s;`,
+  'splice with counts': `let s = 0; for (let i = 0; i < 6; i++) { const l = [1, 2, 3, 4, i]; const t = l.splice(1,
+    i % 3); s += t.length + l.length; const u = l.splice(-1); s += u[0]; l.splice(0, 1, 9, 8); s += l[0];
+    const n = l.length; s += l.splice(n - 1, 1).length; } s;`,
+  counts: `let s = 0; let n = 0; const o = { c: 0 }; const l = [0, 0]; for (let i = 0; i < 6; i++) { n++; o.c++;
+    l[i % 2]++; let k = i; k++; ++k; k--; s += n + o.c + l[0] + k + -i + +'3'; let t = '4'; t++; s += t; } s;`,
+  'entries by input': `let s = 0; const l = [1, 2, 3, 4, 5]; const t = 'abcde'; for (let i = 0; i < 12; i++) {
+    const at = i % 5; s += l[at] + t.charCodeAt(at) + t[at].length + l.at(-1) + l.at(at - 1) + t.charAt(at).length;
+    } s;`,
+  'functions chosen': `const all = [Math.max, Math.min, (a, b) => a - b]; const by = { add: (a, b) => a + b, mul: (a,
+    b) => a * b }; let s = 0; for (let i = 0; i < 9; i++) { s += all[i % 3](i, 4); s += by[i % 2 ? 'add' : 'mul'](i,
+    2); s += all[0].call(null, i, 1) + all[1].apply(null, [i, 3]); } s;`,
+  'an iterator of its own': `let s = 0; for (let i = 0; i < 4; i++) { const it = { [Symbol.iterator]() { let n = i;
+    return { next: () => ({ done: n > 4, value: n++ }) }; } }; for (const v of it) s += v; s += [...it].length; } s;`,
+  'a copy over what is there': `let s = 0; for (let i = 0; i < 4; i++) { const q = { a: i, c: 3 }; const p = { a: i,
+    b: 1, ...q }; s += p.a + p.b + p.c; p.a = i; s += p.a; } s;`,
+  'arguments of a call by the language': `let s = 0; for (let i = 0; i < 4; i++) { s += [i, 7].map(function (x, y) {
+    return arguments[0] + arguments[1] + arguments.length + x; })[1]; s += [3, i].reduce(function (a, b) { return a +
+    arguments[1] + b; }); } s;`,
+  'arguments under strict rules': `function f(a, b) { 'use strict'; const g = () => a + b; a = 5; arguments[1] = 9;
+    return arguments[0] + g() + arguments[1]; } let s = 0; for (let i = 0; i < 4; i++) s += f(i, 2) + f(i, 3, 4); s;`,
+  'arguments that functions share': `function f(a, b) { const g = () => a + b; arguments[0] = 7; let t = a;
+    delete arguments[0]; arguments[0] = 9; b = 4; return g() + t + arguments[0] + arguments[1]; } let s = 0;
+    for (let i = 0; i < 4; i++) s += f(i, 2) + f(i, 3, 4); s;`,
+  'names that a function of the language wrote again': `let s = 0; for (let i = 0; i < 6; i++) { const o = {};
+    o.m = i; Object.assign(o, { m: 2 }); s += ('m' in o) + o.m; const p = {}; p.q = 1; Object.freeze(p);
+    s += 'q' in p; } s;`,
+  'names and a function of the language': `let s = ''; for (let i = 0; i < 4; i++) { const o = { a: 1, b: i, c: 3 };
+    for (const k in o) { if (i > 1) Reflect.deleteProperty(o, 'b'); s += k + JSON.stringify(o).length; } } s;`,
+  'names of a list that gets shorter': `let s = ''; for (let i = 0; i < 4; i++) { const l = [1, 2, 3, 4];
+    for (const k in l) { l.length = 3; s += k; } const m = [5, 6, 7]; for (const k in m) { m['length'] = 2; s += k;
+    const key = 'len' + 'gth'; m[key] = 2; } } s;`,
+  'errors of many functions': `const f1 = (a) => { throw a + 1; }, f2 = (a) => { throw a + 2; }, f3 = (a) => {
+    throw a + 3; }, f4 = (a) => { throw a + 4; }, f5 = (a) => { throw a + 5; }, f6 = (a) => { throw a + 6; },
+    f7 = (a) => { throw a + 7; }; const t = (f, i) => { try { f(i); } catch (e) { return e; } }; let s = 0;
+    for (let i = 0; i < 3; i++) for (const f of [f1, f2, f3, f4, f5, f6, f7]) { s += t(f, i); try { f(i);
+    } catch (e) { s += e; } } s;`,
+  'objects with a name that never change': `const C = { ...{ a: 1, b: 2 } }, L = [...[1, 2], 3], R = ((a,
+    ...r) => r)(...[1, 2, 3]), M = [], N = [], O = { p: [1, 2], q: { z: 4 } }; M[0] = 4; M[1] = 5; N.push(...[1, 2]);
+    const f = (i) => C.a + C.b + L.length + R.length + M.length + N.length + O.p.length + O.q.z + i; let s = 0;
+    for (let i = 0; i < 6; i++) s += f(i); s;`,
+  'arguments of a function that the language calls with what nobody knows': `let s = 0; for (let i = 0; i < 4; i++) {
+    s += 'ab1'.replace(/./g, function (m, at) { return arguments[0].length + arguments[1] + arguments.length + i;
+    }).length; [3, i, 2].sort(function (a, b) { s += arguments[0]; return a - arguments[1]; }); JSON.parse('{"a":1}',
+    function (k, v) { s += arguments[1] === v; return v; }); } s;`,
+  'arguments of a strict function that the language calls': `let s = 0; for (let i = 0; i < 4; i++) { [3, i,
+    2].sort(function (a, b) { 'use strict'; s += arguments[0]; return a - arguments[1]; }); s += 'ab1'.replace(/./g,
+    function (m, at) { 'use strict'; return arguments[0].length + arguments[1] + i; }).length; } s;`,
+  'rest behind bind and a spread': `const g = ((...all) => all.length + (all[1] ?? 0)).bind(null, 1); let s = 0;
+    for (let i = 0; i < 4; i++) { const l = [i, 2]; s += g(...l) + g(3, ...l) + g.call(null, ...l) + g.apply(null, l);
+    } s;`,
+};
+for (const [name, source] of Object.entries(FORMS))
+  test(`the core has the formulas of a program as JavaScript has them: ${name}`, { skip }, () => same(source));

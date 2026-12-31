@@ -1,8 +1,8 @@
 //! Runs a recording of V8 bytecodes again on paper, as `Shadow` of src/shadow.js does: every value is known, and with
 //! it the calculation it came from. `Eyes` hear of every step.
 //!
-//! Here is what the searches for decoders and for a dispatcher need. What makes a program out of the formulas, all that
-//! `isNew` of the eyes turns on there, is not here yet. core/TAKEN.md says from which commit each part was taken.
+//! What only the formulas of a program need, all that `isNew` of the eyes turns on there, is in forms.rs.
+//! core/TAKEN.md says from which commit each part was taken, and what is not here yet.
 
 mod by_name;
 mod calls;
@@ -12,6 +12,7 @@ pub mod digest;
 mod dispatch;
 mod execute;
 pub mod eyes;
+mod forms;
 mod formula;
 mod given;
 pub mod host;

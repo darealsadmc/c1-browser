@@ -11,7 +11,8 @@ const SPECIAL = ['<this>', '<context>', '<closure>'];
 const SOME = 24; // Letters of each end of a text that are looked at
 const MOST_ANSWER = 1 << 28;
 export const [PROGRAM, PRECISE, MEMORY, CUT, CUT_ROUND, CUT_INSIDE, GLANCE, QUIET] = [1, 2, 4, 8, 16, 32, 64, 128];
-const SOURCES = 256;
+const [SOURCES, FOR_CODE, FOR_SOME] = [256, 512, 1024];
+const BOXES = 3e9; // Numbers of the objects that only the formulas have, as in src/shadow.js
 /** The ways to walk that are compared. `isSecond`: with what the search for decoders found, as those behind it do. */
 export const WAYS = {
   'as for decoders': { how: CUT },
@@ -20,6 +21,11 @@ export const WAYS = {
   'without some functions': { how: GLANCE | CUT },
   'as one piece': { how: PRECISE },
   'as for sources': { how: SOURCES },
+};
+/** And those of whoever makes a program of the formulas */
+export const FOR_PROGRAMS = {
+  'as for a program': { how: FOR_CODE | PROGRAM | PRECISE | CUT_ROUND, isSecond: true },
+  'as for parts of a program': { how: FOR_CODE | FOR_SOME | PROGRAM | PRECISE | CUT },
 };
 
 // ---- What the core is asked
@@ -88,7 +94,13 @@ function ofText(text) {
   if (text.length <= SOME && texts.size < 1e5) texts.set(text, h);
   return h;
 }
-const ofId = (id) => (/^\d+$/.test(id) ? mix(11, Number(id)) : ofText(String(id)));
+const boxes = new Map(); // Which of them came first: their numbers say how many nodes there were
+function ofId(id) {
+  if (!/^\d+$/.test(id)) return ofText(String(id));
+  if (Number(id) < BOXES) return mix(11, Number(id));
+  if (!boxes.has(Number(id))) boxes.set(Number(id), 2 ** 30 + boxes.size);
+  return mix(11, boxes.get(Number(id)));
+}
 function ofPlace(cell) {
   if (!cell) return 0;
   const at = cell.indexOf('.');
@@ -203,7 +215,30 @@ class Listener {
       isAsked: (v) => isChosen(v, 5),
     };
   }
+  // What only src/lift.js asks for. The numbers say again which objects are new, and which functions are outside.
+  eyesForCode() {
+    const isOfSome = (n, part) => this.how & FOR_SOME && n % part === Math.floor(part / 2);
+    const isOfSomeObject = (v, part) => v instanceof Ref && v.id < BOXES && !!isOfSome(v.id, part);
+    return {
+      isNew: ({ id, what }) => id >= BOXES || !(isOfSome(id, 5) || (what === 'function' && id % 3 === 1)),
+      isInStep: () => !isOfSome(Math.floor(this.shadow.steps / 64), 4),
+      outside: (_, code) => !!isOfSome(code.number, 7),
+      isChosen: ({ v }) => isOfSomeObject(v, 11),
+      isInput: ({ v }) => !!(this.how & FOR_SOME) && v % 5 === 2,
+      rewrote: (ids) => this.hear('rewrote', [], ids.map(ofId)),
+      view: (v, buffer, start, about) =>
+        this.hear('view', [], [ofValue(v), ofValue(buffer), ofValue(start), ofText(about)]),
+      bufferOf: (view, buffer) => this.hear('bufferOf', [], [ofValue(view), ofValue(buffer)]),
+      part: (from, start, v) => this.hear('part', [], [ofValue(from), ofValue(start), ofValue(v)]),
+      counts: (node) => this.hear('counts', [node]),
+      takesAsMany: (count) => this.hear('takesAsMany', [count]),
+      takes: (nodes) => this.hear('takes', nodes),
+      makes: (v) => this.hear('makes', [], [ofValue(v)]),
+      numbered: (was, v) => this.hear('numbered', [], [ofValue(was), ofValue(v)]),
+    };
+  }
   eyes() {
+    const aside = () => (this.how & FOR_CODE ? [this.shadow.isAside ? 1 : 0] : []);
     const hear = (...all) => this.hear(...all);
     const yes = (is) => (is ? 1 : 0);
     const cutInside = () => {
@@ -220,8 +255,8 @@ class Listener {
       put: (_, name, node) => hear('put', [node], ofRegister(name)),
       aged: (node, was) => hear('aged', [node, was]),
       folded: (node, a, b) => hear('folded', [node, a, b]),
-      branch: (node, answer) => {
-        hear('branch', [node], [yes(answer)]);
+      branch: (node, answer, _, { offset }) => {
+        hear('branch', [node], [yes(answer), offset]);
         cutInside();
       },
       pick: (node) => {
@@ -235,12 +270,12 @@ class Listener {
         cutInside();
       },
       write: (cell, node, object, key, was) => {
-        const more = [ofPlace(cell), was === undefined ? 0 : ofNumber(was), yes(this.shadow.isInLiteral)];
+        const more = [ofPlace(cell), was === undefined ? 0 : ofNumber(was), yes(this.shadow.isInLiteral), ...aside()];
         hear('write', [node, object, key], more);
       },
       surprise: (object, key, v, isNew) => hear('surprise', [object, key], [ofValue(v), yes(isNew)]),
       lost: () => hear('lost', []),
-      call: (node) => hear('call', [node]),
+      call: (node) => hear('call', [node], aside()),
       makesCode: (nodes) => hear('makesCode', nodes),
       enter: (f, caller, passed) => {
         const more = [f.code.number, f.id, f.newest, ofValue(f.itself), ...f.given.map(ofValue)];
@@ -255,6 +290,7 @@ class Listener {
       finds: (id, text) => hear('finds', [], [ofId(id), ofText(text)]),
       ...(this.how & PROGRAM && { isProgram: () => true }),
       ...(this.how & SOURCES && this.eyesForSources()),
+      ...(this.how & FOR_CODE && this.eyesForCode()),
       isMemory: () => (this.how & MEMORY) !== 0,
     };
   }
@@ -267,6 +303,7 @@ export function fromJavaScript(records, steps, how, { every, log = [0, 0], setti
   let milliseconds = 0;
   for (let n = 0; n < walks; n++) {
     listener = new Listener(how, every, log);
+    boxes.clear();
     listener.shadow = new Shadow(own, how & QUIET ? cutsOf(listener) : listener.eyes());
     if (how & PRECISE) listener.shadow.precise = true;
     Object.assign(listener.shadow, settings);
