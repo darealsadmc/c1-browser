@@ -1,14 +1,14 @@
 // The instructions of a VM: what each address of its program held and did in all runs that began at one place.
-import { alwaysSays, areSame } from './always.js';
+import { alwaysSays, areSame, askPlace, isOnePlace } from './always.js';
 import { keptAddress, timesOf } from './counted-from.js';
 import { HandlerStates } from './handler-state.js';
-import { endKey, isExplained, isMet, Memory, readFirst } from './explain.js';
+import { endKey, isExplained, Memory, readFirst } from './explain.js';
 import { change, evaluate, same, text, UNKNOWN, walk } from './formula.js';
 import { fold, isNum, num } from './flow.js';
 import { isEntry } from './operands.js';
 import { levelOf } from './scope-copies.js';
 import { isCode, Ref } from './shadow.js';
-import { SAME_PLACE, unroll, withKnown } from './unroll.js';
+import { isLookedAt, PERHAPS, SAME_PLACE, unroll, withKnown } from './unroll.js';
 import { WrittenOperands } from './written-operands.js';
 
 const str = JSON.stringify;
@@ -48,8 +48,9 @@ function withoutGrown({ cells }, stretches) {
   const lengths = new Map();
   for (const { began, reads } of given.size ? stretches : [])
     for (const [place, v] of [...(began ?? []), ...reads]) {
-      const [id, key] = place.split('.');
-      if (key === 'length' && typeof v === 'number' && given.has(id) && !lengths.has(id)) lengths.set(id, v);
+      if (typeof v !== 'number' || !place?.endsWith('.length')) continue; // Some reads name no place
+      const [id] = place.split('.');
+      if (given.has(id) && !lengths.has(id)) lengths.set(id, v);
     }
   for (const [place, v] of lengths.size ? cells : []) {
     const [id, key] = place.split('.');
@@ -161,13 +162,13 @@ export function instructionsOf(lifted, explained, runs, guests) {
         for (const [place, handler] of held) if (n.handlers.get(place) !== handler) n.handlers.set(place, UNKNOWN);
       }
       n.key ??= key;
-      if (n.key !== key) for (const [f, v] of key) if (n.key.get(f) !== v) n.key.set(f, UNKNOWN);
+      if (n.key !== key) for (const [f, v] of key) if (!Object.is(n.key.get(f), v)) n.key.set(f, UNKNOWN);
       for (const [place, v] of s.reads) {
         if (!place?.startsWith(`${own.program}.`)) continue;
         const read = found.get(id).bytes;
         const address = Number(place.slice(String(own.program).length + 1));
         if (!read.has(address)) read.set(address, v);
-        bytes.set(address, bytes.has(address) && bytes.get(address) !== v ? UNKNOWN : v);
+        bytes.set(address, bytes.has(address) && !Object.is(bytes.get(address), v) ? UNKNOWN : v);
       }
       if (s.at !== 'start') {
         const { from } = s.counter;
@@ -321,10 +322,21 @@ class Fixed {
   // `fill`: puts in what else is known about a formula.
   way(w, fill = (f) => f) {
     const formula = (f) => this.formula(fill(f));
+    // Of a write that another one follows, whether a call between them can have seen it.
+    const isGone = (e) => {
+      if (e.isSeen !== PERHAPS) return false;
+      const next = w.effects.find((o) => o !== e && o.place === e.place && o.since > e.since);
+      return !isLookedAt(e.target[0], w.calls.slice(e.since, next?.since), this);
+    };
     return {
       ...w,
       conditions: w.conditions.map(([f, ...rest]) => [formula(f), ...rest]),
-      effects: w.effects.map((e) => ({ ...e, target: e.target?.map(formula) ?? null, f: formula(e.f) })),
+      effects: w.effects
+        .filter((e) => !isGone(e))
+        .map(({ isSeen, ...e }) => {
+          // One that is left was seen for sure.
+          return { ...e, ...(isSeen && { isSeen: true }), target: e.target?.map(formula) ?? null, f: formula(e.f) };
+        }),
       calls: w.calls.map((c) => ({ ...c, f: formula(c.f) })),
       next: w.next && formula(w.next),
       ends: w.ends?.returns ? { returns: formula(w.ends.returns) } : w.ends,
@@ -472,8 +484,9 @@ function operandsOf(opcode, operands) {
   for (const w of [...opcode.blocks.values()].flat()) {
     const effects = w.effects.filter((e) => !operands.isKey(e));
     const formulas = [
-      ...w.conditions.map(([f]) => f), w.next, w.ends?.returns, ...w.calls.map((c) => c.f),
-      ...effects.flatMap((e) => [e.f, ...(e.target ?? [])]),
+      // Of a question about two places each side counts: as values 7 and '7' are not the same.
+      ...w.conditions.flatMap(([f, , kind]) => (kind === SAME_PLACE ? f.slice(1) : [f])),
+      w.next, w.ends?.returns, ...w.calls.map((c) => c.f), ...effects.flatMap((e) => [e.f, ...(e.target ?? [])]),
     ]; // prettier-ignore
     for (const f of formulas) {
       if (!f) continue;
@@ -541,7 +554,13 @@ export function addressLists(explained) {
   }
   return new Set([...lists].filter(([, only]) => only).map(([key]) => key));
 }
-const wentBy = (w, s, now) => w.path === s.path && w.ending === endKey(s.ends) && w.split.every((c) => isMet(c, now));
+const wentBy = (w, s, now) =>
+  w.path === s.path && w.ending === endKey(s.ends) && w.split.every((c) => isAsBefore(c, now));
+// Whether two operands name one place, or two, as they did in this way
+function isAsBefore([[, ...keys], answer], now) {
+  const [a, b] = keys.map((f) => evaluate(f, now));
+  return a !== UNKNOWN && b !== UNKNOWN && isOnePlace(a, b) === answer;
+}
 
 // How far `x + 2` or `x - 1` is from x, null for any other formula.
 const stepOf = ([op, , by]) => ((op === '+' || op === '-') && isNum(by) ? (op === '+' ? by[1] : -by[1]) : null);
@@ -636,9 +655,10 @@ export function blockOf(n, { live, fixed, operands, functions, lists, tables, le
   for (const w of n.ways) {
     if (!isExplained(w) || (!caught && threw(w))) continue;
     const conditions = w.conditions.map(([f, answer, kind]) => {
-      const filled = fill(f);
-      const isPlace = kind === SAME_PLACE && filled[0] === '===';
-      const always = isPlace ? areSame(filled[1], filled[2]) : alwaysSays(filled);
+      // Asked of both sides: as a value `7 === '7'` is false.
+      const sides = kind === SAME_PLACE && f[0] === '===' ? f.slice(1).map(fill) : null;
+      const filled = sides ? askPlace(...sides) : fill(f);
+      const always = sides ? areSame(...sides) : alwaysSays(filled);
       return [always === null ? filled : num(always ? 1 : 0), answer];
     });
     // An operand decides this one: it can never go this way here.
@@ -663,9 +683,13 @@ export function blockOf(n, { live, fixed, operands, functions, lists, tables, le
       const f = fillAll(e.f);
       // Two operands that name the same place here: what was written last stays.
       const earlier = effects.findLastIndex((o) => same(o.to, to));
-      if (earlier >= 0 && !effects[earlier].isSeen) effects.splice(earlier, 1);
+      const was = effects[earlier];
+      const isSeenByCall = () => e.target && isLookedAt(e.target[0], w.calls.slice(was.since, e.since), tables);
+      if (was && !was.isSeen && !isSeenByCall()) effects.splice(earlier, 1);
       const { since, isHandler, isSeen, low } = e;
-      if (low || !same(to, f)) effects.push({ to, f, since, isHandler, isSeen, low });
+      // `list[2] = list[2]` makes a short list longer.
+      const isNothing = same(to, f) && (!e.target || to[2][1] === 'length' || tables.isKept(e.target[0]));
+      if (low || !isNothing) effects.push({ to, f, since, isHandler, isSeen, low });
     }
     const way = withoutUnused({
       conditions: [

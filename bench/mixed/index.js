@@ -21,6 +21,8 @@ const OTHERS = [
 ];
 const SURE = new Set(['checked', 'fits']);
 const MOST_STATEMENTS = 5;
+// Numbers from here on also make texts of lists in other lists. Those below give what they always gave.
+const WITH_TEXTS = 1e9;
 
 /** Numbers that are the same for the same seed. */
 function chance(seed) {
@@ -91,15 +93,24 @@ export function statementsOf(seed) {
     () => `if (${simple()} > ${simple()}) { ${change()} }`,
     () => `for (const v of ${one(lists)}.slice()) ${one(lists)}[0] = ${one(lists)}[0] + v;`,
   ];
+  const texts = [];
+  if (seed >= WITH_TEXTS) {
+    const text = () => {
+      const whole = one([`[${one(lists)}]`, `{ v: ${one(lists)} }`, `[[${one(lists)}], ${number()}]`]);
+      return one([`JSON.stringify(${whole})`, `String([${one(lists)}, ${number()}])`, `[${one(lists)}, [1]].join()`]);
+    };
+    STATEMENTS.push(change, () => newOne(texts, 's', text()));
+  }
   const lines = Array.from({ length: 1 + below(MOST_STATEMENTS) }, () => one(STATEMENTS)());
-  return { lines, end: `r[t] = ${number()} ${one(['+', '*', '-'])} ${number()};` };
+  const first = texts.length ? `${one(texts)} +` : `${number()} ${one(['+', '*', '-'])}`;
+  return { lines, end: `r[t] = ${first} ${number()};` };
 }
 
 /** What became of one instruction: { is, state, why }. `doubted`: right for each input, but C1 does not say so. */
 async function tried(body, kind) {
   const source = KINDS[kind](body, '');
   try {
-    answer(source, RECORDED);
+    for (const inputs of [RECORDED, ...OTHERS]) answer(source, inputs);
   } catch {
     return { is: 'nothing' }; // Such as a name that is used before it is made
   }
@@ -138,6 +149,7 @@ async function one(seed) {
   const all = statementsOf(seed);
   const found = await tried([...all.lines, all.end].join(' '), kind);
   if (found.is === 'wrong') {
+    console.log(`=${seed} is wrong: ${found.why}`); // What follows can take long or fail
     const body = await smaller(all, kind);
     console.log(`WRONG =${seed} (${kind}): ${body}\n    ${(await tried(body, kind)).why}`);
   }
@@ -163,7 +175,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {
     count(await one(seed));
   }
   // New ones each time: what was right once says nothing more.
-  for (let seed = Date.now() % 1e9; !again.length && performance.now() < until; seed++) count(await one(seed));
+  for (let seed = Date.now() % (2 * WITH_TEXTS); !again.length && performance.now() < until; seed++)
+    count(await one(seed));
   const { right, doubted, unknown, wrong } = counts;
   for (const [reason, n] of Object.entries(reasons).sort((a, b) => b[1] - a[1])) console.log(`${n} doubted, ${reason}`);
   console.log(

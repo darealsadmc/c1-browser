@@ -162,7 +162,8 @@ fn hidden_order<T: PartialEq>(lists: &[Vec<T>], whose: &str) -> (Option<String>,
     let is_same = |a: usize, b: usize| lists.iter().all(|words| words[a] == words[b]);
     let equal = (0..size).filter(|a| (0..size).any(|b| b != *a && is_same(*a, b))).count();
     if (1..size).all(|n| is_same(0, n)) {
-        let why = format!("its calculation: all {size} words of {whose} are equal, so which one a step takes does not show");
+        let equal = format!("all {size} words of {whose} are equal");
+        let why = format!("its calculation: {equal}, so which one a step takes does not show");
         return (Some(why), None);
     }
     let unseen = format!("which word of {whose} a step takes: {equal} of {size} are equal to another one");
@@ -625,7 +626,9 @@ fn murmur3(values: &Values) -> Option<Found> {
         let first = k.wrapping_mul(MURMUR[0]);
         let turned = first.rotate_left(15);
         let mixed = turned.wrapping_mul(MURMUR[1]);
-        if *k != 0 && values.have(&[first, turned, mixed]) && words.insert(mixed, vec![*k, first, turned, mixed]).is_none()
+        if *k != 0
+            && values.have(&[first, turned, mixed])
+            && words.insert(mixed, vec![*k, first, turned, mixed]).is_none()
         {
             order.push(mixed);
         }
@@ -977,7 +980,8 @@ impl Fit {
 /// do so, and for each result there has to be a line that never did. Other lines give a right word by accident:
 /// `b & c` can be the same as `b`.
 fn wrong_line(run: &Run, Found { made, constants, .. }: &Found) -> Option<Fit> {
-    let known: HashSet<Line> = constants.iter().filter_map(|sign| run.with_constant.get(sign)).flatten().copied().collect();
+    let known: HashSet<Line> =
+        constants.iter().filter_map(|sign| run.with_constant.get(sign)).flatten().copied().collect();
     let mut wrong: Vec<Fit> = Vec::new();
     // Result -> the line that gives it and was right most often
     let mut best: Vec<(u32, Fit)> = Vec::new();

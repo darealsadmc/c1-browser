@@ -1,0 +1,197 @@
+//! What a lift of a recorded VM gives: its runs, and what each step did, stretch by stretch. A stretch goes from one
+//! cut to the next: the beginning of a handler, a round of a loop inside of it, or where it asks something.
+
+use crate::formula::{Formulas, F};
+use crate::value::{text_of_number, CutText, Val};
+use std::collections::{HashMap, HashSet};
+
+/// A name, as a text of `Formulas`
+pub type Id = u32;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Key {
+    Index(u32),
+    Name(Id),
+}
+/// Where a value lies
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Place {
+    Variable(Id),
+    Entry(u32, Key),
+    /// Of no object that has a number, such as `global.x`
+    Named(Id),
+}
+impl Place {
+    /// The entry of an object that this value names, or nothing for what is no object.
+    pub fn of(all: &mut Formulas, object: Val, key: Val) -> Option<Place> {
+        let (Val::Object(id) | Val::Cut(id)) = object else { return None };
+        let name = match all.settled(key) {
+            Val::Number(n) if n >= 0.0 && n < f64::from(u32::MAX) && n.fract() == 0.0 => {
+                return Some(Place::Entry(id, Key::Index(n as u32)));
+            }
+            Val::Number(n) => text_of_number(n),
+            Val::Text(text) => return Some(Place::Entry(id, Key::named(all, text))),
+            // Only the browser knows what an object is as a text. See unnamedPlace() in src/shadow.js.
+            Val::Object(other) | Val::Cut(other) => format!("[{other}]"),
+            Val::Undefined => "undefined".into(),
+            Val::Null => "null".into(),
+            Val::Bool(is) => is.to_string(),
+            Val::Other | Val::Thing(_) => return None,
+        };
+        let name = all.word(&name);
+        Some(Place::Entry(id, Key::Name(name)))
+    }
+}
+impl Key {
+    /// `list['3']` is the entry 3.
+    pub fn named(all: &mut Formulas, text: Id) -> Key {
+        let units = all.texts.units(text);
+        let is_index = matches!(units, [0x30])
+            || matches!(units, [0x31..=0x39, rest @ ..] if rest.len() < 10 && rest.iter().all(|unit| (0x30..=0x39).contains(unit)));
+        if !is_index {
+            return Key::Name(text);
+        }
+        let number = units.iter().fold(0u64, |sum, unit| sum * 10 + u64::from(unit - 0x30));
+        u32::try_from(number).ok().filter(|n| *n < u32::MAX).map_or(Key::Name(text), Key::Index)
+    }
+}
+
+/// Something is written
+#[derive(Clone, Copy, Debug)]
+pub struct Write {
+    pub place: Place,
+    /// The object and the key, if it is no variable
+    pub target: Option<(F, F)>,
+    pub f: F,
+    /// What the recording had there
+    pub v: Val,
+    /// How far below the end of a list
+    pub low: Option<f64>,
+    /// How many calls of the stretch were made before
+    pub since: usize,
+    /// It puts a handler into its place.
+    pub is_handler: bool,
+    pub is_seen: Seen,
+}
+/// Whether a call saw what was written, before it was written over
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Seen {
+    #[default]
+    No,
+    Yes,
+    /// Only if it has the object from elsewhere
+    Perhaps,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Ends {
+    /// It goes on in the loop with this name.
+    Loop(Id),
+    Returns(F),
+    Open,
+}
+/// `===` of two places, asked because an instruction wrote to one and used the other
+#[derive(Clone, Copy, Debug)]
+pub struct Alias {
+    pub f: F,
+    pub answer: bool,
+    /// The second one wrote over the first.
+    pub is_over: bool,
+    /// One of them was read.
+    pub is_read: bool,
+}
+pub struct Stretch {
+    /// Its loop, or `start`
+    pub at: Id,
+    /// The way through the code of the handler
+    pub path: Id,
+    pub conditions: Vec<(F, bool)>,
+    pub effects: Vec<Write>,
+    pub calls: Vec<(F, Val)>,
+    pub next: Option<F>,
+    pub ends: Ends,
+    pub here: Option<F>,
+    pub aliases: Vec<Alias>,
+    pub reads: HashMap<Place, Val>,
+    /// What lay in lists before a built-in function moved it
+    pub began: HashMap<Place, Val>,
+    /// What functions that are no part of the interpreter wrote
+    pub aside: Vec<(Place, Val)>,
+    /// What only the recording knows
+    pub known: HashMap<F, Val>,
+    /// Where the program counter was in front of it and behind it
+    pub from: Option<f64>,
+    pub to: Option<f64>,
+}
+pub struct Step {
+    /// Its opcode. One whose handler was replaced is another one from then on.
+    pub kind: Id,
+    pub opcode: Val,
+    pub pc: f64,
+    pub next: Option<f64>,
+    pub run: usize,
+    /// When it began
+    pub at: f64,
+    /// The place that its handler was taken from, and the handler
+    pub from: Option<(Id, Id)>,
+    /// Places that it put another handler into: the handler, and the one that was there
+    pub puts: Vec<(Id, Id, Option<Id>)>,
+    pub stretches: Vec<Stretch>,
+}
+pub struct Run {
+    pub memory: Val,
+    /// The number of its program
+    pub program: Option<u32>,
+    /// The variable that is the program counter
+    pub pc: Option<Id>,
+    pub things: Things,
+    /// When it began and ended
+    pub time: (f64, f64),
+    /// What the script read when it was over
+    pub outputs: Vec<F>,
+    pub constants: HashSet<Id>,
+}
+/// The objects that have a name in formulas
+#[derive(Clone, Debug, Default)]
+pub struct Things {
+    held: HashMap<Id, Val>,
+    /// In the order in which they got their names
+    pub names: Vec<Id>,
+}
+impl Things {
+    pub fn get(&self, name: Id) -> Option<Val> {
+        self.held.get(&name).copied()
+    }
+    pub fn set(&mut self, name: Id, v: Val) {
+        if self.held.insert(name, v).is_none() {
+            self.names.push(name);
+        }
+    }
+}
+pub struct Lifted {
+    pub runs: Vec<Run>,
+    pub steps: Vec<Step>,
+    /// The objects that are functions with code
+    pub code: HashSet<u32>,
+    pub arrays: HashSet<u32>,
+    /// Objects that are nothing special
+    pub plain: HashSet<u32>,
+    /// Functions that the interpreter chose as a handler
+    pub handlers: HashSet<u32>,
+    /// Objects that lay in a list under a number
+    pub listed: HashSet<u32>,
+    pub cuts: Vec<CutText>,
+    /// The name of the beginning of an instruction
+    pub start: Id,
+    /// Its loop runs a few instructions for each call.
+    pub is_pausing: bool,
+}
+/// `Object.is`, for values that are settled: equal texts can have several numbers before that.
+pub fn is_it(a: Val, b: Val) -> bool {
+    match (a, b) {
+        (Val::Number(a), Val::Number(b)) => a.to_bits() == b.to_bits() || (a.is_nan() && b.is_nan()),
+        (Val::Bool(a), Val::Bool(b)) => a == b,
+        (Val::Text(a), Val::Text(b)) | (Val::Object(a), Val::Object(b)) => a == b,
+        (Val::Cut(a), Val::Cut(b)) | (Val::Thing(a), Val::Thing(b)) => a == b,
+        _ => std::mem::discriminant(&a) == std::mem::discriminant(&b),
+    }
+}

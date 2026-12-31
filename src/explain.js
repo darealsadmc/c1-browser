@@ -400,7 +400,11 @@ export function after(lifted, step, s, memory, state) {
 }
 
 // What it was before: push and pop in one handler leave the length alone, unless the list was too short for that.
-const leaves = (e) => !e.low && text(e.f) === text(e.target ? ['cell', ...e.target] : ['var', e.place]);
+// An entry that is written with itself is no such thing: `list[2] = list[2]` makes a short list longer.
+const leaves = (e) => {
+  if (e.low || (e.target && e.target[1][1] !== 'length')) return false;
+  return text(e.f) === text(e.target ? ['cell', ...e.target] : ['var', e.place]);
+};
 
 // true, false, or null when something in it cannot be worked out.
 export function predicts(shape, { at: before, real }, s, step) {

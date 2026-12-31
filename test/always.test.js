@@ -1,7 +1,7 @@
 // Questions that junk code asks: only an answer that holds for every value counts, not one that was always seen.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { alwaysSays, areSame } from '../src/always.js';
+import { alwaysSays, areSame, askPlace } from '../src/always.js';
 import { num } from '../src/formula.js';
 
 const v = ['var', 'v'];
@@ -39,4 +39,16 @@ test('two keys behind one value are apart for a number and for a text, or nothin
   assert.equal(areSame(plus(v, 1, 2), plus(v, 12)), null);
   assert.equal(areSame(plus(v, 1), plus(['var', 'w'], 1)), null);
   assert.equal(areSame(num(4), num(4)), true);
+  // What names a place is its text.
+  assert.equal(areSame(num(4), num('4')), true);
+  assert.equal(areSame(num(NaN), num(NaN)), true);
+  assert.equal(areSame(num(-0), num(0)), true);
+  assert.equal(areSame(num(4), num('04')), false);
+  assert.equal(areSame(plus(v, 1), ['text', plus(v, 1)]), true);
+});
+
+test('a number and a text are asked for as names', () => {
+  assert.deepEqual(askPlace(v, ['text', ['var', 'w']]), ['===', ['text', v], ['text', ['var', 'w']]]);
+  assert.deepEqual(askPlace(num(4), ['+', num('4'), v]), ['===', num('4'), ['+', num('4'), v]]);
+  assert.deepEqual(askPlace(v, num(4)), ['===', v, num(4)]);
 });
