@@ -34,7 +34,7 @@ fn clamped(x: f64) -> f64 {
     if x.is_nan() {
         0.0
     } else {
-        x.clamp(0.0, 255.0).round_ties_even()
+        x.clamp(0.0, 255.0).round_ties_even() + 0.0 // -0 becomes 0
     }
 }
 
