@@ -1,6 +1,6 @@
 //! What only the formulas of a program ask for, all that `isNew` of the eyes turns on in src/shadow.js: what the
 //! language has a sign for and no function, such as `[...x]`, `{ ...x }`, `(...x) => x` and `for (const k in x)`,
-//! and `arguments`. Classes have a file of their own.
+//! and `arguments`. Classes, getters and setters, and closures have files of their own.
 
 use super::code::{Does, Instruction, Kept};
 use super::eyes::Eyes;
@@ -31,6 +31,9 @@ pub(super) struct Forms {
     pub parents: Table<Holder, N>, // Constructor of a class -> what its class extends
     pub chains: Vec<(N, Rc<[N]>)>, // A constructor above that nobody knows yet -> those that it can be
     pub unseen: Set<Holder>,       // Objects that V8 made without a bytecode, until one gives their number
+    /// `7.\0get v` -> the function that runs when v of object 7 is read, and the same for `set`
+    pub accessors: Table<Place, Val>,
+    pub accessor_names: Table<(bool, Key), Val>,
     /// Place in a literal -> the list that the program makes for it, see fills()
     pub filled: Table<Place, N>,
     /// An object that is new -> the names that it was given, each with the stretch in which that was

@@ -299,7 +299,7 @@ impl<'a, E: Eyes> Walk<'a, E> {
             values.push(self.value()?);
         }
         self.picks_parent(code)?;
-        let Passed { nodes: passed, spread } = match self.to_setter(&values) {
+        let Passed { nodes: passed, spread } = match self.to_accessor(&values) {
             Some(passed) => passed.into(),
             None => self.passed(code, &values),
         };

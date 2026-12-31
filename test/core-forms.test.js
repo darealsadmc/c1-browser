@@ -1,5 +1,5 @@
 // What the walk does only for whoever makes a program of its formulas, beside src/shadow.js:
-// forms.rs and classes.rs of core/src/walk. Each
+// forms.rs, classes.rs and accessors.rs of core/src/walk. Each
 // program has one form of the language that the trace says little about.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -138,5 +138,48 @@ const CLASSES = {
     } } class C extends A { constructor(i) { super(); add(this, i); this.j = i; } } let s = 0; for (let i = 0; i < 6;
     i++) { s += new B(i).i + new C(i).j; } s + seen.length;`,
 };
-for (const [name, source] of Object.entries({ ...FORMS, ...CLASSES }))
+const ACCESSORS = {
+  'classes without constructors': `class A { constructor(...x) { this.x = x.length;
+    } } class B extends A {} class C extends B { z = 3; } let s = 0; for (let i = 0; i < 6; i++) s += new C(i, 2).x +
+    new C(...[i]).z; s;`,
+  fields: `class B { q = 1; static s = 4; } class C extends B { #p = 2; constructor() { super(); this.r = this.q +
+    this.#p; } has(o) { return #p in o; } } let s = 0; for (let i = 0; i < 6; i++) { const c = new C(); s += c.r +
+    C.s + c.has(c) + c.has({}); } s;`,
+  'getters and setters': `let s = 0; for (let i = 0; i < 4; i++) { let v = i; const o = { get v() { return v + 1; },
+    set v(w) { v = w * 2; }, b: 1 }; s += o.v; o.v = 5; o.v += 1; s += o.v + o.b; } s;`,
+  'getters with names that are worked out': `let s = 0; for (let i = 0; i < 4; i++) { let v = i; const k = 'v' +
+    (i % 2); const o = { get [k]() { return v + 1; }, set [k](w) { v = w; } }; s += o[k]; o[k] = 7; s += o.v0 ?? o.v1;
+    } s;`,
+  'accessors that are defined': `let s = 0; for (let i = 0; i < 4; i++) { const o = { p: i };
+    Object.defineProperty(o, 'v', { configurable: true, get() { return this.p; }, set(w) { this.p = w; } });
+    o.v = o.v + 1; o.__defineGetter__('w', () => 3); o.__defineSetter__('w', function (x) { this.p += x; }); o.w = 2;
+    s += o.v + o.w; Object.defineProperty(o, 'v', { value: 9, configurable: true }); } s;`,
+  'accessors that go': `let s = 0; for (let i = 0; i < 4; i++) { const o = { get v() { return 1; }, get w() {
+    return 2; }, get w2() { return this.v; } }; s += o.v + o.w2; delete o.v; s += o.v ?? 5; const p = { get a() {
+    return 1; }, a: 3 }; s += p.a; } s;`,
+  'accessors of the language': `let s = 0; const m = new Map([[1, 2]]);
+    const get = Object.getOwnPropertyDescriptor(Map.prototype, 'size').get; for (let i = 0; i < 4; i++) {
+    const o = Object.defineProperty(new Map([[i, 1]]), 'n', { get, set: Map.prototype.clear }); s += o.n; o.n = 3;
+    s += o.size; } s;`,
+  'accessors of a class': `class A { #p; constructor(p) { this.#p = p; } get p() { return this.#p; } set p(v) {
+    this.#p = v; } static of(x) { return new this(x); } } class B extends A { #q = 5; sum() { return super.p +
+    this.#q; } } let s = 0; for (let i = 0; i < 6; i++) { const b = B.of(i); b.p = i * 2; s += b.sum() + b.p; } s;`,
+  'a value over an accessor': `let s = 0; for (let i = 0; i < 6; i++) { const o = {}; Object.defineProperty(o, 'v', {
+    get: () => i, configurable: true }); s += o.v; Object.defineProperty(o, 'v', { value: 3, writable: true,
+    configurable: true }); s += o.v; o.v = 4; s += o.v; } s;`,
+  'a field over an accessor': `class A { constructor(i) { Object.defineProperty(this, 'v', { get: () => i,
+    configurable: true }); this.w = this.v; } } class B extends A { v = 5; } let s = 0; for (let i = 0; i < 6; i++) {
+    const b = new B(i); s += b.v + b.w; b.v = 6; s += b.v; } s;`,
+  'a list that grows at its end': `let s = 0; for (let i = 0; i < 6; i++) { const l = []; l[l.length] = i;
+    l[l.length] = 2; s += l.length + l[0]; l.push(3); l.push(4, 5); l[l.length] = 6; s += l.length + l.pop() +
+    l.pop() + l.length; } s;`,
+  'a trap that has the object itself': `let s = 0; for (let i = 0; i < 4; i++) { const h = { get(t, k) {
+    return k.length + i; } }; Object.setPrototypeOf(h, new Proxy({}, h)); s += h.zzz + h.abcd; const k = {
+    toString() { return 'at'; } }; k.at = i; s += k[k]; } s;`,
+  'lists that are classes': `class L extends Array { constructor(i) { super(); this.length = 2; this.k = i;
+    } } class M extends Array { constructor(i) { super(); this[0] = i; this[1] = 4; this[this.length] = 7;
+    } } let s = 0; for (let i = 0; i < 6; i++) { const l = new L(i), m = new M(i); s += l.length + l.k + m.length +
+    m[0] + m[2]; l.push(i); m.push(3); s += l.length + m.length + m.pop(); } s;`,
+};
+for (const [name, source] of Object.entries({ ...FORMS, ...CLASSES, ...ACCESSORS }))
   test(`the core has the formulas of a program as JavaScript has them: ${name}`, { skip }, () => same(source));

@@ -127,6 +127,23 @@ pub enum Pending {
         since: u64,
     },
     Super,
+    /// A setter of the script that perhaps was not seen to run
+    Sets {
+        object: N,
+        key: N,
+        node: N,
+    },
+    /// A read or a write that can run a function of the program
+    GetsAsStep {
+        object: N,
+        key: N,
+    },
+    SetsAsStep {
+        object: N,
+        key: N,
+        node: N,
+        is_known: bool,
+    },
     New(Rc<Called>),
     Call(Rc<Called>),
     Joins {
@@ -829,6 +846,10 @@ impl Pending {
             Pending::Makes { args, .. } | Pending::CopiesInto(args) => args.clone(),
             Pending::Iterates(n) | Pending::ListOf(n) => vec![*n],
             Pending::NextName { names, at, .. } => vec![*names, *at],
+            Pending::GetsAsStep { object, key } => vec![*object, *key],
+            Pending::Sets { object, key, node } | Pending::SetsAsStep { object, key, node, .. } => {
+                vec![*object, *key, *node]
+            }
             Pending::RegExp(_)
             | Pending::Literal { .. }
             | Pending::Resume(_)

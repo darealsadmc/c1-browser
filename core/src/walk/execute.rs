@@ -6,7 +6,7 @@ use super::eyes::Eyes;
 use super::formula::number;
 use super::node::{Call, Kind, Node, Op, N, NONE};
 use super::place::{Holder, SCOPE};
-use super::state::{Caught, Pending, Register, Setting, State, Suspended, CALL};
+use super::state::{Caught, Pending, Register, State, Suspended, CALL};
 use super::words::{What, Word};
 use super::Walk;
 use crate::fault::Fault;
@@ -140,12 +140,6 @@ impl<E: Eyes> Walk<'_, E> {
         let s = &mut self.state;
         let (context, slot) = (s.context(place.context), s.slot(place.slot));
         (s.constant(context), s.constant(slot))
-    }
-    // `object.key = value` can run a setter. The same in a literal or a class does not.
-    fn assigns(&mut self, i: &Instruction, object: N, node: N) -> Result<(), Fault> {
-        let is_one = self.state.code.names[i.name as usize].text.starts_with("Set");
-        self.state.frame()?.set = is_one.then_some(Setting { by: i.offset, object, node });
-        Ok(())
     }
     // How many scopes of the function lie outside of the one that a bytecode uses.
     fn level_of(&self, i: &Instruction, scope: Scope) -> Option<i64> {
@@ -388,21 +382,20 @@ impl<E: Eyes> Walk<'_, E> {
             Does::Named => {
                 let object = self.get(slot(0)?);
                 let key = self.state.constant(pool(1));
-                return self.wait(Pending::Read { object, key });
+                return self.gets(&i, object, key);
             }
             Does::Keyed => {
                 let object = self.get(slot(0)?);
                 let key = self.key_of(acc);
-                return self.wait(Pending::Read { object, key });
+                return self.gets(&i, object, key);
             }
             Does::SetNamed { is_literal } => {
                 if self.state.is_length(pool(1)) {
                     self.deletes();
                 }
                 let object = self.get(slot(0)?);
-                self.assigns(&i, object, acc)?;
                 let key = self.state.constant(pool(1));
-                self.store(object, key, acc);
+                self.assign(&i, object, key, acc)?;
                 let s = &self.state;
                 let filled = s.id_of(s.v(object)).filter(|_| is_literal).and_then(|id| s.literals.get(&id)).copied();
                 if let Some((node, inner)) = filled {
@@ -432,8 +425,7 @@ impl<E: Eyes> Walk<'_, E> {
                     // Behind `...from` an entry of a list has no number of its own: it comes behind all that is there.
                     self.push(object, &[acc], Val::Number(length.unwrap_or(0.0) + 1.0));
                 } else {
-                    self.assigns(&i, object, acc)?;
-                    self.store(object, key, acc);
+                    self.assign(&i, object, key, acc)?;
                 }
                 self.state.constant(Val::Other)
             }
@@ -644,6 +636,10 @@ impl<E: Eyes> Walk<'_, E> {
                     if let [about, constructor, parent] = self.get_all(of.row_of(&i, 1, 3)?)[..] {
                         is_class = self.gets_parent(about, constructor, parent);
                     }
+                }
+                if is_for_code && matches!(of.number(&i, 2), 4 | 5) {
+                    let all = self.get_all(of.row(&i, 1, 2)?);
+                    self.gets_accessor(&all);
                 }
             }
             Does::Construct => {
@@ -881,6 +877,7 @@ impl<E: Eyes> Walk<'_, E> {
                 self.deletes();
                 if self.eyes.is_for_code() {
                     self.forget_alias(object, key);
+                    self.without_accessor(object, key);
                 }
                 self.eyes.call(&mut self.state, node);
                 node
@@ -940,6 +937,9 @@ impl<E: Eyes> Walk<'_, E> {
             Pending::New(call) => self.constructed(&call, v),
             Pending::Call(call) => self.called(&call, v)?,
             Pending::Joins { a, b, is_first } => self.joined(a, b, is_first, v),
+            Pending::Sets { .. } | Pending::GetsAsStep { .. } | Pending::SetsAsStep { .. } => {
+                self.gave_access(pending, v, self.has_entered())
+            }
             _ => self.gave_form(pending, v, what)?,
         })
     }

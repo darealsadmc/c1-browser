@@ -41,6 +41,10 @@ pub trait Eyes {
     fn outside(&mut self, s: &mut State, call: &Called, code: u32) -> bool {
         false
     }
+    /// Whether a read or a write of this object is a step of the program, like a call
+    fn is_access(&self, s: &State, object: N) -> bool {
+        false
+    }
     /// Whether this object is one of several that the program can have meant
     fn is_chosen(&self, s: &State, n: N) -> bool {
         false

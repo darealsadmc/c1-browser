@@ -294,6 +294,9 @@ impl<const IS_PROGRAM: bool> Eyes for Digest<IS_PROGRAM> {
     fn outside(&mut self, s: &mut State, _: &Called, code: u32) -> bool {
         self.is_for_some(s.code.functions[code as usize].number, 7)
     }
+    fn is_access(&self, s: &State, object: N) -> bool {
+        self.is_some_object(s, object, 9)
+    }
     fn is_chosen(&self, s: &State, n: N) -> bool {
         self.is_some_object(s, n, 11)
     }

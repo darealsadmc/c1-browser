@@ -223,6 +223,7 @@ class Listener {
       isNew: ({ id, what }) => id >= BOXES || !(isOfSome(id, 5) || (what === 'function' && id % 3 === 1)),
       isInStep: () => !isOfSome(Math.floor(this.shadow.steps / 64), 4),
       outside: (_, code) => !!isOfSome(code.number, 7),
+      isAccess: ({ v }) => isOfSomeObject(v, 9),
       isChosen: ({ v }) => isOfSomeObject(v, 11),
       isInput: ({ v }) => !!(this.how & FOR_SOME) && v % 5 === 2,
       rewrote: (ids) => this.hear('rewrote', [], ids.map(ofId)),

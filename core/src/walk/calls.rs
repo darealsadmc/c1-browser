@@ -189,6 +189,9 @@ impl<E: Eyes> Walk<'_, E> {
         if let (true, Some(id)) = (is_spread && is_native && !is_pure, self.state.id_of(of)) {
             self.state.worked.insert(id);
         }
+        if is_native && !v.is_other() && self.eyes.is_for_code() {
+            self.defines_accessor(&text, receiver, args);
+        }
         let s = &mut self.state;
         if is_native && text == "bind" {
             if let Some(id) = s.id_of(v) {
@@ -965,13 +968,18 @@ impl<E: Eyes> Walk<'_, E> {
         let key = self.state.constant(Val::Number(n));
         vec![receiver, entry, key, list]
     }
-    /// What `object.key = value` gives to a setter of the script, or None if this is none.
-    pub(super) fn to_setter(&mut self, values: &[Val]) -> Option<Vec<N>> {
+    /// What `object.key` and `object.key = value` give to an accessor of the script, or None if this is none. A trap of a
+    /// Proxy or a key that is made to a text has another `this`.
+    pub(super) fn to_accessor(&mut self, values: &[Val]) -> Option<Vec<N>> {
         let f = self.state.top()?;
         let set = f.set.filter(|set| f.last.is_some_and(|last| last.offset == set.by))?;
-        let [receiver, _] = values else { return None };
+        let mut all = vec![set.object];
+        all.extend(Some(set.node).filter(|n| *n != NONE));
+        if values.len() > all.len() || (values.len() < 2 && !self.eyes.is_for_code()) {
+            return None;
+        }
         let of = self.state.v(set.object);
-        (of.is_ref() && self.state.is_same(of, *receiver)).then(|| vec![set.object, set.node])
+        (of.is_ref() && self.state.is_same(of, *values.first()?)).then_some(all)
     }
     /// The function itself, which its own code reads when it calls itself by its name. Undefined if nobody saw it.
     pub(super) fn itself(&self, callee: N) -> Val {
