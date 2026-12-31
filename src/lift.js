@@ -126,7 +126,12 @@ const isEnd = (node, id) =>
   node.op === 'const' || isLengthOf(node, id) || (/^[+-]$/.test(node.op) && node.args.every((a) => isEnd(a, id)));
 const PIECES = 1e9; // Numbers of programs in pieces, behind those of all objects
 const isFrom = (node, address) => comesFrom(node, address) || comesFrom(node, base(address));
-const comesFrom = (node, what) => node === what || isSamePlace(node, what) || node.args.some((a) => comesFrom(a, what));
+// Each part is asked once: a position can be made of several of the one before, and that of several again.
+const comesFrom = (node, what, seen = new Set()) => {
+  if (seen.has(node)) return false;
+  seen.add(node);
+  return node === what || isSamePlace(node, what) || node.args.some((a) => comesFrom(a, what, seen));
+};
 const isSamePlace = (a, b) => (a.op === 'cell' && a.cell !== null && a.cell === b.cell) || (a.op === 'reg' && a.code === b.code && a.name === b.name); // prettier-ignore
 const isLengthOf = ({ op, args }, id) =>
   op === 'cell' && args[1].v === 'length' && (args[0].v === id || (isNumber(id) && args[0].v?.id === id));
