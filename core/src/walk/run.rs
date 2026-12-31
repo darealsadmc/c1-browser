@@ -143,7 +143,7 @@ impl<'a, E: Eyes> Walk<'a, E> {
             }
             if self.state.nodes.is_full() {
                 let more = self.eyes.nodes();
-                self.state.collect(&more);
+                self.state.collect(&more, |n, left| self.eyes.hangs_on(n, left));
                 self.eyes.swept(&mut self.state);
             }
         }

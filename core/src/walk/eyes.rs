@@ -79,6 +79,8 @@ pub trait Eyes {
     fn nodes(&mut self) -> Vec<N> {
         Vec::new()
     }
+    /// This node stays, so what was noted about it does too: the nodes in there. NONE can be among them.
+    fn hangs_on(&mut self, node: N, left: &mut Vec<N>) {}
     /// Those that nobody needed are gone, and their numbers are given to others from now on.
     fn swept(&mut self, s: &mut State) {}
 }

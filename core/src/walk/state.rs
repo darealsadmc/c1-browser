@@ -685,7 +685,7 @@ impl<'a> State<'a> {
     }
 
     // ---- What nobody can reach any more
-    pub(super) fn collect(&mut self, more: &[N]) {
+    pub(super) fn collect(&mut self, more: &[N], mut hangs_on: impl FnMut(N, &mut Vec<N>)) {
         // What was found in another stretch is not asked for again.
         if !self.rounds {
             let now = self.epoch;
@@ -721,7 +721,7 @@ impl<'a> State<'a> {
         all.extend(self.by_name.iter().flat_map(ByName::nodes));
         all.extend(self.remembered.iter().flat_map(Remembered::nodes));
         for n in all {
-            self.nodes.mark(n);
+            self.nodes.mark(n, &mut hangs_on);
         }
         self.nodes.sweep();
     }
