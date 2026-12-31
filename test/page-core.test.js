@@ -12,10 +12,8 @@ import { folderOf, traceFile } from './vm-loop.js';
 
 const skip = noBrowser || noHook || noCore;
 const EVALS = `[() => eval('1'), () => new Function('return 1')()].map((run) => { try { return run(); } catch (e) { return e.name; } })`;
-// Runs instead of the worker of the VM view, with the same rules.
-const WORKER = `import { decodersFrom, dispatchFrom, pickerFoundBy, searchedBy } from './core.js';
-  import { inJavaScript } from './decoders.js';
-  import { dispatchInJavaScript } from './lift.js';
+// These run instead of the worker of the VM view, with the same rules.
+const RECORDS = `import { decodersFrom, dispatchFrom, pickerFoundBy, searchedBy } from './core.js';
   import { Threads } from './step-threads.js';
   import { RecordingReader } from './recording.js';
   import { Buffer, readCore } from './platform.js';
@@ -23,7 +21,10 @@ const WORKER = `import { decodersFrom, dispatchFrom, pickerFoundBy, searchedBy }
     const threads = new Threads([]);
     for (const r of new RecordingReader().feed(Buffer.from(readCore('trace.c1rec')))) threads.take(r);
     return threads.sorted()[0];
-  };
+  };`;
+const WORKER = `import { inJavaScript } from './decoders.js';
+  import { dispatchInJavaScript } from './lift.js';
+  ${RECORDS}
   const decoded = ({ numbers, calls, isWhole }) => [[...numbers], [...calls.keys()], isWhole];
   const place = (d) => d && [d.site, d.count, d.path, { ...d.fetch }, [...d.heads]];
   try {
@@ -40,7 +41,34 @@ const WORKER = `import { decodersFrom, dispatchFrom, pickerFoundBy, searchedBy }
     postMessage({ error: e.stack });
   }`;
 
+// A worker that computes hears no message, only what lies in memory that the page shares with it.
+const STOPPED = `import { watched } from './limit.js';
+  ${RECORDS}
+  onmessage = ({ data: stops }) => {
+    const records = recordsOf();
+    const tell = ({ stage, part }) => postMessage({ stage, part });
+    watched({ tell, often: 0, stops: () => Atomics.load(stops, 0) });
+    let ended;
+    try {
+      decodersFrom(records);
+    } catch (e) {
+      ended = e.message;
+    }
+    postMessage({ ended, isWhole: decodersFrom(records)?.isWhole, by: searchedBy(records) });
+  };`;
+const LONG = 'let n = 0, s = 0; while (n < 400000) { s = (s * 31 + n) % 65521; n++; } s';
+
 const PAGE = `
+globalThis.stopped = () => new Promise((ok) => {
+  const [worker, stops, heard] = [makeWorker(), new Int32Array(new SharedArrayBuffer(4)), []];
+  worker.onmessage = ({ data }) => {
+    if (!('part' in data)) return ok({ ...data, heard });
+    heard.push(data.part);
+    if (data.part > 0.1) Atomics.store(stops, 0, 1);
+  };
+  worker.onerror = (e) => ok({ error: e.message });
+  worker.postMessage(stops);
+});
 globalThis.makeWorker = () => new Worker(policy.createScriptURL('vm-worker.js'), { type: 'module' });
 globalThis.evals = ${EVALS};
 globalThis.made = new Promise((ok) => {
@@ -52,13 +80,13 @@ globalThis.made = new Promise((ok) => {
 }).then((b) => WebAssembly.compile(b))
   .then((m) => WebAssembly.Module.exports(m).map((e) => e.name), (e) => e.message);`;
 
-async function open(t) {
+async function open(t, worker = WORKER, source = `${INSIDE['in a variable']}\nf(7);`) {
   const folder = folderOf(t);
   copyInterface(folder);
   copyCore(folder);
   const files = path.join(folder, 'c1-interface');
-  fs.copyFileSync(await traceFile(t, `${INSIDE['in a variable']}\nf(7);`), path.join(files, 'trace.c1rec'));
-  fs.writeFileSync(path.join(files, 'vm-worker.js'), WORKER);
+  fs.copyFileSync(await traceFile(t, source), path.join(files, 'trace.c1rec'));
+  fs.writeFileSync(path.join(files, 'vm-worker.js'), worker);
   // The page makes no worker of another name and lets nobody else make one. What DevTools runs may do more than the
   // page, so the page tries everything itself.
   fs.appendFileSync(path.join(files, 'app.js'), PAGE);
@@ -90,5 +118,19 @@ test(
     assert.deepEqual(await c1('evals'), ['EvalError', 'EvalError'], 'a text became code');
     const made = await c1('made');
     assert.ok(made.includes('answer') && made.includes('question'), String(made));
+  },
+);
+
+test(
+  'the page stops the core while it computes, and the next question is answered',
+  { skip, timeout: 60000, todo: 'comes with build 53' },
+  async (t) => {
+    const c1 = await open(t, STOPPED, LONG);
+    const { error, ended, isWhole, by, heard } = await c1('stopped()');
+    assert.equal(error, undefined);
+    assert.equal(by, 'Rust');
+    assert.match(ended, /^Stopped at step \d+ of the trace, \d+ %/);
+    assert.ok(heard.length > 2 && heard[0] < 0.1, String(heard.slice(0, 5)));
+    assert.equal(isWhole, true);
   },
 );
