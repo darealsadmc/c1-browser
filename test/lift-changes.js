@@ -1,6 +1,9 @@
 // Lifts that no VM gave: those of small VMs with random changes in them, such as a key that moves on at each step, a
 // count of a loop that pauses, ways that look the same, and values that no formula predicts.
 import { num } from '../src/flow.js';
+import { same } from '../src/formula.js';
+import { Ref } from '../src/shadow.js';
+import { PERHAPS } from '../src/unroll.js';
 
 const v = (name) => ['var', name];
 const START = 'start';
@@ -19,17 +22,24 @@ function copyOf(lifted) {
     here: s.here,
     aliases: s.aliases.map((a) => [...a]),
     reads: new Map(s.reads),
+    ...(s.began && { began: new Map(s.began) }),
     aside: [...s.aside],
     known: new Map(s.known),
     counter: { ...s.counter },
   });
   return {
     dispatch: { ...lifted.dispatch },
-    runs: lifted.runs.map((run) => ({ ...run, outputs: new Map(run.outputs), constants: new Set(run.constants) })),
-    steps: lifted.steps.map((step) => {
-      const { kind, opcode, pc, next, run, stretches } = step;
-      return { kind, opcode, pc, next, run, stretches: stretches.map(ofStretch) };
+    runs: lifted.runs.map((run) => {
+      const [outputs, constants, things] = [new Map(run.outputs), new Set(run.constants), new Map(run.things)];
+      return { ...run, outputs, constants, things };
     }),
+    steps: lifted.steps.map((step) => ({
+      ...step,
+      ...(step.puts && { puts: step.puts.map((put) => [...put]) }),
+      stretches: step.stretches.map(ofStretch),
+    })),
+    listed: new Set(lifted.listed),
+    isHandler: lifted.isHandler,
   };
 }
 
@@ -70,8 +80,10 @@ export function changed(lifted, below) {
         [['+', key, num(7)], (k) => k + 7],
         [['+', ['*', key, num(3)], ['pc', 0]], (k, n) => k * 3 + one.steps[n].pc],
         [num(5), () => 5],
+        [num(NaN), () => NaN],
+        [['*', key, num(-1)], (k) => -k],
       ]);
-      let held = 1;
+      let held = below(2);
       one.steps.forEach(({ stretches }, n) => {
         if (n === 0) stretches[0].reads.set(place, held);
         held = next(held, n) % 1e9;
@@ -146,8 +158,10 @@ export function changed(lifted, below) {
       const length = ['cell', list, LENGTH];
       for (const { s } of all) {
         if (!below(3)) s.conditions.push([length, !!below(2)]);
-        if (!below(3)) s.effects.push({ place: '5.length', target: [list, LENGTH], f: ['+', length, num(-1)], v: 3 });
-        if (!below(4)) s.effects.push({ place: '6.length', target: [list, LENGTH], f: length, v: 3, low: below(2) });
+        if (!below(3))
+          s.effects.push({ place: '5.length', target: [list, LENGTH], f: ['+', length, num(-1)], v: 3, since: 0 });
+        if (!below(4))
+          s.effects.push({ place: '6.length', target: [list, LENGTH], f: length, v: 3, since: 0, low: below(2) });
       }
     },
     () => {
@@ -209,6 +223,218 @@ export function changed(lifted, below) {
     },
     () => some().aside.push([pick([...all.flatMap(({ s }) => [...s.reads.keys()])]), below(9)]),
   ];
+  // What a list of the VM is called, and the objects in it
+  const program = one.runs[0].memory;
+  const lists = names.filter((name) => all.some(({ s }) => s.reads.get(name) instanceof Ref));
+  const swap = (from, to) => {
+    const other = (g) => (same(g, from) ? to : null);
+    for (const { s } of all) {
+      s.conditions = s.conditions.map(([f, answer]) => [inEach(f, other), answer]);
+      s.effects = s.effects.map((e) => ({ ...e, f: inEach(e.f, other), target: e.target && inEach(e.target, other) }));
+      s.calls = s.calls.map((c) => ({ ...c, f: inEach(c.f, other) }));
+      s.next &&= inEach(s.next, other);
+    }
+  };
+  // A lift has one Ref for each object.
+  const objects = new Map();
+  const objectOf = (id, ...is) => {
+    if (!objects.has(id)) objects.set(id, new Ref(id, ...is));
+    return objects.get(id);
+  };
+  const CHANGES_OF_PLACES = [
+    // Which handler a number leads to changes while the program runs.
+    () => {
+      const held = new Map();
+      const [places, handlers] = [['5.1', '5.2', '5.3'].slice(below(2)), ['h1', 'h2', 'h3'].slice(below(2))];
+      const isRare = 2 + below(12);
+      for (const step of one.steps) {
+        const place = places[kinds.indexOf(step.kind) % places.length];
+        if (!held.has(place)) held.set(place, pick(handlers));
+        if (below(8)) step.from = [place, held.get(place)];
+        if (below(isRare)) continue;
+        const [to, handler] = [pick(places), pick(handlers)];
+        step.puts = [[to, handler, below(3) ? (held.get(to) ?? null) : null]];
+        held.set(to, handler);
+      }
+    },
+    // A program that names its registers sometimes as texts, and a way for those that are the same
+    () => {
+      if (!(program instanceof Ref)) return;
+      const f = ['===', ['op', 1], ['op', 2]];
+      for (const { s, step } of all) {
+        for (const n of [1, 2]) {
+          const place = `${program.id}.${step.pc + n}`;
+          if (s.reads.has(place)) s.reads.set(place, pick([below(2), String(below(2))]));
+        }
+        const [a, b] = [1, 2].map((n) => s.reads.get(`${program.id}.${step.pc + n}`));
+        if (a !== undefined && b !== undefined) s.aliases.push([f, String(a) === String(b), true, true]);
+      }
+    },
+    // The program writes operands of its own.
+    () => {
+      if (!(program instanceof Ref)) return;
+      const code = v('code');
+      one.steps[0].stretches[0].reads.set('code', program);
+      const isEach = !below(2);
+      one.steps.forEach((step, n) => {
+        const [s, at] = [step.stretches[0], step.pc + 1 + below(2)];
+        const [value, address] = [below(3) ? n : 2, `${program.id}.${at}`];
+        if (isEach || !below(3)) s.reads.set(address, value);
+        if (!below(3)) {
+          const next = pick(one.steps).pc + 1 + below(2);
+          const target = below(6) ? [code, num(next)] : [v('other'), num(next)];
+          s.effects.push({ place: `${program.id}.${next}`, target, f: num(n), v: n, since: 0 });
+        }
+      });
+    },
+    // Lists that lie in the object of the interpreter, `this.stack`
+    () => {
+      const list = pick(lists.length ? lists : names);
+      const [self, key] = [v('f1.<this>'), num(pick(['stack', 'code', '3']))];
+      const owner = objectOf(7001, 'object');
+      const known = all.find(({ s }) => s.reads.has(list))?.s.reads.get(list);
+      const held = pick([known, known, objectOf(7004, 'Array'), objectOf(7004, 'Array'), objectOf(7005, 'function')]);
+      swap(v(list), ['cell', self, key]);
+      const first = one.steps[0].stretches[0];
+      first.reads.set('f1.<this>', below(12) ? owner : 5);
+      first.reads.set(`7001.${key[1]}`, held);
+      if (!below(3)) for (const run of one.runs) run.things.set('owner', below(3) ? owner : objectOf(7002, 'object'));
+      const write = { f: num(1), v: below(2) ? held : 1, since: 0 };
+      if (!below(5)) some().effects.push({ ...write, place: `7001.${key[1]}`, target: [self, key] });
+      if (!below(5)) some().effects.push({ ...write, place: 'f1.<this>', target: null });
+      if (!below(4)) some().reads.set('7003.4', held); // It lies somewhere else as well.
+      if (!below(4)) some().reads.set('7003.5', owner);
+      if (!below(4)) some().aside.push(['7001.9', held]);
+      if (!below(4))
+        some().calls.push({ f: ['call', 'send', num(undefined), pick([self, ['cell', self, key]])], v: undefined });
+      if (held instanceof Ref && !below(6)) one.listed.add(held.id);
+    },
+    // Another run of the same function, that can find other objects
+    () => {
+      const [first] = one.runs;
+      const last = Math.max(...one.steps.map((step) => step.at));
+      const others = new Map();
+      const other = (value) => {
+        if (!(value instanceof Ref) || value === program || value.what === 'text' || below(6)) return value;
+        if (!others.has(value.id)) others.set(value.id, objectOf(8000 + value.id, value.what, value.about));
+        return others.get(value.id);
+      };
+      const index = one.runs.length;
+      const ofIt = one.steps.filter((step) => step.run === first.index);
+      const things = new Map([...first.things].map(([name, value]) => [name, other(value)]));
+      one.runs.push({ ...first, index, things, from: last + 1, until: Infinity });
+      first.until = Math.min(first.until ?? Infinity, last);
+      for (const step of copyOf({ ...one, steps: ofIt }).steps) {
+        for (const s of step.stretches) {
+          s.reads = new Map([...s.reads].map(([place, value]) => [place, other(value)]));
+          if (!below(9)) s.effects = s.effects.slice(1);
+        }
+        one.steps.push({ ...step, run: index, at: step.at + last + 1 });
+      }
+    },
+    // Two writes to one place, with a call between them that may have seen the first
+    () => {
+      const list = v(pick(names));
+      const key = pick([num(1), ['op', 1]]);
+      const given = pick([list, ['cell', list, key], num(3)]);
+      const call = pick([
+        { f: ['call', 'send', num(undefined), given], v: undefined },
+        { f: ['new', 'Array', list], v: undefined },
+      ]);
+      for (const { s } of all) {
+        if (below(3)) continue;
+        const since = s.calls.length;
+        const place = `6001.${below(2)}`;
+        s.effects.push({ place, target: [list, key], f: num(1), v: 1, since, isSeen: pick([true, PERHAPS, PERHAPS]) });
+        if (below(4)) s.calls.push({ ...call });
+        if (below(4)) s.effects.push({ place, target: [list, key], f: num(2), v: 2, since: s.calls.length });
+      }
+    },
+    // A question whether something is there, before anything wrote it
+    () => {
+      const [scope, name] = [objectOf(7101, pick(['object', 'object', 'Array'])), num(pick(['x', 'toString', 4]))];
+      const f = pick([
+        ['in', name, v('scope')],
+        ['call', 'hasOwn', num(undefined), v('scope'), name],
+        ['call', 'has', v('scope'), name],
+        ['call', 'hasOwnProperty', v('scope'), name],
+        ['in', ['cell', v('registers'), ['op', 1]], v('scope')],
+      ]);
+      one.steps[0].stretches[0].reads.set('scope', scope);
+      for (const { s } of all) {
+        if (!below(4)) s.conditions.push([f, !!below(6)]);
+        const cell = { place: `7101.${name[1]}`, target: [v('scope'), name] };
+        if (!below(8)) s.effects.push({ ...cell, f: num(1), v: 1, since: 0 });
+        if (!below(8)) s.effects.push({ ...cell, target: [v('other'), ['op', 1]], f: num(1), v: 1, since: 0 });
+      }
+    },
+    // What the interpreter asks of itself: a constant, a table of handlers, its program
+    () => {
+      const asked = pick([
+        ['<', v('limit'), num(90)],
+        ['===', ['cell', v('code'), num(1)], num(3)],
+        ['===', ['cell', v('names'), num('POSITION')], ['op', 1]],
+        ['===', ['cell', v('names'), num('POSITION')], num(3)],
+        ['!', ['cell', v('table'), num(2)]],
+        ['in', num(2), v('table')],
+      ]);
+      const first = one.steps[0].stretches[0].reads;
+      const table = objectOf(7201, 'Array');
+      const values = [['limit', 7], ['code', program], ['names', objectOf(7202, 'object')], ['7202.POSITION', 3]]; // prettier-ignore
+      for (const [place, value] of [...values, ['table', table]]) first.set(place, value);
+      const handler = all.flatMap(({ s }) => [...s.reads.values()]).find((value) => one.isHandler?.(value));
+      first.set('7201.2', below(3) ? (handler ?? 1) : 1);
+      if (below(2)) for (const run of one.runs) run.constants.add('limit');
+      for (const { s } of all) if (!below(3)) s.conditions.push([asked, true]);
+      const write = { f: num(1), v: 1, since: 0 };
+      if (!below(4)) some().effects.push({ ...write, place: '7202.POSITION', target: [v('names'), num('POSITION')] });
+      if (!below(4)) some().effects.push({ ...write, place: '7201.5', target: [v('table'), num(5)] });
+      if (!below(6)) some().effects.push({ ...write, place: 'limit', target: null });
+    },
+    // A handler with a loop that goes on over the program, and sometimes with two of them
+    () => {
+      const kind = pick(kinds);
+      const [count, isByProgram] = [['var', 'rounds'], !below(2)];
+      const names = ['loop', ...(below(2) ? ['second'] : [])];
+      for (const step of one.steps) {
+        if (step.kind !== kind || step.stretches.length > 1) continue;
+        const [whole] = step.stretches;
+        const rounds = isByProgram ? 2 : below(4);
+        const base = { path: '', next: null, here: null, aliases: [], known: new Map(), aside: [], calls: [] };
+        const round = (at, n, ends, isLast) => {
+          const f = isByProgram ? ['<', count, num(rounds)] : ['<', count, ['at', 0]];
+          const reads = new Map([['rounds', n]]);
+          if (!isByProgram && program instanceof Ref) reads.set(`${program.id}.${step.pc + 2}`, rounds);
+          const effects = [{ place: 'rounds', target: null, f: ['+', count, num(1)], v: n + 1, since: 0 }];
+          if (below(3)) effects.push({ place: `6001.${n}`, target: [v('list'), count], f: count, v: n, since: 0 });
+          const here = ['here', below(9) ? 0 : 1];
+          const counter = { from: step.pc + 2, to: step.pc + 2 };
+          const path = isLast ? 'out' : pick(['in', 'in', 'in2']);
+          const more = isLast ? { ...ends, effects: [] } : { ends, effects };
+          return { ...base, at, path, conditions: [[f, !isLast]], reads, here, counter, ...more };
+        };
+        const stretches = [{ ...whole, next: null, ends: names[0], here: ['here', 2] }];
+        stretches[0].effects = [...whole.effects, { place: 'rounds', target: null, f: num(0), v: 0, since: 0 }];
+        names.forEach((at, k) => {
+          for (let n = 0; n < rounds; n++) stretches.push(round(at, n, at));
+          const isEnd = k === names.length - 1;
+          stretches.push(
+            round(at, rounds, isEnd ? { ends: whole.ends, next: whole.next } : { ends: names[k + 1] }, true),
+          );
+        });
+        step.stretches = stretches;
+      }
+    },
+    // A built-in function that moved what a list held when it began
+    () => {
+      const { s } = pick(all);
+      const id = pick([6001, 7101, 5]);
+      s.began = new Map([[`${id}.length`, below(4)], [`${id}.0`, 9], [`${id}.2`, below(2) ? 8 : undefined]]); // prettier-ignore
+      s.reads.set(`${id}.${below(5)}`, 4);
+      if (!below(2)) some().reads.set(`${id}.length`, below(5));
+    },
+  ];
   for (let left = 1 + below(5); left; left--) pick(CHANGES)();
+  for (let left = below(4); left; left--) pick(CHANGES_OF_PLACES)();
   return one;
 }

@@ -5,6 +5,7 @@ pub mod explain;
 pub mod fault;
 pub mod flow;
 pub mod formula;
+pub mod instructions;
 pub mod ir;
 pub mod lifted;
 pub mod loops;

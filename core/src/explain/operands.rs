@@ -243,6 +243,58 @@ impl Operands {
         }
         is_used
     }
+    /// Gives keys the names that `spell` knows, and tells where all keys and constants lie.
+    pub fn name_keys(&mut self, all: &mut Formulas, mut spell: impl FnMut(&mut Formulas, F) -> F) -> Vec<F> {
+        let mut places = Vec::new();
+        for key in self.keys.iter().copied().collect::<Vec<_>>() {
+            let place = match key {
+                Holder::Variable(name) => all.variable(name),
+                Holder::Entry(object, key) => all.make_as(Kind::CELL, &[Item::Formula(object), Item::Formula(key)]),
+            };
+            let place = spell(all, place);
+            places.push(place);
+            let named = match (all.kind(place), all.part(place, 0), all.part(place, 1)) {
+                (Kind::VAR, ..) => name_in(all, place).map(Holder::Variable),
+                (_, Some(object), Some(key)) => Some(Holder::Entry(object, key)),
+                _ => None,
+            };
+            self.keys.extend(named);
+        }
+        self.known.borrow_mut().clear();
+        for name in self.constants.iter().copied().collect::<Vec<_>>() {
+            places.push(all.variable(name));
+        }
+        places
+    }
+    /// The same for a place
+    pub fn is_key_at(&self, to: crate::loops::To) -> bool {
+        self.keys.contains(&match to {
+            crate::loops::To::Entry(object, key) => Holder::Entry(object, key),
+            crate::loops::To::Variable(name) => Holder::Variable(name),
+        })
+    }
+    /// Constants alone keep their names. An address is none, `here + 3`: it is another number for each instruction.
+    fn is_constant(&self, all: &Formulas, f: F) -> bool {
+        all.within(f).into_iter().all(|g| match all.kind(g) {
+            Kind::VAR => name_in(all, g).is_some_and(|name| self.constants.contains(&name)),
+            kind => !is_from_program(kind),
+        })
+    }
+    /// The largest parts of a formula that are operands, each once
+    pub fn within(&self, all: &Formulas, f: F) -> Vec<F> {
+        let (mut open, mut seen, mut found) = (vec![f], HashSet::new(), Vec::new());
+        while let Some(g) = open.pop() {
+            if !seen.insert(g) {
+                continue;
+            }
+            if !self.is(all, g) {
+                open.extend(all.parts(g).rev());
+            } else if !all.is(g, Kind::NUM) && !self.is_constant(all, g) {
+                found.push(g);
+            }
+        }
+        found
+    }
     /// Whether an effect only moves the key on.
     pub fn is_key(&self, e: &Write) -> bool {
         Holder::of(e).is_some_and(|holder| self.keys.contains(&holder))

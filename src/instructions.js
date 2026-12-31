@@ -165,13 +165,13 @@ export function instructionsOf(lifted, explained, runs, guests) {
         for (const [place, handler] of held) if (n.handlers.get(place) !== handler) n.handlers.set(place, UNKNOWN);
       }
       n.key ??= key;
-      if (n.key !== key) for (const [f, v] of key) if (n.key.get(f) !== v) n.key.set(f, UNKNOWN);
+      if (n.key !== key) for (const [f, v] of key) if (!Object.is(n.key.get(f), v)) n.key.set(f, UNKNOWN);
       for (const [place, v] of s.reads) {
         if (!place?.startsWith(`${own.program}.`)) continue;
         const read = found.get(id).bytes;
         const address = Number(place.slice(String(own.program).length + 1));
         if (!read.has(address)) read.set(address, v);
-        bytes.set(address, bytes.has(address) && bytes.get(address) !== v ? UNKNOWN : v);
+        bytes.set(address, bytes.has(address) && !Object.is(bytes.get(address), v) ? UNKNOWN : v);
       }
       if (s.at !== 'start') {
         const { from } = s.counter;
@@ -336,7 +336,10 @@ class Fixed {
       conditions: w.conditions.map(([f, ...rest]) => [formula(f), ...rest]),
       effects: w.effects
         .filter((e) => !isGone(e))
-        .map((e) => ({ ...e, target: e.target?.map(formula) ?? null, f: formula(e.f) })),
+        .map(({ isSeen, ...e }) => {
+          // One that is left was seen for sure.
+          return { ...e, ...(isSeen && { isSeen: true }), target: e.target?.map(formula) ?? null, f: formula(e.f) };
+        }),
       calls: w.calls.map((c) => ({ ...c, f: formula(c.f) })),
       next: w.next && formula(w.next),
       ends: w.ends?.returns ? { returns: formula(w.ends.returns) } : w.ends,
