@@ -98,13 +98,7 @@ impl Fixed<'_> {
     }
     /// The place in memory that a formula stood for when a run began
     fn cell_of(&self, all: &mut Formulas, start: usize, f: F) -> Option<Place> {
-        if let Some(name) = as_name(all, f) {
-            return Some(Place::Variable(name));
-        }
-        let (holder, key) = all.cell(f)?;
-        let start = &self.starts[start];
-        let (holder, key) = (start.value(all, self.lifted, holder)?, start.value(all, self.lifted, key)?);
-        Place::of(all, holder, key)
+        self.starts[start].place(all, self.lifted, f)
     }
     /// An entry of the program, where its operands are put together from pieces of them
     pub fn of_program(&self, all: &mut Formulas, f: F) -> Option<F> {

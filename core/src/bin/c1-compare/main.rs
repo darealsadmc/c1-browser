@@ -17,6 +17,8 @@
 //!
 //! c1-compare written FILE: the instructions with their operands, also those that never ran, see written.rs.
 //!
+//! c1-compare called FILE: where functions of a program find their values when they begin, see called.rs.
+//!
 //! c1-compare taint FILE: where values came from, see taint.rs.
 //!
 //! c1-compare algorithms FILE: names the known algorithms in the programs of a file, see algorithms.rs.
@@ -30,6 +32,7 @@
 
 mod algorithms;
 mod before;
+mod called;
 mod keys;
 mod lifts;
 mod loops;
@@ -687,6 +690,7 @@ fn main() -> ExitCode {
         "regexp" => searches::searched,
         "algorithms" => algorithms::named,
         "pops" => pops::told_all,
+        "called" => called::told_all,
         "said" => said::told_all,
         "settled" => settled::told_all,
         "taint" => taint::told_all,

@@ -230,6 +230,10 @@ pub struct Run {
     pub lists: HashMap<u32, Entries>,
     /// The variables of these functions
     pub variables: HashMap<Id, Held>,
+    /// What the functions between the call that started it and the interpreter put into places before it
+    pub set_up: Vec<(Place, Held)>,
+    /// Where the first address lay, if that was in a list. The interpreter moves it on by itself.
+    pub home: Option<Place>,
     /// Variables in scopes, with the scope that each was found in
     pub scopes: Vec<(Id, Id)>,
 }
@@ -264,6 +268,8 @@ pub struct Lifted {
     pub copied: HashSet<u32>,
     /// Functions that the interpreter chose as a handler
     pub handlers: HashSet<u32>,
+    /// Number of a function of the language -> its name
+    pub natives: HashMap<u32, Id>,
     /// Objects that lay in a list under a number
     pub listed: HashSet<u32>,
     pub cuts: Vec<CutText>,

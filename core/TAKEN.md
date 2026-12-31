@@ -84,8 +84,7 @@ recordings. `core/src/formula/always.rs` takes `src/always.js`, and `core/src/fo
 `keptAddress` of `src/counted-from.js`. `block.rs` takes `blockOf` and `functions.rs` takes `functionsOf` and
 `addressLists`. `guests.rs` takes `Guests` of `src/guests.js`: which functions of the program an
 instruction makes or calls, and which run made what. Still only in JavaScript: `elsewhere`, for recordings with other
-input, and `Beginning`, which writes down where a function finds its values. All 27 faults that were planted in `Guests`
-showed, after random changes of the runs were added.
+input. All 27 faults that were planted in `Guests` showed, after random changes of the runs were added.
 
 `test/core-keys.test.js` compares the questions about keys. `test/core-instructions.test.js` compares all instructions
 with their ways, and what `Fixed` answers about each formula in them, on the lifts of random VMs and on random changes
@@ -189,9 +188,6 @@ the eyes use it.
   more level, and from `MOST_LEVELS` on it writes cases. `core/src/flow/structure.rs` nests however deep that is.
 
 - `contentOf` of `src/shadow.js`: what lies in a list now, entry by entry, up to `MOST_HELD` of them.
-
-- `Beginning` of `src/guests.js`, which says where a function of the program finds what it begins with, and what only that
-  asks of `Guests`: `isSetUp`, `isSaid`, `isOfInterpreter`, `memoryAt` and `wayTo`.
 
 ## Where the core refuses and JavaScript does not
 

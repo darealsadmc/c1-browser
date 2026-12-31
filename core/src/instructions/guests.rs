@@ -37,7 +37,7 @@ struct Ran {
 }
 
 pub struct AllGuests<'a> {
-    lifted: &'a Lifted,
+    pub(super) lifted: &'a Lifted,
     /// The numbers of all steps by time
     pub order: Vec<usize>,
     pub all: Vec<Guest>,

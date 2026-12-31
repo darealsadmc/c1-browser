@@ -20,6 +20,7 @@ export function liftOf(lifted, more = {}) {
   const { runs, steps, dispatch, isHandler, listed, literalOf, began, globals, variables, nameOf } = lifted;
   const [code, cuts, arrays, plain, handlers] = [new Set(), new Map(), new Set(), new Set(), new Set()];
   const copied = new Set();
+  const natives = new Map();
   const value = (v) => {
     if (v instanceof Ref) {
       if (v.what === 'text') cuts.set(v.id, { id: v.id, length: v.length, text: v.about });
@@ -27,6 +28,7 @@ export function liftOf(lifted, more = {}) {
       if (v.what === 'Array') arrays.add(v.id);
       if (v.what === 'object') plain.add(v.id);
       if (v.what === COPY) copied.add(v.id);
+      if (v.what === 'native') natives.set(v.id, `${v.about}`);
       if (isHandler?.(v)) handlers.add(v.id);
     }
     return valueOf(v);
@@ -108,6 +110,8 @@ export function liftOf(lifted, more = {}) {
       ...(r.before !== undefined && { before: r.before }),
       lists: [...(r.lists ?? [])].map(([id, { entries, isPassed }]) => [id, !!isPassed, entries.map(held)]),
       variables: [...(r.variables ?? [])].map(([name, one]) => [name, held(one)]),
+      setUp: [...(r.setUp ?? [])].filter(([at]) => at).map(([at, one]) => [at, held(one)]),
+      ...(r.home && { home: r.home }),
       scopes: [...(r.scopes ?? [])].map(([name, scope]) => [name, `${scope}`]),
     })),
     steps: steps.map(({ kind, opcode, pc, next, run, stretches, at, from, puts }) => ({
@@ -122,7 +126,12 @@ export function liftOf(lifted, more = {}) {
   const sets = { code, arrays, plain, copied, handlers, listed: listed ?? [] };
   for (const [name, set] of Object.entries(sets)) all[name] = [...set];
   const about = {
-    ...{ sites: [...sites].map(([id, site]) => [id, `${site}`]), names: [...names], spoken: [...spoken] },
+    ...{
+      sites: [...sites].map(([id, site]) => [id, `${site}`]),
+      names: [...names],
+      spoken: [...spoken],
+      natives: [...natives],
+    },
     globals: [...(globals ?? [])],
     originals: [...(variables ?? [])],
     ...{ own: from(OWN), workedOut: from(WORKED_OUT), cuts: [...cuts.values()] },

@@ -13,7 +13,11 @@ use std::collections::{HashMap, HashSet};
 /// The name under which a function holds the scope it was made in is `<scope 0>`, and `<scope 1>` is the one around.
 fn level_in(all: &mut Formulas, f: F) -> Option<u32> {
     let key = all.part(f, 1).filter(|key| all.is(f, Kind::CELL) && all.is(*key, Kind::NUM))?;
-    if let Some(Item::Value(Val::Text(name))) = all.item(key, 0) { level_of(all, name) } else { None }
+    if let Some(Item::Value(Val::Text(name))) = all.item(key, 0) {
+        level_of(all, name)
+    } else {
+        None
+    }
 }
 pub(crate) fn level_of(all: &mut Formulas, name: Id) -> Option<u32> {
     let level = all.written(name).strip_prefix("<scope ")?.strip_suffix('>')?.to_owned();

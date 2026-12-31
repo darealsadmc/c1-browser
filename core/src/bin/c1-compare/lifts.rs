@@ -212,6 +212,15 @@ fn variables(all: &mut Formulas, run: &Json) -> Told<HashMap<Id, Held>> {
     }
     Ok(found)
 }
+fn set_up(all: &mut Formulas, run: &Json) -> Told<Vec<(Place, Held)>> {
+    let mut found = Vec::new();
+    for one in of(run, "setUp") {
+        let (at, one) = pair(one)?;
+        let is_scope = at.text().is_some_and(|text| text.starts_with('c'));
+        found.push((place(all, at, !is_scope)?, held(all, one)?.ok_or("nothing was put there")?));
+    }
+    Ok(found)
+}
 pub fn lifted(all: &mut Formulas, json: &Json) -> Told<Lifted> {
     let mut one = Lifted {
         runs: Vec::new(),
@@ -222,6 +231,7 @@ pub fn lifted(all: &mut Formulas, json: &Json) -> Told<Lifted> {
         plain: numbers(json, "plain"),
         copied: numbers(json, "copied"),
         handlers: numbers(json, "handlers"),
+        natives: named_numbers(all, json, "natives")?,
         listed: numbers(json, "listed"),
         cuts: Vec::new(),
         sites: named_numbers(all, json, "sites")?,
@@ -282,6 +292,8 @@ pub fn lifted(all: &mut Formulas, json: &Json) -> Told<Lifted> {
             before: run.get("before").and_then(Json::count).map(|n| n as u32),
             lists: lists(all, run)?,
             variables: variables(all, run)?,
+            set_up: set_up(all, run)?,
+            home: run.get("home").map(|at| place(all, at, true)).transpose()?,
             scopes: of(run, "scopes")
                 .iter()
                 .map(|one| {

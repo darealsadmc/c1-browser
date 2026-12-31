@@ -447,7 +447,12 @@ export class Beginning {
     }
     const place = JSON.stringify(known.map(({ cell }) => cell));
     if (!name && (this.#places.get(numbers) ?? place) !== place) return null;
-    if (!name) this.#places.set(numbers, place);
+    this.#places.set(numbers, ''); // What lies in itself would have no end.
+    const text = this.#contentOf(known);
+    this.#places.set(numbers, place);
+    return text;
+  }
+  #contentOf(known) {
     const contents = known.map(({ run, initial, v }) => {
       const read = [...initial.cells].filter(([place]) => isHeld(place, v.id));
       // Entries that no instruction read, but that a call was seen to put there, or `[a, b, c]` had no first one.
