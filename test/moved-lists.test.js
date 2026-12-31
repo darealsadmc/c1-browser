@@ -23,12 +23,15 @@ const FORMS = {
   'the last behind unshift()': 'x.unshift(y); r[t] = x.at(-1);',
   'two behind unshift()': 'x.unshift(y); r[t] = x.at(-1) + x[2];',
   'the first behind unshift() or pop()': 'if (y < x[1]) x.unshift(x[1]); else x.pop(); r[t] = x[0];',
+  'one that is asked for before unshift()': 'if (x[1] > 0) x.unshift(5); r[t] = x.length;',
+  'one that is read before unshift() and behind it': 'const n = x[1]; x.unshift(n + y); r[t] = x[1] * 50 + n;',
   'the last behind push() and splice()': 'x.push(y); x.splice(2, 0, 1); r[t] = x.at(-1);',
   'the first behind sort()': 'x.sort((a, b) => a - b); r[t] = x[1];',
 };
 // C1 says itself that it does not know these.
 const GAPS = new Set([
   'the first before and behind shift()',
+  'one that is read before unshift() and behind it',
   'the first behind sort()',
   'the last behind push() and splice()',
 ]);

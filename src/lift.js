@@ -1208,9 +1208,11 @@ function cut(records, dispatch, about, most) {
       const contents = shadow.contentsOf(v, isFlat);
       run.looks += contents.length;
       for (const [cell, value] of contents)
-        if (!stretch.writes.has(cell) && !stretch.reads.has(cell)) {
-          stretch.reads.set(cell, value);
-          (stretch.began ??= new Map()).set(cell, value);
+        if (!stretch.writes.has(cell)) {
+          if (!stretch.reads.has(cell)) stretch.reads.set(cell, value);
+          // One that was read before is read again behind the move, and then holds something else.
+          stretch.began ??= new Map();
+          if (!stretch.began.has(cell)) stretch.began.set(cell, stretch.reads.get(cell));
         }
       const length = shadow.lengthOf(v);
       if (stretch.began && length !== undefined && !stretch.began.has(`${v.id}.length`))
