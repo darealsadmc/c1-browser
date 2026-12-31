@@ -6,7 +6,8 @@ use c1_core::formula::text::quoted;
 use c1_core::formula::{Formulas, F};
 use c1_core::ir::json::Json;
 use c1_core::lifted::{
-    Alias, Call, Caller, Copy, Ends, Id, Key, Lifted, Marks, Origin, Place, Run, Seen, Step, Stretch, Things, Write,
+    Alias, Beside, Call, Caller, Copy, Ends, Id, Key, Lifted, Marks, Origin, Picker, Place, Run, Seen, Step, Stretch,
+    Things, Write,
 };
 use c1_core::value::{CutText, Val};
 use std::collections::{HashMap, HashSet};
@@ -164,7 +165,7 @@ fn caller(all: &mut Formulas, json: &Json) -> Told<Caller> {
     let through = json.get("through").map(pair).transpose()?;
     Ok(Caller {
         run: count("run")?,
-        step: count("step")?,
+        step: count("step").ok(),
         stretch: count("stretch")?,
         call: count("call")?,
         callee: json.get("callee").map(|v| thing(all, v)).transpose()?,
@@ -204,6 +205,15 @@ pub fn lifted(all: &mut Formulas, json: &Json) -> Told<Lifted> {
         origins: HashMap::new(),
         start: all.word("start"),
         is_pausing: matches!(json.get("pausing"), Some(Json::Bool(true))),
+        beside: Beside {
+            cut: json.get("cut").and_then(Json::count).unwrap_or(0) as usize,
+            total: json.get("total").and_then(Json::count).unwrap_or(0) as u64,
+            ..Beside::default()
+        },
+        picker: Picker {
+            code: json.get("picker").and_then(Json::count).unwrap_or(0) as u32,
+            count: json.get("count").and_then(Json::count).unwrap_or(0) as u64,
+        },
     };
     for cut in of(json, "cuts") {
         let count = |name| need(cut, name)?.count().ok_or_else(|| format!("{name} is no number"));
@@ -246,6 +256,9 @@ pub fn lifted(all: &mut Formulas, json: &Json) -> Told<Lifted> {
             named: of(run, "named").iter().map(|at| place(all, at, is_global(at))).collect::<Told<_>>()?,
             ahead: of(run, "ahead").iter().map(|name| word(all, name)).collect::<Told<_>>()?,
             entry: number(need(run, "entry")?).ok_or("a run begins nowhere")?,
+            gave: Val::Undefined,
+            got: Val::Undefined,
+            end: None,
             caller: run.get("caller").map(|json| caller(all, json)).transpose()?,
             values: run
                 .get("values")

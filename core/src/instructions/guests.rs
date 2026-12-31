@@ -172,7 +172,7 @@ impl<'a> AllGuests<'a> {
     fn see_calls(&mut self, all: &mut Formulas) {
         for (n, run) in self.lifted.runs.iter().enumerate() {
             let Some(caller) = &run.caller else { continue };
-            let step = &self.lifted.steps[caller.step];
+            let Some(step) = caller.step.map(|n| &self.lifted.steps[n]) else { continue };
             let at = self.at(caller.run, step.pc);
             if caller.callee.is_some() {
                 self.via_object.insert(at);

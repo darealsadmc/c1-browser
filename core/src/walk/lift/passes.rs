@@ -19,7 +19,7 @@ use super::order::InOrder;
 use super::{About, At, Chosen, Lift, Moving, Run};
 use crate::fault::Fault;
 use crate::formula::{Formulas, F};
-use crate::lifted::{self, Id, Lifted, Origin, Place};
+use crate::lifted::{self, Beside, Id, Lifted, Origin, Place};
 use crate::value::{CutText, Val};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -58,6 +58,8 @@ pub fn lift(
         is_kept,
         is_pausing: false,
         memories,
+        site: one.site.0,
+        count: one.count,
     };
     let begins = || About { functions: MadeFunctions::new(code, asked.in_text.clone()), ..About::default() };
     let mut about = begins();
@@ -103,6 +105,10 @@ fn pass<T>(
     trace.walk(settings, eyes, asked.most, begin, |lift, s, _| {
         if let Some(fault) = lift.fault.take() {
             return Err(fault);
+        }
+        if let Some(first) = s.frames.first().filter(|_| asked.most > s.steps) {
+            let (acc, last) = (first.acc, first.last);
+            lift.ends_with(s, acc, last); // The last one has nothing behind it to end it
         }
         lift.finish(s, Ending::Open);
         let result = result(lift, s);
@@ -184,8 +190,12 @@ impl<'r> Lift<'r> {
             steps: Vec::new(),
             step_at: HashMap::new(),
             runs: Vec::new(),
-            added: HashSet::new(),
+            added: Vec::new(),
             joined: HashSet::new(),
+            beside: Beside::default(),
+            lacks: HashMap::new(),
+            class_of: HashMap::new(),
+            started: HashMap::new(),
             run: None,
             step: None,
             stretch: None,
@@ -348,9 +358,24 @@ impl<'r> Lift<'r> {
             origins,
             start,
             is_pausing: self.chosen.is_pausing,
+            beside: self.beside_of(s),
+            picker: lifted::Picker {
+                code: s.code.functions[self.chosen.site as usize].number,
+                count: self.chosen.count,
+            },
         };
         self.describes(s, &mut lifted);
         (std::mem::take(&mut self.all), lifted)
+    }
+    fn beside_of(&mut self, s: &State) -> Beside {
+        let mut beside = std::mem::take(&mut self.beside);
+        beside.only_added = self.added.iter().copied().filter(|opcode| !self.joined.contains(opcode)).collect();
+        beside.is_own_picked = self.about.copies.is_own_picked;
+        let mut lacks = std::mem::take(&mut self.lacks).into_values();
+        beside.lacks = lacks.next().map(|first| lacks.fold(first, |all, names| &all & &names));
+        (beside.cut, beside.total) = (self.total, s.steps);
+        beside.read = s.steps.saturating_sub(s.skipped + 1);
+        beside
     }
     // What is known of the objects that are named in it
     fn describes(&mut self, s: &mut State, lifted: &mut Lifted) {
@@ -413,7 +438,7 @@ impl<'r> Lift<'r> {
         name_outputs(&mut self.all, steps, n, &mut outputs);
         let caller = run.parent.as_ref().map(|parent| lifted::Caller {
             run: parent.run,
-            step: self.step_at.get(&parent.step).copied().unwrap_or(usize::MAX),
+            step: self.step_at.get(&parent.step).copied(),
             stretch: parent.stretch,
             call: parent.call,
             callee: parent.callee.is_ref().then(|| self.value(s, parent.callee)),
@@ -450,6 +475,9 @@ impl<'r> Lift<'r> {
             ahead,
             entry: run.entry,
             caller,
+            gave: run.gave,
+            got: run.got,
+            end: run.end,
             values: run.values.map(|values| values.into_iter().map(|v| self.value(s, v)).collect()),
             newest: run.newest,
             before: Some(run.before),

@@ -36,7 +36,7 @@ use super::views::ViewsOfBytes;
 use super::words::Word;
 use crate::fault::Fault;
 use crate::formula::{Formulas, F};
-use crate::lifted::{self, Id, Origin, Seen, Things};
+use crate::lifted::{self, Beside, Id, Origin, Seen, Things};
 use crate::value::Val;
 use formulas::{Home, Sizes};
 use order::InOrder;
@@ -106,6 +106,8 @@ pub struct Chosen {
     pub is_kept: bool,
     pub is_pausing: bool,
     pub memories: Option<Rc<Lists>>,
+    pub site: u32, // The function that picks
+    pub count: u64,
 }
 
 /// Something that was asked: `outcome` is what came out
@@ -210,6 +212,13 @@ struct Step {
 }
 /// An opcode, as its number, its text or its object
 type Opcode = Id;
+/// Whose objects an instruction makes
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Class {
+    Of(Holder),
+    Unknown,
+    Function,
+}
 /// What stays known when a stretch ends
 enum Rule {
     /// The number that picked the instruction
@@ -239,6 +248,9 @@ struct Run {
     constants: Vec<ValueName>,
     named: Vec<ValueName>,
     ahead: Vec<ValueName>,
+    gave: Val,
+    got: Val,
+    end: Option<Val>,
     calls: Vec<PlaceName>, // Where the position of each caller lies, for a program that calls itself
     position: Option<(At, [F; 2])>,
     looks: usize, // Entries of lists that were looked at
@@ -294,8 +306,12 @@ pub struct Lift<'r> {
     steps: Vec<lifted::Step>,
     step_at: HashMap<usize, usize>, // Number of a step among all -> its place in these
     runs: Vec<Run>,
-    added: HashSet<Opcode>, // Opcodes by what their sums of unproven parts gave
+    added: Vec<Opcode>, // Opcodes by what their sums of unproven parts gave
     joined: HashSet<Opcode>,
+    beside: Beside,
+    lacks: HashMap<Class, HashSet<Id>>, // What the classes of the interpreter were seen not to have
+    class_of: HashMap<Holder, Class>,   // Of each object that an instruction made
+    started: HashMap<u64, usize>,       // A call that left the VM -> the run that began in it
     run: Option<usize>,
     step: Option<Step>,
     stretch: Option<Stretch>,
