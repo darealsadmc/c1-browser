@@ -22,6 +22,7 @@ use super::ends::ListEnds;
 use super::from_input::FromInput;
 use super::given::Given;
 use super::kept::{KeptByInstruction, KeptFormulas, Rewritten};
+use super::made_functions::MadeFunctions;
 use super::moved::CopiedLists;
 use super::names::{is_index, is_kept, Names, Pieces, PlaceName, Program, Unit};
 use super::node::{N, NONE};
@@ -52,14 +53,6 @@ pub enum At {
     /// A name that a `with` looked up
     With(Word),
 }
-/// The functions that handlers make and that the program calls. They are not followed yet: src/made-functions.js.
-#[derive(Default)]
-pub struct Functions;
-impl Functions {
-    fn calls_stay(&self, _: &State, _: Val) -> bool {
-        false
-    }
-}
 
 /// What the first walk finds out and the second one needs
 #[derive(Default)]
@@ -73,7 +66,8 @@ pub struct About {
     pub with_input: HashSet<Site>,
     /// Those where a name of the program led to one of its getters or setters
     pub accesses: HashSet<Site>,
-    pub functions: Functions,
+    /// Those that handlers make and that the program calls
+    pub functions: MadeFunctions,
     /// What was set up before the first run
     pub before: BeforeRun,
     pub rewritten: Rewritten,

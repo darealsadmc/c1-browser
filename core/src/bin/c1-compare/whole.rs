@@ -234,8 +234,10 @@ fn written(all: &mut Formulas, one: &Lifted) -> String {
     for (name, map) in ["sites", "names", "spoken", "globals"].iter().zip(maps) {
         out += &format!(",\"{name}\":{}", named(all, map));
     }
-    let originals = one.variables.iter().map(|(name, called)| format!("[{},{}]", word(all, *name), word(all, *called)));
-    out += &format!(",\"originals\":{}", list(originals));
+    for (name, map) in [("originals", &one.variables), ("makers", &one.makers)] {
+        let pairs = map.iter().map(|(name, called)| format!("[{},{}]", word(all, *name), word(all, *called)));
+        out += &format!(",\"{name}\":{}", list(pairs));
+    }
     for (name, origin) in [("own", Origin::Own), ("workedOut", Origin::WorkedOut)] {
         let those = one.origins.iter().filter(|(_, of)| **of == origin);
         out += &format!(",\"{name}\":{}", list(those.map(|(at, _)| place(all, *at))));

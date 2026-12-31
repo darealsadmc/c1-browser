@@ -12,7 +12,7 @@ import { liftOf } from './told-lifts.js';
 
 // What has no order
 const SETS =
-  'code arrays plain copied handlers listed sites names spoken globals originals own workedOut constants unsaid said named ahead known reads began aside'.split(
+  'code arrays plain copied handlers listed sites names spoken globals originals makers own workedOut constants unsaid said named ahead known reads began aside'.split(
     ' ',
   );
 /** With everything in an order that does not depend on who found it first */
@@ -41,6 +41,14 @@ export function differences(a, b, most = 5, at = '') {
   }
   return found;
 }
+// What only the formulas have, such as the object with the variables that a function changes, has a number above all
+// that V8 gave. Where they begin is not the same on both sides, so each gets its place among those that are named.
+function sameBoxes(json, from, until) {
+  const all = [...json.matchAll(/(?:"o":|")(\d{10})\b/g)].map(([, id]) => Number(id));
+  const those = [...new Set(all)].filter((id) => id >= from && id < until).sort((a, b) => a - b);
+  const names = new Map(those.map((id, n) => [`${id}`, 9e15 + n]));
+  return names.size ? json.replace(/\b\d{10}\b/g, (id) => names.get(id) ?? id) : json;
+}
 const LONG = 20_000_000; // Bytes of steps from which on a sum stands for each formula
 /** { mine, other }: the lift of the JavaScript and the one of the core. `other.fault`: why there is none */
 export function both(records) {
@@ -59,7 +67,8 @@ export function both(records) {
       env: { ...process.env, RUST_BACKTRACE: '1' },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
-    return { mine: lifted && inOrder(JSON.parse(liftOf(lifted, {}, { hasSums }))), other: inOrder(JSON.parse(out)) };
+    const own = lifted && sameBoxes(liftOf(lifted, {}, { hasSums }), 3e9, 4e9);
+    return { mine: own && inOrder(JSON.parse(own)), other: inOrder(JSON.parse(sameBoxes(out, 2 ** 30, 2e9))) };
   } finally {
     if (!process.env.C1_KEEP) rmSync(folder, { recursive: true });
   }

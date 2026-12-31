@@ -148,6 +148,7 @@ export function liftOf(lifted, more = {}, { hasSums = false } = {}) {
     ...{ sites: [...sites].map(([id, site]) => [id, `${site}`]), names: [...names], spoken: [...spoken] },
     globals: [...(globals ?? [])],
     originals: [...(variables ?? [])],
+    makers: [...(lifted.makers ?? [])],
     ...{ own: from(OWN), workedOut: from(WORKED_OUT), cuts: [...cuts.values()] },
   };
   return str({ ...all, ...more, ...about });

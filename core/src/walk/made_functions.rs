@@ -42,7 +42,7 @@ pub struct InText {
     known: Option<Known>, // None if it has to be left as it is
     is_closed: bool,
 }
-/// Of all functions, in their order in `Code`. `writeMade` in test/core-walk.js writes it.
+/// Of all functions, in their order in `Code`. `writeMade` in src/core.js writes it.
 pub fn read(bytes: &mut Bytes) -> Result<Vec<InText>, Fault> {
     let mut all = Vec::new();
     for _ in 0..bytes.number()? {
@@ -76,7 +76,7 @@ struct Made {
 /// Functions are told apart by `Function::number`, which is the same for those that are the same.
 #[derive(Default)]
 pub struct MadeFunctions {
-    in_text: Vec<InText>,
+    in_text: Rc<[InText]>,
     by_place: HashMap<String, usize>, // What a function object says of itself -> its place in `Code`
     by_number: HashMap<u32, usize>,
     known: HashMap<u32, usize>, // Those that were asked about -> the first of the same, whose text counts
@@ -90,7 +90,7 @@ pub struct MadeFunctions {
     asked: HashSet<u32>,
 }
 impl MadeFunctions {
-    pub fn new(code: &Code, in_text: Vec<InText>) -> Self {
+    pub fn new(code: &Code, in_text: Rc<[InText]>) -> Self {
         let mut own = MadeFunctions { in_text, ..MadeFunctions::default() };
         for (n, of) in code.functions.iter().enumerate() {
             own.by_place.entry(of.about.clone()).or_insert(n);

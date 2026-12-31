@@ -83,7 +83,7 @@ struct Rules {
     last: Option<N>,
 }
 impl Helped {
-    pub fn new(code: &Code, in_text: Vec<InText>) -> Self {
+    pub fn new(code: &Code, in_text: Rc<[InText]>) -> Self {
         let flows = [PossibleFlows::new(true), PossibleFlows::new(false)];
         Helped {
             unproven: UnprovenNumbers::default(),

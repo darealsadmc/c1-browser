@@ -667,14 +667,14 @@ pub fn answer(question: &[u8], clock: &dyn Fn() -> u64) -> Result<Vec<u8>, Fault
     let walks = bytes.number()?;
     let size = bytes.number()? as usize;
     let steps = bytes.take(size)?;
-    let mut in_text = super::made_functions::read(bytes)?;
+    let in_text: Rc<[_]> = super::made_functions::read(bytes)?.into();
     let asked = Question { how, every, log, settings, steps };
     let mut shared = Shared { keys, ..Shared::default() };
     let mut out = Vec::new();
     for _ in 0..walks {
         let long = LongTexts::new(&constants, in_source.clone(), &shared, &mut texts);
         let state = State::new(&code, &asked.settings, &mut shared, std::mem::take(&mut texts), long);
-        let helped = Helped::new(&code, std::mem::take(&mut in_text));
+        let helped = Helped::new(&code, in_text.clone());
         let walked = if how & PROGRAM != 0 { walked::<true> } else { walked::<false> };
         (out, texts) = walked(state, &asked, helped, clock);
     }

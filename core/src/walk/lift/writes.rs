@@ -417,7 +417,7 @@ impl Lift<'_> {
         stretch.writes.put_last(at_cell, Write { looks: stretch.looks.len(), ..write });
     }
     // What only the first walk follows, for the second one
-    fn wrote_for_first(&mut self, s: &mut State, cell: Place, [node, object, key]: [N; 3], _is_shared: bool) {
+    fn wrote_for_first(&mut self, s: &mut State, cell: Place, [node, object, key]: [N; 3], is_shared: bool) {
         if !self.is_first {
             return;
         }
@@ -426,6 +426,9 @@ impl Lift<'_> {
         let is_program = |s: &State, v: Val, _: N| asks.is(s, v);
         self.unproven.write(s, &is_program, cell, [node, object, key], is_outside);
         self.incoming.write(s, &is_program, cell, [node, object], is_outside);
+        if is_shared && self.step.is_some() {
+            self.about.functions.wrote(s, cell, node);
+        }
         if self.runs.is_empty() {
             self.about.before.write(s, &mut self.incoming, &is_program, cell, [node, object, key]);
         }
@@ -443,7 +446,7 @@ impl Lift<'_> {
             self.about.chosen.insert(place);
         }
     }
-    /// What a function of a handler reads by itself was there before the instruction, unless that wrote it.
+    /// Whether the instruction wrote there itself
     pub(super) fn is_written(&self, cell: Place) -> bool {
         let stretch = self.stretch();
         stretch.writes.has(At::Cell(cell)) || stretch.aside.iter().any(|(other, ..)| *other == cell)

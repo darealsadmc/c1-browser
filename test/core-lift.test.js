@@ -2,19 +2,19 @@
 // `C1_SEED` and `C1_COUNT` choose other random programs, `C1_CASES` other VMs of the benchmark, by name.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import './lift-without.js';
-
-// Only now, since the parts that the core does not have have to be gone before src/lift.js is read
-const { skip } = await import('./core.js');
-const { both, differences } = await import('./whole-lifts.js');
-const { scripts } = await import('./random-lifts.js');
-const { traceOf } = await import('../src/step-traces.js');
-const { stepsOf } = await import('../src/shadow.js');
-const { CASES } = await import('../bench/benchmark/cases.js');
+import { skip } from './core.js';
+import { madeOf, REST, RIGHT } from './made-bodies.js';
+import { KINDS } from './one-instruction.js';
+import { scripts } from './random-lifts.js';
+import { both, differences } from './whole-lifts.js';
+import { CASES } from '../bench/benchmark/cases.js';
+import { stepsOf } from '../src/shadow.js';
+import { traceOf } from '../src/step-traces.js';
 
 const MOST = 150_000; // Bytes of the steps in a trace that is not named here
 const LARGER = ['eval/fnv1a', 'blind/checksum', 'text/crc32'];
 const NAMED = process.env.C1_CASES?.split(' ');
+const [COUNT, SEED] = [Number(process.env.C1_COUNT ?? 10), Number(process.env.C1_SEED ?? 1)];
 
 /** Whether there is a VM in it */
 async function compare(script, name, most = Infinity) {
@@ -31,6 +31,21 @@ test('random programs', { skip }, async () => {
   for (const [, name, script] of scripts()) if (script && (await compare(script, name))) found++;
   assert.ok(found > 0, 'no program was a VM');
 });
+
+test('functions that handlers make', { skip }, async () => {
+  for (const [kind, scriptOf] of Object.entries(KINDS)) {
+    const all = [...Object.entries(RIGHT), ...Object.entries(REST)];
+    for (const [name, bodies] of all) {
+      const [body, own = ''] = [bodies].flat();
+      assert.ok(await compare(`${scriptOf(body, own)}([5, 12, 7, 30], 6, 11)`, `${kind}: ${name}`), 'no VM');
+    }
+  }
+});
+
+for (let n = 0; n < COUNT; n++)
+  test(`random handlers that make functions, ${SEED + n}`, { skip }, async () => {
+    await compare(madeOf(SEED + n), `program ${SEED + n}`);
+  });
 
 test('the VMs of the benchmark', { skip }, async () => {
   let found = 0;

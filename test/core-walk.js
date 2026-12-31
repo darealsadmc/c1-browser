@@ -2,10 +2,9 @@
 // eye, in which step, and each formula that it got as a whole, with all values in it (core/src/walk/digest.rs). Where
 // the numbers part, both go there again and write down what they heard around that place.
 import { execFileSync } from 'node:child_process';
-import { Writer, writeCode, writeLongTexts, writeSettings } from '../src/core.js';
+import { Writer, writeCode, writeLongTexts, writeMade, writeSettings } from '../src/core.js';
 import { decodersOf } from '../src/decoders.js';
-import { MadeFunctions } from '../src/made-functions.js';
-import { codesOf, isSame, OTHER, Ref, Shadow, stepsOf } from '../src/shadow.js';
+import { isSame, OTHER, Ref, Shadow, stepsOf } from '../src/shadow.js';
 import { core } from './core.js';
 import { Helped } from './helped.js';
 
@@ -34,25 +33,6 @@ export const FOR_PROGRAMS = {
 };
 
 // ---- What the core is asked
-// What the texts of the functions say, which core/src/walk/made_functions.rs has no parser for
-function writeMade(to, records) {
-  const codes = records.length ? codesOf(records) : new Map();
-  const functions = new MadeFunctions(records);
-  functions.watch(codes);
-  to.number(codes.size);
-  for (const code of codes.values()) {
-    const known = functions.read(code);
-    const all = [functions.isClosed(code), known, known?.isAtOnce, known?.isWhole];
-    to.number(all.reduce((sum, is, n) => sum + (is ? 2 ** n : 0), 0));
-    if (!known) continue;
-    to.number(known.takes.length);
-    for (const { level, slot, isWritten, isFixed, name } of known.takes) {
-      to.number(level, slot, (isWritten ? 1 : 0) + (isFixed ? 2 : 0));
-      to.text(name);
-    }
-    to.text(known.text);
-  }
-}
 /** The question that `answer` in core/src/walk/digest.rs reads, with its size in front. */
 export function questionOf(records, steps, how, { every, log = [0, 0], settings, walks = 1 }) {
   const to = new Writer();
