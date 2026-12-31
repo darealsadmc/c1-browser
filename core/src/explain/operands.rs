@@ -38,6 +38,8 @@ pub struct Operands {
     pub keys: HashSet<Holder>,
     /// Numbers that the script itself put into variables before, `var MUL = 77`, and that no instruction changes
     pub constants: HashSet<Id>,
+    /// Lists that hold something else for another input
+    unsaid: HashSet<Id>,
     /// Each instruction is a list of its own, and none writes into such a list or hands it to somebody.
     pub has_entries: bool,
     written: HashSet<Id>,
@@ -149,6 +151,7 @@ impl Operands {
         let mut one = Self {
             keys: HashSet::new(),
             constants: HashSet::new(),
+            unsaid: lifted.runs.iter().flat_map(|run| run.unsaid.iter().copied()).collect(),
             has_entries: ways.iter().all(|w| leaves_instructions(all, w)),
             written: written.iter().filter_map(|(holder, _)| holder.name()).collect(),
             changing: lists_that_change(all, &ways),
@@ -332,7 +335,8 @@ impl Operands {
                 // A look into a list that never changes, such as "does a new key begin here"
                 if let Some(Item::Formula(object)) = all.item(f, 1) {
                     if all.is(object, Kind::VAR) {
-                        let is_fixed = name_in(all, object).is_some_and(|name| self.is_fixed_name(name));
+                        let is_fixed = name_in(all, object)
+                            .is_some_and(|name| self.is_fixed_name(name) && !self.unsaid.contains(&name));
                         return is_fixed && all.parts(f).skip(1).all(|part| known[&part]);
                     }
                 }

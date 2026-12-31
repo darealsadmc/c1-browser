@@ -196,6 +196,8 @@ pub struct Run {
     /// What the script read when it was over
     pub outputs: Vec<F>,
     pub constants: HashSet<Id>,
+    /// Variables with a list or object that holds something else for another input
+    pub unsaid: HashSet<Id>,
     /// Places that hold what the code of the script itself says, `var bits = 0`, and not what was given
     pub said: HashSet<Place>,
     /// Those with an object of the browser that the code names, `Math`

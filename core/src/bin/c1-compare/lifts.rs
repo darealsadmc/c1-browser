@@ -237,6 +237,7 @@ pub fn lifted(all: &mut Formulas, json: &Json) -> Told<Lifted> {
                 run.get("until").and_then(number).unwrap_or(f64::INFINITY),
             ),
             outputs: of(run, "outputs").iter().map(|f| formula(all, f)).collect::<Told<_>>()?,
+            unsaid: of(run, "unsaid").iter().map(|name| word(all, name)).collect::<Told<HashSet<_>>>()?,
             constants: of(run, "constants").iter().map(|name| word(all, name)).collect::<Told<HashSet<_>>>()?,
             said: of(run, "said").iter().map(|at| place(all, at, is_global(at))).collect::<Told<_>>()?,
             named: of(run, "named").iter().map(|at| place(all, at, is_global(at))).collect::<Told<_>>()?,

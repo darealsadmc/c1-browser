@@ -954,6 +954,9 @@ function cut(records, dispatch, about, most) {
   const bothFlows = flows ? Object.values(flows) : [];
   // Those that hold what the code itself says: `var bits = 0`, and not what was given.
   const isSaid = (node) => inputs.isSaid(node);
+  // Objects that something was put into which another input or visit changes, before any instruction ran
+  const unsaid = new Set();
+  const isUnsaid = ({ v }) => v instanceof Ref && unsaid.has(v.id);
   const placesOf = (isIt) =>
     new Set([...outside].filter(([, node]) => isIt(node) && !inputs.isOpen(node)).map(([name]) => name));
   // The position moves to another place in the list: this instruction called a function of the program, or left one.
@@ -1635,6 +1638,7 @@ function cut(records, dispatch, about, most) {
         by: factors[runs.length] ?? 1,
         asWritten: placesOf(isSaid),
         // Numbers that its code sets, and the length of the program.
+        unsaid: new Set([...outside].filter(([, node]) => isUnsaid(node)).map(([name]) => name)),
         constants: placesOf((node) => typeof node.v === 'number' && (isSaid(node) || isLengthOf(node, id))),
         asNamed: placesOf(isStandardObject), // Those with an object of the browser that the code names, `Math`
         calls: [], // Where the position of each caller lies, for a program that calls itself
@@ -2156,6 +2160,8 @@ function cut(records, dispatch, about, most) {
   shadowEyes.write = (cell, node, object, key, was) => {
     if (sinceEnd && !step) wasBusy();
     if (!step && (node.op !== 'const' || inputs.has(node))) madeIn.delete(object.v?.id);
+    if (!step && !isScope(object.v) && (isUnsaid(node) || inputs.isOpen(node) || !isSaid(node)))
+      unsaid.add(object.v?.id);
     if (changes && cell) saw(object, key, node.v, true);
     copied.write(object, key, node, bytecode?.name);
     if (first && cell) unproven.write(cell, node, object, key, !run && !isLater);

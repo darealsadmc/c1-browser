@@ -89,7 +89,7 @@ export function liftOf(lifted, more = {}) {
   });
   const all = {
     pausing: !!dispatch.isPausing,
-    runs: runs.map(({ memory, program, pc, things, outputs, constants, from, until, ...r }) => ({
+    runs: runs.map(({ memory, program, pc, things, outputs, constants, unsaid, from, until, ...r }) => ({
       ...(Number.isFinite(from) && { from }),
       ...(Number.isFinite(until) && { until }),
       memory: value(memory),
@@ -98,6 +98,7 @@ export function liftOf(lifted, more = {}) {
       things: pairs(things),
       outputs: [...outputs.values()].map(told),
       constants: [...(constants ?? [])],
+      unsaid: [...(unsaid ?? [])],
       ...{ said: known(r.asWritten), named: known(r.asNamed), ahead: known(r.asRead) },
       entry: r.entry,
       ...(r.parent && { caller: callerOf(r.parent) }),
