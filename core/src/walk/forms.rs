@@ -357,6 +357,9 @@ impl<E: Eyes> Walk<'_, E> {
     fn rest(&mut self, v: Val) -> Option<N> {
         let f = self.state.top()?;
         let (formals, spread, passed) = (f.forms.formals, f.spread, f.passed.clone());
+        if formals == 0 {
+            return None; // Nobody saw the call
+        }
         let nodes = passed.get(formals..).unwrap_or(&[]);
         if self.state.length_of(v) != Some(nodes.len() as f64) {
             return None;

@@ -97,7 +97,7 @@ impl<E: Eyes> Walk<'_, E> {
     // A new function with the values of the variables that it uses from outside
     fn with_variables(&mut self, v: Val, is_late: bool) -> Result<Option<N>, Fault> {
         let Some(takes) = self.eyes.takes_of(&mut self.state, v) else { return Ok(None) };
-        let (inner, epoch) = (self.state.top().map_or(0, |f| f.inner), self.state.epoch);
+        let (inner, epoch) = (self.state.top().and_then(|f| f.inner), self.state.epoch);
         let mut places = Vec::new();
         let mut held = Vec::new(); // The value of each, and the node of what was caught
         for one in takes.iter() {
@@ -108,7 +108,7 @@ impl<E: Eyes> Walk<'_, E> {
             let place = context.map(|context| (s.constant(context), s.constant(slot)));
             places.push(place);
             let caught =
-                if one.slot as f64 == CAUGHT { s.top().and_then(|f| f.caught_at(inner - 1 - one.level)) } else { None };
+                inner.filter(|_| one.slot as f64 == CAUGHT).and_then(|inner| s.top()?.caught_at(inner - 1 - one.level));
             held.push(match (caught, place) {
                 (Some(caught), _) => (caught.epoch == epoch).then(|| (s.v(caught.node), caught.node)),
                 (None, Some((scope, slot))) => s.value_at(scope, slot).map(|v| (v, NONE)),
@@ -233,7 +233,7 @@ impl<E: Eyes> Walk<'_, E> {
         let hops = if scope.is_current { 0 } else { of.number(i, 2) };
         let is_current = scope.is_current || of.register(i, 0)? == CONTEXT;
         // Counted from the scope that is the current one, or from one that PushContext put into a register
-        let open = if is_current { Some(f.inner) } else { f.scope_in(of.register(i, 0)?) };
+        let open = if is_current { f.inner } else { f.scope_in(of.register(i, 0)?) };
         let level = open.map(|open| hops - open);
         let (from, is_found) = (f.forms.from, f.forms.found_at == self.state.epoch);
         self.eyes.finds_scope(&mut self.state, level, id);
@@ -290,7 +290,7 @@ impl<E: Eyes> Walk<'_, E> {
     }
     // A new function takes the scopes with it that it was made in.
     fn with_scopes(&mut self, closure: N) -> Result<(), Fault> {
-        let inner = self.state.frame()?.inner;
+        let Some(inner) = self.state.frame()?.inner else { return Ok(()) };
         for level in 0..inner {
             let own = self.state.frame()?.forms.own_at(inner - 1 - level);
             let Some(node) = own.node else {

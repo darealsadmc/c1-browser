@@ -170,7 +170,7 @@ pub struct Caught {
 }
 /// A run of a function that stopped, until it goes on
 pub(super) struct Suspended {
-    pub since: u64, // The step in which it stopped
+    pub since: i64, // The step in which it stopped, below zero for one that waited where the walk began
     pub registers: Vec<(Slot, Register)>,
 }
 pub struct Frame {
@@ -191,8 +191,9 @@ pub struct Frame {
     pub newest: Holder,
     pub since: i64,
     pub ghosts: i64,
-    pub inner: i64, // How many scopes of its own are around what runs now
-    pub scopes: Vec<(Slot, i64)>,
+    /// How many scopes of its own are around what runs now, if anybody saw it begin
+    pub inner: Option<i64>,
+    pub scopes: Vec<(Slot, Option<i64>)>,
     pub withs: Vec<(i64, N)>,
     pub catches: Vec<(i64, Caught)>,
     pub thrown: Option<Caught>,
@@ -205,6 +206,41 @@ pub struct Frame {
     pub is_ghost: bool,
     pub set: Option<Setting>,
     pub(super) forms: FrameForms,
+}
+impl Default for Frame {
+    fn default() -> Self {
+        Frame {
+            code: 0,
+            registers: Vec::new(),
+            count: 0,
+            acc: NONE,
+            next: 0,
+            last: None,
+            pending: None,
+            id: 0,
+            given: Vec::new(),
+            passed: Vec::new(),
+            spread: None,
+            itself: Val::Undefined,
+            newest: 0,
+            since: 0,
+            ghosts: 0,
+            inner: Some(0),
+            scopes: Vec::new(),
+            withs: Vec::new(),
+            catches: Vec::new(),
+            thrown: None,
+            call: None,
+            entry: -1,
+            failed: None,
+            returned: NONE,
+            was: NONE,
+            entered: false,
+            is_ghost: false,
+            set: None,
+            forms: FrameForms::default(),
+        }
+    }
 }
 /// Different values, in the order in which they came
 #[derive(Default)]
@@ -248,7 +284,7 @@ impl Frame {
         self.registers.get(slot as usize).filter(|r| r.node != NONE)
     }
     pub fn scope_in(&self, slot: Slot) -> Option<i64> {
-        found_in(&self.scopes, slot)
+        found_in(&self.scopes, slot).flatten()
     }
     pub fn with_at(&self, level: i64) -> Option<N> {
         found_in(&self.withs, level)
@@ -262,15 +298,22 @@ impl Frame {
     /// A new scope begins, and the one before is in a register.
     pub fn push_scope(&mut self, slot: Slot, within: N) {
         put_in(&mut self.scopes, slot, self.inner);
-        self.forget_caught(self.inner);
-        if let Some(thrown) = self.thrown.take() {
-            self.catches.push((self.inner, thrown));
-        }
-        self.inner += 1;
-        self.withs.retain(|(level, _)| *level != self.inner);
+        let thrown = self.thrown.take();
+        let Some(inner) = self.inner.as_mut() else { return };
+        let level = *inner;
+        *inner += 1;
+        self.withs.retain(|(other, _)| *other != level + 1);
         if within != NONE {
-            self.withs.push((self.inner, within));
+            self.withs.push((level + 1, within));
         }
+        self.forget_caught(level);
+        if let Some(thrown) = thrown {
+            self.catches.push((level, thrown));
+        }
+    }
+    /// The scope in this register is the current one again.
+    pub fn pop_scope(&mut self, slot: Slot) {
+        self.inner = found_in(&self.scopes, slot).unwrap_or(self.inner.and(Some(0)));
     }
 }
 
@@ -392,6 +435,8 @@ pub struct State<'a> {
     pub(super) by_name: Option<ByName>,
     pub(super) epoch: i64,
     pub(super) epochs: i64,
+    /// All objects and texts of the trace were told before, for a walk that begins in the middle of it.
+    pub(super) is_told: bool,
     pub(super) rounds: bool,
     /// The rule by which nodes of earlier stretches stay known, or 0. What it says is asked of `keeps` of the eyes.
     pub(super) keep: u32,
@@ -535,6 +580,7 @@ impl<'a> State<'a> {
             by_name: code.by_name.then(ByName::default),
             epoch: 0,
             epochs: 0,
+            is_told: false,
             rounds: false,
             keep: 0,
             set_aside: Vec::new(),
@@ -678,6 +724,9 @@ impl<'a> State<'a> {
         self.object(v).map(|o| o.what)
     }
     /// `v.id`, also of a text that was cut
+    pub(super) fn is_known(&self, all: &[Val], id: Holder) -> bool {
+        self.is_told && !matches!(all.get(id as usize), None | Some(Val::Undefined))
+    }
     pub fn id_of(&self, v: Val) -> Option<Holder> {
         match v {
             Val::Object(n) => self.objects.get(n as usize).map(|o| o.id),

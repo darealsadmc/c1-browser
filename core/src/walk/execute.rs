@@ -249,10 +249,10 @@ impl<E: Eyes> Walk<'_, E> {
         let f = self.state.top()?;
         let of = self.state.function(f);
         if scope.is_current {
-            return Some(f.inner - 1);
+            return Some(f.inner? - 1);
         }
         let slot = of.register(i, 0).ok()?;
-        let at = if slot == CONTEXT { f.inner } else { f.scope_in(slot)? };
+        let at = if slot == CONTEXT { f.inner? } else { f.scope_in(slot)? };
         Some(at - of.number(i, 2) - 1)
     }
     // `catch (e)`: the scope begins with what was caught in it, which no bytecode writes there.
@@ -309,7 +309,7 @@ impl<E: Eyes> Walk<'_, E> {
     // Inside of `with (object) { k = 1; }` V8 asks the objects from the inside out which of them has `k`, and so does
     // the program.
     fn within(&mut self, key: N, at: u32) -> Within {
-        let inner = self.state.top().map_or(0, |f| f.inner);
+        let inner = self.state.top().and_then(|f| f.inner).unwrap_or(0);
         for level in (1..=inner).rev() {
             let Some(object) = self.state.top().and_then(|f| f.with_at(level)) else { continue };
             let Some(has) = self.has_name(object, key) else { return Within::NobodyKnows };
@@ -437,7 +437,7 @@ impl<E: Eyes> Walk<'_, E> {
                 let slot = slot(0)?;
                 let f = self.state.frame()?;
                 let inner = f.inner;
-                f.forms.own.retain(|own| own.at != inner);
+                f.forms.own.retain(|own| Some(own.at) != inner);
                 // It holds the scope from before now
                 if let Some(place) = f.registers.get_mut(slot as usize) {
                     place.node = NONE;
@@ -448,7 +448,7 @@ impl<E: Eyes> Walk<'_, E> {
             Does::PopContext => {
                 let slot = slot(0)?;
                 let f = self.state.frame()?;
-                f.inner = f.scope_in(slot).unwrap_or(0);
+                f.pop_scope(slot);
                 return Ok(());
             }
             Does::Nothing => return Ok(()),
@@ -825,7 +825,7 @@ impl<E: Eyes> Walk<'_, E> {
         registers.sort_by_key(|(_, r)| r.since);
         let (code, id) = (f.code, id.unwrap_or(f.id));
         let runs = s.suspended.entry(code).or_default();
-        let since = runs.get(&id).map_or(s.steps, |run| run.since);
+        let since = runs.get(&id).map_or(s.steps as i64, |run| run.since);
         runs.insert(id, Suspended { since, registers });
         Ok(())
     }
@@ -836,7 +836,7 @@ impl<E: Eyes> Walk<'_, E> {
         let of = &code.functions[f.code as usize];
         let given = f.registers.iter().enumerate().skip(of.argument(0) as usize).filter(|(_, r)| r.node != NONE);
         let given: Vec<(Slot, Val)> = given.map(|(slot, r)| (slot as Slot, nodes.v(r.node))).collect();
-        let mut runs: Vec<(u64, u64)> = Vec::new();
+        let mut runs: Vec<(i64, u64)> = Vec::new();
         for (id, run) in suspended.get(&f.code).into_iter().flatten() {
             let is_like = given.iter().filter(|(_, v)| !v.is_other()).all(|(slot, v)| {
                 let old = run.registers.iter().find(|(own, _)| own == slot).map(|(_, r)| nodes.v(r.node));

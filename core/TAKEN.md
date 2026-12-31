@@ -13,6 +13,7 @@ one of these files changes, the Rust file beside it has to follow, and this tabl
 | `walk/decoders.rs` | `src/decoders.js` | a3989399, which is d8d545ed |
 | `walk/given.rs` | `src/given-values.js` | e6124475 |
 | `walk/own.rs` | `src/own-constants.js` | 5a504965 |
+| `walk/begin.rs` | `begin` of `src/shadow.js` | the commit that adds this line |
 | `walk/host.rs` | nothing: who asks, and the steps in pieces | |
 | `walk/dispatch.rs` | `Selections` and the search for a dispatcher of `src/lift.js` | the commit that adds this line |
 | `walk/remembered.rs` | `src/remembered.js` | the commit that adds this line |
@@ -145,9 +146,7 @@ nine are about what a call finds that was made in the same instruction.
 
 ## Not taken yet
 
-- Of what only the formulas of a program need: `begin`, for a walk from the middle of a trace. C1 does not use this part
-  yet.
-
+- C1 does not use yet what only the formulas of a program need.
 - What `src/structure.js` does with code that is nested very deep: from `NESTED` levels on it keeps a jump instead of one
   more level, and from `MOST_LEVELS` on it writes cases. `core/src/flow/structure.rs` nests however deep that is.
 
@@ -177,8 +176,9 @@ first difference, time and memory. The way `as for sources` also has the eyes th
 `runsWith`, `oneOf`, `isShared`, `isAsked` and `everyRead`, and which list was passed entry by entry.
 
 `test/core-forms.test.js` compares what only the formulas of a program need, on small programs with one form of the
-language each, in three ways: everything is new, only some objects are new and some functions outside, and some formulas stay known
-behind a cut, some functions are cut on their own and each list is told whole. Its eyes
+language each, in four ways: everything is new; only some objects are new and some functions outside; some formulas stay known
+behind a cut, some functions are cut on their own and each list is told whole; and three walks from places in the
+middle, with what `statesAt` of `src/step-check.js` says of them. Its eyes
 choose by the numbers in the trace, so that both sides choose the same. Of 182 faults that were planted in the Rust such
 programs showed 169. The other 13, so nobody knows whether these are the same:
 

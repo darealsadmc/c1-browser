@@ -2,9 +2,10 @@
 // eye, in which step, and each formula that it got as a whole, with all values in it (core/src/walk/digest.rs). Where
 // the numbers part, both go there again and write down what they heard around that place.
 import { execFileSync } from 'node:child_process';
-import { Writer, writeCode, writeLongTexts, writeSettings } from '../src/core.js';
+import { operandOf, Writer, writeCode, writeLongTexts, writeSettings } from '../src/core.js';
 import { decodersOf } from '../src/decoders.js';
-import { isSame, OTHER, Ref, Shadow, stepsOf } from '../src/shadow.js';
+import { codesOf, isSame, OTHER, Ref, Shadow, stepsOf } from '../src/shadow.js';
+import { StepCheck } from '../src/step-check.js';
 import { core } from './core.js';
 import { Helped } from './helped.js';
 
@@ -12,7 +13,7 @@ const SPECIAL = ['<this>', '<context>', '<closure>'];
 const SOME = 24; // Letters of each end of a text that are looked at
 const MOST_ANSWER = 1 << 28;
 export const [PROGRAM, PRECISE, MEMORY, CUT, CUT_ROUND, CUT_INSIDE, GLANCE, QUIET] = [1, 2, 4, 8, 16, 32, 64, 128];
-const [SOURCES, FOR_CODE, FOR_SOME, HELPED, KEEPS] = [256, 512, 1024, 2048, 4096];
+const [SOURCES, FOR_CODE, FOR_SOME, HELPED, KEEPS, BEGINS] = [256, 512, 1024, 2048, 4096, 8192];
 const BOXES = 3e9; // Numbers of the objects that only the formulas have, as in src/shadow.js
 /** The ways to walk that are compared. `isSecond`: with what the search for decoders found, as those behind it do. */
 export const WAYS = {
@@ -22,6 +23,7 @@ export const WAYS = {
   'without some functions': { how: GLANCE | CUT },
   'as one piece': { how: PRECISE },
   'as for sources': { how: SOURCES },
+  'from the middle': { how: PRECISE | BEGINS },
   'with the helpers of the lift': { how: HELPED | PRECISE },
 };
 /** And those of whoever makes a program of the formulas */
@@ -29,11 +31,92 @@ export const FOR_PROGRAMS = {
   'as for a program': { how: FOR_CODE | PROGRAM | PRECISE | CUT_ROUND, isSecond: true },
   'as for parts of a program': { how: FOR_CODE | FOR_SOME | PROGRAM | PRECISE | CUT },
   'with some formulas kept': { how: FOR_CODE | PROGRAM | PRECISE | KEEPS, isSecond: true },
+  'as for parts from the middle': { how: FOR_CODE | FOR_SOME | PROGRAM | PRECISE | CUT | BEGINS },
 };
+
+// ---- Where it begins
+const PARTS = [
+  [0.2, 0.5],
+  [0.6, 0.7],
+  [0.7, 1],
+]; // Of the stretches
+/** What src/step-check.js says of a few places in a trace: [{ state, end }], as src/lift.js takes them. */
+export function partsOf(records, steps) {
+  const check = new StepCheck(records, steps).run().end();
+  const { position, stretches } = check;
+  const parts = PARTS.map(([from, to]) => [from, to].map((part) => Math.floor(part * stretches)));
+  const read = parts.filter(([from, to]) => from < to);
+  const states = [...check.statesAt(read.map(([from]) => from))];
+  return states.map((state, n) => ({ state, end: read[n][1] < stretches ? position[read[n][1]] : steps.length }));
+}
+function writeParts(records, parts) {
+  const to = new Writer();
+  const constants = new Map();
+  for (const { number, constants: all } of codesOf(records).values())
+    all.forEach((v, n) => typeof v === 'object' && v && constants.set(v, [number, n]));
+  const [{ state: { objects, texts } = {} } = {}] = parts;
+  const known = (list = []) => Object.values(list).filter((v) => v !== undefined);
+  const value = (v) => {
+    if (constants.has(v)) to.number(3, ...constants.get(v));
+    else if (v instanceof Ref) to.number(v.what === 'text' ? 2 : 1, v.id);
+    else if (v === OTHER) to.number(4);
+    else {
+      to.number(0);
+      to.constant(v);
+    }
+  };
+  const registers = (all) => {
+    to.number(all.length);
+    for (const [name, v] of all) {
+      to.number(...operandOf(name));
+      value(v);
+    }
+  };
+  const things = known(objects);
+  to.number(things.length);
+  for (const { id, what, about } of things) {
+    to.number(id);
+    to.text(what);
+    to.text(about);
+  }
+  const all = Object.entries(texts ?? []).filter(([, v]) => v !== undefined);
+  to.number(all.length);
+  for (const [id, v] of all) {
+    to.number(Number(id));
+    to.long(v.length);
+    to.text(v instanceof Ref ? v.about : v);
+  }
+  to.number(parts.length);
+  for (const { state, end } of parts) {
+    [state.steps, end, state.position, state.ghosts].forEach((n) => to.long(n));
+    to.number(state.lengths.size);
+    for (const [id, length] of state.lengths) {
+      to.number(id);
+      to.long(length);
+    }
+    to.number(state.frames.length);
+    for (const { code, registers: own, acc, next, last, waits, ghosts, began } of state.frames) {
+      to.number(code);
+      registers(own);
+      value(acc);
+      [next, last + 1].forEach((n) => to.long(n));
+      to.number(waits ? 1 : 0);
+      [ghosts, began].forEach((n) => to.long(n));
+    }
+    to.number(state.suspended.length);
+    for (const { code, generator, registers: own } of state.suspended) {
+      const isKnown = typeof generator === 'number';
+      to.number(code, isKnown ? 1 : 0);
+      if (isKnown) to.long(generator);
+      registers(own);
+    }
+  }
+  return to.all();
+}
 
 // ---- What the core is asked
 /** The question that `answer` in core/src/walk/digest.rs reads, with its size in front. */
-export function questionOf(records, steps, how, { every, log = [0, 0], settings, walks = 1 }) {
+export function questionOf(records, steps, how, { every, log = [0, 0], settings, walks = 1, parts }) {
   const to = new Writer();
   writeCode(to, records);
   writeLongTexts(to, records);
@@ -42,6 +125,7 @@ export function questionOf(records, steps, how, { every, log = [0, 0], settings,
   writeSettings(to, settings);
   to.number(walks);
   to.bytes(steps);
+  to.bytes(parts ? writeParts(records, parts, steps.length) : Buffer.alloc(0));
   const question = to.all();
   const size = Buffer.alloc(8);
   size.writeBigUInt64LE(BigInt(question.length));
@@ -394,11 +478,18 @@ class Listener {
   }
 }
 /** The same as answerOf() from src/shadow.js. `walks`: how often it goes through, as others did before it. */
-export function fromJavaScript(records, steps, how, { every, log = [0, 0], settings, walks = 1 }) {
+export function fromJavaScript(records, steps, how, { every, log = [0, 0], settings, walks = 1, parts }) {
   const own = [...records]; // What one walk leaves for the next belongs to this list
   let listener;
   let fault = null;
   let milliseconds = 0;
+  const read = (shadow) => {
+    if (!parts) return shadow.run(steps);
+    for (const { state, end } of parts) {
+      shadow.steps = state.steps;
+      shadow.begin(state).run(steps.subarray(0, end), Infinity, state.position);
+    }
+  };
   for (let n = 0; n < walks; n++) {
     listener = new Listener(how, every, log);
     boxes.clear();
@@ -408,7 +499,7 @@ export function fromJavaScript(records, steps, how, { every, log = [0, 0], setti
     const begun = performance.now();
     try {
       fault = null;
-      listener.shadow.run(steps);
+      read(listener.shadow);
     } catch (error) {
       fault = error;
     }
@@ -440,6 +531,7 @@ const AROUND = 3; // Calls that are written down before the first difference
  */
 export function compared(records, { how, isSecond = false }, { steps = stepsOf(records), others = records } = {}) {
   const options = { every: EVERY, walks: isSecond ? 2 : 1 };
+  if (how & BEGINS) options.parts = partsOf(records, steps);
   if (isSecond) {
     const { calls, definitions, lists, answers, own } = decodersOf([...records]);
     options.settings = { calls, definitions, lists, answers, own };

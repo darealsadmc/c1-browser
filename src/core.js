@@ -64,7 +64,7 @@ export class Writer {
     return this.#bytes.subarray(0, this.#at);
   }
 }
-function operandOf(operand) {
+export function operandOf(operand) {
   if (typeof operand === 'number') return [operand > 0x7fffffff ? 1 : 0, operand];
   if (SPECIAL.includes(operand)) return [2, SPECIAL.indexOf(operand)];
   const [, kind, n] = /^([ra])(\d+)$/.exec(operand);

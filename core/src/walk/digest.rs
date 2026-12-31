@@ -28,6 +28,7 @@ const HELPED: u32 = 2048; // Also what the helpers of the lift say to it
 const SOURCES: u32 = 256; // With the eyes of whoever asks where a value came from
 const FOR_CODE: u32 = 512; // With those of whoever makes a program of the formulas
 const FOR_SOME: u32 = 1024; // And only some objects are new, some functions are outside, and so on
+const BEGINS: u32 = 8192; // In several places in the middle, one after the other
 const KEEPS: u32 = 4096; // By a rule some nodes stay known, some functions are cut on their own, and lists are told whole
 
 #[inline]
@@ -629,6 +630,8 @@ struct Question<'a> {
     log: (u64, u64),
     settings: Settings,
     steps: &'a [u8],
+    /// Where it begins, if that is not at the beginning
+    parts: &'a [u8],
 }
 /// What test/core-walk.js asks, and what it gets.
 pub fn answer(question: &[u8], clock: &dyn Fn() -> u64) -> Result<Vec<u8>, Fault> {
@@ -646,7 +649,9 @@ pub fn answer(question: &[u8], clock: &dyn Fn() -> u64) -> Result<Vec<u8>, Fault
     let walks = bytes.number()?;
     let size = bytes.number()? as usize;
     let steps = bytes.take(size)?;
-    let asked = Question { how, every, log, settings, steps };
+    let size = bytes.number()? as usize;
+    let parts = bytes.take(size)?;
+    let asked = Question { how, every, log, settings, steps, parts };
     let mut shared = Shared { keys, ..Shared::default() };
     let mut out = Vec::new();
     for _ in 0..walks {
@@ -656,6 +661,18 @@ pub fn answer(question: &[u8], clock: &dyn Fn() -> u64) -> Result<Vec<u8>, Fault
         (out, texts) = walked(state, &asked, clock);
     }
     Ok(out)
+}
+fn run_parts<E: Eyes>(walk: &mut Walk<'_, E>, parts: &[u8]) -> Result<(), Fault> {
+    let bytes = &mut Bytes::new(parts);
+    walk.state.read_things(bytes)?;
+    for _ in 0..bytes.number()? {
+        walk.state.steps = bytes.long()?;
+        let end = bytes.long()? as usize;
+        let beginning = walk.state.read_beginning(bytes)?;
+        walk.begin(beginning, end);
+        walk.run()?;
+    }
+    Ok(())
 }
 fn walked<const IS_PROGRAM: bool>(state: State, asked: &Question, clock: &dyn Fn() -> u64) -> (Vec<u8>, Texts) {
     let eyes = Digest::<IS_PROGRAM> {
@@ -678,7 +695,7 @@ fn walked<const IS_PROGRAM: bool>(state: State, asked: &Question, clock: &dyn Fn
     };
     let begun = clock();
     let mut walk = Walk::new(state, eyes, &asked.steps, asked.steps.len());
-    let fault = walk.run().err();
+    let fault = if asked.how & BEGINS == 0 { walk.run() } else { run_parts(&mut walk, asked.parts) }.err();
     let took = clock() - begun;
     let Walk { state: mut s, mut eyes, .. } = walk;
     eyes.help(&mut s, |helped, _| helped.ends());

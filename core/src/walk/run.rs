@@ -87,8 +87,10 @@ impl<'a, E: Eyes> Walk<'a, E> {
         let (what_word, about) = (self.word()?, self.word()?);
         let s = &mut self.state;
         let what = What::of(s.words.text(what_word).as_bytes());
-        s.objects.push(Object { id, what, what_word, about });
-        set(&mut s.by_object, id, Val::Object(s.objects.len() as u32 - 1));
+        if !s.is_known(&s.by_object, id) {
+            s.objects.push(Object { id, what, what_word, about });
+            set(&mut s.by_object, id, Val::Object(s.objects.len() as u32 - 1));
+        }
         s.newest = s.newest.max(id);
         if what == What::Array {
             let length = number_of_text(s.words.text(about));
@@ -120,7 +122,9 @@ impl<'a, E: Eyes> Walk<'a, E> {
             s.cuts.push(CutText { id: id as u64, length, beginning });
             Val::Cut(s.cuts.len() as u32 - 1)
         };
-        set(&mut s.by_text, id, v);
+        if !s.is_known(&s.by_text, id) {
+            set(&mut s.by_text, id, v);
+        }
         Ok(())
     }
 
@@ -326,12 +330,7 @@ impl<'a, E: Eyes> Walk<'a, E> {
         }
         s.frames.push(Frame {
             code,
-            registers: Vec::new(),
-            count: 0,
             acc,
-            next: 0,
-            last: None,
-            pending: None,
             id: s.position,
             given,
             passed: passed.clone(),
@@ -340,20 +339,8 @@ impl<'a, E: Eyes> Walk<'a, E> {
             newest: s.newest,
             since,
             ghosts: s.ghosts,
-            inner: 0,
-            scopes: Vec::new(),
-            withs: Vec::new(),
-            catches: Vec::new(),
-            thrown: None,
-            call: None,
-            entry: -1,
-            failed: None,
-            was: NONE,
-            returned: NONE,
-            entered: false,
-            is_ghost: false,
-            set: None,
             forms,
+            ..Frame::default()
         });
         s.ghosts = 0;
         let text = self.eyes.enter(&mut self.state);
@@ -549,7 +536,7 @@ impl<'a, E: Eyes> Walk<'a, E> {
         }))
     }
 }
-fn set(list: &mut Vec<Val>, id: u32, v: Val) {
+pub(super) fn set(list: &mut Vec<Val>, id: u32, v: Val) {
     let at = id as usize;
     if at >= list.len() {
         list.resize(at + 1, Val::Undefined);
