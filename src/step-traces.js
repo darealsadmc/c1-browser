@@ -15,6 +15,7 @@ import { runNotes, traceRun, unreached } from './trace-run.js';
 
 const MEGABYTE = 1 << 20;
 const RUNS = 'the script runs, with every step written down';
+const HELD = 112; // Megabytes of steps. The ring in engine/v8/run.cc has 128, and all other records lie in it as well
 const PATIENCE = 600_000; // Milliseconds, only for a script that never ends
 const LARGEST = 1 << 28; // Characters the test program may print
 
@@ -44,7 +45,7 @@ export async function traceOf(source, fetch, most, keep, { isWhole = false, befo
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'c1-vm-'));
   const out = path.join(folder, 'trace.c1rec');
   const script = path.join(folder, 'script.js');
-  const { megabytes, why, memory } = traceRoom(folder);
+  const { megabytes, why, memory } = traceRoom(folder, { held: HELD });
   try {
     fs.writeFileSync(script, source);
     const args = [`--trace=${out}`, isWhole ? '--steps=all' : '--steps'];
