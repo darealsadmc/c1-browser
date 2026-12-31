@@ -591,6 +591,7 @@ class Stretch {
   seen = []; // What such a call saw in a place that was written again behind it: [place, write]
   makes = []; // Functions that were put into the list of handlers
   aside = []; // What functions of others wrote: [place, value]
+  shortest = new Map(); // Number of a list -> how long it was when it was shortest, if anything took entries off
   changed = null; // Object that a built-in function changed -> all that happened to it from then on
   unnamed = new Set(); // Objects that it wrote to under a name that nobody knows, see putUnnamed()
   known = new Map(); // What functions gave whose result depends on nothing else, by their formula
@@ -1095,7 +1096,7 @@ function cut(records, dispatch, about, most) {
         if (unclear.has(node)) return ['given', 'written before'];
         if (node.from && !isAsRead) return of(node.from);
         // A value that was decoded from the program has no place of its own.
-        if (node.cell) stretch.reads.set(node.cell, v);
+        if (node.cell && !(stretch.reads.has(node.cell) && wasTaken(object.v, key.v))) stretch.reads.set(node.cell, v);
         const f = [node.as ?? 'cell', of(object), of(key)];
         const isNamedByObject = typeof key.v === 'symbol' || key.v instanceof Ref;
         if (isNamedByObject || (typeof object.v === 'string' && typeof key.v === 'string'))
@@ -1238,7 +1239,7 @@ function cut(records, dispatch, about, most) {
       const contents = shadow.contentsOf(v, isFlat);
       run.looks += contents.length;
       for (const [cell, value] of contents)
-        if (!stretch.writes.has(cell)) {
+        if (!stretch.writes.has(cell) && !wasTaken(v, Number(cell.slice(cell.indexOf('.') + 1)))) {
           if (!stretch.reads.has(cell)) stretch.reads.set(cell, value);
           // One that was read before is read again behind the move, and then holds something else.
           stretch.began ??= new Map();
@@ -1819,7 +1820,8 @@ function cut(records, dispatch, about, most) {
       !node.from &&
       isMemory(object, key) &&
       !stretch.writes.has(node.cell) &&
-      !takenAway.has(node)
+      !takenAway.has(node) &&
+      !wasTaken(object.v, key.v)
     )
       stretch.reads.set(node.cell, node.v);
     if (first && run) handlers.found(node);
@@ -2154,8 +2156,12 @@ function cut(records, dispatch, about, most) {
   };
   // Whether the instruction itself took away what was there. What it finds behind that says nothing of the time before.
   const hasGone = ({ id }, key) => typeof key === 'number' && key >= stretch.shorter?.get(id)?.from;
+  // Whether an entry lies where the instruction took another one off, with a built-in function as well: what is there
+  // now was moved or put there since.
+  const wasTaken = ({ id }, key) => typeof key === 'number' && key >= stretch.shortest.get(id);
   // How short a list was in an instruction, and how long before that.
   const shortens = ({ id }, now, was) => {
+    stretch.shortest.set(id, Math.min(now, stretch.shortest.get(id) ?? now));
     const told = stretch.changed?.get(id);
     if (told) return void told.push((n) => states.shorten(id, { from: now, to: was }, run.index, n));
     stretch.shorter ??= new Map();
@@ -2236,6 +2242,7 @@ function cut(records, dispatch, about, most) {
   // What a function of a handler reads by itself was there before the instruction, unless that wrote it.
   const sees = ({ op, cell, from, v }, object, key) => {
     if (op !== 'cell' || !cell || from || v === OTHER || !isKept(object, key) || isWritten(cell)) return;
+    if (wasTaken(object.v, key.v)) return;
     if (!stretch.reads.has(cell)) stretch.reads.set(cell, v);
   };
   const isWritten = (cell) => stretch.writes.has(cell) || stretch.aside.some(([place]) => place === cell);
@@ -2250,7 +2257,9 @@ function cut(records, dispatch, about, most) {
     const length = shadow.lengthOf(receiver.v);
     if (isBackward && length === undefined) return;
     const see = (n, at) => {
-      const cell = `${receiver.v.id}.${isBackward ? length - 1 - n : n}`;
+      const key = isBackward ? length - 1 - n : n;
+      const cell = `${receiver.v.id}.${key}`;
+      if (wasTaken(receiver.v, key)) return;
       if (at < given.length && given[at] !== OTHER && !isWritten(cell) && !stretch.reads.has(cell))
         stretch.reads.set(cell, given[at]);
     };
