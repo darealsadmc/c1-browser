@@ -251,6 +251,7 @@ class C1Answers::Realm : public c1::AnswerSink {
     owner_->recorder_->writer().Begin(Kind::kAnswerText, number_, Now())
         .U64(Id::kObject, number).U64(Id::kType, static_cast<uint64_t>(kind)).Bytes(Id::kValue, base::as_byte_span(text)).Commit();
   }
+  uint64_t Room() const override { return owner_->recorder_->writer().room(); }
 
   const raw_ref<C1Answers> owner_;
   const uint32_t number_;

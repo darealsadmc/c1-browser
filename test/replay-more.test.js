@@ -238,3 +238,20 @@ test('styles are kept only where something moves', { timeout: 60000 }, async (t)
     assert.ok(stylesKept(moving).length > 0);
   });
 });
+
+// 53 MB within a second or two, and no two readings alike. An audio page does that, and shields change what it reads.
+const BUFFERS = page(`(async () => {
+  const sound = new AudioBuffer({ length: 44100, sampleRate: 44100 });
+  for (let n = 0; n < 300; n++) {
+    sound.getChannelData(0)[n] = n + 1;
+    if (n % 10 === 9) await new Promise((r) => setTimeout(r, 25));
+  }
+  out.sum = sound.getChannelData(0).reduce((a, b) => a + b);
+  send();
+})();`);
+test('hundreds of buffers at once are all kept', { timeout: 60000, todo: 'comes with build 53' }, async (t) => {
+  const first = await (await site(t, BUFFERS))();
+  const kinds = answersOf(first, 'AudioBuffer.getChannelData').map(({ kind }) => kind);
+  assert.ok(kinds.length > 290, `${kinds.length} readings`);
+  assert.equal(kinds.filter((kind) => kind === ANSWER.notKept || kind === ANSWER.digest).length, 0);
+});

@@ -184,7 +184,7 @@ asked, and after the first 2,000 runs of an API for all but every 16th.
 | 14 digest, since build 53 | kind, size in bytes, 8 bytes of digest (`HashText` in engine/answers.h) of a text that was not kept |
 
 `AnswerText` (61) holds a text or buffer of more than 256 bytes: `Object` is its number, `Type` its kind. It is always written before the
-entry that uses it. Together these may take 8 MB a second for each thread; beyond that only the digest of an answer is written. A replay gives the browser's own answer there, and counts it as
+entry that uses it. Together these may take 8 MB a second for each thread. A buffer past that is still kept while half of the ring is free, up to 256 MB for each thread; beyond that only the digest of an answer is written. A replay gives the browser's own answer there, and counts it as
 the recorded one when the digest is the same.
 
 `Tape` (62) is `Type` ("page" or "worker"), `Url`, `Path` and `Value`, packed the same way with all texts inside. `Order` holds the turns of the

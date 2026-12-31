@@ -26,7 +26,9 @@ static_assert(WithoutNonce("https://a.b/c?d#e") == "https://a.b/c" && WithoutNon
 struct Sink : AnswerSink {
   void Entries(std::span<const uint8_t> packed) override { bytes.insert(bytes.end(), packed.begin(), packed.end()); records++; }
   void Text(uint64_t, AnswerKind, std::string_view) override { texts++; }
+  uint64_t Room() const override { return room; }
   std::vector<uint8_t> bytes;
+  uint64_t room = 0;
   int records = 0, texts = 0;
 };
 Answer Number(double n) { return {AnswerKind::kNumber, n, {}}; }
@@ -415,6 +417,22 @@ void Limits() {
   CHECK(a.Afford(8 << 20, 0) && !a.Afford(1, 0) && a.Afford(4 << 20, 500'000'000) && !a.Afford(1 << 20, 500'000'000));
 }
 
+// An audio page reads 506 buffers in a moment, each another one: the shields change them at every reading.
+void ManyBuffers() {
+  auto read = [](Page& page, AnswerKind kind) {
+    for (int i = 0; i < 506; i++) page.Call("AudioBuffer.getChannelData", {kind, 0, std::string(200000, 'x') + std::to_string(i)});
+    return page.sink.texts;
+  };
+  Page free, busy, pictures;
+  free.sink.room = pictures.sink.room = 16 << 20;
+  busy.sink.room = 8 << 20;
+  CHECK(read(free, AnswerKind::kBytes) == 506);
+  CHECK(read(busy, AnswerKind::kBytes) < 45);  // The rest of the ring is for others.
+  CHECK(read(pictures, AnswerKind::kLatin1) < 45);
+  Allowance a;
+  CHECK(a.AffordBuffer(Allowance::kBuffers - 1, uint64_t{1} << 40) && !a.AffordBuffer(2, uint64_t{1} << 40) && a.AffordBuffer(1, uint64_t{1} << 40));
+}
+
 // What a real recorder would write; src/tape.js turns it into the tape that is read below.
 std::vector<uint8_t> Sample() {
   constexpr uint64_t kCapacity = 1 << 20;
@@ -432,6 +450,7 @@ std::vector<uint8_t> Sample() {
     void Text(uint64_t number, AnswerKind kind, std::string_view text) override {
       w.Begin(Kind::kAnswerText, realm, 10).U64(Id::kObject, number).U64(Id::kType, static_cast<uint64_t>(kind)).Bytes(Id::kValue, {reinterpret_cast<const uint8_t*>(text.data()), text.size()}).Commit();
     }
+    uint64_t Room() const override { return 0; }
     StreamWriter& w;
     uint32_t realm;
     std::string url;
@@ -581,6 +600,7 @@ int main(int argc, char** argv) {
   InPlace();
   Holes();
   Limits();
+  ManyBuffers();
   MovedLines();
   if (argc > 1) {
     const std::string folder(argv[1]);

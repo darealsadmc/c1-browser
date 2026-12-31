@@ -195,9 +195,17 @@ class Allowance {
     room_ -= bytes;
     return true;
   }
+  // Buffers past that. A page can read hundreds within a second, and what the shields put into them no replay makes again. They get what is
+  // `free` in the ring at this moment, as long as enough of it is left for all other records.
+  static constexpr uint64_t kBuffers = 256 << 20, kLeftFree = 8 << 20;
+  bool AffordBuffer(size_t bytes, uint64_t free) {
+    if (bytes > buffers_ || free < kLeftFree + bytes) return false;
+    buffers_ -= bytes;
+    return true;
+  }
 
  private:
-  uint64_t room_ = kBytesPerSecond, filled_ = 0;
+  uint64_t room_ = kBytesPerSecond, filled_ = 0, buffers_ = kBuffers;
 };
 
 // Where the packed answers go.
@@ -207,6 +215,8 @@ class AnswerSink {
   virtual void Entries(std::span<const uint8_t> packed) = 0;
   // A long text, by the number that later entries use for it.
   virtual void Text(uint64_t number, AnswerKind kind, std::string_view text) = 0;
+  // How many bytes can be written now without waiting for the reader
+  virtual uint64_t Room() const = 0;
 };
 
 // The answers one realm was given, in the order of its calls of each API.
@@ -289,7 +299,8 @@ class AnswerLog {
   static uint64_t TextKey(const Run& run) { return ApiCalls::Mix(run.hash, static_cast<uint64_t>(run.kind)); }
   bool KeepLong(const Run& run, std::string_view text, uint64_t now) {
     if (texts_.contains(TextKey(run))) return true;
-    if (texts_.size() >= 2 * kMostTexts || !allowance_.Afford(text.size(), now)) return false;
+    if (texts_.size() >= 2 * kMostTexts) return false;
+    if (!allowance_.Afford(text.size(), now) && !(run.kind == AnswerKind::kBytes && allowance_.AffordBuffer(text.size(), sink_.Room()))) return false;
     texts_.emplace(TextKey(run), ++last_text_);
     sink_.Text(last_text_, run.kind, text);
     return true;
