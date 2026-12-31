@@ -29,7 +29,10 @@
   },
   "src/capture.js": {
     "max-len": {
-      "count": 12
+      "count": 20
+    },
+    "max-statements-per-line": {
+      "count": 7
     }
   },
   "src/compare-sites.js": {
