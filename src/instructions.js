@@ -676,7 +676,9 @@ export function blockOf(n, { live, fixed, operands, functions, lists, tables, le
       const isSeenByCall = () => e.target && isLookedAt(e.target[0], w.calls.slice(was.since, e.since), tables);
       if (was && !was.isSeen && !isSeenByCall()) effects.splice(earlier, 1);
       const { since, isHandler, isSeen, low } = e;
-      if (low || !same(to, f)) effects.push({ to, f, since, isHandler, isSeen, low });
+      // `list[2] = list[2]` makes a short list longer.
+      const isNothing = same(to, f) && (!e.target || to[2][1] === 'length' || tables.isKept(e.target[0]));
+      if (low || !isNothing) effects.push({ to, f, since, isHandler, isSeen, low });
     }
     const way = withoutUnused({
       conditions: [
