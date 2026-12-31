@@ -416,7 +416,8 @@ export class Taint {
   #catch(frame) {
     frame.opaque = null;
     const { acc } = frame;
-    if (this.#thrown && isSame(this.#thrown.v, acc.v)) this.#by.set(acc, this.#thrown);
+    // After an `await` that failed, it is the same node: nothing is made of itself.
+    if (this.#thrown && this.#thrown !== acc && isSame(this.#thrown.v, acc.v)) this.#by.set(acc, this.#thrown);
     this.#thrown = null;
   }
 
@@ -538,7 +539,7 @@ export class Taint {
     if (name !== 'InvokeIntrinsic') return false;
     const [generator, node] = listed;
     if (operands[0] === INTRINSIC.await) this.#promises.waits(generator, node, code);
-    else if (operands[0] === INTRINSIC.resolve) this.#promises.ends(acc.v, node);
+    else if (operands[0] === INTRINSIC.resolve || operands[0] === INTRINSIC.reject) this.#promises.ends(acc.v, node);
     else return operands[0] === INTRINSIC.enter;
     if (acc.v instanceof Ref) this.#born.add(acc.v.id);
     return true;
@@ -561,7 +562,7 @@ export class Taint {
   // `node` is what came out of one of the promises `from`.
   #comesOut(node, from) {
     const { v } = node;
-    const found = this.#oneOf(from.map((one) => this.#settledWith(one)));
+    const found = this.#oneOf(from.map((one) => this.#settledWith(one)).map((one) => this.#failedWith(one, v)));
     if (!found || (v instanceof Ref && found.v instanceof Ref && v.id === found.v.id)) return;
     if (v === undefined && found.v === undefined) return;
     const isIt = found.op === 'made' || isSame(found.v, v);
@@ -571,6 +572,12 @@ export class Taint {
       for (const [n, entry] of found.entries) this.#put(v.id, n, entry);
       this.#born.add(v.id);
     } else this.#adopt(v, by);
+  }
+  // all() gives a list. Anything else is what one of its promises failed with.
+  #failedWith(found, v) {
+    if (!found?.entries || (v instanceof Ref && v.what === 'Array')) return found;
+    const all = [...found.entries.values()];
+    return all.find((one) => isSame(one.v, v)) ?? this.#oneOf(all);
   }
   // The node of what is in a promise, or one made of all that can be in it.
   #settledWith(from, depth = 0) {

@@ -86,7 +86,7 @@ export class Promises {
     const [first] = given;
     if (isRef(self?.v) && self.v.what === 'native' && self.v.about === 'Promise') {
       const list = () => (isRef(first?.v) ? fieldsOf(first.v) : new Map());
-      if (name === 'resolve') this.#settle(out, { node: first });
+      if (name === 'resolve' || name === 'reject') this.#settle(out, { node: first });
       else if (name === 'all') this.#settle(out, { entries: list() });
       else if (name === 'race' || name === 'any') this.#settle(out, { some: [...list().values()] });
       else return false;
@@ -103,7 +103,7 @@ export class Promises {
       state.node = null;
     }
     const failed = name === 'catch' ? first : name === 'then' ? given[1] : undefined;
-    if (isScript(failed?.v)) this.#reacts(failed.v, { nodes: [], states: [state] });
+    if (isScript(failed?.v)) this.#reacts(failed.v, { nodes: [self], states: [state] });
     return true;
   }
   #reacts({ about }, reaction) {
