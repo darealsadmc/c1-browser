@@ -380,7 +380,7 @@ const formulasOf = (blocks) =>
 
 // The lists that only the interpreter uses, always at places that are known: its registers, and stacks of a known
 // height.
-function ownLists(instructions) {
+export function ownLists(instructions) {
   const own = new Map();
   const see = (f, asList) => {
     const isRoot = (g) => g[0] === 'var' || g[0] === 'object';
@@ -747,6 +747,37 @@ const isPopped = (last, s) =>
 
 // Code of the program from one place on: what a run did, and all others that began there. Functions that the program
 // calls by running the interpreter again are only named in it.
+/**
+ * All instructions with their operands filled in. `made`: what instructionsOf() gives, which gets the instructions that
+ * no step reached as well. `about`: see blockOf().
+ */
+export function writtenOf(made, about, { lifted, explained }) {
+  const { found } = made;
+  const written = [...found.values()].map((n) => blockOf(n, about));
+  // Where no step went, as far as the copy of the program tells.
+  const unseen = new NeverRan(lifted, explained, made);
+  for (const b of written) {
+    for (const { end, way } of b.ways) {
+      const isAddress = end.go !== undefined && /^\d+$/.test(end.go) && !found.has(end.go);
+      const n = isAddress && !about.functions ? unseen.add(Number(end.go), found.get(b.id), way) : null;
+      if (n) written.push(blockOf(n, about));
+    }
+  }
+  // What stands in the code as a number, or not at all. What no instruction ever writes to is the same everywhere.
+  const { constants } = explained.operands;
+  const built = [...about.fixed, ...made.keys].filter((f) => f[0] !== 'var' || !constants.has(f[1]));
+  for (const b of written) {
+    for (const w of b.ways) {
+      const [from, to] = [found.get(b.id), found.get(w.end.go)];
+      if (!to || w.end.call || typeof w.way.ends === 'string') continue;
+      const entry = joined(from, w.way, to, built, made.untried);
+      if (entry) w.end = { ...w.end, go: entry.id };
+      else w.end = { stop: `never went from ${from.pc} to ${to.pc}, where something can be different` };
+    }
+  }
+  return written;
+}
+
 function functionOf({ lifted, explained, guests, naming }, guest) {
   const { operands } = explained;
   const made = instructionsOf(lifted, explained, guest.runs, guests);
@@ -783,29 +814,7 @@ function functionOf({ lifted, explained, guests, naming }, guest) {
     if (!lists.has(key)) rests.add(`an address to go back to left alone in ${text(JSON.parse(key))}`);
   const { byteAt } = made.untried;
   const about = { live: made.live, fixed, operands, functions, lists, tables, leave, outputs, byteAt };
-  const written = nodes.map((n) => blockOf(n, about));
-  // Where no step went, as far as the copy of the program tells.
-  const unseen = new NeverRan(lifted, explained, made);
-  for (const b of written) {
-    for (const { end, way } of b.ways) {
-      const isAddress = end.go !== undefined && /^\d+$/.test(end.go) && !found.has(end.go);
-      const n = isAddress && !functions ? unseen.add(Number(end.go), found.get(b.id), way) : null;
-      if (!n) continue;
-      made.withoutLoops(n.id, n);
-      written.push(blockOf(n, about));
-    }
-  }
-  // What stands in the code as a number, or not at all. What no instruction ever writes to is the same everywhere.
-  const built = [...fixed, ...made.keys].filter((f) => f[0] !== 'var' || !operands.constants.has(f[1]));
-  for (const b of written) {
-    for (const w of b.ways) {
-      const [from, to] = [found.get(b.id), found.get(w.end.go)];
-      if (!to || w.end.call || typeof w.way.ends === 'string') continue;
-      const entry = joined(from, w.way, to, built, made.untried);
-      if (entry) w.end = { ...w.end, go: entry.id };
-      else w.end = { stop: `never went from ${from.pc} to ${to.pc}, where something can be different` };
-    }
-  }
+  const written = writtenOf(made, about, { lifted, explained });
   const scopes = nameScopes(
     written,
     tables,
