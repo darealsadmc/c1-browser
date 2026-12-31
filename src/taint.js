@@ -2312,8 +2312,8 @@ export class Taint {
     const rest = ref ? this.#rest(ref, true) : node;
     const names = (ref && this.#names.get(ref.id)) ?? new Map();
     const list = Array.isArray(is);
-    // The name of a field that a built-in put there came the same way as its value.
-    const unseen = !list && ref && rest ? this.sources(maybe(rest)) : NONE;
+    // The name of a field that a built-in put there came the same way as its value, also in an object inside another.
+    const unseen = !list && rest ? this.sources(maybe(rest)) : NONE;
     const nameFrom = (key) =>
       names.has(key) ? this.sources(names.get(key)) : fields?.has(key) || fields?.has(Number(key)) ? NONE : unseen;
     const parts = Object.entries(is).flatMap(([key, value], n) => {

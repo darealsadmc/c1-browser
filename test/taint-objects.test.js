@@ -140,6 +140,28 @@ for (const [name, code] of Object.entries(SHARED))
       const from = follow(recording.records).handed.flatMap(({ pieces }) => pieces.flatMap((p) => [...p.from.keys()]));
       assert.deepEqual([...new Set(from)], later.startsWith('l[0] = M') ? ['Math.random'] : []);
     });
+// The object with the name is inside another one, and a built-in made that one anew. [program, sources of the name]
+const INSIDE = {
+  'entries and back': ['Object.fromEntries(Object.entries({ a: o }))', MAY],
+  'JSON and back': ['JSON.parse(JSON.stringify({ a: [o] }))', MAY],
+  'in a group': ["Object.groupBy([o], () => 'x')", MAY],
+  'only written': ['{ a: { b: o } }', SURE],
+};
+for (const [name, [code, want]] of Object.entries(INSIDE))
+  test(`a name made of a reading is found inside: ${name}`, { skip }, async () => {
+    const { recording } = await run(
+      `const o = { p: 1, ['f' + Math.random()]: 2 }; Symbol.for(JSON.stringify(${code}));`,
+      true,
+      undefined,
+      ['--steps'],
+    );
+    const { pieces } = follow(recording.records).handed[0];
+    const from = pieces.filter(({ text }) => text.includes('0.')).flatMap((p) => [...p.from]);
+    assert.deepEqual(
+      from.map(([source, how]) => `${source}:${how}`),
+      [want],
+    );
+  });
 test('a name that the script wrote is no reading', { skip }, async () => {
   const code = `const r = Math.random(), o = { p: r, q: 1 }, s = JSON.stringify; Symbol.for(s({ ...o }) + s(Object.assign({}, o)));`;
   const { recording } = await run(code, true, undefined, ['--steps']);
