@@ -6,6 +6,7 @@ pub mod lists;
 pub mod names;
 pub mod ordered;
 pub mod parts;
+pub mod promises;
 pub mod sets;
 pub mod sources;
 pub mod store;

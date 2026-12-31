@@ -11,6 +11,7 @@ import { OTHER, Ref } from '../src/shadow.js';
 import { Bytes, kindOfClass, kindOfMethod } from '../src/taint-bytes.js';
 import { Lists, placeOf } from '../src/taint-lists.js';
 import * as known from '../src/taint-names.js';
+import { Promises } from '../src/taint-promises.js';
 import { add, Taint } from '../src/taint.js';
 import * as parts from '../src/text-parts.js';
 import { programOf as built, skip } from './core.js';
@@ -739,4 +740,137 @@ test('letters of texts that are changed in random ways have the same sources in 
   const says = compare([...random, ...long], partsFromJavaScript, (one) => one);
   const known = says.flat().filter((one) => one?.[1].some((from) => from.length));
   assert.ok(known.length > says.length * 2, `${known.length} texts have sources`);
+});
+
+// ---- What a promise is settled with
+/** src/taint-promises.js as c1-compare drives the promises of the core. A node is a number. */
+function promisesFromJavaScript({ do: all }) {
+  const promises = new Promises();
+  const [nodes, calls, reactions, objects] = [[], new Map(), [], new Map()];
+  const codes = Array.from({ length: 9 }, (_, start) => ({ script: 1, start }));
+  const about = { promise: ['object', ''], class: ['native', 'Promise'], other: ['native', 'Object'], object: ['object', 'Blob'] }; // prettier-ignore
+  const objectOf = ([id, what]) => {
+    if (!objects.has(id)) objects.set(id, new Ref(id, ...(about[what] ?? ['function', `1:${what}`])));
+    return objects.get(id);
+  };
+  const valueOf = (v) => (Array.isArray(v) ? objectOf(v) : v === null ? undefined : typeof v === 'object' ? OTHER : v);
+  const of = (list) => list.map((n) => nodes[n]);
+  const ids = (list) => [...list].map((node) => node.id);
+  const callOf = (n) => (calls.has(n) ? calls.get(n) : calls.set(n, {}).get(n));
+  const run = {
+    node: (v) => void nodes.push({ id: nodes.length, op: 'const', args: [], v: valueOf(v) }),
+    gave: (v, maker) => void promises.gave(nodes[v].v, nodes[maker]),
+    resolver: (call, v) => void promises.resolver(callOf(call), nodes[v].v),
+    made: (call, v) => void promises.made(call === null ? undefined : callOf(call), nodes[v].v),
+    resolves: (v, node) => promises.resolves(nodes[v].v, [nodes[node]]),
+    waits: (generator, node, code) => void promises.waits(nodes[generator], nodes[node], codes[code]),
+    ends: (out, node) => void promises.ends(nodes[out].v, nodes[node]),
+    runsWith: (list, v) => {
+      const generators = of(list).map((node) => node.v.id);
+      return promises.runsWith(generators, nodes[v].v);
+    },
+    goesOn: (generator, code, v) => ids(promises.goesOn(nodes[generator], codes[code], nodes[v].v)),
+    called: (name, self, given, out, fields) => {
+      const call = { name, self: nodes[self], given: of(given) };
+      return promises.called(call, nodes[out].v, () => new Map(of(fields).entries()));
+    },
+    has: (code) => promises.hasReactions(codes[code]),
+    reaction: (code, v) => {
+      const reaction = promises.reaction(codes[code], nodes[v].v);
+      if (reaction) reactions.push(reaction);
+      return reaction ? [ids(reaction.nodes), reaction.states.length] : null;
+    },
+    gives: (n, node) => {
+      if (reactions[n]) promises.gives(reactions[n], nodes[node]);
+    },
+    settled: (node) => {
+      const found = promises.settled(nodes[node]);
+      if (!found) return null;
+      if (found.op) return found.id;
+      if (found.some) return ['some', ids(found.some)];
+      if (found.entries) return ['entries', [...found.entries].map(([key, one]) => [key, one.id])];
+      if (found.parts) return ['parts', ids(found.parts)];
+      return found.maker ? ['maker', found.maker.id] : [];
+    },
+  };
+  return all.map(([what, ...given]) => run[what](...given)).filter((answer) => answer !== undefined);
+}
+
+/** Promises that are made, waited for and settled in any order, also in ways that no program has */
+function randomPromises(seed) {
+  const { below, pick } = randomFrom(seed);
+  const all = [];
+  const [every, promises, functions, generators, others] = [[], [], [], [], []];
+  let [id, reactions] = [0, 0];
+  const node = (v, list) => {
+    all.push(['node', v]);
+    list.push(every.length);
+    every.push(every.length);
+    return every.length - 1;
+  };
+  const plain = () => node(pick([0, 1, 2, 2.5, null, {}]), others);
+  const promise = () => node([++id, 'promise'], promises);
+  const callback = () => node([++id, below(4)], functions);
+  const generator = () => node([++id, 'object'], generators);
+  const Promise = node([++id, 'class'], []);
+  const Other = node([++id, 'other'], []);
+  for (const make of [plain, plain, plain, promise, promise, callback, callback, callback, generator, generator])
+    make();
+  const again = (n) =>
+    all.findLast(([what]) => what === 'node') && node(all.filter(([what]) => what === 'node')[n][1], []);
+  const some = () => pick([pick(every), pick(promises), pick(others)]);
+  const list = () => Array.from({ length: below(4) }, some);
+  const make = {
+    plain,
+    promise,
+    callback,
+    generator,
+    same: () => again(pick(every)), // Another node with the same value
+    gave: () => all.push(['gave', some(), some()]),
+    resolver: () => all.push(['resolver', below(3), pick(functions)]),
+    made: () => all.push(['made', below(4) ? below(3) : null, pick(promises)]),
+    resolves: () => all.push(['resolves', pick(functions), below(5) ? some() : null]),
+    waits: () => all.push(['waits', pick(generators), some(), below(3)]),
+    ends: () => all.push(['ends', pick(promises), below(5) ? some() : null]),
+    runsWith: () => all.push(['runsWith', generators.filter(() => below(3)), some()]),
+    goesOn: () => all.push(['goesOn', below(3) ? null : pick(generators), below(3), some()]),
+    then: () => {
+      const given = Array.from({ length: below(4) }, () => (below(4) ? pick(functions) : some()));
+      all.push(['called', pick(['then', 'then', 'catch', 'finally', 'thenAll']), some(), given, pick(promises), []]);
+    },
+    class: () => {
+      const name = pick(['resolve', 'reject', 'all', 'allSettled', 'race', 'any', 'withResolvers']);
+      all.push(['called', name, below(5) ? Promise : Other, list().slice(0, 1), pick(promises), list()]);
+    },
+    has: () => all.push(['has', below(4)]),
+    reaction: () => {
+      all.push(['reaction', below(4), some()]);
+      reactions++;
+    },
+    gives: () => all.push(['gives', below(reactions + 1), some()]),
+    settled: () => all.push(['settled', pick(promises)]),
+  };
+  const often = ['then', 'then', 'then', 'reaction', 'reaction', 'gives', 'waits', 'waits', 'goesOn', 'settled'];
+  for (let n = 10 + below(70); n > 0; n--) make[pick([...Object.keys(make), ...often])]();
+  for (const one of promises) all.push(['settled', one]);
+  return { part: 'promises', do: all };
+}
+
+test('what comes out of promises that are settled in random ways is the same in Rust', { skip }, () => {
+  const random = Array.from({ length: COUNT * 5 }, (_, n) => ({
+    about: `promises ${n}`,
+    line: randomPromises(SEED + n),
+  }));
+  // Promises in one another, as deep as they are looked through and one deeper
+  const deep = [999, 1000].map((count) => {
+    const nodes = Array.from({ length: count }, (_, n) => ['node', [n + 1, 'promise']]);
+    const ends = nodes.map((_, n) => ['ends', n, n + 1]);
+    return { about: `${count}`, line: { part: 'promises', do: [...nodes, ['node', 7], ...ends, ['settled', 0]] } };
+  });
+  const says = compare([...random, ...deep], promisesFromJavaScript, (one) => one);
+  assert.deepEqual(says.slice(-2), [[999], [null]]);
+  const told = says.flat().map((one) => str(one));
+  for (const what of ['some', 'entries', 'parts', 'maker'])
+    assert.ok(told.filter((one) => one.startsWith(`["${what}"`)).length > COUNT / 10, what);
+  assert.ok(told.filter((one) => /^\[\[\d+,\d+.*\],\d+\]$/.test(one)).length > COUNT / 20, 'several can be it');
 });
