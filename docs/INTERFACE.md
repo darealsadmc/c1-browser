@@ -171,6 +171,10 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
 - Overview says at its end what is behind a site (`interface/behind-view.js`, data in `src/behind.js`): hosting, delivery, server,
   framework and protection, each with the header, cookie or path that says so, and the API routes. Nothing is asked of the site. What
   other software uses as well has a `?`.
+- `Not recorded` (`interface/blind-view.js`, data in `src/blind-spots.js`) lists what the recording cannot tell: APIs whose calls were only
+  counted, or only counted after the first ones, values of which only the beginning was kept, records that were lost. At most five APIs of
+  each kind, those with the most calls first; the head has the numbers of all. It ends the Overview, and stands below a search or a filter that
+  found nothing, because there it could be taken for "the page did not do it". After a search the APIs with that text in their name come first.
 - VM (`interface/tracer-view.js`) shows the VM in a recording that holds every step of V8. `c1 vm 12:3 --keep trace.c1rec` makes one from a
   script of a session or a `.js` file; the page opens it like any other recording. A worker of its own (`interface/vm-worker.js`, answers in
   `src/vm-desk.js`) reads and lifts it with the code the command line uses, 0.2 to 0.5 ms for each step of the VM. Once that is done, going to
@@ -289,6 +293,13 @@ brave.exe --c1-interface=FOLDER                                               an
 
 A session is at most 1 GB and is removed when the browser closes. After a crash it is removed at the next start. "Keep recording" moves it to
 `C1 recordings` in the profile folder instead. `--c1-no-record` turns recording off.
+
+From build 53 on the Recordings view has the settings of the recorder (`interface/settings-view.js`; what each means is in
+[RECORDING.md](RECORDING.md), "Settings"): private windows, the size of a session, keeping each session with a limit for all, and every call
+of listed sites or of all. Each change goes to the browser alone and at once (`settings/<JSON>`); the head says when something waits for the
+next start, and what the browser rejects stands below in red and changes nothing. Without `settings` in the state they are not shown.
+The last line says `beginning removed` when the first files of a session went to make room, and `kept with each session` when the setting
+keeps it. "Keep recording" then still makes it one that no limit removes.
 
 The Recordings view lists kept recordings with their date, first sites and size, and one press opens one in the same views. For that the
 browser has to answer two more questions, which the engine does not do yet; until then the page says so and only opens files:

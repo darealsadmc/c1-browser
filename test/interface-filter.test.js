@@ -8,7 +8,7 @@ import { Site } from './shop.js';
 import { folderOf } from './vm-loop.js';
 
 const HOME = 'https://shop.example/';
-const rowsOf = `[...document.querySelectorAll('#view .row')].map((r) => r.innerText.replace(/\\s+/g, ' ').trim())`;
+const rowsOf = `[...document.querySelectorAll('#view [data-grid="network"] .row')].map((r) => r.innerText.replace(/\\s+/g, ' ').trim())`;
 const change = (selector, value, event) => `(() => {
   const node = document.querySelector(${JSON.stringify(selector)});
   node.value = ${JSON.stringify(value)};

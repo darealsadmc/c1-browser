@@ -26,6 +26,7 @@ const ORDER = Symbol('order'),
   BYTES = Symbol('bytes'),
   HEADERS = Symbol('headers'),
   LOST = Symbol('lost');
+const REQUESTS = Symbol('requests');
 const LONG = 200; // Letters of an address without a host that are shown
 
 // `a.b` as one name must not look like b in a, and "1" in JSON is not 1.
@@ -61,8 +62,8 @@ function flatten(v, at, out, depth = 0) {
 }
 
 // Beside the fields: { order: place -> names in their order, bytes: place -> what identifies the text, lost: places of
-// bodies that were sent and not recorded }.
-export const shapeOf = (f) => ({ order: f[ORDER], bytes: f[BYTES], lost: f[LOST] });
+// bodies that were sent and not recorded, requests: all of them as they were sent, see request-moves.js }.
+export const shapeOf = (f) => ({ order: f[ORDER], bytes: f[BYTES], lost: f[LOST], requests: f[REQUESTS] });
 
 // The part of an address that names the request, and what is left of it. Not every address has a host.
 function addressOf({ method, url }) {
@@ -94,13 +95,14 @@ function lostBodies(store, instance) {
 }
 
 export function fields(store, instance) {
-  const out = { [ORDER]: {}, [BYTES]: {}, [HEADERS]: {}, [LOST]: new Set() },
+  const out = { [ORDER]: {}, [BYTES]: {}, [HEADERS]: {}, [LOST]: new Set(), [REQUESTS]: [] },
     count = {};
   const lost = lostBodies(store, instance);
   for (const r of store.all("SELECT * FROM requests WHERE instance=? AND type<>'Preflight' ORDER BY id", instance)) {
     const { base, search, rest } = addressOf(r);
     const n = (count[base] = (count[base] ?? 0) + 1),
       key = `${base}#${n}`;
+    out[REQUESTS].push({ at: key, target: r.target, isScript: JSON.parse(r.initiator ?? '{}').type === 'script' });
     out[`${key} status`] = String(r.status ?? r.error);
     if (rest !== undefined) out[`${key} address`] = rest;
     else out[BYTES][`${key} query`] = summary(Buffer.from(search));
@@ -112,7 +114,11 @@ export function fields(store, instance) {
     if (!r.req_body) continue;
     flattenBody(out, `${key} body`, store.get(r.req_body));
   }
-  for (const { at, body } of messages(store, instance)) flattenBody(out, at, body);
+  for (const { at, body, kind } of messages(store, instance)) {
+    flattenBody(out, at, body);
+    // A server is told whether a message is a text or bytes, also where the letters are the same.
+    if (kind && out[BYTES][at]) out[BYTES][at] = `${kind} ${out[BYTES][at]}`;
+  }
   return out;
 }
 function flattenBody(out, at, body) {
@@ -126,6 +132,7 @@ function flattenBody(out, at, body) {
   else flatten(s, at, out);
 }
 
+const KIND = { 1: 'text', 2: 'bytes' }; // By the opcode of a message
 const CONTROL = '(8,9,10)'; // Close, ping and pong, which no page sends
 // How the two computers of WebRTC found each other. The page does not send it, or sends it itself as something else.
 const isSetup = (url, body) =>
@@ -143,7 +150,7 @@ function messages(store, instance) {
     if (isSetup(url, body)) continue;
     const base = connection(url);
     count[base] = (count[base] ?? 0) + 1;
-    out.push({ at: `${base} message#${count[base]} data`, body });
+    out.push({ at: `${base} message#${count[base]} data`, body, kind: KIND[f.opcode] });
   }
   return out;
 }
@@ -168,12 +175,18 @@ const isUnknown = (run, field) => run[LOST].size > 0 && run[LOST].has(bodyOf(fie
 export function notCompared(store, ids) {
   const lost = ids.reduce((n, i) => n + lostBodies(store, i).size, 0);
   const isOrdered = ids.every((i) => JSON.parse(store.instance(i)?.config ?? '{}').recorded);
+  const addresses = (i) =>
+    store
+      .all("SELECT method, url FROM requests WHERE instance=? AND type<>'Preflight'", i)
+      .map((r) => addressOf(r).base);
+  const isOrderLeft = ids.some((i) => new Set(addresses(i)).size > 1);
   const hasReceived = ids.some(
     (i) => store.all("SELECT 1 FROM frames WHERE instance=? AND direction='received' LIMIT 1", i).length,
   );
   return [
     ...(isOrdered ? [] : ['the order of headers, which was not recorded']),
     ...(lost ? [`the body of ${lost === 1 ? '1 request' : `${lost} requests`}, which was not recorded`] : []),
+    ...(isOrderLeft ? ['the order of requests to different addresses'] : []),
     ...(hasReceived ? ['the messages of sockets that the page received'] : []),
   ];
 }
