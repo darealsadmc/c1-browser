@@ -20,6 +20,8 @@ pub const BEFORE: Holder = 3 << 30;
 pub const MOST_IDS: u64 = 1 << 30;
 /// Objects that only the formulas have, with a number behind it
 pub const BOXES: Holder = 1 << 30;
+/// Lists in a literal that only a function of the language looks into: they never get a number in the trace.
+pub const UNNUMBERED: Holder = BOXES | 1 << 28;
 /// Scopes that there are copies of, with their number behind it
 pub const COPIES: Holder = BOXES | 1 << 29;
 

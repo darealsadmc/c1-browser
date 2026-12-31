@@ -5,7 +5,7 @@ use super::closures::Taken;
 use super::eyes::{Eyes, Glanced};
 use super::helped::{Helped, Said};
 use super::node::{Call, Node, Op, CHAR, MADE, N, NONE, OPEN};
-use super::place::{Holder, Key, Place, Table, BOXES, COPIES};
+use super::place::{Holder, Key, Place, Table, BOXES, UNNUMBERED};
 use super::search::settings;
 use super::state::{Called, Frame, LongTexts, Settings, Shared, State, CALL};
 use super::words::{What, Word};
@@ -28,6 +28,7 @@ const HELPED: u32 = 2048; // Also what the helpers of the lift say to it
 const SOURCES: u32 = 256; // With the eyes of whoever asks where a value came from
 const FOR_CODE: u32 = 512; // With those of whoever makes a program of the formulas
 const FOR_SOME: u32 = 1024; // And only some objects are new, some functions are outside, and so on
+const KEEPS: u32 = 4096; // By a rule some nodes stay known, some functions are cut on their own, and lists are told whole
 
 #[inline]
 pub fn mix(h: u32, x: u32) -> u32 {
@@ -61,6 +62,8 @@ pub struct Digest<const IS_PROGRAM: bool> {
     keys: Table<Key, u32>,
     left: Vec<N>,
     found: Vec<Holder>, // The scopes that were found last
+    rules: u32,         // How many there were
+    aside: Vec<u64>,    // The functions that are cut on their own
     a: u32,
     b: u32,
     events: u64,
@@ -277,7 +280,7 @@ impl<const IS_PROGRAM: bool> Digest<IS_PROGRAM> {
     }
     // None of those that only the formulas have
     fn is_some_object(&self, s: &State, n: N, part: u32) -> bool {
-        let is_box = s.id_of(s.v(n)).is_some_and(|id| (BOXES..COPIES).contains(&id));
+        let is_box = s.id_of(s.v(n)).is_some_and(|id| (BOXES..UNNUMBERED).contains(&id));
         !is_box && self.is_for_some(Self::number(s, s.v(n)), part)
     }
     fn aside(&self, s: &State) -> Vec<u32> {
@@ -286,6 +289,18 @@ impl<const IS_PROGRAM: bool> Digest<IS_PROGRAM> {
         } else {
             Vec::new()
         }
+    }
+    fn cut_keeping(&mut self, s: &mut State) {
+        self.rules += 1;
+        s.cut_keeping(self.rules, |s, rule, node| self.keeps(s, rule, node, Place::NONE));
+    }
+    fn tells_contents(&mut self, s: &mut State, node: N) {
+        let Some(whole) = s.nodes.args(node).first().map(|n| s.v(*n)).filter(|_| self.how & KEEPS != 0) else { return };
+        let mut more = Vec::new();
+        for (cell, v) in s.contents_of(whole, s.steps % 2 == 0) {
+            more.extend([self.place(s, cell), self.value(s, v)]);
+        }
+        self.hear(s, "contents", &[], &more);
     }
     fn place_now(s: &State) -> [u32; 2] {
         s.top().map_or([0, 0], |f| [s.function(f).number, f.last.map_or(0, |i| i.offset + 1)])
@@ -306,6 +321,9 @@ impl<const IS_PROGRAM: bool> Eyes for Digest<IS_PROGRAM> {
     fn is_memory(&self, _: Holder) -> bool {
         self.how & MEMORY != 0
     }
+    fn keeps(&mut self, s: &mut State, rule: u32, node: N, cell: Place) -> bool {
+        (self.node(s, node) >> 4).wrapping_add(rule) % 3 == 0 && !(cell.is_some() && s.nodes.get(node).cell == cell)
+    }
     fn is_for_code(&self) -> bool {
         self.how & FOR_CODE != 0
     }
@@ -315,7 +333,7 @@ impl<const IS_PROGRAM: bool> Eyes for Digest<IS_PROGRAM> {
         }
         let holder = s.id_of(v).unwrap_or(0);
         let id = Self::number(s, v);
-        (BOXES..COPIES).contains(&holder)
+        (BOXES..UNNUMBERED).contains(&holder)
             || !(self.is_for_some(id, 5) || (s.what(v) == Some(What::Function) && id % 3 == 1))
     }
     fn is_in_step(&self, s: &State) -> bool {
@@ -402,7 +420,7 @@ impl<const IS_PROGRAM: bool> Eyes for Digest<IS_PROGRAM> {
         }
     }
     fn is_own_list(&mut self, s: &mut State, list: Val) -> bool {
-        let is_box = s.id_of(list).is_some_and(|id| (BOXES..COPIES).contains(&id));
+        let is_box = s.id_of(list).is_some_and(|id| (BOXES..UNNUMBERED).contains(&id));
         !is_box && self.is_for_some(Self::number(s, list), 4)
     }
     fn takes_as_many(&mut self, s: &mut State, count: N) {
@@ -432,7 +450,9 @@ impl<const IS_PROGRAM: bool> Eyes for Digest<IS_PROGRAM> {
     }
     fn head(&mut self, s: &mut State, offset: u32) {
         self.hear(s, "head", &[], &[offset]);
-        if self.how & CUT != 0 {
+        if self.how & KEEPS != 0 {
+            self.cut_keeping(s);
+        } else if self.how & CUT != 0 {
             s.cut();
         }
         if self.how & CUT_ROUND != 0 {
@@ -479,6 +499,9 @@ impl<const IS_PROGRAM: bool> Eyes for Digest<IS_PROGRAM> {
         let mut more = vec![self.place(s, cell), was.map_or(0, of_number), yes(s.is_in_literal)];
         more.extend(self.aside(s));
         self.hear(s, "write", &[node, object, key], &more);
+        if self.how & KEEPS != 0 && s.steps % 3 == 0 {
+            s.results.insert(cell);
+        }
         self.help(s, |helped, s| helped.write(s, cell, [node, object, key]));
     }
     fn surprise(&mut self, s: &mut State, object: N, key: N, v: Val, is_new: bool) {
@@ -497,6 +520,7 @@ impl<const IS_PROGRAM: bool> Eyes for Digest<IS_PROGRAM> {
     fn call(&mut self, s: &mut State, node: N) {
         let more = self.aside(s);
         self.hear(s, "call", &[node], &more);
+        self.tells_contents(s, node);
         self.help_quietly(s, |helped, s| helped.call(s, node));
     }
     fn makes_code(&mut self, s: &mut State, nodes: &[N]) {
@@ -517,12 +541,26 @@ impl<const IS_PROGRAM: bool> Eyes for Digest<IS_PROGRAM> {
             self.hear(s, "enter", &passed, &more);
         }
         self.help_quietly(s, |helped, s| helped.enter(s));
+        if self.how & KEEPS != 0 && id % 4 == 1 {
+            self.aside.push(id);
+            s.set_aside();
+            self.cut_keeping(s);
+        }
         let is_glance = self.how & GLANCE != 0 && s.frames.len() > 1 && id % 5 == 2;
         is_glance.then(|| s.texts.add_str("glance"))
     }
     fn leave(&mut self, s: &mut State, gone: &Frame) {
         let more = [gone.id as u32, yes(gone.is_ghost), gone.last.map_or(0, |i| i.offset + 1)];
         self.hear(s, "leave", &[gone.acc], &more);
+        if self.how & KEEPS != 0 {
+            let last = s.unseen.all.last().copied().unwrap_or(Val::Undefined);
+            let more = [s.unseen.all.len() as u32, self.value(s, last)];
+            self.hear(s, "unseen", &[], &more);
+        }
+        if self.aside.last() == Some(&gone.id) {
+            self.aside.pop();
+            s.go_on();
+        }
     }
     fn caught(&mut self, s: &mut State, is_known: bool, by: N) {
         if self.how & (SOURCES | FOR_CODE) != 0 {
@@ -629,6 +667,8 @@ fn walked<const IS_PROGRAM: bool>(state: State, asked: &Question, clock: &dyn Fn
         keys: Table::default(),
         left: Vec::new(),
         found: Vec::new(),
+        rules: 0,
+        aside: Vec::new(),
         a: 1,
         b: 2,
         events: 0,

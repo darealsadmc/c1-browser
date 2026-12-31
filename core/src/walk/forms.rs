@@ -503,7 +503,7 @@ impl<E: Eyes> Walk<'_, E> {
         let was = s.v(node);
         let (Some(from), Some(to)) = (s.id_of(was), s.id_of(v)) else { return };
         s.nodes.get_mut(node).v = v;
-        let mut keys: Vec<Key> = s.named.get(&from).into_iter().flatten().copied().collect();
+        let mut keys: Vec<Key> = s.named.get(&from).map_or(Vec::new(), |names| names.all.clone());
         if let Some(length) = s.lengths.get(&from).copied() {
             s.lengths.insert(to, length);
             // Only what is known counts, and a list can say that it has 4 billion entries.

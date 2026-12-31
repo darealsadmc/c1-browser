@@ -145,8 +145,8 @@ nine are about what a call finds that was made in the same instruction.
 
 ## Not taken yet
 
-- Of what only the formulas of a program need: `keep`, `setAside`, `begin`, `unseen` and `results`. C1 does not use this
-  part yet.
+- Of what only the formulas of a program need: `begin`, for a walk from the middle of a trace. C1 does not use this part
+  yet.
 
 - What `src/structure.js` does with code that is nested very deep: from `NESTED` levels on it keeps a jump instead of one
   more level, and from `MOST_LEVELS` on it writes cases. `core/src/flow/structure.rs` nests however deep that is.
@@ -177,7 +177,8 @@ first difference, time and memory. The way `as for sources` also has the eyes th
 `runsWith`, `oneOf`, `isShared`, `isAsked` and `everyRead`, and which list was passed entry by entry.
 
 `test/core-forms.test.js` compares what only the formulas of a program need, on small programs with one form of the
-language each, in two ways: everything is new, and only some objects are new and some functions outside. Its eyes
+language each, in three ways: everything is new, only some objects are new and some functions outside, and some formulas stay known
+behind a cut, some functions are cut on their own and each list is told whole. Its eyes
 choose by the numbers in the trace, so that both sides choose the same. Of 182 faults that were planted in the Rust such
 programs showed 169. The other 13, so nobody knows whether these are the same:
 
