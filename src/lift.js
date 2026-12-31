@@ -33,7 +33,19 @@ import { MadeFunctions } from './made-functions.js';
 import { ScopeCopies } from './scope-copies.js';
 import { giveOneName, nameOutputs } from './one-name.js';
 import { joinCopies, workOf } from './same-code.js';
-import { isCode, isFixed, isLookedUp, isText, mayBeText, OTHER, Ref, Shadow, stepsOf, unnamedPlace } from './shadow.js';
+import {
+  isCode,
+  isFixed,
+  isLookedUp,
+  isText,
+  mayBeText,
+  OTHER,
+  Ref,
+  Shadow,
+  stepsOf,
+  TRIED,
+  unnamedPlace,
+} from './shadow.js';
 import { ViewsOfBytes } from './link-bytes.js';
 import { ListChanges } from './list-changes.js';
 import { isFromEnd, ListEnds } from './list-ends.js';
@@ -955,7 +967,14 @@ function cut(records, dispatch, about, most) {
   // An address, counted from the instruction, or in a loop from where the counter was when this round began.
   const address = (v, [own, inLoop]) => (stretch.here === undefined ? [own, v - step.pc] : [inLoop, v - stretch.here]);
   // Where the counter is when a stretch ends. `ip = -1` is no way from here to there: it is -1 wherever that was.
-  const standsAt = () => (stretch.moved?.op === 'const' ? num(counter) : address(counter, ['pc', 'here']));
+  // One that was kept in memory, `ip = handlers.pop()`, is what lay there.
+  const standsAt = () => {
+    const { moved } = stretch;
+    if (moved?.op === 'const') return num(counter);
+    return moved?.op === 'cell' && run.by === 1 && !stepsIn(moved)
+      ? intern(formula(moved, null))
+      : address(counter, ['pc', 'here']);
+  };
   // What the program counter holds: the address itself, or a part of it if it counts whole instructions.
   const position = (v) => {
     const f = address(v * run.by, ['pc', 'here']);
@@ -1094,6 +1113,10 @@ function cut(records, dispatch, about, most) {
         if (mayBeText(node)) (typeof v === 'string' ? joined : added).add(step.opcode);
         return ofObject(node, sum(of(a), of(b)));
       }
+      case 'global':
+        return ['global', node.name];
+      case 'threw':
+        return ['threw', stretch.calls.indexOf(node.by)];
       case 'in':
       case 'instanceof': {
         const f = [node.op, ...node.args.map(of)];
@@ -1132,6 +1155,7 @@ function cut(records, dispatch, about, most) {
   const isChosen = (callee) => !first && chosen.has(variableOf(callee));
   const called = (node, of, pure) => {
     const { callee, args, v } = node;
+    if (node.name === TRIED) return of(args[0]);
     if (node.kind === 'closure') return ['closure', makerOf(args[0].v), ...args.slice(1).map(of)];
     if (node.name === 'fresh' && args.length) return [node.kind, ...args.map(of)]; // Made of what is in others
     if (node.name === 'fresh') return ['fresh', isComplete(node) ? node.kind : 'unknown'];
@@ -1139,7 +1163,8 @@ function cut(records, dispatch, about, most) {
       const isGlobal = callee.op === 'cell' && callee.args[0].v.about === 'global';
       return ['new', isGlobal ? ['global', callee.args[1].v] : of(callee), ...args.map(of)];
     }
-    if (callee.kind === 'closure' || functions.callsStay(callee.v)) return ['invoke', of(callee), ...args.map(of)];
+    if (callee.kind === 'closure' || (callee.v !== OTHER && !isCode(callee.v)) || functions.callsStay(callee.v))
+      return ['invoke', of(callee), ...args.map(of)];
     const byName = !node.isNamesake && (callee.op !== 'cell' || isNamed(callee)) && !isChosen(callee);
     const key = callee.args?.[1]?.v;
     // `parseInt = parseFloat`: the name of the place is not that of the function which ran.
@@ -1341,6 +1366,7 @@ function cut(records, dispatch, about, most) {
     }
     const calls = stretch.calls.map((node) => ({
       f: intern(called(node, (a) => formula(a, next), false)),
+      isTried: node.name === TRIED,
       v: node.v,
       callee: node.callee?.v,
       given: (node.args ?? []).flatMap((a) => (a.v instanceof Ref ? [a.v.id] : [])),
@@ -1712,9 +1738,9 @@ function cut(records, dispatch, about, most) {
     [...dispatch.heads].some((head) => head.startsWith(`${frame.code.number}:`)) && !isInLoop(frame, dispatch.heads);
   const startsAgain = (run, code) =>
     !!code && (isApart || run.pc === undefined || run.pc.startsWith(`f${code.number}.`));
-  shadowEyes.caught = (f, isSure) => {
+  shadowEyes.caught = (f, isSure, by) => {
     if (stretch && !f.outside && !isSure)
-      stretch.conditions.push({ node: THREW, outcome: true, key: `${place(f, f.last)}!` });
+      stretch.conditions.push({ node: { op: 'threw', args: [], v: true, by }, outcome: true, key: `${place(f, f.last)}!` }); // prettier-ignore
   };
   shadowEyes.pick = (node, f, i) => {
     if (isBefore()) inputs.pick(node, f, i);
@@ -2050,7 +2076,7 @@ function cut(records, dispatch, about, most) {
       changes?.shortened(object.v, node.v, was);
       if (stretch) shortens(object.v, node.v, was);
     }
-    if (run && object.v.about === 'global') shadow.results.add(cell);
+    if (run && object.v?.about === 'global') shadow.results.add(cell);
     if (stretch && !cell && !away() && object.v instanceof Ref) return void putUnnamed(object, key, node);
     if (!stretch || !cell) return;
     if (away()) {
@@ -2408,6 +2434,5 @@ const DEEPEST = 200;
 const ALWAYS = 0.95; // Of all fetches
 const FULL = 0.6; // Of the memory. Then later steps get no formulas, and what they wrote is still known
 const BETWEEN = 256; // Steps between two times that this is asked
-const THREW = { op: 'threw', args: [], v: true };
 const ATOMS = new Set(['threw', 'to', 'var', 'cell', 'char', 'call', 'result', 'given', 'object', 'op', 'at']);
 const hasAtom = (f) => [...walk(f)].some(([op]) => ATOMS.has(op));

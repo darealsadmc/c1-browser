@@ -158,6 +158,24 @@ const classes = [
   ['DefineKeyedOwnProperty', inFunction('class P { #a = x; more() { this.#a += y; return this.#a; } } return new P().more();'), ...TWO], // prettier-ignore
 ];
 
+// What V8 throws by itself, and what the program does with it.
+const LETTERS = [[1, 'l'], [2, 'm'], [3, 'n'], [4, 'o']]; // prettier-ignore
+const failing = (names, code, back = 'e.name + y') => [names, inFunction(`try { return ${code}; } catch (e) { return ${back}; }`), ...LETTERS]; // prettier-ignore
+const faults = [
+  failing('GetKeyedProperty', 'null[x]'),
+  failing('GetKeyedProperty', 'undefined[x]', 'e.message + y'),
+  failing('GetKeyedProperty', 'null[x]', '[e instanceof TypeError, y]'),
+  failing('GetNamedProperty', 'undefined.x'),
+  failing('LdaGlobal', 'nobodyHasThis'),
+  failing('CallUndefinedReceiver0', 'x()'),
+  failing('CallProperty1', 'JSON.parse("{" + x)'),
+  failing('Construct', 'new x()'),
+  failing('Add', 'Symbol() + x'),
+  failing('ToString', '`${Symbol()}${x}`'),
+  failing('TestIn', 'x in y'),
+  failing('TestInstanceOf', 'y instanceof x'),
+];
+
 const errors = [
   [
     'Throw CreateCatchContext',
@@ -234,6 +252,7 @@ export const BYTECODES = [
   ...functions,
   ...classes,
   ...errors,
+  ...faults,
   ...names,
   ...values,
   ...modern,
