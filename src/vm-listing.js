@@ -3,6 +3,7 @@
 import { printer } from './decompile.js';
 import { isExplained } from './explain.js';
 import { numberText, UNKNOWN, walk } from './formula.js';
+import { resultsInPlace } from './listing-names.js';
 import { opcodeTable } from './operands.js';
 import { isCode, Ref } from './shadow.js';
 
@@ -21,26 +22,24 @@ const joined = (list, by) => list.filter(Boolean).join(by);
 function wayText(w, { show, statement }) {
   if (!isExplained(w)) return `${w.count}x not explained`;
   const when = [...w.chosen, ...w.conditions].map(([f, answer]) => show(answer ? f : ['!', f])).join(' && ');
-  const called = new Set();
-  const inline = (f) => {
-    if (!Array.isArray(f)) return f;
-    if (f[0] === 'result' && w.calls[f[1]]) {
-      called.add(f[1]);
-      return inline(w.calls[f[1]].f);
-    }
-    return f.map(inline);
-  };
-  const does = w.effects.map((e) => statement({ to: e.target ? ['cell', ...e.target.map(inline)] : ['var', e.place], f: inline(e.f) })); // prettier-ignore
-  const go = w.ends?.returns ? `return ${show(inline(w.ends.returns))}` : w.next ? `-> ${show(inline(w.next))}` : '';
+  const { calls, effects, inside } = resultsInPlace(
+    {
+      calls: w.calls.map((c) => c.f),
+      effects: w.effects.map((e) => ({ to: e.target ? ['cell', ...e.target] : ['var', e.place], f: e.f })),
+      asked: [...w.chosen, ...w.conditions, ...w.assumes].map(([f]) => f),
+      end: [w.ends?.returns, w.next].filter(Array.isArray),
+    },
+    show,
+  );
+  const go = w.ends?.returns ? `return ${show(inside(w.ends.returns))}` : w.next ? `-> ${show(inside(w.next))}` : '';
   const loop = typeof w.ends === 'string' ? 'goes on in a loop of the handler' : '';
-  const calls = w.calls.filter((_, n) => !called.has(n)).map((c) => `${show(c.f)};`);
   const only = w.assumes.map(([f, answer]) => show(answer ? f : ['!', f])).join(' && ');
   const at = w.at === 'start' ? '' : 'in a loop, ';
   return joined(
     [
       `${w.count}x ${at}${when && `when ${when}: `}`.trim(),
-      ...calls,
-      ...does,
+      ...calls.map((c) => `${c};`),
+      ...effects.map(statement),
       go,
       loop,
       only && `(only seen with ${only})`,
