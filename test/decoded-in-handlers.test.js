@@ -141,3 +141,167 @@ test('a loop of the program stays one, though it takes nothing from outside', { 
   const { chosen } = await chooseVm(records, resultOf);
   assert.match(decompile(chosen.lifted, chosen.explained).code, /while/);
 });
+
+// How a handler is picked
+const PICKS = {
+  'a list of functions': (all) => `const H = [${all.map((b) => `() => { ${b} }`)}]; while (!out) H[C[p++]]();`,
+  'a switch': (all) => `while (!out) switch (C[p++]) { ${all.map((b, n) => `case ${n}: { ${b} break; }`).join(' ')} }`,
+  questions: (all) =>
+    `while (!out) { const op = C[p++]; ${all.map((b, n) => `if (op === ${n}) { ${b} }`).join(' else ')} }`,
+};
+const [TEXTS, CODE] = [JSON.stringify(TABLE), JSON.stringify(PROGRAM)];
+// Runs PROGRAM with the texts and the code that lie in `texts` and `code`
+const runOf = (pick, texts, code) => {
+  const { push: _, pop: __, table: ___, ...functions } = PARTS;
+  const two = (sum) => `const b = s.pop(), a = s.pop(); s.push(a ${sum} b);`;
+  return `const C = ${code}, s = [], r = [x, y]; let p = 0, out;
+    ${Object.values(functions).join('\n    ')}
+    function get() {
+      switch (C[p++]) {
+        case 0: { const n = number(bytes()); return xor(${texts}[n], text(bytes())); }
+        case 1: return number(bytes());
+        default: return r[C[p++]];
+      }
+    }
+    ${pick(['', 's.push(get());', two('+'), two('*'), 'r[C[p++]] = s.pop();', 'out = [s.pop()];'])}
+    return out[0];`;
+};
+const machine = (pick, takes, sets, texts, code) =>
+  `class VM { constructor(${takes}) { ${sets} } run(x, y) { const me = this; ${runOf(pick, texts, code)} } }`;
+const WAYS = {
+  'a constructor': (pick) =>
+    `${machine(pick, 'K, C', 'this.K = K; this.C = C;', 'me.K', 'me.C')} const m = new VM(${TEXTS}, ${CODE}); m.run`,
+  'a constructor that copies it': (pick) =>
+    `${machine(pick, 'K, C', 'this.K = K.slice(); this.C = [...C];', 'me.K', 'me.C')}
+    const m = new VM(${TEXTS}, ${CODE}); m.run`,
+  'an object with settings': (pick) =>
+    `${machine(pick, 'o', 'this.o = o;', 'me.o.texts', 'me.o.code')}
+    const m = new VM({ texts: ${TEXTS}, code: ${CODE} }); m.run`,
+  'a function that makes the machine': (pick) =>
+    `const make = (K, code) => (x, y) => { ${runOf(pick, 'K', 'code')} }; const run = make(${TEXTS}, ${CODE}); run`,
+};
+for (const [way, of] of Object.entries(WAYS))
+  for (const [kind, pick] of Object.entries(PICKS))
+    test(`a table of the script that comes in through ${way} is a constant: ${kind}`, { skip }, async () => {
+      const source = of(pick);
+      const { reading, code } = await read(source);
+      assert.equal(reading.state, 'checked', `${reading.why}\n${code}`);
+      assert.match(code, /"sum: "/);
+      assert.match(code, /" and "/);
+      assert.doesNotMatch(code, /while|fromCharCode/);
+      const at = source.lastIndexOf(' ');
+      const own = vm.runInNewContext(`${source.slice(0, at)} (x, y) => ${source.slice(at)}(x, y)`);
+      const program = vm.runInNewContext(`(${code})`);
+      for (const input of INPUTS) assert.equal(program(...input), own(...input), `${input}\n${code}`);
+    });
+
+// r = r * 31 + K[1] * 3 + K[2] with a K that is what the machine works on, or that is not always the same
+const works = (pick) => `class VM {
+  constructor(K) { this.K = K; this.C = [1, 7, 5, 3, 1, 9, 2, 1, 5, 5, 8, 3]; }
+  run(x) {
+    const me = this, C = me.C, K = me.K; let p = 0, r = 77, out;
+    ${pick([
+      '',
+      'r = Math.imul(r, 31) + C[p++] | 0;',
+      'r = Math.imul(r, 31) + (K[1] | 0) * 3 + (K[2] | 0) | 0;',
+      'out = [r ^ (x | 0)];',
+      '',
+      'r ^= C[p++];',
+    ])}
+    return out[0];
+  }
+}`;
+const GIVEN = {
+  'all that the machine got': 'new VM([4, 8, 15]).run()',
+  'all that it got, and its method calls another one':
+    'class W extends VM { go() { return this.exec(0); } exec(n) { return this.run(n); } } new W([4, 8, 15]).go()',
+  'in the machine that a function gets': 'function start(m, x) { return m.run(x); } start(new VM([4, 8, 15]), 3)',
+  'in settings that the method gets':
+    'class W extends VM { go(o) { this.K = o.args; return this.run(o.x); } } new W().go({ args: [4, 8, 15], x: 3 })',
+  'copied from a list of the caller': 'const f = (list, x) => { return new VM([...list]).run(x); }; f([4, 8, 15], 3)',
+  'cut from a list of the caller': 'const f = (list, x) => { return new VM(list.slice()).run(x); }; f([4, 8, 15], 3)',
+};
+for (const [where, call] of Object.entries(GIVEN))
+  for (const [kind, pick] of Object.entries(PICKS))
+    test(`a list that is an input stays one, ${where}: ${kind}`, { skip }, async () => {
+      const [records] = await traceOf(`${works(pick)} ${call}`);
+      const choice = await chooseVm(records, resultOf);
+      const { code } = decompile(choice.chosen.lifted, choice.chosen.explained);
+      assert.equal(readingOf(choice).state, 'checked', code);
+      assert.match(code, /= 8, \w+ = 15/, 'both entries are parameters');
+    });
+
+test('an entry that is not always the same stays an input beside those that the code says', { skip }, async () => {
+  const call = 'const T = [4, 8, 15], m = new VM(T); T[1] = Math.random(); m.run(3)';
+  const [records] = await traceOf(`${works(PICKS['a switch'])} ${call}`);
+  const { chosen } = await chooseVm(records, resultOf);
+  assert.match(decompile(chosen.lifted, chosen.explained).code, /function vm\(\w+ = 0\.\d+/);
+});
+
+// Which of several lists the machine is made with hangs on something that came in. All of them stand in the code.
+const LISTS = `const T = [[4, 8, 15], [1, 2, 3]], N = { a: [4, 8, 15], b: [1, 2, 3] }, S = [{ k: [4, 8, 15] }, { k: [1, 2, 3] }];
+  function pick(n) { return n > 1 ? T[1] : T[0]; }
+  function find(n) { return T[n]; }`;
+const PICKED = {
+  'by ?:': 'function f(n, x) { return new VM(n > 1 ? [1, 2, 3] : [4, 8, 15]).run(x); } f(0, 3)',
+  'by if': 'function f(n, x) { let l = [4, 8, 15]; if (n > 1) l = [1, 2, 3]; return new VM(l).run(x); } f(0, 3)',
+  'out of a list': 'function f(n, x) { return new VM(T[n]).run(x); } f(0, 3)',
+  'by its name': 'function f(n, x) { return new VM(N[n]).run(x); } f("a", 3)',
+  'by a function': 'function f(n, x) { return new VM(pick(n)).run(x); } f(0, 3)',
+  'by a function, out of a list': 'function f(n, x) { return new VM(find(n)).run(x); } f(0, 3)',
+  'with the settings that it is in': 'function f(n, x) { return new VM(S[n].k).run(x); } f(0, 3)',
+  'and copied': 'function f(n, x) { return new VM([...T[n]]).run(x); } f(0, 3)',
+};
+const readOf = async (script) => {
+  const [records] = await traceOf(script);
+  const choice = await chooseVm(records, resultOf);
+  return { ...readingOf(choice), code: decompile(choice.chosen.lifted, choice.chosen.explained).code };
+};
+for (const [how, call] of Object.entries(PICKED))
+  for (const [kind, pick] of Object.entries(PICKS))
+    test(`a list that an input picks is no constant, ${how}: ${kind}`, { skip }, async () => {
+      const { state, why, code } = await readOf(`${works(pick)} ${LISTS} ${call}`);
+      assert.match(code, /= 8, \w+ = 15/, 'both entries are parameters');
+      assert.equal(state, 'checked', `${why}\n${code}`);
+      // The program with the entries of the other list, and the script that works on that one
+      const program = vm.runInNewContext(`(${code})`);
+      const own = vm.runInNewContext(`${works(pick)} (list, x) => new VM(list).run(x)`);
+      const lists = [[4, 8, 15], [1, 2, 3]]; // prettier-ignore
+      for (const [a, b, c] of lists) assert.equal(program(b, c, 77, 6), own([a, b, c], 6), code);
+    });
+
+// Here the machine is there before anything is called, and the script says nothing of what the clock does.
+const BY_CLOCK = {
+  'out of a list': 'T[Date.now() % 1]',
+  'and copied': '[...T[Math.floor(Math.random())]]',
+  'by ?:': 'Date.now() > 5 ? T[0] : T[1]',
+  'by a function': '(() => { if (Date.now() > 5) return T[0]; return T[1]; })()',
+  'with the settings that it is in': 'S[Date.now() % 1].k',
+};
+const made = (pick, which) => `${works(pick)} ${LISTS} const m = new VM(${which}); m.run(3)`;
+for (const [how, which] of Object.entries(BY_CLOCK))
+  for (const [kind, pick] of Object.entries(PICKS))
+    test(`a list that the clock picks is no constant, ${how}: ${kind}`, { skip }, async () => {
+      const { state, code } = await readOf(made(pick, which));
+      assert.match(code, /= 8, \w+ = 15/);
+      assert.match(state, /^(checked|fits)$/, code);
+    });
+for (const which of ['T[0]', 'S[0].k', '[...T[0]]'])
+  for (const [kind, pick] of Object.entries(PICKS))
+    test(`a list that nothing picks is one, ${which}: ${kind}`, { skip }, async () => {
+      const { state, code } = await readOf(made(pick, which));
+      assert.equal(state, 'checked');
+      assert.match(code, /39/, '8 * 3 + 15');
+    });
+
+test(
+  'an input that decides about the result and that the program does not have is a difference',
+  { skip },
+  async () => {
+    // Each way has a call of its own, so nothing meets again before the machine runs.
+    const call = `function f(n, x) { if (n > 1) return new VM([1, 2, 3]).run(x); return new VM([4, 8, 15]).run(x) + n; }
+    f(0, 3)`;
+    const { state } = await readOf(`${works(PICKS['a switch'])} ${call}`);
+    assert.equal(state, 'differs');
+  },
+);
