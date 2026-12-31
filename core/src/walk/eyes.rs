@@ -43,6 +43,28 @@ pub trait Eyes {
         None
     }
     fn leave(&mut self, s: &mut State, gone: &Frame) {}
+    /// What was thrown is in the accumulator now. `is_known`: the script threw it, and it is the same node.
+    fn caught(&mut self, s: &mut State, is_known: bool) {}
+    /// Which of these runs of a function, all of them stopped, can go on with this value. Without an answer none does.
+    fn runs_with(&mut self, s: &mut State, runs: &[u64], v: Val) -> Vec<u64> {
+        Vec::new()
+    }
+    /// A node for what is one of these, OPEN when they have other values. There is at least one.
+    fn one_of(&mut self, s: &mut State, nodes: &[N]) -> N {
+        nodes[0]
+    }
+    /// Whether this object can change without a write that is seen, so that nothing read there before counts
+    fn is_shared(&self, s: &State, v: Val) -> bool {
+        false
+    }
+    /// Whether this object is the browser's: each read of what the script did not write is a reading of its own.
+    fn is_asked(&self, s: &State, v: Val) -> bool {
+        false
+    }
+    /// Whether a place that was found in another way than before is a node of its own
+    fn is_every_read(&self) -> bool {
+        false
+    }
     fn glanced(&mut self, s: &mut State, frame: &Frame, range: Glanced) {}
     /// This regular expression read a text of a program.
     fn finds(&mut self, s: &mut State, expression: Holder, text: Val) {}

@@ -2,10 +2,10 @@
 //! which step, and every formula it got as a whole, with all values in it. test/core-walk.js does the same there.
 
 use super::eyes::{Eyes, Glanced};
-use super::node::{Kind, Op, CHAR, MADE, N, NONE};
+use super::node::{Call, Kind, Node, Op, CHAR, MADE, N, NONE, OPEN};
 use super::place::{Holder, Key, Place, Table};
 use super::search::settings;
-use super::state::{Frame, LongTexts, Settings, Shared, State};
+use super::state::{Frame, LongTexts, Settings, Shared, State, CALL};
 use super::{code, Walk};
 use crate::fault::Fault;
 use crate::table::Bytes;
@@ -20,6 +20,7 @@ const CUT_ROUND: u32 = 16;
 const CUT_INSIDE: u32 = 32; // Also in the middle of a bytecode
 const GLANCE: u32 = 64;
 const QUIET: u32 = 128; // Only walks, to measure the time
+const SOURCES: u32 = 256; // With the eyes of whoever asks where a value came from
 
 #[inline]
 pub fn mix(h: u32, x: u32) -> u32 {
@@ -247,6 +248,10 @@ impl<const IS_PROGRAM: bool> Digest<IS_PROGRAM> {
             s.cut_round();
         }
     }
+    // By their number, so that both languages choose the same objects
+    fn is_chosen(&self, s: &State, v: Val, part: u32) -> bool {
+        self.how & SOURCES != 0 && s.id_of(v).and_then(|id| s.id_text(id).ok()).is_some_and(|id| id % part == part / 2)
+    }
     fn place_now(s: &State) -> [u32; 2] {
         s.top().map_or([0, 0], |f| [s.function(f).number, f.last.map_or(0, |i| i.offset + 1)])
     }
@@ -324,12 +329,15 @@ impl<const IS_PROGRAM: bool> Eyes for Digest<IS_PROGRAM> {
     }
     fn enter(&mut self, s: &mut State) -> Option<u32> {
         let f = s.top()?;
-        let (passed, given) = (f.passed.clone(), f.given.clone());
+        let (passed, given, spread) = (f.passed.clone(), f.given.clone(), f.spread);
         let (itself, number, id, newest) = (f.itself, s.function(f).number, f.id, f.newest);
         if self.how & QUIET == 0 {
             let mut more = vec![number, id as u32, newest, self.value(s, itself)];
             for v in &given {
                 more.push(self.value(s, *v));
+            }
+            if self.how & SOURCES != 0 {
+                more.push(spread.map_or(0, |(_, at)| at as u32 + 1));
             }
             self.hear(s, "enter", &passed, &more);
         }
@@ -339,6 +347,42 @@ impl<const IS_PROGRAM: bool> Eyes for Digest<IS_PROGRAM> {
     fn leave(&mut self, s: &mut State, gone: &Frame) {
         let more = [gone.id as u32, yes(gone.is_ghost), gone.last.map_or(0, |i| i.offset + 1)];
         self.hear(s, "leave", &[gone.acc], &more);
+    }
+    fn caught(&mut self, s: &mut State, is_known: bool) {
+        if self.how & SOURCES != 0 {
+            let acc = s.top().map_or(NONE, |f| f.acc);
+            self.hear(s, "caught", &[acc], &[yes(is_known)]);
+        }
+    }
+    fn runs_with(&mut self, s: &mut State, runs: &[u64], v: Val) -> Vec<u64> {
+        if self.how & SOURCES == 0 {
+            return Vec::new();
+        }
+        let mut more = vec![self.value(s, v)];
+        more.extend(runs.iter().map(|id| *id as u32));
+        self.hear(s, "runsWith", &[], &more);
+        runs.to_vec()
+    }
+    fn one_of(&mut self, s: &mut State, nodes: &[N]) -> N {
+        self.hear(s, "oneOf", nodes, &[]);
+        let first = s.v(nodes[0]);
+        if nodes.iter().all(|n| *n == nodes[0]) {
+            return nodes[0];
+        }
+        let is_one = nodes.iter().all(|n| !s.v(*n).is_other() && s.is_same(s.v(*n), first));
+        let node = s.nodes.add_call(Op::Given, Call { args: nodes.to_vec(), ..CALL }, Val::Other);
+        let of = Node { p: s.words.of("one"), ..*s.nodes.get(node) };
+        *s.nodes.get_mut(node) = if is_one { Node { v: first, ..of } } else { Node { flags: OPEN, ..of } };
+        node
+    }
+    fn is_shared(&self, s: &State, v: Val) -> bool {
+        self.is_chosen(s, v, 7)
+    }
+    fn is_asked(&self, s: &State, v: Val) -> bool {
+        self.is_chosen(s, v, 5)
+    }
+    fn is_every_read(&self) -> bool {
+        self.how & SOURCES != 0
     }
     fn glanced(&mut self, s: &mut State, frame: &Frame, range: Glanced) {
         let Glanced { from, to, gone, is_ghost, steps } = range;

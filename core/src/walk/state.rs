@@ -91,6 +91,11 @@ pub struct Caught {
     pub node: N,
     pub epoch: i64,
 }
+/// A run of a function that stopped, until it goes on
+pub(super) struct Suspended {
+    pub since: u64, // The step in which it stopped
+    pub registers: Vec<(Slot, Register)>,
+}
 pub struct Frame {
     pub code: u32, // Its place in `Code`
     pub registers: Vec<Register>,
@@ -103,6 +108,8 @@ pub struct Frame {
     pub id: u64,
     pub given: Vec<Val>,
     pub passed: Vec<N>,
+    /// The list whose entries were passed one by one, and which of `passed` is the first of them
+    pub spread: Option<(N, usize)>,
     pub itself: Val, // Undefined if nobody saw which function it is
     pub newest: Holder,
     pub since: i64,
@@ -254,7 +261,7 @@ pub struct State<'a> {
     pub(super) bound: Table<Holder, (Vec<N>, i64)>,
     pub(super) inners: Table<Place, u32>,
     pub(super) named: Table<Holder, Set<Key>>,
-    pub(super) suspended: Table<u32, Table<u64, Vec<(Slot, Register)>>>,
+    pub(super) suspended: Table<u32, Table<u64, Suspended>>,
     pub(super) patterns: Table<Holder, Pattern>, // Regular expressions that go on at their lastIndex
     pub(super) regexps: HashMap<Source, Rc<RegExp>>,
     pub(super) matches: Table<Holder, Match>,
@@ -680,6 +687,7 @@ impl<'a> State<'a> {
             all.extend([f.acc, f.returned]);
             all.extend(f.registers.iter().map(|r| r.node));
             all.extend(&f.passed);
+            all.extend(f.spread.iter().map(|(list, _)| *list));
             all.extend(f.withs.iter().map(|(_, n)| *n));
             all.extend(f.catches.iter().map(|(_, caught)| caught.node));
             all.extend(f.thrown.iter().map(|caught| caught.node));
@@ -694,7 +702,9 @@ impl<'a> State<'a> {
         all.extend(self.literals.values().map(|(node, _)| *node));
         all.extend(self.privates.keys());
         all.extend(self.bound.values().flat_map(|(args, _)| args));
-        all.extend(self.suspended.values().flat_map(|runs| runs.values()).flatten().map(|(_, r)| r.node));
+        all.extend(
+            self.suspended.values().flat_map(|runs| runs.values()).flat_map(|run| &run.registers).map(|(_, r)| r.node),
+        );
         all.extend(self.thrown.map(|(node, _)| node));
         all.extend(self.matches.values().flat_map(|m| m.pieces.iter().chain(&m.named)).map(|(_, node)| *node));
         all.extend(self.by_name.iter().flat_map(ByName::nodes));

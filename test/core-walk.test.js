@@ -50,6 +50,26 @@ const LANGUAGE = `
 test('the core walks as JavaScript does through the language', { skip }, async () => {
   for (const source of [LANGUAGE, MIXED]) same(await recordsOf(source));
 });
+// Several runs of one function wait at the same time, and each goes on with what it had or with what one of them had.
+const WAITING = `const same = (x) => x, later = []; const wait = () => new Promise((ok) => { later.push(ok); });
+  async function run(a, b) { let sum = a * 2; const got = await wait(); sum += got + b; const more = await wait(); return same(sum) + more; }
+  for (let i = 0; i < 4; i++) run(i % 2, i > 2 ? 1 : 5).then((v) => Symbol.for('sum ' + v));
+  let n = 0; const go = () => { const all = later.splice(0); all.reverse().forEach((ok) => ok(++n % 3)); if (all.length) Promise.resolve().then(() => {}).then(go); };
+  go(); function* count(a) { for (;;) a += yield a; } const [x, y] = [count(1), count(2)]; x.next(); y.next(); Symbol.for('' + x.next(3).value + y.next(4).value);
+  (async () => { for await (const v of [wait(), 5]) Symbol.for('v' + v); })(); try { null.x; } catch (e) { Symbol.for(e.name); }
+  const list = [3, 1, 2], at = [0, 1, 1]; let s = 0; for (const n of [0, 1, 2]) s += list[at[n]] + list[n]; Math.max(...list, s); ((...all) => all.length)(1, ...list);`;
+test('the core walks as JavaScript does through functions that wait', { skip }, async () => {
+  const records = await recordsOf(WAITING);
+  same(records);
+  const heard = { runsWith: 0, oneOf: 0, caught: 0 };
+  const eyes = {
+    runsWith: (runs) => (heard.runsWith++, runs),
+    oneOf: ([first]) => (heard.oneOf++, first),
+    caught: () => heard.caught++,
+  };
+  new Shadow([...records], eyes).run(stepsOf(records));
+  for (const [eye, count] of Object.entries(heard)) assert.ok(count, eye);
+});
 const CLASSES = {
   'a constructor and a method above': `class A { constructor(x) { this.x = x; } get() { return this.x; } } class B extends A { constructor(x) { super(x + 1); this.y = 2; } get() { return super.get() * this.y; } } let s = 0; for (let i = 0; i < 6; i++) s += new B(i).get(); s;`,
   'constructors that nobody wrote': `class A { constructor(...x) { this.x = x; } } class B extends A {} class C extends B { z = 3; } let s = 0; for (let i = 0; i < 6; i++) s += new C(i, 2).x.length; s;`,
