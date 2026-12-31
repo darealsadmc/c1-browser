@@ -129,6 +129,13 @@ for (const [name, [code, want]] of Object.entries(GIVEN))
 // What stands in a list after a write is there because of what chose the place. r is 0 or 1.
 const PLACED = {
   // [program, sources of what is handed out]
+  'read before': ['const l = [1, 2]; l[0]; l[1]; l[r]', 'choice'],
+  'read before in a loop': ['const l = [1, 2]; for (let n = 0; n < 2; n++) l[n]; l[r % 2]', 'choice'],
+  'a name read before': ['const o = { a: 5, b: 6 }; o.a + o.b; o["ab"[r]]', 'choice'],
+  'bytes read before': ['const l = new Uint8Array([5, 6]); l[0] + l[1]; l[r]', 'choice'],
+  'a Map read before': ['const l = new Map([[0, 5], [1, 6]]); l.get(0) + l.get(1); l.get(r)', 'choice'],
+  'letters read before': ['const l = "xy"; l[0] + l[1]; l[r]', 'choice'],
+  'read twice by numbers': ['const l = [1, 2]; let n = 1; l[0]; l[n - 1]'],
   written: ['const l = [1, 2]; l[r] = 9; l[r]', 'choice'],
   'one entry': ['const l = [1, 2]; l[r] = 9; l[0]', 'choice'],
   'the other entry': ['const l = [1, 2]; l[r] = 9; l[1]', 'choice'],

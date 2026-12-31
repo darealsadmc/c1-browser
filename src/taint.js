@@ -227,7 +227,7 @@ export class Taint {
         watch.leave?.(gone, caller);
       },
       branch: watch.branch,
-      everyRead: watch.everyRead,
+      everyRead: true,
       caught: (frame) => this.#catch(frame),
       runsWith: (generators, v) => this.#promises.runsWith(generators, v),
       oneOf: (nodes) => this.#oneOf(nodes),
