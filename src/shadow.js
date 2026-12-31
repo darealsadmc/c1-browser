@@ -42,7 +42,7 @@ const MOST_CELLS = 50_000; // Places that are known before the old ones are look
 const MOST_PASSED = 50; // Entries of a list that apply() passes on
 const MOST_WHOLE = 5000; // Entries that a built-in function reads at once, in all lists that lie in one another
 const MOST_KEYED = 20_000; // Objects whose names are kept
-const UNNUMBERED = 2e9; // Numbers of lists that have none in the trace, behind those of all others
+const UNNUMBERED = 1.5e9; // Numbers of lists that have none in the trace, before those of src/scope-copies.js
 const PURE =
   /^(imul|fromCharCode|fromCodePoint|charCodeAt|codePointAt|charAt|at|apply|call|abs|ceil|floor|round|trunc|sign|sqrt|pow|min|max|log|exp|sin|cos|tan|atan|atan2|clz32|fround|hypot|cbrt|log2|log10|String|Number|Boolean|parseInt|parseFloat|toString|valueOf|slice|substring|substr|indexOf|join|concat|bind|keys|isArray|from|get|has|hasOwn|hasOwnProperty|split)$/;
 
