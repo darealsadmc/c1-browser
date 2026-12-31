@@ -8,12 +8,13 @@ use super::printer::Printer;
 use super::turns::{self, Line};
 use crate::flow::letters::pushes;
 use crate::flow::places::Places;
-use crate::flow::pops::length_of;
+use crate::flow::pops::{length_of, word};
 use crate::flow::Statement;
 use crate::formula::kind::Kind;
 use crate::formula::{Formulas, Item, F};
 use crate::instructions::beginning::Beginning;
 use crate::instructions::block::{End, Go, Way, Written};
+use crate::instructions::fixed::id_of;
 use crate::instructions::{Node, NodeId, Spot};
 use crate::lifted::{Id, Key, Lifted, Place};
 use crate::value::Val;
@@ -53,10 +54,13 @@ fn is_identifier(text: &str) -> bool {
     let is_letter = |c: char| c.is_ascii_alphabetic() || c == '_' || c == '$';
     text.starts_with(is_letter) && text.chars().all(|c| is_letter(c) || c.is_ascii_digit())
 }
+fn is_in(start: &Beginning, place: &Place, object: u32) -> bool {
+    start.initial.places.get(place).copied().and_then(id_of) == Some(object)
+}
 /// The property that held an object. The numbered ones are entries of a list, which say nothing.
-fn property_of(all: &mut Formulas, v: Val, start: &Beginning) -> Option<String> {
+fn property_of(all: &mut Formulas, v: u32, start: &Beginning) -> Option<String> {
     for place in &start.order {
-        if start.initial.places.get(place) != Some(&v) {
+        if !is_in(start, place, v) {
             continue;
         }
         let key = match place {
@@ -74,9 +78,9 @@ fn property_of(all: &mut Formulas, v: Val, start: &Beginning) -> Option<String> 
     None
 }
 /// The variable that held it. `f7.<this>` is the object that the function was called on.
-fn holder_of(all: &mut Formulas, v: Val, start: &Beginning, names: &Names) -> Option<String> {
+fn holder_of(all: &mut Formulas, v: u32, start: &Beginning, names: &Names) -> Option<String> {
     let variable = start.order.iter().find_map(|place| match place {
-        Place::Variable(name) if start.initial.places.get(place) == Some(&v) => Some(*name),
+        Place::Variable(name) if is_in(start, place, v) => Some(*name),
         _ => None,
     })?;
     let f = all.make_as(Kind::VAR, &[Item::Value(Val::Text(variable))]);
@@ -90,15 +94,15 @@ fn holder_of(all: &mut Formulas, v: Val, start: &Beginning, names: &Names) -> Op
 /// interpreter does for itself. An object is called like what held it when the program began, and one that nothing held
 /// stays nameless.
 pub fn with_objects(all: &mut Formulas, lifted: &Lifted, names: &Names, formulas: &[F], start: &Beginning) -> Names {
-    let program = lifted.runs[start.run].memory;
+    let program = id_of(lifted.runs[start.run].memory);
     let mut out = names.clone();
     let mut taken: HashSet<String> = names.values().map(|n| n.name.clone()).collect();
     for f in formulas.iter().flat_map(|f| all.walk(*f)).collect::<Vec<_>>() {
         if !all.is(f, Kind::OBJECT) || out.contains_key(&f) {
             continue;
         }
-        let Some(v @ (Val::Object(_) | Val::Cut(_))) = start.value(all, lifted, f) else { continue };
-        let (wish, is) = if v == program {
+        let Some(v) = start.value(all, lifted, f).and_then(id_of) else { continue };
+        let (wish, is) = if Some(v) == program {
             (Some("code".to_owned()), Is::List)
         } else {
             (holder_of(all, v, start, names).or_else(|| property_of(all, v, start)), Is::Variable)
@@ -110,7 +114,7 @@ pub fn with_objects(all: &mut Formulas, lifted: &Lifted, names: &Names, formulas
             name = format!("{wish}{n}");
             n += 1;
         }
-        out.insert(f, Name { name, is, f, is_one: false });
+        out.insert(f, Name { nth: out.len(), name, is, f, is_one: false });
     }
     out
 }
@@ -141,9 +145,8 @@ impl Uses {
 }
 /// `[7, 8]` for a list that gets its entries one after the other
 fn entries_of(all: &mut Formulas, fills: &[&Line]) -> Option<F> {
-    let length = Item::Value(Val::Text(all.word("length")));
-    let key = |all: &Formulas, e: &Line| all.part(e.to, 1).and_then(|key| all.value(key));
-    let entries: Vec<F> = fills.iter().filter(|e| key(all, e) != Some(length)).map(|e| e.f).collect();
+    let length = word(all, "length");
+    let entries: Vec<F> = fills.iter().filter(|e| all.part(e.to, 1) != Some(length)).map(|e| e.f).collect();
     let count = entries.len();
     let is_at = |n: usize| all.part(fills[n].to, 1).and_then(|key| all.as_number(key)) == Some(n as f64);
     let is_whole = fills[count..].iter().all(|e| all.as_number(e.f) == Some(count as f64));

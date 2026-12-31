@@ -6,31 +6,28 @@ use super::evaluate::Moment;
 use super::kind::Kind;
 use super::{Formulas, Item, F};
 use crate::value::{text_of_number, CutText, Val};
-use std::collections::HashMap;
 
 /// The largest value that is tried
 const MOST: f64 = 65_535.0;
 
-/// The answers so far, by the question and its largest value
-#[derive(Default)]
-pub struct Always {
-    known: HashMap<(u32, F), Option<bool>>,
-}
-impl Always {
-    /// The answer that a question has for every value, or nothing if that is not known
-    pub fn says(&mut self, all: &mut Formulas, f: F) -> Option<bool> {
-        let any = all.word("any value");
-        let any = all.make_as(Kind::VAR, &[Item::Value(Val::Text(any))]);
-        for part in all.walk(f) {
-            let Some(most) = mask_of(all, part) else { continue };
-            let about = all.change(f, |_, g| if g == part { any } else { g });
-            if all.walk(about).into_iter().any(|g| g != any && is_from_outside(all.kind(g))) {
-                continue;
-            }
-            return *self.known.entry((most, about)).or_insert_with(|| try_all(all, about, most));
+/// The answer that a question has for every value, or nothing if that is not known
+pub fn always_says(all: &mut Formulas, f: F) -> Option<bool> {
+    let any = all.word("any value");
+    let any = all.make_as(Kind::VAR, &[Item::Value(Val::Text(any))]);
+    for part in all.walk(f) {
+        let Some(most) = mask_of(all, part) else { continue };
+        let about = all.change(f, |_, g| if g == part { any } else { g });
+        if all.walk(about).into_iter().any(|g| g != any && is_from_outside(all.kind(g))) {
+            continue;
         }
-        None
+        if let Some(answer) = all.answered.get(&(most, about)) {
+            return *answer;
+        }
+        let answer = try_all(all, about, most);
+        all.answered.insert((most, about), answer);
+        return answer;
     }
+    None
 }
 
 fn is_from_outside(kind: Kind) -> bool {

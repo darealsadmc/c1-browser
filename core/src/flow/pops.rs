@@ -11,7 +11,7 @@ use std::collections::{HashMap, HashSet};
 const LAZY: [Kind; 4] = [Kind::CHOICE, Kind::BOTH, Kind::EITHER, Kind::PICK];
 const CALLS: [Kind; 3] = [Kind::CALL, Kind::INVOKE, Kind::NEW];
 
-fn word(all: &mut Formulas, text: &str) -> F {
+pub fn word(all: &mut Formulas, text: &str) -> F {
     let text = all.word(text);
     all.constant(Val::Text(text))
 }

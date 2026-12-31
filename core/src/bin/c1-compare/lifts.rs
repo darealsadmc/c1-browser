@@ -6,8 +6,8 @@ use c1_core::formula::text::quoted;
 use c1_core::formula::{Formulas, F};
 use c1_core::ir::json::Json;
 use c1_core::lifted::{
-    Alias, Call, Caller, Copy, Ends, Entries, Held, Id, Key, Lifted, Marks, Origin, Place, Run, Seen, Step, Stretch,
-    Things, Write,
+    Alias, Besides, Call, Caller, Copy, Ends, Entries, Held, Id, Key, Lifted, Marks, Origin, Place, Run, Seen, Step,
+    Stretch, Things, Write,
 };
 use c1_core::value::{CutText, Val};
 use std::collections::{HashMap, HashSet};
@@ -225,6 +225,25 @@ fn set_up(all: &mut Formulas, run: &Json) -> Told<Vec<(Place, Held)>> {
     }
     Ok(found)
 }
+fn besides(all: &mut Formulas, json: &Json) -> Told<Besides> {
+    let words = |all: &mut Formulas, name| of(json, name).iter().map(|one| word(all, one)).collect::<Told<Vec<Id>>>();
+    let mut views = HashMap::new();
+    for one in of(json, "views") {
+        let (id, _) = pair(one)?;
+        let others = one.list().and_then(|one| one[1].list()).unwrap_or(&[]);
+        let others = others.iter().filter_map(|id| Some(id.count()? as u32)).collect();
+        views.insert(id.count().ok_or("a view has no number")? as u32, others);
+    }
+    Ok(Besides {
+        evaluated: words(all, "evaluated")?.into_iter().collect(),
+        views,
+        only_added: words(all, "onlyAdded")?,
+        is_own_picked: json.get("ownPicked").is_some(),
+        rewritten_by: words(all, "rewrittenBy")?,
+        unfollowed: words(all, "unfollowed")?,
+        lacks: words(all, "lacks")?,
+    })
+}
 pub fn lifted(all: &mut Formulas, json: &Json) -> Told<Lifted> {
     let mut one = Lifted {
         runs: Vec::new(),
@@ -246,6 +265,7 @@ pub fn lifted(all: &mut Formulas, json: &Json) -> Told<Lifted> {
         origins: HashMap::new(),
         start: all.word("start"),
         is_pausing: matches!(json.get("pausing"), Some(Json::Bool(true))),
+        besides: besides(all, json)?,
     };
     for cut in of(json, "cuts") {
         let count = |name| need(cut, name)?.count().ok_or_else(|| format!("{name} is no number"));
@@ -297,6 +317,8 @@ pub fn lifted(all: &mut Formulas, json: &Json) -> Told<Lifted> {
             lists: lists(all, run)?,
             variables: variables(all, run)?,
             set_up: set_up(all, run)?,
+            addressed: numbers(run, "addressed"),
+            is_changed: run.get("changed").is_some(),
             home: run.get("home").map(|at| place(all, at, true)).transpose()?,
             scopes: of(run, "scopes")
                 .iter()

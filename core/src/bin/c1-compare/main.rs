@@ -21,6 +21,8 @@
 //!
 //! c1-compare frame-start FILE: what an interpreter began a program with, see frame_start.rs.
 //!
+//! c1-compare program FILE: the whole code of a program from its lift, see program.rs.
+//!
 //! c1-compare lines FILE: programs as lines of code, see lines.rs.
 //!
 //! c1-compare taint FILE: where values came from, see taint.rs.
@@ -44,6 +46,7 @@ mod lines;
 mod loops;
 mod nodes;
 mod pops;
+mod program;
 mod said;
 mod searches;
 mod settled;
@@ -699,6 +702,7 @@ fn main() -> ExitCode {
         "called" => called::told_all,
         "frame-start" => frame_start::told_all,
         "lines" => lines::told_all,
+        "program" => program::told_all,
         "said" => said::told_all,
         "settled" => settled::told_all,
         "taint" => taint::told_all,

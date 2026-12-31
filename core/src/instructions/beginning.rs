@@ -10,6 +10,7 @@ use crate::value::{CutText, Val};
 use std::collections::{HashMap, HashSet};
 
 /// What one run found when it began, and which places were written until it ended, also by runs inside it
+#[derive(Clone)]
 pub struct Beginning {
     /// The number of the run
     pub run: usize,

@@ -30,7 +30,7 @@ import { skip as noCore } from './core.js';
 import { skip } from './hook.js';
 import { compareLifts, randomFrom, stackVm } from './random-lifts.js';
 import { waysOf } from './told-instructions.js';
-import { fresh, liftOf, valueOf } from './told-lifts.js';
+import { fresh, liftOf, toldRows, valueOf } from './told-lifts.js';
 import { told, toldBlocks, toldText } from './told-programs.js';
 
 // What lay in the variables and lists of the script when a run began: random values, also where no instruction read
@@ -270,10 +270,7 @@ function listed(known, names, { found, initial, program }) {
   add('written at once', ways.filter((w) => w.does.startsWith('[')).length);
   add('results with a name', ways.filter((w) => w.calls.some((text) => text.startsWith('result'))).length);
   add('open', ways.filter((w) => w.open.length).length);
-  return rows.map(({ id, pc, opcode, count, goes, ways }) => [
-    ...[id, pc, opcode, count, goes ?? null],
-    ways.map((w) => [w.when, w.does, w.go ?? null, w.next.to ?? null, w.next.call ?? null, w.ran, w.calls, w.open]),
-  ]);
+  return toldRows(rows);
 }
 // The statements of the program, before anything is made shorter
 function blocksIn(written, own, shared, list) {

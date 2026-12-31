@@ -26,6 +26,8 @@ pub struct Line {
     /// The addresses of every instruction it was made of. An instruction whose value stands in several lines is in
     /// each of them, and one that only jumps, or that nothing uses, is in none.
     pub made_of: Vec<f64>,
+    /// It stands for the list of the checks that were left out.
+    pub is_left_out: bool,
 }
 impl Line {
     pub fn of(text: impl Into<String>) -> Self {
@@ -90,7 +92,7 @@ fn number_labels(code: &[Code], labels: &mut HashMap<(bool, Id), usize>) {
 impl Writer<'_> {
     fn put(&mut self, depth: usize, text: &str, made_of: &[f64]) {
         let text = format!("{}{text}", "  ".repeat(depth.min(MOST_SPACE)));
-        self.lines.push(Line { text, pc: None, made_of: made_of.to_vec() });
+        self.lines.push(Line { made_of: made_of.to_vec(), ..Line::of(text) });
     }
     fn name(&self, label: Label) -> String {
         self.labels.get(&key_of(label)).map_or("undefined".into(), |n| format!("L{n}"))

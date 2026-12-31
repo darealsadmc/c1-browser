@@ -65,6 +65,8 @@ pub struct Formulas {
     items: Vec<Item>,
     /// What each is when all that is known in it is calculated, see src/flow/fold.rs
     pub(crate) folded: HashMap<F, F>,
+    /// What a question about any value up to a largest one is always answered, see always.rs
+    answered: HashMap<(u32, F), Option<bool>>,
     /// By the hash of what it is made of the last one with it, and behind each the one before
     index: HashMap<u64, F>,
     before: Vec<F>,

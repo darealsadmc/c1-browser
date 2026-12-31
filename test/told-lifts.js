@@ -1,4 +1,5 @@
 // What src/lift.js gives, as core/src/bin/c1-compare/lifts.rs reads it, and what src/explain.js makes of it.
+import { UNKNOWN } from '../src/formula.js';
 import { OWN, WORKED_OUT } from '../src/lift.js';
 import { COPY } from '../src/scope-copies.js';
 import { isCode, OTHER, Ref } from '../src/shadow.js';
@@ -21,8 +22,15 @@ export function liftOf(lifted, more = {}) {
   const [code, cuts, arrays, plain, handlers] = [new Set(), new Map(), new Set(), new Set(), new Set()];
   const copied = new Set();
   const natives = new Map();
+  const views = new Map();
   const value = (v) => {
     if (v instanceof Ref) {
+      const others = lifted.views?.others(v) ?? [];
+      if (others.length)
+        views.set(
+          v.id,
+          others.map(({ id }) => id),
+        );
       if (v.what === 'text') cuts.set(v.id, { id: v.id, length: v.length, text: v.about });
       else if (isCode(v)) code.add(v.id);
       if (v.what === 'Array') arrays.add(v.id);
@@ -49,6 +57,10 @@ export function liftOf(lifted, more = {}) {
   const sites = new Map(runs.map((r) => [r.program, literalOf?.(r.program)]).filter(([, site]) => site !== undefined));
   const from = (origin) => [...(began ?? [])].filter(([place, o]) => place && o === origin).map(([place]) => place);
   const pairs = (all) => [...all].filter(([place]) => place).map(([place, v]) => [place, value(v)]);
+  const thingsOf = (things) => {
+    for (const v of things.values()) if (v?.what === 'function') names.getOrInsert(v.id, `${v.what}:${v.about}`);
+    return pairs(things);
+  };
   const known = (places) => [...(places ?? [])].filter(Boolean);
   const endOf = (ends) => (ends?.returns ? { returns: told(ends.returns) } : ends && { loop: ends });
   const maybe = (name, f) => f && { [name]: told(f) };
@@ -98,7 +110,7 @@ export function liftOf(lifted, more = {}) {
       memory: value(memory),
       ...(Number.isInteger(program) && { program }),
       ...(pc && { pc }),
-      things: pairs(things),
+      things: thingsOf(things),
       outputs: [...outputs.values()].map(told),
       constants: [...(constants ?? [])],
       unsaid: [...(unsaid ?? [])],
@@ -112,6 +124,8 @@ export function liftOf(lifted, more = {}) {
       variables: [...(r.variables ?? [])].map(([name, one]) => [name, held(one)]),
       setUp: [...(r.setUp ?? [])].filter(([at]) => at).map(([at, one]) => [at, held(one)]),
       ...(r.home && { home: r.home }),
+      ...(r.addressed?.size && { addressed: [...r.addressed] }),
+      ...(!Object.is(r.gave, r.got) && { changed: 1 }),
       scopes: [...(r.scopes ?? [])].map(([name, scope]) => [name, `${scope}`]),
     })),
     steps: steps.map(({ kind, opcode, pc, next, run, stretches, at, from, puts }) => ({
@@ -134,6 +148,9 @@ export function liftOf(lifted, more = {}) {
     },
     globals: [...(globals ?? [])],
     originals: [...(variables ?? [])],
+    ...{ evaluated: [...(lifted.evaluated ?? [])], lacks: [...(lifted.lacks ?? [])] },
+    ...{ onlyAdded: (lifted.onlyAdded ?? []).map(String), ...(lifted.isOwnPicked && { ownPicked: 1 }) },
+    ...{ rewrittenBy: lifted.rewrittenBy ?? [], unfollowed: lifted.unfollowed ?? [], views: [...views] },
     ...{ own: from(OWN), workedOut: from(WORKED_OUT), cuts: [...cuts.values()] },
   };
   return str({ ...all, ...more, ...about });
@@ -173,6 +190,15 @@ export function explainedOf({ steps }, { opcodes, operands, state }) {
     lasting: [...state].sort(),
   };
 }
+/** The rows of a listing as c1-compare writes them */
+export const toldRows = (rows) =>
+  rows.map(({ id, pc, opcode, operands, count, goes = null, ways }) => {
+    const given = [...operands].map(([f, v]) => str([toldText(f), v === UNKNOWN ? '?' : valueOf(v)]));
+    const told = ways.map(({ when, does, go = null, next: { to = null, call = null }, ran, calls, open }) => {
+      return [when, does, go, to, call, ran, calls, open];
+    });
+    return [id, pc, String(opcode), given.sort().map((one) => JSON.parse(one)), count, goes, told];
+  });
 /** Nothing of an earlier explain() is left in it. */
 export function fresh(lifted) {
   for (const { stretches } of lifted.steps) for (const s of stretches) delete s.whole;

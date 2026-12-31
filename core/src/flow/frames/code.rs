@@ -581,15 +581,16 @@ impl<'a> Frames<'a> {
                 }
             }
         }
-        let end = self.ending_of(end, fun, &faces[&fun]);
+        let end = self.ending_of(end, pc, fun, &faces[&fun]);
         Block { id, pc, body, end }
     }
-    fn ending_of(&mut self, end: End, fun: Fun, face: &Face) -> End {
+    /// `pc`: the address of the block, which is where a function goes back
+    fn ending_of(&mut self, end: End, pc: f64, fun: Fun, face: &Face) -> End {
         match end {
             End::Choice { test, yes, no, made_of } => {
                 let test = self.with_names(test, fun);
-                let yes = Box::new(self.ending_of(*yes, fun, face));
-                let no = Box::new(self.ending_of(*no, fun, face));
+                let yes = Box::new(self.ending_of(*yes, pc, fun, face));
+                let no = Box::new(self.ending_of(*no, pc, fun, face));
                 End::Choice { test, yes, no, made_of }
             }
             End::Last(last) if last.is_back => {
@@ -603,7 +604,7 @@ impl<'a> Frames<'a> {
                         self.all.make_as(Kind::LIST, &items)
                     }
                 };
-                End::Last(Last { returns: Some(returns), made_of: last.made_of, ..Last::default() })
+                End::Last(Last { returns: Some(returns), made_of: vec![pc], ..Last::default() })
             }
             End::Last(mut last) => {
                 last.returns = last.returns.map(|f| self.with_names(f, fun));

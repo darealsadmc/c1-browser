@@ -12,7 +12,7 @@ use crate::lifted::{Held, Id, Lifted};
 use crate::value::Val;
 use std::collections::{HashMap, HashSet};
 
-const NEVER_READ: &str = "(only code that never ran reads it)";
+pub(super) const NEVER_READ: &str = "(only code that never ran reads it)";
 
 /// Something that the caller gives to the program
 #[derive(Clone, Debug)]
@@ -36,7 +36,7 @@ pub struct Start {
 }
 
 /// What lay in a place that no instruction which ran has read, as far as the walk saw it
-fn held_at_start(all: &mut Formulas, f: F, start: &Beginning, lifted: &Lifted) -> Option<Held> {
+pub(super) fn held_at_start(all: &mut Formulas, f: F, start: &Beginning, lifted: &Lifted) -> Option<Held> {
     let run = &lifted.runs[start.run];
     if let Some(Item::Value(Val::Text(name))) = all.item(f, 0).filter(|_| all.is(f, Kind::VAR)) {
         return run.variables.get(&name).copied();

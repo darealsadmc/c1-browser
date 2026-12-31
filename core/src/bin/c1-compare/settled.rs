@@ -43,7 +43,13 @@ pub fn told_all(all: &mut Formulas, line: &str) -> Told<()> {
         ids.sort_unstable();
         format!("{ids:?}")
     });
-    let is_settled = settle(all, &mut program.functions, &live, &mut |_, f| knows.get(&f).copied());
+    let mut turns = Vec::new();
+    let is_settled = settle(all, &mut program.functions, &live, &mut |_, _, f| {
+        turns.push(f);
+        knows.get(&f).copied()
+    });
+    let turns: Vec<String> = turns.into_iter().map(|f| told(all, f)).collect();
+    let turns = turns.join(",");
     let settled = Program::told(all, &program.functions);
     let mut left = Vec::new();
     let mut is_found = Vec::new();
@@ -56,7 +62,7 @@ pub fn told_all(all: &mut Formulas, line: &str) -> Told<()> {
     let left: Vec<_> = left.into_iter().map(|(f, pc)| format!("[{},{pc}]", told(all, f))).collect();
     let (left, asked) = (left.join(","), Program::told(all, &program.functions));
     println!(
-        "{{\"used\":{used},\"isSettled\":{is_settled},\"settled\":{settled},\"found\":{is_found:?},\"left\":[{left}],\
+        "{{\"used\":{used},\"isSettled\":{is_settled},\"turns\":[{turns}],\"settled\":{settled},\"found\":{is_found:?},\"left\":[{left}],\
          \"asked\":{asked}}}"
     );
     Ok(())

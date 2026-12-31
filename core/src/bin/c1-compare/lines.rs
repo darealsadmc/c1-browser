@@ -21,7 +21,7 @@ fn named(all: &mut Formulas, line: &Json) -> Told<Names> {
             _ => Is::Variable,
         };
         let (f, name) = (formula(all, f)?, name.text().ok_or("a name has no text")?.to_owned());
-        names.insert(f, Name { name, is, f, is_one: matches!(is_one, Json::Bool(true)) });
+        names.insert(f, Name { nth: names.len(), name, is, f, is_one: matches!(is_one, Json::Bool(true)) });
     }
     Ok(names)
 }

@@ -21,13 +21,13 @@ struct Object {
     is_map: bool,
 }
 #[derive(Default)]
-struct Before {
+pub struct Before {
     places: HashMap<Place, HashSet<String>>,
     objects: HashMap<u32, Object>,
     made: HashSet<u32>,
 }
 impl Before {
-    fn read(all: &mut Formulas, line: &Json) -> Told<Self> {
+    pub fn read(all: &mut Formulas, line: &Json) -> Told<Self> {
         let mut before = Self::default();
         let is = |json: &Json| matches!(json, Json::Bool(true));
         for one in line.get("places").and_then(Json::list).unwrap_or(&[]) {

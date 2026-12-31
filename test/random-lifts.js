@@ -1,6 +1,6 @@
 // Compares a part of the core with its JavaScript on the lifts of random VMs, and on what random changes make of them.
 // C1_COUNT=<n> takes so many VMs, C1_CHANGES=<n> changes each so often, C1_SEED=<n> takes others, C1_SHOW=<n> prints so
-// many that differ.
+// many that differ, C1_ONLY=<name> takes only the VM of that name.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -21,6 +21,7 @@ import { Untold } from './told-lifts.js';
 const COUNT = Number(process.env.C1_COUNT ?? 40);
 const CHANGES = Number(process.env.C1_CHANGES ?? 25);
 const SEED = Number(process.env.C1_SEED ?? 1);
+const ONLY = process.env.C1_ONLY;
 const INPUTS = [[5, 12, 7, 30], 6, 11];
 
 // VMs whose programs have functions, or call the interpreter again: the random ones have neither
@@ -109,6 +110,36 @@ const VMS = {
   }),
 };
 
+const CALLED = [6, 9, 2, 0, 7, 2, 1, 3, 9, 2, 0, 1, 5, 3, 9];
+// More ways to begin a function of the program: with lists of its own, on its memory, with one that all share.
+export const OTHER_FUNCTIONS = Object.entries({
+  'a list of arguments': { by: 'run.apply(null, [9, [v, 1]])' },
+  'a memory that is new': { by: 'f.call({ up: M, args: [v] }, v)' },
+  'one memory for all': { by: '(M[0] = v, M[1] = 0, f.call(M, v))' },
+  'the stack itself': { by: 'f.apply(S, S.splice(0, 1).concat(v))' },
+}).flatMap(([name, how]) => [1, 2].map((n) => [`${name} ${n}`, stackVm(CALLED, { ...how, calls: n > 1 ? 'run(0, [6, 11]) + "," + run(0, [7, 2])' : 'run(0, [6, 11])' })])); // prettier-ignore
+// Functions that find what they work on in the memory of the interpreter: whether each call begins it anew, whether a
+// function inside another one uses it as well, and one that gets the same argument twice. 11 reads the memory, 12 makes
+// a function whose list is its arguments.
+const READS = 'case 11: S.push(M[C[p++]]); break; case 12: { const at = C[p++]; S.push(function () { return run(at, arguments); }); break; }'; // prettier-ignore
+const TWICE = [6, 12, 2, 0, 7, 6, 12, 2, 1, 7, 3, 9];
+const READING = {
+  'reads and writes': [...TWICE, 11, 0, 11, 1, 3, 8, 1, 11, 1, 9],
+  'only reads': [...TWICE, 11, 0, 11, 1, 3, 9],
+  'calls one that writes': [...TWICE, 11, 0, 6, 22, 11, 1, 7, 3, 11, 1, 9, 11, 0, 1, 2, 3, 8, 1, 11, 1, 9],
+  'calls one that reads': [...TWICE, 11, 0, 6, 22, 11, 1, 7, 3, 11, 0, 9, 11, 0, 1, 2, 3, 9],
+  'has two arguments': [12, 12, 2, 0, 7, 12, 12, 2, 1, 7, 3, 9, 2, 0, 2, 1, 3, 9],
+};
+const SET_UP = {
+  'all anew': '(M[0] = v, M[1] = 0, f.call(M, v, v))',
+  'one entry anew': '(M[0] = v, f.call(M, v, v))',
+  'nothing anew': 'f.call(M, v, v)',
+  'another object each time': 'f.call({ 0: v, 1: 0 }, v, v)',
+};
+for (const [body, code] of Object.entries(READING))
+  for (const [how, by] of Object.entries(SET_UP))
+    OTHER_FUNCTIONS.push([`${body}, ${how}`, stackVm(code, { by, more: READS })]);
+
 const inKind = (n, body) => KINDS[Object.keys(KINDS)[n % 2]](body, '');
 function randomScript(seed) {
   const { lines, end } = statementsOf(seed);
@@ -172,6 +203,7 @@ export async function compareLifts(t, mode, lineOf, foundIn, { more = [], withCo
   let [mine, vms, failed] = [0, 0, 0];
   const others = more.map(([name, script], n) => [SEED + 100_000 + n, name, script]);
   for (const [seed, vm, script] of [...scripts(), ...others]) {
+    if (ONLY && vm !== ONLY) continue;
     const first = script && (await liftedFrom(script, withCopy));
     if (!first) continue;
     vms++;
@@ -216,7 +248,7 @@ export async function compareLifts(t, mode, lineOf, foundIn, { more = [], withCo
       t.diagnostic(`${name} JS ${line.slice(Math.max(0, at - 60), at + 900)}`);
       t.diagnostic(`${name} RS ${other.slice(Math.max(0, at - 60), at + 900)}`);
     }
-    assert.ok(vms > COUNT / 2);
+    assert.ok(ONLY || vms > COUNT / 2);
     assert.deepEqual(
       differ.map(([name]) => name),
       [],

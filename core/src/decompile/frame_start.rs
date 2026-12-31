@@ -297,7 +297,7 @@ impl Constants {
         functions: &[Function],
     ) -> Option<F> {
         let (list, key) = all.cell(f)?;
-        let Some(Item::Value(key)) = all.value(key) else { return None };
+        let Some(Item::Value(key @ Val::Number(_))) = all.value(key) else { return None };
         let (lifted, begun) = (start.lifted, start.start);
         let object = id_of(begun.value(all, lifted, list)?)?;
         if fixed.was_listed(all, list) {

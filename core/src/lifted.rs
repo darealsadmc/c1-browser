@@ -232,6 +232,10 @@ pub struct Run {
     pub variables: HashMap<Id, Held>,
     /// What the functions between the call that started it and the interpreter put into places before it
     pub set_up: Vec<(Place, Held)>,
+    /// The numbers of which its addresses were made
+    pub addressed: HashSet<u32>,
+    /// Whoever called it got something else than what it gave.
+    pub is_changed: bool,
     /// Where the first address lay, if that was in a list. The interpreter moves it on by itself.
     pub home: Option<Place>,
     /// Variables in scopes, with the scope that each was found in
@@ -288,6 +292,25 @@ pub struct Lifted {
     pub start: Id,
     /// Its loop runs a few instructions for each call.
     pub is_pausing: bool,
+    pub besides: Besides,
+}
+/// What the walk saw beside the steps
+#[derive(Debug, Default)]
+pub struct Besides {
+    /// Texts that became code
+    pub evaluated: HashSet<Id>,
+    /// Number of an object -> the others that show the same bytes
+    pub views: HashMap<u32, Vec<u32>>,
+    /// Opcodes with a sum that was seen with numbers only, and never proven so
+    pub only_added: Vec<Id>,
+    /// The program picked the interpreter itself out of several.
+    pub is_own_picked: bool,
+    /// Methods that wrote something into the program, and nobody knows what
+    pub rewritten_by: Vec<Id>,
+    /// Methods that moved handlers while the VM ran, and nobody knows how
+    pub unfollowed: Vec<Id>,
+    /// What none of the objects has that instructions made with a constructor
+    pub lacks: Vec<Id>,
 }
 /// `Object.is`, for values that are settled: equal texts can have several numbers before that.
 pub fn is_it(a: Val, b: Val) -> bool {

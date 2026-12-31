@@ -3,7 +3,11 @@
 
 pub mod blocks;
 pub mod called_with;
+mod dispatcher;
 pub mod frame_start;
+pub mod function;
+pub mod heading;
+mod inner;
 pub mod lines;
 pub mod listing;
 pub mod name_order;
@@ -12,6 +16,7 @@ mod open_parts;
 pub mod others;
 pub mod own;
 pub mod printer;
+pub mod program;
 pub mod start;
 pub mod turns;
 pub mod written;

@@ -79,6 +79,8 @@ function caseOf({ seed, program: given }) {
   const { below } = random;
   const program = below(3) ? decorated(given, random) : given;
   if (!below(3)) shortest(startOf(program, () => false));
+  for (const one of [...program.functions.values()].flat().flatMap((b) => b.body))
+    if (one.push && !below(3)) one.push = ['||', one.push, ['var', 'mem']];
   const names = namesIn(program, random);
   const takes = new Map();
   for (const id of program.functions.keys())

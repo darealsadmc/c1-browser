@@ -26,18 +26,38 @@ fn swap_end(end: &mut End, swap: &mut impl FnMut(F) -> F) {
         End::Last(last) => last.returns = last.returns.map(swap),
     }
 }
+/// All formulas in some code, each once, in the order in which the code has them
+fn used_in(all: &Formulas, functions: &[Function]) -> Vec<F> {
+    let mut seen = HashSet::new();
+    let mut found = Vec::new();
+    for b in functions.iter().flat_map(|one| &one.blocks) {
+        let written = b.body.iter().flat_map(|s| [Some(s.f), Some(s.to), s.flag]).flatten();
+        for f in written.chain(b.end.formulas()) {
+            let mut open = vec![f];
+            while let Some(one) = open.pop() {
+                if seen.insert(one) {
+                    found.push(one);
+                    let parts: Vec<F> = all.parts(one).collect();
+                    open.extend(parts.into_iter().rev());
+                }
+            }
+        }
+    }
+    found
+}
 /// `live`: the places that have to be right at the beginning. `know` says what one of them always holds. That stands
-/// in the code itself then, unless the place gets another value later. Gives whether there was one.
+/// in the code itself then, unless the place gets another value later. It gets the code as it was. Gives whether there
+/// was one.
 pub fn settle(
     all: &mut Formulas,
     functions: &mut [Function],
     live: &[F],
-    know: &mut dyn FnMut(&mut Formulas, F) -> Option<F>,
+    know: &mut dyn FnMut(&mut Formulas, &[Function], F) -> Option<F>,
 ) -> bool {
     let written = written_in(functions);
     let mut names = HashMap::new();
-    for f in live.iter().filter(|f| !written.contains(f)) {
-        names.extend(know(all, *f).map(|known| (*f, known)));
+    for f in used_in(all, functions).into_iter().filter(|f| live.contains(f) && !written.contains(f)) {
+        names.extend(know(all, functions, f).map(|known| (f, known)));
     }
     if names.is_empty() {
         return false;

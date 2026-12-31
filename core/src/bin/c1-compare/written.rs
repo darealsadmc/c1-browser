@@ -130,7 +130,8 @@ fn named(
     let registers = made.fixed.registers().clone();
     let program = lifted.runs[made.fixed.starts[0].run].memory;
     let variables = &lifted.variables;
-    let about = names::About { own: &own, shared, written: &targets, program, fixed, variables, registers: &registers };
+    let registers = &registers;
+    let about = names::About { own: &own, shared, written: &targets, program, fixed, variables, registers, lifted };
     let mut naming = Naming::default();
     let mut both = Vec::new();
     let mut last = Names::new();
@@ -183,10 +184,13 @@ fn listed(all: &mut Formulas, lifted: &Lifted, made: &Instructions, known: &[Wri
         row.count = (row.count + n % 3).saturating_sub(1);
     }
     let other = listing(all, lifted.start, known, &made.nodes, &names);
+    rows(all, lifted.start, &joined(vec![one, other]))
+}
+pub fn rows(all: &mut Formulas, start: Id, listing: &[Row]) -> String {
     let texts = |all: &[String]| list(all.iter().map(|text| quote(text)));
     let maybe = |text: &Option<String>| text.as_ref().map_or("null".into(), |text| quote(text));
     let mut out = Vec::new();
-    for Row { name, pc, opcode, count, goes, ways, .. } in joined(vec![one, other]) {
+    for Row { name, pc, opcode, operands, count, goes, ways, .. } in listing {
         let ways = ways.iter().map(|w| {
             let call = w.call.map_or("null".into(), |call| quote(&call.to_string()));
             let (go, to) = (maybe(&w.go), maybe(&w.to));
@@ -194,9 +198,10 @@ fn listed(all: &mut Formulas, lifted: &Lifted, made: &Instructions, known: &[Wri
             format!("[{},{},{go},{to},{call},{},{calls},{open}]", quote(&w.when), quote(&w.does), w.ran)
         });
         let ways = list(ways);
-        let goes = goes.map_or("null".into(), |went| gone(all, lifted.start, &went));
-        let opcode = quote(&all.written(opcode));
-        out.push(format!("[{},{},{opcode},{count},{goes},{ways}]", quote(&name), text_of_number(pc)));
+        let goes = goes.as_ref().map_or("null".into(), |went| gone(all, start, went));
+        let opcode = quote(&all.written(*opcode));
+        let operands = sorted(operands.iter().map(|(f, v)| format!("[{},{}]", told(all, *f), value(all, *v))));
+        out.push(format!("[{},{},{opcode},{operands},{count},{goes},{ways}]", quote(name), text_of_number(*pc)));
     }
     list(out)
 }

@@ -121,10 +121,9 @@ asks the engine it runs in; `test/core-settled.test.js` looks whether each of th
 faults showed.
 
 `core/src/instructions/said.rs` takes `globalOf`, `sameEverywhere`, `ofProgram`, `changingLists`, `programSays` and
-`readAhead` of `src/decompile.js`. Constants that the interpreter spells out in a list, `saidFor` with
-`src/frame-start.js` behind it, come from the caller. `test/core-said.test.js` puts objects of the browser, lists of
-constants and texts into the lifts of random VMs, and gives them a second recording. 35 of 38 planted faults showed. Two
-others change nothing, and no lift has a program that is a text: there `ofProgram` could answer where it does not.
+`readAhead` of `src/decompile.js`. `test/core-said.test.js` puts objects of the browser, lists of constants and texts
+into the lifts of random VMs, and gives them a second recording. 35 of 38 planted faults showed. Two others change
+nothing, and no lift has a program that is a text: there `ofProgram` could answer where it does not.
 
 `core/src/instructions/unseen.rs` and `untried.rs` take `src/never-ran.js` and `src/untried-ways.js`: instructions that
 no step reached, read from the copy of the program, and the ways that go on somewhere else than any step did.
@@ -163,6 +162,23 @@ the last twelve decide about: a number of the interpreter's own code in one of t
 an argument, entries under different names in two runs, a new memory with handlers in it, a way through more than four
 objects, a variable of a scope that came after the run, and a memory that each call sets up while a function made by
 another one works on it as well.
+
+`core/src/decompile/frame_start.rs` takes `src/frame-start.js`, with `saidFor` of `src/decompile.js`: which objects
+belong to one call of the interpreter, and what its code says about them. What the walk saw before the program began is
+a trait, `BeforeRun`, as long as the lift does not hand it over.
+
+`core/src/decompile/lines.rs`, `printer.rs` and `listing.rs` take `linesOf`, `marked`, `atOnce`, `listing`,
+`joinedListing` and `declared` of `src/decompile.js`. `test/core-lines.test.js` compares the lines of random programs,
+letter for letter, with the instructions that each came from.
+
+`core/src/decompile/program.rs` is `decompile()` of `src/decompile.js`, from a finished lift to the printed code, with
+`function.rs` for `functionOf`, `inner.rs` for `guestText`, `heading.rs` for what stands above the code and
+`dispatcher.rs` for `isDispatcher`. Whether a function of the script uses more than what it is given needs a parser, so
+the caller says that. `test/core-program.test.js` compares everything that `decompile()` gives, letter for letter: the
+lines with their addresses, what the program takes and rests on, its names, the algorithms and the listing. It has the
+lifts of random VMs and random changes of them, some of them with a second recording, programs with frames of their own,
+five of the benchmark, programs that are interpreters themselves, and machines whose handlers do what random ones do
+not.
 
 ## Where values came from
 

@@ -9,7 +9,7 @@ import { instructionsOf } from '../src/instructions.js';
 import { OTHER, Ref } from '../src/shadow.js';
 import { skip as noCore } from './core.js';
 import { skip } from './hook.js';
-import { compareLifts, randomFrom, stackVm } from './random-lifts.js';
+import { compareLifts, OTHER_FUNCTIONS, randomFrom } from './random-lifts.js';
 import { fresh, liftOf, valueOf } from './told-lifts.js';
 import { told } from './told-programs.js';
 
@@ -176,37 +176,8 @@ function waysIn(lifted, guests, starts, guest) {
   });
 }
 
-const CALLED = [6, 9, 2, 0, 7, 2, 1, 3, 9, 2, 0, 1, 5, 3, 9];
-// More ways to begin a function of the program: with lists of its own, on its memory, with one that all share.
-const MORE = Object.entries({
-  'a list of arguments': { by: 'run.apply(null, [9, [v, 1]])' },
-  'a memory that is new': { by: 'f.call({ up: M, args: [v] }, v)' },
-  'one memory for all': { by: '(M[0] = v, M[1] = 0, f.call(M, v))' },
-  'the stack itself': { by: 'f.apply(S, S.splice(0, 1).concat(v))' },
-}).flatMap(([name, how]) => [1, 2].map((n) => [`${name} ${n}`, stackVm(CALLED, { ...how, calls: n > 1 ? 'run(0, [6, 11]) + "," + run(0, [7, 2])' : 'run(0, [6, 11])' })])); // prettier-ignore
-// Functions that find what they work on in the memory of the interpreter: whether each call begins it anew, whether a
-// function inside another one uses it as well, and one that gets the same argument twice. 11 reads the memory, 12 makes
-// a function whose list is its arguments.
-const READS = 'case 11: S.push(M[C[p++]]); break; case 12: { const at = C[p++]; S.push(function () { return run(at, arguments); }); break; }'; // prettier-ignore
-const TWICE = [6, 12, 2, 0, 7, 6, 12, 2, 1, 7, 3, 9];
-const BODIES = {
-  'reads and writes': [...TWICE, 11, 0, 11, 1, 3, 8, 1, 11, 1, 9],
-  'only reads': [...TWICE, 11, 0, 11, 1, 3, 9],
-  'calls one that writes': [...TWICE, 11, 0, 6, 22, 11, 1, 7, 3, 11, 1, 9, 11, 0, 1, 2, 3, 8, 1, 11, 1, 9],
-  'calls one that reads': [...TWICE, 11, 0, 6, 22, 11, 1, 7, 3, 11, 0, 9, 11, 0, 1, 2, 3, 9],
-  'has two arguments': [12, 12, 2, 0, 7, 12, 12, 2, 1, 7, 3, 9, 2, 0, 2, 1, 3, 9],
-};
-const SET_UP = {
-  'all anew': '(M[0] = v, M[1] = 0, f.call(M, v, v))',
-  'one entry anew': '(M[0] = v, f.call(M, v, v))',
-  'nothing anew': 'f.call(M, v, v)',
-  'another object each time': 'f.call({ 0: v, 1: 0 }, v, v)',
-};
-for (const [body, code] of Object.entries(BODIES))
-  for (const [how, by] of Object.entries(SET_UP)) MORE.push([`${body}, ${how}`, stackVm(code, { by, more: READS })]);
-
 test('functions of random VMs begin with the same in Rust', { skip: skip || noCore }, async (t) => {
-  await compareLifts(t, 'called', lineOf, foundIn, { more: MORE });
+  await compareLifts(t, 'called', lineOf, foundIn, { more: OTHER_FUNCTIONS });
   t.diagnostic(str(SEEN));
   for (const [what, n] of Object.entries(SEEN)) assert.ok(n > 0, `the lifts have none: ${what}`);
 });

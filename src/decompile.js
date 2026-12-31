@@ -1378,10 +1378,16 @@ export function settle(bodies, live, know) {
   const blocks = [...bodies.values()].flat();
   const written = writtenIn(bodies);
   const names = new Map(); // Text of a place -> the formula for what it always holds
-  for (const [key, f] of live) {
-    const known = written.has(key) ? undefined : know(f);
+  // In the order in which the code uses them, so that what is assumed is told in that order as well.
+  const asked = new Set(written);
+  const ask = (f) => {
+    const key = str(f);
+    if (!live.has(key) || asked.has(key)) return;
+    asked.add(key);
+    const known = know(f);
     if (known) names.set(key, known);
-  }
+  };
+  for (const f of formulasOf(blocks)) for (const g of walk(f)) ask(g);
   if (!names.size) return false;
   const swap = (f) => fold(change(f, (g) => names.get(str(g)) ?? g));
   const inEnd = (end) => {

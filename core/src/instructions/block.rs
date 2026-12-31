@@ -7,7 +7,7 @@ use super::functions::Functions;
 use super::written::WrittenOperands;
 use super::{is_explained, place_of, Block, Instructions, Known, Node, NodeId, Spot, WayId};
 use crate::explain::operands::Operands;
-use crate::formula::always::{are_same, ask_place, Always};
+use crate::formula::always::{always_says, are_same, ask_place};
 use crate::formula::kind::Kind;
 use crate::formula::text::NoNames;
 use crate::formula::{Formulas, Item, F};
@@ -256,7 +256,7 @@ impl Instructions<'_> {
             let f = fill.fill(all, asked.f);
             answers.entry(f).or_default()[usize::from(asked.answer)] = true;
         }
-        let (mut always, mut found) = (Always::default(), HashMap::<Vec<(F, bool)>, usize>::new());
+        let mut found = HashMap::<Vec<(F, bool)>, usize>::new();
         for number in &n.ways {
             let whole = &known[*number];
             let w = &whole.way;
@@ -280,7 +280,7 @@ impl Instructions<'_> {
                     (ask_place(all, a, b), are_same(all, a, b))
                 } else {
                     let f = fill.fill(all, asked.f);
-                    (f, always.says(all, f))
+                    (f, always_says(all, f))
                 };
                 let said = said.or_else(|| match all.value(f) {
                     Some(Item::Value(v)) => Some(all.texts.truth(v)),
