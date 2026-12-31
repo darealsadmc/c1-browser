@@ -315,3 +315,23 @@ for (const [who, given, result] of [
     assert.equal(said.differs, null, JSON.stringify(said));
     assert.ok(said.tried > 20 && said.stayed === said.tried, JSON.stringify(said));
   });
+
+// The program comes in as an argument, and its numbers find the handlers in objects with other things.
+const BOXES = {
+  'in an object': [
+    '{ 0: { used: 0, f: A }, 1: { used: 0, f: B }, 2: { used: 0, f: D }, 3: { used: 0, f: E } }',
+    'box.f',
+  ],
+  'in a list': ['[{ used: 0, f: A }, { used: 0, f: B }, { used: 0, f: D }, { used: 0, f: E }]', 'box.f'],
+};
+for (const [where, [boxes, inside]] of Object.entries(BOXES))
+  test(`a handler that the program finds ${where} is picked by no input`, { skip }, async () => {
+    const said = await tried(`function machine(c, r) { let p = 0, out;
+      const A = () => { r[0] = r[0] * 3 + c[p++] | 0; }, B = () => { r[0] ^= c[p++]; };
+      const D = () => { out = [r[0]]; }, E = () => { r[0] = r[0] + 7 | 0; };
+      const boxes = ${boxes}, take = (n) => { const box = boxes[n]; box.used++; return ${inside}; };
+      while (!out) take(c[p++])(); return out[0]; }
+      machine(${JSON.stringify(PROGRAM)}, [5])`);
+    assert.equal(said.why, undefined);
+    assert.ok(said.tried > 20 && said.stayed === said.tried, JSON.stringify(said));
+  });

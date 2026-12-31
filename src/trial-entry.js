@@ -109,7 +109,7 @@ function stackAt(records, { dispatch }, run) {
 }
 
 function follow(records, made, names, { frame: { code, nth, given }, loop, run, globals, until }) {
-  const from = new Values(records, { code: code.number, nth, first: run.from, globals, until });
+  const from = new Values(records, { code: code.number, nth, first: run.from, globals, until, program: run.program });
   from.to(run.from);
   from.learn(made.initial.cells);
   const inputs = new Map(); // Text of a path -> { path, value, params, cells }
@@ -296,7 +296,9 @@ class Values {
   #changed = new Map(); // Number of an object -> the built-in that may have changed it, by a value that came in
   #globals; // Number of an object -> its name in the page
   #page; // Number of the page
-  constructor(records, { code, nth, first, globals, until }) {
+  #program; // Number of the list that the VM reads its program from, or the text
+  constructor(records, { code, nth, first, globals, until, program }) {
+    this.#program = program;
     this.#given.until = until;
     this.#globals = globals;
     this.#page = pageOf(globals);
@@ -450,7 +452,7 @@ class Values {
   }
   #load(node, { v: object }, { v: key }) {
     if (!(object instanceof Ref)) return;
-    if (isObject(node.v) && (this.#given.chosen.has(object.id) || this.#isTouched(node.args[1])))
+    if (isObject(node.v) && (this.#given.chosen.has(object.id) || this.#isInput(node.args[1])))
       this.#given.finds(node.v);
     const place = this.#nameOf(`${object.id}.${String(key)}`);
     const held = this.#cells.get(place);
@@ -498,6 +500,12 @@ class Values {
   // `n > 1 ? [4, 8] : [1, 2]`: with another input the script goes on with another object.
   #isFound(id) {
     return this.#given.chosen.has(id) && !this.#paths.has(id);
+  }
+  // Not one that is read from the program, `boxes[code[p]]`: with another number there it is another program.
+  #isInput(node) {
+    if (!this.#isTouched(node)) return false;
+    const parts = [...this.#partsOf(node).values()];
+    return this.#given.isPicked(node) || !parts.length || !parts.every((path) => this.isInside(path, this.#program));
   }
   #cameIn(id) {
     if (this.#paths.has(id) || this.#changed.has(id)) return true;
