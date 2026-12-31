@@ -252,4 +252,9 @@ every question about every step and place. 3,000 of them had no difference. Of 4
 three cannot change an answer. How many bytes it takes (`bytes`) is not there yet. `values-before`, what variables hold
 before a run, is compared there as well: of 18 planted faults 16 were shown, and the other two cannot change an answer.
 
+`walk/cutting.rs` is the first piece of the lift itself: `Handlers`, `EachStep`, `interpreterAmong` and `withLoopAround`
+of `src/lift.js`. `test/core-cutting.test.js` compares each answer of 3,300 random programs. Of 36 planted faults 35 were
+shown, and the other one cannot change an answer. The loops of a dispatcher are a set there, and their order is not
+compared.
+
 C1 does not use any of this yet: it waits for the rest of the lift.

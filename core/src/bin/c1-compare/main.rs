@@ -23,6 +23,8 @@
 //!
 //! c1-compare before FILE: what variables hold before a run, see before.rs.
 //!
+//! c1-compare cutting FILE: what the lift remembers between two steps, see cutting.rs.
+//!
 //! c1-compare states FILE: what a VM held at every step, see states.rs.
 //!
 //! What JSON cannot hold is an object with one name: `{"u": 0}` is undefined, `{"n": "-0"}` a number, `{"b": "5"}` a
@@ -30,6 +32,7 @@
 
 mod algorithms;
 mod before;
+mod cutting;
 mod keys;
 mod lifts;
 mod loops;
@@ -681,6 +684,7 @@ fn main() -> ExitCode {
         "loops" => loops::unrolled,
         "explain" => lifts::explained,
         "before" => before::told_all,
+        "cutting" => cutting::told,
         "keys" => keys::told,
         "states" => states::told,
         "instructions" => nodes::told_all,
