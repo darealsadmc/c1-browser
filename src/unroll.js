@@ -42,8 +42,33 @@ function lengthMade(f) {
 const isEntryKey = (f) =>
   (f[0] === 'num' && typeof f[1] === 'number') || (f[0] === '+' && f[2][0] === 'num' && typeof f[2][1] === 'number');
 const mentions = (f, g) => [...walk(f)].some((x) => str(x) === str(g));
+// Whether a call gets an object itself, and not only something that lies in it.
+function isGiven(f, object) {
+  if (str(f) === str(object)) return true;
+  return f.some((g, n) => Array.isArray(g) && !(f[0] === 'cell' && n === 1) && isGiven(g, object));
+}
+const YES_OR_NO = new Set(['===', '!==', '==', '!=', '<', '<=', '>', '>=', '!']);
+const isYesOrNo = (f) => YES_OR_NO.has(f[0]) || (f[0] === 'num' && typeof f[1] === 'boolean');
 const isName = (f) => f[0] === 'num' && typeof f[1] === 'string';
 const offsetOf = (f) => (f[0] === '+' && f[2][0] === 'num' ? [str(f[1]), f[2][1]] : [str(f), 0]);
+// Whether a key names an entry that is found from the end of its list, `list[list.length - 1]`.
+const isBeforeEnd = (key, length) => {
+  const [base, k] = offsetOf(key);
+  return base === str(length) && k < 0;
+};
+// The length of a list, by what is known of it, behind a write to an entry of it.
+function longerBy(length, key) {
+  if (isYesOrNo(key)) throw new CannotUnroll(); // `list[true]` is a name and no entry
+  const from = (f) => (isNum(f) ? ['', f[1]] : offsetOf(f));
+  const ends = length[0] === 'call' && length[1] === 'max' ? length.slice(3) : [length];
+  const after = fold(['+', key, num(1)]);
+  const [base, at] = from(after);
+  const same = ends.findIndex((f) => from(f)[0] === base); // Each round of a loop can write there
+  if (same < 0) ends.push(after);
+  else if (at > from(ends[same])[1]) ends[same] = after;
+  else return length;
+  return ends.length > 1 ? ['call', 'max', num(undefined), ...ends] : ends[0];
+}
 // Whether two keys of one object never name the same place.
 function isOtherKey(a, b) {
   if (a[0] === 'num' && b[0] === 'num') return String(a[1]) !== String(b[1]);
@@ -120,7 +145,7 @@ function firstRounds(n, blocks, tables) {
   let isShorter = false;
   const reach = (at, now) => {
     const before = known.get(at);
-    const kept = new Map([...(before ?? now)].filter(([f, v]) => Object.is(now.get(f), v)));
+    const kept = new Map([...(before ?? now)].filter(([f, v]) => now.has(f) && Object.is(now.get(f), v)));
     if (before?.size === kept.size) return;
     known.set(at, kept);
     left.push(at);
@@ -198,11 +223,17 @@ function recorded(n, lasting, tables) {
 }
 
 class Run {
-  #writes = new Map(); // Text of a place -> { place, target, f }
+  #writes = new Map(); // Text of a place -> { place, target, f }, the last write last
+  #lengths = new Map(); // Text of a list whose length was written -> how long it is now
+  #seen = []; // Writes that a call can have seen, and that were written over behind it
   #calls = [];
   #going = []; // The calls of the round that is worked out now
   #ahead = []; // What it writes
+  #cuts = []; // Writes of the length of a list, each one
   #buffers = new Buffers();
+  #turn = 0; // Of the next write
+  #unsaid = []; // Places in lists of its own that were read, and only the list itself says what was there
+  #isDoing = false;
   #conditions = [];
   #apart = new Map(); // Two keys that were not the same -> the question that asks for it
   #end = null;
@@ -214,7 +245,7 @@ class Run {
   }
   #byte(address) {
     const v = this.at.bytes.get(address);
-    return v === undefined || v instanceof Ref ? null : num(v);
+    return v === undefined || v === UNKNOWN || v instanceof Ref ? null : num(v);
   }
   #entry(f) {
     const v = this.at.operands.get(str(f));
@@ -255,24 +286,60 @@ class Run {
   #callOf(n) {
     return this.#calls[n] ?? this.#going[n - this.#calls.length];
   }
-  // How long an array is after something was written behind its end, `list[list.length] = 5`, or null if nothing was.
-  // Two of these in one instruction are two entries.
+  // How long an array is after entries were written that can lie behind its end, or null if there are none. Two of
+  // `list[list.length] = 5` in one instruction are two entries.
   #lengthAfter(g) {
-    const behind = [...this.#writes.values()]
+    const keys = [...this.#writes.values()]
       .filter(({ target }) => target && str(target[0]) === str(g[1]) && !isName(target[1]))
-      .map(({ target }) => offsetOf(target[1]))
-      .filter(([base, k]) => base === str(g) && k >= 0);
-    if (!behind.length) return null;
+      .map(({ target }) => target[1])
+      .filter((key) => !isBeforeEnd(key, g));
+    if (!keys.length) return null;
     if (!this.at.tables.isArray(g[1])) throw new CannotUnroll();
-    return ['+', g, num(Math.max(...behind.map(([, k]) => k)) + 1)];
+    return keys.reduce(longerBy, g);
   }
   // The same for a list of which this instruction has set the length before, such as one that it took an entry from.
-  #grow({ target }) {
+  #grow(e) {
+    const { target } = e;
     if (!target || isName(target[1])) return;
-    const length = this.#writes.get(str(['cell', target[0], num('length')]));
+    const list = str(target[0]);
+    const length = this.#lengths.get(list);
     if (!length) return;
-    const [[base, at], [other, end]] = [target[1], length.f].map((f) => (isNum(f) ? ['', f[1]] : offsetOf(f)));
-    if (base === other && at >= end) length.f = fold(['+', target[1], num(1)]);
+    const longer = longerBy(length, target[1]);
+    this.#lengths.set(list, longer);
+    // What stands right behind the end takes the place of an entry that was taken off. With a gap in between, or a
+    // call that saw the shorter list, that length is written first, and the entry makes the list longer again.
+    const write = this.#writes.get(str(['cell', target[0], num('length')]));
+    const isBehind = write && str(write.f) === str(length) && str(fold(target[1])) === str(length);
+    if (isBehind && !this.#isLookedAt(write, e)) write.f = longer;
+  }
+  // An entry of a list that was made shorter can be gone, if it is not found from the end.
+  // The shortest that the list was since counts, also if other entries made it longer again.
+  #isStillThere([, list, key], own) {
+    if (isName(key)) return;
+    const shortest = new Map(); // What a length counts from -> [the length, how far from there]
+    for (const { target, f, turn } of this.#cuts) {
+      if (own && turn < own.turn) continue;
+      if (str(target[0]) !== str(list)) {
+        if (!this.#isApart(target[0], list)) throw new CannotUnroll();
+        continue;
+      }
+      if (isBeforeEnd(key, f)) continue;
+      const [base, at] = isNum(f) ? ['', f[1]] : offsetOf(f);
+      if (!shortest.has(base) || at < shortest.get(base)[1]) shortest.set(base, [f, at]);
+    }
+    for (const [f] of shortest.values()) {
+      const asked = fold(['<', key, f]);
+      if (asked[0] === 'num' && !asked[1]) throw new CannotUnroll();
+      if (asked[0] !== 'num') this.#apart.set(str(asked), [asked, true]);
+    }
+  }
+  // Two names can hold one list, and then what is written by one of them changes the length of the other one.
+  #isLengthKnown(list) {
+    for (const { target } of this.#writes.values()) {
+      if (!target || str(target[0]) === str(list)) continue;
+      if (isName(target[1]) && target[1][1] !== 'length') continue;
+      if (!this.#isApart(target[0], list)) throw new CannotUnroll();
+    }
   }
   #isMade([op, n]) {
     return op === 'result' && isMaking(this.#callOf(n)?.f);
@@ -334,27 +401,52 @@ class Run {
   }
   // A place in memory, with what this instruction has already written there.
   #read(g) {
+    const isLength = g[2][1] === 'length';
     const written = this.#writes.get(str(g));
+    if (isLength) this.#isLengthKnown(g[1]);
+    else this.#isStillThere(g, written);
+    if (isLength && this.#lengths.has(str(g[1]))) return this.#lengths.get(str(g[1]));
+    if (written) this.#isLast(g, written);
     if (written) return written.f;
     const key = this.#key(str(g));
     if (key) return key;
     const byte = this.#buffers.read(g.slice(1));
     if (byte) return byte;
-    if (g[2][1] === 'length') {
-      const longer = this.#lengthAfter(g);
+    if (isLength) {
+      const longer = this.#inMade(g) ?? this.#lengthAfter(g);
       if (longer) return longer;
     }
-    for (const [place, { target }] of this.#writes) {
-      if (!target || this.at.key?.has(place)) continue;
-      const [object, key] = target;
-      const isInOne = str(object) === str(g[1]);
-      const isOther = isInOne ? isOtherKey(key, g[2]) : areOtherNames(key, g[2]) || this.#isApart(object, g[1]);
+    this.#isLast(g);
+    const own = this.#inMade(g);
+    if (!own && this.#isDoing && this.#isMade(g[1])) this.#unsaid.push(g);
+    return own ?? g;
+  }
+  // A list that is made here was not there before the instruction, so a formula cannot ask for what it held then. It
+  // asks for what it holds now, and that must not change any more.
+  #isLeftAlone([object, to]) {
+    const isChanged = ([, list, key]) => {
+      if (str(object) !== str(list)) return !areOtherNames(to, key) && !this.#isApart(object, list);
+      if (key[1] === 'length') return !isName(to) || to[1] === 'length';
+      return to[1] === 'length' ? !isName(key) : !isOtherKey(to, key);
+    };
+    if (this.#unsaid.some(isChanged)) throw new CannotUnroll();
+  }
+  // Nothing that was written since `own`, or since the instruction began, can have been written to the same place.
+  #isLast([, list, key], own) {
+    let isSince = !own;
+    for (const [place, write] of this.#writes) {
+      const { target } = write;
+      const isBefore = !isSince;
+      isSince ||= write === own;
+      if (isBefore || !target || this.at.key?.has(place)) continue;
+      const [object, to] = target;
+      const isInOne = str(object) === str(list);
+      const isOther = isInOne ? isOtherKey(to, key) : areOtherNames(to, key) || this.#isApart(object, list);
       if (isOther) continue;
       // Two places of one list, such as in the registers of the caller and of what it calls.
-      if (!this.asks || str(object) !== str(g[1])) throw new CannotUnroll();
-      this.#apart.set(str([key, g[2]]), [['===', key, g[2]], false, SAME_PLACE]);
+      if (!this.asks || !isInOne) throw new CannotUnroll();
+      this.#apart.set(str([to, key]), [['===', to, key], false, SAME_PLACE]);
     }
-    return this.#inMade(g) ?? g;
   }
   /** Map text of a variable -> the constant that it holds now, and where in the program it goes on reading. */
   numbers() {
@@ -377,7 +469,7 @@ class Run {
   }
   does(way) {
     const before = this.#calls.length;
-    [this.#going, this.#ahead] = [way.calls, way.effects];
+    [this.#going, this.#ahead, this.#isDoing] = [way.calls, way.effects, true];
     const conditions = way.conditions.map(([f, ...rest]) => [this.#question(f, before), ...rest]);
     this.#conditions.push(...conditions.filter(([f]) => f[0] !== 'num'));
     const calls = way.calls.map((c, n) => {
@@ -387,15 +479,24 @@ class Run {
     });
     const effects = way.effects.map((e) => {
       const target = e.target?.map((t) => this.#fill(t, before)) ?? null;
-      return { ...e, target, f: this.#fill(e.f, before), since: e.since + before };
+      return { ...e, target, f: this.#fill(e.f, before), since: e.since + before, turn: this.#turn++ };
     });
     const next = way.next && this.#fill(way.next, before);
     const returns = way.ends?.returns && this.#fill(way.ends.returns, before);
     const here = way.here ? this.#fill(way.here, before) : num(UNKNOWN);
     this.#calls.push(...calls);
-    [this.#going, this.#ahead] = [[], []];
+    [this.#going, this.#ahead, this.#isDoing] = [[], [], false];
     for (const e of effects) {
-      this.#writes.set(str(e.target ? ['cell', ...e.target] : ['var', e.place]), e);
+      const place = str(e.target ? ['cell', ...e.target] : ['var', e.place]);
+      if (e.target) this.#isLeftAlone(e.target);
+      const earlier = this.#writes.get(place);
+      if (earlier && this.#isSeen(earlier, e)) this.#seen.push({ ...earlier, isSeen: true });
+      this.#writes.delete(place);
+      this.#writes.set(place, e);
+      if (e.target?.[1][1] === 'length') {
+        this.#lengths.set(str(e.target[0]), e.f);
+        this.#cuts.push(e);
+      }
       this.#grow(e);
       if (e.target) this.#buffers.write(e.target, e.f);
     }
@@ -403,8 +504,22 @@ class Run {
     this.kept = here[0] === 'cell' ? here : null;
     this.#end = { next, ends: returns ? { returns } : way.ends };
   }
+  // Whether a write matters that another one to the same place follows: a call between them can have looked there, or
+  // it made a list shorter that an entry made longer again since, with nothing in between.
+  #isSeen(write, next) {
+    const { target, f } = write;
+    if (!target) return false;
+    if (target[1][1] === 'length' && str(this.#lengths.get(str(target[0]))) !== str(f)) return true;
+    return this.#isLookedAt(write, next);
+  }
+  #isLookedAt({ target, since }, next) {
+    const isKept = this.at.tables.isKept(target[0]);
+    const between = this.#calls.slice(since, next.since).filter(({ f }) => !isMaking(f));
+    return between.some(({ f }) => !isKept || isGiven(f, target[0]));
+  }
   result(first, last, lasting) {
-    const all = [...this.#writes.values()].filter((e) => e.target || lasting.has(e.place));
+    const inTurn = [...this.#seen, ...this.#writes.values()].sort((a, b) => a.turn - b.turn);
+    const all = inTurn.filter((e) => e.target || lasting.has(e.place));
     const { effects, calls, renumber } = this.#withoutBuffers(all);
     return {
       ...last,

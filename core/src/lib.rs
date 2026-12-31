@@ -5,6 +5,7 @@ pub mod fault;
 pub mod flow;
 pub mod formula;
 pub mod ir;
+pub mod loops;
 pub mod steps;
 pub mod table;
 pub mod value;

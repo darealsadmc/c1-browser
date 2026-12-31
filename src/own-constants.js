@@ -6,7 +6,9 @@
 // count, whoever wrote it down, nor what depends on it, see src/given-values.js. An object counts if the script
 // reaches it by its name only: once it was handed to a function or put into another object after the last write into
 // it, it may be something that the VM works on. Neither counts if the script writes such a field, or another object
-// into the same variable, at a place that did not run or that hung on a branch: with another input it would.
+// into the same variable, at a place that did not run or that hung on a branch: with another input it would. And if
+// one place of the code makes several objects, either all of them count or none: a VM that runs inside of another one
+// can end before it changes its own list of frames.
 import { neverRan, writersIn } from './other-ways.js';
 import { isFixed, Ref } from './shadow.js';
 
@@ -54,7 +56,7 @@ class Times {
   }
 }
 
-const MOST = 100_000; // Objects that are kept for one name
+const MOST = 100_000; // Objects that are kept for one name, or for one place that makes them
 // Places of the code that write the same field or the same variable, and the objects that were seen there.
 class Doubt {
   #ids = new Set();
@@ -91,6 +93,7 @@ export class OwnConstants {
   #variables = new Map(); // Instruction that reads or writes one -> Doubt
   #filled = new Set(); // Objects and lists that had something in them from the beginning, and those inside of them
   #isLost = false;
+  #made = new Map(); // Instruction that makes objects -> their numbers, or null if they are too many
   #named = new Set(); // Names of fields that were written. An object can have the variables of the page as its fields
   #ages = new Map(); // Scope -> the newest object when it was seen first
   constructor(given) {
@@ -187,7 +190,17 @@ export class OwnConstants {
   }
   call({ args = [], name, kind, length, v }) {
     if (name === 'fresh' && (kind === 'filled object' || length > 0)) this.#filled.add(v.id);
+    if (name === 'fresh' && isObject(v)) this.#makes(v);
     if (!LOOKS.test(name)) for (const node of args) this.#hand(node?.v);
+  }
+  #makes({ id }) {
+    const made = this.#made.get(this.#now);
+    if (made === null) this.#objects.never(id);
+    else if (!made) this.#made.set(this.#now, [id]);
+    else if (made.push(id) > MOST) {
+      for (const one of made) this.#objects.never(one);
+      this.#made.set(this.#now, null);
+    }
   }
   // { objects, places }: `objects.get(number)` is the step from which on it is one, `places` a Set
   get found() {
@@ -197,6 +210,9 @@ export class OwnConstants {
     for (const doubt of new Set([...this.#fields.values(), ...this.#variables.values()]))
       for (const id of doubt.ids) objects.never(id);
     for (const id of this.#given.chosen) objects.never(id);
+    for (const made of this.#made.values())
+      if (made?.length > 1 && made.some((id) => objects.get(id) === undefined))
+        for (const id of made) objects.never(id);
     const places = [...this.#places].filter(([place, times]) => times === 1 && this.#isWrittenOnce(place));
     return {
       objects,
