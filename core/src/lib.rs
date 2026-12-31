@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 pub mod fault;
+pub mod ir;
 pub mod steps;
 pub mod table;
 pub mod value;

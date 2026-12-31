@@ -21,7 +21,7 @@ export const CHANGES = words(
 export const isView = (name) => /^[gs]et(Big)?(Int|Uint|Float)\d+$/.test(name); // Of a DataView
 // These call a function they are given, and what that one gives goes into their result.
 export const CALLS = words(
-  `every filter find findIndex findLast findLastIndex flatMap from map parse reduce reduceRight replace replaceAll some
+  `every filter find findIndex findLast findLastIndex flatMap from groupBy map parse reduce reduceRight replace replaceAll some
   sort stringify toSorted`,
 );
 // The text these give holds several things side by side.
@@ -35,6 +35,20 @@ export const WHOLE = words('decode encode exec filter from match matchAll parse 
 // They write what the browser knows over all that was in a list.
 export const FILLS =
   /^(getRandomValues|readPixels|get(Float|Byte)(Frequency|TimeDomain)Data|copyFromChannel|encodeInto)$/;
+// Functions of Object, of Reflect and of every object. With an object of the script they ask nothing of the browser.
+// toLocaleString is none of them: it shows the language of the visitor.
+export const OBJECTS = words(
+  `create defineProperties defineProperty deleteProperty getOwnPropertyDescriptor getOwnPropertyDescriptors
+  getOwnPropertyNames getOwnPropertySymbols getPrototypeOf groupBy is isExtensible isFrozen isPrototypeOf isSealed ownKeys
+  preventExtensions propertyIsEnumerable setPrototypeOf __defineGetter__ __defineSetter__ __lookupGetter__ __lookupSetter__`,
+);
+// Of these, those that answer with an object as it is, or whether something is so. What is in the object is no part of
+// the answer.
+export const ABOUT = words(
+  `create deleteProperty getOwnPropertySymbols getPrototypeOf is isExtensible isFrozen isPrototypeOf isSealed
+  preventExtensions propertyIsEnumerable setPrototypeOf __lookupGetter__ __lookupSetter__`,
+);
+export const BUILDS = /^(\w*Array|Object|Map|Set|RegExp|String|Number|Boolean|\w*Error)$/; // Out of what they are given
 export const DEFINES = words('assign defineProperties defineProperty set setPrototypeOf');
 export const MAPS = /^(Map|WeakMap)$/;
 // Classes of the language. What they are given goes nowhere, and what they make holds nothing else.

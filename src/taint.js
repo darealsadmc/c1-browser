@@ -11,6 +11,7 @@ import { OTHER, Ref, Shadow, isCode, isSame, stepsOf } from './shadow.js';
 import { Bytes, kindOfClass, kindOfMethod, widthOf } from './taint-bytes.js';
 import { Lists, placeIn } from './taint-lists.js';
 import { begins, filled, spend, untilLimit } from './limit.js';
+import { unwatchedNote } from './step-threads.js';
 import * as known from './taint-names.js';
 import { INTRINSIC, Promises } from './taint-promises.js';
 import { NOTHING_FROM as NONE, addKid, fromBase64, join, kidsIn, letterwise, placesOf, plain, replaced, toBase64, unescaped, written } from './text-parts.js'; // prettier-ignore
@@ -72,7 +73,7 @@ export function follow(records, thread = threadsOf(records)[0], { wanted, most =
     limits,
   );
   const { handed, calls, read, stopped } = taint;
-  const { steps, odd, unhandled } = shadow;
+  const { steps, odd, unhandled, unwatched } = shadow;
   return {
     handed,
     calls,
@@ -81,6 +82,7 @@ export function follow(records, thread = threadsOf(records)[0], { wanted, most =
     stopped,
     odd,
     unhandled: Object.fromEntries(unhandled),
+    unwatched,
     ...(ended && { ended }),
   };
 }
@@ -88,13 +90,16 @@ export function follow(records, thread = threadsOf(records)[0], { wanted, most =
 // Why an answer can lack something, one sentence each. "Nothing left" is only true when this is empty.
 export function doubts(records, runs) {
   const out = [];
-  for (const { thread, odd, unhandled, stopped, handed, ended } of runs) {
+  for (const { thread, odd, unhandled, unwatched, stopped, handed, ended } of runs) {
     const names = Object.keys(unhandled);
+
     if (ended) out.push(ended);
     if (names.length) out.push(`bytecodes that C1 does not know ran: ${names.join(', ')}`);
     if (stopped) out.push('the search for sources was stopped, more sources may exist');
     if (odd) out.push(`${odd} results came out differently than in V8, so their sources can be wrong`);
     const mine = records.filter((r) => `${r.process}:${r.stream}` === thread);
+    const note = unwatchedNote(mine, unwatched);
+    if (note) out.unshift(note);
     const scripts = new Set(mine.filter((r) => r.kind === 'FunctionCode').map((r) => r.fields.script));
     const byIt = ({ fields: f }) => f.stack?.some(({ script }) => scripts.has(script));
     const requests = mine.filter((r) => r.kind === 'RequestStart' && byIt(r)).length;
@@ -1158,7 +1163,9 @@ export class Taint {
     if (!key || isSymbol(key) || !(how?.v instanceof Ref) || !this.#known(how.v) || this.#rest(how.v)) return false;
     const fields = this.#fields.get(how.v.id) ?? new Map();
     if (fields.has('get') || fields.has('set')) return false;
-    this.#write(fields.get('value') ?? CONSTANT, object, key);
+    // A constant has no node.
+    if (fields.has('value') || isList(object.v)) this.#write(fields.get('value') ?? CONSTANT, object, key);
+    else this.#fields.get(object.v.id)?.delete(key.v);
     return true;
   }
   // The sources that every entry of a new object has.
@@ -1215,6 +1222,7 @@ export class Taint {
   #follows(node, target) {
     const { name, self, given } = target;
     const { v } = self ?? {};
+    if (this.#isAboutObject(name, v, given) && this.#followsObject(node, target)) return true;
     if (this.#followsBytes(node, target)) return true;
     const out = node.v instanceof Ref ? node.v : null;
     const map = this.#lists.mapOf(v);
@@ -1237,6 +1245,64 @@ export class Taint {
     if (out && !this.#known(out) && this.#copies(out, name, self, given)) return true;
     if (!known.CHANGES.has(name) || !this.#lists.change(name, v, given, node.v)) return false;
     return name !== 'splice' || this.#copied(out, [v], true);
+  }
+  // Object.create(object) and the like. True when there is nothing else to do.
+  #followsObject(node, { name, self, given }) {
+    const [object, key, more] = given;
+    const out = node.v instanceof Ref ? node.v : null;
+    switch (name) {
+      case 'create':
+        if (key?.v instanceof Ref && !this.#defineAll(node, key)) return false;
+        if (out) this.#born.add(out.id);
+        return true;
+      case 'construct':
+        if (object.v.what !== 'function') return false;
+        if (out) this.#born.add(out.id); // Its fields were seen being written
+        return true;
+      case 'defineProperty':
+        if (!this.#define(given))
+          this.#touchBy(
+            node,
+            object,
+            [key, more].filter((one) => one?.v instanceof Ref),
+          );
+        return true;
+      case 'defineProperties':
+        if (!this.#defineAll(object, key))
+          this.#touchBy(
+            node,
+            object,
+            [key].filter((one) => one?.v instanceof Ref),
+          );
+        return true;
+      case '__defineGetter__':
+      case '__defineSetter__':
+        this.#touchBy(node, self, [key]);
+        return true;
+      case 'setPrototypeOf':
+        if (key?.v instanceof Ref) this.#parents.add(key.v.id);
+        return true;
+      case 'getOwnPropertyDescriptor': {
+        const field = object?.v instanceof Ref && !isSymbol(key) && this.#fieldsOf(object.v).get(key?.v);
+        if (!out || !field || this.#rest(object.v)) return false;
+        this.#born.add(out.id);
+        this.#put(out.id, 'value', field);
+        return true;
+      }
+      case 'getOwnPropertySymbols':
+        if (out) this.#born.add(out.id);
+        return true;
+      default:
+        return known.ABOUT.has(name);
+    }
+  }
+  #defineAll(object, { v: all } = {}) {
+    if (!(all instanceof Ref) || !this.#known(all) || this.#rest(all)) return false;
+    const names = this.#names.get(all.id); // What the names themselves are made of
+    if (names) this.#names.set(object.v.id, new Map([...(this.#names.get(object.v.id) ?? []), ...names]));
+    return [...this.#fieldsOf(all)].every(([key, how]) =>
+      this.#define([object, { ...CONSTANT, op: 'const', v: key }, how]),
+    );
   }
   #copies(out, name, self, given) {
     const { v } = self ?? {};
@@ -1309,12 +1375,23 @@ export class Taint {
       return v.what === 'function' && this.#watched.has(v.about) ? [] : [SOME_FUNCTION];
     });
   }
-  #passes = ({ fn, name, self }) =>
+  #passes = ({ fn, name, self, given = [] }) =>
     isCipher({ fn, name, self }) ||
+    (fn.what === 'native' && this.#isAboutObject(name, self?.v, given)) ||
     (fn.what === 'native' &&
       (known.PASSES.has(name) || known.CHANGES.has(name) || known.isView(name)) &&
       (!interfaceOf(self?.v) || known.HOLDS.test(self.v.about)) &&
       !(name === 'toString' && this.#dates.has(self?.v?.id))); // That shows the time zone
+  // A function of Object, Reflect or Object.prototype that is given an object of the script. Of anything else it tells
+  // what the browser or its version has.
+  #isAboutObject(name, self, given) {
+    const isNamespace = this.#isLanguage(self);
+    const v = isNamespace ? given[0]?.v : self;
+    if (name === 'construct' && isNamespace)
+      return v?.what === 'function' ? this.#watched.has(v.about) : isNative(v) && known.BUILDS.test(v.about);
+    if (!known.OBJECTS.has(name)) return false;
+    return !(v instanceof Ref) || v.what === 'function' || (isPlain(v) && !this.#isLanguage(v));
+  }
   #title({ fn, name, self }) {
     if (fn.what !== 'native') return fn.what === 'bound' ? 'unknown: a bound function' : 'unknown: a function';
     const v = self?.v;
@@ -1520,6 +1597,7 @@ export class Taint {
     const isIdle = (arg) =>
       arg === self && (isTaken || isCipher(target) || (target.fn.what === 'native' && this.#isLanguage(self.v)));
     const args = [...node.args.filter((arg) => !isIdle(arg)), ...(this.#back.get(node) ?? [])];
+    if (target && known.ABOUT.has(target.name) && !target.given[1]?.v?.id && this.#passes(target)) return value(args);
     if (isTaken) return [...value([...args, ...this.#inside(args)]), ...this.#inside([self]).map((in_) => [in_, 'maybe'])]; // prettier-ignore
     if (!args.some(({ v }) => v instanceof Ref)) return value(args);
     // A calculation with an object asks it for a value; a typeof or a comparison of two objects does not.
@@ -1905,7 +1983,7 @@ const isCipher = ({ fn, name, self }) =>
   fn.what === 'native' && interfaceOf(self?.v) === 'SubtleCrypto' && known.CIPHERS.has(name);
 // The names of the fields say nothing about what is in them.
 const givesNames = ({ fn, name, given }) =>
-  fn.what === 'native' && (name === 'keys' || name === 'getOwnPropertyNames') && given[0]?.v instanceof Ref;
+  fn.what === 'native' && /^(keys|getOwnPropertyNames|ownKeys)$/.test(name) && given[0]?.v instanceof Ref;
 // What picks a value is a choice, and what may be in what picks it may be one.
 const asChosen = (how) => (how === 'maybe' ? how : 'choice');
 const asChoice = (set) => new Map([...set].map(([name, how]) => [name, asChosen(how)]));

@@ -11,6 +11,11 @@ import { run, skip } from './hook.js';
 // Its loop is not found, because the position and the values are bytes of the same memory.
 const GAPS = new Set(['one memory of bytes']);
 
+test('all kinds have the same program, also for a text without letters', () => {
+  const answers = new Set(buildNames.map((name) => runInNewContext(buildOf(name, ''))));
+  assert.equal(answers.size, 1, [...answers].join(', '));
+});
+
 for (const name of buildNames) {
   test(`every kind gives the right answer: ${name}`, () => {
     for (const text of ['a', 'hello world', 'é and ü'])
