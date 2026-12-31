@@ -287,6 +287,9 @@ function inTurn(effects, helper, places) {
   const first = [];
   const early = (f) => {
     if (!late.some((read) => [...walk(f)].some((g) => same(g, read)))) return f;
+    // What looks through a whole list that is written to has to wait, and only what it is asked for does not.
+    if (effects.some((e) => places.looksInto({ f, to: [] }, e)) && !late.some((read) => same(f, read)))
+      return [f[0], ...f.slice(1).map((a) => (Array.isArray(a) ? early(a) : a))];
     first.push({ to: helper(), f });
     return first.at(-1).to;
   };
