@@ -246,7 +246,8 @@ Interface::Interface(content::WebUI* web_ui) : content::WebUIController(web_ui) 
   source->SetRequestFilter(base::BindRepeating([](const std::string&) { return true; }), base::BindRepeating(&Serve, base::Unretained(web_ui->GetWebContents()->GetBrowserContext())));
   // The page shows what hostile sites wrote. It may load nothing but its own files, and text can never become code.
   source->OverrideContentSecurityPolicy(Directive::DefaultSrc, "default-src 'self';");
-  source->OverrideContentSecurityPolicy(Directive::ScriptSrc, "script-src 'self';");
+  // The core of the analysis is WebAssembly in here. Text can still not become code.
+  source->OverrideContentSecurityPolicy(Directive::ScriptSrc, "script-src 'self' 'wasm-unsafe-eval';");
   // Brave's own colours and fonts.
   source->OverrideContentSecurityPolicy(Directive::StyleSrc, "style-src 'self' chrome://resources;");
   source->OverrideContentSecurityPolicy(Directive::FontSrc, "font-src 'self' chrome://resources;");
