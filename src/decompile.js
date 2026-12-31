@@ -21,7 +21,7 @@ import {
 } from './flow.js';
 import { change, evaluate, isWhole, same, text, UNKNOWN, walk } from './formula.js';
 import { numbersOf } from './algorithm-runs.js';
-import { accessorOf } from './accessors.js';
+import { accessorOf, placeRead } from './accessors.js';
 import { algorithmsIn } from './algorithms.js';
 import { carryNumbers, reached, runLoops } from './carried-numbers.js';
 import { FrameStart } from './frame-start.js';
@@ -37,7 +37,7 @@ import { openParts } from './open-parts.js';
 import { headingOf, interpreterIn } from './program-heading.js';
 import { nameScopes } from './scope-copies.js';
 import { callDirectly, withoutKnownMethods } from './known-methods.js';
-import { objectWritten, READ_NOW, Ref } from './shadow.js';
+import { objectWritten, Ref } from './shadow.js';
 import { isStandard, RESERVED } from './standard.js';
 import { structure } from './structure.js';
 import { joined } from './untried-ways.js';
@@ -245,8 +245,10 @@ const cutBy = (way, n, call, places, names) => {
   return object ? (g) => places.changes(any, g) && !speaksOfLater(g, names, n) : () => false;
 };
 // The statement of a call. What was only read behind another call is one that can be moved and left out.
-const madeBy = (to, f) =>
-  f[0] === 'call' && f[1] === READ_NOW ? { to, f: ['cell', f[2], f[3]] } : { to, f, kept: f[0] !== 'guest' };
+const madeBy = (to, f) => {
+  const place = placeRead(f);
+  return place === f ? { to, f, kept: f[0] !== 'guest' } : { to, f: place };
+};
 // The calls of a way with what was written before each of them, and the effects after the last one. All formulas speak
 // of what was there when the instruction began, so what an early effect changes is kept for those that come later.
 function withCalls(w, { done, names, named, rest, helper, places }) {
