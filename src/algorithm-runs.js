@@ -558,33 +558,55 @@ function cipher(values, isX) {
   };
   const sum = isX ? 0 : DELTA;
   if (!range(32, (n) => u32(DELTA * (n + 1))).every((x) => values.has(x))) return null;
-  const budget = new Budget(MOST / 4);
   const made = new Made();
-  const seen = new Set();
   const keys = [];
-  let known = null; // The key of the first block: the others are found faster with it
-  for (const b of values) {
-    if (![b << 4, b >>> 5].every((x) => values.has(u32(x)))) continue;
-    for (const [term, key] of mix(values, { key: known ?? Array(4).fill(undefined), sum, at: 0, from: b })) {
-      if (!budget.take(values.size)) break;
-      for (const a of values) {
-        const after = u32(a + term);
-        if (!values.has(after) || seen.has(`${a} ${b}`)) continue;
-        for (const end of follow({ v: [after, b], key, sum }, 63, (n, state) => next(n + 1, state))) {
-          // One round more is another cipher. Its last 32 rounds can look like whole ones when the key is zero.
-          if ([...next(64, end)].length) return null;
-          seen.add(`${a} ${b}`);
-          known ??= end.key;
-          keys.push(end.key);
-          replay([a, b], end.key);
+  const starts = new Set();
+  const words = new Set(); // What the blocks that were found have in their rounds
+  let blocks = 0;
+  const shifted = [...values].filter((b) => [b << 4, b >>> 5].every((x) => values.has(u32(x))));
+  // What a word grows to is mixed in the next half round, so only words whose mixture was recorded can come out.
+  const mixed = isX ? [...values].filter((x) => values.has(u32(((x << 4) ^ (x >>> 5)) + x))) : shifted;
+  const isOther = (b) => !words.has(b) && !starts.has(b);
+  // Each time for one key more. A block with another key leaves the words of its rounds over.
+  while (!blocks || shifted.filter(isOther).length >= 32) {
+    const count = blocksOfNextKey(keys.map(String));
+    if (count === null) return null;
+    if (!count) break;
+    blocks += count;
+  }
+  if (!blocks) return null;
+  const compared = blocks === 1 ? '32 rounds' : `${blocks} blocks of 32 rounds`;
+  return { compared, made, constants: [`+ ${DELTA}`], unit: 'rounds', ...hiddenOrder(keys, 'its key') };
+
+  // How many blocks were found with a key that is not one of `old`. Null when it is another cipher.
+  function blocksOfNextKey(old) {
+    const seen = new Set();
+    let known = null; // The key of its first block: the others are found faster with it
+    let budget = new Budget(MOST / 4);
+    // The same words can be the beginning with both keys.
+    for (const b of shifted.filter((x) => !words.has(x) || starts.has(x))) {
+      // That there is another key is known here, and each beginning of a block that was found costs as much.
+      if (old.length) budget = new Budget(MOST / 4);
+      for (const [term, key] of mix(values, { key: known ?? Array(4).fill(undefined), sum, at: 0, from: b })) {
+        if (!budget.take(mixed.length)) break;
+        for (const after of mixed) {
+          const a = u32(after - term);
+          if (!values.has(a) || seen.has(`${a} ${b}`)) continue;
+          for (const end of follow({ v: [after, b], key, sum }, 63, (n, state) => next(n + 1, state))) {
+            // One round more is another cipher. Its last 32 rounds can look like whole ones when the key is zero.
+            if ([...next(64, end)].length) return null;
+            if (old.includes(String(end.key))) continue;
+            seen.add(`${a} ${b}`);
+            starts.add(b);
+            known ??= end.key;
+            keys.push(end.key);
+            replay([a, b], end.key);
+          }
         }
       }
     }
+    return seen.size;
   }
-  if (!seen.size) return null;
-  const compared = seen.size === 1 ? '32 rounds' : `${seen.size} blocks of 32 rounds`;
-  return { compared, made, constants: [`+ ${DELTA}`], unit: 'rounds', ...hiddenOrder(keys, 'its key') };
-
   function replay(v, key) {
     let now = 0;
     made.add(...v, 0, ...key.filter((k) => k !== undefined));
@@ -602,6 +624,7 @@ function cipher(values, isX) {
       } else term = made.xor(left + key[at], x + now, right + key[at + 1]);
       v[isFirst ? 0 : 1] = u32(v[isFirst ? 0 : 1] + term);
       made.result(v[isFirst ? 0 : 1]);
+      words.add(v[isFirst ? 0 : 1]);
     }
   }
 }

@@ -140,6 +140,32 @@ test('an instruction can run as often as it wants', () => {
   assert.match(compareRun('FNV-1a, 32 bit', run).compared, /letters in a row$/);
 });
 
+test('one recording can have a cipher with several keys', () => {
+  const [key, another, third] = [[11, 22, 33, 44], [111, 222, 333, 444], [9, 8, 7, 0x12345678]]; // prettier-ignore
+  const both = (runs) => {
+    const lines = new Map();
+    for (const [line, times] of runs.flatMap((run) => [...run.lines]))
+      lines.set(line, [...(lines.get(line) ?? []), ...times]);
+    return { ...runs[0], lines, values: new Set(runs.flatMap((run) => [...run.values])) };
+  };
+  for (const name of ['TEA', 'XTEA']) {
+    const [source] = SAMPLES[name];
+    const runOf = (text, from, code = source) => recorded(parse(code), code, [text, from]).run;
+    const say = (...runs) => compareRun(name, both(runs)).compared;
+    assert.equal(say(runOf([1, 2], key), runOf([5, 6], another)), '2 blocks of 32 rounds', name);
+    assert.equal(say(runOf([1, 2], key), runOf([1, 2], another)), '2 blocks of 32 rounds', `${name}, the same text`);
+    assert.equal(
+      say(runOf([1, 2], key), runOf([5, 6], another), runOf([3, 4], third), runOf([7, 8], key)),
+      '4 blocks of 32 rounds',
+      `${name}, three keys`,
+    );
+    // The second run is another calculation.
+    const changed = source.replace('>>> 5', '>>> 6');
+    assert.notEqual(changed, source);
+    assert.equal(say(runOf([1, 2], key), runOf([5, 6], another, changed)), undefined, `${name}, changed`);
+  }
+});
+
 // Through V8 and the decompiler.
 const CHANGES = {
   MD4: [md4, other, ['[3, 7, 11, 19, 3, 5,', '[3, 7, 11, 19, 3, 7,']],
