@@ -299,6 +299,12 @@ test('layer by layer, every calculation is reached and nothing is hidden', { ski
   assert.throws(() => layerOf(part, { step: '1' }), /No calculation of this value/);
 });
 
+test('a reading inside of a template text', { skip }, async () => {
+  const found = await traced('const t = Date.now(); Symbol.for(`/m?t=${t}&k=${(t % 7) + 5}`);');
+  assert.ok(found.isRight, found.why);
+  assert.equal(made(found, 15), '/m?t=15&k=6');
+});
+
 test('the messages of a WebSocket are found by their number', async () => {
   const messages = [
     { sent: true, bytes: Buffer.from('first') },

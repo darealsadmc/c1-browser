@@ -2,21 +2,11 @@
 // words are those of overview.js; only where the answers come from differs.
 import { askedBy } from './asked-by.js';
 import { blindSpots, couldHide } from './blind-spots.js';
+import { callersOf } from './callers.js';
 import { separate } from './comments.js';
 import { unsearched } from './find.js';
 import { gapsOf, heading, limited, pageNumber } from './follow.js';
-import {
-  by,
-  callersOf,
-  eventsOf,
-  inPart,
-  offsetOf,
-  overviewOf,
-  sensorsOf,
-  sourceAt,
-  valueOf,
-  whyOf,
-} from './overview.js';
+import { by, eventsOf, inPart, offsetOf, overviewOf, sensorsOf, sourceAt, valueOf, whyOf } from './overview.js';
 import { unpackLater } from './platform.js';
 import { SECRET_HEADER } from './secret-headers.js';
 import { fromPage } from './untrusted.js';
