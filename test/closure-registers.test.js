@@ -240,3 +240,19 @@ test('functions of several kinds stay calls of the program', { skip }, async () 
   // One of these functions can have a register too, which nobody proved.
   assert.match(rests.join(), /nothing else changes the variables of the closures/);
 });
+
+test(
+  'a function that goes into a list takes its variables with it, whichever register it is of',
+  { skip },
+  async () => {
+    // Through a list of its own, C1 does not know which register the program names.
+    const own = (what) => `const [n] = [c[p++]]; L.push(${what});`;
+    const code = [...LOOP.slice(0, -6), 7, 3, 7, 1, ...LOOP.slice(-6)];
+    for (const what of ['R[n]', 'R[n].get']) {
+      const source = script({ make: `${REG} ${ALL} const L = [];`, own: own(what), code });
+      const { chosen } = await chooseVm((await traceOf(`${source}(41)`))[0], resultOf);
+      const { rests } = decompile(chosen.lifted, chosen.explained);
+      assert.match(rests.join(), /nothing else changes the variables of the closures/, what);
+    }
+  },
+);

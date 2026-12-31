@@ -126,30 +126,37 @@ export function nameScopes(instructions, tables, cells, steps) {
       if (w.end.returns) w.end = { ...w.end, returns: named(w.end.returns) };
     }
   if (!isAny) return null;
-  const holds = new Map(); // Number of an object -> what is in it
+  const holds = new Map(); // Number of an object -> what is in it, as [key, object]
   for (const all of cells)
     for (const [place, v] of all) {
       if (!(v instanceof Ref)) continue;
-      const id = place.slice(0, place.indexOf('.'));
+      const at = place.indexOf('.');
+      const id = place.slice(0, at);
       if (!holds.has(id)) holds.set(id, []);
-      holds.get(id).push(v);
+      holds.get(id).push([place.slice(at + 1), v]);
     }
   // Those that a function outside of the VM wrote to.
   const aside = steps.flatMap((step) => step.stretches.flatMap((x) => [...x.aside].map(([place]) => place ?? '')));
   const changed = new Set(aside.map((place) => place.slice(0, place.indexOf('.'))));
   const out = new Map(); // Number -> object that a value of the program can be, or that is in one
   const add = (v) => v instanceof Ref && out.set(String(v.id), v);
-  // What is only looked into goes nowhere, and neither does the list in `list[n]`. What is chosen out of a list by a
-  // number that nobody knows can be each of its entries.
+  // What a formula can stand for during the run. What is chosen out of a list by a number can be each of its entries,
+  // and `list[n].get` the function in each of them: that `n` was 2 when the run began says nothing about later.
+  const objectsOf = (f) => {
+    const known = tables.valuesOf(f).filter((v) => v instanceof Ref);
+    if (f[0] !== 'cell') return known;
+    const key = f[2][0] === 'num' ? String(f[2][1]) : null;
+    const inside = objectsOf(f[1]).flatMap((v) => holds.get(String(v.id)) ?? []);
+    return [...new Set([...known, ...inside.filter(([name]) => key === null || name === key).map(([, v]) => v)])];
+  };
+  // What is only looked into goes nowhere, and neither does the list in `list[n]`.
   const see = (f, isValue) => {
     if (f[0] === 'cell') {
       see(f[1], false);
       see(f[2], true);
     } else for (const part of f.slice(1)) if (Array.isArray(part)) see(part, true);
     if (!isValue || !['var', 'object', 'cell'].includes(f[0])) return;
-    for (const v of tables.valuesOf(f)) add(v);
-    if (f[0] === 'cell' && f[2][0] !== 'num')
-      for (const list of tables.valuesOf(f[1])) for (const v of holds.get(String(list?.id)) ?? []) add(v);
+    for (const v of objectsOf(f)) add(v);
   };
   for (const { ways } of instructions)
     for (const w of ways) {
@@ -158,10 +165,9 @@ export function nameScopes(instructions, tables, cells, steps) {
       for (const { f, to } of w.effects) [see(f, true), see(to, false)];
       if (w.end.returns) see(w.end.returns, true);
     }
-  for (const [id] of out) for (const v of holds.get(id) ?? []) add(v);
+  for (const [id] of out) for (const [, v] of holds.get(id) ?? []) add(v);
   return {
-    isOut: (f) =>
-      tables.valuesOf(f).some((v) => v?.what === COPY && (out.has(String(v.id)) || changed.has(String(v.id)))),
+    isOut: (f) => objectsOf(f).some((v) => v.what === COPY && (out.has(String(v.id)) || changed.has(String(v.id)))),
     isSure: !out.size,
   };
 }
