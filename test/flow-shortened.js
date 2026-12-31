@@ -1,6 +1,6 @@
 // What src/decompile.js does with src/flow.js, for programs of test/flow-programs.js.
-import { pushes, reachable } from '../src/decompile.js';
-import { gatherArguments, gatherChoices, join, Places, shorten } from '../src/flow.js';
+import { pushes, shortest as inFull } from '../src/decompile.js';
+import { join, Places, shorten } from '../src/flow.js';
 import { num, text } from '../src/formula.js';
 import { joinLetters } from '../src/letters-together.js';
 import { carryNumbers, reached, runLoops } from '../src/carried-numbers.js';
@@ -19,20 +19,8 @@ export function startOf(program, showsSame) {
 }
 /** Once, without gathering anything */
 export const shorter = ({ functions, places, entry }) => shorten(functions, places, entry);
-export function shortest(program) {
-  const { functions, places, entry } = program;
-  let live = shorter(program);
-  for (let isChanged = true; isChanged;) {
-    isChanged = [...functions.values()].map((blocks) => gatherArguments(blocks, places)).includes(true);
-    for (const [id, blocks] of functions) {
-      const from = id === 'main' ? entry : id;
-      if (!gatherChoices(blocks, from)) continue;
-      functions.set(id, join(reachable(new Map(blocks.map((b) => [b.id, b])), from), from));
-      isChanged = true;
-    }
-    if (isChanged) live = shorter(program);
-  }
-  return { places, live };
+export function shortest({ functions, places, entry }) {
+  return { places, live: inFull(functions, places, entry, new Map()) };
 }
 // What two variables hold when a program begins, as test/flow-programs.js sets them
 const BEGINNING = new Map([['r2', 2], ['t1', 4]].map(([name, n]) => [JSON.stringify(['var', name]), num(n)])); // prettier-ignore

@@ -1346,7 +1346,7 @@ function carried(bodies, places, entry, says, first) {
 }
 
 // `takes`: the parameters of functions that have variables of their own, see src/call-frames.js.
-function shortest(bodies, places, entry, takes) {
+export function shortest(bodies, places, entry, takes) {
   let live = shorten(bodies, places, entry, takes);
   for (let changed = true; changed;) {
     const gathers = (blocks) => [gatherArguments(blocks, places), callDirectly(blocks)].includes(true);

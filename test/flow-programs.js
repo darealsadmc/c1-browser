@@ -93,6 +93,14 @@ export function programOf(seed) {
           ? { to: v('r1'), f: formula(1) }
           : { to: v('r2'), f: ['call', 'unexplained', NOTHING], kept: true, wild: true },
     ][below(12)]();
+  // `Math.imul.call(Math, a, b)` and `list.indexOf.call(list, a)`
+  const borrowed = () => {
+    const self = below(2) ? ['global', 'Math'] : v(pick(LISTS));
+    const callee = ['cell', self, num(self[0] === 'var' ? 'indexOf' : 'imul')];
+    const given = [0, 1].map(() => (below(3) ? formula(1) : v('t3')));
+    const got = { to: v('t3'), f: ['invoke', pick(CALLS), NOTHING, formula(1)], kept: true };
+    return [...(below(2) ? [got] : []), { to: v(pick(PLAIN)), f: ['call', 'call', callee, self, ...given], kept: true }]; // prettier-ignore
+  };
   // f(...list) and f.apply(this, list), as a compiler makes them
   const spread = () => {
     const list = v(`t${helpers++}`);
@@ -153,6 +161,7 @@ export function programOf(seed) {
     const blocks = names.map((name, n) => {
       const body = Array.from({ length: below(6) }, () => statement(ids));
       if (!below(4)) body.push(...spread());
+      if (!below(5)) body.push(...borrowed());
       if (!below(4)) body.splice(below(body.length + 1), 0, ...longer());
       if (!below(4)) body.push(...letters());
       for (const s of body) if (s.f[0] === 'run') s.fn = s.f[1];
@@ -207,7 +216,7 @@ export function behaviour({ entry, functions: given }, { most = 150, isUnset = (
   const functions = new Map([...given].map(([id, blocks]) => [id, inPushes(blocks)]));
   const log = [];
   const lists = { mem: [1, 2, 3], heap: ['x', 4], p: [7], stack: [5, 6, 7, 8] };
-  const all = new Map(Object.entries({ r0: 1, r1: 'x', r2: 2, s0: 3, t1: 4, t2: 'length', ...lists }));
+  const all = new Map(Object.entries({ r0: 1, r1: 'x', r2: 2, s0: 3, t1: 4, t2: 'length', t3: 5, ...lists }));
   for (const name of all.keys()) if (name !== 'stack' && isUnset(v(name))) all.set(name, 'not set');
   for (let n = 0; n < 4; n++) if (isUnset(['cell', v('stack'), num(n)])) lists.stack[n] = 'not set';
   const isList = (x) => x !== null && typeof x === 'object';
@@ -220,6 +229,7 @@ export function behaviour({ entry, functions: given }, { most = 150, isUnset = (
     for (const list of [lists.mem, lists.heap, lists.p, ...given.filter(isList)]) list[0] = `t${log.length}`;
     return log.length;
   };
+  const single = (x) => (isList(x) && !LISTS_ARE_READ ? 'a list' : x);
   const entriesOf = (x) => (Array.isArray(x) ? [...x] : []);
   const value = (f) => {
     const [kind, a] = f;
@@ -241,18 +251,15 @@ export function behaviour({ entry, functions: given }, { most = 150, isUnset = (
     if (kind === 'call' && a === 'apply' && f[2][0] === 'cell') return String.fromCharCode(...entriesOf(value(f[4])));
     if (kind === 'call' && a === 'fromCharCode') return String.fromCharCode(...f.slice(3).map(value));
     if (kind === 'call' && a === 'apply') return browser(f[2][1], entriesOf(value(f[4])));
+    if (kind === 'call' && a === 'call' && f[3][0] === 'global') return Math.imul(...f.slice(4).map(value).map(single));
+    if (kind === 'call' && a === 'call') return value(['call', f[2][2][1], ...f.slice(3)]);
     if (kind === 'call' && a === 'Array') return new Array(f[3][1]);
     if (kind === 'call') {
       const list = value(f[2]);
       const given = f.slice(3).map(value);
       return Array.isArray(list) ? list[a](...given) : undefined;
     }
-    return CALC[kind](
-      ...f
-        .slice(1)
-        .map(value)
-        .map((x) => (isList(x) && !LISTS_ARE_READ ? 'a list' : x)),
-    );
+    return CALC[kind](...f.slice(1).map(value).map(single));
   };
   // JavaScript looks for the entry before it works out what is written there.
   const placeOf = (to) => (to[0] === 'cell' ? [value(to[1]), value(to[2])] : []);

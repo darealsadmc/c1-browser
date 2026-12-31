@@ -523,7 +523,11 @@ function shortenBlock(b, after, about, places) {
       b.end.pcs = madeOf(s, b.end);
       if (!still) b.body.splice(n, 1);
       changed = true;
-    } else if (b.end.returns && (inEnd === 1 || s.f[0] === 'num')) {
+    } else if (
+      b.end.returns &&
+      (inEnd === 1 || s.f[0] === 'num') &&
+      !(seen.isShared && isBehindCall([b.end.returns], s.to))
+    ) {
       b.end.returns = fold(swap(b.end.returns, s.to, s.f));
       b.end.pcs = madeOf(s, b.end);
       b.body.splice(n, 1);
@@ -580,6 +584,21 @@ function canHold(o, place, places, isNew) {
   );
 }
 const isStandard = (f) => f[0] === 'cell' && f[1][0] === 'global'; // Math.imul is always the same
+const READING = new Set(
+  'at charAt charCodeAt codePointAt concat fromCharCode fromCodePoint includes indexOf join lastIndexOf slice substr substring'.split(' '),
+); // prettier-ignore
+// Whether something that can change others runs before one of the places where `place` stands in these formulas.
+function isBehindCall(formulas, place) {
+  let isCalled = false;
+  const isIn = (f) => {
+    if (same(f, place)) return isCalled;
+    const found = parts(f).some(isIn);
+    if (f[0] === 'invoke' || f[0] === 'new' || (f[0] === 'call' && !READING.has(f[1]) && !isOfMath(f[1])))
+      isCalled = true;
+    return found;
+  };
+  return formulas.some(isIn);
+}
 // Where the value of statement n is used until its place gets another one. `clear`: nothing it was made of has
 // changed
 // up to there. `hidden`: it is used in a way that cannot be replaced.
@@ -588,14 +607,15 @@ function usesOf(b, n, about, places) {
   const isInput = (g) => (g[0] === 'cell' && !isStandard(g)) || g[0] === 'var' || wholeOf(g).length > 0;
   const inputs = [...walk(s.f)].filter(isInput);
   const shared = inputs.some((g) => (isPlace(g) ? !places.isOwn(g) : true));
-  const out = { uses: [], ended: false, clear: true, hidden: false };
+  const out = { uses: [], ended: false, clear: true, hidden: false, isShared: shared };
   for (let k = n + 1; k < b.body.length && !out.ended; k++) {
     const o = b.body[k];
     const times = count(o.f, s.to) + (o.to[0] === 'cell' ? count(o.to[1], s.to) + count(o.to[2], s.to) : 0);
     const run = o.fn !== undefined ? about.get(o.fn) : null;
     if (run && [...run.reads.values()].some((g) => places.mayBe(g, s.to))) out.hidden = true;
     if (o.wild || (!times && places.reads(o, s.to))) out.hidden = true;
-    if (times) out.uses.push({ k, times, clear: out.clear });
+    const isLate = () => shared && o.kept && isBehindCall([...(o.to[0] === 'cell' ? o.to.slice(1) : []), o.f], s.to);
+    if (times) out.uses.push({ k, times, clear: out.clear && !isLate() });
     const writes = [o.to, ...(o.flag ? [o.flag] : []), ...(run?.writes.values() ?? [])];
     const spoils = (w, g) => places.changes(w, g, w === o.to ? o.f : undefined) || places.isInside(w, g);
     if (writes.some((w) => inputs.some((g) => spoils(w, g)))) out.clear = false;
