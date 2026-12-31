@@ -197,7 +197,8 @@ fn run(all: &mut Formulas, one: &Run) -> String {
     out += &format!(",\"said\":{},\"named\":{}", places(all, &one.said), places(all, &one.named));
     out += &format!(",\"ahead\":{},\"entry\":{}", words(all, one.ahead.clone()), number(one.entry));
     if let Some(caller) = &one.caller {
-        let (run, step, stretch, call) = (caller.run, caller.step, caller.stretch, caller.call);
+        let step = caller.step.map_or("-1".into(), |step| step.to_string());
+        let (run, stretch, call) = (caller.run, caller.stretch, caller.call);
         out += &format!(",\"caller\":{{\"run\":{run},\"step\":{step},\"stretch\":{stretch},\"call\":{call}");
         if let Some(callee) = caller.callee {
             out += &format!(",\"callee\":{}", value(all, callee));

@@ -55,6 +55,8 @@ pub fn lift(
         is_kept,
         is_pausing: false,
         memories,
+        site: one.site.0,
+        count: one.count,
     };
     let mut about = About::default();
     trace.look = 0;
@@ -347,6 +349,10 @@ impl<'r> Lift<'r> {
             start,
             is_pausing: self.chosen.is_pausing,
             beside: self.beside_of(s),
+            picker: lifted::Picker {
+                code: s.code.functions[self.chosen.site as usize].number,
+                count: self.chosen.count,
+            },
         };
         self.describes(s, &mut lifted);
         (std::mem::take(&mut self.all), lifted)
@@ -422,7 +428,7 @@ impl<'r> Lift<'r> {
         name_outputs(&mut self.all, steps, n, &mut outputs);
         let caller = run.parent.as_ref().map(|parent| lifted::Caller {
             run: parent.run,
-            step: self.step_at.get(&parent.step).copied().unwrap_or(usize::MAX),
+            step: self.step_at.get(&parent.step).copied(),
             stretch: parent.stretch,
             call: parent.call,
             callee: parent.callee.is_ref().then(|| self.value(s, parent.callee)),

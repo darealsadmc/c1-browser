@@ -167,8 +167,9 @@ pub struct Step {
 /// The call that started a run from inside of another one
 pub struct Caller {
     pub run: usize,
-    /// The instruction, the part of it, and which call of that part
-    pub step: usize,
+    /// The instruction, the part of it, and which call of that part. There is no such instruction if the trace ended
+    /// inside of it.
+    pub step: Option<usize>,
     pub stretch: usize,
     pub call: usize,
     /// The function object that was called, if the program made one
@@ -261,6 +262,14 @@ pub struct Beside {
     pub total: u64,
     pub read: u64,
 }
+/// The place that picks the code of the next instruction
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Picker {
+    /// The number of its function
+    pub code: u32,
+    /// How often it picked something
+    pub count: u64,
+}
 /// The objects that have a name in formulas
 #[derive(Clone, Debug, Default)]
 pub struct Things {
@@ -311,6 +320,7 @@ pub struct Lifted {
     /// Its loop runs a few instructions for each call.
     pub is_pausing: bool,
     pub beside: Beside,
+    pub picker: Picker,
 }
 impl Lifted {
     /// All values of the recording in it

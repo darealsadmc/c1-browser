@@ -15,6 +15,7 @@ pub mod steps;
 pub mod table;
 pub mod taint;
 pub mod value;
+pub mod verdict;
 pub mod walk;
 
 use fault::Fault;
