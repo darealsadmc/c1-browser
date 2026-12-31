@@ -338,3 +338,10 @@ test('a distance counts by its last five bits', () => {
   // No turn at all
   assert.deepEqual(found(back(1, -1), back(5, -6), back(30, -30)), ['SHA-1', ['turn by 5'], []]);
 });
+
+test('the number of one algorithm is no changed number of another', () => {
+  const found = (more) => look([[['*', 0x85ebca77], ['*', 0xc2b2ae3d], ['*', 0x27d4eb2f], 0x165667b1, ['+', more]]]);
+  const changed = (more) => found(more).find((a) => a.name === 'xxHash32').changed;
+  assert.deepEqual(changed(0x9e3779b9), []); // That of TEA is one bit away
+  assert.deepEqual(changed(0x9e3779b3), [{ expected: '0x9e3779b1', is: '0x9e3779b3' }]);
+});

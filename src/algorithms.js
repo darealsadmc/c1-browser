@@ -223,7 +223,7 @@ function changedFrom(expected, constants) {
 }
 const FAMILY_CONSTANTS = new Set([
   ...FAMILIES.flatMap((f) => [...f.start, ...f.members.flatMap((m) => m.all)]),
-  ...KNOWN.flatMap((k) => [...k.needs, ...(k.any ?? []).flat()]).map((n) => (Array.isArray(n) ? n[1] : n)),
+  ...NUMBERS,
 ]);
 
 // Which hash a function belongs to that has the start values of a family. The numbers of the rounds can stand in
