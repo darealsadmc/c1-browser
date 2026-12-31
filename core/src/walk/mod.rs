@@ -26,7 +26,7 @@ mod given;
 mod helped;
 pub mod host;
 mod kept;
-mod list_changes;
+pub mod list_changes;
 mod memory;
 mod moved;
 mod names;
@@ -39,6 +39,7 @@ pub mod search;
 pub mod state;
 mod unproven;
 mod views;
+pub mod vm_states;
 mod ways;
 pub mod words;
 

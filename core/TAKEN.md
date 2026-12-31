@@ -211,4 +211,8 @@ lies before the one that was read, two registers of the same name in two functio
 values of its variables from elsewhere does to the name of an object. The other six cannot change an answer, such as
 `>=` for two times that are never the same. A BigInt in a list that sort() moves is not known in Rust.
 
+`vm-states`, what a VM held at every step, is compared alone by `test/core-states.test.js`: random recordings, and then
+every question about every step and place. 3,000 of them had no difference. Of 40 planted faults 37 were shown; the other
+three cannot change an answer. How many bytes it takes (`bytes`) is not there yet.
+
 C1 does not use any of this yet: it waits for the rest of the lift.

@@ -19,6 +19,8 @@
 //!
 //! c1-compare algorithms FILE: names the known algorithms in the programs of a file, see algorithms.rs.
 //!
+//! c1-compare states FILE: what a VM held at every step, see states.rs.
+//!
 //! What JSON cannot hold is an object with one name: `{"u": 0}` is undefined, `{"n": "-0"}` a number, `{"b": "5"}` a
 //! BigInt, `{"o": 3}` an object, `{"x": 0}` a value that the recording did not keep.
 
@@ -31,6 +33,7 @@ mod pops;
 mod said;
 mod searches;
 mod settled;
+mod states;
 mod written;
 
 use c1_core::flow::carried::{reached, Says};
@@ -672,6 +675,7 @@ fn main() -> ExitCode {
         "loops" => loops::unrolled,
         "explain" => lifts::explained,
         "keys" => keys::told,
+        "states" => states::told,
         "instructions" => nodes::told_all,
         "regexp" => searches::searched,
         "algorithms" => algorithms::named,
@@ -680,7 +684,7 @@ fn main() -> ExitCode {
         "settled" => settled::told_all,
         "written" => written::told_all,
         _ => {
-            eprintln!("c1-compare formulas|flow|frames|loops|explain|keys|instructions|regexp|algorithms|pops|said|settled|written FILE");
+            eprintln!("c1-compare formulas|flow|frames|loops|explain|keys|instructions|regexp|algorithms|pops|said|settled|states|written FILE");
             return ExitCode::FAILURE;
         }
     };
