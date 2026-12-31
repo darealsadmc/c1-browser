@@ -1,21 +1,34 @@
 //! c1-compare formulas FILE: works out and writes the formulas of a file, for test/core-formula.test.js. Every line has
 //! a formula and the moment at which it is asked about, and gets one with the value and one with the text.
 //!
-//! c1-compare regexp FILE: what a pattern finds, for test/core-regexp.test.js. Every line is
-//! `[pattern, flags, text, from]`, and gets the places of its groups or a text that says why it was refused.
+//! c1-compare regexp FILE: what a pattern finds, see searches.rs.
 //!
 //! c1-compare flow FILE: shortens the programs of a file, one in each line, for test/core-flow.test.js.
 //!
 //! c1-compare frames FILE: the same for the frames of calls, for test/core-frames.test.js.
 //!
+//! c1-compare loops FILE: the same for the loops inside of an instruction, see loops.rs.
+//!
+//! c1-compare explain FILE: the same for the meaning of the opcodes of a lifted VM, see lifts.rs.
+//!
+//! c1-compare keys FILE: what is known of keys and addresses, see keys.rs.
+//!
+//! c1-compare instructions FILE: what each address of a program did, see nodes.rs.
+//!
 //! What JSON cannot hold is an object with one name: `{"u": 0}` is undefined, `{"n": "-0"}` a number, `{"b": "5"}` a
 //! BigInt, `{"o": 3}` an object, `{"x": 0}` a value that the recording did not keep.
 
+mod keys;
+mod lifts;
+mod loops;
+mod nodes;
+mod searches;
+
 use c1_core::flow::carried::{reached, Says};
 use c1_core::flow::frames::{open_frames, Address, Found, Makes, Opened, Start};
-use c1_core::flow::live::interfaces;
 use c1_core::flow::held::with_held;
 use c1_core::flow::letters::pushes;
+use c1_core::flow::live::interfaces;
 use c1_core::flow::order::join;
 use c1_core::flow::places::Places;
 use c1_core::flow::structure::{structure, Code, Condition, Label};
@@ -23,8 +36,7 @@ use c1_core::flow::{Block, End, Function, Id, Last, Statement};
 use c1_core::formula::evaluate::Moment;
 use c1_core::formula::text::{quoted, NoNames};
 use c1_core::formula::{Formulas, Item, F};
-use c1_core::ir::json::{read, read_to, Json};
-use c1_core::regexp::RegExp;
+use c1_core::ir::json::{read_to, Json};
 use c1_core::value::{number_of_text, text_of_number, CutText, Val};
 use std::collections::{HashMap, HashSet};
 use std::process::ExitCode;
@@ -111,7 +123,11 @@ impl Moment for At {
         self.known.get(&f).copied()
     }
     fn result(&self, n: f64) -> Option<Val> {
-        if n < 0.0 { None } else { self.values.get(n as usize).copied() }
+        if n < 0.0 {
+            None
+        } else {
+            self.values.get(n as usize).copied()
+        }
     }
     fn is_code(&self, object: Val) -> bool {
         matches!(object, Val::Object(n) if n % 3 == 1)
@@ -254,7 +270,11 @@ impl Program {
         Ok(program)
     }
     fn pcs(made_of: &[f64]) -> String {
-        if made_of.is_empty() { String::new() } else { format!(",\"pcs\":{}", Self::addresses(made_of)) }
+        if made_of.is_empty() {
+            String::new()
+        } else {
+            format!(",\"pcs\":{}", Self::addresses(made_of))
+        }
     }
     fn told_code(all: &mut Formulas, list: &[Code], out: &mut String) {
         out.push('[');
@@ -614,26 +634,6 @@ fn opened(all: &mut Formulas, line: &str) -> Told<()> {
     Ok(())
 }
 
-fn searched(_: &mut Formulas, line: &str) -> Told<()> {
-    let line = read(line)?;
-    let Some([Json::Text(source), Json::Text(flags), Json::Text(text), from]) = line.list() else {
-        return Err("a line is no search".into());
-    };
-    let from = from.count().ok_or("a search begins at no number")? as usize;
-    let found = RegExp::new(&source.units(), flags.as_str().unwrap_or("")).and_then(|of| of.exec(&text.units(), from));
-    match found {
-        Err(why) => println!("\"{why}\""),
-        Ok(None) => println!("null"),
-        Ok(Some(all)) => {
-            let place = |one: &Option<std::ops::Range<usize>>| {
-                one.as_ref().map_or("null".into(), |place| format!("[{},{}]", place.start, place.end))
-            };
-            println!("[{}]", all.iter().map(place).collect::<Vec<String>>().join(","));
-        }
-    }
-    Ok(())
-}
-
 fn main() -> ExitCode {
     let mut given = env::args().skip(1);
     let (what, path) = (given.next().unwrap_or_default(), given.next().unwrap_or_default());
@@ -641,9 +641,13 @@ fn main() -> ExitCode {
         "formulas" => answer,
         "flow" => shortened,
         "frames" => opened,
-        "regexp" => searched,
+        "loops" => loops::unrolled,
+        "explain" => lifts::explained,
+        "keys" => keys::told,
+        "instructions" => nodes::told_all,
+        "regexp" => searches::searched,
         _ => {
-            eprintln!("c1-compare formulas|flow|frames|regexp FILE");
+            eprintln!("c1-compare formulas|flow|frames|loops|explain|keys|instructions|regexp FILE");
             return ExitCode::FAILURE;
         }
     };

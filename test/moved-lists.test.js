@@ -28,15 +28,28 @@ const FORMS = {
   'the last behind push() and splice()': 'x.push(y); x.splice(2, 0, 1); r[t] = x.at(-1);',
   'one that filter() looks at between push() and unshift()':
     'x.push(x.length); const q = x.filter((v) => v > x[1]); x.unshift(x[1] + 1); r[t] = q.length;',
+  // #553: an entry that was taken off, and another one that lies in its place since
+  'one that filter() finds behind pop() and unshift()':
+    'x.pop(); x.unshift(1); const q = x.filter((v) => v > 2); x.pop(); r[t] = q.length * y;',
+  'the last behind pop(), unshift() and pop()':
+    'x.pop(); x.unshift(y); x.pop(); const q = [...x, 1]; r[t] = q[0] * q.length;',
   'the first behind sort()': 'x.sort((a, b) => a - b); r[t] = x[1];',
+  // #560: a formula speaks of what was there when the instruction began, and these were read behind the call
+  'an entry from before splice()': 'const n = x[2]; x.splice(2, 1, 5); r[t] = n;',
+  'an entry from before and behind splice()': 'const n = x[2]; x.splice(2, 1, y); r[t] = n * 10 + x[2];',
+  'one that was written before splice()': 'x[2] = y; x.splice(2, 1, y + 1); r[t] = x[2] * x[1];',
+  'the last, written before splice()':
+    'x[3] = x[1]; x.splice(2, 1, y); x.push(x.at(-1)); r[t] = x.length * x[2] + x[x.length - 1];',
+  'the last, written before sort()': 'x[3] = y; x.sort(); r[t] = x[x.length - 1];',
+  'the last, written before reverse()': 'x[3] = y; x.reverse(); r[t] = x[x.length - 4];',
+  'one at a place that comes in': 'const k = y & 3; x[3] = y; x.reverse(); r[t] = x[k];',
+  'one between two calls': 'x.reverse(); const n = x[0]; x.sort(); r[t] = n * 100 + x[1];',
+  'one between two calls and a write':
+    'x[0] = y; x.fill(y + 1, 1, 3); const n = x[y & 1]; x[2] = 4; x.reverse(); r[t] = n * 100 + x[1];',
+  'a question about what a call moved': 'if (x.reverse()[0] > 9) { x[1] = y; } r[t] = x[1];',
 };
 // C1 says itself that it does not know these.
-const GAPS = new Set([
-  'the first before and behind shift()',
-  'one that is read before unshift() and behind it',
-  'the first behind sort()',
-  'the last behind push() and splice()',
-]);
+const GAPS = new Set(['the first behind sort()']);
 // The list that the program begins with: what of it stands in the lines before the call.
 function beginOf({ made, lifted }) {
   const { lines } = peeled(made, lifted.globals);

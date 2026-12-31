@@ -3,10 +3,12 @@
 //! are, what is shared is worked out once, and nothing here has to call itself for each level but the writing of text.
 
 pub mod accessor;
+pub mod always;
 pub mod builtin;
 pub mod evaluate;
 pub mod kind;
 pub mod text;
+pub mod times;
 
 use crate::value::{Texts, Val, TYPES};
 use kind::{Kind, NAMES};
@@ -201,7 +203,11 @@ impl Formulas {
     }
     /// What a constant is, and nothing for anything else
     pub fn value(&self, f: F) -> Option<Item> {
-        if self.is(f, Kind::NUM) { self.item(f, 0) } else { None }
+        if self.is(f, Kind::NUM) {
+            self.item(f, 0)
+        } else {
+            None
+        }
     }
     pub fn as_number(&self, f: F) -> Option<f64> {
         match self.value(f) {
@@ -259,7 +265,11 @@ impl Formulas {
         }
         let (Some(a), Some(b), 2) = (self.part(f, 0), self.part(f, 1), self.items(f).len()) else { return false };
         let (a, b) = (self.is_surely_number(a), self.is_surely_number(b));
-        if kind == Kind::ADD { a && b } else { COUNTS.contains(&kind.name()) && (a || b) }
+        if kind == Kind::ADD {
+            a && b
+        } else {
+            COUNTS.contains(&kind.name()) && (a || b)
+        }
     }
     /// Whether it can look into a whole list or object that it gets, and whether what it gives is a list that nobody
     /// else has, or a text, which is no list
