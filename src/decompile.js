@@ -1058,7 +1058,10 @@ function globalOf(f, starts, globals, rests) {
   const known = new Set(values.filter((v) => v !== UNKNOWN).map(nameOf));
   const [name] = known;
   if (known.size !== 1 || !isStandard(name)) return undefined;
-  const isOwn = ({ run, initial }) => run.asNamed.has(cellOf(f, initial.at({ program: run.memory })));
+  // The code of the interpreter names it, where it uses it or when it put it there.
+  const isOwn = ({ run, initial }) =>
+    (f[0] === 'var' && run.scopes.get(f[1]) === 'global' && f[1].endsWith(`.${name}`)) ||
+    run.asNamed.has(cellOf(f, initial.at({ program: run.memory })));
   if (!starts.every(isOwn)) rests.add(`${text(f)} being ${name}`);
   return ['global', name];
 }
