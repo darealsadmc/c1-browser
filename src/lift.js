@@ -50,6 +50,7 @@ import { ViewsOfBytes } from './link-bytes.js';
 import { ListChanges } from './list-changes.js';
 import { isFromEnd, ListEnds } from './list-ends.js';
 import { isStandard, LANGUAGE } from './standard.js';
+import { PERHAPS } from './unroll.js';
 import { LOST, States } from './vm-states.js';
 import { PossibleFlows } from './possible-flows.js';
 import { listsOf, Memories, Remembered } from './remembered.js';
@@ -139,6 +140,17 @@ const placeName = (node, names) => {
 // What an address was counted from, also when it was written to memory and read again on the way.
 // The values that a call was given. Of `f(...list)` and `[...list]` that is the list.
 const givenTo = ({ args }) => args.map((a) => (a.op === 'spread' ? a.args[0].v : a.v));
+// Whether a call can look into one of these objects: it was given it, or an object that it lies in.
+// `inside`: number of an object -> the objects that were ever put into it.
+const canSee = (node, inside, isOne) => {
+  const found = new Set(givenTo(node).filter((v) => v instanceof Ref));
+  for (const v of found) {
+    if (isOne(v)) return true;
+    for (const inner of inside.get(v.id) ?? []) found.add(inner);
+  }
+  return false;
+};
+const isMaking = ({ name }) => name === 'fresh';
 const base = (node) => countedFrom(node).node;
 // The place in a list that an address was read from, if where it lies there was calculated: an interpreter that has its
 // calls in one list of its own keeps a position for each of them, such as `memory[frame + 4]`. Otherwise null.
@@ -591,6 +603,7 @@ class Stretch {
   seen = []; // What such a call saw in a place that was written again behind it: [place, write]
   makes = []; // Functions that were put into the list of handlers
   aside = []; // What functions of others wrote: [place, value]
+  shortest = new Map(); // Number of a list -> how long it was when it was shortest, if anything took entries off
   changed = null; // Object that a built-in function changed -> all that happened to it from then on
   unnamed = new Set(); // Objects that it wrote to under a name that nobody knows, see putUnnamed()
   known = new Map(); // What functions gave whose result depends on nothing else, by their formula
@@ -898,6 +911,11 @@ function cut(records, dispatch, about, most) {
   const began = new Map(); // Cell that got its first value beside the VM -> OWN, WORKED_OUT or null
   const workedOut = new Map(); // Variable in a scope -> whether it holds what the code calculated from no argument
   const listed = new Set(); // Objects that were put into a list, before the VM began as well
+  const inside = new Map(); // Number of an object -> the objects that were ever put into it
+  const putInside = ({ id }, v) => {
+    if (!inside.has(id)) inside.set(id, new Set());
+    inside.get(id).add(v);
+  };
   let inputs = new GivenValues();
   const partOf = new Map(); // Number of a list that is a piece of a program -> the number of that
   // `node`: the read or write of the object, which tells it of a piece from which no instruction came yet.
@@ -1097,7 +1115,7 @@ function cut(records, dispatch, about, most) {
         if (unclear.has(node)) return ['given', 'written before'];
         if (node.from && !isAsRead) return of(node.from);
         // A value that was decoded from the program has no place of its own.
-        if (node.cell) stretch.reads.set(node.cell, v);
+        if (node.cell && !(stretch.reads.has(node.cell) && wasTaken(object.v, key.v))) stretch.reads.set(node.cell, v);
         const f = [node.as ?? 'cell', of(object), of(key)];
         const isNamedByObject = typeof key.v === 'symbol' || key.v instanceof Ref;
         if (isNamedByObject || (typeof object.v === 'string' && typeof key.v === 'string'))
@@ -1246,7 +1264,7 @@ function cut(records, dispatch, about, most) {
       const contents = shadow.contentsOf(v, isFlat);
       run.looks += contents.length;
       for (const [cell, value] of contents)
-        if (!stretch.writes.has(cell)) {
+        if (!stretch.writes.has(cell) && !wasTaken(v, Number(cell.slice(cell.indexOf('.') + 1)))) {
           if (!stretch.reads.has(cell)) stretch.reads.set(cell, value);
           // One that was read before is read again behind the move, and then holds something else.
           stretch.began ??= new Map();
@@ -1828,7 +1846,8 @@ function cut(records, dispatch, about, most) {
       !node.from &&
       isMemory(object, key) &&
       !stretch.writes.has(node.cell) &&
-      !takenAway.has(node)
+      !takenAway.has(node) &&
+      !wasTaken(object.v, key.v)
     )
       stretch.reads.set(node.cell, node.v);
     if (first && run) handlers.found(node);
@@ -2058,6 +2077,7 @@ function cut(records, dispatch, about, most) {
     if (isBeside && !away() && asksIfGiven([key, node]) && !first) rewrittenBy.add(`a write to its ${object.v.about}`);
     if (first && isOwn) rewritten.put(object.v.id, key.v);
     if (cell && isScope(object.v)) workedOut.set(cell, isWorkedOut(node));
+    if (cell && node.v instanceof Ref && !isCode(node.v) && !isScope(object.v)) putInside(object.v, node.v);
     if (literals.isTable(object)) return; // What it holds stands in the formula that reads it
     movedIn(object, key);
     if (node.v instanceof Ref && node.v.id && !isScope(object.v) && isIndex(key.v)) listed.add(node.v.id);
@@ -2124,11 +2144,14 @@ function cut(records, dispatch, about, most) {
   const lookedAt = (cell, object) => {
     const earlier = stretch.writes.get(cell);
     const { calls, looks, seen } = stretch;
-    const gets = (node) => givenTo(node).includes(object);
+    const gets = (node) => canSee(node, inside, (v) => v === object);
     const those = looks.filter(({ node }) => gets(node));
     if (!those.length || those.some(({ since }) => since !== calls.length)) {
-      // A call that is a step anyway saw what was there before.
-      if (earlier && calls.slice(earlier.since).some(gets)) seen.push([cell, { ...earlier, isSeen: true }]);
+      // A call that is a step anyway saw what was there before. One that was not given the object can have it from
+      // elsewhere, unless only the interpreter has it: src/instructions.js knows that.
+      const between = earlier ? calls.slice(earlier.since) : [];
+      if (between.some(gets)) seen.push([cell, { ...earlier, isSeen: true }]);
+      else if (!between.every(isMaking)) seen.push([cell, { ...earlier, isSeen: PERHAPS }]);
       return;
     }
     if (earlier && looks.indexOf(those.at(-1)) >= earlier.looks) seen.push([cell, { ...earlier, isSeen: true }]);
@@ -2140,7 +2163,7 @@ function cut(records, dispatch, about, most) {
     const isFirst = calls.every((c) => stretch.asFirst.has(c));
     for (const { node } of those) {
       asSteps.add(node);
-      if (isFirst && !givenTo(node).some((v) => written.has(v))) stretch.asFirst.add(node);
+      if (isFirst && !canSee(node, inside, (v) => written.has(v))) stretch.asFirst.add(node);
     }
     calls.push(...those.map(({ node }) => node));
     // How many calls were there before each write, now that these are gone from the list.
@@ -2154,13 +2177,17 @@ function cut(records, dispatch, about, most) {
     const { calls, looks, writes } = stretch;
     if (!looks.length) return;
     const written = new Set([...writes.values()].flatMap(({ target }) => (target ? [target[0].v] : [])));
-    const those = looks.filter(({ node }) => givenTo(node).some((v) => written.has(v)) && contains(asked, node));
+    const those = looks.filter(({ node }) => canSee(node, inside, (v) => written.has(v)) && contains(asked, node));
     if (those.every(({ since }) => since === calls.length)) makeSteps(those);
   };
   // Whether the instruction itself took away what was there. What it finds behind that says nothing of the time before.
   const hasGone = ({ id }, key) => typeof key === 'number' && key >= stretch.shorter?.get(id)?.from;
+  // Whether an entry lies where the instruction took another one off, with a built-in function as well: what is there
+  // now was moved or put there since.
+  const wasTaken = ({ id }, key) => typeof key === 'number' && key >= stretch.shortest.get(id);
   // How short a list was in an instruction, and how long before that.
   const shortens = ({ id }, now, was) => {
+    stretch.shortest.set(id, Math.min(now, stretch.shortest.get(id) ?? now));
     const told = stretch.changed?.get(id);
     if (told) return void told.push((n) => states.shorten(id, { from: now, to: was }, run.index, n));
     stretch.shorter ??= new Map();
@@ -2241,6 +2268,7 @@ function cut(records, dispatch, about, most) {
   // What a function of a handler reads by itself was there before the instruction, unless that wrote it.
   const sees = ({ op, cell, from, v }, object, key) => {
     if (op !== 'cell' || !cell || from || v === OTHER || !isKept(object, key) || isWritten(cell)) return;
+    if (wasTaken(object.v, key.v)) return;
     if (!stretch.reads.has(cell)) stretch.reads.set(cell, v);
   };
   const isWritten = (cell) => stretch.writes.has(cell) || stretch.aside.some(([place]) => place === cell);
@@ -2255,7 +2283,9 @@ function cut(records, dispatch, about, most) {
     const length = shadow.lengthOf(receiver.v);
     if (isBackward && length === undefined) return;
     const see = (n, at) => {
-      const cell = `${receiver.v.id}.${isBackward ? length - 1 - n : n}`;
+      const key = isBackward ? length - 1 - n : n;
+      const cell = `${receiver.v.id}.${key}`;
+      if (wasTaken(receiver.v, key)) return;
       if (at < given.length && given[at] !== OTHER && !isWritten(cell) && !stretch.reads.has(cell))
         stretch.reads.set(cell, given[at]);
     };

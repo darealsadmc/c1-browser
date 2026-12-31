@@ -701,7 +701,8 @@ impl<'a, 't> Run<'a, 't> {
         let Effect { to: To::Entry(object, _), since, .. } = self.writes[earlier].e else { return false };
         let is_kept = self.n.tables.is_kept(all, object);
         let between = self.calls.get(since..until).unwrap_or(&[]);
-        between.iter().any(|call| !is_making(all, call.f) && (!is_kept || is_given(all, call.f, object)))
+        // What makes a list reads another one only if it is given it, `[...list]`.
+        between.iter().any(|call| (!is_kept && !is_making(all, call.f)) || is_given(all, call.f, object))
     }
     /// `lasting`: the variables that matter behind the instruction, or nothing for all
     pub fn result(

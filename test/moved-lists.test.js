@@ -28,6 +28,11 @@ const FORMS = {
   'the last behind push() and splice()': 'x.push(y); x.splice(2, 0, 1); r[t] = x.at(-1);',
   'one that filter() looks at between push() and unshift()':
     'x.push(x.length); const q = x.filter((v) => v > x[1]); x.unshift(x[1] + 1); r[t] = q.length;',
+  // #553: an entry that was taken off, and another one that lies in its place since
+  'one that filter() finds behind pop() and unshift()':
+    'x.pop(); x.unshift(1); const q = x.filter((v) => v > 2); x.pop(); r[t] = q.length * y;',
+  'the last behind pop(), unshift() and pop()':
+    'x.pop(); x.unshift(y); x.pop(); const q = [...x, 1]; r[t] = q[0] * q.length;',
   'the first behind sort()': 'x.sort((a, b) => a - b); r[t] = x[1];',
 };
 // C1 says itself that it does not know these.
