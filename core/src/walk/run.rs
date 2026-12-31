@@ -1,7 +1,7 @@
 //! Reads the records of a trace: `run` of src/shadow.js and the functions that run in it.
 
 use super::calls::Passed;
-use super::code::{Slot, THIS};
+use super::code::{Instruction, Slot, THIS};
 use super::execute::holder_of_scope;
 use super::eyes::{Eyes, Glanced};
 use super::forms::FrameForms;
@@ -298,10 +298,14 @@ impl<'a, E: Eyes> Walk<'a, E> {
         for _ in 0..count {
             values.push(self.value()?);
         }
+        self.picks_parent(code)?;
         let Passed { nodes: passed, spread } = match self.to_setter(&values) {
             Some(passed) => passed.into(),
             None => self.passed(code, &values),
         };
+        for (node, v) in passed.iter().zip(&values) {
+            self.is_seen(*node, *v);
+        }
         let from = self.callee_of(code);
         let itself = self.itself(from);
         let mut forms = FrameForms::default();
@@ -352,11 +356,14 @@ impl<'a, E: Eyes> Walk<'a, E> {
         });
         s.ghosts = 0;
         let text = self.eyes.enter(&mut self.state);
+        let built = self.built_by(values.first().copied())?;
         let of = &self.state.code.functions[code as usize];
         for (n, v) in values.into_iter().enumerate() {
             let s = &mut self.state;
             let own = passed.get(n).copied().unwrap_or(NONE);
-            let node: N = if own != NONE && s.is_same(s.v(own), v) {
+            let node: N = if n == 0 && built != NONE {
+                built
+            } else if own != NONE && s.is_same(s.v(own), v) {
                 own
             } else if v.is_ref() || matches!(v, Val::Undefined) {
                 s.constant(v)
@@ -469,6 +476,11 @@ impl<'a, E: Eyes> Walk<'a, E> {
             f.acc = node;
             f.call = None;
             self.eyes.caught(&mut self.state, is_known);
+        } else if last.is_some_and(|i| self.is_behind_parents(&i)) {
+            if offset != self.state.frame()?.next {
+                self.builds()?;
+            }
+            self.state.frame()?.forms.parents = NONE;
         } else if let Some(pending) = pending {
             let node = self.gave(pending, v, what)?;
             let f = self.state.frame()?;
@@ -488,7 +500,14 @@ impl<'a, E: Eyes> Walk<'a, E> {
         }
         Ok(())
     }
+    // The jump that asks whether a constructor above is to be called
+    fn is_behind_parents(&self, i: &Instruction) -> bool {
+        self.state.top().is_some_and(|f| f.forms.parents != NONE)
+            && self.state.code.names[i.name as usize].text.starts_with("JumpIfTrue")
+    }
     fn compare(&mut self, v: Val, has_last: bool, what: u32) -> Result<(), Fault> {
+        let acc = self.state.frame()?.acc;
+        self.is_seen(acc, v);
         let s = &mut self.state;
         let acc = s.frame()?.acc;
         let mine = s.v(acc);

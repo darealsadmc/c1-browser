@@ -123,6 +123,9 @@ pub enum Does {
         is_mapped: bool,
     },
     Template,
+    Super,
+    FindConstructor,
+    ForwardAll,
     Else,
 }
 /// The rules of src/bytecodes.js
@@ -424,6 +427,9 @@ fn does(name: &str) -> Does {
         "CreateMappedArguments" => Does::Arguments { is_mapped: true },
         "CreateUnmappedArguments" => Does::Arguments { is_mapped: false },
         "GetTemplateObject" => Does::Template,
+        "GetNamedPropertyFromSuper" => Does::Super,
+        "FindNonDefaultConstructorOrConstruct" => Does::FindConstructor,
+        "ConstructForwardAllArgs" => Does::ForwardAll,
         _ => Does::Else,
     }
 }

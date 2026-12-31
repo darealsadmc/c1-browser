@@ -65,7 +65,8 @@ impl<E: Eyes> Walk<'_, E> {
         let about = s.object(s.v(callee)).filter(|o| o.what == What::Native).map(|o| o.about);
         let is_native = about.is_some();
         let name = about.unwrap_or(0);
-        let call = Rc::new(Called { callee, receiver, args, name, is_spread, newest: s.newest });
+        let parents = Rc::from([]);
+        let call = Rc::new(Called { callee, receiver, args, name, is_spread, newest: s.newest, parents });
         let f = s.frame()?;
         f.call = Some(call.clone());
         f.entry = -1;
@@ -755,11 +756,15 @@ impl<E: Eyes> Walk<'_, E> {
         self.eyes.call(&mut self.state, node);
         node
     }
-    pub(super) fn construct(&mut self, callee: N, args: Vec<N>, is_spread: bool) -> Result<(), Fault> {
+    pub(super) fn construct(&mut self, called: N, args: Vec<N>, is_spread: bool) -> Result<(), Fault> {
+        let parents = self.parents_of(called);
         let s = &mut self.state;
+        // Above all that a script wrote there can be one of the language, which then is the one that makes the object.
+        let callee = parents.last().copied().filter(|n| s.is_native(s.v(*n))).unwrap_or(called);
         let name = s.words.of("new");
-        let call = Rc::new(Called { callee, receiver: NONE, args, name, is_spread, newest: s.newest });
+        let call = Rc::new(Called { callee, receiver: NONE, args, name, is_spread, newest: s.newest, parents });
         let f = s.frame()?;
+        f.forms.built = NONE;
         f.call = Some(call.clone());
         f.entry = -1;
         if self.state.makes_code(self.state.v(callee)) {
@@ -773,8 +778,19 @@ impl<E: Eyes> Walk<'_, E> {
     }
     pub(super) fn constructed(&mut self, call: &Called, v: Val) -> N {
         let has_entered = self.has_entered();
+        let (built, returned) = self.state.top().map_or((NONE, NONE), |f| (f.forms.built, f.returned));
         let of = self.state.v(call.callee);
         let is_native = self.state.is_native(of);
+        if built != NONE && self.state.is_same(self.state.v(built), v) {
+            return built;
+        }
+        if self.eyes.is_for_code() && !is_native {
+            self.is_seen(returned, v);
+            // From the constructor of a class above
+            if returned != NONE && self.state.is_same(self.state.v(returned), v) {
+                return returned;
+            }
+        }
         let s = &mut self.state;
         if !has_entered {
             s.ran_unseen(of);

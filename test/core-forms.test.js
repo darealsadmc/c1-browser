@@ -1,5 +1,5 @@
 // What the walk does only for whoever makes a program of its formulas, beside src/shadow.js:
-// forms.rs of core/src/walk. Each
+// forms.rs and classes.rs of core/src/walk. Each
 // program has one form of the language that the trace says little about.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -110,5 +110,33 @@ const FORMS = {
     for (let i = 0; i < 4; i++) { const l = [i, 2]; s += g(...l) + g(3, ...l) + g.call(null, ...l) + g.apply(null, l);
     } s;`,
 };
-for (const [name, source] of Object.entries(FORMS))
+const CLASSES = {
+  'spread into new': `function P(a, b) { this.v = a - b; } let s = 0; for (let i = 0; i < 4; i++) { s += new P(...[i,
+    2]).v + new P(...[i], 2).v; s += new Array(...[i, 1]).length; } s;`,
+  classes: `class A { constructor(x) { this.x = x; } get() { return this.x; } } class B extends A {
+    constructor(x) { super(x + 1); this.y = 2; } get() { return super.get() * this.y; } } let s = 0; for (let i = 0;
+    i < 6; i++) s += new B(i).get(); s;`,
+  'classes of the language': `class E extends Error { constructor(m) { super(m); this.n = m.length;
+    } } class M extends Map {} class O extends Object { constructor() { super(); this.a = 1; } } let s = 0;
+    for (let i = 0; i < 5; i++) { s += new E('ab' + i).n + new M().size + new O().a; } s;`,
+  'a class that nobody ran': `let s = 0; class A {} class B extends A { constructor(a) { super(); this.a = a;
+    } } for (let i = 0; i < 5; i++) { const b = new B(i); s += b.a; b.c = 1; s += b.c; } s;`,
+  'classes in a loop': `let s = 0; for (let i = 0; i < 5; i++) { const K = class extends (i % 2 ? Object : Map) {
+    constructor() { super(); this.i = i; } }; s += new K().i; const L = class extends K { m() { return super.m2?.() ??
+    1; } }; s += new L().m(); } s;`,
+  'functions as constructors': `function F(a) { this.a = a; } function G(a) { return { a };
+    } F.prototype.m = function () { return this.a; }; let s = 0; for (let i = 0; i < 4; i++) s += new F(i).m() +
+    new G(i).a + new (F.bind(null, i))().a; s;`,
+  'a parent out of a list': `class A { m() { return 1; } } class B { m() { return 2; } } const all = [A, B];
+    let s = 0; for (let i = 0; i < 6; i++) { class K extends all[i % 2] { constructor(x) { super(); this.x = x;
+    } n() { return super.m() + this.x; } } s += new K(i).n(); } s;`,
+  'a constructor that nobody wrote and a spread': `class A { constructor(a, b, c) { this.v = a + b * c;
+    } } class B extends A {} class C extends B {} let s = 0; for (let i = 0; i < 6; i++) s += new B(1, ...[i, 2]).v +
+    new C(i, 2, ...[3]).v + new C(...[i, 2, 3]).v; s;`,
+  'an object that is passed on before it has a number': `const seen = []; const add = (o, n) => { seen.push(o);
+    return n; }; class A {} class B extends A { constructor(i) { super(); this.i = add(this, i);
+    } } class C extends A { constructor(i) { super(); add(this, i); this.j = i; } } let s = 0; for (let i = 0; i < 6;
+    i++) { s += new B(i).i + new C(i).j; } s + seen.length;`,
+};
+for (const [name, source] of Object.entries({ ...FORMS, ...CLASSES }))
   test(`the core has the formulas of a program as JavaScript has them: ${name}`, { skip }, () => same(source));

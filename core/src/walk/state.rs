@@ -59,6 +59,8 @@ pub struct Called {
     /// The last argument is a list, and its entries are what is passed.
     pub is_spread: bool,
     pub newest: Holder,
+    /// Behind `super()`: the constructors above, from the nearest one on
+    pub parents: Rc<[N]>,
 }
 /// What becomes of the value that V8 gives for the last bytecode
 #[derive(Clone)]
@@ -105,6 +107,7 @@ pub enum Pending {
     Made {
         field: Option<Val>,
         does: Does,
+        is_class: bool,
     },
     Closure,
     Constant,
@@ -123,6 +126,7 @@ pub enum Pending {
         at: N,
         since: u64,
     },
+    Super,
     New(Rc<Called>),
     Call(Rc<Called>),
     Joins {
@@ -804,7 +808,7 @@ impl<'a> State<'a> {
 }
 impl Called {
     fn nodes(&self) -> impl Iterator<Item = N> + '_ {
-        [self.callee, self.receiver].into_iter().chain(self.args.iter().copied())
+        [self.callee, self.receiver].into_iter().chain(self.args.iter().chain(self.parents.iter()).copied())
     }
 }
 impl Pending {
@@ -830,7 +834,8 @@ impl Pending {
             | Pending::Resume(_)
             | Pending::Made { .. }
             | Pending::Closure
-            | Pending::Constant => Vec::new(),
+            | Pending::Constant
+            | Pending::Super => Vec::new(),
         }
     }
 }

@@ -1,16 +1,17 @@
 //! What only the formulas of a program ask for, all that `isNew` of the eyes turns on in src/shadow.js: what the
 //! language has a sign for and no function, such as `[...x]`, `{ ...x }`, `(...x) => x` and `for (const k in x)`,
-//! and `arguments`.
+//! and `arguments`. Classes have a file of their own.
 
 use super::code::{Does, Instruction, Kept};
 use super::eyes::Eyes;
 use super::node::{Kind, Node, Nodes, Op, N, NONE};
 use super::place::{Holder, Key, Place, Set, Table, ASSIGN, BOXES, LENGTH, SLICE};
-use super::state::{Match, Pending, State, CALL};
+use super::state::{Match, Pending, Setting, State, CALL};
 use super::words::Word;
 use super::Walk;
 use crate::fault::Fault;
 use crate::value::{Sign, Val};
+use std::rc::Rc;
 
 // Places in INTRINSICS of src/bytecodes.js
 const COPIES: i64 = 12;
@@ -24,6 +25,12 @@ pub(super) struct Forms {
     spoiled: Table<Holder, u64>,   // The step in which V8 wrote into an object, and nobody knows what
     firm: Set<Holder>,             // Lists that a tag of a template gets: one for each place in the code, and frozen
     aliases: Table<Holder, Alias>, // `arguments` of a sloppy function
+    /// The constructors of the classes that an instruction made, and their prototypes. A variable of V8's own that holds
+    /// one says nothing about the program: what is found with it is known here.
+    pub classes: Set<Holder>,
+    pub parents: Table<Holder, N>, // Constructor of a class -> what its class extends
+    pub chains: Vec<(N, Rc<[N]>)>, // A constructor above that nobody knows yet -> those that it can be
+    pub unseen: Set<Holder>,       // Objects that V8 made without a bytecode, until one gives their number
     /// Place in a literal -> the list that the program makes for it, see fills()
     pub filled: Table<Place, N>,
     /// An object that is new -> the names that it was given, each with the stretch in which that was
@@ -48,10 +55,24 @@ impl Forms {
     }
     pub fn nodes(&self) -> Vec<N> {
         let variables = self.aliases.values().flatten().flat_map(|(_, (object, key))| [*object, *key]);
-        self.filled.values().copied().chain(variables).collect()
+        self.parents.values().chain(self.filled.values()).copied().chain(variables).collect()
     }
     /// Of a node that is gone nobody asks any more. What is known of the others stays with them.
     pub fn forget_unmarked(&mut self, nodes: &mut Nodes) {
+        loop {
+            let of_chains = self.chains.iter().map(|(node, parents)| (*node, parents.to_vec()));
+            let mut is_more = false;
+            let all = of_chains.filter(|(node, _)| nodes.is_marked(*node));
+            let others: Vec<N> = all.flat_map(|(_, others)| others).filter(|n| *n != NONE).collect();
+            for n in others {
+                is_more |= !nodes.is_marked(n);
+                nodes.mark(n);
+            }
+            if !is_more {
+                break;
+            }
+        }
+        self.chains.retain(|(node, _)| nodes.is_marked(*node));
         self.named.retain(|node, _| nodes.is_marked(*node));
     }
 }
@@ -61,6 +82,8 @@ pub(super) struct FrameForms {
     pub outside: bool,
     pub from: N,        // The function itself, as its caller found it
     pub formals: usize, // `this` and the parameters that have a name
+    pub parents: N,     // What `super()` is about to call
+    pub built: N,       // The object that the constructor which it calls got as `this`
     pub stored: N,      // The scope that it stored a variable of its own into last
     names: Option<(N, u64)>,
     /// The number of the round and the names, when it was asked whether there is one more
@@ -68,14 +91,23 @@ pub(super) struct FrameForms {
 }
 impl Default for FrameForms {
     fn default() -> Self {
-        FrameForms { outside: false, from: NONE, formals: 0, stored: NONE, names: None, over: None }
+        FrameForms {
+            outside: false,
+            from: NONE,
+            formals: 0,
+            parents: NONE,
+            built: NONE,
+            stored: NONE,
+            names: None,
+            over: None,
+        }
     }
 }
 impl FrameForms {
     pub fn nodes(&self) -> impl Iterator<Item = N> + '_ {
         let names = self.names.map_or(NONE, |(node, _)| node);
         let (at, of) = self.over.map_or((NONE, NONE), |(at, of, _)| (at, of));
-        [self.from, self.stored, names, at, of].into_iter()
+        [self.from, self.parents, self.built, self.stored, names, at, of].into_iter()
     }
 }
 
@@ -100,6 +132,15 @@ impl<E: Eyes> Walk<'_, E> {
         let (of, names) = (&code.functions[f.code as usize], f.forms.names);
         let slot = |n: u32| of.register(i, n);
         let pending = match i.does {
+            Does::Super => {
+                let object = self.get(slot(0)?);
+                self.state.frame()?.set = Some(Setting { by: i.offset, object, node: NONE });
+                Pending::Super
+            }
+            Does::ForwardAll => {
+                self.forwards(slot(0)?, self.state.names[i.name as usize])?;
+                return Ok(true);
+            }
             // A text has names as well, the numbers of its characters.
             Does::ToObject => {
                 let is_loop = of.at(i.next as i64).is_some_and(|next| next.does == Does::Names);
@@ -171,6 +212,10 @@ impl<E: Eyes> Walk<'_, E> {
         let has_returned = returned != NONE && s.is_same(s.v(returned), v);
         Ok(match pending {
             Pending::Constant => s.constant(v),
+            // A method: which one it is follows from the classes.
+            Pending::Super if s.is_code(v) => s.constant(v),
+            Pending::Super if has_returned => returned,
+            Pending::Super => s.given(v, what),
             Pending::Makes { kind, args } => {
                 self.takes_all(&args[..args.len().min(1)]);
                 self.is_made_of(v, &args);
@@ -232,13 +277,18 @@ impl<E: Eyes> Walk<'_, E> {
         Ok(())
     }
     /// What V8 gave for a bytecode without a rule of its own. Any object is a new one, made of who knows what.
-    pub(super) fn gave_made(&mut self, does: Does, v: Val, what: Word) -> Result<N, Fault> {
+    pub(super) fn gave_made(&mut self, does: Does, is_class: bool, v: Val, what: Word) -> Result<N, Fault> {
         let s = &mut self.state;
         let Some(id) = s.id_of(v) else {
             return Ok(if matches!(v, Val::Undefined) { s.constant(v) } else { self.made_of(v, what) });
         };
         if does == Does::Template {
             s.forms.firm.insert(id);
+        }
+        // Its prototype. Only `super` asks for that one, and what is found there follows from the classes.
+        if is_class && self.eyes.is_new(&self.state, v) {
+            self.state.forms.classes.insert(id);
+            return Ok(self.made(Kind::Object, false, Vec::new(), v));
         }
         match does {
             Does::Rest => {

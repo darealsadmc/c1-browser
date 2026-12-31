@@ -192,7 +192,9 @@ impl<E: Eyes> Walk<'_, E> {
                 self.state.frame()?.forget_caught(level); // It gets another value
             }
         }
-        if self.state.privates.contains_key(&acc) {
+        let s = &self.state;
+        let is_class = !s.forms.classes.is_empty() && s.id_of(v).is_some_and(|id| s.forms.classes.contains(&id));
+        if is_class || s.privates.contains_key(&acc) {
             self.apart(|walk| walk.store(object, key, acc));
         } else {
             self.store(object, key, acc);
@@ -276,7 +278,7 @@ impl<E: Eyes> Walk<'_, E> {
                     let asked = self.question(question, acc);
                     let v = self.state.v(asked);
                     let answer = !v.is_plain() || self.state.texts.truth(v);
-                    if !self.is_answered(acc) {
+                    if !self.is_answered(&i, acc) {
                         self.eyes.branch(&mut self.state, asked, answer, i.offset);
                     }
                 }
@@ -472,10 +474,12 @@ impl<E: Eyes> Walk<'_, E> {
         self.state.frame()?.acc = made;
         Ok(())
     }
-    // `{} == null` has one answer, whatever the input is.
-    fn is_answered(&self, acc: N) -> bool {
+    // `{} == null` has one answer, whatever the input is, and so has the way that super() goes.
+    fn is_answered(&self, i: &Instruction, acc: N) -> bool {
         let s = &self.state;
+        let is_of_parents = s.top().is_some_and(|f| f.forms.parents != NONE);
         self.eyes.is_for_code() && s.v(acc).is_ref() && s.name_of(acc) == "fresh"
+            || is_of_parents && s.code.names[i.name as usize].text.starts_with("JumpIfTrue")
     }
     fn wait(&mut self, pending: Pending) -> Result<(), Fault> {
         self.state.frame()?.pending = Some(pending);
@@ -621,6 +625,7 @@ impl<E: Eyes> Walk<'_, E> {
         let what = self.state.names[i.name as usize];
         let slot = |n: u32| of.register(&i, n);
         let is_for_code = self.eyes.is_for_code();
+        let mut is_class = false;
         if is_for_code && self.of_form(&i, acc)? {
             return Ok(());
         }
@@ -633,6 +638,11 @@ impl<E: Eyes> Walk<'_, E> {
                     let (callee, text) = (self.get(row.start), self.get(row.start + 1));
                     if self.state.makes_code(self.state.v(callee)) {
                         self.eyes.makes_code(&mut self.state, &[text]);
+                    }
+                }
+                if is_for_code && of.number(&i, 2) > 2 {
+                    if let [about, constructor, parent] = self.get_all(of.row_of(&i, 1, 3)?)[..] {
+                        is_class = self.gets_parent(about, constructor, parent);
                     }
                 }
             }
@@ -677,6 +687,9 @@ impl<E: Eyes> Walk<'_, E> {
             };
             self.put(register, node)?;
         }
+        if is_for_code && i.does == Does::FindConstructor {
+            self.finds_parents(slot(0)?, of.outputs(&i, name)?.start + 1)?;
+        }
         if i.does == Does::Suspend {
             self.suspend(slot(0)?)?;
         }
@@ -694,7 +707,7 @@ impl<E: Eyes> Walk<'_, E> {
                 field = self.field_at(name, &i);
             }
         }
-        self.wait(Pending::Made { field, does: i.does })
+        self.wait(Pending::Made { field, does: i.does, is_class })
     }
 
     // ---- Generators
@@ -901,14 +914,14 @@ impl<E: Eyes> Walk<'_, E> {
                     self.state.given(v, what)
                 }
             }
-            Pending::Made { field, does } if self.eyes.is_for_code() => {
-                let node = self.gave_made(does, v, what)?;
+            Pending::Made { field, does, is_class } if self.eyes.is_for_code() => {
+                let node = self.gave_made(does, is_class, v, what)?;
                 if let (Some(field), true) = (field, v.is_other()) {
                     self.state.privates.insert(node, field);
                 }
                 node
             }
-            Pending::Made { field, does } => {
+            Pending::Made { field, does, .. } => {
                 // `[...x]` and `(...x) => x`
                 if matches!(does, Does::ListOf | Does::Rest) {
                     let id = self.state.id_of(v);

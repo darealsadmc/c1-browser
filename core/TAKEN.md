@@ -16,7 +16,7 @@ one of these files changes, the Rust file beside it has to follow, and this tabl
 | `walk/host.rs` | nothing: who asks, and the steps in pieces | |
 | `walk/dispatch.rs` | `Selections` and the search for a dispatcher of `src/lift.js` | the commit that adds this line |
 | `walk/remembered.rs` | `src/remembered.js` | the commit that adds this line |
-| `walk/forms.rs` | what `isNew` of the eyes turns on in `src/shadow.js` | c552e177 |
+| `walk/forms.rs`, `classes.rs` | what `isNew` of the eyes turns on in `src/shadow.js` | c552e177 |
 | `walk/ways.rs` | `src/other-ways.js`, without `neverRan`, which reads the text of the scripts | the commit that adds this line |
 
 `src/bytecodes.js`, `src/literal-contents.js` and `src/standard.js` are not written again: `src/core.js` puts what they
@@ -100,8 +100,8 @@ not taken.
 ## Not taken yet
 
 - Of what only the formulas of a program need, all that hangs on `isNew` of the eyes: closures with variables, scopes
-  that there are copies of, accessors, classes with `super`, `keep`, `setAside`, `begin`, `unseen`, `results`, and how
-  long a list is in the middle of an instruction. C1 does not use this part yet.
+  that there are copies of, accessors, `keep`, `setAside`, `begin`, `unseen`, `results`, and how long a list is in the
+  middle of an instruction. C1 does not use this part yet.
 
 ## Where the core refuses and JavaScript does not
 
@@ -125,7 +125,7 @@ first difference, time and memory. The way `as for sources` also has the eyes th
 
 `test/core-forms.test.js` compares what only the formulas of a program need, on small programs with one form of the
 language each, in two ways: everything is new, and only some objects are new and some functions outside. Its eyes
-choose by the numbers in the trace, so that both sides choose the same. Of 68 faults that were planted in the Rust
-such programs showed 67. Not shown: that the length of a list from a literal goes along when the list gets its number,
+choose by the numbers in the trace, so that both sides choose the same. Of 89 faults that were planted in the Rust
+such programs showed 88. Not shown: that the length of a list from a literal goes along when the list gets its number,
 since the trace says that length again at the same moment. Some were shown only against a copy of `src/shadow.js`
 without the length of a list in the middle of an instruction.
