@@ -150,6 +150,11 @@ nine are about what a call finds that was made in the same instruction.
 it, also in those that no instruction read, and on machines that run twice something else each time. All 25 planted
 faults showed. A text with letters that are not ASCII is ordered by their numbers: names have none.
 
+`core/src/decompile/others.rs` takes `placesIn`, `namesAtStart` and `othersOf` of `src/decompile.js`, and
+`core/src/instructions/fixed.rs` the `wasNamed` that these ask: which lists can only be reached by their own name. The
+same test asks it for every place of each lift. 15 of 17 planted faults showed. The others need an object with an entry
+that is called like a variable, and a list that only a later run knows under a second name.
+
 ## Where values came from
 
 `core/src/taint` takes `src/taint.js` piece by piece, and C1 does not use it before it is whole. So far it has the sets of

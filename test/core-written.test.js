@@ -3,7 +3,17 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { compile } from '../bench/compile.js';
-import { blocksOf, namesFor, needsOf, ownLists, startOfMain, writtenOf } from '../src/decompile.js';
+import {
+  blocksOf,
+  namesAtStart,
+  namesFor,
+  needsOf,
+  othersOf,
+  ownLists,
+  placesIn,
+  startOfMain,
+  writtenOf,
+} from '../src/decompile.js';
 import { explain } from '../src/explain.js';
 import { UNKNOWN, walk } from '../src/formula.js';
 import { num, Places } from '../src/flow.js';
@@ -145,6 +155,18 @@ function foundIn(given) {
   };
 }
 const orUnknown = (v) => (v === UNKNOWN ? '?' : valueOf(v));
+// The names of the objects that were there when the program began, and which places have no other name
+function othersIn(written, tables) {
+  const places = placesIn(written);
+  const names = namesAtStart(places, tables);
+  const isOther = othersOf(places, tables, names);
+  const alone = places.map((f) => isOther(f));
+  SEEN.alone = (SEEN.alone ?? 0) + alone.filter(Boolean).length;
+  SEEN.shared = (SEEN.shared ?? 0) + places.filter((f, n) => !alone[n] && tables.isSet(f)).length;
+  SEEN.renamed = (SEEN.renamed ?? 0) + [...names.values()].filter((all) => all.size > 1).length;
+  const ids = [...names.keys()].sort((a, b) => a - b);
+  return [ids.map((id) => [id, [...names.get(id).values()].map(told)]), alone];
+}
 // What the program finds when it starts. Every second variable was made of an entry of an object.
 function startIn(needs, starts) {
   const second = needs.flatMap(({ f }, n) =>
@@ -165,6 +187,7 @@ const sorted = (all) => all.map((one) => str(one)).sort().map((one) => JSON.pars
 // What two functions call the same places, and what each finds there when it begins
 function named(lifted, { fixed: tables, starts, initial, run }, written, { fixed, shared }) {
   nameScopes(written, tables, starts.map((s) => s.initial.cells), lifted.steps); // prettier-ignore
+  const others = othersIn(written, tables);
   const own = ownLists(written);
   const ways = written.flatMap((b) => b.ways);
   const effects = ways.flatMap((w) => w.effects);
@@ -192,6 +215,7 @@ function named(lifted, { fixed: tables, starts, initial, run }, written, { fixed
     names: names.map((all) => sorted([...all.values()].map((n) => [told(n.f), n.name, n.kind, !!n.isOne]))),
     needs: needs.map((n) => [n.name, told(n.f), n.kind, n.live]),
     start: startIn(needs, starts),
+    others,
     ...blocksIn(written, own, shared),
   };
 }

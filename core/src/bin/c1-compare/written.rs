@@ -5,6 +5,7 @@ use crate::nodes::{end_told, gone, list, sorted, value, ways_of};
 use crate::{lifts, read_to, told, Program, Told, DEEPEST};
 use c1_core::decompile::blocks::blocks_of;
 use c1_core::decompile::names::{self, names_for, needs_of, Is, Naming, Need};
+use c1_core::decompile::others::{names_at_start, places_in, Others};
 use c1_core::decompile::own::own_lists;
 use c1_core::decompile::start::{start_of_main, Given};
 use c1_core::decompile::turns::Helpers;
@@ -62,6 +63,23 @@ pub fn told_all(all: &mut Formulas, line: &str) -> Told<()> {
 fn quote(text: &str) -> String {
     quoted(&text.encode_utf16().collect::<Vec<_>>())
 }
+/// The names of the objects that were there when the program began, and which places have no other name
+fn others(all: &mut Formulas, made: &mut Instructions, written: &[Written]) -> String {
+    let places = places_in(all, written);
+    let names = names_at_start(all, &places, &made.fixed);
+    let others = Others::of(all, &places, &made.fixed, &names);
+    let mut alone = Vec::new();
+    for f in &places {
+        alone.push(others.has_one_name(all, &mut made.fixed, *f).to_string());
+    }
+    let mut ids: Vec<&u32> = names.keys().collect();
+    ids.sort_unstable();
+    let names = list(ids.into_iter().map(|id| {
+        let formulas = names[id].iter().map(|f| told(all, *f)).collect::<Vec<_>>();
+        format!("[{id},{}]", list(formulas))
+    }));
+    format!("[{names},{}]", list(alone))
+}
 /// What the program finds when it starts. Every second variable was made of an entry of an object.
 fn started(all: &mut Formulas, lifted: &Lifted, made: &Instructions, needs: &[Need]) -> String {
     let mut begins = HashMap::new();
@@ -95,6 +113,7 @@ fn named(
     shared: &HashSet<Id>,
 ) -> String {
     name_scopes(all, &mut written, &mut made.fixed);
+    let others = others(all, made, &written);
     let own = own_lists(all, &written);
     let mut formulas = Vec::new();
     let (mut targets, mut live) = (HashSet::new(), HashSet::new());
@@ -142,5 +161,6 @@ fn named(
     let unnamed = known.iter().filter(|b| b.unexplained.is_some()).count();
     let nothing = all.word("");
     let blocks = Program::told(all, &[Function { id: nothing, entry: nothing, blocks }]);
-    format!("\"names\":{},\"needs\":{needs},\"start\":{begins},\"unnamed\":{unnamed},\"blocks\":{blocks}", list(both))
+    let about = format!("\"needs\":{needs},\"start\":{begins},\"others\":{others}");
+    format!("\"names\":{},{about},\"unnamed\":{unnamed},\"blocks\":{blocks}", list(both))
 }

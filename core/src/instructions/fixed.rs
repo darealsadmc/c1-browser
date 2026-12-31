@@ -6,7 +6,7 @@ use super::beginning::Beginning;
 use super::Known;
 use crate::formula::kind::Kind;
 use crate::formula::{Formulas, Item, F};
-use crate::lifted::{Call, Id, Lifted, Place};
+use crate::lifted::{Call, Id, Key, Lifted, Place};
 use crate::loops::{Ends, Tables, To};
 use crate::value::Val;
 use std::collections::{HashMap, HashSet};
@@ -39,7 +39,7 @@ pub struct Fixed<'a> {
     held: Option<Held>,
 }
 
-pub(super) fn id_of(v: Val) -> Option<u32> {
+pub(crate) fn id_of(v: Val) -> Option<u32> {
     if let Val::Object(id) | Val::Cut(id) = v {
         Some(id)
     } else {
@@ -174,6 +174,25 @@ impl<'a> Fixed<'a> {
     /// Whether it lay in a list under a number at any time
     pub fn was_listed(&self, all: &mut Formulas, f: F) -> bool {
         self.values(all, f).into_iter().flatten().filter_map(id_of).any(|id| self.lifted.listed.contains(&id))
+    }
+    /// Whether it was seen in an object under one of these names
+    pub fn was_named(&mut self, all: &mut Formulas, f: F, names: &HashSet<Key>) -> bool {
+        if names.is_empty() {
+            return false;
+        }
+        let lifted = self.lifted;
+        let seen: Vec<u32> = self.values(all, f).into_iter().flatten().filter_map(id_of).collect();
+        let held = self.held.get_or_insert_with(|| held_in(all, lifted));
+        let mut spots = seen.iter().filter_map(|id| held.objects.get(id)).flatten();
+        spots.any(|spot| match *spot {
+            Spot::At(Place::Entry(_, key)) => names.contains(&key),
+            Spot::At(Place::Named(name)) => {
+                let text = all.written(name);
+                let name = all.word(text.split_once('.').map_or(text.as_str(), |(_, name)| name));
+                names.contains(&Key::named(all, name))
+            }
+            _ => false,
+        })
     }
     /// Whether a formula, with the operands of an address filled in, asks only about the program and the lists of
     /// handlers, and nothing ever writes there. That makes it a check of the interpreter, as long as it never fails. Any

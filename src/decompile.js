@@ -429,7 +429,7 @@ function remember(ask) {
 }
 
 // All variables, objects and places that the formulas of a program name, each one once.
-function placesIn(instructions) {
+export function placesIn(instructions) {
   const all = new Map();
   for (const w of instructions.flatMap(({ ways }) => ways)) {
     const formulas = [...w.conditions.map(([f]) => f), ...w.calls, ...w.effects.flatMap((e) => [e.f, e.to])];
@@ -439,7 +439,7 @@ function placesIn(instructions) {
 }
 // Number of an object -> the formulas that stood for it when a run began, such as `K` and `box.k`. `R[x]` is no name:
 // which one that is can be another each time.
-function namesAtStart(places, tables) {
+export function namesAtStart(places, tables) {
   const names = new Map();
   for (const f of places.filter((f) => f[0] === 'var' || tables.isSet(f)))
     for (const v of tables.valuesOf(f))
@@ -448,7 +448,7 @@ function namesAtStart(places, tables) {
 }
 // Whether a list can only be reached by its own name. `current = lists[x]` may find each list that was once put into
 // another one, so writing to `current` can change it, and `current.k` each one that was seen under that name.
-function othersOf(places, tables, names) {
+export function othersOf(places, tables, names) {
   const isOpen = places.some(([op, holder]) => op === 'cell' && !tables.isSet(holder));
   const isNamed = ([op, , key]) => op === 'cell' && typeof key[1] === 'string' && !isScopeKey(key[1]);
   const open = new Set(places.filter((f) => isNamed(f) && !tables.isSet(f)).map((f) => f[2][1]));
