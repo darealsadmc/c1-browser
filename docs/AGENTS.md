@@ -149,9 +149,10 @@ What it does **not** do:
   read, not everywhere. Hiding "dark" or "en-US" in every answer would make them useless.
 - What a page puts into the Cache API is known when the page made it itself, with `new Response(text)`, and when the call names the address of an
   answer of the network that is JSON or plain text: `cache.add('/me')`, `cache.put('/me', response)`. Where only objects are given, a recording
-  before build 54 does not say which answer it was. Code, pages and pictures in a cache are no secrets. What an earlier visit put there is not
+  does not say which answer it was; the change of the engine for it is in `engine/pending`. Code, pages and pictures in a cache are no secrets. What an earlier visit put there is not
   known.
-- IndexedDB and the Cache API need a recording of build 53 or later. An earlier one says only that they were opened.
+- Of the calls to IndexedDB and to a cache, a browser before build 53 records only the 1st, 2nd, 4th, 8th and so on. What the others put there is
+  not known.
 - A session keeps what its pages stored, so that it stays hidden when its recording is deleted. That holds for what `capture` and `import` saved
   since the end of 2026. Of an older session, and of one that `watch` saved, only what the tape says is still known then.
 - A page that wants to can take a secret apart. Pieces with dashes, spaces, commas or invisible characters between them are found while at

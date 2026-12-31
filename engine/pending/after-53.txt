@@ -26,3 +26,10 @@ Issue 329, the style of something that moves: no patch, because the tree of the 
   Then experiments have to know it: a style follows from sizes, so src/read-back.js must let it be worked out anew after a change.
   Test: the same, "the style of something that moves".
 
+issue-13-address-of-a-response.patch
+  Plain::Read() in recorder.cc gives a Request or a Response its address as value. src/secret-sources.js reads it already.
+  Look at in the build: whether url() of both gives a String; if one gives a KURL, .GetString() belongs behind it.
+  Test: test/kept-secrets-browser.test.js, "an answer that goes into a cache with a request is hidden".
+
+Issue 13, what an earlier visit put into a cache: no patch. The text of such an answer is in no record. Response.text(), json() and
+  arrayBuffer() would have to record their result, but only of an answer that came out of a cache; of all others the network has it already.

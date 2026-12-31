@@ -42,3 +42,32 @@ test('what a page only wrote is hidden in a capture', { skip, timeout: 60000 }, 
     assert.ok(!(await shown('byName')).includes(VALUES.byName));
   });
 });
+
+// The page makes a request and puts its answer into a cache. Only objects are given, so the engine has to say which.
+for (const [name, put, todo] of [
+  ['by its address', `cache.put('/me', answer)`],
+  [
+    'with a request',
+    `cache.put(new Request('/me'), answer)`,
+    'needs engine/pending/issue-13-address-of-a-response.patch',
+  ],
+])
+  test(`an answer that goes into a cache ${name} is hidden`, { skip, todo, timeout: 60000 }, async (t) => {
+    const code = `(async () => {
+      const [cache, answer] = [await caches.open('c'), await fetch('/me')];
+      const { token } = await answer.clone().json();
+      await ${put};
+      fetch('/sent', { method: 'POST', body: JSON.stringify({ 'mark-cached': token }) });
+    })();`;
+    const home = await serve(t, {
+      '/': ['text/html', `<!doctype html><title>t</title><link rel=icon href="data:,"><script>${code}</script>`],
+      '/me': ['application/json', JSON.stringify({ token: VALUES.local })],
+    });
+    const store = Store.temporary();
+    t.after(() => store.remove());
+    const { call } = harness(store, { typed: true, mask: true });
+    await call('capture', { url: `${home}/`, headless: true });
+    const { recordings } = await call('search', { text: 'mark-cached' });
+    assert.match(JSON.stringify(recordings), /mark-cached\\":\\"/, 'the page sent it');
+    assert.ok(!JSON.stringify(recordings).includes(VALUES.local));
+  });
