@@ -4,6 +4,8 @@
 pub mod carried;
 pub mod fold;
 pub mod gather;
+pub mod known;
+pub mod letters;
 pub mod live;
 pub mod order;
 pub mod places;
@@ -30,6 +32,8 @@ pub struct Statement {
     pub runs: Option<Id>,
     /// A variable that says whether it threw
     pub flag: Option<F>,
+    /// It is `list.push(f)` for this list.
+    pub push: Option<F>,
     /// The addresses of the instructions that it was made of, each once
     pub made_of: Vec<f64>,
 }

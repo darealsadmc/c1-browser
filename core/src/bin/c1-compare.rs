@@ -8,7 +8,8 @@
 
 use c1_core::flow::carried::{reached, Says};
 use c1_core::flow::live::interfaces;
-use c1_core::flow::order::{join, reachable};
+use c1_core::flow::letters::pushes;
+use c1_core::flow::order::join;
 use c1_core::flow::places::Places;
 use c1_core::flow::structure::{structure, Code, Condition, Label};
 use c1_core::flow::{Block, End, Function, Id, Last, Statement};
@@ -228,6 +229,7 @@ impl Program {
                         is_wild: s.get("wild").is_some(),
                         runs: Self::id(all, s.get("fn")),
                         flag: s.get("flag").map(|f| formula(all, f)).transpose()?,
+                        push: None,
                         made_of: Self::made_of(s),
                     });
                 }
@@ -321,6 +323,7 @@ impl Program {
         parts.extend(s.is_wild.then(|| "\"wild\":true".to_owned()));
         parts.extend(s.runs.map(|id| format!("\"fn\":{}", quoted(&name_of(all, id)))));
         parts.extend(s.flag.map(|f| format!("\"flag\":{}", told(all, f))));
+        parts.extend(s.push.map(|f| format!("\"push\":{}", told(all, f))));
         parts.push(format!("\"pcs\":{}", Self::addresses(&s.made_of)));
         format!("{{{}}}", parts.join(","))
     }
@@ -343,9 +346,12 @@ impl Program {
 struct Reads;
 const CODE: [f64; 8] = [3.0, 1.0, 4.0, 1.0, 5.0, 9.0, 2.0, 6.0];
 impl Says for Reads {
-    fn read(&mut self, _: &mut Formulas, object: Val, key: Val) -> Option<Val> {
-        let (Val::Object(9), Val::Number(n)) = (object, key) else { return None };
-        let n = Some(n as usize).filter(|k| *k as f64 == n)?;
+    fn read(&mut self, all: &mut Formulas, object: Val, key: Val) -> Option<Val> {
+        let n = match (object, key) {
+            (Val::Object(9), Val::Number(n)) => Some(n as usize).filter(|k| *k as f64 == n)?,
+            (Val::Object(9), Val::Text(text)) => (0..CODE.len()).find(|n| all.is_word(text, &n.to_string()))?,
+            _ => return None,
+        };
         CODE.get(n).map(|n| Val::Number(*n))
     }
     fn variable(&mut self, _: &mut Formulas, _: u32) -> Option<Val> {
@@ -381,36 +387,27 @@ fn shortened(all: &mut Formulas, line: &str) -> Told<()> {
         one.blocks = join(std::mem::take(&mut one.blocks), one.entry);
     }
     let takes = HashMap::new();
-    let mut live = places.shorten(&mut functions, main, &takes);
-    let first = Program::told(places.all, &functions);
-    loop {
-        let mut is_changed = false;
-        for one in &mut functions {
-            is_changed |= places.gather_arguments(&mut one.blocks);
-        }
-        for one in &mut functions {
-            let mut next = || {
-                statements += 1;
-                statements
-            };
-            if places.gather_choices(&mut one.blocks, one.entry, &mut next) {
-                one.blocks = join(reachable(std::mem::take(&mut one.blocks), one.entry), one.entry);
-                is_changed = true;
-            }
-        }
-        if !is_changed {
-            break;
-        }
-        live = places.shorten(&mut functions, main, &takes);
-    }
+    let mut once = functions.clone();
+    places.shorten(&mut once, main, &takes);
+    let first = Program::told(places.all, &once);
+    let mut next = || {
+        statements += 1;
+        statements
+    };
+    let live = places.shortest(&mut functions, main, &takes, &mut next);
     let faces = interfaces(&mut places, &functions, main);
     let went = places.drop_unseen(&mut functions, Some(&HashSet::new()), &live);
     let last = Program::told(places.all, &functions);
+    let evaluated = of("evaluated").iter().filter_map(Json::text).map(|text| places.all.word(text)).collect();
+    let mut again = |places: &mut Places, some: &mut [Function]| places.shortest(some, main, &takes, &mut next);
+    let begins = places.join_letters(&mut functions, live.clone(), &evaluated, &mut again);
+    let joined = Program::told(places.all, &functions);
+    let mut pushed = functions.clone();
+    for b in pushed.iter_mut().flat_map(|one| &mut one.blocks) {
+        b.body = pushes(&mut places, &b.body);
+    }
+    let pushed = Program::told(places.all, &pushed);
     for one in &mut functions {
-        let mut next = || {
-            statements += 1;
-            statements
-        };
         if places.run_loops(&mut one.blocks, &mut next) {
             one.blocks = join(reached(std::mem::take(&mut one.blocks), one.entry), one.entry);
         }
@@ -435,9 +432,11 @@ fn shortened(all: &mut Formulas, line: &str) -> Told<()> {
         Program::told_code(all, &code, &mut out);
         nested.push(out);
     }
-    let (order, faces, live) = (order.join(","), faces.join(","), list(all, &live));
+    let (order, faces) = (order.join(","), faces.join(","));
+    let (live, begins) = (list(all, &live), list(all, &begins));
     print!("{{\"order\":[{order}],\"first\":{first},\"live\":{live},\"faces\":[{faces}],\"went\":{went},");
-    println!("\"last\":{last},\"run\":{run},\"carried\":{carried},\"nested\":[{}]}}", nested.join(","));
+    print!("\"last\":{last},\"begins\":{begins},\"joined\":{joined},\"pushed\":{pushed},");
+    println!("\"run\":{run},\"carried\":{carried},\"nested\":[{}]}}", nested.join(","));
     Ok(())
 }
 
