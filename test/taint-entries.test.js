@@ -81,6 +81,38 @@ test('all of a list has all that is in it, for certain', { skip }, async () => {
 
 // --- Random programs ---
 
+// What a built-in gives to a function that it runs. [program, sources of what is handed out]; q has a reading in it.
+const [SURELY, MAYBE] = ['Math.random:value', 'Math.random:maybe'];
+const GIVEN = {
+  'a Map taken apart': ['Array.from(new Map([["k", q], ["j", 5]]), ([k, v]) => k + v).join()', MAYBE],
+  'a Map as pairs': ['Array.from(new Map([["k", q], ["j", 5]]), (e) => e[1]).join()', MAYBE],
+  'a Map spread': ['[...new Map([["k", q]])].map(([k, v]) => k + v).join()', MAYBE],
+  'forEach of a Map': ['let s = ""; new Map([["k", q]]).forEach((v, k) => { s += k + v; }); s', MAYBE],
+  'forEach of a Set': ['let s = ""; new Set([q]).forEach((v) => { s += v; }); s', MAYBE],
+  'a Map of constants': ['Array.from(new Map([["k", 4], ["j", 5]]), ([k, v], n) => k + v + n).join()'],
+  'a place': ['Array.from({ length: 3 }, (_, n) => n + q.length * 0).join()', SURELY],
+  'only a place': ['q; Array.from({ length: 3 }, (_, n) => n).join()'],
+  'an object like a list': ['Array.from({ length: 2, 0: "a", 1: q }, (x) => x).join()', MAYBE],
+  letters: ['Array.from("x" + q, (c) => c).slice(3).join("")', SURELY],
+  'letters without a reading': ['Array.from("ab" + q, (c) => c)[1]'],
+  'letters of two units': ['Array.from("\u{1f600}a" + q, (c) => c)[1]'],
+  'codes of letters': ['Uint8Array.from("x" + q, (c) => c.charCodeAt(0))[4]', SURELY],
+  'a code without a reading': ['Uint8Array.from("x" + q, (c) => c.charCodeAt(0))[0]'],
+  'reduce with a start': ['[3, 1].reduce((a, x, n) => a + x + n, q)', SURELY],
+  'reduce without a start': ['["a", q, "b"].reduce((a, x) => a + x)', SURELY],
+  'reduce of constants': ['q; [3, 1].reduce((a, x, n) => a + x + n, 0)'],
+  reduceRight: ['[3, 1].reduceRight((a, x, n) => a + x + n, q)', MAYBE],
+  sort: ['let s = ""; [q, "b"].sort((a, b) => { s += a; return 0; }); s', MAYBE],
+  'sort of constants': ['q; [3, 1, 2].sort((a, b) => a - b).join()'],
+  'a generator': ['Array.from((function* () { yield q; })(), (x) => x).join()', SURELY],
+  'objects from JSON': ['JSON.parse(JSON.stringify([{ a: q }])).map((x) => x.a).join()', MAYBE],
+};
+for (const [name, [code, want]] of Object.entries(GIVEN))
+  test(`a function that a built-in runs is given: ${name}`, { skip }, async () => {
+    const from = await handedOut(`const q = 'q-' + ${R}; Symbol.for(String(eval(${JSON.stringify(code)})));`);
+    assert.deepEqual(new Set(from.map(([, one]) => one)), new Set(want ? [want] : []));
+  });
+
 // What stands in a list after a write is there because of what chose the place. r is 0 or 1.
 const PLACED = {
   // [program, sources of what is handed out]

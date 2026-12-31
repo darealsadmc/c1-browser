@@ -30,6 +30,14 @@ export const CALLS = words(
 export const JOINS = words('concat join replace replaceAll stringify toString');
 // These call a function they are given with one entry of a list after the other.
 export const EACH = words('every filter find findIndex flatMap forEach map some');
+// What the first parameters of a function are that these call: an entry, the place of one, or what it gave before.
+export const GIVES = {
+  ...Object.fromEntries([...EACH, 'findLast', 'findLastIndex'].map((name) => [name, ['entry', 'at']])),
+  reduce: ['before', 'entry', 'at'],
+  reduceRight: ['entry', 'entry', 'at'],
+  sort: ['entry', 'entry'],
+  toSorted: ['entry', 'entry'],
+};
 // These give one entry of a list or Map, and nobody can say which one without following every entry.
 export const TAKES = words('at find findLast get pop shift');
 // Everything in what these give is made of the one text or list that they are given.

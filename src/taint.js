@@ -164,6 +164,7 @@ export class Taint {
   #targets = new WeakMap();
   #sources = new WeakMap();
   #letters = new WeakMap(); // Text -> the sources of each of its characters
+  #starts = new WeakMap(); // Text -> where each letter begins that `for of` gives
   #thrown = null;
   #caught = new Map(); // Value -> node, for the variable of a `catch`
   #nested = 0;
@@ -296,13 +297,17 @@ export class Taint {
     const { v } = caller.call?.callee ?? {};
     if (v instanceof Ref && v.what === 'function' && v.about === `${gone.code.script}:${gone.code.start}`) return;
     const own = this.sources(gone.acc);
-    const { from, refs, sure, all } = (caller.back ??= { from: NONE, refs: [], sure: null, all: [] });
+    const { from, refs, sure, all } = (caller.back ??= { from: NONE, refs: [], sure: null, all: [], count: 0 });
+    caller.back.count++;
+    caller.back.latest = gone.acc;
     if (all.length <= MOST_PARTS) all.push(gone.acc);
     if (gone.acc.v instanceof Ref) refs.push(gone.acc);
     caller.back.from = union(from, own);
     caller.back.sure = both(sure, certain(own));
   }
-  // A built-in runs this function once for each entry of a list: { of, at }.
+  // A built-in runs this function for the entries of a list, Map or Set, or for the letters of a text: { of, at, some,
+  // before }. `at` is which entry it is, if that is known, `some` stands for one of them, and `before` is what the last
+  // run gave to reduce().
   #each({ code }, caller) {
     const { callee, receiver, args = [] } = caller?.call ?? {};
     if (!isNative(callee?.v)) return null;
@@ -312,11 +317,53 @@ export class Taint {
     }
     if (/^replace(All)?$/.test(callee.v.about)) return this.#eachPlace(code, caller);
     // Array.from(list, f) and the like, or list.map(f)
-    const isFrom = callee.v.about === 'from' && isNative(receiver?.v);
+    const { about } = callee.v;
+    const isFrom = /^(from|groupBy)$/.test(about) && isNative(receiver?.v);
     const [of, { v } = {}] = isFrom ? args : [receiver, args[0]];
-    if ((!isFrom && !known.EACH.has(callee.v.about)) || !isList(of?.v)) return null;
+    if ((!isFrom && !Object.hasOwn(known.GIVES, about)) || !(isPlain(of?.v) || (isFrom && canIterate(of?.v))))
+      return null;
     if (v?.what !== 'function' || v.about !== `${code.script}:${code.start}`) return null;
-    return { of, at: caller.back?.all.length ?? 0 };
+    const { count = 0, from = NONE, refs = [], latest } = caller.back ?? {};
+    const inOrder = isFrom || known.EACH.has(about);
+    const gives =
+      isPlain(of.v) && !isList(of.v) && !isFrom ? ['entry', 'entry'] : (known.GIVES[about] ?? ['entry', 'at']);
+    const each = { of, gives, some: maybe(made([of, args[1], fixed(from), ...refs])) };
+    if (about === 'reduce') {
+      const first = args.length > 1 ? 0 : 1;
+      each.before = count ? latest : args[1];
+      each.at = count + first;
+    } else if (inOrder) each.at = count;
+    return each;
+  }
+  // What the function is given that a built-in runs for the entries of something.
+  #entryGiven(node, what, { of, at, some, before }) {
+    if (what === 'at') this.#by.set(node, CONSTANT);
+    if (what === 'before' && before && isSame(before.v, node.v)) this.#by.set(node, before);
+    else if (what === 'before' && !before && at === 1) this.#took(node, of.v, 0);
+    else if (what !== 'at' && at !== undefined && isList(of.v)) this.#took(node, of.v, at);
+    else if (what === 'entry' && at !== undefined && typeof of.v === 'string') this.#letterGiven(node, of, at);
+    if (what === 'at' || node.v === undefined || this.#by.has(node)) return;
+    this.#by.set(node, some);
+    this.sources(some); // Now: it can hold something else later
+    this.#adopt(node.v, some);
+  }
+  // An object that nobody has seen before, such as the pair that a Map gives, holds what is in the Map.
+  #objectGiven(v, n, { of, gives, at, some }) {
+    if (gives[n] !== 'entry' || !isPlain(v) || this.#known(v)) return;
+    const isExact = at !== undefined && isList(of.v);
+    this.sources(some);
+    this.#adopt(v, isExact ? this.#held({ v }, of.v, { op: 'const', v: at }) : some);
+  }
+  #letterGiven(node, of, count) {
+    if (!this.#starts.has(of)) {
+      let at = 0;
+      this.#starts.set(
+        of,
+        Array.from(of.v, (char) => (at += char.length) - char.length),
+      );
+    }
+    const at = this.#starts.get(of)[count];
+    if (at !== undefined && of.v.startsWith(node.v, at)) this.#by.set(node, partOf(of, at, node.v));
   }
   // The same for text.replace(what, f): { of, place }, the place in the text that it is given.
   #eachPlace({ script, start }, { call, back }) {
@@ -324,7 +371,7 @@ export class Taint {
     const { v } = args[1] ?? {};
     if (typeof receiver?.v !== 'string' || v?.what !== 'function' || v.about !== `${script}:${start}`) return null;
     call.places ??= this.#placesIn(receiver.v, args[0], callee.v.about);
-    const place = call.places?.[back?.all.length ?? 0];
+    const place = call.places?.[back?.count ?? 0];
     return place ? { of: receiver, place } : null;
   }
   // Where replace() finds something, or null. What it looks for picks the places, so it must not be made of a reading.
@@ -350,13 +397,15 @@ export class Taint {
     }
     if (each?.settles || each?.reacts) return;
     const [, number] = (node.op === 'given' && /^parameter (\d+)$/.exec(node.what)) || [];
-    if (number === undefined) return;
+    if (number === undefined) {
+      if (each?.gives && node.op === 'const' && /^a\d$/.test(name)) this.#objectGiven(node.v, Number(name[1]), each);
+      return;
+    }
     if (each?.place) {
       this.#placeGiven(node, Number(number), each);
       return;
     }
-    if (each && number === '1') this.#took(node, each.of.v, each.at);
-    if (each && number === '2') this.#by.set(node, CONSTANT);
+    if (each?.gives[number - 1]) this.#entryGiven(node, each.gives[number - 1], each);
     if (passed?.list && number >= passed.at) this.#took(node, passed.list.v, number - passed.at);
   }
   #takeBack(frame) {
