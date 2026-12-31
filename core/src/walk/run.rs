@@ -402,7 +402,7 @@ impl<'a, E: Eyes> Walk<'a, E> {
                 self.state.ghosts -= 1;
                 continue;
             }
-            let Some(gone) = self.state.frames.pop() else { break };
+            let Some(mut gone) = self.state.frames.pop() else { break };
             self.state.ghosts = gone.ghosts;
             let last = gone.last.map(|i| self.state.code.names[i.name as usize].text.as_str());
             // It ended in the middle of something: that threw.

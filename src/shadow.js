@@ -2554,7 +2554,7 @@ export class Shadow {
       if (native && (lookedUp || !(pure || TAKES_NOTHING.test(name)))) this.#deleted = this.steps;
       const was = this.lengthOf(receiver.v);
       if (native && !/^(push|pop)$/.test(name)) this.#eyes.takes?.([receiver, ...args]);
-      if (native) this.#resized(name, receiver, args, v, isSpread);
+      if (native) this.#resized(name, receiver.v, valuesOf(args), v, ofList ? undefined : args.length);
       // What it holds now depends on how much was in the list, also if the script made it out of constants.
       if (isSpread && native && !node.pure && receiver.v instanceof Ref) this.#worked.add(receiver.v.id);
       if (native && v !== OTHER && this.#isForCode) this.#definesAccessor(name, receiver, args);
@@ -2750,18 +2750,37 @@ export class Shadow {
       .map((n) => letterOf(this.#char(text, plus(at, n), v.charCodeAt(n))))
       .reduce((a, b) => ({ op: '+', args: [a, b], v: a.v + b.v }));
   }
-  // How long a list is after these. push() and pop() are followed entry by entry.
-  #resized(name, list, args, v, isSpread) {
-    const { id } = list?.v ?? {};
-    if (!this.#lengths.has(id)) return;
-    if (isSpread && name === 'push' && typeof v === 'number') this.#lengths.set(id, v);
-    if (isSpread && name === 'splice') this.#lengths.delete(id);
-    if (!/^(shift|splice|unshift)$/.test(name) || !this.#lengths.has(id)) return;
-    const before = this.#lengths.get(id);
-    if (name === 'shift') this.#lengths.set(id, Math.max(before - 1, 0));
-    if (name === 'unshift' && typeof v === 'number') this.#lengths.set(id, v);
-    if (name === 'splice' && v instanceof Ref)
-      this.#lengths.set(id, before - Number(v.about) + Math.max(args.length - 2, 0));
+  // How long lists are after a function of the language. `on` is its `this`, `count` how many arguments it got, or
+  // undefined if nobody knows. push() and pop() on a list that is known are followed entry by entry.
+  #resized(name, on, given, v, count) {
+    if (/^(apply|call)$/.test(name)) return this.#resizedFor(name, on, given, v);
+    const before = this.#lengths.get(on?.id);
+    if (before !== undefined && RESIZES.test(name)) {
+      const now = lengthAfter(name, before, v, count);
+      if (now === undefined) this.#lengths.delete(on.id);
+      else this.#lengths.set(on.id, now);
+    }
+    const [first, key] = given;
+    const isInside = typeof key === 'number' && key >= 0 && key < this.#lengths.get(first?.id);
+    const isPut = name === 'defineProperty' || (name === 'set' && given.length > 2); // Reflect.set()
+    if (/^(assign|defineProperties)$/.test(name) || (isPut && !isInside)) this.#lengths.delete(first?.id);
+    // `[1].forEach([].push, list)`: a function that no trace shows is called with what is given here.
+    if (given.some(isUnseenCode)) for (const one of given) this.#losesLength(one);
+  }
+  // f.call(on, …), f.apply(on, all) and Reflect.apply(f, on, all). What a function of the script does is seen.
+  #resizedFor(name, self, given, v) {
+    const [f, on, ...rest] = isCode(self) ? [self, ...given] : given;
+    if (!isUnseenCode(f)) return;
+    if (f.what === 'bound') return void [f, on, ...rest].forEach((one) => this.#losesLength(one));
+    if (name === 'call') return this.#resized(f.about, on, rest, v, rest.length);
+    const all = rest[0] ?? null;
+    const values = all === null ? [] : [0, 1, 2].map((n) => this.heldAt(all.id, n)?.v);
+    this.#resized(f.about, on, values, v, all === null ? 0 : this.lengthOf(all));
+  }
+  // Nobody knows how long a list is now, or one that was bound to a function.
+  #losesLength(v) {
+    this.#lengths.delete(v?.id);
+    if (v?.what === 'bound') for (const node of this.#bound.get(v.id)?.args ?? []) this.#lengths.delete(node?.v?.id);
   }
   // `list.splice(list.length - 3, 1, x)`: how many entries lie behind the place is a number of the code, so each one is
   // followed to where it goes, as push() and pop() are. Null for any other form, and if an entry was never seen.
@@ -2899,6 +2918,14 @@ const WRITES_FIRST = /^(assign|defineProperty|defineProperties|deleteProperty|ge
 /** Whether a function of the language with this name writes into an object that it gets. */
 export const isWriting = (name) => WRITES.test(name) || WRITES_FIRST.test(name);
 /** The numbers of the objects that a function of the language with this name writes into. */
+const RESIZES = /^(pop|push|shift|splice|unshift)$/;
+const isUnseenCode = (v) => v instanceof Ref && /^(native|bound)$/.test(v.what);
+const valuesOf = (nodes) => nodes.map((node) => node?.v);
+function lengthAfter(name, before, v, count) {
+  if (/^(push|unshift)$/.test(name)) return typeof v === 'number' ? v : undefined;
+  if (/^(pop|shift)$/.test(name)) return Math.max(before - 1, 0);
+  return v instanceof Ref && count !== undefined ? before - Number(v.about) + Math.max(count - 2, 0) : undefined;
+}
 function writtenBy(name, receiver, args) {
   // push() and pop() are followed entry by entry only where they are called on the list itself.
   const isWriter = ({ v } = {}) => v?.what === 'native' && (WRITES.test(v.about) || /^(push|pop)$/.test(v.about));
