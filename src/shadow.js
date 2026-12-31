@@ -1947,7 +1947,9 @@ export class Shadow {
   }
   #placeByName(f, name, slot, v) {
     const place = this.#byName?.read(name, slot, v);
-    return place || slot !== undefined || !f.withs?.size ? place : this.#byName?.readInWith(name, v);
+    if (place || !this.#byName) return place;
+    if (slot !== undefined) return this.#byName.readUnseen(name, slot, v);
+    return f.withs?.size ? this.#byName.readInWith(name, v) : undefined;
   }
   // Inside of `with (object) { k = 1; }` V8 asks the objects from the inside out which of them has `k`, and so does the
   // program. [the one that has it], [] if none has, or [null, true] if nobody knows that.
