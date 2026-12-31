@@ -3,6 +3,7 @@
 
 mod bytes;
 mod lists;
+mod names;
 mod sources;
 
 use crate::{read_to, Told, DEEPEST};
@@ -15,6 +16,7 @@ pub fn told_all(_: &mut Formulas, line: &str) -> Told<()> {
     let told = match line.get("part").and_then(Json::text) {
         Some("bytes") => bytes::told(done)?,
         Some("lists") => lists::told(done)?,
+        Some("names") => names::told(done)?,
         _ => sources::told(&line, done)?,
     };
     println!("{told}");

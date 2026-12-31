@@ -178,6 +178,10 @@ loses nothing, one line only takes the shorter way, what `splice()` gives was me
 to one place. `MOST_MOVED` (1,000 entries of a list that a call moves) changes an answer: with more of them nobody knows
 which entry is which. `Lists::nodes` waits for the eyes as well.
 
+`taint/names.rs` has the lists of `src/taint-names.js`: what is known of a function, class or bytecode by its name. The
+same test asks both about every name in these lists, about parts of two names and about names that are nearly one of them.
+38 faults were planted in the lists and patterns, and all noticed.
+
 ## Not taken yet
 
 - Of what only the formulas of a program need: `keep`, `setAside`, `begin`, `unseen` and `results`. C1 does not use this

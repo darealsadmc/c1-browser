@@ -3,6 +3,7 @@
 
 pub mod bytes;
 pub mod lists;
+pub mod names;
 pub mod ordered;
 pub mod sets;
 pub mod sources;

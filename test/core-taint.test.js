@@ -2,7 +2,7 @@
 // programs.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -10,6 +10,7 @@ import { randomFrom } from '../bench/blind/random.js';
 import { OTHER, Ref } from '../src/shadow.js';
 import { Bytes, kindOfClass, kindOfMethod } from '../src/taint-bytes.js';
 import { Lists, placeOf } from '../src/taint-lists.js';
+import * as known from '../src/taint-names.js';
 import { Taint } from '../src/taint.js';
 import { programOf as built, skip } from './core.js';
 
@@ -555,9 +556,59 @@ test('entries of lists and Maps that are moved in random ways are of the same no
     ['at', 1, count - 1],
   ];
   const large = [1000, 1001].map((count) => ({ about: `${count}`, line: { part: 'lists', do: long(count) } }));
-  const says = compare([...random, ...large], listsFromJavaScript, (one) => one);
+  // One that loses most of its entries keeps the order of the others.
+  const cut = [
+    ...long(100).slice(0, -3),
+    ['node', 3, 9],
+    ...Array.from({ length: 70 }, (_, n) => ['change', 1, 'pop', [], null, null, n]),
+    ['write', 1, 'a', 3],
+    ['change', 1, 'push', [3, 2], 32, null],
+    ['write', 1, 4, 3],
+    ['all', 1],
+  ];
+  const all = [...random, { about: 'cut', line: { part: 'lists', do: cut } }, ...large];
+  const says = compare(all, listsFromJavaScript, (one) => one);
   assert.deepEqual(
     says.slice(-2).map(([is]) => is),
     [true, false],
   );
+});
+
+// ---- What is known of a function by its name
+const FACTS =
+  'PASSES PROMISES CHANGES isView CALLS JOINS EACH ASKS TAKES WHOLE FILLS OBJECTS ABOUT BUILDS DEFINES MAPS PLAIN CIPHERS HOLDS SPACES SHARES'; // prettier-ignore
+const isSo = (fact, name) => (fact.has ? fact.has(name) : fact.test ? fact.test(name) : fact(name));
+const own = (table, name) => (Object.hasOwn(table, name) ? table[name] : null);
+const namesFromJavaScript = ({ do: names }) =>
+  names.map((name) => [
+    FACTS.split(' ').flatMap((fact, n) => (isSo(known[fact], name) ? [n] : [])),
+    own(known.PLACES, name) ?? [],
+    own(known.GIVES, name) ?? [],
+    own(known.ROWS, name),
+    known.READS_ACCUMULATOR.test(name),
+  ]);
+
+test('the same is known of a function by its name in Rust', { skip }, () => {
+  const { below, pick } = randomFrom(SEED);
+  // Each word of both files, so that one that only one of them has is asked about.
+  const files = ['../src/taint-names.js', '../core/src/taint/names.rs'];
+  const texts = files.map((file) => readFileSync(new URL(file, import.meta.url), 'utf8'));
+  const words = [...new Set(texts.join(' ').match(/[\w.[\]]*\w[\w.[\]]*/g))];
+  const parts = ['Big', 'Int', 'Uint', 'Float', 'Byte', 'Array', 'Error', 'get', 'set', 'Data', '8', '64', '٣', '_', 'ö', '\n', ' ', '$']; // prettier-ignore
+  const changed = [
+    (name) => name + pick(parts),
+    (name) => pick(parts) + name,
+    (name) => name.slice(1),
+    (name) => name.slice(0, -1),
+    (name) => name + pick(words),
+    (name) => pick(['get', 'set']) + pick(['', 'Big']) + pick(['Int', 'Uint', 'Float', 'Byte', name]) + below(99),
+    (name) => `get${pick(['Float', 'Byte', name])}${pick(['Frequency', 'TimeDomain', name])}Data`,
+    (name) => name[0].toUpperCase() + name.slice(1).toLowerCase(),
+    (name) => `DeleteProperty${pick(['', 'Sloppy', name])}`,
+  ];
+  const random = Array.from({ length: COUNT * 20 }, () => pick(changed)(pick(words)));
+  const names = [...new Set([...words, '', 'constructor', 'toLocaleString', 'generateKey', 'random', ...random])];
+  const [says] = compare([{ about: 'names', line: { part: 'names', do: names } }], namesFromJavaScript, (one) => one);
+  const seen = new Set(says.flatMap(([facts]) => facts));
+  assert.equal(seen.size, FACTS.split(' ').length, 'each fact is true of some name');
 });
