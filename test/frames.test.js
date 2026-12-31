@@ -6,7 +6,7 @@ import { chooseVm, readingOf } from '../src/candidates.js';
 import { decompile } from '../src/decompile.js';
 import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
-import { FORMS, HOSTILE, TAKEN_APART } from './frame-forms.js';
+import { FORMS, HOSTILE, INSIDE, TAKEN_APART } from './frame-forms.js';
 import { skip } from './hook.js';
 
 const SEEN = 7;
@@ -66,6 +66,16 @@ for (const [name, source] of Object.entries(TAKEN_APART)) {
   test(`frames in lists that are taken apart ${name}`, { skip }, async () => {
     const { reading, made } = await read(source);
     assert.equal(reading.state, 'assumed', JSON.stringify(reading));
+    assert.deepEqual(compare(source, made), { right: 20, wrong: 0, stops: 0 }, made.code);
+  });
+}
+
+// #545 and #546: the variable is the same one in both, and each has a list of frames of its own.
+for (const [name, source] of Object.entries(INSIDE)) {
+  const todo = name === 'in an object' && 'the object has no name in the inner one'; // #547
+  test(`a program inside of another one gets what a function left ${name}`, { skip, todo }, async () => {
+    const { reading, made } = await read(source);
+    assert.match(reading.state, /^(checked|fits|assumed)$/, JSON.stringify(reading));
     assert.deepEqual(compare(source, made), { right: 20, wrong: 0, stops: 0 }, made.code);
   });
 }

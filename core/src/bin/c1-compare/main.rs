@@ -5,14 +5,21 @@
 //!
 //! c1-compare frames FILE: the same for the frames of calls, for test/core-frames.test.js.
 //!
+//! c1-compare loops FILE: the same for the loops inside of an instruction, see loops.rs.
+//!
+//! c1-compare explain FILE: the same for the meaning of the opcodes of a lifted VM, see lifts.rs.
+//!
 //! What JSON cannot hold is an object with one name: `{"u": 0}` is undefined, `{"n": "-0"}` a number, `{"b": "5"}` a
 //! BigInt, `{"o": 3}` an object, `{"x": 0}` a value that the recording did not keep.
 
+mod lifts;
+mod loops;
+
 use c1_core::flow::carried::{reached, Says};
 use c1_core::flow::frames::{open_frames, Address, Found, Makes, Opened, Start};
-use c1_core::flow::live::interfaces;
 use c1_core::flow::held::with_held;
 use c1_core::flow::letters::pushes;
+use c1_core::flow::live::interfaces;
 use c1_core::flow::order::join;
 use c1_core::flow::places::Places;
 use c1_core::flow::structure::{structure, Code, Condition, Label};
@@ -107,7 +114,11 @@ impl Moment for At {
         self.known.get(&f).copied()
     }
     fn result(&self, n: f64) -> Option<Val> {
-        if n < 0.0 { None } else { self.values.get(n as usize).copied() }
+        if n < 0.0 {
+            None
+        } else {
+            self.values.get(n as usize).copied()
+        }
     }
     fn is_code(&self, object: Val) -> bool {
         matches!(object, Val::Object(n) if n % 3 == 1)
@@ -250,7 +261,11 @@ impl Program {
         Ok(program)
     }
     fn pcs(made_of: &[f64]) -> String {
-        if made_of.is_empty() { String::new() } else { format!(",\"pcs\":{}", Self::addresses(made_of)) }
+        if made_of.is_empty() {
+            String::new()
+        } else {
+            format!(",\"pcs\":{}", Self::addresses(made_of))
+        }
     }
     fn told_code(all: &mut Formulas, list: &[Code], out: &mut String) {
         out.push('[');
@@ -617,8 +632,10 @@ fn main() -> ExitCode {
         "formulas" => answer,
         "flow" => shortened,
         "frames" => opened,
+        "loops" => loops::unrolled,
+        "explain" => lifts::explained,
         _ => {
-            eprintln!("c1-compare formulas|flow|frames FILE");
+            eprintln!("c1-compare formulas|flow|frames|loops|explain FILE");
             return ExitCode::FAILURE;
         }
     };

@@ -79,7 +79,7 @@ function maker(next) {
   return { of, value, formula };
 }
 
-/** What JSON cannot hold, as src/bin/c1-compare.rs reads it */
+/** What JSON cannot hold, as src/bin/c1-compare/main.rs reads it */
 function told(v) {
   if (Array.isArray(v)) return v[0] === 'num' && v.length > 3 ? ['num', told(v[1])] : v.map(told);
   if (v === OTHER) return { x: 0 };

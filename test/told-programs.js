@@ -1,4 +1,4 @@
-// Programs as core/src/bin/c1-compare.rs reads and writes them.
+// Programs as core/src/bin/c1-compare/main.rs reads and writes them.
 
 /** Formulas as that program reads them */
 export function told(v) {
@@ -7,6 +7,15 @@ export function told(v) {
   if (typeof v === 'number' && (!Number.isFinite(v) || Object.is(v, -0)))
     return { n: Object.is(v, -0) ? '-0' : `${v}` };
   return v;
+}
+/** The same for a formula that is a text: num() marks the values that JSON does not have. */
+export function toldText(text) {
+  const read = (f) => {
+    if (!Array.isArray(f)) return f;
+    if (f[0] === 'num' && f.length > 3) return ['num', f[3] === 'undefined' ? { u: 0 } : { n: f[3] }];
+    return f.map(read);
+  };
+  return read(JSON.parse(text));
 }
 export function toldEnd(end) {
   const pcs = end.pcs?.length ? { pcs: end.pcs } : {};
