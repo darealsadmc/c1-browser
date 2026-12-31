@@ -51,6 +51,7 @@ enum From {
 }
 struct Made<'a> {
     id: Id,
+    pc: f64,
     rows: Vec<Row<'a>>,
     end: End,
 }
@@ -198,7 +199,7 @@ impl<'a> Frames<'a> {
                 End::Last(Last { stop: Some("the function never came back".into()), ..Last::default() })
             } else {
                 let room = self.rooms.get(&block.id).copied();
-                rows.extend(self.longer_in(&block.end, room, fun, &env)?);
+                rows.extend(self.longer_in(block, room, fun, &env)?);
                 self.end_of(&block.end, room, fun, &env, flow.goes.get(&id))?
             };
             for last in end.lasts() {
@@ -206,7 +207,7 @@ impl<'a> Frames<'a> {
                     todo.add(go);
                 }
             }
-            out.push(Made { id, rows, end });
+            out.push(Made { id, pc: block.pc, rows, end });
         }
         Ok(out)
     }
@@ -245,8 +246,8 @@ impl<'a> Frames<'a> {
     }
     /// A loop that made a list longer is not there any more, so its length is set in its place. Mostly nobody asks
     /// for it.
-    fn longer_in(&mut self, end: &End, room: Option<F>, fun: Fun, env: &Env) -> Told<Option<Row<'a>>> {
-        let End::Choice { test, made_of, .. } = end else { return Ok(None) };
+    fn longer_in(&mut self, block: &Block, room: Option<F>, fun: Fun, env: &Env) -> Told<Option<Row<'a>>> {
+        let End::Choice { test, made_of, .. } = &block.end else { return Ok(None) };
         let Some(Room { place, .. }) = self.room_of(*test, room, fun, env)? else { return Ok(None) };
         let asked = self.value(*test, fun, env)?;
         let is_short = self.truth(asked);
@@ -268,6 +269,7 @@ impl<'a> Frames<'a> {
             runs: None,
             flag: None,
             push: None,
+            pc: block.pc,
             made_of: made_of.clone(),
         };
         Ok(Some(Row { s: Cow::Owned(s), is_useless: false, does: Does::Writes { to, f } }))
@@ -550,7 +552,8 @@ impl<'a> Frames<'a> {
         let f = if names.is_empty() { f } else { self.all.change(f, |_, g| names.get(&g).copied().unwrap_or(g)) };
         self.all.fold(f)
     }
-    fn written_as(&mut self, Made { id, rows, end }: Made<'a>, fun: Fun, faces: &Faces, makes: &mut Makes) -> Block {
+    fn written_as(&mut self, made: Made<'a>, fun: Fun, faces: &Faces, makes: &mut Makes) -> Block {
+        let Made { id, pc, rows, end } = made;
         let mut body = Vec::with_capacity(rows.len());
         for Row { s, is_useless, does } in rows {
             match does {
@@ -578,7 +581,7 @@ impl<'a> Frames<'a> {
             }
         }
         let end = self.ending_of(end, fun, &faces[&fun]);
-        Block { id, body, end }
+        Block { id, pc, body, end }
     }
     fn ending_of(&mut self, end: End, fun: Fun, face: &Face) -> End {
         match end {

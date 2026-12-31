@@ -4,13 +4,14 @@
 import { execFileSync } from 'node:child_process';
 import { Writer, writeCode, writeLongTexts, writeSettings } from '../src/core.js';
 import { decodersOf } from '../src/decoders.js';
-import { OTHER, Ref, Shadow, stepsOf } from '../src/shadow.js';
+import { isSame, OTHER, Ref, Shadow, stepsOf } from '../src/shadow.js';
 import { core } from './core.js';
 
 const SPECIAL = ['<this>', '<context>', '<closure>'];
 const SOME = 24; // Letters of each end of a text that are looked at
 const MOST_ANSWER = 1 << 28;
 export const [PROGRAM, PRECISE, MEMORY, CUT, CUT_ROUND, CUT_INSIDE, GLANCE, QUIET] = [1, 2, 4, 8, 16, 32, 64, 128];
+const SOURCES = 256;
 /** The ways to walk that are compared. `isSecond`: with what the search for decoders found, as those behind it do. */
 export const WAYS = {
   'as for decoders': { how: CUT },
@@ -18,6 +19,7 @@ export const WAYS = {
   'cut anywhere': { how: PRECISE | CUT_INSIDE },
   'without some functions': { how: GLANCE | CUT },
   'as one piece': { how: PRECISE },
+  'as for sources': { how: SOURCES },
 };
 
 // ---- What the core is asked
@@ -180,6 +182,27 @@ class Listener {
     const rest = more.map((n) => (n >>> 0).toString(16)).join(', ');
     this.lines.push(`${this.events} ${eye} step ${steps} ${h.toString(16).padStart(8, '0')}${parts} | [${rest}]`);
   }
+  // What only src/taint.js asks for. Which objects are shared, or are the browser's, their numbers say here.
+  eyesForSources() {
+    const isChosen = (v, part) => Number.isInteger(v?.id) && v.id % part === Math.floor(part / 2);
+    return {
+      everyRead: true,
+      caught: (f, isKnown) => this.hear('caught', [f.acc], [isKnown ? 1 : 0]),
+      runsWith: (runs, v) => {
+        this.hear('runsWith', [], [ofValue(v), ...runs]);
+        return runs;
+      },
+      oneOf: (nodes) => {
+        this.hear('oneOf', nodes);
+        const [first] = nodes;
+        if (new Set(nodes).size === 1) return first;
+        const isOne = nodes.every(({ v }) => v !== OTHER && isSame(v, first.v));
+        return { op: 'given', what: 'one', args: nodes, ...(isOne ? { v: first.v } : { v: OTHER, isOpen: true }) };
+      },
+      isShared: (v) => isChosen(v, 7),
+      isAsked: (v) => isChosen(v, 5),
+    };
+  }
   eyes() {
     const hear = (...all) => this.hear(...all);
     const yes = (is) => (is ? 1 : 0);
@@ -221,6 +244,7 @@ class Listener {
       makesCode: (nodes) => hear('makesCode', nodes),
       enter: (f, caller, passed) => {
         const more = [f.code.number, f.id, f.newest, ofValue(f.itself), ...f.given.map(ofValue)];
+        if (this.how & SOURCES) more.push((passed.at ?? -1) + 1);
         hear('enter', Array.from(passed), more);
         if (this.how & GLANCE && this.shadow.frames.length > 1 && f.id % 5 === 2) f.text = 'glance';
       },
@@ -230,6 +254,7 @@ class Listener {
       empty: (length) => hear('empty', [length]),
       finds: (id, text) => hear('finds', [], [ofId(id), ofText(text)]),
       ...(this.how & PROGRAM && { isProgram: () => true }),
+      ...(this.how & SOURCES && this.eyesForSources()),
       isMemory: () => (this.how & MEMORY) !== 0,
     };
   }

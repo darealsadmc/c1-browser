@@ -15,9 +15,12 @@
 //!
 //! c1-compare instructions FILE: what each address of a program did, see nodes.rs.
 //!
+//! c1-compare algorithms FILE: names the known algorithms in the programs of a file, see algorithms.rs.
+//!
 //! What JSON cannot hold is an object with one name: `{"u": 0}` is undefined, `{"n": "-0"}` a number, `{"b": "5"}` a
 //! BigInt, `{"o": 3}` an object, `{"x": 0}` a value that the recording did not keep.
 
+mod algorithms;
 mod keys;
 mod lifts;
 mod loops;
@@ -224,6 +227,9 @@ impl Program {
         let pcs = json.get("pcs").and_then(Json::list).unwrap_or(&[]);
         pcs.iter().filter_map(|pc| if let Json::Number(n) = pc { Some(*n) } else { None }).collect()
     }
+    fn pc(json: &Json) -> f64 {
+        if let Some(Json::Number(n)) = json.get("pc") { *n } else { 0.0 }
+    }
     fn end(all: &mut Formulas, json: &Json) -> Told<End> {
         if let Some(test) = json.get("test") {
             let side = |name: &str| json.get(name).ok_or("a choice has one side");
@@ -257,11 +263,13 @@ impl Program {
                         runs: Self::id(all, s.get("fn")),
                         flag: s.get("flag").map(|f| formula(all, f)).transpose()?,
                         push: None,
+                        pc: Self::pc(s),
                         made_of: Self::made_of(s),
                     });
                 }
                 let id = Self::id(all, b.get("id")).ok_or("a block has no name")?;
-                blocks.push(Block { id, body, end: Self::end(all, b.get("end").ok_or("a block has no end")?)? });
+                let end = Self::end(all, b.get("end").ok_or("a block has no end")?)?;
+                blocks.push(Block { id, pc: Self::pc(b), body, end });
             }
             let id = Self::id(all, one.get("id")).ok_or("a function has no name")?;
             let entry = Self::id(all, one.get("entry")).ok_or("a function has no beginning")?;
@@ -645,9 +653,10 @@ fn main() -> ExitCode {
         "explain" => lifts::explained,
         "keys" => keys::told,
         "instructions" => nodes::told_all,
+        "algorithms" => algorithms::named,
         "regexp" => searches::searched,
         _ => {
-            eprintln!("c1-compare formulas|flow|frames|loops|explain|keys|instructions|regexp FILE");
+            eprintln!("c1-compare formulas|flow|frames|loops|explain|keys|instructions|algorithms|regexp FILE");
             return ExitCode::FAILURE;
         }
     };

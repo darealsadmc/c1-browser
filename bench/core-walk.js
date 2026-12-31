@@ -2,7 +2,7 @@
 //
 //   node bench/core-walk.js [--way N …] [--times N] FILE …
 //
-// `--way`: only these of the five ways to walk, 1 to 5; 0 is none of them. `--times`: how often both are measured. A
+// `--way`: only these of the six ways to walk, 1 to 6; 0 is none of them. `--times`: how often both are measured. A
 // trace of 20 million steps needs about a minute for each. C1_CORE is the target folder of core/, if it lies elsewhere.
 //
 // It prints counts, names of eyes and numbers of steps, and nothing of what the trace holds. Ends with 1 when the two
@@ -61,7 +61,7 @@ const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: {
     alone: { type: 'string' },
-    way: { type: 'string', multiple: true, default: ['1', '2', '3', '4', '5'] },
+    way: { type: 'string', multiple: true, default: ['1', '2', '3', '4', '5', '6'] },
     times: { type: 'string', default: '3' },
   },
 });

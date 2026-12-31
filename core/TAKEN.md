@@ -88,6 +88,14 @@ one name that is another one in a second run, a list that a call got under its o
 writes and that is no value, an instruction that reads the operand which it writes, and the order of what follows two
 ways out of one loop.
 
+`core/src/flow/algorithms.rs`, `algorithm_list.rs` and `algorithm_runs.rs` take `src/algorithms.js`,
+`src/algorithm-list.js` and `src/algorithm-runs.js` whole, as of the commit that adds this line. What `numbersOf` reads
+from the steps of a recording comes into `Numbers::step`. `test/core-algorithms.test.js` compares both on random
+programs that calculate the known algorithms, each in many forms and some with one number changed, and
+`test/algorithm-forms.test.js` checks the JavaScript on the same programs against what they really calculate. `C1_SEED`,
+`C1_COUNT` and `C1_ONLY` choose others. `src/wasm-known.js` with its constants of 64 bits and its tables in memory is
+not taken.
+
 ## Not taken yet
 
 - What only the formulas of a program need, all that hangs on `isNew` of the eyes: spreads, `for in`, accessors,
@@ -111,4 +119,5 @@ otherwise is refused by both.
 `test/core-walk.js` makes one number of every call of an eye on both sides, with the whole formulas and all values in
 them. `test/core-decoders.test.js` and `test/core-dispatcher.test.js` compare all that the two searches give.
 `node bench/core-walk.js FILE` does the first for a recorded trace and prints only counts, the eye and the step of the
-first difference, time and memory.
+first difference, time and memory. The way `as for sources` also has the eyes that only `src/taint.js` asks for: `caught`,
+`runsWith`, `oneOf`, `isShared`, `isAsked` and `everyRead`, and which list was passed entry by entry.
