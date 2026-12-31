@@ -29,11 +29,11 @@ can be read piece by piece, and what a reader does not need it passes over.
 
 | Line | Holds |
 |---|---|
-| `{"c1ir": "1.0", ...}` | version, `language`, scripts by SHA-256, recordings with their build of V8, what each of them lacks |
+| `{"c1ir": "1.0", ...}` | version, `language`, `begins` with the function that is started, scripts by SHA-256, recordings with their build of V8, what each of them lacks |
 | `{"input": "i0", ...}` | something that came in: `kind` and `what` |
 | `{"function": "f0", ...}` | the head of one function of the program |
 | `{"block": "b0", "of": "f0", ...}` | one block of it. They stand behind their function, so that a very large one is read piece by piece |
-| `{"evidence": "f0", ...}` | what was seen of it |
+| `{"evidence": "f0", ...}` | what was seen of it. A long one can stand in several lines, which add up |
 | `{"origin": "f0", ...}` | where in the script and in the trace it comes from |
 | `{"machine": "m0", ...}` | what is known of the interpreter, if there is one |
 
@@ -41,7 +41,7 @@ Names are `i`, `f`, `b`, `v`, `s`, `r`, `m`, `a` with a number, for inputs, func
 machines and assumptions. Blocks and values are counted inside of their function; from outside they are `f0/b2`, `f0/v7`.
 
 **The header says what is missing**: a trace that was cut, functions that ran without being watched, a thread that is not
-there. A reader shows that first. `whole: true` is written only when nothing of it applies.
+there. A reader shows that first. `whole: true` is written only when nothing of it applies, otherwise `missing` lists it.
 
 ## A function
 
@@ -68,6 +68,7 @@ there. A reader shows that first. `whole: true` is written only when nothing of 
   first and then what is given. This way leaves **at the start** of the block, because behind an error nobody knows how far
   it came. So it gives only what was there before. What changes inside and is needed there is a `slot`.
 - What comes back into a `suspend` is likewise the first value that the next block takes.
+- A `switch` has `cases`, each with `is`, `to` and `gives`. `is` is a number or a text, and none is there twice.
 - In an async generator `yield` and `return` wait for what they hand out. The `await` is written down.
 
 ## An operation
@@ -75,6 +76,9 @@ there. A reader shows that first. `whole: true` is written only when nothing of 
     {"v": "v6", "op": "less", "args": ["v3", {"number": 16}]}
     {"op": "set", "args": ["v1", "v3", "v5"], "strict": true}
     {"v": ["v8", "v9"], "op": "iterator_result", "args": ["v7"]}
+
+A mark that is a yes or no can be left out and is then a no. Another one is left out only where the table has a `?`. In the
+middle of the arguments `{"undefined": 0}` stands for one that is not there.
 
 An argument is the name of a value or a constant:
 
@@ -112,7 +116,10 @@ marks, and each names its reason:
 
 A reason is an entry of `assumes` in the evidence. When it is no proof, an `assume` with the same name stands before the
 operation on every way that leads there. Whether an object is a Proxy cannot be asked in JavaScript, so such a reason is a
-proof or it is `unchecked`.
+proof or it is `unchecked`. The one exception is a text, which has no getters of its own: there the `assume` asks
+`typeof x === "string"`.
+
+A `slot` is no value of JavaScript. Only `slot_get`, `slot_set`, `arguments`, `scope` and `closure` take one.
 
 ## What came in
 
@@ -135,7 +142,7 @@ ordinary `get` or `call`. The evidence of its value names the input.
   - `unknown`: nobody can tell whether something is in it. `why` names the value where the doubt began, and `perhaps`
     what could be in it. There is no "maybe" beside these three, so that a weak analysis cannot pass for a strong one.
     How good an analysis is gets counted over the steps of a trace, since a file no longer holds the machine
-- `ways` counts each edge, `caught` too. 0 is a way that exists and never ran. An edge without a number is a fault.
+- `ways` counts each edge by its block and its name: `b1/yes`, `b1/caught`, `b3/cases/0`. 0 is a way that exists and never ran. An edge without a number is a fault.
 - `assumes` tells why. `kind`: `proved`, `seen` (each time so far) or `said` (by a person).
 - `state` is what running it showed: `checked` right on inputs that were not recorded, `fits` right on the recorded ones,
   `differs`, `open` it has parts that are unknown, `none` not run.
@@ -159,7 +166,7 @@ interpreter of the next one.
 
 <!-- operations -->
 
-`a?` can be missing, `a*` is any number of them, `name=` is a mark that is no value.
+`a?` can be missing, `a*` is any number of them, `name=` is a mark that is no value. A yes or no that is missing is a no.
 
 | Operation | Takes | Effect | What it does | In JavaScript |
 |---|---|---|---|---|
@@ -196,12 +203,12 @@ interpreter of the next one.
 | `instance_of` | `a class` | any, throws | Whether the class made it | `a instanceof class` |
 | `has` | `key object` | any, throws | Whether there is such a field | `key in object` |
 | `get` | `object key receiver?` | any, calm with plain, throws | What a field holds. receiver: for super.key | `object[key]` |
-| `set` | `object key value receiver? strict=` → nothing | any, calm with plain, throws | Writes a field | `object[key] = value` |
-| `define` | `object key value enumerable= writable= configurable=` → nothing | any, calm with plain, throws | Makes a field of its own, without asking a setter | `{ [key]: value }` |
-| `define_accessor` | `object key get? set? enumerable= configurable=` → nothing | any, calm with plain, throws | Makes a getter or a setter | `{ get [key]() {} }` |
-| `delete` | `object key strict=` | any, calm with plain, throws | Takes a field away | `delete object[key]` |
+| `set` | `object key value receiver? strict?=` → nothing | any, calm with plain, throws | Writes a field | `object[key] = value` |
+| `define` | `object key value enumerable?= writable?= configurable?=` → nothing | any, calm with plain, throws | Makes a field of its own, without asking a setter | `{ [key]: value }` |
+| `define_accessor` | `object key get? set? enumerable?= configurable?=` → nothing | any, calm with plain, throws | Makes a getter or a setter | `{ get [key]() {} }` |
+| `delete` | `object key strict?=` | any, calm with plain, throws | Takes a field away | `delete object[key]` |
 | `set_prototype` | `object prototype` → nothing | any, calm with plain, throws | __proto__ in a literal | `{ __proto__: prototype }` |
-| `private_name` | `name=` | make | A new private name of a class | `#name` |
+| `private_name` | `name?=` | make | A new private name of a class | `#name` |
 | `private_get` | `object private` | any, throws | Reads a private field, method or getter | `object.#name` |
 | `private_set` | `object private value` → nothing | any, throws | Writes one | `object.#name = value` |
 | `private_define` | `object private value? get? set? kind=` → nothing | write, throws | Gives an object one | `class { #name = value }` |
@@ -215,15 +222,15 @@ interpreter of the next one.
 | `closure` | `captures* function=` | make | A new function | `() => {}` |
 | `arguments` | `slots*` | make | The object `arguments`. With slots it is tied to them, as in code that is not strict: they hold the parameters | `arguments` |
 | `rest_arguments` | `from=` | make | The arguments from a number on, as a list | `(...rest) => {}` |
-| `slot` | `value? name=` | make | A new variable that a closure shares, or that outlives a try. Without a value it is not there yet | `let a` |
+| `slot` | `value? name?=` | make | A new variable that a closure shares, or that outlives a try. Without a value it is not there yet | `let a` |
 | `slot_get` | `slot` | read, throws | What it holds. Throws when it is not there yet | `a` |
-| `slot_set` | `slot value first=` → nothing | write, throws | Writes it. first: this is its declaration | `a = value` |
-| `global_get` | `name= quiet=` | any, throws | A variable of the page by name. quiet: undefined when there is none, as typeof asks | `name` |
-| `global_set` | `value name= strict=` → nothing | any, throws | Writes one | `name = value` |
+| `slot_set` | `slot value first?=` → nothing | write, throws | Writes it. first: this is its declaration | `a = value` |
+| `global_get` | `name= quiet?=` | any, throws | A variable of the page by name. quiet: undefined when there is none, as typeof asks | `name` |
+| `global_set` | `value name= strict?=` → nothing | any, throws | Writes one | `name = value` |
 | `global_declare` | `value? name= kind=` → nothing | any, throws | var and function at the top of a script, let, const and class | `var name` |
 | `scope` | `around holds* kind= names=` | make, throws | A scope that is asked by name, in the one around it. holds: the object of a `with`, or slots, whose names stand in names | `with (object) {}` |
-| `name_get` | `scope name= quiet=` → 2 | any, throws | Looks a name up, scope by scope: what it holds, and the `this` for a call of it | `name` |
-| `name_set` | `scope value name= strict=` → nothing | any, throws | Writes where the name is found | `name = value` |
+| `name_get` | `scope name= quiet?=` → 2 | any, throws | Looks a name up, scope by scope: what it holds, and the `this` for a call of it | `name` |
+| `name_set` | `scope value name= strict?=` → nothing | any, throws | Writes where the name is found | `name = value` |
 | `name_delete` | `scope name=` | any, throws | delete of a name | `delete name` |
 | `module_get` | `module= name=` | read, throws | A variable of this module or an imported one | `name` |
 | `module_set` | `value name=` → nothing | write, throws | Writes an exported variable | `name = value` |
@@ -232,14 +239,14 @@ interpreter of the next one.
 | `call` | `callee this args*` | any, calm with callee, throws | Calls a function. The last argument can be a list to spread | `callee(a, b, ...rest)` |
 | `construct` | `callee new_target args*` | any, calm with callee, throws | Makes an instance. The last argument can be a list to spread | `new callee(a, b, ...rest)` |
 | `super_constructor` | `function` | read, throws | What super() calls | `super()` |
-| `eval` | `scope args* strict=` | any, throws | A direct eval: its text sees the variables around it | `eval(text)` |
+| `eval` | `scope args* strict?=` | any, throws | A direct eval: its text sees the variables around it | `eval(text)` |
 | `iterator_open` | `iterable kind=` | any, throws | Begins to go through something | `for (const a of iterable)` |
 | `iterator_next` | `iterator` | any, throws | Asks for the next one. Of an async iterator that is a promise | `iterator.next()` |
 | `iterator_result` | `result` → 2 | any, throws | What such an answer says: whether it is over, and the value | `{ done, value }` |
 | `iterator_close` | `iterator after=` | any, throws | Ends it early and gives what it answers. after: whether an error or a jump led here | `iterator.return()` |
 | `names_open` | `object` | any, throws | Begins to go through the names of an object | `for (const name in object)` |
 | `names_step` | `names` → 2 | any, throws | The next name that is still there: whether it is over, and the name | `for (const name in object)` |
-| `check` | `value is= name=` → nothing | guard, throws | Throws the error of the language when the value is not what is asked | `null.x` |
+| `check` | `value is= name?=` → nothing | guard, throws | Throws the error of the language when the value is not what is asked | `null.x` |
 | `error` | `message? kind=` | make | An error that the language itself makes | `new TypeError(message)` |
 | `dispose_open` | `kind=` | make | Begins to collect what `using` has to end | `using a = value` |
 | `dispose_add` | `stack value` | any, throws | One more to end | `using a = value` |
@@ -303,11 +310,13 @@ A file that breaks one is refused, and the message names the rule.
 2. Every name is there once, and every name that is used is there.
 3. Every operation has the arguments, results and marks of `operations.json`, and a mark with a list there has a value from it.
 4. A value is written before it is used, on every way that leads there. A `caught` leaves at the start of its block.
-5. An edge gives as many values as its block takes. One is there already behind `caught` and `suspend`.
-6. Every block has one `end`, and nothing else leaves it but `caught`.
+5. An edge gives as many values as its block takes. One is there already behind `caught` and `suspend`. The first block
+   takes none. A `closure` gives as many as its function captures.
+6. Every block can be reached and has one `end`. Nothing else leaves it but `caught`.
 7. `calm`, `sure` and a `global` name an entry of `assumes`. Unless it is `proved` or `unchecked`, an `assume` with that name
    stands before it on every way.
-8. Every edge has a count. One that never ran leads to `stop`, or to a block that was reached on another way.
+8. Every edge has a count. One that never ran leads to `stop`, or to a block that was reached on another way. Reached
+   means from the beginning, by edges that ran: a loop does not stand for itself.
 9. Every value has `holds`. `open` names at least one input in `from`, `unknown` says `why`.
 10. When the header is not `whole`, it says what is missing. What is `unchecked` stands there too.
 11. A `spread` is the last argument, and it is a list that the program built.
@@ -323,6 +332,8 @@ something changes. An operation is never given another meaning under the same na
 The schema is good when every kind of interpreter and all of the language fit into it, and not when one VM does.
 
 - Every bytecode and every function that V8's code generator calls has an entry: `test/ir.test.js`.
+- Each rule is broken by at least one small change of the examples in `schema/ir/examples`, and the checker in
+  `core/src/ir` notices each: `core/tests/ir_rules.rs`. `c1-ir FILE` checks a file.
 - Every program of the map of the language can be written in it, and gives the same as the script: to be built.
 - The same program in each of the 13 kinds of `bench/builds.js` gives the same `program` in the one form: to be built. This
   is the strongest test there is, since the machine is what differs between them.
@@ -333,5 +344,8 @@ The schema is good when every kind of interpreter and all of the language fit in
 
 - `with`, direct `eval` and names of the page that appear later keep a scope that is asked by name. How often a program
   can do without is not measured.
+- A slot that comes in from outside, as one that a closure captures, is not known to be one, so a wrong use of it is not
+  noticed. The function could say which of its `captures` are slots.
+- What an `assume` asks is not compared with what its reason says, but for the case of a text.
 - Threads: a worker is a program of its own and `call` its message. Shared memory has an order that one list cannot
   hold.

@@ -313,7 +313,11 @@
       "calm": "plain",
       "flags": ["strict"],
       "says": "Writes a field",
-      "js": "object[key] = value"
+      "js": "object[key] = value",
+      "marks": {
+        "strict": [false, true]
+      },
+      "optional": ["strict"]
     },
     "define": {
       "args": ["object", "key", "value"],
@@ -323,7 +327,13 @@
       "calm": "plain",
       "flags": ["enumerable", "writable", "configurable"],
       "says": "Makes a field of its own, without asking a setter",
-      "js": "{ [key]: value }"
+      "js": "{ [key]: value }",
+      "marks": {
+        "enumerable": [false, true],
+        "writable": [false, true],
+        "configurable": [false, true]
+      },
+      "optional": ["enumerable", "writable", "configurable"]
     },
     "define_accessor": {
       "args": ["object", "key", "get?", "set?"],
@@ -333,7 +343,12 @@
       "calm": "plain",
       "flags": ["enumerable", "configurable"],
       "says": "Makes a getter or a setter",
-      "js": "{ get [key]() {} }"
+      "js": "{ get [key]() {} }",
+      "marks": {
+        "enumerable": [false, true],
+        "configurable": [false, true]
+      },
+      "optional": ["enumerable", "configurable"]
     },
     "delete": {
       "args": ["object", "key"],
@@ -343,7 +358,11 @@
       "calm": "plain",
       "flags": ["strict"],
       "says": "Takes a field away",
-      "js": "delete object[key]"
+      "js": "delete object[key]",
+      "marks": {
+        "strict": [false, true]
+      },
+      "optional": ["strict"]
     },
     "set_prototype": {
       "args": ["object", "prototype"],
@@ -361,7 +380,8 @@
       "throws": false,
       "flags": ["name"],
       "says": "A new private name of a class",
-      "js": "#name"
+      "js": "#name",
+      "optional": ["name"]
     },
     "private_get": {
       "args": ["object", "private"],
@@ -482,7 +502,8 @@
       "throws": false,
       "flags": ["name"],
       "says": "A new variable that a closure shares, or that outlives a try. Without a value it is not there yet",
-      "js": "let a"
+      "js": "let a",
+      "optional": ["name"]
     },
     "slot_get": {
       "args": ["slot"],
@@ -499,7 +520,11 @@
       "throws": true,
       "flags": ["first"],
       "says": "Writes it. first: this is its declaration",
-      "js": "a = value"
+      "js": "a = value",
+      "marks": {
+        "first": [false, true]
+      },
+      "optional": ["first"]
     },
     "global_get": {
       "args": [],
@@ -508,7 +533,11 @@
       "throws": true,
       "flags": ["name", "quiet"],
       "says": "A variable of the page by name. quiet: undefined when there is none, as typeof asks",
-      "js": "name"
+      "js": "name",
+      "marks": {
+        "quiet": [false, true]
+      },
+      "optional": ["quiet"]
     },
     "global_set": {
       "args": ["value"],
@@ -517,7 +546,11 @@
       "throws": true,
       "flags": ["name", "strict"],
       "says": "Writes one",
-      "js": "name = value"
+      "js": "name = value",
+      "marks": {
+        "strict": [false, true]
+      },
+      "optional": ["strict"]
     },
     "global_declare": {
       "args": ["value?"],
@@ -550,7 +583,11 @@
       "throws": true,
       "flags": ["name", "quiet"],
       "says": "Looks a name up, scope by scope: what it holds, and the `this` for a call of it",
-      "js": "name"
+      "js": "name",
+      "marks": {
+        "quiet": [false, true]
+      },
+      "optional": ["quiet"]
     },
     "name_set": {
       "args": ["scope", "value"],
@@ -559,7 +596,11 @@
       "throws": true,
       "flags": ["name", "strict"],
       "says": "Writes where the name is found",
-      "js": "name = value"
+      "js": "name = value",
+      "marks": {
+        "strict": [false, true]
+      },
+      "optional": ["strict"]
     },
     "name_delete": {
       "args": ["scope"],
@@ -641,7 +682,11 @@
       "throws": true,
       "flags": ["strict"],
       "says": "A direct eval: its text sees the variables around it",
-      "js": "eval(text)"
+      "js": "eval(text)",
+      "marks": {
+        "strict": [false, true]
+      },
+      "optional": ["strict"]
     },
     "iterator_open": {
       "args": ["iterable"],
@@ -720,7 +765,8 @@
           "not nullish",
           "no static prototype"
         ]
-      }
+      },
+      "optional": ["name"]
     },
     "error": {
       "args": ["message?"],
