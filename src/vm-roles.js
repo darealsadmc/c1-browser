@@ -1,6 +1,7 @@
 // What each value of an interpreter is: its position in the program, the program, registers, a stack, variables, output
 // and so on. Told by how the instructions reach it, which their formulas say, and never by a name. Every role has the
 // count it rests on. A choice of a person stands above all counts, and the rest is worked out around it.
+import { placeRead } from './accessors.js';
 import { evaluate, same, walk } from './formula.js';
 import { placeOf, pointersOf } from './instructions.js';
 import { CALC, isCode, Ref } from './shadow.js';
@@ -101,7 +102,12 @@ function usesOf(lifted, explained, moments) {
   for (const { opcode, blocks } of explained.opcodes.values()) {
     for (const way of [...blocks.values()].flat()) {
       const { count } = way;
-      const parts = [...way.conditions.map(([f]) => f), ...way.calls.map((c) => c.f), way.next, way.ends?.returns];
+      const parts = [
+        ...way.conditions.map(([f]) => f),
+        ...way.calls.map((c) => placeRead(c.f)),
+        way.next,
+        way.ends?.returns,
+      ];
       for (const f of parts) if (f) read(f, count, opcode, true);
       for (const e of way.effects) {
         const isUp = same(placeOf(e), withoutStep(e.f)) && e.f[0] === '+';

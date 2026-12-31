@@ -2798,8 +2798,6 @@ function withoutCall([callee, ...args], receiver, isLookedUp) {
 // The functions of a list that call another one with every entry, from the first to the last.
 const GOES_OVER = /^(every|filter|find|findIndex|flatMap|forEach|map|some)$/;
 const WRITES_FIRST = /^(assign|defineProperty|defineProperties|deleteProperty|getRandomValues|set|setPrototypeOf)$/;
-/** The formula of a call that is none: what lies in an object behind a call that changed it, `[…, object, key]`. */
-export const READ_NOW = 'read now';
 /** The object that a call of this name writes into, as a formula, or null: `['call', 'splice', list, …]`. */
 export const objectWritten = ([op, name, receiver, first]) => {
   if (op !== 'call' || typeof name !== 'string') return null;

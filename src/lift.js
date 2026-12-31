@@ -14,6 +14,7 @@
 // ['names', object] those that `for (const name in object)` goes over, as a list
 // ['spread', list] what is in one, there or as the last argument of a call
 // ['threw'] whether an error was caught, or [operator, ...].
+import { READ_NOW } from './accessors.js';
 import { BeforeRun } from './before-run.js';
 import { countedFrom } from './counted-from.js';
 import { areSame, isOnePlace } from './always.js';
@@ -33,8 +34,7 @@ import { MadeFunctions } from './made-functions.js';
 import { ScopeCopies } from './scope-copies.js';
 import { giveOneName, nameOutputs } from './one-name.js';
 import { joinCopies, workOf } from './same-code.js';
-import { isCode, isFixed, isLookedUp, isText, mayBeText, OTHER, READ_NOW, Ref } from './shadow.js';
-import { Shadow, stepsOf, unnamedPlace } from './shadow.js';
+import { isCode, isFixed, isLookedUp, isText, mayBeText, OTHER, Ref, Shadow, stepsOf, unnamedPlace } from './shadow.js';
 import { ViewsOfBytes } from './link-bytes.js';
 import { ListChanges } from './list-changes.js';
 import { isFromEnd, ListEnds } from './list-ends.js';
@@ -1366,7 +1366,7 @@ function cut(records, dispatch, about, most) {
       f: intern(called(node, (a) => formula(a, next), false)),
       v: node.v,
       callee: node.callee?.v,
-      given: (node.args ?? []).flatMap((a) => (a.v instanceof Ref ? [a.v.id] : [])),
+      given: node.op === 'cell' ? [] : (node.args ?? []).flatMap((a) => (a.v instanceof Ref ? [a.v.id] : [])),
     }));
     const to = next ? intern(formula(goalOf(next), null)) : null;
     if (ends?.returned) ends = { returns: intern(formula(ends.returned, null)) };

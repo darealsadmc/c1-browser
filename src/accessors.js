@@ -2,6 +2,10 @@
 // script can write: `\0get v` and `\0set v`.
 /** What `object[key]` and `object[key] = value` are called where they can run a function of the program. */
 export const [GETS, SETS] = ['get []', 'set []'];
+// The same for what is read from an object behind a call that changed it, see readNow() in src/lift.js.
+export const READ_NOW = 'now []';
+/** The place that such a read is of, and any other formula as it is. */
+export const placeRead = (f) => (f[0] === 'call' && f[1] === READ_NOW ? ['cell', f[2], f[3]] : f);
 const NAME = /^\0(get|set) (.*)$/s;
 
 /** The key of the place that holds the getter or the setter of `key`, a node of src/shadow.js. */

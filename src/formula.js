@@ -1,5 +1,5 @@
 // Formulas of a lifted VM, see src/lift.js: what they are made of, what they give, and how they read.
-import { accessorOf, GETS, SETS } from './accessors.js';
+import { accessorOf, GETS, READ_NOW, SETS } from './accessors.js';
 import { CALC, DELETES, equal, isCode, OTHER, Ref } from './shadow.js';
 
 // What the interpreter made with its own constructors and functions inherits its code, which no program holds.
@@ -373,7 +373,7 @@ export function text(f, names = {}, outer = 0) {
     }
     case 'call': {
       const [, name, self, ...args] = f;
-      if (name === GETS) return t(['cell', self, args[0]], 20);
+      if (name === GETS || name === READ_NOW) return t(['cell', self, args[0]], 20);
       if (name === SETS) return wrap(`${t(['cell', self, args[0]], 20)} = ${t(args[1], 2)}`, 2);
       if (name === DELETES) return wrap(`delete ${t(self, 20)}[${t(args[0])}]`, 14);
       if (/^as(Int|Uint)N$/.test(name)) return `BigInt.${name}(${args.map((a) => t(a)).join(', ')})`;
