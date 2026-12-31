@@ -5,6 +5,7 @@ pub mod beginning;
 pub mod block;
 pub mod fixed;
 pub mod functions;
+pub mod guests;
 pub mod handlers;
 pub mod scopes;
 pub mod written;
