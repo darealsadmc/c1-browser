@@ -47,6 +47,14 @@ function isGiven(f, object) {
   if (str(f) === str(object)) return true;
   return f.some((g, n) => Array.isArray(g) && !(f[0] === 'cell' && n === 1) && isGiven(g, object));
 }
+/** Of a write that another one follows: a call between them saw it only if it has the object from elsewhere. */
+export const PERHAPS = 'perhaps';
+/** Whether one of these calls can look into a list: it was given it, or not only the interpreter has it. */
+export function isLookedAt(list, calls, tables) {
+  // What makes a list reads another one only if it is given it, `[...list]`.
+  if (calls.some(({ f }) => isGiven(f, list))) return true;
+  return calls.some(({ f }) => !isMaking(f)) && !tables.isKept(list);
+}
 const YES_OR_NO = new Set(['===', '!==', '==', '!=', '<', '<=', '>', '>=', '!']);
 const isYesOrNo = (f) => YES_OR_NO.has(f[0]) || (f[0] === 'num' && typeof f[1] === 'boolean');
 const isName = (f) => f[0] === 'num' && typeof f[1] === 'string';
@@ -509,9 +517,7 @@ class Run {
     return this.#isLookedAt(write, next);
   }
   #isLookedAt({ target, since }, next) {
-    const isKept = this.at.tables.isKept(target[0]);
-    const between = this.#calls.slice(since, next.since).filter(({ f }) => !isMaking(f));
-    return between.some(({ f }) => !isKept || isGiven(f, target[0]));
+    return isLookedAt(target[0], this.#calls.slice(since, next.since), this.at.tables);
   }
   result(first, last, lasting) {
     const inTurn = [...this.#seen, ...this.#writes.values()].sort((a, b) => a.turn - b.turn);

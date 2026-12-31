@@ -8,7 +8,7 @@ import { fold, isNum, num } from './flow.js';
 import { isEntry } from './operands.js';
 import { levelOf } from './scope-copies.js';
 import { isCode, Ref } from './shadow.js';
-import { SAME_PLACE, unroll, withKnown } from './unroll.js';
+import { isLookedAt, PERHAPS, SAME_PLACE, unroll, withKnown } from './unroll.js';
 import { WrittenOperands } from './written-operands.js';
 
 const str = JSON.stringify;
@@ -322,10 +322,18 @@ class Fixed {
   // `fill`: puts in what else is known about a formula.
   way(w, fill = (f) => f) {
     const formula = (f) => this.formula(fill(f));
+    // Of a write that another one follows, whether a call between them can have seen it.
+    const isGone = (e) => {
+      if (e.isSeen !== PERHAPS) return false;
+      const next = w.effects.find((o) => o !== e && o.place === e.place && o.since > e.since);
+      return !isLookedAt(e.target[0], w.calls.slice(e.since, next?.since), this);
+    };
     return {
       ...w,
       conditions: w.conditions.map(([f, ...rest]) => [formula(f), ...rest]),
-      effects: w.effects.map((e) => ({ ...e, target: e.target?.map(formula) ?? null, f: formula(e.f) })),
+      effects: w.effects
+        .filter((e) => !isGone(e))
+        .map((e) => ({ ...e, target: e.target?.map(formula) ?? null, f: formula(e.f) })),
       calls: w.calls.map((c) => ({ ...c, f: formula(c.f) })),
       next: w.next && formula(w.next),
       ends: w.ends?.returns ? { returns: formula(w.ends.returns) } : w.ends,
@@ -664,7 +672,9 @@ export function blockOf(n, { live, fixed, operands, functions, lists, tables, le
       const f = fillAll(e.f);
       // Two operands that name the same place here: what was written last stays.
       const earlier = effects.findLastIndex((o) => same(o.to, to));
-      if (earlier >= 0 && !effects[earlier].isSeen) effects.splice(earlier, 1);
+      const was = effects[earlier];
+      const isSeenByCall = () => e.target && isLookedAt(e.target[0], w.calls.slice(was.since, e.since), tables);
+      if (was && !was.isSeen && !isSeenByCall()) effects.splice(earlier, 1);
       const { since, isHandler, isSeen, low } = e;
       if (low || !same(to, f)) effects.push({ to, f, since, isHandler, isSeen, low });
     }

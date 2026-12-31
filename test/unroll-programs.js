@@ -69,7 +69,8 @@ export function instructionOf(seed) {
       () => ['fresh', 'array'],
       () => ['new', ['global', 'Array'], num(below(3))],
       () => ['invoke', ['global', 'log'], NOTHING, pick([...LISTS, v('m')])],
-    ][below(5)]();
+      () => ['list', ['spread', pick([...LISTS, v('m')])]],
+    ][below(6)]();
   // What one round does. The effects speak of what was there when it began.
   const round = (hasHere, more = []) => {
     const calls = Array.from({ length: below(3) ? 0 : 1 + below(2) }, () => ({ f: callOf(hasHere) }));
@@ -220,6 +221,8 @@ export function run({ n, blocks, program }, state, { ways = n.ways, known, isTog
     const before = new Map([...vars.values(), ...objects.values()].filter(isList).map((list) => [list, list.slice()]));
     const was = new Map(vars);
     const results = [];
+    // As it was when the round began. One that the round made itself has nothing else.
+    const heldBy = (list) => before.get(list) ?? (typeof list === 'object' && list ? list : {});
     const value = (f) => {
       const [op, a, b, c] = f;
       if (op === 'num') return a;
@@ -236,7 +239,7 @@ export function run({ n, blocks, program }, state, { ways = n.ways, known, isTog
         return results[a];
       }
       if (op === 'global') return a;
-      if (op === 'in') return a[1] in (before.get(value(b)) ?? {});
+      if (op === 'in') return a[1] in heldBy(value(b));
       if (op === 'cell') {
         if (a[0] === 'op') return n.operands.get(str(f));
         const [list, key] = [value(a), value(b)];
@@ -246,8 +249,13 @@ export function run({ n, blocks, program }, state, { ways = n.ways, known, isTog
         return Object.hasOwn(held, key) || (ArrayBuffer.isView(held) && key in held) ? held[key] : undefined;
       }
       if (op === 'call' && a === 'max') return Math.max(...f.slice(3).map(value));
-      if (op === 'call') return Object.hasOwn(before.get(value(f.at(-2))) ?? {}, f.at(-1)[1]);
+      if (op === 'call') return Object.hasOwn(heldBy(value(f.at(-2))), f.at(-1)[1]);
       if (op === 'fresh') return [];
+      if (op === 'list') {
+        const list = value(a[1]);
+        if (!Array.isArray(list)) throw new Unclear(); // The script fails here
+        return [...list]; // As it is by now, like any call
+      }
       if (op === 'new' && a[1] === 'Array') return new Array(value(b));
       if (op === 'new') return new VIEWS[a[1]](value(b));
       if (op === 'invoke') {
