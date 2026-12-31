@@ -40,11 +40,16 @@ export function beginningOf(run, inTime) {
 // Behind the length that a list began with nothing can have been. unshift() and splice() moved it there, and what was
 // read there later is no part of the beginning. Only for lists that a built-in function got as a whole.
 function withoutGrown({ cells }, stretches) {
-  const lengths = new Map(); // Object -> how long it was when the first of those functions got it
-  for (const { began } of stretches)
-    for (const [place, v] of began ?? []) {
+  const given = new Set(
+    stretches.flatMap(({ began }) => [...(began?.keys() ?? [])].map((place) => place.split('.')[0])),
+  );
+  // Object -> how long it was when one of those functions got it, or when the script itself asked before that. With a
+  // push() in front of such a function only the second is known.
+  const lengths = new Map();
+  for (const { began, reads } of given.size ? stretches : [])
+    for (const [place, v] of [...(began ?? []), ...reads]) {
       const [id, key] = place.split('.');
-      if (key === 'length' && !lengths.has(id)) lengths.set(id, v);
+      if (key === 'length' && typeof v === 'number' && given.has(id) && !lengths.has(id)) lengths.set(id, v);
     }
   for (const [place, v] of lengths.size ? cells : []) {
     const [id, key] = place.split('.');
