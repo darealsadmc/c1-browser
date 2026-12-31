@@ -1,22 +1,56 @@
-Changes to the engine that wait for the batch after 53. Each patch is made against work/engine-batch53 at 0078245e and fits there, alone and
-after the others, in this order. None was compiled with Chromium. After a patch is in: git rm it, and take the `todo` from its test.
-  git apply engine/pending/issue-<n>-*.patch     in the project folder, then scripts/engine.js copy
+Batch 53: what goes into the build, and what has to be looked at behind it. The branch is work/engine-batch53. Nothing here has run.
+This file goes away when its last line is done.
 
-issue-73-names-of-ports.patch
-  Stream::AddPort() and PortName() in recorder.cc. A port is called "port 1 from <address>:<line>:<column>" and counted among those of that
-  place. order.js needs no change: it takes the name as it is. A replay of a recording from before has other names for its ports, so its
-  messages are not held in order; the first of them costs a second, and after more than five in a row the order is given up, as with any other run.
-  Still the same number for two: channels made by one function that both scripts call, and ports that came with messages.
-  Test: test/port-names.test.js.
+BEFORE THE BUILD
+1. The tree of Chromium still has the engine files of 0078245e or older. Changed since then, all by `node scripts/engine.js copy`:
+     engine/brave/third_party/blink/renderer/core/c1/recorder.cc   #73 names of ports, #13 address of a Request or Response
+     engine/answers.h                                              #329 Performance.toJSON, startTime and currentTime of Animation
+2. engine/pending/chromium.patch, see README.txt. Whether it fits the tree was not tried here.
+3. recorder.cc first, alone: it includes core/fetch/request.h and response.h and the two bindings for the first time.
+   url() of a Request and of a Response has to give a String. If one gives a KURL, `.GetString()` belongs behind it (AddressOf()).
+4. The V8 test program is a build of its own: scripts/build-v8-hook.js, which makes limited.exe too. Without limited.exe no script runs in it.
 
-issue-329-clocks-in-answers.patch
-  kAnswered in answers.h gets Performance.toJSON and startTime and currentTime of Animation. The static_assert in answers_test.cc was compiled.
-  With it, src/replay.js (UNRECORDED) and the table in docs/REPLAY.md no longer name the two.
-  Look at in the build: performance.toJSON() is kept as JSON by Inside::Read(). Should the browser put an object of its own into it, that
-  would come back as the text "[object]". The test compares the whole of it.
-  Test: test/replay-more.test.js, "clocks inside other answers are told again".
+BEHIND THE BUILD: tests that are marked with `todo: comes with build 53`
+A test with `todo` never fails a run, also when it still fails. So read the lines with the warning sign, and take each mark out only after it was
+seen passing. C1_BROWSER is the new build.
+  test/port-names.test.js             #73   the names of ports in two orders, four forms
+  test/replay-more.test.js            #329  performance.toJSON() and the times of an animation. toJSON() is kept as JSON by Inside::Read(). An
+                                            object of the browser's own in it would come back as the text "[object]"
+  test/kept-secrets-browser.test.js   #13   an answer that goes into a cache with a request
+  test/replay-arrival.test.js         #308  a picture is not there before the code that ran before it
+  test/replay-answer-order.test.js    #308  code runs before an answer as it did then
+  test/closely.test.js                #371  a new line behind the limit of an API, and --c1-record-all
+  test/every-interface.test.js        #367 #371 #22
+  test/by-property.test.js            #22   entries by number, `in`, keys
+  test/cookie-request.test.js               the request that set a cookie
+  test/engine-watch.test.js, test/style-changes.test.js    the line that changed a style
+  test/engine-private-window.test.js  #370  a real private window: agents see nothing of it
+  test/interface-settings.test.js     #370  the settings hold after a restart
+And those marked `needs build 52`, which daily (build 51) cannot show:
+  test/replay-arrival.test.js         #114  four tests, one of them the frame that asks for no answer
+  test/replay-own-pages.test.js             a page that loads itself again
+  test/kept-secrets-browser.test.js         localStorage.name in the list of secrets
+  test/interface-agents.test.js, test/agent-rights.test.js (".bank.localhost")
 
-Issue 329, the style of something that moves: no patch, because the tree of the paused build was not opened to look at the lines.
+BEHIND THE BUILD: what no test of ours says by itself
+- Two things hold answers now. The engine keeps the end of an answer back until the code before it has run (C1MustWait, lets go after a second
+  without a turn), and src/answer-order.js gives answers one after the other and waits for free threads up to 10 s. Each was tested without the
+  other. Look at test/replay-answer-order, replay-arrival, replay-sent-order, replay-own-bytes and own-answers for time as well as for results: a
+  replay that got seconds slower waits twice.
+- src/recorded-work.js decides when a page with a trace is done. It took the place of src/replay-work.js, which was made for this build.
+  test/recorded-work-browser.test.js has the pages of both. A kind of record that is new in 53 and is written while nothing happens would
+  keep every page open: it belongs into IDLE there.
+- A replay of a recording from build 52 or before: its ports have other names, so its messages are not held in order. The first costs a second,
+  and after more than five in a row the order is given up. Replay one with a port and see that it ends.
+- What a page puts into IndexedDB and Cache is recorded each time now, not only the 1st, 2nd, 4th. test/kept-secrets-browser and
+  test/secrets-browser say whether the values are hidden; how large such a recording gets is not measured.
+- What a private window stored is in the list of what is hidden, which a session keeps. It must be in no answer: test/engine-private-window.
+- The speed against build 51, with nothing else running. The first 200 calls of every API have a line now, and nobody measured the cost.
+
+WITHOUT A CHANGE OF THE ENGINE SO FAR
+Issue 73: channels that one function makes, called by both scripts, and ports that came with messages still share their numbers.
+
+Issue 329, the style of something that moves (test/replay-more.test.js, marked):
   Where: CSSComputedStyleDeclaration::GetPropertyValue(CSSPropertyID), core/css/css_computed_style_declaration.cc. getPropertyValue('margin-left')
   and .marginLeft should both come through it; that has to be checked first.
   What: return C1AnsweredText(GetExecutionContext(), "CSSStyleDeclaration.computed", text), as StorageArea::getItem() does it.
@@ -24,12 +58,6 @@ Issue 329, the style of something that moves: no patch, because the tree of the 
   fonts read thousands. "Ever" and not "now", because an animation can have ended in the replay a moment earlier than in the recording, and
   the readings would no longer fit each other. The mark belongs where Blink makes an Animation, as one bool of the document.
   Then experiments have to know it: a style follows from sizes, so src/read-back.js must let it be worked out anew after a change.
-  Test: the same, "the style of something that moves".
 
-issue-13-address-of-a-response.patch
-  Plain::Read() in recorder.cc gives a Request or a Response its address as value. src/secret-sources.js reads it already.
-  Look at in the build: whether url() of both gives a String; if one gives a KURL, .GetString() belongs behind it.
-  Test: test/kept-secrets-browser.test.js, "an answer that goes into a cache with a request is hidden".
-
-Issue 13, what an earlier visit put into a cache: no patch. The text of such an answer is in no record. Response.text(), json() and
-  arrayBuffer() would have to record their result, but only of an answer that came out of a cache; of all others the network has it already.
+Issue 13, what an earlier visit put into a cache: the text of such an answer is in no record. Response.text(), json() and arrayBuffer() would
+  have to record their result, but only of an answer that came out of a cache; of all others the network has it already.
