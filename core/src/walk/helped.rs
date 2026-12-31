@@ -344,6 +344,7 @@ impl Helped {
         all.into_iter().map(f64::from)
     }
     pub fn call(&mut self, s: &mut State, node: N) -> Said {
+        self.unproven.collects(s, node);
         self.unproven.call(s, node, &|_, _| Vec::new());
         self.copied.call(s, node);
         if self.loads < SET_UP {
