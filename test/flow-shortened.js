@@ -1,7 +1,8 @@
 // What src/decompile.js does with src/flow.js, for programs of test/flow-programs.js.
-import { reachable } from '../src/decompile.js';
+import { pushes, reachable } from '../src/decompile.js';
 import { gatherArguments, gatherChoices, join, Places, shorten } from '../src/flow.js';
 import { num, text } from '../src/formula.js';
+import { joinLetters } from '../src/letters-together.js';
 import { carryNumbers, reached, runLoops } from '../src/carried-numbers.js';
 import { about, OWN, programOf, SHARED } from './flow-programs.js';
 
@@ -44,6 +45,13 @@ const inAll = ({ functions, entry }, change) => {
 /** Numbers that every way into a block brings are written into it. */
 export const carried = (program, places) =>
   inAll(program, (blocks, from, isMain) => carryNumbers(blocks, from, places, about, isMain ? BEGINNING : undefined));
+// Texts that became code in some recording. A list of these letters that nobody reads is written as the text.
+export const EVALUATED = ['q', 'qz', 'zq', 'qqz'];
+/** Texts that are built letter by letter are written as one. Gives which places have to be right at the beginning. */
+export function joined(program, places, live) {
+  const shorten = () => shortest({ ...program, places }).live;
+  return joinLetters(program.functions, places, { live, evaluated: new Set(EVALUATED), pushes, shorten });
+}
 /** Loops inside of one instruction are run. */
 export const withoutLoops = (program, places) => inAll(program, (blocks) => runLoops(blocks, places));
 /** For a person to read */

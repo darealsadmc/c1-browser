@@ -142,6 +142,7 @@ const inEnd = (end, as) => {
   return end.returns ? { ...end, returns: fold(as(end.returns)) } : end;
 };
 
+const isSeen = (to, places) => to[0] === 'cell' && !places.isOwn(to);
 // `x = y + "a"` and later `x += "b"`, if nothing in between asks for x or changes what it is made of.
 function joinSums(b, places) {
   let changed = false;
@@ -159,6 +160,8 @@ function joinSums(b, places) {
       }
       const isTouched = places.reads(s, first.to) || places.isStale(s.f, first) || places.changes(s.to, first.to, s.f);
       if (isTouched || places.isStale(first.f, s) || places.isStale(first.to, s)) break;
+      // An object has its names in the order in which they were written.
+      if (isSeen(first.to, places) && isSeen(s.to, places)) break;
     }
   }
   return changed;

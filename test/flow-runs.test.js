@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { dropUnseen } from '../src/flow.js';
 import { structure } from '../src/structure.js';
 import { behaviour, SHARED } from './flow-programs.js';
-import { carried, cases, shortest, startOf, withoutLoops, writtenAs } from './flow-shortened.js';
+import { carried, cases, joined, shortest, startOf, withoutLoops, writtenAs } from './flow-shortened.js';
 
 const COUNT = Number(process.env.C1_COUNT ?? 3000);
 const SEED = Number(process.env.C1_SEED ?? 1);
@@ -22,7 +22,8 @@ test('random programs do the same when they are shorter', () => {
     const { places, live } = shortest(startOf(program));
     after += size();
     const isWild = [...program.functions.values()].flat().some((b) => b.body.some((s) => s.wild));
-    const isUnset = (place) => !isWild && !SHARED.includes(place[1]) && !live.has(JSON.stringify(place));
+    const unsetBut = (needed) => (place) => !isWild && !SHARED.includes(place[1]) && !needed.has(JSON.stringify(place));
+    const isUnset = unsetBut(live);
     const check = (what, options) => {
       const now = behaviour(program, { most: 1000, ...options });
       if (JSON.stringify(now) !== JSON.stringify(does))
@@ -32,6 +33,8 @@ test('random programs do the same when they are shorter', () => {
     check('as nested code', { nested: structure });
     check('with nothing in places that are not needed', { isUnset });
     if (dropUnseen(program.functions, places, new Set(), live)) check('without objects that nobody sees');
+    const begins = joined(program, places, live);
+    check('with its texts joined', { isUnset: unsetBut(begins) });
     withoutLoops(program, places);
     check('with its loops run');
     carried(program, places);

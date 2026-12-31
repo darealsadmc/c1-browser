@@ -1,6 +1,7 @@
 // Random programs as src/flow.js gets them, and what they do when they run: every call into the browser with what it
 // was given, what comes back, and what lies in places that others see. Shortening must not change any of it.
 import { randomFrom } from '../bench/blind/random.js';
+import { pushes } from '../src/decompile.js';
 import { num, UNKNOWN } from '../src/formula.js';
 import { CALC } from '../src/shadow.js';
 
@@ -107,6 +108,39 @@ export function programOf(seed) {
     const passed = below(2) ? ['invoke', call, NOTHING, ['spread', list]] : ['call', 'apply', call, NOTHING, list];
     return [{ to: list, f: made }, ...fill, { to: v(pick(PLAIN)), f: passed, kept: true }];
   };
+  // A text that is put together in a list, and one that gets longer
+  const letters = () => {
+    const list = v(pick([`t${helpers++}`, `t${helpers++}`, 'p']));
+    const all = Array.from({ length: 1 + below(3) }, () => num(pick(['q', 'z', 'q', 113, 5])));
+    const length = ['cell', list, num('length')];
+    const at = (n) => ['cell', list, n];
+    // Each entry with what else it takes to put it there
+    const pushed = all.map((f) => [{ to: at(length), f }, { to: length, f: ['+', length, num(1)] }]); // prettier-ignore
+    const written = all.map((f, n) => [{ to: at(num(n)), f }]);
+    const [start, fill] = pick([
+      [['fresh', 'array'], pushed],
+      [['new', ['global', 'Array'], num(all.length)], written],
+      [['fresh', 'array'], written],
+    ]);
+    const ofNumbers = [
+      'call',
+      'apply',
+      ['cell', ['global', 'String'], num('fromCharCode')],
+      ['global', 'String'],
+      list,
+    ];
+    const f = pick([['call', 'join', list, num('')], ['call', 'join', list], ofNumbers, ['+', v('r2'), ['call', 'join', list, num('-')]]]); // prettier-ignore
+    const use = [[], [{ to: v(pick(PLAIN)), f }], [{ to: v('r0'), f }, { to: v('r2'), f: ['call', 'join', list, num('')] }]][below(3)]; // prettier-ignore
+    if (below(3)) fill.splice(1 + below(fill.length), 0, [statement([])]);
+    return [{ to: list, f: start }, ...fill.flat(), ...(below(2) ? [statement([])] : []), ...use];
+  };
+  const longer = () => {
+    const to = pick([v('r1'), v('t2'), ['cell', v('stack'), num(1)], ['cell', v('mem'), num('x')]]);
+    const start = below(2) ? num('q') : ['+', pick([v('r0'), entry(), v('s0')]), num('z')];
+    const more = Array.from({ length: 1 + below(3) }, () => ({ to, f: ['+', to, num(pick(['q', 'z', 5]))] }));
+    if (!below(3)) more.splice(below(more.length), 0, statement([]));
+    return [{ to, f: start }, ...more];
+  };
   const made = (id, ids) => {
     const names = Array.from({ length: 2 + below(5) }, (_, n) => `${id}${n}`);
     const last = () => (id === 'main' ? { returns: formula(2) } : { back: true });
@@ -119,6 +153,8 @@ export function programOf(seed) {
     const blocks = names.map((name, n) => {
       const body = Array.from({ length: below(6) }, () => statement(ids));
       if (!below(4)) body.push(...spread());
+      if (!below(4)) body.splice(below(body.length + 1), 0, ...longer());
+      if (!below(4)) body.push(...letters());
       for (const s of body) if (s.f[0] === 'run') s.fn = s.f[1];
       return { id: name, body, end: below(2) ? { test: formula(2), yes: goes(n), no: goes(n) } : goes(n) };
     });
@@ -166,7 +202,9 @@ class Thrown extends Error {}
  * What a program does, or null if it takes too long. `isUnset`: whether a place begins with something else. `nested`:
  * makes nested code of the blocks of a function, which runs instead of them.
  */
-export function behaviour({ entry, functions }, { most = 150, isUnset = () => false, nested } = {}) {
+export function behaviour({ entry, functions: given }, { most = 150, isUnset = () => false, nested } = {}) {
+  const inPushes = (blocks) => blocks.map((b) => ({ ...b, body: pushes(b.body) }));
+  const functions = new Map([...given].map(([id, blocks]) => [id, inPushes(blocks)]));
   const log = [];
   const lists = { mem: [1, 2, 3], heap: ['x', 4], p: [7], stack: [5, 6, 7, 8] };
   const all = new Map(Object.entries({ r0: 1, r1: 'x', r2: 2, s0: 3, t1: 4, t2: 'length', ...lists }));
@@ -182,9 +220,10 @@ export function behaviour({ entry, functions }, { most = 150, isUnset = () => fa
     for (const list of [lists.mem, lists.heap, lists.p, ...given.filter(isList)]) list[0] = `t${log.length}`;
     return log.length;
   };
+  const entriesOf = (x) => (Array.isArray(x) ? [...x] : []);
   const value = (f) => {
     const [kind, a] = f;
-    const listed = (some) => some.flatMap((g) => (g[0] === 'spread' ? [...value(g[1])] : [value(g)]));
+    const listed = (some) => some.flatMap((g) => (g[0] === 'spread' ? entriesOf(value(g[1])) : [value(g)]));
     if (kind === 'num') return a;
     // The entries of a list that became the arguments of a call are variables, and nothing makes the list any more.
     if (kind === 'var' && /^t\d\d/.test(a) && !all.has(a)) all.set(a, []);
@@ -196,9 +235,12 @@ export function behaviour({ entry, functions }, { most = 150, isUnset = () => fa
     if (kind === '?') return value(a) ? value(f[2]) : value(f[3]);
     if (kind === 'typeof') return typeof value(a);
     if (kind === 'fresh') return a === 'array' ? [] : { length: undefined };
-    if (kind === 'new') return new Array(2);
+    if (kind === 'new') return new Array(f[2][1]);
+    if (kind === 'invoke' && a[0] === 'cell') return String.fromCharCode(...listed(f.slice(3)));
     if (kind === 'invoke') return browser(a[1], listed(f.slice(3)));
-    if (kind === 'call' && a === 'apply') return browser(f[2][1], [...value(f[4])]);
+    if (kind === 'call' && a === 'apply' && f[2][0] === 'cell') return String.fromCharCode(...entriesOf(value(f[4])));
+    if (kind === 'call' && a === 'fromCharCode') return String.fromCharCode(...f.slice(3).map(value));
+    if (kind === 'call' && a === 'apply') return browser(f[2][1], entriesOf(value(f[4])));
     if (kind === 'call' && a === 'Array') return new Array(f[3][1]);
     if (kind === 'call') {
       const list = value(f[2]);
@@ -228,7 +270,10 @@ export function behaviour({ entry, functions }, { most = 150, isUnset = () => fa
   let left = most;
   const step = (s) => {
     if (s.fn !== undefined) run(s.fn, s.fn);
-    else if (s.wild) {
+    else if (s.push) {
+      const [list, x] = [value(s.push), value(s.f)];
+      if (Array.isArray(list) && list.push(x) > LONGEST) throw new RangeError('too long');
+    } else if (s.wild) {
       const seen = [...all].filter(([name]) => /^(r|s|t[12]$|mem|heap|p)/.test(name));
       log.push(`everything ${seen.map(([name, x]) => `${name}=${name === 'stack' ? '' : show(x)}`)} ${lists.stack.slice(0, 4).map((x) => show(x))}`); // prettier-ignore
       for (const name of PLAIN) all.set(name, `${name} ${log.length}`);

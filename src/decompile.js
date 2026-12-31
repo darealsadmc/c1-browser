@@ -533,7 +533,7 @@ export function printer(names) {
 }
 
 // `a[a.length] = x; a.length = a.length + 1` is a.push(x).
-function pushes(body) {
+export function pushes(body) {
   const out = [];
   for (const s of body) {
     const count = isLonger(s) ? s.f[2][1] : 0;
