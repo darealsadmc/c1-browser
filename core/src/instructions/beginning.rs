@@ -96,10 +96,13 @@ impl Beginning {
         let mut now = asks.then(Memory::default);
         for (step, s) in stretches() {
             let is_own = step.run == run;
-            if is_own {
-                // What is read before anything wrote it was there from the beginning.
+            // What is read before anything wrote it was there from the beginning. Also what only a run inside this one
+            // reads, in an object that was there.
+            let Run { is_first, before, .. } = Run::of(lifted, run);
+            let was_there = |place: &Place| matches!(place, Place::Entry(id, _) if before.is_some_and(|b| *id <= b));
+            if is_own || is_first {
                 for (place, v) in &s.reads {
-                    if !written.contains(place) {
+                    if !written.contains(place) && (is_own || was_there(place)) {
                         let first = s.began.get(place).unwrap_or(v);
                         initial.places.entry(*place).or_insert(*first);
                     }
@@ -136,11 +139,14 @@ impl Beginning {
 struct Run<'a> {
     memory: Val,
     things: &'a Things,
+    /// No instruction started it.
+    is_first: bool,
+    before: Option<u32>,
 }
 impl<'a> Run<'a> {
     fn of(lifted: &'a Lifted, n: usize) -> Self {
-        let crate::lifted::Run { memory, things, .. } = &lifted.runs[n];
-        Self { memory: *memory, things }
+        let crate::lifted::Run { memory, things, caller, before, .. } = &lifted.runs[n];
+        Self { memory: *memory, things, is_first: caller.is_none(), before: *before }
     }
 }
 

@@ -24,7 +24,10 @@ export function beginningOf(run, inTime) {
   const now = asks && new Memory(run.things);
   for (const s of all) {
     // What is read before anything wrote it was there from the beginning.
-    if (s.own) initial.found(readFirst(s).filter(([place]) => !written.has(place)), { first: true }); // prettier-ignore
+    const found = readFirst(s).filter(([place]) => !written.has(place));
+    // Also what only a run inside it reads, in an object that was there.
+    const isThere = ([place]) => s.own || (!run.parent && parseInt(place, 10) <= run.before);
+    initial.found(found.filter(isThere), { first: true });
     if (now) {
       if (s.own) now.found(s.reads);
       const at = now.at({ pc: s.step.pc, opcode: s.step.opcode, program: run.memory });

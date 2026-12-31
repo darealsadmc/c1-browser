@@ -44,7 +44,7 @@ pub struct AllGuests<'a> {
     /// The function that each run is one of
     pub of: Vec<usize>,
     closures: HashMap<u32, Closure>,
-    /// The name of a function's code -> the function, or nothing if there are several
+    /// The name of a function -> the function, or nothing if there are several
     made: HashMap<At, HashMap<Id, Option<usize>>>,
     called: HashMap<At, HashMap<Id, Ran>>,
     /// Instructions that called a function object, not the interpreter
@@ -154,11 +154,13 @@ impl<'a> AllGuests<'a> {
                     }
                     known.maker = Some(step.run);
                     let guest = known.guest;
-                    let Some(code) = lifted.names.get(&id) else { continue };
                     let names = self.made.entry(self.at(step.run, step.pc)).or_default();
-                    let one = names.entry(*code).or_insert(Some(guest));
-                    if *one != Some(guest) {
-                        *one = None;
+                    // By its code, or by the name of an object, `f.apply(...)`
+                    for name in [&lifted.names, &lifted.spoken].into_iter().filter_map(|names| names.get(&id)) {
+                        let one = names.entry(*name).or_insert(Some(guest));
+                        if *one != Some(guest) {
+                            *one = None;
+                        }
                     }
                 }
             }

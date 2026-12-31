@@ -604,7 +604,7 @@ class Stretch {
   rewritten = new Set(); // Numbers of the objects that a function of the language changed, see readNow()
   seen = []; // What such a call saw in a place that was written again behind it: [place, write]
   makes = []; // Functions that were put into the list of handlers
-  aside = []; // What functions of others wrote: [place, value]
+  aside = []; // What functions of others wrote: [place, value, whether the code says it and nothing else was asked]
   shortest = new Map(); // Number of a list -> how long it was when it was shortest, if anything took entries off
   changed = null; // Object that a built-in function changed -> all that happened to it from then on
   unnamed = new Set(); // Objects that it wrote to under a name that nobody knows, see putUnnamed()
@@ -1532,6 +1532,8 @@ function cut(records, dispatch, about, most) {
       ? { run: run.index, step, callee: leaving, through, nth: step.stretches.length, call: stretch.calls.length }
       : null;
     if (parent && first) for (const { code } of frames) copies.isGuest(code);
+    const aside = parent ? stretch.aside.slice(asideBefore.get(frames[0].id)) : [];
+    const setUp = parent && new Map(aside.map(([cell, v, isSaid]) => [cell, { v, isSaid }]));
     if (parent) pause();
     else if (step && (run.program !== id || run.frame !== outer.id)) finish(null);
     if (step) {
@@ -1553,6 +1555,8 @@ function cut(records, dispatch, about, most) {
         // What the call gave that started it: `this` first, and the number of the newest object at that time.
         values: frames[0]?.given ?? null,
         newest: frames[0]?.newest,
+        setUp, // Place -> { v, isSaid }: what the functions between that call and the interpreter put there before
+        before: shadow.newest, // Number of the newest object when it began
         from: shadow.steps,
         until: Infinity,
         gave: undefined, // What it returned, and what the call around it gave in the end
@@ -1687,6 +1691,8 @@ function cut(records, dispatch, about, most) {
   const isBefore = () => !run && !first && !isLater;
   const isSetUp = () => first && !runs.length && !isLater;
   // Inside a function that the VM calls but that is no part of it, nothing belongs to the VM's instruction.
+  const asideBefore = new Map(); // Call that left the VM -> how much of the stretch others had written by then
+  let asksAside = false; // Whether such a call has asked something that its code does not say
   const away = () => running?.outside || shadow.isAside;
   if (first) {
     shadowEyes.usesScope = (f, level, scope) => {
@@ -2056,6 +2062,7 @@ function cut(records, dispatch, about, most) {
     if (first && !isLater) before.branch(node, f, i, runs.length > 0);
     const was = step;
     branch(node, outcome, f, i);
+    if (stretch && away() && !isFixed(node)) asksAside = true;
     if (!stretch || !hasFormulas || step !== was || away()) return;
     askedOfWritten(node);
     stretch.conditions.push({ node, outcome, key: place(f, i) });
@@ -2120,7 +2127,7 @@ function cut(records, dispatch, about, most) {
     if (!stretch || !cell) return;
     if (away()) {
       stretch.ends.lose(object.v);
-      stretch.aside.push([cell, node.v]);
+      stretch.aside.push([cell, node.v, originOf(node) === OWN && !asksAside]);
       if (!began.has(cell)) began.set(cell, originOf(node));
       return;
     }
@@ -2235,6 +2242,10 @@ function cut(records, dispatch, about, most) {
     for (const flow of bothFlows) flow.enter(f, passed, !run && !isLater);
     if (first) ran.add(`${f.code.script}:${f.code.start}`);
     if (f.outside && !caller.outside) strangers.add(f.id);
+    if (stretch && f.outside && !caller.outside) {
+      asideBefore.set(f.id, stretch.aside.length);
+      asksAside = false;
+    }
     if (step) first ? functions.enter(f, caller) : functions.marks(f, caller);
     if (stretch && caller?.call && !caller.outside) seesEntry(caller.call, f.given);
     if (first && caller?.outside) copies.isBusy(caller.code);
@@ -2450,6 +2461,7 @@ function cut(records, dispatch, about, most) {
     picked: inputs.chosen,
     began,
     literalOf: (id) => copied.siteOf(id),
+    nameOf: (v) => names.of(v), // In the formulas
     made,
     evaluated,
     versions,

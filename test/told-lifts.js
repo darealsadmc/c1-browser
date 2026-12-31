@@ -16,7 +16,7 @@ export function valueOf(v) {
   return v.what === 'text' ? { c: v.id } : { o: v.id };
 }
 /** The lift as one line, without its shapes and ways. `more`: what else belongs into that line */
-export function liftOf({ runs, steps, dispatch, isHandler, listed, literalOf, began, globals }, more = {}) {
+export function liftOf({ runs, steps, dispatch, isHandler, listed, literalOf, began, globals, nameOf }, more = {}) {
   const [code, cuts, arrays, plain, handlers] = [new Set(), new Map(), new Set(), new Set(), new Set()];
   const copied = new Set();
   const value = (v) => {
@@ -32,8 +32,10 @@ export function liftOf({ runs, steps, dispatch, isHandler, listed, literalOf, be
   };
   // What a function that was called is, and where its code is
   const names = new Map();
+  const spoken = new Map(); // The name of the object in formulas
   const named = (v) => {
     if (v instanceof Ref) names.set(v.id, `${v.what}:${v.about}`);
+    if (v instanceof Ref && nameOf && nameOf(v) !== names.get(v.id)) spoken.set(v.id, nameOf(v));
     return value(v);
   };
   const callerOf = ({ run, step, callee, through, nth, call }) => ({
@@ -93,6 +95,7 @@ export function liftOf({ runs, steps, dispatch, isHandler, listed, literalOf, be
       ...(r.parent && { caller: callerOf(r.parent) }),
       ...(r.values && { values: r.values.map(value) }),
       ...(r.newest !== undefined && { newest: r.newest }),
+      ...(r.before !== undefined && { before: r.before }),
       scopes: [...(r.scopes ?? [])].map(([name, scope]) => [name, `${scope}`]),
     })),
     steps: steps.map(({ kind, opcode, pc, next, run, stretches, at, from, puts }) => ({
@@ -107,7 +110,7 @@ export function liftOf({ runs, steps, dispatch, isHandler, listed, literalOf, be
   const sets = { code, arrays, plain, copied, handlers, listed: listed ?? [] };
   for (const [name, set] of Object.entries(sets)) all[name] = [...set];
   const about = {
-    ...{ sites: [...sites].map(([id, site]) => [id, `${site}`]), names: [...names] },
+    ...{ sites: [...sites].map(([id, site]) => [id, `${site}`]), names: [...names], spoken: [...spoken] },
     globals: [...(globals ?? [])],
     ...{ own: from(OWN), workedOut: from(WORKED_OUT), cuts: [...cuts.values()] },
   };

@@ -178,6 +178,7 @@ pub fn lifted(all: &mut Formulas, json: &Json) -> Told<Lifted> {
         cuts: Vec::new(),
         sites: named_numbers(all, json, "sites")?,
         names: named_numbers(all, json, "names")?,
+        spoken: named_numbers(all, json, "spoken")?,
         globals: named_numbers(all, json, "globals")?,
         origins: HashMap::new(),
         start: all.word("start"),
@@ -224,6 +225,7 @@ pub fn lifted(all: &mut Formulas, json: &Json) -> Told<Lifted> {
                 .map(|values| values.iter().map(|v| thing(all, v)).collect::<Told<_>>())
                 .transpose()?,
             newest: run.get("newest").and_then(Json::count).map(|n| n as u32),
+            before: run.get("before").and_then(Json::count).map(|n| n as u32),
             scopes: of(run, "scopes")
                 .iter()
                 .map(|one| {

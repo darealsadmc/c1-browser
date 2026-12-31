@@ -27,7 +27,7 @@ import { carryNumbers, reached, runLoops } from './carried-numbers.js';
 import { FrameStart } from './frame-start.js';
 import { openFrames } from './call-frames.js';
 import { EACH_TIME } from './granted.js';
-import { Beginning, cellOf, Guests } from './guests.js';
+import { Beginning, cellOf, Guests, wayTo } from './guests.js';
 import { addressLists, blockOf, functionsOf, instructionsOf } from './instructions.js';
 import { inLines, joinLetters } from './letters-together.js';
 import { NamedFunctions } from './named-functions.js';
@@ -1080,7 +1080,20 @@ function assumptions(checks, lines, same) {
   );
 }
 const inOrderOfName = (a, b) => a.localeCompare(b, 'en', { numeric: true });
-const declared = (starts) => (starts.length ? [{ text: `  let ${[...starts].sort(inOrderOfName).join(', ')};` }] : []);
+// `uses`: name -> the names that have to be there before it, as in `m2 = { stack: m3 }`.
+function declared(starts, uses = new Map()) {
+  if (!starts.length) return [];
+  const left = new Map([...starts].sort(inOrderOfName).map((text) => [/^[^ ]+/.exec(text)[0], text]));
+  const order = [];
+  const put = (name) => {
+    const text = left.get(name);
+    if (!left.delete(name)) return;
+    for (const one of uses.get(name) ?? []) put(one);
+    order.push(text);
+  };
+  for (const name of [...left.keys()]) put(name);
+  return [{ text: `  let ${order.join(', ')};` }];
+}
 
 // Code of a function that runs the interpreter again, as lines. It stands in main, or in the function that made it if
 // it uses something of that one.
@@ -1097,6 +1110,24 @@ function guestText(f, { all, guests, main, start, naming }) {
         name;
       return [...g.names.values()].map(holds).find(Boolean) ?? null;
     };
+    // It lies in something that has a name there: `mem.defs[1]`.
+    const wayIn = (g, runOf) => {
+      if (known.some(({ run, v }) => v.id > run.newest)) return null; // Made by the call
+      const lists = [...g.names.values()].filter(({ kind }) => kind === 'list');
+      const ways = known.map(({ run, v }) => {
+        const from = g.starts.find((s) => s.run === runOf(run));
+        if (!from) return null;
+        const { cells, often } = guests.memoryAt(run, from);
+        const at = from.initial.at({ program: from.run.memory });
+        const roots = lists.map(({ name, f: h }) => [name, evaluate(h, at)?.id]).filter(([, id]) => id !== undefined);
+        const way = wayTo(v.id, roots, cells);
+        return way && { ...way, isOften: often.has(way.last) };
+      });
+      if (!ways.every((way) => way && way.text === ways[0].text)) return null;
+      if (ways.some(({ isOften }) => isOften))
+        f.rests.add(`${f.guest.name} finding in ${ways[0].text} what it was made with`);
+      return ways[0].text;
+    };
     const inMain = nameIn(main, (run) => guests.above(run, main.guest));
     if (inMain) return inMain;
     const makers = new Set(known.map(({ run }) => guests.makerOf(run)).map((run) => run && guests.of(run)));
@@ -1104,16 +1135,23 @@ function guestText(f, { all, guests, main, start, naming }) {
     const isInside = makers.size === 1 && maker !== f.guest && all.has(maker);
     const name = isInside ? nameIn(all.get(maker), (run) => guests.makerOf(run)) : null;
     if (name) home = all.get(maker);
-    if (name || known.some(({ v }) => v !== known[0].v)) return name;
+    if (name) return name;
+    const way = wayIn(main, (run) => guests.above(run, main.guest));
+    if (way) return way;
+    const inside = isInside ? wayIn(all.get(maker), (run) => guests.makerOf(run)) : null;
+    if (inside) home = all.get(maker);
+    if (inside || known.some(({ v }) => v !== known[0].v)) return inside;
     // The same object each time, which only this function uses.
-    if (known.length < 2) return null;
     const { v } = known[0];
+    if (known.length < 2 && !guests.isOfInterpreter(known[0].run, known[0].cell, v)) return null;
     const extra = start.params.find((p) => p.value === v) ?? { name: `mem_${v.id}`, value: v };
     if (!start.params.includes(extra)) start.params.push(extra);
     naming.taken.add(extra.name);
     return extra.name;
   };
-  const beginning = new Beginning(f.starts, guests, around);
+  const lists = f.needs.filter(({ kind, live }) => kind === 'list' && live);
+  const beginning = new Beginning(f.starts, guests, around, lists);
+  const uses = new Map(); // Name -> the names that stand in what it begins with
   const starts = [];
   const unclear = [];
   for (const { name, f: place, kind, live } of f.needs) {
@@ -1123,8 +1161,9 @@ function guestText(f, { all, guests, main, start, naming }) {
       continue;
     }
     const at = place[0] === 'cell' && isNum(place[2]) ? place[2][1] : undefined;
-    const from = beginning.find(beginning.valuesOf(place), name, { at, cells: beginning.cellsOf(place) });
+    const from = beginning.found(beginning.valuesOf(place), name, { at, cells: beginning.cellsOf(place) });
     if (from === null) unclear.push(name);
+    else if (beginning.uses.size) uses.set(name, [...beginning.uses]);
     // The same list has the same name everywhere.
     if (kind === 'list' && naming.taken.has(from)) f.names.get(str(place)).name = from;
     else if (from !== name) starts.push(from === 'undefined' || from === null ? name : `${name} = ${from}`);
@@ -1138,7 +1177,7 @@ function guestText(f, { all, guests, main, start, naming }) {
   return () => [
     { text: `  const ${f.guest.name} = function (${args.join(', ')}) {`, pc: f.guest.runs[0].entry },
     ...[
-      ...declared(starts),
+      ...declared(starts, uses),
       ...unclear.map((name) => ({ text: `  stopped(${str(`not known where this comes from: ${name}`)});` })),
       ...f.inner.flatMap((g) => g.text()),
       ...f.lines(),

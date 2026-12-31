@@ -130,6 +130,9 @@ others change nothing, and no lift has a program that is a text: there `ofProgra
   closures with variables, rest parameters, aliases, `keep`, `setAside`, `begin`, `unseen`, `results`, classes with
   `super`, and how long a list is in the middle of an instruction.
 
+- `Beginning` of `src/guests.js`, which says where a function of the program finds what it begins with, and what only that
+  asks of `Guests`: `isSetUp`, `isSaid`, `isOfInterpreter`, `memoryAt` and `wayTo`.
+
 ## Where the core refuses and JavaScript does not
 
 `core/src/regexp.rs` finds what V8 finds and is not taken from anywhere: JavaScript asks V8 itself. It is used where a

@@ -182,6 +182,8 @@ pub struct Run {
     pub values: Option<Vec<Val>>,
     /// The number of the newest object at that time
     pub newest: Option<u32>,
+    /// The number of the newest object when it began itself
+    pub before: Option<u32>,
     /// Variables in scopes, with the scope that each was found in
     pub scopes: Vec<(Id, Id)>,
 }
@@ -221,6 +223,8 @@ pub struct Lifted {
     pub sites: HashMap<u32, Id>,
     /// Number of a function -> what it is and where its code is
     pub names: HashMap<u32, Id>,
+    /// The same -> its name in formulas, once an instruction has read what is in it
+    pub spoken: HashMap<u32, Id>,
     /// Number of an object of the browser -> the name by which the script found it
     pub globals: HashMap<u32, Id>,
     pub origins: HashMap<Place, Origin>,
