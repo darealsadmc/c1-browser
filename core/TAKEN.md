@@ -166,8 +166,7 @@ changes an answer, so whoever asks gives it: `Graph::most`.
 are written, copied, cleared and read in all kinds and both orders of bytes, also where they do not fit. 46 faults were
 planted in `src/taint-bytes.js` and all noticed. Of 4 in Rust 2 were noticed; the others only take room or time.
 `MOST_WRITTEN` (1,048,576 bytes that one call writes, or that are read as one text) changes an answer: more are not
-followed byte by byte. Lengths are whole numbers here, so whoever makes a window rounds them as V8 does. JavaScript keeps
-the 3.7 of `new Uint8Array(3.7)` and stops there. Which nodes the bytes still name (`Bytes::nodes`) is not compared before
+followed byte by byte. Lengths are whole numbers here, so whoever makes a window rounds them as V8 does. Which nodes the bytes still name (`Bytes::nodes`) is not compared before
 the eyes use it.
 
 ## Not taken yet

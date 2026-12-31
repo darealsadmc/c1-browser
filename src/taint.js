@@ -1089,7 +1089,8 @@ export class Taint {
     if (about !== 'DataView' && (first?.v === undefined || typeof first.v === 'number')) {
       if (about === 'ArrayBuffer' && start) return false; // One that can grow
       const lengthFrom = first && this.sources(first).size ? first : undefined;
-      this.#raw.add(v, { kind, length: first?.v ?? 0, lengthFrom });
+      // V8 rounds it down, and what is no number is 0.
+      this.#raw.add(v, { kind, length: Math.trunc(first?.v ?? 0) || 0, lengthFrom });
       return true;
     }
     if (about === 'ArrayBuffer') return false;
