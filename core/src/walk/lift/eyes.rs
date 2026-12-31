@@ -973,7 +973,7 @@ impl Eyes for Lift<'_> {
             }
         }
         if self.is_before() {
-            self.inputs.put(register);
+            self.inputs.put(s, register);
             self.outside.put(frame, function, ValueName::Register(function, register), node);
         }
         self.puts(spot, node);
@@ -1200,7 +1200,7 @@ impl Eyes for Lift<'_> {
     }
     fn leave(&mut self, s: &mut State, gone: &mut Frame) {
         if self.is_before() {
-            self.inputs.leave(s, gone.acc);
+            self.inputs.leave(s, gone.id, gone.acc);
         }
         let function = s.function(gone).number;
         self.outside.leave(gone.id, function);
