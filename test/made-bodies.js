@@ -51,6 +51,50 @@ export const REST = {
   this: ['r[t] = (function (u, w) { return x.map((one) => one * u + w + this.k); }).call({ k: y }, 2, 3);'],
 };
 
+// Ways to make and to call one that Rust has to see as JavaScript does. Nothing is said of what the program gives.
+const [HERE, KEEP] = ['globalThis.here = 1;', 'const keep = [];'];
+export const MORE = {
+  'it calls a function that stands behind it': [
+    'for (let n = 0; n < 2; n++) { if (n) r[t] = x.map((one) => far(one) + y); far = (w) => w + here; }',
+    `${HERE} let far;`,
+  ],
+  'it holds a function that nobody can write down': [
+    'keep.push((one) => far(one) + y); r[t] = y;',
+    `${HERE} ${KEEP} const far = (w) => w + here;`,
+  ],
+  'a function of a function inside of it reads a register': [
+    'r[t] = x.map((one) => { const go = (w) => { const on = (z) => z + r[2]; return on(w) + y; }; return go(one); });',
+  ],
+  'it reads a register while it goes through names': [
+    'r[t] = x.map((one) => { let q; for (q in { a: 1 }) one += r[2]; return one + y + q.length; });',
+  ],
+  'it is made before its variable has a value, in a loop': [
+    'for (let n = 0; n < 2; n++) { keep.push((one) => one * far + y); let far = n + y; if (!n) r[t] = keep.at(-1)(far); }',
+    KEEP,
+  ],
+  'it runs the interpreter again': [
+    'r[t] = x.map((one) => (typeof y !== "number" && one === 5 ? y([7], 2, 3).length : one) + 1);',
+    '',
+    (own) => `const run = ${own}; run([5, 12, 7, 30], 6, run)`,
+  ],
+  'it is an instruction itself': [
+    `const far = [y]; if (typeof H === 'object' && !H[4]) { H[4] = () => { far.push(2); }; c.splice(p, 0, 4); } r[t] = far;`,
+  ],
+  'it reads what an object holds': ['const box = { all: r }; r[t] = x.map((one) => box.all.length + one);'],
+  'a function that the program looks up changes its variable': [
+    'all[y % 2](y); r[t] = x.map((one) => one + table.length);',
+    'let table = [1]; const all = [(w) => { table = [w, 2]; }, () => 1];',
+  ],
+  'it reads what was taken out of a list': ['x.pop(); r[t] = [1].map((one) => x[3] ?? one + y);'],
+  'a function of the program has the name of one of the language': [
+    'const own = { map: (one) => one + y }; r[t] = own.map(4) + own.map.call(null, 5);',
+  ],
+  'the program calls one that goes through names': [
+    'own.go ??= (one) => { let q; for (q in { a: 1 }) one += y; return one + q.length; }; r[t] = own.go(4);',
+    'const own = {};',
+  ],
+};
+
 // Handlers that make functions of their own variables and hand them to the language, to others or keep them. What such
 // a function uses was seen in some of them only when it ran, when its maker ran, or in another call of that one.
 export function madeOf(seed) {
@@ -78,6 +122,9 @@ export function madeOf(seed) {
       () => `{ let far = one; return (() => far + ${used()})() + ${used()}; }`,
       () => `{ const more = (w) => w + y + ${used()}; return more(one) + inner(one); }`,
       () => `{ const all = [1].map((two) => two + one + ${used()}); return all[0]; }`,
+      () =>
+        `{ const go = (w) => { const on = (z) => z + ${shared()}; return on(w) + k; }; return go(one) + ${own()}; }`,
+      () => `{ const far = one + 1; lost.push(late); function late(w) { return w + far + ${own()}; } return far; }`,
     ])();
   const wide = `{${' '.repeat(60)}/*here*/`;
   const calls = () =>
@@ -123,7 +170,7 @@ export function madeOf(seed) {
         `for (let m = 0; m < 2; m++) try { throw m; } catch (e) { lost.push((one) => one + e + ${used()}); r[t] = e; }`,
       () => `try { throw y; } catch (e) { r[t] = x.map((one) => one + e + ${used()}); }`,
       () => `long = '${any(['a', 'ab', 'abcd'])}'.repeat(${any([60, 101, 120])}); r[t] = x.map(() => long.length);`,
-      () => `long = '${'z'.repeat(any([198, 205]))}'; r[t] = x.map((one) => one + long.length);`,
+      () => `long = '${'z'.repeat(any([198, 205, 215]))}'; r[t] = x.map((one) => one + long.length);`,
       () => `table = ${any(['c', 'x', 'r', '[1, 2]', 'x.slice()', 'X[y % 3]', 'X[1]', 'c[0]', 'texts'])};`,
       () => `r[4] = ${any(['[1, 2]', 'x', 'c'])}; table = r[4]; r[t] = x.map((one) => one + table[0]);`,
       () => `r[t] = x.map((one) => one + table[0]);`,
@@ -144,7 +191,9 @@ export function madeOf(seed) {
     ? `${rounds} { switch (c[p++] % 3) { case 0: { ${a} break; } case 1: { ${b} break; } default: { ${d} } } }`
     : `const H = [() => { ${a} }, function () { ${b} }, () => { ${d} }]; ${rounds} H[c[p++] % 3]();`;
   const given = 'new Uint8Array(400).map((_, n) => (n * 7 + (n >> 3)) % 11)';
-  const text = `globalThis.here = 1; (function (given) { ${far} return (function (c) { ${start} ${run} return r; })(given); })(${given});`;
+  // Functions that are called when the program is over
+  const after = any(['', '', '.concat(lost.map((f) => f(2)))']);
+  const text = `globalThis.here = 1; (function (given) { ${far} return (function (c) { ${start} ${run} return r; })(given)${after}; })(${given});`;
   // A function of another script, at the same place in it as one that calls it
   return text.replace('00000', String(Math.max(0, text.indexOf('/*here*/') - 30)).padEnd(5));
 }

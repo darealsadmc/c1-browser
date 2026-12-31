@@ -13,7 +13,10 @@ export function valueOf(v) {
   if (v === OTHER) return { x: 0 };
   if (/^(bigint|symbol)$/.test(typeof v)) throw new Untold(typeof v);
   if (!(v instanceof Ref)) return told(v);
-  return v.what === 'text' ? { c: v.id } : { o: v.id };
+  if (v.what === 'text') return { c: v.id };
+  // A scope is `c116` here, and in Rust it has a number above all others: SCOPE of core/src/walk/place.rs.
+  const [, scope] = /^c(\d+)$/.exec(v.id) ?? [];
+  return { o: scope === undefined ? v.id : 2 ** 31 + Number(scope) };
 }
 const { imul } = Math;
 // A short sum of a formula: of its text with the sums of its parts in their place, so each part is worked out once.

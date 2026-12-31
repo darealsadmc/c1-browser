@@ -44,10 +44,16 @@ export function differences(a, b, most = 5, at = '') {
 // What only the formulas have, such as the object with the variables that a function changes, has a number above all
 // that V8 gave. Where they begin is not the same on both sides, so each gets its place among those that are named.
 function sameBoxes(json, from, until) {
-  const all = [...json.matchAll(/(?:"o":|")(\d{10})\b/g)].map(([, id]) => Number(id));
-  const those = [...new Set(all)].filter((id) => id >= from && id < until).sort((a, b) => a - b);
-  const names = new Map(those.map((id, n) => [`${id}`, 9e15 + n]));
-  return names.size ? json.replace(/\b\d{10}\b/g, (id) => names.get(id) ?? id) : json;
+  const BOX = /("o":|")(\d{10})(?=[,.}"])/g; // As an object, as a name, or as the beginning of one
+  const all = new Set([...json.matchAll(BOX)].map(([, , id]) => Number(id)).filter((id) => id >= from && id < until));
+  if (!all.size) return json;
+  const names = new Map([...all].sort((a, b) => a - b).map((id, n) => [`${id}`, 9e15 + n]));
+  const called = (id) => names.get(id) ?? id;
+  return json
+    .replace(BOX, (whole, before, id) => before + called(id))
+    .replace(/(?<="(?:arrays|plain|copied|listed|code|handlers)":\[)[\d,]+/g, (ids) =>
+      ids.split(',').map(called).join(),
+    );
 }
 const LONG = 20_000_000; // Bytes of steps from which on a sum stands for each formula
 // What else was seen while the VM ran, as core/src/bin/c1-compare/whole.rs writes it

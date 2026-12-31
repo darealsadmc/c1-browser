@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { skip } from './core.js';
-import { madeOf, REST, RIGHT } from './made-bodies.js';
+import { madeOf, MORE, REST, RIGHT } from './made-bodies.js';
 import { KINDS } from './one-instruction.js';
 import { scripts } from './random-lifts.js';
 import { both, differences } from './whole-lifts.js';
@@ -34,10 +34,10 @@ test('random programs', { skip }, async () => {
 
 test('functions that handlers make', { skip }, async () => {
   for (const [kind, scriptOf] of Object.entries(KINDS)) {
-    const all = [...Object.entries(RIGHT), ...Object.entries(REST)];
+    const all = [RIGHT, REST, MORE].flatMap(Object.entries);
     for (const [name, bodies] of all) {
-      const [body, own = ''] = [bodies].flat();
-      assert.ok(await compare(`${scriptOf(body, own)}([5, 12, 7, 30], 6, 11)`, `${kind}: ${name}`), 'no VM');
+      const [body, own = '', called = (vm) => `${vm}([5, 12, 7, 30], 6, 11)`] = [bodies].flat();
+      assert.ok(await compare(called(scriptOf(body, own)), `${kind}: ${name}`), 'no VM');
     }
   }
 });
