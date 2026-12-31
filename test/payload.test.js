@@ -3,8 +3,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { compile } from '../bench/compile.js';
 import { explain } from '../src/explain.js';
+import { extract } from '../src/extract.js';
 import { findDispatch, lift } from '../src/lift.js';
 import { fieldsFrom, findSent, instructionsIn } from '../src/payload.js';
+import { rebuild } from '../src/rebuild.js';
 import { follow } from '../src/taint.js';
 import { placesOfFields } from '../src/text-fields.js';
 import { run, skip } from './hook.js';
@@ -102,3 +104,29 @@ test(
     );
   },
 );
+
+// The test program has one function that is called as a way out is: the one behind `x.__proto__ = `.
+test('a request that is written in the script is found, without any reading', { skip }, async () => {
+  const source = `const out = { go: Object.getOwnPropertyDescriptor(Object.prototype, '__proto__').set };
+    '/list?q=1'.indexOf('q=1');
+    out.go('/e?q=1');
+    out.go('/made?t=' + Date.now());
+    const kind = Math.random() < 2 ? String(Math.random()).slice(0, 1) : '';
+    out.go('0');
+    out.go(kind);`;
+  const { records } = (await run(source, true, undefined, ['--steps'])).recording;
+  const sent = (text) => (t) => t === text;
+  const { handed } = findSent(records, sent('/e?q=1'));
+  assert.deepEqual([handed.to, fieldsFrom(handed).map((f) => [f.name, f.text, f.from.size])], ['set __proto__', [['q', '1', 0]]]); // prettier-ignore
+  const { code, inputs, isRight } = extract(records, sent('/e?q=1'));
+  assert.ok(isRight && !inputs.length && code.includes('/e?q=1'), code);
+  assert.equal(rebuild(records, sent('/e?q=1')).fields[0].state, 'constant');
+  for (const only of ['/list?q=1', 'q=1']) {
+    const missed = findSent(records, sent(only));
+    assert.equal(missed.handed, undefined, `${only} never left the script`);
+    assert.equal(extract(records, sent(only)), null);
+  }
+  const made = findSent(records, sent('0')).handed;
+  assert.deepEqual([...made.pieces[0].from.keys()], ['Math.random'], 'the one with a reading says more');
+  assert.equal(extract(records, sent('0')).inputs.length, 1);
+});

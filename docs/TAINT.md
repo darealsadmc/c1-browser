@@ -69,6 +69,10 @@ When a page sent the same several times, `payload`, `rebuild` and `extract` take
 second time the script handed it out for the second request of that script (`src/equal-requests.js`). When the numbers do not fit, the answer
 says that it cannot be told which of them it explains.
 
+A request with no reading in it, such as a fixed address, is answered as well: its fields have an empty `made_of`, and the code of `extract`
+is the text. That holds only for a text that was given to a function that sends or opens something. When an equal text with a reading in it
+left the script too, that one is told, unless the order of the requests says which it is.
+
 - `read_by`: the function that ran when the reading was made, for each call that went into this field. Other calls of the same function of
   the browser are not listed.
 - `put_by`: the function that wrote the value into an object, or else the one that joined it to the text. An object counts as it was when it

@@ -16,10 +16,11 @@ const textOf = (handed) => handed.pieces.map((p) => p.text).join('');
 const sentOf = (handed) => (handed.isBytes ? Buffer.from(textOf(handed), 'latin1') : textOf(handed));
 
 /**
- * What went out as the text or bytes that `is` accepts: { handed } with the steps in its pieces, or { others }: names
- * of ways out that took something else made of readings, for telling why there is no answer. `ended` says where it
- * stopped, when the trace was too much to follow. With `sent`, `near` is the text that is most like it. `which` is
- * placeAmong() for a page that sent the same several times; `isUnsure`: it could not be told which one this is.
+ * What went out as the text or bytes that `is` accepts: { handed } with the steps in its pieces, a constant only when
+ * no reading is in any of them. Or { others }: names of ways out that took something else made of readings, for telling
+ * why there is no answer. `ended` says where it stopped, when the trace was too much to follow. With `sent`, `near` is
+ * the text that is most like it. `which` is placeAmong() for a page that sent the same several times; `isUnsure`: it
+ * could not be told which one this is.
  */
 export function findSent(records, is, { limits, sent, which } = {}) {
   const others = new Map();
@@ -27,11 +28,12 @@ export function findSent(records, is, { limits, sent, which } = {}) {
   let ended;
   for (const thread of threadsOf(records)) {
     const wanted = (h) => is(sentOf(h));
-    const { handed, odd, ended: stop } = follow(records, thread, { wanted, watch: new PutBy(wanted), limits });
-    const those = handed.filter(wanted);
+    const watch = new PutBy(wanted);
+    const { handed, odd, ended: stop } = follow(records, thread, { wanted, watch, limits });
+    const { chosen, isUnsure } = chosenOf(watch.found, which);
     // The same text goes through JSON.stringify's result, a Request and fetch; the one that sends says it best.
-    const { chosen, isUnsure } = chosenOf(those, which);
-    const found = chosen ?? those.find((h) => isWayOut(h.to)) ?? those.at(-1);
+    const made = handed.filter(wanted);
+    const found = chosen ?? made.find((h) => isWayOut(h.to)) ?? made.at(-1) ?? watch.found[0];
     ended ??= stop;
     if (found) return { handed: found, odd, ended, ...(isUnsure && { isUnsure }) };
     for (const h of handed) {

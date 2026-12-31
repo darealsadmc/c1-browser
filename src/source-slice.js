@@ -110,16 +110,19 @@ class History {
       leave: (gone, caller) => this.#leave(gone, caller),
       branch: (node, answer, frame, { offset }) =>
         this.#branch(node, answer, `${frame.code.number}:${offset}`, frame.code),
-      hand: (handed, node) => {
-        if (node.op === 'bytes') return; // They are in this.bytes, with the buffer they stood in
-        const text = handed.pieces.map((p) => p.text).join('');
-        if (is(text)) this.found.push({ to: handed.to, text, node, time: this.tick() });
-      },
+      hand: (handed, node) => this.#handed(handed, node, is, true),
+      constant: (handed, node) => isWayOut(handed.to) && this.#handed(handed, node, is, false),
     });
     const { shadow } = this.taint;
     const run = () => shadow.run(stepsOf(mine));
     begins('following values');
     this.ended = untilLimit(() => shadow.where, run, limits);
+  }
+  // `isMade`: of a reading, and not a constant.
+  #handed({ to, pieces }, node, is, isMade) {
+    if (node.op === 'bytes') return; // They are in this.bytes, with the buffer they stood in
+    const text = pieces.map((p) => p.text).join('');
+    if (is(text)) this.found.push({ to, text, node, time: this.tick(), isMade });
   }
   tick() {
     const { steps } = this.taint.shadow;
@@ -802,8 +805,9 @@ export function bytesOf(v) {
 function choose(history, is, sent, which) {
   const last = (list) => [...list].reverse().sort((p, q) => isWayOut(q.to) - isWayOut(p.to));
   const { chosen, isUnsure } = chosenOf(history.found, which);
-  const text = chosen ?? last(history.found)[0];
-  if (text) return { slice: new Slice(history, text.node, text.time), ...text, isUnsure };
+  const text = chosen ?? last(history.found.filter((h) => h.isMade))[0];
+  const cutAt = ({ node, time, ...rest }) => ({ slice: new Slice(history, node, time), ...rest, isUnsure });
+  if (text) return cutAt(text);
   let nearly = null;
   const all = new Map(last(history.bytes).map((b) => [`${b.node.v.id} ${b.time}`, b]));
   for (const { to, node, time } of [...all.values()].slice(0, MOST_BYTES)) {
@@ -812,7 +816,8 @@ function choose(history, is, sent, which) {
     if (bytes && is(bytes)) return { slice, to, bytes: Uint8Array.from(bytes), isUnsure };
     if (bytes && sent && bytes.length === sent.length) nearly ??= { slice, to, bytes: sent };
   }
-  return nearly;
+  const [constant] = history.found;
+  return constant ? cutAt(constant) : nearly;
 }
 
 // The lines behind the text or the bytes that `is` accepts: { lines, inputs, result, to, text or bytes }, or null

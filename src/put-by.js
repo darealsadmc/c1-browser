@@ -3,6 +3,7 @@
 // values, because an object can hold something else later.
 import { spend } from './limit.js';
 import { deepFields } from './deep-fields.js';
+import { isWayOut } from './equal-requests.js';
 import { add } from './taint.js';
 
 const MOST_NODES = 200_000; // Calculations behind one field that are looked through for its readings
@@ -18,6 +19,7 @@ export class PutBy {
   #steps = [];
   #runs = [];
   #run = new WeakMap();
+  found = []; // Those, in order, also the constants that left the script
   #known = new Map(); // The same text goes through several functions of the browser on its way out
 
   constructor(wanted) {
@@ -35,8 +37,12 @@ export class PutBy {
     this.#steps.push(this.#taint.shadow.steps);
     this.#runs.push(this.#run.get(frame));
   }
+  constant(handed, node) {
+    if (isWayOut(handed.to)) this.hand(handed, node);
+  }
   hand(handed, node) {
     if (!this.#wanted(handed)) return;
+    this.found.push(handed);
     const text = handed.pieces.map((p) => p.text).join('');
     if (!this.#known.has(text)) this.#known.set(text, this.#originsIn(text, node, handed.step));
     handed.origins = this.#known.get(text);

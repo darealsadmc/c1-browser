@@ -55,6 +55,8 @@ test('the second of two equal requests is explained, whoever sent the first', { 
   assert.deepEqual(answer.fields[0].data, other.fields[0].data, 'the two are equal');
   const empty = await call('payload', { recording, event: sent('/e?q')[1] });
   assert.ok(empty.fields, `an empty one after one with a body: ${JSON.stringify(empty)}`);
+  assert.deepEqual(readings(empty), [], 'its address is written in the script');
+  assert.equal(empty.notes, undefined, 'one short replay showed it');
   assert.ok((await call('extract', { recording, event: second })).script, 'extract as well');
   const [one, two] = sent('/twice');
   assert.deepEqual(readings(await call('payload', { recording, event: one })), ['Screen.width']);
