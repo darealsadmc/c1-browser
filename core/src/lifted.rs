@@ -67,6 +67,20 @@ pub struct Write {
     pub v: Val,
     /// How far below the end of a list
     pub low: Option<f64>,
+    /// How many calls of the stretch were made before
+    pub since: usize,
+    /// It puts a handler into its place.
+    pub is_handler: bool,
+    pub is_seen: Seen,
+}
+/// Whether a call saw what was written, before it was written over
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Seen {
+    #[default]
+    No,
+    Yes,
+    /// Only if it has the object from elsewhere
+    Perhaps,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Ends {
@@ -98,6 +112,8 @@ pub struct Stretch {
     pub here: Option<F>,
     pub aliases: Vec<Alias>,
     pub reads: HashMap<Place, Val>,
+    /// What lay in lists before a built-in function moved it
+    pub began: HashMap<Place, Val>,
     /// What functions that are no part of the interpreter wrote
     pub aside: Vec<(Place, Val)>,
     /// What only the recording knows
@@ -113,6 +129,12 @@ pub struct Step {
     pub pc: f64,
     pub next: Option<f64>,
     pub run: usize,
+    /// When it began
+    pub at: f64,
+    /// The place that its handler was taken from, and the handler
+    pub from: Option<(Id, Id)>,
+    /// Places that it put another handler into: the handler, and the one that was there
+    pub puts: Vec<(Id, Id, Option<Id>)>,
     pub stretches: Vec<Stretch>,
 }
 pub struct Run {
@@ -121,16 +143,42 @@ pub struct Run {
     pub program: Option<u32>,
     /// The variable that is the program counter
     pub pc: Option<Id>,
-    pub things: HashMap<Id, Val>,
+    pub things: Things,
+    /// When it began and ended
+    pub time: (f64, f64),
     /// What the script read when it was over
     pub outputs: Vec<F>,
     pub constants: HashSet<Id>,
+}
+/// The objects that have a name in formulas
+#[derive(Clone, Debug, Default)]
+pub struct Things {
+    held: HashMap<Id, Val>,
+    /// In the order in which they got their names
+    pub names: Vec<Id>,
+}
+impl Things {
+    pub fn get(&self, name: Id) -> Option<Val> {
+        self.held.get(&name).copied()
+    }
+    pub fn set(&mut self, name: Id, v: Val) {
+        if self.held.insert(name, v).is_none() {
+            self.names.push(name);
+        }
+    }
 }
 pub struct Lifted {
     pub runs: Vec<Run>,
     pub steps: Vec<Step>,
     /// The objects that are functions with code
     pub code: HashSet<u32>,
+    pub arrays: HashSet<u32>,
+    /// Objects that are nothing special
+    pub plain: HashSet<u32>,
+    /// Functions that the interpreter chose as a handler
+    pub handlers: HashSet<u32>,
+    /// Objects that lay in a list under a number
+    pub listed: HashSet<u32>,
     pub cuts: Vec<CutText>,
     /// The name of the beginning of an instruction
     pub start: Id,

@@ -5,7 +5,7 @@ use c1_core::explain::{explain, Way};
 use c1_core::formula::text::quoted;
 use c1_core::formula::{Formulas, F};
 use c1_core::ir::json::Json;
-use c1_core::lifted::{Alias, Ends, Id, Key, Lifted, Place, Run, Step, Stretch, Write};
+use c1_core::lifted::{Alias, Ends, Id, Key, Lifted, Place, Run, Seen, Step, Stretch, Things, Write};
 use c1_core::value::{CutText, Val};
 use std::collections::{HashMap, HashSet};
 
@@ -67,6 +67,7 @@ fn stretch(all: &mut Formulas, json: &Json) -> Told<Stretch> {
         here: maybe(all, "here")?,
         aliases: Vec::new(),
         reads: HashMap::new(),
+        began: HashMap::new(),
         aside: Vec::new(),
         known: HashMap::new(),
         from: json.get("from").and_then(number),
@@ -89,7 +90,21 @@ fn stretch(all: &mut Formulas, json: &Json) -> Told<Stretch> {
         let f = formula(all, need(one, "f")?)?;
         let v = thing(all, need(one, "v")?)?;
         let place = place(all, need(one, "place")?, target.is_some())?;
-        s.effects.push(Write { place, target, f, v, low: one.get("low").and_then(number) });
+        let is_seen = match one.get("seen") {
+            Some(Json::Bool(true)) => Seen::Yes,
+            Some(_) => Seen::Perhaps,
+            None => Seen::No,
+        };
+        s.effects.push(Write {
+            place,
+            target,
+            f,
+            v,
+            low: one.get("low").and_then(number),
+            since: one.get("since").and_then(Json::count).unwrap_or(0) as usize,
+            is_handler: one.get("handler").is_some(),
+            is_seen,
+        });
     }
     for one in of(json, "calls") {
         let (f, v) = pair(one)?;
@@ -104,6 +119,10 @@ fn stretch(all: &mut Formulas, json: &Json) -> Told<Stretch> {
         let (at, v) = pair(one)?;
         s.reads.insert(place(all, at, is_global(at))?, thing(all, v)?);
     }
+    for one in of(json, "began") {
+        let (at, v) = pair(one)?;
+        s.began.insert(place(all, at, is_global(at))?, thing(all, v)?);
+    }
     for one in of(json, "aside") {
         let (at, v) = pair(one)?;
         let is_scope = at.text().is_some_and(|text| text.starts_with('c'));
@@ -115,11 +134,23 @@ fn stretch(all: &mut Formulas, json: &Json) -> Told<Stretch> {
     }
     Ok(s)
 }
+fn put_of(all: &mut Formulas, json: &Json) -> Told<(Id, Id, Option<Id>)> {
+    let Some([place, handler, was]) = json.list() else { return Err("this puts nothing".into()) };
+    let was = if matches!(was, Json::Null) { None } else { Some(word(all, was)?) };
+    Ok((word(all, place)?, word(all, handler)?, was))
+}
+fn numbers(json: &Json, name: &str) -> HashSet<u32> {
+    of(json, name).iter().filter_map(|id| Some(id.count()? as u32)).collect()
+}
 pub fn lifted(all: &mut Formulas, json: &Json) -> Told<Lifted> {
     let mut one = Lifted {
         runs: Vec::new(),
         steps: Vec::new(),
-        code: of(json, "code").iter().filter_map(|id| Some(id.count()? as u32)).collect(),
+        code: numbers(json, "code"),
+        arrays: numbers(json, "arrays"),
+        plain: numbers(json, "plain"),
+        handlers: numbers(json, "handlers"),
+        listed: numbers(json, "listed"),
         cuts: Vec::new(),
         start: all.word("start"),
         is_pausing: matches!(json.get("pausing"), Some(Json::Bool(true))),
@@ -133,16 +164,20 @@ pub fn lifted(all: &mut Formulas, json: &Json) -> Told<Lifted> {
         });
     }
     for run in of(json, "runs") {
-        let mut things = HashMap::new();
+        let mut things = Things::default();
         for thing_of in of(run, "things") {
             let (name, v) = pair(thing_of)?;
-            things.insert(word(all, name)?, thing(all, v)?);
+            things.set(word(all, name)?, thing(all, v)?);
         }
         one.runs.push(Run {
             memory: thing(all, need(run, "memory")?)?,
             program: run.get("program").and_then(Json::count).map(|n| n as u32),
             pc: run.get("pc").map(|name| word(all, name)).transpose()?,
             things,
+            time: (
+                run.get("from").and_then(number).unwrap_or(f64::NEG_INFINITY),
+                run.get("until").and_then(number).unwrap_or(f64::INFINITY),
+            ),
             outputs: of(run, "outputs").iter().map(|f| formula(all, f)).collect::<Told<_>>()?,
             constants: of(run, "constants").iter().map(|name| word(all, name)).collect::<Told<HashSet<_>>>()?,
         });
@@ -154,6 +189,12 @@ pub fn lifted(all: &mut Formulas, json: &Json) -> Told<Lifted> {
             pc: number(need(step, "pc")?).ok_or("a step is nowhere")?,
             next: step.get("next").and_then(number),
             run: need(step, "run")?.count().ok_or("a step has no run")? as usize,
+            at: step.get("at").and_then(number).unwrap_or(0.0),
+            from: match of(step, "from") {
+                [place, handler] => Some((word(all, place)?, word(all, handler)?)),
+                _ => None,
+            },
+            puts: of(step, "puts").iter().map(|put| put_of(all, put)).collect::<Told<_>>()?,
             stretches: of(step, "stretches").iter().map(|s| stretch(all, s)).collect::<Told<_>>()?,
         });
     }

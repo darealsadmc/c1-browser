@@ -1,7 +1,7 @@
 //! What each opcode of a lifted VM does: one formula for each way through its handler, kept only if it predicts every
 //! step that went that way. The same as explain() in src/explain.js.
 
-mod memory;
+pub mod memory;
 pub mod operands;
 mod pauses;
 mod settle;
@@ -10,6 +10,7 @@ use crate::formula::kind::Kind;
 use crate::formula::{Formulas, Item, F};
 use crate::lifted::{Ends, Id, Lifted, Place, Write};
 use crate::value::Val;
+pub use memory::Memory;
 use operands::Operands;
 use std::collections::{HashMap, HashSet};
 

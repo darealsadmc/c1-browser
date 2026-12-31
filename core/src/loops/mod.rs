@@ -8,6 +8,8 @@
 mod buffers;
 mod run;
 
+pub use run::is_looked_at;
+
 use crate::formula::kind::Kind;
 use crate::formula::{Formulas, Item, F};
 use crate::value::Val;
@@ -291,6 +293,22 @@ fn first_rounds<'a>(
     let is_whole = is_shorter && reached.known.iter().all(is_known);
     Ok(Done::Partly { ways, known: reached.known, is_whole })
 }
+impl Known {
+    /// A formula of the loop with what is known in it. `byte`: what the program holds at an address
+    pub fn fill(&self, all: &mut Formulas, f: F, byte: &dyn Fn(f64) -> Option<Val>) -> F {
+        all.change(f, |all, g| {
+            if let Some((_, constant)) = self.variables.iter().find(|(name, _)| *name == g) {
+                return *constant;
+            }
+            let Some(address) = self.here.zip(all.offset(g)).map(|(here, n)| here + n) else { return g };
+            match all.kind(g) {
+                Kind::HERE => all.number(address),
+                Kind::AT => byte(address).filter(|v| !v.is_ref()).map_or(g, |v| all.constant(v)),
+                _ => g,
+            }
+        })
+    }
+}
 /// What is known when a block is through, by what was known before
 fn after(all: &mut Formulas, way: &Way, before: &Known) -> Known {
     let mut now = Known { here: None, variables: before.variables.clone() };
@@ -345,7 +363,7 @@ impl Formulas {
         self.make_as(Kind::VAR, &[Item::Value(Val::Text(name))])
     }
     /// The number in `pc + 2`, `op 1` or `here + 3`
-    fn offset(&self, f: F) -> Option<f64> {
+    pub(crate) fn offset(&self, f: F) -> Option<f64> {
         if let Some(Item::Value(Val::Number(n))) = self.item(f, 0) {
             Some(n)
         } else {

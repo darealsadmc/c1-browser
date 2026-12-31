@@ -9,11 +9,17 @@
 //!
 //! c1-compare explain FILE: the same for the meaning of the opcodes of a lifted VM, see lifts.rs.
 //!
+//! c1-compare keys FILE: what is known of keys and addresses, see keys.rs.
+//!
+//! c1-compare instructions FILE: what each address of a program did, see nodes.rs.
+//!
 //! What JSON cannot hold is an object with one name: `{"u": 0}` is undefined, `{"n": "-0"}` a number, `{"b": "5"}` a
 //! BigInt, `{"o": 3}` an object, `{"x": 0}` a value that the recording did not keep.
 
+mod keys;
 mod lifts;
 mod loops;
+mod nodes;
 
 use c1_core::flow::carried::{reached, Says};
 use c1_core::flow::frames::{open_frames, Address, Found, Makes, Opened, Start};
@@ -634,8 +640,10 @@ fn main() -> ExitCode {
         "frames" => opened,
         "loops" => loops::unrolled,
         "explain" => lifts::explained,
+        "keys" => keys::told,
+        "instructions" => nodes::told_all,
         _ => {
-            eprintln!("c1-compare formulas|flow|frames|loops|explain FILE");
+            eprintln!("c1-compare formulas|flow|frames|loops|explain|keys|instructions FILE");
             return ExitCode::FAILURE;
         }
     };

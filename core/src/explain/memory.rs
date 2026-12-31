@@ -38,7 +38,7 @@ impl Moment for Now<'_> {
         self.memory.places.get(&Place::Variable(name)).copied()
     }
     fn object(&mut self, _: &mut Formulas, name: Id) -> Option<Val> {
-        self.lifted.runs[self.step.run].things.get(&name).copied()
+        self.lifted.runs[self.step.run].things.get(name)
     }
     fn known(&self, f: F) -> Option<Val> {
         self.stretch.known.get(&f).copied()

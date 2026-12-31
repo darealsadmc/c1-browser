@@ -6,16 +6,25 @@ const str = JSON.stringify;
 /** Something that the core has no value for, such as a BigInt */
 export class Untold extends Error {}
 
-/** The lift as one line, without its shapes and ways */
-export function liftOf({ runs, steps, dispatch }) {
-  const [code, cuts] = [new Set(), new Map()];
+/** A value as c1-compare reads and writes it */
+export function valueOf(v) {
+  if (v === OTHER) return { x: 0 };
+  if (/^(bigint|symbol)$/.test(typeof v)) throw new Untold(typeof v);
+  if (!(v instanceof Ref)) return told(v);
+  return v.what === 'text' ? { c: v.id } : { o: v.id };
+}
+/** The lift as one line, without its shapes and ways. `more`: what else belongs into that line */
+export function liftOf({ runs, steps, dispatch, isHandler, listed }, more = {}) {
+  const [code, cuts, arrays, plain, handlers] = [new Set(), new Map(), new Set(), new Set(), new Set()];
   const value = (v) => {
-    if (v === OTHER) return { x: 0 };
-    if (/^(bigint|symbol)$/.test(typeof v)) throw new Untold(typeof v);
-    if (!(v instanceof Ref)) return told(v);
-    if (v.what === 'text') cuts.set(v.id, { id: v.id, length: v.length, text: v.about });
-    else if (isCode(v)) code.add(v.id);
-    return v.what === 'text' ? { c: v.id } : { o: v.id };
+    if (v instanceof Ref) {
+      if (v.what === 'text') cuts.set(v.id, { id: v.id, length: v.length, text: v.about });
+      else if (isCode(v)) code.add(v.id);
+      if (v.what === 'Array') arrays.add(v.id);
+      if (v.what === 'object') plain.add(v.id);
+      if (isHandler?.(v)) handlers.add(v.id);
+    }
+    return valueOf(v);
   };
   const pairs = (all) => [...all].filter(([place]) => place).map(([place, v]) => [place, value(v)]);
   const endOf = (ends) => (ends?.returns ? { returns: told(ends.returns) } : ends && { loop: ends });
@@ -27,13 +36,16 @@ export function liftOf({ runs, steps, dispatch }) {
       if (typeof answer !== 'boolean') throw new Untold('an answer');
       return [told(f), answer];
     }),
-    effects: s.effects.map(({ place, target, f, v, low }) => {
+    effects: s.effects.map(({ place, target, f, v, low, since, isHandler: puts, isSeen }) => {
       return {
         place,
         ...(target && { target: told(target) }),
         f: told(f),
         v: value(v),
         ...(low && { low: Number(low) }),
+        ...(since && { since }),
+        ...(puts && { handler: 1 }),
+        ...(isSeen && { seen: isSeen }),
       };
     }),
     calls: s.calls.map(({ f, v }) => [told(f), value(v)]),
@@ -42,13 +54,16 @@ export function liftOf({ runs, steps, dispatch }) {
     ...maybe('here', s.here),
     aliases: s.aliases.map(([f, ...is]) => [told(f), ...is.map(Boolean)]),
     reads: pairs(s.reads),
+    ...(s.began && { began: pairs(s.began) }),
     aside: pairs(s.aside),
     known: [...s.known].map(([f, v]) => [toldText(f), value(v)]),
     ...s.counter,
   });
   const all = {
     pausing: !!dispatch.isPausing,
-    runs: runs.map(({ memory, program, pc, things, outputs, constants }) => ({
+    runs: runs.map(({ memory, program, pc, things, outputs, constants, from, until }) => ({
+      ...(Number.isFinite(from) && { from }),
+      ...(Number.isFinite(until) && { until }),
       memory: value(memory),
       ...(Number.isInteger(program) && { program }),
       ...(pc && { pc }),
@@ -56,11 +71,18 @@ export function liftOf({ runs, steps, dispatch }) {
       outputs: [...outputs.values()].map(told),
       constants: [...(constants ?? [])],
     })),
-    steps: steps.map(({ kind, opcode, pc, next, run, stretches }) => {
-      return { kind: String(kind), opcode: value(opcode), pc, next, run, stretches: stretches.map(stretch) };
-    }),
+    steps: steps.map(({ kind, opcode, pc, next, run, stretches, at, from, puts }) => ({
+      ...{ kind: String(kind), opcode: value(opcode), pc, next, run, at },
+      ...(from && { from: from.map(String) }),
+      ...(puts && {
+        puts: puts.map(([place, handler, was]) => [`${place}`, `${handler}`, was === null ? was : `${was}`]),
+      }),
+      stretches: stretches.map(stretch),
+    })),
   };
-  return str({ ...all, code: [...code], cuts: [...cuts.values()] });
+  const sets = { code, arrays, plain, handlers, listed: listed ?? [] };
+  for (const [name, set] of Object.entries(sets)) all[name] = [...set];
+  return str({ ...all, ...more, cuts: [...cuts.values()] });
 }
 const holderOf = (key) => (key.startsWith('[') ? toldText(key).slice(1) : key);
 /** What explain() made of it, as c1-compare writes it */

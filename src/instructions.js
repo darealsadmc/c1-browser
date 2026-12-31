@@ -333,7 +333,10 @@ class Fixed {
       conditions: w.conditions.map(([f, ...rest]) => [formula(f), ...rest]),
       effects: w.effects
         .filter((e) => !isGone(e))
-        .map((e) => ({ ...e, target: e.target?.map(formula) ?? null, f: formula(e.f) })),
+        .map(({ isSeen, ...e }) => {
+          // One that is left was seen for sure.
+          return { ...e, ...(isSeen && { isSeen: true }), target: e.target?.map(formula) ?? null, f: formula(e.f) };
+        }),
       calls: w.calls.map((c) => ({ ...c, f: formula(c.f) })),
       next: w.next && formula(w.next),
       ends: w.ends?.returns ? { returns: formula(w.ends.returns) } : w.ends,
