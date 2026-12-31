@@ -55,9 +55,11 @@ function asBlocks(b, helper, places) {
   const asking = (ways, asked) => {
     const done = ways[0].names ?? [];
     const names = [...done, ...Array.from({ length: asked }, helper)];
-    const flags = new Map(); // Number of a call -> the variable that says whether it threw
+    // Number of a call -> the variable that says whether it threw. What no call threw has a number below 0: nothing
+    // could set a variable for it.
+    const flags = new Map();
     for (const [f] of ways.flatMap((w) => w.conditions))
-      if (f[0] === 'threw' && f[1] < names.length && !flags.has(f[1])) flags.set(f[1], helper());
+      if (f[0] === 'threw' && f[1] >= 0 && f[1] < names.length && !flags.has(f[1])) flags.set(f[1], helper());
     const named = (f) =>
       change(f, (g) => (g[0] === 'result' ? (names[g[1]] ?? g) : g[0] === 'threw' ? (flags.get(g[1]) ?? g) : g));
     const body = [];
@@ -72,7 +74,12 @@ function asBlocks(b, helper, places) {
       const early = ways[0].effects.filter((e) => e.since === done.length + n);
       if (early.length) {
         const isMade = (e) => e.to[0] === 'cell' && e.to[1][0] === 'result';
-        const all = early.map((e) => ({ to: insideOf(named(e.to), kept), f: kept(named(e.f)), isNew: isMade(e) }));
+        const all = early.map((e) => ({
+          to: insideOf(named(e.to), kept),
+          f: kept(named(e.f)),
+          isNew: isMade(e),
+          isPopped: e.isPopped,
+        }));
         const isChanged = (g) =>
           all.some((e) => !e.isNew && places.changes(e.to, g, e.f)) && !speaksOfLater(g, names, done.length + n);
         keep(keeper(isChanged, helper));
@@ -164,6 +171,19 @@ function asBlocks(b, helper, places) {
   };
   block(b.id, end);
   return blocks;
+}
+/**
+ * The instructions as they can be written down, and their blocks. `written`: with their operands, see writtenOf().
+ * `helper`: gives the name of another variable.
+ */
+export function blocksOf(written, places, helper) {
+  const instructions = written.map((b) => withoutNameless(b, places));
+  // Which place the handlers are in is a matter of the interpreter.
+  const withoutHandlers = (b) => ({
+    ...b,
+    ways: b.ways.map((w) => withExactPlaces({ ...w, effects: w.effects.filter((e) => !e.isHandler) }, places.own)),
+  });
+  return { instructions, blocks: instructions.map(withoutHandlers).flatMap((b) => asBlocks(b, helper, places)) };
 }
 // Whether a question asks if the same value is another number than the one in `test`.
 function otherValue([op, of, is]) {
@@ -305,6 +325,7 @@ const isBehindEnd = (to, f) => {
   const length = ['cell', to[1], num('length')];
   return [...walk(same(to, length) ? f : to[2])].some((g) => same(g, length));
 };
+const sizeOf = (f) => [...walk(f)].length;
 function lateReads(effects, places) {
   const [late, written] = [new Map(), []];
   for (const { to, f, push, isNew } of pushes(effects)) {
@@ -317,7 +338,7 @@ function lateReads(effects, places) {
     if (!isNew || isBehindEnd(to, f)) written.push({ to, f });
   }
   // An entry goes before the length that finds it.
-  return [...late.values()].sort((a, b) => str(b).length - str(a).length);
+  return [...late.values()].sort((a, b) => sizeOf(b) - sizeOf(a));
 }
 // An instruction that is not explained stands in the code by its number and address. What it did to registers and
 // memory is not known, so nothing before it may be left out. Where it went next is known from the recording.
@@ -340,7 +361,15 @@ const asNumber = (test) => (isYesOrNo(test) ? ['number', test] : ['?', test, num
 // `c ? a : b` instead of two sides, when all they do is give one place another value.
 function choice(test, yes, no) {
   const [a, b] = [yes.body ?? [], no.body ?? []];
-  if (yes.go !== undefined && yes.go === no.go && a.length === 1 && b.length === 1 && same(a[0].to, b[0].to)) {
+  if (
+    yes.go !== undefined &&
+    yes.go === no.go &&
+    a.length === 1 &&
+    b.length === 1 &&
+    same(a[0].to, b[0].to) &&
+    !a[0].kept &&
+    !b[0].kept
+  ) {
     const f =
       a[0].f[1] === 1 && b[0].f[1] === 0 && isNum(a[0].f) && isNum(b[0].f)
         ? asNumber(test)
@@ -835,15 +864,9 @@ function functionOf({ lifted, explained, guests, naming }, guest) {
   }
   const places = new Places(own, guests.shared, showsSame);
   places.see(written.flatMap((b) => b.ways.flatMap((w) => w.effects)));
-  const instructions = written.map((b) => withoutNameless(b, places));
   let helpers = 0;
   const helper = () => ['var', `t${helpers++}`];
-  // Which place the handlers are in is a matter of the interpreter.
-  const withoutHandlers = (b) => ({
-    ...b,
-    ways: b.ways.map((w) => withExactPlaces({ ...w, effects: w.effects.filter((e) => !e.isHandler) }, own)),
-  });
-  const blocks = instructions.map(withoutHandlers).flatMap((b) => asBlocks(b, helper, places));
+  const { instructions, blocks } = blocksOf(written, places, helper);
   const all = new Map(blocks.map((b) => [b.id, b]));
   // Addresses that no step reached.
   const goals = [...all.values()].flatMap((b) => endsOf(b.end).map((e) => e.go));
