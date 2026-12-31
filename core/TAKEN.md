@@ -218,6 +218,14 @@ programs showed 169. The other 13, so nobody knows whether these are the same:
   instruction that is written behind its end, with what a search for decoders found; pop() on a stack that an
   interpreter made for itself; and the places behind an end, while the walk throws formulas away.
 
+`test/core-random-walks.test.js` compares random programs (`test/walk-programs.js`) in two more ways: some formulas stay
+known behind a cut and some functions are set aside, with every formula or only those of some objects. It asks for what
+lies in the lists that a function gets, and which values changed unseen. Of 40 faults that were planted in the
+JavaScript of `keep`, `setAside`, `contentsOf`, `unseen` and `results` 36 were shown. The other four cannot change an
+answer: a stretch that stays aside only takes room; the length of a list without a number is also in its names; and
+`contentsOf` looks into typed arrays, but the walk knows neither names nor a length of them, so it finds nothing there,
+nor would it in any other object. What a built-in function reads out of a typed array is told by neither side.
+
 The way `with the helpers of the lift` has the first helpers of `src/lift.js` as well: `counted-from`, `unproven-numbers`
 (without the places in the code that it counts), `from-input` and `possible-flows`. Both sides (`test/helped.js`,
 `core/src/walk/helped.rs`) tell them everything that the walk hears and make a number of each answer.

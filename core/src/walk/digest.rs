@@ -297,12 +297,18 @@ impl<const IS_PROGRAM: bool> Digest<IS_PROGRAM> {
         s.cut_keeping(self.rules, |s, rule, node| self.keeps(s, rule, node, Place::NONE));
     }
     fn tells_contents(&mut self, s: &mut State, node: N) {
-        let Some(whole) = s.nodes.args(node).first().map(|n| s.v(*n)).filter(|_| self.how & KEEPS != 0) else { return };
-        let mut more = Vec::new();
-        for (cell, v) in s.contents_of(whole, s.steps % 2 == 0) {
-            more.extend([self.place(s, cell), self.value(s, v)]);
+        if self.how & KEEPS == 0 {
+            return;
         }
-        self.hear(s, "contents", &[], &more);
+        // The object it was called on, and what it was given first
+        let all: Vec<Val> = s.nodes.args(node).iter().take(2).map(|n| s.v(*n)).collect();
+        for whole in all {
+            let mut more = Vec::new();
+            for (cell, v) in s.contents_of(whole, s.steps % 2 == 0) {
+                more.extend([self.place(s, cell), self.value(s, v)]);
+            }
+            self.hear(s, "contents", &[], &more);
+        }
     }
     fn place_now(s: &State) -> [u32; 2] {
         s.top().map_or([0, 0], |f| [s.function(f).number, f.last.map_or(0, |i| i.offset + 1)])
@@ -558,7 +564,7 @@ impl<const IS_PROGRAM: bool> Eyes for Digest<IS_PROGRAM> {
         is_glance.then(|| s.texts.add_str("glance"))
     }
     fn leave(&mut self, s: &mut State, gone: &mut Frame) {
-        let more = [gone.id as u32, yes(gone.is_ghost), gone.last.map_or(0, |i| i.offset + 1)];
+        let more = [gone.id as u32, yes(gone.is_ghost), gone.last.map_or(0, |i| i.offset + 1), gone.newest];
         self.hear(s, "leave", &[gone.acc], &more);
         // Some give what they gave in another node, as where a reading chose the function.
         if self.how & SOURCES != 0 && gone.id % 3 == 1 && gone.acc != NONE {

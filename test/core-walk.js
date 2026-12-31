@@ -32,6 +32,7 @@ export const FOR_PROGRAMS = {
   'as for a program, with the helpers of the lift': { how: HELPED | FOR_CODE | PROGRAM | PRECISE | CUT_ROUND },
   'as for parts of a program': { how: FOR_CODE | FOR_SOME | PROGRAM | PRECISE | CUT },
   'with some formulas kept': { how: FOR_CODE | PROGRAM | PRECISE | KEEPS, isSecond: true },
+  'with some formulas of parts kept': { how: FOR_CODE | FOR_SOME | PROGRAM | PRECISE | KEEPS },
   'as for parts from the middle': { how: FOR_CODE | FOR_SOME | PROGRAM | PRECISE | CUT | BEGINS },
 };
 
@@ -42,10 +43,10 @@ const PARTS = [
   [0.7, 1],
 ]; // Of the stretches
 /** What src/step-check.js says of a few places in a trace: [{ state, end }], as src/lift.js takes them. */
-export function partsOf(records, steps) {
+export function partsOf(records, steps, places = PARTS) {
   const check = new StepCheck(records, steps).run().end();
   const { position, stretches } = check;
-  const parts = PARTS.map(([from, to]) => [from, to].map((part) => Math.floor(part * stretches)));
+  const parts = places.map(([from, to]) => [from, to].map((part) => Math.floor(part * stretches)));
   const read = parts.filter(([from, to]) => from < to);
   const states = [...check.statesAt(read.map(([from]) => from))];
   return states.map((state, n) => ({ state, end: read[n][1] < stretches ? position[read[n][1]] : steps.length }));
@@ -264,6 +265,7 @@ class Listener {
   events = 0;
   chunks = [];
   lines = [];
+  heard = {}; // Eye -> its calls that told something
   a = 1;
   b = 2;
   constructor(how, every, [from, to]) {
@@ -278,6 +280,7 @@ class Listener {
     this.a = mix(this.a, h);
     this.b = mix((this.b ^ 0x5bd1e995) >>> 0, ((h << 9) | (h >>> 23)) >>> 0);
     this.events++;
+    if (nodes.length || more[0]) this.heard[eye] = (this.heard[eye] ?? 0) + 1;
     if (this.events % this.every === 0) this.chunks.push([this.a, steps]);
     if (this.events <= this.from || this.events > this.to) return;
     const parts = nodes.map((node) => ` | ${told(node)}`).join('');
@@ -311,7 +314,7 @@ class Listener {
         return { op: 'given', what: 'one', args: nodes, ...(isOne ? { v: first.v } : { v: OTHER, isOpen: true }) };
       },
       leave: (f) => {
-        this.hear('leave', [f.acc], [f.id, f.isGhost ? 1 : 0, f.last ? f.last.offset + 1 : 0]);
+        this.hear('leave', [f.acc], [f.id, f.isGhost ? 1 : 0, f.last ? f.last.offset + 1 : 0, f.newest]);
         if (f.id % 3 === 1 && f.acc) f.acc = { op: 'given', what: 'picked', args: [f.acc], v: f.acc.v };
       },
       isShared: (v) => isChosen(v, 7),
@@ -326,14 +329,14 @@ class Listener {
     const isKept = (node) => ((ofNode(node) >>> 4) + rule) % 3 === 0;
     this.shadow.cut({ keeps: (node, cell) => isKept(node) && !(cell && node.cell === cell) });
   }
-  tellsContents({ args: [whole] }) {
-    if (!whole || !(this.how & KEEPS)) return;
-    const contents = this.shadow.contentsOf(whole.v, this.shadow.steps % 2 === 0);
-    this.hear(
-      'contents',
-      [],
-      contents.flatMap(([cell, v]) => [ofPlace(cell), ofValue(v)]),
-    );
+  tellsContents({ args }) {
+    if (!(this.how & KEEPS)) return;
+    // The object it was called on, and what it was given first
+    for (const { v: whole } of args.slice(0, 2)) {
+      const contents = this.shadow.contentsOf(whole, this.shadow.steps % 2 === 0);
+      const told = contents.flatMap(([cell, v]) => [ofPlace(cell), ofValue(v)]);
+      this.hear('contents', [], told);
+    }
   }
   setsAside({ id }) {
     if (!(this.how & KEEPS) || id % 4 !== 1) return;
@@ -481,7 +484,7 @@ class Listener {
         if (this.how & GLANCE && this.shadow.frames.length > 1 && f.id % 5 === 2) f.text = 'glance';
       },
       leave: (f) => {
-        hear('leave', [f.acc], [f.id, yes(f.isGhost), lastOf(f)]);
+        hear('leave', [f.acc], [f.id, yes(f.isGhost), lastOf(f), f.newest]);
         this.goesOn(f);
       },
       glanced: (f, { from, to, gone, isGhost, steps }) =>
@@ -524,12 +527,12 @@ export function fromJavaScript(records, steps, how, { every, log = [0, 0], setti
     milliseconds = performance.now() - begun;
     listener.help((helped) => helped.ends());
   }
-  const { shadow, events, a, b, chunks, lines } = listener;
+  const { shadow, events, heard, a, b, chunks, lines } = listener;
   const unhandled = [...shadow.unhandled.values()].reduce((sum, n) => sum + n, 0);
   const unwatched = [...shadow.unwatched].reduce((h, [about, n]) => h ^ mix(ofText(about), n), 0) >>> 0;
   const { skipped, compared, odd, newest, defined } = shadow;
   const counts = { steps: shadow.steps, skipped, compared, odd, unhandled, unwatched, defined: defined.length, newest };
-  return { ...counts, events, a, b, milliseconds, fault, chunks, lines };
+  return { ...counts, events, heard, a, b, milliseconds, fault, chunks, lines };
 }
 // Only what changes the walk, to measure the time
 const cutsOf = (listener) => {
@@ -545,11 +548,16 @@ const AROUND = 3; // Calls that are written down before the first difference
  * Walks through a trace on both sides. { isEqual, isRefused, isBroken, core, script, eye, step, lines }: the first call
  * of an eye that differs, and what each side heard there. `isRefused`: there is none, but the core ended with a fault
  * before the end, and `isBroken`: src/shadow.js broke there, as it does on some damaged traces. `lines` has values of
- * the trace in it. `others`: the records that the core gets instead.
+ * the trace in it. `others`: the records that the core gets instead. `places`: where a walk from the middle begins and
+ * ends, as PARTS.
  */
-export function compared(records, { how, isSecond = false }, { steps = stepsOf(records), others = records } = {}) {
+export function compared(
+  records,
+  { how, isSecond = false },
+  { steps = stepsOf(records), others = records, places } = {},
+) {
   const options = { every: EVERY, walks: isSecond ? 2 : 1 };
-  if (how & BEGINS) options.parts = partsOf(records, steps);
+  if (how & BEGINS) options.parts = partsOf(records, steps, places);
   if (isSecond) {
     const { calls, definitions, lists, answers, own } = decodersOf([...records]);
     options.settings = { calls, definitions, lists, answers, own };
