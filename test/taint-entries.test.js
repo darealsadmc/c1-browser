@@ -81,6 +81,49 @@ test('all of a list has all that is in it, for certain', { skip }, async () => {
 
 // --- Random programs ---
 
+// What stands in a list after a write is there because of what chose the place. r is 0 or 1.
+const PLACED = {
+  // [program, sources of what is handed out]
+  written: ['const l = [1, 2]; l[r] = 9; l[r]', 'choice'],
+  'one entry': ['const l = [1, 2]; l[r] = 9; l[0]', 'choice'],
+  'the other entry': ['const l = [1, 2]; l[r] = 9; l[1]', 'choice'],
+  join: ['const l = [1, 2]; l[r] = 9; l.join()', 'choice'],
+  codes: ['const l = [65, 66]; l[r] = 67; String.fromCharCode(...l)', 'choice'],
+  iterated: ['const l = [1, 2]; l[r] = 9; let s = ""; for (const x of l) s += x; s', 'choice'],
+  copied: ['const l = [1, 2]; l[r] = 9; [...l][0]', 'choice'],
+  reversed: ['const l = [1, 2]; l[r] = 9; l.reverse(); l[1]', 'choice'],
+  'an entry of its own': ['const l = [1, 2], o = [5]; l[r] = l[1 - r]; l[0] + o[0]', 'choice'],
+  'an object as a table': ['const l = { 0: 1, 1: 2 }; l[r] = 9; l[0]', 'choice'],
+  splice: ['const l = [1, 2, 3]; l.splice(r, 1, 9); l.join()', 'choice'],
+  'cut off by splice': ['[1, 2, 3].splice(r, 1)[0]', 'choice'],
+  slice: ['[1, 2, 3].slice(r)[0]', 'choice'],
+  bytes: ['const l = new Uint8Array(2); l[r] = 9; l[0]', 'choice'],
+  'bytes joined': ['const l = new Uint8Array(2); l[r] = 9; l.join()', 'choice'],
+  'bytes copied': ['const l = new Uint8Array(2); l[r] = 9; new Uint8Array(l)[1]', 'choice'],
+  'bytes sliced': ['const l = new Uint8Array(2); l[r] = 9; l.slice()[1]', 'choice'],
+  'as a larger number': ['const l = new Uint8Array(2); l[r] = 9; new Uint16Array(l.buffer)[0]', 'choice'],
+  'bytes: fill': ['const l = new Uint8Array(3); l.fill(9, r); l.join()', 'choice'],
+  'bytes: set': ['const l = new Uint8Array(3); l.set([9], r); l.join()', 'choice'],
+  'bytes: copyWithin': ['const l = new Uint8Array([1, 2, 3]); l.copyWithin(r, 1); l.join()', 'choice'],
+  'bytes: slice': ['new Uint8Array([1, 2, 3]).slice(r)[0]', 'choice'],
+  DataView: ['const l = new Uint8Array(3); new DataView(l.buffer).setUint8(r, 9); l.join()', 'choice'],
+  subarray: ['new Uint8Array([1, 2, 3]).subarray(r)[0]', 'choice'],
+  'written to a subarray': ['const l = new Uint8Array(3); l.subarray(r)[0] = 9; l.join()', 'choice'],
+  'a window': ['new Uint8Array(new Uint8Array([1, 2, 3]).buffer, r)[0]', 'choice'],
+  // What is there whatever was chosen
+  'written later': ['const l = [1, 2]; l[r] = 9; l[0] = 5; l[0]'],
+  'bytes written later': ['const l = new Uint8Array(2); l[r] = 9; l[0] = 5; l[0]'],
+  'another list': ['const l = [1, 2], o = [5]; l[r] = 9; o[0]'],
+  'only a window': ['const l = new Uint8Array([1, 2]); l.subarray(r); l.join()'],
+  'a place without a reading': ['const l = [1, 2], n = [1]; l[n[0]] = 9; l.join()'],
+  'another field': ['const l = { a: 1 }; l["x" + r] = 9; l.a'],
+};
+for (const [name, [code, how]] of Object.entries(PLACED))
+  test(`a place that a reading chose: ${name}`, { skip }, async () => {
+    const from = await handedOut(`const r = (${R} * 2) | 0; Symbol.for(String(eval(${JSON.stringify(code)})));`);
+    assert.deepEqual(new Set(from.map(([, one]) => one)), new Set(how ? [`Math.random:${how}`] : []));
+  });
+
 test('what a function is given with `...` keeps its sources, whatever is spread', { skip }, async () => {
   const said = async (code) => {
     const [found] = await handedOut(`const r = ${R}, all = (...a) => a.join('_'); Symbol.for(String(${code}));`);

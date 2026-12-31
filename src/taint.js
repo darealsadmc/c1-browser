@@ -230,7 +230,7 @@ export class Taint {
       caught: (frame) => this.#catch(frame),
       runsWith: (generators, v) => this.#promises.runsWith(generators, v),
       oneOf: (nodes) => this.#oneOf(nodes),
-      isShared: (v) => Boolean(this.#raw.viewOf(v)?.store.isShared),
+      isShared: (v) => Boolean(this.#raw.viewOf(v)?.store.isShared) || this.#lists.isChosen(v),
       isAsked: (v) => Boolean(this.#ownerOf(v)),
     });
   }
@@ -693,7 +693,7 @@ export class Taint {
     const view = this.#raw.viewOf(v);
     if (view && typeof key.v === 'number') return this.#byteAt(v, key.v * view.size, view.kind, true, node.v);
     if (view?.store.lengthFrom && /^(length|byteLength)$/.test(key.v)) return view.store.lengthFrom;
-    const field = this.#fields.get(id)?.get(key.v);
+    const field = this.#lists.at(id, key.v);
     if (field?.op === 'next') {
       this.#entry(node, field);
       return this.#by.get(node);
@@ -767,6 +767,7 @@ export class Taint {
     if (key.v === '__proto__' && node.v instanceof Ref) this.#parents.add(node.v.id);
     this.#mark(v, node);
     if (v.what !== 'scope') this.#name(v, key);
+    if (isList(v) || (isPlain(v) && typeof key.v === 'number')) this.#chose(v, key);
     // Setting a property of a browser object, such as document.cookie, hands the value out.
     if (interfaceOf(v)) this.#hand(`${v.about}.${nameOf(key)} =`, node, 0);
   }
@@ -778,6 +779,22 @@ export class Taint {
     if (!this.#names.has(v.id)) this.#names.set(v.id, new Map());
     const names = this.#names.get(v.id);
     names.set(nameOf(key), this.#more(names.get(nameOf(key)), fixed(isList(v) ? asChoice(from) : from)));
+  }
+  // What chose a place, or nothing when no reading did.
+  #choice(...keys) {
+    const from = keys.map((key) => (key ? asChoice(this.sources(key)) : NONE)).reduce(union, NONE);
+    return from.size ? fixed(from) : undefined;
+  }
+  // Something was written to a list, or to an object that is used as one, at a place that is made of readings. With
+  // other ones it would stand in another place, so what is in every place tells of them, also where nobody wrote.
+  #chose(v, ...keys) {
+    const view = this.#raw.viewOf(v);
+    const by = this.#choice(...keys, view?.by);
+    if (!by) return;
+    this.#touch(v, by, by, []);
+    const all = this.#touched.get(this.#idOf(v)).entry;
+    if (view) this.#raw.choose(view, all);
+    else this.#lists.choose(v, all);
   }
   // One node for everything that was put in the same place, however often that was.
   #more(before, node) {
@@ -811,23 +828,23 @@ export class Taint {
   // Key -> node, for a buffer the element that these bytes give.
   #fieldsOf(v) {
     const view = this.#raw.viewOf(v);
-    const own = this.#fields.get(v.id) ?? NONE;
+    const own = this.#lists.all(v.id) ?? NONE;
     if (!view) return own;
     const out = new Map();
     const rest = this.#rest(v, true);
     for (const [n, found] of this.#raw.elements(view)) {
-      const isConstant = !rest && found.nodes.every((node) => node === CONSTANT);
+      const isConstant = !rest && !found.by && found.nodes.every((node) => node === CONSTANT);
       if (!isConstant) out.set(n, this.#madeOf(found, rest)); // As everywhere, a constant has no node
     }
     for (const [key, node] of own) out.set(key, node);
     return out;
   }
   // The node has the value of the element: it can be one byte of a larger number.
-  #madeOf({ nodes, isWhole, v = OTHER }, rest) {
-    if (nodes.length === 1 && (isWhole || !rest) && isSame(nodes[0].v, v)) return nodes[0];
+  #madeOf({ nodes, isWhole, v = OTHER, by }, rest) {
+    if (nodes.length === 1 && !by && (isWhole || !rest) && isSame(nodes[0].v, v)) return nodes[0];
     // The same parts give the same node each time. A buffer can be in what made its own bytes, and a walk that meets a
     // new node every time it reads the buffer never ends.
-    const parts = [...nodes, isWhole ? null : rest];
+    const parts = [...nodes, isWhole ? null : rest, by];
     let place = this.#joined;
     for (const part of [...parts, v]) {
       if (!place.has(part)) {
@@ -864,7 +881,8 @@ export class Taint {
     if (!this.#isBuffer(first?.v) || !this.#known(first.v) || this.#bytes.has(first.v.id)) return false;
     const isWhole = (n) => n?.v === undefined || (Number.isInteger(n.v) && n.v >= 0);
     if (!isWhole(start) || !isWhole(count) || this.#fields.get(first.v.id)?.size) return false;
-    this.#raw.share(v, this.#follow(first.v), { kind, start: start?.v, length: count?.v });
+    const of = this.#follow(first.v);
+    this.#raw.share(v, of, { kind, start: start?.v, length: count?.v, by: this.#choice(start, of.by) });
     return true;
   }
   // The window onto a buffer that is met for the first time. What touched it before touched its bytes.
@@ -944,7 +962,10 @@ export class Taint {
     }
     const view = this.#raw.viewOf(v);
     if (view) view.store.isShared = true;
-    return Boolean(view) && this.#changesBytes(view, { name, v, given, out: isNew ? out : null });
+    if (!view || !this.#changesBytes(view, { name, v, given, out: isNew ? out : null })) return false;
+    if (known.isView(name) || known.PLACES[name]) this.#chose(v, ...placesIn(name, given));
+    if (name === 'slice') this.#chose(out, ...given, view.by);
+    return true;
   }
   #changesBytes(view, { name, v, given, out }) {
     const { length, size, kind } = view;
@@ -965,6 +986,7 @@ export class Taint {
           kind,
           start: start * size,
           length: end === null ? undefined : Math.max(end - start, 0),
+          by: this.#choice(first, view.by),
         });
         this.#born.add(out.id);
         return true;
@@ -1263,7 +1285,9 @@ export class Taint {
     if (name === 'assign') return given[0]?.v instanceof Ref && this.#copyFields(given[0].v, given.slice(1));
     if (out && !this.#known(out) && this.#copies(out, name, self, given)) return true;
     if (!known.CHANGES.has(name) || !this.#lists.change(name, v, given, node.v)) return false;
-    return name !== 'splice' || this.#copied(out, [v], true);
+    if (name !== 'splice') return true;
+    this.#chose(v, ...placesIn(name, given));
+    return this.#copied(out, [v], true);
   }
   // Object.create(object) and the like. True when there is nothing else to do.
   #followsObject(node, { name, self, given }) {
@@ -1327,7 +1351,11 @@ export class Taint {
     const { v } = self ?? {};
     if (name === 'from' && given.length === 1) return this.#copyList(out, given[0]);
     if (name === 'of') return this.#copied(out, [], this.#lists.copy(out, given.map((node) => ({ node })))); // prettier-ignore
-    if (name === 'slice' && v?.what === 'Array') return this.#copyList(out, self, given);
+    if (name === 'slice' && v?.what === 'Array') {
+      if (!this.#copyList(out, self, given)) return false;
+      this.#chose(out, ...given);
+      return true;
+    }
     if (name === 'concat' && v?.what === 'Array') {
       const parts = [self, ...given].map((node) => (node.v?.what === 'Array' ? { list: node.v } : { node }));
       const lists = parts.flatMap(({ list }) => list ?? []);
@@ -1602,7 +1630,7 @@ export class Taint {
       return [...value([from]), ...(typeof object.v === 'string' ? value([object]) : []), [key, 'choice']];
     }
     if (node.op === 'given') return value([this.#by.get(node)]);
-    if (node.op === 'together') return value(node.args);
+    if (node.op === 'together' || node.op === 'picked') return value(node.args);
     if (node.op === 'call' && node.callee) {
       const named = this.#target(node);
       if (givesNames(named)) return value([this.#namesOf(named.given[0])]);
@@ -1791,6 +1819,10 @@ export class Taint {
       return this.#part(text(object), key.v, key.v + 1, this.sources(key));
     }
     if (op === 'given') return this.#ofGiven(node, text);
+    if (op === 'picked') {
+      const [inner, by] = [text(args[0]), this.sources(args[1])];
+      return inner && { ...inner, from: inner.from.map((set) => union(set, by)) };
+    }
     if (op === 'bytes') return { text: node.v, from: node.letters, kids: node.kids };
     if (op === 'part') return this.#part(text(args[0]), node.start, node.start + node.v.length, NONE);
     if (this.#got.has(node)) return text(this.#got.get(node).from);
@@ -2000,6 +2032,8 @@ const isSymbol = ({ v }) => typeof v === 'symbol' || v instanceof Ref;
 // Values that the trace does not tell where they were made, such as the bytes of getRandomValues().
 const MOST_CHOICES = 32; // Promises that can be the one that came out
 const isUnseen = (node) => node.op === 'made' && /^(bytes|settled)$/.test(node.name) && node.v === OTHER;
+// The arguments that say where something is written.
+const placesIn = (name, given) => (known.PLACES[name] ?? [0]).map((n) => given[n]);
 const nameOf = (key) => (isSymbol(key) ? 'a symbol' : String(key.v));
 const isCipher = ({ fn, name, self }) =>
   fn.what === 'native' && interfaceOf(self?.v) === 'SubtleCrypto' && known.CIPHERS.has(name);

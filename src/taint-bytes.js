@@ -6,6 +6,7 @@
 // `isShared` can change without a write to the object that is looked at.
 import { spend } from './limit.js';
 import { Ref } from './shadow.js';
+import { picked } from './taint-lists.js';
 
 const MOST_WRITTEN = 1 << 20; // Bytes that one call writes. More than this is not followed byte by byte
 
@@ -42,8 +43,9 @@ const encoder = new TextEncoder();
 /** How many bytes a letter has in UTF-8. */
 export const widthOf = (char) => encoder.encode(char).length;
 
-// What was written in one go: { node, start, size, kind, little }. The kind `text` is a letter in UTF-8, `any` is
-// something whose bytes the trace does not tell. Nothing when the bytes are not known.
+// What was written in one go: { node, start, size, kind, little, order }, `order` counting all that was written. The
+// kind `text` is a letter in UTF-8, `any` is something whose bytes the trace does not tell. Nothing when the bytes are
+// not known.
 function bytesOf({ node: { v }, kind, size, little }) {
   if (kind === 'text') return encoder.encode(v);
   if (kind === 'any' || typeof v !== 'number') return null;
@@ -66,8 +68,11 @@ function isStill(at, record) {
 }
 
 export class Bytes {
-  #views = new Map(); // Object -> { store, start, length, kind, size }, `length` in elements, if it is known
+  // Object -> { store, start, length, kind, size, by }, `length` in elements, if it is known. `by` chose where it
+  // begins.
+  #views = new Map();
   #stores = 0;
+  #order = 0;
 
   /** The window that this object is, or nothing when its bytes are not followed. */
   viewOf = (v) => (v instanceof Ref ? this.#views.get(v.id) : undefined);
@@ -79,12 +84,12 @@ export class Bytes {
     return this.#window(v, { store, start: 0, length, kind, size });
   }
   /** Another window onto the same bytes. `start` counts bytes from the beginning of the one that is given. */
-  share(v, of, { kind = null, start = 0, length }) {
+  share(v, of, { kind = null, start = 0, length, by = of.by }) {
     const size = kind ? KINDS[kind][1] : 1;
     const { store } = of;
     const begin = of.start + start;
     const left = store.length === undefined ? undefined : Math.floor((store.length - begin) / size);
-    return this.#window(v, { store, start: begin, length: length ?? left, kind, size });
+    return this.#window(v, { store, start: begin, length: length ?? left, kind, size, by });
   }
   /** The whole buffer behind a typed array. */
   buffer = (v, { store }) => this.#window(v, { store, start: 0, length: store.length, kind: null, size: 1 });
@@ -104,9 +109,15 @@ export class Bytes {
   /** `at` counts bytes from the beginning of the window. */
   write({ store, start, length, size: each }, at, { node, kind, little = true, size = KINDS[kind][1] }) {
     if (at < 0 || (length !== undefined && at + size > length * each)) return;
-    const record = { node, start: start + at, size, kind, little };
+    const record = { node, start: start + at, size, kind, little, order: ++this.#order };
     for (let n = 0; n < size; n++) store.at.set(record.start + n, record);
   }
+  /** Something was written to a place that `by` chose. It could have been any other one, so each byte tells of it. */
+  choose({ store }, by) {
+    store.isShared = true;
+    store.chosen = { by, order: this.#order };
+  }
+  #isChosen = ({ chosen }, record) => Boolean(chosen && record && record.order <= chosen.order);
   /** A text in UTF-8, as far as it fits. `partOf(at, char)` gives the node of one letter. */
   writeText(view, text, partOf) {
     view.store.isShared = true;
@@ -143,7 +154,10 @@ export class Bytes {
         into.store.at.delete(place);
         continue;
       }
-      if (!moved.has(record)) moved.set(record, { ...record, start: record.start + by });
+      if (!moved.has(record)) {
+        const node = this.#isChosen(from.store, record) ? picked(record.node, from.store.chosen.by) : record.node;
+        moved.set(record, { ...record, node, start: record.start + by, order: ++this.#order });
+      }
       into.store.at.set(place, moved.get(record));
     }
     return true;
@@ -157,18 +171,24 @@ export class Bytes {
   }
 
   /**
-   * What stands at a byte, read as one kind: { nodes, isWhole, v }, or nothing when nobody wrote there. `isWhole`: all
-   * of its bytes were written. `v` is the number they give, or nothing when that is not known.
+   * What stands at a byte, read as one kind: { nodes, isWhole, v, by }, or nothing when nobody wrote there. `isWhole`:
+   * all of its bytes were written. `v` is the number they give, or nothing when that is not known. `by` is what chose
+   * the place of something that was written later, or the place that is read.
    */
-  read({ store, start }, at, kind, little = true) {
+  read({ store, start, by = null }, at, kind, little = true) {
     const [name, size] = KINDS[kind ?? 'u8'];
     const first = store.at.get(start + at);
     // Read as it was written, which is what most programs do.
     if (first?.start === start + at && first.kind === kind && first.little === little && isStill(store.at, first))
-      return { nodes: [first.node], isWhole: true, v: numberOf(first) };
+      return {
+        nodes: [first.node],
+        isWhole: true,
+        v: numberOf(first),
+        by: this.#isChosen(store, first) ? store.chosen.by : by,
+      };
     spend(size);
     const records = Array.from({ length: size }, (_, n) => store.at.get(start + at + n));
-    if (!records.some(Boolean)) return null;
+    if (!by && !records.some(Boolean)) return null;
     const bytes = records.map((record, n) => (record ? bytesOf(record)?.[start + at + n - record.start] : 0));
     const isKnown = bytes.every((byte) => byte !== undefined);
     if (isKnown) for (const [n, byte] of bytes.entries()) scratch.setUint8(n, byte);
@@ -176,13 +196,15 @@ export class Bytes {
       nodes: this.#nodesIn(records),
       isWhole: records.every(Boolean),
       v: isKnown ? scratch[`get${name}`](0, little) : undefined,
+      by: records.some((record) => this.#isChosen(store, record)) ? store.chosen.by : by,
     };
   }
-  /** Element -> what read() gives, for each one that something was written to. */
+  /** Element -> what read() gives, for each one that was written to. For all, if a reading chose the window. */
   *elements(view) {
     const { store, start, length, kind, size } = view;
     const places = new Set();
-    if (length !== undefined && length * size < store.at.size) for (let n = 0; n < length; n++) places.add(n);
+    if (length !== undefined && (view.by ? length <= MOST_WRITTEN : length * size < store.at.size))
+      for (let n = 0; n < length; n++) places.add(n);
     else
       for (const place of store.at.keys())
         if (place >= start && !(place >= start + length * size)) places.add(Math.floor((place - start) / size));
@@ -205,10 +227,13 @@ export class Bytes {
     for (let n = 0; n < count; n++) {
       const record = store.at.get(start + n);
       if (!record) continue;
-      if (!known.has(record)) known.set(record, bytesOf(record));
-      const all = known.get(record);
+      if (!known.has(record)) {
+        const node = this.#isChosen(store, record) ? picked(record.node, store.chosen.by) : record.node;
+        known.set(record, { all: bytesOf(record), told: { ...record, node } });
+      }
+      const { all, told } = known.get(record);
       if (!all) return null;
-      records[n] = record;
+      records[n] = told;
       bytes[n] = all[start + n - record.start];
     }
     return { bytes, records };

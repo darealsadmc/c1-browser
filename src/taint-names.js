@@ -18,6 +18,8 @@ export const PASSES = words(
 export const CHANGES = words(
   'add clear copyWithin delete fill next pop push reverse set shift sort splice unshift return throw',
 );
+// Function -> which of its arguments say where it writes.
+export const PLACES = { copyWithin: [0, 1, 2], fill: [1, 2], set: [1], splice: [0, 1] };
 export const isView = (name) => /^[gs]et(Big)?(Int|Uint|Float)\d+$/.test(name); // Of a DataView
 // These call a function they are given, and what that one gives goes into their result.
 export const CALLS = words(
