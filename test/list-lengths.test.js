@@ -20,10 +20,12 @@ const CALLS = [
   ...['Object.defineProperty(a, 8, { value: 1 })', `Object.defineProperty(a, 'length', { value: 1 })`],
   ...['Object.defineProperties(a, { 8: { value: 1 } })', 'Reflect.set(a, 8, 1)', `Reflect.set(a, 'length', 1)`],
   ...['Reflect.defineProperty(a, 8, { value: 1 })', '[1].forEach([].push, a)', '[5, 6].forEach(a.push.bind(a))'],
+  ...[`a['4'] = 1`, `a['8'] = 1`, `a['4'] = 1; a.pop()`, `a[String(b[2])] = 1`, `for (const k in b) a[k] = 1`],
+  ...[`for (const k in [1, 2, 3, 4, 5, 6]) a[k] = k`, `a['08'] = 1`, `a['-1'] = 1`, `a['4294967295'] = 1`],
   ...['a.push.bind(a)(1)', 'a.push.bind(a, 1)()', 'a[pick](1)', 'a[8] = 1', 'a.length = 1', 'delete a[3]'],
 ];
 // Behind these C1 has to know it, not only to say nothing wrong.
-const IS_KNOWN = /^(a\.\w+\((?!\.)|\[\]\.\w+\.(call|apply)|Reflect\.apply)/;
+const IS_KNOWN = /^(a\.\w+\((?!\.)|a\['|a\[String|for |\[\]\.\w+\.(call|apply)|Reflect\.apply)/;
 
 // How long C1 takes the list for in front of the last read of its length, and how long it is then
 async function lengthsBehind(call) {

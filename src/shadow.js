@@ -1269,12 +1269,13 @@ export class Shadow {
     if (cell) this.#cells.set(cell, { node: kept, epoch: this.#written, at: this.steps });
     this.remembered?.put(cell, object, key, kept);
     if (this.#keys.has(target?.id) && cell) this.#named(target.id, key.v);
+    const entry = target instanceof Ref && this.#lengths.has(target.id) ? entryOf(key) : null;
     if (target instanceof Ref && this.#lengths.has(target.id)) {
       // A list that an instruction fills is as long as its input says, and no table of the code.
-      if (Number.isInteger(key.v) && this.#eyes.isInStep?.()) this.#worked.add(target.id);
-      if (Number.isInteger(key.v) && key.v >= this.#lengths.get(target.id)) {
+      if (entry && this.#eyes.isInStep?.()) this.#worked.add(target.id);
+      if (entry?.v >= this.#lengths.get(target.id)) {
         // Who asks for the length behind that gets another one: `list[list.length] = 1; list[list.length] = 2;`
-        longer = plus(key, 1);
+        longer = plus(entry, 1);
         // Another list can have ended behind this place already.
         const end = this.#cells.get(`${target.id}.length`)?.node;
         if (this.#isForCode && !key.low && !isFromEnd(key, target, end)) {
@@ -1282,15 +1283,15 @@ export class Shadow {
           const isKnown = this.#eyes.isOwnList?.(target);
           longer = longest(isKnown ? constant(before) : this.#load(object, LENGTH, before), longer, longer.v);
         }
-        this.#lengths.set(target.id, key.v + 1);
+        this.#lengths.set(target.id, entry.v + 1);
         this.#cells.set(`${target.id}.length`, { node: longer, epoch: this.#written, at: this.steps });
       }
       if (key.v === 'length' && typeof node.v === 'number') this.#lengths.set(target.id, node.v);
     }
     this.#eyes.write?.(cell, kept, object, key, was);
     if (key.v === 'length') this.#reached.delete(target?.id);
-    else if (!longer && !key.low && target?.what === 'Array' && Number.isInteger(key.v) && !isFromEnd(key, target))
-      this.#reaches(target.id, key);
+    else if (entry && !longer && !key.low && target.what === 'Array' && !isFromEnd(key, target))
+      this.#reaches(target.id, entry);
     if (key.v === 'length') this.#sized.set(target?.id, this.#epoch);
     // An entry behind the end says itself that the list is longer, unless a length was written right before, as pop()
     // does: that one would be told as the last one.
@@ -3004,6 +3005,14 @@ const longest = (a, end, v) => {
   const args = [constant(undefined), a, b];
   return { op: 'call', name: 'max', args, callee: constant(OTHER), v, pure: true, serial: 0, isLongest: true };
 };
+const MOST_ENTRIES = 2 ** 32 - 1; // Of a list
+// The place of an entry as a number, for `list['1']` too, or null for another field
+function entryOf(key) {
+  if (typeof key.v !== 'string') return Number.isInteger(key.v) ? key : null;
+  const v = Number(key.v);
+  if (!Number.isInteger(v) || v < 0 || v >= MOST_ENTRIES || String(v) !== key.v) return null;
+  return key.op === 'const' ? constant(v) : { op: 'number', args: [key], v };
+}
 export function plus(node, n) {
   if (!n) return node;
   const [base, more] =

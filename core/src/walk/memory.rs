@@ -2,7 +2,7 @@
 
 use super::code::Kept;
 use super::eyes::Eyes;
-use super::formula::{is_whole, number};
+use super::formula::number;
 use super::node::{Node, Op, MADE, N, NONE};
 use super::place::{Holder, Key, Place, GLOBAL, LAST_INDEX};
 use super::state::{Match, State};
@@ -253,8 +253,10 @@ impl<E: Eyes> Walk<'_, E> {
             }
         }
         let mut longer = NONE;
-        let at = number(name).filter(|_| is_whole(name));
         let has_low = s.nodes.size(key).low != 0.0;
+        // A list that gets another entry can get longer, for `list['1']` too.
+        let entry = length.map_or(NONE, |_| s.entry_named(key));
+        let at = if entry == NONE { None } else { number(s.v(entry)) };
         if let (Some(id), Some(length)) = (id, length) {
             // A list that an instruction fills is as long as its input says, and no table of the code.
             if at.is_some() && self.eyes.is_in_step(s) {
@@ -262,7 +264,7 @@ impl<E: Eyes> Walk<'_, E> {
             }
             if let Some(at) = at.filter(|at| *at >= length) {
                 // Who asks for the length behind that gets another one: `list[list.length] = 1; list[list.length] = 2;`
-                longer = s.plus(key, 1.0);
+                longer = s.plus(entry, 1.0);
                 // Another list can have ended behind this place already.
                 let end = s.cells.get(&State::length_cell(id)).map_or(NONE, |held| held.node);
                 if self.eyes.is_for_code() && !has_low && !s.is_from_end(key, target, end) {
@@ -289,7 +291,7 @@ impl<E: Eyes> Walk<'_, E> {
             s.reached.remove(&id);
         } else if longer == NONE && !has_low && at.is_some() && s.is_array(target) && !s.is_from_end(key, target, NONE)
         {
-            self.reaches(id, key);
+            self.reaches(id, entry);
         }
         let s = &mut self.state;
         if is_length {
