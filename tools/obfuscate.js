@@ -9,8 +9,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { parse } from 'acorn';
+import { commandFor } from '../src/run-script.js';
 
-const HOME = process.env.C1_HOOK ?? 'C:/src/c1/hook-test-engine';
+const MEGABYTES = 2000; // Of memory, for an obfuscator
 const LIBRARIES = `@babel/code-frame @babel/generator @babel/helper-globals @babel/helper-string-parser
   @babel/helper-validator-identifier @babel/parser @babel/template @babel/traverse @babel/types
   @jridgewell/gen-mapping @jridgewell/resolve-uri @jridgewell/sourcemap-codec @jridgewell/trace-mapping debug ms
@@ -294,8 +295,8 @@ function runInside(script) {
   try {
     const file = path.join(own, 'script.js');
     fs.writeFileSync(file, script);
-    const args = [path.join(HOME, 'snapshot_blob.bin'), file];
-    const out = execFileSync(path.join(HOME, 'run.exe'), args, { cwd: HOME, maxBuffer: 2 ** 28, encoding: 'utf8' });
+    const { file: program, args, cwd } = commandFor(file, [], MEGABYTES);
+    const out = execFileSync(program, args, { cwd, maxBuffer: 2 ** 28, encoding: 'utf8' });
     const [, how, text] = /^result (made|failed) (.*?)\r?$/m.exec(out) ?? [];
     if (how !== 'made') throw new Error(text ? decodeURIComponent(text) : out.slice(0, 2000));
     return decodeURIComponent(text);

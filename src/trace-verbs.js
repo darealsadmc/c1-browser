@@ -1,9 +1,8 @@
 // The verb that runs a recorded session again with V8's hook on and tells what a script did inside (src/trace-run.js).
 import { sayBuild } from './build.js';
 import { callEvents, callGraph, endsEarly, leavesOutBound, programsOf, wasmEvents } from './call-trace.js';
-import { leftNote } from './replay.js';
 import { doubts, follow, threadsOf } from './taint.js';
-import { madeNotes, traceRun, unreached } from './trace-run.js';
+import { runNotes, traceRun, unreached } from './trace-run.js';
 import { fromPage } from './untrusted.js';
 
 const LEVELS = ['calls', 'calls+natives', 'program', 'wasm'];
@@ -122,10 +121,14 @@ function partsFor(source, script, { start = 0, end, everything }) {
   if (end !== undefined) return { parts: [{ source, start, end }] };
   return { parts: [{ source }], follow: script };
 }
-const about = (replay, made, killed) => {
-  const left = leftNote(replay);
-  const notes = [killed, left, ...(made ? madeNotes(made) : [])].filter(Boolean);
-  return { browser: sayBuild(replay?.builds?.replayed), ...(notes.length && { notes }) };
+// `said`: what a trace that was cut means for the answer.
+const about = (run, said) => {
+  const notes = runNotes(run);
+  return {
+    ...(endsEarly(run.recording.records) && { cut: `the trace became too long and ends early; ${said}. It could have ${run.room}` }), // prettier-ignore
+    browser: sayBuild(run.replay?.builds?.replayed),
+    ...(notes.length && { notes }),
+  };
 };
 
 export function traceVerbs(store, { str, int, flag, alone, sessionOf }) {
@@ -157,14 +160,11 @@ export function traceVerbs(store, { str, int, flag, alone, sessionOf }) {
         alone(async () => {
           const { instance, source } = sourceOf(id, script);
           const want = { level: 'steps', ...partsFor(source, script, { start, end, everything }) };
-          const { recording, traced, late, replay, made, killed } = await traceRun(store, instance, want);
-          if (!traced.length) throw new Error(unreached({ late, replay, killed }));
+          const run = await traceRun(store, instance, want);
+          if (!run.traced.length) throw new Error(unreached(run));
           return {
-            ...taint(recording, { to, limit }),
-            ...(endsEarly(recording.records) && {
-              cut: 'the trace became too long and ends early; the rest is missing',
-            }),
-            ...about(replay, made, killed),
+            ...taint(run.recording, { to, limit }),
+            ...about(run, 'the rest is missing'),
           };
         }),
     },
@@ -195,17 +195,14 @@ export function traceVerbs(store, { str, int, flag, alone, sessionOf }) {
             ...partsFor(source, script, { start: from, end: to, everything }),
             ...(fetch && { fetch: { start, offset } }),
           };
-          const { recording, traced, late, replay, made, killed } = await traceRun(store, instance, want);
-          if (!traced.length) throw new Error(unreached({ late, replay, killed }));
+          const run = await traceRun(store, instance, want);
+          if (!run.traced.length) throw new Error(unreached(run));
           const read = { program, wasm }[level] ?? calls;
           return {
             level,
-            ...read(recording, limit),
-            ...(endsEarly(recording.records) && {
-              cut: 'the trace became too long and ends early; these are lower bounds',
-            }),
-            ...(level === 'calls+natives' && leavesOutBound(recording.records) && { not_counted: BOUND }),
-            ...about(replay, made, killed),
+            ...read(run.recording, limit),
+            ...(level === 'calls+natives' && leavesOutBound(run.recording.records) && { not_counted: BOUND }),
+            ...about(run, 'these are lower bounds'),
           };
         }),
     },
