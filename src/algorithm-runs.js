@@ -43,6 +43,11 @@ class Made {
   xor(...terms) {
     return this.#together(terms, (x, y) => x ^ y);
   }
+  // x * c, also by the halves of x, as programs without Math.imul multiply.
+  product(x, c) {
+    const [low, high] = [(x & 0xffff) * c, (x >>> 16) * c];
+    this.add(low, high, high & 0xffff, high << 16, times(x, c));
+  }
 }
 class Budget {
   constructor(left = MOST) {
@@ -375,7 +380,10 @@ function fnv(values, isMixedFirst) {
   };
   const made = new Made();
   const step = (h, c) => ({ words: wordsOf(h, c), next: wordsOf(h, c)[1] });
-  const length = chain(values, FNV[0], step, (h, c) => made.result(...wordsOf(h, c)));
+  const length = chain(values, FNV[0], step, (h, c) => {
+    made.product(isMixedFirst ? h ^ c : h, FNV[1]);
+    made.result(...wordsOf(h, c));
+  });
   if (length < FEWEST) return null;
   return { compared: `${length} letters in a row`, made, constants: USES_FNV, unit: 'letters' };
 }
@@ -440,16 +448,23 @@ function murmur3(values) {
   const starts = new Set(real.map((r) => r.from).filter((h) => !given.has(h)));
   if (!real.some((r) => r.mixed) || starts.size > 1) return null;
   const used = new Set([0]);
+  const addWord = (mixed) => {
+    const [k, first, turned] = words.get(mixed);
+    made.add(...words.get(mixed));
+    made.product(k, MURMUR[0]);
+    if (first !== undefined) made.product(turned, MURMUR[1]);
+  };
   for (const { x, mixed, from } of real) {
     used.add(mixed);
-    made.add(from, x, ...words.get(mixed), turn(x, 13), times(turn(x, 13), 5));
+    made.add(from, x, turn(x, 13), times(turn(x, 13), 5));
+    addWord(mixed);
     made.result(afterOf(x));
   }
   // What is left at the end is mixed in without a round.
   const rests = [0];
-  for (const [mixed, parts] of words) {
+  for (const mixed of words.keys()) {
     if (used.has(mixed) || ![...given].some((h) => has(u32(h ^ mixed)))) continue;
-    made.add(...parts);
+    addWord(mixed);
     rests.push(mixed);
   }
   const count = new Set(real.map((r) => r.x)).size;
@@ -488,6 +503,8 @@ function finalMix(values) {
     if (!h || ![a, b, c, d, end].every((x) => values.has(x))) continue;
     isShown ||= h > LARGE;
     made.add(h, a, c);
+    made.product(a, FINAL[0]);
+    made.product(c, FINAL[1]);
     made.result(b, d, end);
   }
   if (!isShown) return null;

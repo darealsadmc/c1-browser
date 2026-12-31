@@ -110,6 +110,29 @@ test('nothing else is ever certain', () => {
   }
 });
 
+test('the halves of a product belong to its calculation', () => {
+  const halves = (x, c) => `((${x} & 65535) * ${c} + ((((${x} >>> 16) * ${c}) & 65535) << 16)) & -1`;
+  const known = { 'FNV-1a, 32 bit': 1, 'FNV-1, 32 bit': 1, 'MurmurHash3, 32 bit': 4 };
+  for (const [name, count] of Object.entries(known)) {
+    const [source, [args]] = SAMPLES[name];
+    const PRODUCT = /Math\.imul\((\w), (0x\w{6,})\)/g;
+    assert.equal(source.match(PRODUCT).length, count);
+    const compared = (change) => {
+      const code = source.replace(PRODUCT, (_, x, c) => halves(x, change(Number(c))));
+      return compareRun(name, recorded(parse(code), code, args).run).compared;
+    };
+    assert.ok(
+      compared((c) => c),
+      name,
+    );
+    assert.equal(
+      compared((c) => c + 2),
+      undefined,
+      name,
+    );
+  }
+});
+
 // Through V8 and the decompiler.
 const CHANGES = {
   MD4: [md4, other, ['[3, 7, 11, 19, 3, 5,', '[3, 7, 11, 19, 3, 7,']],
