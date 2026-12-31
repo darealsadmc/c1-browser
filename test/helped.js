@@ -14,6 +14,7 @@ import { ViewsOfBytes } from '../src/link-bytes.js';
 import { ListEnds } from '../src/list-ends.js';
 import { changerOf } from '../src/moved-handlers.js';
 import { PossibleFlows } from '../src/possible-flows.js';
+import { ScopeCopies } from '../src/scope-copies.js';
 import { Ref } from '../src/shadow.js';
 import { UnprovenNumbers } from '../src/unproven-numbers.js';
 
@@ -49,6 +50,9 @@ export class Helped {
   #done = stretch(); // Since the last round of a loop
   #before;
   #loads = 0; // The program begins with one of them
+  #copies = new ScopeCopies();
+  // Whom those are asked about at the end, in the order in which they were met
+  #met = { scopes: [], made: [] };
   #shadow;
   constructor(shadow) {
     this.#shadow = shadow;
@@ -164,7 +168,44 @@ export class Helped {
     this.#input.folded(node, a, b);
     return this.#about(node);
   }
+  get #run() {
+    return Math.floor(this.#loads / SCOPED);
+  }
+  callsFrom(site, code) {
+    this.#copies.calledFrom(site, code);
+  }
+  usesScope({ code, from }, level, scope) {
+    this.#copies.found(this.#run, code, from, level, scope);
+    this.#met.scopes.push([code, level, scope.id]);
+  }
+  usesOwnScope({ code }, level, scope) {
+    if (code.number % 2 === 1) this.#copies.isOfLoop(this.#run, level, scope);
+  }
+  makes(v) {
+    this.#copies.makes(this.#run, v);
+    this.#met.made.push(v);
+  }
+  // Which functions run the interpreter again and which are busy, their numbers decide.
+  #enters({ code }, caller) {
+    if (!caller) return;
+    if (caller.code.number % 2 === 0) this.#copies.isBusy(caller.code);
+    if (code.number % 5 === 3) this.#copies.isGuest(code);
+  }
+  #ofCopies() {
+    const copies = this.#copies;
+    copies.settle();
+    const all = [
+      copies.isAny,
+      ...this.#met.scopes.flatMap(([code, level, id]) => [copies.isSeveral(code, level), copies.has(id)]),
+      ...[...this.#shadow.codes.values()].flatMap(({ script, start, number }) => {
+        return [copies.isCopied(`${script}:${start}`), copies.accessors.has(number)];
+      }),
+      ...this.#met.made.map((v) => copies.isOneOfMany(v)),
+    ];
+    return all.map((is) => (is ? 1 : 0));
+  }
   enter(f, caller, passed) {
+    this.#enters(f, caller);
     this.#unproven.enter(f, passed, this.#isOutside(1));
     this.#input.enter(f, caller, passed, this.#isOutside(1));
     if (this.#loads < SET_UP) this.#before.enter(f, caller, passed);
@@ -223,12 +264,15 @@ export class Helped {
   /** At the end: the places in the code that something from outside could reach, and all names */
   ends() {
     const sites = this.#flows.flatMap((flow) => [...flow.reached(), '0,0']);
-    return { numbers: [...sites.flatMap((site) => site.split(',').map(Number)), ...this.#rules.ends()] };
+    return {
+      numbers: [...sites.flatMap((site) => site.split(',').map(Number)), ...this.#rules.ends(), ...this.#ofCopies()],
+    };
   }
 }
 
 const SET_UP = 40; // Reads until the program begins
 const PICKED = new Set([2, 9, 17, 23]);
+const SCOPED = 16; // Reads until the next run, for the copies of scopes
 const EACH = 4; // Reads of an entry until the next instruction begins
 const RUN = 32; // Reads until the next run
 const SETTLED = 50; // Reads until the names are given once more

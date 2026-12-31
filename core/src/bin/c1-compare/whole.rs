@@ -42,7 +42,11 @@ fn list(all: impl IntoIterator<Item = String>) -> String {
     format!("[{}]", all.into_iter().collect::<Vec<_>>().join(","))
 }
 fn number(n: f64) -> String {
-    if n.is_finite() { text_of_number(n) } else { "null".into() }
+    if n.is_finite() {
+        text_of_number(n)
+    } else {
+        "null".into()
+    }
 }
 fn stretch(all: &mut Formulas, s: &Stretch) -> String {
     let mut out = format!("{{\"at\":{},\"path\":{}", word(all, s.at), word(all, s.path));
@@ -147,9 +151,10 @@ fn run(all: &mut Formulas, one: &Run) -> String {
     }
     let things: Vec<(Id, Val)> =
         one.things.names.iter().filter_map(|name| Some((*name, one.things.get(*name)?))).collect();
-    out += &format!(",\"things\":{}", list(things.into_iter().map(|(name, v)| {
-        format!("[{},{}]", word(all, name), value(all, v))
-    })));
+    out += &format!(
+        ",\"things\":{}",
+        list(things.into_iter().map(|(name, v)| { format!("[{},{}]", word(all, name), value(all, v)) }))
+    );
     out += &format!(",\"outputs\":{}", list(one.outputs.iter().map(|f| told(all, *f))));
     out += &format!(",\"constants\":{}", words(all, one.constants.iter().copied().collect()));
     out += &format!(",\"unsaid\":{}", words(all, one.unsaid.iter().copied().collect()));
@@ -199,9 +204,10 @@ fn written(all: &mut Formulas, one: &Lifted) -> String {
         let those = one.origins.iter().filter(|(_, of)| **of == origin);
         out += &format!(",\"{name}\":{}", list(those.map(|(at, _)| place(all, *at))));
     }
-    let cuts = one.cuts.iter().map(|cut| {
-        format!("{{\"id\":{},\"length\":{},\"text\":{}}}", cut.id, cut.length, word(all, cut.beginning))
-    });
+    let cuts = one
+        .cuts
+        .iter()
+        .map(|cut| format!("{{\"id\":{},\"length\":{},\"text\":{}}}", cut.id, cut.length, word(all, cut.beginning)));
     out + &format!(",\"cuts\":{}}}", list(cuts))
 }
 pub fn told_all(_: &mut Formulas, line: &str) -> Told<()> {

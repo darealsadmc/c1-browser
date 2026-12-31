@@ -3,8 +3,8 @@
 
 use super::super::counted::counted_from;
 use super::super::names::{place_name, PlaceName};
-use super::super::place::LAST_INDEX;
 use super::super::node::{Op, N, NONE};
+use super::super::place::LAST_INDEX;
 use super::super::state::State;
 use super::formulas::contains;
 use super::{Asked, At, Head, Late, Lift, Mark, Meeting, Moving, Stretch, Write};
@@ -358,9 +358,8 @@ impl Lift<'_> {
         let mut asked: Vec<N> = stretch.conditions.iter().map(|asked| asked.node).collect();
         asked.extend(stretch.meetings.iter().flat_map(|meeting| [meeting.read, meeting.written]));
         // push() and pop() count on from a copy of the length that they read, which has its number.
-        let mut numbers_in = |roots: Vec<N>| -> HashSet<u32> {
-            needed_by(s, roots).into_iter().map(|n| s.nodes.serial_of(n)).collect()
-        };
+        let mut numbers_in =
+            |roots: Vec<N>| -> HashSet<u32> { needed_by(s, roots).into_iter().map(|n| s.nodes.serial_of(n)).collect() };
         let (asked, used) = (numbers_in(asked), numbers_in(roots));
         late.sort_by_key(|one| std::cmp::Reverse((one.since, one.at)));
         for Late { node, since, written, is_asked, .. } in late {
@@ -373,9 +372,8 @@ impl Lift<'_> {
             if s.nodes.get(node).op != Op::Cell {
                 stretch.as_steps.insert(node);
             }
-            let is_later = |w: &Write| {
-                w.since > since || (w.since == since && (w.target.is_none() || !written.contains(&w.turn)))
-            };
+            let is_later =
+                |w: &Write| w.since > since || (w.since == since && (w.target.is_none() || !written.contains(&w.turn)));
             for w in stretch.writes.values_mut().chain(stretch.seen.iter_mut().map(|(_, w)| w)) {
                 w.since += usize::from(is_later(w));
             }
@@ -484,12 +482,12 @@ impl Lift<'_> {
         let name = place_name(s, &self.about.names, position?)?;
         let run = self.run_mut();
         let pc = run.kept.pc.filter(|pc| *pc != name)?;
-        if let Some(back) = run.calls.iter().position(|call| call.name == name) {
+        if let Some(back) = run.calls.iter().position(|call| *call == name) {
             run.calls.truncate(back);
             return Some((name, None));
         }
         let at = run.position;
-        run.calls.push(super::Caller { name: pc, at });
+        run.calls.push(pc);
         Some((name, at))
     }
     pub(super) fn stand(&mut self, s: &mut State, position: Option<N>) {

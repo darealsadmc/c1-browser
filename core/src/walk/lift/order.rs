@@ -49,9 +49,6 @@ impl<K: Copy + Eq + Hash, V> InOrder<K, V> {
     pub fn values_mut(&mut self) -> impl Iterator<Item = &mut V> + '_ {
         self.all.iter_mut().flatten().map(|(_, v)| v)
     }
-    pub fn len(&self) -> usize {
-        self.at.len()
-    }
 }
 
 #[cfg(test)]

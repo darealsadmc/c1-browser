@@ -5,6 +5,7 @@ use super::super::cutting::{with_loop_around, Began};
 use super::super::dispatch::{Found, Trace};
 use super::super::given::Given;
 use super::super::names::{place_name, PlaceName, Program};
+use super::super::one_name::{give_one_name, name_outputs};
 use super::super::place::{Holder, Key, Set, PIECES};
 use super::super::remembered::Remembered;
 use super::super::state::{Settings, State};
@@ -12,10 +13,11 @@ use super::super::values_before::Name as ValueName;
 use super::super::ways::{writers, Silent, Ways};
 use super::super::words::What;
 use super::close::Ending;
+use super::formulas::told_id;
 use super::order::InOrder;
 use super::{About, At, Chosen, Lift, Moving, Run};
 use crate::fault::Fault;
-use crate::formula::Formulas;
+use crate::formula::{Formulas, F};
 use crate::lifted::{self, Id, Lifted, Origin, Place};
 use crate::value::{CutText, Val};
 use std::collections::{HashMap, HashSet};
@@ -240,6 +242,7 @@ impl<'r> Lift<'r> {
     }
     // The first look is over: what it says about names, and about where each run has its position.
     fn settles(&mut self, s: &mut State) {
+        self.about.copies.settle();
         self.about.names.settle(s, |_| false);
         let names = &self.about.names;
         let mut counted: Vec<Vec<(Option<PlaceName>, f64)>> = Vec::new();
@@ -290,6 +293,8 @@ impl<'r> Lift<'r> {
     fn given_back(&mut self, s: &mut State, scopes: &HashMap<Holder, HashMap<Key, Vec<u16>>>) -> (Formulas, Lifted) {
         let start = self.all.word("start");
         let runs = std::mem::take(&mut self.runs);
+        let mut steps = std::mem::take(&mut self.steps);
+        give_one_name(&mut self.all, &mut steps);
         let mut variables = HashMap::new();
         for run in &runs {
             for (name, scope) in run.scopes.iter() {
@@ -312,10 +317,11 @@ impl<'r> Lift<'r> {
         let origins: Vec<(super::super::place::Place, Origin)> = origins.collect();
         let origins = origins.into_iter().map(|(cell, origin)| (self.place_of(s, At::Cell(cell)), origin)).collect();
         let globals = self.globals.iter().map(|(id, key)| (id, self.all.text_of(&s.keys.text_of(*key)))).collect();
-        let runs: Vec<lifted::Run> = runs.into_iter().map(|run| self.run_of(s, run)).collect();
+        let runs = runs.into_iter().enumerate();
+        let runs: Vec<lifted::Run> = runs.map(|(n, run)| self.run_of(s, run, n, &steps)).collect();
         let mut lifted = Lifted {
             runs,
-            steps: std::mem::take(&mut self.steps),
+            steps,
             programs: Vec::new(),
             code: HashSet::new(),
             arrays: HashSet::new(),
@@ -347,16 +353,17 @@ impl<'r> Lift<'r> {
         });
         for n in 0..s.objects.len() {
             let v = Val::Object(n as u32);
-            let Some(id) = s.id_of(v).filter(|id| met.contains(id)) else { continue };
+            let Some(id) = told_id(s, v).filter(|id| met.contains(id)) else { continue };
             if s.is_code(v) {
                 lifted.code.insert(id);
             }
             match s.what(v) {
+                Some(What::Copied) => _ = lifted.copied.insert(id),
                 Some(What::Array) => _ = lifted.arrays.insert(id),
                 Some(What::Object) => _ = lifted.plain.insert(id),
                 _ => {}
             }
-            if self.about.handlers.was_picked(id) {
+            if s.id_of(v).is_some_and(|holder| self.about.handlers.was_picked(holder)) {
                 lifted.handlers.insert(id);
             }
         }
@@ -370,7 +377,7 @@ impl<'r> Lift<'r> {
             .collect();
         for n in 0..s.objects.len() {
             let v = Val::Object(n as u32);
-            let Some(id) = s.id_of(v).filter(|id| callees.contains(id)) else { continue };
+            let Some(id) = told_id(s, v).filter(|id| callees.contains(id)) else { continue };
             let object = &s.objects[n];
             let name = format!("{}:{}", s.words.text(object.what_word), s.words.text(object.about));
             let name = self.all.word(&name);
@@ -388,7 +395,12 @@ impl<'r> Lift<'r> {
             lifted.cuts.push(CutText { id, length, beginning });
         }
     }
-    fn run_of(&mut self, s: &mut State, run: Run) -> lifted::Run {
+    fn run_of(&mut self, s: &mut State, run: Run, n: usize, steps: &[lifted::Step]) -> lifted::Run {
+        let mut outputs: Vec<(Place, F)> = Vec::new();
+        for (at, f) in run.outputs.iter() {
+            outputs.push((self.place_of(s, at), *f));
+        }
+        name_outputs(&mut self.all, steps, n, &mut outputs);
         let caller = run.parent.as_ref().map(|parent| lifted::Caller {
             run: parent.run,
             step: self.step_at.get(&parent.step).copied().unwrap_or(usize::MAX),
@@ -420,7 +432,7 @@ impl<'r> Lift<'r> {
             pc: run.kept.pc.map(|name| self.id_of_name(s, name)),
             things: run.things,
             time: (run.from as f64, run.until.map_or(f64::INFINITY, |until| until as f64)),
-            outputs: run.outputs.iter().map(|(_, f)| *f).collect(),
+            outputs: outputs.into_iter().map(|(_, f)| f).collect(),
             constants: constants.into_iter().collect(),
             unsaid: unsaid.into_iter().collect(),
             said,

@@ -26,6 +26,7 @@ use super::moved::CopiedLists;
 use super::names::{is_index, is_kept, Names, Pieces, PlaceName, Program, Unit};
 use super::node::{N, NONE};
 use super::place::{Holder, Key, Place, PIECES};
+use super::scope_copies::ScopeCopies;
 use super::remembered::Lists;
 use super::state::{Called, State};
 use super::unproven::UnprovenNumbers;
@@ -53,9 +54,7 @@ pub enum At {
 }
 /// The functions that handlers make and that the program calls. They are not followed yet: src/made-functions.js.
 #[derive(Default)]
-pub struct Functions {
-    pub asked: HashSet<u32>,
-}
+pub struct Functions;
 impl Functions {
     fn calls_stay(&self, _: &State, _: Val) -> bool {
         false
@@ -87,6 +86,7 @@ pub struct About {
     pub pieces: Pieces,
     pub counters: Vec<Option<PlaceName>>,
     pub factors: Vec<f64>,
+    pub copies: ScopeCopies,
     /// Places in the code that count up something which another input makes a text
     pub as_texts: HashSet<Site>,
     pub moving: Moving,
@@ -140,12 +140,11 @@ struct Write {
     turn: usize,  // Which write into an object it is, from 1 on: two of them can have the same target
     looks: usize,
     is_handler: bool,
-    is_unnamed: bool,
     is_seen: Seen,
 }
 impl Write {
     fn new(node: N, target: Option<[N; 2]>, v: Val, since: usize) -> Self {
-        Write { node, target, v, since, turn: 0, looks: 0, is_handler: false, is_unnamed: false, is_seen: Seen::No }
+        Write { node, target, v, since, turn: 0, looks: 0, is_handler: false, is_seen: Seen::No }
     }
 }
 /// A read of a list that was written before in this stretch: did it read what was written?
@@ -224,14 +223,7 @@ enum Rule {
     Instruction(Box<KeptByInstruction>),
 }
 
-/// Where a caller of the program has its position
-#[derive(Clone, Copy)]
-struct Caller {
-    name: PlaceName,
-    at: Option<(At, [F; 2])>,
-}
 struct Run {
-    program: Program,
     memory: Val,
     kept: super::kept::Run,
     is_child: bool,
@@ -253,7 +245,7 @@ struct Run {
     constants: Vec<ValueName>,
     named: Vec<ValueName>,
     ahead: Vec<ValueName>,
-    calls: Vec<Caller>, // Where the position of each caller lies, for a program that calls itself
+    calls: Vec<PlaceName>, // Where the position of each caller lies, for a program that calls itself
     position: Option<(At, [F; 2])>,
     looks: usize, // Entries of lists that were looked at
     wholes: HashSet<Holder>,

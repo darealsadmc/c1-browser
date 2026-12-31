@@ -1,8 +1,8 @@
 //! What a lift hears of the walk: from `selectByCall` to the end of `cut` in src/lift.js.
 
 use super::super::before_run::Spot;
-use super::super::code::{Code, Operand};
 use super::super::cutting::Site;
+use super::super::dispatch::{is_picked, picker_of, Kind};
 use super::super::ends::is_from_end;
 use super::super::eyes::Eyes;
 use super::super::memory::MOST_PASSED;
@@ -11,16 +11,16 @@ use super::super::names::{is_index, Program};
 use super::super::node::{Kind as Made, Node, Op, CHAR, LOOKED_UP, N, NONE};
 use super::super::place::{Holder, Keys, Place};
 use super::super::remembered::is_memory_at;
+use super::super::same_code::work_of;
 use super::super::state::{Called, Frame, State};
 use super::super::values_before::Name as ValueName;
 use super::super::words::{What, Word};
 use super::close::{is_register, Ending};
 use super::formulas::{variable_of, Home};
-use super::super::dispatch::{is_picked, picker_of, Kind};
 use super::writes::place_in;
-use super::{is_kept, At, Asked, Head, Late, Lift, Look, Mark, Moving, Rule, Stretch, Write};
+use super::{is_kept, Asked, At, Head, Late, Lift, Look, Mark, Moving, Rule, Stretch, Write};
 use crate::lifted::{is_it, Id};
-use crate::value::{Sign, Texts, Val};
+use crate::value::{Sign, Val};
 use std::collections::HashSet;
 use std::rc::Rc;
 
@@ -38,9 +38,9 @@ impl Asks {
         match (self.program, v) {
             (None, _) => false,
             (Some(Program::Text(key)), Val::Text(_)) => s.keys.known(v) == Some(key),
-            (Some(program), _) => s
-                .id_of(v)
-                .is_some_and(|id| program == Program::Object(id) || self.part_of.get(&id) == Some(&program)),
+            (Some(program), _) => {
+                s.id_of(v).is_some_and(|id| program == Program::Object(id) || self.part_of.get(&id) == Some(&program))
+            }
         }
     }
 }
@@ -48,7 +48,7 @@ impl Asks {
 impl Lift<'_> {
     // ---- Where it is
     pub(super) fn site(&self, s: &State) -> Site {
-        s.top().map_or((0, 0), |f| (f.code, f.last.map_or(0, |i| i.offset)))
+        s.top().map_or((0, 0), |f| s.code.site(f.code, f.last.map_or(0, |i| i.offset)))
     }
     /// Inside a function that the VM calls but that is no part of it, nothing belongs to the VM's instruction.
     pub(super) fn is_away(&self, s: &State) -> bool {
@@ -57,9 +57,6 @@ impl Lift<'_> {
     /// Nothing of the VM ran yet in this moment, in the second look.
     pub(super) fn is_before(&self) -> bool {
         !self.is_first && self.run.is_none()
-    }
-    fn is_set_up(&self) -> bool {
-        self.is_first && self.runs.is_empty()
     }
     pub(super) fn program_asked(&self) -> Asks {
         Asks { program: self.run.map(|run| self.runs[run].kept.program), part_of: self.part_of.clone() }
@@ -453,7 +450,12 @@ impl Lift<'_> {
         let Some((before, after)) = self.moved_by(s, &call, id) else { return };
         for n in 0..before.len().max(after.len()) {
             let (was, now) = (before.get(n), after.get(n));
-            let Some(key) = s.key(Val::Number(n as f64)).filter(|_| !matches!((was, now), (Some(was), Some(now)) if is_it(*was, *now))) else { continue };
+            let Some(key) = s
+                .key(Val::Number(n as f64))
+                .filter(|_| !matches!((was, now), (Some(was), Some(now)) if is_it(*was, *now)))
+            else {
+                continue;
+            };
             let cell = Place::new(id, key);
             match now {
                 Some(now) => self.puts_handler(s, cell, list, Val::Number(n as f64), *now),
@@ -467,13 +469,16 @@ impl Lift<'_> {
         if !self.tables.contains(&id) {
             return None;
         }
-        let values: Vec<Val> = call.args.iter().skip(1).map(|a| if *a == NONE { Val::Undefined } else { s.v(*a) }).collect();
+        let values: Vec<Val> =
+            call.args.iter().skip(1).map(|a| if *a == NONE { Val::Undefined } else { s.v(*a) }).collect();
         let is_whole = |v: &Val| matches!(v, Val::Number(x) if x.fract() == 0.0);
         if !values.iter().all(|v| s.is_code(*v) || matches!(v, Val::Undefined) || is_whole(v)) {
             return None;
         }
         let mut before = Vec::new();
-        while let Some(v) = s.key(Val::Number(before.len() as f64)).and_then(|key| self.placed.get(&Place::new(id, key))) {
+        while let Some(v) =
+            s.key(Val::Number(before.len() as f64)).and_then(|key| self.placed.get(&Place::new(id, key)))
+        {
             before.push(*v);
         }
         let after = super::super::moved::after(s.words.text(call.name), &before, &values)?;
@@ -484,8 +489,19 @@ impl Lift<'_> {
     // `list.some(f)` reads the list without a word in the trace, but f gets what it read.
     fn sees_entry(&mut self, s: &mut State, call: &Called, given: &[Val], rounds: i64) {
         const OVER: [&str; 13] = [
-            "forEach", "from", "map", "flatMap", "filter", "find", "findIndex", "findLast", "findLastIndex", "some", "every",
-            "reduce", "reduceRight",
+            "forEach",
+            "from",
+            "map",
+            "flatMap",
+            "filter",
+            "find",
+            "findIndex",
+            "findLast",
+            "findLastIndex",
+            "some",
+            "every",
+            "reduce",
+            "reduceRight",
         ];
         let name = s.words.text(call.name);
         let receiver = if name == "from" { call.args.first().copied().unwrap_or(NONE) } else { call.receiver };
@@ -529,7 +545,7 @@ impl Lift<'_> {
         let Some(run) = self.run.map(|run| self.runs[run].frame) else { return calls.into() };
         let is_it = s.top().is_some_and(|f| f.id == run);
         for f in s.frames.iter().rev().skip(1).take(if is_it { 0 } else { usize::MAX }) {
-            let call = (f.code, f.last.map_or(0, |i| i.offset));
+            let call = s.code.site(f.code, f.last.map_or(0, |i| i.offset));
             if calls.contains(&call) {
                 break; // One that calls itself
             }
@@ -594,12 +610,31 @@ impl Lift<'_> {
         self.through = through.map(|(name, at)| (self.id_of_word(s, name), at));
         true
     }
+    /// A function that others ran does more than to use its variables.
+    fn is_busy(&mut self, s: &State, code: u32) {
+        self.about.copies.is_busy(s.code.functions[code as usize].number);
+    }
     fn is_looked_up(s: &State, n: N) -> bool {
         let node = s.nodes.get(n);
-        if node.op == Op::Cell { !s.is_const(node.args[1]) } else { node.is(LOOKED_UP) }
+        if node.op == Op::Cell {
+            !s.is_const(node.args[1])
+        } else {
+            node.is(LOOKED_UP)
+        }
     }
 }
 
+// Whether an address that the program gave is anywhere on the way to a value: `R[C[p]].get`
+fn is_looked_up_on_the_way(s: &State, mut n: N) -> bool {
+    while n != NONE && s.nodes.get(n).op == Op::Cell {
+        let [object, key] = s.nodes.get(n).args;
+        if !s.is_const(key) {
+            return true;
+        }
+        n = object;
+    }
+    false
+}
 // What lies in a list now, as far as apply() passes it on
 fn entries_of(s: &mut State, list: N) -> Vec<N> {
     if list == NONE {
@@ -614,28 +649,6 @@ fn entries_of(s: &mut State, list: N) -> Vec<N> {
     }
     all
 }
-/// What tells the bytecode of a function from that of another one
-fn work_of(code: &Code, texts: &mut Texts, n: usize) -> Vec<u8> {
-    let of = &code.functions[n];
-    let mut all = format!("{}", of.parameters);
-    for i in &of.all {
-        all += &format!(" {}:{}", i.offset, code.names[i.name as usize].text);
-        all.extend(of.operands(i).iter().map(|operand| match operand {
-            Operand::Number(n) => format!(",{n}"),
-            Operand::Register(slot) => format!(",{}", of.name_of(*slot)),
-        }));
-    }
-    let mut all = all.into_bytes();
-    for v in &of.constants {
-        all.extend(match *v {
-            Val::Text(n) => texts.units(n).iter().flat_map(|unit| unit.to_le_bytes()).chain([1]).collect::<Vec<u8>>(),
-            Val::Number(x) => x.to_bits().to_le_bytes().to_vec(),
-            _ => vec![2],
-        });
-    }
-    all
-}
-
 impl Asks {
     pub fn is_holder(&self, id: Holder) -> bool {
         self.program.is_some_and(|program| program == Program::Object(id) || self.part_of.get(&id) == Some(&program))
@@ -669,7 +682,8 @@ impl Eyes for Lift<'_> {
     fn is_new(&self, s: &State, v: Val) -> bool {
         self.stretch.is_some()
             && !self.is_away(s)
-            && !(s.what(v) == Some(What::Function) && (self.is_first || self.about.ran.contains(s.about(v))))
+            && !(s.what(v) == Some(What::Function)
+                && (self.is_first || (self.about.ran.contains(s.about(v)) && !self.about.copies.is_copied(s.about(v)))))
     }
     fn is_in_step(&self, _: &State) -> bool {
         self.step.is_some()
@@ -703,6 +717,13 @@ impl Eyes for Lift<'_> {
             }
             return self.about.accesses.contains(&site) && self.goes_out(v, None, s);
         }
+        let number = s.code.functions[code as usize].number;
+        if self.is_first {
+            let site = self.site(s);
+            self.about.copies.called_from(site, number);
+        } else if self.about.copies.is_accessor(number) {
+            return false;
+        }
         self.goes_out(v, passes.then_some((call.name, usize::from(!is_receiver))), s)
     }
     fn is_access(&self, s: &State, object: N) -> bool {
@@ -717,6 +738,37 @@ impl Eyes for Lift<'_> {
     fn makes(&mut self, s: &mut State, v: Val) {
         if self.is_first && self.step.is_some() && !self.is_away(s) {
             self.of_handlers.extend(s.id_of(v));
+            self.about.copies.makes(s, self.run.unwrap_or_default(), v);
+        }
+    }
+    fn is_one_of_many(&self, s: &State, v: Val) -> bool {
+        self.step.is_some() && !self.is_away(s) && !self.is_first && self.about.copies.is_one_of_many(s, v)
+    }
+    fn is_copy(&self, _: &State, scope: Holder) -> bool {
+        !self.is_first && self.about.copies.has(scope)
+    }
+    fn asks_scopes(&self) -> bool {
+        self.is_first || self.about.copies.is_any()
+    }
+    fn uses_scope(&mut self, s: &mut State, level: i64, scope: Val) {
+        let (Some(run), Some(f), true) = (self.run, s.top(), self.step.is_some()) else { return };
+        let (of, from) = (s.function(f), f.forms.from);
+        if from != NONE && is_it(s.v(from), self.handler) {
+            return;
+        }
+        let copies = &mut self.about.copies;
+        if self.is_first {
+            if let Some(scope) = s.id_of(scope).filter(|_| from == NONE || !Self::is_accessor(s, from)) {
+                copies.found(s, run, of, from, level, scope);
+            }
+        } else if s.what(scope) == Some(What::Scope) && copies.is_several(of.number, level) {
+            copies.is_own_picked |= is_looked_up_on_the_way(s, from);
+        }
+    }
+    fn uses_own_scope(&mut self, s: &mut State, level: Option<i64>, scope: Val) {
+        let (Some(run), Some(f), true) = (self.run, s.top(), self.step.is_some() && self.is_first) else { return };
+        if let Some(scope) = s.id_of(scope).filter(|_| f.id == self.runs[run].frame) {
+            self.about.copies.is_of_loop(run, level, scope);
         }
     }
     fn is_input(&mut self, s: &mut State, at: N, holder: N) -> bool {
@@ -793,10 +845,8 @@ impl Eyes for Lift<'_> {
         if !is_away && self.stretch.is_some() {
             self.reads_place(s, [node, object, key]);
         }
-        let is_function = s.nodes.get(node).op == Op::Cell
-            && s.is_code(s.v(node))
-            && !s.is_native(s.v(node))
-            && s.v(object).is_ref();
+        let is_function =
+            s.nodes.get(node).op == Op::Cell && s.is_code(s.v(node)) && !s.is_native(s.v(node)) && s.v(object).is_ref();
         if let (true, Some(id)) = (is_function && !is_away && self.is_first && self.run.is_some(), s.id_of(s.v(node))) {
             self.about.handlers.found(id, s.nodes.get(node).cell);
         }
@@ -852,7 +902,11 @@ impl Eyes for Lift<'_> {
             let [a, b] = s.nodes.get(node).args;
             let (value, limit) = if s.is_const(b) { (a, b) } else { (b, a) };
             let is_small = matches!(s.v(limit), Val::Number(x) if x.abs() < TABLE);
-            if s.is_const(limit) && is_small && matches!(s.v(value), Val::Number(_)) && self.offer(s, Kind::Compare, value) {
+            if s.is_const(limit)
+                && is_small
+                && matches!(s.v(value), Val::Number(_))
+                && self.offer(s, Kind::Compare, value)
+            {
                 return self.picked(s, NONE, NONE);
             }
         }
@@ -1003,6 +1057,9 @@ impl Eyes for Lift<'_> {
         let is_outside = s.top().is_some_and(|f| f.forms.outside);
         let Some(call) = s.nodes.call(node).cloned() else { return };
         let is_fresh = s.words.text(call.name) == "fresh";
+        if self.is_first && is_outside && !is_fresh {
+            self.is_busy(s, s.top().map_or(0, |f| f.code));
+        }
         if self.step.is_none() {
             self.was_busy(s);
         }
@@ -1075,6 +1132,9 @@ impl Eyes for Lift<'_> {
             }
             let function = &s.code.functions[frame.code as usize];
             self.about.ran.insert(function.about.clone());
+            if let Some(caller) = s.top().filter(|caller| caller.forms.outside) {
+                self.is_busy(s, caller.code);
+            }
         }
         let called = s.frames.last().and_then(|f| f.call.clone().map(|call| (f.id, call)));
         if let Some((id, call)) = called.filter(|_| self.stretch.is_some() && !is_beside) {
@@ -1121,14 +1181,18 @@ impl Eyes for Lift<'_> {
         if self.step.is_some() {
             let at: Head = (head, self.called_from(s));
             if self.is_first {
-                let spots = self.stretch().writes.iter().filter_map(|(at, _)| spot_of(at).filter(|_| is_register(s, at)));
+                let spots =
+                    self.stretch().writes.iter().filter_map(|(at, _)| spot_of(at).filter(|_| is_register(s, at)));
                 let spots: Vec<Spot> = spots.collect();
                 self.about.each_step.goes_round(at.clone(), &spots);
             }
             self.close(s, &Ending::Loop(at.clone()));
             let each_step = &self.about.each_step;
-            let is_steady = |name: &super::PlaceName| !spot_of(At::Variable(*name)).is_some_and(|spot| each_step.changes_in_loops(spot));
-            let same_as = self.same_as.iter().filter(|(name, _)| is_steady(name)).map(|(name, n)| (*name, *n)).collect();
+            let is_steady = |name: &super::PlaceName| {
+                !spot_of(At::Variable(*name)).is_some_and(|spot| each_step.changes_in_loops(spot))
+            };
+            let same_as =
+                self.same_as.iter().filter(|(name, _)| is_steady(name)).map(|(name, n)| (*name, *n)).collect();
             self.stretch = Some(Stretch::new(Some(at), self.counter, same_as));
         }
         let only = self.opcode_node; // Which instruction this is does not change while it runs.

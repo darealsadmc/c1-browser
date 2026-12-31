@@ -248,6 +248,12 @@ that the browser itself calls. The others cannot change an answer, because V8 wr
 `[...list, 1]` as two steps, or says itself that a list stands in the code. They found a fault of `list-ends` in
 JavaScript, which calculated with the length of `list.length = 'ab'`.
 
+Then came `ScopeCopies` of `src/scope-copies.js`, the scopes that one function made more than once, with random programs
+whose registers are closures and that pick functions at the same place. A run is 16 reads there, and the numbers of the
+functions say which are busy and which run the interpreter again. 29 faults, 27 shown. Not shown: which place counts
+when functions of several scripts have one number, since these programs have no copies of functions. The other one
+cannot change an answer: a function only ever runs out of a node that holds it.
+
 `vm-states`, what a VM held at every step, is compared alone by `test/core-states.test.js`: random recordings, and then
 every question about every step and place. 3,000 of them had no difference. Of 40 planted faults 37 were shown; the other
 three cannot change an answer. How many bytes it takes (`bytes`) is not there yet. `values-before`, what variables hold
@@ -258,4 +264,28 @@ of `src/lift.js`. `test/core-cutting.test.js` compares each answer of 3,300 rand
 shown, and the other one cannot change an answer. The loops of a dispatcher are a set there, and their order is not
 compared.
 
-C1 does not use any of this yet: it waits for the rest of the lift.
+`same-code`, which functions of two recordings are the same and which were made from a text more than once, is compared
+alone by `test/core-same-code.test.js`: random functions in two recordings, with functions inside of them, loops and one
+thing changed here and there. 10,000 pairs had no difference. For that the tables say which constants are functions and
+have the digits of a BigInt. Of 45 planted faults 42 were shown; the other three cannot change an answer: two only save
+time, and a function that has its pair already finds no other one. This found a fault in JavaScript, which took NaN,
+Infinity, -Infinity and null for one constant. V8 cuts long texts off, so two functions that differ behind that count
+as the same on both sides.
+
+`one-name`, the one name that all variables with the same object get, and the names of what a run leaves behind, works on
+finished steps and is compared alone by `test/core-one-name.test.js`: random steps whose objects go from variable to
+variable in up to three runs. 32,000 of them had no difference, and neither had 236 lifts of random VMs, 62 of which
+got new names. Of 42 planted faults 39 were shown; the other three cannot change an answer, because the entry of an
+object is never the name of a variable. When two names of one object ask the same question and the recording has two
+answers, JavaScript takes the one that was asked first later, and Rust the one whose formula is newer.
+
+`walk/lift/` is the lift itself, `cut` and `lift` of `src/lift.js`: from the trace of a script to its runs, steps and
+formulas. `test/core-lift.test.js` compares all of it on random programs and on the VMs of the benchmark, with the
+parts that Rust does not have yet taken out of the JavaScript by `test/lift-without.js`. Those are:
+
+- `made-functions.js`, functions that a program makes and calls
+- a dispatcher that calls what it picked by a name or out of a tree (`call-sites.js`)
+- `VmStates` during a lift, and the walk in parts that long traces need
+- how a run ends, and the lists and variables that it began with
+
+C1 does not use any of this yet: it waits for these.

@@ -90,6 +90,9 @@ impl Lift<'_> {
         if parent.is_some() {
             let next = self.runs.len();
             self.stretch_mut().parents.push(next);
+            for n in entered.filter(|_| self.is_first).unwrap_or(s.frames.len())..s.frames.len() {
+                self.about.copies.is_guest(s.function(&s.frames[n]));
+            }
             self.pause(s, guests.clone());
         } else if self.run.is_some_and(|n| self.runs[n].kept.program != program || self.runs[n].frame != outer_id) {
             self.finish(s, Ending::Open);
@@ -213,7 +216,6 @@ impl Lift<'_> {
         let frame = s.frames[outer].id;
         let all: Vec<(ValueName, N)> = self.outside.iter().collect();
         let mut run = Run {
-            program,
             memory,
             kept: kept::Run {
                 program,

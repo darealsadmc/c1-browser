@@ -6,7 +6,7 @@ use crate::table::Bytes;
 use crate::value::{Sign, Texts, Val};
 use std::collections::HashMap;
 
-pub const MAGIC: u32 = 0x3357_3143; // "C1W3"
+pub const MAGIC: u32 = 0x3457_3143; // "C1W4"
 const MOST_REGISTERS: usize = 1 << 20;
 
 /// A register of a function by its place in the frame: `<this>`, `<context>`, `<closure>`, then r0, r1, … and a0, a1, …
@@ -190,6 +190,8 @@ type Sizes = Vec<(u32, Option<u32>)>;
 
 pub struct Function {
     pub number: u32,
+    /// The first one that does the same, by its place in the list, if this one is a copy of it: see same_code.rs
+    pub copy_of: Option<u32>,
     pub script: u32,
     pub start: u32,
     pub end: u32,
@@ -199,10 +201,20 @@ pub struct Function {
     pub all: Vec<Instruction>,
     operands: Vec<Operand>,
     pub constants: Vec<Val>,
+    /// Place of a constant -> where the function that it stands for begins in the script
+    pub inner: HashMap<u32, u32>,
+    /// The same -> the digits of a BigInt
+    pub digits: HashMap<u32, Vec<u16>>,
     registers: u32, // r0 and so on
     literals: HashMap<u32, Sizes>,
     /// As the trace describes a function
     pub about: String,
+}
+impl Code {
+    /// A place in the code, which all copies of a function share
+    pub fn site(&self, function: u32, offset: u32) -> (u32, u32) {
+        (self.functions[function as usize].copy_of.unwrap_or(function), offset)
+    }
 }
 impl Function {
     pub fn at(&self, offset: i64) -> Option<Instruction> {
@@ -545,6 +557,13 @@ impl Reader<'_, '_> {
         for _ in 0..self.number()? {
             constants.push(self.constant()?);
         }
+        let (mut inner, mut digits) = (HashMap::new(), HashMap::new());
+        for _ in 0..self.number()? {
+            inner.insert(self.number()?, self.number()?);
+        }
+        for _ in 0..self.number()? {
+            digits.insert(self.number()?, self.bytes.text()?);
+        }
         let mut literals = HashMap::new();
         for _ in 0..self.number()? {
             let offset = self.number()?;
@@ -557,6 +576,7 @@ impl Reader<'_, '_> {
         }
         let about = format!("{script}:{start}");
         Ok(Function {
+            copy_of: None,
             number,
             script,
             start,
@@ -566,6 +586,8 @@ impl Reader<'_, '_> {
             all,
             operands,
             constants,
+            inner,
+            digits,
             registers,
             literals,
             about,

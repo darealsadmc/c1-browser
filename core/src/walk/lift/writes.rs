@@ -6,7 +6,7 @@ use super::super::state::State;
 use super::super::values_before::Name as ValueName;
 use super::super::words::What;
 use super::formulas::{contains, variable_of};
-use super::{is_index, is_kept, Asked, At, Late, Lift, Look, Mark, Meeting, Stretch, Write};
+use super::{is_index, Asked, At, Late, Lift, Look, Mark, Meeting, Stretch, Write};
 use crate::lifted::{is_it, Origin, Seen};
 use crate::value::{Sign, Val};
 use std::collections::{HashMap, HashSet};
@@ -67,7 +67,8 @@ impl Lift<'_> {
         // What was written before a call that moved it lies elsewhere by now.
         let shifted = s.id_of(list).and_then(|id| stretch.shifted.get(&id).copied());
         let turn = shifted.and_then(|call| stretch.calls.iter().position(|c| *c == call));
-        let is_in = |w: &&Write| w.target.is_some_and(|[of, _]| is_it(s.v(of), list)) && turn.is_none_or(|n| w.since > n);
+        let is_in =
+            |w: &&Write| w.target.is_some_and(|[of, _]| is_it(s.v(of), list)) && turn.is_none_or(|n| w.since > n);
         let within: Vec<N> =
             stretch.writes.iter().map(|(_, w)| w).filter(is_in).filter_map(|w| w.target.map(|to| to[1])).collect();
         let found = within.iter().rposition(|to| is_same_place(s, s.v(*to), at));
@@ -203,7 +204,7 @@ impl Lift<'_> {
             stretch.unnamed.insert(id);
         }
         let write = stretch.write_into([object, key], node, s.v(node), stretch.calls.len());
-        stretch.writes.put_last(At::Unnamed(id, name), Write { is_unnamed: true, ..write });
+        stretch.writes.put_last(At::Unnamed(id, name), write);
     }
 
     // Where the code of the interpreter has a value from, if that is no argument of a function.
@@ -447,13 +448,13 @@ impl Lift<'_> {
         let stretch = self.stretch();
         stretch.writes.has(At::Cell(cell)) || stretch.aside.iter().any(|(other, ..)| *other == cell)
     }
-    /// A read of something that has a name in memory
-    pub(super) fn is_kept_read(&self, s: &State, object: N, key: N) -> bool {
-        is_kept(s, s.v(object), s.v(key))
-    }
 }
 pub(super) fn place_in(s: &State, node: N) -> N {
-    if s.nodes.get(node).op == Op::Cell { s.nodes.arg(node, 1) } else { NONE }
+    if s.nodes.get(node).op == Op::Cell {
+        s.nodes.arg(node, 1)
+    } else {
+        NONE
+    }
 }
 /// A call that only makes something
 fn is_making(s: &State, n: N) -> bool {

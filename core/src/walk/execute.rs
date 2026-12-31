@@ -200,7 +200,7 @@ impl<E: Eyes> Walk<'_, E> {
         if s.is_numeric(node) {
             return node;
         }
-        let site = s.top().map(|f| (f.code, f.last.map_or(0, |i| i.offset)));
+        let site = s.top().map(|f| s.code.site(f.code, f.last.map_or(0, |i| i.offset)));
         let is_text = site.is_some_and(|site| s.as_texts.contains(&site));
         if number(s.v(node)).is_some() && !s.is_in_memory(node) && !is_text {
             self.eyes.counts(&mut self.state, node);

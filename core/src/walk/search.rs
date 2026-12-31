@@ -9,6 +9,7 @@ use super::host::Host;
 use super::lift::passes;
 use super::own::OwnConstants;
 use super::place::{small_id, Holder, Key, Keys, Place, Set, BEFORE, EVAL, GLOBAL, SCOPE};
+use super::same_code::join_copies;
 use super::state::{Gives, LongTexts, Own, Page, Settings, Shared, Skipped, State};
 use super::ways::{writers, Silent, Ways};
 use super::{code, Walk};
@@ -19,7 +20,7 @@ use crate::table::{long_texts, Bytes};
 use crate::value::{Texts, Val};
 use std::collections::HashMap;
 
-const VERSION: u32 = 4; // Of question and answer, as in src/core.js
+const VERSION: u32 = 5; // Of question and answer, as in src/core.js
 const WIDER: u64 = 4; // Times as many steps are looked at when too few of them were left
 const ENOUGH: f64 = 0.5; // Of the steps that were asked for
 const WRONG: Fault = Fault::Tables("the name of an object");
@@ -333,6 +334,11 @@ pub fn lifted(question: &[u8], host: &dyn Host) -> Result<Option<(Formulas, Lift
     }
     let mut trace = trace_of(known, &code, host, size);
     let Some(found) = dispatch::find(&mut trace, &settings, &plain, &asked)? else { return Ok(None) };
+    let picker = code.functions[found.chosen.site.0 as usize].number;
+    let Trace { constants, in_source, mut texts, shared, unwatched, look, stopped, .. } = trace;
+    let mut code = code;
+    join_copies(&mut code, &mut texts, Some(picker));
+    let mut trace = Trace { code: &code, host, size, constants, in_source, texts, shared, unwatched, look, stopped };
     let most = if found.is_plain { asked.plain_steps } else { asked.steps };
     let asked = passes::Asked { standard, silent, most, most_formulas, scopes };
     passes::lift(&mut trace, &settings, &plain, found, &asked).map(Some)

@@ -83,7 +83,7 @@ impl Lift<'_> {
                 let all = &mut self.all;
                 Val::Text(*self.texts.entry(n).or_insert_with(|| all.text_of(s.texts.units(n))))
             }
-            Val::Object(_) => s.id_of(v).map_or(Val::Other, Val::Object),
+            Val::Object(_) => told_id(s, v).map_or(Val::Other, Val::Object),
             v => v,
         }
     }
@@ -187,7 +187,11 @@ impl Lift<'_> {
     pub(super) fn goal_of(&mut self, s: &mut State, next: N) -> N {
         let Unit { address, .. } = self.unit_at(s, next);
         let node = s.nodes.get(address);
-        if node.op == Op::Number && matches!(s.v(node.args[0]), Val::Number(_)) { node.args[0] } else { address }
+        if node.op == Op::Number && matches!(s.v(node.args[0]), Val::Number(_)) {
+            node.args[0]
+        } else {
+            address
+        }
     }
     // An address that the instruction went to, or the position that it set for that. Otherwise nothing.
     fn gone_to(&mut self, s: &mut State, node: N, goal: N) -> Option<F> {
@@ -631,4 +635,8 @@ pub(super) struct Home {
     pub page: Val,
     pub name: u32,
     pub v: Val,
+}
+/// The number that an answer has for an object. Scopes that there are copies of are numbered behind all others.
+pub(super) fn told_id(s: &State, v: Val) -> Option<u32> {
+    s.id_of(v).map(|id| s.id_text(id).unwrap_or(id))
 }

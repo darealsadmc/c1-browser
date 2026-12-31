@@ -242,7 +242,8 @@ impl<E: Eyes> Walk<'_, E> {
         let s = &mut self.state;
         if is_native && text == "bind" {
             if let Some(id) = s.id_of(v) {
-                let mut is_known = |s: &mut State, n: N| (s.is_const(n) || s.v(n).is_ref()) && !self.eyes.is_given(s, n);
+                let mut is_known =
+                    |s: &mut State, n: N| (s.is_const(n) || s.v(n).is_ref()) && !self.eyes.is_given(s, n);
                 let is_fixed = [receiver].iter().chain(args).all(|n| *n != NONE && is_known(s, *n));
                 s.bound.insert(id, Bound { target: receiver, args: args.clone(), epoch: s.epoch, is_fixed });
             }

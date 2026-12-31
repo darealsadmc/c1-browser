@@ -17,6 +17,10 @@
 //!
 //! c1-compare instructions FILE: what each address of a program did, see nodes.rs.
 //!
+//! c1-compare same-code FILE: which functions are the same, see same_code.rs.
+//!
+//! c1-compare one-name FILE: the names that a lift has for one object, see one_name.rs.
+//!
 //! c1-compare written FILE: the instructions with their operands, also those that never ran, see written.rs.
 //!
 //! c1-compare taint FILE: where values came from, see taint.rs.
@@ -39,8 +43,10 @@ mod keys;
 mod lifts;
 mod loops;
 mod nodes;
+mod one_name;
 mod pops;
 mod said;
+mod same_code;
 mod searches;
 mod settled;
 mod states;
@@ -692,15 +698,20 @@ fn main() -> ExitCode {
         "states" => states::told,
         "lift" => whole::told_all,
         "instructions" => nodes::told_all,
+        "one-name" => one_name::told_all,
         "regexp" => searches::searched,
         "algorithms" => algorithms::named,
         "pops" => pops::told_all,
         "said" => said::told_all,
+        "same-code" => same_code::told_all,
         "settled" => settled::told_all,
         "taint" => taint::told_all,
         "written" => written::told_all,
         _ => {
-            eprintln!("c1-compare before|formulas|flow|frames|loops|explain|keys|instructions|lift|regexp|algorithms|pops|said|settled|states|taint|written FILE");
+            eprintln!(
+                "c1-compare before|formulas|flow|frames|loops|explain|keys|instructions|lift|one-name|regexp|algorithms|\
+                 pops|said|same-code|settled|states|taint|written FILE"
+            );
             return ExitCode::FAILURE;
         }
     };

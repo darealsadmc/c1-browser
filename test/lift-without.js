@@ -3,16 +3,12 @@
 import { registerHooks } from 'node:module';
 
 const WITHOUT = {
-  'one-name.js': 'export const giveOneName = () => {}; export const nameOutputs = () => {};',
   'made-functions.js': `export class MadeFunctions {
     asked = new Set();
     watch() {} makes() {} enter() {} marks() {} found() {} reads() {} wrote() {} refuse() {} settle() {}
     staysWhole() { return false; } callsStay() { return false; } isWritten() { return false; }
     codeOf() { return null; } of() { return null; } takesOf() { return null; } texts() { return new Map(); }
   }`,
-  'scope-copies.js': (source) => `${source}
-    ScopeCopies.prototype.settle = () => {};
-    ScopeCopies.prototype.isOneOfMany = ScopeCopies.prototype.isCopied = () => false;`,
 };
 registerHooks({
   load(url, context, next) {
