@@ -32,7 +32,7 @@ import { Beginning, cellOf, Guests, wayTo } from './guests.js';
 import { addressLists, blockOf, functionsOf, instructionsOf } from './instructions.js';
 import { inLines, joinLetters } from './letters-together.js';
 import { callsAtOnce, NamedFunctions } from './named-functions.js';
-import { withObjects } from './listing-names.js';
+import { resultsInPlace, withObjects } from './listing-names.js';
 import { NeverRan } from './never-ran.js';
 import { openParts } from './open-parts.js';
 import { headingOf, interpreterIn } from './program-heading.js';
@@ -1652,9 +1652,12 @@ function listing(instructions, found, names) {
     const n = found.get(b.id);
     const ways = b.ways.map((w) => {
       const when = w.conditions.map(([f, answer]) => show(answer ? f : ['!', f])).join(' && ');
-      const does = atOnce(w.effects, { show, statement });
+      const asked = w.conditions.map(([f]) => f);
+      const parts = { calls: w.calls, effects: w.effects, asked, end: [w.end.returns].filter(Array.isArray) };
+      const { calls, effects, inside } = resultsInPlace(parts, show);
+      const does = atOnce(effects, { show, statement });
       const go = w.end.returns
-        ? `return ${show(w.end.returns)}`
+        ? `return ${show(inside(w.end.returns))}`
         : w.end.go !== undefined
           ? `-> ${w.end.go}`
           : w.end.stop;
@@ -1665,7 +1668,7 @@ function listing(instructions, found, names) {
         go,
         next,
         ran: w.seen,
-        calls: w.calls.map((f) => show(f)),
+        calls,
         open: openParts(formulasIn(w), names),
       };
     });

@@ -17,6 +17,8 @@
 //!
 //! c1-compare written FILE: the instructions with their operands, also those that never ran, see written.rs.
 //!
+//! c1-compare taint FILE: where values came from, see taint.rs.
+//!
 //! c1-compare algorithms FILE: names the known algorithms in the programs of a file, see algorithms.rs.
 //!
 //! c1-compare states FILE: what a VM held at every step, see states.rs.
@@ -34,6 +36,7 @@ mod said;
 mod searches;
 mod settled;
 mod states;
+mod taint;
 mod written;
 
 use c1_core::flow::carried::{reached, Says};
@@ -682,9 +685,10 @@ fn main() -> ExitCode {
         "pops" => pops::told_all,
         "said" => said::told_all,
         "settled" => settled::told_all,
+        "taint" => taint::told_all,
         "written" => written::told_all,
         _ => {
-            eprintln!("c1-compare formulas|flow|frames|loops|explain|keys|instructions|regexp|algorithms|pops|said|settled|states|written FILE");
+            eprintln!("c1-compare formulas|flow|frames|loops|explain|keys|instructions|regexp|algorithms|pops|said|settled|states|taint|written FILE");
             return ExitCode::FAILURE;
         }
     };

@@ -281,6 +281,17 @@ const FAILS = {
 };
 // How long a list is in the middle of an instruction hangs on what it was before.
 const LENGTHS = {
+  'own lists that are moved from their end': `let s = 0; for (let i = 0; i < 40; i++) { const l = [i, i + 1, i + 2];
+    if (i % 2 === 0) { const x = [i]; s += x[0]; } l.reverse(); s += l[0] * 3 + l[2]; } for (let i = 0; i < 40; i++) {
+    const l = [i, i + 1, i + 2]; if (i % 2 === 0) { const x = [i]; s += x[0]; } l.fill(i * 2, -2);
+    s += l[2] + l[1] + l[0]; } for (let i = 0; i < 40; i++) { const l = [i, i + 1, i + 2]; if (i % 2 === 0) {
+    const x = [i]; s += x[0]; } const u = l.splice(-2, 1, 5, i); s += u[0] + l[1] + l[0] + l[3] + l.shift(); } s;`,
+  'the length of another list': `const a = [[1, 2], [3], [4, 5, 6]], b = [[1, 2, 3], [7, 8], [9, 9, 9, 9]]; let s = 0;
+    for (let i = 0; i < 12; i++) { const l = a[i % 3], m = b[i % 3]; l[m.length] = i; s += l.length;
+    l[m.length + 1] = 2; s += l.length; l.length = 1 + i % 2; m[l.length + 3] = 1; s += m.length; m.length = 3; } s;`,
+  'less than nothing': `const all = [[1], [2, 3], [4]]; let s = 0; for (let i = 0; i < 12; i++) { const l = all[i % 3];
+    l.pop(); l.pop(); l.pop(); s += l.length; l.push(1); s += l.length; l.length = 0; l.push(2); l.push(3); l.pop();
+    l.pop(); l.pop(); s += l.length; l.push(4); s += l[0] + l.length; } s;`,
   'splice with counts': `let s = 0; for (let i = 0; i < 6; i++) { const l = [1, 2, 3, 4, i]; const t = l.splice(1,
     i % 3); s += t.length + l.length; const u = l.splice(-1); s += u[0]; l.splice(0, 1, 9, 8); s += l[0];
     const n = l.length; s += l.splice(n - 1, 1).length; } s;`,
