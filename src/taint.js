@@ -217,6 +217,7 @@ export class Taint {
       enter: (frame, caller, passed) => {
         watch.enter?.(frame, caller, passed);
         frame.passed = passed;
+        frame.spread = passed.list ?? spreadBy(caller?.call);
         frame.each = this.#each(frame, caller);
         if (!caller && this.#promises.hasReactions(frame.code)) frame.each = { reacts: true };
       },
@@ -599,24 +600,41 @@ export class Taint {
   }
   // `arguments` and `...rest` hold what the function was given.
   #arguments(frame, id, name) {
-    const { passed, code, regs } = frame;
-    const { list, at } = passed;
+    const { passed, code, regs, spread } = frame;
+    const at = passed.list ? passed.at : passed.length;
     const named = code.params - 1; // Without `this`
     const from = name === 'CreateRestParameter' ? named : 0;
-    const length = list ? this.#lists.lengthOf(list.v) : 0;
-    const count = Math.max(list ? at - 1 + (length ?? 0) : passed.length - 1, 0);
-    const given = (n) => (list && n + 1 >= at ? this.#fields.get(list.v.id)?.get(n + 1 - at) : passed[n + 1]);
+    const { length, entries } = (spread && passed.length && this.#spreadOf(spread.v, spread)) || {};
+    const count = Math.max(spread ? at - 1 + (length ?? 0) : 0, passed.length - 1);
+    const given = (n) => (length !== undefined && n + 1 >= at ? entries.get(n + 1 - at) : passed[n + 1]);
     for (let n = from; n < Math.max(count, named); n++) {
       const node = regs.get(`a${n}`)?.node ?? given(n);
       if (node && (n < count || !passed.length)) this.#put(id, n - from, node);
     }
-    if (list && length !== undefined) {
-      this.#copied({ id }, [list.v], true);
+    if (length !== undefined) {
+      this.#copied({ id }, spread.v instanceof Ref ? [spread.v] : [], true);
+      return;
+    }
+    if (spread && passed.length) {
+      // The entries of a Set, of an iterator and the like: which one is where is not followed.
+      this.#touch({ id }, made([spread]), maybe(made([spread])), []);
+      this.#born.add(id);
       return;
     }
     // When nobody saw the call, there can be more of them.
     const all = Array.from({ length: count }, (_, n) => n < named || passed[n + 1]);
     if (passed.length && all.every(Boolean)) this.#born.add(id);
+  }
+  // What `...value` gives one by one: { length, entries }, place -> node, or null when that is not known.
+  #spreadOf(v, node) {
+    if (typeof v !== 'string') {
+      const length = this.#lengthOf(v);
+      return length === undefined ? null : { length, entries: this.#fieldsOf(v) };
+    }
+    const entries = new Map();
+    let at = 0;
+    for (const char of v) entries.set(entries.size, partOf(node, (at += char.length) - char.length, char));
+    return { length: entries.size, entries };
   }
 
   #load(node, object, key) {
@@ -1973,6 +1991,9 @@ export class Taint {
 
 // Sources that are known already.
 const fixed = (from) => ({ op: 'fixed', args: [], v: OTHER, from });
+// What a function was given with `...`, if its caller did that. A getter runs without a call.
+const spreadBy = (call) =>
+  call?.isSpread && (call.name === 'call' || !isNative(call.callee?.v)) ? call.args.at(-1) : undefined;
 // The trace writes no symbols down, and a private name is one.
 const isSymbol = ({ v }) => typeof v === 'symbol' || v instanceof Ref;
 // Values that the trace does not tell where they were made, such as the bytes of getRandomValues().

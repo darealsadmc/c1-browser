@@ -81,6 +81,35 @@ test('all of a list has all that is in it, for certain', { skip }, async () => {
 
 // --- Random programs ---
 
+test('what a function is given with `...` keeps its sources, whatever is spread', { skip }, async () => {
+  const said = async (code) => {
+    const [found] = await handedOut(`const r = ${R}, all = (...a) => a.join('_'); Symbol.for(String(${code}));`);
+    return found?.[1] ?? 'constant';
+  };
+  const [sure, may] = ['Math.random:value', 'Math.random:maybe'];
+  const wanted = {
+    'all(...new Float64Array([r, 2]))': sure,
+    'all(...new Float64Array([r, 2])).split("_")[1]': 'constant',
+    '((...a) => a[1])(...new Float64Array([r, 2]))': 'constant',
+    '(function () { return arguments[1]; })(0, ...new Float64Array([r, 2]))': sure,
+    'all(1, ...String(r))': sure,
+    'all(1, ..."abc")': 'constant',
+    '((...a) => a[2])(1, ...("x" + r))': sure,
+    '((...a) => a[1])(1, ...("x" + r))': 'constant',
+    'all(1, ...new Set([r, 2]))': sure,
+    '((...a) => a[1])(1, ...new Set([r, 2]))': may,
+    'all(1, ...new Map([[r, 2]]))': sure,
+    'all(1, ...[r].values())': sure,
+    'all(1, ...(function* () { yield r; })())': sure,
+    'all(1, ...new Set([5, 2]))': 'constant',
+    'new (class { constructor(...a) { this.a = a; } })(1, ...String(r)).a.join("")': sure,
+    'all.call(null, 1, ...new Set([r]))': sure,
+  };
+  const found = {};
+  for (const code of Object.keys(wanted)) found[code] = await said(code);
+  assert.deepEqual(found, wanted);
+});
+
 function programs(seed) {
   let state = seed;
   let next = 1000;
