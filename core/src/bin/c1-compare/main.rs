@@ -21,12 +21,15 @@
 //!
 //! c1-compare algorithms FILE: names the known algorithms in the programs of a file, see algorithms.rs.
 //!
+//! c1-compare before FILE: what variables hold before a run, see before.rs.
+//!
 //! c1-compare states FILE: what a VM held at every step, see states.rs.
 //!
 //! What JSON cannot hold is an object with one name: `{"u": 0}` is undefined, `{"n": "-0"}` a number, `{"b": "5"}` a
 //! BigInt, `{"o": 3}` an object, `{"x": 0}` a value that the recording did not keep.
 
 mod algorithms;
+mod before;
 mod keys;
 mod lifts;
 mod loops;
@@ -677,6 +680,7 @@ fn main() -> ExitCode {
         "frames" => opened,
         "loops" => loops::unrolled,
         "explain" => lifts::explained,
+        "before" => before::told_all,
         "keys" => keys::told,
         "states" => states::told,
         "instructions" => nodes::told_all,
@@ -688,7 +692,7 @@ fn main() -> ExitCode {
         "taint" => taint::told_all,
         "written" => written::told_all,
         _ => {
-            eprintln!("c1-compare formulas|flow|frames|loops|explain|keys|instructions|regexp|algorithms|pops|said|settled|states|taint|written FILE");
+            eprintln!("c1-compare before|formulas|flow|frames|loops|explain|keys|instructions|regexp|algorithms|pops|said|settled|states|taint|written FILE");
             return ExitCode::FAILURE;
         }
     };

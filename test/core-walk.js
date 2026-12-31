@@ -321,6 +321,7 @@ class Listener {
       branch: (node, answer, _, { offset }) => {
         hear('branch', [node], [yes(answer), offset]);
         const f = this.shadow.frames.at(-1);
+        this.helpQuietly((helped) => helped.branch(node, f, { offset }));
         this.helpQuietly((helped) => helped.asks([f.code.number, lastOf(f)], node));
         cutInside();
       },

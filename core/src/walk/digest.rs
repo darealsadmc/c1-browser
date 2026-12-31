@@ -437,7 +437,7 @@ impl<const IS_PROGRAM: bool> Eyes for Digest<IS_PROGRAM> {
     }
     fn head(&mut self, s: &mut State, offset: u32) {
         self.hear(s, "head", &[], &[offset]);
-        self.help_quietly(s, |helped, _| helped.head());
+        self.help_quietly(s, |helped, s| helped.head(s));
         if self.how & CUT != 0 {
             s.cut();
         }
@@ -459,6 +459,7 @@ impl<const IS_PROGRAM: bool> Eyes for Digest<IS_PROGRAM> {
     }
     fn branch(&mut self, s: &mut State, node: N, answer: bool, at: u32) {
         self.hear(s, "branch", &[node], &[yes(answer), at]);
+        self.help_quietly(s, |helped, s| helped.branch(s, node, at));
         self.help_quietly(s, |helped, s| helped.asks(s, node));
         self.cut_inside(s);
     }

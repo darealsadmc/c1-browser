@@ -919,4 +919,5 @@ pub(super) const CALL: Call = Call {
     is_passed: false,
     kind: Kind::Plain,
     length: 0.0,
+    site: 0,
 };

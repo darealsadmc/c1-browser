@@ -268,6 +268,122 @@ export function changesOf(seed) {
     ${lines.join('\n    ')}
   })([4, 5, 6], globalThis.crypto);`;
 }
+// Lists and objects that the code spells out. Some are only read, others are written, compared, kept or handed on.
+export function literalsOf(seed) {
+  const next = randomFrom(seed);
+  const below = (n) => next() % n;
+  const any = (all) => all[below(all.length)];
+  const v = () => any(['1', '2', `'ab'`, 'null', 'true', '-0', '1.5', 'undefined', '[7]', 'k', '300']);
+  const list = () => `[${Array.from({ length: 1 + below(5) }, v).join(', ')}]`;
+  const table = () => any([list, list, () => `{ x: ${v()}, y: ${v()}, 1: ${v()} }`, () => '[]', () => '{}'])();
+  const key = () => any(['0', '1', '2', 'i % 3', 'c[p]', 'c[p++] % 4', `'1'`, `'x'`, `'length'`, `i & 1 ? 'x' : 'y'`]);
+  const read = () => `s += String(${table()}[${key()}]);`;
+  const line = () =>
+    any([
+      read, read, read, () => `t = ${table()}; s += t[${key()}];`, () => `t = ${table()}; try { t[${key()}] = ${v()}; } catch {} s += t[${key()}];`,
+      () => `{ const own = ${table()}; for (let n = 0; n < 2; n++) s += own[${key()}]; }`, () => `kept = ${table()};`, () => `s += kept[${key()}];`,
+      () => `s += peek(${table()}, ${key()});`, () => `if (${table()} === kept) s++;`, () => `o.f = ${table()}; s += o.f[${key()}];`,
+      () => `t = ${table()}; if (i > 1) t[1] = i; s += t[1];`, () => `s += ${list()}.length;`, () => `[t, kept] = [kept, t];`, () => `s += typeof ${table()}[${key()}];`,
+    ])(); // prettier-ignore
+  const lines = Array.from({ length: 4 + below(6) }, line);
+  return `(function (c) { let s = '', p = 0, t = [1, 2], kept = [3, 4]; const o = {}, k = c[1], peek = (from, at) => from[at];
+    for (let i = 0; i < 5; i++) {
+      ${lines.join('\n      ')}
+    }
+    return s; })(new Uint8Array([0, 2, 1, 3, 0, 1, 1, 2, 0, 3, 1, 0, 2, 2, 1, 0, 0, 1, 2, 3, 1, 1, 0, 2, 3, 1, 0, 0, 2, 1]));`;
+}
+// What an interpreter does before the first instruction of its program: objects of its own and some that came in,
+// copies of them, values that stand in the code and others that an input decides. Then everything is read.
+export function setupsOf(seed) {
+  const next = randomFrom(seed);
+  const below = (n) => next() % n;
+  const any = (all) => all[below(all.length)];
+  const names = ['a', 'b', 'd', 'e', 'given', 'this.k', 'this.o'];
+  const one = () => any(names);
+  const key = () => any(['0', '1', '2', `'1'`, `'x'`, `'y'`, `'length'`]);
+  const v = () =>
+    any([
+      '1',
+      '5',
+      `'ab'`,
+      'null',
+      'x',
+      'x + 1',
+      'n',
+      'n * 2',
+      '3 * n',
+      'Math.abs(n)',
+      'here',
+      'here - here',
+      '-x',
+      'given',
+      one(),
+    ]);
+  const list = () =>
+    `[${Array.from({ length: below(4) }, () => any(['1', '7', 'x', 'n', '[4, 5]', '{ x: 3 }', '...given', '...a'])).join(', ')}]`;
+  const object = () =>
+    any([
+      '{ x: 0, y: 4 }',
+      '{ x: [1, 2], y: { x: 5 } }',
+      '{}',
+      '{ x }',
+      '{ x: n, 1: 2 }',
+      'new Two(4)',
+      'new Two(x)',
+      '[1, [2, 3], 4]',
+      '[8, 9]',
+    ]);
+  const made = () =>
+    any([
+      list, object, object, () => 'new Map()', () => 'new WeakMap()', () => 'new Map([[1, 2]])', () => 'new Array(3)', () => 'new Array()', () => `[...${one()}]`,
+      () => `[...${one()}, 1]`, () => `${one()}.slice(${any(['', '', '1'])})`, () => `${one()}.concat(${any(['', '[1]'])})`, () => `Array.from(${one()})`, () => `own(${one()})`, () => `${one()}[${key()}]`,
+      () => 'Object.assign({ x: 1 }, a)',
+    ])(); // prettier-ignore
+  const changed = (at) => `${at}[${any(['0', '1', `'0'`])}] = ${v()};`;
+  const line = () =>
+    any([
+      () => `for (let i = 0; i < 2; i++) { n = ${any(['n * 2', 'n + x', 'n + i', 'i'])}; ${one()}[${any(['i', '0', `'x'`])}] = ${any(['n', 'i', 'n + 1', 'x'])}; }`,
+      () => `a = [8, 9, [1, 2]]; ${changed('a')} b = ${any(['a.slice()', '[...a]', 'a.concat()', 'Array.from(a)', 'own(a)', '[...a, 1]', 'a.slice(1)'])}; ${any(['', changed('b')])}`,
+      () => `${one()} = ${made()};`, () => `${one()} = ${made()};`, () => `${one()} = ${made()};`, () => `${one()}[${key()}] = ${v()};`, () => `${one()}[${key()}] = ${v()};`, () => `n = ${v()};`,
+      () => `if (${any(['x > 1', 'x > 9', 'n > 1', 'here > 1', `${one()}[0] > 1`])}) ${one()}[${key()}] = ${any(['3', '4', 'x'])};`, () => `if (x > 1) { set(${one()}); }`,
+      () => `Object.freeze(${one()});`, () => `JSON.stringify(${one()});`, () => `set(${one()}, ${v()});`, () => `${one()}.push(${v()});`, () => `n = ${one()}[${key()}];`, () => `${one()}.set?.(1, 2);`,
+    ])(); // prettier-ignore
+  const some = (most) => Array.from({ length: 1 + below(most) }, () => `try { ${line()} } catch {}`).join('\n    ');
+  const start = any([
+    'new VM(given, x).run(5)',
+    'new VM(given, x).run()',
+    'new VM([1, 2], 3).run(given)',
+    'new VM(a, 2).run(a)',
+    'new VM(given, a).run({ x: a })',
+    'const vm = new VM(given, 1); vm.run(vm)',
+    'const vm = new VM([1, 2], 1); vm.run([vm.k])',
+    'const go = () => new VM(a, 1).run(); go()',
+  ]);
+  return `const [a, x] = [[5, 6, 7], 2]; const from = JSON.parse('{ "x": [1, 2, 3], "n": 2 }');
+  class Two { constructor(x) { this.x = x; this.y = [x, 1]; } }
+  const own = (list) => { const all = []; all[0] = list; all[1] = 2; return all; };
+  const set = (o, v = 6) => { o[1] = v; o.x = 1; };
+  class VM {
+    constructor(given, x) {
+    let n = 1, a = [1, 2], b = { x: 1 }, d = a, e = given; const here = Date.now() % 3; this.k = given; this.o = {};
+    ${some(5)}
+    this.all = [a, b, d, e];
+    }
+    run(given, x = from.n) {
+    let n = 2, [a, b, d, e] = [[3], { x: [1, 2] }, null, this.k]; const here = Date.now() % 3;
+    ${some(9)}
+    const all = [a, b, d, e, given, this.k, this.o, this];
+    let s = '';
+    for (let i = 0; i < 3; i++) for (const o of all) {
+      if (!o) continue;
+      s += typeof o[0] + typeof o[1] + typeof o[2] + typeof o.x + typeof o.y + typeof o.length;
+      for (const p of [o[0], o[1], o.x, o.y]) if (typeof p === 'object' && p) s += typeof p[0] + typeof p[1] + typeof p.x + typeof p.length;
+    }
+    return s;
+    }
+  }
+  (function (given, x, a) { ${start}; })(from.x, from.n, [1, 2]);`;
+}
 const NO_NAMES = new Set(['new', 'Set', 'flatMap', 'names', 'split']);
 const [SEED, COUNT] = [Number(process.env.C1_SEED ?? 1), Number(process.env.C1_COUNT ?? 24)];
 const RANDOM = Object.fromEntries(Array.from({ length: COUNT }, (_, n) => [`random ${SEED + n}`, programOf(SEED + n)]));
@@ -295,6 +411,18 @@ for (let n = 0; n < Math.min(COUNT, 60); n++)
       const found = compared(records, way);
       assert.ok(found.isEqual, `${found.eye} in step ${found.step}\n${JSON.stringify(found.lines, null, 1)}`);
     }
+  });
+for (let n = 0; n < COUNT; n++)
+  test(`the helpers know the same literals of ${SEED + n}`, { skip: noCore || noHook }, async () => {
+    const [records] = await traceOf(literalsOf(SEED + n));
+    const found = compared(records, WAYS['with the helpers of the lift']);
+    assert.ok(found.isEqual, `${found.eye} in step ${found.step}\n${JSON.stringify(found.lines, null, 1)}`);
+  });
+for (let n = 0; n < 2 * COUNT; n++)
+  test(`the helpers know the same before a run of ${SEED + n}`, { skip: noCore || noHook }, async () => {
+    const [records] = await traceOf(setupsOf(SEED + n));
+    const found = compared(records, WAYS['with the helpers of the lift']);
+    assert.ok(found.isEqual, `${found.eye} in step ${found.step}\n${JSON.stringify(found.lines, null, 1)}`);
   });
 for (let n = 0; n < Math.min(COUNT, 40); n++)
   test(`the helpers know the same views of ${SEED + n}`, { skip: noCore || noHook }, async () => {
