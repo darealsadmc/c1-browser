@@ -5,6 +5,7 @@ pub mod fault;
 pub mod steps;
 pub mod table;
 pub mod value;
+pub mod walk;
 
 use fault::Fault;
 use steps::{Hole, Reader, Way};
@@ -21,6 +22,12 @@ pub fn index(tables: &[u8], steps: &[u8], goes_on: bool) -> Result<Vec<u8>, Faul
     let mut reader = Reader::new(&programs, texts, &constants, in_source, steps);
     reader.run(goes_on)?;
     Ok(written(&reader))
+}
+
+/// Walks through a trace and gives one number for all that its eyes hear. test/core-walk.js says what stands where.
+/// `clock`: microseconds, from any beginning. The core has none of its own.
+pub fn walk(question: &[u8], clock: &dyn Fn() -> u64) -> Result<Vec<u8>, Fault> {
+    walk::digest::answer(question, clock)
 }
 
 fn written(reader: &Reader) -> Vec<u8> {
