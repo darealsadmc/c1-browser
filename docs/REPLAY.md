@@ -113,7 +113,12 @@ What is compared (`src/sent-fields.js`):
 | `Referer` | between the two replays: on the way to a server it can be made shorter |
 | cookies that a script can read | their values at the end of the run |
 
-A replay opens no connection of its own. The address of a WebSocket is compared, but its messages are missing: `not_compared` counts those of the
+**WebSockets.** A replay opens no connection of its own. Since build 53 the engine takes the place of the server (`engine/socket_tape.h`,
+`src/socket-table.js`): the page's connection opens as it did, gets each recorded message as soon as the page has sent as many as it had sent
+then, and ends in the same way. What the page sends is compared with the recording and goes nowhere. A connection that the recording does not
+have breaks at once. Where a message was recorded only in part, the messages end there.
+
+In older builds, and always for WebTransport and data channels, the messages are missing: `not_compared` counts those of the
 recording and names the connections, and "same" becomes `undecided`, also in `try_script` and `probe_map`. With `where`, `test` still decides about
 fields that are in no message.
 It names requests as well whose body one of the runs did not record. Their fields are left out in all runs, and as long as nothing else is different
