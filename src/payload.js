@@ -7,31 +7,35 @@ import { add, follow, threadsOf } from './taint.js';
 import { MOST, deepFields } from './deep-fields.js';
 import { Nearest } from './nearest-text.js';
 import { Buffer } from './platform.js';
+import { chosenOf, isWayOut } from './equal-requests.js';
 import { PutBy } from './put-by.js';
 
 const NAMED = 60; // Fields that an error names
-const WAYS_OUT = /(fetch|sendBeacon|send|open|set \w+|Request|Blob|postMessage)$/;
 const textOf = (handed) => handed.pieces.map((p) => p.text).join('');
 // Bytes that are no text have a letter for each byte.
 const sentOf = (handed) => (handed.isBytes ? Buffer.from(textOf(handed), 'latin1') : textOf(handed));
 
 /**
- * What went out as the text or bytes that `is` accepts: { handed } with the steps in its pieces, or { others }: names
- * of ways out that took something else made of readings, for telling why there is no answer. `ended` says where it
- * stopped, when the trace was too much to follow. With `sent`, `near` is the text that is most like it.
+ * What went out as the text or bytes that `is` accepts: { handed } with the steps in its pieces, a constant only when
+ * no reading is in any of them. Or { others }: names of ways out that took something else made of readings, for telling
+ * why there is no answer. `ended` says where it stopped, when the trace was too much to follow. With `sent`, `near` is
+ * the text that is most like it. `which` is placeAmong() for a page that sent the same several times; `isUnsure`: it
+ * could not be told which one this is.
  */
-export function findSent(records, is, { limits, sent } = {}) {
+export function findSent(records, is, { limits, sent, which } = {}) {
   const others = new Map();
   const nearest = new Nearest(sent);
   let ended;
   for (const thread of threadsOf(records)) {
     const wanted = (h) => is(sentOf(h));
-    const { handed, odd, ended: stop } = follow(records, thread, { wanted, watch: new PutBy(wanted), limits });
-    const those = handed.filter(wanted);
+    const watch = new PutBy(wanted);
+    const { handed, odd, ended: stop } = follow(records, thread, { wanted, watch, limits });
+    const { chosen, isUnsure } = chosenOf(watch.found, which);
     // The same text goes through JSON.stringify's result, a Request and fetch; the one that sends says it best.
-    const found = those.find((h) => WAYS_OUT.test(h.to)) ?? those.at(-1);
+    const made = handed.filter(wanted);
+    const found = chosen ?? made.find((h) => isWayOut(h.to)) ?? made.at(-1) ?? watch.found[0];
     ended ??= stop;
-    if (found) return { handed: found, odd, ended };
+    if (found) return { handed: found, odd, ended, ...(isUnsure && { isUnsure }) };
     for (const h of handed) {
       others.set(h.to, (others.get(h.to) ?? 0) + 1);
       nearest.take(textOf(h), h.to);

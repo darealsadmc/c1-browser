@@ -315,7 +315,7 @@ class Writer {
     if (op === 'new') return `new ${name}(${list(args)})`;
     if (op === 'encode') return `new TextEncoder().encode(${list(args)})`;
     if (op === 'spread') return `[...${this.#text(args[0], 1)}]`;
-    if (op === 'String') return `String(${list(args)})`;
+    if (op === 'String' || op === 'text') return `String(${list(args)})`;
     if (op === 'imul') return `Math.imul(${list(args)})`;
     if (op === 'f32') return `Math.fround(${list(args)})`;
     if (op === 'f64' || op === 'number') return put(`+${this.#text(args[0], UNARY)}`, UNARY);

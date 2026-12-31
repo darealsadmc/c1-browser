@@ -15,7 +15,9 @@ says so and shows no program. So how a handler is picked makes no difference, an
 
 `extract` takes nothing of that for granted. It follows values and leaves out what only the interpreter needed. On the
 same 13 it gives the recorded result for all, and for 12 a program of 8 lines that holds for texts of other lengths.
-`test/builds.test.js` keeps that.
+`test/builds.test.js` keeps that. That says less than it seems: the program is
+one loop without a decision. With an `if` in the loop, or a number of rounds that the input decides, `extract` repeats the
+recorded way and is wrong for most other inputs, where the decompiler is right.
 
 | `builds` | Decompiler | `extract` |
 |---|---|---|
@@ -65,13 +67,16 @@ What a VM is does not depend on how it is built: a program that is data, and a m
 the decompiler asks one question of every step, whatever the machine looks like: **does this follow from the code alone,
 or from something that came in?**
 
+0. **The recorded order stays.** Every read and write keeps its place in the order, and nothing is worked out again later.
+   Half of the last faults came from doing that.
 1. **Two kinds of values.** A value is fixed when it follows from the script alone, and open when an input is in it: an
    argument, an answer of the browser, a clock. What came in is known, because C1 records where it enters.
 2. **The machine drops out.** A step that only has fixed values is work of the interpreter: reading an instruction,
    working out a key, picking a handler, walking a tree. It is done and left out. What is open or reaches the outside is
    the program.
-3. **A place in the program is the fixed state.** Two moments are the same place when the fixed values that still
-   matter are the same. That gives blocks, loops and functions, where today a position in a list is needed.
+3. **A place in the program** is a position in the script with those callers that still do something after the call. Two
+   moments with the same place are one until they go on differently. What differed between them becomes a variable, so
+   that nothing is merged in silence. This is not proven yet: a trial decides it, see the goals in PLAN.md.
 4. **Decisions stay open.** Where an open value decides, both ways belong to the program. One that was never taken is
    marked, and an input that would take it is looked for.
 5. **It is proved by running it.** With the recorded input and with others, as today. What cannot be shown is said.

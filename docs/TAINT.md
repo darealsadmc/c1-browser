@@ -61,6 +61,18 @@ When no traced script handed out the recorded text, `looked_at` says what it han
 and other values, with the names of those fields: then the code ran, and the replay gave it something else. `payload`, `rebuild` and `extract`
 say it. The names have to agree in at least two fields and in half of them.
 
+The replay for one request ends a second after that request was sent again, because many a page has a timer and never rests. Sent again means:
+the same method, address and content, and as often as in the recording up to that one. When no script was seen sending
+it by then, they are replayed once more, one after the other, until the page rests; the answer then says that there were two.
+
+When a page sent the same several times, `payload`, `rebuild` and `extract` take the text that belongs to the request that was asked for: the
+second time the script handed it out for the second request of that script (`src/equal-requests.js`). When the numbers do not fit, the answer
+says that it cannot be told which of them it explains.
+
+A request with no reading in it, such as a fixed address, is answered as well: its fields have an empty `made_of`, and the code of `extract`
+is the text. That holds only for a text that was given to a function that sends or opens something. When an equal text with a reading in it
+left the script too, that one is told, unless the order of the requests says which it is.
+
 - `read_by`: the function that ran when the reading was made, for each call that went into this field. Other calls of the same function of
   the browser are not listed.
 - `put_by`: the function that wrote the value into an object, or else the one that joined it to the text. An object counts as it was when it
