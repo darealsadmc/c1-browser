@@ -134,7 +134,8 @@ const locale = [
   ['Intl.Locale', 'new Intl.Locale(x).toString()', ...LOCALES],
   ['Intl.Locale.prototype.toString', 'new Intl.Locale(x, { calendar: "buddhist" }).toString()', ...LOCALES],
   ...['maximize', 'minimize'].map((name) => [`Intl.Locale.prototype.${name}`, `new Intl.Locale(x).${name}().baseName`, ...LOCALES]), // prettier-ignore
-  ...'language script region variants baseName calendar caseFirst collation firstDayOfWeek hourCycle numeric numberingSystem'
+  // Node has no Intl.Locale.prototype.variants yet.
+  ...'language script region baseName calendar caseFirst collation firstDayOfWeek hourCycle numeric numberingSystem'
     .split(' ')
     .map((name) => [`get Intl.Locale.prototype.${name}`, `[String(new Intl.Locale(x).${name}), x]`, ...LOCALES]),
   ...'getCalendars getCollations getHourCycles getNumberingSystems getTimeZones'

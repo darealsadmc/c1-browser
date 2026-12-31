@@ -45,26 +45,28 @@ export function bytecodes() {
   return [...text.matchAll(/\bV(?:_TSA)?\((\w+),\s*ImplicitRegisterUse::k/g)].map(([, name]) => name);
 }
 
+// Objects of the language that no global name leads to, under the names that they have here.
+export const HIDDEN = `((next) => ({
+  TypedArray: next(Uint8Array),
+  ArrayIterator: { prototype: next([].values()) },
+  StringIterator: { prototype: next(''[Symbol.iterator]()) },
+  MapIterator: { prototype: next(new Map().values()) },
+  SetIterator: { prototype: next(new Set().values()) },
+  RegExpStringIterator: { prototype: next('a'.matchAll(/a/g)) },
+  IteratorHelper: { prototype: next([].values().map((one) => one)) },
+  WrapForValidIterator: { prototype: next(Iterator.from({ next() {} })) },
+  Generator: { prototype: next(next((function* () {})())) },
+  GeneratorFunction: (function* () {}).constructor,
+  AsyncFunction: (async () => {}).constructor,
+  AsyncGenerator: { prototype: next(next((async function* () {})())) },
+  AsyncGeneratorFunction: (async function* () {}).constructor,
+}))(Object.getPrototypeOf)`;
+
 // Runs in the engine that is measured. Goes through everything that can be reached from the global names, and from some
 // objects that have no name. A function with several names is there once, with the first one.
 const WALK = `(() => {
-  const { getOwnPropertyDescriptor, getPrototypeOf } = Object;
-  const next = (made) => getPrototypeOf(made);
-  const hidden = {
-    TypedArray: next(Uint8Array),
-    ArrayIterator: { prototype: next([].values()) },
-    StringIterator: { prototype: next(''[Symbol.iterator]()) },
-    MapIterator: { prototype: next(new Map().values()) },
-    SetIterator: { prototype: next(new Set().values()) },
-    RegExpStringIterator: { prototype: next('a'.matchAll(/a/g)) },
-    IteratorHelper: { prototype: next([].values().map((one) => one)) },
-    WrapForValidIterator: { prototype: next(Iterator.from({ next() {} })) },
-    Generator: { prototype: next(next((function* () {})())) },
-    GeneratorFunction: (function* () {}).constructor,
-    AsyncFunction: (async () => {}).constructor,
-    AsyncGenerator: { prototype: next(next((async function* () {})())) },
-    AsyncGeneratorFunction: (async function* () {}).constructor,
-  };
+  const { getOwnPropertyDescriptor } = Object;
+  const hidden = ${HIDDEN};
   const seen = new Set([globalThis]), names = [];
   const waiting = [['', globalThis]];
   const add = (name, value) => {

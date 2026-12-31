@@ -1,0 +1,340 @@
+//! The formulas of values as `Shadow` of src/shadow.js makes them: a node is a value, and how it was made. They lie in
+//! one list and name each other by number. What nobody can reach any more is found now and then, and its places in the
+//! list are used again, so a long trace does not keep the formula of every step.
+
+use crate::value::{Sign, Val, SIGNS};
+use crate::walk::place::Place;
+
+pub type N = u32;
+pub const NONE: N = u32::MAX;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Op {
+    Free,
+    Const,
+    Cell,
+    Reg,
+    Call,
+    Given,
+    In,
+    InstanceOf,
+    TypeOf,
+    IsObject,
+    Text,
+    Bool,
+    Not,
+    Neg,
+    BitNot,
+    Number,
+    Imul,
+    I8,
+    U8,
+    I16,
+    U16,
+    I32,
+    U32,
+    Clamped,
+    F32,
+    F64,
+    Two(Sign),
+}
+impl Op {
+    /// As it is called in src/shadow.js
+    pub fn name(self) -> &'static str {
+        match self {
+            Op::Free => "",
+            Op::Const => "const",
+            Op::Cell => "cell",
+            Op::Reg => "reg",
+            Op::Call => "call",
+            Op::Given => "given",
+            Op::In => "in",
+            Op::InstanceOf => "instanceof",
+            Op::TypeOf => "typeof",
+            Op::IsObject => "isObject",
+            Op::Text => "text",
+            Op::Bool => "bool",
+            Op::Not => "!",
+            Op::Neg => "neg",
+            Op::BitNot => "not",
+            Op::Number => "number",
+            Op::Imul => "imul",
+            Op::I8 => "i8",
+            Op::U8 => "u8",
+            Op::I16 => "i16",
+            Op::U16 => "u16",
+            Op::I32 => "i32",
+            Op::U32 => "u32",
+            Op::Clamped => "clamped",
+            Op::F32 => "f32",
+            Op::F64 => "f64",
+            Op::Two(sign) => SIGNS.iter().find(|(_, other)| *other == sign).map_or("", |(name, _)| name),
+        }
+    }
+    /// The conversion of a typed array with entries of this kind
+    pub fn of_entries(kind: &str) -> Option<Op> {
+        let all = [Op::I8, Op::U8, Op::I16, Op::U16, Op::I32, Op::U32, Op::Clamped, Op::F32, Op::F64];
+        all.into_iter().find(|op| op.name() == kind)
+    }
+    /// `CALC` of src/shadow.js has it
+    pub fn is_calculation(self) -> bool {
+        !matches!(
+            self,
+            Op::Free
+                | Op::Const
+                | Op::Cell
+                | Op::Reg
+                | Op::Call
+                | Op::Given
+                | Op::In
+                | Op::InstanceOf
+                | Op::TypeOf
+                | Op::IsObject
+        )
+    }
+}
+
+/// `as: 'char'`: the number of a letter
+pub const CHAR: u8 = 1;
+/// What came to be just now
+pub const MADE: u8 = 2;
+const ASKED: u8 = 4; // Whether it is fixed, see Nodes::is_fixed()
+const FIXED: u8 = 8;
+
+/// What a call has beside its arguments, the receiver first
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Kind {
+    Plain,
+    Array,
+    Object,
+    Filled,
+    List,
+}
+#[derive(Clone)]
+pub struct Call {
+    pub args: Vec<N>,
+    pub callee: N,
+    pub name: u32, // A word
+    pub is_pure: bool,
+    pub is_namesake: bool,
+    pub is_literal: bool,
+    pub kind: Kind,
+    pub length: f64,
+}
+
+#[derive(Clone, Copy)]
+pub struct Node {
+    pub op: Op,
+    pub flags: u8,
+    pub(super) count: u8, // Of the arguments, or MANY
+    pub args: [N; 2], // Or the number of its call
+    /// Cell: what was written there just before. Given: the object of a `with`
+    pub from: N,
+    /// Reg: the function and the register. Given: the word for what it is
+    pub p: u32,
+    pub q: u32,
+    /// Const and Reg: which function it is, where only that is known
+    pub cell: Place,
+    pub v: Val,
+}
+const MANY: u8 = 255;
+impl Node {
+    pub fn new(op: Op, v: Val) -> Self {
+        Node { op, flags: 0, count: 0, args: [NONE; 2], from: NONE, p: NONE, q: NONE, cell: Place::NONE, v }
+    }
+    pub fn one(op: Op, a: N, v: Val) -> Self {
+        Node { count: 1, args: [a, NONE], ..Node::new(op, v) }
+    }
+    pub fn two(op: Op, a: N, b: N, v: Val) -> Self {
+        Node { count: 2, args: [a, b], ..Node::new(op, v) }
+    }
+    pub fn is(&self, flag: u8) -> bool {
+        self.flags & flag != 0
+    }
+}
+
+pub struct Nodes {
+    all: Vec<Node>,
+    calls: Vec<Option<Call>>,
+    free: Vec<N>,
+    free_calls: Vec<u32>,
+    marks: Vec<u64>,
+    left: Vec<N>, // Of a mark that is going on
+    most: usize,  // How many there may be before the next look
+}
+const FIRST_LOOK: usize = 1 << 18;
+
+impl Default for Nodes {
+    fn default() -> Self {
+        let (all, calls, free, free_calls) = Default::default();
+        Nodes { all, calls, free, free_calls, marks: Vec::new(), left: Vec::new(), most: FIRST_LOOK }
+    }
+}
+impl Nodes {
+    #[inline]
+    pub fn get(&self, n: N) -> &Node {
+        &self.all[n as usize]
+    }
+    pub fn get_mut(&mut self, n: N) -> &mut Node {
+        &mut self.all[n as usize]
+    }
+    #[inline]
+    pub fn v(&self, n: N) -> Val {
+        self.all[n as usize].v
+    }
+    pub fn add(&mut self, node: Node) -> N {
+        if let Some(n) = self.free.pop() {
+            self.all[n as usize] = node;
+            return n;
+        }
+        self.all.push(node);
+        (self.all.len() - 1) as N
+    }
+    /// A node with a list of arguments: a call, or `imul` with any number of them
+    pub fn add_call(&mut self, op: Op, call: Call, v: Val) -> N {
+        let at = match self.free_calls.pop() {
+            Some(at) => at,
+            None => {
+                self.calls.push(None);
+                self.calls.len() as u32 - 1
+            }
+        };
+        self.calls[at as usize] = Some(call);
+        self.add(Node { count: MANY, args: [at, NONE], ..Node::new(op, v) })
+    }
+    pub fn call(&self, n: N) -> Option<&Call> {
+        let node = self.get(n);
+        if node.count == MANY { self.calls[node.args[0] as usize].as_ref() } else { None }
+    }
+    pub fn args(&self, n: N) -> &[N] {
+        let node = self.get(n);
+        match node.count {
+            MANY => self.calls[node.args[0] as usize].as_ref().map_or(&[], |call| &call.args),
+            count => &node.args[..count as usize],
+        }
+    }
+    pub fn arg(&self, n: N, k: usize) -> N {
+        self.args(n).get(k).copied().unwrap_or(NONE)
+    }
+    /// The same node once more with another value
+    pub fn with_value(&mut self, n: N, v: Val) -> N {
+        let mut node = *self.get(n);
+        node.v = v;
+        node.flags &= !(ASKED | FIXED);
+        match self.call(n).cloned() {
+            Some(call) => {
+                let made = self.add_call(node.op, call, v);
+                let args = self.get(made).args;
+                *self.get_mut(made) = Node { args, ..node };
+                made
+            }
+            None => self.add(node),
+        }
+    }
+
+    /// The function that a node is, if only that is known of it
+    pub fn itself(&self, n: N) -> Option<Val> {
+        let node = self.get(n);
+        let is_one = matches!(node.op, Op::Const | Op::Reg) && node.cell.is_some();
+        is_one.then(|| Val::Object(node.cell.key()))
+    }
+    pub fn set_itself(&mut self, n: N, v: Val) {
+        if let Val::Object(at) = v {
+            self.get_mut(n).cell = Place::new(0, at);
+        }
+    }
+    /// Written in the code, or read from a list of constants by a number that is written in the code. `is_list`:
+    /// whether a value is a list. Each part is asked once.
+    pub fn is_fixed(&mut self, n: N, is_list: impl Fn(Val) -> bool) -> bool {
+        let mut open: Vec<(N, usize)> = vec![(n, 0)];
+        let mut answer = true;
+        while let Some((n, at)) = open.pop() {
+            let node = self.get(n);
+            if at == 0 {
+                let known = match node.op {
+                    Op::Const => Some(true),
+                    Op::Given | Op::Reg | Op::Call => Some(false),
+                    Op::Cell if !is_list(self.v(node.args[0])) || !node.v.is_plain() => Some(false),
+                    Op::Cell => {
+                        open.push((n, 1));
+                        open.push((node.args[1], 0));
+                        continue;
+                    }
+                    _ if self.args(n).is_empty() => Some(false),
+                    _ if node.is(ASKED) => Some(node.is(FIXED)),
+                    _ => None,
+                };
+                if let Some(known) = known {
+                    answer = known;
+                    continue;
+                }
+            } else if node.op == Op::Cell {
+                continue; // As fixed as its key
+            } else if !answer || at == self.args(n).len() {
+                self.get_mut(n).flags |= ASKED | if answer { FIXED } else { 0 };
+                continue;
+            }
+            open.push((n, at + 1));
+            open.push((self.args(n)[at], 0));
+        }
+        answer
+    }
+
+    // ---- What nobody can reach any more
+    /// How many there were at the same time at most
+    pub fn most_at_once(&self) -> usize {
+        self.all.len()
+    }
+    pub fn is_full(&self) -> bool {
+        self.all.len() - self.free.len() > self.most
+    }
+    pub fn count(&self) -> usize {
+        self.all.len() - self.free.len()
+    }
+    pub fn begin_marks(&mut self) {
+        self.marks.clear();
+        self.marks.resize(self.all.len().div_ceil(64), 0);
+    }
+    /// It stays, with all that it was made of.
+    pub fn mark(&mut self, n: N) {
+        if n != NONE {
+            self.left.push(n);
+        }
+        while let Some(n) = self.left.pop() {
+            let (at, bit) = (n as usize / 64, 1u64 << (n % 64));
+            if self.marks[at] & bit != 0 {
+                continue;
+            }
+            self.marks[at] |= bit;
+            let node = self.all[n as usize];
+            if node.from != NONE {
+                self.left.push(node.from);
+            }
+            if node.count == MANY {
+                if let Some(call) = &self.calls[node.args[0] as usize] {
+                    self.left.extend(call.args.iter().filter(|n| **n != NONE));
+                    if call.callee != NONE {
+                        self.left.push(call.callee);
+                    }
+                }
+            } else {
+                self.left.extend(&node.args[..node.count as usize]);
+            }
+        }
+    }
+    pub fn sweep(&mut self) {
+        self.free.clear();
+        for (n, node) in self.all.iter_mut().enumerate().rev() {
+            if self.marks[n / 64] & 1 << (n % 64) != 0 {
+                continue;
+            }
+            if node.count == MANY {
+                self.calls[node.args[0] as usize] = None;
+                self.free_calls.push(node.args[0]);
+            }
+            *node = Node::new(Op::Free, Val::Other);
+            self.free.push(n as N);
+        }
+        self.most = FIRST_LOOK.max(self.count() * 2);
+    }
+}

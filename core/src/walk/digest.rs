@@ -1,0 +1,485 @@
+//! One number for all that the eyes of a walk hear, to compare it with `Shadow` of src/shadow.js: which eye it was, in
+//! which step, and every formula it got as a whole, with all values in it. test/core-walk.js does the same there.
+
+use super::eyes::{Eyes, Glanced};
+use super::node::{Kind, Op, CHAR, MADE, N, NONE};
+use super::place::{Holder, Key, Place, Table};
+use super::state::{Frame, Gives, LongTexts, Settings, Shared, Skipped, State};
+use super::{code, Walk};
+use crate::fault::Fault;
+use crate::table::Bytes;
+use crate::value::{Texts, Val};
+
+const SOME: usize = 24; // Letters of each end of a text that are looked at
+const PROGRAM: u32 = 1;
+const PRECISE: u32 = 2;
+const MEMORY: u32 = 4;
+const CUT: u32 = 8; // At the beginning of a round
+const CUT_ROUND: u32 = 16;
+const CUT_INSIDE: u32 = 32; // Also in the middle of a bytecode
+const GLANCE: u32 = 64;
+const QUIET: u32 = 128; // Only walks, to measure the time
+
+#[inline]
+pub fn mix(h: u32, x: u32) -> u32 {
+    let h = (h ^ x).wrapping_mul(0x9E37_79B1);
+    h ^ h >> 15
+}
+fn of_units(units: &[u16]) -> u32 {
+    let mut h = mix(7, units.len() as u32);
+    if units.len() <= 2 * SOME {
+        return units.iter().fold(h, |h, u| mix(h, *u as u32));
+    }
+    for u in units[..SOME].iter().chain(&units[units.len() - SOME..]) {
+        h = mix(h, *u as u32);
+    }
+    h
+}
+fn of_text(text: &str) -> u32 {
+    of_units(&text.encode_utf16().collect::<Vec<_>>())
+}
+fn of_number(x: f64) -> u32 {
+    let bits = if x.is_nan() { 0x7ff8 << 48 } else { x.to_bits() };
+    mix(mix(4, bits as u32), (bits >> 32) as u32)
+}
+fn kind_text(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Plain => "",
+        Kind::Array => "array",
+        Kind::Object => "object",
+        Kind::Filled => "filled object",
+        Kind::List => "list",
+    }
+}
+
+pub struct Digest<const IS_PROGRAM: bool> {
+    how: u32,
+    every: u64,
+    log: (u64, u64),
+    nodes: Vec<u32>, // By their number, 0 for one that nobody asked for
+    words: Vec<u32>,
+    keys: Table<Key, u32>,
+    left: Vec<N>,
+    a: u32,
+    b: u32,
+    events: u64,
+    chunks: Vec<(u32, u64)>, // The number, and the step
+    lines: String,
+}
+impl<const IS_PROGRAM: bool> Digest<IS_PROGRAM> {
+    fn word(&mut self, s: &State, word: u32) -> u32 {
+        while self.words.len() <= word as usize {
+            let known = self.words.len() as u32;
+            self.words.push(of_text(s.words.text(known)));
+        }
+        self.words[word as usize]
+    }
+    fn holder(s: &State, holder: Holder) -> u32 {
+        match s.id_text(holder) {
+            Ok(id) => mix(11, id),
+            Err(text) => of_text(&text),
+        }
+    }
+    fn place(&mut self, s: &State, place: Place) -> u32 {
+        if !place.is_some() {
+            return 0;
+        }
+        let key = place.key();
+        let of_key = *self.keys.entry(key).or_insert_with(|| of_units(&s.keys.text_of(key)));
+        mix(Self::holder(s, place.holder()), of_key)
+    }
+    fn value(&mut self, s: &mut State, v: Val) -> u32 {
+        match v {
+            Val::Undefined => 0x100,
+            Val::Null => 0x101,
+            Val::Bool(b) => 0x102 + b as u32,
+            Val::Number(x) => of_number(x),
+            Val::Text(n) => of_units(s.texts.units(n)),
+            Val::Other => 0x104,
+            Val::Thing(_) => 0x105,
+            Val::Cut(n) => {
+                let (id, beginning) = (s.cuts[n as usize].id as u32, s.cuts[n as usize].beginning);
+                mix(mix(mix(11, id), of_text("text")), of_units(s.texts.units(beginning)))
+            }
+            Val::Object(_) => {
+                let Some(object) = s.object(v).copied() else { return 0 };
+                let (what, about) = (self.word(s, object.what_word), self.word(s, object.about));
+                mix(mix(Self::holder(s, object.id), what), about)
+            }
+        }
+    }
+    fn known(&self, n: N) -> u32 {
+        if n == NONE { 1 } else { self.nodes.get(n as usize).copied().unwrap_or(0) }
+    }
+    fn node(&mut self, s: &mut State, n: N) -> u32 {
+        if self.known(n) != 0 {
+            return self.known(n);
+        }
+        self.left.push(n);
+        while let Some(n) = self.left.last().copied() {
+            let node = *s.nodes.get(n);
+            let before = self.left.len();
+            if self.known(n) == 0 {
+                let callee = s.nodes.call(n).map_or(NONE, |call| call.callee);
+                for part in s.nodes.args(n).iter().chain([&node.from, &callee]) {
+                    if self.known(*part) == 0 {
+                        self.left.push(*part);
+                    }
+                }
+                if self.left.len() > before {
+                    continue;
+                }
+                let h = self.made(s, n);
+                if self.nodes.len() <= n as usize {
+                    self.nodes.resize(n as usize + 1, 0);
+                }
+                self.nodes[n as usize] = if h < 2 { 2 } else { h };
+            }
+            self.left.pop();
+        }
+        self.known(n)
+    }
+    // All parts of it are known.
+    fn made(&mut self, s: &mut State, n: N) -> u32 {
+        let node = *s.nodes.get(n);
+        let mut h = mix(of_text(node.op.name()), self.value(s, node.v));
+        for arg in s.nodes.args(n) {
+            h = mix(h, self.known(*arg));
+        }
+        h = mix(h, self.known(node.from));
+        h = mix(h, node.is(CHAR) as u32 + 2 * node.is(MADE) as u32);
+        match node.op {
+            Op::Cell => h = mix(h, self.place(s, node.cell)),
+            Op::Reg => {
+                let of = &s.code.functions[node.p as usize];
+                let (kind, number) = of.register_name(node.q);
+                h = mix(mix(mix(h, of.number), kind), number);
+            }
+            Op::Given => h = mix(h, if node.p == NONE { 0 } else { self.word(s, node.p) }),
+            _ => {}
+        }
+        if let Some(call) = s.nodes.call(n).filter(|_| node.op == Op::Call) {
+            let flags = call.is_pure as u32 + 2 * call.is_namesake as u32 + 4 * call.is_literal as u32;
+            let (callee, name, kind, length) = (call.callee, call.name, call.kind, call.length);
+            h = mix(mix(h, self.known(callee)), self.word(s, name));
+            h = mix(mix(mix(h, flags), of_text(kind_text(kind))), of_number(length));
+        }
+        match s.nodes.itself(n) {
+            Some(v) => mix(h, self.value(s, v)),
+            None => h,
+        }
+    }
+    // One call of an eye. `parts`: what it got, as numbers.
+    fn heard(&mut self, s: &mut State, eye: &str, parts: &[u32]) {
+        if self.how & QUIET != 0 {
+            return;
+        }
+        let mut h = mix(of_text(eye), s.steps as u32);
+        for part in parts {
+            h = mix(h, *part);
+        }
+        self.a = mix(self.a, h);
+        self.b = mix(self.b ^ 0x5bd1_e995, h.rotate_left(9));
+        self.events += 1;
+        if self.events % self.every == 0 {
+            self.chunks.push((self.a, s.steps));
+        }
+        if self.events > self.log.0 && self.events <= self.log.1 {
+            self.lines += &format!("{} {eye} step {} {:08x}", self.events, s.steps, h);
+        }
+    }
+    fn is_logged(&self) -> bool {
+        self.events > self.log.0 && self.events <= self.log.1
+    }
+    fn hear(&mut self, s: &mut State, eye: &str, nodes: &[N], more: &[u32]) {
+        if self.how & QUIET != 0 {
+            return;
+        }
+        let mut parts: Vec<u32> = nodes.iter().map(|n| self.node(s, *n)).collect();
+        parts.extend(more);
+        self.heard(s, eye, &parts);
+        if self.is_logged() {
+            for n in nodes {
+                let told = self.told(s, *n, 0);
+                self.lines += " | ";
+                self.lines += &told;
+            }
+            self.lines += &format!(" | {more:x?}\n");
+        }
+    }
+    // A formula in words, for a program of our own that shows a difference
+    fn told(&mut self, s: &mut State, n: N, depth: u32) -> String {
+        if n == NONE {
+            return "-".into();
+        }
+        let node = *s.nodes.get(n);
+        let v = match node.v {
+            Val::Text(n) => {
+                let beginning = String::from_utf16_lossy(s.texts.units(n)).chars().take(30).collect::<String>();
+                format!("{beginning:?}")
+            }
+            Val::Number(x) => crate::value::text_of_number(x),
+            Val::Object(_) => s.object(node.v).map_or("?".into(), |o| match s.id_text(o.id) {
+                Ok(id) => format!("#{id} {}", s.words.text(o.about)),
+                Err(text) => format!("#{text}"),
+            }),
+            v => format!("{v:?}"),
+        };
+        let name = s.name_of(n).to_string();
+        let mut told = format!("{}{name}={v}", node.op.name());
+        if depth < 3 {
+            for part in s.nodes.args(n).to_vec() {
+                told += &format!(" ({})", self.told(s, part, depth + 1));
+            }
+            if node.from != NONE {
+                told += &format!(" from ({})", self.told(s, node.from, depth + 1));
+            }
+        }
+        told
+    }
+    fn cut_inside(&mut self, s: &mut State) {
+        if self.how & CUT_INSIDE != 0 && s.steps % 7 == 3 {
+            s.cut_round();
+        }
+    }
+    fn place_now(s: &State) -> [u32; 2] {
+        s.top().map_or([0, 0], |f| [s.function(f).number, f.last.map_or(0, |i| i.offset + 1)])
+    }
+}
+fn yes(is: bool) -> u32 {
+    is as u32
+}
+impl<const IS_PROGRAM: bool> Eyes for Digest<IS_PROGRAM> {
+    const IS_PROGRAM: bool = IS_PROGRAM;
+    fn is_memory(&self, _: Holder) -> bool {
+        self.how & MEMORY != 0
+    }
+    fn at(&mut self, s: &mut State) {
+        let more = Self::place_now(s);
+        self.hear(s, "at", &[], &more);
+    }
+    fn head(&mut self, s: &mut State, offset: u32) {
+        self.hear(s, "head", &[], &[offset]);
+        if self.how & CUT != 0 {
+            s.cut();
+        }
+        if self.how & CUT_ROUND != 0 {
+            s.cut_round();
+        }
+    }
+    fn put(&mut self, s: &mut State, register: u32, node: N) {
+        let (kind, number) = s.top().map_or((9, 9), |f| s.function(f).register_name(register));
+        self.hear(s, "put", &[node], &[kind, number]);
+    }
+    fn aged(&mut self, s: &mut State, node: N, was: N) {
+        self.hear(s, "aged", &[node, was], &[]);
+    }
+    fn folded(&mut self, s: &mut State, node: N, a: N, b: N) {
+        self.hear(s, "folded", &[node, a, b], &[]);
+    }
+    fn branch(&mut self, s: &mut State, node: N, answer: bool) {
+        self.hear(s, "branch", &[node], &[yes(answer)]);
+        self.cut_inside(s);
+    }
+    fn pick(&mut self, s: &mut State, node: N) {
+        self.hear(s, "pick", &[node], &[]);
+        self.cut_inside(s);
+    }
+    fn asked(&mut self, s: &mut State, node: N) {
+        self.hear(s, "asked", &[node], &[]);
+    }
+    fn touch(&mut self, s: &mut State, object: N, key: N) {
+        self.hear(s, "touch", &[object, key], &[]);
+    }
+    fn load(&mut self, s: &mut State, node: N, object: N, key: N) {
+        self.hear(s, "load", &[node, object, key], &[]);
+        self.cut_inside(s);
+    }
+    fn write(&mut self, s: &mut State, cell: Place, node: N, object: N, key: N, was: Option<f64>) {
+        if self.how & QUIET != 0 {
+            return;
+        }
+        let more = [self.place(s, cell), was.map_or(0, of_number), yes(s.is_in_literal)];
+        self.hear(s, "write", &[node, object, key], &more);
+    }
+    fn surprise(&mut self, s: &mut State, object: N, key: N, v: Val, is_new: bool) {
+        if self.how & QUIET == 0 {
+            let more = [self.value(s, v), yes(is_new)];
+            self.hear(s, "surprise", &[object, key], &more);
+        }
+    }
+    fn lost(&mut self, s: &mut State) {
+        self.hear(s, "lost", &[], &[]);
+    }
+    fn call(&mut self, s: &mut State, node: N) {
+        self.hear(s, "call", &[node], &[]);
+    }
+    fn makes_code(&mut self, s: &mut State, nodes: &[N]) {
+        self.hear(s, "makesCode", nodes, &[]);
+    }
+    fn enter(&mut self, s: &mut State) -> Option<u32> {
+        let f = s.top()?;
+        let (passed, given) = (f.passed.clone(), f.given.clone());
+        let (itself, number, id, newest) = (f.itself, s.function(f).number, f.id, f.newest);
+        if self.how & QUIET == 0 {
+            let mut more = vec![number, id as u32, newest, self.value(s, itself)];
+            for v in &given {
+                more.push(self.value(s, *v));
+            }
+            self.hear(s, "enter", &passed, &more);
+        }
+        let is_glance = self.how & GLANCE != 0 && s.frames.len() > 1 && id % 5 == 2;
+        is_glance.then(|| s.texts.add_str("glance"))
+    }
+    fn leave(&mut self, s: &mut State, gone: &Frame) {
+        let more = [gone.id as u32, yes(gone.is_ghost), gone.last.map_or(0, |i| i.offset + 1)];
+        self.hear(s, "leave", &[gone.acc], &more);
+    }
+    fn glanced(&mut self, s: &mut State, frame: &Frame, range: Glanced) {
+        let Glanced { from, to, gone, is_ghost, steps } = range;
+        let more = [frame.id as u32, from as u32, to as u32, gone as u32, yes(is_ghost), steps as u32];
+        self.hear(s, "glanced", &[], &more);
+    }
+    fn empty(&mut self, s: &mut State, length: N) {
+        self.hear(s, "empty", &[length], &[]);
+    }
+    fn swept(&mut self, s: &mut State) {
+        for (n, h) in self.nodes.iter_mut().enumerate() {
+            if s.nodes.get(n as N).op == Op::Free {
+                *h = 0;
+            }
+        }
+    }
+}
+
+// ---- The question and its answer
+struct Question<'a> {
+    how: u32,
+    every: u64,
+    log: (u64, u64),
+    settings: Settings,
+    steps: &'a [u8],
+}
+// `c12`, `global` or the number of an object
+fn holder_of(text: &str) -> Option<Holder> {
+    use super::place::{small_id, BEFORE, EVAL, GLOBAL, SCOPE};
+    let number = |text: &str| text.parse::<u64>().ok().and_then(|n| small_id(n).ok());
+    match text {
+        "global" => Some(GLOBAL),
+        "ceval" => Some(EVAL),
+        _ if text.starts_with("cbefore") => Some(BEFORE + number(&text[7..])?),
+        _ if text.starts_with('c') => Some(SCOPE | number(&text[1..])?),
+        _ => number(text),
+    }
+}
+fn long(bytes: &mut Bytes) -> Result<u64, Fault> {
+    Ok(bytes.number()? as u64 | (bytes.number()? as u64) << 32)
+}
+const WRONG: Fault = Fault::Tables("the name of a place");
+fn place_in(bytes: &mut Bytes, keys: &mut super::place::Keys) -> Result<(Holder, Key), Fault> {
+    let holder = String::from_utf16_lossy(&bytes.text()?);
+    let key = keys.of_units(&bytes.text()?);
+    Ok((holder_of(&holder).ok_or(WRONG)?, key))
+}
+/// What test/core-walk.js asks, and what it gets.
+pub fn answer(question: &[u8], clock: &dyn Fn() -> u64) -> Result<Vec<u8>, Fault> {
+    let bytes = &mut Bytes::new(question);
+    let mut texts = Texts::new();
+    let code = code::read(bytes, &mut texts)?;
+    let constants = crate::table::long_texts(bytes, &mut texts)?;
+    let in_source = crate::table::long_texts(bytes, &mut texts)?;
+    let how = bytes.number()?;
+    let every = long(bytes)?.max(1);
+    let log = (long(bytes)?, long(bytes)?);
+    let mut keys = super::place::Keys::default();
+    let mut settings = Settings { is_precise: how & PRECISE != 0, ..Settings::default() };
+    for _ in 0..bytes.number()? {
+        let [from, to] = [long(bytes)?, long(bytes)?];
+        let [gone, is_ghost, steps, is_list] = [bytes.number()?, bytes.number()?, bytes.number()?, bytes.number()?];
+        let gives = if is_list > 0 { Gives::List(bytes.number()?) } else { Gives::Text(texts.add(bytes.text()?)) };
+        let skipped = Skipped { to, gone: gone as i64, is_ghost: is_ghost > 0, steps: steps as u64, gives };
+        settings.calls.insert(from, skipped);
+    }
+    for _ in 0..bytes.number()? {
+        settings.definitions.push(long(bytes)?);
+    }
+    for _ in 0..bytes.number()? {
+        settings.lists.insert(bytes.number()?);
+    }
+    for _ in 0..bytes.number()? {
+        let place = place_in(bytes, &mut keys)?;
+        settings.answers.insert(place, bytes.number()? > 0);
+    }
+    if bytes.number()? > 0 {
+        let mut own = super::state::Own::default();
+        for _ in 0..bytes.number()? {
+            let (holder, key) = place_in(bytes, &mut keys)?;
+            own.places.insert(Place::new(holder, key));
+        }
+        for _ in 0..bytes.number()? {
+            let id = bytes.number()? as usize;
+            let step = long(bytes)?;
+            if id > question.len() + (1 << 16) {
+                return Err(WRONG);
+            }
+            if own.objects.len() <= id {
+                own.objects.resize(id + 1, None);
+            }
+            own.objects[id] = Some(step);
+        }
+        settings.own = Some(own);
+    }
+    let walks = bytes.number()?;
+    let size = bytes.number()? as usize;
+    let steps = bytes.take(size)?;
+    let asked = Question { how, every, log, settings, steps };
+    let mut shared = Shared { keys, ..Shared::default() };
+    let mut out = Vec::new();
+    for _ in 0..walks {
+        let long = LongTexts::new(&constants, in_source.clone(), &shared, &mut texts);
+        let state = State::new(&code, &asked.settings, &mut shared, std::mem::take(&mut texts), long);
+        let walked = if how & PROGRAM != 0 { walked::<true> } else { walked::<false> };
+        (out, texts) = walked(state, &asked, clock);
+    }
+    Ok(out)
+}
+fn walked<const IS_PROGRAM: bool>(state: State, asked: &Question, clock: &dyn Fn() -> u64) -> (Vec<u8>, Texts) {
+    let eyes = Digest::<IS_PROGRAM> {
+        how: asked.how,
+        every: asked.every,
+        log: asked.log,
+        nodes: Vec::new(),
+        words: Vec::new(),
+        keys: Table::default(),
+        left: Vec::new(),
+        a: 1,
+        b: 2,
+        events: 0,
+        chunks: Vec::new(),
+        lines: String::new(),
+    };
+    let begun = clock();
+    let mut walk = Walk::new(state, eyes, asked.steps);
+    let fault = walk.run().err();
+    let took = clock() - begun;
+    let Walk { state: mut s, mut eyes, .. } = walk;
+    // Neither side counts them in an order that has to be kept.
+    let unwatched = std::mem::take(&mut s.unwatched);
+    let unwatched = unwatched.iter().fold(0, |h, (word, n)| h ^ mix(eyes.word(&s, *word), *n as u32));
+    let mut out = Vec::new();
+    let mut put = |n: u64| out.extend_from_slice(&n.to_le_bytes());
+    let unhandled = s.unhandled.values().sum();
+    let [kind, first, second] = fault.as_ref().map_or([-1; 3], Fault::numbers);
+    let own = [unhandled, unwatched as u64, s.defined.len() as u64, s.newest as u64];
+    let counts = [s.steps, s.skipped, s.compared, s.odd].into_iter().chain(own);
+    let ends = [eyes.events, eyes.a as u64, eyes.b as u64, took, s.nodes.most_at_once() as u64];
+    counts.chain(ends).chain([kind, first, second].map(|n| n as u64)).for_each(&mut put);
+    put(eyes.chunks.len() as u64);
+    for (number, step) in &eyes.chunks {
+        put(*number as u64);
+        put(*step);
+    }
+    out.extend_from_slice(eyes.lines.as_bytes());
+    s.shared.keys = std::mem::take(&mut s.keys);
+    (out, s.texts)
+}

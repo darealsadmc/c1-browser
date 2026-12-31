@@ -18,6 +18,8 @@ pub enum Fault {
     NoCode(u32),
     /// It asks for more memory than any real trace. This one is never passed over.
     TooMuch(&'static str),
+    /// JavaScript goes on here, and this part of the core does not know yet how
+    Refused(&'static str),
     /// The bytecodes of the functions do not fit
     Tables(&'static str),
 }
@@ -33,6 +35,7 @@ impl Fault {
             Fault::NoCode(code) => [4, code as i64, 0],
             Fault::TooMuch(_) => [5, 0, 0],
             Fault::Tables(_) => [6, 0, 0],
+            Fault::Refused(_) => [7, 0, 0],
         }
     }
 }
@@ -47,6 +50,7 @@ impl fmt::Display for Fault {
             }
             Fault::NoCode(code) => write!(to, "Function {code} without its bytecodes: the trace cannot be read"),
             Fault::TooMuch(what) => write!(to, "{what}: more than any real trace needs"),
+            Fault::Refused(what) => write!(to, "{what}: src/shadow.js has to answer this"),
             Fault::Tables(what) => write!(to, "the bytecodes cannot be read: {what}"),
         }
     }

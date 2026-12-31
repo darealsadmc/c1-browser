@@ -29,12 +29,18 @@ const isCalculation = (f) => [...walk(f)].some(([op]) => op in CALC || op === 'c
 const share = (n, all) => (all ? n / all : 0);
 const times = (n, all) => `${n} of ${all}`;
 
+// Counted from the length of the list, also as it is in the middle of an instruction: `Math.max(a.length - 1, 0) + 1`.
+function isFromEnd(f, holder) {
+  const base = withoutStep(f);
+  if (base[0] === 'call' && base[1] === 'max') return base.slice(3).some((g) => isFromEnd(g, holder));
+  return isLength(base) && same(base[1], holder);
+}
 // How a cell of a list was picked.
 function howPicked(key, holder, { operands, pointers }) {
   if (key[0] === 'num') return typeof key[1] === 'string' ? 'field' : 'fixed';
   if (operands.is(key)) return [...walk(key)].some(([op]) => op === 'op' || op === 'at') ? 'named' : 'fixed';
   const base = withoutStep(key);
-  if (isLength(base) && same(base[1], holder)) return 'end';
+  if (isFromEnd(base, holder)) return 'end';
   if (pointers.some((p) => same(p, base))) return 'pointer';
   return 'computed';
 }

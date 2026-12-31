@@ -68,6 +68,7 @@ let front = null; // The page in the tab in front, which this page follows until
 let looked = { page: null, count: -1, at: 0 }; // What the two slow questions of the overview were last asked about.
 let sourced = { page: undefined, count: -1, at: 0 }; // The same for the list of scripts
 const visits = new Visits(localStorage);
+let refused = null; // A file that could not be shown, { name, why }, until the person goes on
 let opened = null; // The names of the files that are shown instead of this browser's session.
 let trouble = '';
 let broken = ''; // Why the worker that reads the recording can say nothing any more
@@ -135,6 +136,7 @@ const app = {
     // What was marked belongs to what was shown before. In a field the selection is the cursor of whoever types there.
     if (!document.activeElement?.matches('input, textarea')) getSelection().removeAllRanges();
     Object.assign(app.state, more);
+    refused = null;
     draw();
   },
   // With `query`, only what fits it is shown. Such a filter was not typed, so it ends with the view it was made for.
@@ -446,6 +448,7 @@ function turn(way) {
 // Puts everything the way it was at a place.
 function stand({ detail: open, tops, at, vm, key, said, ...state }) {
   isTurning = true;
+  refused = null;
   if (vm) tracer.stand(vm);
   Object.assign(app.state, state);
   $('find').value = state.query;
@@ -1358,6 +1361,10 @@ function drawView() {
   $('dock').hidden = !docked();
   $('docked').setAttribute('aria-pressed', String(layout.isOpen('dock')));
   drawNavigator();
+  if (refused) {
+    show(message(refused.name, refused.why));
+    return;
+  }
   const { tab, page } = app.state;
   if (ready && OWN_EVENTS.includes(tab)) {
     setStart(stockHere().start);
@@ -1868,7 +1875,8 @@ async function readFiles(files) {
     try {
       await code.openReadable(await f.text());
     } catch (e) {
-      show(message(f.name, e.message));
+      refused = { name: f.name, why: e.message };
+      draw();
     }
 }
 $('files').onchange = (e) => {

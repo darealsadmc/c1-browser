@@ -1,9 +1,10 @@
 // A VM that calls a method often looks whether it is there: `f = Math.imul; if (f) x = f.call(Math, x, 31);`. The
 // language always has it, so nothing is asked, and once the question is gone the rest becomes `Math.imul(x, 31)`.
-import { change, same } from './formula.js';
+import { change, same, walk } from './formula.js';
 import { LANGUAGE } from './standard.js';
 
 const str = JSON.stringify;
+const isCall = (f) => f[0] === 'call' || f[0] === 'invoke';
 const isPlace = (f) => f[0] === 'var' || f[0] === 'cell';
 const ends = (end) => (end.test ? [end, ...ends(end.yes), ...ends(end.no)] : []);
 
@@ -69,8 +70,8 @@ export function callDirectly(blocks) {
       const f = change(s.f, direct);
       if (same(f, s.f)) return s;
       found = true;
-      // Multiplying does nothing else, unlike a call of which nobody knows what it does.
-      return f[0] === 'imul' ? { ...s, f, kept: false } : { ...s, f };
+      // Multiplying does nothing else, unlike a call of which nobody knows what it does. One can stand in there.
+      return f[0] === 'imul' && ![...walk(f)].some(isCall) ? { ...s, f, kept: false } : { ...s, f };
     });
   }
   return found;

@@ -32,6 +32,7 @@ const isFree = (cdp, sid) => cdp.send('Runtime.getProperties', { objectId: 'none
 // every thread of it is free. After `idle` only its own thread has to be, and that no longer than LONGEST_BUSY.
 // `steer(run)` takes the browser over: the page is only recorded until its promise ends, and nothing is worked out from
 // that afterwards.
+// `enough(instance)`: whether the caller has all it wants, asked every 50 ms. Then nothing is waited for any longer.
 export const capture = (store, url, opts) => store.whole(() => captured(store, url, opts));
 async function captured(store, url, opts = {}) {
   const {
@@ -50,6 +51,7 @@ async function captured(store, url, opts = {}) {
     readAfter,
     flags,
     soonest = idle,
+    enough = () => false,
   } = opts;
   const dir = fs.mkdtempSync(path.join(store.dir, 'engine-')),
     record = path.join(dir, 'engine.c1rec');
@@ -70,6 +72,7 @@ async function captured(store, url, opts = {}) {
       readAfter,
       flags,
       soonest,
+      enough,
     });
   } finally {
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
@@ -108,6 +111,7 @@ async function captureIn(
     readAfter,
     flags,
     soonest,
+    enough,
   },
 ) {
   const source = replay && tapeOf(store, replay),
@@ -297,6 +301,7 @@ async function captureIn(
       while (
         !isGone &&
         Date.now() < end &&
+        !enough(instance) &&
         !((loaded || nav.errorText) && !inflight.size && !pending.size && isQuiet())
       ) {
         await sleep(50);
@@ -304,7 +309,7 @@ async function captureIn(
         const [isMore, isWork] = [grows(), !!work?.hasMore()];
         if (isWork || (isMore && Date.now() < growsUntil)) lastActivity = Date.now();
       }
-      if (!isGone && pagesFree !== lastActivity && Date.now() < end)
+      if (!isGone && pagesFree !== lastActivity && Date.now() < end && !enough(instance))
         gap('busy', 'the page was still busy when the capture ended, so what it did after that is missing');
       if (Date.now() >= end) gap('timeout', `page still active after ${timeout}ms (${inflight.size} requests open)`);
       const { cookies } = await cdp.send('Storage.getCookies');
@@ -527,8 +532,13 @@ export function replayer(store, id) {
   // The recording of a person holds other pages too, by their number. A capture has one, and names what asked.
   const ofPage = (url) => {
     const { recorded } = JSON.parse(store.instance(id).config);
-    const page = rows.find((r) => r.type === 'Document' && r.url.split('#')[0] === url.split('#')[0])?.target;
-    return recorded && page ? rows.filter((r) => r.target === page || r.target === null) : rows;
+    const first = rows.find((r) => r.type === 'Document' && r.url.split('#')[0] === url.split('#')[0]);
+    if (!recorded || !first?.target) return rows;
+    const askedAt = (r) => JSON.parse(r.moments ?? 'null')?.[0];
+    // Nobody knows who asked for some of them. Before there was a page it was the browser, such as for its own lists,
+    // and a replay never asks for that.
+    const mayBeIts = (r) => r.target === null && !(askedAt(r) < askedAt(first));
+    return rows.filter((r) => r.target === first.target || mayBeIts(r));
   };
   return { ofPage, serve, short, bodyOf: (networkId) => bodies.get(networkId), scriptOf: (hash) => scripts.get(hash) };
 }

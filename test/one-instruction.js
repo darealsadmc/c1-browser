@@ -45,7 +45,7 @@ export function runs({ made, lifted }, inputs, recorded) {
   const swap = `{
     const all = [${objects}], [old, now] = [${JSON.stringify(recorded)}, ${JSON.stringify(inputs)}];
     const list = all.find((o) => o.length === old[0].length && o.every((v, n) => v === undefined || v === old[0][n]));
-    const holder = all.find((o) => list && o !== list && o[0] === list);
+    const holder = all.find((o) => o !== list && (list ? o[0] === list : o[1] === old[1] && o[2] === old[2]));
     for (const n of [1, 2]) if (holder?.[n] === old[n]) holder[n] = now[n];
     list?.splice(0, list.length, ...now[0]);
   }`;

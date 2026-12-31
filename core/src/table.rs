@@ -38,12 +38,12 @@ impl<'a> Bytes<'a> {
         let bytes = self.take(size)?;
         Ok(bytes.chunks_exact(4).map(|b| i32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect())
     }
-    fn text(&mut self) -> Result<Vec<u16>, Fault> {
+    pub fn text(&mut self) -> Result<Vec<u16>, Fault> {
         let size = self.number()? as usize;
         let bytes = self.take(size.checked_mul(2).ok_or(SHORT)?)?;
         Ok(bytes.chunks_exact(2).map(|b| u16::from_le_bytes([b[0], b[1]])).collect())
     }
-    fn constant(&mut self, texts: &mut Texts, things: &mut u32) -> Result<Val, Fault> {
+    pub fn constant(&mut self, texts: &mut Texts, things: &mut u32) -> Result<Val, Fault> {
         Ok(match self.take(1)?[0] {
             0 => Val::Undefined,
             1 => Val::Null,

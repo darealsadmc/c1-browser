@@ -360,11 +360,10 @@ ${inOneLine(`(() => {
   const said = short(text.replace(/^\w+ /, ''));
   if (text.startsWith('threw') && isNoRoom(said)) return stopped(NO_ROOM, said);
   const unseen = text.startsWith('stopped') ? null : await missingEntry(made, lifted, runScript);
-  if (unseen)
-    return {
-      ...stopped(unseen.startsWith(NAMES_OF) ? NO_NAMES : NO_ENTRY, `${unseen}, and then ${said}`),
-      isMissing: true,
-    };
+  if (unseen) {
+    const isOfNames = unseen.startsWith(NAMES_OF); // No program that decodes something asks for these
+    return { ...stopped(isOfNames ? NO_NAMES : NO_ENTRY, `${unseen}, and then ${said}`), isMissing: !isOfNames };
+  }
   if (said.startsWith(TURNS))
     return { verdict: 'other', why: 'with the recorded input it does not come to an end', detail: said };
   if (said.startsWith(NEEDS) || (missing.length && !text.startsWith('stopped'))) return stopped(NOT_THERE, said);

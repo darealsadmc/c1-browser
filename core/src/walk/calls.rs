@@ -1,0 +1,789 @@
+//! Calls of functions: `#call`, `#construct` and what built-in functions do to texts and lists in src/shadow.js.
+
+use super::eyes::Eyes;
+use super::formula::{is_whole, number};
+use super::node::{Call, Kind, Node, Op, CHAR, N, NONE};
+use super::state::{Called, Pattern, Pending, CALL};
+use super::words::{What, Word};
+use super::Walk;
+use crate::fault::Fault;
+use crate::value::{number_of_text, Sign, Val};
+use std::rc::Rc;
+
+const MOST_BOUND: usize = 1 << 16;
+const MOST_LETTERS: usize = 16; // Of a piece that is read letter by letter
+const MOST_MOVED: f64 = 16.0; // Entries that one call moves
+type Read = Result<Option<N>, Fault>;
+
+// How a DataView reads: how many bytes, and what makes the number out of them.
+fn bytes_of(name: &str) -> Option<(u32, Option<Op>)> {
+    Some(match name {
+        "getUint8" => (1, None),
+        "getInt8" => (1, Some(Op::I8)),
+        "getUint16" => (2, None),
+        "getInt16" => (2, Some(Op::I16)),
+        "getInt32" => (4, None),
+        "getUint32" => (4, Some(Op::U32)),
+        _ => return None,
+    })
+}
+fn is_place(v: Val) -> bool {
+    is_whole(v) && number(v).is_some_and(|x| x >= 0.0)
+}
+fn holds_position(v: Val) -> bool {
+    matches!(v, Val::Number(x) if x == 0.0)
+}
+
+impl<E: Eyes> Walk<'_, E> {
+    pub(super) fn get_all(&mut self, slots: impl Iterator<Item = u32>) -> Vec<N> {
+        slots.map(|slot| self.get(slot)).collect()
+    }
+    pub(super) fn call(&mut self, callee: N, receiver: N, args: Vec<N>, is_spread: bool) -> Result<(), Fault> {
+        let s = &mut self.state;
+        let about = s.object(s.v(callee)).filter(|o| o.what == What::Native).map(|o| o.about);
+        let is_native = about.is_some();
+        let call = Rc::new(Called { callee, receiver, args, name: about.unwrap_or(0), is_spread, newest: s.newest });
+        let f = s.frame()?;
+        f.call = Some(call.clone());
+        f.entry = -1;
+        if is_native {
+            self.calls_maker(&call);
+        }
+        let f = self.state.frame()?;
+        f.failed = Some(call.clone());
+        f.pending = Some(Pending::Call(call));
+        Ok(())
+    }
+    // A call of eval or of the constructor of functions, also through apply(), call() or Reflect.
+    fn calls_maker(&mut self, call: &Called) {
+        let Called { callee, receiver, args, .. } = call;
+        let arg = |n: usize| args.get(n).copied().unwrap_or(NONE);
+        let s = &self.state;
+        let makes = |n: N| n != NONE && s.makes_code(s.v(n));
+        let about = s.about(s.v(*callee));
+        let nodes = if makes(*callee) {
+            args.clone()
+        } else if makes(*receiver) && about == "call" {
+            args.get(1..).unwrap_or(&[]).to_vec()
+        } else if makes(*receiver) && about == "apply" {
+            self.peek_all(arg(1))
+        } else if makes(arg(0)) {
+            let list = if about == "construct" { arg(1) } else { arg(2) };
+            self.peek_all(list)
+        } else {
+            return;
+        };
+        self.eyes.makes_code(&mut self.state, &nodes);
+    }
+    fn peek_all(&mut self, list: N) -> Vec<N> {
+        if list == NONE {
+            return Vec::new();
+        }
+        let v = self.state.v(list);
+        // Only what is known counts, and a list can say that it has 4 billion entries.
+        let length = self.state.length_of(v).unwrap_or(0.0).min(self.state.cells.len() as f64) as usize;
+        (0..length).map(|n| self.peek(v, n as f64)).filter(|n| *n != NONE).collect()
+    }
+    // A function that was looked up by a name from somewhere is not known by what it was this time.
+    fn is_looked_up(&self, n: N) -> bool {
+        let node = self.state.nodes.get(n);
+        node.op == Op::Cell && !self.state.is_const(node.args[1])
+    }
+    // What such an object holds is no constant, although the script never wrote it. Of an object that it was made of
+    // only the number is known here, and not whether another one can be there the next time.
+    pub(super) fn worked_out(&mut self, v: Val, from: &[N], newest: u32) {
+        let s = &mut self.state;
+        if let Some(id) = s.id_of(v).filter(|id| *id > newest) {
+            if !from.iter().all(|n| s.is_firm(*n)) {
+                s.worked.insert(id);
+            }
+        }
+    }
+
+    /// What the function gave, when nothing more is known of it. Also for one that threw, then with nothing.
+    /// `has_entered`: whether a function of the trace ran for this call.
+    pub(super) fn node_of(&mut self, call: &Called, v: Val, has_entered: bool) -> Result<N, Fault> {
+        let Called { callee, receiver, name, newest, .. } = *call;
+        let args = &call.args;
+        let is_native = self.state.is_native(self.state.v(callee));
+        let is_looked_up = self.is_looked_up(callee);
+        let mut all = vec![receiver];
+        all.extend(args);
+        if is_native {
+            self.worked_out(v, &all, newest);
+        }
+        let s = &mut self.state;
+        let about = s.words.about(name);
+        let text = s.words.text(name).to_string();
+        let passes = text == "apply" || text == "call"; // It is as pure as the function it runs
+        let of = s.v(receiver);
+        if !has_entered {
+            s.ran_unseen(if is_native && passes { of } else { s.v(callee) });
+        }
+        // log() of the console, or round() of a Temporal.PlainTime. Every function of Math gives a number.
+        let is_namesake = is_native && about.is_math && number(v).is_none() && !v.is_other();
+        let is_pure_one = || {
+            let own = s.object(of).filter(|o| o.what == What::Native).map(|o| o.about);
+            let is_pure = own.is_some_and(|own| {
+                s.words.about(own).is_pure && !["apply", "call"].contains(&s.words.text(own))
+            });
+            s.is_const(receiver) && is_pure
+        };
+        let is_pure = is_native && !is_looked_up && !is_namesake && about.is_pure && (!passes || is_pure_one());
+        let own = name;
+        let name = if name == 0 { s.words.of("a function") } else { name };
+        let node = s.add_call(name, callee, all, v, Call { is_pure, is_namesake, ..CALL });
+        let was = s.length_of(of);
+        if is_native {
+            self.resized(&text, of, args, v);
+        }
+        let s = &mut self.state;
+        if is_native && text == "bind" {
+            if let Some(id) = s.id_of(v) {
+                s.bound.insert(id, (args.clone(), s.epoch));
+            }
+        }
+        self.eyes.call(&mut self.state, node);
+        let is_cut = is_native && !is_looked_up && text == "splice" && self.cut_off(receiver, args, was);
+        if is_native && !is_cut {
+            self.writes(own, receiver, args);
+        }
+        Ok(node)
+    }
+    // The objects that a function of the language can write into. The trace does not show what it wrote, and the same
+    // value from another source looks as if nothing had happened.
+    fn writes(&mut self, name: Word, receiver: N, args: &[N]) {
+        let s = &mut self.state;
+        let first = args.first().copied().unwrap_or(NONE);
+        let (about, name) = (s.words.about(name), s.words.text(name));
+        // push() and pop() are followed entry by entry only where they are called on the list itself.
+        let is_writer = |n: N| {
+            let own = if n == NONE { None } else { s.object(s.v(n)).filter(|o| o.what == What::Native) };
+            own.is_some_and(|o| s.words.about(o.about).writes || ["push", "pop"].contains(&s.words.text(o.about)))
+        };
+        let mut own = Vec::new();
+        if about.writes {
+            own.push(receiver);
+        }
+        if about.writes_first || (["call", "apply"].contains(&name) && is_writer(receiver)) {
+            own.push(first);
+        }
+        if name == "apply" && is_writer(first) {
+            own.push(args.get(1).copied().unwrap_or(NONE)); // Reflect.apply()
+        }
+        for n in own.into_iter().filter(|n| *n != NONE) {
+            if let Some(id) = s.id_of(s.v(n)) {
+                s.rewritten.insert(id, s.steps);
+            }
+        }
+    }
+    // How long a list is after these. push() and pop() are followed entry by entry.
+    fn resized(&mut self, name: &str, list: Val, args: &[N], v: Val) {
+        let s = &mut self.state;
+        let Some(id) = s.id_of(list) else { return };
+        let Some(before) = s.lengths.get(&id).copied() else { return };
+        let now = match name {
+            "shift" => Some((before - 1.0).max(0.0)),
+            "unshift" => number(v),
+            "splice" if v.is_ref() => {
+                let taken = crate::value::number_of_text(s.about(v));
+                Some(before - taken + (args.len() as f64 - 2.0).max(0.0))
+            }
+            _ => None,
+        };
+        if let Some(now) = now {
+            s.lengths.insert(id, now);
+        }
+    }
+
+    /// V8 gave `v` for this call.
+    pub(super) fn called(&mut self, call: &Called, v: Val) -> Result<N, Fault> {
+        let f = self.state.frame()?;
+        let returned = f.returned;
+        let s = &mut self.state;
+        if returned != NONE && s.is_same(s.v(returned), v) {
+            return Ok(returned);
+        }
+        let Called { callee, receiver, name, .. } = *call;
+        if !s.is_native(s.v(callee)) {
+            return self.node_of(call, v, self.has_entered());
+        }
+        let args = &call.args;
+        let is_looked_up = self.is_looked_up(callee);
+        let s = &mut self.state;
+        let name = s.words.text(name).to_string();
+        let of = s.v(receiver);
+        let id = s.id_of(of).filter(|_| !is_looked_up);
+        let first = args.first().copied().unwrap_or(NONE);
+        if id.is_some_and(|id| s.maps.contains(&id)) {
+            if let Some(node) = self.of_map(&name, receiver, args, v) {
+                return Ok(node);
+            }
+        }
+        let s = &mut self.state;
+        if let Some(length) = id.and_then(|id| s.lengths.get(&id)).copied() {
+            match name.as_str() {
+                "push" => return Ok(self.push(receiver, args, v)),
+                "pop" => return Ok(self.pop(receiver, length, v)),
+                "splice" => {
+                    if let Some(taken) = self.splice(receiver, args, v) {
+                        return Ok(taken);
+                    }
+                }
+                "at" if first != NONE && is_whole(s.v(first)) => {
+                    if let Some(at) = self.from_end(receiver, first, length) {
+                        return Ok(self.load(receiver, at, v));
+                    }
+                }
+                _ => {}
+            }
+        }
+        if !is_looked_up && name == "imul" {
+            return Ok(match args[..] {
+                [a] => self.state.add(Node::one(Op::Imul, a, v)),
+                [a, b] => self.state.add(Node::two(Op::Imul, a, b, v)),
+                _ => self.state.nodes.add_call(Op::Imul, Call { args: args.clone(), ..CALL }, v),
+            });
+        }
+        if let Some((size, kind)) = bytes_of(&name).filter(|_| !is_looked_up) {
+            if let Some(read) = self.of_bytes(size, kind, receiver, args, v) {
+                return Ok(read);
+            }
+        }
+        if !is_looked_up && (name == "exec" || name == "match") {
+            let (expression, text) = if name == "exec" { (receiver, first) } else { (first, receiver) };
+            self.found(&name, expression, text)?;
+        }
+        // Any other search moves its lastIndex as well, and nobody says where to.
+        if !self.state.patterns.is_empty() {
+            for n in args.iter().chain([&receiver]).filter(|n| **n != NONE) {
+                let id = self.state.id_of(self.state.v(*n));
+                if let Some(pattern) = id.and_then(|id| self.state.patterns.get_mut(&id)) {
+                    pattern.is_lost = true;
+                }
+            }
+        }
+        // A program can be kept in a text. `charCodeAt.call(text, n)` reads it as well.
+        let is_borrowed =
+            name == "call" && self.state.is_native(of) && !self.is_looked_up(receiver) && !args.is_empty();
+        let (method, text, given) =
+            if is_borrowed {
+                (self.state.about(of).to_string(), first, &args[1..])
+            } else {
+                (name, receiver, &args[..])
+            };
+        if !is_looked_up && self.state.is_text(self.state.v(text)) {
+            if let Some(read) = self.of_text(&method, text, given, v)? {
+                return Ok(read);
+            }
+        }
+        self.node_of(call, v, self.has_entered())
+    }
+
+    // ---- Maps, bytes and searches
+    // A Map with numbers as its keys that remembers what was decoded from the program, see src/remembered.js: the same
+    // as a list.
+    fn of_map(&mut self, name: &str, map: N, args: &[N], v: Val) -> Option<N> {
+        let key = *args.first()?;
+        let s = &self.state;
+        if !is_place(s.v(key)) || !self.eyes.is_memory(s.id_of(s.v(map))?) {
+            return None;
+        }
+        match name {
+            "get" => Some(self.load(map, key, v)),
+            "has" => Some(self.state.add(Node::two(Op::In, key, map, v))),
+            "set" => {
+                self.store(map, key, *args.get(1)?);
+                Some(map)
+            }
+            _ => None,
+        }
+    }
+    // A number that a DataView reads out of a buffer, put together from its bytes. Only for a program: what the VM
+    // works on can be written in ways that nobody sees here, so there it stays a call.
+    fn of_bytes(&mut self, size: u32, kind: Option<Op>, view: N, args: &[N], v: Val) -> Option<N> {
+        let s = &mut self.state;
+        let at = *args.first()?;
+        let whole = number(v)?;
+        let place = s.v(at);
+        if !E::IS_PROGRAM || !place.is_plain() || !(s.texts.number_of(place) >= 0.0) {
+            return None;
+        }
+        let is_little = match args.get(1) {
+            Some(little) if !s.v(*little).is_plain() => return None,
+            Some(little) => s.texts.truth(s.v(*little)),
+            None => false,
+        };
+        let mut sum = NONE;
+        for n in 0..size {
+            let shift = 8 * if is_little { n } else { size - 1 - n };
+            let byte = (crate::value::int32(whole) as u32 >> shift) & 255;
+            let place = self.state.plus(at, n as f64);
+            let mut byte = self.load(view, place, Val::Number(byte as f64));
+            if shift > 0 {
+                let by = self.state.constant(Val::Number(shift as f64));
+                byte = self.two(Sign::Left, byte, by);
+            }
+            sum = if sum == NONE { byte } else { self.two(Sign::Or, sum, byte) };
+        }
+        Some(kind.map_or(sum, |kind| self.state.add(Node::one(kind, sum, v))))
+    }
+    /// A regular expression that begins where it ended the last time, as its flags say
+    pub(super) fn learn(&mut self, expression: Val, finds_all: bool, is_sticky: bool) {
+        if let Some(id) = self.state.id_of(expression).filter(|_| finds_all || is_sticky) {
+            self.state.patterns.insert(id, Pattern { is_lost: false, finds_all });
+        }
+    }
+    // What a regular expression finds in a program is followed letter by letter there. That takes the expression to
+    // run here, which this part does not do yet.
+    fn found(&mut self, name: &str, expression: N, text: N) -> Result<(), Fault> {
+        let s = &self.state;
+        if !E::IS_PROGRAM || expression == NONE || text == NONE || !matches!(s.v(text), Val::Text(_)) {
+            return Ok(());
+        }
+        match s.id_of(s.v(expression)).and_then(|id| s.patterns.get(&id)) {
+            // match() with the flag g finds all of them, and that is not followed.
+            Some(pattern) if !pattern.is_lost && !(name == "match" && pattern.finds_all) => {
+                Err(Fault::Refused("a regular expression that reads the program"))
+            }
+            _ => Ok(()),
+        }
+    }
+
+    // ---- Texts
+    // The number of a letter of a text. V8 says what it is, also where only the beginning of the text is known.
+    fn char(&mut self, text: N, at: N, v: Val) -> N {
+        let s = &mut self.state;
+        let (whole, place) = (s.v(text), s.v(at));
+        if let Val::Text(n) = whole {
+            if !matches!(v, Val::Number(x) if x.is_nan()) {
+                let place = if place.is_plain() { s.texts.number_of(place) } else { 0.0 };
+                let place = if place.is_nan() { 0.0 } else { place.trunc() };
+                let unit = if place >= 0.0 { s.texts.units(n).get(place as usize).copied() } else { None };
+                if !matches!((unit, v), (Some(unit), Val::Number(x)) if unit as f64 == x) {
+                    s.long.refute(n, s.shared, &mut s.texts);
+                }
+            }
+        }
+        let cell = s.place(text, at);
+        let node = s.add(Node { flags: CHAR, cell, ..Node::two(Op::Cell, text, at, v) });
+        self.eyes.load(&mut self.state, node, text, at);
+        node
+    }
+    // What a function gives that takes letters out of a text. When it is precise all of them are one and the same: the
+    // numbers of the letters, put together again.
+    fn of_text(&mut self, name: &str, text: N, args: &[N], v: Val) -> Read {
+        let is_precise = self.state.settings.is_precise;
+        let first = args.first().copied().unwrap_or(NONE);
+        let start = if first == NONE { None } else { number(self.state.v(first)) };
+        let is_start = first != NONE && is_whole(self.state.v(first));
+        let mut place = None;
+        if is_precise
+            && is_start
+            && (name == "at" || (["slice", "substr"].contains(&name) && start.is_some_and(|x| x < 0.0)))
+        {
+            let length = self.state.text_length(self.state.v(text)).unwrap_or(0.0);
+            place = self.from_end(text, first, length);
+        }
+        if name == "at" && place.is_none() {
+            return Ok(None);
+        }
+        let at = match place {
+            Some(at) => at,
+            None if first != NONE => first,
+            None => self.state.constant(Val::Number(0.0)),
+        };
+        let s = &mut self.state;
+        let from = s.v(at);
+        if from.is_other() {
+            return Ok(None);
+        }
+        if name == "charCodeAt" {
+            let is_letter = is_precise && holds_position(from) && !matches!(v, Val::Number(x) if x.is_nan());
+            let made = if is_letter { s.number_of_letter(text) } else { None };
+            return Ok(Some(made.unwrap_or_else(|| self.char(text, at, v))));
+        }
+        if !is_precise || !is_place(from) {
+            return Ok(None);
+        }
+        if name == "codePointAt" {
+            let is_one = number(v).is_some_and(|x| x < 55296.0 || (x > 57343.0 && x < 65536.0));
+            if !is_one {
+                return Ok(None);
+            }
+            let made = if holds_position(from) { s.number_of_letter(text) } else { None };
+            return Ok(Some(made.unwrap_or_else(|| self.char(text, at, v))));
+        }
+        let is_letter = name == "charAt" || name == "at";
+        let is_piece = is_letter || ["slice", "substring", "substr"].contains(&name);
+        let Val::Text(piece) = v else { return Ok(None) };
+        if !is_piece {
+            return Ok(None);
+        }
+        // Where a piece ends has to follow from where it begins: a fixed number of letters behind it.
+        if let (Some(end), false) = (args.get(1), is_letter) {
+            let is_far = if name == "substr" {
+                !s.is_const(*end)
+            } else {
+                s.gap(first, *end) != Some(s.texts.length(piece) as f64)
+            };
+            if is_far {
+                return Ok(None);
+            }
+        }
+        if args.len() < 2 && !is_letter {
+            return Ok(None);
+        }
+        // Behind the last letter `at` gives no text at all.
+        if name == "at" && start.is_some_and(|x| x >= 0.0) {
+            let length = self.state.text_length(self.state.v(text)).unwrap_or(0.0);
+            let length = self.length_node(text, length);
+            self.asks(Sign::Less, at, length);
+        }
+        Ok(self.letters(text, at, piece))
+    }
+    // `at(-1)` and `slice(-2, …)` count from the end. None if nobody knows where that is, or if there is none.
+    fn from_end(&mut self, holder: N, at: N, length: f64) -> Option<N> {
+        let from = number(self.state.v(at))?;
+        if from < 0.0 && length + from < 0.0 {
+            return None;
+        }
+        // Of 1.5 and of undefined it takes the whole part.
+        let zero = self.state.constant(Val::Number(0.0));
+        let whole = self.two(Sign::Or, at, zero);
+        self.asks(Sign::Same, at, whole);
+        let zero = self.state.constant(Val::Number(0.0));
+        self.asks(Sign::Less, at, zero);
+        if from >= 0.0 {
+            return Some(at);
+        }
+        let length = self.length_node(holder, length);
+        let place = self.two(Sign::Add, length, at);
+        let zero = self.state.constant(Val::Number(0.0));
+        self.asks(Sign::Less, place, zero);
+        Some(place)
+    }
+    // What V8 does here hangs on this comparison, as if the script had a branch for it.
+    fn asks(&mut self, sign: Sign, a: N, b: N) {
+        let s = &mut self.state;
+        if s.is_const(a) {
+            return;
+        }
+        let v = s.calculated(sign, s.v(a), s.v(b));
+        let is = s.add(Node::two(Op::Two(sign), a, b, v));
+        let not = !s.texts.truth(v);
+        let asked = s.add(Node::one(Op::Not, is, Val::Bool(not)));
+        self.eyes.branch(&mut self.state, asked, not);
+    }
+    pub(super) fn letters(&mut self, text: N, at: N, piece: u32) -> Option<N> {
+        let s = &mut self.state;
+        let length = s.texts.length(piece);
+        if length == 0 || length > MOST_LETTERS {
+            return None;
+        }
+        if holds_position(s.v(at)) && length == 1 && s.number_of_letter(text).is_some() {
+            return Some(text);
+        }
+        let units = s.texts.units(piece).to_vec();
+        let mut all = Vec::new();
+        for (n, unit) in units.into_iter().enumerate() {
+            let place = self.state.plus(at, n as f64);
+            let char = self.char(text, place, Val::Number(unit as f64));
+            all.push(self.state.letter(char, unit));
+        }
+        let mut sum = all[0];
+        for letter in &all[1..] {
+            let s = &mut self.state;
+            let v = s.calculated(Sign::Add, s.v(sum), s.v(*letter));
+            sum = s.add(Node::two(Op::Two(Sign::Add), sum, *letter, v));
+        }
+        Some(sum)
+    }
+
+    // ---- Lists
+    // `list.splice(list.length - 3, 1, x)`: how many entries lie behind the place is a number of the code, so each one
+    // is followed to where it goes, as push() and pop() are. None for any other form, and if an entry was never seen.
+    // What only takes the end off is followed by cut_off().
+    fn splice(&mut self, list: N, args: &[N], v: Val) -> Option<N> {
+        let s = &mut self.state;
+        let of = s.v(list);
+        let (id, was) = (s.id_of(of)?, s.length_of(of)?);
+        let [start, count, put @ ..] = args else { return None };
+        let end = s.from_end_of(*start, of, was)?;
+        let taken = number(s.v(*count)).filter(|x| x.fract() == 0.0 && *x >= 0.0 && *x <= end)?;
+        if !(end > 0.0) || end > was.min(MOST_MOVED) || end.fract() != 0.0 {
+            return None;
+        }
+        if s.is_const(*count) && put.is_empty() && taken == end || !v.is_ref() {
+            return None;
+        }
+        let (end, taken) = (end as usize, taken as usize);
+        let mut held = Vec::new();
+        for n in 0..end {
+            // What a function of the language wrote there is not known.
+            held.push(s.held_entry(id, was - end as f64 + n as f64).filter(|one| !one.is_over)?.v);
+        }
+        let before = self.length_node(list, was);
+        let mut all = Vec::new();
+        for (n, v) in held.into_iter().enumerate() {
+            let at = self.state.plus(before, n as f64 - end as f64);
+            all.push(self.load(list, at, v));
+        }
+        let now: Vec<N> = put.iter().chain(&all[taken..]).copied().collect();
+        for (n, node) in now.into_iter().enumerate() {
+            if all.get(n) != Some(&node) {
+                let at = self.state.plus(before, n as f64 - end as f64);
+                self.store(list, at, node);
+            }
+        }
+        if put.len() != taken {
+            let now = self.state.plus(before, put.len() as f64 - taken as f64);
+            self.store(list, self.state.length, now);
+        }
+        // Nobody else has the list that it gives yet, so what this stretch reads from it is what was taken.
+        let entries = &all[..taken];
+        let kind = if entries.is_empty() { Kind::Array } else { Kind::List };
+        let node = self.made(kind, false, entries.to_vec(), v);
+        self.hold(v, entries);
+        Some(node)
+    }
+    // `list.splice(list.length - n, n)` takes the end off a list, as n times pop() does. How long it is then is made of
+    // how long it was. True if it is one.
+    fn cut_off(&mut self, list: N, args: &[N], was: Option<f64>) -> bool {
+        let s = &mut self.state;
+        let of = s.v(list);
+        let (Some(id), Some(was)) = (s.id_of(of), was) else { return false };
+        let Some(count) = s.count_of_end(args, of, was) else { return false };
+        let Some(n) = number(s.v(count)).filter(|n| *n >= 0.0 && *n <= was) else { return false };
+        if s.length_of(of) != Some(was - n) {
+            return false;
+        }
+        let before = self.length_node(list, was);
+        let s = &mut self.state;
+        s.lengths.insert(id, was);
+        let now = s.add(Node::two(Op::Two(Sign::Subtract), before, count, Val::Number(was - n)));
+        self.store(list, self.state.length, now);
+        true
+    }
+    fn push(&mut self, list: N, args: &[N], v: Val) -> N {
+        let of = self.state.v(list);
+        let known = self.state.length_of(of).unwrap_or(0.0);
+        let length = number(v).map_or(known, |v| v - args.len() as f64);
+        let before = self.length_node(list, length);
+        for (n, node) in args.iter().enumerate() {
+            let at = self.state.plus(before, n as f64);
+            self.store(list, at, *node);
+        }
+        let s = &mut self.state;
+        let after = s.plus(before, args.len() as f64);
+        if let (Some(id), Some(now)) = (s.id_of(of), number(s.v(after))) {
+            s.lengths.insert(id, now);
+        }
+        self.store(list, self.state.length, after);
+        after
+    }
+    fn pop(&mut self, list: N, length: f64, v: Val) -> N {
+        let before = self.length_node(list, length);
+        if !self.state.texts.truth(self.state.v(before)) {
+            self.eyes.empty(&mut self.state, before);
+            return self.state.constant(Val::Undefined);
+        }
+        let last = self.state.plus(before, -1.0);
+        let node = self.load(list, last, v);
+        self.store(list, self.state.length, last);
+        node
+    }
+
+    // ---- New objects
+    // Like a call, it stays where it is: made twice, it is two objects.
+    pub(super) fn made(&mut self, kind: Kind, is_literal: bool, args: Vec<N>, v: Val) -> N {
+        let s = &mut self.state;
+        let length = if kind == Kind::Array { s.length_of(v).unwrap_or(0.0) } else { 0.0 };
+        let name = s.words.of("fresh");
+        let node = s.add_call(name, NONE, args, v, Call { kind, is_literal, length, ..CALL });
+        self.eyes.call(&mut self.state, node);
+        node
+    }
+    pub(super) fn construct(&mut self, callee: N, args: Vec<N>, is_spread: bool) -> Result<(), Fault> {
+        let s = &mut self.state;
+        let name = s.words.of("new");
+        let call = Rc::new(Called { callee, receiver: NONE, args, name, is_spread, newest: s.newest });
+        let f = s.frame()?;
+        f.call = Some(call.clone());
+        f.entry = -1;
+        if self.state.makes_code(self.state.v(callee)) {
+            self.eyes.makes_code(&mut self.state, &call.args);
+        }
+        self.state.frame()?.pending = Some(Pending::New(call));
+        Ok(())
+    }
+    fn has_entered(&self) -> bool {
+        self.state.top().is_some_and(|f| f.entered)
+    }
+    pub(super) fn constructed(&mut self, call: &Called, v: Val) -> N {
+        let has_entered = self.has_entered();
+        let s = &mut self.state;
+        let of = s.v(call.callee);
+        if !has_entered {
+            s.ran_unseen(of);
+        }
+        let about = s.about(of).to_string();
+        if call.is_spread || !s.is_native(of) {
+            let what = s.words.of(&format!("new {about}"));
+            return self.made_of(v, what);
+        }
+        if about == "Map" && call.args.is_empty() {
+            if let Some(id) = s.id_of(v) {
+                s.maps.insert(id);
+            }
+        }
+        if about == "RegExp" {
+            let [finds_all, is_sticky] = [b'g', b'y'].map(|flag| self.has_flag(&call.args, flag));
+            self.learn(v, finds_all, is_sticky);
+        }
+        self.worked_out(v, &call.args, call.newest);
+        let node = self.state.add_call(call.name, call.callee, call.args.clone(), v, CALL);
+        self.eyes.call(&mut self.state, node);
+        node
+    }
+    // `patternOf(source, flags)` of src/patterns.js for `new RegExp()`. A source that is no regular expression made
+    // `new` throw, so it does not come here.
+    fn has_flag(&mut self, args: &[N], flag: u8) -> bool {
+        let s = &mut self.state;
+        let Some(Val::Text(_)) = args.first().map(|n| s.v(*n)) else { return false };
+        match args.get(1).map(|n| s.v(*n)) {
+            Some(Val::Text(n)) => s.texts.units(n).contains(&(flag as u16)),
+            _ => false,
+        }
+    }
+
+    // ---- What the caller gave
+    fn is_function(&self, n: N, code: u32) -> bool {
+        if n == NONE {
+            return false;
+        }
+        let s = &self.state;
+        let v = s.nodes.itself(n).unwrap_or_else(|| s.v(n));
+        s.object(v).is_some_and(|o| o.what == What::Function && o.about == s.codes[code as usize])
+    }
+    /// What the caller gave, when the caller is known: receiver first, NONE for what is not known.
+    pub(super) fn passed(&mut self, code: u32, values: &[Val]) -> Vec<N> {
+        let Some(call) = self.state.top().and_then(|f| f.call.clone()) else { return Vec::new() };
+        let Called { callee, receiver, is_spread, name, .. } = *call;
+        let args = &call.args;
+        let arg = |n: usize| args.get(n).copied().unwrap_or(NONE);
+        let is_it = self.is_function(callee, code);
+        if is_it && !is_spread {
+            let mut all = vec![receiver];
+            all.extend(args);
+            return all;
+        }
+        let of = self.state.v(callee);
+        if self.state.what(of) == Some(What::Bound) {
+            let about = self.state.about(of);
+            let (target, count) = about.split_once('+').unwrap_or((about, "0"));
+            let is_target = target == self.state.words.text(self.state.codes[code as usize]);
+            // `this` and what was bound. None of it when the number is damaged, as in JavaScript.
+            let count = 1.0 + number_of_text(count.split('+').next().unwrap_or(""));
+            let count = if count > 0.0 { count as usize } else { 0 };
+            if is_target && count <= MOST_BOUND {
+                // What was bound, `this` first, is known if the same instruction did it.
+                let made = self.state.id_of(of).and_then(|id| self.state.bound.get(&id));
+                let own = made.filter(|(_, epoch)| *epoch == self.state.epoch).map_or(&[][..], |(args, _)| args);
+                let before = (0..count).map(|n| own.get(n).copied().unwrap_or(NONE)).collect();
+                return self.in_turn(before, args, is_spread, values);
+            }
+        }
+        // Through a built-in that passes a list or its own arguments on.
+        if is_it {
+            return self.in_turn(vec![receiver], args, is_spread, values);
+        }
+        let goes_over = self.state.is_native(of) && self.state.words.about(name).goes_over;
+        let name = self.state.words.text(name);
+        let (is_apply, is_call) = (name == "apply", name == "call");
+        if is_apply && self.is_function(receiver, code) {
+            return self.listed(arg(1), vec![arg(0)], values);
+        }
+        if is_apply && self.is_function(arg(0), code) {
+            return self.listed(arg(2), vec![arg(1)], values);
+        }
+        if is_call && self.is_function(receiver, code) {
+            return self.in_turn(Vec::new(), args, is_spread, values);
+        }
+        if goes_over && self.is_function(arg(0), code) {
+            return self.entry_for(receiver, arg(1), values);
+        }
+        Vec::new()
+    }
+    // The last of several arguments can be a list of all others.
+    fn in_turn(&mut self, mut before: Vec<N>, args: &[N], is_spread: bool, values: &[Val]) -> Vec<N> {
+        if !is_spread {
+            before.extend(args);
+            return before;
+        }
+        let Some((last, others)) = args.split_last() else { return before };
+        before.extend(others);
+        self.listed(*last, before, values)
+    }
+    fn listed(&mut self, list: N, before: Vec<N>, values: &[Val]) -> Vec<N> {
+        let of = if list == NONE { Val::Undefined } else { self.state.v(list) };
+        if self.state.id_of(of).is_none() {
+            return before;
+        }
+        let first = before.len();
+        let mut passed = before;
+        passed.extend(self.entries_in(list));
+        // What nobody wrote into a list that came from outside shows in what the function got of it.
+        let end = if self.state.is_array(of) { self.state.length_of(of).unwrap_or(f64::INFINITY) } else { 0.0 };
+        for (n, v) in values.iter().enumerate().skip(first) {
+            if (n - first) as f64 >= end {
+                break;
+            }
+            if passed.len() <= n {
+                passed.resize(n + 1, NONE);
+            }
+            if passed[n] == NONE {
+                let key = self.state.constant(Val::Number((n - first) as f64));
+                passed[n] = self.load(list, key, *v);
+            }
+        }
+        passed
+    }
+    // `list.map(f)` calls f with each entry, its number and the list. Which entry it is shows in what f got.
+    fn entry_for(&mut self, list: N, receiver: N, values: &[Val]) -> Vec<N> {
+        let s = &mut self.state;
+        let Some(f) = s.frames.last_mut() else { return Vec::new() };
+        f.entry += 1;
+        let n = f.entry as f64;
+        let of = if list == NONE { Val::Undefined } else { s.v(list) };
+        let id = if s.is_array(of) { s.id_of(of) } else { None };
+        let held = id.and_then(|id| s.held_entry(id, n)).filter(|held| !held.is_over);
+        let (Some(held), Some(v)) = (held, values.get(1).copied()) else { return Vec::new() };
+        if !s.is_same(held.v, v) {
+            return Vec::new();
+        }
+        let receiver = if receiver == NONE { s.constant(Val::Undefined) } else { receiver };
+        let key = s.constant(Val::Number(n));
+        let entry = self.load(list, key, v);
+        let key = self.state.constant(Val::Number(n));
+        vec![receiver, entry, key, list]
+    }
+    /// What `object.key = value` gives to a setter of the script, or None if this is none.
+    pub(super) fn to_setter(&mut self, values: &[Val]) -> Option<Vec<N>> {
+        let f = self.state.top()?;
+        let set = f.set.filter(|set| f.last.is_some_and(|last| last.offset == set.by))?;
+        let [receiver, _] = values else { return None };
+        let of = self.state.v(set.object);
+        (of.is_ref() && self.state.is_same(of, *receiver)).then(|| vec![set.object, set.node])
+    }
+    /// The function itself, which its own code reads when it calls itself by its name. Undefined if nobody saw it.
+    pub(super) fn itself(&self, code: u32) -> Val {
+        let Some(call) = self.state.top().and_then(|f| f.call.as_ref()) else { return Val::Undefined };
+        let name = self.state.words.text(call.name);
+        let first = call.args.first().copied().unwrap_or(NONE);
+        let passes = name == "call" || name == "apply";
+        let all = if passes { vec![call.callee, call.receiver, first] } else { vec![call.callee] };
+        let found = all.into_iter().find(|n| self.is_function(*n, code));
+        found.map_or(Val::Undefined, |n| self.state.nodes.itself(n).unwrap_or_else(|| self.state.v(n)))
+    }
+}

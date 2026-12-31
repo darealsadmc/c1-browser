@@ -11,9 +11,10 @@ import { JUMPS, NO_CALLER, Program, StepCheck } from '../src/step-check.js';
 const MAGIC = 0x31543143;
 const MOST_PARAMETERS = 300;
 const QUESTIONS = Object.values(JUMPS);
-const name = process.platform === 'win32' ? 'c1-core.exe' : 'c1-core';
 const built = process.env.C1_CORE ?? fileURLToPath(new URL('../core/target', import.meta.url));
-export const core = join(built, 'release', name);
+/** Where a program of the core lies */
+export const programOf = (name) => join(built, 'release', process.platform === 'win32' ? `${name}.exe` : name);
+export const core = programOf('c1-core');
 export const skip = existsSync(core)
   ? false
   : 'core/ is not built: cargo build --release, C1_CORE is its target folder if that lies elsewhere';
