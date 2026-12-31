@@ -113,6 +113,11 @@ not taken.
 `core/src/flow/pops.rs` takes `refills`, `pops` and `popsOf` of `src/decompile.js`. `test/core-pops.test.js` compares both
 on random lines, and runs these before and after on real lists. All 33 planted faults showed.
 
+`core/src/flow/settled.rs` takes `settle` and `usedOtherwise` of `src/decompile.js` and `withoutKnownMethods` of
+`src/known-methods.js`. Which methods the language has is a list in `core/src/formula/builtin.rs`, where the JavaScript
+asks the engine it runs in; `test/core-settled.test.js` looks whether each of them is really there. All 31 planted
+faults showed.
+
 ## Not taken yet
 
 - What only the formulas of a program need, all that hangs on `isNew` of the eyes: spreads, `for in`, accessors,

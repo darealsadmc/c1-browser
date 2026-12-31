@@ -27,6 +27,7 @@ mod loops;
 mod nodes;
 mod pops;
 mod searches;
+mod settled;
 
 use c1_core::flow::carried::{reached, Says};
 use c1_core::flow::frames::{open_frames, Address, Found, Makes, Opened, Start};
@@ -671,8 +672,9 @@ fn main() -> ExitCode {
         "regexp" => searches::searched,
         "algorithms" => algorithms::named,
         "pops" => pops::told_all,
+        "settled" => settled::told_all,
         _ => {
-            eprintln!("c1-compare formulas|flow|frames|loops|explain|keys|instructions|regexp|algorithms|pops FILE");
+            eprintln!("c1-compare formulas|flow|frames|loops|explain|keys|instructions|regexp|algorithms|pops|settled FILE");
             return ExitCode::FAILURE;
         }
     };
