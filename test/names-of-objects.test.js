@@ -75,3 +75,18 @@ for (const [kind, scriptOf] of Object.entries(KINDS))
         assert.equal(gave, answer(source, inputs), made.code);
       }
     });
+
+// The end of the loop is a question of its own: another object can have more names, or fewer.
+for (const [kind, scriptOf] of Object.entries(KINDS))
+  test(`${kind}: a list with more entries stops behind the last name of the recording`, { skip }, async () => {
+    const source = scriptOf('let n = 0; for (const k in x) n += x[k]; r[t] = n;', '');
+    const reading = await read(source, INPUTS[0]);
+    assert.match(reading.state, /^(checked|fits)$/, String(reading.why));
+    const other = [[4, 5, 9, 1], 6, 11];
+    assert.equal(runs(reading, other, INPUTS[0]), answer(source, other), reading.made.code);
+    for (const x of [[1, 2, 3, 4, 5, 6], [1, 2], []])
+      assert.throws(
+        () => runs(reading, [x, 6, 11], INPUTS[0]),
+        (e) => e.isStop || /stopped|never went/.test(e.message),
+      );
+  });

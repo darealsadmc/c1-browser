@@ -275,7 +275,7 @@ function doingOf(name) {
     two: TWO[smi ? name.slice(0, -3) : name] ?? null,
     smi,
     asks: name.startsWith('JumpIf') ? (QUESTIONS[name.slice(6).replace(/Constant$/, '')] ?? null) : null,
-    isJumpIf: name.startsWith('JumpIf'),
+    isJumpIf: /^JumpIf(?!ForInDone)/.test(name),
     moves: /^(Jump|Switch)/.test(name),
     ends: /^(Return|SuspendGenerator|Throw|ReThrow)$/.test(name),
     // The same names as in ContextOf() of engine/v8/steps.cc. Where an eval can add variables, V8 looks them up by name
