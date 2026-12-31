@@ -551,4 +551,6 @@ wrong
 x
 y
 yes
-`.trim().split('\n');
+`
+  .trim()
+  .split('\n');
