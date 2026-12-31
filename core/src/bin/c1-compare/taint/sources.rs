@@ -1,13 +1,11 @@
-//! What c1-compare says of where values came from. test/core-taint.test.js writes in each line what is done one after
-//! the other to a graph of nodes, and gets what was asked: the sources of a node, and in the end which places were met
+//! A graph of nodes that grows, and what was asked in between: the sources of a node, and in the end which places were met
 //! that the browser told, and whether it was stopped.
 //!
 //! A node of the walk in here has what it is made of in a table beside it, as src/taint.js has it for places that were
 //! written. So a sweep shows whether such a table still speaks of a node that is gone.
 
-use crate::{read_to, Told, DEEPEST};
+use crate::Told;
 use c1_core::formula::text::quoted;
-use c1_core::formula::Formulas;
 use c1_core::ir::json::Json;
 use c1_core::taint::sets::{How, Input, Name, Set, Sets};
 use c1_core::taint::sources::{sources, Graph};
@@ -118,8 +116,7 @@ fn text_of(sets: &Sets, name: Name) -> String {
     quoted(sets.text(name))
 }
 
-pub fn told_all(_: &mut Formulas, line: &str) -> Told<()> {
-    let line = read_to(line, DEEPEST)?;
+pub fn told(line: &Json, done: &[Json]) -> Told<String> {
     let most = line.get("most").and_then(Json::count).ok_or("`most` is a number")?;
     let mut made = Made {
         nodes: Nodes::default(),
@@ -132,7 +129,7 @@ pub fn told_all(_: &mut Formulas, line: &str) -> Told<()> {
     };
     let mut nodes: HashMap<u64, Of> = HashMap::new();
     let mut out = Vec::new();
-    for one in line.get("do").and_then(Json::list).ok_or("`do` is a list")? {
+    for one in done {
         let one = one.list().ok_or("what is done is a list")?;
         let given = |k: usize| one.get(k).ok_or("something is missing");
         let what = given(0)?.text().ok_or("what is done has a name")?;
@@ -200,6 +197,5 @@ pub fn told_all(_: &mut Formulas, line: &str) -> Told<()> {
     }
     let sets = &made.store.sets;
     let met: Vec<_> = made.met.iter().map(|name| text_of(sets, *name)).collect();
-    println!("[[{}],[{}],{}]", out.join(","), met.join(","), made.is_stopped);
-    Ok(())
+    Ok(format!("[[{}],[{}],{}]", out.join(","), met.join(","), made.is_stopped))
 }

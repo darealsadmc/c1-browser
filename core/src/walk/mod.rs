@@ -15,7 +15,7 @@ mod dispatch;
 mod execute;
 pub mod eyes;
 mod flows;
-mod formula;
+pub(crate) mod formula;
 mod from_input;
 mod given;
 mod helped;

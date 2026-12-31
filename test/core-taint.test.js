@@ -8,6 +8,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { randomFrom } from '../bench/blind/random.js';
 import { OTHER, Ref } from '../src/shadow.js';
+import { Bytes, kindOfClass, kindOfMethod } from '../src/taint-bytes.js';
 import { Taint } from '../src/taint.js';
 import { programOf as built, skip } from './core.js';
 
@@ -136,10 +137,10 @@ function randomGraph(seed) {
   for (const id of live.keys()) if (!below(3)) all.push(['ask', id]);
   return { most: below(5) ? 1e6 : 1 + below(8), do: all };
 }
-/** Compares the answers to these graphs. Gives those of JavaScript. */
-function compare(all) {
-  const mine = fromCore(all.map(({ line }) => line)).map(inAnyOrder);
-  const says = all.map(({ line }) => inAnyOrder(fromJavaScript(line)));
+/** Compares the answers to these lines. Gives those of JavaScript. */
+function compare(all, inJavaScript = fromJavaScript, inOneOrder = inAnyOrder) {
+  const mine = fromCore(all.map(({ line }) => line)).map(inOneOrder);
+  const says = all.map(({ line }) => inOneOrder(inJavaScript(line)));
   assert.equal(mine.length, all.length);
   const both = all.map((one, n) => ({ ...one, says: str(says[n]), mine: str(mine[n]) }));
   const wrong = both.filter((one) => one.says !== one.mine);
@@ -172,4 +173,194 @@ test('a chain as long as a loop of a program needs no room of its own in Rust', 
   ]);
   const found = says.map(([[sources], , isStopped]) => [sources.length, isStopped]);
   assert.deepEqual(found, [[1, false], [1, false], [1, true]]); // prettier-ignore
+});
+
+// ---- Which byte of a buffer holds what
+const bits = new DataView(new ArrayBuffer(8));
+const hexOf = (n) => {
+  bits.setFloat64(0, Number.isNaN(n) ? NaN : n);
+  return bits.getBigUint64(0).toString(16).padStart(16, '0');
+};
+const numberOf = (hex) => {
+  bits.setBigUint64(0, BigInt(`0x${hex}`));
+  return bits.getFloat64(0);
+};
+const SIZES = { i8: 1, u8: 1, clamped: 1, i16: 2, u16: 2, i32: 4, u32: 4, f32: 4, f64: 8 };
+const KINDS = Object.keys(SIZES);
+const CLASSES = [
+  'Int8',
+  'Uint8',
+  'Uint8Clamped',
+  'Int16',
+  'Uint16',
+  'Int32',
+  'Uint32',
+  'Float32',
+  'Float64',
+  'BigInt64',
+];
+const NAMES = [
+  ...CLASSES.flatMap((name) => [`${name}Array`, `get${name}`, `set${name}`]),
+  ...['', 'get', 'set', 'ArrayBuffer', 'DataView', 'toString', 'slice', 'öäü'],
+];
+
+/** src/taint-bytes.js as c1-compare drives the bytes of the core. A node is { id, v }. */
+function bytesFromJavaScript({ do: all }) {
+  const bytes = new Bytes();
+  const objects = new Map();
+  const ref = (id) => objects.get(id) ?? objects.set(id, new Ref(id, 'typed', '')).get(id);
+  const nodes = new Map();
+  const node = (id) => nodes.get(id) ?? nodes.set(id, { id, v: OTHER }).get(id);
+  const valued = (id, hex) => Object.assign(node(id), { v: hex === null ? OTHER : numberOf(hex) });
+  const shown = (one) => (one ? (one.op === 'picked' ? one.args.map(shown) : one.id) : null);
+  const found = (one) =>
+    one && [one.nodes.map(shown), one.isWhole, one.v === undefined ? null : hexOf(one.v), shown(one.by)];
+  const optional = (id) => (id === null ? undefined : node(id));
+  const run = {
+    names: (list) => list.map((name) => [kindOfClass(name) ?? null, kindOfMethod(name) ?? null]),
+    add: (id, kind, length, from) =>
+      void bytes.add(ref(id), { kind, length: length ?? undefined, lengthFrom: optional(from) }),
+    share: (id, of, kind, start, length, by) =>
+      void bytes.share(ref(id), of, { kind, start, length: length ?? undefined, by: by === null ? null : node(by) }),
+    whole: (id, of) => void bytes.buffer(ref(id), of),
+    write: (view, at, id, hex, kind, little, size) =>
+      void bytes.write(view, at, { node: valued(id, hex), kind: kind ?? 'any', little, ...(kind ? {} : { size }) }),
+    text: (view, first, text) => bytes.writeText(view, text, (at, v) => ({ id: first + at * 2 + v.length - 1, v })),
+    all: (view, id) => bytes.writeAll(view, node(id)),
+    copy: (view, start, end, into, at) => bytes.copy(view, start, end, into, at),
+    clear: (view) => void bytes.clear(view),
+    choose: (view, by) => void bytes.choose(view, node(by)),
+    forget: (view) => {
+      const gone = bytes.forget(view);
+      const nodes = gone.nodes.map((one) => str(shown(one))).sort();
+      return [gone.objects.sort((a, b) => a - b), nodes.map((one) => JSON.parse(one))];
+    },
+    read: (view, at, kind, little) => found(bytes.read(view, at, kind, little)),
+    elements: (view) => [...bytes.elements(view)].map(([n, one]) => [n, found(one)]),
+    content: (view) => {
+      const all = bytes.contentOf(view);
+      return all && [[...all.bytes], Array.from(all.records, (one) => shown(one?.node))];
+    },
+    isKnown: (view) => !!bytes.contentOf(view),
+    view: ({ start, length, size, by, store }) =>
+      [start, length ?? null, size, shown(by), shown(store.lengthFrom), !!store.isShared], // prettier-ignore
+  };
+  const out = [];
+  for (const [what, ...given] of all) {
+    const view = (k) => (given[k] = bytes.viewOf(ref(given[k])));
+    if (!/^(names|add)$/.test(what) && !view(what === 'share' || what === 'whole' ? 1 : 0)) out.push(null);
+    else if (what === 'copy' && !view(3)) out.push(null);
+    else {
+      const answer = run[what](...given);
+      if (answer !== undefined) out.push(answer);
+    }
+  }
+  return out;
+}
+
+/** Some buffers with windows onto them, written and read in all ways, also where they do not fit. */
+function randomBytes(seed) {
+  const { below, pick, next } = randomFrom(seed);
+  const all = [];
+  const objects = []; // { id, size, bytes }, the bytes that are known to be there
+  let id = 0;
+  const object = () => ++id;
+  const node = () => 1000 + below(400);
+  const kind = () => (below(5) ? pick(KINDS) : null);
+  const sizeOf = (one) => SIZES[one] ?? 1;
+  const number = () =>
+    pick([
+      () => below(300) - 20,
+      () => below(300) + 0.5,
+      () => next() * (below(2) ? 1 : -1),
+      () => next() * 65536 + below(9),
+      () => (next() - 2 ** 31) / 1000,
+      () => pick([NaN, Infinity, -Infinity, -0, 1e300, 5e-324, 3.5e38, 16777217, 2 ** 31, 0.1]),
+    ])();
+  const letters = ['a', 'z', 'é', 'ß', '€', '漢', '😀', '\ud800', '\udc00', '\0', '\x7f', '\x80'];
+  const text = (most) => Array.from({ length: below(most) }, () => pick(letters)).join('');
+  const one = () => pick(objects);
+  const at = ({ bytes }) => below(bytes + 3) - (below(12) ? 0 : 2);
+  const add = () => {
+    const [mine, count] = [kind(), below(12)];
+    const isKnown = below(6) > 0;
+    objects.push({ id: object(), size: sizeOf(mine), bytes: count * sizeOf(mine) });
+    all.push(['add', id, mine, isKnown ? count : null, below(3) ? null : node()]);
+  };
+  const make = {
+    add,
+    share: () => {
+      const [of, mine] = [one(), kind()];
+      const start = below(Math.max(1, of.bytes));
+      const room = Math.floor((of.bytes - start) / sizeOf(mine));
+      const length = below(2) ? null : below(room + 1);
+      objects.push({ id: object(), size: sizeOf(mine), bytes: (length ?? room) * sizeOf(mine) });
+      all.push(['share', id, of.id, mine, start, length, below(3) ? null : node()]);
+    },
+    whole: () => {
+      const of = one();
+      objects.push({ id: object(), size: 1, bytes: of.bytes });
+      all.push(['whole', id, of.id]);
+    },
+    // Most of the time an element as the window has it
+    write: () => {
+      const into = one();
+      const mine = below(3) ? KINDS.find((name) => SIZES[name] === into.size) : pick(KINDS);
+      const place = below(4) ? below(into.bytes / into.size + 1) * into.size : at(into);
+      const v = below(9) ? hexOf(number()) : null;
+      all.push(['write', into.id, place, all.length + 2000, v, below(12) ? mine : null, below(3) > 0, 1 + below(9)]);
+    },
+    text: () => all.push(['text', one().id, 100_000 + all.length * 100, text(9)]),
+    all: () => all.push(['all', one().id, node()]),
+    copy: () => {
+      const [from, into] = [one(), below(3) ? one() : null];
+      const start = below(from.bytes + 1);
+      const end = start + below(from.bytes - start + 2);
+      all.push(['copy', from.id, start, end, (into ?? from).id, below((into ?? from).bytes + 2)]);
+    },
+    clear: () => all.push(['clear', one().id]),
+    choose: () => all.push(['choose', one().id, node()]),
+    forget: () => below(4) || all.push(['forget', one().id]),
+    read: () => {
+      const from = one();
+      all.push(['read', from.id, at(from), kind(), below(3) > 0]);
+    },
+    elements: () => all.push(['elements', one().id]),
+    content: () => all.push(['content', one().id]),
+    view: () => all.push(['view', one().id]),
+  };
+  const often = ['write', 'write', 'write', 'write', 'text', 'copy', 'read', 'read', 'elements', 'content'];
+  add();
+  for (let n = 10 + below(60); n > 0; n--) make[pick([...Object.keys(make), ...often])]();
+  for (const { id: last } of objects) all.push(['view', last], ['elements', last], ['content', last]);
+  return { part: 'bytes', do: all };
+}
+
+test('bytes that are written, copied and read in random ways are of the same nodes in Rust', { skip }, () => {
+  const random = Array.from({ length: COUNT }, (_, n) => ({ about: `bytes ${SEED + n}`, line: randomBytes(SEED + n) }));
+  const MOST = 2 ** 20;
+  const large = [
+    ['names', NAMES],
+    ...[MOST, MOST + 1].flatMap((length, n) => [
+      ['add', n, 'u8', length, null],
+      ['all', n, 7],
+      ['read', n, length - 1, 'u8', true],
+    ]),
+    ['copy', 0, 0, 10, 1, MOST - 9],
+    ['copy', 1, 0, MOST + 1, 0, 0],
+    ['share', 2, 1, 'f64', 8, null, 9], // A reading chose where it begins.
+    ['share', 3, 1, 'u8', 0, null, 9], // Too long to tell of each element
+    ['elements', 3],
+    ['add', 4, null, MOST, null],
+    ['isKnown', 4],
+    ['add', 5, null, MOST + 1, null],
+    ['isKnown', 5],
+    ['text', 1, 1e6, 'a'.repeat(MOST + 1)],
+    ['text', 0, 1e6, 'aé€'],
+    ['read', 0, 3, 'u16', true],
+  ];
+  const same = (one) => one;
+  const says = compare([...random, { about: 'large', line: { part: 'bytes', do: large } }], bytesFromJavaScript, same);
+  const told = says.flat(2).map((one) => str(one));
+  assert.ok(told.filter((one) => /\[\d+,\d+\]/.test(one)).length > COUNT, 'some were chosen');
 });
