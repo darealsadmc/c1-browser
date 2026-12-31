@@ -13,6 +13,7 @@ pub mod loops;
 pub mod regexp;
 pub mod steps;
 pub mod table;
+pub mod taint;
 pub mod value;
 pub mod walk;
 

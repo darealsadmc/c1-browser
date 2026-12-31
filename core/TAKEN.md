@@ -17,6 +17,7 @@ one of these files changes, the Rust file beside it has to follow, and this tabl
 | `walk/dispatch.rs` | `Selections` and the search for a dispatcher of `src/lift.js` | the commit that adds this line |
 | `walk/remembered.rs` | `src/remembered.js` | the commit that adds this line |
 | `walk/ways.rs` | `src/other-ways.js`, without `neverRan`, which reads the text of the scripts | the commit that adds this line |
+| `taint/sets.rs`, `sources.rs`, `store.rs` | the sets of sources of `src/taint.js`: `sources`, `#join`, `#close`, `#stop` | the commit that adds this line |
 
 `src/bytecodes.js`, `src/literal-contents.js` and `src/standard.js` are not written again: `src/core.js` puts what they
 say into the tables that the core reads.
@@ -141,6 +142,24 @@ blocks of statements in the order in which it did things. `test/core-written.tes
 machines that take entries off a list whose length nobody knows. 61 of 93 planted faults showed on 1,242 lifts. Most of the
 others decide about names that no program of ours has, such as a reserved word or a register of an outer function, and
 nine are about what a call finds that was made in the same instruction.
+
+## Where values came from
+
+`core/src/taint` takes `src/taint.js` piece by piece, and C1 does not use it before it is whole. So far it has the sets of
+sources, which are there once each and named by a number, the nodes that `src/taint.js` makes beside those of the walk,
+and the search that joins the sets, also in circles. `test/core-taint.test.js` compares both on random graphs that grow
+while they are asked about, with circles that are closed later. In between, what nobody needs is thrown away and its
+numbers are used again; JavaScript keeps everything there, so a number that speaks of a node that is gone gives another
+answer. `C1_SEED` and `C1_COUNT` choose other graphs.
+
+32 faults were planted, 8 of them in the sweep in Rust, and 28 were noticed. The four others cannot change an answer: a
+node whose sources are known has no parts, a circle is found by the first or by the lowest member that it reaches, no set
+loses a source on the way round, and entries of the table of sets that nobody needs only take room.
+
+Three things are other than in JavaScript. In a circle only those are joined again that have an input that changed, in
+the same order: JavaScript joins all of them once for each step that a source goes. The sources of a set are in the order in which they were first named, not in
+the one in which they came into it. And `MOST_OPEN` (1,000,000 nodes that wait for their sources at the same time)
+changes an answer, so whoever asks gives it: `Graph::most`.
 
 ## Not taken yet
 

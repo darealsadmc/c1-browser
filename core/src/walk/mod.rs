@@ -4,7 +4,7 @@
 //! Here is what the searches for decoders and for a dispatcher need. What makes a program out of the formulas, all that
 //! `isNew` of the eyes turns on there, is not here yet. core/TAKEN.md says from which commit each part was taken.
 
-mod book;
+pub mod book;
 mod by_name;
 mod calls;
 pub mod code;
