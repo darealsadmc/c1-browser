@@ -2155,9 +2155,9 @@ function cut(records, dispatch, about, most) {
   shadowEyes.empty = (length) => {
     if (stretch && !away()) stretch.conditions.push({ node: length, outcome: false, key: 'empty' });
   };
-  // How long a list is afterwards hangs on how many entries are taken: another number is another way.
-  shadowEyes.takesAsMany = (count) => {
-    if (stretch && !away()) stretch.conditions.push(isThat(count));
+  // Another number is another way.
+  shadowEyes.onlyFor = (node) => {
+    if (node.op !== 'const' && stretch && !away()) stretch.conditions.push(isThat(node));
   };
   shadowEyes.isOwnList = (list) =>
     !!stretch && !away() && stretch.ends.isFixed(list, shadow.lengthOf(list), stretch.calls);
