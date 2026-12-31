@@ -335,7 +335,7 @@ pub fn text_of_number(x: f64) -> String {
     };
     format!("{sign}{body}")
 }
-fn is_space(c: char) -> bool {
+pub fn is_space(c: char) -> bool {
     matches!(c, '\t'..='\r' | ' ' | '\u{a0}' | '\u{feff}' | '\u{1680}' | '\u{2000}'..='\u{200a}')
         || matches!(c, '\u{2028}' | '\u{2029}' | '\u{202f}' | '\u{205f}' | '\u{3000}')
 }

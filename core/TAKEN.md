@@ -14,6 +14,14 @@ one of these files changes, the Rust file beside it has to follow, and this tabl
 `src/bytecodes.js` and `src/literal-contents.js` are not written again: `test/core-walk.js` puts what they say into the
 tables that the core reads.
 
+`core/src/formula` takes `src/formula.js` (evaluate, text, sum, sizes) as of the commit that adds this line. Both are
+compared on random formulas by `test/core-formula.test.js`; `C1_SEED` and `C1_COUNT` choose others. It says "not known"
+where the JavaScript calculates:
+
+- the sine, the logarithm, `Math.pow` and their like: V8 has its own, whose last digit can differ, so they are to be
+  written after V8's and not taken from Rust;
+- BigInt, `parseInt` of a number above 2^53 in a base other than 10, and `Math.random`, which nobody can know.
+
 ## Not taken yet
 
 - What only the formulas of a program need, all that hangs on `isNew` of the eyes: spreads, `for in`, accessors,
