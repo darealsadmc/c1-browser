@@ -2,6 +2,7 @@
 // them, and what they do when they run: before, with the list, and after, with functions that have parameters.
 import { randomFrom } from '../bench/blind/random.js';
 import { openFrames } from '../src/call-frames.js';
+import { isNum } from '../src/flow.js';
 import { num } from '../src/formula.js';
 import { CALC } from '../src/shadow.js';
 
@@ -71,6 +72,8 @@ const WAYS = {
     after: () => [],
   }),
 };
+// The list of the interpreter has the same entry under a number and under its text.
+const asText = (f) => (f[0] === 'cell' && isNum(f[2]) && Number.isInteger(f[2][1]) ? [...f.slice(0, 2), num(String(f[2][1]))] : f); // prettier-ignore
 
 /** `{ entry, bodies, way }` for a seed */
 export function programOf(seed) {
@@ -86,12 +89,19 @@ export function programOf(seed) {
   const most = Math.max(main.size, ...functions.map((f) => f.size));
   const way = WAYS[name](list, most);
   const isLeaking = !below(12);
+  const isInTexts = !below(6);
+  const known = () => ['cell', list, num(below(4))]; // An entry of the list that is found without an address
   const isTree = below(2); // No function calls itself, also not through others
   const constant = () => num(pick([0, 1, 2, 3, 7, 'x', true]));
   const bodies = new Map();
   for (const fn of [main, ...functions]) {
     const isMain = fn === main;
-    const place = () => (below(3) ? way.at(isMain ? below(fn.size) : 1 + below(fn.size - 1)) : v(pick(REGISTERS)));
+    const place = () =>
+      isInTexts && !below(5)
+        ? pick([known(), asText(known())])
+        : below(3)
+          ? way.at(isMain ? below(fn.size) : 1 + below(fn.size - 1))
+          : v(pick(REGISTERS));
     const atom = () => pick([constant, place, place, () => v(pick(['u0', 'u1']))])();
     // What another call left behind the frame, or what the caller has
     const strange = () => (name === 'own' ? atom() : way.at(pick([-1, fn.size, fn.size + 1])));
@@ -102,6 +112,7 @@ export function programOf(seed) {
         () => [pick(['-', '*', '<', '===', '&']), atom(), atom()],
         () => ['?', atom(), atom(), atom()],
         () => (below(12) ? atom() : strange()),
+        () => (below(6) ? atom() : isInTexts && below(2) ? asText(known()) : known()),
       ])();
     const call = () => {
       const to = pick(isTree ? functions.slice(functions.indexOf(fn) + 1) : functions);

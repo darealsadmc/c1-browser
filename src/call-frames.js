@@ -34,6 +34,7 @@ import {
   Places,
   regionOf,
   roomsIn,
+  withNumber,
 } from './frame-values.js';
 import { CALC, Ref } from './shadow.js';
 
@@ -273,7 +274,7 @@ class Frames {
     if (f[0] !== 'cell') return null;
     const holder = this.value(f[1], fn, env);
     if (holder.op !== 'list') return null;
-    const key = this.value(f[2], fn, env);
+    const key = withNumber(this.value(f[2], fn, env));
     if (key.op === 'num' && (typeof key.v === 'string' || Number.isInteger(key.v)) && !isEntry({ k: key.v })) {
       if (typeof key.v === 'number') this.#use(fn, holder.list, '', key.v);
       return this.#places.slot(holder.list, '', key.v);

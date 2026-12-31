@@ -26,6 +26,11 @@ export const mixed = (...values) => ({ op: 'mixed', lists: [...new Set(values.fl
 export const listsIn = ({ op, list, lists }) => (op === 'list' ? [list] : op === 'mixed' ? lists : []);
 export const isList = (value) => value.op === 'list' || value.op === 'mixed';
 export const constant = (v) => ({ op: 'num', v });
+// The key of an entry: `list["2"]` is `list[2]`.
+export const withNumber = (key) =>
+  key.op === 'num' && typeof key.v === 'string' && String(Math.trunc(Number(key.v))) === key.v && key.v !== 'NaN'
+    ? constant(Number(key.v))
+    : key;
 // Of the length of a list: it is this one or more.
 export const atLeast = ({ sym, k }) => ({ op: 'least', sym, k });
 export const isAt = ({ op, v }) => op === 'at' || (op === 'num' && typeof v === 'number');
