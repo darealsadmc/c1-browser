@@ -176,6 +176,9 @@ export class Taint {
   // script wrote it. Object -> the step in which it was made.
   #kids = new WeakMap();
   #counts = new Map(); // List or bytes -> what chose how many entries they have, and none of the entries
+  #chosenNames = new Map(); // Object -> pattern of the names that a reading chose for a write -> { fits, by, since }
+  #around = new Map(); // Object -> what was written to one of those in it, see #wroteInOneOf()
+  #shared = new Set(); // Objects of which nobody knows whether something was written to them
   #plain = new WeakMap(); // The first read of a place -> the same without what chose the place, see heldBy()
   #wrote = new Map();
   #madeAt = new Map();
@@ -233,7 +236,7 @@ export class Taint {
       caught: (frame) => this.#catch(frame),
       runsWith: (generators, v) => this.#promises.runsWith(generators, v),
       oneOf: (nodes) => this.#oneOf(nodes),
-      isShared: (v) => Boolean(this.#raw.viewOf(v)?.store.isShared) || this.#lists.isChosen(v),
+      isShared: (v) => Boolean(this.#raw.viewOf(v)?.store.isShared) || this.#isOpen(v),
       isAsked: (v) => Boolean(this.#ownerOf(v)),
     });
   }
@@ -678,6 +681,9 @@ export class Taint {
   }
   // A field takes along what its name is made of.
   #copyNames(v, one) {
+    const over = [...(this.#chosenNames.get(one.id) ?? [])];
+    if (over.length)
+      this.#chosenNames.set(v.id, new Map(over.map(([name, all]) => [name, { ...all, since: new Set(all.since) }])));
     const names = this.#names.get(one.id);
     if (!names) return;
     const all = new Map(this.#names.get(v.id));
@@ -767,7 +773,12 @@ export class Taint {
     by(from);
     this.#adopt(node.v, from);
     // What was read there was there, though nobody saw it being put there: an object inside a literal.
-    if (node.v instanceof Ref && !isSymbol(key) && !this.#fields.get(v.id)?.has(key.v)) this.#put(v.id, key.v, node);
+    if (node.v instanceof Ref && !isSymbol(key) && !this.#fields.get(v.id)?.has(key.v)) {
+      this.#put(v.id, key.v, key.op === 'const' && object.op === 'const' ? node : this.#withoutWay(node));
+      const around = isObject(node.v) && !isCode(node.v) && this.#around.get(v.id);
+      if (around) this.#mayHaveWritten(node.v, around.by, around);
+      if (around) this.#around.set(node.v.id, around);
+    }
     if (key.v === 'buffer' && node.v instanceof Ref) this.#bufferOf(v, node.v);
     if (key.v === 'prototype' && node.v instanceof Ref) this.#parents.add(node.v.id);
     return undefined;
@@ -780,6 +791,9 @@ export class Taint {
   }
   // What a read is made of that Shadow did not see being written. Nothing means that it is a constant.
   #held(node, v, key) {
+    return this.#orWritten(v, key.v, this.#heldIn(node, v, key), node.v);
+  }
+  #heldIn(node, v, key) {
     const { id } = v;
     if (v.what === 'scope') return this.#variable(node, id, key);
     if (isSymbol(key)) {
@@ -866,8 +880,11 @@ export class Taint {
     }
     if (key.v === '__proto__' && node.v instanceof Ref) this.#parents.add(node.v.id);
     this.#mark(v, node);
-    if (v.what !== 'scope') this.#name(v, key);
+    if (v.what === 'scope') return;
+    this.#name(v, key);
     if (isList(v) || (isPlain(v) && typeof key.v === 'number')) this.#chose(v, key);
+    else if (isPlain(v)) this.#wroteUnder(v, key);
+    this.#wroteInOneOf(object, key.op === 'const' ? key.v : undefined);
     // Setting a property of a browser object, such as document.cookie, hands the value out.
     if (interfaceOf(v)) this.#hand(`${v.about}.${nameOf(key)} =`, node, 0);
   }
@@ -908,6 +925,81 @@ export class Taint {
   #fromEnd = (v, ...places) =>
     places.some((place) => typeof place?.v === 'number' && place.v < 0) ? this.#counts.get(v.id) : undefined;
   #countOf = (v) => (this.#counts.has(v.id) ? this.sources(this.#counts.get(v.id)) : NONE);
+  // Something was written under a name that is made of a reading. With another one it would stand in another field: in
+  // each whose name has the letters that do not come from it.
+  #wroteUnder(v, key) {
+    if (typeof key.v !== 'string') return;
+    const all = this.#chosenNames.get(v.id) ?? new Map();
+    for (const { since } of all.values()) since.add(key.v);
+    const by = this.#choice(key);
+    if (!by) return;
+    const like = this.pieces(key).map(({ text, from }) => (from.size ? '.*' : RegExp.escape(text)));
+    const name = `^${like.join('')}$`;
+    const before = all.get(name);
+    // A literal defines a field that is not there yet: with another name its value would be the same.
+    const isNew = /^Define/.test(this.shadow.frames.at(-1)?.last?.name);
+    all.set(name, {
+      fits: new RegExp(name, 's'),
+      by: before ? this.#more(before.by, maybe(by)) : fixed(this.sources(maybe(by))),
+      since: new Set(isNew ? [key.v] : []),
+    });
+    this.#chosenNames.set(v.id, all);
+    this.#shared.add(v.id);
+  }
+  // The same value, with what may have written another one under this name.
+  #orWritten({ id }, name, node, v = node?.v) {
+    const all = this.#chosenNames.get(id);
+    if (!all || typeof name !== 'string') return node;
+    const by = [...all.values()].filter(({ fits, since }) => !since.has(name) && fits.test(name)).map((one) => one.by);
+    return by.length ? picked(node ?? { ...CONSTANT, v }, made(by)) : node;
+  }
+  #namesOver = (v) => [...(this.#chosenNames.get(v.id)?.values() ?? [])].map(({ by }) => by);
+  // Something was written to an object that a reading chose. With another one it would stand in another object of the
+  // same list, so all of them tell of it. `name`: where, if that is known.
+  #wroteInOneOf(object, name) {
+    const way = this.#chosenBy(object);
+    if (!way.size) return;
+    const by = fixed(way);
+    const seen = new Set();
+    for (const { v } of this.#amongWhich(object)) this.#wroteInside(v, by, name, seen);
+  }
+  // The objects around this one out of which a reading chose it.
+  #amongWhich(object) {
+    const all = [];
+    for (let n = 0, node = object; node && n < DEEPEST; n++) {
+      const got = this.#got.get(node);
+      const around = node.op === 'cell' ? node.args[0] : got?.of;
+      if (!around) node = node.op === 'picked' || node.op === 'maybe' ? node.args[0] : this.#by.get(node);
+      else if (isObject(around.v) && around.v.what !== 'scope' && this.#chosenBy(node).size) {
+        all.push(around);
+        node = around;
+      } else node = this.#heldBy(node);
+    }
+    return all;
+  }
+  #wroteInside(v, by, name, seen) {
+    if (seen.has(v.id) || seen.size > MOST_PARTS) return;
+    seen.add(v.id);
+    this.#around.set(v.id, { by, name }); // For what is met in there later
+    for (const { v: one } of [...this.#fieldsOf(v).values(), ...(this.#lists.mapOf(v)?.values() ?? [])]) {
+      if (!isObject(one) || isCode(one) || (interfaceOf(one) && !this.#lists.mapOf(one))) continue;
+      this.#mayHaveWritten(one, by, { name });
+      this.#wroteInside(one, by, name, seen);
+    }
+  }
+  // What is in this object can have been written where a reading chose it, or not.
+  #mayHaveWritten(v, by, { name }) {
+    if (!by) return;
+    const may = maybe(by);
+    this.#touch(v, may, may, []);
+    this.#shared.add(v.id);
+    const all = this.#touched.get(this.#idOf(v)).entry;
+    const view = this.#raw.viewOf(v);
+    if (view) return void this.#raw.choose(view, all);
+    this.#lists.choose(v, all, name === undefined ? { isAny: true } : { name });
+    const map = this.#lists.mapOf(v);
+    for (const [key, node] of map ?? []) map.set(key, picked(node, may));
+  }
   // One node for everything that was put in the same place, however often that was.
   #more(before, node) {
     const from = union(before ? this.sources(before) : NONE, this.sources(node));
@@ -941,6 +1033,8 @@ export class Taint {
   #fieldsOf(v) {
     const view = this.#raw.viewOf(v);
     const own = this.#lists.all(v.id) ?? NONE;
+    if (!view && this.#chosenNames.has(v.id))
+      return new Map([...own].map(([key, node]) => [key, this.#orWritten(v, key, node)]));
     if (!view) return own;
     const out = new Map();
     const rest = this.#rest(v, true);
@@ -1224,6 +1318,7 @@ export class Taint {
       this.#holds.get(v.id).set(node.v.id, node);
     }
   }
+  #isOpen = (v) => this.#lists.isChosen(v) || this.#shared.has(v.id);
   // The later of two reasons, if it says all that the earlier one does.
   #both(before, node) {
     const [old, now] = [this.sources(before), this.sources(node)];
@@ -1275,7 +1370,13 @@ export class Taint {
       this.#counted(node.v, [target.self?.v, target.given[0]?.v].filter(isList));
     // A copy of an object that was chosen is made of it as a whole.
     const isCopy = isObject(node.v) && !this.#known(node.v) && objects.some((one) => this.#chosenBy(one).size);
-    if (passes && !isCopy && (back.length ? this.#collects(node, target, all) : this.#follows(node, target))) return;
+    const isDefining = known.DEFINES.has(target.name) && this.#isLanguage(target.self?.v);
+    const changed = isDefining ? target.given[0] : target.self;
+    const isChange = known.CHANGES.has(target.name) || /^set\w+\d$/.test(target.name) || changed !== target.self;
+    const isFollowed =
+      passes && !isCopy && (back.length ? this.#collects(node, target, all) : this.#follows(node, target));
+    if (passes && isChange && changed) this.#wroteInOneOf(changed);
+    if (isFollowed) return;
     if (node.v instanceof Ref && !isCode(node.v)) {
       const isNew = !this.#known(node.v);
       const entry = maybe(node, isNew ? this.#sure(node, target, passes, sure) : NOTHING);
@@ -1609,10 +1710,9 @@ export class Taint {
       for (const [key, field] of fields ?? []) visit([...path, String(key)], field);
       for (const field of this.#lists.mapOf(v)?.values() ?? []) visit([...path, '*'], field);
       const way = this.#chosenBy(value);
-      const rest = [this.#rest(v), ...this.#namesIn(v), this.#symbols.get(v.id), way.size && fixed(way)].filter(
-        Boolean,
-      );
-      if (rest.length) put(path, made(rest));
+      const over = [...this.#namesIn(v), ...this.#namesOver(v)];
+      const rest = made([this.#rest(v), ...over, this.#symbols.get(v.id), way.size && fixed(way)]);
+      if (rest.args.length) put(path, rest);
       for (const held of this.#holds.get(v.id)?.values() ?? []) visit([...path, '*'], held);
       return undefined;
     };
@@ -1766,7 +1866,10 @@ export class Taint {
     if (!from) return this.#by.get(node);
     let first = from;
     while (cell && first.op === 'cell' && first.cell === cell && first.from) first = first.from;
-    if (first.op !== 'cell' || first.cell !== cell || !cell) return first;
+    return first.op === 'cell' && first.cell === cell && cell ? this.#withoutWay(first) : first;
+  }
+  // The same read, and nothing of what chose the place.
+  #withoutWay(first) {
     if (!this.#plain.has(first)) {
       const [object, key] = first.args;
       const plain = {
@@ -1851,7 +1954,13 @@ export class Taint {
           if (!closed) out.push(source(`${v.about}.*`));
           continue;
         }
-        out.push(this.#rest(v), ...this.#namesIn(v), this.#symbols.get(v.id), this.#counts.get(v.id));
+        out.push(
+          this.#rest(v),
+          ...this.#namesIn(v),
+          this.#symbols.get(v.id),
+          ...this.#namesOver(v),
+          this.#counts.get(v.id),
+        );
       }
       for (const field of [...this.#fieldsOf(v).values(), ...(this.#lists.mapOf(v)?.values() ?? [])]) {
         out.push(field);
@@ -2175,7 +2284,9 @@ export class Taint {
   // What an object in `ref` is made of that nobody saw being put there. It can be one that `ref` got from another
   // object, and that has changed since.
   #withHeld(ref, rest) {
-    const held = [...((ref && this.#holds.get(ref.id)) ?? NONE).values()];
+    const held = [...((ref && this.#holds.get(ref.id)) ?? NONE).values(), this.#around.get(ref?.id)?.by].filter(
+      Boolean,
+    );
     return held.length ? made([rest, maybe(made(held))]) : rest;
   }
   // As JSON.stringify writes it. `is` is what came out. What the script did not write itself while it was watched,
@@ -2205,7 +2316,8 @@ export class Taint {
       // One that is something else now was changed by what else the object holds, or by nobody that was seen.
       const same = field && (field.v instanceof Ref || field.v === OTHER || isSame(field.v, value));
       const known = same ? field : field ? made([maybe(field), rest ?? SOME_OBJECT]) : rest;
-      const from = known === rest && value && typeof value === 'object' ? this.#withHeld(ref, rest) : known;
+      const held = known === rest && value && typeof value === 'object' ? this.#withHeld(ref, rest) : known;
+      const from = field || !ref ? held : this.#orWritten(ref, key, held, value ?? undefined);
       const colon = list ? [] : [say(JSON.stringify(key), nameFrom(key)), say(':')];
       const wrote = ref && this.#wrote.get(ref.id);
       const step = wrote?.get(key) ?? wrote?.get(Number(key)) ?? this.#madeAt.get(ref?.id) ?? put;
