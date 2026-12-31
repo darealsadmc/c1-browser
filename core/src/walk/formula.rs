@@ -31,7 +31,11 @@ fn range_of_entries(kind: Op) -> Option<(f64, f64)> {
 }
 // Uint8ClampedArray: to the nearest one, and to the even one of two.
 fn clamped(x: f64) -> f64 {
-    if x.is_nan() { 0.0 } else { x.clamp(0.0, 255.0).round_ties_even() }
+    if x.is_nan() {
+        0.0
+    } else {
+        x.clamp(0.0, 255.0).round_ties_even()
+    }
 }
 
 impl State<'_> {
@@ -50,7 +54,11 @@ impl State<'_> {
     }
     /// The kind of number that a typed array keeps
     pub(super) fn entries_of(&self, v: Val) -> Option<Op> {
-        if self.what(v) == Some(What::Typed) { Op::of_entries(self.about(v)) } else { None }
+        if self.what(v) == Some(What::Typed) {
+            Op::of_entries(self.about(v))
+        } else {
+            None
+        }
     }
     /// `CALC` for a node with one argument
     pub(super) fn worked(&mut self, op: Op, v: Val) -> Val {

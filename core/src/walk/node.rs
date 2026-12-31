@@ -127,7 +127,7 @@ pub struct Node {
     pub op: Op,
     pub flags: u8,
     pub(super) count: u8, // Of the arguments, or MANY
-    pub args: [N; 2], // Or the number of its call
+    pub args: [N; 2],     // Or the number of its call
     /// Cell: what was written there just before. Given: the object of a `with`
     pub from: N,
     /// Reg: the function and the register. Given: the word for what it is
@@ -224,7 +224,11 @@ impl Nodes {
     }
     pub fn call(&self, n: N) -> Option<&Call> {
         let node = self.get(n);
-        if node.count == MANY { self.calls[node.args[0] as usize].as_ref() } else { None }
+        if node.count == MANY {
+            self.calls[node.args[0] as usize].as_ref()
+        } else {
+            None
+        }
     }
     pub fn args(&self, n: N) -> &[N] {
         let node = self.get(n);
@@ -350,11 +354,6 @@ impl Nodes {
     }
     pub fn is_full(&self) -> bool {
         self.all.len() - self.free.len() > self.most
-    }
-    /// Bytes that they take, about
-    pub fn size(&self) -> usize {
-        let notes = self.notes.as_ref().map_or(0, Vec::capacity) * size_of::<Note>();
-        self.all.capacity() * size_of::<Node>() + self.calls.capacity() * size_of::<Option<Call>>() + notes
     }
     pub fn count(&self) -> usize {
         self.all.len() - self.free.len()

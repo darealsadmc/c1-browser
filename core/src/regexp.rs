@@ -25,7 +25,7 @@ enum Part {
     Set(Set),
     Start,
     End,
-    Boundary(bool),            // false: \B
+    Boundary(bool),                  // false: \B
     Group(Option<usize>, Box<Part>), // The number of a group that keeps what it found
     Back(usize),
     Row(Vec<Part>),
@@ -185,7 +185,11 @@ impl<'a> Reader<'a> {
             self.at += 1;
         }
         let name = self.source[from..self.at].to_vec();
-        if !self.eat(">") { Err("the name of a group") } else { Ok(name) }
+        if !self.eat(">") {
+            Err("the name of a group")
+        } else {
+            Ok(name)
+        }
     }
 
     fn ways(&mut self, deep: usize) -> Result<Part, Why> {
@@ -230,7 +234,15 @@ impl<'a> Reader<'a> {
         let from = self.at;
         let counts = self.eat("{").then(|| {
             let least = self.whole()?;
-            let most = if self.eat(",") { if self.is("}") { NONE } else { self.whole()? } } else { least };
+            let most = if self.eat(",") {
+                if self.is("}") {
+                    NONE
+                } else {
+                    self.whole()?
+                }
+            } else {
+                least
+            };
             self.eat("}").then_some((least, most))
         });
         let counts = counts.flatten();
@@ -430,7 +442,11 @@ impl<'a> Reader<'a> {
     fn plain(&self, c: u32) -> Result<u32, Why> {
         let is_sign = |c| "^$\\.*+?()[]{}|/".contains(c);
         let is_right = !self.is_unicode || char::from_u32(c).is_some_and(is_sign);
-        if is_right { Ok(c) } else { Err("an escape in a pattern") }
+        if is_right {
+            Ok(c)
+        } else {
+            Err("an escape in a pattern")
+        }
     }
     fn of_hex(&mut self, count: usize) -> Option<u32> {
         let digits = self.source.get(self.at..self.at + count)?;

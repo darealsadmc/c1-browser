@@ -8,12 +8,13 @@ mod by_name;
 mod calls;
 pub mod code;
 mod decoders;
-mod dispatch;
 pub mod digest;
+mod dispatch;
 mod execute;
 pub mod eyes;
 mod formula;
 mod given;
+pub mod host;
 mod memory;
 pub mod node;
 mod own;
@@ -26,13 +27,15 @@ mod ways;
 pub mod words;
 
 use eyes::Eyes;
+use host::Steps;
 use state::State;
 
 pub struct Walk<'a, E: Eyes> {
     pub state: State<'a>,
     pub eyes: E,
-    pub(crate) bytes: &'a [u8],
+    steps: Steps<'a>,
     pub(crate) at: usize,
-    gone: i64, // Functions that end in the next entry and were left out
-    looks_at: usize, // Where it is asked again how much memory all this takes
+    gone: i64,       // Functions that end in the next entry and were left out
+    pub look: u32,   // Which of several walks through the same trace this is
+    looks_at: usize, // Where the host is asked again whether to go on
 }

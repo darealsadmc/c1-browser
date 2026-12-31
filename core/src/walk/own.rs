@@ -8,8 +8,7 @@ use super::ways::{named, Named, Site, Writers};
 use super::words::{What, Word};
 use crate::value::Val;
 
-const LOOKS: &str =
-    "freeze seal keys values entries hasOwnProperty getOwnPropertyNames isArray isFrozen";
+const LOOKS: &str = "freeze seal keys values entries hasOwnProperty getOwnPropertyNames isArray isFrozen";
 const MOST: usize = 100_000; // Objects that are kept for one name, or for one place that makes them
 const NEVER: u64 = u64::MAX;
 
@@ -112,8 +111,7 @@ impl OwnConstants {
         };
         let fields = writers.fields.iter().map(|(name, all)| (*name, add(all))).collect();
         // One that is written once has nothing else ever in it.
-        let of_slots: Vec<Option<u32>> =
-            writers.slots.iter().map(|all| (all.len() >= 2).then(|| add(all))).collect();
+        let of_slots: Vec<Option<u32>> = writers.slots.iter().map(|all| (all.len() >= 2).then(|| add(all))).collect();
         let doubt = |(site, slot): (&Site, &u32)| Some((*site, of_slots[*slot as usize]?));
         let variables = writers.variables.iter().filter_map(doubt).collect();
         let names = |begins: &[&str]| {
@@ -173,11 +171,7 @@ impl OwnConstants {
     }
     // An object that is read from or written to a place which other code writes as well
     fn doubt(&mut self, s: &mut State, node: N, of: Val, key: Val) -> Option<u32> {
-        let doubt = if scope(s, of).is_some() {
-            self.variables.get(&self.now?).copied()
-        } else {
-            self.field(s, key)
-        }?;
+        let doubt = if scope(s, of).is_some() { self.variables.get(&self.now?).copied() } else { self.field(s, key) }?;
         for id in [object(s, of), object(s, s.v(node))].into_iter().flatten() {
             self.doubts[doubt as usize].see(id, &mut self.objects);
         }
@@ -203,7 +197,11 @@ impl OwnConstants {
         s.is_fixed(node) && !given.has(s, node) && !Self::is_worked_out(s, node)
     }
     fn age_of(&mut self, scope: Holder, newest: Holder) -> f64 {
-        if scope == GLOBAL { 0.0 } else { *self.ages.entry(scope).or_insert(newest as f64 + 0.5) }
+        if scope == GLOBAL {
+            0.0
+        } else {
+            *self.ages.entry(scope).or_insert(newest as f64 + 0.5)
+        }
     }
     pub fn write(&mut self, s: &mut State, given: &mut Given, node: N, of: N, key: N) {
         let (of, key, v) = (s.v(of), s.v(key), s.v(node));

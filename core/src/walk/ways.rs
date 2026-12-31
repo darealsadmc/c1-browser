@@ -30,15 +30,8 @@ fn forgets(name: &str) -> bool {
     is_jump(name) || name == "PopContext" || BEGINNINGS.iter().any(|one| name.starts_with(one))
 }
 fn has_row(name: &str) -> bool {
-    const CALLS: [&str; 7] = [
-        "Property",
-        "AnyReceiver",
-        "UndefinedReceiver",
-        "WithSpread",
-        "Runtime",
-        "JSRuntime",
-        "RuntimeForPair",
-    ];
+    const CALLS: [&str; 7] =
+        ["Property", "AnyReceiver", "UndefinedReceiver", "WithSpread", "Runtime", "JSRuntime", "RuntimeForPair"];
     name.strip_prefix("Call").is_some_and(|rest| CALLS.contains(&rest))
         || name.starts_with("Construct")
         || matches!(name, "InvokeIntrinsic" | "SuspendGenerator")
@@ -363,14 +356,8 @@ fn scopes_of(code: &Code, silent: &Silent) -> Result<HashMap<Site, Scopes>, Faul
         open: Vec<(Slot, Option<Site>)>,
         made: Option<Site>,
     }
-    let begin = |code: u32, around: Scopes| Visit {
-        code,
-        at: 0,
-        now: around.clone(),
-        around,
-        open: Vec::new(),
-        made: None,
-    };
+    let begin =
+        |code: u32, around: Scopes| Visit { code, at: 0, now: around.clone(), around, open: Vec::new(), made: None };
     let mut scopes = HashMap::new();
     let mut seen = vec![false; code.functions.len()];
     let inner: std::collections::HashSet<u32> = silent.inner.values().copied().collect();

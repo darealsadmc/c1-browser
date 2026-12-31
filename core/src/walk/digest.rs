@@ -110,7 +110,11 @@ impl<const IS_PROGRAM: bool> Digest<IS_PROGRAM> {
         }
     }
     fn known(&self, n: N) -> u32 {
-        if n == NONE { 1 } else { self.nodes.get(n as usize).copied().unwrap_or(0) }
+        if n == NONE {
+            1
+        } else {
+            self.nodes.get(n as usize).copied().unwrap_or(0)
+        }
     }
     fn node(&mut self, s: &mut State, n: N) -> u32 {
         if self.known(n) != 0 {
@@ -410,7 +414,7 @@ fn walked<const IS_PROGRAM: bool>(state: State, asked: &Question, clock: &dyn Fn
         lines: String::new(),
     };
     let begun = clock();
-    let mut walk = Walk::new(state, eyes, asked.steps);
+    let mut walk = Walk::new(state, eyes, &asked.steps, asked.steps.len());
     let fault = walk.run().err();
     let took = clock() - begun;
     let Walk { state: mut s, mut eyes, .. } = walk;

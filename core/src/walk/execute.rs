@@ -13,7 +13,7 @@ use crate::fault::Fault;
 use crate::value::{Sign, Val, TYPES};
 
 const CAUGHT: i64 = 2; // The place of `e` in the scope of `catch (e)`
-// What an object without any names of its own has all the same
+                       // What an object without any names of its own has all the same
 const OF_OBJECT: &str = "\
 constructor __defineGetter__ __defineSetter__ hasOwnProperty __lookupGetter__ __lookupSetter__ \
 isPrototypeOf propertyIsEnumerable toString valueOf __proto__ toLocaleString";
@@ -492,7 +492,11 @@ impl<E: Eyes> Walk<'_, E> {
         let own = match v {
             Val::Text(n) => {
                 let whole = s.texts.units(n);
-                if is_first { whole.strip_suffix(&beside[..]) } else { whole.strip_prefix(&beside[..]) }
+                if is_first {
+                    whole.strip_suffix(&beside[..])
+                } else {
+                    whole.strip_prefix(&beside[..])
+                }
             }
             _ => None,
         };
@@ -501,7 +505,11 @@ impl<E: Eyes> Walk<'_, E> {
         };
         let own = Val::Text(s.texts.add(own));
         let text = self.as_text(if is_first { a } else { b }, own);
-        if is_first { self.two(Sign::Add, text, b) } else { self.two(Sign::Add, a, text) }
+        if is_first {
+            self.two(Sign::Add, text, b)
+        } else {
+            self.two(Sign::Add, a, text)
+        }
     }
     // `${x}` in a text: the same as String(x), but for a symbol, where it throws.
     fn as_text(&mut self, node: N, v: Val) -> N {
@@ -781,7 +789,11 @@ impl<E: Eyes> Walk<'_, E> {
             Pending::Resume(register) => {
                 self.resume(register)?;
                 let is_known = matches!(v, Val::Undefined) || v.is_ref();
-                if is_known { self.state.constant(v) } else { self.state.given(v, what) }
+                if is_known {
+                    self.state.constant(v)
+                } else {
+                    self.state.given(v, what)
+                }
             }
             Pending::Made { field } => {
                 // `[...x]` and `(...x) => x`

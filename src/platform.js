@@ -1,7 +1,6 @@
 // What the reading code needs from its surroundings. The C1 page inside the browser has its own file of this name
 // (interface/platform.js), so recording.js, engine.js, cause.js and wire.js run in both places unchanged.
 import { Buffer } from 'node:buffer';
-import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -49,7 +48,11 @@ export function memory() {
   const { used_heap_size: heap, external_memory: outside, heap_size_limit: limit } = v8.getHeapStatistics();
   const { C1_MEGABYTES: given } = process.env;
   const most = limit - YOUNG;
-  return { used: heap + outside, most: given ? Math.min(most, given * (1 << 20)) : most };
+  return {
+    used: heap + outside,
+    most: given ? Math.min(most, given * (1 << 20)) : most,
+    given: Number(given) || undefined,
+  };
 }
 // Bytes that nobody on this computer uses, and how many it has.
 export const free = () => os.freemem();
@@ -71,22 +74,18 @@ export function computed() {
   return (user + system) / 1e6;
 }
 
-// The part of the analysis that is written in Rust, core/. It lies beside the browser that a person uses, where
-// scripts/interface.js puts it. C1_CORE names the folder of a build, as cargo calls it, and the tests use only that.
-export const CORE = process.platform === 'win32' ? 'c1-core.exe' : 'c1-core';
-function programPath() {
-  if (process.env.C1_CORE !== undefined) return path.join(process.env.C1_CORE, 'release', CORE);
+// The part of the analysis that is written in Rust, core/, as WASM. It lies with the files of the C1 page beside the
+// browser that a person uses, where scripts/interface.js puts it. C1_CORE names the target folder of a build, and the
+// tests use only that.
+export const CORE = 'c1-core.wasm';
+export const BUILT = path.join('wasm32-unknown-unknown', 'release', 'c1_core_wasm.wasm');
+/** Where it lies, or null. */
+export function coreAt() {
   const isTest = process.env.NODE_TEST_CONTEXT !== undefined;
-  return isTest ? null : path.join(process.env.C1_SRC ?? 'C:\\src\\c1', 'browser', CORE);
+  const { C1_CORE = isTest ? '' : undefined, C1_SRC = 'C:\\src\\c1' } = process.env;
+  const at = C1_CORE === undefined ? path.join(C1_SRC, 'browser', 'c1-interface', CORE) : path.join(C1_CORE, BUILT);
+  return fs.existsSync(at) ? at : null;
 }
-/** What the program answers, { answer }, or { why } it gave none. */
-export function native(verb, question) {
-  const program = programPath();
-  if (!program || !fs.existsSync(program)) return { why: 'there is no c1-core' };
-  const size = Buffer.alloc(8);
-  size.writeBigUInt64LE(BigInt(question.length));
-  const options = { input: Buffer.concat([size, question]), maxBuffer: 2 ** 32, windowsHide: true };
-  const { status, stdout, stderr, error } = spawnSync(program, [verb], options);
-  if (error || status !== 0) return { why: `c1-core: ${error?.message ?? stderr.toString().trim()}` };
-  return { answer: stdout.subarray(8) };
-}
+export const readCore = (at) => fs.readFileSync(at);
+// Bytes that it may hold while it has nothing to do. WASM gives none back by itself.
+export const CORE_KEEPS = 64 << 20;

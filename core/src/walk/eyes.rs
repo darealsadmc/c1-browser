@@ -53,9 +53,5 @@ pub trait Eyes {
         Vec::new()
     }
     /// Those that nobody needed are gone, and their numbers are given to others from now on.
-    /// Bytes that the eyes take themselves, about
-    fn size(&self) -> u64 {
-        0
-    }
     fn swept(&mut self, s: &mut State) {}
 }

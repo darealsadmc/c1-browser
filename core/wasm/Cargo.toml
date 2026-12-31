@@ -1,0 +1,12 @@
+[package]
+name = "c1-core-wasm"
+version = "0.1.0"
+edition = "2021"
+license = "MPL-2.0"
+publish = false
+
+[dependencies]
+c1-core = { path = ".." }
+
+[lib]
+crate-type = ["cdylib"]

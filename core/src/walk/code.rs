@@ -248,7 +248,11 @@ impl Function {
         let sizes = self.literals.get(&offset)?;
         let mut fitting = sizes.iter().filter(|(size, _)| length.is_none_or(|length| length == *size as f64));
         let (_, only) = fitting.next()?;
-        if fitting.next().is_some() { None } else { *only }
+        if fitting.next().is_some() {
+            None
+        } else {
+            *only
+        }
     }
 }
 

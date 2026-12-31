@@ -483,9 +483,6 @@ impl Eyes for Decoders<'_> {
     fn swept(&mut self, s: &mut State) {
         self.given.swept(s);
     }
-    fn size(&self) -> u64 {
-        self.given.size() as u64
-    }
 }
 
 /// A function that turns constants into texts
@@ -615,9 +612,8 @@ impl Decoders<'_> {
             Decoder { code: *code, is_busy: busy[*code as usize], texts: f.gave.clone(), earlier }
         });
         let tables = tables.collect();
-        let is_constants = |(_, list): &(&Holder, &List)| {
-            list.values.len() >= POSITIONS && list.readers.all.len() >= READERS
-        };
+        let is_constants =
+            |(_, list): &(&Holder, &List)| list.values.len() >= POSITIONS && list.readers.all.len() >= READERS;
         let mut lists: Vec<Holder> = self.lists.iter().filter(is_constants).map(|(id, _)| *id).collect();
         lists.sort_unstable();
         let mut answers = Vec::new();

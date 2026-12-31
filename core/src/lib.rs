@@ -15,6 +15,7 @@ use fault::Fault;
 use steps::{Hole, Reader, Way};
 use table::Bytes;
 use value::Texts;
+use walk::host::Host;
 
 /// Runs what calls itself for each level of nested code. A program can have a hundred thousand levels, and a stack that
 /// is full ends the whole process. The room is only taken from the memory when it is used.
@@ -44,13 +45,13 @@ pub fn walk(question: &[u8], clock: &dyn Fn() -> u64) -> Result<Vec<u8>, Fault> 
 }
 
 /// Which functions of a trace only decode constants. src/core.js says what stands where.
-pub fn decoders(question: &[u8]) -> Result<Vec<u8>, Fault> {
-    walk::search::decoders(question)
+pub fn decoders(question: &[u8], host: &dyn Host) -> Result<Vec<u8>, Fault> {
+    walk::search::decoders(question, host)
 }
 
 /// Says where the program of a VM picks the code that runs next.
-pub fn dispatcher(question: &[u8]) -> Result<Vec<u8>, Fault> {
-    walk::search::dispatcher(question)
+pub fn dispatcher(question: &[u8], host: &dyn Host) -> Result<Vec<u8>, Fault> {
+    walk::search::dispatcher(question, host)
 }
 
 fn written(reader: &Reader) -> Vec<u8> {

@@ -11,8 +11,7 @@ sign sqrt pow min max log exp sin cos tan atan atan2 clz32 fround hypot cbrt log
 parseFloat toString valueOf slice substring substr indexOf join concat bind keys isArray from get has hasOwn \
 hasOwnProperty split";
 const WRITES: &str = "copyWithin fill reverse set shift sort splice unshift";
-const WRITES_FIRST: &str =
-    "assign defineProperty defineProperties deleteProperty getRandomValues set setPrototypeOf";
+const WRITES_FIRST: &str = "assign defineProperty defineProperties deleteProperty getRandomValues set setPrototypeOf";
 const GOES_OVER: &str = "every filter find findIndex flatMap forEach map some";
 const MATH: &str = "\
 abs acos acosh asin asinh atan atanh atan2 ceil cbrt expm1 clz32 cos cosh exp floor fround hypot imul \

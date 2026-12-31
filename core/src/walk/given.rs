@@ -92,7 +92,7 @@ pub struct Given<'a> {
     calls: Calls,
     notes: Vec<u8>,       // Of each node
     sources: Vec<Source>, // Of each that is given
-    asked: Vec<u32>,    // By node: the last question that came by
+    asked: Vec<u32>,      // By node: the last question that came by
     question: u32,
     holding: Set<Holder>, // Objects that such a value was put into
     frames: Vec<Ran>,
@@ -344,8 +344,7 @@ impl<'a> Given<'a> {
             return Ok(());
         }
         // That it came from outside is an answer as well.
-        let source =
-            if self.is_said(s, asked) { self.source_of(s, asked).unwrap_or(call) } else { NOBODY };
+        let source = if self.is_said(s, asked) { self.source_of(s, asked).unwrap_or(call) } else { NOBODY };
         let (calls, Some(ran)) = (&self.calls, self.frames.last_mut()) else { return Ok(()) };
         if choice.returns {
             ran.chosen_by = calls.outermost(ran.chosen_by.into_iter().chain([source]));
@@ -355,7 +354,11 @@ impl<'a> Given<'a> {
             *known = calls.outermost([*known, source]).unwrap_or(NOBODY);
             return Ok(());
         }
-        if choice.end > i.next { self.open(s, i.offset, i.next, choice.end, source) } else { Ok(()) }
+        if choice.end > i.next {
+            self.open(s, i.offset, i.next, choice.end, source)
+        } else {
+            Ok(())
+        }
     }
     // `E || (E = {})`, as enums and namespaces begin: nothing but this branch gives the variable a value, so it is
     // empty the first time, whatever the input was.
@@ -450,9 +453,6 @@ impl<'a> Given<'a> {
             self.chosen.insert(id);
             self.holding.insert(id);
         }
-    }
-    pub fn size(&self) -> usize {
-        self.notes.capacity() + (self.sources.capacity() + self.asked.capacity() + self.calls.0.capacity()) * 4
     }
     pub fn swept(&mut self, s: &State) {
         for (n, notes) in self.notes.iter_mut().enumerate() {

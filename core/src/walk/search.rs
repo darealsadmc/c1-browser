@@ -5,6 +5,7 @@ use super::code::Code;
 use super::decoders::{Decoders, Found};
 use super::dispatch::{self, Asked, Dispatch, Kind, Site, Trace};
 use super::given::Given;
+use super::host::Host;
 use super::own::OwnConstants;
 use super::place::{small_id, Holder, Key, Keys, Place, Set, BEFORE, EVAL, GLOBAL, SCOPE};
 use super::state::{Gives, LongTexts, Own, Page, Settings, Shared, Skipped, State};
@@ -15,7 +16,7 @@ use crate::table::{long_texts, Bytes};
 use crate::value::{Texts, Val};
 use std::collections::HashMap;
 
-const VERSION: u32 = 2; // Of question and answer, as in src/core.js
+const VERSION: u32 = 3; // Of question and answer, as in src/core.js
 const WIDER: u64 = 4; // Times as many steps are looked at when too few of them were left
 const ENOUGH: f64 = 0.5; // Of the steps that were asked for
 const WRONG: Fault = Fault::Tables("the name of an object");
@@ -142,6 +143,9 @@ fn place_in(bytes: &mut Bytes, keys: &mut Keys) -> Result<(Holder, Key), Fault> 
     let key = keys.of_units(&bytes.text()?);
     Ok((holder_of(&holder).ok_or(WRONG)?, key))
 }
+fn size_of_steps(bytes: &mut Bytes) -> Result<usize, Fault> {
+    usize::try_from(bytes.long()?).map_err(|_| Fault::TooMuch("the steps of the trace"))
+}
 /// What a search for decoders found, as src/core.js writes it down
 pub(super) fn settings(bytes: &mut Bytes, texts: &mut Texts, keys: &mut Keys) -> Result<Settings, Fault> {
     let mut settings = Settings::default();
@@ -185,8 +189,9 @@ pub(super) fn settings(bytes: &mut Bytes, texts: &mut Texts, keys: &mut Keys) ->
     Ok(settings)
 }
 
-/// Goes through a trace once and says which functions decode constants, and what the next walk has to know.
-pub fn decoders(question: &[u8]) -> Result<Vec<u8>, Fault> {
+/// Goes through a trace once and says which functions decode constants, and what the next walk has to know. The steps
+/// come from `host`.
+pub fn decoders(question: &[u8], host: &dyn Host) -> Result<Vec<u8>, Fault> {
     let bytes = &mut Bytes::new(question);
     let Known { code, constants, in_source, mut texts, mut shared } = known(bytes)?;
     let keys = &mut shared.keys;
@@ -211,17 +216,16 @@ pub fn decoders(question: &[u8]) -> Result<Vec<u8>, Fault> {
         }
         silent.inner.insert((outer, constant), inner);
     }
-    let size = bytes.number()? as usize;
-    let steps = bytes.take(size)?;
+    let size = size_of_steps(bytes)?;
     let most = bytes.long()?;
-    let settings = Settings { most: bytes.long()?, ..Settings::default() };
+    let settings = Settings::default();
 
     let writers = writers(&code, &silent, keys, &mut texts)?;
     let long = LongTexts::new(&constants, in_source, &shared, &mut texts);
     let mut state = State::new(&code, &settings, &mut shared, texts, long);
     let own = OwnConstants::new(&mut state, &writers);
     let given = Given::new(Ways::new(&code), writers, standard, &mut state.words);
-    let mut walk = Walk::new(state, Decoders::new(code.functions.len(), given, own), steps);
+    let mut walk = Walk::new(state, Decoders::new(code.functions.len(), given, own), host, size);
     // Where nearly all that runs decodes texts, the program itself can begin late.
     let mut steps = most;
     let (found, left) = loop {
@@ -243,15 +247,13 @@ pub fn decoders(question: &[u8]) -> Result<Vec<u8>, Fault> {
 }
 
 /// Says where a number out of a program picks the code that runs next, and what the next walk has to know.
-pub fn dispatcher(question: &[u8]) -> Result<Vec<u8>, Fault> {
+pub fn dispatcher(question: &[u8], host: &dyn Host) -> Result<Vec<u8>, Fault> {
     let bytes = &mut Bytes::new(question);
     let Known { code, constants, in_source, mut texts, mut shared } = known(bytes)?;
     let mut settings = settings(bytes, &mut texts, &mut shared.keys)?;
-    let size = bytes.number()? as usize;
-    let steps = bytes.take(size)?;
+    let size = size_of_steps(bytes)?;
     settings.is_precise = true;
-    settings.most = bytes.long()?;
-    let plain = Settings { is_precise: true, most: settings.most, own: settings.own.clone(), ..Settings::default() };
+    let plain = Settings { is_precise: true, own: settings.own.clone(), ..Settings::default() };
     let mut asked = Asked {
         which: bytes.number()? as usize,
         fetch: None,
@@ -263,7 +265,8 @@ pub fn dispatcher(question: &[u8]) -> Result<Vec<u8>, Fault> {
         asked.fetch = Some((bytes.number()?, bytes.number()?));
     }
     let unwatched = Vec::new();
-    let mut trace = Trace { code: &code, steps, constants, in_source, texts, shared, unwatched };
+    let mut trace =
+        Trace { code: &code, host, size, constants, in_source, texts, shared, unwatched, look: 0, stopped: None };
     let found = dispatch::find(&mut trace, &settings, &plain, &asked)?;
     let mut to = Answer::default();
     to.number(found.is_some() as u32);
@@ -278,6 +281,8 @@ pub fn dispatcher(question: &[u8]) -> Result<Vec<u8>, Fault> {
         put_dispatch(&mut to, &code, &found.chosen);
         to.many(&found.others, |to, one| put_dispatch(to, &code, one));
     }
+    to.number(trace.stopped.is_some() as u32);
+    to.long(trace.stopped.unwrap_or(0));
     to.many(&trace.unwatched, |to, (about, count)| {
         to.text(&about.encode_utf16().collect::<Vec<_>>());
         to.long(*count);
@@ -382,10 +387,18 @@ fn left_for_the_next(to: &mut Answer, shared: &Shared, keys: &Keys) -> Result<()
             }
         }
     }
-    to.many(&shared.page_names, |to, key| name(to, *key));
+    // In an order of their own: that of a table is another one each time.
+    let in_order = |keys: &Set<Key>| {
+        let mut all: Vec<Key> = keys.iter().copied().collect();
+        all.sort_unstable();
+        all
+    };
+    to.many(in_order(&shared.page_names), name);
     to.many(&shared.refuted, |to, text| to.text(text));
     let by_name::Found { at, made } = &shared.found;
     let mut done = Ok(());
+    let mut at: Vec<_> = at.iter().collect();
+    at.sort_unstable_by_key(|(position, _)| **position);
     to.many(at, |to, (position, place)| {
         to.long(*position);
         if let Err(fault) = context(to, place.context) {
@@ -394,6 +407,6 @@ fn left_for_the_next(to: &mut Answer, shared: &Shared, keys: &Keys) -> Result<()
         to.number(Keys::index(place.slot).is_some() as u32);
         name(to, place.slot);
     });
-    to.many(made, |to, key| name(to, *key));
+    to.many(in_order(made), name);
     done
 }

@@ -138,5 +138,16 @@ export const BOUND = { megabytes: 150 * gigabytes, spent: 3.75e6 * gigabytes };
 // A page is not told how long it computed. The clock is the nearest to it.
 export const computed = () => performance.now() / 1000;
 
-/** What the analysis in Rust answers, see src/platform.js. A page can start no program. */
-export const native = () => ({ why: 'a page can start no program' });
+/** The analysis in Rust, see src/platform.js. The worker of a VM asks for it, which may wait for a file. */
+export const coreAt = () => 'c1-core.wasm';
+export function readCore(at) {
+  const r = new XMLHttpRequest();
+  r.open('GET', at, false);
+  r.responseType = 'arraybuffer';
+  r.send();
+  if (!r.response?.byteLength) throw new Error('there is no c1-core.wasm');
+  return r.response;
+}
+// Bytes that it may hold while it has nothing to do. Nobody can say when the memory of an old one is given back, so the
+// same one goes on for as long as a new question still has room in BOUND.
+export const CORE_KEEPS = 512 << 20;

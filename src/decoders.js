@@ -13,7 +13,7 @@
 // into that object: that is a disguise for true or false.
 import { decodersFrom } from './core.js';
 import { GivenValues } from './given-values.js';
-import { begins, saysSo, withLimit } from './limit.js';
+import { begins, withLimit } from './limit.js';
 import { OwnConstants } from './own-constants.js';
 import { isFixed, Ref, Shadow, stepsOf } from './shadow.js';
 
@@ -73,21 +73,12 @@ export function decodersOf(records, most = Infinity) {
   const { known } = kept;
   if (known.has(Infinity)) return known.get(Infinity);
   if (!known.has(most)) {
-    const found = inCore(records, most) ?? searchFor(records, most, kept);
+    const found = decodersFrom(records, most) ?? searchFor(records, most, kept);
     known.set(found.isWhole ? Infinity : most, found);
     if (found.isWhole) kept.search = null; // It holds as much as a whole walk does
     return found;
   }
   return known.get(most);
-}
-function inCore(records, most) {
-  const before = begins('functions that decode texts, in Rust');
-  saysSo();
-  try {
-    return decodersFrom(records, most);
-  } finally {
-    begins(before);
-  }
 }
 // Where nearly all that runs decodes texts, the program itself can begin late. A trace that was looked at up to some
 // step already is read on from there: `kept` holds how far.

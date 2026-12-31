@@ -36,8 +36,6 @@ export function begins(name) {
   told = 0;
   return before;
 }
-/** Tells whoever waits what is done now: a program that this thread waits for tells nothing by itself. */
-export const saysSo = () => watcher?.tell({ stage, at: '', used: memory().used, left: free() });
 /**
  * Waits for `work(signal)`, which runs in another program and tells nothing by itself: whoever waits hears that it goes
  * on. `signal` is aborted when they ask for an end.
@@ -48,10 +46,7 @@ export async function during(name, work) {
   const end = new AbortController();
   const timer = setInterval(() => {
     watcher.tell({ stage: name, at: '', used: memory().used, left: free() });
-    const who = watcher.who?.() ?? watcher;
-    if (watcher.stops() <= (heeded.get(who) ?? 0)) return;
-    heeded.set(who, watcher.stops());
-    end.abort();
+    if (isAsked()) end.abort();
   }, watcher.often ?? OFTEN);
   try {
     return await work(end.signal);
@@ -77,27 +72,32 @@ function crowded(more, part) {
   return isShort ? `${run.kept} MB of this computer's memory stay free` : undefined;
 }
 // What was used and what there was when it ended.
-function counted() {
-  const left = run.free();
+function counted({ used, left } = { used: memory().used, left: run.free() }) {
   const there = Number.isFinite(left) ? `, ${inMegabytes(left)} of ${inMegabytes(installed())} MB are free` : '';
-  return `it uses ${inMegabytes(memory().used)} MB${there}`;
+  return `it uses ${inMegabytes(used)} MB${there}`;
 }
 /** Whether this is why something ended, and not a lack of memory. */
 export const saysStopped = (words) => /^Stopped at /.test(words ?? '');
 const textOf = (at) => at.text ?? at;
-function tell() {
+function tell(at, room) {
   const now = performance.now();
   if (now - told < (watcher.often ?? OFTEN)) return;
   told = now;
-  const at = run.where();
-  watcher.tell({ stage, at: textOf(at), part: at.part, used: memory().used, left: run.free() });
+  watcher.tell({ stage, at: textOf(at), part: at.part, ...room() });
+}
+// Whether whoever waits asked for an end that nothing heeded yet.
+function isAsked() {
+  const who = watcher?.who?.() ?? watcher;
+  if (!who || watcher.stops() <= (heeded.get(who) ?? 0)) return false;
+  heeded.set(who, watcher.stops());
+  return true;
 }
 function look(n) {
   if (!run) {
     left = EVERY;
     return;
   }
-  if (watcher) tell();
+  if (watcher) tell(run.where(), () => ({ used: memory().used, left: run.free() }));
   run.spent += EVERY - left;
   left = EVERY;
   const more = n * LETTER;
@@ -111,11 +111,7 @@ function look(n) {
   }
   if (!why && computed() >= run.until) why = `it takes more than ${run.seconds} seconds of computing`;
   if (!why && run.spent > run.all) why = `it makes more than ${run.all / 1e6} million values`;
-  const who = watcher?.who?.() ?? watcher;
-  if (who && watcher.stops() > (heeded.get(who) ?? 0)) {
-    heeded.set(who, watcher.stops());
-    throw new TooMuch(`Stopped at ${textOf(run.where())} (${counted()})`);
-  }
+  if (isAsked()) throw new TooMuch(`Stopped at ${textOf(run.where())} (${counted()})`);
   if (why) throw new TooMuch(`Too much to follow, stopped at ${textOf(run.where())}: ${why} (${about ?? counted()})`);
 }
 /**
@@ -182,13 +178,38 @@ export function withLimit(where, work, limits = {}) {
     run = null;
   }
 }
-/** The same, and what `work` did until then stays. Gives words that say where it stopped, or nothing. */
+/** What is said behind the words for an end that kept what was found until then. */
+export const REST = 'Everything before that is answered, what came later is missing';
+/**
+ * The same for `work(goesOn)` whose values are not in the memory of this thread, as those of WASM. It asks
+ * `goesOn(where, bytes)` now and then, `where` as above and `bytes` what it holds, and has to end by itself after a no.
+ * Gives words that say where it was told to, or nothing.
+ */
+export function outside(work) {
+  const rest = run?.isGiven ? inMegabytes(run.most - memory().used) : Infinity;
+  const most = Math.min(rest, memory().given ?? Infinity, BOUND.megabytes ?? Infinity, roomFor());
+  let ended;
+  work((where, bytes) => {
+    const room = () => ({ used: memory().used + bytes, left: free() });
+    if (watcher) tell(where, room);
+    const words = `topped at ${textOf(where)}`;
+    if (isAsked()) ended = `S${words} (${counted(room())})`;
+    else if (bytes > most * MEGABYTE)
+      ended = `Too much to follow, s${words}: it needs more than ${most} MB (${counted(room())})`;
+    else if (bytes > SMALL * MEGABYTE && free() < KEPT * MEGABYTE)
+      ended = `Too much to follow, s${words}: ${KEPT} MB of this computer's memory stay free (${counted(room())})`;
+    else return true;
+    return false;
+  });
+  return ended;
+}
+/** The same as withLimit(), and what `work` did until then stays. Gives words that say where it stopped, or nothing. */
 export function untilLimit(where, work, limits) {
   try {
     withLimit(where, work, limits);
     return undefined;
   } catch (e) {
     if (!(e instanceof TooMuch)) throw e;
-    return `${e.message}. Everything before that is answered, what came later is missing`;
+    return `${e.message}. ${REST}`;
   }
 }

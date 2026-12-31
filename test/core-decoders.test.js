@@ -98,5 +98,5 @@ test('without the core JavaScript answers, and the reason is told', { skip }, as
   const [records] = await traceOf('1 + 1');
   process.env.C1_CORE = 'no such folder';
   assert.equal(decodersFrom(records), null);
-  assert.equal(searchedBy(records), 'JavaScript, because there is no c1-core');
+  assert.equal(searchedBy(records), 'JavaScript, because there is no c1-core.wasm');
 });

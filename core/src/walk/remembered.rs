@@ -25,8 +25,10 @@ pub(super) fn is_memory(s: &State, node: N) -> bool {
 }
 fn is_constant(s: &State, mut node: N) -> bool {
     // As a typed array keeps a number
-    while matches!(s.nodes.get(node).op, Op::I8 | Op::U8 | Op::Clamped | Op::I16 | Op::U16 | Op::I32 | Op::U32 | Op::F32)
-    {
+    while matches!(
+        s.nodes.get(node).op,
+        Op::I8 | Op::U8 | Op::Clamped | Op::I16 | Op::U16 | Op::I32 | Op::U32 | Op::F32
+    ) {
         node = s.nodes.arg(node, 0);
     }
     s.nodes.get(node).op == Op::Const
@@ -48,7 +50,11 @@ fn program_of(s: &mut State, entry: N) -> Option<Program> {
 // What was written into the place that this reads, just before
 fn from_of(s: &State, node: N) -> N {
     let node = s.nodes.get(node);
-    if node.op == Op::Cell { node.from } else { NONE }
+    if node.op == Op::Cell {
+        node.from
+    } else {
+        NONE
+    }
 }
 fn is_const(s: &State, node: N) -> bool {
     node != NONE && s.nodes.get(node).op == Op::Const
@@ -212,10 +218,10 @@ struct Waiting {
 #[derive(Default)]
 pub(super) struct Memories {
     copies: Table<Holder, Ordered<Program>>, // List -> those that its entries were decoded from
-    marked: Ordered<Holder>,             // Lists that got a constant where the program was read
-    others: Set<Holder>,                 // Lists that got something in another place, or something else
-    waiting: Vec<Waiting>,               // Writes at an address that no number was read at yet
-    roots: Vec<N>,                       // What the addresses of the last numbers were counted from
+    marked: Ordered<Holder>,                 // Lists that got a constant where the program was read
+    others: Set<Holder>,                     // Lists that got something in another place, or something else
+    waiting: Vec<Waiting>,                   // Writes at an address that no number was read at yet
+    roots: Vec<N>,                           // What the addresses of the last numbers were counted from
 }
 /// The lists that remember, and those next to them that say what was decoded already
 #[derive(Default)]
@@ -296,8 +302,5 @@ impl Memories {
     }
     pub fn nodes(&self) -> impl Iterator<Item = N> + '_ {
         self.waiting.iter().flat_map(|one| [one.key, one.node, one.root]).chain(self.roots.iter().copied())
-    }
-    pub fn size(&self) -> usize {
-        self.waiting.capacity() * size_of::<Waiting>()
     }
 }

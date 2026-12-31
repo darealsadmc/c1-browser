@@ -185,8 +185,6 @@ pub struct Shared {
 #[derive(Default)]
 pub struct Settings {
     pub is_precise: bool,
-    /// Bytes that a walk may take, or 0 for all that there are
-    pub most: u64,
     pub calls: HashMap<u64, Skipped>,
     pub definitions: Vec<u64>,
     pub lists: Set<Holder>,
@@ -322,7 +320,11 @@ impl LongTexts {
             self.add(&more, shared, texts);
             fitting = self.fitting(beginning, length, texts);
         }
-        if let [only] = fitting[..] { Some(only) } else { None }
+        if let [only] = fitting[..] {
+            Some(only)
+        } else {
+            None
+        }
     }
     fn fitting(&self, beginning: u32, length: usize, texts: &mut Texts) -> Vec<u32> {
         let all = self.by_length.get(&length).into_iter().flatten();
@@ -664,14 +666,6 @@ impl<'a> State<'a> {
         matches!(key, Val::Text(_)) && from.is_some_and(|step| step < self.steps)
     }
 
-    /// Bytes that all this takes, about: what grows with the length of a trace
-    pub(super) fn size(&self) -> u64 {
-        let cells = self.cells.capacity() * (size_of::<Place>() + size_of::<Held>() + 1);
-        let objects = self.objects.capacity() * size_of::<Object>();
-        let numbers = (self.by_object.capacity() + self.by_text.capacity()) * size_of::<Val>();
-        (self.nodes.size() + self.texts.size() + cells + objects + numbers) as u64
-    }
-
     // ---- What nobody can reach any more
     pub(super) fn collect(&mut self, more: &[N]) {
         // What was found in another stretch is not asked for again.
@@ -735,14 +729,13 @@ impl Pending {
     }
 }
 /// What is the same in most calls
-pub(super) const CALL: Call =
-    Call {
-        args: Vec::new(),
-        callee: NONE,
-        name: 0,
-        is_pure: false,
-        is_namesake: false,
-        is_literal: false,
-        kind: Kind::Plain,
-        length: 0.0,
-    };
+pub(super) const CALL: Call = Call {
+    args: Vec::new(),
+    callee: NONE,
+    name: 0,
+    is_pure: false,
+    is_namesake: false,
+    is_literal: false,
+    kind: Kind::Plain,
+    length: 0.0,
+};

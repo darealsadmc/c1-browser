@@ -145,5 +145,5 @@ test('without the core JavaScript answers, and the reason is told', { skip }, as
   assert.equal(pickerFoundBy(mine), 'Rust');
   process.env.C1_CORE = 'nowhere';
   assert.deepEqual(placeOf(findDispatch(theirs)), placeOf(found));
-  assert.equal(pickerFoundBy(theirs), 'JavaScript, because there is no c1-core');
+  assert.equal(pickerFoundBy(theirs), 'JavaScript, because there is no c1-core.wasm');
 });

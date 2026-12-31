@@ -1,14 +1,14 @@
-// What is asked of core/, the part of the analysis that is written in Rust, and what it says. It runs as a program of
-// its own, `c1-core`, and nothing in here is analysis: records go in as numbers, and answers come out as the objects
-// that the JavaScript beside it gives. Where no such program can run, as on the C1 page, that JavaScript is the answer.
+// What is asked of core/, the part of the analysis that is written in Rust, and what it says. src/in-core.js runs it.
+// Nothing in here is analysis: records go in as numbers, and answers come out as the objects that the JavaScript beside
+// it gives. Where the core gives none, that JavaScript does.
 import { giveNames, namesOf } from './by-name.js';
 import { OUTPUTS, ruleOf } from './bytecodes.js';
 import { keyOf } from './decoders.js';
-import { roomFor } from './limit.js';
+import { askCore } from './in-core.js';
+import { TooMuch } from './limit.js';
 import { Inner, literalContents } from './literal-contents.js';
 import { bothLongTexts, longTexts } from './long-texts.js';
 import { neverRan } from './other-ways.js';
-import { Buffer, native } from './platform.js';
 import { codesOf, givePage, pageOf, Ref, stepsOf } from './shadow.js';
 import { STANDARD } from './standard.js';
 
@@ -18,11 +18,23 @@ const SPECIAL = ['<this>', '<context>', '<closure>'];
 const LARGE = 2 ** 32;
 
 export class Writer {
-  #parts = [];
+  #bytes = new Uint8Array(1 << 16);
+  #view = new DataView(this.#bytes.buffer);
+  #at = 0;
+  // Where the next so many bytes go. It can give this another buffer, so it is asked first.
+  #next(size) {
+    const at = this.#at;
+    this.#at += size;
+    if (this.#at > this.#bytes.length) {
+      const more = new Uint8Array(Math.max(this.#bytes.length * 2, this.#at));
+      more.set(this.#bytes);
+      [this.#bytes, this.#view] = [more, new DataView(more.buffer)];
+    }
+    return at;
+  }
   number(...all) {
-    const bytes = Buffer.alloc(all.length * 4);
-    all.forEach((n, at) => bytes.writeUInt32LE(n >>> 0, at * 4));
-    this.#parts.push(bytes);
+    let at = this.#next(all.length * 4) - 4;
+    for (const n of all) this.#view.setUint32((at += 4), n, true);
   }
   long(n) {
     this.number(n % LARGE, Math.floor(n / LARGE));
@@ -33,23 +45,23 @@ export class Writer {
   }
   text(v) {
     this.number(v.length);
-    this.#parts.push(Buffer.from(v, 'utf16le'));
+    const at = this.#next(v.length * 2);
+    for (let n = 0; n < v.length; n++) this.#view.setUint16(at + n * 2, v.charCodeAt(n), true);
   }
   bytes(bytes) {
     this.number(bytes.length);
-    this.#parts.push(bytes);
+    const at = this.#next(bytes.length);
+    this.#bytes.set(bytes, at);
   }
   constant(v) {
     const kind = typeof v === 'number' ? 4 : typeof v === 'string' ? 5 : [undefined, null, false, true].indexOf(v);
-    this.#parts.push(Buffer.of(kind < 0 ? 6 : kind));
+    const at = this.#next(kind === 4 ? 9 : 1);
+    this.#view.setUint8(at, kind < 0 ? 6 : kind);
     if (kind === 5) this.text(v);
-    if (kind !== 4) return;
-    const bytes = Buffer.alloc(8);
-    bytes.writeDoubleLE(v);
-    this.#parts.push(bytes);
+    if (kind === 4) this.#view.setFloat64(at + 1, v, true);
   }
   all() {
-    return Buffer.concat(this.#parts);
+    return this.#bytes.subarray(0, this.#at);
   }
 }
 function operandOf(operand) {
@@ -184,7 +196,7 @@ class Reader {
     this.#texts = this.many(() => {
       const length = this.number();
       this.#at += length * 2;
-      return this.#bytes.toString('utf16le', this.#at - length * 2, this.#at);
+      return this.#bytes.subarray(this.#at - length * 2, this.#at).toString('utf16le');
     });
   }
   number() {
@@ -207,16 +219,16 @@ class Reader {
 }
 
 const BEFORE = 'before'; // As src/by-name.js calls a variable that nobody was seen writing
-const VERSION = 2; // Of question and answer. core/src/walk/search.rs has the same, or it says so and gives no answer
+const VERSION = 3; // Of question and answer. core/src/walk/search.rs has the same, or it says so and gives no answer
+const LOOKS = ['dispatcher, first look, in Rust', 'dispatcher, second look, in Rust'];
 const WHOLE = 2 ** 53; // More steps than any trace has
-const MEGABYTE = 1 << 20;
 const asked = new WeakMap(); // Records -> { decoders, dispatcher }: who looked for them, and why it was not the core
-const ask = (records, verb, to) => {
-  const { answer, why } = native(verb, to.all());
+function ask(records, verb, to, stages) {
+  const { answer, why, ended } = askCore(verb, to.all(), stepsOf(records), stages);
   if (!asked.has(records)) asked.set(records, {});
-  asked.get(records)[verb] = why ? `JavaScript, because ${why}` : 'Rust';
-  return answer && new Reader(answer);
-};
+  asked.get(records)[verb] = why && !ended ? `JavaScript, because ${why}` : 'Rust';
+  return { from: answer && new Reader(answer), ended };
+}
 /** Who looked for the functions that decode texts: `Rust`, or `JavaScript` and why the core gave no answer. */
 export const searchedBy = (records) => asked.get(records)?.decoders;
 /** The same for the place that picks the code of the next instruction. */
@@ -240,10 +252,10 @@ export function decodersFrom(records, most = Infinity) {
   );
   to.number(inner.length);
   for (const one of inner) to.number(...one);
-  to.bytes(stepsOf(records));
+  to.long(stepsOf(records).length);
   to.long(Math.min(most, WHOLE));
-  to.long(roomFor() * MEGABYTE);
-  const from = ask(records, 'decoders', to);
+  const { from, ended } = ask(records, 'decoders', to, ['functions that decode texts, in Rust']);
+  if (ended) throw new TooMuch(ended);
   return from ? readDecoders(from, records, byNumber, most) : null;
 }
 function readDecoders(from, records, codes, most) {
@@ -285,22 +297,22 @@ function readDecoders(from, records, codes, most) {
   };
 }
 /**
- * What findDispatch() of src/lift.js gives, as { dispatch, unwatched }, or null if the core did not say it. `decoders`:
- * what decodersOf() gives for the same steps.
+ * What findDispatch() of src/lift.js gives, as { dispatch, unwatched }, or null if the core did not say it. `ended`:
+ * words for why it did not look through all of the trace, and `until`: the last step that it saw then. `decoders`: what
+ * decodersOf() gives for the same steps.
  */
 export function dispatchFrom(records, decoders, { which = 1, fetch, most = Infinity }) {
   const byNumber = codesOf(records);
   const to = questionOf(records, [...byNumber.values()]);
   writeSettings(to, decoders);
-  to.bytes(stepsOf(records));
-  to.long(roomFor() * MEGABYTE);
+  to.long(stepsOf(records).length);
   to.number(which, decoders.numbers.size || decoders.lists.size ? 1 : 0);
   to.long(Math.min(most, decoders.isWhole ? WHOLE : decoders.left, WHOLE));
   to.long(Math.min(most, WHOLE));
   to.number(fetch ? 1 : 0);
   if (fetch) to.number(fetch.start, fetch.offset);
-  const from = ask(records, 'dispatcher', to);
-  return from ? readDispatch(from, records, byNumber) : null;
+  const { from, ended } = ask(records, 'dispatcher', to, LOOKS);
+  return from ? { ...readDispatch(from, records, byNumber), ended } : null;
 }
 function readDispatch(from, records, codes) {
   let dispatch = null;
@@ -311,9 +323,10 @@ function readDispatch(from, records, codes) {
     const chosen = readPlace(from, codes, more);
     dispatch = { ...chosen, plain, others: from.many(() => readPlace(from, codes, more)) };
   }
+  const [isStopped, step] = [from.number() === 1, from.long()];
   const unwatched = new Map(from.many(() => [from.text(), from.long()]));
   readForTheNext(from, records);
-  return { dispatch, unwatched };
+  return { dispatch, unwatched, until: isStopped ? step : Infinity };
 }
 function readPlace(from, codes, more) {
   const head = () => `${from.number()}:${from.number()}`;

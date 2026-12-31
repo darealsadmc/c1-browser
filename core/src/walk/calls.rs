@@ -62,9 +62,8 @@ impl<E: Eyes> Walk<'_, E> {
     }
     // `apply.call(f, self, list)` is `f.apply(self, list)`, wherever the script keeps `apply`.
     fn without_call(&mut self, mut callee: N, mut receiver: N, mut args: Vec<N>) -> (N, N, Vec<N>) {
-        let is_native = |s: &State, n: N, names: &[&str]| {
-            n != NONE && s.is_native(s.v(n)) && names.contains(&s.about(s.v(n)))
-        };
+        let is_native =
+            |s: &State, n: N, names: &[&str]| n != NONE && s.is_native(s.v(n)) && names.contains(&s.about(s.v(n)));
         while !args.is_empty()
             && is_native(&self.state, callee, &["call"])
             && is_native(&self.state, receiver, &["apply", "call"])
@@ -146,9 +145,8 @@ impl<E: Eyes> Walk<'_, E> {
         let is_namesake = is_native && about.is_math && number(v).is_none() && !v.is_other();
         let is_pure_one = || {
             let own = s.object(of).filter(|o| o.what == What::Native).map(|o| o.about);
-            let is_pure = own.is_some_and(|own| {
-                s.words.about(own).is_pure && !["apply", "call"].contains(&s.words.text(own))
-            });
+            let is_pure =
+                own.is_some_and(|own| s.words.about(own).is_pure && !["apply", "call"].contains(&s.words.text(own)));
             s.is_const(receiver) && is_pure
         };
         let is_pure = is_native && !is_looked_up && !is_namesake && about.is_pure && (!passes || is_pure_one());
@@ -290,12 +288,11 @@ impl<E: Eyes> Walk<'_, E> {
         // A program can be kept in a text. `charCodeAt.call(text, n)` reads it as well.
         let is_borrowed =
             name == "call" && self.state.is_native(of) && !self.is_looked_up(receiver) && !args.is_empty();
-        let (method, text, given) =
-            if is_borrowed {
-                (self.state.about(of).to_string(), first, &args[1..])
-            } else {
-                (name, receiver, &args[..])
-            };
+        let (method, text, given) = if is_borrowed {
+            (self.state.about(of).to_string(), first, &args[1..])
+        } else {
+            (name, receiver, &args[..])
+        };
         if !is_looked_up && self.state.is_text(self.state.v(text)) {
             if let Some(read) = self.of_text(&method, text, given, v)? {
                 return Ok(read);

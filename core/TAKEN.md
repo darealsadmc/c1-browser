@@ -13,6 +13,7 @@ one of these files changes, the Rust file beside it has to follow, and this tabl
 | `walk/decoders.rs` | `src/decoders.js` | a3989399, which is d8d545ed |
 | `walk/given.rs` | `src/given-values.js` | e6124475 |
 | `walk/own.rs` | `src/own-constants.js` | 5a504965 |
+| `walk/host.rs` | nothing: who asks, and the steps in pieces | |
 | `walk/dispatch.rs` | `Selections` and the search for a dispatcher of `src/lift.js` | the commit that adds this line |
 | `walk/remembered.rs` | `src/remembered.js` | the commit that adds this line |
 | `walk/ways.rs` | `src/other-ways.js`, without `neverRan`, which reads the text of the scripts | the commit that adds this line |
@@ -25,17 +26,27 @@ One place turns the first into the second, where `src/lift.js` has `formulaOf`, 
 
 ## What C1 uses
 
-`decodersOf` of `src/decoders.js` asks `c1-core decoders` first, and `findDispatch` of `src/lift.js` asks `c1-core
-dispatcher` (`src/core.js`, `walk/search.rs`), for `vm`, `deobfuscate` and whoever else calls them. `node
-scripts/interface.js copy <folder>` and `scripts/baseline.js` put the program beside the browser, and `src/platform.js`
-looks for it in `browser` of `C1_SRC`; `C1_CORE` names the target folder of a build instead. `decoders_by` and
-`dispatcher_by` in the answers say which of the two ran, and why it was not the core. Both searches in JavaScript are
-there for a time only. They go when nothing on this list is left:
+`decodersOf` of `src/decoders.js` and `findDispatch` of `src/lift.js` ask the core first, for `vm`, `deobfuscate` and
+whoever else calls them. It runs inside of the same thread as WASM: `core/wasm` is a small crate around the core that has
+the names and the pointers, `src/in-core.js` is the other side of it, and `src/core.js` writes the questions and reads the
+answers of `walk/search.rs`. The steps of the trace are handed over in pieces (`walk/host.rs`), and after each piece the
+walk says how far it is and asks whether to go on.
 
-- the C1 page reads a VM in a worker of its own, and a page can start no program;
-- the program is not there, or it is of another version than `src/`;
-- it tells nothing while it runs, and whoever waits cannot stop it and keep what was found until then;
+    cargo build --release -p c1-core-wasm --target wasm32-unknown-unknown
+
+`node scripts/interface.js copy <folder>` and `scripts/baseline.js` put it to the files of the C1 page, and Node takes it
+from there as well (`coreAt` of `src/platform.js`); `C1_CORE` names the target folder of a build instead. `decoders_by`
+and `dispatcher_by` in the answers, and "Searched in" on the C1 page, say which of the two ran and why it was not the
+core. Both searches in JavaScript are there for a time only. They go when nothing on this list is left:
+
+- the rules of chrome://c1 forbid WASM until build 53 (`test/page-core.test.js` waits for it);
+- c1-core.wasm is not there, or it is of another version than `src/`;
+- BigInt values in a trace;
 - `findDispatch` with `limits`, which only a test asks for.
+
+Where a walk is stopped or finds no room, the search for a dispatcher works out what it saw until then, as in JavaScript.
+JavaScript begins once more after it found no room, since it can collect garbage. The core does not: its memory never gets
+smaller.
 
 `core/src/formula` takes `src/formula.js` (evaluate, text, sum, sizes) as of the commit that adds this line. Both are
 compared on random formulas by `test/core-formula.test.js`; `C1_SEED` and `C1_COUNT` choose others. It says "not known"

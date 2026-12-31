@@ -1,12 +1,12 @@
 //! c1-core TABLES STEPS INDEX [goes-on]: reads the first two files and writes the third. Prints how many microseconds
 //! that took, without the files.
-//! c1-core walk, c1-core decoders, c1-core dispatcher: reads the size of a question, eight bytes, and the question from its standard input,
-//! and writes the answer to its standard output in the same way.
+//! c1-core walk: reads the size of a question, eight bytes, and the question from its standard input, and writes the
+//! answer to its standard output in the same way. For the tests: C1 itself has the core as WASM, see core/wasm.
 
 use std::io::{stdin, stdout, Read, Write};
 use std::{env, fs, process::ExitCode, time::Instant};
 
-fn answers(verb: &str) -> Result<(), String> {
+fn walk() -> Result<(), String> {
     let begun = Instant::now();
     let told = |fault: std::io::Error| fault.to_string();
     let mut size = [0; 8];
@@ -17,12 +17,7 @@ fn answers(verb: &str) -> Result<(), String> {
     if question.len() as u64 != size {
         return Err("the question ends too early".into());
     }
-    let answer = match verb {
-        "walk" => c1_core::walk(&question, &|| begun.elapsed().as_micros() as u64),
-        "dispatcher" => c1_core::dispatcher(&question),
-        _ => c1_core::decoders(&question),
-    };
-    let answer = answer.map_err(|fault| fault.to_string())?;
+    let answer = c1_core::walk(&question, &|| begun.elapsed().as_micros() as u64).map_err(|fault| fault.to_string())?;
     let mut out = stdout();
     let size = (answer.len() as u64).to_le_bytes();
     out.write_all(&size).and_then(|()| out.write_all(&answer)).and_then(|()| out.flush()).map_err(told)?;
@@ -32,7 +27,7 @@ fn answers(verb: &str) -> Result<(), String> {
 fn run() -> Result<(), String> {
     let given: Vec<String> = env::args().skip(1).collect();
     let (tables, steps, out, goes_on) = match given.as_slice() {
-        [verb] if ["walk", "decoders", "dispatcher"].contains(&verb.as_str()) => return answers(verb),
+        [verb] if verb == "walk" => return walk(),
         [tables, steps, out] => (tables, steps, out, false),
         [tables, steps, out, word] if word == "goes-on" => (tables, steps, out, true),
         _ => return Err("c1-core TABLES STEPS INDEX [goes-on]".into()),

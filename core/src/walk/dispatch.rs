@@ -5,6 +5,7 @@ use super::code::Code;
 use super::decoders::Ordered;
 use super::eyes::Eyes;
 use super::formula::number;
+use super::host::Host;
 use super::node::{Op, N, NONE};
 use super::place::{Holder, Place, Set, Table};
 use super::remembered::{is_memory, lists_of, Lists, Memories, Program, Remembered};
@@ -168,7 +169,7 @@ struct Chooser {
     ways: Vec<Way>,
     lists: Ordered<Program>, // Those that its numbers were read from
     heads: Option<Vec<u32>>, // Loops that are passed between every two choices
-    passed: Passed,        // The same, but each set of them that was passed
+    passed: Passed,          // The same, but each set of them that was passed
     last: u64,
 }
 /// Sets of loops as they came first
@@ -431,11 +432,6 @@ impl Eyes for Search {
     fn nodes(&mut self) -> Vec<N> {
         self.finding.nodes().collect()
     }
-    fn size(&self) -> u64 {
-        let changed = self.changed.capacity() * (size_of::<(Place, u64)>() + 1);
-        let keys = self.sites.iter().chain(&self.tables).flat_map(|one| &one.ways).map(|way| way.keys.capacity());
-        (changed + self.finding.size() + self.claimed.capacity() * 5 + keys.sum::<usize>() * 9) as u64
-    }
 }
 
 /// A place that picks the code of the next instruction
@@ -475,31 +471,44 @@ pub(super) struct Asked {
 /// A trace, and what the walks through it leave for one another
 pub(super) struct Trace<'a> {
     pub code: &'a Code,
-    pub steps: &'a [u8],
+    pub host: &'a dyn Host,
+    pub size: usize,
     pub constants: Vec<u32>,
     pub in_source: Vec<u32>,
     pub texts: Texts,
     pub shared: Shared,
     pub unwatched: Vec<(String, u64)>,
+    /// How many walks looked for it already with another idea of what stays known
+    pub look: u32,
+    /// How many steps there were when whoever asked wanted no more, without those that were left out. Nothing reads on
+    /// behind that: what came before is worked out.
+    pub stopped: Option<u64>,
 }
 impl Trace<'_> {
-    // Goes through it once and lets `look` see what came out.
+    // Goes through it once and lets `look` see what came out, and whether it had to end early.
     fn walk<E: Eyes, T>(
         &mut self,
         settings: &Settings,
         eyes: E,
         most: u64,
         begin: impl FnOnce(&mut State),
-        look: impl FnOnce(&mut E, &mut State) -> T,
+        look: impl FnOnce(&mut E, &mut State, bool) -> T,
     ) -> Result<T, Fault> {
         let mut texts = std::mem::take(&mut self.texts);
         let long = LongTexts::new(&self.constants, self.in_source.clone(), &self.shared, &mut texts);
         let mut state = State::new(self.code, settings, &mut self.shared, texts, long);
         begin(&mut state);
-        let mut walk = Walk::new(state, eyes, self.steps);
-        walk.run_to(most)?;
+        let mut walk = Walk::new(state, eyes, self.host, self.size);
+        walk.look = self.look;
+        let is_ended = match walk.run_to(most.min(self.stopped.unwrap_or(u64::MAX))) {
+            Err(Fault::Stopped) => {
+                self.stopped = Some((walk.state.steps - walk.state.skipped).saturating_sub(1));
+                true
+            }
+            read => read.map(|()| false)?,
+        };
         let Walk { state: mut s, mut eyes, .. } = walk;
-        let found = look(&mut eyes, &mut s);
+        let found = look(&mut eyes, &mut s, is_ended);
         let mut unwatched: Vec<(u32, u64)> = s.unwatched.iter().map(|(word, n)| (*word, *n)).collect();
         unwatched.sort_unstable();
         self.unwatched = unwatched.into_iter().map(|(word, n)| (s.words.text(word).to_string(), n)).collect();
@@ -519,6 +528,7 @@ pub(super) fn find(
     // The last instruction can read the number of the next one before the loop begins again. Then only a second look
     // finds it, which forgets nothing between two choices.
     for is_kept in [false, true] {
+        trace.look = is_kept as u32;
         let mut is_there = false;
         // First without what decodes texts, which looks like an interpreter and runs far more often.
         for is_plain in [false, true] {
@@ -533,7 +543,7 @@ pub(super) fn find(
                 return Ok(Some(Found { is_plain, is_kept, memories, chosen, others: found }));
             }
         }
-        if is_there {
+        if is_there || trace.stopped.is_some() {
             break;
         }
     }
@@ -555,10 +565,10 @@ fn search(
             s.remembered = lists.map(Remembered::new);
         };
         let eyes = Search::new(is_kept, memories.clone());
-        let (found, more) = trace.walk(settings, eyes, most, begin, |eyes, s| {
+        let (found, more) = trace.walk(settings, eyes, most, begin, |eyes, s, is_ended| {
             // Some numbers came out of the program, and others out of a list that remembers what was decoded from it.
             let mut more = Lists::default();
-            if eyes.memories.is_none() {
+            if eyes.memories.is_none() && !is_ended {
                 eyes.sites.iter().filter_map(|one| eyes.finding.among(&one.lists)).for_each(|one| more.join(one));
             }
             let found = if more.lists.all.is_empty() { eyes.found(s.code, fetch) } else { Vec::new() };
@@ -619,9 +629,7 @@ impl Search {
         }
         // A VM can make each handler right before it takes it out of its table. The table says more: which function it
         // is.
-        found.sort_by_key(|one| {
-            (std::cmp::Reverse(one.count), one.kind == Kind::Text, std::cmp::Reverse(one.opcodes))
-        });
+        found.sort_by_key(|one| (std::cmp::Reverse(one.count), one.kind == Kind::Text, std::cmp::Reverse(one.opcodes)));
         found
     }
 }

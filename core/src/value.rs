@@ -74,10 +74,6 @@ const MOST_LETTERS: usize = 1 << 28;
 const MOST_TEXTS: usize = 1 << 27;
 
 impl Texts {
-    /// Bytes that they take, about
-    pub fn size(&self) -> usize {
-        self.all.capacity() * size_of::<Entry>() + self.letters * 2
-    }
     pub fn new() -> Self {
         let mut texts = Texts::default();
         for name in TYPES {
