@@ -148,8 +148,7 @@ nine are about what a call finds that was made in the same instruction.
 
 ## Where values came from
 
-`core/src/taint` takes `src/taint.js` piece by piece, and C1 does not use it before it is whole. So far it has the sets of
-sources, which are there once each and named by a number, the nodes that `src/taint.js` makes beside those of the walk,
+`core/src/taint` takes `src/taint.js`, and C1 does not use it yet. It has the sets of sources, which are there once each and named by a number, the nodes that `src/taint.js` makes beside those of the walk,
 and the search that joins the sets, also in circles. `test/core-taint.test.js` compares both on random graphs that grow
 while they are asked about, with circles that are closed later. In between, what nobody needs is thrown away and its
 numbers are used again; JavaScript keeps everything there, so a number that speaks of a node that is gone gives another
@@ -194,6 +193,14 @@ is about the pieces, one lets a byte through that `decodeURI` refuses anyway, an
 can have waited for. 42 faults were planted in `src/taint-promises.js` and 40 noticed. The two others change no answer:
 one only takes the shorter way for a single generator, and no callback waits for nothing at all. `LONGEST` (1,000
 promises that are settled with one another) changes an answer: what comes out of a longer row is not known.
+
+`taint/follow.rs` answers for a whole trace as `follow()` of `src/taint.js` does, with the steps of each piece. The rest of
+the class is in `at.rs`, `events.rs`, `objects.rs`, `buffers.rs`, `calls.rs`, `made_of.rs`, `letters.rs` and `hand.rs`, and
+`written.rs` reads what `JSON.stringify` wrote. `test/core-follow.test.js` compares both on traces of random programs and of
+programs written for what those do not reach, `test/engine-follow.test.js` on a page in the browser. **Not finished:** the
+faults that were to be planted in `src/taint.js` are missing, and so is a list of the limits that change an answer. Not
+taken yet: `watch`, `textIn`, `readsIn`, `explain` and `kidsOf`. A pattern that `core/src/regexp.rs` does not know, such as
+one with `\p{…}`, leaves the text whole and is counted in `refused`; that has to be closed before the JavaScript goes.
 
 ## Not taken yet
 

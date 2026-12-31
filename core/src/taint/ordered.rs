@@ -21,6 +21,9 @@ impl<K: Copy + Eq + Hash, V> Ordered<K, V> {
     pub fn get(&self, key: K) -> Option<&V> {
         self.all[*self.places.get(&key)?].as_ref().map(|(_, v)| v)
     }
+    pub fn get_mut(&mut self, key: K) -> Option<&mut V> {
+        self.all[*self.places.get(&key)?].as_mut().map(|(_, v)| v)
+    }
     pub fn has(&self, key: K) -> bool {
         self.places.contains_key(&key)
     }
