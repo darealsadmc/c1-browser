@@ -619,6 +619,7 @@ function liftWith(
       literals: new CodeLiterals(),
       ran: new Set(), // Functions that were called, by the place of their code
       withInput: new Set(),
+      accesses: new Set(),
       copies: new ScopeCopies(),
       functions: new MadeFunctions(records),
     };
@@ -631,7 +632,7 @@ function liftWith(
     dispatch = wider;
     ({ looking, seen } = look());
   }
-  const { names, handlers, chosen, literals, ran, withInput, copies, functions } = looking;
+  const { names, handlers, chosen, literals, ran, withInput, accesses, copies, functions } = looking;
   const { runs, position: found, unproven, incoming, rewritten, eachStep, flows, before } = seen;
   copies.settle();
   functions.settle(({ script, start }) => copies.isCopied(`${script}:${start}`));
@@ -696,6 +697,7 @@ function liftWith(
       texts,
       rewriting: incoming.sites,
       withInput,
+      accesses,
       copies,
       functions,
       before,
@@ -805,6 +807,7 @@ function cut(records, dispatch, about, most) {
     copies,
     functions,
     withInput = new Set(), // Places in the code where `at` got a position that an input is in
+    accesses, // Those where a name of the program led to one of its getters or setters
     before: setUp, // What was set up before the first run, from the first pass
     rewritten = new Rewritten(),
     eachStep = new EachStep(),
@@ -1587,16 +1590,20 @@ function cut(records, dispatch, about, most) {
   const isBefore = () => !run && !first && !isLater;
   const isSetUp = () => first && !runs.length && !isLater;
   // Inside a function that the VM calls but that is no part of it, nothing belongs to the VM's instruction.
-  const away = () => running?.outside;
+  const away = () => running?.outside || shadow.isAside;
   if (first)
     shadowEyes.usesScope = (f, level, scope) => {
-      if (step && f.from.v !== handler) copies.found(run.index, f.code, f.from, level, scope);
+      if (step && f.from.v !== handler && !isAccessor(f.from)) copies.found(run.index, f.code, f.from, level, scope);
     };
   else shadowEyes.isCopy = (id) => copies.has(id);
   functions.watch(shadow.codes);
   if (first) {
     shadowEyes.findsScope = (f, level, scope) => step && functions.found(f, level, scope);
-    shadowEyes.makes = (v, f) => step && !away() && functions.makes(v, f);
+    shadowEyes.makes = (v, f) => {
+      if (!step || away()) return;
+      ofHandlers.add(v.id);
+      functions.makes(v, f);
+    };
   } else {
     shadowEyes.takesOf = (v) => (step && !away() ? functions.takesOf(v) : null);
     shadowEyes.isWritten = (v) => functions.isWritten(v);
@@ -1616,11 +1623,23 @@ function cut(records, dispatch, about, most) {
     const target = passes ? (isCode(receiver?.v) ? receiver : args[0]) : callee;
     if (target?.op !== 'cell' || target.v === handler || handlers.wasPicked(target.v)) return false;
     if (target.args[1].op === 'const') return false;
+    if (isAccessor(target)) {
+      if (first && ofHandlers.has(target.v.id)) accesses.add(place(running, bytecode));
+      if (!accesses.has(place(running, bytecode))) return false; // One of the interpreter
+      leaving = target.v;
+      return true;
+    }
     if (first) copies.calledFrom(site, code);
     else if (copies.accessors.has(code.number)) return false;
     leaving = target.v;
     return true;
   };
+  // A getter or a setter under a name of the program. What else is read or written there is a step as well then: the
+  // code of the handler says no more than `object[key]`.
+  const ofHandlers = new Set(); // Numbers of the functions that they made, in the first pass
+  const isAccessor = ({ op, args: [, key] }) => op === 'cell' && !!key.accessor && key.op !== 'const';
+  shadowEyes.isAccess = ({ v: object }) =>
+    !!step && !away() && !isProgram(object) && accesses.has(place(running, bytecode));
   // A handler may call the interpreter itself. One whose address is no variable of its own just goes on that way. But
   // behind its loop the interpreter has nothing to go on with, and then it is always a run of its own.
   const isInterpreter = (code) => {
@@ -1888,13 +1907,15 @@ function cut(records, dispatch, about, most) {
   const meet = (object, key, isWrite = false) => {
     const inIt = [...stretch.writes.values()].map(({ target }) => target).filter((t) => t && t[0].v === object.v);
     const found = inIt.findLastIndex((target) => target[1].v === key.v);
-    inIt.forEach((target, n) => {
-      const { v } = target[1];
-      if (typeof v !== typeof key.v || !(isIndex(v) || typeof v === 'string')) return;
+    const read = key.accessor ?? key; // A getter and a setter are one property with what else has its name
+    inIt.forEach(([, to], n) => {
+      const written = to.accessor ?? to;
+      const { v } = written;
+      if (typeof v !== typeof read.v || !(isIndex(v) || typeof v === 'string')) return;
       // Two names that stand in the code are known.
-      if (target[1] === key || (key.op === 'const' && target[1].op === 'const')) return;
+      if (written === read || (read.op === 'const' && written.op === 'const')) return;
       if (stretch.meetings.length >= 100) return;
-      stretch.meetings.push({ read: key, written: target[1], isOver: found >= 0 && n > found, isWrite });
+      stretch.meetings.push({ read, written, isOver: found >= 0 && n > found, isWrite });
     });
   };
   // The same for `s.pop(); x = s[0]`: if the list had only one entry, there is none now.
@@ -1912,6 +1933,14 @@ function cut(records, dispatch, about, most) {
     if (!stretch || !hasFormulas || step !== was || away()) return;
     askedOfWritten(node);
     stretch.conditions.push({ node, outcome, key: place(f, i) });
+  };
+  // An object of constants in a literal has no number until it is read.
+  shadowEyes.numbered = (was, v) => {
+    if (!stretch) return;
+    stretch.ends.numbered(was, v);
+    const placeOf = (place) => (place.startsWith(`${was.id}.`) ? `${v.id}${place.slice(place.indexOf('.'))}` : place);
+    const writes = [...stretch.writes].map(([place, w]) => [placeOf(place), w.v === was ? { ...w, v } : w]);
+    stretch.writes = new Map(writes);
   };
   // Taking from an empty list leaves its length as it is. That is another way than taking what is there.
   shadowEyes.empty = (length) => {
@@ -2129,9 +2158,10 @@ function cut(records, dispatch, about, most) {
   const isWritten = (cell) => stretch.writes.has(cell) || stretch.aside.some(([place]) => place === cell);
   // `list.some(f)` reads the list without a word in the trace, but f gets what it read.
   const seesEntry = (call, [, ...given]) => {
-    const { callee, receiver, args, name } = call;
+    const { callee, args, name } = call;
+    const receiver = name === 'from' ? args[0] : call.receiver;
     if (callee?.v?.what !== 'native' || !/^(Array|typed)$/.test(receiver?.v?.what)) return;
-    if (!/^(forEach|map|flatMap|filter|find(Last)?(Index)?|some|every|reduce(Right)?)$/.test(name)) return;
+    if (!/^(forEach|from|map|flatMap|filter|find(Last)?(Index)?|some|every|reduce(Right)?)$/.test(name)) return;
     const isReduce = name.startsWith('reduce');
     const isBackward = /Last|Right/.test(name);
     const length = shadow.lengthOf(receiver.v);

@@ -3,6 +3,7 @@
 // A statement is { to: place, f: formula }. `kept` ones do something besides, such as calling into the browser; `fn`
 // runs a function of the VM; `flag` is a variable that says whether the statement threw; `wild` ones are not explained
 // and may read and change everything. Blocks are those of src/structure.js.
+import { propertyOf } from './accessors.js';
 import { change, evaluate, isOfMath, num, parts, pure, same, sum, UNKNOWN, walk } from './formula.js';
 import { CALC } from './shadow.js';
 
@@ -87,11 +88,12 @@ export class Places {
     if (a[0] === 'var') return a[1] === b[1];
     if (a[0] !== 'cell') return false;
     if (this.showsSame(a[1], b[1])) return true;
-    if (a[2][0] === 'num' && b[2][0] === 'num' && a[2][1] !== b[2][1]) return false;
+    const [one, other] = [propertyOf(a[2]), propertyOf(b[2])];
+    if (one[0] === 'num' && other[0] === 'num' && one[1] !== other[1]) return false;
     if (!this.isOneList(a[1], b[1])) return false;
     // An index is not the word "length", and a calculated name can be anything.
     const index = (key) => key[0] === '+' || isNum(key) || (key[0] === 'cell' && same(key[2], num('length')));
-    return !(isWord(a[2]) && index(b[2])) && !(isWord(b[2]) && index(a[2]));
+    return !(isWord(one) && index(other)) && !(isWord(other) && index(one));
   }
   // Whether what is written to `to` can change what `g` holds. An entry behind the end makes its list longer, and a
   // shorter list has lost its last entries. `f`: what is written, if that is known.

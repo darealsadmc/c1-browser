@@ -1,4 +1,5 @@
 // Formulas of a lifted VM, see src/lift.js: what they are made of, what they give, and how they read.
+import { accessorOf, GETS, SETS } from './accessors.js';
 import { CALC, DELETES, isCode, OTHER, Ref } from './shadow.js';
 
 // What the interpreter made with its own constructors and functions inherits its code, which no program holds.
@@ -332,15 +333,23 @@ export function text(f, names = {}, outer = 0) {
         .join(', ')})`;
     case 'char':
       return `${t(f[1], 20)}.charCodeAt(${t(f[2])})`;
-    case 'cell':
+    case 'cell': {
+      const accessor = accessorOf(f[2]);
+      if (accessor) {
+        const { kind, key } = accessor;
+        return `Object.getOwnPropertyDescriptor(${t(f[1])}, ${t(key)}).${kind}`;
+      }
       return (
         names.cell?.(f) ??
         (f[2][0] === 'num' && typeof f[2][1] === 'string' && /^[A-Za-z_$][\w$]*$/.test(f[2][1])
           ? `${t(f[1], 20)}.${f[2][1]}`
           : `${t(f[1], 20)}[${t(f[2])}]`)
       );
+    }
     case 'call': {
       const [, name, self, ...args] = f;
+      if (name === GETS) return t(['cell', self, args[0]], 20);
+      if (name === SETS) return wrap(`${t(['cell', self, args[0]], 20)} = ${t(args[1], 2)}`, 2);
       if (name === DELETES) return wrap(`delete ${t(self, 20)}[${t(args[0])}]`, 14);
       if (/^as(Int|Uint)N$/.test(name)) return `BigInt.${name}(${args.map((a) => t(a)).join(', ')})`;
       const isAlone = !self || (self[0] === 'num' && self[1] === undefined);

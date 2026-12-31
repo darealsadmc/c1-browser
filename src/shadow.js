@@ -12,6 +12,7 @@
 // back than that. It may be given a rule, { keeps(node, cell) }, for nodes that keep their history all the same, see
 // src/kept-formulas.js.
 import { spend } from './limit.js';
+import { accessorKey, GETS, SETS } from './accessors.js';
 import { Unpacker } from './answers.js';
 import { ByName } from './by-name.js';
 import { INTRINSICS, outputsOf, row, ruleOf } from './bytecodes.js';
@@ -131,6 +132,9 @@ const isAlike = (a, b, depth = 0) => {
     a.args.every((arg, n) => isAlike(arg, b.args[n], depth + 1))
   );
 };
+
+// A function that uses nothing from outside is the same one each time, unless somebody keeps it to compare it.
+const withoutMaking = (node) => (node.kind === 'closure' && node.args.length === 1 ? node.args[0] : node);
 
 // How many entries splice() takes off the end of its list, if its arguments say so in every step: `length - n, n`, the
 // same without the second one, `-n, n` or `-2`. Null for any other piece.
@@ -455,7 +459,7 @@ export class Shadow {
   #gone = 0; // Functions that end in the next record and were left out
   lists = new Set(); // Arrays of constants, by number
   #maps = new Set(); // Those that a script made empty, by number
-  #accessors = new Map(); // `7.v.get` -> the function that runs when v of object 7 is read, and the same for `set`
+  #accessors = new Map(); // `7.\0get v` -> the function that runs when v of object 7 is read, and the same for `set`
   // For VMs: all ways to read a letter of a text become one, since a program can be kept in one, and every read says
   // how its own address was found.
   precise = false;
@@ -503,6 +507,10 @@ export class Shadow {
     this.#rounds = true;
     this.#frames.at(-1).since = this.#epoch = ++this.#epochs;
     if (this.#cells.size > this.#sweepAt) this.#sweep();
+  }
+  // What a call that stays one did to an object is no part of the formulas behind it: they read what is there then.
+  get #written() {
+    return this.#frames.at(-1)?.outside ? -1 : this.#epoch;
   }
   #isOld(held) {
     if (this.#rounds) return held.epoch < this.#frames.at(-1).since;
@@ -749,7 +757,7 @@ export class Shadow {
     const code = this.#codes.get(in_.varint());
     if (!code) throw new Error('A function without its bytecodes: the trace cannot be read');
     const values = Array.from({ length: in_.varint() }, () => this.#value(in_));
-    const passed = this.#toSetter(this.#frames.at(-1), values) ?? this.#passed(this.#frames.at(-1), code, values);
+    const passed = this.#toAccessor(this.#frames.at(-1), values) ?? this.#passed(this.#frames.at(-1), code, values);
     const caller = this.#frames.at(-1);
     const frame = {
       code,
@@ -804,12 +812,12 @@ export class Shadow {
     const at = (n) => (n < values.length ? values[n] : passed[n] ? passed[n].v : OTHER);
     return Array.from({ length: Math.max(values.length, passed.length) }, (_, n) => at(n));
   }
-  // What `object.key = value` gives to a setter of the script, or null if this is none. A trap of a Proxy or a key that
-  // is made to a text has another `this`.
-  #toSetter(caller, values) {
+  // What `object.key` and `object.key = value` give to an accessor of the script, or null if this is none. A trap of a
+  // Proxy or a key that is made to a text has another `this`.
+  #toAccessor(caller, values) {
     const { last, set } = caller ?? {};
-    if (!set || set.by !== last || values.length !== 2) return null;
-    return set.object.v instanceof Ref && isSame(set.object.v, values[0]) ? [set.object, set.node] : null;
+    if (!set || set.by !== last || values.length > 1 + set.args.length) return null;
+    return set.object.v instanceof Ref && isSame(set.object.v, values[0]) ? [set.object, ...set.args] : null;
   }
   // What the caller gave, when the caller is known: receiver first. When it gave a list to be spread, that is `list`,
   // and its entries begin at `at`.
@@ -1053,7 +1061,7 @@ export class Shadow {
     const isOther = () => this.precise && node.cell === cell && node.args[1] !== key && key.op !== 'const';
     if (!node || !isSame(node.v, v) || (this.#isOld(held) && !this.#keep?.keeps(node, cell)) || isOther()) {
       node = { op: 'cell', args: [object, key], v, cell, serial: ++this.#serial };
-      if (cell) this.#cells.set(cell, { node, epoch: this.#epoch, at: this.steps });
+      if (cell) this.#cells.set(cell, { node, epoch: this.#written, at: this.steps });
     } else if (
       (typeof key.v === 'number' || typeof v === 'number') &&
       node.cell !== cell &&
@@ -1121,7 +1129,7 @@ export class Shadow {
       was = this.lengthOf(target);
       this.#forgetBehind(target.id, node.v, was);
     }
-    if (cell) this.#cells.set(cell, { node: kept, epoch: this.#epoch, at: this.steps });
+    if (cell) this.#cells.set(cell, { node: kept, epoch: this.#written, at: this.steps });
     this.remembered?.put(cell, object, key, kept);
     if (this.#keys.has(target?.id) && cell) this.#named(target.id, key.v);
     if (target instanceof Ref && this.#lengths.has(target.id)) {
@@ -1129,7 +1137,7 @@ export class Shadow {
         this.#lengths.set(target.id, key.v + 1);
         // Who asks for the length behind that gets another one: `list[list.length] = 1; list[list.length] = 2;`
         longer = plus(key, 1);
-        this.#cells.set(`${target.id}.length`, { node: longer, epoch: this.#epoch, at: this.steps });
+        this.#cells.set(`${target.id}.length`, { node: longer, epoch: this.#written, at: this.steps });
       }
       if (key.v === 'length' && typeof node.v === 'number') this.#lengths.set(target.id, node.v);
     }
@@ -1374,25 +1382,22 @@ export class Shadow {
         return;
       case 'GetNamedProperty': {
         const [object, key] = [this.#get(f, o[0]), pool(1)];
-        this.#callsAccessor(f, 'get', object, key, []);
-        wait((v) => this.#read(f, object, key, v));
+        this.#gets(f, object, key);
         return;
       }
       case 'GetKeyedProperty':
       case 'GetEnumeratedKeyedProperty': {
         const object = this.#get(f, o[0]);
         const key = this.#keyOf(acc);
-        this.#callsAccessor(f, 'get', object, key, []);
-        wait((v) => this.#read(f, object, key, v));
+        this.#gets(f, object, key);
         return;
       }
       case 'SetNamedProperty':
       case 'DefineNamedOwnProperty':
       case 'DefineNamedOwnPropertyInLiteral':
-        f.set = { by: i, object: this.#get(f, o[0]), node: acc };
         if (pool(1).v === 'length') this.#deleted = this.steps;
-        if (name !== 'SetNamedProperty' || !this.#callsAccessor(f, 'set', this.#get(f, o[0]), pool(1), [acc]))
-          this.#store(this.#get(f, o[0]), pool(1), acc);
+        if (name === 'SetNamedProperty') this.#assign(f, this.#get(f, o[0]), pool(1), acc);
+        else this.#defineOwn(this.#get(f, o[0]), pool(1), acc);
         if (name.endsWith('InLiteral')) this.#literals.get(this.#get(f, o[0]).v?.id)?.(pool(1).v);
         f.acc = constant(OTHER);
         return;
@@ -1402,20 +1407,11 @@ export class Shadow {
         const args = [this.#get(f, o[0]), acc];
         const cell = this.#place(...args);
         wait((v) => {
-          const node = {
-            op: 'call',
-            name: DELETES,
-            args,
-            callee: constant(OTHER),
-            v,
-            pure: false,
-            serial: ++this.#serial,
-          };
           if (cell) this.#cells.delete(cell);
           this.#deleted = this.steps;
           this.#aliases.get(args[0].v?.id)?.delete(this.#keyOf(acc).v);
-          this.#eyes.call?.(node, f);
-          return node;
+          this.#withoutAccessor(...args);
+          return this.#accessed(f, DELETES, args, v);
         });
         return;
       }
@@ -1426,10 +1422,9 @@ export class Shadow {
         // Behind `...from` an entry of a list has no number of its own: it comes behind all that is there.
         const isBehind = name === 'StaInArrayLiteral' && key.op !== 'const' && key.v === this.lengthOf(object.v);
         if (key.v === 'length') this.#deleted = this.steps;
-        f.set = { by: i, object, node: acc };
         if (isBehind && this.#isForCode) this.#push(object, [acc], key.v + 1);
-        else if (name !== 'SetKeyedProperty' || !this.#callsAccessor(f, 'set', object, key, [acc]))
-          this.#store(object, key, acc);
+        else if (name === 'SetKeyedProperty') this.#assign(f, object, key, acc);
+        else this.#defineOwn(object, key, acc);
         f.acc = constant(OTHER);
         return;
       }
@@ -1466,7 +1461,8 @@ export class Shadow {
       default:
     }
     if (name === 'CallRuntime') this.#directEval(f, row(o[1], o[2]));
-    if (name === 'CallRuntime' && o[2] === 5) this.#getsAccessor(row(o[1], o[2]).map((r) => this.#get(f, r)));
+    if (name === 'CallRuntime' && (o[2] === 4 || o[2] === 5))
+      this.#getsAccessor(...row(o[1], o[2]).map((r) => this.#get(f, r)));
     if (name === 'Construct' || name === 'ConstructWithSpread') {
       const args = (i[ROW] ??= row(o[1], o[2])).map((r) => this.#get(f, r));
       this.#construct(f, this.#get(f, o[0]), args, name === 'ConstructWithSpread');
@@ -1500,7 +1496,8 @@ export class Shadow {
           this.isInLiteral = true;
           for (const [key, value, by] of own) {
             if (by !== after) continue;
-            if (value instanceof Inner) this.#keeps(v, key, value);
+            if (value instanceof Inner && this.#eyes.isInStep?.() && !f.outside) this.#fills(f, node, key, value);
+            else if (value instanceof Inner) this.#keeps(v, key, value);
             else this.#store(node, constant(key), constant(value));
           }
           this.isInLiteral = false;
@@ -1826,12 +1823,27 @@ export class Shadow {
   #thrown = null; // By the last `throw`: { node, step, outside }
   #bound = new Map(); // Number of a function that bind() gave -> { args: `this` and what was bound, epoch }
   #inner = new Map(); // Place in a literal -> what lies in the list there, until its number is known
+  #filled = new Map(); // The same place -> the list that the program makes for it, see #fills()
   #unseen = 0; // How many lists have a number that is not in the trace
   #keys = new Map(); // Number of an object -> the names in it that are known
   // `[[1, 2], x]`: the inner list has a number only when somebody reads it.
   #keeps({ id }, key, inner) {
     this.#inner.set(`${id}.${key}`, inner);
     this.#named(id, key);
+  }
+  // In a literal of a handler the program makes such a list by itself. Its number shows when it is read, if ever.
+  #fills(f, holder, key, inner) {
+    const { isList, entries } = inner;
+    const v = new Ref(BOXES + ++this.#serial, isList ? 'Array' : 'object', isList ? '0' : '');
+    if (isList) this.#lengths.set(v.id, 0);
+    const node = this.#made(f, { name: 'fresh', kind: isList ? 'array' : 'object', args: [] }, v);
+    this.#named(v.id);
+    for (const [name, value] of entries)
+      if (value instanceof Inner) this.#fills(f, node, name, value);
+      else this.#store(node, constant(name), constant(value));
+    this.#store(holder, constant(key), node);
+    this.#keeps(holder.v, key, inner);
+    this.#filled.set(`${holder.v.id}.${key}`, node);
   }
   #named(id, ...names) {
     const keys = this.#keys.get(id);
@@ -1844,6 +1856,9 @@ export class Shadow {
     if (!inner || !(v instanceof Ref)) return;
     this.#inner.delete(cell);
     this.#named(v.id);
+    const [from, held] = [this.#filled.get(cell), this.#cells.get(cell)];
+    this.#filled.delete(cell);
+    if (from && held?.node === from) return this.#isRead(from, v);
     for (const [key, value] of inner.entries) {
       if (value instanceof Inner) this.#keeps(v, key, value);
       else {
@@ -1851,6 +1866,18 @@ export class Shadow {
         this.#named(v.id, key);
       }
     }
+  }
+  // One of #fills() is read, which tells its number.
+  #isRead(node, v) {
+    const { v: was } = node;
+    node.v = v;
+    if (this.#lengths.has(was.id)) this.#lengths.set(v.id, this.#lengths.get(was.id));
+    for (const key of [...this.#keys.get(was.id), ...Array(this.#lengths.get(was.id) ?? 0).keys(), 'length']) {
+      for (const map of [this.#cells, this.#inner, this.#filled])
+        if (map.has(`${was.id}.${key}`)) map.set(`${v.id}.${key}`, map.get(`${was.id}.${key}`));
+      if (this.#cells.has(`${v.id}.${key}`)) this.#named(v.id, key);
+    }
+    this.#eyes.numbered?.(was, v);
   }
   // One that only a built-in function looks into never gets a number in the trace, so it gets one here.
   #unnumbered(cell) {
@@ -1874,7 +1901,7 @@ export class Shadow {
       const length = Math.min(this.#lengths.get(v.id) ?? 0, MOST_WHOLE);
       for (const key of new Set([...Array(length).keys(), ...(this.#keys.get(v.id) ?? [])])) {
         const cell = `${v.id}.${key}`;
-        if (this.#inner.has(cell)) this.#unnumbered(cell);
+        if (this.#inner.has(cell) && !this.#filled.has(cell)) this.#unnumbered(cell);
         const held = this.#heldNow(v.id, key);
         if (!held || held.at < this.#rewritten.get(v.id)) continue; // Something else can lie there by now
         const value = held.node ? held.node.v : held.v;
@@ -2021,7 +2048,7 @@ export class Shadow {
   // A new function with the values of the variables that it uses from outside, see src/made-functions.js, or null.
   #withVariables(f, v, isLate = false) {
     const takes = this.#eyes.takesOf?.(v);
-    if (!takes?.length) return null;
+    if (!takes) return null;
     const places = takes.map(({ scope, slot }) => {
       const context = scope && this.#context(scope);
       return context?.what === 'scope' ? [constant(context), constant(slot)] : null;
@@ -2087,24 +2114,96 @@ export class Shadow {
   }
 
   // `{ get v() { … }, set v(w) { … } }`: V8 hands the object, the name and both functions to its runtime, and later
-  // runs them without a call. They are kept like two methods whose names no script can write.
-  #getsAccessor([{ v: object }, key, ...functions]) {
+  // runs them without a call. They are kept like two methods, see src/accessors.js. Behind a name that is worked out
+  // each function comes alone, and how many parameters it has tells which one it is.
+  #getsAccessor(object, key, ...given) {
+    const attributes = given.pop();
     const isOne = ({ v }) => v === null || (v instanceof Ref && v.what === 'function');
-    if (!(object instanceof Ref) || typeof key.v !== 'string' || !functions.slice(0, 2).every(isOne)) return;
-    for (const [n, kind] of ['get', 'set'].entries()) {
-      if (functions[n].v === null) continue;
-      this.#accessors.set(`${object.id}.${key.v}.${kind}`, functions[n].v);
-      this.#store(constant(object), constant(`<${kind} ${key.v}>`), functions[n]);
+    if (!(object.v instanceof Ref) || attributes.v !== 0 || !given.every(isOne)) return;
+    const [first, second] = given;
+    const isSetter = !second && this.#paramsOf(first.v) === 2; // With `this`
+    const both = second ? given : isSetter ? [constant(null), first] : [first, constant(null)];
+    if (typeof key.v !== 'string' || (!second && this.#paramsOf(first.v) === undefined)) {
+      this.#eyes.lost?.('an accessor', first);
+      return;
     }
+    for (const [n, kind] of ['get', 'set'].entries()) {
+      if (both[n].v === null) continue;
+      this.#accessors.set(this.#place(object, accessorKey(kind, key)), both[n].v);
+      this.#store(object, accessorKey(kind, key), both[n]);
+    }
+    this.#literals.get(object.v.id)?.(key.v);
+  }
+  #paramsOf({ about }) {
+    return [...this.#codes.values()].find((c) => `${c.script}:${c.start}` === about)?.params;
+  }
+  // The same for Object.defineProperty(object, 'v', { get, set }) and object.__defineGetter__('v', get), which stay the
+  // calls that they are.
+  #definesAccessor(name, receiver, args) {
+    const [object, key, about] = name === 'defineProperty' ? args : [receiver, ...args];
+    const [, only] = /^__define(Get|Set)ter__$/.exec(name) ?? [];
+    if (!(object?.v instanceof Ref) || !(about?.v instanceof Ref) || !(only || name === 'defineProperty')) return;
+    if (!primitive(key.v) || typeof key.v === 'symbol') return;
+    if (!only && (this.heldAt(about.v.id, 'get') ?? this.heldAt(about.v.id, 'set')) === undefined)
+      this.#withoutAccessor(object, key);
+    for (const kind of ['get', 'set']) {
+      if (only && only.toLowerCase() !== kind) continue;
+      const node = only ? about : this.#heldNow(about.v.id, kind)?.node;
+      const v = only ? about.v : this.heldAt(about.v.id, kind)?.v;
+      if (!isCode(v)) continue;
+      const cell = this.#place(object, accessorKey(kind, key));
+      this.#accessors.set(cell, v);
+      if (node) this.#cells.set(cell, { node, epoch: this.#epoch, at: this.steps });
+    }
+  }
+  #withoutAccessor(object, key) {
+    if (!this.#accessors.size || !(object.v instanceof Ref) || typeof key.v === 'symbol') return;
+    for (const kind of ['get', 'set']) this.#accessors.delete(this.#place(object, accessorKey(kind, key)));
+  }
+  #gets(f, object, key) {
+    f.set = { by: f.last, object, args: [] };
+    this.#callsAccessor(f, 'get', object, key, []);
+    const isStep = this.#eyes.isAccess?.(object);
+    f.pending = (v) => (isStep ? this.#accessed(f, GETS, [object, key], v) : this.#read(f, object, key, v));
+  }
+  // `object.key = value`, which runs the setter if there is one, and the same in a literal or a class, which does not.
+  #assign(f, object, key, node) {
+    f.set = { by: f.last, object, args: [node] };
+    const isKnown = this.#callsAccessor(f, 'set', object, key, [node]);
+    if (this.#eyes.isAccess?.(object))
+      f.pending = () => {
+        this.#accessed(f, SETS, [object, key, node], undefined);
+        // What a setter wrote shows by itself.
+        this.isAside = true;
+        if (!isKnown) this.#store(object, key, node);
+        this.isAside = false;
+        return constant(OTHER);
+      };
+    else if (!isKnown) this.#store(object, key, node);
+  }
+  // A step of the program, like a call.
+  #accessed(f, name, args, v) {
+    const node = { op: 'call', name, args, callee: constant(OTHER), v, pure: false, serial: ++this.#serial };
+    this.#eyes.call?.(node, f);
+    return node;
+  }
+  #defineOwn(object, key, node) {
+    this.#withoutAccessor(object, key);
+    this.#store(object, key, node);
   }
   // Whether to read or write a property is to call a function of the script, which then is the call of this bytecode.
   #callsAccessor(f, kind, object, key, args) {
     if (!this.#accessors.size || !(object.v instanceof Ref) || typeof key.v === 'symbol') return false;
-    const v = this.#accessors.get(`${object.v.id}.${String(key.v)}.${kind}`);
+    const place = accessorKey(kind, key);
+    const v = this.#accessors.get(this.#place(object, place));
     if (!v) return false;
-    const callee = this.#load(object, constant(`<${kind} ${String(key.v)}>`), v);
-    f.call = { callee, receiver: object, args, name: '' };
-    if (kind === 'set') f.pending = () => constant(OTHER);
+    f.call = { callee: this.#load(object, place, v), receiver: object, args, name: '' };
+    // One that was not seen to run, such as a function of the browser: then the write is all that is known.
+    if (kind === 'set')
+      f.pending = () => {
+        if (!f.entered) this.#store(object, key, args[0]);
+        return constant(OTHER);
+      };
     return true;
   }
   #callOf(f, target, receiver, names, isSpread = false) {
@@ -2113,7 +2212,11 @@ export class Shadow {
   }
   // `ofList`: the last argument is a list, and its entries are what is passed.
   #call(f, called, receiver, given, ofList) {
-    const [callee, ...passed] = [called, ...given].map((node) => this.#late(f, node));
+    const isAtOnce = called.v?.what === 'native' && callsAtOnce(called.v.about);
+    const [callee, ...passed] = [called, ...given].map((node, n) => {
+      const late = this.#late(f, node);
+      return !n || isAtOnce ? withoutMaking(late) : late;
+    });
     const isSpread = ofList && this.#isForCode;
     // A function that was looked up by a name from somewhere is not known by what it was this time.
     const isLookedUp = (node) => (node.op === 'cell' && node.args[1].op !== 'const') || !!this.#eyes.isChosen?.(node);
@@ -2151,6 +2254,7 @@ export class Shadow {
       if (native) this.#resized(name, receiver, args, v, isSpread);
       // What it holds now depends on how much was in the list, also if the script made it out of constants.
       if (isSpread && native && !node.pure && receiver.v instanceof Ref) this.#worked.add(receiver.v.id);
+      if (native && v !== OTHER) this.#definesAccessor(name, receiver, args);
       if (native && name === 'bind' && v instanceof Ref) this.#bound.set(v.id, { epoch: this.#epoch, args });
       this.#eyes.call?.(node, f);
       const isCut = native && !lookedUp && !isSpread && name === 'splice' && this.#cutOff(receiver, args, was);
@@ -2387,7 +2491,7 @@ export class Shadow {
   // A list that such a function gave. Nobody else has it yet, so what this stretch reads from it is what was taken.
   #newList(f, v, entries) {
     const list = this.#listOf(f, v, entries, entries);
-    const now = { epoch: this.#epoch, at: this.steps };
+    const now = { epoch: this.#written, at: this.steps };
     entries.forEach((node, n) => this.#cells.set(`${v.id}.${n}`, { node, ...now }));
     return list;
   }

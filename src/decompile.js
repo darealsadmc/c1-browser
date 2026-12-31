@@ -21,6 +21,7 @@ import {
 } from './flow.js';
 import { change, evaluate, isWhole, same, text, UNKNOWN, walk } from './formula.js';
 import { numbersOf } from './algorithm-runs.js';
+import { accessorOf } from './accessors.js';
 import { algorithmsIn } from './algorithms.js';
 import { carryNumbers, reached } from './carried-numbers.js';
 import { FrameStart } from './frame-start.js';
@@ -489,6 +490,11 @@ export function printer(names) {
   const statement = (s) => {
     if (s.push) return `${show(s.push, 20)}.push(${show(s.f)});`;
     if (s.fn !== undefined) return `${nameOf(s.fn)}();`;
+    const accessor = s.to[0] === 'cell' && accessorOf(s.to[2]);
+    if (accessor) {
+      const { kind, key } = accessor;
+      return `Object.defineProperty(${show(s.to[1])}, ${show(key)}, { ${kind}: ${show(s.f)}, enumerable: true, configurable: true });`;
+    }
     if (s.to[0] === 'unused' && !s.flag) return `${alone(show(s.f))};`;
     if (s.flag) {
       const does = s.to[0] === 'unused' ? show(s.f) : `${show(s.to)} = ${show(s.f)}`;
@@ -920,7 +926,7 @@ function guestText(f, { all, guests, main, start, naming }) {
     if (inMain) return inMain;
     const makers = new Set(known.map(({ run }) => guests.makerOf(run)).map((run) => run && guests.of(run)));
     const [maker] = makers;
-    const isInside = makers.size === 1 && maker && maker !== f.guest;
+    const isInside = makers.size === 1 && maker !== f.guest && all.has(maker);
     const name = isInside ? nameIn(all.get(maker), (run) => guests.makerOf(run)) : null;
     if (name) home = all.get(maker);
     if (name || known.some(({ v }) => v !== known[0].v)) return name;

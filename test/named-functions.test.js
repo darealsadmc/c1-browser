@@ -64,12 +64,14 @@ test('any other function has a name, and says what is missing when it is called'
 });
 
 test('which functions do the same wherever they stand', () => {
-  for (const text of ['(x) => x', 'function f(n) { return n ? f(n - 1) : undefined; }', '(x) => [x].map((y) => y + x)'])
+  const closed = ['(x) => x', 'function f(n) { return n ? f(n - 1) : undefined; }', '(x) => [x].map((y) => y + x)'];
+  for (const text of [...closed, 'function (w) { this.n = w; }', '({ get v() { return this.n; } })'])
     assert.ok(isClosed(text), text);
   const open = [
     '(x) => x + k',
     '() => this',
     'function () { return this; }',
+    '() => this.n',
     '() => arguments[0]',
     'add(x) { return x; }',
   ];

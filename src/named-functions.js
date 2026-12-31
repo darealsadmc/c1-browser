@@ -10,13 +10,31 @@ const MOST_TEXT = 2000; // Characters. What is longer hides the program
 const AROUND = new Set(['ThisExpression', 'Super', 'MetaProperty']);
 
 // V8 has a function begin at its parameters. Its name is left out: one that calls itself by it uses a variable, and
-// another function can be in that one later. A method has no head, so it does not parse.
+// another function can be in that one later.
 const MOST_HEAD = 200;
-function headOf(before) {
-  const [head, isAsync, star] = /\b(async\s+)?function\s*(\*?)\s*[\w$]*\s*$/.exec(before.slice(-MOST_HEAD)) ?? [];
-  if (head) return `${isAsync ? 'async ' : ''}function${star} `;
-  return /\basync\s*$/.test(before.slice(-MOST_HEAD)) ? 'async ' : '';
+const METHOD = /(?:\b(get|set)\s+|(\basync\s*)?(\*\s*)?)(?:([\w$]+)|\])\s*$/;
+/**
+ * A function of its own out of the text of a method, which begins at the parameters: only an object makes one that is
+ * no constructor. `before`: what stands in front of it. A name that is worked out is not known here.
+ */
+export function methodText(before, text) {
+  const [, kind, isAsync, star, name = 'method'] = METHOD.exec(before.slice(-MOST_HEAD)) ?? [];
+  if (kind) return `Object.getOwnPropertyDescriptor({ ${kind} ${name}${text} }, '${name}').${kind}`;
+  return `({ ${isAsync ? 'async ' : ''}${star ? '*' : ''}${name}${text} }).${name}`;
 }
+function wholeText(before, text) {
+  const [head, isAsync, star] = /\b(async\s+)?function\s*(\*?)\s*[\w$]*\s*$/.exec(before.slice(-MOST_HEAD)) ?? [];
+  if (head) return `${isAsync ? 'async ' : ''}function${star} ${text}`;
+  const arrow = `${/\basync\s*$/.test(before.slice(-MOST_HEAD)) ? 'async ' : ''}${text}`;
+  return isExpression(arrow) ? arrow : methodText(before, text);
+}
+const isExpression = (text) => {
+  try {
+    return parse(`(${text})`).body.length === 1;
+  } catch {
+    return false;
+  }
+};
 
 /** Gives the text of the function that begins at a place of the scripts, or null. */
 export function functionTexts(records, codes) {
@@ -27,7 +45,7 @@ export function functionTexts(records, codes) {
     const from = scripts.find(({ fields: f }) => f.script === undefined || String(f.script) === script);
     if (!code || !from) return null;
     const { source } = from.fields;
-    return headOf(source.slice(0, code.start)) + source.slice(code.start, code.end);
+    return wholeText(source.slice(0, code.start), source.slice(code.start, code.end));
   };
 }
 
@@ -36,20 +54,29 @@ export function isClosed(text) {
   try {
     const ast = parse(`(${text})`);
     const node = ast.body[0].expression;
-    if (ast.body.length !== 1 || !isFunction(node)) return false;
-    const { variables, names } = usedBy(node, scopesOf(ast));
+    if (ast.body.length !== 1 || /^Class/.test(node.type)) return false;
+    const about = scopesOf(ast);
+    const { variables, names } = usedBy(node, about);
+    // `this.n` in a function that is no arrow asks the object that it is called on. What `this` is alone, without an
+    // object, hangs on the rules of the script.
+    const isOwn = (x) => {
+      if (x.type !== 'ThisExpression' || about.parents.get(x).object !== x) return false;
+      for (let up = about.parents.get(x); up; up = about.parents.get(up))
+        if (isFunction(up) && up.type !== 'ArrowFunctionExpression') return true;
+      return false;
+    };
     return (
       !variables.size &&
       [...names].every((name) => isStandard(name) || isAlwaysThere(name)) &&
-      ![...walk(node)].some((n) => AROUND.has(n.type))
+      ![...walk(node)].some((n) => AROUND.has(n.type) && !isOwn(n))
     );
   } catch {
-    return false; // A method, `{ add(x) { … } }`, is no function for itself
+    return false; // A method, `add(x) { … }`, is no function for itself
   }
 }
 
 const AT_ONCE =
-  /^(forEach|map|flatMap|filter|find|findIndex|findLast|findLastIndex|some|every|reduce|reduceRight|sort|toSorted|from|groupBy|replace|replaceAll)$/;
+  /^(forEach|getOrInsertComputed|map|flatMap|filter|find|findIndex|findLast|findLastIndex|some|every|reduce|reduceRight|sort|toSorted|from|groupBy|replace|replaceAll)$/;
 /** Whether a function of the language calls the one it gets until it is over, and never again. */
 export const callsAtOnce = (name) => AT_ONCE.test(name);
 

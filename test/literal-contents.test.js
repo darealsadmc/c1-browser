@@ -119,7 +119,7 @@ test('nothing is said where the text leaves it open', { skip }, async () => {
     'one with a constant in it that is not read': 'return { a: x, b: [1, 2n] };',
     'one with a name that is worked out': `${never} return [{ a: x, b: 1, [x]: 1 }, { a: x, b: 2, [x]: 1 }];`,
     'one that takes others in': `${never} return [{ a: x, b: 1, ...x }, { a: x, b: 2, ...x }];`,
-    'one with a getter': 'return { get a() { return 1; }, b: 1 };',
+    'a getter in the place of a field': 'return { a: 2, get a() { return 1; }, b: 1 };',
   };
   const functions = Object.values(texts).map((body, n) => `function f${n}(x) { ${body} }`);
   const calls = functions.map((_, n) => `f${n}(7)`);
@@ -132,6 +132,16 @@ test('nothing is said where the text leaves it open', { skip }, async () => {
       name,
     ),
   );
+});
+
+test('the fields around a getter keep their order', { skip }, async () => {
+  const found = await literalsOf('(function f(x) { return { a: 1, get g() { return 1; }, b: 2, c: x, d: 3 }; })(7)');
+  assert.deepEqual(found.get('f')()[0], [
+    ['a', 1],
+    ['g', undefined, undefined],
+    ['b', 2],
+    ['d', 3, 'c'],
+  ]);
 });
 
 test('from a name that is worked out on, nothing is a constant of the literal', { skip }, async () => {
