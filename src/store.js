@@ -85,11 +85,13 @@ export class Store {
     this.#columns('requests', { moments: 'TEXT' });
     for (const table of PLACED) this.#columns(table, { place: 'TEXT' });
     this.#asker = new Asker(this.db, PLACED);
-    this.db.exec('CREATE UNIQUE INDEX IF NOT EXISTS names_uid ON names(uid); CREATE UNIQUE INDEX IF NOT EXISTS checks_uid ON name_checks(uid);');
+    this.db.exec(
+      'CREATE UNIQUE INDEX IF NOT EXISTS names_uid ON names(uid); CREATE UNIQUE INDEX IF NOT EXISTS checks_uid ON name_checks(uid);',
+    );
   }
   #columns(table, wanted) {
     const missing = () => {
-      const has = new Set(this.all(`PRAGMA table_info(${table})`).map(c => c.name));
+      const has = new Set(this.all(`PRAGMA table_info(${table})`).map((c) => c.name));
       return Object.entries(wanted).filter(([c]) => !has.has(c));
     };
     if (!missing().length) return;
@@ -105,32 +107,56 @@ export class Store {
   }
   insert(table, row) {
     const k = Object.keys(row);
-    return Number(this.db.prepare(`INSERT INTO main.${table}(${k}) VALUES(${k.map(() => '?')})`).run(...k.map(x => row[x] ?? null)).lastInsertRowid);
+    return Number(
+      this.db
+        .prepare(`INSERT INTO main.${table}(${k}) VALUES(${k.map(() => '?')})`)
+        .run(...k.map((x) => row[x] ?? null)).lastInsertRowid,
+    );
   }
   update(table, id, row) {
     const k = Object.keys(row);
-    this.db.prepare(`UPDATE main.${table} SET ${k.map(x => `${x}=?`)} WHERE id=?`).run(...k.map(x => row[x] ?? null), id);
+    this.db
+      .prepare(`UPDATE main.${table} SET ${k.map((x) => `${x}=?`)} WHERE id=?`)
+      .run(...k.map((x) => row[x] ?? null), id);
   }
   // Items of a live session change while they are being watched (a request gets its answer), so each is written again as a whole.
   // `placeOf(item)` says whose it is.
   saveEvents(instance, items, placeOf = () => undefined) {
-    const put = this.db.prepare('INSERT INTO main.events(instance,item,data,place) VALUES(?,?,?,?) ON CONFLICT(instance,item) DO UPDATE SET data=excluded.data, place=excluded.place');
-    const place = (i) => { const sites = placeOf(i); return sites ? JSON.stringify(sites) : null; };
+    const put = this.db.prepare(
+      'INSERT INTO main.events(instance,item,data,place) VALUES(?,?,?,?) ON CONFLICT(instance,item) DO UPDATE SET data=excluded.data, place=excluded.place',
+    );
+    const place = (i) => {
+      const sites = placeOf(i);
+      return sites ? JSON.stringify(sites) : null;
+    };
     this.db.exec('BEGIN');
-    try { for (const i of items) put.run(instance, i.id, JSON.stringify(i), place(i)); this.db.exec('COMMIT'); } catch (e) { this.db.exec('ROLLBACK'); throw e; }
+    try {
+      for (const i of items) put.run(instance, i.id, JSON.stringify(i), place(i));
+      this.db.exec('COMMIT');
+    } catch (e) {
+      this.db.exec('ROLLBACK');
+      throw e;
+    }
   }
   all(sql, ...args) {
     this.#asker?.begin(); // There is none yet while a store of an earlier version gets its columns
     return this.db.prepare(sql).all(...args);
   }
   /** What `run` and all it calls read here is left out as src/asker.js says, for the sites that `hidden()` gives. */
-  askedBy(hidden, run) { return this.#asker.during(hidden, run); }
+  askedBy(hidden, run) {
+    return this.#asker.during(hidden, run);
+  }
   /** What `run` reads is whole again. For the few places that sort the rows themselves; test/one-decision.test.js names them. */
-  whole(run) { return this.#asker.during(undefined, run); }
-  #file(hash) { return path.join(this.dir, 'blobs', hash.slice(0, 2), hash); }
+  whole(run) {
+    return this.#asker.during(undefined, run);
+  }
+  #file(hash) {
+    return path.join(this.dir, 'blobs', hash.slice(0, 2), hash);
+  }
   put(body) {
     const bytes = typeof body === 'string' ? Buffer.from(body) : body;
-    const hash = digestOf(bytes), file = this.#file(hash);
+    const hash = digestOf(bytes),
+      file = this.#file(hash);
     if (sizeOf(file) !== bytes.byteLength) writeWhole(file, bytes);
     return hash;
   }
@@ -207,29 +233,38 @@ export class Store {
     return instance;
   }
   search(text) {
-    const seen = new Map(), has = h => {
-      if (!h) return false;
-      if (!seen.has(h)) seen.set(h, this.get(h).includes(text));
-      return seen.get(h);
-    };
+    const seen = new Map(),
+      has = (h) => {
+        if (!h) return false;
+        if (!seen.has(h)) seen.set(h, this.get(h).includes(text));
+        return seen.get(h);
+      };
     const hits = [];
     for (const r of this.all('SELECT * FROM requests'))
       for (const f of ['url', 'req_headers', 'resp_headers', 'req_body', 'resp_body'])
-        if (f.endsWith('_body') ? has(r[f]) : r[f]?.includes(text)) hits.push({ instance: r.instance, in: f, id: r.id, url: r.url });
-    for (const s of this.all('SELECT * FROM scripts')) if (has(s.hash)) hits.push({ instance: s.instance, in: `script:${s.kind}`, id: s.id, url: s.url });
-    for (const w of this.all('SELECT * FROM frames')) if (has(w.body)) hits.push({ instance: w.instance, in: `ws:${w.direction}`, id: w.id, url: w.url });
+        if (f.endsWith('_body') ? has(r[f]) : r[f]?.includes(text))
+          hits.push({ instance: r.instance, in: f, id: r.id, url: r.url });
+    for (const s of this.all('SELECT * FROM scripts'))
+      if (has(s.hash)) hits.push({ instance: s.instance, in: `script:${s.kind}`, id: s.id, url: s.url });
+    for (const w of this.all('SELECT * FROM frames'))
+      if (has(w.body)) hits.push({ instance: w.instance, in: `ws:${w.direction}`, id: w.id, url: w.url });
     // Quotes and line breaks are escaped in the stored form, so look for the escaped text first and then in the values alone.
-    const within = v => typeof v === 'string' ? v.includes(text) : !!v && typeof v === 'object' && Object.values(v).some(within);
+    const within = (v) =>
+      typeof v === 'string' ? v.includes(text) : !!v && typeof v === 'object' && Object.values(v).some(within);
     for (const e of this.all('SELECT * FROM events WHERE instr(data, ?)', JSON.stringify(text).slice(1, -1))) {
       const { kind, group, page, ...x } = JSON.parse(e.data);
       if (within(x)) hits.push({ instance: e.instance, in: `event:${kind}`, id: e.id, url: x.url ?? x.who?.url ?? '' });
     }
     return hits;
   }
-  close() { this.db.close(); }
+  close() {
+    this.db.close();
+  }
 
   // For what is only needed for a while. `remove` takes the whole folder away.
-  static temporary() { return new Store(fs.mkdtempSync(path.join(os.tmpdir(), 'c1-store-'))); }
+  static temporary() {
+    return new Store(fs.mkdtempSync(path.join(os.tmpdir(), 'c1-store-')));
+  }
   remove() {
     this.close();
     fs.rmSync(this.dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });

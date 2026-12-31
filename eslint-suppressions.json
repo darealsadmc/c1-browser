@@ -21,10 +21,7 @@
   },
   "scripts/engine.js": {
     "max-len": {
-      "count": 4
-    },
-    "max-statements-per-line": {
-      "count": 4
+      "count": 2
     }
   },
   "src/capture.js": {
@@ -44,10 +41,7 @@
   },
   "src/engine.js": {
     "max-len": {
-      "count": 12
-    },
-    "max-statements-per-line": {
-      "count": 19
+      "count": 4
     }
   },
   "src/field-names.js": {
@@ -72,50 +66,32 @@
   },
   "src/import.js": {
     "max-len": {
-      "count": 10
-    },
-    "max-statements-per-line": {
-      "count": 18
+      "count": 3
     }
   },
   "src/live.js": {
     "max-len": {
-      "count": 33
-    },
-    "max-statements-per-line": {
-      "count": 72
+      "count": 11
     }
   },
   "src/network.js": {
     "max-len": {
-      "count": 5
-    },
-    "max-statements-per-line": {
-      "count": 2
+      "count": 3
     }
   },
   "src/recording.js": {
     "max-len": {
-      "count": 7
-    },
-    "max-statements-per-line": {
-      "count": 22
+      "count": 2
     }
   },
   "src/session.js": {
     "max-len": {
-      "count": 20
-    },
-    "max-statements-per-line": {
-      "count": 11
+      "count": 7
     }
   },
   "src/store.js": {
     "max-len": {
       "count": 4
-    },
-    "max-statements-per-line": {
-      "count": 2
     }
   },
   "src/style-askers.js": {
@@ -135,10 +111,7 @@
   },
   "src/wire.js": {
     "max-len": {
-      "count": 11
-    },
-    "max-statements-per-line": {
-      "count": 10
+      "count": 4
     }
   },
   "test/engine-counts.test.js": {
@@ -148,10 +121,7 @@
   },
   "test/engine-watch.test.js": {
     "max-len": {
-      "count": 2
-    },
-    "max-statements-per-line": {
-      "count": 21
+      "count": 1
     }
   },
   "test/one-decision.test.js": {
