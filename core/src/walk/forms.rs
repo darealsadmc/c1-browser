@@ -184,9 +184,11 @@ impl<E: Eyes> Walk<'_, E> {
                 return Ok(true);
             }
             Does::PrepareNames => {
-                let node = if names == NONE { acc } else { names };
+                if names == NONE {
+                    return Err(NO_LOOP);
+                }
                 for register in of.outputs(i, &code.names[i.name as usize])? {
-                    self.put(register, node)?;
+                    self.put(register, names)?;
                 }
                 return Ok(true);
             }

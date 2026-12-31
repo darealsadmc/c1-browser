@@ -226,6 +226,13 @@ answer: a stretch that stays aside only takes room; the length of a list without
 `contentsOf` looks into typed arrays, but the walk knows neither names nor a length of them, so it finds nothing there,
 nor would it in any other object. What a built-in function reads out of a typed array is told by neither side.
 
+The same test lets walks begin at random places of programs with generators, async functions, scopes that closures keep,
+errors and loops over names (`begin`, with what `statesAt` says of these places). Of 33 faults that were planted in the
+JavaScript 27 were shown. Three of the others cannot change an answer: what was set aside before only takes room, a
+length of before is told again for every list, and nobody asks when the registers of a waiting generator were written.
+Not shown, so not known to be the same: functions that ended without a word of the trace and lie between others that run
+(in these programs only below all others), and a walk that leaves functions out and then begins where it stopped.
+
 The way `with the helpers of the lift` has the first helpers of `src/lift.js` as well: `counted-from`, `unproven-numbers`
 (without the places in the code that it counts), `from-input` and `possible-flows`. Both sides (`test/helped.js`,
 `core/src/walk/helped.rs`) tell them everything that the walk hears and make a number of each answer.

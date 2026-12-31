@@ -2047,7 +2047,7 @@ export class Shadow {
         new Ref(BOXES + ++this.#serial, 'Array', ''),
       );
       f.names.v.since = this.steps;
-    } else if (name === 'ForInPrepare') for (const register of outputsOf(i)) this.#put(f, register, f.names ?? acc);
+    } else if (name === 'ForInPrepare') for (const register of outputsOf(i)) this.#put(f, register, f.names);
     else if (/^JumpIfForInDone/.test(name)) f.over = { at: this.#get(f, o[1]), names: this.#get(f, o[2]), i };
     else if (name === 'ForInNext') {
       const [names, at] = [this.#get(f, o[2]), this.#get(f, o[1])];
