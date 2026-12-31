@@ -250,3 +250,68 @@ test('of very many missing inputs only some are tried, and the others stay as th
   );
   assert.ok(changed.every((paths) => paths.length <= 1));
 });
+
+// Each takes the input in an arrow function without braces. `loop` picks the handlers of r = (r * 3 + 5 ^ 9) * 3 + 4.
+const LOOPS = {
+  switch: `while (!out) switch (c[p++]) { case 0: r = r * 3 + c[p++] | 0; break; case 1: r = r ^ c[p++]; break;
+    case 2: out = [r]; break; case 3: r = r + 7 | 0; }`,
+  functions: `const h = [() => { r = r * 3 + c[p++] | 0; }, () => { r = r ^ c[p++]; }, () => { out = [r]; },
+    () => { r = r + 7 | 0; }]; while (!out) h[c[p++]]();`,
+  questions: `while (!out) { const op = c[p++]; if (op === 0) { r = r * 3 + c[p++] | 0; }
+    else if (op === 1) { r = r ^ c[p++]; } else if (op === 2) { out = [r]; } else { r = r + 7 | 0; } }`,
+};
+const ARROWS = {
+  'and gives what another one gives': 'const f = (x) => run(x); f(5)',
+  'without a bracket around its argument': 'const f = x => run(x); f(5)',
+  'that gives an object': 'const f = (x) => ({ v: run(x) }); f(5).v',
+  'that gives another one': 'const f = (x) => (y) => run(x + y); f(5)(6)',
+  'in brackets, with a comment and another arrow': 'const f = (x) /* => */ => ((run(((n) => n)(x)))); f(5)',
+  'in a list of the page': '[5].map((x) => run(x))[0]',
+  'beside `arguments` of the function around it':
+    '(function () { const f = (x) => run(x + arguments[0]); return f(5); })(6)',
+};
+for (const [how, call] of Object.entries(ARROWS))
+  for (const [kind, loop] of Object.entries(LOOPS)) {
+    const source = `const c = ${JSON.stringify(PROGRAM)};
+      function run(x) { let p = 0, r = x, out; ${loop} return out[0]; } ${call}`;
+    test(`an arrow function without braces takes other inputs, ${how}: ${kind}`, { skip }, async () => {
+      const said = await tried(source);
+      assert.equal(said.isEnough, true, JSON.stringify(said));
+      assert.ok(said.tried > 20 && said.stayed === said.tried && !said.isConstant, JSON.stringify(said));
+      // Another program is found, or the trial would say nothing.
+      const wrong = await tried(source, (made) => ({
+        ...made,
+        code: made.code.replace(/\breturn (.+);/, 'return ($1) < 0 ? 1 : ($1);'),
+      }));
+      assert.equal(wrong.isEnough, false);
+    });
+  }
+
+// The function that picks the handlers has no braces and no loop
+const GOES_ON = {
+  'by its handlers': `const go = () => h[c[p++]](), h = [() => { r = r * 3 + c[p++] | 0; return go(); },
+    () => { r = r ^ c[p++]; return go(); }, () => r, () => { r = r + 7 | 0; return go(); }];`,
+  'by itself': `const h = [() => { r = r * 3 + c[p++] | 0; }, () => { r = r ^ c[p++]; }, () => { out = r; },
+    () => { r = r + 7 | 0; }], go = () => (h[c[p++]](), out === undefined ? go() : out);`,
+};
+for (const [how, go] of Object.entries(GOES_ON))
+  test(`an interpreter that is an arrow function without braces is tried, called ${how}`, { skip }, async () => {
+    const said = await tried(`const c = ${JSON.stringify(PROGRAM)}; let p, r, out; ${go}
+      const run = (x) => { p = 0; r = x; out = undefined; return go(); }; run(5)`);
+    assert.equal(said.isEnough, true, JSON.stringify(said));
+    assert.ok(said.tried > 20 && !said.isConstant);
+  });
+
+// The list belongs to the function around the arrow function, whichever of them the other input goes into
+for (const [who, given, result] of [
+  ['the function around it', '6', 'r ^ arguments[0]'],
+  ['the arrow function', '', 'r ^ arguments.length'],
+  ['the arrow function, and the list is empty', '', 'r ^ (arguments[0] === undefined ? 1 : 2)'],
+])
+  test(`\`arguments\` in an arrow function, and the input is that of ${who}`, { skip }, async () => {
+    const loop = LOOPS.switch.replace('out = [r]', `out = [${result}]`);
+    const said = await tried(`const c = ${JSON.stringify(PROGRAM)}; (function () {
+      const f = (x) => { let p = 0, r = x, out; ${loop} return out[0]; }; return f(5); })(${given})`);
+    assert.equal(said.differs, null, JSON.stringify(said));
+    assert.ok(said.tried > 20 && said.stayed === said.tried, JSON.stringify(said));
+  });

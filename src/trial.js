@@ -137,7 +137,7 @@ var ${KEY} = (() => {
       if (++runs === ${loop}) before = $c1page.look();
       return runs;
     },
-    turn(run) { if (run === ${loop}) turned = true; },
+    turn(run) { if (run === ${loop}) turned = true; return run; },
     gave(run, v) {
       if (${!!isLeft} || run !== ${loop} || out || isOver) return v;
       out = turned ? ['gave', $c1spell(v), steps, $c1page.since(before)] : ['beside'];
