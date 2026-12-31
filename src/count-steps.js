@@ -22,17 +22,18 @@ export function withSteps(code, step, more = () => []) {
     if (!isFunction(node) && !LOOP.test(node.type)) continue;
     const { body } = node;
     if (body.type === 'BlockStatement') inBlock(body);
-    else if (isFunction(node)) {
-      const from = startOf(code, node);
-      put.push({ at: from, text: `(${step},` }, { at: body.end, text: '', close: node.end });
-    } else put.push({ at: body.start, text: `{${step};` }, { at: body.end, text: '}' });
+    else if (isFunction(node)) put.push(...around(code, node, `(${step},`));
+    else put.push({ at: body.start, text: `{${step};` }, { at: body.end, text: '}' });
   }
   put.push(...more(nodes));
-  // The end of x => (x) is behind its bracket.
-  for (const p of put) if (p.close !== undefined) Object.assign(p, { at: p.close, text: ')' });
   return insert(code, put);
 }
 
+/** `text`, which opens a bracket, in front of what `x => y` gives. The end of `x => (x)` is behind its bracket. */
+export const around = (code, node, text) => [
+  { at: startOf(code, node), text },
+  { at: node.end, text: ')' },
+];
 // Behind the arrow, because `x => (y)` has a bracket that is in no node.
 function startOf(code, { params, start, body }) {
   let at = params.length ? params.at(-1).end : start;
@@ -45,7 +46,8 @@ function startOf(code, { params, start, body }) {
   throw new Error('An arrow function without an arrow');
 }
 
-function insert(code, put) {
+/** `put`: { at, text }. At one place, what stands first in the list stands first. */
+export function insert(code, put) {
   const closes = (p) => /^[)}]$/.test(p.text);
   // Inner ones end first: they were found later, so what closes at one place goes in the other order.
   const order = put.map((p, n) => ({ ...p, n }));

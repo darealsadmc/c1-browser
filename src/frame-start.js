@@ -12,11 +12,14 @@ export class FrameStart {
   #guests;
   #before;
   #listed;
+  #picked; // Numbers of the objects that an input found among others
   #own; // Numbers of the objects that only the interpreter has
+  #setUp; // The same with those that it was made with
   #names; // Of everything that was looked up in an object
   #inside = new Map(); // Number of an object -> numbers of the objects that lay in it
-  constructor({ run, initial }, guests, { before, listed }) {
-    [this.#run, this.#initial, this.#guests, this.#before, this.#listed] = [run, initial, guests, before, listed];
+  constructor({ run, initial }, guests, { before, listed, picked }) {
+    [this.#run, this.#initial, this.#guests, this.#before] = [run, initial, guests, before];
+    [this.#listed, this.#picked] = [listed, picked];
   }
   // What lay in a place, or nothing where that is not known: { list: number of an object that only the interpreter has,
   // isTaken: it came in there }, or { value, isSaid, isSure }. `isSaid`: the value stands in the code of the page.
@@ -35,9 +38,14 @@ export class FrameStart {
     const place = `${id}.${key}`;
     return this.#initial.cells.has(place) ? this.#about(this.#initial.cells.get(place), place) : undefined;
   }
-  /** The value that the code of the page put into an entry of a list that only the interpreter has, or undefined. */
+  /**
+   * The value that the code of the page put into an entry of a list that only the interpreter has, or undefined. Also
+   * of one that it was made with, `new VM(['a', 'b'])`, if the call that runs the program brings something else.
+   */
   saidIn(list, key) {
-    const { isSaid, value } = (this.#isOwn(list) && this.slot(String(list.id), key)) || {};
+    if (this.#before.isPicked(list, this.#picked)) return undefined;
+    this.#setUp ??= this.#findOwn(true);
+    const { isSaid, value } = (this.#setUp.has(String(list.id)) && this.slot(String(list.id), key)) || {};
     return isSaid ? value : undefined;
   }
   object(name) {
@@ -77,19 +85,21 @@ export class FrameStart {
   }
   // Every way to such an object has to be known, or it could be changed on another one: a variable that other runs use
   // as well holds it, or an object that others have.
-  #findOwn() {
+  #findOwn(isSetUp = false) {
+    const cells = [...this.#initial.cells];
+    while (cells.some(([place, v]) => this.#before.finds(place, v)));
     const own = new Set();
     const ways = []; // { id: what lies there, holder: number of the object with the place, if it is one, isShared }
     const see = (v, holder, isShared = false) => {
       if (!(v instanceof Ref)) return;
       ways.push({ id: String(v.id), holder, isShared });
-      if (this.#isCandidate(v)) own.add(String(v.id));
+      if (this.#isCandidate(v, isSetUp)) own.add(String(v.id));
       if (holder === undefined) return;
       if (!this.#inside.has(holder)) this.#inside.set(holder, new Set());
       this.#inside.get(holder).add(String(v.id));
     };
     for (const [name, v] of this.#initial.variables) see(v, undefined, this.#guests.shared.has(name));
-    for (const [place, v] of this.#initial.cells) see(v, place.slice(0, place.indexOf('.')));
+    for (const [place, v] of cells) see(v, place.slice(0, place.indexOf('.')));
     for (const v of this.#run.things.values()) see(v);
     for (let size = -1; size !== own.size;) {
       size = own.size;
@@ -105,11 +115,11 @@ export class FrameStart {
     this.#names ??= new Set([...cells.keys()].map((place) => place.slice(place.indexOf('.') + 1)));
     return [...cells].some(([p, v]) => p.startsWith(`${id}.`) && typeof v === 'string' && this.#names.has(v));
   }
-  #isCandidate(v) {
+  #isCandidate(v, isSetUp) {
     const { memory, values } = this.#run;
     if (!LISTS.has(v.what) || !this.#before.isMade(v) || v === memory || v.id === memory?.id) return false;
     const passed = this.#before.isPassed(v);
-    if (passed === true || (passed && !this.#isTable(v))) return false;
+    if (passed === true || (passed && !(isSetUp && this.#before.isSetUpWith(v)) && !this.#isTable(v))) return false;
     return !this.#listed.has(v.id) && !this.#guests.isShared(v, this.#run) && !values?.includes(v);
   }
 }
