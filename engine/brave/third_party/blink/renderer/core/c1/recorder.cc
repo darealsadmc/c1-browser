@@ -754,13 +754,32 @@ class Stream : public C1Answers::Recorder {
     }
     return "0" + path;
   }
+  // Counted among those of the same place in the code, because two scripts can come in another order. No code made a port that came with a
+  // message, so those are counted by themselves.
   void AddPort(ExecutionContext* owner, const void* port) {
     static constexpr size_t kMostPorts = 20000;
-    if (ports_.size() < kMostPorts || ports_.contains(Address(port))) ports_[Address(port)] = ++port_numbers_[owner->GetExecutionContextToken().value()];
+    if (ports_.size() >= kMostPorts && !ports_.contains(Address(port))) return;
+    const std::string place = PlaceInCode(owner->GetIsolate());
+    const int number = ++port_numbers_[{owner->GetExecutionContextToken().value(), place}];
+    ports_[Address(port)] = base::StrCat({"port ", base::NumberToString(number), place});
   }
   std::string PortName(const void* port) const {
     auto it = ports_.find(Address(port));
-    return it == ports_.end() ? std::string() : base::StrCat({"port ", base::NumberToString(it->second)});
+    return it == ports_.end() ? std::string() : it->second;
+  }
+  // " from <address>:<line>:<column>" of the running code, as the recording has it. Empty when none runs.
+  std::string PlaceInCode(v8::Isolate* isolate) const {
+    static constexpr size_t kLongest = 200;  // Every message over a port repeats its name, and a data: address has no end.
+    if (!isolate || !isolate->InContext()) return {};
+    v8::HandleScope scope(isolate);
+    v8::Local<v8::StackTrace> trace = v8::StackTrace::CurrentStackTrace(isolate, 1);
+    if (!trace->GetFrameCount()) return {};
+    v8::Local<v8::StackFrame> frame = trace->GetFrame(isolate, 0);
+    const c1::StackFrame here{static_cast<uint32_t>(frame->GetScriptId()), static_cast<uint32_t>(frame->GetLineNumber()), static_cast<uint32_t>(frame->GetColumn())};
+    const c1::StackFrame place = made_.Recorded(here).value_or(here);
+    std::string address = WithoutNonce(Latin1(isolate, frame->GetScriptNameOrSourceURL()));
+    address.resize(std::min(address.size(), kLongest));
+    return base::StrCat({" from ", address, ":", base::NumberToString(place.line), ":", base::NumberToString(place.column)});
   }
   void AddWorker(ExecutionContext* maker, const base::UnguessableToken& worker) {
     const std::string path = PathOf(maker);
@@ -1710,8 +1729,8 @@ class Stream : public C1Answers::Recorder {
   uintptr_t unnamed_ = 0;  // Address of a resolver, only compared.
   std::map<const void*, std::string> promised_ ALLOW_DISCOURAGED_TYPE("addresses only, never traced");
   std::map<std::pair<uint32_t, std::string>, uint64_t> promises_asked_ ALLOW_DISCOURAGED_TYPE("few, and 0 is a valid key");
-  std::map<base::UnguessableToken, int> port_numbers_ ALLOW_DISCOURAGED_TYPE("as workers_");
-  std::map<uintptr_t, int> ports_ ALLOW_DISCOURAGED_TYPE("addresses that may be used again, compared and never followed");
+  std::map<std::pair<base::UnguessableToken, std::string>, int> port_numbers_ ALLOW_DISCOURAGED_TYPE("as workers_");
+  std::map<uintptr_t, std::string> ports_ ALLOW_DISCOURAGED_TYPE("addresses that may be used again, compared and never followed");
   std::map<base::UnguessableToken, int> workers_ ALLOW_DISCOURAGED_TYPE("tokens have no blink hash traits, and there are few");
   // Only in a replay: the addresses of scripts and the texts of reasons.
   std::map<uint32_t, std::string> addresses_ ALLOW_DISCOURAGED_TYPE("0 is a valid key here: code with no script");

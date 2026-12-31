@@ -7,7 +7,7 @@ import { skip } from './c1-page.js';
 import { capture } from '../src/capture.js';
 import { Store } from '../src/store.js';
 
-const TODO = 'needs engine/pending/issue-73-names-of-ports.patch';
+const TODO = 'comes with build 53';
 // `sends` messages through a channel of its own; how many tells the ports of the two scripts apart.
 const own = (sends) => `{
   const { port1, port2 } = new MessageChannel();
