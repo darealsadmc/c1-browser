@@ -6,9 +6,9 @@ one of these files changes, the Rust file beside it has to follow, and this tabl
 
 | Rust | JavaScript | Commit |
 |---|---|---|
-| `walk/run.rs`, `execute.rs`, `memory.rs`, `calls.rs`, `formula.rs`, `state.rs`, `eyes.rs`, `node.rs` | `src/shadow.js` | 7d781135 |
+| `walk/run.rs`, `execute.rs`, `memory.rs`, `calls.rs`, `formula.rs`, `state.rs`, `eyes.rs`, `node.rs` | `src/shadow.js` | 7d781135 and the repair of #505 |
 | `walk/by_name.rs` | `src/by-name.js` | 91432fbd |
-| `walk/code.rs` | what a name of a bytecode does: `doingOf` of `src/shadow.js` | 7d781135 |
+| `walk/code.rs` | what a name of a bytecode does: `doingOf` of `src/shadow.js` | 7d781135 and the repair of #505 |
 | `walk/state.rs`, `LongTexts` | `src/long-texts.js` | 5ce9543e |
 
 `src/bytecodes.js` and `src/literal-contents.js` are not written again: `test/core-walk.js` puts what they say into the
@@ -39,8 +39,9 @@ and after they are made shorter, so that a fault which both have is seen as well
 
 ## Where the core refuses and JavaScript does not
 
-Only damaged traces have these. A number above 2^53 is rounded by JavaScript, which then takes another sign. The length
-of a list that is no number is kept by JavaScript, which goes on with it or breaks later with a `TypeError`.
+Only damaged traces have this: a number above 2^53, which JavaScript rounds, and an object or a text with a number above
+2^30. The core refuses them where they stand, JavaScript a few steps later or never. What V8 never writes otherwise is
+refused by both.
 
 ## How they are compared
 

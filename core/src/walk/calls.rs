@@ -395,6 +395,9 @@ impl<E: Eyes> Walk<'_, E> {
         };
         let s = &mut self.state;
         let from = s.v(at);
+        if from.is_other() {
+            return Ok(None);
+        }
         if name == "charCodeAt" {
             let is_letter = is_precise && holds_position(from) && !matches!(v, Val::Number(x) if x.is_nan());
             let made = if is_letter { s.number_of_letter(text) } else { None };
