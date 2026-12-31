@@ -11,11 +11,14 @@ const str = JSON.stringify;
 const PC = 3;
 const LENGTH = num('length');
 const NOTHING = num(undefined);
+const HOLDS_LIST = 20; // How far behind the instruction the program holds a list and no number
+const OPERAND = ['cell', ['op', HOLDS_LIST], num(1)];
 const SIGNS = '+ + + - * ^ & >>> === != < >='.split(' ');
 const PLAIN = ['r0', 'r1', 'acc', 'i', 't'];
 const LISTS = [v('a'), v('b'), ['object', 'stack'], ['object', 'page']];
 const VIEWS = { Uint8Array, Int16Array, Float64Array, Uint32Array };
 const MOST = 60; // Rounds of the instruction itself
+const LONGEST = 1000; // Entries of a list
 
 /** `{ n, blocks, lasting, tables, states }` for a seed: the arguments of unroll(), and states to run it in */
 export function instructionOf(seed) {
@@ -25,6 +28,8 @@ export function instructionOf(seed) {
   const isAlias = !below(4);
   const isLookedAt = !below(3); // The loop hangs on what the program holds, and not on the program alone
   const usesBuffers = !below(4);
+  const makesList = !usesBuffers && !below(3);
+  const hasSecond = !below(4); // Behind the loop there is another one
   const written = new Set();
 
   const cell = () => {
@@ -35,8 +40,16 @@ export function instructionOf(seed) {
       () => LENGTH,
       () => ['+', ['cell', list, LENGTH], num(pick([-1, -2]))],
       () => ['+', v(pick(['i', 'r0'])), num(1 + below(2))],
-    ][below(5)]();
+      () => ['cell', list, LENGTH],
+    ][below(6)]();
     return ['cell', list, key];
+  };
+  // Whether something is in a list, in three ways of asking for it
+  const looks = () => {
+    const [list, key] = [pick(LISTS), num(below(4))];
+    if (below(3)) return ['in', key, list];
+    if (below(2)) return ['call', 'hasOwnProperty', list, key];
+    return ['call', 'hasOwn', ['global', 'Object'], list, key];
   };
   const atom = (hasHere) =>
     [
@@ -46,7 +59,8 @@ export function instructionOf(seed) {
       cell,
       () => (hasHere ? ['at', below(2)] : ['op', 1 + below(3)]),
       () => v('key'),
-    ][below(6)]();
+      () => pick([OPERAND, OPERAND, looks()]),
+    ][below(7)]();
   const value = (hasHere) => (below(2) ? atom(hasHere) : [pick(SIGNS), atom(hasHere), atom(hasHere)]);
   const callOf = (hasHere) =>
     [
@@ -54,7 +68,8 @@ export function instructionOf(seed) {
       () => ['invoke', ['global', 'log'], NOTHING, value(hasHere)],
       () => ['fresh', 'array'],
       () => ['new', ['global', 'Array'], num(below(3))],
-    ][below(4)]();
+      () => ['invoke', ['global', 'log'], NOTHING, pick([...LISTS, v('m')])],
+    ][below(5)]();
   // What one round does. The effects speak of what was there when it began.
   const round = (hasHere, more = []) => {
     const calls = Array.from({ length: below(3) ? 0 : 1 + below(2) }, () => ({ f: callOf(hasHere) }));
@@ -98,6 +113,21 @@ export function instructionOf(seed) {
     end.effects.push({ place: 'acc', target: null, f: ['cell', ['result', n], num(0)], since: n + 1 });
   }
   const goes = { ends: 'loop', here: ['here', 1] };
+  // A list that the instruction makes itself, fills in the loop and looks at behind it
+  if (makesList) {
+    const m = v('m');
+    const into = below(2) ? v('i') : pick([num(below(3)), ['cell', m, LENGTH]]);
+    turn.effects.push({ place: 'entry', target: [m, into], f: value(true), since: turn.calls.length });
+    const seen = [
+      ['cell', m, LENGTH],
+      ['cell', m, num(below(4))],
+      ['cell', m, v('i')],
+    ][below(3)];
+    if (below(2)) turn.effects.push({ place: 'acc', target: null, f: seen, since: turn.calls.length });
+    turn.effects = turn.effects.filter((e, n, all) => all.findLastIndex((o) => o.place === e.place) === n);
+    end.effects = end.effects.filter((e) => e.place !== 'r1');
+    end.effects.push({ place: 'r1', target: null, f: seen, since: end.calls.length });
+  }
   const loop = [way([[test, true]], turn, goes)];
   if (!below(4)) {
     // A second way through the loop
@@ -106,9 +136,26 @@ export function instructionOf(seed) {
     loop.push(way([[test, true], [asked, false]], round(true, [[v('i'), ['+', v('i'), num(1)]]]), goes)); // prettier-ignore
   }
   const last = below(5) ? { next: next() } : { ends: { returns: value(true) } };
-  loop.push(way([[test, false]], end, last));
+  loop.push(way([[test, false]], end, hasSecond ? { ends: 'search', here: ['here', below(2)] } : last));
+  const holds = ['<', v('i'), pick([v('r0'), num(6), ['cell', v('b'), num(0)]])];
+  const search = [
+    way([[holds, true]], round(true, [[v('i'), ['+', v('i'), num(1)]]]), { ends: 'search', here: ['here', below(2)] }),
+    way([[holds, false]], round(true), last),
+  ];
   const first = round(false, [[v('i'), num(0)]]);
   if (usesBuffers) [first.calls, first.effects] = [buffer.calls, [...buffer.effects, first.effects.find((e) => e.place === 'i')]]; // prettier-ignore
+  first.effects = first.effects.map((e) => ({ ...e, since: Math.min(e.since, first.calls.length) }));
+  if (makesList) {
+    first.effects = first.effects.filter((e) => e.place !== 'm');
+    first.effects.push({ place: 'm', target: null, f: ['result', first.calls.length], since: first.calls.length + 1 });
+    first.calls.push({
+      f: pick([
+        ['fresh', 'array'],
+        ['new', ['global', 'Array'], num(below(3))],
+      ]),
+    });
+    written.add('m');
+  }
   const enters = { ends: 'loop', here: ['pc', 4] };
   const ways = [way([], first, enters)];
   if (!below(4)) {
@@ -137,15 +184,23 @@ export function instructionOf(seed) {
   const n = {
     pc: PC,
     opcode: program[PC],
-    bytes: new Map(program.map((byte, at) => [at, byte])),
+    bytes: new Map([...program.entries(), [PC + HOLDS_LIST, Object.create(Ref.prototype)]]),
     key: new Map(written.has('key') ? [] : [[str(v('key')), 5]]),
-    operands: new Map(),
+    operands: new Map([[str(OPERAND), 3]]),
     ways,
     paths: new Map(),
   };
-  const blocks = new Map([['loop', loop]]);
+  const blocks = new Map([['loop', loop], ...(hasSecond ? [['search', search]] : [])]);
   const lasting = new Set(['a', 'b', 'r0', 'r1', 'acc']);
-  const given = { seed, n, blocks, lasting, tables, program, states };
+  // The same as `tables` for a program that cannot call it
+  const lists = [...LISTS, v('m')];
+  const says = {
+    bytes: n.bytes,
+    apart: lists.flatMap((f) => lists.filter((g) => tables.isApart(f, g)).map((g) => [f, g])),
+    arrays: lists.filter((f) => tables.isArray(f)),
+    kept: lists.filter((f) => tables.isKept(f)),
+  };
+  const given = { seed, n, blocks, lasting, tables, says, program, states };
   const path = run(given, states[0])?.path;
   if (path) n.paths.set('recorded', path);
   return given;
@@ -181,14 +236,17 @@ export function run({ n, blocks, program }, state, { ways = n.ways, known, isTog
         return results[a];
       }
       if (op === 'global') return a;
+      if (op === 'in') return a[1] in (before.get(value(b)) ?? {});
       if (op === 'cell') {
+        if (a[0] === 'op') return n.operands.get(str(f));
         const [list, key] = [value(a), value(b)];
         if (key === 'buffer') return list?.buffer;
         if (typeof list !== 'object' || list === null) return undefined;
         const held = before.get(list) ?? list;
         return Object.hasOwn(held, key) || (ArrayBuffer.isView(held) && key in held) ? held[key] : undefined;
       }
-      if (op === 'call') return Math.max(...f.slice(3).map(value));
+      if (op === 'call' && a === 'max') return Math.max(...f.slice(3).map(value));
+      if (op === 'call') return Object.hasOwn(before.get(value(f.at(-2))) ?? {}, f.at(-1)[1]);
       if (op === 'fresh') return [];
       if (op === 'new' && a[1] === 'Array') return new Array(value(b));
       if (op === 'new') return new VIEWS[a[1]](value(b));
@@ -211,7 +269,7 @@ export function run({ n, blocks, program }, state, { ways = n.ways, known, isTog
       return () => {
         if (typeof list !== 'object' || list === null) throw new Unclear(); // The script fails here
         const n = key === 'length' ? x : key;
-        if (!(Number.isInteger(n) && n >= 0)) throw new Unclear(); // A register can be no key in another state
+        if (!(Number.isInteger(n) && n >= 0 && n <= LONGEST)) throw new Unclear();
         list[key] = x;
       };
     };
@@ -236,8 +294,9 @@ export function run({ n, blocks, program }, state, { ways = n.ways, known, isTog
     const returns = way.ends?.returns && value(way.ends.returns);
     here = known ? undefined : way.here && value(way.here);
     if (typeof way.ends === 'string') {
-      const fill = (f) => (known ? withKnown(f, { known: known.get(way.ends), bytes: n.bytes }) : f);
-      ways = (blocks.get(way.ends) ?? []).map((w) => filled(w, fill));
+      const fill = (f) => withKnown(f, { known: known.get(way.ends), bytes: n.bytes });
+      ways = blocks.get(way.ends) ?? [];
+      if (known) ways = ways.map((w) => filled(w, fill));
       if (known) here = undefined;
       continue;
     }

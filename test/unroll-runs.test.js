@@ -17,7 +17,7 @@ const set = (place, f, since = 0) => ({ place, target: null, f, since });
 const LOG = { f: ['invoke', ['global', 'log'], num(undefined), num(1)] };
 
 /** `first; for (i = 0; i < 3; i++) each; last`, in states with these lists and variables. The first one is recorded. */
-function loopOf({ first = [], each = [], calls = [], last = [] }, ...states) {
+function loopOf({ first = [], each = [], calls = [], last = [], rounds = num(3) }, ...states) {
   const way = (conditions, effects, rest) => ({
     conditions,
     effects,
@@ -26,7 +26,7 @@ function loopOf({ first = [], each = [], calls = [], last = [] }, ...states) {
     proven: true,
     ...rest,
   });
-  const isInside = ['<', v('i'), num(3)];
+  const isInside = ['<', v('i'), rounds];
   const goes = { ends: 'loop', here: ['here', 0] };
   const loop = [
     way([[isInside, true]], [...each, set('i', plus(v('i'), 1), calls.length)], { ...goes, calls }),
@@ -92,6 +92,17 @@ test('what a call in a loop can have seen of a list stays (#549)', () => {
   };
   assert.equal(count(PAGE), 3);
   assert.equal(count(STACK), 1); // Only the interpreter has it
+});
+test('a list that a call was given is seen by it, whoever has it', () => {
+  const pops = put([STACK, LENGTH], plus(lengthOf(STACK), -1), 1);
+  const calls = [{ f: [...LOG.f.slice(0, 3), STACK] }];
+  isSame(loopOf({ each: [pops], calls }, { a: [], stack: [1, 2, 3, 4] }));
+});
+test('a variable that held undefined is not known behind a loop that writes it (#554)', () => {
+  const each = [set('r1', ['cell', v('a'), num(1)])];
+  const given = loopOf({ first: [set('r1', num(undefined))], each, rounds: v('r0') }, { a: [5, 6], r0: 2 });
+  const { made } = compared(given);
+  assert.equal(made.known.get('loop').has(JSON.stringify(v('r1'))), false);
 });
 test('random instructions do the same without their loops', () => {
   const counts = { same: 0, stays: 0, unclear: 0 };
