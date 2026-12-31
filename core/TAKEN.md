@@ -6,9 +6,9 @@ one of these files changes, the Rust file beside it has to follow, and this tabl
 
 | Rust | JavaScript | Commit |
 |---|---|---|
-| `walk/run.rs`, `execute.rs`, `memory.rs`, `calls.rs`, `formula.rs`, `state.rs`, `eyes.rs`, `node.rs` | `src/shadow.js` | 28bbf55c |
+| `walk/run.rs`, `execute.rs`, `memory.rs`, `calls.rs`, `formula.rs`, `state.rs`, `eyes.rs`, `node.rs` | `src/shadow.js` | b5e968cf |
 | `walk/by_name.rs` | `src/by-name.js` | 91432fbd |
-| `walk/code.rs` | what a name of a bytecode does: `doingOf` of `src/shadow.js` | 28bbf55c |
+| `walk/code.rs` | what a name of a bytecode does: `doingOf` of `src/shadow.js` | b5e968cf |
 | `walk/state.rs`, `LongTexts` | `src/long-texts.js` | 5ce9543e |
 | `walk/decoders.rs` | `src/decoders.js` | a3989399, which is d8d545ed |
 | `walk/given.rs` | `src/given-values.js` | e6124475 |
@@ -16,7 +16,7 @@ one of these files changes, the Rust file beside it has to follow, and this tabl
 | `walk/host.rs` | nothing: who asks, and the steps in pieces | |
 | `walk/dispatch.rs` | `Selections` and the search for a dispatcher of `src/lift.js` | the commit that adds this line |
 | `walk/remembered.rs` | `src/remembered.js` | the commit that adds this line |
-| `walk/forms.rs`, `classes.rs`, `accessors.rs`, `closures.rs` | what `isNew` of the eyes turns on in `src/shadow.js` | 28bbf55c |
+| `walk/forms.rs`, `classes.rs`, `accessors.rs`, `closures.rs` | what `isNew` of the eyes turns on in `src/shadow.js` | b5e968cf |
 | `walk/ways.rs` | `src/other-ways.js`, without `neverRan`, which reads the text of the scripts | the commit that adds this line |
 
 `src/bytecodes.js`, `src/literal-contents.js` and `src/standard.js` are not written again: `src/core.js` puts what they
@@ -145,8 +145,8 @@ nine are about what a call finds that was made in the same instruction.
 
 ## Not taken yet
 
-- Of what only the formulas of a program need, all that hangs on `isNew` of the eyes: `keep`, `setAside`, `begin`,
-  `unseen`, `results`, and how long a list is in the middle of an instruction. C1 does not use this part yet.
+- Of what only the formulas of a program need: `keep`, `setAside`, `begin`, `unseen` and `results`. C1 does not use this
+  part yet.
 
 - What `src/structure.js` does with code that is nested very deep: from `NESTED` levels on it keeps a jump instead of one
   more level, and from `MOST_LEVELS` on it writes cases. `core/src/flow/structure.rs` nests however deep that is.
@@ -185,8 +185,8 @@ same function made at the same level, since PushContext forgets that one before;
 above and of the variables in a box are kept while a call goes on, since other places keep them as well. Some were
 shown only against a copy of `src/shadow.js` without the length of a list in the middle of an instruction.
 
-An operation that fails, and a list of arguments, came later. Programs in which operations fail are compared as well, but
-no faults were planted in that part yet.
+An operation that fails, a list of arguments, how long a list is in the middle of an instruction, and what a constructor
+with a loop gave came later. Programs with each of them are compared as well, but no faults were planted there yet.
 
 The way `with the helpers of the lift` has the first helpers of `src/lift.js` as well: `counted-from`, `unproven-numbers`
 (without the places in the code that it counts), `from-input` and `possible-flows`. Both sides (`test/helped.js`,

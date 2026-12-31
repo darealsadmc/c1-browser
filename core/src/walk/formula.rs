@@ -1,7 +1,7 @@
 //! What can be said of a formula itself, the functions below the class in src/shadow.js.
 
-use super::node::{Node, Op, N, NONE};
-use super::state::State;
+use super::node::{Call, Kind, Node, Op, Size, N, NONE};
+use super::state::{State, CALL};
 use super::words::What;
 use crate::value::{int32, numbers, Sign, Val};
 
@@ -117,6 +117,72 @@ impl State<'_> {
         let v = self.calculated(Sign::Add, self.v(base), Val::Number(sum));
         let sum = self.constant(Val::Number(sum));
         self.add(Node::two(Op::Two(Sign::Add), base, sum, v))
+    }
+    /// The larger of two lengths. `v`: which one that is now
+    pub(super) fn longest(&mut self, a: N, end: N, v: f64) -> N {
+        let whole = *self.nodes.get(end);
+        let is_sum = whole.op == Op::Two(Sign::Add) && whole.args.iter().all(|n| self.is_const(*n));
+        let end = if is_sum { self.constant(whole.v) } else { end };
+        if self.is_const(a) && self.is_const(end) {
+            return self.constant(Val::Number(v));
+        }
+        // `max(max(n, 1), 2)` is `max(n, 2)`, or a loop that fills a list gives one around the other.
+        let from = self.nodes.get(a).from;
+        let is_longest = |n: N| n != NONE && self.nodes.call(n).is_some_and(|call| call.kind == Kind::Longest);
+        let was = if is_longest(from) { from } else { a };
+        if is_longest(was) && self.is_const(end) {
+            let [first, second] = [1, 2].map(|k| self.nodes.arg(was, k));
+            if let (true, Some(x), Some(y)) = (self.is_const(second), number(self.v(second)), number(self.v(end))) {
+                let end = self.constant(Val::Number(x.max(y)));
+                return self.longest(first, end, v);
+            }
+        }
+        let (nothing, callee) = (self.constant(Val::Undefined), self.constant(Val::Other));
+        let name = self.words.of("max");
+        let about = Call { kind: Kind::Longest, is_pure: true, ..CALL };
+        self.add_call(name, callee, vec![nothing, a, end], Val::Number(v), about)
+    }
+    // The recording had entries for each pop() and behind each write. Another list can be shorter: pop() leaves an
+    // empty one as it is, and a write behind the end makes it longer. The formula says both, also where it did not
+    // happen. A place with a `low` is counted from there.
+    pub(super) fn exact_length(&mut self, node: N) -> N {
+        let size = self.nodes.size(node);
+        if size.exact != NONE {
+            return size.exact;
+        }
+        let whole = *self.nodes.get(node);
+        let (base, more) = if whole.op == Op::Two(Sign::Add) {
+            (whole.args[0], number(self.v(whole.args[1])).unwrap_or(0.0))
+        } else {
+            let base = self.nodes.with_value(node, whole.v);
+            self.nodes.set_size(base, Size { low: 0.0, ..size });
+            (base, 0.0)
+        };
+        let v = (number(self.v(base)).unwrap_or(f64::NAN) - size.low).max(0.0);
+        let least = self.plus(base, -size.low);
+        let nothing = self.constant(Val::Number(0.0));
+        let most = self.longest(least, nothing, v);
+        let exact = self.plus(most, more + size.low);
+        self.nodes.set_size(exact, Size { of: node, ..self.nodes.size(exact) });
+        self.nodes.set_size(node, Size { exact, ..size });
+        exact
+    }
+    /// The same node once more, with another `low`
+    pub(super) fn with_low(&mut self, node: N, low: f64) -> N {
+        let made = self.nodes.with_value(node, self.v(node));
+        self.nodes.set_size(made, Size { low, ..self.nodes.size(node) });
+        made
+    }
+    /// Whether a place is counted from how long its list is. `end`: that length, if the instruction made it longer
+    pub(super) fn is_from_end(&mut self, key: N, list: Val, end: N) -> bool {
+        let whole = *self.nodes.get(key);
+        let is_sum = whole.op == Op::Two(Sign::Add) && self.is_const(whole.args[1]);
+        let base = if is_sum { whole.args[0] } else { key };
+        let Node { op, args, .. } = *self.nodes.get(base);
+        if op == Op::Cell {
+            return self.is_length_name(args[1]) && self.id_of(self.v(args[0])) == self.id_of(list);
+        }
+        end != NONE && base == end
     }
     pub(super) fn is_length_name(&mut self, n: N) -> bool {
         self.is_length(self.v(n))

@@ -89,8 +89,7 @@ impl<E: Eyes> Walk<'_, E> {
     // A built-in function that was bound: `see()` is `a.join('-')` after `see = a.join.bind(a, '-')`. An object stays the
     // same until the call. What another instruction calculated and bound is not known here, nor what an input decided.
     fn without_bind(&mut self, mut callee: N, mut on: N, mut args: Vec<N>) -> (N, N, Vec<N>) {
-        let is_bindable =
-            |s: &State, n: N| n != NONE && matches!(s.what(s.v(n)), Some(What::Native | What::Bound));
+        let is_bindable = |s: &State, n: N| n != NONE && matches!(s.what(s.v(n)), Some(What::Native | What::Bound));
         loop {
             let s = &self.state;
             let of = s.v(callee);
@@ -347,8 +346,14 @@ impl<E: Eyes> Walk<'_, E> {
                 "push" => return Ok(self.push(receiver, args, v)),
                 "pop" => return Ok(self.pop(receiver, length, v)),
                 "splice" => {
-                    if let Some(taken) = self.splice(receiver, args, v) {
+                    if let Some(taken) = self.splice(receiver, args, v).or_else(|| self.moves(&name, receiver, args, v))
+                    {
                         return Ok(taken);
+                    }
+                }
+                "fill" | "reverse" | "shift" | "unshift" => {
+                    if let Some(gave) = self.moves(&name, receiver, args, v) {
+                        return Ok(gave);
                     }
                 }
                 "at" if first != NONE && is_whole(s.v(first)) => {
@@ -735,12 +740,80 @@ impl<E: Eyes> Walk<'_, E> {
             let now = self.state.plus(before, put.len() as f64 - taken as f64);
             self.store(list, self.state.length, now);
         }
-        // Nobody else has the list that it gives yet, so what this stretch reads from it is what was taken.
-        let entries = &all[..taken];
+        Some(self.new_list(v, &all[..taken]))
+    }
+    // A list that the instruction made itself is as long for every input, so what these do to it is done to what is
+    // known of its entries. None if one of them, or a place that is given, is not known.
+    fn moves(&mut self, name: &str, list: N, args: &[N], v: Val) -> Option<N> {
+        let s = &mut self.state;
+        let of = s.v(list);
+        if !self.eyes.is_own_list(s, of) {
+            return None;
+        }
+        let (id, length) = (s.id_of(of)?, s.length_of(of)?);
+        if length > MOST_MOVED {
+            return None;
+        }
+        let mut held = Vec::new();
+        for n in 0..length as usize {
+            held.push(s.held_entry(id, n as f64).filter(|one| !one.is_over)?.v);
+        }
+        let places = match name {
+            "splice" if args.len() < 2 || !v.is_ref() => return None,
+            "splice" => &args[..2],
+            "fill" => args.get(1..).unwrap_or(&[]),
+            _ => &[],
+        };
+        let mut at = Vec::new();
+        for place in places {
+            at.push(number(s.v(*place)).filter(|_| s.is_const(*place) && is_whole(s.v(*place)))?);
+        }
+        let from_start = |x: f64| if x < 0.0 { (length + x).max(0.0) } else { x.min(length) } as usize;
+        let mut all = Vec::new();
+        for (n, v) in held.into_iter().enumerate() {
+            let at = self.state.constant(Val::Number(n as f64));
+            all.push(self.load(list, at, v));
+        }
+        let mut now = all.clone();
+        let mut gave = Vec::new();
+        match name {
+            "splice" => {
+                let from = from_start(at[0]);
+                let count = at[1].max(0.0).min((now.len() - from) as f64) as usize;
+                gave = now.splice(from..from + count, args[2..].iter().copied()).collect();
+            }
+            "fill" => {
+                let value = args.first().copied().unwrap_or_else(|| self.state.constant(Val::Undefined));
+                let from = at.first().map_or(0, |x| from_start(*x));
+                let end = at.get(1).map_or(now.len(), |x| from_start(*x));
+                now.iter_mut().take(end).skip(from).for_each(|node| *node = value);
+            }
+            "reverse" => now.reverse(),
+            "shift" if !now.is_empty() => gave.push(now.remove(0)),
+            "unshift" => now = args.iter().chain(&all).copied().collect(),
+            _ => {}
+        }
+        for (n, node) in now.iter().enumerate().filter(|(n, node)| all.get(*n) != Some(*node)) {
+            let at = self.state.constant(Val::Number(n as f64));
+            self.store(list, at, *node);
+        }
+        if now.len() != all.len() {
+            let length = self.state.constant(Val::Number(now.len() as f64));
+            self.store(list, self.state.length, length);
+        }
+        Some(match name {
+            "splice" => self.new_list(v, &gave),
+            "shift" => gave.first().copied().unwrap_or_else(|| self.state.constant(Val::Undefined)),
+            "unshift" => self.state.constant(Val::Number(now.len() as f64)),
+            _ => list,
+        })
+    }
+    // A list that such a function gave. Nobody else has it yet, so what this stretch reads from it is what was taken.
+    fn new_list(&mut self, v: Val, entries: &[N]) -> N {
         let kind = if entries.is_empty() { Kind::Array } else { Kind::List };
         let node = self.made(kind, false, entries.to_vec(), v);
         self.hold(v, entries);
-        Some(node)
+        node
     }
     // `list.splice(list.length - n, n)` takes the end off a list, as n times pop() does. How long it is then is made of
     // how long it was. True if it is one.
@@ -766,26 +839,38 @@ impl<E: Eyes> Walk<'_, E> {
         let length = number(v).map_or(known, |v| v - args.len() as f64);
         let before = self.length_before(list, length);
         for (n, node) in args.iter().enumerate() {
-            let at = self.state.plus(before, n as f64);
+            let at = self.behind(before, n);
             self.store(list, at, *node);
         }
+        let after = self.behind(before, args.len());
         let s = &mut self.state;
-        let after = s.plus(before, args.len() as f64);
         if let (Some(id), Some(now)) = (s.id_of(of), number(s.v(after))) {
             s.lengths.insert(id, now);
         }
         self.store(list, self.state.length, after);
         after
     }
+    fn behind(&mut self, before: N, n: usize) -> N {
+        let low = self.state.nodes.size(before).low;
+        let at = self.state.plus(before, n as f64);
+        if low != 0.0 && n > 0 {
+            self.state.with_low(at, low)
+        } else {
+            at
+        }
+    }
     // The length that push() and pop() begin with, as it is kept
     fn length_before(&mut self, list: N, length: f64) -> N {
         let node = self.length_node(list, length);
-        let from = self.state.nodes.get(node).from;
-        let is_sum = from != NONE && self.state.nodes.get(from).op == Op::Two(Sign::Add);
-        if self.eyes.is_for_code() && is_sum {
-            from
-        } else {
-            node
+        let nodes = &self.state.nodes;
+        let from = nodes.get(node).from;
+        if !self.eyes.is_for_code() || from == NONE {
+            return node;
+        }
+        match nodes.size(from).of {
+            NONE if nodes.get(from).op == Op::Two(Sign::Add) => from,
+            NONE => node,
+            of => of,
         }
     }
     fn pop(&mut self, list: N, length: f64, v: Val) -> N {
@@ -794,7 +879,16 @@ impl<E: Eyes> Walk<'_, E> {
             self.eyes.empty(&mut self.state, before);
             return self.state.constant(Val::Undefined);
         }
-        let last = self.state.plus(before, -1.0);
+        let s = &mut self.state;
+        let mut last = s.plus(before, -1.0);
+        let Node { op, args, .. } = *s.nodes.get(last);
+        let is_sum = op == Op::Two(Sign::Add) && !matches!(s.v(args[0]), Val::Undefined);
+        let more = if is_sum { number(s.v(args[1])).unwrap_or(0.0) } else { 0.0 };
+        let low = s.nodes.size(before).low.max(-more);
+        let is_stack = s.id_of(s.v(list)).is_some_and(|id| s.stacks.contains(&id));
+        if self.eyes.is_for_code() && op != Op::Const && low != 0.0 && !is_stack {
+            last = s.with_low(last, low);
+        }
         let node = self.load(list, last, v);
         self.store(list, self.state.length, last);
         node

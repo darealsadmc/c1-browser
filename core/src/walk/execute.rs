@@ -48,7 +48,7 @@ impl<E: Eyes> Walk<'_, E> {
         self.get_in(None, slot)
     }
     /// `gone`: the function that it is a register of, if that one is over
-    fn get_in(&mut self, gone: Option<&Frame>, slot: Slot) -> N {
+    pub(super) fn get_in(&mut self, gone: Option<&Frame>, slot: Slot) -> N {
         let s = &mut self.state;
         // Only a call asks which function it is: a handler can be made anew each time, and be another one.
         if slot == CLOSURE {
@@ -1105,6 +1105,13 @@ impl<E: Eyes> Walk<'_, E> {
         let node = self.made(kind_of, own.is_some(), Vec::new(), v);
         let s = &mut self.state;
         let id = s.id_of(v);
+        // Only an empty one that is written as such has no constants.
+        let is_outside = s.top().is_some_and(|f| f.forms.outside);
+        if let (Some(id), None, Literal::Array) = (id, constants_at, kind) {
+            if is_outside || !self.eyes.is_in_step(s) {
+                s.stacks.insert(id);
+            }
+        }
         if let (Some(id), true) = (id, kind != Literal::Array) {
             s.name_in(id, None);
         }

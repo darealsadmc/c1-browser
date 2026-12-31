@@ -96,6 +96,7 @@ pub(super) struct FrameForms {
     pub formals: usize, // `this` and the parameters that have a name
     pub parents: N,     // What `super()` is about to call
     pub built: N,       // The object that the constructor which it calls got as `this`
+    pub got: N,         // The one that it got itself
     pub stored: N,      // The scope that it stored a variable of its own into last
     pub found_at: i64,  // When its caller found it
     pub own: Vec<OwnScope>,
@@ -113,6 +114,7 @@ impl Default for FrameForms {
             formals: 0,
             parents: NONE,
             built: NONE,
+            got: NONE,
             stored: NONE,
             found_at: 0,
             own: Vec::new(),
@@ -126,7 +128,7 @@ impl FrameForms {
     pub fn nodes(&self) -> impl Iterator<Item = N> + '_ {
         let names = self.names.map_or(NONE, |(node, _)| node);
         let (at, of) = self.over.map_or((NONE, NONE), |(at, of, _)| (at, of));
-        let all = [self.from, self.parents, self.built, self.stored, names, at, of].into_iter();
+        let all = [self.from, self.parents, self.built, self.got, self.stored, names, at, of].into_iter();
         all.chain(self.levels.iter().map(|(_, node)| *node)).chain(self.own.iter().flat_map(OwnScope::nodes))
     }
 }

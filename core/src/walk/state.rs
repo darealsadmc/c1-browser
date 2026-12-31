@@ -349,6 +349,10 @@ pub struct State<'a> {
     pub(super) lengths: Table<Holder, f64>,
     pub(super) literals: Table<Holder, (N, u32)>,
     pub(super) sized: Table<Holder, i64>,
+    /// Lists that were made empty before an instruction ran: none that came in
+    pub(super) stacks: Set<Holder>,
+    /// The places in a list that were written since anybody asked how long it is, and in which stretch
+    pub(super) reached: Table<Holder, (i64, Vec<N>)>,
     pub(super) worked: Set<Holder>,
     pub(super) maps: Set<Holder>,
     pub(super) privates: Table<N, Val>,
@@ -482,6 +486,8 @@ impl<'a> State<'a> {
             lengths: Table::default(),
             literals: Table::default(),
             sized: Table::default(),
+            stacks: Set::default(),
+            reached: Table::default(),
             worked: Set::default(),
             maps: Set::default(),
             privates: Table::default(),
@@ -820,10 +826,11 @@ impl<'a> State<'a> {
 
     // ---- What nobody can reach any more
     pub(super) fn collect(&mut self, more: &[N]) {
+        let is_open = |epoch: i64| epoch == self.epoch;
+        self.reached.retain(|_, (epoch, _)| is_open(*epoch));
         // What was found in another stretch is not asked for again.
         if !self.rounds {
-            let now = self.epoch;
-            self.matches.retain(|_, own| own.epoch == now);
+            self.matches.retain(|_, own| is_open(own.epoch));
         }
         self.nodes.begin_marks();
         let mut all: Vec<N> = more.to_vec();
@@ -851,6 +858,7 @@ impl<'a> State<'a> {
             self.suspended.values().flat_map(|runs| runs.values()).flat_map(|run| &run.registers).map(|(_, r)| r.node),
         );
         all.extend(self.thrown.map(|thrown| thrown.node));
+        all.extend(self.reached.values().flat_map(|(_, keys)| keys));
         all.extend(self.forms.nodes());
         all.extend(self.matches.values().flat_map(|m| m.pieces.iter().chain(&m.named)).map(|(_, node)| *node));
         all.extend(self.by_name.iter().flat_map(ByName::nodes));

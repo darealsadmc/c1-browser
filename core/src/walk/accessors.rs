@@ -215,7 +215,9 @@ impl<E: Eyes> Walk<'_, E> {
         }
         let held = s.held_now(super::state::State::length_cell(id)).map_or(NONE, |held| held.node);
         let from = s.nodes.get(key).from;
-        held != NONE && held == if from == NONE { key } else { from }
+        let length = if from == NONE { key } else { from };
+        let of = s.nodes.size(length).of;
+        held != NONE && held == if of == NONE { length } else { of }
     }
     // A step of the program, like a call
     pub(super) fn accessed(&mut self, name: &str, args: Vec<N>, v: Val) -> N {
