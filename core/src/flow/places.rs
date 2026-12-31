@@ -79,9 +79,13 @@ impl<'a> Places<'a> {
     }
     /// Notes which variables get a list that can have another name: any value but a new list.
     pub fn see<'b>(&mut self, statements: impl IntoIterator<Item = &'b Statement>) {
-        for s in statements {
-            if self.all.is(s.to, Kind::VAR) && !self.all.is(s.f, Kind::FRESH) {
-                self.moving.insert(s.to);
+        self.see_writes(statements.into_iter().map(|s| (s.to, s.f)));
+    }
+    /// The same for what is written, before it is a statement
+    pub fn see_writes(&mut self, writes: impl IntoIterator<Item = (F, F)>) {
+        for (to, f) in writes {
+            if self.all.is(to, Kind::VAR) && !self.all.is(f, Kind::FRESH) {
+                self.moving.insert(to);
             }
         }
     }
@@ -100,7 +104,7 @@ impl<'a> Places<'a> {
         if self.inputs(f).contains(&place) { self.all.count(f, place) } else { 0 }
     }
     /// Whether two formulas can stand for the same list
-    fn is_one_list(&self, a: F, b: F) -> bool {
+    pub fn is_one_list(&self, a: F, b: F) -> bool {
         if a == b {
             return true;
         }

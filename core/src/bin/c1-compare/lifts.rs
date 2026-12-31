@@ -195,6 +195,7 @@ pub fn lifted(all: &mut Formulas, json: &Json) -> Told<Lifted> {
         names: named_numbers(all, json, "names")?,
         spoken: named_numbers(all, json, "spoken")?,
         globals: named_numbers(all, json, "globals")?,
+        variables: HashMap::new(),
         origins: HashMap::new(),
         start: all.word("start"),
         is_pausing: matches!(json.get("pausing"), Some(Json::Bool(true))),
@@ -206,6 +207,10 @@ pub fn lifted(all: &mut Formulas, json: &Json) -> Told<Lifted> {
             length: count("length")?,
             beginning: word(all, need(cut, "text")?)?,
         });
+    }
+    for one_of in of(json, "originals") {
+        let (name, called) = pair(one_of)?;
+        one.variables.insert(word(all, name)?, word(all, called)?);
     }
     for (name, origin) in [("own", Origin::Own), ("workedOut", Origin::WorkedOut)] {
         for at in of(json, name) {
