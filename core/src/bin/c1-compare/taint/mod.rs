@@ -4,6 +4,7 @@
 mod bytes;
 mod lists;
 mod names;
+mod parts;
 mod sources;
 
 use crate::{read_to, Told, DEEPEST};
@@ -17,6 +18,7 @@ pub fn told_all(_: &mut Formulas, line: &str) -> Told<()> {
         Some("bytes") => bytes::told(done)?,
         Some("lists") => lists::told(done)?,
         Some("names") => names::told(done)?,
+        Some("parts") => parts::told(done)?,
         _ => sources::told(&line, done)?,
     };
     println!("{told}");

@@ -11,7 +11,8 @@ import { OTHER, Ref } from '../src/shadow.js';
 import { Bytes, kindOfClass, kindOfMethod } from '../src/taint-bytes.js';
 import { Lists, placeOf } from '../src/taint-lists.js';
 import * as known from '../src/taint-names.js';
-import { Taint } from '../src/taint.js';
+import { add, Taint } from '../src/taint.js';
+import * as parts from '../src/text-parts.js';
 import { programOf as built, skip } from './core.js';
 
 const COUNT = Number(process.env.C1_COUNT ?? 400);
@@ -611,4 +612,131 @@ test('the same is known of a function by its name in Rust', { skip }, () => {
   const [says] = compare([{ about: 'names', line: { part: 'names', do: names } }], namesFromJavaScript, (one) => one);
   const seen = new Set(says.flatMap(([facts]) => facts));
   assert.equal(seen.size, FACTS.split(' ').length, 'each fact is true of some name');
+});
+
+// ---- Texts whose letters have sources of their own
+const NONE = parts.NOTHING_FROM;
+function union(a, b) {
+  if (a === b || !b.size) return a;
+  if (!a.size) return b;
+  const all = new Map(a);
+  for (const [name, how] of b) add(all, name, how);
+  return all;
+}
+/** src/text-parts.js as c1-compare drives the texts of the core. A text that nobody knows is null. */
+function partsFromJavaScript({ do: all }) {
+  const made = [];
+  const halves = new WeakSet(); // Letters of btoa, of which src/text-parts.js knows more
+  const set = (list) => (list.length ? mapOf(list) : NONE);
+  // Two letters that share one set are the same source to it, and those of the core are two.
+  const apart = (part) => ({
+    ...part,
+    from: part.from.map((one, n) => (one.size && !halves.has(one) && one === part.from[n - 1] ? new Map(one) : one)),
+  });
+  const run = {
+    text: (text, from) => ({ text, from: from.map(set) }),
+    upper: (of) => parts.letterwise(of, (char) => char.toUpperCase()),
+    lower: (of) => parts.letterwise(of, (char) => char.toLowerCase()),
+    json: (of) => parts.letterwise(of, (char) => str(char).slice(1, -1)),
+    escape: (of, isWhole) =>
+      parts.letterwise(of, (char) => (char.isWellFormed() ? (isWhole ? encodeURI : encodeURIComponent)(char) : null)),
+    unescape: (of, isWhole) => parts.unescaped(of, isWhole ? decodeURI : decodeURIComponent, union),
+    btoa: (of) => {
+      if (/[^\0-\xff]/.test(of.text)) return null;
+      const known = new Set(of.from);
+      const out = parts.toBase64(apart(of), union);
+      for (const one of out.from) if (!known.has(one)) halves.add(one);
+      return out;
+    },
+    atob: (of, isOne) => parts.fromBase64(of, union, isOne),
+    along: (of, more) => (more.length ? { ...of, from: of.from.map((one) => union(one, set(more))) } : of),
+    replace: (of, by, what, flags, isAll) => {
+      const places = parts.placesOf(of.text, flags === null ? what : { source: what, flags }, isAll);
+      const cut = (start, end) => ({ text: of.text.slice(start, end), from: of.from.slice(start, end) });
+      return places && parts.replaced(of.text, places, cut, (n) => parts.written(by, places[n], cut));
+    },
+  };
+  for (const [what, ...given] of all) {
+    const count = { text: 0, join: given.length, replace: 2 }[what] ?? 1;
+    const of = given.map((one, n) => (n < count ? made[one] : one));
+    if (of.slice(0, count).includes(null)) made.push(null);
+    else made.push(what === 'join' ? parts.join(of) : run[what](...of));
+  }
+  const shown = (one) => [...one].map(([name, how]) => [name, HOW.indexOf(how)]).sort(([a], [b]) => (a < b ? -1 : 1));
+  return made.map((one) => one && [one.text, one.from.map(shown)]);
+}
+
+/** Texts that are changed, put together, coded and read again */
+function randomParts(seed) {
+  const { below, pick } = randomFrom(seed);
+  // prettier-ignore
+  const letters = [
+    ...'abcXYZ012 %$&+/=;,"\\\n~',
+    '%41', '%C3%A9', '%2f', '%', '$1', '$&', '$10', '$$', '\x00', '\x7f', 'é', 'ß', 'İ', 'ŉ', '€', '😀', '\ud83d', '\udc00', 'QUJD', 'YQ==', 'ff',
+    'ก', '%E0%B8%81', 'aa', 'aaa',
+  ];
+  const names = ['a', 'b', 'c'];
+  const several = () => names.filter(() => below(2)).map((name) => [name, 1 + below(3)]);
+  const set = () => (below(3) ? [[pick(names), 1 + below(3)]] : several());
+  const patterns = ['a', '[a-z]', '(\\d)(x)?', '(a)(x)?', '(.)(.)', '', 'x*', '$', '\\b', '(?:)', '[^a]+', '%..'];
+  const flags = ['', 'g', 'gi', 'gu', 'u', 'y', 'gs', 'dg', 'm'];
+  const all = [];
+  const text = (most) => Array.from({ length: below(most) }, () => pick(letters)).join('');
+  const add = () => {
+    const own = text(9);
+    all.push(['text', own, below(3) ? Array.from(own.split(''), set) : Array(own.length).fill(set())]);
+  };
+  // Most of the time the last one, so that what one coded the next one reads.
+  const one = () => (below(3) ? all.length - 1 : below(all.length));
+  const make = {
+    text: add,
+    join: () => all.push(['join', ...Array.from({ length: below(4) }, one)]),
+    upper: () => all.push(['upper', one()]),
+    lower: () => all.push(['lower', one()]),
+    json: () => all.push(['json', one()]),
+    escape: () => all.push(['escape', one(), !below(2)]),
+    unescape: () => all.push(['unescape', one(), !below(2)]),
+    btoa: () => all.push(['btoa', one()]),
+    atob: () => all.push(['atob', one(), !below(2)]),
+    along: () => all.push(['along', one(), set()]),
+    replace: () => {
+      const of = one();
+      let by = one();
+      if (below(2)) {
+        const signs = pick(['$1', '$2', '-$1$2.', '$&$1', '$<a>', '$1$`', '$']);
+        by = all.push(['text', signs, Array.from(signs, set)]) - 1;
+      }
+      if (below(2)) all.push(['replace', of, by, pick(['', 'a', 'aa', '%', '\ud83d', text(2)]), null, !below(2)]);
+      else all.push(['replace', of, by, pick(patterns), pick(flags), false]);
+    },
+  };
+  // The letters of btoa in another place among their four
+  make.moved = () => {
+    const first = below(2) ? 'A' : '';
+    all.push(['btoa', one()], ['text', first, [...first].map(() => [])]);
+    all.push(['replace', all.length - 2, all.length - 1, '^.', '', false], ['atob', all.length, !below(3)]);
+  };
+  for (let n = 1 + below(3); n > 0; n--) add();
+  for (let n = 3 + below(9); n > 0; n--) make[pick([...Object.keys(make), 'btoa', 'atob', 'atob', 'unescape'])]();
+  return { part: 'parts', do: all };
+}
+
+test('letters of texts that are changed in random ways have the same sources in Rust', { skip }, () => {
+  const random = Array.from({ length: COUNT * 5 }, (_, n) => ({ about: `parts ${n}`, line: randomParts(SEED + n) }));
+  // More places than are looked for, and as many
+  const long = [100_000, 100_001].map((count) => ({
+    about: `${count}`,
+    line: {
+      part: 'parts',
+      do: [
+        ['text', 'a'.repeat(count), Array(count).fill([])],
+        ['text', '', []],
+        ['replace', 0, 1, 'a', 'g', false],
+        ['replace', 0, 1, 'a', null, true],
+      ],
+    },
+  }));
+  const says = compare([...random, ...long], partsFromJavaScript, (one) => one);
+  const known = says.flat().filter((one) => one?.[1].some((from) => from.length));
+  assert.ok(known.length > says.length * 2, `${known.length} texts have sources`);
 });

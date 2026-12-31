@@ -182,6 +182,15 @@ which entry is which. `Lists::nodes` waits for the eyes as well.
 same test asks both about every name in these lists, about parts of two names and about names that are nearly one of them.
 38 faults were planted in the lists and patterns, and all noticed.
 
+`taint/parts.rs` takes `src/text-parts.js`: texts whose letters have sources of their own, and what `btoa`, `decodeURI`, `replace` and the like make of them. Where the pieces of a text stand in it (`kids`) is not
+taken yet: only `kidsOf` asks for that. In JavaScript what is known of a letter of `btoa` hangs on the map with its
+sources, and is missing where two bytes share one map. Here it is a note at the number of the set and always there, so
+the core can say for certain what JavaScript only calls possible; the test gives each letter a map of its own. Patterns are
+searched by `core/src/regexp.rs`. One that it does not know gives no places, and the text is not split. 44 faults were
+planted in `src/text-parts.js` and 39 noticed. The five others change no answer: one is about the pieces, one lets a byte
+through that `decodeURI` refuses anyway, and three only take the shorter way. `MOST_FOUND` (100,000 places in one text)
+changes an answer: with more of them the text is not split.
+
 ## Not taken yet
 
 - Of what only the formulas of a program need: `keep`, `setAside`, `begin`, `unseen` and `results`. C1 does not use this
@@ -198,7 +207,7 @@ same test asks both about every name in these lists, about parts of two names an
 ## Where the core refuses and JavaScript does not
 
 `core/src/regexp.rs` finds what V8 finds and is not taken from anywhere: JavaScript asks V8 itself. It is used where a
-program is read with `exec()` or `match()`, and `test/core-regexp.test.js` compares it with V8 on random patterns. What
+program is read with `exec()` or `match()` and where `replace` and `split` cut up a text for `taint/parts.rs`, and `test/core-regexp.test.js` compares it with V8 on random patterns. What
 it does not know is refused by name: the flag `v`, `i` together with `u`, `\p{…}`, groups with flags of their own, two
 groups with one name, a name with an escape, a negated class with `i` and letters above U+007F, more than 100 groups in
 one another, and a search of more than 50 million steps.
