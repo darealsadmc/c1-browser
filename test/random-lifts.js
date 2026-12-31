@@ -60,7 +60,31 @@ const stackVm = (code, { by = 'f.apply(null, [v])', calls = 'run(0, [6, 11])', k
   return ${calls};
 })()`;
 const CALLING = [6, 9, 2, 0, 7, 2, 1, 3, 9, 2, 0, 1, 5, 3, 9];
+// Registers that are closures: each has a scope of its own, and all of them have the same code. `more` is what adding
+// does besides, and `last` what the program gives back.
+const closureVm = (more = '', last = 'R[C[p++]].get()') => `(() => {
+  const register = (v) => ({ get: () => v, set: (w) => (v = w) });
+  const C = [1, 0, 6, 1, 1, 7, 2, 2, 0, 1, 2, 0, 2, 2, 3, 1, 0, 2, 0, 1, 2, 4, 0], R = [0, 0, 0, 0].map(register), L = [];
+  let last = 0;
+  for (let p = 0; ; )
+    switch (C[p++]) {
+      case 1: { const to = C[p++]; R[to].set(C[p++]); break; }
+      case 2: { const [to, a, b] = [C[p++], C[p++], C[p++]]; R[to].set(R[a].get() + R[b].get()); ${more} break; }
+      case 3: { const a = C[p++], b = C[p++]; R[a].set(R[b].get() * 2); break; }
+      case 4: return ${last};
+    }
+})()`;
 const VMS = {
+  'registers that are closures': closureVm(),
+  'one of them goes into a list': closureVm('L.push(R[to]);'),
+  'one of them goes into a list with its function': closureVm('L.push(R[to].get);'),
+  'one of them is asked about': closureVm('if (R[1].get() > 8) L.push(1);'),
+  'one of them is given to a function': closureVm('L.push(parseInt(R[1].get(), 12));'),
+  'a built-in function writes into one': closureVm('[p].forEach(R[1].set);'),
+  'one of them is replaced': closureVm('R[1] = register(p);'),
+  'one of them decides about a place': closureVm('L[R[1].get()] = R[0]; L[p] = L[R[1].get()];'),
+  'one of them is given back': closureVm('', 'R[1]'),
+  'one whose number changes goes into a list': closureVm('last = (last + 1) % 3; L.push(R[last].get);'),
   'a program that changes itself': stackVm([1, 0, 2, 0, 3, 4, 9, 7, 1, 1, 3, 4, 1, 5, 5, 0, 9]),
   'one that decides about its own changes': stackVm([4, 4, 1, 1, 9, 3, 4, 4, 2, 2, 1, 5, 3, 2, 0, 9]),
   'two runs': stackVm([2, 0, 2, 1, 3, 9], { calls: 'run(0, [6, 11]) + run(0, [7, 2])' }),

@@ -149,6 +149,7 @@ pub fn lifted(all: &mut Formulas, json: &Json) -> Told<Lifted> {
         code: numbers(json, "code"),
         arrays: numbers(json, "arrays"),
         plain: numbers(json, "plain"),
+        copied: numbers(json, "copied"),
         handlers: numbers(json, "handlers"),
         listed: numbers(json, "listed"),
         cuts: Vec::new(),

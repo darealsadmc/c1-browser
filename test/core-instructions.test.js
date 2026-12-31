@@ -20,6 +20,6 @@ test('the instructions of random VMs are the same in Rust', { skip: skip || noCo
   compareLifts(t, 'instructions', lineOf, (lifted) => {
     const guests = new Guests(lifted, 0);
     const explained = explain(lifted);
-    return nodesOf(instructionsOf(lifted, explained, guests.main.runs, guests), explained);
+    return nodesOf(instructionsOf(lifted, explained, guests.main.runs, guests), explained, lifted.steps);
   }),
 );

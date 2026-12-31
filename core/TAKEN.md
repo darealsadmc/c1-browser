@@ -61,6 +61,11 @@ calls that a second run finds filled, an address to go back to with something ad
 places, a list that holds addresses and other things, a write of a length to itself, a function that only another unused
 one holds, a call whose function has no single name, and the place of a loop asked for outside of one.
 
+`scopes.rs` takes `nameScopes` of `src/scope-copies.js`, with `scope` and `registers` of `Fixed`. It is compared on small
+VMs whose registers are closures. Of 29 planted faults 25 showed. Not reached: a call to a function outside of the
+program that is given such a scope, a key of a place that is such a scope, both of these as what is handed on, and an
+object that a formula stood for when the run began and that no key leads to.
+
 ## Not taken yet
 
 - What only the formulas of a program need, all that hangs on `isNew` of the eyes: spreads, `for in`, accessors,

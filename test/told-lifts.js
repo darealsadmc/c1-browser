@@ -1,4 +1,5 @@
 // What src/lift.js gives, as core/src/bin/c1-compare/lifts.rs reads it, and what src/explain.js makes of it.
+import { COPY } from '../src/scope-copies.js';
 import { isCode, OTHER, Ref } from '../src/shadow.js';
 import { told, toldText } from './told-programs.js';
 
@@ -16,12 +17,14 @@ export function valueOf(v) {
 /** The lift as one line, without its shapes and ways. `more`: what else belongs into that line */
 export function liftOf({ runs, steps, dispatch, isHandler, listed }, more = {}) {
   const [code, cuts, arrays, plain, handlers] = [new Set(), new Map(), new Set(), new Set(), new Set()];
+  const copied = new Set();
   const value = (v) => {
     if (v instanceof Ref) {
       if (v.what === 'text') cuts.set(v.id, { id: v.id, length: v.length, text: v.about });
       else if (isCode(v)) code.add(v.id);
       if (v.what === 'Array') arrays.add(v.id);
       if (v.what === 'object') plain.add(v.id);
+      if (v.what === COPY) copied.add(v.id);
       if (isHandler?.(v)) handlers.add(v.id);
     }
     return valueOf(v);
@@ -80,7 +83,7 @@ export function liftOf({ runs, steps, dispatch, isHandler, listed }, more = {}) 
       stretches: stretches.map(stretch),
     })),
   };
-  const sets = { code, arrays, plain, handlers, listed: listed ?? [] };
+  const sets = { code, arrays, plain, copied, handlers, listed: listed ?? [] };
   for (const [name, set] of Object.entries(sets)) all[name] = [...set];
   return str({ ...all, ...more, cuts: [...cuts.values()] });
 }

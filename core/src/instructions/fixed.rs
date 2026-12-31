@@ -34,10 +34,12 @@ pub struct Fixed<'a> {
     written_into: HashSet<u32>,
     /// Number of an object -> its name
     names: HashMap<u32, Id>,
+    /// Name of a scope -> { register, level }, see scopes.rs
+    pub(super) registers: HashMap<Id, (Option<f64>, u32)>,
     held: Option<Held>,
 }
 
-fn id_of(v: Val) -> Option<u32> {
+pub(super) fn id_of(v: Val) -> Option<u32> {
     if let Val::Object(id) | Val::Cut(id) = v {
         Some(id)
     } else {
@@ -66,7 +68,7 @@ impl<'a> Fixed<'a> {
         let things = &starts[0].things;
         let named = things.names.iter().filter_map(|name| Some((id_of(things.get(*name)?)?, *name)));
         let (written_into, names) = (into.collect(), named.collect());
-        Self { lifted, starts, written, written_into, names, held: None }
+        Self { lifted, starts, written, written_into, names, registers: HashMap::new(), held: None }
     }
     /// What a formula stood for when each run began
     pub fn values(&self, all: &mut Formulas, f: F) -> Vec<Option<Val>> {
@@ -115,10 +117,10 @@ impl<'a> Fixed<'a> {
         }
         Some(self.call_it(all, name, &values))
     }
-    fn name_of(&mut self, all: &mut Formulas, id: u32) -> Id {
+    pub(super) fn name_of(&mut self, all: &mut Formulas, id: u32) -> Id {
         self.names.get(&id).copied().unwrap_or_else(|| all.word(&format!("o#{id}")))
     }
-    fn call_it(&mut self, all: &mut Formulas, name: Id, values: &[Option<Val>]) -> F {
+    pub(super) fn call_it(&mut self, all: &mut Formulas, name: Id, values: &[Option<Val>]) -> F {
         self.names.extend(values[0].and_then(id_of).map(|id| (id, name)));
         for (start, v) in self.starts.iter_mut().zip(values) {
             start.things.set(name, v.unwrap_or(Val::Undefined));

@@ -175,6 +175,8 @@ pub struct Lifted {
     pub arrays: HashSet<u32>,
     /// Objects that are nothing special
     pub plain: HashSet<u32>,
+    /// Scopes that one function of the script made more than once
+    pub copied: HashSet<u32>,
     /// Functions that the interpreter chose as a handler
     pub handlers: HashSet<u32>,
     /// Objects that lay in a list under a number

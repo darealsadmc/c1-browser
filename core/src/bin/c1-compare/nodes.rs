@@ -6,9 +6,10 @@ use c1_core::explain::explain;
 use c1_core::formula::kind::Kind;
 use c1_core::formula::text::{quoted, NoNames};
 use c1_core::formula::{Formulas, Item, F};
-use c1_core::instructions::block::{About, Called, End, Go, Guests};
+use c1_core::instructions::block::{About, Called, End, Go, Guests, Way, Written};
 use c1_core::instructions::functions::address_lists;
-use c1_core::instructions::{instructions_of, Instructions, Known, Node, NodeId, Spot};
+use c1_core::instructions::scopes::name_scopes;
+use c1_core::instructions::{instructions_of, Instructions, Known, Node, NodeId, Spot, WayId};
 use c1_core::ir::json::Json;
 use c1_core::lifted::Lifted;
 use c1_core::loops::{Ends, Tables, To};
@@ -246,6 +247,32 @@ fn guests(all: &mut Formulas, line: &Json) -> Told<Guests> {
     }
     Ok(found)
 }
+fn ways_of(all: &mut Formulas, start: u32, numbers: &[WayId], ways_there: &[Way]) -> String {
+    let mut ways = Vec::new();
+    for w in ways_there {
+        let asked: Vec<_> = w.conditions.iter().map(|(f, answer)| format!("[{},{answer}]", told(all, *f))).collect();
+        let mut effects = Vec::new();
+        for e in &w.effects {
+            let low = e.low.filter(|low| *low != 0.0).map_or("null".into(), text_of_number);
+            let (to, f) = (told(all, e.to), told(all, e.f));
+            effects.push(format!("[{to},{f},{},{},{},{low}]", e.since, e.is_handler, e.is_seen));
+        }
+        let calls: Vec<_> = w.calls.iter().map(|f| told(all, *f)).collect();
+        let mut cuts: Vec<usize> = w.cuts.iter().copied().collect();
+        cuts.sort_unstable();
+        let number = numbers.iter().position(|n| *n == w.way).map_or("-1".into(), |n| n.to_string());
+        ways.push(list([
+            list(asked),
+            list(effects),
+            end_told(all, start, &w.end),
+            number,
+            list(calls),
+            list(cuts.iter().map(usize::to_string)),
+            w.is_seen.to_string(),
+        ]));
+    }
+    list(ways)
+}
 /// What block_of() makes of all instructions, and the functions of the program
 fn blocks(all: &mut Formulas, made: &mut Instructions, given: (&Lifted, &HashSet<F>, &Guests)) -> String {
     let (lifted, address_lists, guests) = given;
@@ -257,34 +284,11 @@ fn blocks(all: &mut Formulas, made: &mut Instructions, given: (&Lifted, &HashSet
     let lists = if functions.is_some() { address_lists } else { &nowhere };
     let outputs = &lifted.runs[made.fixed.starts[0].run].outputs;
     let about = About { operands, fixed: &fixed, functions: functions.as_ref(), lists, guests, outputs };
-    let mut each = Vec::new();
+    let (mut each, mut written) = (Vec::new(), Vec::new());
     for id in made.order.clone() {
         let Some(b) = made.block_of(all, id, &about) else { continue };
         let numbers = made.nodes[&id].ways.clone();
-        let mut ways = Vec::new();
-        for w in &b.ways {
-            let asked: Vec<_> =
-                w.conditions.iter().map(|(f, answer)| format!("[{},{answer}]", told(all, *f))).collect();
-            let mut effects = Vec::new();
-            for e in &w.effects {
-                let low = e.low.filter(|low| *low != 0.0).map_or("null".into(), text_of_number);
-                let (to, f) = (told(all, e.to), told(all, e.f));
-                effects.push(format!("[{to},{f},{},{},{},{low}]", e.since, e.is_handler, e.is_seen));
-            }
-            let calls: Vec<_> = w.calls.iter().map(|f| told(all, *f)).collect();
-            let mut cuts: Vec<usize> = w.cuts.iter().copied().collect();
-            cuts.sort_unstable();
-            let number = numbers.iter().position(|n| *n == w.way).map_or("-1".into(), |n| n.to_string());
-            ways.push(list([
-                list(asked),
-                list(effects),
-                end_told(all, lifted.start, &w.end),
-                number,
-                list(calls),
-                list(cuts.iter().map(usize::to_string)),
-                w.is_seen.to_string(),
-            ]));
-        }
+        let ways = ways_of(all, lifted.start, &numbers, &b.ways);
         let mut left = Vec::new();
         for one in &b.left_out {
             let text = all.text(one.f, &NoNames).unwrap_or_default();
@@ -295,9 +299,10 @@ fn blocks(all: &mut Formulas, made: &mut Instructions, given: (&Lifted, &HashSet
         let unexplained = b.unexplained.as_ref().map(|(opcode, went)| {
             format!("[{},{}]", value(all, Some(*opcode)), list(went.iter().map(|id| quoted_spot(*id))))
         });
-        let id = end_told(all, lifted.start, &End::Go { to: Go::Node(id), call: None });
-        let id = id.trim_start_matches("{\"go\":").trim_end_matches(",\"call\":null}").to_owned();
-        each.push(list([id, b.count.to_string(), list(ways), list(left), unexplained.unwrap_or("null".into())]));
+        let node = end_told(all, lifted.start, &End::Go { to: Go::Node(id), call: None });
+        let id = node.trim_start_matches("{\"go\":").trim_end_matches(",\"call\":null}").to_owned();
+        each.push(list([id, b.count.to_string(), ways, list(left), unexplained.unwrap_or("null".into())]));
+        written.push(b);
     }
     let told_functions = functions.as_ref().map(|functions| {
         let node = |all: &mut Formulas, id: &NodeId| {
@@ -315,7 +320,33 @@ fn blocks(all: &mut Formulas, made: &mut Instructions, given: (&Lifted, &HashSet
     });
     let lists: Vec<_> = lists.iter().map(|f| told(all, *f)).collect();
     let told_functions = told_functions.unwrap_or("null".into());
-    format!("\"blocks\":{},\"functions\":{told_functions},\"lists\":{}", list(each), sorted(lists))
+    let scopes = scopes(all, made, &mut written, lifted.start);
+    let (each, lists) = (list(each), sorted(lists));
+    format!("\"blocks\":{each},\"functions\":{told_functions},\"lists\":{lists},\"scopes\":{scopes}")
+}
+/// The names of the scopes that there are copies of, and what else can reach those
+fn scopes(all: &mut Formulas, made: &mut Instructions, written: &mut [Written], start: u32) -> String {
+    let Some(reached) = name_scopes(all, written, &mut made.fixed) else { return "null".into() };
+    let effects = written.iter().flat_map(|b| &b.ways).flat_map(|w| &w.effects);
+    let mut parts = Vec::new();
+    for f in effects.flat_map(|e| [e.to, e.f]).flat_map(|f| all.walk(f)) {
+        if !parts.contains(&f) {
+            parts.push(f);
+        }
+    }
+    let mut out = Vec::new();
+    for f in parts {
+        if reached.is_out(all, &made.fixed, f) {
+            out.push(told(all, f));
+        }
+    }
+    let mut registers = Vec::new();
+    for (name, (number, level)) in made.fixed.registers() {
+        let number = number.map_or("null".into(), text_of_number);
+        registers.push(format!("[{},{number},{level}]", quoted(&name_of(all, *name))));
+    }
+    let named: Vec<_> = written.iter().map(|b| ways_of(all, start, &made.nodes[&b.id].ways, &b.ways)).collect();
+    format!("[{},{},{},{}]", reached.is_sure(), sorted(out), sorted(registers), list(named))
 }
 pub fn told_all(all: &mut Formulas, line: &str) -> Told<()> {
     let line = read_to(line, DEEPEST)?;

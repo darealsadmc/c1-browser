@@ -6,6 +6,7 @@ pub mod block;
 pub mod fixed;
 pub mod functions;
 pub mod handlers;
+pub mod scopes;
 pub mod written;
 
 use crate::explain::operands::{is_entry, Operands};
