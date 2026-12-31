@@ -7,6 +7,7 @@ import { Ref } from '../src/shadow.js';
 import { traceOf } from '../src/step-traces.js';
 import { statementsOf } from '../bench/mixed/index.js';
 import { skip as noCore } from './core.js';
+import { INSIDE } from './frame-forms.js';
 import { skip as noHook } from './hook.js';
 import { KINDS } from './one-instruction.js';
 
@@ -73,6 +74,13 @@ for (const [name, source] of Object.entries(PROGRAMS))
     if (source.includes('Ta')) assert.ok(numbers.size > 0, 'the program has a decoder, and none was found');
     // A part of the trace, also one that is too short and makes the search look on.
     for (const most of [50, 400, 1500]) await both(source, most);
+  });
+
+// The list of frames of the inner program is made where the one of the outer program is, and never changes.
+for (const [name, source] of Object.entries(INSIDE))
+  test(`the core finds the same constants where a program runs inside of another one, ${name}`, { skip }, async () => {
+    const whole = `${source}\nf(7);`;
+    for (const most of [undefined, 300, 900]) await both(whole, most);
   });
 
 test('the core finds the same as JavaScript in random programs', { skip }, async () => {

@@ -10,6 +10,7 @@ import { pageOf } from '../src/shadow.js';
 import { traceOf } from '../src/step-traces.js';
 import { build } from '../bench/blind/index.js';
 import { skip as noCore } from './core.js';
+import { INSIDE } from './frame-forms.js';
 import { skip as noHook } from './hook.js';
 import { KINDS } from './one-instruction.js';
 
@@ -133,6 +134,7 @@ test('the core finds the place that JavaScript finds in VMs inside of others', {
   }
   const plain = (kind) => `${KINDS[kind]('r[t] = x + y;', '')}([5, 12], 6, 11)`;
   for (const kind of Object.keys(KINDS)) same(await twice(plain(kind)));
+  for (const source of Object.values(INSIDE)) same(await twice(`${source}\nf(7);`));
 });
 
 test('without the core JavaScript answers, and the reason is told', { skip }, async (t) => {

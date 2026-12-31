@@ -10,7 +10,7 @@ use crate::value::Val;
 
 const LOOKS: &str =
     "freeze seal keys values entries hasOwnProperty getOwnPropertyNames isArray isFrozen";
-const MOST: usize = 100_000; // Objects that are kept for one name
+const MOST: usize = 100_000; // Objects that are kept for one name, or for one place that makes them
 const NEVER: u64 = u64::MAX;
 
 fn is_plain(v: Val) -> bool {
@@ -93,6 +93,7 @@ pub struct OwnConstants {
     variables: Table<Site, u32>, // Bytecode that reads or writes one -> its doubt
     filled: Set<Holder>, // Objects and lists that had something in them from the beginning, and those inside of them
     is_lost: bool,
+    made: Table<Option<Site>, Option<Vec<Holder>>>, // Bytecode that makes objects -> them, or None for too many
     named: Set<Key>, // Names of fields that were written. An object can have the variables of the page as its fields
     ages: Table<Holder, f64>, // Scope -> the newest object when it was seen first
     globals: Table<Key, u32>,
@@ -132,6 +133,7 @@ impl OwnConstants {
             variables,
             filled: Set::default(),
             is_lost: false,
+            made: Table::default(),
             named: Set::default(),
             ages: Table::default(),
             globals: writers.globals.clone(),
@@ -297,12 +299,26 @@ impl OwnConstants {
         if call.name == self.fresh && (call.kind == Kind::Filled || call.length > 0.0) {
             self.filled.extend(s.id_of(s.v(node)));
         }
+        if call.name == self.fresh {
+            if let Some(id) = object(s, s.v(node)) {
+                self.makes(id);
+            }
+        }
         if !self.looks.contains(&call.name) {
             for one in &call.args {
                 if *one != NONE {
                     self.hand(s, s.v(*one));
                 }
             }
+        }
+    }
+    fn makes(&mut self, id: Holder) {
+        let made = self.made.entry(self.now).or_insert_with(|| Some(Vec::new()));
+        let Some(all) = made else { return self.objects.never(id) };
+        all.push(id);
+        if all.len() > MOST {
+            all.iter().for_each(|one| self.objects.never(*one));
+            *made = None;
         }
     }
     /// The variables, and for each object the step from which on it is one
@@ -312,7 +328,7 @@ impl OwnConstants {
         }
         let open = self.doubts.iter().filter(|doubt| doubt.is_open || !doubt.waiting.is_empty());
         // The search can go on behind this, and then other code can have run.
-        let never: Set<Holder> = open.flat_map(|doubt| &doubt.ids).chain(&given.chosen).copied().collect();
+        let mut never: Set<Holder> = open.flat_map(|doubt| &doubt.ids).chain(&given.chosen).copied().collect();
         let is_once = |place: &Place| {
             if !self.places[place] {
                 return false;
@@ -323,10 +339,17 @@ impl OwnConstants {
             self.globals.get(&place.key()) == Some(&1) && !self.named.contains(&place.key())
         };
         let places = self.order.iter().copied().filter(is_once).collect();
-        let is_one = |(id, (written, handed)): &(usize, &(u64, u64))| {
-            *written > 0 && handed <= written && !never.contains(&(*id as Holder))
+        let since = |never: &Set<Holder>, id: Holder| {
+            let (written, handed) = *self.objects.0.get(id as usize)?;
+            (written > 0 && handed <= written && !never.contains(&id)).then(|| written - 1)
         };
-        let objects = self.objects.0.iter().enumerate().filter(is_one);
-        (places, objects.map(|(id, (written, _))| (id as Holder, written - 1)).collect())
+        // Of what one place makes, all count or none: a VM inside of another one can end before it changes its own list.
+        for made in self.made.values().flatten().filter(|made| made.len() > 1) {
+            if made.iter().any(|id| since(&never, *id).is_none()) {
+                never.extend(made);
+            }
+        }
+        let all = 0..self.objects.0.len() as Holder;
+        (places, all.filter_map(|id| Some((id, since(&never, id)?))).collect())
     }
 }
