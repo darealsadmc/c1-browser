@@ -36,7 +36,7 @@ import { withObjects } from './listing-names.js';
 import { NeverRan } from './never-ran.js';
 import { openParts } from './open-parts.js';
 import { headingOf, interpreterIn } from './program-heading.js';
-import { nameScopes } from './scope-copies.js';
+import { isScopeKey, nameScopes } from './scope-copies.js';
 import { callDirectly, withoutKnownMethods } from './known-methods.js';
 import { Ref } from './shadow.js';
 import { isStandard, RESERVED } from './standard.js';
@@ -427,15 +427,33 @@ function remember(ask) {
   };
 }
 
+// All variables, objects and places that the formulas of a program name, each one once.
+function placesIn(instructions) {
+  const all = new Map();
+  for (const w of instructions.flatMap(({ ways }) => ways)) {
+    const formulas = [...w.conditions.map(([f]) => f), ...w.calls, ...w.effects.flatMap((e) => [e.f, e.to])];
+    for (const f of formulas) for (const g of walk(f)) if (/^(var|cell|object)$/.test(g[0])) all.set(str(g), g);
+  }
+  return [...all.values()];
+}
+// Number of an object -> the formulas that stood for it when a run began, such as `K` and `box.k`. `R[x]` is no name:
+// which one that is can be another each time.
+function namesAtStart(places, tables) {
+  const names = new Map();
+  for (const f of places.filter((f) => f[0] === 'var' || tables.isSet(f)))
+    for (const v of tables.valuesOf(f))
+      if (v instanceof Ref) names.set(v.id, (names.get(v.id) ?? new Map()).set(str(f), f));
+  return names;
+}
 // Whether a list can only be reached by its own name. `current = lists[x]` may find each list that was once put into
-// another one, so writing to `current` can change it.
-function othersOf(instructions, tables) {
-  const formulas = instructions.flatMap(({ ways }) =>
-    ways.flatMap((w) => [...w.conditions.map(([f]) => f), ...w.calls, ...w.effects.flatMap((e) => [e.f, e.to])]),
-  );
-  const holders = formulas.flatMap((f) => [...walk(f)]).flatMap((g) => (g[0] === 'cell' ? [g[1]] : []));
-  const isOpen = holders.some((f) => !tables.isSet(f));
-  return (list) => tables.isSet(list) && (!isOpen || !tables.wasListed(list));
+// another one, so writing to `current` can change it, and `current.k` each one that was seen under that name.
+function othersOf(places, tables, names) {
+  const isOpen = places.some(([op, holder]) => op === 'cell' && !tables.isSet(holder));
+  const isNamed = ([op, , key]) => op === 'cell' && typeof key[1] === 'string' && !isScopeKey(key[1]);
+  const open = new Set(places.filter((f) => isNamed(f) && !tables.isSet(f)).map((f) => f[2][1]));
+  const isAlone = (list) => tables.valuesOf(list).every((v) => !(names.get(v?.id)?.size > 1));
+  return (list) =>
+    tables.isSet(list) && isAlone(list) && !(isOpen && tables.wasListed(list)) && !tables.wasNamed(list, open);
 }
 
 // Whether the program can come to a way that nobody recorded while it works this out. That is no error of its own, and
@@ -861,13 +879,16 @@ function functionOf({ lifted, explained, guests, naming }, guest) {
   );
   if (scopes && !scopes.isSure) rests.add('nothing else changes the variables of the closures');
   const own = ownLists(written);
-  const isOther = othersOf(written, tables);
+  const named = placesIn(written);
+  const objects = namesAtStart(named, tables);
+  const isOther = othersOf(named, tables, objects);
   for (const key of own) {
     const list = JSON.parse(key);
     if (isShared(list) || !isOther(list) || scopes?.isOut(list) || besides(list).others.size) own.delete(key);
   }
   const places = new Places(own, guests.shared, showsSame);
   places.see(written.flatMap((b) => b.ways.flatMap((w) => w.effects)));
+  for (const all of objects.values()) if (all.size > 1) places.haveOneList(all.values());
   let helpers = 0;
   const helper = () => ['var', `t${helpers++}`];
   const { instructions, blocks } = blocksOf(written, places, helper);
