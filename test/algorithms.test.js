@@ -279,3 +279,48 @@ for (const [name, more] of Object.entries(NOT_SHA1)) {
     assert.ok(!found.some((a) => a.name === 'SHA-1' && a.sure === 'strong'));
   });
 }
+
+// Registers that are used again and again, as a machine has them: each statement is [register, formula].
+const R = (n) => ['var', `r${n}`];
+const N = (n) => ['num', n];
+const inRegisters = (...functions) => {
+  const blocksOf = (list) => [{ pc: 0, end: {}, body: list.map(([to, f], pc) => ({ pc, to: R(to), f })) }];
+  return algorithmsIn(functions.map((list, n) => ({ name: `f${n}`, blocks: blocksOf(list) })));
+};
+const namesIn = (...functions) => inRegisters(...functions).map((a) => `${a.in} ${a.name}`);
+const adler = (by) => [
+  [1, N(by)],
+  [2, ['%', R(5), R(1)]],
+  [1, N(16)],
+  [3, ['<<', R(2), R(1)]],
+  [1, N(3)],
+];
+const mulberry = (more) => [
+  [1, N(more)],
+  [5, ['-', R(5), R(1)]],
+  ...[15, 7, 14].flatMap((n) => [
+    [1, N(n)],
+    [2, ['>>>', R(5), R(1)]],
+  ]),
+  [1, N(9)],
+];
+test('small and negative numbers in registers that hold others later are seen', () => {
+  assert.deepEqual(namesIn(adler(65521)), ['f0 Adler-32']);
+  assert.deepEqual(namesIn(adler(65522)), []);
+  assert.deepEqual(namesIn(mulberry(-0x6d2b79f5)), ['f0 mulberry32']);
+  assert.deepEqual(namesIn(mulberry(0x6d2b79f5)), []);
+});
+
+test('turns in registers are seen in another function than the first numbers of a hash', () => {
+  const turnedBy = (n) => [
+    [1, N(n)],
+    [2, ['<<', R(5), R(1)]],
+    [1, N(32 - n)],
+    [3, ['>>>', R(5), R(1)]],
+    [5, ['|', R(2), R(3)]],
+  ];
+  const first = SHA1.map((n, k) => [k, N(n)]);
+  const missing = (...turns) => inRegisters(first, turns.flatMap(turnedBy))[0].missing;
+  assert.deepEqual(missing(1, 5, 30), []);
+  assert.deepEqual(missing(1, 6, 30), ['turn by 5']);
+});

@@ -75,14 +75,15 @@ function distancesIn(functions, initial) {
   return [...lists.values()].filter((list) => list.size >= 4 && [...list.values()].every(isDistance));
 }
 
-// Constants that nobody has by accident. Without one of them it is not looked what each register holds.
-const RARE = new Set([
-  ...FAMILIES.flatMap((f) => f.start),
-  ...KNOWN.flatMap((k) => [...k.needs, ...(k.any ?? []).flat()])
-    .flatMap((need) => (need.either ?? [need]).flat())
-    .filter((n) => typeof n === 'number' && n > 0xffff),
-]);
-function isWorthIt(blocks, given) {
+// Constants that nobody has by accident. Without one of them it is not looked what each register holds. `x + c` can be
+// written as `x - (-c)`.
+const NUMBERS = KNOWN.flatMap((k) => [...k.needs, ...(k.any ?? []).flat()])
+  .flatMap((need) => (need.either ?? [need]).flat())
+  .filter((n) => typeof n === 'number');
+const RARE = new Set(
+  [...FAMILIES.flatMap((f) => f.start), ...NUMBERS].filter((n) => n > 0xff).flatMap((n) => [n, u32(-n)]),
+);
+function isWorthIt({ blocks, given }) {
   // Also as a text, which becomes a number later.
   const isRareOne = (v) => (typeof v === 'number' || typeof v === 'string') && RARE.has(u32(Number(v)));
   if ([...given.values()].some(isRareOne)) return true;
@@ -90,8 +91,8 @@ function isWorthIt(blocks, given) {
 }
 
 // What the formulas of one function do with constants. `at`: the address where a constant was used first.
-function usesIn(whole, given) {
-  const known = isWorthIt(whole, given) ? withHeld(whole, given) : null;
+function usesIn(whole, given, isWorthIt) {
+  const known = isWorthIt ? withHeld(whole, given) : null;
   const blocks = known?.blocks ?? whole;
   const statements = blocks.flatMap((b) => b.body);
   // A register that only ever holds one number is that number.
@@ -355,10 +356,17 @@ export function algorithmsIn(functions, initial) {
   const distances = distancesIn(functions, initial);
   const out = [];
   const written = new Set(functions.flatMap(({ blocks }) => blocks.flatMap((b) => b.body.map((s) => str(s.to)))));
-  const used = functions.map(({ name: inside, blocks, numbers, given = [] }) => {
-    const constants = new Map([...given].filter(([place]) => !written.has(place)));
-    return { inside, numbers, ...usesIn(blocks, constants) };
-  });
+  const read = functions.map(({ given = [], ...f }) => ({
+    ...f,
+    given: new Map([...given].filter(([place]) => !written.has(place))),
+  }));
+  // The rounds of a hash can stand in another function than its first numbers.
+  const isWorth = read.some(isWorthIt);
+  const used = read.map(({ name: inside, blocks, numbers, given }) => ({
+    inside,
+    numbers,
+    ...usesIn(blocks, given, isWorth),
+  }));
   const taken = new Set();
   for (const use of used) {
     for (const family of FAMILIES) {
