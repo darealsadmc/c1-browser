@@ -432,6 +432,8 @@ export class Shadow {
   #lengths = new Map(); // Of arrays, by their number
   #literals = new Map(); // Number of an object -> puts the constants of its literal behind a field that is written
   #sized = new Map(); // Number of an object -> when its length was written last
+  #stacks = new Set(); // Numbers of the lists that were made empty before an instruction ran: none that came in
+  #reached = new Map(); // Number of a list -> the places that were written since anybody asked how long it is
   texts = new Set(); // Places in the code that count up what can be a text, see src/unproven-numbers.js
   #epoch = 0;
   #epochs = 0;
@@ -1062,6 +1064,7 @@ export class Shadow {
     if (again && isSame(again.v, v)) return again;
     const held = cell && this.#heldNow(object.v.id, key.v);
     let node = this.#eyes.isShared?.(object.v) ? undefined : held?.node;
+    if (node?.low) node = this.#lengthOf(node);
     // How long a list is follows from what is put into it, and `arguments` has its length from the beginning.
     const isLength = key.v === 'length' && (object.v.what === 'Array' || !node);
     if (cell && !isLength && !(node && isSame(node.v, v)))
@@ -1088,7 +1091,31 @@ export class Shadow {
       node = { op: 'cell', args: [object, key], v, cell, from: node, serial: ++this.#serial };
     }
     this.#eyes.load?.(node, object, key);
+    return isLength && this.#reached.has(object.v.id) ? this.#longer(object, node) : node;
+  }
+  // The recording had entries for each pop() and behind each write. Another list can be shorter: pop() leaves an empty
+  // one as it is, and a write behind the end makes it longer. The formula says both, also where it did not happen.
+  // `low`: how many entries below its length at the beginning a list was at the least. A place with it is counted from
+  // there, and src/decompile.js writes it as the pop() and push() that it was.
+  #lengthOf(node) {
+    const [base, more] = node.op === '+' ? [node.args[0], node.args[1].v] : [{ ...node, low: 0 }, 0];
+    const v = Math.max(base.v - node.low, 0);
+    return (node.exact ??= Object.assign(plus(longest(plus(base, -node.low), constant(0), v), more + node.low), {
+      of: node,
+    }));
+  }
+  #longer({ v: { id } }, length) {
+    const { keys, epoch } = this.#reached.get(id);
+    this.#reached.delete(id);
+    if (epoch !== this.#epoch) return length;
+    const node = keys.reduce((most, key) => longest(most, plus(key, 1), length.v), length);
+    this.#cells.set(`${id}.length`, { node, epoch: this.#written, at: this.steps });
     return node;
+  }
+  // The length that push() and pop() begin with, as it is kept.
+  #lengthBefore(list, v) {
+    const node = this.#load(list, LENGTH, v);
+    return node.from?.of ?? (node.from?.op === '+' ? node.from : node);
   }
   // A node as if it was made now.
   #again(node) {
@@ -1165,10 +1192,10 @@ export class Shadow {
     this.remembered?.put(cell, object, key, kept);
     if (this.#keys.has(target?.id) && cell) this.#named(target.id, key.v);
     if (target instanceof Ref && this.#lengths.has(target.id)) {
+      // A list that an instruction fills is as long as its input says, and no table of the code.
+      if (Number.isInteger(key.v) && this.#eyes.isInStep?.()) this.#worked.add(target.id);
       if (Number.isInteger(key.v) && key.v >= this.#lengths.get(target.id)) {
         this.#lengths.set(target.id, key.v + 1);
-        // A list that an instruction fills in a loop is as long as its input says, and no table of the code.
-        if (this.#eyes.isInStep?.()) this.#worked.add(target.id);
         // Who asks for the length behind that gets another one: `list[list.length] = 1; list[list.length] = 2;`
         longer = plus(key, 1);
         this.#cells.set(`${target.id}.length`, { node: longer, epoch: this.#written, at: this.steps });
@@ -1176,12 +1203,22 @@ export class Shadow {
       if (key.v === 'length' && typeof node.v === 'number') this.#lengths.set(target.id, node.v);
     }
     this.#eyes.write?.(cell, kept, object, key, was);
+    if (key.v === 'length') this.#reached.delete(target?.id);
+    else if (!longer && !key.low && target instanceof Ref && target.what === 'Array' && Number.isInteger(key.v))
+      this.#reaches(target.id, key);
     if (key.v === 'length') this.#sized.set(target?.id, this.#epoch);
     // An entry behind the end says itself that the list is longer, unless a length was written right before, as pop()
     // does: that one would be told as the last one.
     else if (longer && this.#sized.get(target.id) === this.#epoch) this.#store(object, LENGTH, longer);
   }
 
+  // An entry that was there can lie behind the end of another list. Not one that is found from the end.
+  #reaches(id, key) {
+    const isFromEnd = key.op === '+' && key.args[0].op === 'cell' && key.args[0].args[1].v === 'length';
+    if (isFromEnd || !this.#lengths.has(id) || !this.#isForCode) return;
+    if (this.#reached.get(id)?.epoch !== this.#epoch) this.#reached.set(id, { epoch: this.#epoch, keys: [] });
+    this.#reached.get(id).keys.push(key);
+  }
   #two(op, a, b) {
     if (!primitive(a.v) || !primitive(b.v)) {
       const v = /^==/.test(op) ? equal(a.v, b.v, op === '===') : OTHER;
@@ -1545,6 +1582,7 @@ export class Shadow {
           v,
         );
         if (kind !== 'array' && v instanceof Ref) this.#named(v.id);
+        if (name === 'CreateEmptyArrayLiteral' && !this.#eyes.isInStep?.()) this.#stacks.add(v?.id);
         const put = (after) => {
           this.isInLiteral = true;
           for (const [key, value, by] of own) {
@@ -2299,7 +2337,15 @@ export class Shadow {
       };
     else if (key.v === null)
       this.#apart(() => this.#store(object, key, node)); // The fields of a class, see #gets()
-    else if (!isKnown) this.#store(object, key, node);
+    else if (!isKnown && !this.#isPush(object, key)) this.#store(object, key, node);
+    else if (!isKnown) this.#push(object, [node]);
+  }
+  // `list[list.length] = v` is what push() does.
+  #isPush({ v: list }, key) {
+    if (list?.what !== 'Array' || key.v !== this.#lengths.get(list.id) || !this.#isForCode) return false;
+    const held = this.#heldNow(list.id, 'length')?.node;
+    const length = key.from ?? key;
+    return !!held && (length.of ?? length) === held;
   }
   // What is noted here is no part of the instruction.
   #apart(note) {
@@ -2647,9 +2693,9 @@ export class Shadow {
   #push(list, args, v) {
     const { id } = list.v;
     const length = typeof v === 'number' ? v - args.length : this.#lengths.get(id);
-    const before = this.#load(list, LENGTH, length);
-    const isPopped = before.isPopped || before.from?.isPopped;
-    const behind = (n) => (isPopped && n ? { ...plus(before, n), isPopped } : plus(before, n));
+    const before = this.#lengthBefore(list, length);
+    const { low } = before;
+    const behind = (n) => (low && n ? { ...plus(before, n), low } : plus(before, n));
     args.forEach((node, n) => this.#store(list, behind(n), node));
     const after = behind(args.length);
     this.#lengths.set(id, after.v);
@@ -2658,13 +2704,15 @@ export class Shadow {
   }
   #pop(list, v) {
     const { id } = list.v;
-    const before = this.#load(list, LENGTH, this.#lengths.get(id));
+    const before = this.#lengthBefore(list, this.#lengths.get(id));
     if (!before.v) {
       this.#eyes.empty?.(before);
       return constant(undefined);
     }
-    const last = plus(before, -1);
-    if (last.op === '+') last.isPopped = true; // What is put there says so, see refills() in src/decompile.js
+    let last = plus(before, -1);
+    const more = last.op === '+' && last.args[0].v !== undefined ? last.args[1].v : 0;
+    const low = Math.max(before.low ?? 0, -more);
+    if (last.op !== 'const' && low && !this.#stacks.has(id)) last = { ...last, low };
     const node = this.#load(list, last, v);
     this.#store(list, LENGTH, last);
     return node;
@@ -2745,6 +2793,10 @@ export function isNumeric(node) {
 /** Whether a sum has a part from memory that nothing proves to be a number, so that it could join texts as well. */
 export const mayBeText = (node) => (node.op === '+' ? node.args.some(mayBeText) : isInMemory(node) && !isNumeric(node));
 const isInMemory = ({ op, args }) => op === 'cell' && args[0].v instanceof Ref && args[0].v.what !== 'scope';
+const longest = (a, b, v) =>
+  a.op === 'const' && b.op === 'const'
+    ? constant(v)
+    : { op: 'call', name: 'max', args: [constant(undefined), a, b], callee: constant(OTHER), v, pure: true, serial: 0 };
 export function plus(node, n) {
   if (!n) return node;
   const [base, more] =

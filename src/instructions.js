@@ -655,8 +655,8 @@ export function blockOf(n, { live, fixed, operands, functions, lists, tables, le
       // Two operands that name the same place here: what was written last stays.
       const earlier = effects.findLastIndex((o) => same(o.to, to));
       if (earlier >= 0 && !effects[earlier].isSeen) effects.splice(earlier, 1);
-      const { since, isHandler, isSeen, isPopped } = e;
-      if (!same(to, f)) effects.push({ to, f, since, isHandler, isSeen, isPopped });
+      const { since, isHandler, isSeen, low } = e;
+      if (low || !same(to, f)) effects.push({ to, f, since, isHandler, isSeen, low });
     }
     const way = withoutUnused({
       conditions: [

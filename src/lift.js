@@ -1217,9 +1217,11 @@ function cut(records, dispatch, about, most) {
           stretch.began ??= new Map();
           if (!stretch.began.has(cell)) stretch.began.set(cell, stretch.reads.get(cell));
         }
-      const length = shadow.lengthOf(v);
-      if (stretch.began && length !== undefined && !stretch.began.has(`${v.id}.length`))
-        stretch.began.set(`${v.id}.length`, length);
+      const [length, place] = [shadow.lengthOf(v), `${v.id}.length`];
+      // A push() or pop() in front of it made it another one.
+      const isLater = [place, `${v.id}.${length - 1}`].some((cell) => stretch.writes.has(cell));
+      if (stretch.began && length !== undefined && !isLater && !stretch.began.has(place))
+        stretch.began.set(place, length);
     }
   };
   shadowEyes.takes = (nodes) => readsAll(nodes, false);
@@ -1304,7 +1306,7 @@ function cut(records, dispatch, about, most) {
         since,
         ...(isHandler && { isHandler }),
         ...(isUnnamed && { isUnnamed }),
-        ...((target?.[1].isPopped || target?.[1].from?.isPopped) && { isPopped: true }),
+        ...(target && { low: target[1].low || (target[1].v === 'length' && node.low) || undefined }),
         ...(isSeen && { isSeen }), // By a call, and written again behind it
       });
     }

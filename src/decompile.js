@@ -358,7 +358,8 @@ function choice(test, yes, no) {
 // ---- Names and text
 
 const AS = {
-  u32: (f) => ['>>>', f, num(0)], i32: (f) => ['|', f, num(0)], u8: (f) => ['&', f, num(255)], u16: (f) => ['&', f, num(65535)],
+  u32: (f) => ['>>>', f, num(0)], i32: (f) => ['|', f, num(0)], u8: (f) => ['&', f, num(255)],
+  u16: (f) => ['&', f, num(65535)],
   i8: (f) => ['>>', ['<<', f, num(24)], num(24)], i16: (f) => ['>>', ['<<', f, num(16)], num(16)], f64: (f) => ['number', f],
 }; // prettier-ignore
 const written = (f) => change(f, (g) => (AS[g[0]] ? AS[g[0]](g[1]) : g));
@@ -570,14 +571,83 @@ function pops(body, isSafe) {
 }
 const LAZY = /^(\?|&&|\|\||\?\?|pick)$/; // Not all of what these name is worked out
 const CALLS = /^(call|invoke|new)$/;
-// `a[a.length - 1] = x` is a.pop() and a.push(x) if the script did it that way: an empty list has one entry behind
-// that, and not one at -1. The same for more of them, `const b = a.pop(); a.push(a.pop() - b)`. The lift marks such a
-// write.
-// Writes them so in the statements of a block. `helper` gives a new variable. `keeps(list)` is called for one where
-// that is not possible: what stands there is right only if the list has as many entries as it had in the recording.
+// What a handler puts into a list behind a pop(), see #lengthOf() in src/shadow.js. In a list that is shorter than the
+// recorded one `a[a.length - 1]` can be an entry -1, and the script wrote the first one. One value for what was taken
+// stays so, and refills() makes it pop() and push(). For any other the place is written as it is for each length.
+// A list that only the interpreter reaches holds what the program put there.
+function withExactPlaces(w, own) {
+  const marked = Map.groupBy(
+    w.effects.filter((e) => e.low && e.to[0] === 'cell'),
+    (e) => str(e.to[1]),
+  );
+  const isOneRefill = ([, effects]) => {
+    const [, list] = effects[0].to;
+    const length = ['cell', list, num('length')];
+    const [put, ...more] = effects.filter((e) => !same(e.to, length));
+    const count = put?.low;
+    const end = effects.find((e) => same(e.to, length));
+    return (
+      count &&
+      !more.length &&
+      effects.every((e) => e.since === put.since) &&
+      same(put.to[2], ['+', length, num(-count)]) &&
+      same(end?.f, count > 1 ? ['+', length, num(1 - count)] : length) &&
+      takenFrom(put.f, list, length)?.every((k) => k <= count)
+    );
+  };
+  const isOwn = ([key]) => own.has(key);
+  const short = new Set([...marked].filter((one) => isOwn(one) || isOneRefill(one)).map(([key]) => key));
+  const effects = [];
+  for (const e of w.effects) {
+    const [, list] = e.to;
+    const key = e.low && e.to[0] === 'cell' ? str(list) : null;
+    if (key === null || short.has(key)) {
+      if (!e.low || !same(e.to, e.f)) effects.push({ ...e, isPopped: key !== null && !own.has(key) });
+      continue;
+    }
+    const length = ['cell', list, num('length')];
+    const exact = (f) => {
+      const more = f[0] === '+' && same(f[1], length) && isNum(f[2]) ? f[2][1] : same(f, length) ? 0 : null;
+      if (more === null) return f;
+      const place = ['call', 'max', num(undefined), ['+', length, num(-e.low)], num(0)];
+      return more + e.low ? ['+', place, num(more + e.low)] : place;
+    };
+    const isLength = same(e.to, length);
+    const isOnlyShorter = isLength && marked.get(key).length === 1;
+    if (isOnlyShorter) effects.push({ ...e, isPopped: e.low > 1 });
+    else effects.push(isLength ? { ...e, f: exact(e.f) } : { ...e, to: ['cell', list, exact(e.to[2])] });
+  }
+  const plain = (f) => change(f, (g) => (isLengthBehind(g) && own.has(str(g[3][1][1])) ? g[3] : g));
+  return own.size ? changed({ ...w, effects }, plain) : { ...w, effects };
+}
+// `Math.max(a.length - 1, 0)`: how long a list is behind a pop().
+const isLengthBehind = ([op, name, , less, least]) =>
+  op === 'call' &&
+  name === 'max' &&
+  less[0] === '+' &&
+  isNum(less[2]) &&
+  less[1][0] === 'cell' &&
+  same(less[1][2], num('length')) &&
+  same(least, num(0));
+const changed = (w, make) => ({
+  ...w,
+  effects: w.effects.map((e) => ({ ...e, to: insideOf(e.to, make), f: make(e.f) })),
+  calls: w.calls.map(make),
+  conditions: w.conditions.map(([f, ...more]) => [make(f), ...more]),
+  end: endWith(w.end, make),
+});
+// `a.length -= 2` throws for a list with one entry. Each pop() for itself leaves an empty one as it is.
+function shorter(s, list, length) {
+  const less = same(s.f[1], length) && isNum(s.f[2]) ? -s.f[2][1] : 0;
+  const pop = { ...s, to: ['unused'], f: ['call', 'pop', list], isPopped: false };
+  return less > 0 ? Array(less).fill(pop) : [s];
+}
+// `a[a.length - 1] = x` that came from a pop() is a.pop() and a.push(x). The same for more of them,
+// `const b = a.pop(); a.push(a.pop() - b)`. `helper` gives a new variable.
+// `keeps(list)` is called for one that has other lines between by now: what stands there is right only if the list has
+// as many entries as it had in the recording.
 function refills(body, helper, keeps) {
   const out = [];
-  let settled = null; // The list that the statement before put right: what comes behind that entry is right as well
   for (let n = 0; n < body.length; n++) {
     const s = body[n];
     const [, list, at] = s.isPopped && !s.flag && s.to[0] === 'cell' ? s.to : []; // Or a variable by now
@@ -586,15 +656,17 @@ function refills(body, helper, keeps) {
     const count = isFromEnd && at[0] === '+' && isNum(at[2]) ? -at[2][1] : 0;
     const cut = body[n + 1];
     const isCut = count === 1 || (!cut?.flag && same(cut?.to, length) && same(cut.f, ['+', length, num(1 - count)]));
+    if (list && same(at, num('length'))) {
+      out.push(...shorter(s, list, length));
+      continue;
+    }
     const taken = count > 0 && isCut ? takenFrom(s.f, list, length) : null;
     if (!taken?.every((k) => k <= count)) {
-      if (!list || count > 0 || !same(settled, list)) settled = null;
-      if (isFromEnd && !settled) keeps(list);
+      if (isFromEnd && count) keeps(list);
       out.push(s);
       continue;
     }
     if (count > 1) n++;
-    settled = list;
     const pcs = [...new Set([...(s.pcs ?? []), ...(count > 1 ? (cut.pcs ?? []) : [])])];
     const put = (to, f) => out.push({ ...s, to, f, isPopped: false, pcs });
     const pop = ['call', 'pop', list];
@@ -647,6 +719,7 @@ function popsOf(blocks) {
   // Also not as an entry: behind both ends of a list is nothing.
   const calculates = (f, list) =>
     Array.isArray(f) &&
+    !isLengthBehind(f) &&
     (isLess(f, list) ||
       f.slice(1).some((g, n) => !(n === 1 && f[0] === 'cell' && same(f[1], list)) && calculates(g, list)));
   const statements = blocks.flatMap(({ body }) => body);
@@ -745,7 +818,7 @@ function functionOf({ lifted, explained, guests, naming }, guest) {
   // Which place the handlers are in is a matter of the interpreter.
   const withoutHandlers = (b) => ({
     ...b,
-    ways: b.ways.map((w) => ({ ...w, effects: w.effects.filter((e) => !e.isHandler) })),
+    ways: b.ways.map((w) => withExactPlaces({ ...w, effects: w.effects.filter((e) => !e.isHandler) }, own)),
   });
   const blocks = instructions.map(withoutHandlers).flatMap((b) => asBlocks(b, helper, places));
   const all = new Map(blocks.map((b) => [b.id, b]));
