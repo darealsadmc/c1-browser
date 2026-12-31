@@ -17,7 +17,8 @@ tables that the core reads.
 ## Not taken yet
 
 - What only the formulas of a program need, all that hangs on `isNew` of the eyes: spreads, `for in`, accessors,
-  closures with variables, rest parameters, aliases, `keep`, `setAside`, `begin`, `unseen`, `results`.
+  closures with variables, rest parameters, aliases, `keep`, `setAside`, `begin`, `unseen`, `results`, classes with
+  `super`, and how long a list is in the middle of an instruction.
 - `#found`: `exec()` and `match()` with a regular expression that reads the program and remembers where it stopped. The
   core refuses such a trace there (`Fault::Refused`) and never answers differently.
 - `remembered` (`src/remembered.js`): lists that keep what was decoded from the program.

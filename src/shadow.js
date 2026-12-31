@@ -826,6 +826,7 @@ export class Shadow {
   #toAccessor(caller, values) {
     const { last, set } = caller ?? {};
     if (!set || set.by !== last || values.length > 1 + set.args.length) return null;
+    if (!this.#isForCode && values.length < 2) return null;
     return set.object.v instanceof Ref && isSame(set.object.v, values[0]) ? [set.object, ...set.args] : null;
   }
   // What the caller gave, when the caller is known: receiver first. When it gave a list to be spread, that is `list`,
@@ -1117,6 +1118,7 @@ export class Shadow {
   // The length that push() and pop() begin with, as it is kept.
   #lengthBefore(list, v) {
     const node = this.#load(list, LENGTH, v);
+    if (!this.#isForCode) return node;
     return node.from?.of ?? (node.from?.op === '+' ? node.from : node);
   }
   // A node as if it was made now.
@@ -1455,13 +1457,6 @@ export class Shadow {
           this.#cells.delete(`${this.#paged.page.v.id}.${pool(0).v}`);
         f.acc = constant(OTHER);
         return;
-      case 'GetNamedPropertyFromSuper':
-        f.set = { by: i, object: this.#get(f, o[0]), args: [] };
-        wait((v) => {
-          if (isCode(v)) return constant(v); // A method: which one it is follows from the classes
-          return f.returned && isSame(f.returned.v, v) ? f.returned : this.#given(v, name);
-        });
-        return;
       case 'GetNamedProperty': {
         const [object, key] = [this.#get(f, o[0]), pool(1)];
         this.#gets(f, object, key);
@@ -1543,16 +1538,28 @@ export class Shadow {
       default:
     }
     if (name === 'CallRuntime') this.#directEval(f, row(o[1], o[2]));
-    const isClass = name === 'CallRuntime' && o[2] > 2 && this.#getsParent(...row(o[1], 3).map((r) => this.#get(f, r)));
+    const isClass =
+      this.#isForCode &&
+      name === 'CallRuntime' &&
+      o[2] > 2 &&
+      this.#getsParent(...row(o[1], 3).map((r) => this.#get(f, r)));
     // A walk that begins later has not seen them made, and what it gives has to be the same.
     if (name === 'CallRuntime' && (o[2] === 4 || o[2] === 5) && this.#isForCode)
       this.#getsAccessor(...row(o[1], o[2]).map((r) => this.#get(f, r)));
+    if (name === 'GetNamedPropertyFromSuper' && this.#isForCode) {
+      f.set = { by: i, object: this.#get(f, o[0]), args: [] };
+      wait((v) => {
+        if (isCode(v)) return constant(v); // A method: which one it is follows from the classes
+        return f.returned && isSame(f.returned.v, v) ? f.returned : this.#given(v, name);
+      });
+      return;
+    }
     if (name === 'Construct' || name === 'ConstructWithSpread') {
       const args = (i[ROW] ??= row(o[1], o[2])).map((r) => this.#get(f, r));
       this.#construct(f, this.#get(f, o[0]), args, name === 'ConstructWithSpread');
       return;
     }
-    if (name === 'ConstructForwardAllArgs') {
+    if (name === 'ConstructForwardAllArgs' && this.#isForCode) {
       const { list, at } = f.passed;
       const args = f.given.map((v, n) =>
         f.passed[n] && isSame(f.passed[n].v, v) ? f.passed[n] : this.#given(v, name),
@@ -1584,7 +1591,7 @@ export class Shadow {
           v,
         );
         if (kind !== 'array' && v instanceof Ref) this.#named(v.id);
-        if (name === 'CreateEmptyArrayLiteral' && !this.#eyes.isInStep?.()) this.#stacks.add(v?.id);
+        if (name === 'CreateEmptyArrayLiteral' && (f.outside || !this.#eyes.isInStep?.())) this.#stacks.add(v?.id);
         const put = (after) => {
           this.isInLiteral = true;
           for (const [key, value, by] of own) {
@@ -1784,7 +1791,8 @@ export class Shadow {
     f.pending = (v) => {
       if (made.built && isSame(made.built.v, v)) return made.built;
       if (!native) this.#isSeen(f.returned, v);
-      if (!native && f.returned && isSame(f.returned.v, v)) return f.returned; // From the constructor of a class above
+      // From the constructor of a class above
+      if (this.#isForCode && !native && f.returned && isSame(f.returned.v, v)) return f.returned;
       this.#ranUnseen(f, callee.v);
       if (!native) return this.#madeOf(v, `new ${callee.v instanceof Ref ? callee.v.about : ''}`);
       if (v instanceof Ref && COLLECTIONS.has(callee.v.about)) v.collection = callee.v.about;
@@ -2328,7 +2336,7 @@ export class Shadow {
   #gets(f, object, key) {
     f.set = { by: f.last, object, args: [] };
     // What a class has under a name of V8's own are the values of its fields, as one function.
-    if (object.itself && key.v === null) {
+    if (this.#isForCode && object.itself && key.v === null) {
       f.pending = constant;
       return;
     }
@@ -2442,7 +2450,7 @@ export class Shadow {
       if (native) this.#resized(name, receiver, args, v, isSpread);
       // What it holds now depends on how much was in the list, also if the script made it out of constants.
       if (isSpread && native && !node.pure && receiver.v instanceof Ref) this.#worked.add(receiver.v.id);
-      if (native && v !== OTHER) this.#definesAccessor(name, receiver, args);
+      if (native && v !== OTHER && this.#isForCode) this.#definesAccessor(name, receiver, args);
       if (native && name === 'bind' && v instanceof Ref) this.#bound.set(v.id, { epoch: this.#epoch, args });
       this.#eyes.call?.(node, f);
       const isCut = native && !lookedUp && !isSpread && name === 'splice' && this.#cutOff(receiver, args, was);
@@ -2727,7 +2735,7 @@ export class Shadow {
     let last = plus(before, -1);
     const more = last.op === '+' && last.args[0].v !== undefined ? last.args[1].v : 0;
     const low = Math.max(before.low ?? 0, -more);
-    if (last.op !== 'const' && low && !this.#stacks.has(id)) last = { ...last, low };
+    if (this.#isForCode && last.op !== 'const' && low && !this.#stacks.has(id)) last = { ...last, low };
     const node = this.#load(list, last, v);
     this.#store(list, LENGTH, last);
     return node;
