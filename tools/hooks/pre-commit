@@ -1,14 +1,13 @@
 #!/bin/sh
-# Refuses a commit whose changed files have errors of the linter or another layout. Old errors that are still there are
-# counted in eslint-suppressions.json.
+# Refuses a commit whose changed files have errors of the linter or another layout.
 changed=$(git diff --cached --name-only --diff-filter=ACMR -- '*.js' '*.mjs')
 [ -z "$changed" ] && exit 0
 if [ ! -d node_modules/eslint ]; then
   echo 'npm install is missing here, so nothing was checked.' >&2
   exit 1
 fi
-printf '%s\n' "$changed" | tr '\n' '\0' | xargs -0 node node_modules/eslint/bin/eslint.js --quiet --no-warn-ignored --pass-on-unpruned-suppressions || {
-  echo 'Refused: the linter found new errors.' >&2
+printf '%s\n' "$changed" | tr '\n' '\0' | xargs -0 node node_modules/eslint/bin/eslint.js --quiet --no-warn-ignored || {
+  echo 'Refused: the linter found errors.' >&2
   exit 1
 }
 printf '%s\n' "$changed" | tr '\n' '\0' | xargs -0 node node_modules/prettier/bin/prettier.cjs --check --log-level warn

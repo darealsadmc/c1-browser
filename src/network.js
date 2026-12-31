@@ -4,10 +4,11 @@ import { RequestHeads } from './request-heads.js';
 const J = JSON.stringify;
 export const NETWORK = { maxTotalBufferSize: 5e8, maxResourceBufferSize: 2e8, maxPostDataSize: 5e7 };
 
-// `recorded(request)` says that our own recorder keeps this answer, so Chromium, which drops answers when a page moves on, is not asked for it.
-// `known(request)` names the stored body of an answer that C1 gave itself, so it is not read back.
-// `places` says whose each request is, see debugger-places.js.
-// `lost(request, why, row)` hears about an answer that could not be kept. When it gives true, somebody else sees to it. `track(what, promise)` waits for work that is still going on, `targetOf(session)` names the page or worker.
+// `recorded(request)` says that our own recorder keeps this answer, so Chromium, which drops answers when a page moves
+// on, is not asked for it. `known(request)` names the stored body of an answer that C1 gave itself, so it is not read
+// back. `places` says whose each request is, see debugger-places.js. `lost(request, why, row)` hears about an answer
+// that could not be kept. When it gives true, somebody else sees to it. `track(what, promise)` waits for work that is
+// still going on, `targetOf(session)` names the page or worker.
 export function networkRecorder({
   store,
   instance,
@@ -23,7 +24,8 @@ export function networkRecorder({
   const live = new Map(),
     sockets = new Map(),
     asked = new Map();
-  // A worker's script or a frame from another site is asked for by the page, but its own session reports the answer. Ids are unique.
+  // A worker's script or a frame from another site is asked for by the page, but its own session reports the answer.
+  // Ids are unique.
   const keyOf = (s, id) => (live.get(`${s}:${id}`)?.hops.length ? `${s}:${id}` : (asked.get(id) ?? `${s}:${id}`));
   const entry = (key) => {
     let r = live.get(key);

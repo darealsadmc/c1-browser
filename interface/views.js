@@ -159,7 +159,8 @@ const WHERE = [
   },
 ];
 const N = { key: 'n', title: 'Calls', width: '58px', num: true, value: (r) => r.calls, text: (r) => count(r.calls) };
-// The engine counts every call of an API, but looks at the caller only so often. What is known of single callers is therefore a least number.
+// The engine counts every call of an API, but looks at the caller only so often. What is known of single callers is
+// therefore a least number.
 const ATLEAST =
   'Recorded calls with their caller. A repeat is written the 1st, 2nd, 4th, 8th time, and after 2,000 calls of an API on a thread only its total goes on';
 const atLeast = (r) => `≥${count(r.calls)}`;

@@ -1,4 +1,5 @@
-// Puts the network service's own records together into whole requests, and WebSocket records into whole messages. Nothing here comes from the debugging interface.
+// Puts the network service's own records together into whole requests, and WebSocket records into whole messages.
+// Nothing here comes from the debugging interface.
 import { Buffer, unpack } from './platform.js';
 
 const lines = (text) =>
@@ -28,8 +29,9 @@ class Body {
   }
 }
 
-// A WebSocket is one long request. Its messages come in pieces, and each direction counts its own bytes. WebTransport is the same with
-// streams that run side by side; each of them is one message here, and what has no stream is a datagram.
+// A WebSocket is one long request. Its messages come in pieces, and each direction counts its own bytes. WebTransport
+// is the same with streams that run side by side; each of them is one message here, and what has no stream is a
+// datagram.
 class Socket {
   messages = [];
   whole = true;
@@ -81,8 +83,8 @@ class Socket {
 
 export class Wire {
   #open = new Map();
-  // Returns the finished requests among these records. Each has one hop per redirect; only the last one has an answer with a body, and `uploads` says
-  // which of them sent the body of the request.
+  // Returns the finished requests among these records. Each has one hop per redirect; only the last one has an answer
+  // with a body, and `uploads` says which of them sent the body of the request.
   feed(records) {
     const done = [];
     for (const { kind, time, fields: f } of records) {
@@ -131,7 +133,8 @@ export class Wire {
   }
 }
 
-// Which hops sent the body. Chromium sends it again when a redirect keeps the method, and the recorder writes it only once.
+// Which hops sent the body. Chromium sends it again when a redirect keeps the method, and the recorder writes it only
+// once.
 function markUploads(hops) {
   hops.forEach((hop, n) => {
     const before = hops[n - 1];

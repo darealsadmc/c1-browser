@@ -1,4 +1,5 @@
-// What becomes of a cookie, messages that take the long way round, requests that start later, and no pause in the trace. Skipped where there is no build of ours.
+// What becomes of a cookie, messages that take the long way round, requests that start later, and no pause in the
+// trace. Skipped where there is no build of ours.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

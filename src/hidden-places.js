@@ -1,13 +1,16 @@
-// Whose each thing in a recording is, for the sites a person hides from agents. A script made by eval has no address, and
-// about:srcdoc or a blob does not always say one either, so the place itself is asked: its origin, its address, and then
-// the frame or worker that made it.
+// Whose each thing in a recording is, for the sites a person hides from agents. A script made by eval has no address,
+// and about:srcdoc or a blob does not always say one either, so the place itself is asked: its origin, its address, and
+// then the frame or worker that made it.
 //
-// A place is a list of sites: [] when it is of none, and with NOBODY_KNOWN in it when nothing says whose it is. It does not
-// depend on what is hidden, so it can be saved with a session (held-back.js) and asked again whenever that changes.
+// A place is a list of sites: [] when it is of none, and with NOBODY_KNOWN in it when nothing says whose it is. It does
+// not depend on what is hidden, so it can be saved with a session (held-back.js) and asked again whenever that changes.
 import { addressesIn, covers, siteInside } from './sites.js';
 
 export const NOBODY_KNOWN = 'unknown';
-/** In the place of a request of which no record says who asked. It counts for the request, and not for the whole session. */
+/**
+ * In the place of a request of which no record says who asked. It counts for the request, and not for the whole
+ * session.
+ */
 export const NO_ASKER = 'no asker';
 const UNKNOWN = [NOBODY_KNOWN];
 const SAYS_NOTHING = /^(blob:|data:|about:|$)/i;
@@ -49,8 +52,8 @@ export const ownPlace = (url = '', origin = '') => {
 
 /**
  * A frame is of its own site and of every page around it: what runs in it can read their addresses, and what it did was
- * done in them. Records of two processes can come in the other order, so what is around is looked up when somebody asks,
- * and ahead() takes the pages that are read already but not told yet (ahead.js).
+ * done in them. Records of two processes can come in the other order, so what is around is looked up when somebody
+ * asks, and ahead() takes the pages that are read already but not told yet (ahead.js).
  */
 export class RealmPlaces {
   #places = new WeakMap(); // Fields of a RealmBegin -> { own, top, time, isDeep, last }
@@ -137,7 +140,9 @@ export class RealmPlaces {
     known.last = { around, between, place };
     return place;
   }
-  /** Every site of the frames that were in a page, by its outermost frame. For what does not say which of them it is of. */
+  /**
+   * Every site of the frames that were in a page, by its outermost frame. For what does not say which of them it is of.
+   */
   inPage(top) {
     return this.#inPage.get(top) ?? NOTHING;
   }
@@ -153,7 +158,8 @@ export class Owners {
   add(thing, ...places) {
     let place = thing && this.#places.get(thing);
     for (const sites of places) {
-      // An empty document begins in the process of a frame of another site, with nothing in it and no word of its maker.
+      // An empty document begins in the process of a frame of another site, with nothing in it and no word of its
+      // maker.
       for (const site of sites) if (site !== NO_ASKER && (thing || site !== NOBODY_KNOWN)) this.sites.add(site);
       if (!place)
         place = sites; // Shared by all that are of the same place

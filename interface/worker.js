@@ -1,4 +1,5 @@
-// Reads the recording while the browser writes it, and answers questions about it. The page stays quick, whatever a site does.
+// Reads the recording while the browser writes it, and answers questions about it. The page stays quick, whatever a
+// site does.
 import { Bindings } from './bindings.js';
 import { answerFacts } from './answer-facts.js';
 import { askedBy } from './asked-by.js';
@@ -42,8 +43,8 @@ let told = '';
 let pages = '';
 let counted = 0; // Of session.totals, how many the page has
 
-// Only what a list needs. The reasons and callers of all events are twenty times as much as everything else together, so they are asked
-// for when somebody looks at one item.
+// Only what a list needs. The reasons and callers of all events are twenty times as much as everything else together,
+// so they are asked for when somebody looks at one item.
 function brief(whole) {
   // Whose code or host it is, which only makes sense together with the site it is on.
   whole.party = partyOf(whole.kind === 'send' ? whole.url : whole.who?.url, session.pages.get(whole.page)?.url);
@@ -146,7 +147,8 @@ const withUploads = (groups) =>
     })),
   );
 
-// What slice.js reads. The counter of the engine knows nothing of callers or hosts, so with a filter it has to stay out.
+// What slice.js reads. The counter of the engine knows nothing of callers or hosts, so with a filter it has to stay
+// out.
 async function sliceSource(o) {
   const items = chosen({ ...o, from: undefined, until: undefined });
   const uploads = new Map();

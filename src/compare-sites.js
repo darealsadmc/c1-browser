@@ -1,4 +1,5 @@
-// Two recordings side by side: what one page reads, asks for, stores and runs that the other does not. The same site on two days, or two sites.
+// Two recordings side by side: what one page reads, asks for, stores and runs that the other does not. The same site on
+// two days, or two sites.
 import { buildNote, sayBuild } from './build.js';
 import { callsOf } from './counts.js';
 import { cutOf } from './cut-values.js';

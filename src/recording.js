@@ -211,8 +211,8 @@ export class RecordingReader {
     }
     return r;
   }
-  // Files that are read together count as one session, so it is said when they are not. The browser numbers the parts of
-  // a session from 1; a recording in one file has 0, and older ones have no number. `value` is the date at `time`.
+  // Files that are read together count as one session, so it is said when they are not. The browser numbers the parts
+  // of a session from 1; a recording in one file has 0, and older ones have no number. `value` is the date at `time`.
   #begin({ time, fields: { count, value } }) {
     const now = { count, time, clock: value - time / 1e6 };
     const last = this.#part;
@@ -249,7 +249,8 @@ export class RecordingReader {
       return r;
     }
     if (r.kind === 'PartBegin') this.#begin(r);
-    if (r.stream === 0) return r; // The browser process does not number its records: it writes them straight to the file.
+    // The browser process does not number its records: it writes them straight to the file.
+    if (r.stream === 0) return r;
     let s = this.#streams.get(key);
     if (!s || (s.ended && r.sequence === 0)) this.#streams.set(key, (s = { next: 0, ended: false }));
     if (r.sequence !== s.next) {

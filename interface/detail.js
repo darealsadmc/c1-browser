@@ -1,4 +1,5 @@
-// One item, one API or one script, completely: its facts, what brought it about, its code, and what was sent and answered.
+// One item, one API or one script, completely: its facts, what brought it about, its code, and what was sent and
+// answered.
 import { dump } from './copy.js';
 import { callsIn, callsOf } from './counts.js';
 import { ON, inWords, stopNames, stopRule, subject } from './rules.js';
