@@ -11,8 +11,8 @@
 const leaving = ({ returns, back, stop, pcs }) => (returns ? { returns, pcs } : back ? { back } : { stop });
 const targets = (end) => (end.test ? [...targets(end.yes), ...targets(end.no)] : end.go !== undefined ? [end.go] : []);
 
-// `doing`: gives the statement that keeps what a condition does when both of its ways are the same, or null when it only
-// gives a value.
+// `doing`: gives the statement that keeps what a condition does when both of its ways are the same, or null when it
+// only gives a value.
 export function structure(blocks, entry, doing = () => null) {
   const all = new Map(blocks.map((b) => [b.id, b]));
   const order = postorder(all, entry).reverse();

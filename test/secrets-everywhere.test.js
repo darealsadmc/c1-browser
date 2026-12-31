@@ -122,5 +122,8 @@ test('what a page keeps is known from the tape of a capture as well', async (t) 
   fs.rmSync(path.join(store.dir, 'recordings'), { recursive: true });
   const { total, recordings } = await call('search', { text: SECRETS.stored });
   assert.ok(total > 0, 'it stands in there');
-  assert.deepEqual(leaksIn(JSON.stringify(recordings), { stored: SECRETS.stored, stored_field: SECRETS.stored_field }), []);
+  assert.deepEqual(
+    leaksIn(JSON.stringify(recordings), { stored: SECRETS.stored, stored_field: SECRETS.stored_field }),
+    [],
+  );
 });

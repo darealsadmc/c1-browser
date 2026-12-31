@@ -80,7 +80,7 @@ function unitOf({ args: [object, key] }, pieces) {
   const id = object.v instanceof Ref ? object.v.id : object.v;
   const whole = { program: id, address: key };
   const isRest = (key.op === '&' || key.op === '%') && key.args[1].op === 'const' && isNumber(key.args[0].v);
-  if (!isRest) return whole;
+  if (!isRest) return backwards(whole, pieces);
   const [address] = key.args;
   const from = object.op === 'call' && object.pure ? object.callee : object.op === 'cell' ? object.args[0] : null;
   const picks = object.op === 'call' ? object.args : object.args.slice(1);
@@ -88,11 +88,32 @@ function unitOf({ args: [object, key] }, pieces) {
   if (!pieces.has(from.v.id)) pieces.set(from.v.id, new Ref(PIECES + pieces.size, 'pieces', ''));
   return { program: pieces.get(from.v.id).id, address, memory: pieces.get(from.v.id) };
 }
+// One that is read from its end, `C[C.length - 1 - p]`: its addresses go down, and `p` goes up. Then `p` is the
+// address, and the program is another one than the same list read forwards.
+function backwards(whole, pieces) {
+  const { program, address } = whole;
+  const { end, from } = fromEnd(address, program) ?? {};
+  if (!from || from.op === 'const' || !isIndex(from.v)) return whole;
+  const name = `${program}<${end}`;
+  if (!pieces.has(name)) pieces.set(name, new Ref(PIECES + pieces.size, 'pieces', ''));
+  return { program: pieces.get(name).id, address: from, memory: pieces.get(name) };
+}
+// { end, from } if a node is `end - from`, also as `length + (-1 - from)`, which is what at(-1 - from) reads.
+function fromEnd({ op, args }, id) {
+  if (op === '-' && isEnd(args[0], id)) return { end: args[0].v, from: args[1] };
+  if (op !== '+') return null;
+  const n = args.findIndex((a) => isEnd(a, id));
+  const inner = n >= 0 && fromEnd(args[1 - n], id);
+  return inner ? { end: inner.end + args[n].v, from: inner.from } : null;
+}
+const isEnd = (node, id) =>
+  node.op === 'const' || isLengthOf(node, id) || (/^[+-]$/.test(node.op) && node.args.every((a) => isEnd(a, id)));
 const PIECES = 1e9; // Numbers of programs in pieces, behind those of all objects
 const isFrom = (node, address) => comesFrom(node, address) || comesFrom(node, base(address));
 const comesFrom = (node, what) => node === what || isSamePlace(node, what) || node.args.some((a) => comesFrom(a, what));
 const isSamePlace = (a, b) => (a.op === 'cell' && a.cell !== null && a.cell === b.cell) || (a.op === 'reg' && a.code === b.code && a.name === b.name); // prettier-ignore
-const isLengthOf = ({ op, args }, id) => op === 'cell' && args[1].v === 'length' && args[0].v?.id === id;
+const isLengthOf = ({ op, args }, id) =>
+  op === 'cell' && args[1].v === 'length' && (args[0].v === id || (isNumber(id) && args[0].v?.id === id));
 // The name of a variable of the interpreter, or null for anything else.
 const placeName = (node, names) => {
   if (node.op === 'reg') return registerName(node.code, node.name);
@@ -102,6 +123,8 @@ const placeName = (node, names) => {
   return null;
 };
 // What an address was counted from, also when it was written to memory and read again on the way.
+// The values that a call was given. Of `f(...list)` and `[...list]` that is the list.
+const givenTo = ({ args }) => args.map((a) => (a.op === 'spread' ? a.args[0].v : a.v));
 const base = (node) => countedFrom(node).node;
 // The place in a list that an address was read from, if where it lies there was calculated: an interpreter that has its
 // calls in one list of its own keeps a position for each of them, such as `memory[frame + 4]`. Otherwise null.
@@ -1025,6 +1048,8 @@ function cut(records, dispatch, about, most) {
         const { program, address: from, memory } = unitAt(node);
         if (program === run.program && isIndex(from.v)) {
           const cell = memory ? `${program}.${from.v}` : node.cell;
+          // The operand of the instruction behind this one, which this one has written right before.
+          if (node.from && node !== step.read && !isAsRead && stretch.writes.has(cell)) return of(node.from);
           if (next && contains(node, next)) {
             stretch.reads.set(cell, v);
             return ['next', from.v - unitAt(next).address.v];
@@ -2007,7 +2032,7 @@ function cut(records, dispatch, about, most) {
   const lookedAt = (cell, object) => {
     const earlier = stretch.writes.get(cell);
     const { calls, looks, seen } = stretch;
-    const gets = ({ args }) => args.some((a) => a.v === object);
+    const gets = (node) => givenTo(node).includes(object);
     const those = looks.filter(({ node }) => gets(node));
     if (!those.length || those.some(({ since }) => since !== calls.length)) {
       // A call that is a step anyway saw what was there before.
@@ -2023,7 +2048,7 @@ function cut(records, dispatch, about, most) {
     const isFirst = calls.every((c) => stretch.asFirst.has(c));
     for (const { node } of those) {
       asSteps.add(node);
-      if (isFirst && !node.args.some((a) => written.has(a.v))) stretch.asFirst.add(node);
+      if (isFirst && !givenTo(node).some((v) => written.has(v))) stretch.asFirst.add(node);
     }
     calls.push(...those.map(({ node }) => node));
     // How many calls were there before each write, now that these are gone from the list.
@@ -2037,7 +2062,7 @@ function cut(records, dispatch, about, most) {
     const { calls, looks, writes } = stretch;
     if (!looks.length) return;
     const written = new Set([...writes.values()].flatMap(({ target }) => (target ? [target[0].v] : [])));
-    const those = looks.filter(({ node }) => node.args.some((a) => written.has(a.v)) && contains(asked, node));
+    const those = looks.filter(({ node }) => givenTo(node).some((v) => written.has(v)) && contains(asked, node));
     if (those.every(({ since }) => since === calls.length)) makeSteps(those);
   };
   // Whether the instruction itself took away what was there. What it finds behind that says nothing of the time before.
@@ -2171,7 +2196,7 @@ function cut(records, dispatch, about, most) {
     if (step !== was) return picked(node, node.args[0]);
     if (!stretch || f.outside) return;
     if (!node.pure) stretch.calls.push(node);
-    else if (node.args.some((a) => a.v instanceof Ref)) stretch.looks.push({ node, since: stretch.calls.length });
+    else if (givenTo(node).some((v) => v instanceof Ref)) stretch.looks.push({ node, since: stretch.calls.length });
   };
   // A function with a loop, such as one that reads a number bit by bit, can be called more than once by one handler.
   // What comes behind the loop depends on the call, so the calls that lead to it belong to its name.

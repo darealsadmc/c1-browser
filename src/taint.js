@@ -233,7 +233,8 @@ export class Taint {
   makerOf = (node) => this.#by.get(node);
   /**
    * What a text was put together of: [{ node, start, end, map, put }], or undefined when nobody knows. `start` and
-   * `end` are characters of the text. `map` turns characters behind `start` into those of the piece, where it was encoded.
+   * `end` are characters of the text. `map` turns characters behind `start` into those of the piece, where it was
+   * encoded.
    * `put` is the step in which the script wrote the piece into the object or list that became the text. A constant of a
    * literal has no node.
    */

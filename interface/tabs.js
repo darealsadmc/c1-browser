@@ -34,6 +34,11 @@ export function tabs(kind, parts, lead) {
     button.classList.toggle('soft-tab', !n);
     button.replaceChildren(title, ...(n > 1 ? [el('span', { class: 'soft' }, ` ${n}`)] : []));
   };
-  const strip = el('div', { class: 'tabs', role: 'tablist', 'aria-label': lead }, lead && el('strong', {}, lead), ...buttons);
+  const strip = el(
+    'div',
+    { class: 'tabs', role: 'tablist', 'aria-label': lead },
+    lead && el('strong', {}, lead),
+    ...buttons,
+  );
   return { node: el('div', { class: 'tabbed' }, strip, ...panels), count };
 }

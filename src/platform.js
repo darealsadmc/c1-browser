@@ -1,5 +1,5 @@
-// What the reading code needs from its surroundings. The C1 page inside the browser has its own file of this name (interface/platform.js),
-// so recording.js, engine.js, cause.js and wire.js run in both places unchanged.
+// What the reading code needs from its surroundings. The C1 page inside the browser has its own file of this name
+// (interface/platform.js), so recording.js, engine.js, cause.js and wire.js run in both places unchanged.
 import { Buffer } from 'node:buffer';
 import os from 'node:os';
 import v8 from 'node:v8';
@@ -12,12 +12,12 @@ export const { crc32 } = zlib;
 const LIMIT = 256 << 20; // A small answer can unpack into a huge one.
 const options = { maxOutputLength: LIMIT };
 const UNPACK = {
-  gzip: b => zlib.gunzipSync(b, options),
-  'x-gzip': b => zlib.gunzipSync(b, options),
-  br: b => zlib.brotliDecompressSync(b, options),
-  zstd: b => zlib.zstdDecompressSync(b, options),
+  gzip: (b) => zlib.gunzipSync(b, options),
+  'x-gzip': (b) => zlib.gunzipSync(b, options),
+  br: (b) => zlib.brotliDecompressSync(b, options),
+  zstd: (b) => zlib.zstdDecompressSync(b, options),
   // Servers disagree about what this name means.
-  deflate: b => {
+  deflate: (b) => {
     try {
       return zlib.inflateSync(b, options);
     } catch {

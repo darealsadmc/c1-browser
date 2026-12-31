@@ -8,7 +8,7 @@ import { interfaceFiles } from '../scripts/interface.js';
 import { Session } from '../src/session.js';
 
 const recording = fs.readFileSync(path.join(import.meta.dirname, 'data/full.c1rec'));
-const read = piece => {
+const read = (piece) => {
   const session = new Session();
   for (let i = 0; i < recording.length; i += piece) session.feed(new Uint8Array(recording.subarray(i, i + piece)));
   return session;
@@ -20,19 +20,23 @@ test('a session is the same however its bytes arrive', () => {
   assert.ok(whole.items.length > 0);
   assert.deepEqual(pieces.items, whole.items);
   assert.deepEqual([...pieces.pages], [...whole.pages]);
-  assert.deepEqual(whole.items.map(i => i.id), whole.items.map((_, i) => i + 1));
+  assert.deepEqual(
+    whole.items.map((i) => i.id),
+    whole.items.map((_, i) => i + 1),
+  );
 });
 
 test('the browser reads bytes as Node does', async () => {
   const some = Uint8Array.from({ length: 300 }, (_, i) => i * 7);
   const [a, b] = [Ours.from(some), Buffer.from(some)];
-  for (const name of ['utf8', 'latin1', 'utf16le', 'hex', 'base64']) assert.equal(a.toString(name), b.toString(name), name);
+  for (const name of ['utf8', 'latin1', 'utf16le', 'hex', 'base64'])
+    assert.equal(a.toString(name), b.toString(name), name);
   assert.equal(a.subarray(3, 90).readUInt32LE(5), b.subarray(3, 90).readUInt32LE(5));
   assert.equal(a.readBigUInt64LE(9), b.readBigUInt64LE(9));
   assert.equal(a.readDoubleLE(17), b.readDoubleLE(17));
   assert.equal(crc32(some), zlib.crc32(some));
   assert.ok(Ours.concat([a, a]).subarray(300).equals(a));
-  assert.deepEqual([...await unpackLater('gzip', zlib.gzipSync(some))], [...some]);
+  assert.deepEqual([...(await unpackLater('gzip', zlib.gzipSync(some)))], [...some]);
   assert.equal(await unpackLater('unheard-of', some), null);
 });
 

@@ -83,8 +83,7 @@ export class Palette {
       const head = el('h3', {}, kind, el('span', { class: 'soft' }, more));
       return el('section', { role: 'group', 'aria-label': kind }, head, ...rows.map(line));
     };
-    const none =
-      !groups.length && el('p', { class: 'soft' }, isLooking ? 'Reading names…' : this.#nothing());
+    const none = !groups.length && el('p', { class: 'soft' }, isLooking ? 'Reading names…' : this.#nothing());
     this.#list.replaceChildren(...groups.map(part), ...(none ? [none] : []));
     this.#choose(Math.min(at, Math.max(0, this.#rows.length - 1)));
   }

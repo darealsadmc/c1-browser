@@ -4,8 +4,8 @@ import { Causes } from '../src/cause.js';
 import { desk } from './desk.js';
 import { shop } from './shop.js';
 
-const fn = name => ({ url: 'a.js', line: 1, column: 1, fn: name });
-const said = chain => chain.map(w => w.gap ?? `${w.what}${w.who ? `: ${w.who.fn}` : ''}`);
+const fn = (name) => ({ url: 'a.js', line: 1, column: 1, fn: name });
+const said = (chain) => chain.map((w) => w.gap ?? `${w.what}${w.who ? `: ${w.who.fn}` : ''}`);
 
 test('a chain goes from a worker through a message and a timer back to a click', () => {
   const causes = new Causes();
@@ -15,8 +15,13 @@ test('a chain goes from a worker through a message and a timer back to a click',
   causes.add('1:2', { task: 1, type: 5, name: 'Worker.onmessage', edge: 77 }, []);
   causes.add('1:2', { task: 2, type: 2, name: 'message', cause: 1 }, []);
   assert.deepEqual(said(causes.why('1:2', 2)), [
-    'the "message" event fired', 'a message arrived', 'sent the message: ask',
-    'a timer went off', 'set the timer, first for 300 ms: later', 'called from: onclick', 'the "click" event fired',
+    'the "message" event fired',
+    'a message arrived',
+    'sent the message: ask',
+    'a timer went off',
+    'set the timer, first for 300 ms: later',
+    'called from: onclick',
+    'the "click" event fired',
   ]);
 });
 
@@ -28,7 +33,11 @@ test('an event that waited in a queue is said once, and a script says who put it
   causes.add('1:1', { task: 3, type: 1, name: 'PendingScript' }, []);
   causes.add('1:1', { task: 4, type: 7, name: '', cause: 3 }, [], { url: 'b.js' });
   const chain = causes.why('1:1', 4);
-  assert.deepEqual(said(chain), ['the script ran for the first time: (top level)', 'a script had been fetched', 'the HTML asked for it']);
+  assert.deepEqual(said(chain), [
+    'the script ran for the first time: (top level)',
+    'a script had been fetched',
+    'the HTML asked for it',
+  ]);
   assert.equal(chain[0].who.url, 'b.js');
 });
 
@@ -48,7 +57,11 @@ test('messages that go back and forth say how often', () => {
     causes.sent(i, `1:${i % 2}`, i - 1, fn('ping'), [fn('ping')]);
     causes.add(`1:${(i + 1) % 2}`, { task: i, type: 5, name: 'Worker.onmessage', edge: i }, []);
   }
-  assert.deepEqual(said(causes.why('1:1', 200)), ['a message arrived', 'sent the message: ping', 'the last 2 steps, 199 more times']);
+  assert.deepEqual(said(causes.why('1:1', 200)), [
+    'a message arrived',
+    'sent the message: ping',
+    'the last 2 steps, 199 more times',
+  ]);
 });
 
 // A click starts poll(), which sets a timer for itself.
@@ -64,9 +77,16 @@ test('a page that polls still says what began it', () => {
   const round = ['a timer went off', 'set the timer, first for 50 ms: poll'];
   assert.deepEqual(polling(2), [...round, ...round, 'the "click" event fired']);
   for (const rounds of [3, 11, 30, 1500])
-    assert.deepEqual(polling(rounds), [...round, `the last 2 steps, ${rounds - 1} more times`, 'the "click" event fired']);
+    assert.deepEqual(polling(rounds), [
+      ...round,
+      `the last 2 steps, ${rounds - 1} more times`,
+      'the "click" event fired',
+    ]);
   const slower = polling(30, (i) => i * 100);
-  assert.deepEqual(slower.slice(2), ['the last 2 steps, 29 more times, with other times to wait', 'the "click" event fired']);
+  assert.deepEqual(slower.slice(2), [
+    'the last 2 steps, 29 more times, with other times to wait',
+    'the "click" event fired',
+  ]);
 });
 
 test('a chain that is not told to its end says so', () => {

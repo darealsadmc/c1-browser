@@ -42,7 +42,9 @@ function webp(bytes) {
 
 const COUNTERS = { GIF: gif, PNG: png, WebP: webp };
 
-/** The number of frames of a picture that moves, or nothing for one that does not. Of a cut file, those that are there. */
+/**
+ * The number of frames of a picture that moves, or nothing for one that does not. Of a cut file, those that are there.
+ */
 export function framesOf(format, bytes) {
   const frames = COUNTERS[format]?.(bytes) ?? 1;
   return frames > 1 ? frames : undefined;

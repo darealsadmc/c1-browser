@@ -54,7 +54,8 @@ const ORDER = page(`
   setTimeout(() => came('t0'), 5); setTimeout(() => came('t1'), 5.4);
 ${Array.from({ length: 38 }, (_, i) => `  setTimeout(() => came('u${i}'), 5 + Math.random() * 40);`).join('\n')}`);
 
-// The same for frames that write to their page, and for workers that write to a port. Each has something of its own to say when.
+// The same for frames that write to their page, and for workers that write to a port. Each has something of its own to
+// say when.
 const say = (where) =>
   `let n = 0; const say = () => { ${where}.postMessage(n); if (++n < 15) setTimeout(say, Math.random() * 4); }; say();`;
 const PORTS = page(`

@@ -62,7 +62,7 @@ export class Wire {
       if (kind === 'NetworkRequest' && f.url !== undefined) { r.id ??= f.request; r.process = f.process; if (f.method) r.method = f.method; r.hops.push({ url: f.url, at: time, ...(f.method && { method: f.method }) }); }
       else if (kind === 'NetworkRequest') { if (hop) Object.assign(hop, { method: f.method, sent: lines(f.headers) }); }
       else if (kind === 'NetworkResponse' && f.encoding !== undefined) r.encoding = f.encoding.split(',').filter(Boolean);
-      else if (kind === 'NetworkResponse') { if (hop) Object.assign(hop, { status: f.result, cached: !!f.flags, got: lines(f.headers) }); }
+      else if (kind === 'NetworkResponse') { if (hop) Object.assign(hop, { status: f.result, began: time, cached: !!f.flags, got: lines(f.headers) }); }
       else if (kind === 'NetworkData') (f.flags ? r.sent : r.got).add(f.offset, f.value);
       else if (kind === 'SocketData') (r.socket ??= new Socket()).add(f, time);
       else if (kind === 'NetworkEnd' && f.flags !== undefined) { this.#open.delete(f.task); r.socket = (r.socket ?? new Socket()).end(f.total, f.count); r.closed = { code: f.flags, reason: f.reason?.toString('utf8') ?? '' }; r.sent.end(0); r.got.end(0); done.push(finish(r, f.result, time)); }

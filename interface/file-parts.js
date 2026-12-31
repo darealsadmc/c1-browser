@@ -21,7 +21,8 @@ export async function partsOf(as, { format }, bytes) {
 }
 
 /**
- * What a row says of a file: { format, says, isOther, isText, picture }, or nothing when its bytes say nothing. `large`: the
+ * What a row says of a file: { format, says, isOther, isText, picture }, or nothing when its bytes say nothing.
+ * `large`: the
  * size of a picture that is not unpacked for a row. */
 export async function smallOf(bytes, type) {
   const file = fileIn(bytes, type);

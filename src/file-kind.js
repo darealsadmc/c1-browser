@@ -89,8 +89,10 @@ function endOf(format, bytes) {
 }
 
 /**
- * bytes: the file, or its beginning, type: its Content-Type. Gives { kind, format, type, isSound, width, height, frames,
- * after, says, isOther }: `frames` is there for a picture that moves, `after` bytes follow the end of the picture, `says` is a Content-Type that names another format,
+ * bytes: the file, or its beginning, type: its Content-Type. Gives { kind, format, type, isSound, width, height,
+ * frames,
+ * after, says, isOther }: `frames` is there for a picture that moves, `after` bytes follow the end of the picture,
+ * `says` is a Content-Type that names another format,
  * and `isOther` tells that it is even another kind of file. Nothing for a file that says of itself no more than its
  * Content-Type does.
  */
