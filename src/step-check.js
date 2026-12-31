@@ -122,12 +122,14 @@ const SIMPLE = {
   TestNull: [COMPARE, 1],
   TypeOf: [TYPE, -1],
 };
-const LEAVES = /^(PushContext|PopContext|Return|Jump(Constant)?|ThrowReferenceErrorIfTdzHole|SwitchOnSmiNoFeedback)$/;
+const LEAVES =
+  /^(PushContext|PopContext|Return|Jump(Constant)?|ThrowReferenceErrorIfTdzHole|SwitchOnSmiNoFeedback|StaModuleVariable)$/;
 const STORES = /^(Set(Named|Keyed)Property|Define(Named|Keyed)OwnProperty(InLiteral)?|StaInArrayLiteral)$/;
 const RESIZES = /^(push|pop|shift|splice|unshift)$/; // Built-in functions that make a list longer or shorter
 const MOVES_ENTRIES = /^(push|pop|shift|splice|unshift|reverse|sort)$/;
 // Bytecodes that change something without naming an object that they write to, or make one that is written so.
-const SPECIAL = /^(DeleteProperty(Sloppy|Strict)|StaLookupSlot|StaGlobal|CreateMappedArguments|CreateWithContext)$/;
+const SPECIAL =
+  /^(DeleteProperty(Sloppy|Strict)|StaLookupSlot|StaGlobal|StaModuleVariable|CreateMappedArguments|CreateWithContext)$/;
 
 // Of an instruction
 const WAITS = 1; // V8 says what comes out

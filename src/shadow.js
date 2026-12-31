@@ -1438,6 +1438,15 @@ export class Shadow {
         });
         return;
       }
+      // What a module exports is kept in its cells, for all functions in it. What it imports can change in between.
+      case 'LdaModuleVariable': {
+        const place = this.#variable({ context: `module ${f.code.script}`, slot: o[0] });
+        wait((v) => this.#load(...place, v));
+        return;
+      }
+      case 'StaModuleVariable':
+        this.#store(...this.#variable({ context: `module ${f.code.script}`, slot: o[0] }), acc);
+        return;
       case 'StaGlobal':
         this.#store(this.#ofPage(pool(0), acc.v), pool(0), acc);
         if (this.#frames.length === 1 && this.#paged.names.has(pool(0).v))

@@ -42,8 +42,8 @@ const tooMuch = (megabytes) => `it asked for more than the ${megabytes} MB that 
 // `fetch`: the bytecode that reads the VM's program, which then is in the trace as a whole.
 // `most`: how many bytes the trace may have. Without it as many as there is room for. `keep`: a file that gets the
 // recording as well. `before`: a script that runs first and is not in the trace, as on a page of which one script was
-// chosen.
-export async function traceOf(source, fetch, most, keep, { isWhole = false, before } = {}) {
+// chosen. `isModule`: it can export and wait, and import nothing.
+export async function traceOf(source, fetch, most, keep, { isWhole = false, before, isModule = false } = {}) {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'c1-vm-'));
   const out = path.join(folder, 'trace.c1rec');
   const script = path.join(folder, 'script.js');
@@ -51,6 +51,7 @@ export async function traceOf(source, fetch, most, keep, { isWhole = false, befo
   try {
     fs.writeFileSync(script, source);
     const args = [`--trace=${out}`, isWhole ? '--steps=all' : '--steps'];
+    if (isModule) args.push('--module');
     if (fetch) args.push(`--fetch=${fetch.start}.${fetch.offset}`);
     if (before) {
       const first = path.join(folder, 'before.js');
@@ -166,7 +167,8 @@ export function sourceOf(store, name, { hidden = [], alone = (job) => job(), kee
   }
   if (/\.[cm]?js$/.test(name) && fs.existsSync(name)) {
     const source = () => fs.readFileSync(name, 'utf8');
-    return { trace: (fetch) => traceOf(source(), fetch, undefined, keep), source };
+    const isModule = name.endsWith('.mjs');
+    return { trace: (fetch) => traceOf(source(), fetch, undefined, keep, { isModule }), source };
   }
   return { trace: async () => threadsOf(findRecording(store, name).files, hidden), isRecorded: true };
 }

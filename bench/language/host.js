@@ -9,6 +9,7 @@ import vm from 'node:vm';
 const [END, LOAD, OUT, FIRST] = [0, 1, 2, 3];
 const NAMES = ['x', 'y', 'z'];
 const UNUSED = 'unused';
+const EXPORTED = 'exported'; // An operation that uses this name is run in a module, which exports it
 
 const at = (input, k) => (k in input ? input[k] : UNUSED);
 const takes = (code, name) => new RegExp(`\\b${name}\\b`).test(code);
@@ -22,6 +23,7 @@ function instruction({ code }, opcode) {
 /**
  * The script that runs all operations with their input number `which`, and gives a list with their results. `given` is
  * all that it gets, one after the other. The same value must not be there twice, or nobody can tell which one was read.
+ * `isModule`: it only runs as a module.
  */
 export function hostOf(operations, which) {
   const program = operations.flatMap((_, n) => [
@@ -36,7 +38,8 @@ export function hostOf(operations, which) {
     `if (o === ${OUT}) { out.push(r[C[p + 1]]); p += 2; }`,
     ...operations.map((one, n) => instruction(one, FIRST + n)),
   ];
-  const script = `function host(C, a) {
+  const isModule = operations.some(({ code }) => takes(code, EXPORTED));
+  const script = `${isModule ? `export let ${EXPORTED};\n` : ''}function host(C, a) {
   const r = [], out = [];
   let p = 0;
   for (;;) {
@@ -45,7 +48,7 @@ export function hostOf(operations, which) {
   }
 }
 host([${[...program, END]}], ${JSON.stringify(given)});`;
-  return { script, given };
+  return { script, given, isModule };
 }
 
 const PATIENCE = 2000; // Milliseconds until a promise counts as one that never ends
@@ -82,7 +85,7 @@ export async function quietly(run) {
 /** What the operation gives for an input, without any VM. */
 export async function answerOf({ code }, input) {
   const names = NAMES.map((_, k) => JSON.stringify(at(input, k))).join(', ');
-  return settled(vm.runInThisContext(`((x, y, z) => (${code}))(${names})`));
+  return settled(vm.runInThisContext(`((x, y, z, ${EXPORTED}) => (${code}))(${names})`));
 }
 
 /** Why an operation cannot show anything, or null. */
