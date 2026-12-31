@@ -337,9 +337,10 @@ export const inputText = (changes) =>
  *              stopped the smallest input that led there, see src/more-ways.js
  * `detail`, `differs`, `unchanged`, `base` and `ways` can hold text of the page, everything else never does.
  * `base`: the one of an earlier trial, for a recording of its script.
+ * `isFoundPicked`: see entryOf(). Only what differs is tried once more like that.
  */
-export async function tryNewInputs(records, lifted, made, runScript, base) {
-  const trial = prepare(records, lifted, made, base);
+export async function tryNewInputs(records, lifted, made, runScript, base, isFoundPicked = !!base?.isFoundPicked) {
+  const trial = prepare(records, lifted, made, base, isFoundPicked);
   if (trial.why) return trial;
   const { entry, source, names, most } = trial;
   const isLeft = leavesAnswer(lifted);
@@ -409,6 +410,12 @@ export async function tryNewInputs(records, lifted, made, runScript, base) {
   };
   const [first, second] = [await confirmed(found.differing, again), await confirmed(others.differing, again)];
   const differs = first ?? (second && { ...second, isUnused: true });
+  if (differs && !base && !isFoundPicked) {
+    // `new VM(tables[n]).run(x)`: the program is the one for this table, so it is tried with run(x).
+    const inside = entryOf(records, lifted, made, names, true);
+    if (!inside.why && (inside.frame.code !== entry.frame.code || inside.frame.nth !== entry.frame.nth))
+      return tryNewInputs(records, lifted, made, runScript, base, true);
+  }
   const isConstant = found.answers.difference(new Set([answerOf(script[0])])).size === 0;
   const wasChanged = ({ path, value }) => found.stayed.some((changes) => isChanged(path, value, changes));
   const never = used.filter((one) => !wasChanged(one));
@@ -434,7 +441,7 @@ export async function tryNewInputs(records, lifted, made, runScript, base) {
     isLeft,
     isConstant,
     largest,
-    base: { source, bare: trial.bare, nth: entry.frame.nth, loop: entry.loop.nth, most },
+    base: { source, bare: trial.bare, nth: entry.frame.nth, loop: entry.loop.nth, most, isFoundPicked },
     ways: [...found.ways.values()],
     isEnough: !differs && !isConstant && found.stayed.length >= LEAST && !unchanged.some((u) => u.isInput),
   };
@@ -451,7 +458,7 @@ function leavesAnswer(lifted) {
 
 // { entry, source, names, most }: where the input goes in, the script with room for another one, the objects of the
 // program, and how many inputs there is time for. Or { why }.
-function prepare(records, lifted, made, base) {
+function prepare(records, lifted, made, base, isFoundPicked) {
   const [run] = lifted.runs;
   const isInPage = run.gave === undefined && writtenBy(lifted, run).size > 0 && leftInPage(lifted, run);
   if ((run.gave === undefined && !isInPage && !leavesAnswer(lifted)) || typeof run.gave === 'symbol')
@@ -460,7 +467,7 @@ function prepare(records, lifted, made, base) {
   if (text.why) return text;
   const { names, unknown } = peeled(made, lifted.globals);
   if (unknown.length) return { why: 'the program holds something that is not in the recording' };
-  const entry = entryOf(records, lifted, made, names);
+  const entry = entryOf(records, lifted, made, names, isFoundPicked);
   if (entry.why) return entry;
   if (base) {
     entry.frame.nth = base.nth;

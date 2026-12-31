@@ -42,22 +42,24 @@ const pathKey = (path) => JSON.stringify(path.map(String));
  *   ofProgram  texts of the paths that belong to the program or the interpreter and are no inputs
  *   unchanged  [{ name, why }]: what the program takes and nobody can change there
  * `made` is what decompile() gives for the first run, `names` the objects that its script builds, see src/peel.js.
+ * `isFoundPicked`: what lies in a list that an input found, `tables[n]`, counts as picked by it. Nobody can tell for
+ * sure, as a name that was decoded into a cache looks the same. So this is for who has seen a difference without it.
  */
-export function entryOf(records, lifted, made, names) {
+export function entryOf(records, lifted, made, names, isFoundPicked = false) {
   let found;
   begins('trial');
   const why = untilLimit(
     () => 'what ran before the VM began',
-    () => (found = entryIn(records, lifted, made, names)),
+    () => (found = entryIn(records, lifted, made, names, isFoundPicked)),
   );
   return found ?? { why };
 }
-function entryIn(records, lifted, made, names) {
+function entryIn(records, lifted, made, names, isFoundPicked) {
   const [run] = lifted.runs;
   const { stack, loop } = stackAt(records, lifted, run);
   if (!stack.some(isFunction)) return { why: 'the VM did not begin in a function that was called with anything' };
   const until = new Map(stack.map(({ code, last }) => [code.number, last?.offset]));
-  const about = { loop, run, globals: lifted.globals, until };
+  const about = { loop, run, globals: lifted.globals, until, isFoundPicked };
   const firstOf = (frames) => {
     let first = null;
     for (const frame of frames.slice(0, MOST_FRAMES)) {
@@ -108,8 +110,8 @@ function stackAt(records, { dispatch }, run) {
   return { stack, loop: stack.at(-1) };
 }
 
-function follow(records, made, names, { frame: { code, nth, given }, loop, run, globals, until }) {
-  const from = new Values(records, { code: code.number, nth, first: run.from, globals, until, program: run.program });
+function follow(records, made, names, { frame: { code, nth, given }, loop, run, ...about }) {
+  const from = new Values(records, { ...about, code: code.number, nth, first: run.from, program: run.program });
   from.to(run.from);
   from.learn(made.initial.cells);
   const inputs = new Map(); // Text of a path -> { path, value, params, cells }
@@ -297,8 +299,10 @@ class Values {
   #globals; // Number of an object -> its name in the page
   #page; // Number of the page
   #program; // Number of the list that the VM reads its program from, or the text
-  constructor(records, { code, nth, first, globals, until, program }) {
+  #isFoundPicked; // See entryOf()
+  constructor(records, { code, nth, first, globals, until, program, isFoundPicked }) {
     this.#program = program;
+    this.#isFoundPicked = isFoundPicked;
     this.#given.until = until;
     this.#globals = globals;
     this.#page = pageOf(globals);
@@ -450,10 +454,10 @@ class Values {
     if (!this.#within.has(object.id)) this.#within.set(object.id, []);
     this.#within.get(object.id).push(node);
   }
-  #load(node, { v: object }, { v: key }) {
+  #load(node, { v: object }, name) {
+    const { v: key } = name;
     if (!(object instanceof Ref)) return;
-    if (isObject(node.v) && (this.#given.chosen.has(object.id) || this.#isInput(node.args[1])))
-      this.#given.finds(node.v);
+    if (this.#isFoundPicked && (this.#given.chosen.has(object.id) || this.#isInput(name))) this.#given.finds(node.v);
     const place = this.#nameOf(`${object.id}.${String(key)}`);
     const held = this.#cells.get(place);
     // Also a variable that a function inside reads: that lies in a scope.
@@ -499,13 +503,13 @@ class Values {
   }
   // `n > 1 ? [4, 8] : [1, 2]`: with another input the script goes on with another object.
   #isFound(id) {
-    return this.#given.chosen.has(id) && !this.#paths.has(id);
+    return this.#isFoundPicked && this.#given.chosen.has(id) && !this.#paths.has(id);
   }
   // Not one that is read from the program, `boxes[code[p]]`: with another number there it is another program.
   #isInput(node) {
-    if (!this.#isTouched(node)) return false;
-    const parts = [...this.#partsOf(node).values()];
-    return this.#given.isPicked(node) || !parts.length || !parts.every((path) => this.isInside(path, this.#program));
+    if (this.#given.isPicked(node)) return true;
+    const isOutside = (path) => !this.isInside(path, this.#program);
+    return this.#isTouched(node) && [...this.#partsOf(node).values()].some(isOutside);
   }
   #cameIn(id) {
     if (this.#paths.has(id) || this.#changed.has(id)) return true;

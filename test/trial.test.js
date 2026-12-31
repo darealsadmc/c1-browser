@@ -335,3 +335,13 @@ for (const [where, [boxes, inside]] of Object.entries(BOXES))
     assert.equal(said.why, undefined);
     assert.ok(said.tried > 20 && said.stayed === said.tried, JSON.stringify(said));
   });
+
+test('a box that the program finds with a key of the caller is picked by no input', { skip }, async () => {
+  const said = await tried(`function machine(c, r, key) { let p = 0, out;
+    const boxes = [{ used: 0, f: () => { r[0] = r[0] * 3 + c[p++] | 0; } }, { used: 0, f: () => { r[0] ^= c[p++]; } },
+      { used: 0, f: () => { out = [r[0]]; } }, { used: 0, f: () => { r[0] = r[0] + 7 | 0; } }];
+    while (!out) { const box = boxes[c[p++] ^ key]; box.used++; box.f(); } return out[0]; }
+    machine([1, 5, 2, 0, 9, 2, 1, 4, 3], [5], 1)`);
+  assert.equal(said.why, undefined, said.detail);
+  assert.ok(said.tried > 20 && said.stayed === said.tried, JSON.stringify(said));
+});
