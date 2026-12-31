@@ -54,6 +54,16 @@ const CASES = {
     Promise.reject(Math.random()).catch((e) => out('c', e)); Promise.reject(Math.random()).then(null, (e) => out('t', e));`,
     { r: NOW, n: NOW, f: NOW, l: NOW, a: NOW, o: NOW, c: DICE, t: DICE },
   ],
+  'the functions of Promise are no reading': [
+    `const p = new Promise((ok) => ok(Math.random()));
+    (async () => { for await (const x of [Promise.resolve('a' + Date.now())]) out('i', x); })();
+    (async () => { try { for await (const x of [Promise.reject('a' + Date.now())]) x; } catch (e) { out('f', e); } })();
+    (async () => { const [a] = await Promise.allSettled([p, 'k']); out('s', a.value); })();
+    (async () => { const [a, b] = await Promise.allSettled([Promise.reject(5), 'k']); out('k', a.reason + b.value + b.status); })();
+    (async () => out('t', await Promise.try(() => Date.now())))();
+    (async () => out('p', await Promise.resolve(p)))();`,
+    { i: NOW, f: NOW, s: 'Math.random maybe', t: NOW, p: DICE },
+  ],
   'race can be any of them': [
     `Promise.race([Promise.resolve(Date.now()), Promise.resolve(Math.random())]).then((v) => out('r', v));`,
     { r: 'Date.now maybe, Math.random maybe' },

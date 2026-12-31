@@ -14,6 +14,8 @@ export const PASSES = words(
   substr substring tan tanh test toFixed toLowerCase toPrecision toReversed toSorted toSpliced toString toUpperCase
   trim trimEnd trimStart trunc unescape valueOf values with`,
 );
+// The same for functions of Promise itself. What they are given comes out of the promise, see src/taint-promises.js.
+export const PROMISES = words('all allSettled any race reject resolve try withResolvers');
 // And those that change what they are called on.
 export const CHANGES = words(
   'add clear copyWithin delete fill next pop push reverse set shift sort splice unshift return throw',

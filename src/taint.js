@@ -597,6 +597,10 @@ export class Taint {
     const found = this.#promises.settled(from);
     if (!found || found.op) return found;
     if (found.maker) return made([found.maker], 'settled');
+    if (found.parts) {
+      const parts = found.parts.map((one) => this.#settledWith(one, depth + 1) ?? CONSTANT);
+      return made([maybe(made(parts))], 'settled');
+    }
     if (found.some) return this.#oneOf(found.some.map((one) => this.#settledWith(one, depth + 1) ?? CONSTANT));
     if (!found.entries) return unknown('what a promise gave');
     const entries = new Map([...found.entries].map(([n, one]) => [n, this.#settledWith(one, depth + 1) ?? CONSTANT]));
@@ -1499,6 +1503,7 @@ export class Taint {
   }
   #passes = ({ fn, name, self, given = [] }) =>
     isCipher({ fn, name, self }) ||
+    (fn.what === 'native' && isNative(self?.v) && self.v.about === 'Promise' && known.PROMISES.has(name)) ||
     (fn.what === 'native' && this.#isAboutObject(name, self?.v, given)) ||
     (fn.what === 'native' &&
       (known.PASSES.has(name) || known.CHANGES.has(name) || known.isView(name)) &&
