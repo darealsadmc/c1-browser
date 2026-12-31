@@ -1,5 +1,6 @@
 //! What a formula gives at one moment of a trace.
 
+use super::kind::Kind;
 use super::{Formulas, Item, F};
 use crate::value::{int32, CutText, Sign, Val, SIGNS};
 use std::collections::HashMap;
@@ -21,12 +22,6 @@ pub trait Moment {
     fn here(&self) -> Option<f64>;
     fn opcode(&self) -> Option<Val>;
     fn threw(&self) -> Option<Val>;
-}
-
-const ONES: [&str; 14] =
-    ["neg", "not", "!", "bool", "number", "text", "i8", "u8", "i16", "u16", "i32", "u32", "clamped", "f32"];
-fn is_calculation(kind: &str) -> bool {
-    matches!(kind, "imul" | "!=" | "!==" | "f64") || ONES.contains(&kind) || SIGNS.iter().any(|(name, _)| *name == kind)
 }
 
 impl Formulas {
@@ -52,7 +47,7 @@ impl Formulas {
         };
         let number = if let Some(Val::Number(n)) = written { n } else { f64::NAN };
         let first = of(self.item(f, 0));
-        match kind.as_str() {
+        match kind.name() {
             "num" => return written,
             "op" => return at.read(self, at.program(), Val::Number(at.pc() + number)),
             "next" => return at.next().and_then(|next| at.read(self, at.program(), Val::Number(next + number))),
@@ -63,7 +58,7 @@ impl Formulas {
             "opcode" => return at.opcode(),
             "var" | "object" => {
                 let Some(Val::Text(name)) = written else { return None };
-                return if kind == "var" { at.variable(self, name) } else { at.object(self, name) };
+                return if kind == Kind::VAR { at.variable(self, name) } else { at.object(self, name) };
             }
             "result" => return at.result(number),
             "threw" => return at.threw(),
@@ -71,32 +66,12 @@ impl Formulas {
             | "spread" | "global" | "guest" => return None,
             "invoke" | "in" | "instanceof" => return at.known(f),
             "typeof" => {
-                let v = first.filter(|v| !v.is_other())?;
-                let name = match v {
-                    Val::Cut(_) => "string",
-                    Val::Object(_) if at.is_code(v) => "function",
-                    Val::Object(_) => "object",
-                    Val::Undefined => "undefined",
-                    Val::Null => "object",
-                    Val::Bool(_) => "boolean",
-                    Val::Number(_) => "number",
-                    Val::Text(_) => "string",
-                    Val::Thing(_) | Val::Other => return None,
-                };
+                let v = first?;
+                let name = if v.is_ref() && at.is_code(v) { "function" } else { self.type_of(v)? };
                 return Some(Val::Text(self.word(name)));
             }
             "isObject" => return first.map(|v| Val::Bool(matches!(v, Val::Object(_)))),
-            "pick" => {
-                let key = Item::Value(self.settled(first?)).key();
-                let items = self.items(f).to_vec();
-                for pair in items[1..].chunks(2) {
-                    let [Item::Formula(name), Item::Formula(gives)] = pair else { return None };
-                    if self.value(*name).is_some_and(|name| name.key() == key) {
-                        return if let Some(Item::Value(v)) = self.item(*gives, 0) { Some(v) } else { None };
-                    }
-                }
-                return None;
-            }
+            "pick" => return self.picked(f, first?),
             "call" => {
                 if let Some(v) = at.known(f) {
                     return Some(v);
@@ -109,15 +84,37 @@ impl Formulas {
         }
         let values: Option<Vec<Val>> = self.items(f).iter().map(|item| of(Some(*item))).collect();
         let values = values.filter(|all| !all.iter().any(|v| v.is_other()))?;
-        if kind == "cell" || kind == "char" {
+        if kind == Kind::CELL || kind == Kind::CHAR {
             let [object, key] = values[..] else { return None };
-            return self.cell(f, kind == "char", object, key, at);
+            return self.cell_of(f, kind == Kind::CHAR, object, key, at);
         }
         // Which number or text an object gives is only in the recording.
-        let is_asked = is_calculation(&kind) && values.iter().any(|v| v.is_ref());
-        self.calculated(&kind, &values, at.cuts()).or_else(|| at.known(f).filter(|_| is_asked))
+        let is_asked = kind.is_calculation() && values.iter().any(|v| v.is_ref());
+        self.calculated(kind.name(), &values, at.cuts()).or_else(|| at.known(f).filter(|_| is_asked))
     }
-    fn cell(&mut self, f: F, is_letter: bool, object: Val, key: Val, at: &mut impl Moment) -> Option<Val> {
+    /// What `typeof` gives, if it is no function
+    pub(crate) fn type_of(&self, v: Val) -> Option<&'static str> {
+        Some(match v {
+            Val::Cut(_) | Val::Text(_) => "string",
+            Val::Object(_) | Val::Null => "object",
+            Val::Undefined => "undefined",
+            Val::Bool(_) => "boolean",
+            Val::Number(_) => "number",
+            Val::Thing(_) | Val::Other => return None,
+        })
+    }
+    /// What a list in the code gives for this key
+    pub(crate) fn picked(&mut self, f: F, key: Val) -> Option<Val> {
+        let key = Item::Value(self.settled(key)).key();
+        for pair in self.items(f)[1..].chunks(2) {
+            let [Item::Formula(name), Item::Formula(gives)] = pair else { return None };
+            if self.value(*name).is_some_and(|name| name.key() == key) {
+                return if let Some(Item::Value(v)) = self.item(*gives, 0) { Some(v) } else { None };
+            }
+        }
+        None
+    }
+    fn cell_of(&mut self, f: F, is_letter: bool, object: Val, key: Val, at: &mut impl Moment) -> Option<Val> {
         // `object[[]]`: only the browser knows what the key is as a text.
         if key.is_ref() || matches!(key, Val::Thing(_)) {
             return at.known(f);
@@ -137,7 +134,7 @@ impl Formulas {
         }
     }
     /// A calculation with values that are known, and nothing where an object would have to become a number or a text
-    fn calculated(&mut self, kind: &str, values: &[Val], cuts: &[CutText]) -> Option<Val> {
+    pub(crate) fn calculated(&mut self, kind: &str, values: &[Val], cuts: &[CutText]) -> Option<Val> {
         let has_ref = values.iter().any(|v| v.is_ref());
         if let [a, b] = *values {
             let (sign, is_not) = match kind {

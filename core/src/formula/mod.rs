@@ -1,12 +1,14 @@
 //! Formulas of a decompiled program: what they are made of, what they give, and how they read. Every formula is there
-//! once and named by a number, and its parts have lower numbers than itself. So two are the same when their numbers are,
-//! what is shared is worked out once, and nothing here has to call itself for each level but the writing of text.
+//! once and named by a number, and its parts have lower numbers than itself. So two are the same when their numbers
+//! are, what is shared is worked out once, and nothing here has to call itself for each level but the writing of text.
 
 pub mod builtin;
 pub mod evaluate;
+pub mod kind;
 pub mod text;
 
-use crate::value::{Texts, Val};
+use crate::value::{Texts, Val, TYPES};
+use kind::{Kind, NAMES};
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
@@ -42,14 +44,15 @@ impl Item {
 }
 
 struct Node {
-    /// The name, such as `+` or `cell`, as a text
-    kind: u32,
+    kind: Kind,
     from: u32,
     count: u32,
     depth: u32,
     size: u64,
     is_whole: bool,
     is_number: bool,
+    looks_into: bool,
+    makes_list: bool,
 }
 #[derive(Default)]
 pub struct Formulas {
@@ -57,20 +60,29 @@ pub struct Formulas {
     text_numbers: HashMap<Vec<u16>, u32>,
     nodes: Vec<Node>,
     items: Vec<Item>,
+    /// What each is when all that is known in it is calculated, see src/flow/fold.rs
+    pub(crate) folded: HashMap<F, F>,
     /// By the hash of what it is made of the last one with it, and behind each the one before
     index: HashMap<u64, F>,
     before: Vec<F>,
 }
 
-const WHOLE: [&str; 17] =
-    ["|", "^", "&", "<<", ">>", ">>>", "not", "imul", "i8", "u8", "i16", "u16", "i32", "u32", "pc", "here", ""];
+const WHOLE: [&str; 16] =
+    ["|", "^", "&", "<<", ">>", ">>>", "not", "imul", "i8", "u8", "i16", "u16", "i32", "u32", "pc", "here"];
 const COUNTS: [&str; 11] = ["-", "*", "/", "%", "**", "|", "^", "&", "<<", ">>", ">>>"];
 /// So that no sum of a few is rounded
 const LARGEST: f64 = 2147483648.0;
 
 impl Formulas {
     pub fn new() -> Self {
-        Self { texts: Texts::new(), ..Self::default() }
+        let mut all = Self { texts: Texts::new(), ..Self::default() };
+        for (n, name) in TYPES.iter().enumerate() {
+            all.text_numbers.insert(name.encode_utf16().collect(), n as u32);
+        }
+        for name in NAMES {
+            all.word(name);
+        }
+        all
     }
     /// The one number that all equal texts have in here
     pub fn text_of(&mut self, units: &[u16]) -> u32 {
@@ -85,6 +97,11 @@ impl Formulas {
         let units: Vec<u16> = text.encode_utf16().collect();
         self.text_of(&units)
     }
+    /// Whether this text of `text_of` is the word
+    pub fn is_word(&self, text: u32, word: &str) -> bool {
+        let units: Vec<u16> = word.encode_utf16().collect();
+        self.text_numbers.get(&units) == Some(&text)
+    }
     /// A value whose text has the number that all equal ones have
     pub fn settled(&mut self, v: Val) -> Val {
         match v {
@@ -97,10 +114,10 @@ impl Formulas {
     }
 
     pub fn make(&mut self, kind: &str, items: &[Item]) -> F {
-        let kind = self.word(kind);
+        let kind = Kind(self.word(kind));
         self.make_as(kind, items)
     }
-    fn make_as(&mut self, kind: u32, items: &[Item]) -> F {
+    pub fn make_as(&mut self, kind: Kind, items: &[Item]) -> F {
         let items: Vec<Item> = items
             .iter()
             .map(|item| match item {
@@ -124,7 +141,8 @@ impl Formulas {
             }
             one = self.before[one as usize];
         }
-        let parts = || items.iter().filter_map(|item| if let Item::Formula(f) = item { Some(*f as usize) } else { None });
+        let part_of = |item: &Item| if let Item::Formula(f) = item { Some(*f as usize) } else { None };
+        let parts = || items.iter().filter_map(part_of);
         let node = Node {
             kind,
             from: self.items.len() as u32,
@@ -133,26 +151,32 @@ impl Formulas {
             size: parts().fold(1, |sum: u64, f| sum.saturating_add(self.nodes[f].size)),
             is_whole: false,
             is_number: false,
+            looks_into: false,
+            makes_list: false,
         };
         let f = self.nodes.len() as F;
         self.nodes.push(node);
         self.items.extend(items);
         self.before.push(self.index.insert(hash, f).unwrap_or(NONE));
         let (is_whole, is_number) = (self.find_whole(f), self.find_number(f));
-        self.nodes[f as usize].is_whole = is_whole;
-        self.nodes[f as usize].is_number = is_number;
+        let (looks_into, makes_list) = self.find_lists(f);
+        let node = &mut self.nodes[f as usize];
+        (node.is_whole, node.is_number) = (is_whole, is_number);
+        (node.looks_into, node.makes_list) = (looks_into, makes_list);
         f
     }
     pub fn constant(&mut self, v: Val) -> F {
-        self.make("num", &[Item::Value(v)])
+        self.make_as(Kind::NUM, &[Item::Value(v)])
     }
     pub fn number(&mut self, n: f64) -> F {
         self.constant(Val::Number(n))
     }
 
-    pub fn kind(&mut self, f: F) -> String {
-        let kind = self.nodes[f as usize].kind;
-        self.written(kind)
+    pub fn kind(&self, f: F) -> Kind {
+        self.nodes[f as usize].kind
+    }
+    pub fn is(&self, f: F, kind: Kind) -> bool {
+        self.kind(f) == kind
     }
     /// A text of `texts`. Half a pair becomes a mark, so this is for names and not for values.
     pub fn written(&mut self, text: u32) -> String {
@@ -175,10 +199,10 @@ impl Formulas {
         self.items(f).iter().filter_map(|item| if let Item::Formula(part) = item { Some(*part) } else { None })
     }
     /// What a constant is, and nothing for anything else
-    pub fn value(&mut self, f: F) -> Option<Item> {
-        if self.kind(f) == "num" { self.item(f, 0) } else { None }
+    pub fn value(&self, f: F) -> Option<Item> {
+        if self.is(f, Kind::NUM) { self.item(f, 0) } else { None }
     }
-    pub fn as_number(&mut self, f: F) -> Option<f64> {
+    pub fn as_number(&self, f: F) -> Option<f64> {
         match self.value(f) {
             Some(Item::Value(Val::Number(n))) => Some(n),
             _ => None,
@@ -208,15 +232,15 @@ impl Formulas {
     pub fn is_surely_number(&self, f: F) -> bool {
         self.nodes[f as usize].is_number
     }
-    fn is_whole_number(&mut self, f: F) -> bool {
+    fn is_whole_number(&self, f: F) -> bool {
         self.as_number(f).is_some_and(|n| n.fract() == 0.0 && n.abs() <= LARGEST)
     }
     fn find_whole(&mut self, f: F) -> bool {
         let kind = self.kind(f);
-        if WHOLE.contains(&kind.as_str()) || self.is_whole_number(f) {
+        if WHOLE.contains(&kind.name()) || self.is_whole_number(f) {
             return true;
         }
-        match (kind.as_str(), self.part(f, 0), self.part(f, 1)) {
+        match (kind.name(), self.part(f, 0), self.part(f, 1)) {
             ("+" | "-", Some(a), Some(b)) => self.items(f).len() == 2 && self.is_whole(a) && self.is_whole(b),
             ("cell", _, Some(key)) => {
                 let key = self.value(key);
@@ -229,12 +253,29 @@ impl Formulas {
     // A calculation can give a BigInt as well, but not with a number on one side.
     fn find_number(&mut self, f: F) -> bool {
         let kind = self.kind(f);
-        if kind == "number" || self.as_number(f).is_some() {
+        if kind == Kind::NUMBER || self.as_number(f).is_some() {
             return true;
         }
         let (Some(a), Some(b), 2) = (self.part(f, 0), self.part(f, 1), self.items(f).len()) else { return false };
         let (a, b) = (self.is_surely_number(a), self.is_surely_number(b));
-        if kind == "+" { a && b } else { COUNTS.contains(&kind.as_str()) && (a || b) }
+        if kind == Kind::ADD { a && b } else { COUNTS.contains(&kind.name()) && (a || b) }
+    }
+    /// Whether it can look into a whole list or object that it gets, and whether what it gives is a list that nobody
+    /// else has, or a text, which is no list
+    fn find_lists(&mut self, f: F) -> (bool, bool) {
+        let kind = self.kind(f);
+        if kind != Kind::CALL {
+            let looks_into = [Kind::INVOKE, Kind::IN, Kind::NEW, Kind::SPREAD, Kind::COPY, Kind::REST, Kind::TEXT];
+            return (looks_into.contains(&kind), kind == Kind::TEXT);
+        }
+        let name = self.name(f, 0).unwrap_or_default();
+        (!builtin::takes_letters(&name) && !builtin::is_of_math(&name), builtin::makes_list(&name))
+    }
+    pub fn looks_into(&self, f: F) -> bool {
+        self.nodes[f as usize].looks_into
+    }
+    pub fn makes_list(&self, f: F) -> bool {
+        self.nodes[f as usize].makes_list
     }
 
     /// a + b, with the constants behind a whole number added up
@@ -245,7 +286,7 @@ impl Formulas {
                 return self.constant(v);
             }
         }
-        if self.kind(a) == "+" && self.is_whole_number(b) {
+        if self.is(a, Kind::ADD) && self.is_whole_number(b) {
             if let (Some(first), Some(last)) = (self.part(a, 0), self.part(a, 1)) {
                 if self.is_whole_number(last) && self.is_whole(first) {
                     let more = self.as_number(last).unwrap_or(0.0) + self.as_number(b).unwrap_or(0.0);
@@ -253,11 +294,22 @@ impl Formulas {
                         return first;
                     }
                     let more = self.number(more);
-                    return self.make("+", &[Item::Formula(first), Item::Formula(more)]);
+                    return self.make_as(Kind::ADD, &[Item::Formula(first), Item::Formula(more)]);
                 }
             }
         }
-        self.make("+", &[Item::Formula(a), Item::Formula(b)])
+        self.make_as(Kind::ADD, &[Item::Formula(a), Item::Formula(b)])
+    }
+    /// It and everything in it, once each, each before those inside it, from left to right
+    pub fn walk(&self, f: F) -> Vec<F> {
+        let (mut seen, mut open, mut all) = (std::collections::HashSet::new(), vec![f], Vec::new());
+        while let Some(one) = open.pop() {
+            if seen.insert(one) {
+                all.push(one);
+                open.extend(self.parts(one).rev());
+            }
+        }
+        all
     }
     /// It and everything in it, once each, the innermost first
     pub fn within(&self, f: F) -> Vec<F> {

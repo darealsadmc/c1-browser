@@ -1,0 +1,111 @@
+// core/src/flow makes the same of random programs as src/flow.js: the same statements in the same order, the same
+// places that have to be right at the beginning, and the same parameters of functions.
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import { dropUnseen, inOrder, interfaces } from '../src/flow.js';
+import { programOf as built, skip } from './core.js';
+import { OWN, SHARED } from './flow-programs.js';
+import { cases, shorter, shortest, startOf, writtenAs } from './flow-shortened.js';
+
+const COUNT = Number(process.env.C1_COUNT ?? 2500);
+const SEED = Number(process.env.C1_SEED ?? 1);
+
+/** Formulas as src/bin/c1-compare.rs reads them */
+function told(v) {
+  if (Array.isArray(v)) return v[0] === 'num' && v.length > 3 ? ['num', told(v[1])] : v.map(told);
+  if (v === undefined) return { u: 0 };
+  if (typeof v === 'number' && (!Number.isFinite(v) || Object.is(v, -0)))
+    return { n: Object.is(v, -0) ? '-0' : `${v}` };
+  return v;
+}
+function toldEnd(end) {
+  if (end.test) return { test: told(end.test), yes: toldEnd(end.yes), no: toldEnd(end.no) };
+  const { go, back, returns } = end;
+  return { ...(go !== undefined && { go }), ...(back && { back }), ...(returns && { returns: told(returns) }) };
+}
+const toldStatement = ({ to, f, kept, wild, fn, flag, pcs }) => ({
+  to: told(to),
+  f: told(f),
+  ...(kept && { kept }),
+  ...(wild && { wild }),
+  ...(fn !== undefined && { fn }),
+  ...(flag && { flag: told(flag) }),
+  pcs,
+});
+const toldBlocks = (blocks) =>
+  blocks.map(({ id, body, end }) => ({ id, body: body.map(toldStatement), end: toldEnd(end) }));
+const toldAll = ({ functions }) => [...functions.values()].map(toldBlocks);
+const places = (all) => all.map((f) => JSON.stringify(told(f)));
+
+function lineOf({ entry, functions }, effects, same) {
+  const all = [...functions].map(([id, blocks]) => ({
+    id,
+    entry: id === 'main' ? entry : id,
+    blocks: toldBlocks(blocks),
+  }));
+  const pairs = effects.map(({ to, f }) => [told(to), told(f)]);
+  return JSON.stringify({ functions: all, own: OWN, shared: SHARED, same, effects: pairs });
+}
+function fromJavaScript(program, effects, same) {
+  const isSame = (a, b) => [a, b].every((f) => same.some((g) => JSON.stringify(f) === JSON.stringify(g)));
+  const started = startOf(program, isSame);
+  let helpers = 100;
+  const order = inOrder(effects, () => ['var', `t${++helpers}`], started.places);
+  const once = {
+    ...started,
+    functions: new Map([...started.functions].map(([id, blocks]) => [id, structuredClone(blocks)])),
+  };
+  shorter({ ...once, places: startOf({ ...once, functions: new Map(once.functions) }, isSame).places });
+  const { live } = shortest(started);
+  const faces = [...interfaces(started.functions, started.entry).values()];
+  return {
+    order: order.map(({ to, f }) => [told(to), told(f)]),
+    first: toldAll(once),
+    live: places([...live.values()]).sort(),
+    faces: faces.map(({ takes, gives }) => [takes.map(told), gives.map(told)]),
+    went: dropUnseen(started.functions, started.places, new Set(), live),
+    last: toldAll(started),
+  };
+}
+
+test('random programs become the same in Rust', { skip }, () => {
+  const folder = mkdtempSync(path.join(os.tmpdir(), 'c1-flow-'));
+  try {
+    const all = [...cases(SEED, COUNT)].map(({ seed, program }) => {
+      const written = writtenAs(program);
+      const effects = [...program.functions.values()].flat().flatMap((b) => b.body).filter((s) => !s.kept && s.to[0] !== 'unused').slice(0, 5); // prettier-ignore
+      const same =
+        seed % 5
+          ? []
+          : [
+              ['var', 'mem'],
+              ['var', 'heap'],
+            ]; // Views of the same bytes
+      return { seed, written, line: lineOf(program, effects, same), says: fromJavaScript(program, effects, same) };
+    });
+    const file = path.join(folder, 'lines');
+    writeFileSync(file, all.map(({ line }) => line).join('\n'));
+    const out = execFileSync(built('c1-compare'), ['flow', file], { encoding: 'utf8', maxBuffer: 1 << 29 }).split('\n');
+    const wrong = [];
+    for (const [n, { seed, written, says }] of all.entries()) {
+      const mine = JSON.parse(out[n]);
+      mine.live = mine.live.map((f) => JSON.stringify(f)).sort();
+      for (const what of Object.keys(says))
+        if (JSON.stringify(mine[what]) !== JSON.stringify(says[what])) {
+          wrong.push({ seed, what, written, says: JSON.stringify(says[what]), mine: JSON.stringify(mine[what]) });
+          break;
+        }
+    }
+    wrong.sort((a, b) => a.written.length - b.written.length);
+    const shown = wrong
+      .slice(0, 3)
+      .map((one) => `=${one.seed} ${one.what}\n${one.written}\nJavaScript ${one.says}\nRust       ${one.mine}`);
+    assert.equal(wrong.length, 0, `${wrong.length} of ${all.length} differ\n${shown.join('\n\n')}`);
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+});

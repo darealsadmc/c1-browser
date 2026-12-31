@@ -75,7 +75,7 @@ function maker(next) {
   return { of, value, formula };
 }
 
-/** What JSON cannot hold, as src/bin/c1-formula.rs reads it */
+/** What JSON cannot hold, as src/bin/c1-compare.rs reads it */
 function told(v) {
   if (Array.isArray(v)) return v[0] === 'num' && v.length > 3 ? ['num', told(v[1])] : v.map(told);
   if (v === OTHER) return { x: 0 };
@@ -137,7 +137,10 @@ test('random formulas give the same and read the same in Rust', { skip }, () => 
     const file = path.join(folder, 'lines');
     const all = cases();
     writeFileSync(file, all.map(({ line }) => line).join('\n'));
-    const lines = execFileSync(programOf('c1-formula'), [file], { encoding: 'utf8', maxBuffer: 1 << 28 }).split('\n');
+    const lines = execFileSync(programOf('c1-compare'), ['formulas', file], {
+      encoding: 'utf8',
+      maxBuffer: 1 << 28,
+    }).split('\n');
     const wrong = [];
     all.forEach(({ f, says }, n) => {
       const [gives, reads, about] = lines.slice(n * 3, n * 3 + 3);

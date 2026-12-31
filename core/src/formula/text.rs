@@ -1,6 +1,7 @@
 //! A formula as text that reads like JavaScript.
 
 use super::builtin::{is_of_math, is_of_texts};
+use super::kind::Kind;
 use super::{Formulas, Item, F};
 use crate::value::{text_of_number, Val};
 
@@ -177,21 +178,21 @@ impl<T: Names> Writer<'_, T> {
     }
     fn text(&mut self, f: F, outer: u8) -> String {
         let kind = self.all.kind(f);
-        let kind = kind.as_str();
         let number = if let Some(Item::Value(Val::Number(n))) = self.all.item(f, 0) { n } else { f64::NAN };
-        let plus = |name: &str| if number == 0.0 { name.to_owned() } else { format!("{name}+{}", text_of_number(number)) };
-        match kind {
+        let more = if number == 0.0 { String::new() } else { format!("+{}", text_of_number(number)) };
+        let plus = |name: &str| format!("{name}{more}");
+        match kind.name() {
             "num" => self.constant(f, outer),
             "op" => self.names.operand(number).unwrap_or_else(|| format!("op{}", text_of_number(number))),
             "pc" => self.names.address(number).unwrap_or_else(|| {
                 if number < 0.0 { format!("pc{}", text_of_number(number)) } else { plus("pc") }
             }),
             "here" => plus("here"),
-            "next" | "result" | "at" => format!("{kind}{}", text_of_number(number)),
-            "opcode" | "to" => kind.to_owned(),
+            "next" | "result" | "at" => format!("{}{}", kind.name(), text_of_number(number)),
+            "opcode" | "to" => kind.name().to_owned(),
             "var" | "object" => {
                 let name = self.item(self.all.item(f, 0));
-                let own = if kind == "var" { self.names.variable(&name) } else { self.names.object(&name) };
+                let own = if kind == Kind::VAR { self.names.variable(&name) } else { self.names.object(&name) };
                 own.unwrap_or(name)
             }
             "operand" | "global" | "guest" => self.item(self.all.item(f, 0)),
@@ -239,9 +240,11 @@ impl<T: Names> Writer<'_, T> {
                 }
             }),
             "call" => self.call(f, outer),
-            "number" if self.all.part(f, 0).is_some_and(|part| self.all.is_surely_number(part)) => self.part(f, 0, outer),
+            "number" if self.all.part(f, 0).is_some_and(|part| self.all.is_surely_number(part)) => {
+                self.part(f, 0, outer)
+            }
             "neg" | "not" | "!" | "bool" | "number" | "typeof" => {
-                let sign = match kind {
+                let sign = match kind.name() {
                     "neg" => "-",
                     "not" => "~",
                     "!" => "!",
@@ -269,7 +272,10 @@ impl<T: Names> Writer<'_, T> {
                 let [test, yes, no] = [(0, 3), (1, 2), (2, 2)].map(|(n, rank)| self.part(f, n, rank));
                 wrapped(format!("{test} ? {yes} : {no}"), 2, outer)
             }
-            _ => self.between(f, kind, outer),
+            _ => {
+                let name = self.all.written(kind.0);
+                self.between(f, &name, outer)
+            }
         }
     }
     fn between(&mut self, f: F, kind: &str, outer: u8) -> String {
@@ -301,7 +307,7 @@ impl<T: Names> Writer<'_, T> {
     fn invoke(&mut self, f: F) -> String {
         let (Some(callee), Some(this)) = (self.all.part(f, 0), self.all.part(f, 1)) else { return "?()".into() };
         let args = self.list(f, 2);
-        let is_method = self.all.kind(callee) == "cell" && self.all.part(callee, 0) == Some(this);
+        let is_method = self.all.is(callee, Kind::CELL) && self.all.part(callee, 0) == Some(this);
         let name = self.text(callee, 20);
         if is_method || self.is_undefined(this) {
             return format!("{name}({args})");

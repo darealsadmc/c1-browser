@@ -4,8 +4,8 @@ use super::Formulas;
 use crate::value::{int32, number_of_text, Val};
 
 /// The functions of Math in the V8 of this build
-const MATH: &str = " abs acos acosh asin asinh atan atanh atan2 ceil cbrt expm1 clz32 cos cosh exp floor fround hypot imul \
-    log log1p log2 log10 max min pow random round sign sin sinh sqrt tan tanh trunc f16round sumPrecise ";
+const MATH: &str = " abs acos acosh asin asinh atan atanh atan2 ceil cbrt expm1 clz32 cos cosh exp floor fround hypot \
+    imul log log1p log2 log10 max min pow random round sign sin sinh sqrt tan tanh trunc f16round sumPrecise ";
 fn is_in(list: &str, name: &str) -> bool {
     !name.contains(' ') && list.contains(&format!(" {name} "))
 }
@@ -22,6 +22,21 @@ pub fn is_static(name: &str) -> bool {
     const ALONE: &str = " parseInt parseFloat isNaN isFinite escape unescape encodeURI encodeURIComponent decodeURI \
         decodeURIComponent String Number Boolean BigInt ";
     is_of_math(name) || is_of_texts(name) || is_in(ALONE, name)
+}
+
+/// Whether it only takes numbers or letters. Every other method can look into a whole list or object that it gets, such
+/// as join(), slice(), indexOf() or JSON.stringify().
+pub fn takes_letters(name: &str) -> bool {
+    const ALL: &str = " charCodeAt codePointAt charAt substring substr fromCharCode fromCodePoint parseInt parseFloat ";
+    is_in(ALL, name)
+}
+/// Whether it gives a list that nobody else has, or a text, which is no list at all
+pub fn makes_list(name: &str) -> bool {
+    const LISTS: &str = " concat slice splice map filter flat flatMap split toReversed toSorted toSpliced with keys \
+        values entries getOwnPropertyNames ";
+    const TEXTS: &str = " join String stringify toString charAt fromCharCode fromCodePoint substring substr repeat \
+        padStart padEnd trim toUpperCase toLowerCase toFixed replace replaceAll ";
+    is_in(LISTS, name) || is_in(TEXTS, name)
 }
 
 /// The place in a text or a list that a value stands for: whole, and with its sign when it is infinite
@@ -139,7 +154,8 @@ impl Formulas {
     }
 }
 
-/// Only those that every machine calculates the same. V8 has its own sine and logarithm, whose last digit can be another.
+/// Only those that every machine calculates the same. V8 has its own sine and logarithm, whose last digit can be
+/// another.
 fn math(name: &str, args: &[f64]) -> Option<f64> {
     let a = args.first().copied().unwrap_or(f64::NAN);
     Some(match name {

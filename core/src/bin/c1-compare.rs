@@ -1,0 +1,362 @@
+//! c1-compare formulas FILE: works out and writes the formulas of a file, for test/core-formula.test.js. Every line has
+//! a formula and the moment at which it is asked about, and gets one with the value and one with the text.
+//!
+//! c1-compare flow FILE: shortens the programs of a file, one in each line, for test/core-flow.test.js.
+//!
+//! What JSON cannot hold is an object with one name: `{"u": 0}` is undefined, `{"n": "-0"}` a number, `{"b": "5"}` a
+//! BigInt, `{"o": 3}` an object, `{"x": 0}` a value that the recording did not keep.
+
+use c1_core::flow::live::interfaces;
+use c1_core::flow::order::{join, reachable};
+use c1_core::flow::places::Places;
+use c1_core::flow::{Block, End, Function, Id, Last, Statement};
+use c1_core::formula::evaluate::Moment;
+use c1_core::formula::text::{quoted, NoNames};
+use c1_core::formula::{Formulas, Item, F};
+use c1_core::ir::json::{read, Json};
+use c1_core::value::{number_of_text, text_of_number, CutText, Val};
+use std::collections::{HashMap, HashSet};
+use std::process::ExitCode;
+use std::{env, fs};
+
+type Told<T> = Result<T, String>;
+
+fn item(all: &mut Formulas, json: &Json) -> Told<Item> {
+    Ok(Item::Value(match json {
+        Json::Null => Val::Null,
+        Json::Bool(is) => Val::Bool(*is),
+        Json::Number(n) => Val::Number(*n),
+        Json::Text(text) => Val::Text(all.text_of(&text.units())),
+        Json::List(_) => return formula(all, json).map(Item::Formula),
+        Json::Object(fields) => match fields.first().map(|(name, value)| (name.as_str(), value)) {
+            Some(("u", _)) => Val::Undefined,
+            Some(("x", _)) => Val::Other,
+            Some(("n", value)) => Val::Number(number_of_text(value.text().unwrap_or(""))),
+            Some(("b", value)) => return Ok(Item::BigInt(all.word(value.text().unwrap_or("")))),
+            Some(("o", value)) => match value.count().ok_or("an object has no number")? as u32 {
+                n if n % 3 == 0 => Val::Cut(n / 3),
+                n => Val::Object(n),
+            },
+            _ => return Err("an unknown value".into()),
+        },
+    }))
+}
+fn formula(all: &mut Formulas, json: &Json) -> Told<F> {
+    let Some([Json::Text(kind), items @ ..]) = json.list() else { return Err("a formula has no name".into()) };
+    let items: Vec<Item> = items.iter().map(|one| item(all, one)).collect::<Told<_>>()?;
+    Ok(all.make(kind.as_str().unwrap_or(""), &items))
+}
+fn value(all: &mut Formulas, json: &Json) -> Told<Val> {
+    match item(all, json)? {
+        Item::Value(v) => Ok(v),
+        _ => Err("this is no value".into()),
+    }
+}
+fn written(all: &mut Formulas, v: Option<Val>) -> String {
+    match v {
+        None => "unknown".into(),
+        Some(Val::Text(n)) => quoted(all.texts.units(n)),
+        Some(Val::Number(0.0)) if v.is_some_and(|v| matches!(v, Val::Number(n) if n.is_sign_negative())) => "-0".into(),
+        Some(Val::Number(n)) => text_of_number(n),
+        Some(Val::Bool(is)) => is.to_string(),
+        Some(Val::Object(n)) => format!("object {n}"),
+        Some(Val::Cut(n)) => format!("object {}", n * 3),
+        Some(Val::Undefined) => "undefined".into(),
+        Some(Val::Null) => "null".into(),
+        Some(v) => format!("{v:?}"),
+    }
+}
+
+/// Objects 0, 3, 6 … are texts that are not known whole, 1, 4, 7 … functions. A place gives what its number says.
+struct At {
+    numbers: HashMap<String, f64>,
+    values: Vec<Val>,
+    known: HashMap<F, Val>,
+    opcode: Option<Val>,
+    threw: Option<Val>,
+    cuts: Vec<CutText>,
+}
+impl At {
+    fn chosen(&self, all: &mut Formulas, what: Val) -> Option<Val> {
+        let text = all.texts.text_of(what);
+        let sum = all.texts.units(text).iter().fold(7usize, |sum, unit| (sum * 31 + usize::from(*unit)) % 9973);
+        self.values.get(sum % (self.values.len() + 1)).copied()
+    }
+}
+impl Moment for At {
+    fn read(&mut self, all: &mut Formulas, _: Val, key: Val) -> Option<Val> {
+        self.chosen(all, key)
+    }
+    fn variable(&mut self, all: &mut Formulas, name: u32) -> Option<Val> {
+        self.chosen(all, Val::Text(name))
+    }
+    fn object(&mut self, all: &mut Formulas, name: u32) -> Option<Val> {
+        self.chosen(all, Val::Text(name))
+    }
+    fn known(&self, f: F) -> Option<Val> {
+        self.known.get(&f).copied()
+    }
+    fn result(&self, n: f64) -> Option<Val> {
+        if n < 0.0 { None } else { self.values.get(n as usize).copied() }
+    }
+    fn is_code(&self, object: Val) -> bool {
+        matches!(object, Val::Object(n) if n % 3 == 1)
+    }
+    fn cuts(&self) -> &[CutText] {
+        &self.cuts
+    }
+    fn program(&self) -> Val {
+        Val::Object(2)
+    }
+    fn pc(&self) -> f64 {
+        self.numbers["pc"]
+    }
+    fn next(&self) -> Option<f64> {
+        self.numbers.get("next").copied()
+    }
+    fn here(&self) -> Option<f64> {
+        self.numbers.get("here").copied()
+    }
+    fn opcode(&self) -> Option<Val> {
+        self.opcode
+    }
+    fn threw(&self) -> Option<Val> {
+        self.threw
+    }
+}
+
+fn answer(all: &mut Formulas, line: &str) -> Told<()> {
+    let line = read(line)?;
+    let f = formula(all, line.get("f").ok_or("no formula")?)?;
+    let list = |name: &str| line.get(name).and_then(Json::list).unwrap_or(&[]);
+    let beginning = all.word("abc");
+    let mut at = At {
+        cuts: (0..2).map(|n| CutText { id: n * 3, length: 5000, beginning }).collect(),
+        numbers: HashMap::new(),
+        values: list("values").iter().map(|one| value(all, one)).collect::<Told<_>>()?,
+        known: HashMap::new(),
+        opcode: line.get("opcode").map(|one| value(all, one)).transpose()?,
+        threw: line.get("threw").map(|one| value(all, one)).transpose()?,
+    };
+    for name in ["pc", "next", "here"] {
+        if let Some(Json::Number(n)) = line.get(name) {
+            at.numbers.insert(name.into(), *n);
+        }
+    }
+    for pair in list("known") {
+        let Some([one, v]) = pair.list() else { return Err("known is no pair".into()) };
+        let (one, v) = (formula(all, one)?, value(all, v)?);
+        at.known.insert(one, v);
+    }
+    let v = all.evaluate(f, &mut at);
+    println!("{}", written(all, v));
+    println!("{}", all.text(f, &NoNames).unwrap_or_else(|| "too large".into()));
+    println!("{} {} {}", all.size(f), all.is_whole(f), all.is_surely_number(f));
+    Ok(())
+}
+/// The other way round: a formula as `formula` reads it
+fn told(all: &mut Formulas, f: F) -> String {
+    let mut out = format!("[{}", quoted(&name_of(all, all.kind(f).0)));
+    for item in all.items(f).to_vec() {
+        out.push(',');
+        out += &match item {
+            Item::Formula(part) => told(all, part),
+            Item::BigInt(digits) => format!("{{\"b\":{}}}", quoted(all.texts.units(digits))),
+            Item::Value(Val::Undefined) => "{\"u\":0}".into(),
+            Item::Value(Val::Other) => "{\"x\":0}".into(),
+            Item::Value(Val::Object(n)) => format!("{{\"o\":{n}}}"),
+            Item::Value(Val::Number(n)) if !n.is_finite() || n == 0.0 && n.is_sign_negative() => {
+                format!("{{\"n\":\"{}\"}}", written(all, Some(Val::Number(n))))
+            }
+            Item::Value(v) => written(all, Some(v)),
+        };
+    }
+    out + "]"
+}
+fn name_of(all: &mut Formulas, text: u32) -> Vec<u16> {
+    all.texts.units(text).to_vec()
+}
+fn list(all: &mut Formulas, formulas: &[F]) -> String {
+    let all: Vec<String> = formulas.iter().map(|f| told(all, *f)).collect();
+    format!("[{}]", all.join(","))
+}
+
+/// A program as test/core-flow.test.js writes it
+struct Program {
+    functions: Vec<Function>,
+    statements: u32,
+}
+impl Program {
+    fn id(all: &mut Formulas, json: Option<&Json>) -> Option<Id> {
+        json.and_then(Json::text).map(|text| all.word(text))
+    }
+    fn end(all: &mut Formulas, json: &Json) -> Told<End> {
+        if let Some(test) = json.get("test") {
+            let side = |name: &str| json.get(name).ok_or("a choice has one side");
+            let (yes, no) = (side("yes")?, side("no")?);
+            let (yes, no) = (Box::new(Self::end(all, yes)?), Box::new(Self::end(all, no)?));
+            return Ok(End::Choice { test: formula(all, test)?, yes, no, made_of: Vec::new() });
+        }
+        Ok(End::Last(Last {
+            go: Self::id(all, json.get("go")),
+            is_back: json.get("back").is_some(),
+            returns: json.get("returns").map(|f| formula(all, f)).transpose()?,
+            stop: json.get("stop").and_then(Json::text).map(str::to_owned),
+            made_of: Vec::new(),
+        }))
+    }
+    fn read(all: &mut Formulas, json: &Json) -> Told<Self> {
+        let mut program = Program { functions: Vec::new(), statements: 0 };
+        for one in json.get("functions").and_then(Json::list).unwrap_or(&[]) {
+            let mut blocks = Vec::new();
+            for b in one.get("blocks").and_then(Json::list).unwrap_or(&[]) {
+                let mut body = Vec::new();
+                for s in b.get("body").and_then(Json::list).unwrap_or(&[]) {
+                    program.statements += 1;
+                    body.push(Statement {
+                        id: program.statements,
+                        to: formula(all, s.get("to").ok_or("it writes nowhere")?)?,
+                        f: formula(all, s.get("f").ok_or("it writes nothing")?)?,
+                        is_kept: s.get("kept").is_some(),
+                        is_wild: s.get("wild").is_some(),
+                        runs: Self::id(all, s.get("fn")),
+                        flag: s.get("flag").map(|f| formula(all, f)).transpose()?,
+                        made_of: vec![f64::from(program.statements)],
+                    });
+                }
+                let id = Self::id(all, b.get("id")).ok_or("a block has no name")?;
+                blocks.push(Block { id, body, end: Self::end(all, b.get("end").ok_or("a block has no end")?)? });
+            }
+            let id = Self::id(all, one.get("id")).ok_or("a function has no name")?;
+            let entry = Self::id(all, one.get("entry")).ok_or("a function has no beginning")?;
+            program.functions.push(Function { id, entry, blocks });
+        }
+        Ok(program)
+    }
+    fn addresses(made_of: &[f64]) -> String {
+        format!("[{}]", made_of.iter().map(|n| text_of_number(*n)).collect::<Vec<_>>().join(","))
+    }
+    fn told_end(all: &mut Formulas, end: &End) -> String {
+        match end {
+            End::Choice { test, yes, no, .. } => {
+                let (yes, no) = (Self::told_end(all, yes), Self::told_end(all, no));
+                format!("{{\"test\":{},\"yes\":{yes},\"no\":{no}}}", told(all, *test))
+            }
+            End::Last(last) => {
+                let mut parts = Vec::new();
+                parts.extend(last.go.map(|go| format!("\"go\":{}", quoted(&name_of(all, go)))));
+                parts.extend(last.is_back.then(|| "\"back\":true".to_owned()));
+                parts.extend(last.returns.map(|f| format!("\"returns\":{}", told(all, f))));
+                parts.extend(last.stop.as_ref().map(|why| format!("\"stop\":\"{why}\"")));
+                format!("{{{}}}", parts.join(","))
+            }
+        }
+    }
+    fn told(all: &mut Formulas, functions: &[Function]) -> String {
+        let mut out = Vec::new();
+        for one in functions {
+            let mut blocks = Vec::new();
+            for b in &one.blocks {
+                let mut body = Vec::new();
+                for s in &b.body {
+                    let mut parts = vec![format!("\"to\":{},\"f\":{}", told(all, s.to), told(all, s.f))];
+                    parts.extend(s.is_kept.then(|| "\"kept\":true".to_owned()));
+                    parts.extend(s.is_wild.then(|| "\"wild\":true".to_owned()));
+                    parts.extend(s.runs.map(|id| format!("\"fn\":{}", quoted(&name_of(all, id)))));
+                    parts.extend(s.flag.map(|f| format!("\"flag\":{}", told(all, f))));
+                    parts.push(format!("\"pcs\":{}", Self::addresses(&s.made_of)));
+                    body.push(format!("{{{}}}", parts.join(",")));
+                }
+                let (id, end) = (quoted(&name_of(all, b.id)), Self::told_end(all, &b.end));
+                blocks.push(format!("{{\"id\":{id},\"body\":[{}],\"end\":{end}}}", body.join(",")));
+            }
+            out.push(format!("[{}]", blocks.join(",")));
+        }
+        format!("[{}]", out.join(","))
+    }
+}
+
+fn shortened(all: &mut Formulas, line: &str) -> Told<()> {
+    let line = read(line)?;
+    let of = |name: &str| line.get(name).and_then(Json::list).unwrap_or(&[]);
+    let Program { mut functions, mut statements } = Program::read(all, &line)?;
+    let own = of("own").iter().map(|f| formula(all, f)).collect::<Told<HashSet<F>>>()?;
+    let shared: HashSet<u32> = of("shared").iter().filter_map(Json::text).map(|name| all.word(name)).collect();
+    let same = of("same").iter().map(|f| formula(all, f)).collect::<Told<HashSet<F>>>()?;
+    let mut effects = Vec::new();
+    for pair in of("effects") {
+        let Some([to, f]) = pair.list() else { return Err("an effect is no pair".into()) };
+        effects.push((formula(all, to)?, formula(all, f)?));
+    }
+    let main = all.word("main");
+    let mut places = Places::new(all, own, shared, Box::new(move |_, a, b| same.contains(&a) && same.contains(&b)));
+    places.see(functions.iter().flat_map(|one| &one.blocks).flat_map(|b| &b.body));
+    let mut helpers = 100;
+    let order = places.in_order(&effects, &mut |all| {
+        helpers += 1;
+        let name = all.word(&format!("t{helpers}"));
+        all.make("var", &[Item::Value(Val::Text(name))])
+    });
+    for one in &mut functions {
+        one.blocks = join(std::mem::take(&mut one.blocks), one.entry);
+    }
+    let takes = HashMap::new();
+    let mut live = places.shorten(&mut functions, main, &takes);
+    let first = Program::told(places.all, &functions);
+    loop {
+        let mut is_changed = false;
+        for one in &mut functions {
+            is_changed |= places.gather_arguments(&mut one.blocks);
+        }
+        for one in &mut functions {
+            let mut next = || {
+                statements += 1;
+                statements
+            };
+            if places.gather_choices(&mut one.blocks, one.entry, &mut next) {
+                one.blocks = join(reachable(std::mem::take(&mut one.blocks), one.entry), one.entry);
+                is_changed = true;
+            }
+        }
+        if !is_changed {
+            break;
+        }
+        live = places.shorten(&mut functions, main, &takes);
+    }
+    let faces = interfaces(&mut places, &functions, main);
+    let went = places.drop_unseen(&mut functions, Some(&HashSet::new()), &live);
+    let all = places.all;
+    let order: Vec<String> = order.iter().map(|e| list(all, &[e.to, e.f])).collect();
+    let faces: Vec<String> =
+        faces.iter().map(|one| format!("[{},{}]", list(all, &one.takes), list(all, &one.gives))).collect();
+    let last = Program::told(all, &functions);
+    let (order, faces, live) = (order.join(","), faces.join(","), list(all, &live));
+    println!(
+        "{{\"order\":[{order}],\"first\":{first},\"live\":{live},\"faces\":[{faces}],\"went\":{went},\"last\":{last}}}"
+    );
+    Ok(())
+}
+
+fn main() -> ExitCode {
+    let mut given = env::args().skip(1);
+    let (what, path) = (given.next().unwrap_or_default(), given.next().unwrap_or_default());
+    let one = match what.as_str() {
+        "formulas" => answer,
+        "flow" => shortened,
+        _ => {
+            eprintln!("c1-compare formulas|flow FILE");
+            return ExitCode::FAILURE;
+        }
+    };
+    let done = fs::read_to_string(&path).map_err(|why| format!("{path}: {why}")).and_then(|text| {
+        let mut all = Formulas::new();
+        text.lines().try_for_each(|line| one(&mut all, line))
+    });
+    match done {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(why) => {
+            eprintln!("{why}");
+            ExitCode::FAILURE
+        }
+    }
+}

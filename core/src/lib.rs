@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 pub mod fault;
+pub mod flow;
 pub mod formula;
 pub mod ir;
 pub mod steps;
