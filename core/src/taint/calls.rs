@@ -3,7 +3,7 @@
 
 use super::at::{interface, units, whole, At, Got, Target, MOST_PARTS};
 use super::buffers::places_in;
-use super::lists::{place_in, Moved, Part};
+use super::lists::{cut_place, place_in, Moved, Part};
 use super::names::Facts;
 use super::parts::{places_of, Place};
 use super::sets::Set;
@@ -414,6 +414,7 @@ impl At<'_, '_, '_> {
                 let v = self.v_of(first);
                 let wanted = match v {
                     Val::Undefined | Val::Null => Val::Number(0.0),
+                    Val::Number(n) => Val::Number(cut_place(n)),
                     v => v,
                 };
                 let n = match wanted {

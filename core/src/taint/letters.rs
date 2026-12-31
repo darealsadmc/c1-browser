@@ -361,8 +361,7 @@ impl At<'_, '_, '_> {
                 self.part(of, from, from + count, chosen)
             }
             "at" => {
-                // As src/taint.js has it: a place that is not whole counts as the first one, see #618.
-                let start = place_in(Some(length as u64), self.number(first, 0.0)?).unwrap_or(0) as f64;
+                let start = place_in(Some(length as u64), self.number(first, 0.0)?)? as f64;
                 self.part(of, start, start + 1.0, chosen)
             }
             "trim" | "trimStart" | "trimEnd" => {

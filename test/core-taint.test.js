@@ -455,7 +455,7 @@ function randomLists(seed) {
     return ids.length ? pick(ids) : list(3);
   };
   const names = ['a', 'b', 'length2', '-1', -1, '01', 'x.1', 1.5, '3', '0', '4294967295', 5e9];
-  const place = (v) => node(pick([0, 1, 2, below(12), -1 - below(4), null, 1.5, real.get(v)?.length ?? 0]));
+  const place = (v) => node(pick([0, 1, 2, below(12), -1 - below(4), null, 1.5, -2.5, real.get(v)?.length ?? 0]));
   const given = (most) => Array.from({ length: below(most) }, some);
   // What V8 does with the real one says what it gives.
   const change = (v, name, nodesGiven, numbers = []) => {
@@ -493,7 +493,7 @@ function randomLists(seed) {
     reverse: () => change(one(), 'reverse', []),
     splice: () => {
       const v = one();
-      const [start, count] = [below(12) - 3, below(5)];
+      const [start, count] = [below(12) - 3 + pick([0, 0, 0.5]), below(5)];
       const more = given(3);
       change(v, 'splice', [node(start), node(count), ...more], [start, count, ...more]);
     },

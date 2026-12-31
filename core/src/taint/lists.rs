@@ -118,9 +118,17 @@ pub struct Lists {
     chosen: Table<Holder, Chosen>,
 }
 
-/// A place as slice and splice count it, from the end when it is negative. None when it cannot be told
+/// A number as V8 takes it for a place: cut towards zero, and what is no number is 0
+pub fn cut_place(n: f64) -> f64 {
+    if n.is_nan() {
+        0.0
+    } else {
+        n.trunc()
+    }
+}
+/// A place as slice and splice count it, from the end when it is negative. None when the length is not known
 pub fn place_in(length: Option<u64>, n: f64) -> Option<u64> {
-    let length = length.filter(|_| n.is_finite() && n.fract() == 0.0)? as f64;
+    let (length, n) = (length? as f64, cut_place(n));
     Some(if n < 0.0 { (length + n).max(0.0) } else { n.min(length) } as u64)
 }
 /// The number that was given, or `or` where nothing was

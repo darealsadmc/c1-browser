@@ -3,7 +3,7 @@
 
 use super::at::{whole, At, Target, Thing, Together, Touched, MOST_FILLED};
 use super::bytes::{Entry, Found, Kind, View};
-use super::lists::place_in;
+use super::lists::{cut_place, place_in};
 use super::names::{places, Facts};
 use super::sets::Set;
 use super::store::{Label, Of, What};
@@ -346,10 +346,10 @@ impl At<'_, '_, '_> {
         let Some(id) = self.id(v) else { return false };
         let at = |n: usize| given.get(n).copied();
         let (first, second, third) = (at(0), at(1), at(2));
-        // Behind the end is where the length is not known, and what is not whole is no place.
+        // Behind the end is where the length is not known.
         let start = self.place(length, first, length.map(|_| 0)).or_else(|| match self.v_of(first) {
             Val::Undefined | Val::Null => Some(0),
-            Val::Number(n) if n >= 0.0 => whole(n),
+            Val::Number(n) if cut_place(n) >= 0.0 => whole(cut_place(n)),
             _ => None,
         });
         let end = self.place(length, second, length);
