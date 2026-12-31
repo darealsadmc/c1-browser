@@ -52,6 +52,16 @@ for (const [name, { says, ...form }] of Object.entries(ALWAYS))
     isRight(make, vm);
   });
 
+test('a method that Node has and no browser is still asked for', { skip }, async (t) => {
+  const form = { object: 'Error', name: 'prepareStackTrace', given: 'r[0]', otherwise: 'r[0] = r[0] + 9 | 0' };
+  const vm = await read(script(form));
+  assert.doesNotMatch(vm.code, /left out/, vm.code);
+  const { prepareStackTrace } = Error;
+  t.after(() => (Error.prepareStackTrace = prepareStackTrace));
+  delete Error.prepareStackTrace; // As in the engine that made the recording
+  isRight(script(form), vm);
+});
+
 test('a method of the script itself is still asked for', { skip }, async () => {
   for (const name of ['twice', 'last']) {
     const make = script({ object: 'own', name, given: 'r[0]' });
