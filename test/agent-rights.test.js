@@ -296,7 +296,11 @@ test('a hidden site is not seen, whatever leads there', { skip, timeout: 90000 }
   await browser.allow({ level: 'act', sites: [], hidden: ['bank.localhost', 'shop.localhost'] });
   await agent.closed;
   // The file says where the new pipe is a moment after the old one ended.
-  const again = await until('the new pipe', () => browser.agent(), (x) => x.ask);
+  const again = await until(
+    'the new pipe',
+    () => browser.agent(),
+    (x) => x.ask,
+  );
   assert.equal((await again.targets()).filter((x) => x.url.includes('shop')).length, 0);
   // A list that cannot be read is refused, and what was hidden stays hidden.
   assert.equal(await browser.allow({ level: 'act', sites: [], hidden: ['not a site'] }), null);
@@ -304,7 +308,8 @@ test('a hidden site is not seen, whatever leads there', { skip, timeout: 90000 }
   assert.deepEqual((await browser.order('state')).agents.hidden, ['bank.localhost', 'shop.localhost']);
 });
 
-// ".bank.localhost" was taken before and hid nothing (finding 199). Seen passing with build 52, failing with an older one.
+// ".bank.localhost" was taken before and hid nothing (finding 199). Seen passing with build 52, failing with an older
+// one.
 for (const [written, todo] of [['.bank.localhost', 'needs build 52'], ['*.bank.localhost']])
   test(`"${written}" hides the site and all names under it`, { skip, todo, timeout: 60000 }, async (t) => {
     const { at } = await sites(t);
@@ -412,7 +417,11 @@ test('private windows are not seen', { skip, timeout: 60000 }, async (t) => {
   const person = await Cdp.connect(`ws://127.0.0.1:${port}${address}`);
   const { browserContextId } = await person.send('Target.createBrowserContext');
   const { targetId } = await person.send('Target.createTarget', { url: at('secret'), browserContextId });
-  await until('the page', () => browser.targets(), (all) => all.some((x) => x.title.startsWith('on secret')));
+  await until(
+    'the page',
+    () => browser.targets(),
+    (all) => all.some((x) => x.title.startsWith('on secret')),
+  );
   refused(await agent.ask('Target.attachToTarget', { targetId, flatten: true }));
   await agent.targets();
   assert.ok(!agent.heard.includes('secret') && !agent.heard.includes(targetId));
@@ -510,7 +519,17 @@ setTimeout(() => { console.log('said ' + words.join(' ')); process.exitCode = wo
   // A replay in a second browser. It has a state of its own and only one can be open.
   const place = '7:2:120';
   assert.ok((await agent.ask('C1.order', { order: `replay/${place}` })).error);
-  for (const wrong of ['', '1:2', '1:2:3:4', '1:2:+3', '1:2: 3', '1:-2:3', '1:2:0x3', '1::3', '1:2:99999999999999999999'])
+  for (const wrong of [
+    '',
+    '1:2',
+    '1:2:3:4',
+    '1:2:+3',
+    '1:2: 3',
+    '1:-2:3',
+    '1:2:0x3',
+    '1::3',
+    '1:2:99999999999999999999',
+  ])
     assert.equal(await browser.order(`replay/${encodeURIComponent(wrong)}`), null, wrong);
   assert.equal((await browser.order('state')).replay, undefined);
   assert.equal((await browser.order(`replay/${place}`)).replay.doing, true);

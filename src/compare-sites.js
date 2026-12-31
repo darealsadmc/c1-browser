@@ -28,7 +28,6 @@ const placeOf = (url) => {
   return u?.host ? `${u.host}${u.pathname}` : String(url).split(/[?#]/)[0].slice(0, 200);
 };
 
-
 // getParameter(1) and getParameter(2) are two questions, so each has values of its own.
 function note(reading, item, whole, kind = '', event) {
   if (!whole) {

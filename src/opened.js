@@ -55,7 +55,8 @@ export function findRecording(store, source) {
   if (browsed) return { files: browsed };
   // An address of another computer would make Windows log in there, and a page may have suggested it.
   if (/^[\\/]{2}/.test(name)) throw new Error('A recording must be on this computer');
-  if (!fs.existsSync(name)) throw new Error(`No recording ${name}. recordings lists what there is; "live" is the open browser`);
+  if (!fs.existsSync(name))
+    throw new Error(`No recording ${name}. recordings lists what there is; "live" is the open browser`);
   return fs.statSync(name).isDirectory() ? filesIn(name) : { files: [name] };
 }
 
@@ -120,7 +121,8 @@ function answersOf({ store, name, session, files, instance, older, begun, live, 
 }
 
 /** Of a hidden event or script. Which of the two it is, is not said. */
-export const GONE = 'This is of a site the person has hidden from agents, or of a private window, which agents never see';
+export const GONE =
+  'This is of a site the person has hidden from agents, or of a private window, which agents never see';
 
 // Opening takes a second or more, and questions come in rows. `open.running` tells about the open browser without
 // failing when there is none.
