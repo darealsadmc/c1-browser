@@ -219,6 +219,44 @@ for (const [name, [code, how]] of Object.entries(CHOSEN))
     );
     assert.deepEqual(new Set(from.map(([, one]) => one)), new Set(how ? [`Math.random:${how}`] : []));
   });
+// Written to an object, or under a name, that a reading chose: with the other one it would stand somewhere else.
+const WROTE = {
+  // [program, sources of what is handed out]
+  'a field of the first': ['O[r].a = 9; O[0].a', 'maybe'],
+  'a field of the second': ['O[r].a = 9; O[1].a', 'maybe'],
+  'a field read before': ['O[0].a; O[1].a; O[r].a = 9; O[0].a', 'maybe'],
+  'an object kept elsewhere': ['const x = O[0]; O[r].a = 9; x.a', 'maybe'],
+  'through a variable': ['const x = O[r]; x.a = 9; O[0].a', 'maybe'],
+  'through a function': ['((x) => { x.a = 9; })(O[r]); O[0].a', 'maybe'],
+  'through at()': ['O.at(r).a = 9; O[0].a', 'maybe'],
+  'an entry': ['L[r][0] = 8; L[0][0]', 'maybe'],
+  'an entry of a field': ['O[r].l[0] = 9; O[0].l[0]', 'maybe'],
+  'with push()': ['L[r].push(8); L[0].join()', 'maybe'],
+  'with reverse()': ['L[r].reverse(); L[0][0]', 'maybe'],
+  'with sort()': ['L[r].sort((a, b) => b - a); L[0][0]', 'maybe'],
+  'with Object.assign()': ['Object.assign(O[r], { a: 9 }); O[0].a', 'maybe'],
+  'a byte': ['const b = [new Uint8Array(1), new Uint8Array(1)]; b[r][0] = 9; b[0][0]', 'maybe'],
+  'bytes with fill()': ['const b = [new Uint8Array(1), new Uint8Array(1)]; b[r].fill(9); b[0][0]', 'maybe'],
+  'a Map': ['const m = [new Map([["k", 1]]), new Map()]; m[r].set("k", 9); m[0].get("k")', 'maybe'],
+  'an object under a chosen name': ['const m = { p: { a: 1 }, q: { a: 2 } }; m["pq"[r]].a = 9; m.p.a', 'maybe'],
+  'a chosen name': ['const o = { a: 1, b: 2 }; o["ab"[r]] = 9; o.a', 'maybe'],
+  'a chosen name read before': ['const o = { a: 1, b: 2 }; o.a; o["ab"[r]] = 9; o.a', 'maybe'],
+  'a chosen name in a copy': ['const o = { a0: 1, a1: 2 }; o["a" + r] = 9; ({ ...o }).a0', 'maybe'],
+  'another field': ['O[0].b = 7; O[r].a = 9; O[0].b'],
+  'another list': ['const P = [{ a: 3 }]; O[r].a = 9; P[0].a'],
+  'written again since': ['O[r].a = 9; O[0].a = 5; O[0].a'],
+  'a Map written again since': ['const m = [new Map(), new Map()]; m[r].set("k", 9); m[0].set("k", 5); m[0].get("k")'],
+  'a name written again since': ['const o = { a: 1, b: 2 }; o["ab"[r]] = 9; o.a = 4; o.a'],
+  'a name that this one cannot be': ['const o = { a0: 1, b: 2 }; o["a" + r] = 9; o.b'],
+  'only read': ['O[r].a; O[0].a + O[1].a'],
+};
+for (const [name, [code, how]] of Object.entries(WROTE))
+  test(`written where a reading chose it: ${name}`, { skip }, async () => {
+    const from = await handedOut(
+      `const r = (${R} * 2) | 0; ${OBJECTS} Symbol.for(String(eval(${JSON.stringify(code)})));`,
+    );
+    assert.deepEqual(new Set(from.map(([, one]) => one)), new Set(how ? [`Math.random:${how}`] : []));
+  });
 test('a reading in a chosen place has what chose it beside its own source', { skip }, async () => {
   const said = async (code) =>
     (await handedOut(`const r = (${R} * 2) | 0, l = ['q' + Date.now(), 'b']; ${code}`)).map(([, from]) => from);
