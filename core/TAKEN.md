@@ -195,4 +195,11 @@ The way `with the helpers of the lift` has the first helpers of `src/lift.js` as
 shown. Not shown, so not known to be the same: what `apply` and `call` in one another hand on, a borrowed `add` on
 something that is no collection, bound functions of the script that a built-in function calls, a row of flows that takes
 more than one round, and what is forgotten when nobody knows where something was written.
-C1 does not use them yet: they wait for the rest of the lift.
+
+Then came `list-ends`, `copied-lists`, `changerOf` of `moved-handlers`, and of `link-bytes` what the lift asks: `made`,
+`behind`, `part` and `others`. Its views of one memory have random programs of their own. 62 faults were planted, 44 were
+shown. Not shown: a list that gets its number later, the object that a borrowed method was read from, `delete` on a
+list, two memories that turn out to be one, and a view that begins between two elements of the first one. That a length
+is what was read before, and that a constant is counted from nothing, cannot be shown: the walk itself sees to it.
+
+C1 does not use any of this yet: it waits for the rest of the lift.

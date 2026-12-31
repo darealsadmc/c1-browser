@@ -220,9 +220,10 @@ impl<const IS_PROGRAM: bool> Digest<IS_PROGRAM> {
         if self.how & HELPED == 0 {
             return;
         }
-        let Said { nodes, values, numbers } = ask(&mut self.helped, s);
+        let Said { nodes, values, numbers, places } = ask(&mut self.helped, s);
         let mut more: Vec<u32> = values.into_iter().map(|v| self.value(s, v)).collect();
         more.extend(numbers.into_iter().map(of_number));
+        more.extend(places.into_iter().map(|cell| self.place(s, cell)));
         self.hear(s, "helped", &nodes, &more);
     }
     fn help_quietly(&mut self, s: &mut State, tell: impl FnOnce(&mut Helped, &mut State)) {
@@ -384,16 +385,19 @@ impl<const IS_PROGRAM: bool> Eyes for Digest<IS_PROGRAM> {
         if self.how & FOR_CODE != 0 {
             let more = [self.value(s, v), self.value(s, buffer), self.value(s, start), self.word(s, about)];
             self.hear(s, "view", &[], &more);
+            self.help(s, |helped, s| helped.view(s, v, buffer, start, s.words.text(about)));
         }
     }
     fn buffer_of(&mut self, s: &mut State, view: Val, buffer: Val) {
         let more = [self.value(s, view), self.value(s, buffer)];
         self.hear(s, "bufferOf", &[], &more);
+        self.help(s, |helped, s| helped.buffer_of(s, view, buffer));
     }
     fn part(&mut self, s: &mut State, of: Val, start: Val, v: Val) {
         if self.how & FOR_CODE != 0 {
             let more = [self.value(s, of), self.value(s, start), self.value(s, v)];
             self.hear(s, "part", &[], &more);
+            self.help(s, |helped, s| helped.part(s, of, start, v));
         }
     }
     fn counts(&mut self, s: &mut State, node: N) {
@@ -421,6 +425,7 @@ impl<const IS_PROGRAM: bool> Eyes for Digest<IS_PROGRAM> {
     fn numbered(&mut self, s: &mut State, was: Val, v: Val) {
         let more = [self.value(s, was), self.value(s, v)];
         self.hear(s, "numbered", &[], &more);
+        self.help_quietly(s, |helped, s| helped.numbered(s, was, v));
     }
     fn at(&mut self, s: &mut State) {
         let more = Self::place_now(s);
@@ -428,6 +433,7 @@ impl<const IS_PROGRAM: bool> Eyes for Digest<IS_PROGRAM> {
     }
     fn head(&mut self, s: &mut State, offset: u32) {
         self.hear(s, "head", &[], &[offset]);
+        self.help_quietly(s, |helped, _| helped.head());
         if self.how & CUT != 0 {
             s.cut();
         }
@@ -464,7 +470,7 @@ impl<const IS_PROGRAM: bool> Eyes for Digest<IS_PROGRAM> {
     }
     fn load(&mut self, s: &mut State, node: N, object: N, key: N) {
         self.hear(s, "load", &[node, object, key], &[]);
-        self.help(s, |helped, s| helped.load(s, node, key));
+        self.help(s, |helped, s| helped.load(s, node, object, key));
         self.help_quietly(s, |helped, s| helped.asks(s, key));
         self.cut_inside(s);
     }
@@ -493,7 +499,7 @@ impl<const IS_PROGRAM: bool> Eyes for Digest<IS_PROGRAM> {
     fn call(&mut self, s: &mut State, node: N) {
         let more = self.aside(s);
         self.hear(s, "call", &[node], &more);
-        self.help_quietly(s, |helped, s| helped.call(s, node));
+        self.help(s, |helped, s| helped.call(s, node));
     }
     fn makes_code(&mut self, s: &mut State, nodes: &[N]) {
         self.hear(s, "makesCode", nodes, &[]);
@@ -569,6 +575,9 @@ impl<const IS_PROGRAM: bool> Eyes for Digest<IS_PROGRAM> {
     }
     fn empty(&mut self, s: &mut State, length: N) {
         self.hear(s, "empty", &[length], &[]);
+    }
+    fn nodes(&mut self) -> Vec<N> {
+        self.helped.nodes()
     }
     fn swept(&mut self, s: &mut State) {
         self.helped.swept(s);
