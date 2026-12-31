@@ -56,5 +56,6 @@ export async function read(source, recorded) {
   const choice = await chooseVm(records, resultOf);
   if (!choice.chosen) return { state: 'none' };
   const { lifted, explained } = choice.chosen;
-  return { state: readingOf(choice).state, lifted, made: decompile(lifted, explained) };
+  const { state, why } = readingOf(choice);
+  return { state, why, lifted, made: decompile(lifted, explained) };
 }
