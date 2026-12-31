@@ -37,7 +37,7 @@ import { openParts } from './open-parts.js';
 import { headingOf, interpreterIn } from './program-heading.js';
 import { nameScopes } from './scope-copies.js';
 import { callDirectly, withoutKnownMethods } from './known-methods.js';
-import { Ref } from './shadow.js';
+import { objectWritten, READ_NOW, Ref } from './shadow.js';
 import { isStandard, RESERVED } from './standard.js';
 import { structure } from './structure.js';
 import { joined } from './untried-ways.js';
@@ -55,9 +55,7 @@ function asBlocks(b, helper, places) {
   if (threw) {
     const flag = helper();
     const names = threw.calls.map(() => helper());
-    threw.calls.forEach((f, n) =>
-      before.push({ to: names[n], f, kept: true, flag: n === names.length - 1 ? flag : null }),
-    );
+    threw.calls.forEach((f, n) => before.push({ ...madeBy(names[n], f), flag: n === names.length - 1 ? flag : null }));
     ways = ways.map((w) => ({
       ...w,
       names,
@@ -89,9 +87,9 @@ function asBlocks(b, helper, places) {
         body.push(...inTurn(all, helper, places));
       }
       const call = kept(named(f));
-      const { saved, save } = keeper(cutBy(ways[0], done.length + n, call, places), helper);
+      const { saved, save } = keeper(cutBy(ways[0], done.length + n, call, places, names), helper);
       keep({ saved, save });
-      body.push({ to: names[done.length + n], f: call, kept: true });
+      body.push(madeBy(names[done.length + n], call));
     }
     const speaks = (f) => kept(named(f));
     const after = ways.map((w) => ({
@@ -239,15 +237,22 @@ function keeper(isChanged, helper) {
   };
   return { saved, save };
 }
-// What the nth call of a way changes, if it takes the end off a list.
-const cutBy = (way, n, [, , list], places) =>
-  way.cuts.has(n) ? (g) => places.changes(['cell', list, num('length')], g) : () => false;
+// What the nth call of a way changes: how long a list is if it takes the end off, or anything in an object.
+const cutBy = (way, n, call, places, names) => {
+  if (way.cuts.has(n)) return (g) => places.changes(['cell', call[2], num('length')], g);
+  const object = objectWritten(call);
+  const any = ['cell', object, ['given', 'any place']];
+  return object ? (g) => places.changes(any, g) && !speaksOfLater(g, names, n) : () => false;
+};
+// The statement of a call. What was only read behind another call is one that can be moved and left out.
+const madeBy = (to, f) =>
+  f[0] === 'call' && f[1] === READ_NOW ? { to, f: ['cell', f[2], f[3]] } : { to, f, kept: f[0] !== 'guest' };
 // The calls of a way with what was written before each of them, and the effects after the last one. All formulas speak
 // of what was there when the instruction began, so what an early effect changes is kept for those that come later.
 function withCalls(w, { done, names, named, rest, helper, places }) {
   const out = [];
   let end = endWith(rest, named);
-  let calls = w.calls.map((f, n) => ({ to: names[done.length + n], f: named(f), kept: f[0] !== 'guest' }));
+  let calls = w.calls.map((f, n) => ({ to: names[done.length + n], f: named(f) }));
   let left = w.effects.map((e) => ({
     to: named(e.to),
     f: named(e.f),
@@ -272,8 +277,8 @@ function withCalls(w, { done, names, named, rest, helper, places }) {
     }
     out.push(...inTurn(early, helper, places));
     const call = calls.shift();
-    const saved = keepAll(keeper(cutBy(w, done.length + n, call.f, places), helper));
-    out.push(...saved.values(), call);
+    const saved = keepAll(keeper(cutBy(w, done.length + n, call.f, places, names), helper));
+    out.push(...saved.values(), madeBy(call.to, call.f));
   }
   return [end, inTurn(left, helper, places), out];
 }
