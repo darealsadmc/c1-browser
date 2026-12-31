@@ -99,7 +99,7 @@ export function statementsOf(seed) {
 async function tried(body, kind) {
   const source = KINDS[kind](body, '');
   try {
-    answer(source, RECORDED);
+    for (const inputs of [RECORDED, ...OTHERS]) answer(source, inputs);
   } catch {
     return { is: 'nothing' }; // Such as a name that is used before it is made
   }
@@ -138,6 +138,7 @@ async function one(seed) {
   const all = statementsOf(seed);
   const found = await tried([...all.lines, all.end].join(' '), kind);
   if (found.is === 'wrong') {
+    console.log(`=${seed} is wrong: ${found.why}`); // What follows can take long or fail
     const body = await smaller(all, kind);
     console.log(`WRONG =${seed} (${kind}): ${body}\n    ${(await tried(body, kind)).why}`);
   }
