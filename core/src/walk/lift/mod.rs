@@ -112,6 +112,8 @@ pub struct Chosen {
     pub is_kept: bool,
     pub is_pausing: bool,
     pub memories: Option<Rc<Lists>>,
+    pub site: u32, // The function that picks
+    pub count: u64,
 }
 
 /// Something that was asked: `outcome` is what came out

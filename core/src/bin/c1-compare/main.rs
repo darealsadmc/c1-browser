@@ -33,6 +33,8 @@
 //!
 //! c1-compare states FILE: what a VM held at every step, see states.rs.
 //!
+//! c1-compare verdict FILE: whether a lift is one of a VM, see verdicts.rs. `left`: what its runs left behind.
+//!
 //! What JSON cannot hold is an object with one name: `{"u": 0}` is undefined, `{"n": "-0"}` a number, `{"b": "5"}` a
 //! BigInt, `{"o": 3}` an object, `{"x": 0}` a value that the recording did not keep.
 
@@ -51,6 +53,7 @@ mod searches;
 mod settled;
 mod states;
 mod taint;
+mod verdicts;
 mod whole;
 mod written;
 
@@ -700,6 +703,8 @@ fn main() -> ExitCode {
         "keys" => keys::told,
         "states" => states::told,
         "lift" => whole::told_all,
+        "verdict" => verdicts::told_all,
+        "left" => verdicts::told_left,
         "instructions" => nodes::told_all,
         "one-name" => one_name::told_all,
         "regexp" => searches::searched,

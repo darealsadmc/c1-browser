@@ -6,7 +6,8 @@ use c1_core::formula::text::quoted;
 use c1_core::formula::{Formulas, F};
 use c1_core::ir::json::Json;
 use c1_core::lifted::{
-    Alias, Call, Caller, Copy, Ends, Id, Key, Lifted, Marks, Origin, Place, Run, Seen, Step, Stretch, Things, Write,
+    Alias, Beside, Call, Caller, Copy, Ends, Id, Key, Kind, Lifted, Marks, Origin, Picker, Place, Run, Seen, Step,
+    Stretch, Things, Write,
 };
 use c1_core::value::{CutText, Val};
 use std::collections::{HashMap, HashSet};
@@ -106,6 +107,7 @@ fn stretch(all: &mut Formulas, json: &Json) -> Told<Stretch> {
             low: one.get("low").and_then(number),
             since: one.get("since").and_then(Json::count).unwrap_or(0) as usize,
             is_handler: one.get("handler").is_some(),
+            is_unnamed: one.get("unnamed").is_some(),
             is_seen,
         });
     }
@@ -114,7 +116,10 @@ fn stretch(all: &mut Formulas, json: &Json) -> Told<Stretch> {
         let more = |name: &str| rest.first().and_then(|more| more.get(name));
         let marks = Marks { moves: more("moves").is_some(), is_tried: more("tried").is_some() };
         let key = more("key").map(|key| thing(all, key)).transpose()?;
-        s.calls.push(Call { f: formula(all, f)?, v: thing(all, v)?, key, marks });
+        let callee = more("callee").map(|callee| thing(all, callee)).transpose()?;
+        let given = more("given").and_then(Json::list).unwrap_or(&[]).iter();
+        let given = given.filter_map(Json::count).map(|id| id as u64).collect();
+        s.calls.push(Call { f: formula(all, f)?, v: thing(all, v)?, callee, given, key, marks });
     }
     for one in of(json, "aliases") {
         let Some([f, rest @ ..]) = one.list() else { return Err("an alias is empty".into()) };
@@ -134,8 +139,7 @@ fn stretch(all: &mut Formulas, json: &Json) -> Told<Stretch> {
     }
     for one in of(json, "aside") {
         let (at, v) = pair(one)?;
-        let is_scope = at.text().is_some_and(|text| text.starts_with('c'));
-        s.aside.push((place(all, at, !is_scope)?, thing(all, v)?));
+        s.aside.push((place(all, at, is_global(at))?, thing(all, v)?));
     }
     for one in of(json, "known") {
         let (f, v) = pair(one)?;
@@ -164,7 +168,7 @@ fn caller(all: &mut Formulas, json: &Json) -> Told<Caller> {
     let through = json.get("through").map(pair).transpose()?;
     Ok(Caller {
         run: count("run")?,
-        step: count("step")?,
+        step: count("step").ok(),
         stretch: count("stretch")?,
         call: count("call")?,
         callee: json.get("callee").map(|v| thing(all, v)).transpose()?,
@@ -195,6 +199,8 @@ pub fn lifted(all: &mut Formulas, json: &Json) -> Told<Lifted> {
         handlers: numbers(json, "handlers"),
         listed: numbers(json, "listed"),
         cuts: Vec::new(),
+        kinds: HashMap::new(),
+        collections: numbers(json, "collections"),
         sites: named_numbers(all, json, "sites")?,
         names: named_numbers(all, json, "names")?,
         spoken: named_numbers(all, json, "spoken")?,
@@ -203,8 +209,22 @@ pub fn lifted(all: &mut Formulas, json: &Json) -> Told<Lifted> {
         origins: HashMap::new(),
         start: all.word("start"),
         is_pausing: matches!(json.get("pausing"), Some(Json::Bool(true))),
-        beside: Default::default(),
+        beside: Beside {
+            cut: json.get("cut").and_then(Json::count).unwrap_or(0) as usize,
+            total: json.get("total").and_then(Json::count).unwrap_or(0) as u64,
+            unseen: of(json, "unseen").iter().map(|v| thing(all, v)).collect::<Told<_>>()?,
+            ..Beside::default()
+        },
+        picker: Picker {
+            code: json.get("picker").and_then(Json::count).unwrap_or(0) as u32,
+            count: json.get("count").and_then(Json::count).unwrap_or(0) as u64,
+        },
     };
+    for kind in of(json, "kinds") {
+        let Some([id, what, about]) = kind.list() else { return Err("a kind has three parts".into()) };
+        let id = id.count().ok_or("this is no number of an object")? as u32;
+        one.kinds.insert(id, Kind { what: word(all, what)?, about: word(all, about)? });
+    }
     for cut in of(json, "cuts") {
         let count = |name| need(cut, name)?.count().ok_or_else(|| format!("{name} is no number"));
         one.cuts.push(CutText {
@@ -237,6 +257,7 @@ pub fn lifted(all: &mut Formulas, json: &Json) -> Told<Lifted> {
                 run.get("from").and_then(number).unwrap_or(f64::NEG_INFINITY),
                 run.get("until").and_then(number).unwrap_or(f64::INFINITY),
             ),
+            left: of(run, "left").iter().map(|at| place(all, at, is_global(at))).collect::<Told<_>>()?,
             outputs: of(run, "outputs").iter().map(|f| formula(all, f)).collect::<Told<_>>()?,
             unsaid: of(run, "unsaid").iter().map(|name| word(all, name)).collect::<Told<HashSet<_>>>()?,
             constants: of(run, "constants").iter().map(|name| word(all, name)).collect::<Told<HashSet<_>>>()?,
@@ -244,9 +265,9 @@ pub fn lifted(all: &mut Formulas, json: &Json) -> Told<Lifted> {
             named: of(run, "named").iter().map(|at| place(all, at, is_global(at))).collect::<Told<_>>()?,
             ahead: of(run, "ahead").iter().map(|name| word(all, name)).collect::<Told<_>>()?,
             entry: number(need(run, "entry")?).ok_or("a run begins nowhere")?,
-            gave: Val::Undefined,
-            got: Val::Undefined,
-            end: None,
+            gave: run.get("gave").map_or(Ok(Val::Undefined), |v| thing(all, v))?,
+            got: run.get("got").map_or(Ok(Val::Undefined), |v| thing(all, v))?,
+            end: run.get("end").map(|v| thing(all, v)).transpose()?,
             caller: run.get("caller").map(|json| caller(all, json)).transpose()?,
             values: run
                 .get("values")

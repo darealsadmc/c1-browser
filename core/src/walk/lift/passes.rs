@@ -55,6 +55,8 @@ pub fn lift(
         is_kept,
         is_pausing: false,
         memories,
+        site: one.site.0,
+        count: one.count,
     };
     let mut about = About::default();
     trace.look = 0;
@@ -338,6 +340,8 @@ impl<'r> Lift<'r> {
             handlers: HashSet::new(),
             listed: self.listed.iter().copied().collect(),
             cuts: Vec::new(),
+            kinds: HashMap::new(),
+            collections: HashSet::new(),
             sites,
             names: HashMap::new(),
             spoken: HashMap::new(),
@@ -347,6 +351,10 @@ impl<'r> Lift<'r> {
             start,
             is_pausing: self.chosen.is_pausing,
             beside: self.beside_of(s),
+            picker: lifted::Picker {
+                code: s.code.functions[self.chosen.site as usize].number,
+                count: self.chosen.count,
+            },
         };
         self.describes(s, &mut lifted);
         (std::mem::take(&mut self.all), lifted)
@@ -386,6 +394,22 @@ impl<'r> Lift<'r> {
                 lifted.handlers.insert(id);
             }
         }
+        let called = lifted.steps.iter().flat_map(|step| &step.stretches).flat_map(|x| &x.calls);
+        let ids = |v: Val| if let Val::Object(id) = v { Some(id) } else { None };
+        met.extend(called.filter_map(|call| call.callee).filter_map(ids));
+        met.extend(
+            lifted.runs.iter().flat_map(|run| [Some(run.gave), Some(run.got), run.end]).flatten().filter_map(ids),
+        );
+        for n in 0..s.objects.len() {
+            let Some(id) = told_id(s, Val::Object(n as u32)).filter(|id| met.contains(id)) else { continue };
+            let object = &s.objects[n];
+            let [what, about] = [object.what_word, object.about].map(|word| self.all.word(s.words.text(word)));
+            lifted.kinds.entry(id).or_insert(lifted::Kind { what, about });
+            if s.id_of(Val::Object(n as u32)).is_some_and(|holder| self.unproven.is_collection(holder)) {
+                lifted.collections.insert(id);
+            }
+        }
+        lifted.beside.unseen = s.unseen.all.clone().into_iter().map(|v| self.value(s, v)).collect();
         let callees: Vec<u32> = lifted
             .runs
             .iter()
@@ -422,7 +446,7 @@ impl<'r> Lift<'r> {
         name_outputs(&mut self.all, steps, n, &mut outputs);
         let caller = run.parent.as_ref().map(|parent| lifted::Caller {
             run: parent.run,
-            step: self.step_at.get(&parent.step).copied().unwrap_or(usize::MAX),
+            step: self.step_at.get(&parent.step).copied(),
             stretch: parent.stretch,
             call: parent.call,
             callee: parent.callee.is_ref().then(|| self.value(s, parent.callee)),
@@ -451,6 +475,7 @@ impl<'r> Lift<'r> {
             pc: run.kept.pc.map(|name| self.id_of_name(s, name)),
             things: run.things,
             time: (run.from as f64, run.until.map_or(f64::INFINITY, |until| until as f64)),
+            left: outputs.iter().map(|(at, _)| *at).collect(),
             outputs: outputs.into_iter().map(|(_, f)| f).collect(),
             constants: constants.into_iter().collect(),
             unsaid: unsaid.into_iter().collect(),

@@ -309,3 +309,14 @@ parts that Rust does not have yet taken out of the JavaScript by `test/lift-with
 - how a run ends, and the lists and variables that it began with
 
 C1 does not use any of this yet: it waits for these.
+
+`core/src/verdict` takes `src/is-vm.js`, `src/against.js`, `src/ordinary-picks.js`, and `signs` and `sameProgram` of
+`src/detect.js`: whether a place that picks code by numbers is the dispatcher of a VM. `test/core-verdict.test.js`
+compares both on random VMs, on code that only looks like one, and on lifts that were changed at random. A text of a
+formula that is too large to be read is told by the number of the formula there, so nothing is written out. C1 does not
+use it yet.
+
+`core/src/verdict/after.rs` and `comparison.rs` take `memoryAfter` and `recorded` of `src/recorded-result.js`: what lies
+in each place when a run is over, and the JavaScript that compares it with what a decompiled program gives. Running that
+JavaScript stays with the host. `test/core-left.test.js` compares both. Of 292 small faults in the JavaScript about 260
+show there. The rest are guards that change nothing, the limit of 50,000 values, and a list whose length nobody told.

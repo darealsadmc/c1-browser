@@ -45,7 +45,7 @@ pub struct UnprovenNumbers {
     collections: Set<Holder>,                 // Maps and sets that the script made
     /// Place in the code that counts up something unproven -> variable -> a node of it
     pub sites: HashMap<(u32, u32), HashMap<Option<Spot>, N>>,
-    known: Book<bool>,                        // Of a sum whether it is proven, and false of values from outside
+    known: Book<bool>, // Of a sum whether it is proven, and false of values from outside
 }
 impl UnprovenNumbers {
     /// Whether it is a number whatever is given to the script
@@ -182,14 +182,22 @@ impl UnprovenNumbers {
     pub fn forget(&mut self) {
         self.cells.clear();
     }
+    pub fn is_collection(&self, id: Holder) -> bool {
+        self.collections.contains(&id)
+    }
+    /// Whether a call made one is asked in both walks.
+    pub fn collects(&mut self, s: &State, n: N) {
+        let Some(call) = s.nodes.call(n).filter(|call| call.callee != NONE) else { return };
+        let is_one = matches!(s.about(s.v(call.callee)), "Map" | "WeakMap" | "Set" | "WeakSet");
+        if is_one && s.words.text(call.name) == "new" {
+            self.collections.extend(s.id_of(s.v(n)));
+        }
+    }
     /// After a call
     pub fn call(&mut self, s: &mut State, n: N, entries_of: &EntriesOf) {
         let Some(call) = s.nodes.call(n).filter(|call| call.callee != NONE) else { return };
         let is_new = s.words.text(call.name) == "new";
         let (mut does, mut given) = (s.v(call.callee), call.args.clone());
-        if is_new && matches!(s.about(does), "Map" | "WeakMap" | "Set" | "WeakSet") {
-            self.collections.extend(s.id_of(s.v(n)));
-        }
         if let Some((receiver, others)) = given.split_first().filter(|_| !is_new) {
             let others = others.iter().filter(|a| *a != receiver);
             given = std::iter::once(receiver).chain(others).copied().collect();
@@ -232,14 +240,7 @@ impl UnprovenNumbers {
         }
     }
     /// `++` counts this up at `site`.
-    pub fn counts(
-        &mut self,
-        s: &mut State,
-        is_program: &IsProgram,
-        n: N,
-        site: (u32, u32),
-        variable: Option<Spot>,
-    ) {
+    pub fn counts(&mut self, s: &mut State, is_program: &IsProgram, n: N, site: (u32, u32), variable: Option<Spot>) {
         if !self.has(s, is_program, n) {
             self.sites.entry(site).or_default().insert(variable, n);
         }

@@ -175,15 +175,20 @@ export function* liftsOf(seed, vm, lifted) {
 
 /**
  * `mode`: that of c1-compare. `lineOf`: the lift as a line for it. `foundIn`: what the JavaScript makes of the lift, as
- * c1-compare writes it. `more`: other scripts, [name, text][]. `withCopy`: see liftedFrom().
+ * c1-compare writes it. `more`: other scripts, [name, text][]. Each has to have a lift, except those in `without`.
+ * `withCopy`: see liftedFrom().
  */
-export async function compareLifts(t, mode, lineOf, foundIn, { more = [], withCopy } = {}) {
+export async function compareLifts(t, mode, lineOf, foundIn, { more = [], without = [], withCopy } = {}) {
   const [lines, says] = [[], []];
-  let [mine, vms, failed] = [0, 0, 0];
+  let [mine, vms, failed, untold] = [0, 0, 0, 0];
   const others = more.map(([name, script], n) => [SEED + 100_000 + n, name, script]);
   for (const [seed, vm, script] of [...scripts(), ...others]) {
     const first = script && (await liftedFrom(script, withCopy));
-    if (!first) continue;
+    // A random one can be too short for a VM. One that was written for this comparison has to be in it.
+    if (!first) {
+      assert.ok(without.includes(vm) || !others.some(([n]) => n === seed), `${vm} is not lifted`);
+      continue;
+    }
     vms++;
     for (const [name, lifted] of liftsOf(seed, vm, first)) {
       let line;
@@ -191,6 +196,7 @@ export async function compareLifts(t, mode, lineOf, foundIn, { more = [], withCo
         line = lineOf(lifted);
       } catch (e) {
         if (!(e instanceof Untold)) throw e;
+        untold++;
         continue;
       }
       const began = performance.now();
@@ -215,7 +221,7 @@ export async function compareLifts(t, mode, lineOf, foundIn, { more = [], withCo
     const out = execFileSync(built('c1-compare'), [mode, file], { encoding: 'utf8', maxBuffer: 1 << 29 });
     const rust = performance.now() - began;
     t.diagnostic(
-      `${vms} VMs, ${says.length} lifts, ${failed} impossible, JavaScript ${Math.round(mine)} ms, Rust with reading ${Math.round(rust)} ms`,
+      `${vms} VMs, ${says.length} lifts, ${failed} impossible, ${untold} not told, JavaScript ${Math.round(mine)} ms, Rust with reading ${Math.round(rust)} ms`,
     );
     const given = out.split('\n');
     const differ = says
