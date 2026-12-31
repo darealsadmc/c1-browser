@@ -25,7 +25,7 @@ use super::kept::{KeptByInstruction, KeptFormulas, Rewritten};
 use super::moved::CopiedLists;
 use super::names::{is_index, is_kept, Names, Pieces, PlaceName, Program, Unit};
 use super::node::{N, NONE};
-use super::place::{Holder, Key, Place};
+use super::place::{Holder, Key, Place, PIECES};
 use super::remembered::Lists;
 use super::state::{Called, State};
 use super::unproven::UnprovenNumbers;
@@ -352,6 +352,7 @@ pub struct Lift<'r> {
     fixed_lengths: Notes, // Reads of a length that is the same for every input
     unclear: Notes,       // Reads of what an instruction may have written itself, under a name nobody knows
     taken_away: Notes,    // What a step read behind the end of a list that it had made shorter
+    finders: HashSet<Holder>, // Regular expressions that read the program
     views: ViewsOfBytes,
     versions: HashMap<Opcode, Vec<u32>>, // What the handlers of an opcode did, each other one once
     contents: HashMap<String, u32>,     // Place of a function in the script -> what it does
@@ -412,5 +413,3 @@ impl Lift<'_> {
         self.stretch().shortest.get(&id).is_some_and(|length| key >= *length)
     }
 }
-/// Numbers of programs in pieces, which are no objects
-const PIECES: Holder = super::place::COPIES | 1 << 28;

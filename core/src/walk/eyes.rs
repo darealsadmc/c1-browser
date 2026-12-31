@@ -22,6 +22,10 @@ pub struct Glanced {
 pub trait Eyes {
     /// Texts and buffers can hold a program, so that each piece of them is followed letter by letter.
     const IS_PROGRAM: bool = false;
+    /// Whether this text or buffer does, where some can
+    fn is_program(&self, s: &mut State, v: Val) -> bool {
+        Self::IS_PROGRAM
+    }
     /// Whether a Map with numbers as its keys remembers what was decoded from the program
     fn is_memory(&self, id: Holder) -> bool {
         false

@@ -7,7 +7,7 @@ use super::code::{Code, Does, Function, Inner, Instruction, Kept, Literal, Slot}
 use super::forms::{Forms, FrameForms};
 use super::node::{Call, Kind, Node, Nodes, Op, N, NONE};
 use super::place::{
-    Holder, Key, Keys, Place, Set, Table, ASSIGN, BEFORE, COPIES, EVAL, GLOBAL, LENGTH, SCOPE, SLICE, UNNUMBERED,
+    Holder, Key, Keys, Place, Set, Table, ASSIGN, BEFORE, COPIES, EVAL, GLOBAL, LENGTH, PIECES, SCOPE, SLICE, UNNUMBERED,
 };
 use super::remembered::Remembered;
 use super::words::{What, Word, Words};
@@ -727,7 +727,7 @@ impl<'a> State<'a> {
     /// The object for a scope that there are copies of
     pub(super) fn copy_of(&mut self, scope: Holder) -> Result<Val, Fault> {
         let id = scope ^ SCOPE;
-        if id >= SCOPE - COPIES {
+        if id >= PIECES - COPIES {
             return Err(Fault::Wrong("the number of a scope"));
         }
         if let Some(v) = self.contexts.get(&(COPIES + id)) {
@@ -841,6 +841,7 @@ impl<'a> State<'a> {
             SLICE => Err("slice".into()),
             BEFORE.. => Err(format!("cbefore{}", holder - BEFORE)),
             SCOPE.. => Err(format!("c{}", holder - SCOPE)),
+            PIECES.. => Ok(1_000_000_000 + holder - PIECES),
             COPIES.. => Ok(2_000_000_000 + holder - COPIES),
             UNNUMBERED.. => Ok(1_500_000_000 + holder - UNNUMBERED),
             _ => Ok(holder),

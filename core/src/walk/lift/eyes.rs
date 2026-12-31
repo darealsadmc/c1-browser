@@ -8,9 +8,9 @@ use super::super::eyes::Eyes;
 use super::super::memory::MOST_PASSED;
 use super::super::moved::changer_of;
 use super::super::names::{is_index, Program};
-use super::super::node::{Kind as Made, Node, Op, CHAR, N, NONE};
+use super::super::node::{Kind as Made, Node, Op, CHAR, LOOKED_UP, N, NONE};
 use super::super::place::{Holder, Keys, Place};
-use super::super::remembered::is_memory;
+use super::super::remembered::is_memory_at;
 use super::super::state::{Called, Frame, State};
 use super::super::values_before::Name as ValueName;
 use super::super::words::{What, Word};
@@ -218,7 +218,8 @@ impl Lift<'_> {
         let (n, of, at) = (*s.nodes.get(node), s.v(object), s.v(key));
         let holder = s.id_of(of);
         let is_in_turn = holder.is_some_and(|id| self.stretch().shifted.contains_key(&id));
-        let is_memory = is_memory(s, node);
+        // The place that is read now: a variable can hold what came out of the program before.
+        let is_memory = is_memory_at(s, of, at);
         let is_of_object = is_kept(s, of, at);
         if self.has_formulas && (is_memory || is_of_object) {
             self.meet(s, object, key, false);
@@ -594,7 +595,8 @@ impl Lift<'_> {
         true
     }
     fn is_looked_up(s: &State, n: N) -> bool {
-        s.nodes.get(n).op == Op::Cell && !s.is_const(s.nodes.arg(n, 1)) || s.nodes.call(n).is_some()
+        let node = s.nodes.get(n);
+        if node.op == Op::Cell { !s.is_const(node.args[1]) } else { node.is(LOOKED_UP) }
     }
 }
 
@@ -641,7 +643,17 @@ impl Asks {
 }
 
 impl Eyes for Lift<'_> {
-    const IS_PROGRAM: bool = false;
+    const IS_PROGRAM: bool = true;
+    // Before a run begins nobody knows what its program is, so everything can be.
+    fn is_program(&self, s: &mut State, v: Val) -> bool {
+        self.run.is_none() || Lift::is_program(self, s, v)
+    }
+    // Where a regular expression that reads the program goes on is a position in it, and nothing that the program made.
+    fn finds(&mut self, s: &mut State, expression: Holder, text: Val) {
+        if self.run.is_some() && Lift::is_program(self, s, text) {
+            self.finders.insert(expression);
+        }
+    }
     fn is_memory(&self, id: Holder) -> bool {
         self.chosen.memories.as_ref().is_some_and(|memories| memories.notes.all.contains(&id))
     }
@@ -781,7 +793,11 @@ impl Eyes for Lift<'_> {
         if !is_away && self.stretch.is_some() {
             self.reads_place(s, [node, object, key]);
         }
-        if let (false, true, Some(_), Some(id)) = (is_away, self.is_first, self.run, s.id_of(s.v(node))) {
+        let is_function = s.nodes.get(node).op == Op::Cell
+            && s.is_code(s.v(node))
+            && !s.is_native(s.v(node))
+            && s.v(object).is_ref();
+        if let (true, Some(id)) = (is_function && !is_away && self.is_first && self.run.is_some(), s.id_of(s.v(node))) {
             self.about.handlers.found(id, s.nodes.get(node).cell);
         }
         if self.picks_handler(s, node, object, key) {

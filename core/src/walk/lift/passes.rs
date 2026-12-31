@@ -5,7 +5,7 @@ use super::super::cutting::{with_loop_around, Began};
 use super::super::dispatch::{Found, Trace};
 use super::super::given::Given;
 use super::super::names::{place_name, PlaceName, Program};
-use super::super::place::{Holder, Key, Set};
+use super::super::place::{Holder, Key, Set, PIECES};
 use super::super::remembered::Remembered;
 use super::super::state::{Settings, State};
 use super::super::values_before::Name as ValueName;
@@ -222,6 +222,7 @@ impl<'r> Lift<'r> {
             fixed_lengths: Default::default(),
             unclear: Default::default(),
             taken_away: Default::default(),
+            finders: HashSet::new(),
             views: Default::default(),
             versions: HashMap::new(),
             contents: HashMap::new(),
@@ -405,9 +406,17 @@ impl<'r> Lift<'r> {
             (self.id_of_name(s, name), self.all.word(&scope))
         });
         let scopes = scopes.collect();
+        // A program in pieces is no object, but it has a number like one.
+        let program = match run.kept.program {
+            Program::Object(id) => Some(id),
+            Program::Pieces(n) => s.id_text(PIECES + n).ok(),
+            _ => None,
+        };
+        let is_whole = !matches!(run.kept.program, Program::Pieces(_));
+        let memory = program.filter(|_| !is_whole).map_or_else(|| self.value(s, run.memory), Val::Object);
         lifted::Run {
-            memory: self.value(s, run.memory),
-            program: if let Program::Object(id) = run.kept.program { Some(id) } else { None },
+            memory,
+            program,
             pc: run.kept.pc.map(|name| self.id_of_name(s, name)),
             things: run.things,
             time: (run.from as f64, run.until.map_or(f64::INFINITY, |until| until as f64)),

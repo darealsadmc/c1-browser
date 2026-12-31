@@ -3,6 +3,7 @@
 
 use super::super::counted::counted_from;
 use super::super::names::{place_name, PlaceName};
+use super::super::place::LAST_INDEX;
 use super::super::node::{Op, N, NONE};
 use super::super::state::State;
 use super::formulas::contains;
@@ -94,7 +95,10 @@ impl Lift<'_> {
                     let name = self.name_of_cell(s, object, key);
                     name.is_some_and(|name| is_position(At::Variable(name)))
                 };
-                if names || self.is_note(s, object) {
+                let is_of_finder = is_number
+                    && s.key(s.v(key)) == Some(LAST_INDEX)
+                    && s.id_of(s.v(object)).is_some_and(|id| self.finders.contains(&id));
+                if names || is_of_finder || self.is_note(s, object) {
                     continue;
                 }
             }

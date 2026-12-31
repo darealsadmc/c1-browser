@@ -24,6 +24,8 @@ pub const BOXES: Holder = 1 << 30;
 pub const UNNUMBERED: Holder = BOXES | 1 << 28;
 /// Scopes that there are copies of, with their number behind it
 pub const COPIES: Holder = BOXES | 1 << 29;
+/// Programs in pieces, which are no objects
+pub const PIECES: Holder = COPIES | 1 << 28;
 
 /// The number of an entry, or that of a name in `Keys` with NAME
 pub type Key = u32;

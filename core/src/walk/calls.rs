@@ -501,7 +501,8 @@ impl<E: Eyes> Walk<'_, E> {
         let at = *args.first()?;
         let whole = number(v)?;
         let place = s.v(at);
-        if !E::IS_PROGRAM || !place.is_plain() || !(s.texts.number_of(place) >= 0.0) {
+        let is_place = E::IS_PROGRAM && place.is_plain() && s.texts.number_of(place) >= 0.0;
+        if !is_place || !self.eyes.is_program(s, s.v(view)) {
             return None;
         }
         let is_little = match args.get(1) {
@@ -542,6 +543,9 @@ impl<E: Eyes> Walk<'_, E> {
         // match() with the flag g finds all of them.
         let is_followed = |p: &&Pattern| !p.is_lost && !(name == "match" && p.of.1 & FINDS_ALL != 0);
         let Some(Pattern { of, .. }) = s.patterns.get(&id).filter(is_followed).copied() else { return Ok(None) };
+        if !self.eyes.is_program(s, s.v(text)) {
+            return Ok(None);
+        }
         let regexp = match s.regexps.get(&of) {
             Some(regexp) => regexp.clone(),
             None => {
