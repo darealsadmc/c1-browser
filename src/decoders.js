@@ -181,10 +181,12 @@ function searchIn(records) {
         fits: true,
         callers: new Set(), // Stacks that called it since its texts are these, and those before
         before: new Set(),
+        from: new Set(), // All stacks that called it
       };
       functions.set(code.number, f);
       const given = frame.given.slice(1);
       f.calls++;
+      f.from.add(above);
       // Without a parameter there is nothing to decode.
       if (!given.length || !given.every(isPlain)) refuse(f);
       if (f.fits) {
@@ -312,12 +314,18 @@ function foundIn({ functions, things, usedOutside, marks, lists, asked, own, sha
   const isBusy = ({ calls, texts, lists }) =>
     calls >= CALLS && (lists.size > 0 || new Set(texts.values()).size >= DIFFERENT);
   const numbers = new Set([...able].filter((n) => isBusy(functions.get(n))));
-  // One that was called less often is taken for the same if it works with something that these change.
+  // One that was called less often is taken for the same if it works with something that these change, or with a helper
+  // that only decoders call. A script can also have a copy in each of its functions, and most are hardly used.
   const busy = (s) => [...s.codes].some((c) => numbers.has(c));
   const shared = changed.filter((t) => [...t.changed].some(busy)).flatMap((t) => [...t.used]);
+  for (const [helper, { from }] of functions)
+    if (!able.has(helper) && [...from].every(inside) && [...from].some(busy)) shared.push(...from);
+  const shapeOf = (n) => Array.from(functions.get(n).code.at.values(), ({ name }) => name).join();
+  const shapes = new Set([...numbers].map(shapeOf));
   // One around everything else is the program itself, not a part of the disguise.
   const isPart = (c) => functions.get(c).steps < shadow.steps * PART;
   for (const s of shared) for (const c of s.codes) if (able.has(c) && isPart(c)) numbers.add(c);
+  for (const c of able) if (!numbers.has(c) && shapes.has(shapeOf(c))) numbers.add(c);
   const tables = new Map();
   const placesOf = (s) => [...s.codes].map((c) => functions.get(c).code);
   for (const n of numbers) {
