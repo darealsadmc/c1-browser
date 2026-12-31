@@ -119,7 +119,7 @@ operation on every way that leads there. Whether an object is a Proxy cannot be 
 proof or it is `unchecked`. The one exception is a text, which has no getters of its own: there the `assume` asks
 `typeof x === "string"`.
 
-A `slot` is no value of JavaScript. Only `slot_get`, `slot_set`, `arguments`, `scope` and `closure` take one.
+A `slot` is no value of JavaScript. Only `slot_get`, `slot_set`, `check`, `arguments`, `scope` and `closure` take one.
 
 ## What came in
 
@@ -193,13 +193,13 @@ interpreter of the next one.
 | `to_boolean` | `a` | none | Whether it counts as true | `!!a` |
 | `negate` | `a` | any, calm with primitives, throws | The other sign | `-a` |
 | `bit_not` | `a` | any, calm with primitives, throws | Every bit turned around | `~a` |
-| `increment` | `a` | any, calm with primitives, throws | One more, of a number or a BigInt | `a++` |
-| `decrement` | `a` | any, calm with primitives, throws | One less, of a number or a BigInt | `a--` |
+| `increment` | `a` | any, calm with primitives, throws | One more, of a number or a BigInt | `++a` |
+| `decrement` | `a` | any, calm with primitives, throws | One less, of a number or a BigInt | `--a` |
 | `to_number` | `a` | any, calm with primitives, throws | As a number | `+a` |
-| `to_numeric` | `a` | any, calm with primitives, throws | As a number or a BigInt | `a++ without the sum` |
+| `to_numeric` | `a` | any, calm with primitives, throws | As a number or a BigInt. This is what a++ gives, while increment is what it writes | `a++` |
 | `to_string` | `a` | any, calm with primitives, throws | As a text | ``${a}`` |
 | `to_key` | `a` | any, calm with primitives, throws | As the name of a field: a text or a symbol | `{ [a]: 0 }` |
-| `to_object` | `a` | make, throws | As an object | `Object(a)` |
+| `to_object` | `a` | make, throws | As an object | `with (a) {}` |
 | `instance_of` | `a class` | any, throws | Whether the class made it | `a instanceof class` |
 | `has` | `key object` | any, throws | Whether there is such a field | `key in object` |
 | `get` | `object key receiver?` | any, calm with plain, throws | What a field holds. receiver: for super.key | `object[key]` |
@@ -332,6 +332,10 @@ something changes. An operation is never given another meaning under the same na
 The schema is good when every kind of interpreter and all of the language fit into it, and not when one VM does.
 
 - Every bytecode and every function that V8's code generator calls has an entry: `test/ir.test.js`.
+- Each operation is written as JavaScript by `core/src/ir/print.rs`, and does the same as the entry of its table for
+  values of every kind, objects that notice when they are asked included: `test/ir-meaning.test.js`. `c1-ir FILE print`
+  writes a program. Not written yet, and refused: scopes that are asked by name, modules and scripts as a whole, `using`,
+  `arguments` that is tied to the parameters, and a `yield` that does something when it is told to end.
 - Each rule is broken by at least one small change of the examples in `schema/ir/examples`, and the checker in
   `core/src/ir` notices each: `core/tests/ir_rules.rs`. `c1-ir FILE` checks a file.
 - Every program of the map of the language can be written in it, and gives the same as the script: to be built.
@@ -346,6 +350,8 @@ The schema is good when every kind of interpreter and all of the language fit in
   can do without is not measured.
 - A slot that comes in from outside, as one that a closure captures, is not known to be one, so a wrong use of it is not
   noticed. The function could say which of its `captures` are slots.
+- In code that is not strict `arguments` has a field `callee` when it is tied, also without parameters. A program does not
+  say that yet.
 - What an `assume` asks is not compared with what its reason says, but for the case of a text.
 - Threads: a worker is a program of its own and `call` its message. Shared memory has an order that one list cannot
   hold.

@@ -225,7 +225,7 @@
       "throws": true,
       "calm": "primitives",
       "says": "One more, of a number or a BigInt",
-      "js": "a++"
+      "js": "++a"
     },
     "decrement": {
       "args": ["a"],
@@ -234,7 +234,7 @@
       "throws": true,
       "calm": "primitives",
       "says": "One less, of a number or a BigInt",
-      "js": "a--"
+      "js": "--a"
     },
     "to_number": {
       "args": ["a"],
@@ -251,8 +251,8 @@
       "effect": "any",
       "throws": true,
       "calm": "primitives",
-      "says": "As a number or a BigInt",
-      "js": "a++ without the sum"
+      "says": "As a number or a BigInt. This is what a++ gives, while increment is what it writes",
+      "js": "a++"
     },
     "to_string": {
       "args": ["a"],
@@ -278,7 +278,7 @@
       "effect": "make",
       "throws": true,
       "says": "As an object",
-      "js": "Object(a)"
+      "js": "with (a) {}"
     },
     "instance_of": {
       "args": ["a", "class"],

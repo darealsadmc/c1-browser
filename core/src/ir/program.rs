@@ -71,6 +71,8 @@ pub struct Edge {
     pub name: String,
     pub to: u32,
     pub gives: Vec<Argument>,
+    /// What a case of a `switch` asks for
+    pub is: Option<Json>,
 }
 pub struct Block {
     pub line: usize,
@@ -92,11 +94,23 @@ pub struct Evidence {
 pub struct Function {
     pub line: usize,
     pub kind: String,
-    /// Those that are there before its first block
-    pub given: Vec<Value>,
-    pub captures: usize,
+    pub name: Text,
+    pub length: u64,
+    pub is_strict: bool,
+    pub receives: Vec<Value>,
+    pub this: Option<Value>,
+    pub itself: Option<Value>,
+    pub new_target: Option<Value>,
+    pub captures: Vec<Value>,
     pub blocks: Vec<Block>,
     pub evidence: Evidence,
+}
+impl Function {
+    /// The values that are there before its first block
+    pub fn given(&self) -> impl Iterator<Item = &Value> {
+        let more = [&self.this, &self.itself, &self.new_target].into_iter().flatten();
+        self.receives.iter().chain(more).chain(&self.captures)
+    }
 }
 pub struct Program {
     pub is_whole: bool,
@@ -260,20 +274,30 @@ impl Reader {
     fn function(&self, json: &Json, line: usize) -> Read<Function> {
         let names = ["function", "kind", "name", "length", "strict", "receives", "this", "itself", "new_target"];
         self.only(json, &[&names[..], &["captures"]].concat())?;
-        let mut given = values(json, "receives")?;
-        for name in ["this", "itself", "new_target"] {
-            if !matches!(json.get(name), None | Some(Json::Null)) {
-                given.push(named(json, name, 'v')?);
-            }
-        }
-        let captures = values(json, "captures")?;
-        given.extend(&captures);
-        if !matches!(json.get("strict"), Some(Json::Bool(_))) {
-            return wrong(3, "`strict` is a yes or no");
-        }
-        let kind = one_of(json, "kind", &KINDS)?;
-        let (blocks, evidence) = (Vec::new(), Evidence::default());
-        Ok(Function { line, kind, given, captures: captures.len(), blocks, evidence })
+        let one = |name| match json.get(name) {
+            None | Some(Json::Null) => Ok(None),
+            Some(_) => named(json, name, 'v').map(Some),
+        };
+        let (name, length, strict) = (json.get("name"), json.get("length"), json.get("strict"));
+        let (Some(Json::Text(name)), Some(length), Some(Json::Bool(is_strict))) =
+            (name, length.and_then(Json::count), strict)
+        else {
+            return wrong(3, "a function has a `name`, a `length`, and `strict` as a yes or no");
+        };
+        Ok(Function {
+            line,
+            kind: one_of(json, "kind", &KINDS)?,
+            name: name.clone(),
+            length,
+            is_strict: *is_strict,
+            receives: values(json, "receives")?,
+            this: one("this")?,
+            itself: one("itself")?,
+            new_target: one("new_target")?,
+            captures: values(json, "captures")?,
+            blocks: Vec::new(),
+            evidence: Evidence::default(),
+        })
     }
     fn block(&self, json: &Json, line: usize) -> Read<Block> {
         self.only(json, &["block", "of", "takes", "caught", "does", "end"])?;
@@ -298,7 +322,7 @@ impl Reader {
         self.only(json, &["to", "gives", "is"])?;
         let gives = json.get("gives").and_then(Json::list).ok_or((3, "`gives` is no list".to_owned()))?;
         let gives = gives.iter().map(|one| self.argument(one)).collect::<Read<_>>()?;
-        Ok(Edge { name, to: named(json, "to", 'b')?, gives })
+        Ok(Edge { name, to: named(json, "to", 'b')?, gives, is: json.get("is").cloned() })
     }
     /// The ways out of a block, as the table has them for its end
     fn ways(&self, end: &Json) -> Read<Vec<Edge>> {

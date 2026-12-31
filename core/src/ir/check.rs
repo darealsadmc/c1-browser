@@ -88,7 +88,7 @@ impl<'a> Checker<'a> {
     }
     fn collect(&mut self) {
         let function = self.function;
-        for value in &function.given {
+        for value in function.given() {
             self.makes(function.line, *value, Place { point: 0, step: 0 });
         }
         for (n, block) in function.blocks.iter().enumerate() {
@@ -180,8 +180,9 @@ impl<'a> Checker<'a> {
             let function = step.mark("function").and_then(Json::text).and_then(|name| number(name, 'f'));
             match function.and_then(|id| self.program.functions.get(&id)) {
                 None => self.wrong(line, 2, format!("{name}: this function is not there")),
-                Some(one) if one.captures != step.args.len() => {
-                    let what = format!("{name} gives {} values, and it captures {}", step.args.len(), one.captures);
+                Some(one) if one.captures.len() != step.args.len() => {
+                    let (gives, takes) = (step.args.len(), one.captures.len());
+                    let what = format!("{name} gives {gives} values, and it captures {takes}");
                     self.wrong(line, 5, what);
                 }
                 Some(_) => {}
@@ -213,7 +214,7 @@ impl<'a> Checker<'a> {
         let is_slot = maker.name == "slot";
         let is_right = match (step.name.as_str(), n) {
             ("slot_get" | "slot_set", 0) | ("arguments", _) => is_slot,
-            ("closure" | "scope" | "unknown", _) => true,
+            ("closure" | "scope" | "unknown" | "check", _) => true,
             _ => !is_slot,
         };
         if !is_right {
@@ -221,8 +222,8 @@ impl<'a> Checker<'a> {
             self.wrong(line, 3, format!("{name}: v{value} is {what}"));
         }
     }
-    /// Whether a condition says that something is a text: `typeof of === "string"`. A text has no getters of its own and
-    /// is no Proxy, and it is the only thing with fields that a program can ask about in this way.
+    /// Whether a condition says that something is a text: `typeof of === "string"`. A text has no getters of its own
+    /// and is no Proxy, and it is the only thing with fields that a program can ask about in this way.
     fn asks_for_text(&self, condition: &Argument, of: &Argument) -> bool {
         let maker = |one: &Argument, name: &str| match one {
             Argument::Value(value) => self.makers.get(value).filter(|step| step.name == name).copied(),

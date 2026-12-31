@@ -4,4 +4,5 @@ pub mod check;
 mod flow;
 pub mod json;
 pub mod operations;
+pub mod print;
 pub mod program;

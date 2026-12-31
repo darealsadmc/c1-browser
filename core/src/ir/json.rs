@@ -12,6 +12,27 @@ impl Text {
     pub fn as_str(&self) -> Option<&str> {
         std::str::from_utf8(&self.0).ok()
     }
+    /// As a text of JavaScript, in letters that every file can hold
+    pub fn quoted(&self) -> String {
+        let mut out = String::from("\"");
+        let mut at = 0;
+        while let Some(first) = self.0.get(at) {
+            // UTF-8, and half a pair written as if it were a letter
+            let length = [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 3, 4][usize::from(first >> 4)];
+            let bits = u32::from(first & (0xff >> if length == 1 { 0 } else { length + 1 }));
+            let more = self.0[at + 1..].iter().take(length - 1);
+            let letter = more.fold(bits, |all, byte| all << 6 | u32::from(byte & 63));
+            at += length;
+            match char::from_u32(letter) {
+                Some(c @ ('"' | '\\')) => out.extend(['\\', c]),
+                Some(c @ ' '..='~') => out.push(c),
+                Some(c) => c.encode_utf16(&mut [0; 2]).iter().for_each(|unit| out.push_str(&format!("\\u{unit:04x}"))),
+                None => out.push_str(&format!("\\u{letter:04x}")),
+            }
+        }
+        out.push('"');
+        out
+    }
     fn put(&mut self, unit: u32) {
         // The second half of a pair that has its first half already
         if (0xdc00..0xe000).contains(&unit) && self.0.len() >= 3 {
@@ -270,6 +291,10 @@ mod tests {
         assert_eq!(read(r#""\ud83d\ude00""#).unwrap().text(), Some("😀"));
         assert_eq!(read(r#""\ud83d""#).unwrap().text(), None);
         assert_ne!(read(r#""\ud83d""#), read(r#""\ud83e""#));
+        for text in [r#""a\"\\\u000a\u00e9\u20ac\ud83d\ude00""#, r#""\ud83dx\ude00""#] {
+            let Json::Text(one) = read(text).unwrap() else { panic!() };
+            assert_eq!(one.quoted(), text);
+        }
     }
     #[test]
     fn what_is_none_is_refused() {
