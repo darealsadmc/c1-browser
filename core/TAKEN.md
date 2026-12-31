@@ -141,6 +141,9 @@ failed once say so. The comparison has 21 instructions in which something fails 
 - Of what only the formulas of a program need, all that hangs on `isNew` of the eyes: `keep`, `setAside`, `begin`,
   `unseen`, `results`, and how long a list is in the middle of an instruction. C1 does not use this part yet.
 
+- What `src/structure.js` does with code that is nested very deep: from `NESTED` levels on it keeps a jump instead of one
+  more level, and from `MOST_LEVELS` on it writes cases. `core/src/flow/structure.rs` nests however deep that is.
+
 - `Beginning` of `src/guests.js`, which says where a function of the program finds what it begins with, and what only that
   asks of `Guests`: `isSetUp`, `isSaid`, `isOfInterpreter`, `memoryAt` and `wayTo`.
 

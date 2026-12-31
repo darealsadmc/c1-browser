@@ -40,7 +40,7 @@ import { nameScopes } from './scope-copies.js';
 import { callDirectly, withoutKnownMethods } from './known-methods.js';
 import { Ref } from './shadow.js';
 import { isStandard, RESERVED } from './standard.js';
-import { structure } from './structure.js';
+import { deep, structure } from './structure.js';
 import { joined } from './untried-ways.js';
 
 const str = JSON.stringify;
@@ -978,7 +978,7 @@ function linesOf(bodies, entry, names, opened, shared) {
       const says = [`takes ${list(takes)}`, `gives ${list(gives)}`];
       lines.push({ text: `  const ${nameOf(id)} = () => { // ${says.join('; ')}`, pc: Number.parseInt(id, 10) });
     }
-    write(tree, isMain ? 1 : 2, lines, { show, statement, names: labels(tree) });
+    deep(write(tree, isMain ? 1 : 2, lines, { show, statement, names: labels(tree) }));
     if (isMain) continue;
     if (/^ {4}return( undefined)?;$/.test(lines.at(-1).text)) lines.pop();
     lines.push({ text: '  };' });
@@ -1519,19 +1519,22 @@ function startOfMain({ needs, starts: runs, begins, rests }) {
 
 function labels(tree) {
   const out = new Map();
-  const see = (list) => {
+  const see = function* (list) {
     for (const s of list) {
       if (s.label !== undefined && !out.has(s.label)) out.set(s.label, `L${out.size + 1}`);
-      for (const inner of [s.yes, s.no, s.loop, s.block, ...(s.cases ?? []).map((c) => c.list)]) if (inner) see(inner);
+      for (const inner of [s.yes, s.no, s.loop, s.block, ...(s.cases ?? []).map((c) => c.list)])
+        if (inner) yield see(inner);
     }
   };
-  see(tree);
+  deep(see(tree));
   return out;
 }
 
+const MOST_SPACE = 100; // Levels that are moved in: the space of thousands would be most of the text
 // `inner`: the loop that a plain `break` or `continue` means.
-function write(list, depth, out, to, inner = null) {
-  const put = (t, { pc, pcs } = {}) => out.push({ text: '  '.repeat(depth) + t, pc, ...(pcs?.length && { pcs }) });
+function* write(list, depth, out, to, inner = null) {
+  const space = '  '.repeat(Math.min(depth, MOST_SPACE));
+  const put = (t, { pc, pcs } = {}) => out.push({ text: space + t, pc, ...(pcs?.length && { pcs }) });
   const named = (kind, label) => {
     const own = inner && (kind === 'break' ? inner.breaks : inner.continues) === label;
     put(own ? `${kind};` : `${kind} ${to.names.get(label)};`);
@@ -1551,21 +1554,21 @@ function write(list, depth, out, to, inner = null) {
       put('  switch (at) {');
       for (const c of s.cases) {
         put(`    case ${str(c.id)}:`);
-        write(c.list, depth + 3, out, to, null);
+        yield write(c.list, depth + 3, out, to, null);
       }
       put('  }');
       put('}');
     } else if (s.test) {
       put(`if (${to.show(s.test)}) {`, { pcs: s.pcs });
-      write(s.yes, depth + 1, out, to, inner);
+      yield write(s.yes, depth + 1, out, to, inner);
       for (let no = s.no; no.length;) {
         if (no.length === 1 && no[0].test) {
           put(`} else if (${to.show(no[0].test)}) {`, { pcs: no[0].pcs });
-          write(no[0].yes, depth + 1, out, to, inner);
+          yield write(no[0].yes, depth + 1, out, to, inner);
           no = no[0].no;
         } else {
           put('} else {');
-          write(no, depth + 1, out, to, inner);
+          yield write(no, depth + 1, out, to, inner);
           no = [];
         }
       }
@@ -1575,14 +1578,14 @@ function write(list, depth, out, to, inner = null) {
       const start = out.length;
       const head = s.until ? 'do {' : `while (${s.while ? to.show(s.while) : 'true'}) {`;
       put(head, { pcs: s.while && s.pcs });
-      write(s.loop, depth + 1, out, to, mine);
+      yield write(s.loop, depth + 1, out, to, mine);
       put(s.until ? `} while (${to.show(s.until)});` : '}', { pcs: s.until && s.pcs });
       const label = to.names.get(s.label);
       if (out.slice(start).some((l) => new RegExp(`(break|continue) ${label};`).test(l.text)))
-        out[start].text = `${'  '.repeat(depth)}${label}: ${head}`;
+        out[start].text = `${space}${label}: ${head}`;
     } else if (s.block) {
       put(`${to.names.get(s.label)}: {`);
-      write(s.block, depth + 1, out, to, inner);
+      yield write(s.block, depth + 1, out, to, inner);
       put('}');
     }
   }
