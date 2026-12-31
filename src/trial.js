@@ -355,13 +355,6 @@ export async function tryNewInputs(records, lifted, made, runScript, base) {
         ...more,
       }),
     );
-  const large = takesMemory(made.code, source);
-  if (large?.isBuffer) {
-    // The recorded input first, which tells whether this test program has a limit.
-    await scriptSays([[]]);
-    if (!how.isLimited)
-      return { why: `it makes ${large.name} as large as a value says, and nothing limits the memory` };
-  }
   const objects = entry.objects.map(({ path }) => path.map(String));
   if (objects.length) {
     const [, contents = []] = (await scriptSays([[]], { objects })) ?? [];
@@ -370,7 +363,7 @@ export async function tryNewInputs(records, lifted, made, runScript, base) {
   const used = entry.inputs.filter(({ params, cells }) => params.length + cells.length);
   const unused = entry.inputs.filter((i) => !used.includes(i));
   const lists = entry.objects.filter((l) => l.isHeld && l.isList);
-  const largest = large ? LARGEST : undefined;
+  const largest = takesMemory(made.code, source) ? LARGEST : undefined;
   const inputs = changesFor({ inputs: used, lists, compared: comparedIn(made.code), largest }, most);
   const beside = unused.length
     ? changesFor({ inputs: unused, lists: [], largest }, Math.min(most, MOST_UNUSED)).slice(1)
@@ -565,7 +558,7 @@ async function confirmed(differing, again) {
 }
 // What the script says that the objects held which came in. The recording has only what was read of them.
 function addEntries(entry, contents, names) {
-  const known = new Set(entry.inputs.map(({ path }) => JSON.stringify(path.map(String))));
+  const known = entry.ofProgram.union(new Set(entry.inputs.map(({ path }) => JSON.stringify(path.map(String)))));
   for (const [path, own] of contents) {
     const { id } = entry.objects.find((o) => JSON.stringify(o.path.map(String)) === JSON.stringify(path));
     for (const [key, kind, text] of own) {

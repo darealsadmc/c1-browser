@@ -1,49 +1,21 @@
 {
   "interface/app.js": {
     "max-len": {
-      "count": 20
-    },
-    "max-statements-per-line": {
-      "count": 12
+      "count": 7
     }
   },
   "interface/detail.js": {
     "max-len": {
-      "count": 3
-    },
-    "max-statements-per-line": {
-      "count": 2
-    }
-  },
-  "interface/platform.js": {
-    "max-len": {
-      "count": 1
-    },
-    "max-statements-per-line": {
       "count": 1
     }
   },
   "interface/views.js": {
     "max-len": {
-      "count": 7
-    },
-    "max-statements-per-line": {
       "count": 1
     }
   },
   "interface/worker.js": {
     "max-len": {
-      "count": 18
-    },
-    "max-statements-per-line": {
-      "count": 1
-    }
-  },
-  "scripts/build-v8-hook.js": {
-    "max-len": {
-      "count": 2
-    },
-    "max-statements-per-line": {
       "count": 3
     }
   },
@@ -57,10 +29,7 @@
   },
   "src/capture.js": {
     "max-len": {
-      "count": 20
-    },
-    "max-statements-per-line": {
-      "count": 7
+      "count": 12
     }
   },
   "src/compare-sites.js": {
@@ -156,10 +125,7 @@
   },
   "src/verbs.js": {
     "max-len": {
-      "count": 12
-    },
-    "max-statements-per-line": {
-      "count": 9
+      "count": 3
     }
   },
   "src/visits.js": {
@@ -186,11 +152,6 @@
     },
     "max-statements-per-line": {
       "count": 21
-    }
-  },
-  "test/hook.js": {
-    "max-len": {
-      "count": 1
     }
   },
   "test/one-decision.test.js": {

@@ -173,12 +173,7 @@ for (const [name, does] of Object.entries(READ))
   test(`a list is read as a whole ${name}`, { skip }, async () => {
     const make = longer(does);
     const choice = await chooseVm((await traceOf(make(6)))[0], resultOf);
-    // JSON is a name of the page, which is taken for granted.
-    assert.match(
-      readingOf(choice).state,
-      does.includes('JSON') ? /^assumed$/ : /^checked$/,
-      readingOf(choice).why.join('; '),
-    );
+    assert.equal(readingOf(choice).state, 'checked', readingOf(choice).why.join('; '));
     const { code, params } = decompile(choice.chosen.lifted, choice.chosen.explained);
     for (const x of [6, 0, -4, 1e6]) {
       const given = params.map(({ value }) => (value === 6 ? x : typeof value === 'object' ? [x, 2] : value));

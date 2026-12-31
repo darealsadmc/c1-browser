@@ -287,6 +287,9 @@ function inTurn(effects, helper, places) {
   const first = [];
   const early = (f) => {
     if (!late.some((read) => [...walk(f)].some((g) => same(g, read)))) return f;
+    // What looks through a whole list that is written to has to wait, and only what it is asked for does not.
+    if (effects.some((e) => places.looksInto({ f, to: [] }, e)) && !late.some((read) => same(f, read)))
+      return [f[0], ...f.slice(1).map((a) => (Array.isArray(a) ? early(a) : a))];
     first.push({ to: helper(), f });
     return first.at(-1).to;
   };
@@ -740,6 +743,7 @@ function functionOf({ lifted, explained, guests, naming }, guest) {
     initial,
     begins: opened?.begins,
     keys: made.keys,
+    addresses: opened?.addresses ?? [],
     names,
     blocks: [...bodies.values()].flat(),
     // Only when all names are settled.
@@ -885,6 +889,7 @@ export function decompile(lifted, explained, { run: index = 0, others = [] } = {
     params: takes,
     initial: main.initial,
     keys: main.keys, // Variables that were taken for keys of the program and left out
+    addresses: main.addresses, // Places with which only the interpreter finds its memory: { name } or { list, k }
     names: new Map([...parts].reverse().flatMap((f) => [...f.names])),
     listing: listed,
     missing: [...new Set(parts.flatMap((f) => f.missing))],
@@ -1055,7 +1060,10 @@ function globalOf(f, starts, globals, rests) {
   const known = new Set(values.filter((v) => v !== UNKNOWN).map(nameOf));
   const [name] = known;
   if (known.size !== 1 || !isStandard(name)) return undefined;
-  const isOwn = ({ run, initial }) => run.asNamed.has(cellOf(f, initial.at({ program: run.memory })));
+  // The code of the interpreter names it, where it uses it or when it put it there.
+  const isOwn = ({ run, initial }) =>
+    (f[0] === 'var' && run.scopes.get(f[1]) === 'global' && f[1].endsWith(`.${name}`)) ||
+    run.asNamed.has(cellOf(f, initial.at({ program: run.memory })));
   if (!starts.every(isOwn)) rests.add(`${text(f)} being ${name}`);
   return ['global', name];
 }

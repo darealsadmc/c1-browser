@@ -2,7 +2,7 @@
 import { alwaysSays, areSame } from './always.js';
 import { keptAddress, timesOf } from './counted-from.js';
 import { HandlerStates } from './handler-state.js';
-import { endKey, isExplained, isMet, Memory } from './explain.js';
+import { endKey, isExplained, isMet, Memory, readFirst } from './explain.js';
 import { change, evaluate, same, text, UNKNOWN, walk } from './formula.js';
 import { fold, isNum, num } from './flow.js';
 import { isEntry } from './operands.js';
@@ -24,7 +24,7 @@ export function beginningOf(run, inTime) {
   const now = asks && new Memory(run.things);
   for (const s of all) {
     // What is read before anything wrote it was there from the beginning.
-    if (s.own) initial.found([...s.reads].filter(([place]) => !written.has(place)), { first: true }); // prettier-ignore
+    if (s.own) initial.found(readFirst(s).filter(([place]) => !written.has(place)), { first: true }); // prettier-ignore
     if (now) {
       if (s.own) now.found(s.reads);
       const at = now.at({ pc: s.step.pc, opcode: s.step.opcode, program: run.memory });
@@ -34,7 +34,22 @@ export function beginningOf(run, inTime) {
     }
     for (const e of s.effects) if (s.own || e.target) written.add(e.place);
   }
+  withoutGrown(initial, all);
   return { run, initial, written };
+}
+// Behind the length that a list began with nothing can have been. unshift() and splice() moved it there, and what was
+// read there later is no part of the beginning. Only for lists that a built-in function got as a whole.
+function withoutGrown({ cells }, stretches) {
+  const lengths = new Map(); // Object -> how long it was when the first of those functions got it
+  for (const { began } of stretches)
+    for (const [place, v] of began ?? []) {
+      const [id, key] = place.split('.');
+      if (key === 'length' && !lengths.has(id)) lengths.set(id, v);
+    }
+  for (const [place, v] of lengths.size ? cells : []) {
+    const [id, key] = place.split('.');
+    if (v !== undefined && /^\d+$/.test(key) && Number(key) >= lengths.get(id)) cells.delete(place);
+  }
 }
 // The object and the key of a question whether something is there, or null.
 function askedFor(f) {

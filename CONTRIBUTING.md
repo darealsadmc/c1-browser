@@ -68,6 +68,8 @@ C++ that does not need a browser has its own tests: `scripts\test-engine.cmd`.
 - One statement per line, lines up to 120 characters, and functions that do one thing.
 - Name things after what they are. Use a comment for the reason, not for what the line does.
 - A bug fix comes with a test that failed before it.
+- After a change in how handlers are lifted or programs written, `npm run benchmark:mixed` has to end with 0 WRONG. It
+  compares random instructions with the real script, and prints a number that repeats each failure.
 
 By contributing you agree that your work is under the [Mozilla Public License 2.0](LICENSE).
 

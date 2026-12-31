@@ -578,6 +578,7 @@ class Stretch {
   unnamed = new Set(); // Objects that it wrote to under a name that nobody knows, see putUnnamed()
   known = new Map(); // What functions gave whose result depends on nothing else, by their formula
   reads = new Map(); // What was in the places that were read
+  began = null; // The same for lists that a built-in function got, before it moved what lies in them
   constructor(at, here, sameAs = new Map()) {
     this.at = at; // 'start', or the beginning of a loop inside the handler
     this.here = here; // The program counter when this began, for loops
@@ -1207,7 +1208,15 @@ function cut(records, dispatch, about, most) {
       const contents = shadow.contentsOf(v, isFlat);
       run.looks += contents.length;
       for (const [cell, value] of contents)
-        if (!stretch.writes.has(cell) && !stretch.reads.has(cell)) stretch.reads.set(cell, value);
+        if (!stretch.writes.has(cell)) {
+          if (!stretch.reads.has(cell)) stretch.reads.set(cell, value);
+          // One that was read before is read again behind the move, and then holds something else.
+          stretch.began ??= new Map();
+          if (!stretch.began.has(cell)) stretch.began.set(cell, stretch.reads.get(cell));
+        }
+      const length = shadow.lengthOf(v);
+      if (stretch.began && length !== undefined && !stretch.began.has(`${v.id}.length`))
+        stretch.began.set(`${v.id}.length`, length);
     }
   };
   shadowEyes.takes = (nodes) => readsAll(nodes, false);
@@ -1334,6 +1343,7 @@ function cut(records, dispatch, about, most) {
       here: next || typeof ends !== 'string' || counter === undefined ? null : address(counter, ['pc', 'here']),
       counter: { from: stretch.here, to: counter },
       reads: stretch.reads,
+      ...(stretch.began && { began: stretch.began }),
       known: stretch.known,
       aside: stretch.aside,
     });
@@ -1497,6 +1507,7 @@ function cut(records, dispatch, about, most) {
           (moving && placeName(positionOf(key, moving) ?? key, names)) ||
           (!first && dispatch.position && placeName(key, names)) ||
           counters[runs.length],
+        home: positionOf(key, FRESH)?.cell, // Where the first position lay, if that was in a list, as in the trace
         by: factors[runs.length] ?? 1,
         asWritten: placesOf(isFixed),
         // Numbers that its code sets, and the length of the program.
