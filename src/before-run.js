@@ -4,6 +4,13 @@ import { noteBook } from './node-notes.js';
 import { Registers } from './registers.js';
 import { CALC, isFixed, Ref } from './shadow.js';
 
+// `[...list]`, `list.slice()`: the list that is copied as it is.
+const copiedBy = ({ name, kind, callee, args = [] }) => {
+  if (name === 'fresh') return kind === 'list' && args.length === 1 && args[0].op === 'spread' ? args[0].args[0] : null;
+  if (callee?.v?.what !== 'native') return null;
+  if (/^(slice|concat)$/.test(callee.v.about) && args.length === 1) return args[0];
+  return callee.v.about === 'from' && args.length === 2 ? args[1] : null;
+};
 const isIndex = (key) => typeof key === 'number' || /^\d+$/.test(String(key));
 
 export class BeforeRun {
@@ -26,6 +33,11 @@ export class BeforeRun {
   #chosen = new Map(); // Place -> the calls of these that ran when it was written to
   #around = []; // Those that the program runs in
   #running = []; // All calls that the program runs in
+  #brought = new Map(); // Number of a call that the script itself makes -> what it was made with
+  #held = new Map(); // Number of an object -> the numbers of all that ever lay in it, and of its copies
+  // Number of an object that stands in a literal, `{ a: [1] }`, or that is a copy -> the number of what it is out of
+  #within = new Map();
+  #lost = new Set(); // Numbers of the objects that a function of the browser got
   #deciding = new Map(); // Number of a call -> the places in it where an input decided
   /** `incoming`: which values came in, see src/from-input.js. `frames()`: the calls that are running. */
   constructor(incoming, frames) {
@@ -45,6 +57,7 @@ export class BeforeRun {
     this.#gets(`f${code.number}.${name}`, node);
   }
   #gets(place, node) {
+    this.#unpacks(node);
     const isGiven = this.#incoming.has(node);
     const choosing = this.#choosingNow();
     if (choosing.length) this.#chosen.set(place, choosing);
@@ -72,15 +85,45 @@ export class BeforeRun {
     else places.delete(place);
   }
   write(cell, node, object, key) {
+    this.#holds(object, node);
     this.#gets(cell, node);
     this.#written.add(cell);
     if (isIndex(key)) this.#fixed.delete(`${object.id}.length`);
+  }
+  #unpacks(node) {
+    if (node?.op === 'cell') this.finds(node.cell, node.v);
+  }
+  /** What lies in a place. V8 makes the lists in a literal together with it, so nothing tells of them before. */
+  finds(place, v) {
+    if (!(v instanceof Ref) || this.#made.has(v.id) || this.#lost.has(v.id) || !this.#isInLiteral(place)) return false;
+    const holder = place.slice(0, place.indexOf('.'));
+    this.#made.add(v.id);
+    this.#literals.add(String(v.id));
+    this.#within.set(String(v.id), holder);
+    this.#held.set(holder, new Set(this.#held.get(holder)).add(String(v.id)));
+    return true;
+  }
+  #copies(from, to) {
+    for (const places of [this.#own, this.#fixed, this.#ofCode, this.#written])
+      for (const place of [...places])
+        if (place.startsWith(`${from.id}.`)) places.add(`${to.id}${place.slice(place.indexOf('.'))}`);
+    if (this.#literals.has(String(from.id))) this.#literals.add(String(to.id));
+    this.#made.add(to.id);
+    this.#within.set(String(to.id), String(from.id));
+    this.#holds(from, { v: to });
+  }
+  #holds(holder, node) {
+    if (!(node?.v instanceof Ref) || !(holder instanceof Ref)) return;
+    const id = String(holder.id);
+    if (!this.#held.has(id)) this.#held.set(id, new Set());
+    this.#held.get(id).add(String(node.v.id));
   }
   /** A new list is empty, and what a function of the browser gets can hold anything afterwards. */
   call(node) {
     const { name, kind, v, length, receiver, isLiteral, args = [] } = node;
     const isNew = /^(fresh|new)$/.test(name) && v instanceof Ref;
     if (isNew) this.#made.add(v.id);
+    for (const one of [receiver, ...args]) this.#holds(v, one);
     if (isNew && (isLiteral || kind === 'filled object' || (kind === 'array' && length)))
       this.#literals.add(String(v.id));
     if (isNew && v.what === 'Array') {
@@ -90,8 +133,14 @@ export class BeforeRun {
     }
     if (name === 'new' && /^(Weak)?Map$/.test(node.callee?.v?.about) && !args.length) this.#maps.add(String(v?.id));
     if (node.callee?.v?.what === 'function') return; // What it writes is seen
-    const passed = [receiver, ...args].map((x) => x?.v).filter((x) => x instanceof Ref);
-    for (const { id } of passed) {
+    const copied = copiedBy(node);
+    for (const one of [receiver, copied, ...args]) this.#unpacks(one);
+    if (copied?.v?.what === 'Array' && v?.what === 'Array') this.#copies(copied.v, v);
+    else this.#loses([receiver, ...args]);
+  }
+  #loses(nodes) {
+    for (const { id } of nodes.map((x) => x?.v).filter((x) => x instanceof Ref)) {
+      this.#lost.add(id);
       this.#maps.delete(String(id));
       this.#literals.delete(String(id));
       for (const places of [this.#own, this.#fixed, this.#ofCode])
@@ -105,6 +154,9 @@ export class BeforeRun {
       this.put(frame, `a${n - 1}`, node);
       if (node.v instanceof Ref && this.#incoming.passed.has(node)) this.#hands(node.v.id, frame.id);
     });
+    // `exec(0)` in a method that got nothing says nothing of an input.
+    if (!caller || (this.#frames()[0] === caller && !caller.code.start))
+      this.#brought.set(frame.id, frame.given?.slice(1) ?? []);
     const self = frame.given?.[0];
     const isBuilt = caller?.call?.name === 'new' && caller.call.callee.v?.what === 'function';
     if (isBuilt && self instanceof Ref) this.#made.add(self.id);
@@ -141,17 +193,29 @@ export class BeforeRun {
     return this.#ofCode.has(place);
   }
   #hands(object, call) {
-    if (!this.#passed.has(object)) this.#passed.set(object, new Set());
-    this.#passed.get(object).add(call);
+    const id = String(object);
+    if (!this.#passed.has(id)) this.#passed.set(id, new Set());
+    this.#passed.get(id).add(call);
   }
   /**
    * What the interpreter was called with: `true` for an object that a call got in which the program runs, `early` if
    * all of them were over before, such as `new VM(code, constants)`.
    */
   isPassed({ id }) {
-    const calls = this.#passed.get(id);
-    if (!calls) return false;
-    return this.#running.some((call) => calls.has(call)) || 'early';
+    const calls = [];
+    for (let one = String(id); one !== undefined; one = this.#within.get(one))
+      calls.push(...(this.#passed.get(one) ?? []));
+    return calls.length > 0 && (this.#running.some((call) => calls.includes(call)) || 'early');
+  }
+  /**
+   * Whether an object is one that the interpreter was made with, while the call that runs the program got something
+   * else, `new VM(code, ['a', 'b']).run(5)`. What that call can reach is what it works on.
+   */
+  isSetUpWith({ id }) {
+    const brought = this.#running.flatMap((call) => this.#brought.get(call) ?? []).filter((v) => v !== undefined);
+    const reached = new Set(brought.map((v) => (v instanceof Ref ? String(v.id) : undefined)));
+    for (const one of reached) for (const inner of this.#held.get(one) ?? []) reached.add(inner);
+    return brought.length > 0 && !reached.has(String(id));
   }
   /** Whether the code of the interpreter made an object, so that nobody who called it can have it. */
   isMade(object) {
