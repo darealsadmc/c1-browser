@@ -33,3 +33,30 @@ for (const [name, source] of Object.entries({ 'a list of the other arguments': R
     }
     if (source === SCOPES) assert.ok(unknown);
   });
+
+const NAMES = `const f = (o, p) => { let s = ''; for (const k in o) { if (o.b) delete o.b; for (const j in p) s += j;
+    s += o[k]; } return s; }; f({ a: 1, b: 2, c: 3 }, { x: 1 }) + f({ a: 1, c: 2 }, 'xy');`;
+test('a walk can begin inside of a loop over names', { skip }, async () => {
+  const [records] = await traceOf(NAMES);
+  const steps = stepsOf(records);
+  const check = new StepCheck(records, steps).run().end();
+  let named = 0;
+  for (const state of check.statesAt(Array.from({ length: check.stretches }, (_, n) => n))) {
+    const load = (node, object, key) => (named += key.op === 'cell');
+    const shadow = new Shadow(records, { isNew: () => true, load }).begin(state).run(steps, Infinity, state.position);
+    assert.equal(shadow.next, steps.length);
+  }
+  assert.ok(named);
+});
+test(
+  'what was deleted in a loop over names counts for that loop, also behind another one inside of it',
+  { skip },
+  async () => {
+    const [records] = await traceOf(NAMES);
+    const keys = [];
+    const load = (node, object, key) => key.op !== 'const' && keys.push([key.v, key.op]);
+    new Shadow(records, { isNew: () => true, load }).run(stepsOf(records));
+    // Which name comes behind one that was deleted is not in the trace. The other object lost nothing.
+    assert.deepEqual(keys, [['a', 'cell'], ['c', 'given'], ['a', 'cell'], ['c', 'cell']]); // prettier-ignore
+  },
+);
