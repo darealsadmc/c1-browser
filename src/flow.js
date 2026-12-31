@@ -36,6 +36,7 @@ const foldOne = (g) => {
     return v === UNKNOWN ? g : num(v);
   }
   if (op === 'typeof' && a[0] === 'num') return num(evaluate(g, {}));
+  if (op === 'char' && isWord(a) && isNum(b)) return num(a[1].charCodeAt(b[1]));
   if (!CALC[op] || !parts(g).every((x) => x[0] === 'num')) return g;
   return num(CALC[op](...parts(g).map((x) => x[1])));
 };
@@ -500,7 +501,7 @@ function shortenBlock(b, after, about, places) {
       b.end.pcs = madeOf(s, b.end);
       if (!still) b.body.splice(n, 1);
       changed = true;
-    } else if (b.end.returns && inEnd === 1) {
+    } else if (b.end.returns && (inEnd === 1 || s.f[0] === 'num')) {
       b.end.returns = fold(swap(b.end.returns, s.to, s.f));
       b.end.pcs = madeOf(s, b.end);
       b.body.splice(n, 1);

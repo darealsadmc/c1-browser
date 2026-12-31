@@ -22,7 +22,7 @@ import {
 import { change, evaluate, isWhole, same, text, UNKNOWN, walk } from './formula.js';
 import { numbersOf } from './algorithm-runs.js';
 import { algorithmsIn } from './algorithms.js';
-import { carryNumbers, reached } from './carried-numbers.js';
+import { carryNumbers, reached, runLoops } from './carried-numbers.js';
 import { FrameStart } from './frame-start.js';
 import { openFrames } from './call-frames.js';
 import { EACH_TIME } from './granted.js';
@@ -703,17 +703,32 @@ function functionOf({ lifted, explained, guests, naming }, guest) {
     const [v, ...others] = at.map((x) => evaluate(f, x));
     return typeof v === 'number' && others.every((x) => x === v) ? num(v) : undefined;
   };
+  // Constants that the interpreter keeps in a list which its code spells out, and in which it does nothing but look.
+  const atStart = (f) => evaluate(f, initial.at({ program: run.memory }));
+  let used; // Null if one instruction could do anything
+  const saidFor = (f) => {
+    const list = start && f[0] === 'cell' && isNum(f[2]) && atStart(f[1]);
+    const v = list instanceof Ref && !tables.wasListed(f[1]) ? start.saidIn(list, f[2][1]) : undefined;
+    if (v === undefined) return undefined;
+    if (used === undefined) used = usedOtherwise(bodies, atStart);
+    return !used || used.has(list.id) ? undefined : num(v);
+  };
   const known = (f) =>
     globalOf(f, starts, lifted.globals, rests) ??
     (f[0] === 'cell' && isChanging(f[1])
       ? undefined
-      : (ofProgram(f) ?? sameEverywhere(f, starts, elsewhere, { assumed, rests })));
+      : (ofProgram(f) ?? saidFor(f) ?? sameEverywhere(f, starts, elsewhere, { assumed, rests })));
   if (settle(bodies, live, known)) live = shortest(bodies, places, entry, takes);
   if (askNoMethods(bodies, entry, { places, initial, program: run.memory, leave }))
     live = shortest(bodies, places, entry, takes);
   const { evaluated } = lifted;
   const shorten = () => shortest(bodies, places, entry, takes);
   live = joinLetters(bodies, places, { live, evaluated, pushes, shorten });
+  for (const [id, blocks] of bodies) {
+    if (!runLoops(blocks, places)) continue;
+    bodies.set(id, join(reached(blocks, id === 'main' ? entry : id), id === 'main' ? entry : id));
+    live = shorten();
+  }
   const formulas = [...bodies.values()].flatMap(formulasOf);
   const names = namesFor(formulas, writtenIn(bodies), places, run.memory, initial, fixed, {
     ...naming,
@@ -1087,6 +1102,28 @@ function settle(bodies, live, know) {
     b.end = inEnd(b.end);
   }
   return true;
+}
+
+// Numbers of the objects that some code does more with than to look into them, under any name: it writes to them,
+// deletes from them, gives them another name or hands them to a call, `sort(list)`. `atStart(f)`: what lay there.
+function usedOtherwise(bodies, atStart) {
+  if ([...bodies.values()].flat().some((b) => b.body.some((s) => s.wild))) return null;
+  const ids = new Set();
+  const asked = new Set();
+  const use = (f) => {
+    if (!/^(var|cell|object)$/.test(f[0]) || asked.has(str(f))) return;
+    const v = atStart(f);
+    if (asked.add(str(f)) && v instanceof Ref) ids.add(v.id);
+  };
+  const look = (f) => {
+    for (const g of walk(f))
+      for (const [n, a] of g.entries()) if (n && Array.isArray(a) && (g[0] !== 'cell' || n > 1)) use(a);
+  };
+  for (const blocks of bodies.values()) {
+    for (const s of blocks.flatMap((b) => b.body)) if (s.to[0] === 'cell') use(s.to[1]);
+    for (const f of formulasOf(blocks)) [use(f), look(f)];
+  }
+  return ids;
 }
 
 // What the program says at each place, and the texts that the interpreter holds in variables, such as an alphabet: only

@@ -1,0 +1,145 @@
+// Operands that a handler decodes itself, byte by byte: a number of several bytes, or a text that lies encrypted in a
+// table of the interpreter, with its key in the program. In the code they are that number and that text.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import vm from 'node:vm';
+import { chooseVm, readingOf } from '../src/candidates.js';
+import { decompile } from '../src/decompile.js';
+import { resultOf } from '../src/run-script.js';
+import { traceOf } from '../src/step-traces.js';
+import { skip } from './hook.js';
+
+const KEY = 'k7Qz';
+const codesOf = (t) => [...t].map((c) => c.charCodeAt(0));
+const TABLE = ['sum: ', ' and '].map((t) =>
+  String.fromCharCode(...codesOf(t).map((c, n) => c ^ KEY.charCodeAt(n % KEY.length))),
+);
+const bytes = (n) => [0, 8, 16, 24].map((k) => (n >>> k) & 255);
+const [TEXT, NUMBER, PLACE] = [(n) => [0, ...bytes(n), ...codesOf(KEY)], (n) => [1, ...bytes(n)], (r) => [2, r]];
+// 1 push, 2 add, 3 multiply, 4 put into a register, 5 end:  r1 = x * 70000; return 'sum: ' + r1 + ' and ' + y * 3
+const PROGRAM = [
+  ...[1, ...PLACE(0), 1, ...NUMBER(70000), 3, 4, 2, 1, ...TEXT(0), 1, ...PLACE(2), 2, 1, ...TEXT(1), 2],
+  ...[1, ...PLACE(1), 1, ...NUMBER(3), 3, 2, 5],
+];
+const PARTS = {
+  bytes: 'function bytes() { const l = []; for (let i = 0; i < 4; i++) l.push(C[p++]); return l; }',
+  number: 'function number(l) { let v = 0; for (let i = l.length - 1; i >= 0; i--) v = v * 256 + l[i]; return v; }',
+  text: "function text(l) { let v = ''; for (let i = 0; i < l.length; i++) v += String.fromCharCode(l[i]); return v; }",
+  xor: `function xor(t, k) { let r = ''; for (let i = 0; i < t.length; i++) r += String.fromCharCode(t.charCodeAt(i) ^ k.charCodeAt(i % k.length));
+    return r; }`,
+  push: 's.push(v);',
+  pop: 's.pop()',
+  table: `const K = ${JSON.stringify(TABLE)};`,
+};
+const script = (own = {}) => {
+  const { push, pop, table, ...functions } = { ...PARTS, ...own };
+  const two = (sum) => `function () { const b = ${pop}, a = ${pop}, v = a ${sum} b; ${push} }`;
+  return `(function (x, y) {
+  const C = [${PROGRAM}], s = [], r = [x, y]; let p = 0, out; ${table}
+  ${Object.values(functions).join('\n  ')}
+  function get() {
+    switch (C[p++]) {
+      case 0: { const n = number(bytes()); return xor(K[n], text(bytes())); }
+      case 1: return number(bytes());
+      default: return r[C[p++]];
+    }
+  }
+  const H = [, function () { const v = get(); ${push} }, ${two('+')}, ${two('*')},
+    function () { r[C[p++]] = ${pop}; }, function () { out = [${pop}]; }];
+  while (!out) H[C[p++]]();
+  return out[0];
+})`;
+};
+const FORMS = {
+  'lists of bytes that grow': {},
+  'bytes put behind the end of a list': {
+    bytes:
+      'function bytes() { const l = []; for (let i = 0; i < 4; i++) { const b = C[p++]; l[l.length] = b; } return l; }',
+    push: 's[s.length] = v;',
+  },
+  'a number of shifted bytes': {
+    number: 'function number(l) { let v = 0; for (let i = 0; i < 4; i++) v |= l[i] << 8 * i; return v; }',
+  },
+  'a text without a loop': { text: 'function text(l) { return String.fromCharCode.apply(null, l); }' },
+  'letters that are counted down': {
+    xor: `function xor(t, k) { let r = ''; let i = t.length; do { i--; r = String.fromCharCode(t.charCodeAt(i) ^ k.charCodeAt(i % k.length)) + r; } while (i);
+      return r; }`,
+  },
+  // Behind the first of them the list has another length
+  'pushes of several values': { push: 's.push(v, 0, 7);', pop: '(s.length -= 2, s.pop())' },
+  'several values behind the end': {
+    push: 's[s.length] = v; s[s.length] = 0;',
+    pop: '(s.length--, s.pop())',
+  },
+};
+const INPUTS = [[0, 0], [1, -3], [12, 0.5], [-7, 1e6]]; // prettier-ignore
+const read = async (source) => {
+  const [records] = await traceOf(`${source}(12, 5)`);
+  const choice = await chooseVm(records, resultOf);
+  assert.ok(choice.chosen, JSON.stringify(readingOf(choice)));
+  return { reading: readingOf(choice), ...decompile(choice.chosen.lifted, choice.chosen.explained) };
+};
+for (const [name, form] of Object.entries(FORMS))
+  test(`what a handler decodes is a constant: ${name}`, { skip }, async () => {
+    const source = script(form);
+    const { reading, code } = await read(source);
+    // Only that String is String is taken for granted.
+    assert.equal(reading.state, 'assumed', `${reading.why}\n${code}`);
+    assert.match(`${reading.assumed}`, /^\S+ being String: so it was each time$/);
+    assert.match(code, /70000/);
+    assert.match(code, /"sum: "/);
+    assert.match(code, /" and "/);
+    assert.doesNotMatch(code, /while|fromCharCode|unexplained/);
+    const [program, own] = [vm.runInNewContext(`(${code})`), vm.runInNewContext(source)];
+    // A stack that is written behind its end stays a list, which the program is given
+    const given = () => (code.startsWith('function vm(mem,') ? [[]] : []);
+    for (const input of INPUTS) assert.equal(program(...given(), ...input), own(...input), `${input}\n${code}`);
+  });
+
+test('a table that the caller gives is no constant', { skip }, async () => {
+  const source = script({ table: '' }).replace('(x, y)', '(x, y, K)');
+  const [records] = await traceOf(`${source}(12, 5, ${JSON.stringify(TABLE)})`);
+  const choice = await chooseVm(records, resultOf);
+  const { code } = decompile(choice.chosen.lifted, choice.chosen.explained);
+  assert.doesNotMatch(code, /"sum: "/, 'another table gives another text');
+  assert.match(code, /fromCharCode/);
+});
+
+// Each changes K as x says, before r = r * 31 + K[1] * 3 + K[2]
+const CHANGES = {
+  'deleted from': 'delete K[x % 4];',
+  'turned around': 'if (x % 2) K.reverse();',
+  'filled with an input': 'K.fill(x);',
+  'written to under another name': 'const L = K; L[x % 4] = 9;',
+  'written to by a function that gets it': 'put(K, x % 4);',
+};
+for (const [name, change] of Object.entries(CHANGES))
+  test(`a table that the code spells out is no constant when it is ${name}`, { skip }, async () => {
+    const source = `(function (x) { const C = [1, 7, 5, 3, 1, 9, 6, 2, 3, 1, 5, 5, 8, 6, 4], K = [4, 8, 15, 16];
+      function put(list, n) { list[n] = 9; }
+      let p = 0, r = 77, out;
+      const H = [, function () { r = Math.imul(r, 31) + C[p++] | 0; }, function () { ${change} },
+        function () { r = Math.imul(r, 31) + (K[1] | 0) * 3 + (K[2] | 0) | 0; }, function () { out = [r]; },
+        function () { r ^= C[p++]; }, function () { r = r * 3 | 0; }];
+      while (!out) H[C[p++]]();
+      return out[0]; })`;
+    const [records] = await traceOf(`${source}(3)`);
+    const choice = await chooseVm(records, resultOf);
+    assert.ok(choice.chosen, JSON.stringify(readingOf(choice)));
+    const { code } = decompile(choice.chosen.lifted, choice.chosen.explained);
+    assert.notEqual(readingOf(choice).state, 'differs', code);
+    // 31 * 8 or 8 * 3 worked out would stand there as a number: what is read of K has to stay a read.
+    assert.match(code, /\[1\]/, code);
+    assert.match(code, /\[2\]/, code);
+  });
+
+test('a loop of the program stays one, though it takes nothing from outside', { skip }, async () => {
+  // r = 1; do r = r * 3 + n | 0; while (--n); return r ^ x      with n = 6
+  const source = `(function (x) { const C = [1, 2, 3, 0], r = [1, 6]; let p = 0, out;
+    const H = [, function () { r[0] = r[0] * 3 + r[1] | 0; }, function () { r[1]--; if (r[1]) p = 0; }, function () { out = [r[0] ^ x]; }];
+    while (!out) H[C[p++]]();
+    return out[0]; })`;
+  const [records] = await traceOf(`${source}(9)`);
+  const { chosen } = await chooseVm(records, resultOf);
+  assert.match(decompile(chosen.lifted, chosen.explained).code, /while/);
+});

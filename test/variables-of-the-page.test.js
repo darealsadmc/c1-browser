@@ -139,10 +139,10 @@ test('a result that is read under its other name is not checked', { skip }, asyn
 
 // As a wrong lift would have it. Each is right for the recorded input, and wrong in what it leaves in the page.
 const FAULTS = {
-  'another number': [/\+ 7 \| 0/, '+ (mem[r0] === 5 ? 7 : 8) | 0'],
-  'nothing is written': [/^( *)(mem\[r1\] = .*)$/m, '$1if (mem[r0] === 5) $2'],
-  'something is written beside it': [/^( *)(mem\[r1\] = .*)$/m, '$1$2 if (mem[r0] !== 5) mem[r1 + 1] = 1;'],
-  'the input is written over': [/^( *)(mem\[r1\] = .*)$/m, '$1$2 if (mem[r0] !== 5) mem[r0] = 5;'],
+  'another number': [/\+ 7 \| 0/, '+ (mem.input === 5 ? 7 : 8) | 0'],
+  'nothing is written': [/^( *)(mem\.answer = .*)$/m, '$1if (mem.input === 5) $2'],
+  'something is written beside it': [/^( *)(mem\.answer = .*)$/m, '$1$2 if (mem.input !== 5) mem.other = 1;'],
+  'the input is written over': [/^( *)(mem\.answer = .*)$/m, '$1$2 if (mem.input !== 5) mem.input = 5;'],
 };
 for (const [name, [from, to]] of Object.entries(FAULTS))
   test(`a wrong program is refuted by the page: ${name}`, { skip }, async () => {
