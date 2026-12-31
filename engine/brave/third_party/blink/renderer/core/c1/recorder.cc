@@ -66,6 +66,7 @@
 #include "third_party/blink/renderer/core/dom/element.h"
 #include "third_party/blink/renderer/core/dom/events/event_target.h"
 #include "third_party/blink/renderer/core/dom/node.h"
+#include "third_party/blink/renderer/core/fetch/fetch_response_data.h"
 #include "third_party/blink/renderer/core/fetch/request.h"
 #include "third_party/blink/renderer/core/fetch/response.h"
 #include "third_party/blink/renderer/core/frame/local_dom_window.h"
@@ -275,6 +276,15 @@ String AddressOf(v8::Isolate* isolate, v8::Local<v8::Value> v) {
   if (const Response* response = V8Response::ToWrappable(isolate, v)) return response->url();
   if (const Request* request = V8Request::ToWrappable(isolate, v)) return request->url();
   return String();
+}
+
+// Whether an earlier visit can have put values there. Code and pictures lie in caches too, and nobody asks what these were.
+bool IsKeptValue(v8::Isolate* isolate, v8::Local<v8::Value> v) {
+  v8::HandleScope scope(isolate);
+  const Response* response = V8Response::ToWrappable(isolate, v);
+  if (!response || response->GetResponse()->ResponseSource() != network::mojom::FetchResponseSource::kCacheStorage) return false;
+  const String type = response->GetResponse()->InternalMIMEType();
+  return type.empty() || type.contains("json") || type == "text/plain";
 }
 
 // A JavaScript value copied out without running any script: no getters, no conversions, no toString.
@@ -1063,6 +1073,7 @@ class Stream : public C1Answers::Recorder {
       api->answered = c1::Answered(interface_name, name);
       api->at_source = c1::AnsweredAtSource(interface_name, name);
       api->promised = c1::Promised(interface_name, name);
+      api->reads_body = c1::ReadsBody(interface_name, name);
     }
     if (const uintptr_t resolver = std::exchange(unnamed_, 0); resolver && api->promised && !call.threw && call.info->GetReturnValue().Get()->IsPromise()) {
       v8::HandleScope scope(isolate);
@@ -1091,7 +1102,8 @@ class Stream : public C1Answers::Recorder {
     CountsChanged();
     // The error of a call that threw waits while this runs, unless it ends the script.
     const bool can_look = !call.threw || !isolate->IsExecutionTerminating();
-    const bool whole = Whole(realm), close = LooksAt(isolate, call.key, *api, whole, can_look);
+    const bool kept_value = api->reads_body && !call.threw && IsKeptValue(isolate, call.info->This());
+    const bool whole = kept_value || Whole(realm), close = LooksAt(isolate, call.key, *api, whole, can_look);
     if (!close && !c1::ApiCalls::Write(api->calls)) return;
 
     v8::HandleScope scope(isolate);
@@ -1106,7 +1118,7 @@ class Stream : public C1Answers::Recorder {
     uint64_t what = result.Hash();
     if (close) for (const Plain& argument : arguments) what = c1::ApiCalls::Mix(what, argument.Hash());
     c1::ApiCalls::Place* place = nullptr;
-    if (!Due(isolate, *api, call.key, realm, close, can_look, what, place)) return;
+    if (!Due(isolate, *api, call.key, realm, close, can_look, what, place) && !kept_value) return;
 
     std::array<c1::StackFrame, 32> frames;
     const size_t depth = can_look ? Stack(isolate, realm, frames) : 0;
@@ -1114,7 +1126,7 @@ class Stream : public C1Answers::Recorder {
     uint64_t question = 0;
     if (close && !call.threw) {
       const v8::Local<v8::Value> given = info.GetReturnValue().Get();
-      if (given->IsPromise()) question = Await(isolate, given.As<v8::Promise>(), realm, *api);
+      if (given->IsPromise()) question = Await(isolate, given.As<v8::Promise>(), realm, *api, whole);
       else if (api->asks_database) question = AwaitDatabase(isolate, given);
     }
     result.Fit(*api, whole);
@@ -1131,7 +1143,7 @@ class Stream : public C1Answers::Recorder {
       argument.Put(r, Id::kArgument);
     }
     if (static_cast<size_t>(info.Length()) > arguments.size()) r.U64(Id::kOffset, static_cast<uint64_t>(info.Length()));
-    if (api->level == c1::Level::kBusy) r.U64(Id::kFlags, 2);
+    if (const uint64_t flags = (api->level == c1::Level::kBusy ? 2 : 0) | (kept_value ? 4 : 0)) r.U64(Id::kFlags, flags);
     Finish(r, *api, place);
     if (!api->database_answer || result.kind == "null") return;
     const auto asked = database_asked_.Peek(WrappedIn(isolate, info.This()));
@@ -1517,7 +1529,7 @@ class Stream : public C1Answers::Recorder {
       if (promise->GetCreationContext(isolate).ToLocal(&context)) {
         v8::Context::Scope in(context);
         Plain answer = Plain::Read(isolate, promise->Result(), true);
-        answer.Fit(*it->api, Whole(it->realm));
+        answer.Fit(*it->api, it->whole || Whole(it->realm));
         WriteAnswer(it->realm, it->question, promise->State() == v8::Promise::kFulfilled, answer);
       }
       it->promise.Reset();
@@ -1689,15 +1701,17 @@ class Stream : public C1Answers::Recorder {
     uint64_t question;
     uint32_t realm;
     raw_ptr<c1::ApiCalls::Api> api;  // Stays where it is as long as `calls_`
+    bool whole = false;
   };
-  uint64_t Await(v8::Isolate* isolate, v8::Local<v8::Promise> promise, uint32_t realm, c1::ApiCalls::Api& api) {
+  uint64_t Await(v8::Isolate* isolate, v8::Local<v8::Promise> promise, uint32_t realm, c1::ApiCalls::Api& api, bool whole = false) {
     // Some promises never end; they must not pile up. All are looked at after each task, and those of any API must leave room for the others.
-    if (waiting_.size() >= (api.level == c1::Level::kWatched ? 1000u : 100u)) return 0;
+    if (waiting_.size() >= (api.level == c1::Level::kWatched || whole ? 1000u : 100u)) return 0;
     auto& w = waiting_.emplace_back();
     w.promise.Reset(isolate, promise);
     w.question = ++questions_;
     w.realm = realm;
     w.api = &api;
+    w.whole = whole;
     WatchTasks(isolate, isolate->GetCurrentContext());
     return w.question;
   }

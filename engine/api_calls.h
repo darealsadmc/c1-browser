@@ -73,6 +73,10 @@ constexpr bool AsksDatabase(std::string_view interface_name, std::string_view na
   if (name.starts_with("get ") || name.starts_with("set ")) return false;
   return interface_name == "IDBFactory" || interface_name == "IDBObjectStore" || interface_name == "IDBIndex" || interface_name == "IDBCursor";
 }
+// How a script gets the contents of a response. Those of one that came out of a cache are in no other record.
+constexpr bool ReadsBody(std::string_view interface_name, std::string_view name) {
+  return interface_name == "Response" && (name == "text" || name == "json" || name == "arrayBuffer" || name == "bytes");
+}
 constexpr bool AnswersOfDatabase(std::string_view interface_name, std::string_view name) { return interface_name == "IDBRequest" && (name == "get result" || name == "get error"); }
 
 // What a script gets from one of the browser's lists by its index or its name, told by V8. The name is that of the function that does the
@@ -140,6 +144,7 @@ class ApiCalls {
     bool promised = false;  // So is what its promise becomes.
     bool asks_database = false, database_answer = false;
     bool told_elsewhere = false;  // See ToldInBlink().
+    bool reads_body = false;
   };
 
   // Values longer than kShort are kept whole until an API has used up its `long_bytes`. After that only their start is, so that one API
