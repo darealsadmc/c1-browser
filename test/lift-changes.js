@@ -350,6 +350,40 @@ export function changed(lifted, below) {
         if (below(4)) s.effects.push({ place, target: [list, key], f: num(2), v: 2, since: s.calls.length });
       }
     },
+    // The same in every step of one opcode: a place that is written two or three times, or gets what it held
+    () => {
+      const kind = pick(kinds);
+      const list = v(pick(names));
+      const key = pick([num(1), num('length'), ['op', 1]]);
+      const calls = pick([[], [['call', 'send', num(undefined), list]], [['call', 'send', num(undefined), num(3)]]]);
+      const isSeen = pick([undefined, undefined, true, PERHAPS]);
+      const times = below(4);
+      for (const { s } of all.filter(({ step }) => step.kind === kind)) {
+        const add = (f, value, more) =>
+          s.effects.push({ place: '6001.1', target: [list, key], f, v: value, since: s.calls.length, ...more });
+        if (!times) add(['cell', list, key], 1);
+        if (times) add(num(1), 1, { isSeen });
+        for (const f of calls) s.calls.push({ f, v: undefined });
+        for (let n = 1; n < times; n++) add(num(n + 1), n + 1);
+      }
+    },
+    // One opcode asks something of a list of the interpreter, and an operand of another one is an object
+    () => {
+      const kind = pick(kinds);
+      const asked = ['cell', v('flags'), num(below(2))];
+      const isOften = !below(3);
+      one.steps[0].stretches[0].reads.set('flags', objectOf(7201, 'Array'));
+      one.steps[0].stretches[0].reads.set(`7201.${asked[2][1]}`, 1);
+      all.forEach(({ s, step }, n) => {
+        if (step.kind === kind && s.at === START) {
+          const answer = isOften ? n % 2 === 0 : true;
+          s.conditions.push([asked, answer]);
+          s.path += answer ? ' yes' : ' no';
+        } else if (program instanceof Ref && !below(8)) {
+          s.reads.set(`${program.id}.${step.pc + 1}`, objectOf(7202, 'object'));
+        }
+      });
+    },
     // A question whether something is there, before anything wrote it
     () => {
       const [scope, name] = [objectOf(7101, pick(['object', 'object', 'Array'])), num(pick(['x', 'toString', 4]))];

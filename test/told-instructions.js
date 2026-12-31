@@ -1,5 +1,6 @@
 // What instructionsOf() of src/instructions.js found, as core/src/bin/c1-compare/nodes.rs writes it.
 import { UNKNOWN, walk } from '../src/formula.js';
+import { addressLists, blockOf, functionsOf } from '../src/instructions.js';
 import { SAME_PLACE } from '../src/unroll.js';
 import { valueOf } from './told-lifts.js';
 import { told, toldText } from './told-programs.js';
@@ -82,7 +83,65 @@ function answersOf({ found, fixed, live, untried }) {
     read: sorted(read),
   };
 }
-export const nodesOf = (made) => ({ ...answersOf(made), ...foundIn(made) });
+const endTold = (end) => {
+  if (end.test) return { test: told(end.test), yes: end.yes.go, no: endTold(end.no) };
+  if (end.returns) return { returns: told(end.returns), isLeft: !!end.isLeft };
+  if (end.back) return { back: true };
+  return end.stop ? { stop: end.stop, call: end.call ?? null } : { go: end.go, call: end.call ?? null };
+};
+// What blockOf() makes of all instructions, as src/decompile.js calls it, and the functions of the program
+function blocksOf(made, explained) {
+  const { found, visits, pointers, fixed: tables, live, untried, run } = made;
+  const { operands } = explained;
+  const isSame = (values) => values.size === 1 && !values.has(UNKNOWN);
+  const fixed = pointers.filter((p) => [...found.values()].every((n) => isSame(n.pointers.get(p))));
+  const functions = functionsOf(visits, operands);
+  const lists = functions ? addressLists(explained) : new Set();
+  const blocks = [];
+  for (const n of found.values()) {
+    const left = [];
+    const leave = (check, pc, isSure) => left.push([check, pc, isSure]);
+    const { byteAt } = untried;
+    const outputs = [...run.outputs.values()];
+    const b = blockOf(n, { live, fixed, operands, functions, lists, tables, leave, outputs, byteAt });
+    const ways = b.ways.map((w) => [
+      w.conditions.map(([f, answer]) => [told(f), answer]),
+      w.effects.map(({ to, f, since, isHandler, isSeen, low }) => {
+        return [told(to), told(f), since, !!isHandler, !!isSeen, low ? Number(low) : null];
+      }),
+      endTold(w.end),
+      n.ways.indexOf(w.way),
+      w.calls.map(told),
+      [...w.cuts].sort((x, y) => x - y),
+      w.seen,
+    ]);
+    blocks.push([b.id, b.count, ways, left, b.unexplained ? [value(b.unexplained.opcode), b.unexplained.next] : null]);
+  }
+  const { calls = [], returns = [], from = [] } = functions ?? {};
+  return {
+    blocks,
+    functions: functions && [
+      sorted([...calls].map(([id, { to, back }]) => [id, to ?? null, back === null ? null : Number(back)])),
+      sorted([...returns]),
+      sorted([...from].map(toldText)),
+    ],
+    lists: sorted([...lists].map(toldText)),
+  };
+}
+/** What the instructions make and call of the program's functions, for c1-compare */
+export const guestsOf = (guests, run, pcs) =>
+  [...new Set(pcs)].map((pc) => {
+    const ran = [...(guests.calledAt(run, pc) ?? [])];
+    const calls = ran.map(([place, { name, self, isDirect, through }]) => {
+      return [place, { name, self, isDirect, ...(through && { through: [through.name, through.at] }) }];
+    });
+    return [pc, [...(guests.madeAt(run, pc) ?? [])], calls];
+  });
+export const nodesOf = (made, explained) => ({
+  ...answersOf(made),
+  ...foundIn(made),
+  ...blocksOf(made, explained),
+});
 const foundIn = ({ found, starts }) => ({
   nodes: [...found.values()].map(node),
   starts: starts.map(({ run, initial, written }) => {

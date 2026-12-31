@@ -6,19 +6,20 @@ import { instructionsOf } from '../src/instructions.js';
 import { skip as noCore } from './core.js';
 import { skip } from './hook.js';
 import { compareLifts } from './random-lifts.js';
-import { nodesOf } from './told-instructions.js';
+import { guestsOf, nodesOf } from './told-instructions.js';
 import { fresh, liftOf } from './told-lifts.js';
 
-const asked = (lifted) => new Guests(lifted, 0).main.runs;
+function lineOf(lifted) {
+  const guests = new Guests(lifted, 0);
+  const { runs } = guests.main;
+  const pcs = lifted.steps.map((step) => step.pc);
+  return liftOf(fresh(lifted), { asks: runs.map((r) => r.index), guests: guestsOf(guests, runs[0], pcs) });
+}
 
 test('the instructions of random VMs are the same in Rust', { skip: skip || noCore }, (t) =>
-  compareLifts(
-    t,
-    'instructions',
-    (lifted) => liftOf(fresh(lifted), { asks: asked(lifted).map((r) => r.index) }),
-    (lifted) => {
-      const guests = new Guests(lifted, 0);
-      return nodesOf(instructionsOf(lifted, explain(lifted), guests.main.runs, guests));
-    },
-  ),
+  compareLifts(t, 'instructions', lineOf, (lifted) => {
+    const guests = new Guests(lifted, 0);
+    const explained = explain(lifted);
+    return nodesOf(instructionsOf(lifted, explained, guests.main.runs, guests), explained);
+  }),
 );

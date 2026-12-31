@@ -2,7 +2,9 @@
 //! same as src/instructions.js.
 
 pub mod beginning;
+pub mod block;
 pub mod fixed;
+pub mod functions;
 pub mod handlers;
 pub mod written;
 
@@ -13,7 +15,7 @@ use crate::formula::kind::Kind;
 use crate::formula::{Formulas, Item, F};
 use crate::lifted::{is_it, Id, Key, Lifted, Place, Seen, Step, Stretch};
 use crate::loops::{is_looked_at, unroll, Asked, Call, Done, Effect, Ends, Instruction, To, Unrolled, Way};
-use crate::value::Val;
+use crate::value::{text_of_number, Val};
 use beginning::{Beginning, Here};
 use fixed::Fixed;
 use handlers::{pass, HandlerStates, Held};
@@ -43,6 +45,16 @@ pub struct Block {
 pub struct Spot {
     pub pc: u64,
     pub version: u32,
+}
+impl std::fmt::Display for Spot {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str(&text_of_number(f64::from_bits(self.pc)))?;
+        if self.version == 0 {
+            Ok(())
+        } else {
+            write!(f, "'{}", self.version)
+        }
+    }
 }
 /// An instruction, or a loop in it
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -97,6 +109,8 @@ pub struct Visit {
 }
 pub struct Instructions<'a> {
     pub nodes: HashMap<NodeId, Node>,
+    /// The loops that were taken out of their instructions
+    gone: HashMap<NodeId, Node>,
     /// The instructions in the order in which they were found
     pub order: Vec<NodeId>,
     pub ways: Vec<Known>,
@@ -110,7 +124,8 @@ pub struct Instructions<'a> {
     /// What was read at an address of the program, if it never changed
     bytes: HashMap<u32, Agreed>,
     kinds: HashMap<Id, Handler>,
-    lasting: &'a HashSet<Id>,
+    /// With the keys under the names that `fixed` gives them
+    pub explained: &'a Explained,
     start: Id,
     /// The program, if it is a text
     text: Option<Vec<u16>>,
@@ -362,6 +377,7 @@ pub fn instructions_of<'a>(
     let live = WrittenOperands::of(all, lifted, &runs.iter().copied().collect());
     let mut made = Instructions {
         nodes: HashMap::new(),
+        gone: HashMap::new(),
         order: Vec::new(),
         ways,
         fixed,
@@ -372,7 +388,7 @@ pub fn instructions_of<'a>(
         keys,
         bytes: HashMap::new(),
         kinds,
-        lasting: &explained.state.lasting,
+        explained,
         start: lifted.start,
         text,
     };
@@ -571,7 +587,10 @@ impl Instructions<'_> {
                 }
             }
             let start = NodeId { spot: *spot, at: self.start };
-            self.nodes.retain(|id, _| id.spot != *spot || *id == start);
+            let loops: Vec<NodeId> = self.nodes.keys().filter(|id| id.spot == *spot && **id != start).copied().collect();
+            for id in loops {
+                self.gone.extend(self.nodes.remove(&id).map(|node| (id, node)));
+            }
             if let Some(node) = self.nodes.get_mut(&start) {
                 node.unexplained = Some(went);
             }
@@ -588,11 +607,7 @@ impl Instructions<'_> {
     }
     /// What the program holds at an address, if it was read and never changed
     pub fn byte_at(&self, address: f64) -> Option<Val> {
-        if let Some(text) = &self.text {
-            let unit = text.get(address as usize).filter(|_| address >= 0.0);
-            return Some(Val::Number(unit.map_or(f64::NAN, |unit| f64::from(*unit))));
-        }
-        self.bytes.get(&(address as u32)).copied().flatten().filter(|_| address >= 0.0)
+        byte_in(self.text.as_deref(), &self.bytes, address)
     }
     /// The loops of an instruction are done, as far as the program alone decides them.
     pub fn without_loops(&mut self, all: &mut Formulas, id: NodeId) {
@@ -639,7 +654,7 @@ impl Instructions<'_> {
             ways: &kind.ways[&self.start],
             paths: &paths,
         };
-        let Some(done) = unroll(all, &instruction, &kind.ways, self.lasting, &mut self.fixed) else { return };
+        let Some(done) = unroll(all, &instruction, &kind.ways, &self.explained.state.lasting, &mut self.fixed) else { return };
         // Which of the ways it was before
         let number_of = |way: &Way| {
             let known = kind
@@ -696,7 +711,7 @@ impl Instructions<'_> {
             let id = NodeId { at, ..id };
             let known = stays.as_ref().and_then(|stays| stays.iter().find(|(one, _)| *one == at));
             let Some((_, known)) = known else {
-                self.nodes.remove(&id);
+                self.gone.extend(self.nodes.remove(&id).map(|node| (id, node)));
                 continue;
             };
             // Loops behind a list of operands stay.
@@ -720,4 +735,11 @@ impl Instructions<'_> {
             }
         }
     }
+}
+fn byte_in(text: Option<&[u16]>, bytes: &HashMap<u32, Agreed>, address: f64) -> Option<Val> {
+    if let Some(text) = text {
+        let unit = text.get(address as usize).filter(|_| address >= 0.0);
+        return Some(Val::Number(unit.map_or(f64::NAN, |unit| f64::from(*unit))));
+    }
+    bytes.get(&(address as u32)).copied().flatten().filter(|_| address >= 0.0)
 }

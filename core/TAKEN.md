@@ -44,8 +44,9 @@ instructions and on lifts that `test/lift-changes.js` changed at random. C1 does
 `core/src/instructions` takes `src/handler-state.js` and `src/written-operands.js` whole, and of `src/instructions.js`
 what goes over the steps: `instructionsOf`, `beginningOf` and `Fixed`, without `scope` and `valuesOf` of other
 recordings. `core/src/formula/always.rs` takes `src/always.js`, and `core/src/formula/times.rs` takes `timesOf` and
-`keptAddress` of `src/counted-from.js`. Still only in JavaScript: `blockOf`, `functionsOf`, `addressLists`, and which
-functions an instruction makes or calls (`src/guests.js`).
+`keptAddress` of `src/counted-from.js`. `block.rs` takes `blockOf` and `functions.rs` takes `functionsOf` and
+`addressLists`. Still only in JavaScript: which functions an instruction makes or calls (`src/guests.js`). `block_of`
+gets that as `Guests`.
 
 `test/core-keys.test.js` compares the questions about keys. `test/core-instructions.test.js` compares all instructions
 with their ways, and what `Fixed` answers about each formula in them, on the lifts of random VMs and on random changes
@@ -53,6 +54,12 @@ of those. Of 52 faults that were planted in the JavaScript such changes showed 4
 one name that is another one in a second run, a list that a call got under its own formula, an operand that the program
 writes and that is no value, an instruction that reads the operand which it writes, and the order of what follows two
 ways out of one loop.
+
+The same test compares the blocks and the functions of the program. `test/random-lifts.js` has small VMs with functions,
+with changes to their own program and with several runs for that. Of 46 planted faults 38 showed. Not reached: a stack of
+calls that a second run finds filled, an address to go back to with something added, a call that goes back to two
+places, a list that holds addresses and other things, a write of a length to itself, a function that only another unused
+one holds, a call whose function has no single name, and the place of a loop asked for outside of one.
 
 ## Not taken yet
 
