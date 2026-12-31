@@ -1,10 +1,12 @@
 // The files of chrome://c1.
-//   node scripts/interface.js copy <folder>          puts them beside a browser, in <folder>\c1-interface
+//   node scripts/interface.js copy <folder>          puts them beside a browser, in <folder>\c1-interface, and the
+//                                                    analysis in Rust with them, as c1-core.wasm
 //   node scripts/interface.js serve <recording> …    shows them with a recording in any browser, to work on their look
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { BUILT, CORE } from '../src/platform.js';
 
 const root = path.join(import.meta.dirname, '..');
 
@@ -41,6 +43,22 @@ export function copyInterface(folder) {
     JSON.stringify({ program: process.execPath, arguments: [path.join(root, 'src', 'cli.js')] }),
   );
   return files.size;
+}
+
+// Where a build puts the analysis in Rust.
+const builtCore = () => path.join(process.env.C1_CORE ?? path.join(root, 'core/target'), BUILT);
+/**
+ * Puts the analysis in Rust to the files of the C1 page, where src/platform.js looks for it as well, and says in words
+ * what it did. It has to be built from the same files as src/, or it says so itself and gives no answers. In core/:
+ * `cargo build --release -p c1-core-wasm --target wasm32-unknown-unknown`. C1_CORE is the target folder if it lies
+ * elsewhere.
+ */
+export function copyCore(folder) {
+  const [from, to] = [builtCore(), path.join(folder, 'c1-interface')];
+  if (!fs.existsSync(from)) return `${CORE} is not built, so ${from} was not copied and JavaScript does its work`;
+  fs.mkdirSync(to, { recursive: true });
+  fs.copyFileSync(from, path.join(to, CORE));
+  return `${CORE} -> ${to}`;
 }
 
 const TYPES = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml' };
@@ -122,6 +140,9 @@ export function serveInterface(recording, others = [], names = {}, more = {}) {
       const [, began, , offset] = name.split('/');
       const start = Number(offset);
       fs.createReadStream(kept.get(began), { start, end: start + (4 << 20) - 1 }).pipe(r);
+    } else if (name === CORE && fs.existsSync(builtCore())) {
+      r.setHeader('content-type', 'application/wasm');
+      fs.createReadStream(builtCore()).pipe(r);
     } else if (files.has(name)) {
       r.setHeader('content-type', TYPES[path.extname(name)]);
       // Brave's fonts are built into the browser. Elsewhere the page would wait for a host that does not exist.
@@ -138,7 +159,7 @@ export function serveInterface(recording, others = [], names = {}, more = {}) {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const [, , what, where, ...others] = process.argv;
-  if (what === 'copy' && where) console.log(`${copyInterface(where)} files -> ${where}`);
+  if (what === 'copy' && where) console.log(`${copyInterface(where)} files -> ${where}\n${copyCore(where)}`);
   else if (what === 'serve' && where) console.log((await serveInterface(where, others)).url);
   else throw new Error('usage: interface.js copy <folder> | serve <recording> [others]');
 }

@@ -13,7 +13,7 @@ use crate::fault::Fault;
 use crate::value::{Sign, Val, TYPES};
 
 const CAUGHT: i64 = 2; // The place of `e` in the scope of `catch (e)`
-// What an object without any names of its own has all the same
+                       // What an object without any names of its own has all the same
 const OF_OBJECT: &str = "\
 constructor __defineGetter__ __defineSetter__ hasOwnProperty __lookupGetter__ __lookupSetter__ \
 isPrototypeOf propertyIsEnumerable toString valueOf __proto__ toLocaleString";
@@ -46,6 +46,13 @@ impl<E: Eyes> Walk<'_, E> {
     }
     pub(super) fn get(&mut self, slot: Slot) -> N {
         let s = &mut self.state;
+        // Only a call asks which function it is: a handler can be made anew each time, and be another one.
+        if slot == CLOSURE {
+            let itself = s.top().map_or(Val::Undefined, |f| f.itself);
+            let node = s.constant(Val::Other);
+            s.nodes.set_itself(node, itself);
+            return node;
+        }
         let Some(held) = s.top().and_then(|f| f.register(slot)).copied() else { return s.constant(Val::Other) };
         if !s.is_old(held.epoch) {
             return held.node;
@@ -129,6 +136,12 @@ impl<E: Eyes> Walk<'_, E> {
         let s = &mut self.state;
         let (context, slot) = (s.context(place.context), s.slot(place.slot));
         (s.constant(context), s.constant(slot))
+    }
+    // `object.key = value` can run a setter. The same in a literal or a class does not.
+    fn assigns(&mut self, i: &Instruction, object: N, node: N) -> Result<(), Fault> {
+        let is_one = self.state.code.names[i.name as usize].text.starts_with("Set");
+        self.state.frame()?.set = is_one.then_some(Setting { by: i.offset, object, node });
+        Ok(())
     }
     // How many scopes of the function lie outside of the one that a bytecode uses.
     fn level_of(&self, i: &Instruction, scope: Scope) -> Option<i64> {
@@ -261,13 +274,6 @@ impl<E: Eyes> Walk<'_, E> {
             Does::Move => {
                 let from = slot(0)?;
                 let node = match from {
-                    // Only a call asks which function it is: a handler can be made anew each time, and be another one.
-                    CLOSURE => {
-                        let itself = self.state.top().map_or(Val::Undefined, |f| f.itself);
-                        let node = self.state.constant(Val::Other);
-                        self.state.nodes.set_itself(node, itself);
-                        node
-                    }
                     CONTEXT => self.state.constant(Val::Other),
                     _ => self.get(from),
                 };
@@ -376,7 +382,7 @@ impl<E: Eyes> Walk<'_, E> {
             }
             Does::SetNamed { is_literal } => {
                 let object = self.get(slot(0)?);
-                self.state.frame()?.set = Some(Setting { by: i.offset, object, node: acc });
+                self.assigns(&i, object, acc)?;
                 let key = self.state.constant(pool(1));
                 self.store(object, key, acc);
                 let s = &self.state;
@@ -396,7 +402,7 @@ impl<E: Eyes> Walk<'_, E> {
                 let object = self.get(slot(0)?);
                 let key = self.get(slot(1)?);
                 let key = self.key_of(key);
-                self.state.frame()?.set = Some(Setting { by: i.offset, object, node: acc });
+                self.assigns(&i, object, acc)?;
                 self.store(object, key, acc);
                 self.state.constant(Val::Other)
             }
@@ -486,7 +492,11 @@ impl<E: Eyes> Walk<'_, E> {
         let own = match v {
             Val::Text(n) => {
                 let whole = s.texts.units(n);
-                if is_first { whole.strip_suffix(&beside[..]) } else { whole.strip_prefix(&beside[..]) }
+                if is_first {
+                    whole.strip_suffix(&beside[..])
+                } else {
+                    whole.strip_prefix(&beside[..])
+                }
             }
             _ => None,
         };
@@ -495,7 +505,11 @@ impl<E: Eyes> Walk<'_, E> {
         };
         let own = Val::Text(s.texts.add(own));
         let text = self.as_text(if is_first { a } else { b }, own);
-        if is_first { self.two(Sign::Add, text, b) } else { self.two(Sign::Add, a, text) }
+        if is_first {
+            self.two(Sign::Add, text, b)
+        } else {
+            self.two(Sign::Add, a, text)
+        }
     }
     // `${x}` in a text: the same as String(x), but for a symbol, where it throws.
     fn as_text(&mut self, node: N, v: Val) -> N {
@@ -586,9 +600,11 @@ impl<E: Eyes> Walk<'_, E> {
                 return self.construct(callee, args, name.text.ends_with("WithSpread"));
             }
             Does::RegExp if E::IS_PROGRAM => {
-                // As V8 writes the flags `gimyusldv` down. Nobody knows `l` here.
-                let flags = if of.number(&i, 2) & 1 << 6 != 0 { 0 } else { of.number(&i, 2) };
-                return self.wait(Pending::RegExp { finds_all: flags & 1 != 0, is_sticky: flags & 8 != 0 });
+                let source = match of.constant(&i, 0) {
+                    Val::Text(n) => n,
+                    _ => return Err(Fault::Wrong("the text of a regular expression")),
+                };
+                return self.wait(Pending::RegExp((source, of.number(&i, 2) as u16)));
             }
             Does::Literal(kind, has_constants) => {
                 return self.wait(Pending::Literal { kind, constants_at: has_constants.then_some(i.offset) });
@@ -760,8 +776,8 @@ impl<E: Eyes> Walk<'_, E> {
                 node
             }
             Pending::Asked { op, key, object } => self.asked(op, key, object, v),
-            Pending::RegExp { finds_all, is_sticky } => {
-                self.learn(v, finds_all, is_sticky);
+            Pending::RegExp(of) => {
+                self.learn(v, of);
                 self.made_of(v, what)
             }
             Pending::Literal { kind, constants_at } => self.literal(kind, constants_at, v),
@@ -773,9 +789,18 @@ impl<E: Eyes> Walk<'_, E> {
             Pending::Resume(register) => {
                 self.resume(register)?;
                 let is_known = matches!(v, Val::Undefined) || v.is_ref();
-                if is_known { self.state.constant(v) } else { self.state.given(v, what) }
+                if is_known {
+                    self.state.constant(v)
+                } else {
+                    self.state.given(v, what)
+                }
             }
             Pending::Made { field } => {
+                // `[...x]` and `(...x) => x`
+                if ["CreateArrayFromIterable", "CreateRestParameter"].contains(&self.state.words.text(what)) {
+                    let id = self.state.id_of(v);
+                    self.state.worked.extend(id);
+                }
                 // Which function that is follows from the code.
                 if matches!(v, Val::Undefined) || v.is_ref() {
                     return Ok(self.state.constant(v));

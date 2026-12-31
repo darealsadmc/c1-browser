@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import os from 'node:os';
+import { Threads } from '../src/step-threads.js';
 import { traceOf } from '../src/step-traces.js';
 import { traceRoom } from '../src/trace-room.js';
 import { skip } from './hook.js';
@@ -16,6 +17,8 @@ test('the disk or the memory decides, whichever has less', (t) => {
   assert.deepEqual(room(4000, 100_000), { memory: 4000, megabytes: 1000, why: '1000 MB: more would not fit into the memory that is free' }); // prettier-ignore
   assert.deepEqual(room(4000, 10_300), { memory: 4000, megabytes: 60, why: '60 MB: 10240 MB of the disk stay free' });
   assert.equal(room(64_000, 1e6).megabytes, 16_000, 'nothing but the computer decides');
+  const { megabytes, why } = traceRoom(os.tmpdir(), { memory: 64_000, disk: 1e6, held: 112 });
+  assert.deepEqual([megabytes, why.slice(0, 27)], [112, '112 MB: the V8 test program']);
   assert.equal(room(4000, 0).megabytes, 1, 'a trace is written in any case');
   process.env.C1_MEGABYTES = '400';
   assert.equal(room(4000, 100_000).megabytes, 100, 'who starts C1 can give it less');
@@ -31,4 +34,25 @@ test('a trace that found no room says how much there was and why', { skip }, asy
   });
   const { notes } = await traceOf('let n = 0; for (let i = 0; i < 500_000; i++) n = (n + i) | 0; n;');
   assert.match(notes[0], /ends there: .* is missing\. It could have 1 MB: more would not fit into the memory/);
+});
+
+test('nothing is read behind steps that were lost, and that is said', () => {
+  const threads = new Threads([]);
+  const steps = (value) => ({ kind: 'Steps', process: 1, stream: 1, fields: { flags: 0, value } });
+  for (const value of [Buffer.of(1, 2), null, Buffer.of(3)]) threads.take(steps(value));
+  const [records, ...more] = threads.sorted();
+  assert.deepEqual([records.map((r) => [...r.fields.value]), more.length], [[[1, 2]], 0]);
+  assert.match(threads.sorted().notes.join(), /records of the steps were lost .* is missing/);
+});
+
+test('a trace longer than the V8 test program can hold is whole until its end', { skip }, async () => {
+  const script = `const list = Array.from({ length: 2000 }, (_, i) => 'text ' + i); let n = 0;
+    for (let k = 0; k < 6000; k++) for (let i = 0; i < 2000; i += 1) n = (n + list[i].length * k) | 0; n;`;
+  const { 0: records, notes } = await traceOf(script);
+  assert.match(notes.join(), /reached the length it may have/);
+  const steps = records.filter((r) => r.kind === 'Steps');
+  assert.ok(
+    steps.every((r) => r.fields.value),
+    'a piece of the steps is missing',
+  );
 });

@@ -44,6 +44,8 @@ pub trait Eyes {
     }
     fn leave(&mut self, s: &mut State, gone: &Frame) {}
     fn glanced(&mut self, s: &mut State, frame: &Frame, range: Glanced) {}
+    /// This regular expression read a text of a program.
+    fn finds(&mut self, s: &mut State, expression: Holder, text: Val) {}
     /// The last entry of a list without any was taken.
     fn empty(&mut self, s: &mut State, length: N) {}
     /// The nodes that they still ask about. All others can go after this.

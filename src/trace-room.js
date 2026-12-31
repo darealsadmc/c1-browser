@@ -16,13 +16,15 @@ const freeOn = (folder) => {
 /**
  * { megabytes, why, memory } for a trace that goes into `folder`. `why` says in words what decided it, for whoever
  * reads a trace that ended there. `memory`: megabytes for the program that writes it, with all that the script takes.
+ * `held`: how many that program can hold, if it writes the file only at its end.
  */
-export function traceRoom(folder, { memory = roomFor(), disk = freeOn(folder) } = {}) {
+export function traceRoom(folder, { memory = roomFor(), disk = freeOn(folder), held = Infinity } = {}) {
   const own = Number(process.env.C1_MEGABYTES) || Infinity;
   const most = Math.min(memory, own);
   const all = [
     [disk - KEPT, `${KEPT} MB of the disk stay free`],
     [most / SHARE, 'more would not fit into the memory that is free'],
+    [held, 'the V8 test program holds a trace until its end, and has no room for more'],
   ];
   const [least, why] = all.reduce((a, b) => (b[0] < a[0] ? b : a));
   const megabytes = Math.max(LEAST, Math.floor(least));
