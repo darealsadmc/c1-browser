@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { dropUnseen } from '../src/flow.js';
+import { structure } from '../src/structure.js';
 import { behaviour, SHARED } from './flow-programs.js';
 import { cases, shortest, startOf, writtenAs } from './flow-shortened.js';
 
@@ -28,6 +29,7 @@ test('random programs do the same when they are shorter', () => {
         wrong.push({ seed, what, does, now, written, short: writtenAs(program) });
     };
     check('shorter');
+    check('as nested code', { nested: structure });
     check('with nothing in places that are not needed', { isUnset });
     if (dropUnseen(program.functions, places, new Set(), live)) check('without objects that nobody sees');
   }

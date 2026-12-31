@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { dropUnseen, inOrder, interfaces } from '../src/flow.js';
+import { structure } from '../src/structure.js';
 import { programOf as built, skip } from './core.js';
 import { OWN, SHARED } from './flow-programs.js';
 import { cases, shorter, shortest, startOf, writtenAs } from './flow-shortened.js';
@@ -23,9 +24,10 @@ function told(v) {
   return v;
 }
 function toldEnd(end) {
-  if (end.test) return { test: told(end.test), yes: toldEnd(end.yes), no: toldEnd(end.no) };
+  const pcs = end.pcs?.length ? { pcs: end.pcs } : {};
+  if (end.test) return { test: told(end.test), yes: toldEnd(end.yes), no: toldEnd(end.no), ...pcs };
   const { go, back, returns } = end;
-  return { ...(go !== undefined && { go }), ...(back && { back }), ...(returns && { returns: told(returns) }) };
+  return { ...(go !== undefined && { go }), ...(back && { back }), ...(returns && { returns: told(returns) }), ...pcs };
 }
 const toldStatement = ({ to, f, kept, wild, fn, flag, pcs }) => ({
   to: told(to),
@@ -36,6 +38,19 @@ const toldStatement = ({ to, f, kept, wild, fn, flag, pcs }) => ({
   ...(flag && { flag: told(flag) }),
   pcs,
 });
+/** Nested code of src/structure.js */
+const toldCode = (list) =>
+  list.map(({ plain, test, yes, no, loop, block, cases, pcs, ...one }) => {
+    const from = pcs?.length ? { pcs } : {};
+    if (plain) return { plain: toldStatement(plain) };
+    if (test) return { test: told(test), yes: toldCode(yes), no: toldCode(no), ...from };
+    if (block) return { block: toldCode(block), label: one.label };
+    if (cases) return { entry: one.entry, cases: cases.map(({ id, list }) => ({ id, list: toldCode(list) })) };
+    if (one.returns || one.back) return toldEnd({ ...one, pcs });
+    if (!loop) return one;
+    const until = one.until ? { until: told(one.until) } : {};
+    return { loop: toldCode(loop), label: one.label, ...(one.while && { while: told(one.while) }), ...until, ...from };
+  });
 const toldBlocks = (blocks) =>
   blocks.map(({ id, body, end }) => ({ id, body: body.map(toldStatement), end: toldEnd(end) }));
 const toldAll = ({ functions }) => [...functions.values()].map(toldBlocks);
@@ -69,6 +84,9 @@ function fromJavaScript(program, effects, same) {
     faces: faces.map(({ takes, gives }) => [takes.map(told), gives.map(told)]),
     went: dropUnseen(started.functions, started.places, new Set(), live),
     last: toldAll(started),
+    nested: [...started.functions].map(([id, blocks]) =>
+      toldCode(structure(blocks, id === 'main' ? program.entry : id)),
+    ),
   };
 }
 

@@ -7,6 +7,7 @@ pub mod live;
 pub mod order;
 pub mod places;
 pub mod shorten;
+pub mod structure;
 
 use crate::formula::F;
 

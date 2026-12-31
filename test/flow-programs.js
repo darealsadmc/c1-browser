@@ -141,8 +141,11 @@ const show = (x, depth = 3) =>
   x && typeof x === 'object' ? `[${depth ? [...Object.entries(x), ['length', x.length]].map(([k, y]) => `${k}:${show(y, depth - 1)}`) : ''}]` : `${typeof x} ${Object.is(x, -0) ? '-0' : String(x)}`; // prettier-ignore
 class Thrown extends Error {}
 
-/** What a program does, or null if it takes too long. `unset`: places that begin with something else */
-export function behaviour({ entry, functions }, { most = 150, isUnset = () => false } = {}) {
+/**
+ * What a program does, or null if it takes too long. `isUnset`: whether a place begins with something else. `nested`:
+ * makes nested code of the blocks of a function, which runs instead of them.
+ */
+export function behaviour({ entry, functions }, { most = 150, isUnset = () => false, nested } = {}) {
   const log = [];
   const lists = { mem: [1, 2, 3], heap: ['x', 4], p: [7], stack: [5, 6, 7, 8] };
   const all = new Map(Object.entries({ r0: 1, r1: 'x', r2: 2, s0: 3, t1: 4, t2: 'length', ...lists }));
@@ -200,38 +203,82 @@ export function behaviour({ entry, functions }, { most = 150, isUnset = () => fa
     }
   };
   let left = most;
+  const step = (s) => {
+    if (s.fn !== undefined) run(s.fn, s.fn);
+    else if (s.wild) {
+      const seen = [...all].filter(([name]) => /^(r|s|t[12]$|mem|heap|p)/.test(name));
+      log.push(`everything ${seen.map(([name, x]) => `${name}=${name === 'stack' ? '' : show(x)}`)} ${lists.stack.slice(0, 4).map((x) => show(x))}`); // prettier-ignore
+      for (const name of PLAIN) all.set(name, `${name} ${log.length}`);
+      lists.stack.fill(log.length);
+    } else if (s.flag) {
+      let x;
+      let isThrown = false;
+      try {
+        x = value(s.f);
+      } catch (error) {
+        if (!(error instanceof Thrown)) throw error;
+        isThrown = true;
+      }
+      put(s.to, x);
+      put(s.flag, isThrown);
+    } else {
+      const place = placeOf(s.to);
+      put(s.to, value(s.f), place);
+    }
+  };
+  const tick = () => {
+    if (!left--) throw new RangeError('too long');
+  };
   const run = (id, first) => {
+    if (nested) return (runNested(nested(functions.get(id), first)) ?? {}).gives;
     const blocks = new Map(functions.get(id).map((b) => [b.id, b]));
     for (let b = blocks.get(first); ;) {
-      if (!left--) throw new RangeError('too long');
-      for (const s of b.body) {
-        if (s.fn !== undefined) run(s.fn, s.fn);
-        else if (s.wild) {
-          const seen = [...all].filter(([name]) => /^(r|s|t[12]$|mem|heap|p)/.test(name));
-          log.push(`everything ${seen.map(([name, x]) => `${name}=${name === 'stack' ? '' : show(x)}`)} ${lists.stack.slice(0, 4).map((x) => show(x))}`); // prettier-ignore
-          for (const name of PLAIN) all.set(name, `${name} ${log.length}`);
-          lists.stack.fill(log.length);
-        } else if (s.flag) {
-          let x;
-          let isThrown = false;
-          try {
-            x = value(s.f);
-          } catch (error) {
-            if (!(error instanceof Thrown)) throw error;
-            isThrown = true;
-          }
-          put(s.to, x);
-          put(s.flag, isThrown);
-        } else {
-          const place = placeOf(s.to);
-          put(s.to, value(s.f), place);
-        }
-      }
+      tick();
+      b.body.forEach(step);
       let { end } = b;
       while (end.test) end = value(end.test) ? end.yes : end.no;
       if (end.back) return undefined;
       if (end.returns) return value(end.returns);
       b = blocks.get(end.go);
+    }
+  };
+  // Nested code of src/structure.js: gives what made it leave the list, or nothing if it came to the end.
+  const runNested = (list) => {
+    for (const s of list) {
+      const out = runOne(s);
+      if (out) return out;
+    }
+    return undefined;
+  };
+  const runOne = (s) => {
+    if (s.plain) return void step(s.plain);
+    if (s.test) return runNested(value(s.test) ? s.yes : s.no);
+    if (s.returns) return { gives: value(s.returns), isOver: true };
+    if (s.back) return { isOver: true };
+    if (s.block) {
+      const out = runNested(s.block);
+      return out && out.leave === s.label ? undefined : out;
+    }
+    if (s.loop) return runLoop(s);
+    if (s.cases) return runCases(s);
+    return s;
+  };
+  const runLoop = (s) => {
+    for (;;) {
+      tick();
+      if (s.while && !value(s.while)) return undefined;
+      const out = runNested(s.loop);
+      if (out && out.leave === s.label) return undefined;
+      if (out && out.again !== s.label) return out;
+      if (s.until && !value(s.until)) return undefined;
+    }
+  };
+  const runCases = ({ entry: first, cases }) => {
+    for (let id = first; ;) {
+      tick();
+      const out = runNested(cases.find((one) => one.id === id).list);
+      if (out.choose === undefined) return out;
+      id = out.choose;
     }
   };
   try {

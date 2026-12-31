@@ -15,6 +15,15 @@ use steps::{Hole, Reader, Way};
 use table::Bytes;
 use value::Texts;
 
+/// Runs what calls itself for each level of nested code. A program can have a hundred thousand levels, and a stack that
+/// is full ends the whole process. The room is only taken from the memory when it is used.
+pub fn deep<T: Send>(work: impl FnOnce() -> T + Send) -> std::io::Result<T> {
+    std::thread::scope(|scope| {
+        let thread = std::thread::Builder::new().stack_size(1 << 30).spawn_scoped(scope, work)?;
+        thread.join().map_err(|_| std::io::Error::other("the analysis broke off"))
+    })
+}
+
 /// The index of a trace as numbers of four bytes, the lowest first. `read` in test/core.js says what stands where.
 pub fn index(tables: &[u8], steps: &[u8], goes_on: bool) -> Result<Vec<u8>, Fault> {
     let mut texts = Texts::new();

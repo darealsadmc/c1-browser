@@ -9,6 +9,7 @@
 use c1_core::flow::live::interfaces;
 use c1_core::flow::order::{join, reachable};
 use c1_core::flow::places::Places;
+use c1_core::flow::structure::{structure, Code, Condition, Label};
 use c1_core::flow::{Block, End, Function, Id, Last, Statement};
 use c1_core::formula::evaluate::Moment;
 use c1_core::formula::text::{quoted, NoNames};
@@ -233,14 +234,70 @@ impl Program {
         }
         Ok(program)
     }
+    fn pcs(made_of: &[f64]) -> String {
+        if made_of.is_empty() { String::new() } else { format!(",\"pcs\":{}", Self::addresses(made_of)) }
+    }
+    fn told_code(all: &mut Formulas, list: &[Code], out: &mut String) {
+        out.push('[');
+        for (n, one) in list.iter().enumerate() {
+            out.push_str(if n > 0 { "," } else { "" });
+            match one {
+                Code::Plain(s) => *out += &format!("{{\"plain\":{}}}", Self::told_statement(all, s)),
+                Code::Choice { test, yes, no, made_of } => {
+                    *out += &format!("{{\"test\":{},\"yes\":", told(all, *test));
+                    Self::told_code(all, yes, out);
+                    out.push_str(",\"no\":");
+                    Self::told_code(all, no, out);
+                    *out += &format!("{}}}", Self::pcs(made_of));
+                }
+                Code::Loop { body, label, condition, made_of } => {
+                    out.push_str("{\"loop\":");
+                    Self::told_code(all, body, out);
+                    *out += &format!(",\"label\":{}", quoted(&name_of(all, *label)));
+                    *out += &match condition {
+                        Condition::None => String::new(),
+                        Condition::While(f) => format!(",\"while\":{}", told(all, *f)),
+                        Condition::Until(f) => format!(",\"until\":{}", told(all, *f)),
+                    };
+                    *out += &format!("{}}}", Self::pcs(made_of));
+                }
+                Code::Block { body, label } => {
+                    out.push_str("{\"block\":");
+                    Self::told_code(all, body, out);
+                    *out += &format!(",\"label\":{}}}", Self::before(all, *label));
+                }
+                Code::Leave(Label::Before(id)) => *out += &format!("{{\"leave\":{}}}", Self::before(all, *id)),
+                Code::Leave(Label::Loop(id)) => *out += &format!("{{\"leave\":{}}}", quoted(&name_of(all, *id))),
+                Code::Again(id) => *out += &format!("{{\"again\":{}}}", quoted(&name_of(all, *id))),
+                Code::Choose(id) => *out += &format!("{{\"choose\":{}}}", quoted(&name_of(all, *id))),
+                Code::End(last) => *out += &Self::told_end(all, &End::Last(last.clone())),
+                Code::Cases { entry, cases } => {
+                    *out += &format!("{{\"entry\":{},\"cases\":[", quoted(&name_of(all, *entry)));
+                    for (n, (id, list)) in cases.iter().enumerate() {
+                        let comma = if n > 0 { "," } else { "" };
+                        *out += &format!("{comma}{{\"id\":{},\"list\":", quoted(&name_of(all, *id)));
+                        Self::told_code(all, list, out);
+                        out.push('}');
+                    }
+                    out.push_str("]}");
+                }
+            }
+        }
+        out.push(']');
+    }
+    /// The label of the block in front of a block
+    fn before(all: &mut Formulas, id: Id) -> String {
+        let name: Vec<u16> = "to ".encode_utf16().chain(name_of(all, id)).collect();
+        quoted(&name)
+    }
     fn addresses(made_of: &[f64]) -> String {
         format!("[{}]", made_of.iter().map(|n| text_of_number(*n)).collect::<Vec<_>>().join(","))
     }
     fn told_end(all: &mut Formulas, end: &End) -> String {
         match end {
-            End::Choice { test, yes, no, .. } => {
+            End::Choice { test, yes, no, made_of } => {
                 let (yes, no) = (Self::told_end(all, yes), Self::told_end(all, no));
-                format!("{{\"test\":{},\"yes\":{yes},\"no\":{no}}}", told(all, *test))
+                format!("{{\"test\":{},\"yes\":{yes},\"no\":{no}{}}}", told(all, *test), Self::pcs(made_of))
             }
             End::Last(last) => {
                 let mut parts = Vec::new();
@@ -248,25 +305,25 @@ impl Program {
                 parts.extend(last.is_back.then(|| "\"back\":true".to_owned()));
                 parts.extend(last.returns.map(|f| format!("\"returns\":{}", told(all, f))));
                 parts.extend(last.stop.as_ref().map(|why| format!("\"stop\":\"{why}\"")));
-                format!("{{{}}}", parts.join(","))
+                format!("{{{}{}}}", parts.join(","), Self::pcs(&last.made_of))
             }
         }
+    }
+    fn told_statement(all: &mut Formulas, s: &Statement) -> String {
+        let mut parts = vec![format!("\"to\":{},\"f\":{}", told(all, s.to), told(all, s.f))];
+        parts.extend(s.is_kept.then(|| "\"kept\":true".to_owned()));
+        parts.extend(s.is_wild.then(|| "\"wild\":true".to_owned()));
+        parts.extend(s.runs.map(|id| format!("\"fn\":{}", quoted(&name_of(all, id)))));
+        parts.extend(s.flag.map(|f| format!("\"flag\":{}", told(all, f))));
+        parts.push(format!("\"pcs\":{}", Self::addresses(&s.made_of)));
+        format!("{{{}}}", parts.join(","))
     }
     fn told(all: &mut Formulas, functions: &[Function]) -> String {
         let mut out = Vec::new();
         for one in functions {
             let mut blocks = Vec::new();
             for b in &one.blocks {
-                let mut body = Vec::new();
-                for s in &b.body {
-                    let mut parts = vec![format!("\"to\":{},\"f\":{}", told(all, s.to), told(all, s.f))];
-                    parts.extend(s.is_kept.then(|| "\"kept\":true".to_owned()));
-                    parts.extend(s.is_wild.then(|| "\"wild\":true".to_owned()));
-                    parts.extend(s.runs.map(|id| format!("\"fn\":{}", quoted(&name_of(all, id)))));
-                    parts.extend(s.flag.map(|f| format!("\"flag\":{}", told(all, f))));
-                    parts.push(format!("\"pcs\":{}", Self::addresses(&s.made_of)));
-                    body.push(format!("{{{}}}", parts.join(",")));
-                }
+                let body: Vec<String> = b.body.iter().map(|s| Self::told_statement(all, s)).collect();
                 let (id, end) = (quoted(&name_of(all, b.id)), Self::told_end(all, &b.end));
                 blocks.push(format!("{{\"id\":{id},\"body\":[{}],\"end\":{end}}}", body.join(",")));
             }
@@ -330,10 +387,16 @@ fn shortened(all: &mut Formulas, line: &str) -> Told<()> {
     let faces: Vec<String> =
         faces.iter().map(|one| format!("[{},{}]", list(all, &one.takes), list(all, &one.gives))).collect();
     let last = Program::told(all, &functions);
+    let mut nested = Vec::new();
+    for one in functions {
+        let code = structure(all, one.blocks, one.entry, &mut |_, _| None);
+        let mut out = String::new();
+        Program::told_code(all, &code, &mut out);
+        nested.push(out);
+    }
     let (order, faces, live) = (order.join(","), faces.join(","), list(all, &live));
-    println!(
-        "{{\"order\":[{order}],\"first\":{first},\"live\":{live},\"faces\":[{faces}],\"went\":{went},\"last\":{last}}}"
-    );
+    print!("{{\"order\":[{order}],\"first\":{first},\"live\":{live},\"faces\":[{faces}],\"went\":{went},");
+    println!("\"last\":{last},\"nested\":[{}]}}", nested.join(","));
     Ok(())
 }
 
@@ -349,8 +412,11 @@ fn main() -> ExitCode {
         }
     };
     let done = fs::read_to_string(&path).map_err(|why| format!("{path}: {why}")).and_then(|text| {
-        let mut all = Formulas::new();
-        text.lines().try_for_each(|line| one(&mut all, line))
+        let work = || {
+            let mut all = Formulas::new();
+            text.lines().try_for_each(|line| one(&mut all, line))
+        };
+        c1_core::deep(work).map_err(|why| why.to_string())?
     });
     match done {
         Ok(()) => ExitCode::SUCCESS,
