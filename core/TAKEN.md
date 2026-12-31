@@ -247,6 +247,12 @@ that the browser itself calls. The others cannot change an answer, because V8 wr
 `[...list, 1]` as two steps, or says itself that a list stands in the code. They found a fault of `list-ends` in
 JavaScript, which calculated with the length of `list.length = 'ab'`.
 
+Then came `ScopeCopies` of `src/scope-copies.js`, the scopes that one function made more than once, with random programs
+whose registers are closures and that pick functions at the same place. A run is 16 reads there, and the numbers of the
+functions say which are busy and which run the interpreter again. 29 faults, 27 shown. Not shown: which place counts
+when functions of several scripts have one number, since these programs have no copies of functions. The other one
+cannot change an answer: a function only ever runs out of a node that holds it.
+
 `vm-states`, what a VM held at every step, is compared alone by `test/core-states.test.js`: random recordings, and then
 every question about every step and place. 3,000 of them had no difference. Of 40 planted faults 37 were shown; the other
 three cannot change an answer. How many bytes it takes (`bytes`) is not there yet. `values-before`, what variables hold

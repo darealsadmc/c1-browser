@@ -384,6 +384,55 @@ export function setupsOf(seed) {
   }
   (function (given, x, a) { ${start}; })(from.x, from.n, [1, 2]);`;
 }
+// Registers that are closures, scopes in one another, and other functions that the program picks at the same place.
+export function scopesOf(seed) {
+  const next = randomFrom(seed);
+  const below = (n) => next() % n;
+  const any = (all) => all[below(all.length)];
+  const [list, at] = [() => any(['R', 'R', 'D', 'own']), () => any(['c[p++] % 3', 'c[p++] % 3', '1', 'i % 2'])];
+  const [v, method] = [
+    () => any(['i', '3', 'x', 's']),
+    () => any(['get', 'get', 'set', 'both', 'far', 'peek', 'late']),
+  ];
+  // Each of them has one place where nothing else is called.
+  const alone = () => `s += Q[c[p++] & 1].${any(['late', 'calls', 'both', 'get'])}(${v()}) | 0;`;
+  const line = () =>
+    any([
+      () => `s = ${list()}[${at()}].get() + 1 | 0;`,
+      () => `${list()}[${at()}].set(${v()});`,
+      () => `s += ${list()}[${at()}].${method()}(${v()}) | 0;`,
+      () => `s += ${list()}[${at()}][${any(['names[c[p++] % 7]', `'get'`])}](${v()}) | 0;`,
+      () => `F[c[p++] % F.length](${v()});`,
+      () => `F.push(${any([`${list()}[1].get`, `${list()}[${at()}].set`, 'loose', '() => i', '(w) => { s = w; }'])});`,
+      () => `${any(['R', 'own'])}[${at()}] = ${any(['reg', 'deep'])}(${v()});`,
+      () => `own = [reg(${v()}), ${any(['reg', 'deep'])}(2), R[0]];`,
+      () => `{ let held = ${v()}; const f = () => held++; s += f(); ${any(['kept = f;', '', 's += f();'])} }`,
+      () => `s += kept();`,
+      alone,
+      () => `for (let k = 0; k < 2; k++) { F.push(() => k); s += F.at(-1)(); }`,
+    ])();
+  const only = below(3) ? line : alone;
+  const lines = (n) => Array.from({ length: n }, only).join('\n        ');
+  return `(function (c, x) {
+    const names = ['get', 'set', 'both', 'far', 'peek', 'late', 'get'], page = Math;
+    const reg = (v) => ({ get: () => v, set: (w) => (v = w), both: (w) => { const was = v; v = w; return was; },
+      far: () => x + v, peek: () => page.abs(v), late: () => { let own = v; return (() => own + v)(); },
+      calls: (n) => { loose(n); return v; } });
+    function deep(v) { let far = v; return (function (w) { let v = w; return { get: () => v + far, set: (n) => { far = n; }, both: () => v++,
+      far: () => { far++; return x; }, peek: () => far, late: (n) => reg(n).get() + far }; })(v); }
+    const loose = (w) => { x = w; }, one = reg(4);
+    const R = [reg(1), reg(2), ${any(['deep(3)', 'one', 'reg(3)'])}], D = [deep(1), deep(2), ${any(['deep(3)', 'one', 'R[1]'])}];
+    let p = 0, s = 0, own = [R[0], reg(5), D[1]], kept = () => s; const Q = [reg(6), reg(7)], F = [R[0].get, ${any(['loose', 'R[1].get', 'D[0].get'])}];
+    for (let i = 0; i < 6; i++) {
+      switch (c[p++] % 3) {
+        case 0: ${lines(4)} break;
+        case 1: ${lines(4)} break;
+        default: ${lines(4)}
+      }
+    }
+    return s;
+  })(new Uint8Array(400).map((_, n) => n * 7 % 11), 2);`;
+}
 const NO_NAMES = new Set(['new', 'Set', 'flatMap', 'names', 'split']);
 const [SEED, COUNT] = [Number(process.env.C1_SEED ?? 1), Number(process.env.C1_COUNT ?? 24)];
 const RANDOM = Object.fromEntries(Array.from({ length: COUNT }, (_, n) => [`random ${SEED + n}`, programOf(SEED + n)]));
@@ -455,3 +504,10 @@ test('Rust knows which functions leave what they get as it is', () => {
   assert.deepEqual(ours, theirs);
   assert.ok(ours.length > 90);
 });
+for (let n = 0; n < COUNT; n++)
+  test(`the helpers know the same scopes of ${SEED + n}`, { skip: noCore || noHook }, async () => {
+    const [records] = await traceOf(scopesOf(SEED + n));
+    const found = compared(records, FOR_PROGRAMS['as for a program, with the helpers of the lift']);
+    assert.ok(found.isEqual, `${found.eye} in step ${found.step}\n${JSON.stringify(found.lines, null, 1)}`);
+    assert.ok(found.core.events > 100 && !found.core.fault);
+  });

@@ -323,6 +323,7 @@ impl<const IS_PROGRAM: bool> Eyes for Digest<IS_PROGRAM> {
         self.how & FOR_CODE != 0 && !self.is_for_some((s.steps >> 6) as u32, 4)
     }
     fn outside(&mut self, s: &mut State, _: &Called, code: u32) -> bool {
+        self.help_quietly(s, |helped, s| helped.calls_from(s, code));
         self.is_for_some(s.code.functions[code as usize].number, 7)
     }
     fn is_access(&self, s: &State, object: N) -> bool {
@@ -363,10 +364,12 @@ impl<const IS_PROGRAM: bool> Eyes for Digest<IS_PROGRAM> {
     fn uses_scope(&mut self, s: &mut State, level: i64, scope: Val) {
         let more = [level_of(Some(level)), self.value(s, scope)];
         self.hear(s, "usesScope", &[], &more);
+        self.help_quietly(s, |helped, s| helped.uses_scope(s, level, scope));
     }
     fn uses_own_scope(&mut self, s: &mut State, level: Option<i64>, scope: Val) {
         let more = [level_of(level), self.value(s, scope)];
         self.hear(s, "usesOwnScope", &[], &more);
+        self.help_quietly(s, |helped, s| helped.uses_own_scope(s, level, scope));
     }
     fn finds_scope(&mut self, s: &mut State, level: Option<i64>, scope: Holder) {
         let more = [level_of(level), scope_number(s, scope)];
@@ -425,6 +428,7 @@ impl<const IS_PROGRAM: bool> Eyes for Digest<IS_PROGRAM> {
     fn makes(&mut self, s: &mut State, v: Val) {
         let more = [self.value(s, v)];
         self.hear(s, "makes", &[], &more);
+        self.help_quietly(s, |helped, s| helped.makes(s, v));
     }
     fn numbered(&mut self, s: &mut State, was: Val, v: Val) {
         let more = [self.value(s, was), self.value(s, v)];
