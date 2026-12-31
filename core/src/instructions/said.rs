@@ -110,7 +110,7 @@ impl Fixed<'_> {
     pub fn of_program(&self, all: &mut Formulas, f: F) -> Option<F> {
         let program = self.lifted.runs[self.starts[0].run].memory;
         let (list, key) = all.cell(f)?;
-        if !all.is(key, Kind::NUM) || !program.is_ref() {
+        if all.as_number(key).is_none() || !program.is_ref() {
             return None;
         }
         if !self.values(all, list).into_iter().all(|v| v.is_some_and(|v| is_it(v, program))) {

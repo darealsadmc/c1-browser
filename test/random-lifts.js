@@ -38,8 +38,12 @@ const BODIES = [
 ];
 
 // A stack VM: 1 a constant, 2 an argument, 3 adds, 4 writes into its own program, 5 jumps back while an entry is above
-// zero, 6 makes a function of the program, 7 calls one, 8 leaves the result in its memory, 9 gives it back
-const stackVm = (code, { by = 'f.apply(null, [v])', calls = 'run(0, [6, 11])', keeps = '' } = {}) => `(() => {
+// zero, 6 makes a function of the program, 7 calls one, 8 leaves the result in its memory, 9 gives it back. `more` are
+// other handlers.
+export const stackVm = (
+  code,
+  { by = 'f.apply(null, [v])', calls = 'run(0, [6, 11])', keeps = '', more = '' } = {},
+) => `(() => {
   const C = [${code}], M = [0, 0];
   function run(p, a) {
     const S = [];
@@ -55,6 +59,7 @@ const stackVm = (code, { by = 'f.apply(null, [v])', calls = 'run(0, [6, 11])', k
         case 8: M[C[p++]] = S.pop(); break;
         case 9: { ${keeps} return S.pop(); }
         case 10: return;
+        ${more}
       }
   }
   return ${calls};
@@ -128,12 +133,15 @@ export function* scripts() {
     for (const kind of [0, 1]) yield [number++, `body ${n}/${kind}`, called(inKind(kind, body))];
 }
 
-export async function liftedFrom(script) {
+/** `withCopy`: the lift has a copy of the whole program, for which the script runs a second time. */
+export async function liftedFrom(script, withCopy = false) {
   const [records] = await traceOf(script);
   const { chosen, others } = await chooseVm(records, resultOf);
+  const { dispatch } = chosen ?? others[0] ?? {};
+  if (withCopy && dispatch?.fetch) return lift((await traceOf(script, dispatch.fetch))[0]);
   if (chosen) return chosen.lifted;
   // Too short to be told from a script that is no VM
-  return others.length ? lift(records, others[0].dispatch) : null;
+  return dispatch ? lift(records, dispatch) : null;
 }
 
 function randomFrom(seed) {
@@ -155,13 +163,14 @@ export function* liftsOf(seed, vm, lifted) {
 
 /**
  * `mode`: that of c1-compare. `lineOf`: the lift as a line for it. `foundIn`: what the JavaScript makes of the lift, as
- * c1-compare writes it.
+ * c1-compare writes it. `more`: other scripts, [name, text][]. `withCopy`: see liftedFrom().
  */
-export async function compareLifts(t, mode, lineOf, foundIn) {
+export async function compareLifts(t, mode, lineOf, foundIn, { more = [], withCopy } = {}) {
   const [lines, says] = [[], []];
   let [mine, vms, failed] = [0, 0, 0];
-  for (const [seed, vm, script] of scripts()) {
-    const first = script && (await liftedFrom(script));
+  const others = more.map(([name, script], n) => [SEED + 100_000 + n, name, script]);
+  for (const [seed, vm, script] of [...scripts(), ...others]) {
+    const first = script && (await liftedFrom(script, withCopy));
     if (!first) continue;
     vms++;
     for (const [name, lifted] of liftsOf(seed, vm, first)) {

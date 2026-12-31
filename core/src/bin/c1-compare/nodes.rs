@@ -10,7 +10,7 @@ use c1_core::instructions::block::{About, End, Go, Guests, Way, Written};
 use c1_core::instructions::functions::address_lists;
 use c1_core::instructions::guests::AllGuests;
 use c1_core::instructions::scopes::name_scopes;
-use c1_core::instructions::{instructions_of, Instructions, Known, Node, NodeId, Spot, WayId};
+use c1_core::instructions::{instructions_of, Bytes, Instructions, Known, Node, NodeId, Spot, WayId};
 use c1_core::lifted::{Id, Lifted};
 use c1_core::loops::{Ends, Tables, To};
 use c1_core::value::{text_of_number, Val};
@@ -111,7 +111,8 @@ fn node(all: &mut Formulas, made: &Instructions, id: NodeId, start: u32) -> Stri
         handlers.push(format!("[{},{handler}]", quoted(&name_of(all, *place))));
     }
     let mut bytes = Vec::new();
-    for (address, v) in &n.bytes {
+    let Bytes::Read(read) = &n.bytes else { unreachable!("a step was here") };
+    for (address, v) in read {
         bytes.push(format!("[{address},{}]", value(all, Some(*v))));
     }
     let ways: Vec<_> = n.ways.iter().map(|w| way(all, &made.ways[*w])).collect();
@@ -137,7 +138,7 @@ fn node(all: &mut Formulas, made: &Instructions, id: NodeId, start: u32) -> Stri
     ];
     list(parts)
 }
-fn quoted_spot(id: Spot) -> String {
+pub fn quoted_spot(id: Spot) -> String {
     format!("\"{}\"", spot(id))
 }
 /// What `fixed` and `live` answer about the formulas of all ways. The decompiler asks them later.
@@ -201,7 +202,7 @@ fn answers(all: &mut Formulas, made: &mut Instructions, start: u32) -> String {
     let (each, apart, places) = (list(each), list(apart), list(places));
     format!("\"all\":{each},\"apart\":{apart},\"places\":{places},\"bytes\":{},\"read\":{}", list(bytes), sorted(read))
 }
-fn end_told(all: &mut Formulas, start: u32, end: &End) -> String {
+pub fn end_told(all: &mut Formulas, start: u32, end: &End) -> String {
     let id = |all: &mut Formulas, id: &NodeId| {
         let at =
             if id.at == start { String::new() } else { format!("@{}", String::from_utf16_lossy(&name_of(all, id.at))) };
@@ -272,7 +273,7 @@ fn guests(all: &mut Formulas, lifted: &Lifted, guests: &AllGuests) -> String {
     let (runs, seen, closures) = (list(runs), list(seen), list(closures.collect::<Vec<_>>()));
     format!("{{\"runs\":{runs},\"seen\":{seen},\"closures\":{closures},\"shared\":{}}}", sorted(shared))
 }
-fn ways_of(all: &mut Formulas, start: u32, numbers: &[WayId], ways_there: &[Way]) -> String {
+pub fn ways_of(all: &mut Formulas, start: u32, numbers: &[WayId], ways_there: &[Way]) -> String {
     let mut ways = Vec::new();
     for w in ways_there {
         let asked: Vec<_> = w.conditions.iter().map(|(f, answer)| format!("[{},{answer}]", told(all, *f))).collect();

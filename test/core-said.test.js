@@ -52,6 +52,7 @@ function caseOf(lifted, below) {
     ['ahead', below(5)],
     ['far', below(5)],
     ['code', lifted.runs[0].memory],
+    [`${lifted.runs[0].memory?.id}.length`, 60],
     ['90001.1', new Ref(90003, 'object')],
     ['90003.4', pick([5, 'a', null, undefined, true])],
     ['90002.0', pick([7, NaN, -0])],
@@ -100,7 +101,7 @@ function caseOf(lifted, below) {
     ]),
   );
   const own = ['w.Math', 'w.x', 'alphabet', 'ahead', 'far', 'code'].map(v);
-  const entries = [0, 1, 4, 'length'].flatMap((key) => [...own.slice(0, 2), ['object', 'o90003']].map((list) => ['cell', list, ['num', key]])); // prettier-ignore
+  const entries = [0, 1, 4, 'length'].flatMap((key) => [...own.slice(0, 2), v('code'), ['object', 'o90003']].map((list) => ['cell', list, ['num', key]])); // prettier-ignore
   const held = [v('w.x'), ['object', 'o90003']].map((list) => ['cell', ['cell', list, ['num', 7]], ['num', 0]]);
   const places = formulas.flatMap((f) => [...walk(f)]).filter(([op]) => op === 'var' || op === 'cell');
   const asked = [...entries, ...held, ...own, ...once(places).slice(0, 60)];

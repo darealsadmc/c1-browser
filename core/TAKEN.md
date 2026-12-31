@@ -124,6 +124,13 @@ faults showed.
 constants and texts into the lifts of random VMs, and gives them a second recording. 35 of 38 planted faults showed. Two
 others change nothing, and no lift has a program that is a text: there `ofProgram` could answer where it does not.
 
+`core/src/instructions/unseen.rs` and `untried.rs` take `src/never-ran.js` and `src/untried-ways.js`: instructions that
+no step reached, read from the copy of the program, and the ways that go on somewhere else than any step did.
+`core/src/decompile` takes `writtenOf` and `ownLists` of `src/decompile.js`. `test/core-written.test.js` compares them on
+random VMs, on programs that are not run to their end, and on stack machines that jump over code with a loop, another
+height, a hole or a number that is no opcode. 41 of 52 planted faults showed. The other eleven only decide in cases that
+none of these programs has, such as a VM whose functions were not all read, or an operand that is no number.
+
 ## Not taken yet
 
 - What only the formulas of a program need, all that hangs on `isNew` of the eyes: spreads, `for in`, accessors,

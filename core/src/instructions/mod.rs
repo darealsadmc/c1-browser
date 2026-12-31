@@ -9,6 +9,8 @@ pub mod guests;
 pub mod handlers;
 pub mod said;
 pub mod scopes;
+pub mod unseen;
+pub mod untried;
 pub mod written;
 
 use crate::explain::operands::{is_entry, Operands};
@@ -23,6 +25,7 @@ use beginning::{Beginning, Here};
 use fixed::Fixed;
 use handlers::{pass, HandlerStates, Held};
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 use written::WrittenOperands;
 
 /// A way through a handler with all that is known of it
@@ -65,6 +68,24 @@ pub struct NodeId {
     pub spot: Spot,
     pub at: Id,
 }
+/// What an instruction knows of its program
+#[derive(Clone)]
+pub enum Bytes {
+    /// By the address, what it read itself
+    Read(HashMap<u32, Val>),
+    Whole(Rc<[f64]>),
+}
+impl Bytes {
+    fn get(&self, address: f64) -> Option<Val> {
+        if address < 0.0 {
+            return None;
+        }
+        match self {
+            Bytes::Read(bytes) => bytes.get(&(address as u32)).copied(),
+            Bytes::Whole(numbers) => numbers.get(address as usize).map(|n| Val::Number(*n)),
+        }
+    }
+}
 /// A number of `Instructions::ways`
 pub type WayId = usize;
 /// What several visits found: nothing, if they did not agree or it is not known
@@ -79,7 +100,7 @@ pub struct Node {
     pub count: usize,
     pub ways: Vec<WayId>,
     /// What was read of the program, by its address
-    pub bytes: HashMap<u32, Val>,
+    pub bytes: Bytes,
     /// Those that a step went
     pub seen: HashSet<WayId>,
     /// Which instructions came behind a way, in the order in which that was seen first
@@ -129,7 +150,7 @@ pub struct Instructions<'a> {
     kinds: HashMap<Id, Handler>,
     /// With the keys under the names that `fixed` gives them
     pub explained: &'a Explained,
-    start: Id,
+    pub start: Id,
     /// The program, if it is a text
     text: Option<Vec<u16>>,
 }
@@ -265,13 +286,16 @@ fn operands_of(all: &Formulas, blocks: &[Block], operands: &Operands) -> Vec<F> 
     }
     found
 }
-/// How far `x + 2` or `x - 1` is from x
-fn step_of(all: &Formulas, f: F) -> Option<f64> {
-    let by = all.part(f, 1).and_then(|by| all.as_number(by))?;
-    match all.kind(f) {
-        Kind::ADD => Some(by),
-        Kind::SUBTRACT => Some(-by),
-        _ => None,
+/// `x - 1 - 1 + 1` as x and -1. A handler that takes two entries off and puts one on writes it like that.
+fn steps_from(all: &Formulas, mut f: F) -> (F, f64) {
+    let mut sum = 0.0;
+    loop {
+        let parts = all.part(f, 0).zip(all.part(f, 1).and_then(|by| all.as_number(by)));
+        (f, sum) = match (all.kind(f), parts) {
+            (Kind::ADD, Some((from, by))) => (from, sum + by),
+            (Kind::SUBTRACT, Some((from, by))) => (from, sum - by),
+            _ => return (f, sum),
+        };
     }
 }
 pub fn place_of(all: &mut Formulas, to: To) -> F {
@@ -294,7 +318,7 @@ fn pointers_of(all: &mut Formulas, explained: &Explained) -> Vec<F> {
         for e in &w.effects {
             let to = match (e.target, e.place) {
                 (Some((object, key)), _) => {
-                    keys.insert(if step_of(all, key).is_some() { all.part(key, 0).unwrap_or(key) } else { key });
+                    keys.insert(steps_from(all, key).0);
                     To::Entry(object, key)
                 }
                 (None, Place::Variable(name) | Place::Named(name)) => To::Variable(name),
@@ -305,11 +329,12 @@ fn pointers_of(all: &mut Formulas, explained: &Explained) -> Vec<F> {
                 order.push(place);
                 Moves::default()
             });
-            match step_of(all, e.f).filter(|_| all.part(e.f, 0) == Some(place)) {
-                Some(by) if by > 0.0 => known.up = true,
-                Some(_) => known.down = true,
-                None if all.as_number(e.f).is_none() => known.other = true,
-                None => {}
+            let (from, by) = steps_from(all, e.f);
+            if from == place {
+                known.up |= by > 0.0;
+                known.down |= by < 0.0;
+            } else {
+                known.other |= all.as_number(e.f).is_none();
             }
         }
     }
@@ -490,7 +515,7 @@ impl Instructions<'_> {
                     operands: operands.clone(),
                     count: 0,
                     ways: (first..first + count).collect(),
-                    bytes: HashMap::new(),
+                    bytes: Bytes::Read(HashMap::new()),
                     seen: HashSet::new(),
                     next: HashMap::new(),
                     went: Vec::new(),
@@ -539,8 +564,9 @@ impl Instructions<'_> {
                     continue;
                 }
                 let v = all.settled(*v);
-                if let Some(node) = self.nodes.get_mut(&NodeId { spot, at: self.start }) {
-                    node.bytes.entry(*address).or_insert(v);
+                let start = self.nodes.get_mut(&NodeId { spot, at: self.start });
+                if let Some(Node { bytes: Bytes::Read(bytes), .. }) = start {
+                    bytes.entry(*address).or_insert(v);
                 }
                 self.bytes.entry(*address).and_modify(|known| agree(known, Some(v))).or_insert(Some(v));
             }
@@ -625,7 +651,7 @@ impl Instructions<'_> {
                 let unit = text.get(address as usize).filter(|_| address >= 0.0);
                 return Some(Val::Number(unit.map_or(f64::NAN, |unit| f64::from(*unit))));
             }
-            bytes.get(&(address as u32)).copied().filter(|_| address >= 0.0)
+            bytes.get(address)
         };
         // Without those that are not known, as nothing can be worked out with them.
         let known = |held: &HashMap<F, Agreed>| -> HashMap<F, Val> {

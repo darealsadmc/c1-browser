@@ -170,7 +170,7 @@ fn is_length_behind(all: &mut Formulas, f: F) -> bool {
     let (length, nothing) = (word(all, "length"), all.number(0.0));
     let [.., Item::Formula(less), Item::Formula(least)] = *all.items(f) else { return false };
     let of = all.part(less, 0).filter(|_| all.is(less, Kind::ADD));
-    let is_moved = all.part(less, 1).is_some_and(|n| all.is(n, Kind::NUM));
+    let is_moved = all.part(less, 1).is_some_and(|n| all.as_number(n).is_some());
     least == nothing && is_moved && of.and_then(|of| all.cell(of)).is_some_and(|(_, key)| key == length)
 }
 /// Which lists pop() may be written for

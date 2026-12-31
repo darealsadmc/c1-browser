@@ -15,6 +15,8 @@
 //!
 //! c1-compare instructions FILE: what each address of a program did, see nodes.rs.
 //!
+//! c1-compare written FILE: the instructions with their operands, also those that never ran, see written.rs.
+//!
 //! c1-compare algorithms FILE: names the known algorithms in the programs of a file, see algorithms.rs.
 //!
 //! What JSON cannot hold is an object with one name: `{"u": 0}` is undefined, `{"n": "-0"}` a number, `{"b": "5"}` a
@@ -29,6 +31,7 @@ mod pops;
 mod said;
 mod searches;
 mod settled;
+mod written;
 
 use c1_core::flow::carried::{reached, Says};
 use c1_core::flow::frames::{open_frames, Address, Found, Makes, Opened, Start};
@@ -675,8 +678,9 @@ fn main() -> ExitCode {
         "pops" => pops::told_all,
         "said" => said::told_all,
         "settled" => settled::told_all,
+        "written" => written::told_all,
         _ => {
-            eprintln!("c1-compare formulas|flow|frames|loops|explain|keys|instructions|regexp|algorithms|pops|said|settled FILE");
+            eprintln!("c1-compare formulas|flow|frames|loops|explain|keys|instructions|regexp|algorithms|pops|said|settled|written FILE");
             return ExitCode::FAILURE;
         }
     };

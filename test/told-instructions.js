@@ -91,7 +91,7 @@ const endTold = (end) => {
   if (end.back) return { back: true };
   return end.stop ? { stop: end.stop, call: end.call ?? null } : { go: end.go, call: end.call ?? null };
 };
-const waysOf = (n, b) =>
+export const waysOf = (n, b) =>
   b.ways.map((w) => [
     w.conditions.map(([f, answer]) => [told(f), answer]),
     w.effects.map(({ to, f, since, isHandler, isSeen, low }) => {

@@ -5,7 +5,9 @@ use c1_core::explain::{explain, Way};
 use c1_core::formula::text::quoted;
 use c1_core::formula::{Formulas, F};
 use c1_core::ir::json::Json;
-use c1_core::lifted::{Alias, Caller, Ends, Id, Key, Lifted, Origin, Place, Run, Seen, Step, Stretch, Things, Write};
+use c1_core::lifted::{
+    Alias, Caller, Copy, Ends, Id, Key, Lifted, Origin, Place, Run, Seen, Step, Stretch, Things, Write,
+};
 use c1_core::value::{CutText, Val};
 use std::collections::{HashMap, HashSet};
 
@@ -165,10 +167,20 @@ fn caller(all: &mut Formulas, json: &Json) -> Told<Caller> {
         },
     })
 }
+fn copy(json: &Json) -> Told<Copy> {
+    let object = need(json, "object")?.count().ok_or("a program has no number")? as u32;
+    let one = |json: &Json| match json.get("n").and_then(Json::text) {
+        Some(text) => text.parse().ok(),
+        None => number(json),
+    };
+    let numbers: Option<Vec<f64>> = of(json, "numbers").iter().map(one).collect();
+    Ok(Copy { object, numbers: numbers.ok_or("a program has something else than numbers")?.into() })
+}
 pub fn lifted(all: &mut Formulas, json: &Json) -> Told<Lifted> {
     let mut one = Lifted {
         runs: Vec::new(),
         steps: Vec::new(),
+        programs: of(json, "programs").iter().map(copy).collect::<Told<_>>()?,
         code: numbers(json, "code"),
         arrays: numbers(json, "arrays"),
         plain: numbers(json, "plain"),
@@ -239,6 +251,7 @@ pub fn lifted(all: &mut Formulas, json: &Json) -> Told<Lifted> {
         one.steps.push(Step {
             kind: word(all, need(step, "kind")?)?,
             opcode: thing(all, need(step, "opcode")?)?,
+            read: of(json, "read").get(one.steps.len()).map(|v| thing(all, v)).transpose()?,
             pc: number(need(step, "pc")?).ok_or("a step is nowhere")?,
             next: step.get("next").and_then(number),
             run: need(step, "run")?.count().ok_or("a step has no run")? as usize,

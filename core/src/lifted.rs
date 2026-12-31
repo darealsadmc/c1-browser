@@ -4,6 +4,7 @@
 use crate::formula::{Formulas, F};
 use crate::value::{text_of_number, CutText, Val};
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 /// A name, as a text of `Formulas`
 pub type Id = u32;
@@ -122,10 +123,17 @@ pub struct Stretch {
     pub from: Option<f64>,
     pub to: Option<f64>,
 }
+/// The numbers of a program, as they were when it was copied
+pub struct Copy {
+    pub object: u32,
+    pub numbers: Rc<[f64]>,
+}
 pub struct Step {
     /// Its opcode. One whose handler was replaced is another one from then on.
     pub kind: Id,
     pub opcode: Val,
+    /// What was read there to find it
+    pub read: Option<Val>,
     pub pc: f64,
     pub next: Option<f64>,
     pub run: usize,
@@ -207,6 +215,8 @@ impl Things {
 pub struct Lifted {
     pub runs: Vec<Run>,
     pub steps: Vec<Step>,
+    /// Copies of the programs, the newest last
+    pub programs: Vec<Copy>,
     /// The objects that are functions with code
     pub code: HashSet<u32>,
     pub arrays: HashSet<u32>,

@@ -1,6 +1,7 @@
 //! The part of C1's analysis that reads the steps of V8. No crates from outside.
 #![forbid(unsafe_code)]
 
+pub mod decompile;
 pub mod explain;
 pub mod fault;
 pub mod flow;
