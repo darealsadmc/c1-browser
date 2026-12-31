@@ -1,10 +1,11 @@
 //! Reads the records of a trace: `run` of src/shadow.js and the functions that run in it.
 
+use super::calls::Passed;
 use super::code::{Slot, THIS};
 use super::execute::holder_of_scope;
 use super::eyes::{Eyes, Glanced};
 use super::host::{Host, Steps};
-use super::node::{Op, N, NONE};
+use super::node::{Op, N, NONE, OPEN};
 use super::place::{small_id, Holder};
 use super::state::{Frame, Gives, Object, Skipped, State, CALL};
 use super::words::{What, Word};
@@ -296,8 +297,8 @@ impl<'a, E: Eyes> Walk<'a, E> {
         for _ in 0..count {
             values.push(self.value()?);
         }
-        let passed = match self.to_setter(&values) {
-            Some(passed) => passed,
+        let Passed { nodes: passed, spread } = match self.to_setter(&values) {
+            Some(passed) => passed.into(),
             None => self.passed(code, &values),
         };
         let itself = self.itself(code);
@@ -321,6 +322,7 @@ impl<'a, E: Eyes> Walk<'a, E> {
             id: s.position,
             given,
             passed: passed.clone(),
+            spread,
             itself,
             newest: s.newest,
             since,
@@ -348,6 +350,8 @@ impl<'a, E: Eyes> Walk<'a, E> {
                 own
             } else if v.is_ref() || matches!(v, Val::Undefined) {
                 s.constant(v)
+            } else if own != NONE && s.nodes.get(own).is(OPEN) {
+                s.nodes.with_value(own, v)
             } else {
                 while s.parameters.len() <= n {
                     let word = s.words.of(&format!("parameter {}", s.parameters.len()));
@@ -439,8 +443,8 @@ impl<'a, E: Eyes> Walk<'a, E> {
             let s = &mut self.state;
             // Behind `throw x` it is no question whether something was thrown, and it is known what.
             let by = s.thrown.filter(|(_, step)| *step == s.steps).map(|(node, _)| node);
-            let by = by.filter(|node| s.is_same(s.v(*node), v));
-            let node = match by {
+            let is_known = by.is_some();
+            let node = match by.filter(|node| s.is_same(s.v(*node), v)) {
                 Some(node) => node,
                 None => {
                     let what = s.words.of("error");
@@ -450,6 +454,7 @@ impl<'a, E: Eyes> Walk<'a, E> {
             let f = self.state.frame()?;
             f.acc = node;
             f.call = None;
+            self.eyes.caught(&mut self.state, is_known);
         } else if let Some(pending) = pending {
             let node = self.gave(pending, v, what)?;
             let f = self.state.frame()?;

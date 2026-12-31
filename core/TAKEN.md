@@ -136,4 +136,5 @@ otherwise is refused by both.
 `test/core-walk.js` makes one number of every call of an eye on both sides, with the whole formulas and all values in
 them. `test/core-decoders.test.js` and `test/core-dispatcher.test.js` compare all that the two searches give.
 `node bench/core-walk.js FILE` does the first for a recorded trace and prints only counts, the eye and the step of the
-first difference, time and memory.
+first difference, time and memory. The way `as for sources` also has the eyes that only `src/taint.js` asks for: `caught`,
+`runsWith`, `oneOf`, `isShared`, `isAsked` and `everyRead`, and which list was passed entry by entry.

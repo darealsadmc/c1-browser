@@ -100,6 +100,8 @@ pub const CHAR: u8 = 1;
 pub const MADE: u8 = 2;
 const ASKED: u8 = 4; // Whether it is fixed, see Nodes::is_fixed()
 const FIXED: u8 = 8;
+/// One of several nodes with other values, and nobody knows which: whoever is given it has the value V8 says
+pub const OPEN: u8 = 16;
 
 /// What a call has beside its arguments, the receiver first
 #[derive(Clone, Copy, PartialEq, Debug)]

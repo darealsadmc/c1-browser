@@ -6,7 +6,7 @@ use super::eyes::Eyes;
 use super::formula::number;
 use super::node::{Call, Kind, Node, Op, N, NONE};
 use super::place::{Holder, SCOPE};
-use super::state::{Caught, Pending, Register, Setting, CALL};
+use super::state::{Caught, Pending, Register, Setting, State, Suspended, CALL};
 use super::words::{What, Word};
 use super::Walk;
 use crate::fault::Fault;
@@ -635,7 +635,7 @@ impl<E: Eyes> Walk<'_, E> {
         if i.does == Does::Suspend {
             self.suspend(slot(0)?)?;
         }
-        if i.does == Does::Resume && !self.resume(slot(0)?)? {
+        if i.does == Does::Resume && !self.resume(slot(0)?, None)? {
             return self.wait(Pending::Resume(slot(0)?));
         }
         if name.rule == Rule::Nothing {
@@ -664,11 +664,59 @@ impl<E: Eyes> Walk<'_, E> {
             f.registers.iter().enumerate().filter(|(_, r)| r.node != NONE).map(|(n, r)| (n as Slot, *r)).collect();
         registers.sort_by_key(|(_, r)| r.since);
         let (code, id) = (f.code, id.unwrap_or(f.id));
-        s.suspended.entry(code).or_default().insert(id, registers);
+        let runs = s.suspended.entry(code).or_default();
+        let since = runs.get(&id).map_or(s.steps, |run| run.since);
+        runs.insert(id, Suspended { since, registers });
         Ok(())
     }
-    // False when several runs of it wait and nobody knows which one this is.
-    fn resume(&mut self, register: Slot) -> Result<bool, Fault> {
+    // The runs of the function on top that stopped with the arguments that this one goes on with, in their order.
+    fn runs_with_arguments(&mut self) -> Vec<u64> {
+        let State { frames, code, suspended, texts, nodes, cuts, .. } = &mut self.state;
+        let Some(f) = frames.last() else { return Vec::new() };
+        let of = &code.functions[f.code as usize];
+        let given = f.registers.iter().enumerate().skip(of.argument(0) as usize).filter(|(_, r)| r.node != NONE);
+        let given: Vec<(Slot, Val)> = given.map(|(slot, r)| (slot as Slot, nodes.v(r.node))).collect();
+        let mut runs: Vec<(u64, u64)> = Vec::new();
+        for (id, run) in suspended.get(&f.code).into_iter().flatten() {
+            let is_like = given.iter().filter(|(_, v)| !v.is_other()).all(|(slot, v)| {
+                let old = run.registers.iter().find(|(own, _)| own == slot).map(|(_, r)| nodes.v(r.node));
+                old.is_none_or(|old| old.is_other() || texts.is_same(old, *v, cuts))
+            });
+            if is_like {
+                runs.push((run.since, *id));
+            }
+        }
+        runs.sort_unstable();
+        runs.into_iter().map(|(_, id)| id).collect()
+    }
+    // Nothing tells these runs apart, so a variable of each can be that of any. Only its generator stays its own.
+    fn mix(&mut self, runs: &[u64], generator: Slot) -> Result<(), Fault> {
+        let code = self.state.top().ok_or(Fault::Outside)?.code;
+        let Some(all) = self.state.suspended.get(&code) else { return Ok(()) };
+        let mut held: Vec<(Slot, Vec<Register>)> = Vec::new();
+        for (slot, register) in runs.iter().filter_map(|id| all.get(id)).flat_map(|run| &run.registers) {
+            match held.iter_mut().find(|(own, _)| own == slot) {
+                _ if *slot == generator => {}
+                Some((_, same)) => same.push(*register),
+                None => held.push((*slot, vec![*register])),
+            }
+        }
+        for (slot, same) in held {
+            let nodes: Vec<N> = same.iter().map(|r| r.node).collect();
+            let one = Register { node: self.eyes.one_of(&mut self.state, &nodes), ..same[0] };
+            let Some(all) = self.state.suspended.get_mut(&code) else { return Ok(()) };
+            for id in runs {
+                let Some(run) = all.get_mut(id) else { continue };
+                match run.registers.iter_mut().find(|(own, _)| *own == slot) {
+                    Some(own) => own.1 = one,
+                    None => run.registers.push((slot, one)),
+                }
+            }
+        }
+        Ok(())
+    }
+    // False when several runs of it wait and `known` does not say which one this is.
+    fn resume(&mut self, register: Slot, known: Option<u64>) -> Result<bool, Fault> {
         let s = &mut self.state;
         let code = s.top().ok_or(Fault::Outside)?.code;
         let caller = s.frames.len().checked_sub(2).map(|n| &s.frames[n]);
@@ -677,8 +725,8 @@ impl<E: Eyes> Walk<'_, E> {
         let Some(all) = s.suspended.get_mut(&code) else { return Ok(true) };
         // Without a call to next() it is only certain when no other one waits.
         let only = if all.len() == 1 { all.keys().next().copied() } else { None };
-        let Some(id) = asked.filter(|id| all.contains_key(id)).or(only) else { return Ok(false) };
-        let held = all.remove(&id).unwrap_or_default();
+        let Some(id) = asked.filter(|id| all.contains_key(id)).or(only).or(known) else { return Ok(false) };
+        let held = all.remove(&id).map_or_else(Vec::new, |run| run.registers);
         for (slot, Register { node, .. }) in held {
             let s = &mut self.state;
             let f = s.top().ok_or(Fault::Outside)?;
@@ -787,7 +835,13 @@ impl<E: Eyes> Walk<'_, E> {
                 node
             }
             Pending::Resume(register) => {
-                self.resume(register)?;
+                // Which run of the function this is can be known by the value that it goes on with.
+                let runs = self.runs_with_arguments();
+                let those = self.eyes.runs_with(&mut self.state, &runs, v);
+                if those.len() > 1 {
+                    self.mix(&those, register)?;
+                }
+                self.resume(register, those.first().copied())?;
                 let is_known = matches!(v, Val::Undefined) || v.is_ref();
                 if is_known {
                     self.state.constant(v)

@@ -63,8 +63,9 @@ impl<E: Eyes> Walk<'_, E> {
         }
         let s = &mut self.state;
         let held = if cell.is_some() { s.held_now(cell) } else { None };
-        let node = held.map_or(NONE, |held| held.node);
-        let is_known = node != NONE && s.is_same(s.v(node), v);
+        let is_shared = self.eyes.is_shared(s, of);
+        let mut node = held.filter(|_| !is_shared).map_or(NONE, |held| held.node);
+        let mut is_known = node != NONE && s.is_same(s.v(node), v);
         let is_length = s.is_length(name) && (s.is_array(of) || node == NONE);
         if cell.is_some() && !is_length && !is_known {
             let is_new = node == NONE && !held.is_some_and(|held| held.is_over);
@@ -72,6 +73,11 @@ impl<E: Eyes> Walk<'_, E> {
         }
         let s = &mut self.state;
         let is_read = |n: &Node| n.op == Op::Cell && n.cell == cell;
+        // Nobody wrote it, so what the browser says there is asked for again.
+        let is_told = |n: &Node| is_read(n) && n.from == NONE && v.is_plain();
+        if node != NONE && is_told(s.nodes.get(node)) && self.eyes.is_asked(s, of) {
+            (node, is_known) = (NONE, false);
+        }
         // An earlier read of the same place says how the address was found then. Two operands can name one by chance.
         let is_other = |node: &Node| s.settings.is_precise && is_read(node) && node.args[1] != key && !is_const;
         let is_needed = !is_known || held.is_some_and(|held| s.is_old(held.epoch)) || is_other(s.nodes.get(node));
@@ -89,6 +95,11 @@ impl<E: Eyes> Walk<'_, E> {
             // Known, because it was written in this stretch. That it was read all the same matters when a VM runs code
             // it just wrote, or keeps its position as `machine.at`.
             s.add(Node { from: node, ..read })
+        } else if self.eyes.is_every_read() && {
+            let known = s.nodes.get(node);
+            known.op == Op::Cell && known.args[1] != key && !is_const
+        } {
+            s.add(Node { from: node, ..read }) // The same place, but found in another way
         } else {
             node
         };
