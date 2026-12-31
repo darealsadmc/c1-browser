@@ -90,3 +90,43 @@ for (const [kind, scriptOf] of Object.entries(KINDS))
         (e) => e.isStop || /stopped|never went/.test(e.message),
       );
   });
+
+// The other loops of the language. Which of them has to be right and which one stops for another list, today.
+const LOOPS = {
+  right: {
+    'for of a list': 'let n = 0; for (const v of x) n += v; r[t] = n;',
+    'for of the entries of a list': 'let n = 0; for (const [i, v] of x.entries()) n += i * v; r[t] = n;',
+    'for of a Set': 'let n = 0; for (const v of new Set(x)) n += v; r[t] = n;',
+    'for of a Map': 'let n = 0; for (const [k, v] of new Map(x.map((v, i) => [i, v]))) n += k + v; r[t] = n;',
+    'for of a text': 'let n = 0; for (const c of x.join("")) n += +c; r[t] = n;',
+    'for of a generator':
+      'const g = function* (l) { for (let i = 0; i < l.length; i++) yield l[i]; }; let n = 0; for (const v of g(x)) n += v; r[t] = n;',
+    'a spread': 'r[t] = Math.max(0, ...x) + [...x].length;',
+  },
+  stops: {
+    'for of that ends early': 'let n = 0; for (const v of x) { if (v > 20) break; n += v; } r[t] = n;',
+    'a pattern with a rest': 'const [a, ...m] = x; let n = 0; for (const v of m) n += v; r[t] = n + m.length;',
+    'an iterator of its own':
+      'const it = { [Symbol.iterator]() { let i = 0; return { next: () => ({ done: i >= x.length, value: x[i++] }) }; } }; let n = 0; for (const v of it) n += v; r[t] = n;',
+    'while over a list': 'let n = 0, i = 0; while (i < x.length) n += x[i++]; r[t] = n;',
+  },
+};
+for (const [kind, scriptOf] of Object.entries(KINDS))
+  for (const [what, loops] of Object.entries(LOOPS))
+    for (const [name, body] of Object.entries(loops))
+      test(`${kind}, with more entries and with fewer: ${name}`, { skip }, async () => {
+        const source = scriptOf(body, '');
+        const reading = await read(source, INPUTS[0]);
+        assert.ok(reading.made, 'no program was found');
+        for (const x of [[4, 5, 9, 1], [1, 2, 3, 4, 5, 6], [1, 2], []]) {
+          const inputs = [x, 6, 11];
+          let gave;
+          try {
+            gave = runs(reading, inputs, INPUTS[0]);
+          } catch (e) {
+            if (what === 'stops' && (e.isStop || /stopped|never went/.test(e.message))) continue;
+            throw e;
+          }
+          assert.equal(gave, answer(source, inputs), reading.made.code);
+        }
+      });
