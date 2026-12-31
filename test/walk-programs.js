@@ -89,7 +89,7 @@ Math.trunc(n(s));`;
 // that run there.
 export function manyPlacesOf(seed) {
   const { below, pick } = randomFrom(seed);
-  const [first, second] = [20_000 + below(12_000), 9000 + below(9000)];
+  const [first, second] = [20_000 + below(12_000), 11_000 + below(7000)];
   const from = () => pick(['i', `i % ${2 + below(9)}`, 's & 7', 'a[i % 60]']);
   return `const a = [], b = { x: [] }; let s = 0;
 function fill(list, count, k) { for (let i = 0; i < count; i++) list[i] = k + ${from().replace('a[', 'list[')}; return list[${below(60)}]; }

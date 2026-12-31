@@ -11,19 +11,20 @@ const { scripts } = await import('./random-lifts.js');
 const { traceOf } = await import('../src/step-traces.js');
 const { stepsOf } = await import('../src/shadow.js');
 const { CASES } = await import('../bench/benchmark/cases.js');
+const { skip: noBigInts } = await import('./with-big-ints.js');
 
 const MOST = 150_000; // Bytes of the steps in a trace that is not named here
 const LARGER = ['eval/fnv1a', 'blind/checksum', 'text/crc32'];
 const NAMED = process.env.C1_CASES?.split(' ');
 
-/** Whether there is a VM in it */
+/** What was lifted, or nothing if there is no VM in it */
 async function compare(script, name, most = Infinity) {
   const [records] = await traceOf(script);
   if (stepsOf(records).length > most) return false;
   const { mine, other } = both(records);
   const [first] = differences(mine, other);
   assert.equal(first && `${name} ${first[0]}: ${JSON.stringify(first.slice(1)).slice(0, 600)}`, undefined);
-  return !!mine;
+  return mine;
 }
 
 test('random programs', { skip }, async () => {
@@ -42,8 +43,7 @@ test('the VMs of the benchmark', { skip }, async () => {
   assert.ok(found > 0, 'no script had a VM');
 });
 
-// Registers that hold BigInt values. The V8 test program of build 53 writes them into its trace; an older one does not
-// say what they are.
+// Registers that hold BigInt values
 const WITH_BIG = (more) => `((x) => {
   const C = [0, 5n, 1, 2, 1, 3, 0, 9007199254740993n, 4, 5, 1, 0, 7n, 2, 5, 0, 3n, 1, 3, 5, 0, 1n, 1, 4, 5, 6], S = [], M = [x, 0n];
   for (let p = 0; ; )
@@ -57,7 +57,7 @@ const WITH_BIG = (more) => `((x) => {
       case 6: return M.join() + typeof S[0] + S;
     }
 })(12345678901234567890n)`;
-test('calculations with BigInts', { skip }, async () => {
+test('calculations with BigInts', { skip: skip || noBigInts }, async () => {
   for (const more of ['', 'if (M[1] > 100) M[1] -= 3n;', 'S.push(M[1] == 7 ? 1n : 2n);', 'M[M[1] % 2n] ??= M[1]++;'])
-    assert.ok(await compare(WITH_BIG(more), more || 'nothing more'), more);
+    assert.match(JSON.stringify(await compare(WITH_BIG(more), more || 'nothing more')), /"b":"\d{17}/, more);
 });
