@@ -218,6 +218,33 @@ fn run(all: &mut Formulas, one: &Run) -> String {
     let scopes = one.scopes.iter().map(|(name, scope)| format!("[{},{}]", word(all, *name), word(all, *scope)));
     out + &format!(",\"scopes\":{}}}", list(scopes))
 }
+// What JavaScript puts into `beside`
+fn beside(all: &mut Formulas, one: &Lifted) -> String {
+    let words = |all: &mut Formulas, names: &[Id]| list(names.iter().map(|name| word(all, *name)));
+    let of = &one.beside;
+    let mut out = format!("{{\"onlyAdded\":{}", words(all, &of.only_added));
+    out += &format!(",\"unfollowed\":{}", words(all, &of.unfollowed));
+    out += &format!(",\"rewrittenBy\":{}", words(all, &of.rewritten_by));
+    out += &format!(",\"strangers\":{}", list(of.strangers.iter().map(|id| id.to_string())));
+    let evaluated: Vec<Id> = of.evaluated.iter().copied().collect();
+    out += &format!(",\"evaluated\":{},\"isOwnPicked\":{}", words(all, &evaluated), of.is_own_picked);
+    let lacks = of.lacks.as_ref().map(|names| names.iter().copied().collect::<Vec<Id>>());
+    out += &format!(",\"lacks\":{}", lacks.map_or("null".into(), |names| words(all, &names)));
+    out += &format!(",\"counts\":[{},{},{}]", of.cut, of.total, of.read);
+    let made = of.made.iter().map(|one| {
+        let text = one.text.map_or("null".into(), |text| word(all, text));
+        let (code, script, offset) = one.by;
+        let (step, opcode, pc) = one.during;
+        let (at, during) = (number(one.at), format!("{step},{},{}", word(all, opcode), number(pc)));
+        format!("[{},{},{text},{at},{code},{script},{offset},{during}]", word(all, one.opcode), word(all, one.code))
+    });
+    out += &format!(",\"made\":{}", list(made));
+    let ends = one.runs.iter().map(|run| {
+        let end = run.end.map_or("null".into(), |v| format!("[{}]", value(all, v)));
+        format!("[{},{},{end}]", value(all, run.gave), value(all, run.got))
+    });
+    out + &format!(",\"ends\":{}}}", list(ends))
+}
 fn written(all: &mut Formulas, one: &Lifted) -> String {
     let numbers = |set: &HashSet<u32>| list(set.iter().map(|n| n.to_string()));
     let named = |all: &mut Formulas, map: &HashMap<u32, Id>| {
@@ -244,7 +271,8 @@ fn written(all: &mut Formulas, one: &Lifted) -> String {
         .cuts
         .iter()
         .map(|cut| format!("{{\"id\":{},\"length\":{},\"text\":{}}}", cut.id, cut.length, word(all, cut.beginning)));
-    out + &format!(",\"cuts\":{}}}", list(cuts))
+    out += &format!(",\"cuts\":{}", list(cuts));
+    out + &format!(",\"beside\":{}}}", beside(all, one))
 }
 pub fn told_all(_: &mut Formulas, line: &str) -> Told<()> {
     let line = read_to(line, DEEPEST)?;

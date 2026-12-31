@@ -86,7 +86,7 @@ export function liftOf(lifted, more = {}, { hasSums = false } = {}) {
     effects: s.effects.map(({ place, target, f, v, low, since, isHandler: puts, isSeen }) => {
       return {
         place,
-        ...(target && { target: formula(target) }),
+        ...(target && { target: target.map(formula) }),
         f: formula(f),
         v: value(v),
         ...(low && { low: Number(low) }),

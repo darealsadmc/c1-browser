@@ -1,6 +1,7 @@
 //! What a lift hears of the walk: from `selectByCall` to the end of `cut` in src/lift.js.
 
 use super::super::before_run::Spot;
+use super::super::code::Instruction;
 use super::super::cutting::Site;
 use super::super::dispatch::{is_picked, picker_of, Kind};
 use super::super::ends::is_from_end;
@@ -9,7 +10,7 @@ use super::super::memory::MOST_PASSED;
 use super::super::moved::changer_of;
 use super::super::names::{is_index, Program};
 use super::super::node::{Kind as Made, Node, Op, CHAR, LOOKED_UP, N, NONE};
-use super::super::place::{Holder, Keys, Place};
+use super::super::place::{Holder, Keys, Place, BOXES};
 use super::super::remembered::is_memory_at;
 use super::super::same_code::work_of;
 use super::super::state::{Called, Frame, State};
@@ -18,8 +19,8 @@ use super::super::words::{What, Word};
 use super::close::{is_register, Ending};
 use super::formulas::{variable_of, Home};
 use super::writes::place_in;
-use super::{is_kept, Asked, At, Head, Late, Lift, Look, Mark, Moving, Rule, Stretch, Write};
-use crate::lifted::{is_it, Id};
+use super::{is_kept, Asked, At, Class, Head, Late, Lift, Look, Mark, Moving, Rule, Stretch, Write};
+use crate::lifted::{self, is_it, Id};
 use crate::value::{Sign, Val};
 use std::collections::HashSet;
 use std::rc::Rc;
@@ -428,26 +429,59 @@ impl Lift<'_> {
         let Some(call) = s.nodes.call(node).cloned() else { return };
         let asks = self.program_asked();
         let is_one = |id: Holder| asks.is_holder(id);
-        if changer_of(s, &call, is_one).is_none() {
+        let Some(name) = changer_of(s, &call, is_one) else { return };
+        let args: Vec<N> = call.args.iter().copied().filter(|a| *a != NONE && !asks.is(s, s.v(*a))).collect();
+        let is_given = self.asks_if_given(s, &args) && !self.is_first;
+        if is_given && args.iter().any(|a| s.v(*a).is_ref() && !s.is_code(s.v(*a))) {
+            self.is_rewritten_by(&name);
+        }
+    }
+    pub(super) fn is_rewritten_by(&mut self, what: &str) {
+        let what = self.all.word(what);
+        if !self.beside.rewritten_by.contains(&what) {
+            self.beside.rewritten_by.push(what);
+        }
+    }
+    // A function was put into the list of handlers.
+    pub(super) fn makes_handler(&mut self, s: &mut State, node: N) {
+        let Some(f) = s.top() else { return };
+        let (function, offset) = (s.function(f), f.last.map_or(0, |i| i.offset));
+        let by = (function.number, function.script, offset);
+        let texts = s.nodes.args(node).iter().filter(|n| **n != NONE).map(|n| s.v(*n));
+        let text = texts.filter(|v| matches!(v, Val::Text(_))).last();
+        let text = text.and_then(|v| if let Val::Text(n) = self.value(s, v) { Some(n) } else { None });
+        let (code, at) = (self.all.word(s.about(s.v(node))), s.steps as f64);
+        let step = self.step();
+        let during = (self.steps.len(), step.out.kind, step.pc);
+        self.beside.made.push(lifted::Made { opcode: step.opcode, code, text, at, by, during });
+    }
+    /// The outermost function is over: this is what the script gave, or a function that the browser called.
+    pub(super) fn ends_with(&mut self, s: &mut State, acc: N, last: Option<Instruction>) {
+        if !last.is_some_and(|i| s.code.names[i.name as usize].text == "Return") {
             return;
         }
-        let args: Vec<N> = call.args.iter().copied().filter(|a| *a != NONE && !asks.is(s, s.v(*a))).collect();
-        self.asks_if_given(s, &args);
+        let v = if acc == NONE { Val::Undefined } else { self.value(s, s.v(acc)) };
+        self.runs.iter_mut().rev().take_while(|run| run.end.is_none()).for_each(|run| run.end = Some(v));
     }
     fn moves_handlers(&mut self, s: &mut State, node: N) {
         let Some(call) = s.nodes.call(node).cloned() else { return };
-        if changer_of(s, &call, |id| self.tables.contains(&id)).is_none() {
-            return;
-        }
+        let Some(name) = changer_of(s, &call, |id| self.tables.contains(&id)) else { return };
         let args = call.args.iter().skip(1).copied().filter(|a| *a != NONE);
         let args: Vec<N> = args.map(|a| if s.is_code(s.v(a)) { place_in(s, a) } else { a }).collect();
         self.asks_if_given(s, &args);
         if self.is_first {
             return;
         }
-        let Some(list) = call.args.first().copied().filter(|n| *n != NONE) else { return };
-        let Some(id) = s.id_of(s.v(list)) else { return };
-        let Some((before, after)) = self.moved_by(s, &call, id) else { return };
+        let list = call.args.first().copied().filter(|n| *n != NONE);
+        let id = list.and_then(|list| s.id_of(s.v(list)));
+        let moved = id.and_then(|id| self.moved_by(s, &call, id));
+        let (Some(list), Some(id), Some((before, after))) = (list, id, moved) else {
+            let name = self.all.word(&name);
+            if !self.beside.unfollowed.contains(&name) {
+                self.beside.unfollowed.push(name);
+            }
+            return;
+        };
         for n in 0..before.len().max(after.len()) {
             let (was, now) = (before.get(n), after.get(n));
             let Some(key) = s
@@ -613,6 +647,16 @@ impl Lift<'_> {
     /// A function that others ran does more than to use its variables.
     fn is_busy(&mut self, s: &State, code: u32) {
         self.about.copies.is_busy(s.code.functions[code as usize].number);
+    }
+    // An instruction made an object of a class of the interpreter, or a function.
+    fn makes_object(&mut self, s: &State, node: N, kind: Made) {
+        let Some(id) = s.id_of(s.v(node)) else { return };
+        // The constructor that runs. One that is a class of the language makes its object without a word in the trace.
+        let of =
+            s.top().and_then(|f| f.call.as_ref()).filter(|_| id < BOXES).and_then(|call| s.id_of(s.v(call.callee)));
+        let class = if kind == Made::Function { Class::Function } else { of.map_or(Class::Unknown, Class::Of) };
+        self.class_of.insert(id, class);
+        self.lacks.entry(class).or_default();
     }
     fn is_looked_up(s: &State, n: N) -> bool {
         let node = s.nodes.get(n);
@@ -944,6 +988,11 @@ impl Eyes for Lift<'_> {
     }
     // Code that was made out of an input is known for the recorded one only.
     fn makes_code(&mut self, s: &mut State, nodes: &[N]) {
+        if let Some(v @ Val::Text(_)) = nodes.last().filter(|n| **n != NONE).map(|n| s.v(*n)) {
+            if let Val::Text(text) = self.value(s, v) {
+                self.beside.evaluated.insert(text);
+            }
+        }
         if let Some(picker) = self.picker_of_text(s, nodes) {
             if self.offer(s, Kind::Text, picker) {
                 return self.picked(s, NONE, NONE);
@@ -1021,9 +1070,16 @@ impl Eyes for Lift<'_> {
             self.unproven.counts(s, &|s, v, _| asks.is(s, v), node, site, variable_of(s, node));
         }
     }
-    fn surprise(&mut self, s: &mut State, object: N, key: N, _: Val, is_new: bool) {
+    fn surprise(&mut self, s: &mut State, object: N, key: N, v: Val, is_new: bool) {
         if self.is_first && !is_new {
             self.unproven.spoil(s, s.v(object), s.v(key));
+        }
+        if let (true, Val::Undefined, name @ Val::Text(_)) = (is_new, v, s.v(key)) {
+            let class = s.id_of(s.v(object)).and_then(|id| self.class_of.get(&id));
+            let Some(class) = class.copied() else { return };
+            if let Val::Text(name) = self.value(s, name) {
+                self.lacks.entry(class).or_default().insert(name);
+            }
         }
     }
     fn lost(&mut self, s: &mut State, name: Option<Word>) {
@@ -1067,6 +1123,9 @@ impl Eyes for Lift<'_> {
         if self.stretch.is_some() && !is_outside {
             let site = self.site(s);
             self.about.literals.made(s, node, site);
+        }
+        if self.step.is_some() && is_fresh && matches!(call.kind, Made::Instance | Made::Function) {
+            self.makes_object(s, node, call.kind);
         }
         let is_away = self.is_away(s);
         if is_fresh && call.kind == Made::Array && call.args.is_empty() && !is_away {
@@ -1147,6 +1206,9 @@ impl Eyes for Lift<'_> {
             self.aside_before.insert(frame.id, stretch.aside.len());
             self.asks_aside = false;
         }
+        if frame.forms.outside && !is_beside {
+            self.beside.strangers.push(frame.id);
+        }
         let (id, code, passed) = (frame.id, frame.code, frame.passed.clone());
         s.frames.push(frame);
         if begins_again {
@@ -1204,8 +1266,18 @@ impl Eyes for Lift<'_> {
         }
         let function = s.function(gone).number;
         self.outside.leave(gone.id, function);
+        let gave = if gone.acc == NONE { Val::Undefined } else { self.value(s, s.v(gone.acc)) };
+        if let Some(run) = self.started.remove(&gone.id) {
+            self.runs[run].got = gave;
+        }
+        if s.frames.is_empty() {
+            self.ends_with(s, gone.acc, gone.last);
+        }
         if self.step.is_none() || self.run.is_none_or(|run| self.runs[run].frame != gone.id) {
             return;
+        }
+        if let Some(run) = self.run {
+            self.runs[run].gave = gave;
         }
         self.finish(s, Ending::Returned(gone.acc));
         if self.waiting.is_empty() {

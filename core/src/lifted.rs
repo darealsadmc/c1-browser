@@ -215,6 +215,50 @@ pub struct Run {
     pub before: Option<u32>,
     /// Variables in scopes, with the scope that each was found in
     pub scopes: Vec<(Id, Id)>,
+    /// What it returned, and what the call around it gave in the end
+    pub gave: Val,
+    pub got: Val,
+    /// What the script gave when it was over, or the function that the browser called
+    pub end: Option<Val>,
+}
+/// A function that became a handler while the VM ran
+#[derive(Clone, Copy, Debug)]
+pub struct Made {
+    pub opcode: Id,
+    /// The place of its code
+    pub code: Id,
+    /// What was given to `new Function()` or to a direct eval, if it was made of a text
+    pub text: Option<Id>,
+    /// Steps of the script until then
+    pub at: f64,
+    /// Where: the number of the function, its script and the bytecode
+    pub by: (u32, u32, u32),
+    /// The instruction that did it: which of all, its opcode and its address
+    pub during: (usize, Id, f64),
+}
+/// What else was seen while the VM ran. The printed code tells what it does not know of itself by that.
+#[derive(Clone, Debug, Default)]
+pub struct Beside {
+    /// Opcodes with a sum that was seen with numbers only, though texts can come there
+    pub only_added: Vec<Id>,
+    /// Methods that changed a list of handlers, and nobody knows how
+    pub unfollowed: Vec<Id>,
+    /// What wrote something into the program that came in, and nobody knows what
+    pub rewritten_by: Vec<Id>,
+    /// Calls of functions that are no part of the VM, by their place in the trace
+    pub strangers: Vec<u64>,
+    /// Texts that became code
+    pub evaluated: HashSet<Id>,
+    pub made: Vec<Made>,
+    /// The program picked the scope of the interpreter itself out of several.
+    pub is_own_picked: bool,
+    /// Names that no class of the interpreter has, if an instruction made an object of one
+    pub lacks: Option<HashSet<Id>>,
+    /// How many instructions there are. Of a very long program not all have formulas.
+    pub cut: usize,
+    /// Steps of the script, and those of them that were read whole
+    pub total: u64,
+    pub read: u64,
 }
 /// The objects that have a name in formulas
 #[derive(Clone, Debug, Default)]
@@ -265,6 +309,7 @@ pub struct Lifted {
     pub start: Id,
     /// Its loop runs a few instructions for each call.
     pub is_pausing: bool,
+    pub beside: Beside,
 }
 impl Lifted {
     /// All values of the recording in it
