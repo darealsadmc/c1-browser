@@ -1,4 +1,5 @@
 // What src/lift.js gives, as core/src/bin/c1-compare/lifts.rs reads it, and what src/explain.js makes of it.
+import { OWN, WORKED_OUT } from '../src/lift.js';
 import { COPY } from '../src/scope-copies.js';
 import { isCode, OTHER, Ref } from '../src/shadow.js';
 import { told, toldText } from './told-programs.js';
@@ -15,7 +16,7 @@ export function valueOf(v) {
   return v.what === 'text' ? { c: v.id } : { o: v.id };
 }
 /** The lift as one line, without its shapes and ways. `more`: what else belongs into that line */
-export function liftOf({ runs, steps, dispatch, isHandler, listed }, more = {}) {
+export function liftOf({ runs, steps, dispatch, isHandler, listed, literalOf, began }, more = {}) {
   const [code, cuts, arrays, plain, handlers] = [new Set(), new Map(), new Set(), new Set(), new Set()];
   const copied = new Set();
   const value = (v) => {
@@ -29,6 +30,19 @@ export function liftOf({ runs, steps, dispatch, isHandler, listed }, more = {}) 
     }
     return valueOf(v);
   };
+  // What a function that was called is, and where its code is
+  const names = new Map();
+  const named = (v) => {
+    if (v instanceof Ref) names.set(v.id, `${v.what}:${v.about}`);
+    return value(v);
+  };
+  const callerOf = ({ run, step, callee, through, nth, call }) => ({
+    ...{ run, step: steps.indexOf(step), stretch: nth, call },
+    ...(callee instanceof Ref && { callee: named(callee) }),
+    ...(through && { through: [through.name, through.at] }),
+  });
+  const sites = new Map(runs.map((r) => [r.program, literalOf?.(r.program)]).filter(([, site]) => site !== undefined));
+  const from = (origin) => [...(began ?? [])].filter(([place, o]) => place && o === origin).map(([place]) => place);
   const pairs = (all) => [...all].filter(([place]) => place).map(([place, v]) => [place, value(v)]);
   const endOf = (ends) => (ends?.returns ? { returns: told(ends.returns) } : ends && { loop: ends });
   const maybe = (name, f) => f && { [name]: told(f) };
@@ -64,7 +78,7 @@ export function liftOf({ runs, steps, dispatch, isHandler, listed }, more = {}) 
   });
   const all = {
     pausing: !!dispatch.isPausing,
-    runs: runs.map(({ memory, program, pc, things, outputs, constants, from, until }) => ({
+    runs: runs.map(({ memory, program, pc, things, outputs, constants, from, until, ...r }) => ({
       ...(Number.isFinite(from) && { from }),
       ...(Number.isFinite(until) && { until }),
       memory: value(memory),
@@ -73,6 +87,11 @@ export function liftOf({ runs, steps, dispatch, isHandler, listed }, more = {}) 
       things: pairs(things),
       outputs: [...outputs.values()].map(told),
       constants: [...(constants ?? [])],
+      entry: r.entry,
+      ...(r.parent && { caller: callerOf(r.parent) }),
+      ...(r.values && { values: r.values.map(value) }),
+      ...(r.newest !== undefined && { newest: r.newest }),
+      scopes: [...(r.scopes ?? [])].map(([name, scope]) => [name, `${scope}`]),
     })),
     steps: steps.map(({ kind, opcode, pc, next, run, stretches, at, from, puts }) => ({
       ...{ kind: String(kind), opcode: value(opcode), pc, next, run, at },
@@ -85,7 +104,11 @@ export function liftOf({ runs, steps, dispatch, isHandler, listed }, more = {}) 
   };
   const sets = { code, arrays, plain, copied, handlers, listed: listed ?? [] };
   for (const [name, set] of Object.entries(sets)) all[name] = [...set];
-  return str({ ...all, ...more, cuts: [...cuts.values()] });
+  const about = {
+    ...{ sites: [...sites].map(([id, site]) => [id, `${site}`]), names: [...names] },
+    ...{ own: from(OWN), workedOut: from(WORKED_OUT), cuts: [...cuts.values()] },
+  };
+  return str({ ...all, ...more, ...about });
 }
 const holderOf = (key) => (key.startsWith('[') ? toldText(key).slice(1) : key);
 /** What explain() made of it, as c1-compare writes it */

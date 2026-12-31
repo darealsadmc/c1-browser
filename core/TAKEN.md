@@ -45,8 +45,10 @@ instructions and on lifts that `test/lift-changes.js` changed at random. C1 does
 what goes over the steps: `instructionsOf`, `beginningOf` and `Fixed`, without `scope` and `valuesOf` of other
 recordings. `core/src/formula/always.rs` takes `src/always.js`, and `core/src/formula/times.rs` takes `timesOf` and
 `keptAddress` of `src/counted-from.js`. `block.rs` takes `blockOf` and `functions.rs` takes `functionsOf` and
-`addressLists`. Still only in JavaScript: which functions an instruction makes or calls (`src/guests.js`). `block_of`
-gets that as `Guests`.
+`addressLists`. `guests.rs` takes `Guests` of `src/guests.js`: which functions of the program an
+instruction makes or calls, and which run made what. Still only in JavaScript: `elsewhere`, for recordings with other
+input, and `Beginning`, which writes down where a function finds its values. All 27 faults that were planted in `Guests`
+showed, after random changes of the runs were added.
 
 `test/core-keys.test.js` compares the questions about keys. `test/core-instructions.test.js` compares all instructions
 with their ways, and what `Fixed` answers about each formula in them, on the lifts of random VMs and on random changes

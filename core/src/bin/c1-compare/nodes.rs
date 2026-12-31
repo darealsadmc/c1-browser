@@ -1,20 +1,20 @@
 //! c1-compare instructions FILE: what each address of a program did, for test/core-instructions.test.js. Every line is a
-//! lift with `asks`, the runs that are asked for.
+//! lift, and the runs of the function that its first run is one of are asked for.
 
 use crate::{lifts, name_of, read_to, told, Told, DEEPEST};
 use c1_core::explain::explain;
 use c1_core::formula::kind::Kind;
 use c1_core::formula::text::{quoted, NoNames};
 use c1_core::formula::{Formulas, Item, F};
-use c1_core::instructions::block::{About, Called, End, Go, Guests, Way, Written};
+use c1_core::instructions::block::{About, End, Go, Guests, Way, Written};
 use c1_core::instructions::functions::address_lists;
+use c1_core::instructions::guests::AllGuests;
 use c1_core::instructions::scopes::name_scopes;
 use c1_core::instructions::{instructions_of, Instructions, Known, Node, NodeId, Spot, WayId};
-use c1_core::ir::json::Json;
-use c1_core::lifted::Lifted;
+use c1_core::lifted::{Id, Lifted};
 use c1_core::loops::{Ends, Tables, To};
 use c1_core::value::{text_of_number, Val};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 /// A value as test/told-lifts.js writes it
 fn value(all: &mut Formulas, v: Option<Val>) -> String {
@@ -225,27 +225,52 @@ fn end_told(all: &mut Formulas, start: u32, end: &End) -> String {
         }
     }
 }
-fn guests(all: &mut Formulas, line: &Json) -> Told<Guests> {
-    let mut found = Guests::default();
-    for one in line.get("guests").and_then(Json::list).unwrap_or(&[]) {
-        let Some([Json::Number(pc), made, called]) = one.list() else { return Err("a guest is nowhere".into()) };
-        let word = |all: &mut Formulas, json: Option<&Json>| json.and_then(Json::text).map(|text| all.word(text));
-        for pair in made.list().unwrap_or(&[]).iter().filter_map(Json::list) {
-            if let (Some(code), Some(name)) = (word(all, pair.first()), word(all, pair.get(1))) {
-                found.made.entry(pc.to_bits()).or_default().insert(code, name);
-            }
-        }
-        for pair in called.list().unwrap_or(&[]).iter().filter_map(Json::list) {
-            let (Some(place), Some(what)) = (word(all, pair.first()), pair.get(1)) else { continue };
-            let is = |name| matches!(what.get(name), Some(Json::Bool(true)));
-            let through = what.get("through").and_then(Json::list);
-            let through = through.and_then(|t| Some((word(all, t.first())?, t.get(1)?.count()? as usize)));
-            let name = word(all, what.get("name"));
-            let one = Called { name, needs_self: is("self"), is_direct: is("isDirect"), through };
-            found.called.entry(pc.to_bits()).or_default().insert(place, one);
-        }
+/// The answers about each run, and what is made and called in each function
+fn guests(all: &mut Formulas, lifted: &Lifted, guests: &AllGuests) -> String {
+    let name = |guest: usize| format!("\"{}\"", guests.all[guest].name);
+    let maybe = |run: Option<usize>| run.map_or("null".into(), |run| run.to_string());
+    let stretches = lifted.steps.iter().flat_map(|step| &step.stretches);
+    let read =
+        stretches.flat_map(|s| s.reads.values()).filter_map(|v| if let Val::Object(id) = v { Some(*id) } else { None });
+    let objects: BTreeSet<u32> = read.collect();
+    let mut runs = Vec::new();
+    for run in 0..lifted.runs.len() {
+        let above = list((0..guests.all.len()).map(|guest| maybe(guests.above(run, guest))).collect::<Vec<_>>());
+        let shared = objects.iter().filter(|id| guests.is_shared(Val::Object(**id), run)).map(u32::to_string);
+        let (root, maker) = (guests.root(run).to_string(), maybe(guests.maker_of(run)));
+        runs.push(list([name(guests.of[run]), root, maker, above, list(shared.collect::<Vec<_>>())]));
     }
-    Ok(found)
+    let mut seen = Vec::new();
+    for guest in &guests.all {
+        let from = guests.seen_from(all, guest.runs[0]);
+        let pcs: BTreeSet<u64> = from.made.keys().chain(from.called.keys()).copied().collect();
+        let mut each = Vec::new();
+        for pc in pcs {
+            let word = |all: &mut Formulas, id: Id| quoted(&name_of(all, id));
+            let mut made = Vec::new();
+            for (code, name) in from.made.get(&pc).into_iter().flatten() {
+                made.push(format!("[{},{}]", word(all, *code), word(all, *name)));
+            }
+            let mut ran = Vec::new();
+            for (place, one) in from.called.get(&pc).into_iter().flatten() {
+                let name = one.name.map_or("null".into(), |name| word(all, name));
+                let through = one.through.map(|(by, at)| format!(",\"through\":[{},{at}]", word(all, by)));
+                ran.push(format!(
+                    "[{},{{\"name\":{name},\"self\":{},\"isDirect\":{}{}}}]",
+                    word(all, *place),
+                    one.needs_self,
+                    one.is_direct,
+                    through.unwrap_or_default()
+                ));
+            }
+            each.push(format!("[{},{},{}]", text_of_number(f64::from_bits(pc)), sorted(made), sorted(ran)));
+        }
+        seen.push(sorted(each));
+    }
+    let closures = objects.iter().filter_map(|id| Some(format!("[{id},{}]", name(guests.closure(Val::Object(*id))?))));
+    let shared: Vec<_> = guests.shared.iter().map(|name| quoted(&name_of(all, *name))).collect();
+    let (runs, seen, closures) = (list(runs), list(seen), list(closures.collect::<Vec<_>>()));
+    format!("{{\"runs\":{runs},\"seen\":{seen},\"closures\":{closures},\"shared\":{}}}", sorted(shared))
 }
 fn ways_of(all: &mut Formulas, start: u32, numbers: &[WayId], ways_there: &[Way]) -> String {
     let mut ways = Vec::new();
@@ -351,19 +376,19 @@ fn scopes(all: &mut Formulas, made: &mut Instructions, written: &mut [Written], 
 pub fn told_all(all: &mut Formulas, line: &str) -> Told<()> {
     let line = read_to(line, DEEPEST)?;
     let lifted = lifts::lifted(all, &line)?;
-    let asks: Vec<usize> =
-        line.get("asks").and_then(Json::list).unwrap_or(&[]).iter().filter_map(|n| Some(n.count()? as usize)).collect();
     let mut explained = explain(all, &lifted);
-    let guests = guests(all, &line)?;
+    let functions = AllGuests::new(all, &lifted);
+    let told_guests = guests(all, &lifted, &functions);
+    let seen = functions.seen_from(all, 0);
     let address_lists = address_lists(all, &explained);
-    let mut made = instructions_of(all, &lifted, &mut explained, &asks);
+    let mut made = instructions_of(all, &lifted, &mut explained, &functions.all[functions.of[0]].runs);
     let answers = answers(all, &mut made, lifted.start);
     let nodes: Vec<_> = made.order.iter().map(|id| node(all, &made, *id, lifted.start)).collect();
     let mut found = Vec::new();
     for start in &made.fixed.starts {
         found.push(format!("[{},{},{}]", start.run, start.initial.places.len(), start.written.len()));
     }
-    let blocks = blocks(all, &mut made, (&lifted, &address_lists, &guests));
-    println!("{{{answers},\"nodes\":{},\"starts\":{},{blocks}}}", list(nodes), list(found));
+    let blocks = blocks(all, &mut made, (&lifted, &address_lists, &seen));
+    println!("{{\"guests\":{told_guests},{answers},\"nodes\":{},\"starts\":{},{blocks}}}", list(nodes), list(found));
     Ok(())
 }

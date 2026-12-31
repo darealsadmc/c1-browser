@@ -137,6 +137,26 @@ pub struct Step {
     pub puts: Vec<(Id, Id, Option<Id>)>,
     pub stretches: Vec<Stretch>,
 }
+/// The call that started a run from inside of another one
+pub struct Caller {
+    pub run: usize,
+    /// The instruction, the part of it, and which call of that part
+    pub step: usize,
+    pub stretch: usize,
+    pub call: usize,
+    /// The function object that was called, if the program made one
+    pub callee: Option<Val>,
+    /// The built-in function that called it, `apply` or `call`, and which argument of that it was
+    pub through: Option<(Id, usize)>,
+}
+/// Where a place in memory got its first value from, if it was no argument
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Origin {
+    /// A constant of the interpreter's code
+    Own,
+    /// What that calculated, such as a counter
+    WorkedOut,
+}
 pub struct Run {
     pub memory: Val,
     /// The number of its program
@@ -149,6 +169,15 @@ pub struct Run {
     /// What the script read when it was over
     pub outputs: Vec<F>,
     pub constants: HashSet<Id>,
+    /// The address where it began
+    pub entry: f64,
+    pub caller: Option<Caller>,
+    /// What the call gave that started it, `this` first
+    pub values: Option<Vec<Val>>,
+    /// The number of the newest object at that time
+    pub newest: Option<u32>,
+    /// Variables in scopes, with the scope that each was found in
+    pub scopes: Vec<(Id, Id)>,
 }
 /// The objects that have a name in formulas
 #[derive(Clone, Debug, Default)]
@@ -182,6 +211,11 @@ pub struct Lifted {
     /// Objects that lay in a list under a number
     pub listed: HashSet<u32>,
     pub cuts: Vec<CutText>,
+    /// Number of a program -> the place in the script that makes it anew for each call
+    pub sites: HashMap<u32, Id>,
+    /// Number of a function -> what it is and where its code is
+    pub names: HashMap<u32, Id>,
+    pub origins: HashMap<Place, Origin>,
     /// The name of the beginning of an instruction
     pub start: Id,
     /// Its loop runs a few instructions for each call.

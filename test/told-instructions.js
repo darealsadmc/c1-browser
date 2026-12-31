@@ -3,6 +3,7 @@ import { UNKNOWN, walk } from '../src/formula.js';
 import { addressLists, blockOf, functionsOf } from '../src/instructions.js';
 import { nameScopes } from '../src/scope-copies.js';
 import { SAME_PLACE } from '../src/unroll.js';
+import { Ref } from '../src/shadow.js';
 import { valueOf } from './told-lifts.js';
 import { told, toldText } from './told-programs.js';
 
@@ -146,7 +147,7 @@ function scopesOf({ found, fixed: tables, starts }, written, steps) {
   return { scopes: [scopes.isSure, sorted(out), sorted(registers), written.map((b, n) => waysOf(all[n], b))] };
 }
 /** What the instructions make and call of the program's functions, for c1-compare */
-export const guestsOf = (guests, run, pcs) =>
+const guestsOf = (guests, run, pcs) =>
   [...new Set(pcs)].map((pc) => {
     const ran = [...(guests.calledAt(run, pc) ?? [])];
     const calls = ran.map(([place, { name, self, isDirect, through }]) => {
@@ -154,11 +155,31 @@ export const guestsOf = (guests, run, pcs) =>
     });
     return [pc, [...(guests.madeAt(run, pc) ?? [])], calls];
   });
-/** `steps`: those of the lift */
-export const nodesOf = (made, explained, steps) => ({
+/** What Guests answers about each run, and what is seen from each function */
+function guestsTold(guests, { runs, steps }) {
+  const all = [...new Set(runs.map((r) => guests.of(r)))];
+  const objects = [...new Set(steps.flatMap((step) => step.stretches.flatMap((s) => [...s.reads].map(([, v]) => v))))];
+  const refs = objects.filter((v) => v instanceof Ref && v.what !== 'text').sort((a, b) => a.id - b.id);
+  const ofRun = (r) => [
+    guests.of(r).name,
+    guests.root(r).index,
+    guests.makerOf(r)?.index ?? null,
+    all.map((guest) => guests.above(r, guest)?.index ?? null),
+    refs.filter((v) => guests.isShared(v, r)).map((v) => v.id),
+  ];
+  const pcs = steps.map((step) => step.pc);
+  const seen = all.map(({ runs: [first] }) => {
+    const some = guestsOf(guests, first, pcs).filter(([, made, ran]) => made.length || ran.length);
+    return sorted(some.map(([pc, made, ran]) => [pc, sorted(made), sorted(ran)]));
+  });
+  const closures = refs.filter((v) => guests.closure(v)).map((v) => [v.id, guests.closure(v).name]);
+  return { runs: runs.map(ofRun), seen, closures, shared: sorted([...guests.shared]) };
+}
+export const nodesOf = (made, explained, guests, lifted) => ({
+  guests: guestsTold(guests, lifted),
   ...answersOf(made),
   ...foundIn(made),
-  ...blocksOf(made, explained, steps),
+  ...blocksOf(made, explained, lifted.steps),
 });
 const foundIn = ({ found, starts }) => ({
   nodes: [...found.values()].map(node),
