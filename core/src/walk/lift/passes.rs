@@ -341,7 +341,7 @@ impl<'r> Lift<'r> {
             listed: self.listed.iter().copied().collect(),
             cuts: Vec::new(),
             kinds: HashMap::new(),
-            collections: HashSet::new(),
+            collections: HashMap::new(),
             sites,
             names: HashMap::new(),
             spoken: HashMap::new(),
@@ -405,8 +405,8 @@ impl<'r> Lift<'r> {
             let object = &s.objects[n];
             let [what, about] = [object.what_word, object.about].map(|word| self.all.word(s.words.text(word)));
             lifted.kinds.entry(id).or_insert(lifted::Kind { what, about });
-            if s.id_of(Val::Object(n as u32)).is_some_and(|holder| self.unproven.is_collection(holder)) {
-                lifted.collections.insert(id);
+            if let Some(kind) = s.id_of(Val::Object(n as u32)).and_then(|holder| self.unproven.collection(holder)) {
+                lifted.collections.insert(id, self.all.word(kind));
             }
         }
         // A program in pieces has a number, but no object of the script stands behind it.

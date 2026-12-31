@@ -320,3 +320,8 @@ use it yet.
 in each place when a run is over, and the JavaScript that compares it with what a decompiled program gives. Running that
 JavaScript stays with the host. `test/core-left.test.js` compares both. Of 292 small faults in the JavaScript about 260
 show there. The rest are guards that change nothing, the limit of 50,000 values, and a list whose length nobody told.
+
+`core/src/verdict/peel.rs` takes `src/peel.js` and `src/turns.js`: the program of a VM as a script that runs by itself.
+Two things differ on purpose. A BigInt is written with its `n`, and a name such as `007` in quotes (#625, #626).
+`test/core-script.test.js` compares the rest, with programs that are given bytes, maps, long texts and functions. 134 of
+147 small faults in the JavaScript show there.

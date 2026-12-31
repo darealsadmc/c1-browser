@@ -12,6 +12,7 @@ use crate::value::{text_of_number, Val};
 use std::collections::{HashMap, HashSet};
 
 const LONG: usize = 60; // Letters of a value in a message
+const DEEPEST: usize = 500; // Lists in lists. The name of a place grows with each
 
 /// Methods of lists and of objects. They are there without being written down: a read says nothing about the list.
 const OF_LISTS: &str =
@@ -82,6 +83,11 @@ pub fn literal(all: &mut Formulas, v: Val) -> Option<String> {
         _ => return None,
     })
 }
+/// Whether every list, or every object, has a method of this name
+pub fn has_method(name: &str, is_list: bool) -> bool {
+    let is_in = |names: &str| names.split(' ').any(|one| one == name);
+    is_in(OF_OBJECTS) || (is_list && is_in(OF_LISTS))
+}
 /// The first letters of a text
 pub fn short(text: &str) -> String {
     let units: Vec<u16> = text.encode_utf16().collect();
@@ -115,6 +121,8 @@ struct Comparison<'a> {
     own: Option<HashMap<u32, Vec<Entry>>>,
     /// Number of an object -> where it was compared
     met: HashMap<u32, String>,
+    /// How many lists or objects the one that is compared lies in
+    deep: usize,
     checks: Vec<String>,
     more: Vec<String>,
     gaps: Vec<String>,
@@ -207,9 +215,7 @@ impl Comparison<'_> {
         if kind.about != key || !all.is_word(kind.what, "native") {
             return false;
         }
-        let name = all.written(key);
-        let is_in = |names: &str| names.split(' ').any(|one| one == name);
-        is_in(OF_OBJECTS) || (!is_object && is_in(OF_LISTS))
+        has_method(&all.written(key), !is_object)
     }
     fn holder(&mut self, all: &mut Formulas, (id, what, about): (u32, &str, &str), it: &str, at: &str) {
         if let Some(before) = self.met.get(&id) {
@@ -217,7 +223,15 @@ impl Comparison<'_> {
             let why = in_quotes(&format!("not the object at {before}"));
             return self.more.push(format!("{it} === {before} ? null : said({at}, {why})"));
         }
+        if self.deep >= DEEPEST {
+            return self.gap(format!("what lies in more than {DEEPEST} others was not compared"));
+        }
         self.met.insert(id, it.into());
+        self.deep += 1;
+        self.held(all, (id, what, about), it, at);
+        self.deep -= 1;
+    }
+    fn held(&mut self, all: &mut Formulas, (id, what, about): (u32, &str, &str), it: &str, at: &str) {
         if self.after.changed.contains(&id) {
             let who = "something that the recording does not tell";
             self.gap(format!("a list or an object in it was changed by {who}"));
@@ -354,7 +368,7 @@ pub fn recorded(
 ) -> Option<Recorded> {
     let run = &lifted.runs[n];
     let (checks, more, gaps) = (Vec::new(), Vec::new(), Vec::new());
-    let mut found = Comparison { lifted, after, own: None, met: HashMap::new(), checks, more, gaps };
+    let mut found = Comparison { lifted, after, own: None, met: HashMap::new(), deep: 0, checks, more, gaps };
     let outside = to_outside(all, lifted, n, after, names);
     let end = |found: Comparison, text, compared| {
         Some(Recorded { checks: found.checks, more: found.more, gaps: found.gaps, text, compared })

@@ -267,9 +267,11 @@ fn written(all: &mut Formulas, one: &Lifted) -> String {
     out += &format!(",\"steps\":{}", list(one.steps.iter().map(|one| step(all, one))));
     let kinds = one.kinds.iter().map(|(id, of)| format!("[{id},{},{}]", word(all, of.what), word(all, of.about)));
     out += &format!(",\"kinds\":{}", list(kinds));
+    let collections = one.collections.iter().map(|(id, kind)| format!("[{id},{}]", word(all, *kind)));
+    out += &format!(",\"collections\":{}", list(collections));
     out += &format!(",\"unseen\":{}", list(one.beside.unseen.iter().map(|v| value(all, *v))));
-    let sets = [&one.code, &one.arrays, &one.plain, &one.copied, &one.handlers, &one.listed, &one.collections];
-    for (name, set) in ["code", "arrays", "plain", "copied", "handlers", "listed", "collections"].iter().zip(sets) {
+    let sets = [&one.code, &one.arrays, &one.plain, &one.copied, &one.handlers, &one.listed];
+    for (name, set) in ["code", "arrays", "plain", "copied", "handlers", "listed"].iter().zip(sets) {
         out += &format!(",\"{name}\":{}", numbers(set));
     }
     let maps = [&one.sites, &one.names, &one.spoken, &one.globals];

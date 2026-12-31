@@ -3,6 +3,7 @@
 
 pub mod after;
 pub mod comparison;
+pub mod peel;
 mod ties;
 
 use crate::formula::text::NoNames;

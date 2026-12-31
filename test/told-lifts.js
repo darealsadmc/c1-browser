@@ -46,11 +46,11 @@ export function liftOf(lifted, more = {}, { hasSums = false, hasBig = false } = 
   const { runs, steps, dispatch, isHandler, listed, literalOf, began, globals, variables, nameOf } = lifted;
   const [code, cuts, arrays, plain, handlers] = [new Set(), new Map(), new Set(), new Set(), new Set()];
   const copied = new Set();
-  const [kinds, collections] = [new Map(), new Set()];
+  const [kinds, collections] = [new Map(), new Map()];
   const kindOf = (v) => {
     if (!(v instanceof Ref) || v.what === 'text') return;
     if (!kinds.has(v.id)) kinds.set(v.id, [v.id, v.what, `${v.about}`]);
-    if (v.collection) collections.add(v.id);
+    if (v.collection) collections.set(v.id, v.collection);
   };
   const value = (v) => {
     kindOf(v);

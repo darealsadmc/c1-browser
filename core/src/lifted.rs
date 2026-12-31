@@ -328,7 +328,7 @@ pub struct Lifted {
     /// Of all objects that values of it name, and of the functions that were called
     pub kinds: HashMap<u32, Kind>,
     /// Those that a program made as a `Map`, `Set`, `WeakMap` or `WeakSet`
-    pub collections: HashSet<u32>,
+    pub collections: HashMap<u32, Id>,
     /// Number of a program -> the place in the script that makes it anew for each call
     pub sites: HashMap<u32, Id>,
     /// Number of a function -> what it is and where its code is

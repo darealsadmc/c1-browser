@@ -28,7 +28,7 @@ fn number(json: &Json) -> Option<f64> {
 fn word(all: &mut Formulas, json: &Json) -> Told<Id> {
     Ok(all.word(json.text().ok_or("this is no name")?))
 }
-fn thing(all: &mut Formulas, json: &Json) -> Told<Val> {
+pub fn thing(all: &mut Formulas, json: &Json) -> Told<Val> {
     let id = |name| json.get(name).and_then(Json::count).map(|n| n as u32);
     match (id("o"), id("c")) {
         (Some(id), _) => Ok(Val::Object(id)),
@@ -48,7 +48,7 @@ pub fn place(all: &mut Formulas, json: &Json, is_entry: bool) -> Told<Place> {
     let name = all.word(text);
     Ok(if is_entry { Place::Named(name) } else { Place::Variable(name) })
 }
-fn is_global(json: &Json) -> bool {
+pub fn is_global(json: &Json) -> bool {
     json.text().is_some_and(|text| text.starts_with("global."))
 }
 pub fn pair(json: &Json) -> Told<(&Json, &Json)> {
@@ -200,7 +200,7 @@ pub fn lifted(all: &mut Formulas, json: &Json) -> Told<Lifted> {
         listed: numbers(json, "listed"),
         cuts: Vec::new(),
         kinds: HashMap::new(),
-        collections: numbers(json, "collections"),
+        collections: named_numbers(all, json, "collections")?,
         sites: named_numbers(all, json, "sites")?,
         names: named_numbers(all, json, "names")?,
         spoken: named_numbers(all, json, "spoken")?,

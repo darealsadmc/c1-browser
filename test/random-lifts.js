@@ -173,6 +173,21 @@ export function* liftsOf(seed, vm, lifted) {
   }
 }
 
+/** What c1-compare makes of each of these lines */
+export function saysOf(mode, lines) {
+  const folder = mkdtempSync(path.join(tmpdir(), `c1-${mode}-`));
+  try {
+    const file = path.join(folder, 'lifts');
+    writeFileSync(file, lines.join('\n'));
+    const out = execFileSync(built('c1-compare'), [mode, file], { encoding: 'utf8', maxBuffer: 1 << 29 });
+    return out
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => JSON.parse(line));
+  } finally {
+    rmSync(folder, { recursive: true });
+  }
+}
 /**
  * `mode`: that of c1-compare. `lineOf`: the lift as a line for it. `foundIn`: what the JavaScript makes of the lift, as
  * c1-compare writes it. `more`: other scripts, [name, text][]. Each has to have a lift, except those in `without`.
@@ -213,31 +228,23 @@ export async function compareLifts(t, mode, lineOf, foundIn, { more = [], withou
       says.push([name, found]);
     }
   }
-  const folder = mkdtempSync(path.join(tmpdir(), `c1-${mode}-`));
-  try {
-    const file = path.join(folder, 'lifts');
-    writeFileSync(file, lines.join('\n'));
-    const began = performance.now();
-    const out = execFileSync(built('c1-compare'), [mode, file], { encoding: 'utf8', maxBuffer: 1 << 29 });
-    const rust = performance.now() - began;
-    t.diagnostic(
-      `${vms} VMs, ${says.length} lifts, ${failed} impossible, ${untold} not told, JavaScript ${Math.round(mine)} ms, Rust with reading ${Math.round(rust)} ms`,
-    );
-    const given = out.split('\n');
-    const differ = says
-      .map(([name, line], n) => [name, line, JSON.stringify(JSON.parse(given[n]))])
-      .filter(([, line, other]) => line !== other);
-    for (const [name, line, other] of differ.slice(0, Number(process.env.C1_SHOW ?? 0))) {
-      const at = [...line].findIndex((c, n) => c !== other[n]);
-      t.diagnostic(`${name} JS ${line.slice(Math.max(0, at - 60), at + 900)}`);
-      t.diagnostic(`${name} RS ${other.slice(Math.max(0, at - 60), at + 900)}`);
-    }
-    assert.ok(vms > COUNT / 2);
-    assert.deepEqual(
-      differ.map(([name]) => name),
-      [],
-    );
-  } finally {
-    rmSync(folder, { recursive: true });
+  const began = performance.now();
+  const given = saysOf(mode, lines);
+  const rust = performance.now() - began;
+  t.diagnostic(
+    `${vms} VMs, ${says.length} lifts, ${failed} impossible, ${untold} not told, JavaScript ${Math.round(mine)} ms, Rust with reading ${Math.round(rust)} ms`,
+  );
+  const differ = says
+    .map(([name, line], n) => [name, line, JSON.stringify(given[n])])
+    .filter(([, line, other]) => line !== other);
+  for (const [name, line, other] of differ.slice(0, Number(process.env.C1_SHOW ?? 0))) {
+    const at = [...line].findIndex((c, n) => c !== other[n]);
+    t.diagnostic(`${name} JS ${line.slice(Math.max(0, at - 60), at + 900)}`);
+    t.diagnostic(`${name} RS ${other.slice(Math.max(0, at - 60), at + 900)}`);
   }
+  assert.ok(vms > COUNT / 2);
+  assert.deepEqual(
+    differ.map(([name]) => name),
+    [],
+  );
 }
