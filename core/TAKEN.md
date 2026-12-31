@@ -31,6 +31,11 @@ line. Both are compared on random programs by `test/core-flow.test.js`, and `tes
 before and after they are made shorter, so that a fault which both have is seen as well. The frames of calls
 (`core/src/flow/frames`) have the same two tests: `test/core-frames.test.js` and `test/frame-runs.test.js`.
 
+`core/src/loops` takes `src/unroll.js` and `src/buffers.js` whole. `test/core-loops.test.js` compares both on random
+instructions, `test/unroll-runs.test.js` runs such instructions with and without their loops. C1 does not use it yet.
+The JavaScript walks all writes of an instruction for each read. Here they are kept for each object, so that a loop of
+many rounds stays fast.
+
 ## Not taken yet
 
 - What only the formulas of a program need, all that hangs on `isNew` of the eyes: spreads, `for in`, accessors,

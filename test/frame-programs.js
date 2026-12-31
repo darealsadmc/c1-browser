@@ -234,7 +234,7 @@ export function programOf(seed) {
 /** What the interpreter began with. `u0` and `u1` came in, so nobody can know them. */
 export const START = { base: 1, k: 0, r0: 4, r1: 'r', out: 0, top: 0, n0: 0, n1: 0, n2: 0, n3: 0 };
 const found = ({ name, key, object, ...about }) => about;
-/** The same as src/bin/c1-compare.rs of the core reads it. `stack` is object 1. */
+/** The same as src/bin/c1-compare/main.rs of the core reads it. `stack` is object 1. */
 export const BEGAN = {
   variables: [
     { name: 'list', list: 1 },

@@ -1,4 +1,4 @@
-// Programs as core/src/bin/c1-compare.rs reads and writes them.
+// Programs as core/src/bin/c1-compare/main.rs reads and writes them.
 
 /** Formulas as that program reads them */
 export function told(v) {

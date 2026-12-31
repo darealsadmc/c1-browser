@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { num } from '../src/formula.js';
+import { unroll } from '../src/unroll.js';
 import { compared, instructionOf } from './unroll-programs.js';
 
 const v = (name) => ['var', name];
@@ -103,6 +104,16 @@ test('a variable that held undefined is not known behind a loop that writes it (
   const given = loopOf({ first: [set('r1', num(undefined))], each, rounds: v('r0') }, { a: [5, 6], r0: 2 });
   const { made } = compared(given);
   assert.equal(made.known.get('loop').has(JSON.stringify(v('r1'))), false);
+});
+test('a loop stays where a formula cannot say what it does to a list', () => {
+  const madeOf = ({ n, blocks, lasting, tables }) => unroll(n, blocks, lasting, tables);
+  const name = put([v('a'), ['<', v('r0'), num(1)]], num(4)); // `a[r0 < 1]` is a name and no entry
+  const length = set('r1', lengthOf(v('a')));
+  assert.equal(madeOf(loopOf({ each: [name], last: [length] }, { a: [5] })), null);
+  // A round makes a list, fills it and asks for its length: nothing says what came first.
+  const made = ['result', 0];
+  const each = [put([made, num(2)], num(5), 1), set('r1', lengthOf(made), 1)];
+  assert.equal(madeOf(loopOf({ each, calls: [{ f: ['fresh', 'array'] }] }, { a: [] })), null);
 });
 test('random instructions do the same without their loops', () => {
   const counts = { same: 0, stays: 0, unclear: 0 };
