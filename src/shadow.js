@@ -1893,13 +1893,18 @@ export class Shadow {
       const node = n < formals ? this.#get(f, `a${n - 1}`) : passed[n];
       if (node && isSame(node.v, given[n])) pieces.set(n - 1, node);
     }
+    const isAlias = name === 'CreateMappedArguments' && f.stored;
+    if (this.#isForCode && !isAlias && !passed.list && pieces.size === given.length - 1 && this.#eyes.isNew(v)) {
+      const entries = [...pieces.values()];
+      return this.#listOf(f, v, entries, entries);
+    }
     if (passed.list) {
       this.#worked.add(v.id);
       const length = this.#load(passed.list, LENGTH, this.lengthOf(passed.list.v));
       pieces.set('length', plus(length, passed.at - 1));
     }
     this.#matches.set(v.id, { pieces, named: new Map(), epoch: this.#epoch });
-    if (name === 'CreateMappedArguments' && f.stored) {
+    if (isAlias) {
       const slots = slotsOf(f.code[LIST], offset).filter(([n]) => n + 1 < given.length);
       this.#aliases.set(v.id, new Map(slots.map(([n, slot]) => [n, [f.stored, constant(slot)]])));
     }
