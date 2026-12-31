@@ -239,6 +239,16 @@ export function decodersFrom(records, most = Infinity) {
   const byNumber = codesOf(records);
   const codes = [...byNumber.values()];
   const to = questionOf(records, codes);
+  writeStandard(to, records, byNumber);
+  to.long(stepsOf(records).length);
+  to.long(Math.min(most, WHOLE));
+  const { from, ended } = ask(records, 'decoders', to, ['functions that decode texts, in Rust']);
+  if (ended) throw new TooMuch(ended);
+  return from ? readDecoders(from, records, byNumber, most) : null;
+}
+// The names that every page has, and what the script holds that never ran.
+function writeStandard(to, records, byNumber) {
+  const codes = [...byNumber.values()];
   to.texts([...STANDARD]);
   const { fields, globals, within } = neverRan(records, byNumber);
   to.texts([...fields]);
@@ -253,11 +263,6 @@ export function decodersFrom(records, most = Infinity) {
   );
   to.number(inner.length);
   for (const one of inner) to.number(...one);
-  to.long(stepsOf(records).length);
-  to.long(Math.min(most, WHOLE));
-  const { from, ended } = ask(records, 'decoders', to, ['functions that decode texts, in Rust']);
-  if (ended) throw new TooMuch(ended);
-  return from ? readDecoders(from, records, byNumber, most) : null;
 }
 function readDecoders(from, records, codes, most) {
   const code = () => codes.get(from.number());
@@ -302,8 +307,12 @@ function readDecoders(from, records, codes, most) {
  * words for why it did not look through all of the trace, and `until`: the last step that it saw then. `decoders`: what
  * decodersOf() gives for the same steps.
  */
-export function dispatchFrom(records, decoders, { which = 1, fetch, most = Infinity }) {
+export function dispatchFrom(records, decoders, how) {
   const byNumber = codesOf(records);
+  const { from, ended } = ask(records, 'dispatcher', searchOf(records, byNumber, decoders, how), LOOKS);
+  return from ? { ...readDispatch(from, records, byNumber), ended } : null;
+}
+function searchOf(records, byNumber, decoders, { which = 1, fetch, most = Infinity }) {
   const to = questionOf(records, [...byNumber.values()]);
   writeSettings(to, decoders);
   to.long(stepsOf(records).length);
@@ -312,8 +321,22 @@ export function dispatchFrom(records, decoders, { which = 1, fetch, most = Infin
   to.long(Math.min(most, WHOLE));
   to.number(fetch ? 1 : 0);
   if (fetch) to.number(fetch.start, fetch.offset);
-  const { from, ended } = ask(records, 'dispatcher', to, LOOKS);
-  return from ? { ...readDispatch(from, records, byNumber), ended } : null;
+  return to;
+}
+/** The question for a whole lift, `lifted` in core/src/walk/search.rs. `formulas`: how many instructions get some. */
+export function liftQuestion(records, decoders, { formulas = Infinity, ...how } = {}) {
+  const byNumber = codesOf(records);
+  const to = searchOf(records, byNumber, decoders, how);
+  writeStandard(to, records, byNumber);
+  to.long(Math.min(formulas, WHOLE));
+  const scopes = records.filter(({ kind }) => kind === 'ContextNames');
+  to.number(scopes.length);
+  for (const { fields } of scopes) {
+    const names = JSON.parse(fields.value);
+    to.number(fields.object, names.length);
+    for (const one of names.flat()) to.text(`${one}`);
+  }
+  return to.all();
 }
 function readDispatch(from, records, codes) {
   let dispatch = null;

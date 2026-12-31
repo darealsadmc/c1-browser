@@ -150,6 +150,11 @@ impl Keys {
             Val::Other | Val::Object(_) | Val::Cut(_) => return None,
         })
     }
+    /// The same for a text that `of` was asked for before
+    pub fn known(&self, v: Val) -> Option<Key> {
+        let Val::Text(n) = v else { return None };
+        self.of_texts.get(n as usize).copied().filter(|key| *key != UNKNOWN)
+    }
     pub fn named(&mut self, name: &str) -> Key {
         self.of_units(&name.encode_utf16().collect::<Vec<_>>())
     }

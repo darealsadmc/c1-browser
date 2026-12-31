@@ -269,6 +269,16 @@ impl Function {
             (0, slot - NAMED)
         }
     }
+    /// The same as the formulas have it
+    pub fn name_of(&self, slot: Slot) -> String {
+        match self.register_name(slot) {
+            (0, n) => format!("r{n}"),
+            (1, n) => format!("a{n}"),
+            (_, THIS) => "<this>".into(),
+            (_, CONTEXT) => "<context>".into(),
+            _ => "<closure>".into(),
+        }
+    }
     /// The entries that the literal of this bytecode has from the start, if that is sure. `length`: that of a list
     pub fn literal(&self, offset: u32, length: Option<f64>) -> Option<u32> {
         let sizes = self.literals.get(&offset)?;
@@ -282,6 +292,7 @@ impl Function {
     }
 }
 
+#[derive(Default)]
 pub struct Code {
     pub names: Vec<Name>,
     pub functions: Vec<Function>,

@@ -13,6 +13,8 @@
 //!
 //! c1-compare keys FILE: what is known of keys and addresses, see keys.rs.
 //!
+//! c1-compare lift FILE: lifts the VMs of whole traces, see whole.rs.
+//!
 //! c1-compare instructions FILE: what each address of a program did, see nodes.rs.
 //!
 //! c1-compare written FILE: the instructions with their operands, also those that never ran, see written.rs.
@@ -43,6 +45,7 @@ mod searches;
 mod settled;
 mod states;
 mod taint;
+mod whole;
 mod written;
 
 use c1_core::flow::carried::{reached, Says};
@@ -687,6 +690,7 @@ fn main() -> ExitCode {
         "cutting" => cutting::told,
         "keys" => keys::told,
         "states" => states::told,
+        "lift" => whole::told_all,
         "instructions" => nodes::told_all,
         "regexp" => searches::searched,
         "algorithms" => algorithms::named,
@@ -696,7 +700,7 @@ fn main() -> ExitCode {
         "taint" => taint::told_all,
         "written" => written::told_all,
         _ => {
-            eprintln!("c1-compare before|formulas|flow|frames|loops|explain|keys|instructions|regexp|algorithms|pops|said|settled|states|taint|written FILE");
+            eprintln!("c1-compare before|formulas|flow|frames|loops|explain|keys|instructions|lift|regexp|algorithms|pops|said|settled|states|taint|written FILE");
             return ExitCode::FAILURE;
         }
     };

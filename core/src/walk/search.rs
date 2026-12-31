@@ -6,12 +6,15 @@ use super::decoders::{Decoders, Found};
 use super::dispatch::{self, Asked, Dispatch, Kind, Site, Trace};
 use super::given::Given;
 use super::host::Host;
+use super::lift::passes;
 use super::own::OwnConstants;
 use super::place::{small_id, Holder, Key, Keys, Place, Set, BEFORE, EVAL, GLOBAL, SCOPE};
 use super::state::{Gives, LongTexts, Own, Page, Settings, Shared, Skipped, State};
 use super::ways::{writers, Silent, Ways};
 use super::{code, Walk};
 use crate::fault::Fault;
+use crate::formula::Formulas;
+use crate::lifted::Lifted;
 use crate::table::{long_texts, Bytes};
 use crate::value::{Texts, Val};
 use std::collections::HashMap;
@@ -189,12 +192,8 @@ pub(super) fn settings(bytes: &mut Bytes, texts: &mut Texts, keys: &mut Keys) ->
     Ok(settings)
 }
 
-/// Goes through a trace once and says which functions decode constants, and what the next walk has to know. The steps
-/// come from `host`.
-pub fn decoders(question: &[u8], host: &dyn Host) -> Result<Vec<u8>, Fault> {
-    let bytes = &mut Bytes::new(question);
-    let Known { code, constants, in_source, mut texts, mut shared } = known(bytes)?;
-    let keys = &mut shared.keys;
+// What every page has, and what never ran: a search for decoders asks for both, and so does a lift.
+fn names_of_all(bytes: &mut Bytes, keys: &mut Keys, code: &Code) -> Result<(Set<Key>, Silent), Fault> {
     let mut standard = Set::default();
     for _ in 0..bytes.number()? {
         standard.insert(keys.of_units(&bytes.text()?));
@@ -216,6 +215,16 @@ pub fn decoders(question: &[u8], host: &dyn Host) -> Result<Vec<u8>, Fault> {
         }
         silent.inner.insert((outer, constant), inner);
     }
+    Ok((standard, silent))
+}
+
+/// Goes through a trace once and says which functions decode constants, and what the next walk has to know. The steps
+/// come from `host`.
+pub fn decoders(question: &[u8], host: &dyn Host) -> Result<Vec<u8>, Fault> {
+    let bytes = &mut Bytes::new(question);
+    let Known { code, constants, in_source, mut texts, mut shared } = known(bytes)?;
+    let keys = &mut shared.keys;
+    let (standard, silent) = names_of_all(bytes, keys, &code)?;
     let size = size_of_steps(bytes)?;
     let most = bytes.long()?;
     let settings = Settings::default();
@@ -246,11 +255,17 @@ pub fn decoders(question: &[u8], host: &dyn Host) -> Result<Vec<u8>, Fault> {
     Ok(to.whole())
 }
 
-/// Says where a number out of a program picks the code that runs next, and what the next walk has to know.
-pub fn dispatcher(question: &[u8], host: &dyn Host) -> Result<Vec<u8>, Fault> {
-    let bytes = &mut Bytes::new(question);
-    let Known { code, constants, in_source, mut texts, mut shared } = known(bytes)?;
-    let mut settings = settings(bytes, &mut texts, &mut shared.keys)?;
+/// What a search for the place that picks the code of the next instruction is asked
+struct Search {
+    known: Known,
+    /// What decodes texts, and the same without it
+    settings: [Settings; 2],
+    size: usize,
+    asked: Asked,
+}
+fn search(bytes: &mut Bytes) -> Result<Search, Fault> {
+    let mut known = known(bytes)?;
+    let mut settings = settings(bytes, &mut known.texts, &mut known.shared.keys)?;
     let size = size_of_steps(bytes)?;
     settings.is_precise = true;
     let plain = Settings { is_precise: true, own: settings.own.clone(), ..Settings::default() };
@@ -264,9 +279,18 @@ pub fn dispatcher(question: &[u8], host: &dyn Host) -> Result<Vec<u8>, Fault> {
     if bytes.number()? > 0 {
         asked.fetch = Some((bytes.number()?, bytes.number()?));
     }
-    let unwatched = Vec::new();
-    let mut trace =
-        Trace { code: &code, host, size, constants, in_source, texts, shared, unwatched, look: 0, stopped: None };
+    Ok(Search { known, settings: [settings, plain], size, asked })
+}
+fn trace_of<'a>(known: Known, code: &'a Code, host: &'a dyn Host, size: usize) -> Trace<'a> {
+    let Known { constants, in_source, texts, shared, .. } = known;
+    Trace { code, host, size, constants, in_source, texts, shared, unwatched: Vec::new(), look: 0, stopped: None }
+}
+
+/// Says where a number out of a program picks the code that runs next, and what the next walk has to know.
+pub fn dispatcher(question: &[u8], host: &dyn Host) -> Result<Vec<u8>, Fault> {
+    let Search { mut known, settings: [settings, plain], size, asked } = search(&mut Bytes::new(question))?;
+    let code = std::mem::take(&mut known.code);
+    let mut trace = trace_of(known, &code, host, size);
     let found = dispatch::find(&mut trace, &settings, &plain, &asked)?;
     let mut to = Answer::default();
     to.number(found.is_some() as u32);
@@ -289,6 +313,29 @@ pub fn dispatcher(question: &[u8], host: &dyn Host) -> Result<Vec<u8>, Fault> {
     });
     left_for_the_next(&mut to, &trace.shared, &trace.shared.keys)?;
     Ok(to.whole())
+}
+/// What each instruction of the VM did, or nothing if there is none in the trace. The question is that of a search for
+/// the place that picks an instruction, with what a lift asks beside that.
+pub fn lifted(question: &[u8], host: &dyn Host) -> Result<Option<(Formulas, Lifted)>, Fault> {
+    let bytes = &mut Bytes::new(question);
+    let Search { mut known, settings: [settings, plain], size, asked } = search(bytes)?;
+    let code = std::mem::take(&mut known.code);
+    let (standard, silent) = names_of_all(bytes, &mut known.shared.keys, &code)?;
+    let most_formulas = usize::try_from(bytes.long()?).unwrap_or(usize::MAX);
+    let mut scopes = HashMap::new();
+    for _ in 0..bytes.number()? {
+        let scope = SCOPE + small_id(bytes.number()? as u64)?;
+        let names: &mut HashMap<Key, Vec<u16>> = scopes.entry(scope).or_default();
+        for _ in 0..bytes.number()? {
+            let slot = known.shared.keys.of_units(&bytes.text()?);
+            names.insert(slot, bytes.text()?);
+        }
+    }
+    let mut trace = trace_of(known, &code, host, size);
+    let Some(found) = dispatch::find(&mut trace, &settings, &plain, &asked)? else { return Ok(None) };
+    let most = if found.is_plain { asked.plain_steps } else { asked.steps };
+    let asked = passes::Asked { standard, silent, most, most_formulas, scopes };
+    passes::lift(&mut trace, &settings, &plain, found, &asked).map(Some)
 }
 fn put_dispatch(to: &mut Answer, code: &Code, one: &Dispatch) {
     let word = |to: &mut Answer, kind: Kind| to.text(&kind.name().encode_utf16().collect::<Vec<_>>());

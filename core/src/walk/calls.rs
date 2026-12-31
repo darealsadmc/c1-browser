@@ -242,7 +242,7 @@ impl<E: Eyes> Walk<'_, E> {
         let s = &mut self.state;
         if is_native && text == "bind" {
             if let Some(id) = s.id_of(v) {
-                let is_known = |s: &mut State, n: N| (s.is_const(n) || s.v(n).is_ref()) && !self.eyes.is_given(s, n);
+                let mut is_known = |s: &mut State, n: N| (s.is_const(n) || s.v(n).is_ref()) && !self.eyes.is_given(s, n);
                 let is_fixed = [receiver].iter().chain(args).all(|n| *n != NONE && is_known(s, *n));
                 s.bound.insert(id, Bound { target: receiver, args: args.clone(), epoch: s.epoch, is_fixed });
             }
@@ -697,7 +697,7 @@ impl<E: Eyes> Walk<'_, E> {
             return None;
         }
         // The call is right for every input, but only what was seen of a list can be given by it.
-        if !self.state.is_const(at) && self.eyes.is_input(&self.state, at, holder) {
+        if !self.state.is_const(at) && self.eyes.is_input(&mut self.state, at, holder) {
             let of = self.state.v(holder);
             if self.state.is_text(of) || (0..length as usize).all(|n| self.peek(of, n as f64) != NONE) {
                 return None;

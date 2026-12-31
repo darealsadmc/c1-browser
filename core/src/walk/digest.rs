@@ -432,7 +432,7 @@ impl<const IS_PROGRAM: bool> Eyes for Digest<IS_PROGRAM> {
             self.hear(s, "takesAsMany", &[count], &[]);
         }
     }
-    fn is_input(&self, s: &State, at: N, _: N) -> bool {
+    fn is_input(&mut self, s: &mut State, at: N, _: N) -> bool {
         matches!(s.v(at), Val::Number(x) if self.how & FOR_SOME != 0 && x % 5.0 == 2.0)
     }
     fn takes(&mut self, s: &mut State, nodes: &[N]) {
@@ -520,7 +520,7 @@ impl<const IS_PROGRAM: bool> Eyes for Digest<IS_PROGRAM> {
             self.help_quietly(s, |helped, s| helped.surprise(s, object, key));
         }
     }
-    fn lost(&mut self, s: &mut State) {
+    fn lost(&mut self, s: &mut State, _: Option<Word>) {
         self.hear(s, "lost", &[], &[]);
         self.help_quietly(s, |helped, _| helped.lost());
     }

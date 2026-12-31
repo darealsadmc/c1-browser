@@ -290,6 +290,7 @@ impl Page {
 #[derive(Default)]
 pub struct Shared {
     pub keys: Keys, // Only between two walks
+    pub words: Option<Words>, // The same, for a walk that takes names from the one before it
     pub page: Option<Page>,
     pub page_names: Set<Key>,
     pub found: Found,
@@ -395,6 +396,8 @@ pub struct State<'a> {
     pub(super) rounds: bool,
     /// The rule by which nodes of earlier stretches stay known, or 0. What it says is asked of `keeps` of the eyes.
     pub(super) keep: u32,
+    /// Places in the code where `++` adds one to what another input makes a text: a function and a bytecode
+    pub as_texts: HashSet<(u32, u32)>,
     pub(super) set_aside: Vec<(i64, u32)>, // Stretches that go on later, each with its rule
     /// Variables of the page that a VM wrote while it ran: no constants, although it wrote them once
     pub results: Set<Place>,
@@ -492,7 +495,7 @@ impl<'a> State<'a> {
         let mut nodes = Nodes::default();
         let length_text = Val::Text(texts.add_str("length"));
         let length = nodes.add(Node::new(Op::Const, length_text));
-        let mut words = Words::new();
+        let mut words = shared.words.take().unwrap_or_default();
         let (what_word, about) = (words.of("scope"), words.of("global"));
         let global = Object { id: GLOBAL, what: What::Scope, what_word, about };
         let keys = std::mem::take(&mut shared.keys);
@@ -537,6 +540,7 @@ impl<'a> State<'a> {
             epochs: 0,
             rounds: false,
             keep: 0,
+            as_texts: HashSet::new(),
             set_aside: Vec::new(),
             results: Set::default(),
             unseen: Unseen::default(),

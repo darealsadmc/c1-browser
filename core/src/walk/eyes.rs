@@ -99,7 +99,7 @@ pub trait Eyes {
     }
     fn takes_as_many(&mut self, s: &mut State, count: N) {}
     /// Whether the program was given this place of a list or a text
-    fn is_input(&self, s: &State, at: N, holder: N) -> bool {
+    fn is_input(&mut self, s: &mut State, at: N, holder: N) -> bool {
         false
     }
     /// This function was made here.
@@ -112,7 +112,7 @@ pub trait Eyes {
     fn aged(&mut self, s: &mut State, node: N, was: N) {}
     fn folded(&mut self, s: &mut State, node: N, a: N, b: N) {}
     /// Whether another input gives another value here
-    fn is_given(&self, s: &State, node: N) -> bool {
+    fn is_given(&mut self, s: &mut State, node: N) -> bool {
         false
     }
     /// `at`: the place of the bytecode that asks
@@ -123,7 +123,8 @@ pub trait Eyes {
     fn load(&mut self, s: &mut State, node: N, object: N, key: N) {}
     fn write(&mut self, s: &mut State, cell: Place, node: N, object: N, key: N, was: Option<f64>) {}
     fn surprise(&mut self, s: &mut State, object: N, key: N, v: Val, is_new: bool) {}
-    fn lost(&mut self, s: &mut State) {}
+    /// Something was written, and nobody knows where. `name`: what the script calls that place, if it says so
+    fn lost(&mut self, s: &mut State, name: Option<Word>) {}
     fn call(&mut self, s: &mut State, node: N) {}
     fn makes_code(&mut self, s: &mut State, nodes: &[N]) {}
     /// The function is on top of the others already. Gives its result, a text, if it need not be followed.

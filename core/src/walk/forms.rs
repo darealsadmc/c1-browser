@@ -35,6 +35,8 @@ pub(super) struct Forms {
     /// `7.\0get v` -> the function that runs when v of object 7 is read, and the same for `set`
     pub accessors: Table<Place, Val>,
     pub accessor_names: Table<(bool, Key), Val>,
+    /// The text of such a name -> the property
+    pub accessor_keys: Table<u32, Val>,
     /// A function that changes variables of the one that makes it -> which
     pub changes: Table<N, Rc<Changes>>,
     /// A function that was made too early -> the same with its variables
