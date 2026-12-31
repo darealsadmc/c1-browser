@@ -1,7 +1,7 @@
 // A page can send the same thing twice: to the same address, with the same bytes. Which one a person asked for, and
 // which text in a trace belongs to it.
 import { Buffer } from './platform.js';
-import { callersOf } from './overview.js';
+import { callersOf } from './callers.js';
 
 const WAYS_OUT = /(fetch|sendBeacon|send|open|set \w+|Request|Blob|postMessage)$/;
 /** Whether something handed to this left the script, and was not only written in another way, as by JSON.stringify. */

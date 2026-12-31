@@ -2,7 +2,8 @@
 // made
 // them. src/payload.js has the method; here is what an agent gives and gets.
 import { equalTo, placeAmong } from './equal-requests.js';
-import { by, callersOf } from './overview.js';
+import { callersOf } from './callers.js';
+import { by } from './overview.js';
 import { itemLine } from './follow.js';
 import { FieldOrigin } from './field-origin.js';
 import { fieldsFrom, findSent, instructionsIn, noField } from './payload.js';

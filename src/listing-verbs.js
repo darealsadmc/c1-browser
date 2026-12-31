@@ -4,7 +4,7 @@ import { layoutOf, lineAt, piecesOf } from './code-layout.js';
 import { marksOf, sameText } from './code-marks.js';
 import { placed, scriptAt } from './execution-verbs.js';
 import { itemLine } from './follow.js';
-import { callersOf } from './overview.js';
+import { callersOf } from './callers.js';
 import { choosePages } from './pages-of.js';
 import { Places } from './places.js';
 import { KIND } from './tokens.js';
