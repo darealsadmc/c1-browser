@@ -6,7 +6,19 @@
 import { walk } from './formula.js';
 import { isPureName } from './shadow.js';
 
-const NO_OPERANDS = new Set(['cell', 'char', 'object', 'result', 'given', 'invoke', 'threw', 'new', 'fresh', 'closure', 'global']);
+const NO_OPERANDS = new Set([
+  'cell',
+  'char',
+  'object',
+  'result',
+  'given',
+  'invoke',
+  'threw',
+  'new',
+  'fresh',
+  'closure',
+  'global',
+]);
 const READ = new Set(['op', 'next', 'at', 'opcode']); // What was read from the program
 const FROM_PROGRAM = new Set(['op', 'next', 'to', 'pc', 'here', 'at', 'opcode', 'num']);
 

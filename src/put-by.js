@@ -3,6 +3,7 @@
 // values, because an object can hold something else later.
 import { spend } from './limit.js';
 import { deepFields } from './deep-fields.js';
+import { isWayOut } from './equal-requests.js';
 import { add } from './taint.js';
 
 const MOST_NODES = 200_000; // Calculations behind one field that are looked through for its readings
@@ -18,7 +19,10 @@ export class PutBy {
   #steps = [];
   #runs = [];
   #run = new WeakMap();
-  #known = new Map(); // The same text goes through several functions of the browser on its way out
+  found = []; // Those, in order, also the constants that left the script
+  // The same calculation goes through several functions of the browser on its way out. The text alone does not say
+  // which one it is: a script can send the same twice, made of other readings each time.
+  #known = new WeakMap();
 
   constructor(wanted) {
     this.#wanted = wanted;
@@ -35,11 +39,17 @@ export class PutBy {
     this.#steps.push(this.#taint.shadow.steps);
     this.#runs.push(this.#run.get(frame));
   }
+  constant(handed, node) {
+    if (isWayOut(handed.to)) this.hand(handed, node);
+  }
   hand(handed, node) {
     if (!this.#wanted(handed)) return;
+    this.found.push(handed);
     const text = handed.pieces.map((p) => p.text).join('');
-    if (!this.#known.has(text)) this.#known.set(text, this.#originsIn(text, node, handed.step));
-    handed.origins = this.#known.get(text);
+    let known = this.#known.get(node);
+    if (known?.text !== text)
+      this.#known.set(node, (known = { text, origins: this.#originsIn(text, node, handed.step) }));
+    handed.origins = known.origins;
   }
 
   // For each field of deepFields(text): { ...field, sources, put, reads }. `put` is where() of the step in which it

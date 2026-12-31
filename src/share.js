@@ -69,9 +69,9 @@ const NAME = /^[\w$ .:<>()#[\]/,*-]{0,120}$/;
 const IN_TEXT = /(?:https?|wss?):\/\/[^\s"'<>()[\]]+/gi;
 
 // A part of a path can belong to one visitor: a number, a name, the token of a link that resets a password. It stays
-// only if it is made of words that C1 knows and short numbers, such as `jquery-3.7.1.min.js` or `api_v2`. More than four
-// digits have to be a date or a version. Random letters can be a known word by accident, and so can a name, so whoever
-// gives the recording away is shown every address that is left.
+// only if it is made of words that C1 knows and short numbers, such as `jquery-3.7.1.min.js` or `api_v2`. More than
+// four digits have to be a date or a version. Random letters can be a known word by accident, and so can a name, so
+// whoever gives the recording away is shown every address that is left.
 const KNOWN = 2 / 3; // Of the words of a part. With fewer, codes in groups such as `sor-tbvf-oqy` stay more often
 const WORD = /^(?:[a-z]+|[A-Z]?[a-z]+(?:[A-Z][a-z]{2,})*|[A-Z]{1,12}|[a-z]{1,8}\d{1,3}|\d{1,4})$/;
 const LONGEST_WORD = 20;

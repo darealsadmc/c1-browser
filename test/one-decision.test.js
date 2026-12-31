@@ -1,9 +1,9 @@
 // One function decides whether an agent is told something of a site the person has hidden: isOut() in
 // src/hidden-places.js. The store asks it for every row (src/asker.js), so no verb can read one past it.
 //
-// The tests that read the source know the usual ways to write a guard, and no others. They do not see one that takes the
-// function or the list under another name, that is spread over lines or made with a loop, or that stands in a folder of
-// src/. The tests that ask every verb with planted words see what gets out, whatever the code looks like.
+// The tests that read the source know the usual ways to write a guard, and no others. They do not see one that takes
+// the function or the list under another name, that is spread over lines or made with a loop, or that stands in a
+// folder of src/. The tests that ask every verb with planted words see what gets out, whatever the code looks like.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -168,7 +168,8 @@ function withFrame(site) {
   const read = { api: 'Navigator', name: 'get userAgent', value: WORDS[0], valueKind: 'string', count: 1, total: 1 };
   add('ApiCall', { ...read, stack: [{ script: 5, line: 1, column: 1 }] });
   add('RequestStart', { name: 'R.950', url: 'https://cdn.example/x', frame: 'FRAME9', stack: [] });
-  const network = (kind, fields) => site.add(kind, { task: 950, ...fields }, { process: 4294967295, stream: 1, realm: 0 });
+  const browser = { process: 4294967295, stream: 1, realm: 0 };
+  const network = (kind, fields) => site.add(kind, { task: 950, ...fields }, browser);
   network('NetworkRequest', { request: 'R.950', process: 4243, url: 'https://cdn.example/x', method: 'POST' });
   network('NetworkData', { flags: 1, value: Buffer.from(WORDS[2]) });
   network('NetworkResponse', { result: 200, headers: 'content-type: text/plain\n' });
@@ -347,8 +348,8 @@ test('a shown visit answers from its rows while another site is hidden', async (
   await assert.rejects(call('show', { id }), /hidden from agents/);
 });
 
-// What the recorder says when a page takes a frame of another site: the frame first gets an empty document, in the process of
-// that site, and nothing says who made it.
+// What the recorder says when a page takes a frame of another site: the frame first gets an empty document, in the
+// process of that site, and nothing says who made it.
 test('an empty document that nothing ran in does not hold back the session', async (t) => {
   const { call, dir, save, file, store } = desk(t, { typed: true, mask: true });
   const empty = (site) => {

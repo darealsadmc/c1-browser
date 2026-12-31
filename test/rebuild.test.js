@@ -61,3 +61,16 @@ test('bytes', { skip }, async () => {
   assert.ok(found, 'handed out');
   assert.deepEqual([found.size, found.same, found.isExplained, found.states.calculated], [6, 6, true, 6]);
 });
+
+test('a part that is written in the script is constant, also beside a reading', { skip }, async () => {
+  const states = async (text) => {
+    const found = rebuild(await traced(`const now = Date.now(); Symbol.for(${text});`), () => true);
+    assert.ok(found.isExplained);
+    assert.deepEqual([found.states.copied, found.states.unclear], [0, 0]);
+    return [found.fields.map((f) => `${f.name} ${f.state}`).join(), found.states.constant];
+  };
+  assert.deepEqual(await states("'/m?k=1&z=\u00e4&t=' + now"), ['k constant,z constant,t calculated', 14]);
+  assert.deepEqual(await states("'/m?t=' + now + '&k=' + 'ab'.slice(1)"), ['t calculated,k constant', 9]);
+  assert.deepEqual(await states("JSON.stringify({ k: 1, j: 'a', now })"), ['k constant,j constant,now calculated', 22]);
+  assert.deepEqual(await states("'t=' + now + '&k=' + ((now % 1) + 5)"), ['t calculated,k calculated', 5]);
+});

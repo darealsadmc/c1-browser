@@ -99,7 +99,10 @@ async function serveFull(t, isVm) {
   const live = growingFile(t, `${folder}/live.c1rec`);
   return { server: await serveInterface(`${folder}/live.c1rec`, kept), live };
 }
-const get = (url) => new Promise((ok, bad) => { http.get(url, (r) => r.resume().on('end', ok)).on('error', bad); }); // prettier-ignore
+const get = (url) =>
+  new Promise((ok, bad) => {
+    http.get(url, (r) => r.resume().on('end', ok)).on('error', bad);
+  });
 
 /** Opens one browser. open(place) gives a new page of C1 at that place: { c1, live, ...hands }. */
 export async function windows(t, { size = [1400, 900] } = {}) {

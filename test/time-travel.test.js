@@ -13,7 +13,8 @@ import { makeTapes } from '../src/tape.js';
 import { clear } from './clear.js';
 import { skip, start, until } from './c1-page.js';
 
-const WORKER = 'for (let i = 0; i < 3; i++) performance.now(); postMessage([...crypto.getRandomValues(new Uint8Array(2))]);';
+const WORKER =
+  'for (let i = 0; i < 3; i++) performance.now(); postMessage([...crypto.getRandomValues(new Uint8Array(2))]);';
 const PAGE = `<!doctype html><title>quiet</title><script>
 class Key { constructor() { this.word = 'tree'; } get size() { document.title = 'ran'; return 1; } }
 const ran = () => { document.title = 'ran'; return undefined; };
@@ -81,85 +82,111 @@ async function replay(t, { realms, threads }, stop) {
     stops: () => all('Pause').filter((r) => r.fields.type === 1),
     // The nth stop, from 1.
     async stop(n) {
-      const stops = await until('a stop', async () => this.stops(), (s) => s.length >= n);
+      const stops = await until(
+        'a stop',
+        async () => this.stops(),
+        (s) => s.length >= n,
+      );
       return stops[n - 1];
     },
     async look(pid, ...way) {
       const id = ++looks;
       await order(`look/${JSON.stringify({ pid, id, path: way })}`);
-      const [found] = await until('what is there', async () => all('Looked').filter((r) => r.fields.task === id), (r) => r.length);
+      const [found] = await until(
+        'what is there',
+        async () => all('Looked').filter((r) => r.fields.task === id),
+        (r) => r.length,
+      );
       return JSON.parse(Buffer.from(found.fields.value).toString());
     },
   };
 }
-const where = (stop) => [stop.fields.count, `${stop.fields.api}.${stop.fields.name.replace('get ', '')}`, stop.fields.offset];
+const where = (stop) => [
+  stop.fields.count,
+  `${stop.fields.api}.${stop.fields.name.replace('get ', '')}`,
+  stop.fields.offset,
+];
 const reason = (stop) => stop.fields.reason && JSON.parse(stop.fields.reason);
 
-test('a replay stops at an exact call, goes on call by call and can be looked into', { skip, timeout: 90000 }, async (t) => {
-  const recorded = await record(t);
-  const tape = recorded.realms.findIndex((r) => !r.worker && r.apis.has('Date.now')) + 1;
-  assert.ok(tape > 0);
-  // The first Date.now is the argument of look(), so call 3 is the third one of its loop.
-  const browser = await replay(t, recorded, [{ name: 'Date.now', tape, call: 3 }]);
-  const first = await browser.stop(1);
-  assert.deepEqual(where(first), [tape, 'Date.now', 3]);
-  assert.deepEqual(reason(first), { tape, api: 'Date.now', call: 2 });
-  const pid = first.process;
+test(
+  'a replay stops at an exact call, goes on call by call and can be looked into',
+  { skip, timeout: 90000 },
+  async (t) => {
+    const recorded = await record(t);
+    const tape = recorded.realms.findIndex((r) => !r.worker && r.apis.has('Date.now')) + 1;
+    assert.ok(tape > 0);
+    // The first Date.now is the argument of look(), so call 3 is the third one of its loop.
+    const browser = await replay(t, recorded, [{ name: 'Date.now', tape, call: 3 }]);
+    const first = await browser.stop(1);
+    assert.deepEqual(where(first), [tape, 'Date.now', 3]);
+    assert.deepEqual(reason(first), { tape, api: 'Date.now', call: 2 });
+    const pid = first.process;
 
-  await t.test('looking opens variables without running code of the page', async () => {
-    const options = await browser.look(pid, 0, 'options');
-    assert.equal(options.kind, 'object');
-    const listed = Object.fromEntries(options.properties.map(([name, text, opens]) => [name, [text, opens]]));
-    assert.deepEqual(listed.key, ['Key', true]);
-    assert.deepEqual(listed.list, ['Array(3)', true]);
-    assert.deepEqual(listed.bad, ['getter', false]);
-    assert.equal(listed.long[1], true);
-    assert.deepEqual((await browser.look(pid, 0, 'options', 'key', 'word')).text, 'tree');
-    assert.equal((await browser.look(pid, 0, 'options', 'long')).text.length, 5000);
-    assert.equal((await browser.look(pid, 0, 'options', 'list', '2', 'three')).text, '3');
-    assert.equal((await browser.look(pid, 0, 'options', 'bad')).kind, 'missing');
-    assert.equal((await browser.look(pid, 0, 'nothing')).kind, 'missing');
-    const type = await browser.look(pid, 0, 'options', 'key', '[prototype]');
-    assert.deepEqual(type.properties.find(([name]) => name === 'size'), ['size', 'getter', false]);
+    await t.test('looking opens variables without running code of the page', async () => {
+      const options = await browser.look(pid, 0, 'options');
+      assert.equal(options.kind, 'object');
+      const listed = Object.fromEntries(options.properties.map(([name, text, opens]) => [name, [text, opens]]));
+      assert.deepEqual(listed.key, ['Key', true]);
+      assert.deepEqual(listed.list, ['Array(3)', true]);
+      assert.deepEqual(listed.bad, ['getter', false]);
+      assert.equal(listed.long[1], true);
+      assert.deepEqual((await browser.look(pid, 0, 'options', 'key', 'word')).text, 'tree');
+      assert.equal((await browser.look(pid, 0, 'options', 'long')).text.length, 5000);
+      assert.equal((await browser.look(pid, 0, 'options', 'list', '2', 'three')).text, '3');
+      assert.equal((await browser.look(pid, 0, 'options', 'bad')).kind, 'missing');
+      assert.equal((await browser.look(pid, 0, 'nothing')).kind, 'missing');
+      const type = await browser.look(pid, 0, 'options', 'key', '[prototype]');
+      assert.deepEqual(
+        type.properties.find(([name]) => name === 'size'),
+        ['size', 'getter', false],
+      );
 
-    const map = await browser.look(pid, 0, 'map');
-    assert.deepEqual([map.kind, map.text], ['map', 'Map(2)']);
-    assert.deepEqual(map.properties.slice(0, 2), [['size', '2', false], ['entries', 'Array(2)', true]]);
-    assert.equal((await browser.look(pid, 0, 'map', 'entries', '0', 'value', 'deep')).text, '7');
-    assert.equal((await browser.look(pid, 0, 'set', 'entries', '0')).text, '5');
-    const bytes = await browser.look(pid, 0, 'bytes');
-    assert.deepEqual([bytes.text, bytes.hex], ['Uint8Array(3)', '0102ff']);
-    assert.deepEqual(await browser.look(pid, 0, 'proxy'), { kind: 'proxy', text: 'Proxy', properties: [], more: 0 });
-    assert.equal((await browser.look(pid, 0, 'kept', 'result')).text, '5');
-    const many = await browser.look(pid, 0, 'many');
-    assert.deepEqual([many.more, many.properties.length >= 200], [800, true]);
-  });
+      const map = await browser.look(pid, 0, 'map');
+      assert.deepEqual([map.kind, map.text], ['map', 'Map(2)']);
+      assert.deepEqual(map.properties.slice(0, 2), [
+        ['size', '2', false],
+        ['entries', 'Array(2)', true],
+      ]);
+      assert.equal((await browser.look(pid, 0, 'map', 'entries', '0', 'value', 'deep')).text, '7');
+      assert.equal((await browser.look(pid, 0, 'set', 'entries', '0')).text, '5');
+      const bytes = await browser.look(pid, 0, 'bytes');
+      assert.deepEqual([bytes.text, bytes.hex], ['Uint8Array(3)', '0102ff']);
+      assert.deepEqual(await browser.look(pid, 0, 'proxy'), { kind: 'proxy', text: 'Proxy', properties: [], more: 0 });
+      assert.equal((await browser.look(pid, 0, 'kept', 'result')).text, '5');
+      const many = await browser.look(pid, 0, 'many');
+      assert.deepEqual([many.more, many.properties.length >= 200], [800, true]);
+    });
 
-  await t.test('the next call of any API is one step away', async () => {
-    const expected = [
-      ['Date.now', 4],
-      ['Date.now', 5],
-      ['Navigator.language', 0],
-      ['Performance.now', 0],
-    ];
-    for (const [i, [api, call]] of expected.entries()) {
-      await browser.order(`next/${pid}`);
-      const stop = await browser.stop(i + 2);
-      assert.deepEqual(where(stop), [tape, api, call]);
-    }
-    assert.deepEqual(reason(browser.stops().at(-1)), { tape, api: 'Navigator.get language', call: 0 });
-  });
+    await t.test('the next call of any API is one step away', async () => {
+      const expected = [
+        ['Date.now', 4],
+        ['Date.now', 5],
+        ['Navigator.language', 0],
+        ['Performance.now', 0],
+      ];
+      for (const [i, [api, call]] of expected.entries()) {
+        await browser.order(`next/${pid}`);
+        const stop = await browser.stop(i + 2);
+        assert.deepEqual(where(stop), [tape, api, call]);
+      }
+      assert.deepEqual(reason(browser.stops().at(-1)), { tape, api: 'Navigator.get language', call: 0 });
+    });
 
-  await t.test('going on ends it, and the calls are numbered in every recording', async () => {
-    await browser.order(`continue/${pid}`);
-    await until('the worker to ask', async () => browser.all('ApiCall'), (all) => all.some((r) => r.fields.name === 'getRandomValues'));
-    assert.equal(browser.stops().length, 5);
-    const clock = browser.all('ApiCall').filter((r) => r.fields.name === 'now' && r.fields.api === 'Date');
-    assert.equal(clock[0].fields.call, 0);
-    for (const wrong of ['look/{}', 'look/{"pid":1,"id":1,"path":["x"]}', 'next/x', 'replay/1:1:1', 'connect/on'])
-      await assert.rejects(browser.order(wrong), undefined, wrong);
-  });
-});
+    await t.test('going on ends it, and the calls are numbered in every recording', async () => {
+      await browser.order(`continue/${pid}`);
+      await until(
+        'the worker to ask',
+        async () => browser.all('ApiCall'),
+        (all) => all.some((r) => r.fields.name === 'getRandomValues'),
+      );
+      assert.equal(browser.stops().length, 5);
+      const clock = browser.all('ApiCall').filter((r) => r.fields.name === 'now' && r.fields.api === 'Date');
+      assert.equal(clock[0].fields.call, 0);
+      for (const wrong of ['look/{}', 'look/{"pid":1,"id":1,"path":["x"]}', 'next/x', 'replay/1:1:1', 'connect/on'])
+        await assert.rejects(browser.order(wrong), undefined, wrong);
+    });
+  },
+);
 
 test('a worker stops alone, and nobody has to look at it for it to stay so', { skip, timeout: 90000 }, async (t) => {
   const recorded = await record(t);
@@ -179,7 +206,11 @@ test('a worker stops alone, and nobody has to look at it for it to stay so', { s
   await browser.order(`next/${first.process}`);
   assert.deepEqual(where(await browser.stop(3)), [tape, 'Crypto.getRandomValues', 0]);
   await browser.order(`continue/${first.process}`);
-  await until('the end', async () => browser.all('Pause'), (all) => all.length === 6);
+  await until(
+    'the end',
+    async () => browser.all('Pause'),
+    (all) => all.length === 6,
+  );
 });
 
 test('a person steps from the C1 page of the browser that replays', { skip, timeout: 90000 }, async (t) => {
@@ -196,11 +227,19 @@ test('a person steps from the C1 page of the browser that replays', { skip, time
       r.send();
     })`);
   await order(`look/${encodeURIComponent(JSON.stringify({ pid, id: 9, path: [0, 'options', 'key', 'word'] }))}`);
-  const [found] = await until('what is there', async () => browser.all('Looked'), (all) => all.length);
+  const [found] = await until(
+    'what is there',
+    async () => browser.all('Looked'),
+    (all) => all.length,
+  );
   assert.equal(JSON.parse(Buffer.from(found.fields.value).toString()).text, 'tree');
   await order(`next/${pid}`);
   assert.deepEqual(where(await browser.stop(2)), [tape, 'Date.now', 4]);
   await order(`continue/${pid}`);
-  await until('the worker to ask', async () => browser.all('ApiCall'), (all) => all.some((r) => r.fields.name === 'getRandomValues'));
+  await until(
+    'the worker to ask',
+    async () => browser.all('ApiCall'),
+    (all) => all.some((r) => r.fields.name === 'getRandomValues'),
+  );
   assert.equal(browser.stops().length, 2);
 });

@@ -142,8 +142,8 @@ export class States {
   write(key, name, run, v, step) {
     this.#write(this.#place(key, name, run), v, step === this.length - 1 ? OWN : EARLIER, step);
   }
-  // A list was `from` entries long at its shortest, and `to` before: what lay between is gone, also what nobody has read
-  // so far. `isWritten` tells which places got a value again in the same step.
+  // A list was `from` entries long at its shortest, and `to` before: what lay between is gone, also what nobody has
+  // read so far. `isWritten` tells which places got a value again in the same step.
   shorten(holder, { from, to }, run, step, isWritten = () => false) {
     if (to - from > MOST_GONE) return void this.lose(holder, step, { name: 'length' });
     for (let n = from; n < to; n++) {

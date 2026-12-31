@@ -71,8 +71,7 @@ const TOGETHER = {
 };
 for (const [name, [program, text]] of Object.entries(TOGETHER))
   test(`a text stands in the code as one: ${name}`, { skip }, async () => {
-    // That String is String in String.fromCharCode.apply() is taken for granted.
-    const code = await isRight(program, /apply/.test(name) ? 'assumed' : 'checked');
+    const code = await isRight(program, 'checked');
     assert.ok(code.includes(JSON.stringify(text)), code);
     assert.doesNotMatch(code, /push|join|"h"/);
   });
@@ -116,4 +115,26 @@ test('a text that only becomes a handler is written as one', { skip }, async () 
 test('a list that nothing reads is no text', { skip }, async () => {
   const code = await codeOf(evaluating('H[7] = function () { r = Math.imul(r, 31) + 7 | 0; };'));
   assert.doesNotMatch(code, /"H\[7\]/);
+});
+
+// Counted and not timed: how often anything is written as JSON says how many formulas were looked at.
+async function lookedAt(times) {
+  const program = Array.from({ length: times }, () => [1, ...letters('ab'), 1, 10, 0, 1]).flat();
+  const { chosen } = await chooseVm((await traceOf(script(program, 'in')))[0], null);
+  const { stringify } = JSON;
+  let calls = 0;
+  JSON.stringify = (...what) => {
+    calls++;
+    return stringify(...what);
+  };
+  try {
+    decompile(chosen.lifted, chosen.explained);
+  } finally {
+    JSON.stringify = stringify;
+  }
+  return calls;
+}
+test('twice as many texts are no more than about twice the work', { skip }, async () => {
+  const [some, twice] = [await lookedAt(40), await lookedAt(80)];
+  assert.ok(twice < 2.6 * some, `${some} and ${twice}`);
 });

@@ -12,14 +12,33 @@ const isGiven = (f, list) => f[0] === 'call' && f[1] === 'apply' && f.length ===
 const count = (f, what) => [...walk(f)].filter((g) => same(g, what)).length;
 const formulasIn = (end) => endsOf(end).flatMap((e) => (e.returns ? [e.returns] : []));
 const testsIn = (end) => (end.test ? [end.test, ...testsIn(end.yes), ...testsIn(end.no)] : []);
-const mentions = (blocks, what) =>
-  blocks
-    .flatMap((b) => [
-      ...b.body.flatMap((s) => [s.f, s.to, ...(s.flag ? [s.flag] : [])]),
-      ...formulasIn(b.end),
-      ...testsIn(b.end),
-    ]) // prettier-ignore
-    .reduce((sum, f) => sum + count(f, what), 0);
+
+// How often each variable stands in the blocks. That is counted once, and again when the blocks were changed.
+class Mentions {
+  #blocks;
+  #counts = null;
+  constructor(blocks) {
+    this.#blocks = blocks;
+  }
+  changed() {
+    this.#counts = null;
+  }
+  of(variable) {
+    this.#counts ??= this.#count();
+    return this.#counts.get(str(variable)) ?? 0;
+  }
+  #count() {
+    const counts = new Map();
+    const add = (f) => {
+      for (const g of walk(f)) if (g[0] === 'var') counts.set(str(g), (counts.get(str(g)) ?? 0) + 1);
+    };
+    for (const { body, end } of this.#blocks) {
+      for (const s of body) [s.f, s.to, ...(s.flag ? [s.flag] : [])].forEach(add);
+      [...formulasIn(end), ...testsIn(end)].forEach(add);
+    }
+    return counts;
+  }
+}
 
 /**
  * Joins such texts in all functions and gives which places are read at the beginning.
@@ -29,20 +48,24 @@ const mentions = (blocks, what) =>
 export function joinLetters(bodies, places, { live, evaluated, pushes, shorten }) {
   const blocks = [...bodies.values()].flat();
   if (blocks.some((b) => b.body.some((s) => s.wild))) return live; // It could use anything
+  const mentions = new Mentions(blocks);
   let changed = false;
   for (const b of blocks) {
-    if (joinLists(b, blocks, pushes)) changed = true;
-    if (joinSums(b, places)) changed = true;
+    const areJoined = [joinLists(b, mentions, pushes), joinSums(b, places)];
+    if (!areJoined.includes(true)) continue;
+    changed = true;
+    mentions.changed();
   }
   const now = changed ? shorten() : live;
   // Last, because nothing in the program reads these. Every other object that nothing looks at goes.
   const all = [...bodies.values()].flat();
-  const texts = new Set(all.flatMap((b) => textsOfCode(b, all, { evaluated, pushes })));
+  const left = new Mentions(all);
+  const texts = new Set(all.flatMap((b) => textsOfCode(b, left, { evaluated, pushes })));
   return dropUnseen(bodies, places, texts) && !texts.size ? shorten() : now;
 }
 
 // The new lists of a block that only get constants: { made, list, filling, values }
-function* constantLists(b, blocks, pushes) {
+function* constantLists(b, mentions, pushes) {
   for (const made of b.body.filter((s) => lengthMade(s.f) !== null && s.to[0] === 'var')) {
     const list = made.to;
     const own = b.body.slice(b.body.indexOf(made) + 1).filter((s) => count(s.to, list));
@@ -51,7 +74,7 @@ function* constantLists(b, blocks, pushes) {
       byNumber(own, list, lengthMade(made.f)) ?? (made.f[0] === 'fresh' ? pushed(pushes(own), list) : null);
     if (!values) continue;
     const inOwn = own.reduce((sum, s) => sum + count(s.f, list) + count(s.to, list), 0);
-    const others = mentions(blocks, list) - inOwn - 1;
+    const others = mentions.of(list) - inOwn - 1;
     yield { made, own, list, others, values };
   }
 }
@@ -80,9 +103,9 @@ function byNumber(own, list, made) {
   if (!isWhole || [...values.keys()].some((key) => key >= values.size)) return null;
   return Array.from({ length: values.size }, (_, n) => values.get(n));
 }
-function joinLists(b, blocks, pushes) {
+function joinLists(b, mentions, pushes) {
   let changed = false;
-  for (const { made, own, list, others, values } of [...constantLists(b, blocks, pushes)]) {
+  for (const { made, own, list, others, values } of [...constantLists(b, mentions, pushes)]) {
     if (others !== 1) continue;
     const last = b.body.indexOf(own.at(-1));
     const as = (f) =>
@@ -144,15 +167,16 @@ function joinSums(b, places) {
 // A list that the program fills and never reads. If the recording has a text of just these letters that became code,
 // that is what the list was for: the interpreter joined it and made a handler out of it. Gives the statements that
 // stand for them then.
-function textsOfCode(b, blocks, { evaluated, pushes }) {
+function textsOfCode(b, mentions, { evaluated, pushes }) {
   const texts = [];
-  for (const { made, own, list, others, values } of [...constantLists(b, blocks, pushes)]) {
+  for (const { made, own, list, others, values } of [...constantLists(b, mentions, pushes)]) {
     const text = values.every((v) => typeof v === 'string') ? values.join('') : null;
     if (others || !evaluated.has(text)) continue;
     const gone = new Set(own);
     const s = { to: list, f: num(text), pc: made.pc, pcs: madeOf(made, ...own) };
     b.body = b.body.filter((o) => !gone.has(o)).map((o) => (o === made ? s : o));
     texts.push(s);
+    mentions.changed();
   }
   return texts;
 }

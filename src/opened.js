@@ -55,7 +55,8 @@ export function findRecording(store, source) {
   if (browsed) return { files: browsed };
   // An address of another computer would make Windows log in there, and a page may have suggested it.
   if (/^[\\/]{2}/.test(name)) throw new Error('A recording must be on this computer');
-  if (!fs.existsSync(name)) throw new Error(`No recording ${name}. recordings lists what there is; "live" is the open browser`);
+  if (!fs.existsSync(name))
+    throw new Error(`No recording ${name}. recordings lists what there is; "live" is the open browser`);
   return fs.statSync(name).isDirectory() ? filesIn(name) : { files: [name] };
 }
 

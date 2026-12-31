@@ -40,7 +40,8 @@ const COMMON =
   /[的一是不了在人有我他这中大来上国个到说们为子和你地出道也时年得就那要下以生会自着去之过家学\u3040-\u30ff，。、]/gu;
 const USUAL_COMMON = 0.12;
 
-// How much more often its letters follow each other than letters by chance, over the whole word, and for how many pairs.
+// How much more often its letters follow each other than letters by chance, over the whole word, and for how many
+// pairs.
 const pairsOf = (word) => {
   const plain = word.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
   let sum = 0;
@@ -154,8 +155,8 @@ function isWords(text) {
   return words.length >= 3 && others / words.length <= 10;
 }
 
-// By chance a word stands at the end of a packed text. So it is the whole text if there are no words around the stretch,
-// and otherwise all up to the next blank.
+// By chance a word stands at the end of a packed text. So it is the whole text if there are no words around the
+// stretch, and otherwise all up to the next blank.
 function wholeOf(text, from, to) {
   if (!isWords(`${text.slice(0, from)} ${text.slice(to)}`)) return { from: 0, to: text.length };
   let before = from;

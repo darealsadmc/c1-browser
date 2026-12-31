@@ -3,7 +3,7 @@
 `npm run benchmark` runs the automatic analysis over VMs whose answers are known and prints a table. Nothing is told to the analysis:
 it gets a script, a second one of the same VM with other input, and does what `c1 vm SCRIPT --against OTHER` does.
 
-    npm run benchmark -- own                      one part: own, eval, forms, random, others, known, blind; or a case such as hard/3
+    npm run benchmark -- own                      one part: own, eval, forms, builds, random, others, known, blind; or a case such as hard/3
     npm run benchmark -- --json now.json          writes the numbers down
     npm run benchmark -- --against bench/benchmark/kept.json    which numbers got better or worse; ends with 1 if one got worse
     npm run benchmark -- --export FOLDER          scripts and known answers as files, to measure another tool with them
@@ -72,6 +72,7 @@ script gives, for all inputs. It also gives the scorer wrong formulas, which it 
 | own | 5 | `bench/boxed-vm.js`: each handler stands in a box with other things and is taken out by a function; 50 instructions a call |
 | eval | 5 | `bench/eval-vm.js`, ours: the machine is made with `eval` behind another number of empty lines each time, makes its handlers with direct `eval`, some anew before each run with other names, and works out the key of its program from its own source |
 | forms | 1 | `bench/forms.js`: one small program behind 16 ways of picking the handler: a list, names, boxes, classes, a Map, a handler that gives the next one and others |
+| builds | 1 | `bench/builds.js`: the same small program in 13 interpreters that are built in different ways: a tree, linked instructions, woven functions, a generator and others. See VM-MAP.md |
 | random | 2, 3 | functions made at random, with 0, 2, 4 and 8 places where the input decides |
 | others | 4, 6 | js-virtualizer, plain and behind js-confuser |
 | others | 5 to 7 | js-confuser-vm with light, middle and strong settings: registers in one list, a table of handlers |
@@ -324,6 +325,20 @@ What the first map shows, for the interpreter only:
 - **Not handled:** that is what C1 says itself, it gives no answer there. The most frequent reasons are a function of the script's own inside an
   instruction, a call that gets such a function (`map`, `filter`, `find`), and a list from outside that a function of the language reads whole.
 - **Not tried** is most of the functions, `Intl` and `Temporal` with it. Nothing is said about them.
+
+## Random instructions
+
+The map above tries one part of the language at a time. `npm run benchmark:mixed` puts up to five statements at random into one instruction of
+a small VM and compares the decompiled program with the script, for the recorded input and five others. Each number it prints makes the same
+instruction again: `node bench/mixed/index.js =4021`. A wrong one is made smaller as long as it stays wrong, and the command ends with 1.
+
+| 2026-12-31 | Tried | Right | Right but doubted | Not known | Wrong |
+|---|---|---|---|---|---|
+| with #480 and #482 repaired | 106 | 57 | 29 | 20 | 0 |
+| with #485 repaired too | 111 | 88 | 2 | 21 | 0 |
+
+Before #480 and #482 were repaired, one to three programs in each run were wrong. The runs take other instructions each time and as many as fit
+in the seconds given, so two rows are not about the same ones. Five inputs do not prove a program: "right" means none of them showed a fault.
 
 ## The next version of an ordinary script
 

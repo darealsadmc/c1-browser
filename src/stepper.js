@@ -1,5 +1,6 @@
-// Stands at any recorded call of a page, in a replay: the variables there, the next call, the one before. docs/STEPPING.md is the contract
-// with the engine. A replay computes the same every time, so going back is running again to an earlier place.
+// Stands at any recorded call of a page, in a replay: the variables there, the next call, the one before.
+// docs/STEPPING.md is the contract with the engine. A replay computes the same every time, so going back is running
+// again to an earlier place.
 import fs from 'node:fs';
 import { plainName, spokenName } from './answers.js';
 import { capture } from './capture.js';
@@ -16,8 +17,8 @@ const LOOK = 30; // How often the growing recording is read, in ms
 const WAIT = 20; // Seconds
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// The tape of a session that holds every answer. Without that a place in it means nothing. `place` of each says whose it
-// is, see hidden-places.js; sessions of earlier versions do not have it.
+// The tape of a session that holds every answer. Without that a place in it means nothing. `place` of each says whose
+// it is, see hidden-places.js; sessions of earlier versions do not have it.
 export function tapesOf(store, id) {
   const config = tapeOf(store, store.instance(id));
   if (!config.tape || !config.exact)
@@ -32,11 +33,14 @@ const callsOf = (runs) => Math.max(...runs.map((r) => r.first + r.count));
 export function placeIn(tapes, { page, api, call = 1 }) {
   const having = tapes.flatMap((tape, i) => {
     const name = [...tape.apis.keys()].find((n) => plainName(n) === plainName(api));
-    return name && (page === undefined || page === i + 1) ? [{ tape: i + 1, api: name, total: callsOf(tape.apis.get(name)) }] : [];
+    return name && (page === undefined || page === i + 1)
+      ? [{ tape: i + 1, api: name, total: callsOf(tape.apis.get(name)) }]
+      : [];
   });
   if (!having.length) throw new Error(`${page ? `Page ${page}` : 'The recording'} never asked ${api}; see calls`);
   const [found] = having;
-  if (having.length > 1) throw new Error(`Pages ${having.map((h) => h.tape).join(', ')} asked ${found.api}: say which page`);
+  if (having.length > 1)
+    throw new Error(`Pages ${having.map((h) => h.tape).join(', ')} asked ${found.api}: say which page`);
   if (call > found.total) throw new Error(`${found.api} was asked ${found.total} times there`);
   return { tape: found.tape, api: found.api, call: call - 1 };
 }
@@ -46,8 +50,12 @@ export function placeOfMark(store, id, tapes, mark) {
   const files = filesOf(store, id);
   const record = files.length ? recordAt(files, mark) : null;
   const { api, name, call } = record?.fields ?? {};
-  if (record?.kind !== 'ApiCall' || call === undefined) throw new Error('This event has no numbered call; choose one from calls');
-  const { realms = readRun(files).realms.map((r) => [r.process, r.stream, r.realm]) } = tapeOf(store, store.instance(id));
+  if (record?.kind !== 'ApiCall' || call === undefined)
+    throw new Error('This event has no numbered call; choose one from calls');
+  const { realms = readRun(files).realms.map((r) => [r.process, r.stream, r.realm]) } = tapeOf(
+    store,
+    store.instance(id),
+  );
   const page = realms.findIndex((r) => r.join() === [record.process, record.stream, record.realm].join()) + 1;
   if (!page) throw new Error('The page of this event asked for nothing that a replay can give back');
   return placeIn(tapes, { page, api: api && api !== name ? `${api}.${name}` : name, call: call + 1 });
@@ -75,10 +83,11 @@ export async function replayRun(store, id, { stop, visible = false }) {
   let leave;
   let done;
   const begun = new Promise((ready, failed) => {
-    const steer = (run) => new Promise((left) => {
-      leave = left;
-      ready(run);
-    });
+    const steer = (run) =>
+      new Promise((left) => {
+        leave = left;
+        ready(run);
+      });
     done = capture(room, copy.url, { headless: !visible, replay: copy, files, steer });
     done.catch(failed);
   });

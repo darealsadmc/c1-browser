@@ -2,13 +2,14 @@
 import { alwaysSays, areSame } from './always.js';
 import { keptAddress, timesOf } from './counted-from.js';
 import { HandlerStates } from './handler-state.js';
-import { endKey, isExplained, isMet, Memory } from './explain.js';
+import { endKey, isExplained, isMet, Memory, readFirst } from './explain.js';
 import { change, evaluate, same, text, UNKNOWN, walk } from './formula.js';
 import { fold, isNum, num } from './flow.js';
 import { isEntry } from './operands.js';
 import { levelOf } from './scope-copies.js';
 import { isCode, Ref } from './shadow.js';
 import { SAME_PLACE, unroll, withKnown } from './unroll.js';
+import { WrittenOperands } from './written-operands.js';
 
 const str = JSON.stringify;
 const COMPARES = new Set(['<', '>', '<=', '>=', '==', '===', '!']);
@@ -23,7 +24,7 @@ export function beginningOf(run, inTime) {
   const now = asks && new Memory(run.things);
   for (const s of all) {
     // What is read before anything wrote it was there from the beginning.
-    if (s.own) initial.found([...s.reads].filter(([place]) => !written.has(place)), { first: true }); // prettier-ignore
+    if (s.own) initial.found(readFirst(s).filter(([place]) => !written.has(place)), { first: true }); // prettier-ignore
     if (now) {
       if (s.own) now.found(s.reads);
       const at = now.at({ pc: s.step.pc, opcode: s.step.opcode, program: run.memory });
@@ -33,7 +34,22 @@ export function beginningOf(run, inTime) {
     }
     for (const e of s.effects) if (s.own || e.target) written.add(e.place);
   }
+  withoutGrown(initial, all);
   return { run, initial, written };
+}
+// Behind the length that a list began with nothing can have been. unshift() and splice() moved it there, and what was
+// read there later is no part of the beginning. Only for lists that a built-in function got as a whole.
+function withoutGrown({ cells }, stretches) {
+  const lengths = new Map(); // Object -> how long it was when the first of those functions got it
+  for (const { began } of stretches)
+    for (const [place, v] of began ?? []) {
+      const [id, key] = place.split('.');
+      if (key === 'length' && !lengths.has(id)) lengths.set(id, v);
+    }
+  for (const [place, v] of lengths.size ? cells : []) {
+    const [id, key] = place.split('.');
+    if (v !== undefined && /^\d+$/.test(key) && Number(key) >= lengths.get(id)) cells.delete(place);
+  }
 }
 // The object and the key of a question whether something is there, or null.
 function askedFor(f) {
@@ -91,6 +107,7 @@ export function instructionsOf(lifted, explained, runs, guests) {
   const keys = explained.operands.nameKeys((f) => fixed.formula(f));
   const bytes = new Map(); // Address -> what was read there, UNKNOWN if that changed
   const wanted = new Map([...blocksOf].map(([opcode, blocks]) => [opcode, operandsOf({ blocks }, explained.operands)]));
+  const live = new WrittenOperands(lifted, blocksOf, starts);
   const memories = new Map(starts.map((s) => [s.run.index, s.initial.copy()]));
   const handlers = HandlerStates.of(lifted.steps);
   const states = handlers.isFixed ? null : handlers.walk();
@@ -102,7 +119,9 @@ export function instructionsOf(lifted, explained, runs, guests) {
     const known = knownIn(step);
     const own = lifted.runs[step.run]; // Its list can be another one with the same program
     const here = memory.at({ pc: step.pc, opcode: step.opcode, program: own.memory, known });
-    const operands = new Map(wanted.get(step.kind).map((f) => [str(f), evaluate(f, here)]));
+    live.look(step.kind, here);
+    const isLive = (f) => live.has(f, step.kind, step.pc);
+    const operands = new Map(wanted.get(step.kind).map((f) => [str(f), isLive(f) ? UNKNOWN : evaluate(f, here)]));
     const key = new Map(keys.map((f) => [str(f), evaluate(f, here)])); // What the key was before this instruction
     const code = str([step.kind, ...[...operands.values()].map(String)]);
     // The same instruction, but what comes behind it means something else.
@@ -232,7 +251,7 @@ export function instructionsOf(lifted, explained, runs, guests) {
       .filter(Boolean) ?? [];
   const untried = { byteAt, program: run.memory, nodesAt, handlers };
   const about = { blocksOf: (kind) => blocksOf.get(kind), wantedOf: (kind) => wanted.get(kind), withoutLoops, untried };
-  return { found, starts, initial, entry: visits[0].id, pointers, keys, run, visits, fixed, ...about };
+  return { found, starts, initial, entry: visits[0].id, pointers, keys, run, visits, fixed, live, ...about };
 }
 
 // Objects that are found the same way during the whole run, such as the registers in `this.registers`, get one name,
@@ -545,7 +564,7 @@ export function pointersOf(explained) {
 }
 
 // Fills the operands into the formulas of one instruction. `ways` are left that can be gone at this address.
-export function blockOf(n, { fixed, operands, functions, lists, tables, leave, outputs, byteAt }) {
+export function blockOf(n, { live, fixed, operands, functions, lists, tables, leave, outputs, byteAt }) {
   if (n.unexplained) {
     return {
       id: n.id,
@@ -568,6 +587,7 @@ export function blockOf(n, { fixed, operands, functions, lists, tables, leave, o
         }
         if (g[0] === 'object' && n.makes?.has(g[1])) return ['guest', n.makes.get(g[1])];
         if (operands.is(g)) {
+          if (live.has(g, n.kind, n.pc)) return live.asRead(g, n.pc, byteAt);
           const key = str(g);
           const v = n.operands.has(key) ? n.operands.get(key) : UNKNOWN; // One can be undefined
           return v === UNKNOWN || v instanceof Ref ? null : num(v);

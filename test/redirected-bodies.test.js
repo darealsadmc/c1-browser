@@ -6,7 +6,8 @@ import { Site } from './shop.js';
 
 const NETWORK = { process: 1, thread: 1 };
 
-// What is told about a request with the body `goes on` that was redirected: [method, bytes sent, kept body] of each hop.
+// What is told about a request with the body `goes on` that was redirected: [method, bytes sent, kept body] of each
+// hop.
 function told(status, method, { lost = 0 } = {}) {
   const site = new Site();
   const add = (kind, fields) => site.add(kind, { task: 77, ...fields }, NETWORK);

@@ -8,7 +8,12 @@
 //
 // A variable that a direct eval made (`var q = r * 2` in its text) has no slot at all. A name whose value is read by
 // the name again, with no slot known for it, is taken for one of these from the next pass on.
+//
+// A variable of a script that is not in the trace has a slot that nobody was seen writing. The first read by its name
+// says what it holds, and from then on it is a place as well, called by its name. It is the same variable as long as it
+// holds what it held: another value without a write means another variable of this name.
 const VARIABLES = 'eval'; // The context that these are said to be in
+const UNSEEN = 'before'; // And those that nobody was seen writing, with a number behind it for each one of a name
 const made = new WeakMap(); // Records -> names of such variables
 const found = new WeakMap(); // Records -> Map position of the write in the trace -> { context, slot }
 
@@ -29,18 +34,35 @@ export class ByName {
     const place = known ?? this.#ofEval(name);
     const writes = [...(this.#open.get(name)?.writes ?? []).slice(-MOST), position];
     this.#open.set(name, { v: node.v, node, writes });
-    if (known) this.#settle(name, known, node.v);
+    // By its name alone it can still turn out to have a slot that is read later.
+    if (isUnseen(known)) this.#keep(known, node.v);
+    else if (known) this.#settle(name, known, node.v);
     else if (place) this.#keep(place, node.v);
     return place;
   }
   /** Where a read by name found its value: the bytecode names the slot, but not the context. */
   read(name, slot, v) {
-    const isIt = (place) => place && (slot === undefined || place.slot === slot) && this.#holds(place, v);
+    const isIt = (place) =>
+      place && (slot === undefined || place.slot === slot || isUnseen(place)) && this.#holds(place, v);
     if (isIt(this.#at.get(name))) return this.#at.get(name);
     if (slot === undefined) return this.readOfEval(name, v);
     const context = this.#slots.get(slot)?.onlyWith(v, this.isSame);
     if (context === undefined) return undefined;
     const place = { context, slot };
+    this.#at.set(name, place);
+    return place;
+  }
+  /**
+   * The place of a variable whose slot is named and holds something that nobody was seen writing. Undefined if several
+   * hold this value, seen or not: then it is not known which one is meant.
+   */
+  readUnseen(name, slot, v) {
+    if (this.#slots.get(slot)?.allWith(v, this.isSame).length) return undefined;
+    const held = this.#slots.get(name);
+    const those = held?.allWith(v, this.isSame) ?? [];
+    if (those.length > 1) return undefined;
+    const place = { context: those[0] ?? `${UNSEEN}${held?.size ?? 0}`, slot: name };
+    this.#keep(place, v);
     this.#at.set(name, place);
     return place;
   }
@@ -101,6 +123,7 @@ export class ByName {
     this.#slots.get(slot).set(context, v);
   }
 }
+const isUnseen = (place) => String(place?.context).startsWith(UNSEEN);
 const MOST = 100_000; // Writes that wait for a read
 
 // Each call of a function can make a context, so a slot has as many as the trace is long. Which of them holds a value
@@ -110,6 +133,9 @@ const keyOf = (v) => (Object.is(v, -0) ? MINUS_ZERO : v);
 class Slot {
   #held = new Map(); // Context -> value
   #with = null; // Value -> the contexts that hold it. Only for slots that are asked for
+  get size() {
+    return this.#held.size;
+  }
   has(context) {
     return this.#held.has(context);
   }

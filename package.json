@@ -18,7 +18,9 @@
     "benchmark:saved": "node bench/benchmark/saved.js",
     "benchmark:sizes": "node bench/benchmark/sizes.js",
     "benchmark:language": "node bench/language/index.js",
+    "benchmark:mixed": "node bench/mixed/index.js",
     "benchmark:versions": "node bench/benchmark/versions.js",
+    "prepare": "git config core.hooksPath tools/hooks",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check ."

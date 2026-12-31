@@ -4,15 +4,32 @@
 // does not say so in navigator.webdriver: the user wants to see what a site does with an ordinary visitor.
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const WAIT = 15000; // For a page to load
-const RESIZED = 'The page can have noticed this picture: it is longer than its window, so it got another size for a moment, and a resize event';
+const RESIZED =
+  'The page can have noticed this picture: it is longer than its window, so it got another size for a moment, and a resize event';
 const DRAWS = 4000; // For a tab to draw itself. One in front takes less than half a second.
 const MOST = 400; // Lines of an outline
 const SHOWN = 200; // Characters of one line
 
 // What somebody can press or fill in.
 const USABLE = new Set([
-  'button', 'link', 'textbox', 'searchbox', 'combobox', 'checkbox', 'radio', 'switch', 'slider', 'spinbutton', 'tab', 'menuitem',
-  'menuitemcheckbox', 'menuitemradio', 'option', 'listbox', 'treeitem', 'Iframe',
+  'button',
+  'link',
+  'textbox',
+  'searchbox',
+  'combobox',
+  'checkbox',
+  'radio',
+  'switch',
+  'slider',
+  'spinbutton',
+  'tab',
+  'menuitem',
+  'menuitemcheckbox',
+  'menuitemradio',
+  'option',
+  'listbox',
+  'treeitem',
+  'Iframe',
 ]);
 const SAID = new Set(['heading', 'StaticText', 'image', 'alert', 'dialog', 'status', 'LabelText', 'cell', 'paragraph']);
 
@@ -57,7 +74,8 @@ export class Control {
 
   #happened(method, params, session) {
     if (method === 'Target.detachedFromTarget') {
-      for (const t of this.#tabs.values()) if (t.session === params.sessionId) Object.assign(t, { session: null, elements: [], dialog: null });
+      for (const t of this.#tabs.values())
+        if (t.session === params.sessionId) Object.assign(t, { session: null, elements: [], dialog: null });
       return;
     }
     const tab = [...this.#tabs.values()].find((t) => t.session === session);
@@ -76,10 +94,13 @@ export class Control {
   async #targets() {
     const { targetInfos } = await this.#cdp.send('Target.getTargets');
     // C1's own pages and Brave's settings are not the agent's to use.
-    return targetInfos.filter((t) => t.type === 'page' && !/^(devtools|chrome-extension|chrome:\/\/c1|brave:\/\/c1)/.test(t.url));
+    return targetInfos.filter(
+      (t) => t.type === 'page' && !/^(devtools|chrome-extension|chrome:\/\/c1|brave:\/\/c1)/.test(t.url),
+    );
   }
   #known(id) {
-    if (!this.#tabs.has(id)) this.#tabs.set(id, { number: ++this.#numbers, session: null, elements: [], dialog: null, loads: 0 });
+    if (!this.#tabs.has(id))
+      this.#tabs.set(id, { number: ++this.#numbers, session: null, elements: [], dialog: null, loads: 0 });
     return this.#tabs.get(id);
   }
 
@@ -102,21 +123,32 @@ export class Control {
   // The tab with this number, ready to be asked. Without a number it has to be the only one.
   async #tab(number) {
     const open = await this.#targets();
-    const target = number === undefined && open.length === 1 ? open[0] : open.find((t) => this.#known(t.targetId).number === number);
-    if (!target) throw new Error(number === undefined ? `${open.length} tabs are open; say which one, see tabs` : `There is no tab ${number}; see tabs`);
+    const target =
+      number === undefined && open.length === 1 ? open[0] : open.find((t) => this.#known(t.targetId).number === number);
+    if (!target)
+      throw new Error(
+        number === undefined
+          ? `${open.length} tabs are open; say which one, see tabs`
+          : `There is no tab ${number}; see tabs`,
+      );
     const tab = this.#known(target.targetId);
     if (!tab.session) {
-      const { sessionId } = await this.#cdp.send('Target.attachToTarget', { targetId: target.targetId, flatten: true }).catch(() => {
-        throw new Error(`Tab ${tab.number} is a page of the browser itself, which agents may not use. Open the address in a new tab`);
-      });
+      const { sessionId } = await this.#cdp
+        .send('Target.attachToTarget', { targetId: target.targetId, flatten: true })
+        .catch(() => {
+          throw new Error(
+            `Tab ${tab.number} is a page of the browser itself, which agents may not use. Open the address in a new tab`,
+          );
+        });
       tab.session = sessionId;
       await this.#cdp.send('Page.enable', {}, sessionId);
       await this.#cdp.send('Page.setLifecycleEventsEnabled', { enabled: true }, sessionId);
     }
     // A tab that goes out of sight takes its connection along, and with it every answer.
-    const send = (method, params) => this.#cdp.send(method, params, tab.session).catch((e) => {
-      throw tab.session ? e : new Error(this.#gone(tab).why ?? `Tab ${tab.number} was closed`);
-    });
+    const send = (method, params) =>
+      this.#cdp.send(method, params, tab.session).catch((e) => {
+        throw tab.session ? e : new Error(this.#gone(tab).why ?? `Tab ${tab.number} was closed`);
+      });
     return { ...target, tab, send };
   }
   async #acting(number, what) {
@@ -147,7 +179,12 @@ export class Control {
         const now = await this.#now(tab);
         if (!now) return this.#gone(tab);
         if (tab.loads > loads || tab.dialog) return { ...now, loaded: tab.loads > loads };
-        if (isOver) return { ...now, loaded: false, why: `It was still loading after ${WAIT / 1000} seconds. look shows what is there so far` };
+        if (isOver)
+          return {
+            ...now,
+            loaded: false,
+            why: `It was still loading after ${WAIT / 1000} seconds. look shows what is there so far`,
+          };
       }
       await sleep(50);
     }
@@ -208,7 +245,13 @@ export class Control {
         const line = { role, depth, text: name.slice(0, SHOWN) };
         const value = node.value?.value;
         if (value !== undefined && value !== '') line.value = String(value).slice(0, SHOWN);
-        for (const p of node.properties ?? []) if (['checked', 'disabled', 'expanded', 'selected'].includes(p.name) && p.value.value !== false && p.value.value !== 'false') line[p.name] = true;
+        for (const p of node.properties ?? [])
+          if (
+            ['checked', 'disabled', 'expanded', 'selected'].includes(p.name) &&
+            p.value.value !== false &&
+            p.value.value !== 'false'
+          )
+            line[p.name] = true;
         if (USABLE.has(role)) {
           line.element = tab.elements.push(node.backendDOMNodeId);
           tab.names.push(line.text || role);
@@ -216,7 +259,8 @@ export class Control {
         add(line);
         below++;
         // The text inside a link or button is its name again.
-        if (name && (USABLE.has(role) || role === 'heading')) return node.childIds?.forEach((id) => byId.has(id) && onlyUsable(byId.get(id), below));
+        if (name && (USABLE.has(role) || role === 'heading'))
+          return node.childIds?.forEach((id) => byId.has(id) && onlyUsable(byId.get(id), below));
       }
       node.childIds?.forEach((id) => byId.has(id) && visit(byId.get(id), below));
     };
@@ -230,7 +274,10 @@ export class Control {
 
   #element(tab, element) {
     const id = tab.elements[element - 1];
-    if (id === undefined) throw new Error(`There is no element ${element}; look at the page first, numbers end with the page they belong to`);
+    if (id === undefined)
+      throw new Error(
+        `There is no element ${element}; look at the page first, numbers end with the page they belong to`,
+      );
     return id;
   }
   async #middle(tab, send, element) {
@@ -243,14 +290,19 @@ export class Control {
   }
   async click(number, { element, x, y, button = 'left', count = 1 }) {
     const { tab, send } = await this.#acting(number, 'click');
-    if (element === undefined && (x === undefined || y === undefined)) throw new Error('Say an element of look, or x and y');
-    const at = element === undefined ? { x, y } : await this.#middle(tab, send, element).then((m) => ({ x: m.x, y: m.y }));
+    if (element === undefined && (x === undefined || y === undefined))
+      throw new Error('Say an element of look, or x and y');
+    const at =
+      element === undefined ? { x, y } : await this.#middle(tab, send, element).then((m) => ({ x: m.x, y: m.y }));
     const { loads } = tab;
     await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...at });
     for (let i = 1; i <= count; i++) {
       await send('Input.dispatchMouseEvent', { type: 'mousePressed', ...at, button, clickCount: i });
       // A dialog holds the answer back until somebody closes it.
-      await Promise.race([send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...at, button, clickCount: i }), sleep(2000)]);
+      await Promise.race([
+        send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...at, button, clickCount: i }),
+        sleep(2000),
+      ]);
     }
     return this.#after(tab, loads);
   }
@@ -264,8 +316,21 @@ export class Control {
     const { tab, send } = await this.#acting(number, 'type');
     if (element !== undefined) await send('DOM.focus', { backendNodeId: this.#element(tab, element) });
     if (clear) {
-      await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65, modifiers: 2, commands: ['selectAll'] });
-      await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65, modifiers: 2 });
+      await send('Input.dispatchKeyEvent', {
+        type: 'keyDown',
+        key: 'a',
+        code: 'KeyA',
+        windowsVirtualKeyCode: 65,
+        modifiers: 2,
+        commands: ['selectAll'],
+      });
+      await send('Input.dispatchKeyEvent', {
+        type: 'keyUp',
+        key: 'a',
+        code: 'KeyA',
+        windowsVirtualKeyCode: 65,
+        modifiers: 2,
+      });
       if (!text) await this.#key(send, 'Delete');
     }
     const { loads } = tab;
@@ -289,11 +354,22 @@ export class Control {
     if (element !== undefined) await this.#middle(tab, send, element);
     else {
       const { cssVisualViewport: v } = await send('Page.getLayoutMetrics');
-      await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: v.clientWidth / 2, y: v.clientHeight / 2, deltaX: 0, deltaY: by });
+      await send('Input.dispatchMouseEvent', {
+        type: 'mouseWheel',
+        x: v.clientWidth / 2,
+        y: v.clientHeight / 2,
+        deltaX: 0,
+        deltaY: by,
+      });
     }
     await sleep(200);
     const { cssVisualViewport: v, cssContentSize: size } = await send('Page.getLayoutMetrics');
-    return { tab: tab.number, top: Math.round(v.pageY), seen: Math.round(v.clientHeight), height: Math.round(size.height) };
+    return {
+      tab: tab.number,
+      top: Math.round(v.pageY),
+      seen: Math.round(v.clientHeight),
+      height: Math.round(size.height),
+    };
   }
   async dialog(number, { accept, text }) {
     const { tab, send } = await this.#acting(number, 'answer');
@@ -311,8 +387,16 @@ export class Control {
     const [xs, ys] = [quad.filter((_, i) => i % 2 === 0), quad.filter((_, i) => i % 2)];
     const [left, top] = [Math.min(...xs), Math.min(...ys)];
     return {
-      tab: tab.number, url, title, picture: data,
-      frame: { x: left / v.clientWidth, y: top / v.clientHeight, width: (Math.max(...xs) - left) / v.clientWidth, height: (Math.max(...ys) - top) / v.clientHeight },
+      tab: tab.number,
+      url,
+      title,
+      picture: data,
+      frame: {
+        x: left / v.clientWidth,
+        y: top / v.clientHeight,
+        width: (Math.max(...xs) - left) / v.clientWidth,
+        height: (Math.max(...ys) - top) / v.clientHeight,
+      },
       about: tab.names[element - 1],
     };
   }
@@ -321,7 +405,8 @@ export class Control {
     const inSight = await this.#drawn(tab, send, { quality: 75 });
     if (!whole) return { picture: inSight.data, mime: 'image/jpeg' };
     const { cssContentSize: size, cssLayoutViewport: seen } = await send('Page.getLayoutMetrics');
-    if (size.height <= seen.clientHeight && size.width <= seen.clientWidth) return { picture: inSight.data, mime: 'image/jpeg' };
+    if (size.height <= seen.clientHeight && size.width <= seen.clientWidth)
+      return { picture: inSight.data, mime: 'image/jpeg' };
     // A model cannot read a picture that is longer than this, and it would be very large.
     const clip = { x: 0, y: 0, width: size.width, height: Math.min(size.height, 6000), scale: 1 };
     try {
@@ -339,19 +424,34 @@ export class Control {
   // Chromium takes a picture when the tab draws the next time. One that nobody can see may not draw for minutes.
   async #drawn(tab, send, how) {
     // What was asked before still waits, and is as good: it shows the page as it is when it draws.
-    tab.drawing ??= send('Page.captureScreenshot', { format: 'jpeg', ...how }).finally(() => { tab.drawing = null; });
+    tab.drawing ??= send('Page.captureScreenshot', { format: 'jpeg', ...how }).finally(() => {
+      tab.drawing = null;
+    });
     const drawing = tab.drawing;
     drawing.catch(() => {}); // It can also fail when nobody waits for it any more.
     const drawn = await Promise.race([drawing, sleep(DRAWS)]);
     if (drawn) return drawn;
-    throw new Error(`Tab ${tab.number} drew nothing in ${DRAWS / 1000} seconds. That happens when it is behind another tab, or its window is minimised or covered. look reads it as it is. For a picture it has to be in front: move with how "front" does that, and the person sees it, so ask first when they work in that window`);
+    throw new Error(
+      `Tab ${tab.number} drew nothing in ${DRAWS / 1000} seconds. That happens when it is behind another tab, or its window is minimised or covered. look reads it as it is. For a picture it has to be in front: move with how "front" does that, and the person sees it, so ask first when they work in that window`,
+    );
   }
   // Runs as if the page had it in its own script.
   async run(number, code) {
     const { tab, send } = await this.#acting(number, 'run');
-    const { result, exceptionDetails: e } = await send('Runtime.evaluate', { expression: code, awaitPromise: true, returnByValue: true, userGesture: true, timeout: 10000 });
+    const { result, exceptionDetails: e } = await send('Runtime.evaluate', {
+      expression: code,
+      awaitPromise: true,
+      returnByValue: true,
+      userGesture: true,
+      timeout: 10000,
+    });
     if (e) return { tab: tab.number, threw: e.exception?.description ?? e.text };
-    return { tab: tab.number, type: result.type, value: result.value === undefined ? result.unserializableValue ?? result.description : JSON.stringify(result.value) };
+    return {
+      tab: tab.number,
+      type: result.type,
+      value:
+        result.value === undefined ? (result.unserializableValue ?? result.description) : JSON.stringify(result.value),
+    };
   }
   // Until a text can be read on the page, or gone.
   async wait(number, { text, gone = false, seconds = 10 }) {

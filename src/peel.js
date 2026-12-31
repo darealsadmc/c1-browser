@@ -75,9 +75,10 @@ const HELD = `function held(list, name, isInput = false, known = new Set()) {
 // `made` is what decompile() gives. { lines, call, args, unknown, cutTexts, names, missing, collections }: the script
 // without the call that starts it, and what it calls the objects of the recording, by their numbers. `missing`:
 // functions of the script, such as the handlers of the VM itself. Most programs only hold them or pass them on, so the
-// script stops only if one is called. `collections`: a Map and its like, which are empty here. What was put into them before nobody can
-// tell. `isWatched`: the variable `unseen` of the script then says which entry of a list was missing. `heldFrom`: the
-// program stops there, see HELD. It is the set of those lists that came in as a whole, by their numbers.
+// script stops only if one is called. `collections`: a Map and its like, which are empty here. What was put into them
+// before nobody can tell. `isWatched`: the variable `unseen` of the script then says which entry of a list was missing.
+// `heldFrom`: the program stops there, see HELD. It is the set of those lists that came in as a whole, by their
+// numbers.
 export function peeled(made, globals = new Map(), { isWatched = false, heldFrom = null } = {}) {
   const unknown = [];
   const cutTexts = []; // { length, known } of texts that the recording holds only the beginning of

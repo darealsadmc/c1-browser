@@ -219,6 +219,9 @@ canvas { display: block; width: 100%; touch-action: none; }
 .rules td { padding: 2px 3px; border: 0; vertical-align: middle; }
 .rules td:first-child, .rules th:first-child { padding-left: 12px; }
 .rules input { width: 100%; height: 22px; font: var(--code); }
+.settings td:first-child { width: 180px; }
+.settings .levels { margin: 0; }
+.megabytes input { width: 88px; text-align: right; }
 .progress { height: 6px; margin-top: 16px; overflow: hidden; background: var(--rule); border-radius: 3px; }
 .progress i { display: block; height: 100%; background: var(--brand); }
 td.act { width: 82px; padding: 2px 0; text-align: right; }

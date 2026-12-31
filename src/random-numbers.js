@@ -1,5 +1,5 @@
-// Whole numbers of a body that can be the words of a cipher. They can also be ids or colours that a page made by chance,
-// so they are never called packed: what they stand for is not known, and that is all this says.
+// Whole numbers of a body that can be the words of a cipher. They can also be ids or colours that a page made by
+// chance, so they are never called packed: what they stand for is not known, and that is all this says.
 //
 // Such numbers fill the whole range of their bits evenly, and none is near one just before it. Times are near each
 // other, positions of a mouse are small, sizes and prices crowd at one end of every range.

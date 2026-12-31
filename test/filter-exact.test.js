@@ -56,7 +56,8 @@ test('an empty value, a list and an object are shown with what they hold', async
   const session = new Session();
   session.feed(site.end());
   session.end();
-  const values = async (name) => (await new RequestFields(session).values(session.items, readField(name))).map(([, v]) => v); // prettier-ignore
+  const values = async (name) =>
+    (await new RequestFields(session).values(session.items, readField(name))).map(([, v]) => v);
   assert.deepEqual(await values('query:id'), ['']);
   assert.deepEqual(await values('sent:$.l'), ['[5, 6]', '[5, 6]']);
   assert.deepEqual(await values('sent:$.o'), ['{a: 1, b.c: 2}', '{a: 1, b.c: 2}']);

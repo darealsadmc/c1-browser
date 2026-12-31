@@ -73,7 +73,8 @@ function read(profile) {
   return closed(`"${FILE}" in the profile of C1 ${what} (${error.code ?? 'it is damaged'}), ${AGAIN}`);
 }
 
-const answers = new AsyncLocalStorage(); // { profile, rights, before } of the answer that is being made; `before` is how it began
+// { profile, rights, before } of the answer that is being made; `before` is how it began
+const answers = new AsyncLocalStorage();
 
 // What counts for the rest of an answer. A site that was hidden at any time of it stays hidden, and so do contents and
 // secrets. Where an agent may act is what the person says now: they can allow it while the agent waits.

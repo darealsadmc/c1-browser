@@ -123,7 +123,8 @@ const CONSTANT = { op: 'fixed', args: [], v: OTHER, from: NONE };
 const JOINED = Symbol('joined');
 
 // `watch` may have load, write, put, call, at, branch, enter and leave, as src/shadow.js calls them, and
-// hand(handed, node) for what goes to the outside. src/source-slice.js uses it to keep the order of what happened.
+// hand(handed, node) for what goes to the outside, or constant(handed, node) when no reading is in it.
+// src/source-slice.js uses it to keep the order of what happened.
 // nameOf(node) may give a value a name of its own: then it is a source, and what it was made of is not asked for.
 export class Taint {
   handed = [];
@@ -233,7 +234,8 @@ export class Taint {
   makerOf = (node) => this.#by.get(node);
   /**
    * What a text was put together of: [{ node, start, end, map, put }], or undefined when nobody knows. `start` and
-   * `end` are characters of the text. `map` turns characters behind `start` into those of the piece, where it was encoded.
+   * `end` are characters of the text. `map` turns characters behind `start` into those of the piece, where it was
+   * encoded.
    * `put` is the step in which the script wrote the piece into the object or list that became the text. A constant of a
    * literal has no node.
    */
@@ -1325,8 +1327,8 @@ export class Taint {
   #hand(to, node, argument) {
     const put = (path, value) => {
       const pieces = this.pieces(value);
-      if (!pieces.some((p) => p.from.size)) return;
       const handed = { step: this.shadow.steps, to, argument, path, pieces, ...(value.isBytes && { isBytes: true }) };
+      if (!pieces.some((p) => p.from.size)) return void this.#watch.constant?.(handed, value);
       if (this.#wanted?.(handed)) this.#addSteps(value, pieces);
       this.#watch.hand?.(handed, value);
       this.handed.push(handed);

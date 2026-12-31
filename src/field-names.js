@@ -1,5 +1,6 @@
-// The names of fields that C1 itself uses in answers. A page can choose names too, such as those of headers, so whatever is not here (or in
-// OURS and LABELS of untrusted.js) is moved into a value and marked. One name on each line, so that two people can add some.
+// The names of fields that C1 itself uses in answers. A page can choose names too, such as those of headers, so
+// whatever is not here (or in OURS and LABELS of untrusted.js) is moved into a value and marked. One name on each line,
+// so that two people can add some.
 export const FIELD_NAMES = `a
 able
 about
@@ -314,6 +315,7 @@ not_proven
 not_readable
 not_run
 not_searched
+not_sent
 not_shown
 not_the_page
 notes
@@ -552,4 +554,6 @@ wrong
 x
 y
 yes
-`.trim().split('\n');
+`
+  .trim()
+  .split('\n');

@@ -1,6 +1,6 @@
 // Kept code failed on a newer recording. What is different there: the form of the payload, and the scripts that sent
 // it. Reads only what a saved session has, so it takes no replay.
-import { callersOf } from './overview.js';
+import { callersOf } from './callers.js';
 import { shapeOf } from './variants.js';
 
 const LETTERS = {

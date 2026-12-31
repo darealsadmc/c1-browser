@@ -459,6 +459,7 @@ export class Shadow {
   #gone = 0; // Functions that end in the next record and were left out
   lists = new Set(); // Arrays of constants, by number
   #maps = new Set(); // Those that a script made empty, by number
+  #paged; // { page: the object that `globalThis` is, names: its variables that were used as its fields }
   #accessors = new Map(); // `7.\0get v` -> the function that runs when v of object 7 is read, and the same for `set`
   // For VMs: all ways to read a letter of a text become one, since a program can be kept in one, and every read says
   // how its own address was found.
@@ -476,6 +477,8 @@ export class Shadow {
     this.#eyes = eyes;
     this.#literalsOf = literalReader(records);
     this.#long = longTexts(records);
+    if (!pagedIn.has(records)) pagedIn.set(records, { page: null, names: new Set() });
+    this.#paged = pagedIn.get(records);
     const isByName = [...this.#codes.values()].some((c) =>
       [...c.at.values()].some((i) => /^(StaLookup|LdaLookupContext|LdaLookup)Slot/.test(i.name)),
     );
@@ -1045,6 +1048,7 @@ export class Shadow {
     }
     const variable = this.#aliases.get(object.v?.id)?.get(key.v);
     if (variable && isSame(this.heldAt(variable[0].v.id, variable[1].v)?.v, v)) return this.#load(...variable, v);
+    if (this.#paged.page && object.v?.id === this.#paged.page.v.id) this.#namesOfPage(key, v);
     this.#eyes.touch?.(object, key);
     if (key.v === 'buffer' && v instanceof Ref && object.v instanceof Ref) this.#eyes.bufferOf?.(object.v, v);
     const match = this.#matches.get(object.v?.id);
@@ -1099,6 +1103,8 @@ export class Shadow {
       return this.own.places.has(place) && !this.results.has(place);
     }
     if (this.#worked.has(object.id)) return false;
+    // Each script writes into the page by the names of its variables.
+    if (object.id === this.#paged.page?.v.id) return false;
     // Only by name: a number that is known now can be the address of the next instruction.
     return typeof key === 'string' && this.own.objects.get(object.id) < this.steps;
   }
@@ -1118,10 +1124,27 @@ export class Shadow {
         if (holder === String(id) && Number(key) >= length) this.#cells.delete(cell);
       }
   }
+  // A variable of the page has two names, `answer` and `globalThis[name]`. From when the second one was used it is one
+  // place, that of the object. Only for plain values: a list or an object is the same one by either name.
+  #namesOfPage({ v: name }, v) {
+    if (typeof name !== 'string' || !primitive(v) || this.#paged.names.has(name)) return;
+    this.#paged.names.add(name);
+    const cell = `${GLOBAL.v.id}.${name}`;
+    const held = this.#cells.get(cell);
+    if (held) this.#cells.set(`${this.#paged.page.v.id}.${name}`, held);
+  }
+  // The object in which a variable of the page is looked for. The outermost code of a script has only names for them.
+  #ofPage({ v: name }, v) {
+    if (name === 'globalThis' && v instanceof Ref) this.#paged.page ??= constant(v);
+    return this.#frames.length > 1 && this.#paged.names.has(name) ? this.#paged.page : GLOBAL;
+  }
   #store(object, key, node) {
     const variable = this.#aliases.get(object.v?.id)?.get(key.v);
     if (variable) return this.#store(...variable, node);
+    if (this.#paged.page && object.v?.id === this.#paged.page.v.id) this.#namesOfPage(key, node.v);
     this.#eyes.touch?.(object, key);
+    if (object.name === 'fresh' && key.op === 'const' && this.#eyes.isInStep?.())
+      (object.named ??= new Map()).set(key.v, this.#epoch);
     const { v: target } = object;
     this.#matches.get(target?.id)?.pieces.delete(key.v);
     if (key.v === 'lastIndex' && this.#patterns.has(target?.id)) this.#patterns.get(target.id).isLost = false;
@@ -1144,6 +1167,8 @@ export class Shadow {
     if (target instanceof Ref && this.#lengths.has(target.id)) {
       if (Number.isInteger(key.v) && key.v >= this.#lengths.get(target.id)) {
         this.#lengths.set(target.id, key.v + 1);
+        // A list that an instruction fills in a loop is as long as its input says, and no table of the code.
+        if (this.#eyes.isInStep?.()) this.#worked.add(target.id);
         // Who asks for the length behind that gets another one: `list[list.length] = 1; list[list.length] = 2;`
         longer = plus(key, 1);
         this.#cells.set(`${target.id}.length`, { node: longer, epoch: this.#written, at: this.steps });
@@ -1381,12 +1406,14 @@ export class Shadow {
         const key = pool(0);
         wait((v) => {
           const place = this.#byName?.readOfEval(key.v, v);
-          return place ? this.#load(...this.#variable(place), v) : this.#load(GLOBAL, key, v);
+          return place ? this.#load(...this.#variable(place), v) : this.#load(this.#ofPage(key, v), key, v);
         });
         return;
       }
       case 'StaGlobal':
-        this.#store(GLOBAL, pool(0), acc);
+        this.#store(this.#ofPage(pool(0), acc.v), pool(0), acc);
+        if (this.#frames.length === 1 && this.#paged.names.has(pool(0).v))
+          this.#cells.delete(`${this.#paged.page.v.id}.${pool(0).v}`);
         f.acc = constant(OTHER);
         return;
       case 'GetNamedPropertyFromSuper':
@@ -1478,7 +1505,8 @@ export class Shadow {
     }
     if (name === 'CallRuntime') this.#directEval(f, row(o[1], o[2]));
     const isClass = name === 'CallRuntime' && o[2] > 2 && this.#getsParent(...row(o[1], 3).map((r) => this.#get(f, r)));
-    if (name === 'CallRuntime' && (o[2] === 4 || o[2] === 5))
+    // A walk that begins later has not seen them made, and what it gives has to be the same.
+    if (name === 'CallRuntime' && (o[2] === 4 || o[2] === 5) && this.#isForCode)
       this.#getsAccessor(...row(o[1], o[2]).map((r) => this.#get(f, r)));
     if (name === 'Construct' || name === 'ConstructWithSpread') {
       const args = (i[ROW] ??= row(o[1], o[2])).map((r) => this.#get(f, r));
@@ -1652,8 +1680,17 @@ export class Shadow {
     if (node.op !== 'in') return node;
     const answer = key.op === 'const' ? this.answers.get(`${object.v?.id} ${key.v}`) : undefined;
     if (answer !== undefined && answer === node.v) return constant(answer);
+    if (node.v === true && this.#wasNamed(object, key)) return constant(true);
     this.#eyes.asked?.(node);
     return node;
+  }
+  // `const o = {}; o.m = x; 'm' in o`: an object that the instruction made has what it was given by name, whatever the
+  // input is. As a question it would be asked before the object is filled. What hung on a condition is only certain in
+  // the same instruction, which has that condition.
+  #wasNamed(object, key) {
+    const isHere = key.op === 'const' && object.named?.get(key.v) === this.#epoch;
+    const held = isHere && this.#heldNow(object.v.id, key.v);
+    return !!held && !held.isOver;
   }
   // `class A extends B`: V8 hands a description, the constructor and B to its runtime. A parent that the program picks
   // is another one the next time.
@@ -2012,7 +2049,9 @@ export class Shadow {
   }
   #placeByName(f, name, slot, v) {
     const place = this.#byName?.read(name, slot, v);
-    return place || slot !== undefined || !f.withs?.size ? place : this.#byName?.readInWith(name, v);
+    if (place || !this.#byName) return place;
+    if (slot !== undefined) return this.#byName.readUnseen(name, slot, v);
+    return f.withs?.size ? this.#byName.readInWith(name, v) : undefined;
   }
   // Inside of `with (object) { k = 1; }` V8 asks the objects from the inside out which of them has `k`, and so does the
   // program. [the one that has it], [] if none has, or [null, true] if nobody knows that.
@@ -2685,6 +2724,7 @@ const SLICE = constant(new Ref('slice', 'native', 'slice'));
 const spread = (list) => ({ op: 'spread', args: [list], v: OTHER });
 const spreadLast = (args) => [...args.slice(0, -1), spread(args.at(-1))];
 const GLOBAL = constant(new Ref('global', 'scope', 'global'));
+const pagedIn = new WeakMap(); // Records -> what #namesOfPage found, so that the next walk knows it from the beginning
 const LENGTH = constant('length');
 // Functions that change an object and leave each name in it that was there.
 const TAKES_NOTHING = /^(push|set|add|assign|fill)$/;

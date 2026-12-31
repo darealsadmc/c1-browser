@@ -214,7 +214,8 @@ for (const [name, does] of Object.entries(FORMS))
     const make = vm(does);
     const choice = await chooseVm((await traceOf(make(6)))[0], resultOf);
     const { state, why } = readingOf(choice);
-    assert.match(state, /^(checked|assumed)$/, why.join('; '));
+    // `fits` where the number does not come straight from an argument: then C1 tried no other one, and this test does.
+    assert.match(state, /^(checked|fits)$/, why.join('; '));
     const { code, params } = decompile(choice.chosen.lifted, choice.chosen.explained);
     for (const x of [6, 0, 41, -3]) {
       const given = params.map(({ value }) => (value === 6 ? x : value));

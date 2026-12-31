@@ -54,7 +54,8 @@ const ORDER = page(`
   setTimeout(() => came('t0'), 5); setTimeout(() => came('t1'), 5.4);
 ${Array.from({ length: 38 }, (_, i) => `  setTimeout(() => came('u${i}'), 5 + Math.random() * 40);`).join('\n')}`);
 
-// The same for frames that write to their page, and for workers that write to a port. Each has something of its own to say when.
+// The same for frames that write to their page, and for workers that write to a port. Each has something of its own to
+// say when.
 const say = (where) =>
   `let n = 0; const say = () => { ${where}.postMessage(n); if (++n < 15) setTimeout(say, Math.random() * 4); }; say();`;
 const PORTS = page(`
@@ -171,18 +172,40 @@ test('a replay does not wait for timers, and the page cannot tell', { timeout: 1
 
 // Found by the verifier: these clocks run on in a replay, and the report still says that the page was told the same.
 const HIDDEN_CLOCKS = page(`(async () => {
-  out.json = performance.toJSON().timeOrigin;
+  const later = () => new Promise((r) => setTimeout(r, 40));
+  out.origin = performance.toJSON().timeOrigin;
+  out.json = JSON.stringify(performance.toJSON());
   const moving = document.body.animate([{ marginLeft: '0px' }, { marginLeft: '1000px' }], 1000);
+  out.before = [moving.startTime, moving.currentTime];
   await moving.ready;
   out.began = moving.startTime;
-  await new Promise((r) => setTimeout(r, 40));
-  out.style = getComputedStyle(document.body).marginLeft;
+  await later();
+  out.now = [moving.currentTime, document.getAnimations()[0].currentTime];
+  [out.style, out.byName] = [[], []];
+  for (let n = 0; n < 12; n++) { // One reading can fall into the same frame by chance.
+    await new Promise((r) => setTimeout(r, 23));
+    out.style.push(getComputedStyle(document.body).marginLeft);
+    out.byName.push(getComputedStyle(document.body).getPropertyValue('margin-left'));
+  }
+  moving.currentTime = 500; // What the page sets itself is as it was set.
+  moving.pause();
+  out.set = [moving.currentTime, getComputedStyle(document.body).marginLeft];
   send();
 })();`);
-test('clocks inside other answers are told again', { timeout: 60000, todo: 'Frozen clock' }, async (t) => {
+const CLOCKS = {
+  'performance.toJSON()': [['origin', 'json'], 'needs engine/pending/issue-329-clocks-in-answers.patch'],
+  'the times of an animation': [['before', 'began', 'now'], 'needs engine/pending/issue-329-clocks-in-answers.patch'],
+  'the style of something that moves': [['style', 'byName'], 'needs the engine, see engine/pending/after-53.txt'],
+  'an animation that the page set itself': [['set']],
+};
+test('clocks inside other answers are told again', { timeout: 60000 }, async (t) => {
   const visit = await site(t, HIDDEN_CLOCKS);
   const first = await visit();
   if (old(t, first)) return;
   const again = await visit(first.source);
-  assert.deepEqual(again.given, first.given, tell(again.config.replay).join('\n'));
+  const of = ({ given }, names) => names.map((name) => given[name]);
+  for (const [name, [parts, todo]] of Object.entries(CLOCKS))
+    await t.test(name, { todo }, () => {
+      assert.deepEqual(of(again, parts), of(first, parts), tell(again.config.replay).join('\n'));
+    });
 });
