@@ -186,6 +186,18 @@ It leaves out typed arrays, names in eval code, private fields and most of what 
 conditions that differ come from what it left out: 20 are the same since it follows `pop()`, `== null` and writes to global variables, and
 it is as fast as before. The other 11 read a name in eval code.
 
+**The walk itself** is now in the repository (`core/src/walk`, `core/TAKEN.md` says what it was taken from). It leaves out none of that, and
+what it does not know yet it refuses by name. Three runs each in turn, other work beside, the largest memory a process had:
+
+| | Steps | `Shadow`, JavaScript | Rust | |
+|---|---|---|---|---|
+| krak/fnv | 0.43 million | 555 to 699 ms, 180 to 185 MB | 76 to 85 ms, 44 MB | 8 times |
+| confuser-vm-strong/gcd | 2.17 million | 2,082 to 2,656 ms, 246 to 265 MB | 440 to 660 ms, 74 MB | 4.6 times |
+| virtualizer+confuser/fnv | 19.4 million | 11.8 to 13.1 s, 371 to 394 MB | 3.5 to 3.9 s, 187 MB | 3.4 times |
+
+`node bench/core-walk.js FILE` compares both on a recorded trace, call by call, and measures them like this. It says nothing of what the
+trace holds.
+
 **What the lift costs.** Each sample of a profile belongs to the question of the lift that it was taken in, one run each, other work beside:
 
 | | Long text | krak | confuser-vm-light/weigh | blind_cipher |

@@ -1,0 +1,55 @@
+//! What others hear of a walk: the eyes of `Shadow` in src/shadow.js, where the names are explained.
+
+use super::node::N;
+use super::place::{Holder, Place};
+use super::state::{Frame, State};
+use crate::value::Val;
+
+/// A function whose result was known, so that it was passed over
+#[derive(Clone, Copy)]
+pub struct Glanced {
+    pub from: u64,
+    pub to: u64,
+    pub gone: i64,
+    pub is_ghost: bool,
+    pub steps: u64,
+}
+
+#[allow(unused_variables)]
+pub trait Eyes {
+    /// Texts and buffers can hold a program, so that each piece of them is followed letter by letter.
+    const IS_PROGRAM: bool = false;
+    /// Whether a Map with numbers as its keys remembers what was decoded from the program
+    fn is_memory(&self, id: Holder) -> bool {
+        false
+    }
+    fn at(&mut self, s: &mut State) {}
+    fn head(&mut self, s: &mut State, offset: u32) {}
+    fn put(&mut self, s: &mut State, register: u32, node: N) {}
+    fn aged(&mut self, s: &mut State, node: N, was: N) {}
+    fn folded(&mut self, s: &mut State, node: N, a: N, b: N) {}
+    fn branch(&mut self, s: &mut State, node: N, answer: bool) {}
+    fn pick(&mut self, s: &mut State, node: N) {}
+    fn asked(&mut self, s: &mut State, node: N) {}
+    fn touch(&mut self, s: &mut State, object: N, key: N) {}
+    fn load(&mut self, s: &mut State, node: N, object: N, key: N) {}
+    fn write(&mut self, s: &mut State, cell: Place, node: N, object: N, key: N, was: Option<f64>) {}
+    fn surprise(&mut self, s: &mut State, object: N, key: N, v: Val, is_new: bool) {}
+    fn lost(&mut self, s: &mut State) {}
+    fn call(&mut self, s: &mut State, node: N) {}
+    fn makes_code(&mut self, s: &mut State, nodes: &[N]) {}
+    /// The function is on top of the others already. Gives its result, a text, if it need not be followed.
+    fn enter(&mut self, s: &mut State) -> Option<u32> {
+        None
+    }
+    fn leave(&mut self, s: &mut State, gone: &Frame) {}
+    fn glanced(&mut self, s: &mut State, frame: &Frame, range: Glanced) {}
+    /// The last entry of a list without any was taken.
+    fn empty(&mut self, s: &mut State, length: N) {}
+    /// The nodes that they still ask about. All others can go after this.
+    fn nodes(&mut self) -> Vec<N> {
+        Vec::new()
+    }
+    /// Those that nobody needed are gone, and their numbers are given to others from now on.
+    fn swept(&mut self, s: &mut State) {}
+}
