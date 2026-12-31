@@ -82,5 +82,6 @@ export function rebuild(records, is, options = {}) {
     to: run.to,
     why: run.why,
     ended: part.ended,
+    isUnsure: part.isUnsure,
   };
 }
