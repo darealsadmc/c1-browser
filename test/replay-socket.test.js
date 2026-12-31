@@ -64,7 +64,7 @@ const CODE = `const isWorker = typeof document === 'undefined';
 const PAGES = { page: CODE, worker: "new Worker('/code.js');" };
 
 for (const [name, script] of Object.entries(PAGES))
-  test(`a WebSocket runs in a replay: ${name}`, { skip, todo: 'comes with build 53', timeout: 90000 }, async (t) => {
+  test(`a WebSocket runs in a replay: ${name}`, { skip, timeout: 90000 }, async (t) => {
     let opened = 0;
     const sockets = new Set();
     const server = http.createServer((request, response) => {

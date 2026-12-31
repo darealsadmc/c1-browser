@@ -143,32 +143,24 @@ const BEHIND = {
     new Worker(URL.createObjectURL(new Blob([code]))).onmessage = ({ data }) => note('worker ' + data);`,
 };
 for (const [name, code] of Object.entries(BEHIND))
-  test(
-    `code runs before an answer as it did then: ${name}`,
-    { timeout: 90000, todo: 'comes with build 53' },
-    async (t) => {
-      const visit = await site(t, page(START(5) + code), { '/wait': wait });
-      const first = await visit();
-      const again = await visit(first.store.instance(first.id));
-      assert.deepEqual(again.given.log, first.given.log, tell(again.config.replay).join('\n'));
-    },
-  );
+  test(`code runs before an answer as it did then: ${name}`, { timeout: 90000 }, async (t) => {
+    const visit = await site(t, page(START(5) + code), { '/wait': wait });
+    const first = await visit();
+    const again = await visit(first.store.instance(first.id));
+    assert.deepEqual(again.given.log, first.given.log, tell(again.config.replay).join('\n'));
+  });
 
-test(
-  'the recorded order has the moment at which an answer let code go on',
-  { timeout: 90000, todo: 'comes with build 53' },
-  async (t) => {
-    const visit = await site(t, page(START(5) + BEHIND['timers and a fetch']), { '/wait': wait });
-    const { store, id, turns, given } = await visit();
-    const answered = turns.findIndex((what) => what.startsWith('answered Window.fetch from '));
-    assert.ok(answered > 0, turns.join('\n'));
-    assert.equal(given.log.at(-1), 'after 1200', 'this run shows nothing');
-    assert.ok(answered > turns.findLastIndex((what) => what.startsWith('task setTimeout')), turns.join('\n'));
-    const again = await visit(store.instance(id));
-    const left = again.config.replay.order.filter((thread) => thread.got !== undefined);
-    assert.deepEqual(left, []);
-  },
-);
+test('the recorded order has the moment at which an answer let code go on', { timeout: 90000 }, async (t) => {
+  const visit = await site(t, page(START(5) + BEHIND['timers and a fetch']), { '/wait': wait });
+  const { store, id, turns, given } = await visit();
+  const answered = turns.findIndex((what) => what.startsWith('answered Window.fetch from '));
+  assert.ok(answered > 0, turns.join('\n'));
+  assert.equal(given.log.at(-1), 'after 1200', 'this run shows nothing');
+  assert.ok(answered > turns.findLastIndex((what) => what.startsWith('task setTimeout')), turns.join('\n'));
+  const again = await visit(store.instance(id));
+  const left = again.config.replay.order.filter((thread) => thread.got !== undefined);
+  assert.deepEqual(left, []);
+});
 
 const quietly = (store, url) => captureQuiet(store, url, { args: ['--headless=new'] });
 

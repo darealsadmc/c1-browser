@@ -11,7 +11,6 @@ import { Cdp } from '../src/cdp.js';
 import { tell } from '../src/replay.js';
 import { Store } from '../src/store.js';
 
-const BUILD = 'needs build 52';
 const sleep = (ms) =>
   new Promise((r) => {
     setTimeout(r, ms);
@@ -107,7 +106,7 @@ test('scripts run in the order their answers came', { timeout: 90000 }, async (t
   same(await twice(t, site), ['b', 'c', 'a']);
 });
 
-test('as many redraws come before a script as then', { timeout: 90000, todo: BUILD }, async (t) => {
+test('as many redraws come before a script as then', { timeout: 90000 }, async (t) => {
   const code = `load('/a.js');
     const redraw = () => { if (window.ran) return done(); note('redraw'); requestAnimationFrame(redraw); };
     requestAnimationFrame(redraw);`;
@@ -120,12 +119,12 @@ test('as many redraws come before a script as then', { timeout: 90000, todo: BUI
 // that turn_order.cc waits.
 const TIMERS = `load('/a.js'); setTimeout(() => { note('t'); done(); }, 2500);`;
 
-test('a timer waits for a script that comes later than the patience', { timeout: 90000, todo: BUILD }, async (t) => {
+test('a timer waits for a script that comes later than the patience', { timeout: 90000 }, async (t) => {
   const site = { '/': [page(2, `note(Date.now()); ${TIMERS}`), 0], '/a.js': [script('a'), 100] };
   same(await twice(t, site, { '/a.js': 6000 }), ['a', 't']);
 });
 
-test('the order is kept before the page asks for its first answer', { timeout: 90000, todo: BUILD }, async (t) => {
+test('the order is kept before the page asks for its first answer', { timeout: 90000 }, async (t) => {
   const site = { '/': [page(2, TIMERS), 0], '/a.js': [script('a'), 100] };
   same(await twice(t, site, { '/a.js': 3000 }), ['a', 't']);
 });
@@ -138,10 +137,9 @@ const PICTURE = `const names = (list) => list.getEntries().map((e) => new URL(e.
   let ticks = 0;
   const tick = () => { note('tick ' + image.complete); if (++ticks < 5) setTimeout(tick, 100); else done(); };
   setTimeout(tick, 300);`;
-const HELD = { timeout: 90000, todo: 'comes with build 53' };
 const PIXEL = '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>';
 
-test('a picture is not there before the code that ran before it', HELD, async (t) => {
+test('a picture is not there before the code that ran before it', { timeout: 90000 }, async (t) => {
   const site = { '/': [page(3, PICTURE), 0], '/a.js': [script('a'), 50], '/i.svg': [PIXEL, 1500] };
   const runs = await twice(t, site);
   if (runs) assert.equal(runs.recorded.filter((what) => what === 'tick false').length, 5, 'this run shows nothing');
@@ -173,7 +171,7 @@ test(
   },
 );
 
-test('the order is kept in a frame that asks for no answer', { timeout: 90000, todo: BUILD }, async (t) => {
+test('the order is kept in a frame that asks for no answer', { timeout: 90000 }, async (t) => {
   const site = {
     '/': ['<!doctype html><title>arrival</title><iframe src=/frame.html></iframe>', 0],
     '/frame.html': [page(2, TIMERS), 0],

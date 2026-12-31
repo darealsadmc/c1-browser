@@ -37,19 +37,15 @@ for (const place of PLACES)
     assert.deepEqual(named(only), [], 'in the recording without a line or an answer');
     // Up to build 52 only the 1st, 2nd, 4th... call of an API that is not watched is written, so one that works after
     // some that failed is lost. And nobody asks V8 for the stack while an error is on its way.
-    await t.test(
-      'a call that works after others that failed has its line',
-      { todo: '#371, comes with build 53' },
-      () => {
-        assert.deepEqual(named(rows.filter(({ outcome, state }) => outcome === 'ok' && state === 'threw')), []);
-      },
-    );
-    await t.test('a call that throws has its line', { todo: '#367, comes with build 53' }, () => {
+    await t.test('a call that works after others that failed has its line', () => {
+      assert.deepEqual(named(rows.filter(({ outcome, state }) => outcome === 'ok' && state === 'threw')), []);
+    });
+    await t.test('a call that throws has its line', () => {
       assert.equal(rows.filter(({ outcome, state }) => outcome !== 'ok' && state === 'threw').length, 0);
     });
     // These two were asked for a name that is not there, which tells nothing.
     const isListed = ({ use }) => /by name$|^chrome /.test(use) && !/^(DOMStringMap|HTMLDocument) /.test(use);
-    await t.test('a list read by index has its line', { todo: '#22, comes with build 53' }, () => {
+    await t.test('a list read by index has its line', () => {
       assert.deepEqual(named(missing.filter(isListed)), []);
     });
   });

@@ -28,50 +28,46 @@ const site = (who) => ({
 });
 const ANSWER = /open(?:Page|Secret)\w*/g;
 
-test(
-  'an agent sees the ordinary page and nothing of the private one',
-  { skip, timeout: 60000, todo: 'comes with build 53' },
-  async (t) => {
-    const { dir, store, save, call: asAgent } = desk(t, { typed: true, mask: false });
-    const asPerson = harness(store, { mask: false }).call;
-    const home = await serve(t, { ...site('openPage'), ...site('openSecret') });
-    const record = path.join(dir, 'both.c1rec');
-    const files = { 'C1 settings.json': JSON.stringify({ private: true }) };
-    const { cdp, close } = await launch({ headless: true, record, files });
-    try {
-      await cdp.send('Target.createTarget', { url: `${home}/openPage` });
-      // A context of the debugging interface is a profile that keeps nothing, as that of a private window is.
-      const { browserContextId } = await cdp.send('Target.createBrowserContext');
-      await cdp.send('Target.createTarget', { url: `${home}/openSecret`, browserContextId });
-      await sleep(4000);
-    } finally {
-      await close();
-    }
-    const session = save(record);
-    for (const recording of [record, String(session)]) {
-      const told = async (call) => {
-        const answers = [
-          await call('events', { recording, limit: 500 }),
-          await call('scripts', { recording }),
-          await call('overview', recording === record ? { recording } : { id: session }),
-          await call('find', { recording, text: 'openSecret' }).then(({ items, total }) => ({ items, total })),
-        ];
-        return new Set(JSON.stringify(answers).match(ANSWER));
-      };
-      const all = await told(asPerson);
-      // What a page stores is in no list, for nobody.
-      for (const who of ['openPage', 'openSecret'])
-        for (const what of ['Cookie', 'Measured', 'Sent', 'Worker']) assert.ok(all.has(who + what), who + what);
-      const some = await told(asAgent);
-      assert.ok(some.has('openPageSent'));
-      assert.deepEqual([...some].filter((word) => word.startsWith('openSecret')), []); // prettier-ignore
-      assert.ok((await asAgent('events', { recording })).private_windows);
-    }
-    // Each part of the browser said it by itself: the network service, the browser process and the page.
-    const marks = { NetworkRequest: 0, CookieOutcome: 0, RealmBegin: 0, StreamBegin: 0 };
-    const bits = { NetworkRequest: 1, CookieOutcome: 8, RealmBegin: 1, StreamBegin: 2 };
-    for (const { kind, fields } of new RecordingReader().feed(fs.readFileSync(record)))
-      if (fields.flags & bits[kind]) marks[kind]++;
-    for (const [kind, n] of Object.entries(marks)) assert.ok(n, `no ${kind} of a private window has its mark`);
-  },
-);
+test('an agent sees the ordinary page and nothing of the private one', { skip, timeout: 60000 }, async (t) => {
+  const { dir, store, save, call: asAgent } = desk(t, { typed: true, mask: false });
+  const asPerson = harness(store, { mask: false }).call;
+  const home = await serve(t, { ...site('openPage'), ...site('openSecret') });
+  const record = path.join(dir, 'both.c1rec');
+  const files = { 'C1 settings.json': JSON.stringify({ private: true }) };
+  const { cdp, close } = await launch({ headless: true, record, files });
+  try {
+    await cdp.send('Target.createTarget', { url: `${home}/openPage` });
+    // A context of the debugging interface is a profile that keeps nothing, as that of a private window is.
+    const { browserContextId } = await cdp.send('Target.createBrowserContext');
+    await cdp.send('Target.createTarget', { url: `${home}/openSecret`, browserContextId });
+    await sleep(4000);
+  } finally {
+    await close();
+  }
+  const session = save(record);
+  for (const recording of [record, String(session)]) {
+    const told = async (call) => {
+      const answers = [
+        await call('events', { recording, limit: 500 }),
+        await call('scripts', { recording }),
+        await call('overview', recording === record ? { recording } : { id: session }),
+        await call('find', { recording, text: 'openSecret' }).then(({ items, total }) => ({ items, total })),
+      ];
+      return new Set(JSON.stringify(answers).match(ANSWER));
+    };
+    const all = await told(asPerson);
+    // What a page stores is in no list, for nobody.
+    for (const who of ['openPage', 'openSecret'])
+      for (const what of ['Cookie', 'Measured', 'Sent', 'Worker']) assert.ok(all.has(who + what), who + what);
+    const some = await told(asAgent);
+    assert.ok(some.has('openPageSent'));
+    assert.deepEqual([...some].filter((word) => word.startsWith('openSecret')), []); // prettier-ignore
+    assert.ok((await asAgent('events', { recording })).private_windows);
+  }
+  // Each part of the browser said it by itself: the network service, the browser process and the page.
+  const marks = { NetworkRequest: 0, CookieOutcome: 0, RealmBegin: 0, StreamBegin: 0 };
+  const bits = { NetworkRequest: 1, CookieOutcome: 8, RealmBegin: 1, StreamBegin: 2 };
+  for (const { kind, fields } of new RecordingReader().feed(fs.readFileSync(record)))
+    if (fields.flags & bits[kind]) marks[kind]++;
+  for (const [kind, n] of Object.entries(marks)) assert.ok(n, `no ${kind} of a private window has its mark`);
+});
