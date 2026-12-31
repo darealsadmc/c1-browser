@@ -593,7 +593,8 @@ export class Shadow {
       const regs = new Map(registers.map(([name, v]) => [name, { node: constant(v), epoch: -1 }]));
       const given = this.#given(acc, 'before');
       const pending = waits ? (v) => this.#given(v, i.name) : null;
-      const old = { outside: false, id: began, given: [], newest: this.#newest, since: 0 };
+      // Nobody saw the call, nor how many scopes of its own are around what runs there.
+      const old = { outside: false, id: began, given: [], passed: [], inner: NaN, newest: this.#newest, since: 0 };
       return { ...old, code, regs, acc: given, next, last: i, pending, ghosts: above };
     });
     return this;
@@ -1469,14 +1470,14 @@ export class Shadow {
         f.own?.delete(f.inner);
         f.found?.delete(-f.inner - 1);
         f.catches?.delete(f.inner);
-        if (f.thrown) (f.catches ??= new Map()).set(f.inner, f.thrown);
+        if (f.thrown && f.inner >= 0) (f.catches ??= new Map()).set(f.inner, f.thrown);
         f.thrown = null;
         f.inner++;
         if (acc.within) (f.withs ??= new Map()).set(f.inner, acc.within);
         else f.withs?.delete(f.inner);
         return;
       case 'PopContext':
-        f.inner = f.scopes?.get(o[0]) ?? 0;
+        f.inner = f.scopes?.get(o[0]) ?? (f.inner >= 0 ? 0 : NaN);
         return;
       case 'Return':
       case 'Jump':
@@ -1935,6 +1936,7 @@ export class Shadow {
   // `(a, ...rest) => rest` is a list of what the caller passed. Null if nobody saw all of that.
   #rest(f, v) {
     const { formals, passed } = f;
+    if (!formals) return null;
     const { list, at } = passed;
     const nodes = passed.slice(formals);
     if (list && at < formals) {
