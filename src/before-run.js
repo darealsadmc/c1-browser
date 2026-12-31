@@ -209,7 +209,8 @@ export class BeforeRun {
   }
   /**
    * Whether an object is one that the interpreter was made with, while the call that runs the program got something
-   * else, `new VM(code, ['a', 'b']).run(5)`. What that call can reach is what it works on.
+   * else, `new VM(code, ['a', 'b']).run(5)`. What that call can reach is what it works on:
+   * in `start(new VM(code, ['a', 'b']))` the list stays an input, because it is one in `start(new VM(code, [4, 8]))`.
    */
   isSetUpWith({ id }) {
     const brought = this.#running.flatMap((call) => this.#brought.get(call) ?? []).filter((v) => v !== undefined);
