@@ -159,8 +159,12 @@ test('only the page that is replayed has a say in a recording of several', (t) =
   t.after(() => store.remove());
   const rowsOf = (config) => {
     const instance = store.insert('instances', { url: 'https://b.example/', config: JSON.stringify(config) });
-    const add = (target, type, url) =>
-      store.insert('requests', { instance, target, type, url, method: 'GET', status: 200 });
+    let asked = 0;
+    const add = (target, type, url) => {
+      const moments = JSON.stringify([(asked += 10), asked + 1, asked + 2]);
+      store.insert('requests', { instance, target, type, url, method: 'GET', status: 200, moments });
+    };
+    add(null, 'Fetch', 'https://lists.example/of-the-browser');
     add('A', 'Document', 'https://a.example/');
     add('B', 'Document', 'https://b.example/');
     add('A', 'Fetch', 'https://a.example/1');
@@ -173,6 +177,6 @@ test('only the page that is replayed has a say in a recording of several', (t) =
         .map((r) => new URL(r.url).pathname.slice(1));
   };
   assert.deepEqual(rowsOf({ recorded: true })('https://b.example/#top'), ['', 'of-a-worker', '2']);
-  assert.equal(rowsOf({ recorded: true })('https://c.example/').length, 6);
-  assert.equal(rowsOf({})('https://b.example/').length, 6);
+  assert.equal(rowsOf({ recorded: true })('https://c.example/').length, 7);
+  assert.equal(rowsOf({})('https://b.example/').length, 7);
 });
