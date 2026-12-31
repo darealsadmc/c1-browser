@@ -14,10 +14,14 @@ export const PASSES = words(
   substr substring tan tanh test toFixed toLowerCase toPrecision toReversed toSorted toSpliced toString toUpperCase
   trim trimEnd trimStart trunc unescape valueOf values with`,
 );
+// The same for functions of Promise itself. What they are given comes out of the promise, see src/taint-promises.js.
+export const PROMISES = words('all allSettled any race reject resolve try withResolvers');
 // And those that change what they are called on.
 export const CHANGES = words(
   'add clear copyWithin delete fill next pop push reverse set shift sort splice unshift return throw',
 );
+// Function -> which of its arguments say where it writes.
+export const PLACES = { copyWithin: [0, 1, 2], fill: [1, 2], set: [1], splice: [0, 1] };
 export const isView = (name) => /^[gs]et(Big)?(Int|Uint|Float)\d+$/.test(name); // Of a DataView
 // These call a function they are given, and what that one gives goes into their result.
 export const CALLS = words(
@@ -28,6 +32,14 @@ export const CALLS = words(
 export const JOINS = words('concat join replace replaceAll stringify toString');
 // These call a function they are given with one entry of a list after the other.
 export const EACH = words('every filter find findIndex flatMap forEach map some');
+// What the first parameters of a function are that these call: an entry, the place of one, or what it gave before.
+export const GIVES = {
+  ...Object.fromEntries([...EACH, 'findLast', 'findLastIndex'].map((name) => [name, ['entry', 'at']])),
+  reduce: ['before', 'entry', 'at'],
+  reduceRight: ['entry', 'entry', 'at'],
+  sort: ['entry', 'entry'],
+  toSorted: ['entry', 'entry'],
+};
 // These give one entry of a list or Map, and nobody can say which one without following every entry.
 export const TAKES = words('at find findLast get pop shift');
 // Everything in what these give is made of the one text or list that they are given.

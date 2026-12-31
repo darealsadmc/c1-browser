@@ -81,6 +81,130 @@ test('all of a list has all that is in it, for certain', { skip }, async () => {
 
 // --- Random programs ---
 
+// What a built-in gives to a function that it runs. [program, sources of what is handed out]; q has a reading in it.
+const [SURELY, MAYBE] = ['Math.random:value', 'Math.random:maybe'];
+const GIVEN = {
+  'a Map taken apart': ['Array.from(new Map([["k", q], ["j", 5]]), ([k, v]) => k + v).join()', MAYBE],
+  'a Map as pairs': ['Array.from(new Map([["k", q], ["j", 5]]), (e) => e[1]).join()', MAYBE],
+  'a Map spread': ['[...new Map([["k", q]])].map(([k, v]) => k + v).join()', MAYBE],
+  'forEach of a Map': ['let s = ""; new Map([["k", q]]).forEach((v, k) => { s += k + v; }); s', MAYBE],
+  'forEach of a Set': ['let s = ""; new Set([q]).forEach((v) => { s += v; }); s', MAYBE],
+  'a Map of constants': ['Array.from(new Map([["k", 4], ["j", 5]]), ([k, v], n) => k + v + n).join()'],
+  'a place': ['Array.from({ length: 3 }, (_, n) => n + q.length * 0).join()', SURELY],
+  'only a place': ['q; Array.from({ length: 3 }, (_, n) => n).join()'],
+  'an object like a list': ['Array.from({ length: 2, 0: "a", 1: q }, (x) => x).join()', MAYBE],
+  letters: ['Array.from("x" + q, (c) => c).slice(3).join("")', SURELY],
+  'letters without a reading': ['Array.from("ab" + q, (c) => c)[1]'],
+  'letters of two units': ['Array.from("\u{1f600}a" + q, (c) => c)[1]'],
+  'codes of letters': ['Uint8Array.from("x" + q, (c) => c.charCodeAt(0))[4]', SURELY],
+  'a code without a reading': ['Uint8Array.from("x" + q, (c) => c.charCodeAt(0))[0]'],
+  'reduce with a start': ['[3, 1].reduce((a, x, n) => a + x + n, q)', SURELY],
+  'reduce without a start': ['["a", q, "b"].reduce((a, x) => a + x)', SURELY],
+  'reduce of constants': ['q; [3, 1].reduce((a, x, n) => a + x + n, 0)'],
+  reduceRight: ['[3, 1].reduceRight((a, x, n) => a + x + n, q)', MAYBE],
+  sort: ['let s = ""; [q, "b"].sort((a, b) => { s += a; return 0; }); s', MAYBE],
+  'sort of constants': ['q; [3, 1, 2].sort((a, b) => a - b).join()'],
+  // Functions that run a callback leave out the holes of a list
+  'holes behind the end': ['const l = [1, 2]; l[4] = q; let s = ""; l.forEach((x) => { s += x; }); s', MAYBE],
+  'holes in a literal': ['let s = ""; [1, , q].map((x) => { s += x; }); s', MAYBE],
+  'holes in a new list': ['const l = new Array(5); l[3] = q; let s = ""; l.some((x) => { s += x; }); s', MAYBE],
+  'holes for reduce': ['const l = [1, 2]; l[4] = q; l.reduce((a, x) => a + x, "")', MAYBE],
+  'holes for reduce without a start': ['[, q, , "b"].reduce((a, x) => a + x)', MAYBE],
+  'holes for filter': ['[1, , q].filter((x) => x !== 1)[0]', MAYBE],
+  'holes and objects': [
+    'const l = [{ a: 1 }]; l[2] = { a: q }; let s = ""; l.forEach((x) => { s += x.a; }); s',
+    SURELY,
+  ],
+  'holes and constants': ['q; const l = [1, 2]; l[4] = 3; let s = ""; l.forEach((x) => { s += x; }); s'],
+  'a list without holes': ['let s = ""; [1, q, 3].forEach((x) => { s = x; }); s'],
+  'a generator': ['Array.from((function* () { yield q; })(), (x) => x).join()', SURELY],
+  'objects from JSON': ['JSON.parse(JSON.stringify([{ a: q }])).map((x) => x.a).join()', MAYBE],
+};
+for (const [name, [code, want]] of Object.entries(GIVEN))
+  test(`a function that a built-in runs is given: ${name}`, { skip }, async () => {
+    const from = await handedOut(`const q = 'q-' + ${R}; Symbol.for(String(eval(${JSON.stringify(code)})));`);
+    assert.deepEqual(new Set(from.map(([, one]) => one)), new Set(want ? [want] : []));
+  });
+
+// What stands in a list after a write is there because of what chose the place. r is 0 or 1.
+const PLACED = {
+  // [program, sources of what is handed out]
+  'read before': ['const l = [1, 2]; l[0]; l[1]; l[r]', 'choice'],
+  'read before in a loop': ['const l = [1, 2]; for (let n = 0; n < 2; n++) l[n]; l[r % 2]', 'choice'],
+  'a name read before': ['const o = { a: 5, b: 6 }; o.a + o.b; o["ab"[r]]', 'choice'],
+  'bytes read before': ['const l = new Uint8Array([5, 6]); l[0] + l[1]; l[r]', 'choice'],
+  'a Map read before': ['const l = new Map([[0, 5], [1, 6]]); l.get(0) + l.get(1); l.get(r)', 'choice'],
+  'letters read before': ['const l = "xy"; l[0] + l[1]; l[r]', 'choice'],
+  'read twice by numbers': ['const l = [1, 2]; let n = 1; l[0]; l[n - 1]'],
+  written: ['const l = [1, 2]; l[r] = 9; l[r]', 'choice'],
+  'one entry': ['const l = [1, 2]; l[r] = 9; l[0]', 'choice'],
+  'the other entry': ['const l = [1, 2]; l[r] = 9; l[1]', 'choice'],
+  join: ['const l = [1, 2]; l[r] = 9; l.join()', 'choice'],
+  codes: ['const l = [65, 66]; l[r] = 67; String.fromCharCode(...l)', 'choice'],
+  iterated: ['const l = [1, 2]; l[r] = 9; let s = ""; for (const x of l) s += x; s', 'choice'],
+  copied: ['const l = [1, 2]; l[r] = 9; [...l][0]', 'choice'],
+  reversed: ['const l = [1, 2]; l[r] = 9; l.reverse(); l[1]', 'choice'],
+  'an entry of its own': ['const l = [1, 2], o = [5]; l[r] = l[1 - r]; l[0] + o[0]', 'choice'],
+  'an object as a table': ['const l = { 0: 1, 1: 2 }; l[r] = 9; l[0]', 'choice'],
+  splice: ['const l = [1, 2, 3]; l.splice(r, 1, 9); l.join()', 'choice'],
+  'cut off by splice': ['[1, 2, 3].splice(r, 1)[0]', 'choice'],
+  slice: ['[1, 2, 3].slice(r)[0]', 'choice'],
+  bytes: ['const l = new Uint8Array(2); l[r] = 9; l[0]', 'choice'],
+  'bytes joined': ['const l = new Uint8Array(2); l[r] = 9; l.join()', 'choice'],
+  'bytes copied': ['const l = new Uint8Array(2); l[r] = 9; new Uint8Array(l)[1]', 'choice'],
+  'bytes sliced': ['const l = new Uint8Array(2); l[r] = 9; l.slice()[1]', 'choice'],
+  'as a larger number': ['const l = new Uint8Array(2); l[r] = 9; new Uint16Array(l.buffer)[0]', 'choice'],
+  'bytes: fill': ['const l = new Uint8Array(3); l.fill(9, r); l.join()', 'choice'],
+  'bytes: set': ['const l = new Uint8Array(3); l.set([9], r); l.join()', 'choice'],
+  'bytes: copyWithin': ['const l = new Uint8Array([1, 2, 3]); l.copyWithin(r, 1); l.join()', 'choice'],
+  'bytes: slice': ['new Uint8Array([1, 2, 3]).slice(r)[0]', 'choice'],
+  DataView: ['const l = new Uint8Array(3); new DataView(l.buffer).setUint8(r, 9); l.join()', 'choice'],
+  subarray: ['new Uint8Array([1, 2, 3]).subarray(r)[0]', 'choice'],
+  'written to a subarray': ['const l = new Uint8Array(3); l.subarray(r)[0] = 9; l.join()', 'choice'],
+  'a window': ['new Uint8Array(new Uint8Array([1, 2, 3]).buffer, r)[0]', 'choice'],
+  // What is there whatever was chosen
+  'written later': ['const l = [1, 2]; l[r] = 9; l[0] = 5; l[0]'],
+  'bytes written later': ['const l = new Uint8Array(2); l[r] = 9; l[0] = 5; l[0]'],
+  'another list': ['const l = [1, 2], o = [5]; l[r] = 9; o[0]'],
+  'only a window': ['const l = new Uint8Array([1, 2]); l.subarray(r); l.join()'],
+  'a place without a reading': ['const l = [1, 2], n = [1]; l[n[0]] = 9; l.join()'],
+  'another field': ['const l = { a: 1 }; l["x" + r] = 9; l.a'],
+};
+for (const [name, [code, how]] of Object.entries(PLACED))
+  test(`a place that a reading chose: ${name}`, { skip }, async () => {
+    const from = await handedOut(`const r = (${R} * 2) | 0; Symbol.for(String(eval(${JSON.stringify(code)})));`);
+    assert.deepEqual(new Set(from.map(([, one]) => one)), new Set(how ? [`Math.random:${how}`] : []));
+  });
+
+test('what a function is given with `...` keeps its sources, whatever is spread', { skip }, async () => {
+  const said = async (code) => {
+    const [found] = await handedOut(`const r = ${R}, all = (...a) => a.join('_'); Symbol.for(String(${code}));`);
+    return found?.[1] ?? 'constant';
+  };
+  const [sure, may] = ['Math.random:value', 'Math.random:maybe'];
+  const wanted = {
+    'all(...new Float64Array([r, 2]))': sure,
+    'all(...new Float64Array([r, 2])).split("_")[1]': 'constant',
+    '((...a) => a[1])(...new Float64Array([r, 2]))': 'constant',
+    '(function () { return arguments[1]; })(0, ...new Float64Array([r, 2]))': sure,
+    'all(1, ...String(r))': sure,
+    'all(1, ..."abc")': 'constant',
+    '((...a) => a[2])(1, ...("x" + r))': sure,
+    '((...a) => a[1])(1, ...("x" + r))': 'constant',
+    'all(1, ...new Set([r, 2]))': sure,
+    '((...a) => a[1])(1, ...new Set([r, 2]))': may,
+    'all(1, ...new Map([[r, 2]]))': sure,
+    'all(1, ...[r].values())': sure,
+    'all(1, ...(function* () { yield r; })())': sure,
+    'all(1, ...new Set([5, 2]))': 'constant',
+    'new (class { constructor(...a) { this.a = a; } })(1, ...String(r)).a.join("")': sure,
+    'all.call(null, 1, ...new Set([r]))': sure,
+  };
+  const found = {};
+  for (const code of Object.keys(wanted)) found[code] = await said(code);
+  assert.deepEqual(found, wanted);
+});
+
 function programs(seed) {
   let state = seed;
   let next = 1000;
