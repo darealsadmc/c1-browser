@@ -219,6 +219,23 @@ for (const [name, [code, how]] of Object.entries(CHOSEN))
     );
     assert.deepEqual(new Set(from.map(([, one]) => one)), new Set(how ? [`Math.random:${how}`] : []));
   });
+// every() and some() stop at the first no or yes, so each answer before the last one had a part in it.
+const ASKED = {
+  // [program, sources of what is handed out]
+  every: ['[r, 1].every((x) => x === 1 || x === 0)', 'choice'],
+  'every, asked for the last': ['[r, 1].map((x) => x + 1).every((x) => x > 0)', 'choice'],
+  some: ['[r, 0].some((x) => x === 2)', 'choice'],
+  'some of bytes': ['new Uint8Array([r, 0]).some((x) => x === 2)', 'choice'],
+  'three entries': ['[1, r, 2, 0].some((x) => x === 3)', 'choice'],
+  'of constants': ['[1, 0].some((x) => x === 2)'],
+  'behind the one that stopped it': ['[2, r].some((x) => x === 2)'],
+  'reduce, which never stops': ['[r, 5].reduce((a, b) => b)'],
+};
+for (const [name, [code, how]] of Object.entries(ASKED))
+  test(`each answer has a part: ${name}`, { skip }, async () => {
+    const from = await handedOut(`const r = (${R} * 2) | 0; Symbol.for(String(eval(${JSON.stringify(code)})));`);
+    assert.deepEqual(new Set(from.map(([, one]) => one)), new Set(how ? [`Math.random:${how}`] : []));
+  });
 // Written to an object, or under a name, that a reading chose: with the other one it would stand somewhere else.
 const WROTE = {
   // [program, sources of what is handed out]

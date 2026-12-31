@@ -315,6 +315,9 @@ export class Taint {
     // What reduce(), every() and the like give is what the last run gave, and a longer list has another last one.
     const count = callee?.v?.what === 'native' && this.#counts.get(receiver?.v?.id);
     if (count && gone.acc.v !== undefined) gone.acc = picked(gone.acc, count);
+    // That there was a last run at all is what the ones before it decided.
+    if (isNative(callee?.v) && known.ASKS.has(callee.v.about) && from.size)
+      gone.acc = picked(gone.acc, fixed(asChoice(from)));
   }
   // A built-in runs this function for the entries of a list, Map or Set, or for the letters of a text: { of, at, some,
   // before }. `at` is which entry it is, if that is known, `some` stands for one of them, and `before` is what the last
