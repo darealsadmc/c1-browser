@@ -3,6 +3,7 @@
 
 use crate::fault::Fault;
 use crate::steps::{CALCULATE, CHANGE, COMPARE, FIXED, LAST, TYPE, WITH_NUMBER};
+use crate::value::big::Big;
 use crate::value::{Texts, Val, SIGNS, TYPES};
 use std::collections::HashMap;
 
@@ -65,7 +66,11 @@ impl<'a> Bytes<'a> {
                 *things += 1;
                 Val::Thing(*things)
             }
-            7 => Val::Other, // A BigInt
+            7 => {
+                let is_below = self.number()? != 0;
+                let pieces = (0..self.number()?).map(|_| self.number()).collect::<Result<_, _>>()?;
+                texts.big(Big::new(is_below, pieces))
+            }
             _ => return Err(Fault::Tables("a constant of no known kind")),
         })
     }
@@ -142,7 +147,9 @@ pub fn programs(bytes: &mut Bytes, texts: &mut Texts) -> Result<HashMap<u32, Pro
         }
         let mut constants = Vec::new();
         for _ in 0..bytes.number()? {
-            constants.push(bytes.constant(texts, &mut things)?);
+            // Whoever only checks leaves a BigInt to V8.
+            let v = bytes.constant(texts, &mut things)?;
+            constants.push(if matches!(v, Val::BigInt(_)) { Val::Other } else { v });
         }
         if slots > MOST_SLOTS {
             return Err(Fault::Tables("a function with too many registers"));

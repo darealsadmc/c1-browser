@@ -101,6 +101,7 @@ impl<const IS_PROGRAM: bool> Digest<IS_PROGRAM> {
             Val::Bool(b) => 0x102 + b as u32,
             Val::Number(x) => of_number(x),
             Val::Text(n) => of_units(s.texts.units(n)),
+            Val::BigInt(n) => mix(0x106, of_text(&s.texts.big_of(n).text())),
             Val::Other => 0x104,
             Val::Thing(_) => 0x105,
             Val::Cut(n) => {
@@ -247,6 +248,7 @@ impl<const IS_PROGRAM: bool> Digest<IS_PROGRAM> {
                 format!("{beginning:?}")
             }
             Val::Number(x) => crate::value::text_of_number(x),
+            Val::BigInt(n) => format!("{}n", s.texts.big_of(n).text()),
             Val::Object(_) => s.object(node.v).map_or("?".into(), |o| match s.id_text(o.id) {
                 Ok(id) => format!("#{id} {}", s.words.text(o.about)),
                 Err(text) => format!("#{text}"),

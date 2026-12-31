@@ -810,6 +810,7 @@ impl<'a> State<'a> {
             Val::Number(x) => (0, if x.is_nan() { u64::MAX } else { (x + 0.0).to_bits() }),
             Val::Text(_) => (1, self.key(v).map_or(0, |key| key as u64)),
             Val::Bool(is) => (2, is as u64),
+            Val::BigInt(n) => (4, n as u64),
             _ => (3, matches!(v, Val::Null) as u64),
         };
         if self.unseen.known.len() < MOST_CELLS && self.unseen.known.insert(key) {

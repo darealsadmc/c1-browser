@@ -58,7 +58,7 @@ impl Values {
             Some(Val::Text(n)) => (6, f64::from(n)),
             Some(Val::Object(n)) => (7, f64::from(n)),
             Some(Val::Cut(n)) => (8, f64::from(n)),
-            Some(Val::Other | Val::Thing(_)) => (9, 0.0),
+            Some(Val::Other | Val::Thing(_) | Val::BigInt(_)) => (9, 0.0),
         };
         self.kinds.push(kind);
         self.numbers.push(number);
@@ -86,6 +86,7 @@ fn is_same(texts: &mut Texts, a: Val, b: Val) -> bool {
         (Val::Text(a), Val::Text(b)) => texts.is_equal(a, b),
         (Val::Object(a), Val::Object(b)) | (Val::Cut(a), Val::Cut(b)) => a == b,
         (Val::Bool(a), Val::Bool(b)) => a == b,
+        (Val::BigInt(a), Val::BigInt(b)) => a == b,
         (Val::Undefined, Val::Undefined) | (Val::Null, Val::Null) | (Val::Other, Val::Other) => true,
         _ => false,
     }

@@ -8,7 +8,7 @@ import { traceOf } from '../src/step-traces.js';
 import { skip as noCore } from './core.js';
 import { compared, FOR_PROGRAMS, partsOf, WAYS } from './core-walk.js';
 import { skip as noHook } from './hook.js';
-import { keepsOf, manyPlacesOf, middlesOf, placesOf } from './walk-programs.js';
+import { bigIntsOf, keepsOf, manyPlacesOf, middlesOf, placesOf } from './walk-programs.js';
 
 const skip = noCore || noHook;
 const [SEED, COUNT] = [Number(process.env.C1_SEED ?? 1), Number(process.env.C1_COUNT ?? 24)];
@@ -48,6 +48,13 @@ test('as many entries as are told of all lists together', { skip }, async () => 
   const [records] = await traceOf(`const all = []; let s = 0; for (let i = 0; i < 4994; i++) all[i] = i;
     for (let i = 0; i < 24; i++) { s += [[i], all].indexOf(0); if (i % 3 === 2) all.push(i); else if (i % 3) s++; } s;`);
   assert.ok(heardIn(records, KEPT, 'lists').contents > 16);
+});
+// A V8 test program before build 53 does not say what a BigInt is, and then neither side knows it.
+test('calculations with BigInts', { skip }, async () => {
+  for (const seed of seeds(COUNT)) {
+    const [records] = await traceOf(bigIntsOf(seed));
+    heardIn(records, ['as one piece', 'cut anywhere', 'as for a program', KEPT[0]], `program ${seed}`);
+  }
 });
 test('a walk from the middle', { skip }, async () => {
   const seen = { waits: 0, runs: 0, ghosts: 0 };

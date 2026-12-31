@@ -142,6 +142,10 @@ impl Keys {
                 self.of_texts[n as usize] = key;
                 key
             }
+            Val::BigInt(n) => {
+                let text = texts.big_of(n).text();
+                self.named(&text)
+            }
             Val::Undefined => self.named("undefined"),
             Val::Null => self.named("null"),
             Val::Bool(true) => self.named("true"),

@@ -242,7 +242,7 @@ const isTooBig = (v) => typeof v === 'bigint' && (v >> MOST_BITS !== 0n) && (v >
 export function calculate(op, a, b) {
   if (typeof a !== 'bigint' && typeof b !== 'bigint') return CALC[op](a, b);
   if (op === 'number' || op === '>>>') return OTHER;
-  if (!WITH_BIG.test(op) || typeof a === 'string' || typeof b === 'string') return CALC[op](a, b);
+  if (!WITH_BIG.test(op) || (op === '+' && (typeof a === 'string' || typeof b === 'string'))) return CALC[op](a, b);
   if (b !== undefined && typeof a !== typeof b) return OTHER;
   if ((op === '**' || op === '<<') && b > MOST_BITS) return OTHER;
   if (op === '>>' && b < -MOST_BITS) return OTHER;

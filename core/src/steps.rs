@@ -13,7 +13,7 @@ use std::hash::BuildHasher;
 pub const NO_CALLER: u32 = u32::MAX;
 const PROOF: usize = 300; // Entries that have to fit before the reader begins again behind a hole
 const MOST_ARGUMENTS: u64 = 300;
-const MOST_PIECES: u64 = 512; // Of a BigInt, with 32 bits each
+pub const MOST_PIECES: u64 = 512; // Of a BigInt, with 32 bits each
 const SPARE: usize = 1 << 16; // Numbers of texts and objects that a trace may have more than bytes
 const MOST_REGISTERS: usize = 1 << 25; // Of all functions that run or wait at once
 

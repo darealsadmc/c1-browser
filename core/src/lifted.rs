@@ -31,6 +31,11 @@ impl Place {
                 return Some(Place::Entry(id, Key::Index(n as u32)));
             }
             Val::Number(n) => text_of_number(n),
+            Val::BigInt(n) => {
+                let digits = all.texts.big_of(n).text();
+                let name = all.word(&digits);
+                return Some(Place::Entry(id, Key::named(all, name)));
+            }
             Val::Text(text) => return Some(Place::Entry(id, Key::named(all, text))),
             // Only the browser knows what an object is as a text. See unnamedPlace() in src/shadow.js.
             Val::Object(other) | Val::Cut(other) => format!("[{other}]"),
@@ -271,6 +276,7 @@ pub fn is_it(a: Val, b: Val) -> bool {
     match (a, b) {
         (Val::Number(a), Val::Number(b)) => a.to_bits() == b.to_bits() || (a.is_nan() && b.is_nan()),
         (Val::Bool(a), Val::Bool(b)) => a == b,
+        (Val::BigInt(a), Val::BigInt(b)) => a == b,
         (Val::Text(a), Val::Text(b)) | (Val::Object(a), Val::Object(b)) => a == b,
         (Val::Cut(a), Val::Cut(b)) | (Val::Thing(a), Val::Thing(b)) => a == b,
         _ => std::mem::discriminant(&a) == std::mem::discriminant(&b),

@@ -199,6 +199,7 @@ function ofValue(v) {
   if (typeof v === 'number') return ofNumber(v);
   if (typeof v === 'string') return ofText(v);
   if (v instanceof Ref) return mix(mix(ofId(v.id), ofText(v.what)), ofText(v.about));
+  if (typeof v === 'bigint') return mix(0x106, ofText(String(v)));
   const simple = [undefined, null, false, true].indexOf(v);
   return 0x100 + (simple >= 0 ? simple : v === OTHER ? 4 : 5);
 }

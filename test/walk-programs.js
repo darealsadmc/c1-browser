@@ -161,3 +161,79 @@ const waiting = [gives(1), gives(2)]; waiting.push(gives(3));
 let s = 0; for (let i = 0; i < 3; i++) { s += n(turn(waiting[i], i)) + work(i, 1, 2); waits(i).then((v) => { s += work(v % 3); }); s += n(turn(waiting[i % 2], s)); }
 s;`;
 }
+
+// Calculations with BigInts of all sizes, beside numbers, texts and everything else that V8 takes there or answers with
+// an error.
+export function bigIntsOf(seed) {
+  const { below, pick } = randomFrom(seed);
+  const digits = (count) => Array.from({ length: count }, () => pick([...'0123456789abcdef', '0', 'f', 'f'])).join('');
+  const small = () => `${pick(['', '-'])}${below(12)}n`;
+  const literal = () =>
+    pick([small, small, small, () => `${pick(['', '-'])}0x${digits(pick([8, 16, 16, 17, 24, 32, 40, 64]))}n`])();
+  const big = () => pick([literal, () => pick(['a', 'b', 'c', 'l[i % 3]', 'o.x', 'h']), () => pick(['a', 'b', 'c'])])();
+  const other = () =>
+    pick(['i', '1.5', '-0', 'NaN', 'Infinity', '2 ** 70', 'true', 'null', 'undefined', '{}', "''", `'${below(9)}'`, "'0x1f'", "' -7 '", "'1n'", "'q'", "'-0x5'"]); // prettier-ignore
+  const any = () => (below(4) ? big() : other());
+  const sum = () => `${big()} ${pick(['+', '-', '*', '*', '/', '%', '&', '|', '^'])} ${any()}`;
+  const value = () =>
+    pick([
+      sum,
+      sum,
+      sum,
+      () => `(${sum()}) ${pick(['+', '-', '*', '/', '%', '&', '|', '^'])} (${sum()})`,
+      () =>
+        `${big()} ${pick(['<<', '>>'])} ${pick([`${pick(['', '-'])}${below(200)}n`, `${16000 + below(800)}n`, 'BigInt(i)', '-99999999999999999999n', '1'])}`,
+      () =>
+        `(${pick(['0n', '1n', '-1n', '2n', '-3n', 'a', 'b'])}) ** ${pick([`${below(9)}n`, `${below(200)}n`, '-1n', '16383n', '16384n', '16385n', '2'])}`,
+      () => `${pick(['-', '~'])}${big().replace(/^-/, '')}`,
+      () => `-(${big()})`,
+      () => `0n ${pick(['<<', '>>', '>>>'])} ${pick(['20000n', '16384n', '16385n', '-20000n'])}`,
+      () => `${pick([`+${pick(['a', 'b'])}`, `a >>> ${big()}`, 'b >>> 1'])}`,
+      () => `BigInt.asUintN(${pick([8, 32, 64])}, ${big()})`,
+      () => `BigInt(${pick(['i', "'12'", '2 ** 60', '1.5'])})`,
+      () => `(${other()}) ${pick(['-', '*', '|', '>>', '**'])} ${big()}`,
+    ])();
+  const asked = () =>
+    pick([
+      () => `${any()} ${pick(['<', '>', '<=', '>=', '==', '!=', '===', '!=='])} ${big()}`,
+      () => `${big()} ${pick(['<', '>', '<=', '>=', '==', '===', '=='])} ${any()}`,
+      () => `!${big().replace(/^-/, '')}`,
+      () => `typeof ${big().replace(/^-/, '')} === 'bigint'`,
+      () => big(),
+    ])();
+  const text = () => pick([() => `\`\${${big()}}\``, () => `'x' + ${big()}`, () => `${big()} + '-'`, () => `String(${big()})`])(); // prettier-ignore
+  const statement = (depth) => {
+    const inner = () => statement(depth - 1);
+    const flat = [
+      () => `${pick(['a', 'b', 'c'])} = ${value()};`,
+      () => `${pick(['a', 'b', 'c'])} = ${value()};`,
+      () => `${pick(['a', 'b', 'c'])}${pick(['++', '--'])};`,
+      () => `${pick(['l[i % 3]', 'o.x', 'h', 'o[c]', 'l[1n]', 'w[0]'])} = ${value()};`,
+      () => `s += (${text()}).length;`,
+      () => `s += ${asked()} ? 1 : 2;`,
+      () => `s += n(${pick(['l[1n]', 'o[a]', 'o[5n]', 'words[a & 1n]', '[b, 1].length', 'w[1]', 'l.indexOf(a)'])});`,
+      () => `bytes[0] = ${pick(['1', 'a'])}; s += bytes[0];`,
+      () => `m.set(a, s); s += n(m.get(b));`,
+      () =>
+        `l.${pick(['sort()', 'reverse()', `fill(${big()}, 1)`, 'unshift(a)', 'copyWithin(0, 1)'])}; s += (l[0] + l[1]) % 5n ? 1 : 2;`,
+      () =>
+        `w.${pick([`fill(${big()})`, `set([${big()}, 1n])`, 'sort()'])}; s += w[0] === w[1] ? 1 : 3; bytes.fill(3); s += bytes[0];`,
+    ];
+    const deep = [
+      () => `if (${asked()}) { ${inner()} } else { ${inner()} }`,
+      () => `for (let k = 0n; k < ${1 + below(3)}n; k++) { ${inner()} l.push(k); }`,
+      () => `switch (${big()}) { case 1n: ${inner()} break; case ${literal()}: ${inner()} break; default: s++; }`,
+      () => `s += f(${big()}, ${any()});`,
+    ];
+    return `try { ${pick(depth ? [...flat, ...deep] : flat)()} } catch (e) { s++; }`;
+  };
+  const some = (count) => Array.from({ length: count }, () => statement(1)).join('\n  ');
+  return `const n = (v) => (typeof v === 'number' && v === v ? v : 1); var h = 3n; let s = 0;
+let a = 5n, b = BigInt('${1 + below(1e9)}'), c = -1n; const l = [1n, 2, -7n], o = { x: 4n, 5: 8 }, words = [6, 7];
+const w = new BigInt64Array(2), bytes = new Uint8Array(1), m = new Map();
+function f(x, y) { let i = 1; ${some(2).replaceAll('f(', 'n(')} return n(x) + (typeof y === 'bigint' ? 2 : 1); }
+for (let i = 0; i < 3; i++) {
+  ${some(8 + below(6))}
+}
+s;`;
+}

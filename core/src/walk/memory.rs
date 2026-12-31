@@ -236,7 +236,7 @@ impl<E: Eyes> Walk<'_, E> {
             }
         }
         let mut kept = node;
-        if let Some(kind) = s.entries_of(target).filter(|_| v.is_plain()) {
+        if let Some(kind) = s.entries_of(target).filter(|_| v.is_plain() && !matches!(v, Val::BigInt(_))) {
             let made = s.worked(kind, v);
             if !s.is_same(made, v) || !s.fits(node, kind) {
                 kept = s.add(Node::one(kind, node, made));

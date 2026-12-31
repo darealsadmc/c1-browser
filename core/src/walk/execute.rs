@@ -10,6 +10,7 @@ use super::state::{Caught, Frame, Pending, Register, State, Suspended, Thrown, C
 use super::words::{What, Word};
 use super::Walk;
 use crate::fault::Fault;
+use crate::value::big::Big;
 use crate::value::{Sign, Val, TYPES};
 
 const CAUGHT: i64 = 2; // The place of `e` in the scope of `catch (e)`
@@ -190,11 +191,18 @@ impl<E: Eyes> Walk<'_, E> {
         let b = self.state.constant(Val::Number(n));
         self.two(sign, a, b)
     }
+    // What `++` and `--` count by
+    fn one_for(&mut self, node: N) -> N {
+        let s = &mut self.state;
+        let is_big = matches!(s.v(node), Val::BigInt(_));
+        let one = if is_big { s.texts.big(Big::one()) } else { Val::Number(1.0) };
+        s.constant(one)
+    }
     // What `++` adds one to. What lies in memory can be a text the next time, which becomes a number first. A variable
     // of the interpreter that held a number counts something.
     fn counted(&mut self, node: N) -> N {
         let s = &mut self.state;
-        if s.is_numeric(node) {
+        if s.is_numeric(node) || matches!(s.v(node), Val::BigInt(_)) {
             return node;
         }
         if number(s.v(node)).is_some() && !s.is_in_memory(node) {
@@ -210,6 +218,7 @@ impl<E: Eyes> Walk<'_, E> {
             Val::Number(_) => type_named("number"),
             Val::Text(_) | Val::Cut(_) => type_named("string"),
             Val::Bool(_) => type_named("boolean"),
+            Val::BigInt(_) => type_named("bigint"),
             Val::Undefined => type_named("undefined"),
             v if s.is_code(v) => type_named("function"),
             _ => type_named("object"),
@@ -398,20 +407,20 @@ impl<E: Eyes> Walk<'_, E> {
             Does::True => self.state.constant(Val::Bool(true)),
             Does::False => self.state.constant(Val::Bool(false)),
             Does::Hole | Does::JumpLoop => self.state.constant(Val::Other),
-            Does::Constant => match pool(0) {
-                Val::Other => return Err(Fault::Refused("a BigInt")),
-                v => self.state.constant(v),
-            },
+            Does::Constant => self.state.constant(pool(0)),
             Does::Increase => {
-                let a = self.counted(acc);
-                self.with_number(Sign::Add, a, 1.0)
+                let (a, by) = (self.counted(acc), self.one_for(acc));
+                self.two(Sign::Add, a, by)
             }
             Does::ForInStep => {
                 let a = self.get(slot(0)?);
                 let next = self.with_number(Sign::Add, a, 1.0);
                 return self.put(slot(0)?, next);
             }
-            Does::Decrease => self.with_number(Sign::Subtract, acc, 1.0),
+            Does::Decrease => {
+                let by = self.one_for(acc);
+                self.two(Sign::Subtract, acc, by)
+            }
             Does::Negate => self.state.one(Op::Neg, acc),
             Does::BitNot => self.state.one(Op::BitNot, acc),
             Does::ToNumber if self.state.is_numeric(acc) => acc,

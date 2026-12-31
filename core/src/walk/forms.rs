@@ -50,6 +50,7 @@ fn kind_of_key(v: Val) -> u8 {
     match v {
         Val::Number(_) => 0,
         Val::Text(_) => 1,
+        Val::BigInt(_) => 3,
         _ => 2,
     }
 }
