@@ -18,6 +18,7 @@
 
 namespace blink {
 
+class Element;
 class ExecutionContext;
 class KURL;
 
@@ -33,6 +34,10 @@ CORE_EXPORT double C1Answered(ExecutionContext*, const char* api, double real);
 
 // The same for a text that a script asks for, where Blink works it out. A null text is JavaScript's null.
 CORE_EXPORT String C1AnsweredText(ExecutionContext*, const char* api, const String& real);
+// The style of an element hangs on the moment as soon as something in its document moves. C1Animated() says that something does. From then on
+// C1ComputedStyle() is C1AnsweredText(), and before it gives `real` and writes nothing: a page that measures fonts reads thousands of styles.
+CORE_EXPORT void C1Animated(ExecutionContext*);
+CORE_EXPORT String C1ComputedStyle(ExecutionContext*, const Element*, const String& real);
 // A property that a script read, set, deleted or looked for by its name, such as localStorage.id. Call it where Blink does the work: it finds out by
 // itself whether the script called a function instead, which is recorded elsewhere.
 struct C1Named {

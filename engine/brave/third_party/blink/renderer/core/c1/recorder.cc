@@ -63,6 +63,7 @@
 #include "third_party/blink/renderer/core/execution_context/execution_context.h"
 #include "third_party/blink/renderer/core/workers/worker_global_scope.h"
 #include "third_party/blink/renderer/core/dom/document.h"
+#include "third_party/blink/renderer/core/dom/element.h"
 #include "third_party/blink/renderer/core/dom/events/event_target.h"
 #include "third_party/blink/renderer/core/dom/node.h"
 #include "third_party/blink/renderer/core/fetch/request.h"
@@ -851,6 +852,20 @@ class Stream : public C1Answers::Recorder {
     base::AutoReset<bool> guard(&inside_, true);
     const auto asked = AskText(context, api);
     return asked ? answers_.OnText(*asked, api, real) : real;
+  }
+  // For as long as the document is there and not only while it moves: in a replay something can come to rest a moment earlier than it did then.
+  void Animated(ExecutionContext* context) {
+    if (inside_) return;
+    base::AutoReset<bool> guard(&inside_, true);
+    animated_.insert(Realm(context));
+  }
+  String OnStyle(ExecutionContext* context, ExecutionContext* of, const String& real) {
+    if (inside_ || animated_.empty()) return real;
+    {
+      base::AutoReset<bool> guard(&inside_, true);
+      if (!animated_.contains(Realm(of))) return real;
+    }
+    return OnText(context, c1::kComputedStyle, real);
   }
   String NextText(ExecutionContext* context, const char* api) {
     if (inside_) return {};
@@ -1772,6 +1787,7 @@ class Stream : public C1Answers::Recorder {
   std::set<uint32_t> whole_ ALLOW_DISCOURAGED_TYPE("as addresses_");  // Realms of which every call is recorded
   std::set<uint32_t> prepared_ ALLOW_DISCOURAGED_TYPE("as addresses_");
   int running_ = 0;
+  std::set<uint32_t> animated_ ALLOW_DISCOURAGED_TYPE("as addresses_");  // Realms in which something moved
   bool inside_ = false;
   bool stopped_ = false;
   bool stepping_ = false;  // Stops at the next recorded call.
@@ -2023,6 +2039,13 @@ String C1AnsweredText(ExecutionContext* context, const char* api, const String& 
   // Reading a property of localStorage comes by here and nowhere else.
   if (std::string_view(api) == c1::kStorageItem && stream.MayStop() && context) stream.MaybeStop(context->GetIsolate(), "Storage", "getItem");
   return given;
+}
+void C1Animated(ExecutionContext* context) {
+  if (C1Recording() && context) Stream::Current().Animated(context);
+}
+String C1ComputedStyle(ExecutionContext* context, const Element* element, const String& real) {
+  ExecutionContext* const of = element ? element->GetExecutionContext() : nullptr;
+  return C1Recording() && context && of ? Stream::Current().OnStyle(context, of, real) : real;
 }
 void C1ByName(ExecutionContext* context, const C1Named& named) {
   if (!C1Recording() || !context) return;

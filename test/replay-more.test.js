@@ -195,7 +195,7 @@ const HIDDEN_CLOCKS = page(`(async () => {
 const CLOCKS = {
   'performance.toJSON()': [['origin', 'json'], 'comes with build 53'],
   'the times of an animation': [['before', 'began', 'now'], 'comes with build 53'],
-  'the style of something that moves': [['style', 'byName'], 'needs the engine, see engine/pending/after-53.txt'],
+  'the style of something that moves': [['style', 'byName'], 'comes with build 53'],
   'an animation that the page set itself': [['set']],
 };
 test('clocks inside other answers are told again', { timeout: 60000 }, async (t) => {
@@ -208,4 +208,33 @@ test('clocks inside other answers are told again', { timeout: 60000 }, async (t)
     await t.test(name, { todo }, () => {
       assert.deepEqual(of(again, parts), of(first, parts), tell(again.config.replay).join('\n'));
     });
+});
+
+// Three styles in a page where nothing moves, then three after a transition began, in a document of its own.
+const STYLES = page(`var moves = false;
+(async () => {
+  const read = () => getComputedStyle(document.body).marginLeft;
+  for (const font of ['serif', 'monospace', 'fantasy']) { document.body.style.fontFamily = font; getComputedStyle(document.body).fontFamily; }
+  out.still = [read(), read(), read()];
+  if (moves) { document.body.style.transition = 'margin-left 1s'; read(); document.body.style.marginLeft = '900px'; }
+  await new Promise((r) => setTimeout(r, 100));
+  out.moved = [read(), read(), read()];
+  send();
+})();`);
+const answersOf = ({ store, config }, api) =>
+  readTapes(store.get(config.tape)).flatMap(({ apis }) => apis.get(api) ?? []);
+const stylesKept = (visit) => answersOf(visit, 'CSSStyleDeclaration.computed');
+test('styles are kept only where something moves', { timeout: 60000 }, async (t) => {
+  const still = await (await site(t, STYLES))();
+  if (old(t, still)) return;
+  assert.equal(stylesKept(still).length, 0);
+  const svg = '<svg><rect id=r><animate attributeName=opacity from=0 to=1 dur=9s /></rect></svg>';
+  await t.test('and there the animation of an SVG counts too', { todo: 'comes with build 53' }, async (t) => {
+    const moving = await (await site(t, STYLES.replace('<body>', `<body>${svg}`)))();
+    assert.ok(stylesKept(moving).length > 0);
+  });
+  await t.test('and there they are kept', { todo: 'comes with build 53' }, async (t) => {
+    const moving = await (await site(t, STYLES.replace('var moves = false', 'var moves = true')))();
+    assert.ok(stylesKept(moving).length > 0);
+  });
 });

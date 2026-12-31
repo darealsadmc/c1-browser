@@ -175,7 +175,7 @@ const times = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 // What a page can read without the recording knowing of it, as far as somebody found it: docs/REPLAY.md, "What is not
 // recorded".
 export const UNRECORDED =
-  'What is not recorded can differ. Known so far: performance.toJSON() and times of an animation before build 53, the computed style of something that moves, the boundary of a FormData body, and in WebRTC the session number, the ice-ufrag and the certificate. There can be more.';
+  'What is not recorded can differ. Known so far: performance.toJSON(), times of an animation and the computed style of something that moves before build 53, the boundary of a FormData body, and in WebRTC the session number, the ice-ufrag and the certificate. There can be more.';
 const place = (w) => (w ? ` at ${w.url || 'code without an address'}:${w.line}:${w.column}` : '');
 
 // The report in short sentences.

@@ -69,6 +69,7 @@ before that reading, and code that waits for a moment would then never see it co
 | plain objects and lists: `navigator.languages`, `resolvedOptions()` | made again from their JSON when they differ. Compared only when something in them could not be written down. `undefined` in them comes back as `null` |
 | what a promise becomes, for the APIs in `kPromised`: `getHighEntropyValues`, `storage.estimate`, `decodingInfo`, `crypto.subtle.encrypt` and more | put in place. Kept under names such as `StorageManager.estimate result 3`, the fourth promise of this API. One that was broken is not turned into a kept one, or the other way round |
 | `localStorage.name` and `getItem` | put in place, both as `Storage.getItem` |
+| what `getComputedStyle` says, from the first animation or transition of the document on, also the `<animate>` of an SVG | put in place, both ways to ask as `CSSStyleDeclaration.computed`. Before that nothing is kept, because pages that measure fonts read thousands. |
 | the address of a blob | the browser process keeps the blob under the recorded address. A new one is made when that is taken; for a `MediaSource` always |
 | other objects | the real one. What is read from it has answers of its own |
 
@@ -146,7 +147,7 @@ the APIs above is made anew. These were found by reading them in a recording and
 |---|---|
 | `performance.toJSON()`, up to build 52 | holds the time origin and the timing of the page |
 | `startTime` and `currentTime` of an animation, up to build 52 | come from the clock of the renderer |
-| computed style of something that moves | follows from the moment it is read |
+| computed style of something that moves, before build 53 | follows from the moment it is read |
 | the boundary of a `FormData` body, in its text and in `content-type` | random, made by Blink outside of `kAnswered` |
 | names, files, descriptions and types of plugins (`Plugin`, `MimeType`) with Brave's shields on | made up by the key of the shields |
 | session number and `ice-ufrag` of an `RTCPeerConnection` offer, and the `RTCCertificate` | random, made by WebRTC |

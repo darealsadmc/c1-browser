@@ -50,7 +50,7 @@ inline constexpr Watch kAnswered[] = {
 };
 // What is told where Blink works it out and not at its door: a page reads localStorage.name and localStorage.getItem('name') there alike.
 // The address of a blob has to be known before the blob is made.
-inline constexpr char kStorageItem[] = "Storage.getItem", kBlobAddress[] = "URL.createObjectURL";
+inline constexpr char kStorageItem[] = "Storage.getItem", kBlobAddress[] = "URL.createObjectURL", kComputedStyle[] = "CSSStyleDeclaration.computed";
 constexpr bool AnsweredAtSource(std::string_view interface_name, std::string_view name) {
   return (interface_name == "Storage" && name == "getItem") || (interface_name == "URL" && name == "createObjectURL");
 }
