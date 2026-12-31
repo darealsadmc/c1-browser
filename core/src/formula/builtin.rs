@@ -1,6 +1,7 @@
 //! Functions of the language that depend on nothing but what they are given.
 
-use super::Formulas;
+use super::kind::Kind;
+use super::{Formulas, F};
 use crate::value::{int32, number_of_text, Val};
 
 /// The functions of Math in the V8 of this build
@@ -49,7 +50,22 @@ fn from_end(n: f64, length: usize) -> usize {
     (if n < 0.0 { (length + n).max(0.0) } else { n.min(length) }) as usize
 }
 
+/// Whether it only reads what it is called on and what it gets
+fn only_reads(name: &str) -> bool {
+    const ALL: &str = " at charAt charCodeAt codePointAt concat fromCharCode fromCodePoint includes indexOf join \
+        lastIndexOf slice substr substring ";
+    is_of_math(name) || is_in(ALL, name)
+}
+
 impl Formulas {
+    /// Whether this is a call that can change something others see
+    pub fn can_change(&mut self, f: F) -> bool {
+        match self.kind(f) {
+            Kind::INVOKE | Kind::NEW => true,
+            Kind::CALL => !self.name(f, 0).is_some_and(|name| only_reads(&name)),
+            _ => false,
+        }
+    }
     /// Nothing means that it cannot be worked out here.
     pub fn call(&mut self, name: &str, this: Option<Val>, args: &[Val]) -> Option<Val> {
         if args.iter().any(|v| !v.is_plain() || matches!(v, Val::Thing(_))) {

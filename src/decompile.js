@@ -533,7 +533,7 @@ export function printer(names) {
 }
 
 // `a[a.length] = x; a.length = a.length + 1` is a.push(x).
-function pushes(body) {
+export function pushes(body) {
   const out = [];
   for (const s of body) {
     const count = isLonger(s) ? s.f[2][1] : 0;
@@ -908,12 +908,12 @@ function functionOf({ lifted, explained, guests, naming }, guest) {
     names,
     blocks: [...bodies.values()].flat(),
     // Only when all names are settled.
-    lines: () => linesOf(bodies, entry, names, takes),
+    lines: () => linesOf(bodies, entry, names, takes, guests.shared),
     missing,
     assumed,
     rests,
     leftOut,
-    needs: needsOf(sharedFormulas(bodies, takes), names, live, writtenIn(bodies)),
+    needs: needsOf(sharedFormulas(bodies, takes, guests.shared), names, live, writtenIn(bodies)),
     listing: () => {
       const all = instructions.flatMap((b) => b.ways.flatMap(formulasIn));
       return listing(instructions, found, withObjects(names, all, { initial, program: run.memory }));
@@ -923,26 +923,27 @@ function functionOf({ lifted, explained, guests, naming }, guest) {
   };
 }
 
-// The variables of a function that openFrames() made: its parameters, and all that it writes to.
-function localsOf(blocks, takes) {
+// The variables of a function that openFrames() made: all that it writes to but its parameters and what other runs of
+// the interpreter use as well.
+function localsOf(blocks, takes, shared) {
   const written = blocks.flatMap((b) => b.body).flatMap((s) => [s.to, ...(s.flag ? [s.flag] : [])]);
-  const names = new Map(written.filter(([op]) => op === 'var').map((f) => [str(f), f]));
+  const names = new Map(written.filter(([op, name]) => op === 'var' && !shared.has(name)).map((f) => [str(f), f]));
   for (const f of takes) names.delete(str(f));
   return [...names.values()];
 }
 // What the functions of a program use that is not only their own.
-function sharedFormulas(bodies, takes) {
+function sharedFormulas(bodies, takes, shared) {
   return [...bodies].flatMap(([id, blocks]) => {
     const formulas = formulasOf(blocks);
     if (!takes.has(id)) return formulas;
-    const own = new Set([...takes.get(id), ...localsOf(blocks, takes.get(id))].map(str));
+    const own = new Set([...takes.get(id), ...localsOf(blocks, takes.get(id), shared)].map(str));
     return formulas.map((f) => change(f, (g) => (own.has(str(g)) ? num(0) : g)));
   });
 }
 const MOST_BLOCKS = 5000;
 const isTooLarge = (bodies) => [...bodies.values()].reduce((sum, blocks) => sum + blocks.length, 0) > MOST_BLOCKS;
 
-function linesOf(bodies, entry, names, opened) {
+function linesOf(bodies, entry, names, opened, shared) {
   const { show, statement } = printer(names);
   const lines = [];
   const about = interfaces(bodies, entry);
@@ -958,7 +959,7 @@ function linesOf(bodies, entry, names, opened) {
     const tree = structure(blocks, isMain ? entry : id);
     if (opened.has(id)) {
       const args = opened.get(id).map((f) => show(f));
-      const locals = localsOf(blocks, opened.get(id)).map((f) => show(f));
+      const locals = localsOf(blocks, opened.get(id), shared).map((f) => show(f));
       lines.push({ text: `  const ${nameOf(id)} = (${args.join(', ')}) => {`, pc: Number.parseInt(id, 10) });
       if (locals.length) lines.push({ text: `    let ${locals.sort(inOrderOfName).join(', ')};` });
     } else if (!isMain) {
@@ -1346,7 +1347,7 @@ function carried(bodies, places, entry, says, first) {
 }
 
 // `takes`: the parameters of functions that have variables of their own, see src/call-frames.js.
-function shortest(bodies, places, entry, takes) {
+export function shortest(bodies, places, entry, takes) {
   let live = shorten(bodies, places, entry, takes);
   for (let changed = true; changed;) {
     const gathers = (blocks) => [gatherArguments(blocks, places), callDirectly(blocks)].includes(true);

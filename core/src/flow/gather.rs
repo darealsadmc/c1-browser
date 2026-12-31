@@ -1,8 +1,8 @@
 //! Several statements that say one thing: a choice between two values, and a list that is only filled for a call.
 
-use super::order::ways_into;
+use super::order::{join, reachable, ways_into};
 use super::places::Places;
-use super::{made_of, Block, End, Id, Statement};
+use super::{made_of, Block, End, Function, Id, Statement};
 use crate::formula::kind::Kind;
 use crate::formula::{Item, F};
 use crate::value::Val;
@@ -20,6 +20,33 @@ struct InAll {
     in_ends: u64,
 }
 impl Places<'_> {
+    /// Everything that makes blocks shorter, until nothing changes any more. Gives what has to be right at the
+    /// beginning.
+    pub fn shortest(
+        &mut self,
+        functions: &mut [Function],
+        main: Id,
+        takes: &HashMap<Id, Vec<F>>,
+        next_id: &mut dyn FnMut() -> u32,
+    ) -> Vec<F> {
+        loop {
+            let live = self.shorten(functions, main, takes);
+            let mut is_changed = false;
+            for one in functions.iter_mut() {
+                is_changed |= self.gather_arguments(&mut one.blocks);
+                is_changed |= self.call_directly(&mut one.blocks);
+            }
+            for one in functions.iter_mut() {
+                if self.gather_choices(&mut one.blocks, one.entry, next_id) {
+                    one.blocks = join(reachable(std::mem::take(&mut one.blocks), one.entry), one.entry);
+                    is_changed = true;
+                }
+            }
+            if !is_changed {
+                return live;
+            }
+        }
+    }
     /// `if (a) x = b; else x = c;` is one statement, whatever instructions it was made of. Gives whether it found any.
     /// `next_id`: of a statement
     pub fn gather_choices(&mut self, blocks: &mut [Block], entry: Id, next_id: &mut dyn FnMut() -> u32) -> bool {

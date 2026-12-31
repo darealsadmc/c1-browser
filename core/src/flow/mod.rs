@@ -1,12 +1,18 @@
 //! Fewer statements: what a decompiler does between the instructions of a machine and code that a person reads. The
 //! same as src/flow.js.
 
+pub mod carried;
 pub mod fold;
+pub mod frames;
 pub mod gather;
+pub mod held;
+pub mod known;
+pub mod letters;
 pub mod live;
 pub mod order;
 pub mod places;
 pub mod shorten;
+pub mod structure;
 
 use crate::formula::F;
 
@@ -28,6 +34,8 @@ pub struct Statement {
     pub runs: Option<Id>,
     /// A variable that says whether it threw
     pub flag: Option<F>,
+    /// It is `list.push(f)` for this list.
+    pub push: Option<F>,
     /// The addresses of the instructions that it was made of, each once
     pub made_of: Vec<f64>,
 }
@@ -44,6 +52,8 @@ pub struct Last {
     /// It goes back to whoever called the function.
     pub is_back: bool,
     pub returns: Option<F>,
+    /// What it returns are places in which the interpreter leaves its result, and no value.
+    pub is_left: bool,
     /// Why nothing is known behind it
     pub stop: Option<String>,
     pub made_of: Vec<f64>,

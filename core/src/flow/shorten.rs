@@ -22,6 +22,8 @@ struct Use {
 /// Where the value of a statement is used until its place gets another one
 struct Uses {
     all: Vec<Use>,
+    /// It was made of something that others can change.
+    is_shared: bool,
     /// Its place got another value in the same block.
     is_ended: bool,
     /// Nothing it was made of has changed up to there.
@@ -234,6 +236,8 @@ impl Places<'_> {
                 continue;
             }
             let is_blocked = seen.is_ended || seen.is_hidden || !seen.is_clear || total > 0 || in_end == 0;
+            let is_late = |returns: F| seen.is_shared && self.is_behind_call([returns], s.to);
+            let is_blocked = is_blocked || matches!(&b.end, End::Last(last) if last.returns.is_some_and(is_late));
             if is_blocked || s.is_kept && !self.can_return(b, n) {
                 continue;
             }
@@ -326,6 +330,37 @@ impl Places<'_> {
         }
         Before::Never
     }
+    /// Whether something that can change others runs before one of the places where `place` stands in these formulas.
+    /// They are worked out one after the other, and each from its first part to its last.
+    fn is_behind_call(&mut self, formulas: impl IntoIterator<Item = F>, place: F) -> bool {
+        #[derive(Clone, Copy, Default)]
+        struct About {
+            has_call: bool,
+            has_place: bool,
+            /// The place stands behind a call in here.
+            is_behind: bool,
+        }
+        let join = |a: About, b: About| About {
+            has_call: a.has_call || b.has_call,
+            has_place: a.has_place || b.has_place,
+            is_behind: a.is_behind || b.is_behind || a.has_call && b.has_place,
+        };
+        let mut all: HashMap<F, About> = HashMap::new();
+        let mut sum = About::default();
+        for f in formulas {
+            for one in self.all.within(f) {
+                let about = if one == place {
+                    About { has_place: true, ..About::default() }
+                } else {
+                    let inside = self.all.parts(one).fold(About::default(), |sum, part| join(sum, all[&part]));
+                    About { has_call: inside.has_call || self.all.can_change(one), ..inside }
+                };
+                all.insert(one, about);
+            }
+            sum = join(sum, all[&f]);
+        }
+        sum.is_behind
+    }
     /// Whether a call can stand where its result is used: it is always made there, and nothing is looked up before it
     /// that it could change
     fn is_in_turn(&self, formulas: &[F], place: F) -> bool {
@@ -372,7 +407,7 @@ impl Places<'_> {
         };
         let inputs: Vec<F> = self.all.within(s.f).into_iter().filter(is_input).collect();
         let is_shared = inputs.iter().any(|g| !self.all.is_place(*g) || !self.is_own(*g));
-        let mut out = Uses { all: Vec::new(), is_ended: false, is_clear: true, is_hidden: false };
+        let mut out = Uses { all: Vec::new(), is_shared, is_ended: false, is_clear: true, is_hidden: false };
         for (at, o) in b.body.iter().enumerate().skip(n + 1) {
             let inside = self.all.cell(o.to);
             let mut times = self.count(o.f, s.to);
@@ -383,7 +418,9 @@ impl Places<'_> {
             out.is_hidden |= run.as_ref().is_some_and(|run| run.reads.iter().any(|g| self.may_be(*g, s.to)));
             out.is_hidden |= o.is_wild || times == 0 && self.reads(o.to, o.f, s.to);
             if times > 0 {
-                out.all.push(Use { at, times, is_clear: out.is_clear });
+                let formulas = inside.into_iter().flat_map(|(list, key)| [list, key]).chain([o.f]);
+                let is_late = is_shared && o.is_kept && self.is_behind_call(formulas, s.to);
+                out.all.push(Use { at, times, is_clear: out.is_clear && !is_late });
             }
             let mut writes = vec![(o.to, Some(o.f))];
             writes.extend(o.flag.map(|flag| (flag, None)));
