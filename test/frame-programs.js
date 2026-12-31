@@ -166,7 +166,7 @@ export function programOf(seed) {
     const all = [first, ...blocks, last];
     // Another way out, which gives something else or does something else
     if (!isMain && !below(3)) {
-      const given = () => pick([formula, () => ['call', pick(['indexOf', 'includes']), num('xyz'), atom()], () => ['global', pick(['Math', 'JSON'])]])(); // prettier-ignore
+      const given = () => pick([formula, () => ['call', pick(['indexOf', 'includes']), num('xyz'), atom()], () => ['global', pick(['Math', 'JSON'])], () => num(pick([null, undefined, NaN, 0, -0]))])(); // prettier-ignore
       last.body[0] = put(v('out'), given());
       const other = { id: id(count + 2), pc: 98, body: [put(v('out'), given()), ...way.leave()], end: { back: true } };
       if (!below(4)) other.body.unshift(put(v('r1'), num(1)));
@@ -208,7 +208,7 @@ class List {
   }
 }
 const isList = (x) => x instanceof List;
-const show = (x) => (isList(x) ? `[${x.length}]` : `${typeof x} ${String(x)}`);
+const show = (x) => (isList(x) ? `[${x.length}]` : `${typeof x} ${Object.is(x, -0) ? '-0' : String(x)}`);
 /** What a program does, or null if it takes too long. `takes` and `begins` are those of openFrames(). */
 export function behaviour({ entry, bodies, takes = new Map(), begins = new Map() }, given) {
   const log = [];
