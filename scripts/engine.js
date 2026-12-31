@@ -29,7 +29,7 @@ const SHARED = [
   'turns.h',
   'wasm_calls.h',
 ];
-const HOOK_TEST = ['run.cc', 'host_inputs.h']; // Of the test program for the V8 hook, not of the browser
+const HOOK_TEST = ['run.cc', 'host_inputs.h', 'page_functions.h']; // Of the test program for the V8 hook, not of the browser
 // Files of Chromium's that we change. Brave changes many others itself, so ours are named rather than guessed.
 const CHROMIUM = [
     'content/browser/webui/url_data_manager_backend.cc',

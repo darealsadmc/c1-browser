@@ -5,8 +5,11 @@
 //   --calls[=all]   with --trace: every call and return, see calls.h; `all`: also those of built-in functions
 //   --fetch=S.O     with --trace: copies of the program read by the bytecode at offset O of the function that begins at S
 //   --setup=FILE    a script to run first, in the same page, without tracing it
+//   --module        the script is a module. It can export and await, and import nothing
 //   --memory=MB     the most memory it may commit. The first line it prints is then "memory limit MB". When that is not enough it prints
 //                   "memory limit reached" and ends with 77
+// It has what page_functions.h lists and nothing else of a page. When the script throws it prints "threw " and the error, and below that
+// "at 3:14", the line and column, with " of made code" behind it when that was no code of the script itself but of an eval() in it.
 //   --peak          say at the end how much it had committed at most
 #include <cstdio>
 #include <fstream>
@@ -15,6 +18,7 @@
 
 #include "host_inputs.h"
 #include "libplatform/libplatform.h"
+#include "page_functions.h"
 #include "tracer.h"
 #include "v8.h"
 
@@ -66,6 +70,41 @@ bool LimitMemory(size_t megabytes) {
   return job && SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof(limits)) && AssignProcessToJobObject(job, GetCurrentProcess());
 }
 
+v8::Local<v8::String> TextOf(v8::Isolate* isolate, const std::vector<uint8_t>& bytes) {
+  return v8::String::NewFromUtf8(isolate, reinterpret_cast<const char*>(bytes.data()), v8::NewStringType::kNormal, static_cast<int>(bytes.size())).ToLocalChecked();
+}
+
+// `script`: the number of the one that was asked for, or 0 when there is none because it could not be compiled.
+void PrintThrown(v8::Isolate* isolate, v8::Local<v8::Context> context, v8::Local<v8::Value> error, v8::Local<v8::Message> message, int script) {
+  std::printf("threw %s\n", *v8::String::Utf8Value(isolate, error));
+  if (message.IsEmpty()) return;
+  const int line = message->GetLineNumber(context).FromMaybe(0), column = message->GetStartColumn(context).FromMaybe(-1) + 1;
+  if (line > 0 && column > 0) std::printf("at %d:%d%s\n", line, column, script && message->GetScriptOrigin().ScriptId() != script ? " of made code" : "");
+}
+
+// Runs a script. Its value, or nothing when it threw an error.
+v8::MaybeLocal<v8::Value> RunScript(v8::Isolate* isolate, v8::Local<v8::Context> context, v8::Local<v8::String> source, int& number) {
+  v8::Local<v8::Script> script;
+  if (!v8::Script::Compile(context, source).ToLocal(&script)) return {};
+  number = script->GetUnboundScript()->GetId();
+  return script->Run(context);
+}
+// The same for a module. Its value is a promise.
+v8::MaybeLocal<v8::Value> RunModule(v8::Isolate* isolate, v8::Local<v8::Context> context, v8::Local<v8::String> source, int& number) {
+  const v8::ScriptOrigin origin(v8::String::Empty(isolate), 0, 0, false, -1, v8::Local<v8::Value>(), false, false, true);
+  v8::ScriptCompiler::Source text(source, origin);
+  v8::Local<v8::Module> module;
+  if (!v8::ScriptCompiler::CompileModule(isolate, &text).ToLocal(&module)) return {};
+  number = module->ScriptId();
+  const auto refuse = [](v8::Local<v8::Context> context, v8::Local<v8::String>, v8::Local<v8::FixedArray>, v8::Local<v8::Module>) -> v8::MaybeLocal<v8::Module> {
+    v8::Isolate* const isolate = v8::Isolate::GetCurrent();
+    isolate->ThrowException(v8::Exception::Error(v8::String::NewFromUtf8Literal(isolate, "the V8 test program imports nothing")));
+    return {};
+  };
+  if (module->InstantiateModule(context, refuse).IsNothing()) return {};
+  return module->Evaluate(context);
+}
+
 // What JOB_OBJECT_LIMIT_PROCESS_MEMORY counts: committed memory, not reserved addresses.
 size_t PeakMegabytes() {
   PROCESS_MEMORY_COUNTERS used{};
@@ -106,12 +145,15 @@ int main(int argc, char** argv) {
   v8::Isolate* isolate = v8::Isolate::New(params);
   if (is_limited) isolate->SetOOMErrorHandler([](const char*, const v8::OOMDetails&) { EndWithoutMemory(); });
   int status = 0;
+  c1::PageFunctions page;  // Until the context is gone
   {
     v8::Isolate::Scope isolate_scope(isolate); v8::HandleScope handles(isolate);
     v8::Local<v8::Context> context = v8::Context::New(isolate); v8::Context::Scope context_scope(context);
+    page.Install(isolate, context);
     if (options.contains("--setup")) {
-      const std::vector<uint8_t> first = ReadFile(options["--setup"]); v8::TryCatch failed(isolate); v8::Local<v8::Script> setup; v8::Local<v8::Value> ignored;
-      if (!v8::Script::Compile(context, v8::String::NewFromUtf8(isolate, reinterpret_cast<const char*>(first.data()), v8::NewStringType::kNormal, static_cast<int>(first.size())).ToLocalChecked()).ToLocal(&setup) || !setup->Run(context).ToLocal(&ignored)) { std::printf("setup threw %s\n", *v8::String::Utf8Value(isolate, failed.Exception())); return 1; }
+      v8::TryCatch failed(isolate);
+      int ignored = 0;
+      if (RunScript(isolate, context, TextOf(isolate, ReadFile(options["--setup"])), ignored).IsEmpty()) { std::printf("setup threw %s\n", *v8::String::Utf8Value(isolate, failed.Exception())); return 1; }
     }
     std::unique_ptr<Output> traced;
     std::unique_ptr<c1::Tracer> tracer;
@@ -130,14 +172,25 @@ int main(int argc, char** argv) {
       }
     }
     v8::TryCatch caught(isolate);
-    v8::Local<v8::Script> script; v8::Local<v8::Value> result;
-    if (!v8::Script::Compile(context, v8::String::NewFromUtf8(isolate, reinterpret_cast<const char*>(source.data()), v8::NewStringType::kNormal, static_cast<int>(source.size())).ToLocalChecked()).ToLocal(&script) || !script->Run(context).ToLocal(&result)) {
+    const bool is_module = options.contains("--module");
+    const int failed = options.contains("--change") ? 0 : 1;
+    v8::Local<v8::Value> result;
+    int number = 0;
+    if (!(is_module ? RunModule : RunScript)(isolate, context, TextOf(isolate, source), number).ToLocal(&result)) {
       if (caught.HasTerminated()) { isolate->CancelTerminateExecution(); std::puts("stopped"); }
-      else { std::printf("threw %s\n", *v8::String::Utf8Value(isolate, caught.Exception())); status = options.contains("--change") ? 0 : 1; }
+      else { PrintThrown(isolate, context, caught.Exception(), caught.Message(), number); status = failed; }
     } else {
       isolate->PerformMicrotaskCheckpoint();
-      if (result->IsPromise()) result = result.As<v8::Promise>()->Result();
-      std::printf("result %s\n", *v8::String::Utf8Value(isolate, result));
+      const auto promise = result->IsPromise() ? result.As<v8::Promise>() : v8::Local<v8::Promise>();
+      // An error in a module, or one that a script leaves in the promise it ends with. The second is its value.
+      if (is_module && promise->State() == v8::Promise::kRejected) {
+        PrintThrown(isolate, context, promise->Result(), v8::Exception::CreateMessage(isolate, promise->Result()), number);
+        status = failed;
+      } else if (is_module) {
+        std::puts(promise->State() == v8::Promise::kPending ? "result of a module that still waits" : "result of a module");
+      } else {
+        std::printf("result %s\n", *v8::String::Utf8Value(isolate, promise.IsEmpty() ? result : promise->Result()));
+      }
     }
     if (tracer) {
       tracer->CopyPrograms();

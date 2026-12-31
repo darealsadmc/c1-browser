@@ -30,7 +30,10 @@ export function threwNote(printed) {
   const what = PLAIN.test(message) ? `${kind}: ${message}` : (kind ?? 'something that is no error');
   const isMissing = kind === 'ReferenceError' && PLAIN.test(message);
   const hint = isMissing ? '. It ran in V8 alone, without what a page has' : '';
-  return `The script threw an error and did not come to its end: ${what}${hint}`;
+  // Below the error stands where it was thrown.
+  const [, line, column, made] = [...printed.matchAll(/^at (\d{1,9}):(\d{1,9})( of made code)?\r?$/gm)].at(-1) ?? [];
+  const place = line ? ` at line ${line}, column ${column}${made ? ' of code that it made' : ''}` : '';
+  return `The script threw an error${place} and did not come to its end: ${what}${hint}`;
 }
 
 const tooMuch = (megabytes) => `it asked for more than the ${megabytes} MB that the V8 test program may have here`;
@@ -71,6 +74,7 @@ export async function traceOf(source, fetch, most, keep, { isWhole = false, befo
     // For texts that the steps hold only the beginning of, see src/long-texts.js.
     const compiled = { kind: 'ScriptCompiled', fields: { source } };
     if (keep) keepWithSource(out, keep, source);
+    if (threw && !hasSteps(out)) throw new Error(threw); // It could not even be compiled
     const threads = threadsOf([out], [], most ? undefined : why);
     return Object.assign(
       threads.map((records) => [...records, compiled]),
@@ -79,6 +83,13 @@ export async function traceOf(source, fetch, most, keep, { isWhole = false, befo
   } finally {
     fs.rmSync(folder, { recursive: true });
   }
+}
+
+function hasSteps(file) {
+  const reader = new RecordingReader();
+  for (const { bytes } of pieces(file))
+    if (reader.feed(bytes).some((r) => r.kind === 'Steps' && r.fields.value.length)) return true;
+  return false;
 }
 
 // The test program writes no source. A browser does, and what reads the file needs it: for long texts, and to know the

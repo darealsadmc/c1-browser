@@ -54,6 +54,7 @@ for (const name of ['calls', 'program_copies', 'steps', 'tracer', 'run']) {
       'build_name.h',
       'calls.h',
       'known_objects.h',
+      'page_functions.h',
       'program_copies.h',
       'steps.h',
       'trace_out.h',
