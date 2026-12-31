@@ -472,7 +472,8 @@ export function harness(store, { mask, typed = false, structure = false, anySite
         if ((recording === undefined) !== (event === undefined) || (id === undefined) === (event === undefined))
           throw new Error('Give either id, or recording and event');
         if (recording !== undefined) return unsaved.request(open(recording), { event }, secret);
-        const r = row('requests', id);
+        // `moments` puts answers in order for a replay, and says nothing on its own.
+        const { moments, ...r } = row('requests', id);
         wholeSession(r.instance);
         return {
           ...r,
