@@ -37,6 +37,15 @@ const FORMS = {
     hash('1,2,3') ^ 9,
     "const Q = [1, 2, 3], SEED = hash('1,2,3') ^ Math.imul(Q.length, 3);",
   ],
+  'made of a text that a built-in function makes': [
+    hash('SOME TEXTSOME TEXT'),
+    "const SEED = hash('some text'.repeat(2).toUpperCase());",
+  ],
+  'made of a text that was packed': [hash('some text'), "const SEED = hash(decodeURIComponent('some%20text'));"],
+  'made of a variable of the page that the script sets itself': [
+    OWN,
+    "globalThis.T = 'some text'; const SEED = hash(T) ^ 77;",
+  ],
   'made of a branch in a call': [
     hash('ab'),
     "function pick(t) { if (t.length > 1) return hash(t); return 5; } const SEED = pick('ab');",
@@ -75,7 +84,31 @@ const GIVEN = {
     ),
     "run('some text', 6, 5)",
   ],
-  'comes from the page': [`globalThis.T = 'some text'; ${script([OWN, 'const SEED = hash(T) ^ 77;'])}`, 'run(6, 5)'],
+  // One number after the other out of the last one, more of them than functions can call each other
+  'the caller gives as a long text': [
+    script([hash('some text'.repeat(2500)), 'let SEED; const init = (t) => { SEED = hash(t); };']).replace(
+      'function (n, x) {',
+      'function (t, n, x) { init(t);',
+    ),
+    "run('some text'.repeat(2500), 6, 5)",
+  ],
+  // Each has the same text in the recording, and could have another one on another day or in another browser.
+  'the clock picks': [
+    `globalThis.T = Date.now() > 1 ? 'some text' : 'other'; ${script([OWN, 'const SEED = hash(T) ^ 77;'])}`,
+    'run(6, 5)',
+  ],
+  'the clock picks a part of': [
+    `const T = 'some ' + (Date.now() > 1 ? 'text' : 'x'); ${script([OWN, 'const SEED = hash(T) ^ 77;'])}`,
+    'run(6, 5)',
+  ],
+  'the clock picks and a built-in function changes': [
+    `const T = Date.now() > 1 ? 'SOME TEXT' : 'x'; ${script([OWN, 'const SEED = hash(T.toLowerCase()) ^ 77;'])}`,
+    'run(6, 5)',
+  ],
+  'hangs on what the page has': [
+    script([OWN, "const SEED = hash('some text' + (typeof window === 'undefined' ? '' : 'w')) ^ 77;"]),
+    'run(6, 5)',
+  ],
   'a value of the page picks': [
     `globalThis.T = 1; ${script([OWN, "function pick() { if (T) return hash('some text') ^ 77; return 3; } const SEED = pick();"])}`,
     'run(6, 5)',
@@ -84,5 +117,6 @@ const GIVEN = {
 for (const [name, [source, call]] of Object.entries(GIVEN))
   test(`a key that ${name} is an input`, { skip }, async () => {
     const { reading, code } = await read(source, call);
+    assert.doesNotMatch(reading.why.join(), /call stack/);
     assert.ok(reading.state !== 'checked' || /45d9f3b/.test(code), `${reading.state}\n${code}`);
   });

@@ -5,7 +5,7 @@
 // An exception is such a branch as well: whatever is in a `try` can have been left out.
 import { noteBook } from './node-notes.js';
 import { triesOf, writtenBetween } from './other-ways.js';
-import { isFixed, Ref } from './shadow.js';
+import { isFixed, OTHER, Ref } from './shadow.js';
 import { isStandard } from './standard.js';
 
 const isObject = (v) => v instanceof Ref && v.what !== 'scope';
@@ -13,6 +13,16 @@ const isObject = (v) => v instanceof Ref && v.what !== 'scope';
 // from the branch.
 export const isStandardObject = ({ op, args, v }) =>
   op === 'cell' && v instanceof Ref && args[0].v?.about === 'global' && args[1].op === 'const' && isStandard(args[1].v);
+// `'ab'.repeat(3)` and `atob('Zm9v')`: a built-in function that got nothing but plain values and gives the same for
+// them each time. What is in an object can be something else the next time.
+const SAME =
+  /^(repeat|pad(Start|End)|to(Upper|Lower)Case|trim(Start|End)?|lastIndexOf|atob|btoa|(de|en)codeURI(Component)?)$/;
+const isPlain = ({ v }) => v !== OTHER && !(v instanceof Ref);
+const givesTheSame = ({ op, callee, args, pure, name }) =>
+  op === 'call' &&
+  callee?.v?.what === 'native' &&
+  (pure || SAME.test(name)) &&
+  args.every((a) => isPlain(a) || isStandardObject(a));
 
 // Of calls that values come from: the one that is over last, and null, no call at all, if that is among them.
 const outermost = (sources) => {
@@ -45,38 +55,47 @@ export class GivenValues {
   watch(shadow) {
     this.#shadow = shadow;
   }
-  // Calculations share their parts, so each part is asked once.
-  has(node, seen = new Set()) {
-    if (this.#notes.get(node) !== undefined) return true;
-    if (!node.args.length || seen.has(node)) return false;
-    seen.add(node);
-    return node.args.some((a) => this.has(a, seen));
+  // The given values that one is made of. Calculations share their parts, so each part is asked once, and they can be
+  // as long as what the script has done, so this does not call itself.
+  *#givenIn(node, isDone) {
+    const seen = new Set();
+    for (const left = [node]; left.length;) {
+      const part = left.pop();
+      if (this.#notes.get(part) !== undefined) yield part;
+      else if (part.args.length && !seen.has(part) && !isDone?.(part)) left.push(...(seen.add(part) && part.args));
+    }
+  }
+  has(node) {
+    return !this.#givenIn(node).next().done;
   }
   /**
    * The same without what only calls were given that are over: `const seed = hash('text')`. The script called hash()
    * with a text of its own, so what came back is its own as well.
    */
-  isOpen(node, seen = new Set()) {
-    if (this.#notes.get(node) !== undefined) return !this.#sources.get(node)?.isOver;
-    if (!node.args.length || seen.has(node) || this.#settled.get(node)) return false;
-    seen.add(node);
-    return node.args.some((a) => this.isOpen(a, seen));
+  isOpen(node) {
+    for (const part of this.#givenIn(node, (a) => this.#settled.get(a)))
+      if (!this.#sources.get(part)?.isOver) return true;
+    return false;
   }
   /** Whether the code says all that it was made of, also in an earlier round of a loop, or got it as an argument. */
   isSaid(node) {
-    if (!node || isFixed(node)) return true;
-    const known = this.#said.get(node);
-    if (known !== undefined) return known;
-    const isLetter = node.op === 'cell' && typeof node.args[0].v === 'string';
-    const isOther = /^(cell|given|reg|call)$/.test(node.op) && !isLetter;
-    const isSaid = !isOther && node.args.length > 0 && node.args.every((a) => this.isSaid(a));
-    this.#said.set(node, isSaid);
-    return isSaid;
+    if (!node) return true;
+    const answer = (a) => (isFixed(a) ? true : this.#said.get(a));
+    for (const left = [node]; left.length;) {
+      const part = left.at(-1);
+      const { op, args } = part;
+      const isLetter = op === 'cell' && typeof args[0].v === 'string';
+      const isOther = !args.length || (/^(cell|given|reg|call)$/.test(op) && !isLetter && !givesTheSame(part));
+      const next = isOther ? undefined : args.find((a) => answer(a) !== true && !isStandardObject(a));
+      if (answer(part) !== undefined) left.pop();
+      else if (next && answer(next) === undefined) left.push(next);
+      else this.#said.set(part, !isOther && !next);
+    }
+    return answer(node);
   }
   // Where a value comes from that was given: undefined if it was not.
-  #sourceOf(node, found = [], seen = new Set()) {
-    if (this.#notes.get(node) !== undefined) found.push(this.#sources.get(node) ?? null);
-    else if (!seen.has(node)) for (const a of seen.add(node) && node.args) this.#sourceOf(a, found, seen);
+  #sourceOf(node) {
+    const found = Array.from(this.#givenIn(node), (part) => this.#sources.get(part) ?? null);
     return found.length ? outermost(found) : undefined;
   }
   /** Whether another way of a branch would have left another value there. */
@@ -122,7 +141,9 @@ export class GivenValues {
     if (known?.source === null && (frame.isChosen || !returns)) return;
     if (isFixed(asked) && !this.has(asked)) return;
     if (this.#isFirst(asked, frame, instruction.next, end)) return;
-    const source = this.isSaid(asked) ? (this.#sourceOf(asked) ?? frame) : null;
+    // Null, that it came from outside, is an answer as well.
+    const given = this.isSaid(asked) ? this.#sourceOf(asked) : null;
+    const source = given === undefined ? frame : given;
     if (returns) frame.chosenBy = outermost([...(frame.isChosen ? [frame.chosenBy] : []), source]);
     frame.isChosen ||= returns;
     if (known) known.source = outermost([known.source, source]);
@@ -178,7 +199,8 @@ export class GivenValues {
   }
 
   #give(node, source) {
-    this.#sources.set(node, this.#notes.get(node) === undefined ? source : outermost([this.#sourceOf(node), source]));
+    const before = this.#sourceOf(node); // Also of what it was made of
+    this.#sources.set(node, before === undefined ? source : outermost([before, source]));
     if (this.#notes.get(node) === undefined) this.#notes.set(node, false);
   }
   #pick(node, source) {
