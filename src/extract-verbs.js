@@ -6,7 +6,7 @@ import { layerOf, said } from './layers.js';
 import { literal } from './source-text.js';
 import { itemLine } from './follow.js';
 import { by } from './overview.js';
-import { aimAt, eventOf, requestOf, searchSender, sentBy } from './payload-verbs.js';
+import { eventOf, requestOf, searchSender, sentBy } from './payload-verbs.js';
 import { findSent } from './payload.js';
 import { placesOfFields } from './text-fields.js';
 import { fromPage } from './untrusted.js';
@@ -163,11 +163,11 @@ export function extractVerbs({ str, int, open, traces }) {
         const { part, is, sent } = await sentBy(opened, item, message);
         // Its code would run in vain for minutes: a replay opens no connection, so onopen and onmessage never come.
         if (part === 'message') return { request: itemLine(opened, item), missing: NO_SOCKETS };
-        const look = (records, which) => {
-          const handed = cutOut(records, is, { field, sent, which });
-          return handed ? { handed } : findSent(records, is, { sent, which });
+        const look = (records) => {
+          const handed = cutOut(records, is, { field, sent });
+          return handed ? { handed } : findSent(records, is, { sent });
         };
-        const found = await searchSender(traces, recording, scripts, look, aimAt(opened, item));
+        const found = await searchSender(traces, recording, scripts, look);
         const request = itemLine(opened, item);
         if (!found.handed) {
           return {

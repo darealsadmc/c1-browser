@@ -99,53 +99,46 @@ export async function keepTrace(store, name, to) {
 // that is not saved, see src/sessions.js.
 export function vmOpener(store, hidden = () => [], alone = (job) => job(), resolve = (name) => ({ store, name })) {
   let last = null;
-  // { key, threads, whole, isRecorded, for, until } of the last trace. `for` is the request it was made for, and
-  // `until` the same when it ended soon after that one: following a payload and reading its VM need the same one.
+  // { key, threads, whole, isRecorded } of the last trace: following a payload and reading its VM need the same one.
   let traced = null;
   const stamp = (source) => (fs.existsSync(source) ? fs.statSync(source).mtimeMs : 0);
   // The browser that is open now goes on recording, and then its session is another one.
   const keyOf = (at, ...how) => JSON.stringify([at.store?.dir, at.name, stamp(at.name), ...how, hidden()]);
   // `once`: without a copy of the program, which needs a second run.
-  // `until`: the request it is for, as traceRun() takes it, with a `key`. A whole trace does for it as well.
-  const threadsOf = async (at, how, once, until) => {
+  const threadsOf = async (at, how, once) => {
     // Which place reads the program plays no part in the first run.
     const key = keyOf(at);
     const whole = JSON.stringify(how);
-    const isEnough = !traced?.until || traced.until === until?.key;
-    const known = traced?.key === key && isEnough ? traced : null;
+    const known = traced?.key === key ? traced : null;
     if (known && (once || known.whole === whole || known.isRecorded)) return known.threads;
     const first = known?.whole === undefined ? known?.threads : undefined;
     last = traced = null; // Two of them may not fit into memory
-    const { trace, isRecorded } = sourceOf(at.store, at.name, { hidden: hidden(), alone, until });
+    const { trace, isRecorded } = sourceOf(at.store, at.name, { hidden: hidden(), alone });
     const threads = await (once || isRecorded ? (first ?? trace()) : withProgram(trace, how, first));
-    const made = { for: until?.key, ...(threads.isCut && { until: until.key }) };
-    traced = { key, threads, isRecorded, ...made, ...(!once && { whole }) };
+    traced = { key, threads, isRecorded, ...(!once && { whole }) };
     return threads;
   };
-  const recordsOf = async (at, { thread = 1, dispatcher = 1, fetch, once, until } = {}) => {
-    const threads = await threadsOf(at, { dispatcher, thread, tag: fetch }, once, until);
+  const recordsOf = async (at, { thread = 1, dispatcher = 1, fetch, once } = {}) => {
+    const threads = await threadsOf(at, { dispatcher, thread, tag: fetch }, once);
     if (!threads[thread - 1]) throw new Error(`Only ${threads.length} threads have steps`);
     return {
       records: threads[thread - 1],
       threads: threads.length,
       notes: threads.notes ?? [],
       browser: threads.browser,
-      isCut: threads.isCut,
-      isMet: traced.for === until?.key ? threads.isMet : undefined, // Else it was watched for another request
     };
   };
   // `layer` 2 is the VM that the program of the first one is, and so on; `run` says which run of it.
   // `ways`: with the ways of other inputs.
   const open = async (
     source,
-    { dispatcher, thread = 1, layer = 1, run = 1, fetch, choices = new Map(), ways = false, until } = {},
+    { dispatcher, thread = 1, layer = 1, run = 1, fetch, choices = new Map(), ways = false } = {},
   ) => {
     const at = resolve(source);
     const key = keyOf(at, dispatcher, thread, layer, layer > 1 ? run : 0, fetch, [...choices], ways);
-    const isOpen = last?.key === key && (!last.until || last.until === until?.key);
-    if (!isOpen) {
-      const { records, threads, notes, browser, isCut } = await recordsOf(at, { thread, dispatcher, fetch, until });
-      const again = async (tag) => (await recordsOf(at, { thread, fetch: tag, until })).records;
+    if (last?.key !== key) {
+      const { records, threads, notes, browser } = await recordsOf(at, { thread, dispatcher, fetch });
+      const again = async (tag) => (await recordsOf(at, { thread, fetch: tag })).records;
       const how = { dispatcher, fetch, choices: layer === 1 ? choices : undefined };
       let vm = await telling(notes, () => vmOf(records, how, again));
       const said = new Set(notes);
@@ -164,8 +157,7 @@ export function vmOpener(store, hidden = () => [], alone = (job) => job(), resol
         said.add(wider.note);
         vm = wider.vm;
       }
-      vm = Object.assign(vm, { threads, browser, isCut, notes: [...said] });
-      last = { key, vm, ...(isCut && { until: until.key }) };
+      last = { key, vm: Object.assign(vm, { threads, browser, notes: [...said] }) };
     }
     return last.vm;
   };

@@ -22,8 +22,8 @@ export function extract(records, is, options = {}) {
 }
 
 /** The lines behind it alone, in the order in which they ran, as src/layers.js wants them. */
-export function cutOut(records, is, { thread, field, sent, limits, which } = {}) {
-  const found = sliceOf(records, is, { thread, sent, limits, which });
+export function cutOut(records, is, { thread, field, sent, limits } = {}) {
+  const found = sliceOf(records, is, { thread, sent, limits });
   if (!found) return null;
   if (field === undefined) return { ...found, value: found.bytes ?? found.text, others: 0 };
   if (found.bytes) throw new Error('It was sent as bytes, which have no fields. Leave field out');
