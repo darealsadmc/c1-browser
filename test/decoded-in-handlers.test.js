@@ -260,8 +260,14 @@ const readOf = async (script) => {
 for (const [how, call] of Object.entries(PICKED))
   for (const [kind, pick] of Object.entries(PICKS))
     test(`a list that an input picks is no constant, ${how}: ${kind}`, { skip }, async () => {
-      const { code } = await readOf(`${works(pick)} ${LISTS} ${call}`);
+      const { state, why, code } = await readOf(`${works(pick)} ${LISTS} ${call}`);
       assert.match(code, /= 8, \w+ = 15/, 'both entries are parameters');
+      assert.equal(state, 'checked', `${why}\n${code}`);
+      // The program with the entries of the other list, and the script that works on that one
+      const program = vm.runInNewContext(`(${code})`);
+      const own = vm.runInNewContext(`${works(pick)} (list, x) => new VM(list).run(x)`);
+      const lists = [[4, 8, 15], [1, 2, 3]]; // prettier-ignore
+      for (const [a, b, c] of lists) assert.equal(program(b, c, 77, 6), own([a, b, c], 6), code);
     });
 
 // Here the machine is there before anything is called, and the script says nothing of what the clock does.
@@ -276,7 +282,9 @@ const made = (pick, which) => `${works(pick)} ${LISTS} const m = new VM(${which}
 for (const [how, which] of Object.entries(BY_CLOCK))
   for (const [kind, pick] of Object.entries(PICKS))
     test(`a list that the clock picks is no constant, ${how}: ${kind}`, { skip }, async () => {
-      assert.match((await readOf(made(pick, which))).code, /= 8, \w+ = 15/);
+      const { state, code } = await readOf(made(pick, which));
+      assert.match(code, /= 8, \w+ = 15/);
+      assert.match(state, /^(checked|fits)$/, code);
     });
 for (const which of ['T[0]', 'S[0].k', '[...T[0]]'])
   for (const [kind, pick] of Object.entries(PICKS))
@@ -285,3 +293,15 @@ for (const which of ['T[0]', 'S[0].k', '[...T[0]]'])
       assert.equal(state, 'checked');
       assert.match(code, /39/, '8 * 3 + 15');
     });
+
+test(
+  'an input that decides about the result and that the program does not have is a difference',
+  { skip },
+  async () => {
+    // Each way has a call of its own, so nothing meets again before the machine runs.
+    const call = `function f(n, x) { if (n > 1) return new VM([1, 2, 3]).run(x); return new VM([4, 8, 15]).run(x) + n; }
+    f(0, 3)`;
+    const { state } = await readOf(`${works(PICKS['a switch'])} ${call}`);
+    assert.equal(state, 'differs');
+  },
+);

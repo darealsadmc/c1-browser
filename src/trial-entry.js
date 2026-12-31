@@ -450,6 +450,8 @@ class Values {
   }
   #load(node, { v: object }, { v: key }) {
     if (!(object instanceof Ref)) return;
+    if (isObject(node.v) && (this.#given.chosen.has(object.id) || this.#isTouched(node.args[1])))
+      this.#given.finds(node.v);
     const place = this.#nameOf(`${object.id}.${String(key)}`);
     const held = this.#cells.get(place);
     // Also a variable that a function inside reads: that lies in a scope.
@@ -493,6 +495,10 @@ class Values {
     if (isPlainAll) for (const node of seen) this.#plain?.add(node);
     return false;
   }
+  // `n > 1 ? [4, 8] : [1, 2]`: with another input the script goes on with another object.
+  #isFound(id) {
+    return this.#given.chosen.has(id) && !this.#paths.has(id);
+  }
   #cameIn(id) {
     if (this.#paths.has(id) || this.#changed.has(id)) return true;
     const birth = id > this.#newest && this.#birthOf(id);
@@ -520,6 +526,7 @@ class Values {
     if (this.#changed.has(id)) return { why: `changed by \`${this.#changed.get(id)}\` with something that came in` };
     const path = this.#paths.get(id);
     if (path) return { path: [...path, key] };
+    if (this.#isFound(id)) return { why: PICKED };
     if (this.#unclear.has(id)) return { why: this.#unclear.get(id) };
     if (id <= this.#newest || this.#kept.has(id)) return { isBefore: true };
     const birth = this.#birthOf(id);
@@ -629,12 +636,13 @@ class Values {
     }
     const held = this.#cells.get(place);
     if (held?.isPicked) return { why: PICKED_OR_CHANGED };
+    const [, id, key] = /^(\d+)\.(.*)$/s.exec(place) ?? [];
+    if (id !== undefined && this.#isFound(Number(id))) return { why: PICKED };
     if (held) return this.#agrees(held.node, value) ? this.#ofNode(held.node) : { why: 'written without being seen' };
     if (place.startsWith(`${BY_NAME}.`)) {
       const name = place.slice(BY_NAME.length + 1);
       return this.#isOfPage({ id: this.#page }, value, name) ? { path: [PAGE, name] } : { isBefore: true };
     }
-    const [, id, key] = /^(\d+)\.(.*)$/s.exec(place) ?? [];
     return id === undefined ? { isBefore: true } : this.#inside(Number(id), key);
   }
   #agrees({ v }, value) {
