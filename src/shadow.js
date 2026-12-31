@@ -414,6 +414,8 @@ const numbered = (list = [], isKept = false) => ({
     if (!isKept || list[id] === undefined) list[id] = v;
   },
 });
+// The same length once more. How long the list is hangs on `low`, so it is worked out again.
+const withLow = (node, low) => ({ ...node, low, exact: undefined });
 // Whether the place that is read can be another one the next time.
 const isLookedFor = (object, key) => object.op !== 'const' || key.op !== 'const';
 // Whether a place was found by another object or another key than these. Two constants are the same one.
@@ -1174,7 +1176,8 @@ export class Shadow {
   // `low`: how many entries below its length at the beginning a list was at the least. A place with it is counted from
   // there, and src/decompile.js writes it as the pop() and push() that it was.
   #lengthOf(node) {
-    const [base, more] = node.op === '+' ? [node.args[0], node.args[1].v] : [{ ...node, low: 0 }, 0];
+    const isMoved = node.op === '+' && node.args[1].op === 'const';
+    const [base, more] = isMoved ? [node.args[0], node.args[1].v] : [{ ...node, low: 0 }, 0];
     const v = Math.max(base.v - node.low, 0);
     return (node.exact ??= Object.assign(plus(longest(plus(base, -node.low), constant(0), v), more + node.low), {
       of: node,
@@ -2869,7 +2872,7 @@ export class Shadow {
     const length = typeof v === 'number' ? v - args.length : this.#lengths.get(id);
     const before = this.#lengthBefore(list, length);
     const { low } = before;
-    const behind = (n) => (low && n ? { ...plus(before, n), low } : plus(before, n));
+    const behind = (n) => (low && n ? withLow(plus(before, n), low) : plus(before, n));
     args.forEach((node, n) => this.#store(list, behind(n), node));
     const after = behind(args.length);
     this.#lengths.set(id, after.v);
@@ -2886,7 +2889,7 @@ export class Shadow {
     let last = plus(before, -1);
     const more = last.op === '+' && last.args[0].v !== undefined ? last.args[1].v : 0;
     const low = Math.max(before.low ?? 0, -more);
-    if (this.#isForCode && last.op !== 'const' && low && !this.#stacks.has(id)) last = { ...last, low };
+    if (this.#isForCode && last.op !== 'const' && low && !this.#stacks.has(id)) last = withLow(last, low);
     const node = this.#load(list, last, v);
     this.#store(list, LENGTH, last);
     return node;
