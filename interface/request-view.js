@@ -25,8 +25,13 @@ const isBad = (item) => !!item.error || item.status >= 400;
 function address(url) {
   const u = URL.parse(url);
   if (!u?.host) return [url];
-  const soft = (text) => el('span', { class: 'soft' }, text);
-  return [soft(`${u.protocol}//`), el('strong', {}, u.host), u.pathname, soft(u.search)];
+  const part = (name, text) => el('span', { class: `url-${name}` }, text);
+  return [
+    part('scheme', `${u.protocol}//`),
+    part('host', u.host),
+    part('path', u.pathname),
+    part('query', `${u.search}${u.hash}`),
+  ];
 }
 
 // facts, own: { title: nodes }: what the third group holds besides the times. Gives { nodes, counted(title, n),
@@ -35,9 +40,11 @@ export function requestView(item, { app, ask, choose, close, facts, own }) {
   const isPeer = !/^https?:/.test(item.url);
   const query = [...(URL.parse(item.url)?.searchParams ?? [])];
   const queryBox = el('div', {}, orNone(query));
+  // Which form a body is shown in stands at the end of the line of its tabs.
+  const forms = { upload: el('span', { class: 'forms' }), body: el('span', { class: 'forms' }) };
   const body = (half) => {
     const read = (as, wide, isMarked) => ask({ ask: 'bodyOf', id: item.id, half, as, wide, isMarked });
-    return new BodyView({ app, ask: read, half, open: choose }).node;
+    return new BodyView({ app, ask: read, half, open: choose, forms: forms[half] }).node;
   };
   const [sent, got] = ['Headers', 'Cookies', 'Body', 'Raw'].reduce(
     ([a, b], title) => [
@@ -51,6 +58,7 @@ export function requestView(item, { app, ask, choose, close, facts, own }) {
     'request',
     { Body: [sent.Body], Headers: [sent.Headers], Query: [queryBox], Cookies: [sent.Cookies], Raw: [sent.Raw] },
     'Request',
+    { Body: forms.upload },
   );
   const response = tabs(
     'response',
@@ -62,8 +70,12 @@ export function requestView(item, { app, ask, choose, close, facts, own }) {
       Raw: [got.Raw],
     },
     'Response',
+    { Body: forms.body },
   );
   request.count('Query', query.length);
+  // Known before the worker says more, so that the halves have their widths from the beginning.
+  request.count('Body', item.sent ? 1 : 0);
+  if (item.done) response.count('Body', item.received || lost(item) ? 1 : 0);
   // The readings that went into the address, a header or a cookie stand behind it.
   let holds = [];
   let asked = [];
@@ -84,7 +96,11 @@ export function requestView(item, { app, ask, choose, close, facts, own }) {
     mark();
   };
 
-  const halves = el('div', { class: 'halves' }, request.node, response.node);
+  request.node.classList.add('sent');
+  response.node.classList.add('got');
+  const edge = el('div', { class: 'edge', role: 'separator', 'aria-orientation': 'vertical' });
+  app.edgeOfHalves(edge);
+  const halves = el('div', { class: 'halves' }, request.node, edge, response.node);
   const box = el('section', { class: 'third' });
   const parts = { ...own, Time: timeOf(item, app.start), General: facts };
   const buttons = Object.keys(parts).map((title) => button(title, () => openThird(third === title ? null : title)));
@@ -103,19 +119,24 @@ export function requestView(item, { app, ask, choose, close, facts, own }) {
     button('Copy URL', (e) => app.copy(item.url, e.target)),
   );
   const side = button('', () => app.arrange(), { class: 'icon arrange', title: 'Request below the list or beside it', 'aria-label': 'Change arrangement' }); // prettier-ignore
+  const came = String(failure(item) ?? item.status ?? 'pending');
   const head = el(
     'header',
     { class: 'request-head' },
     button('Back', close, { class: 'plain back' }),
     el(
       'span',
-      { class: 'line-one' },
+      { class: 'labels' },
       el('strong', {}, item.method),
-      el('span', { class: isBad(item) ? 'bad' : undefined }, String(failure(item) ?? item.status ?? 'pending')),
-      el('span', { class: 'address', title: item.url }, ...address(item.url)),
+      el('strong', { class: isBad(item) ? 'bad' : undefined, title: came }, came),
     ),
-    el('span', { class: 'own', role: 'group', 'aria-label': 'What C1 knows' }, ...buttons),
-    copies,
+    el('span', { class: 'address', title: item.url }, ...address(item.url)),
+    el(
+      'span',
+      { class: 'acts' },
+      el('span', { class: 'own', role: 'group', 'aria-label': 'What C1 knows' }, ...buttons),
+      copies,
+    ),
     side,
     button('×', close, { class: 'plain close', title: 'Close (Esc)' }),
   );

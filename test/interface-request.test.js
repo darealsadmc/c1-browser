@@ -18,8 +18,7 @@ fetch('/collect?from=test', { method: 'POST', headers: { 'x-agent': navigator.us
   '/collect': ['application/json', '{"ok":true,"next":{"step":2}}'],
 };
 const inHalf = (n, what) => `[...document.querySelectorAll('.halves > .tabbed')][${n}].querySelector('${what}')`;
-const choose = (n, form) =>
-  `(() => { const s = ${inHalf(n, '.body-bar select')}; s.value = '${form}'; s.onchange(); })()`;
+const choose = (n, form) => `(() => { const s = ${inHalf(n, '.forms select')}; s.value = '${form}'; s.onchange(); })()`;
 const search = (text) =>
   `(() => { const f = ${inHalf(0, '.code-find')}; f.value = '${text}'; f.oninput(); return f.classList.contains('bad'); })()`;
 

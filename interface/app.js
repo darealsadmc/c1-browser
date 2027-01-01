@@ -15,7 +15,7 @@ import { keptTable } from './kept.js';
 import { diffView, runDetail } from './diff-view.js';
 import { Digests } from './script-digests.js';
 import { Jobs } from './jobs.js';
-import { Layout } from './layout.js';
+import { halfNow, Layout } from './layout.js';
 import { Latest } from './latest.js';
 import { codeNavigator, codeTree } from './navigator.js';
 import { fileNavigator, filesOf } from './file-tree.js';
@@ -356,6 +356,8 @@ const app = {
     code.follow(who);
     return [];
   },
+  // The edge between the halves of a request.
+  edgeOfHalves: (node) => layout.edge(node, halfNow),
   // A request below its list or beside it.
   arrange() {
     layout.open('below', !layout.isOpen('below'));
@@ -1976,10 +1978,8 @@ onkeydown = (e) => {
   e.preventDefault();
 };
 layout.apply();
-layout.edge($('split'), 'aside');
-layout.edge($('dock-edge'), 'dock');
-layout.edge($('below-edge'), 'below');
-layout.edge($('nav-edge'), 'nav');
+const EDGES = { split: 'aside', 'dock-edge': 'dock', 'below-edge': 'below', 'nav-edge': 'nav' };
+for (const [id, name] of Object.entries(EDGES)) layout.edge($(id), () => name);
 addEventListener('resize', () => {
   layout.apply();
   arranged();

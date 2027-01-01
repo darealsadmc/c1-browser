@@ -4,6 +4,7 @@ import test from 'node:test';
 import { skip, until } from './c1-page.js';
 import { fullVisit } from './full-visit.js';
 import { openRecording, the } from './hands.js';
+import { HOME, Site } from './shop.js';
 
 const height = (selector) => `${the(selector)}.getBoundingClientRect().height`;
 const place = (c1) => () => c1("document.getElementById('place').innerText");
@@ -67,5 +68,76 @@ test('a request that is closed leaves no row chosen', { skip, timeout: 60_000 },
     await until('the chosen row', chosen, (n) => n === 1);
     await close();
     await until('none', chosen, (n) => n === 0, 4);
+  }
+});
+
+const LONG = `https://h000.example/a/${'deep/'.repeat(60)}end?token=${'x1'.repeat(900)}`;
+const box = (c1, selector) => c1(`(({ left, right, top, bottom, width, height }) => ({ left, right, top, bottom, width, height }))(${the(selector)}.getBoundingClientRect())`); // prettier-ignore
+// An empty upload, a full one, and an address that is longer than its room.
+function requests() {
+  const site = new Site();
+  const at = site.script(`${HOME}a.js`, 'function a(){}');
+  const got = 'content-type: application/json\n';
+  site.request(at(1), 'https://h000.example/empty', { answer: '{"a":1}', got });
+  site.request(at(1), 'https://h000.example/full', { method: 'POST', body: '{"b":2}', answer: '{"c":3}', got });
+  site.request(at(1), LONG, { answer: '{"d":4}', got });
+  return site.end();
+}
+const WORDS = ['/empty', '/full', 'end?'];
+const open = async (c1, click, word) => {
+  await click(the(`#view .row:nth-child(${1 + WORDS.indexOf(word)})`));
+  await until(word, () => c1(`${the('.request-head .address')}.textContent`), (s) => s.includes(word)); // prettier-ignore
+  await until(
+    'its answer',
+    () => c1(`${the('.got .lines')}?.innerText`),
+    (s) => /\d/.test(s),
+  );
+};
+
+test('an open request: labels, the whole address, the form, and the shares', { skip, timeout: 90_000 }, async (t) => {
+  const { c1, click } = await openRecording(t, requests(), 'Network', { size: [1400, 900] });
+  await until('the requests', rows(c1), (n) => n === 3);
+  await open(c1, click, '/full');
+  const [method, status] = [await box(c1, '.labels > :first-child'), await box(c1, '.labels > :last-child')];
+  assert.ok(method.height === 18 && status.height === 18 && status.top === method.bottom + 4, 'one below the other');
+  assert.ok(method.width >= 72 && method.width === status.width);
+  const even = [await box(c1, '.sent'), await box(c1, '.got')];
+  assert.ok(Math.abs(even[0].width - even[1].width) < 12, 'both with something in them are as wide');
+
+  // The form stands in the line of the tabs, and only while a body is in sight.
+  const [line, form] = [await box(c1, '.got .tabs'), await box(c1, '.got .forms select')];
+  assert.ok(line.height === 30 && form.top >= line.top && form.bottom <= line.bottom);
+  await click(the('.got [role=tab]', 'Headers'));
+  assert.equal(await c1(`!!${the('.got .forms select')}`), false);
+  await click(the('.got [role=tab]', 'Body'));
+  assert.equal(await c1(`!!${the('.got .forms select')}`), true);
+
+  // An empty half leaves its room to the other, until somebody wants it otherwise.
+  await open(c1, click, '/empty');
+  const sent = await box(c1, '.sent');
+  assert.ok(sent.width < 0.45 * (await box(c1, '.got')).width, `${sent.width} px for nothing`);
+  const mouse = (type, x) => c1.send('Input.dispatchMouseEvent', { type, x, y: sent.bottom - 60, button: 'left', buttons: 1, clickCount: 1 }); // prettier-ignore
+  await mouse('mousePressed', Math.round(sent.right));
+  for (const x of [500, 600]) await mouse('mouseMoved', x);
+  await mouse('mouseReleased', 600);
+  assert.ok(Math.abs((await box(c1, '.sent')).right - 600) <= 3, 'the edge is at the pointer');
+  await open(c1, click, '/full');
+  assert.ok(Math.abs((await box(c1, '.sent')).width - even[0].width) <= 1, 'the other width is as it was');
+
+  await open(c1, click, 'end?');
+  assert.equal(await c1(`${the('.address')}.textContent`), LONG);
+  const long = await box(c1, '.address');
+  assert.ok(long.height <= 64 && (await c1(`(({ scrollHeight, clientHeight, scrollWidth, clientWidth }) => scrollHeight > clientHeight && scrollWidth <= clientWidth)(${the('.address')})`)), 'four lines, and the rest by scrolling'); // prettier-ignore
+});
+
+test('an open request in a side panel is as wide as the panel', { skip, timeout: 60_000 }, async (t) => {
+  const { c1, click } = await openRecording(t, requests(), 'Network', { size: [500, 900] });
+  await c1.send('Emulation.setDeviceMetricsOverride', { width: 360, height: 800, deviceScaleFactor: 1, mobile: false });
+  await until('the requests', rows(c1), (n) => n === 3);
+  for (const word of ['/full', '/empty', 'end?']) {
+    await open(c1, click, word);
+    const over = await c1(`[...document.querySelectorAll('#detail *')].filter((e) => e.checkVisibility() && !e.closest('.code-scroll, [role=tablist], .body-facts') && e.getBoundingClientRect().right > document.getElementById('detail').getBoundingClientRect().right + 1).map((e) => e.className || e.tagName)`); // prettier-ignore
+    assert.deepEqual(over, [], word);
+    await click(the('.request-head .back'));
   }
 });

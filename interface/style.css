@@ -298,7 +298,7 @@ pre.dump { white-space: pre; }
 #tip div { display: flex; align-items: center; gap: 6px; }
 #tip .key { flex: none; width: 10px; height: 2px; background: var(--kind); }
 
-.fall { display: block; height: 6px; margin-top: 8px; min-width: 2px; border-radius: 1px; background: var(--send); }
+.fall { display: block; height: 6px; min-width: 2px; border-radius: 1px; background: var(--send); }
 .fall.failed { background: var(--bad); }
 #detail .stretch th:first-child { width: 20px; }
 #detail .stretch th:last-child { width: 46%; }
@@ -309,31 +309,44 @@ pre.dump { white-space: pre; }
 .rows mark { background: var(--brand-wash); color: var(--brand); }
 .rows .first { color: var(--brand); font-weight: 600; }
 
-/* A request: a line that names it, what was sent beside what came back, and what C1 knows about it. */
-.request-head { display: flex; flex: none; align-items: center; gap: 4px 10px; min-height: 36px; padding: 0 8px 0 14px; border-bottom: 1px solid var(--rule); }
-.line-one { display: flex; flex: 1 1 200px; align-items: baseline; gap: 10px; min-width: 0; font: var(--code); }
-.line-one > * { flex: none; }
-.line-one .address { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.request-head .own { display: flex; gap: 2px; }
-.request-head .own .plain { color: var(--ink); font-weight: 500; }
-.request-head .own [aria-pressed="true"] { color: var(--brand); font-weight: 600; }
-.request-head .copies { display: flex; flex-wrap: wrap; border-left: 1px solid var(--rule); padding-left: 6px; }
+/* A request: what it was and what came back beside its whole address, then what was sent beside what came back. */
+.request-head { display: grid; flex: none; grid-template: "labels address acts arrange close" auto / auto minmax(0, 1fr) auto auto auto; align-items: start; gap: 6px 10px; min-height: 52px; padding: 6px 8px 6px 14px; border-bottom: 1px solid var(--rule); }
+.labels { display: grid; grid-area: labels; gap: 4px; min-width: 72px; max-width: 180px; }
+.labels > * { height: 18px; padding: 0 7px; overflow: hidden; border-radius: 4px; background: var(--raise); font: 600 11px/18px "Cascadia Code", "Cascadia Mono", Consolas, monospace; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
+.address { grid-area: address; align-self: center; max-height: 64px; overflow: auto; font: var(--code); line-height: 16px; overflow-wrap: anywhere; }
+.url-scheme, .url-query { color: var(--soft); }
+.url-host { font-weight: 600; }
+.acts { display: flex; grid-area: acts; flex-direction: column; align-items: flex-end; }
+.acts .plain { height: 20px; }
+.acts .own, .acts .copies { display: flex; flex-wrap: wrap; }
+.acts .own .plain { color: var(--ink); font-weight: 500; }
+.acts .own [aria-pressed="true"] { color: var(--brand); }
+.request-head .arrange { grid-area: arrange; height: 20px; }
+.request-head .close { grid-area: close; height: 20px; }
+.request-head .back { grid-area: back; justify-self: start; }
 #detail .request-head .plain { margin: 0; }
 .arrange::before { clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%, 0 0, 12% 12%, 12% 88%, 88% 88%, 88% 12%, 12% 12%, 0 0, 0 52%, 100% 52%, 100% 64%, 0 64%); }
 body:not(.below) .arrange::before { transform: rotate(-90deg); }
 .halves { display: flex; flex: 1; min-height: 0; }
 #detail:has(.halves) { container: request / inline-size; }
-.halves > * { flex: 1 1 0; min-width: 0; min-height: 0; }
-.halves > * + * { border-left: 1px solid var(--rule); }
+.halves > * { flex: 10 1 0; min-width: 0; min-height: 0; }
+.halves > .sent { flex-grow: calc(10 * var(--half, 1)); }
+.halves > .got, .halves > .third { border-left: 1px solid var(--rule); }
+/* A half with nothing in it leaves its room to the other one. */
+.halves:has(> .sent .soft-tab[aria-selected="true"]):not(:has(> .got .soft-tab[aria-selected="true"])) > .sent,
+.halves:has(> .got .soft-tab[aria-selected="true"]):not(:has(> .sent .soft-tab[aria-selected="true"])) > .got { flex-grow: calc(10 * var(--empty, 0.4)); min-width: 200px; }
+.halves:has(> .got .soft-tab[aria-selected="true"]):not(:has(> .sent .soft-tab[aria-selected="true"])) > .sent { flex-grow: 10; }
+.halves > .edge { display: block; flex: 0 0 5px; z-index: 3; margin: 0 -3px 0 -2px; cursor: col-resize; }
 .halves > .third { overflow: auto; padding: 0 14px 12px; }
-#detail .halves > .third > h3 { position: sticky; top: 0; z-index: 2; margin: 0; padding: 9px 0 5px; color: var(--ink); background: var(--card); }
+#detail .halves > .third > h3 { position: sticky; top: 0; z-index: 2; margin: 0 -14px; padding: 0 14px; color: var(--ink); background: var(--card); border-bottom: 1px solid var(--rule); font: var(--title); line-height: calc(var(--bar) - 1px); }
 .tabbed { display: flex; flex-direction: column; }
-.tabs { display: flex; flex: none; align-items: center; gap: 2px; padding: 4px 8px 0 14px; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--rule); }
-.tabs > strong { margin-right: 8px; padding-bottom: 2px; }
-.tabs button { padding: 4px 7px 6px; color: var(--soft); font-weight: 500; white-space: nowrap; border-bottom: 2px solid transparent; }
+.tabs { display: flex; flex: none; align-items: center; gap: 8px; height: var(--bar); padding: 0 8px 0 14px; border-bottom: 1px solid var(--rule); }
+.tabs [role="tablist"] { display: flex; flex: 1; align-self: stretch; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.tabs button { flex: none; padding: 2px 7px 0; color: var(--soft); font-weight: 500; white-space: nowrap; border-bottom: 2px solid transparent; }
 .tabs button:hover { color: var(--ink); }
+.tabs select { height: 22px; }
 .soft-tab, #detail .soft-tab { opacity: 0.55; }
-.tabs [aria-selected="true"] { color: var(--brand); border-color: var(--brand); font-weight: 600; opacity: 1; }
+.tabs [aria-selected="true"] { color: var(--brand); border-color: var(--brand); opacity: 1; }
 .tabbed > [role="tabpanel"] { flex: 1; min-height: 0; overflow: auto; padding: 4px 14px 10px; }
 .tabbed > [role="tabpanel"]:has(.body-view) { display: flex; padding: 0; overflow: hidden; }
 .tabbed > [role="tabpanel"][hidden] { display: none; }
@@ -341,10 +354,11 @@ body:not(.below) .arrange::before { transform: rotate(-90deg); }
 .tabbed pre { max-height: none; }
 
 /* A body. */
-.body-view { display: flex; flex-direction: column; height: 100%; min-height: 0; }
-.body-bar { display: flex; flex: none; align-items: center; gap: 6px; padding: 5px 8px 5px 14px; }
-.body-bar select { flex: none; height: 24px; }
-.body-bar .code-find { flex: 1; min-width: 60px; height: 24px; }
+.body-view { container: body / inline-size; display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.body-bar { display: flex; flex: none; align-items: center; gap: 2px 8px; min-height: 28px; padding: 3px 8px 3px 14px; }
+.body-bar select { flex: none; height: 22px; }
+.body-bar .code-find { flex: 0 1 200px; min-width: 90px; height: 22px; }
+.body-bar .plain { flex: none; height: 22px; }
 .body-bar .code-find.bad { color: var(--bad); }
 #detail .body-bar .plain { margin: 0; }
 .body-box { display: flex; flex: 1; flex-direction: column; min-height: 0; overflow: auto; }
@@ -352,7 +366,7 @@ body:not(.below) .arrange::before { transform: rotate(-90deg); }
 .body-box > :not(.code-scroll) { margin: 2px 14px 10px; }
 .body-box .gutter { width: 52px; background: var(--card); border: 0; }
 .body-box .site { background: color-mix(in srgb, var(--kind) 16%, transparent); border-radius: 2px; }
-.body-facts { display: flex; flex: none; gap: 14px; padding: 0 14px 4px; overflow: hidden; font: var(--code); font-size: 11.5px; white-space: nowrap; }
+.body-facts { display: flex; flex: 1; gap: 14px; min-width: 0; overflow: hidden; font: var(--code); font-size: 11.5px; white-space: nowrap; }
 .body-facts > * { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; }
 .body-facts > .digest { flex: 0 1 auto; min-width: 0; max-width: none; }
 /* A mark takes the room that is left and never makes the text wider. */
@@ -387,25 +401,29 @@ body:not(.below) .arrange::before { transform: rotate(-90deg); }
 .time-bar i { min-width: 1px; background: var(--send); border-radius: 0 2px 2px 0; }
 .time-bar .wait { background: var(--axis); border-radius: 2px 0 0 2px; }
 
-/* The address keeps a line of its own as long as the buttons would take its place. */
+/* The address has the whole line as long as the buttons would take its place. */
 @container request (max-width: 1150px) {
-  .request-head { flex-wrap: wrap; padding: 6px 8px; }
-  .line-one { flex-basis: calc(100% - 80px); }
-  .request-head .close { order: 1; }
-  .request-head .own, .request-head .copies, .request-head .arrange { order: 2; }
+  .request-head { grid-template: "labels address arrange close" auto "acts acts acts acts" auto / auto minmax(0, 1fr) auto auto; }
+  .acts { flex-flow: row wrap; align-items: center; gap: 0 10px; margin-left: -8px; }
+}
+/* The line above a body becomes two: what it is, and what can be done with it. */
+@container body (max-width: 420px) {
+  .body-bar { flex-wrap: wrap; }
+  .body-bar .code-find { flex: 1; }
+  .body-facts { order: 1; flex-basis: 100%; }
 }
 /* Too narrow for two halves: one above the other. */
 @container request (max-width: 760px) {
   .halves { flex-direction: column; }
-  .halves > * + * { border-left: 0; border-top: 1px solid var(--rule); }
+  .halves > .edge { display: none; }
+  .halves > .got, .halves > .third { border-left: 0; border-top: 1px solid var(--rule); }
 }
 @media (max-width: 899px) {
-  .request-head { flex-wrap: wrap; padding: 0 0 6px; }
-  .line-one { flex-basis: 100%; }
-  .line-one .address { white-space: normal; overflow-wrap: anywhere; }
-  .request-head .copies { padding: 0; border: 0; }
+  .request-head { grid-template: "back back" auto "labels address" auto "acts acts" auto / auto minmax(0, 1fr); padding: 0 0 6px; }
+  .acts { flex-direction: column; align-items: start; margin-left: -8px; }
   .halves { display: block; margin: 0 -14px; }
-  .halves > * + * { margin-top: 12px; border: 0; }
+  .halves > .edge { display: none; }
+  .halves > .got, .halves > .third { margin-top: 12px; border: 0; }
   .body-view { height: auto; }
   /* The page scrolls, never the body in it. */
   .body-box { max-height: 640px; overflow: hidden; }

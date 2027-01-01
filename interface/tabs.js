@@ -3,9 +3,10 @@ import { el } from './format.js';
 
 const chosen = new Map(); // Kind -> the title that was chosen last
 
-// parts: { title: [nodes] }, lead: what they are parts of. Gives { node, count(title, n) }. A part with nothing in it
-// is dimmed and not taken away, so every title keeps its place.
-export function tabs(kind, parts, lead) {
+// parts: { title: [nodes] }, lead: what they are parts of, beside: { title: a node at the right end of the line while
+// that part is in sight }. Gives { node, count(title, n) }. A part with nothing in it is dimmed and not taken away, so
+// every title keeps its place.
+export function tabs(kind, parts, lead, beside = {}) {
   const titles = Object.keys(parts);
   const panels = titles.map((title) => el('div', { role: 'tabpanel', 'aria-label': title }, ...parts[title]));
   const buttons = titles.map((title) => el('button', { type: 'button', role: 'tab' }, title));
@@ -15,6 +16,7 @@ export function tabs(kind, parts, lead) {
       buttons[i].tabIndex = t === title ? 0 : -1;
       panels[i].hidden = t !== title;
     });
+    for (const [t, node] of Object.entries(beside)) node.hidden = t !== title;
     chosen.set(kind, title);
   };
   buttons.forEach((button, i) => {
@@ -36,9 +38,10 @@ export function tabs(kind, parts, lead) {
   };
   const strip = el(
     'div',
-    { class: 'tabs', role: 'tablist', 'aria-label': lead },
+    { class: 'tabs' },
     lead && el('strong', {}, lead),
-    ...buttons,
+    el('div', { role: 'tablist', 'aria-label': lead }, ...buttons),
+    ...Object.values(beside),
   );
   return { node: el('div', { class: 'tabbed' }, strip, ...panels), count };
 }

@@ -62,7 +62,8 @@
 }
 @media (max-width: 899px) {
   #docked, #naved, #tabs #fold, .arrange, .request-head .close { display: none; }
-  .tabs { gap: 0; }
+  .tabs { gap: 4px; padding-inline: 14px; }
+  .tabs select { padding: 0; }
   .tabs button { padding-inline: 4px; }
   body > header { grid-area: 1 / 2; }
   main, #detail { grid-area: 2 / 2; }
