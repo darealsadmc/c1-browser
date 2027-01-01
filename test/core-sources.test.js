@@ -69,3 +69,9 @@ cases('NaN and Infinity are constants, as long as nobody reads another value the
   'out(r + NaN); out(NaN); out(-Infinity); out(new Uint8Array(NaN).length); out([1, 2].slice(0, Infinity)[1]);':
     'r | - | - | - | -',
 });
+
+cases('a part of a buffer is as long as that lets it', {
+  'const b = new ArrayBuffer((r * 9 | 0) + 3); out(b.byteLength); out(b.slice(0).byteLength);': 'r | r*',
+  'const b = new Uint8Array((r * 9 | 0) + 3); out(b.length); out(b.slice(1).length); out(b.slice()[0]);': 'r | r* | -',
+  'const b = new ArrayBuffer(8); out(b.slice(0).byteLength); out(b.slice(r * 2).byteLength);': '- | r*',
+});

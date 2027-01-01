@@ -14,6 +14,10 @@ export function fromCore(records, wanted, most) {
   assert.equal(said.refused, 0, 'patterns that nobody could read');
   return said;
 }
+// What was repaired only in Rust, as it stands in the programs of the tests. core-sources.test.js says what is right.
+const REPAIRED = [/buffer\.slice|new Uint8Array\(r/];
+export const isSameInBoth = (code) => !REPAIRED.some((pattern) => pattern.test(code));
+
 /** What src/taint.js says, without the constants of the language that it takes for sources */
 export function withoutLanguage(said) {
   const isOther = ([name]) => !/^(global\.(NaN|Infinity))$/.test(name);

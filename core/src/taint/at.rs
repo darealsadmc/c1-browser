@@ -810,7 +810,8 @@ impl<'a> At<'_, '_, 'a> {
         self.id(v).is_some_and(|id| self.t.born.contains(&id))
     }
     pub fn count_of(&self, v: Val) -> Option<Of> {
-        self.t.counts.get(&self.id(v)?).copied()
+        let of_list = self.t.counts.get(&self.id(v)?).copied();
+        of_list.or_else(|| self.t.raw.length_from(&self.view(v)?))
     }
     pub fn running(&mut self) -> &mut Running {
         if self.t.running.is_empty() {

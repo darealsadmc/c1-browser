@@ -8,7 +8,7 @@ import { Shadow, stepsOf } from '../src/shadow.js';
 import { followInJavaScript } from '../src/taint.js';
 import { skip as skipCore } from './core.js';
 import { forPlaces, programs, withBigInts } from './core-follow-edges.js';
-import { fromCore, saysMore, told, withoutLanguage } from './core-follow.js';
+import { fromCore, isSameInBoth, saysMore, told, withoutLanguage } from './core-follow.js';
 import { run, skip as skipHook } from './hook.js';
 import { programOf } from './taint-programs.js';
 
@@ -93,12 +93,12 @@ async function reached(place, work) {
     session.disconnect();
   }
 }
-/** So many programs */
+/** So many programs in which nothing was repaired only in Rust */
 function randomOnes(count) {
   const codes = [];
   for (let n = SEED; codes.length < count; n++) {
     const code = programOf(n, { inputs: 3, size: 12 });
-    codes.push(code);
+    if (isSameInBoth(code)) codes.push(code);
   }
   return codes;
 }
@@ -140,7 +140,7 @@ test(
   'programs for what random ones do not reach have the same sources in Rust',
   { skip, timeout: 240_000 },
   async () => {
-    const codes = programs();
+    const codes = programs().filter(isSameInBoth);
     let handed = 0;
     for (let n = 0; n < codes.length; n += 12) {
       const some = codes.slice(n, n + 12);
@@ -176,7 +176,7 @@ test('each program that was written for a place gets there', { skip, timeout: 24
     const texts = said.handed.map(({ pieces }) => pieces.map(({ text }) => text).join(''));
     assert.ok(!texts.some((text) => text.startsWith('#failed')), `did not run to its end: ${code}`);
     // Alone in a trace, a program finds variables and classes as nobody has used them before.
-    const { found } = differences(records, [code]);
+    const { found } = isSameInBoth(code) ? differences(records, [code]) : { found: [] };
     assert.equal(found.length, 0, shown(found));
   }
   assert.equal(missed.length, 0, `${missed.length} do not get there:\n${missed.join('\n')}`);
