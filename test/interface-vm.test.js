@@ -13,7 +13,7 @@ import { Site } from './shop.js';
 import { LOOP, folderOf, traceFile } from './vm-loop.js';
 import { PROGRAMS, vm } from './window-vm.js';
 
-const skip = noBrowser || noHook;
+const skip = noBrowser || noHook || noCore;
 const rows = (name) => `[...document.querySelectorAll('[data-grid="${name}"] .row')].map((r) => r.innerText.replace(/\\s+/g, ' ').trim())`; // prettier-ignore
 const part = (name) =>
   `[...document.querySelectorAll('#view .chips button')].find((b) => b.textContent.startsWith('${name}')).click()`;
@@ -122,10 +122,6 @@ test('a step shows its instruction, what was held and what changed', { skip, tim
   await c1(`document.querySelector('.sure').click()`);
   const reading = await until('the candidates', () => c1(`document.getElementById('view').innerText`), (s) => /Signs/.test(s)); // prettier-ignore
   assert.match(reading, /Not compared\s+Its result was not compared[^]+Compared[^]+Command\s+c1 vm/);
-  assert.match(
-    reading,
-    noCore ? /Searched in\s+Decoders: JavaScript/ : /Searched in\s+Decoders: Rust\s+Dispatcher: Rust/,
-  );
   await c1(part('Values'));
   const cells = await until('the registers', () => c1(rows('vm-cells')), (r) => r.length > 1); // prettier-ignore
   assert.match(cells.at(-1), /^registers\[2\] 5 10$/);

@@ -81,6 +81,10 @@ pub enum Does {
     StoreLookup,
     Global,
     StoreGlobal,
+    /// What a module exports or imports
+    Module {
+        stores: bool,
+    },
     Named,
     Keyed,
     SetNamed {
@@ -417,6 +421,8 @@ fn does(name: &str) -> Does {
             Does::Global
         }
         "StaGlobal" => Does::StoreGlobal,
+        "LdaModuleVariable" => Does::Module { stores: false },
+        "StaModuleVariable" => Does::Module { stores: true },
         "GetNamedProperty" => Does::Named,
         "GetKeyedProperty" | "GetEnumeratedKeyedProperty" => Does::Keyed,
         "SetNamedProperty" | "DefineNamedOwnProperty" => Does::SetNamed { is_literal: false },

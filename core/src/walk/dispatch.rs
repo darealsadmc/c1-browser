@@ -205,7 +205,15 @@ struct Chooser {
     passed: Passed,          // The same, but each set of them that was passed
     last: u64,
     answers: [bool; 2], // Of a comparison: whether it ever said no, and yes
+    took: Took,         // What it took out of the objects that its numbers picked
     behind: Vec<u32>,   // Comparisons that asked for a number before this one did, by their places in `sites`
+}
+/// The functions that were found in picked objects
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Took {
+    Nothing,
+    One(Holder),
+    Several,
 }
 /// Sets of loops as they came first
 #[derive(Default)]
@@ -259,16 +267,16 @@ impl Search {
         }
     }
     // `table`: the list that the function comes from
-    fn offer(&mut self, s: &mut State, kind: Kind, value: N, table: Option<Val>) {
+    fn offer(&mut self, s: &mut State, kind: Kind, value: N, table: Option<Val>) -> Option<u32> {
         let reads = self.paths.reads(s, value);
-        let Some((first, _)) = reads.first() else { return };
+        let (first, _) = reads.first()?;
         // Of a chain of comparisons with one number only the first counts. It is the number itself that was compared
         // before, not something on the way to it: `while (p >= 0)` compares the address of the next one.
         let site = self.current;
         let number = s.nodes.serial_of(*first);
         let before = self.claimed.get(&number).copied().filter(|_| kind == Kind::Compare);
         if before.is_some_and(|before| !self.goes_on(before, site)) {
-            return;
+            return None;
         }
         self.time += 1;
         if self.memories.is_none() {
@@ -289,6 +297,7 @@ impl Search {
             passed: Passed::default(),
             last: 0,
             answers: [false; 2],
+            took: Took::Nothing,
             behind: Vec::new(),
         };
         let add = || {
@@ -322,6 +331,7 @@ impl Search {
             s.cut();
         }
         self.idle = 0;
+        Some(at)
     }
     /// Whether a number that was compared at the place `before` can still pick something at this one. A check where the
     /// number is read, such as `b < 255 ? b : 0`, says the same each time and picks nothing.
@@ -418,7 +428,15 @@ impl Eyes for Search {
         if is_picked(s, key) {
             self.offer(s, Kind::Table, key, Some(s.v(object)));
         } else if let Some(picker) = picker_of(s, object) {
-            self.offer(s, Kind::Table, picker, None);
+            let at = self.offer(s, Kind::Table, picker, None);
+            if let Some((at, function)) = at.zip(s.id_of(s.v(node))) {
+                let took = &mut self.sites[at as usize].took;
+                *took = match *took {
+                    Took::Nothing => Took::One(function),
+                    Took::One(other) if other == function => Took::One(function),
+                    _ => Took::Several,
+                };
+            }
         }
     }
     // A Map of handlers
@@ -707,6 +725,10 @@ impl Search {
         let mut found = Vec::new();
         for (n, one) in self.sites.iter().chain(self.tables.iter().filter(|table| is_shared(table))).enumerate() {
             if one.count < LEAST || one.opcodes.len() < DIFFERENT {
+                continue;
+            }
+            // `points[n].add(k)` runs the same function for each number: these pick what it works with, and no code.
+            if matches!(one.took, Took::One(_)) && crate::repairs::are_on() {
                 continue;
             }
             // The program is what is read at many addresses. In TABLE[program[pc]] both are, and the inner one is

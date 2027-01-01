@@ -10,7 +10,7 @@ use super::host::Host;
 use super::in_text;
 use super::lift::passes::{self, Scopes};
 use super::own::OwnConstants;
-use super::place::{small_id, Holder, Key, Keys, Place, Set, BEFORE, EVAL, GLOBAL, SCOPE};
+use super::place::{small_id, Holder, Key, Keys, Place, Set, BEFORE, EVAL, GLOBAL, MODULES, SCOPE};
 use super::same_code::join_copies;
 use super::state::{Gives, LongTexts, Own, Page, Settings, Shared, Skipped, State};
 use super::ways::{writers, Silent, Ways};
@@ -158,6 +158,7 @@ pub(super) fn holder_of(text: &str) -> Option<Holder> {
     match text {
         "global" => Some(GLOBAL),
         "ceval" => Some(EVAL),
+        _ if text.starts_with("cmodule") => Some(MODULES + number(&text[7..])?),
         _ if text.starts_with("cbefore") => Some(BEFORE + number(&text[7..])?),
         _ if text.starts_with('c') => Some(SCOPE | number(&text[1..])?),
         _ => number(text),

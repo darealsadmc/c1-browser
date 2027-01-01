@@ -8,7 +8,7 @@ import { Shadow, stepsOf } from '../src/shadow.js';
 import { followInJavaScript } from '../src/taint.js';
 import { skip as skipCore } from './built-core.js';
 import { forPlaces, programs, withBigInts } from './core-follow-edges.js';
-import { fromCore, isSameInBoth, saysMore, told, withoutLanguage } from './core-follow.js';
+import { fromCore, isSameInBoth, saysMore, told, withoutIterators, withoutLanguage } from './core-follow.js';
 import { run, skip as skipHook } from './hook.js';
 import { programOf } from './taint-programs.js';
 
@@ -26,7 +26,9 @@ const fromJavaScript = (records, asked) => {
 /** The first thing that is not the same in each program, with its code */
 function differences(records, codes, asked) {
   // What a walk finds out about records is kept for the next one, and here neither may know more than the other.
-  const [said, rust] = [fromJavaScript, fromCore].map((how) => told(how([...records], asked)));
+  const hasLoops = codes.some((code) => /BigInt\([^]*for \(const \w+ of \[/.test(code));
+  const answers = [fromJavaScript, fromCore].map((how) => told(how([...records], asked)));
+  const [said, rust] = hasLoops ? answers.map(withoutIterators) : answers;
   const js = codes.some((code) => /BigInt\(|NaN|Infinity/.test(code)) ? withoutLanguage(said) : said;
   assert.equal(js.ended, false, 'src/taint.js followed the trace to its end');
   const found = [];

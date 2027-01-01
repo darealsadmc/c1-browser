@@ -124,7 +124,7 @@ follow, stopped at step N of the trace, 43 % of it: 2048 MB of this computer's m
 What was handed out before that step is answered as always, and the answer says that what came later is missing. Every loop and every list
 whose size a page decides pays with `spend()`, and now and then that looks, after a collection when it seems full.
 
-Whoever waits is told how far it is: `lift, pass 1 of 2: step 1560079 of the trace, 49 % of it, 274 MB used, 6836 MB free`, on stderr after two
+Whoever waits is told how far it is: `following the VM once more: step 1560079 of the trace, 49 % of it, 274 MB used, 6836 MB free`, on stderr after two
 seconds, over the same line in a terminal and every ten seconds elsewhere. The first Ctrl+C ends the reading. What was read until then is
 lifted, explained and shown as `open`, with the step in `reading`, and nothing new is begun: no other place, no other inputs. A second one ends
 the program. The same is shown of a lift that ends for lack of memory. The C1 page shows the same line and share. Its Stop reaches a

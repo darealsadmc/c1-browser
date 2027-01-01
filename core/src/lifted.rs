@@ -500,6 +500,8 @@ pub struct Beside {
     pub is_own_picked: bool,
     /// Names that no class of the interpreter has, if an instruction made an object of one
     pub lacks: Option<Vec<Id>>,
+    /// The same for those that are no functions
+    pub objects_lack: Vec<Id>,
     /// How many instructions there are. Of a very long program not all have formulas.
     pub cut: usize,
     /// Steps of the script, and those of them that were read whole

@@ -5,6 +5,7 @@ pub mod memory;
 pub mod operands;
 mod pauses;
 pub(crate) mod settle;
+pub(crate) mod unused;
 
 use crate::formula::kind::Kind;
 use crate::formula::{Formulas, Item, F};

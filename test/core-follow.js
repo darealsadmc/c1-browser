@@ -21,13 +21,13 @@ const REPAIRED = [
   /\.apply\(\[\], \[|push\.apply\(\w+, JSON/, // A list with constants
   /buffer\.slice|new Uint8Array\(r/,
   /\bat\b[^()]*\) =>/, // Where replace() found something
+  /\bconst \[\w+\] = \[[^\]]*\]/, // What an iterator gives is the entry of the list, with the sources of each letter
   /\bBigInt\b/, // src/taint.js takes it for a source, and a place that it gives for one that was chosen.
 ];
 export const isSameInBoth = (code) => !REPAIRED.some((pattern) => pattern.test(code));
 
-/** What src/taint.js says, without the constants and the function of the language that it takes for sources */
-export function withoutLanguage(said) {
-  const isOther = ([name]) => !/^(BigInt(\.as(Ui|I)ntN)?|global\.(NaN|Infinity))$/.test(name);
+function without(said, isOut) {
+  const isOther = ([name]) => !isOut(name);
   const handed = said.handed.map(({ pieces, ...one }) => ({
     ...one,
     pieces: pieces.map(({ from, ...piece }) => ({ ...piece, from: from.filter(isOther) })),
@@ -35,6 +35,12 @@ export function withoutLanguage(said) {
   const isTold = ({ to, pieces }) => isOther([to]) && pieces.some(({ from }) => from.length);
   return { ...said, handed: handed.filter(isTold), read: said.read.filter(isOther), calls: undefined };
 }
+/** What src/taint.js says, without the constants and the function of the language that it takes for sources */
+export const withoutLanguage = (said) =>
+  without(said, (name) => /^(BigInt(\.as(Ui|I)ntN)?|global\.(NaN|Infinity))$/.test(name));
+/** An answer without the function that src/taint.js calls unknown where an iterator of V8's goes through a list */
+export const withoutIterators = (said) => without(said, (name) => name === 'unknown: a function');
+
 /** Whether the second answer about a text names the sources of the first one, and others only as what it can hang on */
 export function saysMore(a, b) {
   const letters = ({ pieces }) => pieces.flatMap(({ text, from }) => [...text].map((letter) => ({ letter, from })));

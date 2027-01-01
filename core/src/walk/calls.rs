@@ -405,6 +405,16 @@ impl<E: Eyes> Walk<'_, E> {
         let is_looked_up = self.is_looked_up(callee);
         let s = &mut self.state;
         let name = s.words.text(name).to_string();
+        let through = match name.as_str() {
+            "next" if args.is_empty() => self.next_of(receiver, v),
+            "values" if receiver != NONE => self.iterates(v, receiver),
+            _ => None,
+        };
+        if let Some(node) = through {
+            return Ok(node);
+        }
+        let s = &mut self.state;
+        s.iterated.changes();
         let of = s.v(receiver);
         let id = s.id_of(of).filter(|_| !is_looked_up);
         let first = args.first().copied().unwrap_or(NONE);
