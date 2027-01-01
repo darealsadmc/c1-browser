@@ -5,7 +5,7 @@
 // "quotes", \" is a quote and \\ a backslash. `host:\=x` has the text `=x`, where `host:=x` is x.
 // `sent:$.event.type=move` is a field inside of the requests, see src/request-fields.js; without `=` any value fits.
 // Whoever filters puts the values into `inside` of the requests before, because reading them takes time.
-import { failure, host, opOf, reading, valueOf } from './format.js';
+import { errorOf, host, opOf, reading, valueOf } from './format.js';
 import { readField, sayField, shownValue } from './request-fields.js';
 import { functionNames, patternFits, wordFits } from './word-search.js';
 
@@ -14,6 +14,12 @@ function functionsAt(i) {
   if (!i.who) return [];
   const names = functionNames(i);
   return (names.length ? names : ['']).map((name) => `${name} ${i.who.url ?? ''}`);
+}
+// Filters that somebody kept can have the words that stood here before the names of Chromium.
+const BEFORE = { 2: 'failed', 3: 'cancelled', 7: 'timed out', 20: 'blocked by the browser', 21: 'network changed', 27: 'blocked by its answer', 100: 'connection closed', 101: 'connection reset', 102: 'connection refused', 105: 'name not found', 106: 'offline', 118: 'connection timed out' }; // prettier-ignore
+function errorsOf(i) {
+  const error = errorOf(i);
+  return error ? [error.told, BEFORE[-error.number] ?? ''] : '';
 }
 const FIELDS = {
   op: (i) => opOf(i),
@@ -34,7 +40,7 @@ const FIELDS = {
   worker: (i) => i.worker ?? '',
   world: (i) => i.world ?? '',
   party: (i) => i.party ?? '',
-  error: (i) => failure(i) ?? '',
+  error: errorsOf,
   mark: (i) => i.marked ?? '',
 };
 const NUMBERS = {

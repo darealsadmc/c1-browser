@@ -5,7 +5,7 @@ import { BodyView, note } from './body-view.js';
 import { asCurl, asFetch, plainJson } from './copy.js';
 import { asCmd, asPowerShell } from './copy-windows.js';
 import { isInside, step } from './field-way.js';
-import { bytes, count, el, failure } from './format.js';
+import { answerOf, bytes, count, el } from './format.js';
 import { aroundTheGap } from './frames.js';
 import { cookiesSent } from './cookie-lines.js';
 import { cookiesSet, timeOf } from './request-parts.js';
@@ -111,7 +111,7 @@ export function requestView(item, { app, ask, choose, close, facts, own }) {
       'span',
       { class: 'line-one' },
       el('strong', {}, item.method),
-      el('span', { class: isBad(item) ? 'bad' : undefined }, String(failure(item) ?? item.status ?? 'pending')),
+      el('span', { class: isBad(item) ? 'bad' : undefined }, answerOf(item).full || 'pending'),
       el('span', { class: 'address', title: item.url }, ...address(item.url)),
     ),
     el('span', { class: 'own', role: 'group', 'aria-label': 'What C1 knows' }, ...buttons),
@@ -168,11 +168,7 @@ export function requestView(item, { app, ask, choose, close, facts, own }) {
       response,
       'Raw',
       answered.length ? 1 : 0,
-      rawOf(
-        [String(item.status ?? failure(item) ?? ''), ...answered.map(([k, v]) => `${k}: ${v}`)],
-        b.body,
-        lost(item),
-      ),
+      rawOf([answerOf(item).full, ...answered.map(([k, v]) => `${k}: ${v}`)], b.body, lost(item)),
     );
     if (frames) {
       const list = b.messages ?? [];
