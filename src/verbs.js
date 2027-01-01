@@ -22,6 +22,7 @@ import { workVerbs } from './work-verbs.js';
 import { searchVerbs } from './search-verbs.js';
 import { targetVerbs } from './target-verbs.js';
 import { toolVerbs } from './tool-verbs.js';
+import { errorOf } from './names.js';
 import { opener } from './opened.js';
 import * as unsaved from './opened-answers.js';
 import { events, overview, pageOf, scripts, sensors, source, value, why } from './overview.js';
@@ -456,10 +457,12 @@ export function harness(store, { mask, typed = false, structure = false, anySite
       props: { id: int('Instance id') },
       run: ({ id }) => ({
         ...summary(wholeSession(id)),
-        requests: store.all(
-          'SELECT id,target,method,url,type,status,error,mime,req_body,resp_body FROM requests WHERE instance=? ORDER BY id',
-          id,
-        ),
+        requests: store
+          .all(
+            'SELECT id,target,method,url,type,status,error,mime,req_body,resp_body FROM requests WHERE instance=? ORDER BY id',
+            id,
+          )
+          .map((r) => ({ ...r, error: errorOf(r)?.told ?? null })),
         scripts: store.all('SELECT id,target,kind,url,hash FROM scripts WHERE instance=? ORDER BY id', id),
         gaps: store.gapsOf(id),
       }),
@@ -478,6 +481,7 @@ export function harness(store, { mask, typed = false, structure = false, anySite
         wholeSession(r.instance);
         return {
           ...r,
+          error: errorOf(r)?.told ?? null,
           req_headers: headers(r.req_headers),
           resp_headers: headers(r.resp_headers),
           initiator: r.initiator ? fromPage('script', JSON.parse(r.initiator)) : null,

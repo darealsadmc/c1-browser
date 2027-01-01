@@ -6,7 +6,7 @@ const SHOWN = 200; // Letters or bytes from there on
 const BEFORE = 20;
 const VALUES = 5;
 // These have a line of their own: the names of src/run-diff.js and what a side of the row has instead.
-const LINES = { value: 'values', args: 'args', calls: 'calls', status: 'status', address: 'url' };
+const LINES = { value: 'values', args: 'args', calls: 'calls', status: 'status', error: 'status', address: 'url' };
 const BODIES = { 'sent content': 'upload', answer: 'body' };
 
 const hex = (bytes) => Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join(' ');

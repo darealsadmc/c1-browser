@@ -56,6 +56,17 @@ const reads =
     site.read(at, 'Response', name, '', { kind: 'object Promise', edge: 900, flags });
     site.add('ApiAnswer', { edge: 900, result, value, valueKind: typeof value === 'string' ? 'string' : 'bytes' });
   };
+// What is read from the stream of a response: 1 in the flags of a part says that more can follow.
+const parts =
+  (...values) =>
+  (site, at) => {
+    site.read(at, 'Response', 'get body', '', { kind: 'object ReadableStream', edge: 901, flags: 4 });
+    for (const [n, value] of values.entries()) {
+      const flags = n < values.length - 1 ? 1 : 0;
+      site.add('ApiAnswer', { edge: 901, result: 1, value: Buffer.from(value), valueKind: 'object Uint8Array', flags });
+    }
+  };
+const HALF = nested.indexOf(SECRET) + 6;
 const HIDDEN = {
   'a value that was only written': store('setItem', [text('id'), text(SECRET)]),
   'one inside JSON': store('setItem', [text('state'), text(nested)]),
@@ -71,6 +82,8 @@ const HIDDEN = {
   ),
   'what an earlier visit left in a cache': reads(nested),
   'the bytes that an earlier visit left there': reads(Buffer.from(nested), { name: 'arrayBuffer' }),
+  'a stream that is cut inside the value': parts(nested.slice(0, HALF), nested.slice(HALF), ''),
+  'a stream that nobody read to its end': parts(nested, ''),
   'a response that says its address': both(answered('/me'), cache('put', made('object Request'), made('object Response', `${HOST}/me`))), // prettier-ignore
 };
 for (const [name, keeps] of Object.entries(HIDDEN))

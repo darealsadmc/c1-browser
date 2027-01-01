@@ -41,7 +41,7 @@ test(
       (s) => s && s.split(',').every((n, k) => Math.abs(n - [204, 0, 51, 255][k]) <= 1),
     );
 
-    const press = (name) => `[...document.querySelectorAll('.chips button')].find((b) => b.textContent.startsWith('${name}')).click()`; // prettier-ignore
+    const press = (name) => `[...document.querySelectorAll('#view .chips button')].find((b) => b.textContent.startsWith('${name}')).click()`; // prettier-ignore
     await c1(press('Browser and device'));
     await until(
       'one surface',

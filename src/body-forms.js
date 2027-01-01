@@ -3,6 +3,7 @@ import { layoutOf, linesAsTheyAre } from './code-layout.js';
 import { cssLayout } from './css-layout.js';
 import { isInside, step } from './field-way.js';
 import { fileOf } from './file-kind.js';
+import { htmlLayout } from './html-layout.js';
 import { findField, jsonLayout } from './json-text.js';
 import { explained } from './sources.js';
 import { addressesOf } from './repeated.js';
@@ -38,6 +39,9 @@ export function fileIn(bytes, type) {
 const FORM_OF = { image: 'Picture', font: 'Font', WASM: 'Sections' };
 const formOfFile = (file) => (file?.isSound ? 'Sound' : file?.format && FORM_OF[file.kind]);
 
+const isPage = (text, type) =>
+  /html|xml/i.test(type) ? /<[a-z!?]/i.test(text) : /^\s*<(!doctype html|html)\b/i.test(text);
+
 // Which forms a body has, the best first.
 export function formsOf(bytes, type = '') {
   const own = formOfFile(fileIn(bytes));
@@ -50,7 +54,7 @@ export function formsOf(bytes, type = '') {
   // One bracket that is whole, not a line of several or the beginning of a cut one.
   if (json) return ['JSON', ...(json.mates[0] === json.size - 1 && json.size > 1 ? ['Tree'] : []), ...more];
   if (isForm(text)) return ['Form', ...more];
-  if (/script|css/i.test(type)) return ['Code', ...more];
+  if (/script|css/i.test(type) || isPage(text, type)) return ['Code', ...more];
   return isWrapped ? ['Decoded', 'Text', 'Hex'] : more;
 }
 
@@ -138,5 +142,8 @@ export function bodyOf(bytes, { as, type, wide, holds = [] } = {}) {
     (form === 'Code' ? codeLayout(text, type) : plainLines(text, wide));
   return { ...head, text, layout, sites: marksIn(text, layout, form, mine), cut };
 }
-const codeLayout = (text, type) => (/css/i.test(type) ? cssLayout(text) : layoutOf(text));
+const codeLayout = (text, type = '') => {
+  if (/css/i.test(type)) return cssLayout(text);
+  return isPage(text, type) ? htmlLayout(text) : layoutOf(text);
+};
 const textOfValue = (value) => (typeof value === 'string' ? value : JSON.stringify(value));

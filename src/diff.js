@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { digitsOf, exactJson } from './exact-json.js';
+import { answerOf } from './names.js';
 import { formFields, isForm } from './unwrap.js';
 
 // Turns a label or "1,2,3" into captures. Watched sessions often share a label with captures of the same site but have
@@ -103,7 +104,7 @@ export function fields(store, instance) {
     const n = (count[base] = (count[base] ?? 0) + 1),
       key = `${base}#${n}`;
     out[REQUESTS].push({ at: key, target: r.target, isScript: JSON.parse(r.initiator ?? '{}').type === 'script' });
-    out[`${key} status`] = String(r.status ?? r.error);
+    out[`${key} status`] = answerOf(r).told || 'no answer';
     if (rest !== undefined) out[`${key} address`] = rest;
     else out[BYTES][`${key} query`] = summary(Buffer.from(search));
     for (const [k, v] of Object.entries(formFields(search.slice(1)))) flatten(v, `${key} query.${k}`, out);

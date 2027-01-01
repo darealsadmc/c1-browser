@@ -25,7 +25,9 @@ test('a body says which forms it has', () => {
     ['a=1&b=2', '', ['Form', 'Text', 'Hex']],
     ['function a(){}', 'text/javascript', ['Code', 'Text', 'Hex']],
     [base64({ screen: 1920 }), '', ['Decoded', 'Text', 'Hex']],
-    ['<p>hi</p>', 'text/html', ['Text', 'Hex']],
+    ['<p>hi</p>', 'text/html', ['Code', 'Text', 'Hex']],
+    ['not found', 'text/html', ['Text', 'Hex']],
+    ['<!doctype html><p>hi', '', ['Code', 'Text', 'Hex']],
     ['', '', ['Hex']],
   ])
     assert.deepEqual(formsOf(bytes(body), type), forms, body);

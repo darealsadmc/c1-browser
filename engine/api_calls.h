@@ -73,9 +73,10 @@ constexpr bool AsksDatabase(std::string_view interface_name, std::string_view na
   if (name.starts_with("get ") || name.starts_with("set ")) return false;
   return interface_name == "IDBFactory" || interface_name == "IDBObjectStore" || interface_name == "IDBIndex" || interface_name == "IDBCursor";
 }
-// How a script gets the contents of a response. Those of one that came out of a cache are in no other record.
+// How a script gets the contents of a response. Those of one that came out of a cache are in no other record. The last three give a blob or a
+// stream, which the page reads later.
 constexpr bool ReadsBody(std::string_view interface_name, std::string_view name) {
-  return interface_name == "Response" && (name == "text" || name == "json" || name == "arrayBuffer" || name == "bytes");
+  return interface_name == "Response" && (name == "text" || name == "json" || name == "arrayBuffer" || name == "bytes" || name == "blob" || name == "get body" || name == "textStream");
 }
 constexpr bool AnswersOfDatabase(std::string_view interface_name, std::string_view name) { return interface_name == "IDBRequest" && (name == "get result" || name == "get error"); }
 

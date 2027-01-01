@@ -83,6 +83,7 @@ export class SmallPictures {
           isNarrow ? '≠' : `≠ ${isReally(found)}`,
         ),
       );
+    if (!nodes.length) box.classList.remove('is-image'); // Nothing to draw, so it keeps no place
     box.replaceChildren(...nodes);
   }
 }

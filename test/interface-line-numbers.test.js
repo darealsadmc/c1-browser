@@ -46,10 +46,10 @@ test('line numbers stay where they are', { skip, timeout: 60000 }, async (t) => 
   );
   await until(
     'the row',
-    () => c1("[...document.querySelectorAll('.row')].some((r) => /asked/.test(r.textContent))"),
+    () => c1("[...document.querySelectorAll('#view .row')].some((r) => /asked/.test(r.textContent))"),
     (x) => x,
   );
-  await c1("[...document.querySelectorAll('.row')].find((r) => /asked/.test(r.textContent)).click()");
+  await c1("[...document.querySelectorAll('#view .row')].find((r) => /asked/.test(r.textContent)).click()");
   const caller =
     "(() => { const b = [...document.querySelectorAll('#detail button')].find((x) => x.textContent.startsWith('Caller')); b?.click(); return !!b; })()";
   await until(

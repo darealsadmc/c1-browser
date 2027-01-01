@@ -65,8 +65,9 @@ const MADE_UP = {
   screen: [1920, 1080, 1],
 };
 async function giveMadeUp(page) {
-  const [width, height, deviceScaleFactor] = MADE_UP.screen;
-  const size = { width, height, screenWidth: width, screenHeight: height, deviceScaleFactor, mobile: false };
+  // To a site Brave says the next usual size above the window, so the window is smaller than the made-up screen.
+  const [screenWidth, screenHeight, deviceScaleFactor] = MADE_UP.screen;
+  const size = { width: 1800, height: 1000, screenWidth, screenHeight, deviceScaleFactor, mobile: false };
   await page.send('Emulation.setUserAgentOverride', { userAgent: MADE_UP.agent, acceptLanguage: 'en-US,en' });
   await page.send('Emulation.setTimezoneOverride', { timezoneId: MADE_UP.zone });
   await page.send('Emulation.setHardwareConcurrencyOverride', { hardwareConcurrency: MADE_UP.cores });
@@ -125,7 +126,9 @@ try {
     '--disable-features=HttpsUpgrades,HttpsByDefault',
   ];
   const browser = await start(t, { args });
-  const shop = await browser.open('about:blank');
+  // The empty tab it starts with: open() waits for a page that is not empty.
+  const empty = (await browser.targets()).find((one) => one.type === 'page' && one.url === 'about:blank');
+  const shop = await browser.attach(empty.targetId);
   await giveMadeUp(shop);
   await shop.send('Page.navigate', { url: 'http://shop.example/' });
   await wait(3500);

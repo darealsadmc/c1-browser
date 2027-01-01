@@ -47,7 +47,10 @@ function withLittle(t) {
 }
 test('a trace that ended for lack of memory says so', { skip }, async (t) => {
   withLittle(t);
-  await assert.rejects(traceOf(GREEDY['a list that grows'](900e6)), /ended early: it asked for more than the 512 MB/);
+  // Its steps up to there are kept, if there are any.
+  const { notes } = await traceOf(GREEDY['a list that grows'](900e6));
+  assert.match(notes.join(), /was refused memory, .*more than the 512 MB/);
+  await assert.rejects(traceOf(GREEDY['many texts'](900e6)), /ended early: it asked for more than the 512 MB/);
 });
 test('a script that goes on without the memory has a trace that says so', { skip }, async (t) => {
   withLittle(t);
