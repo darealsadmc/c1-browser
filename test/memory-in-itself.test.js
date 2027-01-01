@@ -2,7 +2,7 @@
 // holds itself. No code can write such a memory down in one piece.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { skip } from './core.js';
+import { skip } from './built-core.js';
 import { readInCore } from './read-in-core.js';
 
 // 1: a number of the program, 2: runs the function at an address, 3: the end, 4: what was given, 5: times a number.

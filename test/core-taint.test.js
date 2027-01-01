@@ -14,7 +14,7 @@ import * as known from '../src/taint-names.js';
 import { Promises } from '../src/taint-promises.js';
 import { add, Taint } from '../src/taint.js';
 import * as parts from '../src/text-parts.js';
-import { programOf as built, skip } from './core.js';
+import { programOf as built, skip } from './built-core.js';
 
 const COUNT = Number(process.env.C1_COUNT ?? 400);
 const SEED = Number(process.env.C1_SEED ?? 1);

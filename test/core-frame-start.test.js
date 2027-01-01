@@ -8,7 +8,7 @@ import { FrameStart } from '../src/frame-start.js';
 import { Guests } from '../src/guests.js';
 import { instructionsOf } from '../src/instructions.js';
 import { OTHER, Ref } from '../src/shadow.js';
-import { skip as noCore } from './core.js';
+import { skip as noCore } from './built-core.js';
 import { skip } from './hook.js';
 import { compareLifts, randomFrom } from './random-lifts.js';
 import { fresh, liftOf, valueOf } from './told-lifts.js';

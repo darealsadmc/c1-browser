@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import { HELPERS, memoryAfter, recorded } from '../src/recorded-result.js';
 import { Ref } from '../src/shadow.js';
-import { skip as noCore } from './core.js';
+import { skip as noCore } from './built-core.js';
 import { skip } from './hook.js';
 import { compareLifts } from './random-lifts.js';
 import { RESULTS } from './result-programs.js';

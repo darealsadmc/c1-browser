@@ -8,7 +8,7 @@ import { explain } from '../src/explain.js';
 import { findDispatch, lift } from '../src/lift.js';
 import { stepsOf } from '../src/shadow.js';
 import { traceOf } from '../src/step-traces.js';
-import { skip } from './core.js';
+import { skip } from './built-core.js';
 import { isAsked, scripts } from './random-lifts.js';
 import { sourcesOf } from './told-code.js';
 import { aroundOf, followedIn, SEEN, shownOf, topsOf } from './told-shown.js';

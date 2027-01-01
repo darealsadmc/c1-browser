@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { traceOf } from '../src/step-traces.js';
 import { programOf, vmOf } from './analysis.js';
-import { skip as noCore } from './core.js';
+import { skip as noCore } from './built-core.js';
 import { skip as noHook } from './hook.js';
 
 const skip = noHook || noCore;

@@ -1,7 +1,7 @@
 // The meaning of opcodes in Rust, compared with src/explain.js. random-lifts.js says what can be set.
 import { test } from 'node:test';
 import { explain } from '../src/explain.js';
-import { skip as noCore } from './core.js';
+import { skip as noCore } from './built-core.js';
 import { skip } from './hook.js';
 import { compareLifts } from './random-lifts.js';
 import { explainedOf, fresh, liftOf } from './told-lifts.js';

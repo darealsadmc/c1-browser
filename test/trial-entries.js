@@ -10,7 +10,7 @@ import { evaluate, UNKNOWN } from '../src/formula.js';
 import { tracedName } from '../src/scope-copies.js';
 import { Ref, stepsOf } from '../src/shadow.js';
 import { placeText } from '../src/trial-entry.js';
-import { programOf } from './core.js';
+import { programOf } from './built-core.js';
 import { valueOf } from './told-lifts.js';
 
 const MOST_PLACES = 4; // Places that pick code, the most used first, among which the one of a lift is looked for

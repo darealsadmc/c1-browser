@@ -7,7 +7,7 @@ import { UNKNOWN, walk } from '../src/formula.js';
 import { Guests } from '../src/guests.js';
 import { instructionsOf } from '../src/instructions.js';
 import { OTHER, Ref } from '../src/shadow.js';
-import { skip as noCore } from './core.js';
+import { skip as noCore } from './built-core.js';
 import { skip } from './hook.js';
 import { withOther } from './lift-changes.js';
 import { compareLifts } from './random-lifts.js';

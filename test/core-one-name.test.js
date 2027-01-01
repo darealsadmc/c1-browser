@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { randomFrom } from '../src/chosen-inputs.js';
 import { num } from '../src/flow.js';
 import { OTHER, Ref } from '../src/shadow.js';
-import { answersOf, skip } from './core.js';
+import { answersOf, skip } from './built-core.js';
 import { sameAsStored } from './stored.js';
 import { liftOf } from './told-lifts.js';
 import { told } from './told-programs.js';

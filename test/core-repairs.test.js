@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { traceOf } from '../src/step-traces.js';
-import { answersOf, skip } from './core.js';
+import { answersOf, skip } from './built-core.js';
 import { KINDS } from './one-instruction.js';
 import { liftOfCore } from './whole-lifts.js';
 

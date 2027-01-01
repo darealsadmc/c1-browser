@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import { randomFrom } from '../bench/blind/random.js';
 import { evaluate, isWhole, num, sizeOf, text, UNKNOWN } from '../src/formula.js';
 import { OTHER, Ref } from '../src/shadow.js';
-import { programOf, skip } from './core.js';
+import { programOf, skip } from './built-core.js';
 
 const COUNT = Number(process.env.C1_COUNT ?? 6000);
 const SEED = Number(process.env.C1_SEED ?? 20261231);

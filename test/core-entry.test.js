@@ -8,7 +8,7 @@ import { findDispatch, lift } from '../src/lift.js';
 import { peeled } from '../src/peel.js';
 import { traceOf } from '../src/step-traces.js';
 import { entryOf } from '../src/trial-entry.js';
-import { skip as noCore } from './core.js';
+import { skip as noCore } from './built-core.js';
 import { skip as noHook } from './hook.js';
 import { randomBeginning } from './random-beginnings.js';
 import { inRust, saidOf, takenOf } from './trial-entries.js';

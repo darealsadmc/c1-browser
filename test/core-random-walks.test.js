@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Shadow, stepsOf } from '../src/shadow.js';
 import { traceOf } from '../src/step-traces.js';
-import { skip as noCore } from './core.js';
+import { skip as noCore } from './built-core.js';
 import { compared, FOR_PROGRAMS, partsOf, WAYS } from './core-walk.js';
 import { skip as noHook } from './hook.js';
 import { skip as noBigInts } from './with-big-ints.js';

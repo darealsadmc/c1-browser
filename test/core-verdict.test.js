@@ -5,7 +5,7 @@ import { no, yes } from '../bench/lookalikes.js';
 import { elsewhereText, signsOf } from '../src/against.js';
 import { isVm } from '../src/is-vm.js';
 import { tieOf } from '../src/ordinary-picks.js';
-import { skip as noCore } from './core.js';
+import { skip as noCore } from './built-core.js';
 import { skip } from './hook.js';
 import { compareLifts } from './random-lifts.js';
 import { fresh, liftOf } from './told-lifts.js';

@@ -5,7 +5,7 @@ import { compile } from '../bench/compile.js';
 import { caseNamed } from '../bench/benchmark/cases.js';
 import { decompile } from '../src/decompile.js';
 import { explain } from '../src/explain.js';
-import { skip as noCore } from './core.js';
+import { skip as noCore } from './built-core.js';
 import { skip } from './hook.js';
 import { FORMS, HOSTILE, INSIDE, TAKEN_APART } from './frame-forms.js';
 import { withOther } from './lift-changes.js';

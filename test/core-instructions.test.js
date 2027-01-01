@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { explain } from '../src/explain.js';
 import { Guests } from '../src/guests.js';
 import { instructionsOf } from '../src/instructions.js';
-import { skip as noCore } from './core.js';
+import { skip as noCore } from './built-core.js';
 import { skip } from './hook.js';
 import { compareLifts } from './random-lifts.js';
 import { nodesOf } from './told-instructions.js';

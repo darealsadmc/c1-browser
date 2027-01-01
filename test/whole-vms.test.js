@@ -11,7 +11,7 @@ import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
 import { vmOf } from './analysis.js';
 import { BIT_VMS, bitVm } from './bit-vms.js';
-import { skip as noCore } from './core.js';
+import { skip as noCore } from './built-core.js';
 import { FORMS } from './frame-forms.js';
 import { GIVEN } from './given-programs.js';
 import { skip as noHook } from './hook.js';

@@ -8,7 +8,7 @@ import { traceOf } from '../src/step-traces.js';
 import { harness } from '../src/verbs.js';
 import { isRecorded, programOf, vmOf } from './analysis.js';
 import { desk } from './desk.js';
-import { skip as noCore } from './core.js';
+import { skip as noCore } from './built-core.js';
 import { skip } from './hook.js';
 
 // Every round of the program writes one more entry, and at the end it adds them up.

@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { answersOf, skip as noCore } from './core.js';
+import { answersOf, skip as noCore } from './built-core.js';
 import { skip as noHook } from './hook.js';
 import { wholeQuestion } from '../src/core.js';
 import { findDispatch } from '../src/lift.js';

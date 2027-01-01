@@ -5,7 +5,7 @@ import { caseNamed } from '../bench/benchmark/cases.js';
 import { statementsOf } from '../bench/mixed/index.js';
 import { Shadow, stepsOf } from '../src/shadow.js';
 import { traceOf } from '../src/step-traces.js';
-import { skip as noCore } from './core.js';
+import { skip as noCore } from './built-core.js';
 import { compared, PRECISE, PROGRAM, WAYS } from './core-walk.js';
 import { skip as noHook } from './hook.js';
 import { MIXED } from './mixed-program.js';

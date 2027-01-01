@@ -11,7 +11,7 @@ import { decodersFrom, dispatchFrom, searchedBy } from '../src/core.js';
 import { TooMuch, watched } from '../src/limit.js';
 import { CORE } from '../src/platform.js';
 import { traceOf } from '../src/step-traces.js';
-import { skip as noCore } from './core.js';
+import { skip as noCore } from './built-core.js';
 import { skip as noHook } from './hook.js';
 import { INSIDE } from './frame-forms.js';
 

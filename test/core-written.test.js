@@ -26,7 +26,7 @@ import { addressLists, functionsOf, instructionsOf } from '../src/instructions.j
 import { NamedFunctions } from '../src/named-functions.js';
 import { OTHER, Ref } from '../src/shadow.js';
 import { nameScopes } from '../src/scope-copies.js';
-import { skip as noCore } from './core.js';
+import { skip as noCore } from './built-core.js';
 import { skip } from './hook.js';
 import { compareLifts, randomFrom, stackVm } from './random-lifts.js';
 import { waysOf } from './told-instructions.js';

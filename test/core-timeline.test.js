@@ -7,7 +7,7 @@ import { caseNamed } from '../bench/benchmark/cases.js';
 import { OpenTrace } from '../src/open-vm.js';
 import { RecordingReader } from '../src/recording.js';
 import { Threads } from '../src/step-threads.js';
-import { skip as noCore } from './core.js';
+import { skip as noCore } from './built-core.js';
 import { skip as noHook } from './hook.js';
 import { LOOP, traceFile } from './vm-loop.js';
 import { PROGRAMS, vm as windowVm } from './window-vm.js';

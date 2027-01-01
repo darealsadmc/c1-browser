@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { chooseVm } from '../src/candidates.js';
 import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
-import { skip as noCore } from './core.js';
+import { skip as noCore } from './built-core.js';
 import { skip as noHook } from './hook.js';
 import { randomBeginning } from './random-beginnings.js';
 import { differenceOf } from './whole-trials.js';

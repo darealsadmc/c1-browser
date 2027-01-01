@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BIT_VMS, bitVm } from './bit-vms.js';
-import { saidOf, skip as noCore } from './core.js';
+import { saidOf, skip as noCore } from './built-core.js';
 import { skip as noHook } from './hook.js';
 import { randomFrom } from '../src/chosen-inputs.js';
 import { wholeQuestion } from '../src/core.js';

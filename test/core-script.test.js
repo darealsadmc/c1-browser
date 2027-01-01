@@ -8,7 +8,7 @@ import { peeled } from '../src/peel.js';
 import { withoutDefaults } from '../src/program-heading.js';
 import { Ref } from '../src/shadow.js';
 import { withTurns } from '../src/turns.js';
-import { skip as noCore } from './core.js';
+import { skip as noCore } from './built-core.js';
 import { GIVEN, ONLY_IN_RUST } from './given-programs.js';
 import { skip } from './hook.js';
 import { compareLifts, liftedFrom, saysOf } from './random-lifts.js';

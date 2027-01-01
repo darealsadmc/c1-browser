@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { isFunction, parse, walk } from '../src/scopes.js';
-import { answersOf, skip } from './core.js';
+import { answersOf, skip } from './built-core.js';
 import { randomScript } from './random-scripts.js';
 import { sameAsStored } from './stored.js';
 import { FOUND, NOT_FOUND } from './takes-memory-texts.js';

@@ -1,7 +1,7 @@
 // A program does the same with functions that have parameters as with a list that all calls keep their frames in.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { answersOf, skip } from './core.js';
+import { answersOf, skip } from './built-core.js';
 import { writtenAs } from './flow-programs.js';
 import { behaviour, lineOf, programOf, readOpened } from './frame-programs.js';
 import { sameAsStored } from './stored.js';
