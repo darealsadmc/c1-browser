@@ -187,7 +187,7 @@ impl AllGuests<'_> {
         let mut open: HashMap<usize, usize> = HashMap::new();
         let mut at = run;
         while let Some(caller) = &self.lifted.runs[at].caller {
-            open.insert(caller.step, caller.stretch);
+            open.extend(caller.step.map(|step| (step, caller.stretch)));
             at = caller.run;
         }
         for n in in_time(self.lifted, &self.order, outer.run) {

@@ -1,6 +1,15 @@
 //! Whoever asks for a walk: a page, Node or a test. It has the steps of the trace and hands them over piece by piece, so
 //! that a long trace is not in memory twice, and it decides whether the work goes on.
 
+/// What is known of a function of the script
+pub enum Script {
+    /// It does the same wherever it stands.
+    Closed(String),
+    /// It uses more than what it is given.
+    Open,
+    Missing,
+}
+
 /// What a walk asks for while it runs
 pub trait Host {
     /// Fills `to` with the steps from the byte `at` on. The trace has as many, or nobody asks.
@@ -8,6 +17,8 @@ pub trait Host {
     /// Hears how far it is, `at` in the trace and in which step, and says whether to go on. `look`: which of several
     /// walks through the same trace this is, from 0.
     fn goes_on(&self, look: u32, at: usize, step: u64) -> bool;
+    /// What the function is that begins at a place, `function:4:120`. To know it takes the script and a parser.
+    fn script(&self, place: &str) -> Script;
 }
 /// Steps that lie in this program
 impl Host for &[u8] {
@@ -16,6 +27,9 @@ impl Host for &[u8] {
     }
     fn goes_on(&self, _: u32, _: usize, _: u64) -> bool {
         true
+    }
+    fn script(&self, _: &str) -> Script {
+        Script::Missing
     }
 }
 

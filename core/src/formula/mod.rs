@@ -42,6 +42,7 @@ impl Item {
             Item::Value(Val::Object(n)) => (8, n.into()),
             Item::Value(Val::Cut(n)) => (9, n.into()),
             Item::Value(Val::Thing(n)) => (10, n.into()),
+            Item::Value(Val::BigInt(n)) => (11, n.into()),
         }
     }
 }

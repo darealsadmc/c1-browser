@@ -1,6 +1,7 @@
 //! Which numbers of an interpreter are proven to be numbers, and not only this time: src/unproven-numbers.js, where
 //! the rules are explained. `k++` makes a number of a text, so for a variable that got an input it is `+k + 1`.
 
+use super::before_run::Spot;
 use super::book::Book;
 use super::node::{Node, Op, CHAR, N, NONE};
 use super::place::{Holder, Key, Place, Set, Table, GLOBAL};
@@ -12,7 +13,7 @@ use std::collections::HashMap;
 /// Whether the VM reads its program out of this object. The node is the read, or NONE.
 pub type IsProgram<'a> = dyn Fn(&State, Val, N) -> bool + 'a;
 /// The nodes in a list of arguments
-pub type EntriesOf<'a> = dyn Fn(&State, N) -> Vec<N> + 'a;
+pub type EntriesOf<'a> = dyn Fn(&mut State, N) -> Vec<N> + 'a;
 
 /// They change nothing that they are given and keep nothing of it, except for what they hand to a function of the
 /// script.
@@ -41,8 +42,10 @@ pub struct UnprovenNumbers {
     within: Table<Holder, Table<Place, Val>>, // What was put into an object before the VM ran
     spoiled: Set<Holder>,                     // Something changed them, or can change them, that is not followed
     globals: Set<Key>,                        // Names of variables of the page
-    collections: Set<Holder>,                 // Maps and sets that the script made
-    known: Book<bool>,                        // Of a sum whether it is proven, and false of values from outside
+    collections: HashMap<Holder, &'static str>, // Maps and sets that the script made, with the name of their kind
+    /// Place in the code that counts up something unproven -> variable -> a node of it
+    pub sites: HashMap<(u32, u32), HashMap<Option<Spot>, N>>,
+    known: Book<bool>, // Of a sum whether it is proven, and false of values from outside
 }
 impl UnprovenNumbers {
     /// Whether it is a number whatever is given to the script
@@ -179,14 +182,23 @@ impl UnprovenNumbers {
     pub fn forget(&mut self) {
         self.cells.clear();
     }
+    pub fn collection(&self, id: Holder) -> Option<&'static str> {
+        self.collections.get(&id).copied()
+    }
+    /// Whether a call made one is asked in both walks.
+    pub fn collects(&mut self, s: &State, n: N) {
+        let Some(call) = s.nodes.call(n).filter(|call| call.callee != NONE) else { return };
+        let about = s.about(s.v(call.callee));
+        let kind = ["Map", "WeakMap", "Set", "WeakSet"].into_iter().find(|kind| *kind == about);
+        if let (Some(kind), "new", Some(id)) = (kind, s.words.text(call.name), s.id_of(s.v(n))) {
+            self.collections.insert(id, kind);
+        }
+    }
     /// After a call
     pub fn call(&mut self, s: &mut State, n: N, entries_of: &EntriesOf) {
         let Some(call) = s.nodes.call(n).filter(|call| call.callee != NONE) else { return };
         let is_new = s.words.text(call.name) == "new";
         let (mut does, mut given) = (s.v(call.callee), call.args.clone());
-        if is_new && matches!(s.about(does), "Map" | "WeakMap" | "Set" | "WeakSet") {
-            self.collections.extend(s.id_of(s.v(n)));
-        }
         if let Some((receiver, others)) = given.split_first().filter(|_| !is_new) {
             let others = others.iter().filter(|a| *a != receiver);
             given = std::iter::once(receiver).chain(others).copied().collect();
@@ -216,7 +228,7 @@ impl UnprovenNumbers {
             if leaves(name) || (name == "bind" && is_function(s, first)) {
                 return;
             }
-            if matches!(name, "set" | "add") && s.id_of(first).is_some_and(|id| self.collections.contains(&id)) {
+            if matches!(name, "set" | "add") && s.id_of(first).is_some_and(|id| self.collections.contains_key(&id)) {
                 return;
             }
         }
@@ -227,6 +239,15 @@ impl UnprovenNumbers {
         for n in given {
             self.spoil(s, v_of(s, Some(&n)), Val::Undefined);
         }
+    }
+    /// `++` counts this up at `site`.
+    pub fn counts(&mut self, s: &mut State, is_program: &IsProgram, n: N, site: (u32, u32), variable: Option<Spot>) {
+        if !self.has(s, is_program, n) {
+            self.sites.entry(site).or_default().insert(variable, n);
+        }
+    }
+    pub fn nodes(&self) -> impl Iterator<Item = N> + '_ {
+        self.sites.values().flat_map(|nodes| nodes.values().copied())
     }
     pub fn swept(&mut self, s: &State) {
         self.known.swept(&s.nodes);

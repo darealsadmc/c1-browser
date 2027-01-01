@@ -1,6 +1,7 @@
 //! What an interpreter began a program with, as far as the frames of its calls may go by it: which lists are only its
 //! own, and the plain values that it set itself. The same as src/frame-start.js.
 
+use crate::before::{Before, Passed};
 use crate::flow::frames::{Found, Start};
 use crate::flow::settled::used_otherwise;
 use crate::flow::Function;
@@ -14,40 +15,6 @@ use std::collections::{HashMap, HashSet};
 
 /// Of a text that stands in the code of the program instead of its place
 const MOST_LETTERS: usize = 200;
-
-/// Whom an object came from
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Passed {
-    No,
-    /// A call got it in which the program runs.
-    Now,
-    /// All calls that got it were over before, such as `new VM(code, constants)`.
-    Early,
-}
-/// What the walk saw before the first instruction: src/before-run.js. A variable in a scope has the number of that in
-/// its name, `c12.x`.
-pub trait BeforeRun {
-    /// The interpreter put it there, and made it of nothing that came in.
-    fn is_own(&self, place: Place) -> bool;
-    /// The code of the page worked this number out.
-    fn is_of_code(&self, place: Place) -> bool;
-    /// A value of the code stands there.
-    fn is_said(&self, place: Place) -> bool;
-    /// It was put there on a way that an input chose.
-    fn is_chosen(&self, place: Place) -> bool;
-    /// It is that in every run.
-    fn is_fixed(&self, place: Place) -> bool;
-    /// An input found this object among others.
-    fn is_picked(&self, object: u32) -> bool;
-    fn is_passed(&self, object: u32) -> Passed;
-    /// The interpreter was made with it, and the call that runs the program got something else.
-    fn is_set_up_with(&self, object: u32) -> bool;
-    /// The code of the interpreter made it.
-    fn is_made(&self, object: u32) -> bool;
-    fn is_empty_map(&self, object: u32) -> bool;
-    /// Learns that a place holds this object. Whether that says something new
-    fn finds(&mut self, place: Place, object: u32) -> bool;
-}
 
 /// Where a way to an object begins
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -63,7 +30,7 @@ pub struct FrameStart<'a> {
     lifted: &'a Lifted,
     start: &'a Beginning,
     guests: &'a AllGuests<'a>,
-    before: &'a mut dyn BeforeRun,
+    before: &'a mut Before,
     /// The objects that only the interpreter has
     own: Option<HashSet<u32>>,
     /// The same with those that it was made with
@@ -75,35 +42,19 @@ pub struct FrameStart<'a> {
 }
 
 impl<'a> FrameStart<'a> {
-    pub fn new(
-        lifted: &'a Lifted,
-        start: &'a Beginning,
-        guests: &'a AllGuests<'a>,
-        before: &'a mut dyn BeforeRun,
-    ) -> Self {
+    pub fn new(lifted: &'a Lifted, start: &'a Beginning, guests: &'a AllGuests<'a>, before: &'a mut Before) -> Self {
         Self { lifted, start, guests, before, own: None, set_up: None, names: None, inside: HashMap::new() }
     }
     /// In a scope a variable has the number of that there.
     fn place_of(&self, all: &mut Formulas, name: Id) -> Place {
         let scopes = &self.lifted.runs[self.start.run].scopes;
-        let Some((_, scope)) = scopes.iter().find(|(one, _)| *one == name) else { return Place::Variable(name) };
-        let text = all.written(name);
-        let last = text.rsplit('.').next().unwrap_or(&text);
-        let scope = all.written(*scope);
-        let name = all.word(&format!("{scope}.{last}"));
-        if let Ok(id) = scope.parse() {
-            let key = all.word(last);
-            Place::Entry(id, Key::named(all, key))
-        } else if scope.starts_with('c') {
-            Place::Variable(name)
-        } else {
-            Place::Named(name)
-        }
+        let scope = scopes.iter().find(|(one, _)| *one == name);
+        scope.map_or(Place::Variable(name), |(_, scope)| Place::in_scope(all, *scope, name))
     }
     /// The value that the code of the page put into an entry of a list that only the interpreter has. Also of one that
     /// it was made with, `new VM(['a', 'b'])`, if the call that runs the program brings something else.
     pub fn said_in(&mut self, all: &mut Formulas, list: u32, key: Val) -> Option<Val> {
-        if self.before.is_picked(list) {
+        if self.before.object(list).is_picked {
             return None;
         }
         if self.set_up.is_none() {
@@ -231,13 +182,13 @@ impl<'a> FrameStart<'a> {
         let Val::Object(id) = v else { return false };
         let run = &self.lifted.runs[self.start.run];
         let is_list = self.lifted.arrays.contains(&id) || self.lifted.plain.contains(&id);
-        if !is_list || !self.before.is_made(id) || id_of(run.memory) == Some(id) {
+        if !is_list || !self.before.object(id).is_made || id_of(run.memory) == Some(id) {
             return false;
         }
-        let is_passed = match self.before.is_passed(id) {
+        let is_passed = match self.before.object(id).passed {
             Passed::No => false,
             Passed::Now => true,
-            Passed::Early => !(is_set_up && self.before.is_set_up_with(id)) && !self.is_table(all, id),
+            Passed::Early => !(is_set_up && self.before.object(id).is_set_up_with) && !self.is_table(all, id),
         };
         let is_given = || run.values.iter().flatten().any(|given| is_it(*given, v));
         !is_passed && !self.lifted.listed.contains(&id) && !self.guests.is_shared(v, self.start.run) && !is_given()
@@ -253,7 +204,7 @@ impl Start for FrameStart<'_> {
         self.entry_of(all, object, key)
     }
     fn object(&mut self, all: &mut Formulas, name: Id) -> Option<u32> {
-        let id = id_of(self.lifted.runs[self.start.run].things.get(name)?)?;
+        let id = id_of(self.start.things.get(name)?)?;
         self.is_own(all, id).then_some(id)
     }
     fn reached_from(&mut self, all: &mut Formulas, object: u32) -> Vec<u32> {
@@ -271,7 +222,7 @@ impl Start for FrameStart<'_> {
         found
     }
     fn is_map(&mut self, object: u32) -> bool {
-        self.before.is_empty_map(object)
+        self.before.object(object).is_empty_map
     }
     fn is_shared(&self, name: Id) -> bool {
         self.guests.shared.contains(&name)

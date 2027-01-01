@@ -1,7 +1,6 @@
 //! From a lifted recording to the code of its program. The same as decompile() in src/decompile.js.
 
 use super::dispatcher::is_dispatcher;
-use super::frame_start::BeforeRun;
 use super::function::{function_of, Part, Whole};
 use super::heading::{assumptions, declared, has_assumed, heading_of, interpreter_in};
 use super::inner::{head_of, inside_of};
@@ -9,6 +8,7 @@ use super::lines::{marked, Line};
 use super::listing::{joined, Row};
 use super::names::{Declared, Names, Naming};
 use super::start::{start_of_main, Given};
+use crate::before::Before;
 use crate::explain::Explained;
 use crate::flow::algorithms::{algorithms_in, Algorithm, Cell, Numbers, Part as Searched};
 use crate::flow::frames::Address;
@@ -19,6 +19,7 @@ use crate::instructions::guests::AllGuests;
 use crate::instructions::said::Elsewhere;
 use crate::lifted::{Key, Lifted, Place};
 use crate::value::Val;
+pub use crate::walk::host::Script;
 use std::collections::{HashMap, HashSet};
 
 /// Units of the text of a function of the script. What is longer hides the program.
@@ -26,20 +27,8 @@ const MOST_TEXT: usize = 2000;
 /// Behind what the program takes for granted because it was the same each time
 const EACH_TIME: &str = ": so it was each time";
 
-/// What is known of a function of the script
-pub enum Script {
-    /// It does the same wherever it stands.
-    Closed(String),
-    /// It uses more than what it is given.
-    Open,
-    Missing,
-}
-/// Whoever saw the recording itself
-pub struct Source<'a> {
-    pub before: &'a mut dyn BeforeRun,
-    /// The function that begins at a place, `function:4:120`
-    pub function: &'a mut dyn FnMut(&mut Formulas, Id) -> Script,
-}
+/// Says what the function of the script is that begins at a place, `function:4:120`. It needs the text and a parser.
+pub type ScriptOf<'a> = dyn FnMut(&mut Formulas, Id) -> Script + 'a;
 
 pub struct Program {
     pub lines: Vec<Line>,
@@ -143,10 +132,10 @@ fn known_in(all: &mut Formulas, lifted: &Lifted, parts: &[Part]) -> Vec<Algorith
 }
 
 /// The lines that declare the functions of the script which the program hands to others
-fn functions_of_script(all: &mut Formulas, declared: &[Declared], source: &mut Source) -> Vec<Line> {
+fn functions_of_script(all: &mut Formulas, declared: &[Declared], script: &mut ScriptOf) -> Vec<Line> {
     let mut lines = Vec::new();
     for Declared { name, place } in declared {
-        let why = match (source.function)(all, *place) {
+        let why = match script(all, *place) {
             Script::Closed(text) if text.encode_utf16().count() <= MOST_TEXT => {
                 let text = format!("const {name} = {text};");
                 lines.extend(text.split('\n').map(|line| Line::of(format!("  {line}"))));
@@ -161,7 +150,7 @@ fn functions_of_script(all: &mut Formulas, declared: &[Declared], source: &mut S
 }
 /// The code joins texts with + as the script would, but whoever reads it has to know that this was never recorded.
 fn only_numbers(all: &mut Formulas, lifted: &Lifted) -> Option<String> {
-    let opcodes: Vec<String> = lifted.besides.only_added.iter().map(|one| all.written(*one)).collect();
+    let opcodes: Vec<String> = lifted.beside.only_added.iter().map(|one| all.written(*one)).collect();
     let is_any = !opcodes.is_empty();
     is_any.then(|| format!("+ was only seen with numbers, in opcode {}: with a text it joins", opcodes.join(", ")))
 }
@@ -169,7 +158,7 @@ fn only_numbers(all: &mut Formulas, lifted: &Lifted) -> Option<String> {
 fn unsure_of(all: &mut Formulas, lifted: &Lifted) -> Vec<String> {
     let mut rests = Vec::new();
     let mut list = |names: &[Id]| names.iter().map(|name| all.written(*name)).collect::<Vec<_>>().join(", ");
-    let about = &lifted.besides;
+    let about = &lifted.beside;
     if about.is_own_picked {
         rests.push("where the program picked the interpreter itself out of several, it always does".into());
     }
@@ -190,7 +179,7 @@ fn parts_of(
     explained: &mut Explained,
     run: usize,
     naming: &mut Naming,
-    before: &mut dyn BeforeRun,
+    before: &mut Before,
 ) -> Vec<Part> {
     let Whole { lifted, guests, .. } = *whole;
     let mut parts = vec![function_of(all, whole, explained, (guests.of[run], true), naming, before)];
@@ -215,13 +204,13 @@ pub fn decompile(
     lifted: &Lifted,
     explained: &mut Explained,
     (run, others): (usize, &[Lifted]),
-    source: &mut Source,
+    script: &mut ScriptOf,
 ) -> Program {
     let guests = AllGuests::new(all, lifted);
     let elsewhere = elsewhere(all, lifted, run, others);
     let whole = Whole { lifted, guests: &guests, elsewhere: &elsewhere };
     let mut naming = Naming::default();
-    let mut parts = parts_of(all, &whole, explained, run, &mut naming, &mut *source.before);
+    let mut parts = parts_of(all, &whole, explained, run, &mut naming, &mut lifted.before.clone());
     let main = &mut parts[0];
     let mut start = start_of_main(all, lifted, &main.needs, &main.starts, &main.begins, &mut main.taken);
     let mut heads = vec![None];
@@ -255,7 +244,7 @@ pub fn decompile(
     }
     let mut rests: Vec<String> = rests.into_iter().map(|check| check + EACH_TIME).collect();
     let mut inside: Vec<Line> = declared(start.starts, &HashMap::new()).into_iter().collect();
-    inside.extend(functions_of_script(all, &naming.declared, source));
+    inside.extend(functions_of_script(all, &naming.declared, script));
     let functions = parts.iter().map(|part| part.functions.len()).sum::<usize>() - 1;
     inside.extend(inside_of(all, &whole, &mut parts, &mut heads, 0));
     inside.extend(parts[0].lines(all, &guests.shared));
@@ -265,7 +254,7 @@ pub fn decompile(
     rests.extend(unsure_of(all, lifted));
     let places: Vec<&str> = same.iter().map(|(_, place)| place.as_str()).filter(|place| !place.is_empty()).collect();
     let mut lines = heading_of(all, &params, assumptions(left_out.len(), &inside, &places));
-    lines.extend(interpreter_in(all, &inside, &lifted.besides.lacks));
+    lines.extend(interpreter_in(all, &inside, lifted.beside.lacks.as_deref().unwrap_or(&[])));
     lines.extend(inside);
     lines.push(Line::of("}"));
 

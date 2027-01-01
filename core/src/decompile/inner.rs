@@ -12,7 +12,7 @@ use crate::formula::{Formulas, Item, F};
 use crate::instructions::beginning::Beginning;
 use crate::instructions::fixed::id_of;
 use crate::instructions::ways::way_to;
-use crate::lifted::{Id, Place};
+use crate::lifted::{is_it, Id, Place};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
@@ -224,7 +224,11 @@ pub fn head_of(
             None => starts.push(name.clone()),
         }
     }
-    if part.runs.iter().any(|run| lifted.runs[*run].is_changed) {
+    let is_changed = |run: &usize| {
+        let run = &lifted.runs[*run];
+        !is_it(all.settled(run.gave), all.settled(run.got))
+    };
+    if part.runs.iter().any(is_changed) {
         unclear.push("the result".into());
     }
     let args = (1..=with.count()).map(|k| with.taken.get(&k).cloned().unwrap_or_else(|| format!("_{k}"))).collect();

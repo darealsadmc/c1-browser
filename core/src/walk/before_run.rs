@@ -8,6 +8,8 @@ use super::place::{Holder, Key, Place, Table};
 use super::state::{Frame, State};
 use super::unproven::IsProgram;
 use super::words::What;
+pub use crate::before::Passed;
+use crate::before::{Object, Put};
 use crate::value::Val;
 use std::collections::{HashMap, HashSet};
 
@@ -24,15 +26,6 @@ const FIXED: u8 = 2; // Its value stands in the code
 const OF_CODE: u8 = 4; // What the code of the page worked out of its own numbers alone
 const WRITTEN: u8 = 8; // Something was put into it
 
-/// Whom an object came from
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Passed {
-    No,
-    /// A call got it in which the program runs.
-    Now,
-    /// All calls that got it were over before, such as `new VM(code, constants)`.
-    Early,
-}
 #[derive(Default)]
 pub struct BeforeRun {
     cells: Table<Holder, HashMap<Key, u8>>,
@@ -61,6 +54,7 @@ fn add<T: PartialEq>(all: &mut Vec<T>, one: T) {
 fn is_index(s: &mut State, key: Val) -> bool {
     match key {
         Val::Number(_) => true,
+        Val::BigInt(n) => !s.texts.big_of(n).is_below(),
         Val::Text(n) => {
             let units = s.texts.units(n);
             !units.is_empty() && units.iter().all(|u| (48..58).contains(u))
@@ -360,9 +354,13 @@ impl BeforeRun {
     /// Whether an object is one that the interpreter was made with, while the call that runs the program got something
     /// else, `new VM(code, ['a', 'b']).run(5)`. What that call can reach is what it works on:
     /// in `start(new VM(code, ['a', 'b']))` the list stays an input, because it is one in `start(new VM(code, [4, 8]))`.
-    pub fn is_set_up_with(&self, s: &State, id: Holder) -> bool {
+    /// These are the objects that it can reach, or nothing if it got none.
+    pub fn reached(&self, s: &State) -> Option<HashSet<Holder>> {
         let brought = self.running.iter().filter_map(|call| self.brought.get(call)).flatten();
         let brought: Vec<Val> = brought.copied().filter(|v| !matches!(v, Val::Undefined)).collect();
+        if brought.is_empty() {
+            return None;
+        }
         let mut left: Vec<Holder> = brought.iter().filter_map(|v| s.id_of(*v)).collect();
         let mut reached = HashSet::new();
         while let Some(one) = left.pop() {
@@ -370,7 +368,48 @@ impl BeforeRun {
                 left.extend(self.held.get(&one).into_iter().flatten());
             }
         }
-        !brought.is_empty() && !reached.contains(&id)
+        Some(reached)
+    }
+    pub fn is_set_up_with(&self, s: &State, id: Holder) -> bool {
+        self.reached(s).is_some_and(|reached| !reached.contains(&id))
+    }
+
+    // ---- What a lift keeps of it
+    /// All places of which something is known
+    pub fn spots(&self) -> Vec<Spot> {
+        let cells = self.cells.iter();
+        let cells = cells.flat_map(|(holder, all)| all.keys().map(|key| Spot::Cell(Place::new(*holder, *key))));
+        cells.chain(self.registers.keys().map(|(function, register)| Spot::Register(*function, *register))).collect()
+    }
+    pub fn put_of(&self, spot: Spot) -> Put {
+        Put {
+            is_own: self.is_own(spot),
+            is_of_code: self.is_of_code(spot),
+            is_said: self.is_said(spot),
+            is_chosen: self.is_chosen(spot),
+            is_fixed: self.is_fixed(spot),
+            is_written: self.flags(spot) & WRITTEN != 0,
+        }
+    }
+    /// `reached`: what `reached()` gives
+    pub fn object_of(&self, id: Holder, picked: &HashSet<Holder>, reached: Option<&HashSet<Holder>>) -> Object {
+        Object {
+            is_made: self.is_made(id),
+            is_literal: self.literals.contains(&id),
+            is_lost: self.lost.contains(&id),
+            is_empty_map: self.is_empty_map(id),
+            is_picked: self.is_picked(id, picked),
+            passed: self.is_passed(id),
+            is_set_up_with: reached.is_some_and(|reached| !reached.contains(&id)),
+        }
+    }
+    /// Whether an input decided about a way
+    pub fn is_decided(&self) -> bool {
+        self.deciding.values().any(|places| !places.is_empty())
+    }
+    /// Whether one decided about the way to the interpreter
+    pub fn is_way_chosen(&self) -> bool {
+        self.around.iter().any(|id| self.deciding.get(id).is_some_and(|places| !places.is_empty()))
     }
     /// Whether the code of the interpreter made an object, so that nobody who called it can have it.
     pub fn is_made(&self, id: Holder) -> bool {

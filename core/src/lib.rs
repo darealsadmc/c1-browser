@@ -1,6 +1,7 @@
 //! The part of C1's analysis that reads the steps of V8. No crates from outside.
 #![forbid(unsafe_code)]
 
+pub mod before;
 pub mod decompile;
 pub mod explain;
 pub mod fault;
@@ -15,6 +16,7 @@ pub mod steps;
 pub mod table;
 pub mod taint;
 pub mod value;
+pub mod verdict;
 pub mod walk;
 
 use fault::Fault;
@@ -58,6 +60,26 @@ pub fn decoders(question: &[u8], host: &dyn Host) -> Result<Vec<u8>, Fault> {
 /// Says where the program of a VM picks the code that runs next.
 pub fn dispatcher(question: &[u8], host: &dyn Host) -> Result<Vec<u8>, Fault> {
     walk::search::dispatcher(question, host)
+}
+
+/// What each instruction of a VM did, or nothing if none ran. src/core.js writes the question.
+pub fn lift(question: &[u8], host: &dyn Host) -> Result<Option<(formula::Formulas, lifted::Lifted)>, Fault> {
+    walk::search::lifted(question, host)
+}
+
+/// What `program` gives
+pub struct Decompiled {
+    pub all: formula::Formulas,
+    pub lifted: lifted::Lifted,
+    pub program: decompile::program::Program,
+}
+/// The code of the program of a VM: from the trace to what is printed. Nothing if no VM ran. To call inside `deep`
+pub fn program(question: &[u8], host: &dyn Host) -> Result<Option<Decompiled>, Fault> {
+    let Some((mut all, lifted)) = lift(question, host)? else { return Ok(None) };
+    let mut explained = explain::explain(&mut all, &lifted);
+    let script = &mut |all: &mut formula::Formulas, place| host.script(&all.written(place));
+    let program = decompile::program::decompile(&mut all, &lifted, &mut explained, (0, &[]), script);
+    Ok(Some(Decompiled { all, lifted, program }))
 }
 
 fn written(reader: &Reader) -> Vec<u8> {

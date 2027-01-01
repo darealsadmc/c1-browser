@@ -50,17 +50,6 @@ const LANGUAGE = `
 test('the core walks as JavaScript does through the language', { skip }, async () => {
   for (const source of [LANGUAGE, MIXED]) same(await recordsOf(source));
 });
-const REFUSED = 7; // See core/src/fault.rs
-// Since the tracer writes what a BigInt is, src/shadow.js calculates with it and the walk does not.
-test('the core says that it does not calculate with a BigInt', { skip }, async () => {
-  for (const source of ['var n = 5n; n = n + 2n;', 'var n = BigInt(5); n = n * n;']) {
-    const found = compared(await recordsOf(source), WAYS['as one piece']);
-    assert.ok(
-      found.isEqual || (found.isRefused && found.core.fault.kind === REFUSED),
-      `${found.eye} in step ${found.step}`,
-    );
-  }
-});
 // Several runs of one function wait at the same time, and each goes on with what it had or with what one of them had.
 const WAITING = `const same = (x) => x, later = []; const wait = () => new Promise((ok) => { later.push(ok); });
   async function run(a, b) { let sum = a * 2; const got = await wait(); sum += got + b; const more = await wait(); return same(sum) + more; }
@@ -127,8 +116,8 @@ function stepsWithout(names, records) {
     parts.push(steps.subarray(from, shadow.position));
     unseen = f;
   };
-  const at = (f) => {
-    if (!unseen || f === unseen) return;
+  const at = (step, f) => {
+    if (!unseen || names.includes(f.code.name)) return;
     [from, unseen] = [shadow.position, null];
   };
   const shadow = new Shadow([...records], { enter, at });
@@ -140,7 +129,7 @@ test('both count the functions that ran without being watched', { skip }, async 
     const own = (x) => f1(x) + 1; own(1); f1(2); f2.call(null, 1); f2.apply(null, [1]); f2(...[1, 2]);
     for (let i = 0; i < 4; i++) new Made(); [1, 2].map(f2); own.call(null, 1); f1(3);`);
   const found = same(records, Object.keys(WAYS), stepsWithout(['f1', 'f2', 'Made'], records));
-  for (const { core, script } of found) assert.ok(core.unwatched && core.unwatched === script.unwatched);
+  for (const { core, script } of found) assert.ok(core.unwatched && core.unwatched === script.unwatched && !core.fault);
   for (const { core } of same(records)) assert.equal(core.unwatched, 0);
 });
 

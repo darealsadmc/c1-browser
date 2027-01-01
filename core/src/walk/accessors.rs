@@ -6,13 +6,25 @@ use super::code::Instruction;
 use super::eyes::Eyes;
 use super::node::{Node, Op, N, NONE};
 use super::place::Place;
-use super::state::{Called, Pending, Setting, CALL};
+use super::state::{Called, Pending, Setting, State, CALL};
 use super::words::What;
 use super::Walk;
 use crate::fault::Fault;
 use crate::value::{Sign, Val};
 use std::rc::Rc;
 
+impl State<'_> {
+    /// Whether this is the name of a getter or a setter
+    pub(super) fn is_accessor_name(&self, key: N) -> bool {
+        matches!(self.v(key), Val::Text(text) if self.forms.accessor_keys.contains_key(&text))
+    }
+    /// The key of the property that this getter or setter belongs to
+    pub(super) fn accessor_of(&mut self, key: N) -> Option<N> {
+        let Val::Text(text) = self.v(key) else { return None };
+        let of = *self.forms.accessor_keys.get(&text)?;
+        Some(if self.is_const(key) { self.constant(of) } else { self.nodes.arg(key, 1) })
+    }
+}
 impl<E: Eyes> Walk<'_, E> {
     // The key of the place that holds the getter or the setter of a property
     fn accessor_key(&mut self, is_setter: bool, key: N) -> N {
@@ -24,7 +36,9 @@ impl<E: Eyes> Walk<'_, E> {
             Some(name) => *name,
             None => {
                 let units = head.encode_utf16().chain(s.keys.text_of(known)).collect();
-                let name = Val::Text(s.texts.add(units));
+                let text = s.texts.add(units);
+                let name = Val::Text(text);
+                s.forms.accessor_keys.insert(text, v);
                 s.forms.accessor_names.insert((is_setter, known), name);
                 name
             }
@@ -58,11 +72,11 @@ impl<E: Eyes> Walk<'_, E> {
                 match (parameters, s.v(*key)) {
                     (Some(2), Val::Text(_)) => [NONE, first],
                     (Some(_), Val::Text(_)) => [first, NONE],
-                    _ => return self.eyes.lost(&mut self.state),
+                    _ => return self.eyes.lost(&mut self.state, None),
                 }
             }
             [first, second] if matches!(s.v(*key), Val::Text(_)) => [first, second],
-            _ => return self.eyes.lost(&mut self.state),
+            _ => return self.eyes.lost(&mut self.state, None),
         };
         for (node, is_setter) in both.into_iter().zip([false, true]) {
             if node == NONE || matches!(self.state.v(node), Val::Null) {

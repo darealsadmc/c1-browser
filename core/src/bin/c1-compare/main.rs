@@ -13,7 +13,13 @@
 //!
 //! c1-compare keys FILE: what is known of keys and addresses, see keys.rs.
 //!
+//! c1-compare lift FILE: lifts the VMs of whole traces, see whole.rs.
+//!
 //! c1-compare instructions FILE: what each address of a program did, see nodes.rs.
+//!
+//! c1-compare same-code FILE: which functions are the same, see same_code.rs.
+//!
+//! c1-compare one-name FILE: the names that a lift has for one object, see one_name.rs.
 //!
 //! c1-compare written FILE: the instructions with their operands, also those that never ran, see written.rs.
 //!
@@ -21,7 +27,7 @@
 //!
 //! c1-compare frame-start FILE: what an interpreter began a program with, see frame_start.rs.
 //!
-//! c1-compare program FILE: the whole code of a program from its lift, see program.rs.
+//! c1-compare program FILE: the whole code of a program from its lift, see program.rs. `code`: from the trace on.
 //!
 //! c1-compare lines FILE: programs as lines of code, see lines.rs.
 //!
@@ -31,7 +37,12 @@
 //!
 //! c1-compare before FILE: what variables hold before a run, see before.rs.
 //!
+//! c1-compare cutting FILE: what the lift remembers between two steps, see cutting.rs.
+//!
 //! c1-compare states FILE: what a VM held at every step, see states.rs.
+//!
+//! c1-compare verdict FILE: whether a lift is one of a VM, see verdicts.rs. `left`: what its runs left behind.
+//! `script`: its program as a script that runs by itself.
 //!
 //! What JSON cannot hold is an object with one name: `{"u": 0}` is undefined, `{"n": "-0"}` a number, `{"b": "5"}` a
 //! BigInt, `{"o": 3}` an object, `{"x": 0}` a value that the recording did not keep.
@@ -39,19 +50,24 @@
 mod algorithms;
 mod before;
 mod called;
+mod cutting;
 mod frame_start;
 mod keys;
 mod lifts;
 mod lines;
 mod loops;
 mod nodes;
+mod one_name;
 mod pops;
 mod program;
 mod said;
+mod same_code;
 mod searches;
 mod settled;
 mod states;
 mod taint;
+mod verdicts;
+mod whole;
 mod written;
 
 use c1_core::flow::carried::{reached, Says};
@@ -67,6 +83,7 @@ use c1_core::formula::evaluate::Moment;
 use c1_core::formula::text::{quoted, NoNames};
 use c1_core::formula::{Formulas, Item, F};
 use c1_core::ir::json::{read_to, Json};
+use c1_core::value::big::Big;
 use c1_core::value::{number_of_text, text_of_number, CutText, Val};
 use std::collections::{HashMap, HashSet};
 use std::process::ExitCode;
@@ -105,6 +122,15 @@ fn formula(all: &mut Formulas, json: &Json) -> Told<F> {
 fn value(all: &mut Formulas, json: &Json) -> Told<Val> {
     match item(all, json)? {
         Item::Value(v) => Ok(v),
+        Item::BigInt(digits) => {
+            let text = all.written(digits);
+            let ten = Big::of_number(10.0).unwrap_or_default();
+            let mut big = Big::default();
+            for digit in text.chars().filter_map(|c| c.to_digit(10)) {
+                big = big.times(&ten).plus(&Big::of_number(f64::from(digit)).unwrap_or_default());
+            }
+            Ok(all.texts.big(if text.starts_with('-') { big.negated() } else { big }))
+        }
         _ => Err("this is no value".into()),
     }
 }
@@ -191,7 +217,7 @@ fn answer(all: &mut Formulas, line: &str) -> Told<()> {
     let list = |name: &str| line.get(name).and_then(Json::list).unwrap_or(&[]);
     let beginning = all.word("abc");
     let mut at = At {
-        cuts: (0..2).map(|n| CutText { id: n * 3, length: 5000, beginning }).collect(),
+        cuts: (0..2).map(|n| CutText { name: n as u32, id: n * 3, length: 5000, beginning }).collect(),
         numbers: HashMap::new(),
         values: list("values").iter().map(|one| value(all, one)).collect::<Told<_>>()?,
         known: HashMap::new(),
@@ -217,21 +243,24 @@ fn answer(all: &mut Formulas, line: &str) -> Told<()> {
 /// The other way round: a formula as `formula` reads it
 fn told(all: &mut Formulas, f: F) -> String {
     let mut out = format!("[{}", quoted(&name_of(all, all.kind(f).0)));
-    for item in all.items(f).to_vec() {
+    for one in all.items(f).to_vec() {
         out.push(',');
-        out += &match item {
-            Item::Formula(part) => told(all, part),
-            Item::BigInt(digits) => format!("{{\"b\":{}}}", quoted(all.texts.units(digits))),
-            Item::Value(Val::Undefined) => "{\"u\":0}".into(),
-            Item::Value(Val::Other) => "{\"x\":0}".into(),
-            Item::Value(Val::Object(n)) => format!("{{\"o\":{n}}}"),
-            Item::Value(Val::Number(n)) if !n.is_finite() || n == 0.0 && n.is_sign_negative() => {
-                format!("{{\"n\":\"{}\"}}", written(all, Some(Val::Number(n))))
-            }
-            Item::Value(v) => written(all, Some(v)),
-        };
+        out += &part_of(all, one);
     }
     out + "]"
+}
+fn part_of(all: &mut Formulas, one: Item) -> String {
+    match one {
+        Item::Formula(part) => told(all, part),
+        Item::BigInt(digits) => format!("{{\"b\":{}}}", quoted(all.texts.units(digits))),
+        Item::Value(Val::Undefined) => "{\"u\":0}".into(),
+        Item::Value(Val::Other) => "{\"x\":0}".into(),
+        Item::Value(Val::Object(n)) => format!("{{\"o\":{n}}}"),
+        Item::Value(Val::Number(n)) if !n.is_finite() || n == 0.0 && n.is_sign_negative() => {
+            format!("{{\"n\":\"{}\"}}", written(all, Some(Val::Number(n))))
+        }
+        Item::Value(v) => written(all, Some(v)),
+    }
 }
 fn name_of(all: &mut Formulas, text: u32) -> Vec<u16> {
     all.texts.units(text).to_vec()
@@ -693,9 +722,15 @@ fn main() -> ExitCode {
         "loops" => loops::unrolled,
         "explain" => lifts::explained,
         "before" => before::told_all,
+        "cutting" => cutting::told,
         "keys" => keys::told,
         "states" => states::told,
+        "lift" => whole::told_all,
+        "verdict" => verdicts::told_all,
+        "left" => verdicts::told_left,
+        "script" => verdicts::told_scripts,
         "instructions" => nodes::told_all,
+        "one-name" => one_name::told_all,
         "regexp" => searches::searched,
         "algorithms" => algorithms::named,
         "pops" => pops::told_all,
@@ -703,12 +738,17 @@ fn main() -> ExitCode {
         "frame-start" => frame_start::told_all,
         "lines" => lines::told_all,
         "program" => program::told_all,
+        "code" => program::told_code,
         "said" => said::told_all,
+        "same-code" => same_code::told_all,
         "settled" => settled::told_all,
         "taint" => taint::told_all,
         "written" => written::told_all,
         _ => {
-            eprintln!("c1-compare before|formulas|flow|frames|loops|explain|keys|instructions|regexp|algorithms|pops|said|settled|states|taint|written FILE");
+            eprintln!(
+                "c1-compare before|formulas|flow|frames|loops|explain|keys|instructions|lift|one-name|regexp|algorithms|\
+                 pops|said|same-code|settled|states|taint|written FILE"
+            );
             return ExitCode::FAILURE;
         }
     };

@@ -231,7 +231,7 @@ impl Says for ProgramSays<'_, '_> {
         v
     }
     fn object(&mut self, all: &mut Formulas, name: Id) -> Option<Val> {
-        let v = self.fixed.lifted.runs[self.fixed.starts[0].run].things.get(name)?;
+        let v = self.fixed.starts[0].things.get(name)?;
         self.is_program(all, v).then_some(self.program)
     }
     fn read(&mut self, all: &mut Formulas, object: Val, key: Val) -> Option<Val> {

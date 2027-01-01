@@ -3,7 +3,7 @@
 
 use crate::nodes::{list, value};
 use crate::{lifts, read_to, Json, Told, DEEPEST};
-use c1_core::decompile::frame_start::{BeforeRun, FrameStart, Passed};
+use c1_core::decompile::frame_start::FrameStart;
 use c1_core::explain::explain;
 use c1_core::flow::frames::{Found, Start};
 use c1_core::formula::Formulas;
@@ -11,84 +11,6 @@ use c1_core::instructions::guests::AllGuests;
 use c1_core::instructions::instructions_of;
 use c1_core::lifted::{Key, Place};
 use c1_core::value::Val;
-use std::collections::{HashMap, HashSet};
-
-#[derive(Clone, Copy)]
-struct Object {
-    is_picked: bool,
-    passed: Passed,
-    is_set_up: bool,
-    is_map: bool,
-}
-#[derive(Default)]
-pub struct Before {
-    places: HashMap<Place, HashSet<String>>,
-    objects: HashMap<u32, Object>,
-    made: HashSet<u32>,
-}
-impl Before {
-    pub fn read(all: &mut Formulas, line: &Json) -> Told<Self> {
-        let mut before = Self::default();
-        let is = |json: &Json| matches!(json, Json::Bool(true));
-        for one in line.get("places").and_then(Json::list).unwrap_or(&[]) {
-            let Some([place, Json::List(flags)]) = one.list() else { return Err("this is no place".into()) };
-            let flags = flags.iter().filter_map(|flag| Some(flag.text()?.to_owned())).collect();
-            before.places.insert(lifts::place_of(all, place)?, flags);
-        }
-        for one in line.get("objects").and_then(Json::list).unwrap_or(&[]) {
-            let Some([id, made, picked, passed, set_up, map]) = one.list() else { return Err("no object".into()) };
-            let id = id.count().ok_or("an object has no number")? as u32;
-            let passed = match passed.count() {
-                Some(1) => Passed::Now,
-                Some(2) => Passed::Early,
-                _ => Passed::No,
-            };
-            before.objects.insert(id, Object { is_picked: is(picked), passed, is_set_up: is(set_up), is_map: is(map) });
-            if is(made) {
-                before.made.insert(id);
-            }
-        }
-        Ok(before)
-    }
-    fn is(&self, place: Place, flag: &str) -> bool {
-        self.places.get(&place).is_some_and(|flags| flags.contains(flag))
-    }
-}
-impl BeforeRun for Before {
-    fn is_own(&self, place: Place) -> bool {
-        self.is(place, "isOwn")
-    }
-    fn is_of_code(&self, place: Place) -> bool {
-        self.is(place, "isOfCode")
-    }
-    fn is_said(&self, place: Place) -> bool {
-        self.is(place, "isSaid")
-    }
-    fn is_chosen(&self, place: Place) -> bool {
-        self.is(place, "isChosen")
-    }
-    fn is_fixed(&self, place: Place) -> bool {
-        self.is(place, "isFixed")
-    }
-    fn is_picked(&self, object: u32) -> bool {
-        self.objects.get(&object).is_some_and(|one| one.is_picked)
-    }
-    fn is_passed(&self, object: u32) -> Passed {
-        self.objects.get(&object).map_or(Passed::No, |one| one.passed)
-    }
-    fn is_set_up_with(&self, object: u32) -> bool {
-        self.objects.get(&object).is_some_and(|one| one.is_set_up)
-    }
-    fn is_made(&self, object: u32) -> bool {
-        self.made.contains(&object)
-    }
-    fn is_empty_map(&self, object: u32) -> bool {
-        self.objects.get(&object).is_some_and(|one| one.is_map)
-    }
-    fn finds(&mut self, place: Place, object: u32) -> bool {
-        self.is(place, "isLiteral") && self.made.insert(object)
-    }
-}
 
 fn told(all: &mut Formulas, found: Option<Found>) -> String {
     let Some(found) = found else { return "null".into() };
@@ -104,7 +26,7 @@ fn in_order<T>(all: &mut [(String, T)]) {
 pub fn told_all(all: &mut Formulas, line: &str) -> Told<()> {
     let line = read_to(line, DEEPEST)?;
     let lifted = lifts::lifted(all, &line)?;
-    let mut before = Before::read(all, &line)?;
+    let mut before = lifted.before.clone();
     let guests = AllGuests::new(all, &lifted);
     let mut explained = explain(all, &lifted);
     let mut made = instructions_of(all, &lifted, &mut explained, &guests.all[guests.of[0]].runs);
@@ -128,7 +50,7 @@ pub fn told_all(all: &mut Formulas, line: &str) -> Told<()> {
     in_order(&mut names);
     in_order(&mut entries);
     in_order(&mut things);
-    let objects = line.get("objects").and_then(Json::list).unwrap_or(&[]);
+    let objects = line.get("before").and_then(|json| json.get("objects")).and_then(Json::list).unwrap_or(&[]);
     let objects: Vec<u32> = objects.iter().filter_map(|one| Some(one.list()?.first()?.count()? as u32)).collect();
     let mut start = FrameStart::new(&lifted, begun, &guests, &mut before);
     let mut out = Vec::new();

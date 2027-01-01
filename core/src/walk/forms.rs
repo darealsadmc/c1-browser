@@ -23,6 +23,7 @@ const NO_LOOP: Fault = Fault::Wrong("a loop over names that never began");
 pub(super) struct Forms {
     boxes: u32,
     deleted: Option<u64>,          // The step in which something was taken out of an object last
+    since: Table<u32, u64>,        // The names of a loop, as an object -> the step in which it began
     spoiled: Table<Holder, u64>,   // The step in which V8 wrote into an object, and nobody knows what
     firm: Set<Holder>,             // Lists that a tag of a template gets: one for each place in the code, and frozen
     aliases: Table<Holder, Alias>, // `arguments` of a sloppy function
@@ -35,6 +36,8 @@ pub(super) struct Forms {
     /// `7.\0get v` -> the function that runs when v of object 7 is read, and the same for `set`
     pub accessors: Table<Place, Val>,
     pub accessor_names: Table<(bool, Key), Val>,
+    /// The text of such a name -> the property
+    pub accessor_keys: Table<u32, Val>,
     /// A function that changes variables of the one that makes it -> which
     pub changes: Table<N, Rc<Changes>>,
     /// A function that was made too early -> the same with its variables
@@ -49,6 +52,7 @@ fn kind_of_key(v: Val) -> u8 {
     match v {
         Val::Number(_) => 0,
         Val::Text(_) => 1,
+        Val::BigInt(_) => 3,
         _ => 2,
     }
 }
@@ -102,7 +106,7 @@ pub(super) struct FrameForms {
     pub own: Vec<OwnScope>,
     /// The scopes outside of its code, by their level
     pub levels: Vec<(i64, N)>,
-    names: Option<(N, u64)>,
+    names: N, // Of the loop that began last
     /// The number of the round and the names, when it was asked whether there is one more
     over: Option<(N, N, u32)>,
 }
@@ -119,16 +123,15 @@ impl Default for FrameForms {
             found_at: 0,
             own: Vec::new(),
             levels: Vec::new(),
-            names: None,
+            names: NONE,
             over: None,
         }
     }
 }
 impl FrameForms {
     pub fn nodes(&self) -> impl Iterator<Item = N> + '_ {
-        let names = self.names.map_or(NONE, |(node, _)| node);
         let (at, of) = self.over.map_or((NONE, NONE), |(at, of, _)| (at, of));
-        let all = [self.from, self.parents, self.built, self.got, self.stored, names, at, of].into_iter();
+        let all = [self.from, self.parents, self.built, self.got, self.stored, self.names, at, of].into_iter();
         all.chain(self.levels.iter().map(|(_, node)| *node)).chain(self.own.iter().flat_map(OwnScope::nodes))
     }
 }
@@ -177,14 +180,18 @@ impl<E: Eyes> Walk<'_, E> {
                 let from = self.get(slot(0)?);
                 let v = self.state.box_of("Array", "");
                 let node = self.made(Kind::Names, false, vec![from], v);
-                let steps = self.state.steps;
-                self.state.frame()?.forms.names = Some((node, steps));
+                self.state.frame()?.forms.names = node;
+                if let Val::Object(list) = v {
+                    self.state.forms.since.insert(list, self.state.steps);
+                }
                 return Ok(true);
             }
             Does::PrepareNames => {
-                let (node, _) = names.ok_or(NO_LOOP)?;
+                if names == NONE {
+                    return Err(NO_LOOP);
+                }
                 for register in of.outputs(i, &code.names[i.name as usize])? {
-                    self.put(register, node)?;
+                    self.put(register, names)?;
                 }
                 return Ok(true);
             }
@@ -195,7 +202,12 @@ impl<E: Eyes> Walk<'_, E> {
             }
             Does::NextName => {
                 let (list, at) = (self.get(slot(2)?), self.get(slot(1)?));
-                Pending::NextName { names: list, at, since: names.ok_or(NO_LOOP)?.1 }
+                // Unknown if this walk began inside of the loop
+                let since = match self.state.v(list) {
+                    Val::Object(names) => self.state.forms.since.get(&names).copied(),
+                    _ => None,
+                };
+                Pending::NextName { names: list, at, since }
             }
             // `f(...a, b)` and `new F(...a, b)`: V8 puts everything into a list and hands that to its own
             // Reflect.apply() or Reflect.construct(). Only the first gets a list as its third argument.
@@ -269,9 +281,8 @@ impl<E: Eyes> Walk<'_, E> {
                 self.state.constant(v)
             }
             Pending::NextName { names, at, since } => {
-                let is_list = s.v(names).is_ref() || s.v(names).is_other() || s.texts.truth(s.v(names));
                 // V8 leaves out what is gone by now, and which name that was is not in the trace.
-                if !s.is_text(v) || !is_list || s.forms.deleted.is_some_and(|step| step > since) {
+                if !s.is_text(v) || since.is_none() || s.forms.deleted > since {
                     s.given(v, what)
                 } else {
                     self.load(names, at, v)
@@ -357,6 +368,9 @@ impl<E: Eyes> Walk<'_, E> {
     fn rest(&mut self, v: Val) -> Option<N> {
         let f = self.state.top()?;
         let (formals, spread, passed) = (f.forms.formals, f.spread, f.passed.clone());
+        if formals == 0 {
+            return None; // Nobody saw the call
+        }
         let nodes = passed.get(formals..).unwrap_or(&[]);
         if self.state.length_of(v) != Some(nodes.len() as f64) {
             return None;
@@ -503,7 +517,7 @@ impl<E: Eyes> Walk<'_, E> {
         let was = s.v(node);
         let (Some(from), Some(to)) = (s.id_of(was), s.id_of(v)) else { return };
         s.nodes.get_mut(node).v = v;
-        let mut keys: Vec<Key> = s.named.get(&from).into_iter().flatten().copied().collect();
+        let mut keys: Vec<Key> = s.named.get(&from).map_or(Vec::new(), |names| names.all.clone());
         if let Some(length) = s.lengths.get(&from).copied() {
             s.lengths.insert(to, length);
             // Only what is known counts, and a list can say that it has 4 billion entries.

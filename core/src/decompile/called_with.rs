@@ -306,8 +306,8 @@ impl<'a> CalledWith<'a> {
         if id_of(known[0].v).is_some_and(|id| self.lifted.arrays.contains(&id)) {
             // `list.pop` is there in every list.
             let is_method = |all: &mut Formulas, key: Key, v: Val| {
-                let native = id_of(v).and_then(|id| self.lifted.natives.get(&id).copied());
-                native.is_some_and(|name| all.written(name) == key_text(all, key))
+                let kind = id_of(v).and_then(|id| self.lifted.kinds.get(&id));
+                kind.is_some_and(|one| all.is_word(one.what, "native") && all.written(one.about) == key_text(all, key))
             };
             let mut put = Vec::new();
             for key in keys {

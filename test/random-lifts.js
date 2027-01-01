@@ -1,6 +1,7 @@
 // Compares a part of the core with its JavaScript on the lifts of random VMs, and on what random changes make of them.
 // C1_COUNT=<n> takes so many VMs, C1_CHANGES=<n> changes each so often, C1_SEED=<n> takes others, C1_SHOW=<n> prints so
-// many that differ, C1_ONLY=<name> takes only the VM of that name.
+// many that differ, C1_ONLY=<name> takes only the VM of that name, C1_PART=<n>/<m> each m-th VM from the n-th on,
+// counted from 0.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -22,6 +23,7 @@ const COUNT = Number(process.env.C1_COUNT ?? 40);
 const CHANGES = Number(process.env.C1_CHANGES ?? 25);
 const SEED = Number(process.env.C1_SEED ?? 1);
 const ONLY = process.env.C1_ONLY;
+const [PART, PARTS] = (process.env.C1_PART ?? '0/1').split('/').map(Number);
 const INPUTS = [[5, 12, 7, 30], 6, 11];
 
 // VMs whose programs have functions, or call the interpreter again: the random ones have neither
@@ -105,11 +107,30 @@ const VMS = {
   'two results in the memory': stackVm([2, 0, 1, 4, 3, 1, 0, 3, 8, 1, 2, 1, 8, 0, 10], {
     calls: '(run(0, [6, 11]), M[0] + "|" + M[1])',
   }),
+  // Its program gives the instructions 7 and 8 their handlers, one as a function and one as a text.
+  'handlers that are made on the way': `(() => {
+    const H = [], C = [1, 0, 5, 7, 7, 6, 8, 8, 1, 7, 8, 7], S = [];
+    H[1] = () => S.push(6 + C[p++]);
+    H[5] = () => { H[C[p++]] = (n) => S.push(S.pop() * 2 + n); };
+    H[6] = () => { H[C[p++]] = new Function('n', 'this.push(this.pop() - n)').bind(S); };
+    let p = 0;
+    while (p < C.length) H[C[p++]](2);
+    return S.pop();
+  })()`,
   'a function that nobody uses': stackVm([2, 0, 2, 1, 3, 1, 0, 3, 1, 0, 3, 9], {
     keeps: 'const o = { a }, g = () => o; M[1] = p;',
   }),
 };
 
+// Texts of which the trace has only the beginning
+VMS['long texts'] = stackVm(
+  [11, 0, 11, 1, 12, 2, 0, 11, 0, 12, 3, 2, 0, 13, 3, 11, 1, 13, 3, 8, 1, 2, 0, 8, 0, 11, 0, 9],
+  {
+    calls: "run(0, ['cd'.repeat(700), 3])",
+    more: `case 11: S.push(T[C[p++]]); break; case 12: S.push(S.pop() === S.pop() ? 1 : 2); break;
+    case 13: { const t = S.pop(); S.push(typeof t === 'string' ? t.charCodeAt(a[1]) + t.length : 0); break; }`,
+  },
+).replace('const C', "const T = ['ab'.repeat(600), 'ac'.repeat(600)], C");
 const CALLED = [6, 9, 2, 0, 7, 2, 1, 3, 9, 2, 0, 1, 5, 3, 9];
 // More ways to begin a function of the program: with lists of its own, on its memory, with one that all share.
 export const OTHER_FUNCTIONS = Object.entries({
@@ -194,18 +215,38 @@ export function* liftsOf(seed, vm, lifted) {
   }
 }
 
+/** What c1-compare makes of each of these lines */
+export function saysOf(mode, lines) {
+  const folder = mkdtempSync(path.join(tmpdir(), `c1-${mode}-`));
+  try {
+    const file = path.join(folder, 'lifts');
+    writeFileSync(file, lines.join('\n'));
+    const out = execFileSync(built('c1-compare'), [mode, file], { encoding: 'utf8', maxBuffer: 1 << 29 });
+    return out
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => JSON.parse(line));
+  } finally {
+    rmSync(folder, { recursive: true });
+  }
+}
 /**
  * `mode`: that of c1-compare. `lineOf`: the lift as a line for it. `foundIn`: what the JavaScript makes of the lift, as
- * c1-compare writes it. `more`: other scripts, [name, text][]. `withCopy`: see liftedFrom().
+ * c1-compare writes it. `more`: other scripts, [name, text][]. Each has to have a lift, except those in `without`.
+ * `withCopy`: see liftedFrom().
  */
-export async function compareLifts(t, mode, lineOf, foundIn, { more = [], withCopy } = {}) {
+export async function compareLifts(t, mode, lineOf, foundIn, { more = [], without = [], withCopy } = {}) {
   const [lines, says] = [[], []];
-  let [mine, vms, failed] = [0, 0, 0];
+  let [mine, vms, failed, untold] = [0, 0, 0, 0];
   const others = more.map(([name, script], n) => [SEED + 100_000 + n, name, script]);
-  for (const [seed, vm, script] of [...scripts(), ...others]) {
-    if (ONLY && vm !== ONLY) continue;
+  for (const [n, [seed, vm, script]] of [...scripts(), ...others].entries()) {
+    if (ONLY ? vm !== ONLY : n % PARTS !== PART) continue;
     const first = script && (await liftedFrom(script, withCopy));
-    if (!first) continue;
+    // A random one can be too short for a VM. One that was written for this comparison has to be in it.
+    if (!first) {
+      assert.ok(without.includes(vm) || !others.some(([n]) => n === seed), `${vm} is not lifted`);
+      continue;
+    }
     vms++;
     for (const [name, lifted] of liftsOf(seed, vm, first)) {
       let line;
@@ -213,6 +254,7 @@ export async function compareLifts(t, mode, lineOf, foundIn, { more = [], withCo
         line = lineOf(lifted);
       } catch (e) {
         if (!(e instanceof Untold)) throw e;
+        untold++;
         continue;
       }
       const began = performance.now();
@@ -229,31 +271,23 @@ export async function compareLifts(t, mode, lineOf, foundIn, { more = [], withCo
       says.push([name, found]);
     }
   }
-  const folder = mkdtempSync(path.join(tmpdir(), `c1-${mode}-`));
-  try {
-    const file = path.join(folder, 'lifts');
-    writeFileSync(file, lines.join('\n'));
-    const began = performance.now();
-    const out = execFileSync(built('c1-compare'), [mode, file], { encoding: 'utf8', maxBuffer: 1 << 29 });
-    const rust = performance.now() - began;
-    t.diagnostic(
-      `${vms} VMs, ${says.length} lifts, ${failed} impossible, JavaScript ${Math.round(mine)} ms, Rust with reading ${Math.round(rust)} ms`,
-    );
-    const given = out.split('\n');
-    const differ = says
-      .map(([name, line], n) => [name, line, JSON.stringify(JSON.parse(given[n]))])
-      .filter(([, line, other]) => line !== other);
-    for (const [name, line, other] of differ.slice(0, Number(process.env.C1_SHOW ?? 0))) {
-      const at = [...line].findIndex((c, n) => c !== other[n]);
-      t.diagnostic(`${name} JS ${line.slice(Math.max(0, at - 60), at + 900)}`);
-      t.diagnostic(`${name} RS ${other.slice(Math.max(0, at - 60), at + 900)}`);
-    }
-    assert.ok(ONLY || vms > COUNT / 2);
-    assert.deepEqual(
-      differ.map(([name]) => name),
-      [],
-    );
-  } finally {
-    rmSync(folder, { recursive: true });
+  const began = performance.now();
+  const given = saysOf(mode, lines);
+  const rust = performance.now() - began;
+  t.diagnostic(
+    `${vms} VMs, ${says.length} lifts, ${failed} impossible, ${untold} not told, JavaScript ${Math.round(mine)} ms, Rust with reading ${Math.round(rust)} ms`,
+  );
+  const differ = says
+    .map(([name, line], n) => [name, line, JSON.stringify(given[n])])
+    .filter(([, line, other]) => line !== other);
+  for (const [name, line, other] of differ.slice(0, Number(process.env.C1_SHOW ?? 0))) {
+    const at = [...line].findIndex((c, n) => c !== other[n]);
+    t.diagnostic(`${name} JS ${line.slice(Math.max(0, at - 60), at + 900)}`);
+    t.diagnostic(`${name} RS ${other.slice(Math.max(0, at - 60), at + 900)}`);
   }
+  assert.ok(ONLY || vms > COUNT / PARTS / 2);
+  assert.deepEqual(
+    differ.map(([name]) => name),
+    [],
+  );
 }

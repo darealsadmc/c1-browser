@@ -89,14 +89,18 @@ export function unescaped(part, decode, unite) {
 // Sources of a letter that btoa made of two bytes -> { at, high, low }: which place it had among its four, and what its
 // first and its last bits are made of.
 const halves = new WeakMap();
-/** btoa: four letters for three bytes, the two in the middle hold bits of two of them. */
-export function toBase64({ text, node, from }, unite) {
+/**
+ * btoa: four letters for three bytes, the two in the middle hold bits of two of them. `isLoose`: whether these are the
+ * sources of a text of which nobody knows which letter is of what.
+ */
+export function toBase64({ text, node, from }, unite, isLoose = () => false) {
   const length = Math.ceil(text.length / 3) * 4;
   const sources = Array.from({ length }, (_, n) => {
     const at = n % 4;
     const first = Math.floor(n / 4) * 3 + [0, 0, 1, 2][at];
-    const [high, low] = [first, first + (at === 1 || at === 2)].map((byte) => from[byte] ?? NOTHING_FROM);
-    if (high === low) return high;
+    const [high, low] = [first, first + 1].map((byte) => from[byte] ?? NOTHING_FROM);
+    if (at === 0 || at === 3) return halves.has(high) ? new Map(high) : high; // What it was in a text before is over
+    if (high === low && (!high.size || isLoose(high))) return high;
     const own = new Map(unite(high, low)); // A map of its own, since it stands for this very letter
     halves.set(own, { at, high, low });
     return own;

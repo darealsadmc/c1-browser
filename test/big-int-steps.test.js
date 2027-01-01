@@ -42,6 +42,17 @@ test(
   },
 );
 
+test(
+  'a script that catches the error of a text and a BigInt in one calculation is read to its end',
+  { skip },
+  async () => {
+    const [records] = await traceOf(`let s = 0, n = BigInt(7);
+    for (const f of [() => '5' - n, () => n * '5', () => 'a' | n, () => '3' % n]) try { s = f(); } catch { s++; } s;`);
+    const steps = stepsOf(records);
+    assert.equal(new Shadow(records, {}).run(steps).next, steps.length);
+  },
+);
+
 const OPERATIONS = {
   'a constant': ['String(BigInt(x) * 3n)', [5], [6], ['12345678901234567890'], [7]],
   'two constants in another order than in the text': ['String((BigInt(x) + 7n) * 3n - 7n)', [5], [6], [70], [0]],
@@ -83,6 +94,8 @@ test('what V8 answers with an error, and what is too long for the trace, is not 
     ['*', -HUGE, HUGE, OTHER],
     ['+', 1n, 2n, 3n],
     ['+', 'a', 2n, 'a2'],
+    ['-', '5', 2n, OTHER],
+    ['|', 2n, 'a', OTHER],
     ['-', 1n, HUGE, 1n - HUGE],
     ['==', 1n, 1, true],
     ['===', 1n, 1, false],

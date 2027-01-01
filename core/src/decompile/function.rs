@@ -2,7 +2,7 @@
 //! same as functionOf() in src/decompile.js.
 
 use super::blocks::{block_to, blocks_of};
-use super::frame_start::{BeforeRun, Constants, FrameStart};
+use super::frame_start::{Constants, FrameStart};
 use super::lines::{lines_of, locals_of, Line};
 use super::listing::{formulas_in, listing, with_objects, Row};
 use super::names::{names_for, needs_of, About as NamesAbout, Names, Naming, Need};
@@ -11,6 +11,7 @@ use super::own::own_lists;
 use super::printer::function_name;
 use super::turns::Helpers;
 use super::written::written_of;
+use crate::before::Before;
 use crate::explain::Explained;
 use crate::flow::carried::reached;
 use crate::flow::frames::{open_frames, Address, Makes, Opened};
@@ -113,7 +114,7 @@ struct View {
 }
 impl<'a> Views<'a> {
     fn of(lifted: &'a Lifted, starts: &[Beginning]) -> Option<Rc<Self>> {
-        let is_any = !lifted.besides.views.is_empty();
+        let is_any = !lifted.beside.views.is_empty();
         is_any.then(|| Rc::new(Self { lifted, starts: RefCell::new(starts.to_vec()), known: RefCell::default() }))
     }
     fn about(&self, all: &mut Formulas, list: F) -> Rc<View> {
@@ -123,7 +124,7 @@ impl<'a> Views<'a> {
         let starts = self.starts.borrow();
         let ids: Vec<u32> =
             starts.iter().filter_map(|start| start.value(all, self.lifted, list).and_then(id_of)).collect();
-        let others = ids.iter().filter_map(|id| self.lifted.besides.views.get(id)).flatten().copied().collect();
+        let others = ids.iter().filter_map(|id| self.lifted.beside.views.get(id)).flatten().copied().collect();
         let view = Rc::new(View { ids, others });
         self.known.borrow_mut().insert(list, view.clone());
         view
@@ -377,7 +378,7 @@ pub fn function_of(
     explained: &mut Explained,
     (guest, is_main): (usize, bool),
     naming: &mut Naming,
-    before: &mut dyn BeforeRun,
+    before: &mut Before,
 ) -> Part {
     let Whole { lifted, guests, elsewhere } = *whole;
     let runs = guests.all[guest].runs.clone();
@@ -440,7 +441,7 @@ pub fn function_of(
     let count: usize = functions.iter().map(|one| one.blocks.len()).sum();
     let is_shown = made.fixed.starts.len() == 1 && count <= MOST_BLOCKS;
     let opened = if is_shown {
-        let mut start = FrameStart::new(lifted, &made.fixed.starts[0], guests, &mut *before);
+        let mut start = FrameStart::new(lifted, &made.fixed.starts[0], guests, before);
         let mut id = || {
             next_id += 1;
             next_id
@@ -490,7 +491,7 @@ pub fn function_of(
         short.shorten();
     }
     short.ask_no_methods(lifted, &mut left_out);
-    short.join_letters(&lifted.besides.evaluated);
+    short.join_letters(&lifted.beside.evaluated);
     short.run_loops();
     let left_out = left_out.all;
     // A list of the interpreter alone holds what the program put there.

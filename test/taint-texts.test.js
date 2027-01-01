@@ -35,6 +35,8 @@ const CASES = {
   // That there is a 0 in front follows from the length of d.
   "d.padStart(5, '0') + d.padEnd(5)": 'd*2 d6 d*2',
   "'ab'.padStart(5, m)": 'm3 .2',
+  // Of a number it is not known which letter is which.
+  "String.prototype.padStart.call(100 + Date.now() % 900, 5) + String.prototype.padEnd.call(+m, 5, 'x')": 'd5 m5',
   "(d + '-').repeat(2)": 'd3 . d3 .',
   "String(d + 'x') + (d + 'y').toString() + d.valueOf()": 'd3 . d3 . d3',
   "('a.' + d + '.b').replace('.', m)": '. m3 d3 .2',

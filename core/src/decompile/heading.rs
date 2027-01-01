@@ -19,7 +19,7 @@ pub const ASSUMED: &str = "/* assumed */";
 /// The line with the parameters, and what stands behind it. JavaScript uses a default for `undefined` as well, and that
 /// is an input like any other.
 pub fn heading_of(all: &mut Formulas, params: &[Given], between: Vec<Line>) -> Vec<Line> {
-    let default_of = |given: &Given| given.value.filter(|v| !v.is_ref());
+    let default_of = |given: &Given| given.value.filter(|v| !v.is_ref() && !v.is_other()); // No text says which symbol it was.
     let mut texts = Vec::new();
     for given in params {
         texts.push(match default_of(given) {

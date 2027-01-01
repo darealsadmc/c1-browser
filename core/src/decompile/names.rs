@@ -67,7 +67,9 @@ impl Naming {
         let mut place = about;
         if place_in(&all.written(about)).is_none() {
             let kept = lifted.runs.iter().find_map(|run| run.things.get(about)).and_then(id_of)?;
-            place = *lifted.names.get(&kept)?;
+            let kind = lifted.kinds.get(&kept)?;
+            let (what, about) = (all.written(kind.what), all.written(kind.about));
+            place = all.word(&format!("{what}:{about}"));
         }
         let text = all.written(place);
         let (what, start) = place_in(&text).filter(|(what, _)| place == about || *what == "function")?;

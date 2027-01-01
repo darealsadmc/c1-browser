@@ -8,7 +8,7 @@ use super::own::OwnConstants;
 use super::place::{Holder, Key, Place, Set, Table};
 use super::state::{Frame, Gives, Skipped, State};
 use super::ways::{named, Named};
-use super::words::What;
+use super::words::{What, Word};
 use crate::fault::Fault;
 use crate::value::Val;
 use std::collections::{HashMap, HashSet};
@@ -178,6 +178,7 @@ pub(super) fn is_identical(s: &mut State, a: Val, b: Val) -> bool {
         (Val::Number(a), Val::Number(b)) => a.to_bits() == b.to_bits() || (a.is_nan() && b.is_nan()),
         (Val::Object(a), Val::Object(b)) | (Val::Cut(a), Val::Cut(b)) | (Val::Thing(a), Val::Thing(b)) => a == b,
         (Val::Bool(a), Val::Bool(b)) => a == b,
+        (Val::BigInt(a), Val::BigInt(b)) => a == b,
         _ => std::mem::discriminant(&a) == std::mem::discriminant(&b), // Those with one value
     }
 }
@@ -366,7 +367,7 @@ impl Eyes for Decoders<'_> {
     fn surprise(&mut self, s: &mut State, object: N, key: N, v: Val, is_new: bool) {
         self.own.surprise(s, object, key, v, is_new);
     }
-    fn lost(&mut self, _: &mut State) {
+    fn lost(&mut self, _: &mut State, _: Option<Word>) {
         self.own.lose();
     }
     fn call(&mut self, s: &mut State, node: N) {
@@ -442,7 +443,7 @@ impl Eyes for Decoders<'_> {
         self.note(s, object, key, true);
     }
     fn load(&mut self, s: &mut State, node: N, object: N, key: N) {
-        self.given.load(s, node, object);
+        self.given.load(s, [node, object, NONE]);
         self.own.load(s, node, object, key);
         let (list, name) = (s.v(object), s.v(key));
         let Some(id) = s.id_of(list).filter(|_| s.what(list) == Some(What::Array)) else { return };

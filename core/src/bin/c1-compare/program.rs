@@ -1,18 +1,21 @@
 //! c1-compare program FILE: the whole code of a program from its lift, for test/core-program.test.js. Every line is a
-//! lift, what the walk could have seen before its first instruction, and the functions of the script.
+//! lift, what the walk could have seen before its first instruction, and the functions of the script. `code`: the same
+//! from the trace of the script on, for test/core-code.test.js.
 
-use crate::frame_start::Before;
 use crate::nodes::{list, sorted, value};
 use crate::written::rows;
 use crate::{lifts, read_to, told, Json, Told, DEEPEST};
-use c1_core::decompile::program::{decompile, Program, Script, Source};
+use c1_core::decompile::program::{decompile, Program, Script};
 use c1_core::explain::explain;
 use c1_core::flow::frames::Address;
 use c1_core::formula::text::quoted;
 use c1_core::formula::Formulas;
 use c1_core::lifted::Id;
 use c1_core::value::text_of_number;
+use c1_core::walk::host::Host;
+use c1_core::Decompiled;
 use std::collections::HashMap;
+use std::fs;
 
 fn quote(text: &str) -> String {
     quoted(&text.encode_utf16().collect::<Vec<_>>())
@@ -33,22 +36,27 @@ fn scripts(line: &Json) -> HashMap<String, Json> {
     }
     found
 }
+fn script_in(scripts: &HashMap<String, Json>, place: &str) -> Script {
+    match scripts.get(place) {
+        Some(Json::Text(text)) => Script::Closed(String::from_utf16_lossy(&text.units())),
+        Some(Json::Number(_)) | None => Script::Missing,
+        Some(_) => Script::Open,
+    }
+}
 
 pub fn told_all(all: &mut Formulas, line: &str) -> Told<()> {
     let line = read_to(line, DEEPEST)?;
     let lifted = lifts::lifted(all, &line)?;
     let others = line.get("others").and_then(Json::list).unwrap_or(&[]);
     let others = others.iter().map(|json| lifts::lifted(all, json)).collect::<Told<Vec<_>>>()?;
-    let mut before = Before::read(all, &line)?;
     let scripts = scripts(&line);
-    let mut function = |all: &mut Formulas, place: Id| match scripts.get(&all.written(place)) {
-        Some(Json::Text(text)) => Script::Closed(String::from_utf16_lossy(&text.units())),
-        Some(Json::Number(_)) | None => Script::Missing,
-        Some(_) => Script::Open,
-    };
+    let mut function = |all: &mut Formulas, place: Id| script_in(&scripts, &all.written(place));
     let mut explained = explain(all, &lifted);
-    let mut source = Source { before: &mut before, function: &mut function };
-    let program = decompile(all, &lifted, &mut explained, (0, &others), &mut source);
+    let program = decompile(all, &lifted, &mut explained, (0, &others), &mut function);
+    println!("{}", written(all, &program, lifted.start));
+    Ok(())
+}
+fn written(all: &mut Formulas, program: &Program, start: Id) -> String {
     let mut lines = Vec::new();
     for line in &program.lines {
         let pc = line.pc.map_or("null".into(), text_of_number);
@@ -77,8 +85,8 @@ pub fn told_all(all: &mut Formulas, line: &str) -> Told<()> {
     });
     let missing: Vec<String> = program.missing.iter().map(|id| all.written(*id)).collect();
     let left_out = program.left_out.iter().map(|(check, places)| format!("[{},{}]", quote(check), numbers(places)));
-    let Program { assumed, rests, functions, is_interpreter, .. } = &program;
-    println!(
+    let Program { assumed, rests, functions, is_interpreter, .. } = program;
+    format!(
         "{{\"lines\":{},\"params\":{},\"names\":{},\"keys\":{},\"addresses\":{},\"algorithms\":{},\"missing\":{},\
          \"leftOut\":{},\"assumed\":{},\"rests\":{},\"functions\":{functions},\"isInterpreter\":{is_interpreter},\
          \"listing\":{}}}",
@@ -92,7 +100,38 @@ pub fn told_all(all: &mut Formulas, line: &str) -> Told<()> {
         list(left_out),
         texts(assumed),
         texts(rests),
-        rows(all, lifted.start, &program.listing),
-    );
+        rows(all, start, &program.listing),
+    )
+}
+
+/// The steps of a trace, and the functions of its script
+struct Trace {
+    steps: Vec<u8>,
+    scripts: HashMap<String, Json>,
+}
+impl Host for Trace {
+    fn read(&self, at: usize, to: &mut [u8]) {
+        to.copy_from_slice(&self.steps[at..at + to.len()]);
+    }
+    fn goes_on(&self, _: u32, _: usize, _: u64) -> bool {
+        true
+    }
+    fn script(&self, place: &str) -> Script {
+        script_in(&self.scripts, place)
+    }
+}
+/// The same from the trace on. Each line names the files with the question and the steps.
+pub fn told_code(_: &mut Formulas, line: &str) -> Told<()> {
+    let line = read_to(line, DEEPEST)?;
+    let read = |name: &str| {
+        let path = line.get(name).and_then(Json::text).ok_or_else(|| format!("{name} has no file"))?;
+        fs::read(path.to_string()).map_err(|why| why.to_string())
+    };
+    let (question, host) = (read("question")?, Trace { steps: read("steps")?, scripts: scripts(&line) });
+    match c1_core::program(&question, &host) {
+        Err(fault) => println!("{{\"fault\":{}}}", quote(&fault.to_string())),
+        Ok(None) => println!("null"),
+        Ok(Some(Decompiled { mut all, lifted, program })) => println!("{}", written(&mut all, &program, lifted.start)),
+    }
     Ok(())
 }

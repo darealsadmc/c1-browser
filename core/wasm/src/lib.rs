@@ -2,7 +2,7 @@
 //! other side: it writes a question to where `question` says and reads what `answer` gives from `answered`.
 #![deny(unsafe_code)]
 
-use c1_core::walk::host::Host;
+use c1_core::walk::host::{Host, Script};
 use std::cell::RefCell;
 
 /// What the other side gives
@@ -26,6 +26,10 @@ impl Host for Outside {
     fn goes_on(&self, look: u32, at: usize, step: u64) -> bool {
         // SAFETY: three numbers go out and one comes back.
         unsafe { outside::goes_on(look, at, step as f64) != 0 }
+    }
+    // No verb gives the code of a program yet, which is all that asks for this.
+    fn script(&self, _: &str) -> Script {
+        Script::Missing
     }
 }
 

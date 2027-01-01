@@ -23,7 +23,8 @@ const MADE = [
 const KEYS = ['0', '1', '2', 'length', 'up', 'name'];
 const TEXTS = ['a', 'up', '1', 'x'.repeat(200), 'x'.repeat(201)];
 const PLAIN = [0, 7, -0, NaN, ...TEXTS, null, undefined, true, OTHER];
-const FLAGS = ['isOwn', 'isOfCode', 'isSaid', 'isChosen', 'isFixed', 'isLiteral'];
+const FLAGS = ['isOwn', 'isOfCode', 'isSaid', 'isChosen', 'isFixed', 'isWritten'];
+const PASSED = [false, true, 'early'];
 
 /** The lift with objects in one another, and what the walk could have seen before it */
 function caseOf(lifted, below) {
@@ -78,27 +79,40 @@ function caseOf(lifted, below) {
     objects: new Map(
       ids.map((id) => [
         id,
-        { made: below(5) > 0, picked: !below(6), passed: pick([0, 0, 0, 1, 2, 2]), setUp: !!below(2), map: !below(3) },
+        {
+          ...{ made: below(5) > 0, picked: !below(6), passed: pick([0, 0, 0, 1, 2, 2]), setUp: !!below(2) },
+          ...{ map: !below(3), literal: !below(3), lost: !below(6) },
+        },
       ]),
     ),
+    isDecided: !below(3),
     begins,
   }; // prettier-ignore
 }
 /** What src/before-run.js answers */
-function beforeOf({ places, objects }) {
+function beforeOf({ places, objects: given, isDecided }) {
+  const objects = new Map([...given].map(([id, one]) => [id, { ...one }]));
   const about = (id) => objects.get(Number(id)) ?? {};
-  const made = new Set([...objects].filter(([, one]) => one.made).map(([id]) => id));
-  const is = (name) => (place) => !!places.get(place)?.includes(name);
+  const holderOf = (place) => /^\d+(?=\.)/.exec(place ?? '')?.[0];
+  const is = (name, place) => !!places.get(place)?.includes(name);
+  const inLiteral = (place) => !is('isWritten', place) && !!about(holderOf(place)).literal;
   return {
-    ...Object.fromEntries(FLAGS.map((name) => [name, is(name)])),
+    isOwn: (place) => is('isOwn', place) || inLiteral(place),
+    isOfCode: (place) => is('isOfCode', place),
+    isSaid: (place) => is('isSaid', place) || inLiteral(place),
+    isChosen: (place) => is('isChosen', place),
+    isFixed: (place) => (inLiteral(place) ? !isDecided : is('isFixed', place)),
     isPicked: ({ id }) => !!about(id).picked,
-    isPassed: ({ id }) => [false, true, 'early'][about(id).passed ?? 0],
+    isPassed: ({ id }) => PASSED[about(id).passed ?? 0],
     isSetUpWith: ({ id }) => !!about(id).setUp,
-    isMade: ({ id }) => made.has(id),
+    isMade: ({ id }) => !!about(id).made,
     isEmptyMap: (id) => !!about(id).map,
     finds(place, v) {
-      if (!(v instanceof Ref) || made.has(v.id) || !is('isLiteral')(place)) return false;
-      made.add(v.id);
+      const [own, around] = [about(v?.id), about(holderOf(place))];
+      if (!(v instanceof Ref) || own.made || own.lost || !inLiteral(place)) return false;
+      const passed = [own.passed, around.passed];
+      Object.assign(own, { made: true, literal: true, picked: own.picked || around.picked });
+      Object.assign(own, { passed: passed.includes(1) ? 1 : Math.max(...passed), setUp: own.setUp && around.setUp });
       return true;
     },
   };
@@ -114,10 +128,12 @@ function caseFor(given) {
   return CASES.get(given);
 }
 const lineOf = (given) => {
-  const { lifted, places, objects, begins } = caseFor(given);
+  const { lifted, places, objects, isDecided, begins } = caseFor(given);
   return liftOf(fresh(lifted), {
-    places: [...places],
-    objects: [...objects].map(([id, one]) => [id, one.made, one.picked, one.passed, one.setUp, one.map]),
+    before: {
+      ...{ places: [...places], decided: isDecided },
+      objects: [...objects].map(([id, one]) => [id, Object.keys(one).filter((name) => one[name] === true), one.passed]),
+    },
     begins: begins.map(([name, v]) => [name, valueOf(v)]),
   });
 };

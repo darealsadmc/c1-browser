@@ -123,6 +123,10 @@ impl<'a> Given<'a> {
     fn is(&self, n: N, notes: u8) -> bool {
         self.notes.get(n as usize).is_some_and(|known| known & notes != 0)
     }
+    /// Whether another way of a branch would have left another value there
+    pub fn is_picked(&self, n: N) -> bool {
+        self.is(n, PICKED)
+    }
     fn is_given(&self, n: N) -> bool {
         self.is(n, GIVEN | PICKED)
     }
@@ -183,7 +187,7 @@ impl<'a> Given<'a> {
     }
     /// The same without what only calls were given that are over: `const seed = hash('text')`. The script called hash()
     /// with a text of its own, so what came back is its own as well.
-    fn is_open(&mut self, s: &State, n: N) -> bool {
+    pub fn is_open(&mut self, s: &State, n: N) -> bool {
         self.any(s, n, SETTLED, |this, part| {
             let source = this.source(part);
             source == NOBODY || !this.calls.is_over(source)
@@ -219,7 +223,7 @@ impl<'a> Given<'a> {
         self.is(n, SAID).then(|| self.is(n, IS_SAID))
     }
     /// Whether the code says all that it was made of, also in an earlier round of a loop, or got it as an argument.
-    fn is_said(&mut self, s: &mut State, n: N) -> bool {
+    pub fn is_said(&mut self, s: &mut State, n: N) -> bool {
         if n == NONE {
             return true;
         }
@@ -425,9 +429,18 @@ impl<'a> Given<'a> {
         }
         self.holding.extend(is_object(s, s.v(object)));
     }
-    pub fn load(&mut self, s: &State, node: N, object: N) {
-        if !self.holding.is_empty() && is_object(s, s.v(object)).is_some_and(|id| self.holding.contains(&id)) {
+    /// `tables[n]`: another input finds another object there, and another one in that. The clock can choose one too,
+    /// `tables[Date.now() % 2]`.
+    /// Without a `key` nobody asks which objects are chosen.
+    pub fn load(&mut self, s: &mut State, [node, object, key]: [N; 3]) {
+        let Some(id) = is_object(s, s.v(object)) else { return };
+        if self.holding.contains(&id) {
             self.give(s, node, NOBODY);
+        }
+        if let Some(found) = is_object(s, s.v(node)) {
+            if key != NONE && (self.chosen.contains(&id) || self.is_open(s, key) || !self.is_said(s, key)) {
+                self.chosen.insert(found);
+            }
         }
     }
     // Both ways met again: what was put somewhere since could be something else, and so could what the other way puts.

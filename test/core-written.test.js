@@ -207,7 +207,11 @@ function named(lifted, { found, fixed: tables, starts, initial, run }, written, 
     taken: new Set(),
     common: new Map(),
     variables: lifted.variables,
-    functions: new NamedFunctions(() => null),
+    functions: new NamedFunctions(
+      () => null,
+      new Map(),
+      (name) => lifted.runs.find((r) => r.things.has(name))?.things.get(name),
+    ),
     registers: tables.registers,
   };
   const places = { own, shared };

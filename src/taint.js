@@ -9,7 +9,7 @@ import { outputsOf, row, ruleOf } from './bytecodes.js';
 import { parsedJson } from './exact-json.js';
 import { OTHER, Ref, Shadow, isCode, isSame, stepsOf } from './shadow.js';
 import { Bytes, kindOfClass, kindOfMethod, widthOf } from './taint-bytes.js';
-import { Lists, picked, placeIn, placeOf } from './taint-lists.js';
+import { Lists, cutPlace, picked, placeIn, placeOf } from './taint-lists.js';
 import { begins, filled, spend, untilLimit } from './limit.js';
 import { unwatchedNote } from './step-threads.js';
 import * as known from './taint-names.js';
@@ -1190,7 +1190,8 @@ export class Taint {
   #changesBytes(view, { name, v, given, out }) {
     const { length, size, kind } = view;
     const [first, second, third] = given;
-    const start = placeIn(length, first?.v ?? 0) ?? (first?.v >= 0 || !first ? (first?.v ?? 0) : null);
+    const from = cutPlace(first?.v ?? 0);
+    const start = placeIn(length, from) ?? (from >= 0 ? from : null);
     const end = placeIn(length, second?.v ?? length);
     if (out && /^(slice|subarray)$/.test(name)) this.#counted(out, [v], second);
     if (known.isView(name)) {
@@ -1468,7 +1469,7 @@ export class Taint {
     }
     if (!isList(v) || !/^(at|pop|shift)$/.test(name)) return;
     const length = this.#lengthOf(v);
-    const wanted = given[0]?.v ?? 0;
+    const wanted = cutPlace(given[0]?.v ?? 0);
     const at = { at: wanted >= 0 ? wanted : placeIn(length, wanted), pop: placeIn(length, -1), shift: 0 }[name];
     if (at === null) return;
     const place = { at: given[0] ?? CONSTANT, pop: { v: -1 }, shift: CONSTANT }[name];
@@ -2171,7 +2172,8 @@ export class Taint {
       }
       case 'padStart':
       case 'padEnd': {
-        const missing = of && node.v.length - of.text.length;
+        if (!of) return null;
+        const missing = node.v.length - of.text.length;
         const filler = given[1]?.v === undefined ? plain(' ') : text(given[1]);
         if (!(missing >= 0) || !filler) return null;
         // How many there are follows from the length of the text.
@@ -2208,7 +2210,7 @@ export class Taint {
       }
       case 'btoa': {
         const plain = text(given[0]);
-        return plain && toBase64(plain, union);
+        return plain && toBase64(plain, union, (set) => this.#unsplit.has(set));
       }
       case 'join': {
         if (!isList(self?.v)) return null;

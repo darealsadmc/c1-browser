@@ -3,6 +3,13 @@
 //!
 //! Known differences from V8: `**` can differ in the last digit, because each has its own power function.
 
+pub mod big;
+
+use big::Big;
+use std::cmp::Ordering;
+use std::collections::HashMap;
+use std::rc::Rc;
+
 #[derive(Clone, Copy, Debug)]
 pub enum Val {
     /// Something that is not kept
@@ -13,6 +20,8 @@ pub enum Val {
     Number(f64),
     /// Number of a text in `Texts`
     Text(u32),
+    /// Number of a BigInt in `Texts`, the same for two that are the same
+    BigInt(u32),
     /// Number of an object in the reader
     Object(u32),
     /// A text of which only the beginning is known: its number in the reader
@@ -40,9 +49,14 @@ impl Val {
 
 /// A text of which a trace has the first 1,024 characters.
 pub struct CutText {
+    /// What `Val::Cut` says of it: its place among those of a walk, or its number in a lift. They stand in this order.
+    pub name: u32,
     pub id: u64,
     pub length: u64,
     pub beginning: u32,
+}
+fn cut_of(cuts: &[CutText], name: u32) -> &CutText {
+    &cuts[cuts.partition_point(|cut| cut.name < name)]
 }
 
 enum Text {
@@ -62,6 +76,8 @@ struct Entry {
 pub struct Texts {
     all: Vec<Entry>,
     letters: usize, // That were put together, not those of the trace
+    bigs: Vec<Rc<Big>>,
+    by_big: HashMap<Rc<Big>, u32>,
     /// A script that doubles a text again and again asks for more than there is. Then nothing more is worked out.
     pub is_full: bool,
 }
@@ -87,6 +103,24 @@ impl Texts {
     }
     pub fn add_str(&mut self, text: &str) -> u32 {
         self.add(text.encode_utf16().collect())
+    }
+    pub fn big(&mut self, big: Big) -> Val {
+        if let Some(n) = self.by_big.get(&big) {
+            return BigInt(*n);
+        }
+        // About as much room as the letters of a text
+        self.letters += 64 + big.bits() as usize / 16;
+        if self.letters > MOST_LETTERS {
+            self.is_full = true;
+            return Other;
+        }
+        let (n, big) = (self.bigs.len() as u32, Rc::new(big));
+        self.bigs.push(big.clone());
+        self.by_big.insert(big, n);
+        BigInt(n)
+    }
+    pub fn big_of(&self, n: u32) -> &Big {
+        &self.bigs[n as usize]
     }
     fn push(&mut self, text: Text, length: usize) -> u32 {
         self.all.push(Entry { text, length });
@@ -399,6 +433,7 @@ impl Texts {
         let text = match v {
             Text(n) => return n,
             Number(x) => return self.add_str(&text_of_number(x)),
+            BigInt(n) => return self.add_str(&self.big_of(n).text()),
             Undefined => return 5,
             Null => "null",
             Bool(true) => "true",
@@ -413,14 +448,21 @@ impl Texts {
             Bool(b) => b,
             Number(x) => x != 0.0 && !x.is_nan(),
             Text(n) => self.length(n) > 0,
+            BigInt(n) => !self.big_of(n).is_zero(),
             _ => true,
         }
     }
     /// `CALC` for two values that are known.
     fn plain(&mut self, sign: Sign, a: Val, b: Val) -> Val {
         let is_text = |v| matches!(v, Text(_) | Thing(_));
+        let is_joined = sign == Sign::Add && (is_text(a) || is_text(b));
+        match (a, b) {
+            (BigInt(_), Text(_)) | (Text(_), BigInt(_)) if is_joined => {}
+            (BigInt(_), _) | (_, BigInt(_)) if sign != Sign::Same => return self.with_big(sign, a, b),
+            _ => {}
+        }
         match sign {
-            Sign::Add if is_text(a) || is_text(b) => {
+            Sign::Add if is_joined => {
                 let (a, b) = (self.text_of(a), self.text_of(b));
                 Text(self.join(a, b))
             }
@@ -441,6 +483,52 @@ impl Texts {
             }
         }
     }
+    // One of the two at least is a BigInt.
+    fn with_big(&mut self, sign: Sign, a: Val, b: Val) -> Val {
+        let is_asked = |order: Option<Ordering>| match sign {
+            Sign::Equal => Some(order == Some(Ordering::Equal)),
+            Sign::Less => Some(order == Some(Ordering::Less)),
+            Sign::More => Some(order == Some(Ordering::Greater)),
+            Sign::AtMost => Some(matches!(order, Some(Ordering::Less | Ordering::Equal))),
+            Sign::AtLeast => Some(matches!(order, Some(Ordering::Greater | Ordering::Equal))),
+            _ => None,
+        };
+        if is_asked(None).is_some() {
+            let order = match (a, b) {
+                _ if sign == Sign::Equal && (a.is_nothing() || b.is_nothing()) => None,
+                (BigInt(a), _) => self.order_of_big(a, b),
+                (_, BigInt(b)) => self.order_of_big(b, a).map(Ordering::reverse),
+                _ => None,
+            };
+            return is_asked(order).map_or(Other, Bool);
+        }
+        let (BigInt(a), BigInt(b)) = (a, b) else { return Other };
+        let made = self.big_of(a).calculated(sign, self.big_of(b));
+        made.map_or(Other, |made| self.big(made))
+    }
+    fn order_of_big(&mut self, a: u32, b: Val) -> Option<Ordering> {
+        match b {
+            BigInt(b) => Some(self.big_of(a).order(self.big_of(b))),
+            Text(n) => {
+                let text = String::from_utf16_lossy(self.units(n));
+                self.big_of(a).order_of_text(&text)
+            }
+            _ => {
+                let x = self.number_of(b);
+                self.big_of(a).order_of_number(x)
+            }
+        }
+    }
+    /// `-a` and `~a` of a BigInt
+    pub fn one_of_big(&mut self, is_not: bool, n: u32) -> Val {
+        let big = self.big_of(n);
+        let made = if is_not { big.not() } else { big.negated() };
+        if made.is_kept() {
+            self.big(made)
+        } else {
+            Other
+        }
+    }
     fn is_loosely_equal(&mut self, a: Val, b: Val) -> bool {
         match (a, b) {
             _ if a.is_nothing() || b.is_nothing() => a.is_nothing() && b.is_nothing(),
@@ -458,6 +546,7 @@ impl Texts {
             (Number(x), Number(y)) => x == y,
             (Text(x), Text(y)) => self.is_equal(x, y),
             (Bool(x), Bool(y)) => x == y,
+            (BigInt(x), BigInt(y)) => x == y,
             (Object(x), Object(y)) | (Cut(x), Cut(y)) | (Thing(x), Thing(y)) => x == y,
             (Undefined, Undefined) | (Null, Null) | (Other, Other) => true,
             _ => false,
@@ -468,7 +557,7 @@ impl Texts {
         match (mine, v) {
             (Number(x), Number(y)) => x.to_bits() == y.to_bits() || (x.is_nan() && y.is_nan()),
             (Text(n), Cut(c)) => {
-                let CutText { length, beginning, .. } = cuts[c as usize];
+                let CutText { length, beginning, .. } = *cut_of(cuts, c);
                 self.length(n) as u64 == length && self.starts_with(n, beginning)
             }
             _ => self.is_identical(mine, v),
@@ -493,7 +582,7 @@ impl Texts {
                 return Other;
             }
             if let (Cut(x), Cut(y)) = (a, b) {
-                let (x, y) = (&cuts[x as usize], &cuts[y as usize]);
+                let (x, y) = (cut_of(cuts, x), cut_of(cuts, y));
                 if x.length == y.length && self.is_equal(x.beginning, y.beginning) {
                     return Other;
                 }
@@ -560,7 +649,8 @@ mod tests {
     }
     #[test]
     fn texts_become_numbers_as_in_javascript() {
-        let known = [("", 0.0), (" 12\n", 12.0), ("0x1F", 31.0), ("0b101", 5.0), (".5", 0.5), ("5.", 5.0), ("-1e3", -1000.0)];
+        let known =
+            [("", 0.0), (" 12\n", 12.0), ("0x1F", 31.0), ("0b101", 5.0), (".5", 0.5), ("5.", 5.0), ("-1e3", -1000.0)];
         for (text, x) in known {
             assert_eq!(number_of_text(text), x, "{text}");
         }
@@ -573,7 +663,8 @@ mod tests {
     }
     #[test]
     fn numbers_become_32_bits() {
-        for (x, n) in [(4294967295.0, -1), (2147483648.0, i32::MIN), (-2147483649.0, i32::MAX), (1e300, 0), (-1.9, -1)] {
+        for (x, n) in [(4294967295.0, -1), (2147483648.0, i32::MIN), (-2147483649.0, i32::MAX), (1e300, 0), (-1.9, -1)]
+        {
             assert_eq!(int32(x), n, "{x}");
         }
         assert_eq!(int32(f64::NAN), 0);

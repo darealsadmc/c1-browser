@@ -5,22 +5,19 @@ import { compile } from '../bench/compile.js';
 import { caseNamed } from '../bench/benchmark/cases.js';
 import { decompile } from '../src/decompile.js';
 import { explain } from '../src/explain.js';
-import { UNKNOWN } from '../src/formula.js';
-import { isClosed } from '../src/named-functions.js';
-import { Ref } from '../src/shadow.js';
 import { skip as noCore } from './core.js';
 import { skip } from './hook.js';
 import { FORMS, HOSTILE, INSIDE, TAKEN_APART } from './frame-forms.js';
 import { withOther } from './lift-changes.js';
 import { compareLifts, OTHER_FUNCTIONS, randomFrom, stackVm } from './random-lifts.js';
-import { fresh, liftOf, toldRows, valueOf } from './told-lifts.js';
-import { told, toldText } from './told-programs.js';
+import { beforeOf } from './told-before.js';
+import { codeOf, functionsIn } from './told-code.js';
+import { fresh, liftOf } from './told-lifts.js';
+import { readOf } from './whole-lifts.js';
 
 const str = JSON.stringify;
 const SEEN = {};
 const add = (name, n = 1) => (SEEN[name] = (SEEN[name] ?? 0) + Number(n));
-const FLAGS = ['isOwn', 'isOfCode', 'isSaid', 'isChosen', 'isFixed'];
-const NAME = /"((function|maker):(\d*):(\d+))"/g;
 
 // What the walk says beside the steps: random VMs do none of it.
 const BESIDE = [
@@ -43,35 +40,13 @@ const othersOf = (lifted) => {
 
 const lineOf = (given) => {
   const lifted = varied(given);
-  const { before, picked, steps, runs } = lifted;
-  const cells = steps.flatMap((step) => step.stretches.flatMap((s) => [...s.reads]));
-  // What the walk learns of a place only when somebody asks for it
-  while (cells.some(([place, v]) => before.finds(place, v)));
-  const refs = new Map(cells.flatMap(([, v]) => (v instanceof Ref ? [[v.id, v]] : [])));
-  for (const run of runs) for (const v of run.things.values()) if (v instanceof Ref) refs.set(v.id, v);
-  const inScopes = runs.flatMap((run) =>
-    [...run.scopes].map(([name, scope]) => `${scope}.${name.slice(name.lastIndexOf('.') + 1)}`),
-  );
-  const names = [...new Set([...cells.map(([place]) => place), ...inScopes])].filter(Boolean);
-  const passed = (v) => [false, true, 'early'].indexOf(before.isPassed(v));
   const line = liftOf(lifted, {
-    programs: lifted.programs.map(({ object, elements }) => ({ object, numbers: elements.map(valueOf) })),
-    read: steps.map(({ read }) => valueOf(read.v)),
+    ...readOf(lifted),
     others: othersOf(lifted).map((other) => JSON.parse(liftOf(other))),
-    places: names.map((place) => [place, FLAGS.filter((flag) => before[flag](place))]),
-    objects: [...refs].map(([id, v]) => [
-      ...[id, before.isMade(v), before.isPicked(v, picked), passed(v), before.isSetUpWith(v), before.isEmptyMap(id)],
-    ]),
+    before: beforeOf(lifted, true),
   });
-  const functions = new Map();
-  for (const [, place, what, script, start] of line.matchAll(NAME)) {
-    const text = what === 'maker' ? lifted.makers.get(place) : lifted.textOf(script, Number(start));
-    functions.set(place, text ? (isClosed(text) ? text : false) : 0);
-  }
-  return `${line.slice(0, -1)},"functions":${str([...functions])}}`;
+  return `${line.slice(0, -1)},"functions":${str(functionsIn(line, lifted))}}`;
 };
-const sorted = (all) => all.map(str).sort().map((one) => JSON.parse(one)); // prettier-ignore
-const orUnknown = (v) => (v === UNKNOWN ? '?' : valueOf(v));
 
 function foundIn(given) {
   const lifted = varied(given);
@@ -88,28 +63,21 @@ function foundIn(given) {
   add('functions of the script', p.code.includes('const fn'));
   add('inner functions', /const f\d+ = function/.test(p.code));
   add('not known', p.code.includes('not known where'));
-  return {
-    lines: p.lines.map((l) => [l.text, l.pc ?? null, l.pcs ?? [], l.about === 'leftOut']),
-    params: p.params.map(({ name, value, f }) => [name, orUnknown(value), f ? told(f) : null]),
-    names: sorted([...p.names].map(([f, { name }]) => [toldText(f), name])),
-    keys: sorted(p.keys.map(told)),
-    addresses: p.addresses.map(({ name, list, k }) => name ?? [Number(list.replace('#', '')), ['num', k]]),
-    algorithms: p.algorithms.map(({ name, sure, pc }) => [name, sure, pc ?? null]),
-    missing: p.missing,
-    leftOut: p.leftOut.map(({ text, pcs }) => [text, pcs]),
-    assumed: p.assumed,
-    rests: p.rests,
-    functions: p.functions,
-    isInterpreter: p.isInterpreter,
-    listing: toldRows(p.listing),
-  };
+  return codeOf(p);
 }
 
 const MORE = [...OTHER_FUNCTIONS];
 // Programs with frames of their own, with known algorithms and with a VM inside
 for (const [name, source] of Object.entries({ ...FORMS, ...HOSTILE, ...INSIDE, ...TAKEN_APART }))
   MORE.push([`frames ${name}`, `${source}\nf(7);`]);
-for (const name of ['merged/fnv1a', 'text/murmur3', 'nested/fnv1a', 'builds/fields of bits', 'forms/bound']) {
+for (const name of [
+  'merged/fnv1a',
+  'text/murmur3',
+  'nested/fnv1a',
+  'builds/fields of bits',
+  'forms/bound',
+  'confuser-vm-light/gcd',
+]) {
   const { script, seen } = caseNamed(name).load();
   MORE.push([name, script(seen)]);
 }
@@ -146,8 +114,9 @@ const DOES = {
   ],
   'the program at a fixed place': [[2, 0, 11, 3, 11, 3, 9], 'S.push(C[0] + C[1]); break;'],
 };
+const SHORT = new Set(['numbers below zero', 'calls for nothing']); // One call is too short to be told from no VM
 for (const [name, [code, handlers, begin = '']] of Object.entries(DOES))
-  for (const calls of ['run(0, [6, 11])', 'run(0, [6, 11]) + "," + run(0, [7, 2])'])
+  for (const calls of ['run(0, [6, 11])', 'run(0, [6, 11]) + "," + run(0, [7, 2])'].slice(SHORT.has(name) ? 1 : 0))
     MORE.push([
       `${name}${calls.length > 20 ? ', twice' : ''}`,
       stackVm(code, { more: `case 11: ${handlers}`, calls }).replace('const C', `${begin} const C`),
@@ -162,7 +131,7 @@ MORE.push([
         case 2: R[C[p]] *= 3; p++; op = C[p++]; break;
         case 3: return R[2];
       } };
-    return run(6); })()`,
+    return run(6) + run(8) * 3; })()`,
 ]);
 // One side of a choice behind a loop is only in the program.
 const HALF = `function f(n, m) { let k = m * 3 - 1;

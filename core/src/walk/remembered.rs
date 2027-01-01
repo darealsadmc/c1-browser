@@ -17,11 +17,13 @@ fn is_index(v: Val) -> bool {
 }
 /// Numbers that lie in a list or a text
 pub(super) fn is_memory(s: &State, node: N) -> bool {
-    if s.nodes.get(node).op != Op::Cell || !is_index(s.v(s.nodes.arg(node, 1))) {
-        return false;
-    }
-    let holder = s.v(s.nodes.arg(node, 0));
-    matches!(holder, Val::Text(_)) || (s.id_of(holder).is_some() && s.what(holder) != Some(What::Scope))
+    let node = s.nodes.get(node);
+    node.op == Op::Cell && is_memory_at(s, s.v(node.args[0]), s.v(node.args[1]))
+}
+/// The same for the place `holder[key]`
+pub(super) fn is_memory_at(s: &State, holder: Val, key: Val) -> bool {
+    is_index(key)
+        && (matches!(holder, Val::Text(_)) || (s.id_of(holder).is_some() && s.what(holder) != Some(What::Scope)))
 }
 fn is_constant(s: &State, mut node: N) -> bool {
     // As a typed array keeps a number
