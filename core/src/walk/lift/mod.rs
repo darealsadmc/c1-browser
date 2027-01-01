@@ -108,8 +108,7 @@ pub struct Chosen {
     pub is_kept: bool,
     pub is_pausing: bool,
     pub memories: Option<Rc<Lists>>,
-    pub site: u32, // The function that picks
-    pub count: u64,
+    pub picker: crate::lifted::Picker,
 }
 
 /// Something that was asked: `outcome` is what came out
@@ -237,10 +236,12 @@ struct Run {
     parent: Option<Parent>,
     frame: u64,
     entry: f64,
+    home: Option<Place>, // Where the first position lay, if that was in a list
     from: u64,
     until: Option<u64>,
     values: Option<Vec<Val>>,
     newest: Option<Holder>,
+    made: Vec<Holder>,
     before: Holder,
     scopes: InOrder<PlaceName, Holder>,
     things: Things,
@@ -257,6 +258,7 @@ struct Run {
     end: Option<Val>,
     calls: Vec<PlaceName>, // Where the position of each caller lies, for a program that calls itself
     position: Option<(At, [F; 2])>,
+    handlers: Val, // What the last handler was taken out of
     looks: usize, // Entries of lists that were looked at
     wholes: HashSet<Holder>,
     homes: InOrder<Place, u64>,     // How often the position was read there, from the first pass
@@ -347,6 +349,7 @@ pub struct Lift<'r> {
     unsaid: HashSet<Holder>, // Objects that something was put into which another input or visit changes
     made_before: HashSet<Holder>, // Objects that a call made before the first step: what is in them is known
     unsaid_functions: HashSet<String>, // By what a function says it is: those that give something else then
+    made_in: HashMap<Holder, u64>, // Lists and objects of constants, and the call of a function that made each
     unproven: UnprovenNumbers,
     incoming: FromInput,
     units: Book<Unit>,

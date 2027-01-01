@@ -1,6 +1,8 @@
 //! Whoever asks for a walk: a page, Node or a test. It has the steps of the trace and hands them over piece by piece, so
 //! that a long trace is not in memory twice, and it decides whether the work goes on.
 
+use crate::taint::origins::Fields;
+
 /// What a walk asks for while it runs
 pub trait Host {
     /// Fills `to` with the steps from the byte `at` on. The trace has as many, or nobody asks.
@@ -8,7 +10,23 @@ pub trait Host {
     /// Hears how far it is, `at` in the trace and in which step, and says whether to go on. `look`: which of several
     /// walks through the same trace this is, from 0.
     fn goes_on(&self, look: u32, at: usize, step: u64) -> bool;
+    /// What searches with a pattern that core/src/regexp.rs does not know. A host without JavaScript has nothing.
+    fn finder(&self) -> Finder {
+        |_, _, _, _| None
+    }
+    /// What is asked about each text that is handed out. Nothing: nobody wants to know who put its fields there.
+    fn asker(&self) -> Option<Asker> {
+        None
+    }
 }
+/// The fields of a text that goes to this place, if it is one whose origins are wanted. `is_bytes`: a letter for each
+/// byte. `is_constant`: no reading is in it.
+pub type Asker = fn(to: &[u16], text: &[u16], is_bytes: bool, is_constant: bool) -> Option<Fields>;
+/// Where JavaScript itself finds a pattern with these flags in a text, up to so many times: for each time the number of
+/// its groups, the whole counted as one, and where each begins and ends, or twice NOWHERE
+pub type Finder = fn(&[u16], &str, &[u16], usize) -> Option<Vec<u32>>;
+/// A group of a pattern that found nothing
+pub const NOWHERE: u32 = u32::MAX;
 /// Steps that lie in this program
 impl Host for &[u8] {
     fn read(&self, at: usize, to: &mut [u8]) {

@@ -39,6 +39,8 @@ impl Made {
 pub struct Variable {
     pub name: Word,
     pub made: Made,
+    /// Where it lies
+    pub scope: ScopeId,
     /// The node that declares it
     pub at: Id,
     /// What it is from the beginning, or `NONE`
@@ -57,6 +59,8 @@ pub type ScopeId = u32;
 
 #[derive(Default)]
 struct Scope {
+    /// The node that it belongs to
+    node: Id,
     above: Option<ScopeId>,
     /// Whether a `var` in it stays in it
     is_body: bool,
@@ -84,6 +88,7 @@ pub struct Scopes {
     pub is_open: bool,
     all: Vec<Variable>,
     scopes: Vec<Scope>,
+    opened: HashMap<Id, ScopeId>,
     stands: Vec<Stands>,
 }
 
@@ -139,6 +144,7 @@ impl Scopes {
             is_open: false,
             all: Vec::new(),
             scopes: Vec::new(),
+            opened: HashMap::new(),
             stands: vec![Stands::Not; tree.len()],
         };
         let order = scopes.declare_all(tree);
@@ -167,11 +173,31 @@ impl Scopes {
         }
     }
 
-    fn open(&mut self, above: Option<ScopeId>, is_body: bool) -> ScopeId {
-        self.scopes.push(Scope { above, is_body, ..Scope::default() });
-        self.scopes.len() as ScopeId - 1
+    /// The scope of the variables that a node declares for what is in it
+    pub fn opened_by(&self, id: Id) -> Option<ScopeId> {
+        self.opened.get(&id).copied()
     }
-    fn body(&self, mut scope: ScopeId) -> ScopeId {
+    /// The one around it, which the whole script does not have
+    pub fn around(&self, scope: ScopeId) -> Option<ScopeId> {
+        self.scopes[scope as usize].above
+    }
+    pub fn node(&self, scope: ScopeId) -> Id {
+        self.scopes[scope as usize].node
+    }
+    /// The variables of a scope in the order in which they were declared
+    pub fn names(&self, scope: ScopeId) -> impl Iterator<Item = VariableId> + '_ {
+        let scope = &self.scopes[scope as usize];
+        scope.order.iter().map(|name| scope.names[name])
+    }
+
+    fn open(&mut self, node: Id, above: Option<ScopeId>, is_body: bool) -> ScopeId {
+        self.scopes.push(Scope { node, above, is_body, ..Scope::default() });
+        let scope = self.scopes.len() as ScopeId - 1;
+        self.opened.insert(node, scope);
+        scope
+    }
+    /// The one of the function or script around it, where a `var` lies
+    pub fn body(&self, mut scope: ScopeId) -> ScopeId {
         while let Scope { is_body: false, above: Some(above), .. } = self.scopes[scope as usize] {
             scope = above;
         }
@@ -179,6 +205,7 @@ impl Scopes {
     }
     fn declare(&mut self, tree: &Tree, scope: ScopeId, id: Id, made: Made, at: Id, init: Id) {
         let What::Name(name) = tree.node(id).what else { return };
+        let of = scope;
         let scope = &mut self.scopes[scope as usize];
         if let Some(old) = scope.names.get(&name) {
             let old = &mut self.all[*old as usize];
@@ -191,7 +218,7 @@ impl Scopes {
         scope.names.insert(name, self.all.len() as VariableId);
         scope.order.push(name);
         let (refs, writes) = (Vec::new(), Vec::new());
-        self.all.push(Variable { name, made, at, init, declared: vec![id], refs, writes, is_caught: false });
+        self.all.push(Variable { name, made, scope: of, at, init, declared: vec![id], refs, writes, is_caught: false });
     }
     /// `catch (e) { var e = 1; }` declares `e` for the function and gives the value to the caught error.
     fn share_caught(&mut self, scope: ScopeId, name: Word) {
@@ -216,7 +243,7 @@ impl Scopes {
     /// Makes the scopes and what is declared in them. All nodes with the scope in which each stands, those above others
     /// first.
     fn declare_all(&mut self, tree: &Tree) -> Vec<(Id, ScopeId)> {
-        let program = self.open(None, true);
+        let program = self.open(tree.root, None, true);
         let (mut order, mut left) = (Vec::new(), vec![(tree.root, NONE, program)]);
         while let Some((id, above, scope)) = left.pop() {
             self.above[id as usize] = above;
@@ -231,7 +258,7 @@ impl Scopes {
                     if kind == Kind::FunctionDeclaration && name != NONE {
                         self.declare(tree, self.body(scope), name, Made::Function, id, id);
                     }
-                    inner = self.open(Some(scope), true);
+                    inner = self.open(id, Some(scope), true);
                     if kind == Kind::FunctionExpression && name != NONE {
                         self.declare(tree, inner, name, Made::Name, id, id);
                     }
@@ -242,16 +269,16 @@ impl Scopes {
                     }
                     // A default value sees the parameters and what is outside, never what the body declares.
                     let names = self.scopes[inner as usize].names.clone();
-                    self.scopes.push(Scope { above: Some(scope), is_body: true, names, order: Vec::new() });
+                    self.scopes.push(Scope { node: id, above: Some(scope), is_body: true, names, order: Vec::new() });
                     params = Some(self.scopes.len() as ScopeId - 1);
                 }
-                Kind::StaticBlock => inner = self.open(Some(scope), true),
+                Kind::StaticBlock => inner = self.open(id, Some(scope), true),
                 Kind::ClassDeclaration | Kind::ClassExpression => {
                     let is_statement = kind == Kind::ClassDeclaration;
                     if is_statement && name != NONE {
                         self.declare(tree, scope, name, Made::Class, id, id);
                     }
-                    inner = self.open(Some(scope), false);
+                    inner = self.open(id, Some(scope), false);
                     if !is_statement && name != NONE {
                         self.declare(tree, inner, name, Made::Name, id, id);
                     }
@@ -263,7 +290,7 @@ impl Scopes {
                 | Kind::ForOfStatement
                 | Kind::SwitchStatement
                 | Kind::CatchClause => {
-                    inner = self.open(Some(scope), false);
+                    inner = self.open(id, Some(scope), false);
                     if let (Kind::CatchClause, Some(param)) = (kind, tree.get(id, Field::param)) {
                         for one in targets(tree, param) {
                             self.declare(tree, inner, one, Made::Catch, id, NONE);

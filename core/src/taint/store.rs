@@ -20,6 +20,13 @@ impl Of {
         assert!(n < OWN, "more nodes than any memory has");
         Of(n | OWN)
     }
+    /// As a number that a node of the walk can keep
+    pub fn number(self) -> u32 {
+        self.0
+    }
+    pub fn numbered(n: u32) -> Self {
+        Of(n)
+    }
     pub fn is_own(self) -> bool {
         self.0 & OWN != 0
     }
@@ -32,10 +39,23 @@ impl Of {
     }
 }
 
+/// What such a node stands for beside its parts
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Label {
+    Plain,
+    /// A number that was read from bytes
+    Bytes,
+    /// What came out of promises
+    Settled,
+    /// A bytecode that asked for the text of a value
+    Text,
+}
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum What {
     /// All of its parts are in it.
-    Made,
+    Made(Label),
+    /// What next() of an iterator gave, its first part: the entry with this number of the second one
+    Next(u64),
     /// Several reasons for one object: not once more what the object itself holds
     Together,
     /// One of what its part has. The set: the sources that every one of them has
@@ -124,6 +144,10 @@ impl Store {
                 None => self.left.extend(self.own[of.at()].iter().flat_map(|own| &own.args)),
             }
         }
+    }
+    /// Whether one of this store was marked
+    pub fn is_marked(&self, of: Of) -> bool {
+        of.is_own() && self.marks.get(of.at()).is_some_and(|is_marked| *is_marked)
     }
     /// The walk has given up its nodes, and those of this store that were not marked go now. `sets`: which ones somebody
     /// else keeps.

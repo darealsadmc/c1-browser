@@ -6,6 +6,7 @@ use crate::value::{text_of_number, CutText, Val};
 use crate::walk::vm_states::{PlaceId, States};
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
+use std::num::NonZeroU32;
 use std::rc::Rc;
 
 /// A name, as a text of `Formulas`
@@ -44,10 +45,14 @@ impl Place {
             Val::Undefined => "undefined".into(),
             Val::Null => "null".into(),
             Val::Bool(is) => is.to_string(),
-            Val::Other | Val::Thing(_) => return None,
+            Val::Other | Val::Thing(_) => Self::by_symbol(key),
         };
         let name = all.word(&name);
         Some(Place::Entry(id, Key::Name(name)))
+    }
+    /// The name of an entry whose key is a symbol. No text of a page is such a name by chance: see `put_unnamed()`.
+    pub fn by_symbol(key: Val) -> String {
+        if let Val::Thing(n) = key { format!("[symbol {n}]") } else { "[Symbol(not a value that is kept)]".into() }
     }
 }
 impl Key {
@@ -350,6 +355,12 @@ pub struct Run {
     pub program: Option<u32>,
     /// The variable that is the program counter
     pub pc: Option<Id>,
+    /// Where the first position lay, if that was in a list
+    pub home: Option<Place>,
+    /// The entry that holds the position at the end, with its object and key as formulas
+    pub position: Option<(Place, [F; 2])>,
+    /// What the last handler was taken out of
+    pub handlers: Option<Val>,
     pub things: Things,
     /// When it began and ended
     pub time: (f64, f64),
@@ -373,6 +384,8 @@ pub struct Run {
     pub values: Option<Vec<Val>>,
     /// The number of the newest object at that time
     pub newest: Option<u32>,
+    /// Lists and objects of constants that the function of the VM made before its first instruction
+    pub made: HashSet<u32>,
     /// The number of the newest object when it began itself
     pub before: Option<u32>,
     /// Variables in scopes, with the scope that each was found in
@@ -426,12 +439,20 @@ pub struct Beside {
     pub read: u64,
 }
 /// The place that picks the code of the next instruction
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Picker {
     /// The number of its function
     pub code: u32,
     /// How often it picked something
     pub count: u64,
+    /// How it picks: `table`, `switch`, `compare` or `text`
+    pub kind: &'static str,
+    /// How many different numbers picked something
+    pub opcodes: usize,
+    /// How it is named for a person, `switch:12:40`
+    pub site: String,
+    /// How many places there are that look like one, this one with them
+    pub places: usize,
 }
 /// What an object is, as the trace said it when it was seen first
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -469,6 +490,18 @@ pub struct StatePlace {
 pub struct VmStates {
     pub states: States<StatePlace>,
     pub ids: HashMap<Id, PlaceId>,
+    /// The place of each of them in `Lifted::steps`, counted from 1, if it has formulas
+    pub with_formulas: Vec<Option<NonZeroU32>>,
+    /// The opcodes that are texts. The others are numbers, and written as such.
+    pub texts: HashSet<Id>,
+    /// As `Lifted::kinds`, of all objects that lay in some place as well
+    pub kinds: HashMap<u32, Kind>,
+}
+impl VmStates {
+    pub fn step_of<'l>(&self, lifted: &'l Lifted, n: usize) -> Option<&'l Step> {
+        let at = self.with_formulas.get(n).copied().flatten()?;
+        lifted.steps.get(at.get() as usize - 1)
+    }
 }
 pub struct Lifted {
     pub runs: Vec<Run>,
@@ -486,6 +519,7 @@ pub struct Lifted {
     pub handlers: HashSet<u32>,
     /// Objects that lay in a list under a number
     pub listed: HashSet<u32>,
+    /// Sorted by their numbers
     pub cuts: Vec<CutText>,
     /// Of all objects that values of it name, and of the functions that were called
     pub kinds: HashMap<u32, Kind>,
@@ -510,6 +544,8 @@ pub struct Lifted {
     pub is_pausing: bool,
     pub beside: Beside,
     pub picker: Picker,
+    /// The loops that are the one of the interpreter: the number of a function, and its first bytecode
+    pub heads: Vec<(u32, u32)>,
     /// Nothing if somebody else than the lift made this
     pub states: Option<VmStates>,
 }
@@ -518,6 +554,7 @@ impl Lifted {
     pub fn values(&self, see: &mut impl FnMut(Val)) {
         for run in &self.runs {
             see(run.memory);
+            run.handlers.iter().for_each(|v| see(*v));
             run.things.held.values().for_each(|v| see(*v));
             run.values.iter().flatten().for_each(|v| see(*v));
             run.caller.iter().filter_map(|caller| caller.callee).for_each(&mut *see);

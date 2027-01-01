@@ -10,6 +10,7 @@ import vm from 'node:vm';
 import { parse as acorn } from 'acorn';
 import { parse } from '../src/scopes.js';
 import { answersOf, skip } from './core.js';
+import { edges } from './edges-of-syntax.js';
 import { randomScript } from './random-scripts.js';
 import { numberOf, written, writtenScopes } from './written-trees.js';
 
@@ -66,16 +67,8 @@ test('our own scripts have the same trees and variables', { skip }, () => {
   assert.ok(compared > 500, `only ${compared} were compared`);
 });
 
-test('random scripts are taken, refused and read in the same way', { skip }, () => {
-  let state = SEED;
-  const random = (n) => {
-    state = (Math.imul(state, 1103515245) + 12345) >>> 0;
-    return Math.floor((state / 2 ** 32) * n);
-  };
-  const lines = Array.from({ length: COUNT }, () => {
-    const kind = random(3) ? 'classic' : 'module';
-    return [kind, randomScript(random, kind === 'module')];
-  });
+// What is not the same for these lines, [kind, text, what], and how many of them are right and wrong
+function differencesOf(lines) {
   const said = answersOf('trees', lines);
   const variables = answersOf('scopes', lines);
   const wrong = [];
@@ -97,8 +90,30 @@ test('random scripts are taken, refused and read in the same way', { skip }, () 
         wrong.push([kind, text, 'its variables']);
     }
   });
+  return { wrong, count };
+}
+
+test('random scripts are taken, refused and read in the same way', { skip }, () => {
+  let state = SEED;
+  const random = (n) => {
+    state = (Math.imul(state, 1103515245) + 12345) >>> 0;
+    return Math.floor((state / 2 ** 32) * n);
+  };
+  const lines = Array.from({ length: COUNT }, () => {
+    const kind = random(3) ? 'classic' : 'module';
+    return [kind, randomScript(random, kind === 'module')];
+  });
+  const { wrong, count } = differencesOf(lines);
   assert.deepEqual(wrong.slice(0, 5), []);
   assert.ok(count.right > COUNT / 5 && count.wrong > COUNT / 5, JSON.stringify(count));
+});
+
+// What is written inside of a regular expression is read by core/src/regexp.rs, and only if something asks for it.
+const isPattern = ([, text]) => /^\/\(\/$/m.test(text);
+test('texts at the edges of the grammar are taken and refused in the same way', { skip }, () => {
+  const { wrong, count } = differencesOf(edges().filter((line) => !isPattern(line)));
+  assert.deepEqual(wrong.slice(0, 5), []);
+  assert.ok(count.right > 500 && count.wrong > 1500, JSON.stringify(count));
 });
 
 const DEEP = 20000;

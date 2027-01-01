@@ -4,8 +4,10 @@
 use crate::{name_of, read_to, Told, DEEPEST};
 use c1_core::formula::text::quoted;
 use c1_core::formula::{Formulas, Item, F};
+use c1_core::ir::json::Json;
 use c1_core::lifted::{Ends, Id, Key, Lifted, Origin, Place, Run, Seen, Step, Stretch};
 use c1_core::value::{text_of_number, Val};
+use c1_core::walk::whole::Whole;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -195,6 +197,9 @@ fn run(all: &mut Formulas, one: &Run) -> String {
     if let Some(pc) = one.pc {
         out += &format!(",\"pc\":{}", word(all, pc));
     }
+    if let Some(table) = one.handlers {
+        out += &format!(",\"table\":{}", value(all, table));
+    }
     let things: Vec<(Id, Val)> =
         one.things.names.iter().filter_map(|name| Some((*name, one.things.get(*name)?))).collect();
     out += &format!(
@@ -230,6 +235,9 @@ fn run(all: &mut Formulas, one: &Run) -> String {
         if let Some(id) = id {
             out += &format!(",\"{name}\":{id}");
         }
+    }
+    if !one.made.is_empty() {
+        out += &format!(",\"madeBefore\":{}", list(one.made.iter().map(|id| id.to_string())));
     }
     let scopes = one.scopes.iter().map(|(name, scope)| format!("[{},{}]", word(all, *name), word(all, *scope)));
     out + &format!(",\"scopes\":{}}}", list(scopes))
@@ -294,15 +302,25 @@ fn written(all: &mut Formulas, one: &Lifted) -> String {
     let held = one.states.as_ref().map_or("null".into(), |held| crate::held::written(all, held));
     out + &format!(",\"held\":{held},\"beside\":{}}}", beside(all, one))
 }
-pub fn told_all(_: &mut Formulas, line: &str) -> Told<()> {
-    let line = read_to(line, DEEPEST)?;
+/// The question of a lift and the steps of its trace, out of the files that a line names
+pub fn files_of(line: &Json) -> Told<(Vec<u8>, Vec<u8>)> {
     let read = |name: &str| {
         let path = line.get(name).and_then(|path| path.text()).ok_or_else(|| format!("{name} has no file"))?;
         fs::read(path.to_string()).map_err(|why| why.to_string())
     };
-    let (question, steps) = (read("question")?, read("steps")?);
+    Ok((read("question")?, read("steps")?))
+}
+pub fn told_all(_: &mut Formulas, line: &str) -> Told<()> {
+    let line = read_to(line, DEEPEST)?;
+    let (question, steps) = files_of(&line)?;
     SUMS.set(line.get("sums").map(|_| HashMap::new()));
-    match c1_core::lift(&question, &steps.as_slice()) {
+    let host = &steps.as_slice();
+    // The most used place, with one question for the whole way
+    let found = match line.get("whole") {
+        Some(_) => Whole::of(&question, host).and_then(|mut whole| whole.lift(1)),
+        None => c1_core::lift(&question, host),
+    };
+    match found {
         Err(fault) => println!("{{\"fault\":{}}}", quoted(&fault.to_string().encode_utf16().collect::<Vec<_>>())),
         Ok(None) => println!("null"),
         Ok(Some((mut all, lifted))) => println!("{}", written(&mut all, &lifted)),

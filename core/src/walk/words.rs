@@ -25,6 +25,10 @@ SQRT2 f16round";
 pub fn is_writing(name: &str) -> bool {
     [WRITES, WRITES_FIRST].iter().any(|list| list.split(' ').any(|one| one == name))
 }
+/// Whether it gives the same for the same and changes nothing, as `isPureName` of src/shadow.js says
+pub fn is_pure_name(name: &str) -> bool {
+    !matches!(name, "apply" | "call") && PURE.split(' ').any(|one| one == name)
+}
 /// Of `what` of an object
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum What {

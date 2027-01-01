@@ -3,8 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { liftQuestion } from '../src/core.js';
-import { decodersOf } from '../src/decoders.js';
+import { wholeQuestion } from '../src/core.js';
 import { findDispatch, lift } from '../src/lift.js';
 import { stepsOf } from '../src/shadow.js';
 import { LOST } from '../src/vm-states.js';
@@ -13,7 +12,7 @@ import { liftOf, valueOf } from './told-lifts.js';
 
 // What has no order
 const SETS =
-  'code arrays plain copied handlers listed sites names spoken globals originals makers own workedOut constants unsaid said named ahead known reads began aside evaluated lacks kinds collections unseen'.split(
+  'code arrays plain copied handlers listed sites names spoken globals originals makers own workedOut constants unsaid said named ahead known reads began aside evaluated lacks kinds collections unseen madeBefore'.split(
     ' ',
   );
 /** With everything in an order that does not depend on who found it first */
@@ -46,7 +45,7 @@ export function differences(a, b, most = 5, at = '') {
 // that V8 gave. Where they begin is not the same on both sides, so each gets its place among those that are named.
 function sameBoxes(json, from, until) {
   const BOX = /("o":|"|\[)(\d{10})(?=[,.}"])/g; // An object, a name, or the beginning of either
-  const LISTS = /(?<="(?:arrays|plain|copied|listed|code|handlers|given)":\[)[\w,]+/g;
+  const LISTS = /(?<="(?:arrays|plain|copied|listed|code|handlers|given|madeBefore)":\[)[\w,]+/g;
   const found = [...json.matchAll(BOX)].map(([, , id]) => id);
   found.push(...[...json.matchAll(LISTS)].flatMap(([ids]) => ids.split(',')));
   const all = new Set(found.map(Number).filter((id) => id >= from && id < until));
@@ -103,9 +102,9 @@ export function liftOfCore(records, { isRepaired, ...how } = {}) {
   const folder = mkdtempSync(path.join(tmpdir(), 'c1-whole-'));
   try {
     const [question, steps, lines] = ['question', 'steps', 'lines'].map((name) => path.join(folder, name));
-    writeFileSync(question, liftQuestion(records, decodersOf(records), how));
+    writeFileSync(question, wholeQuestion(records, how));
     writeFileSync(steps, stepsOf(records));
-    writeFileSync(lines, JSON.stringify({ question, steps, ...(hasSumsIn(records) && { sums: 1 }) }));
+    writeFileSync(lines, JSON.stringify({ question, steps, whole: 1, ...(hasSumsIn(records) && { sums: 1 }) }));
     const out = execFileSync(programOf('c1-compare'), ['lift', lines], {
       encoding: 'utf8',
       maxBuffer: 1 << 29,

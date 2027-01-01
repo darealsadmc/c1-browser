@@ -8,9 +8,10 @@ use super::super::place::{Holder, Place, GLOBAL};
 use super::super::state::State;
 use super::super::vm_states::{By, Owner, Recorder, Spot};
 use super::order::InOrder;
-use super::{At, HashMap, Lift};
+use super::{At, Lift};
 use crate::lifted::{self, Id, StatePlace, VmStates};
 use crate::value::Val;
+use std::collections::{HashMap, HashSet};
 
 impl From<Spot> for At {
     fn from(Spot { owner, key }: Spot) -> Self {
@@ -34,7 +35,8 @@ pub type Changed = InOrder<Holder, Vec<Told>>;
 pub struct Holding {
     all: Recorder<At>,
     changes: ListChanges,
-    unseen: Vec<Told>, // What was changed while no instruction ran, for the next one
+    texts: HashSet<Id>, // Opcodes that are texts and no numbers
+    unseen: Vec<Told>,  // What was changed while no instruction ran, for the next one
 }
 
 fn spot_of(cell: Place) -> Spot {
@@ -55,7 +57,11 @@ impl Holding {
 
 impl Lift<'_> {
     pub(super) fn begins_step(&mut self, pc: f64, kind: u32, run: usize, at: u64) {
+        let is_text = matches!(self.step().out.opcode, Val::Text(_));
         if let Some(holding) = &mut self.holding {
+            if is_text {
+                holding.texts.insert(kind);
+            }
             holding.all.begin(pc, kind, run as u32, at as f64);
         }
     }
@@ -217,7 +223,9 @@ impl Lift<'_> {
     /// All of it, with the values and the names of the lift
     /// `scopes`: how the program calls them
     pub(super) fn held(&mut self, s: &mut State, scopes: &HashMap<Holder, u32>) -> Option<VmStates> {
-        let mut states = self.holding.take()?.all.done();
+        let holding = self.holding.take()?;
+        let texts = holding.texts;
+        let mut states = holding.all.done();
         states.change_values(|v| self.value(s, v));
         let states = states.named(|place| {
             // A made function can have read a variable of the program first, and that says only which scope it is in.
@@ -229,7 +237,7 @@ impl Lift<'_> {
             StatePlace { key: self.key_of(s, place.spot, name), name }
         });
         let ids = states.places().iter().enumerate().map(|(id, place)| (place.name.key, id as u32)).collect();
-        Some(VmStates { states, ids })
+        Some(VmStates { states, ids, with_formulas: self.step_at.clone(), texts, kinds: HashMap::new() })
     }
     // What everybody calls it: `17.3`, `c4.2` or `0:f3.r4`, whatever the program does.
     fn key_of(&mut self, s: &State, spot: Spot, name: lifted::Place) -> Id {

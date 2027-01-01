@@ -14,7 +14,7 @@ pub trait Moment {
     fn known(&self, f: F) -> Option<Val>;
     fn result(&self, n: f64) -> Option<Val>;
     fn is_code(&self, object: Val) -> bool;
-    /// The texts of which only the beginning is known
+    /// The texts of which only the beginning is known, sorted by their numbers. `Val::Cut` has that number.
     fn cuts(&self) -> &[CutText];
     fn program(&self) -> Val;
     fn pc(&self) -> f64;
@@ -27,12 +27,16 @@ pub trait Moment {
 impl Formulas {
     /// `Some(Val::Other)` is a value that the recording did not keep, nothing one that cannot be worked out.
     pub fn evaluate(&mut self, f: F, at: &mut impl Moment) -> Option<Val> {
+        self.evaluate_all(f, at)[&f]
+    }
+    /// The same for everything that is in it
+    pub fn evaluate_all(&mut self, f: F, at: &mut impl Moment) -> HashMap<F, Option<Val>> {
         let mut done: HashMap<F, Option<Val>> = HashMap::new();
         for one in self.within(f) {
             let v = self.one(one, &done, at);
             done.insert(one, v);
         }
-        done[&f]
+        done
     }
     /// The same where the values of its parts are known
     pub(crate) fn one(&mut self, f: F, done: &HashMap<F, Option<Val>>, at: &mut impl Moment) -> Option<Val> {
@@ -139,6 +143,9 @@ impl Formulas {
     pub(crate) fn calculated(&mut self, kind: &str, values: &[Val], cuts: &[CutText]) -> Option<Val> {
         let has_ref = values.iter().any(|v| v.is_ref());
         if let [a, b] = *values {
+            let place = |id: u32| cuts.binary_search_by_key(&u64::from(id), |cut| cut.id).ok();
+            let placed = |v| if let Val::Cut(id) = v { Some(Val::Cut(place(id)? as u32)) } else { Some(v) };
+            let (a, b) = (placed(a)?, placed(b)?);
             let (sign, is_not) = match kind {
                 "!==" => (Sign::Same, true),
                 "!=" => (Sign::Equal, true),

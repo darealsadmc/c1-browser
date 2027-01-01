@@ -50,7 +50,7 @@ pub fn lift(
 ) -> Result<(Formulas, Lifted), Fault> {
     let code = trace.code;
     let settings = if dispatch.is_plain { plain } else { known };
-    let Found { is_kept, memories, chosen: one, .. } = dispatch;
+    let Found { is_kept, memories, chosen: one, others, .. } = dispatch;
     let mut chosen = Chosen {
         places: one.places.iter().copied().collect(),
         path: one.path.clone(),
@@ -58,8 +58,7 @@ pub fn lift(
         is_kept,
         is_pausing: false,
         memories,
-        site: one.site.0,
-        count: one.count,
+        picker: one.described(code, others.len() + 1),
     };
     let begins = || About { functions: MadeFunctions::new(code, asked.in_text.clone()), ..About::default() };
     let mut about = begins();
@@ -229,6 +228,7 @@ impl<'r> Lift<'r> {
             unsaid: HashSet::new(),
             made_before: HashSet::new(),
             unsaid_functions: HashSet::new(),
+            made_in: HashMap::new(),
             unproven: Default::default(),
             incoming: Default::default(),
             units: Default::default(),
@@ -371,10 +371,13 @@ impl<'r> Lift<'r> {
             is_pausing: self.chosen.is_pausing,
             beside: self.beside_of(s),
             states: self.held(s, &words),
-            picker: lifted::Picker {
-                code: s.code.functions[self.chosen.site as usize].number,
-                count: self.chosen.count,
-            },
+            picker: self.chosen.picker.clone(),
+            heads: self
+                .chosen
+                .heads
+                .iter()
+                .map(|(at, offset)| (s.code.functions[*at as usize].number, *offset))
+                .collect(),
         };
         self.describes(s, &mut lifted);
         (std::mem::take(&mut self.all), lifted)
@@ -464,13 +467,29 @@ impl<'r> Lift<'r> {
             }
             lifted.names.insert(id, name);
         }
-        let mut cuts: Vec<u32> = cuts.into_iter().collect();
-        cuts.sort_unstable();
-        for n in cuts {
-            let CutText { id, length, beginning } = s.cuts[n as usize];
-            let beginning = self.all.text_of(s.texts.units(beginning));
-            lifted.cuts.push(CutText { id, length, beginning });
+        if let Some(held) = &mut lifted.states {
+            let mut lay: HashSet<u32> = HashSet::new();
+            held.states.each_value(|v| match v {
+                Val::Object(id) => _ = lay.insert(id),
+                Val::Cut(id) => _ = cuts.insert(id),
+                _ => {}
+            });
+            held.kinds = lifted.kinds.clone();
+            for n in 0..s.objects.len() {
+                let Some(id) = told_id(s, Val::Object(n as u32)).filter(|id| lay.contains(id)) else { continue };
+                let [what, about] = [s.objects[n].what_word, s.objects[n].about];
+                let [what, about] = [what, about].map(|word| self.all.word(s.words.text(word)));
+                held.kinds.entry(id).or_insert(lifted::Kind { what, about });
+            }
         }
+        for n in 0..s.cuts.len() {
+            let CutText { id, length, beginning } = s.cuts[n];
+            if cuts.remove(&(id as u32)) {
+                let beginning = self.all.text_of(s.texts.units(beginning));
+                lifted.cuts.push(CutText { id, length, beginning });
+            }
+        }
+        lifted.cuts.sort_unstable_by_key(|cut| cut.id);
     }
     fn run_of(&mut self, s: &mut State, run: Run, n: usize, steps: &[lifted::Step]) -> lifted::Run {
         let mut outputs: Vec<(Place, F)> = Vec::new();
@@ -504,6 +523,9 @@ impl<'r> Lift<'r> {
         let is_whole = !matches!(run.kept.program, Program::Pieces(_));
         let memory = program.filter(|_| !is_whole).map_or_else(|| self.value(s, run.memory), Val::Object);
         lifted::Run {
+            home: run.home.map(|home| self.place_of(s, At::Cell(home))),
+            position: run.position.map(|(at, target)| (self.place_of(s, at), target)),
+            handlers: Some(run.handlers).filter(|v| !matches!(v, Val::Undefined)).map(|v| self.value(s, v)),
             memory,
             program,
             pc: run.kept.pc.map(|name| self.id_of_name(s, name)),
@@ -523,6 +545,7 @@ impl<'r> Lift<'r> {
             end: run.end,
             values: run.values.map(|values| values.into_iter().map(|v| self.value(s, v)).collect()),
             newest: run.newest,
+            made: run.made.iter().filter_map(|id| s.id_text(*id).ok()).collect(),
             before: Some(run.before),
             scopes,
         }

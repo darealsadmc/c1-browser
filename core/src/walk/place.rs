@@ -105,6 +105,7 @@ pub type Table<K, V> = HashMap<K, V, Quick>;
 pub type Set<K> = std::collections::HashSet<K, Quick>;
 
 /// The names of places, each once.
+#[derive(Clone)]
 pub struct Keys {
     by_text: HashMap<Vec<u16>, Key, RandomState>,
     all: Vec<Vec<u16>>,
@@ -161,6 +162,10 @@ impl Keys {
         let Val::Text(n) = v else { return None };
         self.of_texts.get(n as usize).copied().filter(|key| *key != UNKNOWN)
     }
+    /// For a walk whose texts have other numbers from this one on
+    pub fn forget_texts(&mut self, from: usize) {
+        self.of_texts.truncate(from);
+    }
     pub fn named(&mut self, name: &str) -> Key {
         self.of_units(&name.encode_utf16().collect::<Vec<_>>())
     }
@@ -185,6 +190,24 @@ impl Keys {
     /// The number of an entry, if it is one
     pub fn index(key: Key) -> Option<u32> {
         (key < NAME).then_some(key)
+    }
+    /// The same for any entry that a list can have, the last one is 4294967294
+    pub fn entry_of(&self, key: Key) -> Option<u64> {
+        if key < NAME {
+            return Some(key.into());
+        }
+        let units = &self.all[(key ^ NAME) as usize];
+        if units.len() != 10 || units[0] == b'0' as u16 {
+            return None;
+        }
+        let digit = |u: &u16| u.checked_sub(b'0' as u16).filter(|digit| *digit < 10);
+        units.iter().try_fold(0u64, |n, u| Some(n * 10 + u64::from(digit(u)?))).filter(|n| *n < u32::MAX.into())
+    }
+    pub fn of_entry(&mut self, n: u64) -> Key {
+        if n < NAME.into() {
+            return n as Key;
+        }
+        self.named(&n.to_string())
     }
     /// `Number(key)` for the name up to its first point, as `cell.split('.')` gives it
     pub fn number_before_point(&self, key: Key) -> f64 {

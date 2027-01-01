@@ -7,17 +7,8 @@ import { follow } from './taint.js';
 // was going on, or null if other code of the page sent it. `steps` are those of the VM that made this reading, none if
 // other code did.
 export function sentBy(view, records, limits) {
-  const { states, lifted } = view;
+  const vmStep = (at) => stepOf(view, at);
   const { handed, read, ended } = follow(records, undefined, { limits });
-  // A run stands still while one of its instructions calls something, so the innermost run is the one that did it.
-  const vmStep = (at) => {
-    const n = states.stepAt(at);
-    if (n < 0) return null;
-    for (let run = lifted.runs[states.step(n).run]; run; run = lifted.runs[run.parent?.run]) {
-      if (at <= run.until) return stepIn(states, run, n);
-    }
-    return null;
-  };
   const steps = new Map([...read].map(([name, at]) => [name, [...at].map(vmStep).filter((n) => n !== null)]));
   const said = handed.map(({ step, to, argument, path, pieces }) => ({
     to,
@@ -30,6 +21,18 @@ export function sentBy(view, records, limits) {
     })),
   }));
   return { handed: said, ended };
+}
+/**
+ * The step of the VM that was going on at a step of V8, or null. A run stands still while one of its instructions calls
+ * something, so the innermost run is the one that did it.
+ */
+export function stepOf({ states, lifted }, at) {
+  const n = states.stepAt(at);
+  if (n < 0) return null;
+  for (let run = lifted.runs[states.step(n).run]; run; run = lifted.runs[run.parent?.run]) {
+    if (at <= run.until) return stepIn(states, run, n);
+  }
+  return null;
 }
 // The last step of a run up to this one.
 function stepIn(states, run, n) {

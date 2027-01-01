@@ -3,7 +3,8 @@
 use super::by_name;
 use super::code::Code;
 use super::decoders::{Decoders, Found};
-use super::dispatch::{self, Asked, Dispatch, Kind, Site, Trace};
+use super::dispatch::{self, Asked, Dispatch, Kind, Searches, Site, Trace};
+use super::eyes::Eyes;
 use super::given::Given;
 use super::host::Host;
 use super::lift::passes;
@@ -21,25 +22,25 @@ use crate::table::{long_texts, Bytes};
 use crate::value::{Texts, Val};
 use std::collections::HashMap;
 
-const VERSION: u32 = 5; // Of question and answer, as in src/core.js
+const VERSION: u32 = 6; // Of question and answer, as in src/core.js
 const WIDER: u64 = 4; // Times as many steps are looked at when too few of them were left
 const ENOUGH: f64 = 0.5; // Of the steps that were asked for
 const WRONG: Fault = Fault::Tables("the name of an object");
 
 #[derive(Default)]
-struct Answer {
+pub(crate) struct Answer {
     out: Vec<u8>,
     texts: HashMap<Vec<u16>, u32>,
     all: Vec<Vec<u16>>,
 }
 impl Answer {
-    fn number(&mut self, n: u32) {
+    pub fn number(&mut self, n: u32) {
         self.out.extend_from_slice(&n.to_le_bytes());
     }
-    fn long(&mut self, n: u64) {
+    pub fn long(&mut self, n: u64) {
         self.out.extend_from_slice(&n.to_le_bytes());
     }
-    fn text(&mut self, units: &[u16]) {
+    pub fn text(&mut self, units: &[u16]) {
         let n = match self.texts.get(units) {
             Some(n) => *n,
             None => {
@@ -50,7 +51,7 @@ impl Answer {
         };
         self.number(n);
     }
-    fn value(&mut self, v: Val, texts: &mut Texts) {
+    pub fn value(&mut self, v: Val, texts: &mut Texts) {
         match v {
             Val::Null => self.number(1),
             Val::Bool(is) => self.number(2 + is as u32),
@@ -65,7 +66,7 @@ impl Answer {
             _ => self.number(0),
         }
     }
-    fn many<T, L>(&mut self, all: L, mut put: impl FnMut(&mut Self, T))
+    pub fn many<T, L>(&mut self, all: L, mut put: impl FnMut(&mut Self, T))
     where
         L: IntoIterator<Item = T, IntoIter: ExactSizeIterator>,
     {
@@ -74,7 +75,7 @@ impl Answer {
         all.for_each(|one| put(self, one));
     }
     /// The texts, and then what names them by their numbers
-    fn whole(self) -> Vec<u8> {
+    pub fn whole(self) -> Vec<u8> {
         let mut texts = Answer::default();
         texts.number(self.all.len() as u32);
         for text in &self.all {
@@ -86,15 +87,15 @@ impl Answer {
     }
 }
 
-// What both questions begin with: the bytecodes, and what earlier walks through the same trace left.
-struct Known {
-    code: Code,
-    constants: Vec<u32>,
-    in_source: Vec<u32>,
-    texts: Texts,
-    shared: Shared,
+/// What every question begins with: the bytecodes, and what earlier walks through the same trace left.
+pub(crate) struct Known {
+    pub code: Code,
+    pub constants: Vec<u32>,
+    pub in_source: Vec<u32>,
+    pub texts: Texts,
+    pub shared: Shared,
 }
-fn known(bytes: &mut Bytes) -> Result<Known, Fault> {
+pub(crate) fn known(bytes: &mut Bytes) -> Result<Known, Fault> {
     if bytes.number()? != VERSION {
         return Err(Fault::Version);
     }
@@ -133,7 +134,7 @@ fn known(bytes: &mut Bytes) -> Result<Known, Fault> {
     Ok(Known { code, constants, in_source, texts, shared })
 }
 // `c12`, `global` or the number of an object
-fn holder_of(text: &str) -> Option<Holder> {
+pub(super) fn holder_of(text: &str) -> Option<Holder> {
     let number = |text: &str| text.parse::<u64>().ok().and_then(|n| small_id(n).ok());
     match text {
         "global" => Some(GLOBAL),
@@ -148,7 +149,7 @@ fn place_in(bytes: &mut Bytes, keys: &mut Keys) -> Result<(Holder, Key), Fault> 
     let key = keys.of_units(&bytes.text()?);
     Ok((holder_of(&holder).ok_or(WRONG)?, key))
 }
-fn size_of_steps(bytes: &mut Bytes) -> Result<usize, Fault> {
+pub(crate) fn size_of_steps(bytes: &mut Bytes) -> Result<usize, Fault> {
     usize::try_from(bytes.long()?).map_err(|_| Fault::TooMuch("the steps of the trace"))
 }
 /// What a search for decoders found, as src/core.js writes it down
@@ -293,7 +294,7 @@ pub fn dispatcher(question: &[u8], host: &dyn Host) -> Result<Vec<u8>, Fault> {
     let Search { mut known, settings: [settings, plain], size, asked } = search(&mut Bytes::new(question))?;
     let code = std::mem::take(&mut known.code);
     let mut trace = trace_of(known, &code, host, size);
-    let found = dispatch::find(&mut trace, &settings, &plain, &asked)?;
+    let found = dispatch::find(&mut trace, &mut Searches::default(), &settings, &plain, &asked)?;
     let mut to = Answer::default();
     to.number(found.is_some() as u32);
     if let Some(found) = found {
@@ -335,7 +336,8 @@ pub fn lifted(question: &[u8], host: &dyn Host) -> Result<Option<(Formulas, Lift
     }
     let in_text = made_functions::read(bytes)?.into();
     let mut trace = trace_of(known, &code, host, size);
-    let Some(found) = dispatch::find(&mut trace, &settings, &plain, &asked)? else { return Ok(None) };
+    let searches = &mut Searches::default();
+    let Some(found) = dispatch::find(&mut trace, searches, &settings, &plain, &asked)? else { return Ok(None) };
     let picker = code.functions[found.chosen.site.0 as usize].number;
     let Trace { constants, in_source, mut texts, shared, unwatched, look, stopped, .. } = trace;
     let mut code = code;
@@ -344,6 +346,48 @@ pub fn lifted(question: &[u8], host: &dyn Host) -> Result<Option<(Formulas, Lift
     let most = if found.is_plain { asked.plain_steps } else { asked.steps };
     let asked = passes::Asked { standard, silent, most, most_formulas, scopes, in_text };
     passes::lift(&mut trace, &settings, &plain, found, &asked).map(Some)
+}
+/// A trace to walk through once more as it is: its code, in which copies of a function are one, and the rest of it.
+/// `picker`: the function with the dispatcher, by its number
+pub struct Again {
+    pub code: Code,
+    known: Known,
+    settings: Settings,
+    size: usize,
+}
+/// The question is that of a lift, and the first part of it is read.
+pub fn once_more(question: &[u8], picker: u32) -> Result<Again, Fault> {
+    let Search { mut known, size, .. } = search(&mut Bytes::new(question))?;
+    let mut code = std::mem::take(&mut known.code);
+    join_copies(&mut code, &mut known.texts, Some(picker));
+    Ok(Again::new(code, known, size))
+}
+impl Again {
+    /// `known`: all but the code
+    pub(super) fn new(code: Code, known: Known, size: usize) -> Self {
+        Again { code, known, settings: Settings::default(), size }
+    }
+    /// Hands over a walk that stands at the beginning, with these eyes.
+    pub fn walk<'s, E: Eyes, T>(
+        &'s mut self,
+        host: &'s dyn Host,
+        eyes: impl FnOnce(&mut State<'s>) -> E,
+        go: impl FnOnce(&mut Walk<'s, E>) -> Result<T, Fault>,
+    ) -> Result<T, Fault> {
+        let Again { code, known, settings, size } = self;
+        let Known { constants, in_source, texts, shared, .. } = known;
+        let mut own = std::mem::take(texts);
+        let long = LongTexts::new(constants, in_source.clone(), shared, &mut own);
+        let mut state = State::new(code, settings, shared, own, long);
+        state.nodes.keep_notes();
+        let eyes = eyes(&mut state);
+        let mut walk = Walk::new(state, eyes, host, *size);
+        let found = go(&mut walk);
+        let mut s = walk.state;
+        s.shared.keys = std::mem::take(&mut s.keys);
+        *texts = std::mem::take(&mut s.texts);
+        found
+    }
 }
 fn put_dispatch(to: &mut Answer, code: &Code, one: &Dispatch) {
     let word = |to: &mut Answer, kind: Kind| to.text(&kind.name().encode_utf16().collect::<Vec<_>>());
@@ -430,7 +474,7 @@ fn context(to: &mut Answer, holder: Holder) -> Result<(), Fault> {
     to.number(n);
     Ok(())
 }
-fn left_for_the_next(to: &mut Answer, shared: &Shared, keys: &Keys) -> Result<(), Fault> {
+pub(crate) fn left_for_the_next(to: &mut Answer, shared: &Shared, keys: &Keys) -> Result<(), Fault> {
     let name = |to: &mut Answer, key: Key| to.text(&keys.text_of(key));
     match &shared.page {
         None => to.number(0),

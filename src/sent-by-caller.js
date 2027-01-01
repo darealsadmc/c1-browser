@@ -1,6 +1,6 @@
 // Whether the code around a VM sends what the VM gave it: returned, left in a list or a variable, or handed to one of
 // its functions. The data flow of the page (src/taint.js) is followed with the VM as the only source that is asked for.
-import { follow } from './taint.js';
+import { follow, followInCore, threadsOf } from './taint.js';
 
 const VM = 'the VM';
 // What src/taint.js calls the places from which something leaves the page. An address of an image is a request too.
@@ -39,8 +39,23 @@ class Makers {
  * `leaves` says which names of src/taint.js count as sending.
  */
 export function sentByCaller(lifted, records, { limits, leaves = SENT } = {}) {
-  const makers = new Makers(lifted);
   const [sent, kept] = [new Map(), new Map()];
+  const take = ({ to, argument, path, pieces }, isInVm) => {
+    const list = leaves.test(to) ? sent : KEPT.test(to) ? kept : null;
+    if (isInVm || !list) return;
+    const how = new Set(pieces.map(({ from }) => from.get(VM)));
+    if (!how.has('value') && !how.has('maybe')) return;
+    const key = JSON.stringify([to, argument, path]);
+    list.set(key, { to, argument, path, isSure: how.has('value') || !!list.get(key)?.isSure });
+  };
+  const said = followInCore(records, threadsOf(records)[0], { vm: lifted, limits });
+  for (const one of said?.handed ?? []) take(one, one.inVm);
+  const { ended } = said ?? watchedFor(lifted, records, take, limits);
+  return { sent: [...sent.values()], kept: [...kept.values()], ...(ended && { ended }) };
+}
+// The same without a core.
+function watchedFor(lifted, records, take, limits) {
+  const makers = new Makers(lifted);
   let taint;
   let isInVm = false;
   const watch = {
@@ -59,15 +74,7 @@ export function sentByCaller(lifted, records, { limits, leaves = SENT } = {}) {
       makers.saw(frame.acc, isInVm);
     },
     nameOf: (node) => (makers.isByVm(node) ? VM : null),
-    hand: ({ to, argument, path, pieces }) => {
-      const list = leaves.test(to) ? sent : KEPT.test(to) ? kept : null;
-      if (isInVm || !list) return;
-      const how = new Set(pieces.map(({ from }) => from.get(VM)));
-      if (!how.has('value') && !how.has('maybe')) return;
-      const key = JSON.stringify([to, argument, path]);
-      list.set(key, { to, argument, path, isSure: how.has('value') || !!list.get(key)?.isSure });
-    },
+    hand: (handed) => take(handed, isInVm),
   };
-  const { ended } = follow(records, undefined, { watch, limits });
-  return { sent: [...sent.values()], kept: [...kept.values()], ...(ended && { ended }) };
+  return follow(records, undefined, { watch, limits });
 }

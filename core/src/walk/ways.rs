@@ -317,7 +317,7 @@ impl<'a> Ways<'a> {
 
 /// What the functions write that never ran: `neverRan` of src/other-ways.js, which needs the text of the script.
 /// `inner`: the function that a constant makes, by the places of both in `Code`.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Silent {
     pub fields: Vec<Vec<u16>>,
     pub globals: Set<Key>,

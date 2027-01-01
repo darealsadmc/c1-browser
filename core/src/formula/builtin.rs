@@ -112,6 +112,10 @@ const METHODS: &[(&str, &str)] = &[
 pub fn is_of_language(name: &str) -> bool {
     [TYPED, ERRORS, ALONE].iter().any(|list| is_in(list, name)) || METHODS.iter().any(|(of, _)| *of == name)
 }
+/// `BROWSER` of src/standard.js
+pub fn is_of_browser(name: &str) -> bool {
+    is_in(BROWSER, name)
+}
 /// Functions of the language that give the same for the same, and what else V8 lists beside them: src/language-functions.js,
 /// where V8 is asked. test/core-helped.test.js compares both.
 const LANGUAGE: &str = " Array ArrayBuffer BigInt Boolean DataView E EPSILON Error Function LN10 LN2 LOG10E LOG2E \
