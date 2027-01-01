@@ -2,7 +2,8 @@
 //! other side: it writes a question to where `question` says and reads what `answer` gives from `answered`.
 #![deny(unsafe_code)]
 
-use c1_core::walk::host::{Finder, Host};
+use c1_core::taint::origins::{Field, Fields, Place};
+use c1_core::walk::host::{Asker, Finder, Host};
 use std::cell::RefCell;
 
 /// What the other side gives
@@ -25,7 +26,10 @@ mod outside {
             c: usize,
             most: usize,
         ) -> i32;
-        /// Writes the numbers of the last search to `to`
+        /// Says which fields a text has that goes to this place, if their origins are wanted. Gives how many numbers
+        /// `found` writes, or less than 0 for a text that nobody wants. `fields_of` reads them.
+        pub fn asks(to: *const u16, a: usize, text: *const u16, b: usize, is_bytes: u32, is_constant: u32) -> i32;
+        /// Writes the numbers of the last search or question to `to`
         pub fn found(to: *mut u32);
     }
 }
@@ -43,12 +47,42 @@ impl Host for Outside {
     fn finder(&self) -> Finder {
         finds
     }
+    fn asker(&self) -> Option<Asker> {
+        Some(asks)
+    }
 }
 #[allow(unsafe_code)]
 fn finds(pattern: &[u16], flags: &str, text: &[u16], most: usize) -> Option<Vec<u32>> {
     let (a, b, c) = (pattern.len(), flags.len(), text.len());
     // SAFETY: the other side only reads these three, as long as they are.
-    let count = unsafe { outside::finds(pattern.as_ptr(), a, flags.as_ptr(), b, text.as_ptr(), c, most) };
+    found(unsafe { outside::finds(pattern.as_ptr(), a, flags.as_ptr(), b, text.as_ptr(), c, most) })
+}
+#[allow(unsafe_code)]
+fn asks(to: &[u16], text: &[u16], is_bytes: bool, is_constant: bool) -> Option<Fields> {
+    let (a, b) = (to.len(), text.len());
+    // SAFETY: the other side only reads these two, as long as they are.
+    let count = unsafe { outside::asks(to.as_ptr(), a, text.as_ptr(), b, is_bytes.into(), is_constant.into()) };
+    fields_of(&found(count)?)
+}
+/// How many layers, for each of them its length and its letters, and then five numbers for each field
+fn fields_of(all: &[u32]) -> Option<Fields> {
+    let (count, mut rest) = all.split_first()?;
+    let mut fields = Fields::default();
+    for _ in 0..*count {
+        let (length, behind) = rest.split_first()?;
+        let (layer, behind) = behind.split_at_checked(*length as usize)?;
+        fields.layers.push(layer.iter().map(|unit| *unit as u16).collect());
+        rest = behind;
+    }
+    for five in rest.chunks_exact(5) {
+        let at = |n: usize| five[n] as usize;
+        let place = |n: usize| Place { from: at(n), to: at(n + 1) };
+        fields.all.push(Field { whole: place(0), layer: at(2), inner: place(3) });
+    }
+    Some(fields)
+}
+#[allow(unsafe_code)]
+fn found(count: i32) -> Option<Vec<u32>> {
     let mut all = vec![0; usize::try_from(count).ok()?];
     // SAFETY: it writes as many numbers as it said just now.
     unsafe { outside::found(all.as_mut_ptr()) };

@@ -3,6 +3,7 @@
 
 use super::at::{interface, units, At, Back, Each, Entry, Opaque, Regex, Running, MOST_PARTS};
 use super::names::{gives, Facts, Gives};
+use super::origins::Run;
 use super::parts::{places_from, places_of, places_of_text, Place, MOST_FOUND};
 use super::promises::{intrinsic, Found, With};
 use super::sets::Set;
@@ -41,6 +42,7 @@ impl Eyes for super::at::Taint {
             at.t.notes.stands_for.set(node, of);
         }
         at.parameter(node, register);
+        at.vm_saw(node, false);
     }
     fn call(&mut self, s: &mut State, node: N) {
         let mut at = self.with(s);
@@ -53,13 +55,18 @@ impl Eyes for super::at::Taint {
             at.meets(acc); // Now, because a result that is returned is kept by nobody but the caller
         }
         at.begins();
+        at.goes_on();
     }
     fn enter(&mut self, s: &mut State) -> Option<u32> {
-        self.with(s).enter();
+        let mut at = self.with(s);
+        at.vm_enters();
+        at.enter();
         None
     }
     fn leave(&mut self, s: &mut State, gone: &mut Frame) {
-        self.with(s).leave(gone);
+        let mut at = self.with(s);
+        at.leave(gone);
+        at.vm_leaves(gone.id);
     }
     fn caught(&mut self, s: &mut State, _: bool, _: N) {
         self.with(s).catch();
@@ -96,9 +103,18 @@ impl Eyes for super::at::Taint {
 
 impl At<'_, '_, '_> {
     fn meets(&mut self, n: N) {
-        if n != NONE && !matches!(self.t.wanted, super::hand::Wanted::Nothing) && self.t.notes.step.get(n).is_none() {
+        if n != NONE && self.t.wanted.keeps() && self.t.notes.step.get(n).is_none() {
             self.t.notes.step.set(n, self.s.steps);
         }
+    }
+    /// Notes who does what comes now. What the bytecode before it handed out was done by the one before.
+    fn goes_on(&mut self) {
+        if self.t.wanted.keeps() {
+            let run = self.t.running.last().and_then(|one| one.run);
+            self.t.runs.goes_on(run, self.s.steps);
+        }
+        let acc = self.frame().map_or(NONE, |frame| frame.acc);
+        self.vm_goes_on(acc);
     }
     /// The function that runs, and the one that called it
     fn frame(&self) -> Option<&Frame> {
@@ -128,7 +144,10 @@ impl At<'_, '_, '_> {
             Some(_) => self.each(code),
             None => self.t.promises.has_reactions(code).then_some(Each::Reacts),
         };
-        self.t.running.push(Running { spread, each, ..Running::default() });
+        let caller = self.t.running.last().and_then(|one| one.run);
+        let run = Run { code, caller, at: self.s.steps };
+        let run = if self.t.wanted.keeps() { Some(self.t.runs.begin(run)) } else { None };
+        self.t.running.push(Running { spread, each, run, ..Running::default() });
     }
     /// A function gave something to a built-in or to a bytecode that ran it, such as a callback, a getter or
     /// toString().

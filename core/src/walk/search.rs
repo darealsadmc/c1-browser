@@ -20,7 +20,7 @@ use crate::table::{long_texts, Bytes};
 use crate::value::{Texts, Val};
 use std::collections::HashMap;
 
-const VERSION: u32 = 5; // Of question and answer, as in src/core.js
+const VERSION: u32 = 6; // Of question and answer, as in src/core.js
 const WIDER: u64 = 4; // Times as many steps are looked at when too few of them were left
 const ENOUGH: f64 = 0.5; // Of the steps that were asked for
 const WRONG: Fault = Fault::Tables("the name of an object");
@@ -49,7 +49,7 @@ impl Answer {
         };
         self.number(n);
     }
-    fn value(&mut self, v: Val, texts: &mut Texts) {
+    pub fn value(&mut self, v: Val, texts: &mut Texts) {
         match v {
             Val::Null => self.number(1),
             Val::Bool(is) => self.number(2 + is as u32),

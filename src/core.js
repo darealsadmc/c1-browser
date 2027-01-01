@@ -239,12 +239,12 @@ class Reader {
 }
 
 const BEFORE = 'before'; // As src/by-name.js calls a variable that nobody was seen writing
-const VERSION = 5; // Of question and answer. core/src/walk/search.rs has the same, or it says so and gives no answer
+const VERSION = 6; // Of question and answer. core/src/walk/search.rs has the same, or it says so and gives no answer
 const LOOKS = ['dispatcher, first look, in Rust', 'dispatcher, second look, in Rust'];
 const WHOLE = 2 ** 53; // More steps than any trace has
 const asked = new WeakMap(); // Records -> { decoders, dispatcher }: who looked for them, and why it was not the core
-function ask(records, verb, to, stages) {
-  const { answer, why, ended } = askCore(verb, to.all(), stepsOf(records), stages);
+function ask(records, verb, to, stages, asks) {
+  const { answer, why, ended } = askCore(verb, to.all(), stepsOf(records), stages, asks);
   if (!asked.has(records)) asked.set(records, {});
   asked.get(records)[verb] = why && !ended ? `JavaScript, because ${why}` : 'Rust';
   return { from: answer && new Reader(answer), ended };
@@ -371,39 +371,99 @@ function readDispatch(from, records, codes) {
   readForTheNext(from, records);
   return { dispatch, unwatched, until: isStopped ? step : Infinity };
 }
-const HOW = [undefined, 'choice', 'maybe', 'value'];
 /**
- * What follow() of src/taint.js gives for these records of one thread, or null if the core did not say it. `wanted`:
- * places in `handed` whose pieces get their steps. `refused`: searches with a pattern that nobody could read.
+ * What follow() of src/taint.js gives for these records of one thread, or null if the core did not say it.
+ *
+ * `asks({ to, text, isBytes, isConstant })` is asked about each text that is handed out, and gives its fields as
+ * deepFields() of src/deep-fields.js does if somebody wants to know about it. Then its pieces get `steps`, and it is in
+ * `found`, also when it is a constant, with `origins`, one for each field:
+ *   { ...field, sources, put, reads }
+ *   sources  reading -> how it went in, where the text around the field is known
+ *   put      the function that put it there: { script, start, end, name, callers, writes }, the one that called it
+ *            first. `writes`: that was a field of an object
+ *   reads    the calls that gave its readings: [{ name, v, by }], or null when there are too many. `v` is undefined
+ *            for an object as well, and for what the trace does not hold
+ *
+ * `vm`: { strangers, runs } of a lift. Then what the VM made is the only source, `the VM`, and those that it handed out
+ * itself are `inVm`. `refused`: searches with a pattern that nobody could read.
  */
-export function followFrom(records, { most = 0, wanted = [] } = {}) {
-  const to = questionOf(records, [...codesOf(records).values()]);
-  to.number(most, wanted.length, ...wanted);
+export function followFrom(records, { most = 0, asks, vm } = {}) {
+  const codes = codesOf(records);
+  const to = questionOf(records, [...codes.values()]);
+  to.number(most, asks ? 1 : 0, vm ? 1 : 0);
+  if (vm) {
+    to.number(vm.strangers.size);
+    for (const position of vm.strangers) to.long(position);
+    to.number(vm.runs.length);
+    for (const { frame, from } of vm.runs) {
+      to.long(frame);
+      to.long(from);
+    }
+  }
   to.long(stepsOf(records).length);
-  const { from, ended } = ask(records, 'follow', to, ['following values, in Rust']);
-  return from ? { ...readFollowed(from, records), ...(ended && { ended: `${ended}. ${REST}` }) } : null;
+  const known = new Map(); // Text -> its fields
+  const fieldsOf = (handed) => {
+    const fields = asks(handed);
+    if (fields) known.set(handed.text, fields);
+    return fields;
+  };
+  const { from, ended } = ask(records, 'follow', to, ['following values, in Rust'], asks && fieldsOf);
+  if (!from) return null;
+  return { ...readFollowed(from, records, codes, known), ...(ended && { ended: `${ended}. ${REST}` }) };
 }
-function readFollowed(from, records) {
+const HOW = [undefined, 'choice', 'maybe', 'value'];
+const NOBODY = 2 ** 32 - 1; // In the place of a value
+function readFollowed(from, records, codes, known) {
   const [calls, steps, odd, refused] = [from.long(), from.long(), from.long(), from.long()];
   const stopped = from.number() === 1;
   const counts = () => from.many(() => [from.text(), from.long()]);
   const [unhandled, unwatched] = [Object.fromEntries(counts()), new Map(counts())];
   const longs = () => from.many(() => from.long());
-  const handed = from.many(() => {
+  const readHanded = () => {
     const one = { step: from.long(), to: from.text(), argument: from.number() };
-    const isBytes = from.number() === 1;
+    const [isBytes, inVm] = [from.number() === 1, from.number() === 1];
     const path = from.many(() => from.text());
     const pieces = from.many(() => {
       const piece = { text: from.text(), from: from.number() };
       return from.number() ? { ...piece, steps: longs() } : piece;
     });
-    return { ...one, path, pieces, ...(isBytes && { isBytes }) };
+    return { ...one, path, pieces, ...(isBytes && { isBytes }), ...(inVm && { inVm }) };
+  };
+  const handed = from.many(readHanded);
+  const found = from.many(() => {
+    const [origins, place] = [from.number(), from.number()];
+    const isConstant = place === NOBODY;
+    return { origins, isConstant, one: isConstant ? readHanded() : handed[place] };
   });
+  const run = () => {
+    const [first, ...callers] = from.many(() => {
+      const { script, start, end, name } = codes.get(from.number());
+      return { script, start, end, name };
+    });
+    return first ? { ...first, callers } : null;
+  };
+  const origins = from.many(() =>
+    from.many(() => {
+      const [sources, put, writes, isWhole] = [from.number(), run(), from.number() === 1, from.number() === 1];
+      const reads = from.many(() => ({ name: from.text(), v: from.value(), by: run() }));
+      return { sources, put: put && { ...put, writes }, reads: isWhole ? reads : null };
+    }),
+  );
   const sets = from.many(() => new Map(from.many(() => [from.text(), HOW[from.number()]])));
-  for (const { pieces } of handed) for (const piece of pieces) piece.from = sets[piece.from];
+  const constants = found.filter((f) => f.isConstant).map((f) => f.one);
+  for (const { pieces } of [...handed, ...constants]) for (const piece of pieces) piece.from = sets[piece.from];
+  for (const { origins: n, one } of found) {
+    const fields = known.get(one.pieces.map((p) => p.text).join(''));
+    const all = fields.map(({ layer, ...field }, k) => {
+      const { sources, ...rest } = origins[n][k];
+      return { ...field, ...(sources !== NOBODY && { sources: sets[sources] }), ...rest };
+    });
+    one.origins = Object.assign(all, { isCut: fields.isCut });
+  }
   const read = new Map(from.many(() => [from.text(), new Set(longs())]));
   readForTheNext(from, records);
-  return { handed, calls, read, steps, stopped, odd, unhandled, unwatched, refused };
+  const all = found.map(({ one }) => one);
+  return { handed, calls, read, steps, stopped, odd, unhandled, unwatched, refused, found: all };
 }
 function readPlace(from, codes, more) {
   const head = () => `${from.number()}:${from.number()}`;

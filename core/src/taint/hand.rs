@@ -1,10 +1,12 @@
 //! What the script hands to the outside, with the sources of each piece, and the steps that lie between.
 
 use super::at::At;
+use super::origins::Fields;
 use super::sets::{Name, Set};
 use super::sources::Graph;
 use super::store::Of;
 use crate::value::Val;
+use crate::walk::host::Asker;
 use crate::walk::place::{Holder, Set as Those, Table};
 use std::collections::BTreeSet;
 use std::rc::Rc;
@@ -37,13 +39,23 @@ pub struct Handed {
     pub pieces: Vec<Piece>,
     /// Bytes that are no text, with a letter for each
     pub is_bytes: bool,
+    /// A function of the VM handed it out.
+    pub in_vm: bool,
 }
-/// Of which values the steps are asked for, by their place among all that was handed out
-#[derive(Default)]
-pub enum Wanted {
-    #[default]
-    Nothing,
-    Some(Those<usize>),
+/// Who chooses the values whose steps and origins are asked for
+#[derive(Clone, Copy, Default)]
+pub struct Wanted(pub Option<Asker>);
+impl Wanted {
+    /// Whether that has to be noted, which takes memory
+    pub fn keeps(&self) -> bool {
+        self.0.is_some()
+    }
+}
+/// One that was chosen, by its place in `handed`. One without any reading is only here.
+pub struct Found {
+    pub handed: Result<usize, Handed>,
+    /// Which of the lists of origins is that of its fields
+    pub origins: usize,
 }
 
 impl At<'_, '_, '_> {
@@ -52,15 +64,43 @@ impl At<'_, '_, '_> {
     }
     fn put(&mut self, to: &[u16], argument: usize, path: &[Vec<u16>], of: Of, is_bytes: bool) {
         let mut pieces = self.pieces(of);
-        if pieces.iter().all(|piece| piece.from == Set::EMPTY) {
+        let is_constant = pieces.iter().all(|piece| piece.from == Set::EMPTY);
+        let mut found = None;
+        if let Wanted(Some(asks)) = self.t.wanted {
+            let text: Vec<u16> = pieces.iter().flat_map(|piece| piece.text.iter().copied()).collect();
+            if let Some(fields) = asks(to, &text, is_bytes, is_constant) {
+                if !is_constant {
+                    self.add_steps(of, &mut pieces);
+                }
+                found = Some(self.origins_once(of, text, &fields));
+            }
+        }
+        if is_constant && found.is_none() {
             return;
         }
-        let is_wanted = matches!(&self.t.wanted, Wanted::Some(all) if all.contains(&self.t.handed.len()));
-        if is_wanted {
-            self.add_steps(of, &mut pieces);
-        }
+        let in_vm = self.t.vm.as_ref().is_some_and(|vm| vm.is_inside);
         let step = self.s.steps;
-        self.t.handed.push(Handed { step, to: to.to_vec(), argument, path: path.into(), pieces, is_bytes });
+        let one = Handed { step, to: to.to_vec(), argument, path: path.into(), pieces, is_bytes, in_vm };
+        let place = self.t.handed.len();
+        let handed = if is_constant { Err(one) } else { Ok(one) };
+        let handed = handed.map(|one| {
+            self.t.handed.push(one);
+            place
+        });
+        if let Some(origins) = found {
+            self.t.found.push(Found { handed, origins });
+        }
+    }
+    /// The same text is only looked through once, also when it goes through several functions of the browser.
+    fn origins_once(&mut self, of: Of, text: Vec<u16>, fields: &Fields) -> usize {
+        if let Some((_, known)) = self.t.asked.get(&of).filter(|(own, _)| *own == text) {
+            return *known;
+        }
+        let origins = self.origins(of, &text, fields);
+        self.t.origins.push(origins);
+        let place = self.t.origins.len() - 1;
+        self.t.asked.insert(of, (text, place));
+        place
     }
     fn visit(&mut self, to: &[u16], argument: usize, path: &[Vec<u16>], of: Of, seen: &mut Those<Holder>) {
         let v = self.v(of);

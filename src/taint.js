@@ -11,7 +11,7 @@ import { parsedJson } from './exact-json.js';
 import { OTHER, Ref, Shadow, isCode, isSame, stepsOf } from './shadow.js';
 import { Bytes, kindOfClass, kindOfMethod, widthOf } from './taint-bytes.js';
 import { Lists, cutPlace, picked, placeIn, placeOf } from './taint-lists.js';
-import { begins, filled, spend, untilLimit } from './limit.js';
+import { TooMuch, begins, filled, spend, untilLimit, withLimit } from './limit.js';
 import { unwatchedNote } from './step-threads.js';
 import * as known from './taint-names.js';
 import { INTRINSIC, Promises } from './taint-promises.js';
@@ -69,6 +69,23 @@ export function follow(records, thread = threadsOf(records)[0], options = {}) {
   const { wanted, watch, limits, most } = options;
   const isAlone = !wanted && !watch && !limits;
   return (isAlone && followFrom(mine, { most })) || followInJavaScript(mine, options);
+}
+/**
+ * What the core says to whoever wants more than the values: `asks` and `vm` as followFrom() of src/core.js takes them,
+ * `limits` as follow(). Null without a core: then followInJavaScript() is watched for the same.
+ */
+export function followInCore(records, thread, { limits, ...asked }) {
+  const mine = records.filter((r) => `${r.process}:${r.stream}` === thread);
+  try {
+    return withLimit(
+      () => 'a text that was handed out',
+      () => followFrom(mine, asked),
+      limits,
+    );
+  } catch (e) {
+    if (!(e instanceof TooMuch)) throw e;
+    return { handed: [], found: [], odd: 0, ended: e.message };
+  }
 }
 /** The same for the records of one thread, and never from the core. */
 export function followInJavaScript(mine, { wanted, most = MOST_OPEN, watch, limits } = {}) {

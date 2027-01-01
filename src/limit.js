@@ -183,24 +183,27 @@ export const REST = 'Everything before that is answered, what came later is miss
 /**
  * The same for `work(goesOn)` whose values are not in the memory of this thread, as those of WASM. It asks
  * `goesOn(where, bytes)` now and then, `where` as above and `bytes` what it holds, and has to end by itself after a no.
- * Gives words that say where it was told to, or nothing.
+ * Gives words that say where it was told to, or nothing. Behind `goesOn` it is told how many bytes it may hold.
  */
 export function outside(work) {
   const rest = run?.isGiven ? inMegabytes(run.most - memory().used) : Infinity;
   const most = Math.min(rest, memory().given ?? Infinity, BOUND.megabytes ?? Infinity, roomFor());
   let ended;
-  work((where, bytes) => {
+  const goesOn = (where, bytes) => {
     const room = () => ({ used: memory().used + bytes, left: free() });
     if (watcher) tell(where, room);
     const words = `topped at ${textOf(where)}`;
     if (isAsked()) ended = `S${words} (${counted(room())})`;
     else if (bytes > most * MEGABYTE)
       ended = `Too much to follow, s${words}: it needs more than ${most} MB (${counted(room())})`;
+    else if (run && computed() >= run.until)
+      ended = `Too much to follow, s${words}: it takes more than ${run.seconds} seconds of computing (${counted(room())})`;
     else if (bytes > SMALL * MEGABYTE && free() < KEPT * MEGABYTE)
       ended = `Too much to follow, s${words}: ${KEPT} MB of this computer's memory stay free (${counted(room())})`;
     else return true;
     return false;
-  });
+  };
+  work(goesOn, most * MEGABYTE);
   return ended;
 }
 /** The same as withLimit(), and what `work` did until then stays. Gives words that say where it stopped, or nothing. */

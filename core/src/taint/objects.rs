@@ -149,6 +149,10 @@ impl At<'_, '_, '_> {
                 self.t.lists.fields.get(one).map_or(Vec::new(), |own| own.iter().map(|(key, of)| (key, *of)).collect());
             for (key, of) in fields {
                 self.put_field(id, key, of);
+                let step = self.t.written.get(&(*one, Some(key))).or_else(|| self.t.written.get(&(*one, None)));
+                if let Some(step) = step.copied() {
+                    self.t.written.insert((id, Some(key)), step);
+                }
             }
         }
         for one in from {
@@ -536,6 +540,10 @@ impl At<'_, '_, '_> {
                 if let Some(list) = self.list_of(v) {
                     let length = as_length(is);
                     self.t.lists.wrote(list, place, length, &self.s.keys);
+                }
+                let is_bytes = self.what(v) == Some(crate::walk::words::What::Typed);
+                if self.t.wanted.keeps() && !self.is_scope(v) && !is_bytes {
+                    self.t.written.insert((id, Some(place)), self.s.steps);
                 }
             }
         }

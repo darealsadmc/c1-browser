@@ -5,8 +5,8 @@ use super::hand::Piece;
 use super::lists::place_in;
 use super::names::Facts;
 use super::parts::{
-    along, as_json, cut, escaped, from_base64, join, letterwise, range, replaced, to_base64, to_lower, to_upper,
-    unescaped, written, Part,
+    along, as_json, cut, escaped, from_base64, join, letterwise, part_of, range, replaced, to_base64, to_lower,
+    to_upper, unescaped, written, Kid, Part,
 };
 use super::sets::{Note, Set};
 use super::store::{Label, Of, What};
@@ -44,6 +44,9 @@ impl At<'_, '_, '_> {
             return Some(self.union_of(piece));
         }
         let node = *self.node(of).filter(|node| node.op == Op::Cell && node.from == NONE)?;
+        if self.is_vm(of) {
+            return None;
+        }
         let [object, key] = node.args.map(Of::walk);
         let (Val::Text(text), Val::Number(at)) = (self.v(object), self.v(key)) else { return None };
         if !(at >= 0.0 && at < self.s.texts.length(text) as f64) {
@@ -141,6 +144,9 @@ impl At<'_, '_, '_> {
     /// Nothing for what is neither joined nor read
     fn under(&mut self, of: Of) -> Option<Under> {
         let (Val::Text(whole), node) = (self.v(of), *self.node(of)?) else { return None };
+        if self.is_vm(of) {
+            return None;
+        }
         match node.op {
             Op::Cell => {
                 let [object, key] = node.args.map(Of::walk);
@@ -174,6 +180,16 @@ impl At<'_, '_, '_> {
             _ => None,
         }
     }
+    /// The pieces of a text that `under` knows
+    pub(super) fn kids_under(&mut self, of: Of) -> Option<Vec<Kid>> {
+        let Under { parts, .. } = self.under(of)?;
+        let mut all = Part::default();
+        for part in parts {
+            let text = self.as_text(self.v(part))?;
+            all.push(&Part { node: Some(part), ..Part::new(text, Set::EMPTY) });
+        }
+        Some(all.kids)
+    }
     /// Where it is not known how it was made, every letter has the sources of all of it.
     fn whole(&mut self, of: Of) -> Vec<Set> {
         let length = self.length_in(of);
@@ -187,22 +203,25 @@ impl At<'_, '_, '_> {
     }
     fn split(&mut self, of: Of, depth: usize) -> Vec<Set> {
         let units = self.units_of(self.v(of));
-        let made = if depth > DEEPEST { None } else { self.rule(of, &units, depth) };
-        match made {
-            Some(made) if made.text == units => made.from,
-            _ => self.whole(of),
+        let made = if depth > DEEPEST || self.is_vm(of) { None } else { self.rule(of, &units, depth) };
+        let Some(mut made) = made.filter(|made| made.text == units) else { return self.whole(of) };
+        let from = std::mem::take(&mut made.from);
+        if self.t.wanted.keeps() {
+            self.t.notes.kids.insert(of, made.into_kids().into());
         }
+        from
     }
     /// The text of a value with the sources of its letters
     fn text_at(&mut self, of: Of, depth: usize) -> Option<Part> {
         let v = self.v(of);
+        let node = Some(of).filter(|_| self.t.wanted.keeps());
         if let Val::Text(_) = v {
             let from = self.letters_in(of, depth + 1).to_vec();
-            return Some(Part { text: self.units_of(v), from });
+            return Some(Part { text: self.units_of(v), from, node, ..Part::default() });
         }
         let text = self.as_text(v)?;
         let from = self.sources(of);
-        Some(Part::new(text, from))
+        Some(Part { node, ..Part::new(text, from) })
     }
     fn glue(&mut self, all: &[Of], depth: usize) -> Option<Part> {
         let parts: Vec<Option<Part>> = all.iter().map(|of| self.text_at(*of, depth)).collect();
@@ -214,10 +233,9 @@ impl At<'_, '_, '_> {
     /// A piece of a text whose place `chosen` decided
     fn part(&mut self, whole: Option<Part>, start: f64, end: f64, chosen: Set) -> Option<Part> {
         let whole = whole.filter(|_| start >= 0.0)?;
-        let from = cut(&whole.from, start, end, &mut self.t.store.sets);
         let (first, last) = range(whole.text.len(), start, end);
         let chosen = self.as_choice(chosen);
-        Some(along(Part { text: whole.text[first..last].to_vec(), from }, chosen, &mut self.t.store.sets))
+        Some(along(part_of(&whole, first, last, &mut self.t.store.sets), chosen, &mut self.t.store.sets))
     }
     fn rule(&mut self, of: Of, units: &[u16], depth: usize) -> Option<Part> {
         let real = self.real(of);
@@ -330,8 +348,9 @@ impl At<'_, '_, '_> {
                 let mut all = Part::default();
                 for of in given {
                     let Val::Number(code) = self.v(*of) else { return None };
-                    all.text.push(crate::value::int32(code) as u16);
-                    all.from.push(self.sources(*of));
+                    let from = self.sources(*of);
+                    let node = Some(*of).filter(|_| self.t.wanted.keeps());
+                    all.push(&Part { node, ..Part::new(vec![crate::value::int32(code) as u16], from) });
                 }
                 Some(all)
             }
@@ -415,7 +434,7 @@ impl At<'_, '_, '_> {
             }
             "stringify" if given.len() == 1 => {
                 let is = read(units)?;
-                Some(self.of_json(first, &is))
+                Some(self.of_json(first, &is, None))
             }
             _ => None,
         }
@@ -428,7 +447,7 @@ impl At<'_, '_, '_> {
         }
         let between = match self.v_of(by) {
             Val::Undefined => Part::new(vec![u16::from(b',')], by.map_or(Set::EMPTY, |by| self.sources(by))),
-            Val::Text(_) => self.text_at(by?, depth)?,
+            Val::Text(_) => Part { node: None, ..self.text_at(by?, depth)? },
             _ => return None,
         };
         let length = self.length_of(list).unwrap_or(fields.len() as u64);
@@ -446,7 +465,10 @@ impl At<'_, '_, '_> {
                 (None, Some((start, end))) if is_plain => Part::new(units[*start..*end].to_vec(), Set::EMPTY),
                 _ => return None,
             };
-            all = if n > 0 { join(&[all, between.clone(), part]) } else { part };
+            if n > 0 {
+                all.push(&between);
+            }
+            all.push(&part);
         }
         Some(all)
     }
@@ -470,8 +492,9 @@ impl At<'_, '_, '_> {
             if matches!(v, Some(Val::Number(code)) if crate::value::int32(code) as u16 != *unit) {
                 return None;
             }
-            all.text.push(*unit);
-            all.from.push(field.map_or(Set::EMPTY, |of| self.sources(of)));
+            let from = field.map_or(Set::EMPTY, |of| self.sources(of));
+            let node = field.filter(|_| self.t.wanted.keeps());
+            all.push(&Part { node, ..Part::new(vec![*unit], from) });
         }
         Some(all)
     }
@@ -542,7 +565,8 @@ impl At<'_, '_, '_> {
     }
     /// As JSON.stringify() writes it. `is` is what came out. What the script did not write itself while it was
     /// watched, such as the constants of a literal, has the sources of the call that made the object, or none.
-    fn of_json(&mut self, of: Option<Of>, is: &Written) -> Part {
+    /// `put`: the step in which it was written to where it stands
+    fn of_json(&mut self, of: Option<Of>, is: &Written, put: Option<u64>) -> Part {
         let v = self.v_of(of);
         let (list, mut fields): (bool, Vec<(Key, &[u16], &Written)>) = match is {
             Written::List(all) => {
@@ -551,7 +575,7 @@ impl At<'_, '_, '_> {
             Written::Object(all) => {
                 (false, all.iter().map(|(name, is)| (self.s.keys.of_units(name), &name[..], is)).collect())
             }
-            _ => return self.of_plain_json(of, v, is),
+            _ => return self.of_plain_json(of, v, is, put),
         };
         // Names that are whole numbers come first in JavaScript, the lowest before the others.
         fields.sort_by_key(|(key, ..)| self.s.keys.entry_of(*key).unwrap_or(u64::MAX));
@@ -602,7 +626,9 @@ impl At<'_, '_, '_> {
                 all.push(self.say(&crate::formula::text::quoted(name), by));
                 all.push(self.say(":", Set::EMPTY));
             }
-            all.push(self.of_json(from, is));
+            let step =
+                id.and_then(|id| self.t.written.get(&(id, Some(key))).or_else(|| self.t.written.get(&(id, None))));
+            all.push(self.of_json(from, is, step.copied().or(put)));
         }
         all.push(self.say(if list { "]" } else { "}" }, count));
         let way = if id.is_some() { self.chosen_by(of) } else { Set::EMPTY };
@@ -615,7 +641,7 @@ impl At<'_, '_, '_> {
         }
         along(whole, places, &mut self.t.store.sets)
     }
-    fn of_plain_json(&mut self, of: Option<Of>, v: Val, is: &Written) -> Part {
+    fn of_plain_json(&mut self, of: Option<Of>, v: Val, is: &Written, put: Option<u64>) -> Part {
         let all = match of {
             Some(of) => {
                 let of = self.made(vec![of]);
@@ -635,11 +661,11 @@ impl At<'_, '_, '_> {
                     Some(known) => (known, Set::EMPTY),
                     None => (Part::new(text, all), all),
                 };
-                let inner = letterwise(&inner, as_json).unwrap_or(inner);
+                let inner = Part { put, ..letterwise(&inner, as_json).unwrap_or(inner) };
                 let quote = self.say("\"", quote);
                 return join(&[quote.clone(), inner, quote]);
             }
         };
-        self.say(&text, all)
+        Part { node: of.filter(|_| self.t.wanted.keeps()), put, ..self.say(&text, all) }
     }
 }
