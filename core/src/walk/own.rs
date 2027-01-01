@@ -241,7 +241,8 @@ impl OwnConstants {
             // An entry at the end can have made the list longer, and that is the constant of a list.
             let is_last = matches!((s.length_of(of), key), (Some(length), Val::Number(n)) if n + 1.0 == length);
             let is_longer = is_last && crate::repairs::are_on() && (is_chosen || !Self::is_constant(s, given, at));
-            if is_longer || (is_name && is_value && (is_chosen || !Self::is_constant(s, given, node))) {
+            let is_iterator = s.iterated.is_iterator(id); // It goes on with each next()
+            if is_longer || is_iterator || (is_name && is_value && (is_chosen || !Self::is_constant(s, given, node))) {
                 self.objects.never(id);
             } else {
                 self.objects.wrote(id, s.steps);

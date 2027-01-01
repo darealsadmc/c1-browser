@@ -244,7 +244,7 @@ impl Trial<'_> {
         }
         let peeled = self.peeled(all, &self.made.bare, Asked::Unseen);
         self.made.taken.names = peeled.names;
-        match peeled.unknown.is_empty() {
+        match peeled.unknown.is_empty() && peeled.unsized_lists.is_empty() {
             true => Ok(()),
             false => Err(not("the program holds something that is not in the recording")),
         }
@@ -293,7 +293,7 @@ impl Trial<'_> {
         // Without what each parameter was, or `undefined` could not be given.
         let code = with_turns(&self.made.bare, rounds);
         let peeled = self.peeled(all, &code, Asked::Stops(&held));
-        if !peeled.unknown.is_empty() {
+        if !peeled.unknown.is_empty() || !peeled.unsized_lists.is_empty() {
             return None;
         }
         let params = self.made.taken.params.iter().zip(&peeled.args);

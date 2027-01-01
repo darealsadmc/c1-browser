@@ -97,7 +97,7 @@ impl OnRecorded<'_> {
     }
 
     pub fn go(&self, all: &mut Formulas, asks: &mut Asks) -> Result<Checked, Stop> {
-        let Peeled { lines, call, unknown, cut_texts, names, missing, collections, .. } =
+        let Peeled { lines, call, unknown, unsized_lists, cut_texts, names, missing, collections, .. } =
             self.peeled(all, self.params, Asked::Unseen);
         let after = After::of(all, self.lifted, &self.lifted.runs[self.run]);
         let expected = recorded(all, self.lifted, self.run, &after, &names);
@@ -154,6 +154,9 @@ impl OnRecorded<'_> {
         }
         let is_failed = kind == "threw";
         let detail = if is_failed { said.clone() } else { format!("{said}, but the script got {}", known.text) };
+        if let Some(first) = unsized_lists.first() {
+            return Ok(stopped(NOT_THERE, Some(format!("{first}, and then {detail}"))));
+        }
         if let Some(found) = self.outside(all, &collections, is_failed.then_some(&*said), &detail) {
             return Ok(found);
         }
