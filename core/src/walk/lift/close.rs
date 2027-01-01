@@ -422,8 +422,8 @@ impl Lift<'_> {
             };
             is_it |= is_asked;
             // A program that is decoded where it lies is in the same list as the notes: `(C[i] ^ 77) === 99` asks for the
-            // number, and not whether it was decoded.
-            if is_asked && s.is_decoded(node.cell, seen.iter().copied()) {
+            // number, and not whether it was decoded. So does `C[i] === 99` where an entry needs no decoding.
+            if is_asked && (s.is_decoded(node.cell, seen.iter().copied()) || s.is_in_the_clear(&node)) {
                 return false;
             }
             if is_asked || node.op == Op::Const || !seen.insert(n) {

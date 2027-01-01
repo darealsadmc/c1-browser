@@ -82,6 +82,21 @@ for (const [name, [setup, read]] of Object.entries(FORMS))
     assert.ok(code.split('\n').length <= 13, code);
   });
 
+for (const [name, isClear] of Object.entries({
+  'its end': (i) => i >= 20,
+  'an end with two numbers for one handler, one of them 99': (i) => i >= 16,
+  'its beginning': (i) => i < 4,
+}))
+  test(`a program that is decoded where it lies, but for ${name}`, { skip }, async () => {
+    const script = vm(
+      `const B = [${PROGRAM.map((n, i) => (isClear(i) ? n : n ^ 77))}], seen = []; const isClear = ${isClear};`,
+      'if (!isClear(i) && !seen[i]) { B[i] ^= 77; seen[i] = true; } return B[i];',
+    );
+    const { state, why, code } = await readingFor(script);
+    assert.equal(state, 'checked', why.join('; '));
+    assert.doesNotMatch(code, /stopped|unexplained/, code);
+  });
+
 // Nothing is remembered here, and the address alone decides whether a number is decoded.
 const isOperand = PROGRAM.map(() => true);
 for (let i = 0; i < PROGRAM.length; i += [1, 2, 3, 7].includes(PROGRAM[i]) ? 2 : 1) isOperand[i] = false;

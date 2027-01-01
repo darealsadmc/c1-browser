@@ -10,7 +10,7 @@
 use super::counted::counted_from;
 use super::decoders::{is_identical, Ordered};
 use super::formula::{is_whole, number};
-use super::node::{Op, N, NONE};
+use super::node::{Node, Op, N, NONE};
 use super::place::{Holder, Key, Place, Set, Table};
 use super::state::State;
 use super::words::What;
@@ -190,6 +190,14 @@ impl State<'_> {
         let pairs = pairs_of(self, before, key);
         let mut made = Again { pairs, known: Vec::new(), made: Vec::new() };
         Some((made.of(self, node), made.made))
+    }
+    /// Whether this is a number of a list that remembers, and nothing was decoded at its place by now
+    pub(super) fn is_in_the_clear(&self, node: &Node) -> bool {
+        let is_one = |known: &Remembered| {
+            self.id_of(self.v(node.args[0])).is_some_and(|id| known.lists.contains(&id))
+                && !known.entries.contains_key(&node.cell)
+        };
+        node.op == Op::Cell && number(node.v).is_some() && self.remembered.as_ref().is_some_and(is_one)
     }
     /// Whether one of these calculations gives what was decoded from the number that lay in a place, and remembered
     /// there.
