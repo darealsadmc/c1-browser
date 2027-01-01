@@ -85,6 +85,17 @@ export function errorOf({ error }) {
     number: number && -number,
   };
 }
+/** The name of an error in a narrow column: cut in the middle, and never so that another name could be meant. */
+export function shortError(name, most) {
+  if (name.length <= most) return name;
+  const bare = name.replace(/^ERR_/, '');
+  for (let end = most - 5; end < bare.length - 4; end++) {
+    const [front, back] = [bare.slice(0, 4), bare.slice(-end)];
+    if (![...ERROR_NUMBERS.keys()].some((one) => one !== bare && one.startsWith(front) && one.endsWith(back)))
+      return `${front}…${back}`;
+  }
+  return bare;
+}
 /**
  * What came back for a request. A code and an error can both be there: an answer that the page was not given, or that
  * broke off. `code`: for a narrow column. `state`: 1xx to 5xx, error, pending or unfinished. `text`, `told` and `full`:

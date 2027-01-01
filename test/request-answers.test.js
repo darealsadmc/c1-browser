@@ -6,7 +6,8 @@ import path from 'node:path';
 import test from 'node:test';
 import { routesOf } from '../src/behind.js';
 import { Finder } from '../src/finder.js';
-import { answerOf, errorOf, resultOf } from '../src/names.js';
+import { answerOf, errorOf, resultOf, shortError } from '../src/names.js';
+import { NET_ERRORS } from '../src/net-errors.js';
 import { Session } from '../src/session.js';
 import { slice } from '../src/slice.js';
 import { harness } from '../src/verbs.js';
@@ -144,4 +145,17 @@ test('the code of a WebSocket that a server refused is read from what Chromium s
   assert.equal(end(2, 0, refusal), '403 ERR_FAILED');
   assert.equal(end(2, 0, 'Error in connection establishment: net::ERR_CONNECTION_REFUSED'), 'ERR_FAILED');
   assert.equal(end(0, 1000, refusal), '', 'a server can give any reason when it closes');
+});
+
+test('a name of an error that is cut cannot be taken for another one', () => {
+  const names = [...NET_ERRORS.values()].map((name) => `ERR_${name}`);
+  const short = names.map((name) => shortError(name, 11));
+  assert.equal(new Set(short).size, names.length);
+  assert.equal(shortError('ERR_FAILED', 11), 'ERR_FAILED');
+  assert.equal(shortError('ERR_NAME_NOT_RESOLVED', 11), 'NAME…SOLVED');
+  for (const [k, cut] of short.entries()) {
+    const [front, back] = cut.split('…');
+    const meant = names.filter((name) => name.slice(4).startsWith(front) && name.endsWith(back));
+    if (back) assert.deepEqual(meant, [names[k]]);
+  }
 });

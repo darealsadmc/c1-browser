@@ -73,8 +73,11 @@ const CODE = (c) => ({
   ...Object.fromEntries(MARKS.map((name) => [`a row with ${name}`, over(c[name], c.card, 0.1)])),
 });
 const MARKS = ['mark-red', 'mark-orange', 'mark-yellow', 'mark-green', 'mark-blue'];
+const BAR = 0.2; // How strong the bar behind a name is
 const WORDS = ['ink', 'soft', 'accent', 'good', 'bad', 'differs'];
 const KINDS = ['run', 'take', 'send', 'store', 'message'];
+// Of requests, in a chart where any two can lie on each other. What is wrong never looks like one of them.
+const TYPES = ['page', 'script', 'data', 'image', 'style', 'other'].map((type) => `type-${type}`);
 const isCode = (name) => name.startsWith('syn-');
 const on = (c, names, grounds) =>
   names.flatMap((name) => Object.entries(grounds).map(([ground, colour]) => [`${name} on ${ground}`, contrast(c[name], colour)])); // prettier-ignore
@@ -88,20 +91,29 @@ test('text can be read on all it stands on', () => {
     ...below(4.5, on(c, ['on-chosen'], plain(c, 'chosen'))),
     ...below(4.5, on(c, ['card'], plain(c, 'accent', 'differs'))),
     ...below(4.5, on(c, ['ink'], { 'a part that differs': over(c.differs, c.card, 0.1) })),
+    ...below(
+      4.5,
+      on(
+        c,
+        ['ink', 'soft'],
+        Object.fromEntries(['take', 'send', 'soft'].map((n) => [`a bar of ${n}`, over(c[n], c.card, BAR)])),
+      ),
+    ),
   ]);
 });
 test('marks, the edge of a field and the chosen row are seen', () => {
   const grounds = (c) => plain(c, 'page', 'card', 'stripe', 'hover', 'accent-wash');
   everywhere((c) => [
     ...below(3, on(c, KINDS, grounds(c))),
+    ...below(3, on(c, TYPES, plain(c, 'page', 'card'))),
     ...below(3, on(c, ['edge', ...MARKS], plain(c, 'page', 'card'))),
     ...below(3, on(c, ['chosen'], plain(c, 'card', 'stripe'))),
   ]);
 });
 
 const DISTANT = { all: 15, 'no red': 8, 'no green': 8, 'no blue': 6 };
-test('kinds of events are told apart by everybody', () => {
-  const pairs = KINDS.flatMap((a, k) => KINDS.slice(k + 1).map((b) => [a, b]));
+test('kinds of events, and types of requests, are told apart by everybody', () => {
+  const pairs = [KINDS, [...TYPES, 'bad']].flatMap((all) => all.flatMap((a, k) => all.slice(k + 1).map((b) => [a, b])));
   const near = (c, [a, b]) =>
     Object.entries(DISTANT).flatMap(([sight, least]) => below(least, [[`${a} and ${b}, ${sight}`, distance(c[a], c[b], sight)]])); // prettier-ignore
   everywhere((c) => pairs.flatMap((pair) => near(c, pair)));

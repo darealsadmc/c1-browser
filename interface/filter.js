@@ -4,8 +4,8 @@
 // and the like also tell upper and lower case apart. func: is the name of a function and the address of its script. In
 // "quotes", \" is a quote and \\ a backslash. `host:\=x` has the text `=x`, where `host:=x` is x.
 // `sent:$.event.type=move` is a field inside of the requests, see src/request-fields.js; without `=` any value fits.
-// `status:403,5xx` is one of these, `status:none` a request without a code. `error:*` is any network error, `error:-2`
-// the one with this number.
+// `status:403,5xx` and `type:json,text` are one of these, `status:none` a request without a code. `error:*` is any
+// network error, `error:-2` the one with this number.
 // Whoever filters puts the values into `inside` of the requests before, because reading them takes time.
 import { errorOf, host, opOf, reading, valueOf } from './format.js';
 import { readField, sayField, shownValue } from './request-fields.js';
@@ -121,6 +121,14 @@ function understood(text, isQuoted) {
   // A number names one script, anything else a part of its address.
   if (name === 'script' && /^\d+$/.test(rest)) return { fits: (i) => i.who?.script === Number(rest) };
   if (name === 'script') return { fits: has(FIELDS.src, rest.toLowerCase()) };
+  if (!exactly && name === 'type' && rest.includes(',')) {
+    const each = rest
+      .toLowerCase()
+      .split(',')
+      .filter(Boolean)
+      .map((one) => has(FIELDS.type, one));
+    return { fits: (i) => each.some((fits) => fits(i)) };
+  }
   if (!exactly && Object.hasOwn(FIELDS, name ?? '')) return { fits: has(FIELDS[name], rest.toLowerCase()) };
   const [, pattern] = (!isQuoted && /^\/(.+)\/$/s.exec(text)) || [];
   const part = text.toLowerCase();

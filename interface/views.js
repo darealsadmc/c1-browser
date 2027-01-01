@@ -7,6 +7,7 @@ import { differentAnswers, groupOf, tally } from './event-groups.js';
 import { only } from './filter.js';
 import { barred, grid } from './grid.js';
 import { markColumn, markOf } from './mark-menu.js';
+import { answers, durations, ranked, timesOf, timesSaid, typeKey } from './overview-charts.js';
 import { mostTelling, PARTIES } from './parties.js';
 import { SHOW, choicesOf } from './request-kinds.js';
 import { ON, matches, stopRule } from './rules.js';
@@ -31,6 +32,7 @@ import {
   nameAndPlace,
   resultOf,
   since,
+  shortError,
   spot,
   targetOf,
 } from './format.js';
@@ -383,6 +385,11 @@ export function network(app, items) {
   const isShown = SHOW[app.state.show][1];
   const list = all.filter(isShown);
   const hasState = app.room >= 600; // Without that column the name of an error stands in place of the code
+  const codeOf = (i) => {
+    if (i.status || !i.error) return answerOf(i).code;
+    return hasState ? '—' : shortError(errorOf(i).name, narrow(app) ? 11 : 24);
+  };
+  const codeRoom = hasState ? 0 : maximum(list, (i) => codeOf(i).length) * LETTER + (narrow(app) ? 10 : 22);
   const longest = maximum(all, (i) => errorOf(i)?.name.length ?? 0);
   const anyAnswer = app.anyAnswer.filter((i) => i.kind === 'send' && isShown(i));
   const from = list.reduce((n, i) => Math.min(n, i.at), Infinity);
@@ -436,10 +443,10 @@ export function network(app, items) {
           key: 'status',
           title: 'Code',
           about: 'Code of the answer',
-          width: !hasState && all.some((i) => i.error && !i.status) ? '90px' : narrow(app) ? '40px' : '56px',
+          width: `${Math.max(narrow(app) ? 40 : 56, codeRoom)}px`,
           num: true,
           value: (i) => i.status ?? errorOf(i)?.number,
-          text: (i) => (hasState && !i.status && i.error ? '—' : answerOf(i).code),
+          text: codeOf,
           bad: isFailed,
           cell: (i, code) => {
             const state = { 'data-state': answerOf(i).state };
@@ -1070,7 +1077,16 @@ export function overview(app, items) {
   const isTight = cardRoom(app) < 640; // The name of a host goes first, and its party stands behind it
   const list = scriptRows(app, tallied);
   app.most = maximum(list, (s) => s.ms);
-  const [wideGroup, wideHost] = [maximum(groups, (g) => g.apis), maximum(hosts, (h) => h.up)];
+  // The bars say what the table is sorted by.
+  const barBy = (table, keys) => keys.find((key) => key === app.state.sort[table]?.[0]) ?? keys[0];
+  const [hostBar, groupBar] = [barBy('hosts', ['n', 'down', 'up']), barBy('groups', ['apis', 'n'])];
+  const groupSize = (g) => (groupBar === 'n' ? g.calls : g.apis);
+  const [wideGroup, wideHost] = [maximum(groups, groupSize), maximum(hosts, (h) => h[hostBar])];
+  const times = timesOf(sends);
+  const rankBy = (title, key) =>
+    button(title, () => app.set({ sort: { ...app.state.sort, hosts: [key, true] } }), {
+      'aria-pressed': String(hostBar === key),
+    });
   const cookies = [...Map.groupBy(stores, (i) => `${i.name} ${i.domain}`).values()].map((l) => ({
     last: l.at(-1),
     calls: sum(l, (i) => i.count ?? 1),
@@ -1086,16 +1102,15 @@ export function overview(app, items) {
   return el(
     'div',
     {},
+    app.numbers.draw(app, { items, sends, calls: atLeast(every), from: app.time.from, to: app.time.to }),
+    sends.length > 0 &&
+      block('Requests over time', typeKey(sends), el('div', { class: 'request-time', 'data-own': true })),
+    sends.length > 0 && block('Answers', plural(sends.length, 'request'), answers(sends)),
     el(
       'div',
       { class: 'strip', 'data-key': 'strip' },
       fact('cpu', app.isSampled ? millis(sum(ofKind(alike, 'run'), (g) => g.ms)) : 'not sampled', 'Scripts'),
       fact('APIs', count(api.length), 'API'),
-      fact('API calls', atLeast(every), 'API'),
-      fact('requests', count(sends.length), 'Network'),
-      fact('hosts', count(hosts.length), 'Network'),
-      fact('up', bytes(sum(sends, (i) => i.sent)), 'Network'),
-      fact('down', downOf(sends), 'Network'),
       fact('cookies', count(cookies.length), 'Trace'),
       fact('cookie writes', count(callsIn(stores)), 'Trace'),
       fact('scripts', count(list.length), 'Scripts'),
@@ -1116,66 +1131,37 @@ export function overview(app, items) {
         'Trace',
       ),
     ),
-    el('section', { class: 'lanes', 'data-key': 'Activity', 'data-own': true }),
     el(
       'div',
       { class: 'blocks' },
       block(
-        app.isSampled ? 'Scripts by CPU' : 'Scripts by API calls',
-        plural(list.length, 'script'),
-        grid(app, 'top scripts', {
-          room: cardRoom(app),
-          rows: list,
-          most: 12,
-          sort: [costOf(app), true],
-          attributes: scriptAttributes(app),
-          columns: topColumns(app),
-        }),
-      ),
-      block(
-        'API surface',
-        `${plural(api.length, 'API')}  ${atLeast(every)} calls`,
-        grid(app, 'groups', {
-          room: cardRoom(app),
-          rows: groups,
-          most: 14,
-          attributes: (g) => ({ 'data-query': `API ${only('cat', g.name)}` }),
-          columns: [
-            {
-              key: 'name',
-              title: 'Category',
-              width: narrow(app) ? undefined : 'minmax(0, 130px)',
-              value: (g) => g.name,
-            },
-            {
-              key: 'apis',
-              title: 'APIs',
-              width: '80px',
-              num: true,
-              value: (g) => g.apis,
-              cell: (g) => barred('take', g.apis / wideGroup, count(g.apis)),
-            },
-            EVERY,
-            { key: 'names', title: 'Most used', soft: true, from: 450, value: (g) => g.names },
-          ],
-        }),
-      ),
-      block(
         'Hosts',
-        `${plural(hosts.length, 'host')}  ${plural(sends.length, 'request')}`,
+        el(
+          'span',
+          { class: 'bar' },
+          el('span', {}, plural(hosts.length, 'host')),
+          rankBy('Requests', 'n'),
+          rankBy('Down', 'down'),
+          rankBy('Up', 'up'),
+        ),
         grid(app, 'hosts', {
           room: cardRoom(app),
           rows: hosts,
           most: 14,
-          sort: ['up', true],
+          sort: ['n', true],
           attributes: (h) => ({ 'data-query': `Network ${only('host', h.name)}` }),
           columns: [
             {
               key: 'name',
               title: 'Host',
               value: (h) => h.name,
-              apart: (h) => (isTight ? inOne([h.name, h.party]) : h.name),
-              cell: (h, name) => inTwo(name),
+              cell: (h, name) =>
+                ranked(
+                  h[hostBar] / wideHost,
+                  h.party === PARTIES.first ? 'first' : 'send',
+                  cutInFront(name),
+                  isTight && el('span', { class: 'soft' }, h.party),
+                ),
             },
             {
               key: 'party',
@@ -1185,19 +1171,20 @@ export function overview(app, items) {
               from: isTight && Infinity,
               value: (h) => h.party,
             },
-            { key: 'n', title: 'Req', width: isTight ? '30px' : '44px', num: true, value: (h) => h.n },
+            { key: 'n', title: 'Req', width: isTight ? '38px' : '44px', num: true, value: (h) => h.n },
             {
               key: 'up',
               title: 'Up',
+              from: hostBar === 'up' ? 0 : 500,
               width: isTight ? '62px' : '90px',
               num: true,
               value: (h) => h.up,
               text: (h) => bytes(h.up),
-              cell: (h) => barred('send', h.up / wideHost, bytes(h.up)),
             },
             {
               key: 'down',
               title: 'Down',
+              from: hostBar === 'up' ? 500 : 0,
               width: isTight ? '56px' : '70px',
               num: true,
               value: (h) => h.down,
@@ -1210,6 +1197,7 @@ export function overview(app, items) {
             ].map(([key, title, word]) => ({
               key,
               title,
+              from: 500,
               about: { net: 'Requests with a network error' }[key] ?? `Requests with a code of ${title}`,
               width: isTight ? '24px' : '34px',
               num: true,
@@ -1218,6 +1206,47 @@ export function overview(app, items) {
               cell: (h, n) => el('span', { 'data-query': n && `Network ${only('host', h.name)} ${word}` }, n),
             })),
           ],
+        }),
+      ),
+      sends.length > 0 && block('Duration', timesSaid(times), durations(times)),
+      block(
+        'API surface',
+        `${plural(api.length, 'API')}  ${atLeast(every)} calls`,
+        grid(app, 'groups', {
+          room: cardRoom(app),
+          rows: groups,
+          most: 14,
+          attributes: (g) => ({ 'data-query': `API ${only('cat', g.name)}` }),
+          columns: [
+            {
+              key: 'name',
+              title: 'Category',
+              width: narrow(app) ? undefined : 'minmax(0, 190px)',
+              value: (g) => g.name,
+              cell: (g, name) => ranked(groupSize(g) / wideGroup, 'take', el('span', {}, name)),
+            },
+            {
+              key: 'apis',
+              title: 'APIs',
+              width: '80px',
+              num: true,
+              value: (g) => g.apis,
+            },
+            EVERY,
+            { key: 'names', title: 'Most used', soft: true, from: 450, value: (g) => g.names },
+          ],
+        }),
+      ),
+      block(
+        app.isSampled ? 'Scripts by CPU' : 'Scripts by API calls',
+        plural(list.length, 'script'),
+        grid(app, 'top scripts', {
+          room: cardRoom(app),
+          rows: list,
+          most: 12,
+          sort: [costOf(app), true],
+          attributes: scriptAttributes(app),
+          columns: topColumns(app),
         }),
       ),
       ...(app.behind ? behindBlocks(app, app.behind, block, cardRoom(app)) : []),

@@ -2,7 +2,7 @@
 // filters.
 import { withoutAnswer } from './answer-filter.js';
 import { agents } from './agents.js';
-import { Lanes, Strip } from './charts.js';
+import { TimeColumns } from './charts.js';
 import { functionDetail, siteDetail, stackDetail } from './calls-detail.js';
 import { Code } from './code-panes.js';
 import { columnMenu, hideMenu, menuCloses } from './column-menu.js';
@@ -27,7 +27,7 @@ import { keptList } from './recordings.js';
 import { searchView } from './search-view.js';
 import { hangFlow } from './flow-graph.js';
 import { hangGraph } from './graph.js';
-import { bytes, clock, codeName, count, el, host, plural, say, setGiven, since } from './format.js';
+import { bytes, clock, codeName, count, el, host, KINDS, plural, say, setGiven, since } from './format.js';
 import { ROW, tsv } from './grid.js';
 import { morphChildren } from './morph.js';
 import { PARTIES } from './parties.js';
@@ -35,6 +35,9 @@ import { request } from './platform.js';
 import { markView, rail, VIEWS } from './rail.js';
 import { hasMarked, isMarked, listenForMarks, markedText } from './rows-in-sight.js';
 import { Palette } from './palette.js';
+import { KeyNumbers } from './overview-charts.js';
+import { SHOW, TYPES, typeOf } from './request-kinds.js';
+import { Counts } from './time-columns.js';
 import { parseRules } from './rules.js';
 import { apis, block, breakpoints, network, overview, scripts, trace } from './views.js';
 import { blindBlock } from './blind-view.js';
@@ -514,8 +517,13 @@ function pickTime(from, to) {
   app.set({ span: 'drag', range: [from, to], head: null });
 }
 const goTo = (at) => app.set({ head: at });
-const lanes = new Lanes(pickTime, goTo);
-const strip = new Strip(pickTime, goTo);
+const strip = new TimeColumns('strip-chart', pickTime);
+const requestChart = new TimeColumns('request-chart', pickTime); // Of the overview
+const KIND_SERIES = Object.entries(KINDS).map(([colour, title]) => ({ title, colour }));
+const TYPE_SERIES = Object.entries(TYPES).map(([type, [title]]) => ({ title, colour: `type-${type}` }));
+const kindCounts = new Counts(KIND_SERIES.length, (i) => Object.keys(KINDS).indexOf(i.kind));
+const typeCounts = [0, 1].map(() => new Counts(TYPE_SERIES.length, (i) => Object.keys(TYPES).indexOf(typeOf(i))));
+app.numbers = new KeyNumbers();
 $('strip').append(strip.node);
 
 const policy = window.trustedTypes?.createPolicy('c1-worker', {
@@ -840,6 +848,7 @@ function chosenItems() {
   const areMuted = pins.of(siteName()).muted.length > 0;
   drawSources(areMuted ? passing(mine, typed()).length - fitting.length : 0);
   setStart(start);
+  app.listed = `${app.state.page} ${query}`; // Which events these are
   const whole = span === 0 || span === '0';
   app.counts = countCalls(query, fits, (i) => here(i) && (!i.world || worlds), [
     whole ? 0 : from,
@@ -855,15 +864,30 @@ function chosenItems() {
   return { list, fitting, from, to: Math.max(to, from + 1), start, alone };
 }
 
+let charted = {}; // The requests in the chart, and the list they are from, which is the same until something changes
 function drawStrip(all, start, end, range) {
   const { head, tab } = app.state;
-  // The overview has the same in more detail, as long as it shows everything.
-  $('strip').hidden = !all.length || (tab === 'Overview' && !range && head === null);
+  // The overview has the same in more detail.
+  strip.node.hidden = tab === 'Overview';
   $('head').hidden = head === null;
   if (head !== null) $('head').textContent = `t ${since(head, start)} ×`;
   morphChildren($('stretches'), stretchBar(app, start));
   $('stretches').hidden = !$('stretches').childElementCount;
-  strip.set({ items: all, from: start, to: Math.max(end, start + 1), range, head });
+  $('strip').hidden = !all.length || (strip.node.hidden && head === null && $('stretches').hidden);
+  const time = { name: app.listed, from: start, to: Math.max(end, start + 1), range, head };
+  const isNetwork = tab === 'Network';
+  strip.node.classList.toggle('is-tall', isNetwork);
+  if (!isNetwork && tab !== 'Overview') {
+    // A press goes to a moment here. In Network it picks the column.
+    strip.set({ ...time, items: all, counts: kindCounts, series: KIND_SERIES, what: 'event', isRoot: true, put: goTo });
+    return;
+  }
+  const show = isNetwork ? app.state.show : 'all';
+  if (charted.all !== all || charted.show !== show)
+    charted = { all, show, items: all.filter((i) => i.kind === 'send' && SHOW[show][1](i)) };
+  const requests = { ...time, items: charted.items, series: TYPE_SERIES, what: 'request', isOpen: true };
+  if (isNetwork) strip.set({ ...requests, counts: typeCounts[0] });
+  else requestChart.set({ ...requests, counts: typeCounts[1] });
 }
 
 // One event back or on, among those that pass the filter.
@@ -1510,7 +1534,8 @@ function drawView() {
   if (names.hasFunctions || (tab === 'Scripts' && marks.hasScripts))
     digests.wantAll(items.length).then((isNew) => isNew && later(0));
   giveNames();
-  const { list, fitting, from, to, start, alone } = chosenItems();
+  const { list, fitting, from, to, alone } = chosenItems();
+  app.time = { from, to };
   if (tab === 'Code') {
     findScripts(page === 'all' ? null : current()?.id, items.length, true);
     app.state.code ??= busiest();
@@ -1573,9 +1598,8 @@ function drawView() {
     );
   seen = app.state.head;
   if (tab === 'Overview') {
-    const box = view.querySelector('.lanes');
-    if (lanes.node.parentNode !== box) box.append(lanes.node);
-    lanes.set({ items: list, from, to, start, head: app.state.head, isSampled: app.isSampled });
+    const box = view.querySelector('.request-time');
+    if (box && requestChart.node.parentNode !== box) box.append(requestChart.node);
     look(only, items.length);
   }
 }
@@ -1993,7 +2017,10 @@ onkeydown = (e) => {
   if (e.key === 'Escape') {
     if (document.activeElement === $('find')) $('find').blur();
     else if ($('detail').hidden && app.state.head !== null) app.set({ head: null });
-    else choose(null);
+    else if ($('detail').hidden && app.state.span === 'drag') {
+      $('span').value = '0';
+      app.set({ span: 0, range: null });
+    } else choose(null);
     return;
   }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {

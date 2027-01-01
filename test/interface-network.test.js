@@ -119,7 +119,7 @@ test('in a narrow window the code stays and the head says the error', { skip, ti
   const shown = await c1(titles);
   assert.ok(shown.includes('Code') && !shown.includes('State'), shown.join());
   assert.equal(await c1(cell('denied', 'Code')), '403');
-  assert.equal(await c1(cell('unknown', 'Code')), 'ERR_NAME_NOT_RESOLVED');
+  assert.equal(await c1(cell('unknown', 'Code')), 'NAME…SOLVED');
   const title = await c1(
     `document.querySelector('#view .row [title^="ERR_NAME"] > [data-state="error"]').parentElement.title`,
   );
@@ -218,8 +218,9 @@ for (const width of [1440, 1000]) {
     const c1 = await opened(t, `${width},900`, 'Overview', longNames());
     await c1.send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
     await c1(`document.querySelector('#view [data-grid="hosts"]').scrollIntoView()`);
-    const hosts = await until('the hosts', () => c1(column('hosts', 'Host')), (all) => all.length === HOSTS.length); // prettier-ignore
-    assert.deepEqual(hosts.map(([name]) => name.split('  ')[0]).toSorted(), HOSTS.toSorted()); // prettier-ignore
+    const names = `[...document.querySelectorAll('#view [data-grid="hosts"] .cut')].map((n) => [n.innerText, n.scrollWidth <= n.clientWidth])`;
+    const hosts = await until('the hosts', () => c1(names), (all) => all.length === HOSTS.length); // prettier-ignore
+    assert.deepEqual(hosts.map(([name]) => name).toSorted(), HOSTS.toSorted());
     assert.ok(hosts.every(([, isWhole]) => isWhole), JSON.stringify(hosts)); // prettier-ignore
   });
 }
@@ -243,22 +244,4 @@ test('an image that cannot be drawn keeps no place in its row', { skip, timeout:
   await until('the picture', () => c1(`document.querySelectorAll('#view .small canvas').length`), (n) => n === 1); // prettier-ignore
   const at = await until('the broken one', () => c1(begins), (all) => all['/broken.img'] === all['/plain0']); // prettier-ignore
   assert.ok(at['/dot.img'] > at['/plain0'], 'beside its picture');
-});
-
-test('a bar of the activity has a round length', { skip, timeout: 60_000 }, async (t) => {
-  const site = new Site(`${FROM}/`);
-  for (let n = 0; n < 8; n++) site.wait(97).request(null, `${FROM}/${n}`);
-  const c1 = await opened(t, '1440,900', 'Network', site.end());
-  await c1(`[...document.querySelectorAll('#tabs button')].find((b) => b.textContent === 'Overview').click()`);
-  await until('the chart', () => c1(`document.getElementById('lanes')?.clientWidth`), (width) => width > 0); // prettier-ignore
-  // What it writes when it draws itself again
-  const words = await c1(`(() => {
-    const words = [];
-    const draw = CanvasRenderingContext2D.prototype.fillText;
-    CanvasRenderingContext2D.prototype.fillText = function (...all) { words.push(all[0]); draw.apply(this, all); };
-    document.getElementById('lanes').onpointerleave();
-    CanvasRenderingContext2D.prototype.fillText = draw;
-    return words;
-  })()`);
-  assert.deepEqual(words.filter((s) => s.startsWith('peak')), ['peak 1 request per 5 ms']); // prettier-ignore
 });
