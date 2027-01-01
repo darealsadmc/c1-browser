@@ -40,7 +40,8 @@ import { apis, block, breakpoints, network, overview, scripts, trace } from './v
 import { blindBlock } from './blind-view.js';
 import { notTaken, settingsView } from './settings-view.js';
 import { forgetEvents, knowEvents } from './event-groups.js';
-import { Stock } from './stock.js';
+import { Passed, Stock } from './stock.js';
+import { givenNames } from './names.js';
 import { timeline } from './timeline-view.js';
 import { SmallPictures } from './small-pictures.js';
 import { stretchBar, stretchDiff } from './stretches.js';
@@ -62,6 +63,7 @@ import { Visits } from './visits.js';
 const $ = (id) => document.getElementById(id);
 const items = [];
 const stock = new Stock(items);
+const passed = new Passed();
 let totals = []; // The engine's own numbers of calls, without who made them
 let pages = [];
 let status = null;
@@ -664,6 +666,7 @@ function read(files, recording) {
   worker?.terminate();
   items.length = 0;
   stock.forget();
+  passed.forget();
   forgetEvents({ areReplaced: true });
   waiting.clear(); // Nobody answers them any more
   jobs.clear();
@@ -802,6 +805,17 @@ const stockHere = () => stock.of(`${app.state.page} ${current()?.id} ${!!opened}
 const setStart = (start) => {
   app.start = start === Infinity ? 0 : start;
 };
+const isOfWorlds = (query) => /\bworld:/.test(query);
+// What a filter leaves of these events. Brave runs scripts of its own in pages, such as its blocker. They are not the
+// site's; `world:` shows them.
+function passing(list, query) {
+  const { start, hasWorlds } = stockHere();
+  const worlds = isOfWorlds(query);
+  if (!query && !hasWorlds) return list;
+  const fits = filterOf(query);
+  const from = [start, givenNames(), insides.data, marks.round];
+  return passed.of(list, query, from, (i) => (!i.world || worlds) && fits(i, start));
+}
 function chosenItems() {
   const { span, range, head, tab } = app.state;
   const query = wanted();
@@ -814,22 +828,17 @@ function chosenItems() {
   putInside(insideOf(query));
   const fits = filterOf(query);
   const other = withoutAnswer(query);
-  // Brave runs scripts of its own in pages, such as its blocker. They are not the site's; `world:` shows them.
-  const worlds = /\bworld:/.test(query);
-  const passing = (words, isIn) =>
-    words || (stored.hasWorlds && !worlds)
-      ? mine.filter((i) => (!i.world || worlds) && (!words || isIn(i, start)))
-      : mine;
-  const fitting = passing(query, fits);
+  const worlds = isOfWorlds(query);
+  const fitting = passing(mine, query);
   // At a chosen moment the views show what had happened by then. The trace also shows what came after, paler.
   const until = head !== null && tab !== 'Trace' ? Math.min(head, to) : to;
   const isWhole = from <= start && until >= end;
   const inTime = (all) => (isWhole ? all : all.filter((i) => i.at >= from && i.at <= until));
   const list = inTime(fitting);
   // For the numbers on the buttons of Network: what there is beside the code that was chosen.
-  app.anyAnswer = other === query ? list : inTime(passing(other, filterOf(other)));
-  const plain = pins.of(siteName()).muted.length > 0 && filterOf(typed());
-  drawSources(plain ? mine.filter((i) => (!i.world || worlds) && plain(i, start)).length - fitting.length : 0);
+  app.anyAnswer = other === query ? list : inTime(passing(mine, other));
+  const areMuted = pins.of(siteName()).muted.length > 0;
+  drawSources(areMuted ? passing(mine, typed()).length - fitting.length : 0);
   setStart(start);
   const whole = span === 0 || span === '0';
   app.counts = countCalls(query, fits, (i) => here(i) && (!i.world || worlds), [
@@ -859,9 +868,10 @@ function drawStrip(all, start, end, range) {
 
 // One event back or on, among those that pass the filter.
 function stepEvent(way) {
-  const { fitting } = chosenItems();
-  if (!fitting.length) return;
-  const all = fitting.toSorted((a, b) => a.at - b.at || a.id - b.id);
+  const query = wanted();
+  putInside(insideOf(query));
+  const all = passing(stockHere().inOrder, query);
+  if (!all.length) return;
   const chosen = all.findIndex((i) => i.id === app.state.chosen);
   const now =
     chosen >= 0
@@ -1708,7 +1718,7 @@ function findChosen() {
   isLost = false;
   if (turnedAt > lostAt) return;
   for (const [name, { rows, attributes }] of inView()) {
-    const at = rows.findIndex((r) => attributes?.(r)?.chosen);
+    const at = chosenIn(rows, attributes);
     if (at >= 0) {
       placed = at;
       return reveal(name, at);
@@ -1719,11 +1729,14 @@ function findChosen() {
 // drawing: there the row stays where it was found, or is not named.
 const LONG = 20_000;
 let placed = -1;
+const isChosen = (row, attributes) => !!row && !!attributes?.(row)?.chosen;
+// Where the chosen row is, or -1. It is looked for first where it was the last time.
+const chosenIn = (rows, attributes) =>
+  isChosen(rows[placed], attributes) ? placed : rows.findIndex((r) => isChosen(r, attributes));
 function drawPlace() {
   const [table, other] = $('view').querySelectorAll('[data-grid]'); // Of several none is the one that is meant
   const { rows, attributes } = (!other && app.grids.get(table?.dataset.grid)) || {};
-  const isChosen = (row) => !!row && !!attributes?.(row)?.chosen;
-  if (rows && !isChosen(rows[placed])) placed = rows.length < LONG ? rows.findIndex(isChosen) : -1;
+  if (rows) placed = rows.length < LONG || isChosen(rows[placed], attributes) ? chosenIn(rows, attributes) : -1;
   $('place').textContent = rows
     ? placed < 0
       ? plural(rows.length, 'row')
@@ -1734,12 +1747,11 @@ function drawPlace() {
 function step(by) {
   const tables = inView();
   for (const [name, { rows, attributes }] of tables) {
-    const all = rows.map((r) => attributes?.(r) ?? {});
-    const at = all.findIndex((a) => a.chosen);
+    const at = chosenIn(rows, attributes);
     if (at < 0 && tables.length > 1) continue;
-    const next = Math.max(0, Math.min(all.length - 1, at + by));
-    if (!all.length || next === at) return;
-    const { chosen, ...data } = all[next];
+    const next = Math.max(0, Math.min(rows.length - 1, at + by));
+    if (!rows.length || next === at) return;
+    const { chosen, ...data } = attributes?.(rows[next]) ?? {};
     openRow(Object.fromEntries(Object.entries(data).map(([k, v]) => [k.replace('data-', ''), String(v)])));
     reveal(name, next);
     return;
