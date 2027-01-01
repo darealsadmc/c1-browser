@@ -22,7 +22,7 @@ test('events stand on one clock, open with a click and are cut with a drag', { s
   const browser = await start(t, { args: ['--window-size=1400,900'] });
   const c1 = await browser.open(`${server.url}#Timeline`);
   const rows = () => c1(`[...document.querySelectorAll('#view .row')].map((r) => [...r.children].map((c) => c.innerText.trim()))`); // prettier-ignore
-  const chip = (name) => c1(`[...document.querySelectorAll('.chips button')].find((b) => b.textContent === '${name}').click()`); // prettier-ignore
+  const chip = (name) => c1(`[...document.querySelectorAll('#view .chips button')].find((b) => b.textContent === '${name}').click()`); // prettier-ignore
   // The pointer goes down at `from` and up at `to`, parts of the width of the last line.
   const drag = (from, to = from) => c1(`(() => {
     const line = [...document.querySelectorAll('#view .track')].at(-1);

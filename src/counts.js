@@ -8,8 +8,21 @@ export const newCalls = (count) => (count > 1 && (count & (count - 1)) === 0 ? c
 export const callsOf = (item) => (item.how === 'kept reading' ? 0 : (item.count ?? 1));
 export const callsIn = (items) => items.reduce((n, i) => n + callsOf(i), 0);
 
-// A request without an answer, or with one that says no.
+// A request that ended in a network error, or with an answer that says no.
 export const isFailed = (item) => !!item.error || item.status >= 400;
+
+/** How many requests had a code of 4xx or 5xx, and how many a network error. One request can have both. */
+export const failuresIn = (requests) => ({
+  client: requests.filter((i) => i.status >= 400 && i.status < 500).length,
+  server: requests.filter((i) => i.status >= 500).length,
+  net: requests.filter((i) => i.error).length,
+});
+// The same for agents, without what there was none of. `failed` is the field for all of them together.
+export function failuresSaid(requests, failed) {
+  const { client, server, net } = failuresIn(requests);
+  const all = { [failed]: requests.filter(isFailed).length, answers_4xx: client, answers_5xx: server, net_errors: net };
+  return Object.fromEntries(Object.entries(all).filter(([, n]) => n));
+}
 
 // Without a single run the recording has no CPU time at all, which is not the same as 0 ms.
 export const isSampled = (items) => items.some((i) => i?.kind === 'run');

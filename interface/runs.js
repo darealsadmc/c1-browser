@@ -2,7 +2,7 @@
 import { apart } from './apart.js';
 import { fromFiles } from './files.js';
 import { filterOf } from './filter.js';
-import { opOf, resultOf, targetOf } from './names.js';
+import { answerOf, opOf, resultOf, targetOf } from './names.js';
 import { partyOf } from './parties.js';
 import { Reader } from './reader.js';
 import { readInside } from './read-inside.js';
@@ -130,7 +130,17 @@ function briefly({ is, lane, a, b, fields, restless }, n) {
   };
 }
 function sideOf({ item, items, calls, since }) {
-  const { id, args, status, who, stack } = item;
+  const { id, args, who, stack } = item;
   const values = [...new Set(items.map((i) => i.value).filter((v) => v !== undefined))].slice(0, VALUES);
-  return { id, since, calls, args, status, who, stack, values, url: item.kind === 'send' ? item.url : undefined };
+  return {
+    id,
+    since,
+    calls,
+    args,
+    status: item.kind === 'send' ? answerOf(item).text : undefined,
+    who,
+    stack,
+    values,
+    url: item.kind === 'send' ? item.url : undefined,
+  };
 }

@@ -56,7 +56,7 @@ test(
       await click(the('#view .row', path));
       await shows('.request-head .address', new RegExp(path));
     };
-    const form = (half) => the(`${half} .body-bar select`);
+    const form = (half) => the(`${half} .forms select`);
     const titles = (half) => c1(`[...${form(half)}.options].map((o) => o.text)`);
 
     // A form: a name and a value each, with the reading behind the value it went into.
@@ -64,10 +64,10 @@ test(
     await shows(`${SENT} dl`, /^name\s+a b\s+agent\s+Mozilla/);
     assert.equal(await c1(`${the(`${SENT} dd`, 'Mozilla')}.firstChild.textContent`), AGENT);
     await until('the mark', () => shown(`${SENT} .note`), (s) => s === 'Navigator.userAgent'); // prettier-ignore
-    assert.deepEqual(await titles(SENT), ['Form', 'Text', 'Hex']);
+    assert.deepEqual(await titles(HALF[0]), ['Form', 'Text', 'Hex']);
     const facts = await shown(`${SENT} .body-facts`);
     assert.equal(facts.replace(/\s+/g, ' '), `application/x-www-form-urlencoded SHA-256 ${sha(FORM)}`);
-    await choose(form(SENT), 'Text');
+    await choose(form(HALF[0]), 'Text');
     await shows(`${SENT} .lines`, /name=a\+b&agent=Mozilla%2F5\.0/);
 
     // Its other parts: the query with a name that is there twice, and all of it as it went over the wire.
@@ -78,12 +78,12 @@ test(
     assert.match(raw, /^POST https:\/\/shop\.example\/form\?tag=x%20y&tag=z&empty=\n/);
     assert.ok(raw.includes('\nx-kind: one\n') && raw.endsWith(`\n\n${FORM}`), raw);
     await click(the(`${HALF[1]} [role="tab"]`, 'Raw'));
-    assert.ok((await shows(`${GOT} pre`, /^200\n/)).endsWith(`x-served: here\n\n${CODE}`));
+    assert.ok((await shows(`${GOT} pre`, /^200 OK\n/)).endsWith(`x-served: here\n\n${CODE}`));
 
     // A script is laid out, coloured, and folds.
     await click(the(`${HALF[1]} [role="tab"]`, 'Body'));
     await shows(`${GOT} .lines`, /return a \+ 1/);
-    assert.deepEqual(await titles(GOT), ['Code', 'Text', 'Hex']);
+    assert.deepEqual(await titles(HALF[1]), ['Code', 'Text', 'Hex']);
     assert.match(
       (await shown(`${GOT} .body-facts`)).replace(/\s+/g, ' '),
       new RegExp(`^text/javascript br SHA-256 ${sha(CODE)}$`),
@@ -103,7 +103,7 @@ test(
     // A value inside a value is opened, and a plain text keeps its lines and its brackets.
     await open('wrapped');
     await click(the(`${HALF[0]} [role="tab"]`, 'Body')); // The part that was open stays open: Raw
-    await choose(form(SENT), 'Decoded');
+    await choose(form(HALF[0]), 'Decoded');
     await shows(`${SENT} .lines`, /"width": 1920/);
     await over(the(`${SENT} .line`, '1920'), '1920');
     await shows(`${SENT} .body-foot`, /^\$\["d \(base64\)"\]\.screen\.width\s/);
@@ -111,7 +111,7 @@ test(
 
     // The path under the pointer can be searched as it stands there; a fold and a branch of the tree open and close.
     await open('deep');
-    await choose(form(SENT), 'JSON');
+    await choose(form(HALF[0]), 'JSON');
     await shows(`${SENT} .lines`, /"kind": "move"/);
     await over(the(`${SENT} .line`, 'words'), 'words');
     const path = /^\S+(?: \S+)*?(?=\s{2}|\n|$)/.exec(await shows(`${SENT} .body-foot`, /odd name/))[0];
@@ -126,7 +126,7 @@ test(
     await click(the(`${SENT} button.turn`));
     await shows(`${SENT} .lines`, /… \d+ lines/);
     await click(the(`${SENT} button.turn`));
-    await choose(form(SENT), 'Tree');
+    await choose(form(HALF[0]), 'Tree');
     const branch = the(`${SENT} .branch > summary`, 'odd name');
     await shows(`${SENT} .whole-tree`, /yes: true/);
     await click(branch);

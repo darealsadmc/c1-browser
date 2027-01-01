@@ -129,16 +129,19 @@ export class BodyView {
     spellcheck: 'false',
   });
 
-  constructor({ app, ask, half, open }) {
+  // forms: where the choice of the form stands, if not in the line above the body.
+  constructor({ app, ask, half, open, forms }) {
     this.#app = app;
     this.#ask = ask;
     this.#half = half;
     this.#open = open;
     const copy = el('button', { type: 'button', class: 'plain', title: 'Copy the body in this form', onclick: (e) => app.copy(this.#copied(), e.target) }, 'Copy'); // prettier-ignore
     const apart = el('button', { type: 'button', class: 'plain', title: 'Take the marked text or the whole body apart in Bytes', onclick: () => this.#takeApart(app) }, 'Bytes'); // prettier-ignore
-    const bar = el('div', { class: 'body-bar' }, this.#forms, this.#find, this.#count, apart, copy);
+    const bar = el('div', { class: 'body-bar' }, this.#find, this.#count, this.#facts, apart, copy);
+    if (forms) forms.replaceChildren(this.#forms);
+    else bar.prepend(this.#forms);
     this.#whole.onclick = () => this.#showAll();
-    this.node = el('div', { class: 'body-view' }, bar, this.#facts, this.#box, this.#whole, this.#foot);
+    this.node = el('div', { class: 'body-view' }, bar, this.#box, this.#whole, this.#foot);
     this.#box.addEventListener('click', (e) => (this.#pressed = e), true);
     this.#forms.onchange = () => {
       chosen.set(this.#key, this.#forms.value);

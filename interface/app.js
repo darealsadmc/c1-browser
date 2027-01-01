@@ -1,5 +1,6 @@
 // The C1 page: one state and its views. The worker sends what happened; the views show the part that passes the
 // filters.
+import { withoutAnswer } from './answer-filter.js';
 import { agents } from './agents.js';
 import { Lanes, Strip } from './charts.js';
 import { functionDetail, siteDetail, stackDetail } from './calls-detail.js';
@@ -15,10 +16,12 @@ import { keptTable } from './kept.js';
 import { diffView, runDetail } from './diff-view.js';
 import { Digests } from './script-digests.js';
 import { Jobs } from './jobs.js';
-import { Layout } from './layout.js';
+import { ListEnd } from './list-end.js';
+import { halfNow, Layout } from './layout.js';
 import { Latest } from './latest.js';
-import { codeNavigator, codeTree } from './navigator.js';
-import { fileNavigator, filesOf } from './file-tree.js';
+import { scriptsOf } from './navigator.js';
+import { filesOf } from './file-tree.js';
+import { NowAndThen, sourceList, sourceOf, sourceRows } from './sources-list.js';
 import { FollowAgent } from './follow-agent.js';
 import { keptList } from './recordings.js';
 import { searchView } from './search-view.js';
@@ -37,14 +40,15 @@ import { apis, block, breakpoints, network, overview, scripts, trace } from './v
 import { blindBlock } from './blind-view.js';
 import { notTaken, settingsView } from './settings-view.js';
 import { forgetEvents, knowEvents } from './event-groups.js';
-import { Stock } from './stock.js';
+import { Passed, Stock } from './stock.js';
+import { givenNames } from './names.js';
 import { timeline } from './timeline-view.js';
 import { SmallPictures } from './small-pictures.js';
 import { stretchBar, stretchDiff } from './stretches.js';
 import { Course, opcodesByName, placeSaid, tracerView } from './tracer-view.js';
 import { BytesView } from './bytes-view.js';
-import { Sources, sourcesOf } from './pins.js';
-import { sourceBar, sourceMenu } from './source-bar.js';
+import { Sources, sourcesOf, termFor } from './pins.js';
+import { mutedButton, sourceBar, sourceMenu } from './source-bar.js';
 import { FilterPanel } from './filter-panel.js';
 import { RequestColumns } from './request-columns.js';
 import { Names } from './given-names.js';
@@ -59,6 +63,7 @@ import { Visits } from './visits.js';
 const $ = (id) => document.getElementById(id);
 const items = [];
 const stock = new Stock(items);
+const passed = new Passed();
 let totals = []; // The engine's own numbers of calls, without who made them
 let pages = [];
 let status = null;
@@ -111,9 +116,9 @@ const app = {
     show: 'all',
     part: 'scripts',
     lines: 'script',
-    nav: 'code',
     surface: '',
     party: '',
+    source: '',
     counted: false,
     into: false,
     how: 'tree',
@@ -138,6 +143,11 @@ const app = {
     Object.assign(app.state, more);
     refused = null;
     draw();
+  },
+  // A button of a view changes the filter.
+  filterBy(query) {
+    $('find').value = query;
+    app.set({ query });
   },
   // With `query`, only what fits it is shown. Such a filter was not typed, so it ends with the view it was made for.
   open(tab, query, isStep = true) {
@@ -356,6 +366,8 @@ const app = {
     code.follow(who);
     return [];
   },
+  // The edge between the halves of a request.
+  edgeOfHalves: (node) => layout.edge(node, halfNow),
   // A request below its list or beside it.
   arrange() {
     layout.open('below', !layout.isOpen('below'));
@@ -379,6 +391,7 @@ const OF_PLACE = [
   'query',
   'picked',
   'party',
+  'source',
   'show',
   'part',
   'lines',
@@ -552,21 +565,24 @@ let bytesTool = null;
 const names = new Names((ms) => later(ms));
 const digests = new Digests(ask);
 const marks = new Marks(names, { digests, tell: (news) => worker?.postMessage(news) });
-const compared = new Latest(ask, (ms) => later(ms), 5000);
-const found = new Latest(ask, (ms) => later(ms), 5000);
-const ended = new Latest(ask, (ms) => later(ms), 5000);
-const surfaced = new Latest(ask, (ms) => later(ms), 5000);
+const compared = new Latest(ask, (ms) => again(ms), 5000);
+const found = new Latest(ask, (ms) => again(ms), 5000);
+const ended = new Latest(ask, (ms) => again(ms), 5000);
+const surfaced = new Latest(ask, (ms) => again(ms), 5000);
 const pins = new Sources(localStorage);
-const insides = new Latest(ask, (ms) => later(ms), 5000);
-const requestColumns = new RequestColumns(localStorage, new Latest(ask, (ms) => later(ms), 5000));
+const insides = new Latest(ask, (ms) => again(ms), 5000);
+const requestColumns = new RequestColumns(localStorage, new Latest(ask, (ms) => again(ms), 5000));
 app.smallPictures = new SmallPictures(ask);
 const filterPanel = new FilterPanel((query) => {
   $('find').value = query;
   app.set({ query, picked: false });
 });
-const backed = new Latest(ask, (ms) => later(ms), 5000);
-const blinded = new Latest(ask, (ms) => later(ms), 5000); // What the recording cannot tell
-const stacked = new Latest(ask, (ms) => later(ms), 2500);
+const backed = new Latest(ask, (ms) => again(ms), 5000);
+const blinded = new Latest(ask, (ms) => again(ms), 5000); // What the recording cannot tell
+const stacked = new Latest(ask, (ms) => again(ms), 2500);
+const listed = new Latest(ask, (ms) => again(ms), 5000); // The functions for the list of sources
+const fileTree = new NowAndThen((ms) => again(ms));
+const scriptList = new NowAndThen((ms) => again(ms));
 const code = new Code({ app, ask, dock: $('dock') });
 // A request can take the place below the table, where the pane for code is otherwise.
 const isBelow = () => document.body.classList.contains('below') && !$('detail').hidden;
@@ -591,8 +607,14 @@ function busiest() {
 const MOST = 2000;
 let cost = 0;
 const nextDraw = new Planned(draw);
+const listEnd = new ListEnd($('view'));
 function later(ms) {
-  nextDraw.in(Math.max(ms, Math.min(cost * 5, MOST)));
+  nextDraw.in(Math.max(ms, Math.min(cost * 3, MOST)));
+}
+// For a question that is to be asked again because the recording has grown. A paused view has no use for that, and the
+// drawing would let in what the pause holds back.
+function again(ms) {
+  if (ms <= 0 || !app.state.paused) later(ms);
 }
 
 function hear({ data }) {
@@ -623,7 +645,7 @@ function hear({ data }) {
   if (pages.some((p) => p.id === status?.front)) front = status.front;
   trouble = data.trouble ?? (data.state ? '' : trouble);
   if (status && status.behind < 1e6) ready = true;
-  if (!app.state.paused) later(300);
+  if (!app.state.paused) later(0);
 }
 
 // Stays in the page until something else is read, because nothing else will come.
@@ -644,6 +666,7 @@ function read(files, recording) {
   worker?.terminate();
   items.length = 0;
   stock.forget();
+  passed.forget();
   forgetEvents({ areReplaced: true });
   waiting.clear(); // Nobody answers them any more
   jobs.clear();
@@ -664,6 +687,7 @@ function read(files, recording) {
   app.state.code = undefined;
   code.forget();
   stacked.forget();
+  listed.forget();
   ended.forget();
   insides.forget();
   surfaced.forget();
@@ -700,6 +724,7 @@ function read(files, recording) {
     head: null,
     query: '',
     party: '',
+    source: '',
     focus: null,
     a: null,
     closed: new Set(),
@@ -722,7 +747,8 @@ const current = () =>
   pages.at(-1);
 
 // What was typed and what was picked beside it are one filter.
-const typed = () => [app.state.query, app.state.party && term('party', app.state.party)].filter(Boolean).join(' ');
+const typed = () =>
+  [app.state.query, app.state.party && term('party', app.state.party), app.state.source].filter(Boolean).join(' ');
 // What a person pinned or muted belongs to the site, also in another recording of it.
 const siteName = () => (app.state.page === 'all' || !current() ? '' : host(current().url));
 const wanted = () => [typed(), ...pins.hiding(siteName())].filter(Boolean).join(' ');
@@ -730,11 +756,17 @@ function togglePin(list, source) {
   pins.toggle(siteName(), list, source);
   app.set({});
 }
+const isListed = () => layout.isOpen('sources') && innerWidth >= 900;
+// The pinned ones and the one that is the filter stand above the view only while their list is closed.
 function drawSources(hidden) {
-  const box = $('sources');
-  const nodes = el('div', {}, ...sourceBar(app, pins.of(siteName()), { toggle: togglePin, hidden }));
-  box.hidden = !nodes.childElementCount;
-  morphChildren(box, nodes);
+  const now = pins.of(siteName());
+  const fill = (box, ...nodes) => {
+    box.hidden = !nodes.length;
+    morphChildren(box, el('div', {}, ...nodes));
+  };
+  const muted = now.muted.length ? [mutedButton(now, { toggle: togglePin, hidden })] : [];
+  fill($('sources'), ...(isListed() ? [] : [...sourceBar(app, now, { toggle: togglePin }), ...muted]));
+  fill($('muted'), ...(isListed() ? muted : []));
 }
 const timeSaid = () => {
   const { span, range, head } = app.state;
@@ -773,6 +805,17 @@ const stockHere = () => stock.of(`${app.state.page} ${current()?.id} ${!!opened}
 const setStart = (start) => {
   app.start = start === Infinity ? 0 : start;
 };
+const isOfWorlds = (query) => /\bworld:/.test(query);
+// What a filter leaves of these events. Brave runs scripts of its own in pages, such as its blocker. They are not the
+// site's; `world:` shows them.
+function passing(list, query) {
+  const { start, hasWorlds } = stockHere();
+  const worlds = isOfWorlds(query);
+  if (!query && !hasWorlds) return list;
+  const fits = filterOf(query);
+  const from = [start, givenNames(), insides.data, marks.round];
+  return passed.of(list, query, from, (i) => (!i.world || worlds) && fits(i, start));
+}
 function chosenItems() {
   const { span, range, head, tab } = app.state;
   const query = wanted();
@@ -784,18 +827,18 @@ function chosenItems() {
   const [from, to] = span === 'drag' ? range : [Number(span) ? Math.max(start, end - span) : start, end];
   putInside(insideOf(query));
   const fits = filterOf(query);
-  // Brave runs scripts of its own in pages, such as its blocker. They are not the site's; `world:` shows them.
-  const worlds = /\bworld:/.test(query);
-  const fitting =
-    query || (stored.hasWorlds && !worlds)
-      ? mine.filter((i) => (!i.world || worlds) && (!query || fits(i, start)))
-      : mine;
+  const other = withoutAnswer(query);
+  const worlds = isOfWorlds(query);
+  const fitting = passing(mine, query);
   // At a chosen moment the views show what had happened by then. The trace also shows what came after, paler.
   const until = head !== null && tab !== 'Trace' ? Math.min(head, to) : to;
   const isWhole = from <= start && until >= end;
-  const list = isWhole ? fitting : fitting.filter((i) => i.at >= from && i.at <= until);
-  const plain = pins.of(siteName()).muted.length > 0 && filterOf(typed());
-  drawSources(plain ? mine.filter((i) => (!i.world || worlds) && plain(i, start)).length - fitting.length : 0);
+  const inTime = (all) => (isWhole ? all : all.filter((i) => i.at >= from && i.at <= until));
+  const list = inTime(fitting);
+  // For the numbers on the buttons of Network: what there is beside the code that was chosen.
+  app.anyAnswer = other === query ? list : inTime(passing(mine, other));
+  const areMuted = pins.of(siteName()).muted.length > 0;
+  drawSources(areMuted ? passing(mine, typed()).length - fitting.length : 0);
   setStart(start);
   const whole = span === 0 || span === '0';
   app.counts = countCalls(query, fits, (i) => here(i) && (!i.world || worlds), [
@@ -825,9 +868,10 @@ function drawStrip(all, start, end, range) {
 
 // One event back or on, among those that pass the filter.
 function stepEvent(way) {
-  const { fitting } = chosenItems();
-  if (!fitting.length) return;
-  const all = fitting.toSorted((a, b) => a.at - b.at || a.id - b.id);
+  const query = wanted();
+  putInside(insideOf(query));
+  const all = passing(stockHere().inOrder, query);
+  if (!all.length) return;
   const chosen = all.findIndex((i) => i.id === app.state.chosen);
   const now =
     chosen >= 0
@@ -883,7 +927,7 @@ async function look(page, count) {
   const early = looked.page === page ? looked.at + 2500 - Date.now() : 0;
   if (early > 0) {
     // Nothing else may happen that would draw the page again.
-    later(early);
+    again(early);
     return;
   }
   if (looked.page !== page) app.left = app.change = null;
@@ -923,9 +967,9 @@ function giveNames() {
 
 async function findScripts(page, count, families) {
   if (sourced.page === page && sourced.count === count && (sourced.families || !families)) return;
-  const early = sourced.page === page && sourced.families === families ? sourced.at + 1000 - Date.now() : 0;
+  const early = sourced.page === page && (sourced.families || !families) ? sourced.at + 1000 - Date.now() : 0;
   if (early > 0) {
-    later(early);
+    again(early);
     return;
   }
   const mine = { page, count, families, at: Date.now() };
@@ -956,7 +1000,7 @@ async function findTrace(count) {
   if (app.traced?.asking === question) return;
   const early = app.traced?.question === question ? app.traced.at + 1500 - Date.now() : 0;
   if (early > 0) {
-    later(early);
+    again(early);
     return;
   }
   app.traced = { ...app.traced, asking: question };
@@ -1103,6 +1147,7 @@ function draw() {
   const began = performance.now();
   drawSites();
   drawState();
+  $('state').dataset.recorder = broken || trouble ? 'bad' : status?.recording ? 'on' : 'off';
   drawStops();
   drawAgent();
   if (!$('filter-panel').hidden) filterPanel.follow(app.state.query);
@@ -1121,6 +1166,7 @@ function draw() {
   inSight = choice;
   if (owed.length) payHeights();
   findChosen();
+  drawPlace();
   cost = performance.now() - began;
   followAgent();
 }
@@ -1276,70 +1322,76 @@ function searchMarked() {
   field.select();
 }
 
-// The tree beside the view. It is about the whole page and what passes the filter.
+// The list beside the view. It is about the whole page: what passes the filter would change it under the pointer.
+const NO_STACKS = { functions: [], scripts: [] };
 function drawNavigator() {
-  const isOpen = layout.isOpen('nav') && innerWidth >= 900;
+  const isOpen = isListed();
   $('nav').hidden = !isOpen;
-  $('naved').setAttribute('aria-pressed', String(layout.isOpen('nav')));
+  $('naved').setAttribute('aria-pressed', String(layout.isOpen('sources')));
   if (!isOpen || !ready) return;
-  findScripts(app.state.page === 'all' ? null : current()?.id, items.length, true);
-  stacked.want({ ask: 'stacked', ...about(), script: undefined }, items.length);
-  const { unfolded, search, tab } = app.state;
+  const page = app.state.page === 'all' ? undefined : current()?.id;
+  findScripts(app.state.page === 'all' ? null : page, items.length, true); // As the views ask, or each throws away the answer of the other
+  listed.want({ ask: 'stacked', page }, items.length);
+  const { unfolded, search, source, tab } = app.state;
   const { around } = code.view;
-  const chosen = tab === 'Code' ? { script: app.state.code, function: around?.from } : {};
   const turn = (key) => {
     const next = new Set(unfolded);
     if (!next.delete(key)) next.add(key);
     app.set({ unfolded: next });
   };
-  const isFiles = app.state.nav === 'files';
-  const how = { turned: unfolded, find: search, turn };
-  const { rows, table } = isFiles
-    ? fileNavigator(app, { ...how, hosts: filesOf(ofPage(), app.sources), chosen: { ...chosen, id: app.state.chosen } })
-    : codeNavigator(app, {
-        ...how,
-        tree: codeTree(app.sources, stacked.data ?? { functions: [], scripts: [] }),
-        chosen,
-      });
-  const chips = [
-    ['code', 'Code'],
-    ['files', 'Files'],
-  ].map(([key, title]) =>
-    el(
-      'button',
-      { type: 'button', 'aria-pressed': String(key === app.state.nav), onclick: () => app.set({ nav: key }) },
-      title,
-    ),
-  );
-  const sought = isFiles ? 'file or folder' : 'function or script';
+  const rows = sourceRows({
+    pinned: pins.of(siteName()).pinned,
+    hosts: fileTree.of(page, [stockHere().items, app.sources], filesOf),
+    scripts: scriptList.of(page, [app.sources, listed.data ?? NO_STACKS], scriptsOf),
+    turned: unfolded,
+    find: search,
+  });
+  const chosen = {
+    source,
+    id: app.state.chosen,
+    ...(tab === 'Code' && { script: app.state.code, function: around?.from }),
+  };
   morphChildren(
     $('nav'),
     el(
       'div',
       {},
-      el('div', { class: 'chips', role: 'group', 'data-key': 'chips' }, ...chips),
       el('input', {
         type: 'search',
         'data-key': 'find',
-        placeholder: `Go to: ${sought}`,
+        placeholder: 'Find host, file, script, function',
         title: 'Key g',
-        'aria-label': `Find a ${sought}`,
+        'aria-label': 'Find a source',
         spellcheck: 'false',
         autocomplete: 'off',
         oninput: (e) => app.set({ search: e.target.value }),
       }),
-      table,
+      sourceList(app, { rows, chosen, turn, unpin: (one) => togglePin('pinned', one) }),
     ),
   );
+  const rowAt = (e) => rows.find((r) => r.key === e.target.closest('[data-nav]')?.dataset.nav);
   $('nav').onclick = (e) => {
-    const row = !e.target.closest('.turn') && rows.find((r) => r.key === e.target.closest('[data-nav]')?.dataset.nav);
+    const row = !e.target.closest('button') && rowAt(e);
     if (!row) return;
-    if (row.type === 'host' || row.type === 'folder') turn(row.key);
+    if (row.type === 'part' || row.type === 'folder') turn(row.key);
+    else if (row.type === 'host' || row.type === 'pin') onlySource(termFor(sourceOf(row)));
     else if (row.type === 'file' && row.script === undefined) choose(row.ids.at(-1));
     else if (row.type === 'file') app.code({ script: row.script });
     else app.code(row.type === 'script' ? { script: row.id } : { ...row.who, offset: row.who.range?.[0] });
   };
+  $('nav').oncontextmenu = (e) => {
+    const row = rowAt(e);
+    const one = row && sourceOf(row);
+    if (!one) return;
+    e.preventDefault();
+    sourceMenu(pins.of(siteName()), [one], { toggle: togglePin, x: e.clientX, y: e.clientY });
+  };
   fillGrids($('nav'));
+}
+// A second press on the same one shows all of them again. A view that no filter changes gives way to one it does.
+function onlySource(words) {
+  if (['Code', 'Bytes', ...UNFILTERED].includes(app.state.tab)) app.open('Network');
+  app.set({ source: app.state.source === words ? '' : words });
 }
 
 // A part of the filter that cannot be understood is marked and not used.
@@ -1494,8 +1546,7 @@ function drawView() {
     blinded.want({ ask: 'blind', page: only }, items.length);
   }
   if (tab === 'Fingerprint') surfaced.want({ ask: 'surfaces', ...about() }, items.length);
-  const { scrollTop, scrollHeight, clientHeight } = view;
-  const atEnd = scrollTop > 0 && scrollTop + clientHeight > scrollHeight - ROW;
+  const atEnd = listEnd.isThere;
   show(
     {
       Overview: overview,
@@ -1511,7 +1562,7 @@ function drawView() {
   if (tab === 'Fingerprint') hangPictures(app, view.querySelector('.pictures'), surfaced.data?.pictures ?? []);
   if (tab === 'Execution') hangGraph(app, view.querySelector('.graph-box'));
   // Somebody at the end of a list follows it.
-  if (atEnd && ['Trace', 'Network'].includes(tab)) view.scrollTop = view.scrollHeight;
+  if (atEnd && ['Trace', 'Network'].includes(tab)) listEnd.follow();
   if (tab === 'Trace' && app.state.head !== seen)
     reveal(
       'trace',
@@ -1551,6 +1602,7 @@ function choose(id) {
   box.hidden = !id;
   arranged();
   if (id) lose();
+  else later(0); // Its row is no longer the chosen one
   if (id && docked() && !items[id - 1]?.who) code.follow();
   if (id) detail(box, items[id - 1], { app, ask, choose, item: (id) => items[id - 1], close: () => choose(null) });
   arrive();
@@ -1619,13 +1671,19 @@ function followStep() {
     if (at >= 0) reveal(name, at);
   }
 }
-// Scrolls just so far that this row of a table is in sight.
+// Scrolls just so far that this row of a table is in sight, and not at all when it is: a list does not move below the
+// pointer because somebody pressed a row. One from far below comes to the middle.
 function reveal(name, row) {
   const box = $('view').querySelector(`[data-grid="${name}"]`);
   const view = scrollerOf(box) ?? $('view');
-  const top = box.getBoundingClientRect().top - view.getBoundingClientRect().top + row * ROW;
-  if (top < 60) view.scrollTop += top - 60;
-  else if (top > view.clientHeight - 2 * ROW) view.scrollTop += top - view.clientHeight / 2;
+  const above = view.getBoundingClientRect().top;
+  const top = box.getBoundingClientRect().top - above + row * ROW;
+  const head = box.parentNode.querySelector('.head'); // It lies over the rows that were scrolled below it
+  const from = head ? head.getBoundingClientRect().bottom - above : 0;
+  const below = top + ROW - view.clientHeight;
+  if (top < from) view.scrollTop += top - from;
+  else if (below > ROW) view.scrollTop += top - view.clientHeight / 2;
+  else if (below > 0) view.scrollTop += below;
 }
 // The chosen row is in sight after it was chosen and after the room for the table changed, but not again while somebody
 // scrolls.
@@ -1653,24 +1711,47 @@ const lose = () => {
   lostAt = performance.now();
   later(0);
 };
+// The tables of the view. The one of the sources is beside it.
+const inView = () => [...app.grids].filter(([name]) => $('view').querySelector(`[data-grid="${name}"]`));
 function findChosen() {
   if (!isLost) return;
   isLost = false;
   if (turnedAt > lostAt) return;
-  for (const [name, { rows, attributes }] of app.grids) {
-    const at = rows.findIndex((r) => attributes?.(r)?.chosen);
-    if (at >= 0 && $('view').querySelector(`[data-grid="${name}"]`)) return reveal(name, at);
+  for (const [name, { rows, attributes }] of inView()) {
+    const at = chosenIn(rows, attributes);
+    if (at >= 0) {
+      placed = at;
+      return reveal(name, at);
+    }
   }
+}
+// The last line says which row of the table is chosen, and how many there are. A long table is not searched at each
+// drawing: there the row stays where it was found, or is not named.
+const LONG = 20_000;
+let placed = -1;
+const isChosen = (row, attributes) => !!row && !!attributes?.(row)?.chosen;
+// Where the chosen row is, or -1. It is looked for first where it was the last time.
+const chosenIn = (rows, attributes) =>
+  isChosen(rows[placed], attributes) ? placed : rows.findIndex((r) => isChosen(r, attributes));
+function drawPlace() {
+  const [table, other] = $('view').querySelectorAll('[data-grid]'); // Of several none is the one that is meant
+  const { rows, attributes } = (!other && app.grids.get(table?.dataset.grid)) || {};
+  if (rows) placed = rows.length < LONG || isChosen(rows[placed], attributes) ? chosenIn(rows, attributes) : -1;
+  $('place').textContent = rows
+    ? placed < 0
+      ? plural(rows.length, 'row')
+      : `row ${count(placed + 1)} of ${count(rows.length)}`
+    : '';
 }
 // Up and down go through the table the chosen row is in.
 function step(by) {
-  for (const [name, { rows, attributes }] of app.grids) {
-    const all = rows.map((r) => attributes?.(r) ?? {});
-    const at = all.findIndex((a) => a.chosen);
-    if (at < 0 && app.grids.size > 1) continue;
-    const next = Math.max(0, Math.min(all.length - 1, at + by));
-    if (!all.length || next === at) return;
-    const { chosen, ...data } = all[next];
+  const tables = inView();
+  for (const [name, { rows, attributes }] of tables) {
+    const at = chosenIn(rows, attributes);
+    if (at < 0 && tables.length > 1) continue;
+    const next = Math.max(0, Math.min(rows.length - 1, at + by));
+    if (!rows.length || next === at) return;
+    const { chosen, ...data } = attributes?.(rows[next]) ?? {};
     openRow(Object.fromEntries(Object.entries(data).map(([k, v]) => [k.replace('data-', ''), String(v)])));
     reveal(name, next);
     return;
@@ -1729,7 +1810,7 @@ document.addEventListener('click', (e) => {
 $('view').onclick = (e) => {
   // Text that was just marked is meant for copying.
   if (hasMarked(e)) return;
-  const row = e.target.closest('.row');
+  const row = e.target.closest('[data-query], .row'); // A number in a row can lead to a filter of its own
   if (row) openRow(row.dataset);
 };
 // How the value under the pointer was made: one the VM held, or one it gave to the browser.
@@ -1764,7 +1845,7 @@ const release = () =>
   }, 30);
 onpointerup = release;
 onpointercancel = release;
-$('site').onchange = (e) => app.set({ page: e.target.value || null });
+$('site').onchange = (e) => app.set({ page: e.target.value || null, source: '' });
 $('span').onchange = (e) => app.set({ span: e.target.value, head: null });
 $('party').append(
   el('option', { value: '' }, 'All parties'),
@@ -1787,7 +1868,7 @@ $('pause').onclick = () => {
   $('pause').setAttribute('aria-pressed', String(app.state.paused));
   $('pause').title = app.state.paused ? 'Resume view' : 'Freeze view (recording continues)';
   $('pause').setAttribute('aria-label', app.state.paused ? 'Resume' : 'Pause');
-  if (!app.state.paused) draw();
+  draw(); // Also for a pause: a drawing that was planned before it would come in the middle of it
 };
 // --- The box that goes everywhere
 const press = (id) => () => $(id).click();
@@ -1796,7 +1877,7 @@ const ACTIONS = [
   ['New tab from here', 't', () => openTab()],
   ['Close the tab', 'x', () => closeTab()],
   ['Code pane', 'c', press('docked')],
-  ['Navigator', 'b', () => showNavigator(!layout.isOpen('nav'))],
+  ['Sources', 'b', () => showNavigator(!layout.isOpen('sources'))],
   ['List of views: icons or names', 'm', () => fold()],
   ['Request below or beside the list', '', () => app.arrange()],
   ['Filter', '/', () => $('find').focus()],
@@ -1807,7 +1888,7 @@ const ACTIONS = [
       $('find').value = '';
       $('party').value = '';
       $('span').value = '0';
-      app.set({ query: '', party: '', span: 0, range: null, head: null });
+      app.set({ query: '', party: '', source: '', span: 0, range: null, head: null });
     },
   ],
   ['Search the recording', 'Ctrl+Shift+F', () => searchMarked()],
@@ -1868,10 +1949,10 @@ $('turn-back').onclick = () => turn(-1);
 $('turn-on').onclick = () => turn(1);
 $('docked').onclick = () => app.setDock(!layout.isOpen('dock'));
 const showNavigator = (isOpen) => {
-  layout.open('nav', isOpen);
+  layout.open('sources', isOpen);
   draw();
 };
-$('naved').onclick = () => showNavigator(!layout.isOpen('nav'));
+$('naved').onclick = () => showNavigator(!layout.isOpen('sources'));
 $('head').onclick = () => app.set({ head: null });
 $('keep').onclick = async () => {
   await request('keep');
@@ -1946,7 +2027,7 @@ onkeydown = (e) => {
   else if (e.key === '.' || e.key === ',') stepEvent(e.key === '.' ? 1 : -1);
   else if (e.key === '/') $('find').focus();
   else if (e.key === 'c') app.setDock(!layout.isOpen('dock'));
-  else if (e.key === 'b') showNavigator(!layout.isOpen('nav'));
+  else if (e.key === 'b') showNavigator(!layout.isOpen('sources'));
   else if (e.key === 'g') {
     showNavigator(true);
     $('nav').querySelector('input')?.focus();
@@ -1961,10 +2042,8 @@ onkeydown = (e) => {
   e.preventDefault();
 };
 layout.apply();
-layout.edge($('split'), 'aside');
-layout.edge($('dock-edge'), 'dock');
-layout.edge($('below-edge'), 'below');
-layout.edge($('nav-edge'), 'nav');
+const EDGES = { split: 'aside', 'dock-edge': 'dock', 'below-edge': 'below', 'nav-edge': 'sources' };
+for (const [id, name] of Object.entries(EDGES)) layout.edge($(id), () => name);
 addEventListener('resize', () => {
   layout.apply();
   arranged();

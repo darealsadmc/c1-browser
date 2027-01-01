@@ -22,6 +22,8 @@ allowed
 anonymous
 answer
 answers
+answers_4xx
+answers_5xx
 answers_came
 api
 apis
@@ -295,6 +297,7 @@ named
 names
 near
 nearly_sent
+net_errors
 never
 never_ran
 never_reached

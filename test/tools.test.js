@@ -129,6 +129,8 @@ test('overview and slice count the same requests as failed', async (t) => {
   const recording = file('failed.c1rec', site.end());
   const { pages } = await call('overview', { recording });
   assert.equal(pages[0].sends[0].failed, 2);
+  const { answers_4xx, answers_5xx, net_errors } = pages[0].sends[0];
+  assert.deepEqual([answers_4xx, answers_5xx, net_errors], [1, 1, undefined]);
   const { rows } = await call('slice', { recording, view: 'hosts' });
   assert.equal(rows[0].failed, 2);
 });

@@ -52,8 +52,9 @@ function moveClicked(box, had, list, nameOf) {
 
 // list: what the rows come from; while it is the same one, a number means the same row. from, to: those in sight.
 // make(n): the element of a row. textsOf(n): its texts as they are copied. partsOf(element): the elements that show
-// them. nameOf(thing): what tells it from the others, for a list whose things are made anew.
-export function fillRows(box, { list, count, from, to, make, textsOf, partsOf, nameOf }) {
+// them. nameOf(thing): what tells it from the others, for a list whose things are made anew. isStill: a row of the same
+// list never looks different, so those that are there need no second look while somebody scrolls.
+export function fillRows(box, { list, count, from, to, make, textsOf, partsOf, nameOf, isStill }) {
   const isSame = lists.get(box)?.list === list;
   const marked = getSelection();
   const { anchorNode, anchorOffset } = marked;
@@ -76,7 +77,7 @@ export function fillRows(box, { list, count, from, to, make, textsOf, partsOf, n
   }
   for (let n = from; n < to; n++) {
     const old = had.get(n);
-    if (old && isKept(old)) rows.set(n, old);
+    if (old && ((isSame && isStill) || isKept(old))) rows.set(n, old);
     else if (old) {
       morph(old, make(n));
       rows.set(n, old);

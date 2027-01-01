@@ -40,7 +40,8 @@ function again(){return look('word')}`,
   '/plain': ['text/plain', 'ok'],
   '/closed': ['text/plain', 'ok'],
 };
-const row = (text) => `[...document.querySelectorAll('.row')].find(r => r.innerText.includes(${JSON.stringify(text)}))`;
+const row = (text) =>
+  `[...document.querySelectorAll('#view .row')].find(r => r.innerText.includes(${JSON.stringify(text)}))`;
 const press = (text) =>
   `[...document.querySelectorAll('button')].find(b => b.textContent === ${JSON.stringify(text)}).click()`;
 const textOf = (id) => `document.getElementById('${id}').innerText`;
