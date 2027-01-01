@@ -18,18 +18,8 @@ const HASH = `function f(s) { let h = 0x811c9dc5;
   for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }`;
 // Its highest bit is set, so `>>>` and `>>` differ.
 const hash = compile(HASH, { seed: 4 }).source(['foobar']);
-// `wrong` in the place of a calculation while something is done.
-async function planted(sign, wrong, job) {
-  const right = CALC[sign];
-  CALC[sign] = wrong;
-  try {
-    return await job();
-  } finally {
-    CALC[sign] = right;
-  }
-}
 
-test('the same recording gives the same numbers, and a mistake in the analysis changes them', { skip }, async (t) => {
+test('the same recording gives the same numbers, and one of which less is read gives others', { skip }, async (t) => {
   const file = await traceFile(t, hash);
   const read = async () => numbersOf([await readSaved(file)]);
   const before = await read();
@@ -38,20 +28,23 @@ test('the same recording gives the same numbers, and a mistake in the analysis c
   assert.equal(before[`saved ${name} says1 explained`], before[`saved ${name} says1 steps`]);
   assert.equal(before[`saved ${name} values odd`], 0);
   assert.deepEqual(heldAgainst(before, await read()), { lines: [], worse: false });
-  const failed = (error) => numbersOf([{ name, part: 'saved', failed: error.message }]);
-  const { lines, worse } = heldAgainst(before, await planted('+', (a, b) => a + b + 1, () => read().catch(failed))); // prettier-ignore
-  assert.equal(worse, true, lines.join('\n'));
-  // A usual trace does not hold what `^` gave, so nothing shows this one. docs/BENCHMARK.md says so.
-  assert.equal(heldAgainst(before, await planted('^', (a, b) => a | b, read)).worse, false);
+  fs.copyFileSync(await traceFile(t, compile(HASH, { seed: 4 }).source(['foo'])), file);
+  const { lines, worse } = heldAgainst(before, await read());
+  assert.ok(
+    lines.some((line) => line.startsWith('WORSE') && line.includes('says1 explained')),
+    lines.join('\n'),
+  );
+  assert.equal(worse, true);
 });
 
 // `(a >>> b) | 0` agrees with itself: formulas, answers and the state stay as they are.
-test('a mistake in the table of calculations is seen against the values of V8', { skip }, async () => {
+test('a mistake in the table of calculations is seen against the values of V8', { skip }, async (t) => {
   const [records] = await traceOf(hash, undefined, undefined, undefined, { isWhole: true });
   const right = valuesOf(records);
   assert.equal(right.odd, 0);
   assert.ok(right.compared > 100);
-  const wrong = await planted('>>>', (a, b) => (a >>> b) | 0, () => valuesOf(records)); // prettier-ignore
+  t.mock.method(CALC, '>>>', (a, b) => (a >>> b) | 0);
+  const wrong = valuesOf(records);
   assert.ok(wrong.odd > 0);
   const numbers = (values) => numbersOf([{ name: 'a', part: 'own', values }]);
   assert.equal(changesSince(numbers(right), numbers(wrong)).worse, true);

@@ -11,10 +11,10 @@ use super::super::memory::MOST_PASSED;
 use super::super::moved::changer_of;
 use super::super::names::{is_index, Program};
 use super::super::node::{Kind as Made, Node, Op, CHAR, LOOKED_UP, N, NONE};
-use super::super::place::{Holder, Keys, Place, BOXES};
+use super::super::place::{Holder, Key, Keys, Place, BOXES};
 use super::super::remembered::is_memory_at;
 use super::super::same_code::work_of;
-use super::super::state::{Called, Frame, State};
+use super::super::state::{Called, Copied, Frame, State};
 use super::super::values_before::Name as ValueName;
 use super::super::words::{What, Word};
 use super::close::{is_register, Ending};
@@ -303,6 +303,26 @@ impl Lift<'_> {
         let is_new = n.cell.is_some() && !(is_in_turn && is_entry) && is_memory;
         if is_new && !self.stretch().writes.has(place) && !self.taken_away.has(node) && !self.was_taken(holder, at) {
             self.stretch_mut().reads.set(place, n.v);
+        }
+        if let (Some(id), true) = (holder, is_index(at)) {
+            self.reads_copied(s, id, n.cell.key(), n.v);
+        }
+    }
+    // `((...all) => all[0])(...list)`: V8 hands over the whole list, so only its copy shows what lay in it.
+    fn reads_copied(&mut self, s: &State, copy: Holder, key: Key, v: Val) {
+        let Some(Copied { from, at, epoch }) = s.copied.get(&copy).copied() else { return };
+        let length = s.lengths.get(&from).copied().unwrap_or(0.0);
+        let Some(key) = key.checked_sub(at).filter(|key| epoch == s.epoch && f64::from(*key) < length) else { return };
+        let stretch = self.stretch_mut();
+        let is_in = |place: At| matches!(place, At::Cell(cell) if [copy, from].contains(&cell.holder()));
+        let is_moved = [copy, from].iter().any(|id| stretch.shifted.contains_key(id));
+        if is_moved || stretch.writes.iter().any(|(place, _)| is_in(place)) {
+            return;
+        }
+        let place = At::Cell(Place::new(from, key));
+        if !stretch.reads.has(place) {
+            stretch.reads.set(place, v);
+            stretch.began.get_or_insert_with(Default::default).set(place, v);
         }
     }
     // The same for a function that is no part of the VM but whose text the program has

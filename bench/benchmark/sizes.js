@@ -12,6 +12,7 @@ import { traceOf } from '../../src/step-traces.js';
 import { vmOpener } from '../../src/vm-recording.js';
 import { scoreLayer, scoreProgram } from './analyse.js';
 import { runChild, watchMemory } from './child.js';
+import { solved } from './inside.js';
 import { changesSince } from './numbers.js';
 import { FORMS, sizedVm } from './size-vm.js';
 
@@ -65,9 +66,9 @@ async function measure(name) {
     });
     const vm = await vmOpener(null)(file);
     say({ stage: 'code', seconds: seconds() });
-    const code = vm.code(1);
+    const code = solved(vm);
     say({ stage: 'score', seconds: seconds(), megabytes: Math.round(process.resourceUsage().maxRSS / 1024) });
-    say({ stage: 'done', layer: scoreLayer(made.layer, [INPUTS[0]], vm.lifted, code), program: scoreProgram(code, vm.lifted.globals, test, INPUTS) }); // prettier-ignore
+    say({ stage: 'done', layer: scoreLayer(made.layer, [INPUTS[0]], code), program: scoreProgram(code, test, INPUTS) });
   } finally {
     fs.rmSync(folder, { recursive: true, force: true });
   }
