@@ -233,3 +233,18 @@ test('a call that changes a list is made once', { skip }, async () => {
     assert.equal(new Set(calls.map(({ step }) => step)).size, calls.length, code);
   }
 });
+
+// Who reads from a list that was moved reads something else with other inputs, and so does all that is made of it.
+const MOVED = {
+  'const l = [1, 2, 3]; l[0] = 4; l.reverse(); out((l[2] + 1) * 2);': ['list', 'store', 'reverse', '+', '*'],
+  'const l = [1, 2, 3]; l[r * 3 | 0] = 9; l[0] = 5; out((l[0] + 1) * 2);': ['*', '|', 'list', 'store', 'store', 'item', '+', '*'], // prettier-ignore
+  'const l = [1, 2, 3]; out((l[0] + 1) * 2);': [],
+};
+test('what comes out of a list that was moved is calculated', { skip }, async () => {
+  for (const [code, want] of Object.entries(MOVED)) {
+    const records = await traced(`const r = Math.random(), out = (v) => Symbol.for(r + ':' + v); ${code}`);
+    const { lines } = sliceInCore(records, threadsOf(records)[0], (v) => String(v).includes(':'));
+    const made = lines.map(({ op, name }) => (op === 'method' ? name : op));
+    assert.deepEqual(made.toSorted(), [...want, '+', '+'].toSorted(), code);
+  }
+});

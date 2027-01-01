@@ -55,6 +55,8 @@ const MORE = {
   'a list beside a prototype without entries': { does: `const p = {}, o = Object.create(p); p.a = 1; const a = []; ${w(1, 'a[0] = 1; a[1] = 2')} a.shift();`, read: 'a[0]', by: 'w1' },
   'many values for a function that changes nothing': { does: `const o = {}; ${w(1, 'o.a = 1')} Math.max.apply(null, new Uint8Array(400));`, read: 'o.a', by: 'w1' },
   'the same value through a part': { does: `${BYTES} const b = a.subarray(1); ${w(1, 'a[1] = 5')} ${w(2, 'b[0] = 5')}`, read: 'a[1]', by: 'w2' },
+  'bytes of which another array shows two, and a name': { does: `${BYTES} const b = new Uint16Array(a.buffer); ${w(1, 'b[0] = 5')} a.tag = 1;`, read: 'b[0]', by: 'w1' },
+  'an entry far behind the others, once more, and then a push': { does: `const a = []; ${w(1, 'a[200] = 5')} ${w(2, 'a[200] = 5')} a.push(1);`, read: 'a[200]', by: 'w2' },
   'the same value through the first array': { does: `${BYTES} const b = a.subarray(1); ${w(1, 'b[0] = 5')} ${w(2, 'a[1] = 5')}`, read: 'b[0]', by: 'w2' },
   'an object that became a number': { does: `const o = {}; ${w(1, 'o.a = 2')} Number(o);`, read: 'o.a', by: 'w1' },
   'the prototype of a new object': { does: `const o = {}; ${w(1, 'o.a = 2')} Object.create(o);`, read: 'o.a', by: 'w1' },

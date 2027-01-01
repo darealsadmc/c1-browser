@@ -33,9 +33,6 @@ impl At<'_, '_, '_> {
         let (lists, mut known) = self.known();
         let own = lists.all(id, &mut known);
         let Some(view) = view else {
-            if !self.t.over.contains_key(&id) {
-                return own;
-            }
             let own = own.into_iter().map(|(key, of)| {
                 let is = self.v(of);
                 (key, self.or_written(id, key, Some(of), is).unwrap_or(of))
@@ -178,7 +175,7 @@ impl At<'_, '_, '_> {
         });
         for id in [one, other] {
             if self.t.in_together.insert(id, all) == Some(all) {
-                continue;
+                continue; // All that came into it since then is there already, see mark()
             }
             let fields: Vec<Of> =
                 self.t.lists.fields.get(&id).map_or(Vec::new(), |own| own.iter().map(|(_, of)| *of).collect());

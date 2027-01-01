@@ -82,6 +82,7 @@ export const TRAPS = {
   'reverse': { does: `${LIST} a.reverse();`, read: 'a[0]', by: 'w2', sure: true },
   'sort': { does: `${LIST} a.sort((x, y) => y - x);`, read: 'a[0]', by: 'w2', sure: true },
   'sort with equal values': { does: `const a = []; ${w(1, 'a[0] = 7')} ${w(2, 'a[1] = 7; a[2] = 1')} a.sort((x, y) => x - y);`, read: 'a[1]', by: 'uncertain' },
+  'sort with NaN of two kinds': { does: `const zero = [0][0], a = []; ${w(1, 'a[0] = NaN')} ${w(2, 'a[1] = 0 / zero')} a.sort();`, read: 'a[0]', by: 'uncertain' },
   'sort that writes while it sorts': { does: `${LIST} let n = 0; a.sort((x, y) => { if (!n++) w3(); return y - x; }); function w3() { a[0] = 5; }`, read: 'a[0]', by: 'uncertain' },
   'sort of something with holes': { does: `const a = [3, , 1]; ${w(1, 'a[4] = 2')} a.sort();`, read: 'a[1]', by: 'w1' },
   'fill': { does: `${LIST} ${w(3, 'a.fill(6)')}`, read: 'a[0]', by: 'w3' },
