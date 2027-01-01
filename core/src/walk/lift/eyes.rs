@@ -504,6 +504,25 @@ impl Lift<'_> {
     }
 
     // ---- Built-in functions
+    // `f(...list)` and `f.apply(on, list)`. What the call itself lists, `f.apply(on, [a, b])`, was nowhere before.
+    fn hands_over(&mut self, s: &mut State, list: N) {
+        self.reads_all(s, &[list], false);
+        let is_listed = s.name_of(list) == "fresh";
+        if let Some(id) = s.id_of(s.v(list)).filter(|_| !is_listed && !self.is_program(s, s.v(list))) {
+            self.reads_length(s, id);
+        }
+    }
+    // How many there are decides what a function gets, and no bytecode asks for it.
+    fn reads_length(&mut self, s: &State, id: Holder) {
+        if self.stretch.is_none() || self.is_away(s) {
+            return;
+        }
+        let (place, length) = (At::Cell(State::length_cell(id)), s.count_in(id));
+        let stretch = self.stretch_mut();
+        if let Some(length) = length.filter(|_| !stretch.reads.has(place) && !stretch.writes.has(place)) {
+            stretch.reads.set(place, Val::Number(length));
+        }
+    }
     // One that gets a list as a whole reads all that lies in it, and no bytecode says so. One that is handed over again
     // and again is looked through as long as that is little work, since more can have come into it.
     fn reads_all(&mut self, s: &mut State, nodes: &[N], is_flat: bool) {
@@ -540,7 +559,10 @@ impl Lift<'_> {
                     began.set(place, first);
                 }
             }
-            let length = s.length_of(v);
+            if !is_flat && s.forms.counts.contains_key(&id) {
+                self.reads_length(s, id);
+            }
+            let length = s.count_in(id);
             let place = State::length_cell(id);
             let last = length.and_then(|length| s.key(Val::Number(length - 1.0))).map(|key| Place::new(id, key));
             let stretch = self.stretch_mut();
@@ -1425,6 +1447,16 @@ impl Eyes for Lift<'_> {
             let rounds = known.map_or(0, |(_, rounds)| rounds + 1);
             self.rounds.insert(id, (call.clone(), rounds));
             self.sees_entry(s, &call, &frame.given, rounds);
+            // `f(...list)`, `f.apply(on, list)` and `Reflect.apply(f, on, list)` hand on all of it, and then f runs.
+            let is_on = call.receiver != NONE && s.is_code(s.v(call.receiver));
+            let list = match (call.is_spread, s.words.text(call.name)) {
+                (true, _) => call.args.last(),
+                (false, "apply") => call.args.get(if is_on { 1 } else { 2 }),
+                _ => None,
+            };
+            if let Some(list) = list.filter(|_| rounds == 0) {
+                self.hands_over(s, *list);
+            }
         }
         if let Some(stretch) = self.stretch.as_ref().filter(|_| frame.forms.outside && !is_beside) {
             self.aside_before.insert(frame.id, stretch.aside.len());

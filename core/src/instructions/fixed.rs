@@ -105,7 +105,13 @@ impl<'a> Fixed<'a> {
         if self.lifted.code.contains(&id) {
             return None;
         }
-        let name = self.name_of(all, id);
+        let known = self.name_of(all, id);
+        // `object:Window` is no name: the lift had none and said what it is. Only a function is called like that.
+        let is_told = self.lifted.kinds.get(&id).is_some_and(|kind| {
+            let told = format!("{}:{}", all.written(kind.what), all.written(kind.about));
+            !all.is_word(kind.what, "function") && all.written(known) == told
+        });
+        let name = if is_told { all.word(&format!("o#{id}")) } else { known };
         // In another run it is another object, but it has to be found the same way there.
         let values = self.values(all, f);
         for (start, v) in self.starts.iter().zip(&values) {
