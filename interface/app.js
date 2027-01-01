@@ -15,6 +15,7 @@ import { keptTable } from './kept.js';
 import { diffView, runDetail } from './diff-view.js';
 import { Digests } from './script-digests.js';
 import { Jobs } from './jobs.js';
+import { ListEnd } from './list-end.js';
 import { halfNow, Layout } from './layout.js';
 import { Latest } from './latest.js';
 import { codeNavigator, codeTree } from './navigator.js';
@@ -593,8 +594,9 @@ function busiest() {
 const MOST = 2000;
 let cost = 0;
 const nextDraw = new Planned(draw);
+const listEnd = new ListEnd($('view'));
 function later(ms) {
-  nextDraw.in(Math.max(ms, Math.min(cost * 5, MOST)));
+  nextDraw.in(Math.max(ms, Math.min(cost * 3, MOST)));
 }
 
 function hear({ data }) {
@@ -625,7 +627,7 @@ function hear({ data }) {
   if (pages.some((p) => p.id === status?.front)) front = status.front;
   trouble = data.trouble ?? (data.state ? '' : trouble);
   if (status && status.behind < 1e6) ready = true;
-  if (!app.state.paused) later(300);
+  if (!app.state.paused) later(0);
 }
 
 // Stays in the page until something else is read, because nothing else will come.
@@ -1498,8 +1500,7 @@ function drawView() {
     blinded.want({ ask: 'blind', page: only }, items.length);
   }
   if (tab === 'Fingerprint') surfaced.want({ ask: 'surfaces', ...about() }, items.length);
-  const { scrollTop, scrollHeight, clientHeight } = view;
-  const atEnd = scrollTop > 0 && scrollTop + clientHeight > scrollHeight - ROW;
+  const atEnd = listEnd.isThere;
   show(
     {
       Overview: overview,
@@ -1515,7 +1516,7 @@ function drawView() {
   if (tab === 'Fingerprint') hangPictures(app, view.querySelector('.pictures'), surfaced.data?.pictures ?? []);
   if (tab === 'Execution') hangGraph(app, view.querySelector('.graph-box'));
   // Somebody at the end of a list follows it.
-  if (atEnd && ['Trace', 'Network'].includes(tab)) view.scrollTop = view.scrollHeight;
+  if (atEnd && ['Trace', 'Network'].includes(tab)) listEnd.follow();
   if (tab === 'Trace' && app.state.head !== seen)
     reveal(
       'trace',
