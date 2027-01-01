@@ -36,6 +36,13 @@ test('the same recording gives the same numbers, and one of which less is read g
   assert.equal(worse, true);
 });
 
+// The same trace, with another name for a bytecode
+const withOther = (records, name, other) =>
+  records.map((r) => {
+    const value = r.fields.value?.replaceAll?.(`"${name}`, `"${other}`);
+    return r.kind === 'FunctionCode' ? { ...r, fields: { ...r.fields, value } } : r;
+  });
+
 // A wrong calculation agrees with itself: formulas, answers and the state stay as they are. Here the recorded code says
 // `>>` where V8 had run `>>>`, which is the same as a wrong line in the table.
 test('a mistake in the table of calculations is seen against the values of V8', { skip }, async () => {
@@ -43,14 +50,36 @@ test('a mistake in the table of calculations is seen against the values of V8', 
   const right = valuesOf(records);
   assert.equal(right.odd, 0);
   assert.ok(right.compared > 100);
-  const mistaken = records.map((r) => {
-    const value = r.fields.value?.replaceAll?.('"ShiftRightLogical', '"ShiftRight');
-    return r.kind === 'FunctionCode' ? { ...r, fields: { ...r.fields, value } } : r;
-  });
-  const wrong = valuesOf(mistaken);
+  const wrong = valuesOf(withOther(records, 'ShiftRightLogical', 'ShiftRight'));
   assert.ok(wrong.odd > 0);
   const numbers = (values) => numbersOf([{ name: 'a', part: 'own', values }]);
   assert.equal(changesSince(numbers(right), numbers(wrong)).worse, true);
+});
+
+// V8 does not write down what a jump asks, so only the way it took can tell. The same for a wrong idea of what is true.
+test('a mistake in what a jump asks is seen against the way that V8 took', { skip }, async () => {
+  const code = `function f(s) {
+    let n = 0;
+    for (const x of [0, 1, '', 'a', null, undefined, NaN, 0n, 1n, {}, -0]) {
+      if (x) n += 1;
+      if (x === null) n += 10;
+      if (x !== undefined) n += 100;
+      n += (x ?? 1000) === 1000 ? 1000 : 0;
+      if (x?.a) n++;
+    }
+    return n + s;
+  }
+  Symbol.for(f(''));`;
+  const [records] = await traceOf(code);
+  assert.equal(valuesOf(records).odd, 0);
+  const names = ['JumpIfToBooleanFalse', 'JumpIfNotNull', 'JumpIfUndefined', 'JumpIfUndefinedOrNull', 'JumpIfFalse'];
+  const others = ['JumpIfToBooleanTrue', 'JumpIfNull', 'JumpIfNotUndefined', 'JumpIfNotNull', 'JumpIfTrue'];
+  const inCode = names.filter((name) => records.some((r) => r.fields.value?.includes?.(`"${name}"`)));
+  assert.ok(inCode.length > 2, `only ${inCode}`);
+  for (const name of inCode) {
+    const wrong = withOther(records, `${name}"`, `${others[names.indexOf(name)]}"`);
+    assert.ok(valuesOf(wrong).odd > 0, name);
+  }
 });
 
 test('another program with the same counts is named, and so is what was not run', () => {
