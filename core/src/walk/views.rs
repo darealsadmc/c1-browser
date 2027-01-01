@@ -55,9 +55,12 @@ impl ViewsOfBytes {
     /// The other objects with these bytes
     pub fn others(&self, s: &State, object: Val) -> Vec<Val> {
         let Some(id) = s.id_of(object) else { return Vec::new() };
+        self.beside(id).into_iter().map(|other| self.of[&other].object).collect()
+    }
+    /// The same by their numbers
+    pub fn beside(&self, id: Holder) -> Vec<Holder> {
         let Some(view) = self.of.get(&id) else { return Vec::new() };
-        let all = self.stores[view.store].views.iter().filter(|other| **other != id);
-        all.map(|other| self.of[other].object).collect()
+        self.stores[view.store].views.iter().copied().filter(|other| *other != id).collect()
     }
     // Each of these gives the objects of which nothing is certain any more.
     /// `v` is `from.subarray(first)`.

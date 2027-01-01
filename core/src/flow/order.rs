@@ -15,7 +15,8 @@ pub struct Effect {
 
 impl Places<'_> {
     /// What would read a place that was just changed goes through a helper variable. A call that looks into a whole
-    /// list does not say how it was then. It stays where the trace has it, before or behind what is written there.
+    /// list does not say how it was then. It stays where the trace has it, before or behind what is written there. So
+    /// do two writes that can go to one place.
     pub fn in_order(&mut self, effects: &[(F, F)], helper: &mut dyn FnMut(&mut Formulas) -> F) -> Vec<Effect> {
         let given = effects.iter().enumerate();
         let mut left: Vec<Effect> = given.map(|(n, (to, f))| Effect { to: *to, f: *f, of: Some(n) }).collect();
@@ -55,6 +56,7 @@ impl Places<'_> {
         let e = left[at];
         !left.iter().enumerate().any(|(n, o)| n != at && self.reads(o.to, o.f, e.to))
             && !left[..at].iter().any(|o| self.has_call_into(o, e.to) || self.has_call_into(&e, o.to))
+            && !(crate::repairs::are_on() && left[..at].iter().any(|o| self.may_be(o.to, e.to)))
     }
     fn has_call_into(&mut self, e: &Effect, to: F) -> bool {
         self.looks_into(e.f, to) || self.looks_into(e.to, to)

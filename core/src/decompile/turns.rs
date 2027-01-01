@@ -207,7 +207,8 @@ impl Changing {
             Changing::End(length) => places.changes(*length, g, None),
             Changing::Moved { lists, names, made } => {
                 let Some((of, _)) = places.all.cell(g) else { return false };
-                !speaks_of_later(places.all, g, names, *made) && lists.iter().any(|list| places.is_one_list(*list, of))
+                !speaks_of_later(places.all, g, names, *made)
+                    && lists.iter().any(|list| places.is_one_list(*list, of) || places.is_view(*list, of))
             }
         }
     }

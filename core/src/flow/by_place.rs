@@ -1,5 +1,5 @@
-//! Statements by the places that they name. A straight block can have thousands of them, and looking through all of them
-//! for each one would grow with their square.
+//! Statements by the places that they name. A straight block can have thousands of them, and looking through all of
+//! them for each one would grow with their square.
 
 use super::places::Places;
 use crate::formula::kind::Kind;
