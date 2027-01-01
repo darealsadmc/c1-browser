@@ -613,7 +613,8 @@ impl Texts {
             }
             return Bool(false);
         }
-        if a.is_other() && b.is_other() {
+        // What nobody knows can be equal to everything.
+        if a.is_other() || b.is_other() {
             return Other;
         }
         let same = self.is_identical(a, b);
@@ -630,6 +631,7 @@ impl Texts {
     pub fn one(&mut self, which: i32, v: Val) -> Val {
         if !v.is_plain() {
             return match which {
+                _ if v.is_other() => Other,
                 3 => Bool(true),
                 4 => Bool(false),
                 _ => Other,

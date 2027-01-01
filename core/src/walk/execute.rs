@@ -233,6 +233,7 @@ impl<E: Eyes> Walk<'_, E> {
     fn question(&mut self, question: Question, acc: N) -> N {
         let s = &mut self.state;
         let v = s.v(acc);
+        let answer = |is| if v.is_other() { Val::Other } else { Val::Bool(is) };
         let (sign, other, is) = match question {
             Question::Itself => return acc,
             Question::Receiver if s.iterated.is_given(s.id_of(v)) => return s.constant(Val::Bool(true)),
@@ -242,14 +243,14 @@ impl<E: Eyes> Walk<'_, E> {
                 if s.name_of(acc) == "next" && callee != NONE && s.is_native(s.v(callee)) {
                     return s.constant(Val::Bool(true));
                 }
-                return s.add(Node::one(Op::IsObject, acc, Val::Bool(v.is_ref())));
+                return s.add(Node::one(Op::IsObject, acc, answer(v.is_ref())));
             }
             Question::Null => (Sign::Same, Val::Null, matches!(v, Val::Null)),
             Question::Undefined => (Sign::Same, Val::Undefined, matches!(v, Val::Undefined)),
             Question::Nothing => (Sign::Equal, Val::Null, v.is_nothing()),
         };
         let other = s.constant(other);
-        s.add(Node::two(Op::Two(sign), acc, other, Val::Bool(is)))
+        s.add(Node::two(Op::Two(sign), acc, other, answer(is)))
     }
 
     // ---- Scopes
@@ -391,7 +392,10 @@ impl<E: Eyes> Walk<'_, E> {
                 if let Some(question) = question {
                     let asked = self.question(question, acc);
                     let v = self.state.v(asked);
-                    let answer = !v.is_plain() || self.state.texts.truth(v);
+                    let answer = match v {
+                        Val::Other => self.way_taken(&i),
+                        v => self.state.texts.truth(v),
+                    };
                     if !self.is_answered(&i, acc) {
                         self.eyes.branch(&mut self.state, asked, answer, i.offset);
                     }

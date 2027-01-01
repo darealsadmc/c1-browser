@@ -20,8 +20,8 @@ function walkAll(name, programs, ways) {
   const kept = new Kept(name);
   for (const [source, records] of programs)
     for (const way of ways) {
-      const { fault } = kept.add(`${way}: ${source}`, walked(records, all[way]));
-      assert.equal(fault, null, `${way}: ${source}`);
+      const { fault, odd } = kept.add(`${way}: ${source}`, walked(records, all[way]));
+      assert.deepEqual([fault, odd], [null, 0], `${way}: ${source}`);
     }
   kept.compare();
 }
@@ -54,6 +54,25 @@ test('calculations with BigInts', { skip: skip || noBigInts }, async () => {
   const all = await programs(COUNT, bigIntsOf);
   for (const [source, records] of all) assert.ok(countsOf(records).big > 9, `hardly a BigInt: ${source}`);
   walkAll('big', all, ['as one piece', 'cut anywhere', 'as for a program', KEPT[0]]);
+});
+test('what nobody knows of a run that goes on answers no question', { skip }, async () => {
+  // Three runs wait at once, and nothing in the trace tells which of them goes on.
+  const waits = (body) =>
+    `async function w(x) { let i = x, n = 0; ${body} return x; } for (let k = 0; k < 3; k++) w(k);`;
+  const questions = [
+    'i === 0',
+    'n === 0',
+    '!n',
+    'i == null',
+    'n !== undefined',
+    'typeof i === "number"',
+    'i % 2 === 1',
+  ];
+  for (const question of questions)
+    for (const body of [`await x; if (${question}) x = 5;`, `await x; const is = ${question}; if (is) x = 5;`]) {
+      const [records] = await traceOf(waits(body));
+      for (const [way, how] of Object.entries(all)) assert.equal(walked(records, how).odd, 0, `${way}: ${body}`);
+    }
 });
 test('functions that wait, or ended between those that run', { skip }, async () => {
   const all = [...(await programs(COUNT, middlesOf)), ...(await programs(COUNT, endedOf))];

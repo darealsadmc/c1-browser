@@ -67,7 +67,12 @@ function told(slice) {
       own: line(own),
       all: all.map(({ time, count, answer, decision }) => [time, count, answer, decisions.indexOf(decision)]),
     })),
-    decisions: decisions.map(({ node: _, made_of: all, ...one }) => ({ ...one, made_of: all.toSorted() })),
+    decisions: decisions.map(({ node: _, made_of: all, answer, ...one }) => ({
+      ...one,
+      // The JavaScript guesses the way of a jump that asks for something unknown. The core reads it from the trace.
+      answer: all.some((of) => of.startsWith('unknown: ')) ? undefined : answer,
+      made_of: all.toSorted(),
+    })),
     pieces: pieces?.map(({ text, from }) => [text, [...from].sort()]),
     bytes: bytes && [...bytes],
   };

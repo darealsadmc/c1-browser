@@ -65,6 +65,7 @@ impl State<'_> {
     pub(super) fn worked(&mut self, op: Op, v: Val) -> Val {
         if !v.is_plain() {
             return match op {
+                _ if v.is_other() => Val::Other,
                 Op::Not => Val::Bool(false),
                 Op::Bool => Val::Bool(true),
                 _ => Val::Other,
