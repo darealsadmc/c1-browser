@@ -6,6 +6,7 @@ use super::{Shape, State};
 use crate::formula::kind::Kind;
 use crate::formula::{Formulas, F};
 use crate::lifted::{is_it, Ends, Id, Lifted, Place, Step, Stretch};
+use crate::repairs;
 use crate::value::Val;
 use std::collections::{HashMap, HashSet};
 
@@ -217,17 +218,17 @@ pub(crate) fn predicts(all: &mut Formulas, shape: &Shape, mut now: Now, real: &H
             return Some(false);
         }
     }
-    let mut said: HashMap<Option<Place>, Option<Val>> = HashMap::new();
+    let mut said: HashMap<Option<Place>, (Option<Val>, F)> = HashMap::new();
     let mut lost = 0; // Written to a place that is not known
     for e in &shape.effects {
         let v = all.evaluate(e.f, &mut now).map(|v| all.settled(v));
         let Some((object, key)) = e.target else {
-            said.insert(Some(e.place), v);
+            said.insert(Some(e.place), (v, e.f));
             continue;
         };
         match (all.evaluate(object, &mut now), all.evaluate(key, &mut now)) {
             (Some(object), Some(key)) => {
-                said.insert(Place::of(all, object, key), v);
+                said.insert(Place::of(all, object, key), (v, e.f));
             }
             _ => lost += 1,
         }
@@ -236,12 +237,14 @@ pub(crate) fn predicts(all: &mut Formulas, shape: &Shape, mut now: Now, real: &H
         return Some(false);
     }
     let mut is_open = lost > 0;
-    for (place, v) in said {
+    for (place, (v, f)) in said {
         let Some(is) = place.and_then(|place| real.get(&place)) else { return Some(false) };
         match v {
             None => is_open = true,
             // What was written to an unknown place later may have been this one.
-            Some(v) if !is_it(*is, v) && lost == 0 => return Some(false),
+            Some(v) if lost == 0 && !is_it(*is, v) && !is_named_function(all, now.lifted, f, [*is, v]) => {
+                return Some(false)
+            }
             Some(_) => {}
         }
     }
@@ -250,4 +253,14 @@ pub(crate) fn predicts(all: &mut Formulas, shape: &Shape, mut now: Now, real: &H
     } else {
         Some(true)
     }
+}
+/// Whether the formula names a function of the script, and both values are that function. What names it is its text, and
+/// each time a handler comes by there it makes another object of it.
+fn is_named_function(all: &Formulas, lifted: &Lifted, f: F, [is, said]: [Val; 2]) -> bool {
+    let kind = |v: Val| match v {
+        Val::Object(id) => lifted.kinds.get(&id).filter(|kind| all.is_word(kind.what, "function")),
+        _ => None,
+    };
+    let is_one = || kind(is).zip(kind(said)).is_some_and(|(is, said)| is.about == said.about);
+    repairs::are_on() && all.is(f, Kind::OBJECT) && is_one()
 }
