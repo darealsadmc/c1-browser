@@ -462,6 +462,12 @@ impl<'a, E: Eyes> Walk<'a, E> {
         let context = if has_context { self.varint()? } else { 0 };
         self.execute(i, if context == 0 { None } else { Some(holder_of_scope(context)?) })
     }
+    /// What a jump found whose question nobody can answer: the next step shows which way it went.
+    pub(super) fn way_taken(&mut self, i: &Instruction) -> bool {
+        let next = varint(self.steps.part(self.at, LONGEST)).map_or(0, |(head, _)| head);
+        let has_moved = next % 4 == 0 && zigzag(next / 4 / 2) != 0;
+        has_moved != self.state.code.names[i.name as usize].is_not
+    }
     // A wrong table of what is true shows nowhere else: V8 does not write down what a jump asks.
     fn jumped(&mut self, has_moved: bool) -> Result<(), Fault> {
         let f = self.state.frame()?;
