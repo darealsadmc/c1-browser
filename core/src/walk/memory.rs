@@ -233,10 +233,7 @@ impl<E: Eyes> Walk<'_, E> {
         let s = &mut self.state;
         let is_length = s.is_length(name);
         let named = s.key(name);
-        if let Some(mut own) = id.filter(|_| !s.matches.is_empty()).and_then(|id| s.matches.remove(&id)) {
-            own.pieces.retain(|(key, _)| !s.is_same(*key, name));
-            s.matches.insert(id.unwrap_or_default(), own);
-        }
+        s.forget_piece(id, name);
         if let (Some(id), Some(LAST_INDEX)) = (id, named) {
             if let Some(pattern) = s.patterns.get_mut(&id) {
                 pattern.is_lost = false;

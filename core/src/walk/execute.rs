@@ -1023,6 +1023,7 @@ impl<E: Eyes> Walk<'_, E> {
                 let name = s.words.of("delete []");
                 let node = s.add_call(name, callee, vec![object, key], v, CALL);
                 s.cells.remove(&cell);
+                s.forget_piece(s.id_of(s.v(object)), s.v(key));
                 self.deletes();
                 if self.eyes.is_for_code() {
                     self.forget_alias(object, key);

@@ -63,9 +63,9 @@ async function open(script) {
   return { source, ...vm.about };
 }
 /** What the machine says of itself, and that it is right */
-async function check(script) {
+async function check(script, { isWhole = true } = {}) {
   const { source, reading, score } = await open(script);
-  assert.equal(score.stepsExplained, score.steps, source);
+  if (isWhole) assert.equal(score.stepsExplained, score.steps, source);
   assert.match(reading.state, /^(checked|assumed)$/, `${reading.why}\n${source}`);
   assert.equal(String(runInNewContext(source)), String(runInNewContext(script)), source);
 }
@@ -133,3 +133,94 @@ for (const [name, start] of Object.entries(START))
     assert.match(source, /const f9 = /);
     assert.equal(String(runInNewContext(source)), String(runInNewContext(script)), source);
   });
+// A function of the program hands on what it was called with, whatever that is: the code may not say how much it was.
+const HANDS_ON = {
+  'apply()': 'f.apply(null, arguments)',
+  'apply() with its own `this`': 'f.apply(this, arguments)',
+  'Reflect.apply()': 'Reflect.apply(f, this, arguments)',
+  'a spread call': 'f(...arguments)',
+  'apply() with a copy': 'f.apply(null, [...arguments])',
+  'apply() with all but the first': 'f.apply(null, [].slice.call(arguments, 1))',
+  'apply() with one more': 'f.apply(null, [3, ...arguments])',
+  'apply() with its registers': 'f.apply(this, regs)',
+  'call() with its parameters': 'f.call(this, a, b)',
+};
+const EACH = (f) => `[0, 1, 2, 3, 4].map((n) => ${f}(...[7, 8, 9, 10].slice(0, n))).join()`;
+for (const [name, how] of Object.entries(HANDS_ON))
+  for (const mode of ['', "'use strict';"])
+    for (const regs of ['[a, b]', '[...arguments]'])
+      test(`${name} hands on what came, ${regs} ${mode}`, options, async () => {
+        const more = `case 7: return ${how}; case 8: acc = acc + regs.length * 100; break;`;
+        const program = [1, 8, 7, 0, 3, 8, 4, 5, 4, 6];
+        const calls = "f(x, y) + ',' + f(x) + ',' + f(x, y, 3) + ',' + f()";
+        const script = machine(calls, { mode, regs, program, more });
+        const { source, reading } = await open(script);
+        assert.match(reading.state, /^(checked|assumed)$/, `${reading.why}\n${source}`);
+        assert.equal(String(runInNewContext(source)), String(runInNewContext(script)), source);
+        const call = /return (\w+)\(.*;/g;
+        const [, f] = [...source.matchAll(call)].at(-1); // The function that the program itself calls
+        const other = source.replace(call, (all, one) => (one === f ? `return ${EACH(f)};` : all));
+        const same = machine(EACH('f'), { mode, regs, program, more });
+        assert.equal(String(runInNewContext(other)), String(runInNewContext(same)), other);
+      });
+// A parameter that changes is another name for an entry of `arguments`, except in strict code.
+for (const mode of ['', "'use strict';"])
+  test(`a parameter that was written, and arguments are handed on ${mode}`, options, async () => {
+    const more = 'case 7: return f.apply(null, arguments); case 8: a = 4; break;';
+    const script = machine("f(x, y) + ',' + f(x)", { mode, program: [1, 9, 8, 7, 0, 3, 4, 5, 4, 6], more });
+    const { source, reading } = await open(script);
+    // Nothing in the code says that the entry is the parameter, and then it has to say that it does not know.
+    if (!mode) {
+      assert.equal(reading.state, 'open', `${reading.why}\n${source}`);
+      assert.match(source, /not known where this comes from/);
+      return;
+    }
+    assert.match(reading.state, /^(checked|assumed)$/, `${reading.why}\n${source}`);
+    assert.equal(String(runInNewContext(source)), String(runInNewContext(script)), source);
+  });
+// What was changed in between is handed on as it is then. Where the lift cannot say what that is, the code has to stop.
+const CHANGES = {
+  'an entry that is gone': 'delete arguments[0];',
+  'an entry that is gone and came back': 'delete arguments[0]; arguments[0] = 4;',
+  'an entry that was written': 'arguments[0] = 4;',
+  'shift()': '[].shift.call(arguments);',
+  'pop()': '[].pop.call(arguments);',
+  'reverse()': '[].reverse.call(arguments);',
+  'unshift()': '[].unshift.call(arguments, 4);',
+  'push()': '[].push.call(arguments, 4);',
+  'defineProperty()': 'Object.defineProperty(arguments, 0, { value: 4 });',
+  'assign()': 'Object.assign(arguments, [4]);',
+};
+for (const [name, change] of Object.entries(CHANGES))
+  for (const mode of ['', "'use strict';"])
+    test(`${name}, and then arguments are handed on ${mode}`, options, async () => {
+      const more = `case 7: return f.apply(null, arguments); case 8: ${change} break;`;
+      const script = machine("f(x, y) + ',' + f(y, x)", { mode, program: [1, 9, 8, 7, 0, 3, 4, 5, 4, 6], more });
+      const { source, reading } = await open(script);
+      if (/^(checked|assumed)$/.test(reading.state))
+        assert.equal(String(runInNewContext(source)), String(runInNewContext(script)), source);
+      else assert.match(source, /stopped\("|unexplained\(\d/, source);
+    });
+// The code makes an object of its own there and loses the entries, so the trial has to refuse it.
+for (const change of ['arguments.length = 1;', 'arguments.length = 0; arguments.length = 2;'])
+  test(`${change} and then arguments are handed on: no wrong program`, options, async () => {
+    const more = `case 7: return f.apply(null, arguments); case 8: ${change} break;`;
+    const script = machine("f(x, y) + ',' + f(y, x)", { program: [1, 9, 8, 7, 0, 3, 4, 5, 4, 6], more });
+    await assert.rejects(open(script), /it gives another result/);
+  });
+// What the program hands on has a name with a colon, or is of a class of the script.
+const OBJECTS = {
+  'a field with a colon': ["{ 'a:b': { k: y } }", "o['a:b']"],
+  'a field that looks like what an object is': ["{ 'object:': { k: y } }", "o['object:']"],
+  'an object of a class': ['new (class Own { constructor() { this.k = y; } })()', 'o'],
+  'an object of a class under a name with a colon': ["{ 'Own:1': new (class Own { k = y; })() }", "o['Own:1']"],
+};
+for (const [name, [made, one]] of Object.entries(OBJECTS))
+  for (const how of [`f.call(${one}, a, b)`, `f.apply(${one}, arguments)`])
+    test(`${how.slice(0, 7)} on ${name}`, options, async () => {
+      const more = `case 7: return ${how}; case 8: acc = acc + this.k; break;`;
+      const program = [1, 8, 7, 0, 3, 8, 4, 8, 6];
+      const script = machine("f(x, y) + ',' + f(x)", { program, more }).replace('const c =', `const o = ${made}, c =`);
+      // Nothing checks the first step that makes a function within another one, whatever that hands on.
+      await check(script, { isWhole: false });
+    });
