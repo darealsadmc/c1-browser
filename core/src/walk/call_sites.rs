@@ -583,6 +583,7 @@ pub(super) fn dispatch_from(one: &CallSite, trace: &mut Trace) -> Option<(Dispat
         fetch: None,
         heads,
         passed: Vec::new(),
+        checks: Vec::new(),
     };
     let names = one.handlers.as_ref().map(|all| {
         let mut numbers: HashMap<&str, u32> = HashMap::new();

@@ -69,6 +69,7 @@ pub fn lift(
     let Found { is_kept, is_pausing, memories, chosen: one, others, .. } = dispatch;
     let mut chosen = Chosen {
         places: one.places.iter().copied().collect(),
+        checks: one.checks.clone(),
         path: one.path.clone(),
         heads: one.heads.clone(),
         is_kept,

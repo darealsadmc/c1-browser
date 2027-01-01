@@ -104,6 +104,8 @@ pub type Head = (Site, Rc<[Site]>);
 /// What picks the code of an instruction
 pub struct Chosen {
     pub places: HashSet<(super::dispatch::Kind, Site)>,
+    /// See `Dispatch`
+    pub checks: Vec<Site>,
     pub path: Rc<[u32]>,
     pub heads: Vec<Site>,
     pub is_kept: bool,
