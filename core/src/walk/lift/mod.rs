@@ -88,6 +88,8 @@ pub struct About {
     pub as_texts: HashSet<Site>,
     pub moving: Moving,
     pub is_apart: bool,
+    /// Iterators of lists that the program itself goes on with
+    pub iterating: HashSet<Holder>,
 }
 /// Whether each call of the program has its position in another place of a list
 #[derive(Clone, Copy, PartialEq, Eq, Default)]

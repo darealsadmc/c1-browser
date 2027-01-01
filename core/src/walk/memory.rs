@@ -211,6 +211,7 @@ impl<E: Eyes> Walk<'_, E> {
         s.constant(if is_named { s.page } else { Val::Object(0) })
     }
     pub(super) fn store(&mut self, object: N, key: N, node: N) {
+        self.state.iterated.changes();
         if let Some((object, key)) = self.alias(object, key) {
             return self.store(object, key, node);
         }
