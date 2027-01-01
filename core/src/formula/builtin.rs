@@ -37,7 +37,7 @@ pub fn takes_letters(name: &str) -> bool {
 pub fn makes_new_list(name: &str) -> bool {
     const LISTS: &str = " concat slice splice map filter flat flatMap split toReversed toSorted toSpliced with keys \
         values entries getOwnPropertyNames ";
-    is_in(LISTS, name) || name == "from" && crate::repairs::are_on() // #623
+    is_in(LISTS, name) || name == "from" // #623
 }
 /// The same, or a text, which is no list at all
 pub fn makes_list(name: &str) -> bool {

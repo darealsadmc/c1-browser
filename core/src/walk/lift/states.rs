@@ -4,7 +4,7 @@
 use super::super::list_changes::{Known, ListChanges};
 use super::super::names::PlaceName;
 use super::super::node::N;
-use super::super::place::{Holder, Place, Set, GLOBAL};
+use super::super::place::{Holder, Place, Set};
 use super::super::state::State;
 use super::super::vm_states::{By, Owner, Recorder, Spot};
 use super::order::InOrder;
@@ -99,10 +99,6 @@ impl Lift<'_> {
                     let spot = match s.id_text(cell.holder()) {
                         // A made function read a variable of its handler. It gets a place beside the one that the
                         // handlers use, where only what is compared with it has that (#632).
-                        Err(scope) if cell.holder() != GLOBAL && !crate::repairs::are_on() => {
-                            let name = PlaceName::Variable(s.words.of(&scope), cell.key());
-                            Spot { owner: Owner::Named { run, name }, key: cell.key() }
-                        }
                         _ => spot_of(cell),
                     };
                     holding.all.read(&mut s.texts, spot, At::Cell(cell), run, *v);
@@ -188,7 +184,7 @@ impl Lift<'_> {
     /// The trace shows that reverse() was called and not what it left in the list. Before an instruction ran that is what
     /// the program began with. `contents`: what is known of `whole` without it
     pub(super) fn adds_changed(&self, s: &mut State, whole: Val, is_flat: bool, contents: &mut Vec<(Place, Val)>) {
-        let Some(holding) = self.holding.as_ref().filter(|_| crate::repairs::are_on()) else { return };
+        let Some(holding) = self.holding.as_ref() else { return };
         let mut known: Set<Place> = contents.iter().map(|(cell, _)| *cell).collect();
         let (mut left, mut seen) = (vec![whole], Set::default());
         left.extend(contents.iter().map(|(_, v)| *v).filter(|_| !is_flat));

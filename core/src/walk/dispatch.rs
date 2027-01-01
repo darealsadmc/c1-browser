@@ -339,7 +339,7 @@ impl Search {
     fn goes_on(&self, before: u32, site: Site) -> bool {
         let one = &self.sites[before as usize];
         let is_idle = |n: &u32| self.sites[*n as usize].is_idle();
-        crate::repairs::are_on() && one.site != site && one.is_idle() && one.behind.iter().all(is_idle)
+        one.site != site && one.is_idle() && one.behind.iter().all(is_idle)
     }
     /// The checks that stand before the one at `n`, or nothing if one of them picks something itself. Then that one is
     /// the first of the chain. So it is with one that sees the same numbers.
@@ -739,7 +739,7 @@ impl Search {
                 continue;
             }
             // `points[n].add(k)` runs the same function for each number: these pick what it works with, and no code.
-            if matches!(one.took, Took::One(_)) && crate::repairs::are_on() {
+            if matches!(one.took, Took::One(_)) {
                 continue;
             }
             // The program is what is read at many addresses. In TABLE[program[pc]] both are, and the inner one is

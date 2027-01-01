@@ -83,7 +83,7 @@ impl Lift<'_> {
         for (n, (at, seen)) in stretch.seen.iter().enumerate() {
             // Each where it was written: another name can have been used for the same place since.
             let is_later = |w: &Write| w.since > seen.since || (w.since == seen.since && w.turn > seen.turn);
-            let place = writes.iter().position(|(_, w)| is_later(w)).filter(|_| crate::repairs::are_on());
+            let place = writes.iter().position(|(_, w)| is_later(w));
             writes.insert(place.unwrap_or(n), (*at, *seen));
         }
         for (at, write) in writes {
@@ -320,7 +320,7 @@ impl Lift<'_> {
     }
     /// Whether several functions of the script can use it
     fn is_variable(&self, at: At) -> bool {
-        matches!(at, At::Variable(name) if self.run().scopes.has(name)) && crate::repairs::are_on()
+        matches!(at, At::Variable(name) if self.run().scopes.has(name))
     }
     /// What `list[4]` and `object.name` are called as a place of the interpreter
     pub(super) fn name_of_cell(&mut self, s: &mut State, object: N, key: N) -> Option<PlaceName> {

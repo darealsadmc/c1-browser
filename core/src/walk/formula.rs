@@ -442,11 +442,10 @@ impl State<'_> {
     }
     pub fn is_fixed(&mut self, n: N) -> bool {
         let (objects, of_call) = (&self.objects, &self.of_call);
-        let is_on = crate::repairs::are_on();
         let is_list = |v| {
             let Val::Object(n) = v else { return false };
             let object = &objects[n as usize];
-            object.what == What::Array && !(is_on && of_call.contains_key(&object.id))
+            object.what == What::Array && !of_call.contains_key(&object.id)
             // What a call brought is not
         };
         n == NONE || self.nodes.is_fixed(n, is_list)

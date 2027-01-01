@@ -382,7 +382,7 @@ pub fn recorded(
         // `return out;`, and the script reads `out` as well: that is the same result once more.
         let is_told = |at: &Place| {
             let v = after.get(*at).filter(|v| matches!(at, Place::Variable(_)) && !v.is_ref());
-            crate::repairs::are_on() && v.is_some_and(|v| is_it(v, run.gave))
+            v.is_some_and(|v| is_it(v, run.gave))
         };
         if !run.left.iter().all(is_told) {
             found.gap("what it left behind for the script was not compared".into());

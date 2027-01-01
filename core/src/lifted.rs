@@ -667,7 +667,7 @@ impl Lifted {
     /// one of its own functions, and that is a run as well.
     pub fn steps_during(&self, run: usize) -> Vec<&Step> {
         let (from, until) = self.runs[run].time;
-        let is_in = |step: &&Step| step.run == run || crate::repairs::are_on() && step.at >= from && step.at <= until;
+        let is_in = |step: &&Step| step.run == run || step.at >= from && step.at <= until;
         let mut steps: Vec<&Step> = self.steps.iter().filter(is_in).collect();
         steps.sort_by(|a, b| a.at.total_cmp(&b.at));
         steps

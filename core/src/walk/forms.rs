@@ -396,8 +396,7 @@ impl<E: Eyes> Walk<'_, E> {
         let count = args.len();
         let spreads: Vec<N> = args.into_iter().filter(|n| *n != NONE && nodes.get(*n).op == Op::Spread).collect();
         self.is_made_of(v, &spreads);
-        // #593
-        if let ([spread], true) = (&spreads[..], crate::repairs::are_on()) {
+        if let [spread] = &spreads[..] {
             let s = &mut self.state;
             let list = s.v(s.nodes.arg(*spread, 0));
             if let (Some(id), Some(from), true) = (s.id_of(v), s.id_of(list), s.is_array(list)) {

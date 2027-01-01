@@ -88,7 +88,7 @@ impl MadeFunctions {
     /// One that does the same wherever it stands is a part of the program as it is, if it got only plain values: what it
     /// did with an object could not be followed.
     fn notes_repeated(&mut self, s: &State, is_interpreter: bool) {
-        let Some((f, others)) = s.frames.split_last().filter(|_| crate::repairs::are_on()) else { return };
+        let Some((f, others)) = s.frames.split_last() else { return };
         let number = s.function(f).number;
         if f.given.iter().skip(1).any(|v| v.is_ref()) {
             self.with_objects.insert(number);

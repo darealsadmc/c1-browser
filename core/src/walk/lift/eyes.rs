@@ -99,7 +99,7 @@ impl Lift<'_> {
     // the list is the script's own as soon as it has it (#636).
     fn holds_from(&self, s: &State, n: N) -> Option<Source> {
         let source = self.unsaid.get(&s.id_of(s.v(n))?).copied();
-        source.filter(|source| !crate::repairs::are_on() || self.inputs.is_still_open(*source))
+        source.filter(|source| self.inputs.is_still_open(*source))
     }
     fn given_by(&mut self, s: &State, n: N) -> Option<Source> {
         let sources = self.holds_from(s, n).into_iter().chain(self.inputs.opened_by(s, n));
@@ -240,7 +240,7 @@ impl Lift<'_> {
     fn leaves(&mut self, s: &mut State, [node, object, key]: [N; 3]) {
         let Some(ended) = self.ended else { return };
         let (of, at) = (s.v(object), s.v(key));
-        let is_variable = s.what(of) == Some(What::Scope) && (s.about(of) == "global" || crate::repairs::are_on());
+        let is_variable = s.what(of) == Some(What::Scope);
         let place = if is_variable {
             let Some(name) = self.name_of_cell(s, object, key) else { return };
             At::Variable(name)
@@ -924,7 +924,7 @@ impl Eyes for Lift<'_> {
     }
     fn is_at_home(&self, s: &State, found: N, code: u32) -> bool {
         // #602
-        crate::repairs::are_on() && !self.runs_instructions(s, code) && self.about.functions.is_at_home(s, found, code)
+        !self.runs_instructions(s, code) && self.about.functions.is_at_home(s, found, code)
     }
     fn outside(&mut self, s: &mut State, call: &Called, code: u32) -> bool {
         if self.step.is_none() {
@@ -1096,7 +1096,7 @@ impl Eyes for Lift<'_> {
         self.saw(s, [of, at, s.v(node)], false);
         if self.is_before() {
             self.inputs.load(s, [node, object, key]);
-            if self.step.is_none() && crate::repairs::are_on() {
+            if self.step.is_none() {
                 self.takes_out(s, node, object);
             }
         }
@@ -1366,7 +1366,7 @@ impl Eyes for Lift<'_> {
         }
         self.changed_by(s, node);
         self.copied.call(s, node);
-        if self.step.is_none() && crate::repairs::are_on() {
+        if self.step.is_none() {
             self.hands_on(s, node, call.callee, is_fresh);
         }
         if self.stretch.is_some() && !is_outside {
@@ -1415,7 +1415,7 @@ impl Eyes for Lift<'_> {
         if !call.is_pure {
             stretch.calls.push(node);
             // `view.setUint16(0, x)` or `random(words)`: whoever gets one view can have written what the others show.
-            if has_object && crate::repairs::are_on() {
+            if has_object {
                 self.rewrites_views(s, node, &super::writes::given_to(s, node));
             }
         } else if has_object {
@@ -1425,11 +1425,9 @@ impl Eyes for Lift<'_> {
     fn rewrote(&mut self, s: &mut State, node: N, ids: &[Holder]) {
         if self.stretch.as_ref().is_some_and(|stretch| stretch.calls.contains(&node)) {
             ids.iter().for_each(|id| self.rewrites(s, node, *id));
-            if crate::repairs::are_on() {
-                self.rewrites_views(s, node, ids);
-            }
+            self.rewrites_views(s, node, ids);
         }
-        if self.step.is_none() && crate::repairs::are_on() {
+        if self.step.is_none() {
             self.changes_outside(s, node, ids);
         }
     }
@@ -1548,7 +1546,7 @@ impl Eyes for Lift<'_> {
             self.inputs.leave(s, gone.id, gone.acc);
         }
         // `list.map((v) => v * x)`
-        let is_asked = self.step.is_none() && gone.acc != NONE && crate::repairs::are_on();
+        let is_asked = self.step.is_none() && gone.acc != NONE;
         if is_asked {
             if let Some(source) = self.given_by(s, gone.acc) {
                 let about = s.function(gone).about.clone();

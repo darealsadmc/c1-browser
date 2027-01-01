@@ -48,10 +48,9 @@ const LONG = 20_000_000; // Bytes of steps from which on a sum stands for each f
 export const hasSumsIn = (records) => stepsOf(records).length > LONG;
 /**
  * What c1-compare writes for the question of a lift of this trace. `more`: what else belongs into its line, with
- * `other`, the records of another trace. `isRepaired`: also without the faults that the core only has to be compared,
- * see core/src/repairs.rs. `how`: as `both` takes it
+ * `other`, the records of another trace. `how`: as `both` takes it
  */
-export function asked(what, records, { other, ...more } = {}, { isByCalls = false, isRepaired, ...how } = {}) {
+export function asked(what, records, { other, ...more } = {}, { isByCalls = false, ...how } = {}) {
   const folder = mkdtempSync(path.join(tmpdir(), 'c1-whole-'));
   try {
     const files = (of, name) => {
@@ -67,7 +66,7 @@ export function asked(what, records, { other, ...more } = {}, { isByCalls = fals
     return execFileSync(programOf('c1-compare'), [what, lines], {
       encoding: 'utf8',
       maxBuffer: 1 << 29,
-      env: { ...process.env, RUST_BACKTRACE: '1', ...(isRepaired && { C1_REPAIRED: '1' }) },
+      env: { ...process.env, RUST_BACKTRACE: '1' },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
   } finally {

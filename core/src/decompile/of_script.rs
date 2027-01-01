@@ -42,7 +42,7 @@ pub fn script_at(
         let Some((source, start, end)) = about else { return Script::Missing };
         let text = text_of(&source, start, end);
         // #602
-        let is_open = crate::repairs::are_on() && !text.as_ref().is_some_and(|text| is_closed(text));
+        let is_open = !text.as_ref().is_some_and(|text| is_closed(text));
         if is_open {
             with_its_name(&source, start, end).or(text)
         } else {

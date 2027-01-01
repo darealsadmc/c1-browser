@@ -6,7 +6,6 @@
 use super::node::{Call, Kind, N, NONE};
 use super::place::{Holder, Table};
 use super::state::State;
-use crate::repairs;
 use crate::value::{text_of_number, Val};
 
 const LEAVES: &str = " at concat entries every filter find findIndex findLast findLastIndex flat flatMap forEach \
@@ -37,7 +36,7 @@ pub fn changer_of(s: &State, call: &Call, is_one: impl Fn(Holder) -> bool) -> Op
     let target = v_of(s, target);
     let about = s.about(target);
     let leaves = |all: &str| all.contains(&format!(" {about} "));
-    let is_lookup = repairs::are_on() && leaves(LOOKUPS);
+    let is_lookup = leaves(LOOKUPS);
     let changes = s.is_native(target) && (about.contains(' ') || !(is_lookup || leaves(LEAVES)));
     changes.then(|| about.into())
 }

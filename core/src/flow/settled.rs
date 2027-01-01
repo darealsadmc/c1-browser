@@ -57,7 +57,7 @@ pub fn settle(
     let mut names = HashMap::new();
     for f in used_in(all, functions).into_iter().filter(|f| live.contains(f) && !written.contains(f)) {
         // `table[x % 3][0]`: which place that is changes with x, whatever lay there in the beginning.
-        if crate::repairs::are_on() && all.walk(f).iter().any(|g| written.contains(g)) {
+        if all.walk(f).iter().any(|g| written.contains(g)) {
             continue;
         }
         names.extend(know(all, functions, f).map(|known| (f, known)));

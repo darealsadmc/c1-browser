@@ -208,14 +208,14 @@ impl<'a> CalledWith<'a> {
                 matches!(one.place, Some(Place::Entry(id, Key::Index(_))) if self.lifted.arrays.contains(&id));
             is_in_list && matches!(one.v, Val::Undefined)
         };
-        let is_left_out = crate::repairs::are_on() && known.iter().all(is_left_out);
+        let is_left_out = known.iter().all(is_left_out);
         // A number of the interpreter's own code is no argument, even if it was the same each time.
         if !is_left_out && known.iter().all(|one| one.place.is_some_and(|place| self.guests.is_own_number(place))) {
             return None;
         }
         let most = known.iter().map(|one| self.given(one.run).len()).max()?;
         // A call can leave an argument out. That none was there each time says nothing.
-        let can_lack = crate::repairs::are_on() && known.iter().any(|one| !matches!(one.v, Val::Undefined));
+        let can_lack = known.iter().any(|one| !matches!(one.v, Val::Undefined));
         let mut fitting = Vec::new();
         for k in 1..most {
             let mut is_it = |one: &Found| match self.given(one.run).get(k) {
@@ -253,7 +253,7 @@ impl<'a> CalledWith<'a> {
         // `let acc = 0` in front of the first instruction
         let is_in_code = |one: &Found| {
             let said = &self.lifted.runs[one.run].said;
-            crate::repairs::are_on() && one.place.is_some_and(|place| said.contains(&place))
+            one.place.is_some_and(|place| said.contains(&place))
         };
         let is_said = matches!(v, Val::Undefined) || known.iter().all(|one| is_said(one) || is_in_code(one));
         let text = match v {
@@ -311,7 +311,7 @@ impl<'a> CalledWith<'a> {
     fn content(&self, one: &Found) -> Option<Content> {
         let id = id_of(one.v)?;
         let start = &self.starts[one.start];
-        let is_grown = crate::repairs::are_on() && start.grown.contains(&id);
+        let is_grown = start.grown.contains(&id);
         let (order, entries) = (Vec::new(), HashMap::new());
         let mut content = Content { start: one.start, run: one.run, id, is_grown, order, entries };
         // Entries that no instruction read, but that a call was seen to put there, or `[a, b, c]` had no first one
@@ -345,11 +345,11 @@ impl<'a> CalledWith<'a> {
                 None => matches!(given, [_, .., Val::Undefined]),
             }
         };
-        let is_literal = is_fixed && !lengths.is_empty() && crate::repairs::are_on() && contents.iter().any(has_gap);
+        let is_literal = is_fixed && !lengths.is_empty() && contents.iter().any(has_gap);
         if !is_literal && contents.iter().all(|one| self.is_arguments(all, one, 0)) {
             return Some(0);
         }
-        if is_fixed || !crate::repairs::are_on() {
+        if is_fixed {
             return None;
         }
         let most = contents.iter().map(|one| self.given(one.run).len()).max()?;
@@ -368,7 +368,7 @@ impl<'a> CalledWith<'a> {
             let mut places = self.starts[one.start].written.iter();
             places.any(|place| matches!(place, Place::Entry(id, Key::Index(_)) if *id == one.id))
         };
-        crate::repairs::are_on() && contents.iter().any(|one| !self.lifted.arrays.contains(&one.id) && is_written(one))
+        contents.iter().any(|one| !self.lifted.arrays.contains(&one.id) && is_written(one))
     }
     /// How many arguments each call brought, if `[a, b]` and `[...arguments]` both fit all of them: with another number
     /// the two are not the same. `behind`: what `arguments_behind` says
@@ -407,12 +407,12 @@ impl<'a> CalledWith<'a> {
         let given = self.given(run).get(left_out + 1..).unwrap_or(&[]);
         let Val::Number(v) = v else { return false };
         let left = given.iter().enumerate().filter(|(n, _)| *n as f64 >= v).map(|(_, v)| v);
-        let is_gap = |v: &Val| crate::repairs::are_on() && matches!(v, Val::Undefined);
+        let is_gap = |v: &Val| matches!(v, Val::Undefined);
         v >= 0.0 && v.fract() == 0.0 && v <= given.len() as f64 && { left }.all(is_gap)
     }
     /// How many arguments the call brought, or how many behind the first ones
     fn count_of(&mut self, all: &mut Formulas, known: &[Found], name: &str) -> Option<String> {
-        if !crate::repairs::are_on() || known.iter().all(|one| is_same(all, one.v, known[0].v)) {
+        if known.iter().all(|one| is_same(all, one.v, known[0].v)) {
             return None;
         }
         let most = known.iter().map(|one| self.given(one.run).len()).max()?;
@@ -459,14 +459,13 @@ impl<'a> CalledWith<'a> {
         }
         // The same object is not written down twice.
         let ids = ids_of(known.iter().map(|one| Some(one.v)))?;
-        let is_on = crate::repairs::are_on(); // #620
-        let fits = |ids: &Ids| is_it_in(ids, known) && (is_on || ids.len() == known.len());
+        let fits = |ids: &Ids| is_it_in(ids, known);
         let mut names = self.names.iter().filter(|(_, ids)| fits(ids)).map(|(name, _)| name.clone());
         let name = names.next().filter(|_| names.next().is_none());
         // One that lies in itself gets that entry when it is there.
         let around = self.open.iter().find(|(_, ids)| is_it_in(ids, known)).map(|(path, _)| path.clone());
         let is_needed = |name: &String| self.open.first().is_some_and(|(top, _)| self.needs(name, top));
-        if let Some(whole) = around.or_else(|| name.clone().filter(is_needed)).filter(|_| is_on) {
+        if let Some(whole) = around.or_else(|| name.clone().filter(is_needed)) {
             self.later.push(format!("{} = {whole};", to.path));
             return Some("undefined".into());
         }
@@ -518,7 +517,7 @@ impl<'a> CalledWith<'a> {
         let length = Key::Name(all.word("length"));
         let mut keys: Vec<Key> = Vec::new();
         // What is no list has a length like any other entry.
-        let is_plain = crate::repairs::are_on() && contents.iter().all(|one| self.lifted.plain.contains(&one.id));
+        let is_plain = contents.iter().all(|one| self.lifted.plain.contains(&one.id));
         for key in contents.iter().flat_map(|one| &one.order).filter(|key| is_plain || **key != length) {
             if !keys.contains(key) {
                 keys.push(*key);
@@ -539,7 +538,7 @@ impl<'a> CalledWith<'a> {
             }
             let count = Val::Number(put.len() as f64);
             let mut fits = |one: &Content| one.entries.get(&length).is_none_or(|v| is_same(all, *v, count));
-            if crate::repairs::are_on() && !contents.iter().all(&mut fits) {
+            if !contents.iter().all(&mut fits) {
                 return None; // Entries that nobody read, or another number of them in each run
             }
             let mut list = Vec::new();

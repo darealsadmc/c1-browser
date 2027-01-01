@@ -371,7 +371,7 @@ impl<'r> Lift<'r> {
         let mut words = HashMap::new();
         for run in &runs {
             for (name, scope) in run.scopes.iter() {
-                if let (PlaceName::Variable(word, _), true) = (name, *scope != GLOBAL && crate::repairs::are_on()) {
+                if let (PlaceName::Variable(word, _), true) = (name, *scope != GLOBAL) {
                     words.entry(*scope).or_insert(word);
                 }
                 let (PlaceName::Variable(_, key) | PlaceName::Entry(_, key)) = name else { continue };
@@ -451,17 +451,15 @@ impl<'r> Lift<'r> {
             let others: Vec<_> = lacks.collect();
             first.iter().map(|(name, ())| name).filter(|name| others.iter().all(|names| names.has(*name))).collect()
         });
-        if crate::repairs::are_on() {
-            let mut objects = self.lacks.iter().filter(|(class, _)| *class != Class::Function).map(|(_, names)| names);
-            if let Some(first) = objects.next() {
-                let others: Vec<_> = objects.collect();
-                let names = first.iter().map(|(name, ())| name);
-                beside.objects_lack = names.filter(|name| others.iter().all(|names| names.has(*name))).collect();
-            }
+        let mut objects = self.lacks.iter().filter(|(class, _)| *class != Class::Function).map(|(_, names)| names);
+        if let Some(first) = objects.next() {
+            let others: Vec<_> = objects.collect();
+            let names = first.iter().map(|(name, ())| name);
+            beside.objects_lack = names.filter(|name| others.iter().all(|names| names.has(*name))).collect();
         }
         (beside.cut, beside.total) = (self.total + self.moved.joined, s.steps);
         beside.read = s.steps.saturating_sub(s.skipped + 1);
-        let shared = s.forms.shared.iter().filter(|_| crate::repairs::are_on());
+        let shared = s.forms.shared.iter();
         beside.shared_arguments = shared.filter_map(|(id, call)| Some((s.id_text(*id).ok()?, *call))).collect();
         beside
     }

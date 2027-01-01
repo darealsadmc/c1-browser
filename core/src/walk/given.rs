@@ -432,9 +432,7 @@ impl<'a> Given<'a> {
         if choice.returns {
             ran.chosen_by = calls.outermost(ran.chosen_by.into_iter().chain([source]));
             ran.went_on_by = calls.outermost(ran.went_on_by.into_iter().chain(by));
-            if crate::repairs::are_on() {
-                ran.before = ran.before.max(s.newest as f64); // All that is done behind it was chosen
-            }
+            ran.before = ran.before.max(s.newest as f64); // All that is done behind it was chosen
         }
         if let Some(at) = known {
             let known = &mut ran.choices[at];
@@ -524,11 +522,9 @@ impl<'a> Given<'a> {
         // Until that call is over, as it is for the value itself (#636)
         let source = if !is_left {
             self.source_of(s, node).unwrap_or(NOBODY)
-        } else if crate::repairs::are_on() {
+        } else {
             let sources = led.into_iter().chain(self.opened_by(s, node));
             self.calls.outermost(sources).unwrap_or(NOBODY)
-        } else {
-            NOBODY
         };
         if is_left {
             self.give(s, node, source);
@@ -539,7 +535,6 @@ impl<'a> Given<'a> {
     }
     fn holds(&mut self, id: Holder, source: Source) {
         let known = self.holding.get(&id).copied();
-        let source = if crate::repairs::are_on() { source } else { NOBODY };
         self.holding.insert(id, known.map_or(source, |known| self.later(known, source)));
     }
     /// `tables[n]`: another input finds another object there, and another one in that. The clock can choose one too,

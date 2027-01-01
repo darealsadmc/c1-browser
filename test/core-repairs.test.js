@@ -24,7 +24,7 @@ const scriptOf = ([made, gives], x) => `(function (x) {
 })(${x})`;
 async function runOf(script) {
   const [records] = await traceOf(script);
-  const lifted = liftOfCore(records, { isRepaired: true });
+  const lifted = liftOfCore(records);
   assert.ok(lifted?.runs, `no VM: ${JSON.stringify(lifted)}`);
   return { lifted, run: lifted.runs[0] };
 }
@@ -198,7 +198,7 @@ for (const [name, copy] of Object.entries(copies))
       ['+', ['var', 'h'], ['cell', copy, ['num', 0]]],
     ];
     const line = { entry: 0, functions: [], effects: [write, read] };
-    const [{ order }] = answersOf('flow', [line], { C1_REPAIRED: '1' });
+    const [{ order }] = answersOf('flow', [line]);
     assert.deepEqual(order, [write, read]);
   });
 
@@ -273,7 +273,7 @@ for (const [list, change, gives] of LEFT)
 test('a variable that a made function reads is one place of the VM', { skip }, async () => {
   const body = 'const box = { all: r }; r[t] = x.map((one) => box.all.length + one);';
   const [records] = await traceOf(`${KINDS.handlers(body, '')}([5, 12, 7, 30], 6, 11)`);
-  const { places } = liftOfCore(records, { isRepaired: true }).held;
+  const { places } = liftOfCore(records).held;
   const keys = places.map(([key]) => key.replace(/^\d+:/, ''));
   assert.deepEqual([...new Set(keys)], keys);
   const scopes = places.map(([, name]) => name).filter((name) => /^[cs]\d/.test(name));

@@ -56,7 +56,7 @@ impl Places<'_> {
         let e = left[at];
         !left.iter().enumerate().any(|(n, o)| n != at && self.reads(o.to, o.f, e.to))
             && !left[..at].iter().any(|o| self.has_call_into(o, e.to) || self.has_call_into(&e, o.to))
-            && !(crate::repairs::are_on() && left[..at].iter().any(|o| self.may_be(o.to, e.to)))
+            && !left[..at].iter().any(|o| self.may_be(o.to, e.to))
     }
     fn has_call_into(&mut self, e: &Effect, to: F) -> bool {
         self.looks_into(e.f, to) || self.looks_into(e.to, to)

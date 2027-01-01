@@ -296,7 +296,7 @@ impl<'a> Fixed<'a> {
     }
     /// The objects that show the same bytes
     fn others(&self, id: u32) -> &[u32] {
-        let others = self.lifted.beside.views.get(&id).filter(|_| crate::repairs::are_on());
+        let others = self.lifted.beside.views.get(&id);
         others.map_or(&[], |others| others)
     }
     fn uses(&self, all: &Formulas, f: F, is_it: &dyn Fn(Option<F>, Option<F>) -> bool) -> bool {

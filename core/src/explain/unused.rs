@@ -34,7 +34,7 @@ fn result_of(all: &Formulas, f: F) -> Option<usize> {
 pub fn drop_unused(all: &mut Formulas, lifted: &mut Lifted) {
     let has_iterator = |form: &Form| form.calls.iter().any(|call| all.is(call.f, Kind::ITERATOR));
     let stretches = || lifted.steps.iter().flat_map(|step| &step.stretches);
-    if !crate::repairs::are_on() || !stretches().any(|s| has_iterator(&s.form)) {
+    if !stretches().any(|s| has_iterator(&s.form)) {
         return;
     }
     let (shapes, _) = shapes_of(lifted);

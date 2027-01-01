@@ -638,9 +638,7 @@ impl<E: Eyes> Walk<'_, E> {
             let text = Val::Text(s.texts.text_of(v));
             let node = s.constant(text);
             s.frame()?.acc = node;
-            if crate::repairs::are_on() {
-                self.eyes.folded(&mut self.state, node, acc, acc); // #624
-            }
+            self.eyes.folded(&mut self.state, node, acc, acc); // #624
             return Ok(());
         }
         if s.is_surely_text(acc) {
@@ -768,7 +766,7 @@ impl<E: Eyes> Walk<'_, E> {
         let slot = |n: u32| of.register(&i, n);
         let is_for_code = self.eyes.is_for_code();
         let mut is_class = false;
-        let is_iterator = i.does == Does::Iterator && crate::repairs::are_on() && self.eyes.opens_iterators();
+        let is_iterator = i.does == Does::Iterator && self.eyes.opens_iterators();
         if (is_for_code || is_iterator) && self.of_form(&i, acc)? {
             return Ok(());
         }
@@ -1165,10 +1163,9 @@ impl<E: Eyes> Walk<'_, E> {
         let s = &mut self.state;
         let id = s.id_of(v);
         // Only an empty one that is written as such has no constants.
-        let is_outside = s.top().is_some_and(|f| f.forms.outside);
         if let (Some(id), None, Literal::Array) = (id, constants_at, kind) {
             // #515: one that the program got from a call can hold less than what it takes away.
-            if is_outside && !crate::repairs::are_on() || !self.eyes.is_in_step(s) {
+            if !self.eyes.is_in_step(s) {
                 s.stacks.insert(id);
             }
         }

@@ -172,7 +172,7 @@ impl<'a> Places<'a> {
     }
     fn note_list(&mut self, place: F) {
         // #512: without it only a call that looks into a list by its name takes all of it.
-        if !self.all.is_place(place) || !crate::repairs::are_on() {
+        if !self.all.is_place(place) {
             return;
         }
         for name in self.called(place).0 {
@@ -244,10 +244,6 @@ impl<'a> Places<'a> {
     /// list that it makes itself. `formulas`: all of its own, which speak of the places as it finds them
     pub fn begins(&mut self, calls: &[F], names: &[F], formulas: impl IntoIterator<Item = F>) {
         self.ends();
-        // #516
-        if !crate::repairs::are_on() {
-            return;
-        }
         self.made_now =
             calls.iter().zip(names).filter(|(f, _)| self.all.is_new_list(**f)).map(|(_, name)| *name).collect();
         if self.made_now.is_empty() {

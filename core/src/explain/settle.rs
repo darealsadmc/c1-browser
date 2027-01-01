@@ -6,7 +6,6 @@ use super::{formulas_of, Shape, State};
 use crate::formula::kind::Kind;
 use crate::formula::{Formulas, F};
 use crate::lifted::{is_it, Ends, Id, Lifted, Place, Seen, Step, Stretch};
-use crate::repairs;
 use crate::value::Val;
 use std::collections::{HashMap, HashSet};
 
@@ -119,7 +118,7 @@ pub fn settle(all: &mut Formulas, lifted: &Lifted, shapes: &[Shape], of: &[usize
     for ((step, s), shape) in stretches().zip(of) {
         way_of.push(ways.add(step, s, *shape, Vec::new()));
     }
-    let asks_apart: Vec<bool> = ways.all.iter().map(|way| repairs::are_on() && way.asks_apart(all, shapes)).collect();
+    let asks_apart: Vec<bool> = ways.all.iter().map(|way| way.asks_apart(all, shapes)).collect();
     predict_all(all, lifted, shapes, state, &mut ways.all, &way_of, |_| true);
     // Where nothing predicts every step, it can matter whether two operands name the same place: then these are two
     // ways.
@@ -286,5 +285,5 @@ fn is_named_function(all: &Formulas, lifted: &Lifted, f: F, [is, said]: [Val; 2]
         _ => None,
     };
     let is_one = || kind(is).zip(kind(said)).is_some_and(|(is, said)| is.about == said.about);
-    repairs::are_on() && all.is(f, Kind::OBJECT) && is_one()
+    all.is(f, Kind::OBJECT) && is_one()
 }

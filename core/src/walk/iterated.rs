@@ -56,7 +56,7 @@ impl<E: Eyes> Walk<'_, E> {
     pub(super) fn iterates(&mut self, v: Val, list: N) -> Option<N> {
         let s = &self.state;
         let of = s.v(list);
-        let id = s.id_of(v).filter(|_| crate::repairs::are_on() && s.is_array(of) && s.length_of(of).is_some())?;
+        let id = s.id_of(v).filter(|_| s.is_array(of) && s.length_of(of).is_some())?;
         if self.eyes.is_iterating(id) || !self.eyes.opens_iterators() {
             return None;
         }

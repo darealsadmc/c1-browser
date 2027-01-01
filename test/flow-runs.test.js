@@ -17,7 +17,12 @@ const withLists = true;
 const textOf = JSON.stringify;
 
 const all = [...cases(SEED, COUNT, { withLists })].map((one) => ({ ...one, line: lineOf(one.program, one.seed) }));
-const answers = skip ? [] : answersOf('flow', all.map(({ line }) => line), { C1_REPAIRED: '1' }); // prettier-ignore
+const answers = skip
+  ? []
+  : answersOf(
+      'flow',
+      all.map(({ line }) => line),
+    );
 const sizeOf = (functions) => [...functions.values()].flat().reduce((sum, b) => sum + b.body.length, 0);
 
 test('random programs do the same when they are shorter', { skip }, (t) => {

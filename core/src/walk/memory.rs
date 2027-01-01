@@ -38,7 +38,7 @@ impl<E: Eyes> Walk<'_, E> {
         let is_const = s.is_const(key);
         if is_const && v.is_plain() && (id.is_some_and(|id| s.settings.lists.contains(&id)) || s.is_own(object, key)) {
             // How much a call brought is a constant only for the stretch in which it came.
-            let came = id.filter(|_| crate::repairs::are_on()).and_then(|id| s.of_call.get(&id).copied());
+            let came = id.and_then(|id| s.of_call.get(&id).copied());
             if came.is_none_or(|epoch| epoch == s.epoch) {
                 return s.constant(v);
             }
@@ -111,7 +111,7 @@ impl<E: Eyes> Walk<'_, E> {
         let s = &mut self.state;
         // An earlier read of the same place says how the address was found then. Two operands can name one by chance.
         // So can an operand and a number that the code spells out, `r[a] + r[3]`.
-        let is_spelled = |was: N| is_const && (s.is_const(was) || !crate::repairs::are_on());
+        let is_spelled = |was: N| is_const && s.is_const(was);
         let is_other =
             |node: &Node| s.settings.is_precise && is_read(node) && node.args[1] != key && !is_spelled(node.args[1]);
         let is_needed = !is_known || is_old || is_other(s.nodes.get(node));

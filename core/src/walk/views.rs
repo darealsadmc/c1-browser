@@ -142,7 +142,7 @@ impl ViewsOfBytes {
     pub fn made(&mut self, s: &State, v: Val, buffer: Val, [start, count]: [Val; 2], about: &str) -> Vec<Val> {
         let is_view = about == "DataView" || is_class(about);
         let (Val::Object(_), Some(id)) = (v, s.id_of(buffer)) else { return Vec::new() };
-        let is_copied = s.what(buffer) == Some(What::Array) && crate::repairs::are_on();
+        let is_copied = s.what(buffer) == Some(What::Array);
         if s.what(buffer) == Some(What::Typed) || is_copied || !is_view {
             return Vec::new();
         }

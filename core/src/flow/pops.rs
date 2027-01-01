@@ -120,9 +120,7 @@ pub fn refills(
         let taken = if count > 0.0 && is_cut { taken_from(all, s.f, list, length) } else { None };
         let Some(taken) = taken.filter(|taken| taken.iter().all(|k| *k <= count)) else {
             // #516: also one whose length was read before
-            if is_from_end && count != 0.0
-                || from_end.is_none() && all.as_number(at).is_none() && crate::repairs::are_on()
-            {
+            if is_from_end && count != 0.0 || from_end.is_none() && all.as_number(at).is_none() {
                 keeps(list);
             }
             out.push(s.clone());

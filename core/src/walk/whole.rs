@@ -160,7 +160,7 @@ impl<'h> Whole<'h> {
         let mut own = Own { places: places.into_iter().collect(), objects: Vec::new() };
         for (id, step) in objects {
             // What is in such a list hangs on what the function was given, and the code calls it.
-            if given.contains(&id) && crate::repairs::are_on() {
+            if given.contains(&id) {
                 continue;
             }
             let id = id as usize;

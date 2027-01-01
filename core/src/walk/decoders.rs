@@ -256,7 +256,7 @@ impl<'a> Decoders<'a> {
         if !self.can_decode() {
             if !in_scope {
                 self.marks.add(id, if is_change { CHANGED } else { USED });
-            } else if !is_change && (self.is_changed(place) || !crate::repairs::are_on()) {
+            } else if !is_change && self.is_changed(place) {
                 self.used_outside.insert(place);
             }
             return;

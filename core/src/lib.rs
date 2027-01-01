@@ -14,7 +14,6 @@ pub mod lifted;
 pub mod loops;
 pub mod opened;
 pub mod regexp;
-pub mod repairs;
 pub mod same_bytes;
 pub mod source;
 pub mod steps;

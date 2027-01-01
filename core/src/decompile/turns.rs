@@ -291,7 +291,7 @@ pub fn in_turn(places: &mut Places, helpers: &mut Helpers, lines: &[Line]) -> Ve
         return plain;
     }
     // #516: what came from a pop() speaks of how long the list is. Behind a write that could change it, it is no pop().
-    if let Some(popped) = popped_first(places, lines).filter(|_| crate::repairs::are_on()) {
+    if let Some(popped) = popped_first(places, lines) {
         let popping = in_order(places, helpers, &popped);
         if late_reads(places, &popping).is_empty() {
             return popping;

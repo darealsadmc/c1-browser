@@ -104,7 +104,7 @@ function ofData(view, known, stop) {
 
 /// Behind a length that is no more than what was read, so that it does not look like a known one
 fn guessed(is_known: bool) -> &'static str {
-    if is_known || !crate::repairs::are_on() {
+    if is_known {
         ""
     } else {
         " // Or longer: nobody saw how long it is"
@@ -418,7 +418,7 @@ impl Peel<'_> {
         let told = told.and_then(|(_, v)| if let Val::Number(n) = v { Some(*n) } else { None });
         let (told, read) = told.map_or_else(|| self.length_of(all, id, "length"), |n| (Some(n), 0.0));
         let made = self.lifted.beside.lengths.get(&id).copied().filter(|n| *n <= MOST_TYPED);
-        let told = told.or(made.filter(|_| crate::repairs::are_on()));
+        let told = told.or(made);
         let mut entries = Vec::new();
         for (key, v) in own {
             if let Key::Index(n) = key {

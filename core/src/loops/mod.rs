@@ -259,7 +259,7 @@ fn first_rounds<'a>(
     blocks: &'a HashMap<Id, Vec<Way>>,
     tables: &mut dyn Tables,
 ) -> Told<Done<'a>> {
-    let (mut reached, mut is_shorter, mut ways) = (Reached::default(), false, Vec::new());
+    let (mut reached, mut ways) = (Reached::default(), Vec::new());
     for way in n.ways {
         let mut run = Run::new(n, &mut *tables, false);
         if !run.goes(all, way)? {
@@ -278,7 +278,6 @@ fn first_rounds<'a>(
             }
             (now, rounds) = (one, rounds + 1);
             run.does(all, now)?;
-            is_shorter = true;
         }
         ways.push(run.result(all, way, now, None));
     }
@@ -294,8 +293,8 @@ fn first_rounds<'a>(
         let ways = blocks.get(at);
         ways.is_some_and(|ways| ways.iter().all(|w| w.is_proven && (now.here.is_some() || !w.is_positioned(all))))
     };
-    // #515: a loop that the program decides nothing of is as good as one behind a loop that it decides.
-    let is_whole = (is_shorter || crate::repairs::are_on()) && reached.known.iter().all(is_known);
+    // A loop that the program decides nothing of is as good as one behind a loop that it decides.
+    let is_whole = reached.known.iter().all(is_known);
     Ok(Done::Partly { ways, known: reached.known, is_whole })
 }
 impl Known {

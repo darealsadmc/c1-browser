@@ -533,7 +533,7 @@ impl Lift<'_> {
             return self.of(Kind::INVOKE, &parts);
         }
         // One of the script that only hands out lists was not followed. Its name says nothing outside of the script.
-        if is_pure && s.what(v) == Some(What::Function) && crate::repairs::are_on() {
+        if is_pure && s.what(v) == Some(What::Function) {
             let mut items = vec![Item::Value(Val::Text(self.all.word("call"))), Item::Formula(self.thing(s, v))];
             items.extend(of_all(self, s, &call.args).into_iter().map(Item::Formula));
             let f = self.all.make_as(Kind::CALL, &items);

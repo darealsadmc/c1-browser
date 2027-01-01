@@ -28,7 +28,7 @@ const UNREAD: &str = r"  const $unread = (...names) => {
 
 /// What the caller is asked for and the recording does not say: only code that never ran reads it.
 fn is_unread(one: &Given) -> bool {
-    crate::repairs::are_on() && one.value.is_none()
+    one.value.is_none()
 }
 
 impl Program {

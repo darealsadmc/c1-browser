@@ -4,7 +4,6 @@ use super::buffers::Buffers;
 use super::{Asked, Call, Effect, Ends, Id, Instruction, Known, Tables, To, Told, Unknown, Unrolled, Way};
 use crate::formula::kind::Kind;
 use crate::formula::{Formulas, Item, F};
-use crate::repairs;
 use crate::value::Val;
 use crate::walk::place::{Set, Table};
 use std::collections::HashSet;
@@ -274,7 +273,7 @@ impl<'a, 't> Run<'a, 't> {
             done.insert(one, g);
         }
         let filled = all.fold(done[&f]);
-        if all.size(filled) > LARGEST || (repairs::are_on() && all.depth(filled) > DEEPEST) {
+        if all.size(filled) > LARGEST || all.depth(filled) > DEEPEST {
             Err(Unknown)
         } else {
             Ok(filled)
@@ -678,12 +677,9 @@ impl<'a, 't> Run<'a, 't> {
         for call in first.and_then(|first| way.calls.get(first..)).unwrap_or(&[]) {
             self.is_fresh(all, call.f)?;
         }
-        if repairs::are_on() {
-            for call in self.calls[before..].iter().map(|call| call.f).collect::<Vec<F>>() {
-                let given: Vec<F> =
-                    all.parts(call).filter(|f| matches!(all.kind(*f), Kind::VAR | Kind::OBJECT)).collect();
-                given.into_iter().for_each(|object| self.is_stale_behind(all, object));
-            }
+        for call in self.calls[before..].iter().map(|call| call.f).collect::<Vec<F>>() {
+            let given: Vec<F> = all.parts(call).filter(|f| matches!(all.kind(*f), Kind::VAR | Kind::OBJECT)).collect();
+            given.into_iter().for_each(|object| self.is_stale_behind(all, object));
         }
         self.here = here.and_then(|f| all.as_number(f));
         self.kept = here.filter(|f| all.is(*f, Kind::CELL));
@@ -704,9 +700,7 @@ impl<'a, 't> Run<'a, 't> {
         self.writes.push(Write { e, place, is: Is::Last });
         self.stale.remove(&place);
         let To::Entry(object, key) = e.to else { return Ok(()) };
-        if repairs::are_on() {
-            self.is_stale_behind(all, object);
-        }
+        self.is_stale_behind(all, object);
         if !self.entries.contains_key(&object) {
             self.objects.push(object);
         }

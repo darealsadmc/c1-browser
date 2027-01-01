@@ -217,7 +217,7 @@ pub fn head_of(
         // An object that nothing leads to. The function is right as long as it does not look into it.
         let is_object = |v: &Option<Val>| v.is_none_or(Val::is_ref);
         let from = from.or_else(|| {
-            let is_left = crate::repairs::are_on() && is_unread && values.iter().all(is_object);
+            let is_left = is_unread && values.iter().all(is_object);
             is_left.then(|| "{ __proto__: INTERPRETER } /* only code that never ran reads it */".into())
         });
         if from.is_none() {

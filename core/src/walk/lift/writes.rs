@@ -1,6 +1,6 @@
 //! What an instruction writes, and what its calls see of that.
 
-use super::super::given::{Source, NOBODY};
+use super::super::given::Source;
 use super::super::node::{Node, Op, N, NONE};
 use super::super::place::{Holder, Place};
 use super::super::state::State;
@@ -126,13 +126,11 @@ impl Lift<'_> {
         let mut those: Vec<usize> = (0..stretch.looks.len())
             .filter(|n| can_see(s, stretch.looks[*n].node, &self.inside, |other| shown.contains(&other)))
             .collect();
-        if crate::repairs::are_on() {
-            // One from before another call becomes a step in front of that.
-            for n in those.iter().copied().filter(|n| stretch.looks[*n].since != count).collect::<Vec<usize>>() {
-                stretch.looks_late(s, n, false);
-            }
-            those.retain(|n| stretch.looks[*n].since == count);
+        // One from before another call becomes a step in front of that.
+        for n in those.iter().copied().filter(|n| stretch.looks[*n].since != count).collect::<Vec<usize>>() {
+            stretch.looks_late(s, n, false);
         }
+        those.retain(|n| stretch.looks[*n].since == count);
         let gets = |n: N| can_see(s, n, &self.inside, |other| shown.contains(&other));
         if those.is_empty() || those.iter().any(|n| stretch.looks[*n].since != count) {
             // A call that is a step anyway saw what was there before. One that was not given the object can have it
@@ -167,11 +165,9 @@ impl Lift<'_> {
             }
             stretch.calls.push(node);
             // What holds what it gave follows it: `s = list.join(); list[0] = 1`
-            if crate::repairs::are_on() {
-                let count = stretch.calls.len();
-                let gets = |w: &&mut Write| w.target.is_none() && super::formulas::contains(s, w.node, node);
-                stretch.writes.values_mut().filter(gets).for_each(|w| w.since = count);
-            }
+            let count = stretch.calls.len();
+            let gets = |w: &&mut Write| w.target.is_none() && super::formulas::contains(s, w.node, node);
+            stretch.writes.values_mut().filter(gets).for_each(|w| w.since = count);
         }
         // How many calls were there before each write, now that these are gone from the list.
         let is_left = |look: &Look| !stretch.as_steps.contains(&look.node);
@@ -299,26 +295,19 @@ impl Lift<'_> {
         let is_away = self.is_away(s);
         if self.step.is_none() {
             // What the script puts into a variable before it reads it is not what the VM left there.
-            if let Some(ended) = self.ended.filter(|_| is_scope && crate::repairs::are_on()) {
+            if let Some(ended) = self.ended.filter(|_| is_scope) {
                 if let Some(name) = self.name_of_cell(s, object, key) {
                     self.runs[ended].written.remove(&At::Variable(name));
                 }
             }
             self.was_busy(s);
-            let is_said = |this: &mut Self, s: &mut State| {
-                !this.inputs.is_open(s, node) && this.inputs.is_said(s, node) && !this.is_unsaid(s, node)
-            };
             if let Some(id) = holder {
                 if self.made_in.contains_key(&id) && (!s.is_const(node) || self.inputs.has(s, node)) {
                     self.made_in.remove(&id);
                 }
             }
             if let Some(id) = holder.filter(|_| !is_scope) {
-                if !crate::repairs::are_on() {
-                    if !is_said(self, s) {
-                        self.unsaid.insert(id, NOBODY);
-                    }
-                } else if let Some(source) = self.wrote_by(s, node, key) {
+                if let Some(source) = self.wrote_by(s, node, key) {
                     let others = self.views.others(s, of);
                     self.is_unsaid_now([id].into_iter().chain(others.into_iter().filter_map(|v| s.id_of(v))), source);
                 }
@@ -479,9 +468,7 @@ impl Lift<'_> {
             }
         }
         let mut shown: Vec<Holder> = holder.into_iter().collect();
-        if crate::repairs::are_on() {
-            shown.extend(holder.into_iter().flat_map(|id| self.views.beside(id)));
-        }
+        shown.extend(holder.into_iter().flat_map(|id| self.views.beside(id)));
         if !shown.is_empty() {
             self.looked_at(s, cell, &shown);
             if shown.len() > 1 {

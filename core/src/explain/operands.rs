@@ -432,7 +432,7 @@ fn lists_that_change(all: &Formulas, ways: &[&Way]) -> HashSet<Id> {
 /// The same with the variables that show the bytes of such a list through another view: `words[0] = x; bytes.join()`
 fn with_views(mut names: HashSet<Id>, lifted: &Lifted) -> HashSet<Id> {
     let views = &lifted.beside.views;
-    if views.is_empty() || !crate::repairs::are_on() {
+    if views.is_empty() {
         return names;
     }
     let stretches = || lifted.steps.iter().flat_map(|step| &step.stretches);

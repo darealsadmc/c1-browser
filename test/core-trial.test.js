@@ -59,7 +59,7 @@ test('another input goes into a script as it did', { skip }, () => {
       return []; // No script: what the parser refuses is asked in test/core-source.test.js
     }
   });
-  const answers = answersOf('trial', lines, { C1_REPAIRED: '1' });
+  const answers = answersOf('trial', lines);
   const kinds = new Map();
   for (const one of answers) {
     const kind = Array.isArray(one) ? 'made' : one;
