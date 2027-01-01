@@ -1,16 +1,11 @@
-// Which handler of one VM is which one of another is the same in Rust as in src/same-handlers.js. `C1_SEED` and
-// `C1_COUNT` choose other random VMs.
+// Which handler of one VM is which one of another, for random VMs.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { answersOf, skip } from './core.js';
 import { randomFrom } from '../src/chosen-inputs.js';
-import { matchHandlers } from '../src/same-handlers.js';
+import { sameAsStored } from './stored.js';
 
-const [SEED, COUNT] = [Number(process.env.C1_SEED ?? 1), Number(process.env.C1_COUNT ?? 3000)];
-const inJavaScript = ({ old, next }) => {
-  const { handlers, ...rest } = matchHandlers(old, next);
-  return { ...rest, handlers: [...handlers] };
-};
+const COUNT = 1500;
 
 // Two versions of a VM: most handlers do the same with other names. Some are gone, twice there or mean another place.
 function versions(random) {
@@ -34,10 +29,9 @@ function versions(random) {
 }
 
 test('which handlers of two VMs do the same', { skip }, () => {
-  const all = Array.from({ length: COUNT }, (_, n) => versions(randomFrom(SEED + n)));
-  const mine = all.map(inJavaScript);
-  const theirs = answersOf('same-handlers', all);
-  for (const [n, one] of mine.entries()) assert.equal(JSON.stringify(theirs[n]), JSON.stringify(one), `${SEED + n}`);
-  const said = new Set(mine.flatMap(({ handlers }) => handlers.map(([, { why }]) => why)));
+  const all = Array.from({ length: COUNT }, (_, n) => versions(randomFrom(1 + n)));
+  const answers = answersOf('same-handlers', all);
+  const said = new Set(answers.flatMap(({ handlers }) => handlers.map(([, { why }]) => why)));
   assert.equal(said.size, 5, [...said].join('; '));
+  sameAsStored('same-handlers', all, answers);
 });

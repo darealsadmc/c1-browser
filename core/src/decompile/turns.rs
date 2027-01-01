@@ -188,15 +188,15 @@ impl Changing {
         Changing::Written { lines, names: names.to_vec(), made }
     }
     /// What the nth call changes, if it takes the end off a list or moves what lies in one
-    pub fn by_call(all: &mut Formulas, call: F, n: usize, moving: &Moving, names: &[F]) -> Self {
+    pub fn by_call(places: &mut Places, call: F, n: usize, moving: &Moving, names: &[F]) -> Self {
         if moving.cuts.contains(&n) {
-            return all.part(call, 1).map_or(Changing::Nothing, |list| Changing::End(length_of(all, list)));
+            let list = places.all.part(call, 1);
+            return list.map_or(Changing::Nothing, |list| Changing::End(length_of(places.all, list)));
         }
         if !moving.moves.contains(&n) {
             return Changing::Nothing;
         }
-        let lists = all.parts(call).filter(|list| all.looks_into(call) && all.is_place(*list)).collect();
-        Changing::Moved { lists, names: names.to_vec(), made: n }
+        Changing::Moved { lists: places.whole_of(call), names: names.to_vec(), made: n }
     }
     fn has(&self, places: &mut Places, g: F) -> bool {
         match self {

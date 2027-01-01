@@ -31,14 +31,17 @@ pub fn takes_letters(name: &str) -> bool {
     const ALL: &str = " charCodeAt codePointAt charAt substring substr fromCharCode fromCodePoint parseInt parseFloat ";
     is_in(ALL, name)
 }
-/// Whether it gives a list that nobody else has, or a text, which is no list at all
-pub fn makes_list(name: &str) -> bool {
+/// Whether it gives a list that nobody else has
+pub fn makes_new_list(name: &str) -> bool {
     const LISTS: &str = " concat slice splice map filter flat flatMap split toReversed toSorted toSpliced with keys \
         values entries getOwnPropertyNames ";
+    is_in(LISTS, name) || name == "from" && crate::repairs::are_on() // #623
+}
+/// The same, or a text, which is no list at all
+pub fn makes_list(name: &str) -> bool {
     const TEXTS: &str = " join String stringify toString charAt fromCharCode fromCodePoint substring substr repeat \
         padStart padEnd trim toUpperCase toLowerCase toFixed replace replaceAll ";
-    is_in(LISTS, name) || is_in(TEXTS, name) || name == "from" && crate::repairs::are_on()
-    // #623
+    makes_new_list(name) || is_in(TEXTS, name)
 }
 
 const TYPED: &str =

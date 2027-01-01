@@ -14,6 +14,7 @@ import { parseArgs } from 'node:util';
 import { Store } from '../../src/store.js';
 import { vmOpener } from '../../src/vm-recording.js';
 import { runChild, watchMemory } from './child.js';
+import { solved } from './inside.js';
 import { changesSince, numbersOf } from './numbers.js';
 import { saysOf, valuesOf } from './says.js';
 
@@ -41,7 +42,7 @@ export async function readSaved(name, store = { dir: DATA }) {
   const start = performance.now();
   const open = vmOpener(store);
   const vm = await open(name);
-  const made = vm.code(1);
+  const made = solved(vm);
   const result = {
     name: keyOf(name),
     part: PART,

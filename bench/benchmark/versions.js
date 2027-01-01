@@ -20,6 +20,7 @@ import { hard } from '../hard-vm.js';
 import { programs } from '../programs.js';
 import { caseNamed } from './cases.js';
 import { runChild, watchMemory } from './child.js';
+import { formulasOf, solved } from './inside.js';
 import { changesSince } from './numbers.js';
 import { randomProgram } from './random-programs.js';
 import { blindOuter, compiledLayers, hardLayer } from './truth.js';
@@ -115,8 +116,10 @@ export function shapeOf({ blocks }, { isExact = true } = {}) {
     for (const way of some) {
       if (!way.proven) return undefined;
       const { conditions, effects, calls, next, ends } = way;
-      const does = [conditions, effects.map(({ target, f }) => [target, f]), calls.map(({ f }) => f), next];
-      ways.push([...does.map(plain), ends && Object.entries(ends).map(([how, f]) => [how, plain(f)])]);
+      ways.push([
+        ...[conditions, effects, calls, next].map(plain),
+        ends && Object.entries(ends).map(([how, f]) => [how, plain(f)]),
+      ]);
     }
   }
   // Undefined, texts and numbers must not become the same.
@@ -172,8 +175,8 @@ export function scoreNames(pairs, a, b) {
 // The instructions that ran, in the order of the program, and which of A stands where one of B does.
 function scoreLines(pairs, a, b) {
   const back = new Map([...pairs].map(([mine, known]) => [known, mine]));
-  const listOf = ({ lifted, layer }) => {
-    const ran = new Map(lifted.steps.map(({ pc, opcode }) => [pc, opcode]));
+  const listOf = ({ steps, layer }) => {
+    const ran = new Map(steps.map(({ pc, opcode }) => [pc, opcode]));
     const places = [...layer.instructions.keys()].sort((x, y) => x - y);
     return places.flatMap((pc, n) => (ran.has(pc) ? [{ n, opcode: ran.get(pc) }] : []));
   };
@@ -192,8 +195,8 @@ export async function compareVersions(name) {
       versions.map(async ({ source, layer }, n) => {
         const file = path.join(folder, `version${n}.js`);
         fs.writeFileSync(file, source);
-        const { lifted, explained } = await vmOpener(null)(file);
-        return { layer, lifted, explained };
+        const vm = await vmOpener(null)(file);
+        return { layer, steps: solved(vm).steps, explained: { opcodes: formulasOf(vm) } };
       }),
     );
     const inBoth = [...b.explained.opcodes.keys()].filter((opcode) => a.explained.opcodes.has(opcode));

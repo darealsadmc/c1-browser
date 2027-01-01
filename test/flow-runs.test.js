@@ -1,47 +1,74 @@
-// A program does the same after everything that src/flow.js does to make it shorter.
+// A program does the same after everything that core/src/flow does to make it shorter. C1_COUNT=<n> makes so many
+// programs, C1_SEED=<n> others; C1_SHOW=<n> shows so many that do something else.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { dropUnseen } from '../src/flow.js';
-import { structure } from '../src/structure.js';
-import { behaviour, SHARED } from './flow-programs.js';
-import { carried, cases, joined, shortest, startOf, withoutLoops, writtenAs } from './flow-shortened.js';
+import { num } from '../src/formula.js';
+import { answersOf, skip } from './core.js';
+import { behaviour, cases, lineOf, SHARED, writtenAs } from './flow-programs.js';
+import { read, readBlocks, readCode } from './read-told.js';
+import { sameAsStored } from './stored.js';
+import { told } from './told-programs.js';
 
 const COUNT = Number(process.env.C1_COUNT ?? 3000);
 const SEED = Number(process.env.C1_SEED ?? 1);
+const isUsual = !process.env.C1_SEED;
+const STORED = 1000;
+const withLists = true;
+const textOf = JSON.stringify;
 
-test('random programs do the same when they are shorter', () => {
+const all = [...cases(SEED, COUNT, { withLists })].map((one) => ({ ...one, line: lineOf(one.program, one.seed) }));
+const answers = skip ? [] : answersOf('flow', all.map(({ line }) => line), { C1_REPAIRED: '1' }); // prettier-ignore
+const sizeOf = (functions) => [...functions.values()].flat().reduce((sum, b) => sum + b.body.length, 0);
+
+test('random programs do the same when they are shorter', { skip }, (t) => {
   const wrong = [];
-  let [run, before, after] = [0, 0, 0];
-  for (const { seed, program } of cases(SEED, COUNT)) {
-    const does = behaviour(program);
+  const counts = { run: 0, before: 0, after: 0, dropped: 0 };
+  for (const [n, { seed, program }] of all.entries()) {
+    const does = behaviour(program, { withLists });
     if (!does) continue;
-    run++;
-    const size = () => [...program.functions.values()].flat().reduce((sum, b) => sum + b.body.length, 0);
-    const written = writtenAs(program);
-    before += size();
-    const { places, live } = shortest(startOf(program));
-    after += size();
+    counts.run++;
+    const says = answers[n];
+    const ids = [...program.functions.keys()];
+    const madeOf = (each, reads) => new Map(each.map((one, k) => [ids[k], reads(one)]));
     const isWild = [...program.functions.values()].flat().some((b) => b.body.some((s) => s.wild));
-    const unsetBut = (needed) => (place) => !isWild && !SHARED.includes(place[1]) && !needed.has(JSON.stringify(place));
-    const isUnset = unsetBut(live);
-    const check = (what, options) => {
-      const now = behaviour(program, { most: 1000, ...options });
-      if (JSON.stringify(now) !== JSON.stringify(does))
-        wrong.push({ seed, what, does, now, written, short: writtenAs(program) });
+    const unsetBut = (needed) => {
+      const all = new Set(needed.map((f) => textOf(read(f))));
+      return (place) => !isWild && !SHARED.includes(place[1]) && !all.has(textOf(place));
     };
-    check('shorter');
-    check('as nested code', { nested: structure });
-    check('with nothing in places that are not needed', { isUnset });
-    if (dropUnseen(program.functions, places, new Set(), live)) check('without objects that nobody sees');
-    const begins = joined(program, places, live);
-    check('with its texts joined', { isUnset: unsetBut(begins) });
-    withoutLoops(program, places);
-    check('with its loops run');
-    carried(program, places);
-    check('with numbers carried');
+    const check = (what, { functions = madeOf(says[what], readBlocks), ...options } = {}) => {
+      const now = behaviour({ ...program, functions }, { most: 1000, withLists, ...options });
+      if (textOf(now) !== textOf(does))
+        wrong.push({ seed, what, does, now, written: writtenAs(program), short: writtenAs({ functions }) });
+      return functions;
+    };
+    check('first');
+    const last = check('last', { isUnset: unsetBut(says.live) });
+    check('joined', { isUnset: unsetBut(says.begins) });
+    check('pushed');
+    check('run');
+    const functions = check('carried');
+    check('nested', { functions, nested: madeOf(says.nested, readCode) });
+    counts.before += sizeOf(program.functions);
+    counts.after += sizeOf(last);
+    if (says.went) counts.dropped++;
   }
+  t.diagnostic(textOf(counts));
   wrong.sort((a, b) => a.written.length - b.written.length);
-  const told = wrong.slice(0, Number(process.env.C1_SHOW ?? 2)).map((one) => `=${one.seed} ${one.what}\n${one.written}\n--\n${one.short}\n-- does\n${one.does.join('\n')}\n-- now\n${one.now?.join('\n')}`); // prettier-ignore
-  assert.equal(wrong.length, 0, `${wrong.length} of ${run} programs do something else\n${told.join('\n\n')}`);
-  assert.ok(run > COUNT / 2 && after < before * 0.9, `${run} ran, ${before} statements became ${after}`);
+  const shown = wrong.slice(0, Number(process.env.C1_SHOW ?? 2)).map((one) => `=${one.seed} ${one.what}\n${one.written}\n--\n${one.short}\n-- does\n${one.does.join('\n')}\n-- now\n${one.now?.join('\n')}`); // prettier-ignore
+  assert.equal(
+    wrong.length,
+    0,
+    `${wrong.length} times one of ${counts.run} does something else\n${shown.join('\n\n')}`,
+  );
+  assert.ok(counts.run > COUNT / 2 && counts.after < counts.before * 0.9 && counts.dropped, textOf(counts));
+});
+
+// How short a program gets, which variables it keeps and in which order it writes is nothing that a run shows.
+test('random programs become as short as they were', { skip: skip || !isUsual }, () => {
+  const few = all.slice(0, STORED);
+  sameAsStored('flow', few.map(({ line }) => line), answers.slice(0, STORED)); // prettier-ignore
+});
+test('a value that a place always holds is written there', { skip }, () => {
+  const text = textOf(told(num(24)));
+  assert.ok(answers.some(({ held }) => held.some((one) => one && textOf(one.blocks).includes(text))));
 });

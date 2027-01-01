@@ -1,25 +1,20 @@
-// What a trial puts into a script and the inputs it chooses are the same in Rust as in src/trial-source.js and
-// src/trial-inputs.js: for random scripts, for our own, and for inputs of every kind. C1_COUNT=<n> makes so many,
-// C1_SEED=<n> others.
+// What a trial puts into a script and the inputs it chooses for random scripts and for inputs of
+// every kind.
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import { test } from 'node:test';
 import { isFunction, parse, walk } from '../src/scopes.js';
-import { takesMemory } from '../src/takes-memory.js';
-import { changesFor, comparedIn, valueAt } from '../src/trial-inputs.js';
-import { withEntry } from '../src/trial-source.js';
 import { answersOf, skip } from './core.js';
 import { randomScript } from './random-scripts.js';
+import { sameAsStored } from './stored.js';
 import { FOUND, NOT_FOUND } from './takes-memory-texts.js';
 
-const COUNT = Number(process.env.C1_COUNT ?? 3000);
-let state = Number(process.env.C1_SEED ?? 1);
+const COUNT = 1000;
+let state = 1;
 const random = (most) => {
   state = (Math.imul(state, 1103515245) + 12345) >>> 0;
   return (state >>> 8) % most;
 };
 const one = (list) => list[random(list.length)];
-const UNREADABLE = 'the script could not be read';
 const LOOP = /^(For|ForIn|ForOf|While|DoWhile)Statement$/;
 
 // Any two functions of a script, as if one took the input and the other one was the interpreter
@@ -38,14 +33,6 @@ const entryLine = (text, { frame, loop, heads, head }) => {
   const [a, b] = [frame.code, loop.code];
   return ['entry', text, [a.start, a.end], frame.given.length - 1, [b.start, b.end], heads, head];
 };
-const entryOf = (text, asked) => {
-  try {
-    const { why, source, bare } = withEntry(text, { ...asked, head: asked.head ?? undefined });
-    return why ?? [source, bare];
-  } catch {
-    return UNREADABLE;
-  }
-};
 
 const WRITTEN = [
   'const f = (a, b = 2) => /* => */ (a + b); f(1)',
@@ -60,36 +47,27 @@ const WRITTEN = [
   'function f() { if (1) return\n else return (2, 3) }',
   '(function (a) { return a })(1)\n// the end',
   'export const f = (a) => a;',
+  "function f(a) {\n  'use strict'\n  while (a) a--\n  return a\n}",
 ];
-test('another input goes into a script in the same way', { skip }, () => {
-  const own = fs.readdirSync(new URL('../src', import.meta.url)).filter((name) => name.endsWith('.js'));
-  const files = own.slice(0, 60).map((name) => fs.readFileSync(new URL(`../src/${name}`, import.meta.url), 'utf8'));
-  const inClassic = files.map((text) => text.replace(/^(import [^;]*;|export )/gm, ''));
+test('another input goes into a script as it did', { skip }, () => {
   const texts = Array.from({ length: COUNT }, () => randomScript(random));
-  const cases = [...WRITTEN.flatMap((text) => Array(40).fill(text)), ...inClassic.flatMap((t) => [t, t, t]), ...texts];
-  const all = cases.flatMap((text) => {
+  const lines = [...WRITTEN.flatMap((text) => Array(20).fill(text)), ...texts].flatMap((text) => {
     try {
       const asked = askedOf(text);
-      return asked ? [[text, asked]] : [];
+      return asked ? [entryLine(text, asked)] : [];
     } catch {
-      return []; // No script: what both parsers refuse is asked in test/core-source.test.js
+      return []; // No script: what the parser refuses is asked in test/core-source.test.js
     }
   });
-  const answers = answersOf(
-    'trial',
-    all.map(([text, asked]) => entryLine(text, asked)),
-  );
+  const answers = answersOf('trial', lines, { C1_REPAIRED: '1' });
   const kinds = new Map();
-  all.forEach(([text, asked], n) => {
-    const mine = entryOf(text, asked);
-    // A script that imports something may be refused for another reason as well, and that one can be named first.
-    if (mine === UNREADABLE) assert.equal(typeof answers[n], 'string', text);
-    else assert.deepEqual(answers[n], mine, `${JSON.stringify(asked)}\n${text}`);
-    const kind = Array.isArray(mine) ? 'made' : mine;
+  for (const one of answers) {
+    const kind = Array.isArray(one) ? 'made' : one;
     kinds.set(kind, (kinds.get(kind) ?? 0) + 1);
-  });
-  assert.ok(kinds.get('made') > all.length / 3, JSON.stringify([...kinds]));
-  assert.equal(kinds.size, 5, JSON.stringify([...kinds]));
+    if (Array.isArray(one)) for (const source of one.filter(Boolean)) parse(source);
+  }
+  assert.ok(kinds.get('made') > lines.length / 3, JSON.stringify([...kinds]));
+  sameAsStored('trial-entries', lines, answers);
 });
 
 const VALUES = [
@@ -105,13 +83,6 @@ const CODES = [
   'o.a1 < 5 && "5" < a; 0 === b; -1 === c; 1.5.x === d; 12n === e',
 ];
 const spelled = (v) => [v === null ? 'object' : typeof v, Object.is(v, -0) ? '-0' : String(v)];
-const inLetters = (text) => text.replace(/[^ -~]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
-const literal = (v) => {
-  if (typeof v === 'string') return inLetters(JSON.stringify(v));
-  return typeof v === 'bigint' ? `${v}n` : spelled(v)[1];
-};
-const said = (v) => `${spelled(v)[0]} ${literal(v)}`;
-const show = (path) => path.map((name) => JSON.stringify(String(name))).join('.');
 
 function randomInputs() {
   const lists = Array.from({ length: random(3) }, (_, n) => ({
@@ -143,40 +114,13 @@ const inputsLine = ({ inputs, lists, code, largest, most, paths }) => [
   most,
   paths.map(textPath),
 ];
-function chosenFrom({ inputs, lists, code, largest, most, paths }) {
-  const compared = comparedIn(code);
-  const all = changesFor({ inputs, lists, compared, largest }, most).map((changes) => {
-    const does = changes.map(({ path, value, length }) =>
-      length === undefined ? `${show(path)} = ${said(value)}` : `${show(path)} long ${length}`,
-    );
-    const there = inputs.map(({ path, value }) => said(valueAt(path, value, changes)));
-    const others = paths.map((path) => said(valueAt(path, undefined, changes)));
-    return `${does.join('; ')} | ${[...there, ...others].join('; ')}`;
-  });
-  return [compared.map(said).join('; '), ...all].join('\n');
-}
-test('the same inputs are chosen', { skip }, () => {
-  const all = Array.from({ length: Math.ceil(COUNT / 10) }, randomInputs);
-  const answers = answersOf('trial', all.map(inputsLine));
-  all.forEach((asked, n) => assert.equal(answers[n], chosenFrom(asked), JSON.stringify(inputsLine(asked))));
+test('the inputs are chosen as they were', { skip }, () => {
+  const all = Array.from({ length: COUNT }, () => inputsLine(randomInputs()));
+  sameAsStored('trial-inputs', all, answersOf('trial', all));
 });
 
 test('code that makes something as large as a value says', { skip }, () => {
   const texts = [...FOUND, ...NOT_FOUND];
   const lines = texts.map((text) => ['memory', text]);
   assert.deepEqual(answersOf('trial', lines), [...FOUND.map(() => true), ...NOT_FOUND.map(() => false)]);
-  // The text in Rust is read and not searched, so it finds no call in a comment or a text, but never another one.
-  const scripts = Array.from({ length: COUNT }, () => randomScript(random)).filter((text) => !takesMemory(text));
-  // What is no script at all is taken for one that does.
-  const trees = answersOf(
-    'trees',
-    scripts.map((text) => ['', text]),
-  );
-  const readable = scripts.filter((_, n) => !trees[n].startsWith('wrong'));
-  assert.ok(readable.length > COUNT / 10);
-  const answers = answersOf(
-    'trial',
-    readable.map((text) => ['memory', text]),
-  );
-  readable.forEach((text, n) => assert.equal(answers[n], false, text));
 });

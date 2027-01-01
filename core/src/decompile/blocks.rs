@@ -286,7 +286,7 @@ impl Maker<'_, '_> {
             let call = self.named(*f, &names, &flags);
             let call = self.saved_call(&mut kept, call);
             let moving = Moving { cuts: &first.cuts, moves: &first.moves };
-            let keeper = Keeper::new(Changing::by_call(self.places.all, call, done + n, &moving, &names));
+            let keeper = Keeper::new(Changing::by_call(self.places, call, done + n, &moving, &names));
             let flag = flags.get(&(done + n)).copied();
             kept.push((keeper, vec![Line { is_kept: true, flag, ..Line::new(names[done + n], call) }]));
         }
@@ -429,7 +429,7 @@ impl Maker<'_, '_> {
             out.extend(in_turn(self.places, self.helpers, &early));
             let moving = Moving { cuts: &w.cuts, moves: &w.moves };
             let call = calls[n];
-            let mut keeper = Keeper::new(Changing::by_call(self.places.all, call, done + n, &moving, names));
+            let mut keeper = Keeper::new(Changing::by_call(self.places, call, done + n, &moving, names));
             self.keep_all(&mut keeper, &mut left, &mut calls[n + 1..], &mut end);
             out.extend(keeper.saved);
             out.push(Line { is_kept: is_call[n], ..Line::new(names[done + n], call) });
@@ -547,7 +547,11 @@ pub fn blocks_of(
     opcode_of: impl Fn(&NodeId) -> Val,
     next_id: &mut u32,
 ) -> (Vec<Written>, Vec<Block>) {
-    places.see_writes(written.iter().flat_map(|b| &b.ways).flat_map(|w| &w.effects).map(|e| (e.to, e.f)));
+    let ways = || written.iter().flat_map(|b| &b.ways);
+    for f in ways().flat_map(|w| w.calls.iter().copied().chain(w.conditions.iter().map(|(f, _)| *f))) {
+        places.see_read(f);
+    }
+    places.see_writes(ways().flat_map(|w| &w.effects).map(|e| (e.to, e.f)));
     let named: Vec<Written> = written.into_iter().map(|b| without_nameless(places, b, start, &opcode_of)).collect();
     let own = places.own.clone();
     let exact: Vec<Exact> = named.iter().map(|b| exact(places.all, b, start, Some(&own))).collect();

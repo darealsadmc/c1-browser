@@ -724,8 +724,8 @@ fn opened(all: &mut Formulas, line: &str) -> Told<()> {
     };
     let mut names = Vec::new();
     for one in &functions {
-        let takes = takes.get(&one.id).cloned().unwrap_or_default();
-        names.push(format!("[{},{}]", quoted(&name_of(all, one.id)), list(all, &takes)));
+        let takes = takes.get(&one.id).map_or("null".to_owned(), |takes| list(all, takes));
+        names.push(format!("[{},{takes}]", quoted(&name_of(all, one.id))));
     }
     let begins: Vec<String> =
         begins.into_iter().map(|(name, f)| format!("[{},{}]", quoted(&name_of(all, name)), told(all, f))).collect();

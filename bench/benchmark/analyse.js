@@ -7,13 +7,13 @@ import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
 import { isDeepStrictEqual } from 'node:util';
-import { Ref } from '../../src/shadow.js';
 import { KINDS } from '../../src/source-slice.js';
 import { traceOf } from '../../src/step-traces.js';
 import { vmOpener } from '../../src/vm-recording.js';
 import { caseNamed, QUICK, UNSOLVED } from './cases.js';
 import { watchMemory } from './child.js';
 import { judge, statesFor } from './compare.js';
+import { Held, solved } from './inside.js';
 import { saysOf, valuesOf } from './says.js';
 import { walk } from './truth.js';
 
@@ -26,12 +26,12 @@ const RECORDINGS = [1, 2, 5];
 const NAMES = ['right', 'partly', 'wrong', 'unknown', 'not compared'];
 
 // Whether the steps that the analysis cut out are instructions of the program: [good, all] steps, and the addresses.
-function compareSteps(layer, lifted) {
-  const good = lifted.steps.filter(({ pc, opcode }) => layer.instructions.get(pc)?.number === opcode);
+function compareSteps(layer, steps) {
+  const good = steps.filter(({ pc, opcode }) => layer.instructions.get(pc)?.number === opcode);
   const addresses = new Set(good.map(({ pc }) => pc));
   const isElsewhere = ({ pc, opcode }) => layer.instructions.get(pc)?.number !== opcode;
-  const elsewhere = new Set(lifted.steps.filter(isElsewhere).map(({ pc }) => pc));
-  return { good: good.length, all: lifted.steps.length, addresses, elsewhere };
+  const elsewhere = new Set(steps.filter(isElsewhere).map(({ pc }) => pc));
+  return { good: good.length, all: steps.length, addresses, elsewhere };
 }
 
 function dispatcherVerdict({ good, all, addresses }, ran) {
@@ -41,14 +41,16 @@ function dispatcherVerdict({ good, all, addresses }, ran) {
   return share > 0.5 && seen > 0.3 ? 'partly' : 'wrong';
 }
 
-export function scoreLayer(layer, inputs, lifted, { listing, initial }) {
+/** `made`: from solved() of inside.js */
+export function scoreLayer(layer, inputs, made) {
+  const { listing, initial, globals } = made;
   const walks = inputs.map((args) => walk(layer, args));
   const states = new Map();
   for (const run of walks) {
     for (const [at, some] of run.states) states.set(at, [...(states.get(at) ?? []), ...some]);
   }
-  const steps = compareSteps(layer, lifted);
-  const lists = listsOf(initial, lifted.globals);
+  const steps = compareSteps(layer, made.steps);
+  const lists = listsOf(initial, globals);
   const rows = Map.groupBy(listing, ({ pc }) => pc);
   const formulas = Object.fromEntries(NAMES.map((name) => [name, 0]));
   const wrong = [];
@@ -96,7 +98,7 @@ function platform(name) {
  */
 function valueOf(v, { cells }, globals, built = new Map()) {
   if (typeof v === 'symbol') return NOT_HELD;
-  if (!(v instanceof Ref)) return v;
+  if (!(v instanceof Held)) return v;
   const known = globals.has(v.id) ? platform(globals.get(v.id)) : NOT_HELD;
   if (known !== NOT_HELD) return known;
   if (v.what === 'text') return v.about;
@@ -136,7 +138,7 @@ function valueOf(v, { cells }, globals, built = new Map()) {
 function listsOf(initial, globals) {
   const lists = {};
   for (const [name, v] of initial.variables) {
-    if (!(v instanceof Ref) || v.what !== 'Array') continue;
+    if (!(v instanceof Held) || v.what !== 'Array') continue;
     const list = valueOf(v, initial, globals);
     if (Array.isArray(list)) lists[name.replace('.', '_')] = list;
   }
@@ -207,13 +209,13 @@ const MACHINE = {
   },
 };
 
-export function tryProgram(made, globals, test, args, { machine = MACHINE, tries = MOST_TRIES } = {}) {
+export function tryProgram(made, test, args, { machine = MACHINE, tries = MOST_TRIES } = {}) {
   const { seen, given, world, outcome, answer } = test;
   const before = machine.computed();
   try {
     Object.assign(globalThis, world?.(given(structuredClone(args))));
     const [built, others] = [new Map(), new Map()];
-    const recorded = made.params.map(({ value }) => valueOf(value, made.initial, globals, built));
+    const recorded = made.params.map(({ value }) => valueOf(value, made.initial, made.globals, built));
     const mine = recorded.map((value) => instead(value, given(seen), given(structuredClone(args)), others));
     if (mine.some((value) => holds(value, NOT_HELD)))
       return { verdict: 'unknown', why: 'a parameter is not in the recording' };
@@ -230,14 +232,14 @@ export function tryProgram(made, globals, test, args, { machine = MACHINE, tries
   } catch (error) {
     const hadItsTime = machine.computed() - before >= PATIENCE / 2;
     if (error.code === 'ERR_SCRIPT_EXECUTION_TIMEOUT' && !hadItsTime && tries > 1)
-      return tryProgram(made, globals, test, args, { machine, tries: tries - 1 });
+      return tryProgram(made, test, args, { machine, tries: tries - 1 });
     // A fault, but one that everybody sees: no answer came out.
     return error.isStop ? { verdict: 'unknown', why: error.message } : { verdict: 'broken', said: String(error) };
   }
 }
 
-export function scoreProgram(made, globals, test, inputs) {
-  const runs = inputs.map((args) => tryProgram(made, globals, test, args));
+export function scoreProgram(made, test, inputs) {
+  const runs = inputs.map((args) => tryProgram(made, test, args));
   const count = (verdict) => runs.filter((run) => run.verdict === verdict).length;
   const examples = runs.filter(({ verdict }) => verdict !== 'right').slice(0, EXAMPLES);
   return {
@@ -252,7 +254,7 @@ export function scoreProgram(made, globals, test, inputs) {
 // How many inputs nobody recorded stay on ways that recordings took, told by the known answers and not by whether the
 // decompiled program stopped. The analysis takes its ways from one recording. The share for more of them is what it
 // could reach by putting them together, no result of it.
-export function scoreFresh(made, globals, test, layer) {
+export function scoreFresh(made, test, layer) {
   const { fresh, recordings, given } = test;
   const waysOf = (args) => walk(layer, given(args)).ways;
   const taken = recordings.map(waysOf);
@@ -264,7 +266,7 @@ export function scoreFresh(made, globals, test, layer) {
   const one = new Set(staysOn(1));
   const score = (some) =>
     made
-      ? scoreProgram(made, globals, test, some.map(({ args }) => args)) // prettier-ignore
+      ? scoreProgram(made, test, some.map(({ args }) => args)) // prettier-ignore
       : { right: 0, wrong: 0, broken: 0, unknown: some.length, examples: [] };
   return {
     inputs: inputs.length,
@@ -311,7 +313,7 @@ export async function analyse(name) {
           result.problems.push(`layer ${n}, second recording: ${error.message}`);
           return null;
         });
-        made = one.code(1, against?.records);
+        made = solved(one, 1, against?.records);
       } catch (error) {
         result.problems.push(`layer ${n}: ${error.message}`);
       }
@@ -319,16 +321,16 @@ export async function analyse(name) {
       if (made) result.says.push(saysOf(one, made)); // Not counted, only held against what it said before
       const layer = layers[n - 1];
       if (layer) {
-        const scored = made && scoreLayer(layer, inputs.map(given), one.lifted, made);
+        const scored = made && scoreLayer(layer, inputs.map(given), made);
         result.layers.push(scored ?? nothing(layer, inputs.map(given)));
       }
       if (n === Math.max(1, layers.length)) {
         // What the analysis takes for granted and says so. A wrong answer can come from one of these.
         result.assumed = made?.assumed ?? [];
         const none = { right: 0, wrong: 0, broken: 0, unknown: inputs.length, examples: [] };
-        result.program = made ? scoreProgram(made, one.lifted.globals, test, inputs) : none;
+        result.program = made ? scoreProgram(made, test, inputs) : none;
         result.lines = made?.code?.split('\n').length ?? 0;
-        if (layer) result.fresh = scoreFresh(made, one?.lifted.globals, test, layer);
+        if (layer) result.fresh = scoreFresh(made, test, layer);
       }
       if (process.env.C1_SHOW) console.error(made?.code);
     }

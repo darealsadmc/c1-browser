@@ -1,0 +1,34 @@
+// Programs that only the core reads right, see core/src/repairs.rs. Each one is run with the inputs of the recording
+// and with others, and has to give what its VM gives.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { skip } from './core.js';
+import { KINDS } from './one-instruction.js';
+import { readInCore } from './read-in-core.js';
+
+const RECORDED = [[5, 12, 7, 30], 2, 11];
+const SECOND = [[6, 12, 9, 31], 4, 13];
+const OTHERS = [
+  [[9, 1, 7, 2], 0, 11],
+  [[5, 12, 7, 30], 1, 11],
+  [[-3, 0, 2, 2], 5, 4],
+  [[1, 2, 3, 4, 5, 6], 7, 3],
+  [[8, 20], 3, 0],
+];
+// `does`: what an instruction does, `has`: what the interpreter has for it
+const reads = (does, has, state) => {
+  for (const [kind, make] of Object.entries(KINDS))
+    test(`${does} in a VM with a ${kind}`, { skip }, async () => {
+      const source = make(does, has);
+      const found = await readInCore(source, RECORDED, SECOND);
+      assert.match(found.state, state, found.why);
+      for (const inputs of [RECORDED, ...OTHERS]) assert.equal(found.tried(inputs), 'right', found.code);
+    });
+};
+const IS_RIGHT = /^checked$/;
+
+// #593: V8 hands over the list in one piece, so its entries are only read under the name of the new one.
+const ALL = 'const sum = (...all) => all.length * 100 + all[0] + all[1];';
+reads('r[t] = sum(3, ...x);', ALL, IS_RIGHT);
+reads('r[t] = sum(...x);', ALL, IS_RIGHT);
+reads('const own = [1, ...x]; r[t] = own[2] * y + own.length;', '', IS_RIGHT);

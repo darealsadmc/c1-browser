@@ -1,10 +1,9 @@
-// Random instructions with loops of their own as src/unroll.js gets them, and what they do when they run: the
+// Random instructions with loops of their own as core/src/loops gets them, and what they do when they run: the
 // variables and lists behind them, each call with what it was given and with the list that the page can see, and where
 // it goes on. Taking the loops apart must not change any of it.
 import { randomFrom } from '../bench/blind/random.js';
-import { num, UNKNOWN, walk } from '../src/formula.js';
+import { change, num, UNKNOWN, walk } from '../src/formula.js';
 import { CALC, Ref } from '../src/shadow.js';
-import { unroll, withKnown } from '../src/unroll.js';
 
 const v = (name) => ['var', name];
 const str = JSON.stringify;
@@ -20,7 +19,7 @@ const VIEWS = { Uint8Array, Int16Array, Float64Array, Uint32Array };
 const MOST = 60; // Rounds of the instruction itself
 const LONGEST = 1000; // Entries of a list
 
-/** `{ n, blocks, lasting, tables, states }` for a seed: the arguments of unroll(), and states to run it in */
+/** `{ n, blocks, lasting, tables, states }` for a seed: an instruction, and states to run it in */
 export function instructionOf(seed) {
   const { below, pick } = randomFrom(seed);
   const program = Array.from({ length: 24 }, () => pick([0, 1, 2, 3, 4, 5, 130, 200]));
@@ -232,8 +231,17 @@ function failing(turn, { below, pick }, hasSecond) {
 const fails = ([op, name, , x], value) => op === 'invoke' && name[1] === 'fails' && value(x) % 2 === 1;
 
 class Unclear extends Error {}
+// A formula in a loop, for the one time that `known` tells of
+const withKnown = (f, known, bytes) =>
+  change(f, (g) => {
+    if (g[0] === 'var') return known.has(str(g)) ? num(known.get(str(g))) : g;
+    if ((g[0] !== 'here' && g[0] !== 'at') || !known.has('here')) return g;
+    const address = known.get('here') + g[1];
+    if (g[0] === 'here') return num(address);
+    return isKnown(bytes.get(address)) ? num(bytes.get(address)) : g;
+  });
 // Runs one round after another. Gives what can be seen behind it, or null if no way leads on or it takes too long.
-// `known`: what src/unroll.js says about the loops that it left.
+// `known`: what the core says about the loops that it left.
 export function run({ n, blocks, program }, state, { ways = n.ways, known, isTogether } = {}) {
   const [vars, objects] = copied(state);
   const log = [];
@@ -336,7 +344,7 @@ export function run({ n, blocks, program }, state, { ways = n.ways, known, isTog
     const returns = way.ends?.returns && value(way.ends.returns);
     here = known ? undefined : way.here && value(way.here);
     if (typeof way.ends === 'string') {
-      const fill = (f) => withKnown(f, { known: known.get(way.ends), bytes: n.bytes });
+      const fill = (f) => withKnown(f, known.get(way.ends), n.bytes);
       ways = blocks.get(way.ends) ?? [];
       if (known) ways = ways.map((w) => filled(w, fill));
       if (known) here = undefined;
@@ -389,13 +397,15 @@ export function shown({ goal, returns, log, vars, objects }, lasting) {
   const all = [...objects, ...[...vars].filter(([key]) => lasting.has(key))];
   return [`goes to ${goal}`, `gives ${returns}`, ...log, ...all.map(([key, x]) => `${key} = ${name(x)}`)].join('\n');
 }
-export const isKnown = (x) => x !== UNKNOWN && !(x instanceof Ref);
-/** What came of an instruction without its loops: { is: 'stays' | 'unclear' | 'endless' | 'same' | 'other', why }. */
-export function compared(given) {
-  const { n, blocks, lasting, tables, states } = given;
+const isKnown = (x) => x !== undefined && x !== UNKNOWN && !(x instanceof Ref);
+/**
+ * What came of an instruction without its loops: { is: 'stays' | 'unclear' | 'endless' | 'same' | 'other', why }.
+ * `made`: what the core made of it, or null
+ */
+export function compared(given, made) {
+  const { lasting, states } = given;
   const recorded = tried(given, states[0]);
   if (typeof recorded === 'string') return { is: 'unclear' }; // Nobody can have recorded a loop that never ends
-  const made = unroll(n, blocks, lasting, tables);
   if (!made) return { is: 'stays' };
   let compares = 0;
   for (const state of states) {

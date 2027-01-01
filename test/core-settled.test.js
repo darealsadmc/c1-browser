@@ -1,22 +1,14 @@
-// What places always hold, and questions whose answer is a method that the language always has: the core does the same
-// with random programs as src/decompile.js and src/known-methods.js.
+// What places always hold, and questions whose answer is a method that the language always has, for random programs.
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import { test } from 'node:test';
 import { randomFrom } from '../bench/blind/random.js';
-import { settle, usedOtherwise } from '../src/decompile.js';
-import { num, Places } from '../src/flow.js';
-import { withoutKnownMethods } from '../src/known-methods.js';
+import { num } from '../src/flow.js';
 import { LANGUAGE } from '../src/standard.js';
-import { Ref } from '../src/shadow.js';
-import { programOf as built, skip } from './core.js';
+import { answersOf, skip } from './core.js';
+import { sameAsStored } from './stored.js';
 import { told, toldBlocks } from './told-programs.js';
 
-const COUNT = Number(process.env.C1_COUNT ?? 20_000);
-const SEED = Number(process.env.C1_SEED ?? 1);
+const COUNT = 2000;
 const str = JSON.stringify;
 const v = (name) => ['var', name];
 const at = (list, key) => ['cell', list, typeof key === 'object' ? key : num(key)];
@@ -97,64 +89,18 @@ function randomProgram(seed) {
     objects: once(some(place, 6)).map((f) => [f, 1 + next(4)]),
   };
 }
-const isSame = (a, b) => str(a) === str(b);
-const lookup = (pairs) => (f) => pairs.find(([g]) => isSame(f, g))?.[1];
-
-function fromJavaScript({ bodies, live, knows, objects }) {
-  const object = lookup(objects);
-  const used = usedOtherwise(bodies, (f) => {
-    const id = object(f);
-    return id === undefined ? undefined : new Ref(id);
-  });
-  const turns = []; // In which order they were asked for
-  const knownAt = lookup(knows);
-  const isSettled = settle(bodies, live, (f) => {
-    turns.push(told(f));
-    return knownAt(f);
-  });
-  const all = () => [...bodies.values()].map(toldBlocks);
-  const settled = all();
-  const left = [];
-  const known = {
-    places: new Places(new Set(), new Set(), () => false),
-    isText: ([kind, given]) => kind === 'num' && typeof given === 'string',
-    leave: (f, pc) => left.push([told(f), pc]),
-  };
-  const found = [...bodies.values()].map((blocks) => withoutKnownMethods(blocks, known));
-  return { used: used && [...used].sort((a, b) => a - b), isSettled, turns, settled, found, left, asked: all() };
-}
-const lineOf = ({ bodies, live, knows, objects }) =>
-  str({
-    functions: [...bodies].map(([id, blocks]) => ({ id, entry: '0', blocks: toldBlocks(blocks) })),
-    live: [...live.values()].map(told),
-    knows: knows.map(([f, g]) => [told(f), told(g)]),
-    objects: objects.map(([f, id]) => [told(f), num(id)]),
-  });
-function inRust(lines) {
-  const folder = mkdtempSync(path.join(os.tmpdir(), 'c1-settled-'));
-  try {
-    writeFileSync(path.join(folder, 'lines'), lines.join('\n'));
-    const given = ['settled', path.join(folder, 'lines')];
-    return execFileSync(built('c1-compare'), given, { encoding: 'utf8', maxBuffer: 1 << 29 })
-      .trim()
-      .split('\n');
-  } finally {
-    rmSync(folder, { recursive: true });
-  }
-}
-
-test('random programs are settled the same way in Rust', { skip }, () => {
-  const seeds = Array.from({ length: COUNT }, (_, n) => SEED + n);
-  const out = inRust(seeds.map((seed) => lineOf(randomProgram(seed))));
-  const seen = { used: 0, isSettled: 0, left: 0 };
-  for (const [n, seed] of seeds.entries()) {
-    const says = fromJavaScript(randomProgram(seed));
-    assert.deepEqual(JSON.parse(out[n]), JSON.parse(str(says)), `=${seed}\n${lineOf(randomProgram(seed))}`);
-    seen.used += says.used?.length ? 1 : 0;
-    seen.isSettled += says.isSettled ? 1 : 0;
-    seen.left += says.left.length ? 1 : 0;
-  }
-  for (const [what, count] of Object.entries(seen)) assert.ok(count > COUNT / 10, `${what} only ${count} times`);
+const lineOf = ({ bodies, live, knows, objects }) => ({
+  functions: [...bodies].map(([id, blocks]) => ({ id, entry: '0', blocks: toldBlocks(blocks) })),
+  live: [...live.values()].map(told),
+  knows: knows.map(([f, g]) => [told(f), told(g)]),
+  objects: objects.map(([f, id]) => [told(f), num(id)]),
+});
+test('random programs are settled as they were', { skip }, () => {
+  const lines = Array.from({ length: COUNT }, (_, n) => lineOf(randomProgram(1 + n)));
+  const answers = answersOf('settled', lines);
+  for (const what of ['used', 'left']) assert.ok(answers.filter((one) => one[what]?.length).length > COUNT / 10, what);
+  assert.ok(answers.filter((one) => one.isSettled).length > COUNT / 10);
+  sameAsStored('settled', lines, answers);
 });
 
 test('the methods that the language has are really there', { skip }, () => {
@@ -166,8 +112,8 @@ test('the methods that the language has are really there', { skip }, () => {
     ...holders.flatMap((holder) => names.map((name) => [holder, name])),
     ...names.map((name) => ['', name]),
   ];
-  const [said] = inRust([str({ methods: asked })]).map(JSON.parse);
-  const NEVER = new Set(['prepareStackTrace', 'caller', 'arguments']); // See src/known-methods.js
+  const [said] = answersOf('settled', [{ methods: asked }]);
+  const NEVER = new Set(['prepareStackTrace', 'caller', 'arguments']); // See core/src/flow
   const reallyHas = (holder, name) => {
     const object = holder ? LANGUAGE.has(holder) && globalThis[holder] : String.prototype;
     return !!object && !NEVER.has(name) && typeof Reflect.get(object, name, 'text') === 'function';

@@ -1,5 +1,6 @@
 //! What an instruction writes, and what its calls see of that: from `meet` to `putUnnamed` of src/lift.js.
 
+use super::super::given::{Source, NOBODY};
 use super::super::node::{Node, Op, N, NONE};
 use super::super::place::{Holder, Place};
 use super::super::state::State;
@@ -248,6 +249,11 @@ impl Lift<'_> {
         false
     }
 
+    // Also that it is written at all can hang on an input: `for (let i = 0; i < x; i++) list.push(0)`.
+    fn wrote_by(&mut self, s: &mut State, node: N, key: N) -> Option<Source> {
+        let sources = [self.unsaid_by(s, node), self.inputs.opened_by(s, key), self.inputs.led_by()];
+        sources.into_iter().flatten().reduce(|one, other| self.inputs.later(one, other))
+    }
     /// Something is written to a place in memory or to a variable that functions share.
     pub(super) fn wrote(&mut self, s: &mut State, cell: Place, [node, object, key]: [N; 3], was: Option<f64>) {
         let (v, of, at) = (s.v(node), s.v(object), s.v(key));
@@ -271,12 +277,13 @@ impl Lift<'_> {
                 }
             }
             if let Some(id) = holder.filter(|_| !is_scope) {
-                if !is_said(self, s) || crate::repairs::are_on() && self.inputs.is_open(s, key) {
-                    self.unsaid.insert(id);
-                    if crate::repairs::are_on() {
-                        let others = self.views.others(s, of);
-                        self.unsaid.extend(others.into_iter().filter_map(|v| s.id_of(v)));
+                if !crate::repairs::are_on() {
+                    if !is_said(self, s) {
+                        self.unsaid.insert(id, NOBODY);
                     }
+                } else if let Some(source) = self.wrote_by(s, node, key) {
+                    let others = self.views.others(s, of);
+                    self.is_unsaid_now([id].into_iter().chain(others.into_iter().filter_map(|v| s.id_of(v))), source);
                 }
             }
         }

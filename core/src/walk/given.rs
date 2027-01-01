@@ -17,8 +17,8 @@ const SAME: &str = "repeat padStart padEnd toUpperCase toLowerCase trim trimStar
 decodeURI encodeURI decodeURIComponent encodeURIComponent";
 
 /// The call that a value was given to: its place in `Calls`, or NOBODY if more than such a call is in it
-type Source = u32;
-const NOBODY: Source = 0;
+pub type Source = u32;
+pub const NOBODY: Source = 0;
 /// All calls that a trace has: how deep each one is, and in the lowest bit whether it is over
 struct Calls(Vec<u32>);
 impl Calls {
@@ -60,7 +60,8 @@ struct Choice {
     newest: Holder,
     puts: Vec<Slot>,
     others: Rc<[Slot]>, // What the other way writes
-    source: Source,     // Where what it asked for comes from
+    source: Source,     // Where what it asked for comes from, or the function that it stands in
+    by: Option<Source>, // The same for a branch alone, and nothing if the code says all that it asked for
 }
 /// What is kept for a function that runs
 #[derive(Default)]
@@ -102,7 +103,8 @@ pub struct Given<'a> {
     sources: Vec<Source>, // Of each that is given
     asked: Vec<u32>,      // By node: the last question that came by
     question: u32,
-    holding: Set<Holder>, // Objects that such a value was put into
+    /// Objects that such a value was put into, and the call that it was given to
+    holding: HashMap<Holder, Source>,
     /// The functions that run, also those that ended while nobody told this of it: a run of the VM began in them
     frames: Vec<Ran>,
     current: Option<u64>, // The one that was heard of last when it began, or that went on when another one ended
@@ -126,7 +128,7 @@ impl<'a> Given<'a> {
             sources: Vec::new(),
             asked: Vec::new(),
             question: 0,
-            holding: Set::default(),
+            holding: HashMap::new(),
             frames: Vec::new(),
             current: None,
             passed_over: None,
@@ -204,6 +206,22 @@ impl<'a> Given<'a> {
             let source = this.source(part);
             source == NOBODY || !this.calls.is_over(source)
         })
+    }
+    /// Where it comes from if is_open() says yes: as soon as that call is over, it is the script's own.
+    pub fn opened_by(&mut self, s: &State, n: N) -> Option<Source> {
+        let mut last = None;
+        self.any(s, n, SETTLED, |this, part| {
+            last = this.calls.outermost(last.into_iter().chain([this.source(part)]));
+            last == Some(NOBODY)
+        });
+        last.filter(|source| self.is_still_open(*source))
+    }
+    pub fn is_still_open(&self, source: Source) -> bool {
+        source == NOBODY || !self.calls.is_over(source)
+    }
+    /// Of two such calls, the one that is over last
+    pub fn later(&self, one: Source, other: Source) -> Source {
+        self.calls.outermost([one, other]).unwrap_or(NOBODY)
     }
     // Where a value comes from that was given: None if it was not.
     fn source_of(&mut self, s: &State, n: N) -> Option<Source> {
@@ -404,24 +422,29 @@ impl<'a> Given<'a> {
             }
         }
         // That it came from outside is an answer as well.
-        let source = match asked.filter(|asked| self.is_said(s, *asked)) {
-            Some(asked) => self.source_of(s, asked).unwrap_or(call),
-            None => NOBODY,
+        let by = match asked.filter(|asked| self.is_said(s, *asked)) {
+            Some(asked) => self.source_of(s, asked),
+            None => Some(NOBODY),
         };
+        let source = by.unwrap_or(call);
         let (calls, ran) = (&self.calls, &mut self.frames[top]);
         if choice.returns {
             ran.chosen_by = calls.outermost(ran.chosen_by.into_iter().chain([source]));
         }
         if let Some(at) = known {
-            let known = &mut ran.choices[at].source;
-            *known = calls.outermost([*known, source]).unwrap_or(NOBODY);
+            let known = &mut ran.choices[at];
+            known.source = calls.outermost([known.source, source]).unwrap_or(NOBODY);
+            known.by = calls.outermost(known.by.into_iter().chain(by));
             return Ok(());
         }
-        if choice.end > i.next {
-            self.open(s, i.offset, i.next, choice.end, source)
-        } else {
-            Ok(())
+        if choice.end <= i.next {
+            return Ok(());
         }
+        self.open(s, i.offset, i.next, choice.end, source)?;
+        if let Some(opened) = self.frames[top].choices.iter_mut().find(|c| c.from == i.offset) {
+            opened.by = by;
+        }
+        Ok(())
     }
     // `E || (E = {})`, as enums and namespaces begin: nothing but this branch gives the variable a value, so it is
     // empty the first time, whatever the input was.
@@ -445,7 +468,7 @@ impl<'a> Given<'a> {
         let others = self.ways.written_between(code, next, end)?;
         // Before all that end earlier
         let at = ran.choices.iter().position(|c| c.end < end).unwrap_or(ran.choices.len());
-        ran.choices.insert(at, Choice { from, end, newest: s.newest, puts: Vec::new(), others, source });
+        ran.choices.insert(at, Choice { from, end, newest: s.newest, puts: Vec::new(), others, source, by: None });
         Ok(())
     }
     pub fn put(&mut self, s: &State, slot: Slot) {
@@ -473,30 +496,52 @@ impl<'a> Given<'a> {
             self.give(s, node, source);
         }
     }
+    /// Who decided in a branch that is not over, also of a function that called this one, that what is done now is
+    /// done at all. Nothing if the code says it.
+    pub fn led_by(&self) -> Option<Source> {
+        let source = self.calls.outermost(self.frames.iter().flat_map(|ran| &ran.choices).filter_map(|c| c.by));
+        source.filter(|source| self.is_still_open(*source))
+    }
     pub fn write(&mut self, s: &State, node: N, object: N) {
         // What a call leaves behind says what it was given, `init(7)`. A choice that is open can have led here as well.
         let current = self.of(self.current).filter(|_| self.passed_over.is_none());
         let choices = current.map_or(&[][..], |at| &self.frames[at].choices);
-        let is_led = choices.iter().any(|c| c.source == NOBODY || !self.calls.is_over(c.source));
-        let is_left = is_led || self.is_open(s, node);
+        let led = self.calls.outermost(choices.iter().map(|c| c.source)).filter(|source| self.is_still_open(*source));
+        let is_left = led.is_some() || self.is_open(s, node);
         if !is_left {
             self.set(node, SETTLED);
         }
         if !self.has(s, node) {
             return;
         }
+        // Until that call is over, as it is for the value itself (#636)
+        let source = if !is_left {
+            self.source_of(s, node).unwrap_or(NOBODY)
+        } else if crate::repairs::are_on() {
+            let sources = led.into_iter().chain(self.opened_by(s, node));
+            self.calls.outermost(sources).unwrap_or(NOBODY)
+        } else {
+            NOBODY
+        };
         if is_left {
-            self.give(s, node, NOBODY);
+            self.give(s, node, source);
         }
-        self.holding.extend(is_object(s, s.v(object)));
+        if let Some(id) = is_object(s, s.v(object)) {
+            self.holds(id, source);
+        }
+    }
+    fn holds(&mut self, id: Holder, source: Source) {
+        let known = self.holding.get(&id).copied();
+        let source = if crate::repairs::are_on() { source } else { NOBODY };
+        self.holding.insert(id, known.map_or(source, |known| self.later(known, source)));
     }
     /// `tables[n]`: another input finds another object there, and another one in that. The clock can choose one too,
     /// `tables[Date.now() % 2]`.
     /// Without a `key` nobody asks which objects are chosen.
     pub fn load(&mut self, s: &mut State, [node, object, key]: [N; 3]) {
         let Some(id) = is_object(s, s.v(object)) else { return };
-        if self.holding.contains(&id) {
-            self.give(s, node, NOBODY);
+        if let Some(source) = self.holding.get(&id) {
+            self.give(s, node, *source);
         }
         if let Some(found) = is_object(s, s.v(node)) {
             if key != NONE && (self.chosen.contains(&id) || self.is_open(s, key) || !self.is_said(s, key)) {
@@ -504,9 +549,9 @@ impl<'a> Given<'a> {
             }
         }
     }
-    /// It was taken out of an object in which an input is, and nobody knows where.
-    pub fn taken_out(&mut self, s: &State, node: N) {
-        self.give(s, node, NOBODY);
+    /// It was taken out of an object in which something given is, and nobody knows where.
+    pub fn taken_out(&mut self, s: &State, node: N, source: Source) {
+        self.give(s, node, source);
     }
     // Both ways met again: what was put somewhere since could be something else, and so could what the other way puts.
     fn settle(&mut self, s: &State, Choice { puts, others, source, .. }: Choice, acc: N) {
@@ -529,7 +574,7 @@ impl<'a> Given<'a> {
         self.pick(s, node, source);
         if let Some(id) = is_object(s, s.v(node)) {
             self.chosen.insert(id);
-            self.holding.insert(id);
+            self.holds(id, source);
         }
     }
     pub fn swept(&mut self, s: &State) {

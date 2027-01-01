@@ -7,17 +7,16 @@ import { StepCheck } from '../../src/step-check.js';
 /** Which state is worth more, see readingOf in src/candidates.js. */
 const STATES = { none: 0, wrong: 0, differs: 0, open: 1, assumed: 2, fits: 3, fixed: 3, checked: 4 };
 
-/** vm: from src/vm-recording.js, made: its code(). `word` is the state for a table. */
-export function saysOf({ reading, explained, lifted }, made) {
-  const { opcodes, explained: known, stepsExplained } = explained.score;
+/** vm: from src/vm-recording.js, made: from solved() of inside.js. `word` is the state for a table. */
+export function saysOf({ reading }, made) {
   const { tried = 0, same = 0 } = reading?.trial ?? {};
   return {
     word: reading?.state ?? 'none',
     state: STATES[reading?.state] ?? 0,
-    steps: lifted.steps.length,
-    explained: stepsExplained,
-    opcodes,
-    known,
+    steps: made.steps.length,
+    explained: made.stepsExplained,
+    opcodes: made.opcodes,
+    known: made.explained,
     instructions: made.listing.length,
     missing: made.missing.length,
     assumed: made.rests.length,

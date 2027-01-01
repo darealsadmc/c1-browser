@@ -71,6 +71,8 @@ const CHECKED = {
     ${vm(TWICE, { set: 'globalThis[name] = v; answer = answer + 1', end: 'return globalThis.answer;' })}()`,
   'read by its name after the program changed it by the other': `var input = 5;
     ${vm(BACK, { get: "name === 'input' ? input : globalThis[name]" })}(); answer + input`,
+  'the result goes to a variable of the script': `var input = 5, last = (function () { let out;
+    ${vm(PROGRAM, { set: 'globalThis.seen = 1; out = v' })}(); return out; })(); last`,
   'an argument and a variable': `var input = 5;
     ${vm([READ, 0, READ, 2, MUL, ...MORE], { args: 'x', get: "name === 'other' ? x : globalThis[name]" })}(9); answer`,
 };
@@ -118,8 +120,6 @@ const NOT_CHECKED = {
     more: 'let k = 7; try { if (input > 5) throw 1; k = 9; } catch (e) { k = 8; }',
     get: "name === 'other' ? k : globalThis[name]",
   })}(); answer`,
-  'the result goes to a variable of the script': `var input = 5, last = (function () { let out;
-    ${vm(PROGRAM, { set: 'globalThis.seen = 1; out = v' })}(); return out; })(); last`,
 };
 for (const [name, script] of Object.entries(NOT_CHECKED))
   test(`not checked: ${name}`, { skip }, async () => {

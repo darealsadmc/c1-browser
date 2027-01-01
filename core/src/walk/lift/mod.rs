@@ -22,7 +22,7 @@ use super::counted::Counted;
 use super::cutting::{EachStep, Handlers, Site};
 use super::ends::ListEnds;
 use super::from_input::FromInput;
-use super::given::Given;
+use super::given::{Given, Source};
 use super::kept::{KeptByInstruction, KeptFormulas, Rewritten};
 use super::made_functions::MadeFunctions;
 use super::moved::CopiedLists;
@@ -373,9 +373,10 @@ pub struct Lift<'r> {
     is_listed: HashSet<Holder>,
     inside: HashMap<Holder, Vec<Holder>>, // The objects that were ever put into one
     part_of: Rc<HashMap<Holder, Program>>, // A list that is a piece of a program
-    unsaid: HashSet<Holder>, // Objects that something was put into which another input or visit changes
+    /// Objects that something was put into which another input or visit changes, and the call that it was given to
+    unsaid: HashMap<Holder, Source>,
     made_before: HashSet<Holder>, // Objects that a call made before the first step: what is in them is known
-    unsaid_functions: HashSet<String>, // By what a function says it is: those that give something else then
+    unsaid_functions: HashMap<String, Source>, // By what a function says it is: those that give something else then
     made_in: HashMap<Holder, u64>, // Lists and objects of constants, and the call of a function that made each
     unproven: UnprovenNumbers,
     incoming: FromInput,
