@@ -24,7 +24,8 @@ export function inOrder(v) {
   const all = Object.keys(v).sort((a, b) => (b === 'steps') - (a === 'steps') || (a < b ? -1 : 1));
   const sorted = (name) => {
     const one = inOrder(v[name]);
-    return one && SETS.includes(name) ? one.map((entry) => JSON.stringify(entry)).sort() : one;
+    const hasOrder = name === 'places' && 'asked' in v; // Those that were held, and not those before the first step
+    return one && SETS.includes(name) && !hasOrder ? one.map((entry) => JSON.stringify(entry)).sort() : one;
   };
   return Object.fromEntries(all.map((name) => [name, sorted(name)]));
 }
@@ -51,7 +52,7 @@ export function differences(a, b, most = 5, at = '') {
 // What only the formulas have, such as the object with the variables that a function changes, has a number above all
 // that V8 gave. Where they begin is not the same on both sides, so each gets its place among those that are named.
 function sameBoxes(json, from, until) {
-  const BOX = /("o":|"|\[)(\d{10})(?=[,.}"])/g; // An object, a name, or the beginning of either
+  const BOX = /("o":|"|\[)(\d{10})(?=[,.}"])(?!,(?:true|false)\])/g; // An object, a name, or the beginning of either, and no number that was held
   const LISTS = /(?<="(?:arrays|plain|copied|listed|code|handlers|given|madeBefore)":\[)[\w,]+/g;
   const boxesIn = (text) => {
     const found = [...text.matchAll(BOX)].map(([, , id]) => id);
@@ -89,8 +90,10 @@ const hasSumsIn = (records) => stepsOf(records).length > LONG;
 /** The lift of the JavaScript, or null. `how`: { formulas }, how many instructions get some */
 export function mineOf(records, how = {}) {
   const dispatch = findDispatch(records);
-  const lifted = dispatch && lift(records, { dispatch, ...how });
-  const hasSums = hasSumsIn(records);
+  return toldLift(dispatch && lift(records, { dispatch, ...how }), hasSumsIn(records));
+}
+/** The same of a lift that is there already */
+export function toldLift(lifted, hasSums = false) {
   const more = lifted && { before: beforeOf(lifted), held: heldOf(lifted), ...readOf(lifted) };
   const text = lifted && liftOf(lifted, more, { hasSums, hasBig: true });
   return text && JSON.parse(sameBoxes(text, 3e9, 4e9));
@@ -102,14 +105,22 @@ export const readOf = ({ programs, steps }) => ({
   }),
   read: steps.map(({ read }) => valueOf(read.v)),
 });
-/** What c1-compare writes for the question of a lift of this trace. `more`: what else belongs into its line */
-export function asked(what, records, more = {}, how = {}) {
+/**
+ * What c1-compare writes for the question of a lift of this trace. `more`: what else belongs into its line, with
+ * `other`, the records of another trace
+ */
+export function asked(what, records, { other, ...more } = {}, how = {}) {
   const folder = mkdtempSync(path.join(tmpdir(), 'c1-whole-'));
   try {
-    const [question, steps, lines] = ['question', 'steps', 'lines'].map((name) => path.join(folder, name));
-    writeFileSync(question, wholeQuestion(records, how));
-    writeFileSync(steps, stepsOf(records));
-    writeFileSync(lines, JSON.stringify({ question, steps, whole: 1, ...more }));
+    const files = (of, name) => {
+      const [question, steps] = ['question', 'steps'].map((what) => path.join(folder, `${name}${what}`));
+      writeFileSync(question, wholeQuestion(of, how));
+      writeFileSync(steps, stepsOf(of));
+      return { question, steps };
+    };
+    const lines = path.join(folder, 'lines');
+    const second = other && { other: files(other, 'other-') };
+    writeFileSync(lines, JSON.stringify({ ...files(records, ''), whole: 1, ...second, ...more }));
     return execFileSync(programOf('c1-compare'), [what, lines], {
       encoding: 'utf8',
       maxBuffer: 1 << 29,
@@ -124,6 +135,10 @@ export function asked(what, records, more = {}, how = {}) {
 export function both(records, how = {}) {
   const mine = mineOf(records, how);
   const answer = asked('lift', records, hasSumsIn(records) ? { sums: 1 } : {}, how);
+  return inBoth(mine, answer);
+}
+/** Two lifts as they can be compared. `answer`: what the core wrote of its own */
+export function inBoth(mine, answer) {
   const other = JSON.parse(sameBoxes(answer, 2 ** 30, 2e9));
   // The core says it of some more objects than JavaScript was asked about.
   const known = new Set(mine?.before.objects.map(([id]) => id));

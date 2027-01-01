@@ -531,3 +531,8 @@ has too. The names that people gave handlers hang on these texts in the store, s
 on the way, objects of the browser and a second recording that says something else. Two things are other than in
 JavaScript: a long text is never cut between the two halves of a letter, and the name of a register is searched as it is
 and not as a pattern.
+
+`like` of `core/src/walk/whole.rs` lifts a second recording of a VM with the names of the first, as `like` of
+`src/lift.js` asks it. `test/core-like.test.js` compares that lift, what it says of the formulas and the code that both
+give, on random programs and the benchmark with two inputs each. Lists that remember what was decoded are searched in the
+second recording itself; JavaScript takes the numbers of the first one, which name other objects there.

@@ -5,7 +5,7 @@ use super::super::cutting::{with_loop_around, Began};
 use super::super::dispatch::{Found, Trace};
 use super::super::given::Given;
 use super::super::made_functions::{InText, MadeFunctions};
-use super::super::names::{place_name, PlaceName, Program};
+use super::super::names::{place_name, GivenNames, Names, PlaceName, Program, Site};
 use super::super::one_name::{give_one_name, name_outputs};
 use super::super::place::{Holder, Key, Set, BOXES, PIECES};
 use super::super::remembered::Remembered;
@@ -42,6 +42,15 @@ pub struct Asked {
     pub in_text: Rc<[InText]>,
 }
 
+/// What a lift leaves for the one of another recording of the same VM, so that both call everything the same
+pub struct Left {
+    /// The loops of the dispatcher, with the one around it if the interpreter pauses
+    pub heads: Vec<Site>,
+    pub is_pausing: bool,
+    names: GivenNames,
+    versions: HashMap<Id, Vec<u32>>,
+    works: HashMap<Vec<u8>, u32>,
+}
 /// Goes through the trace twice, and says what each instruction of the VM did.
 pub fn lift(
     trace: &mut Trace,
@@ -49,23 +58,28 @@ pub fn lift(
     plain: &Settings,
     dispatch: Found,
     asked: &Asked,
-) -> Result<(Formulas, Lifted), Fault> {
+    like: Option<(Formulas, &Left)>,
+) -> Result<(Formulas, Lifted, Left), Fault> {
     let code = trace.code;
     let settings = if dispatch.is_plain { plain } else { known };
-    let Found { is_kept, memories, chosen: one, others, .. } = dispatch;
+    let Found { is_kept, is_pausing, memories, chosen: one, others, .. } = dispatch;
     let mut chosen = Chosen {
         places: one.places.iter().copied().collect(),
         path: one.path.clone(),
         heads: one.heads.clone(),
         is_kept,
-        is_pausing: false,
+        is_pausing,
         memories,
         picker: one.described(code, others.len() + 1),
     };
-    let begins = || About { functions: MadeFunctions::new(code, asked.in_text.clone()), ..About::default() };
-    let mut about = begins();
+    let begins = |trace: &mut Trace| {
+        let words = trace.shared.words.get_or_insert_default();
+        let names = like.as_ref().map_or_else(Names::default, |(_, left)| Names::like(&left.names, code, words));
+        About { names, functions: MadeFunctions::new(code, asked.in_text.clone()), ..About::default() }
+    };
+    let mut about = begins(trace);
     trace.look = 0;
-    let wider = pass(trace, settings, &mut about, &chosen, asked, true, |lift, s| {
+    let wider = pass(trace, settings, &mut about, &chosen, asked, None, |lift, s| {
         let runs: Vec<Began> = lift.runs.iter().map(Run::beginning).collect();
         let wider = with_loop_around(&lift.chosen.heads, &one.passed, &runs);
         if wider.is_none() {
@@ -75,11 +89,25 @@ pub fn lift(
     })?;
     if let Some(heads) = wider {
         (chosen.heads, chosen.is_pausing) = (heads, true);
-        about = begins();
-        pass(trace, settings, &mut about, &chosen, asked, true, |lift, s| lift.settles(s))?;
+        about = begins(trace);
+        pass(trace, settings, &mut about, &chosen, asked, None, |lift, s| lift.settles(s))?;
     }
     trace.look = 1;
-    pass(trace, settings, &mut about, &chosen, asked, false, |lift, s| lift.given_back(s, &asked.scopes))
+    let second = Second { like };
+    pass(trace, settings, &mut about, &chosen, asked, Some(second), |lift, s| {
+        let (all, lifted) = lift.given_back(s, &asked.scopes);
+        let (versions, works) = (std::mem::take(&mut lift.versions), std::mem::take(&mut lift.works));
+        let Chosen { heads, is_pausing, .. } = lift.chosen;
+        (
+            all,
+            lifted,
+            Left { heads: heads.clone(), is_pausing: *is_pausing, names: lift.about.names.given(s), versions, works },
+        )
+    })
+}
+/// The walk that gives the lift
+struct Second<'a> {
+    like: Option<(Formulas, &'a Left)>,
 }
 fn pass<T>(
     trace: &mut Trace,
@@ -87,7 +115,7 @@ fn pass<T>(
     about: &mut About,
     chosen: &Chosen,
     asked: &Asked,
-    is_first: bool,
+    second: Option<Second>,
     result: impl FnOnce(&mut Lift, &mut State) -> T,
 ) -> Result<T, Fault> {
     let (code, keys) = (trace.code, &mut trace.shared.keys);
@@ -102,7 +130,10 @@ fn pass<T>(
         s.remembered = lists.map(Remembered::new);
         s.as_texts = as_texts;
     };
-    let eyes = Lift::new(is_first, about, chosen, given, asked.most_formulas);
+    let mut eyes = Lift::new(second.is_none(), about, chosen, given, asked.most_formulas);
+    if let Some((all, Left { versions, works, .. })) = second.and_then(|second| second.like) {
+        (eyes.all, eyes.versions, eyes.works) = (all, versions.clone(), works.clone());
+    }
     trace.walk(settings, eyes, asked.most, begin, |lift, s, _| {
         if let Some(fault) = lift.fault.take() {
             return Err(fault);

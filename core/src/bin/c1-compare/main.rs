@@ -780,6 +780,7 @@ fn main() -> ExitCode {
         "tried" => tried::told_all,
         "on-recorded" => tried::told_on_recorded,
         "shown" => shown::told_all,
+        "like" => shown::told_like,
         "written" => written::told_all,
         _ => {
             eprintln!(

@@ -1,11 +1,12 @@
 //! What the lift calls the objects, scopes and places of an interpreter, and which of its programs an address belongs
 //! to: `Names`, `placeName` and `unitOf` of src/lift.js.
 
+use super::code::Code;
 use super::counted::counted_from;
 use super::node::{Op, N, NONE};
 use super::place::{Holder, Key, Set, Table};
 use super::state::State;
-use super::words::{What, Word};
+use super::words::{What, Word, Words};
 use crate::value::{Sign, Val};
 use std::collections::HashMap;
 
@@ -35,8 +36,12 @@ pub struct Names {
     by_holder: Table<Holder, usize>,
     names: Table<Holder, Word>,
     given: HashMap<(Site, usize), Word>, // Every name that was ever given
+    elsewhere: usize,                    // Such names of another recording, of places that are not in this one
     time: u64,
 }
+/// The names that were given at places of the code, for another recording of the same VM: the number of a function, the
+/// bytecode in it, which of the objects that were met there, and its name
+pub type GivenNames = Vec<((u32, u32, usize), String)>;
 fn add<T: PartialEq>(all: &mut Vec<T>, one: T) {
     if !all.contains(&one) {
         all.push(one);
@@ -49,6 +54,23 @@ fn latest<K: PartialEq>(all: &mut Vec<(K, u64)>, key: K, time: u64) {
     }
 }
 impl Names {
+    /// For a recording in which everything is called as in another one
+    pub fn like(given: &GivenNames, code: &Code, words: &mut Words) -> Self {
+        let mut names = Names::default();
+        for ((function, offset, nth), name) in given {
+            match code.numbered.get(function) {
+                Some(n) => _ = names.given.insert(((*n, *offset), *nth), words.of(name)),
+                None => names.elsewhere += 1,
+            }
+        }
+        names
+    }
+    pub fn given(&self, s: &State) -> GivenNames {
+        let told = |((site, nth), name): (&(Site, usize), &Word)| {
+            ((s.code.functions[site.0 as usize].number, site.1, *nth), s.words.text(*name).to_string())
+        };
+        self.given.iter().map(told).collect()
+    }
     /// It is met at `site`, by an instruction of `run` or on the way to it. `within`: a function that is written with
     /// the values of its variables does not need their scope any more.
     pub fn see(&mut self, s: &State, v: Val, site: Site, run: i64, is_inside: bool, within: Option<u32>) {
@@ -89,7 +111,7 @@ impl Names {
             let is_over = |end: &End| !end.last.iter().any(|(run, time)| runs.contains(run) && *time >= one.first);
             let at = those.iter().position(is_over).unwrap_or(those.len());
             if at == those.len() {
-                let count = self.given.len();
+                let count = self.given.len() + self.elsewhere;
                 let letter = if one.is_scope { 's' } else { 'o' };
                 let name = *self.given.entry((one.site, at)).or_insert_with(|| s.words.of(&format!("{letter}{count}")));
                 those.push(End { name, last: Vec::new() });

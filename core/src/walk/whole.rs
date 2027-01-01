@@ -4,14 +4,14 @@
 
 use super::code::Code;
 use super::decoders::{self, Decoders};
-use super::dispatch::{self, Asked, Searches, Trace};
+use super::dispatch::{self, Asked, Found, Searches, Trace};
 use super::given::Given;
 use super::host::Host;
-use super::lift::passes::{self, Scopes};
+use super::lift::passes::{self, Left, Scopes};
 use super::made_functions::InText;
 use super::own::OwnConstants;
 use super::place::{Key, Set};
-use super::same_code::join_copies;
+use super::same_code::{join_copies, number_like, Recorded};
 use super::search::{known, scopes_and_programs, size_of_steps, Again, Known};
 use super::state::{Gives, LongTexts, Own, Settings, State};
 use super::ways::{writers, Silent, Ways};
@@ -21,6 +21,7 @@ use crate::formula::Formulas;
 use crate::lifted::{Copy, Lifted};
 use crate::source::script::Script;
 use crate::table::Bytes;
+use crate::value::Texts;
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -51,6 +52,14 @@ pub struct Whole<'h> {
     has_decoders: bool,
     searches: Searches,
     stopped: Option<u64>,
+    /// By the place that was asked for
+    lifts: HashMap<usize, Done>,
+}
+/// A lift that another recording can be lifted like
+struct Done {
+    code: Code,
+    found: Found,
+    left: Left,
 }
 /// Scripts as the question has them: the number of each, if it has one, and its text
 type Sources = Vec<(Option<u32>, Vec<u16>)>;
@@ -91,6 +100,7 @@ impl<'h> Whole<'h> {
             has_decoders: false,
             searches: Searches::default(),
             stopped: None,
+            lifts: HashMap::new(),
         };
         whole.find_decoders()?;
         Ok(whole)
@@ -148,9 +158,33 @@ impl<'h> Whole<'h> {
             [Settings { own: own.clone(), ..settings }, Settings { is_precise: true, own, ..Settings::default() }];
         Ok(())
     }
-    /// What each instruction did at one of the places that look like the dispatcher of a VM, 1 for the one that is used
-    /// the most. Nothing if there are not so many.
-    pub fn lift(&mut self, which: usize) -> Result<Option<(Formulas, Lifted)>, Fault> {
+    /// Lends a walk what is known of the trace, and takes back what it found out. `code`: that of this recording, with
+    /// the numbers of the functions as the walk needs them
+    fn with<T>(
+        &mut self,
+        code: &Code,
+        texts: Texts,
+        walk: impl FnOnce(&mut Trace, &mut Searches, &[Settings; 2]) -> Result<T, Fault>,
+    ) -> Result<T, Fault> {
+        let before = self.known.texts.count();
+        let mut trace = Trace {
+            code,
+            host: self.host,
+            size: self.how.size,
+            constants: self.known.constants.clone(),
+            in_source: self.known.in_source.clone(),
+            texts,
+            shared: std::mem::take(&mut self.known.shared),
+            unwatched: Vec::new(),
+            look: 0,
+            stopped: self.stopped,
+        };
+        let found = walk(&mut trace, &mut self.searches, &self.settings);
+        trace.shared.keys.forget_texts(before);
+        (self.known.shared, self.stopped) = (trace.shared, trace.stopped);
+        found
+    }
+    fn find(&mut self, code: &Code, which: usize) -> Result<Option<Found>, Fault> {
         let asked = Asked {
             which,
             fetch: self.how.fetch,
@@ -158,52 +192,70 @@ impl<'h> Whole<'h> {
             steps: self.how.most.min(self.left),
             plain_steps: self.how.most,
         };
-        let Known { code, constants, in_source, texts, shared } = &mut self.known;
-        let before = texts.count();
-        let mut trace = Trace {
-            code,
-            host: self.host,
-            size: self.how.size,
-            constants: constants.clone(),
-            in_source: in_source.clone(),
-            texts: texts.clone(),
-            shared: std::mem::take(shared),
-            unwatched: Vec::new(),
-            look: 0,
-            stopped: self.stopped,
-        };
-        let [settings, plain] = &self.settings;
-        let found = dispatch::find(&mut trace, &mut self.searches, settings, plain, &asked);
-        let Trace { constants, in_source, mut texts, shared: mut left, unwatched, look, stopped, .. } = trace;
-        let found = match found {
-            Ok(Some(found)) => found,
-            other => {
-                left.keys.forget_texts(before);
-                (*shared, self.stopped) = (left, stopped);
-                return other.map(|_| None);
-            }
-        };
-        let picker = code.functions[found.chosen.site.0 as usize].number;
-        let mut code = code.clone();
-        join_copies(&mut code, &mut texts, Some(picker));
-        let most = if found.is_plain { asked.plain_steps } else { asked.steps };
+        let texts = self.known.texts.clone();
+        self.with(code, texts, |trace, searches, [settings, plain]| {
+            dispatch::find(trace, searches, settings, plain, &asked)
+        })
+    }
+    fn cut(
+        &mut self,
+        code: &Code,
+        texts: Texts,
+        found: Found,
+        like: Option<(Formulas, &Left)>,
+    ) -> Result<(Formulas, Lifted, Left), Fault> {
         let asked = passes::Asked {
             standard: self.standard.clone(),
             silent: self.silent.clone(),
-            most,
+            most: if found.is_plain { self.how.most } else { self.how.most.min(self.left) },
             most_formulas: self.how.most_formulas,
             scopes: self.scopes.clone(),
             in_text: self.in_text.clone(),
         };
-        let (host, size) = (self.host, self.how.size);
-        let mut trace =
-            Trace { code: &code, host, size, constants, in_source, texts, shared: left, unwatched, look, stopped };
-        let lifted = passes::lift(&mut trace, settings, plain, found, &asked);
-        trace.shared.keys.forget_texts(before);
-        (*shared, self.stopped) = (trace.shared, trace.stopped);
-        let (all, mut lifted) = lifted?;
+        let walk = |trace: &mut Trace, _: &mut Searches, [settings, plain]: &[Settings; 2]| {
+            passes::lift(trace, settings, plain, found, &asked, like)
+        };
+        let (all, mut lifted, left) = self.with(code, texts, walk)?;
         lifted.programs = self.programs.clone();
+        Ok((all, lifted, left))
+    }
+    /// What each instruction did at one of the places that look like the dispatcher of a VM, 1 for the one that is used
+    /// the most. Nothing if there are not so many.
+    pub fn lift(&mut self, which: usize) -> Result<Option<(Formulas, Lifted)>, Fault> {
+        let mut code = self.known.code.clone();
+        let Some(mut found) = self.find(&code, which)? else { return Ok(None) };
+        let mut texts = self.known.texts.clone();
+        let picker = code.functions[found.chosen.site.0 as usize].number;
+        join_copies(&mut code, &mut texts, Some(picker));
+        let (all, lifted, left) = self.cut(&code, texts, found.clone(), None)?;
+        (found.chosen.heads, found.is_pausing) = (left.heads.clone(), left.is_pausing);
+        self.lifts.insert(which, Done { code, found, left });
         Ok(Some((all, lifted)))
+    }
+    /// The same for another recording of the VM that `first` has lifted at its place `which`: functions, variables and
+    /// opcodes get the names that they have there, so that what was explained there can be tried here. `all`: what that
+    /// lift gave, which has the formulas of both from then on. No lift if the function with that place did not run here.
+    pub fn like(&mut self, first: &Whole, which: usize, all: Formulas) -> Result<(Formulas, Option<Lifted>), Fault> {
+        let Some(Done { code: known, found, left }) = first.lifts.get(&which) else { return Ok((all, None)) };
+        let (mut code, mut texts) = (self.known.code.clone(), self.known.texts.clone());
+        let known_texts = &mut first.known.texts.clone();
+        number_like(&mut code, &mut texts, &mut Recorded { code: known, texts: known_texts });
+        let Some(chosen) = found.chosen.within(known, &code) else { return Ok((all, None)) };
+        // Which lists remember what was decoded is another question in each recording.
+        let mut memories = None;
+        if found.memories.is_some() {
+            for which in 1.. {
+                let Some(own) = self.find(&code, which)? else { break };
+                if own.chosen.site == chosen.site {
+                    memories = own.memories;
+                    break;
+                }
+            }
+        }
+        join_copies(&mut code, &mut texts, Some(known.functions[found.chosen.site.0 as usize].number));
+        let found = Found { chosen, memories, ..found.clone() };
+        let (all, lifted, _) = self.cut(&code, texts, found, Some((all, left)))?;
+        Ok((all, Some(lifted)))
     }
     /// The trace to walk through once more, for whoever has a lift of it. `picker`: the number of the function with the
     /// dispatcher

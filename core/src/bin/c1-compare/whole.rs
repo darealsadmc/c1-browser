@@ -314,7 +314,7 @@ fn before(all: &mut Formulas, one: &Lifted) -> String {
     });
     format!("{{\"places\":{},\"objects\":{}}}", list(places), list(objects))
 }
-fn written(all: &mut Formulas, one: &Lifted) -> String {
+pub fn written(all: &mut Formulas, one: &Lifted) -> String {
     let numbers = |set: &HashSet<u32>| list(set.iter().map(|n| n.to_string()));
     let named = |all: &mut Formulas, map: &HashMap<u32, Id>| {
         list(map.iter().map(|(id, name)| format!("[{id},{}]", word(all, *name))))

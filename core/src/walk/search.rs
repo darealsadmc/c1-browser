@@ -355,7 +355,7 @@ pub fn lifted(question: &[u8], host: &dyn Host) -> Result<Option<(Formulas, Lift
     let mut trace = Trace { code: &code, host, size, constants, in_source, texts, shared, unwatched, look, stopped };
     let most = if found.is_plain { asked.plain_steps } else { asked.steps };
     let asked = passes::Asked { standard, silent, most, most_formulas, scopes, in_text };
-    let (all, mut lifted) = passes::lift(&mut trace, &settings, &plain, found, &asked)?;
+    let (all, mut lifted, _) = passes::lift(&mut trace, &settings, &plain, found, &asked, None)?;
     lifted.programs = programs;
     Ok(Some((all, lifted)))
 }

@@ -3,11 +3,15 @@
 //!
 //! c1-compare shown FILE, for test/core-shown.test.js: every line is a lift with a second recording, `others`, the runs
 //! that are asked for, `tops`, and how the steps followed each other, `followed`.
+//!
+//! c1-compare like FILE, for test/core-like.test.js: every line names the files of two traces of one VM, as in whole.rs,
+//! the second one under `other`. The first line that comes out is the lift of the second one with the names of the first.
 
 use crate::lifts::{self, of};
-use crate::program::{script_in, scripts};
+use crate::program::{script_in, scripts, Trace};
+use crate::whole::{files_of, written};
 use crate::{read_to, Json, Told, DEEPEST};
-use c1_core::decompile::program::{decompile, Program};
+use c1_core::decompile::program::{decompile, from_trace, Program};
 use c1_core::explain::{explain, Explained};
 use c1_core::formula::Formulas;
 use c1_core::lifted::{Id, Lifted};
@@ -15,6 +19,7 @@ use c1_core::view::blocks::{self, blocks_of, Followed};
 use c1_core::view::out::{Out, Record};
 use c1_core::view::purpose::{self, purpose_of, Around};
 use c1_core::view::{code, listing, opcodes, shapes, verdicts};
+use c1_core::walk::whole::Whole;
 
 fn followed_in(line: &Json) -> Vec<Followed> {
     let mut all = Vec::new();
@@ -73,5 +78,21 @@ pub fn told_all(all: &mut Formulas, line: &str) -> Told<()> {
     let program =
         |all: &mut Formulas, explained: &_, run| decompile(all, &lifted, explained, (run, &[]), &mut function);
     println!("{}", shown(all, &line, (&lifted, &others), program).json());
+    Ok(())
+}
+pub fn told_like(_: &mut Formulas, line: &str) -> Told<()> {
+    let line = read_to(line, DEEPEST)?;
+    let other = line.get("other").ok_or("there is no other trace")?;
+    let [(question, steps), (other_question, other_steps)] = [files_of(&line)?, files_of(other)?];
+    let [trace, other_trace] = [Trace::of(&line, steps), Trace::of(other, other_steps)];
+    let fault = |why: c1_core::fault::Fault| why.to_string();
+    let mut first = Whole::of(&question, &trace).map_err(fault)?;
+    let mut second = Whole::of(&other_question, &other_trace).map_err(fault)?;
+    let Some((all, lifted)) = first.lift(1).map_err(fault)? else { return Ok(println!("null")) };
+    let (mut all, like) = second.like(&first, 1, all).map_err(fault)?;
+    let told = like.as_ref().map_or("null".into(), |like| written(&mut all, like));
+    let others: Vec<Lifted> = like.into_iter().collect();
+    let program = |all: &mut Formulas, explained: &_, run| from_trace(all, &lifted, explained, (run, &others), &trace);
+    println!("{told}\n{}", shown(&mut all, &line, (&lifted, &others), program).json());
     Ok(())
 }

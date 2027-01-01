@@ -454,6 +454,20 @@ pub(super) struct Dispatch {
     pub passed: Vec<Vec<Site>>,
 }
 impl Dispatch {
+    /// The same place in another recording, whose functions have the numbers of this one. Nothing if its function did not
+    /// run there.
+    pub fn within(&self, known: &Code, code: &Code) -> Option<Self> {
+        let there = |site: &Site| Some((*code.numbered.get(&known.functions[site.0 as usize].number)?, site.1));
+        let all = |sites: &[Site]| sites.iter().filter_map(there).collect::<Vec<_>>();
+        Some(Dispatch {
+            site: there(&self.site)?,
+            places: self.places.iter().filter_map(|(kind, site)| Some((*kind, there(site)?))).collect(),
+            fetch: self.fetch.as_ref().and_then(there),
+            heads: all(&self.heads),
+            passed: self.passed.iter().map(|sites| all(sites)).collect(),
+            ..self.clone()
+        })
+    }
     /// For whoever reads the lift. `places`: how many there are that look like one
     pub fn described(&self, code: &Code, places: usize) -> Picker {
         let (number, kind) = (code.functions[self.site.0 as usize].number, self.kind.name());
@@ -462,9 +476,12 @@ impl Dispatch {
         Picker { code: number, count: self.count, kind, opcodes: self.opcodes, site, places }
     }
 }
+#[derive(Clone)]
 pub(super) struct Found {
     pub is_plain: bool,
     pub is_kept: bool,
+    /// The loop around the interpreter is among those of the chosen one already, see cutting.rs.
+    pub is_pausing: bool,
     pub memories: Option<Rc<Lists>>,
     /// The one that was asked for, and the others, the most used first
     pub chosen: Dispatch,
@@ -563,7 +580,7 @@ pub(super) fn find(
             if (1..=found.len()).contains(&asked.which) {
                 let (mut others, memories) = (found.clone(), memories.clone());
                 let chosen = others.remove(asked.which - 1);
-                return Ok(Some(Found { is_plain, is_kept, memories, chosen, others }));
+                return Ok(Some(Found { is_plain, is_kept, is_pausing: false, memories, chosen, others }));
             }
         }
         if is_there || trace.stopped.is_some() {

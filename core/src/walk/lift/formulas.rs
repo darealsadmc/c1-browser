@@ -55,7 +55,7 @@ impl Lift<'_> {
     fn register_id(&mut self, s: &State, function: u32, register: u32) -> Id {
         let all = &mut self.all;
         *self.register_ids.entry((function, register)).or_insert_with(|| {
-            let name = s.code.by_number.get(&function).map(|n| s.code.functions[*n as usize].name_of(register));
+            let name = s.code.numbered.get(&function).map(|n| s.code.functions[*n as usize].name_of(register));
             all.word(&format!("f{function}.{}", name.unwrap_or_default()))
         })
     }
