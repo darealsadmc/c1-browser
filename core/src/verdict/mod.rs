@@ -10,6 +10,7 @@ use crate::formula::text::NoNames;
 use crate::formula::{Formulas, F};
 use crate::lifted::{Id, Key, Lifted, Place, Run};
 use crate::value::Val;
+use crate::view::out::{Out, Record};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 pub use ties::{tie_of, Tie};
@@ -78,6 +79,15 @@ pub struct Signs {
     pub is_one_by_one: bool,
     /// How many different lists there are
     pub programs: usize,
+}
+impl Signs {
+    /// What isVm() of src/is-vm.js gives
+    pub fn said(&self) -> Out {
+        let record = Record::default().with("verdict", self.verdict.name()).with("why", Out::list(self.why.clone()));
+        let record = record.with("same", self.same).with("back", self.back).with("hasOperands", self.has_operands);
+        let record = record.with("isText", self.is_text).with("isLoose", self.is_loose);
+        record.with("isOneByOne", self.is_one_by_one).with("programs", self.programs).into()
+    }
 }
 /// What speaks against a place, with what `Signs` says
 #[derive(Clone, Debug)]
@@ -294,7 +304,8 @@ fn percent(share: f64) -> String {
     format!("{}%", (share * 100.0 + 0.5).floor())
 }
 
-/// `other`: the lift of a recording with other input, from the same place. Nothing in it if it never got there.
+/// `other`: the lift of a recording with other input, from the same place and with the same `all`, since opcodes are
+/// compared by their numbers there. Nothing in it if it never got there.
 pub fn signs_of(all: &mut Formulas, lifted: &Lifted, other: Option<&Lifted>) -> Signs {
     let steps = seen_in(all, lifted);
     let s = counted(&steps);

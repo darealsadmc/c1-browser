@@ -428,6 +428,11 @@ compares both on random VMs, on code that only looks like one, and on lifts that
 formula that is too large to be read is told by the number of the formula there, so nothing is written out. C1 does not
 use it yet.
 
+`Signs::said` is the record that isVm() gives. The second recording has to be lifted with the same `Formulas`, since
+opcodes are compared by their numbers there. `test/core-two-recordings.test.js` compares what two recordings say.
+Of 23 faults in the JavaScript it shows 22. The other one, `>` for `>=` at half of the opcodes, was seen only
+with twice as many programs, for which the test has no time.
+
 `core/src/verdict/after.rs` and `comparison.rs` take `memoryAfter` and `recorded` of `src/recorded-result.js`: what lies
 in each place when a run is over, and the JavaScript that compares it with what a decompiled program gives. Running that
 JavaScript stays with the host. `test/core-left.test.js` compares both. Of 292 small faults in the JavaScript about 260

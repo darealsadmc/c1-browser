@@ -156,7 +156,8 @@ export async function liftedFrom(script, withCopy = false) {
   return dispatch ? lift(records, dispatch) : null;
 }
 
-function randomFrom(seed) {
+/** `below(n)`: a random number below n */
+export function randomFrom(seed) {
   let state = seed;
   return (n) => {
     state = (state + 0x6d2b79f5) | 0;
