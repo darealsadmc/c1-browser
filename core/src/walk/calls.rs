@@ -45,10 +45,19 @@ pub(super) struct Passed {
     pub nodes: Vec<N>,
     /// The list whose entries were passed one by one, and which of `nodes` is the first of them
     pub spread: Option<(N, usize)>,
+    /// How many arguments there were, without the receiver. None if the call does not show it
+    pub count: Option<usize>,
 }
 impl From<Vec<N>> for Passed {
     fn from(nodes: Vec<N>) -> Self {
-        Passed { nodes, spread: None }
+        Passed { nodes, spread: None, count: None }
+    }
+}
+impl Passed {
+    /// `nodes`: the receiver and every argument
+    pub fn whole(nodes: Vec<N>) -> Self {
+        let count = Some(nodes.len().saturating_sub(1));
+        Passed { nodes, spread: None, count }
     }
 }
 
@@ -236,6 +245,15 @@ impl<E: Eyes> Walk<'_, E> {
         // What it holds now depends on how much was in the list, also if the script made it out of constants.
         if let (true, Some(id)) = (is_spread && is_native && !is_pure, self.state.id_of(of)) {
             self.state.worked.insert(id);
+        }
+        if is_native && !is_spread && self.eyes.is_for_code() {
+            let list = match (text.as_str(), &args[..]) {
+                ("slice", [] | [_]) => receiver,
+                ("from", [list]) => *list,
+                ("call", [list] | [list, _]) if self.state.about(of) == "slice" => *list,
+                _ => NONE,
+            };
+            self.state.copies_brought(list, v);
         }
         if is_native && !v.is_other() && self.eyes.is_for_code() {
             self.defines_accessor(&text, receiver, args);
@@ -1097,7 +1115,7 @@ impl<E: Eyes> Walk<'_, E> {
         if is_it && !is_spread {
             let mut all = vec![receiver];
             all.extend(args);
-            return all.into();
+            return Passed::whole(all);
         }
         let of = self.state.v(callee);
         if self.state.what(of) == Some(What::Bound) {
@@ -1120,9 +1138,12 @@ impl<E: Eyes> Walk<'_, E> {
             return self.in_turn(vec![receiver], args, is_spread, values);
         }
         let goes_over = self.state.is_native(of) && self.state.words.about(name).goes_over;
-        let name = self.state.words.text(name);
+        let name = &*self.state.words.text(name).to_owned();
         let (is_apply, is_call) = (name == "apply", name == "call");
         if is_apply && self.is_function(receiver, code) {
+            if args.len() < 2 && !is_spread {
+                return Passed::whole(vec![arg(0)]); // `f.apply(on)`
+            }
             return self.listed(arg(1), vec![arg(0)], values);
         }
         if is_apply && self.is_function(arg(0), code) {
@@ -1132,15 +1153,31 @@ impl<E: Eyes> Walk<'_, E> {
             return self.in_turn(Vec::new(), args, is_spread, values);
         }
         if goes_over && self.is_function(arg(0), code) {
-            return self.entry_for(receiver, arg(1), values).into();
+            let (nodes, count) = (self.entry_for(receiver, arg(1), values), self.brought_by(receiver, name));
+            return Passed { nodes, spread: None, count };
         }
-        Passed::default()
+        let is_own = self.state.is_native(of) && self.is_function(arg(0), code);
+        Passed { count: if is_own { self.brought_by(receiver, name) } else { None }, ..Passed::default() }
+    }
+    /// How many arguments a method of a list gives to the function that it calls
+    fn brought_by(&self, list: N, name: &str) -> Option<usize> {
+        let s = &self.state;
+        if list == NONE || !matches!(s.what(s.v(list)), Some(What::Array | What::Typed)) {
+            return None;
+        }
+        match name {
+            "sort" | "toSorted" => Some(2),
+            "reduce" | "reduceRight" => Some(4),
+            "every" | "filter" | "find" | "findIndex" | "findLast" | "findLastIndex" | "flatMap" | "forEach"
+            | "map" | "some" => Some(3),
+            _ => None,
+        }
     }
     // The last of several arguments can be a list of all others.
     fn in_turn(&mut self, mut before: Vec<N>, args: &[N], is_spread: bool, values: &[Val]) -> Passed {
         if !is_spread {
             before.extend(args);
-            return before.into();
+            return Passed::whole(before);
         }
         let Some((last, others)) = args.split_last() else { return before.into() };
         before.extend(others);
@@ -1148,10 +1185,13 @@ impl<E: Eyes> Walk<'_, E> {
     }
     fn listed(&mut self, list: N, before: Vec<N>, values: &[Val]) -> Passed {
         let of = if list == NONE { Val::Undefined } else { self.state.v(list) };
-        if self.state.id_of(of).is_none() {
-            return before.into();
-        }
+        let Some(id) = self.state.id_of(of) else {
+            return if list == NONE { before.into() } else { Passed::whole(before) };
+        };
         let first = before.len();
+        let of_arguments = self.state.forms.counts.get(&id).copied();
+        let length = if self.state.is_array(of) { self.state.length_of(of).map(|n| n as usize) } else { of_arguments };
+        let count = length.map(|length| (first + length).saturating_sub(1));
         let mut passed = before;
         passed.extend(self.entries_in(list));
         // What nobody wrote into a list that came from outside shows in what the function got of it.
@@ -1168,7 +1208,7 @@ impl<E: Eyes> Walk<'_, E> {
                 passed[n] = self.load(list, key, *v);
             }
         }
-        Passed { nodes: passed, spread: Some((list, first)) }
+        Passed { nodes: passed, spread: Some((list, first)), count }
     }
     // `list.map(f)` calls f with each entry, its number and the list. Which entry it is shows in what f got.
     fn entry_for(&mut self, list: N, receiver: N, values: &[Val]) -> Vec<N> {

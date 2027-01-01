@@ -38,7 +38,8 @@ pub(super) struct Around {
     set_up: InOrder<Place, Held>, // What the functions between that call and the interpreter put there before
     lists: Vec<List>,
     variables: Vec<(ValueName, Held)>,
-    addressed: HashSet<u32>, // Numbers of which its addresses were made
+    addressed: HashSet<u32>,  // Numbers of which its addresses were made
+    pub brought: Vec<Holder>, // Lists of what the call brought that it began with
 }
 
 impl Lift<'_> {
@@ -134,6 +135,7 @@ impl Lift<'_> {
             out.lists.insert(id, Entries { entries, is_passed });
         }
         out.addressed = around.addressed;
+        out.brought_in = around.brought.into_iter().filter_map(|id| s.id_text(id).ok()).collect();
     }
     /// What was set up before the first instruction, of the places that an instruction read and of the variables in
     /// scopes, and of the objects that the lift speaks of

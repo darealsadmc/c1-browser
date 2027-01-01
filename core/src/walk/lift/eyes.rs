@@ -28,6 +28,7 @@ use crate::value::{Sign, Val};
 use std::rc::Rc;
 
 const TABLE: f64 = 1073741823.0; // V8 first checks whether a number fits a jump table at all
+const NOWHERE: usize = usize::MAX; // Not among what a call got
 const MOST_MADE: usize = 10_000; // Objects of which is kept who made them
 const MOST_LOOKS: usize = 500_000; // Entries of lists that built-in functions got as a whole, in one run
 
@@ -758,6 +759,42 @@ impl Lift<'_> {
         let is_in = |(head, end): &(u32, u32)| heads.contains(&(code, *head)) && at >= *head && at < *end;
         self.starts_again(s, run, code) || (has_loop && !loops.iter().any(is_in))
     }
+    /// `f.call(on, x)`, `[x].map(f)` or `f.bind(on)(x)`: the function of the program that runs, by what it was called,
+    /// and where that got it: the object that it is called on counts as 0. Nothing if the instruction calls it itself.
+    fn passes_on(&self, s: &State, call: &Called, code: u32) -> Option<(Val, (Word, usize))> {
+        let is_one =
+            |v: &Val| s.object(*v).is_some_and(|o| o.what == What::Function && o.about == s.codes[code as usize]);
+        let of = |n: &N| if *n == NONE { Val::Undefined } else { s.v(*n) };
+        // What bind() gave stands for what it was made of.
+        let meant = |mut v: Val| {
+            while let Some(made) = s.id_of(v).filter(|_| s.what(v) == Some(What::Bound)).and_then(|id| s.bound.get(&id))
+            {
+                v = of(&made.target);
+            }
+            v
+        };
+        let by = of(&call.callee);
+        let is_bound = s.what(by) == Some(What::Bound);
+        if !is_bound && !s.is_native(by) {
+            return None;
+        }
+        let given: Vec<Val> = std::iter::once(&call.receiver).chain(call.args.iter()).map(of).collect();
+        let Some(at) = given.iter().position(is_one).filter(|_| !is_bound) else {
+            let f = std::iter::once(by).chain(given).map(meant).find(is_one);
+            return Some((f.unwrap_or(by), (call.name, NOWHERE)));
+        };
+        let f = given[at];
+        // `f.call.apply(f, [on, x])` is no `Reflect.apply(f, on, [x])`.
+        let at = if at == 1 && s.is_code(given[0]) { NOWHERE } else { at };
+        // `run.apply(null, [9, list])`: what the script wrote is no value of the program, but where that goes on is.
+        let mut root = &self.runs[self.run.unwrap_or_default()];
+        while let Some(parent) = &root.parent {
+            root = &self.runs[parent.run];
+        }
+        let frame = s.frames.iter().find(|frame| frame.id == root.frame);
+        let is_own = s.id_of(f).is_some_and(|id| id <= root.before) || frame.is_some_and(|one| is_it(one.itself, f));
+        Some((if is_own { Val::Undefined } else { f }, (call.name, at)))
+    }
     fn goes_out(&mut self, callee: Val, through: Option<(Word, usize)>, s: &State) -> bool {
         self.leaving = callee;
         self.through = through.map(|(name, at)| (self.id_of_word(s, name), at));
@@ -870,7 +907,8 @@ impl Eyes for Lift<'_> {
             && self.about.functions.is_asked(number);
         let stays = !self.is_first && (is_given || self.about.functions.stays_whole(number));
         if stays || self.is_interpreter(s, code) {
-            return self.goes_out(Val::Undefined, None, s);
+            let by = self.passes_on(s, call, code);
+            return self.goes_out(by.map_or(Val::Undefined, |(f, _)| f), by.map(|(_, through)| through), s);
         }
         let passes = matches!(s.words.text(call.name), "apply" | "call");
         let first = call.args.first().copied().unwrap_or(NONE);

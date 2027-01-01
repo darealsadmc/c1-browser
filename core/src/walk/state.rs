@@ -189,6 +189,8 @@ pub struct Frame {
     pub passed: Vec<N>,
     /// The list whose entries were passed one by one, and which of `passed` is the first of them
     pub spread: Option<(N, usize)>,
+    /// How many arguments it really got, if the call shows it. In `given` V8 has undefined for each missing parameter.
+    pub brought: Option<usize>,
     pub itself: Val, // Undefined if nobody saw which function it is
     pub newest: Holder,
     pub since: i64,
@@ -223,6 +225,7 @@ impl Default for Frame {
             given: Vec::new(),
             passed: Vec::new(),
             spread: None,
+            brought: None,
             itself: Val::Undefined,
             newest: 0,
             since: 0,
@@ -467,7 +470,11 @@ pub struct State<'a> {
     pub(super) ghosts: i64,
     pub steps: u64,
     pub skipped: u64,
+    /// Values of the trace that the same calculation here was compared with
     pub compared: u64,
+    /// Jumps that went where the values here say
+    pub decided: u64,
+    /// Values and jumps that were not the same
     pub odd: u64,
     pub unhandled: HashMap<u32, u64>,
     /// Functions of the page that ran without a step in the trace, as script:start, and how often
@@ -613,6 +620,7 @@ impl<'a> State<'a> {
             steps: 0,
             skipped: 0,
             compared: 0,
+            decided: 0,
             odd: 0,
             unhandled: HashMap::new(),
             unwatched: HashMap::new(),

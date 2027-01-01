@@ -257,6 +257,9 @@ impl<E: Eyes> Walk<'_, E> {
         if let (Some(id), Some(was), Some(now)) = (id, was, written) {
             self.forget_behind(id, now, was);
         }
+        if let Some(id) = id.filter(|_| is_length) {
+            self.state.forms.counts.remove(&id);
+        }
         if cell.is_some() {
             self.shares(cell);
         }

@@ -764,7 +764,7 @@ impl<E: Eyes> Walk<'_, E> {
         let slot = |n: u32| of.register(&i, n);
         let is_for_code = self.eyes.is_for_code();
         let mut is_class = false;
-        let is_iterator = i.does == Does::Iterator && crate::repairs::are_on();
+        let is_iterator = i.does == Does::Iterator && crate::repairs::are_on() && self.eyes.opens_iterators();
         if (is_for_code || is_iterator) && self.of_form(&i, acc)? {
             return Ok(());
         }

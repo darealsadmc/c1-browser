@@ -51,6 +51,10 @@ pub trait Eyes {
     fn links_lists(&self) -> bool {
         false
     }
+    /// Whether an iterator of a list becomes an object that holds the list, see iterated.rs, and its next() no call
+    fn opens_iterators(&self) -> bool {
+        true
+    }
     /// Whether what goes on now made this object
     fn is_new(&self, s: &State, v: Val) -> bool {
         false

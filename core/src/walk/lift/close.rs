@@ -399,19 +399,24 @@ impl Lift<'_> {
         let notes = self.chosen.memories.as_ref().map(|memories| &memories.notes);
         n != NONE && notes.is_some_and(|notes| s.id_of(s.v(n)).is_some_and(|id| notes.all.contains(&id)))
     }
-    fn asks_notes(&self, s: &State, n: N) -> bool {
+    fn asks_notes(&self, s: &mut State, n: N) -> bool {
         if self.chosen.memories.is_none() {
             return false;
         }
         let (mut left, mut is_it, mut seen) = (vec![n], false, HashSet::new());
         while let Some(n) = left.pop() {
-            let node = s.nodes.get(n);
+            let node = *s.nodes.get(n);
             let is_asked = match node.op {
                 Op::Cell => self.is_note(s, node.args[0]),
                 Op::In => self.is_note(s, node.args[1]),
                 _ => false,
             };
             is_it |= is_asked;
+            // A program that is decoded where it lies is in the same list as the notes: `(C[i] ^ 77) === 99` asks for the
+            // number, and not whether it was decoded.
+            if is_asked && s.is_decoded(node.cell, seen.iter().copied()) {
+                return false;
+            }
             if is_asked || node.op == Op::Const || !seen.insert(n) {
                 continue;
             }

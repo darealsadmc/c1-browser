@@ -623,6 +623,7 @@ impl<'r> Lift<'r> {
             got: run.got,
             end: run.end,
             values: run.values.map(|values| values.into_iter().map(|v| self.value(s, v)).collect()),
+            brought: run.brought,
             newest: run.newest,
             made: run.made.iter().filter_map(|id| s.id_text(*id).ok()).collect(),
             before: Some(run.before),
@@ -631,6 +632,7 @@ impl<'r> Lift<'r> {
             variables: HashMap::new(),
             set_up: Vec::new(),
             addressed: HashSet::new(),
+            brought_in: HashSet::new(),
         };
         self.tells_around(s, run.around, &mut out);
         out

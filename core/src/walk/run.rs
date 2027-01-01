@@ -1,7 +1,7 @@
 //! Reads the records of a trace: `run` of src/shadow.js and the functions that run in it.
 
 use super::calls::Passed;
-use super::code::{Instruction, Slot, THIS};
+use super::code::{Does, Instruction, Question, Slot, THIS};
 use super::execute::holder_of_scope;
 use super::eyes::{Eyes, Glanced};
 use super::forms::FrameForms;
@@ -317,8 +317,8 @@ impl<'a, E: Eyes> Walk<'a, E> {
             values.push(self.value()?);
         }
         self.picks_parent(code)?;
-        let Passed { nodes: passed, spread } = match self.to_accessor(&values) {
-            Some(passed) => passed.into(),
+        let Passed { nodes: passed, spread, count: brought } = match self.to_accessor(&values) {
+            Some(passed) => Passed::whole(passed),
             None => self.passed(code, &values),
         };
         for (node, v) in passed.iter().zip(&values) {
@@ -349,6 +349,7 @@ impl<'a, E: Eyes> Walk<'a, E> {
             given,
             passed: passed.clone(),
             spread,
+            brought,
             itself,
             newest: s.newest,
             since,
@@ -440,6 +441,7 @@ impl<'a, E: Eyes> Walk<'a, E> {
         let f = self.state.frame()?;
         let offset = f.next + moved;
         let code = f.code;
+        self.jumped(moved != 0)?;
         self.finish(v, offset)?;
         let of = &self.state.code.functions[code as usize];
         let i = of.at(offset).ok_or(Fault::NoBytecode { code: of.number, offset })?;
@@ -455,6 +457,33 @@ impl<'a, E: Eyes> Walk<'a, E> {
         let has_context = self.state.code.names[i.name as usize].scope.is_some();
         let context = if has_context { self.varint()? } else { 0 };
         self.execute(i, if context == 0 { None } else { Some(holder_of_scope(context)?) })
+    }
+    // A wrong table of what is true shows nowhere else: V8 does not write down what a jump asks.
+    fn jumped(&mut self, has_moved: bool) -> Result<(), Fault> {
+        let f = self.state.frame()?;
+        let (acc, is_unsure) = (f.acc, f.forms.parents != NONE);
+        let Some((i, question)) = f.last.and_then(|i| match i.does {
+            Does::JumpIf(question) => Some((i, question?)),
+            _ => None,
+        }) else {
+            return Ok(());
+        };
+        let s = &mut self.state;
+        let v = s.v(acc);
+        if is_unsure || v.is_other() {
+            return Ok(());
+        }
+        let answer = match question {
+            Question::Itself => s.texts.truth(v),
+            Question::Null => matches!(v, Val::Null),
+            Question::Undefined => matches!(v, Val::Undefined),
+            Question::Nothing => v.is_nothing(),
+            Question::Receiver => v.is_ref(),
+        };
+        let is_right = (answer != s.code.names[i.name as usize].is_not) == has_moved;
+        s.decided += is_right as u64;
+        s.odd += !is_right as u64;
+        Ok(())
     }
     // What the last bytecode of this function gave is known now.
     fn finish(&mut self, given: Option<Val>, offset: i64) -> Result<(), Fault> {
