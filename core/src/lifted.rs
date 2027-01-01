@@ -446,6 +446,14 @@ pub struct Run {
     /// What the script gave when it was over, or the function that the browser called
     pub end: Option<Val>,
 }
+/// What a function of the script gave that hands out lists and was not followed
+#[derive(Clone, Debug)]
+pub struct GivenList {
+    /// Where the function stands: `function:4:120`
+    pub place: Id,
+    pub args: Vec<Val>,
+    pub list: u32,
+}
 /// A function that became a handler while the VM ran
 #[derive(Clone, Copy, Debug)]
 pub struct Made {
@@ -482,6 +490,7 @@ pub struct Beside {
     /// Texts that became code
     pub evaluated: HashSet<Id>,
     pub made: Vec<Made>,
+    pub given_lists: Vec<GivenList>,
     /// The program picked the scope of the interpreter itself out of several.
     pub is_own_picked: bool,
     /// Names that no class of the interpreter has, if an instruction made an object of one
