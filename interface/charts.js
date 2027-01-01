@@ -1,6 +1,6 @@
 // The charts. Every value in a tooltip is also in a list or table on the page.
 import { callsOf } from './counts.js';
-import { KINDS, clock, count, el, millis } from './format.js';
+import { KINDS, clock, count, el, millis, plural } from './format.js';
 
 const tip = document.getElementById('tip');
 export function showTip(at, ...lines) {
@@ -16,7 +16,7 @@ export const hideTip = () => {
 
 const weigh = { run: (i) => i.ms, take: callsOf, send: () => 1, store: (i) => i.count ?? 1, message: () => 1 };
 const sayWeight = { run: millis, take: count, send: count, store: count, message: count };
-const UNITS = { run: '', take: ' calls', send: ' requests', store: ' writes', message: ' messages' };
+const UNITS = { take: 'call', send: 'request', store: 'write', message: 'message' };
 export const colour = (name) => {
   const probe = el('span');
   probe.style.color = `var(--${name})`;
@@ -26,6 +26,8 @@ export const colour = (name) => {
   return out;
 };
 const STEPS = [100, 200, 500, 1000, 2000, 5000, 10000, 15000, 30000, 60000, 120000, 300000, 600000, 1800000, 3600000];
+const BARS = [1, 2, 5, 10, 20, 50, ...STEPS]; // How long one bar can be
+const inWords = (ms) => (ms < 1000 ? `${ms} ms` : ms < 60000 ? `${ms / 1000} s` : `${ms / 60000} min`);
 const since = (ms) =>
   ms < 60000
     ? `${Number((ms / 1000).toPrecision(2))} s`
@@ -145,6 +147,7 @@ export class Lanes {
   node = el('canvas', { id: 'lanes', tabindex: 0, role: 'img' });
   #data = { items: [], from: 0, to: 1, start: 0 };
   #bins = {};
+  #bar = 1; // Milliseconds
   #kinds = Object.keys(KINDS);
   #hover = null;
   #drag = null;
@@ -181,11 +184,13 @@ export class Lanes {
     this.#data = data;
     this.#kinds = Object.keys(KINDS).filter((k) => k !== 'run' || data.isSampled);
     this.node.style.height = `${this.#kinds.length * LANE + AXIS}px`;
-    const n = Math.max(20, Math.floor(this.node.clientWidth / 6));
     const long = data.to - data.from || 1;
+    const least = long / Math.max(20, Math.floor(this.node.clientWidth / 6));
+    this.#bar = BARS.find((ms) => ms >= least) ?? BARS.at(-1);
+    const n = Math.ceil(long / this.#bar);
     this.#bins = Object.fromEntries(this.#kinds.map((k) => [k, new Float64Array(n)]));
     for (const i of data.items) {
-      const at = Math.floor(((i.at - data.from) / long) * n);
+      const at = Math.floor((i.at - data.from) / this.#bar);
       if (at >= 0 && i.kind in this.#bins) this.#bins[i.kind][Math.min(n - 1, at)] += weigh[i.kind](i);
     }
     this.node.setAttribute(
@@ -202,8 +207,8 @@ export class Lanes {
   }
 
   #tell(e) {
-    const n = this.#bins.take.length;
-    const at = Math.max(0, Math.min(n - 1, Math.floor((e.offsetX / this.node.clientWidth) * n)));
+    const bar = Math.floor((this.#time(e.offsetX) - this.#data.from) / this.#bar);
+    const at = Math.max(0, Math.min(this.#bins.take.length - 1, bar));
     showTip(
       e,
       el('b', {}, clock(this.#time(e.offsetX))),
@@ -244,7 +249,7 @@ export class Lanes {
       g.lineTo(width, base);
       g.stroke();
       g.fillStyle = colour(kind);
-      const step = width / bins.length;
+      const step = (width * this.#bar) / (this.#data.to - this.#data.from || 1);
       bins.forEach((v, i) => {
         if (!v) return;
         const h = Math.max(2, (v / most) * (lane - 18));
@@ -257,11 +262,8 @@ export class Lanes {
       g.fillText(KINDS[kind], 0, top + 12);
       if (most) {
         g.textAlign = 'right';
-        g.fillText(
-          `peak ${sayWeight[kind](most)}${UNITS[kind]} / ${since((this.#data.to - this.#data.from) / bins.length)}`,
-          width,
-          top + 12,
-        );
+        const peak = kind in UNITS ? plural(most, UNITS[kind]) : millis(most);
+        g.fillText(`peak ${peak} per ${inWords(this.#bar)}`, width, top + 12);
       }
     });
     this.#axis(g, width, height, soft);

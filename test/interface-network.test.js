@@ -156,10 +156,10 @@ test(
 // Hosts of four parties and errors with long names, and every kind of error at one of them.
 const HOSTS = ['guard.shop.example', 'static.shop-cdn.example', 'metrics.ads.example', 'challenges.cloudflare.com'];
 const ERRORS = { 102: 'ERR_CONNECTION_REFUSED', 105: 'ERR_NAME_NOT_RESOLVED', 354: 'ERR_CONTENT_LENGTH_MISMATCH' };
-function longNames() {
+function longNames(more = []) {
   const site = new Site(`${FROM}/`);
   const at = site.script(`${FROM}/a.js`, 'function ask() {}');
-  for (const name of HOSTS) site.request(at(1), `https://${name}/api/list`, { answer: 'x'.repeat(4000) });
+  for (const name of [...HOSTS, ...more]) site.request(at(1), `https://${name}/api/list`, { answer: 'x'.repeat(4000) });
   for (const status of [403, 500])
     site.request(at(1), `https://${HOSTS[0]}/no`, { status, body: 'x'.repeat(70000), answer: 'x'.repeat(90000) });
   for (const error of Object.keys(ERRORS)) site.request(at(1), `https://${HOSTS[0]}/e`, { status: error === '354' ? 200 : 0, error }); // prettier-ignore
@@ -183,6 +183,37 @@ for (const width of [1440, 1000]) {
     assert.ok(codes.every(([, isWhole]) => isWhole), JSON.stringify(codes)); // prettier-ignore
   });
 
+  test(`a long host in Network keeps its end at ${width} px`, { skip, timeout: 60_000 }, async (t) => {
+    const long = 'one.of.many.servers.shop-cdn.example';
+    const c1 = await opened(t, `${width},900`, 'Network', longNames([long]));
+    await c1.send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
+    // Hosts have a column of their own only when the lists beside the view make room.
+    if (width < 1100) for (const id of ['naved', 'fold']) await c1(`document.getElementById('${id}').click()`);
+    // The name of each host, its tooltip, and the letters of it in sight
+    const seen = `(() => {
+      const at = [...document.querySelectorAll('#view .head button')].findIndex((b) => b.innerText.trim() === 'Host');
+      return at < 0 ? [] : [...document.querySelectorAll('#view .row')].map((row) => {
+        const cell = row.children[at];
+        const text = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT).nextNode();
+        const [box, range] = [cell.getBoundingClientRect(), document.createRange()];
+        const isSeen = (_, n) => {
+          range.setStart(text, n);
+          range.setEnd(text, n + 1);
+          const { left, right } = range.getBoundingClientRect();
+          return left >= box.left - 0.5 && right <= box.right + 0.5;
+        };
+        return [text.data, cell.title, [...text.data].filter(isSeen).join('')];
+      });
+    })()`;
+    const hosts = await until('the hosts', () => c1(seen), (all) => all.length === 10); // prettier-ignore
+    for (const [name, title, letters] of hosts) {
+      assert.equal(title, name);
+      assert.ok(name.endsWith(letters) && letters.length >= 18, `${name}: ${letters}`);
+    }
+    assert.equal(hosts.find(([name]) => name === HOSTS[0])[2], HOSTS[0], 'one that fits is whole');
+    assert.notEqual(hosts.find(([name]) => name === long)[2], long);
+  });
+
   test(`hosts can be read whole at ${width} px`, { skip, timeout: 60_000 }, async (t) => {
     const c1 = await opened(t, `${width},900`, 'Overview', longNames());
     await c1.send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
@@ -192,3 +223,42 @@ for (const width of [1440, 1000]) {
     assert.ok(hosts.every(([, isWhole]) => isWhole), JSON.stringify(hosts)); // prettier-ignore
   });
 }
+
+test('an image that cannot be drawn keeps no place in its row', { skip, timeout: 60_000 }, async (t) => {
+  const site = new Site(`${FROM}/`);
+  const DOT = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+  const answers = {
+    dot: Buffer.from(DOT, 'base64'),
+    broken: `RIFF\x24\x23\0\0WEBPVP8X\x0a${'\0'.repeat(7)}\x7f\x02\0\x7f\x01\0${'x'.repeat(900)}`,
+  };
+  for (const [name, answer] of Object.entries(answers)) site.request(null, `${FROM}/${name}.img`, { answer, got: `content-type: image/${name === 'dot' ? 'png' : 'webp'}\n` }); // prettier-ignore
+  for (let n = 0; n < 5; n++) site.request(null, `${FROM}/plain${n}`, { answer: 'text', got: 'content-type: text/plain\n' }); // prettier-ignore
+  const c1 = await opened(t, '1440,900', 'Network', site.end());
+  // Where each path begins, from the left of its cell
+  const begins = `Object.fromEntries([...document.querySelectorAll('#view .with-small')].map((cell) => {
+    const range = document.createRange();
+    range.selectNodeContents([...cell.childNodes].find((n) => n.nodeType === Node.TEXT_NODE));
+    return [cell.textContent, Math.round(range.getBoundingClientRect().left - cell.getBoundingClientRect().left)];
+  }))`;
+  await until('the picture', () => c1(`document.querySelectorAll('#view .small canvas').length`), (n) => n === 1); // prettier-ignore
+  const at = await until('the broken one', () => c1(begins), (all) => all['/broken.img'] === all['/plain0']); // prettier-ignore
+  assert.ok(at['/dot.img'] > at['/plain0'], 'beside its picture');
+});
+
+test('a bar of the activity has a round length', { skip, timeout: 60_000 }, async (t) => {
+  const site = new Site(`${FROM}/`);
+  for (let n = 0; n < 8; n++) site.wait(97).request(null, `${FROM}/${n}`);
+  const c1 = await opened(t, '1440,900', 'Network', site.end());
+  await c1(`[...document.querySelectorAll('#tabs button')].find((b) => b.textContent === 'Overview').click()`);
+  await until('the chart', () => c1(`document.getElementById('lanes')?.clientWidth`), (width) => width > 0); // prettier-ignore
+  // What it writes when it draws itself again
+  const words = await c1(`(() => {
+    const words = [];
+    const draw = CanvasRenderingContext2D.prototype.fillText;
+    CanvasRenderingContext2D.prototype.fillText = function (...all) { words.push(all[0]); draw.apply(this, all); };
+    document.getElementById('lanes').onpointerleave();
+    CanvasRenderingContext2D.prototype.fillText = draw;
+    return words;
+  })()`);
+  assert.deepEqual(words.filter((s) => s.startsWith('peak')), ['peak 1 request per 5 ms']); // prettier-ignore
+});

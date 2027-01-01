@@ -166,6 +166,7 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
   bytes that came; `≥` stands there where nobody knows how many are missing. `none` is an answer without a body.
 - The small pictures in the rows of Network (`interface/small-pictures.js`) are asked for one after the other, for rows in sight only.
   Below 500 px only the sign `≠` stands there, and its title says the rest.
+  An image keeps the place of its picture until it is known that there is none to draw.
 - `Bytes` in a body, or `Marked text to Bytes` in Ctrl+K, opens the tool of that name (`interface/bytes-view.js`, `src/byte-chain.js`). A
   chain is a line of text such as `base64 | inflate | json`, with the result of every step below it, and is kept under a name on this
   computer. Block ciphers are missing.

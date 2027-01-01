@@ -43,6 +43,12 @@ const inTwo = (words) => {
   const at = words.indexOf('  ');
   return at < 0 ? words : el('span', {}, words.slice(0, at), el('span', { class: 'soft' }, words.slice(at)));
 };
+// A host without room loses its front, as its end says whose it is. The line runs from the right, its name does not.
+const cutInFront = (name) => {
+  const node = el('span', { class: 'cut' }, el('bdi', { dir: 'ltr' }, name));
+  Object.assign(node.style, { display: 'block', direction: 'rtl', textAlign: 'left' });
+  return node;
+};
 // With what was asked for, because that is often all that differs.
 const requestName = (url) => {
   const [name, from] = nameAndPlace(url);
@@ -447,7 +453,14 @@ export function network(app, items) {
           width: app.room < LEAST ? '30px' : narrow(app) ? '46px' : '58px',
           value: (i) => i.method,
         },
-        { key: 'host', title: 'Host', width: 'minmax(140px, 0.9fr)', from: APART, value: (i) => host(i.url) },
+        {
+          key: 'host',
+          title: 'Host',
+          width: 'minmax(140px, 0.9fr)',
+          from: APART,
+          value: (i) => host(i.url),
+          cell: (i, name) => cutInFront(name),
+        },
         {
           key: 'path',
           title: 'Path',
