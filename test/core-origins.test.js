@@ -51,10 +51,16 @@ const FORMS = [
   { code: 'packed(t)', at: (_, n, round) => inBase64(n, round) },
   { code: `'a=1&d=' + encodeURIComponent(t) + '&e=2'`, at: (t, n) => 6 + encodeURIComponent(t.slice(0, n)).length },
   { code: 'bytesOf(t)', at: (_, n) => n },
+  { code: 'copied(t)', at: (_, n) => n },
   // One letter becomes two, so all behind it moves.
   { code: `('\u00df' + t).toUpperCase()`, at: (_, n) => n },
 ];
 const HELPERS = `
+  function copied(t) {
+    let o = '';
+    for (const c of t) o += c;
+    return o;
+  }
   // An encoder of its own
   function packed(t) {
     const at = (n) => '${LETTERS}'[n & 63];
