@@ -365,7 +365,8 @@ pub struct Caller {
     pub call: usize,
     /// The function object that was called, if the program made one
     pub callee: Option<Val>,
-    /// The built-in function that called it, `apply` or `call`, and which argument of that it was
+    /// The built-in function that called it, as `apply` or `map`, and which argument of that it was, from 1. 0 for the
+    /// object that it was called on, and more than there are if it was none of them
     pub through: Option<(Id, usize)>,
 }
 /// Where a place in memory got its first value from, if it was no argument
