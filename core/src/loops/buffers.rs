@@ -22,11 +22,13 @@ struct Made {
     what: What,
     buffer: usize,
 }
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Buffers {
     /// By the number of the call that made it
     made: HashMap<usize, Made>,
     bytes: Vec<Vec<u8>>,
+    /// What the looks into them gave that are a step in their turn, by the number of the step
+    told: HashMap<usize, F>,
 }
 
 fn whole(all: &Formulas, f: F) -> Option<f64> {
@@ -41,7 +43,14 @@ impl Buffers {
         self.made.contains_key(&n)
     }
     pub fn is_empty(&self) -> bool {
-        self.made.is_empty()
+        self.made.is_empty() && self.told.is_empty()
+    }
+    pub fn told(&self, n: usize) -> Option<F> {
+        self.told.get(&n).copied()
+    }
+    /// Step `n` is no call but a look: `new Float64Array(bytes.buffer)[0]`.
+    pub fn tell(&mut self, n: usize, number: F) {
+        self.told.insert(n, number);
     }
     /// Call `n` of the instruction, with its arguments filled in
     pub fn call(&mut self, all: &mut Formulas, n: usize, f: F) {

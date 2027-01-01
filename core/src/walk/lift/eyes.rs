@@ -1414,8 +1414,10 @@ impl Eyes for Lift<'_> {
         let stretch = self.stretch_mut();
         if !call.is_pure {
             stretch.calls.push(node);
-            // `view.setUint16(0, x)` or `random(words)`: whoever gets one view can have written what the others show.
-            if has_object {
+            // `view.setUint16(0, x)` or `random(words)`: whoever gets one view can have written what the others show. Who
+            // only makes another view has not.
+            let is_view = s.words.text(call.name) == "new" && (s.what(v) == Some(What::Typed) || self.views.has(s, v));
+            if has_object && !is_view {
                 self.rewrites_views(s, node, &super::writes::given_to(s, node));
             }
         } else if has_object {

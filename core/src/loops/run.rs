@@ -295,7 +295,11 @@ impl<'a, 't> Run<'a, 't> {
                 None => all.number(self.here.ok_or(Unknown)? + n),
             },
             (Kind::AT, Some(n)) => self.byte(all, self.here.ok_or(Unknown)? + n).unwrap_or(g),
-            (Kind::RESULT | Kind::THREW, Some(n)) => step_of(all, kind, n as i64 + calls as i64),
+            (Kind::RESULT | Kind::THREW, Some(n)) => {
+                let n = n as i64 + calls as i64;
+                let told = usize::try_from(n).ok().filter(|_| kind == Kind::RESULT).and_then(|n| self.buffers.told(n));
+                told.unwrap_or_else(|| step_of(all, kind, n))
+            }
             (Kind::VAR, _) if self.stale.contains(&g) => return Err(Unknown),
             (Kind::VAR, _) => match self.last.get(&g) {
                 Some(at) => self.writes[*at].e.f,
@@ -624,6 +628,19 @@ impl<'a, 't> Run<'a, 't> {
     /// kept as a condition of the whole instruction.
     pub fn goes(&mut self, all: &mut Formulas, way: &'a Way) -> Told<bool> {
         self.going = Some(way);
+        // What it asks can rest on a look that is a step of this way. Only `does` keeps what the steps made.
+        let is_look = |call: &Call| all.is(call.f, Kind::CELL);
+        let kept = way.calls.iter().any(is_look).then(|| self.buffers.clone());
+        if kept.is_some() {
+            self.steps(all, way)?;
+        }
+        let goes = self.answers(all, way);
+        if let Some(kept) = kept {
+            self.buffers = kept;
+        }
+        goes
+    }
+    fn answers(&mut self, all: &mut Formulas, way: &'a Way) -> Told<bool> {
         for asked in &way.conditions {
             if all.is(asked.f, Kind::THREW) && !self.is_caught {
                 return Ok(false); // It did not do so here
@@ -635,23 +652,55 @@ impl<'a, 't> Run<'a, 't> {
         }
         Ok(true)
     }
-    pub fn does(&mut self, all: &mut Formulas, way: &'a Way) -> Told<()> {
-        if way.calls.iter().any(|call| call.marks.moves) {
-            return Err(Unknown);
+    /// The calls of a way, filled in
+    fn steps(&mut self, all: &mut Formulas, way: &'a Way) -> Told<Vec<Call>> {
+        let before = self.calls.len();
+        let mut calls = Vec::new();
+        for (n, call) in way.calls.iter().enumerate() {
+            let look = if all.is(call.f, Kind::CELL) { self.looked(all, way, n)? } else { None };
+            let f = match look {
+                Some(number) => number,
+                None => self.fill(all, call.f, before)?,
+            };
+            self.buffers.call(all, before + n, f);
+            if let Some(number) = look {
+                self.buffers.tell(before + n, number);
+            }
+            calls.push(Call { f, ..*call });
         }
+        Ok(calls)
+    }
+    /// What step `n` of a way sees in bytes that are made here. It sees what this round wrote before it, and all other
+    /// formulas speak of what was there when the round began. Only the bytes say so: the last write into one list knows
+    /// nothing of those into another one that shows them too.
+    fn looked(&mut self, all: &mut Formulas, way: &'a Way, n: usize) -> Told<Option<F>> {
+        let before = self.calls.len();
+        let (Some(object), Some(key)) = (all.part(way.calls[n].f, 0), all.part(way.calls[n].f, 1)) else {
+            return Ok(None);
+        };
+        let (object, key) = (self.fill(all, object, before)?, self.fill(all, key, before)?);
+        let mut now = self.buffers.clone();
+        for e in way.effects.iter().filter(|e| e.since <= n) {
+            let To::Entry(object, key) = e.to else { continue };
+            let at = (self.fill(all, object, before)?, self.fill(all, key, before)?);
+            let f = self.fill(all, e.f, before)?;
+            now.write(all, at, f);
+        }
+        Ok(now.read(all, object, key))
+    }
+    pub fn does(&mut self, all: &mut Formulas, way: &'a Way) -> Told<()> {
         let before = self.calls.len();
         (self.going, self.is_doing) = (Some(way), true);
+        let calls = self.steps(all, way)?;
+        // When a look was made does not matter once its number is known.
+        if way.calls.iter().enumerate().any(|(n, call)| call.marks.moves && self.buffers.told(before + n).is_none()) {
+            return Err(Unknown);
+        }
         for asked in &way.conditions {
             let f = self.question(all, asked.f)?;
             if !all.is(f, Kind::NUM) {
                 self.conditions.push(Asked { f, ..*asked });
             }
-        }
-        let mut calls = Vec::new();
-        for (n, call) in way.calls.iter().enumerate() {
-            let f = self.fill(all, call.f, before)?;
-            self.buffers.call(all, before + n, f);
-            calls.push(Call { f, ..*call });
         }
         let mut effects = Vec::new();
         for e in &way.effects {
@@ -777,7 +826,8 @@ fn without_buffers(all: &mut Formulas, made: &mut Unrolled, buffers: &Buffers) {
         To::Variable(_) => false,
     };
     let of_effect = |e: &Effect| if let To::Entry(object, key) = e.to { vec![object, key, e.f] } else { vec![e.f] };
-    let kept = made.calls.iter().enumerate().filter(|(n, _)| !buffers.has(*n)).map(|(_, call)| call.f);
+    let is_gone = |n: usize| buffers.has(n) || buffers.told(n).is_some();
+    let kept = made.calls.iter().enumerate().filter(|(n, _)| !is_gone(*n)).map(|(_, call)| call.f);
     let mut open: Vec<F> = kept.chain(made.conditions.iter().map(|asked| asked.f)).chain(made.next).collect();
     open.extend(if let Ends::Returns(f) = made.ends { Some(f) } else { None });
     open.extend(made.effects.iter().filter(|e| !made_in(all, e)).flat_map(of_effect));
@@ -792,13 +842,12 @@ fn without_buffers(all: &mut Formulas, made: &mut Unrolled, buffers: &Buffers) {
         }
     }
     // A view that is used takes the writes into all others with it: they may share their bytes.
-    if used.iter().any(|n| buffers.has(*n)) {
-        return;
-    }
-    made.effects.retain(|e| !made_in(all, e));
+    let is_used = used.iter().any(|n| buffers.has(*n));
+    let is_gone = |n: usize| buffers.told(n).is_some() || !is_used && buffers.has(n);
+    made.effects.retain(|e| is_used || !made_in(all, e));
     let mut numbers = vec![0; made.calls.len() + 1]; // How many of the calls before it are left
     for n in 0..made.calls.len() {
-        numbers[n + 1] = numbers[n] + usize::from(!buffers.has(n));
+        numbers[n + 1] = numbers[n] + usize::from(!is_gone(n));
     }
     let mut renumber = |f: &mut F| {
         *f = all.change(*f, |all, g| {
@@ -810,7 +859,7 @@ fn without_buffers(all: &mut Formulas, made: &mut Unrolled, buffers: &Buffers) {
     let mut n = 0;
     made.calls.retain(|_| {
         n += 1;
-        !buffers.has(n - 1)
+        !is_gone(n - 1)
     });
     made.calls.iter_mut().for_each(|call| renumber(&mut call.f));
     made.conditions.iter_mut().for_each(|asked| renumber(&mut asked.f));

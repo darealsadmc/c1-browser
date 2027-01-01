@@ -83,6 +83,10 @@ impl ViewsOfBytes {
         let Some(id) = s.id_of(object) else { return Vec::new() };
         self.beside(id).into_iter().map(|other| self.of[&other].object).collect()
     }
+    /// Whether it shows bytes that others can show as well
+    pub fn has(&self, s: &State, object: Val) -> bool {
+        s.id_of(object).is_some_and(|id| self.of.contains_key(&id))
+    }
     /// The same by their numbers
     pub fn beside(&self, id: Holder) -> Vec<Holder> {
         let Some(view) = self.of.get(&id) else { return Vec::new() };
