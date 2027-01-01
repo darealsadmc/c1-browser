@@ -131,7 +131,7 @@ async function captureIn(
     url,
     started: new Date().toISOString(),
     browser: browser.product,
-    config: J({ args, shields, replayOf: replay?.id, build: browser.build }),
+    config: J({ args: withoutLogins(args), shields, replayOf: replay?.id, build: browser.build }),
   });
   const gap = (what, detail) => store.insert('gaps', { instance, what, detail: String(detail) });
   const hashes = new Map(); // Of the text of each script, by session and number
@@ -428,6 +428,9 @@ async function captureIn(
   }
 }
 
+/** Switches of a browser as they are saved: an address keeps no name and no password. */
+export const withoutLogins = (args) => args.map((arg) => arg.replace(/(:\/\/|[=;,]\s*)[^/@\s;,=]+@/g, '$1'));
+
 // The same without the debugging interface. The page is taken to be done when the recorder has had nothing new to write
 // for a while.
 export async function captureQuiet(
@@ -471,7 +474,11 @@ export async function captureQuiet(
       polite = await browser.close();
     if (!size()) throw new Error('This browser has no recorder. Set C1_BROWSER to the C1 build.');
     const cut = polite ? null : cutNote(readRun(record).problems);
-    const id = importRecording(store, record, { label, url, config: { quiet: true, shields, args, build } });
+    const id = importRecording(store, record, {
+      label,
+      url,
+      config: { quiet: true, shields, args: withoutLogins(args), build },
+    });
     if (late) store.insert('gaps', { instance: id, what: 'timeout', detail: `page still active after ${timeout}ms` });
     if (!polite) store.insert('gaps', { instance: id, what: 'recording', detail: cut });
     return id;
