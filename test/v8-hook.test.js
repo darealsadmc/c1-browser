@@ -5,152 +5,63 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { OpenTrace } from '../src/open-vm.js';
 import { Shadow, stepsOf } from '../src/shadow.js';
 import { answer, generate, referenceTrace, stage2Input } from '../bench/vm.js';
+import { skip as noCore } from './built-core.js';
 import { run, skip } from './hook.js';
-import { codeMap, eventsFrom } from '../src/trace.js';
-import { testOpcode } from '../src/oracle.js';
-import { check, findDispatch, guestSteps, opcodeTable } from '../src/recover.js';
 
-const inputs = ['fr|1798484265288|0.123|41.5', 'en-US|99|x'].map((s) => [...Buffer.from(s)]);
+const input = [...Buffer.from('fr|1798484265288|0.123|41.5')];
+const kindOf = ({ recording }, kind) => recording.records.filter((r) => r.kind === kind).map((r) => r.fields);
 
-for (const [seed, hideFetch] of [
-  [1, false],
-  [1, true],
-  [77, true],
-  [4096, false],
-])
-  test(`real V8 trace recovers the VM: seed ${seed}, ${hideFetch ? 'hidden' : 'plain'} fetch`, { skip }, async () => {
-    const { script, truth } = generate({ seed, hideFetch, worker: false }),
-      source = (i) => `${script};solve([${i}])`;
-    const [seen, unseen, bare] = await Promise.all([
-      run(source(inputs[0]), true),
-      run(source(inputs[1]), true),
-      run(source(inputs[0]), false),
-    ]);
-    assert.equal(seen.result, String(answer(inputs[0])));
-    assert.equal(bare.result, seen.result);
-    assert.deepEqual(seen.recording.problems, []);
-    const [a, b] = [seen, unseen].map((r) => eventsFrom(r.recording)),
-      [tag] = findDispatch(a),
-      steps = guestSteps(a, tag);
-    const one = referenceTrace(truth.stages[0], truth, inputs[0]),
-      two = referenceTrace(truth.stages[1], truth, stage2Input(one.out));
+// The VM carries out its program in JavaScript of this computer as well, and that says which instructions have to be
+// in the trace of V8. What each of them does is judged in test/lift.test.js and test/decompile.test.js.
+for (const [seed, dispatch, hideFetch] of [
+  [1, 'table', false],
+  [1, 'table', true],
+  [77, 'table', true],
+  [4096, 'table', false],
+  [1, 'switch', false],
+  [9, 'switch', false],
+  [1, 'jump', false],
+  [9, 'jump', false],
+]) {
+  const name = `seed ${seed}, ${dispatch}${hideFetch ? ', hidden fetch' : ''}`;
+  test(`the trace has every instruction that a VM ran: ${name}`, { skip: skip || noCore }, async () => {
+    const { script, truth } = generate({ seed, dispatch, hideFetch, worker: false });
+    const source = `${script};solve([${input}])`;
+    const [traced, bare] = [await run(source, true, null, ['--steps']), await run(source, false)];
+    assert.equal(traced.result, String(answer(input)));
+    assert.equal(bare.result, traced.result);
+    assert.deepEqual(traced.recording.problems, []);
+    const vm = await new OpenTrace(traced.recording.records).choose();
+    const [one, two] = truth.stages;
+    const first = referenceTrace(one, truth, input);
+    const ran = [first, referenceTrace(two, truth, stage2Input(first.out))];
     assert.deepEqual(
-      steps.map((s) => [s.pc, truth.opcodes[s.op]]),
-      [...one.steps, ...two.steps].map((s) => [s.pc, s.op]),
+      vm.inside(1).steps.map(([pc, opcode, run]) => [run, pc, truth.opcodes[opcode]]),
+      ran.flatMap(({ steps }, run) => steps.map(({ pc, op }) => [run, pc, op])),
     );
-    assert.equal(steps.find((s) => s.fresh).pc, truth.stages[1].fresh[0]);
-    const table = opcodeTable(steps),
-      got = Object.fromEntries([...table].map(([op, t]) => [truth.opcodes[op], t.meanings.map((m) => m.text)]));
-    for (const [op, text] of Object.entries({
-      LOADK: 'imm32@1',
-      LEN: 'in0',
-      INPUT: 'in1',
-      XOR: 'xor(in0, in1)',
-      MUL: 'mul(in0, in1)',
-      ROTL: 'rotl(in0, imm8@1)',
-      ADD: 'add(in0, in1)',
-      LT: 'lt(in0, in1)',
-      JNZ: 'jump to imm16@1 if in0',
-      OUT: 'calls push',
-      UNLOCK: 'rewrites its own code: xor imm8@4',
-      SHR: 'shr(in0, imm8@2)',
-    }))
-      assert.ok(got[op].includes(text), `${op}: ${got[op]}`);
-    assert.equal(check(table, guestSteps(b, tag)).refuted, 0);
-    // The one handler that never ran shows up in the code map, with its source.
-    const never = codeMap(seen.recording)
-      .filter((f) => f.entries === 0)
-      .map((f) => script.slice(f.start, f.end));
-    assert.deepEqual(never, ['(){x=f();r[x]-=f()}']);
   });
-
-for (const [seed, dispatch] of [
-  [1, 'switch'],
-  [9, 'switch'],
-  [1, 'jump'],
-  [9, 'jump'],
-])
-  test(`real V8 trace recovers a switch VM: seed ${seed}, ${dispatch}`, { skip }, async () => {
-    const { script, truth } = generate({ seed, dispatch, worker: false }),
-      { result, recording } = await run(`${script};solve([${inputs[0]}])`, true);
-    assert.equal(result, String(answer(inputs[0])));
-    const events = eventsFrom(recording),
-      [tag] = findDispatch(events),
-      steps = guestSteps(events, tag);
-    const one = referenceTrace(truth.stages[0], truth, inputs[0]),
-      two = referenceTrace(truth.stages[1], truth, stage2Input(one.out));
-    assert.deepEqual(
-      steps.map((s) => [s.pc, truth.opcodes[s.op]]),
-      [...one.steps, ...two.steps].map((s) => [s.pc, s.op]),
-    );
-    const got = Object.fromEntries(
-      [...opcodeTable(steps)].map(([op, t]) => [truth.opcodes[op], t.meanings.map((m) => m.text)]),
-    );
-    for (const [op, text] of Object.entries({
-      LOADK: 'imm32@1',
-      XOR: 'xor(in0, in1)',
-      MUL: 'mul(in0, in1)',
-      ROTL: 'rotl(in0, imm8@1)',
-      JNZ: 'jump to imm16@1 if in0',
-      OUT: 'calls push',
-      UNLOCK: 'rewrites its own code: xor imm8@4',
-    }))
-      assert.ok(got[op].includes(text), `${op}: ${got[op]}`);
-  });
-
-for (const [seed, dispatch] of [
-  [1, 'table'],
-  [9, 'switch'],
-  [9, 'jump'],
-])
-  test(`the oracle settles what watching could not: seed ${seed}, ${dispatch}`, { skip }, async () => {
-    const { script, truth } = generate({ seed, dispatch, worker: false }),
-      source = `${script};solve([${inputs[0]}])`;
-    const events = eventsFrom((await run(source, true)).recording),
-      [tag] = findDispatch(events),
-      steps = guestSteps(events, tag);
-    const experiment = async (change) => guestSteps(eventsFrom((await run(source, true, change)).recording), tag),
-      got = {};
-    for (const [op, entry] of opcodeTable(steps))
-      got[truth.opcodes[op]] = { entry, ...(await testOpcode(entry, steps, experiment, { cases: 5 })) };
-    for (const [op, text] of Object.entries({
-      LEN: 'in0',
-      INPUT: 'in1',
-      XOR: 'xor(in0, in1)',
-      MUL: 'mul(in0, in1)',
-      ROTL: 'rotl(in0, imm8@1)',
-      ADD: 'add(in0, in1)',
-      LT: 'lt(in0, in1)',
-      JNZ: 'jump to imm16@1 if in0',
-      UNLOCK: 'rewrites its own code: xor imm8@4',
-      SHR: 'shr(in0, imm8@2)',
-    })) {
-      assert.deepEqual(
-        got[op].left.map((m) => m.text),
-        [text],
-        op,
-      );
-      assert.match(got[op].verdict, /^passed [1-5] cases$/, op);
-    }
-    assert.ok(got.LOADK.left.some((m) => m.text === 'imm32@1'));
-    assert.ok(got.LOADK.same);
-    assert.equal(got.HALT.verdict, 'untested');
-    // A wrong explanation that happens to fit nothing it is tested on must be refuted.
-    const { entry } = got.XOR,
-      wrong = {
-        ...entry,
-        meanings: [
-          {
-            text: 'or(in0, in1)',
-            run: (x) => (x.in0 | x.in1) >>> 0,
-            check: (s) => (s.atoms.in0 | s.atoms.in1) >>> 0 === s.store?.value,
-          },
-        ],
-      };
-    assert.equal((await testOpcode(wrong, steps, experiment)).verdict, 'refuted');
-  });
+}
+test('a function that never ran is told with its place', { skip }, async () => {
+  const { script } = generate({ seed: 1, hideFetch: false, worker: false });
+  const ran = await run(`${script};solve([${input}])`, true);
+  const never = kindOf(ran, 'Coverage').filter((f) => f.count === 0);
+  assert.deepEqual(
+    never.map((f) => script.slice(f.function, f.end)),
+    ['(){x=f();r[x]-=f()}'], // The only instruction that the program does not have
+  );
+});
+test('a value that is read can be changed', { skip }, async () => {
+  const source = 'var a=[5,6],s=a[0];for(var i=0;i<3;i++)s=s*10+a[1];s';
+  const reads = kindOf(await run(source, true), 'PropertyLoad').filter((f) => typeof f.key === 'number');
+  assert.deepEqual(
+    reads.map((f) => f.value),
+    [5, 6, 6, 6],
+  );
+  assert.equal((await run(source, true, { 2: 9 })).result, '5696');
+});
 
 test('a replay gives the same time and random numbers, traced or not', { skip }, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'c1-replay-')),
@@ -212,24 +123,27 @@ for (const [name, source] of Object.entries(HARD))
     assert.deepEqual(traced.recording.problems, []);
   });
 test('stored values are recorded as the typed array keeps them', { skip }, async () => {
-  const { result, recording } = await run(HARD['every typed array conversion'], true);
+  const ran = await run(HARD['every typed array conversion'], true);
   // Each `t[z]=v` is followed by a read of `t[0]`: the recorded store must equal what was read back.
-  const events = eventsFrom(recording).filter((e) => e.key === 0 && typeof e.value === 'number'),
-    pairs = [];
-  events.forEach((e, i) => {
-    const n = events[i + 1];
-    if (e.t === 'store' && n?.t === 'load' && n.obj === e.obj) pairs.push([e.value, n.value]);
+  const touches = ran.recording.records
+    .filter(({ kind }) => /^Property(Load|Store)$/.test(kind))
+    .map(({ kind, fields }) => ({ kind, ...fields }))
+    .filter(({ key, value }) => key === 0 && typeof value === 'number');
+  const pairs = touches.flatMap((store, n) => {
+    const load = touches[n + 1];
+    const isRead = store.kind === 'PropertyStore' && load?.kind === 'PropertyLoad' && load.object === store.object;
+    return isRead ? [[store.value, load.value]] : [];
   });
-  assert.ok(pairs.length >= 50, `${pairs.length} pairs, ${result}`);
+  assert.ok(pairs.length >= 50, `${pairs.length} pairs, ${ran.result}`);
   for (const [a, b] of pairs) assert.ok(Object.is(a + 0, b + 0), `${a} ${b}`);
 });
 test('an object keeps its identity when garbage collection moves it', { skip }, async () => {
-  const { recording } = await run(
+  const ran = await run(
     `var o=[7],p=[8],s=0;for(var i=0;i<400;i++){s+=o[0];s+=p[0];for(var j=0;j<60;j++)new Array(512).fill(j)}s`,
     true,
   );
-  const loads = eventsFrom(recording).filter((e) => e.t === 'load' && e.key === 0),
-    ids = (v) => new Set(loads.filter((e) => e.value === v).map((e) => e.obj));
+  const loads = kindOf(ran, 'PropertyLoad').filter((f) => f.key === 0);
+  const ids = (v) => new Set(loads.filter((f) => f.value === v).map((f) => f.object));
   assert.equal(loads.length, 800);
   assert.equal(ids(7).size, 1);
   assert.equal(ids(8).size, 1);
