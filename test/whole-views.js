@@ -61,11 +61,11 @@ function questionsFor(view) {
 /**
  * How many answers were the same, and those that differ: { same, differs: [[question, mine, other]], bySymbol }.
  * `bySymbol`: what only Rust could answer. null if there is no VM in the trace.
- * `choicesOf(view)`: [[slot, role]] of a person
+ * `choicesOf(view)`: [[slot, role]] of a person. `formulas`: only so many steps get some
  */
-export function bothViews(records, choicesOf = () => []) {
+export function bothViews(records, { choicesOf = () => [], ...how } = {}) {
   const dispatch = findDispatch(records);
-  const lifted = dispatch && lift(records, { dispatch });
+  const lifted = dispatch && lift(records, { dispatch, ...how });
   if (!lifted?.steps.length) return null;
   const explained = explain(lifted);
   const plain = new VmView(lifted, explained);
@@ -75,7 +75,7 @@ export function bothViews(records, choicesOf = () => []) {
   const folder = mkdtempSync(path.join(tmpdir(), 'c1-views-'));
   try {
     const [question, steps, lines] = ['question', 'steps', 'lines'].map((name) => path.join(folder, name));
-    writeFileSync(question, wholeQuestion(records));
+    writeFileSync(question, wholeQuestion(records, how));
     writeFileSync(steps, stepsOf(records));
     writeFileSync(lines, JSON.stringify({ question, steps, asked, choices }));
     const out = execFileSync(programOf('c1-compare'), ['view', lines], {

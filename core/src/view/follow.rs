@@ -541,7 +541,10 @@ impl Follower {
             }
         }
         let is_browser = matches!(call.callee, Some(Val::Object(id)) if self.browser.contains_key(&id));
-        if is_browser || !self.is_language(all, &call) {
+        if all.is(call.f, Kind::INVOKE) && call.callee.is_none() {
+            let unknown = search.end(all, End::new("unknown", step));
+            search.nodes[own].from.push((unknown, How::Value));
+        } else if is_browser || !self.is_language(all, &call) {
             let reading = End { name: Some(format!("{name}()")), v: call.v, ..End::new("reading", step) };
             let reading = search.end(all, reading);
             search.nodes[own].from.push((reading, How::Value));
@@ -798,7 +801,7 @@ impl Follower {
                 let inner: Vec<usize> = inner.collect();
                 let is_language = this.is_language(all, call);
                 for (argument, f, how) in &given {
-                    let v = moments.evaluate(all, *f, at).unwrap_or(Val::Other);
+                    let v = moments.evaluate(all, *f, at).map_or(Val::Other, |v| all.settled(v));
                     let name = Some(this.name_of(all, call, step));
                     let is_outside = inner.is_empty() && !is_language;
                     let one = used(step, p, "call", *how, *f, v, at.clone());

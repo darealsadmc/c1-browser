@@ -159,7 +159,7 @@ impl Moments {
         all.evaluate_all(f, &mut Now { moments: self, at })
     }
     fn is_met(&self, all: &mut Formulas, (f, answer): (F, bool), at: &At) -> bool {
-        self.evaluate(all, f, at).is_some_and(|v| all.texts.truth(v) == answer)
+        self.evaluate(all, f, at).is_some_and(|v| (v.is_ref() || all.texts.truth(v)) == answer)
     }
     /// What a step did, part by part, or nothing when it has no formula
     pub fn parts(&self, all: &mut Formulas, n: usize) -> Option<Vec<Part>> {
@@ -226,12 +226,31 @@ impl Moments {
             let mut at = begins.clone();
             let Some(effects) = self.as_written(all, way, &mut at, &real) else { continue };
             let result = |k: usize| at.results.get(k).copied().flatten().unwrap_or(Val::Other);
-            let calls = way.calls.iter().enumerate().map(|(k, f)| Called { f: *f, v: result(k), callee: None });
-            let calls = calls.collect();
+            let results: Vec<Val> = (0..way.calls.len()).map(result).collect();
+            let calls = way.calls.iter().zip(results);
+            let calls = calls.map(|(f, v)| Called { f: *f, v, callee: self.callee(all, *f, &at) }).collect();
             let (conditions, next, ends) = (way.conditions.clone(), way.next, way.ends);
             return Some(Part { at, way: Some([opcode, block, count]), effects, calls, conditions, next, ends });
         }
         None
+    }
+    // The function that a step without formulas called, as far as the values at it say
+    fn callee(&self, all: &mut Formulas, call: F, at: &At) -> Option<Val> {
+        if !all.is(call, Kind::INVOKE) && !all.is(call, Kind::NEW) {
+            return None;
+        }
+        let function = all.part(call, 0)?;
+        if let Some(v @ Val::Object(_)) = self.evaluate(all, function, at) {
+            return Some(v);
+        }
+        // Nobody can put another function into a text, so its name says which one it is.
+        let (text, key) = all.cell(function)?;
+        let Some(Val::Text(_) | Val::Cut(_)) = self.evaluate(all, text, at) else { return None };
+        let Some(Val::Text(name)) = self.evaluate(all, key, at) else { return None };
+        let (native, name) = (all.word("native"), all.texts.units(name).to_vec());
+        let kinds = self.held().kinds.iter().filter(|(_, kind)| kind.what == native);
+        let same = kinds.filter(|(_, kind)| *all.texts.units(kind.about) == name);
+        same.map(|(id, _)| *id).min().map(Val::Object)
     }
     // What a way writes, if that is what was written
     fn as_written(&self, all: &mut Formulas, way: &Way, at: &mut At, real: &HashMap<Id, Val>) -> Option<Vec<Did>> {
@@ -252,7 +271,7 @@ impl Moments {
                 at.results.resize(at.results.len().max(n + 1), None);
                 at.results[n] = Some(real);
             }
-            let v = self.evaluate(all, e.f, at).filter(|v| is_it(*v, real))?;
+            let v = self.evaluate(all, e.f, at).filter(|v| is_it(all.settled(*v), all.settled(real)))?;
             effects.push(Did { place, key, target: e.target, f: e.f, v });
         }
         Some(effects)
