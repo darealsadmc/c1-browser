@@ -19,6 +19,10 @@ pub trait Host {
     fn ended(&self) -> Option<String> {
         None
     }
+    /// Whether somebody asked for that end, and no limit did. Then nothing new is begun.
+    fn is_stopped(&self) -> bool {
+        self.ended().is_some()
+    }
     /// What searches with a pattern that core/src/regexp.rs does not know. A host without JavaScript has nothing.
     fn finder(&self) -> Finder {
         |_, _, _, _| None

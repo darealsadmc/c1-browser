@@ -93,7 +93,7 @@ impl Parts for Trace<'_> {
         self.can_run
     }
     fn was_stopped(&self) -> bool {
-        self.host.ended().is_some()
+        self.host.is_stopped()
     }
 }
 
@@ -249,10 +249,7 @@ impl<'h> Opened<'h> {
             "call sites text" => {
                 return Ok(call_sites::text(self.trace.whole.call_sites().map_err(fault)?).map_or(Out::Null, Out::from))
             }
-            "most read text" => {
-                let ended = self.trace.host.ended();
-                return Ok(most_read::told(&mut self.trace.whole, ended.as_deref()).map_err(fault)?.into());
-            }
+            "most read text" => return Ok(most_read::told(&mut self.trace.whole).map_err(fault)?.into()),
             _ => {}
         }
         let vm = self.vm.as_mut().ok_or("no VM is open")?;

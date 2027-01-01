@@ -11,7 +11,45 @@ use c1_core::trial::asks::Fail;
 use c1_core::view::out::{Out, Record};
 use c1_core::view::same_handlers::match_handlers;
 use c1_core::walk::host::{Asker, Finder, Host};
+use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::RefCell;
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+
+/// How many bytes are in use. The memory of WASM never becomes smaller, so its size says only how many there were at most.
+static USED: AtomicUsize = AtomicUsize::new(0);
+struct Counting;
+// SAFETY: all of it is done by `System`.
+#[allow(unsafe_code)]
+unsafe impl GlobalAlloc for Counting {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        let at = unsafe { System.alloc(layout) };
+        if !at.is_null() {
+            USED.fetch_add(layout.size(), Relaxed);
+        }
+        at
+    }
+    unsafe fn dealloc(&self, at: *mut u8, layout: Layout) {
+        unsafe { System.dealloc(at, layout) };
+        USED.fetch_sub(layout.size(), Relaxed);
+    }
+    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+        let at = unsafe { System.alloc_zeroed(layout) };
+        if !at.is_null() {
+            USED.fetch_add(layout.size(), Relaxed);
+        }
+        at
+    }
+    unsafe fn realloc(&self, at: *mut u8, layout: Layout, size: usize) -> *mut u8 {
+        let to = unsafe { System.realloc(at, layout, size) };
+        if !to.is_null() {
+            USED.fetch_sub(layout.size(), Relaxed);
+            USED.fetch_add(size, Relaxed);
+        }
+        to
+    }
+}
+#[global_allocator]
+static MEMORY: Counting = Counting;
 
 /// What the other side gives
 mod outside {
@@ -20,10 +58,12 @@ mod outside {
     unsafe extern "C" {
         /// Writes the steps of a trace from `at` on to `to`, `size` bytes. `trace`: its number, from 0
         pub fn read(trace: u32, at: usize, to: *mut u8, size: usize);
-        /// Hears how far a walk is, and gives 0 to end it
-        pub fn goes_on(trace: u32, look: u32, at: usize, step: f64) -> u32;
+        /// Hears how far a walk is and how many bytes are in use, and gives 0 to end it
+        pub fn goes_on(trace: u32, look: u32, at: usize, step: f64, used: usize) -> u32;
         /// Says how many letters `found` writes of why a walk was ended, or less than 0 if none was
         pub fn ended(trace: u32) -> i32;
+        /// Whether somebody asked for that end: 1, or 0 for a limit
+        pub fn is_stopped(trace: u32) -> u32;
         /// Looks for a pattern in a text, both with two bytes for each letter, up to `most` times. Gives how many
         /// numbers `found` writes, or less than 0 when it cannot be looked for.
         pub fn finds(
@@ -51,13 +91,17 @@ impl Host for Outside {
         unsafe { outside::read(self.0, at, to.as_mut_ptr(), to.len()) }
     }
     fn goes_on(&self, look: u32, at: usize, step: u64) -> bool {
-        // SAFETY: four numbers go out and one comes back.
-        unsafe { outside::goes_on(self.0, look, at, step as f64) != 0 }
+        // SAFETY: five numbers go out and one comes back.
+        unsafe { outside::goes_on(self.0, look, at, step as f64, USED.load(Relaxed)) != 0 }
     }
     fn ended(&self) -> Option<String> {
         // SAFETY: one number comes back.
         let letters = found(unsafe { outside::ended(self.0) })?;
         Some(String::from_utf16_lossy(&letters.iter().map(|unit| *unit as u16).collect::<Vec<_>>()))
+    }
+    fn is_stopped(&self) -> bool {
+        // SAFETY: one number goes out and one comes back.
+        unsafe { outside::is_stopped(self.0) != 0 }
     }
     fn finder(&self) -> Finder {
         finds

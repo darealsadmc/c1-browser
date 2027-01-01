@@ -74,7 +74,7 @@ pub trait Parts {
     fn can_run(&self) -> bool {
         true
     }
-    /// Whether somebody asked for an end. What is known already is still worked out, but nothing new is begun.
+    /// Whether somebody asked for an end, and no limit did. What is known already is still worked out, but nothing new is begun.
     fn was_stopped(&self) -> bool {
         false
     }
@@ -114,7 +114,7 @@ pub struct One {
     pub steps: usize,
     pub steps_explained: usize,
     pub trial: Option<Result<Tried, Why>>,
-    /// Only of the chosen one
+    /// Only of the chosen one, and of the best one until then. It can be made once more.
     pub heavy: Option<Heavy>,
     signs: Option<Signs>,
 }
@@ -224,6 +224,17 @@ impl Choice {
                         self.stage = if is_sure || !parts.can_run() { Stage::Trying } else { Stage::AtCalls(0) };
                         continue;
                     }
+                    if self.was_cut(parts) {
+                        // It may have had too little room only because of what is kept of the others.
+                        if self.all.iter().any(|one| one.heavy.is_some()) {
+                            self.open = None;
+                            self.make_room();
+                            continue;
+                        }
+                        self.all.extend(self.open.take());
+                        self.make_room();
+                        continue;
+                    }
                     self.all.extend(self.open.take());
                     // Each of a long trace takes a large part of the memory, so only the best one so far is kept.
                     let best = best_of(&self.all, |_| true);
@@ -253,6 +264,7 @@ impl Choice {
                     }
                 }
                 (Stage::Trying, _) => {
+                    self.hold_chosen(parts)?;
                     self.try_chosen(parts)?;
                     let is_small = self.chosen.is_some_and(|n| self.all[n].is_small());
                     // A reader of texts gives its text, whatever the VM around it is. Unless other inputs say that the
@@ -264,12 +276,8 @@ impl Choice {
                 }
                 (Stage::Wider(n), _) => {
                     let n = *n;
-                    let which = self.all[n].number;
-                    self.judge(parts, which)?;
-                    if let Some(one) = self.open.take() {
-                        self.all[n] = one;
-                    }
                     self.chosen = Some(n);
+                    self.judge_again(parts, n)?;
                     self.stage = Stage::Done;
                 }
                 (Stage::Done, _) => return Ok(()),
@@ -302,6 +310,28 @@ impl Choice {
         finished(one, parts.can_run(), &mut self.asks)?;
         self.asks = Asks::default();
         Ok(true)
+    }
+    // Whether a limit ended the lift of the one that is open
+    fn was_cut(&self, parts: &impl Parts) -> bool {
+        !parts.was_stopped() && self.open.as_ref().is_some_and(|one| one.is_part)
+    }
+    fn make_room(&mut self) {
+        self.all.iter_mut().for_each(|one| one.heavy = None);
+    }
+    // What the chosen place holds may have made room for another one.
+    fn hold_chosen(&mut self, parts: &mut impl Parts) -> Result<(), Stop> {
+        match self.chosen {
+            Some(n) if self.all[n].heavy.is_none() && self.all[n].against.is_empty() => self.judge_again(parts, n),
+            _ => Ok(()),
+        }
+    }
+    fn judge_again(&mut self, parts: &mut impl Parts, n: usize) -> Result<(), Stop> {
+        self.make_room();
+        self.judge(parts, self.all[n].number)?;
+        if let Some(one) = self.open.take() {
+            self.all[n] = one;
+        }
+        Ok(())
     }
     /// Tries the program of the chosen place with new inputs, if it gave the recorded result.
     fn try_chosen(&mut self, parts: &mut impl Parts) -> Result<(), Stop> {
@@ -343,7 +373,8 @@ fn begun(
     let count = picker.count;
     one.picker = picker;
     if one.steps == 0 {
-        one.against.push("no instruction could be cut out".into());
+        one.is_part = lift.ended.is_some();
+        one.against.push(lift.ended.unwrap_or_else(|| "no instruction could be cut out".into()));
         return Ok(Some(one));
     }
     let found = against(&mut lift.all, &lift.lifted, count);

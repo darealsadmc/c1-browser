@@ -2,7 +2,7 @@
 // worker of the C1 page, which can start no program. Nothing in here is analysis. Question and answer are bytes, see
 // src/core.js. The steps of the trace are handed over in pieces, so a long one is not in memory twice. A question ends
 // with its answer; a VM that is looked at stays open in a core of its own, see OpenCore.
-import { TooMuch, begins, outside } from './limit.js';
+import { TooMuch, begins, outside, wasStopped } from './limit.js';
 import { Buffer, collect, CORE_KEEPS, coreAt, readCore } from './platform.js';
 
 const VERBS = ['decoders', 'dispatcher', 'follow', 'same'];
@@ -40,7 +40,7 @@ function begun(at) {
     [known, idle] = [{ at, module: new WebAssembly.Module(readCore(at)) }, null];
   }
   let places = [];
-  // What is worked on: { traces: [{ steps, ended }], goesOn, asks }
+  // What is worked on: { traces: [{ steps, ended, isStopped }], goesOn, asks }
   const work = { now: null };
   const read = (from, size, kind) => Buffer.from(exports.memory.buffer, from >>> 0, size >>> 0).toString(kind);
   const { exports } = new WebAssembly.Instance(known.module, {
@@ -50,10 +50,10 @@ function begun(at) {
         const { steps } = work.now.traces[trace];
         new Uint8Array(exports.memory.buffer, to >>> 0, length).set(steps.subarray(begin, begin + length));
       },
-      goes_on(trace, look, at, step) {
+      goes_on(trace, look, at, step, used) {
         const part = (at >>> 0) / (work.now.traces[trace].steps.length || 1);
         const text = `step ${step} of the trace, ${Math.floor(part * 100)} % of it`;
-        return work.now.goesOn(look, { text, part }, exports.memory.buffer.byteLength, trace) ? 1 : 0;
+        return work.now.goesOn(look, { text, part }, used >>> 0, trace) ? 1 : 0;
       },
       ended(trace) {
         const { ended } = work.now.traces[trace];
@@ -61,6 +61,7 @@ function begun(at) {
         places = Array.from({ length: ended.length }, (_, n) => ended.charCodeAt(n));
         return places.length;
       },
+      is_stopped: (trace) => Number(work.now.traces[trace].isStopped ?? false),
       finds(pattern, a, flags, b, text, c, most) {
         try {
           places = placesOf(read(pattern, a * 2, 'utf16le'), read(flags, b), read(text, c * 2, 'utf16le'), most >>> 0);
@@ -118,12 +119,15 @@ function ask(verb, question, steps, stages, asks) {
       idle = null; // Whatever breaks it off leaves it half done
       let last = -1;
       const before = begins(stages[0]);
+      const trace = { steps };
       core.now = {
-        traces: [{ steps }],
+        traces: [trace],
         asks,
         goesOn(look, where, bytes) {
           if (look !== last) begins(stages[(last = look)]);
-          return goesOn(where, bytes);
+          const isGoing = goesOn(where, bytes);
+          if (!isGoing) trace.isStopped = wasStopped();
+          return isGoing;
         },
       };
       try {
@@ -170,9 +174,12 @@ export class OpenCore {
           goesOn: (look, where, held, trace) => {
             if (look !== last) begins(look ? `${stage} once more` : stage);
             last = look;
-            if (goesOn(where, held)) return true;
-            this.#traces[trace].ended = ended();
-            return false;
+            const of = this.#traces[trace];
+            const isGoing = goesOn(where, held);
+            // What a limit ended says nothing about the next walk. Whoever asked for an end wants nothing more.
+            if (!isGoing) Object.assign(of, { ended: ended(), isStopped: wasStopped() });
+            else if (!of.isStopped) of.ended = undefined;
+            return isGoing;
           },
         };
         write(this.#core, bytes);

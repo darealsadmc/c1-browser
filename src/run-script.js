@@ -70,6 +70,6 @@ export async function resultOf(source, how = {}, { megabytes, patience = PATIENC
     how.why = error.isFull ? 'memory' : error.killed ? 'time' : 'failed';
     return null;
   } finally {
-    fs.rmSync(folder, { recursive: true });
+    fs.rmSync(folder, { recursive: true, maxRetries: 20, retryDelay: 50 }); // Windows holds it a little longer
   }
 }

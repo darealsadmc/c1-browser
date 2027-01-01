@@ -90,7 +90,7 @@ export async function traceOf(source, fetch, most, keep, { isWhole = false, befo
       { notes: [full, threw, ...threads.notes].filter(Boolean), browser: 'none, the V8 test program' },
     );
   } finally {
-    fs.rmSync(folder, { recursive: true });
+    fs.rmSync(folder, { recursive: true, maxRetries: 20, retryDelay: 50 }); // Windows holds it a little longer
   }
 }
 
