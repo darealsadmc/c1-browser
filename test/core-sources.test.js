@@ -82,3 +82,8 @@ cases('how far a walk through something got that a reading made', {
   'let k = 0; [r, 1, 2].forEach((x, i) => { k = i; }); out(k);': '-',
   'let k = 0; [1, 2, 3].slice(0, r * 3 | 0).concat([4]).forEach((x, i) => { k = i; }); out(k);': 'r?',
 });
+
+cases('a BigInt is the number that it was made of', {
+  'out(BigInt("5")); out(BigInt(q)); out(BigInt(q) + 1n);': '- | q | q',
+  'out(BigInt.asUintN(8, BigInt(q))); out(BigInt.asIntN(8, 5n));': 'q | -',
+});

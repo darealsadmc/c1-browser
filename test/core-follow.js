@@ -15,12 +15,15 @@ export function fromCore(records, wanted, most) {
   return said;
 }
 // What was repaired only in Rust, as it stands in the programs of the tests. core-sources.test.js says what is right.
-const REPAIRED = [/buffer\.slice|new Uint8Array\(r/];
+const REPAIRED = [
+  /buffer\.slice|new Uint8Array\(r/,
+  /\bBigInt\b/, // src/taint.js takes it for a source, and a place that it gives for one that was chosen.
+];
 export const isSameInBoth = (code) => !REPAIRED.some((pattern) => pattern.test(code));
 
-/** What src/taint.js says, without the constants of the language that it takes for sources */
+/** What src/taint.js says, without the constants and the function of the language that it takes for sources */
 export function withoutLanguage(said) {
-  const isOther = ([name]) => !/^(global\.(NaN|Infinity))$/.test(name);
+  const isOther = ([name]) => !/^(BigInt(\.as(Ui|I)ntN)?|global\.(NaN|Infinity))$/.test(name);
   const handed = said.handed.map(({ pieces, ...one }) => ({
     ...one,
     pieces: pieces.map(({ from, ...piece }) => ({ ...piece, from: from.filter(isOther) })),

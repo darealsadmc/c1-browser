@@ -27,7 +27,7 @@ const fromJavaScript = (records, asked) => {
 function differences(records, codes, asked) {
   // What a walk finds out about records is kept for the next one, and here neither may know more than the other.
   const [said, rust] = [fromJavaScript, fromCore].map((how) => told(how([...records], asked)));
-  const js = codes.some((code) => /NaN|Infinity/.test(code)) ? withoutLanguage(said) : said;
+  const js = codes.some((code) => /BigInt\(|NaN|Infinity/.test(code)) ? withoutLanguage(said) : said;
   assert.equal(js.ended, false, 'src/taint.js followed the trace to its end');
   const found = [];
   let at = -1;

@@ -138,8 +138,8 @@ const sendingAll = (codes) => `
 
 test('the calculations of random programs are the same in Rust', { skip, timeout: 280_000 }, async () => {
   for (let from = 0; from < COUNT; from += AT_ONCE) {
-    const random = Array.from({ length: AT_ONCE }, (_, n) => programOf(SEED + from + n, { inputs: 3, size: 8 }));
-    const codes = random.filter(isSameInBoth);
+    const random = Array.from({ length: 3 * AT_ONCE }, (_, n) => programOf(SEED + 3 * from + n, { inputs: 3, size: 8 }));
+    const codes = random.filter(isSameInBoth).slice(0, AT_ONCE);
     const records = await traced(sendingAll(codes));
     const { handed } = followInJavaScript([...records]);
     const texts = [...new Set(handed.map((h) => h.pieces.map((p) => p.text).join('')))];

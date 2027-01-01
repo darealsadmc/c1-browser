@@ -11,6 +11,7 @@ import { PutBy } from '../src/put-by.js';
 import { sentByCaller } from '../src/sent-by-caller.js';
 import { OTHER, Ref } from '../src/shadow.js';
 import { followInJavaScript } from '../src/taint.js';
+import { isSameInBoth } from './core-follow.js';
 import { skip as noCore } from './core.js';
 import { run, skip as noHook } from './hook.js';
 import { programOf } from './taint-programs.js';
@@ -91,7 +92,10 @@ const told = ({ origins, step, to, argument, path, pieces }) => ({
 test('who put each field into a text is the same in Rust', { skip, timeout: 240_000 }, async () => {
   let fields = 0;
   for (let from = 0; from < COUNT; from += AT_ONCE) {
-    const codes = Array.from({ length: AT_ONCE }, (_, n) => programOf(SEED + from + n, { inputs: 3, size: 8 }));
+    const random = Array.from({ length: 3 * AT_ONCE }, (_, n) =>
+      programOf(SEED + 3 * from + n, { inputs: 3, size: 8 }),
+    );
+    const codes = random.filter(isSameInBoth).slice(0, AT_ONCE);
     const records = await traced(sendingAll(codes));
     const watch = new PutBy(() => true);
     followInJavaScript([...records], { wanted: () => true, watch });
