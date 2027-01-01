@@ -294,7 +294,8 @@ fn first_rounds<'a>(
         let ways = blocks.get(at);
         ways.is_some_and(|ways| ways.iter().all(|w| w.is_proven && (now.here.is_some() || !w.is_positioned(all))))
     };
-    let is_whole = is_shorter && reached.known.iter().all(is_known);
+    // #515: a loop that the program decides nothing of is as good as one behind a loop that it decides.
+    let is_whole = (is_shorter || crate::repairs::are_on()) && reached.known.iter().all(is_known);
     Ok(Done::Partly { ways, known: reached.known, is_whole })
 }
 impl Known {
