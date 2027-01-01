@@ -111,13 +111,17 @@ export function layerSaid(part, { step, limit = LAYER } = {}) {
     return a.s.op === 'input' ? (a.s.name ?? `unknown input of step ${a.s.step}`) : `#${names.get(a.s)}`;
   };
   const then = gaveThen(part.lines, [...shown, ...open].map(({ line }) => line), value); // prettier-ignore
-  const gave = (line) => (then.has(line) ? { gave: then.get(line) } : { missing: 'what it gave then' });
+  const gave = (line) => {
+    if (line.isUnchecked) return { missing: 'what it gave: the trace does not hold it' };
+    return then.has(line) ? { gave: then.get(line) } : { missing: 'what it gave then' };
+  };
   const read = [...new Set(shown.flatMap(({ line }) => line.args.map((a) => a.s)))].filter((s) => s?.op === 'input');
   return {
     size: sizesOf({ ...part, calculations: part.lines.length, used: new Set(part.lines.map((l) => l.step)).size }),
     behind_this: behind,
     calculations: shown.map(({ line, name }) => ({
       step: name,
+      ...(line.isUnchecked && { checked: 'no: it could not be done again, and what it gave is not in the trace' }),
       data: fromPage('script', {
         does: said(line, nameOf),
         ...(!line.effect && line.op !== 'list' && gave(line)),

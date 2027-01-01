@@ -77,3 +77,18 @@ test('the code of one field has what another view of its bytes wrote', { skip },
   assert.equal(second, first ^ 3);
   assert.deepEqual(given.map((g) => g.reading), ['Date.now']); // prettier-ignore
 });
+
+// The trace does not hold a BigInt of more than 16384 bits.
+test('a calculation that nobody could check says so', { skip }, async () => {
+  const source = `const n = Date.now(), l = []; l[1] = BigInt(n) ** 500n * 3n; l[0] = n; Symbol.for('t' + l[n * 0]);`;
+  const { records } = (await run(source, true, undefined, ['--steps'])).recording;
+  const part = cutOut(records, () => true);
+  const { calculations } = layerSaid(part, { limit: 100 });
+  const unchecked = calculations.filter(({ checked }) => checked);
+  assert.equal(unchecked.length, part.lines.filter((line) => typeof line.v === 'symbol').length);
+  assert.ok(unchecked.length > 0, JSON.stringify(calculations));
+  for (const { checked, data } of unchecked) {
+    assert.match(checked, /^no/);
+    assert.match(data.fields.missing, /does not hold/);
+  }
+});

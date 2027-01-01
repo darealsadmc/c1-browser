@@ -871,6 +871,8 @@ class Again {
   #tried() {
     const { line, v, time, own } = this.#open;
     try {
+      // With a value that nobody knows, a comparison could still give the right answer by chance.
+      if (line.args.some((a) => valueOf(a) === OTHER)) throw new Error('One of the values is not known');
       const isJson = line.name === 'JSON.stringify' && typeof v === 'string' && line.args.length === 1;
       line.v = evaluate(line, line.args.map(valueOf));
       // One object that is complete can already make it right, and the others still have to be.
@@ -881,7 +883,9 @@ class Again {
       }
     } catch (e) {
       if (e instanceof NotKnown) return e.object + 2;
-      line.v = OTHER; // Which is what the trace has of a value that it does not hold
+      // The trace has this for a value that it does not hold, so there is nothing to compare with.
+      if (v === OTHER) line.isUnchecked = true;
+      line.v = OTHER;
     }
     if (!Object.is(line.v, v) && !isSame(line.v, v)) return 0;
     return this.#push(this.#keep(line), time, own);
