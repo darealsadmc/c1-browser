@@ -16,7 +16,7 @@ use super::same_code::join_copies;
 use super::search::{known, size_of_steps, Again, Known};
 use super::state::{Gives, LongTexts, Own, Settings, Shared, State};
 use super::ways::{writers, Silent, Ways};
-use super::{literal_contents, long_texts, never_ran, Walk};
+use super::{literal_contents, long_texts, most_read, never_ran, Walk};
 use crate::fault::Fault;
 use crate::formula::Formulas;
 use crate::lifted::Lifted;
@@ -53,6 +53,7 @@ pub struct Whole<'h> {
     searches: Searches,
     stopped: Option<u64>,
     sources: Sources,
+    unwatched: Vec<(String, u64)>,
     /// Calls that look like the one that runs the handlers, once somebody has asked for them
     call_sites: Option<Vec<CallSite>>,
 }
@@ -102,6 +103,7 @@ impl<'h> Whole<'h> {
             searches: Searches::default(),
             stopped: None,
             sources,
+            unwatched: Vec::new(),
             call_sites: None,
         };
         whole.find_decoders()?;
@@ -175,14 +177,22 @@ impl<'h> Whole<'h> {
             Some(sites) => sites,
             None => {
                 let most = self.how.most.min(self.stopped.unwrap_or(ALL));
-                let (mut trace, shared, before) = lent(&mut self.known, self.host, self.how.size, self.stopped);
-                let found = call_sites::call_sites(&mut trace, most);
-                trace.shared.keys.forget_texts(before);
-                (*shared, self.stopped) = (trace.shared, trace.stopped);
-                found?
+                self.look(|trace| call_sites::call_sites(trace, most))?
             }
         };
         Ok(self.call_sites.insert(sites))
+    }
+    /// The lists and texts that were read by number most, for somebody who wonders where a program could be. This goes
+    /// through the trace once more.
+    pub fn most_read(&mut self) -> Result<Vec<most_read::Read>, Fault> {
+        self.look(most_read::most_read)
+    }
+    fn look<T>(&mut self, look: impl FnOnce(&mut Trace) -> T) -> T {
+        let (mut trace, shared, before) = lent(&mut self.known, self.host, self.how.size, self.stopped);
+        let found = look(&mut trace);
+        trace.shared.keys.forget_texts(before);
+        (*shared, self.stopped) = (trace.shared, trace.stopped);
+        found
     }
     /// What each instruction did at one of these calls, by its place in `call_sites`, from 0. Nothing if there is none,
     /// or if its position or its program is not known.
@@ -221,7 +231,7 @@ impl<'h> Whole<'h> {
             Ok(Some(found)) => found,
             other => {
                 left.keys.forget_texts(before);
-                (*shared, self.stopped) = (left, stopped);
+                (*shared, self.stopped, self.unwatched) = (left, stopped, unwatched);
                 return other.map(|_| None);
             }
         };
@@ -242,8 +252,13 @@ impl<'h> Whole<'h> {
             Trace { code: &code, host, size, constants, in_source, texts, shared: left, unwatched, look, stopped };
         let lifted = passes::lift(&mut trace, settings, plain, found, by_call, &asked);
         trace.shared.keys.forget_texts(before);
-        (*shared, self.stopped) = (trace.shared, trace.stopped);
+        (*shared, self.stopped, self.unwatched) = (trace.shared, trace.stopped, trace.unwatched);
         lifted.map(Some)
+    }
+    /// Functions of the page that ran without being watched, as `script:start`, and how often: what the last search or lift
+    /// met. The first one to run is the first.
+    pub fn unwatched(&self) -> &[(String, u64)] {
+        &self.unwatched
     }
     /// The text of the script with the interpreter of this lift, or why there is none
     pub fn source(&self, lifted: &Lifted) -> Result<Rc<[u16]>, &'static str> {

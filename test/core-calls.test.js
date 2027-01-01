@@ -1,17 +1,14 @@
 // Places that look like a dispatcher by what they do are the same in Rust as those of src/call-sites.js. `C1_SEED` and
 // `C1_COUNT` choose other random programs.
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
 import { test } from 'node:test';
 import vm from 'node:vm';
 import { BIT_VMS, bitVm } from './bit-vms.js';
-import { answersOf, skip as noCore, tablesOf } from './core.js';
+import { saidOf, skip as noCore, tablesOf } from './core.js';
 import { skip as noHook } from './hook.js';
 import { randomFunctions } from './random-functions.js';
 import { both, differences } from './whole-lifts.js';
-import { callSites } from '../src/call-sites.js';
+import { callSites, callSitesText } from '../src/call-sites.js';
 import { randomFrom } from '../src/chosen-inputs.js';
 import { wholeQuestion, Writer, writeCode } from '../src/core.js';
 import { stepsOf } from '../src/shadow.js';
@@ -28,20 +25,6 @@ const isScript = (text) => {
   }
 };
 
-// What c1-compare says when it gets files with these contents
-function saidOf(what, contents) {
-  const folder = mkdtempSync(path.join(tmpdir(), 'c1-calls-'));
-  try {
-    const files = Object.entries(contents).map(([name, bytes]) => {
-      const file = path.join(folder, name);
-      writeFileSync(file, bytes);
-      return [name, file];
-    });
-    return answersOf(what, [Object.fromEntries(files)])[0];
-  } finally {
-    rmSync(folder, { recursive: true, force: true });
-  }
-}
 export const placesInRust = (records) => saidOf('calls', { question: wholeQuestion(records), steps: stepsOf(records) });
 /** The bytecodes that the core makes for the reader of each step: [functions, those in JavaScript, what differs] */
 export function programsIn(records) {
@@ -49,24 +32,23 @@ export function programsIn(records) {
   writeCode(code, records);
   return saidOf('step-programs', { code: code.all(), tables: tablesOf(records) });
 }
-export const placesOf = (records) =>
-  callSites(records).map(({ code, offset, calls, targets, common, runs, known, handlers, position: at, program }) => [
-    ...[code, offset, calls, targets, common, runs, Object.values(known), handlers && [...handlers]],
-    at && [at.place, at.addresses, at.seen, at.wrong, at.again, at.rivals],
-    program && [
-      ...[Number(program.list.slice(1)), program.kind, program.tried, program.calls, program.addresses],
-      ...[program.first, program.last, program.unit, program.fits],
-    ],
-  ]);
+/** As rows and as a text for a person */
+export function placesOf(records) {
+  const sites = callSites(records);
+  return [
+    sites.map((site) => ({ ...site, handlers: site.handlers && [...site.handlers] })),
+    callSitesText(sites) || null,
+  ];
+}
 /** The places, and whether there was a lift from one of them. All of it is the same on both sides. */
 async function compare(source) {
   const [records] = await traceOf(source);
-  const places = placesOf(records);
-  assert.deepEqual(placesInRust(records), places);
+  const told = placesOf(records);
+  assert.equal(JSON.stringify(placesInRust(records)), JSON.stringify(told));
   const { mine, other } = both(records, { isByCalls: true });
   const [first] = differences(mine, other);
   assert.equal(first && `${first[0]}: ${JSON.stringify(first.slice(1)).slice(0, 600)}`, undefined);
-  return { places, isLifted: !!mine };
+  return { places: told[0], text: told[1], isLifted: !!mine };
 }
 
 for (const kind of BIT_VMS)
@@ -221,7 +203,7 @@ async function compareAll(programOf, count) {
       error.message = `program ${seed}: ${error.message}`;
       throw error;
     }
-    if (one.places.some((place) => place.at(-2))) found++;
+    if (one.places.some((place) => place.position)) found++;
     if (one.isLifted) lifted++;
   }
   return [found, lifted];
@@ -266,6 +248,12 @@ export const KINDS = `
   globalThis.page1 = 1; page1++; page1 = typeof page1; (function self(n) { return n ? self(n - 1) : n; })(2);
   (() => { const s = Symbol(); o[s] = 1; o[u]--; o.a += 2; return [o[s], 2.5, 300, 70000, 1e300, 'long', 12345678901234567890n]; })();
 `;
+test('a field with a name of the page does not stand in the text about a place', { skip }, async () => {
+  const source = programOfCalls(3166).replaceAll(/m\[7\]|m\['7'\]/g, 'm.pc');
+  const { places, text } = await compare(source);
+  assert.match(places.find((place) => place.position).position.place, /\.pc$/);
+  assert.match(text, / a field with a name tells which one/);
+});
 test('the bytecodes for the reader of each step', { skip }, async () => {
   const sources = [KINDS, ...BIT_VMS.map((kind) => bitVm(kind)([3, 7, 1]))];
   for (let seed = SEED; seed < SEED + COUNT; seed++)

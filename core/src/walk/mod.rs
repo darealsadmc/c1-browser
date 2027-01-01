@@ -39,6 +39,7 @@ pub mod literal_contents;
 pub mod long_texts;
 pub mod made_functions;
 mod memory;
+pub mod most_read;
 mod moved;
 mod names;
 pub mod never_ran;

@@ -18,7 +18,10 @@ one of these files changes, the Rust file beside it has to follow, and this tabl
 | `walk/dispatch.rs` | `Selections` and the search for a dispatcher of `src/lift.js` | the commit that adds this line |
 | `walk/remembered.rs` | `src/remembered.js` | the commit that adds this line |
 | `walk/call_sites.rs`, `walk/site_program.rs` | `src/call-sites.js`, `src/site-program.js` | 35883eef |
-| `walk/step_programs.rs` | `Program` of `src/step-check.js` | the commit that adds this line |
+| `walk/step_programs.rs` | `Program` of `src/step-check.js` | b99bf228 |
+| `walk/most_read.rs`, `view/most_read.rs` | `src/most-read.js` | the commit that adds this line |
+| `view/call_sites.rs` | `callSitesText` of `src/call-sites.js`, and its places as JSON | the commit that adds this line |
+| `view/same_handlers.rs` | `matchHandlers` of `src/same-handlers.js` | the commit that adds this line |
 | `walk/in_text.rs` | `read` and `isClosed` of `src/made-functions.js`, with the text that makes a function | the commit that adds this line |
 | `walk/forms.rs`, `classes.rs`, `accessors.rs`, `closures.rs` | what `isNew` of the eyes turns on in `src/shadow.js` | b5e968cf |
 | `walk/ways.rs` | `src/other-ways.js`, without `neverRan`, which reads the text of the scripts | the commit that adds this line |
@@ -446,6 +449,18 @@ both, list by list, on random functions and on one script with 167 kinds of byte
 other 13 cannot change an answer: 11 are about which registers a bytecode reads or writes, which the core does not ask,
 one about a kind that waits for nothing anyway, and one about a list that the test takes from somewhere else.
 
+What is said of a script without a VM: `view/call_sites.rs` has these places as JSON and as a sentence,
+`view/most_read.rs` what was read by number most, and `Whole::unwatched` which functions ran without being watched, in the
+order in which they first did. `mostRead` of `src/most-read.js` reads the values alone and counts what a bytecode or a
+function for pieces of texts reads. Rust goes through the trace with formulas and counts the same, so it leaves out what
+`list.map(f)` and `list.at(n)` read, which `mostReadFollowed`, the way back in JavaScript, counts. Of 31 planted faults 28
+showed in 124 answers on 62 scripts. The others: a letter read without a number, `text.at()`, and a
+name of the page in the sentence have a test of their own now, and how often one address was read is only asked for reads
+that are taken back.
+
+`view/same_handlers.rs` says which handler of one VM is which one of another, from the texts that a book of names keeps.
+3,000 random pairs of VMs are the same, and all of 16 planted faults showed.
+
 `test/core-calls.test.js` compares the places and the whole lifts on the seven VMs that read their program bit by bit
 and on two kinds of random interpreters. 933 random ones had no difference; about 440 of them had a position and about
 140 were lifted. Of 95 planted faults 90 were shown. Two of the others cannot change an answer: two ways to count that
@@ -454,8 +469,7 @@ fit. Not shown: that the positions that fit are held against all calls and not o
 something is asked when what is called is no function, and that only the function with the loop moves a position in a
 register.
 
-Not taken: the limit of `doingLikeOne`, which ends the search after some time and says so, and the text for a person,
-`callSitesText`.
+Not taken: the limit of `doingLikeOne`, which ends the search after some time and says so.
 
 `core/src/verdict` takes `src/is-vm.js`, `src/against.js`, `src/ordinary-picks.js`, and `signs` and `sameProgram` of
 `src/detect.js`: whether a place that picks code by numbers is the dispatcher of a VM. `test/core-verdict.test.js`

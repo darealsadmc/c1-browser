@@ -36,6 +36,21 @@ export function answersOf(what, lines) {
   }
 }
 
+/** What c1-compare says when it gets files with these contents */
+export function saidOf(what, contents) {
+  const folder = mkdtempSync(join(tmpdir(), 'c1-said-'));
+  try {
+    const files = Object.entries(contents).map(([name, bytes]) => {
+      const file = join(folder, name);
+      writeFileSync(file, bytes);
+      return [name, file];
+    });
+    return answersOf(what, [Object.fromEntries(files)])[0];
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+}
+
 const number = (n) => {
   const bytes = Buffer.alloc(4);
   bytes.writeInt32LE(n | 0);

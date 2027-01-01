@@ -458,7 +458,7 @@ pub struct State<'a> {
     pub odd: u64,
     pub unhandled: HashMap<u32, u64>,
     /// Functions of the page that ran without a step in the trace, as script:start, and how often
-    pub unwatched: HashMap<Word, u64>,
+    pub unwatched: HashMap<Word, (usize, u64)>, // Which one it is, in the order in which they ran, and how often
     pub position: u64,
     pub defined: Vec<u64>,
     pub is_in_literal: bool,
@@ -752,8 +752,16 @@ impl<'a> State<'a> {
     /// This was called, and no function of the trace ran for it.
     pub(super) fn ran_unseen(&mut self, callee: Val) {
         if let Some(o) = self.object(callee).filter(|o| o.what == What::Function).copied() {
-            *self.unwatched.entry(o.about).or_default() += 1;
+            let n = self.unwatched.len();
+            self.unwatched.entry(o.about).or_insert((n, 0)).1 += 1;
         }
+    }
+    /// Functions of the page that ran without a step in the trace, as `script:start`, and how often. The first one to run
+    /// is the first.
+    pub fn unwatched_in_order(&self) -> Vec<(String, u64)> {
+        let mut all: Vec<_> = self.unwatched.iter().collect();
+        all.sort_unstable_by_key(|(_, (n, _))| *n);
+        all.into_iter().map(|(word, (_, count))| (self.words.text(*word).to_string(), *count)).collect()
     }
     pub fn about(&self, v: Val) -> &str {
         self.object(v).map_or("", |o| self.words.text(o.about))
