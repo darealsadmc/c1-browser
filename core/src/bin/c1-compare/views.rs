@@ -34,6 +34,10 @@ fn answer(all: &mut Formulas, view: &mut View, asked: &[Json]) -> Told<Out> {
             view.changes(all, need(1)?, &against)
         }
         "near" => view.near(all, need(1)?, need(2)?),
+        "going on" => {
+            let all = asked.get(1).and_then(Json::list).unwrap_or(&[]).iter().filter_map(Json::count);
+            Out::list(all.map(|at| view.going_on(at as f64)))
+        }
         "value" => view.value(all, text(1)?, need(2)?, count(3).unwrap_or(0), count(4).unwrap_or(100))?,
         "origin" => view.origin(all, text(1)?, need(2)?)?,
         "uses" => view.uses(all, text(1)?, need(2)?)?,
