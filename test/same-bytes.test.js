@@ -97,3 +97,24 @@ test('a list without another view is not read back', { skip }, async () => {
   const { code } = (await vmOf(records, { which: 1, runScript: null })).code(1);
   assert.doesNotMatch(code.replace(/mem\d*\[0\] = /g, ''), /mem\d*\[0\]/);
 });
+
+// One list, and two names for one entry in the recording. For another input they are two entries.
+const TWO_NAMES = {
+  'an operand and a number': "r[t] = bytes[y & 7] + ',' + bytes[3]; bytes[6] = 1; bytes[3] = 2;",
+  'a number and an operand': "r[t] = bytes[3] + ',' + bytes[y & 7]; bytes[6] = 1; bytes[3] = 2;",
+};
+for (const [name, body] of Object.entries(TWO_NAMES))
+  test(`${name} that name one entry by chance`, { skip }, async () => {
+    const source = (inputs) => `${KINDS.switch(body, 'const bytes = new Uint8Array(8);')}([5, 12, 7, 30], ${inputs})`;
+    const [records] = await traceOf(source([11, 3]));
+    const { code, params } = (await vmOf(records, { which: 1, runScript: null })).code(1);
+    for (const [x, y] of [
+      [11, 3],
+      [6, 11],
+      [1, 77],
+    ]) {
+      const given = { 11: x, 3: y, '<typed u8>': 'new Uint8Array(8)', '<Array 3>': `[[5, 12, 7, 30], ${x}, ${y}]` };
+      const gives = `(${code})(${params.map(({ value }) => given[value])})`;
+      assert.equal(runInNewContext(gives), runInNewContext(source([x, y])), code);
+    }
+  });

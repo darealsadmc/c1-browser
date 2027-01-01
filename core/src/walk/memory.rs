@@ -110,7 +110,10 @@ impl<E: Eyes> Walk<'_, E> {
         let is_old = is_known && held.is_some_and(|held| s.is_old(held.epoch)) && !self.is_kept(node, cell);
         let s = &mut self.state;
         // An earlier read of the same place says how the address was found then. Two operands can name one by chance.
-        let is_other = |node: &Node| s.settings.is_precise && is_read(node) && node.args[1] != key && !is_const;
+        // So can an operand and a number that the code spells out, `r[a] + r[3]`.
+        let is_spelled = |was: N| is_const && (s.is_const(was) || !crate::repairs::are_on());
+        let is_other =
+            |node: &Node| s.settings.is_precise && is_read(node) && node.args[1] != key && !is_spelled(node.args[1]);
         let is_needed = !is_known || is_old || is_other(s.nodes.get(node));
         let read = Node { cell, ..Node::two(Op::Cell, object, key, v) };
         let is_every = self.eyes.is_every_read();
