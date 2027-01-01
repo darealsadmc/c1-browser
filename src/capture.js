@@ -273,7 +273,7 @@ async function captureIn(
       const growsUntil = replay ? Date.now() + lengthOf(replay) + LONGER_THAN_THE_VISIT : 0;
       let written = 0;
       const grows = () => {
-        const { size } = fs.statSync(record);
+        const { size = 0 } = fs.statSync(record, { throwIfNoEntry: false }) ?? {}; // None without our own engine
         const isMore = size !== written;
         written = size;
         return isMore;

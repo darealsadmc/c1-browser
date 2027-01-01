@@ -1,7 +1,7 @@
 // Holds the connection of an agent while the tools work in another thread. Reading a long trace takes minutes, and a
 // thread that computes hears and says nothing. So after some seconds this one answers in its place: how far it is, and
 // that the same question gets the answer later. It also takes the order to stop.
-import { MessageChannel, Worker } from 'node:worker_threads';
+import { MessageChannel, SHARE_ENV, Worker } from 'node:worker_threads';
 import { roomEver } from './limit.js';
 import { eachLine } from './message-lines.js';
 import { inVersion, META, STATELESS, toolResult } from './mcp-words.js';
@@ -140,6 +140,7 @@ const placeOf = ({ stage, at }) => [stage, at].filter(Boolean).join(': ');
 export function serveThroughFront(argv, { input = process.stdin, output = process.stdout, patience } = {}) {
   const { port1: orders, port2: control } = new MessageChannel();
   const worker = new Worker(new URL('./cli-run.js', import.meta.url), {
+    env: SHARE_ENV, // See cli.js
     argv,
     workerData: { control },
     transferList: [control],

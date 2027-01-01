@@ -2,7 +2,7 @@
 // The command line `c1`. A command that only asks runs in a thread of its own, since the memory of a thread can be as
 // large as the computer has room for, and that of the process is set before anybody knows. See src/limit.js for what
 // ends an analysis. All others need the process itself: they wait for a key, read what is typed or open a browser.
-import { Worker } from 'node:worker_threads';
+import { SHARE_ENV, Worker } from 'node:worker_threads';
 import { ASKING } from './cli-ask.js';
 import { wordsOf } from './cli-words.js';
 import { Progress } from './cli-progress.js';
@@ -17,6 +17,7 @@ else {
   const progress = new Progress();
   const run = new Worker(new URL('./cli-run.js', import.meta.url), {
     argv: process.argv.slice(2),
+    env: SHARE_ENV, // In a copy `ProgramFiles` is not found when a shell wrote it as PROGRAMFILES
     workerData: { stops: progress.stops },
     resourceLimits: { maxOldGenerationSizeMb: megabytes },
   });
