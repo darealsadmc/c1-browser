@@ -4,6 +4,7 @@ import { notRecorded } from './body-facts.js';
 import { BodyView, note } from './body-view.js';
 import { asCurl, asFetch, plainJson } from './copy.js';
 import { asCmd, asPowerShell } from './copy-windows.js';
+import { isFailed } from './counts.js';
 import { isInside, step } from './field-way.js';
 import { answerOf, bytes, count, el } from './format.js';
 import { aroundTheGap } from './frames.js';
@@ -20,7 +21,6 @@ const button = (text, onclick, more = {}) => el('button', { class: 'plain', type
 const pairsOf = (list, open) =>
   el('dl', {}, ...list.flatMap(([k, v, events]) => [el('dt', {}, k), el('dd', {}, v, note({ events }, open))]));
 const orNone = (list) => (list.length ? pairsOf(list) : none());
-const isBad = (item) => !!item.error || item.status >= 400;
 
 function address(url) {
   const u = URL.parse(url);
@@ -111,7 +111,7 @@ export function requestView(item, { app, ask, choose, close, facts, own }) {
       'span',
       { class: 'line-one' },
       el('strong', {}, item.method),
-      el('span', { class: isBad(item) ? 'bad' : undefined }, answerOf(item).full || 'pending'),
+      el('span', { class: isFailed(item) ? 'bad' : undefined, 'data-state': answerOf(item).state, title: item.beside }, answerOf(item).full || 'pending'), // prettier-ignore
       el('span', { class: 'address', title: item.url }, ...address(item.url)),
     ),
     el('span', { class: 'own', role: 'group', 'aria-label': 'What C1 knows' }, ...buttons),

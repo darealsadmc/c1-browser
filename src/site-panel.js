@@ -1,5 +1,6 @@
 // What the panel in a chat shows of one page: numbers and names, and single events when somebody opens a row. The panel
 // itself is in src/panel; it gets nothing but this.
+import { isFailed } from './counts.js';
 import { place } from './overview.js';
 import { fromPage } from './untrusted.js';
 
@@ -70,7 +71,7 @@ export function sitePanel(opened, { page, row, name }) {
     event: event(list),
     sent: sum(list, (i) => i.sent),
     received: sum(list, (i) => i.received),
-    failed: list.filter((i) => i.error).length,
+    failed: list.filter(isFailed).length,
   }));
   const scripts = top(groups.scripts, (l) => sum(l, (i) => i.ms) + l.length / 1e3).map(([url, list]) => ({
     script: fromPage('script', { url }),

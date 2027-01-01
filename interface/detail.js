@@ -39,6 +39,7 @@ const facts = (item, start) => ({
   calls: item.kind === 'wasm' ? count(item.total) : item.count > 1 ? count(item.count) : undefined,
   'memory at pointer': item.memory && (item.memory.text ?? item.memory.hex),
   status: item.kind === 'send' ? answerOf(item).full || 'pending' : undefined,
+  closed: item.closed && [item.closed.code || '', item.closed.reason].filter(Boolean).join(' '),
   type: item.type,
   content: item.kind === 'send' ? item.holds : undefined,
   up: item.sent ? `${bytes(item.sent)} (${item.sent})` : undefined,

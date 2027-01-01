@@ -1,5 +1,6 @@
 // The C1 page: one state and its views. The worker sends what happened; the views show the part that passes the
 // filters.
+import { withoutAnswer } from './answer-filter.js';
 import { agents } from './agents.js';
 import { Lanes, Strip } from './charts.js';
 import { functionDetail, siteDetail, stackDetail } from './calls-detail.js';
@@ -138,6 +139,11 @@ const app = {
     Object.assign(app.state, more);
     refused = null;
     draw();
+  },
+  // A button of a view changes the filter.
+  filterBy(query) {
+    $('find').value = query;
+    app.set({ query });
   },
   // With `query`, only what fits it is shown. Such a filter was not typed, so it ends with the view it was made for.
   open(tab, query, isStep = true) {
@@ -784,16 +790,21 @@ function chosenItems() {
   const [from, to] = span === 'drag' ? range : [Number(span) ? Math.max(start, end - span) : start, end];
   putInside(insideOf(query));
   const fits = filterOf(query);
+  const other = withoutAnswer(query);
   // Brave runs scripts of its own in pages, such as its blocker. They are not the site's; `world:` shows them.
   const worlds = /\bworld:/.test(query);
-  const fitting =
-    query || (stored.hasWorlds && !worlds)
-      ? mine.filter((i) => (!i.world || worlds) && (!query || fits(i, start)))
+  const passing = (words, isIn) =>
+    words || (stored.hasWorlds && !worlds)
+      ? mine.filter((i) => (!i.world || worlds) && (!words || isIn(i, start)))
       : mine;
+  const fitting = passing(query, fits);
   // At a chosen moment the views show what had happened by then. The trace also shows what came after, paler.
   const until = head !== null && tab !== 'Trace' ? Math.min(head, to) : to;
   const isWhole = from <= start && until >= end;
-  const list = isWhole ? fitting : fitting.filter((i) => i.at >= from && i.at <= until);
+  const inTime = (all) => (isWhole ? all : all.filter((i) => i.at >= from && i.at <= until));
+  const list = inTime(fitting);
+  // For the numbers on the buttons of Network: what there is beside the code that was chosen.
+  app.anyAnswer = other === query ? list : inTime(passing(other, filterOf(other)));
   const plain = pins.of(siteName()).muted.length > 0 && filterOf(typed());
   drawSources(plain ? mine.filter((i) => (!i.world || worlds) && plain(i, start)).length - fitting.length : 0);
   setStart(start);
@@ -1723,7 +1734,7 @@ $('view').addEventListener('contextmenu', (e) => {
 $('view').onclick = (e) => {
   // Text that was just marked is meant for copying.
   if (hasMarked(e)) return;
-  const row = e.target.closest('.row');
+  const row = e.target.closest('[data-query], .row'); // A number in a row can lead to a filter of its own
   if (row) openRow(row.dataset);
 };
 // How the value under the pointer was made: one the VM held, or one it gave to the browser.

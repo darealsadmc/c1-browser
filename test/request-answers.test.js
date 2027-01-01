@@ -107,12 +107,12 @@ test('what C1 says of an answer has the code first, and no cause that is not rec
   const both = ['403', '4xx', '403 ERR_FAILED', '403 Forbidden · ERR_FAILED'];
   assert.deepEqual(said({ status: 403, error: 'net error -2' }), both);
   assert.deepEqual(said({ status: 403, error: 'net::ERR_FAILED' }), both);
-  const unknown = ['-105', 'error', 'ERR_NAME_NOT_RESOLVED', 'ERR_NAME_NOT_RESOLVED'];
+  const unknown = ['ERR_NAME_NOT_RESOLVED', 'error', 'ERR_NAME_NOT_RESOLVED', 'ERR_NAME_NOT_RESOLVED'];
   assert.deepEqual(said({ error: 'net error -105' }), unknown);
   assert.deepEqual(said({ error: 'net::ERR_NAME_NOT_RESOLVED' }), unknown);
   const word = 'corp-not-same-origin'; // Of the debugging interface, which has no number
   assert.deepEqual(said({ status: 200, error: word }), ['200', '2xx', `200 ${word}`, `200 OK · ${word}`]);
-  assert.deepEqual(said({ error: word }), ['—', 'error', word, word]);
+  assert.deepEqual(said({ error: word }), [word, 'error', word, word]);
   assert.deepEqual(said({}), ['…', 'pending', '', '']);
   assert.deepEqual(said({ status: null, error: null }), ['…', 'pending', '', '']);
   assert.deepEqual(said({ unfinished: true }), ['—', 'unfinished', 'not ended', 'not ended']);

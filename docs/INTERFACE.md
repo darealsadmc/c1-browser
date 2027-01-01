@@ -48,7 +48,7 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
 | View | One row is |
 | --- | --- |
 | Overview | numbers, activity over time, and the top of every other table |
-| Network | a request: time, status, host, path, type, sizes, duration, the function that asked, waterfall |
+| Network | a request: code, method, host, path, state (a network error, still open, from the cache), type, sizes, duration, the function that asked, time, waterfall |
 | API | a browser API: calls, different values, last value, call sites, and where a value of it was recognised (`Goes to`). Opens every value and every call site |
 | Scripts | a script (also `eval`, blob, WASM) with every time it was compiled again, one compilation, a function, or a call between JavaScript and WASM. Opens source, SHA-256, what it used |
 | Code | a line of a script, laid out, with its line and column in the file and what was recorded at it |
@@ -98,6 +98,8 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
 - The same menu marks a row of Network, Trace, Scripts or Hits with a colour and a short text (`interface/marks.js`, `interface/mark-menu.js`).
   Marks are lines of `C1 names.jsonl` and belong to the event or to the text of the script (`src/name-lines.js`, `src/known-marks.js`), so they
   are there in every copy of the recording. `mark:red`, `mark:odd` and `mark:*` filter by them. A marked event is never folded into another row.
+- The buttons of Network for what came back (`interface/answer-filter.js`) write `status:4xx`, `error:*` and the like into the filter field, beside
+  the kind that was chosen. A request with a code and an error counts in both.
 - The button beside the filter field shows the filter as rows (`interface/filter-panel.js`, `interface/filter-rows.js`): field, comparison,
   value and a switch. Both write the same filter; only a row that is off exists in the rows alone. Filters are kept there under names.
 - The menu of the columns of Network takes a field from inside the requests (`src/request-fields.js`): `query:id`, `header:x-kind`,
@@ -109,7 +111,8 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
   (`src/field-way.js`).
 - `Follow` in Agents opens what the last question of an agent was about, an event or a line of a script (`interface/follow-agent.js`). It does
   so for the live recording, not for kept ones and not for steps of a VM.
-- `interface/filter.js` is the filter field: `canvas`, `host:cloudflare`, `status:4xx`, `down:>10k`, `api:getParameter`, `script:54`,
+- `interface/filter.js` is the filter field: `canvas`, `host:cloudflare`, `status:4xx`, `status:403,5xx`, `status:none`, `error:ERR_FAILED`,
+  `error:*`, `down:>10k`, `api:getParameter`, `script:54`,
   `-type:font`, `"text with spaces"`, `host:=a.com` (that host and no other), `/regular expression/`.
   In quotes `\"` is a quote and `\\` a backslash; `host:\=x` has the text `=x`. All terms must fit. A term that cannot be understood marks the field, says why in
   its tooltip and is not used. An empty table names the filter, and an empty view lists how many events each term leaves alone.

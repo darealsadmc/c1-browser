@@ -1,4 +1,5 @@
 // The open browser at a glance, and what is new in it since the last question. Short on purpose: both are asked often.
+import { failuresSaid } from './counts.js';
 import { gapsOf, heading, itemLine, limited, pageNumber } from './follow.js';
 import { LIVE } from './running.js';
 import { fromPage } from './untrusted.js';
@@ -6,14 +7,12 @@ import { fromPage } from './untrusted.js';
 const SHOWN = 10;
 const NAMES = 8; // Of the readings of one kind
 const KEPT = 200; // Ends of earlier answers
-const hasFailed = (item) => !!item.error || item.status >= 400;
 const hostOf = (url) => (URL.canParse(url) ? new URL(url).host : '(no address)');
 const isTheirs = (item) => !item.own;
 
 function pageRow(opened, page, items) {
   const { visits, ended } = opened.session;
   const sends = items.filter((i) => i.kind === 'send');
-  const failed = sends.filter(hasFailed).length;
   const times = visits.filter((v) => v.page === page.id).length;
   return {
     page: pageNumber(opened, page.id),
@@ -22,7 +21,7 @@ function pageRow(opened, page, items) {
     ...(times > 1 && { visits: times }),
     events: items.length,
     requests: sends.length,
-    ...(failed && { failed_requests: failed }),
+    ...failuresSaid(sends, 'failed_requests'),
     ...(page.closed && { closed: new Date(page.closed).toISOString() }),
     ...(ended.has(page.process) && { ended: true }),
   };
@@ -70,13 +69,12 @@ export function browserNow(open, { limit = 20 }) {
 
 function hostRow(opened, [host, items]) {
   const sum = (field) => items.reduce((n, i) => n + (i[field] ?? 0), 0);
-  const failed = items.filter(hasFailed).length;
   return {
     host,
     requests: items.length,
     sent: sum('sent'),
     received: sum('received'),
-    ...(failed && { failed_requests: failed }),
+    ...failuresSaid(items, 'failed_requests'),
     ...rangeOf(opened, items),
   };
 }
