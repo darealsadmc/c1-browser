@@ -67,6 +67,10 @@ pub trait Eyes {
     fn outside(&mut self, s: &mut State, call: &Called, code: u32) -> bool {
         false
     }
+    /// Whether the program has the function with this code under a name of its own, and it was found there
+    fn is_at_home(&self, s: &State, found: N, code: u32) -> bool {
+        false
+    }
     /// Whether a read or a write of this object is a step of the program, like a call
     fn is_access(&self, s: &State, object: N) -> bool {
         false

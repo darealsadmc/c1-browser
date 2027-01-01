@@ -893,7 +893,7 @@ impl<'a> State<'a> {
             if !matches!(what, What::Array | What::Object | What::Typed) || !seen.insert(id) {
                 continue;
             }
-            let length = self.lengths.get(&id).map_or(0, |length| length.min(MOST_WHOLE as f64) as Key);
+            let length = self.count_in(id).map_or(0, |length| length.min(MOST_WHOLE as f64) as Key);
             let mut keys: Vec<Key> = (0..length).collect();
             keys.extend(self.named.get(&id).into_iter().flat_map(|names| &names.all).filter(|key| **key >= length));
             for key in keys {
@@ -902,14 +902,15 @@ impl<'a> State<'a> {
                 {
                     self.is_unnumbered(cell, inner);
                 }
-                let Some(held) = self.held_now(cell) else { continue };
-                let at = self.cells.get(&cell).map_or(0, |held| held.at);
+                let held = self.held_now(cell).map(|held| held.v).or_else(|| self.argument_now(id, key));
+                let Some(held) = held else { continue };
+                let at = self.cells.get(&cell).map_or(self.steps, |held| held.at);
                 if self.rewritten.get(&id).is_some_and(|step| at < *step) {
                     continue; // Something else can lie there by now
                 }
-                found.push((cell, held.v));
+                found.push((cell, held));
                 if !is_flat {
-                    left.push(held.v);
+                    left.push(held);
                 }
             }
         }
@@ -1013,6 +1014,38 @@ impl<'a> State<'a> {
     /// How long a list is now, if that is known
     pub fn length_of(&self, v: Val) -> Option<f64> {
         self.lengths.get(&self.id_of(v)?).copied()
+    }
+    /// How many entries a list or `arguments` has now, if that is known. Of another list whose length was written by
+    /// hand it is not: who reads it may come behind a function that changed it in the same step.
+    pub(super) fn count_in(&self, id: Holder) -> Option<f64> {
+        let brought = || {
+            let count = *self.forms.counts.get(&id)?;
+            let held = self.held_now(Self::length_cell(id));
+            held.map_or(Some(count as f64), |held| super::formula::number(held.v))
+        };
+        self.lengths.get(&id).copied().or_else(brought)
+    }
+    /// An entry of a match or of `arguments` is not any more what it was made with.
+    pub(super) fn forget_piece(&mut self, id: Option<Holder>, name: Val) {
+        if let Some(mut own) = id.filter(|_| !self.matches.is_empty()).and_then(|id| self.matches.remove(&id)) {
+            own.pieces.retain(|(key, _)| !self.is_same(*key, name));
+            self.matches.insert(id.unwrap_or_default(), own);
+        }
+    }
+    /// What lies in an entry of `arguments` that is another name for a variable, or that only the call says
+    fn argument_now(&self, id: Holder, key: Key) -> Option<Val> {
+        // `[].shift.call(arguments)` moves them, and nothing tells of each.
+        let is_changed = self.forms.was_spoiled(id) || self.rewritten.contains_key(&id);
+        if is_changed || !self.forms.counts.contains_key(&id) {
+            return None;
+        }
+        if let Some((object, name)) = self.forms.variable_of(id, key) {
+            let cell = Place::new(self.id_of(self.v(object))?, self.keys.known(self.v(name))?);
+            return self.held_now(cell).map(|held| held.v);
+        }
+        let own = self.matches.get(&id).filter(|own| !self.is_old(own.epoch))?;
+        let is_it = |name: &Val| matches!(name, Val::Number(n) if *n == f64::from(key));
+        own.pieces.iter().find(|(name, _)| is_it(name)).map(|(_, piece)| self.v(*piece))
     }
     pub(super) fn is_page(&self, id: Holder) -> bool {
         self.shared.page.as_ref().is_some_and(|page| page.id == id)

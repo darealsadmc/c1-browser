@@ -339,6 +339,31 @@ pub fn numbers(sign: Sign, a: f64, b: f64) -> Val {
     }
 }
 
+const MOST_DIGITS: usize = 770; // Of the exact value of a number
+/// The fewest digits that give the number back, `1.25e-7`. Halfway between two such texts V8 takes the one with the even
+/// digit at its end, and Rust the larger one: 244460905146.203125 is `...20312`.
+fn shortest(x: f64) -> String {
+    let text = format!("{x:e}");
+    let Some((digits, exponent)) = text.split_once('e') else { return text };
+    let Some(last) = digits.bytes().last().filter(|last| last % 2 == 1) else { return text };
+    let count = digits.len() - usize::from(digits.contains('.'));
+    let other = format!("{}{}", &digits[..digits.len() - 1], char::from(last - 1));
+    // `5` behind the other one and nothing more. Only few numbers get to the second question, which is a long one.
+    let is_halfway = |most: usize| {
+        let exact = format!("{x:.most$e}");
+        let behind = exact.strip_prefix(&other).and_then(|rest| rest.split('e').next());
+        behind.is_some_and(|rest| {
+            rest.trim_start_matches('.').strip_prefix('5').is_some_and(|rest| !rest.contains(|c| c != '0'))
+        })
+    };
+    let is_other = is_halfway(count) && is_halfway(MOST_DIGITS);
+    let other = format!("{other}e{exponent}");
+    if is_other && other.parse() == Ok(x) {
+        other
+    } else {
+        text
+    }
+}
 /// A number as JavaScript writes it.
 pub fn text_of_number(x: f64) -> String {
     if x.is_nan() {
@@ -350,8 +375,7 @@ pub fn text_of_number(x: f64) -> String {
     if x == 0.0 {
         return "0".into();
     }
-    // The fewest digits that give the number back, "1.25e-7"
-    let written = format!("{:e}", x.abs());
+    let written = shortest(x.abs());
     let (digits, exponent) = written.split_once('e').unwrap_or((&written, "0"));
     let digits: String = digits.chars().filter(|c| *c != '.').collect();
     let (count, point) = (digits.len() as i32, exponent.parse::<i32>().unwrap_or(0) + 1);

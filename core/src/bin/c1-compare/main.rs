@@ -30,6 +30,7 @@ mod lifts;
 mod lines;
 mod loops;
 mod made_up;
+mod number_texts;
 mod one_name;
 mod pops;
 mod puts;
@@ -711,6 +712,7 @@ fn main() -> ExitCode {
         "states" => states::told,
         "lift" => whole::told_all,
         "in-text" => in_text::told_all,
+        "number-texts" => number_texts::told_all,
         "one-name" => one_name::told_all,
         "regexp" => searches::searched,
         "algorithms" => algorithms::named,
@@ -728,7 +730,7 @@ fn main() -> ExitCode {
             eprintln!(
                 "c1-compare formulas|flow|frames|in-source|loops|view|put|around|before|calls|\
                  same-handlers|cutting|keys|states|lift|in-text|one-name|regexp|algorithms|pops|\
-                 lines|functions|same-code|settled|taint|scopes|trees|trial|made-up FILE"
+                 lines|functions|same-code|settled|taint|scopes|trees|trial|made-up|number-texts FILE"
             );
             return ExitCode::FAILURE;
         }

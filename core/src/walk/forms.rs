@@ -75,6 +75,10 @@ impl Forms {
     pub fn was_spoiled(&self, id: Holder) -> bool {
         self.spoiled.contains_key(&id)
     }
+    /// The object and the name of the variable that this entry of `arguments` is another name for
+    pub fn variable_of(&self, id: Holder, entry: u32) -> Option<(N, N)> {
+        self.aliases.get(&id)?.iter().find(|(n, _)| *n == entry).map(|(_, variable)| *variable)
+    }
     pub fn nodes(&self) -> Vec<N> {
         let variables = self.aliases.values().flatten().flat_map(|(_, (object, key))| [*object, *key]);
         self.parents.values().chain(self.filled.values()).copied().chain(variables).collect()

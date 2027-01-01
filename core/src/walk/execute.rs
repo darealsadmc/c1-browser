@@ -1023,6 +1023,7 @@ impl<E: Eyes> Walk<'_, E> {
                 let name = s.words.of("delete []");
                 let node = s.add_call(name, callee, vec![object, key], v, CALL);
                 s.cells.remove(&cell);
+                s.forget_piece(s.id_of(s.v(object)), s.v(key));
                 self.deletes();
                 if self.eyes.is_for_code() {
                     self.forget_alias(object, key);
@@ -1155,7 +1156,8 @@ impl<E: Eyes> Walk<'_, E> {
         // Only an empty one that is written as such has no constants.
         let is_outside = s.top().is_some_and(|f| f.forms.outside);
         if let (Some(id), None, Literal::Array) = (id, constants_at, kind) {
-            if is_outside || !self.eyes.is_in_step(s) {
+            // #515: one that the program got from a call can hold less than what it takes away.
+            if is_outside && !crate::repairs::are_on() || !self.eyes.is_in_step(s) {
                 s.stacks.insert(id);
             }
         }

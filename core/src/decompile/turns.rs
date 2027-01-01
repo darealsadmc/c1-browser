@@ -290,6 +290,13 @@ pub fn in_turn(places: &mut Places, helpers: &mut Helpers, lines: &[Line]) -> Ve
     if late.is_empty() {
         return plain;
     }
+    // #516: what came from a pop() speaks of how long the list is. Behind a write that could change it, it is no pop().
+    if let Some(popped) = popped_first(places, lines).filter(|_| crate::repairs::are_on()) {
+        let popping = in_order(places, helpers, &popped);
+        if late_reads(places, &popping).is_empty() {
+            return popping;
+        }
+    }
     let mut first = Vec::new();
     let mut values = lines.to_vec();
     for e in &mut values {
@@ -307,6 +314,25 @@ pub fn in_turn(places: &mut Places, helpers: &mut Helpers, lines: &[Line]) -> Ve
     let all: Vec<Line> = lines.iter().map(|e| Line { to: old(e.to, true), f: old(e.f, false), ..*e }).collect();
     kept.extend(in_order(places, helpers, &all));
     kept
+}
+/// What came from a pop() in front of all else, unless it would pass a call that looks into a list
+fn popped_first(places: &mut Places, lines: &[Line]) -> Option<Vec<Line>> {
+    let (mut popped, mut others): (Vec<Line>, Vec<Line>) = (Vec::new(), Vec::new());
+    let mut has_call_into = |e: &Line, to: F| places.looks_into(e.f, to) || places.looks_into(e.to, to);
+    for e in lines {
+        if !e.is_popped {
+            others.push(*e);
+        } else if others.iter().any(|other| has_call_into(e, other.to) || has_call_into(other, e.to)) {
+            return None;
+        } else {
+            popped.push(*e);
+        }
+    }
+    if popped.is_empty() {
+        return None;
+    }
+    popped.extend(others);
+    Some(popped)
 }
 /// A formula that reads something late is worked out first. One that looks through a whole list that is written to has
 /// to wait, and only what it is asked for does not.

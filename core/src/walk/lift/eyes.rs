@@ -505,6 +505,25 @@ impl Lift<'_> {
     }
 
     // ---- Built-in functions
+    // `f(...list)` and `f.apply(on, list)`. What the call itself lists, `f.apply(on, [a, b])`, was nowhere before.
+    fn hands_over(&mut self, s: &mut State, list: N) {
+        self.reads_all(s, &[list], false);
+        let is_listed = s.name_of(list) == "fresh";
+        if let Some(id) = s.id_of(s.v(list)).filter(|_| !is_listed && !self.is_program(s, s.v(list))) {
+            self.reads_length(s, id);
+        }
+    }
+    // How many there are decides what a function gets, and no bytecode asks for it.
+    fn reads_length(&mut self, s: &State, id: Holder) {
+        if self.stretch.is_none() || self.is_away(s) {
+            return;
+        }
+        let (place, length) = (At::Cell(State::length_cell(id)), s.count_in(id));
+        let stretch = self.stretch_mut();
+        if let Some(length) = length.filter(|_| !stretch.reads.has(place) && !stretch.writes.has(place)) {
+            stretch.reads.set(place, Val::Number(length));
+        }
+    }
     // One that gets a list as a whole reads all that lies in it, and no bytecode says so. One that is handed over again
     // and again is looked through as long as that is little work, since more can have come into it.
     fn reads_all(&mut self, s: &mut State, nodes: &[N], is_flat: bool) {
@@ -541,7 +560,10 @@ impl Lift<'_> {
                     began.set(place, first);
                 }
             }
-            let length = s.length_of(v);
+            if !is_flat && s.forms.counts.contains_key(&id) {
+                self.reads_length(s, id);
+            }
+            let length = s.count_in(id);
             let place = State::length_cell(id);
             let last = length.and_then(|length| s.key(Val::Number(length - 1.0))).map(|key| Place::new(id, key));
             let stretch = self.stretch_mut();
@@ -759,6 +781,10 @@ impl Lift<'_> {
         let is_in = |(head, end): &(u32, u32)| heads.contains(&(code, *head)) && at >= *head && at < *end;
         self.starts_again(s, run, code) || (has_loop && !loops.iter().any(is_in))
     }
+    fn runs_instructions(&self, s: &State, code: u32) -> bool {
+        let own = self.run.and_then(|run| s.frames.iter().find(|f| f.id == self.runs[run].frame));
+        own.is_some_and(|own| own.code == code) || self.chosen.heads.iter().any(|(function, _)| *function == code)
+    }
     /// `f.call(on, x)`, `[x].map(f)` or `f.bind(on)(x)`: the function of the program that runs, by what it was called,
     /// and where that got it: the object that it is called on counts as 0. Nothing if the instruction calls it itself.
     fn passes_on(&self, s: &State, call: &Called, code: u32) -> Option<(Val, (Word, usize))> {
@@ -895,6 +921,10 @@ impl Eyes for Lift<'_> {
     }
     fn is_in_step(&self, _: &State) -> bool {
         self.step.is_some()
+    }
+    fn is_at_home(&self, s: &State, found: N, code: u32) -> bool {
+        // #602
+        crate::repairs::are_on() && !self.runs_instructions(s, code) && self.about.functions.is_at_home(s, found, code)
     }
     fn outside(&mut self, s: &mut State, call: &Called, code: u32) -> bool {
         if self.step.is_none() {
@@ -1436,6 +1466,16 @@ impl Eyes for Lift<'_> {
             let rounds = known.map_or(0, |(_, rounds)| rounds + 1);
             self.rounds.insert(id, (call.clone(), rounds));
             self.sees_entry(s, &call, &frame.given, rounds);
+            // `f(...list)`, `f.apply(on, list)` and `Reflect.apply(f, on, list)` hand on all of it, and then f runs.
+            let is_on = call.receiver != NONE && s.is_code(s.v(call.receiver));
+            let list = match (call.is_spread, s.words.text(call.name)) {
+                (true, _) => call.args.last(),
+                (false, "apply") => call.args.get(if is_on { 1 } else { 2 }),
+                _ => None,
+            };
+            if let Some(list) = list.filter(|_| rounds == 0) {
+                self.hands_over(s, *list);
+            }
         }
         if let Some(stretch) = self.stretch.as_ref().filter(|_| frame.forms.outside && !is_beside) {
             self.aside_before.insert(frame.id, stretch.aside.len());
@@ -1447,7 +1487,10 @@ impl Eyes for Lift<'_> {
         let (id, code, passed) = (frame.id, frame.code, frame.passed.clone());
         s.frames.push(frame);
         match (self.step.is_some(), self.is_first) {
-            (true, true) => self.about.functions.enter(s),
+            (true, true) => {
+                let is_interpreter = self.runs_instructions(s, code);
+                self.about.functions.enter(s, is_interpreter);
+            }
             (true, false) => self.about.functions.marks(s),
             _ => {}
         }
@@ -1516,6 +1559,9 @@ impl Eyes for Lift<'_> {
         let function = s.function(gone).number;
         self.outside.leave(gone.id, function);
         self.lists_of.remove(&gone.id);
+        if self.is_first && self.step.is_some() {
+            self.about.functions.gave(s, gone);
+        }
         let gave = if gone.acc == NONE { Val::Undefined } else { self.value(s, s.v(gone.acc)) };
         if let Some(run) = self.started.remove(&gone.id) {
             self.runs[run].got = gave;
