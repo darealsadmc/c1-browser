@@ -20,6 +20,7 @@ const REPAIRED = [
   /\(1, \.\.\.(?:new Set|e, 2)/, // g(a, ...b, c)
   /\.apply\(\[\], \[|push\.apply\(\w+, JSON/, // A list with constants
   /buffer\.slice|new Uint8Array\(r/,
+  /\bat\b[^()]*\) =>/, // Where replace() found something
   /\bBigInt\b/, // src/taint.js takes it for a source, and a place that it gives for one that was chosen.
 ];
 export const isSameInBoth = (code) => !REPAIRED.some((pattern) => pattern.test(code));

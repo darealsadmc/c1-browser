@@ -114,3 +114,14 @@ cases('a list of which each entry is known', {
   'const c = new Uint8Array(4); c.fill(...[r * 99, 2]); out(c[3]); out(c[0]);': 'r | -',
   'out([3, r].at(...[1])); out([3, r].at(...[0])); out([3, r, q].slice(...[1, 2])[0]);': 'r | - | r',
 });
+
+cases('where replace() found something hangs on the text', {
+  'let k; ("" + r).replace(".", (m, at) => { k = at; }); out(k);': 'r',
+  'let k; ("" + r).replace(/(\\d)(\\.)/, (m, a, b, at) => { k = at; }); out(k);': 'r',
+  'let k = ""; ("1" + q).replace(/1/g, (m, at) => { k += at; }); out(k);': 'q',
+  'let k; ("a" + q + "a1").replace("a1", (m, at) => { k = at; }); out(k);': 'q',
+  'let k; ("a" + q + "=").replace(/a(\\d+)(=)/, (m, a, b, at) => { k = at; }); out(k);': '-',
+  'let k; ("ab" + q).replace("b", (m, at) => { k = at; }); out(k);': '-',
+  'let k, f = (m, at) => { k = at; }; ("1" + q).replace(/\\d$/, f); "abcdefghijklmnopq.".replace(".", f); out(k);': '-',
+  'let k; "a.b".replace(".", (m, at) => { k = at; }); out(k);': '-',
+});

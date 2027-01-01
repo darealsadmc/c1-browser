@@ -112,6 +112,8 @@ pub(super) enum Each {
     Place {
         of: Of,
         place: super::parts::Place,
+        /// The letters up to there say that it was found at this place and not at another one
+        until: usize,
     },
     Entry(Rc<Entry>),
 }
@@ -154,6 +156,8 @@ pub(super) struct Running {
     pub promise: Option<promises::State>,
     /// Where replace() finds something, for the call that goes on
     pub places: Option<Rc<[super::parts::Place]>>,
+    /// Up to which letter the last place hangs on the text that its function was told, and the place
+    pub place: Option<(usize, Of)>,
 }
 /// What is known of a bytecode by its name
 pub(super) struct Bytecode {
@@ -383,6 +387,7 @@ impl Taint {
         all.extend(self.chosen.values().flatten().map(|(_, by)| *by));
         for one in &self.running {
             all.extend(one.spread);
+            all.extend(one.place.map(|(_, by)| by));
             match &one.each {
                 Some(Each::Place { of, .. }) => all.push(*of),
                 Some(Each::Entry(entry)) => all.extend([entry.of, entry.some].into_iter().chain(entry.before)),

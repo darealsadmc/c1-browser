@@ -317,7 +317,10 @@ impl At<'_, '_, '_> {
         };
         let count = self.t.running.last().and_then(|above| above.back.as_ref()).map_or(0, |back| back.count);
         let place = places.get(count as usize)?.clone();
-        Some(Each::Place { of: receiver, place })
+        // A text is looked for as a whole. What a pattern takes after its first letter is often of any length.
+        let is_text = matches!(self.v_of(args.first().copied()), Val::Text(_));
+        let until = if is_text { place.end } else { place.end.min(place.start + 1) };
+        Some(Each::Place { of: receiver, place, until })
     }
     /// Where replace() finds something. What it looks for picks the places, so it must not be made of a reading.
     pub fn places_in(&mut self, text: &[u16], what: Option<Of>, name: &str) -> Option<Vec<Place>> {
@@ -453,7 +456,7 @@ impl At<'_, '_, '_> {
         }
     }
     /// It gets what was found, the groups, where that is, and the whole text.
-    fn place_given(&mut self, node: Of, number: usize, of: Of, place: &Place) {
+    fn place_given(&mut self, node: Of, number: usize, of: Of, place: &Place, until: usize) {
         let v = self.v(node);
         let found = match number {
             0 => None,
@@ -469,10 +472,23 @@ impl At<'_, '_, '_> {
             }
         }
         if number == count + 2 && matches!(v, Val::Number(n) if n == place.start as f64) {
-            self.set_by(node, self.t.constant);
+            self.place_told(node, of, until);
         } else if number == count + 3 && matches!(v, Val::Text(_)) && self.units_of(v) == self.units_of(self.v(of)) {
             self.set_by(node, of);
         }
+    }
+    /// Where something was found hangs on the letters before it and on its own. Each place goes on from the last one.
+    fn place_told(&mut self, node: Of, of: Of, until: usize) {
+        let Some(above) = self.t.running.len().checked_sub(2) else { return };
+        let (from, last) = self.t.running[above].place.filter(|(from, _)| *from <= until).unzip();
+        let from = from.unwrap_or(0);
+        let between = self.units_of(self.v(of))[from..until].to_vec();
+        let between = self.text(between);
+        let between = self.part_of(of, from, between);
+        let at = self.made(last.into_iter().chain([between]).collect());
+        self.sources(at); // Now: a chain of many is long
+        self.t.running[above].place = Some((until, at));
+        self.set_by(node, at);
     }
     /// A parameter that no traced code gave directly can still be an entry of a list that is known.
     fn parameter(&mut self, node: N, slot: Slot) {
@@ -518,10 +534,10 @@ impl At<'_, '_, '_> {
         };
         let is_const = about.op == Op::Const;
         let each = match self.t.running.last().and_then(|one| one.each.as_ref()) {
-            Some(Each::Place { of, place }) => {
-                let (of, place) = (*of, place.clone());
+            Some(Each::Place { of, place, until }) => {
+                let (of, place, until) = (*of, place.clone(), *until);
                 if let Some(number) = number {
-                    self.place_given(own, number, of, &place);
+                    self.place_given(own, number, of, &place, until);
                 }
                 return;
             }
@@ -564,6 +580,7 @@ impl At<'_, '_, '_> {
         }
         let running = self.running();
         (running.back, running.ran, running.promise, running.places) = (None, false, None, None);
+        running.place = None;
         let Some(i) = last else { return };
         let bytecode = &self.t.bytecodes[i.name as usize];
         if bytecode.is_throw {
