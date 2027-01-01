@@ -349,7 +349,9 @@ impl<E: Eyes> Walk<'_, E> {
         if s.held_now(cell).is_some_and(|held| !held.is_over) {
             return Some(true);
         }
-        let is_all_known = s.name_of(object) == "fresh" && s.nodes.args(object).is_empty();
+        let is_all_known = s.name_of(object) == "fresh"
+            && s.nodes.args(object).is_empty()
+            && !s.id_of(s.v(object)).is_some_and(|id| s.forms.was_spoiled(id));
         let Val::Text(name) = s.v(key) else { return None };
         let name = String::from_utf16_lossy(s.texts.units(name));
         let is_common = OF_OBJECT.split_ascii_whitespace().any(|one| one == name);
@@ -681,7 +683,12 @@ impl<E: Eyes> Walk<'_, E> {
         let name_node = self.state.constant(name);
         match self.within(name_node, at) {
             Within::One(object) => self.store(object, name_node, acc),
-            Within::NobodyKnows => self.loses(name),
+            Within::NobodyKnows => {
+                let name = self.state.texts.text_of(name);
+                let name = String::from_utf16_lossy(self.state.texts.units(name));
+                let name = self.state.words.of(&name);
+                self.eyes.lost(&mut self.state, Some(name));
+            }
             Within::None => {
                 let s = &mut self.state;
                 let (v, position) = (s.v(acc), s.position);
@@ -692,17 +699,11 @@ impl<E: Eyes> Walk<'_, E> {
                         let (object, key) = self.variable(place)?;
                         self.store(object, key, acc);
                     }
-                    None => self.loses(name),
+                    None => self.eyes.lost(&mut self.state, None), // Nobody reads it either
                 }
             }
         }
         Ok(())
-    }
-    fn loses(&mut self, name: Val) {
-        let name = self.state.texts.text_of(name);
-        let name = String::from_utf16_lossy(self.state.texts.units(name));
-        let name = self.state.words.of(&name);
-        self.eyes.lost(&mut self.state, Some(name));
     }
     // V8 finds a private field, `this.#at`, by a symbol that a variable of the class holds.
     fn key_of(&mut self, node: N) -> N {

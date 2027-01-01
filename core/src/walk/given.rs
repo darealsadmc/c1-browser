@@ -4,7 +4,7 @@
 use super::code::Slot;
 use super::node::{Op, N, NONE};
 use super::place::{Holder, Key, Set};
-use super::state::State;
+use super::state::{Frame, State};
 use super::ways::{Site, Ways, Writers, ACC};
 use super::words::{What, Word, Words};
 use crate::fault::Fault;
@@ -21,8 +21,8 @@ const NOBODY: Source = 0;
 /// All calls that a trace has: how deep each one is, and in the lowest bit whether it is over
 struct Calls(Vec<u32>);
 impl Calls {
-    fn begin(&mut self, depth: usize) -> Source {
-        self.0.push((depth as u32) << 1);
+    fn begin(&mut self, depth: u32) -> Source {
+        self.0.push(depth << 1);
         self.0.len() as Source - 1
     }
     fn end(&mut self, call: Source) {
@@ -58,9 +58,12 @@ struct Choice {
     others: Rc<[Slot]>, // What the other way writes
     source: Source,     // Where what it asked for comes from
 }
-/// What is kept for a function that runs
+/// What is kept for a call that runs. Only what happens beside the instructions of a VM is told, so a call can be over
+/// without a word, or run already when the first word of it comes.
 #[derive(Default)]
 struct Ran {
+    id: u64, // As in its frame
+    depth: u32,
     /// The newest object there was when a function above it chose for the last time
     before: f64,
     choices: Vec<Choice>, // The first to end is the last
@@ -95,8 +98,8 @@ pub struct Given<'a> {
     asked: Vec<u32>,      // By node: the last question that came by
     question: u32,
     holding: Set<Holder>, // Objects that such a value was put into
-    frames: Vec<Ran>,
-    passed_over: Option<f64>, // For a function that is not followed, what is asked about it until the next one begins
+    frames: Vec<Ran>,     // Those around it are before a call
+    current: u64,         // The call that began last, or the one that the last one went back to
 }
 fn is_object(s: &State, v: Val) -> Option<Holder> {
     s.id_of(v).filter(|_| s.what(v) != Some(What::Scope))
@@ -117,7 +120,7 @@ impl<'a> Given<'a> {
             question: 0,
             holding: Set::default(),
             frames: Vec::new(),
-            passed_over: None,
+            current: u64::MAX,
         }
     }
     fn is(&self, n: N, notes: u8) -> bool {
@@ -270,15 +273,33 @@ impl<'a> Given<'a> {
     }
     /// Whether an object was there before a branch that decided about what is done now
     pub fn is_chosen(&self, id: f64) -> bool {
-        id <= self.passed_over.unwrap_or_else(|| self.frames.last().map_or(0.0, Ran::newest_before))
+        id <= self.of(self.current).map_or(0.0, |at| self.frames[at].newest_before())
+    }
+    fn of(&self, id: u64) -> Option<usize> {
+        self.frames.iter().rposition(|ran| ran.id == id)
+    }
+    /// The function that runs
+    fn running(&self, s: &State) -> Option<usize> {
+        self.of(s.top()?.id)
+    }
+    // A call begins, or is heard of for the first time. Calls that were over without a word are forgotten.
+    fn begin(&mut self, s: &State, id: u64, caller: Option<u64>) -> usize {
+        let is_running = |id: u64| s.frames.iter().rev().find(|f| f.id <= id).is_some_and(|f| f.id == id);
+        while self.frames.pop_if(|ran| !is_running(ran.id)).is_some() {}
+        let caller = caller.and_then(|id| self.of(id)).map(|at| &self.frames[at]);
+        let before = caller.map_or(0.0, Ran::newest_before);
+        let depth = caller.map_or(0, |ran| ran.depth) + 1;
+        let call = self.calls.begin(depth);
+        self.current = id;
+        self.frames.push(Ran { id, depth, before, call, ..Ran::default() });
+        self.frames.len() - 1
     }
 
     pub fn enter(&mut self, s: &mut State) {
-        let before = self.frames.last().map_or(0.0, Ran::newest_before);
-        let call = self.calls.begin(self.frames.len() + 1);
-        let source = if self.frames.is_empty() { NOBODY } else { call };
-        self.passed_over = None;
-        self.frames.push(Ran { before, call, ..Ran::default() });
+        let [around @ .., frame] = &s.frames[..] else { return };
+        let caller = around.last().map(|f| f.id);
+        let at = self.begin(s, frame.id, caller);
+        let source = if caller.is_none() { NOBODY } else { self.frames[at].call };
         let passed = s.top().map_or(Vec::new(), |f| f.passed.clone());
         for n in passed {
             if n == NONE || self.is_standard(s, n) {
@@ -287,10 +308,6 @@ impl<'a> Given<'a> {
             let from = if self.is_open(s, n) { self.source_of(s, n) } else { None };
             self.give(s, n, from.unwrap_or(source));
         }
-    }
-    /// The function that began just now is not followed.
-    pub fn pass_over(&mut self) {
-        self.passed_over = self.frames.pop().map(|ran| ran.before);
     }
     // `Math` in `(function (m) { … })(Math)`: the script itself says which object it is.
     fn is_standard(&self, s: &mut State, n: N) -> bool {
@@ -306,21 +323,25 @@ impl<'a> Given<'a> {
         matches!(name, Val::Text(_)) && s.key(name).is_some_and(|key| self.standard.contains(&key))
     }
     /// What a function gives was chosen if one of its other ends hangs on a branch.
-    pub fn leave(&mut self, s: &State, acc: N) {
-        self.passed_over = None;
-        let Some(ran) = self.frames.pop() else { return };
+    pub fn leave(&mut self, s: &State, gone: &Frame) {
+        self.current = s.top().map_or(u64::MAX, |f| f.id);
+        let Some(at) = self.of(gone.id) else { return };
+        let ran = self.frames.remove(at);
         let sources = ran.choices.iter().map(|c| c.source).chain(ran.chosen_by);
         if let Some(source) = self.calls.outermost(sources) {
-            self.choose(s, acc, source);
+            self.choose(s, gone.acc, source);
         }
         self.calls.end(ran.call);
     }
     pub fn at(&mut self, s: &State) -> Result<(), Fault> {
-        let Some((code, i, acc)) = s.top().and_then(|f| Some((f.code, f.last?, f.acc))) else { return Ok(()) };
-        while let Some(choice) = self.frames.last_mut().and_then(|ran| ran.choices.pop_if(|c| i.offset >= c.end)) {
+        let Some((id, code, i, acc)) = s.top().and_then(|f| Some((f.id, f.code, f.last?, f.acc))) else {
+            return Ok(());
+        };
+        let at = self.of(id).unwrap_or_else(|| self.begin(s, id, None));
+        while let Some(choice) = self.frames[at].choices.pop_if(|c| i.offset >= c.end) {
             self.settle(s, choice, acc);
         }
-        let Some(ran) = self.frames.last_mut() else { return Ok(()) };
+        let ran = &mut self.frames[at];
         (ran.earlier, ran.now) = (ran.now, Some(i.offset));
         if s.code.names[i.name as usize].text != "Mov" {
             return Ok(());
@@ -334,7 +355,8 @@ impl<'a> Given<'a> {
     pub fn branch(&mut self, s: &mut State, asked: N) -> Result<(), Fault> {
         let Some((code, i)) = s.top().and_then(|f| Some((f.code, f.last?))) else { return Ok(()) };
         let choice = self.ways.choice(code, &i);
-        let Some(ran) = self.frames.last() else { return Ok(()) };
+        let Some(at) = self.running(s) else { return Ok(()) };
+        let ran = &self.frames[at];
         let call = ran.call;
         let known = ran.choices.iter().position(|c| c.from == i.offset);
         let is_known = known.is_some_and(|at| ran.choices[at].source == NOBODY);
@@ -349,7 +371,7 @@ impl<'a> Given<'a> {
         }
         // That it came from outside is an answer as well.
         let source = if self.is_said(s, asked) { self.source_of(s, asked).unwrap_or(call) } else { NOBODY };
-        let (calls, Some(ran)) = (&self.calls, self.frames.last_mut()) else { return Ok(()) };
+        let (calls, ran) = (&self.calls, &mut self.frames[at]);
         if choice.returns {
             ran.chosen_by = calls.outermost(ran.chosen_by.into_iter().chain([source]));
         }
@@ -371,7 +393,7 @@ impl<'a> Given<'a> {
         if !matches!(node.v, Val::Undefined) || node.op != Op::Cell {
             return false;
         }
-        let Some(earlier) = self.frames.last().and_then(|ran| ran.earlier) else { return false };
+        let Some(earlier) = self.running(s).and_then(|at| self.frames[at].earlier) else { return false };
         let Some(slot) = self.writers.variables.get(&(code, earlier)) else { return false };
         let writers = &self.writers.slots[*slot as usize];
         let is_inside = |site: &Option<Site>| site.is_some_and(|(of, at)| of == code && at >= from && at < end);
@@ -379,7 +401,8 @@ impl<'a> Given<'a> {
     }
     fn open(&mut self, s: &State, from: u32, next: u32, end: u32, source: Source) -> Result<(), Fault> {
         let Some(code) = s.top().map(|f| f.code) else { return Ok(()) };
-        let Some(ran) = self.frames.last_mut() else { return Ok(()) };
+        let Some(at) = self.running(s) else { return Ok(()) };
+        let ran = &mut self.frames[at];
         if ran.choices.iter().any(|c| c.from == from) {
             return Ok(());
         }
@@ -389,8 +412,9 @@ impl<'a> Given<'a> {
         ran.choices.insert(at, Choice { from, end, newest: s.newest, puts: Vec::new(), others, source });
         Ok(())
     }
-    pub fn put(&mut self, slot: Slot) {
-        for choice in self.frames.last_mut().into_iter().flat_map(|ran| &mut ran.choices) {
+    pub fn put(&mut self, s: &State, slot: Slot) {
+        let Some(at) = self.running(s) else { return };
+        for choice in &mut self.frames[at].choices {
             if choice.puts.last() != Some(&slot) && !choice.puts.contains(&slot) {
                 choice.puts.push(slot);
             }
@@ -415,7 +439,7 @@ impl<'a> Given<'a> {
     }
     pub fn write(&mut self, s: &State, node: N, object: N) {
         // What a call leaves behind says what it was given, `init(7)`. A choice that is open can have led here as well.
-        let choices = self.frames.last().filter(|_| self.passed_over.is_none()).map_or(&[][..], |ran| &ran.choices);
+        let choices = self.of(self.current).map_or(&[][..], |at| &self.frames[at].choices);
         let is_led = choices.iter().any(|c| c.source == NOBODY || !self.calls.is_over(c.source));
         let is_left = is_led || self.is_open(s, node);
         if !is_left {

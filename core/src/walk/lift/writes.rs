@@ -196,7 +196,7 @@ impl Lift<'_> {
         let name = match (s.id_of(at), at) {
             (Some(other), _) => format!("[{other}]"),
             (None, Val::Thing(n)) => format!("[symbol {n}]"),
-            _ => "[]".into(),
+            _ => "[Symbol(not a value that is kept)]".into(), // As src/lift.js calls it
         };
         let name = s.words.of(&name);
         let stretch = self.stretch_mut();

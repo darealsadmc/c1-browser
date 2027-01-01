@@ -533,8 +533,8 @@ impl<const IS_PROGRAM: bool> Eyes for Digest<IS_PROGRAM> {
             self.help_quietly(s, |helped, s| helped.surprise(s, object, key));
         }
     }
-    fn lost(&mut self, s: &mut State, _: Option<Word>) {
-        self.hear(s, "lost", &[], &[]);
+    fn lost(&mut self, s: &mut State, name: Option<Word>) {
+        self.hear(s, "lost", &[], &[name.is_some().into()]);
         self.help_quietly(s, |helped, _| helped.lost());
     }
     fn call(&mut self, s: &mut State, node: N) {

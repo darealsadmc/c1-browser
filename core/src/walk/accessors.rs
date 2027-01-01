@@ -50,6 +50,10 @@ impl<E: Eyes> Walk<'_, E> {
         let head = s.constant(head);
         s.add(Node::two(Op::Two(Sign::Add), head, key, name))
     }
+    fn loses_accessor(&mut self) {
+        let what = self.state.words.of("an accessor");
+        self.eyes.lost(&mut self.state, Some(what));
+    }
     fn accessor_place(&mut self, is_setter: bool, object: N, key: N) -> Place {
         let key = self.accessor_key(is_setter, key);
         self.state.place(object, key)
@@ -72,11 +76,11 @@ impl<E: Eyes> Walk<'_, E> {
                 match (parameters, s.v(*key)) {
                     (Some(2), Val::Text(_)) => [NONE, first],
                     (Some(_), Val::Text(_)) => [first, NONE],
-                    _ => return self.eyes.lost(&mut self.state, None),
+                    _ => return self.loses_accessor(),
                 }
             }
             [first, second] if matches!(s.v(*key), Val::Text(_)) => [first, second],
-            _ => return self.eyes.lost(&mut self.state, None),
+            _ => return self.loses_accessor(),
         };
         for (node, is_setter) in both.into_iter().zip([false, true]) {
             if node == NONE || matches!(self.state.v(node), Val::Null) {

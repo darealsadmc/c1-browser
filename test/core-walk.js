@@ -478,8 +478,8 @@ class Listener {
         hear('surprise', [object, key], [ofValue(v), yes(isNew)]);
         if (!isNew) this.helpQuietly((helped) => helped.surprise(object, key));
       },
-      lost: () => {
-        hear('lost', []);
+      lost: (_, node) => {
+        hear('lost', [], [yes(node)]);
         this.helpQuietly((helped) => helped.lost());
       },
       call: (node) => {
