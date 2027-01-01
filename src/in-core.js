@@ -44,7 +44,10 @@ function compiled(bytes) {
     throw new Error('this C1 is older than its interface and does not run c1-core.wasm: it needs a newer build', { cause: e }); // prettier-ignore
   }
 }
+const MISSING =
+  'c1-core.wasm is missing, the analysis in Rust. In core/: cargo build --release -p c1-core-wasm --target wasm32-unknown-unknown'; // prettier-ignore
 function begun(at) {
+  if (!at) throw new Error(MISSING);
   if (known.at !== at) [known, idle] = [{ at, module: compiled(readCore(at)) }, null];
   let places = [];
   // What is worked on: { traces: [{ steps, ended, isStopped }], goesOn, asks, does }

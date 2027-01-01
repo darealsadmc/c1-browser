@@ -81,11 +81,6 @@ const ASK = {
   }),
   try: ([script, file]) => ({ script, code: file && fs.readFileSync(file, 'utf8') }),
   value: (rest) => ({ ...single(rest), argument: numbered(after(rest)) }),
-  vm: ([recording, show], o) => ({
-    ...{ recording, show, against: o.against, fetch: o.fetch, slot: o.slot, as: o.as },
-    ...{ more_ways: o['more-ways'] },
-    ...all(o, ['step', 'run', 'opcode', 'dispatcher', 'layer', 'thread', 'after', 'limit']),
-  }),
   watch: ([url], o) => ({ url, seconds: Number(o.seconds ?? 15), headless: o.headless }),
   'what-if': ([id, api, value, call], o) => ({
     id: Number(id),
@@ -106,6 +101,7 @@ const RENAMED = {
 
 // Their answer has code in it, which `--out FILE` writes into a file instead.
 const MOST = 100_000; // Lines
+const MOST_OF_VM = 5000; // In one answer; writeOut() of cli-run.js asks for the next ones
 const CODE = {
   compare_code: ([first, second], o) => ({ first, second, show: o.show ?? (o.out && 'code'), ...all(o, ['after']) }),
   deobfuscate: ([script], o) => {
@@ -116,6 +112,11 @@ const CODE = {
   extract: ([recording, event, field], o) => ({
     ...{ recording, event: numbered(event), field, show: o.show ?? (o.out ? 'file' : undefined), step: o.step },
     ...all(o, ['script', 'message']),
+  }),
+  vm: ([recording, show], o) => ({
+    ...{ recording, show: show ?? (o.out && 'code'), against: o.against, fetch: o.fetch, slot: o.slot, as: o.as },
+    ...{ more_ways: o['more-ways'] },
+    ...all(o, ['step', 'run', 'opcode', 'dispatcher', 'layer', 'thread', 'after']),
   }),
   wasm: ([module, show, fn], o) => ({
     ...{
@@ -140,6 +141,8 @@ export function askedBy(command, rest, o) {
   const input = CODE[command](rest, o);
   // What `check` and `run` of a module may list has a limit of its own.
   const isShort = command === 'wasm' && /^(check|run)$/.test(input.show);
-  const limit = o.out && !isShort ? MOST : numbered(o.limit);
+  let limit = numbered(o.limit);
+  if (o.out && command === 'vm') limit ??= MOST_OF_VM;
+  else if (o.out && !isShort) limit = MOST;
   return { name: command, input: { ...input, limit }, isCode: true };
 }

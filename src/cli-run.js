@@ -31,7 +31,14 @@ const { call, clear, close } = harness(store, { typed: false });
 const print = (text) => console.log(clear(text, rest));
 // Everything a page wrote is marked, unless a person asked for --plain.
 const ask = (name, input) => (o.plain ? call : harness(store, { typed: true }).call)(name, input);
-const tell = (result) => console.log(json(o.plain ? result : { about: RULE, result }, 2));
+// With --plain code stands below the rest, on lines of its own.
+function tell(result) {
+  const text = o.plain && result?.code?.text;
+  if (typeof text !== 'string') return console.log(json(o.plain ? result : { about: RULE, result }, 2));
+  const { code, ...about } = result;
+  const { text: _, ...more } = code;
+  console.log(`${json(Object.keys(more).length ? { ...about, code: more } : about, 2)}\n\n${printable(text)}`);
+}
 const say = async (name, input) => tell(await ask(name, input));
 // The code of an answer goes into --out FILE and its source map into --map FILE; the rest is printed. An answer without
 // code goes there whole, as JSON.
@@ -40,7 +47,14 @@ async function writeOut({ name, input }) {
   const { code, map, ...about } = answer;
   if (name === 'wasm' && code && about.more) throw new Error('The code is longer than 100,000 lines; name a function');
   if (!code) return writeWhole([name, input.show].filter(Boolean).join(' '), answer);
-  fs.writeFileSync(o.out, map ? `${code.text}\n//# sourceMappingURL=${nameIn(o.map)}\n` : code.text);
+  const parts = [code.text];
+  while (name === 'vm' && about.more) {
+    const part = await ask(name, { ...input, after: Number(/^after: (\d+)$/.exec(about.more)[1]) });
+    parts.push(part.code.text);
+    about.more = part.more;
+  }
+  const text = parts.join('\n');
+  fs.writeFileSync(o.out, map ? `${text}\n//# sourceMappingURL=${nameIn(o.map)}\n` : text);
   if (map) fs.writeFileSync(o.map, JSON.stringify({ ...JSON.parse(map.text), ...mapped(input.script) }));
   tell(about);
 }

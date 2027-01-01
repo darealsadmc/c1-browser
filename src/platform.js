@@ -74,17 +74,18 @@ export function computed() {
   return (user + system) / 1e6;
 }
 
-// The part of the analysis that is written in Rust, core/, as WASM. It lies with the files of the C1 page beside the
-// browser that a person uses, where scripts/interface.js puts it. C1_CORE names the target folder of a build, and the
-// tests use only that.
+// The part of the analysis that is written in Rust, core/, as WASM. C1_CORE names the target folder of a build, and the
+// tests use only that. Without it the one that was built in core/ counts, and then the one beside the browser that a
+// person uses, where scripts/interface.js puts it with the files of the C1 page.
 export const CORE = 'c1-core.wasm';
 export const BUILT = path.join('wasm32-unknown-unknown', 'release', 'c1_core_wasm.wasm');
 /** Where it lies, or null. */
 export function coreAt() {
   const isTest = process.env.NODE_TEST_CONTEXT !== undefined;
   const { C1_CORE = isTest ? '' : undefined, C1_SRC = 'C:\\src\\c1' } = process.env;
-  const at = C1_CORE === undefined ? path.join(C1_SRC, 'browser', 'c1-interface', CORE) : path.join(C1_CORE, BUILT);
-  return fs.existsSync(at) ? at : null;
+  const own = path.join(import.meta.dirname, '..', 'core', 'target', BUILT);
+  const places = C1_CORE === undefined ? [own, path.join(C1_SRC, 'browser', 'c1-interface', CORE)] : [path.join(C1_CORE, BUILT)]; // prettier-ignore
+  return places.find((at) => fs.existsSync(at)) ?? null;
 }
 export const readCore = (at) => fs.readFileSync(at);
 // Bytes that it may hold while it has nothing to do. WASM gives none back by itself.
