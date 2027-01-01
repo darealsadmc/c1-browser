@@ -523,6 +523,8 @@ pub struct Beside {
     pub views: HashMap<u32, Vec<u32>>,
     /// The same objects, and where they lie in their buffer
     pub shown: HashMap<u32, Shown>,
+    /// Number of a typed array -> how many entries the script made it with
+    pub lengths: HashMap<u32, f64>,
     /// `arguments` of which an entry was written, or a parameter that is another name for one, and its call
     pub shared_arguments: HashMap<u32, u64>,
     /// Texts that became code

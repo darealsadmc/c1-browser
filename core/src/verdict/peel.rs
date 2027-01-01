@@ -407,6 +407,8 @@ impl Peel<'_> {
         let told = own.iter().find(|(key, _)| matches!(key, Key::Name(name) if all.is_word(*name, "length")));
         let told = told.and_then(|(_, v)| if let Val::Number(n) = v { Some(*n) } else { None });
         let (told, read) = told.map_or_else(|| self.length_of(all, id, "length"), |n| (Some(n), 0.0));
+        let made = self.lifted.beside.lengths.get(&id).copied().filter(|n| *n <= MOST_TYPED);
+        let told = told.or(made.filter(|_| crate::repairs::are_on()));
         let mut entries = Vec::new();
         for (key, v) in own {
             if let Key::Index(n) = key {

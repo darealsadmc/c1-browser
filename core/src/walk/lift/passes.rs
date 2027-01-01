@@ -480,6 +480,7 @@ impl<'r> Lift<'r> {
             if s.is_code(v) {
                 lifted.code.insert(id);
             }
+            lifted.beside.lengths.extend(self.views.length(s, v).map(|length| (id, length)));
             let others = self.views.others(s, v).into_iter().filter_map(|other| told_id(s, other));
             let others: Vec<u32> = others.collect();
             if !others.is_empty() {

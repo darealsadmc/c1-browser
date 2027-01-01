@@ -101,6 +101,11 @@ impl ViewsOfBytes {
         };
         Some(Shown { store: u32::try_from(view.store).ok()?, size: self.stores[view.store].size, what, start, reach })
     }
+    /// How many entries a typed array was made with
+    pub fn length(&self, s: &State, object: Val) -> Option<f64> {
+        let size = self.new.get(&s.id_of(object)?).copied()??;
+        Some(size / size_of(s, object)?)
+    }
     /// It was made with bytes of its own, so it begins with the first of them.
     pub fn is_new(&mut self, s: &State, object: Val, size: Option<f64>) {
         if let Some(id) = s.id_of(object) {
