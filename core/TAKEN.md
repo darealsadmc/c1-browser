@@ -606,9 +606,9 @@ ways of all of them belong to one program. `test/core-more-ways.test.js` compare
 `core/src/walk/who_put.rs` says who put a value into an object of a VM when none of its instructions did. It walks
 through the trace once more with plain values and answers all questions together (`questions` takes them from the states
 of a lift). Entries of lists are kept for all lists, because `splice` hands them on, and names only for the objects that
-are asked about. `test/core-who-put.test.js` compares every read of random programs and every question of the VMs of the
-benchmark with `src/who-put.js`, and holds what is certain against a walk that knows nothing of both. It differs on
-purpose:
+are asked about. `test/core-who-put.test.js` has scripts whose right answer was set by hand, and holds every read of
+random programs and every question of the VMs of the benchmark against a walk that knows nothing of it,
+`test/link-judge.js`. It differs from `src/who-put.js` on purpose:
 
 - It counts single steps. `src/who-put.js` counts rows of them, and can answer with a read of the next step of the VM.
 - An object that was first seen after an unknown call was not changed by it.
@@ -622,8 +622,8 @@ purpose:
 
 `core/src/taint/around.rs` says what the code around a VM sent of what the VM gave it, from the lift that is in memory.
 `told` writes it as `src/purpose.js` and `src/vm-verbs.js` read it, with what the host says when it stopped the walk.
-`test/core-around.test.js` compares it with `src/sent-by-caller.js`. The V8 test program has no cookies and no requests, so
-which names count as those is only tested by themselves.
+`test/core-around.test.js` has scripts that send what the VM gave them or something else, each with what it has to say.
+The V8 test program has no cookies and no requests, so which names count as those is only tested by themselves.
 
 What `core/src/taint` says differently from `src/taint.js`, because it was repaired after the move.
 `test/core-sources.test.js` has a case for each, and the comparing tests leave such programs out (`isSameInBoth` of
