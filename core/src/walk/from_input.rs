@@ -1,5 +1,7 @@
-//! Which values of an interpreter came in, or were made of something that came in: src/from-input.js, where the rules
-//! are explained. The program of the VM can come in the same way and does not count.
+//! Which values of an interpreter came in, or were made of something that came in: what a function was called with
+//! before the VM began, everything in such an object, what is calculated from it, and what is found with it. The
+//! program of the VM can come in the same way and does not count. What an input only decides, by a branch, is not
+//! followed.
 
 use super::book::Book;
 use super::node::{Op, N, NONE};
@@ -9,7 +11,7 @@ use super::unproven::IsProgram;
 use super::words::What;
 use crate::formula::builtin::{is_function_of_language, is_standard};
 use crate::value::Val;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 /// Where a value came in
 #[derive(Clone, Copy, Debug)]
@@ -31,7 +33,7 @@ impl PartialEq for Source {
 }
 #[derive(Default)]
 pub struct FromInput {
-    registers: HashMap<(u64, u32), Source>,
+    registers: Table<(u64, u32), Source>,
     cells: Table<Place, Source>,
     within: Table<Holder, Table<Place, Val>>, // What was put into an object before the VM ran
     known: Book<Source>,

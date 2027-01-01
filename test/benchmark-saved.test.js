@@ -9,7 +9,6 @@ import { changesSince, numbersOf } from '../bench/benchmark/numbers.js';
 import { heldAgainst, namesOf, readSaved } from '../bench/benchmark/saved.js';
 import { valuesOf } from '../bench/benchmark/says.js';
 import { compile } from '../bench/compile.js';
-import { CALC } from '../src/shadow.js';
 import { traceOf } from '../src/step-traces.js';
 import { skip } from './hook.js';
 import { LOOP, folderOf, traceFile } from './vm-loop.js';
@@ -37,14 +36,18 @@ test('the same recording gives the same numbers, and one of which less is read g
   assert.equal(worse, true);
 });
 
-// `(a >>> b) | 0` agrees with itself: formulas, answers and the state stay as they are.
-test('a mistake in the table of calculations is seen against the values of V8', { skip }, async (t) => {
+// A wrong calculation agrees with itself: formulas, answers and the state stay as they are. Here the recorded code says
+// `>>` where V8 had run `>>>`, which is the same as a wrong line in the table.
+test('a mistake in the table of calculations is seen against the values of V8', { skip }, async () => {
   const [records] = await traceOf(hash, undefined, undefined, undefined, { isWhole: true });
   const right = valuesOf(records);
   assert.equal(right.odd, 0);
   assert.ok(right.compared > 100);
-  t.mock.method(CALC, '>>>', (a, b) => (a >>> b) | 0);
-  const wrong = valuesOf(records);
+  const mistaken = records.map((r) => {
+    const value = r.fields.value?.replaceAll?.('"ShiftRightLogical', '"ShiftRight');
+    return r.kind === 'FunctionCode' ? { ...r, fields: { ...r.fields, value } } : r;
+  });
+  const wrong = valuesOf(mistaken);
   assert.ok(wrong.odd > 0);
   const numbers = (values) => numbersOf([{ name: 'a', part: 'own', values }]);
   assert.equal(changesSince(numbers(right), numbers(wrong)).worse, true);

@@ -109,6 +109,25 @@ test('the answer of a database names the call that asked for it', () => {
   assert.deepEqual(answer.mark, [7, 1, 6], 'the value is in the record of the answer');
 });
 
+test('what is read from a stream in parts is one answer', () => {
+  const call = { api: 'Response', name: 'get body', edge: 4, value: NOTHING, valueKind: 'object ReadableStream' };
+  const part = (value, flags) => ['ApiAnswer', { edge: 4, result: 1, value: Buffer.from(value), flags }];
+  const read = (...answers) => {
+    const session = new Session();
+    session.feed(recording([['ApiCall', { ...call, stack: at(2) }], ...answers]));
+    const given = session.items.filter((i) => i.how === 'was answered');
+    return given.map((i) => [String(session.raws.get(i.id).value), i.mark.at(-1)]);
+  };
+  assert.deepEqual(
+    read(part('{"a":', 1)).map(([value]) => value),
+    ['{"a":'],
+    'what came by now',
+  );
+  const [[value, first], ...others] = read(part('{"a":', 1), part('1}', 1), part('', 0), part('late', 0));
+  assert.deepEqual([value, others], ['{"a":1}', []]);
+  assert.equal(first, read(part('{"a":', 1))[0][1], 'it stays the same event when more comes');
+});
+
 test('what a database keeps is a secret, and the names of its entries are not', (t) => {
   assert.ok(isStore('IDBObjectStore.put') && isStore('IDBRequest.get result') && !isStore('IDBFactory.open'));
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'c1-calls-'));

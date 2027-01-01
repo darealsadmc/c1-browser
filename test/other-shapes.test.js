@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import vm from 'node:vm';
 import { Ref } from './analysis.js';
-import { skip } from './core.js';
+import { skip } from './built-core.js';
 import { checkedOn } from './made-up-runs.js';
 
 const [RESULT, INNER] = [7, 8];

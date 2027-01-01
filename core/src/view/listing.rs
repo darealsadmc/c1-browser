@@ -1,5 +1,4 @@
-//! How a VM is written down for a person: values, and the program as rows. The same as listingRows() and valueText() in
-//! src/vm-listing.js. All texts can hold what a page wrote.
+//! How a VM is written down for a person: values, and the program as rows. All texts can hold what a page wrote.
 
 use super::opcodes::{self, Shown};
 use super::out::{Out, Record};
@@ -39,7 +38,7 @@ pub struct Row {
     pub short: String,
     pub count: usize,
     pub is_explained: bool,
-    /// What was not worked out, see src/open-parts.js
+    /// What was not worked out, see decompile/open_parts.rs
     pub open: Vec<String>,
     pub next: Vec<Next>,
 }
@@ -75,7 +74,7 @@ pub fn value_text(all: &mut Formulas, lifted: &Lifted, v: Option<Val>) -> String
             format!("<{}>", text.trim())
         }
         Some(v) => {
-            let text = all.texts.text_of(v);
+            let text = all.text_of_value(v);
             cut(all.written(text))
         }
     }
@@ -195,7 +194,7 @@ pub fn rows(all: &mut Formulas, lifted: &Lifted, explained: &Explained, program:
                     _ => text,
                 },
                 Some(Use::Cell) => {
-                    let plain = v.filter(|v| v.is_plain()).map(|v| all.texts.text_of(v));
+                    let plain = v.filter(|v| v.is_plain()).map(|v| all.text_of_value(v));
                     let plain = plain.map(|plain| all.written(plain));
                     let mut named = own.iter().filter_map(|name| Some(name.name.clone() + plain.as_ref()?));
                     named.find(|name| has_word(&does, name)).unwrap_or_else(|| format!("[{text}]"))

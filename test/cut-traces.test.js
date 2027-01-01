@@ -9,7 +9,7 @@ import { programs } from '../bench/programs.js';
 import { stepsOf } from '../src/shadow.js';
 import { traceOf } from '../src/step-traces.js';
 import { vmOpener } from '../src/vm-recording.js';
-import { skip as noCore } from './core.js';
+import { skip as noCore } from './built-core.js';
 import { skip as noHook } from './hook.js';
 
 const options = { skip: noHook || noCore };

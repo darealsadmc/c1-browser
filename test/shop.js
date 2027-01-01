@@ -60,7 +60,7 @@ export class Site {
   request(
     stack,
     url,
-    { method = 'GET', body = '', answer = '', headers = '', got = '', status = 200, frame, packed } = {},
+    { method = 'GET', body = '', answer = '', headers = '', got = '', status = 200, error = 0, frame, packed } = {},
   ) {
     const task = ++this.#requests;
     const [sent, received] = [Buffer.from(body), Buffer.from(answer)];
@@ -68,10 +68,10 @@ export class Site {
     this.add('NetworkRequest', { task, request: `R.${task}`, process: 7, url, method }, NETWORK);
     this.add('NetworkRequest', { task, method, headers }, NETWORK);
     if (sent.length) this.add('NetworkData', { task, flags: 1, offset: 0, value: sent }, NETWORK);
-    this.add('NetworkResponse', { task, result: status, headers: got }, NETWORK);
+    if (status) this.add('NetworkResponse', { task, result: status, headers: got }, NETWORK);
     if (packed) this.add('NetworkResponse', { task, encoding: packed }, NETWORK);
     if (received.length) this.add('NetworkData', { task, offset: 0, value: received }, NETWORK);
-    return this.add('NetworkEnd', { task, result: 0, total: received.length, count: sent.length }, NETWORK);
+    return this.add('NetworkEnd', { task, result: error, total: received.length, count: sent.length }, NETWORK);
   }
   cookie(stack, line) {
     const [name, value] = line.split(';')[0].split('=');

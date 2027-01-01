@@ -1,7 +1,6 @@
-//! Whether a decompiled program does what its script does with inputs that nobody recorded: `tryNewInputs` of
-//! src/trial.js. Both run in the V8 test program with the same changed inputs, and what the function of the interpreter
-//! gives is compared. An input that leads to code which the recording does not hold stops the program: that is counted,
-//! and says nothing.
+//! Whether a decompiled program does what its script does with inputs that nobody recorded: Both run in the V8 test
+//! program with the same changed inputs, and what the function of the interpreter gives is compared. An input that
+//! leads to code which the recording does not hold stops the program: that is counted, and says nothing.
 //!
 //! A trial finds what is wrong for one of its inputs. What is wrong only in a small range that none of them meets stays
 //! unseen, so an agreement is no proof.

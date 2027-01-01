@@ -1,6 +1,5 @@
-//! Instructions that no step ever reached. The recording has a copy of the whole program (or the program is a text), and
-//! what each opcode does is known from other places, so these can be read as well. They were never tested. The same as
-//! src/never-ran.js.
+//! Instructions that no step ever reached. The recording has a copy of the whole program (or the program is a text),
+//! and what each opcode does is known from other places, so these can be read as well. They were never tested.
 
 use super::beginning::Here;
 use super::{is_explained, Bytes, Instructions, Node, NodeId, Spot, WayId};

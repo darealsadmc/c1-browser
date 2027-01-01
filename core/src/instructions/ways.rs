@@ -1,5 +1,4 @@
 //! What lay around a run of a function when it began, and by which way an object is reached from one that has a name.
-//! The same as `wayTo`, `isSetUp`, `isOfInterpreter` and `memoryAt` in src/guests.js.
 
 use super::beginning::{in_time, Beginning};
 use super::fixed::id_of;

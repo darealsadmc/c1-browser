@@ -1,5 +1,5 @@
-//! Whoever asks for a walk: a page, Node or a test. It has the steps of the trace and hands them over piece by piece, so
-//! that a long trace is not in memory twice, and it decides whether the work goes on.
+//! Whoever asks for a walk: a page, Node or a test. It has the steps of the trace and hands them over piece by piece,
+//! so that a long trace is not in memory twice, and it decides whether the work goes on.
 
 use crate::taint::origins::Fields;
 use std::rc::Rc;

@@ -1,5 +1,5 @@
-//! The bytecodes of all functions as numbers. JavaScript writes them down from `Program` of src/step-check.js, see
-//! test/core.js, so what a name of a bytecode means is said in one place only.
+//! The bytecodes of a function as numbers, for the reader that checks each step, and the reader of the numbers that
+//! JavaScript hands over.
 
 use crate::fault::Fault;
 use crate::steps::{CALCULATE, CHANGE, COMPARE, FIXED, LAST, TYPE, WITH_NUMBER};
@@ -7,11 +7,9 @@ use crate::value::big::Big;
 use crate::value::{Texts, Val, SIGNS, TYPES};
 use std::collections::HashMap;
 
-pub const MAGIC: u32 = 0x3254_3143; // "C1T2"
 pub(crate) const NO_REGISTER: i32 = i32::MIN;
 
 const SHORT: Fault = Fault::Tables("they end too early");
-const MOST_SLOTS: usize = 1 << 20;
 
 /// Reads the little numbers of a file from its beginning to its end.
 pub struct Bytes<'a> {
@@ -44,11 +42,6 @@ impl<'a> Bytes<'a> {
     }
     pub fn float(&mut self) -> Result<f64, Fault> {
         Ok(f64::from_bits(self.long()?))
-    }
-    fn many(&mut self, count: usize) -> Result<Vec<i32>, Fault> {
-        let size = count.checked_mul(4).ok_or(SHORT)?;
-        let bytes = self.take(size)?;
-        Ok(bytes.chunks_exact(4).map(|b| i32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect())
     }
     pub fn text(&mut self) -> Result<Vec<u16>, Fault> {
         let size = self.number()? as usize;
@@ -86,7 +79,6 @@ pub struct Program {
     pub slots: usize,
     pub does: Vec<u8>,
     pub flags: Vec<u8>,
-    pub jumps: Vec<u8>,
     pub next: Vec<i32>,
     pub x: Vec<i32>,
     pub y: Vec<i32>,
@@ -137,63 +129,6 @@ impl Program {
     }
 }
 
-/// All functions by their number in the trace.
-pub fn programs(bytes: &mut Bytes, texts: &mut Texts) -> Result<HashMap<u32, Program>, Fault> {
-    if bytes.number()? != MAGIC {
-        return Err(Fault::Tables("these are no tables of C1"));
-    }
-    let mut things = 0;
-    let mut all = HashMap::new();
-    for _ in 0..bytes.number()? {
-        let number = bytes.number()?;
-        let size = bytes.number()? as usize;
-        let slots = bytes.number()? as usize;
-        if slots > MOST_SLOTS {
-            return Err(Fault::Tables("a function with too many registers"));
-        }
-        let does = bytes.take(size)?.to_vec();
-        let flags = bytes.take(size)?.to_vec();
-        let jumps = bytes.take(size)?.to_vec();
-        let next = bytes.many(size)?;
-        let (x, y, z) = (bytes.many(size)?, bytes.many(size)?, bytes.many(size)?);
-        let count = bytes.number()? as usize;
-        let parameters = bytes.many(count)?;
-        let names = bytes.many(slots)?;
-        let mut lists = HashMap::new();
-        for _ in 0..bytes.number()? {
-            let offset = bytes.number()?;
-            let count = bytes.number()? as usize;
-            lists.insert(offset, bytes.many(count)?);
-        }
-        let mut constants = Vec::new();
-        for _ in 0..bytes.number()? {
-            // Whoever only checks leaves a BigInt to V8.
-            let v = bytes.constant(texts, &mut things)?;
-            constants.push(if matches!(v, Val::BigInt(_)) { Val::Other } else { v });
-        }
-        let program = Program { number, slots, does, flags, jumps, next, x, y, z, parameters, names, lists, constants };
-        program.check()?;
-        all.insert(number, program);
-    }
-    Ok(all)
-}
-/// All that a reader needs beside the steps
-pub struct Tables {
-    pub programs: HashMap<u32, Program>,
-    pub texts: Texts,
-    /// Long texts that a trace may have the beginning of, and those that only the source has
-    pub constants: Vec<u32>,
-    pub in_source: Vec<u32>,
-}
-impl Tables {
-    pub fn read(bytes: &[u8]) -> Result<Self, Fault> {
-        let (bytes, mut texts) = (&mut Bytes::new(bytes), Texts::new());
-        let programs = programs(bytes, &mut texts)?;
-        let constants = long_texts(bytes, &mut texts)?;
-        let in_source = long_texts(bytes, &mut texts)?;
-        Ok(Tables { programs, texts, constants, in_source })
-    }
-}
 /// Texts for which a trace may have the beginning only.
 pub fn long_texts(bytes: &mut Bytes, texts: &mut Texts) -> Result<Vec<u32>, Fault> {
     (0..bytes.number()?).map(|_| Ok(texts.add(bytes.text()?))).collect()

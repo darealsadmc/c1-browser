@@ -1,4 +1,4 @@
-//! Whether the pieces of code that numbers pick have to do with one another, as src/ordinary-picks.js asks it. An
+//! Whether the pieces of code that numbers pick have to do with one another. An
 //! instruction of a VM works on what others left in the registers or on the stack, or it says where to go on. A list of
 //! templates, renderers or loaders looks the same from outside, but each piece only takes its own entry, and the loop
 //! puts the results together: `out = out + …` is there for every number alike.
@@ -190,7 +190,7 @@ fn uses_of(all: &mut Formulas, written: &mut Written, x: &Stretch, left: &Left, 
                     Item::Formula(other) if all.is(*other, Kind::NUM) => beside.push(written.text(all, *other)),
                     Item::Formula(_) => {}
                     Item::Value(v) => {
-                        let text = all.texts.text_of(*v);
+                        let text = all.text_of_value(*v);
                         beside.push(all.written(text).into());
                     }
                     Item::BigInt(digits) => beside.push(all.written(*digits).into()),

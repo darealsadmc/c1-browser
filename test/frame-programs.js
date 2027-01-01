@@ -1,8 +1,8 @@
-// Random programs of an interpreter that keeps what belongs to a call in a list of its own, as src/call-frames.js gets
-// them, and what they do when they run: before, with the list, and after, with functions that have parameters.
+// Random programs of an interpreter that keeps what belongs to a call in a list of its own, as
+// core/src/flow/frames/mod.rs gets them, and what they do when they run: before, with the list, and after, with
+// functions that have parameters.
 import { randomFrom } from '../bench/blind/random.js';
-import { isNum } from '../src/flow.js';
-import { num } from '../src/formula.js';
+import { isNum, num } from '../src/formula.js';
 import { CALC } from '../src/shadow.js';
 import { read, readBlocks } from './read-told.js';
 import { toldBlocks } from './told-programs.js';

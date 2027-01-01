@@ -1,7 +1,6 @@
 //! What an instruction carries with it. Protections mask each program byte with a key that changes at every read, so an
 //! operand is not a byte but a calculation. Whatever is made only of program bytes, addresses and such a key is one
-//! operand here, with one value at each address, and the key itself is no part of the program. The same as `Operands`
-//! in src/operands.js.
+//! operand here, with one value at each address, and the key itself is no part of the program.
 
 use super::{name_in, variables_in, Opcode, Way};
 use crate::formula::kind::Kind;

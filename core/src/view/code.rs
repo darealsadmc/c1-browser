@@ -1,5 +1,5 @@
-//! The code of a run with all that C1 says about it: what decompile() of src/decompile.js gives, without formulas. `listing`
-//! has the instructions without what they do, which listing.rs says. `inner`: see `script`.
+//! The code of a run with all that C1 says about it: what decompile/program.rs gives, without formulas.
+//! `listing` has the instructions without what they do, which listing.rs says. `inner`: see `script`.
 
 use super::listing::value_text;
 use super::opcodes::told_opcode;
@@ -32,8 +32,8 @@ pub fn algorithm(one: &Algorithm) -> Record {
         .with_some("notCompared", unknown.map(|all| texts(all)))
         .with_some("pc", one.pc)
 }
-/// The program as a script that starts it, which is how C1 looks into a VM whose program is a VM: `scriptOf` of
-/// src/peel.js. `unknown`: what the recording does not hold of it
+/// The program as a script that starts it, which is how C1 looks into a VM whose program is a VM: `unknown`: what the
+/// recording does not hold of it
 pub fn script(all: &mut Formulas, lifted: &Lifted, program: &Program) -> Record {
     script_of(all, lifted, program).0
 }

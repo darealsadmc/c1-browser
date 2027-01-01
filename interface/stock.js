@@ -45,3 +45,35 @@ export class Stock {
     return this.#open[kind];
   }
 }
+
+// Filters whose answers are kept: the one in use, the same without a button of Network, the same without what is muted,
+// and the one before.
+const FILTERS = 4;
+
+/** What a filter leaves of the events. An event is looked at once for each filter, and again when it has changed. */
+export class Passed {
+  #filters = new Map(); // Name -> { from, seen: the events by number, passes, made: list -> what it leaves of it }
+
+  /**
+   * The events of `items` that `fits`: the same list for the same `items`. `name` stands for the filter, and `from` has
+   * whatever else its answer depends on, compared piece by piece.
+   */
+  of(items, name, from, fits) {
+    let known = this.#filters.get(name);
+    if (!known || from.some((one, n) => one !== known.from[n]))
+      known = { from, seen: [], passes: [], made: new WeakMap() };
+    this.#filters.delete(name);
+    this.#filters.set(name, known); // The one that was used last is at the end
+    if (this.#filters.size > FILTERS) this.#filters.delete(this.#filters.keys().next().value);
+    const { seen, passes, made } = known;
+    const passesNow = (i) => {
+      if (seen[i.id] !== i) [seen[i.id], passes[i.id]] = [i, fits(i)];
+      return passes[i.id];
+    };
+    if (!made.has(items)) made.set(items, items.filter(passesNow));
+    return made.get(items);
+  }
+  forget() {
+    this.#filters.clear();
+  }
+}

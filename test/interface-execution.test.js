@@ -44,7 +44,7 @@ test('the tree numbers what a script did inside the functions that did it', { sk
   assert.deepEqual(steps, ['hardwareConcurrency', width, width, width, '/in', 'hardwareConcurrency']);
 
   // A closed function hides what is in it and nothing else.
-  await c1(`[...document.querySelectorAll('.row[data-type=function]')].find((r) => /gather/.test(r.innerText)).querySelector('.turn').click()`); // prettier-ignore
+  await c1(`[...document.querySelectorAll('#view .row[data-type=function]')].find((r) => /gather/.test(r.innerText)).querySelector('.turn').click()`); // prettier-ignore
   const less = await until(
     'it to close',
     () => c1(rows),
@@ -66,7 +66,7 @@ test(
     await c1(press('Stacks'));
     const digest = createHash('sha256').update(BODY).digest('hex');
     await until('the stack that sent', () => c1(rows), (r) => r.some(([, s]) => /^post ← main/.test(s) && s.includes(digest.slice(0, 8)))); // prettier-ignore
-    await c1(`[...document.querySelectorAll('.row')].find((r) => /^post ← main/.test(r.innerText)).click()`);
+    await c1(`[...document.querySelectorAll('#view .row')].find((r) => /^post ← main/.test(r.innerText)).click()`);
     await until(
       'the whole digest',
       () => c1(`document.getElementById('detail').innerText`),
@@ -95,7 +95,7 @@ test('what a view shows is copied as exact rows', { skip, timeout: 60000 }, asyn
     (r) => r.some(([, s]) => /Screen\.width/.test(s)),
   );
   const copy = async () => {
-    await c1(press('Columns'));
+    await c1(`document.querySelector('#view [aria-label="Columns"]').click()`);
     await c1(press('Copy JSONL'));
     const text = await c1('window.copied');
     return (text ?? '').split('\n').filter(Boolean).map((l) => JSON.parse(l)); // prettier-ignore

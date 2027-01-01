@@ -1,5 +1,6 @@
 // Small VMs that hide their opcode behind loops and getters: with switches instead of functions, few instructions, or
-// instructions of one length. src/call-sites.js does not count them as a dispatcher, so the formulas have to find them.
+// instructions of one length. core/src/walk/call_sites.rs does not count them as a dispatcher, so the formulas have to
+// find them.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { traceOf } from '../src/step-traces.js';

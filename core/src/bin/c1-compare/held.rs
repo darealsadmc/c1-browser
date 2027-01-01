@@ -1,4 +1,4 @@
-//! What the VM held at every step, as heldOf() of test/whole-lifts.js writes it.
+//! What the VM held at every step, as JSON.
 
 use crate::whole::{list, number, place, value, word};
 use c1_core::formula::Formulas;

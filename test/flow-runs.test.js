@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { num } from '../src/formula.js';
-import { answersOf, skip } from './core.js';
+import { answersOf, skip } from './built-core.js';
 import { behaviour, cases, lineOf, SHARED, writtenAs } from './flow-programs.js';
 import { read, readBlocks, readCode } from './read-told.js';
 import { sameAsStored } from './stored.js';

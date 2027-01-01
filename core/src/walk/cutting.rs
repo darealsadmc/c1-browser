@@ -1,5 +1,4 @@
-//! What the lift remembers from one step of a VM to the next, and which of the functions that run is the interpreter:
-//! `Handlers`, `EachStep`, `interpreterAmong` and `withLoopAround` of src/lift.js.
+//! What the lift remembers from one step of a VM to the next, and which of the functions that run is the interpreter.
 
 use super::before_run::Spot;
 use super::code::{Code, Does};

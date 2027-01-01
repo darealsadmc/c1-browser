@@ -8,7 +8,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { functionTexts, isClosed } from '../src/named-functions.js';
 import { isFunction, parse, walk } from '../src/scopes.js';
-import { programOf, skip } from './core.js';
+import { programOf, skip } from './built-core.js';
 
 const OWN = ['../src', '.'].map((folder) => new URL(`${folder}/`, import.meta.url));
 // Each way to write a function, and what one can use of the place it stands in

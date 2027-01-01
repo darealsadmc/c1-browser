@@ -7,7 +7,7 @@ import { serveInterface } from '../scripts/interface.js';
 import { readRecording } from '../src/recording.js';
 import { recordBytes } from '../src/record-writer.js';
 import { skip as noBrowser, start, until } from './c1-page.js';
-import { skip as noCore } from './core.js';
+import { skip as noCore } from './built-core.js';
 import { skip as noHook } from './hook.js';
 import { Site } from './shop.js';
 import { LOOP, folderOf, traceFile } from './vm-loop.js';
@@ -16,7 +16,7 @@ import { PROGRAMS, vm } from './window-vm.js';
 const skip = noBrowser || noHook;
 const rows = (name) => `[...document.querySelectorAll('[data-grid="${name}"] .row')].map((r) => r.innerText.replace(/\\s+/g, ' ').trim())`; // prettier-ignore
 const part = (name) =>
-  `[...document.querySelectorAll('.chips button')].find((b) => b.textContent.startsWith('${name}')).click()`;
+  `[...document.querySelectorAll('#view .chips button')].find((b) => b.textContent.startsWith('${name}')).click()`;
 const tab = (name) => `[...document.querySelectorAll('#tabs button')].find((b) => b.textContent.startsWith('${name}')).click()`; // prettier-ignore
 const key = (k) => `dispatchEvent(new KeyboardEvent('keydown', { key: '${k}' }))`;
 
@@ -276,7 +276,7 @@ test('what the program takes for granted stands before it', { skip, timeout: 600
   // The number stays in sight in every part, and leads to the list.
   await c1(`document.querySelector('.sure').click()`);
   await until('it again beside the state', () => c1(`document.querySelector('.texts')?.innerText`), (s) => /Taken for granted: \d+ condition/.test(s)); // prettier-ignore
-  const chip = `[...document.querySelectorAll('.chips button')].find((b) => /^Taken for granted \\d+$/.test(b.innerText))`;
+  const chip = `[...document.querySelectorAll('#view .chips button')].find((b) => /^Taken for granted \\d+$/.test(b.innerText))`;
   assert.ok(await c1(`!!${chip}`));
   await c1(`document.querySelector('.texts .caution button').click()`);
   const all = await until('the list', () => c1(rows('vm-granted')), (r) => r.length > 0); // prettier-ignore

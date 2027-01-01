@@ -1,5 +1,4 @@
-//! Where another input can go into a script, and which parts of its program come from there. The same as
-//! src/trial-entry.js.
+//! Where another input can go into a script, and which parts of its program come from there.
 //!
 //! A program takes the registers and lists as they stood when the VM began, and not what the script was called with. So
 //! one of the functions that the VM began in is taken, the outermost one that will do, and followed from its beginning

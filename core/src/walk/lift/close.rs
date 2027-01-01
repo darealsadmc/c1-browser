@@ -1,5 +1,4 @@
-//! The end of a stretch: which conditions, effects and calls it had, as formulas. `close` of src/lift.js and what it
-//! needs.
+//! The end of a stretch: which conditions, effects and calls it had, as formulas.
 
 use super::super::counted::counted_from;
 use super::super::names::{place_name, PlaceName};
@@ -216,8 +215,8 @@ impl Lift<'_> {
         let meetings = self.stretch().meetings.clone();
         for Meeting { read, written, is_over, is_write } in meetings {
             let keys = [self.formula(s, read, next, 0), self.formula(s, written, next, 0)];
-            let hangs_on_next = next != NONE && (contains(s, read, next) || contains(s, written, next));
-            if hangs_on_next || are_same(&mut self.all, keys[0], keys[1]).is_some() {
+            let hangs_on_next = || next != NONE && (contains(s, read, next) || contains(s, written, next));
+            if are_same(&mut self.all, keys[0], keys[1]).is_some() || hangs_on_next() {
                 continue;
             }
             let f = self.all.make_as(Kind::SAME, &keys.map(Item::Formula));
@@ -388,7 +387,8 @@ impl Lift<'_> {
             }
         }
     }
-    // What says which entries of the program were decoded already, see src/remembered.js, and is asked for nothing else.
+    // What says which entries of the program were decoded already, see remembered.rs, and is asked for nothing
+    // else.
     pub(super) fn is_note(&self, s: &State, n: N) -> bool {
         let notes = self.chosen.memories.as_ref().map(|memories| &memories.notes);
         n != NONE && notes.is_some_and(|notes| s.id_of(s.v(n)).is_some_and(|id| notes.all.contains(&id)))

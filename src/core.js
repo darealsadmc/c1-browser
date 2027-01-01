@@ -76,7 +76,7 @@ export class Writer {
     return this.#bytes.subarray(0, this.#at);
   }
 }
-export function operandOf(operand) {
+function operandOf(operand) {
   if (typeof operand === 'number') return [operand > 0x7fffffff ? 1 : 0, operand];
   if (SPECIAL.includes(operand)) return [2, SPECIAL.indexOf(operand)];
   const [, kind, n] = /^([ra])(\d+)$/.exec(operand);
@@ -277,8 +277,6 @@ function ask(records, verb, to, stages, host) {
 }
 /** Who looked for the functions that decode texts: `Rust`, or `JavaScript` and why the core gave no answer. */
 export const searchedBy = (records) => asked.get(records)?.decoders;
-/** The same for the place that picks the code of the next instruction. */
-export const pickerFoundBy = (records) => asked.get(records)?.dispatcher;
 /** What decodersOf() of src/decoders.js gives, or null if the core did not say it. */
 export function decodersFrom(records, most = Infinity) {
   const byNumber = codesOf(records);
@@ -348,9 +346,9 @@ function readDecoders(from, records, codes, most) {
   };
 }
 /**
- * What findDispatch() of src/lift.js gives, as { dispatch, unwatched }, or null if the core did not say it. `ended`:
- * words for why it did not look through all of the trace, and `until`: the last step that it saw then. `decoders`: what
- * decodersOf() gives for the same steps.
+ * Where a script picks the code that runs next, see core/src/walk/dispatch.rs: { dispatch, unwatched }, or null if the
+ * core did not say it. `ended`: words for why it did not look through all of the trace, and `until`: the last step that
+ * it saw then. `decoders`: what decodersOf() gives for the same steps.
  */
 export function dispatchFrom(records, decoders, how) {
   const byNumber = codesOf(records);
@@ -377,16 +375,6 @@ export function writeScripts(to, records) {
     else to.number(1, fields.script);
     to.text(fields.source);
   }
-}
-/** The question for a whole lift, `lifted` in core/src/walk/search.rs. `formulas`: how many instructions get some. */
-export function liftQuestion(records, decoders, { formulas = Infinity, ...how } = {}) {
-  const byNumber = codesOf(records);
-  const to = searchOf(records, byNumber, decoders, how);
-  writeStandard(to, records, byNumber);
-  to.long(Math.min(formulas, WHOLE));
-  writeScopes(to, records);
-  writeScripts(to, records);
-  return to.all();
 }
 // What the script calls its variables, by the number of their scope, the numbers of each program, and the names of its
 // functions
@@ -574,7 +562,7 @@ function readSlice(from, codes, again) {
 const HOW = [undefined, 'choice', 'maybe', 'value'];
 const NOBODY = 2 ** 32 - 1; // In the place of a value
 function readFollowed(from, records, codes, known) {
-  const [calls, steps, odd, refused] = [from.long(), from.long(), from.long(), from.long()];
+  const [calls, steps, compared, odd, refused] = Array.from({ length: 5 }, () => from.long());
   const stopped = from.number() === 1;
   const counts = () => from.many(() => [from.text(), from.long()]);
   const [unhandled, unwatched] = [Object.fromEntries(counts()), new Map(counts())];
@@ -623,7 +611,7 @@ function readFollowed(from, records, codes, known) {
   const read = new Map(from.many(() => [from.text(), new Set(longs())]));
   readForTheNext(from, records);
   const all = found.map(({ one }) => one);
-  return { handed, calls, read, steps, stopped, odd, unhandled, unwatched, refused, found: all };
+  return { handed, calls, read, steps, stopped, compared, odd, unhandled, unwatched, refused, found: all };
 }
 function readPlace(from, codes, more) {
   const head = () => `${from.number()}:${from.number()}`;

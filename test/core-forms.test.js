@@ -1,22 +1,25 @@
-// What the walk does only for whoever makes a program of its formulas, beside src/shadow.js:
+// What the walk does only for whoever makes a program of its formulas stays as it was stored:
 // forms.rs, classes.rs, accessors.rs and closures.rs of core/src/walk. Each
 // program has one form of the language that the trace says little about.
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import { statementsOf } from '../bench/mixed/index.js';
 import { traceOf } from '../src/step-traces.js';
-import { skip as noCore } from './core.js';
-import { compared, FOR_PROGRAMS } from './core-walk.js';
+import { skip as noCore } from './built-core.js';
+import { FOR_PROGRAMS, Kept, walked } from './core-walk.js';
 import { skip as noHook } from './hook.js';
 import { KINDS } from './one-instruction.js';
 
 const skip = noCore || noHook;
-async function same(source) {
+const kept = new Kept('forms');
+after(() => skip || kept.compare());
+async function walk(source) {
   const [records] = await traceOf(source);
   for (const [name, way] of Object.entries(FOR_PROGRAMS)) {
-    const found = compared(records, way);
-    assert.ok(found.isEqual, `${name}: ${found.eye} in step ${found.step}\n${JSON.stringify(found.lines, null, 1)}`);
-    assert.ok(found.core.events > 10 && !found.core.fault);
+    const said = walked(records, way);
+    // How deep that one gets depends on how much room the stack has.
+    const { events, fault } = source.includes('f(n + 1) + 1') ? said : kept.add(`${name}: ${source}`, said);
+    assert.ok(events > 10 && !fault, name);
   }
 }
 
@@ -334,12 +337,12 @@ const LENGTHS = {
     [i].map(g)[0]; } s;`,
 };
 for (const [name, source] of Object.entries({ ...FORMS, ...CLASSES, ...ACCESSORS, ...CLOSURES, ...FAILS, ...LENGTHS }))
-  test(`the core has the formulas of a program as JavaScript has them: ${name}`, { skip }, () => same(source));
+  test(`the core has the formulas of a program as before: ${name}`, { skip }, () => walk(source));
 
-test('the core has the formulas of random instructions as JavaScript has them', { skip }, async () => {
+test('the core has the formulas of random instructions as before', { skip }, async () => {
   const kinds = Object.values(KINDS);
   for (const seed of [1, 2, 3, 5, 7, 8, 9, 10, 11, 12, 13, 15]) {
     const { lines, end } = statementsOf(seed);
-    await same(`${kinds[seed % 2]([...lines, end].join(' '), '')}([5, 12, 7, 30], 6, 11)`);
+    await walk(`${kinds[seed % 2]([...lines, end].join(' '), '')}([5, 12, 7, 30], 6, 11)`);
   }
 });

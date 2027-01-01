@@ -1,5 +1,4 @@
-//! Lines that take the end off a list, written with pop() and push(). The same as `refills`, `pops` and `popsOf` in
-//! src/decompile.js, where it says why each of them is right.
+//! Lines that take the end off a list, written with pop() and push().
 
 use super::{made_of, Block, Statement};
 use crate::formula::kind::Kind;

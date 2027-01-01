@@ -40,7 +40,7 @@ taken for granted, or what is still open.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/overview-dark.webp">
-  <img alt="The overview of C1 for a demo page: activity over time, hosts, scripts and browser APIs" src="docs/media/overview-light.webp" width="100%">
+  <img alt="The overview of C1 for a demo page: requests over time, their answers, hosts and how long each took" src="docs/media/overview-light.webp" width="100%">
 </picture>
 
 ## How it works

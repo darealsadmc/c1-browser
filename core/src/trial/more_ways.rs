@@ -1,4 +1,4 @@
-//! The ways of more inputs in one program, as in src/more-ways.js. A recording holds only the ways that its own input
+//! The ways of more inputs in one program. A recording holds only the ways that its own input
 //! took. The trial with other inputs knows some that lead the program elsewhere: the script runs again with the
 //! recorded input and then with each of these, and as all of that is one recording, the ways of all runs belong to one
 //! program.

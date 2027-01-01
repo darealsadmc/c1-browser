@@ -1,6 +1,5 @@
-//! Whether a decompiled program does what its script does with inputs that nobody recorded: src/trial.js and what
-//! stands beside it. What is made here are texts of JavaScript and what their answers mean. Running them stays with the
-//! host.
+//! Whether a decompiled program does what its script does with inputs that nobody recorded. What is made here are texts
+//! of JavaScript and what their answers mean. Running them stays with the host.
 
 pub mod asks;
 pub mod choice;

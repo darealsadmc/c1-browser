@@ -1,4 +1,4 @@
-//! What a script read most by number, in a sentence for a person: the same as `mostReadText` of src/most-read.js.
+//! What a script read most by number, in a sentence for a person
 
 use crate::fault::Fault;
 use crate::formula::text::quoted;

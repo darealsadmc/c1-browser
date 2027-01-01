@@ -1,4 +1,4 @@
-//! A program as lines of code. The same as linesOf(), write() and what they call in src/decompile.js.
+//! A program as lines of code.
 
 use super::name_order::in_order_of_name;
 use super::names::{Is, Names};

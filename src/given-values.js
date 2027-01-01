@@ -11,7 +11,7 @@ import { isStandard } from './standard.js';
 const isObject = (v) => v instanceof Ref && v.what !== 'scope';
 // `Math` in `(function (m) { … })(Math)`: the script itself says which object it is. One that a branch picked is known
 // from the branch.
-export const isStandardObject = ({ op, args, v }) =>
+const isStandardObject = ({ op, args, v }) =>
   op === 'cell' && v instanceof Ref && args[0].v?.about === 'global' && args[1].op === 'const' && isStandard(args[1].v);
 // `'ab'.repeat(3)` and `atob('Zm9v')`: a built-in function that got nothing but plain values and gives the same for
 // them each time. What is in an object can be something else the next time.

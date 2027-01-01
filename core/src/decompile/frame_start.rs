@@ -1,5 +1,5 @@
 //! What an interpreter began a program with, as far as the frames of its calls may go by it: which lists are only its
-//! own, and the plain values that it set itself. The same as src/frame-start.js.
+//! own, and the plain values that it set itself.
 
 use crate::before::{Before, Passed};
 use crate::flow::frames::{Found, Start};
@@ -230,7 +230,6 @@ impl Start for FrameStart<'_> {
 }
 
 /// Constants that the interpreter keeps in a list which its code spells out, and in which it does nothing but look.
-/// The same as saidFor() in src/decompile.js.
 #[derive(Default)]
 pub struct Constants {
     /// The objects that the code does more with, once anybody asked. Nothing in it if one instruction could do

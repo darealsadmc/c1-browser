@@ -1,5 +1,4 @@
-//! What is known when a run is over: what lies in each place, and of which objects nobody can tell what they hold. The
-//! same as memoryAfter() of src/recorded-result.js.
+//! What is known when a run is over: what lies in each place, and of which objects nobody can tell what they hold.
 
 use crate::formula::kind::Kind;
 use crate::formula::Formulas;

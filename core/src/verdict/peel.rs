@@ -1,5 +1,5 @@
-//! The program of a VM as a script that runs by itself, with what it found in the recording. The same as src/peel.js
-//! and src/turns.js. Whoever asked runs it, and the core reads what it said.
+//! The program of a VM as a script that runs by itself, with what it found in the recording. Whoever asked runs it, and
+//! the core reads what it said.
 
 use super::comparison::{literal, typed_kind};
 use crate::formula::builtin::is_standard;
@@ -258,7 +258,15 @@ impl Peel<'_> {
             return name;
         }
         let is_list = length.is_some();
-        let length = length.and_then(|length| length.parse::<f64>().ok()).unwrap_or(0.0);
+        let mut all_in = self.contents_of(id);
+        let is_length = |key: &Key| matches!(key, Key::Name(name) if all.is_word(*name, "length"));
+        // It can have changed before the program began.
+        let told = all_in.iter().find(|(key, _)| is_list && is_length(key)).map(|(_, v)| *v);
+        let length = match told {
+            Some(Val::Number(n)) => n,
+            _ => length.and_then(|length| length.parse::<f64>().ok()).unwrap_or(0.0),
+        };
+        all_in.truncate(MOST);
         let count = text_of_number(length);
         let empty = if is_list { "[]" } else { "{}" };
         let made = match self.asked {
@@ -272,7 +280,7 @@ impl Peel<'_> {
             self.out.lines.push(format!("{name}.length = {count};"));
         }
         let (mut own, mut behind) = (Vec::new(), Vec::new());
-        for (key, v) in self.contents_of(id).into_iter().take(MOST) {
+        for (key, v) in all_in {
             if is_list && matches!(key, Key::Name(name) if all.is_word(name, "length"))
                 || self.is_built_in(all, is_list, key, v)
             {

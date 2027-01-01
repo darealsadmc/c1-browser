@@ -1,6 +1,7 @@
 // What a site runs on, as far as its answers say: delivery network, hosting, server, framework, protection. Every row
 // has the header, cookie name or path that says so. Only from the recording; nothing is asked of the site.
 import { cookiesSent } from './cookie-lines.js';
+import { errorOf } from './names.js';
 
 export const KINDS = ['Protection', 'Delivery', 'Hosting', 'Server', 'Framework'];
 
@@ -131,7 +132,7 @@ const isData = ({ headers = [], url }) =>
   headers.some(([k, v]) => /^content-type$/i.test(k) && /[/+](x-ndjson|json|grpc-web|protobuf)/i.test(v)) ||
   /\/(api|graphql|rest|rpc)(\/|$)/.test(new URL(url).pathname);
 
-/** The addresses that answer with data: [{ method, host, route, id, n, status: [..] }], ids in a path as `*`. */
+/** The addresses that answer with data: [{ method, host, route, id, n, status: [codes and errors] }], ids as `*`. */
 export function routesOf(items) {
   const rows = new Map();
   for (const item of items.filter(isWeb).filter(isData)) {
@@ -141,7 +142,8 @@ export function routesOf(items) {
     if (!rows.has(key)) rows.set(key, { method: item.method, host, route, id: item.id, n: 0, status: [] });
     const row = rows.get(key);
     row.n++;
-    if (item.status && !row.status.includes(item.status)) row.status.push(item.status);
+    for (const came of [item.status, errorOf(item)?.name])
+      if (came && !row.status.includes(came)) row.status.push(came);
   }
   return [...rows.values()].sort((a, b) => b.n - a.n);
 }

@@ -1,4 +1,4 @@
-//! What an instruction writes, and what its calls see of that: from `meet` to `putUnnamed` of src/lift.js.
+//! What an instruction writes, and what its calls see of that.
 
 use super::super::given::{Source, NOBODY};
 use super::super::node::{Node, Op, N, NONE};

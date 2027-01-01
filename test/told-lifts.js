@@ -1,4 +1,5 @@
-// What src/lift.js gives, as core/src/bin/c1-compare/lifts.rs reads it, and what src/explain.js makes of it.
+// What core/src/walk/lift/mod.rs gives, as core/src/bin/c1-compare/lifts.rs reads it, and what core/src/explain/mod.rs
+// makes of it.
 import { UNKNOWN } from '../src/formula.js';
 import { COPY } from '../src/scope-copies.js';
 import { isCode, OTHER, Ref } from '../src/shadow.js';

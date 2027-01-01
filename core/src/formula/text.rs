@@ -37,7 +37,7 @@ const DEEPEST: u32 = 2000;
 const MOST: u64 = 1 << 22;
 
 /// What the interpreter made with its own constructors and functions inherits its code, which no program holds.
-/// `INTERPRETER` is defined by src/program-heading.js.
+/// `INTERPRETER` is defined in the first lines of the program, see decompile/heading.rs.
 const MADE: [(&str, &str); 4] = [
     ("array", "[]"),
     ("object", "{}"),
@@ -157,7 +157,7 @@ impl<T: Names> Writer<'_, T> {
             Some(Item::Formula(f)) => self.text(f, 0),
             Some(Item::Value(Val::Number(n))) => text_of_number(n),
             Some(Item::Value(v)) => {
-                let text = self.all.texts.text_of(v);
+                let text = self.all.text_of_value(v);
                 self.all.written(text)
             }
             Some(Item::BigInt(digits)) => self.all.written(digits),

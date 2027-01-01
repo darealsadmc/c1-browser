@@ -1,6 +1,6 @@
-//! Which place of a script is the dispatcher of a VM, as in src/candidates.js. Many loops pick code by numbers from
+//! Which place of a script is the dispatcher of a VM. Many loops pick code by numbers from
 //! memory: decoders, parsers and flattened code do it as well, and their formulas fit just as good. So the places that
-//! look most like one are lifted one after another, and each has to stand three questions:
+//! look most like one are lifted one after another, and each has to stand three questions.
 //!
 //!   does it run a program, with instructions that differ and pass values on
 //!   does its program give what the script got, when it runs with the recorded input

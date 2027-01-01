@@ -1,5 +1,5 @@
-//! Where an address of a program was counted from: countedFrom() of src/counted-from.js. `C[p + 1]` counts from `p`,
-//! and so does `C[p * 4 + 1]`, only that one step of `p` is several places there.
+//! Where an address of a program was counted from. `C[p + 1]` counts from `p`, and so does `C[p * 4 + 1]` or
+//! `text.slice(10 + p * 2)`, only that one step of `p` is several places there.
 
 use super::node::{Nodes, Op, N, NONE};
 use crate::value::{int32, Sign, Val};

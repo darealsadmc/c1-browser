@@ -1,5 +1,5 @@
-//! The scripts of a trial: what the script of the recording does with each input, and what its program does. The same
-//! as in src/trial.js. Whoever asked runs them in the V8 test program and hands over the text that each gives.
+//! The scripts of a trial: what the script of the recording does with each input, and what its program does. Whoever
+//! asked runs them in the V8 test program and hands over the text that each gives.
 
 use super::inputs::{is_changed, value_at, Changes, Path, To};
 use super::page::{LOOK, MOST_LOOKED_AT};

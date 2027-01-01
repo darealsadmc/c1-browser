@@ -1,4 +1,5 @@
-// What belongs to one call of a program is variables of it, wherever its interpreter keeps it. See src/call-frames.js.
+// What belongs to one call of a program is variables of it, wherever its interpreter keeps it. See
+// core/src/flow/frames/mod.rs.
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { test } from 'node:test';

@@ -37,7 +37,7 @@ same pass takes 3.9 s, and 1.3 to 1.5 times as long as with it on a busy compute
 
 Each layer reads only the one below. Everything is in arrays of numbers; objects are made only for what somebody looks at.
 
-1. **Index** (`src/step-check.js`). One pass with plain values and no formulas. For each stretch: its way, its place in the trace, its caller.
+1. **Index** (`core/src/steps.rs`). One pass with plain values and no formulas. For each stretch: its way, its place in the trace, its caller.
    Values are not kept: a place in the trace is enough to read them again. 12 bytes for a stretch, about 36 MB at 100 million steps.
 2. **Templates.** Each way gets its formulas once, from `Shadow` on one of its stretches, with holes for what comes from outside. Where a
    hole gets its value (a word in the code, a read, a parameter) is known from `Shadow` and from nowhere else. An instruction is often more
@@ -45,7 +45,7 @@ Each layer reads only the one below. Everything is in arrays of numbers; objects
 3. **Columns.** All stretches of one way are a table: a row for each, a column for each hole, and a column for each question whether two
    places are the same one ("is what read 2 looked at what write 1 changed"). The template is checked against the whole table in one
    generated loop. **A column can only prove a template wrong.** That a value never changed, or was always equal to another, proves nothing.
-4. **Links** (`src/links.js`). For every read, the stretch that wrote the value last, as one number. Where a value comes from, where it goes,
+4. **Links** (`core/src/walk/who_put.rs`). For every read, the stretch that wrote the value last, as one number. Where a value comes from, where it goes,
    what a request was made of and who else touched an object are walks over these numbers. They cost what the answer is long, not what the
    trace is long. BotGuard has 3,475,802 reads and writes, 78 MB of arrays. A read says `MAYBE` when the writer is not certain: it means
    "not known", never "nobody". `vm` uses them with `show: value`: `put_by` names the function that filled a cell when no instruction did.
@@ -70,8 +70,8 @@ Each layer reads only the one below. Everything is in arrays of numbers; objects
 
 ## What uses the index today
 
-Without formulas, in `vm`: what a script without a VM read most (`src/most-read.js`), and the
-call sites of a dispatcher (`src/call-sites.js`). With formulas for every step, still: the search for decoders and both passes of the lift.
+Without formulas, in `vm`: what a script without a VM read most (`core/src/walk/most_read.rs`), and the
+call sites of a dispatcher (`core/src/walk/call_sites.rs`). With formulas for every step, still: the search for decoders and both passes of the lift.
 
 What a script read most, alone, three runs each in a process of its own. The engine was being built beside it, so these have to be
 measured again:
@@ -157,7 +157,7 @@ After that: places in the trace where a reader can begin (all registers, every f
 
 ## The reader in Rust
 
-`core/` against the generated code of `src/step-check.js`, each run in a process of its own, three runs each, other work beside them. Time
+`core/` against the generated code of `core/src/steps.rs`, each run in a process of its own, three runs each, other work beside them. Time
 is that of reading alone, memory is the most that the process had; JavaScript has the recording in it, Rust the steps and the bytecodes.
 
 | | Steps | JavaScript | Rust |
@@ -195,8 +195,7 @@ what it does not know yet it refuses by name. Three runs each in turn, other wor
 | confuser-vm-strong/gcd | 2.17 million | 2,082 to 2,656 ms, 246 to 265 MB | 440 to 660 ms, 74 MB | 4.6 times |
 | virtualizer+confuser/fnv | 19.4 million | 11.8 to 13.1 s, 371 to 394 MB | 3.5 to 3.9 s, 187 MB | 3.4 times |
 
-`node bench/core-walk.js FILE` compares both on a recorded trace, call by call, and measures them like this. It says nothing of what the
-trace holds.
+Both were compared on recorded traces, call by call, until the JavaScript was deleted (`core/TAKEN.md`).
 
 **What the lift costs.** Each sample of a profile belongs to the question of the lift that it was taken in, one run each, other work beside:
 
@@ -338,19 +337,19 @@ It saves the first 3 million steps of one walk, whatever the length, so a trace 
 
 ## What a lift by ways would save
 
-`src/lift-by-ways.js` against the lift of today, both with the search for decoders, in seconds of computing, three runs each in a process
+A lift by ways, written in JavaScript and not kept, against the lift of that time, both with the search for decoders, in seconds of computing, three runs each in a process
 of its own, other work beside them. Of 59,985 instructions 258 were read:
 
 | | Steps | Whole walk | By ways |
 |---|---|---|---|
 | a VM over a long text | 3.58 million | 12.2 to 14.4 s, 343 to 366 MB | 3.7 to 4.4 s, 226 to 229 MB |
 
-The index takes 0.7 to 0.8 s of that. It gives the formulas only and no program, and nothing in C1 uses it yet. A VM inside of a VM saves
+The index takes 0.7 to 0.8 s of that. It gives the formulas only and no program, and nothing in C1 used it. A VM inside of a VM saves
 nothing, because its first instruction holds all others.
 
 A program that lets an input reach its position, its own code or the choice of an instruction has to be read as a whole.
-`src/possible-flows.js` knows from a few instructions that it cannot, and is not certain for 29 small programs. For those
-`src/input-walk.js` asks every step, with plain values. What it says about them, and about the larger ones:
+One trial knew from a few instructions that it cannot, and was not certain for 29 small programs. For those
+another one asked every step, with plain values. What it says about them, and about the larger ones:
 
 | | Taken | Why not |
 |---|---|---|

@@ -41,20 +41,24 @@ export class Reader {
     this.#offset = 0;
   }
 
-  // Goes on for ever. `tell` gets each step; `trouble` the message when one failed.
-  async follow(tell, trouble, every = 400) {
+  // Goes on for ever. `tell` gets each step; `trouble` the message when one failed. Looks again after `soon`
+  // milliseconds while something is written, and ever more seldom, down to `every`, while nothing is.
+  async follow(tell, trouble, every = 400, soon = every) {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    let pause = every;
     for (;;) {
       let more = false;
       try {
+        const before = this.read;
         const step = await this.step();
         more = step.more;
+        pause = this.read > before ? soon : Math.min(every, pause * 2);
         await tell(step);
       } catch (e) {
         trouble(e.message);
         await wait(2000);
       }
-      if (!more) await wait(every);
+      if (!more) await wait(pause);
     }
   }
 }

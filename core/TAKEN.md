@@ -1,8 +1,13 @@
-# What the Rust walk was taken from
+# What the Rust was taken from
 
-`core/src/walk` follows JavaScript, which stays the reference until both agree in every test and in the benchmark. When
-one of these files changes, the Rust file beside it has to follow, and this table with it. `git log <commit>..HEAD --
-<file>` says what is still to come.
+The analysis of a VM was written in JavaScript first and then in Rust. This file is the record of that move: which file
+came from which, how both were compared, and what the comparisons did not show. The JavaScript of it is gone. Its files
+last stood in the repository at commit 2f5ef49a: `git show 2f5ef49a:src/lift.js`. So did the tests that compared both
+sides and are named here, and `core/src/walk/helped.rs`, which only they used.
+All of them ran a last time on 2027-01-01 on the newest core, with its repairs switched off: 293 tests, no difference.
+
+What a change of the core is judged by now stands in `PLAN.md` under Decisions, "Who judges the core once the
+JavaScript is deleted". `src/shadow.js` and the files it needs still follow values where there is no core.
 
 | Rust | JavaScript | Commit |
 |---|---|---|
@@ -348,7 +353,8 @@ of a handler they are the same. It was seen at a place that no VM has, where a s
 ## How they are compared
 
 `test/core-walk.js` makes one number of every call of an eye on both sides, with the whole formulas and all values in
-them. `test/core-decoders.test.js` and `test/core-dispatcher.test.js` compare all that the two searches give.
+them. `test/core-decoders.test.js` compares all that the search for decoders gives, and `test/places-of-vms.test.js` holds
+the other one against twelve kinds of interpreters whose steps are known.
 `node bench/core-walk.js FILE` does the first for a recorded trace and prints only counts, the eye and the step of the
 first difference, time and memory. The way `as for sources` also has the eyes that only `src/taint.js` asks for: `caught`,
 `runsWith`, `oneOf`, `isShared`, `isAsked` and `everyRead`, and which list was passed entry by entry.
@@ -462,7 +468,16 @@ Some faults are repaired in Rust only, since the JavaScript is not repaired any 
 these repairs off, and the programs that are compared with the JavaScript do that, so any other difference still shows.
 `test/core-repairs.test.js` tests them switched on. Until now: what a function of the language makes of a list that holds
 an input (#621), what it takes out of such a list (#637), a text that a template makes of an input (#624), `from()`,
-which makes a new list (#623), and a variable of the program that a made function reads, which had two places (#632).
+which makes a new list (#623), a variable of the program that a made function reads, which had two places (#632), what a
+function of the script makes of constants, which counted as an input (#636), and what stands behind an early `return`
+that hangs on an input, which counted as said by the code: then a number that is right for the recorded input alone stood
+in the program. And what functions of the language left in a list before the VM began, with its length, which nobody
+knew: then no program was found, or the length was a number that is right for the recorded input alone.
+
+Of 60 faults that were planted in these repairs and in `view/held.rs` 55 were shown. The other five change nothing that
+was found: a source that is over is left out a second time by whoever reads it (two of them), what was asked before is
+only kept longer for a trace that is walked again, a function of the script that gives a list is followed write by write
+with or without the repair, and a scope gets its name in the program from `passes.rs` as well.
 
 `values-before`, what variables hold before a run, is compared there as well: of 18 planted faults 16 were shown, and
 the other two cannot change an answer.

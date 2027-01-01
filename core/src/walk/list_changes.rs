@@ -1,10 +1,9 @@
-//! What a function of the language did to a list: src/list-changes.js. The trace shows such a call and not what it
-//! wrote. That follows from what was in the list and what the function was given, or nobody knows it until the list is
-//! read again.
+//! What a built-in function did to a list. The trace shows such a call and not what it wrote. That follows from what
+//! was in the list and what the function was given, or nobody knows it until the list is read again.
 
 use super::node::{Call, Op, N, NONE};
 use super::place::{Holder, Key, Place, Table, LENGTH};
-use super::state::State;
+use super::state::{State, MOST_WHOLE};
 use super::words::What;
 use crate::value::Val;
 use std::collections::HashMap;
@@ -90,7 +89,7 @@ impl ListChanges {
     pub fn saw(&mut self, s: &mut State, object: Val, key: Val, v: Val) {
         let Some(id) = s.id_of(object) else { return };
         let Some(key) = s.key(key) else { return };
-        if s.keys.text_of(key) == "buffer".encode_utf16().collect::<Vec<_>>() {
+        if self.sizes.contains_key(&id) && s.keys.text_of(key) == "buffer".encode_utf16().collect::<Vec<_>>() {
             self.sizes.remove(&id);
         }
         if let Some(now) = self.now.get_mut(&id) {
@@ -143,6 +142,13 @@ impl ListChanges {
         })
     }
 
+    /// What lies in a list that such a function changed, as far as it is known
+    pub fn left_in(&self, s: &mut State, list: Val) -> Vec<(Place, Val)> {
+        let Some(id) = s.id_of(list).filter(|id| self.now.contains_key(id)) else { return Vec::new() };
+        let length = self.length_of(s, list).map_or(0, |length| length as usize).min(MOST_WHOLE);
+        let entry = |n| Some((Place::new(id, s.key(Val::Number(n as f64))?), self.entry(s, list, n as f64)?));
+        (0..length).filter_map(entry).collect()
+    }
     /// What a call changed, or nothing if it is not one of these functions
     pub fn of(&mut self, s: &mut State, n: N) -> Option<Change> {
         let call = s.nodes.call(n)?.clone();

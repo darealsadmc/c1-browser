@@ -1,7 +1,8 @@
-//! From a lifted recording to the code of its program. The same as decompile() in src/decompile.js.
+//! From a lifted recording to the code of its program.
 
 use super::dispatcher::is_dispatcher;
 use super::function::{function_of, Part, Whole};
+use super::given_lists::answers_of;
 use super::heading::{assumptions, declared, has_assumed, heading_of, interpreter_in};
 use super::inner::{head_of, inside_of};
 use super::lines::{marked, Line};
@@ -133,7 +134,7 @@ fn known_in(all: &mut Formulas, lifted: &Lifted, parts: &[Part]) -> Vec<Algorith
 }
 
 /// The lines that declare the functions of the script which the program hands to others
-fn functions_of_script(all: &mut Formulas, declared: &[Declared], script: &mut ScriptOf) -> Vec<Line> {
+fn functions_of_script(all: &mut Formulas, lifted: &Lifted, declared: &[Declared], script: &mut ScriptOf) -> Vec<Line> {
     let mut lines = Vec::new();
     for Declared { name, place } in declared {
         let why = match script(all, *place) {
@@ -145,6 +146,10 @@ fn functions_of_script(all: &mut Formulas, declared: &[Declared], script: &mut S
             Script::Closed(_) | Script::Open => "uses more than what it is given",
             Script::Missing => "is not in the recording",
         };
+        if let Some(known) = answers_of(all, lifted, *place, name) {
+            lines.extend(known.into_iter().map(|line| Line::of(format!("  {line}"))));
+            continue;
+        }
         lines.push(Line::of(format!("  const {name} = () => stopped(\"a function of the script that {why}\");")));
     }
     lines
@@ -256,7 +261,7 @@ pub fn decompile(
     }
     let mut rests: Vec<String> = rests.into_iter().map(|check| check + EACH_TIME).collect();
     let mut inside: Vec<Line> = declared(start.starts, &HashMap::new()).into_iter().collect();
-    inside.extend(functions_of_script(all, &naming.declared, script));
+    inside.extend(functions_of_script(all, lifted, &naming.declared, script));
     let functions = parts.iter().map(|part| part.functions.len()).sum::<usize>() - 1;
     inside.extend(inside_of(all, &whole, &mut parts, &mut heads, 0));
     inside.extend(parts[0].lines(all, &guests.shared));

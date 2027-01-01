@@ -1,5 +1,4 @@
-//! What the recording says that a run gave, as JavaScript that compares it with what a decompiled program gives. The
-//! same as `Comparison` and recorded() of src/recorded-result.js.
+//! What the recording says that a run gave, as JavaScript that compares it with what a decompiled program gives.
 //!
 //! It is closed: every value ends in a rule that checks all of it, or in a gap.
 
@@ -332,7 +331,7 @@ fn to_outside(
 ) -> Vec<(String, Val)> {
     let mut done: HashSet<Place> = HashSet::new();
     let mut out = Vec::new();
-    let effects = lifted.steps.iter().filter(|step| step.run == n).flat_map(|step| &step.stretches);
+    let effects = lifted.steps_during(n).into_iter().flat_map(|step| &step.stretches);
     for e in effects.flat_map(|x| x.effects()).filter(|e| e.target.is_some()) {
         if !done.insert(e.place) {
             continue;

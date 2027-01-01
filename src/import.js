@@ -5,6 +5,7 @@ import path from 'node:path';
 import { whoSet } from './cookie-answers.js';
 import { EngineItems } from './engine.js';
 import { NO_ASKER, Owners, PRIVATE, RealmPlaces, SENT_IN_PRIVATE, sitesInHeaders, sitesOf } from './hidden-places.js';
+import { errorOf } from './names.js';
 import { placeOf } from './opened.js';
 import { OrderBook } from './order.js';
 import { Peers } from './peers.js';
@@ -292,7 +293,7 @@ function imported(store, files, { label = 'recorded', url, config = {} } = {}) {
         resp_headers: J(got),
         ...(h.uploads && r.upload.bytes.length && { req_body: store.put(r.upload.bytes) }),
         ...(end && r.body.bytes.length && { resp_body: store.put(r.body.bytes) }),
-        ...(end && r.error && { error: `net error ${r.error}` }),
+        ...(end && r.error && { error: errorOf({ error: `net error ${r.error}` }).told }),
         ...(came !== undefined && h.began && !r.error && { moments: J([h.at, h.began, came]) }),
       });
       if (h.uploads && !r.upload.whole)
@@ -330,7 +331,7 @@ function imported(store, files, { label = 'recorded', url, config = {} } = {}) {
         sent: h.uploads ? r.upload.bytes.length : 0,
         ...(h.uploads && r.upload.bytes.length && { body: r.upload.bytes.subarray(0, BODY).toString('utf8') }),
         received: end ? r.body.bytes.length : 0,
-        ...(end && r.error && { error: `net error ${r.error}` }),
+        ...(end && r.error && { error: errorOf({ error: `net error ${r.error}` }).told }),
         ...(socket && talk(socket)),
         ...(stack.length && { who: stack[0], stack, exact: true }),
         why: n

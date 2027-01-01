@@ -1,4 +1,4 @@
-//! How sure the reading of a VM is, in words: `readingOf` and `noProgram` of src/candidates.js.
+//! How sure the reading of a VM is, in words.
 
 use super::choice::{Choice, One};
 use super::new_inputs::{Tried, LEAST};

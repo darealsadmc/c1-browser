@@ -1,5 +1,4 @@
-//! What a run found when it began, and what a formula stands for at that moment. The same as beginningOf() in
-//! src/instructions.js.
+//! What a run found when it began, and what a formula stands for at that moment.
 
 use crate::explain::Memory;
 use crate::formula::evaluate::Moment;
@@ -7,6 +6,7 @@ use crate::formula::kind::Kind;
 use crate::formula::{Formulas, Item, F};
 use crate::lifted::{Id, Key, Lifted, Place, Stretch, Things};
 use crate::value::{CutText, Val};
+use crate::walk::place::Table;
 use std::collections::{HashMap, HashSet};
 
 /// What one run found when it began, and which places were written until it ended, also by runs inside it
@@ -33,7 +33,7 @@ pub struct Here<'a> {
     pub pc: f64,
     pub opcode: Val,
     /// What the recording says about formulas of the step. Nothing for one that had several values
-    pub known: Option<&'a HashMap<F, Option<Val>>>,
+    pub known: Option<&'a Table<F, Option<Val>>>,
 }
 impl Moment for Here<'_> {
     fn read(&mut self, all: &mut Formulas, object: Val, key: Val) -> Option<Val> {

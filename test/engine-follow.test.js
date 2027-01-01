@@ -13,7 +13,7 @@ import { followInJavaScript, threadsOf } from '../src/taint.js';
 import { traceRun } from '../src/trace-run.js';
 import { IN_BROWSER } from './core-follow-edges.js';
 import { fromCore, told } from './core-follow.js';
-import { skip } from './core.js';
+import { skip } from './built-core.js';
 
 const ours = fs.existsSync(path.join(path.dirname(findBrave()), 'c1-interface'));
 const SCRIPT = `(async () => {

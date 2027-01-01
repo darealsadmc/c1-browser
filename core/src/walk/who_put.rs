@@ -3,8 +3,8 @@
 //! values, and all cells are answered together.
 //!
 //! An answer is certain only if nothing happened between the write and the read that could have changed the place, and
-//! V8 gave for the read what the write put there. What is left open: something that nobody saw wrote the same value once
-//! more. test/link-traps.js has the scripts that try to fool it.
+//! V8 gave for the read what the write put there. What is left open: something that nobody saw wrote the same value
+//! once more. test/link-traps.js has the scripts that try to fool it.
 
 use super::code::{Does, Function, Instruction};
 use super::eyes::Eyes;

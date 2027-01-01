@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import { parse as acorn } from 'acorn';
 import { parse } from '../src/scopes.js';
-import { answersOf, skip } from './core.js';
+import { answersOf, skip } from './built-core.js';
 import { edges } from './edges-of-syntax.js';
 import { randomScript } from './random-scripts.js';
 import { numberOf, written, writtenScopes } from './written-trees.js';

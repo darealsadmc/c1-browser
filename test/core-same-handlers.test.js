@@ -1,7 +1,7 @@
 // Which handler of one VM is which one of another, for random VMs.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { answersOf, skip } from './core.js';
+import { answersOf, skip } from './built-core.js';
 import { randomFrom } from '../src/chosen-inputs.js';
 import { sameAsStored } from './stored.js';
 

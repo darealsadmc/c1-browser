@@ -1,6 +1,5 @@
 //! Where a function of the program finds its values when it begins: what it is called with, what it makes for itself
-//! and what it shares with others. A rule counts only if it holds in every run of the function. The same as
-//! `Beginning` in src/guests.js.
+//! and what it shares with others. A rule counts only if it holds in every run of the function.
 
 use crate::formula::text::quoted;
 use crate::formula::{Formulas, F};

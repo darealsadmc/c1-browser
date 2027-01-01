@@ -3,7 +3,7 @@
 import { align } from './alignment.js';
 import { callsOf } from './counts.js';
 import { md5 } from './digests.js';
-import { host } from './names.js';
+import { errorOf, host } from './names.js';
 import { askedIn, laneNames, orderApart } from './request-order.js';
 import { cameTheSameWay, headersApart, isOfTheVisit, rulesApart } from './run-parts.js';
 
@@ -167,6 +167,7 @@ function changes(a, b) {
   if (a.item.kind === 'send') {
     compare('address', a.item.url, b.item.url);
     compare('status', a.item.status, b.item.status);
+    compare('error', errorOf(a.item)?.told, errorOf(b.item)?.told);
     compare('sent', a.item.sent, b.item.sent);
   }
   if (a.item.kind === 'send' && a.kept !== undefined) Object.assign(out, bodies(a, b));

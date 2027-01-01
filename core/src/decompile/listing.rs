@@ -1,5 +1,4 @@
-//! Address, opcode, operands and what it does, one row for each instruction. The same as listing(), joinedListing() and
-//! atOnce() in src/decompile.js, and src/listing-names.js.
+//! Address, opcode, operands and what it does, one row for each instruction.
 
 use super::blocks::block_to;
 use super::names::{Is, Name, Names};

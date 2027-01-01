@@ -212,7 +212,10 @@ covers functions, getters, setters and constructors in pages, iframes and worker
   characters, 64 KB of bytes. The oldest parts of a recording still go when it is over its size.
 - **Databases** (since 53): `put` and `add` of an `IDBObjectStore` have the value and the key. What a request returns is read from
   `IDBRequest.result` later; an `ApiAnswer` with the same `Edge` as the call of `get` then has it too. What is stored in a `Cache` is an
-  argument of `new Response` or a body from the network, and what comes out is the answer of `text()` or `json()`.
+  argument of `new Response` or a body from the network, and what comes out is the answer of `text()` or `json()`. Since build 54 that holds
+  for `blob()` and `body` too, for JSON, plain text and answers without a type. The answer of `blob()` has the bytes of the blob. What is read
+  from the stream that `body` or `textStream()` gave comes in parts, each an `ApiAnswer` with the `Edge` of that call; `Flags` 1 says that more
+  can follow. Of one body the first 256 KB are kept. Not recorded: `formData()`, and what a clone holds that nobody reads.
 - **A call that throws** has the kind `threw` instead of a result. Since build 53 it has its line and arguments too, so it is known who
   tried `new Navigator()`. Not recorded: what V8 refuses before it asks the browser, such as a getter called on a wrong object.
 - `chrome.loadTimes()` and `chrome.csi()` come from the renderer and not from Blink. Recorded since build 53.

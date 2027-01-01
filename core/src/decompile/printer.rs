@@ -1,5 +1,4 @@
-//! Formulas and statements as code, with the names of `names_for`. The same as printer() and mayStop() in
-//! src/decompile.js, and inLines() in src/letters-together.js.
+//! Formulas and statements as code, with the names of `names_for`.
 
 use super::names::{own_name, Is, Names};
 use crate::flow::{Id, Statement};

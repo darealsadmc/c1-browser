@@ -2,9 +2,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { randomFrom } from '../src/chosen-inputs.js';
-import { num } from '../src/flow.js';
+import { num } from '../src/formula.js';
 import { OTHER, Ref } from '../src/shadow.js';
-import { answersOf, skip } from './core.js';
+import { answersOf, skip } from './built-core.js';
 import { sameAsStored } from './stored.js';
 import { liftOf } from './told-lifts.js';
 import { told } from './told-programs.js';
@@ -17,7 +17,7 @@ const PLAIN = [0, -0, 7, 'text', undefined, null, true, OTHER];
 const HOMES = ['c1.list', 'c2.2', 'global.page', 'c3.a', 'pc', 'f.r1', 'f7', 'xf1.r0'];
 const REGISTERS = [1, 2, 13].flatMap((code) => ['r0', 'r1', 'a0'].map((name) => `f${code}.${name}`));
 
-/** What src/lift.js knows of a few steps, before its objects have one name */
+/** What core/src/walk/lift/mod.rs knows of a few steps, before its objects have one name */
 function liftFrom(seed) {
   const next = randomFrom(seed);
   const below = (n) => next() % n;

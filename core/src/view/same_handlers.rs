@@ -1,6 +1,5 @@
 //! Which handler of one VM is which handler of another version of it. Sites number their opcodes anew with every build,
-//! but what a handler does stays the same, and the formulas say that. The same as `matchHandlers` of
-//! src/same-handlers.js.
+//! but what a handler does stays the same, and the formulas say that.
 
 use super::out::{Out, Record};
 use crate::ir::json::Json;

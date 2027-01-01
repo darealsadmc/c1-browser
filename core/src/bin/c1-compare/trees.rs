@@ -126,13 +126,6 @@ pub fn told_all(_: &mut Formulas, line: &str) -> Result<(), String> {
     }
     Ok(())
 }
-pub fn told_one(_: &mut Formulas, line: &str) -> Result<(), String> {
-    match tree_of(line)? {
-        Ok(tree) => print!("{}", written(&tree)),
-        Err(wrong) => println!("wrong {} {}", wrong.at, wrong.why),
-    }
-    Ok(())
-}
 fn starts(tree: &Tree, ids: &[Id]) -> String {
     ids.iter().map(|id| format!("{},", tree.node(*id).start)).collect()
 }
@@ -173,9 +166,5 @@ fn scopes(tree: &Tree) -> String {
 }
 pub fn told_scopes(_: &mut Formulas, line: &str) -> Result<(), String> {
     println!("\"{:08x}\"", tree_of(line)?.map_or(0, |tree| number(&scopes(&tree))));
-    Ok(())
-}
-pub fn told_scopes_of_one(_: &mut Formulas, line: &str) -> Result<(), String> {
-    print!("{}", tree_of(line)?.map_or_else(|wrong| wrong.why.to_owned(), |tree| scopes(&tree)));
     Ok(())
 }

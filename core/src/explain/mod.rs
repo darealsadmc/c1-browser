@@ -1,5 +1,5 @@
 //! What each opcode of a lifted VM does: one formula for each way through its handler, kept only if it predicts every
-//! step that went that way. The same as explain() in src/explain.js.
+//! step that went that way.
 
 pub mod memory;
 pub mod operands;

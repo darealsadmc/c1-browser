@@ -3,8 +3,8 @@
 
 use crate::entry::{list, text};
 use crate::lifts::of;
+use crate::made_up::part;
 use crate::trial::units;
-use crate::tried::part;
 use crate::{read_to, Told, DEEPEST};
 use c1_core::formula::text::quoted;
 use c1_core::formula::Formulas;

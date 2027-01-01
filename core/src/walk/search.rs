@@ -406,13 +406,6 @@ pub struct Again {
     settings: Settings,
     size: usize,
 }
-/// The question is that of a lift, and the first part of it is read.
-pub fn once_more(question: &[u8], picker: u32) -> Result<Again, Fault> {
-    let Search { mut known, size, .. } = search(&mut Bytes::new(question))?;
-    let mut code = std::mem::take(&mut known.code);
-    join_copies(&mut code, &mut known.texts, Some(picker));
-    Ok(Again::new(code, known, size))
-}
 impl Again {
     /// `known`: all but the code
     pub(super) fn new(code: Code, known: Known, size: usize) -> Self {

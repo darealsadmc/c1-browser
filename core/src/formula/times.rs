@@ -1,5 +1,5 @@
-//! Where an address of a program was counted from. `C[p + 1]` counts from `p`, and so does `C[p * 4 + 1]`, only that one
-//! step of `p` is several places there. The same as `timesOf` and `keptAddress` in src/counted-from.js.
+//! Where an address of a program was counted from. `C[p + 1]` counts from `p`, and so does `C[p * 4 + 1]`, only that
+//! one step of `p` is several places there.
 
 use super::kind::Kind;
 use super::{Formulas, Item, F};

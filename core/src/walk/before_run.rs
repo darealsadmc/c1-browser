@@ -1,5 +1,5 @@
-//! What an interpreter set up before the first instruction of its program ran: src/before-run.js. Which places got
-//! something that it made itself, and which got what its own code says, so that every other run begins with the same.
+//! What an interpreter set up before the first instruction of its program ran: which places got something that it made
+//! itself, and which got what its own code says, so that every other run begins with the same.
 
 use super::book::Book;
 use super::from_input::{is_in, FromInput, Source};

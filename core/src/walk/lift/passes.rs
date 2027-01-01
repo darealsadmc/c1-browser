@@ -1,4 +1,4 @@
-//! The two walks of a lift, `liftWith` of src/lift.js: which variable is the program counter shows only after some
+//! The two walks of a lift: which variable is the program counter shows only after some
 //! steps, but the first step needs it too. And what the second one gives.
 
 use super::super::cutting::{with_loop_around, Began};
@@ -69,6 +69,7 @@ pub fn lift(
     let Found { is_kept, is_pausing, memories, chosen: one, others, .. } = dispatch;
     let mut chosen = Chosen {
         places: one.places.iter().copied().collect(),
+        checks: one.checks.clone(),
         path: one.path.clone(),
         heads: one.heads.clone(),
         is_kept,

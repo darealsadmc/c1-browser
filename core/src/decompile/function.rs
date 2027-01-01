@@ -1,5 +1,4 @@
-//! One function of a program: from what the runs that began at one address did to blocks whose places have names. The
-//! same as functionOf() in src/decompile.js.
+//! One function of a program: from what the runs that began at one address did to blocks whose places have names.
 
 use super::blocks::{block_to, blocks_of};
 use super::frame_start::{Constants, FrameStart};

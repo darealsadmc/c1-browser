@@ -25,8 +25,6 @@ pub mod view;
 pub mod walk;
 
 use fault::Fault;
-use steps::{Hole, Reader, Way};
-use table::Tables;
 use walk::host::Host;
 
 /// Runs what calls itself for each level of nested code. A program can have a hundred thousand levels, and a stack that
@@ -36,14 +34,6 @@ pub fn deep<T: Send>(work: impl FnOnce() -> T + Send) -> std::io::Result<T> {
         let thread = std::thread::Builder::new().stack_size(1 << 30).spawn_scoped(scope, work)?;
         thread.join().map_err(|_| std::io::Error::other("the analysis broke off"))
     })
-}
-
-/// The index of a trace as numbers of four bytes, the lowest first. `read` in test/core.js says what stands where.
-pub fn index(tables: &[u8], steps: &[u8], goes_on: bool) -> Result<Vec<u8>, Fault> {
-    let Tables { programs, texts, constants, in_source } = Tables::read(tables)?;
-    let mut reader = Reader::new(&programs, texts, &constants, in_source, steps, ());
-    reader.run(goes_on)?;
-    Ok(written(&reader))
 }
 
 /// Walks through a trace and gives one number for all that its eyes hear. test/core-walk.js says what stands where.
@@ -91,30 +81,4 @@ pub fn program(question: &[u8], host: &dyn Host) -> Result<Option<Decompiled>, F
     let explained = explain::explain(&mut all, &lifted);
     let program = decompile::program::from_trace(&mut all, &lifted, &explained, (0, &[]), host);
     Ok(Some(Decompiled { all, lifted, program }))
-}
-
-fn written(reader: &Reader) -> Vec<u8> {
-    let mut out = Vec::new();
-    let mut put = |n: u32| out.extend_from_slice(&n.to_le_bytes());
-    let Reader { steps, bytecodes, compared, decided, odd, unknown, .. } = reader;
-    for count in [steps, bytecodes, compared, decided, odd, unknown] {
-        put(*count as u32);
-        put((*count >> 32) as u32);
-    }
-    let all = &reader.stretches;
-    for n in [all.way.len(), reader.ways.len(), reader.holes.len(), reader.first_behind as usize] {
-        put(n as u32);
-    }
-    for list in [&all.way, &all.position, &all.caller, &all.site] {
-        list.iter().for_each(|n| put(*n));
-    }
-    for Way { code, first, count, offsets } in &reader.ways {
-        [*code, *first, *count, offsets.len() as u32].into_iter().for_each(&mut put);
-        offsets.iter().for_each(|n| put(*n));
-    }
-    for Hole { from, to, why } in &reader.holes {
-        let [kind, a, b] = why.numbers();
-        [*from as u32, *to as u32, kind as u32, a as u32, b as i32 as u32].into_iter().for_each(&mut put);
-    }
-    out
 }

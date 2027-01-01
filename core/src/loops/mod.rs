@@ -1,6 +1,5 @@
 //! Loops inside a handler that only the program decides, such as one that reads a text byte by byte: at one address
-//! they always run the same way, so their steps are done here and what is left is what the instruction does. The same
-//! as src/unroll.js.
+//! they always run the same way, so their steps are done here and what is left is what the instruction does.
 //!
 //! Others depend on what the program holds as well, such as a search for a variable from scope to scope. Of these there
 //! is one way for each path that was recorded, with the questions it answered on the path as its conditions.
@@ -14,6 +13,7 @@ pub use run::is_looked_at;
 use crate::formula::kind::Kind;
 use crate::formula::{Formulas, Item, F};
 use crate::value::Val;
+use crate::walk::place::Table;
 use run::Run;
 use std::collections::{HashMap, HashSet};
 
@@ -94,8 +94,8 @@ pub struct Instruction<'a> {
     /// What the program holds at an address, if it is a plain value
     pub byte: &'a dyn Fn(f64) -> Option<Val>,
     /// The places of a key that moves on at each read, and what they held before the instruction
-    pub key: &'a HashMap<F, Val>,
-    pub operands: &'a HashMap<F, Val>,
+    pub key: &'a Table<F, Val>,
+    pub operands: &'a Table<F, Val>,
     pub ways: &'a [Way],
     /// Whether something failed on one of its ways and the error was caught
     pub is_caught: bool,

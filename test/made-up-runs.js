@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Ref } from './analysis.js';
-import { programOf } from './core.js';
+import { programOf } from './built-core.js';
 import { told } from './told-programs.js';
 
 // The program for a caller that gives every parameter. In a trace each is an argument then, and nothing else.

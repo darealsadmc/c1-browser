@@ -1,4 +1,4 @@
-//! Whether a program is an interpreter itself. The same as isDispatcher() in src/decompile.js.
+//! Whether a program is an interpreter itself.
 
 use crate::flow::{Block, End};
 use crate::formula::kind::Kind;

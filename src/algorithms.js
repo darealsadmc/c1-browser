@@ -10,8 +10,7 @@
 //   possible   only a sign that other code can have as well
 import { FAMILIES, KNOWN, TABLES, tableNamed, valuesOf } from './algorithm-list.js';
 import { compareRun } from './algorithm-runs.js';
-import { isNum } from './flow.js';
-import { same, walk } from './formula.js';
+import { isNum, same, walk } from './formula.js';
 import { withHeld } from './held-values.js';
 
 const str = JSON.stringify;

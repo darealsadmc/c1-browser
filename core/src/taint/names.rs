@@ -1,5 +1,5 @@
-//! What is known of functions and classes by their name: src/taint-names.js. A name of which nothing is known belongs to
-//! the outside: what such a function gives is a source, and what it is given has left the script.
+//! What is known of functions and classes by their name: src/taint-names.js. A name of which nothing is known belongs
+//! to the outside: what such a function gives is a source, and what it is given has left the script.
 
 /// Several facts about one name
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]

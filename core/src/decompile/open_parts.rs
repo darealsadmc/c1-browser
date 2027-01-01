@@ -1,5 +1,5 @@
 //! What is still open in the formulas of an instruction although they predict every step: a read of the program that
-//! was not worked out, such as `op0[1]`, and an object that nothing names. The same as src/open-parts.js.
+//! was not worked out, such as `op0[1]`, and an object that nothing names.
 
 use super::names::Names;
 use crate::formula::kind::Kind;

@@ -2,7 +2,7 @@
 // compare both know of it, see saysMore() in core-follow.js.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { skip as skipCore } from './core.js';
+import { skip as skipCore } from './built-core.js';
 import { fromCore } from './core-follow.js';
 import { skip as skipHook } from './hook.js';
 import { shortly } from './short-sources.js';

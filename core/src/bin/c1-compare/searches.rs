@@ -1,5 +1,5 @@
-//! What a pattern finds, for test/core-regexp.test.js. Every line is `[pattern, flags, text, from]`, and gets the places
-//! of its groups or a text that says why it was refused.
+//! What a pattern finds, for test/core-regexp.test.js. Every line is `[pattern, flags, text, from]`, and gets the
+//! places of its groups or a text that says why it was refused.
 
 use super::Told;
 use c1_core::formula::Formulas;

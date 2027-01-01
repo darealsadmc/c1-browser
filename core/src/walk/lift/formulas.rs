@@ -1,19 +1,19 @@
 //! The formula of a value: what it was made of, down to the operands of the instruction and the places that were there
-//! before it. This is the one place where a `Node` of the walk becomes a formula of the program, `formulaOf` of
-//! src/lift.js.
+//! before it. This is the one place where a `Node` of the walk becomes a formula of the program.
 
 use super::super::before_run::Spot;
 use super::super::counted::counted_from;
 use super::super::kept::steps_of_position;
 use super::super::names::{is_index, place_name, PlaceName, Unit};
 use super::super::node::{Call, Kind as Made, Op, CHAR, MADE, N, NONE};
+use super::super::place::Set;
 use super::super::state::State;
 use super::super::words::{What, Word};
 use super::{At, Lift};
 use crate::formula::builtin::{is_standard, is_static};
 use crate::formula::kind::Kind;
 use crate::formula::{Item, F};
-use crate::lifted::{is_it, Id};
+use crate::lifted::{is_it, GivenList, Id};
 use crate::value::{Sign, Val};
 use std::collections::HashMap;
 
@@ -532,6 +532,19 @@ impl Lift<'_> {
             parts.extend(of_all(self, s, &call.args));
             return self.of(Kind::INVOKE, &parts);
         }
+        // One of the script that only hands out lists was not followed. Its name says nothing outside of the script.
+        if is_pure && s.what(v) == Some(What::Function) && crate::repairs::are_on() {
+            let mut items = vec![Item::Value(Val::Text(self.all.word("call"))), Item::Formula(self.thing(s, v))];
+            items.extend(of_all(self, s, &call.args).into_iter().map(Item::Formula));
+            let f = self.all.make_as(Kind::CALL, &items);
+            self.note(s, f, s.v(n));
+            if let Some(list) = s.id_of(s.v(n)) {
+                let place = self.name_of(s, v);
+                let args = call.args.iter().skip(1).map(|arg| self.value(s, s.v(*arg))).collect();
+                self.beside.given_lists.push(GivenList { place, args, list });
+            }
+            return f;
+        }
         let key = if matches!(made_by.op, Op::Cell) { s.v(made_by.args[1]) } else { Val::Undefined };
         let is_named = made_by.op != Op::Cell || (s.is_const(made_by.args[1]) && matches!(key, Val::Text(_)));
         let is_by_name = !call.is_namesake && is_named && !self.is_chosen_callee(s, callee);
@@ -628,7 +641,7 @@ pub(super) fn variable_of(s: &State, n: N) -> Option<Spot> {
     }
 }
 pub(super) fn contains(s: &State, n: N, what: N) -> bool {
-    let (mut left, mut seen) = (vec![n], std::collections::HashSet::new());
+    let (mut left, mut seen) = (vec![n], Set::default());
     while let Some(n) = left.pop() {
         if n == what {
             return true;

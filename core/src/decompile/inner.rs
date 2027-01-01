@@ -1,5 +1,5 @@
 //! The code of a function that runs the interpreter again. It stands in the first function, or in the one that made it
-//! if it uses something of that one. The same as guestText() in src/decompile.js.
+//! if it uses something of that one.
 
 use super::called_with::{Asked, CalledWith, Found};
 use super::function::{Part, Whole};
