@@ -57,6 +57,7 @@ mod choices;
 mod cutting;
 mod entry;
 mod held;
+mod in_source;
 mod keys;
 mod lifts;
 mod loops;
@@ -725,6 +726,7 @@ fn main() -> ExitCode {
         "formulas" => answer,
         "flow" => shortened,
         "frames" => opened,
+        "in-source" => in_source::told_all,
         "loops" => loops::unrolled,
         "explain" => lifts::explained,
         "before" => before::told_all,
@@ -757,7 +759,7 @@ fn main() -> ExitCode {
         "written" => written::told_all,
         _ => {
             eprintln!(
-                "c1-compare before|choice|formulas|flow|frames|loops|explain|keys|instructions|lift|more-ways|on-recorded|one-name|regexp|algorithms|\
+                "c1-compare before|choice|formulas|flow|frames|in-source|loops|explain|keys|instructions|lift|more-ways|on-recorded|one-name|regexp|algorithms|\
                  pops|said|same-code|scope|scopes|settled|states|taint|tree|trees|trial|tried|written FILE"
             );
             return ExitCode::FAILURE;

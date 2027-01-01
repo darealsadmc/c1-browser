@@ -186,7 +186,7 @@ pub struct Inner {
     pub entries: Vec<Entry>,
 }
 /// All that a bytecode can have made there: for each number of entries what they are, or nothing if that is not sure
-type Sizes = Vec<(u32, Option<u32>)>;
+pub type Sizes = Vec<(u32, Option<u32>)>;
 
 pub struct Function {
     pub number: u32,
@@ -206,7 +206,7 @@ pub struct Function {
     /// The same -> the digits of a BigInt
     pub digits: HashMap<u32, Vec<u16>>,
     registers: u32, // r0 and so on
-    literals: HashMap<u32, Sizes>,
+    pub literals: HashMap<u32, Sizes>,
     /// As the trace describes a function
     pub about: String,
 }
