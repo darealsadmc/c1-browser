@@ -2,10 +2,6 @@
 // that begins at once, also when it is only known by its calls.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chooseVm } from '../src/candidates.js';
-import { findDispatch } from '../src/lift.js';
-import { mostReadText } from '../src/most-read.js';
-import { resultOf } from '../src/run-script.js';
 import { stepsOf } from '../src/shadow.js';
 import { traceOf } from '../src/step-traces.js';
 import { vmOf } from './analysis.js';
@@ -56,33 +52,33 @@ test(
   async () => {
     const work = 'const a = []; for (let i = 0; i < 64; i++) a[i] = i * 7 & 255; let h = 0;';
     const [records] = await traceOf(`${work} for (let k = 0; k < 330000; k++) h = (h * 33 + a[k & 63] ^ k) | 0; h`);
-    assert.equal(findDispatch(records), null);
-    assert.match(mostReadText(records), /None of it was seen to pick code\.$/);
-    assert.equal(findDispatch(records, { limits: { spent: 1e6 } }), null);
+    const whole = await vmOf(records);
+    assert.ok(whole.isNone);
+    assert.match(whole.reading.why[0], /None of it was seen to pick code$/);
+    const part = await vmOf(records, { megabytes: 1 });
+    assert.ok(part.isNone);
     assert.match(
-      mostReadText(records),
+      part.reading.why[0],
       /None of it was seen to pick code, and not all was looked through\. Too much to follow, stopped at step \d+ of the/,
     );
   },
 );
 
-// 300,000 rounds that all count as instructions do not fit into the memory of a test, the 36 behind them do.
-// Which place needs too much is said here and not left to the memory: both walk through the same trace, and what they
-// keep of it fits or not by chance.
+// The 40,000 instructions of the first place do not fit into 62 MB, and into 64 only if nothing else is kept. The 36 of
+// the other one need hardly more than the walk through the trace.
 test('a place that needs too much does not keep the next one from being tried', { skip, timeout: 120000 }, async () => {
   const busy = `const kinds = [0, 1, 2, 1, 0, 2, 2, 1]; let n = 0;
-    for (let k = 0; k < 20000; k++) switch (kinds[k & 7]) { case 0: n++; break; case 1: n += 2; break; case 2: n ^= k; }\n`;
+    for (let k = 0; k < 40000; k++) switch (kinds[k & 7]) { case 0: n++; break; case 1: n += 2; break; case 2: n ^= k; }\n`;
   const [records] = await traceOf(busy + SCRIPT.split('\n').slice(1).join('\n'));
-  let lifts = 0;
-  const limits = {
-    get seconds() {
-      return lifts++ ? Infinity : 0;
-    },
-  };
-  const { chosen, others } = await chooseVm(records, resultOf, undefined, limits);
-  assert.equal(others[0].number, 1);
-  const [why] = [...others[0].against, ...others[0].doubts]; // Against it if not even one instruction was lifted
-  assert.match(why, /^Too much to follow, stopped at step \d+ of the trace, \d+ % of it: it takes more than 0 seconds/);
-  assert.equal(chosen?.tried.verdict, 'same');
-  assert.equal(chosen.number, 2);
+  for (const megabytes of [62, 64]) {
+    const { reading, about } = await vmOf([...records], { megabytes });
+    assert.equal(about.dispatch.number, 2, `${megabytes} MB`);
+    assert.match(reading.state, /^(checked|fits)$/);
+    if (megabytes === 64) continue;
+    const { dropped } = reading.candidates.find((one) => one.number === 1);
+    assert.match(
+      dropped,
+      /^Too much to follow, stopped at step \d+ of the trace, \d+ % of it: it needs more than 62 MB/,
+    );
+  }
 });

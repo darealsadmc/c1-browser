@@ -515,6 +515,8 @@ pub(super) struct Trace<'a> {
     pub unwatched: Vec<(String, u64)>,
     /// How many walks looked for it already with another idea of what stays known
     pub look: u32,
+    /// Why a search for the dispatcher did not see all of it
+    pub cut: Option<String>,
     /// How many steps there were when whoever asked wanted no more, without those that were left out. Nothing reads on
     /// behind that: what came before is worked out.
     pub stopped: Option<u64>,
@@ -537,7 +539,10 @@ impl Trace<'_> {
         walk.look = self.look;
         let is_ended = match walk.run_to(most.min(self.stopped.unwrap_or(u64::MAX))) {
             Err(Fault::Stopped) => {
-                self.stopped = Some((walk.state.steps - walk.state.skipped).saturating_sub(1));
+                // A limit ends one walk, and the next one may need less.
+                if self.host.is_stopped() {
+                    self.stopped = Some((walk.state.steps - walk.state.skipped).saturating_sub(1));
+                }
                 true
             }
             read => read.map(|()| false)?,
@@ -608,8 +613,10 @@ fn search(
             s.remembered = lists.map(Remembered::new);
         };
         let eyes = Search::new(is_kept, memories.clone());
+        let mut is_cut = false;
         let (found, more) = trace.walk(settings, eyes, most, begin, |eyes, s, is_ended| {
             // Some numbers came out of the program, and others out of a list that remembers what was decoded from it.
+            is_cut = is_ended;
             let mut more = Lists::default();
             if eyes.memories.is_none() && !is_ended {
                 eyes.sites.iter().filter_map(|one| eyes.finding.among(&one.lists)).for_each(|one| more.join(one));
@@ -617,6 +624,9 @@ fn search(
             let found = if more.lists.all.is_empty() { eyes.found(s.code, fetch) } else { Vec::new() };
             (found, more)
         })?;
+        if is_cut {
+            trace.cut = trace.host.ended();
+        }
         if more.lists.all.is_empty() {
             return Ok((found, memories));
         }

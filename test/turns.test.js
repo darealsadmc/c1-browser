@@ -3,13 +3,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { compile } from '../bench/compile.js';
 import { programs } from '../bench/programs.js';
-import { chooseVm, noProgram } from '../src/candidates.js';
-import { lift } from '../src/lift.js';
-import { TooMuch } from '../src/limit.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
 import { TURNS, withTurns } from '../src/turns.js';
-import { wronglyRead } from './analysis.js';
+import { vmOf, wronglyRead } from './analysis.js';
 import { skip } from './hook.js';
 
 const run = (code) => (0, eval)(`${code}\nvm()`); // Our own code
@@ -38,14 +34,9 @@ test('a program that goes round for ever is wrong, and not only slow', { skip },
 test('a trace that is too much to follow ends with words, and every place is tried', { skip }, async () => {
   const { code, seen } = programs.md5;
   const [records] = await traceOf(compile(code, { seed: 3 }).source(seen));
-  assert.throws(() => lift(records, { limits: { seconds: 0 } }), TooMuch);
-  const { chosen, others } = await chooseVm(records, resultOf, undefined, { seconds: 0 });
-  assert.equal(chosen, null);
-  assert.ok(others.length && others.every((one) => !one.lifted && one.against.length));
-  assert.match(
-    noProgram({ chosen, others }).message,
-    /stopped at step \d+ of the trace, \d+ % of it: it takes more than 0 seconds/,
-  );
+  const { reading } = await vmOf(records, { megabytes: 1 });
+  assert.match(reading.state, /^(open|none)$/);
+  assert.match(reading.why[0], /stopped at step \d+ of the trace, \d+ % of it: it needs more than 1 MB/);
 });
 
 test('functions of a program that call themselves come to an end', () => {

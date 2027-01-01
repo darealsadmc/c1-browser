@@ -2,10 +2,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { compile } from '../bench/compile.js';
-import { findDispatch } from '../src/lift.js';
 import { neverRan } from '../src/other-ways.js';
 import { harness } from '../src/verbs.js';
-import { programOf, unrunVm } from './analysis.js';
+import { programOf, unrunVm, vmOf } from './analysis.js';
 import { desk } from './desk.js';
 import { run, skip } from './hook.js';
 
@@ -20,7 +19,7 @@ for (const [name, options] of Object.entries({ list: {}, merged: { merged: true 
   test(`code that never ran is shown and right: ${name}`, { skip }, async () => {
     const source = compile(code, { seed: 3, ...options }).source(inputs[0]);
     const first = await run(source, true, null, ['--steps']);
-    const { fetch } = findDispatch(first.recording.records);
+    const { fetch } = (await unrunVm(first.recording.records)).about.dispatch;
     const { recording } = await run(source, true, null, ['--steps', `--fetch=${fetch.start}.${fetch.offset}`]);
     const vm = await unrunVm(recording.records);
     const other = compile(code, { seed: 3, ...options }).source(inputs[4]);
@@ -40,10 +39,11 @@ test(
   async (t) => {
     const source = compile(code, { seed: 3 }).source(inputs[0]);
     const { records } = (await run(source, true, null, ['--steps'])).recording;
-    const found = findDispatch(records);
-    const { start, offset } = found.fetch;
-    assert.equal(findDispatch(records, { fetch: { start, offset } }).site, found.site);
-    assert.equal(findDispatch(records, { fetch: { start, offset: offset + 1 } }), null);
+    const { dispatch } = (await unrunVm(records)).about;
+    const { start, offset } = dispatch.fetch;
+    const same = await vmOf(records, { which: 1, runScript: null, fetch: { start, offset } });
+    assert.deepEqual(same.about.dispatch.site, dispatch.site);
+    assert.ok((await vmOf(records, { fetch: { start, offset: offset + 1 } })).isNone);
     const { store, file } = desk(t);
     const { call } = harness(store);
     const shown = await call('vm', { recording: file('a.js', source), show: 'code' });

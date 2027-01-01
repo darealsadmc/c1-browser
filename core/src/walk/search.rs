@@ -305,7 +305,19 @@ fn search(bytes: &mut Bytes) -> Result<Search, Fault> {
 }
 fn trace_of<'a>(known: Known, code: &'a Code, host: &'a dyn Host, size: usize) -> Trace<'a> {
     let Known { constants, in_source, texts, shared, .. } = known;
-    Trace { code, host, size, constants, in_source, texts, shared, unwatched: Vec::new(), look: 0, stopped: None }
+    Trace {
+        code,
+        host,
+        size,
+        constants,
+        in_source,
+        texts,
+        shared,
+        unwatched: Vec::new(),
+        look: 0,
+        stopped: None,
+        cut: None,
+    }
 }
 
 /// Says where a number out of a program picks the code that runs next, and what the next walk has to know.
@@ -376,9 +388,10 @@ pub fn lifted(question: &[u8], host: &dyn Host) -> Result<Option<(Formulas, Lift
     let found = dispatch::find(&mut trace, &mut Searches::default(), &settings, &plain, &asked)?;
     let Some(found) = found else { return Ok(None) };
     let picker = code.functions[found.chosen.site.0 as usize].number;
-    let Trace { constants, in_source, mut texts, shared, unwatched, look, stopped, .. } = trace;
+    let Trace { constants, in_source, mut texts, shared, unwatched, look, stopped, cut, .. } = trace;
     join_copies(&mut code, &mut texts, Some(picker));
-    let mut trace = Trace { code: &code, host, size, constants, in_source, texts, shared, unwatched, look, stopped };
+    let mut trace =
+        Trace { code: &code, host, size, constants, in_source, texts, shared, unwatched, look, stopped, cut };
     let most = if found.is_plain { asked.plain_steps } else { asked.steps };
     let asked = passes::Asked { standard, silent, most, most_formulas, scopes, in_text, position: None };
     let (all, mut lifted, _) = passes::lift(&mut trace, &settings, &plain, found, None, &asked, None)?;

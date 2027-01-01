@@ -40,7 +40,7 @@ function answerOf(view, [what, ...of]) {
   }
   if (what === 'step') return view.step(of[0], { open: of[1], after: of[2], cells: of[3] });
   if (what === 'going on') return of[0].map((at) => stepOf(view, at));
-  if (what === 'address') return of[0] < view.states.length ? view.states.step(of[0]).pc : null;
+  if (what === 'address') return view.states.step(of[0]).pc;
   if (what === 'ran in') return ranIn(view, of[0]);
   if (what === 'value') return view.value(of[0], of[1], { after: of[2], limit: of[3] });
   return view[what](...of);

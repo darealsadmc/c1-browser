@@ -2,9 +2,8 @@
 // about a text that the recording does not hold as a whole.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mostReadText } from '../src/most-read.js';
 import { traceOf } from '../src/step-traces.js';
-import { programOf, vmOf } from './analysis.js';
+import { askedOf, programOf, vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 // h = 1; for (i = 0; i !== 9; i++) h = Math.imul(h, 31) ^ x, by instructions of four numbers. Behind it stands what
@@ -143,6 +142,10 @@ test('a text that is read in pieces is named when no VM is found', { skip }, asy
     const [records] = await traceOf(
       `let n = 0; const t = ${text}; for (let i = 0; i < 900; i++) n += ${way}.length; n`,
     );
-    assert.match(mostReadText(records), /text of 3000 characters \("0123456789\S* read 900 times at 900/, way);
+    assert.match(
+      askedOf(records, 'most read text'),
+      /text of 3000 characters \("0123456789\S* read 900 times at 900/,
+      way,
+    );
   }
 });

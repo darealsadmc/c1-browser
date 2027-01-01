@@ -36,7 +36,7 @@ pub fn told_all(_: &mut Formulas, line: &str) -> Told<()> {
 pub fn told_most_read(_: &mut Formulas, line: &str) -> Told<()> {
     let (question, steps) = files_of(&read_to(line, DEEPEST)?)?;
     let host = &steps.as_slice();
-    let told = Whole::of(&question, host).and_then(|mut whole| most_read::told(&mut whole, None));
+    let told = Whole::of(&question, host).and_then(|mut whole| most_read::told(&mut whole));
     println!("{}", text(&told.map_err(|why| why.to_string())?));
     Ok(())
 }

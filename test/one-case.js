@@ -2,9 +2,7 @@
 // that nobody recorded.
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
-import { resultOf } from '../src/run-script.js';
+import { programOf, vmOf } from './analysis.js';
 import { traceOf } from '../src/step-traces.js';
 
 // 0: a number, 1: the input, 2: a new list, 3: an entry behind the end of a list, 4: the case, 5: end, 6: xor
@@ -27,11 +25,11 @@ const OTHERS = [0, 1, 2, 9, 77, 1000, -5, 123456];
 /** `body` is what the instruction does, with the stack `s`. `before` stands in front of the loop. Gives the code. */
 export async function answersOthers(body, before) {
   const source = script(body, TWICE, before);
-  const choice = await chooseVm((await traceOf(`${source}(41)`))[0], resultOf);
-  const reading = readingOf(choice);
+  const choice = await vmOf((await traceOf(`${source}(41)`))[0]);
+  const { reading } = choice;
   assert.doesNotMatch(reading.state, /^(differs|wrong)$/, JSON.stringify(reading));
-  assert.ok(choice.chosen, JSON.stringify(reading));
-  const { code, params } = decompile(choice.chosen.lifted, choice.chosen.explained);
+  assert.ok(!choice.isNone, JSON.stringify(reading));
+  const { code, params } = programOf(choice);
   const stop = (why) => {
     throw new Error(`stops: ${why}`);
   };

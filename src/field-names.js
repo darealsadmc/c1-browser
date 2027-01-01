@@ -127,7 +127,6 @@ differs_for
 digests_renewed
 digits
 dispatcher
-dispatcher_by
 does
 edges
 element

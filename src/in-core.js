@@ -2,7 +2,7 @@
 // worker of the C1 page, which can start no program. Nothing in here is analysis. Question and answer are bytes, see
 // src/core.js. The steps of the trace are handed over in pieces, so a long one is not in memory twice. A question ends
 // with its answer; a VM that is looked at stays open in a core of its own, see OpenCore.
-import { TooMuch, begins, outside } from './limit.js';
+import { TooMuch, begins, outside, wasStopped } from './limit.js';
 import { Buffer, collect, CORE_KEEPS, coreAt, readCore } from './platform.js';
 
 const VERBS = ['decoders', 'dispatcher', 'follow', 'slice', 'same'];
@@ -35,12 +35,19 @@ function numbersOf(fields) {
   for (const { from, to, layer } of fields) out.push(from, to, layers.get(layer.text), layer.from, layer.to);
   return out;
 }
-function begun(at) {
-  if (known.at !== at) {
-    [known, idle] = [{ at, module: new WebAssembly.Module(readCore(at)) }, null];
+// The rules of chrome://c1 stand in the browser itself, and those of an older one refuse every WebAssembly.
+function compiled(bytes) {
+  try {
+    return new WebAssembly.Module(bytes);
+  } catch (e) {
+    if (!/Content Security Policy/i.test(e.message)) throw e;
+    throw new Error('this C1 is older than its interface and does not run c1-core.wasm: it needs a newer build', { cause: e }); // prettier-ignore
   }
+}
+function begun(at) {
+  if (known.at !== at) [known, idle] = [{ at, module: compiled(readCore(at)) }, null];
   let places = [];
-  // What is worked on: { traces: [{ steps, ended }], goesOn, asks, does }
+  // What is worked on: { traces: [{ steps, ended, isStopped }], goesOn, asks, does }
   const work = { now: null };
   const read = (from, size, kind) => Buffer.from(exports.memory.buffer, from >>> 0, size >>> 0).toString(kind);
   const { exports } = new WebAssembly.Instance(known.module, {
@@ -50,10 +57,10 @@ function begun(at) {
         const { steps } = work.now.traces[trace];
         new Uint8Array(exports.memory.buffer, to >>> 0, length).set(steps.subarray(begin, begin + length));
       },
-      goes_on(trace, look, at, step) {
+      goes_on(trace, look, at, step, used) {
         const part = (at >>> 0) / (work.now.traces[trace].steps.length || 1);
         const text = `step ${step} of the trace, ${Math.floor(part * 100)} % of it`;
-        return work.now.goesOn(look, { text, part }, exports.memory.buffer.byteLength, trace) ? 1 : 0;
+        return work.now.goesOn(look, { text, part }, used >>> 0, trace) ? 1 : 0;
       },
       ended(trace) {
         const { ended } = work.now.traces[trace];
@@ -61,6 +68,7 @@ function begun(at) {
         places = Array.from({ length: ended.length }, (_, n) => ended.charCodeAt(n));
         return places.length;
       },
+      is_stopped: (trace) => Number(work.now.traces[trace].isStopped ?? false),
       finds(pattern, a, flags, b, text, c, most) {
         try {
           places = placesOf(read(pattern, a * 2, 'utf16le'), read(flags, b), read(text, c * 2, 'utf16le'), most >>> 0);
@@ -120,15 +128,18 @@ function ask(verb, question, steps, stages, { asks, does } = {}) {
       idle = null; // Whatever breaks it off leaves it half done
       let last = -1;
       const before = begins(stages[0]);
+      const trace = { steps };
       core.now = {
-        traces: [{ steps }],
+        traces: [trace],
         asks,
         does,
         goesOn(look, where, bytes) {
           const { behind } = stages[look];
           if (look !== last) begins(behind ?? stages[look]);
           last = look;
-          return behind ? goesOn.behind(behind, bytes) : goesOn(where, bytes);
+          const isGoing = behind ? goesOn.behind(behind, bytes) : goesOn(where, bytes);
+          if (!isGoing) trace.isStopped = wasStopped();
+          return isGoing;
         },
       };
       try {
@@ -162,6 +173,8 @@ export class OpenCore {
   #core = begun(coreAt());
   #traces = []; // By their numbers
   #last = 0;
+  /** Whether something broke off in the middle of an answer. Nothing it holds can be trusted then. */
+  isBroken = false;
   // `name`: a function of core/wasm/src/lib.rs. `stage`: for whoever waits
   #call(name, bytes, stage, ...how) {
     let size;
@@ -175,14 +188,21 @@ export class OpenCore {
           goesOn: (look, where, held, trace) => {
             if (look !== last) begins(look ? `${stage} once more` : stage);
             last = look;
-            if (goesOn(where, held)) return true;
-            this.#traces[trace].ended = ended();
-            return false;
+            const of = this.#traces[trace];
+            const isGoing = goesOn(where, held);
+            // What a limit ended says nothing about the next walk. Whoever asked for an end wants nothing more.
+            if (!isGoing) Object.assign(of, { ended: ended(), isStopped: wasStopped() });
+            else if (!of.isStopped) of.ended = undefined;
+            return isGoing;
           },
         };
         write(this.#core, bytes);
         size = this.#core.exports[name](...how);
       });
+    } catch (e) {
+      this.isBroken = true;
+      if (!(e instanceof WebAssembly.RuntimeError || e instanceof RangeError)) throw e;
+      throw new Error(`C1 made a fault while ${stage} (${e.message}). Opened again, the VM can be asked as before`, { cause: e }); // prettier-ignore
     } finally {
       this.#core.now = null;
       begins(before);
