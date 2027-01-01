@@ -221,6 +221,10 @@ export class OpenVm {
   get around() {
     return this.#once('sent around');
   }
+  /** Functions that ran and that nobody watched: Map of name -> how often */
+  get unwatched() {
+    return new Map(this.ask('unwatched'));
+  }
   /** Calls that look like the one which runs the handlers */
   get callSites() {
     return this.#once('call sites');

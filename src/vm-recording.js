@@ -144,7 +144,7 @@ export function vmOpener(store, hidden = () => [], alone = (job) => job(), resol
       const again = async (tag) => (await recordsOf(at, { thread, fetch: tag, until })).records;
       const how = { dispatcher, fetch, choices: layer === 1 ? choices : undefined };
       let vm = await telling(notes, () => vmOf(records, how, again));
-      const unwatched = unwatchedNote(records, new Map(vm.about.unwatched));
+      const unwatched = unwatchedNote(records, vm.unwatched);
       const said = new Set([unwatched, ...notes].filter(Boolean));
       for (let n = 1; n < layer; n++) {
         const script = vm.inner(n === 1 ? run : 1);

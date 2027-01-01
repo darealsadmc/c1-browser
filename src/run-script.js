@@ -70,6 +70,7 @@ export async function resultOf(source, how = {}, { megabytes, patience = PATIENC
     how.why = error.isFull ? 'memory' : error.killed ? 'time' : 'failed';
     return null;
   } finally {
-    fs.rmSync(folder, { recursive: true, maxRetries: 20, retryDelay: 50 }); // Windows holds it a little longer
+    // A program that was ended holds its files a little longer, and rmSync() does not wait for that.
+    await fs.promises.rm(folder, { recursive: true, maxRetries: 10, retryDelay: 50 });
   }
 }

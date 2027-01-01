@@ -90,7 +90,8 @@ export async function traceOf(source, fetch, most, keep, { isWhole = false, befo
       { notes: [full, threw, ...threads.notes].filter(Boolean), browser: 'none, the V8 test program' },
     );
   } finally {
-    fs.rmSync(folder, { recursive: true, maxRetries: 20, retryDelay: 50 }); // Windows holds it a little longer
+    // A program that was ended holds its files a little longer, and rmSync() does not wait for that.
+    await fs.promises.rm(folder, { recursive: true, maxRetries: 10, retryDelay: 50 });
   }
 }
 

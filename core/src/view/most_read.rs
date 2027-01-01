@@ -12,7 +12,7 @@ fn name_of(of: &Thing) -> String {
         Thing::Typed(id, about) => format!("the {about} #{id}"),
     }
 }
-/// Goes through the trace once more. `ended`: why a part of the trace was not looked through for a dispatcher, if somebody ended that
+/// Goes through the trace once more.
 pub fn told(whole: &mut Whole) -> Result<String, Fault> {
     let all = whole.most_read()?;
     if all.is_empty() {
