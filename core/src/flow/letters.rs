@@ -252,7 +252,7 @@ impl Places<'_> {
                 let by = match all.part(g, 2).map(|by| all.value(by)) {
                     None | Some(Some(Item::Value(Val::Undefined))) => vec![u16::from(b',')],
                     Some(Some(Item::Value(v))) => {
-                        let n = all.texts.text_of(v);
+                        let n = all.text_of_value(v);
                         all.texts.units(n).to_vec()
                     }
                     _ => return g,
@@ -261,7 +261,7 @@ impl Places<'_> {
                 for (n, v) in one.values.iter().enumerate() {
                     out.extend(by.iter().filter(|_| n > 0));
                     if !matches!(v, Val::Undefined | Val::Null) {
-                        let n = all.texts.text_of(*v);
+                        let n = all.text_of_value(*v);
                         out.extend_from_slice(all.texts.units(n));
                     }
                 }

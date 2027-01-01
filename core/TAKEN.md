@@ -468,7 +468,16 @@ Some faults are repaired in Rust only, since the JavaScript is not repaired any 
 these repairs off, and the programs that are compared with the JavaScript do that, so any other difference still shows.
 `test/core-repairs.test.js` tests them switched on. Until now: what a function of the language makes of a list that holds
 an input (#621), what it takes out of such a list (#637), a text that a template makes of an input (#624), `from()`,
-which makes a new list (#623), and a variable of the program that a made function reads, which had two places (#632).
+which makes a new list (#623), a variable of the program that a made function reads, which had two places (#632), what a
+function of the script makes of constants, which counted as an input (#636), and what stands behind an early `return`
+that hangs on an input, which counted as said by the code: then a number that is right for the recorded input alone stood
+in the program. And what functions of the language left in a list before the VM began, with its length, which nobody
+knew: then no program was found, or the length was a number that is right for the recorded input alone.
+
+Of 60 faults that were planted in these repairs and in `view/held.rs` 55 were shown. The other five change nothing that
+was found: a source that is over is left out a second time by whoever reads it (two of them), what was asked before is
+only kept longer for a trace that is walked again, a function of the script that gives a list is followed write by write
+with or without the repair, and a scope gets its name in the program from `passes.rs` as well.
 
 `values-before`, what variables hold before a run, is compared there as well: of 18 planted faults 16 were shown, and
 the other two cannot change an answer.

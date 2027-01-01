@@ -7,6 +7,7 @@ use crate::formula::kind::Kind;
 use crate::formula::{Formulas, Item, F};
 use crate::lifted::{is_it, Ends, Id, Lifted, Place, Stretch, VmStates};
 use crate::value::{number_of_text, CutText, Val};
+use crate::walk::place::Table;
 use crate::walk::vm_states::PlaceId;
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -155,7 +156,7 @@ impl Moments {
         all.evaluate(f, &mut Now { moments: self, at })
     }
     /// The same for everything that is in it
-    pub fn evaluate_all(&self, all: &mut Formulas, f: F, at: &At) -> HashMap<F, Option<Val>> {
+    pub fn evaluate_all(&self, all: &mut Formulas, f: F, at: &At) -> Table<F, Option<Val>> {
         all.evaluate_all(f, &mut Now { moments: self, at })
     }
     fn is_met(&self, all: &mut Formulas, (f, answer): (F, bool), at: &At) -> bool {

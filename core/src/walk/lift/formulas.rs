@@ -6,6 +6,7 @@ use super::super::counted::counted_from;
 use super::super::kept::steps_of_position;
 use super::super::names::{is_index, place_name, PlaceName, Unit};
 use super::super::node::{Call, Kind as Made, Op, CHAR, MADE, N, NONE};
+use super::super::place::Set;
 use super::super::state::State;
 use super::super::words::{What, Word};
 use super::{At, Lift};
@@ -640,7 +641,7 @@ pub(super) fn variable_of(s: &State, n: N) -> Option<Spot> {
     }
 }
 pub(super) fn contains(s: &State, n: N, what: N) -> bool {
-    let (mut left, mut seen) = (vec![n], std::collections::HashSet::new());
+    let (mut left, mut seen) = (vec![n], Set::default());
     while let Some(n) = left.pop() {
         if n == what {
             return true;

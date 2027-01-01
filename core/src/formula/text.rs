@@ -157,7 +157,7 @@ impl<T: Names> Writer<'_, T> {
             Some(Item::Formula(f)) => self.text(f, 0),
             Some(Item::Value(Val::Number(n))) => text_of_number(n),
             Some(Item::Value(v)) => {
-                let text = self.all.texts.text_of(v);
+                let text = self.all.text_of_value(v);
                 self.all.written(text)
             }
             Some(Item::BigInt(digits)) => self.all.written(digits),

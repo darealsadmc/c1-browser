@@ -6,7 +6,8 @@ use crate::formula::kind::Kind;
 use crate::formula::{Formulas, Item, F};
 use crate::repairs;
 use crate::value::Val;
-use std::collections::{HashMap, HashSet};
+use crate::walk::place::{Set, Table};
+use std::collections::HashSet;
 
 /// Parts of a formula. Each round can double it, and nobody reads one of this size.
 const LARGEST: u64 = 50_000;
@@ -46,12 +47,12 @@ pub struct Run<'a, 't> {
     /// All of them in their order. The number of a write is its place in here.
     writes: Vec<Write>,
     /// Place -> what was written there last
-    last: HashMap<F, usize>,
+    last: Table<F, usize>,
     /// Each object that was written into, in the order of the first writes
     objects: Vec<F>,
-    entries: HashMap<F, Entries>,
+    entries: Table<F, Entries>,
     /// How long a list is now, for those whose length was written
-    lengths: HashMap<F, F>,
+    lengths: Table<F, F>,
     /// Writes of a length
     cuts: Vec<usize>,
     calls: Vec<Call>,
@@ -71,8 +72,8 @@ struct InstructionAt<'a, 't> {
     pc: f64,
     opcode: Val,
     byte: &'a dyn Fn(f64) -> Option<Val>,
-    key: &'a HashMap<F, Val>,
-    operands: &'a HashMap<F, Val>,
+    key: &'a Table<F, Val>,
+    operands: &'a Table<F, Val>,
     tables: &'t mut dyn Tables,
 }
 
@@ -188,7 +189,7 @@ fn longer_by(all: &mut Formulas, length: F, key: F) -> Told<F> {
 }
 fn text_of(all: &mut Formulas, f: F) -> Option<u32> {
     let Some(Item::Value(v)) = all.value(f) else { return None };
-    let text = all.texts.text_of(v);
+    let text = all.text_of_value(v);
     match all.settled(Val::Text(text)) {
         Val::Text(text) => Some(text),
         _ => None,
@@ -224,10 +225,10 @@ impl<'a, 't> Run<'a, 't> {
             kept: None,
             is_caught: n.is_caught,
             writes: Vec::new(),
-            last: HashMap::new(),
+            last: Table::default(),
             objects: Vec::new(),
-            entries: HashMap::new(),
-            lengths: HashMap::new(),
+            entries: Table::default(),
+            lengths: Table::default(),
             cuts: Vec::new(),
             calls: Vec::new(),
             going: None,
@@ -243,13 +244,13 @@ impl<'a, 't> Run<'a, 't> {
     fn byte(&self, all: &mut Formulas, address: f64) -> Option<F> {
         (self.n.byte)(address).filter(|v| v.is_plain()).map(|v| all.constant(v))
     }
-    fn held(all: &mut Formulas, held: &HashMap<F, Val>, place: F) -> Option<F> {
+    fn held(all: &mut Formulas, held: &Table<F, Val>, place: F) -> Option<F> {
         held.get(&place).filter(|v| v.is_plain()).map(|v| all.constant(*v))
     }
     /// A formula of one round, in formulas of what was there before the instruction. Each part is worked out behind its
     /// own parts, from left to right: that is the order in which the instruction asks its questions.
     fn fill(&mut self, all: &mut Formulas, f: F, calls: usize) -> Told<F> {
-        let (mut open, mut done): (Vec<F>, HashMap<F, F>) = (vec![f], HashMap::new());
+        let (mut open, mut done): (Vec<F>, Table<F, F>) = (vec![f], Table::default());
         while let Some(one) = open.last().copied() {
             if done.contains_key(&one) {
                 open.pop();
@@ -814,7 +815,7 @@ pub fn is_looked_at(all: &mut Formulas, list: F, calls: &[Call], tables: &mut dy
 }
 /// Whether a call gets an object itself, and not only something that lies in it
 fn is_given(all: &Formulas, f: F, object: F) -> bool {
-    let (mut open, mut seen) = (vec![f], HashSet::new());
+    let (mut open, mut seen) = (vec![f], Set::default());
     while let Some(one) = open.pop() {
         if one == object {
             return true;

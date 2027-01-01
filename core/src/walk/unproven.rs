@@ -45,7 +45,7 @@ enum Held {
 }
 #[derive(Default)]
 pub struct UnprovenNumbers {
-    registers: HashMap<(u64, u32), bool>,
+    registers: Table<(u64, u32), bool>,
     cells: Table<Place, Held>,
     within: Table<Holder, Table<Place, Val>>, // What was put into an object before the VM ran
     spoiled: Set<Holder>,                     // Something changed them, or can change them, that is not followed

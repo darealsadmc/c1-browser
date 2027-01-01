@@ -8,6 +8,7 @@ use crate::formula::evaluate::Moment;
 use crate::formula::kind::Kind;
 use crate::formula::{Formulas, Item, F};
 use crate::value::{CutText, Val};
+use crate::walk::place::Table;
 use std::collections::{HashMap, HashSet};
 
 /// What is known of the program and of texts that the interpreter holds
@@ -234,8 +235,8 @@ impl Places<'_> {
     }
     /// The formula with every part written as a number that is one, and its value if that is known
     fn worked(&mut self, f: F, now: &Now, says: &mut dyn Says) -> (F, Option<Val>) {
-        let mut written: HashMap<F, F> = HashMap::new();
-        let mut values: HashMap<F, Option<Val>> = HashMap::new();
+        let mut written: Table<F, F> = Table::default();
+        let mut values: Table<F, Option<Val>> = Table::default();
         for one in self.all.within(f) {
             let kind = self.all.kind(one);
             if kind == Kind::NUM {

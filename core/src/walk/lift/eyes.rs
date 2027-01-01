@@ -515,7 +515,8 @@ impl Lift<'_> {
             if self.is_program(s, v) || (run.looks > MOST_LOOKS && run.wholes.contains(&id)) {
                 continue;
             }
-            let contents = s.contents_of(v, is_flat);
+            let mut contents = s.contents_of(v, is_flat);
+            self.adds_changed(s, v, is_flat, &mut contents);
             let run = self.run_mut();
             if !is_flat {
                 run.wholes.insert(id);

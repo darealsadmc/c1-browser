@@ -3,6 +3,7 @@
 use super::places::Places;
 use super::{End, Function, Id, Statement};
 use crate::formula::F;
+use crate::walk::place::Table;
 use std::collections::HashMap;
 
 /// Some of the places of a program, a bit for each
@@ -46,7 +47,7 @@ impl Set {
 
 /// Every place that any statement names, in the order of the program
 pub struct Named {
-    numbers: HashMap<F, u32>,
+    numbers: Table<F, u32>,
     all: Vec<F>,
 }
 impl Named {
@@ -59,7 +60,7 @@ impl Named {
         }
     }
     pub fn of(places: &mut Places, functions: &[Function]) -> Self {
-        let mut named = Named { numbers: HashMap::new(), all: Vec::new() };
+        let mut named = Named { numbers: Table::default(), all: Vec::new() };
         for b in functions.iter().flat_map(|one| &one.blocks) {
             for s in &b.body {
                 named.see(places, s.f);

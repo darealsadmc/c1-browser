@@ -74,7 +74,7 @@ pub fn value_text(all: &mut Formulas, lifted: &Lifted, v: Option<Val>) -> String
             format!("<{}>", text.trim())
         }
         Some(v) => {
-            let text = all.texts.text_of(v);
+            let text = all.text_of_value(v);
             cut(all.written(text))
         }
     }
@@ -194,7 +194,7 @@ pub fn rows(all: &mut Formulas, lifted: &Lifted, explained: &Explained, program:
                     _ => text,
                 },
                 Some(Use::Cell) => {
-                    let plain = v.filter(|v| v.is_plain()).map(|v| all.texts.text_of(v));
+                    let plain = v.filter(|v| v.is_plain()).map(|v| all.text_of_value(v));
                     let plain = plain.map(|plain| all.written(plain));
                     let mut named = own.iter().filter_map(|name| Some(name.name.clone() + plain.as_ref()?));
                     named.find(|name| has_word(&does, name)).unwrap_or_else(|| format!("[{text}]"))

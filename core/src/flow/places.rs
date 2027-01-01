@@ -5,6 +5,7 @@ use crate::formula::builtin;
 use crate::formula::kind::Kind;
 use crate::formula::{Formulas, Item, F};
 use crate::value::Val;
+use crate::walk::place::Table;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
@@ -35,8 +36,8 @@ pub struct Places<'a> {
     pub moving: HashSet<F>,
     /// Which places can hold a list
     lists: HashSet<Called>,
-    can_be_lists: HashMap<F, bool>,
-    inputs: HashMap<F, Rc<[F]>>,
+    can_be_lists: Table<F, bool>,
+    inputs: Table<F, Rc<[F]>>,
     length: F,
 }
 
@@ -108,7 +109,7 @@ impl<'a> Places<'a> {
         let length = Val::Text(all.word("length"));
         let length = all.constant(length);
         let (moving, lists) = (HashSet::new(), HashSet::new());
-        let (can_be_lists, inputs) = (HashMap::new(), HashMap::new());
+        let (can_be_lists, inputs) = (Table::default(), Table::default());
         Self { all, own, shared, shows_same, moving, lists, can_be_lists, inputs, length }
     }
     /// Notes which variables get a list that can have another name: any value but a new list. And which places hold
@@ -177,7 +178,7 @@ impl<'a> Places<'a> {
         };
         let list = Some(list).filter(|list| self.own.contains(list));
         let name = match self.all.item(key, 0) {
-            Some(Item::Value(v)) if self.all.is(key, Kind::NUM) => self.all.texts.text_of(v),
+            Some(Item::Value(v)) if self.all.is(key, Kind::NUM) => self.all.text_of_value(v),
             Some(Item::BigInt(digits)) if self.all.is(key, Kind::NUM) => digits,
             _ => return (vec![Called::Any(list)], vec![Called::Some(list), Called::Any(list)]),
         };
@@ -250,7 +251,7 @@ impl<'a> Places<'a> {
     /// Whether two names of entries, both constants, are the same name
     fn is_same_name(&mut self, a: F, b: F) -> bool {
         let of = |f| match self.all.item(f, 0) {
-            Some(Item::Value(v)) => self.all.texts.text_of(v),
+            Some(Item::Value(v)) => self.all.text_of_value(v),
             Some(Item::BigInt(digits)) => digits,
             _ => u32::MAX,
         };

@@ -75,7 +75,7 @@ pub(crate) fn block_to(all: &mut Formulas, start: Id, to: &Go) -> Id {
         Go::Value(f) => {
             let v = all.part(*f, 0).map_or_else(|| all.value(*f), |_| None);
             if let Some(Item::Value(v)) = v {
-                all.texts.text_of(v)
+                all.text_of_value(v)
             } else {
                 0
             }
@@ -174,7 +174,8 @@ fn side_of(
 
 /// Which results of calls a formula speaks of, and whether they threw
 fn results_in(all: &Formulas, f: F) -> impl Iterator<Item = i64> + '_ {
-    all.within(f).into_iter().filter_map(|g| result_of(all, g, &[Kind::RESULT, Kind::THREW]))
+    let within = if all.asks_call(f) { all.within(f) } else { Vec::new() };
+    within.into_iter().filter_map(|g| result_of(all, g, &[Kind::RESULT, Kind::THREW]))
 }
 fn last_in(all: &Formulas, f: F) -> Option<i64> {
     results_in(all, f).max()

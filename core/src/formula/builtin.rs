@@ -8,7 +8,9 @@ use crate::value::{int32, number_of_text, Val};
 const MATH: &str = " abs acos acosh asin asinh atan atanh atan2 ceil cbrt expm1 clz32 cos cosh exp floor fround hypot \
     imul log log1p log2 log10 max min pow random round sign sin sinh sqrt tan tanh trunc f16round sumPrecise ";
 fn is_in(list: &str, name: &str) -> bool {
-    !name.contains(' ') && list.contains(&format!(" {name} "))
+    // Each has a space on both sides.
+    let is_whole = |at: usize| list[..at].ends_with(' ') && list[at + name.len()..].starts_with(' ');
+    !name.is_empty() && !name.contains(' ') && list.match_indices(name).any(|(at, _)| is_whole(at))
 }
 /// Whether this is a function of Math itself. `Math.toString` is there as well, and it belongs to every object.
 pub fn is_of_math(name: &str) -> bool {
@@ -244,7 +246,7 @@ impl Formulas {
         self.of_text(name, this, args)
     }
     fn whole_text(&mut self, v: Val) -> String {
-        let text = self.texts.text_of(v);
+        let text = self.text_of_value(v);
         self.written(text)
     }
     fn of_text(&mut self, name: &str, this: u32, args: &[Val]) -> Option<Val> {
@@ -292,7 +294,7 @@ impl Formulas {
                 cut(self, from, (from as f64 + count.max(0.0)).min(length as f64) as usize)
             }
             "indexOf" => {
-                let sought = self.texts.text_of(args.first().copied().unwrap_or(Val::Undefined));
+                let sought = self.text_of_value(args.first().copied().unwrap_or(Val::Undefined));
                 let sought = self.texts.units(sought).to_vec();
                 let from = second.clamp(0.0, length as f64) as usize;
                 let units = &self.texts.units(this)[from..];
@@ -306,7 +308,7 @@ impl Formulas {
             "concat" => {
                 let mut all = this;
                 for v in args {
-                    let more = self.texts.text_of(*v);
+                    let more = self.text_of_value(*v);
                     all = self.texts.join(all, more);
                 }
                 Some(Val::Text(all))
