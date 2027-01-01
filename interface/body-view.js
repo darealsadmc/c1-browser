@@ -110,7 +110,8 @@ export class BodyView {
   #open;
   #body = null;
   #code = null;
-  #wide = 0;
+  #wide = 0; // Letters of a line that were asked for
+  #reads = 0;
   #pressed; // The last click, which says where a list opens
   #box = el('div', { class: 'body-box' });
   #facts = el('div', { class: 'body-facts soft' });
@@ -151,12 +152,13 @@ export class BodyView {
       this.#comeAlong();
       this.#counted();
     };
-    // Lines are as long as the pane is wide.
+    // Lines are as long as the pane is wide, so nothing is read before it is in the page and its tab is open.
     new ResizeObserver(() => {
+      if (!this.#box.clientWidth) return;
       this.#measure();
-      if (this.#body?.text !== undefined && Math.abs(this.#room() - this.#wide) > 3) this.#read(this.#body.as);
+      if (!this.#reads) this.#read();
+      else if (this.#body?.text !== undefined && Math.abs(this.#room() - this.#wide) > 3) this.#read(this.#body.as);
     }).observe(this.#box);
-    this.#read();
   }
   get #key() {
     return `${this.#half} ${this.#body.forms[0]}`;
@@ -168,12 +170,14 @@ export class BodyView {
   async #read(as) {
     const wide = this.#room();
     const isFirst = !this.#body;
+    const mine = ++this.#reads;
+    this.#wide = wide;
     const body = await this.#ask(as, wide);
+    if (mine !== this.#reads) return; // Another form or width was asked for since
     if (body.error) {
       this.#box.replaceChildren(el('p', { class: 'soft' }, body.error));
       return;
     }
-    this.#wide = wide;
     this.#body = { ...body };
     this.#facts.replaceChildren(...factsLine(body.facts, this.#half === 'upload'));
     const last = chosen.get(this.#key);
@@ -185,10 +189,10 @@ export class BodyView {
     this.#draw();
     if (this.#half !== 'upload' || body.file) return;
     // What the page had read is compared with the body, which takes a moment the first time.
-    const mine = this.#body;
+    const shown = this.#body;
     const marked = await this.#ask(body.as, wide, true);
-    if (this.#body !== mine || marked.error) return;
-    Object.assign(mine, { sites: marked.sites, fields: marked.fields });
+    if (this.#body !== shown || marked.error) return;
+    Object.assign(shown, { sites: marked.sites, fields: marked.fields });
     if (this.#code) this.#mark();
     else this.#box.replaceChildren(...this.#contents());
     this.#say();
