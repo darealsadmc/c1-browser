@@ -12,6 +12,7 @@ use crate::formula::Formulas;
 use crate::lifted::{Key, Lifted, Place};
 use crate::value::Val;
 use crate::walk::came_in::{stack_at, Asked, CameIn, Origin, Ran, Told, PAGE, PICKED, PICKED_OR_CHANGED};
+use crate::walk::cutting::Loops;
 use crate::walk::host::Host;
 use crate::walk::search::{once_more, Again};
 use std::collections::{HashMap, HashSet};
@@ -85,7 +86,10 @@ pub struct Called {
     pub code: u32,
     pub number: u32,
     pub nth: i64,
+    /// Where it stands in the text of the script
+    pub span: (u32, u32),
 }
+#[derive(Clone, Debug)]
 pub struct Entry {
     /// The function whose arguments are changed
     pub frame: Called,
@@ -93,6 +97,8 @@ pub struct Entry {
     pub given: Vec<Told>,
     /// The function of the interpreter, counted from there
     pub inner: Called,
+    /// The loops that V8 has in it, in the order of its bytecodes
+    pub loops: Vec<u32>,
     pub inputs: Vec<Input>,
     pub objects: Vec<Object>,
     /// Paths that belong to the program or the interpreter and are no inputs
@@ -246,7 +252,11 @@ fn follow(
     taken: &Taken,
 ) -> Result<Found, Fault> {
     let run = &lifted.runs[0];
-    let numbers = [ran.code, inner].map(|code| again.code.functions[code as usize].number);
+    let functions = [ran.code, inner].map(|code| &again.code.functions[code as usize]);
+    let numbers = functions.map(|f| f.number);
+    let spans = functions.map(|f| (f.start, f.end));
+    let mut loops: Vec<u32> = Loops::default().of(&again.code, inner).iter().map(|(head, _)| *head).collect();
+    loops.sort_unstable();
     let names = &taken.names;
     let is_named = |v: &Told| v.object().is_some_and(|id| names.contains_key(&id));
     again.walk(
@@ -412,9 +422,15 @@ fn follow(
             }
             let before = from.eyes.called_before(numbers[1]);
             Ok(Ok(Entry {
-                frame: Called { code: ran.code, number: numbers[0], nth: ran.nth as i64 },
+                frame: Called { code: ran.code, number: numbers[0], nth: ran.nth as i64, span: spans[0] },
                 given: ran.given.clone(),
-                inner: Called { code: inner, number: numbers[1], nth: inner_nth as i64 - before as i64 },
+                inner: Called {
+                    code: inner,
+                    number: numbers[1],
+                    nth: inner_nth as i64 - before as i64,
+                    span: spans[1],
+                },
+                loops: loops.clone(),
                 inputs,
                 objects,
                 of_program,

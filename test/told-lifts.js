@@ -150,6 +150,7 @@ export function liftOf(lifted, more = {}, { hasSums = false, hasBig = false } = 
       ...(r.parent && { caller: callerOf(r.parent) }),
       ...(r.values && { values: r.values.map(value) }),
       ...(r.newest !== undefined && { newest: r.newest }),
+      ...(r.made?.size && { madeBefore: [...r.made] }),
       ...(r.before !== undefined && { before: r.before }),
       scopes: [...(r.scopes ?? [])].map(([name, scope]) => [name, `${scope}`]),
     })),

@@ -2,8 +2,13 @@
 //! stands beside it. What is made here are texts of JavaScript and what their answers mean. Running them stays with the
 //! host.
 
+pub mod asks;
 pub mod entry;
 pub mod inputs;
+pub mod new_inputs;
+pub mod on_recorded;
+pub mod page;
+pub mod script;
 pub mod source;
 
 use crate::formula::text::quoted;

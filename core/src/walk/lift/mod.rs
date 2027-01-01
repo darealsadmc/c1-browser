@@ -240,6 +240,7 @@ struct Run {
     until: Option<u64>,
     values: Option<Vec<Val>>,
     newest: Option<Holder>,
+    made: Vec<Holder>,
     before: Holder,
     scopes: InOrder<PlaceName, Holder>,
     things: Things,
@@ -343,6 +344,7 @@ pub struct Lift<'r> {
     inside: HashMap<Holder, Vec<Holder>>, // The objects that were ever put into one
     part_of: Rc<HashMap<Holder, Program>>, // A list that is a piece of a program
     unsaid: HashSet<Holder>, // Objects that something was put into which another input or visit changes
+    made_in: HashMap<Holder, u64>, // Lists and objects of constants, and the call of a function that made each
     unproven: UnprovenNumbers,
     incoming: FromInput,
     units: Book<Unit>,

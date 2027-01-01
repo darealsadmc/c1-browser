@@ -16,7 +16,7 @@ use c1_core::value::big::Big;
 use c1_core::value::number_of_text;
 use std::rc::Rc;
 
-fn units(json: &Json) -> Option<Vec<u16>> {
+pub fn units(json: &Json) -> Option<Vec<u16>> {
     match json {
         Json::Text(text) => Some(text.units()),
         _ => None,

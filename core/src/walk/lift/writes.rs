@@ -256,6 +256,11 @@ impl Lift<'_> {
             let is_said = |this: &mut Self, s: &mut State| {
                 !this.inputs.is_open(s, node) && this.inputs.is_said(s, node) && !this.is_unsaid(s, node)
             };
+            if let Some(id) = holder {
+                if self.made_in.contains_key(&id) && (!s.is_const(node) || self.inputs.has(s, node)) {
+                    self.made_in.remove(&id);
+                }
+            }
             if let Some(id) = holder.filter(|_| !is_scope) {
                 if !is_said(self, s) {
                     self.unsaid.insert(id);

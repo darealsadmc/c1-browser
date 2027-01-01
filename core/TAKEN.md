@@ -453,3 +453,13 @@ value where it came from. Places come in as a lift names them, so nothing of the
 `test/core-entry.test.js` compares both on random scripts that bring an input to their VM in many ways. All calls in the
 tests of the trial were compared as well: 1,860 are the same, and 3 have a VM that Rust cannot lift yet, one that
 dispatches by calls.
+
+`core/src/trial/new_inputs.rs`, `script.rs` and `page.rs` take `src/trial.js` and `src/trial-page.js`: the whole trial
+with other inputs. The core runs no script. A part that needs an answer ends with the script that has to run
+(`asks.rs`), and is begun again when the answer is there. `test/core-tried.test.js` hands the answers of the JavaScript
+to Rust, which has to ask for the same scripts, letter for letter, and to come to the same result: 150 random scripts and
+1,912 trials of the other tests are the same. The JavaScript does a trial twice when its program differs, because it
+takes the same function for another one. Rust does not.
+
+`core/src/trial/on_recorded.rs` takes the second half of `src/recorded-result.js`: whether a program gives what was
+recorded when it runs with the recorded input.

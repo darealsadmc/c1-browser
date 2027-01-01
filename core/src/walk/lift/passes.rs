@@ -225,6 +225,7 @@ impl<'r> Lift<'r> {
             inside: HashMap::new(),
             part_of: Rc::new(HashMap::new()),
             unsaid: HashSet::new(),
+            made_in: HashMap::new(),
             unproven: Default::default(),
             incoming: Default::default(),
             units: Default::default(),
@@ -522,6 +523,7 @@ impl<'r> Lift<'r> {
             end: run.end,
             values: run.values.map(|values| values.into_iter().map(|v| self.value(s, v)).collect()),
             newest: run.newest,
+            made: run.made.iter().filter_map(|id| s.id_text(*id).ok()).collect(),
             before: Some(run.before),
             scopes,
         }

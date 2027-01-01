@@ -37,7 +37,7 @@ export function takenOf(lifted, made, names, isFoundPicked = false) {
 
 const texts = (path) => path.map(String);
 const plain = (v) => [typeof v, `${Object.is(v, -0) ? 0 : v}`];
-const unchangedOf = (all = []) => all.map(({ name, why, isInput = false }) => [name, why, isInput]);
+export const unchangedOf = (all = []) => all.map(({ name, why, isInput = false }) => [name, why, isInput]);
 /** What src/trial-entry.js says, as c1-compare writes it */
 export function saidOf(entry) {
   const { why, detail = null, isPicked = false, unchanged } = entry;
@@ -57,8 +57,11 @@ export function saidOf(entry) {
     others: others.map(texts),
   };
 }
-/** What Rust says of the same lift, or null if it finds no such place in the trace */
-export function inRust(records, { dispatch, runs }, taken) {
+/**
+ * What Rust says of the same lift, or null if it finds no such place in the trace. `mode`: which part of c1-compare is
+ * asked
+ */
+export function inRust(records, { dispatch, runs }, taken, mode = 'entry') {
   const folder = mkdtempSync(path.join(tmpdir(), 'c1-entry-'));
   const [question, steps, line] = ['question', 'steps', 'line'].map((name) => path.join(folder, name));
   const site = JSON.stringify([dispatch.code, runs[0].from]);
@@ -67,7 +70,7 @@ export function inRust(records, { dispatch, runs }, taken) {
     writeFileSync(line, JSON.stringify({ question, steps, ...taken }));
     for (let which = 1; which <= MOST_PLACES; which++) {
       writeFileSync(question, liftQuestion(records, decodersOf(records), { which }));
-      const out = execFileSync(programOf('c1-compare'), ['entry', line], { encoding: 'utf8', maxBuffer: 1 << 28 });
+      const out = execFileSync(programOf('c1-compare'), [mode, line], { encoding: 'utf8', maxBuffer: 1 << 28 });
       const found = JSON.parse(out);
       if (!Array.isArray(found)) return found && { fault: found.fault };
       const [[code, , from], said] = found;

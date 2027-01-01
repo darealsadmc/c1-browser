@@ -232,6 +232,9 @@ fn run(all: &mut Formulas, one: &Run) -> String {
             out += &format!(",\"{name}\":{id}");
         }
     }
+    if !one.made.is_empty() {
+        out += &format!(",\"madeBefore\":{}", list(one.made.iter().map(|id| id.to_string())));
+    }
     let scopes = one.scopes.iter().map(|(name, scope)| format!("[{},{}]", word(all, *name), word(all, *scope)));
     out + &format!(",\"scopes\":{}}}", list(scopes))
 }

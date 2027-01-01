@@ -26,6 +26,7 @@ use crate::value::{Sign, Val};
 use std::rc::Rc;
 
 const TABLE: f64 = 1073741823.0; // V8 first checks whether a number fits a jump table at all
+const MOST_MADE: usize = 10_000; // Objects of which is kept who made them
 const MOST_LOOKS: usize = 500_000; // Entries of lists that built-in functions got as a whole, in one run
 
 /// Who the program is, for those that ask it with nothing but the state of the walk
@@ -1113,6 +1114,11 @@ impl Eyes for Lift<'_> {
     }
     // An object of constants in a literal has no number until it is read.
     fn numbered(&mut self, s: &mut State, was: Val, v: Val) {
+        if let (Some(from), Some(to)) = (s.id_of(was), s.id_of(v)) {
+            if let Some(frame) = self.made_in.remove(&from) {
+                self.made_in.insert(to, frame);
+            }
+        }
         let (Some(from), Some(to), Some(stretch)) = (s.id_of(was), s.id_of(v), &mut self.stretch) else { return };
         stretch.ends.numbered(from, to);
         let writes = std::mem::take(&mut stretch.writes);
@@ -1142,6 +1148,11 @@ impl Eyes for Lift<'_> {
         if self.stretch.is_some() && !is_outside {
             let site = self.site(s);
             self.about.literals.made(s, node, site);
+        }
+        if self.step.is_none() && is_fresh && self.made_in.len() < MOST_MADE {
+            if let (Some(id), Some(frame)) = (s.id_of(s.v(node)), s.top()) {
+                self.made_in.insert(id, frame.id);
+            }
         }
         if self.step.is_some() && is_fresh && matches!(call.kind, Made::Instance | Made::Function) {
             self.makes_object(s, node, call.kind);

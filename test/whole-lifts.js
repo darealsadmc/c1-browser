@@ -13,7 +13,7 @@ import { liftOf, valueOf } from './told-lifts.js';
 
 // What has no order
 const SETS =
-  'code arrays plain copied handlers listed sites names spoken globals originals makers own workedOut constants unsaid said named ahead known reads began aside evaluated lacks kinds collections unseen'.split(
+  'code arrays plain copied handlers listed sites names spoken globals originals makers own workedOut constants unsaid said named ahead known reads began aside evaluated lacks kinds collections unseen madeBefore'.split(
     ' ',
   );
 /** With everything in an order that does not depend on who found it first */
@@ -46,7 +46,7 @@ export function differences(a, b, most = 5, at = '') {
 // that V8 gave. Where they begin is not the same on both sides, so each gets its place among those that are named.
 function sameBoxes(json, from, until) {
   const BOX = /("o":|"|\[)(\d{10})(?=[,.}"])/g; // An object, a name, or the beginning of either
-  const LISTS = /(?<="(?:arrays|plain|copied|listed|code|handlers|given)":\[)[\w,]+/g;
+  const LISTS = /(?<="(?:arrays|plain|copied|listed|code|handlers|given|madeBefore)":\[)[\w,]+/g;
   const found = [...json.matchAll(BOX)].map(([, , id]) => id);
   found.push(...[...json.matchAll(LISTS)].flatMap(([ids]) => ids.split(',')));
   const all = new Set(found.map(Number).filter((id) => id >= from && id < until));

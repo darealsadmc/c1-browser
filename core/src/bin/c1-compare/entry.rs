@@ -12,15 +12,16 @@ use crate::{read_to, whole, Told, DEEPEST};
 use c1_core::formula::text::quoted;
 use c1_core::formula::Formulas;
 use c1_core::ir::json::Json;
+use c1_core::lifted::Lifted;
 use c1_core::trial::entry::{entry_of, place_text, Called, Param, Taken, Unchanged, Why};
 use c1_core::trial::inputs::Path;
 use c1_core::trial::Plain;
 use c1_core::value::text_of_number;
 
-fn text(text: &str) -> String {
+pub fn text(text: &str) -> String {
     quoted(&text.encode_utf16().collect::<Vec<_>>())
 }
-fn list(all: impl IntoIterator<Item = String>) -> String {
+pub fn list(all: impl IntoIterator<Item = String>) -> String {
     format!("[{}]", all.into_iter().collect::<Vec<_>>().join(","))
 }
 fn path(path: &Path) -> String {
@@ -32,10 +33,10 @@ fn plain(v: &Plain) -> String {
 fn called(one: Called) -> String {
     format!("[{},{}]", one.number, one.nth)
 }
-fn unchanged(all: &[Unchanged]) -> String {
+pub fn unchanged(all: &[Unchanged]) -> String {
     list(all.iter().map(|one| format!("[{},{},{}]", text(&one.name), text(&one.why), one.is_input)))
 }
-fn taken(all: &mut Formulas, json: &Json) -> Told<Taken> {
+pub fn taken(all: &mut Formulas, json: &Json) -> Told<Taken> {
     let mut taken = Taken::default();
     let maybe = |all: &mut Formulas, json: &Json| match json {
         Json::Null => Ok(None),
@@ -113,9 +114,11 @@ pub fn told_all(_: &mut Formulas, line: &str) -> Told<()> {
             )
         }
     };
-    // Which lift it is: whoever compares two has to know that they are of the same place.
-    let run = lifted.runs.first().map_or(0.0, |run| run.time.0);
-    let (code, count) = (lifted.picker.code, lifted.picker.count);
-    println!("[[{code},{count},{}],{said}]", text_of_number(run));
+    println!("[{},{said}]", which(&lifted));
     Ok(())
+}
+/// Which lift it is: whoever compares two has to know that they are of the same place.
+pub fn which(lifted: &Lifted) -> String {
+    let run = lifted.runs.first().map_or(0.0, |run| run.time.0);
+    format!("[{},{},{}]", lifted.picker.code, lifted.picker.count, text_of_number(run))
 }

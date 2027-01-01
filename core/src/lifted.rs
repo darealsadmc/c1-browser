@@ -227,6 +227,8 @@ pub struct Run {
     pub values: Option<Vec<Val>>,
     /// The number of the newest object at that time
     pub newest: Option<u32>,
+    /// Lists and objects of constants that the function of the VM made before its first instruction
+    pub made: HashSet<u32>,
     /// The number of the newest object when it began itself
     pub before: Option<u32>,
     /// Variables in scopes, with the scope that each was found in

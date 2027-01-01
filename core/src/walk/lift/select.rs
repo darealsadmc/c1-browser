@@ -240,6 +240,7 @@ impl Lift<'_> {
             until: None,
             values,
             newest,
+            made: self.made_in.iter().filter(|(_, by)| **by == frame).map(|(id, _)| *id).collect(),
             before: s.newest,
             gave: Val::Undefined,
             got: Val::Undefined,

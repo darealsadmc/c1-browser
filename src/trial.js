@@ -587,7 +587,7 @@ const VALUES = {
 const spelled = (v) => (typeof v === 'string' ? JSON.stringify(v) : literal(v));
 
 // { source }: the text of the script with the interpreter, if it was recorded and is no text made by the script.
-function sourceOf(records, { codes, dispatch }) {
+export function sourceOf(records, { codes, dispatch }) {
   const sources = records.filter(({ kind, fields }) => kind === 'ScriptCompiled' && typeof fields.source === 'string');
   if (!sources.length) return { why: 'the recording does not hold the text of the script' };
   const { script } = [...codes.values()].find((c) => c.number === dispatch.code) ?? {};
