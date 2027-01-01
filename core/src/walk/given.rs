@@ -74,6 +74,7 @@ struct Ran {
     now: Option<u32>,
     call: Source,
     chosen_by: Option<Source>, // One of its ends hangs on a branch, which asked for something from there
+    went_on_by: Option<Source>, // The same as `by` for the branches that could have ended it, and did not
 }
 impl Ran {
     fn newest_before(&self) -> f64 {
@@ -430,6 +431,7 @@ impl<'a> Given<'a> {
         let (calls, ran) = (&self.calls, &mut self.frames[top]);
         if choice.returns {
             ran.chosen_by = calls.outermost(ran.chosen_by.into_iter().chain([source]));
+            ran.went_on_by = calls.outermost(ran.went_on_by.into_iter().chain(by));
         }
         if let Some(at) = known {
             let known = &mut ran.choices[at];
@@ -496,10 +498,12 @@ impl<'a> Given<'a> {
             self.give(s, node, source);
         }
     }
-    /// Who decided in a branch that is not over, also of a function that called this one, that what is done now is
-    /// done at all. Nothing if the code says it.
+    /// Who decided in a branch that is not over, or that could have ended the function before, that what is done now is
+    /// done at all. Also of a function that called this one. Nothing if the code says it.
     pub fn led_by(&self) -> Option<Source> {
-        let source = self.calls.outermost(self.frames.iter().flat_map(|ran| &ran.choices).filter_map(|c| c.by));
+        let frames = self.frames.iter();
+        let deciders = frames.flat_map(|ran| ran.choices.iter().filter_map(|c| c.by).chain(ran.went_on_by));
+        let source = self.calls.outermost(deciders);
         source.filter(|source| self.is_still_open(*source))
     }
     pub fn write(&mut self, s: &State, node: N, object: N) {
