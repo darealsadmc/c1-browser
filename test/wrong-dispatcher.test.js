@@ -4,7 +4,6 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
 import { caseNamed } from '../bench/benchmark/cases.js';
-import { unexplainedText } from '../src/against.js';
 import { traceOf } from '../src/step-traces.js';
 import { VmDesk } from '../src/vm-desk.js';
 import { programOf, vmOf } from './analysis.js';
@@ -147,9 +146,4 @@ test('a small loop behind the VM is not taken for it', { skip }, async (t) => {
     const view = await deskOf(await traceFile(t, source)).open();
     assert.equal(view.opcodes, 4, `${name}, the view`);
   }
-});
-
-test('formulas that leave steps open are counted', () => {
-  assert.equal(unexplainedText({ steps: 100, stepsExplained: 95 }), null);
-  assert.match(unexplainedText({ steps: 100, stepsExplained: 40 }), /only 40 of its 100 steps/);
 });

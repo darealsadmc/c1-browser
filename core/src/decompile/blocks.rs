@@ -46,12 +46,17 @@ enum Ends {
 struct Part {
     body: Vec<Line>,
     end: Ends,
+    /// How many questions stand in each other behind it
+    depth: usize,
 }
 impl Part {
     fn only(end: Ends) -> Self {
-        Self { body: Vec::new(), end }
+        Self { body: Vec::new(), end, depth: 0 }
     }
 }
+/// A side that asks more than this in a row becomes a block of its own, so that nobody who walks through the questions
+/// of a block needs a deep stack. There can be thousands: `x === 1 || x === 2 || …`.
+const DEEPEST: usize = 100;
 fn stops(why: String) -> Ends {
     Ends::Last(Last { stop: Some(why), ..Last::default() })
 }
@@ -168,11 +173,12 @@ fn side_of(
 }
 
 /// Which results of calls a formula speaks of, and whether they threw
-fn results_in(all: &Formulas, f: F) -> Vec<i64> {
-    if !all.asks_call(f) {
-        return Vec::new();
-    }
-    all.within(f).into_iter().filter_map(|g| result_of(all, g, &[Kind::RESULT, Kind::THREW])).collect()
+fn results_in(all: &Formulas, f: F) -> impl Iterator<Item = i64> + '_ {
+    let within = if all.asks_call(f) { all.within(f) } else { Vec::new() };
+    within.into_iter().filter_map(|g| result_of(all, g, &[Kind::RESULT, Kind::THREW]))
+}
+fn last_in(all: &Formulas, f: F) -> Option<i64> {
+    results_in(all, f).max()
 }
 /// The number of the call that `g` speaks of. It is below 0 if something threw that is no call.
 fn result_of(all: &Formulas, g: F, kinds: &[Kind]) -> Option<i64> {
@@ -183,10 +189,10 @@ fn result_of(all: &Formulas, g: F, kinds: &[Kind]) -> Option<i64> {
 }
 /// How many calls have to be made before the next question can be asked: 0 if no way asks for a result, or if they do
 /// other things until then
-fn asked_of(all: &Formulas, ways: &[Side]) -> usize {
+fn asked_of(all: &Formulas, last_asked: &mut HashMap<F, Option<i64>>, ways: &[Side]) -> usize {
     let done = ways[0].names.len();
     let conditions = ways.iter().flat_map(|w| &w.conditions);
-    let needs = conditions.filter_map(|(f, _)| results_in(all, *f).into_iter().max());
+    let needs = conditions.filter_map(|(f, _)| *last_asked.entry(*f).or_insert_with(|| last_in(all, *f)));
     let Some(asked) = needs.filter(|last| *last >= done as i64).map(|last| last as usize + 1 - done).min() else {
         return 0;
     };
@@ -210,6 +216,21 @@ struct Maker<'a, 'b> {
     places: &'a mut Places<'b>,
     helpers: &'a mut Helpers,
     pc: f64,
+    id: Id,
+    /// Sides that are blocks of their own
+    apart: Vec<(Id, Part)>,
+    /// The last call whose result a condition speaks of. Each condition is looked at again after every question.
+    last_asked: HashMap<F, Option<i64>>,
+}
+/// What build() still has to do
+enum Left {
+    Of(Vec<Side>),
+    /// Joins the last two parts.
+    Choice(F),
+}
+enum Split {
+    Whole(Part),
+    By { test: F, yes: Vec<Side>, no: Vec<Side> },
 }
 impl Maker<'_, '_> {
     /// Results of calls by their names, and whether they threw by the variables that say so
@@ -220,24 +241,51 @@ impl Maker<'_, '_> {
             result.or(threw).copied().unwrap_or(g)
         })
     }
+    /// One instruction can ask thousands of things, so what is left to do is a list and not a call in a call.
     fn build(&mut self, ways: Vec<Side>) -> Part {
-        if ways.is_empty() {
-            return Part::only(stops(format!("never went another way at {}", text_of_number(self.pc))));
+        let (mut left, mut done) = (vec![Left::Of(ways)], Vec::new());
+        while let Some(next) = left.pop() {
+            match next {
+                Left::Of(ways) => match self.split(ways) {
+                    Split::Whole(part) => done.push(part),
+                    Split::By { test, yes, no } => left.extend([Left::Choice(test), Left::Of(no), Left::Of(yes)]),
+                },
+                Left::Choice(test) => {
+                    let (Some(no), Some(yes)) = (done.pop(), done.pop()) else { continue };
+                    let [yes, no] = [yes, no].map(|side| self.not_deep(side));
+                    done.push(choice(self.places.all, test, yes, no));
+                }
+            }
         }
-        let asked = asked_of(self.places.all, &ways);
+        done.pop().unwrap_or_else(|| Part::only(stops("nothing is known of it".into())))
+    }
+    fn not_deep(&mut self, side: Part) -> Part {
+        if side.depth < DEEPEST {
+            return side;
+        }
+        let name = format!("{}/apart{}", self.places.all.written(self.id), self.apart.len());
+        let id = self.places.all.word(&name);
+        self.apart.push((id, side));
+        Part::only(goes_to(id))
+    }
+    fn split(&mut self, ways: Vec<Side>) -> Split {
+        if ways.is_empty() {
+            return Split::Whole(Part::only(stops(format!("never went another way at {}", text_of_number(self.pc)))));
+        }
+        let asked = asked_of(self.places.all, &mut self.last_asked, &ways);
         if asked > 0 {
-            return self.asking(ways, asked);
+            return Split::Whole(self.asking(ways, asked));
         }
         // The one that asks most is the most special.
         let most = ways.iter().map(|w| w.conditions.len()).max().unwrap_or(0);
         let first = ways.iter().position(|w| w.conditions.len() == most).unwrap_or(0);
         if most == 0 {
-            return self.side(&ways[first]);
+            return Split::Whole(self.side(&ways[first]));
         }
         // What asks for a result waits until only ways that make this call are left.
         let all = &*self.places.all;
         let conditions = &ways[first].conditions;
-        let test = conditions.iter().find(|(f, _)| results_in(all, *f).is_empty()).unwrap_or(&conditions[0]).0;
+        let test = conditions.iter().find(|(f, _)| self.last_asked.get(f) == Some(&None)).unwrap_or(&conditions[0]).0;
         let answer = |f: F, is_yes: bool| {
             if f == test {
                 Some(is_yes)
@@ -252,8 +300,7 @@ impl Maker<'_, '_> {
             let open = |w: &Side| w.conditions.iter().filter(|(f, _)| answer(*f, is_yes).is_none()).copied().collect();
             ways.iter().filter(fits).map(|w| Side { conditions: open(w), ..w.clone() }).collect::<Vec<Side>>()
         });
-        let (yes, no) = (self.build(yes), self.build(no));
-        choice(self.places.all, test, yes, no)
+        Split::By { test, yes, no }
     }
     /// A call whose result decides which of these ways it goes comes first, if all of them begin with it. So does one
     /// that may throw.
@@ -315,9 +362,9 @@ impl Maker<'_, '_> {
             let (cuts, moves) = (w.cuts.clone(), w.moves.clone());
             after.push(Side { conditions, effects, calls, end, call: w.call, cuts, moves, names: names.clone() });
         }
-        let Part { body, end } = self.build(after);
+        let Part { body, end, depth } = self.build(after);
         let before = kept.into_iter().flat_map(|(keeper, lines)| keeper.saved.into_iter().chain(lines));
-        Part { body: before.chain(body).collect(), end }
+        Part { body: before.chain(body).collect(), end, depth }
     }
     fn saved(&mut self, kept: &mut [(Keeper, Vec<Line>)], f: F) -> F {
         kept.iter_mut().fold(f, |f, (keeper, _)| keeper.save(self.places, self.helpers, f))
@@ -372,7 +419,7 @@ impl Maker<'_, '_> {
             let f = all.make("run", &[Item::Value(Val::Text(call))]);
             body.push(Line { is_kept: true, runs: Some(call), ..Line::new(to, f) });
         }
-        Part { body, end }
+        Part { body, end, depth: 0 }
     }
     fn kept(&mut self, end: &Ends, effects: &[Line], early: &mut Vec<Line>) -> Ends {
         match end {
@@ -476,10 +523,11 @@ fn choice(all: &mut Formulas, test: F, yes: Part, no: Part) -> Part {
             } else {
                 all.make_as(Kind::CHOICE, &[Item::Formula(test), Item::Formula(a.f), Item::Formula(b.f)])
             };
-            return Part { body: vec![Line::new(a.to, f)], end: goes_to(goal) };
+            return Part { body: vec![Line::new(a.to, f)], ..Part::only(goes_to(goal)) };
         }
     }
-    Part::only(Ends::Choice { test, yes: Box::new(yes), no: Box::new(no) })
+    let depth = 1 + yes.depth.max(no.depth);
+    Part { depth, ..Part::only(Ends::Choice { test, yes: Box::new(yes), no: Box::new(no) }) }
 }
 
 /// The number that the name of a block begins with
@@ -511,16 +559,22 @@ fn as_blocks(places: &mut Places, helpers: &mut Helpers, b: &Exact) -> Vec<Block
     if let Some((opcode, next)) = &b.unexplained {
         return vec![unexplained(places.all, helpers, b, *opcode, next)];
     }
-    let part = Maker { places, helpers, pc: b.pc }.build(b.ways.clone());
+    let (apart, last_asked) = (Vec::new(), HashMap::new());
+    let mut maker = Maker { places, helpers, pc: b.pc, id: b.id, apart, last_asked };
+    let part = maker.build(b.ways.clone());
+    let apart = maker.apart;
     let mut blocks = Vec::new();
     add_block(places.all, b, b.id, part, &mut blocks);
+    for (id, part) in apart {
+        add_block(places.all, b, id, part, &mut blocks);
+    }
     blocks
 }
-fn add_block(all: &mut Formulas, b: &Exact, id: Id, Part { body, end }: Part, blocks: &mut Vec<Block>) {
+fn add_block(all: &mut Formulas, b: &Exact, id: Id, Part { body, end, depth }: Part, blocks: &mut Vec<Block>) {
     let at = blocks.len();
     let body = body.iter().map(|line| statement(line, 0, b.pc)).collect();
     blocks.push(Block { id, pc: b.pc, body, end: Goes::Last(Last::default()) });
-    blocks[at].end = split(all, b, Part { body: Vec::new(), end }, blocks);
+    blocks[at].end = split(all, b, Part { depth, ..Part::only(end) }, blocks);
 }
 fn split(all: &mut Formulas, b: &Exact, part: Part, blocks: &mut Vec<Block>) -> Goes {
     if !part.body.is_empty() {

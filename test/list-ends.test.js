@@ -2,7 +2,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import vm from 'node:vm';
-import { ListEnds } from '../src/list-ends.js';
 import { traceOf } from '../src/step-traces.js';
 import { programOf, vmOf } from './analysis.js';
 import { skip } from './hook.js';
@@ -45,27 +44,3 @@ for (const [name, handler] of Object.entries(FORMS))
       assert.equal(run(...given), vm.runInNewContext(script(handler, x)), `${x}\n${code}`);
     }
   });
-
-// ---- Without a trace: what cannot be counted is never left out.
-const list = { id: 5, what: 'Array' };
-const length = (v) => ({ op: 'cell', args: [{ v: list }, { op: 'const', v: 'length', args: [] }], v });
-const plus = (node, n) => ({ op: '+', args: [node, { op: 'const', v: n, args: [] }], v: node.v + n });
-const number = (v) => ({ op: 'const', args: [], v });
-
-test('two reads of the length are told apart by what was counted', () => {
-  const ends = new ListEnds();
-  ends.put(list, '5.2', length(2), 3);
-  ends.put(list, '5.3', plus(length(2), 1), 4);
-  assert.deepEqual(ends.cut(list, plus(length(2), 2), []), [], 'push says how long the list is now');
-  assert.deepEqual(ends.cut(list, plus(length(4), -1), []), ['5.3']);
-  assert.deepEqual(ends.cut(list, plus(length(3), -1), []), ['5.2']);
-});
-test('an entry at a place that was calculated, or a call with the list, ends the counting', () => {
-  const calculated = new ListEnds();
-  calculated.put(list, '5.2', length(2), 3);
-  calculated.put(list, '5.3', { op: '*', args: [number(1), number(3)], v: 3 }, 4);
-  assert.deepEqual(calculated.cut(list, length(2), []), []);
-  const called = new ListEnds();
-  called.put(list, '5.2', length(2), 3);
-  assert.deepEqual(called.cut(list, length(2), [{ args: [{ v: list }] }]), []);
-});

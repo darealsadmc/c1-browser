@@ -4,11 +4,14 @@
 use super::node::{Call, Kind, N, NONE};
 use super::place::{Holder, Table};
 use super::state::State;
+use crate::repairs;
 use crate::value::{text_of_number, Val};
 
 const LEAVES: &str = " at concat entries every filter find findIndex findLast findLastIndex flat flatMap forEach \
     getOwnPropertyNames hasOwn hasOwnProperty includes indexOf isArray join keys lastIndexOf map reduce reduceRight \
     slice some toReversed toSorted toSpliced toString values with ";
+/// Of a Map, a Set or `Reflect`. A getter that one of them calls is a function of the script, whose writes are seen.
+const LOOKUPS: &str = " get has ";
 
 fn v_of(s: &State, n: N) -> Val {
     if n == NONE {
@@ -31,7 +34,9 @@ pub fn changer_of(s: &State, call: &Call, is_one: impl Fn(Holder) -> bool) -> Op
     let target = if is_passing { call.args.first().copied().unwrap_or(NONE) } else { call.callee };
     let target = v_of(s, target);
     let about = s.about(target);
-    let changes = s.is_native(target) && (about.contains(' ') || !LEAVES.contains(&format!(" {about} ")));
+    let leaves = |all: &str| all.contains(&format!(" {about} "));
+    let is_lookup = repairs::are_on() && leaves(LOOKUPS);
+    let changes = s.is_native(target) && (about.contains(' ') || !(is_lookup || leaves(LEAVES)));
     changes.then(|| about.into())
 }
 
@@ -135,5 +140,46 @@ impl CopiedLists {
     /// Which literal this is an untouched copy of
     pub fn site_of(&self, id: Holder) -> Option<&[u16]> {
         self.sites.get(&id).map(Vec::as_slice)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn numbers(all: &[i32]) -> Vec<Val> {
+        all.iter().map(|n| Val::Number((*n).into())).collect()
+    }
+    // [1, 2, 3, 4] after a method with these arguments
+    fn list(name: &str, given: &[i32]) -> Vec<String> {
+        let all = after(name, &numbers(&[1, 2, 3, 4]), &numbers(given)).unwrap();
+        all.into_iter().map(|v| if let Val::Number(x) = v { x.to_string() } else { "other".into() }).collect()
+    }
+
+    #[test]
+    fn what_a_method_does_to_a_list_follows_from_the_list_and_the_arguments() {
+        for (name, given, says) in [
+            ("reverse", &[][..], "4 3 2 1"),
+            ("shift", &[], "2 3 4"),
+            ("unshift", &[8, 9], "8 9 1 2 3 4"),
+            ("fill", &[7], "7 7 7 7"),
+            ("fill", &[7, 1, 3], "1 7 7 4"),
+            ("fill", &[7, -1], "1 2 3 7"),
+            ("fill", &[7, 3, 1], "1 2 3 4"),
+            ("splice", &[], "1 2 3 4"),
+            ("splice", &[1], "1"),
+            ("splice", &[1, 2], "1 4"),
+            ("splice", &[-1, 1, 8, 9], "1 2 3 8 9"),
+            ("splice", &[1, -2, 8], "1 8 2 3 4"),
+            ("splice", &[9, 1, 8], "1 2 3 4 8"),
+            ("copyWithin", &[0, 2], "3 4 3 4"),
+            ("copyWithin", &[1, 0, 2], "1 1 2 4"),
+            ("copyWithin", &[3, 0], "1 2 3 1"),
+            ("copyWithin", &[0, 3, 1], "1 2 3 4"),
+        ] {
+            assert_eq!(list(name, given).join(" "), says, "{name} {given:?}");
+        }
+        assert!(after("sort", &numbers(&[1, 2]), &[]).is_none());
+        assert!(after("shift", &[], &[]).is_some_and(|all| all.is_empty()));
     }
 }

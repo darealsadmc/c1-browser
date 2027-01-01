@@ -1,5 +1,5 @@
 // VMs whose programs are given what the random ones are not: bytes, long texts, maps, functions and objects.
-import { stackVm } from './random-lifts.js';
+import { stackVm } from './vm-scripts.js';
 
 // A loop first: what is over after a few instructions is not taken for a VM. Then `what` works with `g`, which came in
 // as `given`.

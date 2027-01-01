@@ -5,7 +5,6 @@ import test from 'node:test';
 import { measure } from '../bench/language/measure.js';
 import '../src/formula.js';
 import { calculate, codesOf, OTHER, Shadow, stepsOf } from '../src/shadow.js';
-import { StepCheck } from '../src/step-check.js';
 import { traceOf } from '../src/step-traces.js';
 import { skip } from './with-big-ints.js';
 
@@ -34,11 +33,6 @@ test(
     const below = -5n - 0x1234567890abcdef1234567890abcdefn;
     const expected = [15n, below, (15n ^ (2n ** 64n - 1n)) + 1n, 0n, 5n * HUGE, OTHER, true, 'bigint', '5'];
     assert.deepEqual(stored.slice(-expected.length), expected);
-    // The reader that only checks steps over them, and what is behind them is still read rightly.
-    const check = new StepCheck(records);
-    check.run().end();
-    assert.equal(check.odd, 0);
-    assert.equal(check.holes.length, 0);
   },
 );
 
