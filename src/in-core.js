@@ -35,10 +35,17 @@ function numbersOf(fields) {
   for (const { from, to, layer } of fields) out.push(from, to, layers.get(layer.text), layer.from, layer.to);
   return out;
 }
-function begun(at) {
-  if (known.at !== at) {
-    [known, idle] = [{ at, module: new WebAssembly.Module(readCore(at)) }, null];
+// The rules of chrome://c1 stand in the browser itself, and those of an older one refuse every WebAssembly.
+function compiled(bytes) {
+  try {
+    return new WebAssembly.Module(bytes);
+  } catch (e) {
+    if (!/Content Security Policy/i.test(e.message)) throw e;
+    throw new Error('this C1 is older than its interface and does not run c1-core.wasm: it needs a newer build', { cause: e }); // prettier-ignore
   }
+}
+function begun(at) {
+  if (known.at !== at) [known, idle] = [{ at, module: compiled(readCore(at)) }, null];
   let places = [];
   // What is worked on: { traces: [{ steps, ended, isStopped }], goesOn, asks, does }
   const work = { now: null };
