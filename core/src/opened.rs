@@ -21,7 +21,7 @@ use crate::view::held::{Put, View};
 use crate::view::listing::{self, Row};
 use crate::view::out::{Out, Record};
 use crate::view::purpose::{self, purpose_of, Around};
-use crate::view::{call_sites, code, most_read, opcodes, shapes, verdicts};
+use crate::view::{call_sites, code, inside, most_read, opcodes, shapes, verdicts};
 use crate::walk::host::Host;
 use crate::walk::search::Again;
 use crate::walk::who_put::{self, Cell};
@@ -321,6 +321,7 @@ impl Vm {
                 let tested = verdicts::test(&mut self.all, &explained, &lifted, others());
                 verdicts::told(&mut self.all, &explained, &lifted, others(), &tested)
             }
+            "formulas" => inside::formulas(&mut self.all, &lifted, &explained),
             "shapes" => Out::Written(shapes::told(&mut self.all, &lifted, &explained)),
             "is vm" => {
                 let other = matches!(asked.get(1), Some(Json::Bool(true))).then(|| others().first()).flatten();
@@ -328,7 +329,7 @@ impl Vm {
             }
             "put by" => self.put_by(trace, asked)?,
             "sent around" => self.around(trace)?.told(&trace.host.ended().unwrap_or_default()),
-            "code" | "script" | "rows" | "opcodes" | "graph" | "purpose" => {
+            "code" | "script" | "inside" | "rows" | "opcodes" | "graph" | "purpose" => {
                 let run = run.filter(|run| *run < lifted.runs.len()).ok_or("there is no such run")?;
                 let shown = self.shown(trace, run, has_other);
                 let Shown { program, rows } = &*shown;
@@ -336,6 +337,7 @@ impl Vm {
                 match what {
                     "code" => code::told(all, &lifted, program),
                     "script" => code::with_params(all, &lifted, program),
+                    "inside" => inside::told(all, &lifted, &explained, program),
                     "rows" => listing::told(all, rows),
                     "opcodes" => {
                         let one = asked.get(3).and_then(Json::text);

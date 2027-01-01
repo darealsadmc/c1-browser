@@ -135,8 +135,12 @@ impl<E: Eyes> Walk<'_, E> {
             });
         }
         let mut changed = Vec::new();
-        for (one, place) in takes.iter().zip(places).filter(|(one, _)| one.is_written) {
+        for ((one, place), held) in takes.iter().zip(places).zip(held).filter(|((one, _), _)| one.is_written) {
             let Some((scope, slot)) = place else { return Ok(None) };
+            // What was caught lies nowhere before somebody reads it.
+            if let (Some((_, caught)), None) = (held.filter(|(_, n)| *n != NONE), self.state.value_at(scope, slot)) {
+                self.store(scope, slot, caught);
+            }
             changed.push((one.name, scope, slot));
         }
         if changed.is_empty() {
@@ -196,7 +200,7 @@ impl<E: Eyes> Walk<'_, E> {
         let node = self.made(Kind::Object, false, Vec::new(), v);
         for (name, scope, slot) in &changes.places {
             let key = self.state.word_constant(*name);
-            let v = self.state.value_at(*scope, *slot).ok_or(Fault::Wrong("a variable without a value"))?;
+            let v = self.state.value_at(*scope, *slot).unwrap_or(Val::Other);
             let read = self.load(*scope, *slot, v);
             self.store(node, key, read);
         }
@@ -212,7 +216,7 @@ impl<E: Eyes> Walk<'_, E> {
         for (name, scope, slot) in &boxed.changes.places {
             let s = &mut self.state;
             let key = s.word_constant(*name);
-            let v = s.value_at(*scope, *slot).ok_or(Fault::Wrong("a variable without a value"))?;
+            let v = s.value_at(*scope, *slot).unwrap_or(Val::Other);
             let cell = s.place(boxed.node, key);
             let out = s.add(Node { cell, flags: LEFT, ..Node::two(Op::Cell, boxed.node, key, v) });
             self.store(*scope, *slot, out);

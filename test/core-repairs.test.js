@@ -165,8 +165,7 @@ for (const [name, copy] of Object.entries(copies))
 test('a variable that a made function reads is one place of the VM', { skip }, async () => {
   const body = 'const box = { all: r }; r[t] = x.map((one) => box.all.length + one);';
   const [records] = await traceOf(`${KINDS.handlers(body, '')}([5, 12, 7, 30], 6, 11)`);
-  const { held } = liftOfCore(records, { isRepaired: true });
-  const places = held.places.map((place) => JSON.parse(place));
+  const { places } = liftOfCore(records, { isRepaired: true }).held;
   const keys = places.map(([key]) => key.replace(/^\d+:/, ''));
   assert.deepEqual([...new Set(keys)], keys);
   const scopes = places.map(([, name]) => name).filter((name) => /^[cs]\d/.test(name));

@@ -18,7 +18,7 @@ use c1_core::lifted::{Id, Lifted};
 use c1_core::view::blocks::{self, blocks_of, Followed};
 use c1_core::view::out::{Out, Record};
 use c1_core::view::purpose::{self, purpose_of, Around};
-use c1_core::view::{code, listing, opcodes, shapes, verdicts};
+use c1_core::view::{code, inside, listing, opcodes, shapes, verdicts};
 use c1_core::walk::whole::Whole;
 
 fn followed_in(line: &Json) -> Vec<Followed> {
@@ -64,10 +64,13 @@ fn shown(
         let script = code::script(all, lifted, &program);
         let code = code::told(all, lifted, &program);
         let run = Record::default().with("code", code).with("script", script).with("rows", rows).with("graph", graph);
-        runs.push(run.with("opcodes", opcodes).with("purpose", purpose));
+        let inside = inside::told(all, lifted, &explained, &program);
+        runs.push(run.with("opcodes", opcodes).with("purpose", purpose).with("inside", inside));
     }
     let shapes = shapes::told(all, lifted, &explained);
-    Record::default().with("tested", tested).with("runs", Out::list(runs)).with("shapes", shapes).into()
+    let formulas = inside::formulas(all, lifted, &explained);
+    let out = Record::default().with("tested", tested).with("runs", Out::list(runs)).with("shapes", shapes);
+    out.with("formulas", formulas).into()
 }
 pub fn told_all(all: &mut Formulas, line: &str) -> Told<()> {
     let line = read_to(line, DEEPEST)?;
