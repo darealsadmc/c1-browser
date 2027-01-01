@@ -17,7 +17,7 @@ const asked = (id, name, args = {}, meta) => {
 const told = (m) => JSON.parse(m.result.content[0].text).result;
 const answer = (id) => `${JSON.stringify({ jsonrpc: '2.0', id, result: { is: id } })}\n`;
 const FAR = {
-  stage: 'lift, pass 1 of 2',
+  stage: 'following the VM once more',
   at: 'step 7 of the trace, 40 % of it',
   part: 0.4,
   used: 5 << 20,
@@ -148,7 +148,7 @@ test(
     };
     let far;
     do far = told(await ask('vm', { recording: script }));
-    while (!/^lift, pass 1/.test(far.reading));
+    while (!/^following the VM once more/.test(far.reading));
     assert.equal(told(await ask('more', { tool: STOPS })).stopped, 'vm');
     const part = await answered();
     assert.match(JSON.stringify(part), /Stopped at step \d+ of the trace/);

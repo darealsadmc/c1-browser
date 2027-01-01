@@ -12,7 +12,7 @@ import { skip } from './hook.js';
 
 const CLI = path.join(import.meta.dirname, '../src/cli.js');
 const TOLD = {
-  stage: 'lift, pass 1 of 2',
+  stage: 'following the VM once more',
   at: 'step 7 of the trace, 1 % of it',
   used: 300 << 20,
   left: 5000 * 2 ** 20,
@@ -33,7 +33,7 @@ test('a line is written over in a terminal, and only then', (t) => {
     return text;
   };
   const line = (seconds) =>
-    `${seconds} s  lift, pass 1 of 2: step 7 of the trace, 1 % of it, 300 MB used, 5000 MB free`;
+    `${seconds} s  following the VM once more: step 7 of the trace, 1 % of it, 300 MB used, 5000 MB free`;
   assert.equal(lines(true), `${line(3)}\r\x1b[K${line(3)}\r\x1b[K${line(14)}\r\x1b[K`);
   assert.equal(lines(false), `${line(14)}\n`);
 });
@@ -66,7 +66,7 @@ test('Ctrl+C ends the reading, and the part that was read is answered', { skip, 
       Worker.prototype.on = function (name, heard) {
         if (name !== 'message') return on.call(this, name, heard);
         return on.call(this, name, (told) => {
-          if (!isPressed && told.stage === 'lift, pass 1 of 2' && told.part > 0.1) process.emit('SIGINT', (isPressed = true));
+          if (!isPressed && told.stage === 'following the VM once more' && told.part > 0.1) process.emit('SIGINT', (isPressed = true));
           heard(told);
         });
       };
