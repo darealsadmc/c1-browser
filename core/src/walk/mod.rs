@@ -52,14 +52,17 @@ pub mod same_code;
 pub mod scope_copies;
 pub mod search;
 mod site_program;
+mod shown_bytes;
 pub mod state;
 mod unproven;
 pub mod values_before;
 mod views;
 pub mod vm_states;
 mod ways;
+pub mod who_put;
 pub mod whole;
 pub mod words;
+mod writers;
 
 use eyes::Eyes;
 use host::Steps;

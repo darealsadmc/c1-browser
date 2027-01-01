@@ -34,6 +34,8 @@ one of these files changes, the Rust file beside it has to follow, and this tabl
 | `view/browser.rs` | `browserUses` of `src/purpose.js` | the commit that adds this line |
 | `view/timeline.rs` | what `src/vm-desk.js` worked out of the states: `course`, `cells`, `next`, `moment` | the commit that adds this line |
 | `opened.rs`, `view/asked.rs` | nothing: a VM that stays open in the core, `vmOf` of `src/vm-recording.js` did it with objects | |
+| `taint/around.rs` | `sentByCaller` of `src/sent-by-caller.js` | the commit that adds this line |
+| `walk/who_put.rs`, `writers.rs`, `shown_bytes.rs` | `src/who-put.js`, and of `src/links.js` and `src/link-bytes.js` what that asks for | the commit that adds this line |
 
 `src/bytecodes.js`, `src/literal-contents.js` and `src/standard.js` are not written again: `src/core.js` puts what they
 say into the tables that the core reads.
@@ -558,3 +560,25 @@ words the reader is told how sure that is. Whoever has the trace gives it the li
 
 `core/src/trial/more_ways.rs` takes `src/more-ways.js`: the script runs again with inputs that led somewhere new, and the
 ways of all of them belong to one program. `test/core-more-ways.test.js` compares both.
+
+`core/src/walk/who_put.rs` says who put a value into an object of a VM when none of its instructions did. It walks
+through the trace once more with plain values and answers all questions together (`questions` takes them from the states
+of a lift). Entries of lists are kept for all lists, because `splice` hands them on, and names only for the objects that
+are asked about. `test/core-who-put.test.js` compares every read of random programs and every question of the VMs of the
+benchmark with `src/who-put.js`, and holds what is certain against a walk that knows nothing of both. It differs on
+purpose:
+
+- It counts single steps. `src/who-put.js` counts rows of them, and can answer with a read of the next step of the VM.
+- An object that was first seen after an unknown call was not changed by it.
+- A name of a list, such as `list.top = 1`, does not make it longer. Who sets `length` is known, and in an object that
+  is no list that changes no other field.
+- What `splice` takes out of a list that something unknown changed stays uncertain in the new list.
+- `f(...list)` gives a function of the language the entries, so these can be changed, and not the list.
+- What a function of the language changed is uncertain again when it called a function of the script meanwhile.
+- A step can have found several values in one place. One that no bytecode read does not hide the others.
+- What `Proxy.revocable` was given is uncertain from then on, as with `new Proxy`.
+
+`core/src/taint/around.rs` says what the code around a VM sent of what the VM gave it, from the lift that is in memory.
+`told` writes it as `src/purpose.js` and `src/vm-verbs.js` read it, with what the host says when it stopped the walk.
+`test/core-around.test.js` compares it with `src/sent-by-caller.js`. The V8 test program has no cookies and no requests, so
+which names count as those is only tested by themselves.
