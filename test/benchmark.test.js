@@ -6,11 +6,11 @@ import vm from 'node:vm';
 import { instead, scoreProgram, tryProgram } from '../bench/benchmark/analyse.js';
 import { CASES, caseNamed, QUICK } from '../bench/benchmark/cases.js';
 import { judge, statesFor } from '../bench/benchmark/compare.js';
+import { Held } from '../bench/benchmark/inside.js';
 import { brokenPrograms, changesSince, wrongWithoutDoubt } from '../bench/benchmark/numbers.js';
 import { walk } from '../bench/benchmark/truth.js';
 import { firstBreak } from '../bench/benchmark/sizes.js';
 import { FORMS, sizedVm } from '../bench/benchmark/size-vm.js';
-import { Ref } from '../src/shadow.js';
 
 for (const { name } of CASES) {
   test(`the known answers of ${name} give what the script gives`, () => {
@@ -25,15 +25,18 @@ for (const { name } of CASES) {
 
 test('a list keeps its length when the program read behind its end', () => {
   // As the recording has it: entries 1 and 5 were read of a list of two.
-  const [list, cells] = [new Ref(7, 'Array', '2'), new Map(Object.entries({ 7.1: 4, 7.5: undefined }))];
-  const made = { code: '(list) => list.length', params: [{ value: list }], initial: { cells, variables: new Map() } };
+  const [list, cells] = [
+    new Held({ o: 7, what: 'Array', about: '2' }),
+    new Map(Object.entries({ 7.1: 4, 7.5: undefined })),
+  ];
+  const made = { code: '(list) => list.length', params: [{ value: list }], initial: { cells }, globals: new Map() };
   const known = { given: (args) => args, seen: [0], answer: () => 2 };
-  assert.deepEqual(tryProgram(made, new Map(), known, [0]), { verdict: 'right' });
+  assert.deepEqual(tryProgram(made, known, [0]), { verdict: 'right' });
 });
 
 test('a run that the clock stopped before it computed anything is done again', () => {
   const given = { given: (args) => args, seen: [1], answer: ([n]) => n + 1 };
-  const made = (code) => ({ code, params: [{ value: 1 }], initial: { cells: new Map() } });
+  const made = (code) => ({ code, params: [{ value: 1 }], initial: { cells: new Map() }, globals: new Map() });
   // The clock is the test's own: `each` says for how long each run computes, and whether it is stopped.
   const machineWith = (each) => {
     let [runs, computed] = [0, 0];
@@ -50,7 +53,7 @@ test('a run that the clock stopped before it computed anything is done again', (
   };
   const tried = (each) => {
     const machine = machineWith(each);
-    const { verdict } = tryProgram(made('(n) => n + 1'), new Map(), given, [5], { machine });
+    const { verdict } = tryProgram(made('(n) => n + 1'), given, [5], { machine });
     return [verdict, machine.runs()];
   };
   // The computer did something else the first time.
@@ -172,7 +175,7 @@ test('a program that fails is told from one that gives a wrong answer or stops',
   const same = (values) => values;
   const about = { given: same, seen: [4], answer: ([n]) => n + 1 };
   const score = (code) => {
-    const { examples, ...counts } = scoreProgram({ code, params: [], initial: new Map() }, null, about, [[4]]);
+    const { examples, ...counts } = scoreProgram({ code, params: [], initial: new Map() }, about, [[4]]);
     return counts;
   };
   const none = { right: 0, wrong: 0, broken: 0, unknown: 0 };

@@ -10,6 +10,7 @@ import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { vmOpener } from '../../src/vm-recording.js';
 import { tryProgram } from '../benchmark/analyse.js';
+import { solved } from '../benchmark/inside.js';
 import { Shadow, stepsOf } from '../../src/shadow.js';
 import { traceOf } from '../../src/step-traces.js';
 import { answerOf, hostOf, quietly, settled } from './host.js';
@@ -36,7 +37,7 @@ async function decompiled(operations) {
     });
     const one = await vmOpener(null)(seen);
     const other = await vmOpener(null)(second);
-    return { made: one.code(1, other.records), globals: one.lifted.globals, reading: one.reading };
+    return { made: solved(one, 1, other.records), reading: one.reading };
   } finally {
     fs.rmSync(folder, { recursive: true });
   }
@@ -62,14 +63,14 @@ const settledOrStop = async (one) => {
 
 // What the decompiled program gives for these inputs, as { said } or { why }. `said` has { value } or { stop } for
 // each of them.
-async function answersOf(made, globals, given, input) {
+async function answersOf(made, given, input) {
   let said;
   const machine = {
     run: (script) => (said = script.runInThisContext({ timeout: PATIENCE })),
     computed: () => performance.now(),
   };
   const test = { seen: given, given: (args) => args, answer: () => null };
-  const { verdict, why, said: error } = tryProgram(made, globals, test, input, { machine });
+  const { verdict, why, said: error } = tryProgram(made, test, input, { machine });
   if (Array.isArray(said)) return { said: await Promise.all(said.map(settledOrStop)) };
   // What could not be explained is thrown with the number of its instruction only.
   if (/^\d+$/.test(why)) return { why: `instruction ${why} of the program is not explained` };
@@ -89,7 +90,7 @@ async function marksTogether(operations) {
   } catch (error) {
     return operations.map(() => ({ mark: 'not handled', why: reasonOf(error) }));
   }
-  const { made, globals, reading } = result;
+  const { made, reading } = result;
   const marks = operations.map(() => ({ mark: 'exact' }));
   const worse = (n, mark, why) => {
     if (MARKS.indexOf(mark) > MARKS.indexOf(marks[n].mark)) marks[n] = { mark, why };
@@ -102,7 +103,7 @@ async function marksTogether(operations) {
   const most = Math.max(...operations.map(({ inputs }) => inputs.length));
   for (let which = 2; which < most; which++) {
     const inputs = operations.map((one) => ({ ...one, inputs: [one.inputs[Math.min(which, one.inputs.length - 1)]] }));
-    const { said, why: reason } = await answersOf(made, globals, given, hostOf(inputs, 0).given);
+    const { said, why: reason } = await answersOf(made, given, hostOf(inputs, 0).given);
     const known = await Promise.all(operations.map((one, n) => answerOf(one, inputs[n].inputs[0])));
     operations.forEach((_, n) => {
       const [input] = inputs[n].inputs;

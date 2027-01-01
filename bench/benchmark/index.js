@@ -42,7 +42,7 @@ async function analyse({ name, part, level }) {
   // What failed counts as not known, so that the totals do not get better by it.
   const test = caseNamed(name);
   const { layers, inputs } = test;
-  const fresh = layers.length ? scoreFresh(null, null, test, layers.at(-1)) : undefined;
+  const fresh = layers.length ? scoreFresh(null, test, layers.at(-1)) : undefined;
   const program = { right: 0, wrong: 0, broken: 0, unknown: inputs.length, examples: [] };
   return {
     name,

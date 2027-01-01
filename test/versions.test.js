@@ -4,7 +4,7 @@ import test from 'node:test';
 import vm from 'node:vm';
 import { carriedByFormula, PAIRS, renamed, scoreNames, shapeOf } from '../bench/benchmark/versions.js';
 
-const way = (f, more) => ({ proven: true, conditions: [], effects: [{ target: ['var', 'x'], f }], calls: [], next: ['pc', 2], ends: null, ...more }); // prettier-ignore
+const way = (f, more) => ({ proven: true, conditions: [], effects: [[['var', 'x'], f]], calls: [], next: ['pc', 2], ends: null, ...more }); // prettier-ignore
 const opcode = (...ways) => ({ blocks: new Map([['start', ways]]) });
 const explained = (opcodes) => ({ opcodes: new Map(Object.entries(opcodes)) });
 
