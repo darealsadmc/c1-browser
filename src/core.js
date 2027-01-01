@@ -61,7 +61,8 @@ export class Writer {
     this.number(v < 0n ? 1 : 0, pieces.length, ...pieces);
   }
   float(v) {
-    this.#view.setFloat64(this.#next(8), v, true);
+    const at = this.#next(8);
+    this.#view.setFloat64(at, v, true);
   }
   constant(v) {
     const kinds = { number: 4, string: 5, bigint: 7 };
