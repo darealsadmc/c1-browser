@@ -8,7 +8,7 @@ import { during } from './limit.js';
 import { recordBytes } from './record-writer.js';
 import { RecordingReader } from './recording.js';
 import { pieces } from './replay.js';
-import { resultOf, runFile } from './run-script.js';
+import { removeFolder, resultOf, runFile } from './run-script.js';
 import { Threads } from './step-threads.js';
 import { traceRoom } from './trace-room.js';
 import { runNotes, traceRun, unreached } from './trace-run.js';
@@ -92,7 +92,7 @@ export async function traceOf(source, fetch, most, keep, { isWhole = false, befo
       { notes: [full, threw, ...threads.notes].filter(Boolean), browser: 'none, the V8 test program' },
     );
   } finally {
-    fs.rmSync(folder, { recursive: true });
+    await removeFolder(folder);
   }
 }
 

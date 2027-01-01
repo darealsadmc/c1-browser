@@ -14,6 +14,14 @@ const MEGABYTES = 512; // Of memory, for a script that is only run
 /** What V8 says when a buffer finds no room. A script can catch it, so it is an error like others there. */
 export const isNoRoom = (message) => /buffer allocation failed|could not allocate memory/i.test(message);
 
+/**
+ * Removes a folder for a program that just ended. Windows holds its files for a moment longer, and rmSync() does not
+ * wait for that whatever it is told. What is still held then stays in the folder for temporary files: an error here
+ * would take the place of the one that says what happened.
+ */
+export const removeFolder = (folder) =>
+  fs.promises.rm(folder, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }).catch(() => {});
+
 /** Whether the V8 test program is there. */
 export const canRun = () => fs.existsSync(path.join(HOOK(), 'run.exe'));
 
@@ -70,6 +78,6 @@ export async function resultOf(source, how = {}, { megabytes, patience = PATIENC
     how.why = error.isFull ? 'memory' : error.killed ? 'time' : 'failed';
     return null;
   } finally {
-    fs.rmSync(folder, { recursive: true });
+    await removeFolder(folder);
   }
 }
