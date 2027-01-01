@@ -307,6 +307,7 @@ impl Lift<'_> {
         if self.about.literals.table(s, object).is_some() {
             return; // What it holds stands in the formula that reads it
         }
+        self.moves_in(s, of, at);
         if let Some(id) = s.id_of(v).filter(|id| *id > 0 && !is_scope && is_index(at)) {
             if self.is_listed.insert(id) {
                 self.listed.push(id);

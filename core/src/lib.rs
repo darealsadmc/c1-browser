@@ -25,8 +25,7 @@ pub mod walk;
 
 use fault::Fault;
 use steps::{Hole, Reader, Way};
-use table::Bytes;
-use value::Texts;
+use table::Tables;
 use walk::host::Host;
 
 /// Runs what calls itself for each level of nested code. A program can have a hundred thousand levels, and a stack that
@@ -40,12 +39,8 @@ pub fn deep<T: Send>(work: impl FnOnce() -> T + Send) -> std::io::Result<T> {
 
 /// The index of a trace as numbers of four bytes, the lowest first. `read` in test/core.js says what stands where.
 pub fn index(tables: &[u8], steps: &[u8], goes_on: bool) -> Result<Vec<u8>, Fault> {
-    let mut texts = Texts::new();
-    let mut tables = Bytes::new(tables);
-    let programs = table::programs(&mut tables, &mut texts)?;
-    let constants = table::long_texts(&mut tables, &mut texts)?;
-    let in_source = table::long_texts(&mut tables, &mut texts)?;
-    let mut reader = Reader::new(&programs, texts, &constants, in_source, steps);
+    let Tables { programs, texts, constants, in_source } = Tables::read(tables)?;
+    let mut reader = Reader::new(&programs, texts, &constants, in_source, steps, ());
     reader.run(goes_on)?;
     Ok(written(&reader))
 }
@@ -71,9 +66,24 @@ pub fn follow(question: &[u8], host: &dyn Host) -> Result<Vec<u8>, Fault> {
     taint::follow::follow(question, host)
 }
 
+/// Places that look like the dispatcher of a VM by what they do. `tables` are those of `index`, and the question is that
+/// for the place that picks the code that runs next.
+pub fn call_sites(tables: &[u8], steps: &[u8], question: &[u8]) -> Result<Vec<walk::call_sites::CallSite>, Fault> {
+    walk::search::call_sites(Tables::read(tables)?, steps, question)
+}
+
 /// What each instruction of a VM did, or nothing if none ran. src/core.js writes the question.
 pub fn lift(question: &[u8], host: &dyn Host) -> Result<Option<(formula::Formulas, lifted::Lifted)>, Fault> {
-    walk::search::lifted(question, host)
+    walk::search::lifted(question, host, None)
+}
+/// The same from a call that runs the handlers, one of `call_sites`, for a VM that no number read from memory shows.
+/// Nothing if the position or the program of that place is not known.
+pub fn lift_at_call(
+    question: &[u8],
+    host: &dyn Host,
+    place: &walk::call_sites::CallSite,
+) -> Result<Option<(formula::Formulas, lifted::Lifted)>, Fault> {
+    walk::search::lifted(question, host, Some(place))
 }
 
 /// What `program` gives

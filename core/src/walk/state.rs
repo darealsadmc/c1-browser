@@ -954,6 +954,18 @@ impl<'a> State<'a> {
         }
         Some(Now { v: if node == NONE { v } else { self.v(node) }, node, epoch, is_over })
     }
+    /// What a place of an object holds now, as a read of it: `peek` of src/shadow.js
+    pub(super) fn peek(&mut self, object: Val, key: Val) -> Option<N> {
+        let cell = Place::new(self.id_of(object)?, self.key(key)?);
+        let held = self.held_now(cell)?;
+        let from = if held.node != NONE && !self.is_old(held.epoch) { held.node } else { NONE };
+        let (object, key) = (self.constant(object), self.constant(key));
+        Some(self.add(Node { cell, from, ..Node::two(Op::Cell, object, key, held.v) }))
+    }
+    /// The object with this number, or Undefined
+    pub(super) fn object_with(&self, id: Holder) -> Val {
+        self.by_object.get(id as usize).copied().unwrap_or(Val::Undefined)
+    }
     pub(super) fn held_entry(&mut self, holder: Holder, n: f64) -> Option<Now> {
         let key = self.key(Val::Number(n))?;
         self.held_now(Place::new(holder, key))

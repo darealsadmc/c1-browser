@@ -9,7 +9,6 @@ import { askCore } from './in-core.js';
 import { REST, TooMuch } from './limit.js';
 import { Inner, literalContents } from './literal-contents.js';
 import { bothLongTexts, longTexts } from './long-texts.js';
-import { MadeFunctions } from './made-functions.js';
 import { neverRan } from './other-ways.js';
 import { codesOf, givePage, pageOf, Ref, stepsOf } from './shadow.js';
 import { STANDARD } from './standard.js';
@@ -251,7 +250,7 @@ class Reader {
 }
 
 const BEFORE = 'before'; // As src/by-name.js calls a variable that nobody was seen writing
-const VERSION = 8; // Of question and answer. core/src/walk/search.rs has the same, or it says so and gives no answer
+const VERSION = 9; // Of question and answer. core/src/walk/search.rs has the same, or it says so and gives no answer
 const LOOKS = ['dispatcher, first look, in Rust', 'dispatcher, second look, in Rust'];
 const WHOLE = 2 ** 53; // More steps than any trace has
 const NOTHING_BEFORE = 7; // What other questions say of earlier walks: see questionOf()
@@ -355,24 +354,14 @@ function searchOf(records, byNumber, decoders, { which = 1, fetch, most = Infini
   if (fetch) to.number(fetch.start, fetch.offset);
   return to;
 }
-/** What the texts of the functions say, which core/src/walk/made_functions.rs has no parser for */
-export function writeMade(to, records) {
-  const codes = records.length ? codesOf(records) : new Map();
-  const functions = new MadeFunctions(records);
-  functions.watch(codes);
-  to.number(codes.size);
-  for (const code of codes.values()) {
-    const known = functions.read(code);
-    const all = [functions.isClosed(code), known, known?.isAtOnce, known?.isWhole];
-    to.number(all.reduce((sum, is, n) => sum + (is ? 2 ** n : 0), 0));
-    to.text(code.name ?? '');
-    if (!known) continue;
-    to.number(known.takes.length);
-    for (const { level, slot, isWritten, isFixed, name } of known.takes) {
-      to.number(level, slot, (isWritten ? 1 : 0) + (isFixed ? 2 : 0));
-      to.text(name);
-    }
-    to.text(known.text);
+/** The texts of the scripts as `read` in core/src/walk/in_text.rs takes them. */
+export function writeScripts(to, records) {
+  const scripts = records.filter((r) => r.kind === 'ScriptCompiled' && typeof r.fields.source === 'string');
+  to.number(scripts.length);
+  for (const { fields } of scripts) {
+    if (fields.script === undefined) to.number(0);
+    else to.number(1, fields.script);
+    to.text(fields.source);
   }
 }
 /** The question for a whole lift, `lifted` in core/src/walk/search.rs. `formulas`: how many instructions get some. */
@@ -382,10 +371,11 @@ export function liftQuestion(records, decoders, { formulas = Infinity, ...how } 
   writeStandard(to, records, byNumber);
   to.long(Math.min(formulas, WHOLE));
   writeScopes(to, records);
-  writeMade(to, records);
+  writeScripts(to, records);
   return to.all();
 }
-// What the script calls its variables, by the number of their scope, and the numbers of each program
+// What the script calls its variables, by the number of their scope, the numbers of each program, and the names of its
+// functions
 function writeScopes(to, records) {
   const scopes = records.filter(({ kind }) => kind === 'ContextNames');
   to.number(scopes.length);
@@ -400,10 +390,12 @@ function writeScopes(to, records) {
     to.number(object, elements.length);
     for (const n of elements) to.float(n);
   }
+  const codes = records.length ? [...codesOf(records).values()] : [];
+  to.texts(codes.map((code) => code.name ?? ''));
 }
 /**
  * The question for everything at once, `Whole` in core/src/walk/whole.rs: the bytecodes and the texts of the scripts.
- * Nothing in it is worked out here but the functions that handlers make.
+ * Nothing in it is worked out here.
  */
 export function wholeQuestion(records, { formulas = Infinity, fetch, most = Infinity } = {}) {
   const to = new Writer();
@@ -417,13 +409,7 @@ export function wholeQuestion(records, { formulas = Infinity, fetch, most = Infi
   to.long(Math.min(formulas, WHOLE));
   to.texts([...STANDARD]);
   writeScopes(to, records);
-  const scripts = records.filter((r) => r.kind === 'ScriptCompiled' && typeof r.fields.source === 'string');
-  to.number(scripts.length);
-  for (const { fields } of scripts) {
-    to.number(...(fields.script === undefined ? [0] : [1, fields.script]));
-    to.text(fields.source);
-  }
-  writeMade(to, records);
+  writeScripts(to, records);
   return to.all();
 }
 function readDispatch(from, records, codes) {

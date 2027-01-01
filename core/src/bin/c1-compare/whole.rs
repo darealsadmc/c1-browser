@@ -1,5 +1,6 @@
-//! Lifts the VM of a trace. Each line names two files: the question of src/core.js and the steps of the trace. What
-//! comes out is written as test/told-lifts.js writes the lift of the JavaScript.
+//! Lifts the VM of a trace. Each line names two files: the question of src/core.js and the steps of the trace. With
+//! `tables` for a reader it is lifted from the call that runs its handlers. What comes out is written as
+//! test/told-lifts.js writes the lift of the JavaScript.
 
 use crate::{name_of, read_to, Told, DEEPEST};
 use c1_core::formula::text::quoted;
@@ -360,28 +361,45 @@ fn written(all: &mut Formulas, one: &Lifted) -> String {
     let held = one.states.as_ref().map_or("null".into(), |held| crate::held::written(all, held));
     out + &format!(",\"held\":{held}}}")
 }
+fn file_of(line: &Json, name: &str) -> Told<Vec<u8>> {
+    let path = line.get(name).and_then(|path| path.text()).ok_or_else(|| format!("{name} has no file"))?;
+    fs::read(path.to_string()).map_err(|why| why.to_string())
+}
 /// The question of a lift and the steps of its trace, out of the files that a line names
 pub fn files_of(line: &Json) -> Told<(Vec<u8>, Vec<u8>)> {
-    let read = |name: &str| {
-        let path = line.get(name).and_then(|path| path.text()).ok_or_else(|| format!("{name} has no file"))?;
-        fs::read(path.to_string()).map_err(|why| why.to_string())
-    };
-    Ok((read("question")?, read("steps")?))
+    Ok((file_of(line, "question")?, file_of(line, "steps")?))
 }
 pub fn told_all(_: &mut Formulas, line: &str) -> Told<()> {
     let line = read_to(line, DEEPEST)?;
     let (question, steps) = files_of(&line)?;
     SUMS.set(line.get("sums").map(|_| HashMap::new()));
     let host = &steps.as_slice();
-    // The most used place, with one question for the whole way
-    let found = match line.get("whole") {
-        Some(_) => Whole::of(&question, host).and_then(|mut whole| whole.lift(1)),
-        None => c1_core::lift(&question, host),
+    let found = match (line.get("tables"), line.get("whole")) {
+        // The first place whose position and program are known, as the JavaScript takes it
+        (Some(_), _) => c1_core::call_sites(&file_of(&line, "tables")?, &steps, &question).and_then(|places| {
+            let lifts = places.iter().map(|place| c1_core::lift_at_call(&question, host, place));
+            lifts.flat_map(Result::transpose).next().transpose()
+        }),
+        // The most used place, with one question for the whole way
+        (_, Some(_)) => Whole::of(&question, host).and_then(|mut whole| whole.lift(1)),
+        _ => c1_core::lift(&question, host),
     };
     match found {
         Err(fault) => println!("{{\"fault\":{}}}", quoted(&fault.to_string().encode_utf16().collect::<Vec<_>>())),
         Ok(None) => println!("null"),
         Ok(Some((mut all, lifted))) => println!("{}", written(&mut all, &lifted)),
+    }
+    Ok(())
+}
+/// The text of the script with the interpreter, in a list, or why there is none
+pub fn told_source(_: &mut Formulas, line: &str) -> Told<()> {
+    let (question, steps) = files_of(&read_to(line, DEEPEST)?)?;
+    let host = &steps.as_slice();
+    let mut whole = Whole::of(&question, host).map_err(|why| why.to_string())?;
+    let (_, lifted) = whole.lift(1).map_err(|why| why.to_string())?.ok_or("there is no VM")?;
+    match whole.source(&lifted) {
+        Ok(source) => println!("[{}]", quoted(&source)),
+        Err(why) => println!("{}", quoted(&why.encode_utf16().collect::<Vec<_>>())),
     }
     Ok(())
 }

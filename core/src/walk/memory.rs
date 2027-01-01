@@ -359,15 +359,8 @@ impl<E: Eyes> Walk<'_, E> {
     }
 
     // ---- Lists
-    /// What a place of an object holds now, as a read of it, or NONE. `peek` of src/shadow.js
     pub(super) fn peek(&mut self, object: Val, n: f64) -> N {
-        let s = &mut self.state;
-        let (Some(id), Some(key)) = (s.id_of(object), s.key(Val::Number(n))) else { return NONE };
-        let cell = Place::new(id, key);
-        let Some(held) = s.held_now(cell) else { return NONE };
-        let from = if held.node != NONE && !s.is_old(held.epoch) { held.node } else { NONE };
-        let (object, key) = (s.constant(object), s.constant(Val::Number(n)));
-        s.add(Node { cell, from, ..Node::two(Op::Cell, object, key, held.v) })
+        self.state.peek(object, Val::Number(n)).unwrap_or(NONE)
     }
     /// Whether a node of an earlier stretch says how its value was made all the same. `cell`: the place that is read now
     pub(super) fn is_kept(&mut self, node: N, cell: Place) -> bool {

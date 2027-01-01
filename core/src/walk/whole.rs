@@ -7,15 +7,15 @@ use super::decoders::{self, Decoders};
 use super::dispatch::{self, Asked, Searches, Trace};
 use super::given::Given;
 use super::host::Host;
+use super::in_text::{self, InText};
 use super::lift::passes::{self, Scopes};
-use super::made_functions::InText;
 use super::own::OwnConstants;
 use super::place::{Key, Set};
 use super::same_code::join_copies;
 use super::search::{known, scopes_and_programs, size_of_steps, Again, Known};
 use super::state::{Gives, LongTexts, Own, Settings, State};
 use super::ways::{writers, Silent, Ways};
-use super::{literal_contents, long_texts, made_functions, never_ran, Walk};
+use super::{literal_contents, long_texts, never_ran, Walk};
 use crate::fault::Fault;
 use crate::formula::Formulas;
 use crate::lifted::{Copy, Lifted};
@@ -70,14 +70,13 @@ impl<'h> Whole<'h> {
         for _ in 0..bytes.number()? {
             standard.insert(keys.of_units(&bytes.text()?));
         }
-        let (scopes, programs) = scopes_and_programs(bytes, keys)?;
+        let (scopes, programs) = scopes_and_programs(bytes, keys, &mut known.code)?;
         let mut sources = Sources::new();
         for _ in 0..bytes.number()? {
             let number = if bytes.number()? > 0 { Some(bytes.number()?) } else { None };
             sources.push((number, bytes.text()?.into()));
         }
-        let in_text = made_functions::read(bytes)?.into();
-        let silent = read_in(&mut known, &sources);
+        let (silent, in_text) = read_in(&mut known, &sources);
         let mut whole = Whole {
             host,
             how: How { size, most, most_formulas, fetch },
@@ -200,7 +199,7 @@ impl<'h> Whole<'h> {
         let (host, size) = (self.host, self.how.size);
         let mut trace =
             Trace { code: &code, host, size, constants, in_source, texts, shared: left, unwatched, look, stopped };
-        let lifted = passes::lift(&mut trace, settings, plain, found, &asked);
+        let lifted = passes::lift(&mut trace, settings, plain, found, None, &asked);
         trace.shared.keys.forget_texts(before);
         (*shared, self.stopped) = (trace.shared, trace.stopped);
         let (all, mut lifted) = lifted?;
@@ -237,26 +236,29 @@ impl<'h> Whole<'h> {
     }
 }
 
-/// What the text of the scripts says: what literals hold, the long texts in there, and what never ran.
-fn read_in(known: &mut Known, sources: &Sources) -> Silent {
+/// What the text of the scripts says: what literals hold, the long texts in there, what never ran, and what each
+/// function uses from outside of itself.
+fn read_in(known: &mut Known, sources: &Sources) -> (Silent, Rc<[InText]>) {
     let Known { code, constants, in_source, texts, shared } = known;
     // One without a number is the script that was run, and so the first.
     let first = code.functions.iter().map(|function| function.script).min();
     let scripts: Vec<(Option<u32>, Option<Script>)> =
         sources.iter().map(|(number, text)| (number.or(first), Script::of(text).ok())).collect();
     let never = never_ran::of_all(code, &scripts);
+    let in_text = in_text::of_all(code, &scripts);
     let all: Vec<&[u16]> = sources.iter().map(|(_, text)| &text[..]).collect();
     let long = long_texts::of_all(code, texts, &all);
     let mut numbers = |all: Vec<Vec<u16>>| all.into_iter().map(|text| texts.add(text)).collect();
     (*constants, *in_source) = (numbers(long.0), numbers(long.1));
     let (numbers, scripts): (Vec<_>, Vec<_>) = scripts.into_iter().unzip();
     literal_contents::read(code, texts, &scripts, |script| numbers.iter().position(|number| *number == Some(script)));
-    Silent {
+    let silent = Silent {
         fields: never.fields,
         globals: never.globals.iter().map(|name| shared.keys.of_units(name)).collect(),
         within: never.within.into_iter().collect(),
         inner: made_by_constants(code),
-    }
+    };
+    (silent, in_text)
 }
 /// Constant of a function -> the function that it makes, by their places in `Code`
 fn made_by_constants(code: &Code) -> HashMap<(u32, u32), u32> {

@@ -10,7 +10,8 @@ import { BUILT } from '../src/platform.js';
 import { codesOf, stepsOf } from '../src/shadow.js';
 import { JUMPS, NO_CALLER, Program, StepCheck } from '../src/step-check.js';
 
-const MAGIC = 0x31543143;
+const MAGIC = 0x32543143;
+const NO_REGISTER = -(2 ** 31);
 const MOST_PARAMETERS = 300;
 const QUESTIONS = Object.values(JUMPS);
 const built = process.env.C1_CORE ?? fileURLToPath(new URL('../core/target', import.meta.url));
@@ -72,7 +73,11 @@ export function tablesOf(records) {
     const jumps = Uint8Array.from(does, (_, offset) => 1 + QUESTIONS.indexOf(program.jumps[offset]));
     parts.push(numbers([code.number, does.length, program.size]));
     for (const list of [does, flags, jumps, next, x, y, z]) parts.push(bytesOf(list));
-    parts.push(number(parameters.length), numbers(parameters), number(lists.size));
+    const registers = names.map((name) => {
+      if (typeof name !== 'string') return NO_REGISTER; // An operand that is none has a place as well
+      return name === '<this>' ? -1 : name[0] === 'a' ? -2 - name.slice(1) : Number(name.slice(1));
+    });
+    parts.push(number(parameters.length), numbers(parameters), numbers(registers), number(lists.size));
     for (const [offset, list] of lists) parts.push(numbers([offset, list.length, ...list]));
     parts.push(number(code.constants.length), ...code.constants.map(constant));
   }
