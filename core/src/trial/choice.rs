@@ -21,6 +21,7 @@ use crate::explain::{explain, Explained};
 use crate::fault::Fault;
 use crate::formula::Formulas;
 use crate::lifted::{Key, Lifted, Picker, Place, Run};
+use crate::repairs;
 use crate::source::parse;
 use crate::value::Val;
 use crate::verdict::after::{only_reads, After};
@@ -153,7 +154,9 @@ impl One {
         // Where nothing can run, no result says which one is right, but a wrong place leaves more unexplained.
         let explained = self.steps_explained as f64 / self.steps.max(1) as f64;
         let worth = if self.is_not_run { self.share * explained } else { self.share };
-        [is(self.is_same()), is(!self.is_part), is(self.is_answer != Some(false)), worth, self.picker.count as f64]
+        // Of a result that nobody could check it says nothing that the script gave none.
+        let is_answer = self.is_answer.unwrap_or(self.is_same() || !repairs::are_on());
+        [is(self.is_same()), is(!self.is_part), is(is_answer), worth, self.picker.count as f64]
     }
 }
 /// The best one that nothing speaks against, the first of those that are as good
