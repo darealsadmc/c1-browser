@@ -152,7 +152,10 @@ for (const opcodes of [3, 4, 5])
     MORE.push([`${opcodes} opcodes, ${moves} moves`, compile(source, { seed: 1 }).source([CODES, 4])]);
   }
 
+// One list that the lift knows by two names. The JavaScript takes them for two lists, believes that an entry of one
+// never changes and says so. The core reads the entry.
+const TWO_NAMES = ['10/14'];
 test('random VMs have the same code in Rust', { skip: skip || noCore }, async (t) => {
-  await compareLifts(t, 'program', lineOf, foundIn, { more: MORE, withCopy: true });
+  await compareLifts(t, 'program', lineOf, foundIn, { more: MORE, withCopy: true, known: TWO_NAMES });
   t.diagnostic(str(SEEN));
 });

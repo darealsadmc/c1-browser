@@ -211,7 +211,7 @@ impl Fill<'_> {
     }
     /// The function of the program that an object is, if this instruction makes it with nothing from outside
     fn guest(&self, all: &mut Formulas, g: F) -> Option<Id> {
-        let made = self.about.guests.made.get(&self.node.pc.to_bits())?;
+        let made = self.about.guests.made.get(&self.node.pc.to_bits()).filter(|_| self.node.count > 0)?;
         if all.is(g, Kind::OBJECT) {
             return made.get(&name_in(all, g)?).copied();
         }
@@ -325,7 +325,8 @@ impl Instructions<'_> {
                 end: end_of(all, (n, *number), whole, &mut fill, *start),
                 way: *number,
                 calls: {
-                    let ran = about.guests.called.get(&n.pc.to_bits());
+                    // What another function did at this address says nothing of one that never came here.
+                    let ran = about.guests.called.get(&n.pc.to_bits()).filter(|_| n.count > 0);
                     let mut calls = Vec::new();
                     for call in &w.calls {
                         let f = fill.fill_ahead(all, call.f, to);

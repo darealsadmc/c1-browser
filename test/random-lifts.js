@@ -215,17 +215,22 @@ export function* liftsOf(seed, vm, lifted) {
   }
 }
 
+const MOST_LETTERS = 1e8; // Of one question. Larger texts do not fit into a string of V8
 /** What c1-compare makes of each of these lines */
 export function saysOf(mode, lines) {
   const folder = mkdtempSync(path.join(tmpdir(), `c1-${mode}-`));
+  const file = path.join(folder, 'lifts');
+  const all = [];
   try {
-    const file = path.join(folder, 'lifts');
-    writeFileSync(file, lines.join('\n'));
-    const out = execFileSync(built('c1-compare'), [mode, file], { encoding: 'utf8', maxBuffer: 1 << 29 });
-    return out
-      .split('\n')
-      .filter(Boolean)
-      .map((line) => JSON.parse(line));
+    for (let from = 0, to = 0; from < lines.length; from = to) {
+      let letters = 0;
+      do letters += lines[to++].length;
+      while (to < lines.length && letters + lines[to].length < MOST_LETTERS);
+      writeFileSync(file, lines.slice(from, to).join('\n'));
+      const out = execFileSync(built('c1-compare'), [mode, file], { encoding: 'utf8', maxBuffer: 1 << 29 });
+      for (const line of out.split('\n')) if (line) all.push(JSON.parse(line));
+    }
+    return all;
   } finally {
     rmSync(folder, { recursive: true });
   }
@@ -233,9 +238,9 @@ export function saysOf(mode, lines) {
 /**
  * `mode`: that of c1-compare. `lineOf`: the lift as a line for it. `foundIn`: what the JavaScript makes of the lift, as
  * c1-compare writes it. `more`: other scripts, [name, text][]. Each has to have a lift, except those in `without`.
- * `withCopy`: see liftedFrom().
+ * `known`: lifts that differ for a reason that is written there. `withCopy`: see liftedFrom().
  */
-export async function compareLifts(t, mode, lineOf, foundIn, { more = [], without = [], withCopy } = {}) {
+export async function compareLifts(t, mode, lineOf, foundIn, { more = [], without = [], known = [], withCopy } = {}) {
   const [lines, says] = [[], []];
   let [mine, vms, failed, untold] = [0, 0, 0, 0];
   const others = more.map(([name, script], n) => [SEED + 100_000 + n, name, script]);
@@ -279,7 +284,7 @@ export async function compareLifts(t, mode, lineOf, foundIn, { more = [], withou
   );
   const differ = says
     .map(([name, line], n) => [name, line, JSON.stringify(given[n])])
-    .filter(([, line, other]) => line !== other);
+    .filter(([name, line, other]) => line !== other && !known.includes(name));
   for (const [name, line, other] of differ.slice(0, Number(process.env.C1_SHOW ?? 0))) {
     const at = [...line].findIndex((c, n) => c !== other[n]);
     t.diagnostic(`${name} JS ${line.slice(Math.max(0, at - 60), at + 900)}`);

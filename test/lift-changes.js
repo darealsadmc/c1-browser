@@ -224,7 +224,8 @@ export function changed(lifted, below) {
     () => {
       for (const step of one.steps) if (!below(4)) step.kind = kinds[0];
     },
-    () => some().aside.push([pick([...all.flatMap(({ s }) => [...s.reads.keys()])]), below(9)]),
+    // What a function of others writes is an entry of an object, never a variable of the VM.
+    () => some().aside.push([pick(all.flatMap(({ s }) => [...s.reads.keys()].filter((name) => /^\d/.test(name)))), below(9)]), // prettier-ignore
   ];
   // What a list of the VM is called, and the objects in it
   const program = one.runs[0].memory;
