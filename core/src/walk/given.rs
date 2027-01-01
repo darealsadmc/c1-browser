@@ -471,6 +471,10 @@ impl<'a> Given<'a> {
             self.give(s, node, NOBODY);
         }
     }
+    /// It was taken out of an object in which an input is, and nobody knows where.
+    pub fn taken_out(&mut self, s: &State, node: N) {
+        self.give(s, node, NOBODY);
+    }
     // Both ways met again: what was put somewhere since could be something else, and so could what the other way puts.
     fn settle(&mut self, s: &State, Choice { puts, others, source, .. }: Choice, acc: N) {
         if others.contains(&ACC) {

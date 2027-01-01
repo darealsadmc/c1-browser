@@ -95,6 +95,28 @@ for (const made of ['`${x}`', '`a${x}b`', '-`${x}`', '`${x}`.length', 'Number(`$
 for (const made of ['`${6}`', '-`${6}`', '`a${6}b`.length'])
   test(`${made} is said by the code`, { skip }, async () => assert.ok((await saidOf(made)).includes('said')));
 
+// #637: an entry of a list that the language made, if an input is in it
+const ENTRIES = [
+  '[x].slice()[0]',
+  'Array.from([x])[0]',
+  '[x].map((v) => v)[0]',
+  '[1].map((v) => v * x)[0]',
+  '[[x]].map((v) => v.slice())[0][0]',
+  '[5, 6].filter((v) => v > x - 1)[0]',
+  '[...[x]][0]',
+  '[x].concat([3])[0]',
+  '[[x]].flat()[0]',
+  'Object.keys({ [x]: 1 })[0]',
+  'Object.values({ a: x })[0]',
+  'Object.entries({ a: x })[0][1]',
+];
+for (const made of ENTRIES)
+  test(`${made} is not said by the code`, { skip }, async () => assert.deepEqual(await saidOf(made), []));
+for (const made of ['[4].slice()[0]', '[3, 4].map((v) => v * 2)[1]', 'Object.entries({ a: 5 })[0][1]', '[4, 5][1]'])
+  test(`${made} is a constant of the program`, { skip }, async () =>
+    assert.deepEqual(await saidOf(made), ['said', 'constants']),
+  );
+
 // #623: `a[0] = x; h += Array.from(a)[0]` in one instruction. The copy is made behind the write.
 const copies = {
   'Array.from(a)': ['call', 'from', ['var', 's2.Array'], ['var', 'a']],

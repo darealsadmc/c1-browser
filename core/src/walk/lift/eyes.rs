@@ -124,6 +124,21 @@ impl Lift<'_> {
         let args = s.nodes.args(node).to_vec();
         args.into_iter().any(|n| n != NONE && self.is_unsaid_in(s, n))
     }
+    // `[x].slice()[0]`: nothing tells which entry of a list that the language made is the input (#637).
+    fn takes_out(&mut self, s: &State, node: N, object: N) {
+        let read = *s.nodes.get(node);
+        if read.op != Op::Cell || read.from != NONE || !self.is_unsaid(s, object) {
+            return;
+        }
+        if read.v.is_plain() {
+            self.inputs.taken_out(s, node);
+        } else if let Some(id) = s.id_of(read.v) {
+            // Pairs that nobody tells of
+            if s.nodes.call(object).is_some_and(|call| s.words.text(call.name) == "entries") {
+                self.unsaid.insert(id);
+            }
+        }
+    }
     // A function of the language hands on what it was given, `Array.of(x)`, into what it makes (#621).
     fn hands_on(&mut self, s: &mut State, node: N, callee: N, is_fresh: bool) {
         let Some(id) = s.id_of(s.v(node)) else { return };
@@ -959,6 +974,9 @@ impl Eyes for Lift<'_> {
         self.saw(s, [of, at, s.v(node)], false);
         if self.is_before() {
             self.inputs.load(s, node, object);
+            if self.step.is_none() && crate::repairs::are_on() {
+                self.takes_out(s, node, object);
+            }
         }
         let is_shared = s.what(of) == Some(What::Scope) && s.about(of) != "global";
         if self.is_first && self.step.is_some() && is_shared {
@@ -1367,7 +1385,7 @@ impl Eyes for Lift<'_> {
         }
         // `list.map((v) => v * x)`
         let is_asked = self.step.is_none() && gone.acc != NONE && crate::repairs::are_on();
-        if is_asked && self.inputs.is_open(s, gone.acc) {
+        if is_asked && (self.inputs.is_open(s, gone.acc) || self.is_unsaid(s, gone.acc)) {
             self.unsaid_functions.insert(s.function(gone).about.clone());
         }
         let function = s.function(gone).number;
