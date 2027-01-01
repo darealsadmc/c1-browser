@@ -67,24 +67,9 @@ pub fn follow(question: &[u8], host: &dyn Host) -> Result<Vec<u8>, Fault> {
     taint::follow::follow(question, host)
 }
 
-/// Places that look like the dispatcher of a VM by what they do. `tables` are those of `index`, and the question is that
-/// for the place that picks the code that runs next.
-pub fn call_sites(tables: &[u8], steps: &[u8], question: &[u8]) -> Result<Vec<walk::call_sites::CallSite>, Fault> {
-    walk::search::call_sites(Tables::read(tables)?, steps, question)
-}
-
 /// What each instruction of a VM did, or nothing if none ran. src/core.js writes the question.
 pub fn lift(question: &[u8], host: &dyn Host) -> Result<Option<(formula::Formulas, lifted::Lifted)>, Fault> {
-    walk::search::lifted(question, host, None)
-}
-/// The same from a call that runs the handlers, one of `call_sites`, for a VM that no number read from memory shows.
-/// Nothing if the position or the program of that place is not known.
-pub fn lift_at_call(
-    question: &[u8],
-    host: &dyn Host,
-    place: &walk::call_sites::CallSite,
-) -> Result<Option<(formula::Formulas, lifted::Lifted)>, Fault> {
-    walk::search::lifted(question, host, Some(place))
+    walk::search::lifted(question, host)
 }
 
 /// What `program` gives

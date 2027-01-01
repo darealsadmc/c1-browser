@@ -4,12 +4,13 @@
 
 use super::code::{Does, Instruction};
 use super::dispatch::{Dispatch, Kind, Trace};
+use super::host::Host;
 use super::lift::{ByCall, Position as Held};
 pub use super::site_program::List;
 use super::site_program::{self, Sample};
+use super::step_programs;
 use crate::fault::Fault;
 use crate::steps::{Reader, Seen, Watches};
-use crate::table::Tables;
 use crate::value::{number_of_text, text_of_number, Texts, Val};
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
@@ -26,6 +27,7 @@ const MOSTLY: f64 = 0.75; // Of the calls have a new number
 const WRONG: f64 = 0.02; // Of the calls may contradict a number
 const HISTORIES: [usize; 4] = [1, 2, 3, 6];
 const SAMPLES: usize = 40; // Calls of a place that are walked back
+const EACH: u64 = 1 << 18; // Steps after which the host is asked
 
 /// The number of a function, and the offset of the bytecode in there that calls something
 pub type Site = (u32, u32);
@@ -428,11 +430,31 @@ fn handler_names(place: &Place, described: &HashMap<u32, (&[u8], &[u8])>) -> Vec
     names
 }
 
-/// All places of a trace that call many functions, the most used first. `trace` is the same one for the formulas.
-pub(super) fn call_sites(tables: Tables, steps: &[u8], trace: &mut Trace) -> Result<Vec<CallSite>, Fault> {
-    let Tables { programs, texts, constants, in_source } = tables;
-    let mut reader = Reader::new(&programs, texts, &constants, in_source.clone(), steps, Calls::default());
-    reader.run(false)?;
+/// Reads the first `most` steps.
+fn look<'a, W: Watches<'a>>(reader: &mut Reader<'a, W>, host: &dyn Host, size: usize, most: u64) -> Result<(), Fault> {
+    let mut next = 0;
+    while next < most {
+        next = most.min(next + EACH);
+        let at = reader.run_to(next)?;
+        if at >= size {
+            break;
+        }
+        if !host.goes_on(0, at, reader.steps) {
+            return Err(Fault::Stopped);
+        }
+    }
+    Ok(())
+}
+/// All places in the first `most` steps of a trace that call many functions, the most used first
+pub(super) fn call_sites(trace: &mut Trace, most: u64) -> Result<Vec<CallSite>, Fault> {
+    let (programs, host) = (step_programs::programs(trace.code)?, trace.host);
+    // This reader looks back and ahead, so it takes all of it at once.
+    let mut steps = vec![0; trace.size];
+    host.read(0, &mut steps);
+    let (steps, size) = (&steps[..], trace.size);
+    let (texts, in_source) = (trace.texts.clone(), trace.in_source.clone());
+    let mut reader = Reader::new(&programs, texts, &trace.constants, in_source.clone(), steps, Calls::default());
+    look(&mut reader, host, size, most)?;
     let Reader { watcher: Calls { mut places, described, .. }, texts, .. } = reader;
     for place in &mut places {
         place.ways.retain(Counted::is_many);
@@ -469,8 +491,8 @@ pub(super) fn call_sites(tables: Tables, steps: &[u8], trace: &mut Trace) -> Res
         texts: Vec::new(),
         slots: HashMap::new(),
     };
-    let mut reader = Reader::new(&programs, texts, &constants, in_source, steps, watch);
-    reader.run(false)?;
+    let mut reader = Reader::new(&programs, texts, &trace.constants, in_source, steps, watch);
+    look(&mut reader, host, size, most)?;
     let Watch { sites, holders, texts, .. } = reader.watcher;
     let mut out = Vec::new();
     for (place, watched) in places.iter().zip(sites) {

@@ -8,7 +8,7 @@ use crate::value::{Texts, Val, SIGNS, TYPES};
 use std::collections::HashMap;
 
 pub const MAGIC: u32 = 0x3254_3143; // "C1T2"
-const NO_REGISTER: i32 = i32::MIN;
+pub(crate) const NO_REGISTER: i32 = i32::MIN;
 
 const SHORT: Fault = Fault::Tables("they end too early");
 const MOST_SLOTS: usize = 1 << 20;
@@ -95,13 +95,13 @@ pub struct Program {
     pub parameters: Vec<i32>,
     /// What each register is called: its number, or -1 for `this` and -2, -3, … for the arguments. NO_REGISTER for
     /// an operand that is none
-    names: Vec<i32>,
-    lists: HashMap<u32, Vec<i32>>,
+    pub(crate) names: Vec<i32>,
+    pub(crate) lists: HashMap<u32, Vec<i32>>,
     pub constants: Vec<Val>,
 }
 impl Program {
     // What is looked up in a list by these numbers is there, so nothing has to ask again for each step.
-    fn check(&self) -> Result<(), Fault> {
+    pub(crate) fn check(&self) -> Result<(), Fault> {
         let is_right = |at: usize| {
             let below = |n: i32, count: usize| usize::try_from(n).is_ok_and(|n| n < count);
             match self.does[at] {

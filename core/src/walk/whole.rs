@@ -2,6 +2,7 @@
 //! is, and what the instructions at each of these places did. What a walk finds out stays here for the next one, and
 //! what the bytecodes do not say is read in the text of the scripts.
 
+use super::call_sites::{self, CallSite};
 use super::code::Code;
 use super::decoders::{self, Decoders};
 use super::dispatch::{self, Asked, Found, Searches, Trace};
@@ -9,6 +10,7 @@ use super::given::Given;
 use super::host::Host;
 use super::in_text::{self, InText};
 use super::lift::passes::{self, Left, Scopes};
+use super::lift::ByCall;
 use super::own::OwnConstants;
 use super::place::{Key, Set};
 use super::same_code::{join_copies, number_like, Recorded};
@@ -56,6 +58,8 @@ pub struct Whole<'h> {
     sources: Sources,
     /// By the place that was asked for
     lifts: HashMap<usize, Done>,
+    /// Calls that look like the one that runs the handlers, once somebody has asked for them
+    call_sites: Option<Vec<CallSite>>,
 }
 /// A lift that another recording can be lifted like
 struct Done {
@@ -104,6 +108,7 @@ impl<'h> Whole<'h> {
             stopped: None,
             sources,
             lifts: HashMap::new(),
+            call_sites: None,
         };
         whole.find_decoders()?;
         Ok(whole)
@@ -204,7 +209,7 @@ impl<'h> Whole<'h> {
         &mut self,
         code: &Code,
         texts: Texts,
-        found: Found,
+        (found, by_call): (Found, Option<ByCall>),
         position: Option<String>,
         like: Option<(Formulas, &Left)>,
     ) -> Result<(Formulas, Lifted, Left), Fault> {
@@ -218,7 +223,7 @@ impl<'h> Whole<'h> {
             position,
         };
         let walk = |trace: &mut Trace, _: &mut Searches, [settings, plain]: &[Settings; 2]| {
-            passes::lift(trace, settings, plain, found, None, &asked, like)
+            passes::lift(trace, settings, plain, found, by_call, &asked, like)
         };
         let (all, mut lifted, left) = self.with(code, texts, walk)?;
         lifted.programs = self.programs.clone();
@@ -238,10 +243,48 @@ impl<'h> Whole<'h> {
         let picker = code.functions[found.chosen.site.0 as usize].number;
         join_copies(&mut code, &mut texts, Some(picker));
         let position = self.how.position.clone();
-        let (all, lifted, left) = self.cut(&code, texts, found.clone(), position.clone(), None)?;
+        let (all, lifted, left) = self.cut(&code, texts, (found.clone(), None), position.clone(), None)?;
         (found.chosen.heads, found.is_pausing) = (left.heads.clone(), left.is_pausing);
         self.lifts.insert(which, Done { code, found, position, left });
         Ok(Some((all, lifted)))
+    }
+    /// Calls that look like the one that runs the handlers of a VM, the most used first: for a VM that no number read
+    /// from memory shows. The trace is read twice for them, when they are asked for the first time.
+    pub fn call_sites(&mut self) -> Result<&[CallSite], Fault> {
+        let sites = match self.call_sites.take() {
+            Some(sites) => sites,
+            None => {
+                let most = self.how.most.min(self.stopped.unwrap_or(ALL));
+                let (code, texts) = (self.known.code.clone(), self.known.texts.clone());
+                self.with(&code, texts, |trace, _, _| call_sites::call_sites(trace, most))?
+            }
+        };
+        Ok(self.call_sites.insert(sites))
+    }
+    /// What each instruction did at one of these calls, by its place in `call_sites`, from 0. Nothing if there is none,
+    /// or if its position or its program is not known.
+    pub fn lift_at_call(&mut self, n: usize) -> Result<Option<(Formulas, Lifted)>, Fault> {
+        self.call_sites()?;
+        let sites = self.call_sites.take().unwrap_or_default();
+        let begun = sites.get(n).map(|place| self.begun_at(place)).transpose();
+        self.call_sites = Some(sites);
+        let Some((found, by_call, code, texts)) = begun?.flatten() else { return Ok(None) };
+        let position = self.how.position.clone();
+        let (all, lifted, _) = self.cut(&code, texts, (found, Some(by_call)), position, None)?;
+        Ok(Some((all, lifted)))
+    }
+    fn begun_at(&mut self, place: &CallSite) -> Result<Option<(Found, ByCall, Code, Texts)>, Fault> {
+        let (mut code, texts) = (self.known.code.clone(), self.known.texts.clone());
+        // The names that it is called by are new texts.
+        let begun = self.with(&code, texts, |trace, _, _| {
+            Ok(call_sites::dispatch_from(place, trace).map(|found| (found, trace.texts.clone())))
+        })?;
+        let Some(((chosen, by_call), mut texts)) = begun else { return Ok(None) };
+        let picker = code.functions[chosen.site.0 as usize].number;
+        join_copies(&mut code, &mut texts, Some(picker));
+        let found =
+            Found { is_plain: true, is_kept: false, is_pausing: false, memories: None, chosen, others: Vec::new() };
+        Ok(Some((found, by_call, code, texts)))
     }
     /// The same for another recording of the VM that `first` has lifted at its place `which`: functions, variables and
     /// opcodes get the names that they have there, so that what was explained there can be tried here. `all`: what that
@@ -265,7 +308,7 @@ impl<'h> Whole<'h> {
         }
         join_copies(&mut code, &mut texts, Some(known.functions[found.chosen.site.0 as usize].number));
         let found = Found { chosen, memories, ..found.clone() };
-        let (all, lifted, _) = self.cut(&code, texts, found, position.clone(), Some((all, left)))?;
+        let (all, lifted, _) = self.cut(&code, texts, (found, None), position.clone(), Some((all, left)))?;
         Ok((all, Some(lifted)))
     }
     /// The text of the script with the interpreter of this lift, or why there is none

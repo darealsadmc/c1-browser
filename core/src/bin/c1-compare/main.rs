@@ -764,6 +764,7 @@ fn main() -> ExitCode {
         "around" => around::told_all,
         "before" => before::told_all,
         "calls" => calls::told_all,
+        "step-programs" => calls::told_programs,
         "cutting" => cutting::told,
         "keys" => keys::told,
         "states" => states::told,
@@ -805,7 +806,7 @@ fn main() -> ExitCode {
             eprintln!(
                 "c1-compare before|calls|choice|formulas|flow|frames|in-source|in-text|loops|explain|keys|instructions|\
                  lift|more-ways|on-recorded|one-name|regexp|algorithms|pops|said|same-code|scope|scopes|settled|source|\
-                 states|taint|tree|trees|trial|tried|written FILE"
+                 states|step-programs|taint|tree|trees|trial|tried|written FILE"
             );
             return ExitCode::FAILURE;
         }

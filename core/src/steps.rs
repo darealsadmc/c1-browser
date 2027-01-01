@@ -19,33 +19,33 @@ const SPARE: usize = 1 << 16; // Numbers of texts and objects that a trace may h
 const MOST_REGISTERS: usize = 1 << 25; // Of all functions that run or wait at once
 
 // What an instruction does, as in src/step-check.js.
-const NOTHING: u8 = 0;
-const LOAD: u8 = 1;
-const STORE: u8 = 2;
-const MOVE: u8 = 3;
-const NUMBER: u8 = 4;
+pub const NOTHING: u8 = 0;
+pub const LOAD: u8 = 1;
+pub const STORE: u8 = 2;
+pub const MOVE: u8 = 3;
+pub const NUMBER: u8 = 4;
 pub const FIXED: u8 = 5;
-const CONSTANT: u8 = 6;
+pub const CONSTANT: u8 = 6;
 pub const CALCULATE: u8 = 7;
 pub const WITH_NUMBER: u8 = 8;
 pub const CHANGE: u8 = 9;
 pub const COMPARE: u8 = 10;
 pub const TYPE: u8 = 11;
-const COUNT: u8 = 12;
-const PUT: u8 = 13;
-const CALL: u8 = 14;
-const CONTEXT: u8 = 15;
-const SPOIL: u8 = 16;
-const GET: u8 = 17;
-const PUT_KEPT: u8 = 18;
+pub const COUNT: u8 = 12;
+pub const PUT: u8 = 13;
+pub const CALL: u8 = 14;
+pub const CONTEXT: u8 = 15;
+pub const SPOIL: u8 = 16;
+pub const GET: u8 = 17;
+pub const PUT_KEPT: u8 = 18;
 pub const LAST: u8 = PUT_KEPT;
 const VALUES: [Val; 5] = [Val::Undefined, Val::Null, Val::Bool(true), Val::Bool(false), Val::Other];
 
-const WAITS: u8 = 1;
-const MOVES: u8 = 2;
-const ENDS: u8 = 4;
-const SHORT: u8 = 8;
-const HEAD: u8 = 16;
+pub const WAITS: u8 = 1;
+pub const MOVES: u8 = 2;
+pub const ENDS: u8 = 4;
+pub const SHORT: u8 = 8;
+pub const HEAD: u8 = 16;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Kind {
@@ -492,7 +492,17 @@ impl<'a, W: Watches<'a>> Reader<'a, W> {
     /// Reads all of it. With `goes_on` it begins again behind what cannot be read, at the next place where a known
     /// function starts and the entries behind it fit, and `holes` says what was passed over.
     pub fn run(&mut self, goes_on: bool) -> Result<(), Fault> {
-        while self.at < self.bytes.len() {
+        self.read(goes_on, u64::MAX)?;
+        self.end();
+        Ok(())
+    }
+    /// Reads on until there were so many steps, and says how many bytes it has read by then.
+    pub fn run_to(&mut self, steps: u64) -> Result<usize, Fault> {
+        self.read(false, steps)?;
+        Ok(self.at)
+    }
+    fn read(&mut self, goes_on: bool, steps: u64) -> Result<(), Fault> {
+        while self.at < self.bytes.len() && self.steps < steps {
             self.begun = self.at;
             let done = self.entry(self.at);
             let from = self.begun; // Of the last one that it read
@@ -510,7 +520,6 @@ impl<'a, W: Watches<'a>> Reader<'a, W> {
                 Err(why) => return Err(why),
             }
         }
-        self.end();
         Ok(())
     }
     fn entry(&mut self, from: usize) -> Result<(), Fault> {

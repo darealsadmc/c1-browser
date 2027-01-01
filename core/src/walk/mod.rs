@@ -54,6 +54,7 @@ pub mod search;
 mod site_program;
 mod shown_bytes;
 pub mod state;
+pub mod step_programs;
 mod unproven;
 pub mod values_before;
 mod views;

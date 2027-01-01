@@ -18,6 +18,7 @@ one of these files changes, the Rust file beside it has to follow, and this tabl
 | `walk/dispatch.rs` | `Selections` and the search for a dispatcher of `src/lift.js` | the commit that adds this line |
 | `walk/remembered.rs` | `src/remembered.js` | the commit that adds this line |
 | `walk/call_sites.rs`, `walk/site_program.rs` | `src/call-sites.js`, `src/site-program.js` | 35883eef |
+| `walk/step_programs.rs` | `Program` of `src/step-check.js` | the commit that adds this line |
 | `walk/in_text.rs` | `read` and `isClosed` of `src/made-functions.js`, with the text that makes a function | the commit that adds this line |
 | `walk/forms.rs`, `classes.rs`, `accessors.rs`, `closures.rs` | what `isNew` of the eyes turns on in `src/shadow.js` | b5e968cf |
 | `walk/ways.rs` | `src/other-ways.js`, without `neverRan`, which reads the text of the scripts | the commit that adds this line |
@@ -490,6 +491,15 @@ go through the steps with the `Reader` of `steps.rs`, as the JavaScript does wit
 names of the registers now and begin with `C1T2`. `call_sites` of `lib.rs` lists the places, the most used first, and
 `lift_at_call` lifts at one of them, which is the kind `calls` of `src/lift.js`.
 
+`Whole` of `walk/whole.rs` has both for one question: `call_sites` lists the places once and keeps them, `lift_at_call`
+lifts at one of them, counted from 0. No tables from outside are needed: `walk/step_programs.rs` makes them from the
+bytecodes of the question, as `Program` of `src/step-check.js` does, without the flags `SCOPED` and `CALLS`, which only
+the JavaScript asks for. `most` ends this search too, and the host is asked every 262,144 steps. The trace is read into
+memory as a whole for it, because this reader looks back and ahead. `test/core-calls.test.js` compares the bytecodes of
+both, list by list, on random functions and on one script with 167 kinds of bytecode. Of 77 planted faults 64 showed. The
+other 13 cannot change an answer: 11 are about which registers a bytecode reads or writes, which the core does not ask,
+one about a kind that waits for nothing anyway, and one about a list that the test takes from somewhere else.
+
 `test/core-calls.test.js` compares the places and the whole lifts on the seven VMs that read their program bit by bit
 and on two kinds of random interpreters. 933 random ones had no difference; about 440 of them had a position and about
 140 were lifted. Of 95 planted faults 90 were shown. Two of the others cannot change an answer: two ways to count that
@@ -498,8 +508,8 @@ fit. Not shown: that the positions that fit are held against all calls and not o
 something is asked when what is called is no function, and that only the function with the loop moves a position in a
 register.
 
-Not taken: the limit of `doingLikeOne`, which ends the search after some time and says so; the text for a person,
-`callSitesText`; and who writes the tables outside of the tests, where `tablesOf` of `test/core.js` does.
+Not taken: the limit of `doingLikeOne`, which ends the search after some time and says so, and the text for a person,
+`callSitesText`.
 
 `core/src/verdict` takes `src/is-vm.js`, `src/against.js`, `src/ordinary-picks.js`, and `signs` and `sameProgram` of
 `src/detect.js`: whether a place that picks code by numbers is the dispatcher of a VM. `test/core-verdict.test.js`

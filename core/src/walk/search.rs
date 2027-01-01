@@ -1,7 +1,6 @@
 //! The questions of src/core.js that take a whole walk, and their answers. Numbers have four bytes, the lowest first.
 
 use super::by_name;
-use super::call_sites::{self, CallSite};
 use super::code::Code;
 use super::decoders::{Decoders, Found};
 use super::dispatch::{self, Asked, Dispatch, Kind, Searches, Site, Trace};
@@ -19,7 +18,7 @@ use super::{code, Walk};
 use crate::fault::Fault;
 use crate::formula::Formulas;
 use crate::lifted::{Copy, Lifted};
-use crate::table::{long_texts, Bytes, Tables};
+use crate::table::{long_texts, Bytes};
 use crate::value::{Texts, Val};
 use std::collections::HashMap;
 
@@ -344,16 +343,9 @@ pub(super) fn scopes_and_programs(
     }
     Ok((scopes, programs))
 }
-/// Places that look like the dispatcher of a VM by what they do, the most used first
-pub fn call_sites(tables: Tables, steps: &[u8], question: &[u8]) -> Result<Vec<CallSite>, Fault> {
-    let Search { mut known, size, .. } = search(&mut Bytes::new(question))?;
-    let code = std::mem::take(&mut known.code);
-    call_sites::call_sites(tables, steps, &mut trace_of(known, &code, &steps, size))
-}
 /// What each instruction of the VM did, or nothing if there is none in the trace. The question is that of a search for
 /// the place that picks an instruction, with what a lift asks beside that.
-/// `place`: the call that runs the handlers, if no number from memory says what runs next
-pub fn lifted(question: &[u8], host: &dyn Host, place: Option<&CallSite>) -> Result<Option<(Formulas, Lifted)>, Fault> {
+pub fn lifted(question: &[u8], host: &dyn Host) -> Result<Option<(Formulas, Lifted)>, Fault> {
     let bytes = &mut Bytes::new(question);
     let Search { mut known, settings: [settings, plain], size, asked } = search(bytes)?;
     let mut code = std::mem::take(&mut known.code);
@@ -362,25 +354,7 @@ pub fn lifted(question: &[u8], host: &dyn Host, place: Option<&CallSite>) -> Res
     let (scopes, programs) = scopes_and_programs(bytes, &mut known.shared.keys, &mut code)?;
     let in_text = in_text::read(bytes, &code)?;
     let mut trace = trace_of(known, &code, host, size);
-    let (found, by_call) = match place {
-        None => (dispatch::find(&mut trace, &mut Searches::default(), &settings, &plain, &asked)?, None),
-        Some(place) => call_sites::dispatch_from(place, &mut trace)
-            .map(|(chosen, by_call)| {
-                let others = Vec::new();
-                (
-                    dispatch::Found {
-                        is_plain: true,
-                        is_kept: false,
-                        is_pausing: false,
-                        memories: None,
-                        chosen,
-                        others,
-                    },
-                    by_call,
-                )
-            })
-            .unzip(),
-    };
+    let found = dispatch::find(&mut trace, &mut Searches::default(), &settings, &plain, &asked)?;
     let Some(found) = found else { return Ok(None) };
     let picker = code.functions[found.chosen.site.0 as usize].number;
     let Trace { constants, in_source, mut texts, shared, unwatched, look, stopped, .. } = trace;
@@ -388,7 +362,7 @@ pub fn lifted(question: &[u8], host: &dyn Host, place: Option<&CallSite>) -> Res
     let mut trace = Trace { code: &code, host, size, constants, in_source, texts, shared, unwatched, look, stopped };
     let most = if found.is_plain { asked.plain_steps } else { asked.steps };
     let asked = passes::Asked { standard, silent, most, most_formulas, scopes, in_text, position: None };
-    let (all, mut lifted, _) = passes::lift(&mut trace, &settings, &plain, found, by_call, &asked, None)?;
+    let (all, mut lifted, _) = passes::lift(&mut trace, &settings, &plain, found, None, &asked, None)?;
     lifted.programs = programs;
     Ok(Some((all, lifted)))
 }

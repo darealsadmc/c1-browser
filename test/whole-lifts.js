@@ -4,12 +4,11 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { callSites, dispatchFrom } from '../src/call-sites.js';
-import { liftQuestion, wholeQuestion } from '../src/core.js';
-import { decodersOf } from '../src/decoders.js';
+import { wholeQuestion } from '../src/core.js';
 import { findDispatch, lift } from '../src/lift.js';
 import { stepsOf } from '../src/shadow.js';
 import { LOST } from '../src/vm-states.js';
-import { programOf, tablesOf } from './core.js';
+import { programOf } from './core.js';
 import { beforeOf } from './told-before.js';
 import { liftOf, valueOf } from './told-lifts.js';
 
@@ -118,14 +117,13 @@ export function asked(what, records, { other, ...more } = {}, { isByCalls = fals
   try {
     const files = (of, name) => {
       const [question, steps] = ['question', 'steps'].map((what) => path.join(folder, `${name}${what}`));
-      writeFileSync(question, isByCalls ? liftQuestion(of, decodersOf(of), how) : wholeQuestion(of, how));
+      writeFileSync(question, wholeQuestion(of, how));
       writeFileSync(steps, stepsOf(of));
       return { question, steps };
     };
-    const [lines, tables] = ['lines', 'tables'].map((name) => path.join(folder, name));
-    if (isByCalls) writeFileSync(tables, tablesOf(records));
+    const lines = path.join(folder, 'lines');
     const second = other && { other: files(other, 'other-') };
-    const from = isByCalls ? { tables } : { whole: 1 };
+    const from = { [isByCalls ? 'calls' : 'whole']: 1 };
     writeFileSync(lines, JSON.stringify({ ...files(records, ''), ...from, ...second, ...more }));
     return execFileSync(programOf('c1-compare'), [what, lines], {
       encoding: 'utf8',
