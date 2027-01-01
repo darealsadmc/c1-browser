@@ -12,8 +12,11 @@ export function fromCore(records, wanted, most) {
   return said;
 }
 /** Both answers with the sources in the order of their names */
-export function told({ handed, read, calls, steps, stopped, odd }) {
+export function told({ handed, read, calls, steps, stopped, odd, ended, unhandled, unwatched }) {
   return {
+    ended: ended !== undefined,
+    unhandled: Object.entries(unhandled).sort(byName),
+    unwatched: [...unwatched].sort(byName),
     handed: handed.map(({ pieces, isBytes = false, ...one }) => ({
       ...one,
       isBytes,

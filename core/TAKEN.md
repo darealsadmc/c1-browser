@@ -204,8 +204,16 @@ the class is in `at.rs`, `events.rs`, `objects.rs`, `buffers.rs`, `calls.rs`, `m
 programs written for what those do not reach, `test/engine-follow.test.js` on a page in the browser. Not taken yet: `watch`,
 `textIn`, `readsIn`, `explain` and `kidsOf`.
 Of the faults that can be planted in `src/taint.js` every tenth was tried on those traces and on the ones of the tests of
-following: 189 of 279 showed. 22 programs were written for the lines of the others, and of the first 82 of those five more
-showed then. The remaining ones were not looked at one by one. Many stand in conditions that something else asks again.
+following: 189 of 279 showed. The 90 others were looked at one by one. 19 stood where no program came and 24 showed in
+nothing that was compared; 42 of these 43 are noticed now. 35 are noticed by the programs in `test/core-follow-edges.js`,
+each written for a place that `test/core-follow.test.js` counts: a program that does not get there, or ends early, fails.
+The other seven belong to `doubts` and to those who watch, and their own tests notice them. One place is left that nothing
+reaches: no V8 here writes the bytecode `ArrayDestructure`. 47 faults change no answer, as far as reading the code can
+tell: something else asks the same again, the value cannot occur there, or only memory and time hang on it.
+
+BigInts are followed as all other values. `test/core-follow.test.js` compares programs with them in texts, keys, typed
+arrays and calculations, and random ones of `test/walk-programs.js`. It needs the V8 test program of build 53 for that, and
+says so when it has another one.
 
 A pattern that `core/src/regexp.rs` does not know, such as one with `\p{…}` or with the flags `i` and `u`, goes to the host
 (`Finder` of `walk/host.rs`): `src/in-core.js` lets V8 search with it. A host without JavaScript finds nothing. Then the
