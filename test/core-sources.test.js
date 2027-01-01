@@ -75,3 +75,10 @@ cases('a part of a buffer is as long as that lets it', {
   'const b = new Uint8Array((r * 9 | 0) + 3); out(b.length); out(b.slice(1).length); out(b.slice()[0]);': 'r | r* | -',
   'const b = new ArrayBuffer(8); out(b.slice(0).byteLength); out(b.slice(r * 2).byteLength);': '- | r*',
 });
+
+cases('how far a walk through something got that a reading made', {
+  'let k = 0; Array.from("" + q, (x, i) => { k = i; }); out(k);': 'q?',
+  'let k = 0; Array.from("abc", (x, i) => { k = i; }); out(k);': '-',
+  'let k = 0; [r, 1, 2].forEach((x, i) => { k = i; }); out(k);': '-',
+  'let k = 0; [1, 2, 3].slice(0, r * 3 | 0).concat([4]).forEach((x, i) => { k = i; }); out(k);': 'r?',
+});

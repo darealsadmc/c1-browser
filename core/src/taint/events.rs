@@ -365,7 +365,12 @@ impl At<'_, '_, '_> {
         let Entry { of, some, before, at, .. } = *each;
         let list = self.v(of);
         match (what, before, at) {
-            (Gives::At, ..) => return self.set_by(own, self.t.constant),
+            // Which place is the last one hangs on how many there are.
+            (Gives::At, ..) => {
+                let count = if let Val::Text(_) = list { Some(of) } else { self.count_of(list) };
+                let by = self.choice(&[count]).map(|by| self.maybe(by));
+                return self.set_by(own, by.unwrap_or(self.t.constant));
+            }
             (Gives::Before, Some(before), _) if self.is_same(self.v(before), v) => self.set_by(own, before),
             (Gives::Before, None, Some(1)) if self.is_at(list, 0, v) => {
                 self.took_from(own, of, 0);

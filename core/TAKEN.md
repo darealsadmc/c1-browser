@@ -521,3 +521,4 @@ What `core/src/taint` says differently from `src/taint.js`, because it was repai
 - `Object.defineProperty(o, 'a', { enumerable: false })` leaves the value as it is.
 - `NaN` and `Infinity` are constants, as long as the page has not put something else there.
 - How long a buffer is, and a copy of it, hangs on the reading that said so.
+- What the function of `Array.from(text, f)` was told last hangs on how long the text or the list is.
