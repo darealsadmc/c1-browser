@@ -30,6 +30,7 @@ one of these files changes, the Rust file beside it has to follow, and this tabl
 | `source/script.rs`, `walk/literal_contents.rs`, `long_texts.rs`, `never_ran.rs` | `src/literal-contents.js`, `src/long-texts.js`, `neverRan` of `src/other-ways.js` | the commit that adds this line |
 | `view/moments.rs`, `roles.rs`, `held.rs`, `follow.rs` | `src/vm-moments.js`, `src/vm-roles.js`, `src/vm-view.js`, `src/vm-follow.js` | the commit that adds this line |
 | `view/browser.rs` | `browserUses` of `src/purpose.js` | the commit that adds this line |
+| `taint/around.rs` | `sentByCaller` of `src/sent-by-caller.js` | the commit that adds this line |
 | `walk/who_put.rs`, `writers.rs`, `shown_bytes.rs` | `src/who-put.js`, and of `src/links.js` and `src/link-bytes.js` what that asks for | the commit that adds this line |
 
 `src/bytecodes.js`, `src/literal-contents.js` and `src/standard.js` are not written again: `src/core.js` puts what they
@@ -494,3 +495,8 @@ purpose:
 - What a function of the language changed is uncertain again when it called a function of the script meanwhile.
 - A step can have found several values in one place. One that no bytecode read does not hide the others.
 - What `Proxy.revocable` was given is uncertain from then on, as with `new Proxy`.
+
+`core/src/taint/around.rs` says what the code around a VM sent of what the VM gave it, from the lift that is in memory.
+`told` writes it as `src/purpose.js` and `src/vm-verbs.js` read it, with what the host says when it stopped the walk.
+`test/core-around.test.js` compares it with `src/sent-by-caller.js`. The V8 test program has no cookies and no requests, so
+which names count as those is only tested by themselves.

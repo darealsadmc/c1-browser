@@ -1,5 +1,6 @@
 //! Where the values of a trace came from, as src/taint.js says it: `follow::follow` answers for a whole trace.
 
+pub mod around;
 mod at;
 mod buffers;
 pub mod bytes;

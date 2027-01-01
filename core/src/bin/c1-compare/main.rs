@@ -49,6 +49,8 @@
 //!
 //! c1-compare put FILE: who put the values into objects that a VM found there, see puts.rs.
 //!
+//! c1-compare around FILE: what the code around a VM sent of what it gave, see around.rs.
+//!
 //! c1-compare verdict FILE: whether a lift is one of a VM, see verdicts.rs. `left`: what its runs left behind.
 //! `script`: its program as a script that runs by itself.
 //!
@@ -56,6 +58,7 @@
 //! BigInt, `{"o": 3}` an object, `{"x": 0}` a value that the recording did not keep.
 
 mod algorithms;
+mod around;
 mod before;
 mod choices;
 mod cutting;
@@ -737,6 +740,7 @@ fn main() -> ExitCode {
         "explain" => lifts::explained,
         "view" => views::told_all,
         "put" => puts::told_all,
+        "around" => around::told_all,
         "before" => before::told_all,
         "cutting" => cutting::told,
         "keys" => keys::told,

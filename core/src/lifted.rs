@@ -364,6 +364,8 @@ pub struct Run {
     pub things: Things,
     /// When it began and ended
     pub time: (f64, f64),
+    /// The call of the interpreter that it ran in, by its place in the trace
+    pub call: u64,
     /// What the script read when it was over
     pub outputs: Vec<F>,
     /// The places of them, one for each

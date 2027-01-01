@@ -524,6 +524,7 @@ impl<'r> Lift<'r> {
             pc: run.kept.pc.map(|name| self.id_of_name(s, name)),
             things: run.things,
             time: (run.from as f64, run.until.map_or(f64::INFINITY, |until| until as f64)),
+            call: run.frame,
             left: outputs.iter().map(|(at, _)| *at).collect(),
             outputs: outputs.into_iter().map(|(_, f)| f).collect(),
             constants: constants.into_iter().collect(),
