@@ -628,16 +628,19 @@ impl<'a, 't> Run<'a, 't> {
     /// kept as a condition of the whole instruction.
     pub fn goes(&mut self, all: &mut Formulas, way: &'a Way) -> Told<bool> {
         self.going = Some(way);
-        // What it asks can rest on a look that is a step of this way. Only `does` keeps what the steps made.
-        let is_look = |call: &Call| all.is(call.f, Kind::CELL);
-        let kept = way.calls.iter().any(is_look).then(|| self.buffers.clone());
-        if kept.is_some() {
-            self.steps(all, way)?;
+        // What it asks can rest on a look that is a step of this way. Only `does` keeps what the steps made, and a step
+        // that cannot be done here says nothing about a way that is not taken.
+        let is_look = way.calls.iter().any(|call| all.is(call.f, Kind::CELL));
+        let asks_step = |asked: &Asked| all.within(asked.f).into_iter().any(|f| all.is(f, Kind::RESULT));
+        if !is_look || !way.conditions.iter().any(asks_step) {
+            return self.answers(all, way);
+        }
+        let kept = self.buffers.clone();
+        if self.steps(all, way).is_err() {
+            self.buffers.clone_from(&kept);
         }
         let goes = self.answers(all, way);
-        if let Some(kept) = kept {
-            self.buffers = kept;
-        }
+        self.buffers = kept;
         goes
     }
     fn answers(&mut self, all: &mut Formulas, way: &'a Way) -> Told<bool> {
@@ -679,6 +682,9 @@ impl<'a, 't> Run<'a, 't> {
             return Ok(None);
         };
         let (object, key) = (self.fill(all, object, before)?, self.fill(all, key, before)?);
+        if !self.buffers.is_shown(all, object) {
+            return Ok(None);
+        }
         let mut now = self.buffers.clone();
         for e in way.effects.iter().filter(|e| e.since <= n) {
             let To::Entry(object, key) = e.to else { continue };

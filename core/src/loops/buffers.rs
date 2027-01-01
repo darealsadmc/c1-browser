@@ -45,6 +45,10 @@ impl Buffers {
     pub fn is_empty(&self) -> bool {
         self.made.is_empty() && self.told.is_empty()
     }
+    /// Whether a formula is one of them
+    pub fn is_shown(&self, all: &Formulas, f: F) -> bool {
+        self.of(all, f).is_some()
+    }
     pub fn told(&self, n: usize) -> Option<F> {
         self.told.get(&n).copied()
     }
