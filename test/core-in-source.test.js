@@ -15,7 +15,7 @@ import { bothLongTexts } from '../src/long-texts.js';
 import { neverRan } from '../src/other-ways.js';
 import { codesOf } from '../src/shadow.js';
 import { traceOf } from '../src/step-traces.js';
-import { programOf, skip as noCore } from './core.js';
+import { programOf, skip as noCore } from './built-core.js';
 import { skip as noHook } from './hook.js';
 import { randomLiterals, randomWrites } from './random-literals.js';
 

@@ -8,7 +8,7 @@ import { Ref } from '../src/shadow.js';
 import { bytesOf, sliceInCore, sliceOf } from '../src/source-slice.js';
 import { followInJavaScript, threadsOf } from '../src/taint.js';
 import { isSameInBoth } from './core-follow.js';
-import { skip as noCore } from './core.js';
+import { skip as noCore } from './built-core.js';
 import { run, skip as noHook } from './hook.js';
 import { programOf } from './taint-programs.js';
 

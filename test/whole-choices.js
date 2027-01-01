@@ -12,7 +12,7 @@ import { findDispatch, lift } from '../src/lift.js';
 import { moreWays } from '../src/more-ways.js';
 import { stepsOf } from '../src/shadow.js';
 import { sourceOf } from '../src/trial.js';
-import { programOf } from './core.js';
+import { programOf } from './built-core.js';
 import { sourcesOf } from './told-code.js';
 import { kept, splitAt } from './whole-trials.js';
 

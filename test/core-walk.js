@@ -6,7 +6,7 @@ import { operandOf, Writer, writeCode, writeLongTexts, writeScripts, writeSettin
 import { decodersOf } from '../src/decoders.js';
 import { codesOf, isSame, OTHER, Ref, Shadow, stepsOf } from '../src/shadow.js';
 import { StepCheck } from '../src/step-check.js';
-import { core } from './core.js';
+import { core } from './built-core.js';
 import { Helped } from './helped.js';
 
 const SPECIAL = ['<this>', '<context>', '<closure>'];

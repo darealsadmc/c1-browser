@@ -8,7 +8,7 @@ import { wholeQuestion } from '../src/core.js';
 import { findDispatch, lift } from '../src/lift.js';
 import { stepsOf } from '../src/shadow.js';
 import { LOST } from '../src/vm-states.js';
-import { programOf } from './core.js';
+import { programOf } from './built-core.js';
 import { beforeOf } from './told-before.js';
 import { liftOf, valueOf } from './told-lifts.js';
 

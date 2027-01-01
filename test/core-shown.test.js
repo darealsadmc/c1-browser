@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import { caseNamed } from '../bench/benchmark/cases.js';
 import { explain } from '../src/explain.js';
-import { skip as noCore } from './core.js';
+import { skip as noCore } from './built-core.js';
 import { HOSTILE, INSIDE } from './frame-forms.js';
 import { skip } from './hook.js';
 import { withOther } from './lift-changes.js';

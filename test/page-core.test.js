@@ -5,7 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { copyCore, copyInterface } from '../scripts/interface.js';
 import { skip as noBrowser, start } from './c1-page.js';
-import { skip as noCore } from './core.js';
+import { skip as noCore } from './built-core.js';
 import { INSIDE } from './frame-forms.js';
 import { skip as noHook } from './hook.js';
 import { folderOf, traceFile } from './vm-loop.js';

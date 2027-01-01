@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { randomFrom } from '../src/chosen-inputs.js';
-import { answersOf, skip } from './core.js';
+import { answersOf, skip } from './built-core.js';
 import { sameAsStored } from './stored.js';
 
 const COUNT = 300;

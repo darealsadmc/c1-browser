@@ -2,7 +2,7 @@
 // program is found in any case, and most handlers are read.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { skip as noCore } from './core.js';
+import { skip as noCore } from './built-core.js';
 import { skip as noHook } from './hook.js';
 import { programIn } from './open-program.js';
 

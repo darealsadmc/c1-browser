@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { isVm } from '../src/is-vm.js';
-import { skip as noCore } from './core.js';
+import { skip as noCore } from './built-core.js';
 import { skip } from './hook.js';
 import { saysOf } from './random-lifts.js';
 import { fresh, liftOf } from './told-lifts.js';

@@ -6,7 +6,7 @@ import { inJavaScript } from '../src/decoders.js';
 import { Ref } from '../src/shadow.js';
 import { traceOf } from '../src/step-traces.js';
 import { statementsOf } from '../bench/mixed/index.js';
-import { skip as noCore } from './core.js';
+import { skip as noCore } from './built-core.js';
 import { INSIDE } from './frame-forms.js';
 import { skip as noHook } from './hook.js';
 import { KINDS } from './one-instruction.js';

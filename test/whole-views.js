@@ -10,7 +10,7 @@ import { instructionsIn } from '../src/payload.js';
 import { stepsOf } from '../src/shadow.js';
 import { stepOf } from '../src/vm-sent.js';
 import { VmView } from '../src/vm-view.js';
-import { programOf } from './core.js';
+import { programOf } from './built-core.js';
 
 const STEPS = Number(process.env.C1_STEPS ?? 8); // That are asked about in each VM
 const SLOTS = Number(process.env.C1_SLOTS ?? 8); // And values at each of these

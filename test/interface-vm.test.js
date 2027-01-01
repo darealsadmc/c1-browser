@@ -7,7 +7,7 @@ import { serveInterface } from '../scripts/interface.js';
 import { readRecording } from '../src/recording.js';
 import { recordBytes } from '../src/record-writer.js';
 import { skip as noBrowser, start, until } from './c1-page.js';
-import { skip as noCore } from './core.js';
+import { skip as noCore } from './built-core.js';
 import { skip as noHook } from './hook.js';
 import { Site } from './shop.js';
 import { LOOP, folderOf, traceFile } from './vm-loop.js';

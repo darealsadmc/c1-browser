@@ -4,7 +4,8 @@ import { test } from 'node:test';
 import { caseNamed } from '../bench/benchmark/cases.js';
 import { stepsOf } from '../src/shadow.js';
 import { traceOf } from '../src/step-traces.js';
-import { fromJavaScript, indexOf, skip as noCore } from './core.js';
+import { skip as noCore } from './built-core.js';
+import { fromJavaScript, indexOf } from './core.js';
 import { run, skip as noHook } from './hook.js';
 import { MIXED } from './mixed-program.js';
 

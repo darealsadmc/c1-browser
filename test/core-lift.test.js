@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { skip } from './core.js';
+import { skip } from './built-core.js';
 import { madeOf, MORE, REST, RIGHT } from './made-bodies.js';
 import { KINDS } from './one-instruction.js';
 import { scripts } from './random-lifts.js';

@@ -8,7 +8,7 @@ import { judged, rulesOf } from '../src/code-check.js';
 import { compareModules } from '../src/wasm-compare.js';
 import { readModule } from '../src/wasm-module.js';
 import { Ref } from './analysis.js';
-import { skip } from './core.js';
+import { skip } from './built-core.js';
 import { checkedOn } from './made-up-runs.js';
 import { buildModule } from './wasm-build.js';
 

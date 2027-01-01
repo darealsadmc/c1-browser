@@ -11,7 +11,7 @@ import { chooseVm } from '../src/candidates.js';
 import { lift } from '../src/lift.js';
 import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
-import { programOf as built } from './core.js';
+import { programOf as built } from './built-core.js';
 import { changed } from './lift-changes.js';
 import { Untold } from './told-lifts.js';
 import { scripts as all } from './vm-scripts.js';

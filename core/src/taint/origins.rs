@@ -86,11 +86,14 @@ struct Put {
     step: Option<u64>,
     value: Option<Of>,
     writes: bool,
+    /// The value is the field and nothing else.
+    is_field: bool,
 }
 
 impl At<'_, '_, '_> {
     pub fn origins(&mut self, of: Of, text: &[u16], fields: &Fields) -> Vec<Origin> {
         let mut inside: Vec<Option<Option<Of>>> = vec![None; fields.layers.len()];
+        let mut copied = Table::default();
         let mut out = Vec::with_capacity(fields.all.len());
         for field in &fields.all {
             // The script may have encoded it in its own way, letter by letter. The text before that has the fields.
@@ -102,7 +105,7 @@ impl At<'_, '_, '_> {
             };
             inside[field.layer] = Some(found);
             let (from, place) = found.map_or((of, field.whole), |found| (found, field.inner));
-            let Put { step, value, writes } = self.put_at(from, place);
+            let Put { step, value, writes, .. } = self.put_by(from, place, &mut copied);
             let reads = match value {
                 Some(value) => self.reads_in(value),
                 None => Some(Vec::new()),
@@ -193,11 +196,36 @@ impl At<'_, '_, '_> {
         self.t.notes.kids.insert(of, kids.clone());
         Some(kids)
     }
+    /// Who put these letters into a text. One that grew letter by letter has no piece with the field, but the text that
+    /// was copied like that has. `copied`: what each was copied from
+    fn put_by(&mut self, of: Of, place: Place, copied: &mut Table<Of, Option<Of>>) -> Put {
+        let first = self.put_at(of, place);
+        let mut from = of;
+        for _ in 0..MOST_LAYERS {
+            let Val::Text(text) = self.v(from) else { break };
+            if first.is_field {
+                break;
+            }
+            let known = copied.get(&from).copied();
+            let next = known.unwrap_or_else(|| {
+                let units = self.s.texts.units(text).to_vec();
+                self.text_in(from, &units)
+            });
+            copied.insert(from, next);
+            let Some(next) = next else { break };
+            let put = self.put_at(next, place);
+            if put.is_field {
+                return put;
+            }
+            from = next;
+        }
+        first
+    }
     /// Goes from the whole text into what it was put together of, until a piece is the field and nothing else.
     fn put_at(&mut self, of: Of, place: Place) -> Put {
         let Place { mut from, mut to } = place;
         let step = self.step_of(of).unwrap_or(self.s.steps);
-        let mut last = Put { step: Some(step), value: Some(of), writes: false };
+        let mut last = Put { step: Some(step), value: Some(of), writes: false, is_field: false };
         let mut is_passed = true; // Whether nothing was put together since: then the whole text is no piece yet
         let mut same: Table<Of, Option<Of>> = Table::default();
         for _ in 0..MOST_LAYERS {
@@ -205,7 +233,7 @@ impl At<'_, '_, '_> {
             let Val::Text(text) = self.v(value) else { break };
             let length = self.s.texts.length(text);
             if !is_passed && from == 0 && to == length {
-                return last;
+                return Put { is_field: true, ..last };
             }
             let kids = self.kids_of(value);
             let is_it = |kid: &&Kid| kid.start <= from && to <= kid.end && (from < to || kid.start == kid.end);
@@ -224,12 +252,13 @@ impl At<'_, '_, '_> {
                 is_passed = true;
                 continue;
             };
+            let is_field = (kid.start, kid.end) == (from, to);
             (from, to) = kid.way.of(from - kid.start, to - kid.start);
             // What only changed the letters or passed the text on did not put anything into it.
             let is_all = kid.start == 0 && kid.end == length;
             let writes = kid.put.is_some() || (is_all && last.writes);
             let before = if is_all { last.step } else { self.step_of(value).or(last.step) };
-            last = Put { step: kid.put.or(before), value: kid.node, writes };
+            last = Put { step: kid.put.or(before), value: kid.node, writes, is_field: is_field && !is_all };
             is_passed = is_all && kid.put.is_none();
         }
         last

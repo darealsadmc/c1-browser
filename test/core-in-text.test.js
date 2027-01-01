@@ -10,7 +10,7 @@ import { randomFrom } from '../src/chosen-inputs.js';
 import { Writer, writeCode, writeScripts } from '../src/core.js';
 import { codesOf } from '../src/shadow.js';
 import { traceOf } from '../src/step-traces.js';
-import { answersOf, skip as notBuilt } from './core.js';
+import { answersOf, skip as notBuilt } from './built-core.js';
 import { skip as noEngine } from './hook.js';
 import { REST, RIGHT } from './made-bodies.js';
 import { KINDS } from './one-instruction.js';

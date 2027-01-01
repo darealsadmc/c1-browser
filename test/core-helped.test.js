@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { randomFrom } from '../src/chosen-inputs.js';
 import { isOfLanguage } from '../src/language-functions.js';
 import { traceOf } from '../src/step-traces.js';
-import { skip as noCore } from './core.js';
+import { skip as noCore } from './built-core.js';
 import { compared, FOR_PROGRAMS, WAYS } from './core-walk.js';
 import { skip as noHook } from './hook.js';
 import { madeOf } from './made-bodies.js';

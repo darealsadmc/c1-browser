@@ -3,7 +3,7 @@
 // other VMs of the benchmark, by name.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { skip } from './core.js';
+import { skip } from './built-core.js';
 import { scripts } from './random-lifts.js';
 import { handlersOf } from './walk-programs.js';
 import { bothViews, firstDifference } from './whole-views.js';

@@ -1,5 +1,5 @@
 // Short texts at the edges of the grammar, most of them wrong by one letter. Each line is a text of its own, and each
-// stands beside one that is right. `module`: those that are read as a module.
+// stands beside one that is right. ⏎ is a new line. `module`: those that are read as a module.
 export const CLASSIC = String.raw`
 async function f() { for await (const x of y); }
 async function f() { for await (const x in y); }
@@ -49,6 +49,25 @@ class A { ["constructor"]() {} ["constructor"]() {} }
 class A { get constructor() {} }
 class A { *constructor() {} }
 class A { async constructor() {} }
+class A { async⏎*a() {} }
+class A { async⏎a() {} }
+class A { async *⏎a() {} }
+class A { static⏎*a() {} }
+class A { static⏎a() {} }
+class A { static async⏎*a() {} }
+class A { get⏎*a() {} }
+class A { get⏎a() {} }
+class A { set⏎*a(x) {} }
+class A { get *a() {} }
+class A { async get a() {} }
+class A { async⏎get a() {} }
+class A { static⏎get⏎a() {} }
+({ async⏎a() {} });
+({ async *⏎a() {} });
+({ get⏎a() {} });
+async⏎function f() {}
+async⏎(x) => x
+async (x)⏎=> x
 class A { constructor = 1 }
 class A { static constructor = 1 }
 class A { static constructor() {} }
@@ -745,7 +764,10 @@ enum
 #!a
 `;
 const textsOf = (all) => {
-  const lines = all.slice(1, -1).split('\n');
+  const lines = all
+    .slice(1, -1)
+    .split('\n')
+    .map((line) => line.replaceAll('⏎', '\n'));
   // A line that goes on in the next one stands there as two. Both together are a text as well.
   return [...new Set([...lines, ...lines.slice(1).map((line, n) => `${lines[n]}\n${line}`)])].filter(Boolean);
 };

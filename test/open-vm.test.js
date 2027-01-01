@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { OpenTrace } from '../src/open-vm.js';
 import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
-import { skip as noCore } from './core.js';
+import { skip as noCore } from './built-core.js';
 import { skip as noHook } from './hook.js';
 
 const options = { skip: noHook || noCore, timeout: 300_000 };

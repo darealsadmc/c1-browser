@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { statementsOf } from '../bench/mixed/index.js';
 import { traceOf } from '../src/step-traces.js';
-import { skip as noCore } from './core.js';
+import { skip as noCore } from './built-core.js';
 import { compared, FOR_PROGRAMS } from './core-walk.js';
 import { skip as noHook } from './hook.js';
 import { KINDS } from './one-instruction.js';

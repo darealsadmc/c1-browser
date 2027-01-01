@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { randomFrom } from '../bench/blind/random.js';
 import { num, text } from '../src/formula.js';
-import { saysOf, skip } from './core.js';
+import { saysOf, skip } from './built-core.js';
 import { sameAsStored } from './stored.js';
 import { told } from './told-programs.js';
 

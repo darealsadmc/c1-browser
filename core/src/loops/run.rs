@@ -4,12 +4,16 @@ use super::buffers::Buffers;
 use super::{Asked, Call, Effect, Ends, Id, Instruction, Known, Tables, To, Told, Unknown, Unrolled, Way};
 use crate::formula::kind::Kind;
 use crate::formula::{Formulas, Item, F};
+use crate::repairs;
 use crate::value::Val;
 use crate::walk::place::{Set, Table};
 use std::collections::HashSet;
 
 /// Parts of a formula. Each round can double it, and nobody reads one of this size.
 const LARGEST: u64 = 50_000;
+/// Calculations in each other. Dozens of rounds written into one line say less than the loop, and whoever goes
+/// through such a formula needs a deep stack.
+const DEEPEST: u32 = 64;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Is {
@@ -266,7 +270,7 @@ impl<'a, 't> Run<'a, 't> {
             done.insert(one, g);
         }
         let filled = all.fold(done[&f]);
-        if all.size(filled) > LARGEST {
+        if all.size(filled) > LARGEST || (repairs::are_on() && all.depth(filled) > DEEPEST) {
             Err(Unknown)
         } else {
             Ok(filled)

@@ -6,7 +6,7 @@ import { Session } from 'node:inspector/promises';
 import { test } from 'node:test';
 import { Shadow, stepsOf } from '../src/shadow.js';
 import { followInJavaScript } from '../src/taint.js';
-import { skip as skipCore } from './core.js';
+import { skip as skipCore } from './built-core.js';
 import { forPlaces, programs, withBigInts } from './core-follow-edges.js';
 import { fromCore, isSameInBoth, saysMore, told, withoutLanguage } from './core-follow.js';
 import { run, skip as skipHook } from './hook.js';
