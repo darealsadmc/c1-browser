@@ -1,6 +1,6 @@
 # C1 Browser design
 
-A Brave fork for researching the JavaScript, WebAssembly and custom VMs that pages ship. Windows first; macOS and Linux later.
+An autonomous reverse engineering browser for the JavaScript, WebAssembly and custom VMs that pages ship, built from the source of Brave. Windows first; macOS and Linux later.
 
 The features, milestones and their status are in [PLAN.md](../PLAN.md). This file covers how they get built.
 

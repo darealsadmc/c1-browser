@@ -6,12 +6,22 @@
 <h1 align="center">C1 Browser</h1>
 
 <p align="center">
-  A browser for reverse engineers. It records what a page runs, reads and sends, <b>inside the engine</b>,<br>
-  and turns JavaScript VMs back into code you can read.
+  <b>Autonomous reverse engineering for the web.</b><br>
+  C1 records what a page runs, reads and sends, inside the engine. It finds the VM in a script,<br>
+  writes its program as code you can read, and says how far that is proven.
 </p>
 
 <p align="center">
+  <a href="LICENSE"><img alt="License" src="https://img.shields.io/github/license/darealsadmc/c1-browser?color=c2410c"></a>
+  <img alt="Platform: Windows" src="https://img.shields.io/badge/platform-Windows-c2410c">
+  <img alt="Engine: C++" src="https://img.shields.io/badge/engine-C%2B%2B-c2410c">
+  <img alt="Analysis: Rust" src="https://img.shields.io/badge/analysis-Rust-c2410c">
+</p>
+
+<p align="center">
+  <a href="#what-c1-does">What C1 does</a> &nbsp;·&nbsp;
   <a href="#what-it-shows">What it shows</a> &nbsp;·&nbsp;
+  <a href="#how-sure-it-is">How sure it is</a> &nbsp;·&nbsp;
   <a href="#how-it-works">How it works</a> &nbsp;·&nbsp;
   <a href="#use-it">Use it</a> &nbsp;·&nbsp;
   <a href="#for-agents">For agents</a> &nbsp;·&nbsp;
@@ -19,8 +29,20 @@
   <a href="CONTRIBUTING.md">Contribute</a>
 </p>
 
-C1 is a fork of [Brave](https://github.com/brave/brave-browser) for people who study JavaScript VMs, WebAssembly and sandboxes. Open a page
-as usual. C1 writes down its requests, scripts, messages and what it reads of your browser, and leads you from there to the function that did it.
+C1 is a browser for people who study JavaScript VMs, WebAssembly and sandboxes, and for their AI agents. Open a page as usual: C1 records it,
+and everything it finds leads back to the step, the function and the request it came from.
+
+> **In development.** There is no download yet, you build it yourself. [PLAN.md](PLAN.md) says what works and what does not.
+
+## What C1 does
+
+- **Records below the page.** Requests, scripts, messages, storage and what is read of your browser, by C++ in V8, Blink and the network service.
+- **Finds the VM** in the steps V8 took: its loop, its program, and where each instruction begins.
+- **Decompiles it.** Works out what each opcode does from the data and writes the program as JavaScript.
+- **Tries its own result** against the script, for the recorded input and for others.
+- **Follows values** from the field of a request back to the function that read them, also through the code of a VM.
+- **Goes back in time.** Replays a visit without the network, stops at a call, and changes one answer to see what depends on it.
+- **Works with agents.** All of this can be asked for over MCP. You decide what an agent may see and press.
 
 ## What it shows
 
@@ -31,10 +53,8 @@ as usual. C1 writes down its requests, scripts, messages and what it reads of yo
   <img alt="The VM view of C1: the instructions of a script VM and the program made of them" src="docs/media/decompiler-light.webp" width="100%">
 </picture>
 
-C1 finds the loop of a VM in the steps V8 took, works out what each opcode does from the data and writes the program as JavaScript. The one
-above, a hash function, was protected with [js-virtualizer](https://github.com/aesthetic0001/js-virtualizer), which is not ours. Large commercial
-VMs are only read in part so far. Each result says how far it goes: that it fits the recording, that it also held for new inputs, what was
-taken for granted, or what is still open.
+On the left the instructions of a VM, on the right the program C1 made of them: a hash function. The script was protected with
+[js-virtualizer](https://github.com/aesthetic0001/js-virtualizer), which is not ours. Large commercial VMs are only read in part so far.
 
 ### What a page did, and who did it
 
@@ -43,7 +63,32 @@ taken for granted, or what is still open.
   <img alt="The overview of C1 for a demo page: requests over time, their answers, hosts and how long each took" src="docs/media/overview-light.webp" width="100%">
 </picture>
 
+## How sure it is
+
+A decompiler that is wrong without saying so costs more time than none. Each program C1 writes carries one of these:
+
+| C1 says | What that means |
+| --- | --- |
+| **Checked** | It gives the recorded result, and the same as the script for other inputs that stayed on the recorded ways |
+| **Assumed** | It gives the recorded result, but rests on something nothing proves. What that is, is listed |
+| **Fits the recording** | It gives the recorded result. Too few other inputs say anything about it |
+| **Wrong for new inputs** | For another input it gives something else than the script, and the input is shown |
+| **Not compared** | Its result was not compared with the recorded one |
+
+What an agent notes is a suggestion. A test in a replay can support or refute it, and only a person can confirm it.
+
 ## How it works
+
+```mermaid
+flowchart LR
+  P["Page"] --> R["Recording"]
+  R --> V["Find the VM"] --> L["Explain each opcode"] --> C["Write the program"] --> T["Try it against the script"]
+  R --> F["Follow values"] --> Q["Fields of a request"]
+  C --> Q
+  T --> A["You and your agents"]
+  Q --> A
+  A -->|"replay and test"| R
+```
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/layers-dark.svg">
@@ -85,9 +130,10 @@ the installed Brave, which cannot show values or name the script that wrote a co
 
 | Folder | What |
 |---|---|
-| `engine/` | Our C++ and the patches to Brave 1.101.67, Chromium 159 and V8. The Brave source itself is not here |
+| `engine/` | Our C++ and the patches to what C1 is built from: Brave 1.101.67, Chromium 159 and V8. Their source is not here |
+| `core/` | The analysis, in Rust: finds VMs in the steps of V8, decompiles them and tries the result |
 | `interface/` | The C1 page inside the browser |
-| `src/` | The commands, the live screen and the analysis |
+| `src/` | The commands, the live screen, the MCP server and the tools for obfuscated scripts |
 | `scripts/` | Build, copy engine code into the Brave source, keep a tested copy of the browser |
 | `test/` | `npm test` |
 | `data/` | Your recordings. Never committed: they hold cookies and page contents |
@@ -106,8 +152,6 @@ the installed Brave, which cannot show values or name the script that wrote a co
 
 Work goes to `stage`. `main` only gets work that passed every test on our own browser build.
 
-<!-- The star chart. It only works for a public repository: on the day C1 is published, take away this line and the last one.
-
 ## Stars
 
 <a href="https://star-history.com/#darealsadmc/c1-browser&Date">
@@ -117,11 +161,10 @@ Work goes to `stage`. `main` only gets work that passed every test on our own br
   </picture>
 </a>
 
--->
-
 ## License
 
-[Mozilla Public License 2.0](LICENSE), the license Brave uses. Contributions are accepted under the same terms.
+[Mozilla Public License 2.0](LICENSE). Contributions are accepted under the same terms. C1 is built from the source of
+[Brave](https://github.com/brave/brave-browser) and Chromium and is not affiliated with either.
 
 `engine/patches/` changes files of other projects, and those changes stay under the license of the file they belong to: Brave (MPL 2.0),
 Chromium and V8 (BSD), and Perfetto (Apache 2.0). The names in `src/web-features.json` come from Chromium (BSD).
