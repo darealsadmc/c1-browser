@@ -584,7 +584,7 @@ impl<const IS_PROGRAM: bool> Eyes for Digest<IS_PROGRAM> {
         self.how & SOURCES != 0
     }
     fn glanced(&mut self, s: &mut State, frame: &Frame, range: Glanced) {
-        let Glanced { from, to, gone, is_ghost, steps } = range;
+        let Glanced { from, to, gone, is_ghost, steps, .. } = range;
         let more = [frame.id as u32, from as u32, to as u32, gone as u32, yes(is_ghost), steps as u32];
         self.hear(s, "glanced", &[], &more);
     }

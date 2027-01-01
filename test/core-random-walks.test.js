@@ -74,6 +74,23 @@ test('what nobody knows of a run that goes on answers no question', { skip }, as
       for (const [way, how] of Object.entries(all)) assert.equal(walked(records, how).odd, 0, `${way}: ${body}`);
     }
 });
+test('a generator that goes on in a function that is left out', { skip }, async () => {
+  // d() gives texts of a table, so a second walk leaves its calls out. `does`: what else it does
+  const program = (
+    does,
+  ) => `function* g() { for (;;) for (let i = 0; i < 5; i++) yield i % 3 === 0 ? 'a' : i % 3 === 1 ? 'b' : 'c'; }
+    function* own() { yield 1; yield 2; }
+    const a = g(), t = ['ab', 'cd', 'ef', 'gh', 'ij', 'kl', 'mn', 'op', 'qr', 'st'];
+    function d(n) { ${does} let o = ''; for (let j = 0; j < t[n].length; j++) o += String.fromCharCode(t[n].charCodeAt(j) ^ 1); return o; }
+    function p() { return d(0) + d(1) + d(2); } function q() { return d(3) + d(4) + d(5); } function r() { return d(6) + d(7) + d(8); }
+    let s = ''; for (let k = 0; k < 60; k++) { s = p() + q() + r(); for (let m = 0; m < 8; m++) s += a.next().value; for (let z = 0; z < 20; z++) s = s.slice(1); } s;`;
+  const leftOut = { '': true, 'for (const one of own()) n += one - one;': true, 'a.next();': false };
+  for (const [does, isLeftOut] of Object.entries(leftOut)) {
+    const [records] = await traceOf(program(does));
+    for (const [way, how] of Object.entries(all)) assert.equal(walked(records, how).odd, 0, `${way}: ${does}`);
+    assert.equal(walked(records, all['as for a program']).skipped > 0, isLeftOut, does);
+  }
+});
 test('functions that wait, or ended between those that run', { skip }, async () => {
   const all = [...(await programs(COUNT, middlesOf)), ...(await programs(COUNT, endedOf))];
   walkAll('waiting', all, ['as one piece', 'cut anywhere', 'as for parts of a program']);

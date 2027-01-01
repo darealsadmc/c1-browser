@@ -170,6 +170,9 @@ pub struct Caught {
     pub node: N,
     pub epoch: i64,
 }
+/// Stands for all runs of a function that stopped where nobody followed it
+const UNSEEN_RUN: u64 = u64::MAX;
+
 /// A run of a function that stopped, until it goes on
 pub(super) struct Suspended {
     pub since: i64, // The step in which it stopped, below zero for one that waited where the walk began
@@ -939,6 +942,22 @@ impl<'a> State<'a> {
     }
     pub fn constant(&mut self, v: Val) -> N {
         self.nodes.add(Node::new(Op::Const, v))
+    }
+    /// A run of this function begins or goes on, and nobody follows it. Which one it is, is not known: what each of them
+    /// held until now can be another value, and there can be one more that waits. Gives whether one was known that did.
+    pub(super) fn loses_runs(&mut self, code: u32) -> bool {
+        let of = &self.code.functions[code as usize];
+        if of.all.first().is_none_or(|i| self.code.names[i.name as usize].text != "SwitchOnGeneratorState") {
+            return false;
+        }
+        let runs = self.suspended.entry(code).or_default();
+        runs.values_mut().for_each(|run| run.registers.clear());
+        runs.insert(UNSEEN_RUN, Suspended { since: self.steps as i64, registers: Vec::new() });
+        runs.len() > 1
+    }
+    /// Whether one of this function can wait that nobody has seen
+    pub(super) fn has_unseen_run(&self, code: u32) -> bool {
+        self.suspended.get(&code).is_some_and(|runs| runs.contains_key(&UNSEEN_RUN))
     }
     pub(super) fn given(&mut self, v: Val, what: Word) -> N {
         self.nodes.add(Node { p: what, ..Node::new(Op::Given, v) })
