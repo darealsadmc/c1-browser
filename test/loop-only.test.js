@@ -2,9 +2,8 @@
 // two places and no jump has two targets, as in flattened code, but it goes back in its list again and again.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 const script = (x, rounds) => `(function (x, n) {
@@ -19,7 +18,7 @@ const script = (x, rounds) => `(function (x, n) {
 
 test('a VM program that is a single loop is not called flattened code', { skip }, async () => {
   const [records] = await traceOf(script(5, 30));
-  const reading = readingOf(await chooseVm(records, resultOf));
+  const reading = (await vmOf(records)).reading;
   const why = JSON.stringify([reading.why, reading.candidates]);
   assert.doesNotMatch(why, /goes through a list once/);
   assert.notEqual(reading.state, 'none', why);

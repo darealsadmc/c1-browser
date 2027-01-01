@@ -7,11 +7,8 @@
 // input filled (finding 303), and `box.length = input`, for which no program is found.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
-import { resultOf } from '../src/run-script.js';
-import { Ref } from '../src/shadow.js';
 import { traceOf } from '../src/step-traces.js';
+import { programOf, Ref, vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 // total = 0; i = 3; do { total += x + 2; i-- } while (i); return total * 2. It has a loop, because a program that reads
@@ -164,11 +161,10 @@ function resultOrStop(program, given) {
   }
 }
 
-async function programOf(script) {
+async function programWith(script) {
   const [records] = await traceOf(script);
-  const choice = await chooseVm(records, resultOf);
-  assert.ok(choice.chosen, `no program: ${JSON.stringify(readingOf(choice).why)}\n${script}`);
-  const { code, params } = decompile(choice.chosen.lifted, choice.chosen.explained);
+  const found = await vmOf(records);
+  const { code, params } = programOf(found);
   // What is no part of the question: the registers of the VM, which begin with 0
   const asked = params.filter((p) => !(p.value === 0 && /^[rq][01]$/.test(p.name)));
   const program = new Function('stopped', 'unexplained', `return (${code})`)(stopped, stopped);
@@ -182,7 +178,7 @@ for (const [name, [before, read, one, two]] of Object.entries(HANGS_ON_IT)) {
   test(`no constant: ${name}, ${frame}`, { skip, todo: TODO[name] }, async () => {
     // prettier-ignore
     for (const [recorded, other] of [[one, two], [two, one]]) {
-      const { code, params, asked, program } = await programOf(called(put(before, read), recorded));
+      const { code, params, asked, program } = await programWith(called(put(before, read), recorded));
       assert.ok(asked.length, `the recorded value is built in: ${code}`);
       const object = run(called(`${before} return typeof box === 'undefined' ? null : box;`, other));
       const value = run(called(`${before} return ${read};`, other));
@@ -195,7 +191,7 @@ for (const [name, [before, read, one, two]] of Object.entries(HANGS_ON_IT)) {
 for (const [name, [before, read, one, two]] of Object.entries(CONSTANT)) {
   const [frame, put] = frames[turn++ % frames.length];
   test(`a constant: ${name}, ${frame}`, { skip }, async () => {
-    const { code, params, asked, program } = await programOf(called(put(before, read), one));
+    const { code, params, asked, program } = await programWith(called(put(before, read), one));
     assert.equal(asked.length, 1, code);
     const given = params.map((p) => (asked.includes(p) ? two : p.value));
     assert.equal(program(...given), run(called(put(before, read), two)), code);

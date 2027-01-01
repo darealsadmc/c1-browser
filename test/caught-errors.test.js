@@ -3,10 +3,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import vm from 'node:vm';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { programOf, vmOf } from './analysis.js';
 import { caught, FORMS } from './caught-forms.js';
 import { skip } from './hook.js';
 import { answer, KINDS, read, runs } from './one-instruction.js';
@@ -65,7 +63,7 @@ const LOOPS = {
   while (C[p] !== 8) { try { H[C[p++]](); } ${CAUGHT} }
   return s.pop();`,
 };
-const vmOf = (loop, code) => `(function (x, y, z) {
+const scriptWith = (loop, code) => `(function (x, y, z) {
   const a = [x, y, z], C = [${code}], K = ['length', 1, 'name', ''], s = [], h = []; let p = 0, n = 0;
   ${loop}
 })`;
@@ -94,12 +92,11 @@ for (const [kind, scriptOf] of Object.entries(KINDS))
 for (const [how, loop] of Object.entries(LOOPS))
   for (const [what, [program, inputs]] of Object.entries(PROGRAMS))
     test(`${what}, in a handler of the program: ${how}`, { skip }, async () => {
-      const source = vmOf(loop, program);
+      const source = scriptWith(loop, program);
       const [records] = await traceOf(`${source}(${show(inputs[0])})`);
-      const choice = await chooseVm(records, resultOf);
-      const { chosen } = choice;
-      const { code, params } = chosen ? decompile(chosen.lifted, chosen.explained) : {};
-      assert.equal(readingOf(choice).state, 'checked', `${readingOf(choice).why}\n${code}`);
+      const found = await vmOf(records);
+      const { code, params } = programOf(found);
+      assert.equal(found.reading.state, 'checked', `${found.reading.why}\n${code}`);
       const [answers, own] = [vm.runInNewContext(`(${code})`), vm.runInNewContext(source)];
       for (const input of inputs) {
         const lists = { mem: input, code: program }; // What the program takes from outside

@@ -4,13 +4,12 @@ import { test } from 'node:test';
 import { compile } from '../bench/compile.js';
 import { programs } from '../bench/programs.js';
 import { chooseVm, noProgram } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
 import { lift } from '../src/lift.js';
 import { TooMuch } from '../src/limit.js';
-import { tryOnRecorded } from '../src/recorded-result.js';
 import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
 import { TURNS, withTurns } from '../src/turns.js';
+import { wronglyRead } from './analysis.js';
 import { skip } from './hook.js';
 
 const run = (code) => (0, eval)(`${code}\nvm()`); // Our own code
@@ -29,15 +28,11 @@ for (const [name, body] of Object.entries(LOOPS)) {
 
 test('a program that goes round for ever is wrong, and not only slow', { skip }, async () => {
   const { code, seen } = programs.fnv1a;
-  const [records] = await traceOf(compile(code, { seed: 3 }).source(seen));
-  const { chosen } = await chooseVm(records, resultOf);
-  const { lifted, explained } = chosen;
-  const made = decompile(lifted, explained);
-  assert.equal((await tryOnRecorded(made, lifted, lifted.runs[0], resultOf)).verdict, 'same');
-  const endless = { ...made, code: made.code.replace(/while \(.*\) \{/, 'while (true) {') };
-  assert.notEqual(endless.code, made.code);
-  const { verdict, why } = await tryOnRecorded(endless, lifted, lifted.runs[0], resultOf);
-  assert.deepEqual([verdict, why], ['other', 'with the recorded input it does not come to an end']);
+  const script = compile(code, { seed: 3 }).source(seen);
+  const endless = (text) => text.replace(/while \(.*\) \{/, 'while (true) {');
+  const { reading } = await wronglyRead(script, endless);
+  assert.equal(reading.state, 'wrong');
+  assert.match(reading.why.join(), /with the recorded input it does not come to an end/);
 });
 
 test('a trace that is too much to follow ends with words, and every place is tried', { skip }, async () => {

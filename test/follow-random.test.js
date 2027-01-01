@@ -3,9 +3,7 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import test from 'node:test';
-import { explain } from '../src/explain.js';
-import { lift } from '../src/lift.js';
-import { VmView } from '../src/vm-view.js';
+import { vmOf } from './analysis.js';
 import { run, skip } from './hook.js';
 
 const TEXT = 'Marmalade';
@@ -40,7 +38,7 @@ function chance(name) {
   return (most) => bytes.readUInt32LE((at++ % 1000) * 4) % most;
 }
 const LAST = 7; // The register that counts the rounds
-function programOf(name) {
+function programWith(name) {
   const next = chance(name);
   const one = (depth) => {
     const [a, b, c] = [next(LAST), next(LAST), next(LAST)];
@@ -110,24 +108,27 @@ for (let n = 0; n < 12; n++) {
     `every value of a random program leads to the steps that made it, and on to those it made: ${n}`,
     { skip },
     async () => {
-      const code = programOf(`follow ${n}`);
+      const code = programWith(`follow ${n}`);
       const { recording } = await run(SOURCE(code), true, null, ['--steps']);
-      const lifted = lift(recording.records);
-      const view = new VmView(lifted, explain(lifted));
+      const vm = await vmOf(recording.records, { which: 1, runScript: null });
       const writes = truthOf(code);
       // A cell has the same name wherever it stands.
       const nameOf = ({ step, cell, v }) => {
-        const those = view.wrote(step).filter((w) => w.name.endsWith(`[${cell}]`) && w.value === String(v));
-        assert.equal(those.length, 1, `step ${step} wrote ${v} to ${cell}: ${JSON.stringify(view.wrote(step))}`);
+        const those = vm.ask('step', step).wrote.filter((w) => w.name.endsWith(`[${cell}]`) && w.value === String(v));
+        assert.equal(
+          those.length,
+          1,
+          `step ${step} wrote ${v} to ${cell}: ${JSON.stringify(vm.ask('step', step).wrote)}`,
+        );
         return those[0].name;
       };
       for (const w of writes) {
         const name = nameOf(w);
-        const { made } = view.origin(name, w.step + 1);
+        const { made } = vm.ask('origin', name, w.step + 1);
         const of = (how) => sorted(made.filter((x) => x.how === how).map((x) => x.step));
         assert.deepEqual(of('value'), sorted(w.made), `what made ${name} at step ${w.step}`);
         assert.deepEqual(sorted(made.map((x) => x.step)), sorted(w.all), `what picked for ${name} at step ${w.step}`);
-        const { uses } = view.uses(name, w.step + 1);
+        const { uses } = vm.ask('uses', name, w.step + 1);
         const into = (how) => sorted(uses.filter((u) => u.kind === 'made' && u.how === how).map((u) => u.step));
         const later = writes.filter((x) => x.step > w.step);
         assert.deepEqual(into('value'), sorted(later.filter((x) => x.made.has(w.step)).map((x) => x.step)), `made of ${name} of step ${w.step}`); // prettier-ignore

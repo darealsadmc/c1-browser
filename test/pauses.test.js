@@ -2,11 +2,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import vm from 'node:vm';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
-import { lift } from '../src/lift.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { programOf, vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 // From 40 to 33, down to 0 and then 9 * x.
@@ -28,11 +25,10 @@ const SOME = 'const some = (n) => { while (n-- && !done) H[c[p++]](); };';
 const read = async (source, result) => {
   assert.equal(vm.runInNewContext(source(5)), result);
   const [records] = await traceOf(source(5));
-  const choice = await chooseVm(records, resultOf);
-  assert.ok(choice.chosen);
-  const { code, params } = decompile(choice.chosen.lifted, choice.chosen.explained);
-  assert.equal(readingOf(choice).state, 'checked', code);
-  return { code, params, lifted: choice.chosen.lifted };
+  const found = await vmOf(records);
+  const { code, params } = programOf(found);
+  assert.equal(found.reading.state, 'checked', code);
+  return { code, params, runs: found.runs };
 };
 
 for (const [name, loop] of [
@@ -46,8 +42,8 @@ for (const [name, loop] of [
   ],
 ])
   test(`a loop that pauses is one run, and the pauses are not in the program: ${name}`, { skip }, async () => {
-    const { code, params, lifted } = await read(script(loop), 45);
-    assert.equal(lifted.runs.length, 1);
+    const { code, params, runs } = await read(script(loop), 45);
+    assert.equal(runs, 1);
     assert.deepEqual(params.map(({ value }) => value), [5], code); // prettier-ignore
     assert.doesNotMatch(code, /if \(/, code);
   });
@@ -60,8 +56,8 @@ test('a count that the program reads stays in it', { skip }, async () => {
 
 // Whether it runs nothing at all if it is called with 0 is a question that had one answer only.
 test('a count that is another one for each call', { skip }, async () => {
-  const { lifted } = await read(script(`let k = 1; ${SOME} while (!done) some(k++);`), 45);
-  assert.equal(lifted.runs.length, 1);
+  const { runs } = await read(script(`let k = 1; ${SOME} while (!done) some(k++);`), 45);
+  assert.equal(runs, 1);
 });
 
 test('pauses that are counted and given back stay in the program', { skip }, async () => {
@@ -72,18 +68,17 @@ test('pauses that are counted and given back stay in the program', { skip }, asy
 test('a pause in which something else is done is the end of a run', { skip }, async () => {
   const loop = `const log = []; ${SOME} while (!done) { some(5); log.push(p); } s.push(s.pop() + log.length);`;
   const [records] = await traceOf(script(loop)(5));
-  const choice = await chooseVm(records, resultOf);
-  assert.notEqual(readingOf(choice).state, 'checked');
+  const found = await vmOf(records);
+  assert.notEqual(found.reading.state, 'checked');
 });
 
 test('a program that starts again each time is not one run', { skip }, async () => {
   const loop = `const run = () => { while (!done) H[c[p++]](); };
     for (let k = 0; k < 4; k++) { p = 0; done = false; run(); }`;
   const [records] = await traceOf(script(loop)(5));
-  const choice = await chooseVm(records, resultOf);
-  const all = [choice.chosen, ...choice.others].filter(Boolean);
-  assert.ok(all.length);
-  // Of a place that was turned down only the reasons are kept, so each is read again.
-  for (const { dispatch } of all) assert.ok(!lift(records, { dispatch }).dispatch.isPausing);
-  assert.notEqual(readingOf(choice).state, 'checked');
+  const found = await vmOf(records);
+  const { candidates } = found.reading;
+  assert.ok(candidates.length);
+  for (const { number } of candidates) assert.notEqual((await vmOf(records, { which: number })).runs, 1);
+  assert.notEqual(found.reading.state, 'checked');
 });

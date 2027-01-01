@@ -2,11 +2,8 @@
 // took. Taken for one, it was left out, and its recorded number stood in a program that was said to be right.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
-import { scriptOf } from '../src/peel.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 // `m` is the variable, `h` what comes out, `k` counts the entries of the input.
@@ -56,10 +53,9 @@ for (const [name, code] of Object.entries(PROGRAMS)) {
   test(`a variable that only gets numbers of the program: ${name}`, { skip }, async () => {
     for (const recorded of name.startsWith('joined') ? NOT_JOINED : RECORDED) {
       const [records] = await traceOf(script(code, recorded));
-      const choice = await chooseVm(records, resultOf);
-      assert.equal(readingOf(choice).state, 'checked');
-      const { lifted, explained } = choice.chosen;
-      const { source } = scriptOf(decompile(lifted, explained), lifted.globals);
+      const vm = await vmOf(records);
+      assert.equal(vm.reading.state, 'checked');
+      const { source } = vm.script(1);
       let right = 0;
       for (const input of OTHERS) {
         let said;

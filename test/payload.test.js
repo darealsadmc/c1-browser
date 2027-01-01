@@ -2,13 +2,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { compile } from '../bench/compile.js';
-import { explain } from '../src/explain.js';
 import { extract } from '../src/extract.js';
-import { findDispatch, lift } from '../src/lift.js';
-import { fieldsFrom, findSent, instructionsIn } from '../src/payload.js';
+import { fieldsFrom, findSent } from '../src/payload.js';
 import { rebuild } from '../src/rebuild.js';
 import { follow } from '../src/taint.js';
 import { placesOfFields } from '../src/text-fields.js';
+import { unrunVm } from './analysis.js';
 import { run, skip } from './hook.js';
 
 test('fields of a text and where they are', () => {
@@ -66,17 +65,17 @@ test('each field has its readings and only the instructions that made it', { ski
       Object.values(JSON.parse(body)).map(String),
     );
 
-    const lifted = lift(records, { dispatch: findDispatch(records) });
-    const kinds = new Map(lifted.steps.map((s) => [s.pc, s.kind]));
-    const [none, hash, dice] = fields.map((f) => instructionsIn(lifted, f.steps).get(1) ?? new Map());
+    const vm = await unrunVm(records);
+    const addresses = new Set(vm.rows(1).map(({ pc }) => pc));
+    const [none, hash, dice] = fields.map((f) => vm.instructionsIn(f.steps).get(1) ?? new Map());
     assert.equal(none.size, 0);
     assert.ok(hash.size > dice.size && dice.size >= 3, `${hash.size} and ${dice.size}`);
     assert.ok(Math.max(...hash.values()) >= 14, 'the loop runs once for each character');
     assert.equal(Math.max(...dice.values()), 1, 'nothing of the loop is in the other field');
     const both = [...hash.keys()].filter((pc) => dice.has(pc));
     assert.equal(both.length, 1, 'only the instruction that puts the two together is in both');
-    assert.ok([...hash.keys(), ...dice.keys()].every((pc) => kinds.has(pc)));
-    assert.ok(explain(lifted).score.explained > 0);
+    assert.ok([...hash.keys(), ...dice.keys()].every((pc) => addresses.has(pc)));
+    assert.ok(vm.about.score.explained > 0);
   }
 });
 

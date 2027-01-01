@@ -1,10 +1,8 @@
 // Programs whose numbers lie in a text from the end to the beginning, or as a list of texts, `'2.7.0'.split('.')`.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { programOf, vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 // r1 = 7; do { r1 = (r1 ^ x) * 31; x = x + 3; r2-- } while (r2); return r1
@@ -30,9 +28,8 @@ const vm = (setup, read, x = 5) => `(function (x) {
   return out;
 })(${x})`;
 const readingFor = async (script) => {
-  const choice = await chooseVm((await traceOf(script))[0], resultOf);
-  const { lifted, explained } = choice.chosen ?? {};
-  return { choice, ...readingOf(choice), code: lifted && decompile(lifted, explained).code };
+  const found = await vmOf((await traceOf(script))[0]);
+  return { ...found.reading, code: programOf(found).code };
 };
 
 const DOTS = `'${PROGRAM.join('.')}'.split('.')`;
@@ -95,7 +92,7 @@ const TABLES = {
 for (const [name, [table, take]] of Object.entries(TABLES))
   for (const x of [2, -2])
     test(`an input that picks with at is never answered wrongly: ${name}, ${x}`, { skip }, async () => {
-      const { state, why, choice } = await readingFor(byInput(x, table, take));
+      const { state, why, differs } = await readingFor(byInput(x, table, take));
       assert.match(state, /^(fits|checked)$/, why.join('; '));
-      assert.equal(choice.chosen.trial.differs, null);
+      assert.equal(differs, undefined);
     });

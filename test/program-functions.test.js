@@ -3,10 +3,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import vm from 'node:vm';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { programOf, vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 // 1: make the function at an address, 2: push an argument, 3: push a number, 4: call with n arguments, 5: subtract,
@@ -50,10 +48,9 @@ const INPUTS = [[0, 0], [1, -4], [12, 9], [-7, 100], [2.5, 3]]; // prettier-igno
 
 const read = async (source) => {
   const [records] = await traceOf(`${source}(7, 5)`);
-  const choice = await chooseVm(records, resultOf);
-  const { chosen } = choice;
-  const { code } = chosen ? decompile(chosen.lifted, chosen.explained) : { code: '' };
-  return { reading: readingOf(choice), code };
+  const found = await vmOf(records);
+  const { code } = programOf(found);
+  return { reading: found.reading, code };
 };
 const agrees = async (source) => {
   const { reading, code } = await read(source);

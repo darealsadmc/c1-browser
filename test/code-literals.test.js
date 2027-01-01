@@ -2,10 +2,8 @@
 // only what was read.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { programOf, vmOf } from './analysis.js';
 import { skip } from './hook.js';
 import { answer, read, runs, WITH_STACK } from './one-instruction.js';
 
@@ -30,10 +28,9 @@ const HANDLERS = {
   'a list in a variable': '() => { const a = take(), list = [7, 21, null, true], n = take(); r[a] = list[n]; }',
 };
 const recordOf = async (handler, x) => {
-  const choice = await chooseVm((await traceOf(vm(handler, x)))[0], resultOf);
-  assert.ok(choice.chosen, JSON.stringify(readingOf(choice)));
-  const { code } = decompile(choice.chosen.lifted, choice.chosen.explained);
-  return { reading: readingOf(choice), code, run: new Function('stopped', `return ${code}`)(assert.fail) };
+  const found = await vmOf((await traceOf(vm(handler, x)))[0]);
+  const { code } = programOf(found);
+  return { reading: found.reading, code, run: new Function('stopped', `return ${code}`)(assert.fail) };
 };
 
 for (const [name, handler] of Object.entries(HANDLERS)) {
@@ -60,9 +57,9 @@ test('an object that a handler makes with constants in it is known, also when it
     while (c[p] !== 5) H[take()]();
     return r[c[p + 1]];
   })(${x})`;
-  const choice = await chooseVm((await traceOf(pair(2)))[0], resultOf);
-  assert.equal(choice.chosen?.state ?? readingOf(choice).state, 'checked', JSON.stringify(readingOf(choice)));
-  const { code } = decompile(choice.chosen.lifted, choice.chosen.explained);
+  const found = await vmOf((await traceOf(pair(2)))[0]);
+  assert.equal(found.reading.state, 'checked', JSON.stringify(found.reading));
+  const { code } = programOf(found);
   const run = new Function('stopped', `return ${code}`)(assert.fail); // Our own code
   for (const x of [2, 9, 0.5]) assert.equal(run(x), (0, eval)(pair(x)), code);
 });

@@ -3,11 +3,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import vm from 'node:vm';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
-import { peeled } from '../src/peel.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { given, programOf, vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 // 1: set, 2: multiply, 3: add, 4: subtract, 5: go to an address unless it is 0, 6: xor and end, 7: the case
@@ -194,34 +191,25 @@ const FORMS = {
 const OTHERS = [0, 1, 2, 9, 77, 1000, -5, 123456789];
 
 // What the decompiled program gives for another input, with the objects of the recording around it.
-function answer(made, x) {
-  const other = (v) => (v === 41 ? x : v);
-  const initial = made.initial.copy();
-  for (const [place, v] of initial.cells) initial.cells.set(place, other(v));
-  const params = made.params.map((p) => ({ ...p, value: other(p.value) }));
-  const { lines, call } = peeled({ ...made, params, initial });
-  return vm.runInNewContext(`${lines.join('\n')}\n${call}`);
-}
+const answer = (found, x) => vm.runInNewContext(given(found, [41], [x]));
 
 for (const [name, form] of Object.entries(FORMS))
   test(name, { skip }, async (t) => {
     const source = script(form);
-    const choice = await chooseVm((await traceOf(`${source}(41)`))[0], resultOf);
-    const reading = readingOf(choice);
+    const found = await vmOf((await traceOf(`${source}(41)`))[0]);
+    const reading = found.reading;
     const isRight = /^(checked|fits|assumed)$/.test(reading.state);
-    assert.ok(choice.chosen, JSON.stringify(reading));
     if (form.isOpen && !isRight) return;
     if (form.isBefore) {
       assert.equal(reading.state, 'differs', JSON.stringify(reading));
       return assert.match(reading.why.join(), /for \d+ of \d+ other inputs it gives something else/);
     }
-    const { lifted, explained } = choice.chosen;
-    const made = decompile(lifted, explained);
+    const made = programOf(found);
     if (process.env.SHOW)
-      t.diagnostic(`${reading.state} ${JSON.stringify(explained.score)}\n${made.code}\n${reading.why}`);
+      t.diagnostic(`${reading.state} ${JSON.stringify(found.about.score)}\n${made.code}\n${reading.why}`);
     assert.ok(isRight, JSON.stringify(reading));
-    for (const x of OTHERS) assert.equal(answer(made, x), vm.runInThisContext(source)(x), made.code);
-    assert.equal(explained.score.explained, explained.score.opcodes);
+    for (const x of OTHERS) assert.equal(answer(found, x), vm.runInThisContext(source)(x), made.code);
+    assert.equal(found.about.score.explained, found.about.score.opcodes);
     if (!form.isMoving) assert.doesNotMatch(made.code, /<scope|unexplained/);
   });
 
@@ -232,10 +220,9 @@ test('functions of several kinds stay calls of the program', { skip }, async () 
     own: 'const n = c[p++]; R[n].set(F[c[p++]](R[n].get()));',
     code: [2, 1, 3, 7, 1, 0, 7, 2, 1, 3, 1, 2, 7, 1, 2, 7, 6, 0, 7, 6, 2, 6, 1, 6],
   });
-  const { chosen } = await chooseVm((await traceOf(`${source}(41)`))[0], resultOf);
-  const { lifted, explained } = chosen;
-  assert.equal(explained.score.stepsExplained, explained.score.steps);
-  const { code, rests } = decompile(lifted, explained);
+  const found = await vmOf((await traceOf(`${source}(41)`))[0]);
+  assert.equal(found.about.score.stepsExplained, found.about.score.steps);
+  const { code, rests } = programOf(found);
   assert.match(code, /t2 = mem\[2\]\(t0 \+ t1 \| 0\);/);
   // One of these functions can have a register too, which nobody proved.
   assert.match(rests.join(), /nothing else changes the variables of the closures/);
@@ -250,8 +237,8 @@ test(
     const code = [...LOOP.slice(0, -6), 7, 3, 7, 1, ...LOOP.slice(-6)];
     for (const what of ['R[n]', 'R[n].get']) {
       const source = script({ make: `${REG} ${ALL} const L = [];`, own: own(what), code });
-      const { chosen } = await chooseVm((await traceOf(`${source}(41)`))[0], resultOf);
-      const { rests } = decompile(chosen.lifted, chosen.explained);
+      const found = await vmOf((await traceOf(`${source}(41)`))[0]);
+      const { rests } = programOf(found);
       assert.match(rests.join(), /nothing else changes the variables of the closures/, what);
     }
   },

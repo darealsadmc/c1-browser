@@ -3,10 +3,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import vm from 'node:vm';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { programOf, vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 // 0 set, 1 multiply, 2 add, 3 xor, 4 one less, 5 go there while it is more than 0, 6 end, 7 run what stands there
@@ -48,9 +46,8 @@ const several = (code, before, loop) =>
    function f(x, y) { const is = second(x, y); first(x, y); return is; }`;
 
 async function read(source) {
-  const choice = await chooseVm((await traceOf(`${source}\nf(4, 5);`))[0], resultOf);
-  const { chosen } = choice;
-  return { reading: readingOf(choice), code: chosen ? decompile(chosen.lifted, chosen.explained).code : '' };
+  const found = await vmOf((await traceOf(`${source}\nf(4, 5);`))[0]);
+  return { reading: found.reading, code: programOf(found).code };
 }
 const INPUTS = [[4, 5], [1, 1], [2, -7], [6, 0], [3, 1e9], [0, 3]]; // prettier-ignore
 const isSame = (source, code) => {

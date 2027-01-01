@@ -2,11 +2,9 @@
 // into them. What they inherit is code of the interpreter: a program that needs it stops instead of giving something.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
 import { interpreterIn } from '../src/program-heading.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { programOf, vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 const script = (handler, x) => `(function (x) {
@@ -26,15 +24,14 @@ const run = (source) => (0, eval)(source); // Our own code, see above
 const INPUTS = [9, 1, 0, -5, 70000, 9.5, null, '9', 'k'];
 
 async function decompiled(handler, seen) {
-  const choice = await chooseVm((await traceOf(script(handler, seen)))[0], resultOf);
-  const { code, params } = decompile(choice.chosen.lifted, choice.chosen.explained);
+  const found = await vmOf((await traceOf(script(handler, seen)))[0]);
+  const { code, params } = programOf(found);
   const stop = (why) => {
     throw new Error(`stopped: ${why}`);
   };
   const vm = new Function('stopped', `return ${code}`)(stop);
-  const given = (x) =>
-    params.map(({ value }) => (value === seen ? x : value?.collection === 'Map' ? new Map() : value));
-  return { state: readingOf(choice).state, code, gives: (x) => vm(...given(x)) };
+  const given = (x) => params.map(({ value }) => (value === seen ? x : value?.what === 'object' ? new Map() : value));
+  return { state: found.reading.state, code, gives: (x) => vm(...given(x)) };
 }
 
 const HELD = {

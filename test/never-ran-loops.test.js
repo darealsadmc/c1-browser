@@ -2,12 +2,7 @@
 // ran and holds instructions with loops.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chooseVm } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
-import { explain } from '../src/explain.js';
-import { lift } from '../src/lift.js';
-import { resultOf } from '../src/run-script.js';
-import { traceOf } from '../src/step-traces.js';
+import { programOf, wholeVmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 // 1 a constant, 2 an argument, 3 adds, 4 multiplies, 5 jumps if there is more than 5, 6 adds as many numbers of the
@@ -30,22 +25,18 @@ const VM = `(function (...a) {
 })`;
 // Both ways of the jump, and each instruction once
 const FIRST = [1, 9, 5, 4, 1, 2, 5, 8, 6, 2, 8, 9, 7, 3, 1, 4, 4, 1, 40, 8, 2, 3];
-const vmOf = (over, behind) =>
+const scriptWith = (over, behind) =>
   VM.replace('CODE', [...FIRST, 2, 0, 5, FIRST.length + 4 + over.length, ...over, ...behind]);
 
 // What the code says after a run with 6 and 11, which jumps over `over`
 async function codeOf(source) {
   const script = `${source}(6, 11)`;
-  const [records] = await traceOf(script);
-  const { chosen, others } = await chooseVm(records, resultOf);
-  const { fetch } = (chosen ?? others[0]).dispatch;
-  const lifted = lift((await traceOf(script, fetch))[0]);
-  const { code, listing } = decompile(lifted, explain(lifted));
+  const { code, listing } = programOf(await wholeVmOf(script));
   return { code, unseen: listing.filter((row) => row.count === 0).length };
 }
 
 test('a branch that never ran is right with loops in it', { skip }, async () => {
-  const source = vmOf([2, 1, 6, 3, 1, 2, 3, 7, 5, 4, 3, 2, 1, 1, 9, 8, 3, 3, 9], [2, 1, 3, 9]);
+  const source = scriptWith([2, 1, 6, 3, 1, 2, 3, 7, 5, 4, 3, 2, 1, 1, 9, 8, 3, 3, 9], [2, 1, 3, 9]);
   const { code, unseen } = await codeOf(source);
   assert.doesNotMatch(code, /stopped|unexplained/, code);
   assert.ok(unseen >= 6);
@@ -58,6 +49,6 @@ test('a branch that never ran is right with loops in it', { skip }, async () => 
 
 test('the height of a stack does not stay in the code where two ways join with other heights', { skip }, async () => {
   const over = [1, 8, 2, 1, 5, FIRST.length + 4 + 7, 9];
-  const { code } = await codeOf(vmOf(over, [1, 3, 3, 9]));
+  const { code } = await codeOf(scriptWith(over, [1, 3, 3, 9]));
   assert.doesNotMatch(code, /\[\w+ [-+] \d+/, code);
 });

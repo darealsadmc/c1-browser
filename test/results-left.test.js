@@ -2,10 +2,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import vm from 'node:vm';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { programOf, vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 const script = (end, x = 5) => `(function (x) {
@@ -21,8 +19,8 @@ const script = (end, x = 5) => `(function (x) {
   ${end}
 })(${x})`;
 const read = async (end) => {
-  const choice = await chooseVm((await traceOf(script(end)))[0], resultOf);
-  return { choice, reading: readingOf(choice) };
+  const found = await vmOf((await traceOf(script(end)))[0]);
+  return { found, reading: found.reading };
 };
 
 for (const [name, end] of Object.entries({
@@ -31,11 +29,11 @@ for (const [name, end] of Object.entries({
   'read by its number': 'return s[0];',
 }))
   test(`a result on the stack, ${name}`, { skip }, async () => {
-    const { choice, reading } = await read(end);
+    const { found, reading } = await read(end);
     assert.equal(reading.state, 'checked', reading.why.join('; '));
     assert.equal(reading.detail, '45');
     assert.doesNotMatch(reading.why.join(), /gave (nothing back, so|something else)/);
-    const { code, params } = decompile(choice.chosen.lifted, choice.chosen.explained);
+    const { code, params } = programOf(found);
     const run = vm.runInNewContext(`(${code})`);
     for (const x of [5, 0, -2, 1.5])
       assert.equal(
@@ -47,9 +45,9 @@ for (const [name, end] of Object.entries({
 
 test('a result on the stack that a variable of the page holds', { skip }, async () => {
   const inPage = (x) => `var out; ${script('out = s;', x)}; out.pop()`;
-  const choice = await chooseVm((await traceOf(inPage(5)))[0], resultOf);
-  assert.equal(readingOf(choice).state, 'checked', readingOf(choice).why.join('; '));
-  const { code, params } = decompile(choice.chosen.lifted, choice.chosen.explained);
+  const found = await vmOf((await traceOf(inPage(5)))[0]);
+  assert.equal(found.reading.state, 'checked', found.reading.why.join('; '));
+  const { code, params } = programOf(found);
   const given = params.map(({ value }) => (value === 5 ? 7 : value));
   assert.equal(vm.runInNewContext(`(${code})`)(...given), vm.runInNewContext(inPage(7)), code);
 });

@@ -2,10 +2,8 @@
 // text stands in the code as one, but only where nothing else can see it half done.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { programOf, vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 const letters = (text) => [text.length, ...[...text].map((c) => c.charCodeAt(0) ^ 90)];
@@ -41,13 +39,13 @@ const INPUTS = ['k', '', 'a longer one', 7, -1.5, null];
 const each = (text, letter) => [...text].flatMap((c) => letter(c.charCodeAt(0) ^ 90));
 
 async function decompiled(program, seen = 'in') {
-  const choice = await chooseVm((await traceOf(script(program, seen)))[0], resultOf);
-  const { code, params } = decompile(choice.chosen.lifted, choice.chosen.explained);
+  const found = await vmOf((await traceOf(script(program, seen)))[0]);
+  const { code, params } = programOf(found);
   const vm = new Function('stopped', `return ${code}`)((why) => {
     throw new Error(`stopped: ${why}`);
   });
   const given = (x) => params.map(({ value }) => (value === seen ? x : value));
-  return { state: readingOf(choice).state, code, gives: (x) => vm(...given(x)) };
+  return { state: found.reading.state, code, gives: (x) => vm(...given(x)) };
 }
 async function isRight(program, as = 'checked') {
   const { state, code, gives } = await decompiled(program);
@@ -104,8 +102,8 @@ const evaluating = (read) => `(function (x) {
   return out;
 })(5)`;
 const codeOf = async (source) => {
-  const { chosen } = await chooseVm((await traceOf(source))[0], resultOf);
-  return decompile(chosen.lifted, chosen.explained).code;
+  const found = await vmOf((await traceOf(source))[0]);
+  return programOf(found).code;
 };
 test('a text that only becomes a handler is written as one', { skip }, async () => {
   const code = await codeOf(evaluating("eval(t.join(''));"));
@@ -120,7 +118,7 @@ test('a list that nothing reads is no text', { skip }, async () => {
 // Counted and not timed: how often anything is written as JSON says how many formulas were looked at.
 async function lookedAt(times) {
   const program = Array.from({ length: times }, () => [1, ...letters('ab'), 1, 10, 0, 1]).flat();
-  const { chosen } = await chooseVm((await traceOf(script(program, 'in')))[0], null);
+  const found = await vmOf((await traceOf(script(program, 'in')))[0], { runScript: null });
   const { stringify } = JSON;
   let calls = 0;
   JSON.stringify = (...what) => {
@@ -128,7 +126,7 @@ async function lookedAt(times) {
     return stringify(...what);
   };
   try {
-    decompile(chosen.lifted, chosen.explained);
+    programOf(found);
   } finally {
     JSON.stringify = stringify;
   }

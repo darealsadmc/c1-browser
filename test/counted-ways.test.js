@@ -3,13 +3,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { runInNewContext as run } from 'node:vm';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
-import { lift } from '../src/lift.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { programOf, vmOf } from './analysis.js';
 import { skip } from './hook.js';
-import { LONG_PATHS, PATHS, programOf } from './input-paths.js';
+import { LONG_PATHS, PATHS, programOf as programWith } from './input-paths.js';
 
 const WAYS = {
   ...PATHS,
@@ -22,24 +19,23 @@ const NUMBERS = new Set(['two views of one buffer']);
 
 // The VM gives back what it counted. `value`: what it reads of its input.
 const counting = (path, input, value = 'input[0]') =>
-  programOf(path, 'counter', true)
+  programWith(path, 'counter', true)
     .replace('case 9: return out;', 'case 9: return k;')
     .replace('r[4] = input[0]', () => `r[4] = ${value}`)
     .replace('([7, 8], ', () => `(${JSON.stringify(input)}, `);
 async function read(source) {
-  const choice = await chooseVm((await traceOf(source))[0], resultOf);
-  const { state } = readingOf(choice);
-  return { state, ...decompile(choice.chosen.lifted, choice.chosen.explained) };
+  const vm = await vmOf((await traceOf(source))[0]);
+  const { state } = vm.reading;
+  return { state, ...programOf(vm) };
 }
 
 for (const [name, path] of Object.entries(WAYS))
   test(`what is counted can be a text after: ${name}`, { skip }, async () => {
-    const { steps } = lift((await traceOf(programOf(path, 'counter', true)))[0]);
+    const vm = await vmOf((await traceOf(programWith(path, 'counter', true)))[0], { orFirst: true });
     // The counter is added to by 8, and only there.
-    const effects = steps.filter((s) => s.opcode === 8).flatMap((s) => s.stretches.flatMap((t) => t.effects));
-    const sums = effects.map(({ f }) => f).filter((f) => f[0] === '+');
+    const sums = vm.opcodes(1).filter((row) => row.opcode === 8 && / \+=? 1\b/.test(row.does));
     assert.ok(sums.length > 0);
-    if (!NUMBERS.has(name)) for (const [, k] of sums) assert.equal(k[0], 'number');
+    if (!NUMBERS.has(name)) for (const { does } of sums) assert.match(does, /\+\w+(\[\w+\])? \+ 1\b/);
   });
 
 const SHOWN = ['a variable of a closure', 'a list that is turned round', 'a list that is filled'].concat([

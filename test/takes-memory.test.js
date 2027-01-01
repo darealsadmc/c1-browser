@@ -1,10 +1,10 @@
 // Code that makes something as large as a value says is not run with inputs that nobody recorded.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chooseVm, readingOf } from '../src/candidates.js';
 import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
 import { takesMemory } from '../src/takes-memory.js';
+import { vmOf } from './analysis.js';
 import { skip } from './hook.js';
 import { FOUND, NOT_FOUND } from './takes-memory-texts.js';
 
@@ -32,12 +32,11 @@ for (const [name, handler, state] of [
   test(`a program that makes something as large as its input: ${name}`, { skip }, async () => {
     const ran = [];
     const [records] = await traceOf(script(handler));
-    const reading = readingOf(
-      await chooseVm(records, async (source, how) => {
-        ran.push(source);
-        return resultOf(source, how);
-      }),
-    );
+    const runScript = (source, how) => {
+      ran.push(source);
+      return resultOf(source, how);
+    };
+    const { reading } = await vmOf(records, { runScript });
     assert.match(reading.state, state, JSON.stringify(reading));
     if (reading.state === 'checked') assert.match(reading.why.join('\n'), /No number beyond 65535 was tried/);
     assert.ok(!ran.some((source) => source.includes('2147483647')), 'a large input was tried');

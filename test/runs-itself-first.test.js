@@ -2,10 +2,9 @@
 // that time, and none of the instructions of the inner one are its own.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
 import { ValuesBefore } from '../src/values-before.js';
+import { vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 // do { h = Math.imul(h + n, 31) } while (--n); return h
@@ -46,12 +45,12 @@ const RUNS = { 'the function calls itself twice before its loop': 3, 'three of t
 for (const [name, script] of Object.entries({ ...CHECKED, ...FITS }))
   test(name, { skip }, async () => {
     const [records] = await traceOf(script);
-    const choice = await chooseVm(records, resultOf);
-    const { state, why } = readingOf(choice);
-    const { steps, stepsExplained } = choice.chosen.explained.score;
+    const vm = await vmOf(records);
+    const { state, why } = vm.reading;
+    const { steps, stepsExplained } = vm.about.score;
     assert.equal(stepsExplained, steps, `${stepsExplained} of ${steps}`);
     assert.equal(state, name in CHECKED ? 'checked' : 'fits', why.join('; '));
-    assert.equal(choice.chosen.lifted.runs.length, name in RUNS ? RUNS[name] : 2);
+    assert.equal(vm.runs, name in RUNS ? RUNS[name] : 2);
   });
 
 // Both functions have set their variables before the inner loop begins, under the same names.

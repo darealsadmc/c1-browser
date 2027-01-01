@@ -2,10 +2,8 @@
 // `v + 10` for a text, and `v - 0` is no `v` for one.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { programOf, vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 const text = (x) => {
@@ -60,11 +58,11 @@ const recordedWith = ['ab', 7, 1.5];
 for (const [n, [name, program]] of Object.entries(PROGRAMS).entries()) {
   const recorded = recordedWith[n % recordedWith.length];
   test(`${name}, recorded with ${text(recorded)}, is right for every kind of value`, { skip }, async () => {
-    const choice = await chooseVm((await traceOf(vm(program, recorded)))[0], resultOf);
-    const { state, why } = readingOf(choice);
+    const found = await vmOf((await traceOf(vm(program, recorded)))[0]);
+    const { state, why } = found.reading;
     assert.equal(state, ONE_ANSWER.has(name) ? 'fits' : 'checked', why.join());
     if (state === 'fits') assert.match(why.join(), /every one gave the recorded answer/);
-    const { code } = decompile(choice.chosen.lifted, choice.chosen.explained);
+    const { code } = programOf(found);
     // Without what each parameter was, or undefined could not be given.
     const plain = code.replace(/^function vm\((\w+) = .*\) \{/, 'function vm($1) {');
     const made = new Function('stopped', `return ${plain}`)(assert.fail); // Our own code, made of the VM above

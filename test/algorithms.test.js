@@ -6,15 +6,12 @@ import { compile } from '../bench/compile.js';
 import { programs } from '../bench/programs.js';
 import { tableNamed, valuesOf } from '../src/algorithm-list.js';
 import { algorithmsIn, tablesIn } from '../src/algorithms.js';
-import { decompile } from '../src/decompile.js';
-import { explain } from '../src/explain.js';
-import { lift } from '../src/lift.js';
+import { programOf, unrunVm } from './analysis.js';
 import { run, skip } from './hook.js';
 
 async function algorithmsOf(code, args) {
   const { recording } = await run(compile(code, { merged: true }).source(args), true, null, ['--steps']);
-  const lifted = lift(recording.records);
-  const made = decompile(lifted, explain(lifted));
+  const made = programOf(await unrunVm(recording.records));
   return {
     found: made.algorithms.map((a) => `${a.name.replace(/, .*/, '')} ${a.sure}`),
     changed: made.algorithms.map((a) => a.changed),
@@ -37,8 +34,7 @@ test('hashes and ciphers are named in the code', { skip }, async () => {
 test('hashes whose constants the VM keeps in a list are named as well', { skip }, async () => {
   const named = async (code, seen) => {
     const { recording } = await run(compile(code, { seed: 23, merged: true, inText: true }).source(seen), true, null, ['--steps']); // prettier-ignore
-    const lifted = lift(recording.records);
-    return decompile(lifted, explain(lifted)).algorithms.map((a) => `${a.name} ${a.sure}`);
+    return programOf(await unrunVm(recording.records)).algorithms.map((a) => `${a.name} ${a.sure}`);
   };
   for (const name of ['murmur3', 'fnv1a', 'crc32', 'tea', 'sha1']) {
     const { code, seen, is } = programs[name];

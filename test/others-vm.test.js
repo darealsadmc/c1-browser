@@ -3,15 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
 import { caseNamed } from '../bench/benchmark/cases.js';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
-import { explain } from '../src/explain.js';
-import { lift } from '../src/lift.js';
-import { opcodeTable } from '../src/operands.js';
-import { text } from '../src/formula.js';
-import { resultOf } from '../src/run-script.js';
-import { Ref } from '../src/shadow.js';
 import { traceOf } from '../src/step-traces.js';
+import { programOf, Ref, vmOf } from './analysis.js';
 import { run, skip } from './hook.js';
 
 const folder = new URL('../bench/others/js-virtualizer/', import.meta.url);
@@ -24,31 +17,24 @@ for (const name of ['fnv', 'gcd', 'branch']) {
     const { code, inputs } = JSON.parse(read(`${name}.json`));
     const { recording, result } = await run(`${source}\n${call(inputs[0])}`, true, null, ['--steps=all']);
     assert.equal(result, String(new Function(`${code}\nreturn ${call(inputs[0])}`)()));
-    const lifted = lift(recording.records);
-    const explained = explain(lifted);
-    const { opcodes, explained: done, steps, stepsExplained } = explained.score;
+    const vm = await vmOf(recording.records, { which: 1 });
+    const { opcodes, explained: done, steps, stepsExplained } = vm.about.score;
     assert.deepEqual([done, stepsExplained], [opcodes, steps]);
 
     // The tool names its opcodes, so what we say can be checked against what they are.
     const names = /const opNames = \[([^\]]*)\]/.exec(source)[1].split(',').map((n) => n.trim().slice(1, -1)); // prettier-ignore
-    const effects = new Map(
-      opcodeTable(explained).map((o) => [
-        names[o.opcode],
-        o.ways
-          .at(-1)
-          .effects.map((e) => text(e.f))
-          .join(),
-      ]),
-    );
+    const effects = new Map(vm.opcodes(1).map((o) => [names[o.opcode], o.does]));
     const list = String.raw`\w+\.registers`;
+    const into = (does, length = 4) => `^${list}\\[\\w\\] = ${does}; -> pc\\+${length}$`;
+    const entry = `${list}\\[\\w\\]`;
     const expected = {
-      XOR: `^${list}\\[\\w\\] \\^ ${list}\\[\\w\\]$`,
-      ADD: `^${list}\\[\\w\\] \\+ ${list}\\[\\w\\]$`,
-      MODULO: `^${list}\\[\\w\\] % ${list}\\[\\w\\]$`,
-      LESS_THAN: `^${list}\\[\\w\\] < ${list}\\[\\w\\]$`,
-      GET_PROP: `^${list}\\[\\w\\]\\[${list}\\[\\w\\]\\]$`,
-      INCREMENT: `^${list}\\[\\w\\] \\+ 1$`,
-      JUMP_UNCONDITIONAL: '^$',
+      XOR: into(`${entry} \\^ ${entry}`),
+      ADD: into(`${entry} \\+ ${entry}`),
+      MODULO: into(`${entry} % ${entry}`),
+      LESS_THAN: into(`${entry} < ${entry}`),
+      GET_PROP: into(`${entry}\\[${entry}\\]`),
+      INCREMENT: `^${entry} \\+= 1; -> pc\\+2$`,
+      JUMP_UNCONDITIONAL: '^-> \\w$',
     };
     let checked = 0;
     for (const [opcode, pattern] of Object.entries(expected)) {
@@ -76,8 +62,7 @@ for (const { name, file, recorded, others, has } of FORMS) {
     const original = new Function(`${JSON.parse(read(`${name}.json`)).code}\nreturn f`)();
     const source = `${read(`${file}.js`)}\n${call(recorded)}`;
     const { recording } = await run(source, true, null, ['--steps=all']);
-    const lifted = lift(recording.records);
-    const { code, params } = decompile(lifted, explain(lifted));
+    const { code, params } = programOf(await vmOf(recording.records));
     // Nothing of the interpreter is left.
     assert.doesNotMatch(code, /stopped|registers|opcodes|\.has\(/, code);
     for (const pattern of has) assert.match(code, pattern);
@@ -103,12 +88,11 @@ for (const strength of ['light', 'middle'])
   test(`a program of functions that call each other: js-confuser-vm, ${strength}`, { skip }, async () => {
     const found = caseNamed(`confuser-vm-${strength}/weigh`);
     const [records] = await traceOf(found.script(found.seen));
-    const choice = await chooseVm(records, resultOf);
-    const { chosen } = choice;
-    const { score } = chosen.explained;
+    const vm = await vmOf(records);
+    const { score } = vm.about;
     assert.deepEqual([score.explained, score.stepsExplained], [score.opcodes, score.steps]);
-    const { code } = decompile(chosen.lifted, chosen.explained);
+    const { code } = programOf(vm);
     assert.doesNotMatch(code, /unexplained\(/);
-    const reading = readingOf(choice);
+    const reading = vm.reading;
     assert.equal(reading.state, 'assumed', reading.why.join());
   });

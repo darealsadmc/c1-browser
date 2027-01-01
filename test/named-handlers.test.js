@@ -1,11 +1,9 @@
 // VMs that find their handlers by a name or in a Map, and not in a list by a number.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chooseVm } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
 import { harness } from '../src/verbs.js';
+import { isRecorded, programOf, vmOf } from './analysis.js';
 import { desk } from './desk.js';
 import { outside } from './hostile.js';
 import { skip } from './hook.js';
@@ -60,12 +58,11 @@ function answer(input) {
 for (const [name, source] of Object.entries(VMS)) {
   test(`handlers are found by ${name}`, { skip }, async () => {
     const [records] = await traceOf(source(7));
-    const { chosen } = await chooseVm(records, resultOf);
-    assert.ok(chosen);
-    assert.equal(chosen.tried.verdict, 'same', JSON.stringify(chosen.tried));
-    const { opcodes, explained } = chosen.explained.score;
+    const found = await vmOf(records);
+    assert.ok(isRecorded(found), found.reading.why.join('; '));
+    const { opcodes, explained } = found.about.score;
     assert.deepEqual([opcodes, explained], [5, 5]);
-    const { code, params } = decompile(chosen.lifted, chosen.explained);
+    const { code, params } = programOf(found);
     assert.deepEqual(params.map((p) => p.value), [7], code); // prettier-ignore
     const stop = (why) => assert.fail(`stopped: ${why}`);
     const again = new Function('stopped', 'unexplained', `return (${code})`)(stop, stop);

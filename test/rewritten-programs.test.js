@@ -1,10 +1,8 @@
 // A handler that writes into the VM's own program. If that depends on the input, the program asks for the recorded one.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { programOf, vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 const PROGRAM = [1, 7, 3, 1, 9, 2, 10, 3, 1, 9, 1, 8, 2, 5];
@@ -20,8 +18,8 @@ const script = (handler, isPassed) => (x) => `(function (x${isPassed ? ', c' : '
   }
 })(${JSON.stringify(x)}${isPassed ? `, [${PROGRAM}]` : ''})`;
 const read = async (source) => {
-  const choice = await chooseVm((await traceOf(source))[0], resultOf);
-  return { ...choice, reading: readingOf(choice) };
+  const vm = await vmOf((await traceOf(source))[0]);
+  return { found: vm, reading: vm.reading };
 };
 const run = (source) => (0, eval)(source); // Our own code, see above
 
@@ -40,14 +38,14 @@ for (const isPassed of [false, true])
       { skip },
       async () => {
         const source = script(handler, isPassed);
-        const { chosen, reading } = await read(source([5, 9]));
+        const { found, reading } = await read(source([5, 9]));
         assert.match(reading.state, /^(checked|fits)$/, JSON.stringify(reading));
-        const { code, params } = decompile(chosen.lifted, chosen.explained);
+        const { code, params } = programOf(found);
         const made = new Function('stopped', `return ${code}`)((why) => {
           throw Object.assign(new Error(why), { isStop: true });
         });
         // Entry 0 or 1 of the input, and not one of the program with the same number in it.
-        const isInput = ({ f, value }) => f?.[0] === 'cell' && value === [5, 9][f[2][1]];
+        const isInput = ({ key, value }) => key in [5, 9] && value === [5, 9][key];
         const said = [
           [5, 9],
           [6, 9],
@@ -57,7 +55,7 @@ for (const isPassed of [false, true])
         ].map((x) => {
           try {
             const given = params.map((q) =>
-              isInput(q) ? x[q.f[2][1]] : q.value?.what === 'Array' ? [...PROGRAM] : q.value,
+              isInput(q) ? x[q.key] : q.value?.what === 'Array' ? [...PROGRAM] : q.value,
             );
             assert.equal(made(...given), run(source(x)), `with ${x}\n${code}`);
             return 'right';
@@ -71,20 +69,20 @@ for (const isPassed of [false, true])
     );
 
 test('a program that rewrites itself without the input is not asked for anything', { skip }, async () => {
-  const { chosen, reading } = await read(
+  const { found, reading } = await read(
     script('for (let i = p; i < c.length; i++) c[i] ^= 0; c[9] += 1', true)([5, 9]),
   );
   // The trial can not change what is read as code and as a value.
   assert.match(reading.state, /^(checked|fits)$/, JSON.stringify(reading));
-  assert.doesNotMatch(decompile(chosen.lifted, chosen.explained).code, /==/); // Only the ends of the loop are asked for
+  assert.doesNotMatch(programOf(found).code, /==/); // Only the ends of the loop are asked for
 });
 
 test('an argument that is a number itself is asked for as well', { skip }, async () => {
   const plain = (y) =>
     script('c[9] = y')([5, 9]).replace('(function (x)', '(function (x, y)').replace('([5,9])', `([5,9], ${y})`);
-  const { chosen, reading } = await read(plain(9));
+  const { found, reading } = await read(plain(9));
   assert.match(reading.state, /^(checked|fits)$/, JSON.stringify(reading));
-  const { code, params } = decompile(chosen.lifted, chosen.explained);
+  const { code, params } = programOf(found);
   const stops = new Function('stopped', `return ${code}`)(() => {
     throw new Error('stops');
   });

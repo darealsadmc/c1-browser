@@ -2,10 +2,8 @@
 // code may not ask later, when something was pushed or written, also through another name of the same list.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { programOf, vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 // r0 is the input, r1 and r2 hold lists, r3 a list or a second name of one, r4 and r5 what was read of them. The answer
@@ -46,10 +44,9 @@ const INPUTS = ['in', '', 'b', 7, -1.5, null, true];
 
 async function isRight(program) {
   const seen = 'in';
-  const choice = await chooseVm((await traceOf(script(program, seen)))[0], resultOf);
-  const { state, why } = readingOf(choice);
-  assert.ok(choice.chosen, `${why.join('; ')}\n${JSON.stringify(program)}`);
-  const { code, params } = decompile(choice.chosen.lifted, choice.chosen.explained);
+  const found = await vmOf((await traceOf(script(program, seen)))[0]);
+  const { state, why } = found.reading;
+  const { code, params } = programOf(found);
   const vm = new Function('stopped', `return ${code}`)((why) => {
     throw new Error(`stopped: ${why}`);
   });
@@ -172,9 +169,9 @@ const READ = {
 for (const [name, does] of Object.entries(READ))
   test(`a list is read as a whole ${name}`, { skip }, async () => {
     const make = longer(does);
-    const choice = await chooseVm((await traceOf(make(6)))[0], resultOf);
-    assert.equal(readingOf(choice).state, 'checked', readingOf(choice).why.join('; '));
-    const { code, params } = decompile(choice.chosen.lifted, choice.chosen.explained);
+    const found = await vmOf((await traceOf(make(6)))[0]);
+    assert.equal(found.reading.state, 'checked', found.reading.why.join('; '));
+    const { code, params } = programOf(found);
     for (const x of [6, 0, -4, 1e6]) {
       const given = params.map(({ value }) => (value === 6 ? x : typeof value === 'object' ? [x, 2] : value));
       assert.equal(new Function(`return ${code}`)()(...given), run(make(x)), `${x}\n${code}`);
