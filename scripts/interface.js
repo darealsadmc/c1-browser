@@ -21,7 +21,7 @@ export function interfaceFiles() {
     if (!from.endsWith('.js')) continue;
     for (const [, name] of fs
       .readFileSync(from, 'utf8')
-      .matchAll(/^(?:import|export)[^';]* from '\.\/([\w-]+\.js)';/gm)) {
+      .matchAll(/^(?:import|export) (?:[^';]* from )?'\.\/([\w-]+\.js)';/gm)) {
       if (!files.has(name))
         files.set(
           name,
