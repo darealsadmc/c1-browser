@@ -142,7 +142,7 @@ impl Search {
             (_, Some(name), _) => name.clone(),
             (.., Val::Object(_) | Val::Cut(_)) => "[object]".into(),
             (.., v) => {
-                let text = all.texts.text_of(v);
+                let text = all.text_of_value(v);
                 all.written(text)
             }
         };

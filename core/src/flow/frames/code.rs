@@ -120,7 +120,7 @@ impl<'a> Frames<'a> {
             Value::Number(n) => crate::value::text_of_number(n),
             Value::Constant(f) => match self.all.value(f) {
                 Some(Item::Value(v)) => {
-                    let text = self.all.texts.text_of(v);
+                    let text = self.all.text_of_value(v);
                     self.all.written(text)
                 }
                 _ => "a constant".to_owned(),

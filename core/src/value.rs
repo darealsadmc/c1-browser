@@ -150,8 +150,8 @@ impl Texts {
             _ => &[], // owner_of() gives none but whole ones
         }
     }
-    /// Two of them at once. Call units() for both before.
-    fn known(&self, n: u32) -> &[u16] {
+    /// Two of them at once. Call units() for both before, if one of them can be a joined one.
+    pub(crate) fn known(&self, n: u32) -> &[u16] {
         let length = self.length(n);
         let mut at = n;
         loop {

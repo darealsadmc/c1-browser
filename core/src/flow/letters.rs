@@ -100,7 +100,11 @@ impl Places<'_> {
                 mentions = self.mentions_in(functions);
             }
         }
-        if self.drop_unseen(functions, Some(&texts), &now) && texts.is_empty() { shorten(self, functions) } else { now }
+        if self.drop_unseen(functions, Some(&texts), &now) && texts.is_empty() {
+            shorten(self, functions)
+        } else {
+            now
+        }
     }
     fn mentions_in(&mut self, functions: &[Function]) -> Mentions {
         let mut all = Mentions::new();
@@ -123,8 +127,7 @@ impl Places<'_> {
             }
             let Some(length) = self.length_made(made.f) else { continue };
             let list = made.to;
-            let own: Vec<Statement> =
-                b.body[n + 1..].iter().filter(|s| self.count(s.to, list) > 0).cloned().collect();
+            let own: Vec<Statement> = b.body[n + 1..].iter().filter(|s| self.count(s.to, list) > 0).cloned().collect();
             if own.is_empty() || own.iter().any(|s| !is_plain(s)) {
                 continue;
             }
@@ -182,7 +185,11 @@ impl Places<'_> {
         }
         let count = values.len();
         let is_whole = made <= count as f64 && length.is_none_or(|v| matches!(v, Val::Number(n) if n == count as f64));
-        if is_whole { (0..count).map(|n| values.get(&n).copied()).collect() } else { None }
+        if is_whole {
+            (0..count).map(|n| values.get(&n).copied()).collect()
+        } else {
+            None
+        }
     }
     fn join_lists(&mut self, b: &mut Block, mentions: &Mentions) -> bool {
         let mut is_changed = false;
@@ -245,7 +252,7 @@ impl Places<'_> {
                 let by = match all.part(g, 2).map(|by| all.value(by)) {
                     None | Some(Some(Item::Value(Val::Undefined))) => vec![u16::from(b',')],
                     Some(Some(Item::Value(v))) => {
-                        let n = all.texts.text_of(v);
+                        let n = all.text_of_value(v);
                         all.texts.units(n).to_vec()
                     }
                     _ => return g,
@@ -254,7 +261,7 @@ impl Places<'_> {
                 for (n, v) in one.values.iter().enumerate() {
                     out.extend(by.iter().filter(|_| n > 0));
                     if !matches!(v, Val::Undefined | Val::Null) {
-                        let n = all.texts.text_of(*v);
+                        let n = all.text_of_value(*v);
                         out.extend_from_slice(all.texts.units(n));
                     }
                 }

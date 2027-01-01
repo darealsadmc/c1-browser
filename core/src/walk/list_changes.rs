@@ -90,7 +90,7 @@ impl ListChanges {
     pub fn saw(&mut self, s: &mut State, object: Val, key: Val, v: Val) {
         let Some(id) = s.id_of(object) else { return };
         let Some(key) = s.key(key) else { return };
-        if s.keys.text_of(key) == "buffer".encode_utf16().collect::<Vec<_>>() {
+        if self.sizes.contains_key(&id) && s.keys.text_of(key) == "buffer".encode_utf16().collect::<Vec<_>>() {
             self.sizes.remove(&id);
         }
         if let Some(now) = self.now.get_mut(&id) {

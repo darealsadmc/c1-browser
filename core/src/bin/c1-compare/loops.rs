@@ -6,6 +6,7 @@ use c1_core::formula::{Formulas, F};
 use c1_core::ir::json::Json;
 use c1_core::loops::{unroll, Asked, Call, Done, Effect, Ends, Id, Instruction, Known, Marks, Tables, To, Unrolled, Way};
 use c1_core::value::{text_of_number, Val};
+use c1_core::walk::place::Table;
 use std::collections::{HashMap, HashSet};
 
 /// What the tables of the recording said: pairs of what is never the same object, arrays, and what only the interpreter
@@ -122,7 +123,7 @@ pub fn unrolled(all: &mut Formulas, line: &str) -> Told<()> {
     let [arrays, kept] =
         ["arrays", "kept"].map(|name| of(&line, name).iter().map(|f| formula(all, f)).collect::<Told<_>>());
     let mut tables = Recorded { apart, arrays: arrays?, kept: kept? };
-    let mut places = [HashMap::new(), HashMap::new()];
+    let mut places = [Table::default(), Table::default()];
     for (n, name) in ["key", "operands"].into_iter().enumerate() {
         for pair in of(&line, name) {
             let Some([f, v]) = pair.list() else { return Err(format!("{name} is no pair")) };

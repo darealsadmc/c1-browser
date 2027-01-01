@@ -10,10 +10,11 @@ pub mod kind;
 pub mod text;
 pub mod times;
 
-use crate::value::{Texts, Val, TYPES};
+use crate::value::{text_of_number, Texts, Val, TYPES};
 use kind::{Kind, NAMES};
-use std::collections::HashMap;
-use std::hash::{DefaultHasher, Hash, Hasher};
+use crate::walk::place::{Quick, Table};
+use std::collections::BinaryHeap;
+use std::hash::{BuildHasher, Hash, Hasher};
 
 /// The number of a formula
 pub type F = u32;
@@ -57,19 +58,22 @@ struct Node {
     is_number: bool,
     looks_into: bool,
     makes_list: bool,
+    asks_call: bool,
 }
 #[derive(Default)]
 pub struct Formulas {
     pub texts: Texts,
-    text_numbers: HashMap<Vec<u16>, u32>,
+    /// By the hash of its letters, or the next number that is free if other letters have that one
+    text_numbers: Table<u64, u32>,
+    quick: Quick,
     nodes: Vec<Node>,
     items: Vec<Item>,
     /// What each is when all that is known in it is calculated, see src/flow/fold.rs
-    pub(crate) folded: HashMap<F, F>,
+    pub(crate) folded: Table<F, F>,
     /// What a question about any value up to a largest one is always answered, see always.rs
-    answered: HashMap<(u32, F), Option<bool>>,
+    answered: Table<(u32, F), Option<bool>>,
     /// By the hash of what it is made of the last one with it, and behind each the one before
-    index: HashMap<u64, F>,
+    index: Table<u64, F>,
     before: Vec<F>,
 }
 
@@ -83,7 +87,8 @@ impl Formulas {
     pub fn new() -> Self {
         let mut all = Self { texts: Texts::new(), ..Self::default() };
         for (n, name) in TYPES.iter().enumerate() {
-            all.text_numbers.insert(name.encode_utf16().collect(), n as u32);
+            let (at, _) = all.place_of_text(&name.encode_utf16().collect::<Vec<_>>());
+            all.text_numbers.insert(at, n as u32);
         }
         for name in NAMES {
             all.word(name);
@@ -92,12 +97,23 @@ impl Formulas {
     }
     /// The one number that all equal texts have in here
     pub fn text_of(&mut self, units: &[u16]) -> u32 {
-        if let Some(n) = self.text_numbers.get(units) {
-            return *n;
+        let (at, known) = self.place_of_text(units);
+        if let Some(n) = known {
+            return n;
         }
         let n = self.texts.add(units.to_vec());
-        self.text_numbers.insert(units.to_vec(), n);
+        self.text_numbers.insert(at, n);
         n
+    }
+    /// Where its number stands, or would stand, and the number if it has one
+    fn place_of_text(&self, units: &[u16]) -> (u64, Option<u32>) {
+        let mut at = self.quick.hash_one(units);
+        loop {
+            match self.text_numbers.get(&at) {
+                Some(n) if self.texts.known(*n) != units => at = at.wrapping_add(1),
+                found => return (at, found.copied()),
+            }
+        }
     }
     pub fn word(&mut self, text: &str) -> u32 {
         let units: Vec<u16> = text.encode_utf16().collect();
@@ -106,15 +122,33 @@ impl Formulas {
     /// Whether this text of `text_of` is the word
     pub fn is_word(&self, text: u32, word: &str) -> bool {
         let units: Vec<u16> = word.encode_utf16().collect();
-        self.text_numbers.get(&units) == Some(&text)
+        self.place_of_text(&units).1 == Some(text)
+    }
+    /// The number of the text that a value is as a key. Numbers are asked for again and again, and `texts` by itself
+    /// would keep another text each time (#437).
+    pub fn text_of_value(&mut self, v: Val) -> u32 {
+        match v {
+            Val::Text(n) => n,
+            Val::Number(x) => self.word(&text_of_number(x)),
+            v => {
+                let text = self.texts.text_of(v);
+                self.one_of_text(text)
+            }
+        }
+    }
+    // The number of `text_of` for a text that is there already
+    fn one_of_text(&mut self, n: u32) -> u32 {
+        self.texts.units(n); // Puts a joined one together
+        let (at, known) = self.place_of_text(self.texts.known(n));
+        if known.is_none() {
+            self.text_numbers.insert(at, n);
+        }
+        known.unwrap_or(n)
     }
     /// A value whose text has the number that all equal ones have
     pub fn settled(&mut self, v: Val) -> Val {
         match v {
-            Val::Text(n) => {
-                let units = self.texts.units(n).to_vec();
-                Val::Text(self.text_of(&units))
-            }
+            Val::Text(n) => Val::Text(self.one_of_text(n)),
             v => v,
         }
     }
@@ -131,7 +165,7 @@ impl Formulas {
                 item => *item,
             })
             .collect();
-        let mut hasher = DefaultHasher::new();
+        let mut hasher = self.quick.build_hasher();
         kind.hash(&mut hasher);
         items.iter().for_each(|item| item.key().hash(&mut hasher));
         let hash = hasher.finish();
@@ -159,6 +193,7 @@ impl Formulas {
             is_number: false,
             looks_into: false,
             makes_list: false,
+            asks_call: [Kind::RESULT, Kind::THREW].contains(&kind) || parts().any(|f| self.nodes[f].asks_call),
         };
         let f = self.nodes.len() as F;
         self.nodes.push(node);
@@ -285,6 +320,10 @@ impl Formulas {
         let name = self.name(f, 0).unwrap_or_default();
         (!builtin::takes_letters(&name) && !builtin::is_of_math(&name), builtin::makes_list(&name))
     }
+    /// Whether what a call gave is in it, or that it threw
+    pub fn asks_call(&self, f: F) -> bool {
+        self.nodes[f as usize].asks_call
+    }
     pub fn looks_into(&self, f: F) -> bool {
         self.nodes[f as usize].looks_into
     }
@@ -327,18 +366,22 @@ impl Formulas {
     }
     /// It and everything in it, once each, the innermost first
     pub fn within(&self, f: F) -> Vec<F> {
-        let mut seen = std::collections::HashSet::from([f]);
-        let mut open = vec![f];
+        // What it is made of was there before it. So the highest number that is left is in nothing else that is left,
+        // and the same one again comes right behind it.
+        let mut all = Vec::new();
+        let mut open = BinaryHeap::from([f]);
         while let Some(one) = open.pop() {
-            open.extend(self.parts(one).filter(|part| seen.insert(*part)));
+            if all.last() != Some(&one) {
+                all.push(one);
+                open.extend(self.parts(one));
+            }
         }
-        let mut all: Vec<F> = seen.into_iter().collect();
-        all.sort_unstable(); // What it is made of was there before it
+        all.reverse();
         all
     }
     /// The same formula with other parts: `make` gets each with its parts changed already, and gives what stands there.
     pub fn change(&mut self, f: F, mut make: impl FnMut(&mut Self, F) -> F) -> F {
-        let mut now = HashMap::new();
+        let mut now = Table::default();
         for one in self.within(f) {
             let kind = self.nodes[one as usize].kind;
             let items: Vec<Item> = self

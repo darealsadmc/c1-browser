@@ -375,7 +375,7 @@ impl<'a> Frames<'a> {
             return Vec::new();
         };
         let Some(Item::Value(key)) = self.all.value(key) else { return Vec::new() };
-        let text = self.all.texts.text_of(key);
+        let text = self.all.text_of_value(key);
         let Val::Text(text) = self.all.settled(Val::Text(text)) else { return Vec::new() };
         let mut out = Vec::new();
         for object in self.lists_of(list, held) {

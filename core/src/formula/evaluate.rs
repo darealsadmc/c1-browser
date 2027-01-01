@@ -3,7 +3,7 @@
 use super::kind::Kind;
 use super::{Formulas, Item, F};
 use crate::value::{int32, CutText, Sign, Val, SIGNS};
-use std::collections::HashMap;
+use crate::walk::place::Table;
 
 /// The moment. Nothing always means that it is not known.
 pub trait Moment {
@@ -30,8 +30,8 @@ impl Formulas {
         self.evaluate_all(f, at)[&f]
     }
     /// The same for everything that is in it
-    pub fn evaluate_all(&mut self, f: F, at: &mut impl Moment) -> HashMap<F, Option<Val>> {
-        let mut done: HashMap<F, Option<Val>> = HashMap::new();
+    pub fn evaluate_all(&mut self, f: F, at: &mut impl Moment) -> Table<F, Option<Val>> {
+        let mut done: Table<F, Option<Val>> = Table::default();
         for one in self.within(f) {
             let v = self.one(one, &done, at);
             done.insert(one, v);
@@ -39,7 +39,7 @@ impl Formulas {
         done
     }
     /// The same where the values of its parts are known
-    pub(crate) fn one(&mut self, f: F, done: &HashMap<F, Option<Val>>, at: &mut impl Moment) -> Option<Val> {
+    pub(crate) fn one(&mut self, f: F, done: &Table<F, Option<Val>>, at: &mut impl Moment) -> Option<Val> {
         let kind = self.kind(f);
         let of = |item: Option<Item>| match item {
             Some(Item::Formula(part)) => done[&part],
@@ -177,7 +177,7 @@ impl Formulas {
             return Some(Val::Bool(self.texts.truth(v)));
         }
         if kind == "text" {
-            return Some(Val::Text(self.texts.text_of(v)));
+            return Some(Val::Text(self.text_of_value(v)));
         }
         let n = self.texts.number_of(v);
         let bits = int32(n);

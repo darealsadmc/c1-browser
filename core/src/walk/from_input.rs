@@ -9,7 +9,7 @@ use super::unproven::IsProgram;
 use super::words::What;
 use crate::formula::builtin::{is_function_of_language, is_standard};
 use crate::value::Val;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 /// Where a value came in
 #[derive(Clone, Copy, Debug)]
@@ -31,7 +31,7 @@ impl PartialEq for Source {
 }
 #[derive(Default)]
 pub struct FromInput {
-    registers: HashMap<(u64, u32), Source>,
+    registers: Table<(u64, u32), Source>,
     cells: Table<Place, Source>,
     within: Table<Holder, Table<Place, Val>>, // What was put into an object before the VM ran
     known: Book<Source>,

@@ -216,8 +216,8 @@ impl Lift<'_> {
         let meetings = self.stretch().meetings.clone();
         for Meeting { read, written, is_over, is_write } in meetings {
             let keys = [self.formula(s, read, next, 0), self.formula(s, written, next, 0)];
-            let hangs_on_next = next != NONE && (contains(s, read, next) || contains(s, written, next));
-            if hangs_on_next || are_same(&mut self.all, keys[0], keys[1]).is_some() {
+            let hangs_on_next = || next != NONE && (contains(s, read, next) || contains(s, written, next));
+            if are_same(&mut self.all, keys[0], keys[1]).is_some() || hangs_on_next() {
                 continue;
             }
             let f = self.all.make_as(Kind::SAME, &keys.map(Item::Formula));

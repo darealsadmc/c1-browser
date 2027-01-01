@@ -23,6 +23,7 @@ use crate::formula::{Formulas, Item, F};
 use crate::lifted::{is_it, Id, Key, Lifted, Place, Seen, Step, Stretch};
 use crate::loops::{is_looked_at, unroll, Asked, Call, Done, Effect, Ends, Instruction, To, Unrolled, Way};
 use crate::value::{text_of_number, Val};
+use crate::walk::place::Table;
 use beginning::{Beginning, Here};
 use fixed::Fixed;
 use handlers::{pass, HandlerStates, Held};
@@ -354,8 +355,8 @@ pub(crate) fn pointers_of(all: &mut Formulas, explained: &Explained) -> Vec<F> {
     order
 }
 /// What the recording says about formulas of a step. In a loop one has a value for each round, so it has none here.
-fn known_in(step: &Step) -> HashMap<F, Agreed> {
-    let mut known: HashMap<F, Agreed> = HashMap::new();
+fn known_in(step: &Step) -> Table<F, Agreed> {
+    let mut known: Table<F, Agreed> = Table::default();
     for (f, v) in step.stretches.iter().flat_map(|s| &s.known) {
         known.entry(*f).and_modify(|known| agree(known, Some(*v))).or_insert(Some(*v));
     }
@@ -490,7 +491,7 @@ impl Instructions<'_> {
                 None => u32::MAX,
                 Some(v) if v.is_ref() => u32::MAX - 1,
                 Some(v) => {
-                    let text = Val::Text(all.texts.text_of(v));
+                    let text = Val::Text(all.text_of_value(v));
                     if let Val::Text(text) = all.settled(text) {
                         text
                     } else {
@@ -670,8 +671,8 @@ impl Instructions<'_> {
             bytes.get(address)
         };
         // Without those that are not known, as nothing can be worked out with them.
-        let key: HashMap<F, Val> = node.key.iter().filter_map(|(f, v)| Some((*f, (*v)?))).collect();
-        let operands: HashMap<F, Val> = node.operands.iter().filter_map(|(f, v)| Some((*f, (*v)?))).collect();
+        let key: Table<F, Val> = node.key.iter().filter_map(|(f, v)| Some((*f, (*v)?))).collect();
+        let operands: Table<F, Val> = node.operands.iter().filter_map(|(f, v)| Some((*f, (*v)?))).collect();
         let first = kind.first[&self.start];
         let of_id = |n: WayId| {
             let (at, from) = kind.first.iter().filter(|(_, from)| **from <= n).max_by_key(|(_, from)| **from)?;

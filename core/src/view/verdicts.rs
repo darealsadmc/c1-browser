@@ -102,7 +102,7 @@ fn spell(all: &mut Formulas, lifted: &Lifted, v: Option<Val>) -> String {
             format!("<{}>", what.unwrap_or_default())
         }
         Some(v) => {
-            let text = all.texts.text_of(v);
+            let text = all.text_of_value(v);
             all.written(text)
         }
     }

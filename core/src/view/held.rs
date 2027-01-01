@@ -182,7 +182,7 @@ impl View {
             Val::Text(n) => quoted(all.texts.units(n)),
             Val::Number(n) if n == 0.0 && n.is_sign_negative() => "-0".into(),
             v => {
-                let text = all.texts.text_of(v);
+                let text = all.text_of_value(v);
                 all.written(text)
             }
         };
