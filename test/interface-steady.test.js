@@ -118,11 +118,11 @@ test('the same call again and again is one row among the events', { skip, timeou
   const c1 = await browser.open('chrome://c1/#Trace');
   await until(
     'events',
-    () => c1("document.querySelectorAll('.row').length"),
+    () => c1("document.querySelectorAll('#view .row').length"),
     (n) => n > 3,
   );
   assert.equal(
-    await c1("[...document.querySelectorAll('.row')].some(e => e.dataset.kind === 'run')"),
+    await c1("[...document.querySelectorAll('#view .row')].some(e => e.dataset.kind === 'run')"),
     false,
     'script runs are only shown when asked for',
   );

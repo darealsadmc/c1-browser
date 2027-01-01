@@ -586,6 +586,6 @@ export class Course {
       g.fillRect(Math.round(((step + 0.5 - data.from) / (data.to - data.from)) * width) - 1, 0, 2, height);
     };
     if (pin !== null && against === 'pin') mark(pin, 'axis');
-    mark(n, 'brand');
+    mark(n, 'accent');
   }
 }

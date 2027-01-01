@@ -1,12 +1,13 @@
 // The views. Each gets the items that pass the filters and gives back elements; the rows are all made by grid.js.
 import { behindBlocks } from './behind-view.js';
 import { blindBlock } from './blind-view.js';
-import { COPIES_FROM, SLICES, placeOf } from './column-menu.js';
-import { callsIn, callsOf } from './counts.js';
+import { answerChoices } from './answer-filter.js';
+import { callsIn, callsOf, failuresIn, isFailed } from './counts.js';
 import { differentAnswers, groupOf, tally } from './event-groups.js';
 import { only } from './filter.js';
 import { barred, grid } from './grid.js';
 import { markColumn, markOf } from './mark-menu.js';
+import { answers, durations, ranked, timesOf, timesSaid, typeKey } from './overview-charts.js';
 import { mostTelling, PARTIES } from './parties.js';
 import { SHOW, choicesOf } from './request-kinds.js';
 import { ON, matches, stopRule } from './rules.js';
@@ -14,11 +15,12 @@ import { MOST_NAMES } from './visits.js';
 import {
   KINDS,
   OTHER_KINDS,
+  answerOf,
   bytes,
   clock,
   count,
   el,
-  failure,
+  errorOf,
   file,
   fnOf,
   host,
@@ -30,6 +32,7 @@ import {
   nameAndPlace,
   resultOf,
   since,
+  shortError,
   spot,
   targetOf,
 } from './format.js';
@@ -42,12 +45,23 @@ const inTwo = (words) => {
   const at = words.indexOf('  ');
   return at < 0 ? words : el('span', {}, words.slice(0, at), el('span', { class: 'soft' }, words.slice(at)));
 };
+// A host without room loses its front, as its end says whose it is. The line runs from the right, its name does not.
+const cutInFront = (name) => {
+  const node = el('span', { class: 'cut' }, el('bdi', { dir: 'ltr' }, name));
+  Object.assign(node.style, { display: 'block', direction: 'rtl', textAlign: 'left' });
+  return node;
+};
 // With what was asked for, because that is often all that differs.
 const requestName = (url) => {
   const [name, from] = nameAndPlace(url);
   return inOne([`${name}${/^https?:/.test(url) ? (URL.parse(url)?.search.slice(0, 300) ?? '') : ''}`, from]);
 };
 const narrow = (app) => app.room < 500;
+const LETTER = 7; // No letter of a table is wider
+const belowOf = (node) => {
+  const { left: x, bottom } = node.getBoundingClientRect();
+  return { x, y: bottom + 2 };
+};
 const button = (text, onclick, more = {}) => el('button', { class: 'plain', type: 'button', onclick, ...more }, text);
 const itemRow = (app) => (i) => ({ 'data-id': i.id, chosen: app.state.chosen === i.id });
 // A row that is one event and can be marked, and not a group that leads to its last one.
@@ -55,7 +69,6 @@ const eventRow = (app) => (i) => ({ ...itemRow(app)(i), 'data-mark': markOf(app.
 
 // One line above a table: a choice, numbers, and what can be done with all rows.
 export function viewBar(app, name, choices, facts, ...more) {
-  const small = app.room < COPIES_FROM; // Then the menu of the columns has the copies
   const inSight = (e) => e.currentTarget.scrollIntoView({ block: 'nearest', inline: 'center' });
   return el(
     'div',
@@ -64,31 +77,26 @@ export function viewBar(app, name, choices, facts, ...more) {
       el(
         'div',
         { class: 'chips', role: 'group' },
-        ...choices.map(([title, on, choose, n]) =>
-          el(
+        ...choices.map((choice) => {
+          if (!choice) return el('span', { class: 'between soft', role: 'separator' }, '|');
+          const [title, on, choose, n] = choice;
+          return el(
             'button',
             { type: 'button', 'aria-pressed': String(on), onfocus: inSight, onclick: choose },
             title,
             n !== undefined && el('span', { class: 'soft' }, ` ${typeof n === 'number' ? count(n) : n}`),
-          ),
-        ),
+          );
+        }),
       ),
     el('span', { class: 'facts cut soft', title: facts }, facts),
     ...more.filter(Boolean),
-    !small &&
-      SLICES[name] &&
-      button('JSONL', async (e) => app.copy(await app.slice(SLICES[name]), e.target), {
-        title: 'Copy the rows of the chosen time as JSON Lines: fixed order and fields, units in the first line',
-      }),
-    !small &&
-      name &&
-      button('TSV', (e) => app.copy(app.tsv(name), e.target), { title: 'Copy all rows with the chosen columns' }),
     name &&
-      button(
-        'Columns',
-        (e) => app.chooseColumns(name, { ...placeOf(e), y: e.target.getBoundingClientRect().bottom + 2 }),
-        { title: 'Choose columns. Drag the edge of a head for its width' },
-      ),
+      button('', (e) => app.chooseColumns(name, belowOf(e.target)), {
+        class: 'icon columns',
+        'aria-label': 'Columns',
+        'aria-haspopup': 'menu',
+        title: 'Columns, and the rows as JSONL or TSV',
+      }),
   );
 }
 export const block = (title, note, ...children) =>
@@ -348,11 +356,42 @@ const pathOf = (i) => {
   const u = URL.parse(i.url);
   return u ? `${u.pathname}${u.search}` : i.url;
 };
-const LEAST = 340; // Below this the path needs the place of the time, and the order says it as well
+const LEAST = 340; // Below this a method has room for three letters
 const APART = 900; // Host and path have a column of their own from here
+const NORMAL_CLOSE = [0, 1000, 1001, 1005]; // Codes of a WebSocket: nothing went wrong, or none was said
+/** What there is to say beside the code. Nothing when all is well. */
+function stateOf(item) {
+  const error = errorOf(item);
+  if (error) return [error.name, 'error'];
+  if (item.unfinished) return ['not ended', 'unfinished'];
+  if (!item.done && item.took === undefined && !item.redirected) return ['open', 'pending'];
+  if (item.closed && !NORMAL_CLOSE.includes(item.closed.code)) return [`closed ${item.closed.code}`];
+  return [item.cached ? 'cache' : ''];
+}
+function aboutAnswer(item) {
+  const { full, error } = answerOf(item);
+  return [
+    full || 'No answer yet',
+    error?.number && `net error ${error.number}`,
+    error && item.status && `${count(item.received ?? 0)} B of the answer recorded`,
+    item.beside,
+    item.redirected && `→ ${item.redirected}`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
 export function network(app, items) {
   const all = items.filter((i) => i.kind === 'send');
-  const list = all.filter(SHOW[app.state.show][1]);
+  const isShown = SHOW[app.state.show][1];
+  const list = all.filter(isShown);
+  const hasState = app.room >= 600; // Without that column the name of an error stands in place of the code
+  const codeOf = (i) => {
+    if (i.status || !i.error) return answerOf(i).code;
+    return hasState ? '—' : shortError(errorOf(i).name, narrow(app) ? 11 : 24);
+  };
+  const codeRoom = hasState ? 0 : maximum(list, (i) => codeOf(i).length) * LETTER + (narrow(app) ? 10 : 22);
+  const longest = maximum(all, (i) => errorOf(i)?.name.length ?? 0);
+  const anyAnswer = app.anyAnswer.filter((i) => i.kind === 'send' && isShown(i));
   const from = list.reduce((n, i) => Math.min(n, i.at), Infinity);
   const to = list.reduce((n, i) => Math.max(n, i.at + (i.took ?? 0)), from + 1);
   const fall = (i) =>
@@ -368,12 +407,21 @@ export function network(app, items) {
     viewBar(
       app,
       'network',
-      choicesOf(all, app.state.show).map(([k, title, n]) => [
-        title,
-        k === app.state.show,
-        () => app.set({ show: k }),
-        n,
-      ]),
+      [
+        ...choicesOf(all, app.state.show).map(([k, title, n]) => [
+          title,
+          k === app.state.show,
+          () => app.set({ show: k }),
+          n,
+        ]),
+        null,
+        ...answerChoices(anyAnswer, app.state.query).map(([title, isOn, query, n]) => [
+          title,
+          isOn,
+          () => app.filterBy(query),
+          n,
+        ]),
+      ],
       `${bytes(sum(list, (i) => i.sent))} up  ${downOf(list)} down  ${plural(new Set(list.map((i) => host(i.url))).size, 'host')}`,
     ),
     grid(app, 'network', {
@@ -381,7 +429,31 @@ export function network(app, items) {
       attributes: eventRow(app),
       empty: app.state.show === 'all' ? 'No requests' : `No requests of the kind ${SHOW[app.state.show][0]}`,
       columns: [
-        { ...T(app), from: LEAST },
+        {
+          key: 'id',
+          title: '#',
+          about: 'Event',
+          width: '56px',
+          num: true,
+          soft: true,
+          from: 1300,
+          value: (i) => i.id,
+        },
+        {
+          key: 'status',
+          title: 'Code',
+          about: 'Code of the answer',
+          width: `${Math.max(narrow(app) ? 40 : 56, codeRoom)}px`,
+          num: true,
+          value: (i) => i.status ?? errorOf(i)?.number,
+          text: codeOf,
+          bad: isFailed,
+          cell: (i, code) => {
+            const state = { 'data-state': answerOf(i).state };
+            const dot = !narrow(app) && el('i', { class: 'dot', ...state });
+            return el('span', { title: aboutAnswer(i) }, dot, el('span', state, code));
+          },
+        },
         {
           key: 'method',
           title: 'Method',
@@ -389,15 +461,13 @@ export function network(app, items) {
           value: (i) => i.method,
         },
         {
-          key: 'status',
-          title: 'Status',
-          width: narrow(app) ? '40px' : '52px',
-          num: true,
-          value: (i) => i.status,
-          text: (i) => failure(i) ?? i.status ?? '…',
-          bad: (i) => i.error || i.status >= 400,
+          key: 'host',
+          title: 'Host',
+          width: 'minmax(140px, 0.9fr)',
+          from: APART,
+          value: (i) => host(i.url),
+          cell: (i, name) => cutInFront(name),
         },
-        { key: 'host', title: 'Host', width: 'minmax(140px, 0.9fr)', from: APART, value: (i) => host(i.url) },
         {
           key: 'path',
           title: 'Path',
@@ -413,14 +483,22 @@ export function network(app, items) {
             ),
         },
         ...markColumn(app, (i) => app.marks.of(i)),
-        { key: 'party', title: 'Party', width: '96px', from: 1000, soft: true, value: (i) => PARTIES[i.party] ?? '' },
+        {
+          key: 'state',
+          title: 'State',
+          about: 'Network error by its name in Chromium, or what else is not as usual',
+          width: `minmax(70px, ${Math.min(260, Math.max(140, longest * LETTER))}px)`,
+          from: 600,
+          value: (i) => stateOf(i)[0],
+          cell: (i, words) => el('span', { 'data-state': stateOf(i)[1], title: aboutAnswer(i) }, words),
+        },
         { key: 'type', title: 'Type', width: '52px', from: 700, soft: true, value: (i) => i.holds ?? i.type },
         {
           key: 'up',
           title: 'Up',
           width: '64px',
           num: true,
-          from: 450,
+          from: 1000,
           value: (i) => i.sent || null,
           text: (i) => (i.sent ? bytes(i.sent) : ''),
         },
@@ -435,8 +513,8 @@ export function network(app, items) {
         },
         {
           key: 'took',
-          title: 'Time',
-          width: '60px',
+          title: 'Duration',
+          width: '66px',
           num: true,
           from: 500,
           value: (i) => i.took,
@@ -446,30 +524,22 @@ export function network(app, items) {
           key: 'by',
           title: 'Initiator',
           width: 'minmax(0, 1fr)',
-          from: 900,
+          from: 1000,
           soft: true,
           value: (i) => (i.who ? `${fnOf(i.who)} ${spot(i.who)}` : ''),
         },
+        { ...T(app), from: 1300 },
         {
           key: 'fall',
           title: 'Waterfall',
           width: 'minmax(0, 150px)',
-          from: 1000,
+          from: 1200,
           value: (i) => i.at,
           text: (i) => since(i.at, from),
           cell: fall,
         },
+        { key: 'party', title: 'Party', width: '96px', from: 1600, soft: true, value: (i) => PARTIES[i.party] ?? '' },
         { key: 'url', title: 'URL', width: 'minmax(0, 2fr)', extra: true, soft: true, value: (i) => i.url },
-        {
-          key: 'id',
-          title: '#',
-          about: 'Event',
-          width: '56px',
-          num: true,
-          soft: true,
-          extra: true,
-          value: (i) => i.id,
-        },
         {
           key: 'end',
           title: 'End t',
@@ -497,14 +567,6 @@ export function network(app, items) {
           value: (i) => i.server ?? '',
         },
         ...app.requestColumns.columns(),
-        {
-          key: 'cached',
-          title: 'Cache',
-          width: '52px',
-          soft: true,
-          extra: true,
-          value: (i) => (i.cached ? 'hit' : ''),
-        },
         ...WHERE,
       ],
     }),
@@ -854,11 +916,20 @@ function fold(items, isWanted) {
   }
   return rows;
 }
-export function trace(app, items) {
-  const wanted = app.state.kind;
+// Somebody who steps through the events draws the same ones again and again. Marked ones stand alone, so a mark makes
+// other rows of them.
+let folded = {}; // { items, wanted, round: of the marks, rows, counts: kind -> events }
+function foldedOf(items, wanted, round) {
+  if (folded.items === items && folded.wanted === wanted && folded.round === round) return folded;
   const rows = fold(items, wanted === 'all' ? () => true : (i) => (wanted ? i.kind === wanted : i.kind !== 'run'));
   const counts = {};
   for (const { kind } of items) counts[kind] = (counts[kind] ?? 0) + 1;
+  folded = { items, wanted, round, rows, counts };
+  return folded;
+}
+export function trace(app, items) {
+  const wanted = app.state.kind;
+  const { rows, counts } = foldedOf(items, wanted, app.marks.round);
   const choices = [
     ['', 'Default'],
     ...Object.entries({ ...KINDS, ...OTHER_KINDS }).filter(([k]) => counts[k] || k === wanted),
@@ -1001,11 +1072,21 @@ export function overview(app, items) {
     up: sum(list, (i) => i.sent),
     down: sum(list, downSize),
     downSaid: downOf(list),
-    bad: list.filter(SHOW.bad[1]).length,
+    ...failuresIn(list),
   }));
+  const isTight = cardRoom(app) < 640; // The name of a host goes first, and its party stands behind it
   const list = scriptRows(app, tallied);
   app.most = maximum(list, (s) => s.ms);
-  const [wideGroup, wideHost] = [maximum(groups, (g) => g.apis), maximum(hosts, (h) => h.up)];
+  // The bars say what the table is sorted by.
+  const barBy = (table, keys) => keys.find((key) => key === app.state.sort[table]?.[0]) ?? keys[0];
+  const [hostBar, groupBar] = [barBy('hosts', ['n', 'down', 'up']), barBy('groups', ['apis', 'n'])];
+  const groupSize = (g) => (groupBar === 'n' ? g.calls : g.apis);
+  const [wideGroup, wideHost] = [maximum(groups, groupSize), maximum(hosts, (h) => h[hostBar])];
+  const times = timesOf(sends);
+  const rankBy = (title, key) =>
+    button(title, () => app.set({ sort: { ...app.state.sort, hosts: [key, true] } }), {
+      'aria-pressed': String(hostBar === key),
+    });
   const cookies = [...Map.groupBy(stores, (i) => `${i.name} ${i.domain}`).values()].map((l) => ({
     last: l.at(-1),
     calls: sum(l, (i) => i.count ?? 1),
@@ -1021,16 +1102,15 @@ export function overview(app, items) {
   return el(
     'div',
     {},
+    app.numbers.draw(app, { items, sends, calls: atLeast(every), from: app.time.from, to: app.time.to }),
+    sends.length > 0 &&
+      block('Requests over time', typeKey(sends), el('div', { class: 'request-time', 'data-own': true })),
+    sends.length > 0 && block('Answers', plural(sends.length, 'request'), answers(sends)),
     el(
       'div',
       { class: 'strip', 'data-key': 'strip' },
       fact('cpu', app.isSampled ? millis(sum(ofKind(alike, 'run'), (g) => g.ms)) : 'not sampled', 'Scripts'),
       fact('APIs', count(api.length), 'API'),
-      fact('API calls', atLeast(every), 'API'),
-      fact('requests', count(sends.length), 'Network'),
-      fact('hosts', count(hosts.length), 'Network'),
-      fact('up', bytes(sum(sends, (i) => i.sent)), 'Network'),
-      fact('down', downOf(sends), 'Network'),
       fact('cookies', count(cookies.length), 'Trace'),
       fact('cookie writes', count(callsIn(stores)), 'Trace'),
       fact('scripts', count(list.length), 'Scripts'),
@@ -1051,22 +1131,84 @@ export function overview(app, items) {
         'Trace',
       ),
     ),
-    el('section', { class: 'lanes', 'data-key': 'Activity', 'data-own': true }),
     el(
       'div',
       { class: 'blocks' },
       block(
-        app.isSampled ? 'Scripts by CPU' : 'Scripts by API calls',
-        plural(list.length, 'script'),
-        grid(app, 'top scripts', {
+        'Hosts',
+        el(
+          'span',
+          { class: 'bar' },
+          el('span', {}, plural(hosts.length, 'host')),
+          rankBy('Requests', 'n'),
+          rankBy('Down', 'down'),
+          rankBy('Up', 'up'),
+        ),
+        grid(app, 'hosts', {
           room: cardRoom(app),
-          rows: list,
-          most: 12,
-          sort: [costOf(app), true],
-          attributes: scriptAttributes(app),
-          columns: topColumns(app),
+          rows: hosts,
+          most: 14,
+          sort: ['n', true],
+          attributes: (h) => ({ 'data-query': `Network ${only('host', h.name)}` }),
+          columns: [
+            {
+              key: 'name',
+              title: 'Host',
+              value: (h) => h.name,
+              cell: (h, name) =>
+                ranked(
+                  h[hostBar] / wideHost,
+                  h.party === PARTIES.first ? 'first' : 'send',
+                  cutInFront(name),
+                  isTight && el('span', { class: 'soft' }, h.party),
+                ),
+            },
+            {
+              key: 'party',
+              title: 'Party',
+              width: '96px',
+              soft: true,
+              from: isTight && Infinity,
+              value: (h) => h.party,
+            },
+            { key: 'n', title: 'Req', width: isTight ? '38px' : '44px', num: true, value: (h) => h.n },
+            {
+              key: 'up',
+              title: 'Up',
+              from: hostBar === 'up' ? 0 : 500,
+              width: isTight ? '62px' : '90px',
+              num: true,
+              value: (h) => h.up,
+              text: (h) => bytes(h.up),
+            },
+            {
+              key: 'down',
+              title: 'Down',
+              from: hostBar === 'up' ? 500 : 0,
+              width: isTight ? '56px' : '70px',
+              num: true,
+              value: (h) => h.down,
+              text: (h) => h.downSaid,
+            },
+            ...[
+              ['client', '4xx', 'status:4xx'],
+              ['server', '5xx', 'status:5xx'],
+              ['net', 'Net', 'error:*'],
+            ].map(([key, title, word]) => ({
+              key,
+              title,
+              from: 500,
+              about: { net: 'Requests with a network error' }[key] ?? `Requests with a code of ${title}`,
+              width: isTight ? '24px' : '34px',
+              num: true,
+              value: (h) => h[key] || null,
+              bad: () => true,
+              cell: (h, n) => el('span', { 'data-query': n && `Network ${only('host', h.name)} ${word}` }, n),
+            })),
+          ],
         }),
       ),
+      sends.length > 0 && block('Duration', timesSaid(times), durations(times)),
       block(
         'API surface',
         `${plural(api.length, 'API')}  ${atLeast(every)} calls`,
@@ -1079,8 +1221,9 @@ export function overview(app, items) {
             {
               key: 'name',
               title: 'Category',
-              width: narrow(app) ? undefined : 'minmax(0, 130px)',
+              width: narrow(app) ? undefined : 'minmax(0, 190px)',
               value: (g) => g.name,
+              cell: (g, name) => ranked(groupSize(g) / wideGroup, 'take', el('span', {}, name)),
             },
             {
               key: 'apis',
@@ -1088,7 +1231,6 @@ export function overview(app, items) {
               width: '80px',
               num: true,
               value: (g) => g.apis,
-              cell: (g) => barred('take', g.apis / wideGroup, count(g.apis)),
             },
             EVERY,
             { key: 'names', title: 'Most used', soft: true, from: 450, value: (g) => g.names },
@@ -1096,44 +1238,15 @@ export function overview(app, items) {
         }),
       ),
       block(
-        'Hosts',
-        `${plural(hosts.length, 'host')}  ${plural(sends.length, 'request')}`,
-        grid(app, 'hosts', {
+        app.isSampled ? 'Scripts by CPU' : 'Scripts by API calls',
+        plural(list.length, 'script'),
+        grid(app, 'top scripts', {
           room: cardRoom(app),
-          rows: hosts,
-          most: 14,
-          sort: ['up', true],
-          attributes: (h) => ({ 'data-query': `Network ${only('host', h.name)}` }),
-          columns: [
-            { key: 'name', title: 'Host', value: (h) => h.name, apart: (h) => h.name },
-            { key: 'party', title: 'Party', width: '96px', soft: true, from: 450, value: (h) => h.party },
-            { key: 'n', title: 'Req', width: narrow(app) ? '30px' : '44px', num: true, value: (h) => h.n },
-            {
-              key: 'up',
-              title: 'Up',
-              width: narrow(app) ? '62px' : '90px',
-              num: true,
-              value: (h) => h.up,
-              text: (h) => bytes(h.up),
-              cell: (h) => barred('send', h.up / wideHost, bytes(h.up)),
-            },
-            {
-              key: 'down',
-              title: 'Down',
-              width: narrow(app) ? '56px' : '70px',
-              num: true,
-              value: (h) => h.down,
-              text: (h) => h.downSaid,
-            },
-            {
-              key: 'bad',
-              title: 'Err',
-              width: narrow(app) ? '26px' : '34px',
-              num: true,
-              value: (h) => h.bad || null,
-              bad: () => true,
-            },
-          ],
+          rows: list,
+          most: 12,
+          sort: [costOf(app), true],
+          attributes: scriptAttributes(app),
+          columns: topColumns(app),
         }),
       ),
       ...(app.behind ? behindBlocks(app, app.behind, block, cardRoom(app)) : []),

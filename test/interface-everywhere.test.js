@@ -64,10 +64,10 @@ test('everything with a name is a few keys away, from every place', { skip, time
   await until('one row', () => c1(`document.querySelectorAll('#view .row').length`), (n) => n === 1); // prettier-ignore
   await goTo('clear filter', /^Clear filter and time/);
   await until('two rows', () => c1(`document.querySelectorAll('#view .row').length`), (n) => n === 2); // prettier-ignore
-  const hasNavigator = () => c1(`!document.getElementById('nav').hidden`);
-  const before = await hasNavigator();
-  await goTo('navigator b', /^Navigator b/);
-  assert.equal(await hasNavigator(), !before);
+  const hasSources = () => c1(`!document.getElementById('nav').hidden`);
+  const before = await hasSources();
+  await goTo('sources b', /^Sources b/);
+  assert.equal(await hasSources(), !before);
 
   // A name somebody gives is found, also in a view that knows nothing of the code.
   await goTo('_0x3c', /^_0x3c pack\.js/);

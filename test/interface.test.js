@@ -46,7 +46,8 @@ test('the page shows what a site does, without any setting', { skip, timeout: 60
   assert.equal(await c1("document.querySelectorAll('#detail img, #detail b').length"), 0);
   assert.match(detail, /the script ran for the first time/);
   assert.match(detail, /caller\s+tell a\.js:\d+:\d+/);
-  assert.ok(await c1('!!document.querySelector(\'.copies [title="Copy as cURL (bash)"]\')'));
+  await c1("document.querySelector('.copies').click()");
+  assert.ok(await c1('!!document.querySelector(\'#menu [title="Copy as cURL (bash)"]\')'));
 
   await c1("[...document.querySelectorAll('#tabs button')].find(b => b.textContent === 'API').click()");
   assert.match(await c1("document.getElementById('view').innerText"), /hardwareConcurrency/);

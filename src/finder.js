@@ -1,6 +1,6 @@
 // What the search box finds in a recording: requests, scripts, functions by their name in the code, APIs and cookies.
 // The names in the code are collected once for each text, a script at a time, so that other work has its turn.
-import { codeName, failure, givenNames, givenTo, host, reading } from './names.js';
+import { answerOf, codeName, givenNames, givenTo, host, reading } from './names.js';
 import { tokenize } from './tokens.js';
 
 const EACH = 8; // Rows of a kind
@@ -55,7 +55,7 @@ export class Finder {
     const readings = onePerName(items.filter((i) => i.kind === 'take'), reading); // prettier-ignore
     const cookies = onePerName(items.filter((i) => i.kind === 'store'), (i) => `${i.name} ${i.domain}`); // prettier-ignore
     return [
-      group('request', sends, (i) => `${i.method} ${i.url}`, (i) => ({ id: i.id, name: `${i.method} ${pathOf(i.url)}`, about: `${host(i.url)}  ${failure(i) ?? i.status ?? ''}`.trim() })),
+      group('request', sends, (i) => `${i.method} ${i.url}`, (i) => ({ id: i.id, name: `${i.method} ${pathOf(i.url)}`, about: `${host(i.url)}  ${answerOf(i).text}`.trim() })),
       group('script', scripts, (s) => codeName(s).join(' '), (s) => ({ id: s.id, name: codeName(s)[0], about: codeName(s)[1] })),
       group('function', functions, (f) => `${f.given ?? ''} ${f.name}`.trim(), (f) => ({ id: f.script.id, offset: f.at, name: f.given ?? f.name, about: [f.given && (f.name || '(anonymous)'), codeName(f.script)[0]].filter(Boolean).join('  ') })),
       group('API', readings, reading, (i) => ({ id: i.id, name: reading(i), about: i.group })),

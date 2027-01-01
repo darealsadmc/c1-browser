@@ -2,10 +2,12 @@
 // by side; the third opens beside them.
 import { notRecorded } from './body-facts.js';
 import { BodyView, note } from './body-view.js';
+import { hideMenu, showMenu } from './column-menu.js';
 import { asCurl, asFetch, plainJson } from './copy.js';
 import { asCmd, asPowerShell } from './copy-windows.js';
+import { isFailed } from './counts.js';
 import { isInside, step } from './field-way.js';
-import { bytes, count, el, failure } from './format.js';
+import { answerOf, bytes, count, el } from './format.js';
 import { aroundTheGap } from './frames.js';
 import { cookiesSent } from './cookie-lines.js';
 import { cookiesSet, timeOf } from './request-parts.js';
@@ -20,13 +22,17 @@ const button = (text, onclick, more = {}) => el('button', { class: 'plain', type
 const pairsOf = (list, open) =>
   el('dl', {}, ...list.flatMap(([k, v, events]) => [el('dt', {}, k), el('dd', {}, v, note({ events }, open))]));
 const orNone = (list) => (list.length ? pairsOf(list) : none());
-const isBad = (item) => !!item.error || item.status >= 400;
 
 function address(url) {
   const u = URL.parse(url);
   if (!u?.host) return [url];
-  const soft = (text) => el('span', { class: 'soft' }, text);
-  return [soft(`${u.protocol}//`), el('strong', {}, u.host), u.pathname, soft(u.search)];
+  const part = (name, text) => el('span', { class: `url-${name}` }, text);
+  return [
+    part('scheme', `${u.protocol}//`),
+    part('host', u.host),
+    part('path', u.pathname),
+    part('query', `${u.search}${u.hash}`),
+  ];
 }
 
 // facts, own: { title: nodes }: what the third group holds besides the times. Gives { nodes, counted(title, n),
@@ -35,9 +41,11 @@ export function requestView(item, { app, ask, choose, close, facts, own }) {
   const isPeer = !/^https?:/.test(item.url);
   const query = [...(URL.parse(item.url)?.searchParams ?? [])];
   const queryBox = el('div', {}, orNone(query));
+  // Which form a body is shown in stands at the end of the line of its tabs.
+  const forms = { upload: el('span', { class: 'forms' }), body: el('span', { class: 'forms' }) };
   const body = (half) => {
     const read = (as, wide, isMarked) => ask({ ask: 'bodyOf', id: item.id, half, as, wide, isMarked });
-    return new BodyView({ app, ask: read, half, open: choose }).node;
+    return new BodyView({ app, ask: read, half, open: choose, forms: forms[half] }).node;
   };
   const [sent, got] = ['Headers', 'Cookies', 'Body', 'Raw'].reduce(
     ([a, b], title) => [
@@ -51,6 +59,7 @@ export function requestView(item, { app, ask, choose, close, facts, own }) {
     'request',
     { Body: [sent.Body], Headers: [sent.Headers], Query: [queryBox], Cookies: [sent.Cookies], Raw: [sent.Raw] },
     'Request',
+    { Body: forms.upload },
   );
   const response = tabs(
     'response',
@@ -62,8 +71,12 @@ export function requestView(item, { app, ask, choose, close, facts, own }) {
       Raw: [got.Raw],
     },
     'Response',
+    { Body: forms.body },
   );
   request.count('Query', query.length);
+  // Known before the worker says more, so that the halves have their widths from the beginning.
+  request.count('Body', item.sent ? 1 : 0);
+  if (item.done) response.count('Body', item.received || lost(item) ? 1 : 0);
   // The readings that went into the address, a header or a cookie stand behind it.
   let holds = [];
   let asked = [];
@@ -84,7 +97,11 @@ export function requestView(item, { app, ask, choose, close, facts, own }) {
     mark();
   };
 
-  const halves = el('div', { class: 'halves' }, request.node, response.node);
+  request.node.classList.add('sent');
+  response.node.classList.add('got');
+  const edge = el('div', { class: 'edge', role: 'separator', 'aria-orientation': 'vertical' });
+  app.edgeOfHalves(edge);
+  const halves = el('div', { class: 'halves' }, request.node, edge, response.node);
   const box = el('section', { class: 'third' });
   const parts = { ...own, Time: timeOf(item, app.start), General: facts };
   const buttons = Object.keys(parts).map((title) => button(title, () => openThird(third === title ? null : title)));
@@ -97,38 +114,63 @@ export function requestView(item, { app, ask, choose, close, facts, own }) {
   }
   openThird(third in parts ? third : null);
 
-  const copies = el(
-    'span',
-    { class: 'copies' },
-    button('Copy URL', (e) => app.copy(item.url, e.target)),
-  );
+  let answer; // What was asked for the body said. Without the sent headers a command would be another request
+  const copies = button('Copy as', showCopies, { class: 'plain copies', 'aria-haspopup': 'menu' });
   const side = button('', () => app.arrange(), { class: 'icon arrange', title: 'Request below the list or beside it', 'aria-label': 'Change arrangement' }); // prettier-ignore
+  const { state, full } = answerOf(item);
   const head = el(
     'header',
     { class: 'request-head' },
     button('Back', close, { class: 'plain back' }),
     el(
       'span',
-      { class: 'line-one' },
+      { class: 'labels' },
       el('strong', {}, item.method),
-      el('span', { class: isBad(item) ? 'bad' : undefined }, String(failure(item) ?? item.status ?? 'pending')),
-      el('span', { class: 'address', title: item.url }, ...address(item.url)),
+      el('strong', { class: isFailed(item) ? 'bad' : undefined, 'data-state': state, title: item.beside ?? (full || undefined) }, full || 'pending'), // prettier-ignore
     ),
-    el('span', { class: 'own', role: 'group', 'aria-label': 'What C1 knows' }, ...buttons),
-    copies,
+    el('span', { class: 'address', title: item.url }, ...address(item.url)),
+    el(
+      'span',
+      { class: 'acts' },
+      el('span', { class: 'own', role: 'group', 'aria-label': 'What C1 knows' }, ...buttons),
+      copies,
+    ),
     side,
     button('×', close, { class: 'plain close', title: 'Close (Esc)' }),
   );
 
+  // The menu closes when something was copied, and its button says so. Why nothing was copied stands on the line that
+  // was pressed.
+  function showCopies() {
+    const { left, bottom } = copies.getBoundingClientRect();
+    const line = (name, act, more) => button(name, (press) => act(press.target), { 'data-copy': name, ...more });
+    const copied = (text) => (node) => app.copy(text(), copies).then(hideMenu, () => app.refuse('press again', node));
+    const command = (name) =>
+      line(name, (node) => copyCommand(name, node), { title: titleOf(name, item, answer ?? {}), disabled: !answer });
+    showMenu(
+      left,
+      bottom + 2,
+      line(
+        'URL',
+        copied(() => item.url),
+      ),
+      ...(isPeer ? [] : Object.keys(COMMANDS).map(command)),
+      line(
+        'JSON',
+        copied(() => plainJson(item, 2)),
+        { title: 'Copy the event as JSON' },
+      ),
+    );
+  }
   // The body in the panel can be a part of it, so all of it is asked for. Another request opened meanwhile ends it:
   // the clipboard does not change behind the back of somebody who went on.
   async function copyCommand(name, node) {
     const whole = await ask({ ask: 'upload', id: item.id });
-    if (!node.checkVisibility()) return; // A closed panel is hidden, not gone
+    if (!copies.checkVisibility() || !node.checkVisibility()) return; // A closed panel is hidden, not gone
     const { make, instead } = COMMANDS[name];
     const text = whole.isCut || whole.error ? undefined : make(item, { sentHeaders: asked, upload: whole.upload });
     // A browser lets a page copy for a few seconds after a press.
-    if (text !== undefined) app.copy(text, node).catch(() => app.refuse('press again', node));
+    if (text !== undefined) app.copy(text, copies).then(hideMenu, () => app.refuse('press again', node));
     else if (whole.isCut)
       app.refuse(whole.missing === undefined ? 'part of the body is missing' : `${whole.missing.toLocaleString('en')} bytes missing`, node); // prettier-ignore
     else app.refuse(whole.error ?? `take ${instead}`, node);
@@ -136,6 +178,7 @@ export function requestView(item, { app, ask, choose, close, facts, own }) {
   ask({ ask: 'body', id: item.id }).then((b) => {
     const { headers: answered = [] } = b;
     asked = b.sentHeaders ?? [];
+    answer = b;
     const set = cookiesSet(answered);
     mark();
     request.count('Headers', asked.length);
@@ -168,24 +211,13 @@ export function requestView(item, { app, ask, choose, close, facts, own }) {
       response,
       'Raw',
       answered.length ? 1 : 0,
-      rawOf(
-        [String(item.status ?? failure(item) ?? ''), ...answered.map(([k, v]) => `${k}: ${v}`)],
-        b.body,
-        lost(item),
-      ),
+      rawOf([answerOf(item).full, ...answered.map(([k, v]) => `${k}: ${v}`)], b.body, lost(item)),
     );
     if (frames) {
       const list = b.messages ?? [];
       frames.replaceChildren(...(list.length ? withLeftOut(list, item.messages) : [none()]));
       response.count('Frames', Math.max(list.length, item.messages));
     }
-    if (!isPeer)
-      copies.append(
-        ...Object.keys(COMMANDS).map((name) =>
-          button(name, (e) => copyCommand(name, e.target), { title: titleOf(name, item, b), 'data-copy': name }),
-        ),
-      );
-    copies.append(button('JSON', (e) => app.copy(plainJson(item, 2), e.target), { title: 'Copy the event as JSON' }));
   });
   const counted = (title, n) => {
     const b = buttons[Object.keys(parts).indexOf(title)];
