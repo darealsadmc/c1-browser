@@ -7,7 +7,7 @@
 
 <p align="center">
   <b>Autonomous reverse engineering for the web.</b><br>
-  C1 records what a page runs, reads and sends, inside the engine. It finds the VM in a script,<br>
+  It records what a page runs, reads and sends, inside the engine. It finds the VM in a script,<br>
   writes its program as code you can read, and says how far that is proven.
 </p>
 
@@ -33,12 +33,12 @@
 > **In development.** There is no download yet: the tools run after a clone, the browser you build yourself. [PLAN.md](PLAN.md) says what
 > works, what is begun and what is missing.
 
-## What C1 is
+## What it is
 
 Many sites ship their most interesting code as a **virtual machine**: the real program is a list of numbers, and the JavaScript you can read is
 only the interpreter that runs it. Reading that by hand takes days, and the next version shuffles the numbers again.
 
-C1 is a browser that does this work while you browse. You open a page as usual. Underneath, the engine writes down what the page did. C1 then
+C1 is a browser that does this work while you browse. You open a page as usual. Underneath, the engine writes down what the page did. It then
 looks for an interpreter in the steps V8 took, works out what each of its instructions does, and writes the hidden program down as JavaScript.
 It runs what it wrote against the original, and tells you whether both gave the same.
 
@@ -46,14 +46,14 @@ It is made for people who study JavaScript VMs, WebAssembly, bot detection and s
 
 ## What you gain
 
-| You want to know | Without C1 | With C1 |
+| You want to know | Today | With C1 |
 | --- | --- | --- |
 | What does this script ask my browser? | Wrap functions and hope the script does not notice | Open the page. **API** lists each call with its value and the line that made it |
 | Where does this field of a request come from? | Breakpoints, backwards, for hours | `payload` goes from the field back to the readings, also through the code of a VM |
 | What does this bytecode do? | Write a disassembler for this one VM | **VM** shows opcodes, listing and the program as code |
 | Is my explanation right? | Believe it | Change one answer in an offline replay and see what comes out differently |
 | What changed since last week? | Compare two minified files | `compare_code` pairs the functions of both versions, whatever they are called now |
-| Can an agent do this for me? | Paste code into a chat | It asks C1 over MCP, and each claim names the event it rests on |
+| Can an agent do this for me? | Paste code into a chat | It asks the browser over MCP, and each claim names the event it rests on |
 
 How it stands beside the tools you know:
 
@@ -69,7 +69,7 @@ How it stands beside the tools you know:
 ## What this repository changes
 
 C1 is built from the source of [Brave](https://github.com/brave/brave-browser) 1.101.67, which is Chromium 159 with V8 15.9. Their source is not
-here. What is here is everything that makes it C1:
+here. What is here is everything that was added:
 
 | Part | What was changed or added | Why there |
 | --- | --- | --- |
@@ -81,7 +81,7 @@ here. What is here is everything that makes it C1:
 | **Tools** (`src/`) | The `c1` command, offline replay, comparison, clean-up of scripts, MCP server | One set of commands for people and agents |
 
 In numbers: about 16,000 lines of our own C++, and some 1,800 added lines in 160 files of Brave, Chromium and V8. The changes to others' files
-are patches in [`engine/patches`](engine/patches), small on purpose, so that C1 can follow new versions.
+are patches in [`engine/patches`](engine/patches), small on purpose, so that new versions can be followed.
 
 ### What recording costs
 
@@ -117,7 +117,7 @@ cd ..
 node src/cli.js vm test/data/first-vm.c1rec code --plain
 ```
 
-Its last lines are the program. C1 also saw which algorithm it is:
+Its last lines are the program. The algorithm was recognised too:
 
 ```js
 function vm(r210 = "hello world") {
@@ -134,7 +134,7 @@ function vm(r210 = "hello world") {
 }
 ```
 
-Put `opcodes`, `listing`, `values` or `state` in the place of `code` for the other views of it. The state says `open` here, because C1 had no V8 to
+Put `opcodes`, `listing`, `values` or `state` in the place of `code` for the other views of it. The state says `open` here, because there was no V8 to
 try the program in. That comes with [the build](#build-the-browser).
 
 **Clean up an obfuscated script.** It decodes texts, works out constants and puts shuffled blocks back in order:
@@ -143,7 +143,7 @@ try the program in. That comes with [the build](#build-the-browser).
 node src/cli.js deobfuscate script.js --out readable.js
 ```
 
-**Compare two visits.** With an installed Brave, C1 opens a page twice and names what is different:
+**Compare two visits.** With an installed Brave, this opens a page twice and names what is different:
 
 ```
 node src/cli.js capture https://your-test-page.example --n 2 --label demo --headless
@@ -156,7 +156,7 @@ signal   POST https://your-test-page.example/collect#1 body(json).t
 ```
 
 An installed Brave has no recorder of ours. So there are no values of browser APIs, no replay with the recorded answers, and a VM of a page
-cannot be traced. For that you need C1 itself.
+cannot be traced. For that you need the browser itself.
 
 ## Build the browser
 
@@ -188,7 +188,7 @@ node scripts/engine.js check
 
 `check` has to say `in step`.
 
-**4. Build**, and put the C1 page and the analysis beside the browser:
+**4. Build**, and put the page and the analysis beside the browser:
 
 ```
 scripts\brave.cmd run build
@@ -197,7 +197,7 @@ node scripts/build-v8-hook.js
 scripts\build-launcher.cmd
 ```
 
-The third line makes a small program with the same V8, in which C1 traces single scripts and tries what it decompiled. The last makes `C1.exe`.
+The third line makes a small program with the same V8, in which single scripts are traced and decompiled code is tried. The last makes `C1.exe`.
 
 **5. Start.**
 
@@ -244,7 +244,7 @@ node src/cli.js why 12                                  what led to event 12, st
 node src/cli.js payload 1 12                            each field of that request, and the readings it is made of
 ```
 
-For the page that is open in C1 right now, put `live` in front of the event: `why live 12`, `payload live 12`.
+For the page that is open right now, put `live` in front of the event: `why live 12`, `payload live 12`.
 
 **5. Keep a visit with all its code**, for the steps below. Here it got the number 7:
 
@@ -253,13 +253,13 @@ node src/cli.js capture https://your-test-page.example
 node src/cli.js replay 7                      the same visit again, without the network
 ```
 
-**6. Read its VM.** C1 replays the script offline with every step of V8 written down:
+**6. Read its VM.** The script is replayed offline with every step of V8 written down:
 
 ```
 node src/cli.js show 7                        its scripts, with their numbers
 node src/cli.js vm 7:3                        is it a VM, and why
 node src/cli.js vm 7:3 code --out program.js  the program
-node src/cli.js vm 7:3 --keep trace.c1rec     a file to open in C1: Recordings, Choose files, then VM
+node src/cli.js vm 7:3 --keep trace.c1rec     a file to open in the browser: Recordings, Choose files, then VM
 ```
 
 <picture>
@@ -284,7 +284,7 @@ node src/cli.js share trace.c1rec copy.c1rec  a copy without what was typed, got
 
 ## Let an agent do it
 
-C1 has an MCP server with the same tools. Press **Connect Claude** in C1 under **Agents**, or run `node src/cli.js connect`, and say "start with C1" in a
+An MCP server has the same tools. Press **Connect Claude** under **Agents**, or run `node src/cli.js connect`, and say "start with C1" in a
 new conversation. Any other client that speaks MCP can start `node src/cli.js mcp`.
 
 Seven ways of working lead an agent through a whole task:
@@ -309,9 +309,9 @@ or your agent.
 
 ## How sure it is
 
-A decompiler that is wrong without saying so costs more time than none. Each program C1 writes carries one of these:
+A decompiler that is wrong without saying so costs more time than none. Each program carries one of these:
 
-| C1 says | What that means |
+| State | What that means |
 | --- | --- |
 | **Checked** | It gives the recorded result, and the same as the script for other inputs that stayed on the recorded ways |
 | **Assumed** | It gives the recorded result, but rests on something nothing proves. What that is, is listed |
@@ -340,7 +340,7 @@ flowchart LR
 </picture>
 
 - **Record lightly, analyse heavily.** The live page pays only for cheap facts. Everything slow happens later, on the recording.
-- **The data decides, not the look of the code.** C1 follows values through the steps V8 took. It does not search for patterns of a known product, so
+- **The data decides, not the look of the code.** Values are followed through the steps V8 took. Nothing searches for patterns of a known product, so
   renaming, minifying or shuffling opcodes changes little.
 - **A page waits for nobody.** What the recorder cannot keep is counted and shown as a gap.
 
@@ -350,9 +350,9 @@ flowchart LR
   so far. Large commercial VMs are read in part.
 - **Only what ran is known.** A way the recording never took is marked and not made up. More recordings show more.
 - **Replays of large pages** can leave the recorded order, and then say so.
-- **Not undetectable.** C1 leaves no trace in the JavaScript of a page, but work takes time, and time can be measured.
+- **Not undetectable.** Recording leaves no trace in the JavaScript of a page, but work takes time, and time can be measured.
 - **Windows only** for now.
-- **Not part of C1:** solving captchas, making tokens for another identity, and tuning until a live detector lets you in. Use it on what you may study.
+- **Not part of it:** solving captchas, making tokens for another identity, and tuning until a live detector lets you in. Use it on what you may study.
 
 [docs/BENCHMARK.md](docs/BENCHMARK.md) has what was measured and how.
 
@@ -363,8 +363,8 @@ flowchart LR
 | `c1-core.wasm is missing` | Build the analysis, see [Try it](#try-it-in-five-minutes) |
 | `it is of another version than the rest of C1` | The code changed since. Build it again |
 | `Brave not found` | Set `C1_BROWSER` to a `brave.exe` |
-| `This browser has no recorder` | That is an ordinary Brave. The command needs C1 |
-| A page behaves oddly | `node src/cli.js blame <address>` opens it in plain Brave and in C1, and says what differs |
+| `This browser has no recorder` | That is an ordinary Brave. The command needs the browser of this project |
+| A page behaves oddly | `node src/cli.js blame <address>` opens it in plain Brave and in this one, and says what differs |
 
 **Your data.** Recordings hold cookies and what pages showed you. They lie in `data/`, are never committed, and go to nobody unless you connect an agent or
 give a file away. `share` makes a copy without private values.
@@ -375,7 +375,7 @@ give a file away. `share` makes a copy without private values.
 |---|---|
 | `engine/` | Our C++, and the patches to Brave, Chromium and V8 |
 | `core/` | The analysis, in Rust: finds VMs in the steps of V8, decompiles them and tries the result |
-| `interface/` | The C1 page inside the browser |
+| `interface/` | The page inside the browser |
 | `src/` | The commands, offline replay, the MCP server and the tools for obfuscated scripts |
 | `scripts/` | Build, copy engine code into the source of Brave, keep a tested copy of the browser |
 | `bench/`, `test/` | VMs with known answers, and the tests: `npm test` |
@@ -387,9 +387,9 @@ give a file away. `share` makes a copy without private values.
 | --- | --- |
 | **The browser** | [Design](docs/DESIGN.md) · [What is recorded](docs/RECORDING.md) · [Replay](docs/REPLAY.md) · [Stepping](docs/STEPPING.md) · [Interface](docs/INTERFACE.md) |
 | **The analysis** | [VM tracer](docs/TRACER.md) · [Kinds of VMs](docs/VM-MAP.md) · [Its own language](docs/IR.md) · [Following values](docs/TAINT.md) · [WebAssembly](docs/WASM.md) |
-| **Agents** | [Rights, secrets and the chat](docs/AGENTS.md) |
+| **Agents** | [Rights, secrets and the chat](docs/AGENTS.md) · [What comes next](docs/SERVICE.md) |
 | **Measured** | [Benchmark](docs/BENCHMARK.md) · [Speed](docs/SPEED.md) |
-| **Working on C1** | [Contributing](CONTRIBUTING.md) · [Newer Brave](docs/UPDATING.md) · [Plan](PLAN.md) |
+| **Contributing** | [Contributing](CONTRIBUTING.md) · [Newer Brave](docs/UPDATING.md) · [Plan](PLAN.md) |
 
 ## Contribute
 
@@ -407,7 +407,7 @@ goes to `stage`; `main` gets it after every test has passed.
 
 ## License
 
-[Mozilla Public License 2.0](LICENSE). Contributions are accepted under the same terms. C1 is built from the source of
+[Mozilla Public License 2.0](LICENSE). Contributions are accepted under the same terms. It is built from the source of
 [Brave](https://github.com/brave/brave-browser) and Chromium and is not affiliated with either.
 
 `engine/patches/` changes files of other projects, and those changes stay under the license of the file they belong to: Brave (MPL 2.0),

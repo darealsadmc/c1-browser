@@ -65,7 +65,8 @@ C++ that does not need a browser has its own tests: `scripts\test-engine.cmd`.
 - `npm run format` lays the code out and `npm run lint` checks it. `npm install` sets a check before each commit that
   refuses a changed file with an error of either. No error is left in any file, and none is put on a list of exceptions.
 - One statement per line, lines up to 120 characters, and functions that do one thing.
-- Name things after what they are. Use a comment for the reason, not for what the line does.
+- Name things after what they are, without the name of the project: `compare`, not `c1-compare`. Use a comment for the
+  reason, not for what the line does.
 - A bug fix comes with a test that failed before it.
 - After a change in how handlers are lifted or programs written, `npm run benchmark:mixed` has to end with 0 WRONG. It
   compares random instructions with the real script, and prints a number that repeats each failure.
@@ -77,8 +78,10 @@ By contributing you agree that your work is under the [Mozilla Public License 2.
 ## Commits
 
 - One change per commit. Do not mix a clean-up with a change in behaviour.
-- The first line says what changed, in at most 72 characters: `Fix 5 s trace pause after a new page process`.
-- The body says why, what the cause was, and what is not covered.
+- One line in the form `fix(vm): read numbers kept as several bytes`, at most 72 characters. The words are `feat`, `fix`, `perf`, `refactor`,
+  `test`, `docs` and `chore`; in brackets stands the part, such as `vm`, `engine`, `agents` or `ui`.
+- A body only where the reason can not be seen from the change: at most five lines, and `Closes #123`.
+- An issue begins with `[Bug]` or `[Feature]`.
 - Work goes to `stage`. `main` gets it after every test has passed on our own browser build.
 
 ## Before a feature begins

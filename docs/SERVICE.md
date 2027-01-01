@@ -1,7 +1,7 @@
-# C1 for agents: the design
+# The browser for agents: the design
 
-Decided on 2027-01-02. C1 is built for agents first: any model can use it, reach everything a person can see or do and more, and get it
-at once. This is the design. Nothing of it is built yet. What agents can do today stands in [AGENTS.md](AGENTS.md).
+Decided on 2027-01-02. The browser is built for agents first: any model can use it, reach everything a person can see or do and more, and get
+it at once. Nothing of this is built yet. What agents can do today stands in [AGENTS.md](AGENTS.md).
 
 ## Where we start
 
@@ -20,23 +20,38 @@ Measured on 2027-01-02 with a small recording (522 events) and a large one (100,
 
 ## One service, one table of commands
 
-A program in Rust, `c1-service`, runs while C1 or an agent needs it. It holds the recordings, answers the questions and talks to the open
-browser. Agents, the command line and the C1 page all ask it.
+A program in Rust, the service, runs while the browser or an agent needs it. It holds the recordings, answers the questions and talks to the
+open browser. The agent inside, agents from outside, the command line and the page all ask it.
 
 Every command stands once in a table: its name, what it takes, what it gives, what it does outside (nothing, starts a browser, loads a
 page, acts in a page), and which right it needs. Everything else is made from the table: the tools for MCP, the addresses for HTTP, the
-description for other programs, the command line and its help. A test compares the table with the views and actions of the C1 page and
+description for other programs, the command line and its help. A test compares the table with the views and actions of the page and
 fails when a person can do something that an agent can not.
 
 | Way in | For whom |
 |---|---|
+| The agent inside | Somebody who has a key for a model and wants to begin at once |
 | MCP over standard input | Claude Code, Claude for the desktop and others that start a program. It only passes on to the service. |
 | MCP over HTTP | Agents that connect to an address |
 | `POST /v1/<command>` with JSON | Any language, any model with functions, scripts |
 | `c1 <command>` | People and agents with a shell |
 
-The model belongs to the agent: it brings its provider, its key and its loop. So every model works with C1, also one on this computer,
-and C1 never sees the key. The conversation beside the page is a client like the others. It comes last, with a model at any address.
+## The agent inside
+
+Choose a provider, put in a key, choose a model, and ask. No other program is needed.
+
+- **Two formats cover the models**: the one of Anthropic, and the one of OpenAI, which OpenRouter, Ollama, LM Studio and most others speak too.
+  For another one the address is put in by hand. A model on this computer needs no key.
+- **The key lies in the store of Windows.** The page shows only its last four characters. It is never in a recording, an answer, a log or a
+  file that is given away, and it is sent to no address but the one it was given for.
+- **The loop is ours, in Rust**: ask the model, run the commands it calls, several at once where they only read, and go on until the question
+  is answered. Work that is thought through needs room: the investigation below holds it, so a long conversation can be shortened without loss.
+- **What is seen**: each step as it happens, the thinking if the provider gives it, tokens and cost, and a stop that works at once.
+- **Limits** for steps, tokens and money, set by the person. After an error of the provider it waits and tries again; a call that was cut
+  off is never run with what is left of it.
+- What a page wrote goes to the chosen provider when the agent reads it. That is said once, where the key is put in.
+
+Agents from outside bring their own model, over MCP or HTTP, and no key is needed here.
 
 ## At once
 
@@ -73,9 +88,9 @@ An **investigation** holds a question, what is open, what was found with its evi
 of the notebook and no second store.
 
 - `start` gives it in at most 2,000 characters. A new conversation, or another model, goes on from there.
-- If an agent ends without a word, C1 writes the last step itself from the commands it has seen, without a model.
-- C1 checks evidence without a model: a quote has to stand in the event word for word, and a claim is tried in a replay.
-- What was tried in vain says what it covered and with which version of C1, so that nobody takes "not found" for "not there".
+- If an agent ends without a word, the service writes the last step itself from the commands it has seen, without a model.
+- Evidence is checked without a model: a quote has to stand in the event word for word, and a claim is tried in a replay.
+- What was tried in vain says what it covered and with which version, so that nobody takes "not found" for "not there".
 - Several agents can work on one investigation, each on an open question of its own.
 
 ## Who may do what
@@ -85,7 +100,7 @@ recording is always free. Between "only read" and "ask me each time" there is **
 works without a question. One press of the person gives it, and it lasts as long as they said, also after a new start.
 
 What stays also then: text of a page never becomes an instruction, an agent can not change its own rights, private windows are not shown,
-and passwords, payments and checks for robots are left to the person. C1 makes no tokens for another identity.
+and passwords, payments and checks for robots are left to the person. No tokens are made for another identity.
 
 The service listens only on this computer, and not at all over HTTP until the person turns it on. Any page can send requests to this
 computer, so each one needs the key, and `Host` and `Origin` are checked. Attacks by a page are among the tests before it can be turned on.
@@ -103,16 +118,16 @@ First for visits in a browser of their own, then in C++ for each tab with storag
 Each step is used by agents as soon as it is done, and ends with a push.
 
 1. **The service**: table of commands, MCP, HTTP, keys; the questions about recordings with filters, in Rust; numbers for long work; counting.
-2. **Waiting**, answers with handles, the short list of tools.
+2. **The agent inside**, with a key of one's own, waiting, answers with handles, and the short list of tools.
 3. **Investigations**, checked quotes, the same investigation for several agents.
 4. **Free work** for a job, proxies for visits.
-5. **Everything else**: what acts in the browser, and the C1 page as a client of the service. The test for completeness is then on.
-6. Proxy and storage for each tab, and the conversation beside the page with a model at any address.
+5. **Everything else**: what acts in the browser, and the page as a client of the service. The test for completeness is then on.
+6. Proxy and storage for each tab.
 
 Commands that are still JavaScript run in one Node program behind the service until their turn. So agents lose nothing on the way, and a
 command counts as moved when it gives the same answers in Rust.
 
-Done is measured, not said: the same tasks on our own VMs and pages, by the same model, with C1 and with the usual tools.
+Done is measured, not said: the same tasks on our own VMs and pages, by the same model, with this browser and with the usual tools.
 
 ## What speaks against it
 
@@ -120,7 +135,7 @@ Done is measured, not said: the same tasks on our own VMs and pages, by the same
 |---|---|
 | Everything for the agent, but a page can give orders to an agent that reads it | The person can give free work. Page text stays marked, and rights can not be changed by an agent |
 | HTTP is easier for everybody, also for an attacker | Off until turned on, a key for each agent, attacks as tests |
-| Any model, but connecting models is a product of its own | The agent brings its model. C1 connects to one address and no list of providers |
+| A key of one's own, but each provider has its peculiarities | Two formats and an address. No failover and no list of providers that has to be kept up |
 | A short list of tools saves room, but a model does not look for what it does not see | About 12, chosen by what was really called, tried with a small model as well |
-| The core takes no crates from outside, but saved sessions lie in SQLite | The core stays without. The service may use SQLite, and nothing else without a decision |
+| The core takes no crates from outside, but the service needs SQLite and HTTPS | The core stays without. The service may use one library for each of the two |
 | A service in the background uses memory | It ends by itself when nobody needs it, and closes recordings that are not asked about |

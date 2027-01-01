@@ -1,0 +1,12 @@
+#!/bin/sh
+# One short line in the form `fix(vm): what changed`, and at most five lines below it. Merges are left alone.
+first=$(head -n 1 "$1")
+case "$first" in Merge*|Revert*) exit 0 ;; esac
+if ! printf '%s' "$first" | grep -Eq '^(feat|fix|perf|refactor|test|docs|chore)(\([a-z-]+\))?: .{3,}$' || [ ${#first} -gt 72 ]; then
+  echo 'Commit message: one line such as "fix(vm): read numbers kept as several bytes", at most 72 characters' >&2
+  exit 1
+fi
+if [ "$(tail -n +2 "$1" | grep -v '^#' | grep -c .)" -gt 5 ]; then
+  echo 'Commit message: at most five lines below the first. Put the rest into PLAN.md or the issue' >&2
+  exit 1
+fi
