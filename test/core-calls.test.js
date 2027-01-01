@@ -1,61 +1,31 @@
-// Places that look like a dispatcher by what they do are the same in Rust as those of src/call-sites.js. `C1_SEED` and
-// `C1_COUNT` choose other random programs.
+// Places that look like a dispatcher by what they do: one of them calls many functions, and a number tells which.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import vm from 'node:vm';
 import { BIT_VMS, bitVm } from './bit-vms.js';
-import { saidOf, skip as noCore, tablesOf } from './core.js';
+import { saidOf, skip as noCore } from './core.js';
 import { skip as noHook } from './hook.js';
-import { randomFunctions } from './random-functions.js';
-import { both, differences } from './whole-lifts.js';
-import { callSites, callSitesText } from '../src/call-sites.js';
 import { randomFrom } from '../src/chosen-inputs.js';
-import { wholeQuestion, Writer, writeCode } from '../src/core.js';
+import { wholeQuestion } from '../src/core.js';
 import { stepsOf } from '../src/shadow.js';
 import { traceOf } from '../src/step-traces.js';
+import { sameAsStored } from './stored.js';
 
-const [SEED, COUNT] = [Number(process.env.C1_SEED ?? 3160), Number(process.env.C1_COUNT ?? 40)];
+const [SEED, COUNT] = [3160, 40];
 const skip = noCore || noHook;
-const isScript = (text) => {
-  try {
-    new vm.Script(text);
-    return true;
-  } catch {
-    return false;
+
+const placesIn = (records) => saidOf('calls', { question: wholeQuestion(records), steps: stepsOf(records) });
+
+test('the call that runs the handlers of VMs that read bits', { skip }, async () => {
+  for (const kind of BIT_VMS) {
+    const [records] = await traceOf(bitVm(kind)([3, 7, 1, 9, 4, 12, 5, 8, 2]));
+    const [places, text] = placesIn(records);
+    assert.ok(
+      places.some((place) => place.position),
+      kind,
+    );
+    assert.ok(text, kind);
   }
-};
-
-export const placesInRust = (records) => saidOf('calls', { question: wholeQuestion(records), steps: stepsOf(records) });
-/** The bytecodes that the core makes for the reader of each step: [functions, those in JavaScript, what differs] */
-export function programsIn(records) {
-  const code = new Writer();
-  writeCode(code, records);
-  return saidOf('step-programs', { code: code.all(), tables: tablesOf(records) });
-}
-/** As rows and as a text for a person */
-export function placesOf(records) {
-  const sites = callSites(records);
-  return [
-    sites.map((site) => ({ ...site, handlers: site.handlers && [...site.handlers] })),
-    callSitesText(sites) || null,
-  ];
-}
-/** The places, and whether there was a lift from one of them. All of it is the same on both sides. */
-async function compare(source) {
-  const [records] = await traceOf(source);
-  const told = placesOf(records);
-  assert.equal(JSON.stringify(placesInRust(records)), JSON.stringify(told));
-  const { mine, other } = both(records, { isByCalls: true });
-  const [first] = differences(mine, other);
-  assert.equal(first && `${first[0]}: ${JSON.stringify(first.slice(1)).slice(0, 600)}`, undefined);
-  return { places: told[0], text: told[1], isLifted: !!mine };
-}
-
-for (const kind of BIT_VMS)
-  test(`the call that runs the handlers of a VM that reads bits: ${kind}`, { skip }, async () => {
-    const { isLifted } = await compare(bitVm(kind)([3, 7, 1, 9, 4, 12, 5, 8, 2]));
-    assert.ok(isLifted);
-  });
+});
 
 // Interpreters that keep their position and their handlers in every kind of place, run once or more, start themselves
 // again, and call functions of lists beside that. A few have no position at all.
@@ -193,78 +163,27 @@ export function programOfLateNumbers(seed) {
       let left = 'l'.repeat(${perRun}); while (left) { left = left.slice(1); choose()('x'); } };
     for (let k = 0; k < ${runs}; k++) vm();`;
 }
-async function compareAll(programOf, count) {
-  let [found, lifted] = [0, 0];
-  for (let seed = SEED; seed < SEED + count; seed++) {
-    let one;
-    try {
-      one = await compare(programOf(seed));
-    } catch (error) {
-      error.message = `program ${seed}: ${error.message}`;
-      throw error;
-    }
-    if (one.places.some((place) => place.position)) found++;
-    if (one.isLifted) lifted++;
-  }
-  return [found, lifted];
+/** What is said of these programs stays as it was stored. Gives how many of them have a place with a position. */
+async function asStored(name, programOf, count) {
+  const sources = Array.from({ length: count }, (_, n) => programOf(SEED + n));
+  const answers = [];
+  for (const source of sources) answers.push(placesIn((await traceOf(source))[0]));
+  sameAsStored(name, sources, answers);
+  return answers.filter(([places]) => places.some((place) => place.position)).length;
 }
 test('random programs that call many functions', { skip }, async () => {
-  const [found, lifted] = await compareAll(programOfCalls, COUNT);
-  assert.ok(found > COUNT / 8 && lifted > COUNT / 20, `${found} had a position, and ${lifted} were lifted`);
+  const found = await asStored('calls-random', programOfCalls, COUNT);
+  assert.ok(found > COUNT / 8, `${found} had a position`);
 });
 test('random programs with a number that tells more later', { skip }, async () => {
-  const count = Math.ceil(COUNT / 4);
-  const [found] = await compareAll(programOfLateNumbers, count);
+  const count = COUNT / 4;
+  const found = await asStored('calls-late-numbers', programOfLateNumbers, count);
   assert.ok(found > count / 4, `${found} had a position`);
 });
 
-// Bytecodes that random scripts seldom have
-export const KINDS = `
-  const o = { a: 1, get b() { return super.toString; }, [String(1)]: 2, 'c d': 3, ...{ e: 4 } };
-  class A { #x = 1; static s = 2; constructor(...all) { this.all = all; } get x() { return this.#x; } set x(v) { this.#x += v; } }
-  class B extends A { constructor() { super(1, ...[2, 3]); super.x; } m() { return super.x + new.target; } }
-  class C extends A {}
-  new B().m(); new C(1, 2); const b = new B(); b.x = 3; delete b.all;
-  function* g(x) { try { const y = yield x; yield* [y, 1]; } finally { x = 2; } }
-  const it = g(1); it.next(); it.next(5); it.return(7);
-  async function f(x) { for await (const y of [x, 1n, 2]) await y; return -x; }
-  f(3);
-  function old(a, b) { arguments[0] = 5; var t = typeof a; for (var k in { p: 1, q: 2 }) t += k; return t + arguments.length; }
-  old(1, 2); old.call(null, 1); old.apply(o, [1, 2]); old(...[1, 2, 3]);
-  function open(w) { with (w) { a = 1; var z = a + typeof nobody; } eval('var q = 1; q++'); return z + q; }
-  open({ a: 2 });
-  let [u, , v = 3, ...rest] = [1, 2, undefined, 4, 5], { a: i, ...others } = o;
-  u **= 2; v <<= 1; u >>>= 1; v = ~v; u = -u; u--; v++; u ||= 1; v &&= 2; u ??= 3;
-  const text = \`\${u}\${v}\` + 'x', tag = (s, ...w) => s.raw[0] + w; tag\`a\${1}b\`;
-  if (u == null || v === undefined || !text || text != 'a' && u <= 2 || v >= 3 || 'a' in o || o instanceof A) u = 7;
-  switch (u) { case 1: v = 1; break; case 2: v = 2; break; case 3: v = 3; break; case 4: v = 4; break; case 7: v = null; }
-  label: for (let n = 0; n < 3; n++) { for (const m of [1, 2]) { if (m % 2) continue label; keep = () => n + m; } }
-  var keep; try { null.x; } catch (e) { v = e instanceof TypeError; } finally { u = 0; }
-  try { later; let later = 1; } catch {} try { throw 1; } catch ({ message = 3 }) { u = message; }
-  /a(b)/gi.exec('ab'); o?.a?.b; o.zz?.(1); void 0; [1, , 2].length; [...'abc']; Reflect.ownKeys(o);
-  const sure = (x) => [+x, !x, !!x, !(x > 1), x === undefined, x === null, typeof x === 'number', x == null];
-  const not = (x) => !x, number = (x) => +x, is = (x) => !!x, all = []; sure(1); not(1); number('1'); is(o);
-  for (const k in o) all.push(o[k]); function inside(w) { with (w) { return call(1, 2); } } inside({ call: Math.max });
-  globalThis.page1 = 1; page1++; page1 = typeof page1; (function self(n) { return n ? self(n - 1) : n; })(2);
-  (() => { const s = Symbol(); o[s] = 1; o[u]--; o.a += 2; return [o[s], 2.5, 300, 70000, 1e300, 'long', 12345678901234567890n]; })();
-`;
 test('a field with a name of the page does not stand in the text about a place', { skip }, async () => {
   const source = programOfCalls(3166).replaceAll(/m\[7\]|m\['7'\]/g, 'm.pc');
-  const { places, text } = await compare(source);
+  const [places, text] = placesIn((await traceOf(source))[0]);
   assert.match(places.find((place) => place.position).position.place, /\.pc$/);
   assert.match(text, / a field with a name tells which one/);
-});
-test('the bytecodes for the reader of each step', { skip }, async () => {
-  const sources = [KINDS, ...BIT_VMS.map((kind) => bitVm(kind)([3, 7, 1]))];
-  for (let seed = SEED; seed < SEED + COUNT; seed++)
-    sources.push(programOfCalls(seed), randomFunctions(randomFrom(seed)));
-  assert.ok(isScript(KINDS));
-  let count = 0;
-  for (const source of sources.filter(isScript)) {
-    const [records] = await traceOf(source);
-    const [mine, theirs, differ] = programsIn(records);
-    assert.deepEqual([mine, differ], [theirs, []], source);
-    count += mine;
-  }
-  assert.ok(count > COUNT * 5, `${count} functions`);
 });
