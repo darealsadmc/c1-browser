@@ -3,10 +3,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import vm from 'node:vm';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { programOf, vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 const START = `case 0: r[c[p]] = c[p + 1]; p += 2; break; case 1: r[c[p]] = r[c[p + 1]] * 3 + r[c[p + 2]] | 0; p += 3; break;
@@ -15,9 +13,8 @@ const script = (code, more) =>
   `(function (a) { const c = [${code}], r = [a, 5, 7, 11, 13, 17, 19]; let p = 0;
   for (;;) switch (c[p++]) { ${START} ${more} } })`;
 const read = async (source, input) => {
-  const choice = await chooseVm((await traceOf(`${source}(${input})`))[0], resultOf);
-  const { lifted, explained } = choice.chosen ?? assert.fail(JSON.stringify(readingOf(choice)));
-  return { explained, reading: readingOf(choice), made: decompile(lifted, explained) };
+  const found = await vmOf((await traceOf(`${source}(${input})`))[0]);
+  return { found, reading: found.reading, made: programOf(found) };
 };
 function compare(source, { code, params }, input, others) {
   const f = vm.runInThisContext(source);
@@ -42,15 +39,15 @@ function compare(source, { code, params }, input, others) {
   return found;
 }
 const OTHERS = [0, 1, 2, 3, 4, 40, -9, 1000];
-const isExplained = ({ score }) => score.stepsExplained === score.steps;
+const isExplained = ({ about: { score } }) => score.stepsExplained === score.steps;
 
 test('an instruction that calculates with an object is explained', { skip }, async () => {
   const source = script(
     '4,5, 2,6,5,5, 2,0,0,6, 1,0,0,1, 4,5, 5,6,5, 2,0,0,6, 1,0,0,2, 3,0',
     'case 4: r[c[p++]] = Math; break; case 5: r[c[p]] = -r[c[p + 1]] | 0; p += 2; break;',
   );
-  const { explained, reading, made } = await read(source, 23);
-  assert.ok(isExplained(explained), made.code);
+  const { found, reading, made } = await read(source, 23);
+  assert.ok(isExplained(found), made.code);
   assert.deepEqual(compare(source, made, 23, OTHERS), { right: 8, wrong: 0, stops: 0 }, made.code);
   assert.match(reading.state, /^(checked|fits|assumed)$/, JSON.stringify(reading));
 });
@@ -60,8 +57,8 @@ test('of two writes the later one stays, also where they meet only sometimes', {
     '4,3,4,3,0, 1,0,3,4, 4,5,3,3,0, 2,0,0,5, 4,4,5,4,0, 1,0,4,5, 4,6,4,4,0, 1,0,0,6, 2,0,0,3, 1,0,0,4, 3,0',
     `case 4: { const x = r[c[p + 3]]; r[c[p]] = x + 1 | 0; r[c[p + 1]] = x * 5 | 0; r[c[p + 2]] = x ^ 9; p += 4; break; }`,
   );
-  const { explained, made } = await read(source, 23);
-  assert.ok(isExplained(explained), made.code);
+  const { found, made } = await read(source, 23);
+  assert.ok(isExplained(found), made.code);
   assert.deepEqual(compare(source, made, 23, OTHERS), { right: 8, wrong: 0, stops: 0 }, made.code);
 });
 
@@ -96,8 +93,8 @@ test('what stands behind a loop is known, unless the loop reads the program', { 
     }`;
   // The object that is written to can be the one that says how many rounds there are.
   const plain = script('4,3,0, 4,4,1, 6,3,4,0,5, 1,0,0,5, 4,4,0, 6,4,3,0,5, 1,0,0,5, 2,0,0,1, 3,0', more);
-  const { explained, made } = await read(plain, 22);
-  assert.ok(isExplained(explained), made.code);
+  const { found, made } = await read(plain, 22);
+  assert.ok(isExplained(found), made.code);
   assert.doesNotMatch(made.code, /unexplained/);
   assert.deepEqual(compare(plain, made, 22, OTHERS), { right: 8, wrong: 0, stops: 0 }, made.code);
   // With an odd number the first 5 takes one operand more, and what it wrote to is another register then.
@@ -123,8 +120,8 @@ test('what an instruction asks about an object that it has just made is known', 
     case 5: r[c[p]] = r[c[p + 1]].v + r[c[p + 1]].junk ^ r[c[p + 1]].used.length; p += 2; break;`;
   for (const places of ['0', '2,0,1,1,0']) {
     const source = script(`1,0,0,1, 4,3,${places}, 5,4,3, 1,0,0,4, 4,3,${places}, 5,4,3, 2,0,0,4, 3,0`, more);
-    const { explained, made } = await read(source, 22);
-    assert.ok(isExplained(explained), made.code);
+    const { found, made } = await read(source, 22);
+    assert.ok(isExplained(found), made.code);
     assert.doesNotMatch(made.code, /unexplained/);
     assert.deepEqual(compare(source, made, 22, OTHERS), { right: 8, wrong: 0, stops: 0 }, made.code);
   }

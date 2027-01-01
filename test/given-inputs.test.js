@@ -2,10 +2,8 @@
 // the VM keeps it. The program that comes out has to be right for other inputs as well.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { programOf, vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 // (input + 2) * 3 + 4, read once from the beginning to the end.
@@ -26,10 +24,10 @@ for (const [name, script] of Object.entries(PLACES)) {
   test(`an input is an input, given ${name}`, { skip }, async () => {
     for (const given of ['5', '0', "''", 'null', 'false']) {
       const [records] = await traceOf(script(given));
-      const choice = await chooseVm(records, resultOf);
-      const reading = readingOf(choice);
+      const found = await vmOf(records);
+      const reading = found.reading;
       assert.equal(reading.state, 'checked', `${given}: ${reading.candidates[0]?.dropped}`);
-      const { code, params } = decompile(choice.chosen.lifted, choice.chosen.explained);
+      const { code, params } = programOf(found);
       assert.equal(params.length, 1, code);
       const program = new Function(`return ${code}`)();
       for (const other of [7, -1, 0]) assert.equal(program(other), (other + 2) * 3 + 4, code);
@@ -41,8 +39,8 @@ test('a calculated value in a field is no constant', { skip }, async () => {
   const [records] = await traceOf(
     `(function (input) { const box = {}; box.first = input[0] * 2; ${vm('box.first')} })([5])`,
   );
-  const { chosen } = await chooseVm(records, resultOf);
-  const { code, params } = decompile(chosen.lifted, chosen.explained);
+  const found = await vmOf(records);
+  const { code, params } = programOf(found);
   const program = new Function(`return ${code}`)();
   for (const first of [10, 3]) {
     const given = params.map(({ value }) => (value === 10 ? first : { first }));

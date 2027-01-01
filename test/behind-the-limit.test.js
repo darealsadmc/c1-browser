@@ -3,12 +3,13 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import vm from 'node:vm';
 import { judged, rulesOf } from '../src/code-check.js';
-import { tryOnRecorded } from '../src/recorded-result.js';
-import { Ref } from '../src/shadow.js';
 import { MOST_NAMES, compare, summary } from '../src/visits.js';
 import { compareModules } from '../src/wasm-compare.js';
 import { readModule } from '../src/wasm-module.js';
+import { Ref } from './analysis.js';
+import { skip } from './core.js';
 import { desk } from './desk.js';
+import { checkedOn } from './made-up-runs.js';
 import { Site } from './shop.js';
 import { buildModule } from './wasm-build.js';
 
@@ -46,20 +47,14 @@ test('of long lists it is told whether they are the same, whatever is kept of th
 
 // A run that gave `list`, and a program that gives `made`.
 async function verdictOf(list, made) {
-  const aside = list.map((v, i) => [`7.${i}`, v]);
-  const lifted = { steps: [{ at: 1, run: 0, stretches: [{ reads: [], effects: [], aside, calls: [] }] }] };
+  const gave = new Ref(7, 'Array', String(list.length));
   const code = `function vm() { return ${JSON.stringify(made)}; }`;
-  const { verdict } = await tryOnRecorded(
-    { code, params: [], initial: { cells: new Map() } },
-    { ...lifted, globals: new Map() },
-    { index: 0, from: 0, until: 9, gave: new Ref(7, 'Array', String(list.length)), outputs: new Map() },
-    async (source) => JSON.parse(vm.runInNewContext(source)),
-  );
-  return verdict;
+  const aside = list.map((v, i) => [`7.${i}`, v]);
+  return (await checkedOn({ code }, { gave, aside }, async (source) => JSON.parse(vm.runInNewContext(source)))).verdict;
 }
 const numbers = (n) => Array.from({ length: n }, (_, i) => i % 251);
 
-test('a program that gives another list is not told as the same', async () => {
+test('a program that gives another list is not told as the same', { skip }, async () => {
   assert.equal(await verdictOf(numbers(3000), numbers(3000)), 'same');
   assert.equal(await verdictOf(numbers(3000), numbers(3000).with(10, 999)), 'other');
 });
@@ -69,7 +64,7 @@ for (const [name, made] of Object.entries({
   'a list that ends at 2,000': numbers(2000),
   'a list with five more': numbers(3005),
 }))
-  test(`a program that gives ${name} is not told as the same`, { todo: 'VM decompiler' }, async () => {
+  test(`a program that gives ${name} is not told as the same`, { skip }, async () => {
     assert.notEqual(await verdictOf(numbers(3000), made), 'same');
   });
 

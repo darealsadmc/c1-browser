@@ -3,10 +3,8 @@
 // than 32 letters in the program was not worked out.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { programOf, vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 const LONG = 'a text in the program that has more letters than a loop is followed for';
@@ -51,9 +49,9 @@ const answer = (x, n) => {
 };
 const read = async (script) => {
   const [records] = await traceOf(script);
-  const choice = await chooseVm(records, resultOf);
-  const { chosen } = choice;
-  return { ...readingOf(choice), chosen, code: chosen && decompile(chosen.lifted, chosen.explained).code };
+  const found = await vmOf(records);
+  const { code, params } = programOf(found);
+  return { ...found.reading, code, params };
 };
 
 const FORMS = {
@@ -75,8 +73,6 @@ for (const [name, script] of Object.entries(FORMS))
 // be right for others.
 test('a number from outside is no constant of the key', { skip }, async () => {
   const script = vm(`var MUL = a, INC = ${INC};`, { args: `, ${MUL}` });
-  const { state, chosen } = await read(script(5, 4));
-  assert.ok(chosen);
-  const { params } = decompile(chosen.lifted, chosen.explained);
+  const { state, params } = await read(script(5, 4));
   assert.ok(state !== 'checked' || params.some(({ value }) => value === MUL), state);
 });

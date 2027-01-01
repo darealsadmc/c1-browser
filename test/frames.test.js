@@ -2,19 +2,17 @@
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { test } from 'node:test';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { programOf, vmOf } from './analysis.js';
 import { FORMS, HOSTILE, INSIDE, TAKEN_APART } from './frame-forms.js';
 import { skip } from './hook.js';
 
 const SEEN = 7;
 async function read(source) {
-  const choice = await chooseVm((await traceOf(`${source}\nf(${SEEN});`))[0], resultOf);
-  const reading = readingOf(choice);
-  if (!choice.chosen?.lifted) return { reading };
-  return { reading, made: decompile(choice.chosen.lifted, choice.chosen.explained) };
+  const found = await vmOf((await traceOf(`${source}\nf(${SEEN});`))[0]);
+  const reading = found.reading;
+  if (found.isNone) return { reading };
+  return { reading, made: programOf(found) };
 }
 // A list or an object that the program began with, as far as it read it.
 function heldBy({ id, what }, { initial }) {

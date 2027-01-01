@@ -2,10 +2,8 @@
 // readable as that of the same program in a plain list: nothing of reading the program stays in it.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { programOf, vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 // Four numbers for each instruction: opcode a b c. Five rounds of `r0 = (r0 ^ r1) * 3`.
@@ -46,9 +44,8 @@ const asText = (take, text = lettersOf(LOOP, HEX), more = '') => ({
 });
 
 const read = async (script, x = 9) => {
-  const choice = await chooseVm((await traceOf(script(x)))[0], resultOf);
-  const { lifted, explained } = choice.chosen ?? {};
-  return { reading: readingOf(choice), ...(lifted && decompile(lifted, explained)) };
+  const found = await vmOf((await traceOf(script(x)))[0]);
+  return { reading: found.reading, ...programOf(found) };
 };
 // Runs the code with other inputs than the recorded one. `registers`: the list of registers that it takes, or none.
 const isRight = ({ code, params }, x, expected) => {

@@ -2,11 +2,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { compile } from '../bench/compile.js';
-import { decompile } from '../src/decompile.js';
-import { explain } from '../src/explain.js';
-import { findDispatch, lift } from '../src/lift.js';
+import { findDispatch } from '../src/lift.js';
 import { neverRan } from '../src/other-ways.js';
 import { harness } from '../src/verbs.js';
+import { programOf, unrunVm } from './analysis.js';
 import { desk } from './desk.js';
 import { run, skip } from './hook.js';
 
@@ -23,10 +22,10 @@ for (const [name, options] of Object.entries({ list: {}, merged: { merged: true 
     const first = await run(source, true, null, ['--steps']);
     const { fetch } = findDispatch(first.recording.records);
     const { recording } = await run(source, true, null, ['--steps', `--fetch=${fetch.start}.${fetch.offset}`]);
-    const lifted = lift(recording.records);
+    const vm = await unrunVm(recording.records);
     const other = compile(code, { seed: 3, ...options }).source(inputs[4]);
-    const others = [lift((await run(other, true, null, ['--steps'])).recording.records, { like: lifted })];
-    const made = decompile(lifted, explain(lifted), { others });
+    const second = (await run(other, true, null, ['--steps'])).recording.records;
+    const made = programOf(vm, 1, second);
     assert.doesNotMatch(made.code, /stopped/, made.code);
     const again = new Function(`return ${made.code}`)();
     for (const input of inputs) assert.equal(again(...input), original(...input), `${input}\n${made.code}`);

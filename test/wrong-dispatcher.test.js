@@ -6,10 +6,10 @@ import { test } from 'node:test';
 import { caseNamed } from '../bench/benchmark/cases.js';
 import { unexplainedText } from '../src/against.js';
 import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
 import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
 import { VmDesk } from '../src/vm-desk.js';
+import { programOf, vmOf } from './analysis.js';
 import { skip } from './hook.js';
 import { traceFile } from './vm-loop.js';
 
@@ -55,16 +55,16 @@ const PART = /the script gave something else in the end/;
 
 test('the place that gives what the script gave is taken, not the one that is used most', { skip }, async () => {
   const source = script(PLAIN, 'vm(x)');
-  const choice = await chooseVm((await traceOf(source))[0], resultOf);
-  const reading = readingOf(choice);
+  const found = await vmOf((await traceOf(source))[0]);
+  const reading = found.reading;
   assert.match(reading.state, /^(checked|fits)$/);
   assert.equal(reading.detail, String(answer(source)));
   assert.doesNotMatch(reading.why.join(), PART);
   assert.ok(
-    choice.others.some((one) => one.dispatch.count > choice.chosen.dispatch.count),
+    found.about.dispatch.others.some(({ count }) => count > found.about.dispatch.count),
     'the other one is used more',
   );
-  assert.match(decompile(choice.chosen.lifted, choice.chosen.explained).code, /imul/);
+  assert.match(programOf(found).code, /imul/);
 });
 
 for (const [how, end] of Object.entries({
@@ -72,7 +72,7 @@ for (const [how, end] of Object.entries({
   'its result goes into another one': 'vm(x + made[0])',
 }))
   test(`a loop that is shown because the VM was not found says that it is not all: ${how}`, { skip }, async () => {
-    const reading = readingOf(await chooseVm((await traceOf(script(HIDDEN, end)))[0], resultOf));
+    const reading = (await vmOf((await traceOf(script(HIDDEN, end)))[0])).reading;
     assert.match(reading.why.join(), PART);
   });
 
@@ -88,7 +88,7 @@ test('a VM whose result the script hands on is not accused', { skip }, async () 
 
 test('a script that gives nothing back does not tell whether the program is all', { skip }, async () => {
   const source = `${PLAIN}\nlet kept; (function (x) { kept = vm(x); })(5);`;
-  const reading = readingOf(await chooseVm((await traceOf(source))[0], resultOf));
+  const reading = (await vmOf((await traceOf(source))[0])).reading;
   assert.match(reading.state, /^(checked|fits)$/);
   assert.match(reading.why.join(), /the script itself gave nothing back/);
 });
@@ -146,9 +146,8 @@ test('a small loop behind the VM is not taken for it', { skip }, async (t) => {
     ['before', 'const a = mix(3); return a + vm(5);'],
   ]) {
     const source = `${long}\n${small}\n(function () { ${does} })()`;
-    const choice = await chooseVm((await traceOf(source))[0], resultOf);
-    const isVm = ({ explained }) => explained.score.opcodes === 4;
-    assert.ok(isVm(choice.chosen), `${name}, the command`);
+    const found = await vmOf((await traceOf(source))[0]);
+    assert.equal(found.about?.score.opcodes, 4, `${name}, the command`);
     const view = await deskOf(await traceFile(t, source)).open();
     assert.equal(view.opcodes, 4, `${name}, the view`);
   }

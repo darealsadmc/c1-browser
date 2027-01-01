@@ -3,11 +3,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
 import { evaluate, text } from '../src/formula.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { programOf, vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 const vm =
@@ -51,9 +49,9 @@ const CASES = {
 for (const [name, [script, seen, others]] of Object.entries(CASES))
   test(`an instruction is right for new inputs: ${name}`, { skip }, async () => {
     const [records] = await traceOf(script(seen));
-    const choice = await chooseVm(records, resultOf);
-    assert.match(readingOf(choice).state, /^(checked|assumed)$/);
-    const { code, params } = decompile(choice.chosen.lifted, choice.chosen.explained);
+    const found = await vmOf(records);
+    assert.match(found.reading.state, /^(checked|assumed)$/);
+    const { code, params } = programOf(found);
     for (const x of [seen, ...others]) {
       const given = params.map(({ value }) => (value === seen ? x : value));
       assert.equal(runInNewContext(`(${code})(...given)`, { given }), runInNewContext(script(x)), `${x}\n${code}`);

@@ -55,6 +55,16 @@ impl Parts for FromJavaScript<'_> {
         };
         Ok(found.map(|(all, lifted)| Lift { all, lifted, ended: None }))
     }
+    fn places(&mut self) -> Result<usize, Fault> {
+        Ok(self.questions.len())
+    }
+    // JavaScript has no program for them here.
+    fn call_sites(&mut self) -> Result<usize, Fault> {
+        Ok(0)
+    }
+    fn lift_at_call(&mut self, _: usize) -> Result<Option<Lift>, Fault> {
+        Ok(None)
+    }
     fn decompile(&mut self, lift: &mut Lift, explained: &mut Explained) -> Result<Decompiled, Fault> {
         let Lift { all, lifted, .. } = lift;
         Ok(from_trace(all, lifted, explained, (0, &[]), &self.trace).for_choice(all, lifted))

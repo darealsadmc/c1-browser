@@ -2,9 +2,8 @@
 // recorded one. That it is the argument is a guess, and the program says so (259).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 // r3 = f(2, 3), r4 = f(3, 2), return r3 * r4 + r0. The function at 13 is r0 = r0 * r1, return r0 * 7 + r1 + r2.
@@ -33,7 +32,7 @@ const CASES = {
 for (const [name, [third, state]] of Object.entries(CASES))
   test(`a memory that begins with ${name}`, { skip }, async () => {
     const [records] = await traceOf(script(third));
-    const reading = readingOf(await chooseVm(records, resultOf));
+    const reading = (await vmOf(records)).reading;
     assert.match(reading.state, state, JSON.stringify(reading));
     const isNamed = (reading.assumed ?? []).some((one) => one.includes('being what it was called with'));
     assert.equal(isNamed, !third.startsWith('a'), JSON.stringify(reading));

@@ -1,9 +1,7 @@
 // Numbers that a VM joins to a text: `text + -5` is not `text - 5`, and `text + 5 + 5` is not `text + 10`.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { decompile } from '../src/decompile.js';
-import { explain } from '../src/explain.js';
-import { lift } from '../src/lift.js';
+import { programOf, unrunVm } from './analysis.js';
 import { run, skip } from './hook.js';
 
 // 0 pushes the input, 1 a number, 2 a text, 3 adds, 4 ends.
@@ -24,8 +22,7 @@ const vm = (number, code) => `(function (input) {
 
 async function decompiled(number, program) {
   const { recording, result } = await run(vm(number, program), true, undefined, ['--steps']);
-  const lifted = lift(recording.records);
-  const { code, assumed } = decompile(lifted, explain(lifted));
+  const { code, assumed } = programOf(await unrunVm(recording.records));
   return { got: new Function(`return (${code})()`)(), code, result, assumed };
 }
 
@@ -48,8 +45,7 @@ test('two numbers joined to a text are not added up', { skip }, async () => {
 // With numbers alone the recorded result is right either way, so nothing but the rule itself can keep them apart.
 test('what was only seen with numbers is right for a text too', { skip }, async () => {
   const { recording } = await run(vm('5', [0, 1, 3, 1, 3, 1, 3, 4]), true, undefined, ['--steps']);
-  const lifted = lift(recording.records);
-  const { code, assumed } = decompile(lifted, explain(lifted));
+  const { code, assumed } = programOf(await unrunVm(recording.records));
   assert.deepEqual(assumed, ['+ was only seen with numbers, in opcode 3: with a text it joins']);
   const again = new Function(`return (${code})`)();
   assert.equal(again('a'), 'a555', code);

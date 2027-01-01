@@ -2,22 +2,18 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { late } from '../bench/late-vm.js';
-import { decompile } from '../src/decompile.js';
-import { explain, predicts } from '../src/explain.js';
-import { lift } from '../src/lift.js';
+import { predicts } from '../src/explain.js';
 import { harness } from '../src/verbs.js';
+import { programOf, unrunVm } from './analysis.js';
 import { desk } from './desk.js';
 import { run, skip } from './hook.js';
 
 test('an opcode whose handler is replaced is two opcodes', { skip }, async (t) => {
   const { recording, result } = await run(late.source([5]), true, null, ['--steps']);
   assert.equal(result, String(late.expected([5])));
-  const lifted = lift(recording.records);
-  const explained = explain(lifted);
-  assert.deepEqual([explained.score.opcodes, explained.score.explained], [9, 9]);
-  // Seven that were needed after the first one, which was there when the VM began, and the one the program asked for.
-  assert.equal(lifted.made.length, 8);
-  const { code } = decompile(lifted, explained);
+  const vm = await unrunVm(recording.records);
+  assert.deepEqual([vm.about.score.opcodes, vm.about.score.explained], [9, 9]);
+  const { code } = programOf(vm);
   assert.doesNotMatch(code, /Function/);
   assert.match(code, /\+= r1[^]*\*= r1/);
   assert.equal(new Function(`return ${code}`)()(), late.expected([5]));

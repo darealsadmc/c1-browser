@@ -3,10 +3,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { CHOICES, choosing } from '../bench/input-choices.js';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { programOf, vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 const result = (source) => (0, eval)(source); // Our own code, see bench/input-choices.js
@@ -26,9 +24,8 @@ function argumentsFor({ params, initial }, x) {
 for (const [name, [program, [recorded, ...others]]] of Object.entries(CHOICES)) {
   test(`the input chooses more than the recording shows: ${name}`, { skip }, async () => {
     const [records] = await traceOf(choosing(program, recorded));
-    const choice = await chooseVm(records, resultOf);
-    assert.ok(choice.chosen, JSON.stringify(readingOf(choice)));
-    const made = decompile(choice.chosen.lifted, choice.chosen.explained);
+    const vm = await vmOf(records);
+    const made = programOf(vm);
     const stop = (why) => {
       throw Object.assign(new Error(why), { isStop: true });
     };
@@ -59,12 +56,12 @@ const working = (o) => `(function (x) { (function (o, y) {
 })(${o}, 9) })(1)`;
 test('a browser object that the input chooses is no part of the program', { skip }, async () => {
   const [records] = await traceOf(working('x ? Math : { abs: (v) => v * 2 }'));
-  const reading = readingOf(await chooseVm(records, resultOf));
+  const reading = (await vmOf(records)).reading;
   assert.equal(reading.state, 'differs', 'the trial met the other object');
   assert.match(reading.assumed.join(), /being Math/);
 });
 test('a browser object that the script names is a part of the program', { skip }, async () => {
   const [records] = await traceOf(working('Math'));
-  const reading = readingOf(await chooseVm(records, resultOf));
+  const reading = (await vmOf(records)).reading;
   assert.equal(reading.assumed, undefined);
 });

@@ -2,10 +2,8 @@
 // makes the list of instructions anew each time. That is only so while the list is a copy that nobody changed.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { programOf, vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 // 1: h = h * 31 + k   2: h ^= x   3: h *= 3   5: if x > k, go to   6: next round   7: h *= 7   4: the end
@@ -29,8 +27,8 @@ const NEW = [9, 200, 50, -4, 101, 100, 7, 8, 0, -1000];
 
 async function decompiled(script, inputs) {
   const [records] = await traceOf(`${script}\n[${inputs.map((x) => `f(${x})`)}][0]`);
-  const choice = await chooseVm(records, resultOf);
-  const { code, params } = decompile(choice.chosen.lifted, choice.chosen.explained);
+  const found = await vmOf(records);
+  const { code, params } = programOf(found);
   const stop = () => {
     throw new Error('stopped');
   };
@@ -46,7 +44,7 @@ async function decompiled(script, inputs) {
     }
     return gave === real(x) ? 'right' : 'wrong';
   };
-  return { state: readingOf(choice).state, says: NEW.map(saysOf), code };
+  return { state: found.reading.state, says: NEW.map(saysOf), code };
 }
 
 const SHARED = {

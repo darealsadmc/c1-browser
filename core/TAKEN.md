@@ -308,12 +308,13 @@ These limits change an answer. All but that of `written.rs` are the same in Java
 
 `BLOCK` (100) only says how often the letters of a long row of texts are kept.
 
+`core/src/flow/structure.rs` bounds how deep code is nested, as `src/structure.js` does: from `NESTED` levels on, what
+would stand inside a condition or a loop stands behind it, and from `MOST_LEVELS` on the ways are cases. It writes cases
+from 200 levels on and JavaScript from 1,000, because the stack of WASM is small.
+
 ## Not taken yet
 
 - C1 does not use yet what only the formulas of a program need.
-- What `src/structure.js` does with code that is nested very deep: from `NESTED` levels on it keeps a jump instead of one
-  more level, and from `MOST_LEVELS` on it writes cases. `core/src/flow/structure.rs` nests however deep that is.
-
 - `contentOf` of `src/shadow.js`: what lies in a list now, entry by entry, up to `MOST_HELD` of them.
 
 ## Where the core refuses and JavaScript does not

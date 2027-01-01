@@ -440,9 +440,9 @@ impl<const IS_PROGRAM: bool> Eyes for Digest<IS_PROGRAM> {
         let is_box = s.id_of(list).is_some_and(|id| (BOXES..UNNUMBERED).contains(&id));
         !is_box && self.is_for_some(Self::number(s, list), 4)
     }
-    fn takes_as_many(&mut self, s: &mut State, count: N) {
+    fn only_for(&mut self, s: &mut State, node: N) {
         if self.how & FOR_CODE != 0 {
-            self.hear(s, "takesAsMany", &[count], &[]);
+            self.hear(s, "onlyFor", &[node], &[]);
         }
     }
     fn is_input(&mut self, s: &mut State, at: N, _: N) -> bool {

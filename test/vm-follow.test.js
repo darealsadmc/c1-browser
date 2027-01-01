@@ -4,18 +4,16 @@ import { test } from 'node:test';
 import { browserVms, page } from '../bench/browser-vms.js';
 import { compile } from '../bench/compile.js';
 import { functionVms } from '../bench/function-vms.js';
-import { explain } from '../src/explain.js';
-import { lift } from '../src/lift.js';
 import { harness } from '../src/verbs.js';
-import { sentBy } from '../src/vm-sent.js';
-import { VmView } from '../src/vm-view.js';
+import { vmOf, viewOf } from './analysis.js';
 import { desk } from './desk.js';
 import { run, skip } from './hook.js';
 
-const viewOf = async (source, options) => {
+const readVm = async (source, limits = {}) => {
   const { recording, result } = await run(source, true, null, ['--steps']);
-  const lifted = lift(recording.records, options);
-  return { view: new VmView(lifted, explain(lifted)), records: recording.records, result };
+  const { records } = recording;
+  const vm = await vmOf(records, { which: 1, runScript: null, ...limits });
+  return { vm, view: viewOf(vm), records, result };
 };
 const stepWhere = (view, test_) => {
   for (let n = view.meta.steps - 1; n >= 0; n--) if (view.does(n).some((line) => test_.test(line))) return n;
@@ -26,7 +24,7 @@ const names = (ends, kind) =>
 
 test('a hash that is sent leads back to every reading in it, and to nothing else', { skip }, async () => {
   const source = page + compile(browserVms.protection.code, { seed: 4 }).source([7]);
-  const { view } = await viewOf(source);
+  const { view } = await readVm(source);
   const read = stepWhere(view, /= navigator|"userAgent"\]/);
   const [{ name }] = view.wrote(Math.max(read, 1));
   const { uses } = view.uses(name, Math.max(read, 1) + 1);
@@ -51,7 +49,7 @@ test('a hash that is sent leads back to every reading in it, and to nothing else
 
 test('a value of one reading alone has no other in it', { skip }, async () => {
   const code = `function f(n) { const a = navigator.userAgent.length; const b = screen.width * 2; const c = b + n; return [a, c].join(); }`;
-  const { view } = await viewOf(page + compile(code, { seed: 4 }).source([5]));
+  const { view } = await readVm(page + compile(code, { seed: 4 }).source([5]));
   const at = stepWhere(view, /\+ registers/);
   const [{ name, value }] = view.wrote(at);
   assert.equal(value, '3845');
@@ -68,7 +66,7 @@ test('a value of one reading alone has no other in it', { skip }, async () => {
 
 test('steps behind those with formulas are followed too, and uses says it is not complete', { skip }, async () => {
   const code = 'function f(n) { let a = 1; for (let i = 0; i < n; i++) { a = Math.imul(a, 31) + i; } return a; }';
-  const { view } = await viewOf(compile(code, { seed: 4 }).source([20]), { formulas: 30 });
+  const { view } = await readVm(compile(code, { seed: 4 }).source([20]), { formulas: 30 });
   assert.equal(view.meta.with_formulas, 30);
   const { ends, made } = view.origin('registers[2]', view.meta.steps - 1);
   // a = 1, then five instructions in each round, and for i one at first and two in each round but the last.
@@ -78,7 +76,7 @@ test('steps behind those with formulas are followed too, and uses says it is not
 });
 
 test('a value is followed into functions of the program and out again', { skip }, async () => {
-  const { view, result } = await viewOf(functionVms.closures.source([84, 36]));
+  const { view, result } = await readVm(functionVms.closures.source([84, 36]));
   assert.equal(result, '12012');
   const last = view.meta.steps - 1;
   const { ends } = view.origin(view.wrote(last - 1)[0].name, last);
@@ -92,8 +90,8 @@ test('what is sent names the step of the VM, and the steps that read what is in 
   // Symbol.for() stands for a way out, as in test/taint.test.js. The VM sends one part, the page around it the other.
   const code = `function f(n) { const t = Date.now(); const s = 'a' + t; Symbol.for(s); return t % 1000 + n; }`;
   const around = `const got = ${compile(code, { seed: 4 }).source([5]).replace(/^([\s\S]*)\n(vm\()/, '(() => { $1\nreturn $2').replace(/;?\s*$/, '')} })(); Symbol.for('b=' + got + '&c=' + Math.random());`; // prettier-ignore
-  const { view, records } = await viewOf(around);
-  const { handed, ended } = sentBy(view, records);
+  const { vm: whole, view } = await readVm(around);
+  const { handed, ended } = whole.sent;
   const [inside, outside, ...rest] = handed;
   assert.deepEqual([rest, ended], [[], undefined]);
   const clock = stepWhere(view, /^result0 = registers.*\(\)$/);

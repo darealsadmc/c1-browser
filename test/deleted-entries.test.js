@@ -1,10 +1,8 @@
 // `delete` changes an object as a write does, and what is read later depends on it.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { programOf, vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 const script = ({ object, handler }, x) => `(function (x) {
@@ -31,9 +29,9 @@ const run = (source) => (0, eval)(source); // Our own code, see above
 for (const [name, vm] of Object.entries(CASES))
   test(`an entry that the input names is deleted: ${name}`, { skip }, async () => {
     const [records] = await traceOf(script(vm, '[5, 3]'));
-    const choice = await chooseVm(records, resultOf);
-    assert.match(readingOf(choice).state, /^(checked|fits)$/);
-    const { code, params } = decompile(choice.chosen.lifted, choice.chosen.explained);
+    const found = await vmOf(records);
+    assert.match(found.reading.state, /^(checked|fits)$/);
+    const { code, params } = programOf(found);
     assert.match(code, /delete /);
     for (const key of [0, 1, 2, 3, 7]) {
       const given = params.map(({ value }) => {

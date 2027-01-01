@@ -9,6 +9,7 @@ use c1_core::opened::{Opened, Trace};
 use c1_core::taint::origins::{Field, Fields, Place};
 use c1_core::trial::asks::Fail;
 use c1_core::view::out::{Out, Record};
+use c1_core::view::same_handlers::match_handlers;
 use c1_core::walk::host::{Asker, Finder, Host};
 use std::cell::RefCell;
 
@@ -114,8 +115,8 @@ pub extern "C" fn question(size: usize) -> *mut u8 {
     HELD.set(vec![0; size]);
     HELD.with_borrow_mut(|held| held.as_mut_ptr())
 }
-/// Works out the answer, `verb` 0 for `decoders`, 1 for `dispatcher` and 2 for `follow`, and says how many bytes it has.
-/// Less than 0: they are words for why there is none.
+/// Works out the answer, `verb` 0 for `decoders`, 1 for `dispatcher`, 2 for `follow` and 3 for `same`, and says how many
+/// bytes it has. Less than 0: they are words for why there is none.
 #[allow(unsafe_code)]
 #[no_mangle]
 pub extern "C" fn answer(verb: u32) -> f64 {
@@ -123,9 +124,18 @@ pub extern "C" fn answer(verb: u32) -> f64 {
     let answer = match verb {
         0 => c1_core::decoders(&question, &Outside(0)),
         1 => c1_core::dispatcher(&question, &Outside(0)),
-        _ => c1_core::follow(&question, &Outside(0)),
+        2 => c1_core::follow(&question, &Outside(0)),
+        _ => return said(same(&question)),
     };
     said(answer.map_err(|fault| fault.to_string()))
+}
+/// Which handlers of two VMs do the same: `[old, next]` in JSON, what `shapes` of an open VM gave for each
+fn same(question: &[u8]) -> Result<Vec<u8>, String> {
+    let question = std::str::from_utf8(question).map_err(|why| why.to_string())?;
+    let question = read(question).map_err(|why| why.to_string())?;
+    let Some([old, next]) = question.list() else { return Err("two VMs are needed".into()) };
+    let told = match_handlers(old, next).ok_or("these are no shapes of handlers")?;
+    Ok(told.json().into_bytes())
 }
 /// Lays an answer where the other side reads it. Gives how many bytes it has, and less than 0 if they are words for
 /// why there is none.
@@ -148,9 +158,9 @@ pub extern "C" fn answered() -> *const u8 {
 /// The hosts of an open VM: its own trace, and one for each time that more inputs are added
 static TRACES: [Outside; 8] =
     [Outside(0), Outside(1), Outside(2), Outside(3), Outside(4), Outside(5), Outside(6), Outside(7)];
-fn trace_of(number: u32, can_run: u32) -> Result<Trace<'static>, String> {
+fn trace_of(number: u32) -> Result<Trace<'static>, String> {
     let host = TRACES.get(number as usize).ok_or("so many traces belong to no VM")?;
-    Trace::of(&HELD.take(), host, can_run != 0).map_err(|fault| fault.to_string())
+    Trace::of(HELD.take(), host).map_err(|fault| fault.to_string())
 }
 fn with_open(work: impl FnOnce(&mut Opened<'static>) -> Result<Out, String>) -> f64 {
     let answer = OPEN.with_borrow_mut(|open| open.as_mut().ok_or("no VM is open".into()).and_then(work));
@@ -159,19 +169,39 @@ fn with_open(work: impl FnOnce(&mut Opened<'static>) -> Result<Out, String>) -> 
 fn on(open: &mut Opened<'static>) -> Result<Out, String> {
     open.go().map_err(|fault: Fault| fault.to_string())
 }
-/// Opens the VM of the trace whose question was written. `which`: the place that a person wants, or 0 for the best one.
-/// `can_run`: 0 if nobody runs scripts. The answer is that of `go`.
+/// Opens the trace whose question was written. Nothing in it is lifted yet.
 #[allow(unsafe_code)]
 #[no_mangle]
-pub extern "C" fn open(which: u32, can_run: u32) -> f64 {
+pub extern "C" fn open() -> f64 {
     OPEN.set(None); // Two of them may not fit into memory.
-    match trace_of(0, can_run) {
-        Ok(trace) => {
-            OPEN.set(Some(Opened::of(trace, (which > 0).then_some(which as usize))));
-            with_open(on)
-        }
-        Err(why) => said(Err(why)),
-    }
+    let opened = trace_of(0).map(|trace| OPEN.set(Some(Opened::of(trace))));
+    said(opened.map(|()| Out::Null.json().into_bytes()))
+}
+/// One of the places that look like the dispatcher of a VM, 1 for the one that is used the most
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "C" fn place(which: u32) -> f64 {
+    with_open(|open| open.place(which as usize).map_err(|fault| fault.to_string()))
+}
+/// Chooses the VM and lifts it. `which`: the place that a person wants, or 0 for the best one. `can_run`: 0 if nobody
+/// runs scripts. The slot that a person says is the position in the program was written as a question, or nothing. The
+/// answer is that of `go`.
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "C" fn choose(which: u32, can_run: u32) -> f64 {
+    let position = String::from_utf8_lossy(&HELD.take()).into_owned();
+    with_open(|open| {
+        let position = Some(position).filter(|slot| !slot.is_empty());
+        open.choose((which > 0).then_some(which as usize), can_run != 0, position);
+        on(open)
+    })
+}
+/// Takes another recording of the same VM, whose question was written. `number`: how many traces were given before it
+#[allow(unsafe_code)]
+#[no_mangle]
+pub extern "C" fn like(number: u32) -> f64 {
+    let trace = trace_of(number);
+    with_open(|open| open.like(trace?).map_err(|fault| fault.to_string()))
 }
 /// Goes on with the answer of a script. `fail`: 0 if it was written as a question, else 1 for no memory, 2 for no time
 /// and 3 for a script that failed.
@@ -193,7 +223,7 @@ pub extern "C" fn ran(fail: u32) -> f64 {
 #[allow(unsafe_code)]
 #[no_mangle]
 pub extern "C" fn traced(number: u32) -> f64 {
-    let trace = trace_of(number, 1);
+    let trace = trace_of(number);
     with_open(|open| {
         open.traced(trace?);
         on(open)

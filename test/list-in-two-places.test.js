@@ -2,11 +2,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import vm from 'node:vm';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
-import { peeled } from '../src/peel.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { given, programOf, vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 // 0 take an entry, 1 write through the other way, 2 add, 3 multiply, 4 end, 5 turn to the other list
@@ -54,21 +51,15 @@ const sourceOf = (code, kind, [made, write], turn) => {
 };
 
 async function read(source) {
-  const choice = await chooseVm((await traceOf(`${source}\nf(4, 5);`))[0], resultOf);
-  const { chosen } = choice;
-  return { reading: readingOf(choice), chosen, made: chosen && decompile(chosen.lifted, chosen.explained) };
+  const found = await vmOf((await traceOf(`${source}\nf(4, 5);`))[0]);
+  return { reading: found.reading, found, made: programOf(found) };
 }
 const INPUTS = [[4, 5], [1, 1], [2, -7], [7, 0], [3, 1e9], [0, 3]]; // prettier-ignore
 // The lists are parameters of the program, so they are made anew for each call, as they were in the recording.
-const isSame = (source, { made, chosen }) => {
+const isSame = (source, { found, made }) => {
   const own = vm.runInNewContext(`${source} f`);
-  const [first, second] = [4, 5].map((v) => made.params.findIndex((p) => p.value === v));
-  assert.ok(first >= 0 && second >= 0, made.code);
   for (const input of INPUTS) {
-    const params = made.params.map((p) => ({ ...p }));
-    [params[first].value, params[second].value] = input;
-    const { lines, call } = peeled({ ...made, params }, chosen.lifted.globals);
-    assert.equal(vm.runInNewContext(`${lines.join('\n')}\n${call}`), own(...input), made.code);
+    assert.equal(vm.runInNewContext(given(found, [4, 5], input)), own(...input), made.code);
   }
 };
 

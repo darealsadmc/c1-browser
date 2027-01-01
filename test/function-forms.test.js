@@ -2,10 +2,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import vm from 'node:vm';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { programOf, vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 // f(x) = g(x) + 10, g(x) = x + 1
@@ -36,10 +34,9 @@ for (const [name, script] of [
   test(`functions that run the interpreter again: ${name}`, { skip }, async () => {
     assert.equal(vm.runInNewContext(script(6)), 17);
     const [records] = await traceOf(script(6));
-    const choice = await chooseVm(records, resultOf);
-    assert.ok(choice.chosen);
-    const { code } = decompile(choice.chosen.lifted, choice.chosen.explained);
-    assert.equal(readingOf(choice).state, 'checked', code);
+    const found = await vmOf(records);
+    const { code } = programOf(found);
+    assert.equal(found.reading.state, 'checked', code);
   });
 
 // What is under the two values makes the length matter. `s.length` before the splice() and after it are two numbers.
@@ -62,8 +59,7 @@ for (const [name, handler] of [
 ])
   test(`splice() takes the end off a list: ${name}`, { skip }, async () => {
     const [records] = await traceOf(taken(handler)(6));
-    const choice = await chooseVm(records, resultOf);
-    assert.ok(choice.chosen);
-    const { code } = decompile(choice.chosen.lifted, choice.chosen.explained);
-    assert.equal(readingOf(choice).state, 'checked', code);
+    const found = await vmOf(records);
+    const { code } = programOf(found);
+    assert.equal(found.reading.state, 'checked', code);
   });

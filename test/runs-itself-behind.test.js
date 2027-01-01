@@ -2,9 +2,8 @@
 // its last instruction is over, and what the inner one does is no part of it.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 const script = (end, { more = 1, begin = '' } = {}) => `(function (x) {
@@ -39,12 +38,11 @@ const WAYS = {
 for (const [name, [source, runs]] of Object.entries(WAYS))
   test(name, { skip }, async () => {
     const [records] = await traceOf(source);
-    const choice = await chooseVm(records, resultOf);
-    const { state, why } = readingOf(choice);
-    assert.ok(choice.chosen, why.join('; '));
-    const { steps, stepsExplained } = choice.chosen.explained.score;
+    const vm = await vmOf(records);
+    const { state, why } = vm.reading;
+    const { steps, stepsExplained } = vm.about.score;
     assert.equal(stepsExplained, steps, `${stepsExplained} of ${steps}`);
     assert.match(state, /^(checked|assumed)$/, why.join('; '));
-    assert.equal(choice.chosen.lifted.runs.length, runs);
-    assert.ok(choice.chosen.lifted.runs.every(({ gave }) => gave !== undefined));
+    assert.equal(vm.runs, runs);
+    assert.ok(vm.about.runs.every(({ gave }) => gave !== 'undefined'));
   });

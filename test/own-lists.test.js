@@ -3,10 +3,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { programOf, vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 const SEEN = 5;
@@ -27,9 +25,9 @@ const script = (own) => (x) => `(function (inp) {
 })(${x})`;
 const held = async (own) => {
   const make = script(own);
-  const choice = await chooseVm((await traceOf(make(SEEN)))[0], resultOf);
-  const { state, why } = readingOf(choice);
-  const { code, params } = choice.chosen ? decompile(choice.chosen.lifted, choice.chosen.explained) : { code: '' };
+  const vm = await vmOf((await traceOf(make(SEEN)))[0]);
+  const { state, why } = vm.reading;
+  const { code, params } = programOf(vm);
   const wrong = [SEEN, ...OTHERS].filter((x) => {
     if (state !== 'checked') return false;
     const given = params.map(({ value }) => (value === SEEN ? x : value));

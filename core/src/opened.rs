@@ -2,21 +2,29 @@
 //! place ends with a script whenever one has to run. Who has the trace runs it, hands the answer over and lets the
 //! choice go on. All answers are JSON.
 
-use crate::decompile::program::from_trace;
+use crate::decompile::program::{from_trace, Program};
 use crate::explain::Explained;
 use crate::fault::Fault;
 use crate::formula::Formulas;
 use crate::ir::json::Json;
 use crate::lifted::{Lifted, Picker, Run};
+use crate::taint;
+use crate::taint::around::{is_sent, sent_around, Left};
 use crate::trial::asks::{Answer, Stop};
 use crate::trial::choice::{Choice, Decompiled, Heavy, Lift, Parts};
 use crate::trial::more_ways::{MoreWays, Need};
 use crate::trial::reading::{no_program, reading_of, Candidate, Reading};
+use crate::verdict::signs_of;
 use crate::view::asked::answer;
-use crate::view::held::View;
+use crate::view::blocks::{self, blocks_of};
+use crate::view::held::{Put, View};
+use crate::view::listing::{self, Row};
 use crate::view::out::{Out, Record};
+use crate::view::purpose::{self, purpose_of, Around};
+use crate::view::{call_sites, code, most_read, opcodes, shapes, verdicts};
 use crate::walk::host::Host;
 use crate::walk::search::Again;
+use crate::walk::who_put::{self, Cell};
 use crate::walk::whole::Whole;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -28,12 +36,14 @@ const REST: &str = "Everything before that is answered, what came later is missi
 pub struct Trace<'h> {
     whole: Whole<'h>,
     host: &'h dyn Host,
+    /// For whoever reads the trace once more
+    question: Vec<u8>,
     /// Whether there is somebody who runs scripts
     can_run: bool,
 }
 impl<'h> Trace<'h> {
-    pub fn of(question: &[u8], host: &'h dyn Host, can_run: bool) -> Result<Self, Fault> {
-        Ok(Trace { whole: Whole::of(question, host)?, host, can_run })
+    pub fn of(question: Vec<u8>, host: &'h dyn Host) -> Result<Self, Fault> {
+        Ok(Trace { whole: Whole::of(&question, host)?, host, question, can_run: true })
     }
 }
 /// The texts of the scripts are in the question, so whoever has the steps need not have them as well.
@@ -52,6 +62,17 @@ impl Host for Texts<'_, '_> {
 impl Parts for Trace<'_> {
     fn lift(&mut self, which: usize) -> Result<Option<Lift>, Fault> {
         let found = self.whole.lift(which)?;
+        let ended = self.host.ended().map(|why| format!("{why}. {REST}"));
+        Ok(found.map(|(all, lifted)| Lift { all, lifted, ended }))
+    }
+    fn places(&mut self) -> Result<usize, Fault> {
+        Ok(self.whole.place(1)?.map_or(0, |one| one.others.len() + 1))
+    }
+    fn call_sites(&mut self) -> Result<usize, Fault> {
+        Ok(self.whole.call_sites()?.len())
+    }
+    fn lift_at_call(&mut self, n: usize) -> Result<Option<Lift>, Fault> {
+        let found = self.whole.lift_at_call(n)?;
         let ended = self.host.ended().map(|why| format!("{why}. {REST}"));
         Ok(found.map(|(all, lifted)| Lift { all, lifted, ended }))
     }
@@ -85,8 +106,22 @@ struct Vm {
     /// Made when something is asked that it shows, and again when a person says what a value is
     view: Option<View>,
     roles: HashMap<String, String>,
+    /// Another recording of the same VM, lifted with the names of this one. Empty if it never got there
+    other: Option<Vec<Lifted>>,
+    /// By the run, and whether the other recording was asked too
+    programs: HashMap<(usize, bool), Rc<Shown>>,
+    /// Who gave the VM what none of its instructions wrote
+    puts: Option<HashMap<Cell, Option<who_put::Answer>>>,
+    around: Option<Rc<taint::around::Around>>,
+}
+/// The program of a run, with its rows
+struct Shown {
+    program: Program,
+    rows: Vec<Row>,
 }
 enum Stage<'h> {
+    /// Nobody has said yet which place is wanted.
+    Read,
     Choosing,
     /// More inputs are added to the one of the recording.
     Widening(Box<MoreWays<Trace<'h>>>),
@@ -101,10 +136,32 @@ pub struct Opened<'h> {
     wider: Option<Result<usize, String>>,
 }
 impl<'h> Opened<'h> {
-    /// `which`: the place that a person wants, 1 for the one that is used the most. Otherwise the best one is chosen.
-    pub fn of(trace: Trace<'h>, which: Option<usize>) -> Self {
-        let choice = which.map_or_else(Choice::default, Choice::only);
-        Opened { trace, choice, stage: Stage::Choosing, vm: None, wider: None }
+    pub fn of(trace: Trace<'h>) -> Self {
+        Opened { trace, choice: Choice::default(), stage: Stage::Read, vm: None, wider: None }
+    }
+    /// One of the places that look like the dispatcher of a VM, 1 for the one that is used the most. null if there are
+    /// not so many
+    pub fn place(&mut self, which: usize) -> Result<Out, Fault> {
+        Ok(self.trace.whole.place(which)?.map_or(Out::Null, |one| place(&one).into()))
+    }
+    /// `which`: the place that a person wants. Otherwise the best one is chosen. `can_run`: whether there is somebody
+    /// who runs scripts. `position`: the slot that a person says is the position in the program. `go` does the work.
+    pub fn choose(&mut self, which: Option<usize>, can_run: bool, position: Option<String>) {
+        self.choice = which.map_or_else(Choice::default, Choice::only);
+        self.trace.can_run = can_run;
+        self.trace.whole.at_position(position);
+        (self.stage, self.vm, self.wider) = (Stage::Choosing, None, None);
+    }
+    /// Takes another recording of the same VM: it tells constants from inputs.
+    pub fn like(&mut self, mut other: Trace<'h>) -> Result<Out, Fault> {
+        let number = self.choice.chosen.map(|n| self.choice.all[n].number);
+        let (Some(vm), Some(number)) = (&mut self.vm, number) else { return Ok(Out::Null) };
+        let (all, like) = other.whole.like(&self.trace.whole, number, std::mem::take(&mut vm.all))?;
+        vm.all = all;
+        let is_there = like.is_some();
+        vm.other = Some(like.into_iter().collect());
+        vm.programs.retain(|(_, has_other), _| !has_other);
+        Ok(is_there.into())
     }
     /// Goes on until it is ready or a script has to run: `{"run": script}` for its answer, `{"trace": script}` for all
     /// its steps, and at last what `about` says.
@@ -122,7 +179,7 @@ impl<'h> Opened<'h> {
                     Err(Need::Trace(script)) => return Ok(Record::default().with("trace", script).into()),
                     Err(Need::Fault(why)) => return Err(why),
                 },
-                Stage::Ready => return Ok(self.about()),
+                Stage::Read | Stage::Ready => return Ok(self.about()),
             }
         }
     }
@@ -131,7 +188,7 @@ impl<'h> Opened<'h> {
         match &mut self.stage {
             Stage::Choosing => self.choice.answered(answer),
             Stage::Widening(more) => more.answered(answer),
-            Stage::Ready => {}
+            Stage::Read | Stage::Ready => {}
         }
     }
     /// The steps of the script that was to run
@@ -163,7 +220,18 @@ impl<'h> Opened<'h> {
         let heavy = self.choice.chosen.and_then(|n| self.choice.all[n].heavy.take());
         let Some(Heavy { lift: Lift { all, lifted, ended }, explained, .. }) = heavy else { return };
         let (lifted, explained) = (Rc::new(lifted), Rc::new(explained));
-        self.vm = Some(Vm { all, lifted, explained, ended, view: None, roles: HashMap::new() });
+        self.vm = Some(Vm {
+            all,
+            lifted,
+            explained,
+            ended,
+            view: None,
+            roles: HashMap::new(),
+            other: None,
+            programs: HashMap::new(),
+            puts: None,
+            around: None,
+        });
     }
     /// What a person says that values are: a slot, and its role
     pub fn says(&mut self, roles: HashMap<String, String>) {
@@ -171,14 +239,33 @@ impl<'h> Opened<'h> {
             (vm.roles, vm.view) = (roles, None);
         }
     }
-    /// One question of src/open-vm.js
+    /// One question of src/open-vm.js: its name, and the rest in the order in which the answer takes it
     pub fn ask(&mut self, asked: &[Json]) -> Result<Out, String> {
+        let what = asked.first().and_then(Json::text).ok_or("a question has a name")?;
+        let fault = |why: Fault| why.to_string();
+        match what {
+            "unwatched" => return Ok(unwatched(self.trace.whole.unwatched())),
+            "call sites" => return Ok(call_sites::told(self.trace.whole.call_sites().map_err(fault)?)),
+            "call sites text" => {
+                return Ok(call_sites::text(self.trace.whole.call_sites().map_err(fault)?).map_or(Out::Null, Out::from))
+            }
+            "most read text" => {
+                let ended = self.trace.host.ended();
+                return Ok(most_read::told(&mut self.trace.whole, ended.as_deref()).map_err(fault)?.into());
+            }
+            _ => {}
+        }
         let vm = self.vm.as_mut().ok_or("no VM is open")?;
-        vm.view().and_then(|(all, view)| answer(all, view, asked))
+        vm.ask(&self.trace, what, asked)
     }
     /// What was chosen and how sure that is, and how much there is of it
-    fn about(&self) -> Out {
+    fn about(&mut self) -> Out {
         let reading = reading_of(&self.choice);
+        // What each run gave, as it is shown
+        let gave = self.vm.as_mut().map_or(Vec::new(), |vm| {
+            let (all, lifted) = (&mut vm.all, &vm.lifted);
+            lifted.runs.iter().map(|run| listing::value_text(all, lifted, Some(run.gave))).collect()
+        });
         let out = match &self.wider {
             None => Record::default(),
             Some(Ok(inputs)) => Record::default().with("inputs", *inputs),
@@ -201,11 +288,17 @@ impl<'h> Opened<'h> {
             let (count, first) = &mut counts[run];
             (*count, *first) = (*count + 1, first.or(Some(n)));
         }
-        let run = |(run, (steps, first)): (&Run, (usize, Option<usize>))| {
+        let run = |((run, gave), (steps, first)): ((&Run, String), (usize, Option<usize>))| {
             let parent = run.caller.as_ref().map(|one| one.run);
-            Record::default().with("parent", parent).with("steps", steps).with("first", first)
+            let program = run.program.map(|id| format!("#{id}"));
+            Record::default()
+                .with("parent", parent)
+                .with("steps", steps)
+                .with("first", first)
+                .with_some("program", program)
+                .with("gave", gave)
         };
-        let runs = Out::list(vm.lifted.runs.iter().zip(counts).map(run));
+        let runs = Out::list(vm.lifted.runs.iter().zip(gave).zip(counts).map(run));
         let number = self.choice.chosen.map(|n| self.choice.all[n].number);
         let dispatch = place(&vm.lifted.picker).with("number", number);
         let others = Out::list(vm.lifted.picker.others.iter().map(place));
@@ -218,6 +311,110 @@ impl<'h> Opened<'h> {
     }
 }
 impl Vm {
+    fn ask(&mut self, trace: &Trace, what: &str, asked: &[Json]) -> Result<Out, String> {
+        let has_other = matches!(asked.get(2), Some(Json::Bool(true)));
+        let run = asked.get(1).and_then(Json::count).map(|n| n as usize);
+        let others = || self.other.as_deref().unwrap_or(&[]);
+        let (lifted, explained) = (self.lifted.clone(), self.explained.clone());
+        Ok(match what {
+            "tested" => {
+                let tested = verdicts::test(&mut self.all, &explained, &lifted, others());
+                verdicts::told(&mut self.all, &explained, &lifted, others(), &tested)
+            }
+            "shapes" => Out::Written(shapes::told(&mut self.all, &lifted, &explained)),
+            "is vm" => {
+                let other = matches!(asked.get(1), Some(Json::Bool(true))).then(|| others().first()).flatten();
+                signs_of(&mut self.all, &lifted, other).said()
+            }
+            "put by" => self.put_by(trace, asked)?,
+            "sent around" => self.around(trace)?.told(&trace.host.ended().unwrap_or_default()),
+            "code" | "script" | "rows" | "opcodes" | "graph" | "purpose" => {
+                let run = run.filter(|run| *run < lifted.runs.len()).ok_or("there is no such run")?;
+                let shown = self.shown(trace, run, has_other);
+                let Shown { program, rows } = &*shown;
+                let all = &mut self.all;
+                match what {
+                    "code" => code::told(all, &lifted, program),
+                    "script" => code::with_params(all, &lifted, program),
+                    "rows" => listing::told(all, rows),
+                    "opcodes" => {
+                        let one = asked.get(3).and_then(Json::text);
+                        opcodes::rows(all, &lifted, &explained, program, rows, one)
+                    }
+                    "graph" => {
+                        let (entry, followed) = self.view()?.1.followed(run);
+                        let entry = rows.iter().find(|row| Some(row.pc) == entry).map(|row| &row.id[..]);
+                        blocks::told(&blocks_of(rows, entry, &followed))
+                    }
+                    _ => {
+                        let mut failed = None;
+                        let caller = || {
+                            let sure = |all: &[Left]| all.iter().map(|one| one.is_sure).collect();
+                            match around_of(&mut self.around, trace, &lifted) {
+                                Ok(one) => {
+                                    Around { sent: sure(&one.sent), kept: sure(&one.kept), has_ended: one.is_ended }
+                                }
+                                Err(why) => {
+                                    failed = Some(why);
+                                    Around::default()
+                                }
+                            }
+                        };
+                        let said = purpose_of(all, &lifted, &program.algorithms, caller);
+                        failed.map_or(Ok(()), Err)?;
+                        purpose::told(&said)
+                    }
+                }
+            }
+            _ => self.view().and_then(|(all, view)| answer(all, view, asked))?,
+        })
+    }
+    fn around(&mut self, trace: &Trace) -> Result<Rc<taint::around::Around>, String> {
+        around_of(&mut self.around, trace, &self.lifted)
+    }
+    fn shown(&mut self, trace: &Trace, run: usize, has_other: bool) -> Rc<Shown> {
+        if let Some(shown) = self.programs.get(&(run, has_other)) {
+            return shown.clone();
+        }
+        let others = self.other.as_deref().filter(|_| has_other).unwrap_or(&[]);
+        let (all, lifted, explained) = (&mut self.all, &self.lifted, &self.explained);
+        let program = from_trace(all, lifted, explained, (run, others), &Texts { whole: &trace.whole });
+        let rows = listing::rows(all, lifted, explained, &program);
+        let shown = Rc::new(Shown { program, rows });
+        self.programs.insert((run, has_other), shown.clone());
+        shown
+    }
+    /// `{ code, isCertain, why }` of who gave a cell its value, or null if that is not known. The first question that
+    /// only the trace can answer reads it once more, for all cells together.
+    fn put_by(&mut self, trace: &Trace, asked: &[Json]) -> Result<Out, String> {
+        let slot = asked.get(1).and_then(Json::text).ok_or("which slot?")?;
+        let step = asked.get(2).and_then(Json::count).ok_or("at which step?")? as usize;
+        let lifted = self.lifted.clone();
+        let (all, view) = self.view()?;
+        let unknown = || Record::default().with("isCertain", false);
+        let cell = match view.put_by(all, slot, step) {
+            Put::Unknown => return Ok(Out::Null),
+            Put::BuiltIn { code, name } => {
+                let code = code.map(|code| code as usize);
+                return Ok(unknown().with_some("code", code).with("why", name).into());
+            }
+            Put::InTrace(cell) => cell,
+        };
+        if self.puts.is_none() {
+            let held = lifted.states.as_ref().ok_or("nobody wrote down what the VM held")?;
+            let (cells, asked): (Vec<_>, Vec<_>) = who_put::questions(&mut self.all, held).into_iter().unzip();
+            let found = who_put::who_put(&trace.question, trace.host, &asked).map_err(|why| why.to_string())?;
+            self.puts = Some(cells.into_iter().zip(found).collect());
+        }
+        let found = self.puts.as_ref().and_then(|puts| puts.get(&cell)).cloned().flatten();
+        Ok(found
+            .map_or_else(unknown, |one| {
+                let code = one.code.map(|code| code as usize);
+                let about = Record::default().with("code", code).with("isCertain", one.is_certain);
+                about.with_some("why", one.why.as_deref())
+            })
+            .into())
+    }
     fn view(&mut self) -> Result<(&mut Formulas, &mut View), String> {
         if self.view.is_none() {
             let (lifted, explained) = (self.lifted.clone(), self.explained.clone());
@@ -228,6 +425,22 @@ impl Vm {
     }
 }
 
+/// What the code around the VM did with what it gave. That reads the trace once more, and only once.
+fn around_of(
+    known: &mut Option<Rc<taint::around::Around>>,
+    trace: &Trace,
+    lifted: &Lifted,
+) -> Result<Rc<taint::around::Around>, String> {
+    if known.is_none() {
+        let found = sent_around(&trace.question, trace.host, lifted, &is_sent).map_err(|why| why.to_string())?;
+        *known = Some(Rc::new(found));
+    }
+    Ok(known.clone().unwrap_or_default())
+}
+/// Functions that ran without being watched, as `script:start`, and how often
+fn unwatched(all: &[(String, u64)]) -> Out {
+    Out::list(all.iter().map(|(about, count)| Out::list([Out::from(about.as_str()), Out::from(*count as usize)])))
+}
 /// `code`: the number of its function, for whoever has the bytecodes
 fn place(one: &Picker) -> Record {
     let fetch = one

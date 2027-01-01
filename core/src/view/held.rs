@@ -9,15 +9,16 @@
 use super::follow::{place_of_variable, Follower, Found, How as Went, Link};
 use super::moments::{apart, digits, At, Moments};
 use super::out::{Out, Record};
-use super::timeline::Ranks;
 use super::roles::{roles_of, Role};
+use super::timeline::Ranks;
 use crate::explain::Explained;
 use crate::formula::kind::Kind;
 use crate::formula::text::{quoted, Names};
 use crate::formula::{Formulas, Item, F};
 use crate::lifted::{is_it, Id, Key, Lifted, Place};
 use crate::value::{number_of_text, text_of_number, Val};
-use crate::walk::vm_states::{How, PlaceId};
+use crate::walk::vm_states::{How, PlaceId, Write};
+use crate::walk::who_put::Cell;
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -86,6 +87,17 @@ pub struct View {
     follower: Option<Follower>,
     pub(super) ranks: Option<Ranks>,
 }
+/// What the states say of who wrote into a cell when no instruction of the VM did
+pub enum Put {
+    Unknown,
+    /// A built-in function that an instruction called: its number, if it is one of the script, and its name
+    BuiltIn {
+        code: Option<u32>,
+        name: String,
+    },
+    /// Code around the VM: only the trace can tell.
+    InTrace(Cell),
+}
 impl View {
     /// `choices`: what a person says that a slot is. Nothing if the lift does not say what the VM held
     pub fn new(
@@ -128,6 +140,9 @@ impl View {
         }
         let (moments, cells) = (Rc::new(moments), Rc::new(cells));
         Some(View { moments, roles, position, slots, naming, cells, by_object, follower: None, ranks: None })
+    }
+    pub(super) fn steps(&self) -> usize {
+        self.moments.held().states.len()
     }
     pub fn meta(&self) -> Out {
         let (held, lifted) = (self.moments.held(), &self.moments.lifted);
@@ -585,6 +600,26 @@ impl View {
     }
 
     // ---- Where a value came from, and what became of it
+    /// Who gave a cell the value that it has at a step, if no instruction did
+    pub fn put_by(&self, all: &mut Formulas, slot: &str, n: usize) -> Put {
+        let [id] = self.places_of(all, slot, n)[..] else { return Put::Unknown };
+        let states = &self.moments.held().states;
+        let step = match states.writer(id, n) {
+            Some(Write { how: How::BuiltIn(by), .. }) => {
+                return Put::BuiltIn { code: by.code, name: all.written(by.name) };
+            }
+            Some(by) if by.how == How::Outside => by.step,
+            Some(_) => return Put::Unknown,
+            None => match states.places()[id as usize].seen {
+                Some(seen) => seen,
+                None => return Put::Unknown,
+            },
+        };
+        let key = all.written(states.places()[id as usize].name.key);
+        let cell =
+            key.split_once('.').and_then(|(id, name)| Some((id.parse().ok()?, name.encode_utf16().collect(), step)));
+        cell.map_or(Put::Unknown, Put::InTrace)
+    }
     fn follower(&mut self, all: &mut Formulas) -> &mut Follower {
         let (moments, cells) = (self.moments.clone(), self.cells.clone());
         self.follower.get_or_insert_with(|| Follower::new(all, moments, cells))

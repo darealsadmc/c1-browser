@@ -2,10 +2,8 @@
 // a text piece by piece.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { programOf, vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 // r1 = 7; do { r1 = (r1 ^ x) * 31; x = x + 3; r2-- } while (r2); return r1
@@ -29,9 +27,8 @@ const vm = (setup, read, x = 5) => `(function (x) {
   return out;
 })(${x})`;
 const readingFor = async (script) => {
-  const choice = await chooseVm((await traceOf(script))[0], resultOf);
-  const { lifted, explained } = choice.chosen ?? {};
-  return { choice, ...readingOf(choice), code: lifted && decompile(lifted, explained).code };
+  const found = await vmOf((await traceOf(script))[0]);
+  return { ...found.reading, code: programOf(found).code };
 };
 
 // The numbers as bytes, `size` for each, and `add` more so that every byte of a number counts.
@@ -127,8 +124,7 @@ for (const [name, search] of [
   });
 
 test('bytes that the VM works on are read when it reads them', { skip }, async () => {
-  const { choice, state, why, code } = await readingFor(onBytes(5));
-  assert.ok(choice.chosen, why.join('; '));
+  const { state, why, code } = await readingFor(onBytes(5));
   assert.equal(state, 'open', why.join('; ')); // The recording does not say what setUint8() wrote
   assert.match(code, /setInt32\(0, .*\);\n.*getUint8\(3\)/, code);
 });

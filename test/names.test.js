@@ -6,7 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { compile } from '../bench/compile.js';
 import { KnownNames, marked } from '../src/known-names.js';
-import { matchHandlers } from '../src/same-handlers.js';
+import { matchHandlers } from '../src/open-vm.js';
 import { harness } from '../src/verbs.js';
 import { desk } from './desk.js';
 import { skip } from './hook.js';

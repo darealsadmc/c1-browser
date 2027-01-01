@@ -2,9 +2,8 @@
 // out both values before the list gets longer, so `q.push(a, q.length)` is not `q.push(a); q.push(q.length);`.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 const vm = (second) => `(function (x) {
@@ -19,7 +18,7 @@ const vm = (second) => `(function (x) {
 })(5)`;
 const stateOf = async (script) => {
   const [records] = await traceOf(script);
-  return readingOf(await chooseVm(records, resultOf)).state;
+  return (await vmOf(records)).reading.state;
 };
 
 test('two values, the second from another entry', { skip }, async () => {

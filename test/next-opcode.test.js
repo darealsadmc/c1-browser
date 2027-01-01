@@ -2,11 +2,8 @@
 // next one with it (finding 130).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
-import { scriptOf } from '../src/peel.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 // Six times: x = ((x * 3 + 7) & 65535) ^ 21
@@ -37,11 +34,10 @@ const run = (source) => (0, eval)(source); // Our own code, see above
 for (const [name, form] of Object.entries(FORMS)) {
   test(`the next opcode is read by the instruction before: ${name}`, { skip }, async () => {
     const [records] = await traceOf(form(12345));
-    const choice = await chooseVm(records, resultOf);
-    assert.equal(readingOf(choice).state, 'checked');
-    const { lifted, explained } = choice.chosen;
-    assert.equal(explained.score.stepsExplained, explained.score.steps);
-    const { source } = scriptOf(decompile(lifted, explained));
+    const vm = await vmOf(records);
+    assert.equal(vm.reading.state, 'checked');
+    assert.equal(vm.about.score.stepsExplained, vm.about.score.steps);
+    const { source } = vm.script(1);
     assert.ok(source.includes('12345'));
     for (const x of [0, 1, 77, -5, 65535, 1e6]) assert.equal(run(source.replaceAll('12345', x)), run(form(x)));
   });

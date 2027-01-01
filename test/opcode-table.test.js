@@ -7,7 +7,6 @@ import test from 'node:test';
 import { caseNamed } from '../bench/benchmark/cases.js';
 import { withObjects } from '../src/listing-names.js';
 import { Ref } from '../src/shadow.js';
-import { opcodeRows } from '../src/vm-listing.js';
 import { vmOpener } from '../src/vm-recording.js';
 import { skip } from './hook.js';
 import { folderOf } from './vm-loop.js';
@@ -35,7 +34,7 @@ test('every opcode of others is read, and does what its tool calls it', { skip }
     const dir = folderOf(t);
     fs.writeFileSync(path.join(dir, 'vm.js'), script(seen));
     const vm = await vmOpener({ dir })(path.join(dir, 'vm.js'));
-    const rows = opcodeRows(vm, 1);
+    const rows = vm.opcodes(1);
     assert.deepEqual(
       rows.filter((r) => !r.isRead).map((r) => `${r.opcode}: ${r.open}`),
       [],

@@ -2,11 +2,9 @@
 // about a text that the recording does not hold as a whole.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
 import { mostReadText } from '../src/most-read.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { programOf, vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 // h = 1; for (i = 0; i !== 9; i++) h = Math.imul(h, 31) ^ x, by instructions of four numbers. Behind it stands what
@@ -75,10 +73,10 @@ for (const [name, [size, base, take, head = '']] of Object.entries(WAYS))
   test(`a program in pieces of a text is found: ${name}`, { skip }, async () => {
     for (const length of [PROGRAM.length, 2000]) {
       const script = vm(quoted(head + written(size, base, length)), take);
-      const choice = await chooseVm((await traceOf(script(5)))[0], resultOf);
-      const reading = readingOf(choice);
+      const found = await vmOf((await traceOf(script(5)))[0]);
+      const reading = found.reading;
       assert.equal(reading.state, 'checked', `${length}: ${reading.why}`);
-      assert.match(decompile(choice.chosen.lifted, choice.chosen.explained).code, /Math\.imul/);
+      assert.match(programOf(found).code, /Math\.imul/);
       assert.match(reading.detail, new RegExp(String(expected(5))));
     }
   });
@@ -96,8 +94,8 @@ test('a function that the program picks itself is not taken for a read of its te
       case 4: h = h + 3 | 0; break;
     }
   })(${x})`;
-  const { chosen } = await chooseVm((await traceOf(script(5)))[0], resultOf);
-  const { code } = decompile(chosen.lifted, chosen.explained);
+  const found = await vmOf((await traceOf(script(5)))[0]);
+  const { code } = programOf(found);
   assert.match(code, /r1\.call\(/, code);
   assert.doesNotMatch(code, /\.charCodeAt\(/, code);
 });
@@ -107,9 +105,9 @@ test('a text of which a part is missing is not asked for what the program is mad
   for (const first of [0, 1000, 1200]) {
     const text = '0'.repeat(first) + written(2, 16, 2000);
     const script = vm(made(text), `parseInt(T.slice(${first} + n * 2, ${first} + n * 2 + 2), 16)`);
-    const { chosen, ...choice } = await chooseVm((await traceOf(script(5)))[0], resultOf);
-    assert.equal(readingOf({ chosen, ...choice }).state, 'checked', `${first}`);
-    const { code, params } = decompile(chosen.lifted, chosen.explained);
+    const found = await vmOf((await traceOf(script(5)))[0]);
+    assert.equal(found.reading.state, 'checked', `${first}`);
+    const { code, params } = programOf(found);
     assert.doesNotMatch(code, /parseInt|charCodeAt/, code);
     assert.equal(params.length, 1);
     const again = new Function(`return ${code}`)();
@@ -132,7 +130,7 @@ test(
       case 3: return h;
     }
   })(${x})`;
-    const reading = readingOf(await chooseVm((await traceOf(script(5)))[0], resultOf));
+    const reading = (await vmOf((await traceOf(script(5)))[0])).reading;
     assert.equal(reading.state, 'open');
     assert.match(reading.why.join(), /a text of 4000 characters: the recording holds the first 1024/);
   },

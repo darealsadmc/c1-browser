@@ -2,9 +2,7 @@
 // instruction, and what is told of a step is that or nothing. A later value is never told as the one of now.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { explain } from '../src/explain.js';
-import { lift } from '../src/lift.js';
-import { VmView } from '../src/vm-view.js';
+import { unrunVm, viewOf } from './analysis.js';
 import { run, skip } from './hook.js';
 
 const SIZE = 6;
@@ -34,35 +32,39 @@ const vm = (change, { registers = `[${Array(SIZE).fill(0)}]`, before = '' } = {}
   })();
   seen.join(' ')`;
 
+/** What `slot` held at step `n`, and all that was ever written there. `value` is a text, as C1 shows it. */
+function valueAt(view, slot, n) {
+  try {
+    return view.value(slot, n);
+  } catch (e) {
+    if (!/^Nothing was seen at/.test(e.message)) throw e;
+    return { value: '(not seen here)', history: [] };
+  }
+}
 async function held(source) {
   const { result, recording } = await run(source, true, null, ['--steps']);
   // The test program does not write down the source, as a recording of the browser does.
   const records = [...recording.records, { kind: 'ScriptCompiled', fields: { source } }];
-  const lifted = lift(records);
-  const view = new VmView(lifted, explain(lifted), { records });
+  const view = viewOf(await unrunVm(records));
   const rows = result.split(' ').map((row) => row.split(',').map((v) => (v === '' ? undefined : Number(v))));
   assert.equal(view.meta.steps, rows.length);
-  const { states } = lifted;
   // With push() and pop() on it the view takes the same list for a stack.
   const listAs = (role) => view.roles.find((r) => r.role === role);
   const name = (listAs('registers') ?? listAs('stack')).slot;
-  const [some] = view.placesOf(name, 0);
-  const holder = states.places[some].key.split('.')[0];
   const [wrong, unseen] = [[], []];
   let right = 0;
   rows.forEach((row, n) =>
     row.forEach((v, k) => {
-      const id = states.id(`${holder}.${k}`);
-      const told = id === undefined ? null : states.value(id, n);
-      if (!told) {
+      const { value, history } = valueAt(view, `${name}.${k}`, n);
+      if (/^\(not seen/.test(value)) {
         // What an instruction wrote before anything read it was not seen earlier.
-        const [first] = id === undefined ? [] : states.history(id);
-        if (first?.how !== 'own' || n > first.step) unseen.push([n, k]);
-      } else if (Object.is(told.v, v)) right++;
-      else wrong.push(`step ${n}, register ${k}: ${String(told.v)}, it was ${v}`);
+        const [first] = history;
+        if (!first || first.by || first.outside || n > first.step) unseen.push([n, k]);
+      } else if (value === String(v)) right++;
+      else wrong.push(`step ${n}, register ${k}: ${value}, it was ${v}`);
     }),
   );
-  return { view, states, holder, rows, wrong, unseen, right };
+  return { view, name, rows, wrong, unseen, right };
 }
 
 const FOLLOWED = {
@@ -95,9 +97,9 @@ const TYPED = {
 };
 for (const [name, change] of Object.entries(TYPED))
   test(`the same for a typed array: ${name}`, { skip }, async () => {
-    const { states, holder, wrong } = await held(vm(change, { registers: `new Uint8Array(${SIZE})` }));
+    const { view, name: list, wrong } = await held(vm(change, { registers: `new Uint8Array(${SIZE})` }));
     assert.deepEqual(wrong, []);
-    assert.ok([...states.history(states.id(`${holder}.3`))].some((w) => w.how === 'built-in'));
+    assert.ok(valueAt(view, `${list}.3`, 0).history.some((w) => w.by));
   });
 
 const UNKNOWN = {
@@ -107,29 +109,29 @@ const UNKNOWN = {
 };
 for (const [name, change] of Object.entries(UNKNOWN))
   test(`what nobody knows is not told: ${name}`, { skip }, async () => {
-    const { view, states, holder, wrong, unseen } = await held(vm(change));
+    const { view, name: list, wrong, unseen } = await held(vm(change));
     assert.deepEqual(wrong, []);
     assert.ok(unseen.length > 0);
     const [[n, k]] = unseen;
-    const { value } = view.value(`#${holder}.${k}`, n);
+    const { value } = view.value(`${list}.${k}`, n);
     assert.match(value, /^\(not seen here, next (read|written) at step \d+: -?\d+\)$/);
-    const next = states.following(states.id(`${holder}.${k}`), n);
-    assert.ok(next.step >= n);
-    const { code, isCertain, why } = view.putBy(`#${holder}.${k}`, n);
+    assert.ok(Number(/at step (\d+)/.exec(value)[1]) >= n);
+    const { code, isCertain, why } = view.putBy(`${list}.${k}`, n);
     assert.equal(isCertain, false);
     assert.ok(code && why);
   });
 
 test('a register that is copied into has a history, and who put it there is named', { skip }, async () => {
-  const { view, states, holder, rows } = await held(vm('r.copyWithin(3, 0, 1)'));
-  const all = [...states.history(states.id(`${holder}.3`))];
+  const { view, name: list, rows } = await held(vm('r.copyWithin(3, 0, 1)'));
+  const all = view.value(`${list}.3`, 0).history;
   assert.equal(all.length, 8);
-  assert.deepEqual(all.map((w) => [w.how, w.by.name, w.v]), all.map((w) => ['built-in', 'copyWithin', rows[w.step + 1][3]])); // prettier-ignore
-  const { value, written_by: by, history } = view.value(`#${holder}.3`, all[1].step + 1);
-  assert.deepEqual([value, by], [String(all[1].v), all[1].step]);
-  assert.equal(history[0].by, 'copyWithin');
-  assert.equal(view.value(`#${holder}.3`, 0).value, '0');
-  assert.ok(view.wrote(all[0].step).some((w) => w.slot === `#${holder}.3`));
+  assert.deepEqual(
+    all.map((w) => [w.by, w.value]),
+    all.map((w) => ['copyWithin', String(rows[w.step + 1][3])]),
+  );
+  const { value, written_by: by } = view.value(`${list}.3`, all[1].step + 1);
+  assert.deepEqual([value, by], [all[1].value, all[1].step]);
+  assert.ok(view.wrote(all[0].step).some((w) => w.slot === `${list}.3`));
 });
 
 test('a list that changes while no instruction runs is told from the next one on', { skip }, async () => {

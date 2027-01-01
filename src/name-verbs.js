@@ -3,10 +3,8 @@
 import { scriptAt } from './execution-verbs.js';
 import { leftOut } from './held-back.js';
 import { isName, LONGEST_NOTE } from './name-lines.js';
-import { opcodeTable } from './operands.js';
 import { innermost } from './listing-verbs.js';
 import { Places } from './places.js';
-import { shapesOf } from './same-handlers.js';
 import { tokenize } from './tokens.js';
 
 const LINE = /^\s*([\d:']+)\s*=\s*([^:]+?)\s*(?::\s*(.+))?$/s;
@@ -53,11 +51,10 @@ export function nameVerbs({ str, int, open, held, traces, book, byModel, checkRe
     const vm = await traces(script === undefined ? recording : `${recording}:${script}`);
     const own = book.interpreter(vm);
     if (!own) throw new Error('This trace does not hold the text of its script, so a name would belong to nothing');
-    const table = opcodeTable(vm.explained);
-    const ran = table.map((o) => String(o.opcode));
+    const { opcodes: ran, shapes } = vm.shapes;
     const missing = lines.filter((l) => !ran.includes(l.at)).map((l) => l.at);
     if (missing.length) throw new Error(`Opcode ${missing.join(', ')} did not run here. These did: ${ran.join(', ')}`);
-    book.keepShapes(own, shapesOf(table));
+    book.keepShapes(own, shapes);
     return lines.map(({ at, ...l }) => ({ ...l, thing: { kind: 'handler', ...own, opcode: at } }));
   };
   const placesOfScript = (recording, digest) => {

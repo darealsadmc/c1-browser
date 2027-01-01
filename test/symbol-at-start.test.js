@@ -3,12 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import vm from 'node:vm';
-import { chooseVm } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
-import { explain } from '../src/explain.js';
-import { lift } from '../src/lift.js';
-import { resultOf } from '../src/run-script.js';
-import { traceOf } from '../src/step-traces.js';
+import { programOf, wholeVmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 // 1: r = typeof r, 2: r = r + r, 3: goes on elsewhere if r is small, 4: the end. The first program reads register 3 in
@@ -40,12 +35,7 @@ for (const [name, held] of Object.entries(HELD))
     test(`a program that begins with ${name}, ${where}`, { skip }, async () => {
       const source = sourceOf(program, held);
       const script = `${source}(90, 'z', Symbol('own'))`;
-      const [records] = await traceOf(script);
-      const { chosen, others } = await chooseVm(records, resultOf);
-      // With a copy of the whole program, which says what stands where no step came to
-      const [again] = await traceOf(script, (chosen ?? others[0]).dispatch.fetch);
-      const lifted = lift(again);
-      const { code } = decompile(lifted, explain(lifted));
+      const { code } = programOf(await wholeVmOf(script));
       const [mine, asked] = [`(${code})`, source].map((text) => vm.runInNewContext(text));
       const more = held === '7' ? [] : [Symbol('own')];
       for (const a of [90, 7, 60, 0])

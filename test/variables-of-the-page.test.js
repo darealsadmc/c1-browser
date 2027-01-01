@@ -1,16 +1,13 @@
 // VMs that talk to their page through its variables: they read their input from one and write their result to one.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
-import { tryNewInputs } from '../src/trial.js';
+import { programOf, vmOf, wronglyRead } from './analysis.js';
 import { skip } from './hook.js';
 
 const readingFor = async (script) => {
   const [records] = await traceOf(script);
-  return readingOf(await chooseVm(records, resultOf));
+  return (await vmOf(records)).reading;
 };
 const [PUSH, READ, WRITE, ADD, MUL, IF, END] = [1, 2, 3, 4, 5, 6, 7];
 const NAMES = ['input', 'answer', 'other', 'config', 'a'];
@@ -100,10 +97,10 @@ test('what the script sets for its interpreter is no input', { skip }, async () 
 });
 test('what the interpreter gets from elsewhere is one', { skip }, async () => {
   const [records] = await traceOf(ownInPage("JSON.parse('90')"));
-  const { chosen } = await chooseVm(records, resultOf);
-  assert.ok(decompile(chosen.lifted, chosen.explained).params.some(({ value }) => value === 90));
-  assert.doesNotMatch(JSON.stringify(chosen.trial.unchanged), /KEY/); // It was changed
-  assert.ok(chosen.trial.isEnough);
+  const found = await vmOf(records);
+  assert.ok(programOf(found).params.some(({ value }) => value === 90));
+  assert.doesNotMatch(String(found.reading.unchanged), /KEY/); // It was changed
+  assert.equal(found.reading.state, 'checked');
 });
 
 // Here a changed variable does not reach the program, or nothing tells what it does. That has to be said.
@@ -147,13 +144,8 @@ const FAULTS = {
 };
 for (const [name, [from, to]] of Object.entries(FAULTS))
   test(`a wrong program is refuted by the page: ${name}`, { skip }, async () => {
-    const [records] = await traceOf(CHECKED['read and written by its name']);
-    const { lifted, explained } = (await chooseVm(records, resultOf)).chosen;
-    const made = decompile(lifted, explained);
-    const wrong = { ...made, code: made.code.replace(from, to) };
-    assert.notEqual(wrong.code, made.code, made.code);
-    const trial = await tryNewInputs(records, lifted, wrong, resultOf);
-    assert.ok(trial.differs, JSON.stringify(trial));
-    assert.equal(trial.isEnough, false);
-    assert.match(trial.differs.script, /in the variable/);
+    const script = CHECKED['read and written by its name'];
+    const { reading } = await wronglyRead(script, (code) => code.replace(from, to));
+    assert.equal(reading.state, 'differs', reading.why.join('; '));
+    assert.match(reading.differs, /in the variable/);
   });

@@ -11,6 +11,8 @@ pub enum Out {
     Text(Vec<u16>),
     List(Vec<Out>),
     Record(Record),
+    /// JSON already
+    Written(String),
 }
 /// The fields of an object in their order
 #[derive(Clone, Debug, Default)]
@@ -49,6 +51,7 @@ impl Out {
             Out::Number(n) if n.is_finite() => out.push_str(&text_of_number(*n)),
             Out::Number(_) => out.push_str("null"),
             Out::Text(units) => out.push_str(&quoted(units)),
+            Out::Written(json) => out.push_str(json),
             Out::List(all) => {
                 out.push('[');
                 for (n, one) in all.iter().enumerate() {

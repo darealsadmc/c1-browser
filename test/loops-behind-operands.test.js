@@ -3,10 +3,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { asm } from '../bench/input-choices.js';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { programOf, vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 // 2 a most n x1 … xn m: doubles register a and adds one of the n registers, until that is over register m, or `most`
@@ -33,9 +31,8 @@ const vm = (program, x) => `(function (x) {
 const PROGRAM = '1 1 3 1 2 90 1 3 200 b: 2 0 2 2 1 2 3 2 2 9 3 1 0 1 3 3 2 1 4 0 150 b 3 0 2 3 0 1 5 0';
 
 test('operands that a loop reads are known at each address, and the loops behind it stay', { skip }, async () => {
-  const choice = await chooseVm((await traceOf(vm(PROGRAM, 4)))[0], resultOf);
-  assert.ok(choice.chosen, JSON.stringify(readingOf(choice)));
-  const { code } = decompile(choice.chosen.lifted, choice.chosen.explained);
+  const found = await vmOf((await traceOf(vm(PROGRAM, 4)))[0]);
+  const { code } = programOf(found);
   assert.doesNotMatch(code, /unexplained/);
   assert.match(code, /while|for/);
   const run = new Function('stopped', `return ${code}`)(assert.fail); // Our own code

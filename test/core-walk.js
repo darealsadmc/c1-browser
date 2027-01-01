@@ -417,7 +417,7 @@ class Listener {
         this.help((helped) => helped.part(from, start, v));
       },
       counts: (node) => this.hear('counts', [node]),
-      takesAsMany: (count) => this.hear('takesAsMany', [count]),
+      onlyFor: (node) => this.hear('onlyFor', [node]),
       takes: (nodes) => this.hear('takes', nodes),
       makes: (v, f) => {
         this.hear('makes', [], [ofValue(v)]);

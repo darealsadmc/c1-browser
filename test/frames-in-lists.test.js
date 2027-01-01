@@ -2,10 +2,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import vm from 'node:vm';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { programOf, vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 const FRAMES = {
@@ -53,8 +51,7 @@ for (const [frame, code] of Object.entries(FRAMES))
       const source = script(program, code);
       assert.equal(vm.runInNewContext(source), RESULTS[name]);
       const [records] = await traceOf(source);
-      const choice = await chooseVm(records, resultOf);
-      assert.ok(choice.chosen);
-      const text = decompile(choice.chosen.lifted, choice.chosen.explained).code;
-      assert.equal(readingOf(choice).state, 'checked', text);
+      const found = await vmOf(records);
+      const text = programOf(found).code;
+      assert.equal(found.reading.state, 'checked', text);
     });

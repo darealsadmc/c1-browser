@@ -2,10 +2,8 @@
 // before it, also when an entry with the same number is read from it.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { programOf, vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 const script = (does) => (x) => `(function (x) {
@@ -29,10 +27,10 @@ const FORMS = {
 for (const [name, does] of Object.entries(FORMS))
   test(`a list of its own: ${name}`, { skip }, async () => {
     const make = script(does);
-    const choice = await chooseVm((await traceOf(make(6)))[0], resultOf);
-    const { state, why } = readingOf(choice);
+    const vm = await vmOf((await traceOf(make(6)))[0]);
+    const { state, why } = vm.reading;
     assert.match(state, /^(checked|assumed)$/, why.join('; '));
-    const { code, params } = decompile(choice.chosen.lifted, choice.chosen.explained);
+    const { code, params } = programOf(vm);
     for (const x of [6, 0, 41, -3]) {
       const given = params.map(({ value }) => (value === 6 ? x : value));
       assert.equal((0, eval)(`(${code})`)(...given), (0, eval)(make(x)), `${x}\n${code}`);

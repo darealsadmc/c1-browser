@@ -1,11 +1,8 @@
 // A small VM with one instruction that a test chooses, in both forms that interpreters have, and what its program gives
 // for other inputs than the recorded ones.
 import vm from 'node:vm';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
-import { peeled } from '../src/peel.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { given, programOf, vmOf } from './analysis.js';
 
 // 1: what a handler does with two registers, 2: both as one text, 3: the end. The first register holds a list, the two
 // behind it hold numbers.
@@ -46,14 +43,9 @@ export const WITH_STACK = {
 const show = (inputs) => inputs.map((v) => JSON.stringify(v)).join(', ');
 export const answer = (source, inputs) => vm.runInNewContext(`${source}(${show(inputs)})`);
 // The program with other values for what it was given: these are the recorded ones, which are all different.
-export function runs({ made, lifted }, inputs, recorded) {
-  const values = recorded.slice(1);
-  const params = made.params.map((p) => {
-    const n = values.indexOf(p.value);
-    if (n >= 0) return { ...p, value: inputs[n + 1] };
-    return p;
-  });
-  const { lines, call } = peeled({ ...made, params }, lifted.globals);
+export function runs({ found }, inputs, recorded) {
+  const lines = given(found, recorded.slice(1), inputs.slice(1)).split('\n');
+  const call = lines.pop();
   // The objects of the recording are o1, o2, … The list is one of them if it was read, and another one can hold all
   // three.
   const objects = [...new Set(lines.join('\n').match(/\bo\d+\b/g))].join(', ');
@@ -68,9 +60,8 @@ export function runs({ made, lifted }, inputs, recorded) {
 }
 export async function read(source, recorded) {
   const [records] = await traceOf(`${source}(${show(recorded)})`);
-  const choice = await chooseVm(records, resultOf);
-  if (!choice.chosen) return { state: 'none' };
-  const { lifted, explained } = choice.chosen;
-  const { state, why } = readingOf(choice);
-  return { state, why, lifted, made: decompile(lifted, explained) };
+  const found = await vmOf(records);
+  if (found.isNone) return { state: 'none' };
+  const { state, why } = found.reading;
+  return { state, why, found, made: programOf(found) };
 }

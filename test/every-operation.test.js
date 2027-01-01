@@ -1,10 +1,8 @@
 // Each operation of a VM is recorded with one value, and its decompiled program has to be right for all others.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { decompile } from '../src/decompile.js';
-import { explain } from '../src/explain.js';
-import { lift } from '../src/lift.js';
 import { traceOf } from '../src/step-traces.js';
+import { programOf, unrunVm } from './analysis.js';
 import { skip } from './hook.js';
 
 const VALUES = [
@@ -63,8 +61,7 @@ for (const seen of [3, '7', null]) {
     const wrong = [];
     for (const does of DOES) {
       const [records] = await traceOf(vm(does, written(seen)));
-      const lifted = lift(records);
-      const { code, params } = decompile(lifted, explain(lifted));
+      const { code, params } = programOf(await unrunVm(records));
       const at = params.findIndex((p) => Object.is(p.value, seen));
       if (at < 0) {
         wrong.push(`${does}: the input is no parameter\n${code}`);
