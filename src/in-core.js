@@ -4,12 +4,12 @@
 import { TooMuch, begins, outside } from './limit.js';
 import { Buffer, collect, CORE_KEEPS, coreAt, readCore } from './platform.js';
 
-const VERBS = ['decoders', 'dispatcher', 'follow'];
+const VERBS = ['decoders', 'dispatcher', 'follow', 'slice'];
 const SPARE = 0.1; // Of what a question may use: what a core may hold before it
 const NOWHERE = 2 ** 32 - 1; // For a group of a pattern that found nothing
 let known = { at: null, module: null }; // The core that was read last
 let idle = null; // One that has nothing to do
-let now = null; // What is worked on: { steps, goesOn, asks }
+let now = null; // What is worked on: { steps, goesOn, asks, does }
 
 // Where a pattern finds something, for one that core/src/regexp.rs does not know: for each time how many groups it has,
 // the whole counted as one, and where each begins and ends.
@@ -67,6 +67,7 @@ function begun(at) {
         places = numbersOf(fields);
         return places.length;
       },
+      does: (from, size) => now.does(Buffer.from(exports.memory.buffer, from >>> 0, size >>> 0)),
       found(to) {
         new Uint32Array(exports.memory.buffer, to >>> 0, places.length).set(places);
         places = [];
@@ -77,8 +78,9 @@ function begun(at) {
 }
 /**
  * { answer, ended } of the core to a question, or { why } it gave none. `question`: bytes. `steps`: those of the trace.
- * `stages`: for whoever waits, what each walk through the trace is called. `ended`: words for where it stopped early.
- * `asks`: is asked about each text that is handed out, see followFrom() of src/core.js.
+ * `stages`: for whoever waits, what each walk through the trace is called, or { behind } for work that comes after
+ * them: an end there gives no answer and throws. `ended`: words for where it stopped early. `asks` is asked about each
+ * text that is handed out, see followFrom() of src/core.js, and `does` hears what sliceFrom() there explains.
  */
 export function askCore(...question) {
   const said = ask(...question);
@@ -89,7 +91,7 @@ export function askCore(...question) {
   }
   return said;
 }
-function ask(verb, question, steps, stages, asks) {
+function ask(verb, question, steps, stages, { asks, does } = {}) {
   const place = coreAt();
   if (!place) return { why: 'there is no c1-core.wasm' };
   try {
@@ -105,9 +107,12 @@ function ask(verb, question, steps, stages, asks) {
       now = {
         steps,
         asks,
+        does,
         goesOn(look, where, bytes) {
-          if (look !== last) begins(stages[(last = look)]);
-          return goesOn(where, bytes);
+          const { behind } = stages[look];
+          if (look !== last) begins(behind ?? stages[look]);
+          last = look;
+          return behind ? goesOn.behind(behind, bytes) : goesOn(where, bytes);
         },
       };
       try {

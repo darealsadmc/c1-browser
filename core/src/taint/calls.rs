@@ -38,6 +38,7 @@ impl At<'_, '_, '_> {
         let mut code = if callee.is_ref() { callee } else { Val::Undefined };
         let mut receiver = all.first().copied();
         let mut given: Vec<Of> = all.get(1..).unwrap_or(&[]).to_vec();
+        let mut is_spread = false;
         let word = self.call_name(Of::walk(node)).to_string();
         if self.is_native(code) && matches!(word.as_str(), "call" | "apply") {
             let is_direct = self.s.is_code(self.v_of(receiver));
@@ -47,11 +48,13 @@ impl At<'_, '_, '_> {
             if self.s.is_code(first) {
                 code = first;
                 receiver = on;
-                given = if word == "call" { more } else { self.listed(more.first().copied()) };
+                let list = more.first().copied().filter(|_| word == "apply");
+                given = if word == "call" { more } else { self.listed(list) };
+                is_spread = list.is_some() && given.first().copied() == list;
             }
         }
         let name: Rc<str> = if self.is_native(code) { self.s.about(code).into() } else { "".into() };
-        let target = Rc::new(Target { code, facts: Facts::of(&name), name, receiver, given });
+        let target = Rc::new(Target { code, facts: Facts::of(&name), name, receiver, given, is_spread });
         self.t.notes.targets.insert(node, target.clone());
         target
     }

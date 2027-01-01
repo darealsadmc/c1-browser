@@ -75,6 +75,8 @@ pub(super) struct Target {
     pub facts: Facts,
     pub receiver: Option<Of>,
     pub given: Vec<Of>,
+    /// The last one is a list of arguments, which is not known entry by entry.
+    pub is_spread: bool,
 }
 pub(super) struct Regex {
     pub source: Vec<u16>,
@@ -258,6 +260,8 @@ pub struct Taint {
     /// The step in which the script wrote a field, or without a name in which it made the object
     pub(super) written: Table<(Holder, Option<Key>), u64>,
     pub(super) vm: Option<super::vm::Vm>,
+    /// What happened to values and objects, if the calculations behind something are asked for
+    pub(super) history: Option<Box<super::history::History>>,
     pub(super) finds: Finder,
 }
 
@@ -341,6 +345,7 @@ impl Taint {
             runs: Default::default(),
             written: Table::default(),
             vm,
+            history: None,
             finds,
         }
     }
@@ -360,6 +365,7 @@ impl Taint {
         all.extend(self.symbols.values().chain(self.caught.values()).chain(self.counts.values()));
         all.extend(self.touched.values().flat_map(|touched| [touched.whole, touched.entry]));
         all.extend(self.together.iter().flat_map(|one| one.node.into_iter().chain(one.entry.map(|(entry, _)| entry))));
+        all.extend(self.history.iter().flat_map(|history| history.nodes()));
         all.extend(self.thrown);
         all.extend(self.over.values().flatten().map(|over| over.by));
         all.extend(self.around.values().map(|(by, _)| *by));
@@ -436,6 +442,9 @@ impl Taint {
             starts,
         } = &mut self.notes;
         when.swept(nodes);
+        if let Some(history) = &mut self.history {
+            history.swept(nodes, &self.store);
+        }
         step.swept(nodes);
         flags.swept(nodes);
         by.swept(nodes);

@@ -10,7 +10,7 @@ import { Inner, literalContents } from './literal-contents.js';
 import { bothLongTexts, longTexts } from './long-texts.js';
 import { MadeFunctions } from './made-functions.js';
 import { neverRan } from './other-ways.js';
-import { codesOf, givePage, pageOf, Ref, stepsOf } from './shadow.js';
+import { codesOf, givePage, OTHER, pageOf, Ref, stepsOf } from './shadow.js';
 import { STANDARD } from './standard.js';
 
 const MAGIC = 0x34573143;
@@ -236,10 +236,24 @@ class Reader {
   text() {
     return this.#texts[this.number()];
   }
+  /** A text, or null for none */
+  name() {
+    const [isThere, text] = [this.number() === 1, this.text()];
+    return isThere ? text : null;
+  }
+  real() {
+    return this.#view.getFloat64((this.#at += 8) - 8, true);
+  }
+  // OTHER for an object, and for what the trace does not hold. A text that it cut is a Ref, as src/shadow.js has it.
   value() {
     const kind = this.number();
-    if (kind === 4) return this.#view.getFloat64((this.#at += 8) - 8, true);
-    return kind === 5 ? this.text() : [undefined, null, false, true][kind];
+    if (kind === 4) return this.real();
+    if (kind === 5) return this.text();
+    if (kind === 6) return OTHER;
+    if (kind === 7) return BigInt(this.text());
+    if (kind !== 8) return [undefined, null, false, true][kind];
+    const [id, length] = [this.long(), this.long()];
+    return Object.assign(new Ref(id, 'text', this.text()), { length });
   }
   many(read) {
     return Array.from({ length: this.number() }, () => read());
@@ -247,13 +261,13 @@ class Reader {
 }
 
 const BEFORE = 'before'; // As src/by-name.js calls a variable that nobody was seen writing
-const VERSION = 6; // Of question and answer. core/src/walk/search.rs has the same, or it says so and gives no answer
+const VERSION = 7; // Of question and answer. core/src/walk/search.rs has the same, or it says so and gives no answer
 const LOOKS = ['dispatcher, first look, in Rust', 'dispatcher, second look, in Rust'];
 const WHOLE = 2 ** 53; // More steps than any trace has
 const NOTHING_BEFORE = 7; // What other questions say of earlier walks: see questionOf()
 const asked = new WeakMap(); // Records -> { decoders, dispatcher }: who looked for them, and why it was not the core
-function ask(records, verb, to, stages, asks) {
-  const { answer, why, ended } = askCore(verb, to.all(), stepsOf(records), stages, asks);
+function ask(records, verb, to, stages, host) {
+  const { answer, why, ended } = askCore(verb, to.all(), stepsOf(records), stages, host);
   if (!asked.has(records)) asked.set(records, {});
   asked.get(records)[verb] = why && !ended ? `JavaScript, because ${why}` : 'Rust';
   return { from: answer && new Reader(answer), ended };
@@ -439,8 +453,8 @@ function readDispatch(from, records, codes) {
  *   sources  reading -> how it went in, where the text around the field is known
  *   put      the function that put it there: { script, start, end, name, callers, writes }, the one that called it
  *            first. `writes`: that was a field of an object
- *   reads    the calls that gave its readings: [{ name, v, by }], or null when there are too many. `v` is undefined
- *            for an object as well, and for what the trace does not hold
+ *   reads    the calls that gave its readings: [{ name, v, by }], or null when there are too many. `v` is OTHER of
+ *            src/shadow.js for an object, and for what the trace does not hold
  *
  * `vm`: { strangers, runs } of a lift. Then what the VM made is the only source, `the VM`, and those that it handed out
  * itself are `inVm`. `refused`: searches with a pattern that nobody could read.
@@ -465,9 +479,100 @@ export function followFrom(records, { most = 0, asks, vm } = {}) {
     if (fields) known.set(handed.text, fields);
     return fields;
   };
-  const { from, ended } = ask(records, 'follow', to, ['following values, in Rust'], asks && fieldsOf);
+  const { from, ended } = ask(records, 'follow', to, ['following values, in Rust'], { asks: asks && fieldsOf });
   if (!from) return null;
   return { ...readFollowed(from, records, codes, known), ...(ended && { ended: `${ended}. ${REST}` }) };
+}
+const BEHIND = 'the calculations behind what was sent';
+// What core/src/taint/slice.rs says while it makes a list of calculations, in the order of `Say` there. `again` does
+// them: `Again` of src/source-slice.js. Each gives the number that the core waits for.
+const SAID = [
+  (from, again) => again.begins(),
+  (from, again) => again.chooses(from.many(() => ({ to: from.text() }))),
+  (from, again) => again.line(readCall(from, again), from.value(), from.real(), from.real()),
+  (from, again) => again.written(from.number(), new Set(from.many(() => String(from.value())))),
+  (from, again) => {
+    const [name, v, sources] = [from.name(), from.value(), from.many(() => from.text())];
+    return again.input(name, v, { from: sources, time: from.real() }, from.number() === 1);
+  },
+  (from, again) => {
+    if (from.number()) return again.object(readCall(from, again), from.number(), from.real());
+    const first = from.many(() => [from.value(), from.value()]);
+    const isList = from.number() === 1;
+    const [kind, size, object] = [from.name(), from.number(), from.number()];
+    return again.list({ first, isList, kind, size, object }, from.number(), from.real());
+  },
+  (from, again) => again.changes(readCall(from, again), from.real()),
+  (from, again) => again.stores(readArgs(from, again), from.real()),
+  (from, again) => {
+    const line = readCall(from, again);
+    const [op, end] = [from.text(), from.real()];
+    const [last, before, isLength] = [from.number() === 1, from.number() === 1, from.number() === 1];
+    return again.ends(line, { op, end, last, before }, isLength, from.value());
+  },
+  (from, again) => again.shows(from.number()),
+];
+const readArgs = (from, again) =>
+  from.many(() => (from.number() ? { s: again.made(from.number()) } : { c: from.value() }));
+function readCall(from, again) {
+  const [op, name] = [from.text(), from.name()];
+  const isSpread = from.number() === 1;
+  return { op, args: readArgs(from, again), ...(name && { name }), ...(isSpread && { isSpread }) };
+}
+/**
+ * The calculations behind what the script of these records of one thread handed out, as sliceOf() gives them in
+ * src/source-slice.js, or null if none of it is what `is(text)` accepts. Undefined: the core did not say it. `again`
+ * does each calculation, and keeps the lists of them.
+ */
+export function sliceFrom(records, is, again) {
+  const codes = codesOf(records);
+  const to = questionOf(records, [...codes.values()]);
+  to.long(stepsOf(records).length);
+  const host = { asks: ({ text }) => is(text) && [], does: (bytes) => heard(new Reader(bytes), again) };
+  const stages = ['following values, in Rust', { behind: BEHIND }];
+  const { from, ended } = ask(records, 'slice', to, stages, host);
+  if (!from) return undefined;
+  const kind = from.number();
+  if (kind === TOO_LONG) throw new Error('More than 200000 calculations made this');
+  const slice = kind ? readSlice(from, codes, again) : null;
+  readForTheNext(from, records);
+  return slice && { ...slice, ended: ended && `${ended}. ${REST}` };
+}
+const TOO_LONG = 2;
+const heard = (from, again) => SAID[from.number()](from, again);
+function readSlice(from, codes, again) {
+  const [odd, steps] = [from.long(), from.long()];
+  const { lines, inputs, bytes } = again.goesTo(from.number());
+  const [result] = readArgs(from, again);
+  const isText = from.number() === 1;
+  const to = from.text();
+  const pieces = isText
+    ? from.many(() => {
+        const piece = { text: from.text(), from: from.number() };
+        from.number(); // No steps were asked for
+        return piece;
+      })
+    : undefined;
+  const decisions = from.many(() => {
+    const { number, script, start, name } = codes.get(from.number());
+    const place = `${number}:${from.number()}`;
+    return { place, script, start, name, answer: from.number() === 1, time: from.real(), made_of: from.number() };
+  });
+  const limits = from.many(() => {
+    const [op, line] = [from.text(), again.made(from.number())];
+    const all = from.many(() => {
+      const ask = { time: from.real(), count: from.real(), answer: from.number() === 1 };
+      return { ...ask, decision: decisions[from.number()] };
+    });
+    return { op, all, line };
+  });
+  const own = from.number();
+  const sets = from.many(() => new Map(from.many(() => [from.text(), HOW[from.number()]])));
+  for (const piece of pieces ?? []) piece.from = sets[piece.from];
+  for (const one of decisions) one.made_of = [...sets[one.made_of].keys()];
+  const text = pieces?.map((p) => p.text).join('');
+  const sources = [...sets[own].keys()];
+  return { lines, inputs, result, limits, decisions, to, text, pieces, bytes, odd, steps, sources };
 }
 const HOW = [undefined, 'choice', 'maybe', 'value'];
 const NOBODY = 2 ** 32 - 1; // In the place of a value
