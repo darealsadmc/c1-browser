@@ -1,5 +1,5 @@
-//! A script with everything that is read in its text more than once: its tree, its variables and where the functions are
-//! that V8 names in a recording.
+//! A script with all that is read in its text more than once: its tree, its variables and where the functions are that
+//! V8 names in a recording.
 
 use super::scopes::{is_function, Scopes};
 use super::tree::{is, Field, Id, Kind, Tree, What};
@@ -29,8 +29,8 @@ impl<'a> Script<'a> {
         }
         Ok(Script { text, tree, scopes, functions, classes })
     }
-    /// The function that V8 has begin and end there, or the script if that is all of it. For V8 a function begins at its
-    /// parameters.
+    /// The function that V8 has begin and end there, or the script if that is all of it. For V8 a function begins at
+    /// its parameters.
     pub fn at(&self, start: u32, end: u32) -> Option<Id> {
         if start == 0 && end as usize == self.text.len() {
             return Some(self.tree.root);
@@ -53,8 +53,8 @@ impl<'a> Script<'a> {
         };
         self.functions.get(&end)?.iter().copied().find(begins)
     }
-    /// What V8 runs as one function between the two: a function, the script, or the values of the fields of a class that
-    /// every object gets, or those of the class itself with its `static { }`. What each of those holds.
+    /// What V8 runs as one function between the two: a function, the script, or the values of the fields that every
+    /// object of a class gets, or those of the class itself with its `static { }`.
     pub fn run_at(&self, start: u32, end: u32) -> Vec<Id> {
         if let Some(id) = self.at(start, end) {
             return vec![id];

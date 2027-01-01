@@ -1,4 +1,4 @@
-//! c1-compare in-source FILE: what the text of the scripts says beside their bytecodes, for test/core-in-source.test.js.
+//! c1-compare in-source FILE: what the text of scripts says beside their bytecodes, for test/core-in-source.test.js.
 //! Each line has `code`, the file with the bytecodes, and `sources`, [[number of the script or null, its text] …].
 
 use crate::entry::{list, text};

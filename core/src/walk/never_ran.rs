@@ -1,8 +1,8 @@
 //! What the functions of a script write that never ran, `neverRan` of src/other-ways.js. V8 compiles no function before
 //! it runs, so the recording has no bytecodes of these, and they are read in the text of the script.
 //!
-//! Not seen: writes with a calculated name, `box[k] = 1`, what `Object.assign` takes out of an object that is not written
-//! there, and scripts whose text is missing.
+//! Not seen: writes with a calculated name, `box[k] = 1`, what `Object.assign` takes out of an object that is not
+//! written there, and scripts whose text is missing.
 
 use super::code::Code;
 use crate::source::scopes::is_function;
