@@ -166,6 +166,8 @@ export class OpenCore {
   #core = begun(coreAt());
   #traces = []; // By their numbers
   #last = 0;
+  /** Whether something broke off in the middle of an answer. Nothing it holds can be trusted then. */
+  isBroken = false;
   // `name`: a function of core/wasm/src/lib.rs. `stage`: for whoever waits
   #call(name, bytes, stage, ...how) {
     let size;
@@ -190,6 +192,10 @@ export class OpenCore {
         write(this.#core, bytes);
         size = this.#core.exports[name](...how);
       });
+    } catch (e) {
+      this.isBroken = true;
+      if (!(e instanceof WebAssembly.RuntimeError || e instanceof RangeError)) throw e;
+      throw new Error(`C1 made a fault while ${stage} (${e.message}). Opened again, the VM can be asked as before`, { cause: e }); // prettier-ignore
     } finally {
       this.#core.now = null;
       begins(before);

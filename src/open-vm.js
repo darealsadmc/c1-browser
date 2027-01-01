@@ -138,6 +138,10 @@ export class OpenVm {
   get reading() {
     return this.about.reading;
   }
+  /** Whether it has to be opened again before it can answer */
+  get isBroken() {
+    return this.#trace.core.isBroken;
+  }
   get runs() {
     return this.about.runs.length;
   }

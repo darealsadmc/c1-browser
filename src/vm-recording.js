@@ -13,8 +13,11 @@ const MOVED =
 const openTraces = new WeakMap(); // Records -> { key, trace }
 function opened(records, fetch) {
   const key = JSON.stringify(fetch ?? null);
-  if (openTraces.get(records)?.key !== key) openTraces.set(records, { key, trace: new OpenTrace(records, { fetch }) });
-  return openTraces.get(records).trace;
+  const known = openTraces.get(records);
+  if (known?.key === key && !known.trace.core.isBroken) return known.trace;
+  const trace = new OpenTrace(records, { fetch });
+  openTraces.set(records, { key, trace });
+  return trace;
 }
 
 // Traces twice: the second time with a copy of the program, once it is known which bytecode reads it. `trace` runs
@@ -138,7 +141,7 @@ export function vmOpener(store, hidden = () => [], alone = (job) => job(), resol
   ) => {
     const at = resolve(source);
     const key = keyOf(at, dispatcher, thread, layer, layer > 1 ? run : 0, fetch, [...choices], ways);
-    const isOpen = last?.key === key && (!last.until || last.until === until?.key);
+    const isOpen = last?.key === key && !last.vm.isBroken && (!last.until || last.until === until?.key);
     if (!isOpen) {
       const { records, threads, notes, browser, isCut } = await recordsOf(at, { thread, dispatcher, fetch, until });
       const again = async (tag) => (await recordsOf(at, { thread, fetch: tag, until })).records;

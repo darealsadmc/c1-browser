@@ -5,7 +5,9 @@ import { compile } from '../bench/compile.js';
 import { decodersOf } from '../src/decoders.js';
 import { TooMuch, watched } from '../src/limit.js';
 import { traceOf } from '../src/step-traces.js';
+import { harness } from '../src/verbs.js';
 import { isRecorded, programOf, vmOf } from './analysis.js';
+import { desk } from './desk.js';
 import { skip as noCore } from './core.js';
 import { skip } from './hook.js';
 
@@ -81,6 +83,24 @@ test('one that is stopped before anything was found says so', { skip }, async ()
     );
     await assert.rejects(reading, (e) => e instanceof TooMuch && /^Stopped at step \d+ of the trace/.test(e.message));
   }
+});
+
+test('a VM whose answer broke off is opened again for the next question', { skip }, async (t) => {
+  const { store, file } = desk(t);
+  const { call } = harness(store);
+  const asked = { recording: file('a.js', compile(CODE, { seed: 3 }).source([40])), show: 'code' };
+  const { code } = await call('vm', asked);
+  // Whoever waits throws in the middle of a walk, as a fault of the core would end it.
+  const broken = heard(
+    () => call('vm', { ...asked, dispatcher: 1 }),
+    (now) => {
+      if (now.stage === STAGES[1]) throw new Error('broke off');
+      return 0;
+    },
+  );
+  await assert.rejects(broken, /broke off/);
+  assert.equal((await call('vm', { ...asked, dispatcher: 1 })).code.text, code.text);
+  assert.equal((await call('vm', asked)).code.text, code.text);
 });
 
 // Whether the core is there decides which of them looks for decoders and for the dispatcher.
