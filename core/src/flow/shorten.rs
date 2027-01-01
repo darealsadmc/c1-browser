@@ -56,6 +56,9 @@ impl Places<'_> {
     /// Changes the blocks and gives which places the function `main` finds when it starts. `takes`: the parameters of
     /// the functions that have variables of their own
     pub fn shorten(&mut self, functions: &mut [Function], main: Id, takes: &HashMap<Id, Vec<F>>) -> Vec<F> {
+        for f in functions.iter().flat_map(|one| &one.blocks).flat_map(|b| b.end.formulas()) {
+            self.see_read(f);
+        }
         self.see(functions.iter().flat_map(|one| &one.blocks).flat_map(|b| &b.body));
         self.drop_unseen(functions, None, &[]);
         for _ in 0..MOST_ROUNDS {
@@ -302,7 +305,7 @@ impl Places<'_> {
     }
     /// Whether the call of the last statement can stand in what the block returns: nothing there may be looked up
     /// before it that it could change.
-    fn can_return(&self, b: &Block, n: usize) -> bool {
+    fn can_return(&mut self, b: &Block, n: usize) -> bool {
         let s = &b.body[n];
         let End::Last(super::Last { returns: Some(f), .. }) = &b.end else { return false };
         let is_last = n + 1 == b.body.len() && !s.is_wild && s.runs.is_none() && is_call(self.all.kind(s.f));
@@ -363,15 +366,14 @@ impl Places<'_> {
     }
     /// Whether a call can stand where its result is used: it is always made there, and nothing is looked up before it
     /// that it could change
-    fn is_in_turn(&self, formulas: &[F], place: F) -> bool {
+    fn is_in_turn(&mut self, formulas: &[F], place: F) -> bool {
         let Before::Is(before) = self.worked_out_before(formulas, place) else { return false };
-        let is_left = |g: F| {
+        before.into_iter().flat_map(|f| self.all.within(f)).collect::<Vec<F>>().into_iter().all(|g| {
             if self.all.is_place(g) {
                 return self.is_own(g) || self.is_standard(g);
             }
-            !self.all.is(g, Kind::INVOKE) && !self.looks_through(g)
-        };
-        before.into_iter().all(|f| self.all.within(f).into_iter().all(is_left))
+            !self.all.is(g, Kind::INVOKE) && self.whole_of(g).is_empty()
+        })
     }
     /// Whether a call can move into the next statement: nothing there may be done or looked up before it that it could
     /// change.
@@ -400,12 +402,12 @@ impl Places<'_> {
     }
     fn uses_of(&mut self, b: &Block, n: usize, round: &Round) -> Uses {
         let s = &b.body[n];
-        let is_input = |g: &F| match self.all.kind(*g) {
+        let mut inputs: Vec<F> = self.all.within(s.f).into_iter().collect();
+        inputs.retain(|g| match self.all.kind(*g) {
             Kind::VAR => true,
             Kind::CELL if !self.is_standard(*g) => true,
-            _ => self.looks_through(*g),
-        };
-        let inputs: Vec<F> = self.all.within(s.f).into_iter().filter(is_input).collect();
+            _ => !self.whole_of(*g).is_empty(),
+        });
         let is_shared = inputs.iter().any(|g| !self.all.is_place(*g) || !self.is_own(*g));
         let mut out = Uses { all: Vec::new(), is_shared, is_ended: false, is_clear: true, is_hidden: false };
         for (at, o) in b.body.iter().enumerate().skip(n + 1) {

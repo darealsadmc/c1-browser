@@ -14,7 +14,6 @@ const SIGNS = '+ + + - * ^ & >>> == === != < >= && ||'.split(' ');
 const CALLS = ['log', 'touch'].map((name) => ['global', name]);
 const NOTHING = num(undefined);
 const LONGEST = 5000; // Letters of a text and entries of a list, which a loop can double in each round
-const LISTS_ARE_READ = false; // `list + 1` reads the whole list, which src/flow.js does not know yet: #512
 
 /** The program that a VM reads: a list which nothing writes to */
 export const CODE = Object.freeze([3, 1, 4, 1, 5, 9, 2, 6]);
@@ -23,8 +22,8 @@ const EVALUATED = ['q', 'qz', 'zq', 'qqz'];
 /** What a place always holds */
 const GIVEN = [[v('r0'), num(24)]];
 
-/** `{ entry, functions: Map id -> blocks }` for a seed */
-export function programOf(seed) {
+/** `{ entry, functions: Map id -> blocks }` for a seed. `withLists`: also calculations with a whole list, `list + 1` */
+function programOf(seed, withLists) {
   const { below, pick } = randomFrom(seed);
   let helpers = 10;
   const constant = () => num(pick([0, 1, 2, 3, 5, -1, 'x', 'length', '1', true, undefined]));
@@ -165,6 +164,20 @@ export function programOf(seed) {
     if (!below(3)) more.splice(below(more.length), 0, statement([]));
     return [{ to, f: start }, ...more];
   };
+  // A calculation with a whole list, whose result is used when the list holds something else
+  const calculated = () => {
+    const [list, to] = [v(pick(LISTS)), v(pick(['t1', 't2']))];
+    const held = pick([list, list, v('r1'), ['cell', OWN[0], num(1)]]);
+    const f = pick([
+      ['+', held, num('x')],
+      ['==', num('1'), held],
+      ['*', held, num(2)],
+      ['cell', v('heap'), held],
+    ]);
+    const start = held === list ? [] : [{ to: held, f: list }];
+    const change = { to: ['cell', list, num(below(2))], f: pick([formula(1), num(1)]) };
+    return [...start, { to, f }, change, { to: v('s0'), f: ['+', to, num('y')] }];
+  };
   const made = (id, ids) => {
     const names = Array.from({ length: 2 + below(5) }, (_, n) => `${id}${n}`);
     const last = () => (id === 'main' ? { returns: formula(2) } : { back: true });
@@ -181,6 +194,7 @@ export function programOf(seed) {
       if (!below(4)) body.splice(below(body.length + 1), 0, ...longer());
       if (!below(4)) body.push(...letters());
       if (!below(4)) body.push(...hashed());
+      if (withLists && !below(4)) body.push(...calculated());
       for (const s of body) if (s.f[0] === 'run') s.fn = s.f[1];
       return { id: name, body, end: below(2) ? { test: formula(2), yes: goes(n), no: goes(n) } : goes(n) };
     });
@@ -220,9 +234,9 @@ export function programOf(seed) {
   return { entry: entryOf, functions };
 }
 
-/** So many of them from a seed on, each in a range of its own */
-export function* cases(seed, count) {
-  for (let n = 0; n < count; n++) yield { seed: seed * 100_000 + n, program: programOf(seed * 100_000 + n) };
+/** So many of them from a seed on, each in a range of its own. `withLists`: see programOf() */
+export function* cases(seed, count, { withLists = false } = {}) {
+  for (let n = seed * 100_000; n < seed * 100_000 + count; n++) yield { seed: n, program: programOf(n, withLists) };
 }
 /** As `c1-compare flow` reads it */
 export const lineOf = ({ entry, functions }, seed) => {
@@ -281,9 +295,13 @@ class Thrown extends Error {}
 
 /**
  * What a program does, or null if it takes too long. `isUnset`: whether a place begins with something else. `nested`:
- * Map id -> nested code of a function, which runs instead of its blocks.
+ * Map id -> nested code of a function, which runs instead of its blocks. `withLists`: a calculation with a
+ * list reads what is in it.
  */
-export function behaviour({ entry, functions: given }, { most = 150, isUnset = () => false, nested } = {}) {
+export function behaviour(
+  { entry, functions: given },
+  { most = 150, isUnset = () => false, nested, withLists = false } = {},
+) {
   const functions = new Map([...given].map(([id, all]) => [id, all.map((b) => ({ ...b, body: inPushes(b.body) }))]));
   const log = [];
   const lists = { mem: [1, 2, 3], heap: ['x', 4], p: [7], stack: [5, 6, 7, 8] };
@@ -300,7 +318,7 @@ export function behaviour({ entry, functions: given }, { most = 150, isUnset = (
     for (const list of [lists.mem, lists.heap, lists.p, ...given.filter(isList)]) list[0] = `t${log.length}`;
     return log.length;
   };
-  const single = (x) => (isList(x) && !LISTS_ARE_READ ? 'a list' : x);
+  const single = (x) => (isList(x) && !withLists ? 'a list' : x);
   const entriesOf = (x) => (Array.isArray(x) ? [...x] : []);
   const value = (f) => {
     const [kind, a] = f;

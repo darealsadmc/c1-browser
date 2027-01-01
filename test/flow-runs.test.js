@@ -13,17 +13,18 @@ const COUNT = Number(process.env.C1_COUNT ?? 3000);
 const SEED = Number(process.env.C1_SEED ?? 1);
 const isUsual = !process.env.C1_SEED;
 const STORED = 1000;
+const withLists = true;
 const textOf = JSON.stringify;
 
-const all = [...cases(SEED, COUNT)].map((one) => ({ ...one, line: lineOf(one.program, one.seed) }));
-const answers = skip ? [] : answersOf('flow', all.map(({ line }) => line)); // prettier-ignore
+const all = [...cases(SEED, COUNT, { withLists })].map((one) => ({ ...one, line: lineOf(one.program, one.seed) }));
+const answers = skip ? [] : answersOf('flow', all.map(({ line }) => line), { C1_REPAIRED: '1' }); // prettier-ignore
 const sizeOf = (functions) => [...functions.values()].flat().reduce((sum, b) => sum + b.body.length, 0);
 
 test('random programs do the same when they are shorter', { skip }, (t) => {
   const wrong = [];
   const counts = { run: 0, before: 0, after: 0, dropped: 0 };
   for (const [n, { seed, program }] of all.entries()) {
-    const does = behaviour(program);
+    const does = behaviour(program, { withLists });
     if (!does) continue;
     counts.run++;
     const says = answers[n];
@@ -35,7 +36,7 @@ test('random programs do the same when they are shorter', { skip }, (t) => {
       return (place) => !isWild && !SHARED.includes(place[1]) && !all.has(textOf(place));
     };
     const check = (what, { functions = madeOf(says[what], readBlocks), ...options } = {}) => {
-      const now = behaviour({ ...program, functions }, { most: 1000, ...options });
+      const now = behaviour({ ...program, functions }, { most: 1000, withLists, ...options });
       if (textOf(now) !== textOf(does))
         wrong.push({ seed, what, does, now, written: writtenAs(program), short: writtenAs({ functions }) });
       return functions;
