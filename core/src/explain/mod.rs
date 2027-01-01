@@ -328,7 +328,7 @@ fn assumptions(all: &mut Formulas, way: &settle::Way, shape: Option<&Shape>) -> 
         keys.extend(all.within(f).into_iter().filter(|g| all.is(*g, Kind::CELL)).filter_map(|g| all.part(g, 1)));
     }
     let mut out = Vec::new();
-    for alias in way.aliases.iter().filter(|alias| alias.was_yes != alias.was_no) {
+    for alias in way.aliases.iter().filter(|alias| alias.was_yes != alias.was_no && !alias.is_of_address) {
         let (Some(a), Some(b)) = (all.part(alias.f, 0), all.part(alias.f, 1)) else { continue };
         if alias.is_over || alias.was_yes || (alias.is_read && keys.contains(&a)) {
             // 7 and the text '7' name one place. So "not the same" is only taken for true if they are not even alike.

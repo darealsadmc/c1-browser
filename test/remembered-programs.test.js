@@ -82,6 +82,28 @@ for (const [name, [setup, read]] of Object.entries(FORMS))
     assert.ok(code.split('\n').length <= 13, code);
   });
 
+// Nothing is remembered here, and the address alone decides whether a number is decoded.
+const isOperand = PROGRAM.map(() => true);
+for (let i = 0; i < PROGRAM.length; i += [1, 2, 3, 7].includes(PROGRAM[i]) ? 2 : 1) isOperand[i] = false;
+const HALF = {
+  'all numbers': vm(
+    `const B = [${PROGRAM.map((n, i) => (i < 20 ? n ^ 77 : n))}];`,
+    'return i < 20 ? B[i] ^ 77 : B[i];',
+  ),
+  'the operands': vm(
+    `const B = [${PROGRAM.map((n, i) => (i < 20 && isOperand[i] ? n ^ 77 : n))}];
+    const operand = () => (p < 20 ? B[p++] ^ 77 : B[p++]);`,
+    'return B[i];',
+  ).replace(/next\(\)(?=;|\] =|\]\);)/g, 'operand()'),
+};
+for (const [name, script] of Object.entries(HALF))
+  test(`${name} of a program are decoded in one half of it only`, { skip }, async () => {
+    const { state, why, code } = await readingFor(script);
+    assert.equal(state, 'checked', why.join('; '));
+    assert.doesNotMatch(code, /stopped|unexplained|if /, code);
+    assert.ok(code.split('\n').length <= 13, code);
+  });
+
 // What looks like it is no memory of the program: the VM uses how often a place was read.
 test('how often a place was read is not left out when the program uses it', { skip }, async () => {
   const script = vm(

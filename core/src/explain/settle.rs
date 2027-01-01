@@ -29,9 +29,10 @@ pub struct Alias {
     pub was_no: bool,
     pub is_over: bool,
     pub is_read: bool,
+    pub is_of_address: bool,
 }
 impl Way {
-    /// Whether two operands name the same place made a difference, or can have.
+    /// Whether two operands name the same place, or where it stands, made a difference, or can have.
     fn doubts(&self) -> impl Iterator<Item = &Alias> {
         self.aliases.iter().filter(|alias| alias.was_yes && alias.was_no)
     }
@@ -77,7 +78,9 @@ impl Ways {
         for alias in &s.aliases {
             let at = way.aliases.iter().position(|one| one.f == alias.f).unwrap_or_else(|| {
                 let f = alias.f;
-                way.aliases.push(Alias { f, was_yes: false, was_no: false, is_over: false, is_read: false });
+                let is_of_address = alias.is_of_address;
+                let (was_yes, was_no, is_over, is_read) = (false, false, false, false);
+                way.aliases.push(Alias { f, was_yes, was_no, is_over, is_read, is_of_address });
                 way.aliases.len() - 1
             });
             let one = &mut way.aliases[at];

@@ -122,7 +122,13 @@ fn stretch(all: &mut Formulas, json: &Json) -> Told<Stretch> {
     for one in of(json, "aliases") {
         let Some([f, rest @ ..]) = one.list() else { return Err("an alias is empty".into()) };
         let is = |n: usize| matches!(rest.get(n), Some(Json::Bool(true)));
-        form.aliases.push(Alias { f: formula(all, f)?, answer: is(0), is_over: is(1), is_read: is(2) });
+        form.aliases.push(Alias {
+            f: formula(all, f)?,
+            answer: is(0),
+            is_over: is(1),
+            is_read: is(2),
+            is_of_address: false,
+        });
     }
     for one in of(json, "known") {
         let (f, v) = pair(one)?;
