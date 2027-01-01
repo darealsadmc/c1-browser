@@ -143,16 +143,19 @@ test('the length of an object does not grow with its entries', options, async ()
 
 // `[a, b]` and `[...arguments]` are the same for two arguments and for no other number.
 const ONE_NUMBER = /f\d+ being called with 2 arguments, which mem is made of/;
-const EITHER = [
+// Where V8 made the list of what came, or the function copied that, nobody has to choose.
+const MADE_OF_IT = [
   'the rest of the arguments',
+  'the object `arguments`',
   'a spread copy',
   'a spread copy beside parameters',
-  'a list of two parameters',
-  'an object with entries',
+  'a copy by from()',
+  'a copy by slice()',
 ];
-for (const name of EITHER)
+const ENTRY_BY_ENTRY = ['a list of two parameters', 'an object with entries'];
+for (const name of [...MADE_OF_IT, ...ENTRY_BY_ENTRY])
   for (const [calls, isSaid] of [
-    [TWICE, true],
+    [TWICE, ENTRY_BY_ENTRY.includes(name)],
     [CALLS, false],
     ["f(x, y) + ',' + f(x)", false],
   ])
@@ -162,6 +165,7 @@ for (const name of EITHER)
       const { reading, source } = found;
       assert.equal(String(runInNewContext(source)), String(runInNewContext(machine(kind, [3, 4, 5, 6]))), source);
       assert.equal(ONE_NUMBER.test(reading.assumed?.join()), isSaid, `${reading.assumed}\n${source}`);
+      if (calls === TWICE) assert.equal(reading.state, isSaid ? 'assumed' : 'checked', `${reading.why}\n${source}`);
       if (!isSaid) isRight(kind, [3, 4, 5, 6], found);
     });
 const PARTS = {

@@ -317,6 +317,7 @@ impl Lift<'_> {
             goes_on: None,
             around: self.around(s, &all, &began),
         };
+        run.around.brought = entered.map_or(Vec::new(), |n| s.frames[n].forms.brought.clone());
         for (name, node) in &all {
             let (name, node) = (*name, *node);
             if self.is_unsaid(s, node) {

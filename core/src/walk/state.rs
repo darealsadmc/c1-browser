@@ -470,7 +470,11 @@ pub struct State<'a> {
     pub(super) ghosts: i64,
     pub steps: u64,
     pub skipped: u64,
+    /// Values of the trace that the same calculation here was compared with
     pub compared: u64,
+    /// Jumps that went where the values here say
+    pub decided: u64,
+    /// Values and jumps that were not the same
     pub odd: u64,
     pub unhandled: HashMap<u32, u64>,
     /// Functions of the page that ran without a step in the trace, as script:start, and how often
@@ -616,6 +620,7 @@ impl<'a> State<'a> {
             steps: 0,
             skipped: 0,
             compared: 0,
+            decided: 0,
             odd: 0,
             unhandled: HashMap::new(),
             unwatched: HashMap::new(),

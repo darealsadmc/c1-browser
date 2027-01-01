@@ -74,7 +74,7 @@ pub fn follow(question: &[u8], host: &dyn Host) -> Result<Vec<u8>, Fault> {
     let units = |text: &str| text.encode_utf16().collect::<Vec<_>>();
 
     let mut to = Answer::default();
-    for n in [taint.calls, s.steps, s.compared, s.odd, taint.refused] {
+    for n in [taint.calls, s.steps, s.compared, s.decided, s.odd, taint.refused] {
         to.long(n);
     }
     to.number(taint.stopped as u32);

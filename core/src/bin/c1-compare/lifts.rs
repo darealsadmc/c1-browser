@@ -405,6 +405,7 @@ pub fn lifted(all: &mut Formulas, json: &Json) -> Told<Lifted> {
             variables: variables(all, run)?,
             set_up: set_up(all, run)?,
             addressed: numbers(run, "addressed"),
+            brought_in: HashSet::new(),
             home: run.get("home").map(|at| place(all, at, true)).transpose()?,
             scopes: of(run, "scopes")
                 .iter()

@@ -116,6 +116,8 @@ pub(super) struct FrameForms {
     pub own: Vec<OwnScope>,
     /// The scopes outside of its code, by their level
     pub levels: Vec<(i64, N)>,
+    /// `arguments`, the rest of them, and lists that were made by copying one of these
+    pub brought: Vec<Holder>,
     // What core/src/walk/made_functions.rs knows of it
     pub found: Option<Found>,
     pub made: Option<usize>,
@@ -137,6 +139,7 @@ impl Default for FrameForms {
             found_at: 0,
             own: Vec::new(),
             levels: Vec::new(),
+            brought: Vec::new(),
             found: None,
             made: None,
             within: None,
@@ -353,6 +356,9 @@ impl<E: Eyes> Walk<'_, E> {
         if matches!(does, Does::Rest | Does::Arguments { .. }) {
             let s = &mut self.state;
             s.of_call.insert(id, s.epoch);
+            if let Some(f) = s.frames.last_mut() {
+                f.forms.brought.push(id);
+            }
         }
         match does {
             Does::Rest => {
@@ -393,6 +399,9 @@ impl<E: Eyes> Walk<'_, E> {
             if let (Some(id), Some(from), true) = (s.id_of(v), s.id_of(list), s.is_array(list)) {
                 s.copied.insert(id, Copied { from, at: count as Key - 1, epoch: s.epoch });
             }
+        }
+        if let ([spread], 1) = (&spreads[..], count) {
+            self.state.copies_brought(self.state.nodes.arg(*spread, 0), v);
         }
         self.holds(v, entries);
         node
@@ -642,6 +651,14 @@ impl<E: Eyes> Walk<'_, E> {
     }
 }
 impl State<'_> {
+    /// `copy` is a new list with the entries of `list`, or with all behind the first ones.
+    pub(super) fn copies_brought(&mut self, list: N, copy: Val) {
+        let of = if list == NONE { None } else { self.id_of(self.v(list)) };
+        let (Some(of), Some(copy)) = (of, self.id_of(copy)) else { return };
+        if let Some(f) = self.frames.iter_mut().rev().find(|f| f.forms.brought.contains(&of)) {
+            f.forms.brought.push(copy);
+        }
+    }
     /// `...list`
     pub(super) fn spread(&mut self, list: N) -> N {
         self.add(Node::one(Op::Spread, list, Val::Other))

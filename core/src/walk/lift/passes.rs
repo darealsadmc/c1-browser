@@ -632,6 +632,7 @@ impl<'r> Lift<'r> {
             variables: HashMap::new(),
             set_up: Vec::new(),
             addressed: HashSet::new(),
+            brought_in: HashSet::new(),
         };
         self.tells_around(s, run.around, &mut out);
         out

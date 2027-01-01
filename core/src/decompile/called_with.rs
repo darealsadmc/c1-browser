@@ -373,6 +373,10 @@ impl<'a> CalledWith<'a> {
     /// How many arguments each call brought, if `[a, b]` and `[...arguments]` both fit all of them: with another number
     /// the two are not the same. `behind`: what `arguments_behind` says
     fn same_count(&self, all: &mut Formulas, contents: &[Content], behind: Option<usize>) -> Option<Option<usize>> {
+        // Nobody has to choose where the function made the list of its own `arguments`.
+        if contents.iter().all(|one| self.lifted.runs[one.run].brought_in.contains(&one.id)) {
+            return None;
+        }
         let counts: Vec<_> = contents.iter().map(|one| self.lifted.runs[one.run].brought).collect();
         let known = counts.iter().flatten().next();
         if counts.iter().flatten().any(|count| Some(count) != known) {
