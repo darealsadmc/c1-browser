@@ -50,7 +50,7 @@ pub fn lift(
 ) -> Result<(Formulas, Lifted), Fault> {
     let code = trace.code;
     let settings = if dispatch.is_plain { plain } else { known };
-    let Found { is_kept, memories, chosen: one, .. } = dispatch;
+    let Found { is_kept, memories, chosen: one, others, .. } = dispatch;
     let mut chosen = Chosen {
         places: one.places.iter().copied().collect(),
         path: one.path.clone(),
@@ -58,8 +58,7 @@ pub fn lift(
         is_kept,
         is_pausing: false,
         memories,
-        site: one.site.0,
-        count: one.count,
+        picker: one.described(code, others.len() + 1),
     };
     let begins = || About { functions: MadeFunctions::new(code, asked.in_text.clone()), ..About::default() };
     let mut about = begins();
@@ -364,10 +363,7 @@ impl<'r> Lift<'r> {
             is_pausing: self.chosen.is_pausing,
             beside: self.beside_of(s),
             states: self.held(s),
-            picker: lifted::Picker {
-                code: s.code.functions[self.chosen.site as usize].number,
-                count: self.chosen.count,
-            },
+            picker: self.chosen.picker.clone(),
             heads: self
                 .chosen
                 .heads

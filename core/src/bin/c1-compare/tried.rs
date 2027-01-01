@@ -15,9 +15,9 @@ use c1_core::formula::text::quoted;
 use c1_core::formula::Formulas;
 use c1_core::ir::json::Json;
 use c1_core::lifted::Lifted;
-use c1_core::trial::asks::{Asks, Fail, Stop};
+use c1_core::trial::asks::{Answer, Asks, Fail, Stop};
 use c1_core::trial::entry::{Taken, Why};
-use c1_core::trial::new_inputs::{input_text, Base, Made, Trial, Tried};
+use c1_core::trial::new_inputs::{input_text, Base, Kept, Made, Trial, Tried};
 use c1_core::trial::on_recorded::OnRecorded;
 use c1_core::trial::script::Calls;
 use c1_core::value::{text_of_number, Val};
@@ -57,22 +57,26 @@ fn said_of(tried: &Tried) -> String {
         list(tried.ways.iter().map(|changes| text(&input_text(changes)))),
     )
 }
-fn text_or_null(text_: &Option<String>) -> String {
+pub fn text_or_null(text_: &Option<String>) -> String {
     text_.as_ref().map_or("null".into(), |one| text(one))
 }
 fn said_why(Why { why, detail, is_picked, unchanged: names }: &Why) -> String {
     let (detail, names) = (text_or_null(detail), unchanged(names));
     format!("{{\"why\":{},\"detail\":{detail},\"picked\":{is_picked},\"unchanged\":{names}}}", text(why))
 }
-/// Hands over the answers of JavaScript one by one until a part has come to its end: which scripts it asked for, and
-/// what it said
-fn with_answers(line: &Json, mut go: impl FnMut(&mut Asks) -> Result<String, Stop>) -> String {
-    let mut answers = of(line, "answers").iter().map(|answer| match answer.text() {
+/// What each script of the JavaScript gave
+pub fn answers_of(line: &Json) -> impl Iterator<Item = Answer> + '_ {
+    of(line, "answers").iter().map(|answer| match answer.text() {
         Some("memory") => Err(Fail::Memory),
         Some("time") => Err(Fail::Time),
         Some("failed") => Err(Fail::Failed),
         text => Ok(text.unwrap_or_default().into()),
-    });
+    })
+}
+/// Hands over the answers of JavaScript one by one until a part has come to its end: which scripts it asked for, and
+/// what it said
+fn with_answers(line: &Json, mut go: impl FnMut(&mut Asks) -> Result<String, Stop>) -> String {
+    let mut answers = answers_of(line);
     let (mut asks, mut asked) = (Asks::default(), Vec::new());
     let said = loop {
         asks.again();
@@ -104,16 +108,19 @@ fn told(line: &str, go: impl Fn(&mut Formulas, Ask) -> Told<String>) -> Told<()>
     }
     Ok(())
 }
-fn part<'a>(line: &'a Json, name: &str) -> Told<&'a str> {
+pub fn part<'a>(line: &'a Json, name: &str) -> Told<&'a str> {
     line.get(name).and_then(Json::text).ok_or(format!("no {name}"))
 }
 pub fn told_all(_: &mut Formulas, line: &str) -> Told<()> {
     told(line, |all, (line, lifted, trace)| {
         let source = line.get("source").and_then(units);
         let why: &'static str = line.get("why").and_then(Json::text).map_or("", |why| String::from(why).leak());
-        let made = Made { code: part(line, "code")?, bare: part(line, "bare")?, taken: taken(all, line)? };
+        let [code, bare] = [part(line, "code")?, part(line, "bare")?].map(String::from);
+        let (mut made, mut kept) = (Made { code, bare, taken: taken(all, line)? }, Kept::default());
         let base = line.get("base").and_then(base_of);
-        let mut trial = Trial::new(lifted, trace, source.as_deref().ok_or(why), made, base);
+        let source = source.as_deref().ok_or(why);
+        let (question, host) = trace;
+        let mut trial = Trial { lifted, question, host, source, made: &mut made, base, kept: &mut kept };
         Ok(with_answers(line, |asks| {
             Ok(trial.go(all, asks)?.map_or_else(|why| said_why(&why), |tried| said_of(&tried)))
         }))

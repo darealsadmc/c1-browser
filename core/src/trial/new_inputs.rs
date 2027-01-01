@@ -38,10 +38,10 @@ const LARGEST: f64 = 65535.0; // Of the numbers for a program that makes somethi
 const MOST_AGAIN: usize = 5; // Differences that are looked at again
 
 /// The program that is tried
-pub struct Made<'a> {
+pub struct Made {
     /// Its code, and the same where its parameters do not say what they were
-    pub code: &'a str,
-    pub bare: &'a str,
+    pub code: String,
+    pub bare: String,
     /// What it takes. The names of its objects are found here.
     pub taken: Taken,
 }
@@ -196,22 +196,18 @@ pub struct Trial<'a> {
     pub host: &'a dyn Host,
     /// The text of the script with the interpreter, or why there is none
     pub source: Result<&'a [u16], &'static str>,
-    pub made: Made<'a>,
+    pub made: &'a mut Made,
     pub base: Option<Base>,
+    pub kept: &'a mut Kept,
+}
+/// What a trial found before it had to wait
+#[derive(Default)]
+pub struct Kept {
     /// Where the input goes in, for both ways to look for it, and the script with room for another one
     entries: [Option<Result<Rc<Entry>, Why>>; 2],
     bases: [Option<Result<Base, Why>>; 2],
 }
-impl<'a> Trial<'a> {
-    pub fn new(
-        lifted: &'a Lifted,
-        (question, host): (&'a [u8], &'a dyn Host),
-        source: Result<&'a [u16], &'static str>,
-        made: Made<'a>,
-        base: Option<Base>,
-    ) -> Self {
-        Trial { lifted, question, host, source, made, base, entries: [None, None], bases: [None, None] }
-    }
+impl Trial<'_> {
     fn peeled(&self, all: &mut Formulas, code: &str, asked: Asked) -> crate::verdict::peel::Peeled {
         let params: Vec<(String, Val)> =
             self.made.taken.params.iter().map(|Param { name, value, .. }| (name.clone(), *value)).collect();
@@ -245,7 +241,7 @@ impl<'a> Trial<'a> {
         if let (None, Err(why)) = (&self.base, self.source) {
             return Err(not(why));
         }
-        let peeled = self.peeled(all, self.made.bare, Asked::Unseen);
+        let peeled = self.peeled(all, &self.made.bare, Asked::Unseen);
         self.made.taken.names = peeled.names;
         match peeled.unknown.is_empty() {
             true => Ok(()),
@@ -254,22 +250,22 @@ impl<'a> Trial<'a> {
     }
     fn entry(&mut self, all: &mut Formulas, is_found_picked: bool) -> Result<Result<Rc<Entry>, Why>, Stop> {
         let at = usize::from(is_found_picked);
-        if self.entries[at].is_none() {
+        if self.kept.entries[at].is_none() {
             let taken = &self.made.taken;
             let found = entry_of(all, self.lifted, self.question, self.host, taken, is_found_picked)?;
-            self.entries[at] = Some(found.map(Rc::new));
+            self.kept.entries[at] = Some(found.map(Rc::new));
         }
-        Ok(self.entries[at].clone().expect("it was just set"))
+        Ok(self.kept.entries[at].clone().expect("it was just set"))
     }
     fn base_of(&mut self, entry: &Entry, is_found_picked: bool) -> Result<Base, Why> {
         if let Some(base) = &self.base {
             return Ok(base.clone());
         }
         let at = usize::from(is_found_picked);
-        if self.bases[at].is_none() {
-            self.bases[at] = Some(self.new_base(entry, is_found_picked));
+        if self.kept.bases[at].is_none() {
+            self.kept.bases[at] = Some(self.new_base(entry, is_found_picked));
         }
-        self.bases[at].clone().expect("it was just set")
+        self.kept.bases[at].clone().expect("it was just set")
     }
     fn new_base(&self, entry: &Entry, is_found_picked: bool) -> Result<Base, Why> {
         let text = self.source.map_err(not)?;
@@ -293,7 +289,7 @@ impl<'a> Trial<'a> {
         let whole: Vec<(&Path, u32)> = entry.objects.iter().map(|one| (&one.path, one.id)).collect();
         let held: HashSet<u32> = whole.iter().map(|(_, id)| *id).collect();
         // Without what each parameter was, or `undefined` could not be given.
-        let code = with_turns(self.made.bare, rounds);
+        let code = with_turns(&self.made.bare, rounds);
         let peeled = self.peeled(all, &code, Asked::Stops(&held));
         if !peeled.unknown.is_empty() {
             return None;
@@ -355,7 +351,7 @@ impl<'a> Trial<'a> {
         let (used, unused): (Vec<&Input>, Vec<&Input>) = entry.inputs.iter().partition(|one| one.is_used());
         let lists = entry.objects.iter().filter(|one| one.is_held && one.is_list);
         let lists: Vec<List> = lists.map(|one| List { path: one.path.clone(), length: one.length }).collect();
-        let code = units(self.made.code);
+        let code = units(&self.made.code);
         let largest = (takes_memory(&code) || takes_memory(&base.source)).then_some(LARGEST);
         let to_change = |all: &[&Input]| -> Vec<inputs::Input> {
             all.iter().map(|one| inputs::Input { path: one.path.clone(), value: one.value.clone() }).collect()
@@ -398,7 +394,7 @@ impl<'a> Trial<'a> {
         for (n, one) in numbers.into_iter().zip(answers) {
             said[n] = one;
         }
-        let written = written_by(all, self.lifted, 0);
+        let written = written_by(all, self.lifted, 0).into_keys().collect();
         let run = &self.lifted.runs[0];
         let gave = if is_left { run.end.unwrap_or(Val::Undefined) } else { run.gave };
         let gave = Told::in_lift(all, self.lifted, gave);

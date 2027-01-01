@@ -462,4 +462,9 @@ to Rust, which has to ask for the same scripts, letter for letter, and to come t
 takes the same function for another one. Rust does not.
 
 `core/src/trial/on_recorded.rs` takes the second half of `src/recorded-result.js`: whether a program gives what was
-recorded when it runs with the recorded input.
+recorded when it runs with the recorded input. 1,927 such runs of the tests are the same.
+
+`core/src/trial/choice.rs` and `reading.rs` take `src/candidates.js`: which place of a script is its VM, and in which
+words the reader is told how sure that is. Whoever has the trace gives it the lifts, the decompiled programs and the
+answers of V8 (`Parts`). Missing are places that only look like a dispatcher by what they call, `doingLikeOne` of
+`src/call-sites.js`, and lifts that ended early. `test/core-choice.test.js` compares both.

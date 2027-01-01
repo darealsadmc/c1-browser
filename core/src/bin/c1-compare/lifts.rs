@@ -220,6 +220,7 @@ pub fn lifted(all: &mut Formulas, json: &Json) -> Told<Lifted> {
         picker: Picker {
             code: json.get("picker").and_then(Json::count).unwrap_or(0) as u32,
             count: json.get("count").and_then(Json::count).unwrap_or(0) as u64,
+            ..Picker::default()
         },
         heads: Vec::new(),
     };

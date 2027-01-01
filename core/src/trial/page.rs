@@ -3,7 +3,8 @@
 
 use crate::formula::Formulas;
 use crate::lifted::{Key, Lifted, Place, Run};
-use std::collections::HashSet;
+use crate::value::Val;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 pub type Text = Rc<[u16]>;
@@ -111,12 +112,13 @@ fn variable_at(all: &mut Formulas, place: Place, page: Option<u32>) -> Option<Te
         }
     }
 }
-/// The variables of the page that the instructions of a run wrote. `run`: its place among the runs
-pub fn written_by(all: &mut Formulas, lifted: &Lifted, run: usize) -> HashSet<Text> {
+/// The variables of the page that the instructions of a run wrote, with what they held in the end. `run`: its place
+/// among the runs
+pub fn written_by(all: &mut Formulas, lifted: &Lifted, run: usize) -> HashMap<Text, Val> {
     let page = page_of(all, lifted);
     let steps = lifted.steps.iter().filter(|step| step.run == run);
     let effects = steps.flat_map(|step| &step.stretches).flat_map(|stretch| &stretch.effects);
-    effects.filter_map(|effect| variable_at(all, effect.place, page)).collect()
+    effects.filter_map(|effect| Some((variable_at(all, effect.place, page)?, effect.v))).collect()
 }
 /// Whether all that a run left for the script lies in the page
 pub fn is_left_in_page(all: &mut Formulas, lifted: &Lifted, run: &Run) -> bool {

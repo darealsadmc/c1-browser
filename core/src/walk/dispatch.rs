@@ -13,6 +13,7 @@ use super::state::{LongTexts, Settings, Shared, State};
 use super::words::What;
 use super::Walk;
 use crate::fault::Fault;
+use crate::lifted::Picker;
 use crate::value::{Sign, Texts, Val};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -450,6 +451,15 @@ pub(super) struct Dispatch {
     pub fetch: Option<Site>,
     pub heads: Vec<Site>,
     pub passed: Vec<Vec<Site>>,
+}
+impl Dispatch {
+    /// For whoever reads the lift. `places`: how many there are that look like one
+    pub fn described(&self, code: &Code, places: usize) -> Picker {
+        let (number, kind) = (code.functions[self.site.0 as usize].number, self.kind.name());
+        let more = if self.places.len() > 1 { format!("+{}", self.places.len() - 1) } else { String::new() };
+        let site = format!("{kind}:{number}:{}{more}", self.site.1);
+        Picker { code: number, count: self.count, kind, opcodes: self.opcodes, site, places }
+    }
 }
 pub(super) struct Found {
     pub is_plain: bool,

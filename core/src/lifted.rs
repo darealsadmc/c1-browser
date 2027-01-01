@@ -282,12 +282,20 @@ pub struct Beside {
     pub read: u64,
 }
 /// The place that picks the code of the next instruction
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Picker {
     /// The number of its function
     pub code: u32,
     /// How often it picked something
     pub count: u64,
+    /// How it picks: `table`, `switch`, `compare` or `text`
+    pub kind: &'static str,
+    /// How many different numbers picked something
+    pub opcodes: usize,
+    /// How it is named for a person, `switch:12:40`
+    pub site: String,
+    /// How many places there are that look like one, this one with them
+    pub places: usize,
 }
 /// What an object is, as the trace said it when it was seen first
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

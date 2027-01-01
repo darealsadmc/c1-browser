@@ -37,6 +37,8 @@
 //!
 //! c1-compare trial FILE: what a trial puts into a script, see trial.rs.
 //!
+//! c1-compare choice FILE: which place of a trace is a VM, see choices.rs.
+//!
 //! c1-compare tried FILE: a whole trial with the answers of its scripts, see tried.rs.
 //!
 //! c1-compare entry FILE: where another input can go into a script, see entry.rs.
@@ -49,6 +51,7 @@
 
 mod algorithms;
 mod before;
+mod choices;
 mod cutting;
 mod entry;
 mod held;
@@ -745,12 +748,13 @@ fn main() -> ExitCode {
         "entry" => entry::told_all,
         "trees" => trees::told_all,
         "trial" => trial::told_all,
+        "choice" => choices::told_all,
         "tried" => tried::told_all,
         "on-recorded" => tried::told_on_recorded,
         "written" => written::told_all,
         _ => {
             eprintln!(
-                "c1-compare before|formulas|flow|frames|loops|explain|keys|instructions|lift|on-recorded|one-name|regexp|algorithms|\
+                "c1-compare before|choice|formulas|flow|frames|loops|explain|keys|instructions|lift|on-recorded|one-name|regexp|algorithms|\
                  pops|said|same-code|scope|scopes|settled|states|taint|tree|trees|trial|tried|written FILE"
             );
             return ExitCode::FAILURE;

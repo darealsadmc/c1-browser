@@ -47,7 +47,7 @@ export function trialInRust({ records, lifted, made, names, source, answers, bas
   return inRust(records, lifted, line, 'tried');
 }
 // Where two texts begin to differ, with a little of what stands there
-function splitAt(mine = 'nothing', other = 'nothing') {
+export function splitAt(mine = 'nothing', other = 'nothing') {
   let at = 0;
   while (at < mine.length && mine[at] === other[at]) at++;
   const [a, b] = [mine, other].map((text) => text.slice(Math.max(0, at - 80), at + 120));

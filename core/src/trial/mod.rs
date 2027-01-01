@@ -3,11 +3,13 @@
 //! host.
 
 pub mod asks;
+pub mod choice;
 pub mod entry;
 pub mod inputs;
 pub mod new_inputs;
 pub mod on_recorded;
 pub mod page;
+pub mod reading;
 pub mod script;
 pub mod source;
 
