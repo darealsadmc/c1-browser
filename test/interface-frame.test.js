@@ -36,6 +36,13 @@ test('the lines around a table and its chosen row', { skip, timeout: 90_000 }, a
   } // prettier-ignore
   await click(the('#tabs button', 'Overview'));
   await until('no table of its own', place(c1), (s) => s === '');
+
+  // With the sources beside them, the page and the filter stand in one line only where both have room.
+  for (const [width, lines] of [[1400, 1], [1200, 1], [1000, 2], [900, 2]]) {
+    await c1.send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
+    const [site, find, room] = await c1(`['site', 'find'].map((id) => document.getElementById(id).getBoundingClientRect()).flatMap((r, n) => (n ? [r.top, r.width] : [r.top]))`);
+    assert.deepEqual([find === site ? 1 : 2, room > 200], [lines, true], `${width} wide: a field of ${room} pixels`);
+  } // prettier-ignore
 });
 
 const rows = (c1) => () => c1("document.querySelectorAll('#view .row').length");

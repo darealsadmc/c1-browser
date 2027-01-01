@@ -45,9 +45,12 @@
 }
 @media (min-width: 900px) {
   body { grid-template: auto minmax(0, 1fr) auto auto / auto minmax(0, 1fr) auto auto; }
-  body > header { grid-area: 1 / 2 / 2 / -1; grid-template-columns: auto minmax(0, 1fr); align-items: center; }
-  #site { flex: none; width: 260px; }
-  #stopped, #back { grid-column: 1 / -1; }
+  body > header { grid-area: 1 / 2 / 2 / -1; display: flex; flex-wrap: wrap; align-items: center; }
+  body > header > * { flex: 1 0 100%; min-width: 0; }
+  /* The page and the filter in one line, and below each other when the filter would have no room to type in. */
+  body > header > .bar:has(> #site) { flex: 1 1 auto; }
+  body > header > .bar:has(> #find) { flex: 999 1 440px; }
+  #site { flex: 1 1 auto; width: 260px; }
   #side { width: var(--sources, 220px); }
   #tabs:not(.folded) { width: auto; }
   /* Folded, the icons stand at the edge and the sources have the whole height beside them. */

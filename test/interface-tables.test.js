@@ -85,4 +85,12 @@ test('the menu of the columns stands at its button, with the keyboard too', { sk
   );
   assert.ok(menu.left < from.right && menu.right > from.left, `beside it: ${JSON.stringify([menu, from])}`);
   assert.ok(menu.top >= from.bottom, `over it: ${JSON.stringify([menu, from])}`);
+
+  // A press on the button of an open menu closes it, and the next one opens it again.
+  const [x, y] = [(from.left + from.right) / 2, (from.top + from.bottom) / 2];
+  for (const isHidden of [true, false, true]) {
+    for (const type of ['mousePressed', 'mouseReleased'])
+      await c1.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
+    assert.equal(await c1(`document.getElementById('menu').hidden`), isHidden);
+  }
 });

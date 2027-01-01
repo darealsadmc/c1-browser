@@ -46,7 +46,7 @@ test('a press on a host filters by it, and the typed text stays', { skip, timeou
 
   // While the list is closed, what it filters by stands above the view.
   await key('b');
-  assert.match(await c1(`document.getElementById('sources').innerText`), /host-is:ads\.example/);
+  assert.match(await c1(`document.getElementById('sources').innerText`), /host-is:"ads\.example"/);
   assert.equal(await c1(`document.getElementById('side').offsetWidth === document.getElementById('tabs').offsetWidth + 1`), true); // prettier-ignore
   await key('b');
   await press('ads.example');

@@ -189,11 +189,12 @@ main { background: var(--card); position: relative; overflow: auto; overflow-anc
 .grip:hover, .head > :last-child .grip:hover { background: linear-gradient(var(--axis) 0 0) center / 1px 100% no-repeat; }
 #menu { position: fixed; z-index: 10; display: flex; flex-direction: column; max-height: 80vh; padding: 5px 0; overflow: auto; background: var(--card); border: 1px solid var(--rule); border-radius: 6px; box-shadow: 0 4px 16px var(--shadow); }
 #menu[hidden] { display: none; }
-#menu label { display: flex; align-items: center; gap: 7px; padding: 1px 12px 1px 9px; white-space: nowrap; }
+#menu label, #menu > .plain { flex: none; height: 22px; padding: 0 16px 0 10px; border-radius: 0; font-weight: 400; white-space: nowrap; }
+#menu label { display: flex; align-items: center; gap: 7px; }
 #menu label:hover { background: var(--hover); }
 #menu input { margin: 0; }
+#menu input[type="checkbox"] { height: auto; }
 #menu hr { width: 100%; margin: 4px 0; border: 0; border-top: 1px solid var(--rule); }
-#menu .plain { margin: 4px 9px 1px; text-align: left; }
 #menu .plain:disabled { color: var(--axis); }
 .head button:hover { color: var(--ink); }
 .head [aria-sort]::after { content: " ▾"; }
@@ -430,7 +431,8 @@ body:not(.below) .arrange::before { transform: rotate(-90deg); }
 .tabs button { flex: none; padding: 2px 7px 0; color: var(--soft); font-weight: 500; white-space: nowrap; border-bottom: 2px solid transparent; }
 .tabs button:hover { color: var(--ink); }
 .tabs select { height: 22px; }
-.tabs .n { display: inline-block; min-width: 3ch; }
+.tabs select:empty { visibility: hidden; }
+.tabs .n { display: inline-block; min-width: 2ch; margin-left: 4px; }
 .soft-tab, #detail .soft-tab { opacity: 0.55; }
 .tabs [aria-selected="true"] { color: var(--accent); border-color: var(--accent); opacity: 1; }
 .tabbed > [role="tabpanel"] { flex: 1; min-height: 0; overflow: auto; padding: 4px 14px 10px; }
@@ -497,6 +499,11 @@ body:not(.below) .arrange::before { transform: rotate(-90deg); }
   .body-bar { flex-wrap: wrap; }
   .body-bar .code-find { flex: 1; }
   .body-facts { order: 1; flex-basis: 100%; }
+}
+/* All tabs of a half beside its form, in a side panel. */
+@container request (max-width: 420px) {
+  .tabs [role="tab"] { padding-inline: 3px; }
+  .tabs .n { min-width: 1ch; margin-left: 3px; }
 }
 /* Too narrow for two halves: one above the other. */
 @container request (max-width: 760px) {
@@ -593,9 +600,8 @@ body:not(.below) .arrange::before { transform: rotate(-90deg); }
 .byte-result { flex: 1 0 160px; min-height: 0; margin: 0; overflow: auto; font: var(--code); white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* A field of the requests as a column */
-.field-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 4px; padding: 6px 0; }
+.field-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 4px; padding: 6px 10px; }
 .field-form input { min-width: 0; font: var(--code); }
-#menu .field-form input { margin-left: 9px; }
 .field-form button:not(:nth-child(2)) { grid-column: 1 / -1; text-align: left; }
 
 /* Marks on rows. The colour is the only one on a row that a person chose. */
@@ -609,7 +615,6 @@ body:not(.below) .arrange::before { transform: rotate(-90deg); }
 .row[data-mark][aria-selected="true"]:not([data-mark=""]) { background: var(--chosen); box-shadow: inset 3px 0 var(--mark), inset 4px 0 var(--on-chosen); }
 .mark-form { display: grid; gap: 6px; width: 240px; padding: 5px 9px 7px; border-bottom: 1px solid var(--rule); margin-bottom: 4px; }
 .mark-form:last-child { border: 0; margin: 0; }
-#menu .mark-form .plain { margin: 0; }
 .mark-form p { margin: 0; overflow-wrap: anywhere; }
 .swatches { display: flex; gap: 6px; }
 .swatch { width: 20px; height: 20px; border-radius: 4px; background: var(--mark); }

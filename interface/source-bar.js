@@ -42,7 +42,7 @@ export function mutedButton({ muted }, { toggle, hidden }) {
       }, { title: `Show again: ${source.value}` }); // prettier-ignore
     showMenu(left, bottom + 2, el('p', { class: 'soft' }, 'Show again'), ...muted.map(row));
   };
-  return button(`${count(muted.length)} muted, ${count(hidden)} events hidden`, list, { 'data-key': 'muted', title: muted.map(nameOf).join('\n') }); // prettier-ignore
+  return button(`${count(muted.length)} muted, ${count(hidden)} events hidden`, list, { 'data-key': 'muted', 'aria-haspopup': 'menu', title: muted.map(nameOf).join('\n') }); // prettier-ignore
 }
 
 // The menu of a row: what it comes from can be pinned or muted. `first` stands above that.

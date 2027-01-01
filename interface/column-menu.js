@@ -124,9 +124,21 @@ export function showMenu(x, y, ...nodes) {
 export const hideMenu = () => (document.getElementById('menu').hidden = true);
 export function menuCloses() {
   const box = document.getElementById('menu');
+  let opener; // The button that has opened it, with the pointer or a key
+  let isShut = false; // This press has closed the menu of its own button, so its click does not open it again
   addEventListener('pointerdown', (e) => {
-    if (!box.contains(e.target)) box.hidden = true;
+    isShut = false;
+    if (box.contains(e.target)) return;
+    const pressed = e.target.closest?.('[aria-haspopup="menu"]');
+    isShut = !box.hidden && e.button === 0 && Boolean(pressed) && pressed === opener;
+    opener = undefined;
+    box.hidden = true;
   });
+  addEventListener('click', (e) => {
+    if (isShut) e.stopImmediatePropagation();
+    else if (!box.contains(e.target)) opener = e.target.closest?.('[aria-haspopup="menu"]');
+    isShut = false;
+  }, { capture: true }); // prettier-ignore
   // It stands where the pointer was, which is another place now.
   addEventListener('resize', () => (box.hidden = true));
   addEventListener('keydown', (e) => {

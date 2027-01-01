@@ -85,6 +85,7 @@ export function viewBar(app, name, choices, facts, ...more) {
       button('', (e) => app.chooseColumns(name, belowOf(e.target)), {
         class: 'icon columns',
         'aria-label': 'Columns',
+        'aria-haspopup': 'menu',
         title: 'Columns, and the rows as JSONL or TSV',
       }),
   );
