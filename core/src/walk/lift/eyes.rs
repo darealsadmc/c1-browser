@@ -192,8 +192,8 @@ impl Lift<'_> {
     fn leaves(&mut self, s: &mut State, [node, object, key]: [N; 3]) {
         let Some(ended) = self.ended else { return };
         let (of, at) = (s.v(object), s.v(key));
-        let is_page = s.about(of) == "global";
-        let place = if is_page {
+        let is_variable = s.what(of) == Some(What::Scope) && (s.about(of) == "global" || crate::repairs::are_on());
+        let place = if is_variable {
             let Some(name) = self.name_of_cell(s, object, key) else { return };
             At::Variable(name)
         } else {
@@ -202,8 +202,8 @@ impl Lift<'_> {
         if !self.runs[ended].written.contains(&place) {
             return;
         }
-        // One that the program names itself is one of its variables, and it gives what is in it at the end. Of a list
-        // or an object the script reads what it wants behind that.
+        // One that the program names itself, or that a function around the loop has, is one of its variables, and it
+        // gives what is in it at the end. Of a list or an object the script reads what it wants behind that.
         if let At::Variable(name) = place {
             if !s.v(node).is_ref() {
                 let name = self.id_of_name(s, name);

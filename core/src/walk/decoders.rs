@@ -243,7 +243,7 @@ impl<'a> Decoders<'a> {
         if !self.can_decode() {
             if !in_scope {
                 self.marks.add(id, if is_change { CHANGED } else { USED });
-            } else if !is_change {
+            } else if !is_change && (self.is_changed(place) || !crate::repairs::are_on()) {
                 self.used_outside.insert(place);
             }
             return;
@@ -254,6 +254,10 @@ impl<'a> Decoders<'a> {
         });
         let thing = &mut self.all_things[at as usize].1;
         if is_change { &mut thing.changed } else { &mut thing.used }.add(self.stack);
+    }
+    // `const names = decode` before decode() replaces itself saw nothing of what that changes.
+    fn is_changed(&self, place: Place) -> bool {
+        self.things.get(&place).is_some_and(|at| !self.all_things[*at as usize].1.changed.all.is_empty())
     }
     // The functions that run, with one more
     fn under(&mut self, code: Code) -> Stack {
