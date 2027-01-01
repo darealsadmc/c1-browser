@@ -614,6 +614,7 @@ impl<'r> Lift<'r> {
             got: run.got,
             end: run.end,
             values: run.values.map(|values| values.into_iter().map(|v| self.value(s, v)).collect()),
+            brought: run.brought,
             newest: run.newest,
             made: run.made.iter().filter_map(|id| s.id_text(*id).ok()).collect(),
             before: Some(run.before),

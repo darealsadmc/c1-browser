@@ -188,6 +188,8 @@ pub struct Frame {
     pub passed: Vec<N>,
     /// The list whose entries were passed one by one, and which of `passed` is the first of them
     pub spread: Option<(N, usize)>,
+    /// How many arguments it really got, if the call shows it. In `given` V8 has undefined for each missing parameter.
+    pub brought: Option<usize>,
     pub itself: Val, // Undefined if nobody saw which function it is
     pub newest: Holder,
     pub since: i64,
@@ -222,6 +224,7 @@ impl Default for Frame {
             given: Vec::new(),
             passed: Vec::new(),
             spread: None,
+            brought: None,
             itself: Val::Undefined,
             newest: 0,
             since: 0,

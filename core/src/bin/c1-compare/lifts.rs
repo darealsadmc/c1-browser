@@ -391,6 +391,7 @@ pub fn lifted(all: &mut Formulas, json: &Json) -> Told<Lifted> {
                 .and_then(Json::list)
                 .map(|values| values.iter().map(|v| thing(all, v)).collect::<Told<_>>())
                 .transpose()?,
+            brought: None,
             newest: run.get("newest").and_then(Json::count).map(|n| n as u32),
             made: of(run, "madeBefore").iter().filter_map(|id| Some(id.count()? as u32)).collect(),
             before: run.get("before").and_then(Json::count).map(|n| n as u32),
