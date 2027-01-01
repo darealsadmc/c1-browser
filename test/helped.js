@@ -12,6 +12,7 @@ import { ListChanges } from '../src/list-changes.js';
 import { LOST } from '../src/vm-states.js';
 import { ViewsOfBytes } from '../src/link-bytes.js';
 import { ListEnds } from '../src/list-ends.js';
+import { MadeFunctions } from '../src/made-functions.js';
 import { changerOf } from '../src/moved-handlers.js';
 import { PossibleFlows } from '../src/possible-flows.js';
 import { ScopeCopies } from '../src/scope-copies.js';
@@ -29,6 +30,8 @@ const ofUnits = (text) =>
 // Objects that only the formulas have get other numbers in Rust.
 const isOfTrace = (id) => Number.isInteger(id) && id < 2 ** 30;
 const isUnwritten = (_, key) => typeof key === 'number' && key % 3 === 1;
+
+const isScope = (v) => v instanceof Ref && v.what === 'scope';
 
 // What src/code-literals.js looks through
 const stretch = () => ({ conditions: [], writes: [], meetings: [], calls: [], aside: [] });
@@ -53,9 +56,13 @@ export class Helped {
   #copies = new ScopeCopies();
   // Whom those are asked about at the end, in the order in which they were met
   #met = { scopes: [], made: [] };
+  #functions;
   #shadow;
-  constructor(shadow) {
+  /** `records`: those of the recording that is walked through */
+  constructor(shadow, records) {
     this.#shadow = shadow;
+    this.#functions = new MadeFunctions(records);
+    this.#functions.watch(shadow.codes);
     this.#before = new BeforeRun(this.#input, () => shadow.frames);
     this.#rules = new Rules(shadow);
     this.#changes = new ListChanges(shadow);
@@ -86,6 +93,7 @@ export class Helped {
     this.#rules.load(node, object, key, said);
     if (++this.#loads === SET_UP) this.#before.end();
     said.numbers.push(this.#ofSetup(node, object));
+    this.#ofMade(node, object, said);
     if (this.#literals.isTable(object)) {
       const [, , ...entries] = this.#literals.pick(object, null);
       said.numbers.push(entries.length / 2);
@@ -127,6 +135,7 @@ export class Helped {
     this.#done.writes.push(['1.1', { node, target: [object, key] }]);
     if (cell && this.#loads < SET_UP) this.#before.write(cell, node, object.v, key.v);
     if (cell) this.#wrote(node, object, key);
+    if (cell && this.#isFirst && isScope(object.v)) this.#functions.wrote(cell, node);
     if (!cell || object.v.what !== 'Array') return said;
     if (typeof key.v === 'number') this.#ends.put(object.v, cell, key, this.#shadow.lengthOf(object.v));
     else if (key.v === 'length') said.places = this.#ends.cut(object.v, node, this.#calls);
@@ -181,8 +190,42 @@ export class Helped {
   usesOwnScope({ code }, level, scope) {
     if (code.number % 2 === 1) this.#copies.isOfLoop(this.#run, level, scope);
   }
-  makes(v) {
+  get #isFirst() {
+    return this.#loads < FIRST_WALK;
+  }
+  findsScope(f, level, scope) {
+    if (this.#isFirst) this.#functions.found(f, level, scope);
+  }
+  // One read is the end of the first walk through the program, and the rest is the second one.
+  #ofMade(node, object, said) {
+    const [functions, { frames }] = [this.#functions, this.#shadow];
+    if (this.#isFirst) {
+      if (isScope(object.v)) functions.reads(frames.at(-1), node);
+      if (this.#loads % 64 === 63) for (const { within } of frames) functions.refuse(within);
+      const number = functions.codeOf(node.v)?.number;
+      if (number % 6 === 5) functions.refuse(number);
+    } else if (this.#loads === FIRST_WALK) functions.settle(({ start }) => start % 7 === 3);
+    said.numbers.push((frames.at(-1)?.within ?? -1) + 1);
+    if (!this.#isFirst) said.numbers.push(...this.#ofFunction(node.v));
+  }
+  #ofFunction(v) {
+    if (v?.what !== 'function') return [];
+    const functions = this.#functions;
+    const takes = functions.takesOf(v) ?? [];
+    const ofTake = ({ level, slot, isFixed, isWritten, scope, name }) => {
+      return [level, slot, isFixed ? 1 : 0, isWritten ? 1 : 0, scope ?? -1, ofUnits(name)];
+    };
+    return [functions.callsStay(v) ? 1 : 0, functions.isWritten(v) ? 1 : 0, ...takes.flatMap(ofTake)];
+  }
+  #ofAllMade() {
+    if (this.#isFirst) this.#functions.settle(({ start }) => start % 7 === 3);
+    const placeOf = ([place]) => place.slice('maker:'.length);
+    const texts = [...this.#functions.texts()].sort((a, b) => (placeOf(a) < placeOf(b) ? -1 : 1));
+    return [...this.#met.made.flatMap((v) => this.#ofFunction(v)), ...texts.map(([, text]) => ofUnits(text))];
+  }
+  makes(v, f) {
     this.#copies.makes(this.#run, v);
+    this.#functions.makes(v, f);
     this.#met.made.push(v);
   }
   // Which functions run the interpreter again and which are busy, their numbers decide.
@@ -206,6 +249,8 @@ export class Helped {
   }
   enter(f, caller, passed) {
     this.#enters(f, caller);
+    if (this.#isFirst) this.#functions.enter(f, caller);
+    else this.#functions.marks(f, caller);
     this.#unproven.enter(f, passed, this.#isOutside(1));
     this.#input.enter(f, caller, passed, this.#isOutside(1));
     if (this.#loads < SET_UP) this.#before.enter(f, caller, passed);
@@ -265,7 +310,12 @@ export class Helped {
   ends() {
     const sites = this.#flows.flatMap((flow) => [...flow.reached(), '0,0']);
     return {
-      numbers: [...sites.flatMap((site) => site.split(',').map(Number)), ...this.#rules.ends(), ...this.#ofCopies()],
+      numbers: [
+        ...sites.flatMap((site) => site.split(',').map(Number)),
+        ...this.#rules.ends(),
+        ...this.#ofCopies(),
+        ...this.#ofAllMade(),
+      ],
     };
   }
 }
@@ -273,6 +323,7 @@ export class Helped {
 const SET_UP = 40; // Reads until the program begins
 const PICKED = new Set([2, 9, 17, 23]);
 const SCOPED = 16; // Reads until the next run, for the copies of scopes
+const FIRST_WALK = 150; // Reads until what it found of functions is asked for
 const EACH = 4; // Reads of an entry until the next instruction begins
 const RUN = 32; // Reads until the next run
 const SETTLED = 50; // Reads until the names are given once more

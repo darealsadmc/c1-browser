@@ -139,6 +139,21 @@ fn shifted_right(a: &[u32], by: usize) -> (Vec<u32>, bool) {
     (trimmed(digits.collect()), is_lost)
 }
 
+fn digits_of(text: &str, base: u32) -> Option<Vec<u32>> {
+    let mut out: Vec<u32> = Vec::new();
+    for c in text.chars() {
+        let mut more = u64::from(c.to_digit(base)?);
+        for digit in &mut out {
+            let all = u64::from(*digit) * u64::from(base) + more;
+            *digit = all as u32;
+            more = all >> 32;
+        }
+        if more > 0 {
+            out.push(more as u32);
+        }
+    }
+    Some(out)
+}
 impl Big {
     pub fn new(is_below: bool, digits: Vec<u32>) -> Self {
         let digits = trimmed(digits);
@@ -188,19 +203,7 @@ impl Big {
             return Some(if is_below { Ordering::Greater } else { Ordering::Less });
             // A long one takes time to read
         }
-        let mut out = Vec::new();
-        for c in digits.chars() {
-            let mut more = c.to_digit(base)? as u64;
-            for digit in &mut out {
-                let all = *digit as u64 * base as u64 + more;
-                *digit = all as u32;
-                more = all >> 32;
-            }
-            if more > 0 {
-                out.push(more as u32);
-            }
-        }
-        Some(self.order(&Big::new(is_below, out)))
+        Some(self.order(&Big::new(is_below, digits_of(digits, base)?)))
     }
     pub fn is_zero(&self) -> bool {
         self.digits.is_empty()
@@ -360,6 +363,16 @@ impl Big {
         let whole = Big::of_number(x.floor())?;
         // One that is the whole part of a number with a fraction lies below it.
         Some(self.order(&whole).then(if x.fract() == 0.0 { Ordering::Equal } else { Ordering::Less }))
+    }
+    /// What a script writes before the `n`, such as `0xff`
+    pub fn of_literal(text: &str) -> Option<Self> {
+        let base = match text.get(..2) {
+            Some("0x" | "0X") => 16,
+            Some("0o" | "0O") => 8,
+            Some("0b" | "0B") => 2,
+            _ => 10,
+        };
+        Some(Big::new(false, digits_of(if base == 10 { text } else { &text[2..] }, base)?))
     }
     pub fn text(&self) -> String {
         const PIECE: u32 = 1_000_000_000;

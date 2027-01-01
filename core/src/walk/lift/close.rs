@@ -69,6 +69,7 @@ impl Lift<'_> {
             None
         };
         if self.is_first || self.step().n >= self.most_formulas {
+            self.keep_states(s);
             return;
         }
         let pc = self.run().kept.pc;
@@ -140,6 +141,7 @@ impl Lift<'_> {
             Some(head) => self.name_of_loop(s, &head),
             None => self.all.word("start"),
         };
+        self.keep_states(s);
         let Stretch { reads, began, aside, known, here: from, .. } = self.stretch.take().unwrap_or_default();
         let mut out = lifted::Stretch {
             at,

@@ -9,7 +9,7 @@ use c1_core::formula::text::quoted;
 use c1_core::ir::json::Json;
 use c1_core::taint::sets::{How, Input, Name, Set, Sets};
 use c1_core::taint::sources::{sources, Graph};
-use c1_core::taint::store::{Of, Store, What};
+use c1_core::taint::store::{Label, Of, Store, What};
 use c1_core::value::Val;
 use c1_core::walk::book::Book;
 use c1_core::walk::node::{Node, Nodes, Op, NONE};
@@ -166,7 +166,7 @@ pub fn told(line: &Json, done: &[Json]) -> Told<String> {
                 let what = if what == "fixed" { What::Fixed(set) } else { What::Maybe(set) };
                 made.store.add(what, list(2)?, Val::Other)
             }
-            "made" => made.store.add(What::Made, list(2)?, Val::Other),
+            "made" => made.store.add(What::Made(Label::Plain), list(2)?, Val::Other),
             "together" => made.store.add(What::Together, list(2)?, Val::Other),
             "picked" | "object" => made.store.add(What::Picked, list(2)?, Val::Other),
             // The letter of a text, a place of the browser, and one where the script wrote

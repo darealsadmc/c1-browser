@@ -4,6 +4,7 @@
 use crate::{name_of, read_to, Told, DEEPEST};
 use c1_core::formula::text::quoted;
 use c1_core::formula::{Formulas, Item, F};
+use c1_core::ir::json::Json;
 use c1_core::lifted::{Ends, Held, Id, Key, Lifted, Origin, Place, Run, Seen, Step, Stretch};
 use c1_core::value::{text_of_number, Val};
 use std::cell::RefCell;
@@ -45,7 +46,7 @@ fn sum_of(all: &mut Formulas, sums: &mut HashMap<F, String>, f: F) -> String {
     sums.insert(f, sum.clone());
     sum
 }
-fn word(all: &mut Formulas, name: Id) -> String {
+pub fn word(all: &mut Formulas, name: Id) -> String {
     quoted(&name_of(all, name))
 }
 pub fn value(all: &mut Formulas, v: Val) -> String {
@@ -75,10 +76,10 @@ pub fn place(all: &mut Formulas, place: Place) -> String {
     }
     quoted(&units)
 }
-fn list(all: impl IntoIterator<Item = String>) -> String {
+pub fn list(all: impl IntoIterator<Item = String>) -> String {
     format!("[{}]", all.into_iter().collect::<Vec<_>>().join(","))
 }
-fn number(n: f64) -> String {
+pub fn number(n: f64) -> String {
     if n.is_finite() {
         text_of_number(n)
     } else {
@@ -231,6 +232,9 @@ fn run(all: &mut Formulas, one: &Run) -> String {
             out += &format!(",\"{name}\":{id}");
         }
     }
+    if !one.made.is_empty() {
+        out += &format!(",\"madeBefore\":{}", list(one.made.iter().map(|id| id.to_string())));
+    }
     let scopes = one.scopes.iter().map(|(name, scope)| format!("[{},{}]", word(all, *name), word(all, *scope)));
     out += &format!(",\"scopes\":{}", list(scopes));
     if let Some(home) = one.home {
@@ -322,8 +326,10 @@ fn written(all: &mut Formulas, one: &Lifted) -> String {
     for (name, map) in ["sites", "names", "spoken", "globals"].iter().zip(maps) {
         out += &format!(",\"{name}\":{}", named(all, map));
     }
-    let originals = one.variables.iter().map(|(name, called)| format!("[{},{}]", word(all, *name), word(all, *called)));
-    out += &format!(",\"originals\":{}", list(originals));
+    for (name, map) in [("originals", &one.variables), ("makers", &one.makers)] {
+        let pairs = map.iter().map(|(name, called)| format!("[{},{}]", word(all, *name), word(all, *called)));
+        out += &format!(",\"{name}\":{}", list(pairs));
+    }
     for (name, origin) in [("own", Origin::Own), ("workedOut", Origin::WorkedOut)] {
         let those = one.origins.iter().filter(|(_, of)| **of == origin);
         out += &format!(",\"{name}\":{}", list(those.map(|(at, _)| place(all, *at))));
@@ -341,15 +347,21 @@ fn written(all: &mut Formulas, one: &Lifted) -> String {
     let read = one.steps.iter().map(|step| step.read.map_or("null".into(), |v| value(all, v)));
     out += &format!(",\"read\":{}", list(read));
     out += &format!(",\"beside\":{}", beside(all, one));
-    out + &format!(",\"before\":{}}}", before(all, one))
+    out += &format!(",\"before\":{}", before(all, one));
+    let held = one.states.as_ref().map_or("null".into(), |held| crate::held::written(all, held));
+    out + &format!(",\"held\":{held}}}")
 }
-pub fn told_all(_: &mut Formulas, line: &str) -> Told<()> {
-    let line = read_to(line, DEEPEST)?;
+/// The question of a lift and the steps of its trace, out of the files that a line names
+pub fn files_of(line: &Json) -> Told<(Vec<u8>, Vec<u8>)> {
     let read = |name: &str| {
         let path = line.get(name).and_then(|path| path.text()).ok_or_else(|| format!("{name} has no file"))?;
         fs::read(path.to_string()).map_err(|why| why.to_string())
     };
-    let (question, steps) = (read("question")?, read("steps")?);
+    Ok((read("question")?, read("steps")?))
+}
+pub fn told_all(_: &mut Formulas, line: &str) -> Told<()> {
+    let line = read_to(line, DEEPEST)?;
+    let (question, steps) = files_of(&line)?;
     SUMS.set(line.get("sums").map(|_| HashMap::new()));
     match c1_core::lift(&question, &steps.as_slice()) {
         Err(fault) => println!("{{\"fault\":{}}}", quoted(&fault.to_string().encode_utf16().collect::<Vec<_>>())),

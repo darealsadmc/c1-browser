@@ -1,4 +1,4 @@
-//! What lay around a program when it began, also where no instruction read it: `lists`, `variables`, `setUp`, `home` and
+//! What lay around a program when it began, also where no instruction read it: `lists`, `variables`, `setUp` and
 //! `addressed` of the runs in src/lift.js. The code of a program says with it what its functions begin with.
 
 use super::super::before_run::Spot;
@@ -9,7 +9,7 @@ use super::super::state::State;
 use super::super::values_before::Name as ValueName;
 use super::formulas::told_id;
 use super::order::InOrder;
-use super::{At, Lift, Moving};
+use super::{At, Lift};
 use crate::lifted::{self, Entries, Lifted};
 use crate::value::Val;
 use std::collections::HashSet;
@@ -32,14 +32,12 @@ struct List {
 pub(super) struct Began {
     pub outer: usize,
     pub entered: Option<u64>,
-    pub key: N,
 }
 #[derive(Default)]
 pub(super) struct Around {
     set_up: InOrder<Place, Held>, // What the functions between that call and the interpreter put there before
     lists: Vec<List>,
     variables: Vec<(ValueName, Held)>,
-    home: Option<Place>,     // Where the first position lay, if that was in a list
     addressed: HashSet<u32>, // Numbers of which its addresses were made
 }
 
@@ -51,13 +49,13 @@ impl Lift<'_> {
             return;
         }
         let Some(frame) = s.top() else { return };
-        let all = self.made_in.entry(frame.id).or_default();
+        let all = self.lists_of.entry(frame.id).or_default();
         if all.len() < MOST_LISTS {
             all.push((v, call.is_passed));
         }
     }
     // What the interpreter was called with is another thing the next time, also where the script says it: `vm(6)`.
-    fn held(&mut self, s: &mut State, v: Val, node: N) -> Held {
+    fn held_at(&mut self, s: &mut State, v: Val, node: N) -> Held {
         Held { v, is_said: node != NONE && !self.inputs.is_open(s, node) && self.inputs.is_said(s, node) }
     }
     /// `is_inside`: another run made the call that led to it.
@@ -66,7 +64,6 @@ impl Lift<'_> {
         if self.is_first {
             return around;
         }
-        around.home = self.position_of(s, began.key, Moving::Fresh).map(|n| s.nodes.get(n).cell);
         if let (Some(id), Some(waiting)) = (began.entered, self.waiting.last()) {
             let from = self.aside_before.get(&id).copied().unwrap_or(0);
             for (cell, v, is_said) in waiting.stretch.aside.iter().skip(from) {
@@ -80,18 +77,18 @@ impl Lift<'_> {
                 ValueName::Cell(_) => false,
             };
             if is_of_function {
-                around.variables.push((*name, self.held(s, s.v(*node), *node)));
+                around.variables.push((*name, self.held_at(s, s.v(*node), *node)));
             }
         }
         for n in began.outer..s.frames.len() {
-            for (v, is_passed) in self.made_in.get(&s.frames[n].id).cloned().unwrap_or_default() {
+            for (v, is_passed) in self.lists_of.get(&s.frames[n].id).cloned().unwrap_or_default() {
                 let Some(length) = s.length_of(v).filter(|length| *length <= MOST_HELD) else { continue };
                 let Some(id) = s.id_of(v) else { continue };
                 let mut entries = Vec::new();
                 for k in 0..length as usize {
                     let now = s.held_entry(id, k as f64);
                     entries.push(now.map(|now| {
-                        let held = self.held(s, now.v, now.node);
+                        let held = self.held_at(s, now.v, now.node);
                         Held { is_said: held.is_said && !is_passed, ..held }
                     }));
                 }
@@ -136,7 +133,6 @@ impl Lift<'_> {
             let entries = entries.into_iter().map(|one| one.map(|held| told(self, s, held))).collect();
             out.lists.insert(id, Entries { entries, is_passed });
         }
-        out.home = around.home.filter(|cell| cell.is_some()).map(|cell| self.place_of(s, At::Cell(cell)));
         out.addressed = around.addressed;
     }
     /// What was set up before the first instruction, of the places that an instruction read and of the variables in

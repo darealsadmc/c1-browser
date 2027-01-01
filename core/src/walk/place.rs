@@ -186,6 +186,24 @@ impl Keys {
     pub fn index(key: Key) -> Option<u32> {
         (key < NAME).then_some(key)
     }
+    /// The same for any entry that a list can have, the last one is 4294967294
+    pub fn entry_of(&self, key: Key) -> Option<u64> {
+        if key < NAME {
+            return Some(key.into());
+        }
+        let units = &self.all[(key ^ NAME) as usize];
+        if units.len() != 10 || units[0] == b'0' as u16 {
+            return None;
+        }
+        let digit = |u: &u16| u.checked_sub(b'0' as u16).filter(|digit| *digit < 10);
+        units.iter().try_fold(0u64, |n, u| Some(n * 10 + u64::from(digit(u)?))).filter(|n| *n < u32::MAX.into())
+    }
+    pub fn of_entry(&mut self, n: u64) -> Key {
+        if n < NAME.into() {
+            return n as Key;
+        }
+        self.named(&n.to_string())
+    }
     /// `Number(key)` for the name up to its first point, as `cell.split('.')` gives it
     pub fn number_before_point(&self, key: Key) -> f64 {
         if key < NAME {

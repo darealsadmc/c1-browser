@@ -12,6 +12,7 @@ mod formulas;
 mod order;
 pub(super) mod passes;
 mod select;
+mod states;
 mod writes;
 
 use super::before_run::{BeforeRun, Spot};
@@ -23,6 +24,7 @@ use super::ends::ListEnds;
 use super::from_input::FromInput;
 use super::given::Given;
 use super::kept::{KeptByInstruction, KeptFormulas, Rewritten};
+use super::made_functions::MadeFunctions;
 use super::moved::CopiedLists;
 use super::names::{is_index, is_kept, Names, Pieces, PlaceName, Program, Unit};
 use super::node::{N, NONE};
@@ -53,14 +55,6 @@ pub enum At {
     /// A name that a `with` looked up
     With(Word),
 }
-/// The functions that handlers make and that the program calls. They are not followed yet: src/made-functions.js.
-#[derive(Default)]
-pub struct Functions;
-impl Functions {
-    fn calls_stay(&self, _: &State, _: Val) -> bool {
-        false
-    }
-}
 
 /// What the first walk finds out and the second one needs
 #[derive(Default)]
@@ -74,7 +68,8 @@ pub struct About {
     pub with_input: HashSet<Site>,
     /// Those where a name of the program led to one of its getters or setters
     pub accesses: HashSet<Site>,
-    pub functions: Functions,
+    /// Those that handlers make and that the program calls
+    pub functions: MadeFunctions,
     /// What was set up before the first run
     pub before: BeforeRun,
     pub rewritten: Rewritten,
@@ -113,8 +108,7 @@ pub struct Chosen {
     pub is_kept: bool,
     pub is_pausing: bool,
     pub memories: Option<Rc<Lists>>,
-    pub site: u32, // The function that picks
-    pub count: u64,
+    pub picker: crate::lifted::Picker,
 }
 
 /// Something that was asked: `outcome` is what came out
@@ -193,7 +187,8 @@ struct Stretch {
     makes: Vec<N>,         // Functions that were put into the list of handlers
     aside: Vec<(Place, Val, bool)>, // What functions of others wrote, and whether the code says it
     shortest: HashMap<Holder, f64>, // How long a list was when it was shortest, if anything took entries off
-    shorter: HashMap<Holder, f64>,  // The same for one that was made shorter
+    shorter: InOrder<Holder, [f64; 2]>, // The same for one that was made shorter, and how long it was before
+    changed: states::Changed,           // What a function of the language changed, for the states
     unnamed: HashSet<Holder>, // Objects that it wrote to under a name that nobody knows
     known: HashMap<F, Val>,
     reads: InOrder<At, Val>,
@@ -240,10 +235,12 @@ struct Run {
     parent: Option<Parent>,
     frame: u64,
     entry: f64,
+    home: Option<Place>, // Where the first position lay, if that was in a list
     from: u64,
     until: Option<u64>,
     values: Option<Vec<Val>>,
     newest: Option<Holder>,
+    made: Vec<Holder>,
     before: Holder,
     scopes: InOrder<PlaceName, Holder>,
     things: Things,
@@ -348,6 +345,7 @@ pub struct Lift<'r> {
     inside: HashMap<Holder, Vec<Holder>>, // The objects that were ever put into one
     part_of: Rc<HashMap<Holder, Program>>, // A list that is a piece of a program
     unsaid: HashSet<Holder>, // Objects that something was put into which another input or visit changes
+    made_in: HashMap<Holder, u64>, // Lists and objects of constants, and the call of a function that made each
     unproven: UnprovenNumbers,
     incoming: FromInput,
     units: Book<Unit>,
@@ -375,8 +373,9 @@ pub struct Lift<'r> {
     asks_aside: bool, // Whether such a call has asked something that its code does not say
     same_as: HashMap<PlaceName, N>,
     selections: select::Selections,
-    made_in: HashMap<u64, Vec<(Val, bool)>>, // The lists that each call made, and whether they hold what it was given
+    lists_of: HashMap<u64, Vec<(Val, bool)>>, // The lists that each call made, and whether they hold what it was given
     walked_in: Book<usize>, // A node that an address was made of -> the run
+    holding: Option<Box<states::Holding>>, // What the VM held at every step, in the second pass
     /// What went wrong while a hook ran
     pub fault: Option<Fault>,
 }

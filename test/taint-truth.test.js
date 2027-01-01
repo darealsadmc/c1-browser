@@ -13,7 +13,7 @@ test('what is called untouched does not change with a reading', { skip, timeout:
   let judged = 0;
   for (const [n, program] of programs.entries()) {
     if (!program) continue; // It threw
-    const found = untrue(program, dice(n + 1));
+    const found = await untrue(program, dice(n + 1));
     judged += found.judged;
     assert.deepEqual(
       found.wrong.map(({ why, before, now }) => ({ why, before, now })),

@@ -41,6 +41,18 @@
 //!
 //! c1-compare states FILE: what a VM held at every step, see states.rs.
 //!
+//! c1-compare trees FILE: reads scripts, see trees.rs.
+//!
+//! c1-compare trial FILE: what a trial puts into a script, see trial.rs.
+//!
+//! c1-compare choice FILE: which place of a trace is a VM, see choices.rs.
+//!
+//! c1-compare more-ways FILE: the ways of more inputs in one program, see choices.rs.
+//!
+//! c1-compare tried FILE: a whole trial with the answers of its scripts, see tried.rs.
+//!
+//! c1-compare entry FILE: where another input can go into a script, see entry.rs.
+//!
 //! c1-compare verdict FILE: whether a lift is one of a VM, see verdicts.rs. `left`: what its runs left behind.
 //! `script`: its program as a script that runs by itself.
 //!
@@ -50,8 +62,11 @@
 mod algorithms;
 mod before;
 mod called;
+mod choices;
 mod cutting;
+mod entry;
 mod frame_start;
+mod held;
 mod keys;
 mod lifts;
 mod lines;
@@ -66,6 +81,9 @@ mod searches;
 mod settled;
 mod states;
 mod taint;
+mod trees;
+mod tried;
+mod trial;
 mod verdicts;
 mod whole;
 mod written;
@@ -739,15 +757,26 @@ fn main() -> ExitCode {
         "lines" => lines::told_all,
         "program" => program::told_all,
         "code" => program::told_code,
+        "functions" => program::told_functions,
         "said" => said::told_all,
         "same-code" => same_code::told_all,
         "settled" => settled::told_all,
         "taint" => taint::told_all,
+        "scope" => trees::told_scopes_of_one,
+        "scopes" => trees::told_scopes,
+        "tree" => trees::told_one,
+        "entry" => entry::told_all,
+        "trees" => trees::told_all,
+        "trial" => trial::told_all,
+        "choice" => choices::told_all,
+        "more-ways" => choices::told_wider,
+        "tried" => tried::told_all,
+        "on-recorded" => tried::told_on_recorded,
         "written" => written::told_all,
         _ => {
             eprintln!(
-                "c1-compare before|formulas|flow|frames|loops|explain|keys|instructions|lift|one-name|regexp|algorithms|\
-                 pops|said|same-code|settled|states|taint|written FILE"
+                "c1-compare before|choice|formulas|flow|frames|loops|explain|keys|instructions|lift|more-ways|on-recorded|one-name|regexp|algorithms|\
+                 pops|said|same-code|scope|scopes|settled|states|taint|tree|trees|trial|tried|written FILE"
             );
             return ExitCode::FAILURE;
         }

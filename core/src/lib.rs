@@ -12,9 +12,11 @@ pub mod ir;
 pub mod lifted;
 pub mod loops;
 pub mod regexp;
+pub mod source;
 pub mod steps;
 pub mod table;
 pub mod taint;
+pub mod trial;
 pub mod value;
 pub mod verdict;
 pub mod walk;
@@ -62,6 +64,11 @@ pub fn dispatcher(question: &[u8], host: &dyn Host) -> Result<Vec<u8>, Fault> {
     walk::search::dispatcher(question, host)
 }
 
+/// What a script handed to the outside, and where each piece of it came from.
+pub fn follow(question: &[u8], host: &dyn Host) -> Result<Vec<u8>, Fault> {
+    taint::follow::follow(question, host)
+}
+
 /// What each instruction of a VM did, or nothing if none ran. src/core.js writes the question.
 pub fn lift(question: &[u8], host: &dyn Host) -> Result<Option<(formula::Formulas, lifted::Lifted)>, Fault> {
     walk::search::lifted(question, host)
@@ -77,8 +84,7 @@ pub struct Decompiled {
 pub fn program(question: &[u8], host: &dyn Host) -> Result<Option<Decompiled>, Fault> {
     let Some((mut all, lifted)) = lift(question, host)? else { return Ok(None) };
     let mut explained = explain::explain(&mut all, &lifted);
-    let script = &mut |all: &mut formula::Formulas, place| host.script(&all.written(place));
-    let program = decompile::program::decompile(&mut all, &lifted, &mut explained, (0, &[]), script);
+    let program = decompile::program::from_trace(&mut all, &lifted, &mut explained, host);
     Ok(Some(Decompiled { all, lifted, program }))
 }
 

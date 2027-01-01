@@ -2,10 +2,13 @@
 //! lift, what the walk could have seen before its first instruction, and the functions of the script. `code`: the same
 //! from the trace of the script on, for test/core-code.test.js.
 
+use crate::lifts::of;
 use crate::nodes::{list, sorted, value};
+use crate::whole::files_of;
 use crate::written::rows;
 use crate::{lifts, read_to, told, Json, Told, DEEPEST};
-use c1_core::decompile::program::{decompile, Program, Script};
+use c1_core::decompile::of_script::{is_closed, text_of, Script};
+use c1_core::decompile::program::{decompile, Program};
 use c1_core::explain::explain;
 use c1_core::flow::frames::Address;
 use c1_core::formula::text::quoted;
@@ -15,7 +18,7 @@ use c1_core::value::text_of_number;
 use c1_core::walk::host::Host;
 use c1_core::Decompiled;
 use std::collections::HashMap;
-use std::fs;
+use std::rc::Rc;
 
 fn quote(text: &str) -> String {
     quoted(&text.encode_utf16().collect::<Vec<_>>())
@@ -38,7 +41,7 @@ fn scripts(line: &Json) -> HashMap<String, Json> {
 }
 fn script_in(scripts: &HashMap<String, Json>, place: &str) -> Script {
     match scripts.get(place) {
-        Some(Json::Text(text)) => Script::Closed(String::from_utf16_lossy(&text.units())),
+        Some(Json::Text(text)) => Script::Closed(text.units()),
         Some(Json::Number(_)) | None => Script::Missing,
         Some(_) => Script::Open,
     }
@@ -104,10 +107,21 @@ fn written(all: &mut Formulas, program: &Program, start: Id) -> String {
     )
 }
 
-/// The steps of a trace, and the functions of its script
-struct Trace {
+/// The steps of a trace, and its scripts: the name of each, nothing for the only one of the V8 test program, and its text
+pub struct Trace {
     steps: Vec<u8>,
-    scripts: HashMap<String, Json>,
+    sources: Vec<(Option<String>, Rc<[u16]>)>,
+}
+impl Trace {
+    pub fn of(line: &Json, steps: Vec<u8>) -> Self {
+        let mut sources = Vec::new();
+        for one in of(line, "sources") {
+            if let Some([name, Json::Text(text)]) = one.list() {
+                sources.push((name.text().map(str::to_owned), text.units().into()));
+            }
+        }
+        Trace { steps, sources }
+    }
 }
 impl Host for Trace {
     fn read(&self, at: usize, to: &mut [u8]) {
@@ -116,22 +130,34 @@ impl Host for Trace {
     fn goes_on(&self, _: u32, _: usize, _: u64) -> bool {
         true
     }
-    fn script(&self, place: &str) -> Script {
-        script_in(&self.scripts, place)
+    fn source(&self, script: &str) -> Option<Rc<[u16]>> {
+        let mut known = self.sources.iter();
+        known.find(|(name, _)| name.as_deref().is_none_or(|name| name == script)).map(|(_, text)| text.clone())
     }
 }
-/// The same from the trace on. Each line names the files with the question and the steps.
+/// The same from the trace on. Each line names the files with the question and the steps, and has the `sources`.
 pub fn told_code(_: &mut Formulas, line: &str) -> Told<()> {
     let line = read_to(line, DEEPEST)?;
-    let read = |name: &str| {
-        let path = line.get(name).and_then(Json::text).ok_or_else(|| format!("{name} has no file"))?;
-        fs::read(path.to_string()).map_err(|why| why.to_string())
-    };
-    let (question, host) = (read("question")?, Trace { steps: read("steps")?, scripts: scripts(&line) });
-    match c1_core::program(&question, &host) {
+    let (question, steps) = files_of(&line)?;
+    match c1_core::program(&question, &Trace::of(&line, steps)) {
         Err(fault) => println!("{{\"fault\":{}}}", quote(&fault.to_string())),
         Ok(None) => println!("null"),
         Ok(Some(Decompiled { mut all, lifted, program })) => println!("{}", written(&mut all, &program, lifted.start)),
     }
+    Ok(())
+}
+/// Functions of a script, `[source, [start, end][]]` in each line: the text of each, and whether it is closed
+pub fn told_functions(_: &mut Formulas, line: &str) -> Told<()> {
+    let line = read_to(line, DEEPEST)?;
+    let Some([Json::Text(source), Json::List(places)]) = line.list() else { return Err("a source and places".into()) };
+    let source = source.units();
+    let mut all = Vec::new();
+    for place in places {
+        let Some([start, end]) = place.list() else { return Err("a place has a beginning and an end".into()) };
+        let at = |one: &Json| one.count().ok_or("a place is a number");
+        let text = text_of(&source, at(start)? as usize, at(end)? as usize);
+        all.push(text.map_or("null".into(), |text| format!("[{},{}]", quoted(&text), is_closed(&text))));
+    }
+    println!("{}", list(all));
     Ok(())
 }

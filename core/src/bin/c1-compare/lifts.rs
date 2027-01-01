@@ -301,15 +301,20 @@ pub fn lifted(all: &mut Formulas, json: &Json) -> Told<Lifted> {
         spoken: named_numbers(all, json, "spoken")?,
         globals: named_numbers(all, json, "globals")?,
         variables: HashMap::new(),
+        makers: HashMap::new(),
+        ends: HashMap::new(),
         origins: HashMap::new(),
         start: all.word("start"),
         is_pausing: matches!(json.get("pausing"), Some(Json::Bool(true))),
         beside: beside(all, json)?,
         before: before(all, json)?,
+        states: None,
         picker: Picker {
             code: json.get("picker").and_then(Json::count).unwrap_or(0) as u32,
             count: json.get("count").and_then(Json::count).unwrap_or(0) as u64,
+            ..Picker::default()
         },
+        heads: Vec::new(),
     };
     for kind in of(json, "kinds") {
         let Some([id, what, about]) = kind.list() else { return Err("a kind has three parts".into()) };
@@ -326,9 +331,11 @@ pub fn lifted(all: &mut Formulas, json: &Json) -> Told<Lifted> {
         });
     }
     one.cuts.sort_by_key(|cut| cut.name);
-    for one_of in of(json, "originals") {
-        let (name, called) = pair(one_of)?;
-        one.variables.insert(word(all, name)?, word(all, called)?);
+    for (name, map) in [("originals", &mut one.variables), ("makers", &mut one.makers)] {
+        for one_of in of(json, name) {
+            let (name, called) = pair(one_of)?;
+            map.insert(word(all, name)?, word(all, called)?);
+        }
     }
     for (name, origin) in [("own", Origin::Own), ("workedOut", Origin::WorkedOut)] {
         for at in of(json, name) {
@@ -368,6 +375,7 @@ pub fn lifted(all: &mut Formulas, json: &Json) -> Told<Lifted> {
                 .map(|values| values.iter().map(|v| thing(all, v)).collect::<Told<_>>())
                 .transpose()?,
             newest: run.get("newest").and_then(Json::count).map(|n| n as u32),
+            made: of(run, "madeBefore").iter().filter_map(|id| Some(id.count()? as u32)).collect(),
             before: run.get("before").and_then(Json::count).map(|n| n as u32),
             lists: lists(all, run)?,
             variables: variables(all, run)?,

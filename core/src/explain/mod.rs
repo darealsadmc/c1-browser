@@ -73,6 +73,8 @@ pub struct Explained {
     pub opcodes: Vec<Opcode>,
     pub operands: Operands,
     pub state: State,
+    /// How many steps the formulas explain
+    pub steps_explained: usize,
 }
 
 /// Variables of the interpreter that a stretch reads before it writes them
@@ -224,6 +226,7 @@ pub fn explain(all: &mut Formulas, lifted: &Lifted) -> Explained {
     for step in &lifted.steps {
         opcodes[numbers[&step.kind]].count += 1;
     }
+    let steps_explained = opcodes.iter().filter(|o| o.is_explained).map(|o| o.count).sum();
     if lifted.is_pausing {
         pauses::drop_pauses(all, &mut opcodes, lifted);
     }
@@ -233,7 +236,7 @@ pub fn explain(all: &mut Formulas, lifted: &Lifted) -> Explained {
     drop_guards(&mut opcodes);
     let operands = Operands::new(all, &opcodes, &state.lasting, lifted);
     spell_next(all, &mut opcodes, &operands);
-    Explained { shapes, opcodes, operands, state }
+    Explained { shapes, opcodes, operands, state, steps_explained }
 }
 
 /// A way with the shape that predicts most of its steps

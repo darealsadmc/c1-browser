@@ -3,12 +3,13 @@
 // other programs.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { stepsOf } from '../src/shadow.js';
+import { Shadow, stepsOf } from '../src/shadow.js';
 import { traceOf } from '../src/step-traces.js';
 import { skip as noCore } from './core.js';
 import { compared, FOR_PROGRAMS, partsOf, WAYS } from './core-walk.js';
 import { skip as noHook } from './hook.js';
-import { bigIntsOf, keepsOf, manyPlacesOf, middlesOf, placesOf } from './walk-programs.js';
+import { skip as noBigInts } from './with-big-ints.js';
+import { bigIntsOf, endedOf, keepsOf, manyPlacesOf, middlesOf, placesOf } from './walk-programs.js';
 
 const skip = noCore || noHook;
 const [SEED, COUNT] = [Number(process.env.C1_SEED ?? 1), Number(process.env.C1_COUNT ?? 24)];
@@ -27,6 +28,15 @@ function heardIn(records, ways, name, places) {
   }
   return heard;
 }
+/** How many places were written, and how often something was a BigInt: whether a program is what it was written for */
+function countsOf(records) {
+  const places = new Set();
+  let big = 0;
+  const saw = ({ v }) => (big += typeof v === 'bigint');
+  const eyes = { write: (cell, node) => (places.add(cell), saw(node)), put: (_, __, node) => saw(node) };
+  new Shadow(records, eyes).run(stepsOf(records));
+  return { places: places.size, big };
+}
 const seeds = (count) => Array.from({ length: count }, (_, n) => SEED + n);
 
 test('what stays known behind a cut, and what a list holds', { skip }, async () => {
@@ -41,6 +51,7 @@ test('what stays known behind a cut, and what a list holds', { skip }, async () 
 test('more places than a walk keeps the formulas of', { skip }, async () => {
   for (const seed of seeds(Math.ceil(COUNT / 24))) {
     const [records] = await traceOf(manyPlacesOf(seed));
+    assert.ok(countsOf(records).places > 50_000, `program ${seed}`);
     heardIn(records, KEPT.slice(0, 1), `program ${seed}`);
   }
 });
@@ -49,10 +60,10 @@ test('as many entries as are told of all lists together', { skip }, async () => 
     for (let i = 0; i < 24; i++) { s += [[i], all].indexOf(0); if (i % 3 === 2) all.push(i); else if (i % 3) s++; } s;`);
   assert.ok(heardIn(records, KEPT, 'lists').contents > 16);
 });
-// A V8 test program before build 53 does not say what a BigInt is, and then neither side knows it.
-test('calculations with BigInts', { skip }, async () => {
+test('calculations with BigInts', { skip: skip || noBigInts }, async () => {
   for (const seed of seeds(COUNT)) {
     const [records] = await traceOf(bigIntsOf(seed));
+    assert.ok(countsOf(records).big > 9, `program ${seed} has hardly a BigInt`);
     heardIn(records, ['as one piece', 'cut anywhere', 'as for a program', KEPT[0]], `program ${seed}`);
   }
 });
@@ -70,4 +81,15 @@ test('a walk from the middle', { skip }, async () => {
   }
   if (COUNT >= 24) assert.ok(seen.waits > 20 && seen.runs > 20, JSON.stringify(seen));
   if (process.env.C1_TELL) console.log(seen);
+});
+test('a walk from the middle, with functions that ended between those that run', { skip }, async () => {
+  let between = 0;
+  for (const seed of seeds(COUNT)) {
+    const [records] = await traceOf(endedOf(seed));
+    const places = placesOf(seed);
+    heardIn(records, MIDDLE, `program ${seed}`, places);
+    for (const { state } of partsOf(records, stepsOf(records), places))
+      between += state.frames.slice(1).some(({ ghosts }) => ghosts);
+  }
+  assert.ok(between > COUNT / 4, `${between} walks`);
 });

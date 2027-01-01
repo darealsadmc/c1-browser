@@ -1,14 +1,8 @@
 //! Whoever asks for a walk: a page, Node or a test. It has the steps of the trace and hands them over piece by piece, so
 //! that a long trace is not in memory twice, and it decides whether the work goes on.
 
-/// What is known of a function of the script
-pub enum Script {
-    /// It does the same wherever it stands.
-    Closed(String),
-    /// It uses more than what it is given.
-    Open,
-    Missing,
-}
+use crate::taint::origins::Fields;
+use std::rc::Rc;
 
 /// What a walk asks for while it runs
 pub trait Host {
@@ -17,9 +11,27 @@ pub trait Host {
     /// Hears how far it is, `at` in the trace and in which step, and says whether to go on. `look`: which of several
     /// walks through the same trace this is, from 0.
     fn goes_on(&self, look: u32, at: usize, step: u64) -> bool;
-    /// What the function is that begins at a place, `function:4:120`. To know it takes the script and a parser.
-    fn script(&self, place: &str) -> Script;
+    /// The text of a script, `4`, if it is in the recording. Only the code of a program asks for it.
+    fn source(&self, _script: &str) -> Option<Rc<[u16]>> {
+        None
+    }
+    /// What searches with a pattern that core/src/regexp.rs does not know. A host without JavaScript has nothing.
+    fn finder(&self) -> Finder {
+        |_, _, _, _| None
+    }
+    /// What is asked about each text that is handed out. Nothing: nobody wants to know who put its fields there.
+    fn asker(&self) -> Option<Asker> {
+        None
+    }
 }
+/// The fields of a text that goes to this place, if it is one whose origins are wanted. `is_bytes`: a letter for each
+/// byte. `is_constant`: no reading is in it.
+pub type Asker = fn(to: &[u16], text: &[u16], is_bytes: bool, is_constant: bool) -> Option<Fields>;
+/// Where JavaScript itself finds a pattern with these flags in a text, up to so many times: for each time the number of
+/// its groups, the whole counted as one, and where each begins and ends, or twice NOWHERE
+pub type Finder = fn(&[u16], &str, &[u16], usize) -> Option<Vec<u32>>;
+/// A group of a pattern that found nothing
+pub const NOWHERE: u32 = u32::MAX;
 /// Steps that lie in this program
 impl Host for &[u8] {
     fn read(&self, at: usize, to: &mut [u8]) {
@@ -27,9 +39,6 @@ impl Host for &[u8] {
     }
     fn goes_on(&self, _: u32, _: usize, _: u64) -> bool {
         true
-    }
-    fn script(&self, _: &str) -> Script {
-        Script::Missing
     }
 }
 

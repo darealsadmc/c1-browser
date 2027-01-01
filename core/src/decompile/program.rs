@@ -7,6 +7,7 @@ use super::inner::{head_of, inside_of};
 use super::lines::{marked, Line};
 use super::listing::{joined, Row};
 use super::names::{Declared, Names, Naming};
+use super::of_script::{script_at, Script};
 use super::start::{start_of_main, Given};
 use crate::before::Before;
 use crate::explain::Explained;
@@ -19,7 +20,7 @@ use crate::instructions::guests::AllGuests;
 use crate::instructions::said::Elsewhere;
 use crate::lifted::{Key, Lifted, Place};
 use crate::value::Val;
-pub use crate::walk::host::Script;
+use crate::walk::host::Host;
 use std::collections::{HashMap, HashSet};
 
 /// Units of the text of a function of the script. What is longer hides the program.
@@ -27,7 +28,7 @@ const MOST_TEXT: usize = 2000;
 /// Behind what the program takes for granted because it was the same each time
 const EACH_TIME: &str = ": so it was each time";
 
-/// Says what the function of the script is that begins at a place, `function:4:120`. It needs the text and a parser.
+/// Says what the function of the script is that begins at a place, `function:4:120`
 pub type ScriptOf<'a> = dyn FnMut(&mut Formulas, Id) -> Script + 'a;
 
 pub struct Program {
@@ -136,8 +137,8 @@ fn functions_of_script(all: &mut Formulas, declared: &[Declared], script: &mut S
     let mut lines = Vec::new();
     for Declared { name, place } in declared {
         let why = match script(all, *place) {
-            Script::Closed(text) if text.encode_utf16().count() <= MOST_TEXT => {
-                let text = format!("const {name} = {text};");
+            Script::Closed(text) if text.len() <= MOST_TEXT => {
+                let text = format!("const {name} = {};", String::from_utf16_lossy(&text));
                 lines.extend(text.split('\n').map(|line| Line::of(format!("  {line}"))));
                 continue;
             }
@@ -197,6 +198,11 @@ fn parts_of(
     parts
 }
 
+/// The first function of a lift, with the scripts of whoever has the trace. To call inside `crate::deep`
+pub fn from_trace(all: &mut Formulas, lifted: &Lifted, explained: &mut Explained, host: &dyn Host) -> Program {
+    let mut script = |all: &mut Formulas, place: Id| script_at(all, lifted, place, |script| host.source(script));
+    decompile(all, lifted, explained, (0, &[]), &mut script)
+}
 /// `run`: the one whose function comes first. `others`: recordings of the same script with other input. It calls itself
 /// for each level of the code, so it runs inside `crate::deep`.
 pub fn decompile(

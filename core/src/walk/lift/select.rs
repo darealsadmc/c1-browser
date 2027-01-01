@@ -63,6 +63,9 @@ impl Lift<'_> {
     // An instruction begins. `value` is what picked its code, `read` how that was read at the address `key`.
     fn select(&mut self, s: &mut State, value: N, read: N, program: Program, key: N, memory: Val) {
         let Val::Number(pc) = s.v(key) else { return };
+        if self.is_first {
+            self.about.functions.refuse_running(s);
+        }
         // Behind a call that left the VM, the interpreter that runs now is another one.
         let frame = self.run.map(|run| self.runs[run].frame).filter(|_| self.step.is_some());
         let from = frame.and_then(|id| s.frames.iter().position(|f| f.id == id));
@@ -147,6 +150,7 @@ impl Lift<'_> {
                 stretches: Vec::new(),
             },
         });
+        self.begins_step(pc, kind, run, s.steps);
         self.has_formulas = self.is_first || self.total < self.most_formulas;
         if !self.is_first && self.has_formulas {
             self.adds_address(s, read, run);
@@ -222,8 +226,10 @@ impl Lift<'_> {
         self.counter = self.upcoming;
         let frame = s.frames[outer].id;
         let all: Vec<(ValueName, N)> = self.outside.iter().collect();
-        let began = Began { outer, entered: entered.filter(|_| parent.is_some()).map(|n| s.frames[n].id), key };
+        let home = self.position_of(s, key, Moving::Fresh).map(|n| s.nodes.get(n).cell).filter(|cell| cell.is_some());
+        let began = Began { outer, entered: entered.filter(|_| parent.is_some()).map(|n| s.frames[n].id) };
         let mut run = Run {
+            home,
             memory,
             kept: kept::Run {
                 program,
@@ -239,6 +245,7 @@ impl Lift<'_> {
             until: None,
             values,
             newest,
+            made: self.made_in.iter().filter(|(_, by)| **by == frame).map(|(id, _)| *id).collect(),
             before: s.newest,
             gave: Val::Undefined,
             got: Val::Undefined,

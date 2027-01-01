@@ -10,6 +10,7 @@ import { traceOf } from '../src/step-traces.js';
 import { skip as noCore } from './core.js';
 import { compared, FOR_PROGRAMS, WAYS } from './core-walk.js';
 import { skip as noHook } from './hook.js';
+import { madeOf } from './made-bodies.js';
 
 // Addresses that were counted in all ways, also with what is none: a factor that is no whole number, taken bits.
 export const ADDRESSES = `(function (list) { const p = new Uint8Array([3])[0];
@@ -507,6 +508,13 @@ test('Rust knows which functions leave what they get as it is', () => {
 for (let n = 0; n < COUNT; n++)
   test(`the helpers know the same scopes of ${SEED + n}`, { skip: noCore || noHook }, async () => {
     const [records] = await traceOf(scopesOf(SEED + n));
+    const found = compared(records, FOR_PROGRAMS['as for a program, with the helpers of the lift']);
+    assert.ok(found.isEqual, `${found.eye} in step ${found.step}\n${JSON.stringify(found.lines, null, 1)}`);
+    assert.ok(found.core.events > 100 && !found.core.fault);
+  });
+for (let n = 0; n < COUNT; n++)
+  test(`the helpers know the same functions of ${SEED + n}`, { skip: noCore || noHook }, async () => {
+    const [records] = await traceOf(madeOf(SEED + n));
     const found = compared(records, FOR_PROGRAMS['as for a program, with the helpers of the lift']);
     assert.ok(found.isEqual, `${found.eye} in step ${found.step}\n${JSON.stringify(found.lines, null, 1)}`);
     assert.ok(found.core.events > 100 && !found.core.fault);

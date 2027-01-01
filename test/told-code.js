@@ -19,6 +19,11 @@ export function functionsIn(line, lifted) {
   }
   return [...functions];
 }
+/** The scripts of a recording for the core. That of the V8 test program has no name. */
+export const sourcesOf = (records) =>
+  records
+    .filter((r) => r.kind === 'ScriptCompiled' && typeof r.fields.source === 'string')
+    .map(({ fields: { script, source } }) => [script === undefined ? null : String(script), source]);
 /** `p`: what decompile() gives */
 export const codeOf = (p) => ({
   lines: p.lines.map((l) => [l.text, l.pc ?? null, l.pcs ?? [], l.about === 'leftOut']),

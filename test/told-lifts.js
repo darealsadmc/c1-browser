@@ -14,7 +14,10 @@ export function valueOf(v, hasBig = false) {
   if (v === OTHER) return { x: 0 };
   if (typeof v === 'symbol' || (typeof v === 'bigint' && !hasBig)) throw new Untold(typeof v);
   if (!(v instanceof Ref)) return told(v);
-  return v.what === 'text' ? { c: v.id } : { o: v.id };
+  if (v.what === 'text') return { c: v.id };
+  // A scope is `c116` here, and in Rust it has a number above all others: SCOPE of core/src/walk/place.rs.
+  const [, scope] = /^c(\d+)$/.exec(v.id) ?? [];
+  return { o: scope === undefined ? v.id : 2 ** 31 + Number(scope) };
 }
 // What else was seen while the VM ran, as core/src/bin/c1-compare/whole.rs writes it
 const besideOf = (lifted) => ({
@@ -167,6 +170,7 @@ export function liftOf(lifted, more = {}, { hasSums = false, hasBig = false } = 
       ...(r.parent && { caller: callerOf(r.parent) }),
       ...(r.values && { values: r.values.map(value) }),
       ...(r.newest !== undefined && { newest: r.newest }),
+      ...(r.made?.size && { madeBefore: [...r.made] }),
       ...(r.before !== undefined && { before: r.before }),
       lists: [...(r.lists ?? [])].map(([id, { entries, isPassed }]) => [id, !!isPassed, entries.map(held)]),
       variables: [...(r.variables ?? [])].map(([name, one]) => [name, held(one)]),
@@ -190,6 +194,7 @@ export function liftOf(lifted, more = {}, { hasSums = false, hasBig = false } = 
     ...{ sites: [...sites].map(([id, site]) => [id, `${site}`]), names: [...names], spoken: [...spoken] },
     globals: [...(globals ?? [])],
     originals: [...(variables ?? [])],
+    makers: [...(lifted.makers ?? [])],
     ...{ own: from(OWN), workedOut: from(WORKED_OUT), cuts: [...cuts.values()] },
     ...{ kinds: [...kinds.values()], collections: [...collections], unseen: [...(lifted.unseen ?? [])].map(valueOf) },
     ...(lifted.made && { beside: { ...besideOf(lifted), views: [...views] } }), // Not in one that a test made up

@@ -3,20 +3,16 @@
 // the benchmark, by name.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import './lift-without.js';
-
-// Only now, since the parts that the core does not have have to be gone before src/lift.js is read
-const { skip } = await import('./core.js');
-const { asked, differences } = await import('./whole-lifts.js');
-const { scripts } = await import('./random-lifts.js');
-const { codeOf, functionsIn } = await import('./told-code.js');
-const { liftOf } = await import('./told-lifts.js');
-const { decompile } = await import('../src/decompile.js');
-const { explain } = await import('../src/explain.js');
-const { findDispatch, lift } = await import('../src/lift.js');
-const { traceOf } = await import('../src/step-traces.js');
-const { stepsOf } = await import('../src/shadow.js');
-const { CASES } = await import('../bench/benchmark/cases.js');
+import { CASES } from '../bench/benchmark/cases.js';
+import { decompile } from '../src/decompile.js';
+import { explain } from '../src/explain.js';
+import { findDispatch, lift } from '../src/lift.js';
+import { stepsOf } from '../src/shadow.js';
+import { traceOf } from '../src/step-traces.js';
+import { skip } from './core.js';
+import { scripts } from './random-lifts.js';
+import { codeOf, sourcesOf } from './told-code.js';
+import { asked, differences } from './whole-lifts.js';
 
 const MOST = 150_000; // Bytes of the steps in a trace that is not named here
 const LARGER = ['eval/fnv1a', 'blind/checksum', 'text/crc32'];
@@ -32,9 +28,8 @@ async function compare(script, name, most = Infinity) {
   const lifted = dispatch && lift(records, { dispatch });
   const mine = lifted && codeOf(decompile(lifted, explain(lifted)));
   seen.JavaScript += performance.now() - from;
-  const functions = lifted ? functionsIn(liftOf(lifted, {}, { hasBig: true }), lifted) : [];
   from = performance.now();
-  const other = asked('code', records, { functions });
+  const other = JSON.parse(asked('code', records, { sources: sourcesOf(records) }));
   seen.Rust += performance.now() - from;
   const [first] = differences(JSON.parse(JSON.stringify(mine)), other);
   assert.equal(first && `${name} ${first[0]}: ${JSON.stringify(first.slice(1)).slice(0, 600)}`, undefined);

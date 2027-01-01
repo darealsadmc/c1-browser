@@ -196,7 +196,7 @@ impl Lift<'_> {
         let name = match (s.id_of(at), at) {
             (Some(other), _) => format!("[{other}]"),
             (None, Val::Thing(n)) => format!("[symbol {n}]"),
-            _ => "[]".into(),
+            _ => "[Symbol(not a value that is kept)]".into(), // As src/lift.js calls it
         };
         let name = s.words.of(&name);
         let stretch = self.stretch_mut();
@@ -256,11 +256,19 @@ impl Lift<'_> {
             let is_said = |this: &mut Self, s: &mut State| {
                 !this.inputs.is_open(s, node) && this.inputs.is_said(s, node) && !this.is_unsaid(s, node)
             };
+            if let Some(id) = holder {
+                if self.made_in.contains_key(&id) && (!s.is_const(node) || self.inputs.has(s, node)) {
+                    self.made_in.remove(&id);
+                }
+            }
             if let Some(id) = holder.filter(|_| !is_scope) {
                 if !is_said(self, s) {
                     self.unsaid.insert(id);
                 }
             }
+        }
+        if is_there {
+            self.saw(s, [of, at, v], true);
         }
         self.copied.write(s, [node, object, key]);
         if is_there {
@@ -330,11 +338,8 @@ impl Lift<'_> {
                 self.outside.delete(ValueName::Cell(cell));
             }
         }
-        if let (Some(_), Some(id), Val::Number(now), Some(stretch)) = (was, holder, v, &mut self.stretch) {
-            let shortest = stretch.shortest.entry(id).or_insert(now);
-            *shortest = shortest.min(now);
-            let shorter = stretch.shorter.entry(id).or_insert(now);
-            *shorter = shorter.min(now);
+        if let (Some(was), Some(id), Val::Number(now)) = (was, holder, v) {
+            self.shortens(s, id, now, was);
         }
         if self.run.is_some() && s.about(of) == "global" {
             s.results.insert(cell);
@@ -421,7 +426,7 @@ impl Lift<'_> {
         stretch.writes.put_last(at_cell, Write { looks: stretch.looks.len(), ..write });
     }
     // What only the first walk follows, for the second one
-    fn wrote_for_first(&mut self, s: &mut State, cell: Place, [node, object, key]: [N; 3], _is_shared: bool) {
+    fn wrote_for_first(&mut self, s: &mut State, cell: Place, [node, object, key]: [N; 3], is_shared: bool) {
         if !self.is_first {
             return;
         }
@@ -430,6 +435,9 @@ impl Lift<'_> {
         let is_program = |s: &State, v: Val, _: N| asks.is(s, v);
         self.unproven.write(s, &is_program, cell, [node, object, key], is_outside);
         self.incoming.write(s, &is_program, cell, [node, object], is_outside);
+        if is_shared && self.step.is_some() {
+            self.about.functions.wrote(s, cell, node);
+        }
         if self.runs.is_empty() {
             self.about.before.write(s, &mut self.incoming, &is_program, cell, [node, object, key]);
         }
@@ -447,7 +455,7 @@ impl Lift<'_> {
             self.about.chosen.insert(place);
         }
     }
-    /// What a function of a handler reads by itself was there before the instruction, unless that wrote it.
+    /// Whether the instruction wrote there itself
     pub(super) fn is_written(&self, cell: Place) -> bool {
         let stretch = self.stretch();
         stretch.writes.has(At::Cell(cell)) || stretch.aside.iter().any(|(other, ..)| *other == cell)

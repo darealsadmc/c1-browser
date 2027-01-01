@@ -189,6 +189,7 @@ test('an answer of nothing beside a request is doubted', () => {
   const run = { thread: '1:1', handed: [], odd: 0, unhandled: {} };
   assert.match(doubts(records, [run]).join(), /^the script made 1 requests, and no reading/);
   assert.deepEqual(doubts(records, [{ ...run, handed: [{}] }]), []);
+  assert.deepEqual(doubts(records.slice(0, 1), [run]), [], 'nothing was sent either');
   assert.equal(doubts(records, [{ ...run, handed: [{}], odd: 2, unhandled: { New: 1 } }]).length, 2);
 });
 

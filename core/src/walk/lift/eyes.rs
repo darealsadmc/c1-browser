@@ -1,6 +1,7 @@
 //! What a lift hears of the walk: from `selectByCall` to the end of `cut` in src/lift.js.
 
 use super::super::before_run::Spot;
+use super::super::closures::Taken;
 use super::super::code::Instruction;
 use super::super::cutting::Site;
 use super::super::dispatch::{is_picked, picker_of, Kind};
@@ -23,12 +24,11 @@ use super::writes::place_in;
 use super::{is_kept, Asked, At, Class, Head, Late, Lift, Look, Mark, Moving, Rule, Stretch, Write};
 use crate::lifted::{self, is_it, Id};
 use crate::value::{Sign, Val};
-use std::collections::HashSet;
 use std::rc::Rc;
 
 const TABLE: f64 = 1073741823.0; // V8 first checks whether a number fits a jump table at all
+const MOST_MADE: usize = 10_000; // Objects of which is kept who made them
 const MOST_LOOKS: usize = 500_000; // Entries of lists that built-in functions got as a whole, in one run
-const MOST_PIECES: usize = 100; // Of a text that becomes code
 
 /// Who the program is, for those that ask it with nothing but the state of the walk
 pub(super) struct Asks {
@@ -263,6 +263,9 @@ impl Lift<'_> {
         self.handler = if node == NONE { Val::Null } else { s.v(node) };
         self.table = if object == NONE { Val::Undefined } else { s.v(object) };
         self.tables.extend(s.id_of(self.table));
+        if let Some(function) = self.about.functions.number_of(s, self.handler).filter(|_| self.is_first) {
+            self.about.functions.refuse(function);
+        }
         if let Some(id) = s.id_of(self.handler) {
             self.about.handlers.add(id);
         }
@@ -522,6 +525,19 @@ impl Lift<'_> {
         let is_it = length == Some(after.len() as f64) && after.iter().all(|v| s.is_code(*v));
         is_it.then_some((before, after))
     }
+    // What a function of a handler reads by itself was there before the instruction, unless that wrote it.
+    fn sees(&mut self, s: &mut State, [node, object, key]: [N; 3]) {
+        let Node { op, cell, from, .. } = *s.nodes.get(node);
+        let (of, at, v) = (s.v(object), s.v(key), s.v(node));
+        let is_read = op == Op::Cell && cell.is_some() && from == NONE && !v.is_other();
+        if !is_read || !is_kept(s, of, at) || self.is_written(cell) || self.was_taken(s.id_of(of), at) {
+            return;
+        }
+        let reads = &mut self.stretch_mut().reads;
+        if !reads.has(At::Cell(cell)) {
+            reads.set(At::Cell(cell), v);
+        }
+    }
     // `list.some(f)` reads the list without a word in the trace, but f gets what it read.
     fn sees_entry(&mut self, s: &mut State, call: &Called, given: &[Val], rounds: i64) {
         const OVER: [&str; 13] = [
@@ -592,33 +608,6 @@ impl Lift<'_> {
         }
         calls.into()
     }
-    // What picked a text that becomes code out of a list of texts, see `pickerOfText`
-    fn picker_of_text(&mut self, s: &State, texts: &[N]) -> Option<N> {
-        let (mut left, mut seen) = (texts.to_vec(), HashSet::new());
-        let is_text = |v: Val| matches!(v, Val::Text(_) | Val::Cut(_));
-        while seen.len() < MOST_PIECES {
-            let node = left.pop()?;
-            if node == NONE || !seen.insert(node) {
-                continue;
-            }
-            if s.nodes.get(node).op != Op::Cell {
-                left.extend(s.nodes.args(node));
-                continue;
-            }
-            let object = s.nodes.arg(node, 0);
-            if !is_text(s.v(node)) || is_text(s.v(object)) {
-                continue;
-            }
-            if let Some(picker) = picker_of(s, node).or_else(|| picker_of(s, object)) {
-                if !self.selections.paths.reads(s, picker).is_empty() {
-                    return Some(picker);
-                }
-            }
-            left.push(s.nodes.get(node).from);
-        }
-        None
-    }
-
     // ---- Calls that lead out of the VM
     // A getter or a setter under a name of the program. What else is read or written there is a step as well then: the
     // code of the handler says no more than `object[key]`.
@@ -740,7 +729,13 @@ impl Eyes for Lift<'_> {
         if self.step.is_none() {
             return false;
         }
-        if self.is_interpreter(s, code) {
+        let number = s.code.functions[code as usize].number;
+        let is_given = call.callee != NONE
+            && s.is_native(s.v(call.callee))
+            && s.words.about(call.name).calls_at_once
+            && self.about.functions.is_asked(number);
+        let stays = !self.is_first && (is_given || self.about.functions.stays_whole(number));
+        if stays || self.is_interpreter(s, code) {
             return self.goes_out(Val::Undefined, None, s);
         }
         let passes = matches!(s.words.text(call.name), "apply" | "call");
@@ -765,7 +760,6 @@ impl Eyes for Lift<'_> {
             }
             return self.about.accesses.contains(&site) && self.goes_out(v, None, s);
         }
-        let number = s.code.functions[code as usize].number;
         if self.is_first {
             let site = self.site(s);
             self.about.copies.called_from(site, number);
@@ -786,8 +780,21 @@ impl Eyes for Lift<'_> {
     fn makes(&mut self, s: &mut State, v: Val) {
         if self.is_first && self.step.is_some() && !self.is_away(s) {
             self.of_handlers.extend(s.id_of(v));
+            self.about.functions.makes(s, v);
             self.about.copies.makes(s, self.run.unwrap_or_default(), v);
         }
+    }
+    fn finds_scope(&mut self, s: &mut State, level: Option<i64>, scope: Holder) {
+        if self.is_first && self.step.is_some() {
+            self.about.functions.found(s, level, scope);
+        }
+    }
+    fn takes_of(&self, s: &mut State, v: Val) -> Option<Rc<[Taken]>> {
+        let is_here = !self.is_first && self.step.is_some() && !self.is_away(s);
+        is_here.then(|| self.about.functions.takes_of(s, v))?
+    }
+    fn is_written(&self, s: &State, v: Val) -> bool {
+        !self.is_first && self.about.functions.is_written(s, v)
     }
     fn is_one_of_many(&self, s: &State, v: Val) -> bool {
         self.step.is_some() && !self.is_away(s) && !self.is_first && self.about.copies.is_one_of_many(s, v)
@@ -858,7 +865,8 @@ impl Eyes for Lift<'_> {
             let inside = self.run.filter(|_| !self.is_away(s));
             let site = self.site(s);
             let run = inside.unwrap_or(self.runs.len()) as i64;
-            self.about.names.see(s, v, site, run, inside.is_some(), None);
+            let within = self.about.functions.running(s);
+            self.about.names.see(s, v, site, run, inside.is_some(), within);
         }
     }
     fn load(&mut self, s: &mut State, node: N, object: N, key: N) {
@@ -877,13 +885,18 @@ impl Eyes for Lift<'_> {
                 self.unclear.add(node);
             }
             // Whether the instruction itself took away what was there. What it finds behind that says nothing of before.
-            let is_gone = matches!((at, stretch.shorter.get(&id)), (Val::Number(at), Some(from)) if at >= *from);
+            let is_gone = matches!((at, stretch.shorter.get(id)), (Val::Number(at), Some([from, _])) if at >= *from);
             if is_gone && matches!(s.v(node), Val::Undefined) {
                 self.taken_away.add(node);
             }
         }
+        self.saw(s, [of, at, s.v(node)], false);
         if self.is_before() {
             self.inputs.load(s, [node, object, key]);
+        }
+        let is_shared = s.what(of) == Some(What::Scope) && s.about(of) != "global";
+        if self.is_first && self.step.is_some() && is_shared {
+            self.about.functions.reads(s, node);
         }
         self.finds_by_name(s, [node, object, key]);
         if self.step.is_none() && self.ended.is_some() {
@@ -892,6 +905,11 @@ impl Eyes for Lift<'_> {
         let is_away = self.is_away(s);
         if !is_away && self.stretch.is_some() {
             self.reads_place(s, [node, object, key]);
+        } else if is_away && !self.is_first && self.stretch.is_some() {
+            let within = self.about.functions.running(s);
+            if within.is_some_and(|function| self.about.functions.is_asked(function)) {
+                self.sees(s, [node, object, key]);
+            }
         }
         let is_function =
             s.nodes.get(node).op == Op::Cell && s.is_code(s.v(node)) && !s.is_native(s.v(node)) && s.v(object).is_ref();
@@ -997,7 +1015,7 @@ impl Eyes for Lift<'_> {
                 self.beside.evaluated.insert(text);
             }
         }
-        if let Some(picker) = self.picker_of_text(s, nodes) {
+        if let Some(picker) = self.selections.paths.picker_of_text(s, nodes) {
             if self.offer(s, Kind::Text, picker) {
                 return self.picked(s, NONE, NONE);
             }
@@ -1026,7 +1044,7 @@ impl Eyes for Lift<'_> {
             }
         }
         if self.is_before() {
-            self.inputs.put(register);
+            self.inputs.put(s, register);
             self.outside.put(frame, function, ValueName::Register(function, register), node);
         }
         self.puts(spot, node);
@@ -1101,6 +1119,11 @@ impl Eyes for Lift<'_> {
     }
     // An object of constants in a literal has no number until it is read.
     fn numbered(&mut self, s: &mut State, was: Val, v: Val) {
+        if let (Some(from), Some(to)) = (s.id_of(was), s.id_of(v)) {
+            if let Some(frame) = self.made_in.remove(&from) {
+                self.made_in.insert(to, frame);
+            }
+        }
         let (Some(from), Some(to), Some(stretch)) = (s.id_of(was), s.id_of(v), &mut self.stretch) else { return };
         stretch.ends.numbered(from, to);
         let writes = std::mem::take(&mut stretch.writes);
@@ -1128,10 +1151,16 @@ impl Eyes for Lift<'_> {
         if self.step.is_none() {
             self.was_busy(s);
         }
+        self.changed_by(s, node);
         self.copied.call(s, node);
         if self.stretch.is_some() && !is_outside {
             let site = self.site(s);
             self.about.literals.made(s, node, site);
+        }
+        if self.step.is_none() && is_fresh && self.made_in.len() < MOST_MADE {
+            if let (Some(id), Some(frame)) = (s.id_of(s.v(node)), s.top()) {
+                self.made_in.insert(id, frame.id);
+            }
         }
         if self.step.is_some() && is_fresh && matches!(call.kind, Made::Instance | Made::Function) {
             self.makes_object(s, node, call.kind);
@@ -1221,6 +1250,11 @@ impl Eyes for Lift<'_> {
         }
         let (id, code, passed) = (frame.id, frame.code, frame.passed.clone());
         s.frames.push(frame);
+        match (self.step.is_some(), self.is_first) {
+            (true, true) => self.about.functions.enter(s),
+            (true, false) => self.about.functions.marks(s),
+            _ => {}
+        }
         if begins_again {
             s.cut();
         }
@@ -1272,11 +1306,11 @@ impl Eyes for Lift<'_> {
     }
     fn leave(&mut self, s: &mut State, gone: &mut Frame) {
         if self.is_before() {
-            self.inputs.leave(s, gone.acc);
+            self.inputs.leave(s, gone.id, gone.acc);
         }
         let function = s.function(gone).number;
         self.outside.leave(gone.id, function);
-        self.made_in.remove(&gone.id);
+        self.lists_of.remove(&gone.id);
         let gave = if gone.acc == NONE { Val::Undefined } else { self.value(s, s.v(gone.acc)) };
         if let Some(run) = self.started.remove(&gone.id) {
             self.runs[run].got = gave;
