@@ -271,8 +271,20 @@ cannot change an answer: a function only ever runs out of a node that holds it.
 
 `vm-states`, what a VM held at every step, is compared alone by `test/core-states.test.js`: random recordings, and then
 every question about every step and place. 3,000 of them had no difference. Of 40 planted faults 37 were shown; the other
-three cannot change an answer. How many bytes it takes (`bytes`) is not there yet. `values-before`, what variables hold
-before a run, is compared there as well: of 18 planted faults 16 were shown, and the other two cannot change an answer.
+three cannot change an answer. How many bytes it takes (`bytes`) is not there yet.
+
+`walk/lift/states.rs` writes these states down while a VM is lifted: `keyOf`, `keep`, `changedBy`, `saw` and `shortens`
+of `src/lift.js`. `Lifted::held` has them. `test/core-lift.test.js` compares every place with all that was written there,
+and all places at eight steps: on its random programs, on the VMs of the benchmark, and on VMs whose handlers change
+their lists with functions of the language, call each other and functions beside the VM (`handlersOf` of
+`test/walk-programs.js`), a third of them with formulas for a few instructions only. 300 of those had no difference. Of
+45 faults planted in the JavaScript 44 were shown. Not shown: that a write under a symbol which stands in the code
+leaves all other places as they were, since no trace had such a write. `src/lift.js` stops making formulas when its
+memory is nearly full (`isFuller`); the lift in Rust has a fixed number instead. Views of it and the search through it
+(`vm-view`, `vm-follow`) still need the JavaScript.
+
+`values-before`, what variables hold before a run, is compared there as well: of 18 planted faults 16 were shown, and
+the other two cannot change an answer.
 
 `walk/cutting.rs` is the first piece of the lift itself: `Handlers`, `EachStep`, `interpreterAmong` and `withLoopAround`
 of `src/lift.js`. `test/core-cutting.test.js` compares each answer of 3,300 random programs. Of 36 planted faults 35 were
@@ -306,7 +318,7 @@ parts that Rust does not have yet taken out of the JavaScript by `test/lift-with
 
 - `made-functions.js`, functions that a program makes and calls
 - a dispatcher that calls what it picked by a name or out of a tree (`call-sites.js`)
-- `VmStates` during a lift, and the walk in parts that long traces need
+- the walk in parts (`parts`, `part`). Nothing but a test asks for it, so it does not move
 - how a run ends, and the lists and variables that it began with
 
 C1 does not use any of this yet: it waits for these.

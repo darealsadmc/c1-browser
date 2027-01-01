@@ -12,16 +12,17 @@ const { traceOf } = await import('../src/step-traces.js');
 const { stepsOf } = await import('../src/shadow.js');
 const { CASES } = await import('../bench/benchmark/cases.js');
 const { skip: noBigInts } = await import('./with-big-ints.js');
+const { handlersOf } = await import('./walk-programs.js');
 
 const MOST = 150_000; // Bytes of the steps in a trace that is not named here
 const LARGER = ['eval/fnv1a', 'blind/checksum', 'text/crc32'];
 const NAMED = process.env.C1_CASES?.split(' ');
 
 /** What was lifted, or nothing if there is no VM in it */
-async function compare(script, name, most = Infinity) {
+async function compare(script, name, { most = Infinity, ...how } = {}) {
   const [records] = await traceOf(script);
   if (stepsOf(records).length > most) return false;
-  const { mine, other } = both(records);
+  const { mine, other } = both(records, how);
   const [first] = differences(mine, other);
   assert.equal(first && `${name} ${first[0]}: ${JSON.stringify(first.slice(1)).slice(0, 600)}`, undefined);
   return mine;
@@ -33,12 +34,25 @@ test('random programs', { skip }, async () => {
   assert.ok(found > 0, 'no program was a VM');
 });
 
+test('handlers that change lists with functions of the language', { skip }, async () => {
+  const [seed, count] = [Number(process.env.C1_SEED ?? 1), Number(process.env.C1_COUNT ?? 24)];
+  let changed = 0;
+  for (let n = seed; n < seed + count; n++) {
+    const lifted = await compare(handlersOf(n), `handlers ${n}`, n % 3 ? {} : { formulas: n % 7 });
+    assert.ok(lifted, `handlers ${n} are no VM`);
+    changed += lifted.held.places.filter(([, , , , , , , writes]) =>
+      writes.some(([, , how]) => how === 'built-in'),
+    ).length;
+  }
+  assert.ok(changed > count, `${changed} places`);
+});
+
 test('the VMs of the benchmark', { skip }, async () => {
   let found = 0;
   for (const { name, load } of CASES) {
     if (NAMED && !NAMED.includes(name)) continue;
     const { script, seen } = load();
-    if (await compare(script(seen), name, NAMED || LARGER.includes(name) ? Infinity : MOST)) found++;
+    if (await compare(script(seen), name, { most: NAMED || LARGER.includes(name) ? Infinity : MOST })) found++;
   }
   assert.ok(found > 0, 'no script had a VM');
 });

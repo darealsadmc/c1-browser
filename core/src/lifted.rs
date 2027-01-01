@@ -3,6 +3,7 @@
 
 use crate::formula::{Formulas, F};
 use crate::value::{text_of_number, CutText, Val};
+use crate::walk::vm_states::{PlaceId, States};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
@@ -308,6 +309,19 @@ impl Things {
         }
     }
 }
+/// How a place of the VM is called
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HeldPlace {
+    /// `17.3` for an entry, `c4.2` for a variable that functions share, `0:f3.r4` for a register in run 0
+    pub key: Id,
+    /// As in the formulas
+    pub name: Place,
+}
+/// What the VM held at every step, also at those that have no formulas
+pub struct Held {
+    pub states: States<HeldPlace>,
+    pub ids: HashMap<Id, PlaceId>,
+}
 pub struct Lifted {
     pub runs: Vec<Run>,
     pub steps: Vec<Step>,
@@ -346,6 +360,8 @@ pub struct Lifted {
     pub is_pausing: bool,
     pub beside: Beside,
     pub picker: Picker,
+    /// Nothing if somebody else than the lift made this
+    pub held: Option<Held>,
 }
 impl Lifted {
     /// All values of the recording in it

@@ -11,6 +11,7 @@ mod formulas;
 mod order;
 pub(super) mod passes;
 mod select;
+mod states;
 mod writes;
 
 use super::before_run::{BeforeRun, Spot};
@@ -192,7 +193,8 @@ struct Stretch {
     makes: Vec<N>,         // Functions that were put into the list of handlers
     aside: Vec<(Place, Val, bool)>, // What functions of others wrote, and whether the code says it
     shortest: HashMap<Holder, f64>, // How long a list was when it was shortest, if anything took entries off
-    shorter: HashMap<Holder, f64>,  // The same for one that was made shorter
+    shorter: InOrder<Holder, [f64; 2]>, // The same for one that was made shorter, and how long it was before
+    changed: states::Changed,           // What a function of the language changed, for the states
     unnamed: HashSet<Holder>, // Objects that it wrote to under a name that nobody knows
     known: HashMap<F, Val>,
     reads: InOrder<At, Val>,
@@ -373,6 +375,7 @@ pub struct Lift<'r> {
     asks_aside: bool, // Whether such a call has asked something that its code does not say
     same_as: HashMap<PlaceName, N>,
     selections: select::Selections,
+    holding: Option<Box<states::Holding>>, // What the VM held at every step, in the second pass
     /// What went wrong while a hook ran
     pub fault: Option<Fault>,
 }

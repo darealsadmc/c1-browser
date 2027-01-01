@@ -268,3 +268,69 @@ ${run(1)}
 for (let i = 0; i < 3; i++) { run0(i); run1(i); }
 s;`;
 }
+// VMs whose handlers do to their lists and objects what functions of the language can do to them, and whose registers
+// lie in lists, in objects, in variables that functions share and in those of the interpreter.
+export function handlersOf(seed) {
+  const { below, pick } = randomFrom(seed);
+  const list = () => pick(['S', 'S', 'M', 'M', 'o.l', 'w', 'later']);
+  const value = () =>
+    pick(['a', 'i', 'r', 'k', `${below(9)}`, 'o.x', 'S.length', 'M[a % 5]', 'S[S.length - 1]', "'t' + a", 'undefined']);
+  const statement = () =>
+    pick([
+      () => `${list()}.push(${value()});`,
+      () => `${list()}.push(${value()}, ${value()});`,
+      () => `r = n(${list()}.pop());`,
+      () => `${list()}.length = ${pick(['0', '1', 'a % 4', `${pick(['S', 'M'])}.length >> 1`])};`,
+      () => `${list()}[${pick(['0', 'a % 7', 'S.length'])}] = ${value()};`,
+      () => `r = n(${list()}[${pick(['0', '1', 'a % 7'])}]);`,
+      () =>
+        `${list()}.${pick(['shift()', 'reverse()', `unshift(${value()})`, `splice(${below(3)}, ${below(3)})`, `splice(1, 1, ${value()})`, 'sort()', `fill(${value()}, ${below(3)})`, 'copyWithin(0, 1)'])};`,
+      () => `r = ${list()}.${pick(['shift', 'pop'])}() === undefined ? 1 : 2;`,
+      () => `k = ${value()};`,
+      () => `o.x = ${value()};`,
+      () => `o = { x: ${value()}, l: ${pick(['S', '[]', 'M', '[a, 2]'])} };`,
+      () => `t[${below(4)}] = a; t.${pick(['fill(3, 1)', 'reverse()', 'set([1, 2], 1)', 'sort()'])}; r = t[1];`,
+      () => `o[[a]] = ${value()};`,
+      () => `o[${pick(['mark', 'Symbol.iterator'])}] = ${value()};`,
+      () => `if (deep < 1) r = n(${pick(['run', 'other'])}([${below(6)}, 2, ${below(6)}, 5, 6, 0], a % 5));`,
+      () => `outside(${list()});`,
+      () => `calls[a % 2](${list()});`,
+      () => `{ class Point { y = ${value()}; } r = n(new Point().y) + Point.name.length; }`,
+      () =>
+        `{ const one = ${list()}; one.length = 1; one[1] = ${value()}; ${pick(['Object.assign(one, { q: 1 });', '[6].forEach([].push, one);'])} }`,
+      () =>
+        `{ const one = ${list()}; ${pick(['one[1] = 5;', 'one.push(a);', 'one.pop();', ''])} calls[a % 2](one); ${pick(['one.reverse();', 'one[0] = 4;', 'one.length = 1;', ''])} }`,
+      () => `[1, 2].forEach((v) => { ${list()}.push(v); });`,
+      () => `for (let j = 0; j < ${1 + below(3)}; j++) ${list()}.${pick(['push(j)', 'pop()', 'shift()'])};`,
+      () => `if (a % 2) { S = ${pick(['[]', 'M', 'S.slice(1)'])}; }`,
+      () => `with (o) { x = ${value()}; r = n(x); }`,
+    ])();
+  const handler = () => Array.from({ length: 1 + below(3) }, statement).join(' ');
+  const count = 6;
+  const cases = (first) =>
+    Array.from({ length: count }, (_, at) => `case ${at + first}: ${handler()} break;`).join('\n        ');
+  const code = Array.from({ length: 24 + below(30) }, () => [below(count), below(12)]).flat();
+  const run = (name) => `function ${name}(C, input) {
+  let S = [input, 1, 2], M = [3, , 4], r = 0, p = 0, i = 0; var o = { x: 1, l: later }; const own = () => r++;
+  deep++;
+  try {
+    while (p < C.length) {
+      const op = C[p++], a = C[p++]; i++;
+      switch (op) {
+        ${cases(0)}
+      }
+      ${pick(['', 'own();', 'if (i % 5 === 0) outside(S);'])}
+    }
+  } finally { deep--; }
+  return S.length + n(r);
+}`;
+  return `var k = 0, deep = 0, later = [7, 8, 9]; const n = (v) => (typeof v === 'number' && v === v ? v : 1), mark = Symbol('mark');
+const w = [1, 2, 3], t = new Uint8Array(4);
+function outside(list) { if (list.length > 40) list.length = 3; ${pick(['list.reverse();', 'list.push(5);', 'list.shift();', 'list[0] = later;', 'list.sort((a, b) => a - b);', ''])} later.${pick(['push(1)', 'shift()', 'reverse()', 'unshift(2)', 'sort((a, b) => a - b)'])}; if (later.length > 9) later.length = 2; }
+const calls = [outside, (list) => { ${pick(['list[1] = 6;', 'list.push(1, 2);', 'list.length = 1;'])} ${pick(['list.pop();', 'list.shift();', 'list[0] = 3;', 'list.fill(4);'])} }];
+${run('run')}
+${run('other')}
+outside(w); const program = [${code}]; let s = 0;
+for (let round = 0; round < 2; round++) { s += run(program, round); outside(w); outside(later); }
+s;`;
+}

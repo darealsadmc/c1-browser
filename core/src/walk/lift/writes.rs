@@ -262,6 +262,9 @@ impl Lift<'_> {
                 }
             }
         }
+        if is_there {
+            self.saw(s, [of, at, v], true);
+        }
         self.copied.write(s, [node, object, key]);
         if is_there {
             self.wrote_for_first(s, cell, [node, object, key], is_scope && !is_away);
@@ -330,11 +333,8 @@ impl Lift<'_> {
                 self.outside.delete(ValueName::Cell(cell));
             }
         }
-        if let (Some(_), Some(id), Val::Number(now), Some(stretch)) = (was, holder, v, &mut self.stretch) {
-            let shortest = stretch.shortest.entry(id).or_insert(now);
-            *shortest = shortest.min(now);
-            let shorter = stretch.shorter.entry(id).or_insert(now);
-            *shorter = shorter.min(now);
+        if let (Some(was), Some(id), Val::Number(now)) = (was, holder, v) {
+            self.shortens(s, id, now, was);
         }
         if self.run.is_some() && s.about(of) == "global" {
             s.results.insert(cell);

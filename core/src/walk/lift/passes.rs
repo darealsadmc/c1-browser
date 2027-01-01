@@ -174,6 +174,7 @@ impl<'r> Lift<'r> {
         let none = super::super::node::NONE;
         Lift {
             is_first,
+            holding: (!is_first).then(Box::default),
             about,
             chosen,
             most_formulas,
@@ -351,6 +352,7 @@ impl<'r> Lift<'r> {
             start,
             is_pausing: self.chosen.is_pausing,
             beside: self.beside_of(s),
+            held: self.held(s),
             picker: lifted::Picker {
                 code: s.code.functions[self.chosen.site as usize].number,
                 count: self.chosen.count,

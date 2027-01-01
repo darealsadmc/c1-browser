@@ -17,6 +17,10 @@ impl<K: Copy + Eq + Hash, V> InOrder<K, V> {
         let at = *self.at.get(&key)?;
         self.all[at].as_ref().map(|(_, v)| v)
     }
+    pub fn get_mut(&mut self, key: K) -> Option<&mut V> {
+        let at = *self.at.get(&key)?;
+        self.all[at].as_mut().map(|(_, v)| v)
+    }
     pub fn has(&self, key: K) -> bool {
         self.at.contains_key(&key)
     }

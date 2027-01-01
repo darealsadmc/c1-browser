@@ -215,6 +215,7 @@ pub fn lifted(all: &mut Formulas, json: &Json) -> Told<Lifted> {
             unseen: of(json, "unseen").iter().map(|v| thing(all, v)).collect::<Told<_>>()?,
             ..Beside::default()
         },
+        held: None,
         picker: Picker {
             code: json.get("picker").and_then(Json::count).unwrap_or(0) as u32,
             count: json.get("count").and_then(Json::count).unwrap_or(0) as u64,

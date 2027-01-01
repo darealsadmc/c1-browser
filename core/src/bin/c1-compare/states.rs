@@ -53,9 +53,11 @@ fn happens(all: &mut Formulas, states: &mut Recorder<Spot>, line: &Line) -> Told
         }
         "shorten" => {
             let kept = line.0.get(8).and_then(Json::list).unwrap_or(&[]);
-            let is_kept = |key: u32| kept.iter().any(|one| one.count() == Some(u64::from(key)));
+            let is_kept = |n: f64| kept.iter().any(|one| one.count() == Some(n as u64));
+            let emptied = |n: f64| (!is_kept(n)).then_some(n as u32);
+            let range = [number(2)?, number(3)?].map(f64::from);
             let step = number(5)? as usize;
-            states.shorten(number(1)?, [number(2)?, number(3)?], number(4)?, step, line.by(6)?, is_kept);
+            states.shorten(number(1)?, range, number(4)?, step, line.by(6)?, emptied);
         }
         "change" => {
             let v = line.known(all, 2)?;

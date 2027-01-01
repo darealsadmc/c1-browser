@@ -2,7 +2,9 @@
 //! once more sorted by place, so what a place held at any step is found by halving.
 
 use super::list_changes::{Known, MOST_GONE};
+use super::names::PlaceName;
 use super::place::{Holder, Key};
+use super::words::Word;
 use crate::value::{Texts, Val};
 use std::collections::{BTreeSet, HashMap};
 
@@ -13,6 +15,10 @@ pub enum Owner {
     Object(Holder),
     /// The registers of a function of the interpreter in one run
     Registers { run: u32, function: u32 },
+    /// A variable of a scope that was not seen, in one run
+    Named { run: u32, name: PlaceName },
+    /// A name that a `with` looked up in one run
+    With { run: u32, name: Word },
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Spot {
@@ -48,8 +54,8 @@ struct Values {
 }
 const LOST: u8 = 0;
 impl Values {
-    fn push(&mut self, v: Known) {
-        let (kind, number) = match v {
+    fn packed(v: Known) -> (u8, f64) {
+        match v {
             None => (LOST, 0.0),
             Some(Val::Undefined) => (1, 0.0),
             Some(Val::Null) => (2, 0.0),
@@ -59,9 +65,15 @@ impl Values {
             Some(Val::Object(n)) => (7, f64::from(n)),
             Some(Val::Cut(n)) => (8, f64::from(n)),
             Some(Val::Other | Val::Thing(_) | Val::BigInt(_)) => (9, 0.0),
-        };
+        }
+    }
+    fn push(&mut self, v: Known) {
+        let (kind, number) = Self::packed(v);
         self.kinds.push(kind);
         self.numbers.push(number);
+    }
+    fn set(&mut self, n: usize, v: Known) {
+        (self.kinds[n], self.numbers[n]) = Self::packed(v);
     }
     fn at(&self, n: usize) -> Known {
         let number = self.numbers[n];
@@ -147,6 +159,15 @@ impl<N> Default for Recorder<N> {
         }
     }
 }
+impl<N> Recorder<N> {
+    // The last time that nobody knew what was in a place, behind a write to it and before a step
+    fn loss_of(&self, owner: Owner, write: Option<usize>, before: Option<Step>) -> Option<&Loss> {
+        let all = self.losses.get(&owner)?;
+        let count = before.map_or(all.len(), |n| all.partition_point(|loss| loss.step < n));
+        let last = all.get(count.checked_sub(1)?)?;
+        write.is_none_or(|write| last.index > write).then_some(last)
+    }
+}
 impl<N: Copy + From<Spot>> Recorder<N> {
     /// Another step. `pc` is NaN if the address is no number.
     pub fn begin(&mut self, pc: f64, kind: u32, run: u32, at: f64) -> Step {
@@ -194,22 +215,27 @@ impl<N: Copy + From<Spot>> Recorder<N> {
         self.put(id, v, how, step);
     }
     /// A list was `from` entries long at its shortest, and `to` before: what lay between is gone, also what nobody has
-    /// read so far. `by` is the length of the list. `is_written` tells which places got a value again in the same step.
+    /// read so far. `by` is the length of the list. `emptied` gives the key of a number, if that place did not get a
+    /// value again in the same step.
     pub fn shorten(
         &mut self,
         holder: Holder,
-        [from, to]: [Key; 2],
+        [from, to]: [f64; 2],
         run: u32,
         step: Step,
         by: By,
-        is_written: impl Fn(Key) -> bool,
+        mut emptied: impl FnMut(f64) -> Option<Key>,
     ) {
-        if f64::from(to) - f64::from(from) > MOST_GONE {
+        if to - from > MOST_GONE {
             return self.lose(Owner::Object(holder), step, by);
         }
-        for key in (from..to).filter(|key| !is_written(*key)) {
-            let spot = Spot { owner: Owner::Object(holder), key };
-            self.write(spot, spot.into(), run, Some(Val::Undefined), step);
+        let mut n = from;
+        while n < to {
+            if let Some(key) = emptied(n) {
+                let spot = Spot { owner: Owner::Object(holder), key };
+                self.write(spot, spot.into(), run, Some(Val::Undefined), step);
+            }
+            n += 1.0;
         }
     }
     /// The same for what a function of the language wrote
@@ -230,13 +256,6 @@ impl<N: Copy + From<Spot>> Recorder<N> {
             self.calls.len() - 1
         });
         BUILT_IN + at as u8
-    }
-    // The last time that nobody knew what was in a place, behind a write to it and before a step
-    fn loss_of(&self, owner: Owner, write: Option<usize>, before: Option<Step>) -> Option<&Loss> {
-        let all = self.losses.get(&owner)?;
-        let count = before.map_or(all.len(), |n| all.partition_point(|loss| loss.step < n));
-        let last = all.get(count.checked_sub(1)?)?;
-        write.is_none_or(|write| last.index > write).then_some(last)
     }
     fn put(&mut self, id: PlaceId, v: Known, how: u8, step: Step) {
         let index = self.targets.len();
@@ -312,7 +331,45 @@ pub struct States<N> {
     /// The key of each step in there, by its run and address
     by_address: Option<(Vec<u32>, Sorted)>,
 }
-impl<N: Copy + From<Spot>> States<N> {
+impl<N> States<N> {
+    /// The values as somebody else calls them
+    pub fn change_values(&mut self, mut called: impl FnMut(Val) -> Val) {
+        for values in [&mut self.all.values, &mut self.all.first] {
+            for n in 0..values.kinds.len() {
+                if let Some(v @ (Val::Text(_) | Val::Object(_) | Val::Cut(_))) = values.at(n) {
+                    values.set(n, Some(called(v)));
+                }
+            }
+        }
+    }
+    /// The places as somebody else calls them
+    pub fn named<M>(self, mut name: impl FnMut(&Place<N>) -> M) -> States<M> {
+        let States { all, sorted, next, by_address } = self;
+        let renamed = |place: Place<N>| {
+            let name = name(&place);
+            let Place { spot, run, first, seen, .. } = place;
+            Place { spot, name, run, first, seen }
+        };
+        let all = Recorder {
+            places: all.places.into_iter().map(renamed).collect(),
+            ids: all.ids,
+            now: all.now,
+            addresses: all.addresses,
+            kinds: all.kinds,
+            runs: all.runs,
+            at: all.at,
+            from: all.from,
+            targets: all.targets,
+            how: all.how,
+            values: all.values,
+            first: all.first,
+            owners: all.owners,
+            of_owner: all.of_owner,
+            calls: all.calls,
+            losses: all.losses,
+        };
+        States { all, sorted, next, by_address }
+    }
     pub fn len(&self) -> usize {
         self.all.addresses.len()
     }
