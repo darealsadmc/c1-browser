@@ -12,7 +12,7 @@ pub struct Variable {
     pub slot: Key, // Or the name of one that has none
 }
 /// What one walk finds out for the next one
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Found {
     pub at: Table<u64, Variable>, // Position of the write in the trace
     pub made: Set<Key>,           // Names of variables that a direct eval made

@@ -26,6 +26,7 @@ use crate::verdict::after::{only_reads, After};
 use crate::verdict::{against, elsewhere_text, program_of, unexplained_text, Signs, Verdict, LOOSE};
 use crate::walk::came_in::Told;
 use crate::walk::host::Host;
+use crate::walk::search::Again;
 use std::rc::Rc;
 
 const MOST: usize = 5; // Places that are tried
@@ -58,8 +59,10 @@ pub trait Parts {
     fn decompile(&mut self, lift: &mut Lift, explained: &Explained) -> Result<Decompiled, Fault>;
     /// The text of the script with the interpreter, or why there is none
     fn source(&self, lifted: &Lifted) -> Result<Rc<[u16]>, &'static str>;
-    /// The question of the lifts, and the steps of the trace
-    fn trace(&self) -> (&[u8], &dyn Host);
+    /// The trace to walk through once more. `picker`: the function with the dispatcher, by its number
+    fn again(&self, picker: u32) -> Result<Again, Fault>;
+    /// Whoever has the steps of the trace
+    fn host(&self) -> &dyn Host;
     /// Whether scripts can be run
     fn can_run(&self) -> bool {
         true
@@ -247,8 +250,8 @@ impl Choice {
         };
         let source = parts.source(lifted);
         let source = source.as_ref().map(|text| &**text).map_err(|why| *why);
-        let (question, host) = parts.trace();
-        let mut trial = Trial { lifted, question, host, source, made, base: None, kept: &mut self.kept };
+        let (again, host) = (&|picker| parts.again(picker), parts.host());
+        let mut trial = Trial { lifted, again, host, source, made, base: None, kept: &mut self.kept };
         one.trial = Some(trial.go(all, &mut self.asks)?);
         Ok(())
     }

@@ -7,6 +7,7 @@ use c1_core::formula::{Formulas, Item, F};
 use c1_core::ir::json::Json;
 use c1_core::lifted::{Ends, Id, Key, Lifted, Origin, Place, Run, Seen, Step, Stretch};
 use c1_core::value::{text_of_number, Val};
+use c1_core::walk::whole::Whole;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -310,7 +311,13 @@ pub fn told_all(_: &mut Formulas, line: &str) -> Told<()> {
     let line = read_to(line, DEEPEST)?;
     let (question, steps) = files_of(&line)?;
     SUMS.set(line.get("sums").map(|_| HashMap::new()));
-    match c1_core::lift(&question, &steps.as_slice()) {
+    let host = &steps.as_slice();
+    // The most used place, with one question for the whole way
+    let found = match line.get("whole") {
+        Some(_) => Whole::of(&question, host).and_then(|mut whole| whole.lift(1)),
+        None => c1_core::lift(&question, host),
+    };
+    match found {
         Err(fault) => println!("{{\"fault\":{}}}", quoted(&fault.to_string().encode_utf16().collect::<Vec<_>>())),
         Ok(None) => println!("null"),
         Ok(Some((mut all, lifted))) => println!("{}", written(&mut all, &lifted)),

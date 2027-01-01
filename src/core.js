@@ -101,8 +101,11 @@ function writeNoValues(to, constants) {
     to.text(String(v));
   }
 }
-/** The bytecodes of a recording as `read` in core/src/walk/code.rs takes them. */
-export function writeCode(to, records, codes = [...codesOf(records).values()]) {
+/**
+ * The bytecodes of a recording as `read` in core/src/walk/code.rs takes them. `isBare`: without what literals hold, for
+ * whoever reads that in the text of the scripts.
+ */
+export function writeCode(to, records, codes = [...codesOf(records).values()], isBare = false) {
   const names = [...new Set(codes.flatMap(({ at }) => [...at.values()].map((i) => i.name)))];
   const numberOf = new Map(names.map((name, n) => [name, n]));
   to.number(MAGIC, names.length);
@@ -123,6 +126,10 @@ export function writeCode(to, records, codes = [...codesOf(records).values()]) {
     to.number(code.constants.length);
     code.constants.forEach((v) => to.constant(v));
     writeNoValues(to, code.constants);
+    if (isBare) {
+      to.number(0);
+      continue;
+    }
     const source = scripts.find(({ fields: f }) => f.script === undefined || f.script === code.script)?.fields.source;
     const literals = source ? literalContents(code, source.slice(code.start, code.end)) : new Map();
     to.number(literals.size);
@@ -243,6 +250,7 @@ const BEFORE = 'before'; // As src/by-name.js calls a variable that nobody was s
 const VERSION = 6; // Of question and answer. core/src/walk/search.rs has the same, or it says so and gives no answer
 const LOOKS = ['dispatcher, first look, in Rust', 'dispatcher, second look, in Rust'];
 const WHOLE = 2 ** 53; // More steps than any trace has
+const NOTHING_BEFORE = 7; // What other questions say of earlier walks: see questionOf()
 const asked = new WeakMap(); // Records -> { decoders, dispatcher }: who looked for them, and why it was not the core
 function ask(records, verb, to, stages, asks) {
   const { answer, why, ended } = askCore(verb, to.all(), stepsOf(records), stages, asks);
@@ -368,12 +376,41 @@ export function liftQuestion(records, decoders, { formulas = Infinity, ...how } 
   const to = searchOf(records, byNumber, decoders, how);
   writeStandard(to, records, byNumber);
   to.long(Math.min(formulas, WHOLE));
+  writeScopes(to, records);
+  writeMade(to, records);
+  return to.all();
+}
+// What the script calls its variables, by the number of their scope
+function writeScopes(to, records) {
   const scopes = records.filter(({ kind }) => kind === 'ContextNames');
   to.number(scopes.length);
   for (const { fields } of scopes) {
     const names = JSON.parse(fields.value);
     to.number(fields.object, names.length);
     for (const one of names.flat()) to.text(`${one}`);
+  }
+}
+/**
+ * The question for everything at once, `Whole` in core/src/walk/whole.rs: the bytecodes and the texts of the scripts.
+ * Nothing in it is worked out here but the functions that handlers make.
+ */
+export function wholeQuestion(records, { formulas = Infinity, fetch, most = Infinity } = {}) {
+  const to = new Writer();
+  to.number(VERSION);
+  writeCode(to, records, [...codesOf(records).values()], true);
+  to.number(...Array.from({ length: NOTHING_BEFORE }, () => 0));
+  to.long(stepsOf(records).length);
+  to.long(Math.min(most, WHOLE));
+  to.number(fetch ? 1 : 0);
+  if (fetch) to.number(fetch.start, fetch.offset);
+  to.long(Math.min(formulas, WHOLE));
+  to.texts([...STANDARD]);
+  writeScopes(to, records);
+  const scripts = records.filter((r) => r.kind === 'ScriptCompiled' && typeof r.fields.source === 'string');
+  to.number(scripts.length);
+  for (const { fields } of scripts) {
+    to.number(...(fields.script === undefined ? [0] : [1, fields.script]));
+    to.text(fields.source);
   }
   writeMade(to, records);
   return to.all();

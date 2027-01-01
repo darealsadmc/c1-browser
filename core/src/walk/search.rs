@@ -3,7 +3,7 @@
 use super::by_name;
 use super::code::Code;
 use super::decoders::{Decoders, Found};
-use super::dispatch::{self, Asked, Dispatch, Kind, Site, Trace};
+use super::dispatch::{self, Asked, Dispatch, Kind, Searches, Site, Trace};
 use super::eyes::Eyes;
 use super::given::Given;
 use super::host::Host;
@@ -294,7 +294,7 @@ pub fn dispatcher(question: &[u8], host: &dyn Host) -> Result<Vec<u8>, Fault> {
     let Search { mut known, settings: [settings, plain], size, asked } = search(&mut Bytes::new(question))?;
     let code = std::mem::take(&mut known.code);
     let mut trace = trace_of(known, &code, host, size);
-    let found = dispatch::find(&mut trace, &settings, &plain, &asked)?;
+    let found = dispatch::find(&mut trace, &mut Searches::default(), &settings, &plain, &asked)?;
     let mut to = Answer::default();
     to.number(found.is_some() as u32);
     if let Some(found) = found {
@@ -336,7 +336,8 @@ pub fn lifted(question: &[u8], host: &dyn Host) -> Result<Option<(Formulas, Lift
     }
     let in_text = made_functions::read(bytes)?.into();
     let mut trace = trace_of(known, &code, host, size);
-    let Some(found) = dispatch::find(&mut trace, &settings, &plain, &asked)? else { return Ok(None) };
+    let searches = &mut Searches::default();
+    let Some(found) = dispatch::find(&mut trace, searches, &settings, &plain, &asked)? else { return Ok(None) };
     let picker = code.functions[found.chosen.site.0 as usize].number;
     let Trace { constants, in_source, mut texts, shared, unwatched, look, stopped, .. } = trace;
     let mut code = code;
@@ -348,20 +349,24 @@ pub fn lifted(question: &[u8], host: &dyn Host) -> Result<Option<(Formulas, Lift
 }
 /// A trace to walk through once more as it is: its code, in which copies of a function are one, and the rest of it.
 /// `picker`: the function with the dispatcher, by its number
-pub(crate) struct Again {
+pub struct Again {
     pub code: Code,
     known: Known,
     settings: Settings,
     size: usize,
 }
 /// The question is that of a lift, and the first part of it is read.
-pub(crate) fn once_more(question: &[u8], picker: u32) -> Result<Again, Fault> {
+pub fn once_more(question: &[u8], picker: u32) -> Result<Again, Fault> {
     let Search { mut known, size, .. } = search(&mut Bytes::new(question))?;
     let mut code = std::mem::take(&mut known.code);
     join_copies(&mut code, &mut known.texts, Some(picker));
-    Ok(Again { code, known, settings: Settings::default(), size })
+    Ok(Again::new(code, known, size))
 }
 impl Again {
+    /// `known`: all but the code
+    pub(super) fn new(code: Code, known: Known, size: usize) -> Self {
+        Again { code, known, settings: Settings::default(), size }
+    }
     /// Hands over a walk that stands at the beginning, with these eyes.
     pub fn walk<'s, E: Eyes, T>(
         &'s mut self,

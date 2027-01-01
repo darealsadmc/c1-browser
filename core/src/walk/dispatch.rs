@@ -438,6 +438,7 @@ impl Eyes for Search {
 }
 
 /// A place that picks the code of the next instruction
+#[derive(Clone)]
 pub(super) struct Dispatch {
     pub kind: Kind,
     /// The one that was seen first, and all of them
@@ -530,17 +531,21 @@ impl Trace<'_> {
     }
 }
 
+/// What searches found, for whoever asks for another place afterwards. The order is that of `find`.
+#[derive(Default)]
+pub(super) struct Searches(Vec<Choosers>);
 /// The place that picks the code of the next instruction, or nothing if there is none.
 pub(super) fn find(
     trace: &mut Trace,
+    searches: &mut Searches,
     known: &Settings,
     plain: &Settings,
     asked: &Asked,
 ) -> Result<Option<Found>, Fault> {
+    let mut done = 0;
     // The last instruction can read the number of the next one before the loop begins again. Then only a second look
     // finds it, which forgets nothing between two choices.
     for is_kept in [false, true] {
-        trace.look = is_kept as u32;
         let mut is_there = false;
         // First without what decodes texts, which looks like an interpreter and runs far more often.
         for is_plain in [false, true] {
@@ -548,11 +553,17 @@ pub(super) fn find(
             if !is_plain && !asked.has_decoders {
                 continue;
             }
-            let (mut found, memories) = search(trace, settings, most, asked.fetch, is_kept)?;
+            if searches.0.len() == done {
+                trace.look = is_kept as u32;
+                searches.0.push(search(trace, settings, most, asked.fetch, is_kept)?);
+            }
+            let (found, memories) = &searches.0[done];
+            done += 1;
             is_there |= !found.is_empty();
             if (1..=found.len()).contains(&asked.which) {
-                let chosen = found.remove(asked.which - 1);
-                return Ok(Some(Found { is_plain, is_kept, memories, chosen, others: found }));
+                let (mut others, memories) = (found.clone(), memories.clone());
+                let chosen = others.remove(asked.which - 1);
+                return Ok(Some(Found { is_plain, is_kept, memories, chosen, others }));
             }
         }
         if is_there || trace.stopped.is_some() {

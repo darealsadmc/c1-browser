@@ -14,7 +14,7 @@ use crate::value::Val;
 use crate::walk::came_in::{stack_at, Asked, CameIn, Origin, Ran, Told, PAGE, PICKED, PICKED_OR_CHANGED};
 use crate::walk::cutting::Loops;
 use crate::walk::host::Host;
-use crate::walk::search::{once_more, Again};
+use crate::walk::search::Again;
 use std::collections::{HashMap, HashSet};
 
 const MOST_NAMED: usize = 8; // Entries that nobody can change, of all that there are
@@ -142,16 +142,15 @@ pub fn place_text(path: &Path) -> String {
         .fold(begin, |text, word| text + ", " + &if is_number(word) { format!("entry {word}") } else { word.clone() })
 }
 
-/// `question`: that of the lift. `is_found_picked`: see `Asked`
+/// `again`: the trace of the lift. `is_found_picked`: see `Asked`
 pub fn entry_of(
     all: &mut Formulas,
     lifted: &Lifted,
-    question: &[u8],
+    mut again: Again,
     host: &dyn Host,
     taken: &Taken,
     is_found_picked: bool,
 ) -> Result<Found, Fault> {
-    let mut again = once_more(question, lifted.picker.code)?;
     let Some(mut asked) = Asked::of(all, lifted, &again.code, is_found_picked) else {
         return Ok(Err(Why { why: "the VM has no run", ..Why::default() }));
     };

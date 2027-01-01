@@ -54,12 +54,14 @@ pub struct CutText {
     pub beginning: u32,
 }
 
+#[derive(Clone)]
 enum Text {
     Whole(Vec<u16>),
     /// The first characters of another text
     BeginOf(u32, usize),
     Joined(u32, u32),
 }
+#[derive(Clone)]
 struct Entry {
     text: Text,
     length: usize,
@@ -67,7 +69,7 @@ struct Entry {
 
 /// All texts. A program that puts a long text together piece by piece would make a copy of it each time, so two joined
 /// texts are kept as two until somebody looks into them, and then the first gives its letters to the whole.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Texts {
     all: Vec<Entry>,
     letters: usize, // That were put together, not those of the trace
@@ -120,6 +122,10 @@ impl Texts {
     fn push(&mut self, text: Text, length: usize) -> u32 {
         self.all.push(Entry { text, length });
         (self.all.len() - 1) as u32
+    }
+    /// How many there are
+    pub fn count(&self) -> usize {
+        self.all.len()
     }
     pub fn length(&self, n: u32) -> usize {
         self.all[n as usize].length

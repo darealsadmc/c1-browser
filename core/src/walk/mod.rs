@@ -55,6 +55,7 @@ pub mod values_before;
 mod views;
 pub mod vm_states;
 mod ways;
+pub mod whole;
 pub mod words;
 
 use eyes::Eyes;

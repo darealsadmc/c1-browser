@@ -3,8 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { liftQuestion } from '../src/core.js';
-import { decodersOf } from '../src/decoders.js';
+import { wholeQuestion } from '../src/core.js';
 import { findDispatch, lift } from '../src/lift.js';
 import { stepsOf } from '../src/shadow.js';
 import { LOST } from '../src/vm-states.js';
@@ -102,9 +101,9 @@ export function both(records, how = {}) {
   const folder = mkdtempSync(path.join(tmpdir(), 'c1-whole-'));
   try {
     const [question, steps, lines] = ['question', 'steps', 'lines'].map((name) => path.join(folder, name));
-    writeFileSync(question, liftQuestion(records, decodersOf(records), how));
+    writeFileSync(question, wholeQuestion(records, how));
     writeFileSync(steps, stepsOf(records));
-    writeFileSync(lines, JSON.stringify({ question, steps, ...(hasSumsIn(records) && { sums: 1 }) }));
+    writeFileSync(lines, JSON.stringify({ question, steps, whole: 1, ...(hasSumsIn(records) && { sums: 1 }) }));
     const out = execFileSync(programOf('c1-compare'), ['lift', lines], {
       encoding: 'utf8',
       maxBuffer: 1 << 29,

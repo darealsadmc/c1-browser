@@ -13,6 +13,7 @@ use super::page::{is_left_in_page, page_of, state_of, without_state, written_by,
 use super::script::{of_program, of_script, Calls, More, Runs, MOST_ENTRIES};
 use super::source::{takes_memory, with_entry};
 use super::{source, Plain};
+use crate::fault::Fault;
 use crate::formula::text::quoted;
 use crate::formula::Formulas;
 use crate::ir::json::{read, Json};
@@ -23,6 +24,7 @@ use crate::verdict::after::After;
 use crate::verdict::peel::{peeled, with_turns, Asked, Program};
 use crate::walk::came_in::{Told, PAGE};
 use crate::walk::host::Host;
+use crate::walk::search::Again;
 use std::collections::HashSet;
 use std::rc::Rc;
 
@@ -191,8 +193,8 @@ fn not(why: &'static str) -> Why {
 /// A trial. It is asked again from the beginning whenever the host has run the next script, so what takes long is kept.
 pub struct Trial<'a> {
     pub lifted: &'a Lifted,
-    /// The question of the lift, and the steps of its trace
-    pub question: &'a [u8],
+    /// Gives the trace of the lift to walk through once more, by the number of the function with the dispatcher
+    pub again: &'a dyn Fn(u32) -> Result<Again, Fault>,
     pub host: &'a dyn Host,
     /// The text of the script with the interpreter, or why there is none
     pub source: Result<&'a [u16], &'static str>,
@@ -252,7 +254,8 @@ impl Trial<'_> {
         let at = usize::from(is_found_picked);
         if self.kept.entries[at].is_none() {
             let taken = &self.made.taken;
-            let found = entry_of(all, self.lifted, self.question, self.host, taken, is_found_picked)?;
+            let found =
+                entry_of(all, self.lifted, (self.again)(self.lifted.picker.code)?, self.host, taken, is_found_picked)?;
             self.kept.entries[at] = Some(found.map(Rc::new));
         }
         Ok(self.kept.entries[at].clone().expect("it was just set"))
