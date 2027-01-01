@@ -622,8 +622,8 @@ random programs and every question of the VMs of the benchmark against a walk th
 
 `core/src/taint/around.rs` says what the code around a VM sent of what the VM gave it, from the lift that is in memory.
 `told` writes it as `src/purpose.js` and `src/vm-verbs.js` read it, with what the host says when it stopped the walk.
-`test/core-around.test.js` compares it with `src/sent-by-caller.js`. The V8 test program has no cookies and no requests, so
-which names count as those is only tested by themselves.
+`test/core-around.test.js` has scripts that send what the VM gave them or something else, each with what it has to say.
+The V8 test program has no cookies and no requests, so which names count as those is only tested by themselves.
 
 What `core/src/taint` says differently from `src/taint.js`, because it was repaired after the move.
 `test/core-sources.test.js` has a case for each, and the comparing tests leave such programs out (`isSameInBoth` of
