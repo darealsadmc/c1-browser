@@ -119,8 +119,8 @@ pub fn is_of_language(name: &str) -> bool {
 pub fn is_of_browser(name: &str) -> bool {
     is_in(BROWSER, name)
 }
-/// Functions of the language that give the same for the same, and what else V8 lists beside them: src/language-functions.js,
-/// where V8 is asked. test/core-helped.test.js compares both.
+/// Functions of the language that give the same for the same, and what else V8 lists beside them. In
+/// test/language-names.test.js V8 is asked for each of them.
 const LANGUAGE: &str = " Array ArrayBuffer BigInt Boolean DataView E EPSILON Error Function LN10 LN2 LOG10E LOG2E \
     MAX_SAFE_INTEGER MAX_VALUE MIN_SAFE_INTEGER MIN_VALUE Map NEGATIVE_INFINITY NaN Number Object PI \
     POSITIVE_INFINITY Promise Proxy RegExp SQRT1_2 SQRT2 Set String Symbol TypedArray WeakMap WeakSet \

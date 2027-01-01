@@ -1,8 +1,7 @@
 // What the analysis says about its own reading of a VM, as numbers. The benchmark never counts them as right answers.
 // They are compared between two runs, because a mistake in how it checks itself changes nothing else.
 
-import { Shadow, stepsOf } from '../../src/shadow.js';
-import { StepCheck } from '../../src/step-check.js';
+import { followFrom } from '../../src/core.js';
 
 /** Which state is worth more, see readingOf in src/candidates.js. */
 const STATES = { none: 0, wrong: 0, differs: 0, open: 1, assumed: 2, fits: 3, fixed: 3, checked: 4 };
@@ -26,16 +25,11 @@ export function saysOf({ reading }, made) {
 }
 
 /**
- * Whether every value that V8 wrote down comes out of the same calculation here, and every jump goes where V8 went. A
- * mistake in a table of calculations agrees with itself, so nothing else shows it. src/shadow.js and src/step-check.js
- * have one each. A usual trace holds few such values, one with `isWhole` all of them.
+ * Whether every value that V8 wrote down comes out of the same calculation in the core. A mistake in a table of
+ * calculations agrees with itself, so nothing else shows it. A usual trace holds few such values, one with `isWhole`
+ * all of them.
  */
 export function valuesOf(records) {
-  const steps = stepsOf(records);
-  const followed = new Shadow(records).run(steps);
-  const checked = new StepCheck(records, steps).run();
-  return {
-    odd: followed.odd + checked.odd,
-    compared: followed.compared + checked.compared + checked.decided,
-  };
+  const { odd, compared } = followFrom(records);
+  return { odd, compared };
 }
