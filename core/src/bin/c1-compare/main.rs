@@ -80,6 +80,7 @@ mod pops;
 mod program;
 mod said;
 mod same_code;
+mod shown;
 mod searches;
 mod settled;
 mod states;
@@ -778,6 +779,7 @@ fn main() -> ExitCode {
         "more-ways" => choices::told_wider,
         "tried" => tried::told_all,
         "on-recorded" => tried::told_on_recorded,
+        "shown" => shown::told_all,
         "written" => written::told_all,
         _ => {
             eprintln!(

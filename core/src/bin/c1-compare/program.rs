@@ -30,7 +30,7 @@ fn numbers(all: &[f64]) -> String {
     list(all.iter().map(|n| text_of_number(*n)))
 }
 /// `[place, text]`: the text only if the function does the same wherever it stands, and 0 if there is none
-fn scripts(line: &Json) -> HashMap<String, Json> {
+pub fn scripts(line: &Json) -> HashMap<String, Json> {
     let mut found = HashMap::new();
     for one in line.get("functions").and_then(Json::list).unwrap_or(&[]) {
         if let Some([place, text]) = one.list() {
@@ -39,7 +39,7 @@ fn scripts(line: &Json) -> HashMap<String, Json> {
     }
     found
 }
-fn script_in(scripts: &HashMap<String, Json>, place: &str) -> Script {
+pub fn script_in(scripts: &HashMap<String, Json>, place: &str) -> Script {
     match scripts.get(place) {
         Some(Json::Text(text)) => Script::Closed(text.units()),
         Some(Json::Number(_)) | None => Script::Missing,
@@ -54,8 +54,8 @@ pub fn told_all(all: &mut Formulas, line: &str) -> Told<()> {
     let others = others.iter().map(|json| lifts::lifted(all, json)).collect::<Told<Vec<_>>>()?;
     let scripts = scripts(&line);
     let mut function = |all: &mut Formulas, place: Id| script_in(&scripts, &all.written(place));
-    let mut explained = explain(all, &lifted);
-    let program = decompile(all, &lifted, &mut explained, (0, &others), &mut function);
+    let explained = explain(all, &lifted);
+    let program = decompile(all, &lifted, &explained, (0, &others), &mut function);
     println!("{}", written(all, &program, lifted.start));
     Ok(())
 }

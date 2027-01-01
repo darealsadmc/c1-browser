@@ -87,10 +87,8 @@ fn as_number(v: Option<Val>) -> Option<f64> {
 }
 /// One address has several entries if its code changed, and also if some visits did not read all of its operands.
 fn is_same_code(a: &Node, b: &Node) -> bool {
-    let is_like = |(f, v): (&F, &Agreed)| {
-        let other = b.operands.get(f);
-        v.is_none() || other.is_some_and(|other| other.is_none() || is_same(*v, *other))
-    };
+    let is_like =
+        |(f, v): &(F, Agreed)| v.is_none() || b.operand(*f).is_some_and(|other| other.is_none() || is_same(*v, other));
     a.id == b.id || a.operands.iter().all(is_like)
 }
 fn is_same_handler(place: Id, a: &Node, b: &Node) -> bool {

@@ -107,11 +107,11 @@ fn hexadecimal(n: f64) -> String {
     format!("{:x}{}", digits << (moved % 4), "0".repeat((moved / 4) as usize))
 }
 /// Constants of hashes are known by their unsigned number: 0x811c9dc5 and not -2128831035.
-fn wide_negative(n: f64) -> Option<String> {
+pub(crate) fn wide_negative(n: f64) -> Option<String> {
     let is_wide = n.fract() == 0.0 && (-2147483648.0..-99999.0).contains(&n);
     is_wide.then(|| format!("0x{:x} | 0", n as i64 as u32))
 }
-fn number_text(n: f64) -> String {
+pub(crate) fn number_text(n: f64) -> String {
     if n == 0.0 && n.is_sign_negative() {
         "-0".into()
     } else if n.fract() == 0.0 && n > 99999.0 {
