@@ -32,6 +32,8 @@ pub(super) enum Kind {
     Switch,
     Compare,
     Text,
+    /// A call that looks like one by what it does, see call_sites.rs
+    Calls,
 }
 impl Kind {
     pub fn name(self) -> &'static str {
@@ -40,6 +42,7 @@ impl Kind {
             Kind::Switch => "switch",
             Kind::Compare => "compare",
             Kind::Text => "text",
+            Kind::Calls => "calls",
         }
     }
 }

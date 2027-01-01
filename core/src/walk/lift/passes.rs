@@ -16,7 +16,7 @@ use super::super::words::What;
 use super::close::Ending;
 use super::formulas::told_id;
 use super::order::InOrder;
-use super::{About, At, Chosen, Lift, Moving, Run};
+use super::{About, At, ByCall, Chosen, Lift, Moving, Run};
 use crate::fault::Fault;
 use crate::formula::{Formulas, F};
 use crate::lifted::{self, Beside, Id, Lifted, Origin, Place};
@@ -46,6 +46,7 @@ pub fn lift(
     known: &Settings,
     plain: &Settings,
     dispatch: Found,
+    by_call: Option<ByCall>,
     asked: &Asked,
 ) -> Result<(Formulas, Lifted), Fault> {
     let code = trace.code;
@@ -60,6 +61,7 @@ pub fn lift(
         memories,
         site: one.site.0,
         count: one.count,
+        by_call,
     };
     let begins = || About { functions: MadeFunctions::new(code, asked.in_text.clone()), ..About::default() };
     let mut about = begins();
@@ -251,6 +253,7 @@ impl<'r> Lift<'r> {
             asks_aside: false,
             same_as: HashMap::new(),
             selections: Default::default(),
+            moved: Default::default(),
             fault: None,
         }
     }
@@ -271,10 +274,15 @@ impl<'r> Lift<'r> {
                 *total.entry(*name).or_default() += 1;
             }
         }
+        // A call that runs the handlers was found by a position, and then no other one counts.
+        let position = self.moved.position.and_then(|node| place_name(s, names, node));
         // A short run says little, so among its own candidates the one that all runs prefer is taken.
         let counters: Vec<Option<PlaceName>> = counted
             .iter()
-            .map(|own| first_most(own.iter().filter_map(|(name, _)| name.map(|name| (name, total[&name])))))
+            .map(|own| {
+                position
+                    .or_else(|| first_most(own.iter().filter_map(|(name, _)| name.map(|name| (name, total[&name])))))
+            })
             .collect();
         // How many places of the program one step of the counter is: 4 for `C[p * 4]`.
         let factors = counted.iter().zip(&counters).map(|(all, name)| {
@@ -284,7 +292,9 @@ impl<'r> Lift<'r> {
             most_of(own.filter(|by| *by != 0.0 && !by.is_nan())).unwrap_or(1.0)
         });
         self.about.factors = factors.collect();
-        self.about.moving = if self.runs.iter().any(Run::is_moving) {
+        self.about.moving = if position.is_some() {
+            Moving::No
+        } else if self.runs.iter().any(Run::is_moving) {
             Moving::Yes
         } else if self.runs.iter().any(Run::is_fresh) {
             Moving::Fresh
@@ -375,7 +385,7 @@ impl<'r> Lift<'r> {
         beside.is_own_picked = self.about.copies.is_own_picked;
         let mut lacks = std::mem::take(&mut self.lacks).into_values();
         beside.lacks = lacks.next().map(|first| lacks.fold(first, |all, names| &all & &names));
-        (beside.cut, beside.total) = (self.total, s.steps);
+        (beside.cut, beside.total) = (self.total + self.moved.joined, s.steps);
         beside.read = s.steps.saturating_sub(s.skipped + 1);
         beside
     }

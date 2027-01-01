@@ -43,6 +43,7 @@
 
 mod algorithms;
 mod before;
+mod calls;
 mod cutting;
 mod keys;
 mod lifts;
@@ -713,6 +714,7 @@ fn main() -> ExitCode {
         "loops" => loops::unrolled,
         "explain" => lifts::explained,
         "before" => before::told_all,
+        "calls" => calls::told_all,
         "cutting" => cutting::told,
         "keys" => keys::told,
         "states" => states::told,
@@ -736,8 +738,8 @@ fn main() -> ExitCode {
         "written" => written::told_all,
         _ => {
             eprintln!(
-                "c1-compare before|formulas|flow|frames|loops|explain|keys|instructions|lift|one-name|regexp|algorithms|\
-                 pops|said|same-code|scope|scopes|settled|states|taint|tree|trees|written FILE"
+                "c1-compare before|calls|formulas|flow|frames|loops|explain|keys|instructions|lift|one-name|regexp|\
+                 algorithms|pops|said|same-code|scope|scopes|settled|states|taint|tree|trees|written FILE"
             );
             return ExitCode::FAILURE;
         }

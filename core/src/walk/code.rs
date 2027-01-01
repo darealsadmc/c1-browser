@@ -281,6 +281,10 @@ impl Function {
             (0, slot - NAMED)
         }
     }
+    /// The register that `name_of` gives this name
+    pub fn slot_of(&self, name: &str) -> Option<Slot> {
+        (0..self.slots() as u32 + self.parameters).find(|slot| self.name_of(*slot) == name)
+    }
     /// The same as the formulas have it
     pub fn name_of(&self, slot: Slot) -> String {
         match self.register_name(slot) {

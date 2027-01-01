@@ -5,14 +5,14 @@ use super::super::cutting::{interpreter_among, Loops, Site};
 use super::super::dispatch::{Kind, Paths};
 use super::super::kept::{self, About, MadeOfProgram};
 use super::super::names::{place_name, PlaceName, Program, Unit};
-use super::super::node::{Op, N, NONE};
+use super::super::node::{Node, Op, N, NONE};
 use super::super::place::{Place, Set};
 use super::super::remembered::is_memory;
-use super::super::state::State;
+use super::super::state::{Object, State};
 use super::super::values_before::Name as ValueName;
 use super::close::Ending;
 use super::order::InOrder;
-use super::{Lift, Moving, Parent, Rule, Run, SinceEnd, Step, Stretch, Waiting};
+use super::{Lift, Moving, Parent, Position, Rule, Run, SinceEnd, Step, Stretch, Waiting};
 use crate::lifted::{self, Things};
 use crate::value::Val;
 use std::collections::{HashMap, HashSet};
@@ -56,11 +56,54 @@ impl Lift<'_> {
         if let (Program::Pieces(_), Some(id)) = (program, s.id_of(object)) {
             Rc::make_mut(&mut self.part_of).insert(id, program);
         }
-        self.select(s, value, read, program, address, object);
+        self.select(s, value, read, program, address, object, s.v(value));
         true
     }
+    /// The place that calls the handlers is known, see call_sites.rs.
+    pub(super) fn select_by_call(&mut self, s: &mut State) {
+        let Some(by) = self.chosen.by_call.as_ref().filter(|by| by.site == self.site(s)) else { return };
+        let Some((of, frame, i)) = s.top().and_then(|f| Some((s.function(f), f, f.last?))) else { return };
+        let called = of.register(&i, 0).ok().and_then(|slot| frame.register(slot)).map(|held| held.node);
+        let key = match by.position {
+            Position::Register(slot) => frame.register(slot).map(|held| held.node),
+            Position::Entry(id, _, key) => self.moved.holder.or(id).and_then(|id| s.peek(s.object_with(id), key)),
+        };
+        let (Some(value), Some(key)) = (called, key) else { return };
+        let Some(id) = s.id_of(s.v(value)).filter(|_| s.is_code(s.v(value))) else { return };
+        if !matches!(s.v(key), Val::Number(_)) {
+            return;
+        }
+        // Nothing moved the position: the instruction before put this handler in place, so it belongs to that one.
+        if self.moved.has_stayed && self.step.is_some() {
+            self.moved.joined += 1;
+            return;
+        }
+        self.moved.has_stayed = true;
+        self.moved.position = Some(key);
+        let name = by.names.as_ref().and_then(|names| names.get(&id).copied()).unwrap_or(id);
+        let next = self.moved.opcodes.len() as u32;
+        let opcode = Val::Number(f64::from(*self.moved.opcodes.entry(name).or_insert(next)));
+        let memory = s.object_with(by.program);
+        let list = s.constant(memory);
+        let read = s.add(Node::two(Op::Cell, list, key, opcode));
+        self.select(s, value, read, Program::Object(by.program), key, memory, opcode);
+        self.picked(s, value, NONE);
+    }
+    /// Whether this write moves the position of such a place
+    pub(super) fn moves_in(&mut self, s: &mut State, object: Val, key: Val) {
+        let Some(Position::Entry(id, what, slot)) = self.chosen.by_call.as_ref().map(|by| by.position) else { return };
+        let Some(Object { id: of, what_word, .. }) = s.object(object).copied() else { return };
+        let is_it = if let Some(id) = id { of == id } else { what_word == what };
+        // `m[1.5]` and `m['1.5']` are one place, but the reader of values tells them apart, and so does this.
+        let is_same = matches!(key, Val::Number(_)) == matches!(slot, Val::Number(_)) && s.key(key) == s.key(slot);
+        if is_it && is_same {
+            self.moved.holder = Some(of);
+            self.moved.has_stayed = false;
+        }
+    }
     // An instruction begins. `value` is what picked its code, `read` how that was read at the address `key`.
-    fn select(&mut self, s: &mut State, value: N, read: N, program: Program, key: N, memory: Val) {
+    #[allow(clippy::too_many_arguments)]
+    fn select(&mut self, s: &mut State, value: N, read: N, program: Program, key: N, memory: Val, opcode: Val) {
         let Val::Number(pc) = s.v(key) else { return };
         if self.is_first {
             self.about.functions.refuse_running(s);
@@ -127,9 +170,8 @@ impl Lift<'_> {
                 }
             }
         }
-        let v = s.v(value);
-        let opcode = self.value(s, v);
-        let kind = self.text_of(s, v);
+        let kind = self.text_of(s, opcode);
+        let opcode = self.value(s, opcode);
         let read_value = self.value(s, s.v(read));
         self.step = Some(Step {
             read,
@@ -165,7 +207,10 @@ impl Lift<'_> {
         if self.is_first {
             self.about.rewritten.begins(program, pc);
         }
-        let is_known = !self.is_first && moving == Moving::No && !self.about.rewritten.has(program);
+        let is_known = !self.is_first
+            && self.chosen.by_call.is_none()
+            && moving == Moving::No
+            && !self.about.rewritten.has(program);
         self.keyed = is_known.then(|| counted_from(&s.nodes, key, false));
         // The numbers of this instruction stay known as what they are; everything else is now what was there before.
         let about = About {
@@ -316,7 +361,9 @@ impl Lift<'_> {
                 return Some(name);
             }
         }
-        self.about.counters.get(index).copied().flatten()
+        let by_call = self.chosen.by_call.as_ref().filter(|_| !self.is_first);
+        let own = by_call.and_then(|_| place_name(s, &self.about.names, key));
+        own.or_else(|| self.about.counters.get(index).copied().flatten())
     }
     // Something was done while no instruction ran. What the loop does before its first one is a part of it.
     pub(super) fn was_busy(&mut self, s: &State) {

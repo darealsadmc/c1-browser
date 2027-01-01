@@ -1,5 +1,6 @@
-//! Lifts the VM of a trace. Each line names two files: the question of src/core.js and the steps of the trace. What
-//! comes out is written as test/told-lifts.js writes the lift of the JavaScript.
+//! Lifts the VM of a trace. Each line names two files: the question of src/core.js and the steps of the trace. With
+//! `tables` for a reader it is lifted from the call that runs its handlers. What comes out is written as
+//! test/told-lifts.js writes the lift of the JavaScript.
 
 use crate::{name_of, read_to, Told, DEEPEST};
 use c1_core::formula::text::quoted;
@@ -301,7 +302,15 @@ pub fn told_all(_: &mut Formulas, line: &str) -> Told<()> {
     };
     let (question, steps) = (read("question")?, read("steps")?);
     SUMS.set(line.get("sums").map(|_| HashMap::new()));
-    match c1_core::lift(&question, &steps.as_slice()) {
+    let lifted = match line.get("tables") {
+        None => c1_core::lift(&question, &steps.as_slice()),
+        // The first place whose position and program are known, as the JavaScript takes it
+        Some(_) => c1_core::call_sites(&read("tables")?, &steps, &question).and_then(|places| {
+            let lifts = places.iter().map(|place| c1_core::lift_at_call(&question, &steps.as_slice(), place));
+            lifts.flat_map(Result::transpose).next().transpose()
+        }),
+    };
+    match lifted {
         Err(fault) => println!("{{\"fault\":{}}}", quoted(&fault.to_string().encode_utf16().collect::<Vec<_>>())),
         Ok(None) => println!("null"),
         Ok(Some((mut all, lifted))) => println!("{}", written(&mut all, &lifted)),

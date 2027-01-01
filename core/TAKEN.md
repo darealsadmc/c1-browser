@@ -17,6 +17,7 @@ one of these files changes, the Rust file beside it has to follow, and this tabl
 | `walk/host.rs` | nothing: who asks, and the steps in pieces | |
 | `walk/dispatch.rs` | `Selections` and the search for a dispatcher of `src/lift.js` | the commit that adds this line |
 | `walk/remembered.rs` | `src/remembered.js` | the commit that adds this line |
+| `walk/call_sites.rs`, `walk/site_program.rs` | `src/call-sites.js`, `src/site-program.js` | the commit that adds this line |
 | `walk/forms.rs`, `classes.rs`, `accessors.rs`, `closures.rs` | what `isNew` of the eyes turns on in `src/shadow.js` | b5e968cf |
 | `walk/ways.rs` | `src/other-ways.js`, without `neverRan`, which reads the text of the scripts | the commit that adds this line |
 | `taint/sets.rs`, `sources.rs`, `store.rs` | the sets of sources of `src/taint.js`: `sources`, `#join`, `#close`, `#stop` | the commit that adds this line |
@@ -273,11 +274,12 @@ cannot change an answer: a function only ever runs out of a node that holds it.
 hand them to the language, keep them or call them, and on 42 handlers that are written out in `test/made-bodies.js`.
 What the text of the script says of a function takes a parser, so that part (`read`, `isClosed` and the text that makes
 it) still comes from `src/made-functions.js`. 1,401 random programs had no difference; 926 of them were lifted, 891 of
-those with such functions. 96 faults were planted, 76 were shown. 19 cannot change an answer: most of them ask again for
-what another line has seen to already, such as `from` of a place and whether the instruction wrote it. Not shown: that
-the scope of a loop is forgotten when its next round begins. They found that the functions of given values got out of
-step with those that run when a run of the VM ended inside of one, which is repaired in `given.rs`. Not compared: copies
-of functions that have one number.
+those with such functions. 96 faults were planted, 76 were shown. The other 20 cannot change an answer: most of them ask
+again for what another line has seen to already, such as `from` of a place and whether the instruction wrote it. That
+the scope of a loop is forgotten when its next round begins is one of them: V8 writes into each such scope before a
+function is made in it, except into that of a `catch`, whose value is kept apart. They found that the functions of given
+values got out of step with those that run when a run of the VM ended inside of one, which is repaired in `given.rs`.
+Not compared: copies of functions that have one number.
 
 `vm-states`, what a VM held at every step, is compared alone by `test/core-states.test.js`: random recordings, and then
 every question about every step and place. 3,000 of them had no difference. Of 40 planted faults 37 were shown; the other
@@ -314,11 +316,27 @@ answers, JavaScript takes the one that was asked first later, and Rust the one w
 formulas. `test/core-lift.test.js` compares all of it on random programs, on programs whose handlers make functions and
 on the VMs of the benchmark. Rust does not have yet:
 
-- a dispatcher that calls what it picked by a name or out of a tree (`call-sites.js`)
 - `VmStates` during a lift, and the walk in parts that long traces need
 - how a run ends, and the lists and variables that it began with
 
 C1 does not use any of this yet: it waits for these.
+
+`walk/call_sites.rs` and `walk/site_program.rs` are for a VM whose dispatcher no number read from memory shows: a place
+that calls many functions, the number that tells which one comes next, and the list that the choice was read from. They
+go through the steps with the `Reader` of `steps.rs`, as the JavaScript does with `StepCheck`, so its tables have the
+names of the registers now and begin with `C1T2`. `call_sites` of `lib.rs` lists the places, the most used first, and
+`lift_at_call` lifts at one of them, which is the kind `calls` of `src/lift.js`.
+
+`test/core-calls.test.js` compares the places and the whole lifts on the seven VMs that read their program bit by bit
+and on two kinds of random interpreters. 933 random ones had no difference; about 440 of them had a position and about
+140 were lifted. Of 95 planted faults 90 were shown. Two of the others cannot change an answer: two ways to count that
+find the same number of functions tell them apart in the same way, and too few known positions never have enough that
+fit. Not shown: that the positions that fit are held against all calls and not only those with a known position, that
+something is asked when what is called is no function, and that only the function with the loop moves a position in a
+register.
+
+Not taken: the limit of `doingLikeOne`, which ends the search after some time and says so; the text for a person,
+`callSitesText`; and who writes the tables outside of the tests, where `tablesOf` of `test/core.js` does.
 
 `core/src/verdict` takes `src/is-vm.js`, `src/against.js`, `src/ordinary-picks.js`, and `signs` and `sameProgram` of
 `src/detect.js`: whether a place that picks code by numbers is the dispatcher of a VM. `test/core-verdict.test.js`

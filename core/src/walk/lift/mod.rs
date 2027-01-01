@@ -108,6 +108,31 @@ pub struct Chosen {
     pub memories: Option<Rc<Lists>>,
     pub site: u32, // The function that picks
     pub count: u64,
+    pub by_call: Option<ByCall>,
+}
+/// A call that runs the handlers. The function that it calls is the opcode, and the address is what lies in the place
+/// that was found to tell it.
+pub struct ByCall {
+    pub site: Site,
+    pub position: Position,
+    pub program: Holder,
+    /// Number of a function -> its name, if each run has functions of its own
+    pub names: Option<HashMap<Holder, u32>>,
+}
+#[derive(Clone, Copy)]
+pub enum Position {
+    Register(u32),
+    /// The entry of the object with this number, or of the one of this kind that got such an entry last
+    Entry(Option<Holder>, Word, Val),
+}
+/// What is known of such a call while a walk goes on
+#[derive(Default)]
+struct Moved {
+    opcodes: HashMap<u32, u32>, // Number or name of a function -> the number that stands for it
+    has_stayed: bool,
+    joined: usize, // Handlers that ran as a part of the instruction before them
+    holder: Option<Holder>, // The object that holds the position now
+    position: Option<N>,    // As the last instruction found it
 }
 
 /// Something that was asked: `outcome` is what came out
@@ -367,6 +392,7 @@ pub struct Lift<'r> {
     asks_aside: bool, // Whether such a call has asked something that its code does not say
     same_as: HashMap<PlaceName, N>,
     selections: select::Selections,
+    moved: Moved,
     /// What went wrong while a hook ran
     pub fault: Option<Fault>,
 }

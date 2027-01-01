@@ -20,7 +20,7 @@ use super::super::words::{What, Word};
 use super::close::{is_register, Ending};
 use super::formulas::{variable_of, Home};
 use super::writes::place_in;
-use super::{is_kept, Asked, At, Class, Head, Late, Lift, Look, Mark, Moving, Rule, Stretch, Write};
+use super::{is_kept, Asked, At, Class, Head, Late, Lift, Look, Mark, Moving, Position, Rule, Stretch, Write};
 use crate::lifted::{self, is_it, Id};
 use crate::value::{Sign, Val};
 use std::collections::HashSet;
@@ -259,7 +259,7 @@ impl Lift<'_> {
         picker.is_some_and(|picker| self.offer(s, Kind::Table, picker))
     }
     // The function that runs next. An opcode whose handler was replaced is an opcode of its own from then on.
-    fn picked(&mut self, s: &mut State, node: N, object: N) {
+    pub(super) fn picked(&mut self, s: &mut State, node: N, object: N) {
         self.handler = if node == NONE { Val::Null } else { s.v(node) };
         self.table = if object == NONE { Val::Undefined } else { s.v(object) };
         self.tables.extend(s.id_of(self.table));
@@ -883,6 +883,7 @@ impl Eyes for Lift<'_> {
                 self.fault.get_or_insert(fault);
             }
         }
+        self.select_by_call(s);
     }
     fn touch(&mut self, s: &mut State, object: N, _: N) {
         let v = s.v(object);
@@ -1066,6 +1067,10 @@ impl Eyes for Lift<'_> {
                 let input = &mut self.incoming;
                 self.about.before.put(s, input, &is_program, [frame, function.into()], register, node);
             }
+        }
+        let position = self.chosen.by_call.as_ref().filter(|by| by.site.0 == code).map(|by| by.position);
+        if matches!(position, Some(Position::Register(slot)) if slot == register) {
+            self.moved.has_stayed = false;
         }
         if self.is_before() {
             self.inputs.put(s, register);

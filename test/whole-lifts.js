@@ -3,11 +3,12 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { callSites, dispatchFrom } from '../src/call-sites.js';
 import { liftQuestion } from '../src/core.js';
 import { decodersOf } from '../src/decoders.js';
 import { findDispatch, lift } from '../src/lift.js';
 import { stepsOf } from '../src/shadow.js';
-import { programOf } from './core.js';
+import { programOf, tablesOf } from './core.js';
 import { liftOf, valueOf } from './told-lifts.js';
 
 // What has no order
@@ -69,22 +70,31 @@ const besideOf = (lifted) => ({
 });
 const hasSumsIn = (records) => stepsOf(records).length > LONG;
 /** The lift of the JavaScript, or null */
-export function mineOf(records) {
-  const dispatch = findDispatch(records);
+export function mineOf(records, dispatch = findDispatch(records)) {
   const lifted = dispatch && lift(records, { dispatch });
   const hasSums = hasSumsIn(records);
   const text = lifted && liftOf(lifted, { beside: besideOf(lifted) }, { hasSums, hasBig: true });
   return text && inOrder(JSON.parse(sameBoxes(text, 3e9, 4e9)));
 }
-/** { mine, other }: the lift of the JavaScript and the one of the core. `other.fault`: why there is none */
-export function both(records) {
-  const mine = mineOf(records);
+/**
+ * { mine, other }: the lift of the JavaScript and the one of the core. `other.fault`: why there is none. `isByCalls`:
+ * from the first call that looks like the one that runs the handlers.
+ */
+export function both(records, { isByCalls = false } = {}) {
+  const places = isByCalls ? callSites(records).map((place) => dispatchFrom(place, records)) : [];
+  const mine = isByCalls ? mineOf(records, places.find(Boolean) ?? null) : mineOf(records);
   const folder = mkdtempSync(path.join(tmpdir(), 'c1-whole-'));
   try {
-    const [question, steps, lines] = ['question', 'steps', 'lines'].map((name) => path.join(folder, name));
+    const [question, steps, lines, tables] = ['question', 'steps', 'lines', 'tables'].map((name) =>
+      path.join(folder, name),
+    );
     writeFileSync(question, liftQuestion(records, decodersOf(records)));
     writeFileSync(steps, stepsOf(records));
-    writeFileSync(lines, JSON.stringify({ question, steps, ...(hasSumsIn(records) && { sums: 1 }) }));
+    if (isByCalls) writeFileSync(tables, tablesOf(records));
+    writeFileSync(
+      lines,
+      JSON.stringify({ question, steps, ...(isByCalls && { tables }), ...(hasSumsIn(records) && { sums: 1 }) }),
+    );
     const out = execFileSync(programOf('c1-compare'), ['lift', lines], {
       encoding: 'utf8',
       maxBuffer: 1 << 29,
