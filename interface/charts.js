@@ -34,7 +34,7 @@ const since = (ms) =>
 // The moment the views stand at, when somebody chose one.
 function playhead(g, { from, to, head }, width, height) {
   if (head === undefined || head === null || head < from || head > to) return;
-  g.fillStyle = colour('brand');
+  g.fillStyle = colour('accent');
   g.fillRect(Math.round(((head - from) / (to - from)) * width) - 1, 0, 2, height);
 }
 
@@ -268,7 +268,7 @@ export class Lanes {
     playhead(g, this.#data, width, height - bottom);
     if (this.#hover !== null) {
       if (this.#drag !== null) {
-        g.fillStyle = colour('brand');
+        g.fillStyle = colour('accent');
         g.globalAlpha = 0.15;
         g.fillRect(Math.min(this.#drag, this.#hover), 0, Math.abs(this.#hover - this.#drag), height - bottom);
         g.globalAlpha = 1;
