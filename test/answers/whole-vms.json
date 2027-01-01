@@ -41,7 +41,7 @@
  "a set in an object": "open, something else",
  "a symbol": "open, the same",
  "a text with a break": "checked, the same",
- "a view of a buffer": "open, something else",
+ "a view of a buffer": "fits, the same",
  "an element of the global object": "none",
  "an entry that is undefined": "checked, the same",
  "an object in its memory": "fits, the same",

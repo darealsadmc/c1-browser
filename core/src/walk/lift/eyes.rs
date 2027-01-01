@@ -1103,9 +1103,12 @@ impl Eyes for Lift<'_> {
         let object = s.nodes.arg(node, 1); // Which names it has
         self.reads_all(s, &[object], true);
     }
-    fn view(&mut self, s: &mut State, v: Val, buffer: Val, start: Val, about: Word) {
+    fn view(&mut self, s: &mut State, v: Val, buffer: Val, at: [Val; 2], about: Word) {
         let about = s.words.text(about).to_string();
-        self.views.made(s, v, buffer, start, &about);
+        self.views.made(s, v, buffer, at, &about);
+    }
+    fn new_bytes(&mut self, s: &mut State, v: Val, size: Option<f64>) {
+        self.views.is_new(s, v, size);
     }
     fn buffer_of(&mut self, s: &mut State, view: Val, buffer: Val) {
         self.views.behind(s, view, buffer);

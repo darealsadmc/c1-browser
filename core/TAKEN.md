@@ -580,6 +580,11 @@ show there. The rest are guards that change nothing, the limit of 50,000 values,
 Two things differ on purpose. A BigInt is written with its `n`, and a name such as `007` in quotes (#625, #626).
 `test/core-script.test.js` compares the rest, with programs that are given bytes, maps, long texts and functions. 134 of
 147 small faults in the JavaScript show there.
+Lists that show the same bytes are no part of the JavaScript: a program gets one buffer with its lists and DataViews on
+it (`in_buffer`), and `core/src/same_bytes.rs` says which entries share bytes. What a run found there when it began
+(`core/src/instructions/beginning.rs`) and what lies there at its end (`after.rs`) go by bytes as well.
+`test/buffers-in-programs.test.js` runs such scripts. Which bytes a DataView wrote is not known, so the whole buffer
+counts as written then, and a program that reads on there is tried with no other input.
 
 `core/src/source` reads the text of scripts, which C1 does with the parser of prettier (acorn) today, and takes
 `src/scopes.js`: which variable each name means. The nodes have the names of ESTree. A group of `&&` that stands in

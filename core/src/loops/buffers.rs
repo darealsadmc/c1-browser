@@ -1,86 +1,21 @@
 //! Bytes that one instruction puts together and reads as a number, such as eight program bytes that are a double. The
 //! buffers and views it makes for that are made here as well, so that the number comes out.
 
+use crate::elements::Element::{self, I64};
 use crate::formula::kind::Kind;
 use crate::formula::{Formulas, Item, F};
-use crate::value::{int32, Val};
+use crate::value::Val;
 use std::collections::HashMap;
 
 /// Bytes
 const LARGEST: usize = 1 << 16;
-
-#[derive(Clone, Copy, PartialEq)]
-enum Type {
-    I8,
-    U8,
-    Clamped,
-    I16,
-    U16,
-    I32,
-    U32,
-    F32,
-    F64,
-    I64,
-    U64,
-}
-use Type::*;
-const VIEWS: [(&str, Type); 11] = [
-    ("Int8Array", I8),
-    ("Uint8Array", U8),
-    ("Uint8ClampedArray", Clamped),
-    ("Int16Array", I16),
-    ("Uint16Array", U16),
-    ("Int32Array", I32),
-    ("Uint32Array", U32),
-    ("Float32Array", F32),
-    ("Float64Array", F64),
-    ("BigInt64Array", I64),
-    ("BigUint64Array", U64),
-];
-impl Type {
-    fn size(self) -> usize {
-        match self {
-            I8 | U8 | Clamped => 1,
-            I16 | U16 => 2,
-            I32 | U32 | F32 => 4,
-            F64 | I64 | U64 => 8,
-        }
-    }
-    fn is_big(self) -> bool {
-        matches!(self, I64 | U64)
-    }
-    fn bytes_of(self, n: f64) -> Vec<u8> {
-        let whole = int32(n);
-        match self {
-            I8 | U8 => vec![whole as u8],
-            Clamped => vec![n.round_ties_even() as u8], // `as` keeps to 0 and 255 and makes NaN 0
-            I16 | U16 => (whole as u16).to_le_bytes().to_vec(),
-            I32 | U32 => whole.to_le_bytes().to_vec(),
-            F32 => (n as f32).to_le_bytes().to_vec(),
-            _ => n.to_le_bytes().to_vec(),
-        }
-    }
-    fn number(self, bytes: &[u8]) -> f64 {
-        let mut all = [0; 8];
-        all[..bytes.len()].copy_from_slice(bytes);
-        let n = u64::from_le_bytes(all);
-        match self {
-            I8 => f64::from(n as i8),
-            U8 | Clamped | U16 | U32 => n as f64,
-            I16 => f64::from(n as i16),
-            I32 => f64::from(n as i32),
-            F32 => f64::from(f32::from_bits(n as u32)),
-            _ => f64::from_bits(n),
-        }
-    }
-}
 
 #[derive(Clone, Copy)]
 enum What {
     Buffer,
     /// A `DataView`
     Data,
-    Entries(Type),
+    Entries(Element),
 }
 #[derive(Clone, Copy)]
 struct Made {
@@ -125,7 +60,7 @@ impl Buffers {
         };
         let buffer = owner.map(|made| made.buffer);
         let size = whole(all, given).filter(|n| (0.0..=LARGEST as f64).contains(n)).map(|n| n as usize);
-        let kind = VIEWS.iter().find(|(view, _)| *view == name).map(|(_, kind)| *kind);
+        let kind = Element::of_class(&name);
         let made = match (name.as_str(), kind, buffer, size) {
             ("ArrayBuffer", _, _, Some(size)) => Some((What::Buffer, self.room(size))),
             ("DataView", _, Some(buffer), _) => Some((What::Data, buffer)),

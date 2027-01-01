@@ -389,7 +389,7 @@ impl<const IS_PROGRAM: bool> Eyes for Digest<IS_PROGRAM> {
             self.hear(s, "rewrote", &[node], &more);
         }
     }
-    fn view(&mut self, s: &mut State, v: Val, buffer: Val, start: Val, about: Word) {
+    fn view(&mut self, s: &mut State, v: Val, buffer: Val, [start, _]: [Val; 2], about: Word) {
         if self.how & FOR_CODE != 0 {
             let more = [self.value(s, v), self.value(s, buffer), self.value(s, start), self.word(s, about)];
             self.hear(s, "view", &[], &more);

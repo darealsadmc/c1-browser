@@ -484,6 +484,7 @@ impl<'r> Lift<'r> {
             let others: Vec<u32> = others.collect();
             if !others.is_empty() {
                 lifted.beside.views.insert(id, others);
+                lifted.beside.shown.extend(self.views.shown(s, v).map(|shown| (id, shown)));
             }
             match s.what(v) {
                 Some(What::Copied) => _ = lifted.copied.insert(id),

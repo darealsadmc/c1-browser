@@ -3,6 +3,7 @@
 
 pub mod before;
 pub mod decompile;
+pub mod elements;
 pub mod explain;
 pub mod fault;
 pub mod flow;
@@ -14,6 +15,7 @@ pub mod loops;
 pub mod opened;
 pub mod regexp;
 pub mod repairs;
+pub mod same_bytes;
 pub mod source;
 pub mod steps;
 pub mod table;

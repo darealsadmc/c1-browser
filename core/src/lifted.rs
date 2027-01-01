@@ -2,6 +2,7 @@
 //! cut to the next: the beginning of a handler, a round of a loop inside of it, or where it asks something.
 
 use crate::before::Before;
+use crate::elements::Element;
 use crate::formula::{Formulas, F};
 use crate::value::{text_of_number, CutText, Val};
 use crate::walk::vm_states::{PlaceId, States};
@@ -478,6 +479,33 @@ pub struct Made {
     /// The instruction that did it: which of all, its opcode and its address
     pub during: (usize, Id, f64),
 }
+/// An object that shows the bytes of a buffer
+#[derive(Clone, Copy, Debug)]
+pub struct Shown {
+    /// Which buffer, and how many bytes that has, if the script made it with that many
+    pub store: u32,
+    pub size: Option<f64>,
+    pub what: Shows,
+    /// Its first byte there
+    pub start: Option<f64>,
+    pub reach: Reach,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shows {
+    Buffer,
+    /// A `DataView`
+    Data,
+    /// Nothing for a kind that is not known
+    Entries(Option<Element>),
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Reach {
+    /// As long as its buffer
+    ToEnd,
+    /// So many numbers, or bytes of a `DataView`
+    Count(f64),
+    Unknown,
+}
 /// What else was seen while the VM ran. The printed code tells what it does not know of itself by that.
 #[derive(Clone, Debug, Default)]
 pub struct Beside {
@@ -493,6 +521,8 @@ pub struct Beside {
     pub unseen: Vec<Val>,
     /// Number of an object -> the others that show the same bytes
     pub views: HashMap<u32, Vec<u32>>,
+    /// The same objects, and where they lie in their buffer
+    pub shown: HashMap<u32, Shown>,
     /// `arguments` of which an entry was written, or a parameter that is another name for one, and its call
     pub shared_arguments: HashMap<u32, u64>,
     /// Texts that became code
