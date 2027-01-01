@@ -474,7 +474,7 @@ impl At<'_, '_, '_> {
     }
     /// What chose how many entries a list has
     fn count_from(&mut self, v: Val) -> Set {
-        self.count_of(v).map_or(Set::EMPTY, |count| self.sources(count))
+        self.chosen_count(v).map_or(Set::EMPTY, |count| self.sources(count))
     }
     /// The text of fromCharCode(...list), with a letter for each entry
     fn of_codes(&mut self, units: &[u16], list: Val) -> Option<Part> {

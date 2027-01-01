@@ -418,7 +418,8 @@ impl At<'_, '_, '_> {
         let is_number = matches!(key, Val::Number(_)) || entry.is_some();
         let count = self.t.counts.get(&id).copied();
         if is_nothing && is_number && count.is_some() {
-            return count;
+            let is_text = matches!(self.v_of(count), Val::Text(_));
+            return if is_text { self.choice(&[count]) } else { count };
         }
         let view = self.view(v);
         if let Some(view) = view.filter(|_| is_number) {
@@ -615,7 +616,13 @@ impl At<'_, '_, '_> {
     /// What moves by it, is counted from the end or is not there at all does have it, see from_end().
     pub fn counted(&mut self, v: Val, from: &[Val], end: Option<Of>) {
         let keys: Vec<_> = [end].into_iter().chain(from.iter().map(|one| self.count_of(*one))).collect();
-        if let (Some(by), Some(id)) = (self.choice(&keys), self.id(v)) {
+        let by = self.choice(&keys);
+        // A copy of the bytes of a text is as long as the text lets it, too, see chosen_count().
+        let by = match keys.iter().flatten().collect::<Vec<_>>()[..] {
+            [text] if matches!(self.v(*text), Val::Text(_)) => by.and(Some(*text)),
+            _ => by,
+        };
+        if let (Some(by), Some(id)) = (by, self.id(v)) {
             self.t.counts.insert(id, by);
         }
     }
