@@ -19,49 +19,293 @@
 </p>
 
 <p align="center">
-  <a href="#what-c1-does">What C1 does</a> &nbsp;·&nbsp;
-  <a href="#what-it-shows">What it shows</a> &nbsp;·&nbsp;
-  <a href="#how-sure-it-is">How sure it is</a> &nbsp;·&nbsp;
-  <a href="#how-it-works">How it works</a> &nbsp;·&nbsp;
-  <a href="#use-it">Use it</a> &nbsp;·&nbsp;
-  <a href="#for-agents">For agents</a> &nbsp;·&nbsp;
-  <a href="docs/DESIGN.md">Design</a> &nbsp;·&nbsp;
+  <a href="#what-c1-is">What it is</a> &nbsp;·&nbsp;
+  <a href="#what-you-gain">What you gain</a> &nbsp;·&nbsp;
+  <a href="#what-this-repository-changes">What it changes</a> &nbsp;·&nbsp;
+  <a href="#try-it-in-five-minutes">Try it</a> &nbsp;·&nbsp;
+  <a href="#build-the-browser">Build it</a> &nbsp;·&nbsp;
+  <a href="#use-it-from-a-to-z">Use it</a> &nbsp;·&nbsp;
+  <a href="#let-an-agent-do-it">Agents</a> &nbsp;·&nbsp;
+  <a href="#limits">Limits</a> &nbsp;·&nbsp;
   <a href="CONTRIBUTING.md">Contribute</a>
 </p>
 
-C1 is a browser for people who study JavaScript VMs, WebAssembly and sandboxes, and for their AI agents. Open a page as usual: C1 records it,
-and everything it finds leads back to the step, the function and the request it came from.
+> **In development.** There is no download yet: the tools run after a clone, the browser you build yourself. [PLAN.md](PLAN.md) says what
+> works, what is begun and what is missing.
 
-> **In development.** There is no download yet, you build it yourself. [PLAN.md](PLAN.md) says what works and what does not.
+## What C1 is
 
-## What C1 does
+Many sites ship their most interesting code as a **virtual machine**: the real program is a list of numbers, and the JavaScript you can read is
+only the interpreter that runs it. Reading that by hand takes days, and the next version shuffles the numbers again.
 
-- **Records below the page.** Requests, scripts, messages, storage and what is read of your browser, by C++ in V8, Blink and the network service.
-- **Finds the VM** in the steps V8 took: its loop, its program, and where each instruction begins.
-- **Decompiles it.** Works out what each opcode does from the data and writes the program as JavaScript.
-- **Tries its own result** against the script, for the recorded input and for others.
-- **Follows values** from the field of a request back to the function that read them, also through the code of a VM.
-- **Goes back in time.** Replays a visit without the network, stops at a call, and changes one answer to see what depends on it.
-- **Works with agents.** All of this can be asked for over MCP. You decide what an agent may see and press.
+C1 is a browser that does this work while you browse. You open a page as usual. Underneath, the engine writes down what the page did. C1 then
+looks for an interpreter in the steps V8 took, works out what each of its instructions does, and writes the hidden program down as JavaScript.
+It runs what it wrote against the original, and tells you whether both gave the same.
 
-## What it shows
+It is made for people who study JavaScript VMs, WebAssembly, bot detection and sandboxes, and for the AI agents they work with.
 
-### Bytecode back into code
+## What you gain
+
+| You want to know | Without C1 | With C1 |
+| --- | --- | --- |
+| What does this script ask my browser? | Wrap functions and hope the script does not notice | Open the page. **API** lists each call with its value and the line that made it |
+| Where does this field of a request come from? | Breakpoints, backwards, for hours | `payload` goes from the field back to the readings, also through the code of a VM |
+| What does this bytecode do? | Write a disassembler for this one VM | **VM** shows opcodes, listing and the program as code |
+| Is my explanation right? | Believe it | Change one answer in an offline replay and see what comes out differently |
+| What changed since last week? | Compare two minified files | `compare_code` pairs the functions of both versions, whatever they are called now |
+| Can an agent do this for me? | Paste code into a chat | It asks C1 over MCP, and each claim names the event it rests on |
+
+How it stands beside the tools you know:
+
+| | Developer tools | Proxy | Hooks inside the page | C1 |
+| --- | --- | --- | --- | --- |
+| Requests and bodies | yes | yes | partly | yes |
+| Who made the request, with all callers | yes | no | partly | yes |
+| Value of every browser API that was read | only where you stop | no | of what you wrapped | yes |
+| Functions of the page stay untouched | yes | yes | no | yes |
+| The visit can be run again without the network | no | partly | no | yes, large pages can still leave the recorded way |
+| The program inside of a VM | no | no | no | yes, [as far as it is understood](#limits) |
+
+## What this repository changes
+
+C1 is built from the source of [Brave](https://github.com/brave/brave-browser) 1.101.67, which is Chromium 159 with V8 15.9. Their source is not
+here. What is here is everything that makes it C1:
+
+| Part | What was changed or added | Why there |
+| --- | --- | --- |
+| **V8** | Each call of a browser API with its value and its line; each script that is compiled, also by `eval`; every step of the interpreter, when asked for | A page sees its own functions, and none of them is touched |
+| **Blink** | Cookies, storage, messages, workers, timers, WebSockets, style changes, and which task led to which | The cause of an event is known only here |
+| **Network service** | Requests and answers with every byte, and what became of a cookie | The bytes are complete and unpacked in one place |
+| **Browser** | The recorder, a page of its own at `chrome://c1`, its button in the sidebar, rights for agents | Works without developer tools and without an open debugging port |
+| **Analysis** (`core/`, Rust) | Finds VMs, explains their instructions, writes and tries programs, follows values | Runs on the recording and not in the page |
+| **Tools** (`src/`) | The `c1` command, offline replay, comparison, clean-up of scripts, MCP server | One set of commands for people and agents |
+
+In numbers: about 16,000 lines of our own C++, and some 1,800 added lines in 160 files of Brave, Chromium and V8. The changes to others' files
+are patches in [`engine/patches`](engine/patches), small on purpose, so that C1 can follow new versions.
+
+### What recording costs
+
+The same browser with and without recording, measured with `node scripts/speed.js`:
+
+| Work of a page | Time with recording |
+| --- | --- |
+| Calculation, layout, text, large documents | the same |
+| Requests | 1.1 times |
+| Timers, reading browser data in a loop | 1.5 times |
+| Calls between JavaScript and WebAssembly in a tight loop | 2.4 times |
+| Every step of V8 written down, only when you ask for it | about 30 times, so it is done in a replay and not on the live site |
+
+## Try it in five minutes
+
+The decompiler runs without the browser. You need [Node](https://nodejs.org) 24 or newer and [Rust](https://rustup.rs).
+
+```
+git clone https://github.com/darealsadmc/c1-browser
+cd c1-browser
+npm install
+
+rustup target add wasm32-unknown-unknown
+cd core
+cargo build --release -p c1-core-wasm --target wasm32-unknown-unknown
+cd ..
+```
+
+**Decompile a VM.** The repository has a recording of a small program that
+[js-virtualizer](https://github.com/aesthetic0001/js-virtualizer) turned into bytecode:
+
+```
+node src/cli.js vm test/data/first-vm.c1rec code --plain
+```
+
+Its last lines are the program. C1 also saw which algorithm it is:
+
+```js
+function vm(r210 = "hello world") {
+  // left out: 52 checks of the interpreter that never went another way
+  [r210] = Object.assign([r210], arguments); // Also what is given as undefined
+  let r20, r117;
+  r20 = 0x811c9dc5 | 0; // FNV-1a, 32 bit (strong)
+  r117 = 0;
+  while (r117 < r210.length) {
+    r20 = Math.imul(r20 ^ r210.charCodeAt(r117), 0x1000193);
+    r117 += 1;
+  }
+  return r20;
+}
+```
+
+Put `opcodes`, `listing`, `values` or `state` in the place of `code` for the other views of it. The state says `open` here, because C1 had no V8 to
+try the program in. That comes with [the build](#build-the-browser).
+
+**Clean up an obfuscated script.** It decodes texts, works out constants and puts shuffled blocks back in order:
+
+```
+node src/cli.js deobfuscate script.js --out readable.js
+```
+
+**Compare two visits.** With an installed Brave, C1 opens a page twice and names what is different:
+
+```
+node src/cli.js capture https://your-test-page.example --n 2 --label demo --headless
+node src/cli.js diff demo --plain
+```
+
+```
+signal   POST https://your-test-page.example/collect#1 body(json).t
+         1798838952310 | 1798838955580
+```
+
+An installed Brave has no recorder of ours. So there are no values of browser APIs, no replay with the recorded answers, and a VM of a page
+cannot be traced. For that you need C1 itself.
+
+## Build the browser
+
+This is a build of Chromium. It needs Windows 10 or 11, **100 GB** of free disk, 16 GB of memory or better more, and several hours the first time.
+After that, most changes take minutes. It is written down from how our own build was made; nobody has followed it on an empty computer yet, so
+please open an issue where it is wrong.
+
+**1. Tools.** Visual Studio 2026 Build Tools with C++ and ATL/MFC, Windows SDK 10.0.28000, Git 2.41 or newer. Node 26.13.1 or newer and pnpm
+11.28.11 or newer go into `C:\src\c1\tools\node`, which `scripts\brave.cmd` uses. The path of the source must have no spaces.
+
+**2. Source of Brave.** Another place than `C:\src\c1` is possible, if `C1_SRC` names it.
+
+```
+git clone --branch v1.101.67 https://github.com/brave/brave-core C:\src\c1\src\brave
+scripts\brave.cmd run init
+```
+
+**3. Our changes**, from the folder of this repository:
+
+```
+set HERE=%CD%
+git -C C:\src\c1\src\brave apply "%HERE%\engine\patches\brave.patch"
+git -C C:\src\c1\src apply "%HERE%\engine\patches\chromium.patch"
+git -C C:\src\c1\src\v8 apply "%HERE%\engine\patches\v8.patch" "%HERE%\engine\patches\v8-release.patch"
+git -C C:\src\c1\src\third_party\perfetto apply "%HERE%\engine\patches\perfetto.patch"
+node scripts/engine.js copy
+node scripts/engine.js check
+```
+
+`check` has to say `in step`.
+
+**4. Build**, and put the C1 page and the analysis beside the browser:
+
+```
+scripts\brave.cmd run build
+node scripts/interface.js copy C:\src\c1\src\out\Component
+node scripts/build-v8-hook.js
+scripts\build-launcher.cmd
+```
+
+The third line makes a small program with the same V8, in which C1 traces single scripts and tries what it decompiled. The last makes `C1.exe`.
+
+**5. Start.**
+
+```
+set C1_BROWSER=C:\src\c1\src\out\Component\brave.exe
+C1.exe
+```
+
+Windows Defender can take a browser that was built a minute ago for malware and remove `brave.exe`. [docs/UPDATING.md](docs/UPDATING.md) says how to
+move to a newer Brave.
+
+## Use it from A to Z
+
+**1. Open a page** in C1 and press the **C1 button** in the sidebar, or open `chrome://c1`. Recording is already on.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/overview-dark.webp">
+  <img alt="The overview of C1 for a demo page: requests over time, their answers, hosts and how long each took" src="docs/media/overview-light.webp" width="100%">
+</picture>
+
+**2. Look around.** Each view is a table that can be filtered, sorted and copied, and every row leads to the code behind it.
+
+| View | What it answers |
+| --- | --- |
+| **Overview** | What happened, when, with whom |
+| **Network** | Which requests, with their real codes, contents, and the function that asked |
+| **API**, **Fingerprint** | What was asked about you, by whom, with which answer, and where it went |
+| **Scripts**, **Code** | All code, also code made while running, laid out to be read, with what happened at each line |
+| **Execution**, **Trace**, **Timeline** | What ran in which order, and what led to it |
+| **VM** | Instructions, graph, opcodes, values and the program of a VM |
+| **Diff**, **Search**, **Bytes** | Two runs side by side, any value anywhere, and a value taken apart |
+| **Breakpoints** | Stop where a page asks for something, such as its canvas |
+| **Recordings**, **Agents** | What was kept, and what an agent may do |
+
+**3. Filter.** One field for all views: `canvas`, `host:cloudflare`, `status:4xx`, `-type:font`, `/a pattern/`. `Ctrl+K` goes to anything by name.
+
+**4. Ask why.** Open a request and look at who made it. The same on the command line, where every visit and every event has a number:
+
+```
+node src/cli.js watch https://your-test-page.example    opens it, saves what it does and prints an overview
+node src/cli.js ls                                      your visits
+node src/cli.js events 1 send                           the requests of visit 1
+node src/cli.js why 12                                  what led to event 12, step by step
+node src/cli.js payload 1 12                            each field of that request, and the readings it is made of
+```
+
+For the page that is open in C1 right now, put `live` in front of the event: `why live 12`, `payload live 12`.
+
+**5. Keep a visit with all its code**, for the steps below. Here it got the number 7:
+
+```
+node src/cli.js capture https://your-test-page.example
+node src/cli.js replay 7                      the same visit again, without the network
+```
+
+**6. Read its VM.** C1 replays the script offline with every step of V8 written down:
+
+```
+node src/cli.js show 7                        its scripts, with their numbers
+node src/cli.js vm 7:3                        is it a VM, and why
+node src/cli.js vm 7:3 code --out program.js  the program
+node src/cli.js vm 7:3 --keep trace.c1rec     a file to open in C1: Recordings, Choose files, then VM
+```
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/decompiler-dark.webp">
   <img alt="The VM view of C1: the instructions of a script VM and the program made of them" src="docs/media/decompiler-light.webp" width="100%">
 </picture>
 
-On the left the instructions of a VM, on the right the program C1 made of them: a hash function. The script was protected with
-[js-virtualizer](https://github.com/aesthetic0001/js-virtualizer), which is not ours. Large commercial VMs are only read in part so far.
+**7. Test what you believe.** One answer of the browser is changed in a replay, and nothing else:
 
-### What a page did, and who did it
+```
+node src/cli.js what-if 7 Screen.width 1000   everything that comes out differently
+```
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/media/overview-dark.webp">
-  <img alt="The overview of C1 for a demo page: requests over time, their answers, hosts and how long each took" src="docs/media/overview-light.webp" width="100%">
-</picture>
+**8. Write it down and pass it on.**
+
+```
+node src/cli.js note shop.example "field w is the width of the screen" --ref request:12
+node src/cli.js share trace.c1rec copy.c1rec  a copy without what was typed, got or stored
+```
+
+`node src/cli.js` lists all commands, and `--help` behind one explains it.
+
+## Let an agent do it
+
+C1 has an MCP server with the same tools. Press **Connect Claude** in C1 under **Agents**, or run `node src/cli.js connect`, and say "start with C1" in a
+new conversation. Any other client that speaks MCP can start `node src/cli.js mcp`.
+
+Seven ways of working lead an agent through a whole task:
+
+| Name | Question |
+| --- | --- |
+| `what-it-takes` | What does this site take from me? |
+| `explain-request` | What is in this request, and who made it? |
+| `what-changed` | Which fields change from visit to visit, and why? |
+| `find-the-vm` | Is there a VM in this page? |
+| `prove-it` | Is this claim true? |
+| `why-broken` | Is it the site, Brave or C1? |
+| `act-and-see` | What happens when I press this? |
+
+- **You decide what it may do**: nothing, read, ask before it acts, or act. Single sites can be hidden from it. The browser itself holds these rules.
+- **What a page wrote is marked as such**, so that it is evidence and not an instruction.
+- **Cookies, tokens and passwords are hidden** from its answers, unless you switch that off.
+- **Captchas, passwords and payments stay with you.**
+
+How autonomous is that? Recording, finding a VM, decompiling it, trying the result and following values need nobody. What to ask next is decided by you
+or your agent.
 
 ## How sure it is
 
@@ -95,62 +339,62 @@ flowchart LR
   <img alt="C1 records inside the engine, below the page, and analyses outside of it" src="docs/media/layers-light.svg" width="100%">
 </picture>
 
-The recorder is C++ in V8, Blink and the network service. No function of the page is wrapped and no script is added to it. The analysis runs
-outside of the page, on the recording, while the page runs or a year later.
+- **Record lightly, analyse heavily.** The live page pays only for cheap facts. Everything slow happens later, on the recording.
+- **The data decides, not the look of the code.** C1 follows values through the steps V8 took. It does not search for patterns of a known product, so
+  renaming, minifying or shuffling opcodes changes little.
+- **A page waits for nobody.** What the recorder cannot keep is counted and shown as a gap.
 
-| | |
+## Limits
+
+- **Not every VM is read.** All three js-virtualizer programs in our tests are read whole. Of 13 ways to build an interpreter that we test, 6 are read
+  so far. Large commercial VMs are read in part.
+- **Only what ran is known.** A way the recording never took is marked and not made up. More recordings show more.
+- **Replays of large pages** can leave the recorded order, and then say so.
+- **Not undetectable.** C1 leaves no trace in the JavaScript of a page, but work takes time, and time can be measured.
+- **Windows only** for now.
+- **Not part of C1:** solving captchas, making tokens for another identity, and tuning until a live detector lets you in. Use it on what you may study.
+
+[docs/BENCHMARK.md](docs/BENCHMARK.md) has what was measured and how.
+
+## When something does not work
+
+| You see | What to do |
 | --- | --- |
-| **Decompile** | VMs in JavaScript: opcodes, listing, program, and the value of every register at every step |
-| **Clean up** | Obfuscated scripts: strings decoded, constants folded, names given, structure restored |
-| **Follow** | A value from the function that read it to the field of the request it left in |
-| **Replay** | A recorded visit without the network, with the recorded answers of the browser. Large pages can still leave the recorded way |
-| **Compare** | Two visits or two versions of a script: what came, went and changed |
-| **WebAssembly** | Calls in both directions, memory, and the module itself |
+| `c1-core.wasm is missing` | Build the analysis, see [Try it](#try-it-in-five-minutes) |
+| `it is of another version than the rest of C1` | The code changed since. Build it again |
+| `Brave not found` | Set `C1_BROWSER` to a `brave.exe` |
+| `This browser has no recorder` | That is an ordinary Brave. The command needs C1 |
+| A page behaves oddly | `node src/cli.js blame <address>` opens it in plain Brave and in C1, and says what differs |
 
-What it cannot do yet stands beside each feature in [PLAN.md](PLAN.md), and what was measured in [docs/BENCHMARK.md](docs/BENCHMARK.md).
-
-## Use it
-
-Double-click `C1.exe` (made by `scripts\build-launcher.cmd` in a few seconds). It opens C1; the C1 button in the sidebar shows what the open site runs, reads, sends and stores.
-
-## For agents
-
-Everything C1 shows can also be asked for by an AI agent, over MCP. What a page wrote is always marked as such, so that it is
-evidence and not an instruction.
-
-To let Claude use C1, press "Connect Claude" in C1 under Agents (or run `node src/cli.js connect`) and say "start with C1" in a new conversation. It can then read what the open browser records. Whether it may also click, type
-and open sites is your choice in C1 under Agents.
-
-### On the command line
-
-For saved captures, run `node src/cli.js` for all commands. Needs Node 24 or newer. Without our own browser build the tools use
-the installed Brave, which cannot show values or name the script that wrote a cookie.
+**Your data.** Recordings hold cookies and what pages showed you. They lie in `data/`, are never committed, and go to nobody unless you connect an agent or
+give a file away. `share` makes a copy without private values.
 
 ## Layout
 
 | Folder | What |
 |---|---|
-| `engine/` | Our C++ and the patches to what C1 is built from: Brave 1.101.67, Chromium 159 and V8. Their source is not here |
+| `engine/` | Our C++, and the patches to Brave, Chromium and V8 |
 | `core/` | The analysis, in Rust: finds VMs in the steps of V8, decompiles them and tries the result |
 | `interface/` | The C1 page inside the browser |
-| `src/` | The commands, the live screen, the MCP server and the tools for obfuscated scripts |
-| `scripts/` | Build, copy engine code into the Brave source, keep a tested copy of the browser |
-| `test/` | `npm test` |
-| `data/` | Your recordings. Never committed: they hold cookies and page contents |
+| `src/` | The commands, offline replay, the MCP server and the tools for obfuscated scripts |
+| `scripts/` | Build, copy engine code into the source of Brave, keep a tested copy of the browser |
+| `bench/`, `test/` | VMs with known answers, and the tests: `npm test` |
+| `data/` | Your recordings |
 
 ## Documents
 
-[Design](docs/DESIGN.md) · [Recorder](docs/RECORDING.md) · [VM tracer](docs/TRACER.md) · [Replay](docs/REPLAY.md) ·
-[WebAssembly](docs/WASM.md) · [Following values](docs/TAINT.md) · [Interface](docs/INTERFACE.md) · [Agents](docs/AGENTS.md) ·
-[Benchmark](docs/BENCHMARK.md) · [Newer Brave](docs/UPDATING.md) · [Plan](PLAN.md)
+| | |
+| --- | --- |
+| **The browser** | [Design](docs/DESIGN.md) · [What is recorded](docs/RECORDING.md) · [Replay](docs/REPLAY.md) · [Stepping](docs/STEPPING.md) · [Interface](docs/INTERFACE.md) |
+| **The analysis** | [VM tracer](docs/TRACER.md) · [Kinds of VMs](docs/VM-MAP.md) · [Its own language](docs/IR.md) · [Following values](docs/TAINT.md) · [WebAssembly](docs/WASM.md) |
+| **Agents** | [Rights, secrets and the chat](docs/AGENTS.md) |
+| **Measured** | [Benchmark](docs/BENCHMARK.md) · [Speed](docs/SPEED.md) |
+| **Working on C1** | [Contributing](CONTRIBUTING.md) · [Newer Brave](docs/UPDATING.md) · [Plan](PLAN.md) |
 
 ## Contribute
 
-[CONTRIBUTING.md](CONTRIBUTING.md) says how to start, where things are and what we expect of a change.
-
-## Branches
-
-Work goes to `stage`. `main` only gets work that passed every test on our own browser build.
+[CONTRIBUTING.md](CONTRIBUTING.md) says how to start, where things are and what we expect of a change. Most of it needs no build of the browser. Work
+goes to `stage`; `main` gets it after every test has passed.
 
 ## Stars
 
