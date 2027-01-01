@@ -2,8 +2,6 @@
 // second round reads another list than the first.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { liftByWays } from '../src/lift-by-ways.js';
-import { findDispatch } from '../src/lift.js';
 import { traceOf } from '../src/step-traces.js';
 import { programOf, vmOf } from './analysis.js';
 import { skip } from './hook.js';
@@ -66,13 +64,6 @@ for (const [name, [setup, read]] of Object.entries(FORMS))
     assert.doesNotMatch(code, /stopped|unexplained|if |73244475/, code);
     assert.ok(code.split('\n').length <= 13, code);
   });
-
-test('a part of the trace does not know what an earlier one has remembered', { skip }, async () => {
-  const [records] = await traceOf(vm(...FORMS['a list with holes']));
-  const dispatch = findDispatch(records);
-  assert.equal(dispatch.memories.lists.size, 1);
-  assert.equal(liftByWays(records, dispatch, { evenUnsure: true }), null);
-});
 
 // What looks like it is no memory of the program: the VM uses how often a place was read.
 test('how often a place was read is not left out when the program uses it', { skip }, async () => {

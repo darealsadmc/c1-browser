@@ -8,13 +8,13 @@ import path from 'node:path';
 import test from 'node:test';
 import { findBrave } from '../src/browser.js';
 import { captureQuiet } from '../src/capture.js';
-import { unwatchedIn } from '../src/lift.js';
+import { OpenTrace } from '../src/open-vm.js';
 import { Shadow, stepsOf } from '../src/shadow.js';
 import { sourceOf } from '../src/step-traces.js';
 import { unwatchedNote } from '../src/step-threads.js';
 import { Store } from '../src/store.js';
 import { doubts, follow } from '../src/taint.js';
-import { TracedVm } from '../src/traced-vm.js';
+import { harness } from '../src/verbs.js';
 import { skip } from './hook.js';
 
 const ours = fs.existsSync(path.join(path.dirname(findBrave()), 'c1-interface'));
@@ -75,8 +75,12 @@ test(
     assert.match(note, /^NOT WHOLE: functions of script \d+ \(\d+ characters\) ran 310 times without being watched\. /);
     const thread = `${records[0].process}:${records[0].stream}`;
     assert.equal(doubts(records, [{ thread, ...follow(records, thread) }])[0], note);
-    new TracedVm(records);
-    assert.equal(unwatchedNote(records, unwatchedIn(records)), note);
+    const trace = new OpenTrace(records);
+    assert.ok(trace.place(1));
+    assert.equal(unwatchedNote(records, new Map(trace.core.ask('unwatched'))), note);
+    const { call } = harness(store);
+    const shown = await call('vm', { recording: `${id}:${script}`, show: 'listing', dispatcher: 1 });
+    assert.ok(shown.notes.includes(note), JSON.stringify(shown.notes));
 
     // With every script watched nothing is missing, and nothing is said.
     const [all] = await sourceOf(store, `${id}:${script}:all`).trace();

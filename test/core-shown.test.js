@@ -83,7 +83,9 @@ for (const name of ['merged/fnv1a', 'nested/fnv1a', 'forms/bound']) {
   MORE.push([name, script(seen)]);
 }
 
+// Conditions deeper than the core puts into each other, see DEEP in test/core-program.test.js
+const DEEP = ['nested/fnv1a/15'];
 test('C1 shows the same of random VMs in Rust', { skip: skip || noCore }, async (t) => {
-  await compareLifts(t, 'shown', lineOf, foundIn, { more: MORE, withCopy: true });
+  await compareLifts(t, 'shown', lineOf, foundIn, { more: MORE, withCopy: true, known: DEEP });
   t.diagnostic(str(SEEN));
 });

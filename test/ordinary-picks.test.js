@@ -2,11 +2,14 @@
 // is whether the pieces have to do with one another, see src/ordinary-picks.js.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { LOOSE } from '../src/is-vm.js';
 import { render } from '../src/untrusted.js';
 import { traceOf } from '../src/step-traces.js';
 import { vmOf } from './analysis.js';
 import { skip } from './hook.js';
+
+// The words of `LOOSE` in core/src/verdict/mod.rs
+const LOOSE =
+  'only a value that is handed on ties its instructions together, without operands and jumps, as in a reducer';
 
 const list = (length, make) => Array.from({ length }, (_, n) => make(n));
 

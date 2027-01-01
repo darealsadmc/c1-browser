@@ -4,10 +4,15 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { withoutDefaults } from '../src/program-heading.js';
 import { Ref } from './analysis.js';
 import { programOf } from './core.js';
 import { told } from './told-programs.js';
+
+// The program for a caller that gives every parameter. In a trace each is an argument then, and nothing else.
+const HEADING = /^function vm\(.*\) \{(?: \/\/ .*)?$/m;
+const GIVEN = /^ {2}\[.*\] = Object\.assign\(\[.*\], arguments\);.*\n/m;
+const withoutDefaults = (code, params) =>
+  code.replace(HEADING, () => `function vm(${params.map(({ name }) => name).join(', ')}) {`).replace(GIVEN, '');
 
 const FEWER = 'JavaScript asked for fewer scripts'; // What c1-compare says when it has no answer for the next script
 
