@@ -101,16 +101,16 @@ test('each part of a request can be a column, and says all of its value', { skip
   const next = await again();
   assert.deepEqual(await values(next.c1, 'event.type'), KINDS);
 
-  // From an open body: the right button on the value.
-  await click(the('#view .row', 'k1') + ` ?? ${the('#view .row', 'move')}`);
-  await until('the body', () => c1(`${the('.halves .lines')}?.innerText`), (s) => /"two"/.test(s)); // prettier-ignore
-  await menu(the('.halves .line', '"deep"'), { word: '1' });
-  await click(the('#menu button', 'Column sent:$.event.more.deep'));
-  assert.deepEqual((await values(c1, 'event.more.deep')).toSorted(), ['0', '1', '2']);
+  // From an open body: the right button on the value. The first page is in the background now and lays nothing out.
+  await next.click(the('#view .row', 'k1') + ` ?? ${the('#view .row', 'move')}`);
+  await until('the body', () => next.c1(`${the('.halves .lines')}?.innerText`), (s) => /"two"/.test(s)); // prettier-ignore
+  await next.menu(the('.halves .line', '"deep"'), { word: '1' });
+  await next.click(the('#menu button', 'Column sent:$.event.more.deep'));
+  assert.deepEqual((await values(next.c1, 'event.more.deep')).toSorted(), ['0', '1', '2']);
 
   // What is no field is marked and makes no column.
-  await menu(the('#view .head button', 'Path'));
-  await write(input, 'nothing');
-  await key('Enter');
-  assert.equal(await c1(`${input}.getAttribute('aria-invalid')`), 'true');
+  await next.menu(the('#view .head button', 'Path'));
+  await next.write(input, 'nothing');
+  await next.key('Enter');
+  assert.equal(await next.c1(`${input}.getAttribute('aria-invalid')`), 'true');
 });
