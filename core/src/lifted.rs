@@ -428,6 +428,8 @@ pub struct Run {
     /// How many arguments these are without `this`, if the call shows it. Of the parameters that it left out V8 says
     /// that they are undefined.
     pub brought: Option<usize>,
+    /// The lists that V8 made of them: `arguments`, `(...all)`, and copies of these
+    pub brought_in: HashSet<u32>,
     /// The number of the newest object at that time
     pub newest: Option<u32>,
     /// Lists and objects of constants that the function of the VM made before its first instruction

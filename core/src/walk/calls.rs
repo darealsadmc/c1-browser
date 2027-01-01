@@ -246,6 +246,15 @@ impl<E: Eyes> Walk<'_, E> {
         if let (true, Some(id)) = (is_spread && is_native && !is_pure, self.state.id_of(of)) {
             self.state.worked.insert(id);
         }
+        if is_native && !is_spread && self.eyes.is_for_code() {
+            let list = match (text.as_str(), &args[..]) {
+                ("slice", [] | [_]) => receiver,
+                ("from", [list]) => *list,
+                ("call", [list] | [list, _]) if self.state.about(of) == "slice" => *list,
+                _ => NONE,
+            };
+            self.state.copies_brought(list, v);
+        }
         if is_native && !v.is_other() && self.eyes.is_for_code() {
             self.defines_accessor(&text, receiver, args);
         }
