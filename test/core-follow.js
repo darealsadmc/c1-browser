@@ -1,7 +1,7 @@
 // What core/src/taint answers about a trace, and that answer beside the one of src/taint.js.
 import assert from 'node:assert/strict';
 import { followFrom } from '../src/core.js';
-import './core.js'; // Says where the core lies
+import './built-core.js'; // Says where the core lies
 
 const byName = ([a], [b]) => (a < b ? -1 : a > b ? 1 : 0);
 
