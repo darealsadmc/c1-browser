@@ -4,7 +4,7 @@
 use super::super::list_changes::{Known, ListChanges};
 use super::super::names::PlaceName;
 use super::super::node::N;
-use super::super::place::{Holder, Place, GLOBAL};
+use super::super::place::{Holder, Place, Set, GLOBAL};
 use super::super::state::State;
 use super::super::vm_states::{By, Owner, Recorder, Spot};
 use super::order::InOrder;
@@ -35,8 +35,9 @@ pub type Changed = InOrder<Holder, Vec<Told>>;
 pub struct Holding {
     all: Recorder<At>,
     changes: ListChanges,
-    texts: HashSet<Id>, // Opcodes that are texts and no numbers
-    unseen: Vec<Told>,  // What was changed while no instruction ran, for the next one
+    texts: HashSet<Id>,          // Opcodes that are texts and no numbers
+    unseen: Vec<Told>,           // What was changed while no instruction ran, for the next one
+    changed_inside: Set<Holder>, // Objects that such a function changed while an instruction ran
 }
 
 fn spot_of(cell: Place) -> Spot {
@@ -162,6 +163,7 @@ impl Lift<'_> {
             let (before, after) = (cells(&change.before), change.after.as_deref().map(cells));
             let id = change.id;
             if self.stretch.is_some() {
+                holding.changed_inside.insert(id);
                 if self.stretch().changed.get(id).is_none_or(Vec::is_empty) {
                     let first = self.until_now(id, before);
                     self.stretch_mut().changed.set(id, first);
@@ -182,6 +184,24 @@ impl Lift<'_> {
             }
         }
         self.holding = Some(holding);
+    }
+    /// The trace shows that reverse() was called and not what it left in the list. Before an instruction ran that is what
+    /// the program began with. `contents`: what is known of `whole` without it
+    pub(super) fn adds_changed(&self, s: &mut State, whole: Val, is_flat: bool, contents: &mut Vec<(Place, Val)>) {
+        let Some(holding) = self.holding.as_ref().filter(|_| crate::repairs::are_on()) else { return };
+        let mut known: Set<Place> = contents.iter().map(|(cell, _)| *cell).collect();
+        let (mut left, mut seen) = (vec![whole], Set::default());
+        left.extend(contents.iter().map(|(_, v)| *v).filter(|_| !is_flat));
+        while let Some(v) = left.pop() {
+            let is_new = s.id_of(v).is_some_and(|id| seen.insert(id) && !holding.changed_inside.contains(&id));
+            for (cell, v) in if is_new { holding.changes.left_in(s, v) } else { Vec::new() } {
+                let inside = if is_flat { Vec::new() } else { s.contents_of(v, false) };
+                for (cell, v) in std::iter::once((cell, v)).chain(inside).filter(|(cell, _)| known.insert(*cell)) {
+                    contents.push((cell, v));
+                    left.extend(Some(v).filter(|_| !is_flat));
+                }
+            }
+        }
     }
     // What the stretch did to an object until such a function changed it for the first time
     fn until_now(&mut self, id: Holder, before: Vec<(Place, Known)>) -> Vec<Told> {

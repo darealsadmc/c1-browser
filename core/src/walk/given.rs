@@ -432,6 +432,9 @@ impl<'a> Given<'a> {
         if choice.returns {
             ran.chosen_by = calls.outermost(ran.chosen_by.into_iter().chain([source]));
             ran.went_on_by = calls.outermost(ran.went_on_by.into_iter().chain(by));
+            if crate::repairs::are_on() {
+                ran.before = ran.before.max(s.newest as f64); // All that is done behind it was chosen
+            }
         }
         if let Some(at) = known {
             let known = &mut ran.choices[at];

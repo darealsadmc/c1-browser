@@ -20,7 +20,7 @@ use std::rc::Rc;
 
 pub(super) const MOST_CELLS: usize = 50_000; // Places that are known before the old ones are looked through
 const MOST_PASSED: f64 = 50.0; // Entries of a list that apply() passes on
-const MOST_WHOLE: usize = 5000; // Entries of a list and of what lies in it that are told at once
+pub(super) const MOST_WHOLE: usize = 5000; // Entries of a list and of what lies in it that are told at once
 const MOST_KEYED: usize = 20_000; // Objects whose names are kept
 pub(super) const NEVER: i64 = -1;
 

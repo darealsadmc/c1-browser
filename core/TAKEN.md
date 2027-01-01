@@ -466,7 +466,8 @@ an input (#621), what it takes out of such a list (#637), a text that a template
 which makes a new list (#623), a variable of the program that a made function reads, which had two places (#632), what a
 function of the script makes of constants, which counted as an input (#636), and what stands behind an early `return`
 that hangs on an input, which counted as said by the code: then a number that is right for the recorded input alone stood
-in the program.
+in the program. And what functions of the language left in a list before the VM began, with its length, which nobody
+knew: then no program was found, or the length was a number that is right for the recorded input alone.
 
 Of 60 faults that were planted in these repairs and in `view/held.rs` 55 were shown. The other five change nothing that
 was found: a source that is over is left out a second time by whoever reads it (two of them), what was asked before is

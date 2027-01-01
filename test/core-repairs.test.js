@@ -225,6 +225,50 @@ for (const [change, then] of [
     }
   });
 
+// What a function of the language left in a list before the VM began. The trace shows that it was called and no more.
+// The list, what happens to it for one of the inputs only, and what an instruction asks for.
+const TEXT = "+a.join('')";
+const LEFT = [
+  ['[4, 5]', 'a.reverse()', TEXT],
+  ['[x, 5]', 'a.reverse()', TEXT],
+  ['[5, 4]', 'a.sort()', TEXT],
+  ['[4, 5]', 'a.shift()', TEXT],
+  ['[4, 5]', 'a.unshift(3)', TEXT],
+  ['[4, 5, 6]', 'a.splice(1, 1)', TEXT],
+  ['[4, 5]', 'a.fill(8)', TEXT],
+  ['[[4, 5], 3]', 'a[0].reverse()', "+a.flat().join('')"],
+  ['[4, 5]', 'a.push(1)', TEXT],
+  ['[4, 5]', 'a.pop()', TEXT],
+  ['[4, 5]', 'a.length = 1', TEXT],
+  ['[4, 5]', 'a.splice(0, 1)', 'a.length'],
+  ['[4, 5]', 'a.push(1)', 'a.length'],
+  ['[4, 5]', 'a.pop()', 'a.length'],
+  ['[4, 5]', 'a.length = x', 'a.length'],
+  ['[4, 5]', 'a[2] = 1', 'a.length'],
+  // The instruction changes it as well.
+  ['[4, 5]', 'a.reverse()', "+a.reverse().join('')"],
+  ['[4, 5]', 'a.pop()', '(a[a.length] = 7, a.length)'],
+];
+const ONLY_THEN = {
+  'in a branch': (change) => `if (x > 3) ${change}`,
+  'behind an early end': (change) => `((v) => { if (v < 3) return; ${change}; })(x)`,
+};
+for (const [list, change, gives] of LEFT)
+  for (const [where, then] of Object.entries(ONLY_THEN))
+    test(`${gives} of ${list} is right for another input: ${change} ${where}`, { skip }, async () => {
+      const made = `${list}; ${then(change)}`;
+      const script = (x) => scriptOf([made, gives], x);
+      const [records] = await traceOf(script(6));
+      const { code, params } = (await new OpenTrace(records).choose({ runScript: resultOf })).code(1);
+      for (const x of [6, 2]) {
+        const own = runInNewContext(`((x) => { const a = ${made}; return a; })(${x})`);
+        const args = params.map(({ value }) => (value.startsWith('<') ? own : value === '6' ? x : Number(value)));
+        const really = runInNewContext(script(x));
+        assert.ok(really > 0);
+        assert.equal(runInNewContext(`(${code})(...${JSON.stringify(args)})`), really, code);
+      }
+    });
+
 // #632: a handler made the function that reads `all.length`. `r` is a variable of the program.
 test('a variable that a made function reads is one place of the VM', { skip }, async () => {
   const body = 'const box = { all: r }; r[t] = x.map((one) => box.all.length + one);';

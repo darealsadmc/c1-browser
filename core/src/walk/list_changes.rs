@@ -4,7 +4,7 @@
 
 use super::node::{Call, Op, N, NONE};
 use super::place::{Holder, Key, Place, Table, LENGTH};
-use super::state::State;
+use super::state::{State, MOST_WHOLE};
 use super::words::What;
 use crate::value::Val;
 use std::collections::HashMap;
@@ -143,6 +143,13 @@ impl ListChanges {
         })
     }
 
+    /// What lies in a list that such a function changed, as far as it is known
+    pub fn left_in(&self, s: &mut State, list: Val) -> Vec<(Place, Val)> {
+        let Some(id) = s.id_of(list).filter(|id| self.now.contains_key(id)) else { return Vec::new() };
+        let length = self.length_of(s, list).map_or(0, |length| length as usize).min(MOST_WHOLE);
+        let entry = |n| Some((Place::new(id, s.key(Val::Number(n as f64))?), self.entry(s, list, n as f64)?));
+        (0..length).filter_map(entry).collect()
+    }
     /// What a call changed, or nothing if it is not one of these functions
     pub fn of(&mut self, s: &mut State, n: N) -> Option<Change> {
         let call = s.nodes.call(n)?.clone();
