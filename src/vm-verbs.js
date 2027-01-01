@@ -1,6 +1,5 @@
 // What a VM in a trace does: its opcodes, its program, and how far the explanation can be trusted. Part of the harness
 // in verbs.js.
-import { pickerFoundBy, searchedBy } from './core.js';
 import { marked } from './known-names.js';
 import { ROLES } from './open-vm.js';
 import { fromPage } from './untrusted.js';
@@ -477,8 +476,6 @@ export function vmVerbs(store, { str, int, hidden, alone, traces: open = vmOpene
           return {
             ...answer,
             browser: vm.browser,
-            decoders_by: searchedBy(vm.records),
-            dispatcher_by: pickerFoundBy(vm.records),
             ...(all.length && { note: all.join('; ') }),
           };
         };

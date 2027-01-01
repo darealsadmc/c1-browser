@@ -80,7 +80,7 @@ test(
     assert.equal(unwatchedNote(records, new Map(trace.core.ask('unwatched'))), note);
     const { call } = harness(store);
     const shown = await call('vm', { recording: `${id}:${script}`, show: 'listing', dispatcher: 1 });
-    assert.ok(shown.notes.includes(note), JSON.stringify(shown.notes));
+    assert.ok(shown.note.includes(note), shown.note);
 
     // With every script watched nothing is missing, and nothing is said.
     const [all] = await sourceOf(store, `${id}:${script}:all`).trace();
