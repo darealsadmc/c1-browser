@@ -242,12 +242,21 @@ pub fn head_of(
     }
     let args = (1..=with.count()).map(|k| with.taken.get(&k).cloned().unwrap_or_else(|| format!("_{k}"))).collect();
     let (guessed, later) = (std::mem::take(&mut with.guessed), std::mem::take(&mut with.later));
+    let unsure = std::mem::take(&mut with.unsure);
     drop(with);
     let Outer { home, rests, .. } = outer.into_inner();
     let part = &mut parts[n];
     rests.into_iter().for_each(|check| part.taken.rests_on(check));
     for name in guessed {
         part.taken.rests_on(format!("{name} of {} being what it was called with", part.name));
+    }
+    for (name, count) in unsure {
+        let count = match count {
+            Some(1) => "1 argument".into(),
+            Some(count) => format!("{count} arguments"),
+            None => "as many arguments as in the recording".into(),
+        };
+        part.taken.rests_on(format!("{} being called with {count}, which {name} is made of", part.name));
     }
     for (place, name) in renamed {
         if let Some(known) = part.names.get_mut(&place) {
