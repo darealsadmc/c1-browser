@@ -4,6 +4,7 @@
 import { ringsOf } from './code-layout.js';
 import { dump } from './copy.js';
 import { el } from './format.js';
+import { PART } from './html-layout.js';
 import { KIND, TERNARY, tokenize } from './tokens.js';
 
 const OF_KIND = {
@@ -17,10 +18,13 @@ const CONSTANTS = new Set(['true', 'false', 'null', 'undefined', 'NaN', 'Infinit
 const LONGEST = 9; // Letters of a constant
 
 // `name: value` of an object, a declaration or a member of JSON, not the `:` of a choice or behind a case.
-function isNamed(text, { starts, ends, flags, signs, spaces }, n) {
-  if (signs) return true; // In JSON only what stands before a colon is a name
+function isNamed(text, { starts, ends, flags, signs, spaces, parts }, n) {
+  const part = parts?.[n];
+  // In JSON only what stands before a colon is a name, in a tag only an attribute.
+  if (signs || part === PART.json || part === PART.tag) return true;
   if (ends[n + 1] - starts[n + 1] !== 1 || text[starts[n + 1]] !== ':') return false;
-  if (!flags) return !!spaces[n + 2]; // `a:hover` of a style sheet is no declaration, and gets no space
+  // `a:hover` of a style sheet is no declaration, and gets no space.
+  if (!flags || part === PART.style) return !!spaces[n + 2];
   return !(flags[n + 1] & TERNARY) && text.slice(starts[n - 1], ends[n - 1]) !== 'case';
 }
 /**
@@ -28,10 +32,12 @@ function isNamed(text, { starts, ends, flags, signs, spaces }, n) {
  * brackets are with `isPlain`.
  */
 export function roleOf(text, tokens, n, isPlain) {
-  const { starts, ends, kinds, mates, rings } = tokens;
+  const { starts, ends, kinds, mates, rings, parts } = tokens;
   const kind = kinds[n];
+  if (parts?.[n] === PART.text) return undefined;
   if (OF_KIND[kind]) return OF_KIND[kind];
-  if (kind === KIND.sign) return mates[n] >= 0 && !isPlain ? `bracket-${rings[n] + 1}` : undefined;
+  if (kind === KIND.sign)
+    return mates[n] >= 0 && !isPlain && parts?.[n] !== PART.tag ? `bracket-${rings[n] + 1}` : undefined;
   if (ends[n] - starts[n] <= LONGEST && CONSTANTS.has(text.slice(starts[n], ends[n]))) return 'constant';
   if (kind === KIND.keyword) return 'keyword';
   if (text[starts[n + 1]] === '(') return 'call';

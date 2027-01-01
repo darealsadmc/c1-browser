@@ -218,6 +218,7 @@ class Layout {
 //   token   the token it begins with, or the one it is in the middle of
 //   indent  how deep it stands; CONTINUED when it is the rest of a token of several lines and keeps its own spaces
 //   fold    of a line that opens something the line where that ends, otherwise 0
+// and `step`: how many letters further in the next deeper line stands.
 export const CONTINUED = 65535;
 class Lines {
   at = [];
@@ -228,14 +229,15 @@ class Lines {
     this.token.push(token);
     this.indent.push(indent);
   }
-  packed(fold) {
+  packed({ fold, step }) {
     const size = this.at.length;
     return {
       size,
       at: Uint32Array.from(this.at),
       token: Uint32Array.from(this.token),
       indent: Uint16Array.from(this.indent),
-      fold: fold ?? new Uint32Array(size),
+      fold,
+      step,
     };
   }
 }
@@ -255,21 +257,43 @@ function laidOut(text, tokens) {
   const fold = new Uint32Array(lines.at.length);
   // The outermost bracket that is still open at the end of its line.
   for (let n = size - 1; n >= 0; n--) if (mates[n] > n && breaks[mates[n]]) fold[lineOf[n]] = lineOf[mates[n]];
-  return lines.packed(fold);
+  return lines.packed({ fold, step: INDENT });
+}
+
+const TAB = 4; // Letters a tab is as wide as
+/** How many letters further in most deeper lines of a file stand than the line before them. */
+function stepOf(text, starts) {
+  const seen = new Map();
+  let before = 0;
+  for (const from of starts) {
+    let [at, deep] = [from, 0];
+    for (; text[at] === ' ' || text[at] === '\t'; at++) deep += text[at] === ' ' ? 1 : TAB;
+    if (at >= text.length || text[at] === '\n' || text[at] === '\r') continue;
+    if (deep - before > 1) seen.set(deep - before, (seen.get(deep - before) ?? 0) + 1);
+    before = deep;
+  }
+  return [...seen].reduce((best, one) => (one[1] > best[1] ? one : best), [INDENT, 0])[0];
 }
 
 // The text as it is. Lines that are too long to be drawn are cut.
 function unchanged(text, starts, tokens, wide = RAW_WIDE) {
   const lines = new Lines();
-  let token = 0;
+  const lineOf = new Uint32Array(tokens.size);
+  let [token, known] = [0, 0];
   starts.forEach((from, k) => {
     const to = starts[k + 1] ?? text.length;
     for (let at = from; at < to || at === from; at += wide) {
       while (token < tokens.size - 1 && tokens.ends[token] <= at) token++;
+      for (; known < tokens.size && tokens.starts[known] < at; known++) lineOf[known] = lines.at.length - 1;
       lines.add(at, token, at === from ? 0 : CONTINUED);
     }
   });
-  return lines.packed();
+  for (; known < tokens.size; known++) lineOf[known] = lines.at.length - 1;
+  const fold = new Uint32Array(lines.at.length);
+  // Only what hides a line: the one with the closing bracket stays.
+  for (let n = tokens.size - 1; n >= 0; n--)
+    if (tokens.mates[n] > n && lineOf[tokens.mates[n]] > lineOf[n] + 1) fold[lineOf[n]] = lineOf[tokens.mates[n]];
+  return lines.packed({ fold, step: stepOf(text, starts) });
 }
 
 /** Which of three colours each bracket has, from the outside in, so that two that belong together are seen. */

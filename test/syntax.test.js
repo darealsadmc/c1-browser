@@ -47,7 +47,7 @@ process.once('exit', () => fs.rmSync(folder, { recursive: true, force: true }));
 const load = (name) => import(pathToFileURL(path.join(folder, 'c1-interface', name)));
 const syntax = await load('syntax.js');
 const { lineOf } = await load('code-line.js');
-const { layoutOf } = await load('code-layout.js');
+const { CONTINUED, layoutOf } = await load('code-layout.js');
 const { jsonLayout } = await load('json-text.js');
 const { cssLayout } = await load('css-layout.js');
 const { dump } = await load('copy.js');
@@ -124,6 +124,16 @@ test('a line keeps its letters, and an address in it says where it leads', () =>
   const json = String.raw`{"u":"https:\/\/a.example\/x"}`;
   const [link] = line(json, jsonLayout(json)).children.filter((n) => n.props?.['data-link']);
   assert.equal(link.props['data-link'], 'https://a.example/x');
+  // A text without tokens is parted where the pane ends, also inside an address: each part leads to all of it.
+  const plain = 'see https://a.example/long/path now';
+  const tokens = { size: 0, starts: [], ends: [] };
+  const raw = { size: 2, at: [0, 20], token: [0, 0], indent: [0, CONTINUED], fold: [0, 0] };
+  const wrapped = doc(plain, { raw, tokens });
+  const parts = [0, 1].flatMap((n) => lineOf(wrapped, n, state, marks, {}).children[1].children);
+  assert.deepEqual(
+    parts.filter((n) => n.props?.['data-link']).map((n) => [n.textContent, n.props['data-link']]),
+    [['https://a.exampl', 'https://a.example/long/path'], ['e/long/path', 'https://a.example/long/path']],
+  ); // prettier-ignore
   // What is asked with it finds the request.
   const fits = filterOf('url:https://a.example/x?b=1');
   const ask = (url) => fits({ kind: 'send', url }, 0);

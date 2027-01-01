@@ -45,9 +45,12 @@ const linksIn = ({ text, layout }, pieces) =>
     .filter((p) => TEXTS.has(p.kind) || !layout.tokens.size)
     .flatMap(({ n, at, text: own }) => {
       const { size, starts, ends } = layout.tokens;
-      if (!size) return addressesAt(text, at, at + Math.min(own.length, MOST));
+      if (!size) return addressesAt(text, Math.max(0, at - MOST), at + Math.min(own.length, MOST) + MOST);
       return addressesAt(text, Math.max(starts[n], at - MOST), Math.min(ends[n], at + MOST));
     });
+
+// The spaces a line of the file itself begins with.
+const isInset = (piece) => piece.kind < 0 && !piece.added && !piece.text.trim();
 
 // Brackets stay plain in a packed script as it is: they are half of its elements, and a screen of it would be drawn
 // slower for colours that are of use where the nesting can be seen.
@@ -62,7 +65,7 @@ function tokensOf(doc, pieces, ranges, asIs) {
     for (const { text, ranges: on } of parted(shown, ranges))
       parts.push({
         text,
-        as: [role && `is-${role}`, ...on.map((r) => r.as)],
+        as: [piece === pieces[0] && isInset(piece) ? 'inset' : role && `is-${role}`, ...on.map((r) => r.as)],
         data: on.length ? Object.assign({}, ...on.map((r) => r.data)) : undefined,
       });
     room -= piece.text.length;
@@ -142,7 +145,9 @@ function notesOf({ sites, calls, functions }, { resultOf }) {
 // The word at a place, to mark it.
 export const wordAt = (text, at) => /^(?:[\w$]+|[^\s\w])/.exec(text.slice(at, at + 200))?.[0].length ?? 1;
 
-const insetOf = (lines, line) => ' '.repeat(lines.indent[line] === CONTINUED ? 0 : lines.indent[line] * INDENT);
+// What a line is moved in, with a mark at each step.
+const inset = (text) => text && el('span', { class: 'inset' }, text);
+const insetOf = (lines, line) => inset(' '.repeat(lines.indent[line] === CONTINUED ? 0 : lines.indent[line] * INDENT));
 // doc: { text, layout, places }, line: its number, state: { asIs, closed, chosen, here: [at, end], hits }, marks: of
 // code-marks.js, in which a site can have a `note` { text, title } for all of it.
 export function lineOf(doc, line, state, marks, about) {

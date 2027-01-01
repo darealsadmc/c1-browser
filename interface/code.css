@@ -15,7 +15,9 @@
 .gutter .dot[data-kind] { background: var(--kind); }
 .gutter .turn { flex: none; }
 .gutter button.turn::before { margin-top: 3px; }
-.line .text { padding: 0 8px 0 6px; }
+.line[aria-selected="true"] .place { color: var(--accent); font-weight: 600; }
+.line .text { padding: 0 8px 0 6px; tab-size: 4; }
+.inset { background: repeating-linear-gradient(90deg, var(--rule) 0 1px, transparent 1px var(--step, 2ch)); }
 [data-kind="call"] { --kind: var(--axis); }
 .is-keyword { color: var(--syn-keyword); }
 .is-name { color: var(--syn-name); }

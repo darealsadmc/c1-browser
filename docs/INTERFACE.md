@@ -254,7 +254,11 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
 - `src/tokens.js` splits JavaScript into tokens without a parser, `src/code-layout.js` puts them on lines. It only adds spaces and line ends and
   never changes, drops or orders anything, so every character on the screen has its place in the file. The number before a line is
   `line:column` in the file. A script of 1.3 MB takes about 0.2 s, in the worker. `As is` shows the text of the file, with long lines cut.
-  Code that already has short lines opens like that.
+  Code that already has short lines opens like that, and folds at its own brackets. Thin lines mark the steps lines are moved in, as wide as
+  the file has them.
+- `src/html-layout.js` does the same for a page or other markup in a body: an element on a line of its own, its contents further in, its
+  scripts, styles and JSON laid out as what they are. It is only for reading. What the browser made of the page is not in it, and no answer
+  uses it.
 - `src/code-marks.js` finds what was recorded at a character. Underlined with a colour: a call of the browser, with its last value and the least
   number of calls behind the line; it opens the event. Underlined in grey: a function was called there, and `→ name` goes to it. `← name` at a
   function says who called it and opens its callers. All of it follows the filter and the chosen time.
