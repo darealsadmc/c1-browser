@@ -2153,6 +2153,57 @@ index ef74da857d..70f9c79d4f 100644
    StyleChangeType existing_change_type = GetStyleChangeType();
    if (change_type > existing_change_type) {
      SetStyleChange(change_type);
+diff --git a/third_party/blink/renderer/core/fetch/body_stream_buffer.cc b/third_party/blink/renderer/core/fetch/body_stream_buffer.cc
+index 6d1bb37206..6fe80187bd 100644
+--- a/third_party/blink/renderer/core/fetch/body_stream_buffer.cc
++++ b/third_party/blink/renderer/core/fetch/body_stream_buffer.cc
+@@ -561,6 +561,7 @@ void BodyStreamBuffer::RaiseOOMError() {
+ }
+ 
+ void BodyStreamBuffer::CancelConsumer() {
++  C1BodyGiven(c1_read_, {}, /*more=*/false);
+   cached_metadata_.reset();
+   virtual_time_pauser_.UnpauseVirtualTime();
+   if (consumer_) {
+@@ -598,6 +599,7 @@ void BodyStreamBuffer::ProcessData(ExceptionState& exception_state) {
+         CHECK(!array);
+         array = DOMUint8Array::CreateOrNull(base::as_bytes(buffer));
+       }
++      C1BodyGiven(c1_read_, base::as_bytes(buffer), /*more=*/true);
+       result = consumer_->EndRead(buffer.size());
+       if (!array && !byob_view) {
+         RaiseOOMError();
+diff --git a/third_party/blink/renderer/core/fetch/body_stream_buffer.h b/third_party/blink/renderer/core/fetch/body_stream_buffer.h
+index d5fa9829c5..5c9cc3178f 100644
+--- a/third_party/blink/renderer/core/fetch/body_stream_buffer.h
++++ b/third_party/blink/renderer/core/fetch/body_stream_buffer.h
+@@ -8,6 +8,7 @@
+ #include "base/types/pass_key.h"
+ #include "services/network/public/mojom/chunked_data_pipe_getter.mojom-blink.h"
+ #include "third_party/blink/public/platform/scheduler/web_scoped_virtual_time_pauser.h"
++#include "brave/third_party/blink/renderer/core/c1/body_read.h"
+ #include "third_party/blink/renderer/bindings/core/v8/script_promise.h"
+ #include "third_party/blink/renderer/bindings/core/v8/script_value.h"
+ #include "third_party/blink/renderer/core/core_export.h"
+@@ -139,6 +140,9 @@ class CORE_EXPORT BodyStreamBuffer final
+ 
+   bool IsMadeFromReadableStream() const { return made_from_readable_stream_; }
+ 
++  // Who waits for what is read from Stream(), for the recorder.
++  C1BodyRead& c1_read() { return c1_read_; }
++
+   void Trace(Visitor*) const override;
+ 
+  private:
+@@ -187,6 +191,8 @@ class CORE_EXPORT BodyStreamBuffer final
+   // TODO(ricea): Remove remaining uses of |stream_broken_|.
+   bool stream_broken_ = false;
+ 
++  C1BodyRead c1_read_;
++
+   // Used to remain alive when there's a loader_.
+   SelfKeepAlive<BodyStreamBuffer> keep_alive_{{}};
+ };
 diff --git a/third_party/blink/renderer/core/fileapi/public_url_manager.cc b/third_party/blink/renderer/core/fileapi/public_url_manager.cc
 index 98a5951750..0357d7c2cc 100644
 --- a/third_party/blink/renderer/core/fileapi/public_url_manager.cc
@@ -4163,6 +4214,18 @@ index 17ab1df726..1de8f46fcb 100644
  
    uint32_t outgoing_max_buffered_datagrams = 1;
    datagrams_ = MakeGarbageCollected<DatagramDuplexStream>(
+diff --git a/third_party/blink/renderer/platform/heap/self_keep_alive_creation_key.h b/third_party/blink/renderer/platform/heap/self_keep_alive_creation_key.h
+index 2ff89a1e11..123fcccee4 100644
+--- a/third_party/blink/renderer/platform/heap/self_keep_alive_creation_key.h
++++ b/third_party/blink/renderer/platform/heap/self_keep_alive_creation_key.h
+@@ -22,6 +22,7 @@ class SelfKeepAliveCreationKey final {
+   friend class AudioContext;
+   friend class BlobFileReaderClient;
+   friend class BodyStreamBuffer;
++  friend class C1BlobRead;
+   friend class CachedResponseFileReaderLoaderClient;
+   friend class ClipboardWriter;
+   friend class DetachedClient;
 diff --git a/third_party/blink/renderer/platform/loader/fetch/resource_load_observer.h b/third_party/blink/renderer/platform/loader/fetch/resource_load_observer.h
 index fb100706b4..26f9ab0d3c 100644
 --- a/third_party/blink/renderer/platform/loader/fetch/resource_load_observer.h

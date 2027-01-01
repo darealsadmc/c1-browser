@@ -16,6 +16,7 @@ static_assert(Watched("EventTarget", "addEventListener") && Watched("HTMLElement
 
 static_assert(LevelOf("Navigator", "get userAgent") == Level::kWatched && LevelOf("IDBObjectStore", "put") == Level::kWatched && LevelOf("", "RTCPeerConnection") == Level::kWatched);
 static_assert(AsksDatabase("IDBObjectStore", "get") && !AsksDatabase("IDBObjectStore", "get name") && AnswersOfDatabase("IDBRequest", "get result") && !AnswersOfDatabase("IDBRequest", "get source"));
+static_assert(ReadsBody("Response", "text") && ReadsBody("Response", "blob") && ReadsBody("Response", "get body") && !ReadsBody("Response", "get bodyUsed") && !ReadsBody("Request", "blob"));
 static_assert(LevelOf("HTMLDivElement", "get align") == Level::kBusy && LevelOf("Node", "appendChild") == Level::kBusy && LevelOf("CSSStyleDeclaration", "setProperty") == Level::kBusy);
 static_assert(LevelOf("XMLHttpRequest", "open") == Level::kOther && LevelOf("", "Blob") == Level::kOther && LevelOf("Window", "fetch") == Level::kOther && LevelOf("Window", "get document") == Level::kBusy && LevelOf("NodeListOfAKindNobodyKnows", "item") == Level::kOther);
 

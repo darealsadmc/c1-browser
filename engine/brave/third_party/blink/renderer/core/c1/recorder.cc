@@ -43,6 +43,7 @@
 #include "brave/components/c1/telemetry_ring.h"
 #include "brave/components/c1/turns.h"
 #include "brave/components/c1/wasm_calls.h"
+#include "brave/third_party/blink/renderer/core/c1/body_read.h"
 #include "brave/third_party/blink/renderer/core/c1/cause_scopes.h"
 #include "brave/third_party/blink/renderer/core/c1/look.h"
 #include "brave/third_party/blink/renderer/core/c1/replay.h"
@@ -58,6 +59,7 @@
 #include "third_party/blink/public/common/thread_safe_browser_interface_broker_proxy.h"
 #include "third_party/blink/public/platform/platform.h"
 #include "third_party/blink/renderer/bindings/core/v8/v8_binding_for_core.h"
+#include "third_party/blink/renderer/bindings/core/v8/v8_blob.h"
 #include "third_party/blink/renderer/bindings/core/v8/v8_request.h"
 #include "third_party/blink/renderer/bindings/core/v8/v8_response.h"
 #include "third_party/blink/renderer/core/execution_context/execution_context.h"
@@ -66,9 +68,13 @@
 #include "third_party/blink/renderer/core/dom/element.h"
 #include "third_party/blink/renderer/core/dom/events/event_target.h"
 #include "third_party/blink/renderer/core/dom/node.h"
+#include "third_party/blink/renderer/core/fetch/body_stream_buffer.h"
 #include "third_party/blink/renderer/core/fetch/fetch_response_data.h"
 #include "third_party/blink/renderer/core/fetch/request.h"
 #include "third_party/blink/renderer/core/fetch/response.h"
+#include "third_party/blink/renderer/core/fileapi/blob.h"
+#include "third_party/blink/renderer/core/fileapi/file_reader_client.h"
+#include "third_party/blink/renderer/core/fileapi/file_reader_loader.h"
 #include "third_party/blink/renderer/core/frame/local_dom_window.h"
 #include "third_party/blink/renderer/core/frame/frame.h"
 #include "third_party/blink/renderer/core/frame/local_frame.h"
@@ -86,6 +92,43 @@
 #include "v8/include/v8.h"
 
 namespace blink {
+
+// Reads a blob that came out of a cache once more, for the record. The page reads it when it likes and in many ways, or hands it on.
+class C1BlobRead final : public GarbageCollected<C1BlobRead>, public FileReaderAccumulator {
+ public:
+  C1BlobRead(ExecutionContext* context, const Blob* blob, uint64_t question, uint32_t realm)
+      : read_{.question = question, .realm = realm, .kind = "object Blob"},
+        whole_(blob->size()),
+        loader_(MakeGarbageCollected<FileReaderLoader>(this, context->GetTaskRunner(TaskType::kFileReading))),
+        keep_alive_({}, this) {
+    if (whole_ > C1BodyRead::kMost) blob = blob->slice(0, C1BodyRead::kMost, String(), ASSERT_NO_EXCEPTION);
+    loader_->Start(blob->GetBlobDataHandle());
+  }
+  void DidFinishLoading(FileReaderData data) override {
+    const ArrayBufferContents contents = std::move(data).AsArrayBufferContents();
+    Done(contents.ByteSpan());
+  }
+  void DidFail(FileErrorCode error) override {
+    FileReaderAccumulator::DidFail(error);
+    Done({});
+  }
+  void Trace(Visitor* visitor) const override {
+    visitor->Trace(loader_);
+    FileReaderAccumulator::Trace(visitor);
+  }
+
+ private:
+  void Done(base::span<const uint8_t> bytes) {
+    C1BodyGiven(read_, bytes, /*more=*/false, whole_);
+    keep_alive_.Clear();
+    loader_ = nullptr;
+  }
+  C1BodyRead read_;
+  const uint64_t whole_;
+  Member<FileReaderLoader> loader_;
+  SelfKeepAlive<C1BlobRead> keep_alive_;
+};
+
 namespace {
 
 using c1::Id;
@@ -1138,7 +1181,8 @@ class Stream : public C1Answers::Recorder {
     uint64_t question = 0;
     if (close && !call.threw) {
       const v8::Local<v8::Value> given = info.GetReturnValue().Get();
-      if (given->IsPromise()) question = Await(isolate, given.As<v8::Promise>(), realm, *api, whole);
+      if (given->IsPromise()) question = Await(isolate, given.As<v8::Promise>(), realm, *api, whole, kept_value);
+      else if (kept_value) question = AwaitBody(isolate, info.This(), realm);
       else if (api->asks_database) question = AwaitDatabase(isolate, given);
     }
     result.Fit(*api, whole);
@@ -1548,13 +1592,39 @@ class Stream : public C1Answers::Recorder {
       v8::Local<v8::Context> context;
       if (promise->GetCreationContext(isolate).ToLocal(&context)) {
         v8::Context::Scope in(context);
-        Plain answer = Plain::Read(isolate, promise->Result(), true);
-        answer.Fit(*it->api, it->whole || Whole(it->realm));
-        WriteAnswer(it->realm, it->question, promise->State() == v8::Promise::kFulfilled, answer);
+        ExecutionContext* page = ToExecutionContext(context);
+        if (const Blob* blob = it->kept && page ? V8Blob::ToWrappable(isolate, promise->Result()) : nullptr) {
+          MakeGarbageCollected<C1BlobRead>(page, blob, it->question, it->realm);
+        } else {
+          Plain answer = Plain::Read(isolate, promise->Result(), true);
+          answer.Fit(*it->api, it->whole || Whole(it->realm));
+          WriteAnswer(it->realm, it->question, promise->State() == v8::Promise::kFulfilled, answer);
+        }
       }
       it->promise.Reset();
       it = waiting_.erase(it);
     }
+  }
+
+  // In pieces of what a record holds, all with the number of the call.
+  void OnBodyGiven(C1BodyRead& read, base::span<const uint8_t> bytes, bool more, std::optional<uint64_t> whole) {
+    const size_t room = C1BodyRead::kMost - read.kept;
+    const bool cut = bytes.size() > room || whole.value_or(0) > C1BodyRead::kMost;
+    bytes = bytes.first(std::min(bytes.size(), room));
+    more = more && !cut;
+    // text() after `body` empties it without a word of it going through the stream.
+    if (bytes.empty() && !cut && !more && !read.kept && !whole) { read.question = 0; return; }
+    do {
+      const auto part = bytes.first(std::min(bytes.size(), Plain::kMaxBytes));
+      bytes = bytes.subspan(part.size());
+      read.kept += part.size();
+      const bool last = bytes.empty() && !more;
+      Plain answer{read.kind, std::vector<uint8_t>(part.begin(), part.end())};
+      if (last && cut) answer.kind += whole ? ", first part of " + base::NumberToString(*whole) + " bytes" : ", the rest is left out";
+      C1WaitForRoom(writer_);
+      WriteAnswer(read.realm, read.question, true, answer, !last);
+      if (last) read.question = 0;
+    } while (!bytes.empty());
   }
 
  private:
@@ -1722,8 +1792,9 @@ class Stream : public C1Answers::Recorder {
     uint32_t realm;
     raw_ptr<c1::ApiCalls::Api> api;  // Stays where it is as long as `calls_`
     bool whole = false;
+    bool kept = false;  // See IsKeptValue().
   };
-  uint64_t Await(v8::Isolate* isolate, v8::Local<v8::Promise> promise, uint32_t realm, c1::ApiCalls::Api& api, bool whole = false) {
+  uint64_t Await(v8::Isolate* isolate, v8::Local<v8::Promise> promise, uint32_t realm, c1::ApiCalls::Api& api, bool whole = false, bool kept = false) {
     // Some promises never end; they must not pile up. All are looked at after each task, and those of any API must leave room for the others.
     if (waiting_.size() >= (api.level == c1::Level::kWatched || whole ? 1000u : 100u)) return 0;
     auto& w = waiting_.emplace_back();
@@ -1732,8 +1803,16 @@ class Stream : public C1Answers::Recorder {
     w.realm = realm;
     w.api = &api;
     w.whole = whole;
+    w.kept = kept;
     WatchTasks(isolate, isolate->GetCurrentContext());
     return w.question;
+  }
+  // A page often asks for `body` twice: whether there is one, and then for it. The first call gets all that is read.
+  uint64_t AwaitBody(v8::Isolate* isolate, v8::Local<v8::Value> response, uint32_t realm) {
+    BodyStreamBuffer* body = V8Response::ToWrappable(isolate, response)->BodyBuffer();
+    if (!body || body->c1_read().question) return 0;
+    body->c1_read() = {.question = ++questions_, .realm = realm};
+    return questions_;
   }
   // Adding it again does nothing.
   static void WatchTasks(v8::Isolate* isolate, v8::Local<v8::Context> context) {
@@ -1754,9 +1833,10 @@ class Stream : public C1Answers::Recorder {
     database_asked_.Put(address, ++questions_);
     return questions_;
   }
-  void WriteAnswer(uint32_t realm, uint64_t question, bool good, const Plain& answer) {
+  void WriteAnswer(uint32_t realm, uint64_t question, bool good, const Plain& answer, bool more = false) {
     auto r = writer_.Begin(Kind::kApiAnswer, realm, Now());
     r.U64(Id::kEdge, question).U64(Id::kResult, good);
+    if (more) r.U64(Id::kFlags, 1);
     answer.Put(r, Id::kValue);
     r.Commit();
   }
@@ -1871,6 +1951,11 @@ std::optional<c1::RecordedSocket> C1TakeSocket(ExecutionContext* context, const 
 }
 void C1RecordRequestEnd(ExecutionContext* context, const String& id) {
   if (C1Recording()) Stream::Current().OnRequestEnd(context, id);
+}
+
+void C1BodyGiven(C1BodyRead& read, base::span<const uint8_t> bytes, bool more, std::optional<uint64_t> whole) {
+  if (!read.question) return;
+  if (Stream* stream = Stream::Existing()) stream->OnBodyGiven(read, bytes, more, whole);
 }
 
 uint64_t C1PeerNumber() {
