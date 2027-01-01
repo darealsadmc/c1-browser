@@ -14,6 +14,21 @@ export function fromCore(records, wanted, most) {
   assert.equal(said.refused, 0, 'patterns that nobody could read');
   return said;
 }
+/** Whether the second answer about a text names the sources of the first one, and others only as what it can hang on */
+export function saysMore(a, b) {
+  const letters = ({ pieces }) => pieces.flatMap(({ text, from }) => [...text].map((letter) => ({ letter, from })));
+  const [before, now] = [letters(a), letters(b)];
+  return (
+    before.length === now.length &&
+    now.every(({ letter, from }, n) => {
+      const was = new Map(before[n].from);
+      const isSame = ([name, how]) => was.get(name) === how || (how === 'maybe' && was.get(name) !== 'value');
+      const names = new Set(from.map(([name]) => name));
+      return letter === before[n].letter && from.every(isSame) && [...was.keys()].every((name) => names.has(name));
+    })
+  );
+}
+
 /** Both answers with the sources in the order of their names */
 export function told({ handed, read, calls, steps, stopped, odd, ended, unhandled, unwatched }) {
   return {

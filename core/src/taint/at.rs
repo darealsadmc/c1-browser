@@ -224,6 +224,8 @@ pub struct Taint {
     pub(super) over: Table<Holder, Vec<Over>>,
     /// What a reading chose the object for that this one lies in, and where that wrote something
     pub(super) around: Table<Holder, (Of, Option<Key>)>,
+    /// Object -> the ones that a reading took it out of, and that reading
+    pub(super) chosen: Table<Holder, Vec<(Val, Of)>>,
     /// Objects of which nobody knows whether something was written to them
     pub(super) shared: Those<Holder>,
     /// The same parts of a number give the same node each time.
@@ -319,6 +321,7 @@ impl Taint {
             counts: Table::default(),
             over: Table::default(),
             around: Table::default(),
+            chosen: Table::default(),
             shared: Those::default(),
             joined: Default::default(),
             splitting: Those::default(),
@@ -369,6 +372,7 @@ impl Taint {
         all.extend(self.thrown);
         all.extend(self.over.values().flatten().map(|over| over.by));
         all.extend(self.around.values().map(|(by, _)| *by));
+        all.extend(self.chosen.values().flatten().map(|(_, by)| *by));
         for one in &self.running {
             all.extend(one.spread);
             match &one.each {

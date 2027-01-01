@@ -407,7 +407,7 @@ impl At<'_, '_, '_> {
             let entry = self.t.lists.map_of(id).and_then(|map| map.get(key)).copied();
             let entry = entry.filter(|entry| self.is_same(self.v(*entry), is));
             let from = entry.or_else(|| self.rest(receiver, true)).unwrap_or(self.t.constant);
-            self.t.notes.got.insert(n, Got { from, key: first, of: target.receiver });
+            self.got(n, Got { from, key: first, of: target.receiver });
             self.adopt(is, Some(from));
             return;
         }
@@ -447,7 +447,13 @@ impl At<'_, '_, '_> {
         self.set_by(node, from);
         self.adopt(is, Some(from));
         let key = self.choice(&[key, end]);
-        self.t.notes.got.insert(n, Got { from, key, of: target.receiver });
+        self.got(n, Got { from, key, of: target.receiver });
+    }
+    fn got(&mut self, n: N, got: Got) {
+        self.t.notes.got.insert(n, got);
+        if let Got { key: Some(key), of: Some(of), .. } = got {
+            self.took_by(self.s.v(n), self.v(of), key);
+        }
     }
     fn found(&mut self, n: N, target: &Target, count: usize) {
         let (list, is) = (self.v_of(target.receiver), self.s.v(n));
@@ -458,7 +464,7 @@ impl At<'_, '_, '_> {
         };
         let back = self.t.notes.back.get(&n).map_or(Vec::new(), |back| back.to_vec());
         let key = Some(self.made(back));
-        self.t.notes.got.insert(n, Got { from, key, of: target.receiver });
+        self.got(n, Got { from, key, of: target.receiver });
     }
     /// How many entries V8 says that a list has
     fn count_in(&self, v: Val) -> Option<u64> {

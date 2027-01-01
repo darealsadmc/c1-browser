@@ -807,6 +807,15 @@ impl At<'_, '_, '_> {
             let (promises, mut seen) = self.promises();
             let from = promises.goes_on(generator, code, v, &mut seen);
             self.comes_out(acc, &from);
+            // An object that next() was given goes on being the one that a reading chose.
+            let call = self.above().and_then(|caller| caller.call.clone());
+            let sent = call.filter(|call| self.s.words.text(call.name) == "next").and_then(|call| {
+                let of = call.args.first().copied().and_then(Self::some)?;
+                (v.is_ref() && self.id(self.v(of)) == self.id(v)).then_some(of)
+            });
+            if sent.is_some() && self.chosen_by(sent) != Set::EMPTY {
+                self.set_by(acc, sent.unwrap_or(acc));
+            }
             return true; // Without an answer it stays unknown.
         }
         if name != "InvokeIntrinsic" {
@@ -873,6 +882,9 @@ impl At<'_, '_, '_> {
         let own = self.v(found.of);
         let object = self.s.object(v).map(|object| object.id);
         if object.is_some() && object == self.id(own) {
+            if self.chosen_by(Some(found.of)) != Set::EMPTY {
+                self.set_by(node, found.of);
+            }
             return;
         }
         if matches!((v, own), (Val::Undefined, Val::Undefined)) {

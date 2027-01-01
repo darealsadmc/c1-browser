@@ -1,0 +1,55 @@
+// Where core/src/taint says more than src/taint.js did: what was repaired after it was written in Rust. The tests that
+// compare both know of it, see saysMore() in core-follow.js.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { skip as skipCore } from './core.js';
+import { fromCore } from './core-follow.js';
+import { skip as skipHook } from './hook.js';
+import { shortly } from './short-sources.js';
+
+const skip = skipCore || skipHook;
+function cases(about, all) {
+  for (const [code, want] of Object.entries(all))
+    test(`${about}: ${code}`, { skip }, async () => assert.equal(await shortly(code, fromCore), want));
+}
+
+// With another reading it is the other object of the two that is written to, whatever way it goes to there.
+const WAYS = [
+  'one(l[i]);',
+  '[l[i]].forEach((o) => one(o));',
+  'for (const o of [l[i]]) one(o);',
+  'for (const [, o] of [l[i]].entries()) one(o);',
+  'for (const o of Object.values({ a: l[i] })) one(o);',
+  'for (const o of new Set([l[i]])) one(o);',
+  '((...all) => one(all[0]))(l[i]);',
+  '((...all) => one(all[0]))(...[l[i]]);',
+  'const [o] = [l[i]]; one(o);',
+  'const { o } = { o: l[i] }; one(o);',
+  'one([l[i]].slice()[0]);',
+  'one([[l[i]]].flat()[0]);',
+  'one(l.slice(i, i + 1)[0]);',
+  'one([...[l[i]]].pop());',
+  'one([l[i]].map((o) => o)[0]);',
+  'one(new Map([[1, l[i]]]).get(1));',
+  'const m = new Map(); m.set(1, l[i]); one(m.get(1));',
+  'one(l.find((o, k) => k === i));',
+  'function* g() { one(yield); } const all = g(); all.next(); all.next(l[i]);',
+  'function* g() { yield l[i]; } one(g().next().value);',
+  'await Promise.resolve(l[i]).then((o) => one(o));',
+  'one(await l[i]);',
+  'one((await Promise.all([l[i]]))[0]);',
+];
+cases(
+  'an object that a reading chose',
+  Object.fromEntries(
+    WAYS.map((way) => [
+      `(async () => { const i = r * 2 | 0, l = [{ v: 1 }, { v: 2 }], one = (o) => { o.v = 9; }; ${way} out(l[0].v); out(l[1].v); })();`,
+      'r? | r?',
+    ]),
+  ),
+);
+cases('an object that no reading chose', {
+  'const i = r * 0.5 | 0, l = [{ v: 1 }, { v: 2 }]; out(l[i].v); l[0].v = 9; out(l[0].v); out(l[1].v);': 'r* | - | -',
+  'const i = r * 0.5 | 0, l = [{ v: 1 }, { v: 2 }], m = [l[i], { v: 3 }]; m[0].v = 9; out(l[1].v); out(m[1].v);':
+    'r? | -',
+});

@@ -512,3 +512,9 @@ purpose:
 `told` writes it as `src/purpose.js` and `src/vm-verbs.js` read it, with what the host says when it stopped the walk.
 `test/core-around.test.js` compares it with `src/sent-by-caller.js`. The V8 test program has no cookies and no requests, so
 which names count as those is only tested by themselves.
+
+What `core/src/taint` says differently from `src/taint.js`, because it was repaired after the move.
+`test/core-sources.test.js` has a case for each, and the comparing tests leave such programs out (`isSameInBoth` of
+`test/core-follow.js`) or accept that Rust says more (`saysMore`):
+
+- An object that a reading chose stays one that it chose, whatever way it goes before something is written into it.
