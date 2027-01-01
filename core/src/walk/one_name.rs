@@ -5,9 +5,10 @@
 
 use crate::formula::kind::Kind;
 use crate::formula::{Formulas, Item, F};
-use crate::lifted::{is_it, Ends, Id, Place, Step, Stretch};
+use crate::lifted::{each_once, is_it, Alias, Called, Effect, Ends, Form, Forms, Id, Place, Sorted, Step, Stretch};
 use crate::value::Val;
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 /// What a variable held in each run: an object, or nothing if there were several things
 struct Held {
@@ -78,12 +79,12 @@ fn seen(all: &Formulas, steps: &[Step]) -> Variables {
     let mut found = Variables::default();
     for step in steps {
         for s in &step.stretches {
-            for place in &s.read_order {
+            for (place, v) in &s.reads {
                 if let Some(name) = name_of(*place) {
-                    found.held(name, *place).see(step.run, s.reads[place]);
+                    found.held(name, *place).see(step.run, *v);
                 }
             }
-            for e in s.effects.iter().filter(|e| e.target.is_none()) {
+            for e in s.effects().filter(|e| e.target.is_none()) {
                 let Some(name) = name_of(e.place) else { continue };
                 found.written.entry(name).or_default().insert(variable_in(all, e.f));
                 found.held(name, e.place).see(step.run, e.v);
@@ -126,6 +127,8 @@ fn homes(all: &mut Formulas, found: &Variables) -> Vec<(Id, Id)> {
 struct Renaming<'a> {
     names: HashMap<Id, Id>,
     done: HashMap<F, F>,
+    forms: HashMap<*const Form, [Rc<Form>; 2]>, // The old one, which keeps its address, and the new one
+    new_forms: Forms,
     all: &'a mut Formulas,
 }
 impl Renaming<'_> {
@@ -162,30 +165,44 @@ impl Renaming<'_> {
         let items: Vec<Item> = items.collect();
         self.all.make_as(self.all.kind(f), &items)
     }
+    // Nobody writes a variable that has another name now.
+    fn stays(&self, e: &Effect) -> bool {
+        e.variable.and_then(name_of).is_none_or(|name| !self.names.contains_key(&name))
+    }
+    fn form(&mut self, old: &Rc<Form>) -> Rc<Form> {
+        if let Some([_, new]) = self.forms.get(&Rc::as_ptr(old)) {
+            return new.clone();
+        }
+        let mut of = |f: F| self.of(f);
+        let conditions = old.conditions.iter().map(|(f, answer)| (of(*f), *answer)).collect();
+        let aliases = old.aliases.iter().map(|alias| Alias { f: of(alias.f), ..*alias }).collect();
+        let calls = old.calls.iter().map(|call| Called { f: of(call.f), ..*call }).collect();
+        let [next, here] = [old.next, old.here].map(|f| f.map(&mut of));
+        let ends = if let Ends::Returns(f) = old.ends { Ends::Returns(of(f)) } else { old.ends };
+        let mut effects = Vec::new();
+        for e in &old.effects {
+            if self.stays(e) {
+                let target = e.target.map(|(object, key)| (self.of(object), self.of(key)));
+                effects.push(Effect { target, f: self.of(e.f), ..*e });
+            }
+        }
+        let (at, path) = (old.at, old.path);
+        let new = Form { at, path, conditions, effects, calls, next, ends, here, aliases };
+        let new = self.new_forms.share(new);
+        self.forms.insert(Rc::as_ptr(old), [old.clone(), new.clone()]);
+        new
+    }
     fn stretch(&mut self, s: &mut Stretch) {
-        for (f, _) in &mut s.conditions {
-            *f = self.of(*f);
-        }
-        for alias in &mut s.aliases {
-            alias.f = self.of(alias.f);
-        }
-        s.effects.retain(|e| e.target.is_some() || name_of(e.place).is_none_or(|name| !self.names.contains_key(&name)));
-        for e in &mut s.effects {
-            e.target = e.target.map(|(object, key)| (self.of(object), self.of(key)));
-            e.f = self.of(e.f);
-        }
-        for call in &mut s.calls {
-            call.f = self.of(call.f);
-        }
-        s.next = s.next.map(|f| self.of(f));
-        s.here = s.here.map(|f| self.of(f));
-        if let Ends::Returns(f) = &mut s.ends {
-            *f = self.of(*f);
+        let old = s.form.clone();
+        s.form = self.form(&old);
+        if s.form.effects.len() < old.effects.len() {
+            let own = old.effects.iter().zip(&s.written).filter(|(e, _)| self.stays(e));
+            s.written = own.map(|(_, own)| *own).collect();
         }
         // Two names of one object can ask the same thing. What was asked last holds, and the formula of that is newer.
-        let mut known: Vec<(F, Val)> = s.known.drain().collect();
-        known.sort_unstable_by_key(|(f, _)| *f);
-        s.known.extend(known.into_iter().map(|(f, v)| (self.of(f), v)).collect::<Vec<_>>());
+        if !s.known.is_empty() {
+            s.known = Sorted::new(s.known.iter().map(|(f, v)| (self.of(*f), *v)).collect());
+        }
     }
 }
 
@@ -196,17 +213,18 @@ pub fn give_one_name(all: &mut Formulas, steps: &mut [Step]) -> Vec<(Id, Id)> {
     if names.is_empty() {
         return names;
     }
-    let mut renaming = Renaming { names: names.iter().copied().collect(), done: HashMap::new(), all };
+    let (done, forms, new_forms) = (HashMap::new(), HashMap::new(), Forms::default());
+    let mut renaming = Renaming { names: names.iter().copied().collect(), done, forms, new_forms, all };
     for step in steps {
         for s in &mut step.stretches {
-            for at in 0..s.read_order.len() {
-                let Some(name) = name_of(s.read_order[at]) else { continue };
-                let Some(home) = renaming.names.get(&name).copied() else { continue };
-                let v = found.of(home).by_run.get(&step.run).copied().flatten();
-                let place = found.of(home).place;
-                if s.reads.insert(place, v.unwrap_or(Val::Undefined)).is_none() {
-                    s.read_order.push(place);
-                }
+            let mut at_home = Vec::new();
+            for (place, _) in &s.reads {
+                let Some(home) = name_of(*place).and_then(|name| renaming.names.get(&name)) else { continue };
+                let v = found.of(*home).by_run.get(&step.run).copied().flatten();
+                at_home.push((found.of(*home).place, v.unwrap_or(Val::Undefined)));
+            }
+            if !at_home.is_empty() {
+                s.reads = each_once(s.reads.iter().copied().chain(at_home));
             }
             renaming.stretch(s);
         }
@@ -221,7 +239,8 @@ pub fn name_outputs(all: &mut Formulas, steps: &[Step], run: usize, outputs: &mu
     if outputs.is_empty() {
         return;
     }
-    let mine = || steps.iter().filter(|step| step.run == run).flat_map(|step| &step.stretches).flat_map(|s| &s.effects);
+    let mine =
+        || steps.iter().filter(|step| step.run == run).flat_map(|step| &step.stretches).flat_map(|s| s.effects());
     let changed: HashSet<Id> = mine().filter(|e| e.target.is_none()).filter_map(|e| name_of(e.place)).collect();
     // The variable that the list of a place was found in, or nothing for several
     let mut finder: HashMap<Place, Option<Id>> = HashMap::new();

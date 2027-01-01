@@ -87,7 +87,7 @@ fn numbers_in(lifted: &Lifted, runs: &[usize]) -> Numbers {
     runs.iter().flat_map(|run| &lifted.runs[*run].addressed).for_each(|n| numbers.values.add(*n));
     for step in lifted.steps.iter().filter(|step| runs.contains(&step.run)) {
         // Without a target it is a register of the VM itself.
-        numbers.step(step.pc, step.stretches.iter().flat_map(|s| &s.effects).map(|e| (e.v, e.target.is_some())));
+        numbers.step(step.pc, step.stretches.iter().flat_map(|s| s.effects()).map(|e| (e.v, e.target.is_some())));
     }
     numbers
 }

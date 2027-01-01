@@ -53,6 +53,8 @@
 //!
 //! c1-compare entry FILE: where another input can go into a script, see entry.rs.
 //!
+//! c1-compare view FILE: what C1 shows of a VM, see views.rs.
+//!
 //! c1-compare verdict FILE: whether a lift is one of a VM, see verdicts.rs. `left`: what its runs left behind.
 //! `script`: its program as a script that runs by itself.
 //!
@@ -67,6 +69,7 @@ mod cutting;
 mod entry;
 mod frame_start;
 mod held;
+mod in_source;
 mod keys;
 mod lifts;
 mod lines;
@@ -85,6 +88,7 @@ mod trees;
 mod tried;
 mod trial;
 mod verdicts;
+mod views;
 mod whole;
 mod written;
 
@@ -122,7 +126,7 @@ fn item(all: &mut Formulas, json: &Json) -> Told<Item> {
             Some(("n", value)) => Val::Number(number_of_text(value.text().unwrap_or(""))),
             Some(("b", value)) => return Ok(Item::BigInt(all.word(value.text().unwrap_or("")))),
             Some(("o", value)) => match value.count().ok_or("an object has no number")? as u32 {
-                n if n % 3 == 0 => Val::Cut(n / 3),
+                n if n % 3 == 0 => Val::Cut(n),
                 n => Val::Object(n),
             },
             _ => return Err("an unknown value".into()),
@@ -160,7 +164,7 @@ fn written(all: &mut Formulas, v: Option<Val>) -> String {
         Some(Val::Number(n)) => text_of_number(n),
         Some(Val::Bool(is)) => is.to_string(),
         Some(Val::Object(n)) => format!("object {n}"),
-        Some(Val::Cut(n)) => format!("object {}", n * 3),
+        Some(Val::Cut(n)) => format!("object {n}"),
         Some(Val::Undefined) => "undefined".into(),
         Some(Val::Null) => "null".into(),
         Some(v) => format!("{v:?}"),
@@ -235,7 +239,7 @@ fn answer(all: &mut Formulas, line: &str) -> Told<()> {
     let list = |name: &str| line.get(name).and_then(Json::list).unwrap_or(&[]);
     let beginning = all.word("abc");
     let mut at = At {
-        cuts: (0..2).map(|n| CutText { name: n as u32, id: n * 3, length: 5000, beginning }).collect(),
+        cuts: (0..2).map(|n| CutText { id: n * 3, length: 5000, beginning }).collect(),
         numbers: HashMap::new(),
         values: list("values").iter().map(|one| value(all, one)).collect::<Told<_>>()?,
         known: HashMap::new(),
@@ -737,8 +741,10 @@ fn main() -> ExitCode {
         "formulas" => answer,
         "flow" => shortened,
         "frames" => opened,
+        "in-source" => in_source::told_all,
         "loops" => loops::unrolled,
         "explain" => lifts::explained,
+        "view" => views::told_all,
         "before" => before::told_all,
         "cutting" => cutting::told,
         "keys" => keys::told,
@@ -775,7 +781,7 @@ fn main() -> ExitCode {
         "written" => written::told_all,
         _ => {
             eprintln!(
-                "c1-compare before|choice|formulas|flow|frames|loops|explain|keys|instructions|lift|more-ways|on-recorded|one-name|regexp|algorithms|\
+                "c1-compare before|choice|formulas|flow|frames|in-source|loops|explain|keys|instructions|lift|more-ways|on-recorded|one-name|regexp|algorithms|\
                  pops|said|same-code|scope|scopes|settled|states|taint|tree|trees|trial|tried|written FILE"
             );
             return ExitCode::FAILURE;

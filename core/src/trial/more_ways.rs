@@ -148,6 +148,6 @@ fn tried<P: Parts>(wider: &mut Wider<P>, base: Base, asks: &mut Asks, kept: &mut
     };
     let source = parts.source(lifted);
     let source = source.as_ref().map(|text| &**text).map_err(|why| *why);
-    let (question, host) = parts.trace();
-    Ok(Trial { lifted, question, host, source, made, base: Some(base), kept }.go(all, asks)?.ok())
+    let (again, host) = (&|picker| parts.again(picker), parts.host());
+    Ok(Trial { lifted, again, host, source, made, base: Some(base), kept }.go(all, asks)?.ok())
 }

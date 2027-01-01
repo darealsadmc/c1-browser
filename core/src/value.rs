@@ -49,22 +49,19 @@ impl Val {
 
 /// A text of which a trace has the first 1,024 characters.
 pub struct CutText {
-    /// What `Val::Cut` says of it: its place among those of a walk, or its number in a lift. They stand in this order.
-    pub name: u32,
     pub id: u64,
     pub length: u64,
     pub beginning: u32,
 }
-fn cut_of(cuts: &[CutText], name: u32) -> &CutText {
-    &cuts[cuts.partition_point(|cut| cut.name < name)]
-}
 
+#[derive(Clone)]
 enum Text {
     Whole(Vec<u16>),
     /// The first characters of another text
     BeginOf(u32, usize),
     Joined(u32, u32),
 }
+#[derive(Clone)]
 struct Entry {
     text: Text,
     length: usize,
@@ -72,7 +69,7 @@ struct Entry {
 
 /// All texts. A program that puts a long text together piece by piece would make a copy of it each time, so two joined
 /// texts are kept as two until somebody looks into them, and then the first gives its letters to the whole.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Texts {
     all: Vec<Entry>,
     letters: usize, // That were put together, not those of the trace
@@ -125,6 +122,10 @@ impl Texts {
     fn push(&mut self, text: Text, length: usize) -> u32 {
         self.all.push(Entry { text, length });
         (self.all.len() - 1) as u32
+    }
+    /// How many there are
+    pub fn count(&self) -> usize {
+        self.all.len()
     }
     pub fn length(&self, n: u32) -> usize {
         self.all[n as usize].length
@@ -557,7 +558,7 @@ impl Texts {
         match (mine, v) {
             (Number(x), Number(y)) => x.to_bits() == y.to_bits() || (x.is_nan() && y.is_nan()),
             (Text(n), Cut(c)) => {
-                let CutText { length, beginning, .. } = *cut_of(cuts, c);
+                let CutText { length, beginning, .. } = cuts[c as usize];
                 self.length(n) as u64 == length && self.starts_with(n, beginning)
             }
             _ => self.is_identical(mine, v),
@@ -582,7 +583,7 @@ impl Texts {
                 return Other;
             }
             if let (Cut(x), Cut(y)) = (a, b) {
-                let (x, y) = (cut_of(cuts, x), cut_of(cuts, y));
+                let (x, y) = (&cuts[x as usize], &cuts[y as usize]);
                 if x.length == y.length && self.is_equal(x.beginning, y.beginning) {
                     return Other;
                 }

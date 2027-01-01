@@ -23,6 +23,10 @@ pub trait Names {
     fn cell(&self, _all: &Formulas, _f: F) -> Option<String> {
         None
     }
+    /// Of a list, found by this formula
+    fn list(&self, _holder: F) -> Option<String> {
+        None
+    }
 }
 pub struct NoNames;
 impl Names for NoNames {}
@@ -328,7 +332,8 @@ impl<T: Names> Writer<'_, T> {
         if let Some(name) = self.names.cell(self.all, f) {
             return name;
         }
-        let object = self.part(f, 0, 20);
+        let named = self.all.part(f, 0).and_then(|holder| self.names.list(holder));
+        let object = named.unwrap_or_else(|| self.part(f, 0, 20));
         match self.all.part(f, 1).and_then(|key| self.all.value(key)) {
             Some(Item::Value(Val::Text(n))) if is_name(&self.all.written(n)) => {
                 format!("{object}.{}", self.all.written(n))

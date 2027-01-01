@@ -19,6 +19,7 @@ pub mod taint;
 pub mod trial;
 pub mod value;
 pub mod verdict;
+pub mod view;
 pub mod walk;
 
 use fault::Fault;
@@ -80,9 +81,11 @@ pub struct Decompiled {
     pub lifted: lifted::Lifted,
     pub program: decompile::program::Program,
 }
-/// The code of the program of a VM: from the trace to what is printed. Nothing if no VM ran. To call inside `deep`
+/// The code of the program of a VM: from the trace to what is printed. Nothing if no VM ran.
+/// `wholeQuestion` of src/core.js writes the question. To call inside `deep`
 pub fn program(question: &[u8], host: &dyn Host) -> Result<Option<Decompiled>, Fault> {
-    let Some((mut all, lifted)) = lift(question, host)? else { return Ok(None) };
+    let found = walk::whole::Whole::of(question, host)?.lift(1)?;
+    let Some((mut all, lifted)) = found else { return Ok(None) };
     let mut explained = explain::explain(&mut all, &lifted);
     let program = decompile::program::from_trace(&mut all, &lifted, &mut explained, host);
     Ok(Some(Decompiled { all, lifted, program }))

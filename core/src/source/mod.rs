@@ -5,7 +5,8 @@ pub mod lexer;
 mod names;
 mod parser;
 pub mod scopes;
+pub mod script;
 pub mod tree;
 
-pub use lexer::Wrong;
+pub use lexer::{Read, Wrong};
 pub use parser::{parse, parse_as};

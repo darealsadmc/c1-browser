@@ -111,6 +111,18 @@ const WITH_BIG = (more) => `((x) => {
       case 6: return M.join() + typeof S[0] + S;
     }
 })(12345678901234567890n)`;
+// A trace has the first 1,024 characters of a text, its length and its number.
+const LONG = `var T=['short','ab'.repeat(900),'ab'.repeat(900)+'c','ab'.repeat(1100)],o={last:''};
+function vm(C,q){var r=[0,0,0,0],p=0,a,b;for(;;)switch(C[p++]){case 1:a=C[p++];r[a]=q[C[p++]];break;
+case 2:a=C[p++];b=C[p++];r[a]=r[a]===r[b];break;case 3:a=C[p++];r[a]=r[C[p++]].length;break;
+case 4:o.last=r[C[p++]];break;case 5:a=C[p++];b=C[p++];if(!r[a])p=b;break;
+case 6:a=C[p++];r[a]=r[a]+r[C[p++]];break;case 7:return r[C[p++]]}}
+vm([1,0,1,1,1,2,3,2,0,4,0,2,0,1,5,0,17,1,3,0,1,0,3,1,1,3,2,0,1,3,0,1,6,2,0,4,1,7,2],T)`;
+test('texts of which the trace has only the beginning', { skip }, async () => {
+  const lifted = await compare(LONG, 'long texts');
+  assert.ok(lifted.cuts.length >= 2, `${lifted.cuts.length} texts were cut`);
+});
+
 test('calculations with BigInts', { skip: skip || noBigInts }, async () => {
   for (const more of ['', 'if (M[1] > 100) M[1] -= 3n;', 'S.push(M[1] == 7 ? 1n : 2n);', 'M[M[1] % 2n] ??= M[1]++;'])
     assert.match(JSON.stringify(await compare(WITH_BIG(more), more || 'nothing more')), /"b":"\d{17}/, more);

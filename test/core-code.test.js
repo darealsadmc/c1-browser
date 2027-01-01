@@ -12,11 +12,13 @@ import { traceOf } from '../src/step-traces.js';
 import { skip } from './core.js';
 import { scripts } from './random-lifts.js';
 import { codeOf, sourcesOf } from './told-code.js';
+import { handlersOf } from './walk-programs.js';
 import { asked, differences } from './whole-lifts.js';
 
 const MOST = 150_000; // Bytes of the steps in a trace that is not named here
 const LARGER = ['eval/fnv1a', 'blind/checksum', 'text/crc32'];
 const NAMED = process.env.C1_CASES?.split(' ');
+const [COUNT, SEED] = [Number(process.env.C1_COUNT ?? 40), Number(process.env.C1_SEED ?? 1)];
 const seen = { programs: 0, lines: 0, JavaScript: 0, Rust: 0 };
 
 /** Whether there is a VM in it */
@@ -43,6 +45,11 @@ test('random programs', { skip }, async (t) => {
   for (const [, name, script] of scripts()) if (script) await compare(script, name);
   t.diagnostic(told());
   assert.ok(seen.programs > 0, 'no program was a VM');
+});
+
+test('handlers that change lists', { skip }, async (t) => {
+  for (let n = SEED; n < SEED + COUNT; n++) assert.ok(await compare(handlersOf(n), `handlers ${n}`), `handlers ${n}`);
+  t.diagnostic(told());
 });
 
 test('the VMs of the benchmark', { skip }, async (t) => {

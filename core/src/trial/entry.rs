@@ -14,7 +14,7 @@ use crate::value::Val;
 use crate::walk::came_in::{stack_at, Asked, CameIn, Origin, Ran, Told, PAGE, PICKED, PICKED_OR_CHANGED};
 use crate::walk::cutting::Loops;
 use crate::walk::host::Host;
-use crate::walk::search::{once_more, Again};
+use crate::walk::search::Again;
 use std::collections::{HashMap, HashSet};
 
 const MOST_NAMED: usize = 8; // Entries that nobody can change, of all that there are
@@ -142,16 +142,15 @@ pub fn place_text(path: &Path) -> String {
         .fold(begin, |text, word| text + ", " + &if is_number(word) { format!("entry {word}") } else { word.clone() })
 }
 
-/// `question`: that of the lift. `is_found_picked`: see `Asked`
+/// `again`: the trace of the lift. `is_found_picked`: see `Asked`
 pub fn entry_of(
     all: &mut Formulas,
     lifted: &Lifted,
-    question: &[u8],
+    mut again: Again,
     host: &dyn Host,
     taken: &Taken,
     is_found_picked: bool,
 ) -> Result<Found, Fault> {
-    let mut again = once_more(question, lifted.picker.code)?;
     let Some(mut asked) = Asked::of(all, lifted, &again.code, is_found_picked) else {
         return Ok(Err(Why { why: "the VM has no run", ..Why::default() }));
     };
@@ -266,14 +265,14 @@ fn follow(
             from.to(asked.from)?;
             let mut cells = Vec::new();
             for (place, v) in &taken.cells {
-                cells.push((from.at(all, run, *place), Told::in_lift(all, lifted, *v)));
+                cells.push((from.at(all, run, *place), Told::in_lift(all, *v)));
             }
             from.learn_from(&cells);
 
             // What the program takes: its variables, and what is in the lists and objects that its script builds.
             let (mut inputs, mut unchanged, mut unclear) = (Inputs::default(), Vec::new(), Vec::new());
             for param in &taken.params {
-                let value = Told::in_lift(all, lifted, param.value);
+                let value = Told::in_lift(all, param.value);
                 // What is in it is looked at below.
                 if is_named(&value) || (matches!(param.value, Val::Undefined) && !param.is_known) {
                     continue;
@@ -363,7 +362,7 @@ fn follow(
             }
             if let Some(id) = run.program.filter(|id| from.eyes.path_to_object(*id).is_some()) {
                 for param in &taken.params {
-                    if Told::in_lift(all, lifted, param.value).object() == Some(id) {
+                    if Told::in_lift(all, param.value).object() == Some(id) {
                         let why = "it is the program, and it is used as data too";
                         program.unchanged.push(Unchanged::new(&param.name, why, true));
                     }

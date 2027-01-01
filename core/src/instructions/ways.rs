@@ -147,7 +147,7 @@ impl AllGuests<'_> {
                         return false;
                     }
                 }
-                for e in &s.effects {
+                for e in s.effects() {
                     let Place::Entry(id, _) = e.place else { continue };
                     let Some(there) = before.get_mut(&id) else { continue };
                     if let Some(run) = run.filter(|run| objects[run] == id) {
@@ -173,9 +173,8 @@ impl AllGuests<'_> {
         let is_there = scope.zip(before).is_some_and(|(scope, before)| scope <= before);
         let is_name = |place: Place| matches!(place, Place::Variable(one) | Place::Named(one) if one == name);
         let mut stretches = self.lifted.steps.iter().flat_map(|step| &step.stretches);
-        let is_written = |s: &Stretch| {
-            s.effects.iter().any(|e| is_name(e.place)) || s.aside.iter().any(|(place, _)| is_name(*place))
-        };
+        let is_written =
+            |s: &Stretch| s.effects().any(|e| is_name(e.place)) || s.aside.iter().any(|(place, _)| is_name(*place));
         is_there && !stretches.any(is_written)
     }
     /// What lay in the places around a run when it began, as far as another one that is still open had read or written
@@ -196,7 +195,7 @@ impl AllGuests<'_> {
             for (nth, s) in step.stretches.iter().enumerate() {
                 let is_over = is_before && open.get(n).is_none_or(|until| nth < *until);
                 let is_now = is_before && open.get(n) == Some(&nth);
-                for e in &s.effects {
+                for e in s.effects() {
                     *times.entry(e.place).or_default() += 1;
                     let Place::Entry(id, _) = e.place else { continue };
                     if is_over {

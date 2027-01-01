@@ -263,6 +263,7 @@ impl Lift<'_> {
         self.handler = if node == NONE { Val::Null } else { s.v(node) };
         self.table = if object == NONE { Val::Undefined } else { s.v(object) };
         self.tables.extend(s.id_of(self.table));
+        self.run_mut().handlers = self.table;
         if let Some(function) = self.about.functions.number_of(s, self.handler).filter(|_| self.is_first) {
             self.about.functions.refuse(function);
         }
@@ -456,9 +457,11 @@ impl Lift<'_> {
         let text = text.and_then(|v| if let Val::Text(n) = self.value(s, v) { Some(n) } else { None });
         let (code, at) = (self.all.word(s.about(s.v(node))), s.steps as f64);
         let opcode = self.value(s, s.v(key));
+        let name = self.about.functions.name_of(s.top().map_or(0, |f| f.code));
+        let name = self.all.text_of(name);
         let step = self.step();
         let during = (self.steps.len(), step.out.kind, step.pc);
-        self.beside.made.push(lifted::Made { opcode, code, text, at, by, during });
+        self.beside.made.push(lifted::Made { opcode, code, text, at, name, by, during });
     }
     /// The outermost function is over: this is what the script gave, or a function that the browser called.
     pub(super) fn ends_with(&mut self, s: &mut State, acc: N, last: Option<Instruction>) {

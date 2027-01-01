@@ -37,7 +37,7 @@ fn stretch(all: &mut Formulas, s: &Stretch) -> String {
     let aliases = s.aliases.iter().map(|one| told(all, one.f)).collect();
     let calls = s.calls.iter().map(|one| told(all, one.f)).collect();
     let mut effects = Vec::new();
-    for e in &s.effects {
+    for e in s.effects() {
         let target = e.target.map_or("null".into(), |(object, key)| list(vec![told(all, object), told(all, key)]));
         effects.push(list(vec![told_place(all, e.place), target, told(all, e.f), told_value(all, e.v)]));
     }
@@ -45,8 +45,8 @@ fn stretch(all: &mut Formulas, s: &Stretch) -> String {
     let returns = if let Ends::Returns(f) = s.ends { Some(f) } else { None };
     let last = [s.next, s.here, returns].map(|f| maybe(all, f)).to_vec();
     let mut reads = Vec::new();
-    for place in &s.read_order {
-        reads.push(list(vec![told_place(all, *place), told_value(all, s.reads[place])]));
+    for (place, v) in &s.reads {
+        reads.push(list(vec![told_place(all, *place), told_value(all, *v)]));
     }
     let mut known: Vec<String> = s.known.iter().map(|(f, v)| list(vec![told(all, *f), told_value(all, *v)])).collect();
     known.sort();

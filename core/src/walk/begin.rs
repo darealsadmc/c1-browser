@@ -126,7 +126,7 @@ impl State<'_> {
             let v = if self.texts.length(beginning) as u64 == length {
                 Val::Text(beginning)
             } else {
-                self.cuts.push(CutText { name: self.cuts.len() as u32, id: id as u64, length, beginning });
+                self.cuts.push(CutText { id: id as u64, length, beginning });
                 Val::Cut(self.cuts.len() as u32 - 1)
             };
             super::run::set(&mut self.by_text, id, v);

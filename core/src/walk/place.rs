@@ -105,6 +105,7 @@ pub type Table<K, V> = HashMap<K, V, Quick>;
 pub type Set<K> = std::collections::HashSet<K, Quick>;
 
 /// The names of places, each once.
+#[derive(Clone)]
 pub struct Keys {
     by_text: HashMap<Vec<u16>, Key, RandomState>,
     all: Vec<Vec<u16>>,
@@ -160,6 +161,10 @@ impl Keys {
     pub fn known(&self, v: Val) -> Option<Key> {
         let Val::Text(n) = v else { return None };
         self.of_texts.get(n as usize).copied().filter(|key| *key != UNKNOWN)
+    }
+    /// For a walk whose texts have other numbers from this one on
+    pub fn forget_texts(&mut self, from: usize) {
+        self.of_texts.truncate(from);
     }
     pub fn named(&mut self, name: &str) -> Key {
         self.of_units(&name.encode_utf16().collect::<Vec<_>>())

@@ -133,7 +133,7 @@ impl<'a, E: Eyes> Walk<'a, E> {
         } else if let Some(whole) = s.long.whole(beginning, length, s.shared, &mut s.texts) {
             Val::Text(whole)
         } else {
-            s.cuts.push(CutText { name: s.cuts.len() as u32, id: id as u64, length, beginning });
+            s.cuts.push(CutText { id: id as u64, length, beginning });
             Val::Cut(s.cuts.len() as u32 - 1)
         };
         if !s.is_known(&s.by_text, id) {

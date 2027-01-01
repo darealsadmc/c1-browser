@@ -140,7 +140,7 @@ impl Lift<'_> {
     pub(super) fn tells_before(&mut self, s: &mut State, lifted: &mut Lifted) {
         let mut wanted: HashSet<lifted::Place> = HashSet::new();
         let stretches = lifted.steps.iter().flat_map(|step| &step.stretches);
-        wanted.extend(stretches.flat_map(|stretch| stretch.reads.keys()));
+        wanted.extend(stretches.flat_map(|stretch| stretch.reads.iter().map(|(place, _)| *place)));
         let mut objects: HashSet<u32> = lifted.kinds.keys().copied().collect();
         objects.extend(wanted.iter().filter_map(|place| match place {
             lifted::Place::Entry(id, _) => Some(*id),

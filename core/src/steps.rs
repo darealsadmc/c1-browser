@@ -352,7 +352,7 @@ impl<'a> Reader<'a> {
             Val::Text(whole)
         } else {
             self.unknown += 1;
-            self.cuts.push(CutText { name: self.cuts.len() as u32, id, length, beginning });
+            self.cuts.push(CutText { id, length, beginning });
             Val::Cut(self.cuts.len() as u32 - 1)
         };
         let most = self.most();

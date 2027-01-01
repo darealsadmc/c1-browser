@@ -7,7 +7,8 @@ use super::code::{Code, Does, Function, Inner, Instruction, Kept, Literal, Slot}
 use super::forms::{Forms, FrameForms};
 use super::node::{Call, Kind, Node, Nodes, Op, N, NONE};
 use super::place::{
-    Holder, Key, Keys, Place, Set, Table, ASSIGN, BEFORE, COPIES, EVAL, GLOBAL, LENGTH, PIECES, SCOPE, SLICE, UNNUMBERED,
+    Holder, Key, Keys, Place, Set, Table, ASSIGN, BEFORE, COPIES, EVAL, GLOBAL, LENGTH, PIECES, SCOPE, SLICE,
+    UNNUMBERED,
 };
 use super::remembered::Remembered;
 use super::words::{What, Word, Words};
@@ -318,6 +319,7 @@ impl Frame {
 }
 
 /// The object that `globalThis` is
+#[derive(Clone)]
 pub struct Page {
     pub id: Holder,
     what: What,
@@ -330,9 +332,9 @@ impl Page {
     }
 }
 /// What one walk leaves for the next one through the same trace
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Shared {
-    pub keys: Keys, // Only between two walks
+    pub keys: Keys,           // Only between two walks
     pub words: Option<Words>, // The same, for a walk that takes names from the one before it
     pub page: Option<Page>,
     pub page_names: Set<Key>,

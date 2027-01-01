@@ -217,8 +217,8 @@ impl<'a, 'b> ProgramSays<'a, 'b> {
         if !matches!(v, Val::Text(_)) || !fixed.starts.iter().all(is_said) {
             return None;
         }
-        let mut reads = fixed.lifted.steps.iter().flat_map(|step| &step.stretches).filter_map(|s| s.reads.get(&place));
-        reads.all(|read| is_it(all.settled(*read), v)).then_some(v)
+        let mut reads = fixed.lifted.steps.iter().flat_map(|step| &step.stretches).filter_map(|s| s.read(place));
+        reads.all(|read| is_it(all.settled(read), v)).then_some(v)
     }
 }
 impl Says for ProgramSays<'_, '_> {

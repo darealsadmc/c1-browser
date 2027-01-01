@@ -27,7 +27,7 @@ const besideOf = (lifted) => ({
   counts: [lifted.cut, lifted.total, lifted.read],
   made: lifted.made.map(({ opcode, code, text = null, at, by, during }) => [
     ...[valueOf(opcode), code, text, at, by.code, by.script, by.offset],
-    ...[during.step, `${during.opcode}`, during.pc],
+    ...[during.step, `${during.opcode}`, during.pc, by.name],
   ]),
 });
 const { imul } = Math;
@@ -157,6 +157,7 @@ export function liftOf(lifted, more = {}, { hasSums = false, hasBig = false } = 
       ...(Number.isFinite(from) && { from }),
       ...(Number.isFinite(until) && { until }),
       memory: value(memory),
+      ...(r.handlers && { table: value(r.handlers) }),
       ...(Number.isInteger(program) && { program }),
       ...(pc && { pc }),
       things: pairs(things),
