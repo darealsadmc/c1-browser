@@ -72,6 +72,10 @@ impl Eyes for super::at::Taint {
     fn links_lists(&self) -> bool {
         true
     }
+    /// The calculations behind a text go through an iterator by its calls, see `Round` in history.rs.
+    fn opens_iterators(&self) -> bool {
+        self.history.is_none()
+    }
     fn leave(&mut self, s: &mut State, gone: &mut Frame) {
         let mut at = self.with(s);
         at.leave(gone);
