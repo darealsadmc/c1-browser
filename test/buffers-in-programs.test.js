@@ -85,7 +85,10 @@ test('a list whose bytes were changed through another one is given back', { skip
 });
 test('how long a buffer is that nobody saw is said, and not made up', { skip }, async () => {
   const own = 'const bytes = new Uint8Array([1, 2, 3, 4]), words = new Uint16Array(bytes.buffer);';
-  const { state, why } = await read(`${KINDS.switch('words[0] = y * 259; r[t] = bytes.join();', own)}([5], 6, 11)`);
+  const { text, state, why } = await read(
+    `${KINDS.switch('words[0] = y * 259; r[t] = bytes.join();', own)}([5], 6, 11)`,
+  );
+  assert.match(text, /new ArrayBuffer\(\d+\); \/\/ Or longer: nobody saw how long it is/);
   assert.doesNotMatch(state, /^(checked|wrong|differs)$/, why);
 });
 test('a list alone has no buffer', { skip }, async () => {

@@ -102,6 +102,14 @@ function ofData(view, known, stop) {
   });
 }"#;
 
+/// Behind a length that is no more than what was read, so that it does not look like a known one
+fn guessed(is_known: bool) -> &'static str {
+    if is_known || !crate::repairs::are_on() {
+        ""
+    } else {
+        " // Or longer: nobody saw how long it is"
+    }
+}
 /// What a program is run with
 pub struct Program<'a> {
     /// JavaScript of a function `vm` that is given each of its parameters
@@ -333,13 +341,14 @@ impl Peel<'_> {
         if size.is_none() {
             self.out.unsized_lists.push(format!("how long the buffer of {about} is"));
         }
+        let about_size = guessed(size.is_some());
         let size = size.unwrap_or((least / 8.0).ceil() * 8.0); // Any list fits into it.
         let name = format!("b{}", self.buffers.len() + 1);
         self.buffers.insert(store, name.clone());
         if size > MOST_TYPED {
             return self.unknown(&format!("{about}: a buffer of {} bytes", text_of_number(size)));
         }
-        self.out.lines.push(format!("const {name} = new ArrayBuffer({});", text_of_number(size)));
+        self.out.lines.push(format!("const {name} = new ArrayBuffer({});{about_size}", text_of_number(size)));
         if !matches!(self.asked, Asked::Unseen) {
             self.out.lines.push(format!("const {name}k = new Set();"));
         }
@@ -355,9 +364,10 @@ impl Peel<'_> {
             self.out.names.insert(id, buffer.clone());
             return buffer;
         }
-        let (count, least) = self.count_of(all, id, one);
-        let count = if one.reach == Reach::ToEnd { None } else { Some(count.unwrap_or(least)) };
-        if one.reach == Reach::Unknown && count.is_none_or(|n| n == least) {
+        let (told, least) = self.count_of(all, id, one);
+        let count = if one.reach == Reach::ToEnd { None } else { Some(told.unwrap_or(least)) };
+        let is_known = one.reach != Reach::Unknown || told.is_some();
+        if !is_known {
             self.out.unsized_lists.push(format!("how long {about} is"));
         }
         let more = match count {
@@ -367,7 +377,7 @@ impl Peel<'_> {
         };
         let name = self.names_it(id);
         let Shows::Entries(Some(kind)) = one.what else {
-            self.out.lines.push(format!("const {name}s = new DataView({buffer}{more});"));
+            self.out.lines.push(format!("const {name}s = new DataView({buffer}{more});{}", guessed(is_known)));
             let stop = match self.asked {
                 Asked::Unseen => None,
                 Asked::Told => Some("unseen ??= what"),
@@ -379,7 +389,7 @@ impl Peel<'_> {
             self.out.lines.push(format!("const {name} = {made};"));
             return name;
         };
-        self.out.lines.push(format!("const {name}s = new {}({buffer}{more});", kind.class()));
+        self.out.lines.push(format!("const {name}s = new {}({buffer}{more});{}", kind.class(), guessed(is_known)));
         let mut known = Vec::new();
         for (key, v) in self.contents_of(id) {
             let (Key::Index(n), Val::Number(_)) = (key, v) else { continue };
@@ -426,7 +436,7 @@ impl Peel<'_> {
         }
         let name = self.names_it(id);
         let of = typed_kind(kind).unwrap_or_default();
-        self.out.lines.push(format!("const {name}s = new {of}({count});"));
+        self.out.lines.push(format!("const {name}s = new {of}({count});{}", guessed(told.is_some())));
         for (n, v) in &entries {
             let v = literal(all, *v).unwrap_or_default();
             self.out.lines.push(format!("{name}s[{n}] = {v};"));
