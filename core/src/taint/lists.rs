@@ -51,6 +51,7 @@ impl Known<'_> {
 pub enum MapKey {
     Object(Holder),
     Number(u64),
+    BigInt(u32),
     Text(Key),
     Other(u8),
     Thing(u32),
@@ -61,6 +62,7 @@ impl MapKey {
         match v {
             Val::Number(x) if x.is_nan() => MapKey::Number(f64::NAN.to_bits()),
             Val::Number(x) => MapKey::Number((x + 0.0).to_bits()), // 0 and -0 are one
+            Val::BigInt(n) => MapKey::BigInt(n),
             Val::Text(_) => keys.of(v, texts).map_or(MapKey::Other(0), MapKey::Text),
             Val::Object(_) | Val::Cut(_) => id.map_or(MapKey::Other(0), MapKey::Object),
             Val::Other => MapKey::Other(0),

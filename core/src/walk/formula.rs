@@ -75,6 +75,12 @@ impl State<'_> {
             Op::Bool => return Val::Bool(self.texts.truth(v)),
             _ => {}
         }
+        if let Val::BigInt(n) = v {
+            return match op {
+                Op::Neg | Op::BitNot => self.texts.one_of_big(op == Op::BitNot, n),
+                _ => Val::Other,
+            };
+        }
         let x = self.texts.number_of(v);
         Val::Number(match op {
             Op::Neg => -x,

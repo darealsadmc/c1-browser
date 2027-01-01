@@ -4,12 +4,13 @@ use super::by_name::Variable;
 use super::code::{Does, Instruction, Literal, Question, Rule, Scope, Slot, CLOSURE, CONTEXT};
 use super::eyes::Eyes;
 use super::formula::number;
-use super::node::{Call, Kind, Node, Op, N, NONE};
-use super::place::{Holder, SCOPE};
+use super::node::{Call, Kind, Node, Op, LOOKED_UP, N, NONE};
+use super::place::{Holder, Place, SCOPE};
 use super::state::{Caught, Frame, Pending, Register, State, Suspended, Thrown, CALL};
 use super::words::{What, Word};
 use super::Walk;
 use crate::fault::Fault;
+use crate::value::big::Big;
 use crate::value::{Sign, Val, TYPES};
 
 const CAUGHT: i64 = 2; // The place of `e` in the scope of `catch (e)`
@@ -60,12 +61,16 @@ impl<E: Eyes> Walk<'_, E> {
         let Some(held) = gone.or(s.top()).and_then(|f| f.register(slot)).copied() else {
             return s.constant(Val::Other);
         };
-        if !s.is_old(held.epoch) {
+        if !s.is_old(held.epoch) || self.is_kept(held.node, Place::NONE) {
             return held.node;
         }
+        let s = &mut self.state;
         let was = held.node;
         let (code, frame) = gone.or(s.top()).map_or((NONE, 0), |f| (f.code, f.id));
-        let node = s.add(Node { p: code, q: slot, ..Node::new(Op::Reg, s.v(was)).in_frame(frame) });
+        let of = s.nodes.get(was);
+        let is_looked_up = of.is(LOOKED_UP) || (of.op == Op::Cell && !s.is_const(of.args[1]));
+        let flags = if is_looked_up { LOOKED_UP } else { 0 };
+        let node = s.add(Node { p: code, q: slot, flags, ..Node::new(Op::Reg, s.v(was)).in_frame(frame) });
         if let Some(itself) = s.nodes.itself(was) {
             s.nodes.set_itself(node, itself);
         }
@@ -189,14 +194,23 @@ impl<E: Eyes> Walk<'_, E> {
         let b = self.state.constant(Val::Number(n));
         self.two(sign, a, b)
     }
+    // What `++` and `--` count by
+    fn one_for(&mut self, node: N) -> N {
+        let s = &mut self.state;
+        let is_big = matches!(s.v(node), Val::BigInt(_));
+        let one = if is_big { s.texts.big(Big::one()) } else { Val::Number(1.0) };
+        s.constant(one)
+    }
     // What `++` adds one to. What lies in memory can be a text the next time, which becomes a number first. A variable
     // of the interpreter that held a number counts something.
     fn counted(&mut self, node: N) -> N {
         let s = &mut self.state;
-        if s.is_numeric(node) {
+        if s.is_numeric(node) || matches!(s.v(node), Val::BigInt(_)) {
             return node;
         }
-        if number(s.v(node)).is_some() && !s.is_in_memory(node) {
+        let site = s.top().map(|f| s.code.site(f.code, f.last.map_or(0, |i| i.offset)));
+        let is_text = site.is_some_and(|site| s.as_texts.contains(&site));
+        if number(s.v(node)).is_some() && !s.is_in_memory(node) && !is_text {
             self.eyes.counts(&mut self.state, node);
             return node;
         }
@@ -209,6 +223,7 @@ impl<E: Eyes> Walk<'_, E> {
             Val::Number(_) => type_named("number"),
             Val::Text(_) | Val::Cut(_) => type_named("string"),
             Val::Bool(_) => type_named("boolean"),
+            Val::BigInt(_) => type_named("bigint"),
             Val::Undefined => type_named("undefined"),
             v if s.is_code(v) => type_named("function"),
             _ => type_named("object"),
@@ -248,10 +263,10 @@ impl<E: Eyes> Walk<'_, E> {
         let f = self.state.top()?;
         let of = self.state.function(f);
         if scope.is_current {
-            return Some(f.inner - 1);
+            return Some(f.inner? - 1);
         }
         let slot = of.register(i, 0).ok()?;
-        let at = if slot == CONTEXT { f.inner } else { f.scope_in(slot)? };
+        let at = if slot == CONTEXT { f.inner? } else { f.scope_in(slot)? };
         Some(at - of.number(i, 2) - 1)
     }
     // `catch (e)`: the scope begins with what was caught in it, which no bytecode writes there.
@@ -308,7 +323,7 @@ impl<E: Eyes> Walk<'_, E> {
     // Inside of `with (object) { k = 1; }` V8 asks the objects from the inside out which of them has `k`, and so does
     // the program.
     fn within(&mut self, key: N, at: u32) -> Within {
-        let inner = self.state.top().map_or(0, |f| f.inner);
+        let inner = self.state.top().and_then(|f| f.inner).unwrap_or(0);
         for level in (1..=inner).rev() {
             let Some(object) = self.state.top().and_then(|f| f.with_at(level)) else { continue };
             let Some(has) = self.has_name(object, key) else { return Within::NobodyKnows };
@@ -397,20 +412,20 @@ impl<E: Eyes> Walk<'_, E> {
             Does::True => self.state.constant(Val::Bool(true)),
             Does::False => self.state.constant(Val::Bool(false)),
             Does::Hole | Does::JumpLoop => self.state.constant(Val::Other),
-            Does::Constant => match pool(0) {
-                Val::Other => return Err(Fault::Refused("a BigInt")),
-                v => self.state.constant(v),
-            },
+            Does::Constant => self.state.constant(pool(0)),
             Does::Increase => {
-                let a = self.counted(acc);
-                self.with_number(Sign::Add, a, 1.0)
+                let (a, by) = (self.counted(acc), self.one_for(acc));
+                self.two(Sign::Add, a, by)
             }
             Does::ForInStep => {
                 let a = self.get(slot(0)?);
                 let next = self.with_number(Sign::Add, a, 1.0);
                 return self.put(slot(0)?, next);
             }
-            Does::Decrease => self.with_number(Sign::Subtract, acc, 1.0),
+            Does::Decrease => {
+                let by = self.one_for(acc);
+                self.two(Sign::Subtract, acc, by)
+            }
             Does::Negate => self.state.one(Op::Neg, acc),
             Does::BitNot => self.state.one(Op::BitNot, acc),
             Does::ToNumber if self.state.is_numeric(acc) => acc,
@@ -439,7 +454,7 @@ impl<E: Eyes> Walk<'_, E> {
                 let slot = slot(0)?;
                 let f = self.state.frame()?;
                 let inner = f.inner;
-                f.forms.own.retain(|own| own.at != inner);
+                f.forms.own.retain(|own| Some(own.at) != inner);
                 // It holds the scope from before now
                 if let Some(place) = f.registers.get_mut(slot as usize) {
                     place.node = NONE;
@@ -450,7 +465,7 @@ impl<E: Eyes> Walk<'_, E> {
             Does::PopContext => {
                 let slot = slot(0)?;
                 let f = self.state.frame()?;
-                f.inner = f.scope_in(slot).unwrap_or(0);
+                f.pop_scope(slot);
                 return Ok(());
             }
             Does::Nothing => return Ok(()),
@@ -666,7 +681,7 @@ impl<E: Eyes> Walk<'_, E> {
         let name_node = self.state.constant(name);
         match self.within(name_node, at) {
             Within::One(object) => self.store(object, name_node, acc),
-            Within::NobodyKnows => self.eyes.lost(&mut self.state),
+            Within::NobodyKnows => self.loses(name),
             Within::None => {
                 let s = &mut self.state;
                 let (v, position) = (s.v(acc), s.position);
@@ -677,11 +692,17 @@ impl<E: Eyes> Walk<'_, E> {
                         let (object, key) = self.variable(place)?;
                         self.store(object, key, acc);
                     }
-                    None => self.eyes.lost(&mut self.state),
+                    None => self.loses(name),
                 }
             }
         }
         Ok(())
+    }
+    fn loses(&mut self, name: Val) {
+        let name = self.state.texts.text_of(name);
+        let name = String::from_utf16_lossy(self.state.texts.units(name));
+        let name = self.state.words.of(&name);
+        self.eyes.lost(&mut self.state, Some(name));
     }
     // V8 finds a private field, `this.#at`, by a symbol that a variable of the class holds.
     fn key_of(&mut self, node: N) -> N {
@@ -827,7 +848,7 @@ impl<E: Eyes> Walk<'_, E> {
         registers.sort_by_key(|(_, r)| r.since);
         let (code, id) = (f.code, id.unwrap_or(f.id));
         let runs = s.suspended.entry(code).or_default();
-        let since = runs.get(&id).map_or(s.steps, |run| run.since);
+        let since = runs.get(&id).map_or(s.steps as i64, |run| run.since);
         runs.insert(id, Suspended { since, registers });
         Ok(())
     }
@@ -838,7 +859,7 @@ impl<E: Eyes> Walk<'_, E> {
         let of = &code.functions[f.code as usize];
         let given = f.registers.iter().enumerate().skip(of.argument(0) as usize).filter(|(_, r)| r.node != NONE);
         let given: Vec<(Slot, Val)> = given.map(|(slot, r)| (slot as Slot, nodes.v(r.node))).collect();
-        let mut runs: Vec<(u64, u64)> = Vec::new();
+        let mut runs: Vec<(i64, u64)> = Vec::new();
         for (id, run) in suspended.get(&f.code).into_iter().flatten() {
             let is_like = given.iter().filter(|(_, v)| !v.is_other()).all(|(slot, v)| {
                 let old = run.registers.iter().find(|(own, _)| own == slot).map(|(_, r)| nodes.v(r.node));

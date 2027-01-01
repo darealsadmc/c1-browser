@@ -65,6 +65,11 @@ pub fn follow(question: &[u8], host: &dyn Host) -> Result<Vec<u8>, Fault> {
     taint::follow::follow(question, host)
 }
 
+/// What each instruction of a VM did, or nothing if none ran. src/core.js writes the question.
+pub fn lift(question: &[u8], host: &dyn Host) -> Result<Option<(formula::Formulas, lifted::Lifted)>, Fault> {
+    walk::search::lifted(question, host)
+}
+
 fn written(reader: &Reader) -> Vec<u8> {
     let mut out = Vec::new();
     let mut put = |n: u32| out.extend_from_slice(&n.to_le_bytes());

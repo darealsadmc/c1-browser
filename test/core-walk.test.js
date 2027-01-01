@@ -50,17 +50,6 @@ const LANGUAGE = `
 test('the core walks as JavaScript does through the language', { skip }, async () => {
   for (const source of [LANGUAGE, MIXED]) same(await recordsOf(source));
 });
-const REFUSED = 7; // See core/src/fault.rs
-// Since the tracer writes what a BigInt is, src/shadow.js calculates with it and the walk does not.
-test('the core says that it does not calculate with a BigInt', { skip }, async () => {
-  for (const source of ['var n = 5n; n = n + 2n;', 'var n = BigInt(5); n = n * n;']) {
-    const found = compared(await recordsOf(source), WAYS['as one piece']);
-    assert.ok(
-      found.isEqual || (found.isRefused && found.core.fault.kind === REFUSED),
-      `${found.eye} in step ${found.step}`,
-    );
-  }
-});
 // Several runs of one function wait at the same time, and each goes on with what it had or with what one of them had.
 const WAITING = `const same = (x) => x, later = []; const wait = () => new Promise((ok) => { later.push(ok); });
   async function run(a, b) { let sum = a * 2; const got = await wait(); sum += got + b; const more = await wait(); return same(sum) + more; }

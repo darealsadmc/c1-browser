@@ -12,7 +12,8 @@ use super::state::{Frame, Gives, Object, Skipped, State, CALL};
 use super::words::{What, Word};
 use super::Walk;
 use crate::fault::Fault;
-use crate::steps::{varint, zigzag};
+use crate::steps::{varint, zigzag, MOST_PIECES};
+use crate::value::big::Big;
 use crate::value::{number_of_text, CutText, Val, BEGINNING};
 
 const EXACT: u64 = 1 << 53;
@@ -64,9 +65,21 @@ impl<'a, E: Eyes> Walk<'a, E> {
                 let id = self.varint()? as usize;
                 self.state.by_object.get(id).copied().unwrap_or(Val::Undefined)
             }
-            8 => return Err(Fault::Refused("a BigInt")), // Its calculations are not here yet, and its pieces would follow
+            8 => self.big_int()?,
             _ => Val::Other,
         })
+    }
+    // How many pieces of 32 bits times 2, and 1 more for one below 0; then the pieces, the lowest first.
+    fn big_int(&mut self) -> Result<Val, Fault> {
+        let head = self.varint()?;
+        if head > MOST_PIECES * 2 + 1 {
+            return Err(Fault::Wrong("the length of a BigInt"));
+        }
+        let mut pieces = Vec::new();
+        for _ in 0..head / 2 {
+            pieces.push(self.varint()? as u32);
+        }
+        Ok(self.state.texts.big(Big::new(head % 2 == 1, pieces)))
     }
     fn word(&mut self) -> Result<Word, Fault> {
         let size = usize::try_from(self.varint()?).map_err(|_| Fault::Ends)?;
@@ -88,8 +101,10 @@ impl<'a, E: Eyes> Walk<'a, E> {
         let (what_word, about) = (self.word()?, self.word()?);
         let s = &mut self.state;
         let what = What::of(s.words.text(what_word).as_bytes());
-        s.objects.push(Object { id, what, what_word, about });
-        set(&mut s.by_object, id, Val::Object(s.objects.len() as u32 - 1));
+        if !s.is_known(&s.by_object, id) {
+            s.objects.push(Object { id, what, what_word, about });
+            set(&mut s.by_object, id, Val::Object(s.objects.len() as u32 - 1));
+        }
         s.newest = s.newest.max(id);
         if what == What::Array {
             let length = number_of_text(s.words.text(about));
@@ -121,7 +136,9 @@ impl<'a, E: Eyes> Walk<'a, E> {
             s.cuts.push(CutText { id: id as u64, length, beginning });
             Val::Cut(s.cuts.len() as u32 - 1)
         };
-        set(&mut s.by_text, id, v);
+        if !s.is_known(&s.by_text, id) {
+            set(&mut s.by_text, id, v);
+        }
         Ok(())
     }
 
@@ -327,12 +344,7 @@ impl<'a, E: Eyes> Walk<'a, E> {
         }
         s.frames.push(Frame {
             code,
-            registers: Vec::new(),
-            count: 0,
             acc,
-            next: 0,
-            last: None,
-            pending: None,
             id: s.position,
             given,
             passed: passed.clone(),
@@ -341,20 +353,8 @@ impl<'a, E: Eyes> Walk<'a, E> {
             newest: s.newest,
             since,
             ghosts: s.ghosts,
-            inner: 0,
-            scopes: Vec::new(),
-            withs: Vec::new(),
-            catches: Vec::new(),
-            thrown: None,
-            call: None,
-            entry: -1,
-            failed: None,
-            was: NONE,
-            returned: NONE,
-            entered: false,
-            is_ghost: false,
-            set: None,
             forms,
+            ..Frame::default()
         });
         s.ghosts = 0;
         let text = self.eyes.enter(&mut self.state);
@@ -550,7 +550,7 @@ impl<'a, E: Eyes> Walk<'a, E> {
         }))
     }
 }
-fn set(list: &mut Vec<Val>, id: u32, v: Val) {
+pub(super) fn set(list: &mut Vec<Val>, id: u32, v: Val) {
     let at = id as usize;
     if at >= list.len() {
         list.resize(at + 1, Val::Undefined);

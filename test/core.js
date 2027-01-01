@@ -4,6 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { Writer } from '../src/core.js';
 import { bothLongTexts } from '../src/long-texts.js';
 import { BUILT } from '../src/platform.js';
 import { codesOf, stepsOf } from '../src/shadow.js';
@@ -50,7 +51,11 @@ function constant(v) {
     bytes.writeDoubleLE(v, 1);
     return bytes;
   }
-  if (typeof v === 'bigint') return Buffer.of(7);
+  if (typeof v === 'bigint') {
+    const to = new Writer();
+    to.constant(v);
+    return Buffer.from(to.all());
+  }
   if (typeof v !== 'string') return Buffer.of(6);
   return Buffer.concat([Buffer.of(5), text(v)]);
 }

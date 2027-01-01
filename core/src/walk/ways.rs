@@ -331,6 +331,7 @@ pub fn named(v: Val, keys: &mut Keys, texts: &mut Texts) -> Option<Named> {
         Val::Text(_) => 0,
         Val::Number(_) => 1,
         Val::Undefined | Val::Null | Val::Bool(_) => 2,
+        Val::BigInt(_) => 3,
         _ => return None,
     };
     Some((kind, keys.of(v, texts)?))

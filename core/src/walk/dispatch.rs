@@ -49,7 +49,7 @@ type Path = u32; // Its place in `Paths`
 
 /// The ways through formulas to what they read, each once
 #[derive(Default)]
-struct Paths {
+pub(super) struct Paths {
     all: Vec<Rc<[u32]>>,
     known: HashMap<Rc<[u32]>, Path>,
     // How a walk came to a node: from which one before it, as which argument
@@ -76,7 +76,7 @@ impl Paths {
         self.all.len() as u32 - 1
     }
     /// Every read of a list or a text that a value was made of
-    fn reads(&mut self, s: &State, whole: N) -> Vec<(N, Path)> {
+    pub fn reads(&mut self, s: &State, whole: N) -> Vec<(N, Path)> {
         self.walks = self.walks.checked_add(1).unwrap_or_else(|| {
             self.seen.clear();
             1
@@ -110,7 +110,7 @@ impl Paths {
     }
 }
 // A handler has a number, or a name that is no word in the code but was read or put together, such as `'m' + n`.
-fn is_picked(s: &State, key: N) -> bool {
+pub(super) fn is_picked(s: &State, key: N) -> bool {
     match s.v(key) {
         Val::Number(_) => true,
         Val::Text(_) => s.nodes.get(key).op != Op::Const,
@@ -119,7 +119,7 @@ fn is_picked(s: &State, key: N) -> bool {
 }
 // What picked the object that a handler was taken out of, such as `handlers[n].run`, also when the object went through
 // other variables on the way.
-fn picker_of(s: &State, object: N) -> Option<N> {
+pub(super) fn picker_of(s: &State, object: N) -> Option<N> {
     let mut node = object;
     while node != NONE && s.nodes.get(node).op == Op::Cell {
         let key = s.nodes.arg(node, 1);
@@ -140,6 +140,7 @@ enum Opcode {
     Number(u64),
     Text(u32), // Its name in `Keys`
     Object(Holder),
+    BigInt(u32),
     Else(u8),
 }
 fn opcode(s: &mut State, v: Val) -> Opcode {
@@ -148,6 +149,7 @@ fn opcode(s: &mut State, v: Val) -> Opcode {
         Val::Text(_) => s.key(v).map_or(Opcode::Else(0), Opcode::Text),
         Val::Object(_) | Val::Cut(_) => s.id_of(v).map_or(Opcode::Else(0), Opcode::Object),
         Val::Bool(is) => Opcode::Else(1 + is as u8),
+        Val::BigInt(n) => Opcode::BigInt(n),
         Val::Undefined => Opcode::Else(3),
         Val::Null => Opcode::Else(4),
         Val::Other | Val::Thing(_) => Opcode::Else(5),
@@ -486,7 +488,7 @@ pub(super) struct Trace<'a> {
 }
 impl Trace<'_> {
     // Goes through it once and lets `look` see what came out, and whether it had to end early.
-    fn walk<E: Eyes, T>(
+    pub fn walk<E: Eyes, T>(
         &mut self,
         settings: &Settings,
         eyes: E,

@@ -97,9 +97,15 @@ impl<E: Eyes> Walk<'_, E> {
         if node != NONE && is_told(s.nodes.get(node)) && self.eyes.is_asked(s, of) {
             (node, is_known) = (NONE, false);
         }
+        let s = &mut self.state;
+        if node != NONE && v.is_plain() && !is_known {
+            s.is_unseen(v);
+        }
+        let is_old = is_known && held.is_some_and(|held| s.is_old(held.epoch)) && !self.is_kept(node, cell);
+        let s = &mut self.state;
         // An earlier read of the same place says how the address was found then. Two operands can name one by chance.
         let is_other = |node: &Node| s.settings.is_precise && is_read(node) && node.args[1] != key && !is_const;
-        let is_needed = !is_known || held.is_some_and(|held| s.is_old(held.epoch)) || is_other(s.nodes.get(node));
+        let is_needed = !is_known || is_old || is_other(s.nodes.get(node));
         let read = Node { cell, ..Node::two(Op::Cell, object, key, v) };
         let is_every = self.eyes.is_every_read();
         // Whether it can be another place the next time, and whether it was found by another object or key before.
@@ -230,7 +236,7 @@ impl<E: Eyes> Walk<'_, E> {
             }
         }
         let mut kept = node;
-        if let Some(kind) = s.entries_of(target).filter(|_| v.is_plain()) {
+        if let Some(kind) = s.entries_of(target).filter(|_| v.is_plain() && !matches!(v, Val::BigInt(_))) {
             let made = s.worked(kind, v);
             if !s.is_same(made, v) || !s.fits(node, kind) {
                 kept = s.add(Node::one(kind, node, made));
@@ -316,25 +322,8 @@ impl<E: Eyes> Walk<'_, E> {
         let (Some(inner), Some(id)) = (s.inners.get(&cell).copied(), s.id_of(v)) else { return };
         s.inners.remove(&cell);
         s.name_in(id, None);
-        let code = s.code;
-        if self.is_filled(cell, v) {
-            return;
-        }
-        for entry in &code.inners[inner as usize].entries {
-            match entry.kept {
-                Kept::Inner(inner) => {
-                    if let Some(key) = self.state.key(entry.key) {
-                        self.keeps(Place::new(id, key), inner);
-                    }
-                }
-                Kept::Plain(value) => {
-                    let s = &mut self.state;
-                    if let Some(key) = s.key(entry.key) {
-                        s.put_value(Place::new(id, key), value);
-                        s.name_in(id, Some(key));
-                    }
-                }
-            }
+        if !self.is_filled(cell, v) {
+            self.state.has_inner(id, inner);
         }
     }
     /// The entries of a literal that are there once the field `after` is written, or from the start
@@ -380,14 +369,20 @@ impl<E: Eyes> Walk<'_, E> {
         let (object, key) = (s.constant(object), s.constant(Val::Number(n)));
         s.add(Node { cell, from, ..Node::two(Op::Cell, object, key, held.v) })
     }
+    /// Whether a node of an earlier stretch says how its value was made all the same. `cell`: the place that is read now
+    pub(super) fn is_kept(&mut self, node: N, cell: Place) -> bool {
+        let rule = self.state.keep;
+        rule != 0 && self.eyes.keeps(&mut self.state, rule, node, cell)
+    }
     // What apply() reads out of a list.
     fn held_in(&mut self, list: N, id: Holder, n: usize) -> N {
         let s = &mut self.state;
         let cell = Place::new(id, n as Key);
         let Some(held) = s.held_now(cell) else { return NONE };
-        if held.node != NONE && !s.is_old(held.epoch) {
+        if held.node != NONE && (!s.is_old(held.epoch) || self.is_kept(held.node, Place::NONE)) {
             return held.node;
         }
+        let s = &mut self.state;
         let key = s.constant(Val::Number(n as f64));
         s.add(Node { cell, ..Node::two(Op::Cell, list, key, held.v) })
     }

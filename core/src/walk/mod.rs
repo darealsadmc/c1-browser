@@ -6,6 +6,7 @@
 
 mod accessors;
 pub mod before_run;
+pub mod begin;
 pub mod book;
 mod by_name;
 mod calls;
@@ -29,15 +30,19 @@ mod given;
 mod helped;
 pub mod host;
 mod kept;
+mod lift;
 pub mod list_changes;
 mod memory;
 mod moved;
 mod names;
 pub mod node;
+pub mod one_name;
 mod own;
 pub mod place;
 mod remembered;
 mod run;
+pub mod same_code;
+pub mod scope_copies;
 pub mod search;
 pub mod state;
 mod unproven;
