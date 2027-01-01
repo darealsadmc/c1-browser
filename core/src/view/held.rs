@@ -482,6 +482,11 @@ impl View {
         let role = self.roles.iter().find(|role| role.slot == slot).map_or("unknown", |role| role.role);
         (slot, role)
     }
+    /// The address of a step, if there are so many
+    pub fn address(&self, n: usize) -> Option<f64> {
+        let states = &self.moments.held().states;
+        (n < states.len()).then(|| states.address(n))
+    }
     /// Which step was going on at a step of V8, for what follows the values of the whole script. Nothing if other code
     /// of the page ran. A run stands still while one of its instructions calls something, so the innermost run is the
     /// one that did it. `stepOf()` of src/vm-sent.js

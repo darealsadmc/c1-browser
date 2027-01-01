@@ -40,6 +40,7 @@ function answerOf(view, [what, ...of]) {
   }
   if (what === 'step') return view.step(of[0], { open: of[1], after: of[2], cells: of[3] });
   if (what === 'going on') return of[0].map((at) => stepOf(view, at));
+  if (what === 'address') return of[0] < view.states.length ? view.states.step(of[0]).pc : null;
   if (what === 'ran in') return ranIn(view, of[0]);
   if (what === 'value') return view.value(of[0], of[1], { after: of[2], limit: of[3] });
   return view[what](...of);
@@ -63,11 +64,11 @@ function questionsFor(view) {
   const spread = Array.from({ length: 200 }, (_, n) => Math.floor((n * until) / 199));
   const ends = view.lifted.runs.flatMap((run) => [run.until, run.until + 1]).filter(Number.isInteger);
   asked.push(['going on', spread], ['ran in', spread], ['ran in', [...ends, ...spread, ...spread].reverse()]);
-  asked.push(['ran in', []]);
+  asked.push(['ran in', []], ['address', length]);
   for (const [k, n] of at.entries()) {
     const { values } = view.step(n);
     const objects = values.flatMap(({ object }) => (object && object < FIRST_BOX ? [object] : []));
-    asked.push(['step', n], ['step', n, objects.slice(0, 2), 1, 3]);
+    asked.push(['address', n], ['step', n], ['step', n, objects.slice(0, 2), 1, 3]);
     asked.push(['changes', n, 'last'], ['changes', n, 'here'], ['changes', n, at[(k + 3) % at.length]]);
     const slots = values.flatMap(({ slot, name, cells }) =>
       cells ? cells.map(({ key }, j) => (j % 2 ? `${name}[${key}]` : `${slot}.${key}`)) : [slot],

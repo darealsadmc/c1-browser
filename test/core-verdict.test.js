@@ -17,11 +17,6 @@ const otherOf = (lifted) => {
   return { ...lifted, steps, runs };
 };
 const aboutOf = ({ cut, total, dispatch }) => ({ cut, total, picker: dispatch.code, count: dispatch.count });
-const told = (s) => [
-  ...[s.verdict, s.why, s.same, s.back, s.hasOperands, s.isText, s.isLoose],
-  ...[s.isOneByOne, s.programs],
-];
-
 const INPUT = [9, 14, 3, 27, 8, 1, 30, 22, 5];
 const more = Object.entries({ ...yes, ...no }).map(([name, source]) => [name, source(INPUT)]);
 
@@ -32,8 +27,8 @@ test('what is a VM, a list or a parser is the same in Rust', { skip: skip || noC
     (lifted) => liftOf(fresh(lifted), { ...aboutOf(lifted), other: JSON.parse(liftOf(fresh(otherOf(lifted)))) }),
     (lifted) => {
       const { signs, work, share, missing, kind } = signsOf(lifted, lifted.dispatch);
-      const compared = told(isVm(lifted, otherOf(lifted)));
-      return [tieOf(lifted), compared, told(signs), work, share, missing, kind, elsewhereText(work)];
+      const compared = isVm(lifted, otherOf(lifted));
+      return [tieOf(lifted), compared, signs, work, share, missing, kind, elsewhereText(work)];
     },
     // Nothing in it picks code by a number.
     { more, without: ['sort'] },

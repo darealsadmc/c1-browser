@@ -37,6 +37,7 @@ pub fn answer(all: &mut Formulas, view: &mut View, asked: &[Json]) -> Result<Out
             let steps = asked.get(1).and_then(Json::list).unwrap_or(&[]).iter().filter_map(Json::count);
             view.ran_in(&steps.map(|at| at as f64).collect::<Vec<_>>())
         }
+        "address" => view.address(need(1)?).into(),
         "value" => view.value(all, text(1)?, need(2)?, count(3).unwrap_or(0), count(4).unwrap_or(100))?,
         "origin" => view.origin(all, text(1)?, need(2)?)?,
         "uses" => view.uses(all, text(1)?, need(2)?)?,

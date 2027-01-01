@@ -200,6 +200,7 @@ export async function liftedFrom(script, withCopy = false) {
   return dispatch ? lift(records, dispatch) : null;
 }
 
+/** `below(n)`: a random number below n */
 export function randomFrom(seed) {
   let state = seed;
   return (n) => {
