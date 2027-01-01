@@ -192,7 +192,7 @@ export class OpenVm {
   opcodes(run, other = null, opcode = undefined) {
     return this.#ofRun('opcodes', run, other, ...(opcode === undefined ? [] : [String(opcode)]));
   }
-  /** What it looks like: { purpose, reasons, uses } */
+  /** What it looks like: { purpose, reasons, uses, around }, without `around` if the program itself sent something */
   purpose(run, other = null) {
     return this.#ofRun('purpose', run, other);
   }
@@ -220,10 +220,6 @@ export class OpenVm {
   /** The opcodes that ran, and for the explained ones what they do in a form that another build of it has too */
   get shapes() {
     return this.#once('shapes');
-  }
-  /** What the code around it sent of what it gave */
-  get around() {
-    return this.#once('sent around');
   }
   /** Functions that ran and that nobody watched: Map of name -> how often */
   get unwatched() {

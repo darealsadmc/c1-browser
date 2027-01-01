@@ -153,7 +153,7 @@ const likeOne = (vm) => {
     }));
 };
 
-const verbs = {
+export const verbs = {
   values(vm) {
     const { steps, with_formulas, runs, changes, roles } = vm.meta;
     const rows = roles.map(({ role, name, slot, sure, why, uses }) => ({ role, confidence: sure, uses, why, data: fromPage('script', { name, slot }) })); // prettier-ignore
