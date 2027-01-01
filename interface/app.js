@@ -1375,8 +1375,8 @@ function drawNavigator() {
 }
 // A second press on the same one shows all of them again. A view that no filter changes gives way to one it does.
 function onlySource(words) {
-  app.set({ source: app.state.source === words ? '' : words });
   if (['Code', 'Bytes', ...UNFILTERED].includes(app.state.tab)) app.open('Network');
+  app.set({ source: app.state.source === words ? '' : words });
 }
 
 // A part of the filter that cannot be understood is marked and not used.
@@ -1721,10 +1721,11 @@ function drawPlace() {
 }
 // Up and down go through the table the chosen row is in.
 function step(by) {
-  for (const [name, { rows, attributes }] of inView()) {
+  const tables = inView();
+  for (const [name, { rows, attributes }] of tables) {
     const all = rows.map((r) => attributes?.(r) ?? {});
     const at = all.findIndex((a) => a.chosen);
-    if (at < 0 && inView().length > 1) continue;
+    if (at < 0 && tables.length > 1) continue;
     const next = Math.max(0, Math.min(all.length - 1, at + by));
     if (!all.length || next === at) return;
     const { chosen, ...data } = all[next];

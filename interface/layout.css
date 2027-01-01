@@ -25,7 +25,7 @@
 .found [role="option"] > :first-child { flex: 0 1 auto; }
 .found [role="option"] > :last-child { flex: 0 1 auto; max-width: 55%; }
 #naved::before { clip-path: polygon(0 5%, 34% 5%, 34% 95%, 0 95%, 0 5%, 46% 5%, 46% 21%, 100% 21%, 100% 5%, 46% 5%, 46% 42%, 100% 42%, 100% 58%, 46% 58%, 46% 42%, 46% 79%, 100% 79%, 100% 95%, 46% 95%, 46% 5%); }
-/* The list of views. Folded and in the sidebar only its icons are there. */
+/* The list of views. Folded and in a side panel only its icons are there. */
 #tabs { position: relative; display: flex; flex: 0 1 auto; flex-direction: column; gap: 6px; width: 40px; min-height: 120px; padding: 5px; overflow: hidden auto; scrollbar-width: none; }
 #tabs:has(+ [hidden]) { flex-grow: 1; }
 #tabs .part { display: grid; }

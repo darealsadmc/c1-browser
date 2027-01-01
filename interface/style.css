@@ -509,7 +509,7 @@ body:not(.below) .arrange::before { transform: rotate(-90deg); }
   .request-head .back { height: 18px; margin-left: -8px; }
   .labels { display: flex; max-width: none; }
   .labels > :last-child { min-width: 0; }
-  .acts { flex-direction: column; align-items: start; margin-left: -8px; }
+  .acts { flex-flow: row wrap; margin-left: -8px; }
   .halves { display: block; margin: 0 -14px; }
   .halves > .edge { display: none; }
   .halves > .got, .halves > .third { margin-top: 12px; border: 0; }
