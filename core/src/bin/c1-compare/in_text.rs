@@ -9,7 +9,7 @@ use c1_core::walk::code;
 use c1_core::walk::in_text::{self, InText, Known, Use};
 use std::fs;
 
-fn told(InText { known, is_closed }: &InText) -> String {
+fn told(InText { known, is_closed, .. }: &InText) -> String {
     let text = |one: &str| quoted(&one.encode_utf16().collect::<Vec<_>>());
     let taken = |Use { name, level, slot, is_written, is_fixed }: &Use| {
         format!("[{},{level},{slot},{is_written},{is_fixed}]", text(name))

@@ -39,3 +39,15 @@ const KEPT = 'const l = mk(y); const a = l.pop(), b = l.pop(); l.push(a, b); r[t
 const EACH = 'function mk(n) { const l = []; [1, 2, 3].forEach((i) => { if (i <= n) l.push(i * 2); }); return l; }';
 reads(AWAY, EACH, IS_RIGHT);
 reads(KEPT, EACH, IS_RIGHT);
+
+// #602: a function of the interpreter that calls itself goes as deep as its input says.
+const AGAIN = {
+  'r[t] = f(y);': 'function f(n) { let s = 0; for (let i = 0; i < n; i++) s += i; return n > 0 ? s + f(n - 1) : s; }',
+  'r[t] = f(y) * 2;': 'function f(n) { return n < 2 ? n : f(n - 1) + f(n - 2); }',
+  'r[t] = f(y) * f(y + 1);': 'const f = (n) => (n > 0 ? n + f(n - 1) : 0);',
+  'r[t] = f("ab" + y);': 'function f(s) { return s ? f(s.slice(1)) + s[0] : ""; }',
+  'r[t] = f(y).join();': 'function f(n) { return n > 0 ? [...f(n - 1), n] : []; }',
+  'r[t] = (y > 3 ? f : g)(y);':
+    'function f(n) { return n > 0 ? n + f(n - 1) : 0; } function g(n) { return n > 0 ? n * g(n - 1) : 1; }',
+};
+for (const [does, has] of Object.entries(AGAIN)) reads(does, has, IS_RIGHT);

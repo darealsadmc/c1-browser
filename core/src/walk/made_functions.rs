@@ -14,7 +14,7 @@ use super::code::{Code, Function};
 use super::in_text::{InText, Known};
 use super::node::{Op, N, NONE};
 use super::place::{Holder, Place};
-use super::state::{Called, State};
+use super::state::{Called, Frame, State};
 use super::words::What;
 use crate::value::Val;
 use std::cell::RefCell;
@@ -52,6 +52,8 @@ pub struct MadeFunctions {
     origins: HashMap<Place, bool>,          // Variable -> whether what a handler put there belongs to the interpreter
     is_settled: bool,
     asked: HashSet<u32>,
+    repeated: HashSet<u32>,     // They called themselves while an instruction ran
+    with_objects: HashSet<u32>, // They got an object, or gave one that was there before
 }
 impl MadeFunctions {
     pub fn new(code: &Code, in_text: Rc<[InText]>) -> Self {
@@ -80,6 +82,41 @@ impl MadeFunctions {
     /// Whether calls of this function stay calls
     pub fn stays_whole(&self, function: u32) -> bool {
         self.asked.contains(&function) && self.known(function).is_some_and(|known| known.is_whole)
+            || self.repeated.contains(&function)
+    }
+    /// How often a function calls itself is for its input to say, so no formula of what it did holds for another one.
+    /// One that does the same wherever it stands is a part of the program as it is, if it got only plain values: what it
+    /// did with an object could not be followed.
+    fn notes_repeated(&mut self, s: &State, is_interpreter: bool) {
+        let Some((f, others)) = s.frames.split_last().filter(|_| crate::repairs::are_on()) else { return };
+        let number = s.function(f).number;
+        if f.given.iter().skip(1).any(|v| v.is_ref()) {
+            self.with_objects.insert(number);
+        }
+        // #602
+        if !is_interpreter && self.home_of(f.code).is_some() && others.iter().any(|other| other.code == f.code) {
+            self.repeated.insert(number);
+        }
+    }
+    fn home_of(&self, code: u32) -> Option<u32> {
+        self.in_text.get(code as usize)?.home
+    }
+    /// Whether a function that does the same wherever it stands was found in the variable that has nothing else
+    pub fn is_at_home(&self, s: &State, found: N, code: u32) -> bool {
+        if found == NONE {
+            return false;
+        }
+        let node = s.nodes.get(found);
+        node.op == Op::Cell
+            && s.what(s.v(node.args[0])) == Some(What::Scope)
+            && self.home_of(code) == Some(node.cell.key())
+    }
+    /// What a function gave. A new object is only made by what runs in it, so the program can have it from there too.
+    pub fn gave(&mut self, s: &State, gone: &Frame) {
+        let v = if gone.acc == NONE { return } else { s.v(gone.acc) };
+        if v.is_ref() && s.id_of(v).is_none_or(|id| id <= gone.newest) {
+            self.with_objects.insert(s.function(gone).number);
+        }
     }
     pub fn calls_stay(&self, s: &State, v: Val) -> bool {
         self.number_of(s, v).is_some_and(|function| self.stays_whole(function))
@@ -107,8 +144,9 @@ impl MadeFunctions {
         self.made.insert(id, self.all.len());
         self.all.push(Made { function, scopes: own, found, by: f.forms.made, inner: f.inner, maker });
     }
-    /// The last function begins: is it one of these, or was it called by one?
-    pub fn enter(&mut self, s: &mut State) {
+    /// The last function begins: is it one of these, or was it called by one? `is_interpreter`: it runs instructions.
+    pub fn enter(&mut self, s: &mut State, is_interpreter: bool) {
+        self.notes_repeated(s, is_interpreter);
         let Some((f, others)) = s.frames.split_last() else { return };
         let (of, caller) = (s.function(f), others.last());
         let call = caller.and_then(|caller| caller.call.as_deref());
@@ -239,6 +277,7 @@ impl MadeFunctions {
             self.refused.extend(more);
         }
         self.asked = &made - &self.refused;
+        self.repeated = &self.repeated - &self.with_objects;
     }
 
     // ---- What the second one asks

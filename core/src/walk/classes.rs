@@ -4,7 +4,7 @@
 use super::code::Slot;
 use super::eyes::Eyes;
 use super::node::{Kind, Node, Op, N, NONE};
-use super::state::Called;
+use super::state::{Called, Pending};
 use super::words::{What, Word};
 use super::Walk;
 use crate::fault::Fault;
@@ -57,6 +57,25 @@ impl<E: Eyes> Walk<'_, E> {
         s.forms.chains.push((node, parents.into()));
         s.frame()?.forms.parents = node;
         self.put(register, node)
+    }
+    /// The function that begins stays a call. If the script has it under a name that nothing else ever gets, the program
+    /// has it under that name too, and not as something that it was given.
+    pub(super) fn names_callee(&mut self, call: &Called, code: u32) {
+        let s = &mut self.state;
+        let passes = matches!(s.words.text(call.name), "apply" | "call");
+        let found = if passes { call.receiver } else { call.callee };
+        if !self.eyes.is_at_home(s, found, code) {
+            return;
+        }
+        let named = s.constant(s.v(found));
+        let (callee, receiver) = if passes { (call.callee, named) } else { (named, call.receiver) };
+        let call = Rc::new(Called { callee, receiver, ..call.clone() });
+        if let Some(caller) = s.frames.last_mut() {
+            if let Some(Pending::Call(known)) = &mut caller.pending {
+                *known = call.clone();
+            }
+            (caller.call, caller.failed) = (Some(call.clone()), Some(call));
+        }
     }
     /// Which of the constructors above it was shows in the function that begins.
     pub(super) fn picks_parent(&mut self, code: u32) -> Result<(), Fault> {

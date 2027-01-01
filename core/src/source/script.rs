@@ -1,8 +1,8 @@
 //! A script with all that is read in its text more than once: its tree, its variables and where the functions are that
 //! V8 names in a recording.
 
-use super::scopes::{is_function, Scopes};
-use super::tree::{is, Field, Id, Kind, Tree, What};
+use super::scopes::{is_function, Scopes, VariableId};
+use super::tree::{is, Field, Id, Kind, Tree, What, NONE};
 use super::{parse, Read};
 use crate::value::{big::Big, is_space, text_of_number};
 use std::collections::HashMap;
@@ -52,6 +52,19 @@ impl<'a> Script<'a> {
             is_plain && head.contains(first) && (!is_arrow || head.trim() == "async")
         };
         self.functions.get(&end)?.iter().copied().find(begins)
+    }
+    /// The variable that has a function from its declaration on and never anything else: `function f() {}`, and
+    /// `const f = () => {}` if nothing writes to it
+    pub fn variable_with(&self, function: Id) -> Option<VariableId> {
+        let own = self.tree.get(function, Field::id);
+        let declared = || {
+            let up = self.scopes.above[function as usize];
+            let is_it = up != NONE && self.tree.get(up, Field::init) == Some(function);
+            self.tree.get(up, Field::id).filter(|_| is_it)
+        };
+        let variable = self.scopes.variable_of(own.or_else(declared)?)?;
+        let about = self.scopes.variable(variable);
+        (about.writes.is_empty() && about.declared.len() == 1 && !about.is_caught).then_some(variable)
     }
     /// What V8 runs as one function between the two: a function, the script, or the values of the fields that every
     /// object of a class gets, or those of the class itself with its `static { }`.

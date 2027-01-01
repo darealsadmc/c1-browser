@@ -330,8 +330,12 @@ impl<'a, E: Eyes> Walk<'a, E> {
         (forms.from, forms.formals, forms.found_at) = (from, values.len(), self.state.epoch);
         if let Some(caller) = self.state.top() {
             let call = caller.call.clone();
+            let is_outside = caller.forms.outside;
             forms.outside =
-                caller.forms.outside || call.is_some_and(|call| self.eyes.outside(&mut self.state, &call, code));
+                is_outside || call.as_ref().is_some_and(|call| self.eyes.outside(&mut self.state, call, code));
+            if let Some(call) = call.filter(|_| forms.outside && !is_outside) {
+                self.names_callee(&call, code);
+            }
         }
         let s = &mut self.state;
         // `this` and every argument, also those without a parameter, which only the caller shows.

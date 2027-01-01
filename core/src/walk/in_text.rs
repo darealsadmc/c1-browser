@@ -62,6 +62,8 @@ pub struct InText {
     pub known: Option<Known>, // None if it has to be left as it is
     /// Whether it does the same wherever it stands
     pub is_closed: bool,
+    /// The place in its scope of the variable that has it, if it needs nothing from outside but this variable
+    pub home: Option<u32>,
 }
 
 /// Of all functions, in their order in `Code`, out of the texts that `writeScripts` in src/core.js writes
@@ -93,7 +95,7 @@ pub(super) fn of_all(code: &Code, texts: &[(Option<u32>, Option<Script>)]) -> Rc
         let Some(node) = asked.at(function.start, function.end) else { return InText::default() };
         // Where a text begins nobody can tell a function from the script.
         let known = if function.start > 0 { asked.known(code, &by_start, function, node) } else { None };
-        InText { known, is_closed: asked.is_closed(node) }
+        InText { known, is_closed: asked.is_closed(node), home: asked.home(node) }
     };
     code.functions.iter().map(of).collect()
 }
@@ -271,22 +273,26 @@ impl<'a> Asked<'a> {
             if !seen.insert(node) {
                 continue;
             }
-            let is_body = is_function(self.kind(node));
-            if self.is_class(node) || is_body && self.is_odd(node) {
-                return None;
-            }
-            // Without strict rules, a function in a block has a variable in the function around it as well.
-            if !is_body
-                && self.script.scopes.names(scope).any(|id| self.script.scopes.variable(id).made == Made::Function)
-            {
-                return None;
-            }
-            let shared = self.shared(scope);
+            let shared = self.places_in(scope)?;
             if !shared.is_empty() {
                 out.push(shared);
             }
         }
         Some(out)
+    }
+    /// The same as `shared`, or None where V8 makes other scopes
+    fn places_in(&mut self, scope: ScopeId) -> Option<Rc<[VariableId]>> {
+        let node = self.script.scopes.node(scope);
+        let is_body = is_function(self.kind(node));
+        if self.is_class(node) || is_body && self.is_odd(node) {
+            return None;
+        }
+        // Without strict rules, a function in a block has a variable in the function around it as well.
+        let has_function = |id: VariableId| self.script.scopes.variable(id).made == Made::Function;
+        if !is_body && self.script.scopes.names(scope).any(has_function) {
+            return None;
+        }
+        Some(self.shared(scope))
     }
     /// Whether `this` or `arguments` at this place are those of a function that stands in this one or is it
     fn is_own(&self, function: Id, id: Id) -> bool {
@@ -337,14 +343,28 @@ impl<'a> Asked<'a> {
     /// Whether the function does the same wherever it stands. A method is none for itself, and what `this` is alone,
     /// without an object, hangs on the rules of the script.
     fn is_closed(&self, function: Id) -> bool {
+        self.is_closed_but_for(function, None)
+    }
+    /// The same if it may use one variable from outside
+    fn is_closed_but_for(&self, function: Id, variable: Option<VariableId>) -> bool {
         let is_bound = |id: Id| match self.kind(id) {
             Kind::ThisExpression => self.script.tree.get(self.above(id), Field::object) != Some(id),
             Kind::MetaProperty | Kind::PrivateIdentifier => true,
             _ => self.script.scopes.stands(id) == Stands::Outside && self.is_named(id, "arguments"),
         };
         !self.is_method(function)
-            && self.uses(function).is_some_and(|uses| uses.is_empty())
+            && self.uses(function).is_some_and(|uses| uses.iter().all(|(one, _)| Some(*one) == variable))
             && !self.script.tree.walk(function).into_iter().any(is_bound)
+    }
+    fn home(&mut self, function: Id) -> Option<u32> {
+        let variable = self.script.variable_with(function)?;
+        if !self.is_closed_but_for(function, Some(variable)) {
+            return None;
+        }
+        let scope = self.script.scopes.variable(variable).scope;
+        self.script.scopes.around(scope)?; // Variables of the page have no such place.
+        let at = self.places_in(scope)?.iter().position(|one| *one == variable)?;
+        Some(FIRST_SLOT + u32::try_from(at).ok()?)
     }
     fn is_method(&self, function: Id) -> bool {
         let node = self.script.tree.node(function);
