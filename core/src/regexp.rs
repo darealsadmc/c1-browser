@@ -635,6 +635,10 @@ impl RegExp {
         }
         Ok(None)
     }
+    /// Where a search goes on that found an empty text there
+    pub fn behind(&self, text: &[u16], at: usize) -> usize {
+        self.read(text, at, false).map_or(at + 1, |(_, behind)| behind)
+    }
     // The letter there, and the place behind it, or the one before it when it goes backwards. Between the halves of a
     // letter there is none.
     fn read(&self, text: &[u16], at: usize, is_back: bool) -> Option<(u32, usize)> {

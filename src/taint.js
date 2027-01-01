@@ -6,6 +6,7 @@
 import { Buffer } from './platform.js';
 import { patternOf } from './patterns.js';
 import { outputsOf, row, ruleOf } from './bytecodes.js';
+import { followFrom } from './core.js';
 import { parsedJson } from './exact-json.js';
 import { OTHER, Ref, Shadow, isCode, isSame, stepsOf } from './shadow.js';
 import { Bytes, kindOfClass, kindOfMethod, widthOf } from './taint-bytes.js';
@@ -61,8 +62,16 @@ export const threadsOf = (records) => [
 // many values may wait for their sources at the same time. `watch` is told what happens, as Taint says, and before
 // that begin(taint). `ended`, in words, says where it stopped when a trace needs more memory or time than `limits` of
 // src/limit.js allow. What was handed out before that is all there.
-export function follow(records, thread = threadsOf(records)[0], { wanted, most = MOST_OPEN, watch, limits } = {}) {
+//
+// The core answers when it is there, for all who neither watch, choose nor set an end of their own.
+export function follow(records, thread = threadsOf(records)[0], options = {}) {
   const mine = records.filter((r) => `${r.process}:${r.stream}` === thread);
+  const { wanted, watch, limits, most } = options;
+  const isAlone = !wanted && !watch && !limits;
+  return (isAlone && followFrom(mine, { most })) || followInJavaScript(mine, options);
+}
+/** The same for the records of one thread, and never from the core. */
+export function followInJavaScript(mine, { wanted, most = MOST_OPEN, watch, limits } = {}) {
   const taint = new Taint(mine, wanted, most, watch);
   watch?.begin(taint);
   const { shadow } = taint;

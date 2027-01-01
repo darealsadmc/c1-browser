@@ -63,6 +63,11 @@ pub fn dispatcher(question: &[u8], host: &dyn Host) -> Result<Vec<u8>, Fault> {
     walk::search::dispatcher(question, host)
 }
 
+/// What a script handed to the outside, and where each piece of it came from.
+pub fn follow(question: &[u8], host: &dyn Host) -> Result<Vec<u8>, Fault> {
+    taint::follow::follow(question, host)
+}
+
 /// What each instruction of a VM did, or nothing if none ran. src/core.js writes the question.
 pub fn lift(question: &[u8], host: &dyn Host) -> Result<Option<(formula::Formulas, lifted::Lifted)>, Fault> {
     walk::search::lifted(question, host)

@@ -8,7 +8,16 @@ pub trait Host {
     /// Hears how far it is, `at` in the trace and in which step, and says whether to go on. `look`: which of several
     /// walks through the same trace this is, from 0.
     fn goes_on(&self, look: u32, at: usize, step: u64) -> bool;
+    /// What searches with a pattern that core/src/regexp.rs does not know. A host without JavaScript has nothing.
+    fn finder(&self) -> Finder {
+        |_, _, _, _| None
+    }
 }
+/// Where JavaScript itself finds a pattern with these flags in a text, up to so many times: for each time the number of
+/// its groups, the whole counted as one, and where each begins and ends, or twice NOWHERE
+pub type Finder = fn(&[u16], &str, &[u16], usize) -> Option<Vec<u32>>;
+/// A group of a pattern that found nothing
+pub const NOWHERE: u32 = u32::MAX;
 /// Steps that lie in this program
 impl Host for &[u8] {
     fn read(&self, at: usize, to: &mut [u8]) {

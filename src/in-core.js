@@ -4,15 +4,28 @@
 import { begins, outside } from './limit.js';
 import { Buffer, collect, CORE_KEEPS, coreAt, readCore } from './platform.js';
 
-const VERBS = ['decoders', 'dispatcher'];
+const VERBS = ['decoders', 'dispatcher', 'follow'];
+const NOWHERE = 2 ** 32 - 1; // For a group of a pattern that found nothing
 let known = { at: null, module: null }; // The core that was read last
 let idle = null; // One that has nothing to do
 let now = null; // What is worked on: { steps, goesOn }
 
+// Where a pattern finds something, for one that core/src/regexp.rs does not know: for each time how many groups it has,
+// the whole counted as one, and where each begins and ends.
+function placesOf(pattern, flags, text, most) {
+  const out = [];
+  let times = 0;
+  for (const { indices } of text.matchAll(new RegExp(pattern, `${flags.replace(/[dg]/g, '')}dg`))) {
+    out.push(indices.length, ...indices.flatMap((place) => place ?? [NOWHERE, NOWHERE]));
+    if (++times >= most) break;
+  }
+  return out;
+}
 function begun(at) {
   if (known.at !== at) {
     [known, idle] = [{ at, module: new WebAssembly.Module(readCore(at)) }, null];
   }
+  let places = [];
   const { exports } = new WebAssembly.Instance(known.module, {
     c1: {
       read(from, to, size) {
@@ -23,6 +36,19 @@ function begun(at) {
         const part = (at >>> 0) / (now.steps.length || 1);
         const text = `step ${step} of the trace, ${Math.floor(part * 100)} % of it`;
         return now.goesOn(look, { text, part }, exports.memory.buffer.byteLength) ? 1 : 0;
+      },
+      finds(pattern, a, flags, b, text, c, most) {
+        const read = (from, size, kind) => Buffer.from(exports.memory.buffer, from >>> 0, size >>> 0).toString(kind);
+        try {
+          places = placesOf(read(pattern, a * 2, 'utf16le'), read(flags, b), read(text, c * 2, 'utf16le'), most >>> 0);
+        } catch {
+          return -1; // V8 cannot read this pattern either, or has no room to search with it
+        }
+        return places.length;
+      },
+      found(to) {
+        new Uint32Array(exports.memory.buffer, to >>> 0, places.length).set(places);
+        places = [];
       },
     },
   });

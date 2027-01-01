@@ -55,6 +55,16 @@ impl Part {
     }
 }
 
+/// What a set says beside its sources, when it stands for one letter of a text
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Note {
+    /// btoa made this letter, the one with this place among its four, of the last bits of a byte and the first ones of
+    /// the next.
+    Half { at: u8, high: Set, low: Set },
+    /// The text was put together of so many letters, and nobody knows which one is of what.
+    Loose(usize),
+}
+
 /// The number of a set. It is given to another set once `Sets::swept` was told that nobody needs this one.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Set(u32);
@@ -68,6 +78,8 @@ pub struct Sets {
     /// None: its number is free. The parts are ordered, and no source is there twice.
     all: Vec<Option<Box<[Part]>>>,
     by_hash: HashMap<u64, Vec<Set>>,
+    /// Of sets that are there once more for one letter
+    notes: HashMap<Set, Note>,
     free: Vec<Set>,
     marks: Vec<bool>,
     /// By name, how strong it is in the set that is being joined, or 0
@@ -81,6 +93,7 @@ impl Default for Sets {
             by_name: HashMap::new(),
             all: vec![Some(Box::default())],
             by_hash: HashMap::new(),
+            notes: HashMap::new(),
             free: Vec::new(),
             marks: Vec::new(),
             strongest: Vec::new(),
@@ -133,12 +146,59 @@ impl Sets {
         }
         let set = self.free.pop().unwrap_or(Set(self.all.len() as u32));
         same.push(set);
+        self.put(set, parts);
+        set
+    }
+    fn put(&mut self, set: Set, parts: Vec<Part>) {
         let parts = Some(parts.into_boxed_slice());
         match self.all.get_mut(set.0 as usize) {
             Some(place) => *place = parts,
             None => self.all.push(parts),
         }
-        set
+    }
+    /// The same sources once more, for a letter of which more is known. An empty set says nothing more.
+    pub fn noted(&mut self, set: Set, note: Note) -> Set {
+        if set == Set::EMPTY {
+            return set;
+        }
+        let own = self.free.pop().unwrap_or(Set(self.all.len() as u32));
+        self.put(own, self.parts(set).to_vec());
+        self.notes.insert(own, note);
+        own
+    }
+    pub fn note(&self, set: Set) -> Option<Note> {
+        self.notes.get(&set).copied()
+    }
+    /// Whether they have the same sources, whatever else is noted
+    pub fn is_same(&self, a: Set, b: Set) -> bool {
+        a == b || self.parts(a) == self.parts(b)
+    }
+    pub fn union(&mut self, a: Set, b: Set) -> Set {
+        if a == b || b == Set::EMPTY {
+            return a;
+        }
+        if a == Set::EMPTY {
+            return b;
+        }
+        self.joined(None, &[(a, Input::Value), (b, Input::Value)], Set::EMPTY)
+    }
+    /// The same sources, each as `how` says it
+    pub fn changed(&mut self, set: Set, how: impl Fn(Name, How) -> How) -> Set {
+        let parts = self.of(set).map(|(name, was)| Part::new(name, how(name, was))).collect();
+        self.number_of(parts)
+    }
+    /// Those for which `is_kept` says yes
+    pub fn only(&mut self, set: Set, is_kept: impl Fn(Name, How) -> bool) -> Set {
+        let parts = self.parts(set);
+        let some: Vec<_> = parts.iter().copied().filter(|part| is_kept(part.name(), part.how())).collect();
+        if some.len() == parts.len() {
+            return set;
+        }
+        self.number_of(some)
+    }
+    /// What it says of the value that these sources pick
+    pub fn as_choice(&mut self, set: Set) -> Set {
+        self.changed(set, |_, how| how.as_choice())
     }
 
     fn add(&mut self, name: Name, how: How) {
@@ -202,13 +262,18 @@ impl Sets {
         self.marks[0] = true;
     }
     pub fn mark(&mut self, set: Set) {
-        self.marks[set.0 as usize] = true;
+        let is_known = std::mem::replace(&mut self.marks[set.0 as usize], true);
+        if let (false, Some(Note::Half { high, low, .. })) = (is_known, self.note(set)) {
+            self.mark(high);
+            self.mark(low);
+        }
     }
     /// Those that were not marked go.
     pub fn sweep(&mut self) {
         for (n, is_marked) in self.marks.iter().enumerate() {
             let Some(parts) = self.all[n].take_if(|_| !is_marked) else { continue };
             let set = Set(n as u32);
+            self.notes.remove(&set);
             if let Entry::Occupied(mut same) = self.by_hash.entry(hash_of(&parts)) {
                 same.get_mut().retain(|other| *other != set);
                 if same.get().is_empty() {

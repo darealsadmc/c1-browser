@@ -28,19 +28,19 @@ const ENOUGH: f64 = 0.5; // Of the steps that were asked for
 const WRONG: Fault = Fault::Tables("the name of an object");
 
 #[derive(Default)]
-struct Answer {
+pub(crate) struct Answer {
     out: Vec<u8>,
     texts: HashMap<Vec<u16>, u32>,
     all: Vec<Vec<u16>>,
 }
 impl Answer {
-    fn number(&mut self, n: u32) {
+    pub fn number(&mut self, n: u32) {
         self.out.extend_from_slice(&n.to_le_bytes());
     }
-    fn long(&mut self, n: u64) {
+    pub fn long(&mut self, n: u64) {
         self.out.extend_from_slice(&n.to_le_bytes());
     }
-    fn text(&mut self, units: &[u16]) {
+    pub fn text(&mut self, units: &[u16]) {
         let n = match self.texts.get(units) {
             Some(n) => *n,
             None => {
@@ -66,7 +66,7 @@ impl Answer {
             _ => self.number(0),
         }
     }
-    fn many<T, L>(&mut self, all: L, mut put: impl FnMut(&mut Self, T))
+    pub fn many<T, L>(&mut self, all: L, mut put: impl FnMut(&mut Self, T))
     where
         L: IntoIterator<Item = T, IntoIter: ExactSizeIterator>,
     {
@@ -75,7 +75,7 @@ impl Answer {
         all.for_each(|one| put(self, one));
     }
     /// The texts, and then what names them by their numbers
-    fn whole(self) -> Vec<u8> {
+    pub fn whole(self) -> Vec<u8> {
         let mut texts = Answer::default();
         texts.number(self.all.len() as u32);
         for text in &self.all {
@@ -87,15 +87,15 @@ impl Answer {
     }
 }
 
-// What both questions begin with: the bytecodes, and what earlier walks through the same trace left.
-struct Known {
-    code: Code,
-    constants: Vec<u32>,
-    in_source: Vec<u32>,
-    texts: Texts,
-    shared: Shared,
+/// What every question begins with: the bytecodes, and what earlier walks through the same trace left.
+pub(crate) struct Known {
+    pub code: Code,
+    pub constants: Vec<u32>,
+    pub in_source: Vec<u32>,
+    pub texts: Texts,
+    pub shared: Shared,
 }
-fn known(bytes: &mut Bytes) -> Result<Known, Fault> {
+pub(crate) fn known(bytes: &mut Bytes) -> Result<Known, Fault> {
     if bytes.number()? != VERSION {
         return Err(Fault::Version);
     }
@@ -149,7 +149,7 @@ fn place_in(bytes: &mut Bytes, keys: &mut Keys) -> Result<(Holder, Key), Fault> 
     let key = keys.of_units(&bytes.text()?);
     Ok((holder_of(&holder).ok_or(WRONG)?, key))
 }
-fn size_of_steps(bytes: &mut Bytes) -> Result<usize, Fault> {
+pub(crate) fn size_of_steps(bytes: &mut Bytes) -> Result<usize, Fault> {
     usize::try_from(bytes.long()?).map_err(|_| Fault::TooMuch("the steps of the trace"))
 }
 /// What a search for decoders found, as src/core.js writes it down
@@ -469,7 +469,7 @@ fn context(to: &mut Answer, holder: Holder) -> Result<(), Fault> {
     to.number(n);
     Ok(())
 }
-fn left_for_the_next(to: &mut Answer, shared: &Shared, keys: &Keys) -> Result<(), Fault> {
+pub(crate) fn left_for_the_next(to: &mut Answer, shared: &Shared, keys: &Keys) -> Result<(), Fault> {
     let name = |to: &mut Answer, key: Key| to.text(&keys.text_of(key));
     match &shared.page {
         None => to.number(0),
