@@ -173,6 +173,7 @@ main { background: var(--card); position: relative; overflow: auto; overflow-anc
 .toolbar .facts { flex: 1; text-align: right; white-space: pre; font-variant-numeric: tabular-nums; }
 .chips { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; }
 .chips button { flex: none; height: 22px; padding: 0 8px; border-radius: 5px; }
+.chips .between { flex: none; align-self: center; width: 1px; height: 14px; margin: 0 6px; overflow: hidden; color: transparent; background: var(--axis); }
 .chips button:hover { background: var(--hover); }
 .chips button[aria-pressed="true"] { background: var(--raise); }
 
@@ -215,6 +216,8 @@ main { background: var(--card); position: relative; overflow: auto; overflow-anc
 .row[aria-selected="true"] mark { background: var(--on-chosen); color: var(--chosen); }
 .row[aria-selected="true"] select { color: CanvasText; }
 .row[data-id], .row[data-script], .row[data-api], .row[data-query] { cursor: default; }
+.row span:has(> .dot) { display: flex; align-items: center; justify-content: space-between; }
+.dot { flex: none; }
 .num { text-align: right; font-variant-numeric: tabular-nums; }
 .none { padding: 3px 12px; }
 .barred { position: relative; display: block; }

@@ -1,9 +1,11 @@
 // The filter field. Words must all fit; a minus excludes. A word can name a field:
-//   host:cloudflare status:4xx down:>10k api:getParameter -type:font fn:apply script:54 /regular expression/
+//   host:cloudflare status:4xx error:ERR_FAILED down:>10k api:getParameter -type:font fn:apply script:54 /pattern/
 // `mark:red` is a mark of this colour or with this text, `mark:*` any. `host:=a.com` is exactly that host, `func-is:`
 // and the like also tell upper and lower case apart. func: is the name of a function and the address of its script. In
 // "quotes", \" is a quote and \\ a backslash. `host:\=x` has the text `=x`, where `host:=x` is x.
 // `sent:$.event.type=move` is a field inside of the requests, see src/request-fields.js; without `=` any value fits.
+// `status:403,5xx` is one of these, `status:none` a request without a code. `error:*` is any network error, `error:-2`
+// the one with this number.
 // Whoever filters puts the values into `inside` of the requests before, because reading them takes time.
 import { errorOf, host, opOf, reading, valueOf } from './format.js';
 import { readField, sayField, shownValue } from './request-fields.js';
@@ -44,7 +46,7 @@ const FIELDS = {
   mark: (i) => i.marked ?? '',
 };
 const NUMBERS = {
-  status: (i) => i.status,
+  status: (i) => (i.kind === 'send' ? i.status : NaN),
   up: (i) => i.sent,
   down: (i) => (i.received === undefined ? undefined : i.received + (i.missing ?? 0)),
   took: (i) => i.took,
@@ -59,6 +61,11 @@ export const isNumber = (name) => Object.hasOwn(NUMBERS, name);
 
 const SIZE = { k: 1e3, m: 1e6, s: 1e3 };
 function numeric(of, text) {
+  if (text.includes(',')) {
+    const each = text.split(',').map((one) => numeric(of, one));
+    return each.every(Boolean) ? (i, start) => each.some((fits) => fits(i, start)) : undefined;
+  }
+  if (text === 'none') return (i, start) => (of(i, start) ?? null) === null;
   if (/^[1-5]xx$/i.test(text)) return (i, start) => Math.floor((of(i, start) ?? 0) / 100) === Number(text[0]);
   const [, how = '=', digits, unit] = /^(>=|<=|>|<|=)?(\d+(?:\.\d+)?)(k|m|s)?$/i.exec(text) ?? [];
   if (digits === undefined) return undefined;
@@ -109,6 +116,8 @@ function understood(text, isQuoted) {
     return fits ? { fits } : { problem: `${name}: takes a number such as 200, 4xx or >10k` };
   }
   if (name === 'mark' && rest === '*') return { fits: (i) => !!i.marked };
+  if (name === 'error' && rest === '*') return { fits: (i) => !!i.error };
+  if (name === 'error' && /^-\d+$/.test(rest)) return { fits: (i) => errorOf(i)?.number === Number(rest) };
   // A number names one script, anything else a part of its address.
   if (name === 'script' && /^\d+$/.test(rest)) return { fits: (i) => i.who?.script === Number(rest) };
   if (name === 'script') return { fits: has(FIELDS.src, rest.toLowerCase()) };

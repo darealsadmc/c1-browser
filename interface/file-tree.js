@@ -1,5 +1,7 @@
 // Every file a page loaded, by host and folder, for the list of sources. What has no address of its own, such as code
 // made at run time, is among the scripts (navigator.js).
+import { isFailed } from './counts.js';
+
 const NO_NAME = '/';
 const folderOf = () => ({ folders: new Map(), files: new Map(), n: 0 });
 
@@ -26,7 +28,7 @@ export function filesOf(items, sources = []) {
     file.ids.push(i.id);
     file.kind = i.holds ?? i.type ?? file.kind;
     file.script ??= scripts.get(i.url);
-    file.isBad = !!i.error || i.status >= 400;
+    file.isBad = isFailed(i);
     folder.files.set(name, file);
   }
   return hosts;

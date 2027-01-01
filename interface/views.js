@@ -1,7 +1,8 @@
 // The views. Each gets the items that pass the filters and gives back elements; the rows are all made by grid.js.
 import { behindBlocks } from './behind-view.js';
 import { blindBlock } from './blind-view.js';
-import { callsIn, callsOf } from './counts.js';
+import { answerChoices } from './answer-filter.js';
+import { callsIn, callsOf, failuresIn, isFailed } from './counts.js';
 import { differentAnswers, groupOf, tally } from './event-groups.js';
 import { only } from './filter.js';
 import { barred, grid } from './grid.js';
@@ -67,14 +68,16 @@ export function viewBar(app, name, choices, facts, ...more) {
       el(
         'div',
         { class: 'chips', role: 'group' },
-        ...choices.map(([title, on, choose, n]) =>
-          el(
+        ...choices.map((choice) => {
+          if (!choice) return el('span', { class: 'between soft', role: 'separator' }, '|');
+          const [title, on, choose, n] = choice;
+          return el(
             'button',
             { type: 'button', 'aria-pressed': String(on), onfocus: inSight, onclick: choose },
             title,
             n !== undefined && el('span', { class: 'soft' }, ` ${typeof n === 'number' ? count(n) : n}`),
-          ),
-        ),
+          );
+        }),
       ),
     el('span', { class: 'facts cut soft', title: facts }, facts),
     ...more.filter(Boolean),
@@ -343,11 +346,35 @@ const pathOf = (i) => {
   const u = URL.parse(i.url);
   return u ? `${u.pathname}${u.search}` : i.url;
 };
-const LEAST = 340; // Below this the path needs the place of the time, and the order says it as well
+const LEAST = 340; // Below this a method has room for three letters
 const APART = 900; // Host and path have a column of their own from here
+const NORMAL_CLOSE = [0, 1000, 1001, 1005]; // Codes of a WebSocket: nothing went wrong, or none was said
+/** What there is to say beside the code. Nothing when all is well. */
+function stateOf(item) {
+  const error = errorOf(item);
+  if (error) return [error.name, 'error'];
+  if (item.unfinished) return ['not ended', 'unfinished'];
+  if (!item.done && item.took === undefined && !item.redirected) return ['open', 'pending'];
+  if (item.closed && !NORMAL_CLOSE.includes(item.closed.code)) return [`closed ${item.closed.code}`];
+  return [item.cached ? 'cache' : ''];
+}
+function aboutAnswer(item) {
+  const { full, error } = answerOf(item);
+  return [
+    full || 'No answer yet',
+    error?.number && `net error ${error.number}`,
+    error && item.status && `${count(item.received ?? 0)} B of the answer recorded`,
+    item.beside,
+    item.redirected && `→ ${item.redirected}`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
 export function network(app, items) {
   const all = items.filter((i) => i.kind === 'send');
-  const list = all.filter(SHOW[app.state.show][1]);
+  const isShown = SHOW[app.state.show][1];
+  const list = all.filter(isShown);
+  const anyAnswer = app.anyAnswer.filter((i) => i.kind === 'send' && isShown(i));
   const from = list.reduce((n, i) => Math.min(n, i.at), Infinity);
   const to = list.reduce((n, i) => Math.max(n, i.at + (i.took ?? 0)), from + 1);
   const fall = (i) =>
@@ -363,12 +390,21 @@ export function network(app, items) {
     viewBar(
       app,
       'network',
-      choicesOf(all, app.state.show).map(([k, title, n]) => [
-        title,
-        k === app.state.show,
-        () => app.set({ show: k }),
-        n,
-      ]),
+      [
+        ...choicesOf(all, app.state.show).map(([k, title, n]) => [
+          title,
+          k === app.state.show,
+          () => app.set({ show: k }),
+          n,
+        ]),
+        null,
+        ...answerChoices(anyAnswer, app.state.query).map(([title, isOn, query, n]) => [
+          title,
+          isOn,
+          () => app.filterBy(query),
+          n,
+        ]),
+      ],
       `${bytes(sum(list, (i) => i.sent))} up  ${downOf(list)} down  ${plural(new Set(list.map((i) => host(i.url))).size, 'host')}`,
     ),
     grid(app, 'network', {
@@ -376,21 +412,37 @@ export function network(app, items) {
       attributes: eventRow(app),
       empty: app.state.show === 'all' ? 'No requests' : `No requests of the kind ${SHOW[app.state.show][0]}`,
       columns: [
-        { ...T(app), from: LEAST },
+        {
+          key: 'id',
+          title: '#',
+          about: 'Event',
+          width: '56px',
+          num: true,
+          soft: true,
+          from: 1300,
+          value: (i) => i.id,
+        },
+        {
+          key: 'status',
+          title: 'Code',
+          about: 'Code of the answer, or the name of the network error when there was none',
+          // Without the column State this is the only place for the name
+          width: app.room < 600 && all.some((i) => i.error && !i.status) ? '90px' : narrow(app) ? '40px' : '56px',
+          num: true,
+          value: (i) => i.status ?? errorOf(i)?.number,
+          text: (i) => answerOf(i).code,
+          bad: isFailed,
+          cell: (i, code) => {
+            const state = { 'data-state': answerOf(i).state };
+            const dot = !narrow(app) && el('i', { class: 'dot', ...state });
+            return el('span', { title: aboutAnswer(i) }, dot, el('span', state, code));
+          },
+        },
         {
           key: 'method',
           title: 'Method',
           width: app.room < LEAST ? '30px' : narrow(app) ? '46px' : '58px',
           value: (i) => i.method,
-        },
-        {
-          key: 'status',
-          title: 'Status',
-          width: narrow(app) ? '40px' : '52px',
-          num: true,
-          value: (i) => i.status ?? errorOf(i)?.number,
-          text: (i) => answerOf(i).code,
-          bad: (i) => i.error || i.status >= 400,
         },
         { key: 'host', title: 'Host', width: 'minmax(140px, 0.9fr)', from: APART, value: (i) => host(i.url) },
         {
@@ -408,14 +460,22 @@ export function network(app, items) {
             ),
         },
         ...markColumn(app, (i) => app.marks.of(i)),
-        { key: 'party', title: 'Party', width: '96px', from: 1000, soft: true, value: (i) => PARTIES[i.party] ?? '' },
+        {
+          key: 'state',
+          title: 'State',
+          about: 'Network error by its name in Chromium, or what else is not as usual',
+          width: 'minmax(70px, 140px)',
+          from: 600,
+          value: (i) => stateOf(i)[0],
+          cell: (i, words) => el('span', { 'data-state': stateOf(i)[1], title: aboutAnswer(i) }, words),
+        },
         { key: 'type', title: 'Type', width: '52px', from: 700, soft: true, value: (i) => i.holds ?? i.type },
         {
           key: 'up',
           title: 'Up',
           width: '64px',
           num: true,
-          from: 450,
+          from: 1000,
           value: (i) => i.sent || null,
           text: (i) => (i.sent ? bytes(i.sent) : ''),
         },
@@ -430,8 +490,8 @@ export function network(app, items) {
         },
         {
           key: 'took',
-          title: 'Time',
-          width: '60px',
+          title: 'Duration',
+          width: '66px',
           num: true,
           from: 500,
           value: (i) => i.took,
@@ -441,30 +501,22 @@ export function network(app, items) {
           key: 'by',
           title: 'Initiator',
           width: 'minmax(0, 1fr)',
-          from: 900,
+          from: 1000,
           soft: true,
           value: (i) => (i.who ? `${fnOf(i.who)} ${spot(i.who)}` : ''),
         },
+        { ...T(app), from: 1300 },
         {
           key: 'fall',
           title: 'Waterfall',
           width: 'minmax(0, 150px)',
-          from: 1000,
+          from: 1200,
           value: (i) => i.at,
           text: (i) => since(i.at, from),
           cell: fall,
         },
+        { key: 'party', title: 'Party', width: '96px', from: 1600, soft: true, value: (i) => PARTIES[i.party] ?? '' },
         { key: 'url', title: 'URL', width: 'minmax(0, 2fr)', extra: true, soft: true, value: (i) => i.url },
-        {
-          key: 'id',
-          title: '#',
-          about: 'Event',
-          width: '56px',
-          num: true,
-          soft: true,
-          extra: true,
-          value: (i) => i.id,
-        },
         {
           key: 'end',
           title: 'End t',
@@ -492,14 +544,6 @@ export function network(app, items) {
           value: (i) => i.server ?? '',
         },
         ...app.requestColumns.columns(),
-        {
-          key: 'cached',
-          title: 'Cache',
-          width: '52px',
-          soft: true,
-          extra: true,
-          value: (i) => (i.cached ? 'hit' : ''),
-        },
         ...WHERE,
       ],
     }),
@@ -996,7 +1040,7 @@ export function overview(app, items) {
     up: sum(list, (i) => i.sent),
     down: sum(list, downSize),
     downSaid: downOf(list),
-    bad: list.filter(SHOW.bad[1]).length,
+    ...failuresIn(list),
   }));
   const list = scriptRows(app, tallied);
   app.most = maximum(list, (s) => s.ms);
@@ -1120,14 +1164,20 @@ export function overview(app, items) {
               value: (h) => h.down,
               text: (h) => h.downSaid,
             },
-            {
-              key: 'bad',
-              title: 'Err',
-              width: narrow(app) ? '26px' : '34px',
+            ...[
+              ['client', '4xx', 'status:4xx'],
+              ['server', '5xx', 'status:5xx'],
+              ['net', 'Net', 'error:*'],
+            ].map(([key, title, word]) => ({
+              key,
+              title,
+              about: { net: 'Requests with a network error' }[key] ?? `Requests with a code of ${title}`,
+              width: narrow(app) ? '24px' : '34px',
               num: true,
-              value: (h) => h.bad || null,
+              value: (h) => h[key] || null,
               bad: () => true,
-            },
+              cell: (h, n) => el('span', { 'data-query': n && `Network ${only('host', h.name)} ${word}` }, n),
+            })),
           ],
         }),
       ),

@@ -3,7 +3,7 @@ import { FOLDED, foldChain } from './fold-chain.js';
 import { separate } from './comments.js';
 import { callersOf } from './callers.js';
 import { isOurs } from './cause.js';
-import { differentIn, isFailed } from './counts.js';
+import { differentIn, failuresSaid } from './counts.js';
 import { show } from './engine.js';
 import { TOOK_AWAY, listenedFor } from './listeners.js';
 import { answerOf, errorOf } from './names.js';
@@ -457,11 +457,11 @@ export function overviewOf({ about: which, pages, started, items: everything, sc
     }
     for (const s of of('send')) {
       const k = host(s.url),
-        h = hosts.get(k) ?? { host: k, requests: 0, sent: 0, received: 0, failed: 0, event: s.event };
+        h = hosts.get(k) ?? { host: k, requests: 0, sent: 0, received: 0, event: s.event, all: [] };
       h.requests++;
       h.sent += s.sent ?? 0;
       h.received += s.received ?? 0;
-      if (isFailed(s)) h.failed++;
+      h.all.push(s);
       hosts.set(k, h);
     }
     for (const t of of('take'))
@@ -478,7 +478,9 @@ export function overviewOf({ about: which, pages, started, items: everything, sc
       ),
       takes: Object.fromEntries(Object.entries(takes).map(([group, byName]) => [group, readingsOf([...byName])])),
       sends: top(
-        [...hosts.values()].sort((a, b) => b.sent - a.sent || b.requests - a.requests),
+        [...hosts.values()]
+          .sort((a, b) => b.sent - a.sent || b.requests - a.requests)
+          .map(({ all, ...h }) => ({ ...h, failed: 0, ...failuresSaid(all, 'failed') })),
         12,
       ),
       messages: top(

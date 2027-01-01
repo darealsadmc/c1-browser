@@ -48,7 +48,6 @@ const KINDS = {
 const WAYS = {
   script: ['By script', (i) => i.who],
   sent: ['Upload', (i) => i.sent > 0],
-  bad: ['Failed', (i) => i.error || i.status >= 400],
 };
 export const SHOW = { all: ['All', () => true], ...KINDS, ...WAYS };
 

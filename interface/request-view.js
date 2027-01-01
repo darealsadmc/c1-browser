@@ -5,6 +5,7 @@ import { BodyView, note } from './body-view.js';
 import { hideMenu, showMenu } from './column-menu.js';
 import { asCurl, asFetch, plainJson } from './copy.js';
 import { asCmd, asPowerShell } from './copy-windows.js';
+import { isFailed } from './counts.js';
 import { isInside, step } from './field-way.js';
 import { answerOf, bytes, count, el } from './format.js';
 import { aroundTheGap } from './frames.js';
@@ -125,7 +126,7 @@ export function requestView(item, { app, ask, choose, close, facts, own }) {
       'span',
       { class: 'labels' },
       el('strong', {}, item.method),
-      el('strong', { 'data-state': state, title: full || undefined }, full || 'pending'),
+      el('strong', { class: isFailed(item) ? 'bad' : undefined, 'data-state': state, title: item.beside ?? (full || undefined) }, full || 'pending'), // prettier-ignore
     ),
     el('span', { class: 'address', title: item.url }, ...address(item.url)),
     el(

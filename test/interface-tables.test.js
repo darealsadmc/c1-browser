@@ -66,9 +66,7 @@ test('columns that are switched on leave the others their room', { skip, timeout
   const widths = await c1(
     `[...document.querySelectorAll('#view .head button')].map((b) => [b.innerText, b.getBoundingClientRect().width])`,
   );
-  // The mark of what came back is 8 px wide, and its head has no text.
-  const named = widths.filter(([name], n) => n || name);
-  for (const [name, width] of named) assert.ok(width >= 50, `${name}: ${width}`);
+  for (const [name, width] of widths) assert.ok(width >= 50, `${name}: ${width}`);
   const rows = await c1(table);
   assert.ok(rows.some((r) => / \/a\.js /.test(r) && /text\/javascript/.test(r)), JSON.stringify(rows)); // prettier-ignore
 });

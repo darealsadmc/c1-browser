@@ -96,7 +96,7 @@ export function answerOf(item) {
   const without = error ? 'error' : unfinished ? 'unfinished' : 'pending';
   const all = (...parts) => [...parts, unfinished && 'not ended'].filter(Boolean);
   return {
-    code: String(status || (error?.number ?? (without === 'pending' ? '…' : '—'))),
+    code: String(status || (error?.name ?? (without === 'pending' ? '…' : '—'))),
     state: status ? `${Math.floor(status / 100)}xx` : without,
     error,
     text: all(status, error?.name).join(' '),
