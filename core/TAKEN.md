@@ -525,3 +525,4 @@ What `core/src/taint` says differently from `src/taint.js`, because it was repai
 - `BigInt()`, `BigInt.asIntN()` and `BigInt.asUintN()` pass on what they are given and are no sources.
 - `f(...a, b)`, `new F(...a, b)` and `list.push(...a, b)` are calls like any other. Of a list of which each entry is known,
   the function got the entries.
+- `taint/slice.rs`: a call that changes a list and gives a value, such as `const a = l.shift()`, is made once and not twice.

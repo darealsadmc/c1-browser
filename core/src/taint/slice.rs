@@ -50,7 +50,8 @@ enum Say {
     Input,
     /// 0 if it could not be made that way
     Object,
-    /// A method that changes an object: 1 if it could be done again, or 0
+    /// A method that changes an object, and what it gave: 1 if it could be done again, 2 if something else came back, or
+    /// 0
     Changes,
     Stores,
     /// What ended a loop: 1 if it ends it with what is known here as well, or 0
@@ -232,13 +233,24 @@ impl<'x, 't, 's, 'a, 'h> Slice<'x, 't, 's, 'a, 'h> {
         let timed = nodes.into_iter().filter_map(|of| Some((slice.time(of)?, Needed::Node(of))));
         let mut timed: Vec<(f64, Needed)> = timed.chain(events).collect();
         timed.sort_by(|(a, _), (b, _)| a.total_cmp(b));
+        // A call that changes an object and whose value is needed is both. Done twice it would change it twice.
+        let changes = timed.iter().filter_map(|(_, needed)| match needed {
+            Needed::Event(id, at) => match slice.events(*id)[*at].what {
+                Happened::Called(call) => Some(Of::walk(call)),
+                _ => None,
+            },
+            _ => None,
+        });
+        let changes: Those<Of> = changes.collect();
         for (time, needed) in timed {
             slice.now = time;
             match needed {
+                Needed::Node(of) if changes.contains(&of) => {}
                 Needed::Node(of) => {
                     slice.line(of)?;
                 }
                 Needed::Event(id, at) => slice.happens(id, at)?,
+                Needed::Birth(id) if slice.maker(id).is_some_and(|of| changes.contains(&of)) => {}
                 Needed::Birth(id) => {
                     slice.object(id, None)?;
                 }
@@ -868,15 +880,26 @@ impl<'x, 't, 's, 'a, 'h> Slice<'x, 't, 's, 'a, 'h> {
                 let Some(target) = self.target_of(of) else { return Ok(()) };
                 let given = self.given(&target);
                 let args: Vec<Arg> = [object].into_iter().chain(self.arguments(&given)?).collect();
+                let v = self.v(of);
                 let s = &mut *self.at.s;
                 let said = self.talk.say(Say::Changes, |to| {
                     put_call(to, s, "method", Some(&target.name), &args, target.ends_in_list());
+                    put(to, s, v);
                     to.real(now);
                 });
                 // Otherwise what is read from the object afterwards is not what it was, and becomes an input.
-                if said != 0 {
-                    let made = self.talk.next();
+                let made = (said != 0).then(|| self.talk.next());
+                // What splice() gives is a new list.
+                let new = self.object_of(of).filter(|new| *new != id && self.maker(*new) == Some(of));
+                if let (Some(made), Some(new)) = (made, new) {
+                    self.objects.insert(new, made);
+                }
+                if let Some(made) = made.filter(|_| said == 1) {
                     self.done.insert(of, Arg::Made(made));
+                } else if self.nodes.has(of) {
+                    // Nothing is tried a second time on an object that may be changed by now.
+                    let input = self.input(of, v, None)?;
+                    self.done.insert(of, input);
                 }
             }
             Happened::Wrote { key, node } => {

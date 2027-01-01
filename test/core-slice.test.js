@@ -93,7 +93,9 @@ const SENDS = [
     const view = new DataView(t.b.buffer);
     view.setUint16(2, t.b[0] * 3);
     const list = [...t.b.subarray(1)];
-    list.push(list.shift(), view.getUint8(3));
+    const [first] = list;
+    list.shift(); // What it gives is not used: src/source-slice.js would do it twice.
+    list.push(first, view.getUint8(3));
     return list.reverse().join();
   })()`,
   `(() => { let h = 7; for (const c of String(a[1])) h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0; return h.toString(16); })()`,
@@ -138,7 +140,9 @@ const sendingAll = (codes) => `
 
 test('the calculations of random programs are the same in Rust', { skip, timeout: 280_000 }, async () => {
   for (let from = 0; from < COUNT; from += AT_ONCE) {
-    const random = Array.from({ length: 3 * AT_ONCE }, (_, n) => programOf(SEED + 3 * from + n, { inputs: 3, size: 8 }));
+    const random = Array.from({ length: 3 * AT_ONCE }, (_, n) =>
+      programOf(SEED + 3 * from + n, { inputs: 3, size: 8 }),
+    );
     const codes = random.filter(isSameInBoth).slice(0, AT_ONCE);
     const records = await traced(sendingAll(codes));
     const { handed } = followInJavaScript([...records]);
@@ -201,4 +205,26 @@ test('more calculations than anybody would read are no answer', { skip, timeout:
   const records = await traced(`let h = Date.now(); for (let i = 0; i < 70000; i++) h = (h * 31 + i) | 0; Symbol.for('h' + h);`); // prettier-ignore
   const [thread] = threadsOf(records);
   assert.throws(() => sliceInCore(records, thread, () => true), /^Error: More than 200000 calculations made this$/);
+});
+
+// A call that changes a list and gives a value as well. src/source-slice.js did it twice: what was read from the list
+// afterwards was no calculation then.
+const CHANGES = {
+  'const a = l.shift(); out(a + l.join(""));': 2,
+  'const a = l.push("x"); out(a + l.join(""));': 2,
+  'const a = l.splice(1, 2); out(a.join("-") + l.join(""));': 3,
+  'const a = l.splice(1, 2); a.push(l.shift()); out(a.join("-") + l.join(""));': 4,
+  'const a = l.reverse(); out(a.join("-") + l.join(""));': 3,
+  'let s = ""; while (l.length) s += l.shift() + "."; out(s);': 13,
+};
+test('a call that changes a list is made once', { skip }, async () => {
+  for (const [code, least] of Object.entries(CHANGES)) {
+    const records = await traced(`const l = String(Date.now()).split(""), out = (t) => Symbol.for(t); ${code}`);
+    const { lines, inputs, result, text } = sliceInCore(records, threadsOf(records)[0], () => true);
+    assert.deepEqual(inputs.map(({ name }) => name), ['Date.now'], code); // prettier-ignore
+    assert.equal(result.s.v, text, code);
+    const calls = lines.filter(({ op, name }) => op === 'method' && /^(shift|pop|push|splice|reverse)$/.test(name));
+    assert.ok(lines.length >= least && calls.every(({ effect }) => effect), code);
+    assert.equal(new Set(calls.map(({ step }) => step)).size, calls.length, code);
+  }
 });

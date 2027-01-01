@@ -948,14 +948,16 @@ class Again {
     if (memory) line.memory = memory;
     return this.#push(this.#keep(line), time);
   }
-  changes(line, time) {
+  // Gives 2 when the object is changed, and something else came back than what V8 had.
+  changes(line, v, time) {
     line.effect = true;
     try {
       line.v = evaluate(line, line.args.map(valueOf));
     } catch {
       return 0;
     }
-    return this.#push(this.#keep(line), time);
+    this.#push(this.#keep(line), time);
+    return v instanceof Ref || Object.is(line.v, v) || isSame(line.v, v) ? 1 : 2;
   }
   stores(args, time) {
     const [object, at, value] = args.map(valueOf);

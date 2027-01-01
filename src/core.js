@@ -502,7 +502,7 @@ const SAID = [
     const [kind, size, object] = [from.name(), from.number(), from.number()];
     return again.list({ first, isList, kind, size, object }, from.number(), from.real());
   },
-  (from, again) => again.changes(readCall(from, again), from.real()),
+  (from, again) => again.changes(readCall(from, again), from.value(), from.real()),
   (from, again) => again.stores(readArgs(from, again), from.real()),
   (from, again) => {
     const line = readCall(from, again);
