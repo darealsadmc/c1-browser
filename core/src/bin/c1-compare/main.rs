@@ -47,6 +47,8 @@
 //!
 //! c1-compare view FILE: what C1 shows of a VM, see views.rs.
 //!
+//! c1-compare put FILE: who put the values into objects that a VM found there, see puts.rs.
+//!
 //! c1-compare verdict FILE: whether a lift is one of a VM, see verdicts.rs. `left`: what its runs left behind.
 //! `script`: its program as a script that runs by itself.
 //!
@@ -66,6 +68,7 @@ mod loops;
 mod nodes;
 mod one_name;
 mod pops;
+mod puts;
 mod said;
 mod same_code;
 mod searches;
@@ -733,6 +736,7 @@ fn main() -> ExitCode {
         "loops" => loops::unrolled,
         "explain" => lifts::explained,
         "view" => views::told_all,
+        "put" => puts::told_all,
         "before" => before::told_all,
         "cutting" => cutting::told,
         "keys" => keys::told,

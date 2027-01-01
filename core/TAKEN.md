@@ -30,6 +30,7 @@ one of these files changes, the Rust file beside it has to follow, and this tabl
 | `source/script.rs`, `walk/literal_contents.rs`, `long_texts.rs`, `never_ran.rs` | `src/literal-contents.js`, `src/long-texts.js`, `neverRan` of `src/other-ways.js` | the commit that adds this line |
 | `view/moments.rs`, `roles.rs`, `held.rs`, `follow.rs` | `src/vm-moments.js`, `src/vm-roles.js`, `src/vm-view.js`, `src/vm-follow.js` | the commit that adds this line |
 | `view/browser.rs` | `browserUses` of `src/purpose.js` | the commit that adds this line |
+| `walk/who_put.rs`, `writers.rs`, `shown_bytes.rs` | `src/who-put.js`, and of `src/links.js` and `src/link-bytes.js` what that asks for | the commit that adds this line |
 
 `src/bytecodes.js`, `src/literal-contents.js` and `src/standard.js` are not written again: `src/core.js` puts what they
 say into the tables that the core reads.
@@ -476,3 +477,20 @@ answers of V8 (`Parts`). 1,888 choices of the tests are the same. Missing are pl
 
 `core/src/trial/more_ways.rs` takes `src/more-ways.js`: the script runs again with inputs that led somewhere new, and the
 ways of all of them belong to one program. `test/core-more-ways.test.js` compares both.
+
+`core/src/walk/who_put.rs` says who put a value into an object of a VM when none of its instructions did. It walks
+through the trace once more with plain values and answers all questions together (`questions` takes them from the states
+of a lift). Entries of lists are kept for all lists, because `splice` hands them on, and names only for the objects that
+are asked about. `test/core-who-put.test.js` compares every read of random programs and every question of the VMs of the
+benchmark with `src/who-put.js`, and holds what is certain against a walk that knows nothing of both. It differs on
+purpose:
+
+- It counts single steps. `src/who-put.js` counts rows of them, and can answer with a read of the next step of the VM.
+- An object that was first seen after an unknown call was not changed by it.
+- A name of a list, such as `list.top = 1`, does not make it longer. Who sets `length` is known, and in an object that
+  is no list that changes no other field.
+- What `splice` takes out of a list that something unknown changed stays uncertain in the new list.
+- `f(...list)` gives a function of the language the entries, so these can be changed, and not the list.
+- What a function of the language changed is uncertain again when it called a function of the script meanwhile.
+- A step can have found several values in one place. One that no bytecode read does not hide the others.
+- What `Proxy.revocable` was given is uncertain from then on, as with `new Proxy`.
