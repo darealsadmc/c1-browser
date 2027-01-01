@@ -11,6 +11,7 @@ import { answerOf, bytes, count, el } from './format.js';
 import { aroundTheGap } from './frames.js';
 import { cookiesSent } from './cookie-lines.js';
 import { cookiesSet, timeOf } from './request-parts.js';
+import { addressParts, cookieValue, headerLine, withAddresses } from './syntax.js';
 import { tabs } from './tabs.js';
 
 let third = null; // The part of the third group that is open; it stays for the next request
@@ -19,21 +20,10 @@ const none = () => el('p', { class: 'soft' }, 'none');
 // An answer of which nothing was recorded is not an empty one.
 const lost = (item) => item.done && item.cut && (item.unfinished ? 'not ended' : notRecorded(item.missing));
 const button = (text, onclick, more = {}) => el('button', { class: 'plain', type: 'button', onclick, ...more }, text);
+// A value is a text, or what it is drawn as.
 const pairsOf = (list, open) =>
-  el('dl', {}, ...list.flatMap(([k, v, events]) => [el('dt', {}, k), el('dd', {}, v, note({ events }, open))]));
+  el('dl', {}, ...list.flatMap(([k, v, events]) => [el('dt', {}, el('span', { class: 'is-name' }, k)), el('dd', {}, ...(Array.isArray(v) ? v : withAddresses(v)), note({ events }, open))])); // prettier-ignore
 const orNone = (list) => (list.length ? pairsOf(list) : none());
-
-function address(url) {
-  const u = URL.parse(url);
-  if (!u?.host) return [url];
-  const part = (name, text) => el('span', { class: `url-${name}` }, text);
-  return [
-    part('scheme', `${u.protocol}//`),
-    part('host', u.host),
-    part('path', u.pathname),
-    part('query', `${u.search}${u.hash}`),
-  ];
-}
 
 // facts, own: { title: nodes }: what the third group holds besides the times. Gives { nodes, counted(title, n),
 // marked(readings) }.
@@ -85,12 +75,17 @@ export function requestView(item, { app, ask, choose, close, facts, own }) {
     const field = `${where} ${own}`;
     return holds.filter((h) => h.field === field || isInside(h.field, field));
   };
-  const withMarks = (where, list) =>
-    list.length ? pairsOf(list.map(([k, v]) => [k, v, eventsIn(where, k)]), choose) : none(); // prettier-ignore
+  const withMarks = (where, list, role) =>
+    list.length
+      ? pairsOf(
+          list.map(([k, v]) => [k, withAddresses(v, role), eventsIn(where, k)]),
+          choose,
+        )
+      : none();
   const mark = () => {
-    queryBox.replaceChildren(withMarks('address', query));
+    queryBox.replaceChildren(withMarks('address', query, 'string'));
     sent.Headers.replaceChildren(withMarks('header', asked));
-    sent.Cookies.replaceChildren(withMarks('cookie', cookiesSent(asked)));
+    sent.Cookies.replaceChildren(withMarks('cookie', cookiesSent(asked), 'string'));
   };
   const marked = (readings) => {
     holds = readings;
@@ -128,7 +123,7 @@ export function requestView(item, { app, ask, choose, close, facts, own }) {
       el('strong', {}, item.method),
       el('strong', { class: isFailed(item) ? 'bad' : undefined, 'data-state': state, title: item.beside ?? (full || undefined) }, full || 'pending'), // prettier-ignore
     ),
-    el('span', { class: 'address', title: item.url }, ...address(item.url)),
+    el('span', { class: 'address', title: item.url }, ...addressParts(item.url)),
     el(
       'span',
       { class: 'acts' },
@@ -188,13 +183,7 @@ export function requestView(item, { app, ask, choose, close, facts, own }) {
       group.count(title, n);
     };
     put(got, response, 'Headers', answered.length, orNone(answered));
-    put(
-      got,
-      response,
-      'Cookies',
-      set.length,
-      orNone(set.map((c) => [c.name, [c.value, c.more].filter(Boolean).join('; ')])),
-    );
+    put(got, response, 'Cookies', set.length, orNone(set.map((c) => [c.name, cookieValue(c)])));
     put(sent, request, 'Body', b.upload ? 1 : 0, b.upload ? body('upload') : none());
     const unopened = b.body?.packed && el('p', { class: 'soft' }, `content-encoding ${b.body.packed}: no decoder here`);
     const nothing = lost(item) ? el('p', { class: 'bad' }, lost(item)) : none();
@@ -204,14 +193,14 @@ export function requestView(item, { app, ask, choose, close, facts, own }) {
       request,
       'Raw',
       1,
-      rawOf([`${item.method} ${item.url}`, ...asked.map(([k, v]) => `${k}: ${v}`)], b.upload),
+      rawOf([[`${item.method} `, ...addressParts(item.url)], ...asked.map(headerLine)], b.upload),
     );
     put(
       got,
       response,
       'Raw',
       answered.length ? 1 : 0,
-      rawOf([answerOf(item).full, ...answered.map(([k, v]) => `${k}: ${v}`)], b.body, lost(item)),
+      rawOf([[answerOf(item).full], ...answered.map(headerLine)], b.body, lost(item)),
     );
     if (frames) {
       const list = b.messages ?? [];
@@ -243,13 +232,13 @@ export function titleOf(name, item, details) {
   return isRead ? `${title}. cmd /v:on replaces !NAME!; ${instead} does not` : title;
 }
 
-// Line by line as it was recorded. HTTP/2 has no such text, so the first line names no version.
+// lines: the nodes of each, as they were recorded. HTTP/2 has no such text, so the first line names no version.
 function rawOf(lines, part, missing) {
   const text = part?.text ?? (part?.hex && `(${bytes(part.size)} that are not text)`);
   return el(
     'pre',
     {},
-    [...lines, ...(text ? ['', text] : [])].join('\n'),
+    ...[...lines, ...(text ? [[], [text]] : [])].flatMap((line, n) => (n ? ['\n', ...line] : line)),
     part?.cut && el('span', { class: 'soft' }, `\n… of ${bytes(part.size)}`),
     missing && el('span', { class: 'bad' }, `\n\n${missing}`),
   );

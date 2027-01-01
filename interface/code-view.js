@@ -163,7 +163,7 @@ export class CodeView {
 
   // --- Lines in sight
   #arrange() {
-    const { size, fold } = this.#lines;
+    const { size, fold, step = INDENT } = this.#lines;
     const { closed } = this.#state;
     const rows = [];
     for (let n = 0; n < size; n++) {
@@ -175,6 +175,7 @@ export class CodeView {
     this.rows.style.minWidth = '';
     this.#widest = 0;
     this.scroller.style.setProperty('--lines', rows.length);
+    this.scroller.style.setProperty('--step', `${step}ch`);
     this.#fill();
   }
   #fill() {

@@ -15,7 +15,7 @@ document.cookie = 'agent=' + btoa(navigator.userAgent);
 for (let i = 0; i < 40; i++) fetch('/before?' + i);
 fetch('/collect?from=test', { method: 'POST', headers: { 'x-agent': navigator.userAgent }, body: JSON.stringify(data) });`,
   ],
-  '/collect': ['application/json', '{"ok":true,"next":{"step":2}}'],
+  '/collect': ['application/json', '{"ok":true,"next":{"step":2,"from":"https://shop.example/before?3"}}'],
 };
 const inHalf = (n, what) => `[...document.querySelectorAll('.halves > .tabbed')][${n}].querySelector('${what}')`;
 const choose = (n, form) => `(() => { const s = ${inHalf(n, '.forms select')}; s.value = '${form}'; s.onchange(); })()`;
@@ -107,6 +107,17 @@ test(
       () => c1(`${inHalf(0, '.whole-tree')}?.innerText`),
       (s) => /userAgent: "Mozilla.*Navigator\.userAgent/s.test(s),
     );
+
+    // An address in a body asks Network for its requests, and no site is opened.
+    const tabs = async () => (await browser.targets()).filter((one) => one.type === 'page').length;
+    const before = await tabs();
+    await c1(`${inHalf(1, '[data-link]')}.click()`);
+    await until(
+      'the filter',
+      () => c1("document.getElementById('find').value"),
+      (s) => s === 'url:https://shop.example/before?3',
+    );
+    assert.equal(await tabs(), before);
     await c1(choose(0, 'Hex'));
     await until(
       'the bytes',

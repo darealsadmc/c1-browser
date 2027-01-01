@@ -62,7 +62,7 @@ test(
     // A form: a name and a value each, with the reading behind the value it went into.
     await open('form');
     await shows(`${SENT} dl`, /^name\s+a b\s+agent\s+Mozilla/);
-    assert.equal(await c1(`${the(`${SENT} dd`, 'Mozilla')}.firstChild.data`), AGENT);
+    assert.equal(await c1(`${the(`${SENT} dd`, 'Mozilla')}.firstChild.textContent`), AGENT);
     await until('the mark', () => shown(`${SENT} .note`), (s) => s === 'Navigator.userAgent'); // prettier-ignore
     assert.deepEqual(await titles(HALF[0]), ['Form', 'Text', 'Hex']);
     const facts = await shown(`${SENT} .body-facts`);

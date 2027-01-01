@@ -1,6 +1,6 @@
 // JSON to read: laid out one member a line, without changing a character of it, and with the way to every value. A text
 // that was cut in the middle is laid out as far as it goes.
-import { INDENT, linesAsTheyAre } from './code-layout.js';
+import { INDENT, linesAsTheyAre, ringsOf } from './code-layout.js';
 import { step } from './field-way.js';
 import { addressesOf } from './repeated.js';
 import { KIND } from './tokens.js';
@@ -148,6 +148,7 @@ function laidOut({ size, starts, ends, kinds, signs, mates }, wide) {
 export function jsonLayout(text, wide = WIDE) {
   const tokens = jsonTokens(text);
   if (!tokens) return undefined;
+  tokens.rings = ringsOf(tokens.mates);
   return { tokens, pretty: laidOut(tokens, wide), raw: linesAsTheyAre(text, tokens), packed: true };
 }
 

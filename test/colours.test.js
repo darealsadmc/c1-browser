@@ -84,7 +84,7 @@ const on = (c, names, grounds) =>
 const plain = (c, ...names) => Object.fromEntries(names.map((name) => [name, c[name]]));
 
 test('text can be read on all it stands on', () => {
-  assert.ok(Object.keys(COLOURS.light).filter(isCode).length >= 13);
+  assert.ok(Object.keys(COLOURS.light).filter(isCode).length >= 12);
   everywhere((c) => [
     ...below(4.5, on(c, [...WORDS, ...Object.keys(c).filter(isCode)], CODE(c))),
     ...below(4.5, on(c, WORDS, plain(c, 'raise'))),
@@ -109,6 +109,16 @@ test('marks, the edge of a field and the chosen row are seen', () => {
     ...below(3, on(c, ['edge', ...MARKS], plain(c, 'page', 'card'))),
     ...below(3, on(c, ['chosen'], plain(c, 'card', 'stripe'))),
   ]);
+});
+
+test('all colours of a text give way on the chosen row', () => {
+  const rule = /\.row\[aria-selected="true"\]:not\([^{]*\{([^}]*)\}/.exec(read('style.css'))[1];
+  const turned = new Set([...rule.matchAll(/--([\w-]+): var\(--on-chosen\)/g)].map((m) => m[1]));
+  const texts = [...WORDS, ...KINDS, ...Object.keys(COLOURS.light).filter(isCode)];
+  assert.deepEqual(
+    texts.filter((name) => !turned.has(name)),
+    [],
+  );
 });
 
 const DISTANT = { all: 15, 'no red': 8, 'no green': 8, 'no blue': 6 };

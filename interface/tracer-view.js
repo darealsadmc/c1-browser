@@ -1,7 +1,7 @@
 // The VM of a recording with every step of V8: its program, and what it held at one step. A picture of the address over
 // the steps stands above all parts.
 import { colour, hideTip, showTip } from './charts.js';
-import { coloured } from './code-line.js';
+import { coloured, does as doing } from './syntax.js';
 import { comparedText } from './compared-text.js';
 import { fitFlow } from './flow-graph.js';
 import { bytes, count, el, plural } from './format.js';
@@ -107,6 +107,18 @@ const nameColumn = (app, tracer, rows) => {
   const text = (r) => (nameOf(r) ? marked(nameOf(r)) : '');
   return [{ key: 'name', title: 'Name', about: 'What a person or an agent called the handler. ? = nobody else has agreed', width: '110px', from: 600, value: text }];
 }; // prettier-ignore
+// What was not worked out is red as a whole. A cell with the same text is left as it is, so that a redraw does not
+// compare each of its parts. It gets its colours once it is in the page.
+function doneCell(r, whole) {
+  const text = whole.slice(0, 400).replace(/[\t\r\n]/g, ' ');
+  if (r.explained === false) return text;
+  const node = el('span', { 'data-own': true, 'data-key': text }, text);
+  queueMicrotask(() => {
+    if (node.isConnected) node.replaceChildren(...doing(text));
+  });
+  return node;
+}
+const opcodeCell = (r, text) => el('span', { class: 'is-keyword' }, text);
 // Two panes stand beside each other, except in a narrow window: there one is above the other.
 const paneRoom = (app) => (innerWidth < 900 ? app.room : app.room / 2.1);
 function program(app, tracer) {
@@ -120,10 +132,10 @@ function program(app, tracer) {
     attributes: (r) => ({ 'data-address': r.pc, chosen: r.pc === address, 'data-together': together.has(r.pc) || undefined, 'data-off': r.count ? undefined : true }),
     columns: [
       { key: 'id', title: 'Address', about: "Place in the program of the VM. 88'1 is the second version of address 88, whose code had changed", width: '64px', num: true, value: (r) => r.pc, text: (r) => r.id },
-      { key: 'opcode', title: 'Op', about: 'Opcode', width: '44px', num: true, soft: true, value: (r) => r.opcode },
+      { key: 'opcode', title: 'Op', about: 'Opcode', width: '44px', num: true, value: (r) => r.opcode, cell: opcodeCell },
       ...nameColumn(app, tracer, rows),
-      { key: 'operands', title: 'Operands', about: 'Registers, constants and addresses. A number in brackets is a place in a list that has no short name', width: 'minmax(0, 0.8fr)', soft: true, from: 1000, value: (r) => r.given.join(', ') },
-      { key: 'does', title: 'Effect', about: 'What it did in every step that was seen', width: 'minmax(0, 1.6fr)', bad: (r) => !r.explained, value: (r) => r.does },
+      { key: 'operands', title: 'Operands', about: 'Registers, constants and addresses. A number in brackets is a place in a list that has no short name', width: 'minmax(0, 0.8fr)', from: 1000, value: (r) => r.given.join(', '), cell: doneCell },
+      { key: 'does', title: 'Effect', about: 'What it did in every step that was seen', width: 'minmax(0, 1.6fr)', bad: (r) => !r.explained, value: (r) => r.does, cell: doneCell },
       ...openColumn(rows),
       { key: 'count', title: '×', about: 'How often it ran', width: '64px', num: true, value: (r) => r.count, text: (r) => count(r.count), cell: (r) => barred('take', r.count / most < LEAST ? 0 : r.count / most, count(r.count)) },
     ],
@@ -238,7 +250,7 @@ function held(app, tracer) {
     attributes: (r) => ({ 'data-slot': r.slot, 'data-changed': r.isChanged || undefined, chosen: app.state.chosen === `value ${r.slot}` }),
     columns: [
       { key: 'name', title: 'Value of', about: 'Registers, stack and variables as the lifting names them; the role is worked out from their use', width: app.room < 500 ? 'minmax(96px, 1fr)' : 'minmax(96px, 0.8fr)', value: (r) => r.name, apart: (r) => r.name },
-      { key: 'value', title: 'Held', about: 'When this step began', width: 'minmax(0, 1.5fr)', value: (r) => r.value ?? '' },
+      { key: 'value', title: 'Held', about: 'When this step began', width: 'minmax(0, 1.5fr)', value: (r) => r.value ?? '', cell: doneCell },
       { key: 'before', title: 'Before', about: 'In the step it is held against', width: 'minmax(0, 1fr)', soft: true, from: 760, value: (r) => r.before ?? '' },
       { key: 'step', title: 'By step', about: 'The step that wrote it. Nothing: it was there from the beginning. * = changed by code outside of the VM', width: '64px', num: true, soft: true, value: (r) => r.step ?? null, text: (r) => (r.step === undefined ? '' : `${r.step}${r.outside ? '*' : ''}`) },
     ],
@@ -293,7 +305,7 @@ function cells(app, tracer) {
       { key: 'name', title: 'Value of', width: app.room < 500 ? 'minmax(96px, 1.2fr)' : 'minmax(96px, 0.8fr)', value: (r) => r.name, apart: (r) => r.name },
       { key: 'parts', title: 'Written', about: 'When it was written, over the steps in the picture above. A click goes to that step', width: 'minmax(0, 1.4fr)', value: (r) => r.begin, cell: (r) => ticks(r, picture, tracer), text: (r) => (r.begin === null ? '' : `${r.begin}-${r.end}`) },
       { key: 'writes', title: '×', about: 'How often it was written', width: '56px', num: true, value: (r) => r.writes, text: (r) => count(r.writes) },
-      { key: 'value', title: 'Last value', width: 'minmax(0, 1.2fr)', value: (r) => r.value },
+      { key: 'value', title: 'Last value', width: 'minmax(0, 1.2fr)', value: (r) => r.value, cell: doneCell },
     ],
   }); // prettier-ignore
 }
@@ -333,13 +345,13 @@ function opcodes(app, tracer) {
     rows, fixed: true, empty: tracer.opcodes.error || 'Reading the opcodes…',
     attributes: (r) => ({ 'data-opcode': r.opcode, chosen: r === chosen }),
     columns: [
-      { key: 'opcode', title: 'Op', about: "Opcode. 12'1 is another handler for the same number", width: '64px', num: true, value: (r) => r.opcode },
+      { key: 'opcode', title: 'Op', about: "Opcode. 12'1 is another handler for the same number", width: '64px', num: true, value: (r) => r.opcode, cell: opcodeCell },
       ...nameColumn(app, tracer, rows),
       { key: 'count', title: '×', about: 'How often it ran', width: '64px', num: true, value: (r) => r.count, text: (r) => count(r.count) },
       { key: 'operands', title: 'Operands', about: 'How many numbers after the opcode belong to it', width: '72px', num: true, soft: true, from: 700, value: (r) => r.operands },
       { key: 'ways', title: 'Ways', about: 'Ways through its handler that were seen', width: '54px', num: true, soft: true, from: 700, value: (r) => r.ways.length },
       ...openColumn(rows),
-      { key: 'does', title: 'Effect', width: 'minmax(0, 1fr)', bad: (r) => !r.explained, value: (r) => (r.explained ? r.does : `not explained: ${r.seen?.[0] ?? ''}`) },
+      { key: 'does', title: 'Effect', width: 'minmax(0, 1fr)', bad: (r) => !r.explained, value: (r) => (r.explained ? r.does : `not explained: ${r.seen?.[0] ?? ''}`), cell: doneCell },
     ],
   }); // prettier-ignore
 }
@@ -432,7 +444,7 @@ function stepBar(tracer) {
     button('‹', go(now.n - 1), { title: 'Step before (,)', disabled: now.n === 0 || undefined, 'aria-label': 'Step before' }), input,
     button('›', go(now.n + 1), { title: 'Next step (.)', disabled: now.n >= meta.steps - 1 || undefined, 'aria-label': 'Next step' }),
     el('span', { class: 'soft', title: 'Address and opcode' }, `${isIn(address)}  op ${opcode ?? ''}${meta.runs.length > 1 ? `  run ${run ?? ''}` : ''}`),
-    el('span', { class: `cut what${isKnown ? '' : ' bad'}`, title: what }, what),
+    el('span', { class: `cut what${isKnown ? '' : ' bad'}`, title: what }, ...(isKnown ? doing(what.slice(0, 400)) : [what])),
     button('‹ same', () => tracer.goSame(-1), { title: 'The last time this run was at this address (<)', disabled: before < 0 || undefined }),
     button('same ›', () => tracer.goSame(1), { title: 'The next time this run is at this address (>)', disabled: after < 0 || undefined }),
     now.part === 'steps' && el('button', { type: 'button', class: 'plain', 'aria-pressed': String(now.changed), title: 'Only what changed', onclick: () => tracer.set({ changed: !now.changed }) }, `${count(changes.length)} changed`),

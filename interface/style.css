@@ -60,7 +60,6 @@
   --syn-keyword: light-dark(#7a1fb0, #d385dd);
   --syn-call: light-dark(#625a00, #a8a86c);
   --syn-comment: light-dark(#5a6556, #96a593);
-  --syn-sign: light-dark(#45454b, #c4c4ca);
   --syn-bracket-1: light-dark(#7d650d, #f7d24b);
   --syn-bracket-2: light-dark(#a63b9c, #de8ec6);
   --syn-bracket-3: light-dark(#1c5fc4, #67b5fc);
@@ -218,6 +217,7 @@ main { background: var(--card); position: relative; overflow: auto; overflow-anc
 .row[aria-selected="true"]:not(:where(#nav *, [data-grid="vm-code"] *)), .found [aria-selected="true"] {
   --ink: var(--on-chosen); --soft: var(--on-chosen); --accent: var(--on-chosen); --good: var(--on-chosen); --bad: var(--on-chosen); --differs: var(--on-chosen); --axis: var(--on-chosen);
   --run: var(--on-chosen); --take: var(--on-chosen); --send: var(--on-chosen); --store: var(--on-chosen); --message: var(--on-chosen);
+  --syn-name: var(--on-chosen); --syn-string: var(--on-chosen); --syn-number: var(--on-chosen); --syn-constant: var(--on-chosen); --syn-keyword: var(--on-chosen); --syn-call: var(--on-chosen); --syn-comment: var(--on-chosen); --syn-bracket-1: var(--on-chosen); --syn-bracket-2: var(--on-chosen); --syn-bracket-3: var(--on-chosen); --syn-host: var(--on-chosen); --syn-path: var(--on-chosen);
   background: var(--chosen); color: var(--on-chosen);
 }
 #nav .row[aria-selected="true"] { background: var(--raise); color: var(--accent); }
@@ -438,8 +438,6 @@ pre.dump { white-space: pre; }
 .labels { display: grid; grid-area: labels; gap: 4px; min-width: 72px; max-width: 260px; }
 .labels > * { height: 18px; padding: 0 7px; overflow: hidden; border-radius: 4px; background: var(--raise); font: 600 11px/18px "Cascadia Code", "Cascadia Mono", Consolas, monospace; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
 .address { grid-area: address; align-self: center; max-height: 64px; overflow: auto; font: var(--code); line-height: 16px; overflow-wrap: anywhere; }
-.url-scheme, .url-query { color: var(--soft); }
-.url-host { font-weight: 600; }
 .acts { display: flex; grid-area: acts; gap: 2px; }
 .acts .plain { height: 20px; }
 .acts .own { display: flex; }
