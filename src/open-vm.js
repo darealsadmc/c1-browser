@@ -172,6 +172,14 @@ export class OpenVm {
   script(run, other = null) {
     return this.#ofRun('script', run, other);
   }
+  /** What it is made of, for whoever knows what it should be: see core/src/view/inside.rs */
+  inside(run, other = null) {
+    return this.#ofRun('inside', run, other);
+  }
+  /** What each opcode does as formulas, see the same file */
+  get formulas() {
+    return this.#once('formulas');
+  }
   /** Its instructions as rows, see core/src/view/listing.rs */
   rows(run, other = null) {
     return this.#ofRun('rows', run, other);

@@ -116,6 +116,22 @@ test('it is asked what it held, and a person says what a value is', { skip, time
   assert.deepEqual(vm.ask('meta').roles, plain(own.meta.roles));
   assert.throws(() => vm.ask('nothing like it'), /nobody knows nothing like it/);
 });
+test('it says what it is made of, for whoever knows what it should be', { skip, timeout: 300_000 }, async () => {
+  const [records] = await traceOf(VM);
+  const { choice, vm } = await bothOf(records);
+  const { lifted, explained } = choice.chosen;
+  const { steps, opcodes, listing, params } = vm.inside(1);
+  assert.deepEqual(
+    steps.map(([pc, opcode]) => [pc, opcode]),
+    lifted.steps.filter((step) => step.run === 0).map((step) => [step.pc, step.opcode]),
+  );
+  assert.equal(opcodes, explained.opcodes.size);
+  assert.equal(listing.length, vm.rows(1).length);
+  assert.equal(params.length, vm.code(1).params.length);
+  const known = [...explained.opcodes.values()].map((one) => one.opcode);
+  assert.deepEqual(vm.formulas.map(([opcode]) => opcode).sort(), known.sort());
+});
+
 test('a person opens one place', { skip, timeout: 300_000 }, async () => {
   const [records] = await traceOf(VM);
   const { about } = await new OpenTrace(records).choose({ which: 1, runScript: once() });
@@ -166,9 +182,9 @@ test('it says why there are no more ways', { skip, timeout: 300_000 }, async () 
 test('the ways of more inputs for a script with variables of its own', { skip, timeout: 300_000 }, async () => {
   const [records] = await traceOf(VM);
   const runScript = once();
-  const vm = await openVm(records, { runScript });
+  const vm = await new OpenTrace(records).choose({ runScript });
   assert.ok(vm.about.reading.trial.left > 0);
-  const { about } = await widenVm(vm, { runScript, trace: async (script) => (await traceOf(script))[0] });
+  const { about } = await vm.widened(async (script) => (await traceOf(script))[0]);
   assert.equal(about.inputs, 1, about.notWider);
   assert.equal(about.reading.state, 'checked');
   const { tried, same } = about.reading.trial;
