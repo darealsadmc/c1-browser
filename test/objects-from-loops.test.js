@@ -43,15 +43,18 @@ const FORMS = {
   ],
   'of the input': [FRAME, 's.push(new Frame(n + a));'],
 };
-// These two are not read in a handler without a constructor either, so nothing may say that they are.
+// Its loop has as many turns as the input says, which are more or none for another one.
+const AS_LONG_AS = {
+  'with a loop as long as the input': [
+    'function Frame(n) { this.n = n; this.s = [0, 0, 0]; for (var i = 0; i < n; i++) this.s[2] += i; }',
+    's.push(new Frame(n + a));',
+  ],
+};
+// This is not read in a handler without a constructor either, so nothing may say that it is.
 const NOT_READ = {
   'by a constructor that calls itself': [
     'function Frame(n, deep) { this.n = n; this.s = []; for (var i = 0; i < 3; i++) this.s[i] = n + i; this.up = deep ? new Frame(n * 2, deep - 1) : null; this.n += deep; }', // prettier-ignore
     'const f = new Frame(n, 2); f.n += f.up.n + f.up.up.s[1]; s.push(f);',
-  ],
-  'with a loop as long as the input': [
-    'function Frame(n) { this.n = n; this.s = [0, 0, 0]; for (var i = 0; i < n; i++) this.s[2] += i; }',
-    's.push(new Frame(n + a));',
   ],
 };
 // (a + 0) * f(5).s[2] + f(5).n, plus (a + 1) * f(6).s[2] + f(6).n, xor'ed with the same of a + 3 and f(7)
@@ -64,7 +67,7 @@ const handlers = (make) => [
   'const x = s.pop(); s.push(s.pop() ^ x);',
   'out = [s.pop()];',
 ];
-for (const [what, [before, make]] of Object.entries({ ...FORMS, ...NOT_READ }))
+for (const [what, [before, make]] of Object.entries({ ...FORMS, ...AS_LONG_AS, ...NOT_READ }))
   for (const [kind, pick] of Object.entries(KINDS))
     test(`an object made ${what}: ${kind}`, { skip }, async () => {
       const list = kind === 'a list of functions'; // Its handlers do not see the argument
@@ -77,6 +80,12 @@ for (const [what, [before, make]] of Object.entries({ ...FORMS, ...NOT_READ }))
       const code = programOf(vm).code;
       if (what in NOT_READ) return assert.match(reading.state, /^(fits|open|none)$/, `${reading.why}\n${code}`);
       assert.equal(reading.state, 'checked', `${reading.why}\n${code}`);
-      const { same, tried } = vm.reading.trial;
-      assert.equal(same, tried);
+      const { same, tried, left, other } = vm.reading.trial;
+      if (!(what in AS_LONG_AS)) return assert.equal(same, tried);
+      // The others say nothing: the script does not end, or both fail.
+      assert.deepEqual([left, same + other], [0, tried]);
+      const script = new Function(`${source} return run`)();
+      const program = new Function('stopped', 'unexplained', `return (${code})`)(assert.fail, assert.fail);
+      for (const a of [4, 0, 1, 9, 400, -3, -5, -20, 2.5, '7', 'x', null, true, NaN, {}, [3]])
+        assert.equal(program(a), script(a), `${a}\n${code}`);
     });

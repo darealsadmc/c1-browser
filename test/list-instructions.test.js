@@ -67,10 +67,10 @@ test('a program of lists is read with its operands, scopes and calls', { skip },
   assert.match(code, /% 65521/);
   assert.match(code, /charCodeAt/);
   assert.ok(leftOut.every(({ text, pcs }) => text && pcs.length));
-  // In which scope a variable was found was the same each time, and nothing proves that it has to be.
+  // It looks for the scope of a variable in a loop, so it finds one that is in another scope as well.
   const reading = found.reading;
-  assert.equal(reading.state, 'assumed');
-  assert.match(reading.assumed.join(), /hasOwn/);
+  assert.equal(reading.state, 'checked', reading.why.join('; '));
+  assert.match(code, /hasOwn/);
   // The stack is empty at `drop`, which takes nothing from it.
   assert.ok(found.rows(1).find((r) => r.opcode === String(at('drop'))).explained);
 });
@@ -85,6 +85,12 @@ test('it gives the right answer for texts that nobody recorded', { skip }, async
   for (const text of ['a', 'another text', 'é…', 'c1 browser']) {
     assert.equal(vm({ n: 0, up: { sum: 0, up: { text } } }), answer(text), text);
   }
+  const [text, long] = ['hello', 'abcdefgh'.repeat(40)];
+  assert.equal(vm({ n: 0, up: { sum: 0, up: { text: long } } }), answer(long));
+  assert.equal(vm({ n: 0, sum: 0, text }), answer(text), 'all in one scope');
+  assert.equal(vm({ up: { sum: 0, n: 0, up: { text } } }), answer(text), 'n further out');
+  assert.equal(vm({ n: 0, text, up: { sum: 0, up: { text: 'other' } } }), answer(text), 'the inner text');
+  assert.throws(() => vm({ n: 0, up: { sum: 0, up: {} } }), /stopped/, 'no text anywhere');
 });
 
 // Registers and handlers in one list, and an instruction that swaps two handlers.

@@ -76,19 +76,21 @@ for (const [kind, scriptOf] of Object.entries(KINDS))
       }
     });
 
-// The end of the loop is a question of its own: another object can have more names, or fewer.
+// Another object can have more names, or fewer.
 for (const [kind, scriptOf] of Object.entries(KINDS))
-  test(`${kind}: a list with more entries stops behind the last name of the recording`, { skip }, async () => {
+  test(`${kind}: a loop over the names of a list has as many turns as another list has names`, { skip }, async () => {
     const source = scriptOf('let n = 0; for (const k in x) n += x[k]; r[t] = n;', '');
     const reading = await read(source, INPUTS[0]);
     assert.match(reading.state, /^(checked|fits)$/, String(reading.why));
-    const other = [[4, 5, 9, 1], 6, 11];
-    assert.equal(runs(reading, other, INPUTS[0]), answer(source, other), reading.made.code);
-    for (const x of [[1, 2, 3, 4, 5, 6], [1, 2], []])
-      assert.throws(
-        () => runs(reading, [x, 6, 11], INPUTS[0]),
-        (e) => e.isStop || /stopped|never went/.test(e.message),
-      );
+    const { code, params } = reading.made;
+    for (const x of [[4, 5, 9, 1], [1, 2, 3, 4, 5, 6], [1, 2], [], Array(40).fill(3)])
+      assert.equal(runs(reading, [x, 6, 11], INPUTS[0]), answer(source, [x, 6, 11]), code);
+    assert.equal(params.length, 1, code);
+    const script = new Function(`return ${source}`)();
+    const program = new Function('stopped', 'unexplained', `return (${code})`)(assert.fail, assert.fail);
+    const below = Object.create({ up: 4 }, { z: { value: 3, enumerable: true }, hidden: { value: 9 } });
+    for (const x of [{ b: 1, a: 2 }, { 2: 1, 1: 5, x: 4 }, below, 'abc', 7, {}, Object.assign([], { 0: 1, 2: 3 })])
+      assert.equal(program(x), script(x, 6, 11), code);
   });
 
 // The other loops of the language. Which of them has to be right and which one stops for another list, today.
