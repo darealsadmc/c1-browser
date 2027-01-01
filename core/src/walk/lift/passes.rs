@@ -8,7 +8,7 @@ use super::super::in_text::InText;
 use super::super::made_functions::MadeFunctions;
 use super::super::names::{place_name, PlaceName, Program};
 use super::super::one_name::{give_one_name, name_outputs};
-use super::super::place::{Holder, Key, Set, BOXES, PIECES};
+use super::super::place::{Holder, Key, Set, BOXES, GLOBAL, PIECES};
 use super::super::remembered::Remembered;
 use super::super::state::{Settings, State};
 use super::super::values_before::Name as ValueName;
@@ -100,6 +100,7 @@ fn pass<T>(
     trace.shared.words = Some(words);
     let lists = chosen.memories.as_ref().map(|memories| memories.lists.all.iter().copied().collect());
     let as_texts = std::mem::take(&mut about.as_texts);
+    about.before.walks_again();
     let begin = |s: &mut State| {
         s.nodes.keep_notes();
         s.remembered = lists.map(Remembered::new);
@@ -230,6 +231,8 @@ impl<'r> Lift<'r> {
             inside: HashMap::new(),
             part_of: Rc::new(HashMap::new()),
             unsaid: HashSet::new(),
+            made_before: HashSet::new(),
+            unsaid_functions: HashSet::new(),
             made_in: HashMap::new(),
             unproven: Default::default(),
             incoming: Default::default(),
@@ -329,8 +332,12 @@ impl<'r> Lift<'r> {
         let mut steps = std::mem::take(&mut self.steps);
         give_one_name(&mut self.all, &mut steps);
         let mut variables = HashMap::new();
+        let mut words = HashMap::new();
         for run in &runs {
             for (name, scope) in run.scopes.iter() {
+                if let (PlaceName::Variable(word, _), true) = (name, *scope != GLOBAL && crate::repairs::are_on()) {
+                    words.entry(*scope).or_insert(word);
+                }
                 let (PlaceName::Variable(_, key) | PlaceName::Entry(_, key)) = name else { continue };
                 if let Some(called) = scopes.get(scope).and_then(|names| names.get(&key)) {
                     let called = self.all.text_of(called);
@@ -384,7 +391,7 @@ impl<'r> Lift<'r> {
             is_pausing: self.chosen.is_pausing,
             beside: self.beside_of(s),
             before: Before::default(),
-            states: self.held(s),
+            states: self.held(s, &words),
             picker: self.chosen.picker.clone(),
             heads: self
                 .chosen

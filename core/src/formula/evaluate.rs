@@ -82,7 +82,7 @@ impl Formulas {
                     return Some(v);
                 }
                 let name = self.name(f, 0)?;
-                let args: Option<Vec<Val>> = self.items(f)[2..].iter().map(|item| of(Some(*item))).collect();
+                let args: Option<Vec<Val>> = self.items(f).iter().skip(2).map(|item| of(Some(*item))).collect();
                 return self.call(&name, of(self.item(f, 1)), &args.filter(|args| !args.iter().any(|v| v.is_other()))?);
             }
             _ => {}

@@ -13,6 +13,7 @@ pub mod lifted;
 pub mod loops;
 pub mod opened;
 pub mod regexp;
+pub mod repairs;
 pub mod source;
 pub mod steps;
 pub mod table;

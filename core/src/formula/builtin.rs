@@ -37,7 +37,8 @@ pub fn makes_list(name: &str) -> bool {
         values entries getOwnPropertyNames ";
     const TEXTS: &str = " join String stringify toString charAt fromCharCode fromCodePoint substring substr repeat \
         padStart padEnd trim toUpperCase toLowerCase toFixed replace replaceAll ";
-    is_in(LISTS, name) || is_in(TEXTS, name)
+    is_in(LISTS, name) || is_in(TEXTS, name) || name == "from" && crate::repairs::are_on()
+    // #623
 }
 
 const TYPED: &str =

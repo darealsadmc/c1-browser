@@ -497,6 +497,35 @@ impl View {
             run = of.caller.as_ref()?.run;
         }
     }
+    /// Which instructions ran in these steps of V8: run, from 1 on -> address -> how many of its steps these were, both
+    /// in the order of the first time, as `[[1, [[0, 2]]]]`. `instructionsIn()` of src/payload.js, which is wrong where
+    /// runs are nested (#640).
+    pub fn ran_in(&self, steps: &[f64]) -> Out {
+        let states = &self.moments.held().states;
+        let mut runs: Vec<(u32, Vec<(f64, usize)>)> = Vec::new();
+        let (mut places, mut addresses, mut seen) = (HashMap::new(), HashMap::new(), HashSet::new());
+        for n in steps.iter().filter_map(|at| self.going_on(*at)) {
+            if !seen.insert(n) {
+                continue;
+            }
+            let (run, pc) = (states.run(n), states.address(n));
+            let place = *places.entry(run).or_insert(runs.len());
+            if place == runs.len() {
+                runs.push((run, Vec::new()));
+            }
+            let all = &mut runs[place].1;
+            let address = *addresses.entry((run, pc.to_bits())).or_insert(all.len());
+            if address == all.len() {
+                all.push((pc, 0));
+            }
+            all[address].1 += 1;
+        }
+        let pair = |of: Out, all: Out| Out::List(vec![of, all]);
+        Out::list(runs.into_iter().map(|(run, all)| {
+            let all = all.into_iter().map(|(pc, times)| pair(pc.into(), times.into()));
+            pair((run as usize + 1).into(), Out::list(all))
+        }))
+    }
     /// Rows for a time line: how deep the runs are nested, and how many places each step wrote
     pub fn near(&self, all: &mut Formulas, from: usize, to: usize) -> Out {
         let states = &self.moments.held().states;

@@ -23,13 +23,14 @@ export const skip =
   !(existsSync(core) && existsSync(join(built, BUILT))) &&
   'core/ is not built, C1_CORE is its target folder if that lies elsewhere: cargo build --release, and the same with -p c1-core-wasm --target wasm32-unknown-unknown'; // prettier-ignore
 
-/** What c1-compare answers to each of these lines */
-export function answersOf(what, lines) {
+/** What c1-compare answers to each of these lines. `more`: what its environment holds besides */
+export function answersOf(what, lines, more = {}) {
   const folder = mkdtempSync(join(tmpdir(), 'c1-compare-'));
   try {
     const file = join(folder, 'lines');
     writeFileSync(file, lines.map((line) => JSON.stringify(line)).join('\n'));
-    const out = execFileSync(programOf('c1-compare'), [what, file], { encoding: 'utf8', maxBuffer: 1 << 29 });
+    const env = { ...process.env, ...more };
+    const out = execFileSync(programOf('c1-compare'), [what, file], { encoding: 'utf8', maxBuffer: 1 << 29, env });
     return out.trimEnd().split('\n').map((line) => JSON.parse(line)); // prettier-ignore
   } finally {
     rmSync(folder, { recursive: true, force: true });

@@ -30,7 +30,7 @@ one of these files changes, the Rust file beside it has to follow, and this tabl
 | `taint/vm.rs` | `Makers` of `src/sent-by-caller.js` and how it watches | the commit that adds this line |
 | `walk/whole.rs` | nothing: one question for the whole way, where `src/core.js` asked three | |
 | `source/script.rs`, `walk/literal_contents.rs`, `long_texts.rs`, `never_ran.rs` | `src/literal-contents.js`, `src/long-texts.js`, `neverRan` of `src/other-ways.js` | the commit that adds this line |
-| `view/moments.rs`, `roles.rs`, `held.rs`, `follow.rs` | `src/vm-moments.js`, `src/vm-roles.js`, `src/vm-view.js`, `src/vm-follow.js` | the commit that adds this line |
+| `view/moments.rs`, `roles.rs`, `held.rs`, `follow.rs` | `src/vm-moments.js`, `src/vm-roles.js`, `src/vm-view.js`, `src/vm-follow.js`, `instructionsIn` of `src/payload.js` | the commit that adds this line |
 | `view/browser.rs` | `browserUses` of `src/purpose.js` | the commit that adds this line |
 | `view/timeline.rs` | what `src/vm-desk.js` worked out of the states: `course`, `cells`, `next`, `moment` | the commit that adds this line |
 | `opened.rs`, `view/asked.rs` | nothing: a VM that stays open in the core, `vmOf` of `src/vm-recording.js` did it with objects | |
@@ -436,9 +436,14 @@ change their lists with functions of the language, call each other and functions
 `test/walk-programs.js`), a third of them with formulas for a few instructions only. 300 of those had no difference. Of
 45 faults planted in the JavaScript 44 were shown. Not shown: that a write under a symbol which stands in the code
 leaves all other places as they were, since no trace had such a write. `src/lift.js` stops making formulas when its
-memory is nearly full (`isFuller`); the lift in Rust only if it is told how many. Copied with its fault: a variable of
-a handler that a made function reads has two places (#632). Views of it and the search through it (`vm-view`,
-`vm-follow`) still need the JavaScript.
+memory is nearly full (`isFuller`); the lift in Rust only if it is told how many. Views of it and the search through it
+(`vm-view`, `vm-follow`) still need the JavaScript.
+
+Some faults are repaired in Rust only, since the JavaScript is not repaired any more. `core/src/repairs.rs` can switch
+these repairs off, and the programs that are compared with the JavaScript do that, so any other difference still shows.
+`test/core-repairs.test.js` tests them switched on. Until now: what a function of the language makes of a list that holds
+an input (#621), what it takes out of such a list (#637), a text that a template makes of an input (#624), `from()`,
+which makes a new list (#623), and a variable of the program that a made function reads, which had two places (#632).
 
 `values-before`, what variables hold before a run, is compared there as well: of 18 planted faults 16 were shown, and
 the other two cannot change an answer.
