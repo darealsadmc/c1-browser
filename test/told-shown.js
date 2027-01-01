@@ -1,9 +1,13 @@
 // What C1 shows of a program in JavaScript, as `shown` in core/src/bin/c1-compare/shown.rs writes it.
+import { valueOf } from './told-lifts.js';
+import { told } from './told-programs.js';
 import { decompile } from '../src/decompile.js';
+import { UNKNOWN } from '../src/formula.js';
 import { opcodeTable } from '../src/operands.js';
 import { scriptOf } from '../src/peel.js';
 import { purposeOf } from '../src/purpose.js';
 import { shapesOf } from '../src/same-handlers.js';
+import { Ref } from '../src/shadow.js';
 import { test as testOn } from '../src/verdicts.js';
 import { blocksOf } from '../src/vm-blocks.js';
 import { listingRows, opcodeRows, valueText } from '../src/vm-listing.js';
@@ -52,6 +56,47 @@ const codeOf = (p, globals) => ({
   listing: p.listing.map(({ id, pc, opcode, count, explained }) => ({ id, pc, opcode, count, explained })),
   ...(p.isInterpreter && { inner: scriptOf(p, globals) }),
 });
+// A value with what the recording says of it
+const heldOf = (v) => {
+  if (v === UNKNOWN) return { x: 0 };
+  if (!(v instanceof Ref)) return valueOf(v, true);
+  if (v.what === 'text') return { c: v.id, length: v.length, about: v.about };
+  const { collection } = v;
+  return { ...valueOf(v), what: v.what, about: `${v.about}`, ...(collection && { collection }) };
+};
+// What the scoring of the benchmark needs, as core/src/view/inside.rs has it
+export const insideOf = ({ steps, runs, globals }, explained, { listing, params, initial }) => ({
+  stepsExplained: explained.score.stepsExplained,
+  ...{ opcodes: explained.score.opcodes, explained: explained.score.explained },
+  steps: steps.map(({ pc, kind, run, opcode }) =>
+    typeof kind === 'number' ? [pc, kind, run] : [pc, `${kind}`, run, heldOf(opcode)],
+  ),
+  memory: runs.map(({ memory }) => heldOf(memory)),
+  listing: listing.map(({ id, pc, opcode, explained: isExplained, ways }) => ({
+    ...{ id, pc, opcode, explained: !!isExplained },
+    ways: ways.map(({ when, calls, does, go, ran }) => ({ when, calls, does, ...(go && { go }), ran: !!ran })),
+  })),
+  params: params.map(({ name, f, value }) => ({ name, ...(f && { f: told(f) }), value: heldOf(value) })),
+  // Rust has none for a variable whose first value nobody knows.
+  variables: [...initial.variables].filter(([, v]) => v !== UNKNOWN).map(([place, v]) => [place, heldOf(v)]),
+  cells: [...initial.cells].map(([place, v]) => [place, heldOf(v)]),
+  globals: [...(globals ?? [])].sort(([a], [b]) => a - b),
+});
+export const formulasOf = ({ opcodes }) =>
+  [...opcodes].map(([opcode, { blocks }]) => [
+    opcode,
+    [...blocks].map(([at, ways]) => [
+      at,
+      ways.map(({ proven, conditions, effects, calls, next, ends }) => ({
+        proven,
+        conditions: conditions.map(([f, answer]) => [told(f), answer]),
+        effects: effects.map(({ target, f }) => [target?.map(told) ?? null, told(f)]),
+        calls: calls.map(({ f }) => told(f)),
+        next: next ? told(next) : null,
+        ends: ends?.returns ? { returns: told(ends.returns) } : (ends ?? null),
+      })),
+    ]),
+  ]);
 /** `others`: recordings that were lifted with the names of this one. `inCode`: those that the code is made with */
 export function shownOf(lifted, explained, others, inCode = []) {
   const tested = [...testOn(explained, lifted, others).values()];
@@ -83,6 +128,7 @@ export function shownOf(lifted, explained, others, inCode = []) {
       graph,
       opcodes,
       purpose: { purpose, reasons, uses },
+      inside: insideOf(lifted, explained, code),
     };
   });
   for (const t of tested) for (const { verdict } of t.examples) add(verdict);
@@ -90,5 +136,6 @@ export function shownOf(lifted, explained, others, inCode = []) {
   const table = opcodeTable(explained);
   const shapes = shapesOf(table);
   add('shapes', Object.keys(shapes).length);
-  return { tested, runs, shapes: str({ opcodes: table.map((o) => String(o.opcode)), shapes }) };
+  const formulas = formulasOf(explained);
+  return { tested, runs, shapes: str({ opcodes: table.map((o) => String(o.opcode)), shapes }), formulas };
 }
