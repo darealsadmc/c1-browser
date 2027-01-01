@@ -112,7 +112,7 @@ impl At<'_, '_, '_> {
             return;
         }
         let inside = |name: Vec<u16>| -> Vec<Vec<u16>> { path.iter().cloned().chain([name]).collect() };
-        if let Some(count) = self.count_of(v) {
+        if let Some(count) = self.chosen_count(v) {
             let length = self.length_of(v).map_or(Val::Undefined, |length| Val::Number(length as f64));
             let count = self.t.store.add(super::store::What::Picked, vec![count, count], length);
             self.put(to, argument, &inside(super::at::units("length")), count, false);

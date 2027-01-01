@@ -48,6 +48,9 @@ pub struct CalledWith<'a> {
     pub taken: BTreeMap<usize, String>,
     /// Names of what may be an argument, or something else that was the same as it each time
     pub guessed: Vec<String>,
+    /// Lists that can be the arguments of the call or some of them by name, as no recorded call says which, and how many
+    /// arguments each call brought, if that is known
+    pub unsure: Vec<(String, Option<usize>)>,
     /// Names of the lists that the last answer speaks of
     pub uses: Vec<String>,
     /// `mem.me = mem;`: what can only be written when all of the function's objects are there
@@ -114,6 +117,7 @@ impl<'a> CalledWith<'a> {
             around,
             taken: BTreeMap::new(),
             guessed: Vec::new(),
+            unsure: Vec::new(),
             uses: Vec::new(),
             later: Vec::new(),
             made: HashMap::new(),
@@ -331,8 +335,16 @@ impl<'a> CalledWith<'a> {
         let length = Key::Name(all.word("length"));
         let lengths: Vec<Val> = contents.iter().filter_map(|one| one.entries.get(&length).copied()).collect();
         let is_fixed = lengths.iter().all(|v| is_same(all, *v, lengths[0]));
-        // With `[a, b]` a call that left `b` out looks as if it had brought undefined.
-        let has_gap = |one: &Content| matches!(self.given(one.run), [_, .., Val::Undefined]);
+        // With `[a, b]` a call that left `b` out looks as if it had brought undefined, if nobody saw it. And a list that
+        // a write can have made as long as there are parameters is rather that one.
+        let has_gap = |one: &Content| {
+            let given = self.given(one.run);
+            let count = Val::Number(given.len().saturating_sub(1) as f64);
+            match self.lifted.runs[one.run].brought {
+                Some(n) => n + 1 < given.len() && one.entries.get(&length).is_some_and(|v| is_it(*v, count)),
+                None => matches!(given, [_, .., Val::Undefined]),
+            }
+        };
         let is_literal = is_fixed && !lengths.is_empty() && crate::repairs::are_on() && contents.iter().any(has_gap);
         if !is_literal && contents.iter().all(|one| self.is_arguments(all, one, 0)) {
             return Some(0);
@@ -358,9 +370,36 @@ impl<'a> CalledWith<'a> {
         };
         crate::repairs::are_on() && contents.iter().any(|one| !self.lifted.arrays.contains(&one.id) && is_written(one))
     }
+    /// How many arguments each call brought, if `[a, b]` and `[...arguments]` both fit all of them: with another number
+    /// the two are not the same. `behind`: what `arguments_behind` says
+    fn same_count(&self, all: &mut Formulas, contents: &[Content], behind: Option<usize>) -> Option<Option<usize>> {
+        let counts: Vec<_> = contents.iter().map(|one| self.lifted.runs[one.run].brought).collect();
+        let known = counts.iter().flatten().next();
+        if counts.iter().flatten().any(|count| Some(count) != known) {
+            return None;
+        }
+        let length = Key::Name(all.word("length"));
+        let lengths: Vec<Val> = contents.iter().filter_map(|one| one.entries.get(&length).copied()).collect();
+        if !lengths.iter().all(|v| is_same(all, *v, lengths[0])) {
+            return None;
+        }
+        // Without an argument in it nothing says that it is made of them.
+        let has_one = |one: &Content| {
+            one.order.iter().any(|key| matches!(key, Key::Index(_)) && !matches!(one.entries[key], Val::Undefined))
+        };
+        let most = contents.iter().map(|one| self.given(one.run).len()).max()?;
+        let is_either = behind.is_some()
+            || contents.iter().any(has_one)
+                && (0..most).any(|n| contents.iter().all(|one| self.is_arguments(all, one, n)));
+        is_either.then(|| known.copied().filter(|_| counts.iter().all(Option::is_some)))
+    }
     /// Whether the run was called with so many arguments behind the first `left_out`. V8 gives undefined for each
-    /// parameter that the call left out, so the last ones of these need not have been there.
+    /// parameter that the call left out. Where the call does not show their number, the last ones of these need not have
+    /// been there.
     fn is_count(&self, run: usize, left_out: usize, v: Val) -> bool {
+        if let Some(count) = self.lifted.runs[run].brought {
+            return is_it(v, Val::Number(count.saturating_sub(left_out) as f64));
+        }
         let given = self.given(run).get(left_out + 1..).unwrap_or(&[]);
         let Val::Number(v) = v else { return false };
         let left = given.iter().enumerate().filter(|(n, _)| *n as f64 >= v).map(|(_, v)| v);
@@ -387,7 +426,9 @@ impl<'a> CalledWith<'a> {
             let v = one.entries[key];
             let text = key_text(all, *key);
             if text == "length" {
-                let has_grown = one.is_grown && matches!(v, Val::Number(v) if given.len() as f64 <= v);
+                let count = self.lifted.runs[one.run].brought.map(|count| count.saturating_sub(left_out));
+                let count = count.unwrap_or(given.len().saturating_sub(1)) as f64;
+                let has_grown = one.is_grown && matches!(v, Val::Number(v) if count < v);
                 return has_grown || self.is_count(one.run, left_out, v);
             }
             let n = number_of_text(&text) + 1.0;
@@ -454,6 +495,12 @@ impl<'a> CalledWith<'a> {
         let behind = self.arguments_behind(all, &contents);
         if behind.is_some_and(|n| self.can_be_fixed(all, &contents, n)) {
             add(&mut self.guessed, path);
+        }
+        if let Some(count) = self.same_count(all, &contents, behind) {
+            let one = (path.to_owned(), count);
+            if !self.unsure.contains(&one) {
+                self.unsure.push(one);
+            }
         }
         match behind {
             // The length of what is no list stays as it is when an entry is written.

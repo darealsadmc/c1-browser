@@ -201,7 +201,8 @@ impl<'a> Run<'a> {
 }
 
 /// Behind the length that a list began with nothing can have been. unshift() and splice() moved it there, and what was
-/// read there later is no part of the beginning. Only for lists that a built-in function got as a whole.
+/// read there later is no part of the beginning. Neither is the length that they left. Only for lists that a built-in
+/// function got as a whole.
 fn without_grown<'a>(all: &mut Formulas, initial: &mut Memory, stretches: impl Iterator<Item = &'a Stretch> + Clone) {
     let id_of = |place: &Place| if let Place::Entry(id, _) = place { Some(*id) } else { None };
     let given: HashSet<u32> =
@@ -225,6 +226,10 @@ fn without_grown<'a>(all: &mut Formulas, initial: &mut Memory, stretches: impl I
     initial.places.retain(|place, v| match place {
         Place::Entry(id, Key::Index(n)) if !matches!(v, Val::Undefined) => {
             lengths.get(id).is_none_or(|length| f64::from(*n) < *length)
+        }
+        Place::Entry(id, key) if *key == length => {
+            *v = lengths.get(id).map_or(*v, |length| Val::Number(*length));
+            true
         }
         _ => true,
     });

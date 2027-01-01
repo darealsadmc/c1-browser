@@ -424,6 +424,9 @@ pub struct Run {
     pub caller: Option<Caller>,
     /// What the call gave that started it, `this` first
     pub values: Option<Vec<Val>>,
+    /// How many arguments these are without `this`, if the call shows it. Of the parameters that it left out V8 says
+    /// that they are undefined.
+    pub brought: Option<usize>,
     /// The number of the newest object at that time
     pub newest: Option<u32>,
     /// Lists and objects of constants that the function of the VM made before its first instruction

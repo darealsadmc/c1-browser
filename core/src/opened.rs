@@ -325,7 +325,6 @@ impl Vm {
                 signs_of(&mut self.all, &lifted, other).said()
             }
             "put by" => self.put_by(trace, asked)?,
-            "sent around" => self.around(trace)?.told(&trace.host.ended().unwrap_or_default()),
             "code" | "script" | "inside" | "rows" | "opcodes" | "graph" | "purpose" => {
                 let run = run.filter(|run| *run < lifted.runs.len()).ok_or("there is no such run")?;
                 let shown = self.shown(trace, run, has_other);
@@ -346,11 +345,12 @@ impl Vm {
                         blocks::told(&blocks_of(rows, entry, &followed))
                     }
                     _ => {
-                        let mut failed = None;
+                        let (mut failed, mut sent) = (None, None);
                         let caller = || {
                             let sure = |all: &[Left]| all.iter().map(|one| one.is_sure).collect();
                             match around_of(&mut self.around, trace, &lifted) {
                                 Ok(one) => {
+                                    sent = Some(one.told(&trace.host.ended().unwrap_or_default()));
                                     Around { sent: sure(&one.sent), kept: sure(&one.kept), has_ended: one.is_ended }
                                 }
                                 Err(why) => {
@@ -361,15 +361,12 @@ impl Vm {
                         };
                         let said = purpose_of(all, &lifted, &program.algorithms, caller);
                         failed.map_or(Ok(()), Err)?;
-                        purpose::told(&said)
+                        purpose::told(&said, sent)
                     }
                 }
             }
             _ => self.view().and_then(|(all, view)| answer(all, view, asked))?,
         })
-    }
-    fn around(&mut self, trace: &Trace) -> Result<Rc<taint::around::Around>, String> {
-        around_of(&mut self.around, trace, &self.lifted)
     }
     fn shown(&mut self, trace: &Trace, run: usize, has_other: bool) -> Rc<Shown> {
         if let Some(shown) = self.programs.get(&(run, has_other)) {

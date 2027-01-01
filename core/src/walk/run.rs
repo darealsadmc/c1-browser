@@ -317,8 +317,8 @@ impl<'a, E: Eyes> Walk<'a, E> {
             values.push(self.value()?);
         }
         self.picks_parent(code)?;
-        let Passed { nodes: passed, spread } = match self.to_accessor(&values) {
-            Some(passed) => passed.into(),
+        let Passed { nodes: passed, spread, count: brought } = match self.to_accessor(&values) {
+            Some(passed) => Passed::whole(passed),
             None => self.passed(code, &values),
         };
         for (node, v) in passed.iter().zip(&values) {
@@ -349,6 +349,7 @@ impl<'a, E: Eyes> Walk<'a, E> {
             given,
             passed: passed.clone(),
             spread,
+            brought,
             itself,
             newest: s.newest,
             since,

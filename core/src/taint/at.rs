@@ -826,6 +826,11 @@ impl<'a> At<'_, '_, 'a> {
         let of_list = self.t.counts.get(&self.id(v)?).copied();
         of_list.or_else(|| self.t.raw.length_from(&self.view(v)?))
     }
+    /// The same without the bytes of a text: each of its letters brings its own, as in `[...text]`, and nothing chose how
+    /// many there are beside them.
+    pub fn chosen_count(&self, v: Val) -> Option<Of> {
+        self.count_of(v).filter(|count| !matches!(self.v(*count), Val::Text(_)))
+    }
     pub fn running(&mut self) -> &mut Running {
         if self.t.running.is_empty() {
             self.t.running.push(Running::default());
