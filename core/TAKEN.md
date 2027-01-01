@@ -97,9 +97,8 @@ what goes over the steps: `instructionsOf`, `beginningOf` and `Fixed`, without `
 recordings. `core/src/formula/always.rs` takes `src/always.js`, and `core/src/formula/times.rs` takes `timesOf` and
 `keptAddress` of `src/counted-from.js`. `block.rs` takes `blockOf` and `functions.rs` takes `functionsOf` and
 `addressLists`. `guests.rs` takes `Guests` of `src/guests.js`: which functions of the program an
-instruction makes or calls, and which run made what. Still only in JavaScript: `elsewhere`, for recordings with other
-input, and `Beginning`, which writes down where a function finds its values. All 27 faults that were planted in `Guests`
-showed, after random changes of the runs were added.
+instruction makes or calls, and which run made what. All 27 faults that were planted in `Guests` showed, after random
+changes of the runs were added.
 
 `test/core-keys.test.js` compares the questions about keys. `test/core-instructions.test.js` compares all instructions
 with their ways, and what `Fixed` answers about each formula in them, on the lifts of random VMs and on random changes
@@ -136,10 +135,9 @@ asks the engine it runs in; `test/core-settled.test.js` looks whether each of th
 faults showed.
 
 `core/src/instructions/said.rs` takes `globalOf`, `sameEverywhere`, `ofProgram`, `changingLists`, `programSays` and
-`readAhead` of `src/decompile.js`. Constants that the interpreter spells out in a list, `saidFor` with
-`src/frame-start.js` behind it, come from the caller. `test/core-said.test.js` puts objects of the browser, lists of
-constants and texts into the lifts of random VMs, and gives them a second recording. 35 of 38 planted faults showed. Two
-others change nothing, and no lift has a program that is a text: there `ofProgram` could answer where it does not.
+`readAhead` of `src/decompile.js`. `test/core-said.test.js` puts objects of the browser, lists of constants and texts
+into the lifts of random VMs, and gives them a second recording. 35 of 38 planted faults showed. Two others change
+nothing, and no lift has a program that is a text: there `ofProgram` could answer where it does not.
 
 `core/src/instructions/unseen.rs` and `untried.rs` take `src/never-ran.js` and `src/untried-ways.js`: instructions that
 no step reached, read from the copy of the program, and the ways that go on somewhere else than any step did.
@@ -158,6 +156,54 @@ blocks of statements in the order in which it did things. `test/core-written.tes
 machines that take entries off a list whose length nobody knows. 61 of 93 planted faults showed on 1,242 lifts. Most of the
 others decide about names that no program of ours has, such as a reserved word or a register of an outer function, and
 nine are about what a call finds that was made in the same instruction.
+
+`core/src/decompile/start.rs` takes `startOfMain` of `src/decompile.js`, and `name_order.rs` the order of names, which is
+`localeCompare` for English with numbers. The same test gives each run other values in the variables and lists around
+it, also in those that no instruction read, and on machines that run twice something else each time. All 25 planted
+faults showed. A text with letters that are not ASCII is ordered by their numbers: names have none.
+
+`core/src/decompile/others.rs` takes `placesIn`, `namesAtStart` and `othersOf` of `src/decompile.js`, and
+`core/src/instructions/fixed.rs` the `wasNamed` that these ask: which lists can only be reached by their own name. The
+same test asks it for every place of each lift. 15 of 17 planted faults showed. The others need an object with an entry
+that is called like a variable, and a list that only a later run knows under a second name.
+
+`core/src/decompile/called_with.rs` takes `Beginning` of `src/guests.js`, which says where a function of the program
+finds what it begins with, and `core/src/instructions/ways.rs` what only that asks of `Guests`: `isSetUp`, `isSaid`,
+`isOfInterpreter`, `memoryAt` and `wayTo`. `test/core-called.test.js` asks both for every place that a function reads,
+and for some that it does not, on random VMs whose functions get their values in seven ways. 70 of 84 planted faults
+showed. One of the others changes nothing, and one compares two times that are never equal. No VM of this test does what
+the last twelve decide about: a number of the interpreter's own code in one of two runs, a counter that is the same as
+an argument, entries under different names in two runs, a new memory with handlers in it, a way through more than four
+objects, a variable of a scope that came after the run, and a memory that each call sets up while a function made by
+another one works on it as well.
+
+`core/src/decompile/frame_start.rs` takes `src/frame-start.js`, with `saidFor` of `src/decompile.js`: which objects
+belong to one call of the interpreter, and what its code says about them. `core/src/before.rs` has what the walk saw
+before the program began. A lift keeps that for the places that an instruction read and for the variables in scopes.
+JavaScript asks the walk itself, which learns then what lay in the literals of the script, so that is worked out again.
+
+`core/src/decompile/lines.rs`, `printer.rs` and `listing.rs` take `linesOf`, `marked`, `atOnce`, `listing`,
+`joinedListing` and `declared` of `src/decompile.js`. `test/core-lines.test.js` compares the lines of random programs,
+letter for letter, with the instructions that each came from.
+
+`core/src/decompile/program.rs` is `decompile()` of `src/decompile.js`, from a finished lift to the printed code, with
+`function.rs` for `functionOf`, `inner.rs` for `guestText`, `heading.rs` for what stands above the code and
+`dispatcher.rs` for `isDispatcher`. `test/core-program.test.js` compares everything that `decompile()` gives, letter for
+letter: the lines with their addresses, what the program takes and rests on, its names, the algorithms and the listing.
+It has the lifts of random VMs and random changes of them, some of them with a second recording, programs with frames of
+their own, six of the benchmark, programs that are interpreters themselves, and machines whose handlers do what random
+ones do not.
+
+`of_script.rs` takes `src/named-functions.js`: the text of a function that the program hands to others, and whether it
+uses more than what it is given. `core/src/source` reads it, and whoever asks for the walk has the scripts, `source` of
+`walk/host.rs`. `test/core-functions.test.js` compares both for every function in `src/` and `test/`, and for each way to
+write one. Rust differs on purpose: a method called `asyncName` is not `async`, and one whose name is worked out keeps
+its `async`, `*`, `get` and `set`. `taken.rs` says what a trial asks of a program, and `withoutDefaults` of
+`src/program-heading.js`.
+
+`program` of `core/src/lib.rs` goes the whole way in one call: from the trace of a script over its lift to the code of
+its program. `test/core-code.test.js` compares that code, letter for letter with all that belongs to it, on random
+programs and on every VM of the benchmark whose trace is not longer than 150,000 bytes, and three longer ones.
 
 ## Where values came from
 
@@ -259,9 +305,6 @@ These limits change an answer. All but that of `written.rs` are the same in Java
   more level, and from `MOST_LEVELS` on it writes cases. `core/src/flow/structure.rs` nests however deep that is.
 
 - `contentOf` of `src/shadow.js`: what lies in a list now, entry by entry, up to `MOST_HELD` of them.
-
-- `Beginning` of `src/guests.js`, which says where a function of the program finds what it begins with, and what only that
-  asks of `Guests`: `isSetUp`, `isSaid`, `isOfInterpreter`, `memoryAt` and `wayTo`.
 
 ## Where the core refuses and JavaScript does not
 
@@ -413,7 +456,6 @@ on the VMs of the benchmark. Rust does not have yet:
 
 - a dispatcher that calls what it picked by a name or out of a tree (`call-sites.js`)
 - the walk in parts (`parts`, `part`). Nothing but a test asks for it, so it does not move
-- how a run ends, and the lists and variables that it began with
 
 C1 does not use any of this yet: it waits for these.
 
@@ -470,8 +512,8 @@ takes the same function for another one. Rust does not.
 recorded when it runs with the recorded input. 1,927 such runs of the tests are the same.
 
 `core/src/trial/choice.rs` and `reading.rs` take `src/candidates.js`: which place of a script is its VM, and in which
-words the reader is told how sure that is. Whoever has the trace gives it the lifts, the decompiled programs and the
-answers of V8 (`Parts`). 1,888 choices of the tests are the same. Missing are places that only look like a dispatcher by what they call, `doingLikeOne` of
+words the reader is told how sure that is. Whoever has the trace gives it the lifts, the programs (`for_choice` of
+`decompile/taken.rs`) and the answers of V8 (`Parts`). 1,888 choices of the tests are the same. Missing are places that only look like a dispatcher by what they call, `doingLikeOne` of
 `src/call-sites.js`, and lifts that ended early. `test/core-choice.test.js` compares both.
 
 `core/src/trial/more_ways.rs` takes `src/more-ways.js`: the script runs again with inputs that led somewhere new, and the

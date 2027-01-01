@@ -10,6 +10,7 @@ use super::super::place::{Place, Set};
 use super::super::remembered::is_memory;
 use super::super::state::State;
 use super::super::values_before::Name as ValueName;
+use super::around::Began;
 use super::close::Ending;
 use super::order::InOrder;
 use super::{Lift, Moving, Parent, Rule, Run, SinceEnd, Step, Stretch, Waiting};
@@ -153,6 +154,9 @@ impl Lift<'_> {
         });
         self.begins_step(pc, kind, run, s.steps);
         self.has_formulas = self.is_first || self.total < self.most_formulas;
+        if !self.is_first && self.has_formulas {
+            self.adds_address(s, read, run);
+        }
         self.total += 1;
         self.stretch = Some(Stretch::new(None, None, HashMap::new()));
         self.same_as.clear();
@@ -225,6 +229,7 @@ impl Lift<'_> {
         let frame = s.frames[outer].id;
         let all: Vec<(ValueName, N)> = self.outside.iter().collect();
         let home = self.position_of(s, key, Moving::Fresh).map(|n| s.nodes.get(n).cell).filter(|cell| cell.is_some());
+        let began = Began { outer, entered: entered.filter(|_| parent.is_some()).map(|n| s.frames[n].id) };
         let mut run = Run {
             home,
             memory,
@@ -268,6 +273,7 @@ impl Lift<'_> {
             counters: Vec::new(),
             began: None,
             goes_on: None,
+            around: self.around(s, &all, &began),
         };
         for (name, node) in &all {
             let (name, node) = (*name, *node);
@@ -307,12 +313,13 @@ impl Lift<'_> {
         if self.is_first && !run.is_child {
             run.goes_on = self.goes_on(s, &mut run, outer, key);
         }
-        if self.is_first && self.runs.is_empty() {
+        self.runs.push(run);
+        self.run = Some(index);
+        // Only now it is known which object is the program.
+        if self.is_first && index == 0 {
             let asks = self.program_asked();
             self.about.before.end(s, &|s, v, _| asks.is(s, v));
         }
-        self.runs.push(run);
-        self.run = Some(index);
     }
     // The variable that is the position, as far as it is known when a run begins
     fn first_position(&mut self, s: &mut State, key: N, index: usize) -> Option<PlaceName> {

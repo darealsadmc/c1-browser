@@ -17,6 +17,7 @@ use super::close::Ending;
 use super::formulas::told_id;
 use super::order::InOrder;
 use super::{About, At, Chosen, Lift, Moving, Run};
+use crate::before::Before;
 use crate::fault::Fault;
 use crate::formula::{Formulas, F};
 use crate::lifted::{self, Beside, Id, Lifted, Origin, Place};
@@ -26,6 +27,8 @@ use std::rc::Rc;
 
 const ALWAYS: f64 = 0.95; // Of all fetches
 
+/// What the script calls the variables of a scope, by the number of the scope
+pub type Scopes = HashMap<Holder, HashMap<Key, Vec<u16>>>;
 /// What a lift is asked, beside the trace
 pub struct Asked {
     /// What every page has, by its name
@@ -35,8 +38,7 @@ pub struct Asked {
     pub most: u64,
     /// Instructions behind the first ones of this number have no formulas.
     pub most_formulas: usize,
-    /// What the script calls the variables of a scope, by the number of the scope
-    pub scopes: HashMap<Holder, HashMap<Key, Vec<u16>>>,
+    pub scopes: Scopes,
     pub in_text: Rc<[InText]>,
 }
 
@@ -194,7 +196,7 @@ impl<'r> Lift<'r> {
             added: Vec::new(),
             joined: HashSet::new(),
             beside: Beside::default(),
-            lacks: HashMap::new(),
+            lacks: InOrder::default(),
             class_of: HashMap::new(),
             started: HashMap::new(),
             run: None,
@@ -253,6 +255,8 @@ impl<'r> Lift<'r> {
             asks_aside: false,
             same_as: HashMap::new(),
             selections: Default::default(),
+            lists_of: HashMap::new(),
+            walked_in: Default::default(),
             fault: None,
         }
     }
@@ -340,6 +344,10 @@ impl<'r> Lift<'r> {
         let makers = self.about.functions.texts(s.code);
         let makers = makers.map(|(about, text)| (self.all.word(&format!("maker:{about}")), self.all.text_of(text)));
         let makers = makers.collect();
+        let mut ends = HashMap::new();
+        for function in &s.code.functions {
+            ends.entry(function.about.clone()).or_insert(function.end as usize);
+        }
         let mut lifted = Lifted {
             runs,
             steps,
@@ -359,10 +367,12 @@ impl<'r> Lift<'r> {
             globals,
             variables,
             makers,
+            ends,
             origins,
             start,
             is_pausing: self.chosen.is_pausing,
             beside: self.beside_of(s),
+            before: Before::default(),
             states: self.held(s),
             picker: self.chosen.picker.clone(),
             heads: self
@@ -373,14 +383,19 @@ impl<'r> Lift<'r> {
                 .collect(),
         };
         self.describes(s, &mut lifted);
+        self.tells_before(s, &mut lifted);
         (std::mem::take(&mut self.all), lifted)
     }
     fn beside_of(&mut self, s: &State) -> Beside {
         let mut beside = std::mem::take(&mut self.beside);
         beside.only_added = self.added.iter().copied().filter(|opcode| !self.joined.contains(opcode)).collect();
         beside.is_own_picked = self.about.copies.is_own_picked;
-        let mut lacks = std::mem::take(&mut self.lacks).into_values();
-        beside.lacks = lacks.next().map(|first| lacks.fold(first, |all, names| &all & &names));
+        // In the order in which the first class was asked for them, since the code has them in a row
+        let mut lacks = self.lacks.iter().map(|(_, names)| names);
+        beside.lacks = lacks.next().map(|first| {
+            let others: Vec<_> = lacks.collect();
+            first.iter().map(|(name, ())| name).filter(|name| others.iter().all(|names| names.has(*name))).collect()
+        });
         (beside.cut, beside.total) = (self.total, s.steps);
         beside.read = s.steps.saturating_sub(s.skipped + 1);
         beside
@@ -391,7 +406,7 @@ impl<'r> Lift<'r> {
         let mut cuts: HashSet<u32> = HashSet::new();
         lifted.values(&mut |v| match v {
             Val::Object(id) => _ = met.insert(id),
-            Val::Cut(n) => _ = cuts.insert(n),
+            Val::Cut(id) => _ = cuts.insert(id),
             _ => {}
         });
         for n in 0..s.objects.len() {
@@ -399,6 +414,11 @@ impl<'r> Lift<'r> {
             let Some(id) = told_id(s, v).filter(|id| met.contains(id)) else { continue };
             if s.is_code(v) {
                 lifted.code.insert(id);
+            }
+            let others = self.views.others(s, v).into_iter().filter_map(|other| told_id(s, other));
+            let others: Vec<u32> = others.collect();
+            if !others.is_empty() {
+                lifted.beside.views.insert(id, others);
             }
             match s.what(v) {
                 Some(What::Copied) => _ = lifted.copied.insert(id),
@@ -515,7 +535,7 @@ impl<'r> Lift<'r> {
         };
         let is_whole = !matches!(run.kept.program, Program::Pieces(_));
         let memory = program.filter(|_| !is_whole).map_or_else(|| self.value(s, run.memory), Val::Object);
-        lifted::Run {
+        let mut out = lifted::Run {
             home: run.home.map(|home| self.place_of(s, At::Cell(home))),
             position: run.position.map(|(at, target)| (self.place_of(s, at), target)),
             handlers: Some(run.handlers).filter(|v| !matches!(v, Val::Undefined)).map(|v| self.value(s, v)),
@@ -541,7 +561,13 @@ impl<'r> Lift<'r> {
             made: run.made.iter().filter_map(|id| s.id_text(*id).ok()).collect(),
             before: Some(run.before),
             scopes,
-        }
+            lists: HashMap::new(),
+            variables: HashMap::new(),
+            set_up: Vec::new(),
+            addressed: HashSet::new(),
+        };
+        self.tells_around(s, run.around, &mut out);
+        out
     }
     fn place_of_value(&mut self, s: &mut State, name: ValueName) -> Place {
         let name = match name {
@@ -551,7 +577,7 @@ impl<'r> Lift<'r> {
         };
         Place::Variable(self.id_of_name(s, name))
     }
-    fn id_of_value(&mut self, s: &mut State, name: ValueName) -> Id {
+    pub(super) fn id_of_value(&mut self, s: &mut State, name: ValueName) -> Id {
         match self.place_of_value(s, name) {
             Place::Variable(id) | Place::Named(id) => id,
             Place::Entry(id, key) => {

@@ -8,11 +8,12 @@ import { findDispatch, lift } from '../src/lift.js';
 import { stepsOf } from '../src/shadow.js';
 import { LOST } from '../src/vm-states.js';
 import { programOf } from './core.js';
+import { beforeOf } from './told-before.js';
 import { liftOf, valueOf } from './told-lifts.js';
 
 // What has no order
 const SETS =
-  'code arrays plain copied handlers listed sites names spoken globals originals makers own workedOut constants unsaid said named ahead known reads began aside evaluated lacks kinds collections unseen madeBefore'.split(
+  'code arrays plain copied handlers listed sites names spoken globals originals makers own workedOut constants unsaid said named ahead known reads began aside evaluated addressed variables lists views places objects programs kinds collections unseen madeBefore'.split(
     ' ',
   );
 /** With everything in an order that does not depend on who found it first */
@@ -33,7 +34,13 @@ export function differences(a, b, most = 5, at = '') {
   const isBoth = a && b && typeof a === 'object' && typeof b === 'object' && Array.isArray(a) === Array.isArray(b);
   if (!isBoth) return [[at, a, b]];
   const found = [];
-  if (Array.isArray(a) && a.length !== b.length) found.push([`${at}.length`, a, b]);
+  if (Array.isArray(a) && a.length !== b.length) {
+    const only = (those, others) => {
+      const known = new Set(others.map((one) => JSON.stringify(one)));
+      return those.filter((one) => !known.has(JSON.stringify(one)));
+    };
+    found.push([`only in one of ${at}`, only(a, b), only(b, a)]);
+  }
   for (const name of new Set([...Object.keys(a), ...Object.keys(b)])) {
     if (found.length >= most) break;
     if (Array.isArray(a) && !(name in a && name in b)) continue;
@@ -46,27 +53,19 @@ export function differences(a, b, most = 5, at = '') {
 function sameBoxes(json, from, until) {
   const BOX = /("o":|"|\[)(\d{10})(?=[,.}"])/g; // An object, a name, or the beginning of either
   const LISTS = /(?<="(?:arrays|plain|copied|listed|code|handlers|given|madeBefore)":\[)[\w,]+/g;
-  const found = [...json.matchAll(BOX)].map(([, , id]) => id);
-  found.push(...[...json.matchAll(LISTS)].flatMap(([ids]) => ids.split(',')));
-  const all = new Set(found.map(Number).filter((id) => id >= from && id < until));
-  if (!all.size) return json;
+  const boxesIn = (text) => {
+    const found = [...text.matchAll(BOX)].map(([, , id]) => id);
+    found.push(...[...text.matchAll(LISTS)].flatMap(([ids]) => ids.split(',')));
+    return new Set(found.map(Number).filter((id) => id >= from && id < until));
+  };
+  if (!boxesIn(json).size) return json;
+  const all = boxesIn(JSON.stringify({ ...JSON.parse(json), before: null })); // Rust says that of more objects
   const names = new Map([...all].sort((a, b) => a - b).map((id, n) => [`${id}`, 9e15 + n]));
   const called = (id) => names.get(id) ?? id;
   const inList = (ids) => ids.split(',').map(called).join();
   return json.replace(BOX, (whole, before, id) => before + called(id)).replace(LISTS, inList);
 }
 const LONG = 20_000_000; // Bytes of steps from which on a sum stands for each formula
-// What else was seen while the VM ran, as core/src/bin/c1-compare/whole.rs writes it
-const besideOf = (lifted) => ({
-  onlyAdded: lifted.onlyAdded.map(String),
-  ...{ unfollowed: lifted.unfollowed, rewrittenBy: lifted.rewrittenBy, strangers: [...lifted.strangers] },
-  ...{ evaluated: [...lifted.evaluated], isOwnPicked: lifted.isOwnPicked, lacks: lifted.lacks && [...lifted.lacks] },
-  counts: [lifted.cut, lifted.total, lifted.read],
-  made: lifted.made.map(({ opcode, code, text = null, at, by, during }) => [
-    ...[valueOf(opcode), code, text, at, by.code, by.script, by.offset],
-    ...[during.step, `${during.opcode}`, during.pc],
-  ]),
-});
 // What the VM held: every place with all that was written there, and all places at a few steps
 function heldOf({ states }) {
   const told = (v) => (v === LOST ? null : [valueOf(v, true)]);
@@ -92,26 +91,42 @@ export function mineOf(records, how = {}) {
   const dispatch = findDispatch(records);
   const lifted = dispatch && lift(records, { dispatch, ...how });
   const hasSums = hasSumsIn(records);
-  const text = lifted && liftOf(lifted, { beside: besideOf(lifted), held: heldOf(lifted) }, { hasSums, hasBig: true });
-  return text && inOrder(JSON.parse(sameBoxes(text, 3e9, 4e9)));
+  const more = lifted && { before: beforeOf(lifted), held: heldOf(lifted), ...readOf(lifted) };
+  const text = lifted && liftOf(lifted, more, { hasSums, hasBig: true });
+  return text && JSON.parse(sameBoxes(text, 3e9, 4e9));
 }
-/** { mine, other }: the lift of the JavaScript and the one of the core. `other.fault`: why there is none */
-export function both(records, how = {}) {
-  const mine = mineOf(records, how);
+/** The newest copy of each program, and what was read to find each instruction */
+export const readOf = ({ programs, steps }) => ({
+  programs: [...new Map(programs.map(({ object, elements }) => [object, elements]))].map(([object, elements]) => {
+    return { object, numbers: elements.map((n) => valueOf(n)) };
+  }),
+  read: steps.map(({ read }) => valueOf(read.v)),
+});
+/** What c1-compare writes for the question of a lift of this trace. `more`: what else belongs into its line */
+export function asked(what, records, more = {}, how = {}) {
   const folder = mkdtempSync(path.join(tmpdir(), 'c1-whole-'));
   try {
     const [question, steps, lines] = ['question', 'steps', 'lines'].map((name) => path.join(folder, name));
     writeFileSync(question, wholeQuestion(records, how));
     writeFileSync(steps, stepsOf(records));
-    writeFileSync(lines, JSON.stringify({ question, steps, whole: 1, ...(hasSumsIn(records) && { sums: 1 }) }));
-    const out = execFileSync(programOf('c1-compare'), ['lift', lines], {
+    writeFileSync(lines, JSON.stringify({ question, steps, whole: 1, ...more }));
+    return execFileSync(programOf('c1-compare'), [what, lines], {
       encoding: 'utf8',
       maxBuffer: 1 << 29,
       env: { ...process.env, RUST_BACKTRACE: '1' },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
-    return { mine, other: inOrder(JSON.parse(sameBoxes(out, 2 ** 30, 2e9))) };
   } finally {
     if (!process.env.C1_KEEP) rmSync(folder, { recursive: true });
   }
+}
+/** { mine, other }: the lift of the JavaScript and the one of the core. `other.fault`: why there is none */
+export function both(records, how = {}) {
+  const mine = mineOf(records, how);
+  const answer = asked('lift', records, hasSumsIn(records) ? { sums: 1 } : {}, how);
+  const other = JSON.parse(sameBoxes(answer, 2 ** 30, 2e9));
+  // The core says it of some more objects than JavaScript was asked about.
+  const known = new Set(mine?.before.objects.map(([id]) => id));
+  if (other?.before) other.before.objects = other.before.objects.filter(([id]) => known.has(id));
+  return { mine: inOrder(mine), other: inOrder(other) };
 }

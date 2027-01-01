@@ -257,7 +257,7 @@ impl Lift<'_> {
             let given = s.nodes.args(n).to_vec().into_iter().filter(|arg| *arg != NONE);
             let given = given.filter_map(|arg| match self.value(s, s.v(arg)) {
                 Val::Object(id) => Some(u64::from(id)),
-                Val::Cut(n) => Some(s.cuts[n as usize].id),
+                Val::Cut(id) => Some(u64::from(id)),
                 _ => None,
             });
             let given = given.collect();
@@ -287,11 +287,11 @@ impl Lift<'_> {
                 let key = self.all.text_of(&units);
                 lifted::Place::Entry(id, lifted::Key::named(&mut self.all, key))
             }
-            Err(name) => {
-                let mut whole: Vec<u16> = format!("{name}.").encode_utf16().collect();
+            Err(holder) => {
+                let mut whole: Vec<u16> = format!("{holder}.").encode_utf16().collect();
                 whole.extend(units);
                 let name = self.all.text_of(&whole);
-                lifted::Place::Named(name)
+                lifted::Place::named(&holder, name)
             }
         }
     }

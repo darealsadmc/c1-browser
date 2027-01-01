@@ -443,7 +443,7 @@ impl Eyes for Decoders<'_> {
         self.note(s, object, key, true);
     }
     fn load(&mut self, s: &mut State, node: N, object: N, key: N) {
-        self.given.load(s, node, object);
+        self.given.load(s, [node, object, NONE]);
         self.own.load(s, node, object, key);
         let (list, name) = (s.v(object), s.v(key));
         let Some(id) = s.id_of(list).filter(|_| s.what(list) == Some(What::Array)) else { return };

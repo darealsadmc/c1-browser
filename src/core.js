@@ -4,6 +4,7 @@
 import { giveNames, namesOf } from './by-name.js';
 import { OUTPUTS, ruleOf } from './bytecodes.js';
 import { keyOf } from './decoders.js';
+import { programsOf } from './call-trace.js';
 import { askCore } from './in-core.js';
 import { REST, TooMuch } from './limit.js';
 import { Inner, literalContents } from './literal-contents.js';
@@ -59,6 +60,9 @@ export class Writer {
     const pieces = [];
     for (let left = v < 0n ? -v : v; left; left >>= 32n) pieces.push(Number(left & 0xffffffffn));
     this.number(v < 0n ? 1 : 0, pieces.length, ...pieces);
+  }
+  float(v) {
+    this.#view.setFloat64(this.#next(8), v, true);
   }
   constant(v) {
     const kinds = { number: 4, string: 5, bigint: 7 };
@@ -247,7 +251,7 @@ class Reader {
 }
 
 const BEFORE = 'before'; // As src/by-name.js calls a variable that nobody was seen writing
-const VERSION = 6; // Of question and answer. core/src/walk/search.rs has the same, or it says so and gives no answer
+const VERSION = 8; // Of question and answer. core/src/walk/search.rs has the same, or it says so and gives no answer
 const LOOKS = ['dispatcher, first look, in Rust', 'dispatcher, second look, in Rust'];
 const WHOLE = 2 ** 53; // More steps than any trace has
 const NOTHING_BEFORE = 7; // What other questions say of earlier walks: see questionOf()
@@ -361,6 +365,7 @@ export function writeMade(to, records) {
     const known = functions.read(code);
     const all = [functions.isClosed(code), known, known?.isAtOnce, known?.isWhole];
     to.number(all.reduce((sum, is, n) => sum + (is ? 2 ** n : 0), 0));
+    to.text(code.name ?? '');
     if (!known) continue;
     to.number(known.takes.length);
     for (const { level, slot, isWritten, isFixed, name } of known.takes) {
@@ -380,7 +385,7 @@ export function liftQuestion(records, decoders, { formulas = Infinity, ...how } 
   writeMade(to, records);
   return to.all();
 }
-// What the script calls its variables, by the number of their scope
+// What the script calls its variables, by the number of their scope, and the numbers of each program
 function writeScopes(to, records) {
   const scopes = records.filter(({ kind }) => kind === 'ContextNames');
   to.number(scopes.length);
@@ -388,6 +393,12 @@ function writeScopes(to, records) {
     const names = JSON.parse(fields.value);
     to.number(fields.object, names.length);
     for (const one of names.flat()) to.text(`${one}`);
+  }
+  const programs = new Map(programsOf(records).map(({ object, elements }) => [object, elements])); // The newest of each
+  to.number(programs.size);
+  for (const [object, elements] of programs) {
+    to.number(object, elements.length);
+    for (const n of elements) to.float(n);
   }
 }
 /**

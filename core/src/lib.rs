@@ -1,6 +1,7 @@
 //! The part of C1's analysis that reads the steps of V8. No crates from outside.
 #![forbid(unsafe_code)]
 
+pub mod before;
 pub mod decompile;
 pub mod explain;
 pub mod fault;
@@ -72,6 +73,22 @@ pub fn follow(question: &[u8], host: &dyn Host) -> Result<Vec<u8>, Fault> {
 /// What each instruction of a VM did, or nothing if none ran. src/core.js writes the question.
 pub fn lift(question: &[u8], host: &dyn Host) -> Result<Option<(formula::Formulas, lifted::Lifted)>, Fault> {
     walk::search::lifted(question, host)
+}
+
+/// What `program` gives
+pub struct Decompiled {
+    pub all: formula::Formulas,
+    pub lifted: lifted::Lifted,
+    pub program: decompile::program::Program,
+}
+/// The code of the program of a VM: from the trace to what is printed. Nothing if no VM ran.
+/// `wholeQuestion` of src/core.js writes the question. To call inside `deep`
+pub fn program(question: &[u8], host: &dyn Host) -> Result<Option<Decompiled>, Fault> {
+    let found = walk::whole::Whole::of(question, host)?.lift(1)?;
+    let Some((mut all, lifted)) = found else { return Ok(None) };
+    let mut explained = explain::explain(&mut all, &lifted);
+    let program = decompile::program::from_trace(&mut all, &lifted, &mut explained, host);
+    Ok(Some(Decompiled { all, lifted, program }))
 }
 
 fn written(reader: &Reader) -> Vec<u8> {

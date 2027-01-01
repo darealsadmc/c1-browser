@@ -47,7 +47,7 @@ export class Guests {
   #lifted;
   #inTime;
   #guests = new Map(); // Kind, program and address -> { name, runs, isInner }
-  #closures = new Map(); // Number of a function object -> { guest, maker }
+  #closures = new Map(); // Number of a function object -> { guest, maker, since: when it was called first }
   #made = new Map(); // Program and address -> Map name of the function -> name of the guest, or null
   #called = new Map(); // Program and address -> Map which call of the instruction -> [guests]
   #viaObject = new Set(); // Program and address of instructions that called a function object, not the interpreter
@@ -86,7 +86,10 @@ export class Guests {
     }
     const guest = this.#guests.get(key);
     guest.runs.push(run);
-    if (run.parent?.callee instanceof Ref) this.#closures.set(run.parent.callee.id, { guest, maker: null });
+    if (!(run.parent?.callee instanceof Ref)) return;
+    const { id } = run.parent.callee;
+    const since = Math.min(run.from, this.#closures.get(id)?.since ?? Infinity);
+    this.#closures.set(id, { guest, maker: null, since });
   }
   #see() {
     const touch = (place, run) => {
@@ -118,7 +121,8 @@ export class Guests {
           touch(e.place, run);
           written.add(e.place);
           const known = e.v instanceof Ref && this.#closures.get(e.v.id);
-          if (!known || known.maker) continue;
+          // Whoever writes it down after it was called did not make it. It can be what was called itself.
+          if (!known || known.maker || step.at >= known.since) continue;
           known.maker = run;
           const at = this.#at(run, step.pc);
           if (!this.#made.has(at)) this.#made.set(at, new Map());
@@ -345,7 +349,7 @@ export class Beginning {
   guessed = new Set(); // Names of what may be an argument, or something else that was the same as it each time
   uses = new Set(); // Names of the lists that the last found() speaks of
   #names = new Map(); // Numbers of an object in the runs -> its name in this function
-  #places = new Map(); // The same of one without a name -> where it lies
+  #places = new Map(); // Which run, and the number of an object in it -> where it lies
   /** `lists`: { name, f } of those that have a name in this function. */
   constructor(starts, guests, around, lists) {
     this.#starts = starts;
@@ -445,9 +449,15 @@ export class Beginning {
       this.uses.add(name);
       return name;
     }
-    const place = JSON.stringify(known.map(({ cell }) => cell));
-    if (!name && (this.#places.get(numbers) ?? place) !== place) return null;
-    if (!name) this.#places.set(numbers, place);
+    // Not in one run either: there it would be two objects then.
+    const places = known.map(({ run, v, cell }) => [`${run.index} ${v.id}`, `at ${cell}`]);
+    if (places.some(([object, place]) => (this.#places.get(object) ?? place) !== place)) return null;
+    for (const [object] of places) this.#places.set(object, ''); // What lies in itself would have no end.
+    const text = this.#contentOf(known);
+    for (const [object, place] of places) this.#places.set(object, place);
+    return text;
+  }
+  #contentOf(known) {
     const contents = known.map(({ run, initial, v }) => {
       const read = [...initial.cells].filter(([place]) => isHeld(place, v.id));
       // Entries that no instruction read, but that a call was seen to put there, or `[a, b, c]` had no first one.

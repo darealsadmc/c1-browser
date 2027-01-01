@@ -19,6 +19,7 @@ use super::super::values_before::Name as ValueName;
 use super::super::words::{What, Word};
 use super::close::{is_register, Ending};
 use super::formulas::{variable_of, Home};
+use super::order::InOrder;
 use super::writes::place_in;
 use super::{is_kept, Asked, At, Class, Head, Late, Lift, Look, Mark, Moving, Rule, Stretch, Write};
 use crate::lifted::{self, is_it, Id};
@@ -456,9 +457,11 @@ impl Lift<'_> {
         let text = text.and_then(|v| if let Val::Text(n) = self.value(s, v) { Some(n) } else { None });
         let (code, at) = (self.all.word(s.about(s.v(node))), s.steps as f64);
         let opcode = self.value(s, s.v(key));
+        let name = self.about.functions.name_of(s.top().map_or(0, |f| f.code));
+        let name = self.all.text_of(name);
         let step = self.step();
         let during = (self.steps.len(), step.out.kind, step.pc);
-        self.beside.made.push(lifted::Made { opcode, code, text, at, by, during });
+        self.beside.made.push(lifted::Made { opcode, code, text, at, name, by, during });
     }
     /// The outermost function is over: this is what the script gave, or a function that the browser called.
     pub(super) fn ends_with(&mut self, s: &mut State, acc: N, last: Option<Instruction>) {
@@ -647,7 +650,9 @@ impl Lift<'_> {
             s.top().and_then(|f| f.call.as_ref()).filter(|_| id < BOXES).and_then(|call| s.id_of(s.v(call.callee)));
         let class = if kind == Made::Function { Class::Function } else { of.map_or(Class::Unknown, Class::Of) };
         self.class_of.insert(id, class);
-        self.lacks.entry(class).or_default();
+        if !self.lacks.has(class) {
+            self.lacks.set(class, InOrder::default());
+        }
     }
     fn is_looked_up(s: &State, n: N) -> bool {
         let node = s.nodes.get(n);
@@ -890,7 +895,7 @@ impl Eyes for Lift<'_> {
         }
         self.saw(s, [of, at, s.v(node)], false);
         if self.is_before() {
-            self.inputs.load(s, node, object);
+            self.inputs.load(s, [node, object, key]);
         }
         let is_shared = s.what(of) == Some(What::Scope) && s.about(of) != "global";
         if self.is_first && self.step.is_some() && is_shared {
@@ -1098,7 +1103,9 @@ impl Eyes for Lift<'_> {
             let class = s.id_of(s.v(object)).and_then(|id| self.class_of.get(&id));
             let Some(class) = class.copied() else { return };
             if let Val::Text(name) = self.value(s, name) {
-                self.lacks.entry(class).or_default().insert(name);
+                if let Some(names) = self.lacks.get_mut(class) {
+                    names.set(name, ());
+                }
             }
         }
     }
@@ -1138,6 +1145,9 @@ impl Eyes for Lift<'_> {
         let is_outside = s.top().is_some_and(|f| f.forms.outside);
         let Some(call) = s.nodes.call(node).cloned() else { return };
         let is_fresh = s.words.text(call.name) == "fresh";
+        if is_fresh {
+            self.makes_list(s, node, &call);
+        }
         if self.is_first && is_outside && !is_fresh {
             self.is_busy(s, s.top().map_or(0, |f| f.code));
         }
@@ -1303,6 +1313,7 @@ impl Eyes for Lift<'_> {
         }
         let function = s.function(gone).number;
         self.outside.leave(gone.id, function);
+        self.lists_of.remove(&gone.id);
         let gave = if gone.acc == NONE { Val::Undefined } else { self.value(s, s.v(gone.acc)) };
         if let Some(run) = self.started.remove(&gone.id) {
             self.runs[run].got = gave;
@@ -1366,6 +1377,7 @@ impl Eyes for Lift<'_> {
         for notes in [&mut self.fixed_lengths, &mut self.unclear, &mut self.taken_away] {
             notes.0.swept(&s.nodes);
         }
+        self.walked_in.swept(&s.nodes);
     }
 }
 fn spot_of(at: At) -> Option<Spot> {

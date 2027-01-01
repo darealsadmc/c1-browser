@@ -134,7 +134,7 @@ pub struct Reader<'a> {
     begun: usize, // Where the entry begins that is read now
     programs: &'a HashMap<u32, Program>,
     pub texts: Texts,
-    length: u32, // The text "length"
+    length: u32,                    // The text "length"
     long: HashMap<usize, Vec<u32>>, // Long texts of the constants, by how long they are
     in_source: Vec<u32>,            // Those that only the source has, until one is looked for
     cuts: Vec<CutText>,
@@ -146,7 +146,7 @@ pub struct Reader<'a> {
     ghosts: u64,
     serial: u64,
     suspended: HashMap<u32, HashMap<Waiting, Vec<Val>>>,
-    held: usize, // Registers of all functions that run or wait
+    held: usize,                   // Registers of all functions that run or wait
     known: HashMap<u64, Vec<u32>>, // What `mark` made of a function and its offsets -> the ways it can be
     factor: u64,
     spare: Vec<(Vec<Val>, Vec<u32>)>, // Of functions that are over, for the next ones
@@ -184,7 +184,8 @@ pub(crate) fn zigzag(n: u64) -> i64 {
 }
 // `most`: numbers go up by one, so there are no more of them than bytes in the trace.
 fn set(list: &mut Vec<Val>, id: u64, v: Val, most: usize) -> Result<u32, Fault> {
-    let at = usize::try_from(id).ok().filter(|at| *at < most).ok_or(Fault::Wrong("the number of a text or an object"))?;
+    let at =
+        usize::try_from(id).ok().filter(|at| *at < most).ok_or(Fault::Wrong("the number of a text or an object"))?;
     if at >= list.len() {
         list.resize(at + 1, Val::Other);
     }

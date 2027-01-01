@@ -56,7 +56,7 @@ pub struct Decompiled {
 pub trait Parts {
     /// The place that is used the most is 1. Nothing if there is none with this number
     fn lift(&mut self, which: usize) -> Result<Option<Lift>, Fault>;
-    fn decompile(&mut self, lift: &mut Lift, explained: &Explained) -> Result<Decompiled, Fault>;
+    fn decompile(&mut self, lift: &mut Lift, explained: &mut Explained) -> Result<Decompiled, Fault>;
     /// The text of the script with the interpreter, or why there is none
     fn source(&self, lifted: &Lifted) -> Result<Rc<[u16]>, &'static str>;
     /// The trace to walk through once more. `picker`: the function with the dispatcher, by its number
@@ -285,7 +285,7 @@ fn begun(parts: &mut impl Parts, which: usize) -> Result<Option<One>, Fault> {
     // What was counted at this place and not cut out has become a part of the instruction before. The formula of that
     // one is right for the recorded input, so its result says nothing.
     one.against.extend(found.missing.filter(|_| lift.ended.is_none()));
-    let explained = explain(&mut lift.all, &lift.lifted);
+    let mut explained = explain(&mut lift.all, &lift.lifted);
     one.steps_explained = explained.steps_explained;
     let is_over = |run: &Run| run.end.is_some_and(|end| !matches!(end, Val::Undefined)) && !run.outputs.is_empty();
     one.has_left = lift.lifted.runs.iter().any(is_over);
@@ -297,7 +297,7 @@ fn begun(parts: &mut impl Parts, which: usize) -> Result<Option<One>, Fault> {
         one.heavy = Some(Heavy { lift, explained, made: None });
         return Ok(Some(one));
     }
-    let Decompiled { made, rests } = parts.decompile(&mut lift, &explained)?;
+    let Decompiled { made, rests } = parts.decompile(&mut lift, &mut explained)?;
     one.takes_nothing = takes_nothing(&mut lift.all, &lift.lifted, &made);
     (one.rests, one.signs) = (rests, Some(found.signs));
     one.heavy = Some(Heavy { lift, explained, made: Some(made) });

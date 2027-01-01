@@ -429,7 +429,7 @@ function remember(ask) {
 }
 
 // All variables, objects and places that the formulas of a program name, each one once.
-function placesIn(instructions) {
+export function placesIn(instructions) {
   const all = new Map();
   for (const w of instructions.flatMap(({ ways }) => ways)) {
     const formulas = [...w.conditions.map(([f]) => f), ...w.calls, ...w.effects.flatMap((e) => [e.f, e.to])];
@@ -439,7 +439,7 @@ function placesIn(instructions) {
 }
 // Number of an object -> the formulas that stood for it when a run began, such as `K` and `box.k`. `R[x]` is no name:
 // which one that is can be another each time.
-function namesAtStart(places, tables) {
+export function namesAtStart(places, tables) {
   const names = new Map();
   for (const f of places.filter((f) => f[0] === 'var' || tables.isSet(f)))
     for (const v of tables.valuesOf(f))
@@ -448,7 +448,7 @@ function namesAtStart(places, tables) {
 }
 // Whether a list can only be reached by its own name. `current = lists[x]` may find each list that was once put into
 // another one, so writing to `current` can change it, and `current.k` each one that was seen under that name.
-function othersOf(places, tables, names) {
+export function othersOf(places, tables, names) {
   const isOpen = places.some(([op, holder]) => op === 'cell' && !tables.isSet(holder));
   const isNamed = ([op, , key]) => op === 'cell' && typeof key[1] === 'string' && !isScopeKey(key[1]);
   const open = new Set(places.filter((f) => isNamed(f) && !tables.isSet(f)).map((f) => f[2][1]));
@@ -1003,7 +1003,7 @@ function sharedFormulas(bodies, takes, shared) {
 const MOST_BLOCKS = 5000;
 const isTooLarge = (bodies) => [...bodies.values()].reduce((sum, blocks) => sum + blocks.length, 0) > MOST_BLOCKS;
 
-function linesOf(bodies, entry, names, opened, shared) {
+export function linesOf(bodies, entry, names, opened, shared) {
   const { show, statement } = printer(names);
   const lines = [];
   const about = interfaces(bodies, entry);
@@ -1278,7 +1278,7 @@ function constantsGiven({ needs, starts }) {
   return out;
 }
 // The names of known algorithms, behind the line where the first of their constants is used.
-function marked(lines, found, unseen) {
+export function marked(lines, found, unseen) {
   const notes = new Map();
   lines.forEach((l, n) => unseen.has(l.pc) && notes.set(n, ['never ran']));
   for (const { name, sure, pc } of found) {
@@ -1313,7 +1313,7 @@ function isDispatcher(blocks) {
   });
 }
 // The same instruction can belong to two functions.
-function joinedListing(listings) {
+export function joinedListing(listings) {
   const rows = new Map();
   for (const row of listings.flat()) {
     const known = rows.get(row.id);
@@ -1378,10 +1378,16 @@ export function settle(bodies, live, know) {
   const blocks = [...bodies.values()].flat();
   const written = writtenIn(bodies);
   const names = new Map(); // Text of a place -> the formula for what it always holds
-  for (const [key, f] of live) {
-    const known = written.has(key) ? undefined : know(f);
+  // In the order in which the code uses them, so that what is assumed is told in that order as well.
+  const asked = new Set(written);
+  const ask = (f) => {
+    const key = str(f);
+    if (!live.has(key) || asked.has(key)) return;
+    asked.add(key);
+    const known = know(f);
     if (known) names.set(key, known);
-  }
+  };
+  for (const f of formulasOf(blocks)) for (const g of walk(f)) ask(g);
   if (!names.size) return false;
   const swap = (f) => fold(change(f, (g) => names.get(str(g)) ?? g));
   const inEnd = (end) => {
@@ -1542,7 +1548,7 @@ function heldAtStart(f, { run, initial }) {
 }
 // What the program finds when it starts: plain values are written down, objects become parameters. `rests` gets the
 // places of which nobody knows what they held.
-function startOfMain({ needs, starts: runs, begins, rests }) {
+export function startOfMain({ needs, starts: runs, begins, rests }) {
   const params = [];
   const given = [];
   const starts = [];
@@ -1665,11 +1671,11 @@ function changes({ to }) {
   return isBehind ? [to, length] : [to];
 }
 
-const formulasIn = (w) => {
+export const formulasIn = (w) => {
   const effects = w.effects.flatMap((s) => [s.f, s.to, s.push, s.flag]);
   return [...w.conditions.map(([f]) => f), ...effects, ...w.calls, w.end.returns].filter(Array.isArray);
 };
-function listing(instructions, found, names) {
+export function listing(instructions, found, names) {
   const { show, statement } = printer(names);
   const rows = [];
   for (const b of instructions) {

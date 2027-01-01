@@ -529,3 +529,15 @@ export function changed(lifted, below) {
   if (inner.length) for (let left = below(6); left; left--) pick(CHANGES_OF_RUNS)();
   return one;
 }
+
+/** The same lift with other values in some places, as with another input */
+export function withOther(lifted, below) {
+  const change = (reads) => new Map([...reads].map(([place, x]) => [place, typeof x === 'number' && !below(6) ? x + 1 : x])); // prettier-ignore
+  const steps = lifted.steps.map((step) => ({
+    ...step,
+    stretches: step.stretches.map((s) => ({ ...s, reads: change(s.reads) })),
+  }));
+  const now = new Map(lifted.steps.map((step, n) => [step, steps[n]]));
+  const runs = lifted.runs.map((r) => (r.parent ? { ...r, parent: { ...r.parent, step: now.get(r.parent.step) } } : r));
+  return { ...lifted, steps, runs };
+}

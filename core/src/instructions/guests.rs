@@ -28,6 +28,8 @@ struct Closure {
     guest: usize,
     /// The run that made it
     maker: Option<usize>,
+    /// When it was called first
+    since: f64,
 }
 #[derive(Default)]
 struct Ran {
@@ -37,7 +39,7 @@ struct Ran {
 }
 
 pub struct AllGuests<'a> {
-    lifted: &'a Lifted,
+    pub(super) lifted: &'a Lifted,
     /// The numbers of all steps by time
     pub order: Vec<usize>,
     pub all: Vec<Guest>,
@@ -110,7 +112,8 @@ impl<'a> AllGuests<'a> {
             self.all[guest].runs.push(n);
             self.of.push(guest);
             if let Some(id) = run.caller.as_ref().and_then(|caller| caller.callee).and_then(id_of) {
-                self.closures.insert(id, Closure { guest, maker: None });
+                let since = self.closures.get(&id).map_or(run.time.0, |known| known.since.min(run.time.0));
+                self.closures.insert(id, Closure { guest, maker: None, since });
             }
         }
     }
@@ -149,7 +152,8 @@ impl<'a> AllGuests<'a> {
                     let Some((known, id)) = id_of(e.v).and_then(|id| Some((self.closures.get_mut(&id)?, id))) else {
                         continue;
                     };
-                    if known.maker.is_some() {
+                    // Whoever writes it down after it was called did not make it. It can be what was called itself.
+                    if known.maker.is_some() || step.at >= known.since {
                         continue;
                     }
                     known.maker = Some(step.run);

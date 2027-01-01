@@ -12,6 +12,7 @@ pub mod said;
 pub mod scopes;
 pub mod unseen;
 pub mod untried;
+pub mod ways;
 pub mod written;
 
 use crate::explain::operands::{is_entry, Operands};

@@ -41,6 +41,9 @@ impl<'a> Bytes<'a> {
     pub fn long(&mut self) -> Result<u64, Fault> {
         Ok(self.number()? as u64 | (self.number()? as u64) << 32)
     }
+    pub fn float(&mut self) -> Result<f64, Fault> {
+        Ok(f64::from_bits(self.long()?))
+    }
     fn many(&mut self, count: usize) -> Result<Vec<i32>, Fault> {
         let size = count.checked_mul(4).ok_or(SHORT)?;
         let bytes = self.take(size)?;

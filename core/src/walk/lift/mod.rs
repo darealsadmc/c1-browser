@@ -5,6 +5,7 @@
 //! ends, `select.rs` how an instruction begins, `writes.rs` what is written and what a call sees of it, `eyes.rs` what
 //! is heard of the walk, and `passes.rs` the two walks that a lift needs.
 
+mod around;
 mod close;
 mod eyes;
 mod formulas;
@@ -267,6 +268,7 @@ struct Run {
     counters: Vec<Counted>,
     began: Option<(Option<u64>, u32)>, // The call around it and the function of its loop, from the first pass
     goes_on: Option<Vec<Site>>,
+    around: around::Around,
 }
 struct Parent {
     run: usize,
@@ -316,7 +318,7 @@ pub struct Lift<'r> {
     added: Vec<Opcode>, // Opcodes by what their sums of unproven parts gave
     joined: HashSet<Opcode>,
     beside: Beside,
-    lacks: HashMap<Class, HashSet<Id>>, // What the classes of the interpreter were seen not to have
+    lacks: InOrder<Class, InOrder<Id, ()>>, // What the classes of the interpreter were seen not to have
     class_of: HashMap<Holder, Class>,   // Of each object that an instruction made
     started: HashMap<u64, usize>,       // A call that left the VM -> the run that began in it
     run: Option<usize>,
@@ -375,6 +377,8 @@ pub struct Lift<'r> {
     asks_aside: bool, // Whether such a call has asked something that its code does not say
     same_as: HashMap<PlaceName, N>,
     selections: select::Selections,
+    lists_of: HashMap<u64, Vec<(Val, bool)>>, // The lists that each call made, and whether they hold what it was given
+    walked_in: Book<usize>, // A node that an address was made of -> the run
     holding: Option<Box<states::Holding>>, // What the VM held at every step, in the second pass
     /// What went wrong while a hook ran
     pub fault: Option<Fault>,

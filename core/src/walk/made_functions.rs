@@ -41,6 +41,7 @@ struct Known {
 pub struct InText {
     known: Option<Known>, // None if it has to be left as it is
     is_closed: bool,
+    name: Vec<u16>,
 }
 /// Of all functions, in their order in `Code`. `writeMade` in src/core.js writes it.
 pub fn read(bytes: &mut Bytes) -> Result<Vec<InText>, Fault> {
@@ -48,6 +49,7 @@ pub fn read(bytes: &mut Bytes) -> Result<Vec<InText>, Fault> {
     for _ in 0..bytes.number()? {
         let says = bytes.number()?;
         let is = |bit: u32| says & bit != 0;
+        let name = bytes.text()?;
         let mut known = None;
         if is(2) {
             let mut takes = Vec::new();
@@ -59,7 +61,7 @@ pub fn read(bytes: &mut Bytes) -> Result<Vec<InText>, Fault> {
             }
             known = Some(Known { takes, is_at_once: is(4), is_whole: is(8), text: bytes.text()? });
         }
-        all.push(InText { known, is_closed: is(1) });
+        all.push(InText { known, is_closed: is(1), name });
     }
     Ok(all)
 }
@@ -91,6 +93,10 @@ pub struct MadeFunctions {
     asked: HashSet<u32>,
 }
 impl MadeFunctions {
+    /// What the script calls a function, by its place in `Code`
+    pub fn name_of(&self, n: u32) -> &[u16] {
+        self.in_text.get(n as usize).map_or(&[], |text| &text.name)
+    }
     pub fn new(code: &Code, in_text: Rc<[InText]>) -> Self {
         let mut own = MadeFunctions { in_text, ..MadeFunctions::default() };
         for (n, of) in code.functions.iter().enumerate() {

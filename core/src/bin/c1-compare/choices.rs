@@ -1,19 +1,21 @@
 //! c1-compare choice FILE: which place of a trace is a VM, and how sure that is, for test/core-choice.test.js. Each
 //! line:
 //!   questions  the files with the questions for the lifts, one for each place, and `steps`, the trace
-//!   programs   what the JavaScript decompiled at each place, as entry.rs and tried.rs read it, with `rests` and
-//!              `source` or `why`. Null where it did not come so far
+//!   programs   `source`, the script of each place, or `why` there is none. Null where JavaScript did not come so far
+//!   sources    see program.rs
 //!   whole      a file with one question for the whole way, if that is to be used for the lifts
 //!   answers    see tried.rs
 //!
 //! c1-compare more-ways FILE: the ways of more inputs in one program. Each line has `traces`, the recording itself and
 //! then each trace that JavaScript made, with `questions`, `steps` and `programs` as above, and all `answers`.
 
-use crate::entry::{list, taken, text};
+use crate::entry::{list, text};
 use crate::lifts::of;
+use crate::program::Trace;
 use crate::trial::units;
 use crate::tried::{answers_of, part, text_or_null};
 use crate::{read_to, Told, DEEPEST};
+use c1_core::decompile::program::from_trace;
 use c1_core::explain::Explained;
 use c1_core::fault::Fault;
 use c1_core::formula::Formulas;
@@ -22,7 +24,6 @@ use c1_core::lifted::Lifted;
 use c1_core::trial::asks::{Answer, Stop};
 use c1_core::trial::choice::{Choice, Decompiled, Lift, Parts};
 use c1_core::trial::more_ways::{MoreWays, Need};
-use c1_core::trial::new_inputs::Made;
 use c1_core::trial::reading::{no_program, reading_of, Candidate};
 use c1_core::walk::host::Host;
 use c1_core::walk::search::{once_more, Again};
@@ -31,7 +32,7 @@ use std::rc::Rc;
 
 struct FromJavaScript<'a> {
     questions: Vec<Vec<u8>>,
-    steps: &'static [u8],
+    trace: Trace,
     programs: &'a [Json],
     /// The place that was lifted last
     which: usize,
@@ -50,17 +51,13 @@ impl Parts for FromJavaScript<'_> {
         let Some(question) = self.questions.get(which - 1) else { return Ok(None) };
         let found = match &mut self.whole {
             Some(whole) => whole.lift(which)?,
-            None => c1_core::lift(question, &self.steps)?,
+            None => c1_core::lift(question, &self.trace)?,
         };
         Ok(found.map(|(all, lifted)| Lift { all, lifted, ended: None }))
     }
-    fn decompile(&mut self, lift: &mut Lift, _: &Explained) -> Result<Decompiled, Fault> {
-        let json = self.program()?;
-        let wrong = |_: String| Fault::Wrong("a program of JavaScript");
-        let [code, bare] = [part(json, "code").map_err(wrong)?, part(json, "bare").map_err(wrong)?].map(String::from);
-        let made = Made { code, bare, taken: taken(&mut lift.all, json).map_err(wrong)? };
-        let rests = of(json, "rests").iter().filter_map(|one| one.text().map(String::from)).collect();
-        Ok(Decompiled { made, rests })
+    fn decompile(&mut self, lift: &mut Lift, explained: &mut Explained) -> Result<Decompiled, Fault> {
+        let Lift { all, lifted, .. } = lift;
+        Ok(from_trace(all, lifted, explained, &self.trace).for_choice(all, lifted))
     }
     fn source(&self, _: &Lifted) -> Result<Rc<[u16]>, &'static str> {
         let Ok(json) = self.program() else { return Err("nothing") };
@@ -74,7 +71,7 @@ impl Parts for FromJavaScript<'_> {
         }
     }
     fn host(&self) -> &dyn Host {
-        &self.steps
+        &self.trace
     }
 }
 impl<'a> FromJavaScript<'a> {
@@ -82,15 +79,15 @@ impl<'a> FromJavaScript<'a> {
         let read = |file: &str| std::fs::read(file).map_err(|why| why.to_string());
         let questions = of(json, "questions").iter().filter_map(Json::text).map(read).collect::<Told<Vec<_>>>()?;
         let programs = of(json, "programs");
-        let steps: &'static [u8] = read(part(json, "steps")?)?.leak();
+        let trace = Trace::of(json, read(part(json, "steps")?)?);
         let whole = match json.get("whole").and_then(Json::text) {
             Some(file) => {
-                let host: &'static &'static [u8] = Box::leak(Box::new(steps));
+                let host: &'static Trace = Box::leak(Box::new(Trace::of(json, read(part(json, "steps")?)?)));
                 Some(Whole::of(&read(file)?, host).map_err(|why| why.to_string())?)
             }
             None => None,
         };
-        Ok(FromJavaScript { questions, steps, programs, which: 1, whole })
+        Ok(FromJavaScript { questions, trace, programs, which: 1, whole })
     }
 }
 const FEWER: &str = "\"JavaScript asked for fewer scripts\"";

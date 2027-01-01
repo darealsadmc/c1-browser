@@ -7,18 +7,18 @@ use super::decoders::{self, Decoders};
 use super::dispatch::{self, Asked, Searches, Trace};
 use super::given::Given;
 use super::host::Host;
-use super::lift::passes;
+use super::lift::passes::{self, Scopes};
 use super::made_functions::InText;
 use super::own::OwnConstants;
-use super::place::{small_id, Holder, Key, Set, SCOPE};
+use super::place::{Key, Set};
 use super::same_code::join_copies;
-use super::search::{known, size_of_steps, Again, Known};
+use super::search::{known, scopes_and_programs, size_of_steps, Again, Known};
 use super::state::{Gives, LongTexts, Own, Settings, State};
 use super::ways::{writers, Silent, Ways};
 use super::{literal_contents, long_texts, made_functions, never_ran, Walk};
 use crate::fault::Fault;
 use crate::formula::Formulas;
-use crate::lifted::Lifted;
+use crate::lifted::{Copy, Lifted};
 use crate::source::script::Script;
 use crate::table::Bytes;
 use std::collections::HashMap;
@@ -41,8 +41,8 @@ pub struct Whole<'h> {
     known: Known,
     standard: Set<Key>,
     silent: Silent,
-    /// What the script calls the variables of a scope, by the number of the scope
-    scopes: HashMap<Holder, HashMap<Key, Vec<u16>>>,
+    scopes: Scopes,
+    programs: Vec<Copy>,
     in_text: Rc<[InText]>,
     /// What decodes texts, and the same without it
     settings: [Settings; 2],
@@ -69,15 +69,7 @@ impl<'h> Whole<'h> {
         for _ in 0..bytes.number()? {
             standard.insert(keys.of_units(&bytes.text()?));
         }
-        let mut scopes = HashMap::new();
-        for _ in 0..bytes.number()? {
-            let names: &mut HashMap<Key, Vec<u16>> =
-                scopes.entry(SCOPE + small_id(bytes.number()? as u64)?).or_default();
-            for _ in 0..bytes.number()? {
-                let slot = keys.of_units(&bytes.text()?);
-                names.insert(slot, bytes.text()?);
-            }
-        }
+        let (scopes, programs) = scopes_and_programs(bytes, keys)?;
         let mut sources = Sources::new();
         for _ in 0..bytes.number()? {
             let number = if bytes.number()? > 0 { Some(bytes.number()?) } else { None };
@@ -92,6 +84,7 @@ impl<'h> Whole<'h> {
             standard,
             silent,
             scopes,
+            programs,
             in_text,
             settings: [Settings { is_precise: true, ..Settings::default() }, Settings::default()],
             left: ALL,
@@ -208,7 +201,9 @@ impl<'h> Whole<'h> {
         let lifted = passes::lift(&mut trace, settings, plain, found, &asked);
         trace.shared.keys.forget_texts(before);
         (*shared, self.stopped) = (trace.shared, trace.stopped);
-        lifted.map(Some)
+        let (all, mut lifted) = lifted?;
+        lifted.programs = self.programs.clone();
+        Ok(Some((all, lifted)))
     }
     /// The trace to walk through once more, for whoever has a lift of it. `picker`: the number of the function with the
     /// dispatcher

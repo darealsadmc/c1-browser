@@ -2,6 +2,7 @@
 //! that a long trace is not in memory twice, and it decides whether the work goes on.
 
 use crate::taint::origins::Fields;
+use std::rc::Rc;
 
 /// What a walk asks for while it runs
 pub trait Host {
@@ -10,6 +11,10 @@ pub trait Host {
     /// Hears how far it is, `at` in the trace and in which step, and says whether to go on. `look`: which of several
     /// walks through the same trace this is, from 0.
     fn goes_on(&self, look: u32, at: usize, step: u64) -> bool;
+    /// The text of a script, `4`, if it is in the recording. Only the code of a program asks for it.
+    fn source(&self, _script: &str) -> Option<Rc<[u16]>> {
+        None
+    }
     /// What searches with a pattern that core/src/regexp.rs does not know. A host without JavaScript has nothing.
     fn finder(&self) -> Finder {
         |_, _, _, _| None
