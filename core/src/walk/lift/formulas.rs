@@ -546,7 +546,11 @@ impl Lift<'_> {
             return f;
         }
         let key = if matches!(made_by.op, Op::Cell) { s.v(made_by.args[1]) } else { Val::Undefined };
-        let is_named = made_by.op != Op::Cell || (s.is_const(made_by.args[1]) && matches!(key, Val::Text(_)));
+        // What bind() gave has no name of its own: `f.bind(on)(x)`.
+        let is_named = match made_by.op {
+            Op::Cell => s.is_const(made_by.args[1]) && matches!(key, Val::Text(_)),
+            _ => s.what(v) != Some(What::Bound),
+        };
         let is_by_name = !call.is_namesake && is_named && !self.is_chosen_callee(s, callee);
         if !is_by_name {
             let mut parts = vec![self.formula(s, callee, next, depth)];
