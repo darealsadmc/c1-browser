@@ -7,6 +7,7 @@ import { wholeQuestion } from '../src/core.js';
 import { explain } from '../src/explain.js';
 import { findDispatch, lift } from '../src/lift.js';
 import { stepsOf } from '../src/shadow.js';
+import { stepOf } from '../src/vm-sent.js';
 import { VmView } from '../src/vm-view.js';
 import { programOf } from './core.js';
 
@@ -25,6 +26,7 @@ function answerOf(view, [what, ...of]) {
     return meta;
   }
   if (what === 'step') return view.step(of[0], { open: of[1], after: of[2], cells: of[3] });
+  if (what === 'going on') return of[0].map((at) => stepOf(view, at));
   if (what === 'value') return view.value(of[0], of[1], { after: of[2], limit: of[3] });
   return view[what](...of);
 }
@@ -43,6 +45,8 @@ function questionsFor(view) {
   const { length } = view.states;
   const at = [...new Set(Array.from({ length: STEPS }, (_, n) => Math.floor((n * length) / STEPS)).concat(length - 1))];
   const asked = [['meta'], ['near', 0, 40], ['near', Math.max(0, length - 20), length + 5]];
+  const until = view.states.step(length - 1).at * 1.02;
+  asked.push(['going on', Array.from({ length: 200 }, (_, n) => Math.floor((n * until) / 199))]);
   for (const [k, n] of at.entries()) {
     const { values } = view.step(n);
     const objects = values.flatMap(({ object }) => (object && object < FIRST_BOX ? [object] : []));
@@ -61,11 +65,11 @@ function questionsFor(view) {
 /**
  * How many answers were the same, and those that differ: { same, differs: [[question, mine, other]], bySymbol }.
  * `bySymbol`: what only Rust could answer. null if there is no VM in the trace.
- * `choicesOf(view)`: [[slot, role]] of a person
+ * `choicesOf(view)`: [[slot, role]] of a person. `formulas`: only so many steps get some
  */
-export function bothViews(records, choicesOf = () => []) {
+export function bothViews(records, { choicesOf = () => [], ...how } = {}) {
   const dispatch = findDispatch(records);
-  const lifted = dispatch && lift(records, { dispatch });
+  const lifted = dispatch && lift(records, { dispatch, ...how });
   if (!lifted?.steps.length) return null;
   const explained = explain(lifted);
   const plain = new VmView(lifted, explained);
@@ -75,7 +79,7 @@ export function bothViews(records, choicesOf = () => []) {
   const folder = mkdtempSync(path.join(tmpdir(), 'c1-views-'));
   try {
     const [question, steps, lines] = ['question', 'steps', 'lines'].map((name) => path.join(folder, name));
-    writeFileSync(question, wholeQuestion(records));
+    writeFileSync(question, wholeQuestion(records, how));
     writeFileSync(steps, stepsOf(records));
     writeFileSync(lines, JSON.stringify({ question, steps, asked, choices }));
     const out = execFileSync(programOf('c1-compare'), ['view', lines], {

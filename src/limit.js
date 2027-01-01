@@ -183,7 +183,8 @@ export const REST = 'Everything before that is answered, what came later is miss
 /**
  * The same for `work(goesOn)` whose values are not in the memory of this thread, as those of WASM. It asks
  * `goesOn(where, bytes)` now and then, `where` as above and `bytes` what it holds, and has to end by itself after a no.
- * Gives words that say where it was told to, or nothing. Behind `goesOn` it is told how many bytes it may hold.
+ * Gives words that say where it was told to, or nothing. Behind `goesOn` it is told how many bytes it may hold, and
+ * then comes what gives these words while it still runs.
  */
 export function outside(work) {
   const rest = run?.isGiven ? inMegabytes(run.most - memory().used) : Infinity;
@@ -203,7 +204,7 @@ export function outside(work) {
     else return true;
     return false;
   };
-  work(goesOn, most * MEGABYTE);
+  work(goesOn, most * MEGABYTE, () => ended);
   return ended;
 }
 /** The same as withLimit(), and what `work` did until then stays. Gives words that say where it stopped, or nothing. */

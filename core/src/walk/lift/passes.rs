@@ -4,7 +4,8 @@
 use super::super::cutting::{with_loop_around, Began};
 use super::super::dispatch::{Found, Trace};
 use super::super::given::Given;
-use super::super::made_functions::{InText, MadeFunctions};
+use super::super::in_text::InText;
+use super::super::made_functions::MadeFunctions;
 use super::super::names::{place_name, GivenNames, Names, PlaceName, Program, Site};
 use super::super::one_name::{give_one_name, name_outputs};
 use super::super::place::{Holder, Key, Set, BOXES, PIECES};
@@ -16,7 +17,7 @@ use super::super::words::What;
 use super::close::Ending;
 use super::formulas::told_id;
 use super::order::InOrder;
-use super::{About, At, Chosen, Lift, Moving, Run};
+use super::{About, At, ByCall, Chosen, Lift, Moving, Run};
 use crate::before::Before;
 use crate::fault::Fault;
 use crate::formula::{Formulas, F};
@@ -40,6 +41,8 @@ pub struct Asked {
     pub most_formulas: usize,
     pub scopes: Scopes,
     pub in_text: Rc<[InText]>,
+    /// The place that a person calls the position in the program, as formulas name it: `s4.10`
+    pub position: Option<String>,
 }
 
 /// What a lift leaves for the one of another recording of the same VM, so that both call everything the same
@@ -57,6 +60,7 @@ pub fn lift(
     known: &Settings,
     plain: &Settings,
     dispatch: Found,
+    by_call: Option<ByCall>,
     asked: &Asked,
     like: Option<(Formulas, &Left)>,
 ) -> Result<(Formulas, Lifted, Left), Fault> {
@@ -70,7 +74,8 @@ pub fn lift(
         is_kept,
         is_pausing,
         memories,
-        picker: one.described(code, others.len() + 1),
+        picker: one.described(code, &others),
+        by_call,
     };
     let begins = |trace: &mut Trace| {
         let words = trace.shared.words.get_or_insert_default();
@@ -83,14 +88,14 @@ pub fn lift(
         let runs: Vec<Began> = lift.runs.iter().map(Run::beginning).collect();
         let wider = with_loop_around(&lift.chosen.heads, &one.passed, &runs);
         if wider.is_none() {
-            lift.settles(s);
+            lift.settles(s, asked.position.as_deref());
         }
         wider
     })?;
     if let Some(heads) = wider {
         (chosen.heads, chosen.is_pausing) = (heads, true);
         about = begins(trace);
-        pass(trace, settings, &mut about, &chosen, asked, None, |lift, s| lift.settles(s))?;
+        pass(trace, settings, &mut about, &chosen, asked, None, |lift, s| lift.settles(s, asked.position.as_deref()))?;
     }
     trace.look = 1;
     let second = Second { like };
@@ -288,11 +293,13 @@ impl<'r> Lift<'r> {
             selections: Default::default(),
             lists_of: HashMap::new(),
             walked_in: Default::default(),
+            moved: Default::default(),
             fault: None,
         }
     }
     // The first look is over: what it says about names, and about where each run has its position.
-    fn settles(&mut self, s: &mut State) {
+    /// `said`: the place that a person calls the position
+    fn settles(&mut self, s: &mut State, said: Option<&str>) {
         let About { copies, functions, names, .. } = &mut *self.about;
         copies.settle();
         functions.settle(s.code, |of| copies.is_copied(&of.about));
@@ -308,10 +315,16 @@ impl<'r> Lift<'r> {
                 *total.entry(*name).or_default() += 1;
             }
         }
+        // What a person says counts alone, and so does the position by which a call that runs the handlers was found.
+        let position = said.and_then(|text| PlaceName::of_text(s, text));
+        let position = position.or_else(|| self.moved.position.and_then(|node| place_name(s, names, node)));
         // A short run says little, so among its own candidates the one that all runs prefer is taken.
         let counters: Vec<Option<PlaceName>> = counted
             .iter()
-            .map(|own| first_most(own.iter().filter_map(|(name, _)| name.map(|name| (name, total[&name])))))
+            .map(|own| {
+                position
+                    .or_else(|| first_most(own.iter().filter_map(|(name, _)| name.map(|name| (name, total[&name])))))
+            })
             .collect();
         // How many places of the program one step of the counter is: 4 for `C[p * 4]`.
         let factors = counted.iter().zip(&counters).map(|(all, name)| {
@@ -321,7 +334,9 @@ impl<'r> Lift<'r> {
             most_of(own.filter(|by| *by != 0.0 && !by.is_nan())).unwrap_or(1.0)
         });
         self.about.factors = factors.collect();
-        self.about.moving = if self.runs.iter().any(Run::is_moving) {
+        self.about.moving = if position.is_some() {
+            Moving::No
+        } else if self.runs.iter().any(Run::is_moving) {
             Moving::Yes
         } else if self.runs.iter().any(Run::is_fresh) {
             Moving::Fresh
@@ -427,7 +442,7 @@ impl<'r> Lift<'r> {
             let others: Vec<_> = lacks.collect();
             first.iter().map(|(name, ())| name).filter(|name| others.iter().all(|names| names.has(*name))).collect()
         });
-        (beside.cut, beside.total) = (self.total, s.steps);
+        (beside.cut, beside.total) = (self.total + self.moved.joined, s.steps);
         beside.read = s.steps.saturating_sub(s.skipped + 1);
         beside
     }

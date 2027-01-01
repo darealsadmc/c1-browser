@@ -311,7 +311,7 @@ impl Counting<'_> {
             let at = moments.at(self.all, n);
             for (f, list) in &mut self.lists.all {
                 if let Some(v @ (Val::Object(_) | Val::Cut(_) | Val::Text(_))) = moments.evaluate(self.all, *f, &at) {
-                    list.objects.push((run, v));
+                    list.objects.push((run, self.all.settled(v)));
                 }
             }
         }

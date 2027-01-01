@@ -213,6 +213,8 @@ pub struct Function {
     pub literals: HashMap<u32, Sizes>,
     /// As the trace describes a function
     pub about: String,
+    /// What the script calls it, where a question says that
+    pub name: Vec<u16>,
 }
 impl Code {
     /// A place in the code, which all copies of a function share
@@ -284,6 +286,10 @@ impl Function {
         } else {
             (0, slot - NAMED)
         }
+    }
+    /// The register that `name_of` gives this name
+    pub fn slot_of(&self, name: &str) -> Option<Slot> {
+        (0..self.slots() as u32 + self.parameters).find(|slot| self.name_of(*slot) == name)
     }
     /// The same as the formulas have it
     pub fn name_of(&self, slot: Slot) -> String {
@@ -597,6 +603,7 @@ impl Reader<'_, '_> {
             registers,
             literals,
             about,
+            name: Vec::new(),
         })
     }
     fn constant(&mut self) -> Result<Val, Fault> {

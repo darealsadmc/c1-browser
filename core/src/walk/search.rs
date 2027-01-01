@@ -1,14 +1,15 @@
 //! The questions of src/core.js that take a whole walk, and their answers. Numbers have four bytes, the lowest first.
 
 use super::by_name;
+use super::call_sites::{self, CallSite};
 use super::code::Code;
 use super::decoders::{Decoders, Found};
 use super::dispatch::{self, Asked, Dispatch, Kind, Searches, Site, Trace};
 use super::eyes::Eyes;
 use super::given::Given;
 use super::host::Host;
+use super::in_text;
 use super::lift::passes::{self, Scopes};
-use super::made_functions;
 use super::own::OwnConstants;
 use super::place::{small_id, Holder, Key, Keys, Place, Set, BEFORE, EVAL, GLOBAL, SCOPE};
 use super::same_code::join_copies;
@@ -18,11 +19,11 @@ use super::{code, Walk};
 use crate::fault::Fault;
 use crate::formula::Formulas;
 use crate::lifted::{Copy, Lifted};
-use crate::table::{long_texts, Bytes};
+use crate::table::{long_texts, Bytes, Tables};
 use crate::value::{Texts, Val};
 use std::collections::HashMap;
 
-const VERSION: u32 = 8; // Of question and answer, as in src/core.js
+const VERSION: u32 = 9; // Of question and answer, as in src/core.js
 const WIDER: u64 = 4; // Times as many steps are looked at when too few of them were left
 const ENOUGH: f64 = 0.5; // Of the steps that were asked for
 const WRONG: Fault = Fault::Tables("the name of an object");
@@ -317,8 +318,13 @@ pub fn dispatcher(question: &[u8], host: &dyn Host) -> Result<Vec<u8>, Fault> {
     left_for_the_next(&mut to, &trace.shared, &trace.shared.keys)?;
     Ok(to.whole())
 }
-/// What the script calls the variables of each scope, and the newest copy of each program
-pub(super) fn scopes_and_programs(bytes: &mut Bytes, keys: &mut Keys) -> Result<(Scopes, Vec<Copy>), Fault> {
+/// What the script calls the variables of each scope, and the newest copy of each program. The names of the functions
+/// behind them go into the code.
+pub(super) fn scopes_and_programs(
+    bytes: &mut Bytes,
+    keys: &mut Keys,
+    code: &mut Code,
+) -> Result<(Scopes, Vec<Copy>), Fault> {
     let mut scopes = Scopes::new();
     for _ in 0..bytes.number()? {
         let names = scopes.entry(SCOPE + small_id(bytes.number()? as u64)?).or_default();
@@ -333,29 +339,56 @@ pub(super) fn scopes_and_programs(bytes: &mut Bytes, keys: &mut Keys) -> Result<
         let numbers: Result<Vec<f64>, Fault> = (0..bytes.number()?).map(|_| bytes.float()).collect();
         programs.push(Copy { object, numbers: numbers?.into() });
     }
+    for (_, function) in (0..bytes.number()?).zip(&mut code.functions) {
+        function.name = bytes.text()?;
+    }
     Ok((scopes, programs))
+}
+/// Places that look like the dispatcher of a VM by what they do, the most used first
+pub fn call_sites(tables: Tables, steps: &[u8], question: &[u8]) -> Result<Vec<CallSite>, Fault> {
+    let Search { mut known, size, .. } = search(&mut Bytes::new(question))?;
+    let code = std::mem::take(&mut known.code);
+    call_sites::call_sites(tables, steps, &mut trace_of(known, &code, &steps, size))
 }
 /// What each instruction of the VM did, or nothing if there is none in the trace. The question is that of a search for
 /// the place that picks an instruction, with what a lift asks beside that.
-pub fn lifted(question: &[u8], host: &dyn Host) -> Result<Option<(Formulas, Lifted)>, Fault> {
+/// `place`: the call that runs the handlers, if no number from memory says what runs next
+pub fn lifted(question: &[u8], host: &dyn Host, place: Option<&CallSite>) -> Result<Option<(Formulas, Lifted)>, Fault> {
     let bytes = &mut Bytes::new(question);
     let Search { mut known, settings: [settings, plain], size, asked } = search(bytes)?;
-    let code = std::mem::take(&mut known.code);
+    let mut code = std::mem::take(&mut known.code);
     let (standard, silent) = names_of_all(bytes, &mut known.shared.keys, &code)?;
     let most_formulas = usize::try_from(bytes.long()?).unwrap_or(usize::MAX);
-    let (scopes, programs) = scopes_and_programs(bytes, &mut known.shared.keys)?;
-    let in_text = made_functions::read(bytes)?.into();
+    let (scopes, programs) = scopes_and_programs(bytes, &mut known.shared.keys, &mut code)?;
+    let in_text = in_text::read(bytes, &code)?;
     let mut trace = trace_of(known, &code, host, size);
-    let searches = &mut Searches::default();
-    let Some(found) = dispatch::find(&mut trace, searches, &settings, &plain, &asked)? else { return Ok(None) };
+    let (found, by_call) = match place {
+        None => (dispatch::find(&mut trace, &mut Searches::default(), &settings, &plain, &asked)?, None),
+        Some(place) => call_sites::dispatch_from(place, &mut trace)
+            .map(|(chosen, by_call)| {
+                let others = Vec::new();
+                (
+                    dispatch::Found {
+                        is_plain: true,
+                        is_kept: false,
+                        is_pausing: false,
+                        memories: None,
+                        chosen,
+                        others,
+                    },
+                    by_call,
+                )
+            })
+            .unzip(),
+    };
+    let Some(found) = found else { return Ok(None) };
     let picker = code.functions[found.chosen.site.0 as usize].number;
     let Trace { constants, in_source, mut texts, shared, unwatched, look, stopped, .. } = trace;
-    let mut code = code;
     join_copies(&mut code, &mut texts, Some(picker));
     let mut trace = Trace { code: &code, host, size, constants, in_source, texts, shared, unwatched, look, stopped };
     let most = if found.is_plain { asked.plain_steps } else { asked.steps };
-    let asked = passes::Asked { standard, silent, most, most_formulas, scopes, in_text };
-    let (all, mut lifted, _) = passes::lift(&mut trace, &settings, &plain, found, &asked, None)?;
+    let asked = passes::Asked { standard, silent, most, most_formulas, scopes, in_text, position: None };
+    let (all, mut lifted, _) = passes::lift(&mut trace, &settings, &plain, found, by_call, &asked, None)?;
     lifted.programs = programs;
     Ok(Some((all, lifted)))
 }

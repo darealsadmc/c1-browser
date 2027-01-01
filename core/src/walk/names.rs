@@ -143,6 +143,22 @@ pub enum PlaceName {
     /// Interpreters that keep everything in one list have their program counter there too.
     Entry(Word, Key),
 }
+impl PlaceName {
+    /// The place that formulas call `f3.r4`, `s4.10` or `o2[5]`
+    pub fn of_text(s: &mut State, text: &str) -> Option<Self> {
+        if let Some((holder, key)) = text.strip_suffix(']').and_then(|text| text.split_once('[')) {
+            return Some(PlaceName::Entry(s.words.of(holder), s.keys.named(key)));
+        }
+        let (holder, key) = text.split_once('.')?;
+        let function = holder.strip_prefix('f').and_then(|number| number.parse().ok());
+        if let Some((number, n)) = function.and_then(|number| Some((number, *s.code.numbered.get(&number)?))) {
+            if let Some(slot) = s.code.functions[n as usize].slot_of(key) {
+                return Some(PlaceName::Register(number, slot));
+            }
+        }
+        Some(PlaceName::Variable(s.words.of(holder), s.keys.named(key)))
+    }
+}
 /// Whether this is something in memory that has a name: an entry of a list or a field of an object
 pub fn is_kept(s: &State, object: Val, key: Val) -> bool {
     object.is_ref() && s.what(object) != Some(What::Scope) && (is_index(key) || matches!(key, Val::Text(_)))

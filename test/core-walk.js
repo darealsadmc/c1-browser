@@ -2,7 +2,7 @@
 // eye, in which step, and each formula that it got as a whole, with all values in it (core/src/walk/digest.rs). Where
 // the numbers part, both go there again and write down what they heard around that place.
 import { execFileSync } from 'node:child_process';
-import { operandOf, Writer, writeCode, writeLongTexts, writeMade, writeSettings } from '../src/core.js';
+import { operandOf, Writer, writeCode, writeLongTexts, writeScripts, writeSettings } from '../src/core.js';
 import { decodersOf } from '../src/decoders.js';
 import { codesOf, isSame, OTHER, Ref, Shadow, stepsOf } from '../src/shadow.js';
 import { StepCheck } from '../src/step-check.js';
@@ -128,7 +128,7 @@ export function questionOf(records, steps, how, { every, log = [0, 0], settings,
   to.number(walks);
   to.bytes(steps);
   to.bytes(parts ? writeParts(records, parts, steps.length) : Buffer.alloc(0));
-  writeMade(to, how & HELPED ? records : []);
+  writeScripts(to, how & HELPED ? records : []);
   const question = to.all();
   const size = Buffer.alloc(8);
   size.writeBigUInt64LE(BigInt(question.length));

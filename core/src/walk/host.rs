@@ -15,6 +15,10 @@ pub trait Host {
     fn source(&self, _script: &str) -> Option<Rc<[u16]>> {
         None
     }
+    /// Words for why it said no, and how far the walk was then. Nothing if it never did
+    fn ended(&self) -> Option<String> {
+        None
+    }
     /// What searches with a pattern that core/src/regexp.rs does not know. A host without JavaScript has nothing.
     fn finder(&self) -> Finder {
         |_, _, _, _| None

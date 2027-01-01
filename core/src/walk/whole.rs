@@ -7,15 +7,15 @@ use super::decoders::{self, Decoders};
 use super::dispatch::{self, Asked, Found, Searches, Trace};
 use super::given::Given;
 use super::host::Host;
+use super::in_text::{self, InText};
 use super::lift::passes::{self, Left, Scopes};
-use super::made_functions::InText;
 use super::own::OwnConstants;
 use super::place::{Key, Set};
 use super::same_code::{join_copies, number_like, Recorded};
 use super::search::{known, scopes_and_programs, size_of_steps, Again, Known};
 use super::state::{Gives, LongTexts, Own, Settings, State};
 use super::ways::{writers, Silent, Ways};
-use super::{literal_contents, long_texts, made_functions, never_ran, Walk};
+use super::{literal_contents, long_texts, never_ran, Walk};
 use crate::fault::Fault;
 use crate::formula::Formulas;
 use crate::lifted::{Copy, Lifted};
@@ -35,6 +35,7 @@ struct How {
     most: u64,
     most_formulas: usize,
     fetch: Option<(u32, u32)>,
+    position: Option<String>,
 }
 pub struct Whole<'h> {
     host: &'h dyn Host,
@@ -52,6 +53,7 @@ pub struct Whole<'h> {
     has_decoders: bool,
     searches: Searches,
     stopped: Option<u64>,
+    sources: Sources,
     /// By the place that was asked for
     lifts: HashMap<usize, Done>,
 }
@@ -59,10 +61,11 @@ pub struct Whole<'h> {
 struct Done {
     code: Code,
     found: Found,
+    position: Option<String>,
     left: Left,
 }
 /// Scripts as the question has them: the number of each, if it has one, and its text
-type Sources = Vec<(Option<u32>, Vec<u16>)>;
+type Sources = Vec<(Option<u32>, Rc<[u16]>)>;
 
 impl<'h> Whole<'h> {
     /// Reads the question and looks for what decodes texts.
@@ -78,17 +81,16 @@ impl<'h> Whole<'h> {
         for _ in 0..bytes.number()? {
             standard.insert(keys.of_units(&bytes.text()?));
         }
-        let (scopes, programs) = scopes_and_programs(bytes, keys)?;
+        let (scopes, programs) = scopes_and_programs(bytes, keys, &mut known.code)?;
         let mut sources = Sources::new();
         for _ in 0..bytes.number()? {
             let number = if bytes.number()? > 0 { Some(bytes.number()?) } else { None };
-            sources.push((number, bytes.text()?));
+            sources.push((number, bytes.text()?.into()));
         }
-        let in_text = made_functions::read(bytes)?.into();
-        let silent = read_in(&mut known, sources);
+        let (silent, in_text) = read_in(&mut known, &sources);
         let mut whole = Whole {
             host,
-            how: How { size, most, most_formulas, fetch },
+            how: How { size, most, most_formulas, fetch, position: None },
             known,
             standard,
             silent,
@@ -100,6 +102,7 @@ impl<'h> Whole<'h> {
             has_decoders: false,
             searches: Searches::default(),
             stopped: None,
+            sources,
             lifts: HashMap::new(),
         };
         whole.find_decoders()?;
@@ -202,6 +205,7 @@ impl<'h> Whole<'h> {
         code: &Code,
         texts: Texts,
         found: Found,
+        position: Option<String>,
         like: Option<(Formulas, &Left)>,
     ) -> Result<(Formulas, Lifted, Left), Fault> {
         let asked = passes::Asked {
@@ -211,13 +215,19 @@ impl<'h> Whole<'h> {
             most_formulas: self.how.most_formulas,
             scopes: self.scopes.clone(),
             in_text: self.in_text.clone(),
+            position,
         };
         let walk = |trace: &mut Trace, _: &mut Searches, [settings, plain]: &[Settings; 2]| {
-            passes::lift(trace, settings, plain, found, &asked, like)
+            passes::lift(trace, settings, plain, found, None, &asked, like)
         };
         let (all, mut lifted, left) = self.with(code, texts, walk)?;
         lifted.programs = self.programs.clone();
         Ok((all, lifted, left))
+    }
+    /// The place that a person calls the position in the program, for the next lifts: `s4.10` as formulas name it, or
+    /// nothing where it is to be found
+    pub fn at_position(&mut self, place: Option<String>) {
+        self.how.position = place;
     }
     /// What each instruction did at one of the places that look like the dispatcher of a VM, 1 for the one that is used
     /// the most. Nothing if there are not so many.
@@ -227,16 +237,17 @@ impl<'h> Whole<'h> {
         let mut texts = self.known.texts.clone();
         let picker = code.functions[found.chosen.site.0 as usize].number;
         join_copies(&mut code, &mut texts, Some(picker));
-        let (all, lifted, left) = self.cut(&code, texts, found.clone(), None)?;
+        let position = self.how.position.clone();
+        let (all, lifted, left) = self.cut(&code, texts, found.clone(), position.clone(), None)?;
         (found.chosen.heads, found.is_pausing) = (left.heads.clone(), left.is_pausing);
-        self.lifts.insert(which, Done { code, found, left });
+        self.lifts.insert(which, Done { code, found, position, left });
         Ok(Some((all, lifted)))
     }
     /// The same for another recording of the VM that `first` has lifted at its place `which`: functions, variables and
     /// opcodes get the names that they have there, so that what was explained there can be tried here. `all`: what that
     /// lift gave, which has the formulas of both from then on. No lift if the function with that place did not run here.
     pub fn like(&mut self, first: &Whole, which: usize, all: Formulas) -> Result<(Formulas, Option<Lifted>), Fault> {
-        let Some(Done { code: known, found, left }) = first.lifts.get(&which) else { return Ok((all, None)) };
+        let Some(Done { code: known, found, position, left }) = first.lifts.get(&which) else { return Ok((all, None)) };
         let (mut code, mut texts) = (self.known.code.clone(), self.known.texts.clone());
         let known_texts = &mut first.known.texts.clone();
         number_like(&mut code, &mut texts, &mut Recorded { code: known, texts: known_texts });
@@ -254,8 +265,26 @@ impl<'h> Whole<'h> {
         }
         join_copies(&mut code, &mut texts, Some(known.functions[found.chosen.site.0 as usize].number));
         let found = Found { chosen, memories, ..found.clone() };
-        let (all, lifted, _) = self.cut(&code, texts, found, Some((all, left)))?;
+        let (all, lifted, _) = self.cut(&code, texts, found, position.clone(), Some((all, left)))?;
         Ok((all, Some(lifted)))
+    }
+    /// The text of the script with the interpreter of this lift, or why there is none
+    pub fn source(&self, lifted: &Lifted) -> Result<Rc<[u16]>, &'static str> {
+        if self.sources.is_empty() {
+            return Err("the recording does not hold the text of the script");
+        }
+        let functions = &self.known.code.functions;
+        let script = functions.iter().find(|function| function.number == lifted.picker.code).map(|one| one.script);
+        // One without a number is the script that was run.
+        let first = functions.first().map(|function| function.script);
+        let own = self.sources.iter().find(|(number, _)| script.is_some() && number.or(first) == script);
+        own.map(|(_, text)| text.clone()).ok_or("the interpreter was made out of a text by the script itself")
+    }
+    /// The text of a script by its number, `4`
+    pub fn script(&self, number: &str) -> Option<Rc<[u16]>> {
+        let number = number.parse().ok()?;
+        let first = self.known.code.functions.first().map(|function| function.script);
+        self.sources.iter().find(|(own, _)| own.or(first) == Some(number)).map(|(_, text)| text.clone())
     }
     /// The trace to walk through once more, for whoever has a lift of it. `picker`: the number of the function with the
     /// dispatcher
@@ -269,26 +298,29 @@ impl<'h> Whole<'h> {
     }
 }
 
-/// What the text of the scripts says: what literals hold, the long texts in there, and what never ran.
-fn read_in(known: &mut Known, sources: Sources) -> Silent {
+/// What the text of the scripts says: what literals hold, the long texts in there, what never ran, and what each
+/// function uses from outside of itself.
+fn read_in(known: &mut Known, sources: &Sources) -> (Silent, Rc<[InText]>) {
     let Known { code, constants, in_source, texts, shared } = known;
     // One without a number is the script that was run, and so the first.
     let first = code.functions.iter().map(|function| function.script).min();
     let scripts: Vec<(Option<u32>, Option<Script>)> =
         sources.iter().map(|(number, text)| (number.or(first), Script::of(text).ok())).collect();
     let never = never_ran::of_all(code, &scripts);
+    let in_text = in_text::of_all(code, &scripts);
     let all: Vec<&[u16]> = sources.iter().map(|(_, text)| &text[..]).collect();
     let long = long_texts::of_all(code, texts, &all);
     let mut numbers = |all: Vec<Vec<u16>>| all.into_iter().map(|text| texts.add(text)).collect();
     (*constants, *in_source) = (numbers(long.0), numbers(long.1));
     let (numbers, scripts): (Vec<_>, Vec<_>) = scripts.into_iter().unzip();
     literal_contents::read(code, texts, &scripts, |script| numbers.iter().position(|number| *number == Some(script)));
-    Silent {
+    let silent = Silent {
         fields: never.fields,
         globals: never.globals.iter().map(|name| shared.keys.of_units(name)).collect(),
         within: never.within.into_iter().collect(),
         inner: made_by_constants(code),
-    }
+    };
+    (silent, in_text)
 }
 /// Constant of a function -> the function that it makes, by their places in `Code`
 fn made_by_constants(code: &Code) -> HashMap<(u32, u32), u32> {

@@ -1,6 +1,7 @@
 //! What C1 shows of a VM: what it held at every step, what each of these values is, and where one came from. Everything
 //! is answered as JSON, in the form that src/vm-verbs.js and src/vm-desk.js turn into text and rows.
 
+pub mod asked;
 pub mod blocks;
 pub mod browser;
 pub mod code;
@@ -13,4 +14,5 @@ pub mod out;
 pub mod purpose;
 pub mod roles;
 pub mod shapes;
+pub mod timeline;
 pub mod verdicts;

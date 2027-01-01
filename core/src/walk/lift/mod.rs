@@ -110,6 +110,31 @@ pub struct Chosen {
     pub is_pausing: bool,
     pub memories: Option<Rc<Lists>>,
     pub picker: crate::lifted::Picker,
+    pub by_call: Option<ByCall>,
+}
+/// A call that runs the handlers. The function that it calls is the opcode, and the address is what lies in the place
+/// that was found to tell it.
+pub struct ByCall {
+    pub site: Site,
+    pub position: Position,
+    pub program: Holder,
+    /// Number of a function -> its name, if each run has functions of its own
+    pub names: Option<HashMap<Holder, u32>>,
+}
+#[derive(Clone, Copy)]
+pub enum Position {
+    Register(u32),
+    /// The entry of the object with this number, or of the one of this kind that got such an entry last
+    Entry(Option<Holder>, Word, Val),
+}
+/// What is known of such a call while a walk goes on
+#[derive(Default)]
+struct Moved {
+    opcodes: HashMap<u32, u32>, // Number or name of a function -> the number that stands for it
+    has_stayed: bool,
+    joined: usize, // Handlers that ran as a part of the instruction before them
+    holder: Option<Holder>, // The object that holds the position now
+    position: Option<N>,    // As the last instruction found it
 }
 
 /// Something that was asked: `outcome` is what came out
@@ -379,6 +404,7 @@ pub struct Lift<'r> {
     selections: select::Selections,
     lists_of: HashMap<u64, Vec<(Val, bool)>>, // The lists that each call made, and whether they hold what it was given
     walked_in: Book<usize>, // A node that an address was made of -> the run
+    moved: Moved,
     holding: Option<Box<states::Holding>>, // What the VM held at every step, in the second pass
     /// What went wrong while a hook ran
     pub fault: Option<Fault>,

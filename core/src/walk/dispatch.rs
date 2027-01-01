@@ -33,6 +33,8 @@ pub(super) enum Kind {
     Switch,
     Compare,
     Text,
+    /// A call that looks like one by what it does, see call_sites.rs
+    Calls,
 }
 impl Kind {
     pub fn name(self) -> &'static str {
@@ -41,6 +43,7 @@ impl Kind {
             Kind::Switch => "switch",
             Kind::Compare => "compare",
             Kind::Text => "text",
+            Kind::Calls => "calls",
         }
     }
 }
@@ -468,12 +471,14 @@ impl Dispatch {
             ..self.clone()
         })
     }
-    /// For whoever reads the lift. `places`: how many there are that look like one
-    pub fn described(&self, code: &Code, places: usize) -> Picker {
+    /// For whoever reads the lift. `others`: the places that look like one as well
+    pub fn described(&self, code: &Code, others: &[Dispatch]) -> Picker {
         let (number, kind) = (code.functions[self.site.0 as usize].number, self.kind.name());
         let more = if self.places.len() > 1 { format!("+{}", self.places.len() - 1) } else { String::new() };
         let site = format!("{kind}:{number}:{}{more}", self.site.1);
-        Picker { code: number, count: self.count, kind, opcodes: self.opcodes, site, places }
+        let fetch = self.fetch.map(|(function, offset)| (code.functions[function as usize].start, offset));
+        let others = others.iter().map(|one| one.described(code, &[])).collect();
+        Picker { code: number, count: self.count, kind, opcodes: self.opcodes, site, fetch, others }
     }
 }
 #[derive(Clone)]

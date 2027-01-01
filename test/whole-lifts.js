@@ -3,11 +3,13 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { wholeQuestion } from '../src/core.js';
+import { callSites, dispatchFrom } from '../src/call-sites.js';
+import { liftQuestion, wholeQuestion } from '../src/core.js';
+import { decodersOf } from '../src/decoders.js';
 import { findDispatch, lift } from '../src/lift.js';
 import { stepsOf } from '../src/shadow.js';
 import { LOST } from '../src/vm-states.js';
-import { programOf } from './core.js';
+import { programOf, tablesOf } from './core.js';
 import { beforeOf } from './told-before.js';
 import { liftOf, valueOf } from './told-lifts.js';
 
@@ -88,8 +90,7 @@ function heldOf({ states }) {
 }
 const hasSumsIn = (records) => stepsOf(records).length > LONG;
 /** The lift of the JavaScript, or null. `how`: { formulas }, how many instructions get some */
-export function mineOf(records, how = {}) {
-  const dispatch = findDispatch(records);
+export function mineOf(records, how = {}, dispatch = findDispatch(records)) {
   return toldLift(dispatch && lift(records, { dispatch, ...how }), hasSumsIn(records));
 }
 /** The same of a lift that is there already */
@@ -107,20 +108,22 @@ export const readOf = ({ programs, steps }) => ({
 });
 /**
  * What c1-compare writes for the question of a lift of this trace. `more`: what else belongs into its line, with
- * `other`, the records of another trace
+ * `other`, the records of another trace. `how`: as `both` takes it
  */
-export function asked(what, records, { other, ...more } = {}, how = {}) {
+export function asked(what, records, { other, ...more } = {}, { isByCalls = false, ...how } = {}) {
   const folder = mkdtempSync(path.join(tmpdir(), 'c1-whole-'));
   try {
     const files = (of, name) => {
       const [question, steps] = ['question', 'steps'].map((what) => path.join(folder, `${name}${what}`));
-      writeFileSync(question, wholeQuestion(of, how));
+      writeFileSync(question, isByCalls ? liftQuestion(of, decodersOf(of), how) : wholeQuestion(of, how));
       writeFileSync(steps, stepsOf(of));
       return { question, steps };
     };
-    const lines = path.join(folder, 'lines');
+    const [lines, tables] = ['lines', 'tables'].map((name) => path.join(folder, name));
+    if (isByCalls) writeFileSync(tables, tablesOf(records));
     const second = other && { other: files(other, 'other-') };
-    writeFileSync(lines, JSON.stringify({ ...files(records, ''), whole: 1, ...second, ...more }));
+    const from = isByCalls ? { tables } : { whole: 1 };
+    writeFileSync(lines, JSON.stringify({ ...files(records, ''), ...from, ...second, ...more }));
     return execFileSync(programOf('c1-compare'), [what, lines], {
       encoding: 'utf8',
       maxBuffer: 1 << 29,
@@ -131,10 +134,15 @@ export function asked(what, records, { other, ...more } = {}, how = {}) {
     if (!process.env.C1_KEEP) rmSync(folder, { recursive: true });
   }
 }
-/** { mine, other }: the lift of the JavaScript and the one of the core. `other.fault`: why there is none */
-export function both(records, how = {}) {
-  const mine = mineOf(records, how);
-  const answer = asked('lift', records, hasSumsIn(records) ? { sums: 1 } : {}, how);
+/**
+ * { mine, other }: the lift of the JavaScript and the one of the core. `other.fault`: why there is none. `isByCalls`:
+ * from the first call that looks like the one that runs the handlers
+ */
+export function both(records, { isByCalls = false, ...how } = {}) {
+  const places = isByCalls ? callSites(records).map((place) => dispatchFrom(place, records)) : [];
+  const mine = isByCalls ? mineOf(records, how, places.find(Boolean) ?? null) : mineOf(records, how);
+  const more = { ...(hasSumsIn(records) && { sums: 1 }), ...(how.position && { position: how.position }) };
+  const answer = asked('lift', records, more, { isByCalls, ...how });
   return inBoth(mine, answer);
 }
 /** Two lifts as they can be compared. `answer`: what the core wrote of its own */

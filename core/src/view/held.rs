@@ -2,12 +2,14 @@
 //! came from and what became of it. Nothing is made before it is asked for, and a list is only read as far as it is
 //! shown. src/vm-view.js.
 //!
-//! Steps count from 0 through all runs. A slot is `#17.3` for a cell of object 17, `#17` for all of it, or the name of a
-//! variable of the interpreter, such as `s0.4`, as it was in the run of that step. All texts can hold what a page wrote.
+//! Steps count from 0 through all runs. A slot is `#17.3` for a cell of object 17, `#17` for all of it, or the name of
+//! a variable of the interpreter, such as `s0.4`, as it was in the run of that step. All texts can hold what a page
+//! wrote.
 
 use super::follow::{place_of_variable, Follower, Found, How as Went, Link};
 use super::moments::{apart, digits, At, Moments};
 use super::out::{Out, Record};
+use super::timeline::Ranks;
 use super::roles::{roles_of, Role};
 use crate::explain::Explained;
 use crate::formula::kind::Kind;
@@ -21,9 +23,9 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 const CELLS: usize = 64; // Of one list, if nothing else is asked for
-const LONG: usize = 80;
+pub(super) const LONG: usize = 80;
 const LONGER: usize = 2000; // For the one value that was asked for
-const UNSEEN: &str = "(not seen)";
+pub(super) const UNSEEN: &str = "(not seen)";
 const TOO_LONG: &str = "(too long to be written)";
 
 /// What `View::step` shows besides
@@ -82,6 +84,7 @@ pub struct View {
     /// Number of an object -> the role that it has
     by_object: HashMap<u32, usize>,
     follower: Option<Follower>,
+    pub(super) ranks: Option<Ranks>,
 }
 impl View {
     /// `choices`: what a person says that a slot is. Nothing if the lift does not say what the VM held
@@ -124,7 +127,7 @@ impl View {
             }
         }
         let (moments, cells) = (Rc::new(moments), Rc::new(cells));
-        Some(View { moments, roles, position, slots, naming, cells, by_object, follower: None })
+        Some(View { moments, roles, position, slots, naming, cells, by_object, follower: None, ranks: None })
     }
     pub fn meta(&self) -> Out {
         let (held, lifted) = (self.moments.held(), &self.moments.lifted);
@@ -140,7 +143,7 @@ impl View {
 
     // ---- Values and names
     /// A value as a person reads it, with no more than so many letters
-    fn show(&self, all: &mut Formulas, v: Val, most: usize) -> Vec<u16> {
+    pub(super) fn show(&self, all: &mut Formulas, v: Val, most: usize) -> Vec<u16> {
         let text = match v {
             Val::Other | Val::Thing(_) => "?".into(),
             Val::Object(id) => {
@@ -177,7 +180,7 @@ impl View {
         units
     }
     /// `{ slot, name, role }` of a place
-    fn describe(&self, all: &mut Formulas, id: PlaceId) -> Record {
+    pub(super) fn describe(&self, all: &mut Formulas, id: PlaceId) -> Record {
         let (key, name) = self.names_of(id);
         let key = all.written(key);
         let Some((holder, field)) = apart(&key) else {
@@ -479,6 +482,21 @@ impl View {
         let role = self.roles.iter().find(|role| role.slot == slot).map_or("unknown", |role| role.role);
         (slot, role)
     }
+    /// Which step was going on at a step of V8, for what follows the values of the whole script. Nothing if other code
+    /// of the page ran. A run stands still while one of its instructions calls something, so the innermost run is the
+    /// one that did it. `stepOf()` of src/vm-sent.js
+    pub fn going_on(&self, at: f64) -> Option<usize> {
+        let states = &self.moments.held().states;
+        let n = states.step_at(at)?;
+        let mut run = states.run(n) as usize;
+        loop {
+            let of = &self.moments.lifted.runs[run];
+            if at <= of.time.1 {
+                return (0..=n).rev().find(|n| states.run(*n) as usize == run);
+            }
+            run = of.caller.as_ref()?.run;
+        }
+    }
     /// Rows for a time line: how deep the runs are nested, and how many places each step wrote
     pub fn near(&self, all: &mut Formulas, from: usize, to: usize) -> Out {
         let states = &self.moments.held().states;
@@ -506,7 +524,8 @@ impl View {
         let value = match (states.value(id, n), states.following(id, n)) {
             (Some(v), _) => self.show(all, v, LONGER),
             (None, None) => UNSEEN.encode_utf16().collect(),
-            // Something changed the place, or nobody looked at it before. A later value is never told as the one of now.
+            // Something changed the place, or nobody looked at it before. A later value is never told as the one of
+            // now.
             (None, Some(next)) => {
                 let how = if next.how == How::Outside { "read" } else { "written" };
                 let mut text: Vec<u16> =

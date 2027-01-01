@@ -1,16 +1,14 @@
 //! Functions that a handler makes while the program runs, such as the one in `x.filter((one) => one > y)`: which of
 //! them are the program's, and in which scopes the variables lie that they use from outside. The same as
-//! `MadeFunctions` in src/made-functions.js. What the text of the script says of a function takes a parser, which is
-//! not here: src/made-functions.js reads that, and `read` takes it.
+//! `MadeFunctions` in src/made-functions.js. in_text.rs has what the text of the script says of them.
 
 use super::closures::Taken;
 use super::code::{Code, Function};
+use super::in_text::{InText, Known};
 use super::node::{Op, N, NONE};
 use super::place::{Holder, Place};
 use super::state::{Called, State};
 use super::words::What;
-use crate::fault::Fault;
-use crate::table::Bytes;
 use crate::value::Val;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -21,50 +19,6 @@ const MOST_MADE: usize = 100_000; // Functions whose scopes are kept
 
 /// The scopes that a function found so far, by how many of them are between
 pub(super) type Found = Rc<RefCell<HashMap<i64, Holder>>>;
-
-/// A variable that a function uses from outside of itself
-struct Use {
-    name: String,
-    level: i64,
-    slot: u32,
-    is_written: bool,
-    is_fixed: bool,
-}
-struct Known {
-    takes: Vec<Use>,
-    is_at_once: bool,
-    is_whole: bool,
-    /// Of the function that gives this one for the values of its variables
-    text: Vec<u16>,
-}
-/// What the text of a function says
-pub struct InText {
-    known: Option<Known>, // None if it has to be left as it is
-    is_closed: bool,
-    name: Vec<u16>,
-}
-/// Of all functions, in their order in `Code`. `writeMade` in src/core.js writes it.
-pub fn read(bytes: &mut Bytes) -> Result<Vec<InText>, Fault> {
-    let mut all = Vec::new();
-    for _ in 0..bytes.number()? {
-        let says = bytes.number()?;
-        let is = |bit: u32| says & bit != 0;
-        let name = bytes.text()?;
-        let mut known = None;
-        if is(2) {
-            let mut takes = Vec::new();
-            for _ in 0..bytes.number()? {
-                let (level, slot, how) = (bytes.number()?, bytes.number()?, bytes.number()?);
-                let name = String::from_utf16_lossy(&bytes.text()?);
-                let (is_written, is_fixed) = (how & 1 != 0, how & 2 != 0);
-                takes.push(Use { name, level: level.into(), slot, is_written, is_fixed });
-            }
-            known = Some(Known { takes, is_at_once: is(4), is_whole: is(8), text: bytes.text()? });
-        }
-        all.push(InText { known, is_closed: is(1), name });
-    }
-    Ok(all)
-}
 
 /// One function object
 struct Made {
@@ -93,10 +47,6 @@ pub struct MadeFunctions {
     asked: HashSet<u32>,
 }
 impl MadeFunctions {
-    /// What the script calls a function, by its place in `Code`
-    pub fn name_of(&self, n: u32) -> &[u16] {
-        self.in_text.get(n as usize).map_or(&[], |text| &text.name)
-    }
     pub fn new(code: &Code, in_text: Rc<[InText]>) -> Self {
         let mut own = MadeFunctions { in_text, ..MadeFunctions::default() };
         for (n, of) in code.functions.iter().enumerate() {
