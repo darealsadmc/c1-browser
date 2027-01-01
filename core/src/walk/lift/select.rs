@@ -295,6 +295,7 @@ impl Lift<'_> {
             from: s.steps,
             until: None,
             values,
+            brought: entered.and_then(|n| s.frames[n].brought),
             newest,
             made: self.made_in.iter().filter(|(_, by)| **by == frame).map(|(id, _)| *id).collect(),
             before: s.newest,

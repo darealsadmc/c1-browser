@@ -270,6 +270,7 @@ struct Run {
     from: u64,
     until: Option<u64>,
     values: Option<Vec<Val>>,
+    brought: Option<usize>,
     newest: Option<Holder>,
     made: Vec<Holder>,
     before: Holder,
