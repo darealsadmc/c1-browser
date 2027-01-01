@@ -18,8 +18,9 @@ import { Jobs } from './jobs.js';
 import { ListEnd } from './list-end.js';
 import { halfNow, Layout } from './layout.js';
 import { Latest } from './latest.js';
-import { codeNavigator, codeTree } from './navigator.js';
-import { fileNavigator, filesOf } from './file-tree.js';
+import { scriptsOf } from './navigator.js';
+import { filesOf } from './file-tree.js';
+import { NowAndThen, sourceList, sourceOf, sourceRows } from './sources-list.js';
 import { FollowAgent } from './follow-agent.js';
 import { keptList } from './recordings.js';
 import { searchView } from './search-view.js';
@@ -44,8 +45,8 @@ import { SmallPictures } from './small-pictures.js';
 import { stretchBar, stretchDiff } from './stretches.js';
 import { Course, opcodesByName, placeSaid, tracerView } from './tracer-view.js';
 import { BytesView } from './bytes-view.js';
-import { Sources, sourcesOf } from './pins.js';
-import { sourceBar, sourceMenu } from './source-bar.js';
+import { Sources, sourcesOf, termFor } from './pins.js';
+import { mutedButton, sourceBar, sourceMenu } from './source-bar.js';
 import { FilterPanel } from './filter-panel.js';
 import { RequestColumns } from './request-columns.js';
 import { Names } from './given-names.js';
@@ -112,9 +113,9 @@ const app = {
     show: 'all',
     part: 'scripts',
     lines: 'script',
-    nav: 'code',
     surface: '',
     party: '',
+    source: '',
     counted: false,
     into: false,
     how: 'tree',
@@ -382,6 +383,7 @@ const OF_PLACE = [
   'query',
   'picked',
   'party',
+  'source',
   'show',
   'part',
   'lines',
@@ -570,6 +572,9 @@ const filterPanel = new FilterPanel((query) => {
 const backed = new Latest(ask, (ms) => later(ms), 5000);
 const blinded = new Latest(ask, (ms) => later(ms), 5000); // What the recording cannot tell
 const stacked = new Latest(ask, (ms) => later(ms), 2500);
+const listed = new Latest(ask, (ms) => later(ms), 5000); // The functions for the list of sources
+const fileTree = new NowAndThen((ms) => later(ms));
+const scriptList = new NowAndThen((ms) => later(ms));
 const code = new Code({ app, ask, dock: $('dock') });
 // A request can take the place below the table, where the pane for code is otherwise.
 const isBelow = () => document.body.classList.contains('below') && !$('detail').hidden;
@@ -668,6 +673,7 @@ function read(files, recording) {
   app.state.code = undefined;
   code.forget();
   stacked.forget();
+  listed.forget();
   ended.forget();
   insides.forget();
   surfaced.forget();
@@ -704,6 +710,7 @@ function read(files, recording) {
     head: null,
     query: '',
     party: '',
+    source: '',
     focus: null,
     a: null,
     closed: new Set(),
@@ -726,7 +733,8 @@ const current = () =>
   pages.at(-1);
 
 // What was typed and what was picked beside it are one filter.
-const typed = () => [app.state.query, app.state.party && term('party', app.state.party)].filter(Boolean).join(' ');
+const typed = () =>
+  [app.state.query, app.state.party && term('party', app.state.party), app.state.source].filter(Boolean).join(' ');
 // What a person pinned or muted belongs to the site, also in another recording of it.
 const siteName = () => (app.state.page === 'all' || !current() ? '' : host(current().url));
 const wanted = () => [typed(), ...pins.hiding(siteName())].filter(Boolean).join(' ');
@@ -734,11 +742,17 @@ function togglePin(list, source) {
   pins.toggle(siteName(), list, source);
   app.set({});
 }
+const isListed = () => layout.isOpen('sources') && innerWidth >= 900;
+// The pinned ones and the one that is the filter stand above the view only while their list is closed.
 function drawSources(hidden) {
-  const box = $('sources');
-  const nodes = el('div', {}, ...sourceBar(app, pins.of(siteName()), { toggle: togglePin, hidden }));
-  box.hidden = !nodes.childElementCount;
-  morphChildren(box, nodes);
+  const now = pins.of(siteName());
+  const fill = (box, ...nodes) => {
+    box.hidden = !nodes.length;
+    morphChildren(box, el('div', {}, ...nodes));
+  };
+  const muted = now.muted.length ? [mutedButton(now, { toggle: togglePin, hidden })] : [];
+  fill($('sources'), ...(isListed() ? [] : [...sourceBar(app, now, { toggle: togglePin }), ...muted]));
+  fill($('muted'), ...(isListed() ? muted : []));
 }
 const timeSaid = () => {
   const { span, range, head } = app.state;
@@ -1282,70 +1296,76 @@ function searchMarked() {
   field.select();
 }
 
-// The tree beside the view. It is about the whole page and what passes the filter.
+// The list beside the view. It is about the whole page: what passes the filter would change it under the pointer.
+const NO_STACKS = { functions: [], scripts: [] };
 function drawNavigator() {
-  const isOpen = layout.isOpen('sources') && innerWidth >= 900;
+  const isOpen = isListed();
   $('nav').hidden = !isOpen;
   $('naved').setAttribute('aria-pressed', String(layout.isOpen('sources')));
   if (!isOpen || !ready) return;
-  findScripts(app.state.page === 'all' ? null : current()?.id, items.length, true);
-  stacked.want({ ask: 'stacked', ...about(), script: undefined }, items.length);
-  const { unfolded, search, tab } = app.state;
+  const page = app.state.page === 'all' ? undefined : current()?.id;
+  findScripts(page ?? null, items.length, true);
+  listed.want({ ask: 'stacked', page }, items.length);
+  const { unfolded, search, source, tab } = app.state;
   const { around } = code.view;
-  const chosen = tab === 'Code' ? { script: app.state.code, function: around?.from } : {};
   const turn = (key) => {
     const next = new Set(unfolded);
     if (!next.delete(key)) next.add(key);
     app.set({ unfolded: next });
   };
-  const isFiles = app.state.nav === 'files';
-  const how = { turned: unfolded, find: search, turn };
-  const { rows, table } = isFiles
-    ? fileNavigator(app, { ...how, hosts: filesOf(ofPage(), app.sources), chosen: { ...chosen, id: app.state.chosen } })
-    : codeNavigator(app, {
-        ...how,
-        tree: codeTree(app.sources, stacked.data ?? { functions: [], scripts: [] }),
-        chosen,
-      });
-  const chips = [
-    ['code', 'Code'],
-    ['files', 'Files'],
-  ].map(([key, title]) =>
-    el(
-      'button',
-      { type: 'button', 'aria-pressed': String(key === app.state.nav), onclick: () => app.set({ nav: key }) },
-      title,
-    ),
-  );
-  const sought = isFiles ? 'file or folder' : 'function or script';
+  const rows = sourceRows({
+    pinned: pins.of(siteName()).pinned,
+    hosts: fileTree.of(page, [stockHere().items, app.sources], filesOf),
+    scripts: scriptList.of(page, [app.sources, listed.data ?? NO_STACKS], scriptsOf),
+    turned: unfolded,
+    find: search,
+  });
+  const chosen = {
+    source,
+    id: app.state.chosen,
+    ...(tab === 'Code' && { script: app.state.code, function: around?.from }),
+  };
   morphChildren(
     $('nav'),
     el(
       'div',
       {},
-      el('div', { class: 'chips', role: 'group', 'data-key': 'chips' }, ...chips),
       el('input', {
         type: 'search',
         'data-key': 'find',
-        placeholder: `Go to: ${sought}`,
+        placeholder: 'Find host, file, script, function',
         title: 'Key g',
-        'aria-label': `Find a ${sought}`,
+        'aria-label': 'Find a source',
         spellcheck: 'false',
         autocomplete: 'off',
         oninput: (e) => app.set({ search: e.target.value }),
       }),
-      table,
+      sourceList(app, { rows, chosen, turn, unpin: (one) => togglePin('pinned', one) }),
     ),
   );
+  const rowAt = (e) => rows.find((r) => r.key === e.target.closest('[data-nav]')?.dataset.nav);
   $('nav').onclick = (e) => {
-    const row = !e.target.closest('.turn') && rows.find((r) => r.key === e.target.closest('[data-nav]')?.dataset.nav);
+    const row = !e.target.closest('button') && rowAt(e);
     if (!row) return;
-    if (row.type === 'host' || row.type === 'folder') turn(row.key);
+    if (row.type === 'part' || row.type === 'folder') turn(row.key);
+    else if (row.type === 'host' || row.type === 'pin') onlySource(termFor(sourceOf(row)));
     else if (row.type === 'file' && row.script === undefined) choose(row.ids.at(-1));
     else if (row.type === 'file') app.code({ script: row.script });
     else app.code(row.type === 'script' ? { script: row.id } : { ...row.who, offset: row.who.range?.[0] });
   };
+  $('nav').oncontextmenu = (e) => {
+    const row = rowAt(e);
+    const one = row && sourceOf(row);
+    if (!one) return;
+    e.preventDefault();
+    sourceMenu(pins.of(siteName()), [one], { toggle: togglePin, x: e.clientX, y: e.clientY });
+  };
   fillGrids($('nav'));
+}
+// A second press on the same one shows all of them again. A view that no filter changes gives way to one it does.
+function onlySource(words) {
+  app.set({ source: app.state.source === words ? '' : words });
+  if (['Code', 'Bytes', ...UNFILTERED].includes(app.state.tab)) app.open('Network');
 }
 
 // A part of the filter that cannot be understood is marked and not used.
@@ -1784,7 +1804,7 @@ const release = () =>
   }, 30);
 onpointerup = release;
 onpointercancel = release;
-$('site').onchange = (e) => app.set({ page: e.target.value || null });
+$('site').onchange = (e) => app.set({ page: e.target.value || null, source: '' });
 $('span').onchange = (e) => app.set({ span: e.target.value, head: null });
 $('party').append(
   el('option', { value: '' }, 'All parties'),
@@ -1827,7 +1847,7 @@ const ACTIONS = [
       $('find').value = '';
       $('party').value = '';
       $('span').value = '0';
-      app.set({ query: '', party: '', span: 0, range: null, head: null });
+      app.set({ query: '', party: '', source: '', span: 0, range: null, head: null });
     },
   ],
   ['Search the recording', 'Ctrl+Shift+F', () => searchMarked()],

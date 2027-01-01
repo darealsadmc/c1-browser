@@ -3,9 +3,12 @@
 #dock { display: flex; flex-direction: column; min-height: 0; border-top: 1px solid var(--rule); }
 #side { display: flex; flex-direction: column; grid-area: 1 / 1 / -1 / 2; min-height: 0; border-right: 1px solid var(--rule); }
 #nav { flex: 1 1 160px; min-width: 0; min-height: 160px; overflow: auto; border-top: 1px solid var(--rule); }
-#nav .chips { padding: 4px 4px 0; }
 #nav input { position: sticky; top: 0; z-index: 2; display: block; width: calc(100% - 8px); height: 24px; margin: 3px 4px; }
-#nav .head { top: 30px; }
+#nav .head { display: none; }
+#nav .row { column-gap: 6px; padding: 0 8px 0 4px; font: var(--text); line-height: var(--row); }
+#nav .row[data-type="part"] .node { color: var(--soft); }
+#nav .off { width: 20px; color: var(--soft); text-align: center; }
+#nav .off:hover { color: var(--ink); }
 #turn-back::before, #turn-on::before { clip-path: polygon(62% 6%, 76% 18%, 42% 50%, 76% 82%, 62% 94%, 18% 50%); }
 #turn-on::before { transform: scaleX(-1); }
 .key { flex: none; align-self: center; height: 20px; padding: 0 6px; border: 1px solid var(--rule); border-radius: 4px; font: 11px/18px "Inter Variable", Inter, system-ui, sans-serif; color: var(--soft); }

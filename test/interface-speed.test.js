@@ -13,9 +13,9 @@ const TIMES = 5;
 const VIEWS = ['Trace', 'API', 'Network', 'Scripts', 'Overview'];
 
 /* global document, KeyboardEvent */
-// These two run in the page. Reading a size at the end makes it lay out what was drawn.
-async function typeIn(times) {
-  const find = document.getElementById('find');
+// These run in the page. Reading a size at the end makes it lay out what was drawn.
+async function typeIn(times, field = '#find') {
+  const find = document.querySelector(field);
   const timed = async (text) => {
     const began = performance.now();
     find.value = text;
@@ -29,6 +29,18 @@ async function typeIn(times) {
   for (let n = 1; n <= 'canvas'.length; n++) out.word.push(await timed('canvas'.slice(0, n)));
   for (let n = 0; n < times; n++) out.none.push(await timed(''));
   return out;
+}
+// A host in the list beside the view, which filters by it, and again, which shows everything.
+async function pressHostIn(times) {
+  const out = [];
+  for (let n = 0; n < 2 * times; n++) {
+    const began = performance.now();
+    document.querySelector('#nav .row[data-type=host]').click();
+    document.getElementById('view').getBoundingClientRect();
+    out.push(Math.round(performance.now() - began));
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  return { only: out.filter((_, n) => n % 2 === 0), all: out.filter((_, n) => n % 2) };
 }
 async function chooseIn(times) {
   const shown = () => document.getElementById('detail').textContent; // Repeated calls share a row, so the row can stay
@@ -84,6 +96,11 @@ test('300,000 events answer in under 0.1 s', { skip, timeout: 280000 }, async (t
     await until(`rows in ${view}`, () => page(`document.querySelectorAll('#view .row').length`), (n) => n > 2); // prettier-ignore
     look(view, await page(`(${typeIn})(${TIMES})`));
   }
+  await go('Network');
+  await page(`document.getElementById('nav').hidden && document.getElementById('naved').click()`);
+  await until('hosts', () => page(`document.querySelectorAll('#nav .row[data-type=host]').length`), Boolean);
+  look('Sources', await page(`(${typeIn})(${TIMES}, '#nav input')`));
+  look('Sources', await page(`(${pressHostIn})(${TIMES})`));
   await go('Trace');
   for (const word of ['', 'canvas']) {
     await page(`(() => {

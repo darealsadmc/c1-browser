@@ -1,4 +1,5 @@
-// Pinned sources as buttons above the view, and how much the muted ones hide. The lists are in pins.js.
+// Pinned sources as buttons above the view while the list of sources is closed, and how much the muted ones hide. The
+// lists are in pins.js.
 import { showMenu } from './column-menu.js';
 import { count, el, file } from './format.js';
 import { termFor } from './pins.js';
@@ -12,19 +13,26 @@ export function nameOf({ kind, value }) {
   return `${value.slice(0, at)}  ${file(value.slice(at + 1))}`;
 }
 
-// app: { state, set }, toggle(list, source), hidden: events that only the muted sources keep out of sight.
-export function sourceBar(app, { pinned, muted }, { toggle, hidden }) {
-  const { query } = app.state;
+// app: { state, set }, toggle(list, source). `app.state.source` is the word of the filter for the one that was pressed.
+export function sourceBar(app, { pinned }, { toggle }) {
+  const { source: chosen } = app.state;
   const pin = (source) => {
     const term = termFor(source);
-    const isOn = query === term;
+    const isOn = chosen === term;
     return el(
       'span',
       { class: 'pin', 'data-key': term },
-      button(nameOf(source), () => app.set({ query: isOn ? '' : term }), { 'aria-pressed': String(isOn), title: `Only this ${WORDS[source.kind]}: ${source.value}` }), // prettier-ignore
+      button(nameOf(source), () => app.set({ source: isOn ? '' : term }), { 'aria-pressed': String(isOn), title: `Only this ${WORDS[source.kind]}: ${source.value}` }), // prettier-ignore
       button('×', () => toggle('pinned', source), { class: 'plain off', title: 'Unpin', 'aria-label': `Unpin ${nameOf(source)}` }), // prettier-ignore
     );
   };
+  const isPinned = pinned.some((source) => termFor(source) === chosen);
+  const only = () =>
+    button(`${chosen} ×`, () => app.set({ source: '' }), { 'data-key': 'only', title: 'Show all sources' });
+  return [...pinned.map(pin), ...(chosen && !isPinned ? [only()] : [])];
+}
+// hidden: events that only the muted sources keep out of sight.
+export function mutedButton({ muted }, { toggle, hidden }) {
   const list = (e) => {
     const { left, bottom } = e.target.getBoundingClientRect();
     const row = (source) =>
@@ -34,10 +42,7 @@ export function sourceBar(app, { pinned, muted }, { toggle, hidden }) {
       }, { title: `Show again: ${source.value}` }); // prettier-ignore
     showMenu(left, bottom + 2, el('p', { class: 'soft' }, 'Show again'), ...muted.map(row));
   };
-  return [
-    ...pinned.map(pin),
-    ...(muted.length ? [button(`${count(muted.length)} muted, ${count(hidden)} events hidden`, list, { 'data-key': 'muted', title: muted.map(nameOf).join('\n') })] : []), // prettier-ignore
-  ];
+  return button(`${count(muted.length)} muted, ${count(hidden)} events hidden`, list, { 'data-key': 'muted', title: muted.map(nameOf).join('\n') }); // prettier-ignore
 }
 
 // The menu of a row: what it comes from can be pinned or muted. `first` stands above that.
