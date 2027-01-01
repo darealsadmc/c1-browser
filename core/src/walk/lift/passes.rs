@@ -17,7 +17,7 @@ use super::super::words::What;
 use super::close::Ending;
 use super::formulas::told_id;
 use super::order::InOrder;
-use super::{About, At, ByCall, Chosen, Lift, Moving, Run};
+use super::{About, At, ByCall, Chosen, Class, Lift, Moving, Run};
 use crate::before::Before;
 use crate::fault::Fault;
 use crate::formula::{Formulas, F};
@@ -450,6 +450,14 @@ impl<'r> Lift<'r> {
             let others: Vec<_> = lacks.collect();
             first.iter().map(|(name, ())| name).filter(|name| others.iter().all(|names| names.has(*name))).collect()
         });
+        if crate::repairs::are_on() {
+            let mut objects = self.lacks.iter().filter(|(class, _)| *class != Class::Function).map(|(_, names)| names);
+            if let Some(first) = objects.next() {
+                let others: Vec<_> = objects.collect();
+                let names = first.iter().map(|(name, ())| name);
+                beside.objects_lack = names.filter(|name| others.iter().all(|names| names.has(*name))).collect();
+            }
+        }
         (beside.cut, beside.total) = (self.total + self.moved.joined, s.steps);
         beside.read = s.steps.saturating_sub(s.skipped + 1);
         beside
