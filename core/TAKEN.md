@@ -466,5 +466,8 @@ recorded when it runs with the recorded input. 1,927 such runs of the tests are 
 
 `core/src/trial/choice.rs` and `reading.rs` take `src/candidates.js`: which place of a script is its VM, and in which
 words the reader is told how sure that is. Whoever has the trace gives it the lifts, the decompiled programs and the
-answers of V8 (`Parts`). Missing are places that only look like a dispatcher by what they call, `doingLikeOne` of
+answers of V8 (`Parts`). 1,888 choices of the tests are the same. Missing are places that only look like a dispatcher by what they call, `doingLikeOne` of
 `src/call-sites.js`, and lifts that ended early. `test/core-choice.test.js` compares both.
+
+`core/src/trial/more_ways.rs` takes `src/more-ways.js`: the script runs again with inputs that led somewhere new, and the
+ways of all of them belong to one program. `test/core-more-ways.test.js` compares both.

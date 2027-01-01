@@ -11,6 +11,7 @@ import { decodersOf } from '../src/decoders.js';
 import { decompile } from '../src/decompile.js';
 import { explain } from '../src/explain.js';
 import { findDispatch, lift } from '../src/lift.js';
+import { moreWays } from '../src/more-ways.js';
 import { withoutDefaults } from '../src/program-heading.js';
 import { stepsOf } from '../src/shadow.js';
 import { sourceOf } from '../src/trial.js';
@@ -19,6 +20,7 @@ import { takenOf } from './trial-entries.js';
 import { kept, splitAt } from './whole-trials.js';
 
 const LEAST_SCRIPTS = 3; // Of a trial
+const MOST_PLACES = 5; // That a choice looks at
 
 // What the decompiler makes of a place, or null if it has no instructions
 function programAt(records, dispatch) {
@@ -33,14 +35,16 @@ function programAt(records, dispatch) {
   };
 }
 function saidOf(choice) {
-  const reading = readingOf(choice);
+  return { number: choice.chosen?.number ?? null, ...saidIn(readingOf(choice)), none: noProgram(choice).message };
+}
+function saidIn(reading) {
   const { state, why, detail = null, compared = null, candidates, trial, assumed = [], differs = null } = reading;
   const told = ({ kind, times, opcodes, site, number, dropped = null, detail: of = null }) =>
     [kind, times, opcodes, site, number, dropped, of]; // prettier-ignore
   return {
-    ...{ number: choice.chosen?.number ?? null, state, why, detail, compared, candidates: candidates.map(told) },
+    ...{ state, why, detail, compared, candidates: candidates.map(told) },
     trial: trial ? [trial.tried, trial.same, trial.answers, trial.left, trial.other] : null,
-    ...{ assumed, differs, unchanged: reading.unchanged ?? [], none: noProgram(choice).message },
+    ...{ assumed, differs, unchanged: reading.unchanged ?? [] },
   };
 }
 // The JavaScript does a trial twice when its program differs, see whole-trials.js. How many scripts it ran for nothing
@@ -63,24 +67,59 @@ export async function differenceOfChoice(records, runScript, isWithoutCalls = fa
     return { said: null, difference: null };
   const said = saidOf(choice);
   if (said.state === 'differs') asked.length -= repeatedAtEnd(asked);
+  const [mine, other] = inRust('choice', (at) => ({ ...placesOf(records, at, said.candidates.length), answers }));
+  const text = JSON.stringify([asked, said]);
+  return {
+    said,
+    difference: text === JSON.stringify([mine, other]) ? null : splitAt(text, JSON.stringify([mine, other])),
+  };
+}
+// The places of a trace for Rust. `at(name, text)` keeps a file, and `most`: how many of them can be asked for.
+function placesOf(records, at, most = MOST_PLACES) {
+  const first = findDispatch(records);
   const places = first ? [first, ...first.others.map((one) => ({ ...one, plain: first.plain }))] : [];
-  const judged = places.slice(0, said.candidates.length);
+  const judged = places.slice(0, most);
+  const question = (_, n) => at('question', liftQuestion(records, decodersOf(records), { which: n + 1 }));
+  return {
+    ...{ questions: judged.map(question), steps: at('steps', stepsOf(records)) },
+    programs: judged.map((dispatch) => programAt(records, dispatch)),
+  };
+}
+// What c1-compare answers to a line in this mode: the scripts it asked for, and what it says
+function inRust(mode, lineOf) {
   const folder = mkdtempSync(path.join(tmpdir(), 'c1-choice-'));
+  let files = 0;
+  const at = (name, text) => {
+    const file = path.join(folder, `${name}${++files}`);
+    writeFileSync(file, text);
+    return file;
+  };
   try {
-    const at = (name, text) => {
-      writeFileSync(path.join(folder, name), text);
-      return path.join(folder, name);
-    };
-    const question = (_, n) => at(`question${n}`, liftQuestion(records, decodersOf(records), { which: n + 1 }));
-    const line = {
-      ...{ questions: judged.map(question), steps: at('steps', stepsOf(records)), answers },
-      programs: judged.map((dispatch) => programAt(records, dispatch)),
-    };
-    const file = at('line', JSON.stringify(line));
-    const out = execFileSync(programOf('c1-compare'), ['choice', file], { encoding: 'utf8', maxBuffer: 1 << 28 });
-    const [mine, other] = [JSON.stringify([asked, said]), out.trim()];
-    return { said, difference: mine === other ? null : splitAt(mine, other) };
+    const file = at('line', JSON.stringify(lineOf(at)));
+    return JSON.parse(execFileSync(programOf('c1-compare'), [mode, file], { encoding: 'utf8', maxBuffer: 1 << 28 }));
   } finally {
     rmSync(folder, { recursive: true });
   }
+}
+/**
+ * The same for the ways of more inputs in one program, src/more-ways.js. `trace(script)` gives the records of a
+ * script. Also gives how many other inputs there were, `inputs`, and how many traces were made, `rounds`.
+ */
+export async function differenceOfMoreWays(records, trace, runScript) {
+  const { asked, answers, runScript: run } = kept(runScript);
+  const { chosen } = await chooseVm(records, run, findDispatch(records));
+  if (chosen?.trial?.differs) asked.length -= repeatedAtEnd(asked);
+  const traces = [records];
+  const traced = async (script) => {
+    asked.push(script);
+    traces.push(await trace(script));
+    return traces.at(-1);
+  };
+  const { why, inputs, reading } = await moreWays(chosen?.trial, traced, run);
+  const said = why ? { why } : { inputs, said: saidIn(reading) };
+  const [mine, other] = inRust('more-ways', (at) => ({ traces: traces.map((one) => placesOf(one, at)), answers }));
+  // Which place it was and what to say when there is none is no part of what the JavaScript gives here.
+  if (other.said) for (const name of ['number', 'none']) delete other.said[name];
+  const texts = [JSON.stringify([asked, said]), JSON.stringify([mine, other])];
+  return { why, inputs, rounds: traces.length - 1, difference: texts[0] === texts[1] ? null : splitAt(...texts) };
 }

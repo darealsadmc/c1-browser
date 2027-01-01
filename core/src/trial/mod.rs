@@ -6,6 +6,7 @@ pub mod asks;
 pub mod choice;
 pub mod entry;
 pub mod inputs;
+pub mod more_ways;
 pub mod new_inputs;
 pub mod on_recorded;
 pub mod page;

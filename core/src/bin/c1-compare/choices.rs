@@ -4,6 +4,9 @@
 //!   programs   what the JavaScript decompiled at each place, as entry.rs and tried.rs read it, with `rests` and
 //!              `source` or `why`. Null where it did not come so far
 //!   answers    see tried.rs
+//!
+//! c1-compare more-ways FILE: the ways of more inputs in one program. Each line has `traces`, the recording itself and
+//! then each trace that JavaScript made, with `questions`, `steps` and `programs` as above, and all `answers`.
 
 use crate::entry::{list, taken, text};
 use crate::lifts::of;
@@ -15,8 +18,9 @@ use c1_core::fault::Fault;
 use c1_core::formula::Formulas;
 use c1_core::ir::json::Json;
 use c1_core::lifted::Lifted;
-use c1_core::trial::asks::Stop;
+use c1_core::trial::asks::{Answer, Stop};
 use c1_core::trial::choice::{Choice, Decompiled, Lift, Parts};
+use c1_core::trial::more_ways::{MoreWays, Need};
 use c1_core::trial::new_inputs::Made;
 use c1_core::trial::reading::{no_program, reading_of, Candidate};
 use c1_core::walk::host::Host;
@@ -24,7 +28,7 @@ use std::rc::Rc;
 
 struct FromJavaScript<'a> {
     questions: Vec<Vec<u8>>,
-    steps: &'a [u8],
+    steps: &'static [u8],
     programs: &'a [Json],
     /// The place that was lifted last
     which: usize,
@@ -59,27 +63,85 @@ impl Parts for FromJavaScript<'_> {
         (&self.questions[self.which - 1], &self.steps)
     }
 }
-pub fn told_all(_: &mut Formulas, line: &str) -> Told<()> {
-    let line = read_to(line, DEEPEST)?;
-    let read = |file: &str| std::fs::read(file).map_err(|why| why.to_string());
-    let questions = of(&line, "questions").iter().filter_map(Json::text).map(read).collect::<Told<Vec<_>>>()?;
-    let steps = read(part(&line, "steps")?)?;
-    let mut parts = FromJavaScript { questions, steps: &steps, programs: of(&line, "programs"), which: 1 };
+impl<'a> FromJavaScript<'a> {
+    fn of(json: &'a Json) -> Told<Self> {
+        let read = |file: &str| std::fs::read(file).map_err(|why| why.to_string());
+        let questions = of(json, "questions").iter().filter_map(Json::text).map(read).collect::<Told<Vec<_>>>()?;
+        let programs = of(json, "programs");
+        Ok(FromJavaScript { questions, steps: read(part(json, "steps")?)?.leak(), programs, which: 1 })
+    }
+}
+const FEWER: &str = "\"JavaScript asked for fewer scripts\"";
+fn fault(why: &Fault) -> String {
+    format!("{{\"fault\":{}}}", text(&why.to_string()))
+}
+/// Makes the choice with the answers of JavaScript. Gives what went wrong, if something did
+fn chosen(
+    parts: &mut FromJavaScript,
+    answers: &mut impl Iterator<Item = Answer>,
+    asked: &mut Vec<String>,
+) -> Result<Choice, String> {
     let mut choice = Choice::default();
-    let (mut answers, mut asked) = (answers_of(&line), Vec::new());
-    let said = loop {
-        match choice.go(&mut parts) {
-            Ok(()) => break said_of(&choice),
-            Err(Stop::Fault(why)) => break format!("{{\"fault\":{}}}", text(&why.to_string())),
+    loop {
+        match choice.go(parts) {
+            Ok(()) => return Ok(choice),
+            Err(Stop::Fault(why)) => return Err(fault(&why)),
             Err(Stop::Ask(script)) => {
                 asked.push(text(&script));
-                let Some(answer) = answers.next() else { break "\"JavaScript asked for fewer scripts\"".into() };
-                choice.answered(answer);
+                choice.answered(answers.next().ok_or(FEWER)?);
             }
         }
+    }
+}
+pub fn told_all(_: &mut Formulas, line: &str) -> Told<()> {
+    let line = read_to(line, DEEPEST)?;
+    let (mut answers, mut asked) = (answers_of(&line), Vec::new());
+    let choice = chosen(&mut FromJavaScript::of(&line)?, &mut answers, &mut asked);
+    let said = choice.map_or_else(|why| why, |choice| said_of(&choice));
+    println!("[{},{said}]", list(asked));
+    Ok(())
+}
+pub fn told_wider(_: &mut Formulas, line: &str) -> Told<()> {
+    let line = read_to(line, DEEPEST)?;
+    let (mut answers, mut asked) = (answers_of(&line), Vec::new());
+    let mut traces = of(&line, "traces").iter().map(FromJavaScript::of);
+    let mut first = traces.next().ok_or("there is no recording")??;
+    let said = match chosen(&mut first, &mut answers, &mut asked) {
+        Ok(choice) => wider_of(&choice, &mut traces, &mut answers, &mut asked)?,
+        Err(why) => why,
     };
     println!("[{},{said}]", list(asked));
     Ok(())
+}
+fn wider_of<'a>(
+    choice: &Choice,
+    traces: &mut impl Iterator<Item = Told<FromJavaScript<'a>>>,
+    answers: &mut impl Iterator<Item = Answer>,
+    asked: &mut Vec<String>,
+) -> Told<String> {
+    let mut more = match MoreWays::of(choice.chosen.and_then(|n| choice.all[n].trial.as_ref())) {
+        Ok(more) => more,
+        Err(why) => return Ok(format!("{{\"why\":{}}}", text(why))),
+    };
+    while let Err(need) = more.go() {
+        match need {
+            Need::Fault(why) => return Ok(fault(&why)),
+            Need::Ask(script) => {
+                asked.push(text(&script));
+                let Some(answer) = answers.next() else { return Ok(FEWER.into()) };
+                more.answered(answer);
+            }
+            Need::Trace(script) => {
+                asked.push(text(&script));
+                let Some(trace) = traces.next() else { return Ok(FEWER.into()) };
+                more.traced(trace?);
+            }
+        }
+    }
+    Ok(match more.found() {
+        Ok(wider) => format!("{{\"inputs\":{},\"said\":{}}}", wider.inputs, said_of(&wider.choice)),
+        Err(why) => format!("{{\"why\":{}}}", text(why)),
+    })
 }
 fn said_of(choice: &Choice) -> String {
     let one = reading_of(choice);
