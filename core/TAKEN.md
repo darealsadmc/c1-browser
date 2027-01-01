@@ -348,4 +348,9 @@ own scripts, on 12,000 random ones of which about a third is right, and with `C1
 - What stands in a regular expression is not checked, so it takes one that only a newer V8 knows.
 - It reads 30,000 brackets in each other, and acorn about 700.
 
-Nothing uses it yet.
+Of 1,130 small faults in the Rust 894 show with right scripts alone. Nothing uses it yet.
+
+`core/src/trial/source.rs` and `inputs.rs` take `src/trial-source.js`, `src/count-steps.js`, `src/takes-memory.js` and
+`src/trial-inputs.js`: how another input is put into a script, which inputs are tried, and whether code makes something
+that takes much memory. Rust reads the scripts with `core/src/source`. `test/core-trial.test.js` compares both on random
+scripts, 50,000 of them so far. Running a script stays with the host.

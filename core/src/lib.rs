@@ -15,6 +15,7 @@ pub mod source;
 pub mod steps;
 pub mod table;
 pub mod taint;
+pub mod trial;
 pub mod value;
 pub mod verdict;
 pub mod walk;

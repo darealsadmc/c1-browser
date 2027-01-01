@@ -35,6 +35,8 @@
 //!
 //! c1-compare trees FILE: reads scripts, see trees.rs.
 //!
+//! c1-compare trial FILE: what a trial puts into a script, see trial.rs.
+//!
 //! c1-compare verdict FILE: whether a lift is one of a VM, see verdicts.rs. `left`: what its runs left behind.
 //! `script`: its program as a script that runs by itself.
 //!
@@ -57,6 +59,7 @@ mod settled;
 mod states;
 mod taint;
 mod trees;
+mod trial;
 mod verdicts;
 mod whole;
 mod written;
@@ -733,6 +736,7 @@ fn main() -> ExitCode {
         "scopes" => trees::told_scopes,
         "tree" => trees::told_one,
         "trees" => trees::told_all,
+        "trial" => trial::told_all,
         "written" => written::told_all,
         _ => {
             eprintln!(
