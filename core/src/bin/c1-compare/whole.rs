@@ -197,6 +197,9 @@ fn run(all: &mut Formulas, one: &Run) -> String {
     if let Some(pc) = one.pc {
         out += &format!(",\"pc\":{}", word(all, pc));
     }
+    if let Some(table) = one.handlers {
+        out += &format!(",\"table\":{}", value(all, table));
+    }
     let things: Vec<(Id, Val)> =
         one.things.names.iter().filter_map(|name| Some((*name, one.things.get(*name)?))).collect();
     out += &format!(

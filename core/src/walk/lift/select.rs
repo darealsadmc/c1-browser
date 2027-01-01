@@ -259,6 +259,7 @@ impl Lift<'_> {
             ahead: Vec::new(),
             calls: Vec::new(),
             position: None,
+            handlers: Val::Undefined,
             looks: 0,
             wholes: HashSet::new(),
             homes: InOrder::default(),

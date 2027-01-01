@@ -8,7 +8,6 @@ use crate::tried::part;
 use crate::{read_to, Told, DEEPEST};
 use c1_core::formula::text::quoted;
 use c1_core::formula::Formulas;
-use c1_core::ir::json::Json;
 use c1_core::source::script::Script;
 use c1_core::table::Bytes;
 use c1_core::trial::Plain;

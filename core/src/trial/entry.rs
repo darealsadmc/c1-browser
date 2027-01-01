@@ -265,14 +265,14 @@ fn follow(
             from.to(asked.from)?;
             let mut cells = Vec::new();
             for (place, v) in &taken.cells {
-                cells.push((from.at(all, run, *place), Told::in_lift(all, lifted, *v)));
+                cells.push((from.at(all, run, *place), Told::in_lift(all, *v)));
             }
             from.learn_from(&cells);
 
             // What the program takes: its variables, and what is in the lists and objects that its script builds.
             let (mut inputs, mut unchanged, mut unclear) = (Inputs::default(), Vec::new(), Vec::new());
             for param in &taken.params {
-                let value = Told::in_lift(all, lifted, param.value);
+                let value = Told::in_lift(all, param.value);
                 // What is in it is looked at below.
                 if is_named(&value) || (matches!(param.value, Val::Undefined) && !param.is_known) {
                     continue;
@@ -362,7 +362,7 @@ fn follow(
             }
             if let Some(id) = run.program.filter(|id| from.eyes.path_to_object(*id).is_some()) {
                 for param in &taken.params {
-                    if Told::in_lift(all, lifted, param.value).object() == Some(id) {
+                    if Told::in_lift(all, param.value).object() == Some(id) {
                         let why = "it is the program, and it is used as data too";
                         program.unchanged.push(Unchanged::new(&param.name, why, true));
                     }

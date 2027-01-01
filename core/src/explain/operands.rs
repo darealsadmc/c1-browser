@@ -298,6 +298,35 @@ impl Operands {
         }
         found
     }
+    /// Calls `make` for the largest parts of a formula that are operands.
+    pub fn replace(&self, all: &mut Formulas, f: F, mut make: impl FnMut(&mut Formulas, F) -> F) -> F {
+        let (mut open, mut seen) = (vec![f], HashSet::from([f]));
+        while let Some(g) = open.pop() {
+            if !self.is(all, g) {
+                open.extend(all.parts(g).filter(|part| seen.insert(*part)));
+            }
+        }
+        let mut parts: Vec<F> = seen.into_iter().collect();
+        parts.sort_unstable(); // What it is made of was there before it
+        let mut now: HashMap<F, F> = HashMap::new();
+        for g in parts {
+            let is_kept = all.is(g, Kind::NUM) || (self.is(all, g) && self.is_constant(all, g));
+            let made = if is_kept {
+                g
+            } else if self.is(all, g) {
+                make(all, g)
+            } else {
+                let changed = |item: &Item| match item {
+                    Item::Formula(part) => Item::Formula(now[part]),
+                    item => *item,
+                };
+                let items: Vec<Item> = all.items(g).iter().map(changed).collect();
+                all.make_as(all.kind(g), &items)
+            };
+            now.insert(g, made);
+        }
+        now[&f]
+    }
     /// Whether an effect only moves the key on.
     pub fn is_key(&self, e: &Write) -> bool {
         Holder::of(e).is_some_and(|holder| self.keys.contains(&holder))

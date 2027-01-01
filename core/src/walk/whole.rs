@@ -2,7 +2,7 @@
 //! is, and what the instructions at each of these places did. What a walk finds out stays here for the next one, and
 //! what the bytecodes do not say is read in the text of the scripts.
 
-use super::code::{self, Code};
+use super::code::Code;
 use super::decoders::{self, Decoders};
 use super::dispatch::{self, Asked, Searches, Trace};
 use super::given::Given;
@@ -13,7 +13,7 @@ use super::own::OwnConstants;
 use super::place::{small_id, Holder, Key, Set, SCOPE};
 use super::same_code::join_copies;
 use super::search::{known, size_of_steps, Again, Known};
-use super::state::{Gives, LongTexts, Own, Settings, Shared, State};
+use super::state::{Gives, LongTexts, Own, Settings, State};
 use super::ways::{writers, Silent, Ways};
 use super::{literal_contents, long_texts, made_functions, never_ran, Walk};
 use crate::fault::Fault;
@@ -21,7 +21,6 @@ use crate::formula::Formulas;
 use crate::lifted::Lifted;
 use crate::source::script::Script;
 use crate::table::Bytes;
-use crate::value::{Texts, Val};
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -211,8 +210,8 @@ impl<'h> Whole<'h> {
         (*shared, self.stopped) = (trace.shared, trace.stopped);
         lifted.map(Some)
     }
-    /// The trace to walk through once more, for whoever has a lift of it. `picker`: the function with the dispatcher, by
-    /// its number
+    /// The trace to walk through once more, for whoever has a lift of it. `picker`: the number of the function with the
+    /// dispatcher
     pub fn again(&self, picker: u32) -> Again {
         let Known { code, constants, in_source, texts, shared } = &self.known;
         let (mut code, mut texts) = (code.clone(), texts.clone());

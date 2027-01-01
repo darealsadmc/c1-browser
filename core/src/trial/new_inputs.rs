@@ -223,7 +223,7 @@ impl Trial<'_> {
         let (Some(run), None) = (runs.next(), runs.next()) else { return false };
         let (Val::Undefined, [left], Some(end)) = (run.gave, &run.left[..], run.end) else { return false };
         let left = After::of(all, self.lifted, run).get(*left).unwrap_or(Val::Undefined);
-        let [left, end] = [left, end].map(|v| Told::in_lift(all, self.lifted, v));
+        let [left, end] = [left, end].map(|v| Told::in_lift(all, v));
         match (left.plain(), end.plain()) {
             (_, Some(Plain::Undefined)) => false,
             (Some(left), Some(end)) => left.is(end),
@@ -400,7 +400,7 @@ impl Trial<'_> {
         let written = written_by(all, self.lifted, 0).into_keys().collect();
         let run = &self.lifted.runs[0];
         let gave = if is_left { run.end.unwrap_or(Val::Undefined) } else { run.gave };
-        let gave = Told::in_lift(all, self.lifted, gave);
+        let gave = Told::in_lift(all, gave);
         if let Some(why) = unlike_recorded(gave.plain(), &script_said[0], &said[0], &written) {
             return Ok(Err(why));
         }

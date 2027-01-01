@@ -376,7 +376,7 @@ fn ask_straight(
 fn takes_nothing(all: &mut Formulas, lifted: &Lifted, made: &Made) -> bool {
     let run = &lifted.runs[0];
     let program = program_of(all, run);
-    let program = Told::in_lift(all, lifted, program);
+    let program = Told::in_lift(all, program);
     // One that goes on until its list ends reads data. It can fill a list of its own, such as `out = [0, 0, 0]`.
     let length = all.word("length");
     let is_length = |place: &Place| match place {
@@ -393,7 +393,7 @@ fn takes_nothing(all: &mut Formulas, lifted: &Lifted, made: &Made) -> bool {
         Told::Other => false,
     };
     for param in &made.taken.params {
-        if !is_known(&Told::in_lift(all, lifted, param.value), param.place) {
+        if !is_known(&Told::in_lift(all, param.value), param.place) {
             return false;
         }
     }
@@ -419,8 +419,8 @@ fn is_answer(all: &mut Formulas, lifted: &Lifted) -> Option<bool> {
     let mut has_given = false;
     for (n, run) in lifted.runs.iter().enumerate() {
         let Some(end) = run.end.filter(|end| !matches!(end, Val::Undefined)) else { continue };
-        let end = Told::in_lift(all, lifted, end);
-        let is_end = |all: &mut Formulas, v: Val| match (Told::in_lift(all, lifted, v), &end) {
+        let end = Told::in_lift(all, end);
+        let is_end = |all: &mut Formulas, v: Val| match (Told::in_lift(all, v), &end) {
             (Told::Object(mine), Told::Object(other)) => mine == *other,
             (Told::Plain(Plain::Undefined), _) => false,
             (Told::Plain(mine), Told::Plain(other)) => mine.is(other),

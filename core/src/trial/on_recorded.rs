@@ -202,11 +202,11 @@ impl OnRecorded<'_> {
     // `function vm(v = 3582672807) { return v; }`. Then another value there comes out unchanged, and the program shows
     // nothing. One that did stand there from the beginning may be handed on.
     fn depends_on_more(&self, all: &mut Formulas, asks: &mut Asks) -> Result<bool, Stop> {
-        let gave = Told::in_lift(all, self.lifted, self.lifted.runs[self.run].gave);
+        let gave = Told::in_lift(all, self.lifted.runs[self.run].gave);
         let Some(gave) = gave.plain().filter(|gave| !matches!(gave, Plain::Undefined)) else { return Ok(true) };
         let is_zero = |v: &Plain| matches!(v, Plain::Number(x) if *x == 0.0);
         let is_same = |all: &mut Formulas, v: Val, is_in_set: bool| {
-            let v = Told::in_lift(all, self.lifted, v);
+            let v = Told::in_lift(all, v);
             v.plain().is_some_and(|v| v.is(gave) || (is_in_set && is_zero(v) && is_zero(gave)))
         };
         if !self.lifted.beside.unseen.iter().any(|v| is_same(all, *v, true)) {
@@ -290,9 +290,9 @@ impl OnRecorded<'_> {
             })
         };
         let stretches = self.lifted.steps.iter().filter(|step| step.run == self.run).flat_map(|step| &step.stretches);
-        stretches.into_iter().any(|one| {
-            one.calls().any(|call| is_native(&call.callee)) || one.effects.iter().any(|e| calls_it(e.f))
-        })
+        stretches
+            .into_iter()
+            .any(|one| one.calls().any(|call| is_native(&call.callee)) || one.effects.iter().any(|e| calls_it(e.f)))
     }
 }
 fn script(lines: &[String], call: &str, known: &Recorded) -> String {

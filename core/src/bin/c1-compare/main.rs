@@ -111,7 +111,7 @@ fn item(all: &mut Formulas, json: &Json) -> Told<Item> {
             Some(("n", value)) => Val::Number(number_of_text(value.text().unwrap_or(""))),
             Some(("b", value)) => return Ok(Item::BigInt(all.word(value.text().unwrap_or("")))),
             Some(("o", value)) => match value.count().ok_or("an object has no number")? as u32 {
-                n if n % 3 == 0 => Val::Cut(n / 3),
+                n if n % 3 == 0 => Val::Cut(n),
                 n => Val::Object(n),
             },
             _ => return Err("an unknown value".into()),
@@ -149,7 +149,7 @@ fn written(all: &mut Formulas, v: Option<Val>) -> String {
         Some(Val::Number(n)) => text_of_number(n),
         Some(Val::Bool(is)) => is.to_string(),
         Some(Val::Object(n)) => format!("object {n}"),
-        Some(Val::Cut(n)) => format!("object {}", n * 3),
+        Some(Val::Cut(n)) => format!("object {n}"),
         Some(Val::Undefined) => "undefined".into(),
         Some(Val::Null) => "null".into(),
         Some(v) => format!("{v:?}"),

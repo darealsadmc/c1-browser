@@ -84,6 +84,7 @@ impl Lift<'_> {
                 Val::Text(*self.texts.entry(n).or_insert_with(|| all.text_of(s.texts.units(n))))
             }
             Val::Object(_) => told_id(s, v).map_or(Val::Other, Val::Object),
+            Val::Cut(n) => Val::Cut(s.cuts[n as usize].id as u32),
             Val::BigInt(n) => self.all.texts.big(s.texts.big_of(n).clone()),
             v => v,
         }

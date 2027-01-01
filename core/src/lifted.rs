@@ -6,6 +6,7 @@ use crate::value::{text_of_number, CutText, Val};
 use crate::walk::vm_states::{PlaceId, States};
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
+use std::num::NonZeroU32;
 use std::rc::Rc;
 
 /// A name, as a text of `Formulas`
@@ -49,11 +50,11 @@ impl Place {
         let name = all.word(&name);
         Some(Place::Entry(id, Key::Name(name)))
     }
-}
     /// The name of an entry whose key is a symbol. No text of a page is such a name by chance: see `put_unnamed()`.
     pub fn by_symbol(key: Val) -> String {
         if let Val::Thing(n) = key { format!("[symbol {n}]") } else { "[Symbol(not a value that is kept)]".into() }
     }
+}
 impl Key {
     /// `list['3']` is the entry 3.
     pub fn named(all: &mut Formulas, text: Id) -> Key {
@@ -356,6 +357,10 @@ pub struct Run {
     pub pc: Option<Id>,
     /// Where the first position lay, if that was in a list
     pub home: Option<Place>,
+    /// The entry that holds the position at the end, with its object and key as formulas
+    pub position: Option<(Place, [F; 2])>,
+    /// What the last handler was taken out of
+    pub handlers: Option<Val>,
     pub things: Things,
     /// When it began and ended
     pub time: (f64, f64),
@@ -485,6 +490,18 @@ pub struct StatePlace {
 pub struct VmStates {
     pub states: States<StatePlace>,
     pub ids: HashMap<Id, PlaceId>,
+    /// The place of each of them in `Lifted::steps`, counted from 1, if it has formulas
+    pub with_formulas: Vec<Option<NonZeroU32>>,
+    /// The opcodes that are texts. The others are numbers, and written as such.
+    pub texts: HashSet<Id>,
+    /// As `Lifted::kinds`, of all objects that lay in some place as well
+    pub kinds: HashMap<u32, Kind>,
+}
+impl VmStates {
+    pub fn step_of<'l>(&self, lifted: &'l Lifted, n: usize) -> Option<&'l Step> {
+        let at = self.with_formulas.get(n).copied().flatten()?;
+        lifted.steps.get(at.get() as usize - 1)
+    }
 }
 pub struct Lifted {
     pub runs: Vec<Run>,
@@ -502,6 +519,7 @@ pub struct Lifted {
     pub handlers: HashSet<u32>,
     /// Objects that lay in a list under a number
     pub listed: HashSet<u32>,
+    /// Sorted by their numbers
     pub cuts: Vec<CutText>,
     /// Of all objects that values of it name, and of the functions that were called
     pub kinds: HashMap<u32, Kind>,
@@ -536,6 +554,7 @@ impl Lifted {
     pub fn values(&self, see: &mut impl FnMut(Val)) {
         for run in &self.runs {
             see(run.memory);
+            run.handlers.iter().for_each(|v| see(*v));
             run.things.held.values().for_each(|v| see(*v));
             run.values.iter().flatten().for_each(|v| see(*v));
             run.caller.iter().filter_map(|caller| caller.callee).for_each(&mut *see);

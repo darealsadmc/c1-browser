@@ -6,6 +6,7 @@ use super::names::PlaceName;
 use super::place::{Holder, Key};
 use super::words::Word;
 use crate::value::{Texts, Val};
+use std::cell::OnceCell;
 use std::collections::{BTreeSet, HashMap};
 
 /// Whose places these are
@@ -280,7 +281,7 @@ impl<N: Copy + From<Spot>> Recorder<N> {
         for (n, run) in self.runs.iter().enumerate().rev() {
             next[n] = later.insert(*run, n as u32).unwrap_or(0);
         }
-        States { all: self, sorted, next, by_address: None }
+        States { all: self, sorted, next, by_address: OnceCell::new() }
     }
 }
 
@@ -329,7 +330,7 @@ pub struct States<N> {
     sorted: Sorted,
     next: Vec<u32>, // The next step of its run, or 0 if there is none
     /// The key of each step in there, by its run and address
-    by_address: Option<(Vec<u32>, Sorted)>,
+    by_address: OnceCell<(Vec<u32>, Sorted)>,
 }
 impl<N> States<N> {
     /// The values as somebody else calls them
@@ -341,6 +342,16 @@ impl<N> States<N> {
                 }
             }
         }
+    }
+    /// Every value that lay somewhere
+    pub fn each_value(&self, mut see: impl FnMut(Val)) {
+        for values in [&self.all.values, &self.all.first] {
+            (0..values.kinds.len()).filter_map(|n| values.at(n)).for_each(&mut see);
+        }
+    }
+    /// How many writes there were
+    pub fn writes(&self) -> usize {
+        self.all.targets.len()
     }
     /// The places as somebody else calls them
     pub fn named<M>(self, mut name: impl FnMut(&Place<N>) -> M) -> States<M> {
@@ -500,8 +511,8 @@ impl<N> States<N> {
         out.into_iter().filter_map(|(id, v)| Some((id, v?))).collect()
     }
     /// The last step before this one, in the same run, that stood at the same address
-    pub fn last_here(&mut self, n: Step) -> Option<Step> {
-        if self.by_address.is_none() {
+    pub fn last_here(&self, n: Step) -> Option<Step> {
+        let (keys, sorted) = self.by_address.get_or_init(|| {
             let mut known = HashMap::new();
             let steps = self.all.runs.iter().zip(&self.all.addresses);
             let keys: Vec<u32> = steps
@@ -512,9 +523,8 @@ impl<N> States<N> {
                 })
                 .collect();
             let sorted = Sorted::by_key(&keys, known.len());
-            self.by_address = Some((keys, sorted));
-        }
-        let (keys, sorted) = self.by_address.as_ref()?;
+            (keys, sorted)
+        });
         let all = sorted.of(keys[n]);
         let count = all.partition_point(|step| (*step as usize) < n);
         Some(all[count.checked_sub(1)?] as usize)

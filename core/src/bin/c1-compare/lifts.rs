@@ -257,6 +257,8 @@ pub fn lifted(all: &mut Formulas, json: &Json) -> Told<Lifted> {
         }
         one.runs.push(Run {
             home: None,
+            position: None,
+            handlers: run.get("table").map(|v| thing(all, v)).transpose()?,
             memory: thing(all, need(run, "memory")?)?,
             program: run.get("program").and_then(Json::count).map(|n| n as u32),
             pc: run.get("pc").map(|name| word(all, name)).transpose()?,

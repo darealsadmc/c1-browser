@@ -258,6 +258,7 @@ struct Run {
     end: Option<Val>,
     calls: Vec<PlaceName>, // Where the position of each caller lies, for a program that calls itself
     position: Option<(At, [F; 2])>,
+    handlers: Val, // What the last handler was taken out of
     looks: usize, // Entries of lists that were looked at
     wholes: HashSet<Holder>,
     homes: InOrder<Place, u64>,     // How often the position was read there, from the first pass

@@ -62,6 +62,12 @@ pub struct Way {
     /// How many steps held something that cannot be predicted, such as what the browser answered
     pub open: usize,
 }
+impl Way {
+    /// Whether formulas say all that it does
+    pub fn is_explained(&self, all: &Formulas) -> bool {
+        self.is_proven && !is_any_open(all, &self.effects, &self.calls, self.next, self.ends)
+    }
+}
 pub struct Opcode {
     pub opcode: Id,
     pub count: usize,
@@ -301,8 +307,12 @@ fn leaves(all: &Formulas, e: &Write) -> bool {
 }
 /// Whether a formula leaves out where a value came from, so that it cannot be written as code.
 fn is_open(all: &Formulas, s: &Shape) -> bool {
-    let written = s.effects.iter().flat_map(|e| [Some(e.f), e.target.map(|t| t.0), e.target.map(|t| t.1)]).flatten();
-    let mut formulas = written.chain(s.calls.iter().copied()).chain(s.next).chain(s.returns());
+    is_any_open(all, &s.effects, &s.calls, s.next, s.ends)
+}
+fn is_any_open(all: &Formulas, effects: &[Write], calls: &[F], next: Option<F>, ends: Ends) -> bool {
+    let written = effects.iter().flat_map(|e| [Some(e.f), e.target.map(|t| t.0), e.target.map(|t| t.1)]).flatten();
+    let returns = if let Ends::Returns(f) = ends { Some(f) } else { None };
+    let mut formulas = written.chain(calls.iter().copied()).chain(next).chain(returns);
     formulas.any(|f| {
         all.within(f).into_iter().any(|g| {
             let is_unknown = || name_in(all, g).is_some_and(|what| all.is_word(what, "unknown"));
