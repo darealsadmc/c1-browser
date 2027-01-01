@@ -46,8 +46,8 @@ const scriptOf = (kind, handler, input) => {
 for (const kind of Object.keys(KINDS))
   for (const [how, handler] of Object.entries(HANDLERS))
     test(`a handler sorts a table: ${how}, ${kind}`, { skip }, async () => {
-      const { reading, none, code } = await programIn(scriptOf(kind, handler, 7));
-      assert.notEqual(reading.state, 'none', none);
+      const { reading, code } = await programIn(scriptOf(kind, handler, 7));
+      assert.notEqual(reading.state, 'none', reading.why.join('; '));
       // An input in a function that sort() runs is not followed, and `less` comes from outside of the program.
       if (/^(by an input|with a function of the script)$/.test(how)) return assert.equal(reading.state, 'open');
       assert.equal(reading.state, 'checked', `${reading.why}\n${code}`);
