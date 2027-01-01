@@ -97,10 +97,12 @@ test('300,000 events answer in under 0.1 s', { skip, timeout: 280000 }, async (t
     look(view, await page(`(${typeIn})(${TIMES})`));
   }
   await go('Network');
-  await page(`document.getElementById('nav').hidden && document.getElementById('naved').click()`);
+  // The list of sources is there from 900 pixels on.
+  await page.send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 900, deviceScaleFactor: 1, mobile: false }); // prettier-ignore
   await until('hosts', () => page(`document.querySelectorAll('#nav .row[data-type=host]').length`), Boolean);
   look('Sources', await page(`(${typeIn})(${TIMES}, '#nav input')`));
   look('Sources', await page(`(${pressHostIn})(${TIMES})`));
+  await page.send('Emulation.clearDeviceMetricsOverride');
   await go('Trace');
   for (const word of ['', 'canvas']) {
     await page(`(() => {

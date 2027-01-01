@@ -40,7 +40,8 @@ import { apis, block, breakpoints, network, overview, scripts, trace } from './v
 import { blindBlock } from './blind-view.js';
 import { notTaken, settingsView } from './settings-view.js';
 import { forgetEvents, knowEvents } from './event-groups.js';
-import { Stock } from './stock.js';
+import { Passed, Stock } from './stock.js';
+import { givenNames } from './names.js';
 import { timeline } from './timeline-view.js';
 import { SmallPictures } from './small-pictures.js';
 import { stretchBar, stretchDiff } from './stretches.js';
@@ -62,6 +63,7 @@ import { Visits } from './visits.js';
 const $ = (id) => document.getElementById(id);
 const items = [];
 const stock = new Stock(items);
+const passed = new Passed();
 let totals = []; // The engine's own numbers of calls, without who made them
 let pages = [];
 let status = null;
@@ -563,24 +565,24 @@ let bytesTool = null;
 const names = new Names((ms) => later(ms));
 const digests = new Digests(ask);
 const marks = new Marks(names, { digests, tell: (news) => worker?.postMessage(news) });
-const compared = new Latest(ask, (ms) => later(ms), 5000);
-const found = new Latest(ask, (ms) => later(ms), 5000);
-const ended = new Latest(ask, (ms) => later(ms), 5000);
-const surfaced = new Latest(ask, (ms) => later(ms), 5000);
+const compared = new Latest(ask, (ms) => again(ms), 5000);
+const found = new Latest(ask, (ms) => again(ms), 5000);
+const ended = new Latest(ask, (ms) => again(ms), 5000);
+const surfaced = new Latest(ask, (ms) => again(ms), 5000);
 const pins = new Sources(localStorage);
-const insides = new Latest(ask, (ms) => later(ms), 5000);
-const requestColumns = new RequestColumns(localStorage, new Latest(ask, (ms) => later(ms), 5000));
+const insides = new Latest(ask, (ms) => again(ms), 5000);
+const requestColumns = new RequestColumns(localStorage, new Latest(ask, (ms) => again(ms), 5000));
 app.smallPictures = new SmallPictures(ask);
 const filterPanel = new FilterPanel((query) => {
   $('find').value = query;
   app.set({ query, picked: false });
 });
-const backed = new Latest(ask, (ms) => later(ms), 5000);
-const blinded = new Latest(ask, (ms) => later(ms), 5000); // What the recording cannot tell
-const stacked = new Latest(ask, (ms) => later(ms), 2500);
-const listed = new Latest(ask, (ms) => later(ms), 5000); // The functions for the list of sources
-const fileTree = new NowAndThen((ms) => later(ms));
-const scriptList = new NowAndThen((ms) => later(ms));
+const backed = new Latest(ask, (ms) => again(ms), 5000);
+const blinded = new Latest(ask, (ms) => again(ms), 5000); // What the recording cannot tell
+const stacked = new Latest(ask, (ms) => again(ms), 2500);
+const listed = new Latest(ask, (ms) => again(ms), 5000); // The functions for the list of sources
+const fileTree = new NowAndThen((ms) => again(ms));
+const scriptList = new NowAndThen((ms) => again(ms));
 const code = new Code({ app, ask, dock: $('dock') });
 // A request can take the place below the table, where the pane for code is otherwise.
 const isBelow = () => document.body.classList.contains('below') && !$('detail').hidden;
@@ -608,6 +610,11 @@ const nextDraw = new Planned(draw);
 const listEnd = new ListEnd($('view'));
 function later(ms) {
   nextDraw.in(Math.max(ms, Math.min(cost * 3, MOST)));
+}
+// For a question that is to be asked again because the recording has grown. A paused view has no use for that, and the
+// drawing would let in what the pause holds back.
+function again(ms) {
+  if (ms <= 0 || !app.state.paused) later(ms);
 }
 
 function hear({ data }) {
@@ -659,6 +666,7 @@ function read(files, recording) {
   worker?.terminate();
   items.length = 0;
   stock.forget();
+  passed.forget();
   forgetEvents({ areReplaced: true });
   waiting.clear(); // Nobody answers them any more
   jobs.clear();
@@ -797,6 +805,17 @@ const stockHere = () => stock.of(`${app.state.page} ${current()?.id} ${!!opened}
 const setStart = (start) => {
   app.start = start === Infinity ? 0 : start;
 };
+const isOfWorlds = (query) => /\bworld:/.test(query);
+// What a filter leaves of these events. Brave runs scripts of its own in pages, such as its blocker. They are not the
+// site's; `world:` shows them.
+function passing(list, query) {
+  const { start, hasWorlds } = stockHere();
+  const worlds = isOfWorlds(query);
+  if (!query && !hasWorlds) return list;
+  const fits = filterOf(query);
+  const from = [start, givenNames(), insides.data, marks.round];
+  return passed.of(list, query, from, (i) => (!i.world || worlds) && fits(i, start));
+}
 function chosenItems() {
   const { span, range, head, tab } = app.state;
   const query = wanted();
@@ -809,22 +828,17 @@ function chosenItems() {
   putInside(insideOf(query));
   const fits = filterOf(query);
   const other = withoutAnswer(query);
-  // Brave runs scripts of its own in pages, such as its blocker. They are not the site's; `world:` shows them.
-  const worlds = /\bworld:/.test(query);
-  const passing = (words, isIn) =>
-    words || (stored.hasWorlds && !worlds)
-      ? mine.filter((i) => (!i.world || worlds) && (!words || isIn(i, start)))
-      : mine;
-  const fitting = passing(query, fits);
+  const worlds = isOfWorlds(query);
+  const fitting = passing(mine, query);
   // At a chosen moment the views show what had happened by then. The trace also shows what came after, paler.
   const until = head !== null && tab !== 'Trace' ? Math.min(head, to) : to;
   const isWhole = from <= start && until >= end;
   const inTime = (all) => (isWhole ? all : all.filter((i) => i.at >= from && i.at <= until));
   const list = inTime(fitting);
   // For the numbers on the buttons of Network: what there is beside the code that was chosen.
-  app.anyAnswer = other === query ? list : inTime(passing(other, filterOf(other)));
-  const plain = pins.of(siteName()).muted.length > 0 && filterOf(typed());
-  drawSources(plain ? mine.filter((i) => (!i.world || worlds) && plain(i, start)).length - fitting.length : 0);
+  app.anyAnswer = other === query ? list : inTime(passing(mine, other));
+  const areMuted = pins.of(siteName()).muted.length > 0;
+  drawSources(areMuted ? passing(mine, typed()).length - fitting.length : 0);
   setStart(start);
   const whole = span === 0 || span === '0';
   app.counts = countCalls(query, fits, (i) => here(i) && (!i.world || worlds), [
@@ -854,9 +868,10 @@ function drawStrip(all, start, end, range) {
 
 // One event back or on, among those that pass the filter.
 function stepEvent(way) {
-  const { fitting } = chosenItems();
-  if (!fitting.length) return;
-  const all = fitting.toSorted((a, b) => a.at - b.at || a.id - b.id);
+  const query = wanted();
+  putInside(insideOf(query));
+  const all = passing(stockHere().inOrder, query);
+  if (!all.length) return;
   const chosen = all.findIndex((i) => i.id === app.state.chosen);
   const now =
     chosen >= 0
@@ -912,7 +927,7 @@ async function look(page, count) {
   const early = looked.page === page ? looked.at + 2500 - Date.now() : 0;
   if (early > 0) {
     // Nothing else may happen that would draw the page again.
-    later(early);
+    again(early);
     return;
   }
   if (looked.page !== page) app.left = app.change = null;
@@ -952,9 +967,9 @@ function giveNames() {
 
 async function findScripts(page, count, families) {
   if (sourced.page === page && sourced.count === count && (sourced.families || !families)) return;
-  const early = sourced.page === page && sourced.families === families ? sourced.at + 1000 - Date.now() : 0;
+  const early = sourced.page === page && (sourced.families || !families) ? sourced.at + 1000 - Date.now() : 0;
   if (early > 0) {
-    later(early);
+    again(early);
     return;
   }
   const mine = { page, count, families, at: Date.now() };
@@ -985,7 +1000,7 @@ async function findTrace(count) {
   if (app.traced?.asking === question) return;
   const early = app.traced?.question === question ? app.traced.at + 1500 - Date.now() : 0;
   if (early > 0) {
-    later(early);
+    again(early);
     return;
   }
   app.traced = { ...app.traced, asking: question };
@@ -1315,7 +1330,7 @@ function drawNavigator() {
   $('naved').setAttribute('aria-pressed', String(layout.isOpen('sources')));
   if (!isOpen || !ready) return;
   const page = app.state.page === 'all' ? undefined : current()?.id;
-  findScripts(page ?? null, items.length, true);
+  findScripts(app.state.page === 'all' ? null : page, items.length, true); // As the views ask, or each throws away the answer of the other
   listed.want({ ask: 'stacked', page }, items.length);
   const { unfolded, search, source, tab } = app.state;
   const { around } = code.view;
@@ -1656,13 +1671,19 @@ function followStep() {
     if (at >= 0) reveal(name, at);
   }
 }
-// Scrolls just so far that this row of a table is in sight.
+// Scrolls just so far that this row of a table is in sight, and not at all when it is: a list does not move below the
+// pointer because somebody pressed a row. One from far below comes to the middle.
 function reveal(name, row) {
   const box = $('view').querySelector(`[data-grid="${name}"]`);
   const view = scrollerOf(box) ?? $('view');
-  const top = box.getBoundingClientRect().top - view.getBoundingClientRect().top + row * ROW;
-  if (top < 60) view.scrollTop += top - 60;
-  else if (top > view.clientHeight - 2 * ROW) view.scrollTop += top - view.clientHeight / 2;
+  const above = view.getBoundingClientRect().top;
+  const top = box.getBoundingClientRect().top - above + row * ROW;
+  const head = box.parentNode.querySelector('.head'); // It lies over the rows that were scrolled below it
+  const from = head ? head.getBoundingClientRect().bottom - above : 0;
+  const below = top + ROW - view.clientHeight;
+  if (top < from) view.scrollTop += top - from;
+  else if (below > ROW) view.scrollTop += top - view.clientHeight / 2;
+  else if (below > 0) view.scrollTop += below;
 }
 // The chosen row is in sight after it was chosen and after the room for the table changed, but not again while somebody
 // scrolls.
@@ -1697,7 +1718,7 @@ function findChosen() {
   isLost = false;
   if (turnedAt > lostAt) return;
   for (const [name, { rows, attributes }] of inView()) {
-    const at = rows.findIndex((r) => attributes?.(r)?.chosen);
+    const at = chosenIn(rows, attributes);
     if (at >= 0) {
       placed = at;
       return reveal(name, at);
@@ -1708,11 +1729,14 @@ function findChosen() {
 // drawing: there the row stays where it was found, or is not named.
 const LONG = 20_000;
 let placed = -1;
+const isChosen = (row, attributes) => !!row && !!attributes?.(row)?.chosen;
+// Where the chosen row is, or -1. It is looked for first where it was the last time.
+const chosenIn = (rows, attributes) =>
+  isChosen(rows[placed], attributes) ? placed : rows.findIndex((r) => isChosen(r, attributes));
 function drawPlace() {
   const [table, other] = $('view').querySelectorAll('[data-grid]'); // Of several none is the one that is meant
   const { rows, attributes } = (!other && app.grids.get(table?.dataset.grid)) || {};
-  const isChosen = (row) => !!row && !!attributes?.(row)?.chosen;
-  if (rows && !isChosen(rows[placed])) placed = rows.length < LONG ? rows.findIndex(isChosen) : -1;
+  if (rows) placed = rows.length < LONG || isChosen(rows[placed], attributes) ? chosenIn(rows, attributes) : -1;
   $('place').textContent = rows
     ? placed < 0
       ? plural(rows.length, 'row')
@@ -1723,12 +1747,11 @@ function drawPlace() {
 function step(by) {
   const tables = inView();
   for (const [name, { rows, attributes }] of tables) {
-    const all = rows.map((r) => attributes?.(r) ?? {});
-    const at = all.findIndex((a) => a.chosen);
+    const at = chosenIn(rows, attributes);
     if (at < 0 && tables.length > 1) continue;
-    const next = Math.max(0, Math.min(all.length - 1, at + by));
-    if (!all.length || next === at) return;
-    const { chosen, ...data } = all[next];
+    const next = Math.max(0, Math.min(rows.length - 1, at + by));
+    if (!rows.length || next === at) return;
+    const { chosen, ...data } = attributes?.(rows[next]) ?? {};
     openRow(Object.fromEntries(Object.entries(data).map(([k, v]) => [k.replace('data-', ''), String(v)])));
     reveal(name, next);
     return;
@@ -1839,7 +1862,7 @@ $('pause').onclick = () => {
   $('pause').setAttribute('aria-pressed', String(app.state.paused));
   $('pause').title = app.state.paused ? 'Resume view' : 'Freeze view (recording continues)';
   $('pause').setAttribute('aria-label', app.state.paused ? 'Resume' : 'Pause');
-  if (!app.state.paused) draw();
+  draw(); // Also for a pause: a drawing that was planned before it would come in the middle of it
 };
 // --- The box that goes everywhere
 const press = (id) => () => $(id).click();

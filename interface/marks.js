@@ -13,6 +13,7 @@ export class Marks {
   #from; // The list of given-names.js that #known was made of
   #digests;
   #shown = []; // Lines in the details, { box, draw }
+  round = 0; // Another number after every change of what stands on the events
   /** names: given-names.js. digests: script-digests.js. tell: sends a message to the worker. */
   constructor(names, { digests, tell }) {
     this.#digests = digests;
@@ -56,6 +57,7 @@ export class Marks {
   }
   // The filter reads the words from the event itself, here and in the worker.
   #put(items) {
+    this.round++;
     const marked = this.#known.all().map(([id, marks]) => [id, wordsOf(marks)]);
     for (const [id, words] of marked) items[id - 1].marked = words;
     this.#tell({ marked });

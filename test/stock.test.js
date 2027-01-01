@@ -1,7 +1,7 @@
 // What the page knows of its events between two of them: the same as looking through all of them each time.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { Stock } from '../interface/stock.js';
+import { Passed, Stock } from '../interface/stock.js';
 
 const item = (id, at, more = {}) => ({ id, at, kind: 'take', page: 'P', ...more });
 
@@ -27,4 +27,36 @@ test('a stop that is over is no open one', () => {
   all[0] = { ...all[0], over: true };
   stock.forget();
   assert.deepEqual(stock.open('pause'), []);
+});
+
+test('an event is looked at once for each filter, and again only after a change', () => {
+  const passed = new Passed();
+  let looked = [];
+  const late = (than) => (i) => looked.push(i.id) && i.at > than;
+  const ids = (list) => list.map((i) => i.id);
+  const all = [item(1, 5), item(2, 1), item(3, 9)];
+  const first = passed.of(all, 'late', ['names'], late(3));
+  assert.deepEqual([ids(first), looked], [[1, 3], [1, 2, 3]]); // prettier-ignore
+
+  looked = [];
+  assert.equal(passed.of(all, 'late', ['names'], late(3)), first, 'the same list for the same events');
+  assert.deepEqual(ids(passed.of(all.toReversed(), 'late', ['names'], late(3))), [3, 1]);
+  assert.deepEqual(looked, [], 'also in another order');
+
+  // One more came, and one is another object because it changed.
+  const grown = [all[0], item(2, 7), all[2], item(4, 8)];
+  assert.deepEqual(ids(passed.of(grown, 'late', ['names'], late(3))), [1, 2, 3, 4]);
+  assert.deepEqual(looked, [2, 4]);
+
+  looked = [];
+  passed.of(grown, 'late', ['other names'], late(3));
+  assert.deepEqual(looked, [1, 2, 3, 4], 'what the filter asks for has changed');
+
+  looked = [];
+  for (const than of [0, 1, 2, 3, 4]) passed.of(grown, `later than ${than}`, [], late(than));
+  looked = [];
+  passed.of(grown, 'later than 4', [], late(4));
+  assert.deepEqual(looked, [], 'the last filters are kept');
+  passed.of(grown, 'late', ['other names'], late(3));
+  assert.deepEqual(looked, [1, 2, 3, 4], 'older ones are not');
 });

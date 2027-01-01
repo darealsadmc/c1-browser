@@ -909,11 +909,20 @@ function fold(items, isWanted) {
   }
   return rows;
 }
-export function trace(app, items) {
-  const wanted = app.state.kind;
+// Somebody who steps through the events draws the same ones again and again. Marked ones stand alone, so a mark makes
+// other rows of them.
+let folded = {}; // { items, wanted, round: of the marks, rows, counts: kind -> events }
+function foldedOf(items, wanted, round) {
+  if (folded.items === items && folded.wanted === wanted && folded.round === round) return folded;
   const rows = fold(items, wanted === 'all' ? () => true : (i) => (wanted ? i.kind === wanted : i.kind !== 'run'));
   const counts = {};
   for (const { kind } of items) counts[kind] = (counts[kind] ?? 0) + 1;
+  folded = { items, wanted, round, rows, counts };
+  return folded;
+}
+export function trace(app, items) {
+  const wanted = app.state.kind;
+  const { rows, counts } = foldedOf(items, wanted, app.marks.round);
   const choices = [
     ['', 'Default'],
     ...Object.entries({ ...KINDS, ...OTHER_KINDS }).filter(([k]) => counts[k] || k === wanted),
