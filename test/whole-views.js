@@ -6,6 +6,7 @@ import path from 'node:path';
 import { wholeQuestion } from '../src/core.js';
 import { explain } from '../src/explain.js';
 import { findDispatch, lift } from '../src/lift.js';
+import { instructionsIn } from '../src/payload.js';
 import { stepsOf } from '../src/shadow.js';
 import { stepOf } from '../src/vm-sent.js';
 import { VmView } from '../src/vm-view.js';
@@ -20,6 +21,18 @@ const isBox = (slot) => /^#(\d+)/.exec(slot)?.[1] >= FIRST_BOX;
 // nothing may change, so only what stands behind a sign of an object does.
 const withoutBoxes = (json) => json.replace(/(#|"object":)[1-9]\d{9}(?!\d)/g, '$1box');
 
+// instructionsIn() of src/payload.js is wrong where one run began inside of another, and knows no steps without
+// formulas (#640). There stepOf() says it.
+function ranIn(view, steps) {
+  const { lifted, states } = view;
+  if (lifted.steps.length === states.length && !lifted.runs.some((run) => run.parent))
+    return [...instructionsIn(lifted, steps)].map(([run, all]) => [run, [...all]]);
+  const ran = [...new Set(steps.map((at) => stepOf(view, at)))].filter((n) => n !== null).map((n) => states.step(n));
+  return [...Map.groupBy(ran, ({ run }) => run + 1)].map(([run, all]) => [
+    run,
+    [...Map.groupBy(all, ({ pc }) => pc)].map(([pc, times]) => [pc, times.length]),
+  ]);
+}
 function answerOf(view, [what, ...of]) {
   if (what === 'meta') {
     const { bytes, ...meta } = view.meta; // How much room it takes differs
@@ -27,6 +40,7 @@ function answerOf(view, [what, ...of]) {
   }
   if (what === 'step') return view.step(of[0], { open: of[1], after: of[2], cells: of[3] });
   if (what === 'going on') return of[0].map((at) => stepOf(view, at));
+  if (what === 'ran in') return ranIn(view, of[0]);
   if (what === 'value') return view.value(of[0], of[1], { after: of[2], limit: of[3] });
   return view[what](...of);
 }
@@ -46,7 +60,10 @@ function questionsFor(view) {
   const at = [...new Set(Array.from({ length: STEPS }, (_, n) => Math.floor((n * length) / STEPS)).concat(length - 1))];
   const asked = [['meta'], ['near', 0, 40], ['near', Math.max(0, length - 20), length + 5]];
   const until = view.states.step(length - 1).at * 1.02;
-  asked.push(['going on', Array.from({ length: 200 }, (_, n) => Math.floor((n * until) / 199))]);
+  const spread = Array.from({ length: 200 }, (_, n) => Math.floor((n * until) / 199));
+  const ends = view.lifted.runs.flatMap((run) => [run.until, run.until + 1]).filter(Number.isInteger);
+  asked.push(['going on', spread], ['ran in', spread], ['ran in', [...ends, ...spread, ...spread].reverse()]);
+  asked.push(['ran in', []]);
   for (const [k, n] of at.entries()) {
     const { values } = view.step(n);
     const objects = values.flatMap(({ object }) => (object && object < FIRST_BOX ? [object] : []));

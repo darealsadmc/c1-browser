@@ -28,7 +28,7 @@ one of these files changes, the Rust file beside it has to follow, and this tabl
 | `taint/vm.rs` | `Makers` of `src/sent-by-caller.js` and how it watches | the commit that adds this line |
 | `walk/whole.rs` | nothing: one question for the whole way, where `src/core.js` asked three | |
 | `source/script.rs`, `walk/literal_contents.rs`, `long_texts.rs`, `never_ran.rs` | `src/literal-contents.js`, `src/long-texts.js`, `neverRan` of `src/other-ways.js` | the commit that adds this line |
-| `view/moments.rs`, `roles.rs`, `held.rs`, `follow.rs` | `src/vm-moments.js`, `src/vm-roles.js`, `src/vm-view.js`, `src/vm-follow.js` | the commit that adds this line |
+| `view/moments.rs`, `roles.rs`, `held.rs`, `follow.rs` | `src/vm-moments.js`, `src/vm-roles.js`, `src/vm-view.js`, `src/vm-follow.js`, `instructionsIn` of `src/payload.js` | the commit that adds this line |
 | `view/browser.rs` | `browserUses` of `src/purpose.js` | the commit that adds this line |
 
 `src/bytecodes.js`, `src/literal-contents.js` and `src/standard.js` are not written again: `src/core.js` puts what they
