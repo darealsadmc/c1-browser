@@ -320,6 +320,7 @@ impl Maker<'_, '_> {
         // What was kept, and what came behind it. Later formulas still put something into what is kept.
         let mut kept: Vec<(Keeper, Vec<Line>)> = Vec::new();
         let first = &ways[0];
+        self.places.begins(&first.calls[..asked], &names[done..], ways.iter().flat_map(spoken_by));
         for (n, f) in first.calls[..asked].iter().enumerate() {
             // What is written before the call is the same in all of these ways, see asked_of().
             let mut early = Vec::new();
@@ -362,6 +363,7 @@ impl Maker<'_, '_> {
             let (cuts, moves) = (w.cuts.clone(), w.moves.clone());
             after.push(Side { conditions, effects, calls, end, call: w.call, cuts, moves, names: names.clone() });
         }
+        self.places.ends();
         let Part { body, end, depth } = self.build(after);
         let before = kept.into_iter().flat_map(|(keeper, lines)| keeper.saved.into_iter().chain(lines));
         Part { body: before.chain(body).collect(), end, depth }
@@ -407,7 +409,9 @@ impl Maker<'_, '_> {
     fn side(&mut self, w: &Side) -> Part {
         let mut names = w.names.clone();
         names.extend(w.calls.iter().map(|_| self.helpers.make(self.places.all)));
+        self.places.begins(&w.calls, &names[w.names.len()..], spoken_by(w));
         let (end, effects, mut body) = self.with_calls(w, &names);
+        self.places.ends();
         // Where it goes and what it gives was worked out before the effects, so what they change is kept aside.
         let mut early = Vec::new();
         let end = self.kept(&end, &effects, &mut early);
@@ -501,6 +505,11 @@ impl Maker<'_, '_> {
         let [(own, _)] = kept;
         *keeper = own;
     }
+}
+/// The formulas of a way, as the instruction finds the places that they speak of
+fn spoken_by(w: &Side) -> impl Iterator<Item = F> + '_ {
+    let effects = w.effects.iter().flat_map(|e| [e.to, e.f]);
+    effects.chain(w.calls.iter().copied()).chain(w.conditions.iter().map(|(f, _)| *f))
 }
 /// Whether it fills what a call of this instruction gave
 fn is_made(all: &Formulas, to: F) -> bool {

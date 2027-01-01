@@ -7,6 +7,7 @@ use crate::formula::Formulas;
 use crate::lifted::{Id as Name, Lifted};
 use crate::source::parse;
 use crate::source::scopes::{is_function, Scopes};
+use crate::source::script::Script as Source;
 use crate::source::tree::{Field, Id, Kind, Tree, NONE};
 use std::rc::Rc;
 
@@ -39,7 +40,14 @@ pub fn script_at(
             Some((source(script)?, start.parse().ok()?, *lifted.ends.get(at)?))
         });
         let Some((source, start, end)) = about else { return Script::Missing };
-        text_of(&source, start, end)
+        let text = text_of(&source, start, end);
+        // #602
+        let is_open = crate::repairs::are_on() && !text.as_ref().is_some_and(|text| is_closed(text));
+        if is_open {
+            with_its_name(&source, start, end).or(text)
+        } else {
+            text
+        }
     };
     text.filter(|text| is_closed(text)).map_or(Script::Open, Script::Closed)
 }
@@ -169,6 +177,21 @@ pub fn text_of(source: &[u16], start: usize, end: usize) -> Option<Vec<u16>> {
     } else {
         method(before, text)
     }
+}
+
+/// The same for one that calls itself by the name of the variable that it is in, if nothing else is ever in there
+fn with_its_name(source: &[u16], start: usize, end: usize) -> Option<Vec<u16>> {
+    let script = Source::of(source).ok()?;
+    let function = script.at(u32::try_from(start).ok()?, u32::try_from(end).ok()?)?;
+    let name = script.scopes.variable(script.variable_with(function)?).name;
+    let node = script.tree.node(function);
+    let text = &source[node.start as usize..node.end as usize];
+    if script.tree.get(function, Field::id).is_some() {
+        return Some(text.to_vec());
+    }
+    let name = script.tree.words.text(name);
+    let (head, tail) = (format!("(() => {{ const {name} = "), format!("; return {name}; }})()"));
+    Some(head.encode_utf16().chain(text.iter().copied()).chain(tail.encode_utf16()).collect())
 }
 
 /// Whether a function does the same wherever it stands

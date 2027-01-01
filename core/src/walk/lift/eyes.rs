@@ -781,6 +781,10 @@ impl Lift<'_> {
         let is_in = |(head, end): &(u32, u32)| heads.contains(&(code, *head)) && at >= *head && at < *end;
         self.starts_again(s, run, code) || (has_loop && !loops.iter().any(is_in))
     }
+    fn runs_instructions(&self, s: &State, code: u32) -> bool {
+        let own = self.run.and_then(|run| s.frames.iter().find(|f| f.id == self.runs[run].frame));
+        own.is_some_and(|own| own.code == code) || self.chosen.heads.iter().any(|(function, _)| *function == code)
+    }
     /// `f.call(on, x)`, `[x].map(f)` or `f.bind(on)(x)`: the function of the program that runs, by what it was called,
     /// and where that got it: the object that it is called on counts as 0. Nothing if the instruction calls it itself.
     fn passes_on(&self, s: &State, call: &Called, code: u32) -> Option<(Val, (Word, usize))> {
@@ -917,6 +921,10 @@ impl Eyes for Lift<'_> {
     }
     fn is_in_step(&self, _: &State) -> bool {
         self.step.is_some()
+    }
+    fn is_at_home(&self, s: &State, found: N, code: u32) -> bool {
+        // #602
+        crate::repairs::are_on() && !self.runs_instructions(s, code) && self.about.functions.is_at_home(s, found, code)
     }
     fn outside(&mut self, s: &mut State, call: &Called, code: u32) -> bool {
         if self.step.is_none() {
@@ -1476,7 +1484,10 @@ impl Eyes for Lift<'_> {
         let (id, code, passed) = (frame.id, frame.code, frame.passed.clone());
         s.frames.push(frame);
         match (self.step.is_some(), self.is_first) {
-            (true, true) => self.about.functions.enter(s),
+            (true, true) => {
+                let is_interpreter = self.runs_instructions(s, code);
+                self.about.functions.enter(s, is_interpreter);
+            }
             (true, false) => self.about.functions.marks(s),
             _ => {}
         }
@@ -1545,6 +1556,9 @@ impl Eyes for Lift<'_> {
         let function = s.function(gone).number;
         self.outside.leave(gone.id, function);
         self.lists_of.remove(&gone.id);
+        if self.is_first && self.step.is_some() {
+            self.about.functions.gave(s, gone);
+        }
         let gave = if gone.acc == NONE { Val::Undefined } else { self.value(s, s.v(gone.acc)) };
         if let Some(run) = self.started.remove(&gone.id) {
             self.runs[run].got = gave;
