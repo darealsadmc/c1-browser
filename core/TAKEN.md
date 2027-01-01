@@ -523,3 +523,5 @@ What `core/src/taint` says differently from `src/taint.js`, because it was repai
 - How long a buffer is, and a copy of it, hangs on the reading that said so.
 - What the function of `Array.from(text, f)` was told last hangs on how long the text or the list is.
 - `BigInt()`, `BigInt.asIntN()` and `BigInt.asUintN()` pass on what they are given and are no sources.
+- `f(...a, b)`, `new F(...a, b)` and `list.push(...a, b)` are calls like any other. Of a list of which each entry is known,
+  the function got the entries.

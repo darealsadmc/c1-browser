@@ -69,6 +69,9 @@ impl Eyes for super::at::Taint {
         at.enter();
         None
     }
+    fn links_lists(&self) -> bool {
+        true
+    }
     fn leave(&mut self, s: &mut State, gone: &mut Frame) {
         let mut at = self.with(s);
         at.leave(gone);
@@ -569,12 +572,12 @@ impl At<'_, '_, '_> {
         if !bytecode.is_followed {
             return;
         }
-        let (row, reads, constructs) = (bytecode.row, bytecode.reads_accumulator, bytecode.constructs);
+        let (row, reads, mut constructs) = (bytecode.row, bytecode.reads_accumulator, bytecode.constructs);
         let of = &self.s.code.functions[code as usize];
         let about = &self.s.code.names[i.name as usize];
         let name = about.text.as_str();
         let operands = of.operands(&i);
-        let first = match operands.first() {
+        let mut first = match operands.first() {
             Some(Operand::Register(slot)) => self.held(*slot),
             _ => None,
         };
@@ -586,12 +589,26 @@ impl At<'_, '_, '_> {
         }
         let outputs = of.outputs(&i, about).unwrap_or(0..0);
         let listed = row.and_then(|at| of.row(&i, at, at + 1).ok()).unwrap_or(0..0);
-        let listed: Vec<Option<Of>> = listed.map(|slot| self.held(slot)).collect();
+        let mut listed: Vec<Option<Of>> = listed.map(|slot| self.held(slot)).collect();
+        let mut called = None;
+        // `f(...a, b)` is a call like any other, and `new F(...a, b)` is told as `new F(...list)` is.
+        if name == "CallJSRuntime" {
+            let given = |at: usize| listed.get(at).map_or(Val::Undefined, |of| self.v_of(*of));
+            if listed.len() == 3 && self.what(given(2)) == Some(Class::Array) {
+                return;
+            }
+            if !self.is_native(given(0)) {
+                constructs = true;
+                called = listed.first().copied().flatten();
+                first = called;
+                listed = listed.get(1..2).unwrap_or(&[]).to_vec();
+            }
+        }
         let single = operands.iter().enumerate().filter_map(|(n, operand)| match operand {
             Operand::Register(slot) if row != Some(n as u32) && !outputs.contains(slot) => Some(self.held(*slot)),
             _ => None,
         });
-        let mut args: Vec<Option<Of>> = listed.iter().copied().chain(single).collect();
+        let mut args: Vec<Option<Of>> = listed.iter().copied().chain(single).chain([called]).collect();
         // The function and its `this`, for the object of a generator
         let is_other = |of: &Option<Of>| of.is_some_and(|of| self.is_const(of) && self.v(of).is_other());
         if name == "InvokeIntrinsic" && args.first().is_some_and(is_other) {
@@ -612,7 +629,7 @@ impl At<'_, '_, '_> {
         let v = self.v_of(first);
         let is_outside = constructs && self.is_native(v) && !self.facts(v).has(Facts::PLAIN);
         let handed = if is_outside { listed.clone() } else { Vec::new() };
-        self.running().opaque = Some(Opaque { instruction: i, node, outputs, first, listed, last });
+        self.running().opaque = Some(Opaque { instruction: i, constructs, node, outputs, first, listed, last });
         let to = units(&format!("new {}", self.s.about(v)));
         for (n, of) in handed.into_iter().enumerate() {
             if let Some(of) = of {
@@ -626,7 +643,7 @@ impl At<'_, '_, '_> {
         if self.running().back.is_none() && (self.finish_entry(name, opaque) || self.finish_async(name, opaque)) {
             return;
         }
-        let Opaque { node, outputs, first, listed, last, .. } = opaque;
+        let Opaque { constructs, node, outputs, first, listed, last, .. } = opaque;
         let acc = self.acc();
         let v = self.v(acc);
         let back = self.take_back();
@@ -643,7 +660,8 @@ impl At<'_, '_, '_> {
         }
         let objects: Vec<Of> = self.args(*node).into_iter().filter(|of| self.v(*of).is_ref()).collect();
         // These can define getters or copy fields into an object they are given.
-        if ["CallRuntime", "CallJSRuntime", "InvokeIntrinsic"].iter().any(|one| name.starts_with(one)) {
+        let is_runtime = ["CallRuntime", "CallJSRuntime", "InvokeIntrinsic"].iter().any(|one| name.starts_with(one));
+        if is_runtime && !constructs {
             for of in &objects {
                 let own = self.v(*of);
                 if self.is_plain(own) {
@@ -662,7 +680,7 @@ impl At<'_, '_, '_> {
         if matches!(name, "CreateUnmappedArguments" | "CreateMappedArguments" | "CreateRestParameter") {
             return self.arguments(v, name == "CreateRestParameter");
         }
-        if name.starts_with("Construct") {
+        if *constructs {
             return self.constructed(acc, all, first.map_or(Val::Undefined, |of| self.v(of)), listed, &objects);
         }
         self.t.born.insert(id);

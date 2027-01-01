@@ -170,6 +170,8 @@ pub struct Call {
     pub is_namesake: bool,
     pub is_literal: bool,
     pub is_passed: bool, // A list that holds what the caller gave
+    /// The last argument is a list, and its entries are what the function got.
+    pub is_spread: bool,
     pub kind: Kind,
     pub length: f64,
     /// Which literal of the code it is a copy of, as CodeLiterals counts them, or 0

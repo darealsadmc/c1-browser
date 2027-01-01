@@ -779,6 +779,7 @@ impl<E: Eyes> Walk<'_, E> {
                 let callee = self.get(slot(0)?);
                 return self.construct(callee, args, name.text.ends_with("WithSpread"));
             }
+            Does::Reflect if self.eyes.links_lists() && self.reflects(of.row(&i, 1, 2)?)? => return Ok(()),
             Does::RegExp if E::IS_PROGRAM => {
                 let source = match of.constant(&i, 0) {
                     Val::Text(n) => n,

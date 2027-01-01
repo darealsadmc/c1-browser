@@ -7,10 +7,10 @@ use super::lists::{cut_place, place_in, Moved, Part};
 use super::names::Facts;
 use super::parts::Place;
 use super::sets::Set;
-use super::store::{Of, What};
+use super::store::{Label, Of, What};
 use crate::value::Val;
 use crate::walk::node::{Kind, Op, N, NONE};
-use crate::walk::place::{Holder, Place as Cell};
+use crate::walk::place::{Holder, Key, Place as Cell};
 use crate::walk::words::What as Class;
 use std::rc::Rc;
 
@@ -34,13 +34,23 @@ impl At<'_, '_, '_> {
         let callee = call.and_then(|call| Self::some(call.callee)).map_or(Val::Undefined, |of| self.v(of));
         // An argument that nobody saw keeps its place.
         let args = self.s.nodes.args(node);
-        let all: Vec<Of> = self.of_walk(args);
+        let mut all: Vec<Of> = self.of_walk(args);
+        let mut list = None; // Whose entries are what is given last
+        let mut whole = None; // The same for one that holds also the function or its `this`
+        if call.is_some_and(|call| call.is_spread) && self.is_native(callee) && all.len() > 1 {
+            list = all.pop();
+        }
         let mut code = if callee.is_ref() { callee } else { Val::Undefined };
         let mut receiver = all.first().copied();
         let mut given: Vec<Of> = all.get(1..).unwrap_or(&[]).to_vec();
-        let mut is_spread = false;
         let word = self.call_name(Of::walk(node)).to_string();
+        let as_given: Option<Vec<Of>> = list.map(|list| given.iter().copied().chain([list]).collect());
         if self.is_native(code) && matches!(word.as_str(), "call" | "apply") {
+            let of_list = list.map_or(Some(Vec::new()), |list| self.listed(list));
+            let Some(of_list) = of_list else { return self.nowhere(node, as_given) };
+            all.extend(of_list);
+            given = all.get(1..).unwrap_or(&[]).to_vec();
+            whole = list.take();
             let is_direct = self.s.is_code(self.v_of(receiver));
             let all = if is_direct { &all[..] } else { &given[..] }; // The other way is Reflect.apply().
             let (first, on) = (self.v_of(all.first().copied()), all.get(1).copied());
@@ -48,32 +58,77 @@ impl At<'_, '_, '_> {
             if self.s.is_code(first) {
                 code = first;
                 receiver = on;
-                let list = more.first().copied().filter(|_| word == "apply");
-                given = if word == "call" { more } else { self.listed(list) };
-                is_spread = list.is_some() && given.first().copied() == list;
+                list = more.first().copied().filter(|of| word == "apply" && self.v(*of).is_ref());
+                given = if word == "call" { more } else { Vec::new() };
             }
         }
         let name: Rc<str> = if self.is_native(code) { self.s.about(code).into() } else { "".into() };
-        let target = Rc::new(Target { code, facts: Facts::of(&name), name, receiver, given, is_spread });
+        let facts = Facts::of(&name);
+        let mut all = list.map_or(Some(Vec::new()), |list| self.listed(list));
+        // These only put what they get somewhere, and need no values. What changes a list hangs on how many they are.
+        let is_exact = matches!(&*name, "push" | "unshift" | "of");
+        let hangs = facts.has(Facts::CHANGES) && self.count_of(self.v_of(list.or(whole))).is_some();
+        // Behind the last entry that is known, one hides nothing but how many constants there are.
+        let is_exact = is_exact
+            || (&*name == "concat"
+                && given.iter().chain(all.iter().flatten()).is_sorted_by_key(|of| self.is_hole(*of)));
+        all = all.filter(|all| !hangs && (is_exact || !given.iter().chain(all).any(|of| self.is_hole(*of))));
+        let is_spread = all.is_none();
+        match (all, whole) {
+            (Some(all), _) => given.extend(all),
+            (None, Some(whole)) => given = vec![whole],
+            (None, None) => given.extend(list),
+        }
+        let as_given = match word.as_str() {
+            "call" | "apply" => given.iter().any(|of| self.is_hole(*of)).then(|| list.or(whole).into_iter().collect()),
+            _ => as_given,
+        };
+        self.aims(node, Target { code, facts, name, receiver, given, is_spread, as_given })
+    }
+    /// A function that call() or apply() got out of a list that is not known
+    fn nowhere(&mut self, node: N, given: Option<Vec<Of>>) -> Rc<Target> {
+        let (name, given) = ("".into(), given.unwrap_or_default());
+        let code = Val::Undefined;
+        let facts = Facts::default();
+        self.aims(node, Target { code, facts, name, receiver: None, given, is_spread: true, as_given: None })
+    }
+    fn aims(&mut self, node: N, target: Target) -> Rc<Target> {
+        let target = Rc::new(target);
         self.t.notes.targets.insert(node, target.clone());
         target
     }
-    /// The fields of a list, or the list itself when they are not all known
-    fn listed(&mut self, list: Option<Of>) -> Vec<Of> {
-        let Some(list) = list.filter(|of| self.v(*of).is_ref()) else { return Vec::new() };
+    /// The entries of a list, if it is known how many there are and nothing else wrote into it. One that no node tells
+    /// of is a constant.
+    fn listed(&mut self, list: Of) -> Option<Vec<Of>> {
         let v = self.v(list);
         let fields = self.fields_of(v);
-        if fields.is_empty() || self.rest(v, false).is_some() {
-            return vec![list];
+        let most = MOST_PARTS.max(fields.len()) as u64;
+        let count = self.length_of(v).filter(|count| *count <= most)?;
+        if self.rest(v, false).is_some() {
+            return None;
         }
-        let count = fields.len();
-        let mut all = vec![None; count];
+        let mut all = vec![None; count as usize];
         for (key, of) in fields {
             if let Some(place) = self.s.keys.entry_of(key).and_then(|n| all.get_mut(n as usize)) {
                 *place = Some(of);
             }
         }
-        all.into_iter().collect::<Option<Vec<Of>>>().unwrap_or_else(|| vec![list])
+        let id = self.id(v)?;
+        let constant = |at: &mut Self, n: usize| {
+            let key = at.s.keys.of_entry(n as u64);
+            at.literal(id, key).unwrap_or_else(|| at.add(What::Made(Label::Settled), Vec::new()))
+        };
+        Some((0..).zip(all).map(|(n, of)| of.unwrap_or_else(|| constant(self, n))).collect())
+    }
+    /// A constant that stands in the code of a literal, which no bytecode writes
+    fn literal(&self, id: Holder, key: Key) -> Option<Of> {
+        let held = self.s.held_now(Cell::new(id, key))?;
+        let is_known = held.node != NONE && self.s.nodes.get(held.node).op == Op::Const && !held.v.is_other();
+        is_known.then(|| Of::walk(held.node))
+    }
+    /// An entry that is a constant of which not even the value is known
+    fn is_hole(&self, of: Of) -> bool {
+        self.own(of) == Some(What::Made(Label::Settled)) && self.args(of).is_empty() && self.v(of).is_other()
     }
     /// Functions a built-in was given to run. What those of the script gave was collected when they returned.
     fn callbacks(&mut self, target: &Target) -> Vec<Of> {
@@ -226,7 +281,7 @@ impl At<'_, '_, '_> {
             let args = self.args(node);
             args.into_iter().filter(|of| self.v(*of).is_ref() && !(is_cipher && Some(*of) == target.receiver)).collect()
         };
-        if passes && !has_back {
+        if passes && !has_back && !target.is_spread {
             self.take(n, &target);
         }
         if passes && target.facts.has(Facts::VIEW) {
@@ -267,8 +322,14 @@ impl At<'_, '_, '_> {
         let is_defining = target.facts.has(Facts::DEFINES) && self.is_language(receiver);
         let changed = if is_defining { given.first().copied() } else { target.receiver };
         let is_change = target.facts.has(Facts::CHANGES) || is_setter(name) || changed != target.receiver;
-        let is_followed =
-            passes && !is_copy && if has_back { self.collects(n, &target, &all) } else { self.follows(n, &target) };
+        // What it changes is in a list that is not known.
+        let hidden = target.is_spread && (is_defining || target.receiver.is_none());
+        let hidden = given.last().copied().filter(|_| hidden).map_or(Vec::new(), |list| self.fields_of(self.v(list)));
+        let hidden: Vec<Of> = hidden.into_iter().map(|(_, of)| of).filter(|of| self.v(*of).is_ref()).collect();
+        let is_followed = passes
+            && !is_copy
+            && !target.is_spread
+            && if has_back { self.collects(n, &target, &all) } else { self.follows(n, &target) };
         if let Some(changed) = changed.filter(|_| passes && is_change) {
             self.wrote_in_one_of(changed, None);
         }
@@ -287,6 +348,9 @@ impl At<'_, '_, '_> {
             if name == "subarray" {
                 self.share(out, Some(receiver));
             }
+        }
+        for of in hidden {
+            self.touch_by(n, Some(of), &objects);
         }
         if !passes {
             self.touch_given(n, &target, &back, &objects);

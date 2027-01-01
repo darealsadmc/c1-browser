@@ -3,7 +3,7 @@
 //! and `arguments`. Classes, getters and setters, and closures have files of their own.
 
 use super::closures::{Changes, OwnScope};
-use super::code::{Does, Instruction, Kept};
+use super::code::{Does, Instruction, Kept, Slot};
 use super::eyes::Eyes;
 use super::made_functions::Found;
 use super::node::{Call, Kind, Node, Nodes, Op, N, NONE};
@@ -221,19 +221,7 @@ impl<E: Eyes> Walk<'_, E> {
                 };
                 Pending::NextName { names: list, at, since }
             }
-            // `f(...a, b)` and `new F(...a, b)`: V8 puts everything into a list and hands that to its own
-            // Reflect.apply() or Reflect.construct(). Only the first gets a list as its third argument.
-            Does::Reflect => {
-                let all = self.get_all(of.row(i, 1, 2)?);
-                let (callee, given) = all.split_first().ok_or(Fault::Wrong("a call of nothing"))?;
-                match given {
-                    [receiver, list] if self.state.is_array(self.state.v(*list)) => {
-                        self.call(*callee, *receiver, vec![*list], true)?;
-                    }
-                    _ => self.construct(*callee, given.iter().take(1).copied().collect(), true)?,
-                }
-                return Ok(true);
-            }
+            Does::Reflect => return self.reflects(of.row(i, 1, 2)?),
             Does::Copy => Pending::Makes { kind: Kind::Copy, args: vec![self.get(slot(0)?)] },
             Does::Iterator => Pending::Iterates(self.get(slot(0)?)),
             Does::Intrinsic => {
@@ -249,6 +237,21 @@ impl<E: Eyes> Walk<'_, E> {
             _ => return Ok(false),
         };
         self.state.frame()?.pending = Some(pending);
+        Ok(true)
+    }
+    /// `f(...a, b)` and `new F(...a, b)`: V8 puts everything into a list and hands that to its own Reflect.apply() or
+    /// Reflect.construct(). Only the first gets a list as its third argument. What a class of the browser makes of a list
+    /// is only known for code.
+    pub(super) fn reflects(&mut self, row: impl Iterator<Item = Slot>) -> Result<bool, Fault> {
+        let all = self.get_all(row);
+        let (callee, given) = all.split_first().ok_or(Fault::Wrong("a call of nothing"))?;
+        match given {
+            [receiver, list] if self.state.is_array(self.state.v(*list)) => {
+                self.call(*callee, *receiver, vec![*list], true)?;
+            }
+            _ if !self.eyes.is_for_code() && self.state.is_native(self.state.v(*callee)) => return Ok(false),
+            _ => self.construct(*callee, given.iter().take(1).copied().collect(), true)?,
+        }
         Ok(true)
     }
     /// What V8 gave for one of these

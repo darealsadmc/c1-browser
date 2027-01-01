@@ -40,6 +40,11 @@ pub trait Eyes {
     fn is_for_code(&self) -> bool {
         false
     }
+    /// Whether a built-in that is given a list with `...` got its entries, and a call that V8 puts together by itself, as
+    /// for `f(...a, b)`, is one like any other. Always so for code.
+    fn links_lists(&self) -> bool {
+        false
+    }
     /// Whether what goes on now made this object
     fn is_new(&self, s: &State, v: Val) -> bool {
         false

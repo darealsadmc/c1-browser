@@ -1118,6 +1118,7 @@ pub(super) const CALL: Call = Call {
     is_namesake: false,
     is_literal: false,
     is_passed: false,
+    is_spread: false,
     kind: Kind::Plain,
     length: 0.0,
     site: 0,

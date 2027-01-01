@@ -77,6 +77,13 @@ pub(super) struct Target {
     pub given: Vec<Of>,
     /// The last one is a list of arguments, which is not known entry by entry.
     pub is_spread: bool,
+    /// The same as the script wrote it, where that is another thing: the last one is a list of arguments.
+    pub as_given: Option<Vec<Of>>,
+}
+impl Target {
+    pub fn ends_in_list(&self) -> bool {
+        self.is_spread || self.as_given.is_some()
+    }
 }
 pub(super) struct Regex {
     pub source: Vec<u16>,
@@ -122,6 +129,7 @@ pub(super) struct Entry {
 /// A bytecode without a formula, until it is known what it gave
 #[derive(Clone)]
 pub(super) struct Opaque {
+    pub constructs: bool,
     pub instruction: crate::walk::code::Instruction,
     pub node: Of,
     pub outputs: std::ops::Range<Slot>,
@@ -421,7 +429,7 @@ impl Taint {
             }
         }
         if let Some(target) = targets.get(&n) {
-            for of in target.given.iter().chain(&target.receiver) {
+            for of in target.given.iter().chain(&target.receiver).chain(target.as_given.iter().flatten()) {
                 self.store.mark(*of, left);
             }
         }

@@ -16,6 +16,9 @@ export function fromCore(records, wanted, most) {
 }
 // What was repaired only in Rust, as it stands in the programs of the tests. core-sources.test.js says what is right.
 const REPAIRED = [
+  /\(\.\.\.(?:[^()[\],]|\([^()]*\)|\[[^\]]*\])*,/, // f(...a, b)
+  /\(1, \.\.\.(?:new Set|e, 2)/, // g(a, ...b, c)
+  /\.apply\(\[\], \[|push\.apply\(\w+, JSON/, // A list with constants
   /buffer\.slice|new Uint8Array\(r/,
   /\bBigInt\b/, // src/taint.js takes it for a source, and a place that it gives for one that was chosen.
 ];

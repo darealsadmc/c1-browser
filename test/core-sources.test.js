@@ -87,3 +87,30 @@ cases('a BigInt is the number that it was made of', {
   'out(BigInt("5")); out(BigInt(q)); out(BigInt(q) + 1n);': '- | q | q',
   'out(BigInt.asUintN(8, BigInt(q))); out(BigInt.asIntN(8, 5n));': 'q | -',
 });
+
+cases('a list in front of what else is given', {
+  'function f(a, b, c) { out(a); out(b); out(c); } f(...whole, 7); f(r, ...[q], 7);': 'r | q | - | r | q | -',
+  'function f(a, ...b) { out(b[0]); out(b[1]); out(a); } f(...whole, q);': 'q | q | r',
+  'class F { constructor(a, b) { this.a = a; this.b = b; } } const f = new F(...[r], 7); out(f.a); out(f.b);': 'r | -',
+  'const o = { f(a, b) { return this.x + a; }, x: q }; out(o.f(...[r], 1));': 'q r',
+  'out(String.fromCharCode(...[65 + r * 9], 66)); out(Math.max(...[r, 1], 0.5));': 'r | r',
+  'const f = (a, b) => { out(a); out(b); }; f.call(null, ...[r], 5); f.apply(null, [r, 5]);': 'r | - | r | -',
+});
+
+cases('a list of which each entry is known', {
+  'const m = []; m.push(...[r], 5); out(m[0]); out(m[1]); out(m.length);': 'r | - | -',
+  'const m = []; m.push(...[5, r], 6); out(m[0]); out(m[1]); out(m[2]);': '- | r | -',
+  'const m = []; m.push(...[r, 1]); out(m[0]); out(m[1]);': 'r | -',
+  'const m = []; m.push.apply(m, [r, 5]); out(m[0]); out(m[1]);': 'r | -',
+  'const m = []; m.push.call(...[m, 5, r]); out(m[0]); out(m[1]);': '- | r',
+  'const m = [1]; m.unshift(...[r, 5]); out(m[0]); out(m[1]); out(m[2]);': 'r | - | -',
+  'const m = [7]; m.splice(0, 0, ...[r, 5]); out(m[0]); out(m[1]); out(m[2]);': 'r | - | -',
+  'const m = Array.of(...[r, 5]); out(m[0]); out(m[1]);': 'r | -',
+  'const m = new Map(); m.set(...["k", r]); out(m.get("k")); out(m.size);': 'r | -',
+  'const o = {}; Object.assign(...[o, { a: r }]); out(o.a);': 'r',
+  'const o = {}; Object.defineProperty(...[o, "a", { value: r }]); out(o.a);': 'r',
+  'const m = [].concat(...[[r], [q]]); out(m[0]); out(m[1]);': 'r | q',
+  'const m = [].concat.apply([], [[r], [1]]); out(m[0]); out(m[1]); out(m.length);': 'r | - | -',
+  'const c = new Uint8Array(4); c.fill(...[r * 99, 2]); out(c[3]); out(c[0]);': 'r | -',
+  'out([3, r].at(...[1])); out([3, r].at(...[0])); out([3, r, q].slice(...[1, 2])[0]);': 'r | - | r',
+});

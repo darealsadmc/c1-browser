@@ -284,7 +284,8 @@ impl<'x, 't, 's, 'a, 'h> Slice<'x, 't, 's, 'a, 'h> {
         Some(self.at.target(n))
     }
     fn given(&self, target: &super::at::Target) -> Vec<Of> {
-        target.given.iter().map(|of| self.at.itself(*of)).collect()
+        let given = target.as_given.as_ref().unwrap_or(&target.given);
+        given.iter().map(|of| self.at.itself(*of)).collect()
     }
     /// What a call works with, without the functions among that
     fn inputs_of(&mut self, call: Of) -> Vec<Of> {
@@ -606,7 +607,7 @@ impl<'x, 't, 's, 'a, 'h> Slice<'x, 't, 's, 'a, 'h> {
             return Some(Does::new("encode", given));
         }
         let is_plain = is_object(s, on) && (s.what(on) != Some(Class::Object) || self.history.is_bytes(s, on));
-        let is_spread = target.is_spread;
+        let is_spread = target.ends_in_list();
         if is_text(on) || matches!(on, Val::Number(_)) || is_plain {
             let args = target.receiver.iter().map(|of| self.at.itself(*of)).chain(given).collect();
             return Some(Does { op: "method", name: Some(name.into()), args, is_spread });
@@ -869,7 +870,7 @@ impl<'x, 't, 's, 'a, 'h> Slice<'x, 't, 's, 'a, 'h> {
                 let args: Vec<Arg> = [object].into_iter().chain(self.arguments(&given)?).collect();
                 let s = &mut *self.at.s;
                 let said = self.talk.say(Say::Changes, |to| {
-                    put_call(to, s, "method", Some(&target.name), &args, target.is_spread);
+                    put_call(to, s, "method", Some(&target.name), &args, target.ends_in_list());
                     to.real(now);
                 });
                 // Otherwise what is read from the object afterwards is not what it was, and becomes an input.
