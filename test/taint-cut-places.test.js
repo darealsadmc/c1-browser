@@ -25,6 +25,9 @@ for (const [name, made] of Object.entries(MADE))
     assert.deepEqual(await told(made, 'x.at(1.5)'), [`${letter} Date.now value`]);
     assert.deepEqual(await told(made, 'x.at(-1.5)'), [], 'the last one is a constant');
     assert.deepEqual(await told(made, "x.at(+'x')"), [`${letter} Math.random value`]);
+    // Always the same, so nothing that the browser told
+    for (const place of ['NaN', '-Infinity * 0'])
+      assert.deepEqual(await told(made, `x.at(${place})`), [`${letter} Math.random value`], place);
   });
 
 // A call, and the same one with places that are whole

@@ -271,6 +271,7 @@ impl At<'_, '_, '_> {
             self.t.notes.when.set(n, self.s.steps);
         }
         let about = *self.s.nodes.get(n);
+        self.took_by(about.v, self.s.v(object), Of::walk(key));
         if about.op != Op::Cell || about.from != NONE || self.flags(n) & SEEN != 0 {
             return;
         }
@@ -688,36 +689,134 @@ impl At<'_, '_, '_> {
         let by = self.fixed(way);
         let mut seen = Those::default();
         for around in self.among_which(object) {
-            self.wrote_inside(self.v(around), by, name, &mut seen);
+            self.wrote_inside(around, by, name, &mut seen);
         }
     }
-    /// The objects around this one out of which a reading chose it
-    fn among_which(&mut self, object: Of) -> Vec<Of> {
-        let mut all = Vec::new();
-        let mut next = Some(object);
-        for _ in 0..DEEPEST {
-            let Some(node) = next else { break };
-            let got: Option<Got> = node.in_walk().and_then(|n| self.t.notes.got.get(&n)).copied();
-            let is_cell = self.op(node) == Some(Op::Cell);
-            let around = if is_cell { self.args(node).first().copied() } else { got.and_then(|got| got.of) };
-            next = match around {
-                None => match self.own(node) {
-                    Some(What::Picked | What::Maybe(_)) => self.args(node).first().copied(),
-                    _ => self.by(node),
-                },
-                Some(around) => {
-                    let v = self.v(around);
-                    let is_object = self.s.object(v).is_some() && !self.is_scope(v);
-                    if is_object && self.chosen_by(Some(node)) != Set::EMPTY {
-                        all.push(around);
-                        Some(around)
-                    } else {
-                        self.held_by(node)
-                    }
+    /// An object was taken out of another one, and `key` is where.
+    pub fn took_by(&mut self, v: Val, around: Val, key: Of) {
+        if self.is_const(key) || self.s.object(v).is_none() || self.s.object(around).is_none() || self.is_scope(around)
+        {
+            return;
+        }
+        let way = self.sources(key);
+        let (Some(id), Some(around_id), false) = (self.id(v), self.id(around), way == Set::EMPTY) else { return };
+        let all = self.t.chosen.get(&id).map_or(&[][..], |all| all);
+        let at = all.iter().position(|(one, _)| self.id(*one) == Some(around_id));
+        let before = at.map_or(Set::EMPTY, |at| self.sources(self.t.chosen[&id][at].1));
+        let way = self.as_choice(way);
+        let way = self.union(before, way);
+        if way == before {
+            return;
+        }
+        let by = self.fixed(way);
+        let all = self.t.chosen.entry(id).or_default();
+        match at {
+            Some(at) => all[at].1 = by,
+            None => all.push((around, by)),
+        }
+    }
+    /// Those out of which the same readings took it, and took those
+    fn taken_out_of(&mut self, object: Of) -> Vec<Val> {
+        let chosen = self.chosen_by(Some(object));
+        let (mut all, mut open, mut seen) = (Vec::new(), vec![self.v(object)], Those::default());
+        while let Some(id) = open.pop().and_then(|v| self.id(v)) {
+            if !seen.insert(id) {
+                continue;
+            }
+            for (around, by) in self.t.chosen.get(&id).cloned().unwrap_or_default() {
+                let way = self.sources(by);
+                let sets = &self.t.store.sets;
+                if sets.of(way).any(|(name, _)| sets.how(chosen, name).is_some()) {
+                    all.push(around);
+                    open.push(around);
                 }
-            };
+            }
         }
         all
+    }
+    /// The objects around this one out of which a reading chose it. It can have been put into others since then, and was
+    /// found again in one of those, so all the places are looked at that it came through.
+    fn among_which(&mut self, object: Of) -> Vec<Val> {
+        let is = self.id(self.v(object));
+        let (mut all, mut open, mut seen) = (self.taken_out_of(object), vec![object], Those::default());
+        let mut beyond = Vec::new();
+        let mut is_found = !all.is_empty(); // The place that was chosen
+        while !open.is_empty() {
+            while let Some(node) = open.pop() {
+                if seen.len() > DEEPEST || !seen.insert(node) {
+                    continue;
+                }
+                let got: Option<Got> = node.in_walk().and_then(|n| self.t.notes.got.get(&n)).copied();
+                let cell = self.node(node).filter(|node| node.op == Op::Cell).map(|node| node.args.map(Of::walk));
+                let (around, key, held) = match (cell, got) {
+                    (Some([around, key]), _) => (Some(around), Some(key), self.held_by(node)),
+                    (None, Some(Got { from, key, of })) => (of, key, Some(from)),
+                    _ => (None, None, self.held_by(node)),
+                };
+                let around = around.filter(|of| self.s.object(self.v(*of)).is_some() && !self.is_scope(self.v(*of)));
+                if let Some(around) = around {
+                    all.extend(self.cut_out_of(around));
+                    let way = key.map_or(Set::EMPTY, |key| self.way(around, key));
+                    let is_here = way != Set::EMPTY || self.chosen_by(held) == Set::EMPTY;
+                    if is_here && self.chosen_by(Some(node)) != Set::EMPTY {
+                        is_found |= key.is_some_and(|key| !self.is_const(key) && self.sources(key) != Set::EMPTY);
+                        all.push(self.v(around));
+                        open.push(around);
+                    } else {
+                        beyond.push(around);
+                    }
+                }
+                open.extend(held);
+                if self.own(node).is_some() {
+                    let args = self.args(node);
+                    open.extend(args.into_iter().filter(|of| self.v(*of).is_other() || self.id(self.v(*of)) == is));
+                }
+            }
+            if is_found {
+                break;
+            }
+            // A function took it out of an object, and nobody knows from where: slice(), or a Map made of a list
+            let mut through: Vec<Of> = seen.iter().copied().chain(beyond.drain(..)).collect();
+            through.sort_unstable();
+            for (around, of) in self.holders_of(is, &through) {
+                if self.chosen_by(Some(of)) == Set::EMPTY {
+                    all.push(around);
+                } else if !seen.contains(&of) {
+                    open.push(of);
+                }
+            }
+        }
+        all
+    }
+    /// `l.slice(i, i + 1)`: the list that this one was cut out of, where a reading says which part
+    fn cut_out_of(&mut self, list: Of) -> Option<Val> {
+        let given = self.s.nodes.call(list.in_walk()?).and_then(|_| self.in_walk(list));
+        let given = given.map_or(Vec::new(), |n| self.of_walk(self.s.nodes.args(n)));
+        let (of, places) = given.split_first()?;
+        let of = self.v(*of);
+        (self.is_list(of) && places.iter().any(|at| self.sources(*at) != Set::EMPTY)).then_some(of)
+    }
+    /// The objects that hold this one, and as what, in all that these are made of
+    fn holders_of(&mut self, is: Option<Holder>, nodes: &[Of]) -> Vec<(Val, Of)> {
+        let given = |of: &Of| of.in_walk().map_or(Vec::new(), |n| self.of_walk(self.s.nodes.args(n)));
+        let all = nodes.iter().flat_map(|of| self.args(*of).into_iter().chain(given(of)));
+        let mut open: Vec<Val> = all.map(|of| self.v(of)).collect();
+        let (mut out, mut seen) = (Vec::new(), Those::default());
+        while let Some(v) = open.pop() {
+            let Some(id) = self.id(v).filter(|_| self.s.object(v).is_some()) else { continue };
+            if self.is_scope(v) || self.s.is_code(v) || seen.len() > MOST_PARTS || !seen.insert(id) {
+                continue;
+            }
+            let entries = self.t.lists.map_of(id).map_or(Vec::new(), |map| map.iter().map(|(_, of)| *of).collect());
+            for of in self.fields_of(v).into_iter().map(|(_, of)| of).chain(entries) {
+                let one = self.v(of);
+                if self.id(one) == is {
+                    out.push((v, of));
+                }
+                open.push(one);
+            }
+        }
+        out
     }
     fn wrote_inside(&mut self, v: Val, by: Of, name: Option<Key>, seen: &mut Those<Holder>) {
         // Not in itself: objects lie in one another as deep as a program likes. The order is that of src/taint.js.

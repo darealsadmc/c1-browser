@@ -10,7 +10,7 @@ use c1_core::taint::origins::{Field, Fields, Place};
 use c1_core::trial::asks::Fail;
 use c1_core::view::out::{Out, Record};
 use c1_core::view::same_handlers::match_handlers;
-use c1_core::walk::host::{Asker, Finder, Host};
+use c1_core::walk::host::{Asker, Doer, Finder, Host};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
@@ -78,6 +78,8 @@ mod outside {
         /// Says which fields a text has that goes to this place, if their origins are wanted. Gives how many numbers
         /// `found` writes, or less than 0 for a text that nobody wants. `fields_of` reads them.
         pub fn asks(to: *const u16, a: usize, text: *const u16, b: usize, is_bytes: u32, is_constant: u32) -> i32;
+        /// Does a calculation again that is written there, and says what came of it.
+        pub fn does(message: *const u8, size: usize) -> u32;
         /// Writes the numbers of the last search or question to `to`
         pub fn found(to: *mut u32);
     }
@@ -109,12 +111,20 @@ impl Host for Outside {
     fn asker(&self) -> Option<Asker> {
         Some(asks)
     }
+    fn doer(&self) -> Option<Doer> {
+        Some(does)
+    }
 }
 #[allow(unsafe_code)]
 fn finds(pattern: &[u16], flags: &str, text: &[u16], most: usize) -> Option<Vec<u32>> {
     let (a, b, c) = (pattern.len(), flags.len(), text.len());
     // SAFETY: the other side only reads these three, as long as they are.
     found(unsafe { outside::finds(pattern.as_ptr(), a, flags.as_ptr(), b, text.as_ptr(), c, most) })
+}
+#[allow(unsafe_code)]
+fn does(message: &[u8]) -> u32 {
+    // SAFETY: the other side only reads it, as long as it is.
+    unsafe { outside::does(message.as_ptr(), message.len()) }
 }
 #[allow(unsafe_code)]
 fn asks(to: &[u16], text: &[u16], is_bytes: bool, is_constant: bool) -> Option<Fields> {
@@ -159,8 +169,8 @@ pub extern "C" fn question(size: usize) -> *mut u8 {
     HELD.set(vec![0; size]);
     HELD.with_borrow_mut(|held| held.as_mut_ptr())
 }
-/// Works out the answer, `verb` 0 for `decoders`, 1 for `dispatcher`, 2 for `follow` and 3 for `same`, and says how many
-/// bytes it has. Less than 0: they are words for why there is none.
+/// Works out the answer, `verb` 0 for `decoders`, 1 for `dispatcher`, 2 for `follow`, 3 for `slice` and 4 for `same`, and
+/// says how many bytes it has. Less than 0: they are words for why there is none.
 #[allow(unsafe_code)]
 #[no_mangle]
 pub extern "C" fn answer(verb: u32) -> f64 {
@@ -169,6 +179,7 @@ pub extern "C" fn answer(verb: u32) -> f64 {
         0 => c1_core::decoders(&question, &Outside(0)),
         1 => c1_core::dispatcher(&question, &Outside(0)),
         2 => c1_core::follow(&question, &Outside(0)),
+        3 => c1_core::slice(&question, &Outside(0)),
         _ => return said(same(&question)),
     };
     said(answer.map_err(|fault| fault.to_string()))

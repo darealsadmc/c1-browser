@@ -37,14 +37,19 @@ impl<K: Copy + Eq + Hash, V> Ordered<K, V> {
         self.all.push(Some((key, v)));
     }
     pub fn delete(&mut self, key: K) {
-        let Some(at) = self.places.remove(&key) else { return };
-        self.all[at] = None;
+        self.take(key);
+    }
+    /// Deletes it and gives what was there.
+    pub fn take(&mut self, key: K) -> Option<V> {
+        let at = self.places.remove(&key)?;
+        let was = self.all[at].take();
         if self.all.len() > FEW && self.places.len() * 2 < self.all.len() {
             self.all.retain(Option::is_some);
             for (at, (key, _)) in self.all.iter().flatten().enumerate() {
                 self.places.insert(*key, at);
             }
         }
+        was.map(|(_, v)| v)
     }
     pub fn clear(&mut self) {
         self.places.clear();

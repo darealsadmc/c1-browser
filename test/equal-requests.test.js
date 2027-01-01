@@ -46,13 +46,13 @@ test('nobody is sure when the equal requests went different ways and one is miss
 // same, and each one is made of other readings.
 const SENDER = `const out = { go: Object.getOwnPropertyDescriptor(Object.prototype, '__proto__').set };
   function c() {
-    let width = String(Infinity); out.go(JSON.stringify({ width }));
-    width = String(Date.now() * Infinity); out.go(JSON.stringify({ width }));
-    width = String((Math.random() + 1) * Infinity); out.go(JSON.stringify({ width }));
+    let width = String(Math.random() * 0); out.go(JSON.stringify({ width }));
+    width = String(Date.now() * 0); out.go(JSON.stringify({ width }));
+    width = String(Math.random() * Date.now() * 0); out.go(JSON.stringify({ width }));
   }
   c();`;
-const MADE_OF = [['global.Infinity'], ['Date.now', 'global.Infinity'], ['Math.random', 'global.Infinity']];
-const isBody = (text) => text === '{"width":"Infinity"}';
+const MADE_OF = [['Math.random'], ['Date.now'], ['Date.now', 'Math.random']];
+const isBody = (text) => text === '{"width":"0"}';
 test('each of several equal requests of one function has its own readings', { skip }, async () => {
   const { records } = (await run(SENDER, true, undefined, ['--steps'])).recording;
   const readings = (records, which) => {

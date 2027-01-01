@@ -14,6 +14,41 @@ export function fromCore(records, wanted, most) {
   assert.equal(said.refused, 0, 'patterns that nobody could read');
   return said;
 }
+// What was repaired only in Rust, as it stands in the programs of the tests. core-sources.test.js says what is right.
+const REPAIRED = [
+  /\(\.\.\.(?:[^()[\],]|\([^()]*\)|\[[^\]]*\])*,/, // f(...a, b)
+  /\(1, \.\.\.(?:new Set|e, 2)/, // g(a, ...b, c)
+  /\.apply\(\[\], \[|push\.apply\(\w+, JSON/, // A list with constants
+  /buffer\.slice|new Uint8Array\(r/,
+  /\bBigInt\b/, // src/taint.js takes it for a source, and a place that it gives for one that was chosen.
+];
+export const isSameInBoth = (code) => !REPAIRED.some((pattern) => pattern.test(code));
+
+/** What src/taint.js says, without the constants and the function of the language that it takes for sources */
+export function withoutLanguage(said) {
+  const isOther = ([name]) => !/^(BigInt(\.as(Ui|I)ntN)?|global\.(NaN|Infinity))$/.test(name);
+  const handed = said.handed.map(({ pieces, ...one }) => ({
+    ...one,
+    pieces: pieces.map(({ from, ...piece }) => ({ ...piece, from: from.filter(isOther) })),
+  }));
+  const isTold = ({ to, pieces }) => isOther([to]) && pieces.some(({ from }) => from.length);
+  return { ...said, handed: handed.filter(isTold), read: said.read.filter(isOther), calls: undefined };
+}
+/** Whether the second answer about a text names the sources of the first one, and others only as what it can hang on */
+export function saysMore(a, b) {
+  const letters = ({ pieces }) => pieces.flatMap(({ text, from }) => [...text].map((letter) => ({ letter, from })));
+  const [before, now] = [letters(a), letters(b)];
+  return (
+    before.length === now.length &&
+    now.every(({ letter, from }, n) => {
+      const was = new Map(before[n].from);
+      const isSame = ([name, how]) => was.get(name) === how || (how === 'maybe' && was.get(name) !== 'value');
+      const names = new Set(from.map(([name]) => name));
+      return letter === before[n].letter && from.every(isSame) && [...was.keys()].every((name) => names.has(name));
+    })
+  );
+}
+
 /** Both answers with the sources in the order of their names */
 export function told({ handed, read, calls, steps, stopped, odd, ended, unhandled, unwatched }) {
   return {

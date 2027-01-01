@@ -217,7 +217,8 @@ impl<E: Eyes> Walk<'_, E> {
         let own = name;
         let name = if name == 0 { s.words.of("a function") } else { name };
         let given = if is_spread { s.spread_last(all.clone()) } else { all.clone() };
-        let node = s.add_call(name, callee, given, v, Call { is_pure, is_namesake, ..CALL });
+        let is_list = call.is_spread && !is_spread;
+        let node = s.add_call(name, callee, given, v, Call { is_pure, is_namesake, is_spread: is_list, ..CALL });
         let was = s.length_of(of);
         // Functions that change an object and leave each name in it that was there
         let takes_nothing = ["push", "set", "add", "assign", "fill"].contains(&text.as_str());
@@ -388,6 +389,9 @@ impl<E: Eyes> Walk<'_, E> {
                 self.lose_index(args.iter().chain([&receiver]).chain(&entries));
             }
             return self.node_of(call, v, self.has_entered());
+        }
+        if call.is_spread && self.eyes.links_lists() {
+            return self.node_of(call, v, self.has_entered()); // What it got are the entries, and not that list.
         }
         let is_looked_up = self.is_looked_up(callee);
         let s = &mut self.state;

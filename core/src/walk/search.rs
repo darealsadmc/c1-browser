@@ -19,10 +19,10 @@ use crate::fault::Fault;
 use crate::formula::Formulas;
 use crate::lifted::{Copy, Lifted};
 use crate::table::{long_texts, Bytes};
-use crate::value::{Texts, Val};
+use crate::value::{CutText, Texts, Val};
 use std::collections::HashMap;
 
-const VERSION: u32 = 9; // Of question and answer, as in src/core.js
+const VERSION: u32 = 10; // Of question and answer, as in src/core.js
 const WIDER: u64 = 4; // Times as many steps are looked at when too few of them were left
 const ENOUGH: f64 = 0.5; // Of the steps that were asked for
 const WRONG: Fault = Fault::Tables("the name of an object");
@@ -51,19 +51,38 @@ impl Answer {
         };
         self.number(n);
     }
-    pub fn value(&mut self, v: Val, texts: &mut Texts) {
+    pub fn real(&mut self, x: f64) {
+        self.long(x.to_bits());
+    }
+    pub fn words(&mut self, text: &str) {
+        self.text(&text.encode_utf16().collect::<Vec<_>>());
+    }
+    /// An object is not kept, and neither is what the trace does not hold.
+    pub fn value(&mut self, v: Val, texts: &mut Texts, cuts: &[CutText]) {
         match v {
             Val::Null => self.number(1),
             Val::Bool(is) => self.number(2 + is as u32),
             Val::Number(x) => {
                 self.number(4);
-                self.long(x.to_bits());
+                self.real(x);
             }
             Val::Text(n) => {
                 self.number(5);
                 self.text(texts.units(n));
             }
-            _ => self.number(0),
+            Val::Undefined => self.number(0),
+            Val::BigInt(n) => {
+                self.number(7);
+                self.words(&texts.big_of(n).text());
+            }
+            Val::Cut(n) => {
+                let CutText { id, length, beginning } = cuts[n as usize];
+                self.number(8);
+                self.long(id);
+                self.long(length);
+                self.text(texts.units(beginning));
+            }
+            Val::Other | Val::Object(_) | Val::Thing(_) => self.number(6),
         }
     }
     pub fn many<T, L>(&mut self, all: L, mut put: impl FnMut(&mut Self, T))
@@ -454,7 +473,7 @@ fn put(to: &mut Answer, s: &mut State, found: Found) {
         to.number(number_of(s, table.code));
         to.number(table.is_busy as u32);
         to.many(table.texts, |to, (given, text)| {
-            to.many(given, |to, v| to.value(v, &mut s.texts));
+            to.many(given, |to, v| to.value(v, &mut s.texts, &s.cuts));
             to.text(s.texts.units(text));
         });
         to.many(table.earlier, |to, codes| to.many(codes, |to, code| to.number(number_of(s, code))));

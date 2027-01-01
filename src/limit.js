@@ -11,6 +11,7 @@ const LEAST = 1024; // Megabytes that a thread may have on a full computer. What
 const PART = 0.85; // Of what this process may use at all
 const EVERY = 20_000; // What is spent between two looks
 const LETTER = 8; // Bytes for one entry of a list
+const BEHIND = 256; // Megabytes more for what is done with values that took all that was allowed
 const STEP = 0.05; // Of what is allowed, between two times that isFuller() collects garbage
 const WON = 0.8; // Of what was in use before. If less garbage is found, the next time would be soon
 
@@ -184,7 +185,8 @@ export const REST = 'Everything before that is answered, what came later is miss
  * The same for `work(goesOn)` whose values are not in the memory of this thread, as those of WASM. It asks
  * `goesOn(where, bytes)` now and then, `where` as above and `bytes` what it holds, and has to end by itself after a no.
  * Gives words that say where it was told to, or nothing. Behind `goesOn` it is told how many bytes it may hold, and
- * then comes what gives these words while it still runs.
+ * then comes what gives these words while it still runs. `goesOn.behind(where, bytes)` is for what it does with the
+ * values afterwards. They can have taken all that there was, so that has room of its own, and an end throws TooMuch.
  */
 export function outside(work) {
   const rest = run?.isGiven ? inMegabytes(run.most - memory().used) : Infinity;
@@ -203,6 +205,16 @@ export function outside(work) {
       ended = `Too much to follow, s${words}: ${KEPT} MB of this computer's memory stay free (${counted(room())})`;
     else return true;
     return false;
+  };
+  let before; // What was held when that began
+  goesOn.behind = (where, bytes) => {
+    before ??= bytes;
+    const room = () => ({ used: memory().used + bytes, left: free() });
+    if (watcher) tell(where, room);
+    if (isAsked()) throw new TooMuch(`Stopped at ${where} (${counted(room())})`);
+    if (bytes <= before + BEHIND * MEGABYTE) return true;
+    const why = `it needs more than ${BEHIND} MB of its own`;
+    throw new TooMuch(`Too much to follow, stopped at ${where}: ${why} (${counted(room())})`);
   };
   work(goesOn, most * MEGABYTE, () => ended);
   return ended;

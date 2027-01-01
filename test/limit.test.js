@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Worker } from 'node:worker_threads';
 import { cutOut } from '../src/extract.js';
-import { filled, isFuller, spend, TooMuch, withLimit } from '../src/limit.js';
+import { filled, isFuller, outside, spend, TooMuch, withLimit } from '../src/limit.js';
 import { sentBy } from '../src/open-vm.js';
 import { collect, memory } from '../src/platform.js';
 import { findSent } from '../src/payload.js';
@@ -94,6 +94,18 @@ test('a long trace is no reason to stop, and little is given even when nothing i
     'done',
   );
   assert.throws(() => withLimit(() => 'here', some, { spent: 5e5 }), /stopped at here: it makes more than 0.5 million/);
+});
+
+test('what is done with values that took all the room has some of its own', () => {
+  const megabytes = (n) => n * 2 ** 20;
+  const work = (most) => () =>
+    outside((goesOn) => {
+      assert.equal(goesOn('the trace', megabytes(300)), false);
+      for (let n = 300; n <= most; n += 50) assert.ok(goesOn.behind('what comes after it', megabytes(n)));
+    });
+  const ended = withLimit(() => 'here', work(550), { megabytes: 100 });
+  assert.match(ended, /^Too much to follow, stopped at the trace: it needs more than/);
+  assert.throws(() => withLimit(() => 'here', work(600), { megabytes: 100 }), (e) => e instanceof TooMuch && /stopped at what comes after it: it needs more than 256 MB of its own/.test(e.message)); // prettier-ignore
 });
 
 test('what was found before the end is answered, and what came later is said to be missing', { skip }, async () => {

@@ -579,11 +579,13 @@ test('entries of lists and Maps that are moved in random ways are of the same no
 // ---- What is known of a function by its name
 const FACTS =
   'PASSES PROMISES CHANGES isView CALLS JOINS EACH ASKS TAKES WHOLE FILLS OBJECTS ABOUT BUILDS DEFINES MAPS PLAIN CIPHERS HOLDS SPACES SHARES'; // prettier-ignore
+// BigInt() gives the same number once more. src/taint.js takes it for a source.
+const passes = (name) => known.PASSES.has(name) || /^(asIntN|asUintN|BigInt)$/.test(name);
 const isSo = (fact, name) => (fact.has ? fact.has(name) : fact.test ? fact.test(name) : fact(name));
 const own = (table, name) => (Object.hasOwn(table, name) ? table[name] : null);
 const namesFromJavaScript = ({ do: names }) =>
   names.map((name) => [
-    FACTS.split(' ').flatMap((fact, n) => (isSo(known[fact], name) ? [n] : [])),
+    FACTS.split(' ').flatMap((fact, n) => (isSo(fact === 'PASSES' ? passes : known[fact], name) ? [n] : [])),
     own(known.PLACES, name) ?? [],
     own(known.GIVES, name) ?? [],
     own(known.ROWS, name),

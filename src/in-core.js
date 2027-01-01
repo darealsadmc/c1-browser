@@ -5,7 +5,7 @@
 import { TooMuch, begins, outside, wasStopped } from './limit.js';
 import { Buffer, collect, CORE_KEEPS, coreAt, readCore } from './platform.js';
 
-const VERBS = ['decoders', 'dispatcher', 'follow', 'same'];
+const VERBS = ['decoders', 'dispatcher', 'follow', 'slice', 'same'];
 const SPARE = 0.1; // Of what a question may use: what a core may hold before it
 const NOWHERE = 2 ** 32 - 1; // For a group of a pattern that found nothing
 let known = { at: null, module: null }; // The core that was read last
@@ -40,7 +40,7 @@ function begun(at) {
     [known, idle] = [{ at, module: new WebAssembly.Module(readCore(at)) }, null];
   }
   let places = [];
-  // What is worked on: { traces: [{ steps, ended, isStopped }], goesOn, asks }
+  // What is worked on: { traces: [{ steps, ended, isStopped }], goesOn, asks, does }
   const work = { now: null };
   const read = (from, size, kind) => Buffer.from(exports.memory.buffer, from >>> 0, size >>> 0).toString(kind);
   const { exports } = new WebAssembly.Instance(known.module, {
@@ -77,6 +77,7 @@ function begun(at) {
         places = numbersOf(fields);
         return places.length;
       },
+      does: (from, size) => work.now.does(Buffer.from(exports.memory.buffer, from >>> 0, size >>> 0)),
       found(to) {
         new Uint32Array(exports.memory.buffer, to >>> 0, places.length).set(places);
         places = [];
@@ -94,8 +95,9 @@ const answerOf = ({ exports }, size) =>
   Buffer.from(new Uint8Array(exports.memory.buffer, exports.answered() >>> 0, Math.abs(size)));
 /**
  * { answer, ended } of the core to a question, or { why } it gave none. `question`: bytes. `steps`: those of the trace.
- * `stages`: for whoever waits, what each walk through the trace is called. `ended`: words for where it stopped early.
- * `asks`: is asked about each text that is handed out, see followFrom() of src/core.js.
+ * `stages`: for whoever waits, what each walk through the trace is called, or { behind } for work that comes after
+ * them: an end there gives no answer and throws. `ended`: words for where it stopped early. `asks` is asked about each
+ * text that is handed out, see followFrom() of src/core.js, and `does` hears what sliceFrom() there explains.
  */
 export function askCore(...question) {
   const said = ask(...question);
@@ -106,7 +108,7 @@ export function askCore(...question) {
   }
   return said;
 }
-function ask(verb, question, steps, stages, asks) {
+function ask(verb, question, steps, stages, { asks, does } = {}) {
   const place = coreAt();
   if (!place) return { why: 'there is no c1-core.wasm' };
   try {
@@ -123,9 +125,12 @@ function ask(verb, question, steps, stages, asks) {
       core.now = {
         traces: [trace],
         asks,
+        does,
         goesOn(look, where, bytes) {
-          if (look !== last) begins(stages[(last = look)]);
-          const isGoing = goesOn(where, bytes);
+          const { behind } = stages[look];
+          if (look !== last) begins(behind ?? stages[look]);
+          last = look;
+          const isGoing = behind ? goesOn.behind(behind, bytes) : goesOn(where, bytes);
           if (!isGoing) trace.isStopped = wasStopped();
           return isGoing;
         },

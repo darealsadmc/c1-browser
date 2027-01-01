@@ -255,7 +255,7 @@ impl Texts {
 }
 
 /// The signs of `SIGNS` in src/step-check.js, in the order of `SIGNS` below.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Sign {
     Add,
     Subtract,

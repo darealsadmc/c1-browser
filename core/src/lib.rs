@@ -67,6 +67,11 @@ pub fn follow(question: &[u8], host: &dyn Host) -> Result<Vec<u8>, Fault> {
     taint::follow::follow(question, host)
 }
 
+/// The calculations behind a text or bytes that a script handed out.
+pub fn slice(question: &[u8], host: &dyn Host) -> Result<Vec<u8>, Fault> {
+    taint::slice::slice(question, host)
+}
+
 /// What each instruction of a VM did, or nothing if none ran. src/core.js writes the question.
 pub fn lift(question: &[u8], host: &dyn Host) -> Result<Option<(formula::Formulas, lifted::Lifted)>, Fault> {
     walk::search::lifted(question, host)

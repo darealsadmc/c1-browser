@@ -75,6 +75,15 @@ pub(super) struct Target {
     pub facts: Facts,
     pub receiver: Option<Of>,
     pub given: Vec<Of>,
+    /// The last one is a list of arguments, which is not known entry by entry.
+    pub is_spread: bool,
+    /// The same as the script wrote it, where that is another thing: the last one is a list of arguments.
+    pub as_given: Option<Vec<Of>>,
+}
+impl Target {
+    pub fn ends_in_list(&self) -> bool {
+        self.is_spread || self.as_given.is_some()
+    }
 }
 pub(super) struct Regex {
     pub source: Vec<u16>,
@@ -120,6 +129,7 @@ pub(super) struct Entry {
 /// A bytecode without a formula, until it is known what it gave
 #[derive(Clone)]
 pub(super) struct Opaque {
+    pub constructs: bool,
     pub instruction: crate::walk::code::Instruction,
     pub node: Of,
     pub outputs: std::ops::Range<Slot>,
@@ -222,6 +232,8 @@ pub struct Taint {
     pub(super) over: Table<Holder, Vec<Over>>,
     /// What a reading chose the object for that this one lies in, and where that wrote something
     pub(super) around: Table<Holder, (Of, Option<Key>)>,
+    /// Object -> the ones that a reading took it out of, and that reading
+    pub(super) chosen: Table<Holder, Vec<(Val, Of)>>,
     /// Objects of which nobody knows whether something was written to them
     pub(super) shared: Those<Holder>,
     /// The same parts of a number give the same node each time.
@@ -258,6 +270,8 @@ pub struct Taint {
     /// The step in which the script wrote a field, or without a name in which it made the object
     pub(super) written: Table<(Holder, Option<Key>), u64>,
     pub(super) vm: Option<super::vm::Vm>,
+    /// What happened to values and objects, if the calculations behind something are asked for
+    pub(super) history: Option<Box<super::history::History>>,
     pub(super) finds: Finder,
 }
 
@@ -315,6 +329,7 @@ impl Taint {
             counts: Table::default(),
             over: Table::default(),
             around: Table::default(),
+            chosen: Table::default(),
             shared: Those::default(),
             joined: Default::default(),
             splitting: Those::default(),
@@ -341,6 +356,7 @@ impl Taint {
             runs: Default::default(),
             written: Table::default(),
             vm,
+            history: None,
             finds,
         }
     }
@@ -360,9 +376,11 @@ impl Taint {
         all.extend(self.symbols.values().chain(self.caught.values()).chain(self.counts.values()));
         all.extend(self.touched.values().flat_map(|touched| [touched.whole, touched.entry]));
         all.extend(self.together.iter().flat_map(|one| one.node.into_iter().chain(one.entry.map(|(entry, _)| entry))));
+        all.extend(self.history.iter().flat_map(|history| history.nodes()));
         all.extend(self.thrown);
         all.extend(self.over.values().flatten().map(|over| over.by));
         all.extend(self.around.values().map(|(by, _)| *by));
+        all.extend(self.chosen.values().flatten().map(|(_, by)| *by));
         for one in &self.running {
             all.extend(one.spread);
             match &one.each {
@@ -411,7 +429,7 @@ impl Taint {
             }
         }
         if let Some(target) = targets.get(&n) {
-            for of in target.given.iter().chain(&target.receiver) {
+            for of in target.given.iter().chain(&target.receiver).chain(target.as_given.iter().flatten()) {
                 self.store.mark(*of, left);
             }
         }
@@ -436,6 +454,9 @@ impl Taint {
             starts,
         } = &mut self.notes;
         when.swept(nodes);
+        if let Some(history) = &mut self.history {
+            history.swept(nodes, &self.store);
+        }
         step.swept(nodes);
         flags.swept(nodes);
         by.swept(nodes);
@@ -797,7 +818,8 @@ impl<'a> At<'_, '_, 'a> {
         self.id(v).is_some_and(|id| self.t.born.contains(&id))
     }
     pub fn count_of(&self, v: Val) -> Option<Of> {
-        self.t.counts.get(&self.id(v)?).copied()
+        let of_list = self.t.counts.get(&self.id(v)?).copied();
+        of_list.or_else(|| self.t.raw.length_from(&self.view(v)?))
     }
     pub fn running(&mut self) -> &mut Running {
         if self.t.running.is_empty() {

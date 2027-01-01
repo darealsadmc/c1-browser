@@ -8,16 +8,16 @@ pub struct Facts(u32);
 const LISTS: [(Facts, &str); 14] = [
     (
         Facts::PASSES,
-        "[Symbol.iterator] abs acos acosh apply Array asin asinh assign at atan atan2 atanh atob bind Boolean btoa \
-         call cbrt ceil charAt charCodeAt clz32 codePointAt concat cos cosh decode decodeURI decodeURIComponent encode \
-         encodeInto encodeURI encodeURIComponent endsWith entries escape every exec exp expm1 filter find findIndex \
-         findLast findLastIndex flat flatMap floor forEach freeze from fromCharCode fromCodePoint fromEntries fround \
-         get has hasOwn hasOwnProperty hypot imul includes indexOf isArray isFinite isInteger isNaN isSafeInteger join \
-         keys lastIndexOf log log10 log1p log2 map match matchAll max min normalize Number Object of padEnd padStart \
-         parse parseFloat parseInt pow reduce reduceRight repeat replace replaceAll round seal search sign sin sinh \
-         slice some split sqrt startsWith String stringify subarray substr substring tan tanh test toFixed toLowerCase \
-         toPrecision toReversed toSorted toSpliced toString toUpperCase trim trimEnd trimStart trunc unescape valueOf \
-         values with",
+        "[Symbol.iterator] abs acos acosh apply Array asin asinh asIntN assign asUintN at atan atan2 atanh atob \
+         BigInt bind Boolean btoa call cbrt ceil charAt charCodeAt clz32 codePointAt concat cos cosh decode decodeURI \
+         decodeURIComponent encode encodeInto encodeURI encodeURIComponent endsWith entries escape every exec exp \
+         expm1 filter find findIndex findLast findLastIndex flat flatMap floor forEach freeze from fromCharCode \
+         fromCodePoint fromEntries fround get has hasOwn hasOwnProperty hypot imul includes indexOf isArray isFinite \
+         isInteger isNaN isSafeInteger join keys lastIndexOf log log10 log1p log2 map match matchAll max min \
+         normalize Number Object of padEnd padStart parse parseFloat parseInt pow reduce reduceRight repeat replace \
+         replaceAll round seal search sign sin sinh slice some split sqrt startsWith String stringify subarray substr \
+         substring tan tanh test toFixed toLowerCase toPrecision toReversed toSorted toSpliced toString toUpperCase \
+         trim trimEnd trimStart trunc unescape valueOf values with",
     ),
     (Facts::PROMISES, "all allSettled any race reject resolve try withResolvers"),
     (
