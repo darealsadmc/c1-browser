@@ -140,6 +140,44 @@ test('the length of an object does not grow with its entries', options, async ()
   assert.equal(reading.state, 'assumed', source);
   assert.match(source, /length": 2 \/\* assumed/, source);
 });
+
+// `[a, b]` and `[...arguments]` are the same for two arguments and for no other number.
+const ONE_NUMBER = /f\d+ being called with 2 arguments, which mem is made of/;
+const EITHER = [
+  'the rest of the arguments',
+  'a spread copy',
+  'a spread copy beside parameters',
+  'a list of two parameters',
+  'an object with entries',
+];
+for (const name of EITHER)
+  for (const [calls, isSaid] of [
+    [TWICE, true],
+    [CALLS, false],
+    ["f(x, y) + ',' + f(x)", false],
+  ])
+    test(`${name}, and it says whether one number of arguments was all there was: ${calls}`, options, async () => {
+      const kind = { ...KINDS[name], calls };
+      const found = await read(kind, [3, 4, 5, 6]);
+      const { reading, source } = found;
+      assert.equal(String(runInNewContext(source)), String(runInNewContext(machine(kind, [3, 4, 5, 6]))), source);
+      assert.equal(ONE_NUMBER.test(reading.assumed?.join()), isSaid, `${reading.assumed}\n${source}`);
+      if (!isSaid) isRight(kind, [3, 4, 5, 6], found);
+    });
+const PARTS = {
+  'two of three parameters': [{ head: 'a, b, d', regs: '[b, d]', calls: "f(x, y, 3) + ',' + f(y, x, 4)" }, 3],
+  'one parameter': [{ head: 'a', regs: '[a]', calls: "f(x) + ',' + f(y)" }, 1],
+};
+for (const [name, [kind, count]] of Object.entries(PARTS))
+  test(`a list of ${name} says with how many arguments it was recorded`, options, async () => {
+    const { reading, source } = await read(kind, [3, 4, 6]);
+    const said = `being called with ${count} argument${count > 1 ? 's' : ''}, which mem is made of`;
+    assert.ok(reading.assumed?.join().includes(said), `${reading.assumed}\n${source}`);
+  });
+test('a list of its own says nothing of the number of arguments', options, async () => {
+  const { reading, source } = await read({ head: 'a', regs: '[]', calls: TWICE }, [7, 4, 3, 6]);
+  assert.doesNotMatch(String(reading.assumed), /being called with/, source);
+});
 // What the code of the interpreter says itself is no guess.
 test('the first value of a variable of the interpreter is certain', options, async () => {
   const { reading, source } = await read(KINDS['the rest of the arguments'], [4, 4, 5, 6]);
