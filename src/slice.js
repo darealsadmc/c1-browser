@@ -4,7 +4,7 @@
 // count.
 import { allCallsIn, callsIn, differentIn, isFailed, isSampled } from './counts.js';
 import { functionKey, isStep, stackGroups } from './execution.js';
-import { fnOf, host, opOf, reading, resultOf, targetOf } from './names.js';
+import { answerOf, fnOf, host, opOf, reading, resultOf, targetOf } from './names.js';
 import { mostTelling, partyOf } from './parties.js';
 
 const byText = (a, b) => (a < b ? -1 : Number(a > b));
@@ -86,7 +86,7 @@ export const VIEWS = {
         url: list[0].url,
         party: partyOf(list[0].url, site),
         requests: list.length,
-        status: sorted(list.map((i) => String(i.error ?? i.status ?? 'pending'))),
+        status: sorted(list.map((i) => answerOf(i).told || 'pending')),
         up: sum(list, (i) => i.sent),
         down: sum(list, (i) => i.received),
         bodies: sorted(list.map((i) => uploads.get(i.id)).filter(Boolean)),

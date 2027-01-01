@@ -11,6 +11,9 @@ const lines = (text) =>
       return [l.slice(0, i), l.slice(i + 2)];
     });
 
+// What Chromium says when a server does not open a WebSocket. Its code is recorded nowhere else.
+const REFUSED = /^Error during WebSocket handshake: Unexpected response code: (\d{3})$/;
+
 class Body {
   parts = [];
   size = 0;
@@ -111,6 +114,8 @@ export class Wire {
         this.#open.delete(f.task);
         r.socket = (r.socket ?? new Socket()).end(f.total, f.count);
         r.closed = { code: f.flags, reason: f.reason?.toString('utf8') ?? '' };
+        const code = f.result && REFUSED.exec(r.closed.reason)?.[1];
+        if (code && hop && hop.status === undefined) Object.assign(hop, { status: Number(code), isRefused: true });
         r.sent.end(0);
         r.got.end(0);
         done.push(finish(r, f.result, time));

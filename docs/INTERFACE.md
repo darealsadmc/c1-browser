@@ -67,6 +67,10 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
   head changes its width. `interface/columns.js` remembers both for each table. `TSV` copies all rows with the chosen columns. `JSONL` copies the exact rows of `src/slice.js` for the chosen time: fixed fields and order, with the
   units and the window in the first line. The command `slice` gives the same.
 - Drag a stretch of time and press `Set A`, drag another one, and `Diff A → selection` lists what came, went and changed.
+- A request has a code and a network error apart, and both are said, the code first: `403 ERR_FAILED` (`answerOf` in `src/names.js`). Errors have
+  the names of Chromium (`src/net-errors.js`, made by `tools/net-errors.js` at an update of the engine); names of codes are the standard ones, as
+  a recording has only the number. Not known, and never guessed: why a request ended with `ERR_FAILED`, which Chromium writes when it refused
+  the answer to the page as well as when the page gave up; and requests that never reached the network, such as those a CSP stopped.
 - `src/parties.js` says whose host it is: first party, challenge, ads, analytics, delivery, or only third party. `party:ads` filters.
 - Numbers of calls are least numbers and carry `≥`: the engine writes its counter at the 1st, 2nd, 4th, 8th call. The last
   number follows a second later, and `calls_are` of the API rows says `exact` where it arrived; the sign does not follow that yet.

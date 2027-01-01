@@ -5,7 +5,7 @@ import { BodyView, note } from './body-view.js';
 import { asCurl, asFetch, plainJson } from './copy.js';
 import { asCmd, asPowerShell } from './copy-windows.js';
 import { isInside, step } from './field-way.js';
-import { bytes, count, el, failure } from './format.js';
+import { answerOf, bytes, count, el } from './format.js';
 import { aroundTheGap } from './frames.js';
 import { cookiesSent } from './cookie-lines.js';
 import { cookiesSet, timeOf } from './request-parts.js';
@@ -20,7 +20,6 @@ const button = (text, onclick, more = {}) => el('button', { class: 'plain', type
 const pairsOf = (list, open) =>
   el('dl', {}, ...list.flatMap(([k, v, events]) => [el('dt', {}, k), el('dd', {}, v, note({ events }, open))]));
 const orNone = (list) => (list.length ? pairsOf(list) : none());
-const isBad = (item) => !!item.error || item.status >= 400;
 
 function address(url) {
   const u = URL.parse(url);
@@ -119,7 +118,7 @@ export function requestView(item, { app, ask, choose, close, facts, own }) {
     button('Copy URL', (e) => app.copy(item.url, e.target)),
   );
   const side = button('', () => app.arrange(), { class: 'icon arrange', title: 'Request below the list or beside it', 'aria-label': 'Change arrangement' }); // prettier-ignore
-  const came = String(failure(item) ?? item.status ?? 'pending');
+  const { state, full } = answerOf(item);
   const head = el(
     'header',
     { class: 'request-head' },
@@ -128,7 +127,7 @@ export function requestView(item, { app, ask, choose, close, facts, own }) {
       'span',
       { class: 'labels' },
       el('strong', {}, item.method),
-      el('strong', { class: isBad(item) ? 'bad' : undefined, title: came }, came),
+      el('strong', { 'data-state': state, title: full || undefined }, full || 'pending'),
     ),
     el('span', { class: 'address', title: item.url }, ...address(item.url)),
     el(
@@ -189,11 +188,7 @@ export function requestView(item, { app, ask, choose, close, facts, own }) {
       response,
       'Raw',
       answered.length ? 1 : 0,
-      rawOf(
-        [String(item.status ?? failure(item) ?? ''), ...answered.map(([k, v]) => `${k}: ${v}`)],
-        b.body,
-        lost(item),
-      ),
+      rawOf([answerOf(item).full, ...answered.map(([k, v]) => `${k}: ${v}`)], b.body, lost(item)),
     );
     if (frames) {
       const list = b.messages ?? [];

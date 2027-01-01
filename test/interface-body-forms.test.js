@@ -78,7 +78,7 @@ test(
     assert.match(raw, /^POST https:\/\/shop\.example\/form\?tag=x%20y&tag=z&empty=\n/);
     assert.ok(raw.includes('\nx-kind: one\n') && raw.endsWith(`\n\n${FORM}`), raw);
     await click(the(`${HALF[1]} [role="tab"]`, 'Raw'));
-    assert.ok((await shows(`${GOT} pre`, /^200\n/)).endsWith(`x-served: here\n\n${CODE}`));
+    assert.ok((await shows(`${GOT} pre`, /^200 OK\n/)).endsWith(`x-served: here\n\n${CODE}`));
 
     // A script is laid out, coloured, and folds.
     await click(the(`${HALF[1]} [role="tab"]`, 'Body'));

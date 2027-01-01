@@ -10,6 +10,7 @@ import { Ahead } from './ahead.js';
 import { EngineItems } from './engine.js';
 import { Flows } from './flows.js';
 import { markOf } from './leave-out.js';
+import { errorOf } from './names.js';
 import { Peers } from './peers.js';
 import {
   HiddenPlaces,
@@ -610,7 +611,8 @@ export class Session {
       done: true,
       took: Math.max(0, at - item.at),
       received: socket ? item.received : body.bytes.length,
-      ...(error && { error: `net error ${error}` }),
+      ...(error && { error: errorOf({ error: `net error ${error}` }).told }),
+      ...(hops.at(-1)?.isRefused && { status: hops.at(-1).status }),
       ...(socket && { closed: socket.closed, messages: socket.messages.length }),
       ...(!socket && !body.whole && { cut: true, ...(body.missing && { missing: body.missing }) }),
       ...(unfinished && { unfinished }),

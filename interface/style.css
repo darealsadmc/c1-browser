@@ -382,7 +382,7 @@ pre.dump { white-space: pre; }
 
 /* A request: what it was and what came back beside its whole address, then what was sent beside what came back. */
 .request-head { display: grid; flex: none; grid-template: "labels address acts arrange close" auto / auto minmax(0, 1fr) auto auto auto; align-items: start; gap: 6px 10px; min-height: 52px; padding: 6px 8px 6px 14px; border-bottom: 1px solid var(--rule); }
-.labels { display: grid; grid-area: labels; gap: 4px; min-width: 72px; max-width: 180px; }
+.labels { display: grid; grid-area: labels; gap: 4px; min-width: 72px; max-width: 260px; }
 .labels > * { height: 18px; padding: 0 7px; overflow: hidden; border-radius: 4px; background: var(--raise); font: 600 11px/18px "Cascadia Code", "Cascadia Mono", Consolas, monospace; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
 .address { grid-area: address; align-self: center; max-height: 64px; overflow: auto; font: var(--code); line-height: 16px; overflow-wrap: anywhere; }
 .url-scheme, .url-query { color: var(--soft); }
@@ -490,7 +490,10 @@ body:not(.below) .arrange::before { transform: rotate(-90deg); }
   .halves > .got, .halves > .third { border-left: 0; border-top: 1px solid var(--rule); }
 }
 @media (max-width: 899px) {
-  .request-head { grid-template: "back back" auto "labels address" auto "acts acts" auto / auto minmax(0, 1fr); padding: 0 0 6px; }
+  .request-head { grid-template: "back labels" auto "address address" auto "acts acts" auto / auto minmax(0, 1fr); padding: 0 0 6px; }
+  .request-head .back { height: 18px; margin-left: -8px; }
+  .labels { display: flex; max-width: none; }
+  .labels > :last-child { min-width: 0; }
   .acts { flex-direction: column; align-items: start; margin-left: -8px; }
   .halves { display: block; margin: 0 -14px; }
   .halves > .edge { display: none; }

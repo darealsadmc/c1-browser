@@ -1,6 +1,8 @@
 // How numbers, places in code and events are written, the same on the C1 page, in exports and for agents. Only text,
 // in no language of
 // this computer.
+import { NET_ERRORS } from './net-errors.js';
+
 export const bytes = (n) => {
   if (n < 1000) return `${n} B`;
   return n < 1e6 ? `${(n / 1e3).toFixed(1)} KB` : `${(n / 1e6).toFixed(1)} MB`;
@@ -54,22 +56,54 @@ export function codeName({ id, url, kind, inline, line, column, maker }) {
 }
 // The code a function belongs to, without its place.
 export const fileOf = (who) => (who.inline ? `${INLINE} ${file(who.url)}` : file(who.url, who.script));
-// What Chromium's most common network error numbers mean.
-const ERRORS = {
-  '-2': 'failed',
-  '-3': 'cancelled',
-  '-7': 'timed out',
-  '-20': 'blocked by the browser',
-  '-21': 'network changed',
-  '-27': 'blocked by its answer',
-  '-100': 'connection closed',
-  '-101': 'connection reset',
-  '-102': 'connection refused',
-  '-105': 'name not found',
-  '-106': 'offline',
-  '-118': 'connection timed out',
-};
-export const failure = (item) => item.error && (ERRORS[/-\d+/.exec(item.error)?.[0]] ?? item.error);
+// The standard names of codes. A recording has only the number: HTTP/2 and 3 send no name.
+const CODES = `100 Continue,101 Switching Protocols,103 Early Hints,200 OK,201 Created,202 Accepted,
+203 Non-Authoritative Information,204 No Content,205 Reset Content,206 Partial Content,300 Multiple Choices,
+301 Moved Permanently,302 Found,303 See Other,304 Not Modified,307 Temporary Redirect,308 Permanent Redirect,
+400 Bad Request,401 Unauthorized,402 Payment Required,403 Forbidden,404 Not Found,405 Method Not Allowed,
+406 Not Acceptable,407 Proxy Authentication Required,408 Request Timeout,409 Conflict,410 Gone,411 Length Required,
+412 Precondition Failed,413 Content Too Large,414 URI Too Long,415 Unsupported Media Type,416 Range Not Satisfiable,
+417 Expectation Failed,421 Misdirected Request,422 Unprocessable Content,423 Locked,424 Failed Dependency,425 Too Early,
+426 Upgrade Required,428 Precondition Required,429 Too Many Requests,431 Request Header Fields Too Large,
+451 Unavailable For Legal Reasons,500 Internal Server Error,501 Not Implemented,502 Bad Gateway,503 Service Unavailable,
+504 Gateway Timeout,505 HTTP Version Not Supported,507 Insufficient Storage,508 Loop Detected,
+511 Network Authentication Required`;
+const CODE_NAMES = new Map(CODES.split(/,\s*/).map((one) => [Number(one.slice(0, 3)), one]));
+const ERROR_NUMBERS = new Map([...NET_ERRORS].map(([number, name]) => [name, number]));
+/**
+ * The network error of a request: { name, told, number }. `told` is what agents and files get: net::ERR_FAILED. Our
+ * recorder writes the number, and the debugging interface the name or one of its own words, which stays as it is.
+ */
+export function errorOf({ error }) {
+  if (!error) return undefined;
+  const given = Number(/^net error -(\d+)$/.exec(error)?.[1]);
+  const name = NET_ERRORS.get(given) ?? /^net::ERR_(\w+)/.exec(error)?.[1];
+  const number = given || ERROR_NUMBERS.get(name);
+  return {
+    name: name ? `ERR_${name}` : error,
+    told: name ? `net::ERR_${name}` : error,
+    number: number && -number,
+  };
+}
+/**
+ * What came back for a request. A code and an error can both be there: an answer that the page was not given, or that
+ * broke off. `code`: for a narrow column. `state`: 1xx to 5xx, error, pending or unfinished. `text`, `told` and `full`:
+ * both in short, as agents get it, and with the name of the code; empty when nothing came.
+ */
+export function answerOf(item) {
+  const { status, unfinished } = item;
+  const error = errorOf(item);
+  const without = error ? 'error' : unfinished ? 'unfinished' : 'pending';
+  const all = (...parts) => [...parts, unfinished && 'not ended'].filter(Boolean);
+  return {
+    code: String(status || (error?.number ?? (without === 'pending' ? '…' : '—'))),
+    state: status ? `${Math.floor(status / 100)}xx` : without,
+    error,
+    text: all(status, error?.name).join(' '),
+    told: all(status, error?.told).join(' '),
+    full: all(CODE_NAMES.get(status) ?? status, error?.name).join(' · '),
+  };
+}
 const spoken = (name) =>
   name
     .replace(/^V8/, '')
@@ -151,7 +185,7 @@ const RESULT = {
   take: gave,
   send: (i) =>
     [
-      failure(i) ?? i.status ?? 'pending',
+      answerOf(i).text || 'pending',
       i.holds,
       i.sent ? `↑${bytes(i.sent)}` : '',
       i.received ? `↓${bytes(i.received)}` : '',
