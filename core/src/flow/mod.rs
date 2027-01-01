@@ -4,6 +4,7 @@
 pub mod algorithm_list;
 pub mod algorithm_runs;
 pub mod algorithms;
+mod by_place;
 pub mod carried;
 pub mod fold;
 pub mod frames;
@@ -20,6 +21,7 @@ pub mod shorten;
 pub mod structure;
 
 use crate::formula::F;
+use crate::walk::place::Set;
 
 /// The name of a block or a function, as a text of `Formulas`
 pub type Id = u32;
@@ -125,9 +127,9 @@ pub struct Function {
 
 /// The addresses of all of them, each once
 pub fn made_of(parts: &[&[f64]]) -> Vec<f64> {
-    let mut all = Vec::new();
+    let (mut all, mut seen) = (Vec::new(), Set::default());
     for address in parts.iter().flat_map(|part| part.iter()) {
-        if !all.contains(address) {
+        if seen.insert(address.to_bits()) {
             all.push(*address);
         }
     }

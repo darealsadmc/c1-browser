@@ -383,6 +383,10 @@ impl Formulas {
     pub fn change(&mut self, f: F, mut make: impl FnMut(&mut Self, F) -> F) -> F {
         let mut now = Table::default();
         for one in self.within(f) {
+            if self.parts(one).all(|part| now[&part] == part) {
+                now.insert(one, make(self, one));
+                continue;
+            }
             let kind = self.nodes[one as usize].kind;
             let items: Vec<Item> = self
                 .items(one)

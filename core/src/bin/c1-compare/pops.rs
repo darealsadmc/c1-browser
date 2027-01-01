@@ -30,7 +30,7 @@ pub fn told_all(all: &mut Formulas, line: &str) -> Told<()> {
     let mut is_safe = Pops::of(all, program.functions.iter().flat_map(|one| &one.blocks));
     let mut popped = Vec::new();
     for b in program.functions.iter_mut().flat_map(|one| &mut one.blocks) {
-        let body = pushes(&mut Places::new(all, HashSet::new(), HashSet::new(), Box::new(|_, _, _| false)), &b.body);
+        let body = pushes(&mut Places::new(all, HashSet::new(), HashSet::new(), None), &b.body);
         b.body = pops(all, body, &mut is_safe);
         popped.push(Program::told_body(all, &b.body));
     }

@@ -49,7 +49,7 @@ use c1_core::flow::held::with_held;
 use c1_core::flow::letters::pushes;
 use c1_core::flow::live::interfaces;
 use c1_core::flow::order::join;
-use c1_core::flow::places::Places;
+use c1_core::flow::places::{Places, ShowsSame};
 use c1_core::flow::structure::{structure, Code, Condition, Label};
 use c1_core::flow::{Block, End, Function, Id, Last, Statement};
 use c1_core::formula::evaluate::Moment;
@@ -457,7 +457,9 @@ fn shortened(all: &mut Formulas, line: &str) -> Told<()> {
         effects.push((formula(all, to)?, formula(all, f)?));
     }
     let main = all.word("main");
-    let mut places = Places::new(all, own, shared, Box::new(move |_, a, b| same.contains(&a) && same.contains(&b)));
+    let has_views = !same.is_empty();
+    let is_view: ShowsSame = Box::new(move |_, a, b| same.contains(&a) && same.contains(&b));
+    let mut places = Places::new(all, own, shared, Some(is_view).filter(|_| has_views));
     places.see(functions.iter().flat_map(|one| &one.blocks).flat_map(|b| &b.body));
     let mut helpers = 100;
     let order = places.in_order(&effects, &mut |all| {
