@@ -31,10 +31,14 @@ fn can_see(s: &State, n: N, inside: &HashMap<Holder, Vec<Holder>>, is_one: impl 
     }
     false
 }
+// Whether two keys name one place of a list. 7 and the text '7' do, and so does NaN, which is not equal to itself.
 fn is_same_place(s: &mut State, a: Val, b: Val) -> bool {
     match (a, b) {
-        (Val::Number(a), Val::Number(b)) => a == b,
-        (Val::Text(a), Val::Text(b)) => s.texts.is_equal(a, b),
+        (Val::Number(a), Val::Number(b)) => a == b || a.is_nan() && b.is_nan(),
+        (Val::Number(_) | Val::Text(_), Val::Number(_) | Val::Text(_)) => {
+            let [a, b] = [a, b].map(|v| s.texts.text_of(v));
+            s.texts.is_equal(a, b)
+        }
         _ => is_it(a, b),
     }
 }
