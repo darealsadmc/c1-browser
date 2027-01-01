@@ -112,6 +112,7 @@ impl Lift<'_> {
         let Val::Number(pc) = s.v(key) else { return };
         if self.is_first {
             self.about.functions.refuse_running(s);
+            self.incoming.stands_at(s, key);
         }
         // Behind a call that left the VM, the interpreter that runs now is another one.
         let frame = self.run.map(|run| self.runs[run].frame).filter(|_| self.step.is_some());
