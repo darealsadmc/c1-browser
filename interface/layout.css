@@ -39,7 +39,8 @@
 }
 @media (min-width: 900px) {
   body { grid-template: auto minmax(0, 1fr) auto auto / auto auto minmax(0, 1fr) auto auto; }
-  body > header { grid-area: 1 / 2 / 2 / -1; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); align-items: center; }
+  body > header { grid-area: 1 / 2 / 2 / -1; grid-template-columns: auto minmax(0, 1fr); align-items: center; }
+  #site { flex: none; width: 260px; }
   #stopped, #back { grid-column: 1 / -1; }
   #tabs:not(.folded) { width: 172px; padding: 10px 8px; }
   #nav { grid-area: 2 / 2 / 4 / 3; width: var(--nav, 260px); }

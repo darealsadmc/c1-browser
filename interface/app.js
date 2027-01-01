@@ -1103,6 +1103,7 @@ function draw() {
   const began = performance.now();
   drawSites();
   drawState();
+  $('state').dataset.recorder = broken || trouble ? 'bad' : status?.recording ? 'on' : 'off';
   drawStops();
   drawAgent();
   if (!$('filter-panel').hidden) filterPanel.follow(app.state.query);
@@ -1121,6 +1122,7 @@ function draw() {
   inSight = choice;
   if (owed.length) payHeights();
   findChosen();
+  drawPlace();
   cost = performance.now() - began;
   followAgent();
 }
@@ -1551,6 +1553,7 @@ function choose(id) {
   box.hidden = !id;
   arranged();
   if (id) lose();
+  else later(0); // Its row is no longer the chosen one
   if (id && docked() && !items[id - 1]?.who) code.follow();
   if (id) detail(box, items[id - 1], { app, ask, choose, item: (id) => items[id - 1], close: () => choose(null) });
   arrive();
@@ -1659,8 +1662,26 @@ function findChosen() {
   if (turnedAt > lostAt) return;
   for (const [name, { rows, attributes }] of app.grids) {
     const at = rows.findIndex((r) => attributes?.(r)?.chosen);
-    if (at >= 0 && $('view').querySelector(`[data-grid="${name}"]`)) return reveal(name, at);
+    if (at >= 0 && $('view').querySelector(`[data-grid="${name}"]`)) {
+      placed = at;
+      return reveal(name, at);
+    }
   }
+}
+// The last line says which row of the table is chosen, and how many there are. A long table is not searched at each
+// drawing: there the row stays where it was found, or is not named.
+const LONG = 20_000;
+let placed = -1;
+function drawPlace() {
+  const [table, other] = $('view').querySelectorAll('[data-grid]'); // Of several none is the one that is meant
+  const { rows, attributes } = (!other && app.grids.get(table?.dataset.grid)) || {};
+  const isChosen = (row) => !!row && !!attributes?.(row)?.chosen;
+  if (rows && !isChosen(rows[placed])) placed = rows.length < LONG ? rows.findIndex(isChosen) : -1;
+  $('place').textContent = rows
+    ? placed < 0
+      ? plural(rows.length, 'row')
+      : `row ${count(placed + 1)} of ${count(rows.length)}`
+    : '';
 }
 // Up and down go through the table the chosen row is in.
 function step(by) {

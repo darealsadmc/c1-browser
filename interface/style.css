@@ -24,7 +24,8 @@
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-body { margin: 0; height: 100vh; display: grid; grid-template: auto minmax(0, 1fr) auto / auto minmax(0, 1fr); background: var(--page); color: var(--ink); font: var(--text); }
+/* Heights that several rules need: a row, which is ROW in grid.js, the line above a table, its head and the last line. */
+body { --row: 24px; --bar: 30px; --head: 24px; --foot: 24px; margin: 0; height: 100vh; display: grid; grid-template: auto minmax(0, 1fr) auto / auto minmax(0, 1fr); background: var(--page); color: var(--ink); font: var(--text); }
 h2, h3, p, ol, ul, dl, dd { margin: 0; padding: 0; }
 ol, ul { list-style: none; }
 h2 { font: var(--title); }
@@ -66,7 +67,7 @@ button { cursor: pointer; border: 0; background: none; padding: 0; text-align: l
 .cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 code, .mono, #find { font: var(--code); }
 
-header { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px 12px; padding: 8px 12px; background: var(--card); }
+header { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px 12px; padding: 5px 12px; background: var(--card); }
 .bar { display: flex; gap: 6px; }
 #site { flex: 1; font-weight: 600; }
 #find { flex: 1; }
@@ -78,7 +79,7 @@ header { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px 12px; pa
   .bar:has(> #find:focus) > select { display: none; }
 }
 #strip { position: relative; display: flex; align-items: center; gap: 6px; grid-column: 1 / -1; }
-#strip canvas { flex: 1; min-width: 0; height: 24px; cursor: crosshair; }
+#strip canvas { flex: 1; min-width: 0; height: 20px; cursor: crosshair; }
 #head { order: 1; font: var(--code); }
 /* The filter as rows */
 #filter-panel { grid-column: 1 / -1; }
@@ -102,26 +103,39 @@ header { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px 12px; pa
 #stretches .plain { font: var(--code); font-weight: 600; }
 .is-gone { color: var(--bad); }
 .row[data-later] { opacity: 0.4; }
-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 26px; padding: 0 12px; color: var(--soft); font-size: 12px; background: var(--card); }
+/* The last line: the recorder, the place in the table, and what can be done with the recording. */
+footer { display: flex; align-items: center; gap: 12px; height: var(--foot); padding: 0 12px; color: var(--soft); background: var(--card); border-top: 1px solid var(--rule); }
+#state { flex: 1 1 0; }
+#state::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 7px; border: 1px solid var(--soft); border-radius: 50%; }
+#state[data-recorder="on"]::before { border-color: var(--good); background: var(--good); }
+#state[data-recorder="bad"]::before { border-color: var(--bad); background: var(--bad); }
+#place { flex: none; font-variant-numeric: tabular-nums; }
+footer .ends { display: flex; flex: 1 1 0; justify-content: flex-end; gap: 12px; min-width: 0; }
+footer .plain { flex: none; height: 20px; }
+@media (max-width: 500px) {
+  #place { display: none; }
+  footer .ends { flex: none; }
+}
 
 /* Charts fill in above what is already there. The page must not scroll along with them. */
 main { background: var(--card); position: relative; overflow: auto; overflow-anchor: none; }
-.toolbar { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 12px; background: var(--card); white-space: nowrap; }
+.toolbar { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 10px; height: var(--bar); padding: 0 12px; background: var(--card); white-space: nowrap; }
 .toolbar .facts { flex: 1; text-align: right; white-space: pre; font-variant-numeric: tabular-nums; }
 .chips { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; }
-.chips button { flex: none; padding: 2px 8px; border-radius: 6px; }
+.chips button { flex: none; height: 22px; padding: 0 8px; border-radius: 5px; }
 .chips button:hover { background: var(--hover); }
 .chips button[aria-pressed="true"] { background: var(--brand-wash); color: var(--brand); }
 
 /* The one table, made by grid.js. */
 .head, .row { display: grid; align-items: center; column-gap: 12px; padding: 0 12px; }
-.head { position: sticky; top: 0; z-index: 1; height: 26px; color: var(--soft); background: var(--card); border-bottom: 1px solid var(--rule); }
-.whole .head { top: 34px; }
+.head { position: sticky; top: 0; z-index: 1; height: var(--head); color: var(--soft); background: var(--card); border-bottom: 1px solid var(--rule); }
+.whole .head { top: var(--bar); }
 .head button { position: relative; display: flex; min-width: 0; white-space: nowrap; }
 .head button span { overflow: hidden; text-overflow: ellipsis; }
 .head .num { justify-content: flex-end; }
-.grip { position: absolute; top: -3px; right: -8px; width: 8px; height: 26px; cursor: col-resize; touch-action: none; }
-.grip:hover { background: linear-gradient(var(--axis), var(--axis)) center / 1px 100% no-repeat; }
+.grip { position: absolute; top: -3px; right: -10px; width: 8px; height: var(--head); cursor: col-resize; touch-action: none; background: linear-gradient(var(--rule) 0 0) center / 1px 14px no-repeat; }
+.head > :last-child .grip { background: none; }
+.grip:hover, .head > :last-child .grip:hover { background: linear-gradient(var(--axis) 0 0) center / 1px 100% no-repeat; }
 #menu { position: fixed; z-index: 10; display: flex; flex-direction: column; max-height: 80vh; padding: 5px 0; overflow: auto; background: var(--card); border: 1px solid var(--rule); border-radius: 6px; box-shadow: 0 4px 16px rgb(0 0 0 / 0.18); }
 #menu[hidden] { display: none; }
 #menu label { display: flex; align-items: center; gap: 7px; padding: 1px 12px 1px 9px; white-space: nowrap; }
@@ -132,11 +146,17 @@ main { background: var(--card); position: relative; overflow: auto; overflow-anc
 .head button:hover { color: var(--ink); }
 .head [aria-sort]::after { content: " ▾"; }
 .head [aria-sort="ascending"]::after { content: " ▴"; }
-.rows { position: relative; }
-.row { position: absolute; inset-inline: 0; height: 24px; font: var(--code); line-height: 24px; }
+/* Every other line is a little lighter. It belongs to the box and not to the rows, which come and go while one scrolls. */
+.rows { position: relative; background: linear-gradient(transparent 50%, var(--stripe, transparent) 50%) 0 0 / 100% calc(2 * var(--row)); }
+#nav .rows { background: none; }
+.row { position: absolute; inset-inline: 0; height: var(--row); font: var(--code); line-height: var(--row); }
 .row > * { overflow: hidden; text-overflow: ellipsis; white-space: pre; }
 .row:hover { background: var(--hover); }
-.row[aria-selected="true"] { background: var(--brand-wash); }
+/* The chosen row has one colour from edge to edge, and one for all that is in it. */
+.row[aria-selected="true"] { background: var(--chosen, var(--brand-wash)); color: var(--on-chosen, var(--ink)); }
+.row[aria-selected="true"] :not(select, option) { color: inherit; }
+.row[aria-selected="true"] :is(.barred i, .fall) { background: currentColor; }
+.row[aria-selected="true"] mark { background: none; text-decoration: underline; }
 .row[data-id], .row[data-script], .row[data-api], .row[data-query] { cursor: default; }
 .num { text-align: right; font-variant-numeric: tabular-nums; }
 .none { padding: 3px 12px; }
@@ -283,7 +303,7 @@ pre.dump { white-space: pre; }
 #detail .stretch th:first-child { width: 20px; }
 #detail .stretch th:last-child { width: 46%; }
 #detail .chips { margin: 6px 0; }
-.everywhere { display: flex; gap: 4px; padding: 5px 12px; }
+.everywhere { display: flex; gap: 4px; padding: 2px 12px; }
 .everywhere input { flex: 1; min-width: 0; height: 26px; font: var(--code); }
 .everywhere [aria-pressed="true"] { background: var(--brand-wash); }
 .rows mark { background: var(--brand-wash); color: var(--brand); }
@@ -444,7 +464,7 @@ body:not(.below) .arrange::before { transform: rotate(-90deg); }
 @media (max-width: 899px) {
   .panes.two { grid-template: minmax(0, 1fr) minmax(0, 1fr) / minmax(0, 1fr); }
   .panes.two .pane + .pane { border: 0; border-top: 1px solid var(--rule); }
-  .step-bar { flex-wrap: wrap; height: auto; min-height: 34px; padding-block: 4px; gap: 4px 10px; }
+  .step-bar { flex-wrap: wrap; height: auto; min-height: var(--bar); padding-block: 4px; gap: 4px 10px; }
   .step-bar .what { flex: 1 0 100%; order: 1; }
 }
 
@@ -455,7 +475,8 @@ body:not(.below) .arrange::before { transform: rotate(-90deg); }
 .chain-bar .chain-text { flex: 1 1 320px; min-width: 0; font: var(--code); }
 .next-steps { display: flex; flex: none; flex-wrap: wrap; gap: 4px; min-height: 24px; }
 .byte-steps { flex: none; margin: 0; padding: 0; list-style: none; border-block: 1px solid var(--rule); }
-.byte-steps button { display: grid; grid-template-columns: 24px minmax(90px, 220px) 72px minmax(0, 1fr); gap: 8px; width: 100%; height: 24px; align-items: center; text-align: left; font: var(--code); }
+.byte-steps button { display: grid; grid-template-columns: 24px minmax(90px, 220px) 72px minmax(0, 1fr); gap: 8px; width: 100%; height: var(--row); align-items: center; text-align: left; font: var(--code); }
+.byte-steps li:nth-child(even) { background: var(--stripe, transparent); }
 .byte-steps button:hover { background: var(--hover); }
 .byte-steps button[aria-pressed="true"] { background: var(--brand-wash); }
 .byte-steps .step-name, .byte-steps .cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -477,7 +498,7 @@ body:not(.below) .arrange::before { transform: rotate(-90deg); }
 [data-mark="blue"] { --mark: light-dark(#1971c2, #4dabf7); }
 [data-mark="text"] { --mark: var(--soft); }
 .row[data-mark]:not([data-mark=""]) { box-shadow: inset 3px 0 var(--mark); background: color-mix(in srgb, var(--mark) 10%, var(--card)); }
-.row[data-mark][aria-selected="true"] { background: var(--brand-wash); }
+.row[data-mark][aria-selected="true"]:not([data-mark=""]) { background: var(--chosen, var(--brand-wash)); box-shadow: inset 3px 0 var(--mark), inset 4px 0 var(--on-chosen, var(--ink)); }
 .mark-form { display: grid; gap: 6px; width: 240px; padding: 5px 9px 7px; border-bottom: 1px solid var(--rule); margin-bottom: 4px; }
 .mark-form:last-child { border: 0; margin: 0; }
 #menu .mark-form .plain { margin: 0; }
@@ -495,7 +516,7 @@ body:not(.below) .arrange::before { transform: rotate(-90deg); }
 #provenance .cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* The lines of the timeline */
-.track { height: 24px; cursor: crosshair; }
+.track { height: var(--row); cursor: crosshair; }
 .track svg { display: block; width: 100%; height: 100%; }
 /* However narrow the line gets, a tick is a pixel wide. */
 .track path { fill: var(--kind, var(--soft)); stroke: var(--kind, var(--soft)); stroke-width: 1px; vector-effect: non-scaling-stroke; shape-rendering: crispEdges; }

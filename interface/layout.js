@@ -1,10 +1,11 @@
 // The panes around the view: which are open and how large, remembered on this computer.
 const KEY = 'c1 layout';
+const fromBelow = (e) => document.querySelector('body > footer').getBoundingClientRect().top - e.clientY;
 // name -> [CSS variable, least, most as a share of the window, how a pointer becomes a size]
 const SIZES = {
   aside: ['--aside', 280, 0.7, (e) => innerWidth - e.clientX],
-  below: ['--below', 160, 0.8, (e) => innerHeight - 26 - e.clientY],
-  dock: ['--dock', 90, 0.8, (e) => innerHeight - 24 - e.clientY],
+  below: ['--below', 160, 0.8, fromBelow],
+  dock: ['--dock', 90, 0.8, fromBelow],
   nav: ['--nav', 140, 0.4, (e) => e.clientX - document.getElementById('tabs').offsetWidth],
 };
 const isHigh = (name) => name === 'dock' || name === 'below';
