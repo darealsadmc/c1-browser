@@ -28,7 +28,7 @@ fn number(json: &Json) -> Option<f64> {
 fn word(all: &mut Formulas, json: &Json) -> Told<Id> {
     Ok(all.word(json.text().ok_or("this is no name")?))
 }
-fn thing(all: &mut Formulas, json: &Json) -> Told<Val> {
+pub fn thing(all: &mut Formulas, json: &Json) -> Told<Val> {
     let id = |name| json.get(name).and_then(Json::count).map(|n| n as u32);
     match (id("o"), id("c")) {
         (Some(id), _) => Ok(Val::Object(id)),
@@ -48,7 +48,7 @@ pub fn place(all: &mut Formulas, json: &Json, is_entry: bool) -> Told<Place> {
     let name = all.word(text);
     Ok(if is_entry { Place::Named(name) } else { Place::Variable(name) })
 }
-fn is_global(json: &Json) -> bool {
+pub fn is_global(json: &Json) -> bool {
     json.text().is_some_and(|text| text.starts_with("global."))
 }
 pub fn pair(json: &Json) -> Told<(&Json, &Json)> {
@@ -200,12 +200,13 @@ pub fn lifted(all: &mut Formulas, json: &Json) -> Told<Lifted> {
         listed: numbers(json, "listed"),
         cuts: Vec::new(),
         kinds: HashMap::new(),
-        collections: numbers(json, "collections"),
+        collections: named_numbers(all, json, "collections")?,
         sites: named_numbers(all, json, "sites")?,
         names: named_numbers(all, json, "names")?,
         spoken: named_numbers(all, json, "spoken")?,
         globals: named_numbers(all, json, "globals")?,
         variables: HashMap::new(),
+        makers: HashMap::new(),
         origins: HashMap::new(),
         start: all.word("start"),
         is_pausing: matches!(json.get("pausing"), Some(Json::Bool(true))),
@@ -215,7 +216,7 @@ pub fn lifted(all: &mut Formulas, json: &Json) -> Told<Lifted> {
             unseen: of(json, "unseen").iter().map(|v| thing(all, v)).collect::<Told<_>>()?,
             ..Beside::default()
         },
-        held: None,
+        states: None,
         picker: Picker {
             code: json.get("picker").and_then(Json::count).unwrap_or(0) as u32,
             count: json.get("count").and_then(Json::count).unwrap_or(0) as u64,
@@ -234,9 +235,11 @@ pub fn lifted(all: &mut Formulas, json: &Json) -> Told<Lifted> {
             beginning: word(all, need(cut, "text")?)?,
         });
     }
-    for one_of in of(json, "originals") {
-        let (name, called) = pair(one_of)?;
-        one.variables.insert(word(all, name)?, word(all, called)?);
+    for (name, map) in [("originals", &mut one.variables), ("makers", &mut one.makers)] {
+        for one_of in of(json, name) {
+            let (name, called) = pair(one_of)?;
+            map.insert(word(all, name)?, word(all, called)?);
+        }
     }
     for (name, origin) in [("own", Origin::Own), ("workedOut", Origin::WorkedOut)] {
         for at in of(json, name) {

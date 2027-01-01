@@ -311,15 +311,15 @@ impl Things {
 }
 /// How a place of the VM is called
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct HeldPlace {
+pub struct StatePlace {
     /// `17.3` for an entry, `c4.2` for a variable that functions share, `0:f3.r4` for a register in run 0
     pub key: Id,
     /// As in the formulas
     pub name: Place,
 }
 /// What the VM held at every step, also at those that have no formulas
-pub struct Held {
-    pub states: States<HeldPlace>,
+pub struct VmStates {
+    pub states: States<StatePlace>,
     pub ids: HashMap<Id, PlaceId>,
 }
 pub struct Lifted {
@@ -342,7 +342,7 @@ pub struct Lifted {
     /// Of all objects that values of it name, and of the functions that were called
     pub kinds: HashMap<u32, Kind>,
     /// Those that a program made as a `Map`, `Set`, `WeakMap` or `WeakSet`
-    pub collections: HashSet<u32>,
+    pub collections: HashMap<u32, Id>,
     /// Number of a program -> the place in the script that makes it anew for each call
     pub sites: HashMap<u32, Id>,
     /// Number of a function -> what it is and where its code is
@@ -353,6 +353,8 @@ pub struct Lifted {
     pub globals: HashMap<u32, Id>,
     /// Variable of the interpreter -> what its script calls it
     pub variables: HashMap<Id, Id>,
+    /// The object that formulas name as the maker of a function -> its text, see core/src/walk/made_functions.rs
+    pub makers: HashMap<Id, Id>,
     pub origins: HashMap<Place, Origin>,
     /// The name of the beginning of an instruction
     pub start: Id,
@@ -361,7 +363,7 @@ pub struct Lifted {
     pub beside: Beside,
     pub picker: Picker,
     /// Nothing if somebody else than the lift made this
-    pub held: Option<Held>,
+    pub states: Option<VmStates>,
 }
 impl Lifted {
     /// All values of the recording in it

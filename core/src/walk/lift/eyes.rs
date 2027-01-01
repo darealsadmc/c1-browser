@@ -1,6 +1,7 @@
 //! What a lift hears of the walk: from `selectByCall` to the end of `cut` in src/lift.js.
 
 use super::super::before_run::Spot;
+use super::super::closures::Taken;
 use super::super::code::Instruction;
 use super::super::cutting::Site;
 use super::super::dispatch::{is_picked, picker_of, Kind};
@@ -262,6 +263,9 @@ impl Lift<'_> {
         self.handler = if node == NONE { Val::Null } else { s.v(node) };
         self.table = if object == NONE { Val::Undefined } else { s.v(object) };
         self.tables.extend(s.id_of(self.table));
+        if let Some(function) = self.about.functions.number_of(s, self.handler).filter(|_| self.is_first) {
+            self.about.functions.refuse(function);
+        }
         if let Some(id) = s.id_of(self.handler) {
             self.about.handlers.add(id);
         }
@@ -521,6 +525,19 @@ impl Lift<'_> {
         let is_it = length == Some(after.len() as f64) && after.iter().all(|v| s.is_code(*v));
         is_it.then_some((before, after))
     }
+    // What a function of a handler reads by itself was there before the instruction, unless that wrote it.
+    fn sees(&mut self, s: &mut State, [node, object, key]: [N; 3]) {
+        let Node { op, cell, from, .. } = *s.nodes.get(node);
+        let (of, at, v) = (s.v(object), s.v(key), s.v(node));
+        let is_read = op == Op::Cell && cell.is_some() && from == NONE && !v.is_other();
+        if !is_read || !is_kept(s, of, at) || self.is_written(cell) || self.was_taken(s.id_of(of), at) {
+            return;
+        }
+        let reads = &mut self.stretch_mut().reads;
+        if !reads.has(At::Cell(cell)) {
+            reads.set(At::Cell(cell), v);
+        }
+    }
     // `list.some(f)` reads the list without a word in the trace, but f gets what it read.
     fn sees_entry(&mut self, s: &mut State, call: &Called, given: &[Val], rounds: i64) {
         const OVER: [&str; 13] = [
@@ -737,7 +754,13 @@ impl Eyes for Lift<'_> {
         if self.step.is_none() {
             return false;
         }
-        if self.is_interpreter(s, code) {
+        let number = s.code.functions[code as usize].number;
+        let is_given = call.callee != NONE
+            && s.is_native(s.v(call.callee))
+            && s.words.about(call.name).calls_at_once
+            && self.about.functions.is_asked(number);
+        let stays = !self.is_first && (is_given || self.about.functions.stays_whole(number));
+        if stays || self.is_interpreter(s, code) {
             return self.goes_out(Val::Undefined, None, s);
         }
         let passes = matches!(s.words.text(call.name), "apply" | "call");
@@ -762,7 +785,6 @@ impl Eyes for Lift<'_> {
             }
             return self.about.accesses.contains(&site) && self.goes_out(v, None, s);
         }
-        let number = s.code.functions[code as usize].number;
         if self.is_first {
             let site = self.site(s);
             self.about.copies.called_from(site, number);
@@ -783,8 +805,21 @@ impl Eyes for Lift<'_> {
     fn makes(&mut self, s: &mut State, v: Val) {
         if self.is_first && self.step.is_some() && !self.is_away(s) {
             self.of_handlers.extend(s.id_of(v));
+            self.about.functions.makes(s, v);
             self.about.copies.makes(s, self.run.unwrap_or_default(), v);
         }
+    }
+    fn finds_scope(&mut self, s: &mut State, level: Option<i64>, scope: Holder) {
+        if self.is_first && self.step.is_some() {
+            self.about.functions.found(s, level, scope);
+        }
+    }
+    fn takes_of(&self, s: &mut State, v: Val) -> Option<Rc<[Taken]>> {
+        let is_here = !self.is_first && self.step.is_some() && !self.is_away(s);
+        is_here.then(|| self.about.functions.takes_of(s, v))?
+    }
+    fn is_written(&self, s: &State, v: Val) -> bool {
+        !self.is_first && self.about.functions.is_written(s, v)
     }
     fn is_one_of_many(&self, s: &State, v: Val) -> bool {
         self.step.is_some() && !self.is_away(s) && !self.is_first && self.about.copies.is_one_of_many(s, v)
@@ -855,7 +890,8 @@ impl Eyes for Lift<'_> {
             let inside = self.run.filter(|_| !self.is_away(s));
             let site = self.site(s);
             let run = inside.unwrap_or(self.runs.len()) as i64;
-            self.about.names.see(s, v, site, run, inside.is_some(), None);
+            let within = self.about.functions.running(s);
+            self.about.names.see(s, v, site, run, inside.is_some(), within);
         }
     }
     fn load(&mut self, s: &mut State, node: N, object: N, key: N) {
@@ -883,6 +919,10 @@ impl Eyes for Lift<'_> {
         if self.is_before() {
             self.inputs.load(s, node, object);
         }
+        let is_shared = s.what(of) == Some(What::Scope) && s.about(of) != "global";
+        if self.is_first && self.step.is_some() && is_shared {
+            self.about.functions.reads(s, node);
+        }
         self.finds_by_name(s, [node, object, key]);
         if self.step.is_none() && self.ended.is_some() {
             self.leaves(s, [node, object, key]);
@@ -890,6 +930,11 @@ impl Eyes for Lift<'_> {
         let is_away = self.is_away(s);
         if !is_away && self.stretch.is_some() {
             self.reads_place(s, [node, object, key]);
+        } else if is_away && !self.is_first && self.stretch.is_some() {
+            let within = self.about.functions.running(s);
+            if within.is_some_and(|function| self.about.functions.is_asked(function)) {
+                self.sees(s, [node, object, key]);
+            }
         }
         let is_function =
             s.nodes.get(node).op == Op::Cell && s.is_code(s.v(node)) && !s.is_native(s.v(node)) && s.v(object).is_ref();
@@ -1215,6 +1260,11 @@ impl Eyes for Lift<'_> {
         }
         let (id, code, passed) = (frame.id, frame.code, frame.passed.clone());
         s.frames.push(frame);
+        match (self.step.is_some(), self.is_first) {
+            (true, true) => self.about.functions.enter(s),
+            (true, false) => self.about.functions.marks(s),
+            _ => {}
+        }
         if begins_again {
             s.cut();
         }
@@ -1266,7 +1316,7 @@ impl Eyes for Lift<'_> {
     }
     fn leave(&mut self, s: &mut State, gone: &mut Frame) {
         if self.is_before() {
-            self.inputs.leave(s, gone);
+            self.inputs.leave(s, gone.id, gone.acc);
         }
         let function = s.function(gone).number;
         self.outside.leave(gone.id, function);

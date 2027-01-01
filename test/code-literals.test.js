@@ -7,7 +7,7 @@ import { decompile } from '../src/decompile.js';
 import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
 import { skip } from './hook.js';
-import { answer, KINDS, read, runs } from './one-instruction.js';
+import { answer, read, runs, WITH_STACK } from './one-instruction.js';
 
 const PROGRAM = [1, 1, 0, 2, 0, 1, 1, 1, 3, 2, 0, 1, 3, 0, 4, 0, 60, 0, 5, 0];
 const vm = (handler, x) => `(function (x) {
@@ -97,20 +97,6 @@ const OTHERS = [
   [[-3, 40, 6, 6], 12, 5],
   [[], 3, 1],
 ];
-const STACK = [1, 0, 1, 1, 2, 1, 2, 3, 1, 0, 1, 2, 2, 3, 4];
-const WITH_STACK = {
-  ...KINDS,
-  stack: (body) => `(function (a, b, d) {
-  const c = [${STACK}], v = [a, b, d], r = []; let p = 0;
-  while (true) {
-    const o = c[p++];
-    if (o === 1) r.push(v[c[p++]]);
-    else if (o === 2) { const y = r.pop(), x = r.pop(), t = r.length; ${body} }
-    else if (o === 3) { const y = r.pop(), x = r.pop(); r.push(String(x) + '|' + String(y)); }
-    else return r.pop();
-  }
-})`,
-};
 const LOOPS = {
   'a list that got one more': 'const q = [y, x.length]; q.push(3); for (const v of x) q[0] = v; r[t] = q[1];',
   'a list that got one more, with its length':

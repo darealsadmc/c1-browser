@@ -33,7 +33,10 @@
 //!
 //! c1-compare states FILE: what a VM held at every step, see states.rs.
 //!
+//! c1-compare trees FILE: reads scripts, see trees.rs.
+//!
 //! c1-compare verdict FILE: whether a lift is one of a VM, see verdicts.rs. `left`: what its runs left behind.
+//! `script`: its program as a script that runs by itself.
 //!
 //! What JSON cannot hold is an object with one name: `{"u": 0}` is undefined, `{"n": "-0"}` a number, `{"b": "5"}` a
 //! BigInt, `{"o": 3}` an object, `{"x": 0}` a value that the recording did not keep.
@@ -54,6 +57,7 @@ mod searches;
 mod settled;
 mod states;
 mod taint;
+mod trees;
 mod verdicts;
 mod whole;
 mod written;
@@ -71,6 +75,7 @@ use c1_core::formula::evaluate::Moment;
 use c1_core::formula::text::{quoted, NoNames};
 use c1_core::formula::{Formulas, Item, F};
 use c1_core::ir::json::{read_to, Json};
+use c1_core::value::big::Big;
 use c1_core::value::{number_of_text, text_of_number, CutText, Val};
 use std::collections::{HashMap, HashSet};
 use std::process::ExitCode;
@@ -109,6 +114,15 @@ fn formula(all: &mut Formulas, json: &Json) -> Told<F> {
 fn value(all: &mut Formulas, json: &Json) -> Told<Val> {
     match item(all, json)? {
         Item::Value(v) => Ok(v),
+        Item::BigInt(digits) => {
+            let text = all.written(digits);
+            let ten = Big::of_number(10.0).unwrap_or_default();
+            let mut big = Big::default();
+            for digit in text.chars().filter_map(|c| c.to_digit(10)) {
+                big = big.times(&ten).plus(&Big::of_number(f64::from(digit)).unwrap_or_default());
+            }
+            Ok(all.texts.big(if text.starts_with('-') { big.negated() } else { big }))
+        }
         _ => Err("this is no value".into()),
     }
 }
@@ -706,6 +720,7 @@ fn main() -> ExitCode {
         "lift" => whole::told_all,
         "verdict" => verdicts::told_all,
         "left" => verdicts::told_left,
+        "script" => verdicts::told_scripts,
         "instructions" => nodes::told_all,
         "one-name" => one_name::told_all,
         "regexp" => searches::searched,
@@ -715,11 +730,15 @@ fn main() -> ExitCode {
         "same-code" => same_code::told_all,
         "settled" => settled::told_all,
         "taint" => taint::told_all,
+        "scope" => trees::told_scopes_of_one,
+        "scopes" => trees::told_scopes,
+        "tree" => trees::told_one,
+        "trees" => trees::told_all,
         "written" => written::told_all,
         _ => {
             eprintln!(
                 "c1-compare before|formulas|flow|frames|loops|explain|keys|instructions|lift|one-name|regexp|algorithms|\
-                 pops|said|same-code|settled|states|taint|written FILE"
+                 pops|said|same-code|scope|scopes|settled|states|taint|tree|trees|written FILE"
             );
             return ExitCode::FAILURE;
         }

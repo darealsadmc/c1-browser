@@ -42,7 +42,7 @@ pub struct UnprovenNumbers {
     within: Table<Holder, Table<Place, Val>>, // What was put into an object before the VM ran
     spoiled: Set<Holder>,                     // Something changed them, or can change them, that is not followed
     globals: Set<Key>,                        // Names of variables of the page
-    collections: Set<Holder>,                 // Maps and sets that the script made
+    collections: HashMap<Holder, &'static str>, // Maps and sets that the script made, with the name of their kind
     /// Place in the code that counts up something unproven -> variable -> a node of it
     pub sites: HashMap<(u32, u32), HashMap<Option<Spot>, N>>,
     known: Book<bool>, // Of a sum whether it is proven, and false of values from outside
@@ -182,15 +182,16 @@ impl UnprovenNumbers {
     pub fn forget(&mut self) {
         self.cells.clear();
     }
-    pub fn is_collection(&self, id: Holder) -> bool {
-        self.collections.contains(&id)
+    pub fn collection(&self, id: Holder) -> Option<&'static str> {
+        self.collections.get(&id).copied()
     }
     /// Whether a call made one is asked in both walks.
     pub fn collects(&mut self, s: &State, n: N) {
         let Some(call) = s.nodes.call(n).filter(|call| call.callee != NONE) else { return };
-        let is_one = matches!(s.about(s.v(call.callee)), "Map" | "WeakMap" | "Set" | "WeakSet");
-        if is_one && s.words.text(call.name) == "new" {
-            self.collections.extend(s.id_of(s.v(n)));
+        let about = s.about(s.v(call.callee));
+        let kind = ["Map", "WeakMap", "Set", "WeakSet"].into_iter().find(|kind| *kind == about);
+        if let (Some(kind), "new", Some(id)) = (kind, s.words.text(call.name), s.id_of(s.v(n))) {
+            self.collections.insert(id, kind);
         }
     }
     /// After a call
@@ -227,7 +228,7 @@ impl UnprovenNumbers {
             if leaves(name) || (name == "bind" && is_function(s, first)) {
                 return;
             }
-            if matches!(name, "set" | "add") && s.id_of(first).is_some_and(|id| self.collections.contains(&id)) {
+            if matches!(name, "set" | "add") && s.id_of(first).is_some_and(|id| self.collections.contains_key(&id)) {
                 return;
             }
         }

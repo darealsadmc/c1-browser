@@ -354,7 +354,9 @@ impl Eyes for Decoders<'_> {
         self.hold(done);
     }
     fn put(&mut self, s: &mut State, register: u32, _: N) {
-        self.given.put(s, register);
+        if self.passing.is_none() {
+            self.given.put(s, register);
+        }
     }
     fn folded(&mut self, s: &mut State, node: N, a: N, b: N) {
         self.given.folded(s, node, a, b);
@@ -398,6 +400,7 @@ impl Eyes for Decoders<'_> {
             if let Some(at) = f.texts.get(&key).filter(|_| times > REPEATED) {
                 let text = f.gave[*at as usize].1;
                 self.passing = Some((code, ran.is_fixed, text));
+                self.given.pass_over(s);
                 return Some(text);
             }
             ran.given = Some(key);
@@ -416,7 +419,7 @@ impl Eyes for Decoders<'_> {
         }
     }
     fn leave(&mut self, s: &mut State, gone: &mut Frame) {
-        self.given.leave(s, gone);
+        self.given.leave(s, gone.id, gone.acc);
         let ran = self.ran.pop();
         self.stack = self.ran.last().map_or(0, |ran| ran.stack);
         // V8 counts a ghost later.

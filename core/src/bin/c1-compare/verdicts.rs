@@ -10,6 +10,7 @@ use c1_core::ir::json::Json;
 use c1_core::value::text_of_number;
 use c1_core::verdict::after::After;
 use c1_core::verdict::comparison::{recorded, HELPERS};
+use c1_core::verdict::peel::{peeled, with_turns, Asked, Peeled, Program};
 use c1_core::verdict::{against, elsewhere_text, signs_of, tie_of, Signs, Tie};
 
 use std::collections::HashMap;
@@ -75,5 +76,54 @@ pub fn told_left(all: &mut Formulas, line: &str) -> Told<()> {
         out.push(format!("[[{}],{changed:?},[{}],{found}]", cells.join(","), since.join(",")));
     }
     println!("[{},{}]", text(HELPERS), out.join(","));
+    Ok(())
+}
+
+fn told_peeled(one: &Peeled) -> String {
+    let list = |all: &[String]| format!("[{}]", all.iter().map(|one| text(one)).collect::<Vec<_>>().join(","));
+    let mut names: Vec<(&u32, &String)> = one.names.iter().collect();
+    names.sort_unstable();
+    let names: Vec<String> = names.into_iter().map(|(id, name)| format!("[{id},{}]", text(name))).collect();
+    let cut: Vec<String> =
+        one.cut_texts.iter().map(|(all, known)| format!("[{},{known}]", text_of_number(*all))).collect();
+    format!(
+        "[{},{},{},{},[{}],[{}],{},{}]",
+        list(&one.lines),
+        text(&one.call),
+        list(&one.args),
+        list(&one.unknown),
+        cut.join(","),
+        names.join(","),
+        list(&one.missing),
+        list(&one.collections),
+    )
+}
+/// The script of a program in all three ways, and the program with an end for its loops. `program`: its code, its
+/// parameters, what lay in each place, and the lists that came in as a whole.
+pub fn told_scripts(all: &mut Formulas, line: &str) -> Told<()> {
+    let json = read_to(line, DEEPEST)?;
+    let lifted = lifts::lifted(all, &json)?;
+    let Some([code, params, cells, whole, most]) = json.get("program").and_then(Json::list) else {
+        return Err("no program".into());
+    };
+    let code = code.text().ok_or("no code")?;
+    let mut given = Vec::new();
+    for one in params.list().unwrap_or(&[]) {
+        let Some([name, v]) = one.list() else { return Err("no parameter".into()) };
+        given.push((name.text().ok_or("no name")?.to_owned(), lifts::thing(all, v)?));
+    }
+    let mut places = Vec::new();
+    for one in cells.list().unwrap_or(&[]) {
+        let Some([at, v]) = one.list() else { return Err("no place".into()) };
+        places.push((lifts::place(all, at, lifts::is_global(at))?, lifts::thing(all, v)?));
+    }
+    let whole = whole.list().unwrap_or(&[]).iter().filter_map(|id| Some(id.count()? as u32)).collect();
+    let program = Program { code, params: &given, cells: &places };
+    let mut found = Vec::new();
+    for asked in [Asked::Unseen, Asked::Told, Asked::Stops(&whole)] {
+        found.push(told_peeled(&peeled(all, &lifted, &program, asked)));
+    }
+    found.push(text(&with_turns(code, most.count().ok_or("no number")? as usize)));
+    println!("[{}]", found.join(","));
     Ok(())
 }

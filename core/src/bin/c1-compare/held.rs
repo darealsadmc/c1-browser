@@ -2,7 +2,7 @@
 
 use crate::whole::{list, number, place, value, word};
 use c1_core::formula::Formulas;
-use c1_core::lifted::Held;
+use c1_core::lifted::VmStates;
 use c1_core::value::Val;
 use c1_core::walk::vm_states::{How, Write};
 
@@ -20,7 +20,7 @@ fn write(all: &mut Formulas, one: Option<Write>) -> String {
     };
     format!("[{step},{},{how}]", known(all, v))
 }
-pub fn written(all: &mut Formulas, held: &Held) -> String {
+pub fn written(all: &mut Formulas, held: &VmStates) -> String {
     let states = &held.states;
     let length = states.len();
     let steps = list((0..length).map(|n| {

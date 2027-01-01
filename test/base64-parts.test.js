@@ -38,6 +38,30 @@ test('atob of it gives each byte its own reading, at every place in a group', ()
   assert.equal(shown(fromBase64(toBase64(read('<8>-<0>'), unite), unite)), 'v-v', 'a constant between two');
 });
 
+test('letters that share their sources are as certain as others', () => {
+  for (const before of ['', 'a', 'ab']) {
+    const { text, from } = read(`${before}<8000>c`);
+    const one = of('w'); // As a text has it that is one reading
+    const back = fromBase64(toBase64({ text, from: from.map((set) => (set.size ? one : set)) }, unite), unite);
+    assert.equal(shown(back), `${'-'.repeat(before.length)}vvvv-`);
+  }
+});
+
+test('a letter says nothing of the bits that it had in a text before', () => {
+  // Coded twice and cut in another place. The third byte can hold bits of the letter that was made of
+  // the 8, and was called untouched.
+  const twice = toBase64(toBase64(read('x<8>'), unite), unite);
+  const moved = { text: twice.text.slice(1, 5), from: twice.from.slice(1, 5) };
+  assert.equal(shown(fromBase64(moved, unite))[2], 'm');
+});
+
+test('letters of which nobody knows which one is of what stay that way', () => {
+  const { text, from } = read('<8000>');
+  const loose = of('w');
+  const coded = toBase64({ text, from: from.map(() => loose) }, unite, (set) => set === loose);
+  assert.deepEqual([...new Set(coded.from.slice(0, 5))], [loose]);
+});
+
 test('it stays exact in a longer text, as long as the groups stay whole', () => {
   const coded = toBase64(read('ab<800>c'), unite);
   assert.equal(shown(fromBase64(join([plain('YWJj'), coded]), unite)), '-----vvv-');

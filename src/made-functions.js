@@ -153,7 +153,7 @@ export class MadeFunctions {
   #byPlace = new Map(); // What a function object says of itself -> its code
   #parsed = new Map(); // Number of a script -> Script, or null
   #known = new Map(); // Number of a function -> what is known of it, or null
-  #closed = new Map(); // The same -> whether it does the same wherever it stands
+  #closed = new Map(); // A function -> whether it does the same wherever it stands
   #refused = new Set(); // Numbers of functions that are a part of the interpreter
   #calls = new Map(); // Number of one -> the numbers of others that it called
   #made = new Map(); // Number of a function object -> { code, scopes: level -> number of the scope, … }
@@ -193,12 +193,12 @@ export class MadeFunctions {
     }
     return this.#parsed.get(key);
   }
-  /** { text, takes: [{ name, level, slot, isWritten }], isAtOnce }, or null if it has to be left as it is. */
-  of(code) {
-    if (!this.#known.has(code.number)) this.#known.set(code.number, this.#read(code));
+  #of(code) {
+    if (!this.#known.has(code.number)) this.#known.set(code.number, this.read(code));
     return this.#known.get(code.number);
   }
-  #read(code) {
+  /** { text, takes: [{ name, level, slot, isWritten, isFixed }], isAtOnce, isWhole }, or null: it stays as it is. */
+  read(code) {
     const script = code.start > 0 ? this.#scriptOf(code) : null;
     const node = script?.at(code);
     if (!node || !/(Expression|^FunctionDeclaration)$/.test(node.type)) return null;
@@ -309,7 +309,7 @@ export class MadeFunctions {
   makes(v, frame) {
     const { id } = v;
     const code = this.codeOf(v);
-    if (this.#isSettled || !code || !this.of(code)) return;
+    if (this.#isSettled || !code || !this.#of(code)) return;
     if (this.#made.size >= MOST_MADE) return this.refuse(code.number);
     const own = new Map(); // Those that the function has made itself can be others in the next round
     for (const [level, scope] of frame.found ?? []) if (level < 0) own.set(level + frame.inner, scope);
@@ -333,7 +333,7 @@ export class MadeFunctions {
     const by = caller?.within;
     this.marks(f, caller);
     if (by === undefined || by === f.within) {
-      if (by !== undefined && !this.#isInside(f.code, by) && !this.#isClosed(f.code)) this.refuse(by);
+      if (by !== undefined && !this.#isInside(f.code, by) && !this.isClosed(f.code)) this.refuse(by);
       return;
     }
     if (!this.#calls.has(by)) this.#calls.set(by, new Set());
@@ -355,13 +355,13 @@ export class MadeFunctions {
     const { script, start, end } = this.#byNumber.get(number);
     return code.script === script && code.start >= start && code.end <= end;
   }
-  #isClosed(code) {
-    if (!this.#closed.has(code.number)) {
+  isClosed(code) {
+    if (!this.#closed.has(code)) {
       const script = this.#scriptOf(code);
       const node = script?.at(code);
-      this.#closed.set(code.number, !!node && isClosed(script.text.slice(node.start, node.end)));
+      this.#closed.set(code, !!node && isClosed(script.text.slice(node.start, node.end)));
     }
-    return this.#closed.get(code.number);
+    return this.#closed.get(code);
   }
   /** A scope was used: `level` counts from the one that the function was made in, its own ones are below 0. */
   found(f, level, scope) {
@@ -420,7 +420,7 @@ export class MadeFunctions {
   isWritten(v) {
     if (v.what !== 'function') return true;
     const code = this.codeOf(v);
-    return !!code && (this.#isClosed(code) || this.asked.has(code.number));
+    return !!code && (this.isClosed(code) || this.asked.has(code.number));
   }
   /** Map from the place of such a function to the text of the one that makes it. */
   texts() {

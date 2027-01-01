@@ -4,12 +4,12 @@
 use super::super::list_changes::{Known, ListChanges};
 use super::super::names::PlaceName;
 use super::super::node::N;
-use super::super::place::{Holder, Place};
+use super::super::place::{Holder, Place, GLOBAL};
 use super::super::state::State;
 use super::super::vm_states::{By, Owner, Recorder, Spot};
 use super::order::InOrder;
 use super::{At, Lift};
-use crate::lifted::{self, Held, HeldPlace, Id};
+use crate::lifted::{self, Id, StatePlace, VmStates};
 use crate::value::Val;
 
 impl From<Spot> for At {
@@ -89,7 +89,16 @@ impl Lift<'_> {
         for (at, v) in self.stretch().reads.iter() {
             match at {
                 At::Cell(cell) if cell.is_some() && !is_told(cell) => {
-                    holding.all.read(&mut s.texts, spot_of(cell), At::Cell(cell), run, *v);
+                    let spot = match s.id_text(cell.holder()) {
+                        // A made function read a variable of its handler. It gets a place beside the one that the
+                        // handlers use, as in src/lift.js (#632).
+                        Err(scope) if cell.holder() != GLOBAL => {
+                            let name = PlaceName::Variable(s.words.of(&scope), cell.key());
+                            Spot { owner: Owner::Named { run, name }, key: cell.key() }
+                        }
+                        _ => spot_of(cell),
+                    };
+                    holding.all.read(&mut s.texts, spot, At::Cell(cell), run, *v);
                 }
                 At::Variable(name) => {
                     holding.all.read(&mut s.texts, self.spot_of_name(name), at, run, *v);
@@ -206,15 +215,15 @@ impl Lift<'_> {
         stretch.shorter.set(id, [from.min(now), to.max(was)]);
     }
     /// All of it, with the values and the names of the lift
-    pub(super) fn held(&mut self, s: &mut State) -> Option<Held> {
+    pub(super) fn held(&mut self, s: &mut State) -> Option<VmStates> {
         let mut states = self.holding.take()?.all.done();
         states.change_values(|v| self.value(s, v));
         let states = states.named(|place| {
             let name = self.place_of(s, place.name);
-            HeldPlace { key: self.key_of(s, place.spot, name), name }
+            StatePlace { key: self.key_of(s, place.spot, name), name }
         });
         let ids = states.places().iter().enumerate().map(|(id, place)| (place.name.key, id as u32)).collect();
-        Some(Held { states, ids })
+        Some(VmStates { states, ids })
     }
     // What everybody calls it: `17.3`, `c4.2` or `0:f3.r4`, whatever the program does.
     fn key_of(&mut self, s: &State, spot: Spot, name: lifted::Place) -> Id {

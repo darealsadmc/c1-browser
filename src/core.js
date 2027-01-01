@@ -8,6 +8,7 @@ import { askCore } from './in-core.js';
 import { TooMuch } from './limit.js';
 import { Inner, literalContents } from './literal-contents.js';
 import { bothLongTexts, longTexts } from './long-texts.js';
+import { MadeFunctions } from './made-functions.js';
 import { neverRan } from './other-ways.js';
 import { codesOf, givePage, pageOf, Ref, stepsOf } from './shadow.js';
 import { STANDARD } from './standard.js';
@@ -342,6 +343,25 @@ function searchOf(records, byNumber, decoders, { which = 1, fetch, most = Infini
   if (fetch) to.number(fetch.start, fetch.offset);
   return to;
 }
+/** What the texts of the functions say, which core/src/walk/made_functions.rs has no parser for */
+export function writeMade(to, records) {
+  const codes = records.length ? codesOf(records) : new Map();
+  const functions = new MadeFunctions(records);
+  functions.watch(codes);
+  to.number(codes.size);
+  for (const code of codes.values()) {
+    const known = functions.read(code);
+    const all = [functions.isClosed(code), known, known?.isAtOnce, known?.isWhole];
+    to.number(all.reduce((sum, is, n) => sum + (is ? 2 ** n : 0), 0));
+    if (!known) continue;
+    to.number(known.takes.length);
+    for (const { level, slot, isWritten, isFixed, name } of known.takes) {
+      to.number(level, slot, (isWritten ? 1 : 0) + (isFixed ? 2 : 0));
+      to.text(name);
+    }
+    to.text(known.text);
+  }
+}
 /** The question for a whole lift, `lifted` in core/src/walk/search.rs. `formulas`: how many instructions get some. */
 export function liftQuestion(records, decoders, { formulas = Infinity, ...how } = {}) {
   const byNumber = codesOf(records);
@@ -355,6 +375,7 @@ export function liftQuestion(records, decoders, { formulas = Infinity, ...how } 
     to.number(fields.object, names.length);
     for (const one of names.flat()) to.text(`${one}`);
   }
+  writeMade(to, records);
   return to.all();
 }
 function readDispatch(from, records, codes) {

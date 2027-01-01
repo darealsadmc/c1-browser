@@ -269,19 +269,31 @@ functions say which are busy and which run the interpreter again. 29 faults, 27 
 when functions of several scripts have one number, since these programs have no copies of functions. The other one
 cannot change an answer: a function only ever runs out of a node that holds it.
 
+`made-functions`, the functions that a handler makes while the program runs, is compared twice: the calls of it by
+`test/core-helped.test.js`, and with the whole lift by `test/core-lift.test.js`, on random handlers that make functions,
+hand them to the language, keep them or call them, and on 42 handlers that are written out in `test/made-bodies.js`.
+What the text of the script says of a function takes a parser, so that part (`read`, `isClosed` and the text that makes
+it) still comes from `src/made-functions.js`. 1,401 random programs had no difference; 926 of them were lifted, 891 of
+those with such functions. 96 faults were planted, 76 were shown. 19 cannot change an answer: most of them ask again for
+what another line has seen to already, such as `from` of a place and whether the instruction wrote it. Not shown: that
+the scope of a loop is forgotten when its next round begins. They found that the functions of given values got out of
+step with those that run when a run of the VM ended inside of one, which is repaired in `given.rs`. Not compared: copies
+of functions that have one number.
+
 `vm-states`, what a VM held at every step, is compared alone by `test/core-states.test.js`: random recordings, and then
 every question about every step and place. 3,000 of them had no difference. Of 40 planted faults 37 were shown; the other
 three cannot change an answer. How many bytes it takes (`bytes`) is not there yet.
 
 `walk/lift/states.rs` writes these states down while a VM is lifted: `keyOf`, `keep`, `changedBy`, `saw` and `shortens`
-of `src/lift.js`. `Lifted::held` has them. `test/core-lift.test.js` compares every place with all that was written there,
-and all places at eight steps: on its random programs, on the VMs of the benchmark, and on VMs whose handlers change
+of `src/lift.js`. `Lifted::states` has them. `test/core-lift.test.js` compares every place with all that was written
+there, and all places at eight steps: on its random programs, on the VMs of the benchmark, and on VMs whose handlers change
 their lists with functions of the language, call each other and functions beside the VM (`handlersOf` of
 `test/walk-programs.js`), a third of them with formulas for a few instructions only. 300 of those had no difference. Of
 45 faults planted in the JavaScript 44 were shown. Not shown: that a write under a symbol which stands in the code
 leaves all other places as they were, since no trace had such a write. `src/lift.js` stops making formulas when its
-memory is nearly full (`isFuller`); the lift in Rust has a fixed number instead. Views of it and the search through it
-(`vm-view`, `vm-follow`) still need the JavaScript.
+memory is nearly full (`isFuller`); the lift in Rust has a fixed number instead. Copied with its fault: a variable of a
+handler that a made function reads has two places (#632). Views of it and the search through it (`vm-view`, `vm-follow`)
+still need the JavaScript.
 
 `values-before`, what variables hold before a run, is compared there as well: of 18 planted faults 16 were shown, and
 the other two cannot change an answer.
@@ -313,10 +325,9 @@ object is never the name of a variable. When two names of one object ask the sam
 answers, JavaScript takes the one that was asked first later, and Rust the one whose formula is newer.
 
 `walk/lift/` is the lift itself, `cut` and `lift` of `src/lift.js`: from the trace of a script to its runs, steps and
-formulas. `test/core-lift.test.js` compares all of it on random programs and on the VMs of the benchmark, with the
-parts that Rust does not have yet taken out of the JavaScript by `test/lift-without.js`. Those are:
+formulas. `test/core-lift.test.js` compares all of it on random programs, on programs whose handlers make functions and
+on the VMs of the benchmark. Rust does not have yet:
 
-- `made-functions.js`, functions that a program makes and calls
 - a dispatcher that calls what it picked by a name or out of a tree (`call-sites.js`)
 - the walk in parts (`parts`, `part`). Nothing but a test asks for it, so it does not move
 - how a run ends, and the lists and variables that it began with
@@ -333,3 +344,22 @@ use it yet.
 in each place when a run is over, and the JavaScript that compares it with what a decompiled program gives. Running that
 JavaScript stays with the host. `test/core-left.test.js` compares both. Of 292 small faults in the JavaScript about 260
 show there. The rest are guards that change nothing, the limit of 50,000 values, and a list whose length nobody told.
+
+`core/src/verdict/peel.rs` takes `src/peel.js` and `src/turns.js`: the program of a VM as a script that runs by itself.
+Two things differ on purpose. A BigInt is written with its `n`, and a name such as `007` in quotes (#625, #626).
+`test/core-script.test.js` compares the rest, with programs that are given bytes, maps, long texts and functions. 134 of
+147 small faults in the JavaScript show there.
+
+`core/src/source` reads the text of scripts, which C1 does with the parser of prettier (acorn) today, and takes
+`src/scopes.js`: which variable each name means. The nodes have the names of ESTree. A group of `&&` that stands in
+brackets is kept as it was written, so `src/regroup.js` is not needed. `test/core-source.test.js` compares both on our
+own scripts, on 12,000 random ones of which about a third is right, and with `C1_SCRIPTS=<folder>` on others: of the
+10,984 test files of V8 all have the same tree. What differs on purpose:
+
+- `0x1000000000000081` gets the number that V8 makes of it. acorn adds up what was rounded digit by digit.
+- A module has no variable `await`.
+- `type` in `import … with { type: 'json' }` is no variable.
+- What stands in a regular expression is not checked, so it takes one that only a newer V8 knows.
+- It reads 30,000 brackets in each other, and acorn about 700.
+
+Nothing uses it yet.

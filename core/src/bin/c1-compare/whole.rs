@@ -267,17 +267,21 @@ fn written(all: &mut Formulas, one: &Lifted) -> String {
     out += &format!(",\"steps\":{}", list(one.steps.iter().map(|one| step(all, one))));
     let kinds = one.kinds.iter().map(|(id, of)| format!("[{id},{},{}]", word(all, of.what), word(all, of.about)));
     out += &format!(",\"kinds\":{}", list(kinds));
+    let collections = one.collections.iter().map(|(id, kind)| format!("[{id},{}]", word(all, *kind)));
+    out += &format!(",\"collections\":{}", list(collections));
     out += &format!(",\"unseen\":{}", list(one.beside.unseen.iter().map(|v| value(all, *v))));
-    let sets = [&one.code, &one.arrays, &one.plain, &one.copied, &one.handlers, &one.listed, &one.collections];
-    for (name, set) in ["code", "arrays", "plain", "copied", "handlers", "listed", "collections"].iter().zip(sets) {
+    let sets = [&one.code, &one.arrays, &one.plain, &one.copied, &one.handlers, &one.listed];
+    for (name, set) in ["code", "arrays", "plain", "copied", "handlers", "listed"].iter().zip(sets) {
         out += &format!(",\"{name}\":{}", numbers(set));
     }
     let maps = [&one.sites, &one.names, &one.spoken, &one.globals];
     for (name, map) in ["sites", "names", "spoken", "globals"].iter().zip(maps) {
         out += &format!(",\"{name}\":{}", named(all, map));
     }
-    let originals = one.variables.iter().map(|(name, called)| format!("[{},{}]", word(all, *name), word(all, *called)));
-    out += &format!(",\"originals\":{}", list(originals));
+    for (name, map) in [("originals", &one.variables), ("makers", &one.makers)] {
+        let pairs = map.iter().map(|(name, called)| format!("[{},{}]", word(all, *name), word(all, *called)));
+        out += &format!(",\"{name}\":{}", list(pairs));
+    }
     for (name, origin) in [("own", Origin::Own), ("workedOut", Origin::WorkedOut)] {
         let those = one.origins.iter().filter(|(_, of)| **of == origin);
         out += &format!(",\"{name}\":{}", list(those.map(|(at, _)| place(all, *at))));
@@ -287,7 +291,7 @@ fn written(all: &mut Formulas, one: &Lifted) -> String {
         .iter()
         .map(|cut| format!("{{\"id\":{},\"length\":{},\"text\":{}}}", cut.id, cut.length, word(all, cut.beginning)));
     out += &format!(",\"cuts\":{}", list(cuts));
-    let held = one.held.as_ref().map_or("null".into(), |held| crate::held::written(all, held));
+    let held = one.states.as_ref().map_or("null".into(), |held| crate::held::written(all, held));
     out + &format!(",\"held\":{held},\"beside\":{}}}", beside(all, one))
 }
 pub fn told_all(_: &mut Formulas, line: &str) -> Told<()> {

@@ -13,7 +13,10 @@ export function valueOf(v, hasBig = false) {
   if (v === OTHER) return { x: 0 };
   if (typeof v === 'symbol' || (typeof v === 'bigint' && !hasBig)) throw new Untold(typeof v);
   if (!(v instanceof Ref)) return told(v);
-  return v.what === 'text' ? { c: v.id } : { o: v.id };
+  if (v.what === 'text') return { c: v.id };
+  // A scope is `c116` here, and in Rust it has a number above all others: SCOPE of core/src/walk/place.rs.
+  const [, scope] = /^c(\d+)$/.exec(v.id) ?? [];
+  return { o: scope === undefined ? v.id : 2 ** 31 + Number(scope) };
 }
 const { imul } = Math;
 // A short sum of a formula: of its text with the sums of its parts in their place, so each part is worked out once.
@@ -46,11 +49,11 @@ export function liftOf(lifted, more = {}, { hasSums = false, hasBig = false } = 
   const { runs, steps, dispatch, isHandler, listed, literalOf, began, globals, variables, nameOf } = lifted;
   const [code, cuts, arrays, plain, handlers] = [new Set(), new Map(), new Set(), new Set(), new Set()];
   const copied = new Set();
-  const [kinds, collections] = [new Map(), new Set()];
+  const [kinds, collections] = [new Map(), new Map()];
   const kindOf = (v) => {
     if (!(v instanceof Ref) || v.what === 'text') return;
     if (!kinds.has(v.id)) kinds.set(v.id, [v.id, v.what, `${v.about}`]);
-    if (v.collection) collections.add(v.id);
+    if (v.collection) collections.set(v.id, v.collection);
   };
   const value = (v) => {
     kindOf(v);
@@ -66,7 +69,7 @@ export function liftOf(lifted, more = {}, { hasSums = false, hasBig = false } = 
   };
   const valueSeen = (v) => {
     kindOf(v);
-    return valueOf(v);
+    return valueOf(v, hasBig);
   };
   // What a function that was called is, and where its code is
   const names = new Map();
@@ -165,6 +168,7 @@ export function liftOf(lifted, more = {}, { hasSums = false, hasBig = false } = 
     ...{ sites: [...sites].map(([id, site]) => [id, `${site}`]), names: [...names], spoken: [...spoken] },
     globals: [...(globals ?? [])],
     originals: [...(variables ?? [])],
+    makers: [...(lifted.makers ?? [])],
     ...{ own: from(OWN), workedOut: from(WORKED_OUT), cuts: [...cuts.values()] },
     ...{ kinds: [...kinds.values()], collections: [...collections], unseen: [...(lifted.unseen ?? [])].map(valueOf) },
   };
