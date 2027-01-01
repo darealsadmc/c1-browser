@@ -1,81 +1,12 @@
-// The blocks of a VM's program and where they stand in the drawn graph.
+// Where the blocks of a VM's program stand in the drawn graph. What is one block: core/src/view/blocks.rs
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 import { compile } from '../bench/compile.js';
 import { layoutBlocks } from '../src/block-layout.js';
-import { blocksOf } from '../src/vm-blocks.js';
 import { VmDesk } from '../src/vm-desk.js';
 import { skip } from './hook.js';
 import { LOOP, traceFile } from './vm-loop.js';
-
-const row = (id, count, ...next) => ({
-  id: String(id),
-  pc: Number.parseInt(id, 10),
-  count,
-  next: next.map(([to, when = '', ran = true, call]) => ({ to: String(to), when, ran, call })),
-});
-const ways = (...all) => all.map(([from, to, n]) => ({ from, to, n }));
-const shape = ({ blocks }, rows) => blocks.map((b) => b.rows.map((k) => rows[k].id).join(' '));
-
-test('instructions that only follow each other are one block', () => {
-  // 0 1 | 2: to 3 or 5 | 3 4 -> 2 | 5
-  const rows = [
-    row(0, 1, [1]),
-    row(1, 1, [2]),
-    row(2, 4, [3, 'r1'], [5, '!r1']),
-    row(3, 3, [4]),
-    row(4, 3, [2]),
-    row(5, 1),
-  ];
-  const graph = blocksOf(rows, '0', ways([1, 2, 1], [2, 3, 3], [2, 5, 1], [4, 2, 3]));
-  assert.deepEqual(shape(graph, rows), ['0 1', '2', '3 4', '5']);
-  assert.deepEqual(
-    graph.edges.map((e) => [e.from, e.to, e.when, e.n]),
-    [['0', '2', '', 1], ['2', '3', 'r1', 3], ['2', '5', '!r1', 1], ['3', '2', '', 3]],
-  ); // prettier-ignore
-  assert.equal(graph.entry, '0');
-});
-
-test('what never ran is a block of its own, also where nobody read it', () => {
-  const rows = [
-    row(0, 2, [1, 'a'], [4, '!a', false]),
-    row(1, 2, [2]),
-    row(2, 2, [9, 'b', false], [3]),
-    row(3, 2),
-    row(4, 0, [5]),
-    row(5, 0, [3, '', false]),
-  ];
-  const graph = blocksOf(rows, '0');
-  const never = graph.blocks.filter((b) => !b.count).map((b) => [b.key, b.rows.length]);
-  assert.deepEqual(never, [['4', 2], ['9', 0]]); // prettier-ignore
-  assert.deepEqual(
-    graph.edges.filter((e) => !e.ran).map((e) => [e.from, e.to, e.n]),
-    [['0', '4', 0], ['1', '9', 0], ['4', '3', 0]],
-  ); // prettier-ignore
-});
-
-test('a call goes on behind the function, and a circle without a way in is there', () => {
-  const rows = [row(0, 3, [1, '', true, '7']), row(1, 3), row(7, 3), row(8, 1, [9]), row(9, 1, [8])];
-  const graph = blocksOf(rows, '0', ways([0, 7, 3], [7, 1, 3]));
-  assert.deepEqual(shape(graph, rows), ['0 1', '7', '8 9']);
-  assert.deepEqual(graph.edges, [{ from: '8', to: '8', when: '', ran: true, n: 0 }]);
-});
-
-test('where the steps went is there, also when the instruction is not explained', () => {
-  const rows = [row(0, 3, [1]), row(1, 2, [0]), row(5, 1)];
-  const graph = blocksOf(rows, '0', ways([0, 1, 2], [0, 5, 1], [1, 0, 2]));
-  assert.deepEqual(shape(graph, rows), ['0', '1', '5']);
-  assert.deepEqual(graph.edges.map((e) => [e.from, e.to, e.n]), [['0', '1', 2], ['0', '5', 1], ['1', '0', 2]]); // prettier-ignore
-});
-
-test('several versions of an address have no number at their ways', () => {
-  const rows = [row(0, 2, [4, 'a'], ["4'1", '!a']), row(4, 1), { ...row(4, 1), id: "4'1" }];
-  assert.deepEqual(
-    blocksOf(rows, '0', ways([0, 4, 2])).edges.map((e) => 'n' in e),
-    [false, false],
-  );
-});
 
 const isApart = (a, b) =>
   a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y;
