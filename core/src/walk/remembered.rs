@@ -7,6 +7,7 @@
 //! The same instruction then comes out of two lists, out of C in the first round of a loop and out of D in all others.
 //! An entry of D was made of C at the same address, so it is read as that once more, with the address of now.
 
+use super::counted::counted_from;
 use super::decoders::{is_identical, Ordered};
 use super::formula::{is_whole, number};
 use super::node::{Op, N, NONE};
@@ -31,15 +32,18 @@ pub(super) fn is_memory_at(s: &State, holder: Val, key: Val) -> bool {
     is_index(key)
         && (matches!(holder, Val::Text(_)) || (s.id_of(holder).is_some() && s.what(holder) != Some(What::Scope)))
 }
-fn is_constant(s: &State, mut node: N) -> bool {
-    // As a typed array keeps a number
+// What a typed array keeps as a number of its own kind
+fn before_kept(s: &State, mut node: N) -> N {
     while matches!(
         s.nodes.get(node).op,
         Op::I8 | Op::U8 | Op::Clamped | Op::I16 | Op::U16 | Op::I32 | Op::U32 | Op::F32
     ) {
         node = s.nodes.arg(node, 0);
     }
-    s.nodes.get(node).op == Op::Const
+    node
+}
+fn is_constant(s: &State, node: N) -> bool {
+    s.nodes.get(before_kept(s, node)).op == Op::Const
 }
 /// What a number was read from: a list, or a text by what it says
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -258,7 +262,12 @@ impl Memories {
     /// A number was picked that was read at one of these addresses. Gives the places where an entry was decoded from
     /// what lay there before, so that it still says the same.
     pub fn picked(&mut self, s: &mut State, addresses: impl Iterator<Item = N>) -> Vec<Place> {
-        let now: Vec<N> = addresses.map(|key| root_of(s, key)).collect();
+        let mut positions = Vec::new();
+        let now = addresses.map(|key| {
+            positions.push(s.nodes.get(counted_from(&s.nodes, key, true).node).cell);
+            root_of(s, key)
+        });
+        let now: Vec<N> = now.collect();
         self.roots.splice(0..0, now);
         self.roots.truncate(PATIENCE);
         let mut in_place = Vec::new();
@@ -277,6 +286,12 @@ impl Memories {
             }
             let source = source_of(s, one.node, one.key);
             let is_here = source.is_some_and(|source| s.nodes.get(source).cell == one.cell);
+            // `code[memory[0]++]` counts up where the program is read, and decodes nothing.
+            let counted = counted_from(&s.nodes, before_kept(s, one.node), true).node;
+            if is_here && positions.contains(&one.cell) && source == Some(counted) {
+                self.others.insert(one.id);
+                continue;
+            }
             // `C[p + 2] = r[2] * C[p]` writes a new operand. What is decoded in its own place comes from there.
             let program = source.and_then(|source| program_of(s, source));
             match program.filter(|program| is_here || *program != Program::List(one.id)) {
