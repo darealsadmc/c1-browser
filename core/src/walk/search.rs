@@ -7,6 +7,7 @@ use super::dispatch::{self, Asked, Dispatch, Kind, Site, Trace};
 use super::given::Given;
 use super::host::Host;
 use super::lift::passes;
+use super::made_functions;
 use super::own::OwnConstants;
 use super::place::{small_id, Holder, Key, Keys, Place, Set, BEFORE, EVAL, GLOBAL, SCOPE};
 use super::same_code::join_copies;
@@ -332,6 +333,7 @@ pub fn lifted(question: &[u8], host: &dyn Host) -> Result<Option<(Formulas, Lift
             names.insert(slot, bytes.text()?);
         }
     }
+    let in_text = made_functions::read(bytes)?.into();
     let mut trace = trace_of(known, &code, host, size);
     let Some(found) = dispatch::find(&mut trace, &settings, &plain, &asked)? else { return Ok(None) };
     let picker = code.functions[found.chosen.site.0 as usize].number;
@@ -340,7 +342,7 @@ pub fn lifted(question: &[u8], host: &dyn Host) -> Result<Option<(Formulas, Lift
     join_copies(&mut code, &mut texts, Some(picker));
     let mut trace = Trace { code: &code, host, size, constants, in_source, texts, shared, unwatched, look, stopped };
     let most = if found.is_plain { asked.plain_steps } else { asked.steps };
-    let asked = passes::Asked { standard, silent, most, most_formulas, scopes };
+    let asked = passes::Asked { standard, silent, most, most_formulas, scopes, in_text };
     passes::lift(&mut trace, &settings, &plain, found, &asked).map(Some)
 }
 fn put_dispatch(to: &mut Answer, code: &Code, one: &Dispatch) {

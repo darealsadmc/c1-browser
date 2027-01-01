@@ -12,7 +12,7 @@ import { liftOf, valueOf } from './told-lifts.js';
 
 // What has no order
 const SETS =
-  'code arrays plain copied handlers listed sites names spoken globals originals own workedOut constants unsaid said named ahead known reads began aside evaluated lacks kinds collections unseen'.split(
+  'code arrays plain copied handlers listed sites names spoken globals originals makers own workedOut constants unsaid said named ahead known reads began aside evaluated lacks kinds collections unseen'.split(
     ' ',
   );
 /** With everything in an order that does not depend on who found it first */
@@ -41,6 +41,20 @@ export function differences(a, b, most = 5, at = '') {
   }
   return found;
 }
+// What only the formulas have, such as the object with the variables that a function changes, has a number above all
+// that V8 gave. Where they begin is not the same on both sides, so each gets its place among those that are named.
+function sameBoxes(json, from, until) {
+  const BOX = /("o":|"|\[)(\d{10})(?=[,.}"])/g; // An object, a name, or the beginning of either
+  const LISTS = /(?<="(?:arrays|plain|copied|listed|code|handlers|given)":\[)[\w,]+/g;
+  const found = [...json.matchAll(BOX)].map(([, , id]) => id);
+  found.push(...[...json.matchAll(LISTS)].flatMap(([ids]) => ids.split(',')));
+  const all = new Set(found.map(Number).filter((id) => id >= from && id < until));
+  if (!all.size) return json;
+  const names = new Map([...all].sort((a, b) => a - b).map((id, n) => [`${id}`, 9e15 + n]));
+  const called = (id) => names.get(id) ?? id;
+  const inList = (ids) => ids.split(',').map(called).join();
+  return json.replace(BOX, (whole, before, id) => before + called(id)).replace(LISTS, inList);
+}
 const LONG = 20_000_000; // Bytes of steps from which on a sum stands for each formula
 // What else was seen while the VM ran, as core/src/bin/c1-compare/whole.rs writes it
 const besideOf = (lifted) => ({
@@ -59,7 +73,8 @@ export function mineOf(records) {
   const dispatch = findDispatch(records);
   const lifted = dispatch && lift(records, { dispatch });
   const hasSums = hasSumsIn(records);
-  return lifted && inOrder(JSON.parse(liftOf(lifted, { beside: besideOf(lifted) }, { hasSums, hasBig: true })));
+  const text = lifted && liftOf(lifted, { beside: besideOf(lifted) }, { hasSums, hasBig: true });
+  return text && inOrder(JSON.parse(sameBoxes(text, 3e9, 4e9)));
 }
 /** { mine, other }: the lift of the JavaScript and the one of the core. `other.fault`: why there is none */
 export function both(records) {
@@ -76,7 +91,7 @@ export function both(records) {
       env: { ...process.env, RUST_BACKTRACE: '1' },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
-    return { mine, other: inOrder(JSON.parse(out)) };
+    return { mine, other: inOrder(JSON.parse(sameBoxes(out, 2 ** 30, 2e9))) };
   } finally {
     if (!process.env.C1_KEEP) rmSync(folder, { recursive: true });
   }

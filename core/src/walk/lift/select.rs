@@ -62,6 +62,9 @@ impl Lift<'_> {
     // An instruction begins. `value` is what picked its code, `read` how that was read at the address `key`.
     fn select(&mut self, s: &mut State, value: N, read: N, program: Program, key: N, memory: Val) {
         let Val::Number(pc) = s.v(key) else { return };
+        if self.is_first {
+            self.about.functions.refuse_running(s);
+        }
         // Behind a call that left the VM, the interpreter that runs now is another one.
         let frame = self.run.map(|run| self.runs[run].frame).filter(|_| self.step.is_some());
         let from = frame.and_then(|id| s.frames.iter().position(|f| f.id == id));

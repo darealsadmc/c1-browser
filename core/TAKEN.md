@@ -268,6 +268,17 @@ functions say which are busy and which run the interpreter again. 29 faults, 27 
 when functions of several scripts have one number, since these programs have no copies of functions. The other one
 cannot change an answer: a function only ever runs out of a node that holds it.
 
+`made-functions`, the functions that a handler makes while the program runs, is compared twice: the calls of it by
+`test/core-helped.test.js`, and with the whole lift by `test/core-lift.test.js`, on random handlers that make functions,
+hand them to the language, keep them or call them, and on 42 handlers that are written out in `test/made-bodies.js`.
+What the text of the script says of a function takes a parser, so that part (`read`, `isClosed` and the text that makes
+it) still comes from `src/made-functions.js`. 1,401 random programs had no difference; 926 of them were lifted, 891 of
+those with such functions. 96 faults were planted, 76 were shown. 19 cannot change an answer: most of them ask again for
+what another line has seen to already, such as `from` of a place and whether the instruction wrote it. Not shown: that
+the scope of a loop is forgotten when its next round begins. They found that the functions of given values got out of
+step with those that run when a run of the VM ended inside of one, which is repaired in `given.rs`. Not compared: copies
+of functions that have one number.
+
 `vm-states`, what a VM held at every step, is compared alone by `test/core-states.test.js`: random recordings, and then
 every question about every step and place. 3,000 of them had no difference. Of 40 planted faults 37 were shown; the other
 three cannot change an answer. How many bytes it takes (`bytes`) is not there yet. `values-before`, what variables hold
@@ -300,10 +311,9 @@ object is never the name of a variable. When two names of one object ask the sam
 answers, JavaScript takes the one that was asked first later, and Rust the one whose formula is newer.
 
 `walk/lift/` is the lift itself, `cut` and `lift` of `src/lift.js`: from the trace of a script to its runs, steps and
-formulas. `test/core-lift.test.js` compares all of it on random programs and on the VMs of the benchmark, with the
-parts that Rust does not have yet taken out of the JavaScript by `test/lift-without.js`. Those are:
+formulas. `test/core-lift.test.js` compares all of it on random programs, on programs whose handlers make functions and
+on the VMs of the benchmark. Rust does not have yet:
 
-- `made-functions.js`, functions that a program makes and calls
 - a dispatcher that calls what it picked by a name or out of a tree (`call-sites.js`)
 - `VmStates` during a lift, and the walk in parts that long traces need
 - how a run ends, and the lists and variables that it began with

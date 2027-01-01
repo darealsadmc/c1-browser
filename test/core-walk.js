@@ -2,7 +2,7 @@
 // eye, in which step, and each formula that it got as a whole, with all values in it (core/src/walk/digest.rs). Where
 // the numbers part, both go there again and write down what they heard around that place.
 import { execFileSync } from 'node:child_process';
-import { operandOf, Writer, writeCode, writeLongTexts, writeSettings } from '../src/core.js';
+import { operandOf, Writer, writeCode, writeLongTexts, writeMade, writeSettings } from '../src/core.js';
 import { decodersOf } from '../src/decoders.js';
 import { codesOf, isSame, OTHER, Ref, Shadow, stepsOf } from '../src/shadow.js';
 import { StepCheck } from '../src/step-check.js';
@@ -128,6 +128,7 @@ export function questionOf(records, steps, how, { every, log = [0, 0], settings,
   to.number(walks);
   to.bytes(steps);
   to.bytes(parts ? writeParts(records, parts, steps.length) : Buffer.alloc(0));
+  writeMade(to, how & HELPED ? records : []);
   const question = to.all();
   const size = Buffer.alloc(8);
   size.writeBigUInt64LE(BigInt(question.length));
@@ -291,11 +292,16 @@ class Listener {
   // What the helpers of the lift say to what was heard just now
   help(ask) {
     if (!(this.how & HELPED)) return;
-    const { nodes = [], values = [], numbers = [], places = [] } = ask((this.helped ??= new Helped(this.shadow)));
+    const {
+      nodes = [],
+      values = [],
+      numbers = [],
+      places = [],
+    } = ask((this.helped ??= new Helped(this.shadow, this.records)));
     this.hear('helped', nodes, [...values.map(ofValue), ...numbers.map(ofNumber), ...places.map(ofPlace)]);
   }
   helpQuietly(tell) {
-    if (this.how & HELPED) tell((this.helped ??= new Helped(this.shadow)));
+    if (this.how & HELPED) tell((this.helped ??= new Helped(this.shadow, this.records)));
   }
   // What only src/taint.js asks for. Which objects are shared, or are the browser's, their numbers say here.
   eyesForSources() {
@@ -393,6 +399,7 @@ class Listener {
       },
       findsScope: (f, level, scope) => {
         this.hear('findsScope', [], [levelOf(level), scope]);
+        this.helpQuietly((helped) => helped.findsScope(f, level, scope));
         found.splice(0, 3, ...[scope, ...found.filter((one) => one !== scope)].slice(0, 3));
       },
       caught: (f, isKnown, by) => this.hear('caught', [f.acc, by], [isKnown ? 1 : 0]),
@@ -412,9 +419,9 @@ class Listener {
       counts: (node) => this.hear('counts', [node]),
       takesAsMany: (count) => this.hear('takesAsMany', [count]),
       takes: (nodes) => this.hear('takes', nodes),
-      makes: (v) => {
+      makes: (v, f) => {
         this.hear('makes', [], [ofValue(v)]);
-        this.helpQuietly((helped) => helped.makes(v));
+        this.helpQuietly((helped) => helped.makes(v, f));
       },
       numbered: (was, v) => {
         this.hear('numbered', [], [ofValue(was), ofValue(v)]);
@@ -526,6 +533,7 @@ export function fromJavaScript(records, steps, how, { every, log = [0, 0], setti
   };
   for (let n = 0; n < walks; n++) {
     listener = new Listener(how, every, log);
+    listener.records = own;
     boxes.clear();
     listener.shadow = new Shadow(own, how & QUIET ? cutsOf(listener) : listener.eyes());
     if (how & PRECISE) listener.shadow.precise = true;

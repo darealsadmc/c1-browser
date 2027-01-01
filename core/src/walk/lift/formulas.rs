@@ -137,7 +137,7 @@ impl Lift<'_> {
         let parts = [self.of_name(Kind::OBJECT, holder), self.constant(s, key)];
         self.of(Kind::CELL, &parts)
     }
-    // What gives a function that uses variables of a handler, see src/made-functions.js.
+    // What gives a function that uses variables of a handler, see core/src/walk/made_functions.rs.
     fn maker(&mut self, s: &mut State, v: Val) -> F {
         let name = self.all.word(&format!("maker:{}", s.about(v)));
         self.named_thing(s, name, v)

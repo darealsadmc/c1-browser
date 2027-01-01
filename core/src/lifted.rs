@@ -339,6 +339,8 @@ pub struct Lifted {
     pub globals: HashMap<u32, Id>,
     /// Variable of the interpreter -> what its script calls it
     pub variables: HashMap<Id, Id>,
+    /// The object that formulas name as the maker of a function -> its text, see core/src/walk/made_functions.rs
+    pub makers: HashMap<Id, Id>,
     pub origins: HashMap<Place, Origin>,
     /// The name of the beginning of an instruction
     pub start: Id,

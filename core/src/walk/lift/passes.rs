@@ -4,6 +4,7 @@
 use super::super::cutting::{with_loop_around, Began};
 use super::super::dispatch::{Found, Trace};
 use super::super::given::Given;
+use super::super::made_functions::{InText, MadeFunctions};
 use super::super::names::{place_name, PlaceName, Program};
 use super::super::one_name::{give_one_name, name_outputs};
 use super::super::place::{Holder, Key, Set, PIECES};
@@ -36,6 +37,7 @@ pub struct Asked {
     pub most_formulas: usize,
     /// What the script calls the variables of a scope, by the number of the scope
     pub scopes: HashMap<Holder, HashMap<Key, Vec<u16>>>,
+    pub in_text: Rc<[InText]>,
 }
 
 /// Goes through the trace twice, and says what each instruction of the VM did.
@@ -46,6 +48,7 @@ pub fn lift(
     dispatch: Found,
     asked: &Asked,
 ) -> Result<(Formulas, Lifted), Fault> {
+    let code = trace.code;
     let settings = if dispatch.is_plain { plain } else { known };
     let Found { is_kept, memories, chosen: one, .. } = dispatch;
     let mut chosen = Chosen {
@@ -58,7 +61,8 @@ pub fn lift(
         site: one.site.0,
         count: one.count,
     };
-    let mut about = About::default();
+    let begins = || About { functions: MadeFunctions::new(code, asked.in_text.clone()), ..About::default() };
+    let mut about = begins();
     trace.look = 0;
     let wider = pass(trace, settings, &mut about, &chosen, asked, true, |lift, s| {
         let runs: Vec<Began> = lift.runs.iter().map(Run::beginning).collect();
@@ -70,7 +74,7 @@ pub fn lift(
     })?;
     if let Some(heads) = wider {
         (chosen.heads, chosen.is_pausing) = (heads, true);
-        about = About::default();
+        about = begins();
         pass(trace, settings, &mut about, &chosen, asked, true, |lift, s| lift.settles(s))?;
     }
     trace.look = 1;
@@ -252,8 +256,10 @@ impl<'r> Lift<'r> {
     }
     // The first look is over: what it says about names, and about where each run has its position.
     fn settles(&mut self, s: &mut State) {
-        self.about.copies.settle();
-        self.about.names.settle(s, |_| false);
+        let About { copies, functions, names, .. } = &mut *self.about;
+        copies.settle();
+        functions.settle(s.code, |of| copies.is_copied(&of.about));
+        names.settle(s, |function| functions.is_asked(function));
         let names = &self.about.names;
         let mut counted: Vec<Vec<(Option<PlaceName>, f64)>> = Vec::new();
         for run in &self.runs {
@@ -329,6 +335,9 @@ impl<'r> Lift<'r> {
         let globals = self.globals.iter().map(|(id, key)| (id, self.all.text_of(&s.keys.text_of(*key)))).collect();
         let runs = runs.into_iter().enumerate();
         let runs: Vec<lifted::Run> = runs.map(|(n, run)| self.run_of(s, run, n, &steps)).collect();
+        let makers = self.about.functions.texts(s.code);
+        let makers = makers.map(|(about, text)| (self.all.word(&format!("maker:{about}")), self.all.text_of(text)));
+        let makers = makers.collect();
         let mut lifted = Lifted {
             runs,
             steps,
@@ -347,6 +356,7 @@ impl<'r> Lift<'r> {
             spoken: HashMap::new(),
             globals,
             variables,
+            makers,
             origins,
             start,
             is_pausing: self.chosen.is_pausing,
