@@ -705,6 +705,10 @@ fn opened(all: &mut Formulas, line: &str) -> Told<()> {
 }
 
 fn main() -> ExitCode {
+    // What is compared with the JavaScript has its faults. Only a test of a repair asks for the repairs.
+    if env::var_os("C1_REPAIRED").is_none() {
+        c1_core::repairs::switch_off();
+    }
     let mut given = env::args().skip(1);
     let (what, path) = (given.next().unwrap_or_default(), given.next().unwrap_or_default());
     let one = match what.as_str() {

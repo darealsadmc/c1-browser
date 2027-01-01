@@ -226,6 +226,8 @@ impl<'r> Lift<'r> {
             inside: HashMap::new(),
             part_of: Rc::new(HashMap::new()),
             unsaid: HashSet::new(),
+            made_before: HashSet::new(),
+            unsaid_functions: HashSet::new(),
             unproven: Default::default(),
             incoming: Default::default(),
             units: Default::default(),

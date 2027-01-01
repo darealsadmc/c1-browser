@@ -97,8 +97,9 @@ export function mineOf(records, how = {}) {
   return text && inOrder(JSON.parse(sameBoxes(text, 3e9, 4e9)));
 }
 /** { mine, other }: the lift of the JavaScript and the one of the core. `other.fault`: why there is none */
-export function both(records, how = {}) {
-  const mine = mineOf(records, how);
+export const both = (records, how = {}) => ({ mine: mineOf(records, how), other: liftOfCore(records, how) });
+/** `isRepaired`: also without the faults that the core only has to be compared, see core/src/repairs.rs */
+export function liftOfCore(records, { isRepaired, ...how } = {}) {
   const folder = mkdtempSync(path.join(tmpdir(), 'c1-whole-'));
   try {
     const [question, steps, lines] = ['question', 'steps', 'lines'].map((name) => path.join(folder, name));
@@ -108,10 +109,10 @@ export function both(records, how = {}) {
     const out = execFileSync(programOf('c1-compare'), ['lift', lines], {
       encoding: 'utf8',
       maxBuffer: 1 << 29,
-      env: { ...process.env, RUST_BACKTRACE: '1' },
+      env: { ...process.env, RUST_BACKTRACE: '1', ...(isRepaired && { C1_REPAIRED: '1' }) },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
-    return { mine, other: inOrder(JSON.parse(sameBoxes(out, 2 ** 30, 2e9))) };
+    return inOrder(JSON.parse(sameBoxes(out, 2 ** 30, 2e9)));
   } finally {
     if (!process.env.C1_KEEP) rmSync(folder, { recursive: true });
   }

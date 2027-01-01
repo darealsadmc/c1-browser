@@ -317,7 +317,7 @@ impl<'a> Given<'a> {
         self.passed_over = self.frames.pop().map(|ran| ran.before);
     }
     // `Math` in `(function (m) { … })(Math)`: the script itself says which object it is.
-    fn is_standard(&self, s: &mut State, n: N) -> bool {
+    pub fn is_standard(&self, s: &mut State, n: N) -> bool {
         let node = *s.nodes.get(n);
         if node.op != Op::Cell || !node.v.is_ref() {
             return false;

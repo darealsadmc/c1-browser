@@ -11,6 +11,7 @@ pub mod ir;
 pub mod lifted;
 pub mod loops;
 pub mod regexp;
+pub mod repairs;
 pub mod source;
 pub mod steps;
 pub mod table;

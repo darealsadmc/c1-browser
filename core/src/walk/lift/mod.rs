@@ -345,6 +345,8 @@ pub struct Lift<'r> {
     inside: HashMap<Holder, Vec<Holder>>, // The objects that were ever put into one
     part_of: Rc<HashMap<Holder, Program>>, // A list that is a piece of a program
     unsaid: HashSet<Holder>, // Objects that something was put into which another input or visit changes
+    made_before: HashSet<Holder>, // Objects that a call made before the first step: what is in them is known
+    unsaid_functions: HashSet<String>, // By what a function says it is: those that give something else then
     unproven: UnprovenNumbers,
     incoming: FromInput,
     units: Book<Unit>,

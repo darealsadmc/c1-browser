@@ -257,8 +257,12 @@ impl Lift<'_> {
                 !this.inputs.is_open(s, node) && this.inputs.is_said(s, node) && !this.is_unsaid(s, node)
             };
             if let Some(id) = holder.filter(|_| !is_scope) {
-                if !is_said(self, s) {
+                if !is_said(self, s) || crate::repairs::are_on() && self.inputs.is_open(s, key) {
                     self.unsaid.insert(id);
+                    if crate::repairs::are_on() {
+                        let others = self.views.others(s, of);
+                        self.unsaid.extend(others.into_iter().filter_map(|v| s.id_of(v)));
+                    }
                 }
             }
         }

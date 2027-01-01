@@ -1,0 +1,85 @@
+// Faults that only the Rust repairs, see core/src/repairs.rs: what the lift of it says about each of them.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { traceOf } from '../src/step-traces.js';
+import { skip } from './core.js';
+import { liftOfCore } from './whole-lifts.js';
+
+const scriptOf = ([made, gives], x) => `(function (x) {
+  const make = (v) => [v, 5];
+  const c = [0, 12, 1, 2, 0, 12, 3, 1, 1, 2, 0, 12, 3], a = ${made};
+  let p = 0, h = 0, k = 3;
+  while (p < c.length)
+    switch (c[p++]) {
+      case 0: h = h * 3 + ${gives}; ${gives.includes('p++') ? '' : 'p++;'} break;
+      case 1: k = k * 3 + 1; break;
+      case 2: h = h * 7 + k; break;
+      case 3: h += x; break;
+    }
+  return h;
+})(${x})`;
+async function runOf(script) {
+  const [records] = await traceOf(script);
+  const lifted = liftOfCore(records, { isRepaired: true });
+  assert.ok(lifted?.runs, `no VM: ${JSON.stringify(lifted)}`);
+  return { lifted, run: lifted.runs[0] };
+}
+const JOINED = "a.join('+').length";
+
+// #621: lists that hold an input before the VM begins. What a call makes of them is another value for another input.
+const WITH_INPUT = {
+  'a literal': '[x, 5]',
+  'a list in it': '[[x], 5]',
+  'push()': '[]; a.push(5, x)',
+  'its entries': '[]; a[0] = x; a[1] = 5',
+  'a function of the script': 'make(x)',
+  'a typed array': 'new Uint8Array([x, 5])',
+  'a typed array that set() filled': 'new Uint8Array(2); a.set([x, 5])',
+  'a typed array that fill() filled': 'new Float64Array(2).fill(x)',
+  'a typed array with the same bytes as another': 'new Uint8Array(4); new Uint32Array(a.buffer)[0] = x',
+  'an entry that an input picks': '[0, 0, 0, 0, 0, 0, 0]; a[x] = 1',
+  'a copy by slice()': '[x, 5].slice()',
+  'Array.from()': 'Array.from([x, 5])',
+  'Array.of()': 'Array.of(x, 5)',
+  'new Array()': 'new Array(x, 5)',
+  'a list with ...': '[...[x, 5]]',
+  'unshift()': '[5]; a.unshift(x)',
+  'Object.assign()': 'Object.assign([], [x, 5])',
+  'map() with an input': '[1, 5].map((v) => v * x)',
+  'filter() with an input': '[1, 5, 7].filter((v) => v > x)',
+  'names that an input is in': "Object.keys({ ['k' + x]: 1 })",
+  'a Set': 'new Set([x, 5])',
+};
+const ASKED = { 'a Set': 'a.has(c[p++]) + 2' };
+// The variable that an instruction calls a function of
+const listIn = (lifted) => /\["call","(?:join|has)",\["var",("[^"]+")\]/.exec(JSON.stringify(lifted.steps))?.[1];
+for (const [name, made] of Object.entries(WITH_INPUT))
+  test(`a list made by ${name} with an input is none of the program`, { skip }, async () => {
+    const { lifted, run } = await runOf(scriptOf([made, ASKED[name] ?? JOINED], 6));
+    const list = listIn(lifted);
+    assert.ok(list, 'no instruction asks for the list');
+    assert.ok(run.unsaid.includes(list), `${list} is not among ${run.unsaid}`);
+  });
+
+const OF_CODE = [
+  '[4, 5]',
+  '[4, 5].map((v) => v + 1)',
+  "'4,5'.split(',').map(Number)",
+  "[...'ab'].map((v) => v.charCodeAt(0) ^ 3)",
+  '[[1, 2], [3]][0].slice()',
+  'Array.from({ length: 3 }, (_, n) => n * 2)',
+  'new Uint8Array([4, 5].concat([6]))',
+  'Object.freeze([4, 5])',
+  "JSON.parse('[4, 5]')",
+  'new Array(3).fill(1)',
+  '[3, 1].sort((a, b) => a - b)',
+  '[1, 2, 3].reverse()',
+  '[4, 0, 5].filter(Boolean)',
+  "Array.from('ab', (one) => one.charCodeAt(0))",
+  '[...new Set([4, 5])]',
+];
+for (const made of OF_CODE)
+  test(`${made} holds nothing but what the code says`, { skip }, async () => {
+    const { run } = await runOf(scriptOf([made, JOINED], 6));
+    assert.deepEqual(run.unsaid, []);
+  });

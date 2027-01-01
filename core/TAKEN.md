@@ -296,6 +296,11 @@ memory is nearly full (`isFuller`); the lift in Rust only if it is told how many
 a handler that a made function reads has two places (#632). Views of it and the search through it (`vm-view`,
 `vm-follow`) still need the JavaScript.
 
+Some faults are repaired in Rust only, since the JavaScript is not repaired any more. `core/src/repairs.rs` can switch
+these repairs off, and the programs that are compared with the JavaScript do that, so any other difference still shows.
+`test/core-repairs.test.js` tests them switched on. Until now: what a function of the language makes of a list that holds
+an input (#621).
+
 `values-before`, what variables hold before a run, is compared there as well: of 18 planted faults 16 were shown, and
 the other two cannot change an answer.
 

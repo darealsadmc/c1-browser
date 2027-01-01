@@ -93,6 +93,47 @@ impl Lift<'_> {
     pub(super) fn is_unsaid(&self, s: &State, n: N) -> bool {
         s.id_of(s.v(n)).is_some_and(|id| self.unsaid.contains(&id))
     }
+    // The same for what a call before the first step was given, where something can lie that nobody was told of.
+    fn is_unsaid_in(&mut self, s: &mut State, mut n: N) -> bool {
+        loop {
+            let (v, op) = (s.v(n), s.nodes.get(n).op);
+            if op == Op::Spread {
+                n = s.nodes.arg(n, 0);
+                continue;
+            }
+            if self.is_unsaid(s, n) || self.inputs.is_open(s, n) {
+                return true;
+            }
+            if !v.is_ref() {
+                return !self.inputs.is_said(s, n);
+            }
+            if s.what(v) == Some(What::Function) {
+                return self.unsaid_functions.contains(s.about(v));
+            }
+            let is_known = s.id_of(v).is_some_and(|id| self.made_before.contains(&id));
+            if is_known || s.is_native(v) || self.inputs.is_standard(s, n) {
+                return false;
+            }
+            if op != Op::Cell {
+                return true;
+            }
+            n = s.nodes.arg(n, 0); // A list in a literal comes without a word
+        }
+    }
+    fn is_given_unsaid(&mut self, s: &mut State, node: N) -> bool {
+        let args = s.nodes.args(node).to_vec();
+        args.into_iter().any(|n| n != NONE && self.is_unsaid_in(s, n))
+    }
+    // A function of the language hands on what it was given, `Array.of(x)`, into what it makes (#621).
+    fn hands_on(&mut self, s: &mut State, node: N, callee: N, is_fresh: bool) {
+        let Some(id) = s.id_of(s.v(node)) else { return };
+        self.made_before.insert(id);
+        // What a function of the script writes is seen.
+        let is_native = callee != NONE && s.is_native(s.v(callee));
+        if (is_fresh || is_native) && self.is_given_unsaid(s, node) {
+            self.unsaid.insert(id);
+        }
+    }
     /// What the instructions behind this place mean depends on these values: which handler goes where, or what the
     /// program is from now on. If something that came in is in them, that is known for the recorded ones only. A place
     /// in the code that never got such a value works with numbers of the program, also where a rolling key hides them.
@@ -1168,6 +1209,9 @@ impl Eyes for Lift<'_> {
         }
         self.changed_by(s, node);
         self.copied.call(s, node);
+        if self.step.is_none() && crate::repairs::are_on() {
+            self.hands_on(s, node, call.callee, is_fresh);
+        }
         if self.stretch.is_some() && !is_outside {
             let site = self.site(s);
             self.about.literals.made(s, node, site);
@@ -1215,6 +1259,9 @@ impl Eyes for Lift<'_> {
     fn rewrote(&mut self, s: &mut State, node: N, ids: &[Holder]) {
         if self.stretch.as_ref().is_some_and(|stretch| stretch.calls.contains(&node)) {
             ids.iter().for_each(|id| self.rewrites(s, node, *id));
+        }
+        if self.step.is_none() && crate::repairs::are_on() && self.is_given_unsaid(s, node) {
+            self.unsaid.extend(ids);
         }
     }
     fn enter(&mut self, s: &mut State) -> Option<u32> {
@@ -1317,6 +1364,11 @@ impl Eyes for Lift<'_> {
     fn leave(&mut self, s: &mut State, gone: &mut Frame) {
         if self.is_before() {
             self.inputs.leave(s, gone.id, gone.acc);
+        }
+        // `list.map((v) => v * x)`
+        let is_asked = self.step.is_none() && gone.acc != NONE && crate::repairs::are_on();
+        if is_asked && self.inputs.is_open(s, gone.acc) {
+            self.unsaid_functions.insert(s.function(gone).about.clone());
         }
         let function = s.function(gone).number;
         self.outside.leave(gone.id, function);
