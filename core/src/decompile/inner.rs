@@ -24,6 +24,8 @@ pub struct Head {
     starts: Vec<String>,
     /// Name -> the names that stand in what it begins with
     uses: HashMap<String, Vec<String>>,
+    /// What is done when all of them are there
+    later: Vec<String>,
     /// Nobody knows where these come from.
     unclear: Vec<String>,
 }
@@ -232,7 +234,7 @@ pub fn head_of(
         unclear.push("the result".into());
     }
     let args = (1..=with.count()).map(|k| with.taken.get(&k).cloned().unwrap_or_else(|| format!("_{k}"))).collect();
-    let guessed = std::mem::take(&mut with.guessed);
+    let (guessed, later) = (std::mem::take(&mut with.guessed), std::mem::take(&mut with.later));
     drop(with);
     let Outer { home, rests, .. } = outer.into_inner();
     let part = &mut parts[n];
@@ -245,7 +247,7 @@ pub fn head_of(
             known.name = name;
         }
     }
-    Head { home, args, starts, uses, unclear }
+    Head { home, args, starts, uses, later, unclear }
 }
 
 /// The functions that stand in the one with this number, as lines. `heads`: those of all functions but the first
@@ -266,6 +268,7 @@ pub fn inside_of(
         let text = format!("  const {} = function ({}) {{", parts[n].name, head.args.join(", "));
         out.push(Line { pc, ..Line::of(text) });
         let mut lines: Vec<Line> = declared(head.starts, &head.uses).into_iter().collect();
+        lines.extend(head.later.into_iter().map(|text| Line::of(format!("  {text}"))));
         for name in head.unclear {
             lines.push(Line::of(format!("  stopped(\"not known where this comes from: {name}\");")));
         }
