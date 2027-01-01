@@ -26,9 +26,9 @@ pub fn told_all(all: &mut Formulas, line: &str) -> Told<()> {
     let line = read_to(line, DEEPEST)?;
     let lifted = lifts::lifted(all, &line)?;
     let other = line.get("other").map(|json| lifts::lifted(all, json)).transpose()?;
-    let mut explained = explain(all, &lifted);
+    let explained = explain(all, &lifted);
     let guests = AllGuests::new(all, &lifted);
-    let made = instructions_of(all, &lifted, &mut explained, &guests.all[guests.of[0]].runs);
+    let made = instructions_of(all, &lifted, &explained, &guests.all[guests.of[0]].runs);
     let mut elsewhere = Vec::new();
     if let Some(other) = &other {
         let others = AllGuests::new(all, other);

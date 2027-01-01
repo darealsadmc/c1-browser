@@ -30,11 +30,11 @@ use std::collections::{HashMap, HashSet};
 pub fn told_all(all: &mut Formulas, line: &str) -> Told<()> {
     let line = read_to(line, DEEPEST)?;
     let lifted = lifts::lifted(all, &line)?;
-    let mut explained = explain(all, &lifted);
+    let explained = explain(all, &lifted);
     let guests = AllGuests::new(all, &lifted);
     let seen = guests.seen_from(all, 0);
     let addresses = address_lists(all, &explained);
-    let mut made = instructions_of(all, &lifted, &mut explained, &guests.all[guests.of[0]].runs);
+    let mut made = instructions_of(all, &lifted, &explained, &guests.all[guests.of[0]].runs);
     let operands = &made.explained.operands;
     let is_same = |n: &Node, p: F| n.pointers.iter().any(|(f, v)| *f == p && v.len() == 1 && v[0].is_some());
     let fixed: Vec<F> = made.pointers.iter().copied().filter(|p| made.nodes.values().all(|n| is_same(n, *p))).collect();

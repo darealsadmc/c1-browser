@@ -45,10 +45,10 @@ pub fn told_all(all: &mut Formulas, line: &str) -> Told<()> {
     let lifted = lifts::lifted(all, &line)?;
     let asked = asked(all, &line)?;
     let guests = AllGuests::new(all, &lifted);
-    let mut explained = explain(all, &lifted);
+    let explained = explain(all, &lifted);
     let mut out = Vec::new();
     for guest in guests.all.iter().filter(|guest| guest.is_inner) {
-        let made = instructions_of(all, &lifted, &mut explained, &guest.runs);
+        let made = instructions_of(all, &lifted, &explained, &guest.runs);
         let nothing = Vec::new();
         let places = asked.get(&guest.runs[0]).unwrap_or(&nothing);
         let lists: Vec<(String, F)> =
@@ -87,8 +87,8 @@ pub fn told_all(all: &mut Formulas, line: &str) -> Told<()> {
 /// What lay around each run, and the ways from some objects there to all others
 fn ways_in(all: &mut Formulas, lifted: &Lifted, guests: &AllGuests, runs: &[usize]) -> String {
     let Some(caller) = &lifted.runs[runs[0]].caller else { return "[]".into() };
-    let mut explained = explain(all, lifted);
-    let made = instructions_of(all, lifted, &mut explained, &[caller.run]);
+    let explained = explain(all, lifted);
+    let made = instructions_of(all, lifted, &explained, &[caller.run]);
     let mut out = Vec::new();
     for run in runs {
         let there = guests.memory_at(*run, &made.fixed.starts[0]);

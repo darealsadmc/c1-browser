@@ -375,7 +375,7 @@ impl Shorter<'_, '_> {
 pub fn function_of(
     all: &mut Formulas,
     whole: &Whole,
-    explained: &mut Explained,
+    explained: &Explained,
     (guest, is_main): (usize, bool),
     naming: &mut Naming,
     before: &mut Before,
@@ -387,7 +387,7 @@ pub fn function_of(
     let mut made = instructions_of(all, lifted, explained, &runs);
     let views = Views::of(lifted, &made.fixed.starts);
     let fixed = fixed_tops(all, whole, &made);
-    let operands = &made.explained.operands;
+    let operands = &Rc::clone(&made.operands);
     let functions = made.functions(all, &lifted.steps, operands);
     let lists = if functions.is_some() { lists } else { HashSet::new() };
     let mut taken = Taken::default();

@@ -315,7 +315,7 @@ fn before(all: &mut Formulas, one: &Lifted) -> String {
     });
     format!("{{\"places\":{},\"objects\":{}}}", list(places), list(objects))
 }
-fn written(all: &mut Formulas, one: &Lifted) -> String {
+pub fn written(all: &mut Formulas, one: &Lifted) -> String {
     let numbers = |set: &HashSet<u32>| list(set.iter().map(|n| n.to_string()));
     let named = |all: &mut Formulas, map: &HashMap<u32, Id>| {
         list(map.iter().map(|(id, name)| format!("[{id},{}]", word(all, *name))))
@@ -381,7 +381,10 @@ pub fn told_all(_: &mut Formulas, line: &str) -> Told<()> {
             lifts.flat_map(Result::transpose).next().transpose()
         }),
         // The most used place, with one question for the whole way
-        (_, Some(_)) => Whole::of(&question, host).and_then(|mut whole| whole.lift(1)),
+        (_, Some(_)) => Whole::of(&question, host).and_then(|mut whole| {
+            whole.at_position(line.get("position").and_then(Json::text).map(str::to_owned));
+            whole.lift(1)
+        }),
         _ => c1_core::lift(&question, host),
     };
     match found {

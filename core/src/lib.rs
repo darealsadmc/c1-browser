@@ -98,8 +98,8 @@ pub struct Decompiled {
 pub fn program(question: &[u8], host: &dyn Host) -> Result<Option<Decompiled>, Fault> {
     let found = walk::whole::Whole::of(question, host)?.lift(1)?;
     let Some((mut all, lifted)) = found else { return Ok(None) };
-    let mut explained = explain::explain(&mut all, &lifted);
-    let program = decompile::program::from_trace(&mut all, &lifted, &mut explained, host);
+    let explained = explain::explain(&mut all, &lifted);
+    let program = decompile::program::from_trace(&mut all, &lifted, &explained, (0, &[]), host);
     Ok(Some(Decompiled { all, lifted, program }))
 }
 

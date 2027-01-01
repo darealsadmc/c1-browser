@@ -367,7 +367,17 @@ pub fn lifted(question: &[u8], host: &dyn Host, place: Option<&CallSite>) -> Res
         Some(place) => call_sites::dispatch_from(place, &mut trace)
             .map(|(chosen, by_call)| {
                 let others = Vec::new();
-                (dispatch::Found { is_plain: true, is_kept: false, memories: None, chosen, others }, by_call)
+                (
+                    dispatch::Found {
+                        is_plain: true,
+                        is_kept: false,
+                        is_pausing: false,
+                        memories: None,
+                        chosen,
+                        others,
+                    },
+                    by_call,
+                )
             })
             .unzip(),
     };
@@ -377,8 +387,8 @@ pub fn lifted(question: &[u8], host: &dyn Host, place: Option<&CallSite>) -> Res
     join_copies(&mut code, &mut texts, Some(picker));
     let mut trace = Trace { code: &code, host, size, constants, in_source, texts, shared, unwatched, look, stopped };
     let most = if found.is_plain { asked.plain_steps } else { asked.steps };
-    let asked = passes::Asked { standard, silent, most, most_formulas, scopes, in_text };
-    let (all, mut lifted) = passes::lift(&mut trace, &settings, &plain, found, by_call, &asked)?;
+    let asked = passes::Asked { standard, silent, most, most_formulas, scopes, in_text, position: None };
+    let (all, mut lifted, _) = passes::lift(&mut trace, &settings, &plain, found, by_call, &asked, None)?;
     lifted.programs = programs;
     Ok(Some((all, lifted)))
 }

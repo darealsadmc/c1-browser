@@ -11,6 +11,7 @@ import { handlersOf } from './walk-programs.js';
 import { both, differences, liftOfCore } from './whole-lifts.js';
 import { skip as noBigInts } from './with-big-ints.js';
 import { CASES } from '../bench/benchmark/cases.js';
+import { lift } from '../src/lift.js';
 import { stepsOf } from '../src/shadow.js';
 import { traceOf } from '../src/step-traces.js';
 
@@ -121,6 +122,39 @@ vm([1,0,1,1,1,2,3,2,0,4,0,2,0,1,5,0,17,1,3,0,1,0,3,1,1,3,2,0,1,3,0,1,6,2,0,4,1,7
 test('texts of which the trace has only the beginning', { skip }, async () => {
   const lifted = await compare(LONG, 'long texts');
   assert.ok(lifted.cuts.length >= 2, `${lifted.cuts.length} texts were cut`);
+});
+
+// In a register, in a variable of the function around it, in an object and in a list
+const COUNTERS = {
+  register: ['let p = 0;', 'p'],
+  'variable around it': ['let p = 0; const now = () => p;', 'p'],
+  object: ['const o = { p: 0, n: 0 };', 'o.p'],
+  list: ['const o = [0, 0];', 'o[1]'],
+};
+const counting = ([begin, p]) => `((C, r) => {
+  ${begin}
+  for (;;)
+    switch (C[${p}++]) {
+      case 1: r[C[${p}++]] = C[${p}++]; break;
+      case 2: r[C[${p}++]] += r[C[${p}++]]; break;
+      case 3: if (r[C[${p}++]] < 20) ${p} = C[${p}]; else ${p}++; break;
+      case 4: return r[0];
+    }
+})([1, 0, 1, 1, 1, 2, 2, 0, 1, 2, 1, 0, 3, 0, 6, 4], [5, 6])`;
+test('a place that a person calls the position', { skip }, async () => {
+  const seen = new Set();
+  for (const [name, how] of Object.entries(COUNTERS)) {
+    const [records] = await traceOf(counting(how));
+    const { steps, runs } = lift(records);
+    const written = steps.flatMap(({ stretches }) => stretches.flatMap(({ effects }) => effects.map((e) => e.place)));
+    const places = new Set([runs[0].pc, ...written.filter((place) => !/^\d/.test(place))]);
+    for (const position of [...places].slice(0, 6)) {
+      const { mine, other } = both(records, { position });
+      assert.deepEqual(differences(mine, other, 1), [], `${name}, ${position}`);
+      if (mine) seen.add(JSON.stringify(mine.steps).length);
+    }
+  }
+  assert.ok(seen.size > 4, `${seen.size} kinds of lifts`);
 });
 
 test('calculations with BigInts', { skip: skip || noBigInts }, async () => {

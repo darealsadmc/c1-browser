@@ -6,7 +6,7 @@ use super::heading::{assumptions, declared, has_assumed, heading_of, interpreter
 use super::inner::{head_of, inside_of};
 use super::lines::{marked, Line};
 use super::listing::{joined, Row};
-use super::names::{Declared, Names, Naming};
+use super::names::{Declared, Name, Names, Naming};
 use super::of_script::{script_at, Script};
 use super::start::{start_of_main, Given};
 use crate::before::Before;
@@ -177,7 +177,7 @@ fn unsure_of(all: &mut Formulas, lifted: &Lifted) -> Vec<String> {
 fn parts_of(
     all: &mut Formulas,
     whole: &Whole,
-    explained: &mut Explained,
+    explained: &Explained,
     run: usize,
     naming: &mut Naming,
     before: &mut Before,
@@ -198,17 +198,23 @@ fn parts_of(
     parts
 }
 
-/// The first function of a lift, with the scripts of whoever has the trace. To call inside `crate::deep`
-pub fn from_trace(all: &mut Formulas, lifted: &Lifted, explained: &mut Explained, host: &dyn Host) -> Program {
+/// `decompile` with the scripts of whoever has the trace
+pub fn from_trace(
+    all: &mut Formulas,
+    lifted: &Lifted,
+    explained: &Explained,
+    asked: (usize, &[Lifted]),
+    host: &dyn Host,
+) -> Program {
     let mut script = |all: &mut Formulas, place: Id| script_at(all, lifted, place, |script| host.source(script));
-    decompile(all, lifted, explained, (0, &[]), &mut script)
+    decompile(all, lifted, explained, asked, &mut script)
 }
 /// `run`: the one whose function comes first. `others`: recordings of the same script with other input. It calls itself
 /// for each level of the code, so it runs inside `crate::deep`.
 pub fn decompile(
     all: &mut Formulas,
     lifted: &Lifted,
-    explained: &mut Explained,
+    explained: &Explained,
     (run, others): (usize, &[Lifted]),
     script: &mut ScriptOf,
 ) -> Program {
@@ -274,7 +280,15 @@ pub fn decompile(
     let mut assumed: Vec<String> = same.into_iter().map(|(check, _)| check).collect();
     assumed.extend(only_numbers(all, lifted));
     let mut names = Names::new();
-    parts.iter().rev().for_each(|part| names.extend(part.names.iter().map(|(f, name)| (*f, name.clone()))));
+    for part in parts.iter().rev() {
+        let mut own: Vec<_> = part.names.iter().collect();
+        own.sort_by_key(|(_, name)| name.nth);
+        for (f, name) in own {
+            // The first function has the last word, and the place stays that of whoever named it first.
+            let nth = names.get(f).map_or(names.len(), |known| known.nth);
+            names.insert(*f, Name { nth, ..name.clone() });
+        }
+    }
     let main = parts.swap_remove(0);
     let Part { mut starts, keys, addresses, .. } = main;
     let start = starts.swap_remove(0);

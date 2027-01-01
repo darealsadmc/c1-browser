@@ -28,8 +28,8 @@ pub fn told_all(all: &mut Formulas, line: &str) -> Told<()> {
     let lifted = lifts::lifted(all, &line)?;
     let mut before = lifted.before.clone();
     let guests = AllGuests::new(all, &lifted);
-    let mut explained = explain(all, &lifted);
-    let mut made = instructions_of(all, &lifted, &mut explained, &guests.all[guests.of[0]].runs);
+    let explained = explain(all, &lifted);
+    let mut made = instructions_of(all, &lifted, &explained, &guests.all[guests.of[0]].runs);
     let begun = &made.fixed.starts[0];
     let mut names = vec![("nothing".to_owned(), all.word("nothing"))];
     let mut entries = Vec::new();

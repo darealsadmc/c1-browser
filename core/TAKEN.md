@@ -582,3 +582,25 @@ purpose:
 `told` writes it as `src/purpose.js` and `src/vm-verbs.js` read it, with what the host says when it stopped the walk.
 `test/core-around.test.js` compares it with `src/sent-by-caller.js`. The V8 test program has no cookies and no requests, so
 which names count as those is only tested by themselves.
+
+## What C1 shows of a program
+
+`core/src/view/listing.rs` takes `listingRows` and `valueText` of `src/vm-listing.js`, `opcodes.rs` its `opcodeRows` with
+`opcodeTable` of `src/operands.js`, `blocks.rs` `src/vm-blocks.js`, `purpose.rs` `src/purpose.js` with the groups of
+`src/engine.js`, `verdicts.rs` `src/verdicts.js`, and `code.rs` gives what `decompile()` does without its formulas. Each
+answers as JSON with the fields of the JavaScript in their order. The value of a parameter is there as `valueText()`
+writes it, because JSON has no word for an object of the page. `src/vm-verbs.js` and `src/vm-desk.js` make rows and
+texts of that.
+
+`shapes.rs` takes `shapesOf` of `src/same-handlers.js`: what each handler does, as a text that another build of the VM
+has too. The names that people gave handlers hang on these texts in the store, so they are compared letter for letter.
+
+`test/core-shown.test.js` compares all of them for up to three runs of random programs, each with handlers that were made
+on the way, objects of the browser and a second recording that says something else. Two things are other than in
+JavaScript: a long text is never cut between the two halves of a letter, and the name of a register is searched as it is
+and not as a pattern.
+
+`like` of `core/src/walk/whole.rs` lifts a second recording of a VM with the names of the first, as `like` of
+`src/lift.js` asks it. `test/core-like.test.js` compares that lift, what it says of the formulas and the code that both
+give, on random programs and the benchmark with two inputs each. Lists that remember what was decoded are searched in the
+second recording itself; JavaScript takes the numbers of the first one, which name other objects there.

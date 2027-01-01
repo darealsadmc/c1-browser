@@ -57,7 +57,7 @@ impl Parts for FromJavaScript<'_> {
     }
     fn decompile(&mut self, lift: &mut Lift, explained: &mut Explained) -> Result<Decompiled, Fault> {
         let Lift { all, lifted, .. } = lift;
-        Ok(from_trace(all, lifted, explained, &self.trace).for_choice(all, lifted))
+        Ok(from_trace(all, lifted, explained, (0, &[]), &self.trace).for_choice(all, lifted))
     }
     fn source(&self, _: &Lifted) -> Result<Rc<[u16]>, &'static str> {
         let Ok(json) = self.program() else { return Err("nothing") };

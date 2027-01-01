@@ -24,6 +24,8 @@ const CHANGES = Number(process.env.C1_CHANGES ?? 25);
 const SEED = Number(process.env.C1_SEED ?? 1);
 const ONLY = process.env.C1_ONLY;
 const [PART, PARTS] = (process.env.C1_PART ?? '0/1').split('/').map(Number);
+/** Whether the `n`th VM belongs to what was asked for */
+export const isAsked = (n, name) => (ONLY ? name === ONLY : n % PARTS === PART);
 const INPUTS = [[5, 12, 7, 30], 6, 11];
 
 // VMs whose programs have functions, or call the interpreter again: the random ones have neither
@@ -245,7 +247,7 @@ export async function compareLifts(t, mode, lineOf, foundIn, { more = [], withou
   let [mine, vms, failed, untold] = [0, 0, 0, 0];
   const others = more.map(([name, script], n) => [SEED + 100_000 + n, name, script]);
   for (const [n, [seed, vm, script]] of [...scripts(), ...others].entries()) {
-    if (ONLY ? vm !== ONLY : n % PARTS !== PART) continue;
+    if (!isAsked(n, vm)) continue;
     const first = script && (await liftedFrom(script, withCopy));
     // A random one can be too short for a VM. One that was written for this comparison has to be in it.
     if (!first) {

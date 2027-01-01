@@ -2,10 +2,17 @@
 //! is answered as JSON, in the form that src/vm-verbs.js and src/vm-desk.js turn into text and rows.
 
 pub mod asked;
+pub mod blocks;
 pub mod browser;
+pub mod code;
 pub mod follow;
 pub mod held;
+pub mod listing;
 pub mod moments;
+pub mod opcodes;
 pub mod out;
+pub mod purpose;
 pub mod roles;
+pub mod shapes;
 pub mod timeline;
+pub mod verdicts;

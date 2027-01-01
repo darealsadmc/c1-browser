@@ -43,7 +43,7 @@ pub struct Row {
     pub name: String,
     pub pc: f64,
     pub opcode: Id,
-    pub operands: HashMap<F, Option<Val>>,
+    pub operands: Vec<(F, Option<Val>)>,
     pub count: usize,
     /// Where it went, if no formula explains it
     pub goes: Option<Vec<Go>>,
@@ -161,12 +161,27 @@ fn entries_of(all: &mut Formulas, fills: &[&Line]) -> Option<F> {
 }
 /// How a line says what the calls of an instruction gave. What only one place uses stands there, and a new list with all
 /// that is put into it is `[7, [8]]`. The others have a name, `result0`.
-struct Results {
+pub(crate) struct Results {
     /// What stands where the result of a call is used, by the number of the call
     placed: Vec<Option<F>>,
-    calls: Vec<String>,
+    pub calls: Vec<String>,
     /// Without what stands somewhere else
-    effects: Vec<Line>,
+    pub effects: Vec<Line>,
+}
+impl Results {
+    /// Another formula of the same instruction, with what stands in it
+    pub fn inside(&self, all: &mut Formulas, f: F) -> F {
+        inside(all, &self.placed, f)
+    }
+}
+/// What an instruction does on one way
+pub(crate) struct Parts<'a> {
+    pub calls: &'a [F],
+    pub effects: Vec<Line>,
+    /// Conditions, where nothing can be put in
+    pub asked: &'a [F],
+    /// What it gives, and where it goes on
+    pub end: &'a [F],
 }
 fn inside(all: &mut Formulas, placed: &[Option<F>], f: F) -> F {
     all.change(f, |all, g| match result_of(all, g).and_then(|n| *placed.get(n)?) {
@@ -174,8 +189,8 @@ fn inside(all: &mut Formulas, placed: &[Option<F>], f: F) -> F {
         None => g,
     })
 }
-fn in_place(all: &mut Formulas, w: &Way, printer: &Printer) -> Results {
-    let effects: Vec<Line> = w.effects.iter().map(|e| Line::new(e.to, e.f)).collect();
+pub(crate) fn in_place(all: &mut Formulas, w: Parts, printer: &Printer) -> Results {
+    let effects = w.effects;
     let mut fills: Vec<Vec<usize>> = vec![Vec::new(); w.calls.len()];
     let mut uses = Uses(vec![0; w.calls.len()]);
     for (n, e) in effects.iter().enumerate() {
@@ -190,9 +205,8 @@ fn in_place(all: &mut Formulas, w: &Way, printer: &Printer) -> Results {
             fills.push(n);
         }
     }
-    let returned = if let End::Returns { f, .. } = w.end { Some(f) } else { None };
-    w.calls.iter().chain(&returned).for_each(|f| uses.count(all, *f, 1));
-    w.conditions.iter().for_each(|(f, _)| uses.count(all, *f, 2)); // With its name
+    w.calls.iter().chain(w.end).for_each(|f| uses.count(all, *f, 1));
+    w.asked.iter().for_each(|f| uses.count(all, *f, 2)); // With its name
     let is_fresh = |all: &Formulas, n: usize| all.is(w.calls[n], Kind::FRESH);
     let mut literals = Vec::new();
     for (n, f) in w.calls.iter().enumerate() {
@@ -257,7 +271,7 @@ fn is_in_order(all: &mut Formulas, lines: &[Statement]) -> bool {
 }
 /// What an instruction writes, as statements. Its formulas speak of what was there before it, so where one of them reads
 /// what an earlier one has changed, all are written at once: `[r1, r2] = [r2, r1];`.
-fn at_once(all: &mut Formulas, effects: &[Line], printer: &Printer) -> String {
+pub(crate) fn at_once(all: &mut Formulas, effects: &[Line], printer: &Printer) -> String {
     let lines: Vec<Statement> = effects.iter().map(|line| turns::statement(line, 0, f64::NAN)).collect();
     let short = pushes(&mut Places::new(all, HashSet::new(), HashSet::new(), Box::new(|_, _, _| false)), &lines);
     if is_in_order(all, &short) {
@@ -280,12 +294,15 @@ fn told(all: &mut Formulas, start: Id, w: &Way, names: &Names, printer: &Printer
         let f = if *answer { *f } else { all.make_as(Kind::NOT, &[Item::Formula(*f)]) };
         when.push(printer.show(all, f));
     }
-    let Results { placed, calls, effects } = in_place(all, w, printer);
-    let does = at_once(all, &effects, printer);
+    let effects = w.effects.iter().map(|e| Line::new(e.to, e.f)).collect();
+    let asked: Vec<F> = w.conditions.iter().map(|(f, _)| *f).collect();
+    let end: Vec<F> = if let End::Returns { f, .. } = w.end { vec![f] } else { Vec::new() };
+    let results = in_place(all, Parts { calls: &w.calls, effects, asked: &asked, end: &end }, printer);
+    let does = at_once(all, &results.effects, printer);
     let (mut to, mut call) = (None, None);
     let go = match &w.end {
         End::Returns { f, .. } => {
-            let f = inside(all, &placed, *f);
+            let f = results.inside(all, *f);
             Some(format!("return {}", printer.show(all, f)))
         }
         End::Go { to: next, call: called } => {
@@ -301,7 +318,7 @@ fn told(all: &mut Formulas, start: Id, w: &Way, names: &Names, printer: &Printer
         End::Back | End::Choice { .. } => None,
     };
     let open = open_parts(all, &formulas_in(w), names);
-    Told { when: when.join(" && "), does, go, to, call, ran: w.is_seen, calls, open }
+    Told { when: when.join(" && "), does, go, to, call, ran: w.is_seen, calls: results.calls, open }
 }
 fn in_order(a: &Row, b: &Row) -> Ordering {
     let by_address = a.pc.partial_cmp(&b.pc).unwrap_or_else(|| a.pc.total_cmp(&b.pc));

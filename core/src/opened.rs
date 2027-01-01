@@ -57,7 +57,7 @@ impl Parts for Trace<'_> {
     }
     fn decompile(&mut self, lift: &mut Lift, explained: &mut Explained) -> Result<Decompiled, Fault> {
         let Lift { all, lifted, .. } = lift;
-        Ok(from_trace(all, lifted, explained, &Texts { whole: &self.whole }).for_choice(all, lifted))
+        Ok(from_trace(all, lifted, explained, (0, &[]), &Texts { whole: &self.whole }).for_choice(all, lifted))
     }
     fn source(&self, lifted: &Lifted) -> Result<Rc<[u16]>, &'static str> {
         self.whole.source(lifted)

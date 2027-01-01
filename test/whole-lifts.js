@@ -26,7 +26,8 @@ export function inOrder(v) {
   const all = Object.keys(v).sort((a, b) => (b === 'steps') - (a === 'steps') || (a < b ? -1 : 1));
   const sorted = (name) => {
     const one = inOrder(v[name]);
-    return one && SETS.includes(name) ? one.map((entry) => JSON.stringify(entry)).sort() : one;
+    const hasOrder = name === 'places' && 'asked' in v; // Those that were held, and not those before the first step
+    return one && SETS.includes(name) && !hasOrder ? one.map((entry) => JSON.stringify(entry)).sort() : one;
   };
   return Object.fromEntries(all.map((name) => [name, sorted(name)]));
 }
@@ -53,7 +54,8 @@ export function differences(a, b, most = 5, at = '') {
 // What only the formulas have, such as the object with the variables that a function changes, has a number above all
 // that V8 gave. Where they begin is not the same on both sides, so each gets its place among those that are named.
 function sameBoxes(json, from, until) {
-  const BOX = /("o":|"|\[)(\d{10})(?=[,.}"])/g; // An object, a name, or the beginning of either
+  // An object, a name, or the beginning of either, and no number that was held
+  const BOX = /("o":|"|\[)(\d{10})(?=[,.}"])(?!,(?:true|false)\])/g;
   const LISTS = /(?<="(?:arrays|plain|copied|listed|code|handlers|given|madeBefore)":\[)[\w,]+/g;
   const boxesIn = (text) => {
     // A number that the program works with looks the same behind a bracket.
@@ -91,8 +93,10 @@ function heldOf({ states }) {
 const hasSumsIn = (records) => stepsOf(records).length > LONG;
 /** The lift of the JavaScript, or null. `how`: { formulas }, how many instructions get some */
 export function mineOf(records, how = {}, dispatch = findDispatch(records)) {
-  const lifted = dispatch && lift(records, { dispatch, ...how });
-  const hasSums = hasSumsIn(records);
+  return toldLift(dispatch && lift(records, { dispatch, ...how }), hasSumsIn(records));
+}
+/** The same of a lift that is there already */
+export function toldLift(lifted, hasSums = false) {
   const more = lifted && { before: beforeOf(lifted), held: heldOf(lifted), ...readOf(lifted) };
   const text = lifted && liftOf(lifted, more, { hasSums, hasBig: true });
   return text && JSON.parse(sameBoxes(text, 3e9, 4e9));
@@ -105,18 +109,24 @@ export const readOf = ({ programs, steps }) => ({
   read: steps.map(({ read }) => valueOf(read.v)),
 });
 /**
- * What c1-compare writes for the question of a lift of this trace. `more`: what else belongs into its line.
- * `isRepaired`: also without the faults that the core only has to be compared, see core/src/repairs.rs
+ * What c1-compare writes for the question of a lift of this trace. `more`: what else belongs into its line, with
+ * `other`, the records of another trace. `isRepaired`: also without the faults that the core only has to be compared,
+ * see core/src/repairs.rs. `how`: as `both` takes it
  */
-export function asked(what, records, more = {}, { isByCalls = false, isRepaired, ...how } = {}) {
+export function asked(what, records, { other, ...more } = {}, { isByCalls = false, isRepaired, ...how } = {}) {
   const folder = mkdtempSync(path.join(tmpdir(), 'c1-whole-'));
   try {
-    const files = ['question', 'steps', 'lines', 'tables'].map((name) => path.join(folder, name));
-    const [question, steps, lines, tables] = files;
-    writeFileSync(question, isByCalls ? liftQuestion(records, decodersOf(records), how) : wholeQuestion(records, how));
-    writeFileSync(steps, stepsOf(records));
+    const files = (of, name) => {
+      const [question, steps] = ['question', 'steps'].map((what) => path.join(folder, `${name}${what}`));
+      writeFileSync(question, isByCalls ? liftQuestion(of, decodersOf(of), how) : wholeQuestion(of, how));
+      writeFileSync(steps, stepsOf(of));
+      return { question, steps };
+    };
+    const [lines, tables] = ['lines', 'tables'].map((name) => path.join(folder, name));
     if (isByCalls) writeFileSync(tables, tablesOf(records));
-    writeFileSync(lines, JSON.stringify({ question, steps, ...(isByCalls ? { tables } : { whole: 1 }), ...more }));
+    const second = other && { other: files(other, 'other-') };
+    const from = isByCalls ? { tables } : { whole: 1 };
+    writeFileSync(lines, JSON.stringify({ ...files(records, ''), ...from, ...second, ...more }));
     return execFileSync(programOf('c1-compare'), [what, lines], {
       encoding: 'utf8',
       maxBuffer: 1 << 29,
@@ -128,9 +138,15 @@ export function asked(what, records, more = {}, { isByCalls = false, isRepaired,
   }
 }
 const answerOfCore = (records, how) =>
-  JSON.parse(sameBoxes(asked('lift', records, hasSumsIn(records) ? { sums: 1 } : {}, how), 2 ** 30, 2e9));
+  asked(
+    'lift',
+    records,
+    { ...(hasSumsIn(records) && { sums: 1 }), ...(how.position && { position: how.position }) },
+    how,
+  );
 /** The lift of the core alone, sorted as both() gives it. `how` as for asked() */
-export const liftOfCore = (records, how = {}) => inOrder(answerOfCore(records, how));
+export const liftOfCore = (records, how = {}) =>
+  inOrder(JSON.parse(sameBoxes(answerOfCore(records, how), 2 ** 30, 2e9)));
 /**
  * { mine, other }: the lift of the JavaScript and the one of the core. `other.fault`: why there is none. `isByCalls`:
  * from the first call that looks like the one that runs the handlers
@@ -138,7 +154,11 @@ export const liftOfCore = (records, how = {}) => inOrder(answerOfCore(records, h
 export function both(records, { isByCalls = false, ...how } = {}) {
   const places = isByCalls ? callSites(records).map((place) => dispatchFrom(place, records)) : [];
   const mine = isByCalls ? mineOf(records, how, places.find(Boolean) ?? null) : mineOf(records, how);
-  const other = answerOfCore(records, { isByCalls, ...how });
+  return inBoth(mine, answerOfCore(records, { isByCalls, ...how }));
+}
+/** Two lifts as they can be compared. `answer`: what the core wrote of its own */
+export function inBoth(mine, answer) {
+  const other = JSON.parse(sameBoxes(answer, 2 ** 30, 2e9));
   // The core says it of some more objects than JavaScript was asked about.
   const known = new Set(mine?.before.objects.map(([id]) => id));
   if (other?.before) other.before.objects = other.before.objects.filter(([id]) => known.has(id));

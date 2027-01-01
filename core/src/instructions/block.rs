@@ -203,7 +203,7 @@ impl Fill<'_> {
             if self.live.has(all, self.blocks, g, n.kind, n.pc) {
                 return self.live.as_read(all, g, n.pc, self.byte);
             }
-            let v = n.operands.get(&g).copied().flatten().filter(|v| !v.is_ref())?;
+            let v = n.operand(g).flatten().filter(|v| !v.is_ref())?;
             return Some(all.constant(v));
         }
         let place = self.about.fixed.contains(&g).then(|| n.pointers.iter().find(|(p, _)| *p == g)).flatten()?;

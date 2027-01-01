@@ -504,7 +504,7 @@ fn is_place(at: At) -> bool {
 /// `f4.r2` and `f4.a0`, but not `f4.<this>`
 pub(super) fn is_register(s: &State, at: At) -> bool {
     let At::Variable(PlaceName::Register(function, register)) = at else { return false };
-    let of = s.code.by_number.get(&function).map(|n| s.code.functions[*n as usize].register_name(register));
+    let of = s.code.numbered.get(&function).map(|n| s.code.functions[*n as usize].register_name(register));
     of.is_some_and(|(kind, _)| kind != 2)
 }
 fn needed_by(s: &State, roots: Vec<N>) -> HashSet<N> {
