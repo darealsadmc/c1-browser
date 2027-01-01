@@ -7,6 +7,7 @@ import { liftQuestion } from '../src/core.js';
 import { decodersOf } from '../src/decoders.js';
 import { findDispatch, lift } from '../src/lift.js';
 import { stepsOf } from '../src/shadow.js';
+import { LOST } from '../src/vm-states.js';
 import { programOf } from './core.js';
 import { liftOf, valueOf } from './told-lifts.js';
 
@@ -67,22 +68,41 @@ const besideOf = (lifted) => ({
     ...[during.step, `${during.opcode}`, during.pc],
   ]),
 });
+// What the VM held: every place with all that was written there, and all places at a few steps
+function heldOf({ states }) {
+  const told = (v) => (v === LOST ? null : [valueOf(v, true)]);
+  const known = (one) => (one ? told(one.v) : null);
+  const byOf = ({ by }) => (by ? [by.name, by.code?.number ?? -1] : []);
+  const write = (one) => one && [one.step, told(one.v), one.how, ...byOf(one)];
+  const { length } = states;
+  const steps = Array.from({ length }, (_, n) => states.step(n));
+  const places = states.places.map(({ key, name, run, first, seen = -1 }, id) => [
+    ...[key, name, run, seen, first < 0 ? null : told(states.beginning(id))],
+    ...[known(states.end(id)), write(states.writer(id, length - 1)), [...states.history(id)].map(write)],
+  ]);
+  const at = Array.from({ length: Math.min(length, 8) }, (_, n) => Math.floor((n * length) / 8));
+  return {
+    steps: steps.map(({ pc, kind, run, at }) => [pc, String(kind), run, at]),
+    places,
+    asked: at.map((n) => [n, places.map((_, id) => known(states.value(id, n)))]),
+  };
+}
 const hasSumsIn = (records) => stepsOf(records).length > LONG;
-/** The lift of the JavaScript, or null */
-export function mineOf(records) {
+/** The lift of the JavaScript, or null. `how`: { formulas }, how many instructions get some */
+export function mineOf(records, how = {}) {
   const dispatch = findDispatch(records);
-  const lifted = dispatch && lift(records, { dispatch });
+  const lifted = dispatch && lift(records, { dispatch, ...how });
   const hasSums = hasSumsIn(records);
-  const text = lifted && liftOf(lifted, { beside: besideOf(lifted) }, { hasSums, hasBig: true });
+  const text = lifted && liftOf(lifted, { beside: besideOf(lifted), held: heldOf(lifted) }, { hasSums, hasBig: true });
   return text && inOrder(JSON.parse(sameBoxes(text, 3e9, 4e9)));
 }
 /** { mine, other }: the lift of the JavaScript and the one of the core. `other.fault`: why there is none */
-export function both(records) {
-  const mine = mineOf(records);
+export function both(records, how = {}) {
+  const mine = mineOf(records, how);
   const folder = mkdtempSync(path.join(tmpdir(), 'c1-whole-'));
   try {
     const [question, steps, lines] = ['question', 'steps', 'lines'].map((name) => path.join(folder, name));
-    writeFileSync(question, liftQuestion(records, decodersOf(records)));
+    writeFileSync(question, liftQuestion(records, decodersOf(records), how));
     writeFileSync(steps, stepsOf(records));
     writeFileSync(lines, JSON.stringify({ question, steps, ...(hasSumsIn(records) && { sums: 1 }) }));
     const out = execFileSync(programOf('c1-compare'), ['lift', lines], {

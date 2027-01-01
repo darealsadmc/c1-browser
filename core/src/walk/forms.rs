@@ -66,6 +66,10 @@ impl Forms {
     pub fn is_spoiled(&self, id: Holder, at: u64) -> bool {
         !self.spoiled.is_empty() && self.spoiled.get(&id).is_some_and(|step| at <= *step)
     }
+    /// Whether V8 ever wrote something into it that nobody knows
+    pub fn was_spoiled(&self, id: Holder) -> bool {
+        self.spoiled.contains_key(&id)
+    }
     pub fn nodes(&self) -> Vec<N> {
         let variables = self.aliases.values().flatten().flat_map(|(_, (object, key))| [*object, *key]);
         self.parents.values().chain(self.filled.values()).copied().chain(variables).collect()

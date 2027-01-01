@@ -46,7 +46,7 @@ fn sum_of(all: &mut Formulas, sums: &mut HashMap<F, String>, f: F) -> String {
     sums.insert(f, sum.clone());
     sum
 }
-fn word(all: &mut Formulas, name: Id) -> String {
+pub fn word(all: &mut Formulas, name: Id) -> String {
     quoted(&name_of(all, name))
 }
 pub fn value(all: &mut Formulas, v: Val) -> String {
@@ -76,10 +76,10 @@ pub fn place(all: &mut Formulas, place: Place) -> String {
     }
     quoted(&units)
 }
-fn list(all: impl IntoIterator<Item = String>) -> String {
+pub fn list(all: impl IntoIterator<Item = String>) -> String {
     format!("[{}]", all.into_iter().collect::<Vec<_>>().join(","))
 }
-fn number(n: f64) -> String {
+pub fn number(n: f64) -> String {
     if n.is_finite() {
         text_of_number(n)
     } else {
@@ -292,7 +292,8 @@ fn written(all: &mut Formulas, one: &Lifted) -> String {
         .iter()
         .map(|cut| format!("{{\"id\":{},\"length\":{},\"text\":{}}}", cut.id, cut.length, word(all, cut.beginning)));
     out += &format!(",\"cuts\":{}", list(cuts));
-    out + &format!(",\"beside\":{}}}", beside(all, one))
+    let held = one.states.as_ref().map_or("null".into(), |held| crate::held::written(all, held));
+    out + &format!(",\"held\":{held},\"beside\":{}}}", beside(all, one))
 }
 /// The question of a lift and the steps of its trace, out of the files that a line names
 pub fn files_of(line: &Json) -> Told<(Vec<u8>, Vec<u8>)> {

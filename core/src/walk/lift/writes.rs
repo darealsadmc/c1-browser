@@ -196,7 +196,7 @@ impl Lift<'_> {
         let name = match (s.id_of(at), at) {
             (Some(other), _) => format!("[{other}]"),
             (None, Val::Thing(n)) => format!("[symbol {n}]"),
-            _ => "[]".into(),
+            _ => "[Symbol(not a value that is kept)]".into(), // As src/lift.js calls it
         };
         let name = s.words.of(&name);
         let stretch = self.stretch_mut();
@@ -261,6 +261,9 @@ impl Lift<'_> {
                     self.unsaid.insert(id);
                 }
             }
+        }
+        if is_there {
+            self.saw(s, [of, at, v], true);
         }
         self.copied.write(s, [node, object, key]);
         if is_there {
@@ -330,11 +333,8 @@ impl Lift<'_> {
                 self.outside.delete(ValueName::Cell(cell));
             }
         }
-        if let (Some(_), Some(id), Val::Number(now), Some(stretch)) = (was, holder, v, &mut self.stretch) {
-            let shortest = stretch.shortest.entry(id).or_insert(now);
-            *shortest = shortest.min(now);
-            let shorter = stretch.shorter.entry(id).or_insert(now);
-            *shorter = shorter.min(now);
+        if let (Some(was), Some(id), Val::Number(now)) = (was, holder, v) {
+            self.shortens(s, id, now, was);
         }
         if self.run.is_some() && s.about(of) == "global" {
             s.results.insert(cell);

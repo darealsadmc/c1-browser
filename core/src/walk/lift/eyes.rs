@@ -881,11 +881,12 @@ impl Eyes for Lift<'_> {
                 self.unclear.add(node);
             }
             // Whether the instruction itself took away what was there. What it finds behind that says nothing of before.
-            let is_gone = matches!((at, stretch.shorter.get(&id)), (Val::Number(at), Some(from)) if at >= *from);
+            let is_gone = matches!((at, stretch.shorter.get(id)), (Val::Number(at), Some([from, _])) if at >= *from);
             if is_gone && matches!(s.v(node), Val::Undefined) {
                 self.taken_away.add(node);
             }
         }
+        self.saw(s, [of, at, s.v(node)], false);
         if self.is_before() {
             self.inputs.load(s, node, object);
         }
@@ -1136,6 +1137,7 @@ impl Eyes for Lift<'_> {
         if self.step.is_none() {
             self.was_busy(s);
         }
+        self.changed_by(s, node);
         self.copied.call(s, node);
         if self.stretch.is_some() && !is_outside {
             let site = self.site(s);

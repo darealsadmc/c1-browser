@@ -7,7 +7,7 @@ use super::super::given::Given;
 use super::super::made_functions::{InText, MadeFunctions};
 use super::super::names::{place_name, PlaceName, Program};
 use super::super::one_name::{give_one_name, name_outputs};
-use super::super::place::{Holder, Key, Set, PIECES};
+use super::super::place::{Holder, Key, Set, BOXES, PIECES};
 use super::super::remembered::Remembered;
 use super::super::state::{Settings, State};
 use super::super::values_before::Name as ValueName;
@@ -178,6 +178,7 @@ impl<'r> Lift<'r> {
         let none = super::super::node::NONE;
         Lift {
             is_first,
+            holding: (!is_first).then(Box::default),
             about,
             chosen,
             most_formulas,
@@ -361,6 +362,7 @@ impl<'r> Lift<'r> {
             start,
             is_pausing: self.chosen.is_pausing,
             beside: self.beside_of(s),
+            states: self.held(s),
             picker: lifted::Picker {
                 code: s.code.functions[self.chosen.site as usize].number,
                 count: self.chosen.count,
@@ -416,6 +418,10 @@ impl<'r> Lift<'r> {
         met.extend(
             lifted.runs.iter().flat_map(|run| [Some(run.gave), Some(run.got), run.end]).flatten().filter_map(ids),
         );
+        // A program that lies in pieces is no object of the script.
+        let pieces = lifted::Kind { what: self.all.word("pieces"), about: self.all.word("") };
+        let from = s.id_text(PIECES).unwrap_or_default();
+        lifted.kinds.extend(met.iter().filter(|id| (from..BOXES).contains(*id)).map(|id| (*id, pieces)));
         for n in 0..s.objects.len() {
             let Some(id) = told_id(s, Val::Object(n as u32)).filter(|id| met.contains(id)) else { continue };
             let object = &s.objects[n];

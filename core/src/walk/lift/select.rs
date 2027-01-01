@@ -149,6 +149,7 @@ impl Lift<'_> {
                 stretches: Vec::new(),
             },
         });
+        self.begins_step(pc, kind, run, s.steps);
         self.has_formulas = self.is_first || self.total < self.most_formulas;
         self.total += 1;
         self.stretch = Some(Stretch::new(None, None, HashMap::new()));

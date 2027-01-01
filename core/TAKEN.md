@@ -305,10 +305,11 @@ nor would it in any other object. What a built-in function reads out of a typed 
 
 The same test lets walks begin at random places of programs with generators, async functions, scopes that closures keep,
 errors and loops over names (`begin`, with what `statesAt` says of these places). Of 33 faults that were planted in the
-JavaScript 27 were shown. Three of the others cannot change an answer: what was set aside before only takes room, a
-length of before is told again for every list, and nobody asks when the registers of a waiting generator were written.
-Not shown, so not known to be the same: functions that ended without a word of the trace and lie between others that run
-(in these programs only below all others), and a walk that leaves functions out and then begins where it stopped.
+JavaScript 28 were shown, one of them only with functions that ended without a word of the trace and lie between others
+that run (`endedOf`). The other five cannot change an answer: what was set aside before only takes room; a length of
+before is told again for every list; nobody asks when the registers of a waiting generator were written; a part begins
+with a step, and then no function that ended is above the one that runs; and how many functions a walk left out matters
+only if the same walk begins a second time, which only `parts` of `src/lift.js` does. That is not moved.
 
 The way `with the helpers of the lift` has the first helpers of `src/lift.js` as well: `counted-from`, `unproven-numbers`
 (without the places in the code that it counts), `from-input` and `possible-flows`. Both sides (`test/helped.js`,
@@ -359,8 +360,21 @@ of functions that have one number.
 
 `vm-states`, what a VM held at every step, is compared alone by `test/core-states.test.js`: random recordings, and then
 every question about every step and place. 3,000 of them had no difference. Of 40 planted faults 37 were shown; the other
-three cannot change an answer. How many bytes it takes (`bytes`) is not there yet. `values-before`, what variables hold
-before a run, is compared there as well: of 18 planted faults 16 were shown, and the other two cannot change an answer.
+three cannot change an answer. How many bytes it takes (`bytes`) is not there yet.
+
+`walk/lift/states.rs` writes these states down while a VM is lifted: `keyOf`, `keep`, `changedBy`, `saw` and `shortens`
+of `src/lift.js`. `Lifted::states` has them. `test/core-lift.test.js` compares every place with all that was written
+there, and all places at eight steps: on its random programs, on the VMs of the benchmark, and on VMs whose handlers change
+their lists with functions of the language, call each other and functions beside the VM (`handlersOf` of
+`test/walk-programs.js`), a third of them with formulas for a few instructions only. 300 of those had no difference. Of
+45 faults planted in the JavaScript 44 were shown. Not shown: that a write under a symbol which stands in the code
+leaves all other places as they were, since no trace had such a write. `src/lift.js` stops making formulas when its
+memory is nearly full (`isFuller`); the lift in Rust has a fixed number instead. Copied with its fault: a variable of a
+handler that a made function reads has two places (#632). Views of it and the search through it (`vm-view`, `vm-follow`)
+still need the JavaScript.
+
+`values-before`, what variables hold before a run, is compared there as well: of 18 planted faults 16 were shown, and
+the other two cannot change an answer.
 
 `walk/cutting.rs` is the first piece of the lift itself: `Handlers`, `EachStep`, `interpreterAmong` and `withLoopAround`
 of `src/lift.js`. `test/core-cutting.test.js` compares each answer of 3,300 random programs. Of 36 planted faults 35 were
@@ -393,7 +407,7 @@ formulas. `test/core-lift.test.js` compares all of it on random programs, on pro
 on the VMs of the benchmark. Rust does not have yet:
 
 - a dispatcher that calls what it picked by a name or out of a tree (`call-sites.js`)
-- `VmStates` during a lift, and the walk in parts that long traces need
+- the walk in parts (`parts`, `part`). Nothing but a test asks for it, so it does not move
 - how a run ends, and the lists and variables that it began with
 
 C1 does not use any of this yet: it waits for these.
