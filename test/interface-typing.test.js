@@ -16,7 +16,7 @@ const SITE = {
 };
 const FIELDS = `[...document.querySelectorAll('input:not([type=checkbox]):not([type=file]), textarea')]
   .filter((e) => e.checkVisibility() && !e.disabled)`;
-const WINDOWS_WITH_FIELDS = ['Code', 'Search', 'Bytes', 'Breakpoints', 'Agents']; // Beside the filter, which all have
+const WINDOWS_WITH_FIELDS = ['Code', 'Search', 'Bytes', 'Breakpoints', 'Agents']; // Not the ones around the view
 
 for (const [site, width] of [
   ['', 1400],
@@ -56,13 +56,13 @@ for (const [site, width] of [
       await wait(350);
       const count = await c1(`${FIELDS}.length`);
       for (let k = 0; k < count; k++) {
-        const { at, name } = await c1(`(() => {
+        const { at, name, isInView } = await c1(`(() => {
           const e = (window.field = ${FIELDS}[${k}]);
           e.scrollIntoView({ block: 'nearest' });
           const r = e.getBoundingClientRect();
-          return { at: [r.left + r.width / 2, r.top + r.height / 2], name: e.getAttribute('aria-label') || e.placeholder || e.id };
+          return { at: [r.left + r.width / 2, r.top + r.height / 2], name: e.getAttribute('aria-label') || e.placeholder || e.id, isInView: !!e.closest('#view') };
         })()`);
-        if (k > 0) met.add(view);
+        if (isInView) met.add(view);
         await press(at);
         for (const letter of 'canas') await strike(letter);
         // A letter that was forgotten goes where the cursor is put.

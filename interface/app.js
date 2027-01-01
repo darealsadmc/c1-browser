@@ -1284,9 +1284,9 @@ function searchMarked() {
 
 // The tree beside the view. It is about the whole page and what passes the filter.
 function drawNavigator() {
-  const isOpen = layout.isOpen('nav') && innerWidth >= 900;
+  const isOpen = layout.isOpen('sources') && innerWidth >= 900;
   $('nav').hidden = !isOpen;
-  $('naved').setAttribute('aria-pressed', String(layout.isOpen('nav')));
+  $('naved').setAttribute('aria-pressed', String(layout.isOpen('sources')));
   if (!isOpen || !ready) return;
   findScripts(app.state.page === 'all' ? null : current()?.id, items.length, true);
   stacked.want({ ask: 'stacked', ...about(), script: undefined }, items.length);
@@ -1659,13 +1659,15 @@ const lose = () => {
   lostAt = performance.now();
   later(0);
 };
+// The tables of the view. The one of the sources is beside it.
+const inView = () => [...app.grids].filter(([name]) => $('view').querySelector(`[data-grid="${name}"]`));
 function findChosen() {
   if (!isLost) return;
   isLost = false;
   if (turnedAt > lostAt) return;
-  for (const [name, { rows, attributes }] of app.grids) {
+  for (const [name, { rows, attributes }] of inView()) {
     const at = rows.findIndex((r) => attributes?.(r)?.chosen);
-    if (at >= 0 && $('view').querySelector(`[data-grid="${name}"]`)) {
+    if (at >= 0) {
       placed = at;
       return reveal(name, at);
     }
@@ -1688,10 +1690,10 @@ function drawPlace() {
 }
 // Up and down go through the table the chosen row is in.
 function step(by) {
-  for (const [name, { rows, attributes }] of app.grids) {
+  for (const [name, { rows, attributes }] of inView()) {
     const all = rows.map((r) => attributes?.(r) ?? {});
     const at = all.findIndex((a) => a.chosen);
-    if (at < 0 && app.grids.size > 1) continue;
+    if (at < 0 && inView().length > 1) continue;
     const next = Math.max(0, Math.min(all.length - 1, at + by));
     if (!all.length || next === at) return;
     const { chosen, ...data } = all[next];
@@ -1814,7 +1816,7 @@ const ACTIONS = [
   ['New tab from here', 't', () => openTab()],
   ['Close the tab', 'x', () => closeTab()],
   ['Code pane', 'c', press('docked')],
-  ['Navigator', 'b', () => showNavigator(!layout.isOpen('nav'))],
+  ['Sources', 'b', () => showNavigator(!layout.isOpen('sources'))],
   ['List of views: icons or names', 'm', () => fold()],
   ['Request below or beside the list', '', () => app.arrange()],
   ['Filter', '/', () => $('find').focus()],
@@ -1886,10 +1888,10 @@ $('turn-back').onclick = () => turn(-1);
 $('turn-on').onclick = () => turn(1);
 $('docked').onclick = () => app.setDock(!layout.isOpen('dock'));
 const showNavigator = (isOpen) => {
-  layout.open('nav', isOpen);
+  layout.open('sources', isOpen);
   draw();
 };
-$('naved').onclick = () => showNavigator(!layout.isOpen('nav'));
+$('naved').onclick = () => showNavigator(!layout.isOpen('sources'));
 $('head').onclick = () => app.set({ head: null });
 $('keep').onclick = async () => {
   await request('keep');
@@ -1964,7 +1966,7 @@ onkeydown = (e) => {
   else if (e.key === '.' || e.key === ',') stepEvent(e.key === '.' ? 1 : -1);
   else if (e.key === '/') $('find').focus();
   else if (e.key === 'c') app.setDock(!layout.isOpen('dock'));
-  else if (e.key === 'b') showNavigator(!layout.isOpen('nav'));
+  else if (e.key === 'b') showNavigator(!layout.isOpen('sources'));
   else if (e.key === 'g') {
     showNavigator(true);
     $('nav').querySelector('input')?.focus();
@@ -1979,7 +1981,7 @@ onkeydown = (e) => {
   e.preventDefault();
 };
 layout.apply();
-const EDGES = { split: 'aside', 'dock-edge': 'dock', 'below-edge': 'below', 'nav-edge': 'nav' };
+const EDGES = { split: 'aside', 'dock-edge': 'dock', 'below-edge': 'below', 'nav-edge': 'sources' };
 for (const [id, name] of Object.entries(EDGES)) layout.edge($(id), () => name);
 addEventListener('resize', () => {
   layout.apply();

@@ -32,7 +32,7 @@ test(
     const { c1 } = await open(t);
     const rows = await until('the row', () => c1(table), (r) => r.some?.((s) => /3\/3/.test(s))); // prettier-ignore
     assert.equal(rows.filter((r) => /\beval\b/.test(r)).length, 1);
-    await c1(`[...document.querySelectorAll('.row')].find((r) => /3\\/3/.test(r.innerText)).click()`);
+    await c1(`[...document.querySelectorAll('#view .row')].find((r) => /3\\/3/.test(r.innerText)).click()`);
     const text = await until('the differences', () => c1(detail), (s) => /Differences/.test(s)); // prettier-ignore
     assert.match(text, /Compiled 3 times, 3 different texts/);
     assert.match(text, /Differences \(2 in 3 tokens\)/);

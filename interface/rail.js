@@ -1,4 +1,4 @@
-// The list of views at the side: what was recorded, and the tools. It folds to icons, and in the sidebar it always is.
+// The list of views at the side: what was recorded, and the tools. It folds to icons, and in a side panel it always is.
 import { el } from './format.js';
 
 // What belongs together stands together, with a small space between.
@@ -54,8 +54,9 @@ export function rail({ open, fold }) {
     return el('button', { type: 'button', title, onclick: () => open(name) }, icon(name), el('span', {}, name));
   };
   const part = (names) => el('div', { class: 'part' }, ...names.map(entry));
-  const groups = Object.entries(GROUPS).map(([title, parts]) =>
-    el('div', { role: 'group', 'aria-label': title }, el('h2', {}, title), ...parts.map(part)),
+  // What the first group is needs no words.
+  const groups = Object.entries(GROUPS).map(([title, parts], n) =>
+    el('div', { role: 'group', 'aria-label': title }, n > 0 && el('h2', {}, title), ...parts.map(part)),
   );
   const button = { type: 'button', id: 'fold', title: 'Fold (m)', 'aria-label': 'Fold the list', onclick: fold };
   return [...groups, el('button', button, icon('Fold'))];

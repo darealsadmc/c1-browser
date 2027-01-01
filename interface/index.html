@@ -13,11 +13,15 @@
   <script type="module" src="app.js"></script>
 </head>
 <body>
-  <nav id="tabs" aria-label="Views"></nav>
+  <div id="side">
+    <nav id="tabs" aria-label="Views"></nav>
+    <nav id="nav" aria-label="Sources" hidden></nav>
+  </div>
+  <div id="nav-edge" class="edge" role="separator" aria-orientation="vertical"></div>
   <header>
     <div id="opened" class="bar" aria-label="Tabs" hidden></div>
     <div class="bar">
-      <button id="naved" class="icon" type="button" aria-pressed="false" aria-label="Navigator" title="Navigator: hosts, scripts and functions (b)"></button>
+      <button id="naved" class="icon" type="button" aria-pressed="false" aria-label="Sources" title="Sources: hosts, scripts and functions (b)"></button>
       <button id="turn-back" class="icon" type="button" aria-label="Back" title="Back ([). Ctrl+K lists the last places" disabled></button>
       <button id="turn-on" class="icon" type="button" aria-label="Forward" title="Forward (])" disabled></button>
       <select id="site" aria-label="Site"></select>
@@ -46,8 +50,6 @@
     <div id="agent" class="bar" role="status" hidden></div>
     <div id="strip" hidden><span id="stretches" class="bar" hidden></span><button id="head" class="plain" type="button" title="The views show what had happened by then. , and . go one event back and on. Press to go back to the end" hidden></button></div>
   </header>
-  <nav id="nav" aria-label="Code of the page" hidden></nav>
-  <div id="nav-edge" class="edge" role="separator" aria-orientation="vertical"></div>
   <main id="view"></main>
   <div id="dock-edge" class="edge" role="separator" aria-orientation="horizontal"></div>
   <div id="dock" hidden></div>

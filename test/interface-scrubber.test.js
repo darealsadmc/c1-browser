@@ -97,7 +97,7 @@ test(
     );
     const chosen = () =>
       c1(
-        "[...document.querySelector('.row[aria-selected=true]')?.children ?? []].map(c => c.title || c.innerText).join(' ')",
+        "[...document.querySelector('#view .row[aria-selected=true]')?.children ?? []].map(c => c.title || c.innerText).join(' ')",
       );
     await c1(key('.'));
     assert.match(await until('the next event', chosen, Boolean), /Screen\.width/);

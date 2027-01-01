@@ -1,7 +1,8 @@
-/* The panes. Wide: navigator, view, details beside each other, and a pane for code below the view. Narrow: one at a time. */
+/* The panes. Wide: views and sources at the side, then the view and the details, and a pane for code below the view. Narrow: one at a time. */
 #split, .edge { display: none; }
 #dock { display: flex; flex-direction: column; min-height: 0; border-top: 1px solid var(--rule); }
-#nav { overflow: auto; background: var(--card); border-right: 1px solid var(--rule); }
+#side { display: flex; flex-direction: column; grid-area: 1 / 1 / -1 / 2; min-height: 0; border-right: 1px solid var(--rule); }
+#nav { flex: 1 1 160px; min-width: 0; min-height: 160px; overflow: auto; border-top: 1px solid var(--rule); }
 #nav .chips { padding: 4px 4px 0; }
 #nav input { position: sticky; top: 0; z-index: 2; display: block; width: calc(100% - 8px); height: 24px; margin: 3px 4px; }
 #nav .head { top: 30px; }
@@ -22,11 +23,12 @@
 .found [role="option"] > :last-child { flex: 0 1 auto; max-width: 55%; }
 #naved::before { clip-path: polygon(0 5%, 34% 5%, 34% 95%, 0 95%, 0 5%, 46% 5%, 46% 21%, 100% 21%, 100% 5%, 46% 5%, 46% 42%, 100% 42%, 100% 58%, 46% 58%, 46% 42%, 46% 79%, 100% 79%, 100% 95%, 46% 95%, 46% 5%); }
 /* The list of views. Folded and in the sidebar only its icons are there. */
-#tabs { grid-area: 1 / 1 / -1 / 2; display: flex; flex-direction: column; gap: 14px; width: 40px; padding: 8px 5px; overflow: hidden auto; scrollbar-width: none; border-right: 1px solid var(--rule); }
-#tabs .part { display: grid; gap: 1px; }
-#tabs .part + .part { margin-top: 9px; }
-#tabs h2 { display: none; padding: 0 9px 4px; color: var(--soft); font: 600 11px/16px "Inter Variable", Inter, system-ui, sans-serif; }
-#tabs button { display: flex; align-items: center; gap: 10px; height: 30px; padding: 0 7px; border-radius: 7px; color: var(--soft); font-weight: 500; white-space: nowrap; }
+#tabs { position: relative; display: flex; flex: 0 1 auto; flex-direction: column; gap: 6px; width: 40px; min-height: 120px; padding: 5px; overflow: hidden auto; scrollbar-width: none; }
+#tabs:has(+ [hidden]) { flex-grow: 1; }
+#tabs .part { display: grid; }
+#tabs .part + .part { margin-top: 6px; }
+#tabs h2 { display: none; padding: 0 8px; color: var(--soft); font: 600 11px/20px "Inter Variable", Inter, system-ui, sans-serif; }
+#tabs button { display: flex; align-items: center; gap: 9px; height: var(--row); padding: 0 7px; border-radius: 5px; color: var(--soft); font-weight: 500; white-space: nowrap; }
 #tabs button span { display: none; }
 #tabs svg { flex: none; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
 #tabs button:hover { background: var(--hover); color: var(--ink); }
@@ -34,28 +36,35 @@
 #fold { margin-top: auto; }
 @media (min-width: 900px) {
   #tabs:not(.folded) h2, #tabs:not(.folded) button span { display: block; }
-  #tabs:not(.folded) button { padding: 0 9px; }
+  #tabs:not(.folded) button { padding: 0 8px; }
+  #tabs:not(.folded) #fold { position: absolute; top: 5px; right: 6px; padding: 0 5px; }
+  #tabs:not(.folded) [role="group"]:first-child .part:first-child { margin-right: 30px; }
 }
 @media (min-width: 900px) {
-  body { grid-template: auto minmax(0, 1fr) auto auto / auto auto minmax(0, 1fr) auto auto; }
+  body { grid-template: auto minmax(0, 1fr) auto auto / auto minmax(0, 1fr) auto auto; }
   body > header { grid-area: 1 / 2 / 2 / -1; grid-template-columns: auto minmax(0, 1fr); align-items: center; }
   #site { flex: none; width: 260px; }
   #stopped, #back { grid-column: 1 / -1; }
-  #tabs:not(.folded) { width: 172px; padding: 10px 8px; }
-  #nav { grid-area: 2 / 2 / 4 / 3; width: var(--nav, 260px); }
-  main { grid-area: 2 / 3; }
-  #dock { grid-area: 3 / 3; height: var(--dock, 42vh); }
-  #detail { grid-area: 2 / 5 / 4 / 6; width: var(--aside, min(520px, 42vw)); border-left: 1px solid var(--rule); }
+  #side { width: var(--sources, 220px); }
+  #tabs:not(.folded) { width: auto; }
+  /* Folded, the icons stand at the edge and the sources have the whole height beside them. */
+  #side:has(.folded) { flex-direction: row; width: calc(40px + var(--sources, 220px)); }
+  #side:has(.folded):has(#nav[hidden]) { width: auto; }
+  #side .folded { flex: none; }
+  #side .folded + #nav { border-top: 0; border-left: 1px solid var(--rule); }
+  main { grid-area: 2 / 2; }
+  #dock { grid-area: 3 / 2; height: var(--dock, 42vh); }
+  #detail { grid-area: 2 / 4 / 4 / 5; width: var(--aside, min(520px, 42vw)); border-left: 1px solid var(--rule); }
   #detail .back { display: none; }
   footer { grid-area: 4 / 2 / 5 / -1; }
-  #split:not(:has(+ [hidden])) { display: block; grid-area: 2 / 4 / 4 / 5; width: 5px; margin: 0 -2px; z-index: 3; cursor: col-resize; }
-  #nav:not([hidden]) + .edge { display: block; grid-area: 2 / 3 / 4 / 4; justify-self: start; width: 5px; margin-left: -3px; z-index: 3; cursor: col-resize; }
-  #dock-edge:has(+ #dock:not([hidden])) { display: block; grid-area: 3 / 3; align-self: start; height: 5px; margin-top: -2px; z-index: 3; cursor: row-resize; }
+  #split:not(:has(+ [hidden])) { display: block; grid-area: 2 / 3 / 4 / 4; width: 5px; margin: 0 -2px; z-index: 3; cursor: col-resize; }
+  #side:not(:has(.folded):has(#nav[hidden])) + .edge { display: block; grid-area: 1 / 2 / -1 / 3; justify-self: start; width: 5px; margin-left: -3px; z-index: 3; cursor: col-resize; }
+  #dock-edge:has(+ #dock:not([hidden])) { display: block; grid-area: 3 / 2; align-self: start; height: 5px; margin-top: -2px; z-index: 3; cursor: row-resize; }
   /* A request below its list: the whole width, so that both halves fit beside each other. */
-  .below:has(#detail:not([hidden])) #detail { grid-area: 3 / 3 / 4 / -1; width: auto; height: var(--below, 50vh); border: 0; border-top: 1px solid var(--rule); }
-  .below:has(#detail:not([hidden])) main { grid-column: 3 / -1; }
+  .below:has(#detail:not([hidden])) #detail { grid-area: 3 / 2 / 4 / -1; width: auto; height: var(--below, 50vh); border: 0; border-top: 1px solid var(--rule); }
+  .below:has(#detail:not([hidden])) main { grid-column: 2 / -1; }
   .below:has(#detail:not([hidden])) #split { display: none; }
-  .below:has(#detail:not([hidden])) #below-edge { display: block; grid-area: 3 / 3 / 4 / -1; align-self: start; height: 5px; margin-top: -2px; z-index: 3; cursor: row-resize; }
+  .below:has(#detail:not([hidden])) #below-edge { display: block; grid-area: 3 / 2 / 4 / -1; align-self: start; height: 5px; margin-top: -2px; z-index: 3; cursor: row-resize; }
   #detail:has(.halves) { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
   #detail[hidden] { display: none; }
 }
