@@ -119,6 +119,33 @@ test('the inputs are chosen as they were', { skip }, () => {
   sameAsStored('trial-inputs', all, answersOf('trial', all));
 });
 
+// Worked out by hand. The first line names what the program compares with, the others say what each trial changes.
+const answerTo = (inputs, code, most) =>
+  answersOf('trial', [inputsLine({ inputs, lists: [], code, largest: Infinity, most, paths: [] })])[0].split('\n');
+test('the numbers and texts that a program compares with are tried', { skip }, () => {
+  const code =
+    'if (r1 === 3) { v = r2 < 0x10; } if ("a b" == r3) return x + 5;\nreturn q <= 7 ? "no" : r4 !== "\\u000b";';
+  const inputs = [{ path: [0], value: 'ab' }];
+  const [compared, ...changes] = answerTo(inputs, code, 240);
+  const numbers = (...all) => all.map((n) => `number ${n}`);
+  const found = [...numbers(3, 4, 2, 16, 17, 15), 'string "a b"', ...numbers(7, 8, 6), 'string "\\u000b"'];
+  assert.equal(compared, found.join('; '));
+  for (const one of found)
+    assert.ok(
+      changes.some((change) => change.endsWith(`| ${one}`)),
+      one,
+    );
+  assert.equal(answerTo(inputs, 'return stopped("never went another way at 8") + 5 >> 3;', 240)[0], '');
+});
+test('of very many missing inputs only some are tried, and the others stay as they were', { skip }, () => {
+  const inputs = Array.from({ length: 20 }, (_, n) => ({ path: [n], value: undefined }));
+  const [, ...changes] = answerTo(inputs, '', 240);
+  const changed = changes.map((change) => change.split(' | ')[0].split('; ').filter(Boolean));
+  assert.ok(changed.every((some) => some.length <= 1));
+  const places = new Set(changed.flat().map((one) => Number(one.split(' = ')[0].replaceAll('"', ''))));
+  assert.deepEqual([...places].sort((a, b) => a - b), [...Array(12).keys()]); // prettier-ignore
+});
+
 test('code that makes something as large as a value says', { skip }, () => {
   const texts = [...FOUND, ...NOT_FOUND];
   const lines = texts.map((text) => ['memory', text]);

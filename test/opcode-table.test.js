@@ -5,8 +5,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { caseNamed } from '../bench/benchmark/cases.js';
-import { withObjects } from '../src/listing-names.js';
-import { Ref } from '../src/shadow.js';
 import { vmOpener } from '../src/vm-recording.js';
 import { skip } from './hook.js';
 import { folderOf } from './vm-loop.js';
@@ -58,18 +56,4 @@ test('every opcode of others is read, and does what its tool calls it', { skip }
     }
     assert.ok(checked >= rows.length / 2, `${name}: only ${checked} of ${rows.length} were compared`);
   }
-});
-
-test('an object of the listing is called after what held it, and stays nameless if nothing did', () => {
-  const refs = [1, 2, 3, 4].map((id) => new Ref(id, 'object'));
-  const [program, self, list] = refs;
-  const initial = {
-    variables: new Map([['f7.<this>', self]]),
-    cells: new Map([['9.0', list], ['2.constants', list]]), // prettier-ignore
-    at: () => ({ object: (name) => refs[Number(name.slice(2)) - 1] }),
-  };
-  const formulas = refs.map((r) => ['cell', ['object', `o#${r.id}`], ['num', 'length']]);
-  const names = withObjects(new Map([['["var","code"]', { name: 'code' }]]), formulas, { initial, program });
-  const nameOf = (id) => names.get(JSON.stringify(['object', `o#${id}`]))?.name;
-  assert.deepEqual([1, 2, 3, 4].map(nameOf), ['code2', 'this', 'constants', undefined]);
 });

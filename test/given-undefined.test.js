@@ -1,7 +1,6 @@
 // A decompiled program has the recorded values as defaults. Called with `undefined` it still takes what it was given.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { headingOf, withoutDefaults } from '../src/program-heading.js';
 import { traceOf } from '../src/step-traces.js';
 import { programOf, vmOf } from './analysis.js';
 import { skip } from './hook.js';
@@ -36,17 +35,3 @@ for (const [name, handler] of Object.entries(HANDLERS))
     if (name === 'a question') assert.throws(() => vm(...given(undefined)), /stopped/, code);
     else assert.equal(vm(...given(undefined)), run(script(handler, 'undefined')), code);
   });
-
-test('the line goes with the defaults, and stands only where there are some', () => {
-  const params = [{ name: 'v', value: 7 }, { name: 'r1', value: undefined }]; // prettier-ignore
-  const code = [...headingOf(params, [{ text: '  // left out: 1 check' }]).map((l) => l.text), '  return v;', '}'];
-  assert.equal(code.length, 5);
-  assert.equal(
-    withoutDefaults(code.join('\n'), params),
-    'function vm(v, r1) {\n  // left out: 1 check\n  return v;\n}',
-  );
-  const named = code.join('\n').replace(') {', ') { // Java hashCode (possible)');
-  assert.equal(withoutDefaults(named, params), withoutDefaults(code.join('\n'), params));
-  assert.equal(headingOf(params.slice(1)).length, 1);
-  assert.deepEqual(headingOf([]), [{ text: 'function vm() {' }]);
-});

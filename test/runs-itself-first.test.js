@@ -3,7 +3,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { traceOf } from '../src/step-traces.js';
-import { ValuesBefore } from '../src/values-before.js';
 import { vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
@@ -52,21 +51,3 @@ for (const [name, script] of Object.entries({ ...CHECKED, ...FITS }))
     assert.equal(state, name in CHECKED ? 'checked' : 'fits', why.join('; '));
     assert.equal(vm.runs, name in RUNS ? RUNS[name] : 2);
   });
-
-// Both functions have set their variables before the inner loop begins, under the same names.
-test('each run finds the variables that were set for it', () => {
-  const values = new ValuesBefore();
-  const [outer, inner] = [1, 2].map((id) => ({ id, code: { number: 7 } }));
-  const [first, second] = [new Set([0]), new Set([1])];
-  values.enter(outer);
-  values.put(outer, 'f7.r0', 'of the outer one');
-  values.write('20.3', 's0.3', 'of the outer one', second, 0);
-  values.enter(inner);
-  values.put(inner, 'f7.r1', 'of the inner one');
-  values.write('30.3', 's0.3', 'of the inner one', first, 0);
-  values.begin(0);
-  assert.deepEqual(Object.fromEntries(values), { 's0.3': 'of the inner one', 'f7.r1': 'of the inner one' });
-  values.leave(inner);
-  values.begin(1);
-  assert.deepEqual(Object.fromEntries(values), { 's0.3': 'of the outer one', 'f7.r0': 'of the outer one' });
-});

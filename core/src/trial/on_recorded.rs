@@ -8,6 +8,7 @@ use super::Plain;
 use crate::formula::kind::Kind;
 use crate::formula::{Formulas, F};
 use crate::lifted::{Lifted, Place};
+use crate::repairs;
 use crate::value::Val;
 use crate::verdict::after::After;
 use crate::verdict::comparison::{has_method, literal, recorded, short, Recorded, HELPERS};
@@ -89,8 +90,10 @@ pub struct OnRecorded<'a> {
 }
 impl OnRecorded<'_> {
     fn peeled(&self, all: &mut Formulas, params: &[(String, Val)], asked: Asked) -> Peeled {
-        // Each round of a loop is at least one recorded step.
-        let code = with_turns(self.bare, MORE * (self.lifted.steps.len() + 1000));
+        // Each round of a loop is at least one recorded step, or a round of a loop inside of one.
+        let steps = &self.lifted.steps;
+        let inside = if repairs::are_on() { steps.iter().map(|step| step.stretches.len()).sum() } else { 0 };
+        let code = with_turns(self.bare, MORE * (steps.len().max(inside) + 1000));
         peeled(all, self.lifted, &Program { code: &code, params, cells: self.cells }, asked)
     }
 
