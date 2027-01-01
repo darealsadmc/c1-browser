@@ -64,3 +64,8 @@ cases('a field that gets no new value', {
   'const o = { a: r }; Object.defineProperty(o, "a", { value: undefined }); out(o.a);': '-',
   'const o = { a: r }, how = { writable: false }; how.value = 7; Object.defineProperty(o, "a", how); out(o.a);': '-',
 });
+
+cases('NaN and Infinity are constants, as long as nobody reads another value there', {
+  'out(r + NaN); out(NaN); out(-Infinity); out(new Uint8Array(NaN).length); out([1, 2].slice(0, Infinity)[1]);':
+    'r | - | - | - | -',
+});

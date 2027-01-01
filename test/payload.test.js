@@ -91,15 +91,16 @@ test(
     const b = second();
     function send() { out('{"a":"' + a + '","b":"' + b + '"}'); }
     send();`;
-    const { handed } = findSent(
-      (await run(source, true, undefined, ['--steps'])).recording.records,
-      (t) => t[0] === '{',
-    );
+    const { records } = (await run(source, true, undefined, ['--steps'])).recording;
+    // No variable of the test program is a reading of the browser. Infinity stands in for one and gets its name.
+    for (const { kind, fields } of records)
+      if (kind === 'FunctionCode') fields.value = fields.value.replaceAll('"Infinity"', '"innerWidth"');
+    const { handed } = findSent(records, (t) => t[0] === '{');
     assert.deepEqual(
       fieldsFrom(handed).map((f) => [f.name, f.reads.map((r) => `${r.name} by ${r.by.name}`)]),
       [
-        ['a', ['global.Infinity by first']],
-        ['b', ['global.Infinity by second']],
+        ['a', ['global.innerWidth by first']],
+        ['b', ['global.innerWidth by second']],
       ],
     );
   },

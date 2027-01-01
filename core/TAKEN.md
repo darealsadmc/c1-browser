@@ -519,3 +519,4 @@ What `core/src/taint` says differently from `src/taint.js`, because it was repai
 
 - An object that a reading chose stays one that it chose, whatever way it goes before something is written into it.
 - `Object.defineProperty(o, 'a', { enumerable: false })` leaves the value as it is.
+- `NaN` and `Infinity` are constants, as long as the page has not put something else there.

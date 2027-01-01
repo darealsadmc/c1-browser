@@ -14,6 +14,16 @@ export function fromCore(records, wanted, most) {
   assert.equal(said.refused, 0, 'patterns that nobody could read');
   return said;
 }
+/** What src/taint.js says, without the constants of the language that it takes for sources */
+export function withoutLanguage(said) {
+  const isOther = ([name]) => !/^(global\.(NaN|Infinity))$/.test(name);
+  const handed = said.handed.map(({ pieces, ...one }) => ({
+    ...one,
+    pieces: pieces.map(({ from, ...piece }) => ({ ...piece, from: from.filter(isOther) })),
+  }));
+  const isTold = ({ to, pieces }) => isOther([to]) && pieces.some(({ from }) => from.length);
+  return { ...said, handed: handed.filter(isTold), read: said.read.filter(isOther), calls: undefined };
+}
 /** Whether the second answer about a text names the sources of the first one, and others only as what it can hang on */
 export function saysMore(a, b) {
   const letters = ({ pieces }) => pieces.flatMap(({ text, from }) => [...text].map((letter) => ({ letter, from })));
