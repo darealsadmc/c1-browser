@@ -37,7 +37,11 @@ impl<E: Eyes> Walk<'_, E> {
         let id = s.id_of(of);
         let is_const = s.is_const(key);
         if is_const && v.is_plain() && (id.is_some_and(|id| s.settings.lists.contains(&id)) || s.is_own(object, key)) {
-            return s.constant(v);
+            // How much a call brought is a constant only for the stretch in which it came.
+            let came = id.filter(|_| crate::repairs::are_on()).and_then(|id| s.of_call.get(&id).copied());
+            if came.is_none_or(|epoch| epoch == s.epoch) {
+                return s.constant(v);
+            }
         }
         if self.is_of_template(object, key, v) {
             return self.state.constant(v);
@@ -252,6 +256,9 @@ impl<E: Eyes> Walk<'_, E> {
         let was = length.filter(|length| written.is_some_and(|now| *length > now));
         if let (Some(id), Some(was), Some(now)) = (id, was, written) {
             self.forget_behind(id, now, was);
+        }
+        if cell.is_some() {
+            self.shares(cell);
         }
         let s = &mut self.state;
         if cell.is_some() {

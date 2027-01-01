@@ -171,6 +171,10 @@ fn only_own(
         let is_open = is_shared(all, whole, &made.fixed.starts, list)
             || !others.has_one_name(all, &mut made.fixed, list)
             || is_out(all, made, list)
+            || made.fixed.starts.iter().any(|start| {
+                let id = start.value(all, whole.lifted, list).and_then(id_of);
+                id.is_some_and(|id| whole.lifted.beside.shared_arguments.contains_key(&id))
+            })
             || views.is_some_and(|views| !views.about(all, list).others.is_empty());
         if is_open {
             own.remove(&list);
@@ -393,6 +397,12 @@ pub fn function_of(
     // A place that holds other things as well can be written over, and then a return goes somewhere else.
     for f in functions.iter().flat_map(|one| &one.from).filter(|f| !lists.contains(f)) {
         taken.rests_on(format!("an address to go back to left alone in {}", written(all, *f)));
+    }
+    let shared = &lifted.beside.shared_arguments;
+    let mut inner = runs.iter().map(|run| &lifted.runs[*run]).filter(|run| run.caller.is_some());
+    if inner.any(|run| shared.values().any(|call| *call == run.call)) {
+        // An entry is the same as a parameter only if the call brought one. The script starts its program in one way.
+        taken.rests_on("each call bringing as many parameters as the recorded ones, which share `arguments`".into());
     }
     let outputs = &lifted.runs[runs[0]].outputs;
     let about = About { operands, fixed: &fixed, functions: functions.as_ref(), lists: &lists, guests: &seen, outputs };

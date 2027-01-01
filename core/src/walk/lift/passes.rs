@@ -461,6 +461,8 @@ impl<'r> Lift<'r> {
         }
         (beside.cut, beside.total) = (self.total + self.moved.joined, s.steps);
         beside.read = s.steps.saturating_sub(s.skipped + 1);
+        let shared = s.forms.shared.iter().filter(|_| crate::repairs::are_on());
+        beside.shared_arguments = shared.filter_map(|(id, call)| Some((s.id_text(*id).ok()?, *call))).collect();
         beside
     }
     // What is known of the objects that are named in it

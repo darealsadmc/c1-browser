@@ -430,6 +430,8 @@ pub struct State<'a> {
     /// The places in a list that were written since anybody asked how long it is, and in which stretch
     pub(super) reached: Table<Holder, (i64, Vec<N>)>,
     pub(super) worked: Set<Holder>,
+    /// Lists of what a call brought, with the stretch that began with them
+    pub(super) of_call: Table<Holder, i64>,
     pub(super) copied: Table<Holder, Copied>,
     pub(super) maps: Set<Holder>,
     pub(super) iterated: Iterated,
@@ -579,6 +581,7 @@ impl<'a> State<'a> {
             stacks: Set::default(),
             reached: Table::default(),
             worked: Set::default(),
+            of_call: Table::default(),
             copied: Table::default(),
             maps: Set::default(),
             iterated: Iterated::default(),
