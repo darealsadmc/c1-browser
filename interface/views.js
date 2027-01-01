@@ -49,6 +49,7 @@ const requestName = (url) => {
   return inOne([`${name}${/^https?:/.test(url) ? (URL.parse(url)?.search.slice(0, 300) ?? '') : ''}`, from]);
 };
 const narrow = (app) => app.room < 500;
+const LETTER = 7; // No letter of a table is wider
 const belowOf = (node) => {
   const { left: x, bottom } = node.getBoundingClientRect();
   return { x, y: bottom + 2 };
@@ -375,6 +376,8 @@ export function network(app, items) {
   const all = items.filter((i) => i.kind === 'send');
   const isShown = SHOW[app.state.show][1];
   const list = all.filter(isShown);
+  const hasState = app.room >= 600; // Without that column the name of an error stands in place of the code
+  const longest = maximum(all, (i) => errorOf(i)?.name.length ?? 0);
   const anyAnswer = app.anyAnswer.filter((i) => i.kind === 'send' && isShown(i));
   const from = list.reduce((n, i) => Math.min(n, i.at), Infinity);
   const to = list.reduce((n, i) => Math.max(n, i.at + (i.took ?? 0)), from + 1);
@@ -426,12 +429,11 @@ export function network(app, items) {
         {
           key: 'status',
           title: 'Code',
-          about: 'Code of the answer, or the name of the network error when there was none',
-          // Without the column State this is the only place for the name
-          width: app.room < 600 && all.some((i) => i.error && !i.status) ? '90px' : narrow(app) ? '40px' : '56px',
+          about: 'Code of the answer',
+          width: !hasState && all.some((i) => i.error && !i.status) ? '90px' : narrow(app) ? '40px' : '56px',
           num: true,
           value: (i) => i.status ?? errorOf(i)?.number,
-          text: (i) => answerOf(i).code,
+          text: (i) => (hasState && !i.status && i.error ? '—' : answerOf(i).code),
           bad: isFailed,
           cell: (i, code) => {
             const state = { 'data-state': answerOf(i).state };
@@ -465,7 +467,7 @@ export function network(app, items) {
           key: 'state',
           title: 'State',
           about: 'Network error by its name in Chromium, or what else is not as usual',
-          width: 'minmax(70px, 140px)',
+          width: `minmax(70px, ${Math.min(260, Math.max(140, longest * LETTER))}px)`,
           from: 600,
           value: (i) => stateOf(i)[0],
           cell: (i, words) => el('span', { 'data-state': stateOf(i)[1], title: aboutAnswer(i) }, words),
@@ -1043,6 +1045,7 @@ export function overview(app, items) {
     downSaid: downOf(list),
     ...failuresIn(list),
   }));
+  const isTight = cardRoom(app) < 640; // The name of a host goes first, and its party stands behind it
   const list = scriptRows(app, tallied);
   app.most = maximum(list, (s) => s.ms);
   const [wideGroup, wideHost] = [maximum(groups, (g) => g.apis), maximum(hosts, (h) => h.up)];
@@ -1145,13 +1148,26 @@ export function overview(app, items) {
           sort: ['up', true],
           attributes: (h) => ({ 'data-query': `Network ${only('host', h.name)}` }),
           columns: [
-            { key: 'name', title: 'Host', value: (h) => h.name, apart: (h) => h.name },
-            { key: 'party', title: 'Party', width: '96px', soft: true, from: 450, value: (h) => h.party },
-            { key: 'n', title: 'Req', width: narrow(app) ? '30px' : '44px', num: true, value: (h) => h.n },
+            {
+              key: 'name',
+              title: 'Host',
+              value: (h) => h.name,
+              apart: (h) => (isTight ? inOne([h.name, h.party]) : h.name),
+              cell: (h, name) => inTwo(name),
+            },
+            {
+              key: 'party',
+              title: 'Party',
+              width: '96px',
+              soft: true,
+              from: isTight && Infinity,
+              value: (h) => h.party,
+            },
+            { key: 'n', title: 'Req', width: isTight ? '30px' : '44px', num: true, value: (h) => h.n },
             {
               key: 'up',
               title: 'Up',
-              width: narrow(app) ? '62px' : '90px',
+              width: isTight ? '62px' : '90px',
               num: true,
               value: (h) => h.up,
               text: (h) => bytes(h.up),
@@ -1160,7 +1176,7 @@ export function overview(app, items) {
             {
               key: 'down',
               title: 'Down',
-              width: narrow(app) ? '56px' : '70px',
+              width: isTight ? '56px' : '70px',
               num: true,
               value: (h) => h.down,
               text: (h) => h.downSaid,
@@ -1173,7 +1189,7 @@ export function overview(app, items) {
               key,
               title,
               about: { net: 'Requests with a network error' }[key] ?? `Requests with a code of ${title}`,
-              width: narrow(app) ? '24px' : '34px',
+              width: isTight ? '24px' : '34px',
               num: true,
               value: (h) => h[key] || null,
               bad: () => true,

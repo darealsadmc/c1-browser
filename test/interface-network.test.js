@@ -30,8 +30,8 @@ test('Network shows the code of an answer that the page did not get', { skip, ti
     '/401': '401',
     '/slow-403': '403',
     '/500': '500',
-    '/refused': 'ERR_CONNECTION_REFUSED',
-    '/unknown': 'ERR_NAME_NOT_RESOLVED',
+    '/refused': '—',
+    '/unknown': '—',
   };
   for (const [row, code] of Object.entries(codes)) assert.equal(await c1(cell(row, 'Code')), code, row);
   const states = { '/401': '', '/slow-403': 'ERR_FAILED', '/refused': 'ERR_CONNECTION_REFUSED' };
@@ -58,9 +58,9 @@ function everyEnd() {
   asks(`${FROM}/unknown`, { status: 0, error: 105, got: '' });
   return site.end();
 }
-async function opened(t, size, view = 'Network') {
+async function opened(t, size, view = 'Network', recording = everyEnd()) {
   const file = path.join(folderOf(t), 'a.c1rec');
-  fs.writeFileSync(file, everyEnd());
+  fs.writeFileSync(file, recording);
   const server = await serveInterface(file);
   t.after(server.close);
   const browser = await start(t, { args: [`--window-size=${size}`] });
@@ -105,7 +105,7 @@ test('a code has its state, and its tooltip the facts beside it', { skip, timeou
     })()`);
   assert.deepEqual(await marked('/fine'), [['200', '2xx']]);
   assert.deepEqual(await marked('/denied'), [['403', '4xx'], ['ERR_FAILED', 'error']]); // prettier-ignore
-  assert.deepEqual(await marked('/unknown'), [['ERR_NAME_NOT_RESOLVED', 'error'], ['ERR_NAME_NOT_RESOLVED', 'error']]); // prettier-ignore
+  assert.deepEqual(await marked('/unknown'), [['—', 'error'], ['ERR_NAME_NOT_RESOLVED', 'error']]); // prettier-ignore
   const about = await c1(`document.querySelector('#view [title*="403 Forbidden · ERR_FAILED"]').title`);
   assert.match(about, /^403 Forbidden · ERR_FAILED\nnet error -2\n/);
   assert.match(about, /sec-fetch-mode: cors, sec-fetch-site: cross-site; no access-control-allow-origin$/);
@@ -152,3 +152,43 @@ test(
     assert.equal(await c1(field), 'host:=shop.example status:4xx');
   },
 );
+
+// Hosts of four parties and errors with long names, and every kind of error at one of them.
+const HOSTS = ['guard.shop.example', 'static.shop-cdn.example', 'metrics.ads.example', 'challenges.cloudflare.com'];
+const ERRORS = { 102: 'ERR_CONNECTION_REFUSED', 105: 'ERR_NAME_NOT_RESOLVED', 354: 'ERR_CONTENT_LENGTH_MISMATCH' };
+function longNames() {
+  const site = new Site(`${FROM}/`);
+  const at = site.script(`${FROM}/a.js`, 'function ask() {}');
+  for (const name of HOSTS) site.request(at(1), `https://${name}/api/list`, { answer: 'x'.repeat(4000) });
+  for (const status of [403, 500])
+    site.request(at(1), `https://${HOSTS[0]}/no`, { status, body: 'x'.repeat(70000), answer: 'x'.repeat(90000) });
+  for (const error of Object.keys(ERRORS)) site.request(at(1), `https://${HOSTS[0]}/e`, { status: error === '354' ? 200 : 0, error }); // prettier-ignore
+  return site.end();
+}
+// What a column shows, and whether all of it is in sight.
+const column = (table, title) => `(() => {
+  const grid = document.querySelector('#view [data-grid="${table}"]').closest('.grid');
+  const at = [...grid.querySelectorAll('.head button')].findIndex((b) => b.innerText.trim() === '${title}');
+  return [...grid.querySelectorAll('.row')].map((r) => [r.children[at].innerText, r.children[at].scrollWidth <= r.children[at].clientWidth]);
+})()`;
+for (const width of [1440, 1000]) {
+  test(`network errors can be read whole at ${width} px`, { skip, timeout: 60_000 }, async (t) => {
+    const c1 = await opened(t, `${width},900`, 'Network', longNames());
+    await c1.send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
+    const states = await until('the errors', () => c1(column('network', 'State')), (all) => all.length === 9); // prettier-ignore
+    const whole = Object.values(ERRORS).map((name) => [name, true]);
+    assert.deepEqual(states.filter(([name]) => name).toSorted(), whole.toSorted());
+    const codes = await c1(column('network', 'Code'));
+    assert.deepEqual(codes.slice(-3).map(([code]) => code), ['—', '—', '200']); // prettier-ignore
+    assert.ok(codes.every(([, isWhole]) => isWhole), JSON.stringify(codes)); // prettier-ignore
+  });
+
+  test(`hosts can be read whole at ${width} px`, { skip, timeout: 60_000 }, async (t) => {
+    const c1 = await opened(t, `${width},900`, 'Overview', longNames());
+    await c1.send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
+    await c1(`document.querySelector('#view [data-grid="hosts"]').scrollIntoView()`);
+    const hosts = await until('the hosts', () => c1(column('hosts', 'Host')), (all) => all.length === HOSTS.length); // prettier-ignore
+    assert.deepEqual(hosts.map(([name]) => name.split('  ')[0]).toSorted(), HOSTS.toSorted()); // prettier-ignore
+    assert.ok(hosts.every(([, isWhole]) => isWhole), JSON.stringify(hosts)); // prettier-ignore
+  });
+}
