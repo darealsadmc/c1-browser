@@ -275,10 +275,10 @@ impl<N: Copy + From<Spot>> Recorder<N> {
         self.now = Vec::new();
         self.from.push(self.targets.len());
         let sorted = Sorted::by_key(&self.targets, self.places.len());
-        let mut next = vec![None; self.addresses.len()];
+        let mut next = vec![0; self.addresses.len()];
         let mut later = HashMap::new();
         for (n, run) in self.runs.iter().enumerate().rev() {
-            next[n] = later.insert(*run, n);
+            next[n] = later.insert(*run, n as u32).unwrap_or(0);
         }
         States { all: self, sorted, next, by_address: None }
     }
@@ -327,7 +327,7 @@ pub struct Write {
 pub struct States<N> {
     all: Recorder<N>,
     sorted: Sorted,
-    next: Vec<Option<Step>>,
+    next: Vec<u32>, // The next step of its run, or 0 if there is none
     /// The key of each step in there, by its run and address
     by_address: Option<(Vec<u32>, Sorted)>,
 }
@@ -393,7 +393,7 @@ impl<N> States<N> {
     }
     /// The step after this one in the same run
     pub fn next(&self, n: Step) -> Option<Step> {
-        self.next[n]
+        Some(self.next[n] as Step).filter(|next| *next > 0)
     }
     pub fn id(&self, spot: Spot) -> Option<PlaceId> {
         self.all.ids.get(&spot).copied()

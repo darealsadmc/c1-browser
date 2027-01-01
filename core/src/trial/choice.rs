@@ -397,7 +397,7 @@ fn takes_nothing(all: &mut Formulas, lifted: &Lifted, made: &Made) -> bool {
             return false;
         }
     }
-    let mut calls = lifted.steps.iter().flat_map(|step| &step.stretches).flat_map(|one| &one.calls);
+    let mut calls = lifted.steps.iter().flat_map(|step| &step.stretches).flat_map(|one| one.calls());
     calls.all(|call| {
         let Some(Val::Object(id)) = call.callee.filter(|_| ends_with_list) else { return false };
         let Some(kind) = lifted.kinds.get(&id) else { return false };

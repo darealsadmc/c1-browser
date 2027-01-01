@@ -11,7 +11,7 @@ use super::{Asked, At, Head, Late, Lift, Mark, Meeting, Moving, Stretch, Write};
 use crate::formula::always::{are_same, is_one_place};
 use crate::formula::kind::Kind;
 use crate::formula::{Item, F};
-use crate::lifted::{self, Alias, Ends, Id, Marks, Seen};
+use crate::lifted::{self, Alias, Called, Ends, Gave, Id, Marks, Seen, Sorted};
 use crate::value::Val;
 use std::collections::HashSet;
 
@@ -143,40 +143,27 @@ impl Lift<'_> {
         };
         self.keep_states(s);
         let Stretch { reads, began, aside, known, here: from, .. } = self.stretch.take().unwrap_or_default();
-        let mut out = lifted::Stretch {
-            at,
-            path,
-            conditions,
-            effects,
-            calls,
-            next: to,
-            ends,
-            here,
-            aliases,
-            reads: Default::default(),
-            read_order: Vec::new(),
-            began: Default::default(),
-            aside: Vec::new(),
-            known,
+        let (effects, written): (Vec<_>, Vec<_>) = effects.into_iter().map(lifted::Write::apart).unzip();
+        let (calls, gave): (Vec<_>, Vec<_>) = calls.into_iter().unzip();
+        let form = lifted::Form { at, path, conditions, effects, calls, next: to, ends, here, aliases };
+        let mut told = |at: At, v: Val| (self.place_of(s, at), self.value(s, v));
+        let reads = reads.iter().filter(|(at, _)| is_place(*at)).map(|(at, v)| told(at, *v));
+        let reads = lifted::each_once(reads);
+        let began = began.iter().flat_map(|began| began.iter()).map(|(at, v)| told(at, *v)).collect();
+        let aside = aside.into_iter().map(|(cell, v, _)| told(At::Cell(cell), v)).collect();
+        let out = lifted::Stretch {
+            form: self.forms.share(form),
+            written: written.into(),
+            gave: gave.into(),
+            reads,
+            began: Sorted::new(began),
+            aside,
+            known: Sorted::new(known.into_iter().collect()),
             from,
             to: self.counter,
         };
-        for (at, v) in reads.iter().filter(|(at, _)| is_place(*at)) {
-            let (place, v) = (self.place_of(s, at), self.value(s, *v));
-            if out.reads.insert(place, v).is_none() {
-                out.read_order.push(place);
-            }
-        }
-        for (at, v) in began.iter().flat_map(|began| began.iter()) {
-            let (place, v) = (self.place_of(s, at), self.value(s, *v));
-            out.began.insert(place, v);
-        }
-        for (cell, v, _) in aside {
-            let (place, v) = (self.place_of(s, At::Cell(cell)), self.value(s, v));
-            out.aside.push((place, v));
-        }
         if let Some(step) = &mut self.step {
-            step.out.stretches.push(out);
+            step.stretches.push(out);
         }
         if let Some((name, _)) = moved {
             let by = self.by();
@@ -247,7 +234,7 @@ impl Lift<'_> {
         }
         all.into_iter().map(|(_, alias)| alias).collect()
     }
-    fn calls(&mut self, s: &mut State, next: N) -> Vec<lifted::Call> {
+    fn calls(&mut self, s: &mut State, next: N) -> Vec<(Called, Gave)> {
         let mut out = Vec::new();
         for n in self.stretch().calls.clone() {
             let node = *s.nodes.get(n);
@@ -274,7 +261,7 @@ impl Lift<'_> {
                 _ => None,
             });
             let given = given.collect();
-            out.push(lifted::Call { f, v, callee, given, key, marks: Marks { moves, is_tried } });
+            out.push((Called { f, marks: Marks { moves, is_tried } }, Gave { v, callee, given, key }));
         }
         out
     }

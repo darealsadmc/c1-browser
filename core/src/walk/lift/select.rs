@@ -16,6 +16,7 @@ use super::{Lift, Moving, Parent, Rule, Run, SinceEnd, Step, Stretch, Waiting};
 use crate::lifted::{self, Things};
 use crate::value::Val;
 use std::collections::{HashMap, HashSet};
+use std::num::NonZeroU32;
 use std::rc::Rc;
 
 const MOST_COUNTERS: usize = 1000; // Addresses of a run by which its position is found
@@ -83,7 +84,7 @@ impl Lift<'_> {
             (Some(step), Some(stretch), Some(run)) if entered.is_some() => Some(Parent {
                 run,
                 step: step.n,
-                stretch: step.out.stretches.len(),
+                stretch: step.stretches.len(),
                 call: stretch.calls.len(),
                 callee: self.leaving,
                 through: self.through,
@@ -146,8 +147,9 @@ impl Lift<'_> {
                 at: s.steps as f64,
                 from: None,
                 puts: Vec::new(),
-                stretches: Vec::new(),
+                stretches: Box::default(),
             },
+            stretches: Vec::new(),
         });
         self.begins_step(pc, kind, run, s.steps);
         self.has_formulas = self.is_first || self.total < self.most_formulas;
@@ -350,8 +352,9 @@ impl Lift<'_> {
     pub(super) fn push(&mut self) {
         let Some(step) = self.step.take() else { return };
         if !self.is_first && step.n < self.most_formulas {
-            self.step_at.insert(step.n, self.steps.len());
-            self.steps.push(step.out);
+            self.steps.push(lifted::Step { stretches: step.stretches.into(), ..step.out });
+            self.step_at.resize(self.step_at.len().max(step.n + 1), None);
+            self.step_at[step.n] = NonZeroU32::new(self.steps.len() as u32);
         }
     }
     pub(super) fn finish(&mut self, s: &mut State, ending: Ending) {

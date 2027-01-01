@@ -44,7 +44,7 @@ impl Left {
         let mut left = Left { written: HashSet::new(), staying: HashSet::from([format!("f{}", lifted.picker.code)]) };
         let mut walked = HashSet::new();
         for x in lifted.steps.iter().flat_map(|step| &step.stretches) {
-            for e in &x.effects {
+            for e in x.effects() {
                 let name = match e.target {
                     Some((object, _)) => written.text(all, object),
                     None => text_of_place(all, e.place).into(),
@@ -80,21 +80,21 @@ fn same_of(opcode: Id, x: &Stretch) -> Same {
     let asked = x.conditions.iter().map(|(f, _)| *f);
     let formulas = asked.chain([F::MAX]).chain(x.calls.iter().map(|call| call.f)).chain([F::MAX]).chain(x.next);
     let targets = x.effects.iter().filter_map(|e| e.target).flat_map(|(object, key)| [object, key]);
-    let effects = x.effects.iter().map(|e| (if e.target.is_some() { None } else { Some(e.place) }, e.f));
+    let effects = x.effects().map(|e| (if e.target.is_some() { None } else { Some(e.place) }, e.f));
     (opcode, formulas.chain([F::MAX]).chain(targets).collect(), effects.collect())
 }
 pub fn tie_of(all: &mut Formulas, lifted: &Lifted) -> Tie {
     let mut written = Written::default();
     let left = Left::by(all, &mut written, lifted);
     let mut uses: Vec<(Id, Uses)> = Vec::new();
-    let (mut at, mut done) = (HashMap::new(), HashSet::new());
+    let (mut at, mut met, mut done) = (HashMap::new(), HashSet::new(), HashSet::new());
     for step in &lifted.steps {
         let n = *at.entry(step.kind).or_insert_with(|| {
             uses.push((step.kind, Uses::new()));
             uses.len() - 1
         });
         for x in &step.stretches {
-            if done.insert(same_of(step.kind, x)) {
+            if met.insert((step.kind, Rc::as_ptr(&x.form))) && done.insert(same_of(step.kind, x)) {
                 uses_of(all, &mut written, x, &left, &mut uses[n].1);
             }
         }
@@ -142,7 +142,7 @@ fn has_operands(all: &Formulas, lifted: &Lifted) -> bool {
 /// Each use is the calculation around the thing, without what else goes into it: `out + …`.
 fn uses_of(all: &mut Formulas, written: &mut Written, x: &Stretch, left: &Left, uses: &mut Uses) {
     let mut todo: Vec<(F, String, bool)> = Vec::new();
-    for e in &x.effects {
+    for e in x.effects() {
         let around = match e.target {
             Some((object, key)) => format!("{}.{} = ", written.text(all, object), written.text(all, key)),
             None => {

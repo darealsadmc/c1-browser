@@ -102,8 +102,8 @@ impl Beginning {
             // What is read before anything wrote it was there from the beginning. Also what only a run inside this one
             // reads, in an object that was there. V8 counts objects when it meets them, so one that lies in such an
             // object can have a higher number.
-            for place in s.read_order.iter().filter(|place| !written.contains(*place)) {
-                let first = *s.began.get(place).unwrap_or(&s.reads[place]);
+            for (place, v) in s.reads.iter().filter(|(place, _)| !written.contains(place)) {
+                let first = s.began.get(*place).unwrap_or(*v);
                 let is_known = |id: &u32| before.is_some_and(|b| *id <= b) || met.contains(id);
                 let was_there = !by_others.contains(place) && matches!(place, Place::Entry(id, _) if is_known(id));
                 if let (true, Val::Object(id)) = (was_there, first) {
@@ -114,7 +114,7 @@ impl Beginning {
                 }
             }
             by_others.extend(s.aside.iter().map(|(place, _)| *place));
-            let effects = s.effects.iter().filter(|e| is_own || e.target.is_some());
+            let effects = s.effects().filter(|e| is_own || e.target.is_some());
             if let Some(now) = &mut now {
                 if is_own {
                     now.found(&s.reads);
@@ -158,7 +158,8 @@ impl<'a> Run<'a> {
 /// read there later is no part of the beginning. Only for lists that a built-in function got as a whole.
 fn without_grown<'a>(all: &mut Formulas, initial: &mut Memory, stretches: impl Iterator<Item = &'a Stretch> + Clone) {
     let id_of = |place: &Place| if let Place::Entry(id, _) = place { Some(*id) } else { None };
-    let given: HashSet<u32> = stretches.clone().flat_map(|s| s.began.keys().filter_map(id_of)).collect();
+    let given: HashSet<u32> =
+        stretches.clone().flat_map(|s| s.began.iter().filter_map(|(place, _)| id_of(place))).collect();
     if given.is_empty() {
         return;
     }

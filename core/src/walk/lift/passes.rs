@@ -188,7 +188,8 @@ impl<'r> Lift<'r> {
             texts: HashMap::new(),
             sizes: Default::default(),
             steps: Vec::new(),
-            step_at: HashMap::new(),
+            forms: lifted::Forms::default(),
+            step_at: Vec::new(),
             runs: Vec::new(),
             added: Vec::new(),
             joined: HashSet::new(),
@@ -409,7 +410,7 @@ impl<'r> Lift<'r> {
                 lifted.handlers.insert(id);
             }
         }
-        let called = lifted.steps.iter().flat_map(|step| &step.stretches).flat_map(|x| &x.calls);
+        let called = lifted.steps.iter().flat_map(|step| &step.stretches).flat_map(|x| &x.gave);
         let ids = |v: Val| if let Val::Object(id) = v { Some(id) } else { None };
         met.extend(called.filter_map(|call| call.callee).filter_map(ids));
         met.extend(
@@ -475,7 +476,7 @@ impl<'r> Lift<'r> {
         name_outputs(&mut self.all, steps, n, &mut outputs);
         let caller = run.parent.as_ref().map(|parent| lifted::Caller {
             run: parent.run,
-            step: self.step_at.get(&parent.step).copied(),
+            step: self.step_at.get(parent.step).copied().flatten().map(|at| at.get() as usize - 1),
             stretch: parent.stretch,
             call: parent.call,
             callee: parent.callee.is_ref().then(|| self.value(s, parent.callee)),

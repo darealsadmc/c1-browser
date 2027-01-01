@@ -91,7 +91,7 @@ fn stretch(all: &mut Formulas, s: &Stretch) -> String {
     let mut out = format!("{{\"at\":{},\"path\":{}", word(all, s.at), word(all, s.path));
     let asks = list(s.conditions.iter().map(|(f, answer)| format!("[{},{answer}]", told(all, *f))));
     let mut effects = Vec::new();
-    for w in &s.effects {
+    for w in s.effects() {
         let mut one = format!("{{\"place\":{}", place(all, w.place));
         if let Some((object, key)) = w.target {
             one += &format!(",\"target\":[{},{}]", told(all, object), told(all, key));
@@ -117,7 +117,7 @@ fn stretch(all: &mut Formulas, s: &Stretch) -> String {
         effects.push(one);
     }
     let mut calls = Vec::new();
-    for call in &s.calls {
+    for call in s.calls() {
         let mut more = Vec::new();
         if let Some(key) = call.key {
             more.push(format!("\"key\":{}", value(all, key)));
@@ -139,7 +139,7 @@ fn stretch(all: &mut Formulas, s: &Stretch) -> String {
     }
     let aliases =
         list(s.aliases.iter().map(|a| format!("[{},{},{},{}]", told(all, a.f), a.answer, a.is_over, a.is_read)));
-    let reads = list(s.read_order.iter().map(|at| format!("[{},{}]", place(all, *at), value(all, s.reads[at]))));
+    let reads = list(s.reads.iter().map(|(at, v)| format!("[{},{}]", place(all, *at), value(all, *v))));
     let known = list(s.known.iter().map(|(f, v)| format!("[{},{}]", told(all, *f), value(all, *v))));
     let aside = list(s.aside.iter().map(|(at, v)| format!("[{},{}]", place(all, *at), value(all, *v))));
     out += &format!(",\"asks\":{asks},\"effects\":{},\"calls\":{}", list(effects), list(calls));

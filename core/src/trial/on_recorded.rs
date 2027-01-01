@@ -291,7 +291,7 @@ impl OnRecorded<'_> {
         };
         let stretches = self.lifted.steps.iter().filter(|step| step.run == self.run).flat_map(|step| &step.stretches);
         stretches.into_iter().any(|one| {
-            one.calls.iter().any(|call| is_native(&call.callee)) || one.effects.iter().any(|e| calls_it(e.f))
+            one.calls().any(|call| is_native(&call.callee)) || one.effects.iter().any(|e| calls_it(e.f))
         })
     }
 }
