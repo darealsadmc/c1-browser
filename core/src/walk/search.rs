@@ -4,6 +4,7 @@ use super::by_name;
 use super::code::Code;
 use super::decoders::{Decoders, Found};
 use super::dispatch::{self, Asked, Dispatch, Kind, Site, Trace};
+use super::eyes::Eyes;
 use super::given::Given;
 use super::host::Host;
 use super::lift::passes;
@@ -133,7 +134,7 @@ fn known(bytes: &mut Bytes) -> Result<Known, Fault> {
     Ok(Known { code, constants, in_source, texts, shared })
 }
 // `c12`, `global` or the number of an object
-fn holder_of(text: &str) -> Option<Holder> {
+pub(super) fn holder_of(text: &str) -> Option<Holder> {
     let number = |text: &str| text.parse::<u64>().ok().and_then(|n| small_id(n).ok());
     match text {
         "global" => Some(GLOBAL),
@@ -344,6 +345,44 @@ pub fn lifted(question: &[u8], host: &dyn Host) -> Result<Option<(Formulas, Lift
     let most = if found.is_plain { asked.plain_steps } else { asked.steps };
     let asked = passes::Asked { standard, silent, most, most_formulas, scopes, in_text };
     passes::lift(&mut trace, &settings, &plain, found, &asked).map(Some)
+}
+/// A trace to walk through once more as it is: its code, in which copies of a function are one, and the rest of it.
+/// `picker`: the function with the dispatcher, by its number
+pub(crate) struct Again {
+    pub code: Code,
+    known: Known,
+    settings: Settings,
+    size: usize,
+}
+/// The question is that of a lift, and the first part of it is read.
+pub(crate) fn once_more(question: &[u8], picker: u32) -> Result<Again, Fault> {
+    let Search { mut known, size, .. } = search(&mut Bytes::new(question))?;
+    let mut code = std::mem::take(&mut known.code);
+    join_copies(&mut code, &mut known.texts, Some(picker));
+    Ok(Again { code, known, settings: Settings::default(), size })
+}
+impl Again {
+    /// Hands over a walk that stands at the beginning, with these eyes.
+    pub fn walk<'s, E: Eyes, T>(
+        &'s mut self,
+        host: &'s dyn Host,
+        eyes: impl FnOnce(&mut State<'s>) -> E,
+        go: impl FnOnce(&mut Walk<'s, E>) -> Result<T, Fault>,
+    ) -> Result<T, Fault> {
+        let Again { code, known, settings, size } = self;
+        let Known { constants, in_source, texts, shared, .. } = known;
+        let mut own = std::mem::take(texts);
+        let long = LongTexts::new(constants, in_source.clone(), shared, &mut own);
+        let mut state = State::new(code, settings, shared, own, long);
+        state.nodes.keep_notes();
+        let eyes = eyes(&mut state);
+        let mut walk = Walk::new(state, eyes, host, *size);
+        let found = go(&mut walk);
+        let mut s = walk.state;
+        s.shared.keys = std::mem::take(&mut s.keys);
+        *texts = std::mem::take(&mut s.texts);
+        found
+    }
 }
 fn put_dispatch(to: &mut Answer, code: &Code, one: &Dispatch) {
     let word = |to: &mut Answer, kind: Kind| to.text(&kind.name().encode_utf16().collect::<Vec<_>>());

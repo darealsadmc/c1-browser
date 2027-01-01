@@ -23,12 +23,10 @@ use super::writes::place_in;
 use super::{is_kept, Asked, At, Class, Head, Late, Lift, Look, Mark, Moving, Rule, Stretch, Write};
 use crate::lifted::{self, is_it, Id};
 use crate::value::{Sign, Val};
-use std::collections::HashSet;
 use std::rc::Rc;
 
 const TABLE: f64 = 1073741823.0; // V8 first checks whether a number fits a jump table at all
 const MOST_LOOKS: usize = 500_000; // Entries of lists that built-in functions got as a whole, in one run
-const MOST_PIECES: usize = 100; // Of a text that becomes code
 
 /// Who the program is, for those that ask it with nothing but the state of the walk
 pub(super) struct Asks {
@@ -608,33 +606,6 @@ impl Lift<'_> {
         }
         calls.into()
     }
-    // What picked a text that becomes code out of a list of texts, see `pickerOfText`
-    fn picker_of_text(&mut self, s: &State, texts: &[N]) -> Option<N> {
-        let (mut left, mut seen) = (texts.to_vec(), HashSet::new());
-        let is_text = |v: Val| matches!(v, Val::Text(_) | Val::Cut(_));
-        while seen.len() < MOST_PIECES {
-            let node = left.pop()?;
-            if node == NONE || !seen.insert(node) {
-                continue;
-            }
-            if s.nodes.get(node).op != Op::Cell {
-                left.extend(s.nodes.args(node));
-                continue;
-            }
-            let object = s.nodes.arg(node, 0);
-            if !is_text(s.v(node)) || is_text(s.v(object)) {
-                continue;
-            }
-            if let Some(picker) = picker_of(s, node).or_else(|| picker_of(s, object)) {
-                if !self.selections.paths.reads(s, picker).is_empty() {
-                    return Some(picker);
-                }
-            }
-            left.push(s.nodes.get(node).from);
-        }
-        None
-    }
-
     // ---- Calls that lead out of the VM
     // A getter or a setter under a name of the program. What else is read or written there is a step as well then: the
     // code of the handler says no more than `object[key]`.
@@ -1039,7 +1010,7 @@ impl Eyes for Lift<'_> {
                 self.beside.evaluated.insert(text);
             }
         }
-        if let Some(picker) = self.picker_of_text(s, nodes) {
+        if let Some(picker) = self.selections.paths.picker_of_text(s, nodes) {
             if self.offer(s, Kind::Text, picker) {
                 return self.picked(s, NONE, NONE);
             }

@@ -4,6 +4,7 @@
 use crate::{name_of, read_to, Told, DEEPEST};
 use c1_core::formula::text::quoted;
 use c1_core::formula::{Formulas, Item, F};
+use c1_core::ir::json::Json;
 use c1_core::lifted::{Ends, Id, Key, Lifted, Origin, Place, Run, Seen, Step, Stretch};
 use c1_core::value::{text_of_number, Val};
 use std::cell::RefCell;
@@ -293,13 +294,17 @@ fn written(all: &mut Formulas, one: &Lifted) -> String {
     out += &format!(",\"cuts\":{}", list(cuts));
     out + &format!(",\"beside\":{}}}", beside(all, one))
 }
-pub fn told_all(_: &mut Formulas, line: &str) -> Told<()> {
-    let line = read_to(line, DEEPEST)?;
+/// The question of a lift and the steps of its trace, out of the files that a line names
+pub fn files_of(line: &Json) -> Told<(Vec<u8>, Vec<u8>)> {
     let read = |name: &str| {
         let path = line.get(name).and_then(|path| path.text()).ok_or_else(|| format!("{name} has no file"))?;
         fs::read(path.to_string()).map_err(|why| why.to_string())
     };
-    let (question, steps) = (read("question")?, read("steps")?);
+    Ok((read("question")?, read("steps")?))
+}
+pub fn told_all(_: &mut Formulas, line: &str) -> Told<()> {
+    let line = read_to(line, DEEPEST)?;
+    let (question, steps) = files_of(&line)?;
     SUMS.set(line.get("sums").map(|_| HashMap::new()));
     match c1_core::lift(&question, &steps.as_slice()) {
         Err(fault) => println!("{{\"fault\":{}}}", quoted(&fault.to_string().encode_utf16().collect::<Vec<_>>())),

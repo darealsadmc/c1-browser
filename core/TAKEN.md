@@ -354,3 +354,10 @@ Of 1,130 small faults in the Rust 894 show with right scripts alone. Nothing use
 `src/trial-inputs.js`: how another input is put into a script, which inputs are tried, and whether code makes something
 that takes much memory. Rust reads the scripts with `core/src/source`. `test/core-trial.test.js` compares both on random
 scripts, 50,000 of them so far. Running a script stays with the host.
+
+`core/src/trial/entry.rs` takes `src/trial-entry.js`: which function of a script another input can go into, and which
+places of the program get it. It walks through the trace once more with `core/src/walk/came_in.rs`, which keeps for each
+value where it came from. Places come in as a lift names them, so nothing of the decompiler is needed here.
+`test/core-entry.test.js` compares both on random scripts that bring an input to their VM in many ways. All calls in the
+tests of the trial were compared as well: 1,860 are the same, and 3 have a VM that Rust cannot lift yet, one that
+dispatches by calls.

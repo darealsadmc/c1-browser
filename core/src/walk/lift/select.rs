@@ -221,7 +221,9 @@ impl Lift<'_> {
         self.counter = self.upcoming;
         let frame = s.frames[outer].id;
         let all: Vec<(ValueName, N)> = self.outside.iter().collect();
+        let home = self.position_of(s, key, Moving::Fresh).map(|n| s.nodes.get(n).cell).filter(|cell| cell.is_some());
         let mut run = Run {
+            home,
             memory,
             kept: kept::Run {
                 program,

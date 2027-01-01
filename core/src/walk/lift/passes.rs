@@ -365,6 +365,12 @@ impl<'r> Lift<'r> {
                 code: s.code.functions[self.chosen.site as usize].number,
                 count: self.chosen.count,
             },
+            heads: self
+                .chosen
+                .heads
+                .iter()
+                .map(|(at, offset)| (s.code.functions[*at as usize].number, *offset))
+                .collect(),
         };
         self.describes(s, &mut lifted);
         (std::mem::take(&mut self.all), lifted)
@@ -490,6 +496,7 @@ impl<'r> Lift<'r> {
         let is_whole = !matches!(run.kept.program, Program::Pieces(_));
         let memory = program.filter(|_| !is_whole).map_or_else(|| self.value(s, run.memory), Val::Object);
         lifted::Run {
+            home: run.home.map(|home| self.place_of(s, At::Cell(home))),
             memory,
             program,
             pc: run.kept.pc.map(|name| self.id_of_name(s, name)),

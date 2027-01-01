@@ -233,6 +233,7 @@ struct Run {
     parent: Option<Parent>,
     frame: u64,
     entry: f64,
+    home: Option<Place>, // Where the first position lay, if that was in a list
     from: u64,
     until: Option<u64>,
     values: Option<Vec<Val>>,

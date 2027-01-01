@@ -201,6 +201,8 @@ pub struct Run {
     pub program: Option<u32>,
     /// The variable that is the program counter
     pub pc: Option<Id>,
+    /// Where the first position lay, if that was in a list
+    pub home: Option<Place>,
     pub things: Things,
     /// When it began and ended
     pub time: (f64, f64),
@@ -348,6 +350,8 @@ pub struct Lifted {
     pub is_pausing: bool,
     pub beside: Beside,
     pub picker: Picker,
+    /// The loops that are the one of the interpreter: the number of a function, and its first bytecode
+    pub heads: Vec<(u32, u32)>,
 }
 impl Lifted {
     /// All values of the recording in it

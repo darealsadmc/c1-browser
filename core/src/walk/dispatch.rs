@@ -24,7 +24,7 @@ const MOST_READS: usize = 20; // Of one number
 const MOST_PIECES: usize = 100; // Of a text that becomes code
 const MOST_PASSED: usize = 200;
 const IDLE: u64 = 1000; // Rounds without a choice, after which the second look forgets as well
-const TABLE: f64 = 1073741823.0; // V8 first checks whether a number fits a jump table at all
+pub(super) const TABLE: f64 = 1073741823.0; // V8 first checks whether a number fits a jump table at all
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(super) enum Kind {
@@ -108,6 +108,34 @@ impl Paths {
         }
         out.into_iter().map(|(node, at)| (node, self.of(at))).collect()
     }
+    /// What picked a text that becomes code out of a list of texts, also when it was put together with others.
+    pub fn picker_of_text(&mut self, s: &State, texts: &[N]) -> Option<N> {
+        let (mut left, mut seen) = (texts.to_vec(), Vec::new());
+        let is_text = |v: Val| matches!(v, Val::Text(_) | Val::Cut(_));
+        while seen.len() < MOST_PIECES {
+            let node = left.pop()?;
+            if node == NONE || seen.contains(&node) {
+                continue;
+            }
+            seen.push(node);
+            if s.nodes.get(node).op != Op::Cell {
+                left.extend(s.nodes.args(node));
+                continue;
+            }
+            // A letter of a text is no handler: a program can lie in a text too.
+            let object = s.nodes.arg(node, 0);
+            if !is_text(s.v(node)) || is_text(s.v(object)) {
+                continue;
+            }
+            if let Some(picker) = picker_of(s, node).or_else(|| picker_of(s, object)) {
+                if !self.reads(s, picker).is_empty() {
+                    return Some(picker);
+                }
+            }
+            left.push(s.nodes.get(node).from);
+        }
+        None
+    }
 }
 // A handler has a number, or a name that is no word in the code but was read or put together, such as `'m' + n`.
 pub(super) fn is_picked(s: &State, key: N) -> bool {
@@ -130,7 +158,7 @@ pub(super) fn picker_of(s: &State, object: N) -> Option<N> {
     }
     None
 }
-fn is_handler(s: &State, v: Val) -> bool {
+pub(super) fn is_handler(s: &State, v: Val) -> bool {
     s.is_code(v) && s.what(v) != Some(What::Native)
 }
 
@@ -222,34 +250,6 @@ impl Search {
             table_at: Table::default(),
             finding: Memories::default(),
         }
-    }
-    // What picked a text that becomes code out of a list of texts, also when it was put together with others.
-    fn picker_of_text(&mut self, s: &State, texts: &[N]) -> Option<N> {
-        let (mut left, mut seen) = (texts.to_vec(), Vec::new());
-        let is_text = |v: Val| matches!(v, Val::Text(_) | Val::Cut(_));
-        while seen.len() < MOST_PIECES {
-            let node = left.pop()?;
-            if node == NONE || seen.contains(&node) {
-                continue;
-            }
-            seen.push(node);
-            if s.nodes.get(node).op != Op::Cell {
-                left.extend(s.nodes.args(node));
-                continue;
-            }
-            // A letter of a text is no handler: a program can lie in a text too.
-            let object = s.nodes.arg(node, 0);
-            if !is_text(s.v(node)) || is_text(s.v(object)) {
-                continue;
-            }
-            if let Some(picker) = picker_of(s, node).or_else(|| picker_of(s, object)) {
-                if !self.paths.reads(s, picker).is_empty() {
-                    return Some(picker);
-                }
-            }
-            left.push(s.nodes.get(node).from);
-        }
-        None
     }
     // `table`: the list that the function comes from
     fn offer(&mut self, s: &mut State, kind: Kind, value: N, table: Option<Val>) {
@@ -388,7 +388,7 @@ impl Eyes for Search {
         self.offer(s, Kind::Switch, node, None);
     }
     fn makes_code(&mut self, s: &mut State, nodes: &[N]) {
-        if let Some(picker) = self.picker_of_text(s, nodes) {
+        if let Some(picker) = self.paths.picker_of_text(s, nodes) {
             self.offer(s, Kind::Text, picker, None);
         }
     }

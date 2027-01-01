@@ -220,6 +220,7 @@ pub fn lifted(all: &mut Formulas, json: &Json) -> Told<Lifted> {
             code: json.get("picker").and_then(Json::count).unwrap_or(0) as u32,
             count: json.get("count").and_then(Json::count).unwrap_or(0) as u64,
         },
+        heads: Vec::new(),
     };
     for kind in of(json, "kinds") {
         let Some([id, what, about]) = kind.list() else { return Err("a kind has three parts".into()) };
@@ -252,6 +253,7 @@ pub fn lifted(all: &mut Formulas, json: &Json) -> Told<Lifted> {
             things.set(word(all, name)?, thing(all, v)?);
         }
         one.runs.push(Run {
+            home: None,
             memory: thing(all, need(run, "memory")?)?,
             program: run.get("program").and_then(Json::count).map(|n| n as u32),
             pc: run.get("pc").map(|name| word(all, name)).transpose()?,
