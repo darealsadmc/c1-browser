@@ -76,12 +76,15 @@ impl Part {
         }
         out
     }
-    /// What it was put together of. One that nobody cut up is a piece itself.
+    // One that nobody cut up is a piece itself.
+    fn itself(&self, start: usize) -> Option<Kid> {
+        let (node, put, end) = (self.node, self.put, start + self.text.len());
+        let is_piece = self.kids.is_empty() && (node.is_some() || put.is_some());
+        is_piece.then_some(Kid { node, start, end, way: Way::By(0), put })
+    }
+    /// What it was put together of
     pub fn into_kids(self) -> Vec<Kid> {
-        if self.kids.is_empty() && (self.node.is_some() || self.put.is_some()) {
-            return vec![Kid { node: self.node, start: 0, end: self.text.len(), way: Way::By(0), put: self.put }];
-        }
-        self.kids
+        self.itself(0).map_or(self.kids, |kid| vec![kid])
     }
     pub fn plain(text: &str) -> Self {
         Part::new(text.encode_utf16().collect(), Set::EMPTY)
@@ -91,10 +94,7 @@ impl Part {
     }
     pub fn push(&mut self, part: &Part) {
         let at = self.text.len();
-        if part.kids.is_empty() && (part.node.is_some() || part.put.is_some()) {
-            let (node, put) = (part.node, part.put);
-            self.kids.push(Kid { node, start: at, end: at + part.text.len(), way: Way::By(0), put });
-        }
+        self.kids.extend(part.itself(at));
         self.kids.extend(part.kids.iter().map(|kid| Kid {
             start: at + kid.start,
             end: at + kid.end,

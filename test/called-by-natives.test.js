@@ -91,9 +91,30 @@ for (const [name, calls] of Object.entries(COUNTS))
         const more = 'case 7: acc = acc + regs.length * 100; break;';
         const script = machine(calls, { mode, regs, program: [3, 7, 4, 5, 4, 6], more });
         const { source, reading } = await open(script);
-        if (reading.state === 'open' && /stopped\("not known|unexplained\(/.test(source)) return;
+        // Nobody follows what replace() gives. It may say that it does not know, and no other may.
+        if (reading.state === 'open' && name === 'replace()') return assert.match(source, /stopped\("|unexplained\(\d/);
+        assert.match(reading.state, /^(checked|assumed)$/, `${reading.why}\n${source}`);
         assert.equal(String(runInNewContext(source)), String(runInNewContext(script)), source);
       });
+// Who calls it gives no list, or nobody saw how many came. `f` hands all of them on, or keeps them in registers.
+const ALL = 'case 7: acc = acc + ((...all) => all.length)(...arguments) * 100; break;';
+const LENGTH = 'case 7: acc = acc + arguments.length * 100; break;';
+const KEPT = 'case 7: this.v = acc + regs.length * 100; break;';
+const HOW_MANY = {
+  'apply() without a list': ["f.apply(null) + ',' + f.apply(null, [x, y])", ALL, 'checked'],
+  'apply() with null as the list': ["f.apply(null, null) + ',' + f.apply(null, [x, y])", ALL, 'checked'],
+  'apply() with undefined in the list': ["f.apply(null) + ',' + f.apply(null, [undefined])", ALL, 'assumed'],
+  'forEach() of an iterator': ['([x, y].values().forEach(f), x)', LENGTH, 'checked'],
+  'Reflect.construct()': ["Reflect.construct(f, [x]).v + ',' + Reflect.construct(f, [y, 3]).v", KEPT, 'assumed'],
+};
+for (const [name, [calls, more, state]] of Object.entries(HOW_MANY))
+  for (const mode of ['', "'use strict';"])
+    test(`${name}: how many there are ${mode}`, options, async () => {
+      const script = machine(calls, { mode, program: [3, 4, 5, 7, 6], more });
+      const { source, reading } = await open(script);
+      assert.equal(reading.state, state, `${reading.why}\n${source}`);
+      assert.equal(String(runInNewContext(source)), String(runInNewContext(script)), source);
+    });
 // Here the program stays open: nobody saw where the arguments come from, the script wrote the function that calls it,
 // or the function that runs is found only through two others.
 const OPEN = ['(new Promise(f), x)', '[x, y].map((v) => f(v, 2)).join()', 'f.bind(null, x).bind(null, y)()'];

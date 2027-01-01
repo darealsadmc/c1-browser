@@ -54,6 +54,16 @@ cases('an object that no reading chose', {
     'r? | -',
 });
 
+cases('a list in which the chosen object lies as well', {
+  // What was chosen is from `l` alone, whoever got the other list together with it.
+  'const i = r * 2 | 0, x = { v: 1 }, z = { v: 5 }, m = [x, z], l = [x, { v: 2 }]; new Map([[1, l[i]], [2, m]]).get(1).v = 9; out(z.v); out(x.v);':
+    '- | r?',
+  'const i = r * 2 | 0, x = { v: 1 }, z = { v: 5 }, m = [x, z], l = [x, { v: 2 }]; ((...all) => all[0])(l[i], m).v = 9; out(z.v); out(x.v);':
+    '- | r?',
+});
+cases('what a bound function of the script gives does not hang on the length of its list', {
+  'const l = new Uint8Array(1 + r * 3 | 0); l.f = ((v) => v + 1).bind(null); out(l.f(q)); out(l.length);': 'q | r',
+});
 cases('a field that gets no new value', {
   'const o = { a: r, b: q }; Object.defineProperty(o, "a", { enumerable: false }); out(o.a); out(o.b);': 'r | q',
   'const o = { a: r }, how = {}; how.writable = false; Object.defineProperty(o, "a", how); out(o.a);': 'r',
