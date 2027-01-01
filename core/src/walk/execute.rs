@@ -235,6 +235,7 @@ impl<E: Eyes> Walk<'_, E> {
         let v = s.v(acc);
         let (sign, other, is) = match question {
             Question::Itself => return acc,
+            Question::Receiver if s.iterated.is_given(s.id_of(v)) => return s.constant(Val::Bool(true)),
             Question::Receiver => {
                 // V8 checks what next() gave. The browser's own iterators always give an object, so this is known.
                 let callee = s.nodes.call(acc).map_or(NONE, |call| call.callee);
@@ -753,7 +754,8 @@ impl<E: Eyes> Walk<'_, E> {
         let slot = |n: u32| of.register(&i, n);
         let is_for_code = self.eyes.is_for_code();
         let mut is_class = false;
-        if is_for_code && self.of_form(&i, acc)? {
+        let is_iterator = i.does == Does::Iterator && crate::repairs::are_on();
+        if (is_for_code || is_iterator) && self.of_form(&i, acc)? {
             return Ok(());
         }
         match i.does {
@@ -1101,6 +1103,9 @@ impl<E: Eyes> Walk<'_, E> {
     }
     // A property. The length of an array follows from what was put into it.
     fn read(&mut self, object: N, key: N, v: Val) -> N {
+        if let Some(entry) = self.of_iterator(object, key, v) {
+            return entry;
+        }
         let s = &mut self.state;
         let returned = s.top().map_or(NONE, |f| f.returned);
         if returned != NONE && s.is_same(s.v(returned), v) {

@@ -152,6 +152,7 @@ impl<E: Eyes> Walk<'_, E> {
     /// Something was taken out of an object.
     pub(super) fn deletes(&mut self) {
         self.state.forms.deleted = Some(self.state.steps);
+        self.state.iterated.changes();
     }
     /// What is noted there is no part of the instruction.
     pub(super) fn apart(&mut self, note: impl FnOnce(&mut Self)) {
@@ -274,6 +275,12 @@ impl<E: Eyes> Walk<'_, E> {
             // its next() like any other code. A function of the script that makes it was followed itself.
             Pending::Iterates(_) if has_returned => returned,
             Pending::Iterates(from) => {
+                if let Some(iterator) = self.iterates(v, from) {
+                    return Ok(iterator);
+                }
+                if !self.eyes.is_for_code() {
+                    return Ok(self.state.constant(v));
+                }
                 self.takes_all(&[from]);
                 self.made(Kind::Iterator, false, vec![from], v)
             }

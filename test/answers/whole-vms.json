@@ -346,7 +346,7 @@
  "random one of them is replaced": "open, something else",
  "random one that decides about its own changes": "checked, the same",
  "random one whose number changes goes into a list": "assumed, the same",
- "random registers that are closures": "open, something else",
+ "random registers that are closures": "fits, the same",
  "random two results in the memory": "fits, a part",
  "random two runs with functions": "checked, a part",
  "random two runs": "checked, a part",

@@ -40,6 +40,12 @@ pub trait Eyes {
     fn is_for_code(&self) -> bool {
         false
     }
+    /// Whether the program calls next() of this iterator by itself, so that it has to stay one
+    fn is_iterating(&self, iterator: Holder) -> bool {
+        false
+    }
+    /// It does, see iterated.rs.
+    fn iterates_itself(&mut self, iterator: Holder) {}
     /// Whether a built-in that is given a list with `...` got its entries, and a call that V8 puts together by itself, as
     /// for `f(...a, b)`, is one like any other. Always so for code.
     fn links_lists(&self) -> bool {

@@ -438,6 +438,7 @@ impl<'r> Lift<'r> {
         };
         self.describes(s, &mut lifted);
         self.tells_before(s, &mut lifted);
+        crate::explain::unused::drop_unused(&mut self.all, &mut lifted);
         (std::mem::take(&mut self.all), lifted)
     }
     fn beside_of(&mut self, s: &State) -> Beside {
