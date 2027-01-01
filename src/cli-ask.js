@@ -89,7 +89,11 @@ const ASK = {
     call: numbered(call),
     ...all(o, ['replays']),
   }),
-  why: single,
+  why: (rest) => {
+    // `why 3 12` would be answered for event 3.
+    if (isSaved(rest[0]) && rest[1]) throw new Error(`Events of saved visits have one number: why ${rest[1]}`);
+    return single(rest);
+  },
 };
 const RENAMED = {
   'blind-spots': 'blind_spots',
