@@ -2,6 +2,7 @@
 //! from its whole tree, or where it is wrong. c1-compare tree FILE: writes the trees themselves.
 //! c1-compare scopes and scope FILE: the same for the variables of the scripts.
 
+use crate::entry::text;
 use c1_core::formula::Formulas;
 use c1_core::ir::json::{read_to, Json};
 use c1_core::source::scopes::{Scopes, Stands};
@@ -121,7 +122,7 @@ fn tree_of(line: &str) -> Result<Result<Tree, lexer::Wrong>, String> {
 pub fn told_all(_: &mut Formulas, line: &str) -> Result<(), String> {
     match tree_of(line)? {
         Ok(tree) => println!("\"{:08x}\"", number(&written(&tree))),
-        Err(wrong) => println!("\"wrong {} {}\"", wrong.at, wrong.why),
+        Err(wrong) => println!("{}", text(&format!("wrong {} {}", wrong.at, wrong.why))),
     }
     Ok(())
 }
