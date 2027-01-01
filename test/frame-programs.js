@@ -1,10 +1,11 @@
 // Random programs of an interpreter that keeps what belongs to a call in a list of its own, as src/call-frames.js gets
 // them, and what they do when they run: before, with the list, and after, with functions that have parameters.
 import { randomFrom } from '../bench/blind/random.js';
-import { openFrames } from '../src/call-frames.js';
 import { isNum } from '../src/flow.js';
 import { num } from '../src/formula.js';
 import { CALC } from '../src/shadow.js';
+import { read, readBlocks } from './read-told.js';
+import { toldBlocks } from './told-programs.js';
 
 const v = (name) => ['var', name];
 const NOTHING = num(undefined);
@@ -232,10 +233,9 @@ export function programOf(seed) {
 }
 
 /** What the interpreter began with. `u0` and `u1` came in, so nobody can know them. */
-export const START = { base: 1, k: 0, r0: 4, r1: 'r', out: 0, top: 0, n0: 0, n1: 0, n2: 0, n3: 0 };
-const found = ({ name, key, object, ...about }) => about;
+const START = { base: 1, k: 0, r0: 4, r1: 'r', out: 0, top: 0, n0: 0, n1: 0, n2: 0, n3: 0 };
 /** The same as src/bin/c1-compare/main.rs of the core reads it. `stack` is object 1. */
-export const BEGAN = {
+const BEGAN = {
   variables: [
     { name: 'list', list: 1 },
     { name: 'map', list: 2, isTaken: true },
@@ -245,22 +245,26 @@ export const BEGAN = {
   entries: [{ object: 1, key: 'length', value: 0 }],
   objects: [{ name: 'stack', object: 1 }],
 };
-const known = (one) => {
-  const about = one && found(one);
-  return about?.list === undefined ? about : { ...about, list: String(about.list) };
-};
-const start = {
-  variable: (name) => known(BEGAN.variables.find((one) => one.name === name)),
-  slot: (id, key) => known(BEGAN.entries.find((one) => String(one.object) === id && one.key === String(key))),
-  object: (name) => (name === 'stack' ? '1' : undefined),
-  reachedFrom: (id) => [id],
-  isMap: (id) => id === '2',
-};
-const nameOf = (id) => `f${id.replace(/\W/g, '_')}`; // As src/decompile.js writes a function
-export function opened({ entry, bodies }) {
-  let helpers = 100;
-  const about = { start, isShared: () => false, helper: () => v(`t${helpers++}`), nameOf };
-  return openFrames(structuredClone(bodies), entry, about);
+const nameOf = (id) => `f${id.replace(/\W/g, '_')}`; // As the decompiler writes a function
+
+/** As `c1-compare frames` reads it. Every question and every return says which instruction asks it. */
+export const lineOf = ({ entry, bodies }) => ({
+  functions: [...bodies].map(([id, blocks]) => ({
+    id,
+    entry: id === 'main' ? entry : id,
+    blocks: toldBlocks(blocks.map((b) => (b.end.test || b.end.back ? { ...b, end: { ...b.end, pcs: [b.pc] } } : b))),
+  })),
+  start: BEGAN,
+});
+/** The program that the core made of it, or null: `{ entry, bodies, takes, begins }` */
+export function readOpened(says, { entry }) {
+  if (!says) return null;
+  return {
+    entry,
+    bodies: new Map(says.takes.map(([id], n) => [id, readBlocks(says.bodies[n])])),
+    takes: new Map(says.takes.filter(([, takes]) => takes).map(([id, takes]) => [id, takes.map(read)])),
+    begins: new Map(says.begins.map(([name, f]) => [name, read(f)])),
+  };
 }
 
 // `list[list.length] = x; list.length = list.length + 1` is one push, so only the second statement makes it longer.
@@ -276,7 +280,7 @@ class List {
 }
 const isList = (x) => x instanceof List;
 const show = (x) => (isList(x) ? `[${x.length}]` : `${typeof x} ${Object.is(x, -0) ? '-0' : String(x)}`);
-/** What a program does, or null if it takes too long. `takes` and `begins` are those of openFrames(). */
+/** What a program does, or null if it takes too long. `takes` and `begins`: see readOpened(). */
 export function behaviour({ entry, bodies, takes = new Map(), begins = new Map() }, given) {
   const log = [];
   const stack = new List();
