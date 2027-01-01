@@ -23,7 +23,7 @@ test('a request is copied whole or not at all', { skip, timeout: 60000 }, async 
   await c1(`navigator.clipboard.writeText = async (text) => { window.copied = text; }`);
   const open = async (name) => {
     await until('the row', () => c1(`(() => { const row = [...document.querySelectorAll('#view .row')].find((r) => r.innerText.includes('${name}')); row?.click(); return !!row; })()`), Boolean); // prettier-ignore
-    await until('its buttons', () => c1(`document.querySelector('.address')?.title.endsWith('${name}') && document.querySelectorAll('[data-copy]').length`), (n) => n === 4); // prettier-ignore
+    await until('its buttons', () => c1(`document.querySelector('.address')?.title.endsWith('${name}') && (document.querySelector('.copies').click(), document.querySelectorAll('#menu [data-copy]:enabled').length)`), (n) => n === 6); // prettier-ignore
   };
   const press = (name) => c1(`document.querySelector('[data-copy="${name}"]').click()`);
   const said = (name) => c1(`document.querySelector('[data-copy="${name}"]').innerText`);

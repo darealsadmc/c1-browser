@@ -95,7 +95,7 @@ test('what a view shows is copied as exact rows', { skip, timeout: 60000 }, asyn
     (r) => r.some(([, s]) => /Screen\.width/.test(s)),
   );
   const copy = async () => {
-    await c1(press('Columns'));
+    await c1(`document.querySelector('#view [aria-label="Columns"]').click()`);
     await c1(press('Copy JSONL'));
     const text = await c1('window.copied');
     return (text ?? '').split('\n').filter(Boolean).map((l) => JSON.parse(l)); // prettier-ignore

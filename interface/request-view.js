@@ -2,6 +2,7 @@
 // by side; the third opens beside them.
 import { notRecorded } from './body-facts.js';
 import { BodyView, note } from './body-view.js';
+import { hideMenu, showMenu } from './column-menu.js';
 import { asCurl, asFetch, plainJson } from './copy.js';
 import { asCmd, asPowerShell } from './copy-windows.js';
 import { isInside, step } from './field-way.js';
@@ -112,11 +113,8 @@ export function requestView(item, { app, ask, choose, close, facts, own }) {
   }
   openThird(third in parts ? third : null);
 
-  const copies = el(
-    'span',
-    { class: 'copies' },
-    button('Copy URL', (e) => app.copy(item.url, e.target)),
-  );
+  let answer; // What was asked for the body said. Without the sent headers a command would be another request
+  const copies = button('Copy as', showCopies, { class: 'plain copies', 'aria-haspopup': 'menu' });
   const side = button('', () => app.arrange(), { class: 'icon arrange', title: 'Request below the list or beside it', 'aria-label': 'Change arrangement' }); // prettier-ignore
   const { state, full } = answerOf(item);
   const head = el(
@@ -140,15 +138,38 @@ export function requestView(item, { app, ask, choose, close, facts, own }) {
     button('×', close, { class: 'plain close', title: 'Close (Esc)' }),
   );
 
+  // The menu closes when something was copied, and its button says so. Why nothing was copied stands on the line that
+  // was pressed.
+  function showCopies() {
+    const { left, bottom } = copies.getBoundingClientRect();
+    const line = (name, act, more) => button(name, (press) => act(press.target), { 'data-copy': name, ...more });
+    const copied = (text) => (node) => app.copy(text(), copies).then(hideMenu, () => app.refuse('press again', node));
+    const command = (name) =>
+      line(name, (node) => copyCommand(name, node), { title: titleOf(name, item, answer ?? {}), disabled: !answer });
+    showMenu(
+      left,
+      bottom + 2,
+      line(
+        'URL',
+        copied(() => item.url),
+      ),
+      ...(isPeer ? [] : Object.keys(COMMANDS).map(command)),
+      line(
+        'JSON',
+        copied(() => plainJson(item, 2)),
+        { title: 'Copy the event as JSON' },
+      ),
+    );
+  }
   // The body in the panel can be a part of it, so all of it is asked for. Another request opened meanwhile ends it:
   // the clipboard does not change behind the back of somebody who went on.
   async function copyCommand(name, node) {
     const whole = await ask({ ask: 'upload', id: item.id });
-    if (!node.checkVisibility()) return; // A closed panel is hidden, not gone
+    if (!copies.checkVisibility() || !node.checkVisibility()) return; // A closed panel is hidden, not gone
     const { make, instead } = COMMANDS[name];
     const text = whole.isCut || whole.error ? undefined : make(item, { sentHeaders: asked, upload: whole.upload });
     // A browser lets a page copy for a few seconds after a press.
-    if (text !== undefined) app.copy(text, node).catch(() => app.refuse('press again', node));
+    if (text !== undefined) app.copy(text, copies).then(hideMenu, () => app.refuse('press again', node));
     else if (whole.isCut)
       app.refuse(whole.missing === undefined ? 'part of the body is missing' : `${whole.missing.toLocaleString('en')} bytes missing`, node); // prettier-ignore
     else app.refuse(whole.error ?? `take ${instead}`, node);
@@ -156,6 +177,7 @@ export function requestView(item, { app, ask, choose, close, facts, own }) {
   ask({ ask: 'body', id: item.id }).then((b) => {
     const { headers: answered = [] } = b;
     asked = b.sentHeaders ?? [];
+    answer = b;
     const set = cookiesSet(answered);
     mark();
     request.count('Headers', asked.length);
@@ -195,13 +217,6 @@ export function requestView(item, { app, ask, choose, close, facts, own }) {
       frames.replaceChildren(...(list.length ? withLeftOut(list, item.messages) : [none()]));
       response.count('Frames', Math.max(list.length, item.messages));
     }
-    if (!isPeer)
-      copies.append(
-        ...Object.keys(COMMANDS).map((name) =>
-          button(name, (e) => copyCommand(name, e.target), { title: titleOf(name, item, b), 'data-copy': name }),
-        ),
-      );
-    copies.append(button('JSON', (e) => app.copy(plainJson(item, 2), e.target), { title: 'Copy the event as JSON' }));
   });
   const counted = (title, n) => {
     const b = buttons[Object.keys(parts).indexOf(title)];

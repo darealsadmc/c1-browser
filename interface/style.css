@@ -74,12 +74,14 @@ h2 { font: var(--title); }
 button, select, input { font: inherit; color: inherit; }
 select, input { min-width: 0; height: 26px; padding: 0 8px; background: var(--card); border: 1px solid var(--edge); border-radius: 6px; }
 textarea { color: inherit; padding: 6px 8px; background: var(--card); border: 1px solid var(--edge); border-radius: 6px; }
-button { cursor: pointer; border: 0; background: none; padding: 0; text-align: left; }
+button, summary { cursor: default; }
+button { border: 0; background: none; padding: 0; text-align: left; }
 .plain { height: 24px; padding: 0 8px; border-radius: 6px; color: var(--ink); font-weight: 600; white-space: nowrap; }
 .icon { flex: none; width: 26px; height: 26px; border-radius: 8px; color: var(--soft); }
 .icon::before { content: ""; display: block; width: 12px; height: 12px; margin: auto; background: currentColor; }
 .icon:hover { background: var(--hover); color: var(--ink); }
 .icon[aria-pressed="true"] { background: var(--raise); color: var(--ink); }
+.columns::before { width: 13px; height: 11px; background: linear-gradient(90deg, currentColor 3px, transparent 0 5px, currentColor 0 8px, transparent 0 10px, currentColor 0); }
 #pause::before { clip-path: polygon(15% 5%, 40% 5%, 40% 95%, 15% 95%, 15% 5%, 60% 5%, 85% 5%, 85% 95%, 60% 95%, 60% 5%); }
 #pause[aria-pressed="true"]::before { clip-path: polygon(18% 5%, 92% 50%, 18% 95%); }
 #docked::before { clip-path: polygon(0 50%, 32% 14%, 42% 23%, 18% 50%, 42% 77%, 32% 86%, 0 50%, 100% 50%, 68% 14%, 58% 23%, 82% 50%, 58% 77%, 68% 86%, 100% 50%); }
@@ -111,6 +113,12 @@ code, .mono, #find { font: var(--code); }
 
 header { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px 12px; padding: 5px 12px; background: var(--card); }
 .bar { display: flex; gap: 6px; }
+/* The bars are tools and no text: nothing in them is marked, and a field shows its edge when it is used. Numbers that grow move nothing. */
+body { font-variant-numeric: tabular-nums; }
+body > header, #tabs, #nav, footer, .toolbar, .head, .tabs, .body-bar, .acts, .labels, #menu, .plain, .icon { user-select: none; }
+:is(header, nav, .tabs, .body-bar) :is(select, input:not([type="checkbox"])) { background-color: var(--hover); border-color: transparent; border-radius: 5px; }
+:is(header, nav, .tabs, .body-bar) :is(select, input:not([type="checkbox"])):hover { border-color: var(--axis); }
+:is(header, nav, .tabs, .body-bar) :is(select, input:not([type="checkbox"])):focus-visible { border-color: var(--accent); outline: 1px solid var(--accent); outline-offset: -1px; }
 #site { flex: 1; font-weight: 600; }
 #find { flex: 1; }
 #party { max-width: 130px; }
@@ -183,6 +191,7 @@ main { background: var(--card); position: relative; overflow: auto; overflow-anc
 #menu label { display: flex; align-items: center; gap: 7px; padding: 1px 12px 1px 9px; white-space: nowrap; }
 #menu label:hover { background: var(--hover); }
 #menu input { margin: 0; }
+#menu hr { width: 100%; margin: 4px 0; border: 0; border-top: 1px solid var(--rule); }
 #menu .plain { margin: 4px 9px 1px; text-align: left; }
 #menu .plain:disabled { color: var(--axis); }
 .head button:hover { color: var(--ink); }
@@ -258,7 +267,6 @@ button.turn[aria-expanded="true"]::before { margin: 5px 0 0 1px; border-color: c
 .flow .box[aria-selected="true"] > rect:first-child { fill: var(--card); }
 .flow .box:hover > rect:first-child { fill: var(--card); }
 .flow .line rect { fill: transparent; stroke: none; }
-.flow .line { cursor: pointer; }
 .flow .line[data-off] { cursor: default; opacity: 0.6; }
 .flow .line:hover rect { fill: var(--hover); }
 .flow .line[aria-selected="true"] rect { fill: var(--accent-wash); }
@@ -343,7 +351,7 @@ td { padding: 3px 6px; vertical-align: top; }
 .orders { display: flex; flex-wrap: wrap; gap: 0 4px; margin: 6px 0 0 -8px; }
 #detail .orders .plain { margin: 0; }
 #detail .vm-list .soft .plain { margin-left: -6px; }
-#detail summary { cursor: pointer; padding: 4px 0; }
+#detail summary { padding: 4px 0; }
 .plainlist li { padding-bottom: 1px !important; }
 .plainlist li::after { display: none; }
 pre { margin: 0; padding: 6px 8px; max-height: 420px; overflow: auto; background: var(--page); border: 1px solid var(--rule); border-radius: 4px; font: var(--code); white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -387,9 +395,12 @@ pre.dump { white-space: pre; }
 .address { grid-area: address; align-self: center; max-height: 64px; overflow: auto; font: var(--code); line-height: 16px; overflow-wrap: anywhere; }
 .url-scheme, .url-query { color: var(--soft); }
 .url-host { font-weight: 600; }
-.acts { display: flex; grid-area: acts; flex-direction: column; align-items: flex-end; }
+.acts { display: flex; grid-area: acts; gap: 2px; }
 .acts .plain { height: 20px; }
-.acts .own, .acts .copies { display: flex; flex-wrap: wrap; }
+.acts .own { display: flex; }
+.acts .copies { min-width: 76px; padding-left: 10px; border-left: 1px solid var(--rule); border-radius: 0 6px 6px 0; font-weight: 500; }
+.acts .copies::after { content: " ▾"; color: var(--soft); }
+.acts .bad::after { content: none; }
 .acts .own .plain { color: var(--ink); font-weight: 500; }
 .acts .own [aria-pressed="true"] { color: var(--accent); }
 .request-head .arrange { grid-area: arrange; height: 20px; }
@@ -416,6 +427,7 @@ body:not(.below) .arrange::before { transform: rotate(-90deg); }
 .tabs button { flex: none; padding: 2px 7px 0; color: var(--soft); font-weight: 500; white-space: nowrap; border-bottom: 2px solid transparent; }
 .tabs button:hover { color: var(--ink); }
 .tabs select { height: 22px; }
+.tabs .n { display: inline-block; min-width: 3ch; }
 .soft-tab, #detail .soft-tab { opacity: 0.55; }
 .tabs [aria-selected="true"] { color: var(--accent); border-color: var(--accent); opacity: 1; }
 .tabbed > [role="tabpanel"] { flex: 1; min-height: 0; overflow: auto; padding: 4px 14px 10px; }

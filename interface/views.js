@@ -1,7 +1,6 @@
 // The views. Each gets the items that pass the filters and gives back elements; the rows are all made by grid.js.
 import { behindBlocks } from './behind-view.js';
 import { blindBlock } from './blind-view.js';
-import { COPIES_FROM, SLICES, placeOf } from './column-menu.js';
 import { callsIn, callsOf } from './counts.js';
 import { differentAnswers, groupOf, tally } from './event-groups.js';
 import { only } from './filter.js';
@@ -49,6 +48,10 @@ const requestName = (url) => {
   return inOne([`${name}${/^https?:/.test(url) ? (URL.parse(url)?.search.slice(0, 300) ?? '') : ''}`, from]);
 };
 const narrow = (app) => app.room < 500;
+const belowOf = (node) => {
+  const { left: x, bottom } = node.getBoundingClientRect();
+  return { x, y: bottom + 2 };
+};
 const button = (text, onclick, more = {}) => el('button', { class: 'plain', type: 'button', onclick, ...more }, text);
 const itemRow = (app) => (i) => ({ 'data-id': i.id, chosen: app.state.chosen === i.id });
 // A row that is one event and can be marked, and not a group that leads to its last one.
@@ -56,7 +59,6 @@ const eventRow = (app) => (i) => ({ ...itemRow(app)(i), 'data-mark': markOf(app.
 
 // One line above a table: a choice, numbers, and what can be done with all rows.
 export function viewBar(app, name, choices, facts, ...more) {
-  const small = app.room < COPIES_FROM; // Then the menu of the columns has the copies
   const inSight = (e) => e.currentTarget.scrollIntoView({ block: 'nearest', inline: 'center' });
   return el(
     'div',
@@ -76,20 +78,12 @@ export function viewBar(app, name, choices, facts, ...more) {
       ),
     el('span', { class: 'facts cut soft', title: facts }, facts),
     ...more.filter(Boolean),
-    !small &&
-      SLICES[name] &&
-      button('JSONL', async (e) => app.copy(await app.slice(SLICES[name]), e.target), {
-        title: 'Copy the rows of the chosen time as JSON Lines: fixed order and fields, units in the first line',
-      }),
-    !small &&
-      name &&
-      button('TSV', (e) => app.copy(app.tsv(name), e.target), { title: 'Copy all rows with the chosen columns' }),
     name &&
-      button(
-        'Columns',
-        (e) => app.chooseColumns(name, { ...placeOf(e), y: e.target.getBoundingClientRect().bottom + 2 }),
-        { title: 'Choose columns. Drag the edge of a head for its width' },
-      ),
+      button('', (e) => app.chooseColumns(name, belowOf(e.target)), {
+        class: 'icon columns',
+        'aria-label': 'Columns',
+        title: 'Columns, and the rows as JSONL or TSV',
+      }),
   );
 }
 export const block = (title, note, ...children) =>

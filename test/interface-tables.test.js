@@ -45,7 +45,7 @@ test(
 test('a chosen column stays, also on the next page', { skip, timeout: 60000 }, async (t) => {
   const { browser, c1 } = await open(t);
   await until('the table', () => c1(heads), (h) => h.length > 3); // prettier-ignore
-  await c1(press('Columns'));
+  await c1(`document.querySelector('#view [aria-label="Columns"]').click()`);
   const box = (name) => `[...document.querySelectorAll('#menu label')].find((l) => l.textContent === '${name}')`;
   await c1(`${box('URL')}.querySelector('input').click()`);
   await c1(`${box('Kind')}.querySelector('input').click()`);
@@ -59,7 +59,7 @@ test('columns that are switched on leave the others their room', { skip, timeout
   const { browser } = await open(t);
   const c1 = await browser.open('chrome://c1/#Network');
   await until('the table', () => c1(heads), (h) => h.includes('Path')); // prettier-ignore
-  await c1(press('Columns'));
+  await c1(`document.querySelector('#view [aria-label="Columns"]').click()`);
   const box = (name) => `[...document.querySelectorAll('#menu label')].find((l) => l.textContent === '${name}')`;
   for (const name of ['Content-Type', 'Server']) await c1(`${box(name)}.querySelector('input').click()`);
   await until('the change', () => c1(heads), (h) => h.includes('Server')); // prettier-ignore
@@ -75,7 +75,7 @@ test('columns that are switched on leave the others their room', { skip, timeout
 
 test('the menu of the columns stands at its button, with the keyboard too', { skip, timeout: 60000 }, async (t) => {
   const { c1 } = await open(t);
-  const button = `[...document.querySelectorAll('#view button')].find((b) => b.textContent === 'Columns')`;
+  const button = `document.querySelector('#view [aria-label="Columns"]')`;
   await until('the button', () => c1(`!!${button}`), Boolean);
   await c1(`${button}.focus()`);
   const key = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 };
