@@ -1,5 +1,5 @@
-//! The program of a VM as a script that runs by itself, with what it found in the recording. The same as src/peel.js
-//! and src/turns.js. Whoever asked runs it, and the core reads what it said.
+//! The program of a VM as a script that runs by itself, with what it found in the recording. Whoever asked runs it, and
+//! the core reads what it said.
 
 use super::comparison::{literal, typed_kind};
 use crate::formula::builtin::is_standard;

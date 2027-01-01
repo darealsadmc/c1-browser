@@ -1,6 +1,6 @@
-//! A loop that runs a few instructions a call and goes on at the next call counts them:
-//! `while (n--) handlers[c[p++]]()`. The count decides when the loop pauses, and nothing else: with every answer the
-//! same instruction comes next and does the same. So the program is written without it. The same as src/pauses.js.
+//! A loop that runs a few instructions a call and goes on at the next call counts them: `while (n--)
+//! handlers[c[p++]]()`. The count decides when the loop pauses, and nothing else: with every answer the same
+//! instruction comes next and does the same. So the program is written without it.
 
 use super::{variable_of, variables_in, Opcode, Way};
 use crate::formula::kind::Kind;

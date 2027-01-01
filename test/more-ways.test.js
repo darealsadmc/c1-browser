@@ -1,4 +1,4 @@
-// The ways of more inputs in one program: `vm` with more_ways, see src/more-ways.js.
+// The ways of more inputs in one program: `vm` with more_ways, see core/src/trial/more_ways.rs.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';

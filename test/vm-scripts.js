@@ -12,7 +12,7 @@ const OTHERS = [
   ...['stack', 'registers', 'closures', 'direct', 'captured'].map((name) => `functions/${name}`),
   ...['subroutine', 'subroutine-twice', 'function', 'jump'].map((name) => `chosen/${name}`),
 ];
-// What an instruction catches, makes and leaves unused, see src/instructions.js
+// What an instruction catches, makes and leaves unused, see core/src/instructions/mod.rs
 const BODIES = [
   'let n = 0; try { n = JSON.parse(y > 8 ? "{" : "5"); } catch { n = y; } r[t] = n;',
   'try { x[9].z = y; } catch { x[1] = y; } r[t] = x[1] + 1;',

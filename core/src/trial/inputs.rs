@@ -1,5 +1,5 @@
 //! Other inputs for a program that was recorded with one: chosen for the values at which a wrong formula shows itself,
-//! and always the same ones. The same as src/trial-inputs.js.
+//! and always the same ones.
 
 use super::Plain;
 use crate::formula::text::quoted;

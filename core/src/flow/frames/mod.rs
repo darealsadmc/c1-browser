@@ -1,4 +1,4 @@
-//! What belongs to one call of a program: its registers, and its part of the stack. The same as src/call-frames.js.
+//! What belongs to one call of a program: its registers, and its part of the stack.
 //!
 //! An interpreter can keep the registers of all calls in one list, each call behind a base of its own, or have one
 //! stack for all of them. Then the code of a program speaks of `regs[base + 3]` and `stack[stack.length - 1]`, and

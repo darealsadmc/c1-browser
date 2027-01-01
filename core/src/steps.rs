@@ -1,24 +1,16 @@
-//! Goes once through a trace of every step, as src/step-check.js does: every value that V8 wrote down and that follows
-//! from the ones before is worked out and compared, and what comes out is the index of stretches.
-//!
-//! `Watches` are the eyes that others look through, as far as anybody here needs them. Not here yet: the state at a
-//! stretch.
+//! Goes once through a trace of every step with plain values and no formulas: every value that V8 wrote down goes on
+//! from there, and all that follows from it is worked out. `Watches` are the eyes that others look through.
 
 use crate::fault::Fault;
 use crate::table::Program;
 use crate::value::{CutText, Sign, Texts, Val, BEGINNING, SIGNS};
-use std::collections::hash_map::RandomState;
 use std::collections::HashMap;
-use std::hash::BuildHasher;
 
-pub const NO_CALLER: u32 = u32::MAX;
-const PROOF: usize = 300; // Entries that have to fit before the reader begins again behind a hole
-const MOST_ARGUMENTS: u64 = 300;
 pub const MOST_PIECES: u64 = 512; // Of a BigInt, with 32 bits each
 const SPARE: usize = 1 << 16; // Numbers of texts and objects that a trace may have more than bytes
 const MOST_REGISTERS: usize = 1 << 25; // Of all functions that run or wait at once
 
-// What an instruction does, as in src/step-check.js.
+// What an instruction does
 pub const NOTHING: u8 = 0;
 pub const LOAD: u8 = 1;
 pub const STORE: u8 = 2;
@@ -66,7 +58,7 @@ struct Object {
     id: u32,
     kind: Kind,
     described: usize, // Where the trace says what it is
-    about: f64, // What its description is as a number: how long a list was
+    about: f64,       // What its description is as a number: how long a list was
 }
 
 struct Resizing {
@@ -82,11 +74,7 @@ struct Frame<'a> {
     next: i64,
     last: i64,
     ghosts: u64,
-    caller: u32,
-    site: u32,
-    stretch: u32,
-    path: Vec<u32>,
-    mark: u64, // Of the path
+    is_open: bool, // Whether a stretch of it has begun
     resizing: Option<Resizing>,
 }
 impl Frame<'_> {
@@ -101,27 +89,6 @@ impl Frame<'_> {
             *place = v;
         }
     }
-}
-
-pub struct Way {
-    pub code: u32,
-    pub first: u32,
-    pub count: u32,
-    pub offsets: Vec<u32>,
-}
-/// A part of the trace that was passed over.
-pub struct Hole {
-    pub from: usize,
-    pub to: usize,
-    pub why: Fault,
-}
-/// Of each stretch, as in src/step-check.js.
-#[derive(Default)]
-pub struct Stretches {
-    pub way: Vec<u32>,
-    pub position: Vec<u32>,
-    pub caller: Vec<u32>,
-    pub site: Vec<u32>,
 }
 
 /// Hears what the reader comes by, each before it is done. What nobody hears costs nothing.
@@ -178,7 +145,6 @@ pub struct Reader<'a, W = ()> {
     pub watcher: W,
     bytes: &'a [u8],
     at: usize,
-    begun: usize, // Where the entry begins that is read now
     programs: &'a HashMap<u32, Program>,
     pub texts: Texts,
     length: u32,                    // The text "length"
@@ -193,22 +159,9 @@ pub struct Reader<'a, W = ()> {
     ghosts: u64,
     serial: u64,
     suspended: HashMap<u32, HashMap<Waiting, Vec<Val>>>,
-    held: usize,                   // Registers of all functions that run or wait
-    known: HashMap<u64, Vec<u32>>, // What `mark` made of a function and its offsets -> the ways it can be
-    factor: u64,
-    spare: Vec<(Vec<Val>, Vec<u32>)>, // Of functions that are over, for the next ones
-    pub ways: Vec<Way>,
-    pub stretches: Stretches,
+    held: usize,          // Registers of all functions that run or wait
+    spare: Vec<Vec<Val>>, // Of functions that are over, for the next ones
     pub steps: u64,
-    pub bytecodes: u64,
-    pub compared: u64,
-    pub decided: u64,
-    pub odd: u64,
-    /// Long texts of which only the beginning is known
-    pub unknown: u64,
-    pub holes: Vec<Hole>,
-    /// The first stretch behind a hole
-    pub first_behind: u32,
 }
 
 // A number, seven bits in each byte, the lowest first, and how many bytes it has.
@@ -256,7 +209,6 @@ impl<'a, W: Watches<'a>> Reader<'a, W> {
             watcher,
             bytes,
             at: 0,
-            begun: 0,
             programs,
             texts,
             length,
@@ -272,20 +224,8 @@ impl<'a, W: Watches<'a>> Reader<'a, W> {
             serial: 0,
             suspended: HashMap::new(),
             held: 0,
-            known: HashMap::new(),
-            // Another one each time, so that no script can be written that has many ways with the same mark.
-            factor: RandomState::new().hash_one(0u8) | 1,
             spare: Vec::new(),
-            ways: Vec::new(),
-            stretches: Stretches::default(),
             steps: 0,
-            bytecodes: 0,
-            compared: 0,
-            decided: 0,
-            odd: 0,
-            unknown: 0,
-            holes: Vec::new(),
-            first_behind: NO_CALLER,
         };
         reader.adds(constants);
         reader
@@ -406,7 +346,6 @@ impl<'a, W: Watches<'a>> Reader<'a, W> {
         } else if let Some(whole) = self.whole(beginning, length) {
             Val::Text(whole)
         } else {
-            self.unknown += 1;
             self.cuts.push(CutText { id, length, beginning });
             Val::Cut(self.cuts.len() as u32 - 1)
         };
@@ -474,8 +413,6 @@ impl<'a, W: Watches<'a>> Reader<'a, W> {
     // V8 gave `v` where `mine` was worked out.
     #[inline]
     fn check(&mut self, mine: Val, v: Val) -> Val {
-        let are_known = !v.is_other() && !mine.is_other();
-        self.compared += are_known as u64;
         if self.is_same(mine, v) {
             // The trace has only the beginning of a long text, and now it is known whole.
             if let (Val::Text(_), Val::Cut(n)) = (mine, v) {
@@ -484,49 +421,26 @@ impl<'a, W: Watches<'a>> Reader<'a, W> {
             }
             return mine;
         }
-        self.odd += are_known as u64;
         v
     }
 
     // ---- Functions and stretches
-    /// Reads all of it. With `goes_on` it begins again behind what cannot be read, at the next place where a known
-    /// function starts and the entries behind it fit, and `holes` says what was passed over.
-    pub fn run(&mut self, goes_on: bool) -> Result<(), Fault> {
-        self.read(goes_on, u64::MAX)?;
-        self.end();
-        Ok(())
-    }
     /// Reads on until there were so many steps, and says how many bytes it has read by then.
     pub fn run_to(&mut self, steps: u64) -> Result<usize, Fault> {
-        self.read(false, steps)?;
-        Ok(self.at)
-    }
-    fn read(&mut self, goes_on: bool, steps: u64) -> Result<(), Fault> {
         while self.at < self.bytes.len() && self.steps < steps {
-            self.begun = self.at;
-            let done = self.entry(self.at);
-            let from = self.begun; // Of the last one that it read
+            let done = self.entry();
             if self.texts.is_full {
                 return Err(Fault::TooMuch("texts that are put together"));
             }
-            match done {
-                Ok(()) => {}
-                Err(why) if goes_on && !matches!(why, Fault::TooMuch(_)) => {
-                    self.end();
-                    self.first_behind = self.first_behind.min(self.stretches.way.len() as u32);
-                    self.at = self.next_place(from + 1);
-                    self.holes.push(Hole { from, to: self.at, why });
-                }
-                Err(why) => return Err(why),
-            }
+            done?;
         }
-        Ok(())
+        Ok(self.at)
     }
-    fn entry(&mut self, from: usize) -> Result<(), Fault> {
+    fn entry(&mut self) -> Result<(), Fault> {
         let head = self.varint()?;
         let rest = head / 4;
         match head % 4 {
-            0 => self.step(from, zigzag(rest / 2), rest % 2 == 1),
+            0 => self.step(zigzag(rest / 2), rest % 2 == 1),
             3 => self.define(),
             kind => {
                 self.leave(rest);
@@ -537,37 +451,15 @@ impl<'a, W: Watches<'a>> Reader<'a, W> {
             }
         }
     }
-    // Nothing more comes.
-    fn end(&mut self) {
-        while let Some(frame) = self.frames.pop() {
-            self.close(&frame);
-        }
-        self.held = 0;
-        self.suspended.values().flat_map(HashMap::values).for_each(|held| self.held += held.len() + 1);
-        self.ghosts = 0;
-    }
-
-    // ---- Behind a hole
-    // Where a known function starts and the next entries fit, or the end.
-    fn next_place(&mut self, from: usize) -> usize {
-        let fits = |at: &usize| self.bytes[*at] % 4 == 1 && self.fits(*at);
-        (from..self.bytes.len()).find(fits).unwrap_or(self.bytes.len())
-    }
-    fn fits(&self, at: usize) -> bool {
-        let mut there = Glance { bytes: self.bytes, at, running: Vec::new(), programs: self.programs };
-        // What ends in the middle does not fit.
-        (0..PROOF).all(|_| there.at >= self.bytes.len() || there.fits_next().unwrap_or(false))
-    }
     fn enter(&mut self) -> Result<(), Fault> {
         self.end_finished();
         let number = self.small()?;
         let programs = self.programs;
         let program = programs.get(&number).ok_or(Fault::NoCode(number))?;
         self.holds(program.slots)?;
-        let (mut registers, mut path) = self.spare.pop().unwrap_or_default();
+        let mut registers = self.spare.pop().unwrap_or_default();
         registers.clear();
         registers.resize(program.slots, Val::Other);
-        path.clear();
         for n in 0..self.varint()? {
             let v = self.value()?;
             // Those behind the last one that has a name are used by no bytecode.
@@ -577,7 +469,6 @@ impl<'a, W: Watches<'a>> Reader<'a, W> {
                 *place = v;
             }
         }
-        let (caller, site) = self.frames.last().map_or((NO_CALLER, 0), |f| (f.stretch, f.last.max(0) as u32));
         self.serial += 1;
         self.frames.push(Frame {
             program,
@@ -587,11 +478,7 @@ impl<'a, W: Watches<'a>> Reader<'a, W> {
             next: 0,
             last: -1,
             ghosts: std::mem::take(&mut self.ghosts),
-            caller,
-            site,
-            stretch: NO_CALLER,
-            path,
-            mark: 0,
+            is_open: false,
             resizing: None,
         });
         Ok(())
@@ -610,9 +497,8 @@ impl<'a, W: Watches<'a>> Reader<'a, W> {
             } else if let Some(gone) = self.frames.pop() {
                 self.ghosts = gone.ghosts;
                 self.held = self.held.saturating_sub(gone.registers.len() + 1);
-                self.close(&gone);
                 self.watcher.leaves(gone.serial);
-                self.spare.push((gone.registers, gone.path));
+                self.spare.push(gone.registers);
             } else {
                 return;
             }
@@ -628,59 +514,23 @@ impl<'a, W: Watches<'a>> Reader<'a, W> {
         self.leave(above + 1);
         self.ghosts = below + 1 + above;
     }
-    fn open(&mut self, f: &mut Frame, from: usize) -> Result<(), Fault> {
-        f.stretch = u32::try_from(self.stretches.way.len()).map_err(|_| Fault::TooMuch("stretches"))?;
-        f.path.clear();
-        f.mark = f.program.number as u64;
-        self.stretches.way.push(0);
-        self.stretches.position.push(u32::try_from(from).map_err(|_| Fault::TooMuch("a trace of more than 4 GB"))?);
-        self.stretches.caller.push(f.caller);
-        self.stretches.site.push(f.site);
-        self.watcher.opens(f.serial, self.steps);
-        Ok(())
-    }
-    fn close(&mut self, f: &Frame) {
-        if f.stretch == NO_CALLER {
-            return;
-        }
-        let same = self.known.entry(f.mark).or_default();
-        let is_this = |way: &&u32| {
-            let Way { code, offsets, .. } = &self.ways[**way as usize];
-            *code == f.program.number && *offsets == f.path
-        };
-        let way = same.iter().find(is_this).copied().unwrap_or_else(|| {
-            let way = self.ways.len() as u32;
-            self.ways.push(Way { code: f.program.number, first: f.stretch, count: 0, offsets: f.path.clone() });
-            same.push(way);
-            way
-        });
-        self.ways[way as usize].count += 1;
-        self.bytecodes += f.path.len() as u64;
-        self.stretches.way[f.stretch as usize] = way;
-    }
-
     // ---- Steps
     // This step and all behind it until another function begins or this one ends.
-    fn step(&mut self, from: usize, moved: i64, has_value: bool) -> Result<(), Fault> {
+    fn step(&mut self, moved: i64, has_value: bool) -> Result<(), Fault> {
         // Taken out while it runs, so that both can be changed. Nothing in between asks for the one on top.
         let mut frame = self.frames.pop().ok_or(Fault::Outside)?;
-        let mut done = self.step_of(&mut frame, from, moved, has_value);
+        let mut done = self.step_of(&mut frame, moved, has_value);
         let goes_on = |all: &Self| !all.texts.is_full && all.bytes.get(all.at).is_some_and(|b| b % 4 == 0);
         while done.is_ok() && goes_on(self) {
-            self.begun = self.at;
             done = self.varint().and_then(|head| {
                 let rest = head / 4;
-                self.step_of(&mut frame, self.begun, zigzag(rest / 2), rest % 2 == 1)
+                self.step_of(&mut frame, zigzag(rest / 2), rest % 2 == 1)
             });
         }
         self.frames.push(frame);
         done
     }
-    fn marks(&self, f: &mut Frame, offset: u32) {
-        f.path.push(offset);
-        f.mark = (f.mark.rotate_left(5) ^ offset as u64).wrapping_mul(self.factor);
-    }
-    fn step_of(&mut self, f: &mut Frame, from: usize, moved: i64, has_value: bool) -> Result<(), Fault> {
+    fn step_of(&mut self, f: &mut Frame, moved: i64, has_value: bool) -> Result<(), Fault> {
         let program = f.program;
         let v = if has_value { self.value()? } else { Val::Undefined };
         let offset = f.next.saturating_add(moved);
@@ -693,9 +543,6 @@ impl<'a, W: Watches<'a>> Reader<'a, W> {
         } else {
             let last = f.last as usize;
             let moves = program.flags[last] & MOVES != 0;
-            if moves {
-                self.jump(program.jumps[last], f.acc, moved != 0);
-            }
             let jumped = moved != 0 && !moves;
             let is_stored =
                 jumped && program.behind(f.next) == Some(offset) && program.flags[f.next as usize] & SHORT != 0;
@@ -716,41 +563,16 @@ impl<'a, W: Watches<'a>> Reader<'a, W> {
             }
             if is_stored {
                 f.put(program.x[f.next as usize], f.acc);
-                self.marks(f, f.next as u32);
             }
         }
-        if program.flags[at] & HEAD != 0 || f.stretch == NO_CALLER {
-            self.close(f);
-            self.open(f, from)?;
+        if program.flags[at] & HEAD != 0 || !f.is_open {
+            f.is_open = true;
+            self.watcher.opens(f.serial, self.steps);
         }
-        self.marks(f, offset as u32);
         self.steps += 1;
         f.last = offset;
         f.next = next;
         self.execute(f, at)
-    }
-    fn jump(&mut self, question: u8, acc: Val, was_taken: bool) {
-        if acc.is_other() {
-            return;
-        }
-        let is_plain = !acc.is_ref();
-        let answer = match question {
-            1 => matches!(acc, Val::Bool(true)),
-            2 => matches!(acc, Val::Bool(false)),
-            3 if is_plain => self.texts.truth(acc),
-            4 if is_plain => !self.texts.truth(acc),
-            5 => matches!(acc, Val::Null),
-            6 => !matches!(acc, Val::Null),
-            7 => matches!(acc, Val::Undefined),
-            8 => !matches!(acc, Val::Undefined),
-            9 => matches!(acc, Val::Null | Val::Undefined),
-            _ => return,
-        };
-        if answer == was_taken {
-            self.decided += 1;
-        } else {
-            self.odd += 1;
-        }
     }
     // V8 said what the last bytecode gave. If that is how long a list is, something unseen can have changed it.
     fn answered(&mut self, f: &mut Frame, v: Val) {
@@ -903,93 +725,6 @@ impl<'a, W: Watches<'a>> Reader<'a, W> {
             return None;
         }
         self.id_of(f.register(*f.program.list(f.last as usize).first()?))
-    }
-}
-// Reads entries without believing them: nothing is kept but where each function stands.
-struct Glance<'a> {
-    bytes: &'a [u8],
-    at: usize,
-    running: Vec<(&'a Program, i64)>,
-    programs: &'a HashMap<u32, Program>,
-}
-impl Glance<'_> {
-    fn varint(&mut self) -> Option<u64> {
-        let (value, size) = varint(&self.bytes[self.at..]).ok()?;
-        self.at += size;
-        Some(value)
-    }
-    fn fits_next(&mut self) -> Option<bool> {
-        let head = self.varint()?;
-        let rest = head / 4;
-        match head % 4 {
-            0 => {
-                if self.running.is_empty() || (rest % 2 == 1 && !self.passes_value()?) {
-                    return Some(false);
-                }
-                let (program, next) = *self.running.last()?;
-                let offset = next.saturating_add(zigzag(rest / 2));
-                let behind = program.behind(offset)?;
-                if program.does[offset as usize] == CONTEXT {
-                    self.varint()?;
-                }
-                *self.running.last_mut()? = (program, behind);
-                Some(true)
-            }
-            1 => {
-                let number = u32::try_from(self.varint()?).ok()?;
-                let given = self.varint()?;
-                let program = self.programs.get(&number)?;
-                self.running.truncate(self.running.len().saturating_sub(rest as usize));
-                self.running.push((program, 0));
-                for _ in 0..Some(given).filter(|given| *given <= MOST_ARGUMENTS)? {
-                    if !self.passes_value()? {
-                        return Some(false);
-                    }
-                }
-                Some(true)
-            }
-            2 => {
-                let left = self.running.len().checked_sub(usize::try_from(rest).ok()?)?;
-                self.running.truncate(left);
-                Some(true)
-            }
-            _ => self.passes_definition(),
-        }
-    }
-    fn passes_value(&mut self) -> Option<bool> {
-        let kind = self.varint()?;
-        if kind == 5 {
-            self.varint()?;
-        }
-        if (4..=7).contains(&kind) {
-            self.varint()?;
-        }
-        if kind == 8 {
-            let head = self.varint()?;
-            if head > MOST_PIECES * 2 + 1 {
-                return Some(false);
-            }
-            for _ in 0..head / 2 {
-                self.varint()?;
-            }
-        }
-        Some(kind <= 9)
-    }
-    fn passes_definition(&mut self) -> Option<bool> {
-        let is_text = self.varint()?;
-        self.varint()?;
-        if is_text > 0 {
-            self.varint()?;
-            for _ in 0..self.varint().filter(|count| *count <= BEGINNING as u64)? {
-                self.varint()?;
-            }
-        } else {
-            for _ in 0..2 {
-                let size = usize::try_from(self.varint()?).ok()?;
-                self.at = self.at.checked_add(size).filter(|at| *at <= self.bytes.len())?;
-            }
-        }
-        Some(is_text < 2)
     }
 }
 fn key_of(f: &Frame, at: usize) -> Val {

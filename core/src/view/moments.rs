@@ -1,5 +1,5 @@
 //! One step of a VM as its formulas see it: what every place held when it began, and which formula of the explanation
-//! gives what it wrote. src/vm-moments.js.
+//! gives what it wrote.
 
 use crate::explain::{Explained, Way};
 use crate::formula::evaluate::Moment;

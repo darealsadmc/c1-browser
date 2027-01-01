@@ -3,7 +3,7 @@
 
 import { followFrom } from '../../src/core.js';
 
-/** Which state is worth more, see readingOf in src/candidates.js. */
+/** Which state is worth more, see readingOf in core/src/trial/choice.rs. */
 const STATES = { none: 0, wrong: 0, differs: 0, open: 1, assumed: 2, fits: 3, fixed: 3, checked: 4 };
 
 /** vm: from src/vm-recording.js, made: from solved() of inside.js. `word` is the state for a table. */

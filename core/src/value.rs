@@ -254,7 +254,7 @@ impl Texts {
     }
 }
 
-/// The signs of `SIGNS` in src/step-check.js, in the order of `SIGNS` below.
+/// The signs of two values, in the order of `SIGNS` below
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Sign {
     Add,
@@ -564,7 +564,6 @@ impl Texts {
             _ => self.is_identical(mine, v),
         }
     }
-    /// `two` of src/step-check.js
     pub fn two(&mut self, sign: Sign, a: Val, b: Val, cuts: &[CutText]) -> Val {
         if a.is_plain() && b.is_plain() {
             return self.plain(sign, a, b);
@@ -603,7 +602,7 @@ impl Texts {
             Other
         }
     }
-    /// `one` of src/step-check.js, `which` is an index of its `ONES`.
+    /// What a sign for one value gives: `which` is 0 for `-v`, 1 for `~v`, 2 for `+v`, 3 for `!!v`, else `!v`.
     pub fn one(&mut self, which: i32, v: Val) -> Val {
         if !v.is_plain() {
             return match which {

@@ -1,5 +1,5 @@
 //! Errors that a handler catches: every way that came past an operation which failed once says that it did not fail
-//! there. The same as withErrors() in src/instructions.js.
+//! there.
 
 use super::block::{End, Way};
 use crate::formula::kind::Kind;

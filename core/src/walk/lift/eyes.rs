@@ -1,4 +1,4 @@
-//! What a lift hears of the walk: from `selectByCall` to the end of `cut` in src/lift.js.
+//! What a lift hears of the walk: each place that is read or written, each call, each choice of an instruction.
 
 use super::super::before_run::Spot;
 use super::super::closures::Taken;
@@ -629,7 +629,7 @@ impl Lift<'_> {
         }
     }
     // The list before and after such a call, if that is known: everything that it did follows from the list before and
-    // from its arguments. `movedBy` of src/moved-handlers.js.
+    // from its arguments.
     fn moved_by(&self, s: &mut State, call: &super::super::node::Call, id: Holder) -> Option<(Vec<Val>, Vec<Val>)> {
         if !self.tables.contains(&id) {
             return None;

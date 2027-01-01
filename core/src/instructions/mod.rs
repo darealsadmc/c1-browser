@@ -1,5 +1,4 @@
-//! The instructions of a VM: what each address of its program held and did in all runs that began at one place. The
-//! same as src/instructions.js.
+//! The instructions of a VM: what each address of its program held and did in all runs that began at one place.
 
 pub mod beginning;
 pub mod block;

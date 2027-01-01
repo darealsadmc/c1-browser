@@ -1,4 +1,4 @@
-//! Where an instruction begins: `Selections` and `select` of src/lift.js.
+//! Where an instruction begins.
 
 use super::super::counted::counted_from;
 use super::super::cutting::{interpreter_among, Loops, Site};

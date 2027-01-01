@@ -1,5 +1,4 @@
-//! Under which other names the lists of a program can be reached. The same as placesIn(), namesAtStart() and othersOf()
-//! in src/decompile.js.
+//! Under which other names the lists of a program can be reached.
 
 use crate::formula::kind::Kind;
 use crate::formula::{Formulas, Item, F};

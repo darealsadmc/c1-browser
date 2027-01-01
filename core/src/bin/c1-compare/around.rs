@@ -1,6 +1,6 @@
 //! What the code around a VM sent of what the VM gave it. A line names the two files of a trace as in whole.rs, and can
-//! have under `sends` the names that count as sending. With `stops` the walk is stopped at once. The answer is the one
-//! of src/sent-by-caller.js, or null where the trace has no VM.
+//! have under `sends` the names that count as sending. With `stops` the walk is stopped at once. The answer is
+//! null where the trace has no VM.
 
 use crate::whole::files_of;
 use crate::{read_to, Told, DEEPEST};

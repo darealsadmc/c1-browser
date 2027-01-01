@@ -1,5 +1,4 @@
-//! What an instruction calls and writes, one after the other. The same as withExactPlaces(), keeper(), cutBy(),
-//! withCalls(), inTurn() and lateReads() in src/decompile.js, where it says why each of them is right.
+//! What an instruction calls and writes, one after the other.
 
 use crate::flow::letters::pushes;
 use crate::flow::order::Effect;

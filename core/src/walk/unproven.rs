@@ -1,5 +1,13 @@
-//! Which numbers of an interpreter are proven to be numbers, and not only this time: src/unproven-numbers.js, where
-//! the rules are explained. `k++` makes a number of a text, so for a variable that got an input it is `+k + 1`.
+//! Which numbers of an interpreter are proven to be numbers, and not only this time. `k++` makes a number of a text, so
+//! for a variable that got an input it is `+k + 1`, and `k + 1` only where nothing else than numbers can get into it.
+//!
+//! Proven are constants of the code, what a calculation gives, and the numbers of the program, and each place that got
+//! one of them. What a function was called with before the VM began is not, and neither is what lies in memory and
+//! nobody wrote while it was recorded.
+//!
+//! An object that a built-in function got is not followed any more, unless this function is known to leave it as it is:
+//! it can move the entries of a list, or keep the object and change it later. Nor is one in which V8 found something
+//! else than what was written there last. Nothing in such an object is proven from then on, except for the program.
 
 use super::before_run::Spot;
 use super::book::Book;

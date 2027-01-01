@@ -1,4 +1,4 @@
-// What the run of the program was held against, by `compared` of src/recorded-result.js.
+// What the run of the program was held against, by `compared` of core/src/trial/on_recorded.rs.
 const HELD_AGAINST = {
   returned: 'what the VM returned there',
   left: 'what the VM left there for the script, because it returned nothing',

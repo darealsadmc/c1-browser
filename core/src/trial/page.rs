@@ -1,4 +1,4 @@
-//! The page as an input and as a result of a trial, as in src/trial-page.js. A script can take what its VM reads out of
+//! The page as an input and as a result of a trial. A script can take what its VM reads out of
 //! variables of the page, and leave there what comes out. Both the script and its program say what the page holds.
 
 use crate::formula::Formulas;

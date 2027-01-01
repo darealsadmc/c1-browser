@@ -1,5 +1,4 @@
-//! The end of a stretch: which conditions, effects and calls it had, as formulas. `close` of src/lift.js and what it
-//! needs.
+//! The end of a stretch: which conditions, effects and calls it had, as formulas.
 
 use super::super::counted::counted_from;
 use super::super::names::{place_name, PlaceName};
@@ -388,7 +387,8 @@ impl Lift<'_> {
             }
         }
     }
-    // What says which entries of the program were decoded already, see src/remembered.js, and is asked for nothing else.
+    // What says which entries of the program were decoded already, see remembered.rs, and is asked for nothing
+    // else.
     pub(super) fn is_note(&self, s: &State, n: N) -> bool {
         let notes = self.chosen.memories.as_ref().map(|memories| &memories.notes);
         n != NONE && notes.is_some_and(|notes| s.id_of(s.v(n)).is_some_and(|id| notes.all.contains(&id)))

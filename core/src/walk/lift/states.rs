@@ -1,5 +1,5 @@
-//! What the VM held at every step, written down while it is lifted: `keep`, `changedBy` and `saw` of src/lift.js. The
-//! second walk does this, for steps without formulas as well.
+//! What the VM held at every step, written down while it is lifted: The second walk does this, for steps without
+//! formulas as well.
 
 use super::super::list_changes::{Known, ListChanges};
 use super::super::names::PlaceName;
@@ -97,7 +97,7 @@ impl Lift<'_> {
                 At::Cell(cell) if cell.is_some() && !is_told(cell) => {
                     let spot = match s.id_text(cell.holder()) {
                         // A made function read a variable of its handler. It gets a place beside the one that the
-                        // handlers use, as in src/lift.js, where only what is compared with it has that (#632).
+                        // handlers use, where only what is compared with it has that (#632).
                         Err(scope) if cell.holder() != GLOBAL && !crate::repairs::are_on() => {
                             let name = PlaceName::Variable(s.words.of(&scope), cell.key());
                             Spot { owner: Owner::Named { run, name }, key: cell.key() }

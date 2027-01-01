@@ -1,5 +1,4 @@
-//! One instruction with its operands filled in: which ways it can go at its address, and what each of them does. The
-//! same as blockOf() in src/instructions.js.
+//! One instruction with its operands filled in: which ways it can go at its address, and what each of them does.
 
 use super::caught::{renumbered, with_errors};
 use super::fixed::Fixed;

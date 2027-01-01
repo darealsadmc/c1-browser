@@ -1,8 +1,8 @@
 //! Who put the values into objects that a VM found there. A line names the two files of a trace as in whole.rs. With
 //! `asked` it has questions of its own, `[object, name, from, to, value]`, where `{"object": 3}` is an object and
-//! `{"cut": 3}` a text that is not known whole. Without it the questions are those of the VM in the trace. The answer is
-//! a list of `[object, name, step, answer, from, to, value]`, the last three as in a question. `to` is null where there
-//! is no end.
+//! `{"cut": 3}` a text that is not known whole. Without it the questions are those of the VM in the trace. The answer
+//! is a list of `[object, name, step, answer, from, to, value]`, the last three as in a question. `to` is null where
+//! there is no end.
 
 use crate::whole::files_of;
 use crate::{read_to, value, written, Told, DEEPEST};

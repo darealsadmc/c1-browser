@@ -37,7 +37,7 @@ const DEEPEST: u32 = 2000;
 const MOST: u64 = 1 << 22;
 
 /// What the interpreter made with its own constructors and functions inherits its code, which no program holds.
-/// `INTERPRETER` is defined by src/program-heading.js.
+/// `INTERPRETER` is defined in the first lines of the program, see decompile/heading.rs.
 const MADE: [(&str, &str); 4] = [
     ("array", "[]"),
     ("object", "{}"),

@@ -1,5 +1,4 @@
-//! The order in which the code lists names: `r2` before `r10`, and `a` beside `A`. The same as inOrderOfName() in
-//! src/decompile.js, which is `localeCompare` for English with numbers.
+//! The order in which the code lists names: `r2` before `r10`, and `a` beside `A`.
 
 use std::cmp::Ordering;
 

@@ -5,8 +5,7 @@ import { isFunction, parse, walk } from './scopes.js';
 const LOOP = /^(For|ForIn|ForOf|While|DoWhile)Statement$/;
 
 /** Where the first statement of a block can stand: "use strict" has to stay in front. */
-export const beginningOf = (block) =>
-  block.body.filter((s) => s.directive !== undefined).at(-1)?.end ?? block.start + 1;
+const beginningOf = (block) => block.body.filter((s) => s.directive !== undefined).at(-1)?.end ?? block.start + 1;
 
 /**
  * `step` is an expression, for example "$k()". Throws a SyntaxError when `code` is no script. `more(nodes)` gives what
@@ -30,7 +29,7 @@ export function withSteps(code, step, more = () => []) {
 }
 
 /** `text`, which opens a bracket, in front of what `x => y` gives. The end of `x => (x)` is behind its bracket. */
-export const around = (code, node, text) => [
+const around = (code, node, text) => [
   { at: startOf(code, node), text },
   { at: node.end, text: ')' },
 ];
@@ -47,7 +46,7 @@ function startOf(code, { params, start, body }) {
 }
 
 /** `put`: { at, text }. At one place, what stands first in the list stands first. */
-export function insert(code, put) {
+function insert(code, put) {
   const closes = (p) => /^[)}]$/.test(p.text);
   // Inner ones end first: they were found later, so what closes at one place goes in the other order.
   const order = put.map((p, n) => ({ ...p, n }));

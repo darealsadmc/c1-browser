@@ -88,7 +88,7 @@ function renamed(text) {
   return out + text.slice(from);
 }
 test('names of variables never matter, tried on real code', () => {
-  for (const file of ['lift', 'overview', 'untrusted', 'scopes']) {
+  for (const file of ['core', 'overview', 'untrusted', 'scopes']) {
     const text = fs.readFileSync(new URL(`../src/${file}.js`, import.meta.url), 'utf8');
     const other = renamed(text);
     assert.notEqual(other, text);

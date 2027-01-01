@@ -1,4 +1,4 @@
-//! From a lifted recording to the code of its program. The same as decompile() in src/decompile.js.
+//! From a lifted recording to the code of its program.
 
 use super::dispatcher::is_dispatcher;
 use super::function::{function_of, Part, Whole};

@@ -1,5 +1,4 @@
-//! What a program finds when it starts: plain values are written down, objects become parameters. The same as
-//! startOfMain() in src/decompile.js.
+//! What a program finds when it starts: plain values are written down, objects become parameters.
 
 use super::name_order::in_order_of_name;
 use super::names::Need;

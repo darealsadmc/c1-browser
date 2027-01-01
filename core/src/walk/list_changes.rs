@@ -1,6 +1,5 @@
-//! What a function of the language did to a list: src/list-changes.js. The trace shows such a call and not what it
-//! wrote. That follows from what was in the list and what the function was given, or nobody knows it until the list is
-//! read again.
+//! What a built-in function did to a list. The trace shows such a call and not what it wrote. That follows from what
+//! was in the list and what the function was given, or nobody knows it until the list is read again.
 
 use super::node::{Call, Op, N, NONE};
 use super::place::{Holder, Key, Place, Table, LENGTH};

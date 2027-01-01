@@ -1,8 +1,13 @@
-# What the Rust walk was taken from
+# What the Rust was taken from
 
-`core/src/walk` follows JavaScript, which stays the reference until both agree in every test and in the benchmark. When
-one of these files changes, the Rust file beside it has to follow, and this table with it. `git log <commit>..HEAD --
-<file>` says what is still to come.
+The analysis of a VM was written in JavaScript first and then in Rust. This file is the record of that move: which file
+came from which, how both were compared, and what the comparisons did not show. The JavaScript of it is gone. Its files
+last stood in the repository at commit 2f5ef49a: `git show 2f5ef49a:src/lift.js`. So did the tests that compared both
+sides and are named here, and `core/src/walk/helped.rs`, which only they used.
+All of them ran a last time on 2027-01-01 on the newest core, with its repairs switched off: 293 tests, no difference.
+
+What a change of the core is judged by now stands in `PLAN.md` under Decisions, "Who judges the core once the
+JavaScript is deleted". `src/shadow.js` and the files it needs still follow values where there is no core.
 
 | Rust | JavaScript | Commit |
 |---|---|---|

@@ -1,6 +1,5 @@
 //! The formula of a value: what it was made of, down to the operands of the instruction and the places that were there
-//! before it. This is the one place where a `Node` of the walk becomes a formula of the program, `formulaOf` of
-//! src/lift.js.
+//! before it. This is the one place where a `Node` of the walk becomes a formula of the program.
 
 use super::super::before_run::Spot;
 use super::super::counted::counted_from;

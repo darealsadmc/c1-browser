@@ -1,4 +1,4 @@
-//! c1-compare loops FILE: instructions with loops of their own, one in each line, for test/core-loops.test.js
+//! c1-compare loops FILE: instructions with loops of their own, one in each line, for test/unroll-runs.test.js
 
 use crate::{formula, list, name_of, read_to, told, value, Told, DEEPEST};
 use c1_core::formula::text::quoted;

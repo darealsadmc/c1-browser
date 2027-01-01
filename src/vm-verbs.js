@@ -17,7 +17,7 @@ function tagOf(text) {
   return { start: Number(start), offset: Number(offset) };
 }
 
-// Which function gave a cell its value when no instruction did, see src/who-put.js.
+// Which function gave a cell its value when no instruction did, see core/src/walk/who_put.rs.
 function putText({ code, isCertain, why }) {
   if (code === undefined) return { certain: false, note: 'not known: no read of it was found in that step' };
   const place = code && { name: code.name || '(no name)', script: code.script, from: code.start, to: code.end };
@@ -86,7 +86,7 @@ const heldText = ({ key, value, step, outside }) =>
   `[${key}] = ${value}${step === undefined ? '' : `  @${step}${outside ? ' from outside' : ''}`}`;
 const listText = (x) => (x.cells ? x.cells.map(heldText) : [x.text]);
 
-// How sure the choice of the dispatcher is, see src/candidates.js.
+// How sure the choice of the dispatcher is, see core/src/trial/choice.rs.
 const readingRow = ({ state, why, detail, assumed, compared, trial, differs, unchanged, candidates }) => ({
   state,
   why: why.join('; '),

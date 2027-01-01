@@ -1,7 +1,6 @@
-//! Where every value came from since a function of a script was called: `Values` of src/trial-entry.js. A value of a VM
-//! is an argument of that function, an entry of a list that was an argument, a variable of the page, or something else.
-//! By where it came from and never by what it is equal to: a constant of the interpreter can be the same number as an
-//! argument.
+//! Where every value came from since a function of a script was called: A value of a VM is an argument of that
+//! function, an entry of a list that was an argument, a variable of the page, or something else. By where it came from
+//! and never by what it is equal to: a constant of the interpreter can be the same number as an argument.
 
 use super::book::Book;
 use super::code::{Code, Slot, CLOSURE, CONTEXT, THIS};

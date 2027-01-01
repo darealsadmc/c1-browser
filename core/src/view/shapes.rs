@@ -1,6 +1,5 @@
-//! What each handler does, as a text that is the same in another version of the VM: `shapesOf` of
-//! src/same-handlers.js. The names that people gave handlers hang on these texts, which lie in the store, so each has to
-//! stay the same letter for letter.
+//! What each handler does, as a text that is the same in another version of the VM: The names that people gave handlers
+//! hang on these texts, which lie in the store, so each has to stay the same letter for letter.
 
 use super::opcodes::{is_open, table, Shown};
 use crate::explain::Explained;

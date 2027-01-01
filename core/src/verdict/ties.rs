@@ -1,4 +1,4 @@
-//! Whether the pieces of code that numbers pick have to do with one another, as src/ordinary-picks.js asks it. An
+//! Whether the pieces of code that numbers pick have to do with one another. An
 //! instruction of a VM works on what others left in the registers or on the stack, or it says where to go on. A list of
 //! templates, renderers or loaders looks the same from outside, but each piece only takes its own entry, and the loop
 //! puts the results together: `out = out + …` is there for every number alike.

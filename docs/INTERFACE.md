@@ -87,7 +87,7 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
 - In the VM view the pointer on a value, or on what was sent, shows how it was made (`interface/provenance.js`, `interface/value-chain.js`):
   where it began and the operations up to it. Of a long way the middle is left out, with its number; a click opens the whole, as a tree
   (`interface/value-tree.js`): what went into an instruction stands below it, and the longest way goes on at the same depth.
-- Graph in the VM view (`interface/flow-graph.js`) draws the program by blocks (`src/vm-blocks.js`, `src/block-layout.js`). A line has the address,
+- Graph in the VM view (`interface/flow-graph.js`) draws the program by blocks (`core/src/view/blocks.rs`, `src/block-layout.js`). A line has the address,
   the opcode or its name, the operands and the effect; what the interpreter checked and never failed is only in its title. The number at a way
   is how often it was taken, and what never ran is dashed. A click on a line goes to the next step there, and the way that the open step took is
   marked. Drag moves, the wheel zooms. Letters are drawn when a block comes into sight.

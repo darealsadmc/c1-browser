@@ -1,6 +1,5 @@
-//! Which objects show the same bytes: typed arrays, their buffers and DataViews. The same as src/link-bytes.js without
-//! what only src/links.js asks. For all but those whose elements are of one size a write to one makes the others
-//! uncertain.
+//! Which objects show the same bytes: typed arrays, their buffers and DataViews. For all but those whose elements are
+//! of one size a write to one makes the others uncertain.
 
 use super::place::{Holder, Table};
 use super::state::State;

@@ -1,6 +1,6 @@
 //! Tests the explanation of a VM on another recording of it: other input, or a run in which something was changed. The
 //! formulas have to predict every step of it. Only steps with values that the first recording did not have count as
-//! cases, because the formulas were made from the others. The same as src/verdicts.js.
+//! cases, because the formulas were made from the others.
 
 use super::opcodes::told_opcode;
 use super::out::{Out, Record};
@@ -213,7 +213,7 @@ fn verdict_of(one: &Tested, is_explained: Option<bool>) -> String {
     };
     tested + &more
 }
-/// The values of the map that test() of src/verdicts.js gives
+/// For each opcode how its formulas did in the steps that they were not made from
 pub fn told(
     all: &mut Formulas,
     explained: &Explained,

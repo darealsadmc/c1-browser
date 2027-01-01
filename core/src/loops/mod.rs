@@ -1,6 +1,5 @@
 //! Loops inside a handler that only the program decides, such as one that reads a text byte by byte: at one address
-//! they always run the same way, so their steps are done here and what is left is what the instruction does. The same
-//! as src/unroll.js.
+//! they always run the same way, so their steps are done here and what is left is what the instruction does.
 //!
 //! Others depend on what the program holds as well, such as a search for a variable from scope to scope. Of these there
 //! is one way for each path that was recorded, with the questions it answered on the path as its conditions.

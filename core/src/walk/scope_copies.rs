@@ -1,8 +1,8 @@
-//! Scopes that one function of the script made more than once, such as those of registers that are closures:
-//! `function reg(v) { return { get: () => v, set: (w) => (v = w) }; }`. Which of them a call uses is decided by the
-//! function that is called, and that one the program picks: `R[C[p]].get()`. So such a scope is an object in memory like
-//! any other. The same as `ScopeCopies` in src/scope-copies.js, where it is said which scopes keep their names;
-//! `nameScopes` is in core/src/instructions/scopes.rs.
+//! Scopes that one function of the script made more than once, such as those of registers that are closures: `function
+//! reg(v) { return { get: () => v, set: (w) => (v = w) }; }`. Which of them a call uses is decided by the function that
+//! is called, and that one the program picks: `R[C[p]].get()`. So such a scope is an object in memory like any other.
+//! The same as `ScopeCopies` in src/scope-copies.js, where it is said which scopes keep their names; `nameScopes` is in
+//! core/src/instructions/scopes.rs.
 
 use super::code::Function;
 use super::node::{Op, N, NONE};
@@ -57,7 +57,7 @@ impl ScopeCopies {
     pub fn is_busy(&mut self, function: u32) {
         self.busy.insert(function);
     }
-    /// It runs the interpreter again. What it is made with says which one it is, see src/guests.js.
+    /// It runs the interpreter again. What it is made with says which one it is, see instructions/guests.rs.
     pub fn is_guest(&mut self, of: &Function) {
         self.guests.insert(of.about.clone());
     }

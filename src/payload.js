@@ -1,9 +1,9 @@
 // From the text a script sent to the readings in each of its fields, and to the instructions of the VM that made them.
 //
 // Three things that are known apart are put together here: which characters of the text came from which reading and in
-// which steps of V8 (src/taint.js), which instruction of the VM ran in which step (src/lift.js), and where the fields
-// are (src/deep-fields.js). core/src/taint/origins.rs adds which function put each one there, src/put-by.js where there
-// is no core.
+// which steps of V8 (src/taint.js), which instruction of the VM ran in which step (core/src/walk/lift/mod.rs), and
+// where the fields are (src/deep-fields.js). core/src/taint/origins.rs adds which function put each one there,
+// src/put-by.js where there is no core.
 import { add, follow, followInCore, threadsOf } from './taint.js';
 import { MOST, deepFields } from './deep-fields.js';
 import { Nearest } from './nearest-text.js';
@@ -85,26 +85,4 @@ export function noField(name, fields) {
   const more = fields.length > NAMED ? ` and ${fields.length - NAMED} more` : '';
   const missed = fields.isCut ? `. Only its first ${MOST} fields are looked at, and this can be a later one` : '';
   return `This request has no field ${name}; it has ${names.join(', ')}${more}${missed}`;
-}
-
-/** The instructions of a lifted VM that ran in these steps of V8: Map run (from 1) -> Map address -> times. */
-export function instructionsIn(lifted, steps) {
-  const runs = new Map();
-  const all = lifted.steps;
-  for (const step of steps) {
-    let [low, high] = [0, all.length];
-    while (low < high) {
-      const middle = (low + high) >> 1;
-      if (all[middle].at <= step) low = middle + 1;
-      else high = middle;
-    }
-    const instruction = all[low - 1];
-    if (!instruction || step > lifted.runs[instruction.run].until) continue;
-    const run = instruction.run + 1;
-    if (!runs.has(run)) runs.set(run, new Map());
-    const addresses = runs.get(run);
-    if (!addresses.has(instruction.pc)) addresses.set(instruction.pc, new Set());
-    addresses.get(instruction.pc).add(low);
-  }
-  return new Map([...runs].map(([run, at]) => [run, new Map([...at].map(([pc, times]) => [pc, times.size]))]));
 }

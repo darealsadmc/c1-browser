@@ -1,6 +1,5 @@
 //! What holds during the whole run: which objects are found the same way each time, such as the registers in
-//! `this.registers`, which lists only the interpreter has, and which conditions are its own checks. The same as `Fixed`
-//! in src/instructions.js.
+//! `this.registers`, which lists only the interpreter has, and which conditions are its own checks.
 
 use super::beginning::Beginning;
 use super::Known;

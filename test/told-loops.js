@@ -54,7 +54,7 @@ export function lineOf({ n, blocks, lasting }, { bytes, apart, arrays, kept }) {
     kept: kept.map(told),
   });
 }
-/** What src/unroll.js made of it, as c1-compare writes it */
+/** What core/src/loops/mod.rs made of it, as c1-compare writes it */
 export function saidBy(made, { n }) {
   if (!made) return null;
   const { ways, known, isWhole } = made;

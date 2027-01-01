@@ -1,5 +1,4 @@
-//! What the places of a program are called in its code. The same as namesFor(), ownName() and needsOf() in
-//! src/decompile.js, and NamedFunctions in src/named-functions.js.
+//! What the places of a program are called in its code.
 
 use crate::formula::builtin::{is_reserved, is_standard};
 use crate::formula::kind::Kind;

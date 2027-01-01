@@ -1,5 +1,5 @@
 //! Blocks of statements from the ways of an instruction: one, and one more for each side that does something of its
-//! own. The same as asBlocks() and withoutNameless() in src/decompile.js.
+//! own.
 
 use super::turns::{behind_pops, in_turn, inside_of, statement, with_exact_places};
 use super::turns::{Changing, Helpers, Keeper, Line, Moving};

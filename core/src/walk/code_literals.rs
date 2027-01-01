@@ -1,6 +1,6 @@
-//! Lists and objects that the code of an interpreter spells out, such as `[true, false, null][c[p++]]`:
-//! src/code-literals.js. V8 copies one from the constants of the function each time, and a recording does not say what
-//! is in it. An entry that was read before anything was put there is a constant all the same: each copy begins the same.
+//! Lists and objects that the code of an interpreter spells out, such as `[true, false, null][c[p++]]`. V8 copies one
+//! from the constants of the function each time, and a recording does not say what is in it. An entry that was read
+//! before anything was put there is a constant all the same: each copy begins the same.
 
 use super::names::Site;
 use super::node::{Kind, Op, N, NONE};

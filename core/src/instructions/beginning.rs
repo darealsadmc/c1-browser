@@ -1,5 +1,4 @@
-//! What a run found when it began, and what a formula stands for at that moment. The same as beginningOf() in
-//! src/instructions.js.
+//! What a run found when it began, and what a formula stands for at that moment.
 
 use crate::explain::Memory;
 use crate::formula::evaluate::Moment;

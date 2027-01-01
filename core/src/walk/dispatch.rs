@@ -1,5 +1,4 @@
-//! Where a number read from memory picks the code that runs next: `Selections` and `findDispatch` of src/lift.js, where
-//! the reasons stand.
+//! Where a number read from memory picks the code that runs next.
 
 use super::code::Code;
 use super::decoders::Ordered;

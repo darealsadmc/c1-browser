@@ -1,6 +1,5 @@
-//! Whether a decompiled program leaves the same as its run did, when it runs with the recorded input: the second half
-//! of src/recorded-result.js. Formulas can fit every step of a loop that is no program at all, so this asks for the
-//! result.
+//! Whether a decompiled program leaves the same as its run did, when it runs with the recorded input. Formulas can fit
+//! every step of a loop that is no program at all, so this asks for the result.
 
 use super::asks::{Answer, Asks, Fail, Stop};
 use super::script::in_one_line;

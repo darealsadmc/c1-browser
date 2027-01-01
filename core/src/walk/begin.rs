@@ -1,5 +1,5 @@
-//! A walk that begins in the middle of a trace, or in several places one after the other: `begin` of src/shadow.js. What
-//! is known there comes from `statesAt` of src/step-check.js, which has read the trace before.
+//! A walk that begins in the middle of a trace, or in several places one after the other: `begin` of src/shadow.js.
+//! What is known there comes from steps.rs, which has read the trace before.
 
 use super::code::{Slot, CLOSURE, CONTEXT, THIS};
 use super::eyes::Eyes;

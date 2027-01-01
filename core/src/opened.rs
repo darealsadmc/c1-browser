@@ -453,7 +453,7 @@ fn place(one: &Picker) -> Record {
         .with("site", one.site.as_str())
         .with_some("fetch", fetch)
 }
-/// In the form of `readingOf` of src/candidates.js
+/// How sure a place is the dispatcher of a VM, as src/vm-verbs.js reads it
 fn told(reading: &Reading) -> Record {
     let texts = |all: &[String]| Out::list(all.iter().map(String::as_str));
     let some = |all: &[String]| (!all.is_empty()).then(|| texts(all));

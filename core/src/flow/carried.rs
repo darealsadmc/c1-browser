@@ -1,6 +1,6 @@
-//! Interpreters that read their operands ahead keep them in variables: `v = 8` stands in one block, and
-//! `v3 = code[v + 1]` in the next. Where every way into a block brings the same number, the variable is that number
-//! there, and what is read from the program at a known place is known too. The same as src/carried-numbers.js.
+//! Interpreters that read their operands ahead keep them in variables: `v = 8` stands in one block, and `v3 = code[v +
+//! 1]` in the next. Where every way into a block brings the same number, the variable is that number there, and what is
+//! read from the program at a known place is known too.
 
 use super::places::Places;
 use super::{Block, End, Id, Statement};

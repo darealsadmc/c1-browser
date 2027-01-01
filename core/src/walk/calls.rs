@@ -481,8 +481,8 @@ impl<E: Eyes> Walk<'_, E> {
             }
         }
     }
-    // A Map with numbers as its keys that remembers what was decoded from the program, see src/remembered.js: the same
-    // as a list.
+    // A Map with numbers as its keys that remembers what was decoded from the program, see remembered.rs: the same as a
+    // list.
     fn of_map(&mut self, name: &str, map: N, args: &[N], v: Val) -> Option<N> {
         let key = *args.first()?;
         let s = &self.state;

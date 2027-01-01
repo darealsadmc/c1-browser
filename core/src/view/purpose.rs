@@ -1,6 +1,6 @@
-//! What a VM is for, judged by what its program uses of the browser. A protection reads what tells browsers apart, mixes
-//! it and sends it; a game or an emulator draws and listens for keys; other programs only calculate. The same as
-//! src/purpose.js, with the groups of src/engine.js.
+//! What a VM is for, judged by what its program uses of the browser. A protection reads what tells browsers apart,
+//! mixes it and sends it; a game or an emulator draws and listens for keys; other programs only calculate. The groups
+//! of APIs are those of src/engine.js.
 
 use super::browser::BrowserUses;
 use super::out::{Out, Record};

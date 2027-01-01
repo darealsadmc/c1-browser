@@ -15,7 +15,7 @@ use std::rc::Rc;
 
 const CAUGHT: f64 = 2.0; // The place of `e` in the scope of `catch (e)`
 
-/// A variable from outside that a function uses, see src/made-functions.js
+/// A variable from outside that a function uses, see made_functions.rs
 #[derive(Clone)]
 pub struct Taken {
     /// The scope that holds it, if the trace names it

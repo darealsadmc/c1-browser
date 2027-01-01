@@ -1,5 +1,5 @@
 // Ordinary code that picks a piece of code by a number, beside small VMs that look much the same. What tells them apart
-// is whether the pieces have to do with one another, see src/ordinary-picks.js.
+// is whether the pieces have to do with one another, see core/src/verdict/ties.rs.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { render } from '../src/untrusted.js';

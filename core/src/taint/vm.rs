@@ -1,5 +1,5 @@
 //! Tells what the functions of a VM made from what the code around it did, where the VM is the only source that is
-//! asked for. Before that it was src/sent-by-caller.js.
+//! asked for.
 
 use super::at::At;
 use super::sets::{How, Name, Set};

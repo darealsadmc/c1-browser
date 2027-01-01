@@ -1,5 +1,11 @@
-//! Programs that are decoded entry by entry when they are read for the first time, and remembered: src/remembered.js,
-//! where the reasons stand.
+//! Programs that are decoded entry by entry when they are read for the first time, and remembered:
+//!
+//!   if (seen[i]) return D[i];
+//!   seen[i] = 1;
+//!   return (D[i] = C[i] ^ key(i));
+//!
+//! The same instruction then comes out of two lists, out of C in the first round of a loop and out of D in all others.
+//! An entry of D was made of C at the same address, so it is read as that once more, with the address of now.
 
 use super::decoders::{is_identical, Ordered};
 use super::formula::{is_whole, number};

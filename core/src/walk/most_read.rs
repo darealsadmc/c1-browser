@@ -1,5 +1,4 @@
-//! What a script read most by number: when no VM was found, this is where its program would have to be. The same as
-//! `mostRead` of src/most-read.js, in the way of its `mostReadFollowed`.
+//! What a script read most by number: when no VM was found, this is where its program would have to be.
 
 use super::code::Does;
 use super::dispatch::Trace;

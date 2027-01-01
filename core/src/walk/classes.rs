@@ -1,5 +1,5 @@
-//! Classes with a parent, as the formulas of a program need them: which constructors stand above one, which of them makes
-//! the object, and an object that only the formulas have until a bytecode tells its number.
+//! Classes with a parent, as the formulas of a program need them: which constructors stand above one, which of them
+//! makes the object, and an object that only the formulas have until a bytecode tells its number.
 
 use super::code::Slot;
 use super::eyes::Eyes;

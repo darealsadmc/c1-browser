@@ -1,5 +1,5 @@
-//! Texts whose letters have sources of their own, and what the functions of the language make of them: src/text-parts.js.
-//! None means that it is not known how a text was made.
+//! Texts whose letters have sources of their own, and what the functions of the language make of them:
+//! src/text-parts.js. None means that it is not known how a text was made.
 
 use super::sets::{How, Note, Set, Sets};
 use super::store::Of;

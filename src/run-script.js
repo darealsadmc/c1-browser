@@ -11,9 +11,6 @@ const PATIENCE = 120_000; // Milliseconds, only for what never ends: a program t
 const LARGEST = 1 << 24; // Characters it may print
 const MEGABYTES = 512; // Of memory, for a script that is only run
 
-/** What V8 says when a buffer finds no room. A script can catch it, so it is an error like others there. */
-export const isNoRoom = (message) => /buffer allocation failed|could not allocate memory/i.test(message);
-
 /** Whether the V8 test program is there. */
 export const canRun = () => fs.existsSync(path.join(HOOK(), 'run.exe'));
 
@@ -54,7 +51,7 @@ export async function runFile(script, { args, megabytes, ...options } = {}) {
 }
 
 /**
- * `source` ends with a text in one line of plain letters, see src/recorded-result.js.
+ * `source` ends with a text in one line of plain letters, see core/src/trial/on_recorded.rs.
  * Gives that text, or null if the script failed or did not end. Then `how.why` is 'memory' (it needed more than
  * allowed), 'time' (it took too long) or 'failed'.
  */

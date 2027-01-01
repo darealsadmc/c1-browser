@@ -1,5 +1,5 @@
 //! The first lines of a decompiled program. Its parameters have the recorded values as defaults, so that it can be run
-//! as it stands. The same as src/program-heading.js, and as declared() and assumptions() in src/decompile.js.
+//! as it stands.
 
 use super::lines::Line;
 use super::name_order::in_order_of_name;

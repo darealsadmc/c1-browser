@@ -1,5 +1,5 @@
-//! The opcodes as a person wants to see them: operands are called a, b, c, the key is gone, and ways that only differ in
-//! how they decode are one. The same as opcodeTable() in src/operands.js and opcodeRows() in src/vm-listing.js.
+//! The opcodes as a person wants to see them: operands are called a, b, c, the key is gone, and ways that only differ
+//! in how they decode are one.
 
 use super::listing::{value_text, Row};
 use super::out::{Out, Record};

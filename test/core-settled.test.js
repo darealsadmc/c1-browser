@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { randomFrom } from '../bench/blind/random.js';
-import { num } from '../src/flow.js';
+import { num } from '../src/formula.js';
 import { LANGUAGE } from '../src/standard.js';
 import { answersOf, skip } from './built-core.js';
 import { sameAsStored } from './stored.js';

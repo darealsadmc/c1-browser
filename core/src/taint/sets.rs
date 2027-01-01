@@ -1,5 +1,5 @@
-//! Sets of sources: which places the browser told something, and how that went into a value. Every set is there once and
-//! has a number, because most values of a program have the sources of the one before them. `Map`s in src/taint.js.
+//! Sets of sources: which places the browser told something, and how that went into a value. Every set is there once
+//! and has a number, because most values of a program have the sources of the one before them. `Map`s in src/taint.js.
 
 use std::collections::hash_map::Entry;
 use std::collections::HashMap;

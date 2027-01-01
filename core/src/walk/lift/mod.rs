@@ -1,5 +1,5 @@
-//! From a recording to the instructions of the VM that ran in it: `cut` of src/lift.js. The eyes of a walk see where
-//! an instruction begins, and what each one did becomes formulas.
+//! From a recording to the instructions of the VM that ran in it: The eyes of a walk see where an instruction begins,
+//! and what each one did becomes formulas.
 //!
 //! `order.rs` has the maps that keep their order, `formulas.rs` how a value becomes a formula, `close.rs` how a stretch
 //! ends, `select.rs` how an instruction begins, `writes.rs` what is written and what a call sees of it, `eyes.rs` what

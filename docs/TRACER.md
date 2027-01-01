@@ -113,7 +113,7 @@ the two traces must agree.
 
 ## Is it a VM at all?
 
-`src/detect.js` answers this from traces, never from how the source looks. To be called a VM, all of these must hold:
+`core/src/verdict/mod.rs` answers this from traces, never from how the source looks. To be called a VM, all of these must hold:
 
 1. A number read from an array picks what runs next, and different numbers run different code.
 2. With another input, the list of numbers stays the same. In a parser or decoder it changes, because the list is the input.
@@ -121,7 +121,7 @@ the two traces must agree.
 4. One opcode uses values another one stored: registers or a stack.
 
 Otherwise the verdict is `possible`, `parser`, `states`, `list`, `apart` or nothing, always with reasons. `apart` are pieces that have
-nothing to do with one another, such as templates (`src/ordinary-picks.js`). One run alone never gives more than `possible`. Nor does a place
+nothing to do with one another, such as templates (`core/src/verdict/ties.rs`). One run alone never gives more than `possible`. Nor does a place
 where only a value that is handed on ties the pieces together, without operands and jumps: a reducer looks just like that. You can always overrule it with a manual tag.
 
 Measured on 2026-12-28: 11 VMs (8 `vm`, 3 `possible`), one of them a Game Boy emulator written by others, and 34 ordinary programs
@@ -139,14 +139,14 @@ opcode fetches that go through several array sites, VMs in WASM, dispatch withou
 If nothing qualifies, the tool says so and asks for a tag.
 
 **By what it does.** A VM that puts its opcodes together from single bits, or that gets its handlers out of a getter, reads no number from an
-array that picks code. `src/call-sites.js` then goes over the whole trace with `src/step-check.js`, without formulas, and looks for a call
+array that picks code. `core/src/walk/call_sites.rs` then goes over the whole trace with `core/src/steps.rs`, without formulas, and looks for a call
 that runs a program: many functions, and one number (a register of V8, a variable, a field) that tells which function comes next.
 
 - The same number leads to the same function, also when the program comes back to it. 2% may contradict.
 - There are more numbers than functions, since a program uses an instruction at more than one address. A list of listeners has one each.
 - The number jumps, or goes on in steps of different length. Going up one by one from the beginning is what every loop over a list does.
 
-Then `src/site-program.js` follows up to 40 of its calls back: the check gives the state at the round of the loop, and `Shadow` walks with
+Then `core/src/walk/site_program.rs` follows up to 40 of its calls back: the check gives the state at the round of the loop, and `Shadow` walks with
 formulas from there to the call, through all loops. Where these formulas read one list at the number divided by 1, 2, 4 … 32, that list is
 named as the program.
 
@@ -161,7 +161,7 @@ there the loop runs handlers from a stored list, and the register holds somethin
 numbers and none contradicts. The tool does not tell the two kinds apart. It stays quiet on all decoys and look-alikes of `bench/`. Missed: handlers in a
 `switch`, fewer than 30 calls or 5 functions, and a program whose instructions all have one length and that only goes back to its beginning.
 
-What "gives the recorded result" means (`src/recorded-result.js`): the same kind, all recorded entries and names, and the length. Everything
+What "gives the recorded result" means (`core/src/trial/on_recorded.rs`): the same kind, all recorded entries and names, and the length. Everything
 that the recording does not hold makes the verdict `stopped`, which says neither right nor wrong: what a function in the result does, objects
 of the browser, a name more than recorded, how many bytes there are when the script did not read it, and a list or an object that a function
 such as `splice`, `sort` or `Object.assign` changed. An object that a function was only asked about, as by `join` or `JSON.stringify`, counts as
@@ -181,7 +181,8 @@ Handlers that do more than one thing need the formulas of level B.
 
 ## 5. Oracle
 
-`src/oracle.js` runs the script again from the start with the same inputs. At one guest step the hook replaces what the handler
+The first tracer had an experiment (`src/oracle.js`, last at commit 2f5ef49a) that no part of C1 used in the end. The idea stays for the
+exact formulas of level B. It ran the script again from the start with the same inputs. At one guest step the hook replaces what the handler
 reads: a register, or a constant in the bytecode. The real handler runs on it, and the explanations that predicted something else
 are dropped. Changes are picked so that the remaining explanations disagree. The script is stopped soon after, because it is no
 longer the recorded run.
@@ -191,7 +192,7 @@ longer the recorded run.
 - Replacements are integers up to 2^30, so behaviour that depends on the top two bits of a word is only seen in recorded steps.
 - Rerunning from the start is fine for a small VM. Large ones need checkpoints.
 
-`src/verdicts.js` tests the exact formulas of level B on other recordings of the same VM, such as one with other input. V8 numbers functions
+`core/src/view/verdicts.rs` tests the exact formulas of level B on other recordings of the same VM, such as one with other input. V8 numbers functions
 and objects anew in every run, so `src/same-code.js` first finds which function is which, and variables get the same names. Then every step
 is predicted. For each opcode it says `passed N cases`, `refuted in N steps`, `untested`, or how many steps went a way nobody saw before.
 A step counts as a case only when what it read was not in the first recording, since the formulas were made from that one: an instruction that
@@ -206,7 +207,7 @@ calculated from what was already there: results of loads, calls and allocations.
 `src/shadow.js` runs that recording again on paper. It knows every value and the calculation it came from, down to the places that were
 read. With `--steps=all` V8 writes every value, and the test compares them: no difference on nine test VMs.
 
-`src/step-check.js` goes through the same recording without formulas, about ten times faster, and lists the ways it went. `Shadow.begin()`
+`core/src/steps.rs` goes through the same recording without formulas, about ten times faster, and lists the ways it went. `Shadow.begin()`
 then starts at any round of a loop with the values that the check gives for it.
 
 **What "0 odd" means.** Without `--steps=all` V8 leaves out what follows from other values. Of the 23,630,048 steps of a BotGuard trace only
@@ -235,7 +236,7 @@ This replaces guessing from a fixed list of explanations (section 4) by reading 
 
 The oracle stays for what watching cannot settle: a formula is proven for the paths that ran, not for those that never did.
 
-`src/lift.js` cuts and makes the formulas, `src/explain.js` tests them and has a machine that runs them, `src/formula.js` calculates and prints
+`core/src/walk/lift/mod.rs` cuts and makes the formulas, `core/src/explain/mod.rs` tests them and has a machine that runs them, `src/formula.js` calculates and prints
 them. `test/lift.test.js` checks on 16 programs that every opcode is explained, and that the machine gives what the real V8 gives, on the
 recorded input and on inputs the VM never got. Where a way was never taken, the machine stops and says so.
 
@@ -259,7 +260,7 @@ its opcodes. Decompiled, they are the original functions again and right for inp
       return r20;
     }
 
-What that took, none of it made for this tool: loops of a handler that only the program decides are carried out (`src/unroll.js`), objects
+What that took, none of it made for this tool: loops of a handler that only the program decides are carried out (`core/src/loops/mod.rs`), objects
 that are found the same way in the whole run get one name, arguments put into an array for `apply()` become a call, what the program
 began with becomes a parameter, and what is read from its memory afterwards becomes the result. Checks of the interpreter on tables that
 never change are left out if they never failed. The program is then called `assumed`, because another input could still fail one.
@@ -269,7 +270,7 @@ values, and say how many checks are left out. A field such as `s.length` or a va
 
 A parameter has the recorded value as its default, so the program can be run as it stands. The line behind the heading,
 `[v, v2] = Object.assign([v, v2], arguments)`, is there because JavaScript uses a default for `undefined` too, and that is an input like
-any other (`src/program-heading.js`).
+any other (`core/src/decompile/heading.rs`).
 
 **How sure a program is** stands before it, in `summary`, `listing` and `code`, and in the interface:
 
@@ -283,18 +284,18 @@ any other (`src/program-heading.js`).
 | `open` | Its result could not be compared, `why` says what for |
 | `wrong`, `none` | Something speaks against it, or against every place that picks code |
 
-**Trial with new inputs** (`src/trial.js`). The script and its decompiled program run in the V8 test program with the same changed inputs, and
+**Trial with new inputs** (`core/src/trial/new_inputs.rs`). The script and its decompiled program run in the V8 test program with the same changed inputs, and
 what the function of the interpreter gives is compared, and so is what it leaves in variables of the page.
 
 - **Where the input goes in.** A program takes registers and lists as they stood when the VM began. So the arguments of one function that was
-  running then are changed, the outermost one that will do. `src/trial-entry.js` follows in the trace which part of the program came from
+  running then are changed, the outermost one that will do. `core/src/trial/entry.rs` follows in the trace which part of the program came from
   which argument. What is only equal to an argument is not taken for it.
 - **Which inputs.** Around 8, 16 and 32 bits, with a sign, with a fraction, texts instead of numbers, equal and different pairs, empty, shorter
-  and longer lists. At most 240, always the same ones, see `src/trial-inputs.js`.
+  and longer lists. At most 240, always the same ones, see `core/src/trial/inputs.rs`.
 - **What says nothing.** An input that leads the program to a way or an entry that nobody recorded is counted and not judged. So is one that the
   script refuses before its VM begins. A program that is right for few inputs and stops for the others stays `fits`.
 - **An input that the program does not use** is changed for the script alone. If the result changes, that is a difference too.
-- **Variables of the page** (`src/trial-page.js`) are inputs like arguments, whether the script reads them as `input` or as `window.input`. After
+- **Variables of the page** (`core/src/trial/page.rs`) are inputs like arguments, whether the script reads them as `input` or as `window.input`. After
   each run every variable that is something else than before is compared, in objects and lists entry by entry. What the script changes with the
   recorded input and no instruction does is the state of the interpreter, such as its stack, and is left out. A variable that only the script
   changes with another input could be either, so that input says nothing. `let` and `const` outside of all functions are no variables of the page.
@@ -302,14 +303,14 @@ what the function of the interpreter gives is compared, and so is what it leaves
   handlers) is no input: with another one it would be another VM. The answer names it under what was not changed.
 - **No trial** is made if a value of the program is worked out from an argument before the VM begins, if the interpreter leaves its result
   elsewhere in memory or was made by `eval`, or if the script does not run without its page. `why` says which.
-- **Memory.** A script that makes a text or list as large as a value says only gets numbers up to 65,535 (`src/takes-memory.js`).
+- **Memory.** A script that makes a text or list as large as a value says only gets numbers up to 65,535 (`core/src/trial/inputs.rs`).
   The V8 test program has a limit for its memory as well, see "What works today"; `why` says when a trial ended there.
 
 An agreement is no proof: a fault in a small range that no input meets stays unseen.
 
 ## 6. Lifted program
 
-`src/decompile.js` fills the operands of each instruction into its formulas, which gives a listing, and turns the listing into code:
+`core/src/decompile/program.rs` fills the operands of each instruction into its formulas, which gives a listing, and turns the listing into code:
 
 - **Stacks become variables** when their height is the same each time an instruction runs. Registers that are only named by operands
   become variables too; an array that is used with a calculated index stays an array.
@@ -336,18 +337,18 @@ test VM comes out like this, from shuffled bytecode with a hidden fetch:
 A protection adds more, and `bench/hard-vm.js` has it: a key that changes with every byte read, functions, caught errors, handlers with two
 meanings, objects and texts in registers. For those:
 
-- **Operands** (`src/operands.js`). What is made only of program bytes, addresses and a key that itself is made of nothing else is one
+- **Operands** (`core/src/explain/operands.rs`). What is made only of program bytes, addresses and a key that itself is made of nothing else is one
   operand with one value at each address. The key disappears, and ways that differ only in how they decode become one.
-- **Positions that count whole instructions** (`src/counted-from.js`). In `code[p * 4 + 1]` or `text.slice(p * 8 + 2, p * 8 + 4)` one step
+- **Positions that count whole instructions** (`core/src/walk/counted.rs`). In `code[p * 4 + 1]` or `text.slice(p * 8 + 2, p * 8 + 4)` one step
   of `p` is several places of the program. Formulas keep the address, and the position is the address divided by that. Only for addresses
   that go up: a program that is read backwards comes out right, but with this arithmetic in its code.
-- **An interpreter that runs itself** (`src/values-before.js`). Before its loop a function can call the same interpreter once more. The one
+- **An interpreter that runs itself** (`core/src/walk/values_before.rs`). Before its loop a function can call the same interpreter once more. The one
   that runs is the outermost function that stands in the loop, and each run gets the variables that were set for it.
-- **Texts built letter by letter** (`src/letters-together.js`): `t = []; t.push("a"); …; x = t.join("")` and `s += "a"` are one text in the code,
+- **Texts built letter by letter** (`core/src/flow/letters.rs`): `t = []; t.push("a"); …; x = t.join("")` and `s += "a"` are one text in the code,
   if every part is a constant, no branch lies in between and nothing else sees the list or the text half done. A list that the program fills
   and never reads is written as a text only if `eval` or `new Function` got exactly this text in the recording. The code does not show that
   the interpreter evaluated it.
-- **Operands that are read ahead** (`src/carried-numbers.js`) lie in variables when their instruction begins. A variable of the interpreter
+- **Operands that are read ahead** (`core/src/flow/carried.rs`) lie in variables when their instruction begins. A variable of the interpreter
   that holds the same number on every way into a block is that number there. A program that writes over its own instructions keeps the reads.
 - **Functions.** An instruction that stores the address behind itself is a call if a later one goes back there. Calls and returns have to
   fit together over the whole recorded run, otherwise nothing is shown as a function.
@@ -366,8 +367,8 @@ behaviour, not by opcode number, so they survive a reshuffle.
 
 A loop can run a few instructions a call and go on at the next call: `while (!done) some(50)`. All these calls are one run if each time the
 position goes on where it stopped, and the function around the loop did nothing in between but to call it again (`withLoopAround` in
-`src/lift.js`). The loop around it is then one more loop of the interpreter. What counts the instructions of a call is left out of the program
-if it decides about nothing but itself: with each of its answers the same instruction comes next and does the same (`src/pauses.js`). A count
+`core/src/walk/lift/mod.rs`). The loop around it is then one more loop of the interpreter. What counts the instructions of a call is left out of the program
+if it decides about nothing but itself: with each of its answers the same instruction comes next and does the same (`core/src/explain/pauses.rs`). A count
 that had one answer only stays, as it can be a limit.
 
 Limits: a loop that goes on in a timer or after an `await`, and one whose caller writes something down between two calls. These are read as
@@ -381,7 +382,7 @@ A program calls its own functions in one of two ways.
   the whole run. Such a function shares registers and memory with its caller, so it becomes a function without parameters and a comment says
   what it takes and gives: `const f9 = () => { // takes mem, r1, r2, r3; gives r0`.
 - **It runs the interpreter again**, from inside a handler. Often the VM makes a function of JavaScript for it. The lifter puts the outer run
-  aside (`pause` in `src/lift.js`), and all runs that began at one address of a program are one function, `f35`. `src/guests.js` reads off
+  aside (`pause` in `core/src/walk/lift/mod.rs`), and all runs that began at one address of a program are one function, `f35`. `core/src/instructions/guests.rs` reads off
   the runs where each value it begins with comes from: an argument, a constant, an object of a function around it, or a list that did not
   exist before the call. A rule has to hold in every run. If none does, the code says `stopped("not known where this comes from: r3")`.
 
@@ -396,13 +397,13 @@ not parse is `open`, and the reading says so.
 ### What belongs to one call
 
 An interpreter can keep the registers of all calls in one list, each call behind a base of its own, or have one stack, one list or one chain
-of frames for all of them. `src/call-frames.js` works out the functions of a program with addresses: a place is "where this call began + 3". What
+of frames for all of them. `core/src/flow/frames/mod.rs` works out the functions of a program with addresses: a place is "where this call began + 3". What
 always has such an address becomes a variable of its function, with parameters and results, and a state that only the interpreter reads (the
 height of a stack, a counter for noise) is left out, because nothing of the program hangs on it.
 
-A list is only followed as long as nobody else can reach it (`src/frame-start.js`) and each place in it is known. One write to a place that an
+A list is only followed as long as nobody else can reach it (`core/src/decompile/frame_start.rs`) and each place in it is known. One write to a place that an
 input names, one list handed to a function of the page, and the list stays in the code. What the interpreter had set up before its first
-instruction comes from `src/before-run.js`: only what its code says counts for every run. A table that the machine was made with is a part of
+instruction comes from `core/src/walk/before_run.rs`: only what its code says counts for every run. A table that the machine was made with is a part of
 it, `new VM(texts, code).run(5)`. In `start(new VM(texts, code))` the call that runs the program gets the machine with all that is in it, so the
 table stays an input: nothing tells it from `start(new VM([4, 8]))`, where the list is what the program works on. An address that came in with an object, such as the
 size of the first frame, is taken for granted and named, so such a program is `assumed` and not `checked`. A number of the input is never written
@@ -410,7 +411,7 @@ down as a constant.
 
 A function of the program can work on an object that the interpreter keeps for it: `makeFn()` gives a function that puts the arguments, an empty
 stack and the address in there and then calls `run()`. Those writes belong to no instruction, so each run keeps what its call set up
-(`setUp` in `src/lift.js`). `isSetUp` in `src/guests.js` goes through all steps and asks whether every call finds only what was set up for it or what
+(`setUp` in `core/src/walk/lift/mod.rs`). `isSetUp` in `core/src/instructions/guests.rs` goes through all steps and asks whether every call finds only what was set up for it or what
 it wrote itself. Then the object is written as one of its own for each call. A counter that stays in it, or an inner call that spoils what
 the outer one still needs, is a difference, and then the code says that nobody knows where the object comes from. What a call takes
 over from the function around it is written with the way that leads there, `mem.defs[1]`, if exactly one way leads there each time.
@@ -437,7 +438,7 @@ the constants of the function, and the trace does not hold them. `src/literal-co
 recording has it: the literal that fits is the one whose other entries are exactly those that the bytecodes behind it write. If two of
 them fit and hold different constants, or V8 could treat an entry in two ways, nothing is said.
 
-What is left goes by what was read. `src/code-literals.js` collects in the first walk what was read from the copies of one place. Each copy begins the same, so an entry that was read once is a constant of the code; that is a rule of the language
+What is left goes by what was read. `core/src/walk/code_literals.rs` collects in the first walk what was read from the copies of one place. Each copy begins the same, so an entry that was read once is a constant of the code; that is a rule of the language
 and no guess. It holds only for a list that is never handed on, kept or compared. An entry that nobody read stops the program:
 `stopped("never read this entry of a list in the code")`.
 
@@ -455,7 +456,7 @@ with each thing that never changed:
 | Where a jump, a call or a return goes | Built in only if the address is an operand of the program. A calculated one is asked for, others stop | `fits` |
 | An object, list or function | Built in only if the input did not choose it. Then its identity is asked for | `fits` |
 | Key and stack height where a way that never ran joins another | Not joined if they are not known to be the same. The way stops there | `fits` |
-| A constant that is equal to an argument | It is a constant if it stands in the interpreter's own code, see `began` in `src/lift.js` | `fits` |
+| A constant that is equal to an argument | It is a constant if it stands in the interpreter's own code, see `began` in `core/src/walk/lift/mod.rs` | `fits` |
 | The same, where nobody knows where the number came from | Taken for the argument | `assumed` |
 | A check of the interpreter on a place it computes | Left out, and named | `assumed` |
 | An entry of a list that no instruction can write to, in two recordings | A constant, marked in the code | `assumed` |
@@ -476,9 +477,9 @@ that writes into a list is therefore a step of its own at its place among the ca
 - a question about an entry of a map behind its `set()`
 - a list that a function given to its own `forEach()` writes into
 
-**What counts as input** (`src/from-input.js`): the arguments of the outermost call that has any, what is read out of them, and what the
-browser answers. Not what the interpreter works out from its own constants, and not what a function of the language gives for those
-(`src/language-functions.js`). In the first pass each place is noted where such a value goes into the program, a handler or code, and the
+**What counts as input** (`core/src/walk/from_input.rs`): the arguments of the outermost call that has any, what is read out of them, and what the
+browser answers. Not what the interpreter works out from its own constants, and not what a function of the language gives for
+those. In the first pass each place is noted where such a value goes into the program, a handler or code, and the
 second pass asks there.
 
 `assumed` is a program that gave the recorded result, with a list of what it rests on. The list stands before the program.
@@ -487,8 +488,8 @@ These go by what was recorded as well, and are right:
 
 - Bytes of the program: the list is never written to, or the lift does not call it the program.
 - The opcode a byte stands for on a way that never ran: it was seen elsewhere with the same byte, and with one meaning only.
-- What chooses a place to look at, such as "most steps", "half of the visits" or "one after another" in `src/lift.js`,
-  `src/call-sites.js` and `src/is-vm.js`. The result of the program judges that choice.
+- What chooses a place to look at, such as "most steps", "half of the visits" or "one after another" in `core/src/walk/lift/mod.rs`,
+  `core/src/walk/call_sites.rs` and `core/src/verdict/mod.rs`. The result of the program judges that choice.
 
 Limits. The height a real stack begins with and the entry address of the main program are those of the recorded call; the
 parameters of the program show them. An error of the browser that nobody caught in the recording leaves the program as an
@@ -500,7 +501,7 @@ The small VMs in `bench/input-choices.js` have one such thing each and are in th
 ### Code that never ran
 
 A recording of steps only holds the parts of the program that were read. With a copy of the program (`--fetch`, see section 1), or when the
-program is a text, `src/never-ran.js` reads on where no step went: the opcode is known from other places, and so are its operands. Such
+program is a text, `core/src/instructions/unseen.rs` reads on where no step went: the opcode is known from other places, and so are its operands. Such
 lines end with `// never ran`, and in the listing they ran 0 times. They are as good as the formulas, but nothing tested them at that
 place. The reading stops at an opcode that never ran, at a way that an opcode never went, at operands behind a rolling key, and at functions
 that jump and come back; the code then says `stopped("never ran: ...")` as before.
@@ -533,7 +534,7 @@ opcode from then on: `9'1` is opcode 9 after the first change.
 
 ### A VM inside a VM
 
-If the program of a VM is an interpreter itself, the decompiled code is that interpreter, and the summary says `is_a_vm_itself`. `src/peel.js`
+If the program of a VM is an interpreter itself, the decompiled code is that interpreter, and the summary says `is_a_vm_itself`. `core/src/verdict/peel.rs`
 writes this code down as a script, with the values that the recording found at its beginning. The V8 test program runs and records it, and
 the lifter takes the next VM out: `c1 vm a.js code --layer 2`. It has no browser, so a value that is an object of the page stops it with the
 name of that value.
@@ -584,7 +585,7 @@ lacks it), those of MD4 and of BLAKE2. BLAKE2s and BLAKE3 are not told apart.
 
 ### What the VM is for
 
-`src/purpose.js` follows the objects of the browser through the steps, so `navigator.languages` is known by its name wherever the program
+`core/src/view/purpose.rs` follows the objects of the browser through the steps, so `navigator.languages` is known by its name wherever the program
 keeps it. The summary lists what was read and called, and says what the program looks like: `protection` (many things that differ between
 browsers, and a hash, a cipher or something sent), `readings` (the same, but neither was seen), `game` (it draws and never reads the picture
 back), `calculation` (nothing of the browser), or `unclear`. It is a guess with reasons, no proof. It does not look at whether the caller of
@@ -592,7 +593,7 @@ the VM sends its result. `sent` names the steps of the VM whose readings are in 
 
 ### What the VM held at every step
 
-`c1 vm <trace> values`, `state` and `value` show the data beside the code. `src/vm-states.js` keeps every write of every step in packed
+`c1 vm <trace> values`, `state` and `value` show the data beside the code. `core/src/walk/vm_states.rs` keeps every write of every step in packed
 arrays, in order and sorted by place, so a value at any step is found by halving and nothing is replayed. A run of 325,725 VM steps with
 1.4 million writes takes 35 MB. One state takes 0.1 ms, the changes since the step before 0.01 ms, since step 0 up to 23 ms. Reading the
 trace is what costs: 54 s for that run, 3 s for 16,295 steps. Formulas are made for as long as less than 60 % of the memory for the
@@ -606,19 +607,19 @@ analysis is in use; later steps have their state, and their formula is looked up
 - A cell that was read before anything wrote it counts as there from the beginning, also if its list was made later.
 - `here` compares within one run. Another call of the same function has other lists.
 
-`src/vm-roles.js` says what each value is: position, program, stack, registers, variables, memory, output, pointer, counter, key, handlers
+`core/src/view/roles.rs` says what each value is: position, program, stack, registers, variables, memory, output, pointer, counter, key, handlers
 or unknown. It counts how the formulas reach it, never a name: a list whose cells are named by operands holds registers, one that is reached
 at its moving end is a stack. Beside a stack, a list that is mostly moved and seldom calculated with holds variables. Each has its count.
 `strong` needs 95% of at least 8 uses, `likely` 60%. `--as '#17=stack,s0.4=position'` overrules it: position and program are chosen before
 the trace is cut into steps, the others change what the rest is taken for. Choices are not kept with the recording yet.
 
 The VM view of the C1 page (docs/INTERFACE.md) asks `src/vm-desk.js`. Below it, `new VmView(lifted, explained, { choices })` in
-`src/vm-view.js` has `meta`, `step(n)`, `changes(n, against)`, `near(from, to)` and `value(slot, n)`.
+`core/src/view/held.rs` has `meta`, `step(n)`, `changes(n, against)`, `near(from, to)` and `value(slot, n)`.
 
 ### Following a value
 
 `origin --step N --slot registers[46]` goes back over the formulas of the steps that made a value, `uses` forward to what it went into, and
-`sent` lists what reached the browser with the step that sent it. `src/vm-follow.js` links one write to the next, so each link gave exactly the
+`sent` lists what reached the browser with the step that sent it. `core/src/view/follow.rs` links one write to the next, so each link gave exactly the
 value that was seen. A search ends at a reading of the browser, a constant of the program, an input that was there from the beginning, a
 change from outside, or `unknown`. `argument2` stands for what the call of that step was given.
 
@@ -631,7 +632,7 @@ change from outside, or `unknown`. `argument2` stands for what the call of that 
   them only where a known formula fits what the step wrote; what a call gave there is taken from where it was put.
 - 100,000 instructions are followed at most, then the answer says `cut`.
 
-`src/vm-sent.js` joins this with `src/taint.js`, which follows the values of the whole page and counts the same steps of V8. A field that other
+`core/src/view/held.rs` joins this with `src/taint.js`, which follows the values of the whole page and counts the same steps of V8. A field that other
 code sends still names the steps of the VM that made the readings in it (`read_at`). For the 442 instructions behind the hash of
 `bench/browser-vms.js` the way back takes 12 ms, and it finds its nine readings and its input and nothing else.
 
@@ -735,7 +736,7 @@ recording with every step of V8. Until the browser writes one, a `.js` file is r
 - `--dispatcher 2` takes the next place that looks like a dispatcher, `--run 2` the next run of the VM, `--thread 2` the next thread.
 - `--more-ways` (`more_ways` for an agent): the code has the ways of its recorded input only and stops elsewhere. The trial with other
   inputs knows some that go elsewhere, so the script runs once more with the recorded input and up to 16 of these, and all runs are lifted
-  as one recording (`src/more-ways.js`). Run 1 stays the recorded one, and an answer says how many inputs were added. The wider program
+  as one recording (`core/src/trial/more_ways.rs`). Run 1 stays the recorded one, and an answer says how many inputs were added. The wider program
   has to give the recorded result and stand in the same trial, or it is not taken. In these runs only the input is changed: what counts
   steps in a trial would stand in the program. It needs a script that the V8 test program can run.
 - An agent gets everything that is made of the page's code in marked fields, and nothing from a recording with a hidden site.

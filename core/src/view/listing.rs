@@ -1,5 +1,4 @@
-//! How a VM is written down for a person: values, and the program as rows. The same as listingRows() and valueText() in
-//! src/vm-listing.js. All texts can hold what a page wrote.
+//! How a VM is written down for a person: values, and the program as rows. All texts can hold what a page wrote.
 
 use super::opcodes::{self, Shown};
 use super::out::{Out, Record};
@@ -39,7 +38,7 @@ pub struct Row {
     pub short: String,
     pub count: usize,
     pub is_explained: bool,
-    /// What was not worked out, see src/open-parts.js
+    /// What was not worked out, see decompile/open_parts.rs
     pub open: Vec<String>,
     pub next: Vec<Next>,
 }

@@ -1,5 +1,7 @@
 //! Which calls can change a list without a write that shows in the trace, and which lists are still what the literal
-//! made that they come from: `changerOf` of src/moved-handlers.js, and src/copied-lists.js.
+//! made that they come from. A list that one literal made, such as `const program = [1, 7, 2]` in a function that is
+//! called more than once, holds the same each time as long as nobody writes into it, also where a recording read only
+//! one of them.
 
 use super::node::{Call, Kind, N, NONE};
 use super::place::{Holder, Table};

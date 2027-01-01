@@ -1,6 +1,6 @@
 //! The script of a recording with another input in it: a few words are put into the function that takes the input, into
-//! the loop of the interpreter and in front of what that function gives. Nothing else of the script changes. The same
-//! as src/trial-source.js, and src/count-steps.js, which ends a run after a number of steps.
+//! the loop of the interpreter and in front of what that function gives. Nothing else of the script changes. So
+//! does src/count-steps.js, which ends a run after a number of steps.
 
 use crate::repairs;
 use crate::source::lexer::{Word, Words};

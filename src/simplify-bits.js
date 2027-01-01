@@ -18,7 +18,7 @@ const OPERATORS = 3; // In the formulas that are built
 const GUESSES = 6; // That may be refuted before a part is left as it is
 const LARGEST = 400; // Parts of a formula that is looked at as a whole
 
-export const sizeOf = (f) => (f[0] === 'var' || f[0] === 'num' ? 1 : inside(f).reduce((n, g) => n + sizeOf(g), 1));
+const sizeOf = (f) => (f[0] === 'var' || f[0] === 'num' ? 1 : inside(f).reduce((n, g) => n + sizeOf(g), 1));
 
 const TWO = ['+', '-', '^', '&', '|', '*', '<<', '>>>', '>>', 'imul'];
 const COMMUTES = new Set(['+', '^', '&', '|', '*', 'imul']);

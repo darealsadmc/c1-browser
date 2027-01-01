@@ -1,6 +1,5 @@
 //! Follows a value of a VM through the instructions of its program: back to what it was made of, and forward to what it
 //! was used for. Every link is a formula that gave exactly the value that was seen, or it is told as unknown.
-//! src/vm-follow.js.
 //!
 //! A node is one write of one place by a part of a step. A step has parts when its handler has loops of its own.
 

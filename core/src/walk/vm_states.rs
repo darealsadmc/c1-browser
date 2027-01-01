@@ -1,5 +1,9 @@
-//! What a VM held at every step of its runs: src/vm-states.js. Every write stands once, in the order it happened, and
-//! once more sorted by place, so what a place held at any step is found by halving.
+//! What a VM held at every step of its runs. Not one object for each step: every write stands once in packed arrays, in
+//! the order it happened, and once more sorted by place, so what a place held at any step is found by halving.
+//!
+//! A place is a cell of an object, `17.3`, a variable that functions share, `c4.2` (scope 4, slot 2), or a register of
+//! a function of the interpreter in one run, `0:f3.r4`. What was seen at a place before anything wrote there counts as
+//! there from the beginning.
 
 use super::list_changes::{Known, MOST_GONE};
 use super::names::PlaceName;

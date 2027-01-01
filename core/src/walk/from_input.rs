@@ -1,5 +1,7 @@
-//! Which values of an interpreter came in, or were made of something that came in: src/from-input.js, where the rules
-//! are explained. The program of the VM can come in the same way and does not count.
+//! Which values of an interpreter came in, or were made of something that came in: what a function was called with
+//! before the VM began, everything in such an object, what is calculated from it, and what is found with it. The
+//! program of the VM can come in the same way and does not count. What an input only decides, by a branch, is not
+//! followed.
 
 use super::book::Book;
 use super::node::{Op, N, NONE};

@@ -1,5 +1,4 @@
-//! What a place holds all the time stands in the code itself, and a question that always has the same answer goes. The
-//! same as settle() and usedOtherwise() of src/decompile.js and withoutKnownMethods() of src/known-methods.js.
+//! What a place holds all the time stands in the code itself, and a question that always has the same answer goes.
 
 use super::places::Places;
 use super::{Block, End, Function, Statement};

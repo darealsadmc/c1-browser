@@ -1,5 +1,5 @@
-//! Places that look like the dispatcher of a VM by what they do: the same as what `callSites` and `callSitesText` of
-//! src/call-sites.js give.
+//! Places that look like the dispatcher of a VM by what they do, as rows and as a text for a
+//! person. walk/call_sites.rs finds them.
 
 use super::moments::digits;
 use super::out::{Out, Record};

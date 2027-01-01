@@ -1,5 +1,5 @@
 //! The program of a VM as blocks for a drawn graph: instructions that only follow each other stand in one block, and an
-//! edge is a way from the last instruction of one to the first of another. The same as src/vm-blocks.js.
+//! edge is a way from the last instruction of one to the first of another.
 
 use super::listing::Row;
 use super::out::{Out, Record};

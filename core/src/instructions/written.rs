@@ -1,6 +1,6 @@
-//! Operands that the program writes itself while it runs: `C[a] = r[2] + 3`, where C[a] is an operand of the instruction
-//! behind it. Such a number is another one in each round, so it is no part of the instruction. It stays what it is in
-//! the script, a read of the list. The same as src/written-operands.js.
+//! Operands that the program writes itself while it runs: `C[a] = r[2] + 3`, where C[a] is an operand of the
+//! instruction behind it. Such a number is another one in each round, so it is no part of the instruction. It stays
+//! what it is in the script, a read of the list.
 //!
 //! Only where it is used as a value and nothing else. One that picks a register, a way or an address makes another
 //! instruction of it, and each of those is a version of its own.

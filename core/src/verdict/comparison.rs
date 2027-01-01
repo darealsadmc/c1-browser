@@ -1,5 +1,4 @@
-//! What the recording says that a run gave, as JavaScript that compares it with what a decompiled program gives. The
-//! same as `Comparison` and recorded() of src/recorded-result.js.
+//! What the recording says that a run gave, as JavaScript that compares it with what a decompiled program gives.
 //!
 //! It is closed: every value ends in a rule that checks all of it, or in a gap.
 

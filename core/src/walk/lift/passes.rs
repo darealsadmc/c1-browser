@@ -1,4 +1,4 @@
-//! The two walks of a lift, `liftWith` of src/lift.js: which variable is the program counter shows only after some
+//! The two walks of a lift: which variable is the program counter shows only after some
 //! steps, but the first step needs it too. And what the second one gives.
 
 use super::super::cutting::{with_loop_around, Began};

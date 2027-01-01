@@ -1,6 +1,6 @@
-//! Texts that a program builds letter by letter: `t = []; t.push("a"); t.push("b"); x = t.join("")` and
-//! `s = ""; s += "a"; s += "b"`. In the code they stand as one text. Only within one block, where every step runs, and
-//! only if nothing else can see the list or the text half done. The same as src/letters-together.js.
+//! Texts that a program builds letter by letter: `t = []; t.push("a"); t.push("b"); x = t.join("")` and `s = ""; s +=
+//! "a"; s += "b"`. In the code they stand as one text. Only within one block, where every step runs, and only if
+//! nothing else can see the list or the text half done.
 
 use super::places::Places;
 use super::{made_of, Block, End, Function, Statement};
@@ -100,7 +100,11 @@ impl Places<'_> {
                 mentions = self.mentions_in(functions);
             }
         }
-        if self.drop_unseen(functions, Some(&texts), &now) && texts.is_empty() { shorten(self, functions) } else { now }
+        if self.drop_unseen(functions, Some(&texts), &now) && texts.is_empty() {
+            shorten(self, functions)
+        } else {
+            now
+        }
     }
     fn mentions_in(&mut self, functions: &[Function]) -> Mentions {
         let mut all = Mentions::new();
@@ -123,8 +127,7 @@ impl Places<'_> {
             }
             let Some(length) = self.length_made(made.f) else { continue };
             let list = made.to;
-            let own: Vec<Statement> =
-                b.body[n + 1..].iter().filter(|s| self.count(s.to, list) > 0).cloned().collect();
+            let own: Vec<Statement> = b.body[n + 1..].iter().filter(|s| self.count(s.to, list) > 0).cloned().collect();
             if own.is_empty() || own.iter().any(|s| !is_plain(s)) {
                 continue;
             }
@@ -182,7 +185,11 @@ impl Places<'_> {
         }
         let count = values.len();
         let is_whole = made <= count as f64 && length.is_none_or(|v| matches!(v, Val::Number(n) if n == count as f64));
-        if is_whole { (0..count).map(|n| values.get(&n).copied()).collect() } else { None }
+        if is_whole {
+            (0..count).map(|n| values.get(&n).copied()).collect()
+        } else {
+            None
+        }
     }
     fn join_lists(&mut self, b: &mut Block, mentions: &Mentions) -> bool {
         let mut is_changed = false;

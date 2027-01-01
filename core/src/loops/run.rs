@@ -808,9 +808,8 @@ pub fn is_looked_at(all: &mut Formulas, list: F, calls: &[Call], tables: &mut dy
         return true;
     }
     // A read that failed, `null[x]`, is a step and looks at nothing.
-    let runs_nothing = |all: &Formulas, call: &Call| {
-        call.marks.is_tried && matches!(all.kind(call.f), Kind::CELL | Kind::GLOBAL)
-    };
+    let runs_nothing =
+        |all: &Formulas, call: &Call| call.marks.is_tried && matches!(all.kind(call.f), Kind::CELL | Kind::GLOBAL);
     calls.iter().any(|call| !is_making(all, call.f) && !runs_nothing(all, call)) && !tables.is_kept(all, list)
 }
 /// Whether a call gets an object itself, and not only something that lies in it
@@ -838,7 +837,7 @@ fn length_of(all: &mut Formulas, list: F) -> F {
     let length = all.constant(Val::Text(length));
     all.make_as(Kind::CELL, &[Item::Formula(list), Item::Formula(length)])
 }
-/// Whether it is an entry of what was read from the program, as `isEntry` of src/operands.js says
+/// Whether it is an entry of what was read from the program
 fn is_operand(all: &Formulas, f: F) -> bool {
     let (Some(object), Some(key)) = (all.part(f, 0), all.part(f, 1)) else { return false };
     let is_read = matches!(all.kind(object), Kind::OP | Kind::NEXT | Kind::AT | Kind::OPCODE);

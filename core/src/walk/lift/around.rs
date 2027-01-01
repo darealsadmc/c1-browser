@@ -1,5 +1,5 @@
-//! What lay around a program when it began, also where no instruction read it: `lists`, `variables`, `setUp` and
-//! `addressed` of the runs in src/lift.js. The code of a program says with it what its functions begin with.
+//! What lay around a program when it began, also where no instruction read it. The code of a program says with it what
+//! its functions begin with.
 
 use super::super::before_run::Spot;
 use super::super::names::PlaceName;

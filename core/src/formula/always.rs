@@ -1,6 +1,5 @@
 //! Questions that have the same answer whatever they ask about: `(x * x + x) % 2 === 0`. Junk code is full of them, so
 //! that a program seems to have ways that it never goes. Here such an answer is proven, by trying every value there is.
-//! The same as src/always.js.
 
 use super::evaluate::Moment;
 use super::kind::Kind;

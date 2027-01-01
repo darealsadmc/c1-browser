@@ -1,10 +1,8 @@
 //! What c1-compare reads of a lift: test/told-lifts.js writes one in each line.
 
-use crate::{formula, name_of, read_to, told, value, Told, DEEPEST};
+use crate::{formula, value, Told};
 use c1_core::before::{Before, Object, Passed, Put};
-use c1_core::explain::{explain, Way};
-use c1_core::formula::text::quoted;
-use c1_core::formula::{Formulas, F};
+use c1_core::formula::Formulas;
 use c1_core::ir::json::Json;
 use c1_core::lifted::{
     each_once, Alias, Beside, Called, Caller, Copy, Ends, Entries, Form, Gave, Held, Id, Key, Kind, Lifted, Made,
@@ -428,82 +426,4 @@ pub fn lifted(all: &mut Formulas, json: &Json) -> Told<Lifted> {
         });
     }
     Ok(one)
-}
-
-fn asked(all: &mut Formulas, conditions: &[(F, bool)]) -> String {
-    let each: Vec<String> = conditions.iter().map(|(f, answer)| format!("[{},{answer}]", told(all, *f))).collect();
-    format!("[{}]", each.join(","))
-}
-fn named(all: &mut Formulas, names: impl Iterator<Item = Id>) -> String {
-    let mut names: Vec<String> = names.map(|name| quoted(&name_of(all, name))).collect();
-    names.sort();
-    format!("[{}]", names.join(","))
-}
-fn told_way(all: &mut Formulas, w: &Way) -> String {
-    let end = |all: &mut Formulas, ends| match ends {
-        Ends::Loop(id) => quoted(&name_of(all, id)),
-        Ends::Returns(f) => format!("[{}]", told(all, f)),
-        Ends::Open => "null".into(),
-    };
-    let ending = if matches!(w.ending, Ends::Returns(_)) { "true".into() } else { end(all, w.ending) };
-    let effects: Vec<String> = w
-        .effects
-        .iter()
-        .map(|e| match (e.target, e.place) {
-            (Some((object, key)), _) => format!("[[{},{}],{}]", told(all, object), told(all, key), told(all, e.f)),
-            (_, Place::Variable(name)) => format!("[{},{}]", quoted(&name_of(all, name)), told(all, e.f)),
-            _ => "\"nowhere\"".into(),
-        })
-        .collect();
-    let calls: Vec<String> = w.calls.iter().map(|f| told(all, *f)).collect();
-    let maybe = |all: &mut Formulas, f: Option<F>| f.map_or("null".to_owned(), |f| told(all, f));
-    format!(
-        "[{},{},{},{},{},{ending},[{}],[{}],{},{},{},{},{},{}]",
-        w.shape.map_or("null".to_owned(), |n| n.to_string()),
-        quoted(&name_of(all, w.path)),
-        asked(all, &w.conditions),
-        asked(all, &w.split),
-        asked(all, &w.assumes),
-        effects.join(","),
-        calls.join(","),
-        maybe(all, w.next),
-        end(all, w.ends),
-        maybe(all, w.here),
-        w.count,
-        w.is_proven,
-        w.open
-    )
-}
-pub fn explained(all: &mut Formulas, line: &str) -> Told<()> {
-    let lifted = lifted(all, &read_to(line, DEEPEST)?)?;
-    let one = explain(all, &lifted);
-    let mut opcodes = Vec::new();
-    for o in &one.opcodes {
-        let mut blocks = Vec::new();
-        for (at, ways) in &o.blocks {
-            let ways: Vec<String> = ways.iter().map(|w| told_way(all, w)).collect();
-            blocks.push(format!("[{},[{}]]", quoted(&name_of(all, *at)), ways.join(",")));
-        }
-        let name = quoted(&name_of(all, o.opcode));
-        opcodes.push(format!("[{name},{},{},[{}]]", o.count, o.is_explained, blocks.join(",")));
-    }
-    let mut keys: Vec<String> = Vec::new();
-    for key in &one.operands.keys {
-        keys.push(match *key {
-            c1_core::explain::operands::Holder::Variable(name) => quoted(&name_of(all, name)),
-            c1_core::explain::operands::Holder::Entry(object, key) => {
-                format!("[{},{}]", told(all, object), told(all, key))
-            }
-        });
-    }
-    keys.sort();
-    let constants = named(all, one.operands.constants.iter().copied());
-    let lasting = named(all, one.state.lasting.iter().copied());
-    println!(
-        "{{\"opcodes\":[{}],\"keys\":[{}],\"constants\":{constants},\"entries\":{},\"lasting\":{lasting}}}",
-        opcodes.join(","),
-        keys.join(","),
-        one.operands.has_entries
-    );
-    Ok(())
 }

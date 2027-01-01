@@ -1,5 +1,5 @@
 //! Functions of a VM's program that run the interpreter again, and where they are made and called. All runs that began
-//! at the same address are one function. The same as `Guests` in src/guests.js, without the runs of other recordings.
+//! at the same address are one function.
 
 use super::beginning::in_time;
 use super::block::{Called, Guests};
