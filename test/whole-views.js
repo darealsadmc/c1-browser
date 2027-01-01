@@ -7,6 +7,7 @@ import { wholeQuestion } from '../src/core.js';
 import { explain } from '../src/explain.js';
 import { findDispatch, lift } from '../src/lift.js';
 import { stepsOf } from '../src/shadow.js';
+import { stepOf } from '../src/vm-sent.js';
 import { VmView } from '../src/vm-view.js';
 import { programOf } from './core.js';
 
@@ -25,6 +26,7 @@ function answerOf(view, [what, ...of]) {
     return meta;
   }
   if (what === 'step') return view.step(of[0], { open: of[1], after: of[2], cells: of[3] });
+  if (what === 'going on') return of[0].map((at) => stepOf(view, at));
   if (what === 'value') return view.value(of[0], of[1], { after: of[2], limit: of[3] });
   return view[what](...of);
 }
@@ -43,6 +45,8 @@ function questionsFor(view) {
   const { length } = view.states;
   const at = [...new Set(Array.from({ length: STEPS }, (_, n) => Math.floor((n * length) / STEPS)).concat(length - 1))];
   const asked = [['meta'], ['near', 0, 40], ['near', Math.max(0, length - 20), length + 5]];
+  const until = view.states.step(length - 1).at * 1.02;
+  asked.push(['going on', Array.from({ length: 200 }, (_, n) => Math.floor((n * until) / 199))]);
   for (const [k, n] of at.entries()) {
     const { values } = view.step(n);
     const objects = values.flatMap(({ object }) => (object && object < FIRST_BOX ? [object] : []));

@@ -2,8 +2,9 @@
 //! came from and what became of it. Nothing is made before it is asked for, and a list is only read as far as it is
 //! shown. src/vm-view.js.
 //!
-//! Steps count from 0 through all runs. A slot is `#17.3` for a cell of object 17, `#17` for all of it, or the name of a
-//! variable of the interpreter, such as `s0.4`, as it was in the run of that step. All texts can hold what a page wrote.
+//! Steps count from 0 through all runs. A slot is `#17.3` for a cell of object 17, `#17` for all of it, or the name of
+//! a variable of the interpreter, such as `s0.4`, as it was in the run of that step. All texts can hold what a page
+//! wrote.
 
 use super::follow::{place_of_variable, Follower, Found, How as Went, Link};
 use super::moments::{apart, digits, At, Moments};
@@ -479,6 +480,21 @@ impl View {
         let role = self.roles.iter().find(|role| role.slot == slot).map_or("unknown", |role| role.role);
         (slot, role)
     }
+    /// Which step was going on at a step of V8, for what follows the values of the whole script. Nothing if other code
+    /// of the page ran. A run stands still while one of its instructions calls something, so the innermost run is the
+    /// one that did it. `stepOf()` of src/vm-sent.js
+    pub fn going_on(&self, at: f64) -> Option<usize> {
+        let states = &self.moments.held().states;
+        let n = states.step_at(at)?;
+        let mut run = states.run(n) as usize;
+        loop {
+            let of = &self.moments.lifted.runs[run];
+            if at <= of.time.1 {
+                return (0..=n).rev().find(|n| states.run(*n) as usize == run);
+            }
+            run = of.caller.as_ref()?.run;
+        }
+    }
     /// Rows for a time line: how deep the runs are nested, and how many places each step wrote
     pub fn near(&self, all: &mut Formulas, from: usize, to: usize) -> Out {
         let states = &self.moments.held().states;
@@ -506,7 +522,8 @@ impl View {
         let value = match (states.value(id, n), states.following(id, n)) {
             (Some(v), _) => self.show(all, v, LONGER),
             (None, None) => UNSEEN.encode_utf16().collect(),
-            // Something changed the place, or nobody looked at it before. A later value is never told as the one of now.
+            // Something changed the place, or nobody looked at it before. A later value is never told as the one of
+            // now.
             (None, Some(next)) => {
                 let how = if next.how == How::Outside { "read" } else { "written" };
                 let mut text: Vec<u16> =
