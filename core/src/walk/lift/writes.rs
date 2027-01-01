@@ -251,6 +251,12 @@ impl Lift<'_> {
         let is_scope = s.what(of) == Some(What::Scope);
         let is_away = self.is_away(s);
         if self.step.is_none() {
+            // What the script puts into a variable before it reads it is not what the VM left there.
+            if let Some(ended) = self.ended.filter(|_| is_scope && crate::repairs::are_on()) {
+                if let Some(name) = self.name_of_cell(s, object, key) {
+                    self.runs[ended].written.remove(&At::Variable(name));
+                }
+            }
             self.was_busy(s);
             let is_said = |this: &mut Self, s: &mut State| {
                 !this.inputs.is_open(s, node) && this.inputs.is_said(s, node) && !this.is_unsaid(s, node)

@@ -84,7 +84,7 @@ impl Lift<'_> {
             stretch.seen.iter().copied().chain(stretch.writes.iter().map(|(at, w)| (at, *w))).collect();
         for (at, write) in writes {
             let Write { node, target, v, since, is_handler, is_seen, .. } = write;
-            if target.is_some() || self.is_of_page(at) {
+            if target.is_some() || self.is_of_page(at) || (self.is_variable(at) && !is_position(at)) {
                 self.run_mut().written.insert(at);
             }
             let is_number = matches!(v, Val::Number(_));
@@ -298,6 +298,10 @@ impl Lift<'_> {
     fn is_of_page(&self, at: At) -> bool {
         let At::Variable(name) = at else { return false };
         self.run().scopes.get(name) == Some(&super::super::place::GLOBAL)
+    }
+    /// Whether several functions of the script can use it
+    fn is_variable(&self, at: At) -> bool {
+        matches!(at, At::Variable(name) if self.run().scopes.has(name)) && crate::repairs::are_on()
     }
     /// What `list[4]` and `object.name` are called as a place of the interpreter
     pub(super) fn name_of_cell(&mut self, s: &mut State, object: N, key: N) -> Option<PlaceName> {

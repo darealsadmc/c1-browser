@@ -146,7 +146,7 @@ test('the ways of more inputs', { skip, timeout: 600_000 }, async () => {
   assert.equal(vm.core.ask('step', 0).address, wider.lifted.steps[0].pc, 'the wider one is open');
 });
 test('it says why there are no more ways', { skip, timeout: 300_000 }, async () => {
-  const [records] = await traceOf(VM);
+  const [records] = await traceOf(VM.replace(/\[0, 1000,.*?\]/, '[1, 1, 3, 0, 9, 2, 6]')); // x * x + 9
   const { choice, vm, runScript } = await bothOf(records);
   const trace = async (script) => (await traceOf(script))[0];
   const { why } = await moreWays(choice.chosen.trial, trace, runScript);
@@ -154,4 +154,17 @@ test('it says why there are no more ways', { skip, timeout: 300_000 }, async () 
   assert.ok(why);
   assert.equal(about.notWider, why);
   assert.equal(about.dispatch.number, 1);
+});
+// A script runs in a function for more inputs, and then `t` is a variable that the VM leaves its result in. Only the
+// core knows such a result.
+test('the ways of more inputs for a script with variables of its own', { skip, timeout: 300_000 }, async () => {
+  const [records] = await traceOf(VM);
+  const runScript = once();
+  const vm = await openVm(records, { runScript });
+  assert.ok(vm.about.reading.trial.left > 0);
+  const { about } = await widenVm(vm, { runScript, trace: async (script) => (await traceOf(script))[0] });
+  assert.equal(about.inputs, 1, about.notWider);
+  assert.equal(about.reading.state, 'checked');
+  const { tried, same } = about.reading.trial;
+  assert.equal(same, tried);
 });
