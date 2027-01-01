@@ -325,3 +325,17 @@ show there. The rest are guards that change nothing, the limit of 50,000 values,
 Two things differ on purpose. A BigInt is written with its `n`, and a name such as `007` in quotes (#625, #626).
 `test/core-script.test.js` compares the rest, with programs that are given bytes, maps, long texts and functions. 134 of
 147 small faults in the JavaScript show there.
+
+`core/src/source` reads the text of scripts, which C1 does with the parser of prettier (acorn) today, and takes
+`src/scopes.js`: which variable each name means. The nodes have the names of ESTree. A group of `&&` that stands in
+brackets is kept as it was written, so `src/regroup.js` is not needed. `test/core-source.test.js` compares both on our
+own scripts, on 12,000 random ones of which about a third is right, and with `C1_SCRIPTS=<folder>` on others: of the
+10,984 test files of V8 all have the same tree. What differs on purpose:
+
+- `0x1000000000000081` gets the number that V8 makes of it. acorn adds up what was rounded digit by digit.
+- A module has no variable `await`.
+- `type` in `import … with { type: 'json' }` is no variable.
+- What stands in a regular expression is not checked, so it takes one that only a newer V8 knows.
+- It reads 30,000 brackets in each other, and acorn about 700.
+
+Nothing uses it yet.

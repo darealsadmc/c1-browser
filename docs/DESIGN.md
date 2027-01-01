@@ -201,7 +201,7 @@ and `diff` on the command line print for people and are not marked; agents shoul
 | Transport | one shared-memory ring per renderer, drained by the browser process | keeps probe overhead small; dropped records become gaps |
 | Store | SQLite for metadata, SHA-256 files for bodies | already working, and the fork writes to the same format |
 | Verbs, REPL, MCP server | Node, no dependencies | one implementation for people and models |
-| JS deobfuscation | Rust with the oxc parser, as a separate process | fast on large bundles; a crash cannot take the browser down |
+| JS deobfuscation | Rust with a parser of its own, `core/src/source`, in Node and in the page as WASM | fast on large bundles; no crates from outside |
 | UI | a WebUI page inside the browser (TypeScript and React, as Brave uses) | no separate desktop app, and portable to macOS and Linux |
 
 Source and build output live in `C:\src\c1`. Use `scripts\brave.cmd` for every brave-core command.

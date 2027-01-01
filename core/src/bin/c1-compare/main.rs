@@ -33,6 +33,8 @@
 //!
 //! c1-compare states FILE: what a VM held at every step, see states.rs.
 //!
+//! c1-compare trees FILE: reads scripts, see trees.rs.
+//!
 //! c1-compare verdict FILE: whether a lift is one of a VM, see verdicts.rs. `left`: what its runs left behind.
 //! `script`: its program as a script that runs by itself.
 //!
@@ -54,6 +56,7 @@ mod searches;
 mod settled;
 mod states;
 mod taint;
+mod trees;
 mod verdicts;
 mod whole;
 mod written;
@@ -726,11 +729,15 @@ fn main() -> ExitCode {
         "same-code" => same_code::told_all,
         "settled" => settled::told_all,
         "taint" => taint::told_all,
+        "scope" => trees::told_scopes_of_one,
+        "scopes" => trees::told_scopes,
+        "tree" => trees::told_one,
+        "trees" => trees::told_all,
         "written" => written::told_all,
         _ => {
             eprintln!(
                 "c1-compare before|formulas|flow|frames|loops|explain|keys|instructions|lift|one-name|regexp|algorithms|\
-                 pops|said|same-code|settled|states|taint|written FILE"
+                 pops|said|same-code|scope|scopes|settled|states|taint|tree|trees|written FILE"
             );
             return ExitCode::FAILURE;
         }
