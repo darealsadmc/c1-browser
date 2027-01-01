@@ -127,7 +127,8 @@ fn close(graph: &mut impl Graph, circle: &[Entry], open: &HashMap<Of, usize>, fi
         from = n + 1;
         let Entry { of, inputs, .. } = &circle[n];
         let set = join(graph, *of, inputs);
-        if set != graph.store().known(*of).unwrap_or(Set::EMPTY) {
+        let store = graph.store();
+        if !store.sets.is_same(set, store.known(*of).unwrap_or(Set::EMPTY)) {
             left.extend(&users[n]);
         }
         graph.store().know(*of, set);

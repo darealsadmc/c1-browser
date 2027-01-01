@@ -202,7 +202,8 @@ functions changed. Everything else is `unknown: ...`, with what it is: a field o
   shows such a dependency: change the reading in a replay and see what moves (`c1 what-if`). `(r ? x : y).a = 9` is one too: whether `x.a` is
   the 9 is not told, and neither is what chose the list in `(r ? l[0] : l[1])[0]`.
 - **How many there are.** `Array.from({ length: r })` or `text.split(/\d/)` can give more or fewer pieces with another reading. That is a
-  decision too: the commas that `join` puts between them have no source.
+  decision too: the commas that `join` puts between them have no source. The same for the place of a letter: which one `text[4]` is can
+  depend on how long the pieces before it are, and only the piece it was found in is named.
 - **Texts longer than 1,024 characters** that a script makes while it runs are not in the trace whole. They get all sources, unsplit.
 - **WebCrypto, workers and WASM.** What comes out of them has the sources of what went in only when both ends are in the same call. Messages
   between threads are not followed yet.

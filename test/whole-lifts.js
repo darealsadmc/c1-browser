@@ -8,12 +8,13 @@ import { liftQuestion } from '../src/core.js';
 import { decodersOf } from '../src/decoders.js';
 import { findDispatch, lift } from '../src/lift.js';
 import { stepsOf } from '../src/shadow.js';
+import { LOST } from '../src/vm-states.js';
 import { programOf, tablesOf } from './core.js';
 import { liftOf, valueOf } from './told-lifts.js';
 
 // What has no order
 const SETS =
-  'code arrays plain copied handlers listed sites names spoken globals originals makers own workedOut constants unsaid said named ahead known reads began aside evaluated lacks kinds collections unseen'.split(
+  'code arrays plain copied handlers listed sites names spoken globals originals makers own workedOut constants unsaid said named ahead known reads began aside evaluated lacks kinds collections unseen madeBefore'.split(
     ' ',
   );
 /** With everything in an order that does not depend on who found it first */
@@ -46,7 +47,7 @@ export function differences(a, b, most = 5, at = '') {
 // that V8 gave. Where they begin is not the same on both sides, so each gets its place among those that are named.
 function sameBoxes(json, from, until) {
   const BOX = /("o":|"|\[)(\d{10})(?=[,.}"])/g; // An object, a name, or the beginning of either
-  const LISTS = /(?<="(?:arrays|plain|copied|listed|code|handlers|given)":\[)[\w,]+/g;
+  const LISTS = /(?<="(?:arrays|plain|copied|listed|code|handlers|given|madeBefore)":\[)[\w,]+/g;
   const found = [...json.matchAll(BOX)].map(([, , id]) => id);
   found.push(...[...json.matchAll(LISTS)].flatMap(([ids]) => ids.split(',')));
   const all = new Set(found.map(Number).filter((id) => id >= from && id < until));
@@ -68,27 +69,46 @@ const besideOf = (lifted) => ({
     ...[during.step, `${during.opcode}`, during.pc],
   ]),
 });
+// What the VM held: every place with all that was written there, and all places at a few steps
+function heldOf({ states }) {
+  const told = (v) => (v === LOST ? null : [valueOf(v, true)]);
+  const known = (one) => (one ? told(one.v) : null);
+  const byOf = ({ by }) => (by ? [by.name, by.code?.number ?? -1] : []);
+  const write = (one) => one && [one.step, told(one.v), one.how, ...byOf(one)];
+  const { length } = states;
+  const steps = Array.from({ length }, (_, n) => states.step(n));
+  const places = states.places.map(({ key, name, run, first, seen = -1 }, id) => [
+    ...[key, name, run, seen, first < 0 ? null : told(states.beginning(id))],
+    ...[known(states.end(id)), write(states.writer(id, length - 1)), [...states.history(id)].map(write)],
+  ]);
+  const at = Array.from({ length: Math.min(length, 8) }, (_, n) => Math.floor((n * length) / 8));
+  return {
+    steps: steps.map(({ pc, kind, run, at }) => [pc, String(kind), run, at]),
+    places,
+    asked: at.map((n) => [n, places.map((_, id) => known(states.value(id, n)))]),
+  };
+}
 const hasSumsIn = (records) => stepsOf(records).length > LONG;
-/** The lift of the JavaScript, or null */
-export function mineOf(records, dispatch = findDispatch(records)) {
-  const lifted = dispatch && lift(records, { dispatch });
+/** The lift of the JavaScript, or null. `how`: { formulas }, how many instructions get some */
+export function mineOf(records, how = {}, dispatch = findDispatch(records)) {
+  const lifted = dispatch && lift(records, { dispatch, ...how });
   const hasSums = hasSumsIn(records);
-  const text = lifted && liftOf(lifted, { beside: besideOf(lifted) }, { hasSums, hasBig: true });
+  const text = lifted && liftOf(lifted, { beside: besideOf(lifted), held: heldOf(lifted) }, { hasSums, hasBig: true });
   return text && inOrder(JSON.parse(sameBoxes(text, 3e9, 4e9)));
 }
 /**
  * { mine, other }: the lift of the JavaScript and the one of the core. `other.fault`: why there is none. `isByCalls`:
- * from the first call that looks like the one that runs the handlers.
+ * from the first call that looks like the one that runs the handlers. The others as mineOf() has them.
  */
-export function both(records, { isByCalls = false } = {}) {
+export function both(records, { isByCalls = false, ...how } = {}) {
   const places = isByCalls ? callSites(records).map((place) => dispatchFrom(place, records)) : [];
-  const mine = isByCalls ? mineOf(records, places.find(Boolean) ?? null) : mineOf(records);
+  const mine = isByCalls ? mineOf(records, how, places.find(Boolean) ?? null) : mineOf(records, how);
   const folder = mkdtempSync(path.join(tmpdir(), 'c1-whole-'));
   try {
     const [question, steps, lines, tables] = ['question', 'steps', 'lines', 'tables'].map((name) =>
       path.join(folder, name),
     );
-    writeFileSync(question, liftQuestion(records, decodersOf(records)));
+    writeFileSync(question, liftQuestion(records, decodersOf(records), how));
     writeFileSync(steps, stepsOf(records));
     if (isByCalls) writeFileSync(tables, tablesOf(records));
     writeFileSync(

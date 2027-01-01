@@ -7,7 +7,7 @@ import '../src/formula.js';
 import { calculate, codesOf, OTHER, Shadow, stepsOf } from '../src/shadow.js';
 import { StepCheck } from '../src/step-check.js';
 import { traceOf } from '../src/step-traces.js';
-import { skip } from './hook.js';
+import { skip } from './with-big-ints.js';
 
 const HUGE = 1n << 16000n;
 

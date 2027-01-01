@@ -41,6 +41,17 @@ async function originsOf(source) {
   );
 }
 
+test('who put a field into a text that grew piece by piece', { skip }, async () => {
+  const found = await originsOf(`let s = '{"a":"' + Math.random();
+for (let n = 0; n < 700; n++) s += 'x';
+function add() { s += Math.random(); }
+s += '","r":';
+add();
+Symbol.for(s + '}');`);
+  const { text: _, ...r } = found.get('r');
+  assert.deepEqual(r, { from: ['Math.random value 1x by add'], put: 'add < the script' });
+});
+
 test('who read it and who wrote it into the object, through a coding of the script and a form', { skip }, async () => {
   const found = await originsOf(`${PACK}
 function clock() { return Date.now(); }

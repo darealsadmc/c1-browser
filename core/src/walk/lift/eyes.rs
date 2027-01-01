@@ -23,12 +23,11 @@ use super::writes::place_in;
 use super::{is_kept, Asked, At, Class, Head, Late, Lift, Look, Mark, Moving, Position, Rule, Stretch, Write};
 use crate::lifted::{self, is_it, Id};
 use crate::value::{Sign, Val};
-use std::collections::HashSet;
 use std::rc::Rc;
 
 const TABLE: f64 = 1073741823.0; // V8 first checks whether a number fits a jump table at all
+const MOST_MADE: usize = 10_000; // Objects of which is kept who made them
 const MOST_LOOKS: usize = 500_000; // Entries of lists that built-in functions got as a whole, in one run
-const MOST_PIECES: usize = 100; // Of a text that becomes code
 
 /// Who the program is, for those that ask it with nothing but the state of the walk
 pub(super) struct Asks {
@@ -608,33 +607,6 @@ impl Lift<'_> {
         }
         calls.into()
     }
-    // What picked a text that becomes code out of a list of texts, see `pickerOfText`
-    fn picker_of_text(&mut self, s: &State, texts: &[N]) -> Option<N> {
-        let (mut left, mut seen) = (texts.to_vec(), HashSet::new());
-        let is_text = |v: Val| matches!(v, Val::Text(_) | Val::Cut(_));
-        while seen.len() < MOST_PIECES {
-            let node = left.pop()?;
-            if node == NONE || !seen.insert(node) {
-                continue;
-            }
-            if s.nodes.get(node).op != Op::Cell {
-                left.extend(s.nodes.args(node));
-                continue;
-            }
-            let object = s.nodes.arg(node, 0);
-            if !is_text(s.v(node)) || is_text(s.v(object)) {
-                continue;
-            }
-            if let Some(picker) = picker_of(s, node).or_else(|| picker_of(s, object)) {
-                if !self.selections.paths.reads(s, picker).is_empty() {
-                    return Some(picker);
-                }
-            }
-            left.push(s.nodes.get(node).from);
-        }
-        None
-    }
-
     // ---- Calls that lead out of the VM
     // A getter or a setter under a name of the program. What else is read or written there is a step as well then: the
     // code of the handler says no more than `object[key]`.
@@ -911,11 +883,12 @@ impl Eyes for Lift<'_> {
                 self.unclear.add(node);
             }
             // Whether the instruction itself took away what was there. What it finds behind that says nothing of before.
-            let is_gone = matches!((at, stretch.shorter.get(&id)), (Val::Number(at), Some(from)) if at >= *from);
+            let is_gone = matches!((at, stretch.shorter.get(id)), (Val::Number(at), Some([from, _])) if at >= *from);
             if is_gone && matches!(s.v(node), Val::Undefined) {
                 self.taken_away.add(node);
             }
         }
+        self.saw(s, [of, at, s.v(node)], false);
         if self.is_before() {
             self.inputs.load(s, node, object);
         }
@@ -1040,7 +1013,7 @@ impl Eyes for Lift<'_> {
                 self.beside.evaluated.insert(text);
             }
         }
-        if let Some(picker) = self.picker_of_text(s, nodes) {
+        if let Some(picker) = self.selections.paths.picker_of_text(s, nodes) {
             if self.offer(s, Kind::Text, picker) {
                 return self.picked(s, NONE, NONE);
             }
@@ -1146,6 +1119,11 @@ impl Eyes for Lift<'_> {
     }
     // An object of constants in a literal has no number until it is read.
     fn numbered(&mut self, s: &mut State, was: Val, v: Val) {
+        if let (Some(from), Some(to)) = (s.id_of(was), s.id_of(v)) {
+            if let Some(frame) = self.made_in.remove(&from) {
+                self.made_in.insert(to, frame);
+            }
+        }
         let (Some(from), Some(to), Some(stretch)) = (s.id_of(was), s.id_of(v), &mut self.stretch) else { return };
         stretch.ends.numbered(from, to);
         let writes = std::mem::take(&mut stretch.writes);
@@ -1170,10 +1148,16 @@ impl Eyes for Lift<'_> {
         if self.step.is_none() {
             self.was_busy(s);
         }
+        self.changed_by(s, node);
         self.copied.call(s, node);
         if self.stretch.is_some() && !is_outside {
             let site = self.site(s);
             self.about.literals.made(s, node, site);
+        }
+        if self.step.is_none() && is_fresh && self.made_in.len() < MOST_MADE {
+            if let (Some(id), Some(frame)) = (s.id_of(s.v(node)), s.top()) {
+                self.made_in.insert(id, frame.id);
+            }
         }
         if self.step.is_some() && is_fresh && matches!(call.kind, Made::Instance | Made::Function) {
             self.makes_object(s, node, call.kind);

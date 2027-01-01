@@ -191,6 +191,7 @@ impl Lift<'_> {
                 stretches: Vec::new(),
             },
         });
+        self.begins_step(pc, kind, run, s.steps);
         self.has_formulas = self.is_first || self.total < self.most_formulas;
         self.total += 1;
         self.stretch = Some(Stretch::new(None, None, HashMap::new()));
@@ -266,7 +267,9 @@ impl Lift<'_> {
         self.counter = self.upcoming;
         let frame = s.frames[outer].id;
         let all: Vec<(ValueName, N)> = self.outside.iter().collect();
+        let home = self.position_of(s, key, Moving::Fresh).map(|n| s.nodes.get(n).cell).filter(|cell| cell.is_some());
         let mut run = Run {
+            home,
             memory,
             kept: kept::Run {
                 program,
@@ -282,6 +285,7 @@ impl Lift<'_> {
             until: None,
             values,
             newest,
+            made: self.made_in.iter().filter(|(_, by)| **by == frame).map(|(id, _)| *id).collect(),
             before: s.newest,
             gave: Val::Undefined,
             got: Val::Undefined,

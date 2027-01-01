@@ -369,8 +369,8 @@ impl<'a> Lexer<'a> {
                 return wrong(from as u32, "a number has no digits");
             }
         } else {
-            // `017` is 15, and `019` is 19.
-            let is_old = first == letter('0') && second.is_ascii_digit();
+            // `017` is 15, and `019` is 19. Neither can have a `_`, also not right behind the 0.
+            let is_old = first == letter('0') && (second.is_ascii_digit() || second == b'_');
             self.digits(10, &mut text, !is_old)?;
             if is_old {
                 token.old = from as u32;

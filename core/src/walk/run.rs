@@ -403,13 +403,14 @@ impl<'a, E: Eyes> Walk<'a, E> {
                 self.state.ghosts -= 1;
                 continue;
             }
+            let last =
+                self.state.top().and_then(|f| f.last).map(|i| self.state.code.names[i.name as usize].text.as_str());
+            // It ended in the middle of something: that threw, and it is still this function that did it.
+            if !matches!(last, Some("Return" | "SuspendGenerator" | "Throw" | "ReThrow")) {
+                self.fails()?;
+            }
             let Some(mut gone) = self.state.frames.pop() else { break };
             self.state.ghosts = gone.ghosts;
-            let last = gone.last.map(|i| self.state.code.names[i.name as usize].text.as_str());
-            // It ended in the middle of something: that threw.
-            if !matches!(last, Some("Return" | "SuspendGenerator" | "Throw" | "ReThrow")) {
-                self.fails(Some(&gone))?;
-            }
             self.eyes.leave(&mut self.state, &mut gone);
             // What a generator gives when it stops is what the call gives.
             let is_given = matches!(last, Some("Return" | "SuspendGenerator"));
@@ -466,7 +467,7 @@ impl<'a, E: Eyes> Walk<'a, E> {
         let f = self.state.frame()?;
         let is_caught = last.is_some_and(|i| offset != f.next && !i.moves && between.is_none());
         if is_caught {
-            self.fails(None)?;
+            self.fails()?;
             let s = &mut self.state;
             // Behind `throw x` it is no question whether something was thrown, and it is known what.
             let (by, is_step) = s.thrown.map_or((NONE, false), |thrown| (thrown.node, thrown.is_step));

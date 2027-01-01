@@ -3,6 +3,7 @@
 
 use crate::formula::{Formulas, F};
 use crate::value::{text_of_number, CutText, Val};
+use crate::walk::vm_states::{PlaceId, States};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
@@ -201,6 +202,8 @@ pub struct Run {
     pub program: Option<u32>,
     /// The variable that is the program counter
     pub pc: Option<Id>,
+    /// Where the first position lay, if that was in a list
+    pub home: Option<Place>,
     pub things: Things,
     /// When it began and ended
     pub time: (f64, f64),
@@ -224,6 +227,8 @@ pub struct Run {
     pub values: Option<Vec<Val>>,
     /// The number of the newest object at that time
     pub newest: Option<u32>,
+    /// Lists and objects of constants that the function of the VM made before its first instruction
+    pub made: HashSet<u32>,
     /// The number of the newest object when it began itself
     pub before: Option<u32>,
     /// Variables in scopes, with the scope that each was found in
@@ -277,12 +282,20 @@ pub struct Beside {
     pub read: u64,
 }
 /// The place that picks the code of the next instruction
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Picker {
     /// The number of its function
     pub code: u32,
     /// How often it picked something
     pub count: u64,
+    /// How it picks: `table`, `switch`, `compare` or `text`
+    pub kind: &'static str,
+    /// How many different numbers picked something
+    pub opcodes: usize,
+    /// How it is named for a person, `switch:12:40`
+    pub site: String,
+    /// How many places there are that look like one, this one with them
+    pub places: usize,
 }
 /// What an object is, as the trace said it when it was seen first
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -307,6 +320,19 @@ impl Things {
             self.names.push(name);
         }
     }
+}
+/// How a place of the VM is called
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StatePlace {
+    /// `17.3` for an entry, `c4.2` for a variable that functions share, `0:f3.r4` for a register in run 0
+    pub key: Id,
+    /// As in the formulas
+    pub name: Place,
+}
+/// What the VM held at every step, also at those that have no formulas
+pub struct VmStates {
+    pub states: States<StatePlace>,
+    pub ids: HashMap<Id, PlaceId>,
 }
 pub struct Lifted {
     pub runs: Vec<Run>,
@@ -348,6 +374,10 @@ pub struct Lifted {
     pub is_pausing: bool,
     pub beside: Beside,
     pub picker: Picker,
+    /// The loops that are the one of the interpreter: the number of a function, and its first bytecode
+    pub heads: Vec<(u32, u32)>,
+    /// Nothing if somebody else than the lift made this
+    pub states: Option<VmStates>,
 }
 impl Lifted {
     /// All values of the recording in it

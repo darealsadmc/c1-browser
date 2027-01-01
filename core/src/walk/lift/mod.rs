@@ -11,6 +11,7 @@ mod formulas;
 mod order;
 pub(super) mod passes;
 mod select;
+mod states;
 mod writes;
 
 use super::before_run::{BeforeRun, Spot};
@@ -106,8 +107,7 @@ pub struct Chosen {
     pub is_kept: bool,
     pub is_pausing: bool,
     pub memories: Option<Rc<Lists>>,
-    pub site: u32, // The function that picks
-    pub count: u64,
+    pub picker: crate::lifted::Picker,
     pub by_call: Option<ByCall>,
 }
 /// A call that runs the handlers. The function that it calls is the opcode, and the address is what lies in the place
@@ -211,7 +211,8 @@ struct Stretch {
     makes: Vec<N>,         // Functions that were put into the list of handlers
     aside: Vec<(Place, Val, bool)>, // What functions of others wrote, and whether the code says it
     shortest: HashMap<Holder, f64>, // How long a list was when it was shortest, if anything took entries off
-    shorter: HashMap<Holder, f64>,  // The same for one that was made shorter
+    shorter: InOrder<Holder, [f64; 2]>, // The same for one that was made shorter, and how long it was before
+    changed: states::Changed,           // What a function of the language changed, for the states
     unnamed: HashSet<Holder>, // Objects that it wrote to under a name that nobody knows
     known: HashMap<F, Val>,
     reads: InOrder<At, Val>,
@@ -258,10 +259,12 @@ struct Run {
     parent: Option<Parent>,
     frame: u64,
     entry: f64,
+    home: Option<Place>, // Where the first position lay, if that was in a list
     from: u64,
     until: Option<u64>,
     values: Option<Vec<Val>>,
     newest: Option<Holder>,
+    made: Vec<Holder>,
     before: Holder,
     scopes: InOrder<PlaceName, Holder>,
     things: Things,
@@ -365,6 +368,7 @@ pub struct Lift<'r> {
     inside: HashMap<Holder, Vec<Holder>>, // The objects that were ever put into one
     part_of: Rc<HashMap<Holder, Program>>, // A list that is a piece of a program
     unsaid: HashSet<Holder>, // Objects that something was put into which another input or visit changes
+    made_in: HashMap<Holder, u64>, // Lists and objects of constants, and the call of a function that made each
     unproven: UnprovenNumbers,
     incoming: FromInput,
     units: Book<Unit>,
@@ -393,6 +397,7 @@ pub struct Lift<'r> {
     same_as: HashMap<PlaceName, N>,
     selections: select::Selections,
     moved: Moved,
+    holding: Option<Box<states::Holding>>, // What the VM held at every step, in the second pass
     /// What went wrong while a hook ran
     pub fault: Option<Fault>,
 }

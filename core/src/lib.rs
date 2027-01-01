@@ -15,6 +15,7 @@ pub mod source;
 pub mod steps;
 pub mod table;
 pub mod taint;
+pub mod trial;
 pub mod value;
 pub mod verdict;
 pub mod walk;
@@ -55,6 +56,11 @@ pub fn decoders(question: &[u8], host: &dyn Host) -> Result<Vec<u8>, Fault> {
 /// Says where the program of a VM picks the code that runs next.
 pub fn dispatcher(question: &[u8], host: &dyn Host) -> Result<Vec<u8>, Fault> {
     walk::search::dispatcher(question, host)
+}
+
+/// What a script handed to the outside, and where each piece of it came from.
+pub fn follow(question: &[u8], host: &dyn Host) -> Result<Vec<u8>, Fault> {
+    taint::follow::follow(question, host)
 }
 
 /// Places that look like the dispatcher of a VM by what they do. `tables` are those of `index`, and the question is that

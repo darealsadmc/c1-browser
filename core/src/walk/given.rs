@@ -9,6 +9,7 @@ use super::ways::{Site, Ways, Writers, ACC};
 use super::words::{What, Word, Words};
 use crate::fault::Fault;
 use crate::value::Val;
+use std::collections::HashMap;
 use std::rc::Rc;
 
 // Built-in functions that give the same for the same plain values each time, beside those that always do
@@ -90,6 +91,9 @@ pub struct Given<'a> {
     /// Objects that another way would have put another one in the place of
     pub chosen: Set<Holder>,
     pub writers: Writers,
+    /// Function, by its number -> where it stands when what is asked about begins. A `try` around that place was not
+    /// left before.
+    pub until: HashMap<u32, u32>,
     ways: Ways<'a>,
     standard: Set<Key>, // What every page has, by its name
     same: Vec<Word>,
@@ -113,6 +117,7 @@ impl<'a> Given<'a> {
         Given {
             chosen: Set::default(),
             writers,
+            until: HashMap::new(),
             ways,
             standard,
             same: SAME.split_ascii_whitespace().map(|name| words.of(name)).collect(),
@@ -290,6 +295,11 @@ impl<'a> Given<'a> {
         self.of(s.top().map(|f| f.id))
     }
     pub fn enter(&mut self, s: &mut State) {
+        let passed = s.top().map_or(Vec::new(), |f| f.passed.clone());
+        self.enter_with(s, passed);
+    }
+    /// The same, where only these of the values that the function got count as given
+    pub fn enter_with(&mut self, s: &mut State, passed: Vec<N>) {
         let around = s.frames.len().saturating_sub(1);
         while self.frames.last().is_some_and(|ran| !s.frames[..around].iter().rev().any(|f| f.id == ran.frame)) {
             self.frames.pop();
@@ -302,7 +312,6 @@ impl<'a> Given<'a> {
         let frame = s.top().map_or(0, |f| f.id);
         self.current = Some(frame);
         self.frames.push(Ran { frame, before, call, ..Ran::default() });
-        let passed = s.top().map_or(Vec::new(), |f| f.passed.clone());
         for n in passed {
             if n == NONE || self.is_standard(s, n) {
                 continue;
@@ -360,12 +369,24 @@ impl<'a> Given<'a> {
             return Ok(());
         }
         let Some(attempt) = self.ways.tries(code)?.get(&i.offset).copied() else { return Ok(()) };
+        let until = self.until.get(&s.code.functions[code as usize].number);
+        if until.is_some_and(|until| (i.offset + 1..attempt.end).contains(until)) {
+            return Ok(());
+        }
         if attempt.returns {
             ran.chosen_by = Some(NOBODY);
         }
         self.open(s, i.offset, i.next, attempt.end, NOBODY)
     }
     pub fn branch(&mut self, s: &mut State, asked: N) -> Result<(), Fault> {
+        self.parts(s, Some(asked))
+    }
+    /// Something that came in decided here.
+    pub fn branch_by_input(&mut self, s: &mut State) -> Result<(), Fault> {
+        self.parts(s, None)
+    }
+    // `asked`: nothing if it came from outside
+    fn parts(&mut self, s: &mut State, asked: Option<N>) -> Result<(), Fault> {
         let Some((code, i)) = s.top().and_then(|f| Some((f.code, f.last?))) else { return Ok(()) };
         let choice = self.ways.choice(code, &i);
         let Some(top) = self.top(s) else { return Ok(()) };
@@ -376,14 +397,17 @@ impl<'a> Given<'a> {
         if is_known && (ran.chosen_by.is_some() || !choice.returns) {
             return Ok(());
         }
-        if s.is_fixed(asked) && !self.has(s, asked) {
-            return Ok(());
-        }
-        if self.is_first(s, asked, code, i.next, choice.end) {
-            return Ok(());
+        if let Some(asked) = asked {
+            let is_sure = s.is_fixed(asked) && !self.has(s, asked);
+            if is_sure || self.is_first(s, asked, code, i.next, choice.end) {
+                return Ok(());
+            }
         }
         // That it came from outside is an answer as well.
-        let source = if self.is_said(s, asked) { self.source_of(s, asked).unwrap_or(call) } else { NOBODY };
+        let source = match asked.filter(|asked| self.is_said(s, *asked)) {
+            Some(asked) => self.source_of(s, asked).unwrap_or(call),
+            None => NOBODY,
+        };
         let (calls, ran) = (&self.calls, &mut self.frames[top]);
         if choice.returns {
             ran.chosen_by = calls.outermost(ran.chosen_by.into_iter().chain([source]));

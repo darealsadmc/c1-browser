@@ -25,9 +25,10 @@ const TEXTS = [
 const PATTERNS = ['/[a-f]/g', '/\\d+/g', '/\\d/', '/(\\d)(\\w)/g', '/[^a-z]/gi', '/$/', '/x*/g', '/\\W+/g'];
 // Stands around each value that is a text, a list or an object. For untrue() it becomes a call that notes its shape.
 const [OPEN, CLOSE] = ['/*<*/', '/*>*/'];
-const WHAT = ['n', 's', 'l', 't', 'o', 'b', 'w', 'm'];
+const WHAT = ['n', 's', 'l', 't', 'o', 'b', 'w', 'm', 'd', 'u', 'a', 'e'];
 
-// n number, s text, l list of numbers, t list of texts, o object { p, q, r: [..] }, b bytes, w Uint16Array, m Map
+// n number, s text, l list of numbers, t list of texts, o object { p, q, r: [..] }, b bytes, w Uint16Array, m Map,
+// d DataView with 16 bytes, u Set, a list of such objects, e object { a, b } with two of them
 class Program {
   #lines = [];
   #vars = Object.fromEntries(WHAT.map((kind) => [kind, []]));
@@ -52,7 +53,7 @@ class Program {
   // A value of a kind: mostly one that is there, sometimes a new one.
   get(kind, depth = 0) {
     if (this.has(kind) && (depth > 2 || this.roll(3))) return this.old(kind);
-    if (depth > 2) return { n: this.small(300), s: this.text(), l: '[1, 2]', t: `['u', 'v']`, o: `{ p: 1, q: 'k', r: [3] }`, b: 'new Uint8Array([7, 8, 9])', w: 'new Uint16Array(3)', m: `new Map([['k', 5]])` }[kind]; // prettier-ignore
+    if (depth > 2) return { n: this.small(300), s: this.text(), l: '[1, 2]', t: `['u', 'v']`, o: `{ p: 1, q: 'k', r: [3] }`, b: 'new Uint8Array([7, 8, 9])', w: 'new Uint16Array(3)', m: `new Map([['k', 5]])`, d: 'new DataView(new ArrayBuffer(16))', u: `new Set(['u', 3])`, a: `[{ p: 1, q: 'k', r: [3] }, { p: 2, q: 'l', r: [4] }]`, e: `{ a: { p: 1, q: 'k', r: [3] }, b: { p: 2, q: 'l', r: [4] } }` }[kind]; // prettier-ignore
     return this.make(kind, depth + 1);
   }
   make(kind, depth) {
@@ -60,6 +61,8 @@ class Program {
     return kind === 'n' ? text : `${OPEN}${text}${CLOSE}`;
   }
   code(inputs, size) {
+    // One in three waits for promises. These are lines of their own: no `await` can stand in a callback.
+    const isAsync = this.roll(3) === 0;
     for (let n = 0; n < inputs; n++) {
       const raw = 'Math.random()';
       if (this.roll(3)) this.var('n', `Math.floor(${raw} * ${this.one([10, 256, 1000, 70000])})`);
@@ -70,7 +73,7 @@ class Program {
       if (this.roll(2)) {
         const kind = this.one(WHAT);
         this.var(kind, this.make(kind, 1));
-      } else this.one(STEPS)(this);
+      } else this.one(isAsync && this.roll(2) ? WAITS : STEPS)(this);
     }
     for (let n = 0; n < 3; n++) this.line(`out(${this.one(OUTS)((k) => this.old(k), this)});`);
     return this.#lines.join('\n');
@@ -90,6 +93,10 @@ const OUTS = [
   (g) => `Array.from(${g('m')}, ([k, v]) => k + '=' + v).join('&')`,
   (g) => `[...${g('m')}.values()].join('&')`,
   (g) => `${g('b')}.join()`,
+  (g) => `[...${g('u')}].join('/')`,
+  (g) => `new Uint8Array(${g('d')}.buffer).join(' ')`,
+  (g) => `JSON.stringify(${g('a')})`,
+  (g) => `JSON.stringify(${g('e')})`,
 ];
 
 const ENDS = [
@@ -133,6 +140,25 @@ const MAKES = {
     (g) => `(function () { return arguments.length + arguments[0]; })(${g('n')}, ${g('n')})`,
     (g) => `((...rest) => rest[1])(${g('n')}, ${g('n')})`,
     (g) => `(({ p, ...rest }) => rest.r.length)(${g('o')})`,
+    (g, p) => `(${g('d')}.${p.one(['getInt8', 'getUint8'])}(${p.small(16)}))`,
+    (g, p) => `(${g('d')}.${p.one(['getInt16', 'getUint16', 'getInt32', 'getUint32'])}(${p.small(12)}, ${p.one(['true', 'false'])}))`, // prettier-ignore
+    (g, p) => `(${g('d')}.${p.one(['getFloat32', 'getFloat64'])}(${p.small(8)}, true) | 0)`,
+    (g) => `Number(BigInt.asUintN(16, BigInt(${g('n')}) * 3n))`,
+    (g) => `${g('u')}.size`,
+    (g) => `({ a: ${g('n')}, get x() { return this.a + 1; } }).x`,
+    (g) => `(+{ valueOf() { return ${g('n')}; } })`,
+    (g) => `${g('l')}.values().next().value`,
+    (g) => `((it) => (it.next(), it.next().value))((function* () { yield ${g('n')}; yield ${g('n')}; })())`,
+    (g, p) => `(${g('a')}[${p.small(2)}].p | 0)`,
+    (g) => `(${g('a')}[${g('n')} & 1].p | 0)`,
+    (g) => `(${g('a')}.at(${g('n')} & 1).r[0] | 0)`,
+    (g) => `(${g('a')}.reduce((all, x) => all + x.p, 0) | 0)`,
+    (g) => `(${g('e')}.a.p | 0)`,
+    (g) => `(${g('e')}['ab'[${g('n')} & 1]].p | 0)`,
+    (g) => `[() => ${g('n')}, () => 2][${g('n')} & 1]()`,
+    (g) => `({ f: () => 1, g: () => 2 })['fg'[${g('n')} & 1]]()`,
+    (g) => `((x) => x.p | 0)(${g('a')}[${g('n')} & 1])`,
+    (g) => `((it) => (it.next(), it.next(${g('n')}).value))((function* () { const x = yield 1; yield x + 2; })())`,
   ],
   s: [
     (g) => `(${g('s')} + ${g('s')})`,
@@ -194,6 +220,35 @@ const MAKES = {
     (g) => `(${g('s')}.match(/(.)(.)/) ?? ['none']).join('_')`,
     (g) => `(/(\\w)(\\w*)/.exec(${g('s')})?.[2] ?? '')`,
     (g) => `new Date(${g('n')} * 1000).toISOString()`,
+    (g) => `[...${g('u')}].join('')`,
+    (g) => `${g('d')}.getBigUint64(0).toString()`,
+    (g) => `((o) => { o.x = ${g('s')}; return o.y; })({ set x(v) { this.y = v + '^'; } })`,
+    (g) => `Object.defineProperty({}, 'x', { get() { return ${g('s')}; } }).x`,
+    (g) => `\`\${{ [Symbol.toPrimitive](hint) { return hint + ${g('s')}; } }}\``,
+    (g) => `JSON.stringify({ toJSON() { return { z: ${g('s')} }; } })`,
+    (g) => `JSON.stringify(${g('o')}, (k, v) => (k === 'p' ? ${g('n')} : v))`,
+    (g) => `JSON.stringify(${g('o')}, null, 1)`,
+    (g) => `String(JSON.parse(JSON.stringify(${g('o')}), (k, v) => (k === 'q' ? v + '!' : v)).q)`,
+    (g) => `new Proxy(${g('o')}, { get: (o, k) => String(o[k]) + k }).q`,
+    (g) => `[...{ *[Symbol.iterator]() { yield ${g('s')}; yield* ${g('t')}; } }].join('')`,
+    (g) => `[...{ [Symbol.iterator]: () => { let n = 0; return { next: () => ({ done: n > 1, value: ${g('s')} + n++ }) }; } }].join('')`, // prettier-ignore
+    (g) => `${g('t')}.values().map((x) => x + ';').toArray().join('')`,
+    (g) => `(([a, ...b]) => b.join('') + a)((function* () { yield ${g('s')}; yield ${g('n')}; yield 'z'; })())`,
+    (g) => `[...${g('t')}.entries()].join('/')`,
+    (g) => `new (class { b = ${g('s')}; get c() { return this.b + 'c'; } })().c`,
+    (g) => `new (class extends (class { constructor(a) { this.a = a; } }) { get b() { return super.toString().length + this.a; } })(${g('s')}).b`, // prettier-ignore
+    (g) => `((...a) => a.join('.'))(...${g('u')}, ...${g('b')})`,
+    (g, p) => `String(${g('a')}[${p.small(2)}].q)`,
+    (g) => `String(${g('a')}[${g('n')} & 1].q)`,
+    (g) => `JSON.stringify(${g('a')}[${g('n')} & 1])`,
+    (g) => `JSON.stringify(${g('a')})`,
+    (g) => `${g('a')}.map((x) => x.q).join()`,
+    (g) => `Object.values(${g('e')}).map((x) => x.q).join()`,
+    (g) => `Object.entries(${g('a')}[${g('n')} & 1]).join('&')`,
+    (g) => `[(x) => x + 'a', (x) => x + 'b'][${g('n')} & 1](${g('s')})`,
+    (g) => `(({ a: { q }, b }) => q + b.p)(${g('e')})`,
+    (g) => `Reflect.apply(String.prototype.concat, ${g('s')}, [${g('s')}, 'r'])`,
+    (g) => `((f) => f(${g('s')}))(((a, b) => a + b).bind(null, ${g('s')}))`,
   ],
   l: [
     (g) => `[${g('n')}, ${g('n')}, ${g('n')}]`,
@@ -242,6 +297,27 @@ const MAKES = {
     (g) => `new (class { constructor(p, q) { this.p = p; this.q = q; this.r = [q]; } })(${g('n')}, ${g('s')})`,
     (g) => `(({ p, ...rest }) => ({ p: rest.q, ...rest }))(${g('o')})`,
     (g) => `{ p: 1, ['f' + ${g('s')}]: 2, q: ${g('s')}, r: [] }`,
+    (g, p) => `${g('a')}[${p.small(2)}]`,
+    (g) => `${g('a')}[${g('n')} & 1]`,
+    (g) => `{ ...${g('a')}[${g('n')} & 1] }`,
+    (g) => `${g('e')}.b`,
+    (g) => `${g('e')}['ab'[${g('n')} & 1]]`,
+    (g) => `${g('a')}.find((x, n) => n === 1)`,
+  ],
+  a: [
+    (g) => `[${g('o')}, ${g('o')}]`,
+    (g) => `[{ p: 1, q: ${g('s')}, r: [2] }, { p: ${g('n')}, q: 'k', r: [3] }]`,
+    (g, p) => `${g('a')}.${p.one(['slice()', 'toReversed()', 'concat([])', 'filter((x) => x)'])}`,
+    (g) => `${g('a')}.map((x) => ({ ...x }))`,
+    (g) => `JSON.parse(JSON.stringify(${g('a')}))`,
+    (g) => `[...${g('a')}].reverse()`,
+    (g) => `Object.values(${g('e')})`,
+  ],
+  e: [
+    (g) => `{ a: ${g('o')}, b: ${g('o')} }`,
+    (g) => `{ ...${g('e')}, a: ${g('o')} }`,
+    (g) => `Object.fromEntries(Object.entries(${g('e')}))`,
+    (g) => `{ a: ${g('a')}[0], b: ${g('a')}[${g('n')} & 1] }`,
   ],
   b: [
     (g) => `Uint8Array.of(${g('n')}, ${g('n')}, 7)`,
@@ -255,7 +331,8 @@ const MAKES = {
     (g) => `new Uint8Array(${g('w')})`,
     (g) => `new Uint8Array([...${g('b')}, ...${g('b')}])`,
     (g) => `new Uint8Array(4).fill(${g('n')}, 1, 3)`,
-    (g) => `new Uint8Array(new Float64Array([${g('n')}, 1]).buffer)`,
+    // Without NaN, whose bits V8 chooses, and not always the same ones
+    (g) => `new Uint8Array(new Float64Array([${g('n')} || 0, 1]).buffer)`,
   ],
   w: [
     (g) => `Uint16Array.of(${g('n')}, ${g('n')}, ${g('n')})`,
@@ -271,7 +348,45 @@ const MAKES = {
     (g) => `new Map(${g('m')})`,
     (g) => `new Map([[${g('s')}, 1], ['k', ${g('n')}]])`,
   ],
+  d: [
+    () => 'new DataView(new ArrayBuffer(16))',
+    (g) => `new DataView(new Float64Array([${g('n')} || 0, ${g('n')} || 0]).buffer)`,
+    (g) => `new DataView(Uint8Array.from({ length: 16 }, (_, n) => n * ${g('n')}).buffer)`,
+    (g) => `new DataView(${g('d')}.buffer.slice(0))`,
+  ],
+  u: [
+    (g) => `new Set([${g('s')}, ${g('n')}])`,
+    (g) => `new Set(${g('l')})`,
+    (g) => `new Set(${g('s')})`,
+    (g) => `new Set([...${g('u')}, ${g('s')}])`,
+    (g) => `${g('u')}.union(new Set([${g('n')}]))`,
+  ],
 };
+
+// Lines of an async function that wait for something.
+const WAITS = [
+  (p) => p.var('s', `await Promise.resolve(${p.old('s')})`),
+  (p) => p.var('n', `await (async (a) => { await null; return a + 1; })(${p.old('n')})`),
+  (p) => p.var('s', `await new Promise((ok) => ok(${p.old('s')}))`),
+  (p) => p.var('s', `(await Promise.all([${p.old('s')}, ${p.old('n')}, 'c'])).join('+')`),
+  (p) => p.var('n', `(await Promise.all([${p.old('s')}, Promise.resolve(${p.old('n')})]))[1]`),
+  (p) => p.var('s', `await Promise.reject(${p.old('s')}).catch((e) => e + '?')`),
+  (p) => p.var('n', `await Promise.resolve(${p.old('n')}).then((v) => v * 2).finally(() => 5)`),
+  (p) => p.var('s', `String((await Promise.allSettled([${p.old('s')}, Promise.reject(${p.old('n')})]))[1].reason)`),
+  (p) => p.var('s', `await Promise.race([${p.old('s')}, new Promise(() => {})])`),
+  (p) => p.var('s', `await Promise.any([Promise.reject(1), ${p.old('s')}])`),
+  (p) => p.var('s', `await { then(ok) { ok(${p.old('s')}); } }`),
+  (p) => p.var('s', `await ((a) => new Promise((ok) => Promise.resolve().then(() => ok(a + 'l'))))(${p.old('s')})`),
+  (p) => p.line(`try { await Promise.reject(${p.old('s')}); } catch (e) { ${p.old('s')} = e + '!'; }`),
+  (p) => p.line(`for await (const x of [Promise.resolve(${p.old('s')}), ${p.old('n')}]) ${p.old('s')} += x;`),
+  (p) => p.line(`for await (const x of (async function* () { yield ${p.old('s')}; yield 1; })()) ${p.old('s')} += x;`),
+  (p) => p.line(`await Promise.all(${p.old('l')}.map(async (x, n) => { await null; ${p.old('l')}[n] = x + 1; }));`),
+  (p) => {
+    const all = p.var('o', `${OPEN}{ p: ${p.old('n')}, q: '', r: [] }${CLOSE}`);
+    p.line(`await Promise.resolve(${p.old('s')}).then((v) => { ${all}.q = v; });`);
+  },
+];
+const WAITING = /\bawait\b/;
 
 const STEPS = [
   (p) => p.line(`${p.old('l')}.push(${p.get('n', 1)});`),
@@ -322,6 +437,30 @@ const STEPS = [
   (p) => p.line(`({ p: ${p.old('n')}, q: ${p.old('s')} = 'none' } = { p: ${p.get('n', 1)}, q: ${p.get('s', 1)} });`),
   (p) => p.line(`try { throw ${p.get('s', 1)}; } catch (e) { ${p.old('s')} = e + '!'; }`),
   (p) => p.line(`${p.old('l')}.forEach((x, k) => { ${p.old('b')}[k] = x; });`),
+  (p) => p.line(`${p.old('d')}.setInt8(${p.small(16)}, ${p.get('n', 1)});`),
+  (p) => p.line(`${p.old('d')}.${p.one(['setUint16', 'setInt32'])}(${p.small(12)}, ${p.get('n', 1)}, ${p.one(['true', 'false'])});`), // prettier-ignore
+  (p) => p.line(`${p.old('d')}.${p.one(['setFloat32', 'setFloat64'])}(${p.small(8)}, ${p.get('n', 1)});`),
+  (p) => p.line(`${p.old('d')}.setUint8((${p.get('n', 1)} >>> 0) % 16, ${p.get('n', 1)});`),
+  (p) => p.line(`${p.old('d')}.setBigInt64(0, BigInt(${p.get('n', 1)}));`),
+  (p) => p.line(`${p.old('u')}.add(${p.get('s', 1)});`),
+  (p) => p.line(`${p.old('u')}.forEach((x) => { ${p.old('s')} += x; });`),
+  (p) => p.line(`for (const x of ${p.old('u')}) ${p.old('s')} += x;`),
+  (p) => p.line(`for (const [k, v] of ${p.old('m')}) ${p.old('s')} += k + v;`),
+  (p) => p.line(`${p.old('a')}[${p.small(2)}].p = ${p.get('n', 1)};`),
+  (p) => p.line(`${p.old('a')}[${p.get('n', 1)} & 1].p = ${p.get('n', 1)};`),
+  (p) => p.line(`${p.old('a')}[${p.get('n', 1)} & 1].q = 'w';`),
+  (p) => p.line(`${p.old('a')}[${p.get('n', 1)} & 1].r[0] = ${p.get('n', 1)};`),
+  (p) => p.line(`Object.assign(${p.old('a')}[${p.get('n', 1)} & 1], { p: 8 });`),
+  (p) => p.line(`${p.old('a')}[${p.get('n', 1)} & 1] = ${p.get('o', 1)};`),
+  (p) => p.line(`${p.old('a')}.push(${p.get('o', 1)});`),
+  (p) => p.line(`${p.old('a')}.forEach((x) => { x.p++; });`),
+  (p) => p.line(`for (const x of ${p.old('a')}) ${p.old('s')} += x.q;`),
+  (p) => p.line(`${p.old('e')}['ab'[${p.get('n', 1)} & 1]].p = ${p.get('n', 1)};`),
+  (p) => p.line(`${p.old('e')}['ab'[${p.get('n', 1)} & 1]] = ${p.get('o', 1)};`),
+  (p) => p.line(`${p.old('e')}.b = ${p.get('o', 1)};`),
+  (p) => p.line(`${p.old('o')}['pq'[${p.get('n', 1)} & 1]] = 6;`),
+  (p) => p.line(`for (const [n, x] of ${p.old('l')}.entries()) ${p.old('n')} ^= x + n;`),
+  (p) => p.line(`Object.defineProperty(${p.old('o')}, 'g', { get: () => ${p.get('s', 1)}, enumerable: true, configurable: true });`), // prettier-ignore
 ];
 
 /** The body of a program that gives texts to out(). It reads `inputs` numbers from Math.random(). */
@@ -335,7 +474,7 @@ function shapeOf(v) {
       .replace(/[a-z]/g, 'a')
       .replace(/[A-Z]/g, 'A')
       .replace(/[^\n-\x7f]/g, '~');
-  if (v instanceof Map) return `Map ${v.size}`;
+  if (v instanceof Map || v instanceof Set) return `Map ${v.size}`;
   if (Array.isArray(v) && v.length < 1000) return `[${v.map(shapeOf)}]`;
   if (!v || typeof v !== 'object' || 'length' in v) return v?.length;
   return `{${Object.keys(v).map(shapeOf)}}`;
@@ -344,7 +483,7 @@ function shapeOf(v) {
  * What a program hands out when Math.random() gives these numbers, or null when it fails: { texts, shapes }. `shapes`
  * says how all texts, lists and objects on the way looked.
  */
-export function outcomeOf(code, numbers) {
+export async function outcomeOf(code, numbers) {
   const [texts, shapes] = [[], []];
   let at = 0;
   const math = Object.create(Math, { random: { value: () => numbers[at++] } });
@@ -354,7 +493,8 @@ export function outcomeOf(code, numbers) {
     return v;
   };
   try {
-    new Function('Math', 'out', 'seen', code.replaceAll(OPEN, 'seen(').replaceAll(CLOSE, ')'))(math, out, seen);
+    const Kind = WAITING.test(code) ? (async () => {}).constructor : Function;
+    await new Kind('Math', 'out', 'seen', code.replaceAll(OPEN, 'seen(').replaceAll(CLOSE, ')'))(math, out, seen);
   } catch {
     return null;
   }
@@ -368,14 +508,15 @@ const START = '#program ';
  * readings have the names i0, i1 and so on.
  */
 export async function traced(codes) {
-  const body = codes.map((code, n) => `function p${n}(out) {\n${code}\n}`).join('\n');
-  const runs = codes.map((_, n) => `Symbol.for('${START}${n}'); try { p${n}((t) => Symbol.for('=' + t)); } catch { Symbol.for('#failed'); }`); // prettier-ignore
-  const { recording } = await run(`${body}\n${runs.join('\n')}`, true, undefined, ['--steps']);
+  const body = codes.map((code, n) => `${WAITING.test(code) ? 'async ' : ''}function p${n}(out) {\n${code}\n}`).join('\n'); // prettier-ignore
+  const runs = codes.map((_, n) => `Symbol.for('${START}${n}'); try { await p${n}((t) => Symbol.for('=' + t)); } catch { Symbol.for('#failed'); }`); // prettier-ignore
+  const { recording } = await run(`${body}\n(async () => {\n${runs.join('\n')}\n})();`, true, undefined, ['--steps']);
   if (recording.problems.length) throw new Error(recording.problems.join());
   const all = [];
   const names = new WeakMap();
   const isInput = (node) => node.op === 'call' && node.callee?.v?.about === 'random';
-  const told = ({ pieces }) => {
+  const told = ({ to, pieces }) => {
+    if (!/\bfor$/.test(to)) return; // Given to another built-in that has no rule
     const text = pieces.map((p) => p.text).join('');
     if (text.startsWith(START)) all.push({ numbers: [], outs: [], code: codes[all.length] });
     else if (text === '#failed') all.at(-1).failed = true;
@@ -401,50 +542,53 @@ export async function traced(codes) {
   const { odd, unhandled } = follow(recording.records, undefined, { watch });
   return { odd, unhandled, programs: all.map((one) => (one.failed ? null : one)) };
 }
-// Without the sign that stands before each text.
+// Without the sign that stands before each text. A long text is one piece without its letters.
 function behindFirst([first, ...others]) {
+  if (!first.text) return [first, ...others];
   const rest = { ...first, text: first.text.slice(1) };
   return rest.text ? [rest, ...others] : others;
 }
 
+const isLong = (pieces) => pieces.length === 1 && !pieces[0].text;
 const isUnknown = (from) => [...from.keys()].some((name) => name.startsWith('unknown: '));
 /**
  * What is not true in the answers of traced() for one program: { wrong: [{ out, name, why, before, now, pieces }],
  * judged, asked }. Each reading gets other numbers, `asked` times in all.
  *
- * What a reading is not named for must not change with it. Two things are asked: a reading that is named nowhere in a
- * text must not change the text at all, and one that is named must change only the letters it is named for. The second
- * one is only `judged` where all texts and lists on the way have the same shape: how many entries there are, and so how
- * many signs stand between them, is no part of the answer. A piece with an unknown source says itself that anything can
- * be in it.
+ * What a reading is not named for must not change with it: a reading that is named nowhere in a text must not change
+ * the text, and one that is named must change only the letters it is named for. That is `judged` where all texts, lists
+ * and objects on the way have the same shape with the other number. How many entries or letters there are, and so what
+ * stands at a place, is a decision and no part of the answer. A piece with an unknown source says itself that anything
+ * can be in it.
  */
-export function untrue({ code, numbers, outs }, roll, times = 12) {
+export async function untrue({ code, numbers, outs }, roll, times = 12) {
   const wrong = [];
-  const same = outcomeOf(code, numbers);
+  const same = await outcomeOf(code, numbers);
   if (!same || same.texts.length !== outs.length) return { wrong, judged: 0, asked: 0 };
   for (const [n, { text, pieces }] of outs.entries())
-    if (text !== same.texts[n])
+    if (text !== same.texts[n] && !isLong(pieces))
       wrong.push({ out: n, why: 'V8 had another text', before: same.texts[n], now: text, pieces });
   let judged = 0;
   for (const k of numbers.keys())
     for (let time = 0; time < times; time++) {
-      const now = outcomeOf(code, numbers.with(k, (roll(1 << 30) + 0.5) / (1 << 30)));
+      const now = await outcomeOf(code, numbers.with(k, (roll(1 << 30) + 0.5) / (1 << 30)));
       if (!now) continue;
-      const isSame = now.shapes === same.shapes;
-      judged += isSame ? 1 : 0;
-      for (const [n, { text, pieces }] of outs.entries())
+      if (now.shapes !== same.shapes) continue;
+      judged++;
+      for (const [n, text] of same.texts.entries())
         if (now.texts[n] !== text) {
-          const why = notNamed(pieces, `i${k}`, text, now.texts[n], isSame);
+          const { pieces } = outs[n];
+          const why = notNamed(pieces, `i${k}`, text, now.texts[n]);
           if (why) wrong.push({ out: n, name: `i${k}`, why, before: text, now: now.texts[n], pieces });
         }
     }
   return { wrong, judged, asked: numbers.length * times };
 }
-function notNamed(pieces, name, text, now, isSame) {
+function notNamed(pieces, name, text, now) {
   const canChange = ({ from }) => from.has(name) || isUnknown(from);
-  if (now.length !== text.length) return null; // An empty text cannot say what it was made of
+  if (now.length !== text.length) return null; // How many letters there are
   if (!pieces.some(canChange)) return 'the reading is not named';
-  if (!isSame || shapeOf(now) !== shapeOf(text)) return null;
+  if (isLong(pieces) || shapeOf(now) !== shapeOf(text)) return null;
   let at = 0;
   for (const piece of pieces) {
     const { length } = piece.text;
