@@ -25,11 +25,11 @@ export function saysOf({ reading }, made) {
 }
 
 /**
- * Whether every value that V8 wrote down comes out of the same calculation in the core. A mistake in a table of
- * calculations agrees with itself, so nothing else shows it. A usual trace holds few such values, one with `isWhole`
- * all of them.
+ * Whether every value that V8 wrote down comes out of the same calculation in the core, and every jump goes where V8
+ * went. A mistake in a table of calculations agrees with itself, so nothing else shows it. A usual trace holds few such
+ * values, one with `isWhole` all of them.
  */
 export function valuesOf(records) {
-  const { odd, compared } = followFrom(records);
-  return { odd, compared };
+  const { odd, compared, decided } = followFrom(records);
+  return { odd, compared: compared + decided };
 }

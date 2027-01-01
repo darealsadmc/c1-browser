@@ -562,7 +562,7 @@ function readSlice(from, codes, again) {
 const HOW = [undefined, 'choice', 'maybe', 'value'];
 const NOBODY = 2 ** 32 - 1; // In the place of a value
 function readFollowed(from, records, codes, known) {
-  const [calls, steps, compared, odd, refused] = Array.from({ length: 5 }, () => from.long());
+  const [calls, steps, compared, decided, odd, refused] = Array.from({ length: 6 }, () => from.long());
   const stopped = from.number() === 1;
   const counts = () => from.many(() => [from.text(), from.long()]);
   const [unhandled, unwatched] = [Object.fromEntries(counts()), new Map(counts())];
@@ -611,7 +611,7 @@ function readFollowed(from, records, codes, known) {
   const read = new Map(from.many(() => [from.text(), new Set(longs())]));
   readForTheNext(from, records);
   const all = found.map(({ one }) => one);
-  return { handed, calls, read, steps, stopped, compared, odd, unhandled, unwatched, refused, found: all };
+  return { handed, calls, read, steps, stopped, compared, decided, odd, unhandled, unwatched, refused, found: all };
 }
 function readPlace(from, codes, more) {
   const head = () => `${from.number()}:${from.number()}`;
