@@ -563,24 +563,24 @@ let bytesTool = null;
 const names = new Names((ms) => later(ms));
 const digests = new Digests(ask);
 const marks = new Marks(names, { digests, tell: (news) => worker?.postMessage(news) });
-const compared = new Latest(ask, (ms) => later(ms), 5000);
-const found = new Latest(ask, (ms) => later(ms), 5000);
-const ended = new Latest(ask, (ms) => later(ms), 5000);
-const surfaced = new Latest(ask, (ms) => later(ms), 5000);
+const compared = new Latest(ask, (ms) => again(ms), 5000);
+const found = new Latest(ask, (ms) => again(ms), 5000);
+const ended = new Latest(ask, (ms) => again(ms), 5000);
+const surfaced = new Latest(ask, (ms) => again(ms), 5000);
 const pins = new Sources(localStorage);
-const insides = new Latest(ask, (ms) => later(ms), 5000);
-const requestColumns = new RequestColumns(localStorage, new Latest(ask, (ms) => later(ms), 5000));
+const insides = new Latest(ask, (ms) => again(ms), 5000);
+const requestColumns = new RequestColumns(localStorage, new Latest(ask, (ms) => again(ms), 5000));
 app.smallPictures = new SmallPictures(ask);
 const filterPanel = new FilterPanel((query) => {
   $('find').value = query;
   app.set({ query, picked: false });
 });
-const backed = new Latest(ask, (ms) => later(ms), 5000);
-const blinded = new Latest(ask, (ms) => later(ms), 5000); // What the recording cannot tell
-const stacked = new Latest(ask, (ms) => later(ms), 2500);
-const listed = new Latest(ask, (ms) => later(ms), 5000); // The functions for the list of sources
-const fileTree = new NowAndThen((ms) => later(ms));
-const scriptList = new NowAndThen((ms) => later(ms));
+const backed = new Latest(ask, (ms) => again(ms), 5000);
+const blinded = new Latest(ask, (ms) => again(ms), 5000); // What the recording cannot tell
+const stacked = new Latest(ask, (ms) => again(ms), 2500);
+const listed = new Latest(ask, (ms) => again(ms), 5000); // The functions for the list of sources
+const fileTree = new NowAndThen((ms) => again(ms));
+const scriptList = new NowAndThen((ms) => again(ms));
 const code = new Code({ app, ask, dock: $('dock') });
 // A request can take the place below the table, where the pane for code is otherwise.
 const isBelow = () => document.body.classList.contains('below') && !$('detail').hidden;
@@ -608,6 +608,11 @@ const nextDraw = new Planned(draw);
 const listEnd = new ListEnd($('view'));
 function later(ms) {
   nextDraw.in(Math.max(ms, Math.min(cost * 3, MOST)));
+}
+// For a question that is to be asked again because the recording has grown. A paused view has no use for that, and the
+// drawing would let in what the pause holds back.
+function again(ms) {
+  if (ms <= 0 || !app.state.paused) later(ms);
 }
 
 function hear({ data }) {
@@ -912,7 +917,7 @@ async function look(page, count) {
   const early = looked.page === page ? looked.at + 2500 - Date.now() : 0;
   if (early > 0) {
     // Nothing else may happen that would draw the page again.
-    later(early);
+    again(early);
     return;
   }
   if (looked.page !== page) app.left = app.change = null;
@@ -952,9 +957,9 @@ function giveNames() {
 
 async function findScripts(page, count, families) {
   if (sourced.page === page && sourced.count === count && (sourced.families || !families)) return;
-  const early = sourced.page === page && sourced.families === families ? sourced.at + 1000 - Date.now() : 0;
+  const early = sourced.page === page && (sourced.families || !families) ? sourced.at + 1000 - Date.now() : 0;
   if (early > 0) {
-    later(early);
+    again(early);
     return;
   }
   const mine = { page, count, families, at: Date.now() };
@@ -985,7 +990,7 @@ async function findTrace(count) {
   if (app.traced?.asking === question) return;
   const early = app.traced?.question === question ? app.traced.at + 1500 - Date.now() : 0;
   if (early > 0) {
-    later(early);
+    again(early);
     return;
   }
   app.traced = { ...app.traced, asking: question };
@@ -1315,7 +1320,7 @@ function drawNavigator() {
   $('naved').setAttribute('aria-pressed', String(layout.isOpen('sources')));
   if (!isOpen || !ready) return;
   const page = app.state.page === 'all' ? undefined : current()?.id;
-  findScripts(page ?? null, items.length, true);
+  findScripts(app.state.page === 'all' ? null : page, items.length, true); // As the views ask, or each throws away the answer of the other
   listed.want({ ask: 'stacked', page }, items.length);
   const { unfolded, search, source, tab } = app.state;
   const { around } = code.view;
@@ -1839,7 +1844,7 @@ $('pause').onclick = () => {
   $('pause').setAttribute('aria-pressed', String(app.state.paused));
   $('pause').title = app.state.paused ? 'Resume view' : 'Freeze view (recording continues)';
   $('pause').setAttribute('aria-label', app.state.paused ? 'Resume' : 'Pause');
-  if (!app.state.paused) draw();
+  draw(); // Also for a pause: a drawing that was planned before it would come in the middle of it
 };
 // --- The box that goes everywhere
 const press = (id) => () => $(id).click();
