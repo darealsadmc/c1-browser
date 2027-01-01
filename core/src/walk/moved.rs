@@ -137,3 +137,44 @@ impl CopiedLists {
         self.sites.get(&id).map(Vec::as_slice)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn numbers(all: &[i32]) -> Vec<Val> {
+        all.iter().map(|n| Val::Number((*n).into())).collect()
+    }
+    // [1, 2, 3, 4] after a method with these arguments
+    fn list(name: &str, given: &[i32]) -> Vec<String> {
+        let all = after(name, &numbers(&[1, 2, 3, 4]), &numbers(given)).unwrap();
+        all.into_iter().map(|v| if let Val::Number(x) = v { x.to_string() } else { "other".into() }).collect()
+    }
+
+    #[test]
+    fn what_a_method_does_to_a_list_follows_from_the_list_and_the_arguments() {
+        for (name, given, says) in [
+            ("reverse", &[][..], "4 3 2 1"),
+            ("shift", &[], "2 3 4"),
+            ("unshift", &[8, 9], "8 9 1 2 3 4"),
+            ("fill", &[7], "7 7 7 7"),
+            ("fill", &[7, 1, 3], "1 7 7 4"),
+            ("fill", &[7, -1], "1 2 3 7"),
+            ("fill", &[7, 3, 1], "1 2 3 4"),
+            ("splice", &[], "1 2 3 4"),
+            ("splice", &[1], "1"),
+            ("splice", &[1, 2], "1 4"),
+            ("splice", &[-1, 1, 8, 9], "1 2 3 8 9"),
+            ("splice", &[1, -2, 8], "1 8 2 3 4"),
+            ("splice", &[9, 1, 8], "1 2 3 4 8"),
+            ("copyWithin", &[0, 2], "3 4 3 4"),
+            ("copyWithin", &[1, 0, 2], "1 1 2 4"),
+            ("copyWithin", &[3, 0], "1 2 3 1"),
+            ("copyWithin", &[0, 3, 1], "1 2 3 4"),
+        ] {
+            assert_eq!(list(name, given).join(" "), says, "{name} {given:?}");
+        }
+        assert!(after("sort", &numbers(&[1, 2]), &[]).is_none());
+        assert!(after("shift", &[], &[]).is_some_and(|all| all.is_empty()));
+    }
+}
