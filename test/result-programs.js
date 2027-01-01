@@ -1,5 +1,5 @@
 // VMs whose programs give back, or leave behind, what the random ones do not.
-import { stackVm } from './random-lifts.js';
+import { stackVm } from './vm-scripts.js';
 
 // They go round a loop first: what is over after a few instructions is not taken for a VM.
 const LOOP = [1, 0, 2, 1, 3, 5, 2, 2, 1, 3, 11, 9];
