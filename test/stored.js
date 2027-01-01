@@ -7,8 +7,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const LENGTH = 10; // Letters of a digest: 40 bits, and each is only compared with the one of its own question
-const SHOWN = 3;
+const [SHOWN, MOST] = [3, 1500]; // Answers, and letters of each
 const textOf = (value) => (typeof value === 'string' ? value : JSON.stringify(value));
+const cut = (value) => textOf(value).slice(0, MOST);
 const digestOf = (value) => createHash('sha256').update(textOf(value)).digest('hex').slice(0, LENGTH);
 
 /**
@@ -28,6 +29,6 @@ export function sameAsStored(name, questions, answers) {
   const [asked, known] = [now, then].map((all) => all.map((line) => line.split(' ')[0]));
   assert.deepEqual(asked, known, `the questions are others than those in ${file}`);
   const others = now.flatMap((line, n) => (line === then[n] ? [] : [n]));
-  const shown = others.slice(0, SHOWN).map((n) => `${n}: ${textOf(questions[n])}\n   now ${textOf(answers[n])}`);
+  const shown = others.slice(0, SHOWN).map((n) => `${n}: ${cut(questions[n])}\n   now ${cut(answers[n])}`);
   assert.equal(others.length, 0, `${others.length} of ${now.length} answers are not as stored\n${shown.join('\n')}`);
 }

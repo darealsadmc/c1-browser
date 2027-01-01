@@ -12,7 +12,8 @@ import { skip } from './built-core.js';
 import { isAsked, scripts } from './random-lifts.js';
 import { sourcesOf } from './told-code.js';
 import { aroundOf, followedIn, SEEN, shownOf, topsOf } from './told-shown.js';
-import { asked, differences, inBoth, toldLift } from './whole-lifts.js';
+import { asked } from './lift-of-core.js';
+import { differences, inBoth, toldLift } from './whole-lifts.js';
 
 const MOST = 150_000; // Bytes of the steps in a trace that is not named here
 const NAMED = process.env.C1_CASES?.split(' ');
