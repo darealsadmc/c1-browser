@@ -103,6 +103,10 @@ What one instruction does with two views of the same bytes is no part of the Jav
 behind a write is a step in its turn (`shows_in_views` and `rewrites_views` in `core/src/walk/lift/writes.rs`).
 `test/same-bytes.test.js` has a case for each way in which that can go wrong, `test/same-bytes-random.test.js` makes
 instructions with four views at random and compares what they give for other inputs.
+Of 45 faults that were planted in this and in the buffers of programs (see below) 38 showed. No test shows six in what a loop
+or an instruction forgets: `stale` for a variable, behind the calls after a write and for a place that is written anew
+(`core/src/loops/run.rs`), a call that rewrote the other views, a read that became late, and that two ways are taken
+together again (`is_back`). The seventh is a read in `core/src/verdict/after.rs`. Whether these can change an answer is open.
 
 `core/src/loops` takes `src/unroll.js` and `src/buffers.js` whole. `test/core-loops.test.js` compares both on random
 instructions, `test/unroll-runs.test.js` runs such instructions with and without their loops. C1 does not use it yet.
