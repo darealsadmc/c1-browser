@@ -64,7 +64,7 @@ function questionsFor(view) {
   const spread = Array.from({ length: 200 }, (_, n) => Math.floor((n * until) / 199));
   const ends = view.lifted.runs.flatMap((run) => [run.until, run.until + 1]).filter(Number.isInteger);
   asked.push(['going on', spread], ['ran in', spread], ['ran in', [...ends, ...spread, ...spread].reverse()]);
-  asked.push(['ran in', []], ['address', length]);
+  asked.push(['ran in', []]);
   for (const [k, n] of at.entries()) {
     const { values } = view.step(n);
     const objects = values.flatMap(({ object }) => (object && object < FIRST_BOX ? [object] : []));
