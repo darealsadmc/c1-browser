@@ -6,8 +6,9 @@ import { joinLetters } from '../src/letters-together.js';
 import { carryNumbers, reached, runLoops } from '../src/carried-numbers.js';
 import { about, OWN, programOf, SHARED } from './flow-programs.js';
 
-export function* cases(seed, count) {
-  for (let n = 0; n < count; n++) yield { seed: seed * 100_000 + n, program: programOf(seed * 100_000 + n) };
+/** `how`: as programOf() takes it */
+export function* cases(seed, count, how) {
+  for (let n = 0; n < count; n++) yield { seed: seed * 100_000 + n, program: programOf(seed * 100_000 + n, how) };
 }
 /** The program with its blocks joined, and what is known about its places */
 export function startOf(program, showsSame) {

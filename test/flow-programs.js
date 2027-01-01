@@ -14,7 +14,6 @@ const SIGNS = '+ + + - * ^ & >>> == === != < >= && ||'.split(' ');
 const CALLS = ['log', 'touch'].map((name) => ['global', name]);
 const NOTHING = num(undefined);
 const LONGEST = 5000; // Letters of a text and entries of a list, which a loop can double in each round
-const LISTS_ARE_READ = false; // `list + 1` reads the whole list, which src/flow.js does not know yet: #512
 
 /** The program that a VM reads: a list which nothing writes to, and `about` as src/carried-numbers.js asks for it */
 export const CODE = Object.freeze([3, 1, 4, 1, 5, 9, 2, 6]);
@@ -24,8 +23,11 @@ export const about = {
   read: (list, key) => (list === CODE && CODE[key] !== undefined && key !== 'length' ? CODE[key] : UNKNOWN),
 };
 
-/** `{ entry, functions: Map id -> blocks }` for a seed */
-export function programOf(seed) {
+/**
+ * `{ entry, functions: Map id -> blocks }` for a seed. `withLists`: also calculations with a whole list, `list + 1`,
+ * which src/flow.js does not know
+ */
+export function programOf(seed, { withLists = false } = {}) {
   const { below, pick } = randomFrom(seed);
   let helpers = 10;
   const constant = () => num(pick([0, 1, 2, 3, 5, -1, 'x', 'length', '1', true, undefined]));
@@ -166,6 +168,20 @@ export function programOf(seed) {
     if (!below(3)) more.splice(below(more.length), 0, statement([]));
     return [{ to, f: start }, ...more];
   };
+  // A calculation with a whole list, whose result is used when the list holds something else
+  const calculated = () => {
+    const [list, to] = [v(pick(LISTS)), v(pick(['t1', 't2']))];
+    const held = pick([list, list, v('r1'), ['cell', OWN[0], num(1)]]);
+    const f = pick([
+      ['+', held, num('x')],
+      ['==', num('1'), held],
+      ['*', held, num(2)],
+      ['cell', v('heap'), held],
+    ]);
+    const start = held === list ? [] : [{ to: held, f: list }];
+    const change = { to: ['cell', list, num(below(2))], f: pick([formula(1), num(1)]) };
+    return [...start, { to, f }, change, { to: v('s0'), f: ['+', to, num('y')] }];
+  };
   const made = (id, ids) => {
     const names = Array.from({ length: 2 + below(5) }, (_, n) => `${id}${n}`);
     const last = () => (id === 'main' ? { returns: formula(2) } : { back: true });
@@ -182,6 +198,7 @@ export function programOf(seed) {
       if (!below(4)) body.splice(below(body.length + 1), 0, ...longer());
       if (!below(4)) body.push(...letters());
       if (!below(4)) body.push(...hashed());
+      if (withLists && !below(4)) body.push(...calculated());
       for (const s of body) if (s.f[0] === 'run') s.fn = s.f[1];
       return { id: name, body, end: below(2) ? { test: formula(2), yes: goes(n), no: goes(n) } : goes(n) };
     });
@@ -225,11 +242,29 @@ const show = (x, depth = 3) =>
   x && typeof x === 'object' ? `[${depth ? [...Object.entries(x), ['length', x.length]].map(([k, y]) => `${k}:${show(y, depth - 1)}`) : ''}]` : `${typeof x} ${Object.is(x, -0) ? '-0' : String(x)}`; // prettier-ignore
 class Thrown extends Error {}
 
+// Nested code with push() where lines next to each other are one.
+const nestedPushes = new WeakMap();
+function withPushes(list) {
+  if (!nestedPushes.has(list)) {
+    const firsts = list.flatMap(({ plain }, n) => (plain && list[n - 1]?.plain ? [] : [n]));
+    const all = firsts.flatMap((n, k) => {
+      if (!list[n].plain) return [list[n]];
+      return pushes(list.slice(n, firsts[k + 1]).map(({ plain }) => plain)).map((plain) => ({ plain }));
+    });
+    nestedPushes.set(list, all);
+  }
+  return nestedPushes.get(list);
+}
+
 /**
  * What a program does, or null if it takes too long. `isUnset`: whether a place begins with something else. `nested`:
- * makes nested code of the blocks of a function, which runs instead of them.
+ * makes nested code of the blocks of a function, which runs instead of them. `withLists`: a calculation with a list
+ * reads what is in it.
  */
-export function behaviour({ entry, functions: given }, { most = 150, isUnset = () => false, nested } = {}) {
+export function behaviour(
+  { entry, functions: given },
+  { most = 150, isUnset = () => false, nested, withLists = false } = {},
+) {
   const inPushes = (blocks) => blocks.map((b) => ({ ...b, body: pushes(b.body) }));
   const functions = new Map([...given].map(([id, blocks]) => [id, inPushes(blocks)]));
   const log = [];
@@ -247,7 +282,7 @@ export function behaviour({ entry, functions: given }, { most = 150, isUnset = (
     for (const list of [lists.mem, lists.heap, lists.p, ...given.filter(isList)]) list[0] = `t${log.length}`;
     return log.length;
   };
-  const single = (x) => (isList(x) && !LISTS_ARE_READ ? 'a list' : x);
+  const single = (x) => (isList(x) && !withLists ? 'a list' : x);
   const entriesOf = (x) => (Array.isArray(x) ? [...x] : []);
   const value = (f) => {
     const [kind, a] = f;
@@ -325,7 +360,7 @@ export function behaviour({ entry, functions: given }, { most = 150, isUnset = (
     if (!left--) throw new RangeError('too long');
   };
   const run = (id, first) => {
-    if (nested) return (runNested(nested(functions.get(id), first)) ?? {}).gives;
+    if (nested) return (runNested(nested(functions.get(id), first, id)) ?? {}).gives;
     const blocks = new Map(functions.get(id).map((b) => [b.id, b]));
     for (let b = blocks.get(first); ;) {
       tick();
@@ -339,7 +374,7 @@ export function behaviour({ entry, functions: given }, { most = 150, isUnset = (
   };
   // Nested code of src/structure.js: gives what made it leave the list, or nothing if it came to the end.
   const runNested = (list) => {
-    for (const s of list) {
+    for (const s of withPushes(list)) {
       const out = runOne(s);
       if (out) return out;
     }

@@ -1,6 +1,7 @@
 //! Which places can be the same one.
 
 use super::Statement;
+use crate::formula::builtin;
 use crate::formula::kind::Kind;
 use crate::formula::{Formulas, Item, F};
 use crate::value::Val;
@@ -10,6 +11,17 @@ use std::rc::Rc;
 /// Whether two lists are views of the same bytes
 pub type ShowsSame<'a> = Box<dyn FnMut(&mut Formulas, F, F) -> bool + 'a>;
 
+/// What a place is called where it is noted that it holds a list. The entries of lists that others can reach are not
+/// told apart, they have none.
+#[derive(PartialEq, Eq, Hash)]
+enum Called {
+    Itself(F),
+    Entry(Option<F>, Vec<u16>),
+    /// Some entry of the list
+    Some(Option<F>),
+    /// An entry whose name is worked out: it can be each of them
+    Any(Option<F>),
+}
 /// The formulas together with what is known about the places in them
 pub struct Places<'a> {
     pub all: &'a mut Formulas,
@@ -21,6 +33,9 @@ pub struct Places<'a> {
     pub shows_same: ShowsSame<'a>,
     /// Variables that get a list which can have another name
     pub moving: HashSet<F>,
+    /// Which places can hold a list
+    lists: HashSet<Called>,
+    can_be_lists: HashMap<F, bool>,
     inputs: HashMap<F, Rc<[F]>>,
     length: F,
 }
@@ -44,11 +59,28 @@ impl Formulas {
     }
     /// The variable or list of the interpreter that it names
     pub fn own_name(&self, f: F) -> Option<u32> {
-        if let Some(Item::Value(Val::Text(n))) = self.item(f, 0) { Some(n) } else { None }
+        if let Some(Item::Value(Val::Text(n))) = self.item(f, 0) {
+            Some(n)
+        } else {
+            None
+        }
     }
     /// The list and the name of an entry
     pub fn cell(&self, f: F) -> Option<(F, F)> {
-        if self.is(f, Kind::CELL) { self.part(f, 0).zip(self.part(f, 1)) } else { None }
+        if self.is(f, Kind::CELL) {
+            self.part(f, 0).zip(self.part(f, 1))
+        } else {
+            None
+        }
+    }
+    /// Whether it makes a list that nobody else has
+    fn is_new_list(&mut self, f: F) -> bool {
+        [Kind::FRESH, Kind::NEW, Kind::COPY, Kind::REST].contains(&self.kind(f))
+            || self.is(f, Kind::CALL) && self.name(f, 0).is_some_and(|name| builtin::makes_new_list(&name))
+    }
+    /// Whether it makes a number or a text of what it gets: of a list that is all that is in it.
+    fn is_converting(&self, f: F) -> bool {
+        self.kind(f).is_calculation() && ![Kind::SAME, Kind::NOT_SAME, Kind::NOT, Kind::BOOL].contains(&self.kind(f))
     }
     /// How often one formula is in another. What is shared counts as often as it is used.
     pub fn count(&self, f: F, what: F) -> u64 {
@@ -75,19 +107,109 @@ impl<'a> Places<'a> {
     pub fn new(all: &'a mut Formulas, own: HashSet<F>, shared: HashSet<u32>, shows_same: ShowsSame<'a>) -> Self {
         let length = Val::Text(all.word("length"));
         let length = all.constant(length);
-        Self { all, own, shared, shows_same, moving: HashSet::new(), inputs: HashMap::new(), length }
+        let (moving, lists) = (HashSet::new(), HashSet::new());
+        let (can_be_lists, inputs) = (HashMap::new(), HashMap::new());
+        Self { all, own, shared, shows_same, moving, lists, can_be_lists, inputs, length }
     }
-    /// Notes which variables get a list that can have another name: any value but a new list.
+    /// Notes which variables get a list that can have another name: any value but a new list. And which places hold
+    /// lists: the program uses an entry of what is there, or makes it one, or copies it from such a place or to one.
     pub fn see<'b>(&mut self, statements: impl IntoIterator<Item = &'b Statement>) {
         self.see_writes(statements.into_iter().map(|s| (s.to, s.f)));
     }
     /// The same for what is written, before it is a statement
     pub fn see_writes(&mut self, writes: impl IntoIterator<Item = (F, F)>) {
+        let mut copies = Vec::new();
         for (to, f) in writes {
             if self.all.is(to, Kind::VAR) && !self.all.is(f, Kind::FRESH) {
                 self.moving.insert(to);
             }
+            self.see_read(to);
+            self.see_read(f);
+            let mut chosen = vec![f];
+            while let Some(f) = chosen.pop() {
+                let kind = self.all.kind(f);
+                if [Kind::CHOICE, Kind::BOTH, Kind::EITHER].contains(&kind) {
+                    chosen.extend(self.all.parts(f).skip(usize::from(kind == Kind::CHOICE)));
+                } else if self.all.is_place(f) {
+                    copies.push((to, f));
+                } else if self.all.is_new_list(f) {
+                    self.note_list(to);
+                }
+            }
         }
+        loop {
+            let before = self.lists.len();
+            for (a, b) in &copies {
+                match (self.can_be_list(*a), self.can_be_list(*b)) {
+                    (true, false) => self.note_list(*b),
+                    (false, true) => self.note_list(*a),
+                    _ => {}
+                }
+            }
+            if self.lists.len() == before {
+                break;
+            }
+        }
+    }
+    /// A formula that is only read, before the writes are seen: what it takes an entry of is a list.
+    pub fn see_read(&mut self, f: F) {
+        for g in self.all.within(f) {
+            if let Some((list, _)) = self.all.cell(g) {
+                self.note_list(list);
+            }
+        }
+    }
+    fn note_list(&mut self, place: F) {
+        // #512: without it only a call that looks into a list by its name takes all of it.
+        if !self.all.is_place(place) || !crate::repairs::are_on() {
+            return;
+        }
+        for name in self.called(place).0 {
+            if self.lists.insert(name) {
+                self.can_be_lists.clear();
+            }
+        }
+    }
+    /// The names under which it is noted that a place holds a list, and those that say so for this one
+    fn called(&mut self, place: F) -> (Vec<Called>, Vec<Called>) {
+        let Some((list, key)) = self.all.cell(place) else {
+            return (vec![Called::Itself(place)], vec![Called::Itself(place)]);
+        };
+        let list = Some(list).filter(|list| self.own.contains(list));
+        let name = match self.all.item(key, 0) {
+            Some(Item::Value(v)) if self.all.is(key, Kind::NUM) => self.all.texts.text_of(v),
+            Some(Item::BigInt(digits)) if self.all.is(key, Kind::NUM) => digits,
+            _ => return (vec![Called::Any(list)], vec![Called::Some(list), Called::Any(list)]),
+        };
+        let name = self.all.texts.units(name).to_vec();
+        (
+            vec![Called::Entry(list, name.clone()), Called::Some(list)],
+            vec![Called::Entry(list, name), Called::Any(list)],
+        )
+    }
+    fn can_be_list(&mut self, place: F) -> bool {
+        if let Some(known) = self.can_be_lists.get(&place) {
+            return *known;
+        }
+        let names = self.called(place).1;
+        let is_list = names.iter().any(|name| self.lists.contains(name));
+        self.can_be_lists.insert(place, is_list);
+        is_list
+    }
+    /// The lists and objects that a formula looks into as a whole, as far as it names them
+    pub fn whole_of(&mut self, g: F) -> Vec<F> {
+        let is_looking = self.all.looks_into(g);
+        let mut lists: Vec<F> = if is_looking {
+            self.all.parts(g).collect()
+        } else if let Some((_, key)) = self.all.cell(g) {
+            vec![key]
+        } else if self.all.is(g, Kind::CALL) || self.all.is_converting(g) {
+            self.all.parts(g).collect()
+        } else {
+            return Vec::new();
+        };
+        lists.retain(|p| self.all.is_place(*p) && (is_looking || self.can_be_list(*p)));
+        lists
     }
     /// The places that a formula reads, itself included
     pub fn inputs(&mut self, f: F) -> Rc<[F]> {
@@ -101,7 +223,11 @@ impl<'a> Places<'a> {
     }
     /// How often a place is in a formula
     pub fn count(&mut self, f: F, place: F) -> u64 {
-        if self.inputs(f).contains(&place) { self.all.count(f, place) } else { 0 }
+        if self.inputs(f).contains(&place) {
+            self.all.count(f, place)
+        } else {
+            0
+        }
     }
     /// Whether two formulas can stand for the same list
     pub fn is_one_list(&self, a: F, b: F) -> bool {
@@ -185,8 +311,7 @@ impl<'a> Places<'a> {
     /// Whether `g` is a call that looks into the list that is written to. next() looks into one that it does not name.
     pub fn is_inside(&mut self, to: F, g: F) -> bool {
         let Some((written, _)) = self.all.cell(to) else { return false };
-        let is_looking = self.all.looks_into(g);
-        let lists: Vec<F> = self.all.parts(g).filter(|part| is_looking && self.all.is_place(*part)).collect();
+        let lists = self.whole_of(g);
         if lists.iter().any(|list| (self.shows_same)(self.all, written, *list)) {
             return true;
         }
@@ -194,10 +319,6 @@ impl<'a> Places<'a> {
             return !self.is_own(to);
         }
         lists.into_iter().any(|list| self.is_one_list(written, list))
-    }
-    /// Whether it looks into a list or an object that it names
-    pub fn looks_through(&self, g: F) -> bool {
-        self.all.looks_into(g) && self.all.parts(g).any(|part| self.all.is_place(part))
     }
     pub fn mentions(&mut self, f: F, to: F) -> bool {
         self.inputs(f).iter().any(|g| self.may_be(*g, to))
