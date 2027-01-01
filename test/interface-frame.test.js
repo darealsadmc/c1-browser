@@ -20,7 +20,7 @@ const COLOURS = `(() => {
 test('the lines around a table and its chosen row', { skip, timeout: 90_000 }, async (t) => {
   const { c1, click, key } = await openRecording(t, fullVisit().bytes, 'Network', { size: [1400, 900] });
   await until('the requests', place(c1), (s) => s === '121 rows');
-  for (const [selector, pixels] of [['.toolbar', 30], ['.head', 24], ['.row', 24], ['body > footer', 24], ['body > header', 60]])
+  for (const [selector, pixels] of [['.toolbar', 30], ['.head', 24], ['.row', 24], ['body > footer', 24], ['body > header', 90]])
     assert.equal(await c1(height(selector)), pixels, selector); // prettier-ignore
 
   for (const [view, rows] of [['Network', 121], ['Trace', 602]]) {

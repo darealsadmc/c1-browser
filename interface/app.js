@@ -865,7 +865,9 @@ function chosenItems() {
 }
 
 let charted = {}; // The requests in the chart, and the list they are from, which is the same until something changes
+let isCharted = false; // Whether the view that was drawn last has the chart above it
 function drawStrip(all, start, end, range) {
+  isCharted = true;
   const { head, tab } = app.state;
   // The overview has the same in more detail.
   strip.node.hidden = tab === 'Overview';
@@ -1177,7 +1179,10 @@ function draw() {
   if (!$('filter-panel').hidden) filterPanel.follow(app.state.query);
   markView($('tabs'), app.state.tab);
   $('tabs').classList.toggle('folded', layout.isOpen('folded'));
+  isCharted = false;
   drawView();
+  // Not before: a list at its end would move up when the view is higher for a moment.
+  if (!isCharted) $('strip').hidden = true;
   // The card belongs to a value of the step that was in sight.
   const place = `${app.state.tab} ${tracer.now?.part} ${tracer.now?.n}`;
   if (place !== carded) provenance.hide();
@@ -1434,7 +1439,6 @@ function drawView() {
   const view = $('view');
   app.room = view.clientWidth;
   app.grids.clear();
-  $('strip').hidden = true; // Until a view shows events
   $('dock').hidden = !docked();
   $('docked').setAttribute('aria-pressed', String(layout.isOpen('dock')));
   drawNavigator();

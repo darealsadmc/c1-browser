@@ -220,6 +220,21 @@ test(
   },
 );
 
+test('a list at its end stays there when the page is drawn again', { skip, timeout: 90_000 }, async (t) => {
+  const c1 = await opened(t, busyShop(), 'Network');
+  const left = `(() => { const v = document.getElementById('view'); return v.scrollHeight - v.clientHeight - v.scrollTop; })()`;
+  const wait = () => c1('new Promise((r) => setTimeout(r, 700)).then(() => 1)');
+  await c1(`document.getElementById('view').scrollTop = 1e9`);
+  await wait();
+  await c1(`[...document.querySelectorAll('#view .row')].at(-2).click()`);
+  await wait();
+  await c1(`document.getElementById('view').scrollTop = 1e9`);
+  await wait();
+  await c1(`[...document.querySelectorAll('#view .row')].at(-3).click()`);
+  await wait();
+  assert.ok((await c1(left)) < 1, `${await c1(left)} px from the end`);
+});
+
 test('a recording with a single request has nothing of what it does not hold', { skip, timeout: 90_000 }, async (t) => {
   const c1 = await opened(t, visitOf([[0, 'page', 'https://shop.example/', 30, 900]]), 'Overview');
   assert.equal(await until('the chart', () => c1(said('request-chart', 'label')), Boolean), 'requests over time, a column is 1 ms: Page 1'); // prettier-ignore
