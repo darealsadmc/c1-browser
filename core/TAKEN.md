@@ -23,9 +23,10 @@ one of these files changes, the Rust file beside it has to follow, and this tabl
 | `taint/bytes.rs` | `src/taint-bytes.js` | the commit that adds this line |
 | `taint/lists.rs`, `ordered.rs` | `src/taint-lists.js` | the commit that adds this line |
 | `taint/names.rs`, `promises.rs`, `parts.rs` | `src/taint-names.js`, `src/taint-promises.js`, `src/text-parts.js` | the commit that adds this line |
-| the others in `taint/` | the rest of `src/taint.js`, without `explain` and `targetOf`, which `src/source-slice.js` uses | the commit that adds this line |
+| the others in `taint/` | the rest of `src/taint.js` | the commit that adds this line |
 | `taint/origins.rs` | `src/put-by.js`, and `textIn`, `readsIn` and `kidsOf` of `src/taint.js` | the commit that adds this line |
 | `taint/vm.rs` | `Makers` of `src/sent-by-caller.js` and how it watches | the commit that adds this line |
+| `taint/history.rs`, `slice.rs` | `History`, `Slice` and `choose` of `src/source-slice.js`, without doing a calculation | the commit that adds this line |
 
 `src/bytecodes.js`, `src/literal-contents.js` and `src/standard.js` are not written again: `src/core.js` puts what they
 say into the tables that the core reads.
@@ -41,8 +42,9 @@ the names and the pointers, `src/in-core.js` is the other side of it, and `src/c
 answers of `walk/search.rs`. `follow` of `src/taint.js` asks it in the same way, `taint/follow.rs` answers, for the verb
 `taint` and for what the page did with the values of a VM (`src/vm-sent.js`). `followInCore` is for those who want more:
 `src/payload.js` which function put each field into a text that was sent, `src/sent-by-caller.js` what the code around a
-VM sent of its values. The steps of the trace are handed over in
-pieces (`walk/host.rs`), and after each piece the walk says how far it is and asks whether to go on.
+VM sent of its values. `sliceOf` of `src/source-slice.js` asks for the calculations behind a text that was sent,
+`taint/slice.rs` answers. The steps of the trace are handed over in pieces (`walk/host.rs`), and after each piece the walk
+says how far it is and asks whether to go on.
 
     cargo build --release -p c1-core-wasm --target wasm32-unknown-unknown
 
@@ -53,8 +55,7 @@ core. Both searches in JavaScript are there for a time only. They go when nothin
 
 - the rules of chrome://c1 forbid WASM until build 53 (`test/page-core.test.js` waits for it);
 - c1-core.wasm is not there, or it is of another version than `src/`;
-- `findDispatch` with `limits`, which only a test asks for, and `follow` with them;
-- `follow` for `src/source-slice.js`, which watches it.
+- `findDispatch` with `limits`, which only a test asks for, and `follow` with them.
 
 Where a walk is stopped or finds no room, the search for a dispatcher works out what it saw until then, as in JavaScript.
 JavaScript begins once more after it found no room, since it can collect garbage. The core does not: its memory never gets
@@ -221,6 +222,17 @@ what was handed out, without origins. `src/deep-fields.js` finds the fields and 
 which values the functions of a VM made, for a lift that says which of them carry out instructions. Both were compared
 with the JavaScript from before on random programs and on VMs of `bench/compile.js`. `MOST_NODES` (200,000 values behind
 one field) and `MOST_LAYERS` (1,000 texts in each other) change an answer as they did there.
+
+`taint/history.rs` keeps what happened to values and objects, and `taint/slice.rs` finds which calculations made a text or
+bytes, in which order, and how each is done. It does none of them: the host does every one again with real values (`Doer`
+of `walk/host.rs`, `Again` of `src/source-slice.js`), since a calculation only counts when V8 gives the recorded value
+again, and no arithmetic written in Rust would show that. A host that does none gets words for why there is no answer.
+`test/core-slice.test.js` compares both on random programs, on hashes and ciphers, and on the same ones inside of a VM:
+every line with its step, inputs, ends of loops and decisions. `LONGEST` (200,000 calculations), `MOST_LOOPS` (50 loops in
+each other at one place) and `MOST_BYTES` (12 buffers that are looked at) change an answer as they did there.
+
+In the answers a value that is no object is told as it is. An object, and what the trace does not hold, is "not kept", and
+never `undefined`, which a script can have as well.
 
 BigInts are followed as all other values. `test/core-follow.test.js` compares programs with them in texts, keys, typed
 arrays and calculations, and random ones of `test/walk-programs.js`. It needs the V8 test program of build 53 for that, and

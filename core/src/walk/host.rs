@@ -18,7 +18,13 @@ pub trait Host {
     fn asker(&self) -> Option<Asker> {
         None
     }
+    /// What does calculations again. A host without JavaScript has nothing.
+    fn doer(&self) -> Option<Doer> {
+        None
+    }
 }
+/// Does a calculation again with real values, as slice.rs of core/src/taint writes it down, and says what came of it.
+pub type Doer = fn(&[u8]) -> u32;
 /// The fields of a text that goes to this place, if it is one whose origins are wanted. `is_bytes`: a letter for each
 /// byte. `is_constant`: no reading is in it.
 pub type Asker = fn(to: &[u16], text: &[u16], is_bytes: bool, is_constant: bool) -> Option<Fields>;

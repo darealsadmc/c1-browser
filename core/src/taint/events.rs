@@ -29,11 +29,13 @@ impl Eyes for super::at::Taint {
         let mut at = self.with(s);
         at.meets(node);
         at.load(node, object, key);
+        at.history_load(node, object, key);
     }
     fn write(&mut self, s: &mut State, _: Cell, node: N, object: N, key: N, _: Option<f64>) {
         let mut at = self.with(s);
         at.meets(node);
         at.write(Of::walk(node), Of::walk(object), Of::walk(key));
+        at.history_write(node, object, key);
     }
     fn put(&mut self, s: &mut State, register: u32, node: N) {
         let mut at = self.with(s);
@@ -43,11 +45,13 @@ impl Eyes for super::at::Taint {
         }
         at.parameter(node, register);
         at.vm_saw(node, false);
+        at.history_meets(node);
     }
     fn call(&mut self, s: &mut State, node: N) {
         let mut at = self.with(s);
         at.meets(node);
         at.call(node);
+        at.history_call(node);
     }
     fn at(&mut self, s: &mut State) {
         let mut at = self.with(s);
@@ -55,10 +59,12 @@ impl Eyes for super::at::Taint {
             at.meets(acc); // Now, because a result that is returned is kept by nobody but the caller
         }
         at.begins();
+        at.history_step();
         at.goes_on();
     }
     fn enter(&mut self, s: &mut State) -> Option<u32> {
         let mut at = self.with(s);
+        at.history_enter();
         at.vm_enters();
         at.enter();
         None
@@ -66,7 +72,11 @@ impl Eyes for super::at::Taint {
     fn leave(&mut self, s: &mut State, gone: &mut Frame) {
         let mut at = self.with(s);
         at.leave(gone);
+        at.history_leave(gone);
         at.vm_leaves(gone.id);
+    }
+    fn branch(&mut self, s: &mut State, node: N, answer: bool, at: u32) {
+        self.with(s).history_branch(node, answer, at);
     }
     fn caught(&mut self, s: &mut State, _: bool, _: N) {
         self.with(s).catch();

@@ -358,6 +358,8 @@ impl<'a, E: Eyes> Walk<'a, E> {
         });
         s.ghosts = 0;
         let text = self.eyes.enter(&mut self.state);
+        // They can know what a built-in gives to a function that it runs.
+        let passed = self.state.frame()?.passed.clone();
         let built = self.built_by(values.first().copied())?;
         self.state.frame()?.forms.got = built;
         let of = &self.state.code.functions[code as usize];

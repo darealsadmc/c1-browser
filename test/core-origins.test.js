@@ -9,6 +9,7 @@ import { isWayOut } from '../src/equal-requests.js';
 import { lift } from '../src/lift.js';
 import { PutBy } from '../src/put-by.js';
 import { sentByCaller } from '../src/sent-by-caller.js';
+import { OTHER, Ref } from '../src/shadow.js';
 import { followInJavaScript } from '../src/taint.js';
 import { skip as noCore } from './core.js';
 import { run, skip as noHook } from './hook.js';
@@ -70,8 +71,11 @@ const traced = async (source) => (await run(source, true, undefined, ['--steps']
 
 const byText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 const sorted = (map) => map && [...map].sort(([a], [b]) => byText(a, b));
-// The core only tells plain values.
-const plain = (v) => (v === null || ['string', 'number', 'boolean'].includes(typeof v) ? String(v) : undefined);
+// The core keeps no objects. Of a text that the trace cut it has what the trace says.
+const plain = (v) => {
+  if (v instanceof Ref) return v.what === 'text' ? [v.what, v.id, v.length, v.about] : 'not kept';
+  return v === OTHER ? 'not kept' : [typeof v, String(v)];
+};
 const readOf = ({ name, v, by }) => JSON.stringify([name, plain(v), by]);
 // All that is known of a text, the sources and readings in the order of their names
 const told = ({ origins, step, to, argument, path, pieces }) => ({
