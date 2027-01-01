@@ -197,7 +197,8 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
   - A value opens with what made it, down to readings and constants, what it went into, and all it was.
   - `,` and `.` go one step, `<` and `>` to the last and next time at this address. A row of the program goes to its next step.
   - The page cannot make such a recording by itself yet. Up to 5,000 cells and 500 rows of an origin are shown.
-- Selection has one colour, rows have no lines between them, and everything begins 12 px from the edge.
+- The chosen row is orange with white in it, a chosen line of code only tinted, so that it keeps its colours. An open tab has orange text. Nothing
+  else is orange. Rows have no lines between them, and everything begins 12 px from the edge.
 - The strip above the view is the whole visit. Dragging picks a range. A click goes to a moment: every view then shows what had happened by
   then, and the trace shows the rest paler. `,` and `.` go one event back and on, among those that pass the filter.
 - A page that stops is shown with its variables. They open like in DevTools, without running the page's code. F8 goes on, F10 goes to the
@@ -278,6 +279,10 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
 - **C1 does not watch itself.** Pages of the browser itself are not recorded.
 - **Every number in a chart is also in a list or a table.**
 - **Chart colours are fixed per kind** (`--run`, `--take`, `--send`, `--store`, `--message`) and are never used for text.
+- **Every colour stands in `:root` of `style.css`**, for light and dark, and nowhere else. `test/colours.test.js` computes that text has a contrast of 4.5
+  on all it stands on and a mark one of 3, and that what has to be told apart is so for people who see no red, green or blue.
+- **A colour never says something alone.** `data-state` on a request gives its mark a shape (`1xx 2xx 3xx 4xx 5xx error pending unfinished`), and the
+  code or a word stands beside it. Only what went wrong has coloured digits.
 
 ## Working on it
 
