@@ -43,7 +43,7 @@ for (const [name, code] of Object.entries(PROGRAMS))
 
 // The same inside one instruction: what it reads behind a write is what the write left there.
 const VIEWS = `const words = new Uint32Array(2), bytes = new Uint8Array(words.buffer), tail = new Uint8Array(words.buffer, 4),
-  view = new DataView(words.buffer);`;
+  view = new DataView(words.buffer), held = [words];`;
 const INSIDE = {
   'a byte of the word that it wrote': 'words[0] = y * 259; r[t] = bytes[1];',
   'a word of which it wrote a byte': 'bytes[1] = y; r[t] = words[0];',
@@ -59,6 +59,7 @@ const INSIDE = {
   'words and bytes in a loop':
     'for (let i = 0; i < 3; i++) { bytes[i] = y + i; words[1] = words[0] * 3; } r[t] = bytes.join();',
   'all bytes as a text': 'words[0] = y; r[t] = bytes.join();',
+  'all bytes as a text, of a word that lies in a list': 'held[0][0] = y; r[t] = bytes.join();',
   'all bytes as a text before the next write': 'words[0] = y; const s = bytes.join(); words[0] = 1; r[t] = s;',
   'a byte of words that changed places': 'words[0] = y; words.reverse(); r[t] = bytes[4];',
   'a word of bytes that set() wrote': 'bytes.set([y, 2], 1); r[t] = words[0];',
@@ -82,7 +83,14 @@ for (const [name, body] of Object.entries(INSIDE))
       const { code, params } = (await vmOf(records, { which: 1, runScript: null })).code(1);
       const bytes = body.includes('tail') ? 'tail' : 'bytes';
       for (const [x, y] of INPUTS) {
-        const given = { 6: x, 11: y, '<typed u32>': 'words', '<typed u8>': bytes, '<object>': 'view' };
+        const given = {
+          6: x,
+          11: y,
+          '<typed u32>': 'words',
+          '<typed u8>': bytes,
+          '<object>': 'view',
+          '<Array 1>': 'held',
+        };
         given['<Array 3>'] = `[[5, 12, 7, 30], ${x}, ${y}]`;
         const gives = `${VIEWS} (${code})(${params.map(({ value }) => given[value])})`;
         assert.equal(runInNewContext(gives), runInNewContext(source([x, y])), code);
