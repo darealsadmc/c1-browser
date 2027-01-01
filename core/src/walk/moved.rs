@@ -4,11 +4,14 @@
 use super::node::{Call, Kind, N, NONE};
 use super::place::{Holder, Table};
 use super::state::State;
+use crate::repairs;
 use crate::value::{text_of_number, Val};
 
 const LEAVES: &str = " at concat entries every filter find findIndex findLast findLastIndex flat flatMap forEach \
     getOwnPropertyNames hasOwn hasOwnProperty includes indexOf isArray join keys lastIndexOf map reduce reduceRight \
     slice some toReversed toSorted toSpliced toString values with ";
+/// Of a Map, a Set or `Reflect`. A getter that one of them calls is a function of the script, whose writes are seen.
+const LOOKUPS: &str = " get has ";
 
 fn v_of(s: &State, n: N) -> Val {
     if n == NONE {
@@ -31,7 +34,9 @@ pub fn changer_of(s: &State, call: &Call, is_one: impl Fn(Holder) -> bool) -> Op
     let target = if is_passing { call.args.first().copied().unwrap_or(NONE) } else { call.callee };
     let target = v_of(s, target);
     let about = s.about(target);
-    let changes = s.is_native(target) && (about.contains(' ') || !LEAVES.contains(&format!(" {about} ")));
+    let leaves = |all: &str| all.contains(&format!(" {about} "));
+    let is_lookup = repairs::are_on() && leaves(LOOKUPS);
+    let changes = s.is_native(target) && (about.contains(' ') || !(is_lookup || leaves(LEAVES)));
     changes.then(|| about.into())
 }
 
