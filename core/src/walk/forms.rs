@@ -28,6 +28,9 @@ pub(super) struct Forms {
     spoiled: Table<Holder, u64>,   // The step in which V8 wrote into an object, and nobody knows what
     firm: Set<Holder>,             // Lists that a tag of a template gets: one for each place in the code, and frozen
     aliases: Table<Holder, Alias>, // `arguments` of a sloppy function
+    of_parameters: Table<Place, (Holder, u64)>, // The variable of such a parameter, and the number of the call
+    /// `arguments` of which an entry or its parameter was written, and the number of the call
+    pub shared: Table<Holder, u64>,
     /// The constructors of the classes that an instruction made, and their prototypes. A variable of V8's own that holds
     /// one says nothing about the program: what is found with it is known here.
     pub classes: Set<Holder>,
@@ -338,6 +341,10 @@ impl<E: Eyes> Walk<'_, E> {
             self.state.forms.classes.insert(id);
             return Ok(self.made(Kind::Object, false, Vec::new(), v));
         }
+        if matches!(does, Does::Rest | Does::Arguments { .. }) {
+            let s = &mut self.state;
+            s.of_call.insert(id, s.epoch);
+        }
         match does {
             Does::Rest => {
                 if let Some(list) = self.rest(v) {
@@ -454,6 +461,7 @@ impl<E: Eyes> Walk<'_, E> {
         let s = &mut self.state;
         s.matches.insert(id, Match { pieces, named: Vec::new(), epoch: s.epoch });
         let Some(last) = last.filter(|_| is_alias) else { return Ok(None) };
+        let call = s.top().map_or(0, |f| f.id);
         // The variables that the function copied its parameters into before
         let mut slots = Vec::new();
         for i in of.all.iter().take_while(|i| i.offset < last.offset).filter(|i| i.does == Does::Load) {
@@ -472,6 +480,8 @@ impl<E: Eyes> Walk<'_, E> {
         let mut variables: Alias = Vec::new();
         for (n, slot) in slots {
             let key = s.constant(Val::Number(slot as f64));
+            let cell = s.place(stored, key);
+            s.forms.of_parameters.insert(cell, (id, call));
             variables.retain(|(other, _)| *other != n);
             variables.push((n, (stored, key)));
         }
@@ -487,6 +497,13 @@ impl<E: Eyes> Walk<'_, E> {
         let Val::Number(at) = s.v(key) else { return None };
         let all = s.forms.aliases.get(&s.id_of(s.v(object))?)?;
         all.iter().find(|(n, _)| *n as f64 == at).map(|(_, variable)| *variable)
+    }
+    /// Something is written to a parameter. What is written to an entry of `arguments` comes here as well.
+    pub(super) fn shares(&mut self, cell: Place) {
+        let forms = &mut self.state.forms;
+        if let Some((id, call)) = forms.of_parameters.get(&cell).copied() {
+            forms.shared.insert(id, call);
+        }
     }
     pub(super) fn forget_alias(&mut self, object: N, key: N) {
         let s = &mut self.state;

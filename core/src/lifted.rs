@@ -479,6 +479,8 @@ pub struct Beside {
     pub unseen: Vec<Val>,
     /// Number of an object -> the others that show the same bytes
     pub views: HashMap<u32, Vec<u32>>,
+    /// `arguments` of which an entry was written, or a parameter that is another name for one, and its call
+    pub shared_arguments: HashMap<u32, u64>,
     /// Texts that became code
     pub evaluated: HashSet<Id>,
     pub made: Vec<Made>,
