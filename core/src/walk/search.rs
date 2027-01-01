@@ -318,11 +318,12 @@ pub fn dispatcher(question: &[u8], host: &dyn Host) -> Result<Vec<u8>, Fault> {
     left_for_the_next(&mut to, &trace.shared, &trace.shared.keys)?;
     Ok(to.whole())
 }
-/// Places that look like the dispatcher of a VM by what they do, the most used first
-pub fn call_sites(tables: Tables, steps: &[u8], question: &[u8]) -> Result<Vec<CallSite>, Fault> {
+/// Places that look like the dispatcher of a VM by what they do, the most used first. The tables say nothing that is not
+/// in the question: `Whole` does without them.
+pub fn call_sites(_: Tables, steps: &[u8], question: &[u8]) -> Result<Vec<CallSite>, Fault> {
     let Search { mut known, size, .. } = search(&mut Bytes::new(question))?;
     let code = std::mem::take(&mut known.code);
-    call_sites::call_sites(tables, steps, &mut trace_of(known, &code, &steps, size))
+    call_sites::call_sites(&mut trace_of(known, &code, &steps, size), u64::MAX)
 }
 /// What each instruction of the VM did, or nothing if there is none in the trace. The question is that of a search for
 /// the place that picks an instruction, with what a lift asks beside that.

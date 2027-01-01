@@ -2,18 +2,19 @@
 //! is, and what the instructions at each of these places did. What a walk finds out stays here for the next one, and
 //! what the bytecodes do not say is read in the text of the scripts.
 
+use super::call_sites::{self, CallSite};
 use super::code::Code;
 use super::decoders::{self, Decoders};
-use super::dispatch::{self, Asked, Searches, Trace};
+use super::dispatch::{self, Asked, Found, Searches, Trace};
 use super::given::Given;
 use super::host::Host;
 use super::in_text::{self, InText};
-use super::lift::passes;
+use super::lift::{passes, ByCall};
 use super::own::OwnConstants;
 use super::place::{small_id, Holder, Key, Set, SCOPE};
 use super::same_code::join_copies;
 use super::search::{known, size_of_steps, Again, Known};
-use super::state::{Gives, LongTexts, Own, Settings, State};
+use super::state::{Gives, LongTexts, Own, Settings, Shared, State};
 use super::ways::{writers, Silent, Ways};
 use super::{literal_contents, long_texts, never_ran, Walk};
 use crate::fault::Fault;
@@ -52,6 +53,8 @@ pub struct Whole<'h> {
     searches: Searches,
     stopped: Option<u64>,
     sources: Sources,
+    /// Calls that look like the one that runs the handlers, once somebody has asked for them
+    call_sites: Option<Vec<CallSite>>,
 }
 /// Scripts as the question has them: the number of each, if it has one, and its text
 type Sources = Vec<(Option<u32>, Rc<[u16]>)>;
@@ -99,6 +102,7 @@ impl<'h> Whole<'h> {
             searches: Searches::default(),
             stopped: None,
             sources,
+            call_sites: None,
         };
         whole.find_decoders()?;
         Ok(whole)
@@ -159,6 +163,49 @@ impl<'h> Whole<'h> {
     /// What each instruction did at one of the places that look like the dispatcher of a VM, 1 for the one that is used
     /// the most. Nothing if there are not so many.
     pub fn lift(&mut self, which: usize) -> Result<Option<(Formulas, Lifted)>, Fault> {
+        self.lift_from(which, |trace, searches, [settings, plain], asked| {
+            let found = dispatch::find(trace, searches, settings, plain, asked)?;
+            Ok(found.map(|found| (found, None)))
+        })
+    }
+    /// Calls that look like the one that runs the handlers of a VM, the most used first: for a VM that no number read
+    /// from memory shows. The trace is read twice for them, when they are asked for the first time.
+    pub fn call_sites(&mut self) -> Result<&[CallSite], Fault> {
+        let sites = match self.call_sites.take() {
+            Some(sites) => sites,
+            None => {
+                let most = self.how.most.min(self.stopped.unwrap_or(ALL));
+                let (mut trace, shared, before) = lent(&mut self.known, self.host, self.how.size, self.stopped);
+                let found = call_sites::call_sites(&mut trace, most);
+                trace.shared.keys.forget_texts(before);
+                (*shared, self.stopped) = (trace.shared, trace.stopped);
+                found?
+            }
+        };
+        Ok(self.call_sites.insert(sites))
+    }
+    /// What each instruction did at one of these calls, by its place in `call_sites`, from 0. Nothing if there is none,
+    /// or if its position or its program is not known.
+    pub fn lift_at_call(&mut self, n: usize) -> Result<Option<(Formulas, Lifted)>, Fault> {
+        self.call_sites()?;
+        let sites = self.call_sites.take().unwrap_or_default();
+        let lifted = match sites.get(n) {
+            None => Ok(None),
+            Some(place) => self.lift_from(1, |trace, _, _, _| {
+                Ok(call_sites::dispatch_from(place, trace).map(|(chosen, by_call)| {
+                    let (memories, others) = (None, Vec::new());
+                    (Found { is_plain: true, is_kept: false, memories, chosen, others }, Some(by_call))
+                }))
+            }),
+        };
+        self.call_sites = Some(sites);
+        lifted
+    }
+    fn lift_from(
+        &mut self,
+        which: usize,
+        find: impl FnOnce(&mut Trace, &mut Searches, &[Settings; 2], &Asked) -> Result<Option<Place>, Fault>,
+    ) -> Result<Option<(Formulas, Lifted)>, Fault> {
         let asked = Asked {
             which,
             fetch: self.how.fetch,
@@ -166,24 +213,11 @@ impl<'h> Whole<'h> {
             steps: self.how.most.min(self.left),
             plain_steps: self.how.most,
         };
-        let Known { code, constants, in_source, texts, shared } = &mut self.known;
-        let before = texts.count();
-        let mut trace = Trace {
-            code,
-            host: self.host,
-            size: self.how.size,
-            constants: constants.clone(),
-            in_source: in_source.clone(),
-            texts: texts.clone(),
-            shared: std::mem::take(shared),
-            unwatched: Vec::new(),
-            look: 0,
-            stopped: self.stopped,
-        };
+        let (mut trace, shared, before) = lent(&mut self.known, self.host, self.how.size, self.stopped);
+        let found = find(&mut trace, &mut self.searches, &self.settings, &asked);
         let [settings, plain] = &self.settings;
-        let found = dispatch::find(&mut trace, &mut self.searches, settings, plain, &asked);
-        let Trace { constants, in_source, mut texts, shared: mut left, unwatched, look, stopped, .. } = trace;
-        let found = match found {
+        let Trace { code, constants, in_source, mut texts, shared: mut left, unwatched, look, stopped, .. } = trace;
+        let (found, by_call) = match found {
             Ok(Some(found)) => found,
             other => {
                 left.keys.forget_texts(before);
@@ -206,7 +240,7 @@ impl<'h> Whole<'h> {
         let (host, size) = (self.host, self.how.size);
         let mut trace =
             Trace { code: &code, host, size, constants, in_source, texts, shared: left, unwatched, look, stopped };
-        let lifted = passes::lift(&mut trace, settings, plain, found, None, &asked);
+        let lifted = passes::lift(&mut trace, settings, plain, found, by_call, &asked);
         trace.shared.keys.forget_texts(before);
         (*shared, self.stopped) = (trace.shared, trace.stopped);
         lifted.map(Some)
@@ -233,6 +267,33 @@ impl<'h> Whole<'h> {
         let known = Known { code: Code::default(), constants, in_source, texts, shared: shared.clone() };
         Again::new(code, known, self.how.size)
     }
+}
+
+/// Where a lift begins, and the call that runs the handlers, if it is one
+type Place = (Found, Option<ByCall>);
+/// A trace to go through with what is known of it by now. What it found out about the names of things goes back where
+/// it came from, without the texts from this number on.
+fn lent<'a>(
+    known: &'a mut Known,
+    host: &'a dyn Host,
+    size: usize,
+    stopped: Option<u64>,
+) -> (Trace<'a>, &'a mut Shared, usize) {
+    let Known { code, constants, in_source, texts, shared } = known;
+    let before = texts.count();
+    let trace = Trace {
+        code,
+        host,
+        size,
+        constants: constants.clone(),
+        in_source: in_source.clone(),
+        texts: texts.clone(),
+        shared: std::mem::take(shared),
+        unwatched: Vec::new(),
+        look: 0,
+        stopped,
+    };
+    (trace, shared, before)
 }
 
 /// What the text of the scripts says: what literals hold, the long texts in there, what never ran, and what each

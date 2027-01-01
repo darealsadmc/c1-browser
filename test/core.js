@@ -75,7 +75,8 @@ export function tablesOf(records) {
     for (const list of [does, flags, jumps, next, x, y, z]) parts.push(bytesOf(list));
     const registers = names.map((name) => {
       if (typeof name !== 'string') return NO_REGISTER; // An operand that is none has a place as well
-      return name === '<this>' ? -1 : name[0] === 'a' ? -2 - name.slice(1) : Number(name.slice(1));
+      if (!/^[ra]/.test(name)) return name === '<this>' ? -1 : NO_REGISTER;
+      return name[0] === 'a' ? -2 - name.slice(1) : Number(name.slice(1));
     });
     parts.push(number(parameters.length), numbers(parameters), numbers(registers), number(lists.size));
     for (const [offset, list] of lists) parts.push(numbers([offset, list.length, ...list]));

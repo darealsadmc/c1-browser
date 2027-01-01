@@ -53,6 +53,7 @@ pub mod scope_copies;
 pub mod search;
 mod site_program;
 pub mod state;
+pub mod step_programs;
 mod unproven;
 pub mod values_before;
 mod views;

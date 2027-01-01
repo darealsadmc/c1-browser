@@ -1,38 +1,53 @@
 // Places that look like a dispatcher by what they do are the same in Rust as those of src/call-sites.js. `C1_SEED` and
 // `C1_COUNT` choose other random programs.
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import vm from 'node:vm';
 import { BIT_VMS, bitVm } from './bit-vms.js';
-import { programOf, skip as noCore, tablesOf } from './core.js';
+import { answersOf, skip as noCore, tablesOf } from './core.js';
 import { skip as noHook } from './hook.js';
+import { randomFunctions } from './random-functions.js';
 import { both, differences } from './whole-lifts.js';
 import { callSites } from '../src/call-sites.js';
 import { randomFrom } from '../src/chosen-inputs.js';
-import { liftQuestion } from '../src/core.js';
-import { decodersOf } from '../src/decoders.js';
+import { wholeQuestion, Writer, writeCode } from '../src/core.js';
 import { stepsOf } from '../src/shadow.js';
 import { traceOf } from '../src/step-traces.js';
 
 const [SEED, COUNT] = [Number(process.env.C1_SEED ?? 3160), Number(process.env.C1_COUNT ?? 40)];
 const skip = noCore || noHook;
+const isScript = (text) => {
+  try {
+    new vm.Script(text);
+    return true;
+  } catch {
+    return false;
+  }
+};
 
-export function placesInRust(records) {
+// What c1-compare says when it gets files with these contents
+function saidOf(what, contents) {
   const folder = mkdtempSync(path.join(tmpdir(), 'c1-calls-'));
   try {
-    const files = Object.fromEntries(['tables', 'question', 'steps'].map((name) => [name, path.join(folder, name)]));
-    writeFileSync(files.tables, tablesOf(records));
-    writeFileSync(files.question, liftQuestion(records, decodersOf(records)));
-    writeFileSync(files.steps, stepsOf(records));
-    const line = path.join(folder, 'line');
-    writeFileSync(line, JSON.stringify(files));
-    return JSON.parse(execFileSync(programOf('c1-compare'), ['calls', line], { encoding: 'utf8', maxBuffer: 1 << 28 }));
+    const files = Object.entries(contents).map(([name, bytes]) => {
+      const file = path.join(folder, name);
+      writeFileSync(file, bytes);
+      return [name, file];
+    });
+    return answersOf(what, [Object.fromEntries(files)])[0];
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }
+}
+export const placesInRust = (records) => saidOf('calls', { question: wholeQuestion(records), steps: stepsOf(records) });
+/** The bytecodes that the core makes for the reader of each step: [functions, those in JavaScript, what differs] */
+export function programsIn(records) {
+  const code = new Writer();
+  writeCode(code, records);
+  return saidOf('step-programs', { code: code.all(), tables: tablesOf(records) });
 }
 export const placesOf = (records) =>
   callSites(records).map(({ code, offset, calls, targets, common, runs, known, handlers, position: at, program }) => [
@@ -219,4 +234,49 @@ test('random programs with a number that tells more later', { skip }, async () =
   const count = Math.ceil(COUNT / 4);
   const [found] = await compareAll(programOfLateNumbers, count);
   assert.ok(found > count / 4, `${found} had a position`);
+});
+
+// Bytecodes that random scripts seldom have
+export const KINDS = `
+  const o = { a: 1, get b() { return super.toString; }, [String(1)]: 2, 'c d': 3, ...{ e: 4 } };
+  class A { #x = 1; static s = 2; constructor(...all) { this.all = all; } get x() { return this.#x; } set x(v) { this.#x += v; } }
+  class B extends A { constructor() { super(1, ...[2, 3]); super.x; } m() { return super.x + new.target; } }
+  class C extends A {}
+  new B().m(); new C(1, 2); const b = new B(); b.x = 3; delete b.all;
+  function* g(x) { try { const y = yield x; yield* [y, 1]; } finally { x = 2; } }
+  const it = g(1); it.next(); it.next(5); it.return(7);
+  async function f(x) { for await (const y of [x, 1n, 2]) await y; return -x; }
+  f(3);
+  function old(a, b) { arguments[0] = 5; var t = typeof a; for (var k in { p: 1, q: 2 }) t += k; return t + arguments.length; }
+  old(1, 2); old.call(null, 1); old.apply(o, [1, 2]); old(...[1, 2, 3]);
+  function open(w) { with (w) { a = 1; var z = a + typeof nobody; } eval('var q = 1; q++'); return z + q; }
+  open({ a: 2 });
+  let [u, , v = 3, ...rest] = [1, 2, undefined, 4, 5], { a: i, ...others } = o;
+  u **= 2; v <<= 1; u >>>= 1; v = ~v; u = -u; u--; v++; u ||= 1; v &&= 2; u ??= 3;
+  const text = \`\${u}\${v}\` + 'x', tag = (s, ...w) => s.raw[0] + w; tag\`a\${1}b\`;
+  if (u == null || v === undefined || !text || text != 'a' && u <= 2 || v >= 3 || 'a' in o || o instanceof A) u = 7;
+  switch (u) { case 1: v = 1; break; case 2: v = 2; break; case 3: v = 3; break; case 4: v = 4; break; case 7: v = null; }
+  label: for (let n = 0; n < 3; n++) { for (const m of [1, 2]) { if (m % 2) continue label; keep = () => n + m; } }
+  var keep; try { null.x; } catch (e) { v = e instanceof TypeError; } finally { u = 0; }
+  try { later; let later = 1; } catch {} try { throw 1; } catch ({ message = 3 }) { u = message; }
+  /a(b)/gi.exec('ab'); o?.a?.b; o.zz?.(1); void 0; [1, , 2].length; [...'abc']; Reflect.ownKeys(o);
+  const sure = (x) => [+x, !x, !!x, !(x > 1), x === undefined, x === null, typeof x === 'number', x == null];
+  const not = (x) => !x, number = (x) => +x, is = (x) => !!x, all = []; sure(1); not(1); number('1'); is(o);
+  for (const k in o) all.push(o[k]); function inside(w) { with (w) { return call(1, 2); } } inside({ call: Math.max });
+  globalThis.page1 = 1; page1++; page1 = typeof page1; (function self(n) { return n ? self(n - 1) : n; })(2);
+  (() => { const s = Symbol(); o[s] = 1; o[u]--; o.a += 2; return [o[s], 2.5, 300, 70000, 1e300, 'long', 12345678901234567890n]; })();
+`;
+test('the bytecodes for the reader of each step', { skip }, async () => {
+  const sources = [KINDS, ...BIT_VMS.map((kind) => bitVm(kind)([3, 7, 1]))];
+  for (let seed = SEED; seed < SEED + COUNT; seed++)
+    sources.push(programOfCalls(seed), randomFunctions(randomFrom(seed)));
+  assert.ok(isScript(KINDS));
+  let count = 0;
+  for (const source of sources.filter(isScript)) {
+    const [records] = await traceOf(source);
+    const [mine, theirs, differ] = programsIn(records);
+    assert.deepEqual([mine, differ], [theirs, []], source);
+    count += mine;
+  }
+  assert.ok(count > COUNT * 5, `${count} functions`);
 });

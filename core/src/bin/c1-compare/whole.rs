@@ -303,7 +303,7 @@ fn written(all: &mut Formulas, one: &Lifted) -> String {
     let held = one.states.as_ref().map_or("null".into(), |held| crate::held::written(all, held));
     out + &format!(",\"held\":{held},\"beside\":{}}}", beside(all, one))
 }
-fn file_of(line: &Json, name: &str) -> Told<Vec<u8>> {
+pub fn file_of(line: &Json, name: &str) -> Told<Vec<u8>> {
     let path = line.get(name).and_then(|path| path.text()).ok_or_else(|| format!("{name} has no file"))?;
     fs::read(path.to_string()).map_err(|why| why.to_string())
 }
@@ -316,14 +316,15 @@ pub fn told_all(_: &mut Formulas, line: &str) -> Told<()> {
     let (question, steps) = files_of(&line)?;
     SUMS.set(line.get("sums").map(|_| HashMap::new()));
     let host = &steps.as_slice();
-    let found = match (line.get("tables"), line.get("whole")) {
-        // The first place whose position and program are known, as the JavaScript takes it
-        (Some(_), _) => c1_core::call_sites(&file_of(&line, "tables")?, &steps, &question).and_then(|places| {
-            let lifts = places.iter().map(|place| c1_core::lift_at_call(&question, host, place));
-            lifts.flat_map(Result::transpose).next().transpose()
+    let whole = || Whole::of(&question, host);
+    let found = match (line.get("calls"), line.get("whole")) {
+        // The first call whose position and program are known, as the JavaScript takes it
+        (Some(_), _) => whole().and_then(|mut whole| {
+            let count = whole.call_sites()?.len();
+            (0..count).find_map(|n| whole.lift_at_call(n).transpose()).transpose()
         }),
         // The most used place, with one question for the whole way
-        (_, Some(_)) => Whole::of(&question, host).and_then(|mut whole| whole.lift(1)),
+        (_, Some(_)) => whole().and_then(|mut whole| whole.lift(1)),
         _ => c1_core::lift(&question, host),
     };
     match found {
