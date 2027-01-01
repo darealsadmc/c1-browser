@@ -624,6 +624,10 @@ texts of that.
 `shapes.rs` takes `shapesOf` of `src/same-handlers.js`: what each handler does, as a text that another build of the VM
 has too. The names that people gave handlers hang on these texts in the store, so they are compared letter for letter.
 
+`inside.rs` is for whoever holds a VM against known answers, which are `bench/benchmark` and `bench/language`: the steps,
+the listing with its ways as code, and the values that the program began with, and apart from that the formulas of each
+opcode. `bench/benchmark/inside.js` reads it.
+
 `test/core-shown.test.js` compares all of them for up to three runs of random programs, each with handlers that were made
 on the way, objects of the browser and a second recording that says something else. Two things are other than in
 JavaScript: a long text is never cut between the two halves of a letter, and the name of a register is searched as it is
