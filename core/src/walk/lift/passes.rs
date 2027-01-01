@@ -4,7 +4,8 @@
 use super::super::cutting::{with_loop_around, Began};
 use super::super::dispatch::{Found, Trace};
 use super::super::given::Given;
-use super::super::made_functions::{InText, MadeFunctions};
+use super::super::in_text::InText;
+use super::super::made_functions::MadeFunctions;
 use super::super::names::{place_name, PlaceName, Program};
 use super::super::one_name::{give_one_name, name_outputs};
 use super::super::place::{Holder, Key, Set, BOXES, PIECES};

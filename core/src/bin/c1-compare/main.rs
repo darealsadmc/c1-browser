@@ -31,6 +31,8 @@
 //!
 //! c1-compare cutting FILE: what the lift remembers between two steps, see cutting.rs.
 //!
+//! c1-compare in-text FILE: what the text of a script says of its functions, see in_text.rs.
+//!
 //! c1-compare states FILE: what a VM held at every step, see states.rs.
 //!
 //! c1-compare trees FILE: reads scripts, see trees.rs.
@@ -59,6 +61,7 @@ mod cutting;
 mod entry;
 mod held;
 mod in_source;
+mod in_text;
 mod keys;
 mod lifts;
 mod loops;
@@ -739,6 +742,7 @@ fn main() -> ExitCode {
         "verdict" => verdicts::told_all,
         "left" => verdicts::told_left,
         "script" => verdicts::told_scripts,
+        "in-text" => in_text::told_all,
         "instructions" => nodes::told_all,
         "one-name" => one_name::told_all,
         "regexp" => searches::searched,
@@ -761,8 +765,8 @@ fn main() -> ExitCode {
         "written" => written::told_all,
         _ => {
             eprintln!(
-                "c1-compare before|calls|choice|formulas|flow|frames|in-source|loops|explain|keys|instructions|lift|\
-                 more-ways|on-recorded|one-name|regexp|algorithms|pops|said|same-code|scope|scopes|settled|states|\
+                "c1-compare before|calls|choice|formulas|flow|frames|in-source|in-text|loops|explain|keys|instructions|\
+                 lift|more-ways|on-recorded|one-name|regexp|algorithms|pops|said|same-code|scope|scopes|settled|states|\
                  taint|tree|trees|trial|tried|written FILE"
             );
             return ExitCode::FAILURE;

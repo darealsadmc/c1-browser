@@ -8,8 +8,8 @@ use super::dispatch::{self, Asked, Dispatch, Kind, Site, Trace};
 use super::eyes::Eyes;
 use super::given::Given;
 use super::host::Host;
+use super::in_text;
 use super::lift::passes;
-use super::made_functions;
 use super::own::OwnConstants;
 use super::place::{small_id, Holder, Key, Keys, Place, Set, BEFORE, EVAL, GLOBAL, SCOPE};
 use super::same_code::join_copies;
@@ -346,7 +346,7 @@ pub fn lifted(
             names.insert(slot, bytes.text()?);
         }
     }
-    let in_text = made_functions::read(bytes)?.into();
+    let in_text = in_text::read(bytes, &code)?;
     let mut trace = trace_of(known, &code, host, size);
     let (found, by_call) = match place {
         None => (dispatch::find(&mut trace, &settings, &plain, &asked)?, None),

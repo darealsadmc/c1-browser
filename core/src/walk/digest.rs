@@ -680,7 +680,7 @@ pub fn answer(question: &[u8], clock: &dyn Fn() -> u64) -> Result<Vec<u8>, Fault
     let steps = bytes.take(size)?;
     let size = bytes.number()? as usize;
     let parts = bytes.take(size)?;
-    let in_text: Rc<[_]> = super::made_functions::read(bytes)?.into();
+    let in_text = super::in_text::read(bytes, &code)?;
     let asked = Question { how, every, log, settings, steps, parts };
     let mut shared = Shared { keys, ..Shared::default() };
     let mut out = Vec::new();
