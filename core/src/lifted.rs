@@ -44,12 +44,16 @@ impl Place {
             Val::Undefined => "undefined".into(),
             Val::Null => "null".into(),
             Val::Bool(is) => is.to_string(),
-            Val::Other | Val::Thing(_) => return None,
+            Val::Other | Val::Thing(_) => Self::by_symbol(key),
         };
         let name = all.word(&name);
         Some(Place::Entry(id, Key::Name(name)))
     }
 }
+    /// The name of an entry whose key is a symbol. No text of a page is such a name by chance: see `put_unnamed()`.
+    pub fn by_symbol(key: Val) -> String {
+        if let Val::Thing(n) = key { format!("[symbol {n}]") } else { "[Symbol(not a value that is kept)]".into() }
+    }
 impl Key {
     /// `list['3']` is the entry 3.
     pub fn named(all: &mut Formulas, text: Id) -> Key {

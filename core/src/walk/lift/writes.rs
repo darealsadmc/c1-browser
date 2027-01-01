@@ -7,7 +7,7 @@ use super::super::values_before::Name as ValueName;
 use super::super::words::What;
 use super::formulas::{contains, variable_of};
 use super::{is_index, Asked, At, Late, Lift, Look, Mark, Meeting, Stretch, Write};
-use crate::lifted::{is_it, Origin, Seen};
+use crate::lifted::{is_it, Origin, Place as Named, Seen};
 use crate::value::{Sign, Val};
 use std::collections::{HashMap, HashSet};
 
@@ -195,8 +195,7 @@ impl Lift<'_> {
         let (Some(id), at) = (s.id_of(s.v(object)), s.v(key)) else { return };
         let name = match (s.id_of(at), at) {
             (Some(other), _) => format!("[{other}]"),
-            (None, Val::Thing(n)) => format!("[symbol {n}]"),
-            _ => "[Symbol(not a value that is kept)]".into(), // As src/lift.js calls it
+            _ => Named::by_symbol(at),
         };
         let name = s.words.of(&name);
         let stretch = self.stretch_mut();
