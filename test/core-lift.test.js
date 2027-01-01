@@ -101,3 +101,10 @@ test('a long trace whose walks keep different numbers of formulas', { skip }, as
   const kinds = new Set(steps.map(({ kind }) => kind));
   assert.deepEqual([steps.length, kinds.size, runs.length], [10, 4, 5]);
 });
+
+// #400: src/lift-by-ways.js breaks off, since the first part of it has no run of the VM. Rust reads all of it.
+test('a trace whose first runs come late', { skip }, async () => {
+  const [records] = await traceOf(readFileSync(SUMS, 'utf8'));
+  const { steps, runs } = liftOfCore(records);
+  assert.deepEqual([steps.length, runs.length], [11, 11]);
+});
