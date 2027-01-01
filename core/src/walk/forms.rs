@@ -8,7 +8,7 @@ use super::eyes::Eyes;
 use super::made_functions::Found;
 use super::node::{Call, Kind, Node, Nodes, Op, N, NONE};
 use super::place::{Holder, Key, Place, Set, Table, ASSIGN, BOXES, LENGTH, SLICE};
-use super::state::{Match, Pending, Setting, State, CALL};
+use super::state::{Copied, Match, Pending, Setting, State, CALL};
 use super::words::Word;
 use super::Walk;
 use crate::fault::Fault;
@@ -364,8 +364,17 @@ impl<E: Eyes> Walk<'_, E> {
         let kind = if args.is_empty() { Kind::Array } else { Kind::List };
         let node = self.made_as(Call { kind, is_passed, ..CALL }, args.clone(), v);
         let nodes = &self.state.nodes;
+        let count = args.len();
         let spreads: Vec<N> = args.into_iter().filter(|n| *n != NONE && nodes.get(*n).op == Op::Spread).collect();
         self.is_made_of(v, &spreads);
+        // #593
+        if let ([spread], true) = (&spreads[..], crate::repairs::are_on()) {
+            let s = &mut self.state;
+            let list = s.v(s.nodes.arg(*spread, 0));
+            if let (Some(id), Some(from), true) = (s.id_of(v), s.id_of(list), s.is_array(list)) {
+                s.copied.insert(id, Copied { from, at: count as Key - 1, epoch: s.epoch });
+            }
+        }
         self.holds(v, entries);
         node
     }

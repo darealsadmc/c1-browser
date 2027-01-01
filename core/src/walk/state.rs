@@ -379,6 +379,13 @@ pub(super) struct Pattern {
     pub is_lost: bool, // Where it goes on
     pub of: Source,
 }
+/// What a new list, `[a, ...list]`, took of another one: all of its entries, from the place `at` on
+#[derive(Clone, Copy)]
+pub struct Copied {
+    pub from: Holder,
+    pub at: Key,
+    pub epoch: i64,
+}
 /// The letters of a program in a list that exec() gave: what lies in there, by its number or name
 pub(super) struct Match {
     pub pieces: Vec<(Val, N)>,
@@ -422,6 +429,7 @@ pub struct State<'a> {
     /// The places in a list that were written since anybody asked how long it is, and in which stretch
     pub(super) reached: Table<Holder, (i64, Vec<N>)>,
     pub(super) worked: Set<Holder>,
+    pub(super) copied: Table<Holder, Copied>,
     pub(super) maps: Set<Holder>,
     pub(super) privates: Table<N, Val>,
     pub(super) private_places: Table<Place, Val>,
@@ -569,6 +577,7 @@ impl<'a> State<'a> {
             stacks: Set::default(),
             reached: Table::default(),
             worked: Set::default(),
+            copied: Table::default(),
             maps: Set::default(),
             privates: Table::default(),
             private_places: Table::default(),
