@@ -1,9 +1,8 @@
 // An instruction that makes a list and asks how long it is, before or after it puts something in. See src/list-ends.js.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 async function read(handler) {
@@ -15,7 +14,7 @@ async function read(handler) {
     return r;
   })(6)`;
   const [records] = await traceOf(script);
-  return readingOf(await chooseVm(records, resultOf));
+  return (await vmOf(records)).reading;
 }
 
 const FIXED = {

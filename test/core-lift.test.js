@@ -1,15 +1,17 @@
 // The lift in Rust gives the same as src/lift.js: from the trace of a script to what each instruction of its VM did.
 // `C1_SEED` and `C1_COUNT` choose other random programs, `C1_CASES` other VMs of the benchmark, by name.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { skip } from './core.js';
 import { madeOf, MORE, REST, RIGHT } from './made-bodies.js';
 import { KINDS } from './one-instruction.js';
 import { scripts } from './random-lifts.js';
 import { handlersOf } from './walk-programs.js';
-import { both, differences } from './whole-lifts.js';
+import { both, differences, liftOfCore } from './whole-lifts.js';
 import { skip as noBigInts } from './with-big-ints.js';
 import { CASES } from '../bench/benchmark/cases.js';
+import { lift } from '../src/lift.js';
 import { stepsOf } from '../src/shadow.js';
 import { traceOf } from '../src/step-traces.js';
 
@@ -40,9 +42,8 @@ test('handlers that change lists with functions of the language', { skip }, asyn
   for (let n = seed; n < seed + count; n++) {
     const lifted = await compare(handlersOf(n), `handlers ${n}`, n % 3 ? {} : { formulas: n % 7 });
     assert.ok(lifted, `handlers ${n} are no VM`);
-    changed += lifted.held.places.filter(([, , , , , , , writes]) =>
-      writes.some(([, , how]) => how === 'built-in'),
-    ).length;
+    const { places } = lifted.held;
+    changed += places.filter(([, , , , , , , writes]) => writes.some(([, , how]) => how === 'built-in')).length;
   }
   assert.ok(changed > count, `${changed} places`);
 });
@@ -123,7 +124,57 @@ test('texts of which the trace has only the beginning', { skip }, async () => {
   assert.ok(lifted.cuts.length >= 2, `${lifted.cuts.length} texts were cut`);
 });
 
+// In a register, in a variable of the function around it, in an object and in a list
+const COUNTERS = {
+  register: ['let p = 0;', 'p'],
+  'variable around it': ['let p = 0; const now = () => p;', 'p'],
+  object: ['const o = { p: 0, n: 0 };', 'o.p'],
+  list: ['const o = [0, 0];', 'o[1]'],
+};
+const counting = ([begin, p]) => `((C, r) => {
+  ${begin}
+  for (;;)
+    switch (C[${p}++]) {
+      case 1: r[C[${p}++]] = C[${p}++]; break;
+      case 2: r[C[${p}++]] += r[C[${p}++]]; break;
+      case 3: if (r[C[${p}++]] < 20) ${p} = C[${p}]; else ${p}++; break;
+      case 4: return r[0];
+    }
+})([1, 0, 1, 1, 1, 2, 2, 0, 1, 2, 1, 0, 3, 0, 6, 4], [5, 6])`;
+test('a place that a person calls the position', { skip }, async () => {
+  const seen = new Set();
+  for (const [name, how] of Object.entries(COUNTERS)) {
+    const [records] = await traceOf(counting(how));
+    const { steps, runs } = lift(records);
+    const written = steps.flatMap(({ stretches }) => stretches.flatMap(({ effects }) => effects.map((e) => e.place)));
+    const places = new Set([runs[0].pc, ...written.filter((place) => !/^\d/.test(place))]);
+    for (const position of [...places].slice(0, 6)) {
+      const { mine, other } = both(records, { position });
+      assert.deepEqual(differences(mine, other, 1), [], `${name}, ${position}`);
+      if (mine) seen.add(JSON.stringify(mine.steps).length);
+    }
+  }
+  assert.ok(seen.size > 4, `${seen.size} kinds of lifts`);
+});
+
 test('calculations with BigInts', { skip: skip || noBigInts }, async () => {
   for (const more of ['', 'if (M[1] > 100) M[1] -= 3n;', 'S.push(M[1] == 7 ? 1n : 2n);', 'M[M[1] % 2n] ??= M[1]++;'])
     assert.match(JSON.stringify(await compare(WITH_BIG(more), more || 'nothing more')), /"b":"\d{17}/, more);
+});
+
+// 7.5 MB, and its first walk keeps more formulas than the second one before that throws some away for the first time.
+// JavaScript needs 90 seconds for it, so what it gave stands here.
+const SUMS = new URL('../bench/others/javascript-obfuscator/sums.js', import.meta.url);
+test('a long trace whose walks keep different numbers of formulas', { skip }, async () => {
+  const [records] = await traceOf(`${readFileSync(SUMS, 'utf8')}\n;f(7)`);
+  const { steps, runs } = liftOfCore(records);
+  const kinds = new Set(steps.map(({ kind }) => kind));
+  assert.deepEqual([steps.length, kinds.size, runs.length], [10, 4, 5]);
+});
+
+// #400: src/lift-by-ways.js breaks off, since the first part of it has no run of the VM. Rust reads all of it.
+test('a trace whose first runs come late', { skip }, async () => {
+  const [records] = await traceOf(readFileSync(SUMS, 'utf8'));
+  const { steps, runs } = liftOfCore(records);
+  assert.deepEqual([steps.length, runs.length], [11, 11]);
 });

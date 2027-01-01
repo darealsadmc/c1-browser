@@ -23,6 +23,14 @@
 //!
 //! c1-compare written FILE: the instructions with their operands, also those that never ran, see written.rs.
 //!
+//! c1-compare called FILE: where functions of a program find their values when they begin, see called.rs.
+//!
+//! c1-compare frame-start FILE: what an interpreter began a program with, see frame_start.rs.
+//!
+//! c1-compare program FILE: the whole code of a program from its lift, see program.rs. `code`: from the trace on.
+//!
+//! c1-compare lines FILE: programs as lines of code, see lines.rs.
+//!
 //! c1-compare taint FILE: where values came from, see taint.rs.
 //!
 //! c1-compare algorithms FILE: names the known algorithms in the programs of a file, see algorithms.rs.
@@ -30,6 +38,8 @@
 //! c1-compare before FILE: what variables hold before a run, see before.rs.
 //!
 //! c1-compare cutting FILE: what the lift remembers between two steps, see cutting.rs.
+//!
+//! c1-compare in-text FILE: what the text of a script says of its functions, see in_text.rs.
 //!
 //! c1-compare states FILE: what a VM held at every step, see states.rs.
 //!
@@ -60,20 +70,27 @@
 mod algorithms;
 mod around;
 mod before;
+mod called;
+mod calls;
 mod choices;
 mod cutting;
 mod entry;
+mod frame_start;
 mod held;
 mod in_source;
+mod in_text;
 mod keys;
 mod lifts;
+mod lines;
 mod loops;
 mod nodes;
 mod one_name;
 mod pops;
+mod program;
 mod puts;
 mod said;
 mod same_code;
+mod shown;
 mod searches;
 mod settled;
 mod states;
@@ -653,10 +670,10 @@ impl Began {
     }
 }
 impl Start for Began {
-    fn variable(&mut self, name: u32) -> Option<Found> {
+    fn variable(&mut self, _: &mut Formulas, name: u32) -> Option<Found> {
         self.variables.get(&name).copied()
     }
-    fn entry(&mut self, object: u32, key: Val) -> Option<Found> {
+    fn entry(&mut self, _: &mut Formulas, object: u32, key: Val) -> Option<Found> {
         let key = match key {
             Val::Text(text) => text,
             Val::Number(n) => *self.texts.get(&n.to_bits())?,
@@ -664,10 +681,10 @@ impl Start for Began {
         };
         self.entries.get(&(object, key)).copied()
     }
-    fn object(&mut self, name: u32) -> Option<u32> {
+    fn object(&mut self, _: &mut Formulas, name: u32) -> Option<u32> {
         self.objects.get(&name).copied()
     }
-    fn reached_from(&mut self, object: u32) -> Vec<u32> {
+    fn reached_from(&mut self, _: &mut Formulas, object: u32) -> Vec<u32> {
         let inside = self.inside.get(&object).into_iter().flatten().copied();
         [object].into_iter().chain(inside).collect()
     }
@@ -729,6 +746,10 @@ fn opened(all: &mut Formulas, line: &str) -> Told<()> {
 }
 
 fn main() -> ExitCode {
+    // What is compared with the JavaScript has its faults. Only a test of a repair asks for the repairs.
+    if env::var_os("C1_REPAIRED").is_none() {
+        c1_core::repairs::switch_off();
+    }
     let mut given = env::args().skip(1);
     let (what, path) = (given.next().unwrap_or_default(), given.next().unwrap_or_default());
     let one = match what.as_str() {
@@ -742,18 +763,31 @@ fn main() -> ExitCode {
         "put" => puts::told_all,
         "around" => around::told_all,
         "before" => before::told_all,
+        "calls" => calls::told_all,
+        "most-read" => calls::told_most_read,
+        "same-handlers" => calls::told_handlers,
+        "step-programs" => calls::told_programs,
+        "unwatched" => calls::told_unwatched,
         "cutting" => cutting::told,
         "keys" => keys::told,
         "states" => states::told,
         "lift" => whole::told_all,
+        "source" => whole::told_source,
         "verdict" => verdicts::told_all,
         "left" => verdicts::told_left,
         "script" => verdicts::told_scripts,
+        "in-text" => in_text::told_all,
         "instructions" => nodes::told_all,
         "one-name" => one_name::told_all,
         "regexp" => searches::searched,
         "algorithms" => algorithms::named,
         "pops" => pops::told_all,
+        "called" => called::told_all,
+        "frame-start" => frame_start::told_all,
+        "lines" => lines::told_all,
+        "program" => program::told_all,
+        "code" => program::told_code,
+        "functions" => program::told_functions,
         "said" => said::told_all,
         "same-code" => same_code::told_all,
         "settled" => settled::told_all,
@@ -768,11 +802,15 @@ fn main() -> ExitCode {
         "more-ways" => choices::told_wider,
         "tried" => tried::told_all,
         "on-recorded" => tried::told_on_recorded,
+        "made-up" => tried::told_made_up,
+        "shown" => shown::told_all,
+        "like" => shown::told_like,
         "written" => written::told_all,
         _ => {
             eprintln!(
-                "c1-compare before|choice|formulas|flow|frames|in-source|loops|explain|keys|instructions|lift|more-ways|on-recorded|one-name|regexp|algorithms|\
-                 pops|said|same-code|scope|scopes|settled|states|taint|tree|trees|trial|tried|written FILE"
+                "c1-compare before|calls|choice|formulas|flow|frames|in-source|in-text|loops|explain|keys|instructions|\
+                 lift|more-ways|most-read|on-recorded|one-name|regexp|algorithms|pops|said|same-code|same-handlers|scope|scopes|\
+                 settled|source|states|step-programs|taint|tree|trees|trial|tried|unwatched|written FILE"
             );
             return ExitCode::FAILURE;
         }

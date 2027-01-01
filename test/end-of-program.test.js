@@ -3,10 +3,8 @@
 // the program does.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { programOf, vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 // h = 7; k = 0; do h = h * 31 + x[k]; while (++k < x.length); return h
@@ -39,10 +37,10 @@ for (const [name, form] of Object.entries(FORMS))
     const script = vm(form)(INPUT);
     assert.equal((0, eval)(script), answer(INPUT));
     const [records] = await traceOf(script);
-    const choice = await chooseVm(records, resultOf);
-    const { state, why } = readingOf(choice);
+    const found = await vmOf(records);
+    const { state, why } = found.reading;
     assert.equal(state, 'checked', why.join('; '));
-    const { code } = decompile(choice.chosen.lifted, choice.chosen.explained);
+    const { code } = programOf(found);
     assert.doesNotMatch(code, /\.code\b|size|MOST/, code);
     // The length of the input is no table of the interpreter: another input has another one.
     assert.match(code, /\.length/, code);

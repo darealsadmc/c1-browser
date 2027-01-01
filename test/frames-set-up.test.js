@@ -4,10 +4,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import vm from 'node:vm';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { programOf, vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 const PICKS = {
@@ -71,14 +69,13 @@ const INPUTS = [[0, 0], [1, 3], [4, 2], [2, 0], [3, 6]]; // prettier-ignore
 
 async function readOf(source) {
   const [records] = await traceOf(`${source} main(3, 2)`);
-  const choice = await chooseVm(records, resultOf);
-  const { chosen } = choice;
-  const { code } = chosen ? decompile(chosen.lifted, chosen.explained) : { code: '' };
+  const found = await vmOf(records);
+  const { code } = programOf(found);
   const own = vm.runInNewContext(`${source} (a, b) => main(a, b)`);
   // The frame that the outermost call works on is what the program takes.
-  const program = chosen && vm.runInNewContext(`(${code})`);
+  const program = !found.isNone && vm.runInNewContext(`(${code})`);
   const gives = (a, b) => program({ args: [a, b], s: [], defs: [{}, {}, {}], times: 0, id: 0, U: 0, scope: { k: 2 } });
-  return { reading: readingOf(choice), code, trial: chosen?.trial, gives, own, takes: program?.length };
+  return { reading: found.reading, code, trial: found.reading.trial, gives, own, takes: program?.length };
 }
 
 for (const [how, frame] of Object.entries(FRAMES))
@@ -86,7 +83,7 @@ for (const [how, frame] of Object.entries(FRAMES))
     test(`a frame ${how}: ${kind}`, { skip }, async () => {
       const { reading, code, trial, gives, own } = await readOf(scriptOf(pick, frame, TWICE));
       assert.equal(reading.state, 'checked', `${reading.why}\n${code}`);
-      assert.equal(trial.stayed, trial.tried);
+      assert.equal(trial.same, trial.tried);
       assert.match(code, /const f18 = function/);
       for (const input of INPUTS) assert.equal(gives(...input), own(...input), `${input}\n${code}`);
     });
@@ -221,7 +218,7 @@ for (const [what, more] of Object.entries(MORE))
     test(`a block ${what}: ${kind}`, { skip }, async () => {
       const read = await readOf(blocksOf(pick, more));
       assert.match(read.reading.state, /^(checked|assumed)$/, `${read.reading.why}\n${read.code}`);
-      assert.equal(read.trial.stayed, read.trial.tried);
+      assert.equal(read.trial.same, read.trial.tried);
       // A table of the interpreter is an argument of its own, and without a variable each list of the frame is one.
       if (read.takes === 1 && kind in PICKS) isSame(read);
     });

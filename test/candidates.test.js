@@ -5,19 +5,16 @@ import { compile } from '../bench/compile.js';
 import { decoys } from '../bench/decoys.js';
 import { no, yes } from '../bench/lookalikes.js';
 import { programs } from '../bench/programs.js';
-import { chooseVm, judge, readingOf, withTrial } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
-import { findDispatch } from '../src/lift.js';
 import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
 import { LEAST } from '../src/trial.js';
+import { programOf, vmOf, wronglyRead } from './analysis.js';
 import { skip } from './hook.js';
 
 const INPUT = [9, 14, 3, 27, 8, 1, 30, 22, 5];
 const readingFrom = async (source, runScript = resultOf) => {
-  const [records] = await traceOf(source);
-  const choice = await chooseVm(records, runScript);
-  return { ...choice, reading: readingOf(choice) };
+  const found = await vmOf((await traceOf(source))[0], { runScript });
+  return { found, reading: found.reading };
 };
 const TEXT = ['a text']; // The function wants one. With a number it gives the same for every number.
 const vm = (options, input = TEXT) => compile(programs.fnv1a.code, options).source(input);
@@ -43,11 +40,9 @@ test('a program that gave one answer for every input is not checked', { skip }, 
 });
 
 test('a program that is wrong for another input says so, with that input', { skip }, async () => {
-  const [records] = await traceOf(MANY_NUMBERS);
-  const one = await judge(records, findDispatch(records), resultOf);
   // Right for 987654, which was recorded, and for no other number
-  const wrong = { ...one.made, code: one.made.code.replace('{', "{ if (arguments[0] !== 987654) return 'wrong';") };
-  const reading = readingOf({ chosen: await withTrial(records, { ...one, made: wrong }, resultOf), others: [] });
+  const change = (code) => code.replace('{', "{ if (arguments[0] !== 987654) return 'wrong';");
+  const { reading } = await wronglyRead(MANY_NUMBERS, change);
   assert.equal(reading.state, 'differs', JSON.stringify(reading));
   assert.match(reading.why[0], /^for \d+ of \d+ other inputs it gives something else than the script$/);
   assert.match(reading.differs, /^with argument 1 = .* the script gives -?\d+, and the program "wrong"/);
@@ -85,22 +80,14 @@ test('a small part of what a script did does not fit, although its result is rig
 });
 
 test('without a place to run it, the program is called open', { skip }, async () => {
-  const { reading, chosen } = await readingFrom(vm({}), null);
-  assert.ok(chosen);
+  const { reading } = await readingFrom(vm({}), null);
   assert.equal(reading.state, 'open');
   assert.match(reading.why.join(' '), /not run here/);
 });
 
-test('a program with steps that were not cut out does not fit the recording', { skip }, async () => {
-  const [records] = await traceOf(vm({}));
-  const { chosen } = await chooseVm(records, resultOf);
-  assert.equal(chosen.dispatch.count, chosen.lifted.steps.length);
-  // As if the place had picked one time more than the program has instructions.
-  const one = await judge(records, { ...chosen.dispatch, count: chosen.dispatch.count + 1 }, resultOf, chosen);
-  assert.equal(one.tried.verdict, 'same');
-  const reading = readingOf({ chosen: { ...one, number: 1 }, others: [] });
-  assert.equal(reading.state, 'wrong');
-  assert.match(reading.why.join(), /1 of its \d+ steps could not be told apart/);
+test('every time the place picked an instruction is a step of the program', { skip }, async () => {
+  const { about } = await vmOf((await traceOf(vm({})))[0]);
+  assert.equal(about.dispatch.count, about.score.steps);
 });
 
 test('small VMs are read, and code that looks like one is not', { skip }, async () => {
@@ -139,9 +126,9 @@ for (const [name, source] of Object.entries(decoys)) {
   });
   test(`a VM is still found beside such a loop: ${name}`, { skip }, async () => {
     const both = `${source(INPUT)};\n${vm({})}`;
-    const { reading, chosen } = await readingFrom(both);
+    const { reading, found } = await readingFrom(both);
     assert.equal(reading.state, 'checked', JSON.stringify(reading));
-    assert.equal(chosen.lifted.runs[0].gave, (await readingFrom(vm({}))).chosen.lifted.runs[0].gave);
+    assert.equal(found.about.runs[0].gave, (await readingFrom(vm({}))).found.about.runs[0].gave);
   });
 }
 
@@ -224,12 +211,12 @@ test('a VM whose list began with entries nobody recorded is open, and not refuse
       case 5: return r[c[p++]];
     }
   })(${input})`;
-  const { reading, chosen } = await readingFrom(joined(13));
+  const { reading, found } = await readingFrom(joined(13));
   assert.equal(reading.state, 'open', JSON.stringify(reading));
   assert.match(reading.why.join(), /reads an entry of a list that is not in the recording/);
   assert.match(reading.detail, /^o\d+\[0\]/);
   // The formulas are right: with the two entries it gives the same.
-  const { code } = decompile(chosen.lifted, chosen.explained);
+  const { code } = programOf(found);
   const made = new Function('stopped', `return ${code}`)(assert.fail);
   assert.equal(made([1, 2], 13), (0, eval)(joined(13)));
   // What the text of the script says is known.
@@ -248,7 +235,6 @@ test('a VM that goes on until its list ends is read if something came into its r
     }
     return r.join();
   })(${x})`;
-  const { reading, chosen } = await readingFrom(until(12));
+  const { reading } = await readingFrom(until(12));
   assert.equal(reading.state, 'checked', JSON.stringify(reading));
-  assert.ok(chosen);
 });

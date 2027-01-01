@@ -1,10 +1,8 @@
 // What an interpreter does with the number of the next instruction before that one begins.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { programOf, vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 const script = (loop) => `(function (x) {
@@ -28,9 +26,8 @@ for (const [name, loop] of [
 ])
   test(`handlers that are counted: ${name}`, { skip }, async () => {
     const [records] = await traceOf(script(loop));
-    const choice = await chooseVm(records, resultOf);
-    assert.ok(choice.chosen);
-    const { code } = decompile(choice.chosen.lifted, choice.chosen.explained);
-    assert.equal(readingOf(choice).state, 'checked', code);
+    const vm = await vmOf(records);
+    const { code } = programOf(vm);
+    assert.equal(vm.reading.state, 'checked', code);
     assert.doesNotMatch(code, /unexplained/);
   });

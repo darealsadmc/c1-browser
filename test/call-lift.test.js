@@ -2,16 +2,15 @@
 // test/bit-vms.js has one property of its own that hides the opcode.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chooseVm, readingOf } from '../src/candidates.js';
 import { dispatchFrom, doingLikeOne } from '../src/call-sites.js';
 import { decompile } from '../src/decompile.js';
 import { explain } from '../src/explain.js';
 import { lift } from '../src/lift.js';
 import { scriptOf } from '../src/peel.js';
-import { resultOf } from '../src/run-script.js';
 import { codesOf, stepsOf } from '../src/shadow.js';
 import { StepCheck } from '../src/step-check.js';
 import { traceOf } from '../src/step-traces.js';
+import { vmOf } from './analysis.js';
 import { BIT_VMS, bitVm } from './bit-vms.js';
 import { skip } from './hook.js';
 
@@ -30,9 +29,9 @@ for (const kind of BIT_VMS) {
   test(`a VM that reads bits is lifted from its call: ${kind}`, { skip, todo: kind === 'frames' }, async () => {
     const script = bitVm(kind);
     const [records] = await traceOf(script(RECORDED));
-    const choice = await chooseVm(records, resultOf);
+    const found = await vmOf(records);
     // The program of `macro` takes two functions of the interpreter, so it cannot be tried with other inputs.
-    assert.equal(readingOf(choice).state, kind === 'macro' ? 'fits' : 'checked');
+    assert.equal(found.reading.state, kind === 'macro' ? 'fits' : 'checked');
     // Some are also found by the number that picks the handler. Here it is about the call.
     const place = doingLikeOne(records).find((site) => site.position);
     const lifted = lift(records, { dispatch: dispatchFrom(place, records) });

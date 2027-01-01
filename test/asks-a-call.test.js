@@ -1,13 +1,14 @@
 // Instructions that ask the result of a call they have just made, and programs that cannot run.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chooseVm } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
-import { tryOnRecorded } from '../src/recorded-result.js';
-import { Ref } from '../src/shadow.js';
 import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
-import { skip } from './hook.js';
+import { programOf, Ref, vmOf } from './analysis.js';
+import { skip as noCore } from './core.js';
+import { skip as noHook } from './hook.js';
+import { checkedOn } from './made-up-runs.js';
+
+const skip = noHook || noCore;
 
 // Counts the numbers from 9 down to 1 that were in the set, and takes them out of it. `delete` changes the set, so it
 // is a call of the program and no question of the interpreter.
@@ -27,9 +28,8 @@ const SOURCE = `(function (code, seen) {
 
 test('the call stands before the branch that asks for its result', { skip }, async () => {
   const [records] = await traceOf(SOURCE);
-  const { chosen } = await chooseVm(records, resultOf);
-  assert.ok(chosen);
-  const { code, params } = decompile(chosen.lifted, chosen.explained);
+  const found = await vmOf(records);
+  const { code, params } = programOf(found);
   assert.doesNotMatch(code, /result\d/);
   const [, name] = /(\w+) = \w+\.delete\(/.exec(code) ?? [];
   assert.ok(name, code);
@@ -43,12 +43,8 @@ test('the call stands before the branch that asks for its result', { skip }, asy
 });
 
 test('a program that throws where the script did not is no reading', { skip }, async () => {
-  const [records] = await traceOf('(function () { return 5; })()');
-  assert.ok(records);
-  const lifted = { steps: [], globals: new Map() };
-  const run = { index: 0, from: 0, until: 0, gave: 5, outputs: new Map() };
-  const made = (code) => ({ code: `function vm() { ${code} }`, params: [], initial: { cells: new Map() } });
-  const tried = (code) => tryOnRecorded(made(code), lifted, run, resultOf);
+  const run = { gave: 5 };
+  const tried = (code) => checkedOn({ code: `function vm() { ${code} }` }, run, resultOf);
   assert.equal((await tried('return 5;')).verdict, 'same');
   const failed = await tried('return result0;');
   assert.equal(failed.verdict, 'other');
@@ -58,13 +54,13 @@ test('a program that throws where the script did not is no reading', { skip }, a
   assert.equal(other.verdict, 'other');
   assert.match(other.why, /another result/);
   // One that got its result from somewhere unseen has shown nothing. One that began with it has handed it on.
-  const handed = { ...made('return v;'), code: 'function vm(v) { return v; }', params: [{ name: 'v', value: 5 }] };
-  const unseen = { ...lifted, unseen: new Set([5]) };
-  assert.equal((await tryOnRecorded(handed, unseen, run, resultOf)).verdict, 'stopped');
-  assert.equal((await tryOnRecorded(handed, lifted, run, resultOf)).verdict, 'same');
+  const handed = { code: 'function vm(v) { return v; }', params: [{ name: 'v', value: 5 }] };
+  const unseen = { ...run, unseen: [5] };
+  assert.equal((await checkedOn(handed, unseen, resultOf)).verdict, 'stopped');
+  assert.equal((await checkedOn(handed, run, resultOf)).verdict, 'same');
   const worked = { ...handed, code: 'function vm(v) { return v * 2 - 5; }' };
-  assert.equal((await tryOnRecorded(worked, unseen, run, resultOf)).verdict, 'same');
-  const full = await tryOnRecorded(worked, lifted, run, async (_source, how = {}) => {
+  assert.equal((await checkedOn(worked, unseen, resultOf)).verdict, 'same');
+  const full = await checkedOn(worked, run, async (_source, how = {}) => {
     how.why = 'memory';
     return null;
   });
@@ -75,9 +71,9 @@ test('a program that throws where the script did not is no reading', { skip }, a
     ...handed,
     code: 'function vm(v) { return v[0] === undefined && v.length === 0 ? 5 : 6; }',
     params: [{ name: 'v', value: list }],
-    initial: { cells: new Map([['7.0', undefined]]), variables: new Map() },
+    cells: [['7.0', undefined]],
   };
-  assert.equal((await tryOnRecorded(empty, lifted, run, resultOf)).verdict, 'same');
+  assert.equal((await checkedOn(empty, run, resultOf)).verdict, 'same');
   // What a browser would have is missing in the test program only.
   assert.equal((await tried('return navigator.language.length;')).verdict, 'stopped');
   // A date somewhere in it is no excuse for a name that nothing defines.

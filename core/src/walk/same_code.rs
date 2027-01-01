@@ -214,6 +214,10 @@ pub fn number_like(code: &mut Code, texts: &mut Texts, known: &mut Recorded) {
             }
         };
     }
+    code.numbered.clear();
+    for (of, n) in code.functions.iter().zip(0..) {
+        code.numbered.entry(of.number).or_insert(n);
+    }
 }
 /// Gives functions that do the same and were made from a text more than once, so that they stand in different scripts,
 /// the number of the first of them. A variable of one is then the same variable in all. Functions with a loop keep their

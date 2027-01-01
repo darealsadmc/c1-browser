@@ -2,7 +2,23 @@
 //! says what is missing.
 
 pub mod blocks;
+pub mod called_with;
+mod dispatcher;
+pub mod frame_start;
+pub mod function;
+pub mod heading;
+mod inner;
+pub mod lines;
+pub mod listing;
+pub mod name_order;
 pub mod names;
+mod open_parts;
+pub mod of_script;
+pub mod others;
 pub mod own;
+pub mod printer;
+pub mod program;
+pub mod start;
+mod taken;
 pub mod turns;
 pub mod written;

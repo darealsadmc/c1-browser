@@ -2,10 +2,8 @@
 // code, so each entry that moves is followed.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { programOf, vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 const script = (handler) => `(function (x) {
@@ -20,8 +18,8 @@ const script = (handler) => `(function (x) {
   return h;
 })(6)`;
 const read = async (handler) => {
-  const choice = await chooseVm((await traceOf(script(handler)))[0], resultOf);
-  return { reading: readingOf(choice), choice };
+  const found = await vmOf((await traceOf(script(handler)))[0]);
+  return { reading: found.reading, found };
 };
 const FOLLOWED = {
   'takes the one below the top': 'const y = s.splice(s.length - 2, 1)[0]; s.push(s.pop() - y);',
@@ -35,9 +33,9 @@ const FOLLOWED = {
 };
 for (const [name, handler] of Object.entries(FOLLOWED))
   test(`splice() ${name}`, { skip }, async () => {
-    const { reading, choice } = await read(handler);
+    const { reading, found } = await read(handler);
     assert.equal(reading.state, 'checked', reading.why.join('; '));
-    const { code } = decompile(choice.chosen.lifted, choice.chosen.explained);
+    const { code } = programOf(found);
     assert.doesNotMatch(code, /splice|\][[]\d/, code);
   });
 
@@ -59,9 +57,9 @@ const COUNTED = {
 };
 for (const [name, handler] of Object.entries(COUNTED))
   test(`splice() ${name}: another number is a way of its own`, { skip }, async () => {
-    const { reading, choice } = await read(handler);
+    const { reading, found } = await read(handler);
     assert.match(reading.state, /^(checked|assumed)$/, reading.why.join('; '));
-    const { code, params } = decompile(choice.chosen.lifted, choice.chosen.explained);
+    const { code, params } = programOf(found);
     const vm = new Function('stopped', `return ${code}`)(() => 'another way');
     const answers = [6, 0, -8, 100, 7, 1, -3].map((x) => {
       const got = vm(...params.map(({ value }) => (value === 6 ? x : value)));

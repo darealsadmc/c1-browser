@@ -31,10 +31,14 @@ fn can_see(s: &State, n: N, inside: &HashMap<Holder, Vec<Holder>>, is_one: impl 
     }
     false
 }
+// Whether two keys name one place of a list. 7 and the text '7' do, and so does NaN, which is not equal to itself.
 fn is_same_place(s: &mut State, a: Val, b: Val) -> bool {
     match (a, b) {
-        (Val::Number(a), Val::Number(b)) => a == b,
-        (Val::Text(a), Val::Text(b)) => s.texts.is_equal(a, b),
+        (Val::Number(a), Val::Number(b)) => a == b || a.is_nan() && b.is_nan(),
+        (Val::Number(_) | Val::Text(_), Val::Number(_) | Val::Text(_)) => {
+            let [a, b] = [a, b].map(|v| s.texts.text_of(v));
+            s.texts.is_equal(a, b)
+        }
         _ => is_it(a, b),
     }
 }
@@ -251,6 +255,12 @@ impl Lift<'_> {
         let is_scope = s.what(of) == Some(What::Scope);
         let is_away = self.is_away(s);
         if self.step.is_none() {
+            // What the script puts into a variable before it reads it is not what the VM left there.
+            if let Some(ended) = self.ended.filter(|_| is_scope && crate::repairs::are_on()) {
+                if let Some(name) = self.name_of_cell(s, object, key) {
+                    self.runs[ended].written.remove(&At::Variable(name));
+                }
+            }
             self.was_busy(s);
             let is_said = |this: &mut Self, s: &mut State| {
                 !this.inputs.is_open(s, node) && this.inputs.is_said(s, node) && !this.is_unsaid(s, node)
@@ -261,8 +271,12 @@ impl Lift<'_> {
                 }
             }
             if let Some(id) = holder.filter(|_| !is_scope) {
-                if !is_said(self, s) {
+                if !is_said(self, s) || crate::repairs::are_on() && self.inputs.is_open(s, key) {
                     self.unsaid.insert(id);
+                    if crate::repairs::are_on() {
+                        let others = self.views.others(s, of);
+                        self.unsaid.extend(others.into_iter().filter_map(|v| s.id_of(v)));
+                    }
                 }
             }
         }
@@ -307,6 +321,7 @@ impl Lift<'_> {
         if self.about.literals.table(s, object).is_some() {
             return; // What it holds stands in the formula that reads it
         }
+        self.moves_in(s, of, at);
         if let Some(id) = s.id_of(v).filter(|id| *id > 0 && !is_scope && is_index(at)) {
             if self.is_listed.insert(id) {
                 self.listed.push(id);

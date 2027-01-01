@@ -1,10 +1,8 @@
 // The length or size of an object that was just made from the input is read in the program, and is no constant (303).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { programOf, vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 const script = (handler) => (x) => `(function (x) {
@@ -35,10 +33,10 @@ for (const [name, [handler, inputs]] of Object.entries(FORMS))
   test(`what an object that was made from the input says is no constant: ${name}`, { skip }, async () => {
     const source = script(handler);
     const [records] = await traceOf(source(inputs[0]));
-    const choice = await chooseVm(records, resultOf);
-    const reading = readingOf(choice);
+    const vm = await vmOf(records);
+    const reading = vm.reading;
     assert.match(reading.state, /^(checked|fits)$/, JSON.stringify(reading));
-    const { code, params } = decompile(choice.chosen.lifted, choice.chosen.explained);
+    const { code, params } = programOf(vm);
     const made = new Function('stopped', `return ${code}`)(() => assert.fail(code));
     const at = params.findIndex(
       ({ value }) => value === inputs[0] || (Array.isArray(inputs[0]) && value?.what === 'Array'),

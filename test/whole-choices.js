@@ -1,5 +1,5 @@
 // Which place of a trace is a VM and how sure that is, in Rust beside src/candidates.js. Rust is given the answers of
-// the scripts that the JavaScript ran and the programs that it decompiled, and lifts each place itself.
+// the scripts that the JavaScript ran, and lifts and decompiles each place itself.
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -8,31 +8,21 @@ import { doingLikeOne } from '../src/call-sites.js';
 import { chooseVm, noProgram, readingOf } from '../src/candidates.js';
 import { liftQuestion, wholeQuestion } from '../src/core.js';
 import { decodersOf } from '../src/decoders.js';
-import { decompile } from '../src/decompile.js';
-import { explain } from '../src/explain.js';
 import { findDispatch, lift } from '../src/lift.js';
 import { moreWays } from '../src/more-ways.js';
-import { withoutDefaults } from '../src/program-heading.js';
 import { stepsOf } from '../src/shadow.js';
 import { sourceOf } from '../src/trial.js';
 import { programOf } from './core.js';
-import { takenOf } from './trial-entries.js';
+import { sourcesOf } from './told-code.js';
 import { kept, splitAt } from './whole-trials.js';
 
 const LEAST_SCRIPTS = 3; // Of a trial
 const MOST_PLACES = 5; // That a choice looks at
 
-// What the decompiler makes of a place, or null if it has no instructions
+// The script with the interpreter of a place, or null if it has no instructions
 function programAt(records, dispatch) {
   const lifted = lift(records, { dispatch });
-  if (!lifted.steps.length) return null;
-  const made = decompile(lifted, explain(lifted));
-  const source = sourceOf(records, lifted);
-  return {
-    ...takenOf(lifted, made, new Map()),
-    ...(source.why ? { why: source.why } : source),
-    ...{ code: made.code, bare: withoutDefaults(made.code, made.params), rests: made.rests ?? [] },
-  };
+  return lifted.steps.length ? sourceOf(records, lifted) : null;
 }
 function saidOf(choice) {
   return { number: choice.chosen?.number ?? null, ...saidIn(readingOf(choice)), none: noProgram(choice).message };
@@ -84,6 +74,7 @@ function placesOf(records, at, most = MOST_PLACES) {
     ...{ questions: judged.map(question), steps: at('steps', stepsOf(records)) },
     whole: at('whole', wholeQuestion(records)),
     programs: judged.map((dispatch) => programAt(records, dispatch)),
+    sources: sourcesOf(records),
   };
 }
 // What c1-compare answers to a line in this mode: the scripts it asked for, and what it says

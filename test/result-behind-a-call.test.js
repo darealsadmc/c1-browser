@@ -3,10 +3,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { programOf, vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 const script = (does) => (x) => `(function (h) {
@@ -68,10 +66,10 @@ const stopped = () => {
 for (const [name, does] of Object.entries(FORMS))
   test(`what the VM gives comes behind the call: ${name}`, { skip }, async () => {
     const make = script(does);
-    const choice = await chooseVm((await traceOf(make(6)))[0], resultOf);
-    const { state, why } = readingOf(choice);
+    const vm = await vmOf((await traceOf(make(6)))[0]);
+    const { state, why } = vm.reading;
     assert.equal(state, 'checked', why.join('; '));
-    const { code, params } = decompile(choice.chosen.lifted, choice.chosen.explained);
+    const { code, params } = programOf(vm);
     for (const x of [6, 0, 4, -3, 1e6]) {
       const given = params.map(({ value }) => (value === 6 ? x : value));
       let gave;

@@ -10,10 +10,13 @@ use crate::value::{CutText, Val};
 use std::collections::{HashMap, HashSet};
 
 /// What one run found when it began, and which places were written until it ended, also by runs inside it
+#[derive(Clone)]
 pub struct Beginning {
     /// The number of the run
     pub run: usize,
     pub initial: Memory,
+    /// The places of `initial` as they were found, the first one in front
+    pub order: Vec<Place>,
     pub written: HashSet<Place>,
     /// The names of objects. Those that are found here are added.
     pub things: Things,
@@ -92,6 +95,13 @@ impl Beginning {
         let stretches = || steps.iter().flat_map(|step| step.stretches.iter().map(move |s| (*step, s)));
         let (mut initial, mut written) = (Memory::default(), HashSet::new());
         let before = Run::of(lifted, run).before;
+        let mut order = Vec::new();
+        let mut find = |initial: &mut Memory, place: Place, v: Val| {
+            initial.places.entry(place).or_insert_with(|| {
+                order.push(place);
+                v
+            });
+        };
         let mut by_others = HashSet::new(); // What functions between two runs wrote
         let mut met = HashSet::new(); // Objects that were there and that an instruction came by
         let is_asking = |(f, answer): &(F, bool)| *answer && asked_for(all, *f).is_some();
@@ -106,11 +116,11 @@ impl Beginning {
                 let first = s.began.get(*place).unwrap_or(*v);
                 let is_known = |id: &u32| before.is_some_and(|b| *id <= b) || met.contains(id);
                 let was_there = !by_others.contains(place) && matches!(place, Place::Entry(id, _) if is_known(id));
-                if let (true, Val::Object(id)) = (was_there, first) {
+                if let (true, Val::Object(id) | Val::Cut(id)) = (was_there, first) {
                     met.insert(id);
                 }
                 if is_own || was_there {
-                    initial.places.entry(*place).or_insert(first);
+                    find(&mut initial, *place, first);
                 }
             }
             by_others.extend(s.aside.iter().map(|(place, _)| *place));
@@ -122,7 +132,7 @@ impl Beginning {
                     let at = Here { memory: now, lifted, things, program, pc, opcode, known: None };
                     for place in found_in(all, s, at) {
                         if !written.contains(&place) {
-                            initial.places.entry(place).or_insert(Val::Undefined);
+                            find(&mut initial, place, Val::Undefined);
                         }
                     }
                 }
@@ -132,7 +142,24 @@ impl Beginning {
         }
         let things = things.clone();
         without_grown(all, &mut initial, stretches().map(|(_, s)| s));
-        Self { run, initial, written, things }
+        order.retain(|place| initial.places.contains_key(place));
+        Self { run, initial, order, written, things }
+    }
+    /// A variable that nobody had before begins with this.
+    pub fn begins_with(&mut self, name: Id, v: Val) {
+        let place = Place::Variable(name);
+        if self.initial.places.insert(place, v).is_none() {
+            self.order.push(place);
+        }
+    }
+    /// The place in memory that a formula stood for when the run began
+    pub fn place(&self, all: &mut Formulas, lifted: &Lifted, f: F) -> Option<Place> {
+        if let Some(Item::Value(Val::Text(name))) = all.item(f, 0).filter(|_| all.is(f, Kind::VAR)) {
+            return Some(Place::Variable(name));
+        }
+        let (holder, key) = all.cell(f)?;
+        let (holder, key) = (self.value(all, lifted, holder)?, self.value(all, lifted, key)?);
+        Place::of(all, holder, key)
     }
     /// What a formula stood for when the run began
     pub fn value(&self, all: &mut Formulas, lifted: &Lifted, f: F) -> Option<Val> {

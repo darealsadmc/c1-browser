@@ -34,6 +34,7 @@ impl Holder {
     }
 }
 
+#[derive(Clone)]
 pub struct Operands {
     pub keys: HashSet<Holder>,
     /// Numbers that the script itself put into variables before, `var MUL = 77`, and that no instruction changes

@@ -19,8 +19,9 @@ use super::super::values_before::Name as ValueName;
 use super::super::words::{What, Word};
 use super::close::{is_register, Ending};
 use super::formulas::{variable_of, Home};
+use super::order::InOrder;
 use super::writes::place_in;
-use super::{is_kept, Asked, At, Class, Head, Late, Lift, Look, Mark, Moving, Rule, Stretch, Write};
+use super::{is_kept, Asked, At, Class, Head, Late, Lift, Look, Mark, Moving, Position, Rule, Stretch, Write};
 use crate::lifted::{self, is_it, Id};
 use crate::value::{Sign, Val};
 use std::rc::Rc;
@@ -92,6 +93,62 @@ impl Lift<'_> {
     pub(super) fn is_unsaid(&self, s: &State, n: N) -> bool {
         s.id_of(s.v(n)).is_some_and(|id| self.unsaid.contains(&id))
     }
+    // The same for what a call before the first step was given, where something can lie that nobody was told of.
+    fn is_unsaid_in(&mut self, s: &mut State, mut n: N) -> bool {
+        loop {
+            let (v, op) = (s.v(n), s.nodes.get(n).op);
+            if op == Op::Spread {
+                n = s.nodes.arg(n, 0);
+                continue;
+            }
+            if self.is_unsaid(s, n) || self.inputs.is_open(s, n) {
+                return true;
+            }
+            if !v.is_ref() {
+                return !self.inputs.is_said(s, n);
+            }
+            if s.what(v) == Some(What::Function) {
+                return self.unsaid_functions.contains(s.about(v));
+            }
+            let is_known = s.id_of(v).is_some_and(|id| self.made_before.contains(&id));
+            if is_known || s.is_native(v) || self.inputs.is_standard(s, n) {
+                return false;
+            }
+            if op != Op::Cell {
+                return true;
+            }
+            n = s.nodes.arg(n, 0); // A list in a literal comes without a word
+        }
+    }
+    fn is_given_unsaid(&mut self, s: &mut State, node: N) -> bool {
+        let args = s.nodes.args(node).to_vec();
+        args.into_iter().any(|n| n != NONE && self.is_unsaid_in(s, n))
+    }
+    // `[x].slice()[0]`: nothing tells which entry of a list that the language made is the input (#637).
+    fn takes_out(&mut self, s: &State, node: N, object: N) {
+        let read = *s.nodes.get(node);
+        if read.op != Op::Cell || read.from != NONE || !self.is_unsaid(s, object) {
+            return;
+        }
+        if read.v.is_plain() {
+            self.inputs.taken_out(s, node);
+        } else if let Some(id) = s.id_of(read.v) {
+            // Pairs that nobody tells of
+            if s.nodes.call(object).is_some_and(|call| s.words.text(call.name) == "entries") {
+                self.unsaid.insert(id);
+            }
+        }
+    }
+    // A function of the language hands on what it was given, `Array.of(x)`, into what it makes (#621).
+    fn hands_on(&mut self, s: &mut State, node: N, callee: N, is_fresh: bool) {
+        let Some(id) = s.id_of(s.v(node)) else { return };
+        self.made_before.insert(id);
+        // What a function of the script writes is seen.
+        let is_native = callee != NONE && s.is_native(s.v(callee));
+        if (is_fresh || is_native) && self.is_given_unsaid(s, node) {
+            self.unsaid.insert(id);
+        }
+    }
     /// What the instructions behind this place mean depends on these values: which handler goes where, or what the
     /// program is from now on. If something that came in is in them, that is known for the recorded ones only. A place
     /// in the code that never got such a value works with numbers of the program, also where a rolling key hides them.
@@ -135,8 +192,8 @@ impl Lift<'_> {
     fn leaves(&mut self, s: &mut State, [node, object, key]: [N; 3]) {
         let Some(ended) = self.ended else { return };
         let (of, at) = (s.v(object), s.v(key));
-        let is_page = s.about(of) == "global";
-        let place = if is_page {
+        let is_variable = s.what(of) == Some(What::Scope) && (s.about(of) == "global" || crate::repairs::are_on());
+        let place = if is_variable {
             let Some(name) = self.name_of_cell(s, object, key) else { return };
             At::Variable(name)
         } else {
@@ -145,8 +202,8 @@ impl Lift<'_> {
         if !self.runs[ended].written.contains(&place) {
             return;
         }
-        // One that the program names itself is one of its variables, and it gives what is in it at the end. Of a list
-        // or an object the script reads what it wants behind that.
+        // One that the program names itself, or that a function around the loop has, is one of its variables, and it
+        // gives what is in it at the end. Of a list or an object the script reads what it wants behind that.
         if let At::Variable(name) = place {
             if !s.v(node).is_ref() {
                 let name = self.id_of_name(s, name);
@@ -258,7 +315,7 @@ impl Lift<'_> {
         picker.is_some_and(|picker| self.offer(s, Kind::Table, picker))
     }
     // The function that runs next. An opcode whose handler was replaced is an opcode of its own from then on.
-    fn picked(&mut self, s: &mut State, node: N, object: N) {
+    pub(super) fn picked(&mut self, s: &mut State, node: N, object: N) {
         self.handler = if node == NONE { Val::Null } else { s.v(node) };
         self.table = if object == NONE { Val::Undefined } else { s.v(object) };
         self.tables.extend(s.id_of(self.table));
@@ -456,9 +513,11 @@ impl Lift<'_> {
         let text = text.and_then(|v| if let Val::Text(n) = self.value(s, v) { Some(n) } else { None });
         let (code, at) = (self.all.word(s.about(s.v(node))), s.steps as f64);
         let opcode = self.value(s, s.v(key));
+        let name = s.top().map_or(&[][..], |f| &s.code.functions[f.code as usize].name);
+        let name = self.all.text_of(name);
         let step = self.step();
         let during = (self.steps.len(), step.out.kind, step.pc);
-        self.beside.made.push(lifted::Made { opcode, code, text, at, by, during });
+        self.beside.made.push(lifted::Made { opcode, code, text, at, name, by, during });
     }
     /// The outermost function is over: this is what the script gave, or a function that the browser called.
     pub(super) fn ends_with(&mut self, s: &mut State, acc: N, last: Option<Instruction>) {
@@ -647,7 +706,9 @@ impl Lift<'_> {
             s.top().and_then(|f| f.call.as_ref()).filter(|_| id < BOXES).and_then(|call| s.id_of(s.v(call.callee)));
         let class = if kind == Made::Function { Class::Function } else { of.map_or(Class::Unknown, Class::Of) };
         self.class_of.insert(id, class);
-        self.lacks.entry(class).or_default();
+        if !self.lacks.has(class) {
+            self.lacks.set(class, InOrder::default());
+        }
     }
     fn is_looked_up(s: &State, n: N) -> bool {
         let node = s.nodes.get(n);
@@ -856,6 +917,7 @@ impl Eyes for Lift<'_> {
                 self.fault.get_or_insert(fault);
             }
         }
+        self.select_by_call(s);
     }
     fn touch(&mut self, s: &mut State, object: N, _: N) {
         let v = s.v(object);
@@ -890,7 +952,10 @@ impl Eyes for Lift<'_> {
         }
         self.saw(s, [of, at, s.v(node)], false);
         if self.is_before() {
-            self.inputs.load(s, node, object);
+            self.inputs.load(s, [node, object, key]);
+            if self.step.is_none() && crate::repairs::are_on() {
+                self.takes_out(s, node, object);
+            }
         }
         let is_shared = s.what(of) == Some(What::Scope) && s.about(of) != "global";
         if self.is_first && self.step.is_some() && is_shared {
@@ -999,10 +1064,10 @@ impl Eyes for Lift<'_> {
             self.stretch_mut().conditions.push(Asked { node: length, outcome: false, mark: Mark::Empty });
         }
     }
-    // How long a list is afterwards hangs on how many entries are taken: another number is another way.
-    fn takes_as_many(&mut self, s: &mut State, count: N) {
-        if self.stretch.is_some() && !self.is_away(s) {
-            let asked = self.is_that(s, count);
+    // Another number is another way.
+    fn only_for(&mut self, s: &mut State, node: N) {
+        if !s.is_const(node) && self.stretch.is_some() && !self.is_away(s) {
+            let asked = self.is_that(s, node);
             self.stretch_mut().conditions.push(asked);
         }
     }
@@ -1040,6 +1105,10 @@ impl Eyes for Lift<'_> {
                 let input = &mut self.incoming;
                 self.about.before.put(s, input, &is_program, [frame, function.into()], register, node);
             }
+        }
+        let position = self.chosen.by_call.as_ref().filter(|by| by.site.0 == code).map(|by| by.position);
+        if matches!(position, Some(Position::Register(slot)) if slot == register) {
+            self.moved.has_stayed = false;
         }
         if self.is_before() {
             self.inputs.put(s, register);
@@ -1098,7 +1167,9 @@ impl Eyes for Lift<'_> {
             let class = s.id_of(s.v(object)).and_then(|id| self.class_of.get(&id));
             let Some(class) = class.copied() else { return };
             if let Val::Text(name) = self.value(s, name) {
-                self.lacks.entry(class).or_default().insert(name);
+                if let Some(names) = self.lacks.get_mut(class) {
+                    names.set(name, ());
+                }
             }
         }
     }
@@ -1138,6 +1209,9 @@ impl Eyes for Lift<'_> {
         let is_outside = s.top().is_some_and(|f| f.forms.outside);
         let Some(call) = s.nodes.call(node).cloned() else { return };
         let is_fresh = s.words.text(call.name) == "fresh";
+        if is_fresh {
+            self.makes_list(s, node, &call);
+        }
         if self.is_first && is_outside && !is_fresh {
             self.is_busy(s, s.top().map_or(0, |f| f.code));
         }
@@ -1146,6 +1220,9 @@ impl Eyes for Lift<'_> {
         }
         self.changed_by(s, node);
         self.copied.call(s, node);
+        if self.step.is_none() && crate::repairs::are_on() {
+            self.hands_on(s, node, call.callee, is_fresh);
+        }
         if self.stretch.is_some() && !is_outside {
             let site = self.site(s);
             self.about.literals.made(s, node, site);
@@ -1198,6 +1275,9 @@ impl Eyes for Lift<'_> {
     fn rewrote(&mut self, s: &mut State, node: N, ids: &[Holder]) {
         if self.stretch.as_ref().is_some_and(|stretch| stretch.calls.contains(&node)) {
             ids.iter().for_each(|id| self.rewrites(s, node, *id));
+        }
+        if self.step.is_none() && crate::repairs::are_on() && self.is_given_unsaid(s, node) {
+            self.unsaid.extend(ids);
         }
     }
     fn enter(&mut self, s: &mut State) -> Option<u32> {
@@ -1301,8 +1381,14 @@ impl Eyes for Lift<'_> {
         if self.is_before() {
             self.inputs.leave(s, gone.id, gone.acc);
         }
+        // `list.map((v) => v * x)`
+        let is_asked = self.step.is_none() && gone.acc != NONE && crate::repairs::are_on();
+        if is_asked && (self.inputs.is_open(s, gone.acc) || self.is_unsaid(s, gone.acc)) {
+            self.unsaid_functions.insert(s.function(gone).about.clone());
+        }
         let function = s.function(gone).number;
         self.outside.leave(gone.id, function);
+        self.lists_of.remove(&gone.id);
         let gave = if gone.acc == NONE { Val::Undefined } else { self.value(s, s.v(gone.acc)) };
         if let Some(run) = self.started.remove(&gone.id) {
             self.runs[run].got = gave;
@@ -1366,6 +1452,7 @@ impl Eyes for Lift<'_> {
         for notes in [&mut self.fixed_lengths, &mut self.unclear, &mut self.taken_away] {
             notes.0.swept(&s.nodes);
         }
+        self.walked_in.swept(&s.nodes);
     }
 }
 fn spot_of(at: At) -> Option<Spot> {

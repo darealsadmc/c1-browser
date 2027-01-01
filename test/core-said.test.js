@@ -9,6 +9,7 @@ import { instructionsOf } from '../src/instructions.js';
 import { OTHER, Ref } from '../src/shadow.js';
 import { skip as noCore } from './core.js';
 import { skip } from './hook.js';
+import { withOther } from './lift-changes.js';
 import { compareLifts } from './random-lifts.js';
 import { fresh, liftOf, valueOf } from './told-lifts.js';
 import { told } from './told-programs.js';
@@ -26,17 +27,6 @@ function numbers(seed) {
     state = (Math.imul(state, 1103515245) + 12345) & 0x7fffffff;
     return (state >> 8) % n;
   };
-}
-/** The same lift with other values in some places, as with another input */
-function withOther(lifted, below) {
-  const change = (reads) => new Map([...reads].map(([place, x]) => [place, typeof x === 'number' && !below(6) ? x + 1 : x])); // prettier-ignore
-  const steps = lifted.steps.map((step) => ({
-    ...step,
-    stretches: step.stretches.map((s) => ({ ...s, reads: change(s.reads) })),
-  }));
-  const now = new Map(lifted.steps.map((step, n) => [step, steps[n]]));
-  const runs = lifted.runs.map((r) => (r.parent ? { ...r, parent: { ...r.parent, step: now.get(r.parent.step) } } : r));
-  return { ...lifted, steps, runs };
 }
 /**
  * The lift with things that these small VMs do not have: objects of the browser, texts and numbers that the code of the

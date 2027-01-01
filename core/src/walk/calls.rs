@@ -788,9 +788,7 @@ impl<E: Eyes> Walk<'_, E> {
             // What a function of the language wrote there is not known.
             held.push(s.held_entry(id, was - end as f64 + n as f64).filter(|one| !one.is_over)?.v);
         }
-        if !self.state.is_const(*count) {
-            self.eyes.takes_as_many(&mut self.state, *count);
-        }
+        self.eyes.only_for(&mut self.state, *count);
         let before = self.length_node(list, was);
         let mut all = Vec::new();
         for (n, v) in held.into_iter().enumerate() {

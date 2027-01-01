@@ -7,7 +7,8 @@ use super::code::{Code, Does, Function, Inner, Instruction, Kept, Literal, Slot}
 use super::forms::{Forms, FrameForms};
 use super::node::{Call, Kind, Node, Nodes, Op, N, NONE};
 use super::place::{
-    Holder, Key, Keys, Place, Set, Table, ASSIGN, BEFORE, COPIES, EVAL, GLOBAL, LENGTH, PIECES, SCOPE, SLICE, UNNUMBERED,
+    Holder, Key, Keys, Place, Set, Table, ASSIGN, BEFORE, COPIES, EVAL, GLOBAL, LENGTH, PIECES, SCOPE, SLICE,
+    UNNUMBERED,
 };
 use super::remembered::Remembered;
 use super::words::{What, Word, Words};
@@ -333,7 +334,7 @@ impl Page {
 /// What one walk leaves for the next one through the same trace
 #[derive(Clone, Default)]
 pub struct Shared {
-    pub keys: Keys, // Only between two walks
+    pub keys: Keys,           // Only between two walks
     pub words: Option<Words>, // The same, for a walk that takes names from the one before it
     pub page: Option<Page>,
     pub page_names: Set<Key>,
@@ -458,7 +459,7 @@ pub struct State<'a> {
     pub odd: u64,
     pub unhandled: HashMap<u32, u64>,
     /// Functions of the page that ran without a step in the trace, as script:start, and how often
-    pub unwatched: HashMap<Word, u64>,
+    pub unwatched: HashMap<Word, (usize, u64)>, // Which one it is, in the order in which they ran, and how often
     pub position: u64,
     pub defined: Vec<u64>,
     pub is_in_literal: bool,
@@ -752,8 +753,16 @@ impl<'a> State<'a> {
     /// This was called, and no function of the trace ran for it.
     pub(super) fn ran_unseen(&mut self, callee: Val) {
         if let Some(o) = self.object(callee).filter(|o| o.what == What::Function).copied() {
-            *self.unwatched.entry(o.about).or_default() += 1;
+            let n = self.unwatched.len();
+            self.unwatched.entry(o.about).or_insert((n, 0)).1 += 1;
         }
+    }
+    /// Functions of the page that ran without a step in the trace, as `script:start`, and how often. The first one to run
+    /// is the first.
+    pub fn unwatched_in_order(&self) -> Vec<(String, u64)> {
+        let mut all: Vec<_> = self.unwatched.iter().collect();
+        all.sort_unstable_by_key(|(_, (n, _))| *n);
+        all.into_iter().map(|(word, (_, count))| (self.words.text(*word).to_string(), *count)).collect()
     }
     pub fn about(&self, v: Val) -> &str {
         self.object(v).map_or("", |o| self.words.text(o.about))
@@ -952,6 +961,18 @@ impl<'a> State<'a> {
             return Some(Now { v: self.v(node), node: NONE, epoch: NEVER, is_over });
         }
         Some(Now { v: if node == NONE { v } else { self.v(node) }, node, epoch, is_over })
+    }
+    /// What a place of an object holds now, as a read of it: `peek` of src/shadow.js
+    pub(super) fn peek(&mut self, object: Val, key: Val) -> Option<N> {
+        let cell = Place::new(self.id_of(object)?, self.key(key)?);
+        let held = self.held_now(cell)?;
+        let from = if held.node != NONE && !self.is_old(held.epoch) { held.node } else { NONE };
+        let (object, key) = (self.constant(object), self.constant(key));
+        Some(self.add(Node { cell, from, ..Node::two(Op::Cell, object, key, held.v) }))
+    }
+    /// The object with this number, or Undefined
+    pub(super) fn object_with(&self, id: Holder) -> Val {
+        self.by_object.get(id as usize).copied().unwrap_or(Val::Undefined)
     }
     pub(super) fn held_entry(&mut self, holder: Holder, n: f64) -> Option<Now> {
         let key = self.key(Val::Number(n))?;

@@ -2,19 +2,16 @@
 // and formulas speak of what was there before the instruction.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { decompile } from '../src/decompile.js';
-import { explain } from '../src/explain.js';
-import { lift } from '../src/lift.js';
 import { traceOf } from '../src/step-traces.js';
-import { opcodeRows } from '../src/vm-listing.js';
+import { vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 // A loop that runs opcode 2 for registers 2 and 3. Every operand of it is one of these.
-const programOf = (count) => [1, 1, 4, ...[2, 3].flatMap((a) => [2, a, 0].slice(0, 1 + count)), 3, 1, 4, 1, 3, 5, 2];
+const programWith = (count) => [1, 1, 4, ...[2, 3].flatMap((a) => [2, a, 0].slice(0, 1 + count)), 3, 1, 4, 1, 3, 5, 2];
 const source = (
   handler,
   count,
-) => `var C=${JSON.stringify(programOf(count))};(function(){var r=[0,0,0,0],p=0,on=1,a,b,out;
+) => `var C=${JSON.stringify(programWith(count))};(function(){var r=[0,0,0,0],p=0,on=1,a,b,out;
 while(on){switch(C[p++]){case 1:a=C[p++];r[a]=C[p++];break;case 2:a=C[p++];${handler};break;
 case 3:a=C[p++];r[a]=r[a]-1;break;case 4:a=C[p++];b=C[p++];if(r[a])p=b;break;case 5:out=r[C[p++]];on=0}}return out})()`;
 
@@ -38,11 +35,9 @@ const HANDLERS = {
 for (const [name, [handler, inTable, inListing, count = 1]] of Object.entries(HANDLERS))
   test(`a row says which new object goes where: ${name}`, { skip }, async () => {
     const [records] = await traceOf(source(handler, count));
-    const lifted = lift(records);
-    const explained = explain(lifted);
-    const code = decompile(lifted, explained, { run: 0 });
-    const [row] = opcodeRows({ lifted, explained, code: () => code }, 1, undefined, 2);
+    const vm = await vmOf(records, { which: 1 });
+    const [row] = vm.opcodes(1, null, 2);
     assert.equal(row.does.replace(/ -> .*/, ''), inTable);
-    const [{ calls, does }] = code.listing.find((r) => r.opcode === 2).ways;
-    assert.equal([...calls.map((c) => `${c};`), does].join(' '), inListing);
+    const { does } = vm.rows(1).find((r) => r.opcode === '2');
+    assert.equal(does.replace(/ -> .*/, ''), inListing);
   });

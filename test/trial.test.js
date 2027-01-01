@@ -3,12 +3,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { compile } from '../bench/compile.js';
-import { chooseVm } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
-import { tryNewInputs } from '../src/trial.js';
 import { changesFor, comparedIn } from '../src/trial-inputs.js';
+import { programOf, vmOf, wronglyRead } from './analysis.js';
 import { skip } from './hook.js';
 
 // `head` are the arguments, `before` stands in front of the loop, `more` are further handlers.
@@ -24,66 +21,55 @@ const vm = ({ head = 'x', before = 'let r = x;', program, more = '', call }) => 
   }
 })${call}`;
 const PROGRAM = [0, 5, 3, 1, 9, 3, 0, 4, 2];
-const tried = async (source, change = (made) => made) => {
-  const [records] = await traceOf(source);
-  const { chosen } = await chooseVm(records, resultOf);
-  assert.equal(chosen?.tried.verdict, 'same');
-  const made = change(decompile(chosen.lifted, chosen.explained));
-  return tryNewInputs(records, chosen.lifted, made, resultOf);
-};
+// The reading of a script: what the trial found, in numbers and words
+const tried = async (source) => (await vmOf((await traceOf(source))[0], { which: 1 })).reading;
+const CHECKED = vm({ program: PROGRAM, call: '(5)' });
+/** All other inputs that were tried gave the same, and enough of them did. */
+function agrees(said) {
+  assert.equal(said.state, 'checked', JSON.stringify(said));
+  assert.equal(said.trial.same, said.trial.tried);
+}
+/** None gave something else, and some gave the same. */
+function neverDiffers(said) {
+  assert.match(said.state, /^(checked|fits)$/, JSON.stringify(said));
+  assert.ok(said.trial.same > 0);
+}
+const whyUnchanged = (said, name) => said.unchanged.find((one) => one.startsWith(`${name}: `));
 
 test('a right program agrees with its script for every other input', { skip }, async () => {
-  const said = await tried(vm({ program: PROGRAM, call: '(5)' }));
-  assert.equal(said.isEnough, true, JSON.stringify(said));
-  assert.equal(said.stayed, said.tried);
-  assert.ok(said.tried > 20);
-  assert.ok(said.answers > 20 && !said.isConstant, `${said.answers} different answers`);
-  assert.deepEqual(await tried(vm({ program: PROGRAM, call: '(5)' })), said, 'the same inputs each time');
+  const said = await tried(CHECKED);
+  agrees(said);
+  assert.ok(said.trial.tried > 20);
+  assert.ok(said.trial.answers > 20, `${said.trial.answers} different answers`);
+  assert.deepEqual(await tried(CHECKED), said, 'the same inputs each time');
 });
 
+const NO_SIGN = (code) => code.replace(/\breturn (.+);/, 'return ($1) < 0 ? 1 : ($1);');
 test('a program that is wrong for one kind of value is found, with the smallest input', { skip }, async () => {
   // Right as long as the result has no sign, as a formula is that was only seen with such numbers.
-  const change = (made) => {
-    const code = made.code.replace(/\breturn (.+);/, 'return ($1) < 0 ? 1 : ($1);');
-    assert.notEqual(code, made.code);
-    return { ...made, code };
-  };
-  const said = await tried(vm({ program: PROGRAM, call: '(5)' }), change);
-  assert.equal(said.isEnough, false);
-  assert.match(said.differs.input, /^argument 1 = -?\d+$/);
-  assert.equal(said.differs.program, '1');
+  const { reading } = await wronglyRead(CHECKED, NO_SIGN);
+  assert.equal(reading.state, 'differs', JSON.stringify(reading));
+  assert.match(reading.differs, /^with argument 1 = -?\d+ the script gives -\d+, and the program 1$/);
 });
 
 test('a program that goes round for ever where the script gives something is wrong', { skip }, async () => {
-  const change = (made) => {
-    const code = made.code.replace(
-      /\breturn (.+);/,
-      'let k = 0;\n  while (($1) < 0) {\n    k += 1;\n  }\n  return $1;',
-    );
-    assert.notEqual(code, made.code);
-    return { ...made, code };
-  };
-  const said = await tried(vm({ program: PROGRAM, call: '(5)' }), change);
-  assert.equal(said.isEnough, false);
-  assert.equal(said.differs?.program, 'no end', JSON.stringify(said));
+  const endless = 'let k = 0;\n  while (($1) < 0) {\n    $turn();\n    k += 1;\n  }\n  return $1;';
+  const { reading } = await wronglyRead(CHECKED, (code) => code.replace(/\breturn (.+);/, endless));
+  assert.equal(reading.state, 'differs', JSON.stringify(reading));
+  assert.match(reading.differs, /and the program no end$/);
 });
 
 test('an input that the program does not use, and that matters, is a difference', { skip }, async () => {
   // The recorded input is worked into the program.
-  const change = (made) => ({
-    ...made,
-    code: made.code.replace(/^function vm\((\w+) = 5\) \{/, 'function vm() { const $1 = 5;').replace('const', 'let'),
-    params: made.params.filter(({ value }) => value !== 5),
-  });
-  const said = await tried(vm({ program: PROGRAM, call: '(5)' }), change);
-  assert.equal(said.differs?.isUnused, true, JSON.stringify(said));
-  assert.match(said.differs.input, /^argument 1 = /);
+  const { reading } = await wronglyRead(CHECKED, (code) => code.replace('{', '{ v = 5;'));
+  assert.equal(reading.state, 'differs', JSON.stringify(reading));
+  assert.match(reading.differs, /^with argument 1 = /);
 });
 
 test('an argument without an effect is named, and does not keep the others from counting', { skip }, async () => {
   const said = await tried(vm({ head: 'x, debug', program: PROGRAM, call: '(5, 0)' }));
-  assert.equal(said.isEnough, true, JSON.stringify(said));
-  assert.match(said.unchanged.find((u) => u.name === 'argument 2').why, /^changed \d+ times without effect$/);
+  agrees(said);
+  assert.match(whyUnchanged(said, 'argument 2'), /: changed \d+ times without effect$/);
 });
 
 test('a constant that is equal to an argument is not taken for it', { skip }, async () => {
@@ -96,21 +82,20 @@ test('a constant that is equal to an argument is not taken for it', { skip }, as
       call: '(5)',
     }),
   );
-  assert.equal(said.isEnough, true, JSON.stringify(said));
-  assert.equal(said.stayed, said.tried);
+  agrees(said);
 });
 
 test('an input that is refused before the VM begins says nothing about the program', { skip }, async () => {
   const before = `if (typeof x !== 'number') throw new TypeError('no number'); let r = x;`;
   const said = await tried(vm({ before, program: PROGRAM, call: '(5)' }));
-  assert.equal(said.differs, null, JSON.stringify(said));
-  assert.ok(said.beside > 0);
+  neverDiffers(said);
+  assert.ok(said.trial.other > 0);
 });
 
-test('a value that is worked out before the VM begins is no trial, and the reason names it', { skip }, async () => {
+test('a value that is worked out before the VM begins is no trial, and the reason says so', { skip }, async () => {
   const said = await tried(vm({ before: 'let r = x * 2 + 1;', program: PROGRAM, call: '(5)' }));
-  assert.match(said.why, /does not come straight from an argument/);
-  assert.match(said.detail, /worked out from an argument before the VM began/);
+  assert.match(said.why.join(), /does not come straight from an argument/);
+  assert.equal(said.trial, undefined);
 });
 
 test('an entry of a table that was never read stops the program and is only counted', { skip }, async () => {
@@ -119,31 +104,28 @@ test('an entry of a table that was never read stops the program and is only coun
   const said = await tried(
     vm({ before: `const table = ${table}; let r = x;`, program: [0, 5, 4, 1, 9, 3, 0, 4, 3, 2], more, call: '(5)' }),
   );
-  assert.equal(said.differs, null, JSON.stringify(said));
-  assert.ok(said.left > said.stayed);
+  neverDiffers(said);
+  assert.ok(said.trial.left > said.trial.same);
 });
 
 test('entries of a list and its length are inputs, and those that nobody read too', { skip }, async () => {
   const more = 'case 4: r = r + (x[c[p++]] | 0) | 0; break; case 5: r = r + x.length | 0; break;';
   const source = vm({ before: 'let r = 1;', program: [4, 0, 0, 5, 4, 2, 5, 0, 3, 2], more, call: '([7, 8, 9])' });
   const said = await tried(source);
-  assert.equal(said.isEnough, true, JSON.stringify(said));
-  assert.equal(said.stayed, said.tried);
+  agrees(said);
 });
 
 test('an argument that only the program reads is an input', { skip }, async () => {
   const more = 'case 4: r = r + x | 0; break;';
   const said = await tried(vm({ before: 'let r = 1;', program: [0, 5, 4, 1, 9, 3, 0, 4, 4, 2], more, call: '(5)' }));
-  assert.equal(said.isEnough, true, JSON.stringify(said));
-  assert.equal(said.stayed, said.tried);
+  agrees(said);
 });
 
 test('a list never says another length than it has', { skip }, async () => {
   const more = 'case 4: r = r + x[k] | 0; break; case 5: k++; if (k < n) p = c[p]; else p++; break;';
   const before = 'const n = x.length; let r = 1, k = 0;';
   const said = await tried(vm({ before, program: [0, 5, 4, 5, 0, 1, 9, 3, 2], more, call: '([7, 8, 9])' }));
-  assert.equal(said.differs, null, JSON.stringify(said));
-  assert.equal(said.isEnough, true, JSON.stringify(said));
+  agrees(said);
 });
 
 const copying = (body) => `(function () { ${body} })(5, 6)`;
@@ -155,24 +137,24 @@ for (const [name, args] of [
     const own = vm({ head: 'a', before: 'let r = 1;', program: [0, 5, 4, 0, 1, 9, 3, 0, 4, 2], call: `(${args})`,
       more: 'case 4: r = r + a[c[p++]] | 0; break;' }); // prettier-ignore
     const said = await tried(copying(`return ${own};`));
-    assert.equal(said.differs, null, JSON.stringify(said));
-    assert.equal(said.isEnough, true, JSON.stringify(said));
+    neverDiffers(said);
+    agrees(said);
   });
 
 // What is read as code is the program. Another one is another program, and says nothing about this one.
 const WHERE = { head: 'x, start', before: 'p = start; let r = x;', call: '(5, 2)' };
 test('the address where the program begins is no input', { skip }, async () => {
   const said = await tried(vm({ ...WHERE, program: [2, 2, ...PROGRAM] }));
-  assert.equal(said.isEnough, true, JSON.stringify(said));
-  assert.match(said.unchanged.find((u) => u.name === 'argument 2').why, /^it is the address where the program begins$/);
+  agrees(said);
+  assert.match(whyUnchanged(said, 'argument 2'), /: it is the address where the program begins$/);
 });
 
 test('an address that is used as data too is named as not tried', { skip }, async () => {
   const more = 'case 4: r = r + start | 0; break;';
   const said = await tried(vm({ ...WHERE, more, program: [2, 2, 0, 5, 4, 1, 9, 3, 0, 4, 2] }));
-  assert.equal(said.differs, null, JSON.stringify(said));
-  assert.equal(said.isEnough, false);
-  assert.match(said.unchanged.find((u) => u.name === 'argument 2').why, /used as data too$/);
+  neverDiffers(said);
+  assert.equal(said.state, 'fits');
+  assert.match(whyUnchanged(said, 'argument 2'), /used as data too$/);
 });
 
 test('a key that the first opcode is made of is no input', { skip }, async () => {
@@ -188,11 +170,8 @@ test('a key that the first opcode is made of is no input', { skip }, async () =>
     }
   })(5, 23)`;
   const said = await tried(source);
-  assert.equal(said.differs, null, JSON.stringify(said));
-  assert.match(
-    said.unchanged.find((u) => u.name === 'argument 2').why,
-    /^the first opcode is made of it, and it is used as data too$/,
-  );
+  neverDiffers(said);
+  assert.match(whyUnchanged(said, 'argument 2'), /: the first opcode is made of it, and it is used as data too$/);
 });
 
 test('a jump that an input decides is no excuse', { skip }, async () => {
@@ -200,13 +179,8 @@ test('a jump that an input decides is no excuse', { skip }, async () => {
   const more = 'case 4: p = p + x; break;';
   const source = vm({ before: 'let r = 1;', more, program: [0, 5, 4, 3, 3, 1, 9, 3, 0, 4, 2], call: '(1)' });
   const result = (0, eval)(source); // Our own code
-  const said = await tried(source, (made) => ({
-    ...made,
-    code: 'function vm() { return RESULT; }'.replace('RESULT', result),
-    params: [],
-    initial: Object.assign(Object.create(made.initial), { cells: new Map() }),
-  }));
-  assert.equal(said.differs?.isUnused, true, JSON.stringify(said));
+  const { reading } = await wronglyRead(source, (code) => code.replace('{', `{ return ${result};`));
+  assert.equal(reading.state, 'differs', JSON.stringify(reading));
 });
 
 test('the numbers and texts that a program compares with are tried', () => {
@@ -222,7 +196,7 @@ test('the numbers and texts that a program compares with are tried', () => {
 for (const alone of ['true', 'false', 'null', 'undefined']) {
   test(`${alone} as the only input can be checked`, { skip }, async () => {
     const said = await tried(vm({ program: PROGRAM, call: `(${alone})` }));
-    assert.equal(said.isEnough, true, JSON.stringify(said));
+    agrees(said);
     assert.equal(said.stayed, said.tried);
   });
 }
@@ -231,14 +205,13 @@ test('an argument that is not there is tried beside many others', { skip }, asyn
   const code = `function f(l, u) { let h = 7; for (let i = 0; i < 13; i++) { h = h * 3 + l[i]; } return h + ':' + u; }`;
   const source = compile(code, { seed: 3 }).source([[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13], undefined]);
   const said = await tried(source);
-  assert.equal(said.isEnough, true, JSON.stringify(said));
+  agrees(said);
   // A program that takes it for a constant is found out.
-  const wrong = await tried(source, (made) => {
-    const name = made.params.find((p) => p.value === undefined)?.name;
-    assert.ok(name, made.code);
-    return { ...made, code: made.code.replace(new RegExp(`(\\+ )${name}\\b`), '$1"undefined"') };
-  });
-  assert.equal(wrong.differs?.input, 'argument 2, entry 1 = 0', JSON.stringify(wrong));
+  const { params } = programOf(await vmOf((await traceOf(source))[0]));
+  const { name } = params.find((p) => p.value === undefined);
+  const constant = (code) => code.replace(new RegExp(`(\\+ )${name}\\b`), '$1"undefined"');
+  const { reading } = await wronglyRead(source, constant);
+  assert.match(reading.differs, /^with argument 2, entry 1 = 0 the script/, JSON.stringify(reading));
 });
 
 test('of very many missing inputs only some are tried, and the others stay as they were', () => {
@@ -276,14 +249,10 @@ for (const [how, call] of Object.entries(ARROWS))
       function run(x) { let p = 0, r = x, out; ${loop} return out[0]; } ${call}`;
     test(`an arrow function without braces takes other inputs, ${how}: ${kind}`, { skip }, async () => {
       const said = await tried(source);
-      assert.equal(said.isEnough, true, JSON.stringify(said));
-      assert.ok(said.tried > 20 && said.stayed === said.tried && !said.isConstant, JSON.stringify(said));
+      agrees(said);
+      assert.ok(said.trial.tried > 20, JSON.stringify(said));
       // Another program is found, or the trial would say nothing.
-      const wrong = await tried(source, (made) => ({
-        ...made,
-        code: made.code.replace(/\breturn (.+);/, 'return ($1) < 0 ? 1 : ($1);'),
-      }));
-      assert.equal(wrong.isEnough, false);
+      assert.equal((await wronglyRead(source, NO_SIGN)).reading.state, 'differs');
     });
   }
 
@@ -298,8 +267,8 @@ for (const [how, go] of Object.entries(GOES_ON))
   test(`an interpreter that is an arrow function without braces is tried, called ${how}`, { skip }, async () => {
     const said = await tried(`const c = ${JSON.stringify(PROGRAM)}; let p, r, out; ${go}
       const run = (x) => { p = 0; r = x; out = undefined; return go(); }; run(5)`);
-    assert.equal(said.isEnough, true, JSON.stringify(said));
-    assert.ok(said.tried > 20 && !said.isConstant);
+    agrees(said);
+    assert.ok(said.trial.tried > 20);
   });
 
 // The list belongs to the function around the arrow function, whichever of them the other input goes into
@@ -312,8 +281,8 @@ for (const [who, given, result] of [
     const loop = LOOPS.switch.replace('out = [r]', `out = [${result}]`);
     const said = await tried(`const c = ${JSON.stringify(PROGRAM)}; (function () {
       const f = (x) => { let p = 0, r = x, out; ${loop} return out[0]; }; return f(5); })(${given})`);
-    assert.equal(said.differs, null, JSON.stringify(said));
-    assert.ok(said.tried > 20 && said.stayed === said.tried, JSON.stringify(said));
+    neverDiffers(said);
+    assert.ok(said.trial.tried > 20, JSON.stringify(said));
   });
 
 // The program comes in as an argument, and its numbers find the handlers in objects with other things.
@@ -332,8 +301,8 @@ for (const [where, [boxes, inside]] of Object.entries(BOXES))
       const boxes = ${boxes}, take = (n) => { const box = boxes[n]; box.used++; return ${inside}; };
       while (!out) take(c[p++])(); return out[0]; }
       machine(${JSON.stringify(PROGRAM)}, [5])`);
-    assert.equal(said.why, undefined);
-    assert.ok(said.tried > 20 && said.stayed === said.tried, JSON.stringify(said));
+    agrees(said);
+    assert.ok(said.trial.tried > 20, JSON.stringify(said));
   });
 
 test('a box that the program finds with a key of the caller is picked by no input', { skip }, async () => {
@@ -342,8 +311,8 @@ test('a box that the program finds with a key of the caller is picked by no inpu
       { used: 0, f: () => { out = [r[0]]; } }, { used: 0, f: () => { r[0] = r[0] + 7 | 0; } }];
     while (!out) { const box = boxes[c[p++] ^ key]; box.used++; box.f(); } return out[0]; }
     machine([1, 5, 2, 0, 9, 2, 1, 4, 3], [5], 1)`);
-  assert.equal(said.why, undefined, said.detail);
-  assert.ok(said.tried > 20 && said.stayed === said.tried, JSON.stringify(said));
+  neverDiffers(said);
+  assert.ok(said.trial.tried > 20, JSON.stringify(said));
 });
 
 // The names of the machine's own fields are decoded, and something that came in is asked on the way. That looks like a
@@ -360,6 +329,6 @@ for (const [how, name] of Object.entries(NAMES))
         const c = m[name(0)], g = m[name(1)]; let p = 0, out;
         ${loop.replaceAll(/\br\b/g, 'g[0]').replaceAll('out = [g[0]]', 'out = [g[0] ^ g[1]]')} return out[0]; }
         start(5, { calls: 0 })`);
-      assert.equal(said.why, undefined, said.detail);
-      assert.ok(said.tried > 20 && said.stayed === said.tried, JSON.stringify(said));
+      agrees(said);
+      assert.ok(said.trial.tried > 20, JSON.stringify(said));
     });

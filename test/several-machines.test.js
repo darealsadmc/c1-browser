@@ -4,11 +4,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import vm from 'node:vm';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
-import { peeled } from '../src/peel.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { given, programOf, vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 // 1: set, 2: multiply, 3: add, 4: subtract, 5: go to an address unless it is 0, 6: xor and end, 7: the case
@@ -103,45 +100,34 @@ const NEVER_WRONG = {
 };
 const OTHERS = [0, 1, 2, 9, 77, 1000, -5, 123456789];
 
-function answer(made, x) {
-  const other = (v) => (v === 41 ? x : v);
-  const initial = made.initial.copy();
-  for (const [place, v] of initial.cells) initial.cells.set(place, other(v));
-  const { lines, call } = peeled({
-    ...made,
-    params: made.params.map((p) => ({ ...p, value: other(p.value) })),
-    initial,
-  });
-  return vm.runInNewContext(`${lines.join('\n')}\n${call}`);
-}
+const answer = (found, x) => vm.runInNewContext(given(found, [41], [x]));
 async function read(form) {
   const source = script(form);
-  const choice = await chooseVm((await traceOf(`${source}(41)`))[0], resultOf);
-  assert.ok(choice.chosen);
-  const { lifted, explained } = choice.chosen;
+  const found = await vmOf((await traceOf(`${source}(41)`))[0]);
   return {
-    reading: readingOf(choice),
-    explained,
-    made: decompile(lifted, explained),
+    found,
+    reading: found.reading,
+    score: found.about?.score,
+    made: programOf(found),
     own: vm.runInThisContext(source),
   };
 }
 
 for (const [name, form] of Object.entries(RIGHT))
   test(name, { skip }, async () => {
-    const { reading, explained, made, own } = await read(form);
+    const { found, reading, score, made, own } = await read(form);
     assert.equal(reading.state, 'checked', `${reading.why}\n${made.code}`);
-    assert.equal(explained.score.explained, explained.score.opcodes);
-    for (const x of OTHERS) assert.equal(answer(made, x), own(x), made.code);
+    assert.equal(score.explained, score.opcodes);
+    for (const x of OTHERS) assert.equal(answer(found, x), own(x), made.code);
   });
 for (const [name, form] of Object.entries(NEVER_WRONG))
   test(name, { skip }, async () => {
-    const { reading, made, own } = await read(form);
+    const { found, reading, made, own } = await read(form);
     if (reading.state === 'differs' || reading.state === 'open') return;
     for (const x of OTHERS) {
       let is;
       try {
-        is = answer(made, x);
+        is = answer(found, x);
       } catch {
         continue; // It says that nobody recorded this way
       }

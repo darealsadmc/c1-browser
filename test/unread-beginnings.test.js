@@ -3,17 +3,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import vm from 'node:vm';
-import { chooseVm } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
-import { resultOf } from '../src/run-script.js';
-import { traceOf } from '../src/step-traces.js';
-import { lift } from '../src/lift.js';
-import { explain } from '../src/explain.js';
+import { programOf, wholeVmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 // 1 a number into a register, 2 an argument into one, 3 adds two registers, 4 jumps if one holds more than 5, 5 gives
 // one back, 6 makes a function of the program, 7 calls it with one argument, 8 with two
-const vmOf = (code, { head = 'const r = [];', takes = '...a' } = {}) => `(function (...all) {
+const scriptWith = (code, { head = 'const r = [];', takes = '...a' } = {}) => `(function (...all) {
   const C = [${code}];
   function run(p, ${takes}) {
     ${head}
@@ -41,9 +36,7 @@ const REGISTER = [3, 1, 1, 3, 5, 1]; // r1 += r3; return r1
 
 async function codeOf(source, args) {
   const script = `${source}(${args})`;
-  const { chosen, others } = await chooseVm((await traceOf(script))[0], resultOf);
-  const lifted = lift((await traceOf(script, (chosen ?? others[0]).dispatch.fetch))[0]);
-  return decompile(lifted, explain(lifted));
+  return programOf(await wholeVmOf(script));
 }
 /** `args`: what was recorded. `inputs`: each with what our code gets, if that is something else. */
 const right = (name, source, args, inputs) =>
@@ -55,13 +48,13 @@ const right = (name, source, args, inputs) =>
   });
 const INPUTS = [[[6, 1]], [[0, 10]], [[1, -3]], [[9, 9]], [[2, 0.5]]]; // prettier-ignore
 
-right('an argument that nobody gave', vmOf(mainOf(ARGUMENT)), [6], INPUTS);
-right('an argument that was given and never read', vmOf(mainOf(ARGUMENT)), [6, 11], INPUTS);
+right('an argument that nobody gave', scriptWith(mainOf(ARGUMENT)), [6], INPUTS);
+right('an argument that was given and never read', scriptWith(mainOf(ARGUMENT)), [6, 11], INPUTS);
 
 const HOLDS = "const r = [0, 0, 0, 40];"; // prettier-ignore
 const ONE = [[[6]], [[0]], [[5]], [[-1]]]; // prettier-ignore
 test('a register that the code of the interpreter filled', { skip }, async () => {
-  const source = vmOf(mainOf(REGISTER), { head: HOLDS });
+  const source = scriptWith(mainOf(REGISTER), { head: HOLDS });
   const { code, params } = await codeOf(source, [6]);
   const [ours, own] = [code, source].map((text) => vm.runInNewContext(`(${text})`));
   assert.equal(own(0), 51);
@@ -71,7 +64,7 @@ test('a register that the code of the interpreter filled', { skip }, async () =>
 // Only a way that never ran leaves out the instruction that sets it.
 test('a variable that the code of the interpreter filled', { skip }, async () => {
   const more = 'case 9: kept = C[p++]; break; case 10: r[C[p++]] += kept; break;';
-  const source = vmOf([...FIRST, ...over([9, 5], FIRST.length), 10, 1, 5, 1], {
+  const source = scriptWith([...FIRST, ...over([9, 5], FIRST.length), 10, 1, 5, 1], {
     head: 'const r = []; let kept = 40;',
   }).replace('case 1:', `${more} case 1:`);
   const { code, params } = await codeOf(source, [0]);
@@ -81,7 +74,7 @@ test('a variable that the code of the interpreter filled', { skip }, async () =>
   assert.equal(params.length, 1, code);
 });
 test('a register that holds what was given', { skip }, async () => {
-  const source = vmOf(mainOf(REGISTER), { head: 'const r = [0, 0, 0, x];', takes: 'x, ...a' });
+  const source = scriptWith(mainOf(REGISTER), { head: 'const r = [0, 0, 0, x];', takes: 'x, ...a' });
   const { code, params } = await codeOf(source, [3, 6]);
   const [ours, own] = [code, source].map((text) => vm.runInNewContext(`(${text})`));
   // The arguments of the code have the order of its registers and not that of the interpreter.
@@ -91,7 +84,7 @@ test('a register that holds what was given', { skip }, async () => {
   for (const [x, a] of inputs) assert.equal(ours(...(at ? [a, x] : [x, a])), own(x, a), code);
 });
 test('a register that nobody filled is nothing, and no input', { skip }, async () => {
-  const source = vmOf(mainOf(REGISTER));
+  const source = scriptWith(mainOf(REGISTER));
   const { code, params } = await codeOf(source, [6]);
   assert.equal(params.length, 1, code);
   assert.ok(Number.isNaN(vm.runInNewContext(`(${code})`)(0)), code);
@@ -106,13 +99,13 @@ const withInner = (call, unread) => {
 };
 right(
   'an argument of a function that was given and never read',
-  vmOf(withInner([8, 1, 5, 2, 4], ARGUMENT)),
+  scriptWith(withInner([8, 1, 5, 2, 4], ARGUMENT)),
   [6, 11],
   INPUTS,
 );
 right(
   'an argument of a function that nobody gave',
-  vmOf(withInner([7, 1, 5, 2], ARGUMENT)),
+  scriptWith(withInner([7, 1, 5, 2], ARGUMENT)),
   [6, 11],
   [...INPUTS, [[7]]],
 );

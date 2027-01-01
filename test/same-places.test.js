@@ -1,10 +1,8 @@
 // Whether two numbers name the same place of a list, where the recording saw only one answer: the program asks for it.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { programOf, vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 const LIST = [4, 8, 15, 16, 23, 42, 7, 9, 11, 13];
@@ -32,15 +30,16 @@ const INPUTS = [[5, 4, 7, 8], [6, 1, 7, 9], [5, 7, 7, 8], [5, 3, 3, 3], [5, 4, '
 
 for (const [name, handler] of Object.entries(CASES))
   test(`the program is right or stops: ${name}`, { skip }, async () => {
-    const choice = await chooseVm((await traceOf(script(handler, INPUTS[0])))[0], resultOf);
-    assert.equal(readingOf(choice).state, 'checked');
-    const { code, params } = decompile(choice.chosen.lifted, choice.chosen.explained);
+    const vm = await vmOf((await traceOf(script(handler, INPUTS[0])))[0]);
+    assert.equal(vm.reading.state, 'checked');
+    const { code, params } = programOf(vm);
     const made = new Function('stopped', `return ${code}`)((why) => {
       throw Object.assign(new Error(why), { isStop: true });
     });
-    const valueFor = (x) => ({ f, value }) => {
+    // An entry of the input has its own number in the recording.
+    const valueFor = (x) => ({ key, value }) => {
       if (value?.what === 'Array') return [...LIST];
-      return f?.[0] === 'cell' && /\.a0$/.test(f[1][1]) ? x[f[2][1]] : value;
+      return key !== undefined && value === INPUTS[0][key] ? x[key] : value;
     }; // prettier-ignore
     const said = INPUTS.map((x) => {
       try {
@@ -64,10 +63,10 @@ const NAMED = {
 for (const [name, handler] of Object.entries(NAMED))
   test(`the program is right or stops when the input names a field: ${name}`, { skip }, async () => {
     const source = (x) => script(handler, x).replace('let p = 0', 'const k = {}; let p = 0');
-    const choice = await chooseVm((await traceOf(source('v')))[0], resultOf);
-    const reading = readingOf(choice);
+    const vm = await vmOf((await traceOf(source('v')))[0]);
+    const reading = vm.reading;
     assert.match(reading.state, /^(checked|fits)$/, String(reading.why));
-    const { code, params } = decompile(choice.chosen.lifted, choice.chosen.explained);
+    const { code, params } = programOf(vm);
     const at = params.findIndex((p) => p.value === 'v');
     assert.ok(at >= 0, code);
     const said = ['v', 'w', 'q', 'zz', 0, 2].map((x) => {

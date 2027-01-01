@@ -385,7 +385,7 @@ function candidates(app, reading, now) {
     ],
   }); // prettier-ignore
 }
-function readingText({ state, why, detail, compared, differs, unchanged = [], searched = {} }, taken) {
+function readingText({ state, why, detail, compared, differs, unchanged = [] }, taken) {
   const [title, about] = STATES[state];
   const part = (name, ...lines) => [el('h3', {}, name), ...lines.map((l) => el('p', {}, l))];
   return el(
@@ -399,12 +399,6 @@ function readingText({ state, why, detail, compared, differs, unchanged = [], se
     ...part('Compared', comparedText(compared)),
     ...part('Command', el('code', {}, CHECK)),
     ...part('Signs', ...why),
-    ...part(
-      'Searched in',
-      ...Object.entries({ Decoders: searched.decoders, Dispatcher: searched.dispatcher })
-        .filter(([, by]) => by)
-        .map(([what, by]) => `${what}: ${by}`),
-    ),
   );
 }
 // Whether what was lifted may be shown as the program.

@@ -3,11 +3,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { asm, calling, LIST, placing } from '../bench/input-choices.js';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
 import { findDispatch } from '../src/lift.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { programOf, vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 // `x` is the input. `k` moves up and down and finds entries of a list, and `s` is a
@@ -68,10 +66,9 @@ for (const [name, [begin, text]] of Object.entries(PROGRAMS)) {
       const [first] = await traceOf(source);
       // The second trace has a copy of the program, which shows what no step reached.
       const [records] = await traceOf(source, findDispatch(first).fetch);
-      const choice = await chooseVm(records, resultOf);
-      assert.equal(readingOf(choice).state, state);
-      const { lifted, explained } = choice.chosen;
-      const made = decompile(lifted, explained);
+      const vm = await vmOf(records);
+      assert.equal(vm.reading.state, state);
+      const made = programOf(vm);
       const stop = (why) => {
         throw Object.assign(new Error(why), { isStop: true });
       };
@@ -102,9 +99,9 @@ for (const [name, text] of Object.entries(SWAPS)) {
     const code = asm(text);
     for (const recorded of ENTRIES) {
       const [records] = await traceOf(swapping(code, recorded));
-      const choice = await chooseVm(records, resultOf);
-      assert.equal(readingOf(choice).state, 'checked');
-      const made = decompile(choice.chosen.lifted, choice.chosen.explained);
+      const vm = await vmOf(records);
+      assert.equal(vm.reading.state, 'checked');
+      const made = programOf(vm);
       const stop = (why) => {
         throw Object.assign(new Error(why), { isStop: true });
       };
@@ -138,9 +135,9 @@ for (const [name, [text, recorded]] of Object.entries(PLACES)) {
     const source = placing(text, recorded);
     const [first] = await traceOf(source);
     const [records] = await traceOf(source, findDispatch(first).fetch);
-    const choice = await chooseVm(records, resultOf);
-    assert.equal(readingOf(choice).state, 'checked');
-    const made = decompile(choice.chosen.lifted, choice.chosen.explained);
+    const vm = await vmOf(records);
+    assert.equal(vm.reading.state, 'checked');
+    const made = programOf(vm);
     const stop = (why) => {
       throw Object.assign(new Error(why), { isStop: true });
     };
@@ -169,10 +166,10 @@ for (const [name, [text, recorded]] of Object.entries(PLACES)) {
 test('a constant that was the same as the argument is called assumed', { skip }, async () => {
   assert.equal(result(calling(6)), 90);
   const [records] = await traceOf(calling(6));
-  const choice = await chooseVm(records, resultOf);
-  const reading = readingOf(choice);
+  const vm = await vmOf(records);
+  const reading = vm.reading;
   assert.equal(reading.state, 'assumed');
   assert.match(reading.assumed.join(), /being what it was called with/);
-  const { code } = decompile(choice.chosen.lifted, choice.chosen.explained);
+  const { code } = programOf(vm);
   for (const x of [6, 0, 9]) assert.equal(new Function(`return ${code}`)()(x), result(calling(x)), code);
 });

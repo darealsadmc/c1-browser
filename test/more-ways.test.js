@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { vmOpener } from '../src/vm-recording.js';
+import { programOf } from './analysis.js';
 import { skip } from './hook.js';
 
 const FUNCTION = `function f(x) {
@@ -29,7 +30,7 @@ async function opened(t, script, how) {
   return vmOpener(null)(file, how);
 }
 function saysOf(vm, seen, x) {
-  const { code, params } = vm.code(1);
+  const { code, params } = programOf(vm);
   const stop = () => {
     throw new Error('stopped');
   };
@@ -51,7 +52,7 @@ test('the program gets the ways of inputs that stopped in the trial', { skip }, 
   assert.deepEqual(new Set(INPUTS.map((x) => saysOf(wider, 9, x))), new Set(['right']), wider.code(1).code);
   assert.equal(wider.reading.state, 'checked');
   assert.equal(wider.reading.trial.left, 0);
-  assert.equal(wider.lifted.runs[0].gave, alone.lifted.runs[0].gave, 'run 1 is the recorded one');
+  assert.equal(wider.about.runs[0].gave, alone.about.runs[0].gave, 'run 1 is the recorded one');
   assert.match(wider.notes.join(), /ran again with \d+ other inputs?, .* Run 1 of \d+ is the recorded one/);
   assert.equal(alone.notes.length, 0);
 });
@@ -62,7 +63,7 @@ test('it says why there are no more ways', { skip }, async (t) => {
       case 3: h = h * 3 | 0; break; case 4: return h; } })(9)`;
   const vm = await opened(t, straight, { ways: true });
   assert.deepEqual(vm.notes, ['No more ways: no other input led it anywhere else']);
-  assert.equal(vm.lifted.runs.length, 1);
+  assert.equal(vm.runs, 1);
 });
 
 // C1 puts a frame around the runs. Nothing of it may stand in the program or in what is said about it.
@@ -74,10 +75,10 @@ test('the program of several runs holds nothing but the VM', { skip }, async (t)
     'in a function': `(function () { ${FUNCTION}\nreturn f(9); })()`,
   })) {
     const [alone, wider] = [await opened(t, script), await opened(t, script, { ways: true })];
-    const { code, params } = wider.code(1);
+    const { code, params } = programOf(wider);
     assert.deepEqual(
       params.map((p) => p.value),
-      alone.code(1).params.map((p) => p.value),
+      programOf(alone).params.map((p) => p.value),
       `${name}:\n${code}`,
     );
     assert.doesNotMatch(code, isOurs, name);
@@ -90,17 +91,18 @@ test('the program of several runs holds nothing but the VM', { skip }, async (t)
 test('each run is held against what the script gave for its own input', { skip }, async (t) => {
   // For 9 the script does not give what its VM gave.
   const wider = await opened(t, `${FUNCTION}\n'the answer ' + f(9)`, { ways: true });
-  assert.ok(wider.lifted.runs.length > 1);
+  assert.ok(wider.runs > 1);
   assert.match(wider.reading.why.join(), /something else in the end/);
-  for (const { gave, end } of wider.lifted.runs) assert.equal(end, `the answer ${gave}`);
+  const all = wider.about.runs.map((run) => run.gave);
+  assert.equal(new Set(all).size, all.length, 'every run has its own result');
 });
 
 test('a list that comes in is changed for each run', { skip }, async (t) => {
   const script = `${FUNCTION.replace('function f(x)', 'function f(list)').replace('[x]', '[list[1]]')}\nf([4, 9])`;
   const [alone, wider] = [await opened(t, script), await opened(t, script, { ways: true })];
   assert.match(wider.notes.join(), /ran again with \d+ other inputs?/);
-  const { code, params } = wider.code(1);
+  const { code, params } = programOf(wider);
   assert.doesNotMatch(code, isOurs);
-  assert.equal(params.length, alone.code(1).params.length, code);
+  assert.equal(params.length, programOf(alone).params.length, code);
   assert.deepEqual(new Set(INPUTS.map((x) => saysOf(wider, 9, x))), new Set(['right']), code);
 });

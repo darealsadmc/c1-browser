@@ -4,7 +4,8 @@
 use crate::formula::builtin::{is_reserved, is_standard};
 use crate::formula::kind::Kind;
 use crate::formula::{Formulas, Item, F};
-use crate::lifted::{is_it, Id};
+use crate::instructions::fixed::id_of;
+use crate::lifted::{is_it, Id, Lifted};
 use crate::value::{text_of_number, Val};
 use std::collections::{HashMap, HashSet};
 
@@ -24,6 +25,8 @@ pub struct Name {
     pub f: F,
     /// Only one entry of it is used, so its name needs no number.
     pub is_one: bool,
+    /// How many names of the function are older
+    pub nth: usize,
 }
 /// Formula -> what it is called
 pub type Names = HashMap<F, Name>;
@@ -36,24 +39,40 @@ pub struct Naming {
     /// The variables that all functions share
     pub common: HashMap<Id, String>,
     /// Functions of the script that the program hands to others -> what the code calls them
-    pub functions: HashMap<Id, String>,
+    functions: HashMap<Id, String>,
+    /// The same in the order in which they were found
+    pub declared: Vec<Declared>,
+}
+/// A function of the script that the code has to declare
+pub struct Declared {
+    pub name: String,
+    /// Where it stands: `function:4:120` or `maker:4:120`
+    pub place: Id,
+}
+/// Which function it is and where its text begins, `("function", "120")`
+fn place_in(text: &str) -> Option<(&str, &str)> {
+    let mut parts = text.split(':');
+    let (what, script, start) = (parts.next()?, parts.next()?, parts.next()?);
+    let is_number = |text: &str| text.bytes().all(|b| b.is_ascii_digit());
+    let is_place = matches!(what, "function" | "maker") && is_number(script) && is_number(start);
+    (is_place && !start.is_empty() && parts.next().is_none()).then_some((what, start))
 }
 impl Naming {
-    /// What the code calls the function that has this name in the formulas: `function:4:120` or `maker:4:120`
-    fn function(&mut self, all: &mut Formulas, about: Id) -> Option<String> {
+    /// What the code calls the function that has this name in the formulas. One that an instruction only keeps, such as
+    /// `me.fn ??= function () {}`, is an object like any other.
+    fn function(&mut self, all: &mut Formulas, lifted: &Lifted, about: Id) -> Option<String> {
         if let Some(name) = self.functions.get(&about) {
             return Some(name.clone());
         }
-        let text = all.written(about);
-        let mut parts = text.split(':');
-        let (what, script, start) = (parts.next()?, parts.next()?, parts.next()?);
-        let is_number = |text: &str| text.bytes().all(|b| b.is_ascii_digit());
-        if !matches!(what, "function" | "maker") || !is_number(script) || !is_number(start) {
-            return None;
+        let mut place = about;
+        if place_in(&all.written(about)).is_none() {
+            let kept = lifted.runs.iter().find_map(|run| run.things.get(about)).and_then(id_of)?;
+            let kind = lifted.kinds.get(&kept)?;
+            let (what, about) = (all.written(kind.what), all.written(kind.about));
+            place = all.word(&format!("{what}:{about}"));
         }
-        if start.is_empty() || parts.next().is_some() {
-            return None;
-        }
+        let text = all.written(place);
+        let (what, start) = place_in(&text).filter(|(what, _)| place == about || *what == "function")?;
         let first = format!("{}{start}", if what == "maker" { "make" } else { "fn" });
         let mut name = first.clone();
         let mut n = 2;
@@ -63,6 +82,7 @@ impl Naming {
         }
         self.taken.insert(name.clone());
         self.functions.insert(about, name.clone());
+        self.declared.push(Declared { name: name.clone(), place });
         Some(name)
     }
 }
@@ -83,6 +103,7 @@ pub struct About<'a> {
     pub variables: &'a HashMap<Id, Id>,
     /// Name of a scope that is a register -> its number, and which of the scopes there it is
     pub registers: &'a HashMap<Id, (Option<f64>, u32)>,
+    pub lifted: &'a Lifted,
 }
 
 /// Names that a variable would hide or that strict code refuses: those the written code calls by itself, such as
@@ -178,7 +199,7 @@ pub fn names_for(
             let wish = number.map_or("v".into(), |n| format!("r{n}{}", if level > 0 { "_outer" } else { "" }));
             let name = free(&naming.taken, &mine, &wish);
             mine.insert(name.clone());
-            names.insert(f, Name { name, is: Is::Own, f, is_one: slots.len() == 1 });
+            names.insert(f, Name { nth: names.len(), name, is: Is::Own, f, is_one: slots.len() == 1 });
             continue;
         }
         let (name, is) = if own {
@@ -199,7 +220,7 @@ pub fn names_for(
             naming.taken.insert(name.clone());
             (name, Is::List)
         };
-        names.insert(f, Name { name, is, f, is_one: false });
+        names.insert(f, Name { nth: names.len(), name, is, f, is_one: false });
     }
     for g in order {
         if names.contains_key(&g) {
@@ -207,13 +228,13 @@ pub fn names_for(
         }
         let Some(about_it) = name_in(all, g) else { continue };
         if all.is(g, Kind::OBJECT) {
-            if let Some(name) = naming.function(all, about_it) {
-                names.insert(g, Name { name, is: Is::Function, f: g, is_one: false });
+            if let Some(name) = naming.function(all, about.lifted, about_it) {
+                names.insert(g, Name { nth: names.len(), name, is: Is::Function, f: g, is_one: false });
             } else if is_numbered(&all.written(about_it)) {
                 // An object that is only handed on, such as `this.scope`, is one that the program takes like any list.
                 let name = free(&naming.taken, &mine, "mem");
                 naming.taken.insert(name.clone());
-                names.insert(g, Name { name, is: Is::List, f: g, is_one: false });
+                names.insert(g, Name { nth: names.len(), name, is: Is::List, f: g, is_one: false });
             }
         }
         if !all.is(g, Kind::VAR) {
@@ -233,7 +254,7 @@ pub fn names_for(
         if about.shared.contains(&about_it) {
             naming.common.insert(about_it, name.clone());
         }
-        names.insert(g, Name { name, is: Is::Variable, f: g, is_one: false });
+        names.insert(g, Name { nth: names.len(), name, is: Is::Variable, f: g, is_one: false });
     }
     names
 }

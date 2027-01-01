@@ -78,17 +78,14 @@ pub fn follow(question: &[u8], host: &dyn Host) -> Result<Vec<u8>, Fault> {
         to.long(n);
     }
     to.number(taint.stopped as u32);
-    let in_order = |counts: Vec<(u32, u64)>| {
-        let mut all = counts;
-        all.sort_unstable();
-        all
-    };
-    to.many(in_order(std::mem::take(&mut s.unhandled).into_iter().collect()), |to, (name, count)| {
+    let mut unhandled: Vec<(u32, u64)> = std::mem::take(&mut s.unhandled).into_iter().collect();
+    unhandled.sort_unstable();
+    to.many(unhandled, |to, (name, count)| {
         to.text(&units(&code.names[name as usize].text));
         to.long(count);
     });
-    to.many(in_order(std::mem::take(&mut s.unwatched).into_iter().collect()), |to, (about, count)| {
-        to.text(&units(s.words.text(about)));
+    to.many(s.unwatched_in_order(), |to, (about, count)| {
+        to.text(&units(&about));
         to.long(count);
     });
     let mut told = Told::default();

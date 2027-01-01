@@ -28,7 +28,7 @@ pub struct Taken {
     pub rests: Vec<String>,
 }
 impl Taken {
-    fn rests_on(&mut self, check: String) {
+    pub fn rests_on(&mut self, check: String) {
         if !self.rests.contains(&check) {
             self.rests.push(check);
         }
@@ -98,13 +98,7 @@ impl Fixed<'_> {
     }
     /// The place in memory that a formula stood for when a run began
     fn cell_of(&self, all: &mut Formulas, start: usize, f: F) -> Option<Place> {
-        if let Some(name) = as_name(all, f) {
-            return Some(Place::Variable(name));
-        }
-        let (holder, key) = all.cell(f)?;
-        let start = &self.starts[start];
-        let (holder, key) = (start.value(all, self.lifted, holder)?, start.value(all, self.lifted, key)?);
-        Place::of(all, holder, key)
+        self.starts[start].place(all, self.lifted, f)
     }
     /// An entry of the program, where its operands are put together from pieces of them
     pub fn of_program(&self, all: &mut Formulas, f: F) -> Option<F> {
@@ -237,7 +231,7 @@ impl Says for ProgramSays<'_, '_> {
         v
     }
     fn object(&mut self, all: &mut Formulas, name: Id) -> Option<Val> {
-        let v = self.fixed.lifted.runs[self.fixed.starts[0].run].things.get(name)?;
+        let v = self.fixed.starts[0].things.get(name)?;
         self.is_program(all, v).then_some(self.program)
     }
     fn read(&mut self, all: &mut Formulas, object: Val, key: Val) -> Option<Val> {

@@ -2,12 +2,10 @@
 // held against what the same text gives here.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
 import { Inner, literalReader } from '../src/literal-contents.js';
-import { resultOf } from '../src/run-script.js';
 import { codesOf } from '../src/shadow.js';
 import { traceOf } from '../src/step-traces.js';
+import { programOf, vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 const literalsOf = async (source) => {
@@ -212,11 +210,11 @@ const vm = (does) => (x) => `(function (x) {
 for (const [name, does] of Object.entries(FORMS))
   test(`a handler with ${name}`, { skip }, async () => {
     const make = vm(does);
-    const choice = await chooseVm((await traceOf(make(6)))[0], resultOf);
-    const { state, why } = readingOf(choice);
+    const found = await vmOf((await traceOf(make(6)))[0]);
+    const { state, why } = found.reading;
     // `fits` where the number does not come straight from an argument: then C1 tried no other one, and this test does.
     assert.match(state, /^(checked|fits)$/, why.join('; '));
-    const { code, params } = decompile(choice.chosen.lifted, choice.chosen.explained);
+    const { code, params } = programOf(found);
     for (const x of [6, 0, 41, -3]) {
       const given = params.map(({ value }) => (value === 6 ? x : value));
       assert.equal((0, eval)(`(${code})`)(...given), (0, eval)(make(x)), `${x}\n${code}`);

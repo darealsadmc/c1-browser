@@ -184,9 +184,9 @@ export const REST = 'Everything before that is answered, what came later is miss
 /**
  * The same for `work(goesOn)` whose values are not in the memory of this thread, as those of WASM. It asks
  * `goesOn(where, bytes)` now and then, `where` as above and `bytes` what it holds, and has to end by itself after a no.
- * Gives words that say where it was told to, or nothing. Behind `goesOn` it is told how many bytes it may hold.
- * `goesOn.behind(where, bytes)` is for what it does with the values afterwards. They can have taken all that there was,
- * so that has room of its own, and an end throws TooMuch.
+ * Gives words that say where it was told to, or nothing. Behind `goesOn` it is told how many bytes it may hold, and
+ * then comes what gives these words while it still runs. `goesOn.behind(where, bytes)` is for what it does with the
+ * values afterwards. They can have taken all that there was, so that has room of its own, and an end throws TooMuch.
  */
 export function outside(work) {
   const rest = run?.isGiven ? inMegabytes(run.most - memory().used) : Infinity;
@@ -216,7 +216,7 @@ export function outside(work) {
     const why = `it needs more than ${BEHIND} MB of its own`;
     throw new TooMuch(`Too much to follow, stopped at ${where}: ${why} (${counted(room())})`);
   };
-  work(goesOn, most * MEGABYTE);
+  work(goesOn, most * MEGABYTE, () => ended);
   return ended;
 }
 /** The same as withLimit(), and what `work` did until then stays. Gives words that say where it stopped, or nothing. */

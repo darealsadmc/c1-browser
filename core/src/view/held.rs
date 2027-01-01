@@ -10,21 +10,23 @@ use super::follow::{place_of_variable, Follower, Found, How as Went, Link};
 use super::moments::{apart, digits, At, Moments};
 use super::out::{Out, Record};
 use super::roles::{roles_of, Role};
+use super::timeline::Ranks;
 use crate::explain::Explained;
 use crate::formula::kind::Kind;
 use crate::formula::text::{quoted, Names};
 use crate::formula::{Formulas, Item, F};
 use crate::lifted::{is_it, Id, Key, Lifted, Place};
 use crate::value::{number_of_text, text_of_number, Val};
-use crate::walk::vm_states::{How, PlaceId};
+use crate::walk::vm_states::{How, PlaceId, Write};
+use crate::walk::who_put::Cell;
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 const CELLS: usize = 64; // Of one list, if nothing else is asked for
-const LONG: usize = 80;
+pub(super) const LONG: usize = 80;
 const LONGER: usize = 2000; // For the one value that was asked for
-const UNSEEN: &str = "(not seen)";
+pub(super) const UNSEEN: &str = "(not seen)";
 const TOO_LONG: &str = "(too long to be written)";
 
 /// What `View::step` shows besides
@@ -83,6 +85,18 @@ pub struct View {
     /// Number of an object -> the role that it has
     by_object: HashMap<u32, usize>,
     follower: Option<Follower>,
+    pub(super) ranks: Option<Ranks>,
+}
+/// What the states say of who wrote into a cell when no instruction of the VM did
+pub enum Put {
+    Unknown,
+    /// A built-in function that an instruction called: its number, if it is one of the script, and its name
+    BuiltIn {
+        code: Option<u32>,
+        name: String,
+    },
+    /// Code around the VM: only the trace can tell.
+    InTrace(Cell),
 }
 impl View {
     /// `choices`: what a person says that a slot is. Nothing if the lift does not say what the VM held
@@ -125,7 +139,10 @@ impl View {
             }
         }
         let (moments, cells) = (Rc::new(moments), Rc::new(cells));
-        Some(View { moments, roles, position, slots, naming, cells, by_object, follower: None })
+        Some(View { moments, roles, position, slots, naming, cells, by_object, follower: None, ranks: None })
+    }
+    pub(super) fn steps(&self) -> usize {
+        self.moments.held().states.len()
     }
     pub fn meta(&self) -> Out {
         let (held, lifted) = (self.moments.held(), &self.moments.lifted);
@@ -141,7 +158,7 @@ impl View {
 
     // ---- Values and names
     /// A value as a person reads it, with no more than so many letters
-    fn show(&self, all: &mut Formulas, v: Val, most: usize) -> Vec<u16> {
+    pub(super) fn show(&self, all: &mut Formulas, v: Val, most: usize) -> Vec<u16> {
         let text = match v {
             Val::Other | Val::Thing(_) => "?".into(),
             Val::Object(id) => {
@@ -178,7 +195,7 @@ impl View {
         units
     }
     /// `{ slot, name, role }` of a place
-    fn describe(&self, all: &mut Formulas, id: PlaceId) -> Record {
+    pub(super) fn describe(&self, all: &mut Formulas, id: PlaceId) -> Record {
         let (key, name) = self.names_of(id);
         let key = all.written(key);
         let Some((holder, field)) = apart(&key) else {
@@ -480,6 +497,11 @@ impl View {
         let role = self.roles.iter().find(|role| role.slot == slot).map_or("unknown", |role| role.role);
         (slot, role)
     }
+    /// The address of a step, if there are so many
+    pub fn address(&self, n: usize) -> Option<f64> {
+        let states = &self.moments.held().states;
+        (n < states.len()).then(|| states.address(n))
+    }
     /// Which step was going on at a step of V8, for what follows the values of the whole script. Nothing if other code
     /// of the page ran. A run stands still while one of its instructions calls something, so the innermost run is the
     /// one that did it. `stepOf()` of src/vm-sent.js
@@ -494,6 +516,35 @@ impl View {
             }
             run = of.caller.as_ref()?.run;
         }
+    }
+    /// Which instructions ran in these steps of V8: run, from 1 on -> address -> how many of its steps these were, both
+    /// in the order of the first time, as `[[1, [[0, 2]]]]`. `instructionsIn()` of src/payload.js, which is wrong where
+    /// runs are nested (#640).
+    pub fn ran_in(&self, steps: &[f64]) -> Out {
+        let states = &self.moments.held().states;
+        let mut runs: Vec<(u32, Vec<(f64, usize)>)> = Vec::new();
+        let (mut places, mut addresses, mut seen) = (HashMap::new(), HashMap::new(), HashSet::new());
+        for n in steps.iter().filter_map(|at| self.going_on(*at)) {
+            if !seen.insert(n) {
+                continue;
+            }
+            let (run, pc) = (states.run(n), states.address(n));
+            let place = *places.entry(run).or_insert(runs.len());
+            if place == runs.len() {
+                runs.push((run, Vec::new()));
+            }
+            let all = &mut runs[place].1;
+            let address = *addresses.entry((run, pc.to_bits())).or_insert(all.len());
+            if address == all.len() {
+                all.push((pc, 0));
+            }
+            all[address].1 += 1;
+        }
+        let pair = |of: Out, all: Out| Out::List(vec![of, all]);
+        Out::list(runs.into_iter().map(|(run, all)| {
+            let all = all.into_iter().map(|(pc, times)| pair(pc.into(), times.into()));
+            pair((run as usize + 1).into(), Out::list(all))
+        }))
     }
     /// Rows for a time line: how deep the runs are nested, and how many places each step wrote
     pub fn near(&self, all: &mut Formulas, from: usize, to: usize) -> Out {
@@ -549,6 +600,26 @@ impl View {
     }
 
     // ---- Where a value came from, and what became of it
+    /// Who gave a cell the value that it has at a step, if no instruction did
+    pub fn put_by(&self, all: &mut Formulas, slot: &str, n: usize) -> Put {
+        let [id] = self.places_of(all, slot, n)[..] else { return Put::Unknown };
+        let states = &self.moments.held().states;
+        let step = match states.writer(id, n) {
+            Some(Write { how: How::BuiltIn(by), .. }) => {
+                return Put::BuiltIn { code: by.code, name: all.written(by.name) };
+            }
+            Some(by) if by.how == How::Outside => by.step,
+            Some(_) => return Put::Unknown,
+            None => match states.places()[id as usize].seen {
+                Some(seen) => seen,
+                None => return Put::Unknown,
+            },
+        };
+        let key = all.written(states.places()[id as usize].name.key);
+        let cell =
+            key.split_once('.').and_then(|(id, name)| Some((id.parse().ok()?, name.encode_utf16().collect(), step)));
+        cell.map_or(Put::Unknown, Put::InTrace)
+    }
     fn follower(&mut self, all: &mut Formulas) -> &mut Follower {
         let (moments, cells) = (self.moments.clone(), self.cells.clone());
         self.follower.get_or_insert_with(|| Follower::new(all, moments, cells))

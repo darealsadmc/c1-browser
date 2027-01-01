@@ -22,11 +22,7 @@ fn maybe(one: Option<String>) -> String {
     one.map_or("null".into(), |one| text(&one))
 }
 fn told(one: &Signs) -> String {
-    let why: Vec<String> = one.why.iter().map(|line| text(line)).collect();
-    let flags = [one.has_operands, one.is_text, one.is_loose, one.is_one_by_one].map(|is| is.to_string());
-    let same = one.same.map_or("null".into(), text_of_number);
-    let (verdict, why) = (text(one.verdict.name()), why.join(","));
-    format!("[{verdict},[{why}],{same},{},{},{}]", one.back, flags.join(","), one.programs)
+    one.said().json()
 }
 pub fn told_all(all: &mut Formulas, line: &str) -> Told<()> {
     let json = read_to(line, DEEPEST)?;

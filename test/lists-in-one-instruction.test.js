@@ -3,10 +3,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import vm from 'node:vm';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { programOf, vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 // 0: a number, 1: the input, 2: add, 3: multiply, 4: the case, 5: end, 6: xor
@@ -63,10 +61,9 @@ function answers({ code, params }, x) {
 for (const [name, [body, code, before]] of Object.entries(FORMS))
   test(name, { skip }, async () => {
     const source = script(body, code, before);
-    const choice = await chooseVm((await traceOf(`${source}(41)`))[0], resultOf);
-    const reading = readingOf(choice);
-    assert.ok(choice.chosen, JSON.stringify(reading));
-    const made = decompile(choice.chosen.lifted, choice.chosen.explained);
+    const found = await vmOf((await traceOf(`${source}(41)`))[0]);
+    const reading = found.reading;
+    const made = programOf(found);
     for (const x of OTHERS) assert.equal(answers(made, x), vm.runInThisContext(source)(x), made.code);
     assert.match(reading.state, /^(checked|fits|assumed)$/, JSON.stringify(reading));
   });

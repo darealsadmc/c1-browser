@@ -6,9 +6,10 @@
 //! Said is which scripts were asked for and what came out.
 //!
 //! c1-compare on-recorded FILE: the same for a program that runs with the recorded input, `run`: which one of its runs
+//! c1-compare made-up FILE: the same for a lift that a test made up, see lifts.rs, and its first run; `made` is the program
 
 use crate::entry::{list, taken, text, unchanged, which};
-use crate::lifts::of;
+use crate::lifts::{lifted, of};
 use crate::trial::units;
 use crate::{read_to, whole, Told, DEEPEST};
 use c1_core::formula::text::quoted;
@@ -128,30 +129,39 @@ pub fn told_all(_: &mut Formulas, line: &str) -> Told<()> {
         }))
     })
 }
+fn on_recorded(all: &mut Formulas, line: &Json, lifted: &Lifted, run: usize) -> Told<String> {
+    let Taken { params, cells, .. } = taken(all, line)?;
+    let params: Vec<(String, Val)> = params.into_iter().map(|one| (one.name, one.value)).collect();
+    let program = OnRecorded {
+        lifted,
+        run,
+        code: part(line, "code")?,
+        bare: part(line, "bare")?,
+        params: &params,
+        cells: &cells,
+    };
+    Ok(with_answers(line, |asks| {
+        let found = program.go(all, asks)?;
+        Ok(format!(
+            "[{},{},{},{},{},{}]",
+            text(found.outcome.name()),
+            text(&found.why),
+            text_or_null(&found.detail),
+            found.compared.map_or("null".into(), text),
+            found.is_missing,
+            found.is_astray,
+        ))
+    }))
+}
 pub fn told_on_recorded(_: &mut Formulas, line: &str) -> Told<()> {
     told(line, |all, (line, lifted, _)| {
-        let Taken { params, cells, .. } = taken(all, line)?;
-        let params: Vec<(String, Val)> = params.into_iter().map(|one| (one.name, one.value)).collect();
         let run = line.get("run").and_then(Json::count).ok_or("no run")? as usize;
-        let program = OnRecorded {
-            lifted,
-            run,
-            code: part(line, "code")?,
-            bare: part(line, "bare")?,
-            params: &params,
-            cells: &cells,
-        };
-        Ok(with_answers(line, |asks| {
-            let found = program.go(all, asks)?;
-            Ok(format!(
-                "[{},{},{},{},{},{}]",
-                text(found.outcome.name()),
-                text(&found.why),
-                text_or_null(&found.detail),
-                found.compared.map_or("null".into(), text),
-                found.is_missing,
-                found.is_astray,
-            ))
-        }))
+        on_recorded(all, line, lifted, run)
     })
+}
+pub fn told_made_up(all: &mut Formulas, line: &str) -> Told<()> {
+    let line = read_to(line, DEEPEST)?;
+    let lifted = lifted(all, &line)?;
+    println!("{}", on_recorded(all, line.get("made").ok_or("no program")?, &lifted, 0)?);
+    Ok(())
 }

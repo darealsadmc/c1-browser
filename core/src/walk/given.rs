@@ -326,7 +326,7 @@ impl<'a> Given<'a> {
         self.passed_over = self.frames.pop().map(|ran| ran.before);
     }
     // `Math` in `(function (m) { … })(Math)`: the script itself says which object it is.
-    fn is_standard(&self, s: &mut State, n: N) -> bool {
+    pub fn is_standard(&self, s: &mut State, n: N) -> bool {
         let node = *s.nodes.get(n);
         if node.op != Op::Cell || !node.v.is_ref() {
             return false;
@@ -490,10 +490,23 @@ impl<'a> Given<'a> {
         }
         self.holding.extend(is_object(s, s.v(object)));
     }
-    pub fn load(&mut self, s: &State, node: N, object: N) {
-        if !self.holding.is_empty() && is_object(s, s.v(object)).is_some_and(|id| self.holding.contains(&id)) {
+    /// `tables[n]`: another input finds another object there, and another one in that. The clock can choose one too,
+    /// `tables[Date.now() % 2]`.
+    /// Without a `key` nobody asks which objects are chosen.
+    pub fn load(&mut self, s: &mut State, [node, object, key]: [N; 3]) {
+        let Some(id) = is_object(s, s.v(object)) else { return };
+        if self.holding.contains(&id) {
             self.give(s, node, NOBODY);
         }
+        if let Some(found) = is_object(s, s.v(node)) {
+            if key != NONE && (self.chosen.contains(&id) || self.is_open(s, key) || !self.is_said(s, key)) {
+                self.chosen.insert(found);
+            }
+        }
+    }
+    /// It was taken out of an object in which an input is, and nobody knows where.
+    pub fn taken_out(&mut self, s: &State, node: N) {
+        self.give(s, node, NOBODY);
     }
     // Both ways met again: what was put somewhere since could be something else, and so could what the other way puts.
     fn settle(&mut self, s: &State, Choice { puts, others, source, .. }: Choice, acc: N) {

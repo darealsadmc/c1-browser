@@ -1,11 +1,12 @@
 //! Turns a graph of blocks into nested code. Every reducible graph becomes loops, ifs and labelled blocks without a
 //! jump (N. Ramsey, "Beyond Relooper", 2022); the rest becomes one loop around a switch, which is ugly but never
-//! wrong. The same as src/structure.js. It calls itself for each level, so it runs inside `crate::deep`.
+//! wrong. The same as src/structure.js, but for code that is nested very deep. It calls itself for each level, and
+//! `MOST_LEVELS` says how many there can be.
 
 use super::{Block, End, Id, Last, Statement};
 use crate::formula::kind::Kind;
 use crate::formula::{Formulas, Item, F};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeSet, HashMap, VecDeque};
 
 /// What `leave` ends
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -27,16 +28,32 @@ pub enum Condition {
 #[derive(Debug)]
 pub enum Code {
     Plain(Statement),
-    Choice { test: F, yes: Vec<Code>, no: Vec<Code>, made_of: Vec<f64> },
-    Loop { body: Vec<Code>, label: Id, condition: Condition, made_of: Vec<f64> },
-    Block { body: Vec<Code>, label: Id },
+    Choice {
+        test: F,
+        yes: Vec<Code>,
+        no: Vec<Code>,
+        made_of: Vec<f64>,
+    },
+    Loop {
+        body: Vec<Code>,
+        label: Id,
+        condition: Condition,
+        made_of: Vec<f64>,
+    },
+    Block {
+        body: Vec<Code>,
+        label: Id,
+    },
     Leave(Label),
     /// On with the next round of the loop
     Again(Id),
     /// It returns, goes back or stops.
     End(Last),
     /// A loop around a switch, for a graph that has no nested code
-    Cases { entry: Id, cases: Vec<(Id, Vec<Code>)> },
+    Cases {
+        entry: Id,
+        cases: Vec<(Id, Vec<Code>)>,
+    },
     /// On with this case
     Choose(Id),
 }
@@ -132,12 +149,74 @@ fn dominators(before: &[Vec<usize>]) -> Vec<usize> {
     }
 }
 
+/// Levels from which on code stands behind a condition or a loop instead of inside of it
+const NESTED: usize = 100;
+/// Code with more levels becomes cases. Whoever reads or writes it calls itself for each of them, and so does an engine.
+const MOST_LEVELS: usize = 200;
+
+/// The loop around each block, without the block itself if a loop begins there. Loops inside of one another point to the
+/// next one further out.
+fn loops_around(graph: &Graph, is_loop: &[bool]) -> Vec<Option<usize>> {
+    fn outermost(merged: &mut [usize], mut n: usize) -> usize {
+        while merged[n] != n {
+            merged[n] = merged[merged[n]];
+            n = merged[n];
+        }
+        n
+    }
+    let count = graph.blocks.len();
+    let mut around = vec![None; count];
+    let mut merged: Vec<usize> = (0..count).collect();
+    // The inner ones first. Each counts as one block for those around it.
+    for head in (0..count).rev().filter(|n| is_loop[*n]) {
+        let mut open: Vec<usize> = graph.ways_back(head).collect();
+        while let Some(n) = open.pop() {
+            let n = outermost(&mut merged, n);
+            if n != head {
+                around[n] = Some(head);
+                merged[n] = head;
+                open.extend(graph.before[n].iter().filter(|from| **from < n || !is_loop[n]));
+            }
+        }
+    }
+    around
+}
+
+struct Loops {
+    around: Vec<Option<usize>>,
+    is_loop: Vec<bool>,
+}
+impl Loops {
+    fn at(&self, n: usize) -> Option<usize> {
+        if self.is_loop[n] {
+            Some(n)
+        } else {
+            self.around[n]
+        }
+    }
+    fn is_in(&self, n: usize, head: usize) -> bool {
+        // A loop begins in front of all that is in it.
+        let out = |one: &usize| self.around[*one];
+        std::iter::successors(self.at(n), out).take_while(|one| *one >= head).any(|one| one == head)
+    }
+    /// The loops that a way leaves, from the inner one on
+    fn left(&self, from: usize, to: usize) -> impl Iterator<Item = usize> + '_ {
+        std::iter::successors(self.at(from), |head| self.around[*head]).take_while(move |head| !self.is_in(to, *head))
+    }
+}
+
 struct Tree {
     graph: Graph,
     is_loop: Vec<bool>,
     /// A block that is reached in several ways is written once, behind a labelled block that those ways leave.
     is_merge: Vec<bool>,
     children: Vec<Vec<usize>>,
+    /// How many lists lie in one another in the code from a block on
+    levels: Vec<usize>,
+    /// The only block that a loop goes on with, where that stands behind the loop, and the loop for such a block
+    behind: Vec<Option<usize>>,
+    leaves: Vec<Option<usize>>,
+    ids: Vec<Id>,
 }
 impl Tree {
     fn new(graph: Graph) -> Self {
@@ -146,47 +225,165 @@ impl Tree {
         (1..count).for_each(|n| children[graph.dominator[n]].push(n));
         let is_loop: Vec<bool> = (0..count).map(|n| graph.ways_back(n).next().is_some()).collect();
         let is_merge = (0..count).map(|n| graph.before[n].iter().filter(|from| **from < n).count() > 1).collect();
-        Tree { graph, is_loop, is_merge, children }
+        let (levels, behind, leaves) = (vec![1; count], vec![None; count], vec![None; count]);
+        let ids = graph.blocks.iter().map(|b| b.as_ref().map_or(0, |b| b.id)).collect();
+        let mut tree = Tree { graph, is_loop, is_merge, children, levels, behind, leaves, ids };
+        tree.measure();
+        tree
     }
+    /// The blocks that stand behind a labelled block which begins with this one
+    fn merges(&self, n: usize) -> Vec<usize> {
+        self.children[n].iter().copied().filter(|c| self.is_merge[*c]).collect()
+    }
+    /// Counts the levels, and takes out of a loop what only follows it where that is long.
+    fn measure(&mut self) {
+        let count = self.graph.blocks.len();
+        let loops = Loops { around: loops_around(&self.graph, &self.is_loop), is_loop: self.is_loop.clone() };
+        let only_way = |graph: &Graph, to: usize| graph.before[to].iter().copied().find(|from| *from < to);
+        let mut exits = vec![0_usize; count];
+        for to in (1..count).filter(|to| !self.is_merge[*to]) {
+            if let Some(from) = only_way(&self.graph, to) {
+                loops.left(from, to).for_each(|head| exits[head] += 1);
+            }
+        }
+        // In which blocks the labelled blocks begin that the code from here on leaves
+        let mut leaves: Vec<BTreeSet<usize>> = vec![BTreeSet::new(); count];
+        for n in (0..count).rev() {
+            let mut all = std::mem::take(&mut leaves[n]);
+            let mut levels = 1;
+            if let Some(block) = &self.graph.blocks[n] {
+                let to = targets(&block.end).map(|id| self.graph.number[&id]);
+                all.extend(to.filter(|to| *to > n && self.is_merge[*to]).map(|to| self.graph.dominator[to]));
+                levels = self.levels_of(n, &block.end);
+            }
+            all.remove(&n);
+            for next in self.merges(n) {
+                levels = (levels + 1).max(self.levels[next]);
+            }
+            levels += usize::from(self.is_loop[n]);
+            self.levels[n] = self.behind[n].map_or(levels, |next| levels.max(self.levels[next]));
+            if n == 0 {
+                return;
+            }
+            if self.levels[n] >= NESTED && !self.is_merge[n] {
+                let heads = only_way(&self.graph, n).into_iter().flat_map(|from| loops.left(from, n));
+                let can_leave = |head: &usize| exits[*head] == 1 && all.last().is_none_or(|begin| begin < head);
+                if let Some(head) = heads.filter(can_leave).last() {
+                    self.behind[head] = Some(n);
+                    self.leaves[n] = Some(head);
+                }
+            }
+            let dominator = self.graph.dominator[n];
+            if leaves[dominator].len() < all.len() {
+                std::mem::swap(&mut leaves[dominator], &mut all);
+            }
+            leaves[dominator].extend(all);
+        }
+    }
+    fn levels_of(&self, from: usize, end: &End) -> usize {
+        match end {
+            End::Choice { yes, no, .. } => {
+                let (yes, no) = (self.levels_of(from, yes), self.levels_of(from, no));
+                if yes.max(no) < NESTED {
+                    1 + yes.max(no)
+                } else {
+                    yes.max(no).max(1 + yes.min(no))
+                }
+            }
+            End::Last(last) => {
+                let to = last.go.map(|go| self.graph.number[&go]);
+                let to = to.filter(|to| *to > from && !self.is_merge[*to] && self.leaves[*to].is_none());
+                to.map_or(1, |to| self.levels[to])
+            }
+        }
+    }
+    /// It calls itself for each level, and not for each block: most of them stand behind another one.
     fn tree(&mut self, n: usize) -> Vec<Code> {
-        let after: Vec<usize> = self.children[n].iter().rev().copied().filter(|c| self.is_merge[*c]).collect();
-        let Some(Block { id, body, end, .. }) = self.graph.blocks[n].take() else { return Vec::new() };
-        let mut inner: Vec<Code> = body.into_iter().map(Code::Plain).collect();
-        self.ending(n, end, &mut inner);
-        for next in after.into_iter().rev() {
-            let label = self.id(next);
-            inner = vec![Code::Block { body: inner, label }];
+        let mut out = Vec::new();
+        let mut next = Some(n);
+        while let Some(n) = next {
+            let merges = self.merges(n);
+            if self.is_loop[n] {
+                let label = self.ids[n];
+                let mut body = self.within(n, &merges);
+                body.push(Again(label));
+                out.push(Code::Loop { body, label, condition: Condition::None, made_of: Vec::new() });
+                next = self.behind[n];
+            } else if let Some((last, others)) = merges.split_last() {
+                let label = self.ids[*last];
+                let body = self.within(n, others);
+                out.push(Code::Block { body, label });
+                next = Some(*last);
+            } else {
+                next = self.block(n, &mut out);
+            }
+        }
+        out
+    }
+    /// A block and what it goes on with, each of `merges` behind a labelled block around all before it
+    fn within(&mut self, n: usize, merges: &[usize]) -> Vec<Code> {
+        let mut inner = Vec::new();
+        if let Some(next) = self.block(n, &mut inner) {
             inner.extend(self.tree(next));
         }
-        if self.is_loop[n] {
-            inner.push(Again(id));
-            inner = vec![Code::Loop { body: inner, label: id, condition: Condition::None, made_of: Vec::new() }];
+        for next in merges {
+            let label = self.ids[*next];
+            inner = vec![Code::Block { body: inner, label }];
+            inner.extend(self.tree(*next));
         }
         inner
     }
-    fn id(&self, n: usize) -> Id {
-        self.graph.blocks[n].as_ref().map_or(0, |b| b.id)
+    /// Gives the block that has to follow.
+    fn block(&mut self, n: usize, out: &mut Vec<Code>) -> Option<usize> {
+        let Block { body, end, .. } = self.graph.blocks[n].take()?;
+        out.extend(body.into_iter().map(Code::Plain));
+        self.ending(n, end, out)
     }
-    fn ending(&mut self, from: usize, end: End, out: &mut Vec<Code>) {
-        let last = match end {
-            End::Choice { test, yes, no, made_of } => {
-                let mut sides = [Vec::new(), Vec::new()];
-                self.ending(from, *yes, &mut sides[0]);
-                self.ending(from, *no, &mut sides[1]);
-                let [yes, no] = sides;
-                return out.push(Choice { test, yes, no, made_of });
+    fn ending(&mut self, from: usize, mut end: End, out: &mut Vec<Code>) -> Option<usize> {
+        loop {
+            let last = match end {
+                End::Choice { test, yes, no, made_of } => {
+                    let (in_yes, in_no) = (self.levels_of(from, &yes), self.levels_of(from, &no));
+                    if in_yes.max(in_no) < NESTED {
+                        let (yes, no) = (self.side(from, *yes), self.side(from, *no));
+                        out.push(Choice { test, yes, no, made_of });
+                        return None;
+                    }
+                    // Each side leaves, so the longer one can as well stand behind the condition.
+                    let (yes, no, longer) = if in_yes > in_no {
+                        (Vec::new(), self.side(from, *no), yes)
+                    } else {
+                        (self.side(from, *yes), Vec::new(), no)
+                    };
+                    out.push(Choice { test, yes, no, made_of });
+                    end = *longer;
+                    continue;
+                }
+                End::Last(last) => last,
+            };
+            let Some(go) = last.go else {
+                out.push(Code::End(last));
+                return None;
+            };
+            let to = self.graph.number[&go];
+            if to <= from {
+                out.push(Again(go));
+            } else if self.is_merge[to] {
+                out.push(Leave(Label::Before(go)));
+            } else if let Some(head) = self.leaves[to] {
+                out.push(Leave(Label::Loop(self.ids[head])));
+            } else {
+                return Some(to);
             }
-            End::Last(last) => last,
-        };
-        let Some(go) = last.go else { return out.push(Code::End(last)) };
-        let to = self.graph.number[&go];
-        if to <= from {
-            out.push(Again(go));
-        } else if self.is_merge[to] {
-            out.push(Leave(Label::Before(go)));
-        } else {
-            out.extend(self.tree(to));
+            return None;
         }
+    }
+    fn side(&mut self, from: usize, end: End) -> Vec<Code> {
+        let mut out = Vec::new();
+        if let Some(next) = self.ending(from, end, &mut out) {
+            out.extend(self.tree(next));
+        }
+        out
     }
 }
 fn as_switch(graph: Graph, entry: Id) -> Vec<Code> {
@@ -215,7 +412,11 @@ pub fn structure(
     doing: &mut dyn FnMut(&mut Formulas, F) -> Option<Statement>,
 ) -> Vec<Code> {
     let graph = Graph::new(blocks, entry);
-    let mut list = if graph.is_reducible() { Tree::new(graph).tree(0) } else { as_switch(graph, entry) };
+    let tree = if graph.is_reducible() { Ok(Tree::new(graph)) } else { Err(graph) };
+    let mut list = match tree {
+        Ok(mut tree) if tree.levels[0] <= MOST_LEVELS => tree.tree(0),
+        Ok(Tree { graph, .. }) | Err(graph) => as_switch(graph, entry),
+    };
     let mut tidy = Tidy { all, doing };
     let mut before = Vec::new();
     for _ in 0..ROUNDS {
@@ -310,7 +511,11 @@ fn ends(one: &Code) -> bool {
 }
 /// The ways of a choice without an `else`
 fn only_yes(one: &Code) -> Option<&[Code]> {
-    if let Choice { yes, no, .. } = one { Some(yes.as_slice()).filter(|_| no.is_empty()) } else { None }
+    if let Choice { yes, no, .. } = one {
+        Some(yes.as_slice()).filter(|_| no.is_empty())
+    } else {
+        None
+    }
 }
 
 /// A list while it is made
@@ -412,9 +617,8 @@ impl Tidy<'_> {
         }
         // What follows the loop ended up inside of it: `while (true) { if (done) { ...; return } ... }`.
         let is_exit = |one: &Code| only_yes(one).is_some_and(|yes| leaves(yes) && !uses(yes, again));
-        let is_plain_exit = |one: &Code| {
-            only_yes(one).is_some_and(|yes| yes.len() == 1 && way_of(&yes[0]) == Some(leave))
-        };
+        let is_plain_exit =
+            |one: &Code| only_yes(one).is_some_and(|yes| yes.len() == 1 && way_of(&yes[0]) == Some(leave));
         let exits: Vec<usize> = (0..body.len()).filter(|n| is_exit(&body[*n])).collect();
         let mut after = Vec::new();
         if let [n] = exits[..] {

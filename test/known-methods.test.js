@@ -2,11 +2,9 @@
 // `Math.imul(a, b)`, but only for what the language always has.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
 import { withoutKnownMethods } from '../src/known-methods.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { programOf, vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 const script =
@@ -25,14 +23,13 @@ const script =
   }
 })(${x})`;
 const read = async (make) => {
-  const choice = await chooseVm((await traceOf(make(6)))[0], resultOf);
-  const { lifted, explained } = choice.chosen;
-  const { code, params } = decompile(lifted, explained);
+  const found = await vmOf((await traceOf(make(6)))[0]);
+  const { code, params } = programOf(found);
   const vm = new Function('stopped', `return ${code}`)((why) => {
     throw new Error(`stopped: ${why}`);
   });
   const run = (x) => vm(...params.map(({ value }) => (value === 6 ? x : value)));
-  return { reading: readingOf(choice), code, run };
+  return { reading: found.reading, code, run };
 };
 const isRight = (make, { code, run }) => {
   for (const x of [6, 0, -7, 1e6]) assert.equal(run(x), (0, eval)(make(x)), `${x}\n${code}`);

@@ -5,6 +5,7 @@
 //! ends, `select.rs` how an instruction begins, `writes.rs` what is written and what a call sees of it, `eyes.rs` what
 //! is heard of the walk, and `passes.rs` the two walks that a lift needs.
 
+mod around;
 mod close;
 mod eyes;
 mod formulas;
@@ -109,6 +110,31 @@ pub struct Chosen {
     pub is_pausing: bool,
     pub memories: Option<Rc<Lists>>,
     pub picker: crate::lifted::Picker,
+    pub by_call: Option<ByCall>,
+}
+/// A call that runs the handlers. The function that it calls is the opcode, and the address is what lies in the place
+/// that was found to tell it.
+pub struct ByCall {
+    pub site: Site,
+    pub position: Position,
+    pub program: Holder,
+    /// Number of a function -> its name, if each run has functions of its own
+    pub names: Option<HashMap<Holder, u32>>,
+}
+#[derive(Clone, Copy)]
+pub enum Position {
+    Register(u32),
+    /// The entry of the object with this number, or of the one of this kind that got such an entry last
+    Entry(Option<Holder>, Word, Val),
+}
+/// What is known of such a call while a walk goes on
+#[derive(Default)]
+struct Moved {
+    opcodes: HashMap<u32, u32>, // Number or name of a function -> the number that stands for it
+    has_stayed: bool,
+    joined: usize, // Handlers that ran as a part of the instruction before them
+    holder: Option<Holder>, // The object that holds the position now
+    position: Option<N>,    // As the last instruction found it
 }
 
 /// Something that was asked: `outcome` is what came out
@@ -267,6 +293,7 @@ struct Run {
     counters: Vec<Counted>,
     began: Option<(Option<u64>, u32)>, // The call around it and the function of its loop, from the first pass
     goes_on: Option<Vec<Site>>,
+    around: around::Around,
 }
 struct Parent {
     run: usize,
@@ -316,7 +343,7 @@ pub struct Lift<'r> {
     added: Vec<Opcode>, // Opcodes by what their sums of unproven parts gave
     joined: HashSet<Opcode>,
     beside: Beside,
-    lacks: HashMap<Class, HashSet<Id>>, // What the classes of the interpreter were seen not to have
+    lacks: InOrder<Class, InOrder<Id, ()>>, // What the classes of the interpreter were seen not to have
     class_of: HashMap<Holder, Class>,   // Of each object that an instruction made
     started: HashMap<u64, usize>,       // A call that left the VM -> the run that began in it
     run: Option<usize>,
@@ -347,6 +374,8 @@ pub struct Lift<'r> {
     inside: HashMap<Holder, Vec<Holder>>, // The objects that were ever put into one
     part_of: Rc<HashMap<Holder, Program>>, // A list that is a piece of a program
     unsaid: HashSet<Holder>, // Objects that something was put into which another input or visit changes
+    made_before: HashSet<Holder>, // Objects that a call made before the first step: what is in them is known
+    unsaid_functions: HashSet<String>, // By what a function says it is: those that give something else then
     made_in: HashMap<Holder, u64>, // Lists and objects of constants, and the call of a function that made each
     unproven: UnprovenNumbers,
     incoming: FromInput,
@@ -375,6 +404,9 @@ pub struct Lift<'r> {
     asks_aside: bool, // Whether such a call has asked something that its code does not say
     same_as: HashMap<PlaceName, N>,
     selections: select::Selections,
+    lists_of: HashMap<u64, Vec<(Val, bool)>>, // The lists that each call made, and whether they hold what it was given
+    walked_in: Book<usize>, // A node that an address was made of -> the run
+    moved: Moved,
     holding: Option<Box<states::Holding>>, // What the VM held at every step, in the second pass
     /// What went wrong while a hook ran
     pub fault: Option<Fault>,

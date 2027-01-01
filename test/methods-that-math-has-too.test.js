@@ -1,11 +1,9 @@
 // toString(), valueOf() and what else every object inherits: Math has them too, and they are no functions of Math.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
 import { pure, UNKNOWN } from '../src/formula.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { programOf, vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 const script = (handler) => `(function (x) {
@@ -27,9 +25,9 @@ const FORMS = {
 };
 for (const [name, handler] of Object.entries(FORMS))
   test(`written on what it was called on: ${name}`, { skip }, async () => {
-    const choice = await chooseVm((await traceOf(script(handler)))[0], resultOf);
-    const { state, why } = readingOf(choice);
-    const { code } = decompile(choice.chosen.lifted, choice.chosen.explained);
+    const vm = await vmOf((await traceOf(script(handler)))[0]);
+    const { state, why } = vm.reading;
+    const { code } = programOf(vm);
     assert.equal(state, 'checked', `${why.join('; ')}\n${code}`);
     assert.doesNotMatch(code, /Math/);
   });

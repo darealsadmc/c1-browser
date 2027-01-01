@@ -2,10 +2,8 @@
 // V8 looks them up by name because `make` has the eval: it could have added variables of its own.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chooseVm } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { isRecorded, programOf, vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 // r0 = 1; do { r0 = r0 * 3 ^ r1; r1 = r1 - 1 } while (r1); return r0 + 7
@@ -39,12 +37,11 @@ const script = (loop, input) => `(function machine(C, r) {
 for (const [name, loop] of Object.entries(LOOPS)) {
   test(`variables written by name are followed: ${name}`, { skip }, async () => {
     const [records] = await traceOf(script(loop, 6));
-    const { chosen } = await chooseVm(records, resultOf);
-    assert.ok(chosen);
-    assert.equal(chosen.tried.verdict, 'same');
-    assert.equal(chosen.lifted.steps[0].pc, 0);
-    assert.equal(chosen.lifted.steps.length, 1 + 6 * 3 + 1);
-    const { code, params } = decompile(chosen.lifted, chosen.explained);
+    const vm = await vmOf(records);
+    assert.ok(isRecorded(vm), vm.reading.why.join('; '));
+    assert.equal(vm.ask('step', 0).address, 0);
+    assert.equal(vm.about.score.steps, 1 + 6 * 3 + 1);
+    const { code, params } = programOf(vm);
     const at = params.findIndex(({ value }) => value === 6);
     assert.ok(at >= 0, code);
     // Not what the recording gave: every other input has to come out right as well.
@@ -74,10 +71,9 @@ const reading = (input) => `(function machine(C, r) {
 
 test('variables that are only read by name are followed', { skip }, async () => {
   const [records] = await traceOf(reading(6));
-  const { chosen } = await chooseVm(records, resultOf);
-  assert.ok(chosen);
-  const { opcodes, explained } = chosen.explained.score;
+  const vm = await vmOf(records);
+  const { opcodes, explained } = vm.about.score;
   assert.equal(opcodes, 5);
   assert.equal(explained, opcodes);
-  assert.equal(chosen.tried.verdict, 'same');
+  assert.ok(isRecorded(vm), vm.reading.why.join('; '));
 });

@@ -2,10 +2,8 @@
 // handler gets is from an earlier one.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { programOf, vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 const KINDS = {
@@ -74,11 +72,11 @@ for (const [what, [before, make]] of Object.entries({ ...FORMS, ...NOT_READ }))
       const text = pick(all).replace('run(a) {', list ? 'run(a) { given = a;' : 'run(a) {');
       const source = `const C = [${CODE}]; let ip, s, out, given; ${before} ${text}`;
       const [records] = await traceOf(`${source} run(4)`);
-      const choice = await chooseVm(records, resultOf);
-      const reading = readingOf(choice);
-      const code = choice.chosen && decompile(choice.chosen.lifted, choice.chosen.explained).code;
+      const vm = await vmOf(records);
+      const reading = vm.reading;
+      const code = programOf(vm).code;
       if (what in NOT_READ) return assert.match(reading.state, /^(fits|open|none)$/, `${reading.why}\n${code}`);
       assert.equal(reading.state, 'checked', `${reading.why}\n${code}`);
-      const { stayed, tried } = choice.chosen.trial;
-      assert.equal(stayed, tried);
+      const { same, tried } = vm.reading.trial;
+      assert.equal(same, tried);
     });

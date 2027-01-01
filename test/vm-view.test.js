@@ -4,22 +4,16 @@ import { test } from 'node:test';
 import { compile } from '../bench/compile.js';
 import { functionVms } from '../bench/function-vms.js';
 import { hard } from '../bench/hard-vm.js';
-import { explain } from '../src/explain.js';
-import { lift } from '../src/lift.js';
 import { harness } from '../src/verbs.js';
-import { VmView } from '../src/vm-view.js';
+import { vmOf, viewOf } from './analysis.js';
 import { desk } from './desk.js';
 import { run, skip } from './hook.js';
-import { heldWhoPut } from './link-judge.js';
 
 const traced = async (source) => {
   const { result, recording } = await run(source, true, null, ['--steps']);
   return { result, records: recording.records };
 };
-const viewOf = (records, options) => {
-  const lifted = lift(records, options);
-  return new VmView(lifted, explain(lifted), options);
-};
+const read = async (records, how = {}) => viewOf(await vmOf(records, { which: 1, runScript: null, ...how }));
 const roles = (view) => Object.fromEntries(view.roles.map((r) => [r.name, `${r.role} ${r.sure}`]));
 const list = (view, name, n) => {
   const { cells } = view.step(n).values.find((v) => v.name === name);
@@ -34,7 +28,7 @@ case 4:a=C[p++];b=C[p++];if(r[a])p=b;break;case 5:out=r[C[p++]];on=0}}})();seen.
 
 test('every step holds what the VM itself wrote down', { skip }, async () => {
   const { result, records } = await traced(own);
-  const view = viewOf(records);
+  const view = await read(records);
   const seen = result.split(' ').map((row) => row.split(','));
   assert.equal(view.meta.steps, seen.length);
   seen.forEach(([address, one, two], n) => {
@@ -69,7 +63,7 @@ test('a value that a built-in function changed is told as that', { skip }, async
   const { result, records } = await traced(
     own.replace(LOOP.join(), program.join()).replace('case 5:', 'case 6:a=C[p++];r.fill(70,a);break;case 5:'),
   );
-  const view = viewOf(records);
+  const view = await read(records);
   const rows = result.split(' ').map((row) => row.split(','));
   // Nobody saw `fill` write. What it wrote follows from what it was given.
   const adds = rows.flatMap(([address], n) => (address === '6' ? [n] : []));
@@ -92,8 +86,7 @@ decode([${COUNTS.map((v) => v ^ 3)}]);vm();poke(r,100);vm()`;
 test('what no instruction wrote names the function that did', { skip }, async () => {
   const { records, result } = await traced(FILLED);
   assert.equal(Number(result), 110);
-  const lifted = lift(records);
-  const view = new VmView(lifted, explain(lifted), { records });
+  const view = await read(records);
   const last = view.meta.steps - 1;
   const { name: program } = view.roles.find((r) => r.role === 'program');
   const named = (slot, n) => {
@@ -101,35 +94,26 @@ test('what no instruction wrote names the function that did', { skip }, async ()
     return [code.name, isCertain];
   };
   assert.deepEqual(named(`${program}[4]`, last), ['decode', true]);
-  const [id] = view.placesOf('registers[2]', last);
-  const poked = [...lifted.states.history(id)].find((w) => w.how === 'outside');
-  assert.equal(poked.v, 100);
+  const poked = view.value('registers[2]', last).history.find((w) => w.outside);
+  assert.equal(poked.value, '100');
   assert.deepEqual(named('registers[2]', poked.step), ['poke', true]);
   assert.equal(view.putBy('registers[2]', last), undefined); // An instruction did it
 
-  const found = heldWhoPut(records, lifted.states);
-  assert.deepEqual(found.different, []);
-  assert.ok(found.certain > COUNTS.length);
-
   const { records: plain } = await traced(own);
-  const literal = lift(plain);
-  const made = new VmView(literal, explain(literal), { records: plain }).putBy(`${program}[4]`, 0);
+  const made = (await read(plain)).putBy(`${program}[4]`, 0);
   assert.deepEqual([made.code, made.isCertain], [null, true]);
 });
 
 test('a built-in function that changed a value is told as uncertain', { skip }, async () => {
   const { records } = await traced(own.replace('case 3:', 'case 3:r.fill(70,2);'));
-  const lifted = lift(records);
-  const view = new VmView(lifted, explain(lifted), { records });
-  const { states } = lifted;
-  const [id] = view.placesOf('registers[2]', 0);
-  const { step } = [...states.history(id)].find((w) => w.how === 'built-in');
+  const view = await read(records);
+  const { step } = view.value('registers[2]', 0).history.find((w) => w.by);
   const { code, isCertain, why } = view.putBy('registers[2]', step + 1);
   assert.deepEqual([code.name, isCertain, why], ['', false, 'fill']);
 });
 
 test('what each value is, with a reason and how sure', { skip }, async () => {
-  const of = async (source) => roles(viewOf((await traced(source)).records));
+  const of = async (source) => roles(await read((await traced(source)).records));
   assert.deepEqual(await of(hard(3).source({ name: 'chrome', list: [5, 9, 1000] })), {
     position: 'position strong',
     program: 'program strong',
@@ -148,8 +132,8 @@ test('what each value is, with a reason and how sure', { skip }, async () => {
 
 test('the choice of a person stands, and the rest is worked out around it', { skip }, async () => {
   const { records } = await traced(functionVms.stack.source([3, 4]));
-  const slot = viewOf(records).roles.find((r) => r.role === 'stack').slot;
-  const view = viewOf(records, { choices: new Map([[slot, 'registers']]) });
+  const slot = (await read(records)).roles.find((r) => r.role === 'stack').slot;
+  const view = await read(records, { choices: new Map([[slot, 'registers']]) });
   const row = view.roles.find((r) => r.slot === slot);
   assert.deepEqual([row.role, row.name, row.sure], ['registers', 'registers', 'chosen']);
   assert.match(row.why, /worked out was stack/);

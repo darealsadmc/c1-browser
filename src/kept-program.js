@@ -1,6 +1,5 @@
 // The decoded program of a VM as something to give away with a recording, and the check that the VM really runs it: the
 // script is traced again where the bundle was opened, decoded there, and compared word by word.
-import { listingRows } from './vm-listing.js';
 
 const MOST_RUNS = 100;
 const MOST_ROWS = 1_000_000;
@@ -9,8 +8,8 @@ const SHOWN = 10;
 
 /** { script, start, runs: [[[address, opcode, operands, what it does], …], …] } of an opened VM and its interpreter. */
 export function programOf(vm, { script, start }) {
-  const rowsOf = (_, n) => listingRows(vm, n + 1).map((r) => [r.id, r.opcode, r.operands, r.does]);
-  return { script, start, runs: vm.lifted.runs.slice(0, MOST_RUNS).map(rowsOf) };
+  const rowsOf = (_, n) => vm.rows(n + 1).map((r) => [r.id, r.opcode, r.operands, r.does]);
+  return { script, start, runs: vm.about.runs.slice(0, MOST_RUNS).map(rowsOf) };
 }
 
 /** Whether this came out of programOf. Somebody else made the file, so nothing in it is believed. */

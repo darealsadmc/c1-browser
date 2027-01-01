@@ -3,12 +3,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { compareRun } from '../src/algorithm-runs.js';
-import { decompile } from '../src/decompile.js';
-import { explain } from '../src/explain.js';
-import { lift } from '../src/lift.js';
 import { parse } from '../src/scopes.js';
 import { render } from '../src/untrusted.js';
 import { abc, other, recorded, SAMPLES } from './algorithm-samples.js';
+import { programOf, unrunVm } from './analysis.js';
 import { run, skip } from './hook.js';
 
 const compared = (name, args, change = (code) => code) => {
@@ -94,9 +92,8 @@ function machine(text, input) {
 test('the final mix of a MurmurHash3 can be a function of its own', { skip }, async () => {
   const look = async (last) => {
     const { recording } = await run(machine(program(last), 'hello world'), true, null, ['--steps']);
-    const lifted = lift(recording.records);
-    const { algorithms } = decompile(lifted, explain(lifted));
-    return { places: new Set(algorithms.map((a) => a.in)).size, sure: algorithms.map((a) => [a.name, a.sure]) };
+    const { algorithms } = programOf(await unrunVm(recording.records));
+    return { places: new Set(algorithms.map((a) => a.pc)).size, sure: algorithms.map((a) => [a.name, a.sure]) };
   };
   const right = await look();
   assert.equal(right.places, 2);

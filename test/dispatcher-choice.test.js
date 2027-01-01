@@ -2,10 +2,8 @@
 // the program: run on the recorded input, it gives what the script gave.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { programOf, vmOf } from './analysis.js';
 import { run, skip } from './hook.js';
 
 // ((a * b) + 1) * b, ((... + 2) * b and so on: two numbers in, one number out.
@@ -38,8 +36,8 @@ const vm = (guard) => `(function (a, b) {
 
 async function shown(guard) {
   const { recording, result } = await run(vm(guard), true, undefined, ['--steps']);
-  const { chosen } = await chooseVm(recording.records, resultOf);
-  const { code } = decompile(chosen.lifted, chosen.explained);
+  const found = await vmOf(recording.records);
+  const { code } = programOf(found);
   const stop = () => assert.fail('stopped on the recorded input');
   return { got: String(new Function('stopped', 'unexplained', `return (${code})()`)(stop, stop)), result };
 }
@@ -70,7 +68,7 @@ const simple = (input) => `(function (input) {
 for (const input of ['5', '0', 'null', 'false']) {
   test(`a VM that was given ${input} is a VM`, { skip }, async () => {
     const { recording } = await run(simple(input), true, undefined, ['--steps']);
-    const reading = readingOf(await chooseVm(recording.records, resultOf));
+    const reading = (await vmOf(recording.records)).reading;
     assert.equal(reading.state, 'fits', reading.candidates[0]?.dropped);
     assert.match(reading.why.join(), /no other input: the recording does not hold the text of the script/);
   });
@@ -95,7 +93,7 @@ for (const [how, take] of Object.entries({
 })) {
   test(`a handler in an object is found, ${how}`, { skip }, async () => {
     const { recording } = await run(boxed(take), true, undefined, ['--steps']);
-    const reading = readingOf(await chooseVm(recording.records, resultOf));
+    const reading = (await vmOf(recording.records)).reading;
     assert.equal(reading.state, 'fits', JSON.stringify(reading));
   });
 }
@@ -109,7 +107,7 @@ test('a list of objects with one method is no VM', { skip }, async () => {
     return sum;
   })()`;
   const { recording } = await run(source, true, undefined, ['--steps']);
-  assert.equal(readingOf(await chooseVm(recording.records, resultOf)).state, 'none');
+  assert.equal((await vmOf(recording.records)).reading.state, 'none');
 });
 
 // (input + 2) * 3 + 4, by handlers that each read the next number themselves. The step `| 0` stands behind each
@@ -132,12 +130,10 @@ const CHAIN = (input) => `(function (input) {
 
 test('handlers that each pick the next one are one dispatcher', { skip }, async () => {
   const [records] = await traceOf(CHAIN(5));
-  const choice = await chooseVm(records, resultOf);
-  assert.equal(readingOf(choice).state, 'checked');
-  const { dispatch, lifted, explained } = choice.chosen;
-  assert.ok(dispatch.places.size > 3);
-  assert.equal(lifted.steps.length, 12);
-  const { code } = decompile(lifted, explained);
+  const found = await vmOf(records);
+  assert.equal(found.reading.state, 'checked');
+  assert.equal(found.about.score.steps, 12);
+  const { code } = programOf(found);
   const program = new Function(`return ${code}`)();
   for (const input of [5, -3, 100]) assert.equal(program(input), (input + 2) * 3 + 4, code);
 });

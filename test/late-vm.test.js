@@ -2,13 +2,13 @@
 // that begins at once, also when it is only known by its calls.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chooseVm, readingOf } from '../src/candidates.js';
+import { chooseVm } from '../src/candidates.js';
 import { findDispatch } from '../src/lift.js';
 import { mostReadText } from '../src/most-read.js';
 import { resultOf } from '../src/run-script.js';
 import { stepsOf } from '../src/shadow.js';
 import { traceOf } from '../src/step-traces.js';
-import { TracedVm } from '../src/traced-vm.js';
+import { vmOf } from './analysis.js';
 import { bitVm } from './bit-vms.js';
 import { skip } from './hook.js';
 
@@ -32,8 +32,8 @@ const INSIDE = SCRIPT.replace(
 for (const [name, script] of Object.entries({ 'function of its own': SCRIPT, 'function that ran before': INSIDE }))
   test(`a VM that begins behind three million steps is found: ${name}`, { skip, timeout: 120000 }, async () => {
     const [records] = await traceOf(script);
-    const { reading, lifted } = new TracedVm(records);
-    assert.ok(lifted.steps.length > 0, String(reading));
+    const found = await vmOf(records, { runScript: null });
+    assert.ok(found.about?.score.steps > 0, found.reading.why.join('; '));
   });
 
 // More than ten million bytes of steps. Once these were the ends of three different searches.
@@ -44,9 +44,9 @@ test(
   async () => {
     const [records] = await traceOf(WORK + bitVm('moved')([3, 7, 1, 9, 4, 12, 5, 8, 2]));
     assert.ok(stepsOf(records).length > 10e6);
-    const choice = await chooseVm(records, resultOf);
-    assert.equal(choice.chosen?.dispatch.kind, 'calls');
-    assert.equal(readingOf(choice).state, 'checked', readingOf(choice).why.join('. '));
+    const vm = await vmOf(records);
+    assert.equal(vm.about?.dispatch.kind, 'calls');
+    assert.equal(vm.reading.state, 'checked', vm.reading.why.join('. '));
   },
 );
 

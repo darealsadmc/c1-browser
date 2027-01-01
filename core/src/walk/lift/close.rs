@@ -84,7 +84,7 @@ impl Lift<'_> {
             stretch.seen.iter().copied().chain(stretch.writes.iter().map(|(at, w)| (at, *w))).collect();
         for (at, write) in writes {
             let Write { node, target, v, since, is_handler, is_seen, .. } = write;
-            if target.is_some() || self.is_of_page(at) {
+            if target.is_some() || self.is_of_page(at) || (self.is_variable(at) && !is_position(at)) {
                 self.run_mut().written.insert(at);
             }
             let is_number = matches!(v, Val::Number(_));
@@ -257,7 +257,7 @@ impl Lift<'_> {
             let given = s.nodes.args(n).to_vec().into_iter().filter(|arg| *arg != NONE);
             let given = given.filter_map(|arg| match self.value(s, s.v(arg)) {
                 Val::Object(id) => Some(u64::from(id)),
-                Val::Cut(n) => Some(s.cuts[n as usize].id),
+                Val::Cut(id) => Some(u64::from(id)),
                 _ => None,
             });
             let given = given.collect();
@@ -287,17 +287,21 @@ impl Lift<'_> {
                 let key = self.all.text_of(&units);
                 lifted::Place::Entry(id, lifted::Key::named(&mut self.all, key))
             }
-            Err(name) => {
-                let mut whole: Vec<u16> = format!("{name}.").encode_utf16().collect();
+            Err(holder) => {
+                let mut whole: Vec<u16> = format!("{holder}.").encode_utf16().collect();
                 whole.extend(units);
                 let name = self.all.text_of(&whole);
-                lifted::Place::Named(name)
+                lifted::Place::named(&holder, name)
             }
         }
     }
     fn is_of_page(&self, at: At) -> bool {
         let At::Variable(name) = at else { return false };
         self.run().scopes.get(name) == Some(&super::super::place::GLOBAL)
+    }
+    /// Whether several functions of the script can use it
+    fn is_variable(&self, at: At) -> bool {
+        matches!(at, At::Variable(name) if self.run().scopes.has(name)) && crate::repairs::are_on()
     }
     /// What `list[4]` and `object.name` are called as a place of the interpreter
     pub(super) fn name_of_cell(&mut self, s: &mut State, object: N, key: N) -> Option<PlaceName> {
@@ -504,7 +508,7 @@ fn is_place(at: At) -> bool {
 /// `f4.r2` and `f4.a0`, but not `f4.<this>`
 pub(super) fn is_register(s: &State, at: At) -> bool {
     let At::Variable(PlaceName::Register(function, register)) = at else { return false };
-    let of = s.code.by_number.get(&function).map(|n| s.code.functions[*n as usize].register_name(register));
+    let of = s.code.numbered.get(&function).map(|n| s.code.functions[*n as usize].register_name(register));
     of.is_some_and(|(kind, _)| kind != 2)
 }
 fn needed_by(s: &State, roots: Vec<N>) -> HashSet<N> {

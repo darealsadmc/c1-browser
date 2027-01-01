@@ -1,11 +1,9 @@
 // A decompiled program has the recorded values as defaults. Called with `undefined` it still takes what it was given.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
 import { headingOf, withoutDefaults } from '../src/program-heading.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { programOf, vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 const script = (handler, x) => `(function (x) {
@@ -23,9 +21,9 @@ const HANDLERS = { 'a question': 'h = h * 3 + (x === undefined ? 1 : x) | 0', 'a
 
 for (const [name, handler] of Object.entries(HANDLERS))
   test(`undefined is an input like any other: ${name}`, { skip }, async () => {
-    const choice = await chooseVm((await traceOf(script(handler, 9)))[0], resultOf);
-    assert.equal(readingOf(choice).state, 'checked');
-    const { code, params } = decompile(choice.chosen.lifted, choice.chosen.explained);
+    const found = await vmOf((await traceOf(script(handler, 9)))[0]);
+    assert.equal(found.reading.state, 'checked');
+    const { code, params } = programOf(found);
     const stop = () => {
       throw new Error('stopped');
     };

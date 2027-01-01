@@ -106,7 +106,12 @@ function fromJavaScript({ bodies, live, knows, objects }) {
     const id = object(f);
     return id === undefined ? undefined : new Ref(id);
   });
-  const isSettled = settle(bodies, live, lookup(knows));
+  const turns = []; // In which order they were asked for
+  const knownAt = lookup(knows);
+  const isSettled = settle(bodies, live, (f) => {
+    turns.push(told(f));
+    return knownAt(f);
+  });
   const all = () => [...bodies.values()].map(toldBlocks);
   const settled = all();
   const left = [];
@@ -116,7 +121,7 @@ function fromJavaScript({ bodies, live, knows, objects }) {
     leave: (f, pc) => left.push([told(f), pc]),
   };
   const found = [...bodies.values()].map((blocks) => withoutKnownMethods(blocks, known));
-  return { used: used && [...used].sort((a, b) => a - b), isSettled, settled, found, left, asked: all() };
+  return { used: used && [...used].sort((a, b) => a - b), isSettled, turns, settled, found, left, asked: all() };
 }
 const lineOf = ({ bodies, live, knows, objects }) =>
   str({

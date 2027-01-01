@@ -3,12 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import vm from 'node:vm';
-import { chooseVm } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
-import { explain } from '../src/explain.js';
-import { lift } from '../src/lift.js';
-import { resultOf } from '../src/run-script.js';
-import { traceOf } from '../src/step-traces.js';
+import { programOf, wholeVmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 const FORMS = {
@@ -39,10 +34,7 @@ const scriptOf = ([before, does, gives], kind, x) => `(function (x) {
   return h;
 })(${x})`;
 async function codeOf(script) {
-  const { chosen, others } = await chooseVm((await traceOf(script))[0], resultOf);
-  const { dispatch } = chosen ?? others[0];
-  const lifted = lift((await traceOf(script, dispatch.fetch))[0]);
-  return decompile(lifted, explain(lifted));
+  return programOf(await wholeVmOf(script));
 }
 
 for (const [name, form] of Object.entries(FORMS))

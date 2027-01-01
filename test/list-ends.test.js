@@ -2,11 +2,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import vm from 'node:vm';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
 import { ListEnds } from '../src/list-ends.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { programOf, vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 const script = (handler, x) => `(function (x) {
@@ -36,10 +34,10 @@ const FORMS = {
 };
 for (const [name, handler] of Object.entries(FORMS))
   test(name, { skip }, async () => {
-    const choice = await chooseVm((await traceOf(script(handler, 6)))[0], resultOf);
-    const { state, why } = readingOf(choice);
+    const found = await vmOf((await traceOf(script(handler, 6)))[0]);
+    const { state, why } = found.reading;
     assert.equal(state, 'checked', why.join('; '));
-    const { code, params } = decompile(choice.chosen.lifted, choice.chosen.explained);
+    const { code, params } = programOf(found);
     // The list is an input as well, `[x, 5]`, and is made anew each time.
     const run = vm.runInNewContext(`(${code})`);
     for (const x of [6, 0, -3, 11, 2.5]) {

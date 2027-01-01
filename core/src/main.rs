@@ -7,6 +7,7 @@ use std::io::{stdin, stdout, Read, Write};
 use std::{env, fs, process::ExitCode, time::Instant};
 
 fn walk() -> Result<(), String> {
+    c1_core::repairs::switch_off(); // It is only compared with the JavaScript.
     let begun = Instant::now();
     let told = |fault: std::io::Error| fault.to_string();
     let mut size = [0; 8];

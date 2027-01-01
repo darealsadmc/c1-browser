@@ -48,7 +48,7 @@ struct Ways {
     order: Vec<usize>,
 }
 /// `end` stands for whatever it gave.
-fn ending_of(ends: Ends) -> Ends {
+pub(crate) fn ending_of(ends: Ends) -> Ends {
     if matches!(ends, Ends::Returns(_)) {
         Ends::Returns(0)
     } else {
@@ -153,8 +153,7 @@ fn predict_all(
             memory.found(&s.reads);
             if is_asked(n) {
                 let has_thrown = s.conditions.iter().any(|(f, _)| all.is(*f, Kind::THREW));
-                let kept = s.effects().filter(|e| state.keeps(step.kind, e));
-                let real: HashMap<Place, Val> = kept.map(|e| (e.place, e.v)).collect();
+                let real = written_by(state, step, s);
                 let now = Now { memory, lifted, step, stretch: s, has_thrown };
                 ways[way_of[n]].candidates.retain_mut(|(shape, open)| {
                     let verdict = predicts(all, &shapes[*shape], now, &real);
@@ -162,20 +161,30 @@ fn predict_all(
                     verdict != Some(false)
                 });
             }
-            for e in s.effects().filter(|e| state.keeps(step.kind, e)) {
-                memory.places.insert(e.place, e.v);
-            }
-            memory.places.extend(s.aside.iter().copied());
-            if let Some(pc) = lifted.runs[step.run].pc {
-                memory.places.remove(&Place::Variable(pc));
-            }
+            after(memory, lifted, step, s, state);
             n += 1;
         }
     }
 }
+/// What a stretch really wrote, without scratch paper
+pub(crate) fn written_by(state: &State, step: &Step, s: &Stretch) -> HashMap<Place, Val> {
+    s.effects().filter(|e| state.keeps(step.kind, e)).map(|e| (e.place, e.v)).collect()
+}
+/// The memory behind a stretch
+pub(crate) fn after(memory: &mut Memory, lifted: &Lifted, step: &Step, s: &Stretch, state: &State) {
+    memory.places.extend(written_by(state, step, s));
+    memory.places.extend(s.aside.iter().copied());
+    if let Some(pc) = lifted.runs[step.run].pc {
+        memory.places.remove(&Place::Variable(pc));
+    }
+}
+/// Whether a condition had this answer
+pub(crate) fn is_met(all: &mut Formulas, (f, answer): (F, bool), now: &mut Now) -> bool {
+    all.evaluate(f, now).is_some_and(|v| (v.is_ref() || all.texts.truth(v)) == answer)
+}
 
 /// Whether it says what happened, or nothing when something in it cannot be worked out
-fn predicts(all: &mut Formulas, shape: &Shape, mut now: Now, real: &HashMap<Place, Val>) -> Option<bool> {
+pub(crate) fn predicts(all: &mut Formulas, shape: &Shape, mut now: Now, real: &HashMap<Place, Val>) -> Option<bool> {
     for (f, answer) in &shape.conditions {
         let v = all.evaluate(*f, &mut now)?;
         if (v.is_ref() || all.texts.truth(v)) != *answer {

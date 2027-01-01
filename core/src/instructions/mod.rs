@@ -12,6 +12,7 @@ pub mod said;
 pub mod scopes;
 pub mod unseen;
 pub mod untried;
+pub mod ways;
 pub mod written;
 
 use crate::explain::operands::{is_entry, Operands};
@@ -97,7 +98,8 @@ pub struct Node {
     pub pc: f64,
     pub kind: Id,
     pub opcode: Val,
-    pub operands: HashMap<F, Agreed>,
+    /// In the order in which its handler uses them
+    pub operands: Vec<(F, Agreed)>,
     pub count: usize,
     pub ways: Vec<WayId>,
     /// What was read of the program, by its address
@@ -125,6 +127,12 @@ pub struct Node {
     /// Where it went, if no formula explains it
     pub unexplained: Option<Vec<Spot>>,
 }
+impl Node {
+    /// What one of its operands is, if it has it
+    pub fn operand(&self, f: F) -> Option<Agreed> {
+        self.operands.iter().find(|(one, _)| *one == f).map(|(_, v)| *v)
+    }
+}
 pub struct Visit {
     /// Where it ended
     pub node: NodeId,
@@ -151,6 +159,8 @@ pub struct Instructions<'a> {
     kinds: HashMap<Id, Handler>,
     /// With the keys under the names that `fixed` gives them
     pub explained: &'a Explained,
+    /// Those of the explanation, with the names that keys have in the tables of these runs
+    pub operands: Rc<Operands>,
     pub start: Id,
     /// The program, if it is a text
     text: Option<Vec<u16>>,
@@ -373,7 +383,7 @@ fn went_by(all: &mut Formulas, w: &Known, s: &Stretch, here: &mut Here) -> bool 
 pub fn instructions_of<'a>(
     all: &mut Formulas,
     lifted: &'a Lifted,
-    explained: &'a mut Explained,
+    explained: &'a Explained,
     runs: &[usize],
 ) -> Instructions<'a> {
     let mut order: Vec<usize> = (0..lifted.steps.len()).collect();
@@ -395,10 +405,10 @@ pub fn instructions_of<'a>(
         }
         kinds.insert(o.opcode, Handler { blocks, ways: plain, first, wanted: Vec::new() });
     }
-    let keys = explained.operands.name_keys(all, |all, f| fixed.formula(all, f));
-    let explained: &'a Explained = explained;
+    let mut operands = explained.operands.clone();
+    let keys = operands.name_keys(all, |all, f| fixed.formula(all, f));
     for handler in kinds.values_mut() {
-        handler.wanted = operands_of(all, &handler.blocks, &explained.operands);
+        handler.wanted = operands_of(all, &handler.blocks, &operands);
     }
     let text = match lifted.runs[runs[0]].memory {
         Val::Text(text) => Some(all.texts.units(text).to_vec()),
@@ -419,6 +429,7 @@ pub fn instructions_of<'a>(
         bytes: HashMap::new(),
         kinds,
         explained,
+        operands: Rc::new(operands),
         start: lifted.start,
         text,
     };
@@ -471,7 +482,7 @@ impl Instructions<'_> {
         let mut here = Here { memory, lifted, things, program, pc, opcode, known: Some(&known) };
         self.live.look(all, &handler.blocks, &mut here);
         let mut code = vec![step.kind];
-        let mut operands = HashMap::new();
+        let mut operands = Vec::new();
         for f in &handler.wanted {
             let is_live = self.live.has(all, &handler.blocks, *f, step.kind, pc);
             let v = if is_live { None } else { worked_out(all, *f, &mut here) };
@@ -487,7 +498,7 @@ impl Instructions<'_> {
                     }
                 }
             });
-            operands.insert(*f, v);
+            operands.push((*f, v));
         }
         // What the key was before this instruction
         let key: HashMap<F, Agreed> = self.keys.iter().map(|f| (*f, worked_out(all, *f, &mut here))).collect();
@@ -659,10 +670,8 @@ impl Instructions<'_> {
             bytes.get(address)
         };
         // Without those that are not known, as nothing can be worked out with them.
-        let known = |held: &HashMap<F, Agreed>| -> HashMap<F, Val> {
-            held.iter().filter_map(|(f, v)| Some((*f, (*v)?))).collect()
-        };
-        let (key, operands) = (known(&node.key), known(&node.operands));
+        let key: HashMap<F, Val> = node.key.iter().filter_map(|(f, v)| Some((*f, (*v)?))).collect();
+        let operands: HashMap<F, Val> = node.operands.iter().filter_map(|(f, v)| Some((*f, (*v)?))).collect();
         let first = kind.first[&self.start];
         let of_id = |n: WayId| {
             let (at, from) = kind.first.iter().filter(|(_, from)| **from <= n).max_by_key(|(_, from)| **from)?;

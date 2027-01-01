@@ -2,10 +2,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { programOf, vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 const memoryVm = (x) => `(function (x) {
@@ -39,9 +37,8 @@ const changedVm = (x) => `(function (x) {
 })(${x})`;
 
 const read = async (script) => {
-  const choice = await chooseVm((await traceOf(script))[0], resultOf);
-  const { lifted, explained } = choice.chosen ?? choice.others[0];
-  return { state: readingOf(choice).state, ...decompile(lifted, explained) };
+  const vm = await vmOf((await traceOf(script))[0]);
+  return { state: vm.reading.state, ...programOf(vm) };
 };
 class Stopped extends Error {}
 const stopped = (why) => {

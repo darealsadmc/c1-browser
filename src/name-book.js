@@ -6,11 +6,10 @@ import path from 'node:path';
 import { KnownNames, marked, NAME_STATES } from './known-names.js';
 import { MarkBook } from './mark-book.js';
 import { readNameLines } from './name-lines.js';
-import { opcodeTable } from './operands.js';
+import { matchHandlers } from './open-vm.js';
 import { Places } from './places.js';
 import { profileOf } from './running.js';
 import { SameFunctions } from './same-function.js';
-import { interpreterOf, matchHandlers, shapesOf } from './same-handlers.js';
 import { fromPage } from './untrusted.js';
 
 const SAID = 'C1 names.jsonl'; // What the person said in the C1 page. The browser adds lines, nobody changes them.
@@ -237,10 +236,9 @@ export class NameBook {
     const unsure = [];
     const isOwn = (n) => n.script === own.script && n.start === own.start;
     if (!own) return { names, unsure };
-    const table = opcodeTable(vm.explained);
-    const shapes = shapesOf(table);
+    const { opcodes, shapes } = vm.shapes;
     this.keepShapes(own, shapes); // To know this VM again, and because a name from the page comes without them.
-    const ran = new Set(table.map((o) => String(o.opcode)));
+    const ran = new Set(opcodes);
     for (const n of all.filter(isOwn)) if (ran.has(n.opcode)) names.set(n.opcode, n);
     const others = Map.groupBy(all.filter((n) => !isOwn(n)), (n) => `${n.script} ${n.start}`); // prettier-ignore
     // The names given last count first.
@@ -261,7 +259,7 @@ export class NameBook {
 
   /** { script, start }: the digest of the script an interpreter is in, and where it begins there. */
   interpreter(vm) {
-    const found = interpreterOf(vm);
+    const found = vm.interpreter;
     return found && { script: digestOf(found.text), start: found.start };
   }
 

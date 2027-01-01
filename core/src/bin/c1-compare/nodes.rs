@@ -126,7 +126,7 @@ fn node(all: &mut Formulas, made: &Instructions, id: NodeId, start: u32) -> Stri
         list(seen),
         list(next),
         n.here.map_or("null".into(), text_of_number),
-        held(all, &n.operands),
+        held(all, &n.operands.iter().copied().collect()),
         if made.is_text() { "null".into() } else { sorted(bytes) },
         sorted(pointers),
         held(all, &n.holds),
@@ -194,7 +194,7 @@ fn answers(all: &mut Formulas, made: &mut Instructions, start: u32) -> String {
     }
     let mut read = Vec::new();
     for id in made.order.clone().into_iter().filter(|id| id.at == start) {
-        let (pc, operands) = (made.nodes[&id].pc, made.nodes[&id].operands.keys().copied().collect::<Vec<_>>());
+        let (pc, operands) = (made.nodes[&id].pc, made.nodes[&id].operands.iter().map(|(f, _)| *f).collect::<Vec<_>>());
         for f in operands {
             if made.is_live(all, f, id) {
                 let now = made.live.as_read(all, f, pc, &|at| made.byte_at(at));
@@ -388,12 +388,12 @@ fn scopes(all: &mut Formulas, made: &mut Instructions, written: &mut [Written], 
 pub fn told_all(all: &mut Formulas, line: &str) -> Told<()> {
     let line = read_to(line, DEEPEST)?;
     let lifted = lifts::lifted(all, &line)?;
-    let mut explained = explain(all, &lifted);
+    let explained = explain(all, &lifted);
     let functions = AllGuests::new(all, &lifted);
     let told_guests = guests(all, &lifted, &functions);
     let seen = functions.seen_from(all, 0);
     let address_lists = address_lists(all, &explained);
-    let mut made = instructions_of(all, &lifted, &mut explained, &functions.all[functions.of[0]].runs);
+    let mut made = instructions_of(all, &lifted, &explained, &functions.all[functions.of[0]].runs);
     let answers = answers(all, &mut made, lifted.start);
     let nodes: Vec<_> = made.order.iter().map(|id| node(all, &made, *id, lifted.start)).collect();
     let mut found = Vec::new();

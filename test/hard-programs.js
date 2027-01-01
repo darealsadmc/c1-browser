@@ -4,21 +4,17 @@
 import assert from 'node:assert/strict';
 import { compile } from '../bench/compile.js';
 import { programs } from '../bench/programs.js';
-import { decompile } from '../src/decompile.js';
-import { explain } from '../src/explain.js';
-import { lift } from '../src/lift.js';
-import { Ref } from '../src/shadow.js';
+import { programOf, Ref, vmOf } from './analysis.js';
 import { run } from './hook.js';
 
 // `other`: a script of the same VM with other input, which tells its constants from its inputs.
 export async function codeOf(source, other) {
   const { recording, result } = await run(source, true, null, ['--steps']);
-  const lifted = lift(recording.records);
-  const explained = explain(lifted);
-  const second = other && (await run(other, true, null, ['--steps'])).recording.records;
-  const others = other ? [lift(second, { like: lifted })] : [];
-  assert.equal(explained.score.explained, explained.score.opcodes);
-  return { result, made: decompile(lifted, explained, { others }), globals: lifted.globals };
+  const found = await vmOf(recording.records, { which: 1, runScript: null });
+  const second = other ? (await run(other, true, null, ['--steps'])).recording.records : null;
+  const { score } = found.about;
+  assert.equal(score.explained, score.opcodes);
+  return { result, found, made: programOf(found, 1, second) };
 }
 // Which argument a parameter is: lists by the order they are used in, everything else by its value.
 export function check({ made, name, vm, options }) {

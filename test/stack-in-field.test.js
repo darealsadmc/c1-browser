@@ -2,10 +2,8 @@
 // same, and no line of the program says push or pop.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { programOf, vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 // do { x = Math.imul(x, 29) ^ n } while (--n)
@@ -42,10 +40,10 @@ const WAYS = {
 };
 for (const [name, script] of Object.entries(WAYS))
   test(`the stack is worked out in ${name}`, { skip }, async () => {
-    const choice = await chooseVm((await traceOf(script))[0], resultOf);
-    const { state, why } = readingOf(choice);
+    const vm = await vmOf((await traceOf(script))[0]);
+    const { state, why } = vm.reading;
     assert.equal(state, 'checked', why.join('; '));
-    const { code } = decompile(choice.chosen.lifted, choice.chosen.explained);
+    const { code } = programOf(vm);
     assert.match(code, /r0 = Math\.imul\(r0, 29\) \^ r1;/, code);
     assert.doesNotMatch(code, /push|pop|length/, code);
   });

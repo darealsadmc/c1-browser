@@ -7,8 +7,8 @@ use super::dispatch::{self, Asked, Dispatch, Kind, Searches, Site, Trace};
 use super::eyes::Eyes;
 use super::given::Given;
 use super::host::Host;
-use super::lift::passes;
-use super::made_functions;
+use super::in_text;
+use super::lift::passes::{self, Scopes};
 use super::own::OwnConstants;
 use super::place::{small_id, Holder, Key, Keys, Place, Set, BEFORE, EVAL, GLOBAL, SCOPE};
 use super::same_code::join_copies;
@@ -17,12 +17,12 @@ use super::ways::{writers, Silent, Ways};
 use super::{code, Walk};
 use crate::fault::Fault;
 use crate::formula::Formulas;
-use crate::lifted::Lifted;
+use crate::lifted::{Copy, Lifted};
 use crate::table::{long_texts, Bytes};
 use crate::value::{CutText, Texts, Val};
 use std::collections::HashMap;
 
-const VERSION: u32 = 7; // Of question and answer, as in src/core.js
+const VERSION: u32 = 10; // Of question and answer, as in src/core.js
 const WIDER: u64 = 4; // Times as many steps are looked at when too few of them were left
 const ENOUGH: f64 = 0.5; // Of the steps that were asked for
 const WRONG: Fault = Fault::Tables("the name of an object");
@@ -336,35 +336,54 @@ pub fn dispatcher(question: &[u8], host: &dyn Host) -> Result<Vec<u8>, Fault> {
     left_for_the_next(&mut to, &trace.shared, &trace.shared.keys)?;
     Ok(to.whole())
 }
+/// What the script calls the variables of each scope, and the newest copy of each program. The names of the functions
+/// behind them go into the code.
+pub(super) fn scopes_and_programs(
+    bytes: &mut Bytes,
+    keys: &mut Keys,
+    code: &mut Code,
+) -> Result<(Scopes, Vec<Copy>), Fault> {
+    let mut scopes = Scopes::new();
+    for _ in 0..bytes.number()? {
+        let names = scopes.entry(SCOPE + small_id(bytes.number()? as u64)?).or_default();
+        for _ in 0..bytes.number()? {
+            let slot = keys.of_units(&bytes.text()?);
+            names.insert(slot, bytes.text()?);
+        }
+    }
+    let mut programs = Vec::new();
+    for _ in 0..bytes.number()? {
+        let object = bytes.number()?;
+        let numbers: Result<Vec<f64>, Fault> = (0..bytes.number()?).map(|_| bytes.float()).collect();
+        programs.push(Copy { object, numbers: numbers?.into() });
+    }
+    for (_, function) in (0..bytes.number()?).zip(&mut code.functions) {
+        function.name = bytes.text()?;
+    }
+    Ok((scopes, programs))
+}
 /// What each instruction of the VM did, or nothing if there is none in the trace. The question is that of a search for
 /// the place that picks an instruction, with what a lift asks beside that.
 pub fn lifted(question: &[u8], host: &dyn Host) -> Result<Option<(Formulas, Lifted)>, Fault> {
     let bytes = &mut Bytes::new(question);
     let Search { mut known, settings: [settings, plain], size, asked } = search(bytes)?;
-    let code = std::mem::take(&mut known.code);
+    let mut code = std::mem::take(&mut known.code);
     let (standard, silent) = names_of_all(bytes, &mut known.shared.keys, &code)?;
     let most_formulas = usize::try_from(bytes.long()?).unwrap_or(usize::MAX);
-    let mut scopes = HashMap::new();
-    for _ in 0..bytes.number()? {
-        let scope = SCOPE + small_id(bytes.number()? as u64)?;
-        let names: &mut HashMap<Key, Vec<u16>> = scopes.entry(scope).or_default();
-        for _ in 0..bytes.number()? {
-            let slot = known.shared.keys.of_units(&bytes.text()?);
-            names.insert(slot, bytes.text()?);
-        }
-    }
-    let in_text = made_functions::read(bytes)?.into();
+    let (scopes, programs) = scopes_and_programs(bytes, &mut known.shared.keys, &mut code)?;
+    let in_text = in_text::read(bytes, &code)?;
     let mut trace = trace_of(known, &code, host, size);
-    let searches = &mut Searches::default();
-    let Some(found) = dispatch::find(&mut trace, searches, &settings, &plain, &asked)? else { return Ok(None) };
+    let found = dispatch::find(&mut trace, &mut Searches::default(), &settings, &plain, &asked)?;
+    let Some(found) = found else { return Ok(None) };
     let picker = code.functions[found.chosen.site.0 as usize].number;
     let Trace { constants, in_source, mut texts, shared, unwatched, look, stopped, .. } = trace;
-    let mut code = code;
     join_copies(&mut code, &mut texts, Some(picker));
     let mut trace = Trace { code: &code, host, size, constants, in_source, texts, shared, unwatched, look, stopped };
     let most = if found.is_plain { asked.plain_steps } else { asked.steps };
-    let asked = passes::Asked { standard, silent, most, most_formulas, scopes, in_text };
-    passes::lift(&mut trace, &settings, &plain, found, &asked).map(Some)
+    let asked = passes::Asked { standard, silent, most, most_formulas, scopes, in_text, position: None };
+    let (all, mut lifted, _) = passes::lift(&mut trace, &settings, &plain, found, None, &asked, None)?;
+    lifted.programs = programs;
+    Ok(Some((all, lifted)))
 }
 /// A trace to walk through once more as it is: its code, in which copies of a function are one, and the rest of it.
 /// `picker`: the function with the dispatcher, by its number

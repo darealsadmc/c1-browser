@@ -2,10 +2,8 @@
 // The position is then at the same entry, or under the same name, but of another object.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { programOf, vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 const [INPUT, SET, LESS, ADD, IF, CALL, END, SUB, RET, MUL] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
@@ -53,13 +51,12 @@ const factorial = (n) => (n < 2 ? 1 : n * factorial(n - 1));
 for (const [name, form] of Object.entries(FORMS)) {
   test(`a position in memory that is new for each call: ${name}`, { skip }, async () => {
     const [records] = await traceOf(vm(form)(4, 3));
-    const choice = await chooseVm(records, resultOf);
+    const found = await vmOf(records);
     // The address to go back to lies in the memory of the program, which could write over it.
-    assert.equal(readingOf(choice).state, 'assumed');
-    assert.match(readingOf(choice).assumed.join(), /address to go back to/);
-    const { lifted, explained } = choice.chosen;
-    assert.equal(explained.score.stepsExplained, lifted.steps.length);
-    const { code, params } = decompile(lifted, explained);
+    assert.equal(found.reading.state, 'assumed');
+    assert.match(found.reading.assumed.join(), /address to go back to/);
+    assert.equal(found.about.score.stepsExplained, found.about.score.steps);
+    const { code, params } = programOf(found);
     const program = new Function(`return ${code}`)();
     for (const [a, b] of [[5, 2], [1, 6], [2, 2]]) // prettier-ignore
       assert.equal(program(...params.map(({ value }) => ({ 4: a, 3: b })[value] ?? (form.made === '[]' ? [] : {}))), factorial(a) + factorial(b), code); // prettier-ignore
@@ -99,13 +96,12 @@ const STARTED = (a, b) => `(function (d) {
 
 test('an interpreter that starts itself with new memory gives functions', { skip }, async () => {
   const [records] = await traceOf(STARTED(4, 3));
-  const choice = await chooseVm(records, resultOf);
+  const found = await vmOf(records);
   // What the memory of each function begins with was the same each time, and nothing proves that it is constant.
-  assert.equal(readingOf(choice).state, 'assumed');
-  const { lifted, explained } = choice.chosen;
-  assert.ok(lifted.runs.length > 5);
-  assert.equal(explained.score.stepsExplained, lifted.steps.length);
-  const { code, params } = decompile(lifted, explained);
+  assert.equal(found.reading.state, 'assumed');
+  assert.ok(found.runs > 5);
+  assert.equal(found.about.score.stepsExplained, found.about.score.steps);
+  const { code, params } = programOf(found);
   assert.match(code, /const f20 = function/);
   const program = new Function(`return ${code}`)();
   const given = params.map(({ value }) => ({ 4: 5, 3: 2 })[value] ?? (typeof value === 'number' ? value : {}));

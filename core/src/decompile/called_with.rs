@@ -1,0 +1,359 @@
+//! Where a function of the program finds its values when it begins: what it is called with, what it makes for itself
+//! and what it shares with others. A rule counts only if it holds in every run of the function. The same as
+//! `Beginning` in src/guests.js.
+
+use crate::formula::text::quoted;
+use crate::formula::{Formulas, F};
+use crate::instructions::beginning::Beginning;
+use crate::instructions::fixed::id_of;
+use crate::instructions::guests::AllGuests;
+use crate::instructions::ways::{entry_of, way_to};
+use crate::lifted::{is_it, Key, Lifted, Place};
+use crate::value::{number_of_text, text_of_number, Val};
+use std::collections::{BTreeMap, HashMap};
+
+/// What one run found somewhere
+#[derive(Clone, Copy, Debug)]
+pub struct Found {
+    /// The number of its beginning
+    pub start: usize,
+    pub run: usize,
+    pub v: Val,
+    /// Where it lay, if that is known
+    pub place: Option<Place>,
+}
+/// What the functions around this one call the same thing
+pub type Around<'a> = Box<dyn FnMut(&mut Formulas, &[Found]) -> Option<String> + 'a>;
+
+/// What else is known about a place that is asked for
+#[derive(Default)]
+pub struct Asked<'a> {
+    /// Which entry of its list it is
+    pub at: Option<f64>,
+    /// Where it lay in each run
+    pub places: &'a [Option<Place>],
+}
+pub struct CalledWith<'a> {
+    lifted: &'a Lifted,
+    starts: &'a [Beginning],
+    guests: &'a AllGuests<'a>,
+    around: Around<'a>,
+    /// Which argument -> its name in the code
+    pub taken: BTreeMap<usize, String>,
+    /// Names of what may be an argument, or something else that was the same as it each time
+    pub guessed: Vec<String>,
+    /// Names of the lists that the last answer speaks of
+    pub uses: Vec<String>,
+    /// The numbers of an object in the runs -> its name in this function
+    names: HashMap<Vec<u32>, String>,
+    /// A run and the number of an object in it -> where it lies, or nothing while its entries are written down
+    places: HashMap<(usize, u32), Option<Option<Place>>>,
+}
+/// The entries of an object when a run began, by the names that it has there
+struct Content {
+    start: usize,
+    run: usize,
+    id: u32,
+    order: Vec<Key>,
+    entries: HashMap<Key, Val>,
+}
+
+fn quote(text: &str) -> String {
+    quoted(&text.encode_utf16().collect::<Vec<_>>())
+}
+fn ids_of(values: impl IntoIterator<Item = Option<Val>>) -> Option<Vec<u32>> {
+    values.into_iter().map(|v| v.and_then(id_of)).collect()
+}
+fn is_same(all: &mut Formulas, a: Val, b: Val) -> bool {
+    is_it(all.settled(a), all.settled(b))
+}
+fn add(all: &mut Vec<String>, name: &str) {
+    if !all.iter().any(|one| one == name) {
+        all.push(name.to_owned());
+    }
+}
+fn is_number(key: &str) -> bool {
+    !key.is_empty() && key.bytes().all(|c| c.is_ascii_digit())
+}
+
+impl<'a> CalledWith<'a> {
+    /// `lists`: those that have a name in this function
+    pub fn new(
+        all: &mut Formulas,
+        lifted: &'a Lifted,
+        starts: &'a [Beginning],
+        guests: &'a AllGuests<'a>,
+        around: Around<'a>,
+        lists: &[(String, F)],
+    ) -> Self {
+        let (taken, names, places) = (BTreeMap::new(), HashMap::new(), HashMap::new());
+        let mut one =
+            Self { lifted, starts, guests, around, taken, guessed: Vec::new(), uses: Vec::new(), names, places };
+        for (name, f) in lists {
+            if let Some(ids) = ids_of(one.values_of(all, *f)) {
+                one.names.entry(ids).or_insert_with(|| name.clone());
+            }
+        }
+        one
+    }
+    pub fn values_of(&self, all: &mut Formulas, f: F) -> Vec<Option<Val>> {
+        self.starts.iter().map(|start| start.value(all, self.lifted, f)).collect()
+    }
+    pub fn places_of(&self, all: &mut Formulas, f: F) -> Vec<Option<Place>> {
+        self.starts.iter().map(|start| start.place(all, self.lifted, f)).collect()
+    }
+    /// The text of what stands for these values, one for each run, where a place of the function has the name `name`
+    pub fn found(&mut self, all: &mut Formulas, values: &[Option<Val>], name: &str, asked: &Asked) -> Option<String> {
+        self.uses.clear();
+        self.find(all, values, name, asked, true)
+    }
+    /// `name`: what an argument would be called. `is_named`: the place itself has this name.
+    fn find(
+        &mut self,
+        all: &mut Formulas,
+        values: &[Option<Val>],
+        name: &str,
+        asked: &Asked,
+        is_named: bool,
+    ) -> Option<String> {
+        let one = |(start, v): (usize, &Option<Val>)| {
+            let place = asked.places.get(start).copied().flatten();
+            Some(Found { start, run: self.starts[start].run, v: (*v)?, place })
+        };
+        let known: Vec<Found> = values.iter().enumerate().filter_map(one).collect();
+        if known.is_empty() {
+            return Some("undefined".into());
+        }
+        let own = is_named.then_some(name);
+        let is_this = known.iter().all(|one| {
+            let this = self.given(one.run).first().copied().and_then(id_of);
+            this.is_some() && id_of(one.v) == this
+        });
+        if !is_this && self.guests.is_set_up(all, &known.iter().map(|one| (one.run, one.v)).collect::<Vec<_>>()) {
+            if let Some(list) = self.own_list(all, &known, own, true) {
+                return Some(list);
+            }
+        }
+        let outside = self.argument(all, &known, name, asked.at).or_else(|| match self.constant(all, &known) {
+            Some((text, true)) => Some(text),
+            // Where it lies says more than that it was the same each time.
+            Some((text, false)) => self.entry(all, &known).or_else(|| Some(format!("{text} /* assumed */"))),
+            None => self.outside(all, &known),
+        });
+        outside.or_else(|| if is_this { Some("this".into()) } else { self.own_list(all, &known, own, false) })
+    }
+    /// What the call gave that started a run, `this` first
+    fn given(&self, run: usize) -> &'a [Val] {
+        self.lifted.runs[run].values.as_deref().unwrap_or(&[])
+    }
+    fn argument(&mut self, all: &mut Formulas, known: &[Found], name: &str, at: Option<f64>) -> Option<String> {
+        // A number of the interpreter's own code is no argument, even if it was the same each time.
+        if known.iter().all(|one| one.place.is_some_and(|place| self.guests.is_own_number(place))) {
+            return None;
+        }
+        let most = known.iter().map(|one| self.given(one.run).len()).max()?;
+        let mut fitting = Vec::new();
+        for k in 1..most {
+            if known.iter().all(|one| self.given(one.run).get(k).is_some_and(|v| is_same(all, *v, one.v))) {
+                fitting.push(k);
+            }
+        }
+        // The entry of a list of arguments is that argument; elsewhere it has to be clear which one it is.
+        #[allow(clippy::float_cmp, reason = "it is a number of an argument")]
+        let own = fitting.iter().copied().find(|k| at.is_some_and(|at| at + 1.0 == *k as f64));
+        let k = own.or(if let [one] = fitting[..] { Some(one) } else { None })?;
+        // An object is no coincidence, and two values that both fit are none either, unless the interpreter was seen to
+        // calculate one: a counter can be the same as an argument in each recorded call.
+        let first = known[0].v;
+        let is_worked_out = |one: &Found| one.place.is_some_and(|place| self.guests.is_worked_out(place));
+        let is_chance = known.iter().all(|one| is_same(all, one.v, first)) || known.iter().any(is_worked_out);
+        if !first.is_ref() && is_chance {
+            add(&mut self.guessed, name);
+        }
+        Some(self.taken.entry(k).or_insert_with(|| name.to_owned()).clone())
+    }
+    /// A plain value that was the same each time, and whether something says why
+    fn constant(&self, all: &mut Formulas, known: &[Found]) -> Option<(String, bool)> {
+        let v = all.settled(known[0].v);
+        if v.is_ref() || v.is_other() || !known.iter().all(|one| is_same(all, one.v, v)) {
+            return None;
+        }
+        let is_said = |one: &Found| {
+            let set_up = &self.lifted.runs[one.run].set_up;
+            set_up.iter().any(|(place, held)| Some(*place) == one.place && held.is_said)
+        };
+        let is_said = matches!(v, Val::Undefined) || known.iter().all(is_said);
+        let text = match v {
+            Val::Number(n) => text_of_number(n),
+            Val::Text(text) => quoted(all.texts.units(text)),
+            Val::Bool(is) => is.to_string(),
+            Val::Null => "null".into(),
+            _ => "undefined".into(),
+        };
+        Some((text, is_said))
+    }
+    /// `this.up.args[0]`: an entry of an object that was there before and that has a way to it
+    fn entry(&mut self, all: &mut Formulas, known: &[Found]) -> Option<String> {
+        let Some(Place::Entry(_, key)) = known[0].place else { return None };
+        let mut holders = Vec::new();
+        for one in known {
+            let id = match one.place {
+                Some(Place::Entry(id, name)) if name == key => id,
+                _ => return None,
+            };
+            // One that only a variable holds is not looked for, as in JavaScript.
+            let cells = self.starts[one.start].initial.places.iter();
+            let cells = cells.filter(|(place, _)| !matches!(place, Place::Variable(_))).map(|(_, v)| v);
+            let v = self.given(one.run).iter().chain(cells).copied().find(|v| id_of(*v) == Some(id));
+            holders.push(v.map(|v| Found { v, place: None, ..*one }));
+        }
+        let holders: Vec<Found> = holders.into_iter().collect::<Option<_>>()?;
+        if self.guests.is_set_up(all, &holders.iter().map(|one| (one.run, one.v)).collect::<Vec<_>>()) {
+            return None;
+        }
+        Some(self.outside(all, &holders)? + &entry_of(all, key))
+    }
+    /// Something that a function around this one has a name for
+    fn outside(&mut self, all: &mut Formulas, known: &[Found]) -> Option<String> {
+        if !known.iter().all(|one| one.v.is_ref()) {
+            return None;
+        }
+        if let Some(guest) = self.guests.closure(known[0].v) {
+            if known.iter().all(|one| self.guests.closure(one.v) == Some(guest)) {
+                return Some(self.guests.all[guest].name.clone());
+            }
+        }
+        (self.around)(all, known).or_else(|| self.of_this(all, known))
+    }
+    /// `this.stack`, where the interpreter runs as a function of its own memory
+    fn of_this(&self, all: &mut Formulas, known: &[Found]) -> Option<String> {
+        let mut ways = known.iter().map(|one| {
+            let this = id_of(*self.given(one.run).first()?)?;
+            let cells = &self.starts[one.start].initial.places;
+            Some(way_to(all, id_of(one.v)?, &[("this".into(), this)], cells)?.text)
+        });
+        let first = ways.next()??;
+        ways.all(|way| way.as_ref() == Some(&first)).then_some(first)
+    }
+    fn content(&self, one: &Found) -> Option<Content> {
+        let id = id_of(one.v)?;
+        let mut content = Content { start: one.start, run: one.run, id, order: Vec::new(), entries: HashMap::new() };
+        let start = &self.starts[one.start];
+        // Entries that no instruction read, but that a call was seen to put there, or `[a, b, c]` had no first one
+        let put = self.lifted.runs[one.run].set_up.iter().map(|(place, held)| (*place, held.v));
+        let read = start.order.iter().filter_map(|place| Some((*place, *start.initial.places.get(place)?)));
+        for (place, v) in put.filter(|_| self.lifted.arrays.contains(&id)).chain(read) {
+            if let Place::Entry(holder, key) = place {
+                if holder == id && content.entries.insert(key, v).is_none() {
+                    content.order.push(key);
+                }
+            }
+        }
+        Some(content)
+    }
+    fn is_arguments(&self, all: &mut Formulas, one: &Content) -> bool {
+        let given = self.given(one.run);
+        one.order.iter().all(|key| {
+            let v = one.entries[key];
+            let text = key_text(all, *key);
+            if text == "length" {
+                return is_same(all, v, Val::Number(given.len() as f64 - 1.0));
+            }
+            let n = number_of_text(&text) + 1.0;
+            let is_index = n >= 0.0 && n.fract() == 0.0 && n < given.len() as f64;
+            is_same(all, v, if is_index { given[n as usize] } else { Val::Undefined })
+        })
+    }
+    /// A list or object that did not exist before the call, or that was set up as if it did not. `own`: its name
+    fn own_list(&mut self, all: &mut Formulas, known: &[Found], own: Option<&str>, is_set_up: bool) -> Option<String> {
+        let is_new = |one: &Found| {
+            let newest = self.lifted.runs[one.run].newest;
+            id_of(one.v).zip(newest).is_some_and(|(id, newest)| id > newest)
+        };
+        if !is_set_up && !known.iter().all(is_new) {
+            return None;
+        }
+        // The same object is not written down twice.
+        let ids = ids_of(known.iter().map(|one| Some(one.v)))?;
+        let name = self.names.get(&ids);
+        if let Some(name) = name.filter(|name| Some(name.as_str()) != own) {
+            add(&mut self.uses, name);
+            return Some(name.clone());
+        }
+        // Not in one run either: there it would be two objects then.
+        let places = || known.iter().zip(&ids).map(|(one, id)| ((one.run, *id), Some(one.place)));
+        if places().any(|(object, place)| self.places.get(&object).is_some_and(|other| *other != place)) {
+            return None;
+        }
+        self.places.extend(places().map(|(object, _)| (object, None))); // What lies in itself would have no end.
+        let text = self.content_of(all, known);
+        self.places.extend(places());
+        text
+    }
+    fn content_of(&mut self, all: &mut Formulas, known: &[Found]) -> Option<String> {
+        let contents: Vec<Content> = known.iter().map(|one| self.content(one)).collect::<Option<_>>()?;
+        let is_any = contents.iter().any(|one| !one.order.is_empty());
+        if is_any && contents.iter().all(|one| self.is_arguments(all, one)) {
+            return Some("[...arguments]".into());
+        }
+        let length = Key::Name(all.word("length"));
+        let mut keys: Vec<Key> = Vec::new();
+        for key in contents.iter().flat_map(|one| &one.order).filter(|key| **key != length) {
+            if !keys.contains(key) {
+                keys.push(*key);
+            }
+        }
+        if id_of(known[0].v).is_some_and(|id| self.lifted.arrays.contains(&id)) {
+            // `list.pop` is there in every list.
+            let is_method = |all: &mut Formulas, key: Key, v: Val| {
+                let kind = id_of(v).and_then(|id| self.lifted.kinds.get(&id));
+                kind.is_some_and(|one| all.is_word(one.what, "native") && all.written(one.about) == key_text(all, key))
+            };
+            let mut put = Vec::new();
+            for key in keys {
+                let mut there = contents.iter().filter_map(|one| one.entries.get(&key));
+                if there.any(|v| !is_method(all, key, *v)) {
+                    put.push(key);
+                }
+            }
+            let mut list = Vec::new();
+            for n in 0..put.len() {
+                let key = Key::Index(n as u32);
+                list.push(if put.contains(&key) { self.entry_at(all, &contents, key) } else { None });
+            }
+            return Some(format!("[{}]", list.into_iter().collect::<Option<Vec<_>>>()?.join(", ")));
+        }
+        // What the interpreter put into a new memory before the program began. Its handlers are not the program's:
+        // calls of a handler were followed.
+        let is_handler = |v: &Val| id_of(*v).is_some_and(|id| self.lifted.handlers.contains(&id));
+        keys.retain(|key| !contents.iter().filter_map(|one| one.entries.get(key)).all(is_handler));
+        let mut entries = Vec::new();
+        for key in keys {
+            let text = key_text(all, key);
+            let entry = self.entry_at(all, &contents, key);
+            entries.push(entry.map(|entry| format!("{}: {entry}", if is_number(&text) { text } else { quote(&text) })));
+        }
+        let entries = entries.into_iter().collect::<Option<Vec<_>>>()?;
+        Some(if entries.is_empty() { "{}".into() } else { format!("{{ {} }}", entries.join(", ")) })
+    }
+    fn entry_at(&mut self, all: &mut Formulas, contents: &[Content], key: Key) -> Option<String> {
+        let (mut values, mut places) = (vec![None; self.starts.len()], vec![None; self.starts.len()]);
+        for one in contents {
+            values[one.start] = one.entries.get(&key).copied();
+            places[one.start] = Some(Place::Entry(one.id, key));
+        }
+        let text = key_text(all, key);
+        let name = if is_number(&text) { format!("a{text}") } else { "a".into() };
+        self.find(all, &values, &name, &Asked { at: None, places: &places }, false)
+    }
+    /// How many arguments the function has
+    pub fn count(&self) -> usize {
+        self.taken.keys().next_back().copied().unwrap_or(0)
+    }
+}
+fn key_text(all: &mut Formulas, key: Key) -> String {
+    match key {
+        Key::Index(n) => n.to_string(),
+        Key::Name(name) => all.written(name),
+    }
+}

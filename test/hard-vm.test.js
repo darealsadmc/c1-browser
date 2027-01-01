@@ -2,11 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { hard } from '../bench/hard-vm.js';
-import { decompile } from '../src/decompile.js';
-import { explain } from '../src/explain.js';
-import { lift } from '../src/lift.js';
-import { opcodeTable } from '../src/operands.js';
-import { text } from '../src/formula.js';
+import { programOf, unrunVm } from './analysis.js';
 import { run, skip } from './hook.js';
 
 const SEEN = { name: 'chrome', list: [5, 9, 1000] };
@@ -26,24 +22,21 @@ for (const seed of [3, 4, 10]) {
       const { source, expected, opcode } = hard(seed);
       const { recording, result } = await run(source(SEEN), true, null, ['--steps=all']);
       assert.equal(result, String(expected(SEEN)));
-      const lifted = lift(recording.records);
-      const explained = explain(lifted);
+      const vm = await unrunVm(recording.records);
+      const table = new Map(vm.opcodes(1).map((row) => [row.opcode, row]));
       assert.deepEqual(
-        [...explained.opcodes.values()].filter((o) => !o.explained).map((o) => o.opcode),
+        [...table.values()].filter((row) => !row.explained).map((row) => row.opcode),
         [],
       );
 
       // The key is found and is no part of what an opcode does.
-      assert.equal(explained.operands.keys.size, 1);
-      const [key] = explained.operands.keys;
-      const table = new Map(opcodeTable(explained).map((o) => [o.opcode, o]));
-      for (const o of table.values()) {
-        for (const w of o.ways) for (const e of w.effects) assert.ok(!text(e.f).includes(key), text(e.f));
-      }
+      const keys = vm.meta.roles.filter((one) => one.role === 'key');
+      assert.equal(keys.length, 1);
+      for (const { ways } of table.values()) for (const way of ways) assert.ok(!way.includes(keys[0].slot), way);
       assert.equal(table.get(opcode.GET).ways.length, 1);
       assert.equal(table.get(opcode.MATH).ways.length, 3);
 
-      const { code, functions, params } = decompile(lifted, explained);
+      const { code, functions, params } = programOf(vm);
       assert.equal(functions, 1);
       assert.equal(params.length, 1);
       assert.match(code, /0x1000193/);
