@@ -32,3 +32,10 @@ const ALL = 'const sum = (...all) => all.length * 100 + all[0] + all[1];';
 reads('r[t] = sum(3, ...x);', ALL, IS_RIGHT);
 reads('r[t] = sum(...x);', ALL, IS_RIGHT);
 reads('const own = [1, ...x]; r[t] = own[2] * y + own.length;', '', IS_RIGHT);
+
+// #516: a list that the instruction made and put into another one
+const AWAY = 'x[0] = mk(y); x[0].pop(); x[0].pop(); x[0].push(4); r[t] = x[0].join();';
+const KEPT = 'const l = mk(y); const a = l.pop(), b = l.pop(); l.push(a, b); r[t] = l.join();';
+const EACH = 'function mk(n) { const l = []; [1, 2, 3].forEach((i) => { if (i <= n) l.push(i * 2); }); return l; }';
+reads(AWAY, EACH, IS_RIGHT);
+reads(KEPT, EACH, IS_RIGHT);

@@ -38,6 +38,9 @@ pub struct Places<'a> {
     can_be_lists: HashMap<F, bool>,
     inputs: HashMap<F, Rc<[F]>>,
     length: F,
+    /// The lists that the instruction at hand makes, and the places that it finds
+    made_now: HashSet<F>,
+    found: HashSet<F>,
 }
 
 /// Whether this is a name and no index: `l['5']` is `l[5]`.
@@ -109,7 +112,8 @@ impl<'a> Places<'a> {
         let length = all.constant(length);
         let (moving, lists) = (HashSet::new(), HashSet::new());
         let (can_be_lists, inputs) = (HashMap::new(), HashMap::new());
-        Self { all, own, shared, shows_same, moving, lists, can_be_lists, inputs, length }
+        let (made_now, found) = (HashSet::new(), HashSet::new());
+        Self { all, own, shared, shows_same, moving, lists, can_be_lists, inputs, length, made_now, found }
     }
     /// Notes which variables get a list that can have another name: any value but a new list. And which places hold
     /// lists: the program uses an entry of what is there, or makes it one, or copies it from such a place or to one.
@@ -229,13 +233,39 @@ impl<'a> Places<'a> {
             0
         }
     }
+    /// An instruction is put in order: it makes these calls, which have these names then. What it finds in a place is no
+    /// list that it makes itself. `formulas`: all of its own, which speak of the places as it finds them
+    pub fn begins(&mut self, calls: &[F], names: &[F], formulas: impl IntoIterator<Item = F>) {
+        self.ends();
+        // #516
+        if !crate::repairs::are_on() {
+            return;
+        }
+        self.made_now =
+            calls.iter().zip(names).filter(|(f, _)| self.all.is_new_list(**f)).map(|(_, name)| *name).collect();
+        if self.made_now.is_empty() {
+            return;
+        }
+        for f in formulas {
+            for place in self.inputs(f).iter().copied() {
+                if !self.all.within(place).into_iter().any(|g| self.all.is(g, Kind::RESULT)) {
+                    self.found.insert(place);
+                }
+            }
+        }
+    }
+    pub fn ends(&mut self) {
+        self.made_now.clear();
+        self.found.clear();
+    }
     /// Whether two formulas can stand for the same list
     pub fn is_one_list(&self, a: F, b: F) -> bool {
         if a == b {
             return true;
         }
         let is_apart = |f| self.all.makes_list(f) || self.own.contains(&f);
-        if is_apart(a) || is_apart(b) {
+        let is_later = |new, found| self.made_now.contains(&new) && self.found.contains(&found);
+        if is_apart(a) || is_apart(b) || is_later(a, b) || is_later(b, a) {
             return false;
         }
         let are_variables = self.all.is(a, Kind::VAR) && self.all.is(b, Kind::VAR);
