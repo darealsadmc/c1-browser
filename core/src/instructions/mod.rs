@@ -195,8 +195,8 @@ fn worked_out(all: &mut Formulas, f: F, here: &mut Here) -> Agreed {
 /// The way as it was recorded. Whether two places of one list were the same was the same each time in some ways, and the
 /// formulas are only right for that answer. So it is a condition of the way like any other.
 fn known_of(all: &mut Formulas, fixed: &mut Fixed, at: Id, w: &explain::Way) -> Known {
-    let split = |f: F| w.split.iter().any(|(g, _)| *g == f);
-    let asked = w.conditions.iter().map(|(f, answer)| Asked { f: *f, answer: *answer, is_place: split(*f) });
+    let places: Vec<F> = w.split.iter().map(|(f, _)| *f).filter(|f| all.is(*f, Kind::SAME)).collect();
+    let asked = w.conditions.iter().map(|(f, answer)| Asked { f: *f, answer: *answer, is_place: places.contains(f) });
     let assumed = w.assumes.iter().map(|(f, answer)| Asked { f: *f, answer: *answer, is_place: true });
     let calls = w.calls.iter().zip(&w.marks).map(|(f, marks)| Call { f: *f, place: None, marks: *marks });
     let calls: Vec<Call> = calls.collect();
@@ -370,6 +370,9 @@ fn went_by(all: &mut Formulas, w: &Known, s: &Stretch, here: &mut Here) -> bool 
     };
     // Two operands name one place, or two, as they did in this way.
     let mut is_as_before = |f: F, answer: bool| {
+        if !all.is(f, Kind::SAME) {
+            return all.evaluate(f, here).is_some_and(|v| (v.is_ref() || all.texts.truth(v)) == answer);
+        }
         let (Some(a), Some(b)) = (all.part(f, 0), all.part(f, 1)) else { return false };
         match (all.evaluate(a, here), all.evaluate(b, here)) {
             (Some(a), Some(b)) => is_one_place(all, a, b) == answer,

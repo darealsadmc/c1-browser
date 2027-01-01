@@ -67,6 +67,11 @@ const FORMS = {
     `const B = [${PROGRAM.map((n) => n ^ 77)}];`,
     'if (B[i] < 256) B[i] = (B[i] ^ 77) + 256; return B[i] - 256;',
   ],
+  // Two ways from the number that picks a handler to the program
+  'decoded where it lies, and given back before it is stored': [
+    `const B = new Uint8Array([${PROGRAM.map((n) => n ^ 77)}]), seen = [];`,
+    'if (seen[i]) return B[i]; const v = B[i] ^ 77; B[i] = v; seen[i] = true; return v;',
+  ],
 };
 for (const [name, [setup, read]] of Object.entries(FORMS))
   test(`a program that is remembered in ${name}`, { skip }, async () => {
@@ -74,6 +79,43 @@ for (const [name, [setup, read]] of Object.entries(FORMS))
     assert.equal(state, 'checked', why.join('; '));
     // Nothing of how the program is read stays in it.
     assert.doesNotMatch(code, /stopped|unexplained|if |73244475/, code);
+    assert.ok(code.split('\n').length <= 13, code);
+  });
+
+for (const [name, isClear] of Object.entries({
+  'its end': (i) => i >= 20,
+  'an end with two numbers for one handler, one of them 99': (i) => i >= 16,
+  'its beginning': (i) => i < 4,
+}))
+  test(`a program that is decoded where it lies, but for ${name}`, { skip }, async () => {
+    const script = vm(
+      `const B = [${PROGRAM.map((n, i) => (isClear(i) ? n : n ^ 77))}], seen = []; const isClear = ${isClear};`,
+      'if (!isClear(i) && !seen[i]) { B[i] ^= 77; seen[i] = true; } return B[i];',
+    );
+    const { state, why, code } = await readingFor(script);
+    assert.equal(state, 'checked', why.join('; '));
+    assert.doesNotMatch(code, /stopped|unexplained/, code);
+  });
+
+// Nothing is remembered here, and the address alone decides whether a number is decoded.
+const isOperand = PROGRAM.map(() => true);
+for (let i = 0; i < PROGRAM.length; i += [1, 2, 3, 7].includes(PROGRAM[i]) ? 2 : 1) isOperand[i] = false;
+const HALF = {
+  'all numbers': vm(
+    `const B = [${PROGRAM.map((n, i) => (i < 20 ? n ^ 77 : n))}];`,
+    'return i < 20 ? B[i] ^ 77 : B[i];',
+  ),
+  'the operands': vm(
+    `const B = [${PROGRAM.map((n, i) => (i < 20 && isOperand[i] ? n ^ 77 : n))}];
+    const operand = () => (p < 20 ? B[p++] ^ 77 : B[p++]);`,
+    'return B[i];',
+  ).replace(/next\(\)(?=;|\] =|\]\);)/g, 'operand()'),
+};
+for (const [name, script] of Object.entries(HALF))
+  test(`${name} of a program are decoded in one half of it only`, { skip }, async () => {
+    const { state, why, code } = await readingFor(script);
+    assert.equal(state, 'checked', why.join('; '));
+    assert.doesNotMatch(code, /stopped|unexplained|if /, code);
     assert.ok(code.split('\n').length <= 13, code);
   });
 

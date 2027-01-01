@@ -76,7 +76,7 @@ impl Lift<'_> {
             let At::Variable(name) = name else { return false };
             Some(name) == pc || moved.is_some_and(|(moved, _)| moved == name)
         };
-        let (conditions, path) = self.conditions(s, next);
+        let (conditions, path, of_address) = self.conditions(s, next);
         let mut effects = Vec::new();
         let stretch = self.stretch();
         let mut writes: Vec<(At, Write)> = stretch.writes.iter().map(|(at, w)| (at, *w)).collect();
@@ -126,7 +126,8 @@ impl Lift<'_> {
             let (low, is_handler, is_unnamed, is_seen) = (None, false, false, Seen::No);
             effects.insert(0, lifted::Write { place, target, f, v, low, since, is_handler, is_unnamed, is_seen });
         }
-        let aliases = self.aliases(s, next);
+        let mut aliases = self.aliases(s, next);
+        aliases.extend(of_address);
         let calls = self.calls(s, next);
         let to = (next != NONE).then(|| {
             let goal = self.goal_of(s, next);
@@ -175,9 +176,12 @@ impl Lift<'_> {
             self.counter = self.held.get(&name).map(|v| v * by);
         }
     }
-    // What was asked, and the name of the way that the answers make.
-    fn conditions(&mut self, s: &mut State, next: N) -> (Vec<(F, bool)>, Id) {
+    // What was asked, the name of the way that the answers make, and what was asked about the address alone. That has one
+    // answer at each address, so it makes no way of its own, unless the formulas are others for another answer:
+    // `p < 20 ? C[p] ^ 77 : C[p]`.
+    fn conditions(&mut self, s: &mut State, next: N) -> (Vec<(F, bool)>, Id, Vec<Alias>) {
         let mut taken: Vec<(F, bool)> = Vec::new();
+        let mut of_address: Vec<Alias> = Vec::new();
         let mut path = String::new();
         let asked = self.stretch().conditions.clone();
         for Asked { node, outcome, mark } in asked {
@@ -185,7 +189,12 @@ impl Lift<'_> {
                 continue;
             }
             let f = self.formula(s, node, next, 0);
-            if !self.all.walk(f).into_iter().any(|part| ATOMS.contains(&self.all.kind(part))) {
+            let kinds: Vec<Kind> = self.all.walk(f).into_iter().map(|part| self.all.kind(part)).collect();
+            if !kinds.iter().any(|kind| ATOMS.contains(kind)) {
+                let is_new = !of_address.iter().any(|one| one.f == f);
+                if is_new && kinds.contains(&Kind::PC) && !kinds.contains(&Kind::HERE) {
+                    of_address.push(Alias { f, answer: outcome, is_over: false, is_read: false, is_of_address: true });
+                }
                 continue;
             }
             if !taken.is_empty() {
@@ -195,7 +204,7 @@ impl Lift<'_> {
             path.push_str(if outcome { "true" } else { "false" });
             taken.push((f, outcome));
         }
-        (taken, self.all.word(&path))
+        (taken, self.all.word(&path), of_address)
     }
     fn text_of_mark(&mut self, s: &mut State, mark: Mark) -> String {
         let place = |(code, offset): (u32, u32)| format!("{}:{offset}", s.code.functions[code as usize].number);
@@ -231,9 +240,15 @@ impl Lift<'_> {
             match all.iter_mut().find(|(other, _)| *other == f) {
                 Some((_, known)) => {
                     let (was_over, was_read) = (known.is_over, known.is_read);
-                    *known = Alias { f, answer, is_over: is_over || was_over, is_read: is_read || was_read };
+                    *known = Alias {
+                        f,
+                        answer,
+                        is_over: is_over || was_over,
+                        is_read: is_read || was_read,
+                        is_of_address: false,
+                    };
                 }
-                None => all.push((f, Alias { f, answer, is_over, is_read })),
+                None => all.push((f, Alias { f, answer, is_over, is_read, is_of_address: false })),
             }
         }
         all.into_iter().map(|(_, alias)| alias).collect()
@@ -413,8 +428,8 @@ impl Lift<'_> {
             };
             is_it |= is_asked;
             // A program that is decoded where it lies is in the same list as the notes: `(C[i] ^ 77) === 99` asks for the
-            // number, and not whether it was decoded.
-            if is_asked && s.is_decoded(node.cell, seen.iter().copied()) {
+            // number, and not whether it was decoded. So does `C[i] === 99` where an entry needs no decoding.
+            if is_asked && (s.is_decoded(node.cell, seen.iter().copied()) || s.is_in_the_clear(&node)) {
                 return false;
             }
             if is_asked || node.op == Op::Const || !seen.insert(n) {

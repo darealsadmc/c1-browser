@@ -70,7 +70,7 @@ pub fn lift(
     let mut chosen = Chosen {
         places: one.places.iter().copied().collect(),
         checks: one.checks.clone(),
-        path: one.path.clone(),
+        paths: one.paths.clone(),
         heads: one.heads.clone(),
         is_kept,
         is_pausing,

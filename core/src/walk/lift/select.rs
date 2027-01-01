@@ -45,17 +45,9 @@ impl Lift<'_> {
         if !self.chosen.places.contains(&(kind, self.site(s))) {
             return false;
         }
-        let mut read = value;
-        for n in self.chosen.path.iter() {
-            let args = s.nodes.args(read);
-            read = args.get(*n as usize).copied().unwrap_or(NONE);
-            if read == NONE {
-                return false;
-            }
-        }
-        if s.nodes.get(read).op != Op::Cell || !is_memory(s, read) {
-            return false;
-        }
+        let part = |node: N, n: &u32| s.nodes.args(node).get(*n as usize).copied().filter(|part| *part != NONE);
+        let mut ends = self.chosen.paths.iter().filter_map(|path| path.iter().try_fold(value, part));
+        let Some(read) = ends.find(|read| is_memory(s, *read)) else { return false };
         let Unit { program, address } = self.unit_at(s, read);
         let object = s.v(s.nodes.arg(read, 0));
         if let (Program::Pieces(_), Some(id)) = (program, s.id_of(object)) {

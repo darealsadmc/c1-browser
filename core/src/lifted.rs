@@ -130,7 +130,8 @@ pub enum Ends {
     Returns(F),
     Open,
 }
-/// `===` of two places, asked because an instruction wrote to one and used the other
+/// `===` of two places, asked because an instruction wrote to one and used the other. Or a question that the script asked
+/// about the address alone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Alias {
     pub f: F,
@@ -139,6 +140,8 @@ pub struct Alias {
     pub is_over: bool,
     /// One of them was read.
     pub is_read: bool,
+    /// It was about the address alone.
+    pub is_of_address: bool,
 }
 /// Something that is a step at its place among the calls of a stretch
 #[derive(Clone, Copy, Debug)]

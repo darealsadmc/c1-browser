@@ -188,7 +188,8 @@ fn opcode(s: &mut State, v: Val) -> Opcode {
 }
 struct Way {
     path: Path,
-    keys: Set<u64>, // The addresses that were read this way
+    keys: Set<u64>,          // The addresses that were read this way
+    lists: Ordered<Program>, // And what was read at them
     fetch: Option<Site>,
     rewritten: u64, // How often what is read there had been written since the last choice
 }
@@ -374,7 +375,13 @@ impl Chooser {
         self.opcodes.insert(opcode(s, s.v(value)));
         for (node, path) in reads {
             let at = self.ways.iter().position(|way| way.path == *path).unwrap_or_else(|| {
-                self.ways.push(Way { path: *path, keys: Set::default(), fetch: None, rewritten: 0 });
+                self.ways.push(Way {
+                    path: *path,
+                    keys: Set::default(),
+                    lists: Ordered::default(),
+                    fetch: None,
+                    rewritten: 0,
+                });
                 self.ways.len() - 1
             });
             let way = &mut self.ways[at];
@@ -383,8 +390,11 @@ impl Chooser {
             way.fetch = (code > 0).then(|| (code - 1, offset - 1));
             let written = changed.get(&s.nodes.get(*node).cell);
             way.rewritten += written.is_some_and(|time| *time > self.last) as u64;
-            for one in lists_of(s, *node) {
+            for (n, one) in lists_of(s, *node).enumerate() {
                 self.lists.add(one);
+                if n == 0 {
+                    way.lists.add(one);
+                }
             }
         }
         if self.count == 1 {
@@ -515,8 +525,9 @@ pub(super) struct Dispatch {
     pub places: Vec<(Kind, Site)>,
     pub count: u64,
     pub opcodes: usize,
-    /// The way from the number that picks to the program
-    pub path: Rc<[u32]>,
+    /// The way from the number that picks to the program, and behind it others that lead to the same program where
+    /// this one is not there: some of its numbers can be decoded and others not.
+    pub paths: Vec<Rc<[u32]>>,
     /// The bytecode that reads the program
     pub fetch: Option<Site>,
     pub heads: Vec<Site>,
@@ -741,6 +752,11 @@ impl Search {
             }
             moving.sort_by_key(|way| std::cmp::Reverse(length(way)));
             let Some(way) = asked.or(moving.first().copied()) else { continue };
+            let is_same =
+                |other: &&Way| other.path != way.path && way.lists.all.iter().any(|one| other.lists.has(*one));
+            let mut ways: Vec<&Way> = one.ways.iter().filter(is_same).collect();
+            ways.sort_by_key(|way| std::cmp::Reverse(length(way)));
+            ways.insert(0, way);
             let Some(checks) = (if n < self.sites.len() { self.checks_before(n) } else { Some(Vec::new()) }) else {
                 continue;
             };
@@ -750,7 +766,7 @@ impl Search {
                 places: one.places.all.clone(),
                 count: one.count,
                 opcodes: one.opcodes.len(),
-                path: self.paths.all[way.path as usize].clone(),
+                paths: ways.iter().map(|way| self.paths.all[way.path as usize].clone()).collect(),
                 fetch: way.fetch,
                 heads: sites(one.heads.as_deref().unwrap_or_default()),
                 passed: one.passed.all.iter().map(|heads| sites(heads)).collect(),
