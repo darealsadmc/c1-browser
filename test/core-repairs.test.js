@@ -50,6 +50,18 @@ const WITH_INPUT = {
   'filter() with an input': '[1, 5, 7].filter((v) => v > x)',
   'names that an input is in': "Object.keys({ ['k' + x]: 1 })",
   'a Set': 'new Set([x, 5])',
+  'a function in a function': '((v) => [...make(v)])(x)',
+  'a function that fills it': '[]; const fill = (v) => a.push(v); fill(4); fill(x)',
+  'a function of this moment': 'make(Date.now() % 9)',
+  'a function and a write behind it': 'make(4); a[0] = x',
+  'a loop': '[]; for (let i = 0; i < x; i++) a.push(7)',
+  'a loop in a function': '((n) => { const l = []; for (let i = 0; i < n; i++) l.push(i); return l; })(x)',
+  'a branch': '[4]; if (x > 3) a.push(7)',
+  'a function in a branch': '[4]; const add = () => a.push(7); if (x > 3) add()',
+  'shift() in a branch': '[4, 5]; if (x > 3) a.shift()',
+  'sort() in a branch': '[5, 4]; if (x > 3) a.sort()',
+  'delete in a branch': '[4, 5]; if (x > 3) delete a[1]',
+  'its length': '[4, 5, 6, 7, 8, 9, 1]; a.length = x',
 };
 const ASKED = { 'a Set': 'a.has(c[p++]) + 2' };
 // The variable that an instruction calls a function of
@@ -78,6 +90,16 @@ const OF_CODE = [
   '[4, 0, 5].filter(Boolean)',
   "Array.from('ab', (one) => one.charCodeAt(0))",
   '[...new Set([4, 5])]',
+  // What a function of the script makes, which the script itself calls (#636)
+  'make(4)',
+  '((v) => [...make(v), 6])(4)',
+  '((v) => Array.of(v, 5).slice())(4)',
+  '((v) => { const l = [0, 0]; l[v] = v; return l; })(1)',
+  '((k) => [1, 2].map((v) => v * k))(3)',
+  '((n) => { const l = []; for (let i = 0; i < n; i++) l.push(i * n); return l; })(3)',
+  '((v) => { const l = []; if (v > 3) l.push(1); return l; })(4)',
+  '[]; const fill = (v) => a.push(v); fill(4)',
+  '[]; for (let i = 0; i < 5; i++) a.push(7)',
 ];
 for (const made of OF_CODE)
   test(`${made} holds nothing but what the code says`, { skip }, async () => {
