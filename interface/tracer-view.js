@@ -107,9 +107,17 @@ const nameColumn = (app, tracer, rows) => {
   const text = (r) => (nameOf(r) ? marked(nameOf(r)) : '');
   return [{ key: 'name', title: 'Name', about: 'What a person or an agent called the handler. ? = nobody else has agreed', width: '110px', from: 600, value: text }];
 }; // prettier-ignore
-// What was not worked out is red as a whole.
-const doneCell = (r, text) =>
-  el('span', {}, ...(r.explained === false ? [text] : doing(text.slice(0, 400).replace(/[\t\r\n]/g, ' '))));
+// What was not worked out is red as a whole. A cell with the same text is left as it is, so that a redraw does not
+// compare each of its parts. It gets its colours once it is in the page.
+function doneCell(r, whole) {
+  const text = whole.slice(0, 400).replace(/[\t\r\n]/g, ' ');
+  if (r.explained === false) return text;
+  const node = el('span', { 'data-own': true, 'data-key': text }, text);
+  queueMicrotask(() => {
+    if (node.isConnected) node.replaceChildren(...doing(text));
+  });
+  return node;
+}
 const opcodeCell = (r, text) => el('span', { class: 'is-keyword' }, text);
 // Two panes stand beside each other, except in a narrow window: there one is above the other.
 const paneRoom = (app) => (innerWidth < 900 ? app.room : app.room / 2.1);
