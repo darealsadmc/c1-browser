@@ -134,7 +134,7 @@ test('a paused view does what the person asks for, and only that', { skip, timeo
   await wait(400);
   const height = () => c1("document.querySelector('#view .rows').style.height");
   const before = await height();
-  await wait(1500);
+  await wait(6500); // Longer than any question waits until it is asked again
   assert.equal(await height(), before, 'the requests of the site are held back');
 
   await click(c1, rowAt(1));

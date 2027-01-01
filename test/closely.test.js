@@ -57,7 +57,7 @@ async function visit(t, script, { args = [] } = {}) {
   session.end();
   const reader = new RecordingReader();
   const calls = [...reader.feed(Buffer.from(bytes))].filter((r) => r.kind === 'ApiCall' || r.kind === 'ApiAnswer');
-  return { said, calls: calls.map((r) => ({ kind: r.kind, ...r.fields })), items: session.items };
+  return { said, calls: calls.map((r) => ({ kind: r.kind, ...r.fields })), items: session.items, raws: session.raws };
 }
 
 const MANY = `
@@ -74,6 +74,57 @@ test('a new line is told after the limit of an API', { skip, timeout: 90000 }, a
   assert.ok(late?.stack.length, 'the call has its line');
   assert.ok(reads.length < 100, `${reads.length} records for one line that always does the same`);
 });
+
+// An answer out of a cache is in no request. Each way of reading has an answer of its own, longer than one record.
+const READ = {
+  'text()': ['(r) => r.text()'],
+  'clone().text()': ['(r) => r.clone().text()'],
+  'blob()': ['(r) => r.blob()', 54],
+  'clone().blob()': ['(r) => r.clone().blob()', 54],
+  'body, to its end': ['async (r) => { if (r.body) for await (const part of r.body); }', 54],
+  'body, one read': ['(r) => r.body.getReader().read()', 54],
+  'clone().body': ['(r) => end(r.clone().body)', 54],
+  'body.tee()': ['(r) => Promise.all(r.body.tee().map(end))', 54],
+  'body through a decoder': ['(r) => end(r.body.pipeThrough(new TextDecoderStream()))', 54],
+  'new Response(body)': ['(r) => new Response(r.body).text()', 54],
+  'textStream()': ['(r) => end(r.textStream())', 54],
+};
+const storedFor = (way) => JSON.stringify({ way, text: 'x'.repeat(100_000) });
+const READS = `(async () => {
+  const end = async (stream) => { const reader = stream.getReader(); while (!(await reader.read()).done); };
+  const cache = await caches.open('c');
+  const text = 'x'.repeat(100_000);
+  const ways = { ${Object.entries(READ).map(([way, [code]]) => `${JSON.stringify(way)}: ${code}`)} };
+  const read = async (way, type, get) => {
+    await cache.put('/stored', new Response(new Blob([JSON.stringify({ way, text })]), { headers: { 'content-type': type } }));
+    await get(await cache.match('/stored'));
+  };
+  const failed = {};
+  for (const [way, get] of Object.entries(ways)) await read(way, 'application/json', get).catch((e) => { failed[way] = String(e); });
+  await read('code', 'text/javascript', (r) => end(r.body));
+  await read('picture', 'image/png', (r) => r.blob());
+  fetch('/done', { method: 'POST', body: JSON.stringify(failed) });
+})();`;
+test(
+  'what a page reads of an answer out of a cache is recorded, whichever way it reads',
+  { skip, timeout: 90000 },
+  async (t) => {
+    const { said, items, raws } = await visit(t, READS);
+    assert.deepEqual(JSON.parse(said), {}, 'the page could read all of them');
+    const answers = items.filter((i) => i?.how === 'was answered').map((i) => String(raws.get(i.id)?.value));
+    for (const [way, [, build]] of Object.entries(READ))
+      await t.test(way, { todo: build && `comes with build ${build}` }, () => {
+        const mine = answers.filter((answer) => answer.startsWith(`{"way":${JSON.stringify(way)}`));
+        assert.equal(mine.length, 1, 'once');
+        // One read gives what had come by then.
+        if (way === 'body, one read') assert.ok(storedFor(way).startsWith(mine[0]));
+        else assert.ok(mine[0] === storedFor(way), `${mine[0].length} of ${storedFor(way).length} characters`);
+      });
+    await t.test('code and pictures are not', () => {
+      assert.ok(!answers.some((answer) => /"way":"(code|picture)"/.test(answer)));
+    });
+  },
+);
 
 test('--c1-record-all writes every call of the sites it names', { skip, timeout: 180000 }, async (t) => {
   const { calls } = await visit(t, MANY, { args: ['--c1-record-all=127.0.0.1'] });

@@ -204,6 +204,16 @@ struct Chooser {
     heads: Option<Vec<u32>>, // Loops that are passed between every two choices
     passed: Passed,          // The same, but each set of them that was passed
     last: u64,
+    answers: [bool; 2], // Of a comparison: whether it ever said no, and yes
+    took: Took,         // What it took out of the objects that its numbers picked
+    behind: Vec<u32>,   // Comparisons that asked for a number before this one did, by their places in `sites`
+}
+/// The functions that were found in picked objects
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Took {
+    Nothing,
+    One(Holder),
+    Several,
 }
 /// Sets of loops as they came first
 #[derive(Default)]
@@ -218,7 +228,7 @@ struct Search {
     noted: Set<Holder>, // The same as sets
     listed: Set<Holder>,
     paths: Paths,
-    claimed: Set<u32>, // Numbers that were compared already
+    claimed: Table<u32, u32>, // Numbers that were compared already, and where that was the last time
     current: Site,
     hits: Vec<(Site, u64)>, // Beginning of a loop, and the last time it was passed
     hit_at: Table<u64, u32>,
@@ -227,7 +237,8 @@ struct Search {
     idle: u64, // Rounds of loops since the last choice
     sites: Vec<Chooser>,
     site_at: HashMap<(Kind, Site), u32>,
-    tables: Vec<Chooser>, // A list of functions with all places that take one out of it, as if they were one
+    behind_at: HashMap<Site, u32>, // The same for numbers that a check had compared before
+    tables: Vec<Chooser>,          // A list of functions with all places that take one out of it, as if they were one
     table_at: Table<Holder, u32>,
     finding: Memories,
 }
@@ -240,7 +251,7 @@ impl Search {
             listed: set(memories.as_ref().map(|m| &m.lists)),
             memories,
             paths: Paths::default(),
-            claimed: Set::default(),
+            claimed: Table::default(),
             current: (0, 0),
             hits: Vec::new(),
             hit_at: Table::default(),
@@ -249,19 +260,23 @@ impl Search {
             idle: 0,
             sites: Vec::new(),
             site_at: HashMap::new(),
+            behind_at: HashMap::new(),
             tables: Vec::new(),
             table_at: Table::default(),
             finding: Memories::default(),
         }
     }
     // `table`: the list that the function comes from
-    fn offer(&mut self, s: &mut State, kind: Kind, value: N, table: Option<Val>) {
+    fn offer(&mut self, s: &mut State, kind: Kind, value: N, table: Option<Val>) -> Option<u32> {
         let reads = self.paths.reads(s, value);
-        let Some((first, _)) = reads.first() else { return };
+        let (first, _) = reads.first()?;
         // Of a chain of comparisons with one number only the first counts. It is the number itself that was compared
         // before, not something on the way to it: `while (p >= 0)` compares the address of the next one.
-        if kind == Kind::Compare && !self.claimed.insert(s.nodes.serial_of(*first)) {
-            return;
+        let site = self.current;
+        let number = s.nodes.serial_of(*first);
+        let before = self.claimed.get(&number).copied().filter(|_| kind == Kind::Compare);
+        if before.is_some_and(|before| !self.goes_on(before, site)) {
+            return None;
         }
         self.time += 1;
         if self.memories.is_none() {
@@ -270,7 +285,6 @@ impl Search {
                 self.changed.remove(&cell);
             }
         }
-        let site = self.current;
         let new = || Chooser {
             kind,
             site,
@@ -282,12 +296,25 @@ impl Search {
             heads: None,
             passed: Passed::default(),
             last: 0,
+            answers: [false; 2],
+            took: Took::Nothing,
+            behind: Vec::new(),
         };
-        let at = *self.site_at.entry((kind, site)).or_insert_with(|| {
+        let add = || {
             self.sites.push(new());
             self.sites.len() as u32 - 1
-        });
+        };
+        let at = match before {
+            Some(_) => *self.behind_at.entry(site).or_insert_with(add),
+            None => *self.site_at.entry((kind, site)).or_insert_with(add),
+        };
+        if kind == Kind::Compare {
+            self.claimed.insert(number, at);
+        }
         let mut all = vec![&mut self.sites[at as usize]];
+        if let Some(before) = before.filter(|before| !all[0].behind.contains(before)) {
+            all[0].behind.push(before);
+        }
         if let Some(id) = table.and_then(|table| s.id_of(table)) {
             let at = *self.table_at.entry(id).or_insert_with(|| {
                 self.tables.push(new());
@@ -300,13 +327,41 @@ impl Search {
             chooser.count(s, value, &reads, &self.changed, &self.hits);
             chooser.last = self.time;
         }
-        if self.is_kept {
+        if self.is_kept && before.is_none() {
             s.cut();
         }
         self.idle = 0;
+        Some(at)
+    }
+    /// Whether a number that was compared at the place `before` can still pick something at this one. A check where the
+    /// number is read, such as `b < 255 ? b : 0`, says the same each time and picks nothing.
+    fn goes_on(&self, before: u32, site: Site) -> bool {
+        let one = &self.sites[before as usize];
+        let is_idle = |n: &u32| self.sites[*n as usize].is_idle();
+        crate::repairs::are_on() && one.site != site && one.is_idle() && one.behind.iter().all(is_idle)
+    }
+    /// The checks that stand before the one at `n`, or nothing if one of them picks something itself. Then that one is
+    /// the first of the chain. So it is with one that sees the same numbers.
+    fn checks_before(&self, n: usize) -> Option<Vec<Site>> {
+        let (mut all, mut left) = (vec![], self.sites[n].behind.clone());
+        while let Some(at) = left.pop() {
+            let one = &self.sites[at as usize];
+            if !one.is_idle() || one.count <= self.sites[n].count {
+                return None;
+            }
+            if !all.contains(&one.site) {
+                all.push(one.site);
+                left.extend(&one.behind);
+            }
+        }
+        Some(all)
     }
 }
 impl Chooser {
+    /// Whether it gave one answer only
+    fn is_idle(&self) -> bool {
+        self.kind == Kind::Compare && self.answers != [true; 2]
+    }
     fn count(
         &mut self,
         s: &mut State,
@@ -373,7 +428,15 @@ impl Eyes for Search {
         if is_picked(s, key) {
             self.offer(s, Kind::Table, key, Some(s.v(object)));
         } else if let Some(picker) = picker_of(s, object) {
-            self.offer(s, Kind::Table, picker, None);
+            let at = self.offer(s, Kind::Table, picker, None);
+            if let Some((at, function)) = at.zip(s.id_of(s.v(node))) {
+                let took = &mut self.sites[at as usize].took;
+                *took = match *took {
+                    Took::Nothing => Took::One(function),
+                    Took::One(other) if other == function => Took::One(function),
+                    _ => Took::Several,
+                };
+            }
         }
     }
     // A Map of handlers
@@ -395,7 +458,7 @@ impl Eyes for Search {
             self.offer(s, Kind::Text, picker, None);
         }
     }
-    fn branch(&mut self, s: &mut State, node: N, _: bool, _: u32) {
+    fn branch(&mut self, s: &mut State, node: N, answer: bool, _: u32) {
         use Sign::{AtLeast, AtMost, Equal, Less, More, Same};
         if !matches!(s.nodes.get(node).op, Op::Two(Same | Equal | Less | More | AtMost | AtLeast)) {
             return;
@@ -405,6 +468,10 @@ impl Eyes for Search {
         let is_small = number(s.v(limit)).is_some_and(|x| x.abs() < TABLE);
         if s.nodes.get(limit).op == Op::Const && is_small && number(s.v(value)).is_some() {
             self.offer(s, Kind::Compare, value, None);
+            let site = self.current;
+            for at in [self.site_at.get(&(Kind::Compare, site)), self.behind_at.get(&site)].into_iter().flatten() {
+                self.sites[*at as usize].answers[usize::from(answer)] = true;
+            }
         }
     }
     fn write(&mut self, s: &mut State, cell: Place, node: N, object: N, key: N, _: Option<f64>) {
@@ -454,6 +521,8 @@ pub(super) struct Dispatch {
     pub fetch: Option<Site>,
     pub heads: Vec<Site>,
     pub passed: Vec<Vec<Site>>,
+    /// Comparisons that see its numbers before it does and always say the same
+    pub checks: Vec<Site>,
 }
 impl Dispatch {
     /// The same place in another recording, whose functions have the numbers of this one. Nothing if its function did not
@@ -467,6 +536,7 @@ impl Dispatch {
             fetch: self.fetch.as_ref().and_then(there),
             heads: all(&self.heads),
             passed: self.passed.iter().map(|sites| all(sites)).collect(),
+            checks: all(&self.checks),
             ..self.clone()
         })
     }
@@ -653,8 +723,12 @@ impl Search {
         };
         let sites = |heads: &[u32]| heads.iter().map(|n| self.hits[*n as usize].0).collect::<Vec<Site>>();
         let mut found = Vec::new();
-        for one in self.sites.iter().chain(self.tables.iter().filter(|table| is_shared(table))) {
+        for (n, one) in self.sites.iter().chain(self.tables.iter().filter(|table| is_shared(table))).enumerate() {
             if one.count < LEAST || one.opcodes.len() < DIFFERENT {
+                continue;
+            }
+            // `points[n].add(k)` runs the same function for each number: these pick what it works with, and no code.
+            if matches!(one.took, Took::One(_)) && crate::repairs::are_on() {
                 continue;
             }
             // The program is what is read at many addresses. In TABLE[program[pc]] both are, and the inner one is
@@ -667,6 +741,9 @@ impl Search {
             }
             moving.sort_by_key(|way| std::cmp::Reverse(length(way)));
             let Some(way) = asked.or(moving.first().copied()) else { continue };
+            let Some(checks) = (if n < self.sites.len() { self.checks_before(n) } else { Some(Vec::new()) }) else {
+                continue;
+            };
             found.push(Dispatch {
                 kind: one.kind,
                 site: one.site,
@@ -677,8 +754,19 @@ impl Search {
                 fetch: way.fetch,
                 heads: sites(one.heads.as_deref().unwrap_or_default()),
                 passed: one.passed.all.iter().map(|heads| sites(heads)).collect(),
+                checks,
             });
         }
+        // A place can be the first that compares a number and come behind a check as well. Only what it did more often
+        // counts.
+        let counts: Vec<_> = found.iter().map(|one| (one.kind, one.site, one.count, one.checks.is_empty())).collect();
+        found.retain(|one| {
+            let is_more = |other: &(Kind, Site, u64, bool)| {
+                let is_first = other.2 > one.count || other.2 == one.count && other.3 && !one.checks.is_empty();
+                (other.0, other.1) == (one.kind, one.site) && is_first
+            };
+            one.kind != Kind::Compare || !counts.iter().any(is_more)
+        });
         // A VM can make each handler right before it takes it out of its table. The table says more: which function it
         // is.
         found.sort_by_key(|one| (std::cmp::Reverse(one.count), one.kind == Kind::Text, std::cmp::Reverse(one.opcodes)));

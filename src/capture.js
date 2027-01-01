@@ -13,6 +13,7 @@ import { PageMessages } from './page-messages.js';
 import { isCritical, isRestart, isShort } from './request-heads.js';
 import { pageText } from './pagetext.js';
 import { RecordedWork } from './recorded-work.js';
+import { removeFolder } from './run-script.js';
 import { Wire } from './wire.js';
 import { hadShields, judge, keepTape, leftNote, readRun, replaySwitches, tapeOf, tell } from './replay.js';
 import { StoredValues } from './secret-sources.js';
@@ -75,7 +76,7 @@ async function captured(store, url, opts = {}) {
       enough,
     });
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeFolder(dir);
   }
 }
 // A replay is at work while its order waits up to a second for each thing that never comes, and only the recording

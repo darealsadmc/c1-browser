@@ -2,10 +2,8 @@
 import { LEAST, tracksOf } from './columns.js';
 import { el } from './format.js';
 
-// Below this width of the view the menu of the columns has the copies, so that the numbers above a table stay readable.
-export const COPIES_FROM = 800;
 // The tables that can be written as exact rows, see src/slice.js.
-export const SLICES = {
+const SLICES = {
   api: 'apis',
   network: 'requests',
   scripts: 'scripts',
@@ -89,13 +87,18 @@ export function columnMenu(app, table, columns, { x, y }) {
       app.set({});
       draw();
     };
-    const copy = (title, text) =>
-      el('button', { type: 'button', class: 'plain', onclick: async (e) => app.copy(await text(), e.target) }, title);
+    const copy = (words, about, text) =>
+      el('button', { type: 'button', class: 'plain', title: about, onclick: async (e) => app.copy(await text(), e.target) }, words); // prettier-ignore
     const copies = [
-      SLICES[table] && copy('Copy JSONL', () => app.slice(SLICES[table])),
-      copy('Copy TSV', () => app.tsv(table)),
+      SLICES[table] &&
+        copy(
+          'Copy JSONL',
+          'The rows of the chosen time as JSON Lines: fixed order and fields, units in the first line',
+          () => app.slice(SLICES[table]),
+        ),
+      copy('Copy TSV', 'All rows with the chosen columns', () => app.tsv(table)),
     ].filter(Boolean);
-    box.replaceChildren(...columns.map(line), ...(table === 'network' ? [fieldForm(app, draw)] : []), ...(room < COPIES_FROM ? copies : []), el('button', { type: 'button', class: 'plain', disabled: !app.columns.isChanged(table), onclick: reset }, 'Reset columns')); // prettier-ignore
+    box.replaceChildren(...copies, el('hr'), ...columns.map(line), ...(table === 'network' ? [fieldForm(app, draw)] : []), el('button', { type: 'button', class: 'plain', disabled: !app.columns.isChanged(table), onclick: reset }, 'Reset columns')); // prettier-ignore
   };
   draw();
   placeMenu(x, y);
@@ -121,9 +124,21 @@ export function showMenu(x, y, ...nodes) {
 export const hideMenu = () => (document.getElementById('menu').hidden = true);
 export function menuCloses() {
   const box = document.getElementById('menu');
+  let opener; // The button that has opened it, with the pointer or a key
+  let isShut = false; // This press has closed the menu of its own button, so its click does not open it again
   addEventListener('pointerdown', (e) => {
-    if (!box.contains(e.target)) box.hidden = true;
+    isShut = false;
+    if (box.contains(e.target)) return;
+    const pressed = e.target.closest?.('[aria-haspopup="menu"]');
+    isShut = !box.hidden && e.button === 0 && Boolean(pressed) && pressed === opener;
+    opener = undefined;
+    box.hidden = true;
   });
+  addEventListener('click', (e) => {
+    if (isShut) e.stopImmediatePropagation();
+    else if (!box.contains(e.target)) opener = e.target.closest?.('[aria-haspopup="menu"]');
+    isShut = false;
+  }, { capture: true }); // prettier-ignore
   // It stands where the pointer was, which is another place now.
   addEventListener('resize', () => (box.hidden = true));
   addEventListener('keydown', (e) => {

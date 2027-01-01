@@ -35,6 +35,9 @@ impl Lift<'_> {
     pub(super) fn offer(&mut self, s: &mut State, kind: Kind, value: N) -> bool {
         let reads = self.selections.paths.reads(s, value);
         let Some((first, _)) = reads.first().copied() else { return false };
+        if kind == Kind::Compare && self.chosen.checks.contains(&self.site(s)) {
+            return false;
+        }
         // Of a chain of comparisons with one number only the first counts.
         if kind == Kind::Compare && !self.selections.claimed.insert(s.nodes.serial_of(first)) {
             return false;

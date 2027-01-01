@@ -43,6 +43,7 @@
 #include "brave/components/c1/telemetry_ring.h"
 #include "brave/components/c1/turns.h"
 #include "brave/components/c1/wasm_calls.h"
+#include "brave/third_party/blink/renderer/core/c1/body_read.h"
 #include "brave/third_party/blink/renderer/core/c1/cause_scopes.h"
 #include "brave/third_party/blink/renderer/core/c1/look.h"
 #include "brave/third_party/blink/renderer/core/c1/replay.h"
@@ -58,6 +59,7 @@
 #include "third_party/blink/public/common/thread_safe_browser_interface_broker_proxy.h"
 #include "third_party/blink/public/platform/platform.h"
 #include "third_party/blink/renderer/bindings/core/v8/v8_binding_for_core.h"
+#include "third_party/blink/renderer/bindings/core/v8/v8_blob.h"
 #include "third_party/blink/renderer/bindings/core/v8/v8_request.h"
 #include "third_party/blink/renderer/bindings/core/v8/v8_response.h"
 #include "third_party/blink/renderer/core/execution_context/execution_context.h"
@@ -66,9 +68,13 @@
 #include "third_party/blink/renderer/core/dom/element.h"
 #include "third_party/blink/renderer/core/dom/events/event_target.h"
 #include "third_party/blink/renderer/core/dom/node.h"
+#include "third_party/blink/renderer/core/fetch/body_stream_buffer.h"
 #include "third_party/blink/renderer/core/fetch/fetch_response_data.h"
 #include "third_party/blink/renderer/core/fetch/request.h"
 #include "third_party/blink/renderer/core/fetch/response.h"
+#include "third_party/blink/renderer/core/fileapi/blob.h"
+#include "third_party/blink/renderer/core/fileapi/file_reader_client.h"
+#include "third_party/blink/renderer/core/fileapi/file_reader_loader.h"
 #include "third_party/blink/renderer/core/frame/local_dom_window.h"
 #include "third_party/blink/renderer/core/frame/frame.h"
 #include "third_party/blink/renderer/core/frame/local_frame.h"
@@ -86,6 +92,43 @@
 #include "v8/include/v8.h"
 
 namespace blink {
+
+// Reads a blob that came out of a cache once more, for the record. The page reads it when it likes and in many ways, or hands it on.
+class C1BlobRead final : public GarbageCollected<C1BlobRead>, public FileReaderAccumulator {
+ public:
+  C1BlobRead(ExecutionContext* context, const Blob* blob, uint64_t question, uint32_t realm)
+      : read_{.question = question, .realm = realm, .kind = "object Blob"},
+        whole_(blob->size()),
+        loader_(MakeGarbageCollected<FileReaderLoader>(this, context->GetTaskRunner(TaskType::kFileReading))),
+        keep_alive_({}, this) {
+    if (whole_ > C1BodyRead::kMost) blob = blob->slice(0, C1BodyRead::kMost, String(), ASSERT_NO_EXCEPTION);
+    loader_->Start(blob->GetBlobDataHandle());
+  }
+  void DidFinishLoading(FileReaderData data) override {
+    const ArrayBufferContents contents = std::move(data).AsArrayBufferContents();
+    Done(contents.ByteSpan());
+  }
+  void DidFail(FileErrorCode error) override {
+    FileReaderAccumulator::DidFail(error);
+    Done({});
+  }
+  void Trace(Visitor* visitor) const override {
+    visitor->Trace(loader_);
+    FileReaderAccumulator::Trace(visitor);
+  }
+
+ private:
+  void Done(base::span<const uint8_t> bytes) {
+    C1BodyGiven(read_, bytes, /*more=*/false, whole_);
+    keep_alive_.Clear();
+    loader_ = nullptr;
+  }
+  C1BodyRead read_;
+  const uint64_t whole_;
+  Member<FileReaderLoader> loader_;
+  SelfKeepAlive<C1BlobRead> keep_alive_;
+};
+
 namespace {
 
 using c1::Id;
@@ -786,10 +829,12 @@ class Stream : public C1Answers::Recorder {
   }
   // Counted among those of the same place in the code, because two scripts can come in another order. No code made a port that came with a
   // message, so those are counted by themselves.
+  static constexpr size_t kMostPorts = 20000;  // Also of messages that are on their way
   void AddPort(ExecutionContext* owner, const void* port) {
-    static constexpr size_t kMostPorts = 20000;
     if (ports_.size() >= kMostPorts && !ports_.contains(Address(port))) return;
-    const std::string place = PlaceInCode(owner->GetIsolate());
+    std::string place = PlaceInCode(owner->GetIsolate());
+    // It came with a message: other messages bring ports as well, and those can come in another order.
+    if (place.empty() && !delivered_by_.empty()) place = base::StrCat({" in ", delivered_by_.back()});
     const int number = ++port_numbers_[{owner->GetExecutionContextToken().value(), place}];
     ports_[Address(port)] = base::StrCat({"port ", base::NumberToString(number), place});
   }
@@ -797,19 +842,29 @@ class Stream : public C1Answers::Recorder {
     auto it = ports_.find(Address(port));
     return it == ports_.end() ? std::string() : it->second;
   }
-  // " from <address>:<line>:<column>" of the running code, as the recording has it. Empty when none runs.
+  // " from <address>:<line>:<column>" of the running code, as the recording has it. Empty when none runs. One function can work for
+  // several scripts, which then count by themselves: " for <address>" names the script that called it.
   std::string PlaceInCode(v8::Isolate* isolate) const {
     static constexpr size_t kLongest = 200;  // Every message over a port repeats its name, and a data: address has no end.
     if (!isolate || !isolate->InContext()) return {};
     v8::HandleScope scope(isolate);
-    v8::Local<v8::StackTrace> trace = v8::StackTrace::CurrentStackTrace(isolate, 1);
+    static constexpr int kCallers = 16;
+    v8::Local<v8::StackTrace> trace = v8::StackTrace::CurrentStackTrace(isolate, kCallers);
     if (!trace->GetFrameCount()) return {};
     v8::Local<v8::StackFrame> frame = trace->GetFrame(isolate, 0);
     const c1::StackFrame here{static_cast<uint32_t>(frame->GetScriptId()), static_cast<uint32_t>(frame->GetLineNumber()), static_cast<uint32_t>(frame->GetColumn())};
     const c1::StackFrame place = made_.Recorded(here).value_or(here);
-    std::string address = WithoutNonce(Latin1(isolate, frame->GetScriptNameOrSourceURL()));
-    address.resize(std::min(address.size(), kLongest));
-    return base::StrCat({" from ", address, ":", base::NumberToString(place.line), ":", base::NumberToString(place.column)});
+    const auto address_of = [&](v8::Local<v8::StackFrame> one) {
+      std::string address = WithoutNonce(Latin1(isolate, one->GetScriptNameOrSourceURL()));
+      address.resize(std::min(address.size(), kLongest));
+      return address;
+    };
+    std::string asked_by;
+    for (int n = 1; n < trace->GetFrameCount() && asked_by.empty(); n++) {
+      v8::Local<v8::StackFrame> caller = trace->GetFrame(isolate, n);
+      if (caller->GetScriptId() != frame->GetScriptId()) asked_by = base::StrCat({" for ", address_of(caller)});
+    }
+    return base::StrCat({" from ", address_of(frame), ":", base::NumberToString(place.line), ":", base::NumberToString(place.column), asked_by});
   }
   void AddWorker(ExecutionContext* maker, const base::UnguessableToken& worker) {
     const std::string path = PathOf(maker);
@@ -1126,7 +1181,8 @@ class Stream : public C1Answers::Recorder {
     uint64_t question = 0;
     if (close && !call.threw) {
       const v8::Local<v8::Value> given = info.GetReturnValue().Get();
-      if (given->IsPromise()) question = Await(isolate, given.As<v8::Promise>(), realm, *api, whole);
+      if (given->IsPromise()) question = Await(isolate, given.As<v8::Promise>(), realm, *api, whole, kept_value);
+      else if (kept_value) question = AwaitBody(isolate, info.This(), realm);
       else if (api->asks_database) question = AwaitDatabase(isolate, given);
     }
     result.Fit(*api, whole);
@@ -1508,11 +1564,19 @@ class Stream : public C1Answers::Recorder {
     // 53 bits, which is what a JavaScript number can hold.
     r.Latin1(Id::kApi, api).U64(Id::kEdge, number & ((uint64_t{1} << 53) - 1)).Stack(std::span(frames).first(depth));
     if (message) PutCause(r, causes_.Now());
+    if (message && sent_from_.size() < kMostPorts) sent_from_[number] = PlaceInCode(isolate);
     if (message && !message->IsEmpty()) Plain::Read(isolate, *message, true).Put(r, Id::kValue);
     r.Commit();
   }
   void BeginDelivery(ExecutionContext* context, const char* api, uint64_t number, std::string_view sender) {
+    const auto sent = sent_from_.extract(number);
+    delivered_by_.push_back(base::StrCat({api, sender.empty() ? "" : " ", sender, sent ? sent.mapped() : std::string()}));
     causes_.Begin(context ? Cause(c1::CauseType::kMessage, Realm(context), api, {}, 0, number & ((uint64_t{1} << 53) - 1), 0, sender) : 0);
+  }
+
+  void EndDelivery() {
+    causes_.End();
+    if (!delivered_by_.empty()) delivered_by_.pop_back();
   }
 
   // Looks at the promises whose answers are awaited. Runs between tasks, after the page's own code; the page's promise is not touched.
@@ -1528,13 +1592,39 @@ class Stream : public C1Answers::Recorder {
       v8::Local<v8::Context> context;
       if (promise->GetCreationContext(isolate).ToLocal(&context)) {
         v8::Context::Scope in(context);
-        Plain answer = Plain::Read(isolate, promise->Result(), true);
-        answer.Fit(*it->api, it->whole || Whole(it->realm));
-        WriteAnswer(it->realm, it->question, promise->State() == v8::Promise::kFulfilled, answer);
+        ExecutionContext* page = ToExecutionContext(context);
+        if (const Blob* blob = it->kept && page ? V8Blob::ToWrappable(isolate, promise->Result()) : nullptr) {
+          MakeGarbageCollected<C1BlobRead>(page, blob, it->question, it->realm);
+        } else {
+          Plain answer = Plain::Read(isolate, promise->Result(), true);
+          answer.Fit(*it->api, it->whole || Whole(it->realm));
+          WriteAnswer(it->realm, it->question, promise->State() == v8::Promise::kFulfilled, answer);
+        }
       }
       it->promise.Reset();
       it = waiting_.erase(it);
     }
+  }
+
+  // In pieces of what a record holds, all with the number of the call.
+  void OnBodyGiven(C1BodyRead& read, base::span<const uint8_t> bytes, bool more, std::optional<uint64_t> whole) {
+    const size_t room = C1BodyRead::kMost - read.kept;
+    const bool cut = bytes.size() > room || whole.value_or(0) > C1BodyRead::kMost;
+    bytes = bytes.first(std::min(bytes.size(), room));
+    more = more && !cut;
+    // text() after `body` empties it without a word of it going through the stream.
+    if (bytes.empty() && !cut && !more && !read.kept && !whole) { read.question = 0; return; }
+    do {
+      const auto part = bytes.first(std::min(bytes.size(), Plain::kMaxBytes));
+      bytes = bytes.subspan(part.size());
+      read.kept += part.size();
+      const bool last = bytes.empty() && !more;
+      Plain answer{read.kind, std::vector<uint8_t>(part.begin(), part.end())};
+      if (last && cut) answer.kind += whole ? ", first part of " + base::NumberToString(*whole) + " bytes" : ", the rest is left out";
+      C1WaitForRoom(writer_);
+      WriteAnswer(read.realm, read.question, true, answer, !last);
+      if (last) read.question = 0;
+    } while (!bytes.empty());
   }
 
  private:
@@ -1702,8 +1792,9 @@ class Stream : public C1Answers::Recorder {
     uint32_t realm;
     raw_ptr<c1::ApiCalls::Api> api;  // Stays where it is as long as `calls_`
     bool whole = false;
+    bool kept = false;  // See IsKeptValue().
   };
-  uint64_t Await(v8::Isolate* isolate, v8::Local<v8::Promise> promise, uint32_t realm, c1::ApiCalls::Api& api, bool whole = false) {
+  uint64_t Await(v8::Isolate* isolate, v8::Local<v8::Promise> promise, uint32_t realm, c1::ApiCalls::Api& api, bool whole = false, bool kept = false) {
     // Some promises never end; they must not pile up. All are looked at after each task, and those of any API must leave room for the others.
     if (waiting_.size() >= (api.level == c1::Level::kWatched || whole ? 1000u : 100u)) return 0;
     auto& w = waiting_.emplace_back();
@@ -1712,8 +1803,16 @@ class Stream : public C1Answers::Recorder {
     w.realm = realm;
     w.api = &api;
     w.whole = whole;
+    w.kept = kept;
     WatchTasks(isolate, isolate->GetCurrentContext());
     return w.question;
+  }
+  // A page often asks for `body` twice: whether there is one, and then for it. The first call gets all that is read.
+  uint64_t AwaitBody(v8::Isolate* isolate, v8::Local<v8::Value> response, uint32_t realm) {
+    BodyStreamBuffer* body = V8Response::ToWrappable(isolate, response)->BodyBuffer();
+    if (!body || body->c1_read().question) return 0;
+    body->c1_read() = {.question = ++questions_, .realm = realm};
+    return questions_;
   }
   // Adding it again does nothing.
   static void WatchTasks(v8::Isolate* isolate, v8::Local<v8::Context> context) {
@@ -1734,9 +1833,10 @@ class Stream : public C1Answers::Recorder {
     database_asked_.Put(address, ++questions_);
     return questions_;
   }
-  void WriteAnswer(uint32_t realm, uint64_t question, bool good, const Plain& answer) {
+  void WriteAnswer(uint32_t realm, uint64_t question, bool good, const Plain& answer, bool more = false) {
     auto r = writer_.Begin(Kind::kApiAnswer, realm, Now());
     r.U64(Id::kEdge, question).U64(Id::kResult, good);
+    if (more) r.U64(Id::kFlags, 1);
     answer.Put(r, Id::kValue);
     r.Commit();
   }
@@ -1782,6 +1882,9 @@ class Stream : public C1Answers::Recorder {
   std::map<const void*, std::string> promised_ ALLOW_DISCOURAGED_TYPE("addresses only, never traced");
   std::map<std::pair<uint32_t, std::string>, uint64_t> promises_asked_ ALLOW_DISCOURAGED_TYPE("few, and 0 is a valid key");
   std::map<std::pair<base::UnguessableToken, std::string>, int> port_numbers_ ALLOW_DISCOURAGED_TYPE("as workers_");
+  std::vector<std::string> delivered_by_ ALLOW_DISCOURAGED_TYPE("as workers_");  // The messages that are handed over now, the innermost last
+  // Number of a message of this thread -> the place in the code that sent it, until it arrives
+  std::map<uint64_t, std::string> sent_from_ ALLOW_DISCOURAGED_TYPE("as texts_");
   std::map<uintptr_t, std::string> ports_ ALLOW_DISCOURAGED_TYPE("addresses that may be used again, compared and never followed");
   std::map<base::UnguessableToken, int> workers_ ALLOW_DISCOURAGED_TYPE("tokens have no blink hash traits, and there are few");
   // Only in a replay: the addresses of scripts and the texts of reasons.
@@ -1850,6 +1953,11 @@ void C1RecordRequestEnd(ExecutionContext* context, const String& id) {
   if (C1Recording()) Stream::Current().OnRequestEnd(context, id);
 }
 
+void C1BodyGiven(C1BodyRead& read, base::span<const uint8_t> bytes, bool more, std::optional<uint64_t> whole) {
+  if (!read.question) return;
+  if (Stream* stream = Stream::Existing()) stream->OnBodyGiven(read, bytes, more, whole);
+}
+
 uint64_t C1PeerNumber() {
   static std::atomic<uint64_t> last{0};
   return ++last;
@@ -1902,7 +2010,7 @@ C1Received::C1Received(ExecutionContext* receiver, const char* api, uint64_t num
   Stream::Current().BeginDelivery(receiver, api, number, sender);
 }
 C1Received::~C1Received() {
-  if (Stream* stream = Stream::Existing(); began_ && stream) stream->causes().End();
+  if (Stream* stream = Stream::Existing(); began_ && stream) stream->EndDelivery();
 }
 
 void C1TaskScheduled(ExecutionContext* context, const StringView& name, const void* task) {

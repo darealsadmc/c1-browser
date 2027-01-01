@@ -16,6 +16,7 @@ const MAGIC = 'C1REC';
 const KEEPS_VALUES =
   /^(?:Storage\.|CookieStore\.|Document\.cookie$|Window\.name$|IDBObjectStore\.(?:put|add)$|IDBRequest\.result$|IDBCursorWithValue\.value$)/;
 const FROM_CACHE = 4; // In the flags of a call
+const MORE = 1; // In those of an answer: a stream is read in parts
 const INTO_CACHE = /^Cache\.(?:put|add|addAll)$/;
 const RESPONSES = 1000; // Made by one page before it puts the first one into a cache
 // Of the network. A cache also holds the code and the pictures of a site, which are no secret.
@@ -61,7 +62,7 @@ class Stores {
   #open = new Map(); // Requests that go on
   #answers = new Map(); // Address -> the last { bytes, packed } it answered with
   #size = 0;
-  #fromCache = new Set(); // Calls that read an answer out of a cache and wait for its contents
+  #fromCache = new Map(); // Calls that read an answer out of a cache -> the parts of its contents that came by now
   constructor(kept) {
     this.#kept = kept;
   }
@@ -70,10 +71,14 @@ class Stores {
     if (kind === 'RealmBegin') this.#page(at).url = f.url;
     else if (kind === 'ApiCall') {
       this.#call(f, at);
-      if (f.flags & FROM_CACHE && f.edge) this.#fromCache.add(`${process}:${stream}:${f.edge}`);
+      if (f.flags & FROM_CACHE && f.edge) this.#fromCache.set(`${process}:${stream}:${f.edge}`, []);
     } else if (kind === 'ApiAnswer') {
-      if (this.#fromCache.delete(`${process}:${stream}:${f.edge}`) && f.result)
-        this.#kept('Cache.put', Buffer.isBuffer(f.value) ? textIn(f.value) : f.value);
+      const call = `${process}:${stream}:${f.edge}`;
+      const parts = this.#fromCache.get(call);
+      if (!(f.flags & MORE)) this.#fromCache.delete(call);
+      if (!parts || !f.result) return;
+      parts.push(f.value);
+      this.#kept('Cache.put', Buffer.isBuffer(f.value) ? textIn(Buffer.concat(parts)) : f.value);
     } else if (kind === 'CookieWrite') this.#cookie(f.value, f.api === 'document.cookie');
     else if (kind === 'CookieOutcome') this.#cookie(f.source ?? f.value, f.source !== undefined);
     else if (kind.startsWith('Network')) this.#network(kind, f);

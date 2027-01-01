@@ -11,6 +11,14 @@ const PATIENCE = 120_000; // Milliseconds, only for what never ends: a program t
 const LARGEST = 1 << 24; // Characters it may print
 const MEGABYTES = 512; // Of memory, for a script that is only run
 
+/**
+ * Removes a folder for a program that just ended. Windows holds its files for a moment longer, and rmSync() does not
+ * wait for that whatever it is told. What is still held then stays in the folder for temporary files: an error here
+ * would take the place of the one that says what happened.
+ */
+export const removeFolder = (folder) =>
+  fs.promises.rm(folder, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }).catch(() => {});
+
 /** Whether the V8 test program is there. */
 export const canRun = () => fs.existsSync(path.join(HOOK(), 'run.exe'));
 
@@ -67,7 +75,6 @@ export async function resultOf(source, how = {}, { megabytes, patience = PATIENC
     how.why = error.isFull ? 'memory' : error.killed ? 'time' : 'failed';
     return null;
   } finally {
-    // A program that was ended holds its files a little longer, and rmSync() does not wait for that.
-    await fs.promises.rm(folder, { recursive: true, maxRetries: 10, retryDelay: 50 });
+    await removeFolder(folder);
   }
 }

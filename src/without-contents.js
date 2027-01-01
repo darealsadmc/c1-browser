@@ -71,7 +71,7 @@ const FORMS = {
   since: FULL,
   files: /^\d{8}-\d{6}-\d{3}$/,
   recording: /^(live|\d+)$/,
-  error: /^net::ERR_[A-Z_]+$/,
+  error: /^(net::ERR_[A-Z\d_]+|net error -\d+)$/,
   fetch: /^\d+\.\d+$/,
   opcode: /^\d+'\d+$/,
   verdict: /^(proven|refuted|tested|open|untested|passed \d+ cases?|refuted in \d+ steps|not explained)$/,

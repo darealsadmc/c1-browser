@@ -1,7 +1,7 @@
 // The Bytes tool: a value, a chain of steps over it, and what every step made of it. See src/byte-chain.js.
 import { fittingSteps, readChain, runChain, sayChain, STEP_LIST } from './byte-chain.js';
-import { dump } from './copy.js';
 import { bytes, count, el } from './format.js';
+import { bytesDrawn } from './syntax.js';
 import { textOf } from './unwrap.js';
 
 const KEPT = 'c1 byte chains'; // Where named chains are, name -> chain
@@ -115,8 +115,8 @@ export class BytesView {
     const most = canBeText && !this.#asHex ? LETTERS : DUMPED;
     const text = this.#shown();
     this.#facts.textContent = `${chosen ? `after step ${chosen}` : 'the value'}, ${count(data.length)} bytes${data.length > most ? `, the first ${count(most)} in sight` : ''}`;
-    this.#result.textContent =
-      canBeText && !this.#asHex ? text.slice(0, LETTERS) : dump(hexOf(data.subarray(0, DUMPED)));
+    const isDump = !canBeText || this.#asHex;
+    this.#result.replaceChildren(...(isDump ? bytesDrawn(hexOf(data.subarray(0, DUMPED))) : [text.slice(0, LETTERS)]));
   }
   // The whole result in the form that is in sight.
   #shown() {

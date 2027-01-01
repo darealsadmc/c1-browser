@@ -88,6 +88,8 @@ pub struct About {
     pub as_texts: HashSet<Site>,
     pub moving: Moving,
     pub is_apart: bool,
+    /// Iterators of lists that the program itself goes on with
+    pub iterating: HashSet<Holder>,
 }
 /// Whether each call of the program has its position in another place of a list
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
@@ -104,6 +106,8 @@ pub type Head = (Site, Rc<[Site]>);
 /// What picks the code of an instruction
 pub struct Chosen {
     pub places: HashSet<(super::dispatch::Kind, Site)>,
+    /// See `Dispatch`
+    pub checks: Vec<Site>,
     pub path: Rc<[u32]>,
     pub heads: Vec<Site>,
     pub is_kept: bool,

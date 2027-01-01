@@ -1,9 +1,15 @@
 // Whoever waits for a long trace sees how far it is and can end it, and what was found until then is there.
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
 import { compile } from '../bench/compile.js';
 import { decodersOf } from '../src/decoders.js';
 import { TooMuch, watched } from '../src/limit.js';
+import { removeFolder } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
 import { harness } from '../src/verbs.js';
 import { isRecorded, programOf, vmOf } from './analysis.js';
@@ -131,4 +137,12 @@ test('a script that never ends says that it runs, and can be stopped', { skip },
   watched({ tell: (one) => told.push(one), often: 50, stops: () => Number(told.length > 3) });
   await assert.rejects(traceOf('for (;;);'), /^Error: Stopped while the script ran/);
   assert.match(told[0].stage, /^the script runs/);
+});
+
+test('a folder that an ended program still holds is removed all the same', async () => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'c1-held-'));
+  const holds = spawn(process.execPath, ['-e', 'console.log(1); setTimeout(() => {}, 400)'], { cwd: folder });
+  await once(holds.stdout, 'data');
+  await removeFolder(folder);
+  assert.ok(!fs.existsSync(folder));
 });

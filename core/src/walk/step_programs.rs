@@ -201,7 +201,8 @@ fn waits(i: &Instruction, name: &Name, does: u8) -> bool {
                 Does::Move | Does::PushContext | Does::PopContext | Does::Nothing | Does::Switch | Does::JumpIf(_) => {
                     true
                 }
-                _ => name.text == "StaModuleVariable",
+                Does::Module { stores } => stores,
+                _ => false,
             };
             !leaves && name.rule != Rule::Nothing
         }

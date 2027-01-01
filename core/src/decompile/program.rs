@@ -271,7 +271,7 @@ pub fn decompile(
     rests.extend(unsure_of(all, lifted));
     let places: Vec<&str> = same.iter().map(|(_, place)| place.as_str()).filter(|place| !place.is_empty()).collect();
     let mut lines = heading_of(all, &params, assumptions(left_out.len(), &inside, &places));
-    lines.extend(interpreter_in(all, &inside, lifted.beside.lacks.as_deref().unwrap_or(&[])));
+    lines.extend(interpreter_in(all, &inside, &lifted.beside));
     lines.extend(inside);
     lines.push(Line::of("}"));
 

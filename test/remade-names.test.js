@@ -53,7 +53,7 @@ for (const [what, make] of Object.entries(MAKES))
       const file = path.join(folder, `${Object.keys(MAKES).indexOf(what)}-${from}.js`);
       fs.writeFileSync(file, remade(make, from));
       const vm = await vmOpener(null)(file);
-      assert.deepEqual([vm.explained.score.opcodes, vm.explained.score.explained], [5, 5]);
+      assert.deepEqual([vm.about.score.opcodes, vm.about.score.explained], [5, 5]);
       assert.equal(vm.reading.state, 'fits');
       assert.equal(vm.reading.detail, String(expected));
     }

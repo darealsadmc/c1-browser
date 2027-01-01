@@ -56,8 +56,8 @@ test('JS and WASM have a button each, and every request is in exactly one kind',
   const words = ['script', 'script', 'WASM', 'JSON', 'data', undefined, 'Ping', 'socket'];
   const requests = words.map((holds, id) => ({ id, holds }));
   const counts = Object.fromEntries(choicesOf(requests, 'all').map(([key, , n]) => [key, n]));
-  assert.deepEqual(counts, { all: 8, js: 2, wasm: 1, json: 1, socket: 1, other: 3, script: 0, sent: 0, bad: 0 });
-  const kinds = Object.keys(SHOW).filter((key) => !['all', 'script', 'sent', 'bad'].includes(key));
+  assert.deepEqual(counts, { all: 8, js: 2, wasm: 1, json: 1, socket: 1, other: 3, script: 0, sent: 0 });
+  const kinds = Object.keys(SHOW).filter((key) => !['all', 'script', 'sent'].includes(key));
   for (const i of requests) assert.equal(kinds.filter((key) => SHOW[key][1](i)).length, 1, i.holds);
 });
 

@@ -840,6 +840,12 @@ impl Eyes for Lift<'_> {
     fn is_for_code(&self) -> bool {
         true
     }
+    fn is_iterating(&self, iterator: Holder) -> bool {
+        self.about.iterating.contains(&iterator)
+    }
+    fn iterates_itself(&mut self, iterator: Holder) {
+        self.about.iterating.insert(iterator);
+    }
     // What an instruction makes with a constructor is a new object each time, and so is a function that nobody called.
     // If it ran it is known by its code: a handler, a function of the program, or one that the interpreter has for
     // itself.

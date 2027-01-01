@@ -487,6 +487,8 @@ pub struct Beside {
     pub unseen: Vec<Val>,
     /// Number of an object -> the others that show the same bytes
     pub views: HashMap<u32, Vec<u32>>,
+    /// `arguments` of which an entry was written, or a parameter that is another name for one, and its call
+    pub shared_arguments: HashMap<u32, u64>,
     /// Texts that became code
     pub evaluated: HashSet<Id>,
     pub made: Vec<Made>,
@@ -495,6 +497,8 @@ pub struct Beside {
     pub is_own_picked: bool,
     /// Names that no class of the interpreter has, if an instruction made an object of one
     pub lacks: Option<Vec<Id>>,
+    /// The same for those that are no functions
+    pub objects_lack: Vec<Id>,
     /// How many instructions there are. Of a very long program not all have formulas.
     pub cut: usize,
     /// Steps of the script, and those of them that were read whole
@@ -618,6 +622,15 @@ pub struct Lifted {
     pub states: Option<VmStates>,
 }
 impl Lifted {
+    /// The steps of a run and of the runs that began while it ran, in the order in which they ran: a program can call
+    /// one of its own functions, and that is a run as well.
+    pub fn steps_during(&self, run: usize) -> Vec<&Step> {
+        let (from, until) = self.runs[run].time;
+        let is_in = |step: &&Step| step.run == run || crate::repairs::are_on() && step.at >= from && step.at <= until;
+        let mut steps: Vec<&Step> = self.steps.iter().filter(is_in).collect();
+        steps.sort_by(|a, b| a.at.total_cmp(&b.at));
+        steps
+    }
     /// All values of the recording in it
     pub fn values(&self, see: &mut impl FnMut(Val)) {
         for run in &self.runs {

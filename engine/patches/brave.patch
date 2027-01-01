@@ -713,7 +713,7 @@ index cff20abde2..2210022f41 100644
        break;
    }
 diff --git a/third_party/blink/renderer/includes.gni b/third_party/blink/renderer/includes.gni
-index bcff68b059..02568bffb2 100644
+index bcff68b059..27d6e7246e 100644
 --- a/third_party/blink/renderer/includes.gni
 +++ b/third_party/blink/renderer/includes.gni
 @@ -24,6 +24,7 @@ brave_blink_renderer_core_visibility =
@@ -724,10 +724,11 @@ index bcff68b059..02568bffb2 100644
    "//brave/components/brave_page_graph/common:buildflags",
    "//brave/third_party/blink/renderer",
  ]
-@@ -31,6 +32,20 @@ brave_blink_renderer_core_public_deps = [
+@@ -31,6 +32,21 @@ brave_blink_renderer_core_public_deps = [
  brave_blink_renderer_core_sources = [
    "//brave/third_party/blink/renderer/bindings/core/webgl/webgl_farbled_extension_handler.cc",
    "//brave/third_party/blink/renderer/bindings/core/webgl/webgl_farbled_extension_handler.h",
++  "//brave/third_party/blink/renderer/core/c1/body_read.h",
 +  "//brave/third_party/blink/renderer/core/c1/look.cc",
 +  "//brave/third_party/blink/renderer/core/c1/look.h",
 +  "//brave/third_party/blink/renderer/core/c1/recorder.cc",
@@ -745,7 +746,7 @@ index bcff68b059..02568bffb2 100644
    "//brave/third_party/blink/renderer/core/farbling/brave_session_cache.cc",
    "//brave/third_party/blink/renderer/core/farbling/brave_session_cache.h",
    "//brave/third_party/blink/renderer/core/resource_pool_limiter/resource_pool_limiter.cc",
-@@ -38,6 +53,7 @@ brave_blink_renderer_core_sources = [
+@@ -38,6 +54,7 @@ brave_blink_renderer_core_sources = [
  ]
  
  brave_blink_renderer_core_deps = [

@@ -5,9 +5,10 @@ use super::by_name::{ByName, Found};
 use super::closures::Boxed;
 use super::code::{Code, Does, Function, Inner, Instruction, Kept, Literal, Slot};
 use super::forms::{Forms, FrameForms};
+use super::iterated::Iterated;
 use super::node::{Call, Kind, Node, Nodes, Op, N, NONE};
 use super::place::{
-    Holder, Key, Keys, Place, Set, Table, ASSIGN, BEFORE, COPIES, EVAL, GLOBAL, LENGTH, PIECES, SCOPE, SLICE,
+    Holder, Key, Keys, Place, Set, Table, ASSIGN, BEFORE, COPIES, EVAL, GLOBAL, LENGTH, MODULES, PIECES, SCOPE, SLICE,
     UNNUMBERED,
 };
 use super::remembered::Remembered;
@@ -429,8 +430,11 @@ pub struct State<'a> {
     /// The places in a list that were written since anybody asked how long it is, and in which stretch
     pub(super) reached: Table<Holder, (i64, Vec<N>)>,
     pub(super) worked: Set<Holder>,
+    /// Lists of what a call brought, with the stretch that began with them
+    pub(super) of_call: Table<Holder, i64>,
     pub(super) copied: Table<Holder, Copied>,
     pub(super) maps: Set<Holder>,
+    pub(super) iterated: Iterated,
     pub(super) privates: Table<N, Val>,
     pub(super) private_places: Table<Place, Val>,
     pub(super) fields: HashMap<Vec<u16>, Vec<(u32, u32)>>,
@@ -577,8 +581,10 @@ impl<'a> State<'a> {
             stacks: Set::default(),
             reached: Table::default(),
             worked: Set::default(),
+            of_call: Table::default(),
             copied: Table::default(),
             maps: Set::default(),
+            iterated: Iterated::default(),
             privates: Table::default(),
             private_places: Table::default(),
             fields: HashMap::new(),
@@ -908,6 +914,7 @@ impl<'a> State<'a> {
             EVAL => Err("ceval".into()),
             ASSIGN => Err("assign".into()),
             SLICE => Err("slice".into()),
+            MODULES.. => Err(format!("cmodule{}", holder - MODULES)),
             BEFORE.. => Err(format!("cbefore{}", holder - BEFORE)),
             SCOPE.. => Err(format!("c{}", holder - SCOPE)),
             PIECES.. => Ok(1_000_000_000 + holder - PIECES),
@@ -1091,6 +1098,7 @@ impl<'a> State<'a> {
         all.extend(self.thrown.map(|thrown| thrown.node));
         all.extend(self.reached.values().flat_map(|(_, keys)| keys));
         all.extend(self.forms.nodes());
+        all.extend(self.iterated.nodes());
         all.extend(self.matches.values().flat_map(|m| m.pieces.iter().chain(&m.named)).map(|(_, node)| *node));
         all.extend(self.by_name.iter().flat_map(ByName::nodes));
         all.extend(self.remembered.iter().flat_map(Remembered::nodes));

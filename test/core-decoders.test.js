@@ -35,13 +35,18 @@ const shown = ({ numbers, tables, calls, definitions, lists, answers, own, isWho
   isWhole,
   left,
 });
+let fewer = 0; // Objects that only the JavaScript takes for constants
 // Each side reads the trace anew, since a walk leaves something for the next one through the same records.
 async function both(source, most) {
   const [mine, theirs] = await Promise.all([traceOf(source), traceOf(source)]);
   const found = decodersFrom(mine[0], most);
   assert.equal(searchedBy(mine[0]), 'Rust');
-  const answer = shown(found);
-  assert.deepEqual(answer, shown(inJavaScript(theirs[0], most)));
+  const [answer, old] = [shown(found), shown(inJavaScript(theirs[0], most))];
+  // A write at a place that is calculated can make a list longer. Only Rust says then that it is no constant.
+  const isOld = new Set(old.objects.map(String));
+  assert.deepEqual(answer.objects.filter((one) => !isOld.has(String(one))), []); // prettier-ignore
+  fewer += old.objects.length - answer.objects.length;
+  assert.deepEqual({ ...answer, objects: null }, { ...old, objects: null });
   return found;
 }
 
@@ -99,4 +104,12 @@ test('without the core JavaScript answers, and the reason is told', { skip }, as
   process.env.C1_CORE = 'no such folder';
   assert.equal(decodersFrom(records), null);
   assert.equal(searchedBy(records), 'JavaScript, because there is no c1-core.wasm');
+});
+
+test('a list that a calculated place can make longer is no constant', { skip }, async () => {
+  const before = fewer;
+  await both('const no = [1, 2]; let sum = 0; for (let i = 0; i < 9; i++) sum += i; no[sum % 2] = sum; no.length');
+  assert.equal(fewer - before, 0, 'the last entry was not written');
+  await both('const no = [1, 2]; let sum = 1; for (let i = 0; i < 9; i++) sum += i; no[sum % 2] = sum; no.length');
+  assert.equal(fewer - before, 1);
 });
