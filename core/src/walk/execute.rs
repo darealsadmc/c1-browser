@@ -87,9 +87,9 @@ impl<E: Eyes> Walk<'_, E> {
     // ---- What fails
     /// An operation that fails is a step of the program like a call, and what it gives is the error. When a function that
     /// it ran threw, that is known already.
-    pub(super) fn fails(&mut self, gone: Option<&Frame>) -> Result<(), Fault> {
+    pub(super) fn fails(&mut self) -> Result<(), Fault> {
         let is_for_code = self.eyes.is_for_code();
-        let Some(f) = gone.or(self.state.top()) else { return Ok(()) };
+        let Some(f) = self.state.top() else { return Ok(()) };
         let (is_outside, entered, step) = (f.forms.outside, f.entered, self.state.steps);
         if self.state.thrown.is_some_and(|thrown| thrown.step == step && thrown.is_outside == is_outside) {
             return Ok(());
@@ -101,7 +101,7 @@ impl<E: Eyes> Walk<'_, E> {
         };
         if is_for_code {
             if node == NONE {
-                node = self.operation(gone)?;
+                node = self.operation()?;
             }
             let s = &self.state;
             let is_step = |n: N| s.nodes.get(n).op == Op::Call && s.nodes.call(n).is_some_and(|call| !call.is_pure);
@@ -115,9 +115,9 @@ impl<E: Eyes> Walk<'_, E> {
         Ok(())
     }
     // What the last bytecode did, or NONE if there is no formula for that.
-    fn operation(&mut self, gone: Option<&Frame>) -> Result<N, Fault> {
+    fn operation(&mut self) -> Result<N, Fault> {
         let code = self.state.code;
-        let Some(f) = gone.or(self.state.top()) else { return Ok(NONE) };
+        let Some(f) = self.state.top() else { return Ok(NONE) };
         let Some(i) = f.last else { return Ok(NONE) };
         let (of, name) = (&code.functions[f.code as usize], code.names[i.name as usize].text.as_str());
         let (was, acc, call) = (f.was, f.acc, f.call.clone());
@@ -132,12 +132,12 @@ impl<E: Eyes> Walk<'_, E> {
             }
             Does::ToName | Does::ToText => self.state.add(Node::one(Op::Text, was, Val::Other)),
             Does::Named => {
-                let object = self.get_in(gone, slot(0)?);
+                let object = self.get(slot(0)?);
                 let key = self.state.constant(pool(1));
                 self.failed_read(object, key)
             }
             Does::Keyed if name == "GetKeyedProperty" => {
-                let object = self.get_in(gone, slot(0)?);
+                let object = self.get(slot(0)?);
                 let key = self.key_of(was);
                 self.failed_read(object, key)
             }
@@ -150,7 +150,7 @@ impl<E: Eyes> Walk<'_, E> {
             }
             Does::In | Does::InstanceOf => {
                 let op = if i.does == Does::In { Op::In } else { Op::InstanceOf };
-                let key = self.get_in(gone, slot(0)?);
+                let key = self.get(slot(0)?);
                 self.state.add(Node::two(op, key, was, Val::Other))
             }
             Does::Construct => {
@@ -161,7 +161,7 @@ impl<E: Eyes> Walk<'_, E> {
                 node
             }
             Does::Iterator => {
-                let from = self.get_in(gone, slot(0)?);
+                let from = self.get(slot(0)?);
                 self.made(Kind::Iterator, false, vec![from], Val::Other)
             }
             Does::ListOf => {

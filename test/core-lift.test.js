@@ -57,6 +57,31 @@ test('functions that handlers make', { skip }, async () => {
   }
 });
 
+// The first place compares the next number with the one that ends the loop, so every handler is a function beside the
+// VM. What failed in one belongs to it, and not to the instruction that called it.
+const FAILS = {
+  'a built-in': 'JSON.parse(x)',
+  'a read by name': 'nothing.some',
+  'a read by key': 'nothing[x]',
+  'a name that is not there': 'missing',
+  'a constructor': 'new RegExp(x + "(")',
+  'an iterator': '[...4]',
+  'a calculation': '5n + x',
+  'a question for a key': '"a" in x',
+  'a question for a class': 'x instanceof 5',
+  'a function of its own': '(() => { throw x; })()',
+};
+for (const [name, code] of Object.entries(FAILS))
+  test(`a handler in which something fails: ${name}`, { skip }, async () => {
+    const script = `(function (x, y) { const nothing = null, s = [], h = [];
+      const C = [4, 3, 1, 9, 3, 7, 2, 4, 2, 5, 6, 1, 17, 7, 2, 4, 1, 6, 8];
+      let p = 0; const H = { 1() { h.push(C[p++]); }, 2() { h.pop(); }, 3() { s.push(x); }, 4() { s.push(C[p++]); },
+        5() { s.push(y); }, 6() { const k = s.pop(); s.push(s.pop() + String(k)); }, 7() { s.push(${code}); } };
+      while (C[p] !== 8) { try { H[C[p++]](); } catch (e) { if (!h.length) throw e; p = h.pop(); s.push(typeof e); } }
+      return s.join(); })("{", 12)`;
+    assert.ok(await compare(script, name), 'no VM');
+  });
+
 for (let n = 0; n < COUNT; n++)
   test(`random handlers that make functions, ${SEED + n}`, { skip }, async () => {
     await compare(madeOf(SEED + n), `program ${SEED + n}`);
