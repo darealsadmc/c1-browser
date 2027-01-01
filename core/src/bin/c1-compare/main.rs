@@ -45,6 +45,8 @@
 //!
 //! c1-compare entry FILE: where another input can go into a script, see entry.rs.
 //!
+//! c1-compare view FILE: what C1 shows of a VM, see views.rs.
+//!
 //! c1-compare verdict FILE: whether a lift is one of a VM, see verdicts.rs. `left`: what its runs left behind.
 //! `script`: its program as a script that runs by itself.
 //!
@@ -74,6 +76,7 @@ mod trees;
 mod tried;
 mod trial;
 mod verdicts;
+mod views;
 mod whole;
 mod written;
 
@@ -729,6 +732,7 @@ fn main() -> ExitCode {
         "in-source" => in_source::told_all,
         "loops" => loops::unrolled,
         "explain" => lifts::explained,
+        "view" => views::told_all,
         "before" => before::told_all,
         "cutting" => cutting::told,
         "keys" => keys::told,

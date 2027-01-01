@@ -18,6 +18,7 @@ pub mod taint;
 pub mod trial;
 pub mod value;
 pub mod verdict;
+pub mod view;
 pub mod walk;
 
 use fault::Fault;
