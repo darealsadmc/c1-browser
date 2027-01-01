@@ -20,7 +20,7 @@ use super::ways::{writers, Silent, Ways};
 use super::{literal_contents, long_texts, most_read, never_ran, Walk};
 use crate::fault::Fault;
 use crate::formula::Formulas;
-use crate::lifted::{Copy, Lifted};
+use crate::lifted::{Copy, Lifted, Picker};
 use crate::source::script::Script;
 use crate::table::Bytes;
 use crate::value::Texts;
@@ -235,6 +235,12 @@ impl<'h> Whole<'h> {
     /// nothing where it is to be found
     pub fn at_position(&mut self, place: Option<String>) {
         self.how.position = place;
+    }
+    /// One of the places that look like the dispatcher of a VM, 1 for the one that is used the most, without a lift.
+    /// Nothing if there are not so many.
+    pub fn place(&mut self, which: usize) -> Result<Option<Picker>, Fault> {
+        let code = self.known.code.clone();
+        Ok(self.find(&code, which)?.map(|found| found.chosen.described(&code, &found.others)))
     }
     /// What each instruction did at one of the places that look like the dispatcher of a VM, 1 for the one that is used
     /// the most. Nothing if there are not so many.

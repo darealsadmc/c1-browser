@@ -5,9 +5,10 @@ import { test } from 'node:test';
 import { doingLikeOne } from '../src/call-sites.js';
 import { chooseVm, noProgram, readingOf } from '../src/candidates.js';
 import { moreWays } from '../src/more-ways.js';
-import { openVm, widenVm } from '../src/open-vm.js';
+import { OpenTrace } from '../src/open-vm.js';
 import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { valueText } from '../src/vm-listing.js';
 import { VmView } from '../src/vm-view.js';
 import { skip as noCore } from './core.js';
 import { skip as noHook } from './hook.js';
@@ -42,7 +43,6 @@ function once() {
 function aboutOf(choice) {
   const { chosen } = choice;
   const reading = plain(readingOf(choice));
-  if (!chosen) return { none: noProgram(choice).message, reading };
   const { lifted, explained } = chosen;
   const placeOf = ({ kind, count, opcodes, code, site, fetch }) => ({
     ...{ kind, count, opcodes: opcodes.size, code, site },
@@ -51,10 +51,12 @@ function aboutOf(choice) {
   const { states } = new VmView(lifted, explained);
   const inOrder = Array.from({ length: states.length }, (_, n) => states.step(n).run);
   const first = lifted.runs.map((_, run) => inOrder.indexOf(run));
-  const runs = lifted.runs.map(({ parent }, run) => ({
+  const runs = lifted.runs.map(({ parent, program, gave }, run) => ({
     parent: parent?.run ?? null,
     steps: lifted.steps.filter((step) => step.run === run).length,
     first: first[run] < 0 ? null : first[run],
+    ...(program !== undefined && { program: `#${program}` }),
+    gave: valueText(gave),
   }));
   const others = lifted.dispatch.others.map(placeOf);
   return {
@@ -70,7 +72,13 @@ async function bothOf(records) {
   const runScript = once();
   const choice = await chooseVm(records, runScript);
   if (isByCalls(records, choice)) return null;
-  const vm = await openVm(records, { runScript });
+  const opened = new OpenTrace(records).choose({ runScript });
+  if (!choice.chosen) {
+    const none = { message: readingOf(choice).candidates.length ? noProgram(choice).message : /^No place was found/ };
+    await assert.rejects(opened, none);
+    return { choice };
+  }
+  const vm = await opened;
   assert.deepEqual(vm.about, aboutOf(choice));
   return { choice, vm, runScript };
 }
@@ -79,7 +87,7 @@ test('random scripts', { skip, timeout: 3_600_000 }, async (t) => {
   for (let seed = SEED; seed < SEED + COUNT; seed++) {
     const [records] = await traceOf(randomBeginning(randomFrom(seed * 7919))).catch(() => []);
     const both = records && (await bothOf(records).catch((e) => assert.fail(`${seed}: ${e.message}`)));
-    const state = both?.vm.about.reading.state ?? 'not compared';
+    const state = both ? readingOf(both.choice).state : 'not compared';
     states.set(state, (states.get(state) ?? 0) + 1);
   }
   t.diagnostic(JSON.stringify([...states]));
@@ -100,23 +108,20 @@ test('it is asked what it held, and a person says what a value is', { skip, time
   const view = new VmView(lifted, explained);
   const { bytes, ...meta } = view.meta;
   assert.ok(bytes > 0);
-  assert.deepEqual(vm.core.ask('meta'), plain(meta));
-  for (let n = 0; n < lifted.steps.length; n++) assert.deepEqual(vm.core.ask('step', n), plain(view.step(n)));
+  assert.deepEqual(vm.ask('meta'), plain(meta));
+  for (let n = 0; n < lifted.steps.length; n++) assert.deepEqual(vm.ask('step', n), plain(view.step(n)));
   const { slot } = meta.roles.find((role) => role.role !== 'program');
-  vm.core.ask('says', [[slot, 'registers']]);
+  vm.ask('says', [[slot, 'registers']]);
   const own = new VmView(lifted, explained, { choices: new Map([[slot, 'registers']]) });
-  assert.deepEqual(vm.core.ask('meta').roles, plain(own.meta.roles));
-  assert.throws(() => vm.core.ask('nothing like it'), /nobody knows nothing like it/);
+  assert.deepEqual(vm.ask('meta').roles, plain(own.meta.roles));
+  assert.throws(() => vm.ask('nothing like it'), /nobody knows nothing like it/);
 });
 test('a person opens one place', { skip, timeout: 300_000 }, async () => {
   const [records] = await traceOf(VM);
-  const { about } = await openVm(records, { which: 1, runScript: once() });
+  const { about } = await new OpenTrace(records).choose({ which: 1, runScript: once() });
   assert.equal(about.dispatch.number, 1);
   assert.equal(about.reading.candidates.length, 1);
-  await assert.rejects(
-    openVm(records, { which: 9, runScript: once() }).then((vm) => vm.core.ask('meta')),
-    /no VM is open/,
-  );
+  await assert.rejects(new OpenTrace(records).choose({ which: 9 }), /There is no dispatcher 9/);
 });
 // Behind each comparison stands an instruction that runs nowhere else, and then the next comparison.
 const DEEP = `function g(x) { const regs = [x], c = [1, 3, 2, 1, 4, 2, 3, 1, 5, 2, 1, 8, 3, 5, 100, 16, 4, 7, 1, 2, 5, 1000,
@@ -135,7 +140,8 @@ test('the ways of more inputs', { skip, timeout: 600_000 }, async () => {
   };
   const wider = await moreWays(choice.chosen.trial, trace, runScript);
   const traces = made.size;
-  const { about } = await widenVm(vm, { runScript, trace });
+  const wide = await vm.widened(trace);
+  const { about } = wide;
   assert.equal(made.size, traces, 'the core asked for other traces');
   assert.ok(traces >= 2);
   assert.equal(about.inputs, wider.inputs);
@@ -143,14 +149,14 @@ test('the ways of more inputs', { skip, timeout: 600_000 }, async () => {
   assert.equal(about.runs.length, wider.lifted.runs.length);
   assert.deepEqual(about.score, wider.explained.score);
   assert.deepEqual(about.reading, plain(wider.reading));
-  assert.equal(vm.core.ask('step', 0).address, wider.lifted.steps[0].pc, 'the wider one is open');
+  assert.equal(wide.ask('step', 0).address, wider.lifted.steps[0].pc, 'the wider one is open');
 });
 test('it says why there are no more ways', { skip, timeout: 300_000 }, async () => {
   const [records] = await traceOf(VM);
   const { choice, vm, runScript } = await bothOf(records);
   const trace = async (script) => (await traceOf(script))[0];
   const { why } = await moreWays(choice.chosen.trial, trace, runScript);
-  const { about } = await widenVm(vm, { runScript, trace });
+  const { about } = await vm.widened(trace);
   assert.ok(why);
   assert.equal(about.notWider, why);
   assert.equal(about.dispatch.number, 1);

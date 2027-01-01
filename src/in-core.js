@@ -5,7 +5,7 @@
 import { TooMuch, begins, outside } from './limit.js';
 import { Buffer, collect, CORE_KEEPS, coreAt, readCore } from './platform.js';
 
-const VERBS = ['decoders', 'dispatcher', 'follow'];
+const VERBS = ['decoders', 'dispatcher', 'follow', 'same'];
 const SPARE = 0.1; // Of what a question may use: what a core may hold before it
 const NOWHERE = 2 ** 32 - 1; // For a group of a pattern that found nothing
 let known = { at: null, module: null }; // The core that was read last
@@ -146,6 +146,7 @@ function ask(verb, question, steps, stages, asks) {
 /** Whether there is a core for a VM that stays open. */
 export const hasCore = () => coreAt() !== null;
 const NONE = new Uint8Array();
+const OTHER = 7; // The last of `TRACES` in core/wasm/src/lib.rs, which more inputs never reach
 const FAILS = ['memory', 'time']; // Any other script failed by itself
 /**
  * A VM that stays open in a core of its own, `Opened` in core/src/opened.rs. `open`, `ran`, `traced` and `widen` give
@@ -154,14 +155,16 @@ const FAILS = ['memory', 'time']; // Any other script failed by itself
  */
 export class OpenCore {
   #core = begun(coreAt());
-  #traces = [];
+  #traces = []; // By their numbers
+  #last = 0;
   // `name`: a function of core/wasm/src/lib.rs. `stage`: for whoever waits
   #call(name, bytes, stage, ...how) {
     let size;
     let last = -1;
     const before = begins(stage);
+    let why;
     try {
-      outside((goesOn, _, ended) => {
+      why = outside((goesOn, _, ended) => {
         this.#core.now = {
           traces: this.#traces,
           goesOn: (look, where, held, trace) => {
@@ -180,13 +183,27 @@ export class OpenCore {
       begins(before);
     }
     const answer = answerOf(this.#core, size).toString();
-    if (size < 0) throw new Error(answer);
+    if (size < 0) throw why ? new TooMuch(why) : new Error(answer);
     return JSON.parse(answer);
   }
-  /** `question`: that of wholeQuestion() in src/core.js. `which`: the place that a person wants, or 0 */
-  open(question, steps, { which = 0, canRun = false } = {}) {
+  /** `question`: that of wholeQuestion() in src/core.js */
+  open(question, steps) {
     this.#traces = [{ steps }];
-    return this.#call('open', question, 'following the VM', which, canRun ? 1 : 0);
+    this.#last = 0;
+    this.#call('open', question, 'reading the trace');
+  }
+  /** A place that looks like the dispatcher of a VM, 1 for the one that is used the most, or null */
+  place(which) {
+    return this.#call('place', NONE, 'looking for the VM', which);
+  }
+  /** `which`: the place that a person wants, or 0. `position`: the slot with the position in the program, if known */
+  choose(which, { canRun = false, position = '' } = {}) {
+    return this.#call('choose', Buffer.from(position), 'following the VM', which, canRun ? 1 : 0);
+  }
+  /** Another recording of the same VM. Says whether it got there. */
+  like(question, steps) {
+    this.#traces[OTHER] = { steps }; // Only one at a time
+    return this.#call('like', question, 'following the other recording', OTHER);
   }
   /** `text`: what the script gave, or null, and then `why`: memory, time or failed */
   ran(text, why) {
@@ -194,8 +211,8 @@ export class OpenCore {
     return this.#call('ran', Buffer.from(text), 'checking the program', 0);
   }
   traced(question, steps) {
-    this.#traces.push({ steps });
-    return this.#call('traced', question, 'following more inputs', this.#traces.length - 1);
+    this.#traces[++this.#last] = { steps };
+    return this.#call('traced', question, 'following more inputs', this.#last);
   }
   widen() {
     return this.#call('widen', NONE, 'choosing more inputs');

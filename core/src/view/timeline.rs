@@ -1,6 +1,7 @@
 //! What a VM did over all its steps, for pictures: where its program stood, when each value was written, and which
 //! address followed which. What src/vm-desk.js worked out of the states itself.
 
+use super::blocks::Followed;
 use super::held::{View, LONG, UNSEEN};
 use super::out::{Out, Record};
 use crate::formula::Formulas;
@@ -107,11 +108,11 @@ impl View {
         let out = out.with("before", states.last_here(n)).with("after", after);
         Some(out.with("to", states.next(n).map(|next| states.address(next))).into())
     }
-    /// How often a step at one address was followed by one at another, in this run and all that it started: the first
-    /// address, and `[from, to, times]`
-    pub fn followed(&self, run: usize) -> Out {
+    /// How often a step at one address was followed by one at another, in this run and all that it started, and the
+    /// first address
+    pub fn followed(&self, run: usize) -> (Option<f64>, Vec<Followed>) {
         let states = &self.moments.held().states;
-        let (mut ways, mut place) = (Vec::<(f64, f64, usize)>::new(), HashMap::new());
+        let (mut ways, mut place) = (Vec::<Followed>::new(), HashMap::new());
         let (mut entry, mut tops) = (None, HashMap::new());
         let top = self.top_of(run);
         for n in 0..states.len() {
@@ -123,13 +124,11 @@ impl View {
             entry = entry.or(Some(from));
             let Some(to) = states.next(n).map(|next| states.address(next)) else { continue };
             let at = *place.entry((from.to_bits(), to.to_bits())).or_insert_with(|| {
-                ways.push((from, to, 0));
+                ways.push(Followed { from, to, n: 0 });
                 ways.len() - 1
             });
-            ways[at].2 += 1;
+            ways[at].n += 1;
         }
-        let way = |(from, to, n): (f64, f64, usize)| Record::default().with("from", from).with("to", to).with("n", n);
-        let out = Record::default().with("run", top + 1).with("entry", entry);
-        out.with("followed", Out::list(ways.into_iter().map(way))).into()
+        (entry, ways)
     }
 }

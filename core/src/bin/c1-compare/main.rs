@@ -802,6 +802,7 @@ fn main() -> ExitCode {
         "more-ways" => choices::told_wider,
         "tried" => tried::told_all,
         "on-recorded" => tried::told_on_recorded,
+        "made-up" => tried::told_made_up,
         "shown" => shown::told_all,
         "like" => shown::told_like,
         "written" => written::told_all,

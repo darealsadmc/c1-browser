@@ -1,7 +1,7 @@
 // Knows code again in all saved recordings: every function of every script by the digests of src/code-signs.js, and
 // every VM that was looked at by what its handlers do. Digests, sizes and places only, no text of a page.
 import { likeness, signsOf, sketchOf } from './code-signs.js';
-import { matchHandlers } from './same-handlers.js';
+import { matchHandlers } from './open-vm.js';
 
 const VERSION = 1; // Of the digests. Another one makes the index again
 const LARGEST = 12 << 20;
