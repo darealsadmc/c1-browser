@@ -8,7 +8,7 @@ use super::super::place::{Holder, Place, GLOBAL};
 use super::super::state::State;
 use super::super::vm_states::{By, Owner, Recorder, Spot};
 use super::order::InOrder;
-use super::{At, Lift};
+use super::{At, HashMap, Lift};
 use crate::lifted::{self, Id, StatePlace, VmStates};
 use crate::value::Val;
 
@@ -91,8 +91,8 @@ impl Lift<'_> {
                 At::Cell(cell) if cell.is_some() && !is_told(cell) => {
                     let spot = match s.id_text(cell.holder()) {
                         // A made function read a variable of its handler. It gets a place beside the one that the
-                        // handlers use, as in src/lift.js (#632).
-                        Err(scope) if cell.holder() != GLOBAL => {
+                        // handlers use, as in src/lift.js, where only what is compared with it has that (#632).
+                        Err(scope) if cell.holder() != GLOBAL && !crate::repairs::are_on() => {
                             let name = PlaceName::Variable(s.words.of(&scope), cell.key());
                             Spot { owner: Owner::Named { run, name }, key: cell.key() }
                         }
@@ -215,11 +215,17 @@ impl Lift<'_> {
         stretch.shorter.set(id, [from.min(now), to.max(was)]);
     }
     /// All of it, with the values and the names of the lift
-    pub(super) fn held(&mut self, s: &mut State) -> Option<VmStates> {
+    /// `scopes`: how the program calls them
+    pub(super) fn held(&mut self, s: &mut State, scopes: &HashMap<Holder, u32>) -> Option<VmStates> {
         let mut states = self.holding.take()?.all.done();
         states.change_values(|v| self.value(s, v));
         let states = states.named(|place| {
-            let name = self.place_of(s, place.name);
+            // A made function can have read a variable of the program first, and that says only which scope it is in.
+            let name = match place.name {
+                At::Cell(cell) => scopes.get(&cell.holder()).map(|scope| PlaceName::Variable(*scope, cell.key())),
+                _ => None,
+            };
+            let name = self.place_of(s, name.map_or(place.name, At::Variable));
             StatePlace { key: self.key_of(s, place.spot, name), name }
         });
         let ids = states.places().iter().enumerate().map(|(id, place)| (place.name.key, id as u32)).collect();

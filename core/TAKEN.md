@@ -292,15 +292,14 @@ change their lists with functions of the language, call each other and functions
 `test/walk-programs.js`), a third of them with formulas for a few instructions only. 300 of those had no difference. Of
 45 faults planted in the JavaScript 44 were shown. Not shown: that a write under a symbol which stands in the code
 leaves all other places as they were, since no trace had such a write. `src/lift.js` stops making formulas when its
-memory is nearly full (`isFuller`); the lift in Rust only if it is told how many. Copied with its fault: a variable of
-a handler that a made function reads has two places (#632). Views of it and the search through it (`vm-view`,
-`vm-follow`) still need the JavaScript.
+memory is nearly full (`isFuller`); the lift in Rust only if it is told how many. Views of it and the search through it
+(`vm-view`, `vm-follow`) still need the JavaScript.
 
 Some faults are repaired in Rust only, since the JavaScript is not repaired any more. `core/src/repairs.rs` can switch
 these repairs off, and the programs that are compared with the JavaScript do that, so any other difference still shows.
 `test/core-repairs.test.js` tests them switched on. Until now: what a function of the language makes of a list that holds
-an input (#621), what it takes out of such a list (#637), a text that a template makes of an input (#624), and `from()`,
-which makes a new list (#623).
+an input (#621), what it takes out of such a list (#637), a text that a template makes of an input (#624), `from()`,
+which makes a new list (#623), and a variable of the program that a made function reads, which had two places (#632).
 
 `values-before`, what variables hold before a run, is compared there as well: of 18 planted faults 16 were shown, and
 the other two cannot change an answer.

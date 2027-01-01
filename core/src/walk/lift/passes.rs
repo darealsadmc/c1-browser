@@ -7,7 +7,7 @@ use super::super::given::Given;
 use super::super::made_functions::{InText, MadeFunctions};
 use super::super::names::{place_name, PlaceName, Program};
 use super::super::one_name::{give_one_name, name_outputs};
-use super::super::place::{Holder, Key, Set, BOXES, PIECES};
+use super::super::place::{Holder, Key, Set, BOXES, GLOBAL, PIECES};
 use super::super::remembered::Remembered;
 use super::super::state::{Settings, State};
 use super::super::values_before::Name as ValueName;
@@ -316,8 +316,12 @@ impl<'r> Lift<'r> {
         let mut steps = std::mem::take(&mut self.steps);
         give_one_name(&mut self.all, &mut steps);
         let mut variables = HashMap::new();
+        let mut words = HashMap::new();
         for run in &runs {
             for (name, scope) in run.scopes.iter() {
+                if let (PlaceName::Variable(word, _), true) = (name, *scope != GLOBAL && crate::repairs::are_on()) {
+                    words.entry(*scope).or_insert(word);
+                }
                 let (PlaceName::Variable(_, key) | PlaceName::Entry(_, key)) = name else { continue };
                 if let Some(called) = scopes.get(scope).and_then(|names| names.get(&key)) {
                     let called = self.all.text_of(called);
@@ -365,7 +369,7 @@ impl<'r> Lift<'r> {
             start,
             is_pausing: self.chosen.is_pausing,
             beside: self.beside_of(s),
-            states: self.held(s),
+            states: self.held(s, &words),
             picker: lifted::Picker {
                 code: s.code.functions[self.chosen.site as usize].number,
                 count: self.chosen.count,

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { traceOf } from '../src/step-traces.js';
 import { answersOf, skip } from './core.js';
+import { KINDS } from './one-instruction.js';
 import { liftOfCore } from './whole-lifts.js';
 
 const scriptOf = ([made, gives], x) => `(function (x) {
@@ -137,3 +138,18 @@ for (const [name, copy] of Object.entries(copies))
     const [{ order }] = answersOf('flow', [line], { C1_REPAIRED: '1' });
     assert.deepEqual(order, [write, read]);
   });
+
+// #632: a handler made the function that reads `all.length`. `r` is a variable of the program.
+test('a variable that a made function reads is one place of the VM', { skip }, async () => {
+  const body = 'const box = { all: r }; r[t] = x.map((one) => box.all.length + one);';
+  const [records] = await traceOf(`${KINDS.handlers(body, '')}([5, 12, 7, 30], 6, 11)`);
+  const { held } = liftOfCore(records, { isRepaired: true });
+  const keys = held.places.map(([key]) => key.replace(/^\d+:/, ''));
+  assert.deepEqual([...new Set(keys)], keys);
+  const scopes = held.places.map(([, name]) => name).filter((name) => /^[cs]\d/.test(name));
+  assert.deepEqual(
+    scopes.filter((name) => name.startsWith('c')),
+    [],
+  );
+  assert.ok(scopes.includes('s1.3'), `${scopes}`);
+});
