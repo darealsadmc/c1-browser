@@ -606,9 +606,9 @@ ways of all of them belong to one program. `test/core-more-ways.test.js` compare
 `core/src/walk/who_put.rs` says who put a value into an object of a VM when none of its instructions did. It walks
 through the trace once more with plain values and answers all questions together (`questions` takes them from the states
 of a lift). Entries of lists are kept for all lists, because `splice` hands them on, and names only for the objects that
-are asked about. `test/core-who-put.test.js` compares every read of random programs and every question of the VMs of the
-benchmark with `src/who-put.js`, and holds what is certain against a walk that knows nothing of both. It differs on
-purpose:
+are asked about. `test/core-who-put.test.js` has scripts whose right answer was set by hand, and holds every read of
+random programs and every question of the VMs of the benchmark against a walk that knows nothing of it,
+`test/link-judge.js`. It differs from `src/who-put.js` on purpose:
 
 - It counts single steps. `src/who-put.js` counts rows of them, and can answer with a read of the next step of the VM.
 - An object that was first seen after an unknown call was not changed by it.

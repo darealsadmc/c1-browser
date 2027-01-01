@@ -1,74 +1,66 @@
-// Asks the links who wrote what the function `read` reads last, and holds it against what is true.
-import { Links, MAYBE, NOBODY, READ, WRITE } from '../src/links.js';
-import { codesOf, isSame, Ref, Shadow, stepsOf } from '../src/shadow.js';
-import { StepCheck } from '../src/step-check.js';
-import { WhoPut } from '../src/who-put.js';
-import { run } from './hook.js';
+// Who wrote what a script reads, told by a walk that knows nothing of core/src/walk/who_put.rs: every read and write of
+// a field as V8 ran it, and lists whose entries are moved by the methods of JavaScript itself.
+import { isSame, OTHER, Ref, Shadow, stepsOf } from '../src/shadow.js';
 
-/** 'right', 'uncertain', or who was named instead. */
-export async function answerTo({ does, read, by, inside = 'read' }, options) {
-  const source =
-    inside === 'read' && !/function read|const read/.test(does)
-      ? `(function () { ${does} function read() { return ${read}; } return read(); })()`
-      : `(function () { ${does} return ${read}; })()`;
-  const { records } = (await run(source, true, null, ['--steps'])).recording;
-  const links = new Links(records, undefined, options).run();
-  const codes = codesOf(records);
-  const nameOf = (stretch) => codes.get(links.check.ways[links.check.way[stretch]].code).name;
-  let last = null;
-  for (let n = 0; n < links.events; n++) {
-    const event = links.event(n);
-    if (event.kind !== WRITE && nameOf(event.stretch) === inside) last = event;
-  }
-  if (!last) return 'no read';
-  if (last.kind !== READ) return 'uncertain';
-  const named = last.writer === NOBODY ? 'nobody' : nameOf(last.writer);
-  return named === by ? 'right' : `named ${named}`;
+/** A value as `c1-compare put` takes and gives it */
+export function written(v) {
+  if (v instanceof Ref) return v.what === 'text' ? { cut: v.id } : { object: v.id };
+  if (v === undefined) return { u: 0 };
+  if (v === OTHER || typeof v === 'symbol' || typeof v === 'bigint') return { x: 0 };
+  return typeof v === 'number' ? { n: Object.is(v, -0) ? '-0' : String(v) } : v;
 }
+const MOVES = /^(push|pop|shift|unshift|splice|reverse|sort)$/;
+const IS_GET = /^Get(Named|Keyed|EnumeratedKeyed)Property$/;
+const IS_PUT = /^(Set(Named|Keyed)Property|Define(Named|Keyed)OwnProperty(InLiteral)?|StaInArrayLiteral)$/;
 
-// What each bytecode reads and writes, in the order in which they run: { isWrite, cell, v }, told by Shadow. `v` of a
-// read is what V8 gave.
-function touchesOf(records) {
+// What each bytecode does to fields and lists, in the order in which that was over:
+//   { does: 'read' | 'write', object, key, v, code, step }   `v` of a read is what V8 gave
+//   { does: 'move', name, list, before, values, gave, code, step }   `before`: how long the list was, if that is known
+function seenIn(records) {
   const all = [];
-  const waiting = new Map(); // Frame -> the read whose value comes next
+  const waiting = new Map(); // Frame -> what is over when it goes on
+  const held = (f, register) => f.regs.get(register)?.node.v;
   const shadow = new Shadow(records, {
-    at(step, f, i) {
-      const { name, operands } = i;
-      const read = waiting.get(f.id);
-      if (read && f.regs) read.v = f.acc.v;
+    caught: (f) => waiting.delete(f.id),
+    at(_, f, { name, operands }) {
+      const over = waiting.get(f.id);
       waiting.delete(f.id);
-      const isScope = /^(Lda|Sta)(Immutable)?(Current)?ContextSlot/.test(name);
-      const isGet = /^Get(Named|Keyed|EnumeratedKeyed)Property$/.test(name);
-      const isPut = /^(Set(Named|Keyed)Property|Define(Named|Keyed)OwnProperty(InLiteral)?|StaInArrayLiteral)$/.test(
-        name,
-      );
-      if (!isScope && !isGet && !isPut) return;
-      let cell;
-      if (!isScope) {
-        const object = f.regs.get(operands[0])?.node.v;
-        if (!(object instanceof Ref) || object.what === 'text') return;
-        const isNamed = name.includes('Named');
-        const key = isNamed ? f.code.constants[operands[1]] : isPut ? f.regs.get(operands[1])?.node.v : f.acc.v;
-        cell = key instanceof Ref || typeof key === 'symbol' ? null : `${object.id}.${String(key)}`;
+      // A getter or a comparator ran in between.
+      const isOver = { step: shadow.steps - 1, [over?.does === 'read' ? 'v' : 'gave']: f.acc.v };
+      if (over && f.regs) all.push({ ...over, ...isOver });
+      const about = { code: f.code.number, step: shadow.steps };
+      if (name.startsWith('CallProperty')) {
+        const [callee, receiver, ...more] = operands;
+        const [target, list] = [held(f, callee), held(f, receiver)];
+        const isMove = target?.what === 'native' && MOVES.test(target.about);
+        if (!isMove || list?.what !== 'Array') return;
+        const first = Number(receiver.slice(1));
+        const given =
+          name === 'CallProperty'
+            ? Array.from({ length: more[0] - 1 }, (_, n) => `${receiver[0]}${first + 1 + n}`)
+            : more.slice(0, Number(name.at(-1)));
+        const values = given.map((register) => held(f, register));
+        const before = shadow.lengthOf(list);
+        waiting.set(f.id, { does: 'move', name: target.about, list: list.id, before, values, code: f.code.number });
+        return;
       }
-      const isWrite = isPut || (isScope && name.startsWith('Sta'));
-      const touch = {
-        isWrite,
-        isScope,
-        cell,
-        v: isWrite ? f.acc.v : undefined,
-        code: f.code.number,
-        step: shadow.steps,
-      };
-      all.push(touch);
-      if (!isWrite) waiting.set(f.id, touch);
+      const [isGet, isPut] = [IS_GET.test(name), IS_PUT.test(name)];
+      if (!isGet && !isPut) return;
+      const object = held(f, operands[0]);
+      if (!(object instanceof Ref) || object.what === 'text') return;
+      const inRegister = () => (isPut ? held(f, operands[1]) : f.acc.v);
+      const key = name.includes('Named') ? f.code.constants[operands[1]] : inRegister();
+      if (key instanceof Ref || typeof key === 'symbol') return;
+      const touch = { object: object.id, key: String(key), ...about };
+      if (isPut) all.push({ does: 'write', ...touch, v: f.acc.v });
+      else waiting.set(f.id, { does: 'read', ...touch });
     },
   });
   shadow.run(stepsOf(records));
   return all;
 }
 
-// Lists as JavaScript has them, but each entry is { stretch, v }: who put it there, and what. The methods that move
+// Lists as JavaScript has them, but each entry is { code, v }: who put it there, and what. The methods that move
 // entries are the real ones. Where sort() puts something is not known, so its entries are a bag.
 class Lists {
   #of = new Map(); // Number of the list -> { entries, bag }
@@ -81,7 +73,7 @@ class Lists {
     if (key === 'length') entries.length = entry.v;
     else entries[key] = entry;
   }
-  move({ name, list, before, values, stretch, gave }) {
+  move({ name, list, before, values, code, gave }) {
     const { entries, bag } = this.#get(list);
     if (before !== undefined) entries.length = before;
     if (name === 'sort') {
@@ -90,158 +82,79 @@ class Lists {
     }
     // Who took an entry away is who made it undefined. The real length is set before the next move.
     if (name === 'pop' && entries.length) {
-      entries[entries.length - 1] = { stretch, v: undefined };
+      entries[entries.length - 1] = { code, v: undefined };
       return;
     }
     const isSplice = name === 'splice';
-    const more = (isSplice ? values?.slice(2) : values)?.map((v) => ({ stretch, v })) ?? [];
-    const gone = isSplice ? entries.splice(...(values ?? []).slice(0, 2), ...more) : entries[name](...more);
+    const more = (isSplice ? values.slice(2) : values).map((v) => ({ code, v }));
+    const gone = isSplice ? entries.splice(...values.slice(0, 2), ...more) : entries[name](...more);
     if (isSplice && gave instanceof Ref) this.#of.set(gave.id, { entries: gone, bag: [] });
   }
-  /** Whether what was read at `key` can come from `writer`, who has to have put `v` there. */
-  isRight(id, key, writer, v) {
+  /** Whether what was read at `key` can come from `code`, who has to have put `v` there. */
+  isRight(id, key, code, v) {
     const { entries, bag } = this.#get(id);
     const found = entries[key] ? [entries[key]] : bag.filter((one) => sameOrUnknown(one.v, v));
-    if (!found.length) return writer === NOBODY;
-    return found.some((one) => one.stretch === writer && sameOrUnknown(one.v, v));
+    if (!found.length) return code === null;
+    return found.some((one) => one.code === code && sameOrUnknown(one.v, v));
   }
 }
+const isUnknown = (v) => typeof v === 'symbol' || typeof v === 'bigint';
 const sameOrUnknown = (a, b) =>
-  typeof a === 'symbol' || typeof b === 'symbol' || isSame(a, b) || (a instanceof Ref && a.id === b?.id);
+  isUnknown(a) || isUnknown(b) || isSame(a, b) || (a instanceof Ref && b instanceof Ref && a.id === b.id);
+const isWritten = (v, as) => JSON.stringify(written(v)) === JSON.stringify(as);
 
-/**
- * Holds the links against walks that know nothing of them: { certain, uncertain, moved, different }. For properties and
- * variables it is "this name of this object was written there last", for the entries of lists it is Lists. `moved`: how
- * many certain reads were of lists that V8 had moved. `different` are the certain reads where the two do not agree.
- */
-export function heldAgainstShadow(records, options) {
-  const links = new Links(records, undefined, options);
-  const { eyes } = links.check;
-  const numbers = []; // Of the events that a bytecode made
-  const moves = []; // What V8 did to lists, each with the event that came next
-  for (const name of ['touch', 'scope']) {
-    const own = eyes[name];
-    eyes[name] = (...all) => {
-      const before = links.events;
-      own(...all);
-      if (links.events > before) numbers.push(before);
-    };
+export class Judge {
+  #seen;
+  constructor(records) {
+    this.#seen = seenIn(records);
   }
-  const { resized } = eyes;
-  eyes.resized = (name, list, before, given, f, values, since) => {
-    resized(name, list, before, given, f, values, since);
-    const { stretch, acc: gave } = f;
-    if (list.what === 'Array') moves.push({ n: links.events, name, list: list.id, before, values, stretch, gave });
-  };
-  links.run();
-  const touches = touchesOf(records);
-  const found = { certain: 0, uncertain: 0, moved: 0, different: [], reasons: links.reasons };
-  if (touches.length !== numbers.length)
-    return { ...found, different: [`${numbers.length} events, not ${touches.length}`] };
-  const wrote = new Map(); // Name -> { stretch, v } of the last write
-  const lists = new Lists();
-  const wasMoved = new Set();
-  let next = 0;
-  touches.forEach(({ isWrite, isScope, cell, v }, k) => {
-    const n = numbers[k];
-    for (; moves[next]?.n <= n; next++) {
-      lists.move(moves[next]);
-      wasMoved.add(moves[next].list);
-    }
-    const { kind, place, stretch, writer } = links.event(n);
-    const name = isScope ? `scope ${place}` : cell;
-    const [, list, key] = (!isScope && cell?.match(/^(\d+)\.(\d+|length)$/)) || [];
-    if ((kind === WRITE) !== isWrite) found.different.push(`event ${n}: another kind`);
-    if (isWrite) {
-      if (name) wrote.set(name, { stretch, v });
-      if (list) lists.put(Number(list), key, { stretch, v });
-      return;
-    }
-    found[kind === MAYBE ? 'uncertain' : 'certain']++;
-    if (kind === MAYBE) return;
-    const isMoved = wasMoved.has(Number(list));
-    if (isMoved) found.moved++;
-    if (isMoved && key === 'length') return; // V8 writes it, and no walk but the one of the links says when
-    const before = wrote.get(name);
-    const isRight = isMoved
-      ? lists.isRight(Number(list), key, writer, v)
-      : writer === (before?.stretch ?? NOBODY) && (!before || sameOrUnknown(v, before.v));
-    if (!isRight) found.different.push(`event ${n}: ${name} by ${writer}, not ${before?.stretch}`);
-  });
-  return found;
-}
-
-// What V8 did to lists, with the function that called for it as the writer, and the steps that had run by then.
-function movesOf(records) {
-  const moves = [];
-  const eyes = {
-    resized(name, { id, what }, before, given, { program, acc: gave }, values) {
-      const { number: stretch } = program.code;
-      if (what === 'Array') moves.push({ step: check.steps, name, list: id, before, values, stretch, gave });
-    },
-  };
-  const check = new StepCheck(records, undefined, eyes);
-  check.run();
-  return moves;
-}
-
-/**
- * Holds WhoPut against Shadow: { certain, uncertain, notFound, moved, different }. Every question of `states` is asked.
- * The first read of the cell in the span that gave the value is looked for, and what was written there last before it.
- * `moved`: the length of a list that V8 changed, which is not compared.
- */
-export function heldWhoPut(records, states) {
-  const who = new WhoPut(records, states);
-  const found = { certain: 0, uncertain: 0, notFound: 0, lost: [] };
-  const certain = [];
-  for (const { cell, step, v } of who.questions) {
-    const answer = who.of(cell, step, v);
-    found[answer ? (answer.isCertain ? 'certain' : 'uncertain') : 'notFound']++;
-    if (!answer) found.lost.push(`${cell} at ${step}`);
-    if (!answer?.isCertain) continue;
-    const from = step > 0 ? states.step(step - 1).at : 0;
-    certain.push({ cell, from, step, v, code: answer.code?.number ?? null });
+  /** Every read of a field: { object, key, v, code, step } */
+  get reads() {
+    return this.#seen.filter((one) => one.does === 'read');
   }
-  return { ...found, ...heldCertain(records, certain) };
-}
-/**
- * The same for answers of anybody, those of one cell in the order of their steps: [{ cell, from, step, v, code }].
- * `from`: the step of V8 from which on its read is looked for. Only what bytecodes wrote is known here.
- */
-export function heldCertain(records, certain) {
-  const found = { moved: 0, different: [] };
-  const open = new Map(); // Cell -> the answers whose read is still to come
-  for (const { cell, code, ...one } of certain) {
-    if (!open.has(cell)) open.set(cell, []);
-    open.get(cell).push({ ...one, code: code ?? NOBODY });
-  }
-  const moves = movesOf(records);
-  const lists = new Lists();
-  const wasMoved = new Set();
-  const wrote = new Map(); // Cell -> function
-  const grew = new Map(); // List -> the functions that wrote entries, each of which can have made it longer
-  let next = 0;
-  for (const { isWrite, cell, v, code, step } of touchesOf(records)) {
-    for (; moves[next]?.step <= step; next++) {
-      lists.move(moves[next]);
-      wasMoved.add(moves[next].list);
+  /**
+   * Holds answers against what was written there last: { right, moved, wrong, lost }. Of one field they stand in the
+   * order of their steps, each { object, key, from, to, v, answer }: V8 gave `v`, as written() has it, in one of these
+   * steps. An answer is as Rust gives it, or null where it says that there was no such read: `lost` if there was.
+   * `moved`: the length of a list that V8 changed by itself, which no write tells of.
+   */
+  hold(answers) {
+    const found = { right: 0, moved: 0, wrong: [], lost: [] };
+    const open = Map.groupBy(answers, ({ object, key }) => `${object}.${key}`);
+    const [lists, wasMoved] = [new Lists(), new Set()];
+    const wrote = new Map(); // Field -> the function that wrote it last
+    const grew = new Map(); // List -> the functions that wrote entries, each of which can have made it longer
+    for (const one of this.#seen) {
+      if (one.does === 'move') {
+        lists.move(one);
+        wasMoved.add(one.list);
+        continue;
+      }
+      const { object, key, v, code, step } = one;
+      const field = `${object}.${key}`;
+      const isEntry = /^(\d+|length)$/.test(key);
+      if (one.does === 'write') {
+        wrote.set(field, code);
+        if (isEntry) lists.put(object, key, { code, v });
+        if (isEntry && key !== 'length') grew.set(object, new Set(grew.get(object)).add(code));
+        continue;
+      }
+      const waiting = open.get(field) ?? [];
+      const n = waiting.findIndex(({ from, to, v: as }) => step >= from && step <= to && isWritten(v, as));
+      if (n < 0) continue;
+      const [{ answer, about = '' }] = waiting.splice(n, 1);
+      if (!answer) found.lost.push(`${field} at ${step} ${about}`);
+      if (!answer?.isCertain) continue;
+      const isMoved = isEntry && wasMoved.has(object);
+      if (isMoved && key === 'length') found.moved++;
+      else if (key === 'length' && grew.get(object)?.has(answer.code)) found.right++;
+      else if (isMoved ? lists.isRight(object, key, answer.code, v) : answer.code === (wrote.get(field) ?? null))
+        found.right++;
+      else found.wrong.push(`${field} at ${step}: ${answer.code}, not ${wrote.get(field) ?? null} ${about}`);
     }
-    const [, list, key] = cell?.match(/^(\d+)\.(\d+|length)$/) ?? [];
-    if (isWrite) {
-      if (cell) wrote.set(cell, code);
-      if (list) lists.put(Number(list), key, { stretch: code, v });
-      if (list && key !== 'length') grew.set(list, new Set(grew.get(list)).add(code));
-      continue;
-    }
-    const [asked] = open.get(cell) ?? [];
-    if (!asked || step < asked.from || !sameOrUnknown(v, asked.v)) continue;
-    open.get(cell).shift();
-    const isMoved = wasMoved.has(Number(list));
-    if (isMoved && key === 'length') found.moved++;
-    else if (key === 'length' && grew.get(list)?.has(asked.code)) continue;
-    else if (isMoved ? !lists.isRight(Number(list), key, asked.code, v) : asked.code !== (wrote.get(cell) ?? NOBODY))
-      found.different.push(`${cell} at ${asked.step}: ${asked.code}, not ${wrote.get(cell)}`);
+    for (const [field, all] of open)
+      for (const { from, answer } of all)
+        if (answer?.isCertain) found.wrong.push(`${field} from ${from} on: it was never read`);
+    return found;
   }
-  for (const [cell, all] of open) for (const { step } of all) found.different.push(`${cell} at ${step}: never read`);
-  return found;
 }
