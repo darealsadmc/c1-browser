@@ -4,6 +4,7 @@ import { CONTINUED, INDENT, lineAt, piecesOf, textOf, textOfLine } from './code-
 import { lineOf, within, wordAt } from './code-line.js';
 import { bytes, count, el } from './format.js';
 import { fillRows, hasMarked } from './rows-in-sight.js';
+import { watchSize } from './watch-size.js';
 
 const ROW = 18;
 const NOTHING = { sites: [], calls: [], functions: [] };
@@ -34,7 +35,7 @@ export class CodeView {
         if (at !== undefined && getSelection().isCollapsed) on.menu(at, e);
       };
     if (on.isInPage) this.#followPage();
-    new ResizeObserver(() => requestAnimationFrame(() => this.#fill())).observe(this.scroller);
+    watchSize(this.scroller, () => this.#fill());
   }
   #followPage() {
     let wasThere = false;

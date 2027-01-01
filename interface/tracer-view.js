@@ -10,6 +10,7 @@ import { marked } from './known-names.js';
 import { nameForm } from './name-form.js';
 import { EVERY_SLOT, faultTitle } from './tracer.js';
 import { viewBar } from './views.js';
+import { watchSize } from './watch-size.js';
 
 const PARTS = {
   steps: 'Steps',
@@ -565,7 +566,7 @@ export class Course {
       const first = Math.min(start, tracer.meta.steps - size);
       this.#show(size >= tracer.meta.steps ? null : [first, first + size]);
     });
-    new ResizeObserver(() => this.draw()).observe(node);
+    watchSize(node, () => this.draw());
   }
   get #data() {
     return this.#tracer.course.data;

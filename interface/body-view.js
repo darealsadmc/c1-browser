@@ -11,6 +11,7 @@ import { findPath, pathAt, readPath, sayPath } from './json-text.js';
 import { Places } from './places.js';
 import { markedText } from './rows-in-sight.js';
 import { bytesDrawn, withAddresses } from './syntax.js';
+import { watchSize } from './watch-size.js';
 
 const LETTER = 7.05; // Pixels of a letter of code, about
 const GUTTER = 104; // Pixels of the line numbers, the fold, the edges and a mark that is cut
@@ -156,12 +157,12 @@ export class BodyView {
       this.#counted();
     };
     // Lines are as long as the pane is wide, so nothing is read before it is in the page and its tab is open.
-    new ResizeObserver(() => {
+    watchSize(this.#box, () => {
       if (!this.#box.clientWidth) return;
       this.#measure();
       if (!this.#reads) this.#read();
       else if (this.#body?.text !== undefined && Math.abs(this.#room() - this.#wide) > 3) this.#read(this.#body.as);
-    }).observe(this.#box);
+    });
   }
   get #key() {
     return `${this.#half} ${this.#body.forms[0]}`;

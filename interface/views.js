@@ -463,7 +463,7 @@ export function network(app, items) {
         {
           key: 'host',
           title: 'Host',
-          width: 'minmax(140px, 0.9fr)',
+          width: 'minmax(140px, 1.2fr)',
           from: APART,
           value: (i) => host(i.url),
           cell: (i, name) => cutInFront(name),
@@ -487,7 +487,7 @@ export function network(app, items) {
           key: 'state',
           title: 'State',
           about: 'Network error by its name in Chromium, or what else is not as usual',
-          width: `minmax(70px, ${Math.min(260, Math.max(140, longest * LETTER))}px)`,
+          width: `minmax(70px, ${Math.min(260, Math.max(90, longest * LETTER))}px)`,
           from: 600,
           value: (i) => stateOf(i)[0],
           cell: (i, words) => el('span', { 'data-state': stateOf(i)[1], title: aboutAnswer(i) }, words),

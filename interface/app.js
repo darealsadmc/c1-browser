@@ -62,6 +62,7 @@ import { tabBar, ViewTabs } from './view-tabs.js';
 import { vmValueDetail } from './vm-detail.js';
 import { Planned } from './planned.js';
 import { Visits } from './visits.js';
+import { watchSize } from './watch-size.js';
 
 const $ = (id) => document.getElementById(id);
 const items = [];
@@ -2080,12 +2081,12 @@ addEventListener('resize', () => {
   arranged();
 });
 let high = 0; // Of the view, when it was last looked at
-new ResizeObserver(() => {
+watchSize($('view'), () => {
   const { clientWidth, clientHeight } = $('view');
   if (clientHeight < high && app.state.chosen) lose();
   else if (clientWidth !== app.room) later(0);
   high = clientHeight;
-}).observe($('view'));
+});
 matchMedia('(prefers-color-scheme: dark)').onchange = draw;
 window.c1 = { choose, clock, read }; // For tests
 // Opened on the page for files, it still reads the session, in case somebody goes back.
