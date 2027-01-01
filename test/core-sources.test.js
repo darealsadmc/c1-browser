@@ -53,3 +53,14 @@ cases('an object that no reading chose', {
   'const i = r * 0.5 | 0, l = [{ v: 1 }, { v: 2 }], m = [l[i], { v: 3 }]; m[0].v = 9; out(l[1].v); out(m[1].v);':
     'r? | -',
 });
+
+cases('a field that gets no new value', {
+  'const o = { a: r, b: q }; Object.defineProperty(o, "a", { enumerable: false }); out(o.a); out(o.b);': 'r | q',
+  'const o = { a: r }, how = {}; how.writable = false; Object.defineProperty(o, "a", how); out(o.a);': 'r',
+  'const o = { a: r }; Object.defineProperties(o, { a: { enumerable: false } }); out(o.a); out(JSON.stringify(o));':
+    'r | -',
+  'const l = [r, 2]; Object.defineProperty(l, 0, { writable: false }); out(l[0]); out(l[1]);': 'r | -',
+  'const o = { a: r }; Object.defineProperty(o, "a", { value: 1 }); out(o.a);': '-',
+  'const o = { a: r }; Object.defineProperty(o, "a", { value: undefined }); out(o.a);': '-',
+  'const o = { a: r }, how = { writable: false }; how.value = 7; Object.defineProperty(o, "a", how); out(o.a);': '-',
+});

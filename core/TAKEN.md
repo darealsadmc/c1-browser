@@ -518,3 +518,4 @@ What `core/src/taint` says differently from `src/taint.js`, because it was repai
 `test/core-follow.js`) or accept that Rust says more (`saysMore`):
 
 - An object that a reading chose stays one that it chose, whatever way it goes before something is written into it.
+- `Object.defineProperty(o, 'a', { enumerable: false })` leaves the value as it is.

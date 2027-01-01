@@ -9,8 +9,8 @@ use super::parts::Place;
 use super::sets::Set;
 use super::store::{Of, What};
 use crate::value::Val;
-use crate::walk::node::N;
-use crate::walk::place::Holder;
+use crate::walk::node::{Kind, Op, N, NONE};
+use crate::walk::place::{Holder, Place as Cell};
 use crate::walk::words::What as Class;
 use std::rc::Rc;
 
@@ -368,14 +368,30 @@ impl At<'_, '_, '_> {
         if self.field(id, get).is_some() || self.field(id, set).is_some() {
             return false;
         }
-        // A constant has no node.
+        // A constant has no node. Without any value the field keeps what it has.
+        let is_told = self.field(id, value).is_some() || self.s.held_now(Cell::new(id, value)).is_some();
+        let has_value = is_told || at(2).is_some_and(|how| self.is_untold(how));
         let (v, value) = (self.v(object), self.field(id, value));
+        if !has_value && self.id(v).is_some_and(|id| self.field(id, place).is_some()) {
+            return true;
+        }
         if value.is_some() || self.is_list(v) {
             self.write(value.unwrap_or(self.t.constant), object, key);
         } else if let Some(fields) = self.id(v).and_then(|id| self.t.lists.fields.get_mut(&id)) {
             fields.delete(place);
         }
         true
+    }
+    /// Whether this object was written with constants in it, and nobody knows which
+    fn is_untold(&self, of: Of) -> bool {
+        let Some(mut n) = of.in_walk() else { return true };
+        loop {
+            let node = self.s.nodes.get(n);
+            if node.op != Op::Cell || node.from == NONE {
+                return self.s.nodes.call(n).is_some_and(|call| call.kind == Kind::Filled && !call.is_literal);
+            }
+            n = node.from;
+        }
     }
     /// The sources that every entry of a new object has
     fn sure(&mut self, n: N, target: &Target, passes: bool, back: Option<Set>) -> Set {
