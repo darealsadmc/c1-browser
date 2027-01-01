@@ -148,7 +148,7 @@ fn seen_in(all: &mut Formulas, lifted: &Lifted) -> Vec<Seen> {
             Seen { opcode: s.kind, pc: s.pc, program: programs[s.run], operands: 0, code: Vec::new(), uses: Vec::new() };
         let mut operands = HashSet::new();
         for x in &s.stretches {
-            for place in &x.read_order {
+            for (place, _) in &x.reads {
                 if let Place::Entry(id, key) = place {
                     if Some(*id) == own {
                         if let Key::Index(at) = key {
@@ -165,7 +165,7 @@ fn seen_in(all: &mut Formulas, lifted: &Lifted) -> Vec<Seen> {
                     one.uses.push((name, false));
                 }
             }
-            for e in &x.effects {
+            for e in x.effects() {
                 let target = match e.target {
                     Some((object, key)) => format!("{}[{}]", written.text(all, object), written.text(all, key)),
                     None => text_of_place(all, e.place),

@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { doingLikeOne } from '../src/call-sites.js';
 import { chooseVm, noProgram, readingOf } from '../src/candidates.js';
-import { liftQuestion } from '../src/core.js';
+import { liftQuestion, wholeQuestion } from '../src/core.js';
 import { decodersOf } from '../src/decoders.js';
 import { decompile } from '../src/decompile.js';
 import { explain } from '../src/explain.js';
@@ -82,6 +82,7 @@ function placesOf(records, at, most = MOST_PLACES) {
   const question = (_, n) => at('question', liftQuestion(records, decodersOf(records), { which: n + 1 }));
   return {
     ...{ questions: judged.map(question), steps: at('steps', stepsOf(records)) },
+    whole: at('whole', wholeQuestion(records)),
     programs: judged.map((dispatch) => programAt(records, dispatch)),
   };
 }

@@ -298,6 +298,35 @@ impl Operands {
         }
         found
     }
+    /// Calls `make` for the largest parts of a formula that are operands.
+    pub fn replace(&self, all: &mut Formulas, f: F, mut make: impl FnMut(&mut Formulas, F) -> F) -> F {
+        let (mut open, mut seen) = (vec![f], HashSet::from([f]));
+        while let Some(g) = open.pop() {
+            if !self.is(all, g) {
+                open.extend(all.parts(g).filter(|part| seen.insert(*part)));
+            }
+        }
+        let mut parts: Vec<F> = seen.into_iter().collect();
+        parts.sort_unstable(); // What it is made of was there before it
+        let mut now: HashMap<F, F> = HashMap::new();
+        for g in parts {
+            let is_kept = all.is(g, Kind::NUM) || (self.is(all, g) && self.is_constant(all, g));
+            let made = if is_kept {
+                g
+            } else if self.is(all, g) {
+                make(all, g)
+            } else {
+                let changed = |item: &Item| match item {
+                    Item::Formula(part) => Item::Formula(now[part]),
+                    item => *item,
+                };
+                let items: Vec<Item> = all.items(g).iter().map(changed).collect();
+                all.make_as(all.kind(g), &items)
+            };
+            now.insert(g, made);
+        }
+        now[&f]
+    }
     /// Whether an effect only moves the key on.
     pub fn is_key(&self, e: &Write) -> bool {
         Holder::of(e).is_some_and(|holder| self.keys.contains(&holder))
@@ -376,7 +405,7 @@ fn is_fixed(all: &Formulas, object: F, key: F) -> bool {
 }
 /// Places in memory that an instruction wrote to at an address that it calculated. Such a one is no key.
 fn varied_places(all: &Formulas, lifted: &Lifted) -> HashSet<Place> {
-    let effects = lifted.steps.iter().flat_map(|step| &step.stretches).flat_map(|s| &s.effects);
+    let effects = lifted.steps.iter().flat_map(|step| &step.stretches).flat_map(|s| s.effects());
     effects.filter(|e| e.target.is_some_and(|(_, key)| !all.is(key, Kind::NUM))).map(|e| e.place).collect()
 }
 fn constants_of(lifted: &Lifted) -> HashSet<Id> {
@@ -410,8 +439,8 @@ fn keys_that_vary(keys: &HashSet<Holder>, lifted: &Lifted) -> HashSet<Holder> {
         return varying;
     }
     let writes = |step: &Step| -> Vec<(Holder, Place, Val)> {
-        let effects = step.stretches.iter().flat_map(|s| &s.effects);
-        let of = |e: &Write| Some((Holder::of(e).filter(|holder| keys.contains(holder))?, e.place, e.v));
+        let effects = step.stretches.iter().flat_map(|s| s.effects());
+        let of = |e: Write| Some((Holder::of(&e).filter(|holder| keys.contains(holder))?, e.place, e.v));
         effects.filter_map(of).collect()
     };
     // For each run where a key lies, and what it holds, if anything wrote or read it yet
@@ -429,8 +458,8 @@ fn keys_that_vary(keys: &HashSet<Holder>, lifted: &Lifted) -> HashSet<Holder> {
     for (step, writes) in &steps {
         for (holder, (place, v)) in &mut held[step.run] {
             // Before anything wrote it, only a read shows what is in there.
-            let read = step.stretches.first().zip(*place).and_then(|(s, place)| s.reads.get(&place));
-            *v = read.copied().or(*v);
+            let read = step.stretches.first().zip(*place).and_then(|(s, place)| s.read(place));
+            *v = read.or(*v);
             let at = (lifted.runs[step.run].program, step.pc.to_bits(), step.kind, *holder);
             let was = *before.entry(at).or_insert(*v);
             let is_same = match (was, *v) {

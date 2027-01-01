@@ -191,7 +191,8 @@ impl<'r> Lift<'r> {
             texts: HashMap::new(),
             sizes: Default::default(),
             steps: Vec::new(),
-            step_at: HashMap::new(),
+            forms: lifted::Forms::default(),
+            step_at: Vec::new(),
             runs: Vec::new(),
             added: Vec::new(),
             joined: HashSet::new(),
@@ -420,7 +421,7 @@ impl<'r> Lift<'r> {
                 lifted.handlers.insert(id);
             }
         }
-        let called = lifted.steps.iter().flat_map(|step| &step.stretches).flat_map(|x| &x.calls);
+        let called = lifted.steps.iter().flat_map(|step| &step.stretches).flat_map(|x| &x.gave);
         let ids = |v: Val| if let Val::Object(id) = v { Some(id) } else { None };
         met.extend(called.filter_map(|call| call.callee).filter_map(ids));
         met.extend(
@@ -470,13 +471,29 @@ impl<'r> Lift<'r> {
             }
             lifted.names.insert(id, name);
         }
-        let mut cuts: Vec<u32> = cuts.into_iter().collect();
-        cuts.sort_unstable();
-        for n in cuts {
-            let CutText { id, length, beginning } = s.cuts[n as usize];
-            let beginning = self.all.text_of(s.texts.units(beginning));
-            lifted.cuts.push(CutText { id, length, beginning });
+        if let Some(held) = &mut lifted.states {
+            let mut lay: HashSet<u32> = HashSet::new();
+            held.states.each_value(|v| match v {
+                Val::Object(id) => _ = lay.insert(id),
+                Val::Cut(id) => _ = cuts.insert(id),
+                _ => {}
+            });
+            held.kinds = lifted.kinds.clone();
+            for n in 0..s.objects.len() {
+                let Some(id) = told_id(s, Val::Object(n as u32)).filter(|id| lay.contains(id)) else { continue };
+                let [what, about] = [s.objects[n].what_word, s.objects[n].about];
+                let [what, about] = [what, about].map(|word| self.all.word(s.words.text(word)));
+                held.kinds.entry(id).or_insert(lifted::Kind { what, about });
+            }
         }
+        for n in 0..s.cuts.len() {
+            let CutText { id, length, beginning } = s.cuts[n];
+            if cuts.remove(&(id as u32)) {
+                let beginning = self.all.text_of(s.texts.units(beginning));
+                lifted.cuts.push(CutText { id, length, beginning });
+            }
+        }
+        lifted.cuts.sort_unstable_by_key(|cut| cut.id);
     }
     fn run_of(&mut self, s: &mut State, run: Run, n: usize, steps: &[lifted::Step]) -> lifted::Run {
         let mut outputs: Vec<(Place, F)> = Vec::new();
@@ -486,7 +503,7 @@ impl<'r> Lift<'r> {
         name_outputs(&mut self.all, steps, n, &mut outputs);
         let caller = run.parent.as_ref().map(|parent| lifted::Caller {
             run: parent.run,
-            step: self.step_at.get(&parent.step).copied(),
+            step: self.step_at.get(parent.step).copied().flatten().map(|at| at.get() as usize - 1),
             stretch: parent.stretch,
             call: parent.call,
             callee: parent.callee.is_ref().then(|| self.value(s, parent.callee)),
@@ -511,6 +528,8 @@ impl<'r> Lift<'r> {
         let memory = program.filter(|_| !is_whole).map_or_else(|| self.value(s, run.memory), Val::Object);
         lifted::Run {
             home: run.home.map(|home| self.place_of(s, At::Cell(home))),
+            position: run.position.map(|(at, target)| (self.place_of(s, at), target)),
+            handlers: Some(run.handlers).filter(|v| !matches!(v, Val::Undefined)).map(|v| self.value(s, v)),
             memory,
             program,
             pc: run.kept.pc.map(|name| self.id_of_name(s, name)),

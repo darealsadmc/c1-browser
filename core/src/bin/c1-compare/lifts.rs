@@ -6,11 +6,12 @@ use c1_core::formula::text::quoted;
 use c1_core::formula::{Formulas, F};
 use c1_core::ir::json::Json;
 use c1_core::lifted::{
-    Alias, Beside, Call, Caller, Copy, Ends, Id, Key, Kind, Lifted, Marks, Origin, Picker, Place, Run, Seen, Step,
-    Stretch, Things, Write,
+    each_once, Alias, Beside, Called, Caller, Copy, Ends, Form, Gave, Id, Key, Kind, Lifted, Marks, Origin, Picker,
+    Place, Run, Seen, Sorted, Step, Stretch, Things, Write,
 };
 use c1_core::value::{CutText, Val};
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 pub fn of<'a>(json: &'a Json, name: &str) -> &'a [Json] {
     json.get(name).and_then(Json::list).unwrap_or(&[])
@@ -59,7 +60,7 @@ pub fn pair(json: &Json) -> Told<(&Json, &Json)> {
 }
 fn stretch(all: &mut Formulas, json: &Json) -> Told<Stretch> {
     let maybe = |all: &mut Formulas, name| json.get(name).map(|f| formula(all, f)).transpose();
-    let mut s = Stretch {
+    let mut form = Form {
         at: word(all, need(json, "at")?)?,
         path: word(all, need(json, "path")?)?,
         conditions: Vec::new(),
@@ -69,22 +70,16 @@ fn stretch(all: &mut Formulas, json: &Json) -> Told<Stretch> {
         ends: Ends::Open,
         here: maybe(all, "here")?,
         aliases: Vec::new(),
-        reads: HashMap::new(),
-        read_order: Vec::new(),
-        began: HashMap::new(),
-        aside: Vec::new(),
-        known: HashMap::new(),
-        from: json.get("from").and_then(number),
-        to: json.get("to").and_then(number),
     };
+    let (mut written, mut gave, mut known) = (Vec::new(), Vec::new(), Vec::new());
     if let Some(name) = json.get("loop") {
-        s.ends = Ends::Loop(word(all, name)?);
+        form.ends = Ends::Loop(word(all, name)?);
     } else if let Some(f) = maybe(all, "returns")? {
-        s.ends = Ends::Returns(f);
+        form.ends = Ends::Returns(f);
     }
     for one in of(json, "asks") {
         let (f, answer) = pair(one)?;
-        s.conditions.push((formula(all, f)?, matches!(answer, Json::Bool(true))));
+        form.conditions.push((formula(all, f)?, matches!(answer, Json::Bool(true))));
     }
     for one in of(json, "effects") {
         let target = match of(one, "target") {
@@ -99,7 +94,7 @@ fn stretch(all: &mut Formulas, json: &Json) -> Told<Stretch> {
             Some(_) => Seen::Perhaps,
             None => Seen::No,
         };
-        s.effects.push(Write {
+        let write = Write {
             place,
             target,
             f,
@@ -109,7 +104,10 @@ fn stretch(all: &mut Formulas, json: &Json) -> Told<Stretch> {
             is_handler: one.get("handler").is_some(),
             is_unnamed: one.get("unnamed").is_some(),
             is_seen,
-        });
+        };
+        let (effect, own) = write.apart();
+        form.effects.push(effect);
+        written.push(own);
     }
     for one in of(json, "calls") {
         let Some([f, v, rest @ ..]) = one.list() else { return Err("a call is no pair".into()) };
@@ -119,33 +117,36 @@ fn stretch(all: &mut Formulas, json: &Json) -> Told<Stretch> {
         let callee = more("callee").map(|callee| thing(all, callee)).transpose()?;
         let given = more("given").and_then(Json::list).unwrap_or(&[]).iter();
         let given = given.filter_map(Json::count).map(|id| id as u64).collect();
-        s.calls.push(Call { f: formula(all, f)?, v: thing(all, v)?, callee, given, key, marks });
+        form.calls.push(Called { f: formula(all, f)?, marks });
+        gave.push(Gave { v: thing(all, v)?, callee, given, key });
     }
     for one in of(json, "aliases") {
         let Some([f, rest @ ..]) = one.list() else { return Err("an alias is empty".into()) };
         let is = |n: usize| matches!(rest.get(n), Some(Json::Bool(true)));
-        s.aliases.push(Alias { f: formula(all, f)?, answer: is(0), is_over: is(1), is_read: is(2) });
-    }
-    for one in of(json, "reads") {
-        let (at, v) = pair(one)?;
-        let at = place(all, at, is_global(at))?;
-        if s.reads.insert(at, thing(all, v)?).is_none() {
-            s.read_order.push(at);
-        }
-    }
-    for one in of(json, "began") {
-        let (at, v) = pair(one)?;
-        s.began.insert(place(all, at, is_global(at))?, thing(all, v)?);
-    }
-    for one in of(json, "aside") {
-        let (at, v) = pair(one)?;
-        s.aside.push((place(all, at, is_global(at))?, thing(all, v)?));
+        form.aliases.push(Alias { f: formula(all, f)?, answer: is(0), is_over: is(1), is_read: is(2) });
     }
     for one in of(json, "known") {
         let (f, v) = pair(one)?;
-        s.known.insert(formula(all, f)?, thing(all, v)?);
+        known.push((formula(all, f)?, thing(all, v)?));
     }
-    Ok(s)
+    let mut places = |name: &str| -> Told<Vec<(Place, Val)>> {
+        let all_of = of(json, name).iter().map(|one| {
+            let (at, v) = pair(one)?;
+            Ok((place(all, at, is_global(at))?, thing(all, v)?))
+        });
+        all_of.collect()
+    };
+    Ok(Stretch {
+        form: Rc::new(form),
+        written: written.into(),
+        gave: gave.into(),
+        reads: each_once(places("reads")?),
+        began: Sorted::new(places("began")?),
+        aside: places("aside")?.into(),
+        known: Sorted::new(known),
+        from: json.get("from").and_then(number),
+        to: json.get("to").and_then(number),
+    })
 }
 fn put_of(all: &mut Formulas, json: &Json) -> Told<(Id, Id, Option<Id>)> {
     let Some([place, handler, was]) = json.list() else { return Err("this puts nothing".into()) };
@@ -256,6 +257,8 @@ pub fn lifted(all: &mut Formulas, json: &Json) -> Told<Lifted> {
         }
         one.runs.push(Run {
             home: None,
+            position: None,
+            handlers: run.get("table").map(|v| thing(all, v)).transpose()?,
             memory: thing(all, need(run, "memory")?)?,
             program: run.get("program").and_then(Json::count).map(|n| n as u32),
             pc: run.get("pc").map(|name| word(all, name)).transpose()?,

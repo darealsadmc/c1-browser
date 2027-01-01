@@ -262,6 +262,7 @@ impl Lift<'_> {
         self.handler = if node == NONE { Val::Null } else { s.v(node) };
         self.table = if object == NONE { Val::Undefined } else { s.v(object) };
         self.tables.extend(s.id_of(self.table));
+        self.run_mut().handlers = self.table;
         if let Some(function) = self.about.functions.number_of(s, self.handler).filter(|_| self.is_first) {
             self.about.functions.refuse(function);
         }

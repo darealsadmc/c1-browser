@@ -5,18 +5,20 @@ use crate::formula::{Formulas, F};
 use crate::value::{text_of_number, CutText, Val};
 use crate::walk::vm_states::{PlaceId, States};
 use std::collections::{HashMap, HashSet};
+use std::hash::{Hash, Hasher};
+use std::num::NonZeroU32;
 use std::rc::Rc;
 
 /// A name, as a text of `Formulas`
 pub type Id = u32;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Key {
     Index(u32),
     Name(Id),
 }
 /// Where a value lies
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Place {
     Variable(Id),
     Entry(u32, Key),
@@ -43,10 +45,14 @@ impl Place {
             Val::Undefined => "undefined".into(),
             Val::Null => "null".into(),
             Val::Bool(is) => is.to_string(),
-            Val::Other | Val::Thing(_) => return None,
+            Val::Other | Val::Thing(_) => Self::by_symbol(key),
         };
         let name = all.word(&name);
         Some(Place::Entry(id, Key::Name(name)))
+    }
+    /// The name of an entry whose key is a symbol. No text of a page is such a name by chance: see `put_unnamed()`.
+    pub fn by_symbol(key: Val) -> String {
+        if let Val::Thing(n) = key { format!("[symbol {n}]") } else { "[Symbol(not a value that is kept)]".into() }
     }
 }
 impl Key {
@@ -99,7 +105,7 @@ pub enum Ends {
     Open,
 }
 /// `===` of two places, asked because an instruction wrote to one and used the other
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Alias {
     pub f: F,
     pub answer: bool,
@@ -109,18 +115,18 @@ pub struct Alias {
     pub is_read: bool,
 }
 /// Something that is a step at its place among the calls of a stretch
-#[derive(Clone, Debug)]
-pub struct Call {
+#[derive(Clone, Copy, Debug)]
+pub struct Call<'a> {
     pub f: F,
+    pub marks: Marks,
     pub v: Val,
     /// The function that was called, and the numbers of the objects that it was given
     pub callee: Option<Val>,
-    pub given: Vec<u64>,
+    pub given: &'a [u64],
     /// Which entry it was, if it is a read behind a call that wrote into the list
     pub key: Option<Val>,
-    pub marks: Marks,
 }
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Marks {
     /// It wrote into a list that was read before, or it is a read behind such a call. The same place has another value
     /// before and behind it.
@@ -128,30 +134,177 @@ pub struct Marks {
     /// It is no call, but something else that failed.
     pub is_tried: bool,
 }
-pub struct Stretch {
+/// What a stretch does, without what was there in this one. Those that do the same share it, so `Rc::as_ptr` says at
+/// once that two of them do.
+#[derive(Debug, PartialEq, Hash)]
+pub struct Form {
     /// Its loop, or `start`
     pub at: Id,
     /// The way through the code of the handler
     pub path: Id,
     pub conditions: Vec<(F, bool)>,
-    pub effects: Vec<Write>,
-    pub calls: Vec<Call>,
+    pub effects: Vec<Effect>,
+    pub calls: Vec<Called>,
     pub next: Option<F>,
     pub ends: Ends,
     pub here: Option<F>,
     pub aliases: Vec<Alias>,
-    pub reads: HashMap<Place, Val>,
-    /// The places of `reads`, the one that was read first in front
-    pub read_order: Vec<Place>,
+}
+impl Eq for Form {}
+/// A `Write`, as each stretch of its form does it
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Effect {
+    /// Nothing if it has a target: that is another place each time.
+    pub variable: Option<Place>,
+    pub target: Option<(F, F)>,
+    pub f: F,
+    pub low: Option<f64>,
+    pub since: usize,
+    pub is_handler: bool,
+    pub is_unnamed: bool,
+    pub is_seen: Seen,
+}
+impl Hash for Effect {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        (self.variable, self.target, self.f, self.since).hash(state);
+    }
+}
+/// A `Call`, as each stretch of its form makes it
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Called {
+    pub f: F,
+    pub marks: Marks,
+}
+/// What one `Call` had and gave
+#[derive(Clone, Debug)]
+pub struct Gave {
+    pub v: Val,
+    pub callee: Option<Val>,
+    pub given: Box<[u64]>,
+    pub key: Option<Val>,
+}
+/// Every form that there is, once
+#[derive(Default)]
+pub struct Forms(HashSet<Rc<Form>>);
+impl Forms {
+    pub fn share(&mut self, mut form: Form) -> Rc<Form> {
+        if let Some(known) = self.0.get(&form) {
+            return known.clone();
+        }
+        form.conditions.shrink_to_fit();
+        form.effects.shrink_to_fit();
+        form.calls.shrink_to_fit();
+        form.aliases.shrink_to_fit();
+        let form = Rc::new(form);
+        self.0.insert(form.clone());
+        form
+    }
+}
+/// Values by what they belong to, in its order
+#[derive(Clone, Debug)]
+pub struct Sorted<K>(Box<[(K, Val)]>);
+impl<K: Ord> Sorted<K> {
+    /// The last one of several for the same key holds.
+    pub fn new(mut all: Vec<(K, Val)>) -> Self {
+        all.reverse();
+        all.sort_by(|(a, _), (b, _)| a.cmp(b));
+        all.dedup_by(|(a, _), (b, _)| a == b);
+        Self(all.into())
+    }
+    pub fn get(&self, key: K) -> Option<Val> {
+        self.0.binary_search_by(|(other, _)| other.cmp(&key)).ok().map(|at| self.0[at].1)
+    }
+}
+impl<K> std::ops::Deref for Sorted<K> {
+    type Target = [(K, Val)];
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+impl<'a, K> IntoIterator for &'a Sorted<K> {
+    type Item = &'a (K, Val);
+    type IntoIter = std::slice::Iter<'a, (K, Val)>;
+    fn into_iter(self) -> Self::IntoIter {
+        self.0.iter()
+    }
+}
+/// Each place once, where it came first, with what came last
+pub fn each_once(all: impl IntoIterator<Item = (Place, Val)>) -> Box<[(Place, Val)]> {
+    const FEW: usize = 16; // Up to there looking through them is faster than to remember where each one is
+    let mut out: Vec<(Place, Val)> = Vec::new();
+    let mut at: HashMap<Place, usize> = HashMap::new();
+    for (place, v) in all {
+        if out.len() == FEW && at.is_empty() {
+            at.extend(out.iter().enumerate().map(|(n, (place, _))| (*place, n)));
+        }
+        let known =
+            if out.len() < FEW { out.iter().position(|(known, _)| *known == place) } else { at.get(&place).copied() };
+        match known {
+            Some(n) => out[n].1 = v,
+            None => {
+                if out.len() >= FEW {
+                    at.insert(place, out.len());
+                }
+                out.push((place, v));
+            }
+        }
+    }
+    out.into()
+}
+/// There is one for each instruction of a trace at least, so it only holds what no other one has.
+pub struct Stretch {
+    pub form: Rc<Form>,
+    /// Where each effect of the form wrote, and what the recording had there
+    pub written: Box<[(Place, Val)]>,
+    /// Of each call of the form
+    pub gave: Box<[Gave]>,
+    /// The one that was read first in front
+    pub reads: Box<[(Place, Val)]>,
     /// What lay in lists before a built-in function moved it
-    pub began: HashMap<Place, Val>,
+    pub began: Sorted<Place>,
     /// What functions that are no part of the interpreter wrote
-    pub aside: Vec<(Place, Val)>,
+    pub aside: Box<[(Place, Val)]>,
     /// What only the recording knows
-    pub known: HashMap<F, Val>,
+    pub known: Sorted<F>,
     /// Where the program counter was in front of it and behind it
     pub from: Option<f64>,
     pub to: Option<f64>,
+}
+impl std::ops::Deref for Stretch {
+    type Target = Form;
+    fn deref(&self) -> &Form {
+        &self.form
+    }
+}
+impl Write {
+    /// What its form has of it, and what is this stretch's own
+    pub fn apart(self) -> (Effect, (Place, Val)) {
+        let Write { place, target, f, v, low, since, is_handler, is_unnamed, is_seen } = self;
+        let variable = if target.is_some() { None } else { Some(place) };
+        (Effect { variable, target, f, low, since, is_handler, is_unnamed, is_seen }, (place, v))
+    }
+}
+impl Stretch {
+    pub fn effects(&self) -> impl Iterator<Item = Write> + Clone + '_ {
+        self.form.effects.iter().zip(&self.written).map(|(effect, (place, v))| {
+            let Effect { target, f, low, since, is_handler, is_unnamed, is_seen, .. } = *effect;
+            Write { place: *place, target, f, v: *v, low, since, is_handler, is_unnamed, is_seen }
+        })
+    }
+    pub fn calls(&self) -> impl Iterator<Item = Call<'_>> + Clone {
+        self.form.calls.iter().zip(&self.gave).map(|(Called { f, marks }, Gave { v, callee, given, key })| Call {
+            f: *f,
+            marks: *marks,
+            v: *v,
+            callee: *callee,
+            given,
+            key: *key,
+        })
+    }
+    /// What a place held when it was read
+    pub fn read(&self, place: Place) -> Option<Val> {
+        self.reads.iter().find(|(read, _)| *read == place).map(|(_, v)| *v)
+    }
 }
 /// The numbers of a program, as they were when it was copied
 pub struct Copy {
@@ -173,7 +326,7 @@ pub struct Step {
     pub from: Option<(Id, Id)>,
     /// Places that it put another handler into: the handler, and the one that was there
     pub puts: Vec<(Id, Id, Option<Id>)>,
-    pub stretches: Vec<Stretch>,
+    pub stretches: Box<[Stretch]>,
 }
 /// The call that started a run from inside of another one
 pub struct Caller {
@@ -204,6 +357,10 @@ pub struct Run {
     pub pc: Option<Id>,
     /// Where the first position lay, if that was in a list
     pub home: Option<Place>,
+    /// The entry that holds the position at the end, with its object and key as formulas
+    pub position: Option<(Place, [F; 2])>,
+    /// What the last handler was taken out of
+    pub handlers: Option<Val>,
     pub things: Things,
     /// When it began and ended
     pub time: (f64, f64),
@@ -333,6 +490,18 @@ pub struct StatePlace {
 pub struct VmStates {
     pub states: States<StatePlace>,
     pub ids: HashMap<Id, PlaceId>,
+    /// The place of each of them in `Lifted::steps`, counted from 1, if it has formulas
+    pub with_formulas: Vec<Option<NonZeroU32>>,
+    /// The opcodes that are texts. The others are numbers, and written as such.
+    pub texts: HashSet<Id>,
+    /// As `Lifted::kinds`, of all objects that lay in some place as well
+    pub kinds: HashMap<u32, Kind>,
+}
+impl VmStates {
+    pub fn step_of<'l>(&self, lifted: &'l Lifted, n: usize) -> Option<&'l Step> {
+        let at = self.with_formulas.get(n).copied().flatten()?;
+        lifted.steps.get(at.get() as usize - 1)
+    }
 }
 pub struct Lifted {
     pub runs: Vec<Run>,
@@ -350,6 +519,7 @@ pub struct Lifted {
     pub handlers: HashSet<u32>,
     /// Objects that lay in a list under a number
     pub listed: HashSet<u32>,
+    /// Sorted by their numbers
     pub cuts: Vec<CutText>,
     /// Of all objects that values of it name, and of the functions that were called
     pub kinds: HashMap<u32, Kind>,
@@ -384,6 +554,7 @@ impl Lifted {
     pub fn values(&self, see: &mut impl FnMut(Val)) {
         for run in &self.runs {
             see(run.memory);
+            run.handlers.iter().for_each(|v| see(*v));
             run.things.held.values().for_each(|v| see(*v));
             run.values.iter().flatten().for_each(|v| see(*v));
             run.caller.iter().filter_map(|caller| caller.callee).for_each(&mut *see);
@@ -391,10 +562,9 @@ impl Lifted {
         for step in &self.steps {
             see(step.opcode);
             for s in &step.stretches {
-                s.effects.iter().for_each(|w| see(w.v));
-                s.calls.iter().flat_map(|call| [Some(call.v), call.key]).flatten().for_each(&mut *see);
-                s.reads.values().chain(s.began.values()).chain(s.known.values()).for_each(|v| see(*v));
-                s.aside.iter().for_each(|(_, v)| see(*v));
+                s.gave.iter().flat_map(|call| [Some(call.v), call.key]).flatten().for_each(&mut *see);
+                s.written.iter().chain(&s.reads).chain(&s.began).chain(&s.aside).for_each(|(_, v)| see(*v));
+                s.known.iter().for_each(|(_, v)| see(*v));
             }
         }
     }

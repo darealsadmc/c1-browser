@@ -332,15 +332,15 @@ fn held_in(all: &Formulas, lifted: &Lifted) -> Held {
         for (place, v) in s.reads.iter().filter(|(place, _)| !matches!(place, Place::Variable(_))) {
             hold(*v, Spot::At(*place));
         }
-        for e in s.effects.iter().filter(|e| e.target.is_some()) {
+        for e in s.effects().filter(|e| e.target.is_some()) {
             hold(e.v, Spot::At(e.place));
         }
         for (_, v) in &s.aside {
             hold(*v, Spot::InCall);
         }
-        for Call { f, v, .. } in &s.calls {
-            hold(*v, Spot::InCall);
-            held.given.extend(all.items(*f).iter().skip(2).filter_map(|item| {
+        for Call { f, v, .. } in s.calls() {
+            hold(v, Spot::InCall);
+            held.given.extend(all.items(f).iter().skip(2).filter_map(|item| {
                 if let Item::Formula(g) = item {
                     Some(*g)
                 } else {

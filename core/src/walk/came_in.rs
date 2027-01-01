@@ -87,7 +87,7 @@ impl Told {
         })
     }
     /// The same of what a lift holds
-    pub fn in_lift(all: &mut Formulas, lifted: &Lifted, v: Val) -> Told {
+    pub fn in_lift(all: &mut Formulas, v: Val) -> Told {
         Told::Plain(match all.settled(v) {
             Val::Undefined => Plain::Undefined,
             Val::Null => Plain::Null,
@@ -96,7 +96,7 @@ impl Told {
             Val::Text(n) => Plain::Text(all.texts.units(n).into()),
             Val::BigInt(n) => Plain::BigInt(Rc::new(all.texts.big_of(n).clone())),
             Val::Object(id) => return Told::Object(id),
-            Val::Cut(n) => return lifted.cuts.get(n as usize).map_or(Told::Other, |cut| Told::Object(cut.id as u32)),
+            Val::Cut(id) => return Told::Object(id),
             Val::Other | Val::Thing(_) => return Told::Other,
         })
     }
@@ -198,7 +198,7 @@ impl Asked {
             standard: names.iter().filter(|(_, name)| is_standard(name)).map(|(id, _)| *id).collect(),
             program: match (run.program, run.memory) {
                 (Some(id), _) => Some(Told::Object(id)),
-                (None, text @ Val::Text(_)) => Some(Told::in_lift(all, lifted, text)),
+                (None, text @ Val::Text(_)) => Some(Told::in_lift(all, text)),
                 _ => None,
             },
             is_found_picked,

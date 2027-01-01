@@ -137,6 +137,7 @@ export function liftOf(lifted, more = {}, { hasSums = false, hasBig = false } = 
       ...(Number.isFinite(from) && { from }),
       ...(Number.isFinite(until) && { until }),
       memory: value(memory),
+      ...(r.handlers && { table: value(r.handlers) }),
       ...(Number.isInteger(program) && { program }),
       ...(pc && { pc }),
       things: pairs(things),

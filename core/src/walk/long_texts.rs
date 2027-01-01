@@ -86,8 +86,8 @@ fn cooked(raw: &[u16], is_template: bool) -> Option<Vec<u16>> {
         }
         let unit = raw[at];
         at += 1;
-        let digit = |at: usize, base: u32| raw.get(at).and_then(|unit| char::from(u8::try_from(*unit).ok()?).to_digit(base));
-        let hex = |from: usize, count: usize| (from..from + count).try_fold(0, |sum, at| Some(sum * 16 + digit(at, 16)?));
+        let digit = |at: usize, base: u32| char::from_u32((*raw.get(at)?).into())?.to_digit(base);
+        let hex = |at: usize, count: usize| (at..at + count).try_fold(0, |sum, at| Some(sum * 16 + digit(at, 16)?));
         let escaped = char::from_u32(unit.into()).unwrap_or_default();
         let point = match escaped {
             'x' => hex(at, 2).map(|point| (point, 2)),

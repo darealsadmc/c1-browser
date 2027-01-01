@@ -64,16 +64,19 @@ pub struct InText {
     pub is_closed: bool,
 }
 
-/// Of all functions, in their order in `Code`. `writeScripts` in src/core.js writes the texts.
+/// Of all functions, in their order in `Code`, out of the texts that `writeScripts` in src/core.js writes
 pub fn read(bytes: &mut Bytes, code: &Code) -> Result<Rc<[InText]>, Fault> {
     let mut texts = Vec::new();
     for _ in 0..bytes.number()? {
         let number = if bytes.number()? == 1 { Some(bytes.number()?) } else { None };
         texts.push((number, bytes.text()?));
     }
-    Ok(of_all(code, &texts))
+    // Not every text that V8 ran is one that the parser knows.
+    let scripts: Vec<_> = texts.iter().map(|(number, text)| (*number, Script::of(text).ok())).collect();
+    Ok(of_all(code, &scripts))
 }
-fn of_all(code: &Code, texts: &[(Option<u32>, Vec<u16>)]) -> Rc<[InText]> {
+/// The same with texts that are read already. Each has its number, if it has one.
+pub(super) fn of_all(code: &Code, texts: &[(Option<u32>, Option<Script>)]) -> Rc<[InText]> {
     let mut scripts: HashMap<u32, Option<Asked>> = HashMap::new();
     let mut by_start = HashMap::new();
     for (n, function) in code.functions.iter().enumerate() {
@@ -84,7 +87,7 @@ fn of_all(code: &Code, texts: &[(Option<u32>, Vec<u16>)]) -> Rc<[InText]> {
     let of = |function: &Function| {
         let asked = scripts.entry(function.script).or_insert_with(|| {
             let is_it = |number: Option<u32>| number.or(first) == Some(function.script);
-            Asked::of(&texts.iter().find(|(number, _)| is_it(*number))?.1)
+            Asked::of(texts.iter().find(|(number, _)| is_it(*number))?.1.as_ref()?)
         });
         let Some(asked) = asked else { return InText::default() };
         let Some(node) = asked.at(function.start, function.end) else { return InText::default() };
@@ -152,18 +155,14 @@ fn used_outside(
 
 /// A script with what is asked of it more than once
 struct Asked<'a> {
-    script: Script<'a>,
+    script: &'a Script<'a>,
     odd: HashMap<Id, bool>,
     shared: HashMap<ScopeId, Rc<[VariableId]>>,
 }
 impl<'a> Asked<'a> {
-    fn of(text: &'a [u16]) -> Option<Self> {
-        if text.is_empty() || text.len() > MOST_TEXT {
-            return None;
-        }
-        // Not every text that V8 ran is one that the parser knows.
-        let script = Script::of(text).ok().filter(|script| !script.scopes.is_open)?;
-        Some(Asked { script, odd: HashMap::new(), shared: HashMap::new() })
+    fn of(script: &'a Script<'a>) -> Option<Self> {
+        let is_known = !script.scopes.is_open && script.text.len() <= MOST_TEXT;
+        is_known.then(|| Asked { script, odd: HashMap::new(), shared: HashMap::new() })
     }
     /// The function that begins and ends there. `eval('(x) => x + 1')` makes one that is all of a script.
     fn at(&self, start: u32, end: u32) -> Option<Id> {

@@ -17,6 +17,7 @@ use c1_core::trial::entry::{entry_of, place_text, Called, Param, Taken, Unchange
 use c1_core::trial::inputs::Path;
 use c1_core::trial::Plain;
 use c1_core::value::text_of_number;
+use c1_core::walk::search::once_more;
 
 pub fn text(text: &str) -> String {
     quoted(&text.encode_utf16().collect::<Vec<_>>())
@@ -80,7 +81,11 @@ pub fn told_all(_: &mut Formulas, line: &str) -> Told<()> {
     };
     let taken = taken(&mut all, &line)?;
     let is_picked = matches!(line.get("picked"), Some(Json::Bool(true)));
-    let said = match entry_of(&mut all, &lifted, &question, &host, &taken, is_picked) {
+    let again = match once_more(&question, lifted.picker.code) {
+        Err(why) => return Ok(println!("{}", fault(why))),
+        Ok(again) => again,
+    };
+    let said = match entry_of(&mut all, &lifted, again, &host, &taken, is_picked) {
         Err(why) => fault(why),
         Ok(Err(Why { why, detail, is_picked, unchanged: names })) => {
             let detail = detail.map_or("null".into(), |detail| text(&detail));

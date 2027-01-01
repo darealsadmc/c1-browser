@@ -318,6 +318,7 @@ impl Frame {
 }
 
 /// The object that `globalThis` is
+#[derive(Clone)]
 pub struct Page {
     pub id: Holder,
     what: What,
@@ -330,7 +331,7 @@ impl Page {
     }
 }
 /// What one walk leaves for the next one through the same trace
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Shared {
     pub keys: Keys, // Only between two walks
     pub words: Option<Words>, // The same, for a walk that takes names from the one before it

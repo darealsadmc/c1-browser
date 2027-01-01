@@ -1,4 +1,4 @@
-//! c1-compare in-source FILE: what the text of the scripts says beside their bytecodes, for test/core-in-source.test.js.
+//! c1-compare in-source FILE: what the text of scripts says beside their bytecodes, for test/core-in-source.test.js.
 //! Each line has `code`, the file with the bytecodes, and `sources`, [[number of the script or null, its text] …].
 
 use crate::entry::{list, text};
@@ -8,7 +8,6 @@ use crate::tried::part;
 use crate::{read_to, Told, DEEPEST};
 use c1_core::formula::text::quoted;
 use c1_core::formula::Formulas;
-use c1_core::ir::json::Json;
 use c1_core::source::script::Script;
 use c1_core::table::Bytes;
 use c1_core::trial::Plain;

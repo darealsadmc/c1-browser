@@ -22,6 +22,7 @@ use c1_core::trial::on_recorded::OnRecorded;
 use c1_core::trial::script::Calls;
 use c1_core::value::{text_of_number, Val};
 use c1_core::walk::host::Host;
+use c1_core::walk::search::once_more;
 
 fn base_of(json: &Json) -> Option<Base> {
     let [source, bare, nth, inner, most, is_found_picked] = json.list()? else { return None };
@@ -120,7 +121,8 @@ pub fn told_all(_: &mut Formulas, line: &str) -> Told<()> {
         let base = line.get("base").and_then(base_of);
         let source = source.as_deref().ok_or(why);
         let (question, host) = trace;
-        let mut trial = Trial { lifted, question, host, source, made: &mut made, base, kept: &mut kept };
+        let again = &|picker| once_more(question, picker);
+        let mut trial = Trial { lifted, again, host, source, made: &mut made, base, kept: &mut kept };
         Ok(with_answers(line, |asks| {
             Ok(trial.go(all, asks)?.map_or_else(|why| said_why(&why), |tried| said_of(&tried)))
         }))

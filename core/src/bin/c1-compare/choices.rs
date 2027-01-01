@@ -3,6 +3,7 @@
 //!   questions  the files with the questions for the lifts, one for each place, and `steps`, the trace
 //!   programs   what the JavaScript decompiled at each place, as entry.rs and tried.rs read it, with `rests` and
 //!              `source` or `why`. Null where it did not come so far
+//!   whole      a file with one question for the whole way, if that is to be used for the lifts
 //!   answers    see tried.rs
 //!
 //! c1-compare more-ways FILE: the ways of more inputs in one program. Each line has `traces`, the recording itself and
@@ -24,6 +25,8 @@ use c1_core::trial::more_ways::{MoreWays, Need};
 use c1_core::trial::new_inputs::Made;
 use c1_core::trial::reading::{no_program, reading_of, Candidate};
 use c1_core::walk::host::Host;
+use c1_core::walk::search::{once_more, Again};
+use c1_core::walk::whole::Whole;
 use std::rc::Rc;
 
 struct FromJavaScript<'a> {
@@ -32,6 +35,8 @@ struct FromJavaScript<'a> {
     programs: &'a [Json],
     /// The place that was lifted last
     which: usize,
+    /// For one question instead of one for each place
+    whole: Option<Whole<'static>>,
 }
 impl FromJavaScript<'_> {
     fn program(&self) -> Result<&Json, Fault> {
@@ -43,7 +48,10 @@ impl Parts for FromJavaScript<'_> {
     fn lift(&mut self, which: usize) -> Result<Option<Lift>, Fault> {
         self.which = which;
         let Some(question) = self.questions.get(which - 1) else { return Ok(None) };
-        let found = c1_core::lift(question, &self.steps)?;
+        let found = match &mut self.whole {
+            Some(whole) => whole.lift(which)?,
+            None => c1_core::lift(question, &self.steps)?,
+        };
         Ok(found.map(|(all, lifted)| Lift { all, lifted, ended: None }))
     }
     fn decompile(&mut self, lift: &mut Lift, _: &Explained) -> Result<Decompiled, Fault> {
@@ -59,8 +67,14 @@ impl Parts for FromJavaScript<'_> {
         let why = || json.get("why").and_then(Json::text).map_or("", |why| String::from(why).leak());
         json.get("source").and_then(units).map(Rc::from).ok_or_else(why)
     }
-    fn trace(&self) -> (&[u8], &dyn Host) {
-        (&self.questions[self.which - 1], &self.steps)
+    fn again(&self, picker: u32) -> Result<Again, Fault> {
+        match &self.whole {
+            Some(whole) => Ok(whole.again(picker)),
+            None => once_more(&self.questions[self.which - 1], picker),
+        }
+    }
+    fn host(&self) -> &dyn Host {
+        &self.steps
     }
 }
 impl<'a> FromJavaScript<'a> {
@@ -68,7 +82,15 @@ impl<'a> FromJavaScript<'a> {
         let read = |file: &str| std::fs::read(file).map_err(|why| why.to_string());
         let questions = of(json, "questions").iter().filter_map(Json::text).map(read).collect::<Told<Vec<_>>>()?;
         let programs = of(json, "programs");
-        Ok(FromJavaScript { questions, steps: read(part(json, "steps")?)?.leak(), programs, which: 1 })
+        let steps: &'static [u8] = read(part(json, "steps")?)?.leak();
+        let whole = match json.get("whole").and_then(Json::text) {
+            Some(file) => {
+                let host: &'static &'static [u8] = Box::leak(Box::new(steps));
+                Some(Whole::of(&read(file)?, host).map_err(|why| why.to_string())?)
+            }
+            None => None,
+        };
+        Ok(FromJavaScript { questions, steps, programs, which: 1, whole })
     }
 }
 const FEWER: &str = "\"JavaScript asked for fewer scripts\"";

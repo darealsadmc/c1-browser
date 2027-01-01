@@ -231,9 +231,9 @@ impl Literal {
         by_number == written.count && named == written.names.len()
     }
 }
-/// `[a, 1, ...more, 2]`, and the list that V8 makes of what `f(a, 1, ...more, 2)` passes on: it is made with what stands
-/// in front of the first `...`, and bytecodes put all others behind it. Nothing if it begins with `...`, since it is made
-/// out of that then.
+/// `[a, 1, ...more, 2]`, and the list that V8 makes of what `f(a, 1, ...more, 2)` passes on: it is made with what
+/// stands in front of the first `...`, and bytecodes put all others behind it. Nothing if it begins with `...`, since
+/// it is made out of that then.
 fn until_spread(tree: &Tree, elements: &[Id]) -> Option<Literal> {
     let first = elements.iter().position(|e| is_spread(tree, *e));
     let (front, rest) = elements.split_at(first.unwrap_or(elements.len()));

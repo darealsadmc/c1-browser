@@ -8,6 +8,7 @@ use c1_core::formula::{Formulas, Item, F};
 use c1_core::ir::json::Json;
 use c1_core::lifted::{Ends, Id, Key, Lifted, Origin, Place, Run, Seen, Step, Stretch};
 use c1_core::value::{text_of_number, Val};
+use c1_core::walk::whole::Whole;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -91,7 +92,7 @@ fn stretch(all: &mut Formulas, s: &Stretch) -> String {
     let mut out = format!("{{\"at\":{},\"path\":{}", word(all, s.at), word(all, s.path));
     let asks = list(s.conditions.iter().map(|(f, answer)| format!("[{},{answer}]", told(all, *f))));
     let mut effects = Vec::new();
-    for w in &s.effects {
+    for w in s.effects() {
         let mut one = format!("{{\"place\":{}", place(all, w.place));
         if let Some((object, key)) = w.target {
             one += &format!(",\"target\":[{},{}]", told(all, object), told(all, key));
@@ -117,7 +118,7 @@ fn stretch(all: &mut Formulas, s: &Stretch) -> String {
         effects.push(one);
     }
     let mut calls = Vec::new();
-    for call in &s.calls {
+    for call in s.calls() {
         let mut more = Vec::new();
         if let Some(key) = call.key {
             more.push(format!("\"key\":{}", value(all, key)));
@@ -139,7 +140,7 @@ fn stretch(all: &mut Formulas, s: &Stretch) -> String {
     }
     let aliases =
         list(s.aliases.iter().map(|a| format!("[{},{},{},{}]", told(all, a.f), a.answer, a.is_over, a.is_read)));
-    let reads = list(s.read_order.iter().map(|at| format!("[{},{}]", place(all, *at), value(all, s.reads[at]))));
+    let reads = list(s.reads.iter().map(|(at, v)| format!("[{},{}]", place(all, *at), value(all, *v))));
     let known = list(s.known.iter().map(|(f, v)| format!("[{},{}]", told(all, *f), value(all, *v))));
     let aside = list(s.aside.iter().map(|(at, v)| format!("[{},{}]", place(all, *at), value(all, *v))));
     out += &format!(",\"asks\":{asks},\"effects\":{},\"calls\":{}", list(effects), list(calls));
@@ -196,6 +197,9 @@ fn run(all: &mut Formulas, one: &Run) -> String {
     }
     if let Some(pc) = one.pc {
         out += &format!(",\"pc\":{}", word(all, pc));
+    }
+    if let Some(table) = one.handlers {
+        out += &format!(",\"table\":{}", value(all, table));
     }
     let things: Vec<(Id, Val)> =
         one.things.names.iter().filter_map(|name| Some((*name, one.things.get(*name)?))).collect();
@@ -311,18 +315,33 @@ pub fn told_all(_: &mut Formulas, line: &str) -> Told<()> {
     let line = read_to(line, DEEPEST)?;
     let (question, steps) = files_of(&line)?;
     SUMS.set(line.get("sums").map(|_| HashMap::new()));
-    let lifted = match line.get("tables") {
-        None => c1_core::lift(&question, &steps.as_slice()),
+    let host = &steps.as_slice();
+    let found = match (line.get("tables"), line.get("whole")) {
         // The first place whose position and program are known, as the JavaScript takes it
-        Some(_) => c1_core::call_sites(&file_of(&line, "tables")?, &steps, &question).and_then(|places| {
-            let lifts = places.iter().map(|place| c1_core::lift_at_call(&question, &steps.as_slice(), place));
+        (Some(_), _) => c1_core::call_sites(&file_of(&line, "tables")?, &steps, &question).and_then(|places| {
+            let lifts = places.iter().map(|place| c1_core::lift_at_call(&question, host, place));
             lifts.flat_map(Result::transpose).next().transpose()
         }),
+        // The most used place, with one question for the whole way
+        (_, Some(_)) => Whole::of(&question, host).and_then(|mut whole| whole.lift(1)),
+        _ => c1_core::lift(&question, host),
     };
-    match lifted {
+    match found {
         Err(fault) => println!("{{\"fault\":{}}}", quoted(&fault.to_string().encode_utf16().collect::<Vec<_>>())),
         Ok(None) => println!("null"),
         Ok(Some((mut all, lifted))) => println!("{}", written(&mut all, &lifted)),
+    }
+    Ok(())
+}
+/// The text of the script with the interpreter, in a list, or why there is none
+pub fn told_source(_: &mut Formulas, line: &str) -> Told<()> {
+    let (question, steps) = files_of(&read_to(line, DEEPEST)?)?;
+    let host = &steps.as_slice();
+    let mut whole = Whole::of(&question, host).map_err(|why| why.to_string())?;
+    let (_, lifted) = whole.lift(1).map_err(|why| why.to_string())?.ok_or("there is no VM")?;
+    match whole.source(&lifted) {
+        Ok(source) => println!("[{}]", quoted(&source)),
+        Err(why) => println!("{}", quoted(&why.encode_utf16().collect::<Vec<_>>())),
     }
     Ok(())
 }

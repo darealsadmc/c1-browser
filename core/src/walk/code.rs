@@ -142,6 +142,7 @@ pub struct Outputs {
     count: Option<u32>,
     count_at: u32,
 }
+#[derive(Clone)]
 pub struct Name {
     pub text: String,
     pub rule: Rule,
@@ -175,12 +176,14 @@ pub enum Kept {
     Plain(Val),
     Inner(u32),
 }
+#[derive(Clone)]
 pub struct Entry {
     pub key: Val,
     pub kept: Kept,
     /// The field before it that a bytecode writes
     pub after: Option<Val>,
 }
+#[derive(Clone)]
 pub struct Inner {
     pub is_list: bool,
     pub entries: Vec<Entry>,
@@ -188,6 +191,7 @@ pub struct Inner {
 /// All that a bytecode can have made there: for each number of entries what they are, or nothing if that is not sure
 pub type Sizes = Vec<(u32, Option<u32>)>;
 
+#[derive(Clone)]
 pub struct Function {
     pub number: u32,
     /// The first one that does the same, by its place in the list, if this one is a copy of it: see same_code.rs
@@ -308,7 +312,7 @@ impl Function {
     }
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Code {
     pub names: Vec<Name>,
     pub functions: Vec<Function>,

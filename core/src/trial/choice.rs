@@ -26,6 +26,7 @@ use crate::verdict::after::{only_reads, After};
 use crate::verdict::{against, elsewhere_text, program_of, unexplained_text, Signs, Verdict, LOOSE};
 use crate::walk::came_in::Told;
 use crate::walk::host::Host;
+use crate::walk::search::Again;
 use std::rc::Rc;
 
 const MOST: usize = 5; // Places that are tried
@@ -58,8 +59,10 @@ pub trait Parts {
     fn decompile(&mut self, lift: &mut Lift, explained: &Explained) -> Result<Decompiled, Fault>;
     /// The text of the script with the interpreter, or why there is none
     fn source(&self, lifted: &Lifted) -> Result<Rc<[u16]>, &'static str>;
-    /// The question of the lifts, and the steps of the trace
-    fn trace(&self) -> (&[u8], &dyn Host);
+    /// The trace to walk through once more. `picker`: the function with the dispatcher, by its number
+    fn again(&self, picker: u32) -> Result<Again, Fault>;
+    /// Whoever has the steps of the trace
+    fn host(&self) -> &dyn Host;
     /// Whether scripts can be run
     fn can_run(&self) -> bool {
         true
@@ -247,8 +250,8 @@ impl Choice {
         };
         let source = parts.source(lifted);
         let source = source.as_ref().map(|text| &**text).map_err(|why| *why);
-        let (question, host) = parts.trace();
-        let mut trial = Trial { lifted, question, host, source, made, base: None, kept: &mut self.kept };
+        let (again, host) = (&|picker| parts.again(picker), parts.host());
+        let mut trial = Trial { lifted, again, host, source, made, base: None, kept: &mut self.kept };
         one.trial = Some(trial.go(all, &mut self.asks)?);
         Ok(())
     }
@@ -373,7 +376,7 @@ fn ask_straight(
 fn takes_nothing(all: &mut Formulas, lifted: &Lifted, made: &Made) -> bool {
     let run = &lifted.runs[0];
     let program = program_of(all, run);
-    let program = Told::in_lift(all, lifted, program);
+    let program = Told::in_lift(all, program);
     // One that goes on until its list ends reads data. It can fill a list of its own, such as `out = [0, 0, 0]`.
     let length = all.word("length");
     let is_length = |place: &Place| match place {
@@ -390,11 +393,11 @@ fn takes_nothing(all: &mut Formulas, lifted: &Lifted, made: &Made) -> bool {
         Told::Other => false,
     };
     for param in &made.taken.params {
-        if !is_known(&Told::in_lift(all, lifted, param.value), param.place) {
+        if !is_known(&Told::in_lift(all, param.value), param.place) {
             return false;
         }
     }
-    let mut calls = lifted.steps.iter().flat_map(|step| &step.stretches).flat_map(|one| &one.calls);
+    let mut calls = lifted.steps.iter().flat_map(|step| &step.stretches).flat_map(|one| one.calls());
     calls.all(|call| {
         let Some(Val::Object(id)) = call.callee.filter(|_| ends_with_list) else { return false };
         let Some(kind) = lifted.kinds.get(&id) else { return false };
@@ -416,8 +419,8 @@ fn is_answer(all: &mut Formulas, lifted: &Lifted) -> Option<bool> {
     let mut has_given = false;
     for (n, run) in lifted.runs.iter().enumerate() {
         let Some(end) = run.end.filter(|end| !matches!(end, Val::Undefined)) else { continue };
-        let end = Told::in_lift(all, lifted, end);
-        let is_end = |all: &mut Formulas, v: Val| match (Told::in_lift(all, lifted, v), &end) {
+        let end = Told::in_lift(all, end);
+        let is_end = |all: &mut Formulas, v: Val| match (Told::in_lift(all, v), &end) {
             (Told::Object(mine), Told::Object(other)) => mine == *other,
             (Told::Plain(Plain::Undefined), _) => false,
             (Told::Plain(mine), Told::Plain(other)) => mine.is(other),

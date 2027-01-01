@@ -8,11 +8,12 @@ mod settle;
 
 use crate::formula::kind::Kind;
 use crate::formula::{Formulas, Item, F};
-use crate::lifted::{Ends, Id, Lifted, Marks, Place, Write};
+use crate::lifted::{Ends, Form, Id, Lifted, Marks, Place, Write};
 use crate::value::Val;
 pub use memory::Memory;
 use operands::Operands;
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 /// What a stretch did, once for all that did the same
 #[derive(Clone, Debug)]
@@ -60,6 +61,12 @@ pub struct Way {
     pub is_proven: bool,
     /// How many steps held something that cannot be predicted, such as what the browser answered
     pub open: usize,
+}
+impl Way {
+    /// Whether formulas say all that it does
+    pub fn is_explained(&self, all: &Formulas) -> bool {
+        self.is_proven && !is_any_open(all, &self.effects, &self.calls, self.next, self.ends)
+    }
 }
 pub struct Opcode {
     pub opcode: Id,
@@ -170,11 +177,18 @@ fn shapes_of(lifted: &Lifted) -> (Vec<Shape>, Vec<usize>) {
     type Look<'a> = (Id, Id, &'a [(F, bool)], Vec<Written>, Vec<F>, Option<F>, Option<F>, Ends);
     let mut shapes: Vec<Shape> = Vec::new();
     let mut known: HashMap<Look, usize> = HashMap::new();
+    let mut of_form: HashMap<(Id, *const Form), usize> = HashMap::new();
     let mut of = Vec::new();
     for step in &lifted.steps {
         for s in &step.stretches {
+            let form = (step.kind, Rc::as_ptr(&s.form));
+            if let Some(n) = of_form.get(&form) {
+                shapes[*n].count += 1;
+                of.push(*n);
+                continue;
+            }
             let calls: Vec<F> = s.calls.iter().map(|call| call.f).collect();
-            let effects = s.effects.iter().map(|e| (e.target, e.target.is_none().then_some(e.place), e.f)).collect();
+            let effects = s.effects().map(|e| (e.target, e.target.is_none().then_some(e.place), e.f)).collect();
             let look = (step.kind, s.at, &s.conditions[..], effects, calls.clone(), s.next, s.here, s.ends);
             let n = *known.entry(look).or_insert_with(|| {
                 shapes.push(Shape {
@@ -182,7 +196,7 @@ fn shapes_of(lifted: &Lifted) -> (Vec<Shape>, Vec<usize>) {
                     at: s.at,
                     path: s.path,
                     conditions: s.conditions.clone(),
-                    effects: s.effects.clone(),
+                    effects: s.effects().collect(),
                     calls,
                     marks: s.calls.iter().map(|call| call.marks).collect(),
                     next: s.next,
@@ -192,6 +206,7 @@ fn shapes_of(lifted: &Lifted) -> (Vec<Shape>, Vec<usize>) {
                 });
                 shapes.len() - 1
             });
+            of_form.insert(form, n);
             shapes[n].count += 1;
             of.push(n);
         }
@@ -292,8 +307,12 @@ fn leaves(all: &Formulas, e: &Write) -> bool {
 }
 /// Whether a formula leaves out where a value came from, so that it cannot be written as code.
 fn is_open(all: &Formulas, s: &Shape) -> bool {
-    let written = s.effects.iter().flat_map(|e| [Some(e.f), e.target.map(|t| t.0), e.target.map(|t| t.1)]).flatten();
-    let mut formulas = written.chain(s.calls.iter().copied()).chain(s.next).chain(s.returns());
+    is_any_open(all, &s.effects, &s.calls, s.next, s.ends)
+}
+fn is_any_open(all: &Formulas, effects: &[Write], calls: &[F], next: Option<F>, ends: Ends) -> bool {
+    let written = effects.iter().flat_map(|e| [Some(e.f), e.target.map(|t| t.0), e.target.map(|t| t.1)]).flatten();
+    let returns = if let Ends::Returns(f) = ends { Some(f) } else { None };
+    let mut formulas = written.chain(calls.iter().copied()).chain(next).chain(returns);
     formulas.any(|f| {
         all.within(f).into_iter().any(|g| {
             let is_unknown = || name_in(all, g).is_some_and(|what| all.is_word(what, "unknown"));

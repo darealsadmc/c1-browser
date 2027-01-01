@@ -289,7 +289,7 @@ fn operands_of(all: &Formulas, blocks: &[Block], operands: &Operands) -> Vec<F> 
     found
 }
 /// `x - 1 - 1 + 1` as x and -1. A handler that takes two entries off and puts one on writes it like that.
-fn steps_from(all: &Formulas, mut f: F) -> (F, f64) {
+pub(crate) fn steps_from(all: &Formulas, mut f: F) -> (F, f64) {
     let mut sum = 0.0;
     loop {
         let parts = all.part(f, 0).zip(all.part(f, 1).and_then(|by| all.as_number(by)));
@@ -308,7 +308,7 @@ pub fn place_of(all: &mut Formulas, to: To) -> F {
 }
 /// The tops of stacks: places that move both up and down and are used to find other places, also to write there. A place
 /// that only reads is a cursor: where it begins and goes is a matter of the program and its input.
-fn pointers_of(all: &mut Formulas, explained: &Explained) -> Vec<F> {
+pub(crate) fn pointers_of(all: &mut Formulas, explained: &Explained) -> Vec<F> {
     #[derive(Default)]
     struct Moves {
         up: bool,
@@ -573,7 +573,7 @@ impl Instructions<'_> {
                 self.bytes.entry(*address).and_modify(|known| agree(known, Some(v))).or_insert(Some(v));
             }
             visit = Some(Visit { node: id, way, step: number, spot });
-            memory.places.extend(s.effects.iter().map(|e| (e.place, e.v)));
+            memory.places.extend(s.written.iter().copied());
         }
         self.visits.extend(visit);
         if path.len() > 1 {

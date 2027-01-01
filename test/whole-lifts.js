@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { callSites, dispatchFrom } from '../src/call-sites.js';
-import { liftQuestion } from '../src/core.js';
+import { liftQuestion, wholeQuestion } from '../src/core.js';
 import { decodersOf } from '../src/decoders.js';
 import { findDispatch, lift } from '../src/lift.js';
 import { stepsOf } from '../src/shadow.js';
@@ -108,13 +108,11 @@ export function both(records, { isByCalls = false, ...how } = {}) {
     const [question, steps, lines, tables] = ['question', 'steps', 'lines', 'tables'].map((name) =>
       path.join(folder, name),
     );
-    writeFileSync(question, liftQuestion(records, decodersOf(records), how));
+    writeFileSync(question, isByCalls ? liftQuestion(records, decodersOf(records), how) : wholeQuestion(records, how));
     writeFileSync(steps, stepsOf(records));
     if (isByCalls) writeFileSync(tables, tablesOf(records));
-    writeFileSync(
-      lines,
-      JSON.stringify({ question, steps, ...(isByCalls && { tables }), ...(hasSumsIn(records) && { sums: 1 }) }),
-    );
+    const asked = { question, steps, ...(isByCalls ? { tables } : { whole: 1 }) };
+    writeFileSync(lines, JSON.stringify({ ...asked, ...(hasSumsIn(records) && { sums: 1 }) }));
     const out = execFileSync(programOf('c1-compare'), ['lift', lines], {
       encoding: 'utf8',
       maxBuffer: 1 << 29,
