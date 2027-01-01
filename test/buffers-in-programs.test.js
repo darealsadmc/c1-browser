@@ -77,12 +77,23 @@ for (const [name, [own, body, says]] of Object.entries(CASES))
       assert.match(state, /^(checked|fits)$/, why);
     });
 
-test('a list whose bytes were changed through another one is given back', { skip }, async () => {
-  const source = `${KINDS.switch('words[0] = y * 259; bytes[1] = 7; words[1] = y * 3; r[t] = 1;', TWO).replace('return r[c[p++]]', 'return words')}([5, 12, 7, 30], 6, 11)`;
-  const { text, state, why } = await read(source);
-  assert.equal(shown(runInNewContext(text)), shown(runInNewContext(source)), why);
-  assert.doesNotMatch(state, /^(wrong|differs)$/, why);
-});
+const DATA = `${TWO} const view = new DataView(words.buffer);`;
+// The VM gives back the list `words`. What lies there in the end has to go by bytes, or right code is called wrong.
+for (const [name, own, body] of [
+  ['through another one', TWO, 'words[0] = y * 259; bytes[1] = 7; words[1] = y * 3; r[t] = 1;'],
+  [
+    'through another one after it was read',
+    `${TWO} words[0] = 0x04030201;`,
+    'const old = words[0] + words[1]; bytes[1] = 7; r[t] = old;',
+  ],
+  ['through a DataView', DATA, 'words[0] = y; words[1] = 5; view.setUint8(1, 7); r[t] = 1;'],
+])
+  test(`a list whose bytes were changed ${name} is given back`, { skip }, async () => {
+    const vm = KINDS.switch(body, own).replace('return r[c[p++]]', 'return words');
+    const { text, state, why } = await read(`${vm}([5, 12, 7, 30], 6, 11)`);
+    assert.equal(shown(runInNewContext(text)), shown(runInNewContext(`${vm}([5, 12, 7, 30], 6, 11)`)), why);
+    assert.match(state, /^(checked|fits|open)$/, why);
+  });
 test('how long a buffer is that nobody saw is said, and not made up', { skip }, async () => {
   const own = 'const bytes = new Uint8Array([1, 2, 3, 4]), words = new Uint16Array(bytes.buffer);';
   const { text, state, why } = await read(
@@ -95,4 +106,40 @@ test('a list alone has no buffer', { skip }, async () => {
   const own = 'const bytes = new Uint8Array(8);';
   const { text, why } = await read(`${KINDS.switch('bytes[3] = y; r[t] = bytes[3] + bytes[4];', own)}([5], 6, 11)`);
   assert.doesNotMatch(text, /ArrayBuffer/, why);
+});
+// For another input these bytes are still 0 when they are read.
+for (const [name, own, body] of [
+  ['another list wrote', TWO, 'r[t] = n++ ? bytes[1] : 0; words[y & 1] = 5000;'],
+  ['another list wrote in the same instruction', TWO, 'words[y & 1] = 5000; r[t] = bytes[1];'],
+  ['a DataView wrote', DATA, 'r[t] = n++ ? bytes[1] : 0; view.setUint8(1 + (y & 1), 19);'],
+])
+  test(`a byte that ${name} before it was read was not there from the beginning`, { skip }, async () => {
+    const { text, state, why } = await read(`${KINDS.switch(body, `${own} let n = 0;`)}([5], 6, 11)`);
+    assert.doesNotMatch(text, /\[1\] = 19;/);
+    assert.match(state, /^(checked|fits)$/, why);
+  });
+test('a byte that was read in front of the first write was there from the beginning', { skip }, async () => {
+  const body = "words[1] = y; const old = bytes[2]; words[0] = y * 259; r[t] = old + ',' + bytes[1];";
+  const source = `${KINDS.switch(body, `${TWO} words[0] = 0x04030201;`)}([5], 6, 11)`;
+  const { text, why } = await read(source);
+  assert.equal(shown(runInNewContext(text)), shown(runInNewContext(source)), why);
+  assert.match(text, /\[2\] = 3;/);
+});
+test('what a DataView only read is still what was there from the beginning', { skip }, async () => {
+  const own = `${DATA} words[0] = 0x04030201; let n = 0;`;
+  const { text } = await read(`${KINDS.switch('r[t] = n++ ? bytes[2] : view.getUint8(0);', own)}([5], 6, 11)`);
+  assert.match(text, /\[2\] = 3;/);
+});
+test('what two lists show is written once', { skip }, async () => {
+  const body = "const old = words[0] + ',' + bytes[1]; words[0] = y * 259; r[t] = old + ',' + bytes[1];";
+  const { text } = await read(`${KINDS.switch(body, `${TWO} words[0] = 0x04030201;`)}([5], 6, 11)`);
+  assert.equal(text.match(/^o\d+s\[\d+\] = \d+;$/gm)?.length, 1, text);
+});
+test('a typed array made of a list does not show that list', { skip }, async () => {
+  const own = 'const list = [1, 2, 3, 4], bytes = new Uint8Array(list);';
+  const source = `${KINDS.switch("list[1] = y; r[t] = bytes[1] + ',' + list[1];", own)}([5], 6, 11)`;
+  const { text, state, why } = await read(source);
+  assert.equal(shown(runInNewContext(text)), shown(runInNewContext(source)), why);
+  assert.doesNotMatch(text, /ArrayBuffer/);
+  assert.match(state, /^(checked|fits)$/, why);
 });
