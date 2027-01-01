@@ -929,11 +929,15 @@ impl<E: Eyes> Walk<'_, E> {
         let caller = s.frames.len().checked_sub(2).map(|n| &s.frames[n]);
         let receiver = caller.and_then(|f| f.call.as_ref()).map_or(NONE, |call| call.receiver);
         let asked = if receiver == NONE { None } else { s.id_of(s.v(receiver)).map(u64::from) };
-        let Some(all) = s.suspended.get_mut(&code) else { return Ok(true) };
+        let Some(all) = s.suspended.get_mut(&code) else {
+            self.eyes.resumed(&mut self.state, None);
+            return Ok(true);
+        };
         // Without a call to next() it is only certain when no other one waits.
         let only = if all.len() == 1 { all.keys().next().copied() } else { None };
         let Some(id) = asked.filter(|id| all.contains_key(id)).or(only).or(known) else { return Ok(false) };
         let held = all.remove(&id).map_or_else(Vec::new, |run| run.registers);
+        self.eyes.resumed(&mut self.state, Some(id));
         for (slot, Register { node, .. }) in held {
             let s = &mut self.state;
             let f = s.top().ok_or(Fault::Outside)?;
@@ -1052,12 +1056,15 @@ impl<E: Eyes> Walk<'_, E> {
             }
             Pending::Resume(register) => {
                 // Which run of the function this is can be known by the value that it goes on with.
-                let runs = self.runs_with_arguments();
+                let has_unseen = self.state.top().is_some_and(|f| self.state.has_unseen_run(f.code));
+                let runs = if has_unseen { Vec::new() } else { self.runs_with_arguments() };
                 let those = self.eyes.runs_with(&mut self.state, &runs, v);
                 if those.len() > 1 {
                     self.mix(&those, register)?;
                 }
-                self.resume(register, those.first().copied())?;
+                if !self.resume(register, those.first().copied())? {
+                    self.eyes.resumed(&mut self.state, None);
+                }
                 let is_known = matches!(v, Val::Undefined) || v.is_ref();
                 if is_known {
                     self.state.constant(v)

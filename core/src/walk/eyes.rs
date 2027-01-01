@@ -16,6 +16,8 @@ pub struct Glanced {
     pub gone: i64,
     pub is_ghost: bool,
     pub steps: u64,
+    /// Whether a run of a generator that had stopped before can have gone on in there
+    pub moves_runs: bool,
 }
 
 #[allow(unused_variables)]
@@ -180,6 +182,8 @@ pub trait Eyes {
         false
     }
     fn glanced(&mut self, s: &mut State, frame: &Frame, range: Glanced) {}
+    /// The run of the last function goes on after it has stopped. `run`: its generator, if it is known which one it is
+    fn resumed(&mut self, s: &mut State, run: Option<u64>) {}
     /// This regular expression read a text of a program.
     fn finds(&mut self, s: &mut State, expression: Holder, text: Val) {}
     /// The last entry of a list without any was taken.

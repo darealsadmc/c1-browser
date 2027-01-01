@@ -429,10 +429,20 @@ impl Eyes for Decoders<'_> {
     }
     fn glanced(&mut self, _: &mut State, _: &Frame, range: Glanced) {
         let Some((code, is_fixed, text)) = self.passing.take() else { return };
-        if is_fixed {
-            let Glanced { from, to, gone, is_ghost, steps } = range;
+        if range.moves_runs {
+            self.refuse(code);
+        } else if is_fixed {
+            let Glanced { from, to, gone, is_ghost, steps, .. } = range;
             let skipped = Skipped { to, gone, is_ghost, steps, gives: Gives::Text(text) };
             self.functions[code as usize].ranges.push((from, skipped));
+        }
+    }
+    // Who lets a generator go on that was there before does more than to give a text, and cannot be left out.
+    fn resumed(&mut self, s: &mut State, run: Option<u64>) {
+        for f in s.frames.iter().rev().skip(1) {
+            if run.is_none_or(|run| run <= f.newest.into()) {
+                self.refuse(f.code);
+            }
         }
     }
     fn leave(&mut self, s: &mut State, gone: &mut Frame) {

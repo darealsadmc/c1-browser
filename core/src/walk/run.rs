@@ -199,20 +199,22 @@ impl<'a, E: Eyes> Walk<'a, E> {
         let from = self.state.position;
         let frame = self.state.frames.pop().ok_or(Fault::Outside)?;
         self.state.ghosts = frame.ghosts;
-        let Glanced { to, gone, is_ghost, steps, .. } = self.glance(frame.code)?;
+        let Glanced { to, gone, is_ghost, steps, moves_runs, .. } = self.glance(frame.code)?;
         self.skip(&Skipped { to, gone, is_ghost, steps: 0, gives: Gives::Text(text) })?;
         self.gone = gone;
-        self.eyes.glanced(&mut self.state, &frame, Glanced { from, to, gone, is_ghost, steps });
+        self.eyes.glanced(&mut self.state, &frame, Glanced { from, to, gone, is_ghost, steps, moves_runs });
         Ok(())
     }
     // Passes a function without following what it calculates, for one whose result is known.
     fn glance(&mut self, code: u32) -> Result<Glanced, Fault> {
         let mut running = vec![Running { code, next: 0, last: None }];
+        let mut moves_runs = self.state.loses_runs(code);
         let before = self.state.steps;
         loop {
             let to = self.at as u64;
             let over = |walk: &Self, gone: usize, is_ghost: bool| {
-                Ok(Glanced { from: 0, to, gone: gone as i64, is_ghost, steps: walk.state.steps - before })
+                let steps = walk.state.steps - before;
+                Ok(Glanced { from: 0, to, gone: gone as i64, is_ghost, steps, moves_runs })
             };
             if self.at >= self.steps.size {
                 return over(self, running.len(), false); // The recording ends in here
@@ -237,6 +239,7 @@ impl<'a, E: Eyes> Walk<'a, E> {
                     continue;
                 }
                 let code = self.code()?;
+                moves_runs |= self.state.loses_runs(code);
                 running.push(Running { code, next: 0, last: None });
                 for _ in 0..self.varint()? {
                     self.value()?;
