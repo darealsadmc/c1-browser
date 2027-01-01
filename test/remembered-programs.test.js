@@ -67,6 +67,11 @@ const FORMS = {
     `const B = [${PROGRAM.map((n) => n ^ 77)}];`,
     'if (B[i] < 256) B[i] = (B[i] ^ 77) + 256; return B[i] - 256;',
   ],
+  // Two ways from the number that picks a handler to the program
+  'decoded where it lies, and given back before it is stored': [
+    `const B = new Uint8Array([${PROGRAM.map((n) => n ^ 77)}]), seen = [];`,
+    'if (seen[i]) return B[i]; const v = B[i] ^ 77; B[i] = v; seen[i] = true; return v;',
+  ],
 };
 for (const [name, [setup, read]] of Object.entries(FORMS))
   test(`a program that is remembered in ${name}`, { skip }, async () => {

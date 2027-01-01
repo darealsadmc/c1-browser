@@ -108,7 +108,7 @@ pub struct Chosen {
     pub places: HashSet<(super::dispatch::Kind, Site)>,
     /// See `Dispatch`
     pub checks: Vec<Site>,
-    pub path: Rc<[u32]>,
+    pub paths: Vec<Rc<[u32]>>,
     pub heads: Vec<Site>,
     pub is_kept: bool,
     pub is_pausing: bool,

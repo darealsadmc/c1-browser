@@ -448,7 +448,7 @@ fn put_dispatch(to: &mut Answer, code: &Code, one: &Dispatch) {
     });
     to.long(one.count);
     to.number(one.opcodes as u32);
-    to.many(one.path.iter(), |to, n| to.number(*n));
+    to.many(one.paths[0].iter(), |to, n| to.number(*n));
     to.number(one.fetch.is_some() as u32);
     if let Some(fetch) = one.fetch {
         site(to, fetch);

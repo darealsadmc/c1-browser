@@ -590,7 +590,7 @@ pub(super) fn dispatch_from(one: &CallSite, trace: &mut Trace) -> Option<(Dispat
         places: vec![(Kind::Calls, site)],
         count: one.calls as u64,
         opcodes: one.targets,
-        path: Rc::new([]),
+        paths: vec![Rc::new([])],
         fetch: None,
         heads,
         passed: Vec::new(),
