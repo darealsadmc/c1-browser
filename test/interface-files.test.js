@@ -220,7 +220,7 @@ test('a picture stands small in the row of its request', { skip, timeout: 120000
 test('a narrow row keeps the name and leaves the picture out', { skip, timeout: 60000 }, async (t) => {
   const { c1 } = await openRecording(t, recording(), 'Network', { size: [420, 900] });
   const cell = (name) =>
-    `[...document.querySelectorAll('#view .row [role=cell]')].find((e) => e.title.startsWith('${name}'))`;
+    `[...document.querySelectorAll('#view .row .with-small')].find((e) => e.title === '${HOME}${name}')`; // All of it
   await until('the false type', () => c1(`${cell('code.js')}?.innerText ?? ''`), (s) => /^≠\s*code\.js/.test(s)); // prettier-ignore
   assert.equal(await c1("document.querySelectorAll('#view .row canvas').length"), 0);
   assert.equal(await c1(`${cell('code.js')}.querySelector('b').title`), 'PNG, content-type text/javascript');
