@@ -42,7 +42,7 @@ test('handlers that change lists with functions of the language', { skip }, asyn
   for (let n = seed; n < seed + count; n++) {
     const lifted = await compare(handlersOf(n), `handlers ${n}`, n % 3 ? {} : { formulas: n % 7 });
     assert.ok(lifted, `handlers ${n} are no VM`);
-    const places = lifted.held.places.map((place) => JSON.parse(place));
+    const { places } = lifted.held;
     changed += places.filter(([, , , , , , , writes]) => writes.some(([, , how]) => how === 'built-in')).length;
   }
   assert.ok(changed > count, `${changed} places`);
