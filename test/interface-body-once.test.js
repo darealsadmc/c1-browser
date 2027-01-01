@@ -68,7 +68,7 @@ test(
     assert.equal((await ofResponse()).length, 1);
 
     // Another form and another width are read again.
-    await c1(`(() => { const s = ${RESPONSE}.querySelector('.body-bar select'); s.value = 'Text'; s.onchange(); })()`);
+    await c1(`(() => { const s = ${RESPONSE}.querySelector('.forms select'); s.value = 'Text'; s.onchange(); })()`);
     await until('the text', () => c1(shown), (s) => /\{"second":2/.test(s)); // prettier-ignore
 
     // The picture a call gave, which stands in the detail of the call.
