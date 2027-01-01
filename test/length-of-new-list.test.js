@@ -1,4 +1,5 @@
-// An instruction that makes a list and asks how long it is, before or after it puts something in. See src/list-ends.js.
+// An instruction that makes a list and asks how long it is, before or after it puts something in. See
+// core/src/walk/ends.rs.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { traceOf } from '../src/step-traces.js';

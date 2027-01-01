@@ -1,6 +1,5 @@
 // What a VM in a trace does: its opcodes, its program, and how far the explanation can be trusted. Part of the harness
 // in verbs.js.
-import { pickerFoundBy, searchedBy } from './core.js';
 import { marked } from './known-names.js';
 import { ROLES } from './open-vm.js';
 import { fromPage } from './untrusted.js';
@@ -18,7 +17,7 @@ function tagOf(text) {
   return { start: Number(start), offset: Number(offset) };
 }
 
-// Which function gave a cell its value when no instruction did, see src/who-put.js.
+// Which function gave a cell its value when no instruction did, see core/src/walk/who_put.rs.
 function putText({ code, isCertain, why }) {
   if (code === undefined) return { certain: false, note: 'not known: no read of it was found in that step' };
   const place = code && { name: code.name || '(no name)', script: code.script, from: code.start, to: code.end };
@@ -87,7 +86,7 @@ const heldText = ({ key, value, step, outside }) =>
   `[${key}] = ${value}${step === undefined ? '' : `  @${step}${outside ? ' from outside' : ''}`}`;
 const listText = (x) => (x.cells ? x.cells.map(heldText) : [x.text]);
 
-// How sure the choice of the dispatcher is, see src/candidates.js.
+// How sure the choice of the dispatcher is, see core/src/trial/choice.rs.
 const readingRow = ({ state, why, detail, assumed, compared, trial, differs, unchanged, candidates }) => ({
   state,
   why: why.join('; '),
@@ -154,7 +153,7 @@ const likeOne = (vm) => {
     }));
 };
 
-const verbs = {
+export const verbs = {
   values(vm) {
     const { steps, with_formulas, runs, changes, roles } = vm.meta;
     const rows = roles.map(({ role, name, slot, sure, why, uses }) => ({ role, confidence: sure, uses, why, data: fromPage('script', { name, slot }) })); // prettier-ignore
@@ -477,8 +476,6 @@ export function vmVerbs(store, { str, int, hidden, alone, traces: open = vmOpene
           return {
             ...answer,
             browser: vm.browser,
-            decoders_by: searchedBy(vm.records),
-            dispatcher_by: pickerFoundBy(vm.records),
             ...(all.length && { note: all.join('; ') }),
           };
         };

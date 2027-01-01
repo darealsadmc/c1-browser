@@ -18,5 +18,3 @@ export function accessorOf(f) {
   if (!kind) return null;
   return { kind, key: rest ?? ['num', name] };
 }
-/** The key of the property itself, for the formula of any key. */
-export const propertyOf = (f) => accessorOf(f)?.key ?? f;

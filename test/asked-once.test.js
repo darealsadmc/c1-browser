@@ -3,9 +3,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { asm, calling, LIST, placing } from '../bench/input-choices.js';
-import { findDispatch } from '../src/lift.js';
 import { traceOf } from '../src/step-traces.js';
-import { programOf, vmOf } from './analysis.js';
+import { programOf, vmOf, withProgram } from './analysis.js';
 import { skip } from './hook.js';
 
 // `x` is the input. `k` moves up and down and finds entries of a list, and `s` is a
@@ -63,10 +62,7 @@ for (const [name, [begin, text]] of Object.entries(PROGRAMS)) {
     const code = asm(text);
     for (const recorded of RECORDED) {
       const source = script(code, recorded, begin);
-      const [first] = await traceOf(source);
-      // The second trace has a copy of the program, which shows what no step reached.
-      const [records] = await traceOf(source, findDispatch(first).fetch);
-      const vm = await vmOf(records);
+      const vm = await vmOf(await withProgram(source));
       assert.equal(vm.reading.state, state);
       const made = programOf(vm);
       const stop = (why) => {
@@ -132,10 +128,7 @@ const OTHER_PLACES = [[1, 2, 7], [1, 1, 9], [2, 2, 3], [3, 4, 3], [0, 0, 120], [
 
 for (const [name, [text, recorded]] of Object.entries(PLACES)) {
   test(`an answer that was the same each time is asked for: ${name}`, { skip }, async () => {
-    const source = placing(text, recorded);
-    const [first] = await traceOf(source);
-    const [records] = await traceOf(source, findDispatch(first).fetch);
-    const vm = await vmOf(records);
+    const vm = await vmOf(await withProgram(placing(text, recorded)));
     assert.equal(vm.reading.state, 'checked');
     const made = programOf(vm);
     const stop = (why) => {

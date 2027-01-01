@@ -54,6 +54,11 @@ fn values(all: impl IntoIterator<Item = Of>) -> Inputs {
 }
 
 impl At<'_, '_, '_> {
+    /// Variables of the page that are constants of the language, as long as they hold what they should
+    fn is_same_everywhere(&mut self, name: Val, v: Val) -> bool {
+        let (Some(name), Val::Number(n)) = (self.as_text(name), v) else { return false };
+        (name == units("NaN") && n.is_nan()) || (name == units("Infinity") && n == f64::INFINITY)
+    }
     /// The name of what the browser told here, if this is such a place
     pub fn name_told(&mut self, of: Of) -> Option<Name> {
         if self.is_vm(of) {
@@ -74,6 +79,9 @@ impl At<'_, '_, '_> {
                     return None;
                 }
                 let owner = owner(self.s, self.s.v(object))?.to_string();
+                if self.is_same_everywhere(self.s.v(key), node.v) {
+                    return None;
+                }
                 self.place_named(&owner, self.s.v(key))
             }
             // Better a source without a proper name than one that nobody hears of.

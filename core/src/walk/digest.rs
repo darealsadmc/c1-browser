@@ -1,9 +1,8 @@
-//! One number for all that the eyes of a walk hear, to compare it with `Shadow` of src/shadow.js: which eye it was, in
-//! which step, and every formula it got as a whole, with all values in it. test/core-walk.js does the same there.
+//! One number for all that the eyes of a walk hear: which eye it was, in which step, and every formula it got as a
+//! whole, with all values in it. test/core-walk.js keeps these numbers, so that a change of the walk shows.
 
 use super::closures::Taken;
 use super::eyes::{Eyes, Glanced};
-use super::helped::{Helped, Said};
 use super::node::{Call, Node, Op, CHAR, MADE, N, NONE, OPEN};
 use super::place::{Holder, Key, Place, Table, BOXES, UNNUMBERED};
 use super::search::settings;
@@ -24,7 +23,6 @@ const CUT_ROUND: u32 = 16;
 const CUT_INSIDE: u32 = 32; // Also in the middle of a bytecode
 const GLANCE: u32 = 64;
 const QUIET: u32 = 128; // Only walks, to measure the time
-const HELPED: u32 = 2048; // Also what the helpers of the lift say to it
 const SOURCES: u32 = 256; // With the eyes of whoever asks where a value came from
 const FOR_CODE: u32 = 512; // With those of whoever makes a program of the formulas
 const FOR_SOME: u32 = 1024; // And only some objects are new, some functions are outside, and so on
@@ -70,7 +68,6 @@ pub struct Digest<const IS_PROGRAM: bool> {
     events: u64,
     chunks: Vec<(u32, u64)>, // The number, and the step
     lines: String,
-    helped: Helped,
 }
 impl<const IS_PROGRAM: bool> Digest<IS_PROGRAM> {
     fn word(&mut self, s: &State, word: u32) -> u32 {
@@ -220,22 +217,6 @@ impl<const IS_PROGRAM: bool> Digest<IS_PROGRAM> {
             self.lines += &format!(" | {more:x?}\n");
         }
     }
-    // What the helpers of the lift say to what was heard just now
-    fn help(&mut self, s: &mut State, ask: impl FnOnce(&mut Helped, &mut State) -> Said) {
-        if self.how & HELPED == 0 {
-            return;
-        }
-        let Said { nodes, values, numbers, places } = ask(&mut self.helped, s);
-        let mut more: Vec<u32> = values.into_iter().map(|v| self.value(s, v)).collect();
-        more.extend(numbers.into_iter().map(of_number));
-        more.extend(places.into_iter().map(|cell| self.place(s, cell)));
-        self.hear(s, "helped", &nodes, &more);
-    }
-    fn help_quietly(&mut self, s: &mut State, tell: impl FnOnce(&mut Helped, &mut State)) {
-        if self.how & HELPED != 0 {
-            tell(&mut self.helped, s);
-        }
-    }
     // A formula in words, for a program of our own that shows a difference
     fn told(&mut self, s: &mut State, n: N, depth: u32) -> String {
         if n == NONE {
@@ -350,7 +331,6 @@ impl<const IS_PROGRAM: bool> Eyes for Digest<IS_PROGRAM> {
         self.how & FOR_CODE != 0 && !self.is_for_some((s.steps >> 6) as u32, 4)
     }
     fn outside(&mut self, s: &mut State, _: &Called, code: u32) -> bool {
-        self.help_quietly(s, |helped, s| helped.calls_from(s, code));
         self.is_for_some(s.code.functions[code as usize].number, 7)
     }
     fn is_access(&self, s: &State, object: N) -> bool {
@@ -391,17 +371,14 @@ impl<const IS_PROGRAM: bool> Eyes for Digest<IS_PROGRAM> {
     fn uses_scope(&mut self, s: &mut State, level: i64, scope: Val) {
         let more = [level_of(Some(level)), self.value(s, scope)];
         self.hear(s, "usesScope", &[], &more);
-        self.help_quietly(s, |helped, s| helped.uses_scope(s, level, scope));
     }
     fn uses_own_scope(&mut self, s: &mut State, level: Option<i64>, scope: Val) {
         let more = [level_of(level), self.value(s, scope)];
         self.hear(s, "usesOwnScope", &[], &more);
-        self.help_quietly(s, |helped, s| helped.uses_own_scope(s, level, scope));
     }
     fn finds_scope(&mut self, s: &mut State, level: Option<i64>, scope: Holder) {
         let more = [level_of(level), scope_number(s, scope)];
         self.hear(s, "findsScope", &[], &more);
-        self.help_quietly(s, |helped, s| helped.finds_scope(s, level, scope));
         self.found.retain(|one| *one != scope);
         self.found.insert(0, scope);
         self.found.truncate(3);
@@ -416,19 +393,16 @@ impl<const IS_PROGRAM: bool> Eyes for Digest<IS_PROGRAM> {
         if self.how & FOR_CODE != 0 {
             let more = [self.value(s, v), self.value(s, buffer), self.value(s, start), self.word(s, about)];
             self.hear(s, "view", &[], &more);
-            self.help(s, |helped, s| helped.view(s, v, buffer, start, s.words.text(about)));
         }
     }
     fn buffer_of(&mut self, s: &mut State, view: Val, buffer: Val) {
         let more = [self.value(s, view), self.value(s, buffer)];
         self.hear(s, "bufferOf", &[], &more);
-        self.help(s, |helped, s| helped.buffer_of(s, view, buffer));
     }
     fn part(&mut self, s: &mut State, of: Val, start: Val, v: Val) {
         if self.how & FOR_CODE != 0 {
             let more = [self.value(s, of), self.value(s, start), self.value(s, v)];
             self.hear(s, "part", &[], &more);
-            self.help(s, |helped, s| helped.part(s, of, start, v));
         }
     }
     fn counts(&mut self, s: &mut State, node: N) {
@@ -456,12 +430,10 @@ impl<const IS_PROGRAM: bool> Eyes for Digest<IS_PROGRAM> {
     fn makes(&mut self, s: &mut State, v: Val) {
         let more = [self.value(s, v)];
         self.hear(s, "makes", &[], &more);
-        self.help_quietly(s, |helped, s| helped.makes(s, v));
     }
     fn numbered(&mut self, s: &mut State, was: Val, v: Val) {
         let more = [self.value(s, was), self.value(s, v)];
         self.hear(s, "numbered", &[], &more);
-        self.help_quietly(s, |helped, s| helped.numbered(s, was, v));
     }
     fn at(&mut self, s: &mut State) {
         let more = Self::place_now(s);
@@ -469,7 +441,6 @@ impl<const IS_PROGRAM: bool> Eyes for Digest<IS_PROGRAM> {
     }
     fn head(&mut self, s: &mut State, offset: u32) {
         self.hear(s, "head", &[], &[offset]);
-        self.help_quietly(s, |helped, s| helped.head(s));
         if self.how & KEEPS != 0 {
             self.cut_keeping(s);
         } else if self.how & CUT != 0 {
@@ -482,19 +453,15 @@ impl<const IS_PROGRAM: bool> Eyes for Digest<IS_PROGRAM> {
     fn put(&mut self, s: &mut State, register: u32, node: N) {
         let (kind, number) = s.top().map_or((9, 9), |f| s.function(f).register_name(register));
         self.hear(s, "put", &[node], &[kind, number]);
-        self.help(s, |helped, s| helped.put(s, register, node));
     }
     fn aged(&mut self, s: &mut State, node: N, was: N) {
         self.hear(s, "aged", &[node, was], &[]);
     }
     fn folded(&mut self, s: &mut State, node: N, a: N, b: N) {
         self.hear(s, "folded", &[node, a, b], &[]);
-        self.help(s, |helped, s| helped.folded(s, node, a, b));
     }
     fn branch(&mut self, s: &mut State, node: N, answer: bool, at: u32) {
         self.hear(s, "branch", &[node], &[yes(answer), at]);
-        self.help_quietly(s, |helped, s| helped.branch(s, node, at));
-        self.help_quietly(s, |helped, s| helped.asks(s, node));
         self.cut_inside(s);
     }
     fn pick(&mut self, s: &mut State, node: N) {
@@ -509,8 +476,6 @@ impl<const IS_PROGRAM: bool> Eyes for Digest<IS_PROGRAM> {
     }
     fn load(&mut self, s: &mut State, node: N, object: N, key: N) {
         self.hear(s, "load", &[node, object, key], &[]);
-        self.help(s, |helped, s| helped.load(s, node, object, key));
-        self.help_quietly(s, |helped, s| helped.asks(s, key));
         self.cut_inside(s);
     }
     fn write(&mut self, s: &mut State, cell: Place, node: N, object: N, key: N, was: Option<f64>) {
@@ -523,25 +488,19 @@ impl<const IS_PROGRAM: bool> Eyes for Digest<IS_PROGRAM> {
         if self.how & KEEPS != 0 && s.steps % 3 == 0 {
             s.results.insert(cell);
         }
-        self.help(s, |helped, s| helped.write(s, cell, [node, object, key]));
     }
     fn surprise(&mut self, s: &mut State, object: N, key: N, v: Val, is_new: bool) {
         if self.how & QUIET == 0 {
             let more = [self.value(s, v), yes(is_new)];
             self.hear(s, "surprise", &[object, key], &more);
         }
-        if !is_new {
-            self.help_quietly(s, |helped, s| helped.surprise(s, object, key));
-        }
     }
     fn lost(&mut self, s: &mut State, name: Option<Word>) {
         self.hear(s, "lost", &[], &[name.is_some().into()]);
-        self.help_quietly(s, |helped, _| helped.lost());
     }
     fn call(&mut self, s: &mut State, node: N) {
         let more = self.aside(s);
         self.hear(s, "call", &[node], &more);
-        self.help(s, |helped, s| helped.call(s, node));
         self.tells_contents(s, node);
     }
     fn makes_code(&mut self, s: &mut State, nodes: &[N]) {
@@ -561,7 +520,6 @@ impl<const IS_PROGRAM: bool> Eyes for Digest<IS_PROGRAM> {
             }
             self.hear(s, "enter", &passed, &more);
         }
-        self.help_quietly(s, |helped, s| helped.enter(s));
         if self.how & KEEPS != 0 && id % 4 == 1 {
             self.aside.push(id);
             s.set_aside();
@@ -639,11 +597,7 @@ impl<const IS_PROGRAM: bool> Eyes for Digest<IS_PROGRAM> {
     fn empty(&mut self, s: &mut State, length: N) {
         self.hear(s, "empty", &[length], &[]);
     }
-    fn nodes(&mut self) -> Vec<N> {
-        self.helped.nodes()
-    }
     fn swept(&mut self, s: &mut State) {
-        self.helped.swept(s);
         for (n, h) in self.nodes.iter_mut().enumerate() {
             if s.nodes.get(n as N).op == Op::Free {
                 *h = 0;
@@ -680,16 +634,14 @@ pub fn answer(question: &[u8], clock: &dyn Fn() -> u64) -> Result<Vec<u8>, Fault
     let steps = bytes.take(size)?;
     let size = bytes.number()? as usize;
     let parts = bytes.take(size)?;
-    let in_text = super::in_text::read(bytes, &code)?;
     let asked = Question { how, every, log, settings, steps, parts };
     let mut shared = Shared { keys, ..Shared::default() };
     let mut out = Vec::new();
     for _ in 0..walks {
         let long = LongTexts::new(&constants, in_source.clone(), &shared, &mut texts);
         let state = State::new(&code, &asked.settings, &mut shared, std::mem::take(&mut texts), long);
-        let helped = Helped::new(&code, in_text.clone());
         let walked = if how & PROGRAM != 0 { walked::<true> } else { walked::<false> };
-        (out, texts) = walked(state, &asked, helped, clock);
+        (out, texts) = walked(state, &asked, clock);
     }
     Ok(out)
 }
@@ -705,12 +657,7 @@ fn run_parts<E: Eyes>(walk: &mut Walk<'_, E>, parts: &[u8]) -> Result<(), Fault>
     }
     Ok(())
 }
-fn walked<const IS_PROGRAM: bool>(
-    state: State,
-    asked: &Question,
-    helped: Helped,
-    clock: &dyn Fn() -> u64,
-) -> (Vec<u8>, Texts) {
+fn walked<const IS_PROGRAM: bool>(state: State, asked: &Question, clock: &dyn Fn() -> u64) -> (Vec<u8>, Texts) {
     let eyes = Digest::<IS_PROGRAM> {
         how: asked.how,
         every: asked.every,
@@ -727,14 +674,12 @@ fn walked<const IS_PROGRAM: bool>(
         events: 0,
         chunks: Vec::new(),
         lines: String::new(),
-        helped,
     };
     let begun = clock();
     let mut walk = Walk::new(state, eyes, &asked.steps, asked.steps.len());
     let fault = if asked.how & BEGINS == 0 { walk.run() } else { run_parts(&mut walk, asked.parts) }.err();
     let took = clock() - begun;
     let Walk { state: mut s, mut eyes, .. } = walk;
-    eyes.help(&mut s, |helped, s| helped.ends(s));
     // Neither side counts them in an order that has to be kept.
     let unwatched = std::mem::take(&mut s.unwatched);
     let unwatched = unwatched.iter().fold(0, |h, (word, (_, n))| h ^ mix(eyes.word(&s, *word), *n as u32));

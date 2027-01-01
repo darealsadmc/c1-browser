@@ -1,5 +1,4 @@
-//! What is known of a place: a constant, an address, a list, or that it can be anything. The same as
-//! src/frame-values.js.
+//! What is known of a place: a constant, an address, a list, or that it can be anything.
 
 use super::ordered::Ordered;
 use crate::flow::{Block, End, Id};

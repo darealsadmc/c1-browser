@@ -1,5 +1,4 @@
-//! From the instructions of a program to its code. The same as src/decompile.js, as far as it is here: core/TAKEN.md
-//! says what is missing.
+//! From the instructions of a program to its code. The code is JavaScript and runs, which is how the tests prove it.
 
 pub mod blocks;
 pub mod called_with;
@@ -7,6 +6,7 @@ mod dispatcher;
 pub mod frame_start;
 pub mod function;
 pub mod heading;
+mod given_lists;
 mod inner;
 pub mod lines;
 pub mod listing;

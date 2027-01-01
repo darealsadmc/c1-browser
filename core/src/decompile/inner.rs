@@ -1,5 +1,5 @@
 //! The code of a function that runs the interpreter again. It stands in the first function, or in the one that made it
-//! if it uses something of that one. The same as guestText() in src/decompile.js.
+//! if it uses something of that one.
 
 use super::called_with::{Asked, CalledWith, Found};
 use super::function::{Part, Whole};
@@ -13,6 +13,7 @@ use crate::instructions::beginning::Beginning;
 use crate::instructions::fixed::id_of;
 use crate::instructions::ways::way_to;
 use crate::lifted::{is_it, Id, Place};
+use crate::value::Val;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
@@ -203,8 +204,8 @@ pub fn head_of(
         }
         let at = all.cell(place).and_then(|(_, key)| all.as_number(key));
         let mut values = with.values_of(all, place);
-        // Only code that never ran reads it.
-        if values.iter().all(Option::is_none) {
+        let is_unread = values.iter().all(Option::is_none);
+        if is_unread {
             let held: Vec<_> = part.starts.iter().map(|one| held_at_start(all, place, one, lifted)).collect();
             values = held.iter().map(|one| one.map(|one| one.v)).collect();
             if held.iter().any(Option::is_none) {
@@ -213,6 +214,12 @@ pub fn head_of(
         }
         let places = with.places_of(all, place);
         let from = with.found(all, &values, name, &Asked { at, places: &places });
+        // An object that nothing leads to. The function is right as long as it does not look into it.
+        let is_object = |v: &Option<Val>| v.is_none_or(Val::is_ref);
+        let from = from.or_else(|| {
+            let is_left = crate::repairs::are_on() && is_unread && values.iter().all(is_object);
+            is_left.then(|| "{ __proto__: INTERPRETER } /* only code that never ran reads it */".into())
+        });
         if from.is_none() {
             unclear.push(name.clone());
         } else if !with.uses.is_empty() {
@@ -235,12 +242,21 @@ pub fn head_of(
     }
     let args = (1..=with.count()).map(|k| with.taken.get(&k).cloned().unwrap_or_else(|| format!("_{k}"))).collect();
     let (guessed, later) = (std::mem::take(&mut with.guessed), std::mem::take(&mut with.later));
+    let unsure = std::mem::take(&mut with.unsure);
     drop(with);
     let Outer { home, rests, .. } = outer.into_inner();
     let part = &mut parts[n];
     rests.into_iter().for_each(|check| part.taken.rests_on(check));
     for name in guessed {
         part.taken.rests_on(format!("{name} of {} being what it was called with", part.name));
+    }
+    for (name, count) in unsure {
+        let count = match count {
+            Some(1) => "1 argument".into(),
+            Some(count) => format!("{count} arguments"),
+            None => "as many arguments as in the recording".into(),
+        };
+        part.taken.rests_on(format!("{} being called with {count}, which {name} is made of", part.name));
     }
     for (place, name) in renamed {
         if let Some(known) = part.names.get_mut(&place) {

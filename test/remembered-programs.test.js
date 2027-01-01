@@ -2,8 +2,6 @@
 // second round reads another list than the first.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { liftByWays } from '../src/lift-by-ways.js';
-import { findDispatch } from '../src/lift.js';
 import { traceOf } from '../src/step-traces.js';
 import { programOf, vmOf } from './analysis.js';
 import { skip } from './hook.js';
@@ -57,6 +55,18 @@ const FORMS = {
   ],
   'a list turned round': ['const D = [];', 'const k = 40 - i; if (D[k] == null) D[k] = C[i] ^ key(i); return D[k];'],
   'decoded where it lies': ['const seen = [];', 'if (!seen[i]) { C[i] ^= key(i); seen[i] = true; } return C[i];'],
+  'decoded where it lies with one key for all': [
+    `const B = [${PROGRAM.map((n) => n ^ 77)}], seen = [];`,
+    'if (!seen[i]) { B[i] ^= 77; seen[i] = true; } return B[i];',
+  ],
+  'decoded where it lies by a subtraction': [
+    `const B = [${PROGRAM.map((n) => n + 7)}], seen = [];`,
+    'if (!seen[i]) { B[i] -= 7; seen[i] = true; } return B[i];',
+  ],
+  'decoded where it lies and marked there': [
+    `const B = [${PROGRAM.map((n) => n ^ 77)}];`,
+    'if (B[i] < 256) B[i] = (B[i] ^ 77) + 256; return B[i] - 256;',
+  ],
 };
 for (const [name, [setup, read]] of Object.entries(FORMS))
   test(`a program that is remembered in ${name}`, { skip }, async () => {
@@ -66,13 +76,6 @@ for (const [name, [setup, read]] of Object.entries(FORMS))
     assert.doesNotMatch(code, /stopped|unexplained|if |73244475/, code);
     assert.ok(code.split('\n').length <= 13, code);
   });
-
-test('a part of the trace does not know what an earlier one has remembered', { skip }, async () => {
-  const [records] = await traceOf(vm(...FORMS['a list with holes']));
-  const dispatch = findDispatch(records);
-  assert.equal(dispatch.memories.lists.size, 1);
-  assert.equal(liftByWays(records, dispatch, { evenUnsure: true }), null);
-});
 
 // What looks like it is no memory of the program: the VM uses how often a place was read.
 test('how often a place was read is not left out when the program uses it', { skip }, async () => {

@@ -1,5 +1,5 @@
 // A stylesheet laid out for reading: a line for each declaration and rule, in the shape of src/code-layout.js.
-import { linesAsTheyAre } from './code-layout.js';
+import { linesAsTheyAre, ringsOf } from './code-layout.js';
 import { KIND } from './tokens.js';
 
 // A comment, a text, an address without quotes, a sign that parts, spaces, or a word. What is open at the end of the
@@ -45,7 +45,8 @@ export function cssTokens(text) {
       [mates[from], mates[n]] = [n, from];
     }
   }
-  return { size: starts.length, starts, ends, kinds, spaces: Uint8Array.from(spaces), mates, functions: [] };
+  const rings = ringsOf(mates);
+  return { size: starts.length, starts, ends, kinds, spaces: Uint8Array.from(spaces), mates, rings, functions: [] };
 }
 
 /** The layout of src/code-layout.js for a stylesheet. */

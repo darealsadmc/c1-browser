@@ -1,6 +1,5 @@
 //! Questions that have the same answer whatever they ask about: `(x * x + x) % 2 === 0`. Junk code is full of them, so
 //! that a program seems to have ways that it never goes. Here such an answer is proven, by trying every value there is.
-//! The same as src/always.js.
 
 use super::evaluate::Moment;
 use super::kind::Kind;
@@ -105,24 +104,27 @@ impl Moment for One {
 
 /// Whether two keys name one place of a list. 7 and the text '7' do, and so does NaN, which is not equal to itself.
 pub fn is_one_place(all: &mut Formulas, a: Val, b: Val) -> bool {
+    if let (Val::Number(a), Val::Number(b)) = (a, b) {
+        return a == b || a.is_nan() && b.is_nan();
+    }
     let is_text = |v| matches!(v, Val::Text(_) | Val::Number(_));
     let (a, b) = if is_text(a) && is_text(b) { (text_of(all, a), text_of(all, b)) } else { (a, b) };
     Item::Value(a).key() == Item::Value(b).key()
 }
 fn text_of(all: &mut Formulas, v: Val) -> Val {
-    let text = Val::Text(all.texts.text_of(v));
+    let text = Val::Text(all.text_of_value(v));
     all.settled(text)
 }
 
-/// `x + 2 + 1` adds 3 to a number and "21" to a text.
-fn parted(all: &Formulas, f: F) -> (F, f64, String) {
-    let (mut rest, mut more, mut joined) = (f, 0.0, String::new());
+/// `x + 2 + 1` adds 3 to a number, and to a text its numbers one by one, the last one first here
+fn parted(all: &Formulas, f: F) -> (F, f64, Vec<f64>) {
+    let (mut rest, mut more, mut joined) = (f, 0.0, Vec::new());
     while all.is(rest, Kind::ADD) {
         let (Some(inner), Some(n)) = (all.part(rest, 0), all.part(rest, 1).and_then(|by| all.as_number(by))) else {
             break;
         };
         more += n;
-        joined.insert_str(0, &text_of_number(n));
+        joined.push(n);
         rest = inner;
     }
     (rest, more, joined)
@@ -170,5 +172,6 @@ pub fn are_same(all: &mut Formulas, a: F, b: F) -> Option<bool> {
     let (a, b) = (named_by(all, a), named_by(all, b));
     let ((rest, more, joined), (other, by, text)) = (parted(all, a), parted(all, b));
     let is_same = more == by;
-    (rest == other && is_same == (joined == text)).then_some(is_same)
+    let text_of = |all: &[f64]| all.iter().rev().map(|n| text_of_number(*n)).collect::<String>();
+    (rest == other && is_same == (joined == text || text_of(&joined) == text_of(&text))).then_some(is_same)
 }

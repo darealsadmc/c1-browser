@@ -39,7 +39,7 @@ VIEWS.request = ({ followed: f, holds, packed }) => {
     el(
       'dl',
       { class: 'tiles' },
-      tile('status', f.status ?? 'pending'),
+      tile('status', [f.status, textOf(f.error)].filter(Boolean).join(' ') || 'pending'),
       tile('up', bytes(f.sent ?? 0)),
       tile('fields traced', String(holds?.total ?? 0)),
       tile(

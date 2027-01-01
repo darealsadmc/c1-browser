@@ -15,6 +15,7 @@ import { importRecording } from './import.js';
 import { live } from './live.js';
 import { serveMcp } from './mcp.js';
 import { throughThread } from './mcp-calls.js';
+import { answerOf } from './names.js';
 import { findRecording, opener, partsIn } from './opened.js';
 import { startRepl } from './repl.js';
 import { tell } from './replay.js';
@@ -176,7 +177,7 @@ const DO = {
     const { id } = store.instance(Number(rest[0]));
     const all = (table) => store.all(`SELECT * FROM ${table} WHERE instance=?`, id);
     for (const r of all('requests')) {
-      print(`${r.id} ${r.target} ${r.method} ${r.status ?? r.error} ${clip(r.url)}`);
+      print(`${r.id} ${r.target} ${r.method} ${answerOf(r).told || 'no answer'} ${clip(r.url)}`);
       print(`    req=${r.req_body ?? '-'} resp=${r.resp_body ?? '-'}`);
     }
     for (const s of all('scripts')) print(`script ${s.id} ${s.target} ${s.kind} ${clip(s.url)}\n    ${s.hash}`);

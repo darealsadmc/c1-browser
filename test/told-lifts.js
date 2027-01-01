@@ -1,11 +1,12 @@
-// What src/lift.js gives, as core/src/bin/c1-compare/lifts.rs reads it, and what src/explain.js makes of it.
+// What core/src/walk/lift/mod.rs gives, as core/src/bin/c1-compare/lifts.rs reads it, and what core/src/explain/mod.rs
+// makes of it.
 import { UNKNOWN } from '../src/formula.js';
-import { OWN, WORKED_OUT } from '../src/lift.js';
 import { COPY } from '../src/scope-copies.js';
 import { isCode, OTHER, Ref } from '../src/shadow.js';
 import { told, toldText } from './told-programs.js';
 
 const str = JSON.stringify;
+const [OWN, WORKED_OUT] = ['own', 'worked out']; // Where the first value of a place came from
 /** Something that the core has no value for, such as a BigInt */
 export class Untold extends Error {}
 

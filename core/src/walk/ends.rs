@@ -1,5 +1,10 @@
-//! Entries that an instruction puts at the end of a list and takes away again: src/list-ends.js, where the rules are
-//! explained. Everything is counted from the length that the list had when the instruction began.
+//! Entries that an instruction puts at the end of a list and takes away again, as with `s.push(a, b); s.pop()`. The
+//! shorter length takes them away without naming them, so nobody may write them down as something it does.
+//!
+//! Everything is counted from the length that the list had when the instruction began. Two reads of the length can give
+//! another number each, so a number that was read is only used if every change until then was counted as well. What
+//! cannot be counted ends it for that list, because with another input it could be another entry. So does a call that
+//! got the list: it can have changed it.
 
 use super::node::{Op, N, NONE};
 use super::place::{Holder, Place, Table};

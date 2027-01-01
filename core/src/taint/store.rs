@@ -8,7 +8,7 @@ use crate::walk::book::Book;
 use crate::walk::node::{Nodes, N};
 
 /// A node of the walk or of this store
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct Of(u32);
 const OWN: u32 = 1 << 31;
 impl Of {

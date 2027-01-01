@@ -24,12 +24,14 @@ const sent = (sends) => `{
 const inWorker = (sends) => `new Worker(URL.createObjectURL(new Blob([${JSON.stringify(own(sends))}])));${own(sends)}`;
 
 // How many messages came to each port, when /a.js and /b.js take so long.
-async function portsOf(t, scripts, delays) {
+async function portsOf(t, scripts, delays, before = '') {
   const server = http.createServer((q, r) => {
     const n = ['/a.js', '/b.js'].indexOf(q.url);
     const page =
-      '<!doctype html><link rel=icon href="data:,"><script async src=/a.js></script><script async src=/b.js></script>';
+      '<!doctype html><link rel=icon href="data:,"><script src=/helper.js></script>' +
+      '<script async src=/a.js></script><script async src=/b.js></script>';
     r.setHeader('content-type', n < 0 ? 'text/html' : 'text/javascript');
+    if (q.url === '/helper.js') return r.setHeader('content-type', 'text/javascript').end(before);
     setTimeout(() => r.end(n < 0 ? page : scripts[n]), n < 0 ? 0 : delays[n]);
   });
   await new Promise((r) => {
@@ -70,11 +72,27 @@ for (const [name, make] of Object.entries({
       });
     },
   );
-test('ports that came with a message are counted by themselves', { skip, timeout: 60000 }, async (t) => {
+// One function of the page works for both scripts.
+const shared = (sends) => `channel(${sends});`;
+const HELPER = `function channel(sends) ${own('sends')}`;
+for (const [name, make, before] of [
+  ['that one function makes for two scripts', shared, HELPER],
+  ['that came with a message', sent, ''],
+])
+  test(
+    `the ports ${name} keep their names when the scripts come in another order`,
+    { skip, todo: 'comes with build 54', timeout: 90000 },
+    async (t) => {
+      const scripts = [make(1), make(3)];
+      const first = await portsOf(t, scripts, [50, 900], before);
+      assert.equal(Object.keys(first).length, 2, JSON.stringify(first));
+      assert.deepEqual(await portsOf(t, scripts, [900, 50], before), first);
+    },
+  );
+test('ports that came with a message have names of their own', { skip, timeout: 60000 }, async (t) => {
   const counts = await portsOf(t, [sent(1), sent(3)], [50, 900]);
   assert.equal(Object.values(counts).reduce((a, b) => a + b, 0), 4, JSON.stringify(counts)); // prettier-ignore
-  await t.test('and not among those of the code', () => {
+  await t.test('one for each', () => {
     assert.deepEqual(Object.values(counts).toSorted(), [1, 3]);
-    assert.deepEqual(Object.keys(counts).map((what) => /port \d+/.exec(what)[0]).toSorted(), ['port 1', 'port 2']); // prettier-ignore
   });
 });

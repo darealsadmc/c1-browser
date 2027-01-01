@@ -1,5 +1,11 @@
-//! Which values stay known by how they were made when an instruction of a VM begins: src/kept-formulas.js, where the
-//! rules are explained. And programs that write over their own instructions: `Rewritten` of src/lift.js.
+//! Which values stay known by how they were made when an instruction of a VM begins. Shadow forgets every formula
+//! there, because what an instruction did is told by what was in the places before it. What was made of the number of
+//! the instruction, and operands that the interpreter has read ahead, say something about this instruction and stay.
+//!
+//! A rule is made when an instruction begins and holds all that it goes by: nodes, numbers, and tables that the lift
+//! fills. It asks nothing of the lift that can be another one later. So another program can work by the same rule.
+//!
+//! Programs that write over their own instructions are here as well.
 
 use super::book::Book;
 use super::counted::{counted_from, Counted};

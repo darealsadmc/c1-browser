@@ -5,9 +5,10 @@ use super::by_name::{ByName, Found};
 use super::closures::Boxed;
 use super::code::{Code, Does, Function, Inner, Instruction, Kept, Literal, Slot};
 use super::forms::{Forms, FrameForms};
+use super::iterated::Iterated;
 use super::node::{Call, Kind, Node, Nodes, Op, N, NONE};
 use super::place::{
-    Holder, Key, Keys, Place, Set, Table, ASSIGN, BEFORE, COPIES, EVAL, GLOBAL, LENGTH, PIECES, SCOPE, SLICE,
+    Holder, Key, Keys, Place, Set, Table, ASSIGN, BEFORE, COPIES, EVAL, GLOBAL, LENGTH, MODULES, PIECES, SCOPE, SLICE,
     UNNUMBERED,
 };
 use super::remembered::Remembered;
@@ -20,7 +21,7 @@ use std::rc::Rc;
 
 pub(super) const MOST_CELLS: usize = 50_000; // Places that are known before the old ones are looked through
 const MOST_PASSED: f64 = 50.0; // Entries of a list that apply() passes on
-const MOST_WHOLE: usize = 5000; // Entries of a list and of what lies in it that are told at once
+pub(super) const MOST_WHOLE: usize = 5000; // Entries of a list and of what lies in it that are told at once
 const MOST_KEYED: usize = 20_000; // Objects whose names are kept
 pub(super) const NEVER: i64 = -1;
 
@@ -188,6 +189,8 @@ pub struct Frame {
     pub passed: Vec<N>,
     /// The list whose entries were passed one by one, and which of `passed` is the first of them
     pub spread: Option<(N, usize)>,
+    /// How many arguments it really got, if the call shows it. In `given` V8 has undefined for each missing parameter.
+    pub brought: Option<usize>,
     pub itself: Val, // Undefined if nobody saw which function it is
     pub newest: Holder,
     pub since: i64,
@@ -222,6 +225,7 @@ impl Default for Frame {
             given: Vec::new(),
             passed: Vec::new(),
             spread: None,
+            brought: None,
             itself: Val::Undefined,
             newest: 0,
             since: 0,
@@ -429,8 +433,11 @@ pub struct State<'a> {
     /// The places in a list that were written since anybody asked how long it is, and in which stretch
     pub(super) reached: Table<Holder, (i64, Vec<N>)>,
     pub(super) worked: Set<Holder>,
+    /// Lists of what a call brought, with the stretch that began with them
+    pub(super) of_call: Table<Holder, i64>,
     pub(super) copied: Table<Holder, Copied>,
     pub(super) maps: Set<Holder>,
+    pub(super) iterated: Iterated,
     pub(super) privates: Table<N, Val>,
     pub(super) private_places: Table<Place, Val>,
     pub(super) fields: HashMap<Vec<u16>, Vec<(u32, u32)>>,
@@ -463,7 +470,11 @@ pub struct State<'a> {
     pub(super) ghosts: i64,
     pub steps: u64,
     pub skipped: u64,
+    /// Values of the trace that the same calculation here was compared with
     pub compared: u64,
+    /// Jumps that went where the values here say
+    pub decided: u64,
+    /// Values and jumps that were not the same
     pub odd: u64,
     pub unhandled: HashMap<u32, u64>,
     /// Functions of the page that ran without a step in the trace, as script:start, and how often
@@ -577,8 +588,10 @@ impl<'a> State<'a> {
             stacks: Set::default(),
             reached: Table::default(),
             worked: Set::default(),
+            of_call: Table::default(),
             copied: Table::default(),
             maps: Set::default(),
+            iterated: Iterated::default(),
             privates: Table::default(),
             private_places: Table::default(),
             fields: HashMap::new(),
@@ -607,6 +620,7 @@ impl<'a> State<'a> {
             steps: 0,
             skipped: 0,
             compared: 0,
+            decided: 0,
             odd: 0,
             unhandled: HashMap::new(),
             unwatched: HashMap::new(),
@@ -908,6 +922,7 @@ impl<'a> State<'a> {
             EVAL => Err("ceval".into()),
             ASSIGN => Err("assign".into()),
             SLICE => Err("slice".into()),
+            MODULES.. => Err(format!("cmodule{}", holder - MODULES)),
             BEFORE.. => Err(format!("cbefore{}", holder - BEFORE)),
             SCOPE.. => Err(format!("c{}", holder - SCOPE)),
             PIECES.. => Ok(1_000_000_000 + holder - PIECES),
@@ -1091,6 +1106,7 @@ impl<'a> State<'a> {
         all.extend(self.thrown.map(|thrown| thrown.node));
         all.extend(self.reached.values().flat_map(|(_, keys)| keys));
         all.extend(self.forms.nodes());
+        all.extend(self.iterated.nodes());
         all.extend(self.matches.values().flat_map(|m| m.pieces.iter().chain(&m.named)).map(|(_, node)| *node));
         all.extend(self.by_name.iter().flat_map(ByName::nodes));
         all.extend(self.remembered.iter().flat_map(Remembered::nodes));
@@ -1148,6 +1164,7 @@ pub(super) const CALL: Call = Call {
     is_namesake: false,
     is_literal: false,
     is_passed: false,
+    is_spread: false,
     kind: Kind::Plain,
     length: 0.0,
     site: 0,

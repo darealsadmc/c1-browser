@@ -1,14 +1,14 @@
-//! What each handler does, as a text that is the same in another version of the VM: `shapesOf` of
-//! src/same-handlers.js. The names that people gave handlers hang on these texts, which lie in the store, so each has to
-//! stay the same letter for letter.
+//! What each handler does, as a text that is the same in another version of the VM: The names that people gave handlers
+//! hang on these texts, which lie in the store, so each has to stay the same letter for letter.
 
 use super::opcodes::{is_open, table, Shown};
 use crate::explain::Explained;
 use crate::formula::kind::Kind;
 use crate::formula::text::quoted;
 use crate::formula::{Formulas, Item, F};
-use crate::lifted::{Ends, Id, Key, Lifted, Place};
+use crate::lifted::{Ends, Id, Key, Kind as Made, Lifted, Place};
 use crate::value::{text_of_number, Val};
+use std::collections::HashMap;
 
 /// Names of places and objects say where the interpreter keeps something, and another build has it elsewhere. Operands
 /// are named in the order they were met. All of them become numbers here, in the order of the formulas.
@@ -45,7 +45,8 @@ fn units_of(text: &str) -> Vec<u16> {
 
 struct Shaper<'a> {
     all: &'a mut Formulas,
-    lifted: &'a Lifted,
+    kinds: &'a HashMap<u32, Made>,
+    start: Id,
     numbers: Numbers,
 }
 impl Shaper<'_> {
@@ -73,7 +74,7 @@ impl Shaper<'_> {
         }
     }
     fn object(&mut self, id: u32) -> String {
-        let Some(kind) = self.lifted.kinds.get(&id) else { return format!("{{\"id\":{id}}}") };
+        let Some(kind) = self.kinds.get(&id) else { return format!("{{\"id\":{id}}}") };
         let (what, about) = (self.value(Val::Text(kind.what)), self.value(Val::Text(kind.about)));
         format!("{{\"id\":{id},\"what\":{what},\"about\":{about}}}")
     }
@@ -143,7 +144,7 @@ impl Shaper<'_> {
             Ends::Loop(name) => self.value(Val::Text(name)),
             Ends::Open => "null".into(),
         };
-        let at = if w.at == self.lifted.start { "0" } else { "1" };
+        let at = if w.at == self.start { "0" } else { "1" };
         list([at.into(), list(asked), list(calls), list(effects), next, ends])
     }
 }
@@ -165,11 +166,11 @@ pub fn told(all: &mut Formulas, lifted: &Lifted, explained: &Explained) -> Strin
         // The ways stand in the order they ran, which is another one each time.
         let mut sorted: Vec<(Vec<u16>, &Shown)> = Vec::new();
         for w in &o.ways {
-            let alone = Shaper { all, lifted, numbers: Numbers::default() }.way(w);
+            let alone = Shaper { all, kinds: &lifted.kinds, start: lifted.start, numbers: Numbers::default() }.way(w);
             sorted.push((units_of(&alone), w));
         }
         sorted.sort_by(|(a, _), (b, _)| a.cmp(b));
-        let mut shaper = Shaper { all, lifted, numbers: Numbers::default() };
+        let mut shaper = Shaper { all, kinds: &lifted.kinds, start: lifted.start, numbers: Numbers::default() };
         let does: Vec<String> = sorted.iter().map(|(_, w)| shaper.way(w)).collect();
         let places = shaper.numbers.places();
         let does = quoted(&units_of(&does.join("\n")));
@@ -178,4 +179,35 @@ pub fn told(all: &mut Formulas, lifted: &Lifted, explained: &Explained) -> Strin
     shapes.sort_by_key(|(_, name, _)| index_of(name).map_or((1, 0), |n| (0, n)));
     let shapes = shapes.iter().map(|(opcode, _, one)| format!("{}:{one}", quoted(all.texts.units(*opcode))));
     format!("{{\"opcodes\":{},\"shapes\":{{{}}}}}", list(opcodes), shapes.collect::<Vec<_>>().join(","))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn written(make: impl Fn(&mut Formulas) -> Val) -> String {
+        let mut all = Formulas::new();
+        let (v, start) = (make(&mut all), all.word("0"));
+        let f = all.make("num", &[Item::Value(v)]);
+        Shaper { all: &mut all, kinds: &HashMap::new(), start, numbers: Numbers::default() }.formula(f)
+    }
+    /// Names of handlers hang on these texts in the store of each user. None of them may ever change.
+    #[test]
+    fn a_value_in_a_handler_keeps_its_text_for_ever() {
+        for (v, says) in [
+            (Val::Number(5.0), r#"["num",5]"#),
+            (Val::Number(0.0), r#"["num",0]"#),
+            (Val::Number(-0.0), r#"["num","-0",null,"-0"]"#),
+            (Val::Number(-1.5), r#"["num",-1.5]"#),
+            (Val::Number(1e21), r#"["num",1e+21]"#),
+            (Val::Number(f64::NAN), r#"["num",null,null,"NaN"]"#),
+            (Val::Number(f64::NEG_INFINITY), r#"["num",null,null,"-Infinity"]"#),
+            (Val::Undefined, r#"["num","undefined undefined",null,"undefined"]"#),
+            (Val::Null, r#"["num",null]"#),
+            (Val::Bool(true), r#"["num",true]"#),
+        ] {
+            assert_eq!(written(|_| v), says);
+        }
+        assert_eq!(written(|all| Val::Text(all.word("a\"b"))), r#"["num","a\"b"]"#);
+    }
 }

@@ -3,7 +3,7 @@
 //! and `arguments`. Classes, getters and setters, and closures have files of their own.
 
 use super::closures::{Changes, OwnScope};
-use super::code::{Does, Instruction, Kept};
+use super::code::{Does, Instruction, Kept, Slot};
 use super::eyes::Eyes;
 use super::made_functions::Found;
 use super::node::{Call, Kind, Node, Nodes, Op, N, NONE};
@@ -28,6 +28,11 @@ pub(super) struct Forms {
     spoiled: Table<Holder, u64>,   // The step in which V8 wrote into an object, and nobody knows what
     firm: Set<Holder>,             // Lists that a tag of a template gets: one for each place in the code, and frozen
     aliases: Table<Holder, Alias>, // `arguments` of a sloppy function
+    /// What is one with the variable of a parameter or can be it: -> `arguments`, and the number of the call
+    of_parameters: Table<Place, (Holder, u64)>,
+    pub counts: Table<Holder, usize>, // How many entries `arguments` has, if the call showed it
+    /// `arguments` of which an entry or its parameter was written, and the number of the call
+    pub shared: Table<Holder, u64>,
     /// The constructors of the classes that an instruction made, and their prototypes. A variable of V8's own that holds
     /// one says nothing about the program: what is found with it is known here.
     pub classes: Set<Holder>,
@@ -111,6 +116,8 @@ pub(super) struct FrameForms {
     pub own: Vec<OwnScope>,
     /// The scopes outside of its code, by their level
     pub levels: Vec<(i64, N)>,
+    /// `arguments`, the rest of them, and lists that were made by copying one of these
+    pub brought: Vec<Holder>,
     // What core/src/walk/made_functions.rs knows of it
     pub found: Option<Found>,
     pub made: Option<usize>,
@@ -132,6 +139,7 @@ impl Default for FrameForms {
             found_at: 0,
             own: Vec::new(),
             levels: Vec::new(),
+            brought: Vec::new(),
             found: None,
             made: None,
             within: None,
@@ -152,6 +160,7 @@ impl<E: Eyes> Walk<'_, E> {
     /// Something was taken out of an object.
     pub(super) fn deletes(&mut self) {
         self.state.forms.deleted = Some(self.state.steps);
+        self.state.iterated.changes();
     }
     /// What is noted there is no part of the instruction.
     pub(super) fn apart(&mut self, note: impl FnOnce(&mut Self)) {
@@ -221,19 +230,7 @@ impl<E: Eyes> Walk<'_, E> {
                 };
                 Pending::NextName { names: list, at, since }
             }
-            // `f(...a, b)` and `new F(...a, b)`: V8 puts everything into a list and hands that to its own
-            // Reflect.apply() or Reflect.construct(). Only the first gets a list as its third argument.
-            Does::Reflect => {
-                let all = self.get_all(of.row(i, 1, 2)?);
-                let (callee, given) = all.split_first().ok_or(Fault::Wrong("a call of nothing"))?;
-                match given {
-                    [receiver, list] if self.state.is_array(self.state.v(*list)) => {
-                        self.call(*callee, *receiver, vec![*list], true)?;
-                    }
-                    _ => self.construct(*callee, given.iter().take(1).copied().collect(), true)?,
-                }
-                return Ok(true);
-            }
+            Does::Reflect => return self.reflects(of.row(i, 1, 2)?),
             Does::Copy => Pending::Makes { kind: Kind::Copy, args: vec![self.get(slot(0)?)] },
             Does::Iterator => Pending::Iterates(self.get(slot(0)?)),
             Does::Intrinsic => {
@@ -249,6 +246,21 @@ impl<E: Eyes> Walk<'_, E> {
             _ => return Ok(false),
         };
         self.state.frame()?.pending = Some(pending);
+        Ok(true)
+    }
+    /// `f(...a, b)` and `new F(...a, b)`: V8 puts everything into a list and hands that to its own Reflect.apply() or
+    /// Reflect.construct(). Only the first gets a list as its third argument. What a class of the browser makes of a list
+    /// is only known for code.
+    pub(super) fn reflects(&mut self, row: impl Iterator<Item = Slot>) -> Result<bool, Fault> {
+        let all = self.get_all(row);
+        let (callee, given) = all.split_first().ok_or(Fault::Wrong("a call of nothing"))?;
+        match given {
+            [receiver, list] if self.state.is_array(self.state.v(*list)) => {
+                self.call(*callee, *receiver, vec![*list], true)?;
+            }
+            _ if !self.eyes.is_for_code() && self.state.is_native(self.state.v(*callee)) => return Ok(false),
+            _ => self.construct(*callee, given.iter().take(1).copied().collect(), true)?,
+        }
         Ok(true)
     }
     /// What V8 gave for one of these
@@ -271,6 +283,12 @@ impl<E: Eyes> Walk<'_, E> {
             // its next() like any other code. A function of the script that makes it was followed itself.
             Pending::Iterates(_) if has_returned => returned,
             Pending::Iterates(from) => {
+                if let Some(iterator) = self.iterates(v, from) {
+                    return Ok(iterator);
+                }
+                if !self.eyes.is_for_code() {
+                    return Ok(self.state.constant(v));
+                }
                 self.takes_all(&[from]);
                 self.made(Kind::Iterator, false, vec![from], v)
             }
@@ -335,6 +353,13 @@ impl<E: Eyes> Walk<'_, E> {
             self.state.forms.classes.insert(id);
             return Ok(self.made(Kind::Object, false, Vec::new(), v));
         }
+        if matches!(does, Does::Rest | Does::Arguments { .. }) {
+            let s = &mut self.state;
+            s.of_call.insert(id, s.epoch);
+            if let Some(f) = s.frames.last_mut() {
+                f.forms.brought.push(id);
+            }
+        }
         match does {
             Does::Rest => {
                 if let Some(list) = self.rest(v) {
@@ -374,6 +399,9 @@ impl<E: Eyes> Walk<'_, E> {
             if let (Some(id), Some(from), true) = (s.id_of(v), s.id_of(list), s.is_array(list)) {
                 s.copied.insert(id, Copied { from, at: count as Key - 1, epoch: s.epoch });
             }
+        }
+        if let ([spread], 1) = (&spreads[..], count) {
+            self.state.copies_brought(self.state.nodes.arg(*spread, 0), v);
         }
         self.holds(v, entries);
         node
@@ -425,17 +453,24 @@ impl<E: Eyes> Walk<'_, E> {
     fn arguments(&mut self, is_mapped: bool, v: Val, id: Holder) -> Result<Option<N>, Fault> {
         let f = self.state.top().ok_or(Fault::Outside)?;
         let of = self.state.function(f);
-        let (given, passed, spread) = (f.given.clone(), f.passed.clone(), f.spread);
+        let (given, passed, spread, brought) = (f.given.clone(), f.passed.clone(), f.spread, f.brought);
         let (formals, stored, last) = (f.forms.formals, f.forms.stored, f.last);
         let mut pieces = Vec::new();
-        for (n, v) in given.iter().enumerate().skip(1) {
+        // A parameter that the call left out is no entry. Where nobody saw the call, the last one that is not undefined
+        // was there.
+        let some = given.iter().skip(1).rposition(|v| !matches!(v, Val::Undefined)).map_or(0, |n| n + 1);
+        let count = brought.unwrap_or(some);
+        if let Some(count) = brought {
+            self.state.forms.counts.insert(id, count);
+        }
+        for (n, v) in given.iter().enumerate().take(count + 1).skip(1) {
             let node = if n < formals { self.get(of.argument(n - 1)) } else { passed.get(n).copied().unwrap_or(NONE) };
             if node != NONE && self.state.is_same(self.state.v(node), *v) {
                 pieces.push((Val::Number((n - 1) as f64), node));
             }
         }
         let is_alias = is_mapped && stored != NONE;
-        let is_whole = spread.is_none() && pieces.len() + 1 == given.len();
+        let is_whole = spread.is_none() && brought == Some(pieces.len());
         if is_whole && !is_alias && self.eyes.is_for_code() && self.eyes.is_new(&self.state, v) {
             let entries: Vec<N> = pieces.into_iter().map(|(_, node)| node).collect();
             return Ok(Some(self.list_of(v, entries.clone(), &entries, true)));
@@ -451,6 +486,7 @@ impl<E: Eyes> Walk<'_, E> {
         let s = &mut self.state;
         s.matches.insert(id, Match { pieces, named: Vec::new(), epoch: s.epoch });
         let Some(last) = last.filter(|_| is_alias) else { return Ok(None) };
+        let call = s.top().map_or(0, |f| f.id);
         // The variables that the function copied its parameters into before
         let mut slots = Vec::new();
         for i in of.all.iter().take_while(|i| i.offset < last.offset).filter(|i| i.does == Does::Load) {
@@ -461,16 +497,21 @@ impl<E: Eyes> Walk<'_, E> {
             };
             if let (true, Some(next)) = (of.is_argument(slot), next.filter(is_copy)) {
                 let n = slot - of.argument(0);
-                if (n as usize) + 1 < given.len() {
-                    slots.push((n, of.number(&next, 0)));
-                }
+                slots.push((n, of.number(&next, 0)));
             }
         }
         let mut variables: Alias = Vec::new();
         for (n, slot) in slots {
             let key = s.constant(Val::Number(slot as f64));
-            variables.retain(|(other, _)| *other != n);
-            variables.push((n, (stored, key)));
+            let cell = s.place(stored, key);
+            s.forms.of_parameters.insert(cell, (id, call));
+            if (n as usize) < count {
+                variables.retain(|(other, _)| *other != n);
+                variables.push((n, (stored, key)));
+            } else {
+                // Two places here, and one in a call that brings it
+                s.forms.of_parameters.insert(Place::new(id, n as Key), (id, call));
+            }
         }
         s.forms.aliases.insert(id, variables);
         Ok(None)
@@ -484,6 +525,13 @@ impl<E: Eyes> Walk<'_, E> {
         let Val::Number(at) = s.v(key) else { return None };
         let all = s.forms.aliases.get(&s.id_of(s.v(object))?)?;
         all.iter().find(|(n, _)| *n as f64 == at).map(|(_, variable)| *variable)
+    }
+    /// Something is written to a parameter. What is written to an entry of `arguments` comes here as well.
+    pub(super) fn shares(&mut self, cell: Place) {
+        let forms = &mut self.state.forms;
+        if let Some((id, call)) = forms.of_parameters.get(&cell).copied() {
+            forms.shared.insert(id, call);
+        }
     }
     pub(super) fn forget_alias(&mut self, object: N, key: N) {
         let s = &mut self.state;
@@ -603,6 +651,14 @@ impl<E: Eyes> Walk<'_, E> {
     }
 }
 impl State<'_> {
+    /// `copy` is a new list with the entries of `list`, or with all behind the first ones.
+    pub(super) fn copies_brought(&mut self, list: N, copy: Val) {
+        let of = if list == NONE { None } else { self.id_of(self.v(list)) };
+        let (Some(of), Some(copy)) = (of, self.id_of(copy)) else { return };
+        if let Some(f) = self.frames.iter_mut().rev().find(|f| f.forms.brought.contains(&of)) {
+            f.forms.brought.push(copy);
+        }
+    }
     /// `...list`
     pub(super) fn spread(&mut self, list: N) -> N {
         self.add(Node::one(Op::Spread, list, Val::Other))

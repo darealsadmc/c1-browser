@@ -7,7 +7,6 @@ import { no, yes } from '../bench/lookalikes.js';
 import { programs } from '../bench/programs.js';
 import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
-import { LEAST } from '../src/trial.js';
 import { programOf, vmOf, wronglyRead } from './analysis.js';
 import { skip } from './hook.js';
 
@@ -26,7 +25,7 @@ test(
     for (const options of [{}, { inText: true }, { merged: true }]) {
       const { reading } = await readingFrom(vm(options));
       assert.equal(reading.state, 'checked', `${JSON.stringify(options)}: ${reading.why}`);
-      assert.ok(reading.trial.same >= LEAST && reading.trial.answers > 20, JSON.stringify(reading.trial));
+      assert.ok(reading.trial.same >= 8 && reading.trial.answers > 20, JSON.stringify(reading.trial));
       assert.match(reading.why.join(), /^run with the recorded input .* other inputs it gives the same as the script/);
     }
   },

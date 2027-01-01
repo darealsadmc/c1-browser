@@ -1,7 +1,8 @@
 //! The script of a recording with another input in it: a few words are put into the function that takes the input, into
-//! the loop of the interpreter and in front of what that function gives. Nothing else of the script changes. The same
-//! as src/trial-source.js, and src/count-steps.js, which ends a run after a number of steps.
+//! the loop of the interpreter and in front of what that function gives. Nothing else of the script changes. So
+//! does src/count-steps.js, which ends a run after a number of steps.
 
+use crate::repairs;
 use crate::source::lexer::{Word, Words};
 use crate::source::parse;
 use crate::source::scopes::is_function;
@@ -217,7 +218,10 @@ fn taking(code: &[u16], f: &Inside, given: usize) -> Result<Vec<Put>, &'static s
     let body = body_of(tree, f.id);
     if tree.is(body, Kind::BlockStatement) {
         let gets: Vec<String> = gets.iter().map(|one| format!("{one};")).collect();
-        return Ok(vec![put(beginning_of(tree, body), format!("if ({KEY}.enter()) {{ {} }}", gets.join(" ")))]);
+        // A `'use strict'` in front of it can lack its semicolon.
+        let ends = if repairs::are_on() { ";" } else { "" };
+        let text = format!("{ends}if ({KEY}.enter()) {{ {} }}", gets.join(" "));
+        return Ok(vec![put(beginning_of(tree, body), text)]);
     }
     let gets = if gets.is_empty() { String::new() } else { format!(" && ({})", gets.join(", ")) };
     Ok(around(tree, code, f.id, &format!("({KEY}.enter(){gets},")).into())

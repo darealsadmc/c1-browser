@@ -1,5 +1,5 @@
 //! What the lift calls the objects, scopes and places of an interpreter, and which of its programs an address belongs
-//! to: `Names`, `placeName` and `unitOf` of src/lift.js.
+//! to.
 
 use super::code::Code;
 use super::counted::counted_from;
@@ -89,9 +89,6 @@ impl Names {
             Some(function) => latest(&mut one.later, function, time),
         }
         add(if is_inside { &mut one.runs } else { &mut one.ahead }, run);
-    }
-    pub fn is_new(&self, s: &State, v: Val) -> bool {
-        s.id_of(v).is_some_and(|id| !self.by_holder.contains_key(&id))
     }
     /// The runs whose instructions use it
     pub fn runs_of(&self, id: Holder) -> &[i64] {

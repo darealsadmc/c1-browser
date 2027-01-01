@@ -1,6 +1,5 @@
 //! What a program and its interpreter say before the first instruction runs: the names of objects of the browser,
-//! constants that lie in lists, and numbers that were read ahead. The same as globalOf(), sameEverywhere(),
-//! programSays() and readAhead() of src/decompile.js.
+//! constants that lie in lists, and numbers that were read ahead.
 
 use super::beginning::Beginning;
 use super::fixed::{id_of, Fixed};

@@ -70,6 +70,7 @@ const PEER_DATA = { 1: 'text', 2: 'binary', 3: 'description', 4: 'candidate' }; 
 const AT_ONCE = 20;
 const BY_NAME = 1; // In the flags of ApiCall: no function was called, a property was named
 const BUSY = 2; // The same: it builds or moves the page, so only its first calls are told
+const MORE = 1; // In the flags of ApiAnswer: a stream is read in parts
 const DONE_BY_NAME = {
   setItem: 'set by name',
   setProperty: 'set by name',
@@ -356,17 +357,21 @@ export class EngineItems {
       return;
     }
     if (r.kind === 'ApiAnswer') {
-      const q = this.#asked.get(`${at}:${f.edge}`);
-      this.#asked.delete(`${at}:${f.edge}`);
-      if (!q) return;
+      const key = `${at}:${f.edge}`;
+      const { before, ...q } = this.#asked.get(key) ?? {};
+      if (!q.kind) return;
+      const mark = before?.mark ?? [r.process, r.stream, r.sequence];
+      const value = before ? Buffer.concat([before.value, f.value]) : f.value;
+      if (f.flags & MORE) this.#asked.set(key, { ...q, before: { value, mark } });
+      else this.#asked.delete(key);
       out.set(`${at}:answer:${f.edge}`, {
         ...q,
         how: f.result ? 'was answered' : 'was refused',
         count: 1,
         time: r.time / 1e6,
-        mark: [r.process, r.stream, r.sequence],
-        raw: { ...q.raw, value: f.value, kind: f.valueKind },
-        ...(q.group !== 'Storage' && { value: show(f.value, f.valueKind) }),
+        mark,
+        raw: { ...q.raw, value, kind: f.valueKind },
+        ...(q.group !== 'Storage' && { value: show(value, f.valueKind) }),
       });
       return;
     }

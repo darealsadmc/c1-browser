@@ -81,6 +81,10 @@ pub enum Does {
     StoreLookup,
     Global,
     StoreGlobal,
+    /// What a module exports or imports
+    Module {
+        stores: bool,
+    },
     Named,
     Keyed,
     SetNamed {
@@ -151,6 +155,8 @@ pub struct Name {
     /// A context that the trace names behind it, and whether it is the current one
     pub scope: Option<Scope>,
     pub moves: bool,
+    /// Whether its jump goes where the answer is no: `JumpIfFalse`, `JumpIfNotNull`
+    pub is_not: bool,
     pub ends: bool,
 }
 #[derive(Clone, Copy)]
@@ -417,6 +423,8 @@ fn does(name: &str) -> Does {
             Does::Global
         }
         "StaGlobal" => Does::StoreGlobal,
+        "LdaModuleVariable" => Does::Module { stores: false },
+        "StaModuleVariable" => Does::Module { stores: true },
         "GetNamedProperty" => Does::Named,
         "GetKeyedProperty" | "GetEnumeratedKeyedProperty" => Does::Keyed,
         "SetNamedProperty" | "DefineNamedOwnProperty" => Does::SetNamed { is_literal: false },
@@ -499,7 +507,9 @@ impl Reader<'_, '_> {
             let ends = matches!(text.as_str(), "Return" | "SuspendGenerator" | "Throw" | "ReThrow");
             let moves = text.starts_with("Jump") || text.starts_with("Switch");
             let (does, scope) = (does(&text), scope_of(&text));
-            names.push(Name { text, rule, outputs, does, scope, moves, ends });
+            let asked = text.strip_prefix("JumpIf").map(|rest| rest.trim_start_matches("ToBoolean"));
+            let is_not = asked.is_some_and(|rest| rest.starts_with("False") || rest.starts_with("Not"));
+            names.push(Name { text, rule, outputs, does, scope, moves, is_not, ends });
         }
         Ok(names)
     }

@@ -2,10 +2,11 @@
 //! way through the same handler are candidates for one another.
 
 use super::memory::{Memory, Now};
-use super::{Shape, State};
+use super::{formulas_of, Shape, State};
 use crate::formula::kind::Kind;
 use crate::formula::{Formulas, F};
-use crate::lifted::{is_it, Ends, Id, Lifted, Place, Step, Stretch};
+use crate::lifted::{is_it, Ends, Id, Lifted, Place, Seen, Step, Stretch};
+use crate::repairs;
 use crate::value::Val;
 use std::collections::{HashMap, HashSet};
 
@@ -33,6 +34,24 @@ impl Way {
     /// Whether two operands name the same place made a difference, or can have.
     fn doubts(&self) -> impl Iterator<Item = &Alias> {
         self.aliases.iter().filter(|alias| alias.was_yes && alias.was_no)
+    }
+    /// Whether it asked something else where a read found what was written just before: `r[a] = x; if (r[b]) …`. That
+    /// both questions had one answer in all steps says nothing about another input. The same holds for what it gave to
+    /// calls, and for what it wrote over again.
+    fn asks_apart(&self, all: &Formulas, shapes: &[Shape]) -> bool {
+        let Some(((first, _), others)) = self.candidates.split_first() else { return false };
+        let seen = |s: &Shape| s.effects.iter().filter(|e| e.is_seen != Seen::No).map(|e| e.f).collect::<Vec<F>>();
+        let is_other = |a: &Shape, b: &Shape| a.conditions != b.conditions || a.calls != b.calls || seen(a) != seen(b);
+        let read: Vec<Option<F>> =
+            self.doubts().filter(|alias| alias.is_read).map(|alias| all.part(alias.f, 0)).collect();
+        // `r[a] = x; r[b] = x; y = r[c]` found one of the two each time, and nobody saw what it finds otherwise.
+        let is_either = |key: &F| {
+            let is_cell = |g: &F| all.is(*g, Kind::CELL) && all.part(*g, 1) == Some(*key);
+            read.iter().filter(|one| **one == Some(*key)).count() > 1
+                && !formulas_of(&shapes[*first]).into_iter().any(|f| all.within(f).iter().any(is_cell))
+        };
+        !read.is_empty() && others.iter().any(|(n, _)| is_other(&shapes[*n], &shapes[*first]))
+            || read.iter().flatten().any(is_either)
     }
     fn is_open(&self) -> bool {
         !self.candidates.iter().any(|(_, open)| *open == 0)
@@ -97,11 +116,13 @@ pub fn settle(all: &mut Formulas, lifted: &Lifted, shapes: &[Shape], of: &[usize
     for ((step, s), shape) in stretches().zip(of) {
         way_of.push(ways.add(step, s, *shape, Vec::new()));
     }
+    let asks_apart: Vec<bool> = ways.all.iter().map(|way| repairs::are_on() && way.asks_apart(all, shapes)).collect();
     predict_all(all, lifted, shapes, state, &mut ways.all, &way_of, |_| true);
     // Where nothing predicts every step, it can matter whether two operands name the same place: then these are two
     // ways.
     let is_failed = |way: &Way| way.is_open() && way.doubts().next().is_some();
-    let failed: HashSet<usize> = ways.order.iter().copied().filter(|n| is_failed(&ways.all[*n])).collect();
+    let failed: HashSet<usize> =
+        ways.order.iter().copied().filter(|n| asks_apart[*n] || is_failed(&ways.all[*n])).collect();
     if !failed.is_empty() {
         ways.known.retain(|_, n| !failed.contains(n));
         ways.order.retain(|n| !failed.contains(n));
@@ -123,8 +144,9 @@ pub fn settle(all: &mut Formulas, lifted: &Lifted, shapes: &[Shape], of: &[usize
         let mut wholes: Vec<usize> = parts.keys().copied().collect();
         wholes.sort_unstable();
         for before in wholes {
-            let is_back =
-                !ways.all[before].candidates.is_empty() && parts[&before].iter().any(|part| ways.all[*part].is_open());
+            let is_back = !asks_apart[before]
+                && !ways.all[before].candidates.is_empty()
+                && parts[&before].iter().any(|part| ways.all[*part].is_open());
             if is_back {
                 ways.order.retain(|n| !parts[&before].contains(n));
                 ways.order.push(before);
@@ -217,17 +239,17 @@ pub(crate) fn predicts(all: &mut Formulas, shape: &Shape, mut now: Now, real: &H
             return Some(false);
         }
     }
-    let mut said: HashMap<Option<Place>, Option<Val>> = HashMap::new();
+    let mut said: HashMap<Option<Place>, (Option<Val>, F)> = HashMap::new();
     let mut lost = 0; // Written to a place that is not known
     for e in &shape.effects {
         let v = all.evaluate(e.f, &mut now).map(|v| all.settled(v));
         let Some((object, key)) = e.target else {
-            said.insert(Some(e.place), v);
+            said.insert(Some(e.place), (v, e.f));
             continue;
         };
         match (all.evaluate(object, &mut now), all.evaluate(key, &mut now)) {
             (Some(object), Some(key)) => {
-                said.insert(Place::of(all, object, key), v);
+                said.insert(Place::of(all, object, key), (v, e.f));
             }
             _ => lost += 1,
         }
@@ -236,12 +258,14 @@ pub(crate) fn predicts(all: &mut Formulas, shape: &Shape, mut now: Now, real: &H
         return Some(false);
     }
     let mut is_open = lost > 0;
-    for (place, v) in said {
+    for (place, (v, f)) in said {
         let Some(is) = place.and_then(|place| real.get(&place)) else { return Some(false) };
         match v {
             None => is_open = true,
             // What was written to an unknown place later may have been this one.
-            Some(v) if !is_it(*is, v) && lost == 0 => return Some(false),
+            Some(v) if lost == 0 && !is_it(*is, v) && !is_named_function(all, now.lifted, f, [*is, v]) => {
+                return Some(false)
+            }
             Some(_) => {}
         }
     }
@@ -250,4 +274,14 @@ pub(crate) fn predicts(all: &mut Formulas, shape: &Shape, mut now: Now, real: &H
     } else {
         Some(true)
     }
+}
+/// Whether the formula names a function of the script, and both values are that function. What names it is its text, and
+/// each time a handler comes by there it makes another object of it.
+fn is_named_function(all: &Formulas, lifted: &Lifted, f: F, [is, said]: [Val; 2]) -> bool {
+    let kind = |v: Val| match v {
+        Val::Object(id) => lifted.kinds.get(&id).filter(|kind| all.is_word(kind.what, "function")),
+        _ => None,
+    };
+    let is_one = || kind(is).zip(kind(said)).is_some_and(|(is, said)| is.about == said.about);
+    repairs::are_on() && all.is(f, Kind::OBJECT) && is_one()
 }

@@ -1,4 +1,4 @@
-//! What a lift hears of the walk: from `selectByCall` to the end of `cut` in src/lift.js.
+//! What a lift hears of the walk: each place that is read or written, each call, each choice of an instruction.
 
 use super::super::before_run::Spot;
 use super::super::closures::Taken;
@@ -7,6 +7,7 @@ use super::super::cutting::Site;
 use super::super::dispatch::{is_picked, picker_of, Kind};
 use super::super::ends::is_from_end;
 use super::super::eyes::Eyes;
+use super::super::given::{Source, NOBODY};
 use super::super::memory::MOST_PASSED;
 use super::super::moved::changer_of;
 use super::super::names::{is_index, Program};
@@ -27,6 +28,7 @@ use crate::value::{Sign, Val};
 use std::rc::Rc;
 
 const TABLE: f64 = 1073741823.0; // V8 first checks whether a number fits a jump table at all
+const NOWHERE: usize = usize::MAX; // Not among what a call got
 const MOST_MADE: usize = 10_000; // Objects of which is kept who made them
 const MOST_LOOKS: usize = 500_000; // Entries of lists that built-in functions got as a whole, in one run
 
@@ -91,62 +93,108 @@ impl Lift<'_> {
 
     // ---- What hangs on an input
     pub(super) fn is_unsaid(&self, s: &State, n: N) -> bool {
-        s.id_of(s.v(n)).is_some_and(|id| self.unsaid.contains(&id))
+        self.holds_from(s, n).is_some()
+    }
+    // What lies in an object was given to this call, which still runs. With `make(4)` for `const make = (v) => [v]`
+    // the list is the script's own as soon as it has it (#636).
+    fn holds_from(&self, s: &State, n: N) -> Option<Source> {
+        let source = self.unsaid.get(&s.id_of(s.v(n))?).copied();
+        source.filter(|source| !crate::repairs::are_on() || self.inputs.is_still_open(*source))
+    }
+    fn given_by(&mut self, s: &State, n: N) -> Option<Source> {
+        let sources = self.holds_from(s, n).into_iter().chain(self.inputs.opened_by(s, n));
+        sources.reduce(|one, other| self.inputs.later(one, other))
+    }
+    /// Which call gave it, until that is over. NOBODY if the code does not say what it is.
+    pub(super) fn unsaid_by(&mut self, s: &mut State, n: N) -> Option<Source> {
+        if self.inputs.is_said(s, n) {
+            self.given_by(s, n)
+        } else {
+            Some(NOBODY)
+        }
+    }
+    pub(super) fn is_unsaid_now(&mut self, ids: impl IntoIterator<Item = Holder>, source: Source) {
+        for id in ids {
+            let known = self.unsaid.get(&id).map_or(source, |known| self.inputs.later(*known, source));
+            self.unsaid.insert(id, known);
+        }
     }
     // The same for what a call before the first step was given, where something can lie that nobody was told of.
-    fn is_unsaid_in(&mut self, s: &mut State, mut n: N) -> bool {
+    fn unsaid_in(&mut self, s: &mut State, mut n: N) -> Option<Source> {
         loop {
             let (v, op) = (s.v(n), s.nodes.get(n).op);
             if op == Op::Spread {
                 n = s.nodes.arg(n, 0);
                 continue;
             }
-            if self.is_unsaid(s, n) || self.inputs.is_open(s, n) {
-                return true;
-            }
             if !v.is_ref() {
-                return !self.inputs.is_said(s, n);
+                return self.unsaid_by(s, n);
+            }
+            if let Some(source) = self.given_by(s, n) {
+                return Some(source);
             }
             if s.what(v) == Some(What::Function) {
-                return self.unsaid_functions.contains(s.about(v));
+                let source = self.unsaid_functions.get(s.about(v)).copied();
+                return source.filter(|source| self.inputs.is_still_open(*source));
             }
             let is_known = s.id_of(v).is_some_and(|id| self.made_before.contains(&id));
             if is_known || s.is_native(v) || self.inputs.is_standard(s, n) {
-                return false;
+                return None;
             }
             if op != Op::Cell {
-                return true;
+                return Some(NOBODY);
             }
             n = s.nodes.arg(n, 0); // A list in a literal comes without a word
         }
     }
-    fn is_given_unsaid(&mut self, s: &mut State, node: N) -> bool {
+    fn given_unsaid(&mut self, s: &mut State, node: N) -> Option<Source> {
         let args = s.nodes.args(node).to_vec();
-        args.into_iter().any(|n| n != NONE && self.is_unsaid_in(s, n))
+        let mut last = None;
+        for n in args.into_iter().filter(|n| *n != NONE) {
+            let source = self.unsaid_in(s, n);
+            last = last.into_iter().chain(source).reduce(|one, other| self.inputs.later(one, other));
+        }
+        last
     }
     // `[x].slice()[0]`: nothing tells which entry of a list that the language made is the input (#637).
     fn takes_out(&mut self, s: &State, node: N, object: N) {
         let read = *s.nodes.get(node);
-        if read.op != Op::Cell || read.from != NONE || !self.is_unsaid(s, object) {
+        if read.op != Op::Cell || read.from != NONE {
             return;
         }
+        let Some(source) = self.holds_from(s, object) else { return };
         if read.v.is_plain() {
-            self.inputs.taken_out(s, node);
+            self.inputs.taken_out(s, node, source);
         } else if let Some(id) = s.id_of(read.v) {
             // Pairs that nobody tells of
             if s.nodes.call(object).is_some_and(|call| s.words.text(call.name) == "entries") {
-                self.unsaid.insert(id);
+                self.is_unsaid_now([id], source);
             }
+        }
+    }
+    // `list.sort()`, where what it gets or that it runs at all can hang on an input
+    fn changes_outside(&mut self, s: &mut State, node: N, ids: &[Holder]) {
+        let sources = self.given_unsaid(s, node).into_iter().chain(self.inputs.led_by());
+        if let Some(source) = sources.reduce(|one, other| self.inputs.later(one, other)) {
+            self.is_unsaid_now(ids.iter().copied(), source);
         }
     }
     // A function of the language hands on what it was given, `Array.of(x)`, into what it makes (#621).
     fn hands_on(&mut self, s: &mut State, node: N, callee: N, is_fresh: bool) {
+        if s.nodes.call(node).is_some_and(|call| s.words.text(call.name) == "delete []") {
+            if let Some(id) = s.id_of(s.v(s.nodes.arg(node, 0))) {
+                self.changes_outside(s, node, &[id]);
+            }
+            return;
+        }
         let Some(id) = s.id_of(s.v(node)) else { return };
         self.made_before.insert(id);
         // What a function of the script writes is seen.
         let is_native = callee != NONE && s.is_native(s.v(callee));
-        if (is_fresh || is_native) && self.is_given_unsaid(s, node) {
-            self.unsaid.insert(id);
+        if is_fresh || is_native {
+            if let Some(source) = self.given_unsaid(s, node) {
+                self.is_unsaid_now([id], source);
+            }
         }
     }
     /// What the instructions behind this place mean depends on these values: which handler goes where, or what the
@@ -292,7 +340,8 @@ impl Lift<'_> {
             let length = s.length_of(of);
             let stretch = self.stretch_mut();
             if is_in_turn {
-                let written = stretch.writes.iter().map(|(_, w)| w.turn).collect();
+                let before = stretch.writes.iter().map(|(_, w)| w).chain(stretch.seen.iter().map(|(_, w)| w));
+                let written = before.map(|w| w.turn).collect();
                 stretch.late.push(Late { node, since: stretch.calls.len(), at: serial, written, is_asked: true });
             } else if let Some(id) = holder {
                 let is_written = stretch.writes.iter().any(|(_, w)| w.target.is_some_and(|to| is_it(s.v(to[0]), of)));
@@ -468,7 +517,8 @@ impl Lift<'_> {
             if self.is_program(s, v) || (run.looks > MOST_LOOKS && run.wholes.contains(&id)) {
                 continue;
             }
-            let contents = s.contents_of(v, is_flat);
+            let mut contents = s.contents_of(v, is_flat);
+            self.adds_changed(s, v, is_flat, &mut contents);
             let run = self.run_mut();
             if !is_flat {
                 run.wholes.insert(id);
@@ -582,7 +632,7 @@ impl Lift<'_> {
         }
     }
     // The list before and after such a call, if that is known: everything that it did follows from the list before and
-    // from its arguments. `movedBy` of src/moved-handlers.js.
+    // from its arguments.
     fn moved_by(&self, s: &mut State, call: &super::super::node::Call, id: Holder) -> Option<(Vec<Val>, Vec<Val>)> {
         if !self.tables.contains(&id) {
             return None;
@@ -709,6 +759,42 @@ impl Lift<'_> {
         let is_in = |(head, end): &(u32, u32)| heads.contains(&(code, *head)) && at >= *head && at < *end;
         self.starts_again(s, run, code) || (has_loop && !loops.iter().any(is_in))
     }
+    /// `f.call(on, x)`, `[x].map(f)` or `f.bind(on)(x)`: the function of the program that runs, by what it was called,
+    /// and where that got it: the object that it is called on counts as 0. Nothing if the instruction calls it itself.
+    fn passes_on(&self, s: &State, call: &Called, code: u32) -> Option<(Val, (Word, usize))> {
+        let is_one =
+            |v: &Val| s.object(*v).is_some_and(|o| o.what == What::Function && o.about == s.codes[code as usize]);
+        let of = |n: &N| if *n == NONE { Val::Undefined } else { s.v(*n) };
+        // What bind() gave stands for what it was made of.
+        let meant = |mut v: Val| {
+            while let Some(made) = s.id_of(v).filter(|_| s.what(v) == Some(What::Bound)).and_then(|id| s.bound.get(&id))
+            {
+                v = of(&made.target);
+            }
+            v
+        };
+        let by = of(&call.callee);
+        let is_bound = s.what(by) == Some(What::Bound);
+        if !is_bound && !s.is_native(by) {
+            return None;
+        }
+        let given: Vec<Val> = std::iter::once(&call.receiver).chain(call.args.iter()).map(of).collect();
+        let Some(at) = given.iter().position(is_one).filter(|_| !is_bound) else {
+            let f = std::iter::once(by).chain(given).map(meant).find(is_one);
+            return Some((f.unwrap_or(by), (call.name, NOWHERE)));
+        };
+        let f = given[at];
+        // `f.call.apply(f, [on, x])` is no `Reflect.apply(f, on, [x])`.
+        let at = if at == 1 && s.is_code(given[0]) { NOWHERE } else { at };
+        // `run.apply(null, [9, list])`: what the script wrote is no value of the program, but where that goes on is.
+        let mut root = &self.runs[self.run.unwrap_or_default()];
+        while let Some(parent) = &root.parent {
+            root = &self.runs[parent.run];
+        }
+        let frame = s.frames.iter().find(|frame| frame.id == root.frame);
+        let is_own = s.id_of(f).is_some_and(|id| id <= root.before) || frame.is_some_and(|one| is_it(one.itself, f));
+        Some((if is_own { Val::Undefined } else { f }, (call.name, at)))
+    }
     fn goes_out(&mut self, callee: Val, through: Option<(Word, usize)>, s: &State) -> bool {
         self.leaving = callee;
         self.through = through.map(|(name, at)| (self.id_of_word(s, name), at));
@@ -792,6 +878,12 @@ impl Eyes for Lift<'_> {
     fn is_for_code(&self) -> bool {
         true
     }
+    fn is_iterating(&self, iterator: Holder) -> bool {
+        self.about.iterating.contains(&iterator)
+    }
+    fn iterates_itself(&mut self, iterator: Holder) {
+        self.about.iterating.insert(iterator);
+    }
     // What an instruction makes with a constructor is a new object each time, and so is a function that nobody called.
     // If it ran it is known by its code: a handler, a function of the program, or one that the interpreter has for
     // itself.
@@ -815,7 +907,8 @@ impl Eyes for Lift<'_> {
             && self.about.functions.is_asked(number);
         let stays = !self.is_first && (is_given || self.about.functions.stays_whole(number));
         if stays || self.is_interpreter(s, code) {
-            return self.goes_out(Val::Undefined, None, s);
+            let by = self.passes_on(s, call, code);
+            return self.goes_out(by.map_or(Val::Undefined, |(f, _)| f), by.map(|(_, through)| through), s);
         }
         let passes = matches!(s.words.text(call.name), "apply" | "call");
         let first = call.args.first().copied().unwrap_or(NONE);
@@ -1288,6 +1381,10 @@ impl Eyes for Lift<'_> {
         let stretch = self.stretch_mut();
         if !call.is_pure {
             stretch.calls.push(node);
+            // `view.setUint16(0, x)` or `random(words)`: whoever gets one view can have written what the others show.
+            if has_object && crate::repairs::are_on() {
+                self.rewrites_views(s, node, &super::writes::given_to(s, node));
+            }
         } else if has_object {
             stretch.looks.push(Look { node, since: stretch.calls.len() });
         }
@@ -1295,9 +1392,12 @@ impl Eyes for Lift<'_> {
     fn rewrote(&mut self, s: &mut State, node: N, ids: &[Holder]) {
         if self.stretch.as_ref().is_some_and(|stretch| stretch.calls.contains(&node)) {
             ids.iter().for_each(|id| self.rewrites(s, node, *id));
+            if crate::repairs::are_on() {
+                self.rewrites_views(s, node, ids);
+            }
         }
-        if self.step.is_none() && crate::repairs::are_on() && self.is_given_unsaid(s, node) {
-            self.unsaid.extend(ids);
+        if self.step.is_none() && crate::repairs::are_on() {
+            self.changes_outside(s, node, ids);
         }
     }
     fn enter(&mut self, s: &mut State) -> Option<u32> {
@@ -1403,8 +1503,12 @@ impl Eyes for Lift<'_> {
         }
         // `list.map((v) => v * x)`
         let is_asked = self.step.is_none() && gone.acc != NONE && crate::repairs::are_on();
-        if is_asked && (self.inputs.is_open(s, gone.acc) || self.is_unsaid(s, gone.acc)) {
-            self.unsaid_functions.insert(s.function(gone).about.clone());
+        if is_asked {
+            if let Some(source) = self.given_by(s, gone.acc) {
+                let about = s.function(gone).about.clone();
+                let known = self.unsaid_functions.get(&about).map_or(source, |known| self.inputs.later(*known, source));
+                self.unsaid_functions.insert(about, known);
+            }
         }
         let function = s.function(gone).number;
         self.outside.leave(gone.id, function);

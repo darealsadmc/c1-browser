@@ -1,5 +1,4 @@
-//! What a run found when it began, and what a formula stands for at that moment. The same as beginningOf() in
-//! src/instructions.js.
+//! What a run found when it began, and what a formula stands for at that moment.
 
 use crate::explain::Memory;
 use crate::formula::evaluate::Moment;
@@ -7,6 +6,7 @@ use crate::formula::kind::Kind;
 use crate::formula::{Formulas, Item, F};
 use crate::lifted::{Id, Key, Lifted, Place, Stretch, Things};
 use crate::value::{CutText, Val};
+use crate::walk::place::Table;
 use std::collections::{HashMap, HashSet};
 
 /// What one run found when it began, and which places were written until it ended, also by runs inside it
@@ -20,6 +20,8 @@ pub struct Beginning {
     pub written: HashSet<Place>,
     /// The names of objects. Those that are found here are added.
     pub things: Things,
+    /// Lists that were asked for their length when an entry at their end had been written: they can have been shorter.
+    pub grown: HashSet<u32>,
 }
 
 /// The memory at an address of the program
@@ -31,7 +33,7 @@ pub struct Here<'a> {
     pub pc: f64,
     pub opcode: Val,
     /// What the recording says about formulas of the step. Nothing for one that had several values
-    pub known: Option<&'a HashMap<F, Option<Val>>>,
+    pub known: Option<&'a Table<F, Option<Val>>>,
 }
 impl Moment for Here<'_> {
     fn read(&mut self, all: &mut Formulas, object: Val, key: Val) -> Option<Val> {
@@ -107,6 +109,8 @@ impl Beginning {
         let is_asking = |(f, answer): &(F, bool)| *answer && asked_for(all, *f).is_some();
         let asks = stretches().any(|(step, s)| step.run == run && s.conditions.iter().any(is_asking));
         let mut now = asks.then(Memory::default);
+        let length = Key::Name(all.word("length"));
+        let (mut ends, mut grown) = (HashMap::new(), HashSet::new()); // How long a list is at least
         for (step, s) in stretches() {
             let is_own = step.run == run;
             // What is read before anything wrote it was there from the beginning. Also what only a run inside this one
@@ -120,6 +124,14 @@ impl Beginning {
                     met.insert(id);
                 }
                 if is_own || was_there {
+                    if let (Place::Entry(id, key), Val::Number(long), false) =
+                        (place, first, initial.places.contains_key(place))
+                    {
+                        let is_end = *key == length && ends.get(id).is_some_and(|end| f64::from(*end) >= long);
+                        if is_end && lifted.arrays.contains(id) {
+                            grown.insert(*id);
+                        }
+                    }
                     find(&mut initial, *place, first);
                 }
             }
@@ -138,12 +150,19 @@ impl Beginning {
                 }
                 now.places.extend(effects.clone().map(|e| (e.place, e.v)));
             }
-            written.extend(effects.map(|e| e.place));
+            for place in effects.map(|e| e.place) {
+                written.insert(place);
+                // What the same instruction wrote can come after its question, and what others wrote can have made it.
+                if let Place::Entry(id, Key::Index(n)) = place {
+                    let end = ends.entry(id).or_insert(0);
+                    *end = n.saturating_add(1).max(*end);
+                }
+            }
         }
         let things = things.clone();
         without_grown(all, &mut initial, stretches().map(|(_, s)| s));
         order.retain(|place| initial.places.contains_key(place));
-        Self { run, initial, order, written, things }
+        Self { run, initial, order, written, things, grown }
     }
     /// A variable that nobody had before begins with this.
     pub fn begins_with(&mut self, name: Id, v: Val) {
@@ -182,7 +201,8 @@ impl<'a> Run<'a> {
 }
 
 /// Behind the length that a list began with nothing can have been. unshift() and splice() moved it there, and what was
-/// read there later is no part of the beginning. Only for lists that a built-in function got as a whole.
+/// read there later is no part of the beginning. Neither is the length that they left. Only for lists that a built-in
+/// function got as a whole.
 fn without_grown<'a>(all: &mut Formulas, initial: &mut Memory, stretches: impl Iterator<Item = &'a Stretch> + Clone) {
     let id_of = |place: &Place| if let Place::Entry(id, _) = place { Some(*id) } else { None };
     let given: HashSet<u32> =
@@ -206,6 +226,10 @@ fn without_grown<'a>(all: &mut Formulas, initial: &mut Memory, stretches: impl I
     initial.places.retain(|place, v| match place {
         Place::Entry(id, Key::Index(n)) if !matches!(v, Val::Undefined) => {
             lengths.get(id).is_none_or(|length| f64::from(*n) < *length)
+        }
+        Place::Entry(id, key) if *key == length => {
+            *v = lengths.get(id).map_or(*v, |length| Val::Number(*length));
+            true
         }
         _ => true,
     });

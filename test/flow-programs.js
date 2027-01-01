@@ -1,13 +1,13 @@
-// Random programs as src/flow.js gets them, and what they do when they run: every call into the browser with what it
+// Random programs as core/src/flow gets them, and what they do when they run: every call into the browser with what it
 // was given, what comes back, and what lies in places that others see. Shortening must not change any of it.
 import { randomFrom } from '../bench/blind/random.js';
-import { pushes } from '../src/decompile.js';
-import { num, UNKNOWN } from '../src/formula.js';
+import { num, text, walk } from '../src/formula.js';
 import { CALC } from '../src/shadow.js';
+import { told, toldBlocks } from './told-programs.js';
 
 const v = (name) => ['var', name];
 export const SHARED = ['s0'];
-export const OWN = [v('stack')];
+const OWN = [v('stack')];
 const PLAIN = ['r0', 'r1', 'r2', 's0', 't1', 't2'];
 const LISTS = ['mem', 'heap', 'p'];
 const SIGNS = '+ + + - * ^ & >>> == === != < >= && ||'.split(' ');
@@ -15,19 +15,15 @@ const CALLS = ['log', 'touch'].map((name) => ['global', name]);
 const NOTHING = num(undefined);
 const LONGEST = 5000; // Letters of a text and entries of a list, which a loop can double in each round
 
-/** The program that a VM reads: a list which nothing writes to, and `about` as src/carried-numbers.js asks for it */
+/** The program that a VM reads: a list which nothing writes to */
 export const CODE = Object.freeze([3, 1, 4, 1, 5, 9, 2, 6]);
-export const about = {
-  object: (name) => (name === 'code' ? CODE : UNKNOWN),
-  variable: () => UNKNOWN,
-  read: (list, key) => (list === CODE && CODE[key] !== undefined && key !== 'length' ? CODE[key] : UNKNOWN),
-};
+/** Texts that became code in some recording. A list of these letters that nobody reads is written as the text. */
+const EVALUATED = ['q', 'qz', 'zq', 'qqz'];
+/** What a place always holds */
+const GIVEN = [[v('r0'), num(24)]];
 
-/**
- * `{ entry, functions: Map id -> blocks }` for a seed. `withLists`: also calculations with a whole list, `list + 1`,
- * which src/flow.js does not know
- */
-export function programOf(seed, { withLists = false } = {}) {
+/** `{ entry, functions: Map id -> blocks }` for a seed. `withLists`: also calculations with a whole list, `list + 1` */
+function programOf(seed, withLists) {
   const { below, pick } = randomFrom(seed);
   let helpers = 10;
   const constant = () => num(pick([0, 1, 2, 3, 5, -1, 'x', 'length', '1', true, undefined]));
@@ -238,35 +234,75 @@ export function programOf(seed, { withLists = false } = {}) {
   return { entry: entryOf, functions };
 }
 
+/** So many of them from a seed on, each in a range of its own. `withLists`: see programOf() */
+export function* cases(seed, count, { withLists = false } = {}) {
+  for (let n = seed * 100_000; n < seed * 100_000 + count; n++) yield { seed: n, program: programOf(n, withLists) };
+}
+/** As `c1-compare flow` reads it */
+export const lineOf = ({ entry, functions }, seed) => {
+  const effects = [...functions.values()].flat().flatMap((b) => b.body).filter((s) => !s.kept && s.to[0] !== 'unused'); // prettier-ignore
+  return {
+    functions: [...functions].map(([id, blocks]) => ({
+      id,
+      entry: id === 'main' ? entry : id,
+      blocks: toldBlocks(blocks),
+    })),
+    own: OWN,
+    shared: SHARED,
+    same:
+      seed % 5
+        ? []
+        : [
+            ['var', 'mem'],
+            ['var', 'heap'],
+          ], // prettier-ignore Views of the same bytes
+    effects: effects.slice(0, 5).map(({ to, f }) => [told(to), told(f)]),
+    evaluated: EVALUATED,
+    given: GIVEN,
+  };
+};
+/** For a person to read */
+export function writtenAs({ functions }) {
+  const t = (f) => (f[0] === 'run' ? `${f[1]}()` : f[0] === 'unused' ? '_' : text(f));
+  const end = (e) => e.test ? `if (${t(e.test)}) { ${end(e.yes)} } else { ${end(e.no)} }` : e.returns ? `return ${t(e.returns)}` : e.back ? 'back' : `go ${e.go}`; // prettier-ignore
+  const line = (s) => `  ${s.flag ? `${t(s.flag)}: ` : ''}${t(s.to)} = ${t(s.f)}${s.wild ? ' // wild' : ''}`;
+  return [...functions].map(([id, blocks]) => `${id} {\n${blocks.map((b) => [`${b.id}:`, ...b.body.map(line), `  ${end(b.end)}`].join('\n')).join('\n')}\n}`).join('\n'); // prettier-ignore
+}
+
+// An instruction that puts something behind the end of a list writes the entry and the length, and a real list gets
+// longer with the entry alone. So `a[a.length] = x; a.length = a.length + 1` has to run as one a.push(x).
+const isSame = (f, g) => JSON.stringify(f) === JSON.stringify(g);
+const isLength = (to) => to[0] === 'cell' && to[2][0] === 'num' && to[2][1] === 'length';
+const addedTo = ({ to, f }) =>
+  isLength(to) && f[0] === '+' && isSame(f[1], to) && f[2][0] === 'num' && f[2][1] > 0 ? f[2][1] : 0;
+const isPushed = ({ to, f, push }, n, { to: length }) => {
+  if (push || to[0] !== 'cell' || !isSame(to[1], length[1])) return false;
+  if (!n) return isSame(to[2], length);
+  const isBehind = to[2][0] === '+' && isSame(to[2][1], length) && to[2][2][1] === n;
+  return isBehind && ![...walk(f)].some((g) => g[0] === 'cell' && isSame(g[1], length[1]));
+};
+const inPushes = (body) =>
+  body.reduce((out, s) => {
+    const count = addedTo(s);
+    const last = count ? out.slice(-count) : [];
+    if (!count || last.length !== count || !last.every((one, n) => isPushed(one, n, s))) return [...out, s];
+    return [...out.slice(0, -count), ...last.map((one) => ({ ...one, push: s.to[1] }))];
+  }, []);
+
 const show = (x, depth = 3) =>
   x && typeof x === 'object' ? `[${depth ? [...Object.entries(x), ['length', x.length]].map(([k, y]) => `${k}:${show(y, depth - 1)}`) : ''}]` : `${typeof x} ${Object.is(x, -0) ? '-0' : String(x)}`; // prettier-ignore
 class Thrown extends Error {}
 
-// Nested code with push() where lines next to each other are one.
-const nestedPushes = new WeakMap();
-function withPushes(list) {
-  if (!nestedPushes.has(list)) {
-    const firsts = list.flatMap(({ plain }, n) => (plain && list[n - 1]?.plain ? [] : [n]));
-    const all = firsts.flatMap((n, k) => {
-      if (!list[n].plain) return [list[n]];
-      return pushes(list.slice(n, firsts[k + 1]).map(({ plain }) => plain)).map((plain) => ({ plain }));
-    });
-    nestedPushes.set(list, all);
-  }
-  return nestedPushes.get(list);
-}
-
 /**
  * What a program does, or null if it takes too long. `isUnset`: whether a place begins with something else. `nested`:
- * makes nested code of the blocks of a function, which runs instead of them. `withLists`: a calculation with a list
- * reads what is in it.
+ * Map id -> nested code of a function, which runs instead of its blocks. `withLists`: a calculation with a
+ * list reads what is in it.
  */
 export function behaviour(
   { entry, functions: given },
   { most = 150, isUnset = () => false, nested, withLists = false } = {},
 ) {
-  const inPushes = (blocks) => blocks.map((b) => ({ ...b, body: pushes(b.body) }));
-  const functions = new Map([...given].map(([id, blocks]) => [id, inPushes(blocks)]));
+  const functions = new Map([...given].map(([id, all]) => [id, all.map((b) => ({ ...b, body: inPushes(b.body) }))]));
   const log = [];
   const lists = { mem: [1, 2, 3], heap: ['x', 4], p: [7], stack: [5, 6, 7, 8] };
   const all = new Map(Object.entries({ r0: 1, r1: 'x', r2: 2, s0: 3, t1: 4, t2: 'length', t3: 5, ...lists }));
@@ -360,7 +396,7 @@ export function behaviour(
     if (!left--) throw new RangeError('too long');
   };
   const run = (id, first) => {
-    if (nested) return (runNested(nested(functions.get(id), first, id)) ?? {}).gives;
+    if (nested) return (runNested(nested.get(id)) ?? {}).gives;
     const blocks = new Map(functions.get(id).map((b) => [b.id, b]));
     for (let b = blocks.get(first); ;) {
       tick();
@@ -372,16 +408,18 @@ export function behaviour(
       b = blocks.get(end.go);
     }
   };
-  // Nested code of src/structure.js: gives what made it leave the list, or nothing if it came to the end.
+  // Nested code: gives what made it leave the list, or nothing if it came to the end.
   const runNested = (list) => {
-    for (const s of withPushes(list)) {
-      const out = runOne(s);
+    for (let n = 0; n < list.length; n++) {
+      const body = [];
+      for (; list[n]?.plain; n++) body.push(list[n].plain);
+      inPushes(body).forEach(step);
+      const out = list[n] && runOne(list[n]);
       if (out) return out;
     }
     return undefined;
   };
   const runOne = (s) => {
-    if (s.plain) return void step(s.plain);
     if (s.test) return runNested(value(s.test) ? s.yes : s.no);
     if (s.returns) return { gives: value(s.returns), isOver: true };
     if (s.back) return { isOver: true };

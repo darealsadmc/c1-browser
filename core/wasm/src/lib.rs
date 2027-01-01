@@ -10,8 +10,46 @@ use c1_core::taint::origins::{Field, Fields, Place};
 use c1_core::trial::asks::Fail;
 use c1_core::view::out::{Out, Record};
 use c1_core::view::same_handlers::match_handlers;
-use c1_core::walk::host::{Asker, Finder, Host};
+use c1_core::walk::host::{Asker, Doer, Finder, Host};
+use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::RefCell;
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+
+/// How many bytes are in use. The memory of WASM never becomes smaller, so its size says only how many there were at most.
+static USED: AtomicUsize = AtomicUsize::new(0);
+struct Counting;
+// SAFETY: all of it is done by `System`.
+#[allow(unsafe_code)]
+unsafe impl GlobalAlloc for Counting {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        let at = unsafe { System.alloc(layout) };
+        if !at.is_null() {
+            USED.fetch_add(layout.size(), Relaxed);
+        }
+        at
+    }
+    unsafe fn dealloc(&self, at: *mut u8, layout: Layout) {
+        unsafe { System.dealloc(at, layout) };
+        USED.fetch_sub(layout.size(), Relaxed);
+    }
+    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+        let at = unsafe { System.alloc_zeroed(layout) };
+        if !at.is_null() {
+            USED.fetch_add(layout.size(), Relaxed);
+        }
+        at
+    }
+    unsafe fn realloc(&self, at: *mut u8, layout: Layout, size: usize) -> *mut u8 {
+        let to = unsafe { System.realloc(at, layout, size) };
+        if !to.is_null() {
+            USED.fetch_sub(layout.size(), Relaxed);
+            USED.fetch_add(size, Relaxed);
+        }
+        to
+    }
+}
+#[global_allocator]
+static MEMORY: Counting = Counting;
 
 /// What the other side gives
 mod outside {
@@ -20,10 +58,12 @@ mod outside {
     unsafe extern "C" {
         /// Writes the steps of a trace from `at` on to `to`, `size` bytes. `trace`: its number, from 0
         pub fn read(trace: u32, at: usize, to: *mut u8, size: usize);
-        /// Hears how far a walk is, and gives 0 to end it
-        pub fn goes_on(trace: u32, look: u32, at: usize, step: f64) -> u32;
+        /// Hears how far a walk is and how many bytes are in use, and gives 0 to end it
+        pub fn goes_on(trace: u32, look: u32, at: usize, step: f64, used: usize) -> u32;
         /// Says how many letters `found` writes of why a walk was ended, or less than 0 if none was
         pub fn ended(trace: u32) -> i32;
+        /// Whether somebody asked for that end: 1, or 0 for a limit
+        pub fn is_stopped(trace: u32) -> u32;
         /// Looks for a pattern in a text, both with two bytes for each letter, up to `most` times. Gives how many
         /// numbers `found` writes, or less than 0 when it cannot be looked for.
         pub fn finds(
@@ -38,6 +78,8 @@ mod outside {
         /// Says which fields a text has that goes to this place, if their origins are wanted. Gives how many numbers
         /// `found` writes, or less than 0 for a text that nobody wants. `fields_of` reads them.
         pub fn asks(to: *const u16, a: usize, text: *const u16, b: usize, is_bytes: u32, is_constant: u32) -> i32;
+        /// Does a calculation again that is written there, and says what came of it.
+        pub fn does(message: *const u8, size: usize) -> u32;
         /// Writes the numbers of the last search or question to `to`
         pub fn found(to: *mut u32);
     }
@@ -51,13 +93,17 @@ impl Host for Outside {
         unsafe { outside::read(self.0, at, to.as_mut_ptr(), to.len()) }
     }
     fn goes_on(&self, look: u32, at: usize, step: u64) -> bool {
-        // SAFETY: four numbers go out and one comes back.
-        unsafe { outside::goes_on(self.0, look, at, step as f64) != 0 }
+        // SAFETY: five numbers go out and one comes back.
+        unsafe { outside::goes_on(self.0, look, at, step as f64, USED.load(Relaxed)) != 0 }
     }
     fn ended(&self) -> Option<String> {
         // SAFETY: one number comes back.
         let letters = found(unsafe { outside::ended(self.0) })?;
         Some(String::from_utf16_lossy(&letters.iter().map(|unit| *unit as u16).collect::<Vec<_>>()))
+    }
+    fn is_stopped(&self) -> bool {
+        // SAFETY: one number goes out and one comes back.
+        unsafe { outside::is_stopped(self.0) != 0 }
     }
     fn finder(&self) -> Finder {
         finds
@@ -65,12 +111,20 @@ impl Host for Outside {
     fn asker(&self) -> Option<Asker> {
         Some(asks)
     }
+    fn doer(&self) -> Option<Doer> {
+        Some(does)
+    }
 }
 #[allow(unsafe_code)]
 fn finds(pattern: &[u16], flags: &str, text: &[u16], most: usize) -> Option<Vec<u32>> {
     let (a, b, c) = (pattern.len(), flags.len(), text.len());
     // SAFETY: the other side only reads these three, as long as they are.
     found(unsafe { outside::finds(pattern.as_ptr(), a, flags.as_ptr(), b, text.as_ptr(), c, most) })
+}
+#[allow(unsafe_code)]
+fn does(message: &[u8]) -> u32 {
+    // SAFETY: the other side only reads it, as long as it is.
+    unsafe { outside::does(message.as_ptr(), message.len()) }
 }
 #[allow(unsafe_code)]
 fn asks(to: &[u16], text: &[u16], is_bytes: bool, is_constant: bool) -> Option<Fields> {
@@ -115,8 +169,8 @@ pub extern "C" fn question(size: usize) -> *mut u8 {
     HELD.set(vec![0; size]);
     HELD.with_borrow_mut(|held| held.as_mut_ptr())
 }
-/// Works out the answer, `verb` 0 for `decoders`, 1 for `dispatcher`, 2 for `follow` and 3 for `same`, and says how many
-/// bytes it has. Less than 0: they are words for why there is none.
+/// Works out the answer, `verb` 0 for `decoders`, 1 for `dispatcher`, 2 for `follow`, 3 for `slice` and 4 for `same`, and
+/// says how many bytes it has. Less than 0: they are words for why there is none.
 #[allow(unsafe_code)]
 #[no_mangle]
 pub extern "C" fn answer(verb: u32) -> f64 {
@@ -125,6 +179,7 @@ pub extern "C" fn answer(verb: u32) -> f64 {
         0 => c1_core::decoders(&question, &Outside(0)),
         1 => c1_core::dispatcher(&question, &Outside(0)),
         2 => c1_core::follow(&question, &Outside(0)),
+        3 => c1_core::slice(&question, &Outside(0)),
         _ => return said(same(&question)),
     };
     said(answer.map_err(|fault| fault.to_string()))

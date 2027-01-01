@@ -4,11 +4,16 @@ use super::buffers::Buffers;
 use super::{Asked, Call, Effect, Ends, Id, Instruction, Known, Tables, To, Told, Unknown, Unrolled, Way};
 use crate::formula::kind::Kind;
 use crate::formula::{Formulas, Item, F};
+use crate::repairs;
 use crate::value::Val;
-use std::collections::{HashMap, HashSet};
+use crate::walk::place::{Set, Table};
+use std::collections::HashSet;
 
 /// Parts of a formula. Each round can double it, and nobody reads one of this size.
 const LARGEST: u64 = 50_000;
+/// Calculations in each other. Dozens of rounds written into one line say less than the loop, and whoever goes
+/// through such a formula needs a deep stack.
+const DEEPEST: u32 = 64;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Is {
@@ -42,12 +47,12 @@ pub struct Run<'a, 't> {
     /// All of them in their order. The number of a write is its place in here.
     writes: Vec<Write>,
     /// Place -> what was written there last
-    last: HashMap<F, usize>,
+    last: Table<F, usize>,
     /// Each object that was written into, in the order of the first writes
     objects: Vec<F>,
-    entries: HashMap<F, Entries>,
+    entries: Table<F, Entries>,
     /// How long a list is now, for those whose length was written
-    lengths: HashMap<F, F>,
+    lengths: Table<F, F>,
     /// Writes of a length
     cuts: Vec<usize>,
     calls: Vec<Call>,
@@ -55,6 +60,9 @@ pub struct Run<'a, 't> {
     going: Option<&'a Way>,
     buffers: Buffers,
     conditions: Vec<Asked>,
+    /// Places with a formula that looks into a list which was written to since, or given to a call:
+    /// `s += list.join(); list[0] = 1`
+    stale: Set<F>,
     /// Places in lists of its own that were read, and only the list itself says what was there
     unsaid: Vec<(F, F)>,
     is_doing: bool,
@@ -67,8 +75,8 @@ struct InstructionAt<'a, 't> {
     pc: f64,
     opcode: Val,
     byte: &'a dyn Fn(f64) -> Option<Val>,
-    key: &'a HashMap<F, Val>,
-    operands: &'a HashMap<F, Val>,
+    key: &'a Table<F, Val>,
+    operands: &'a Table<F, Val>,
     tables: &'t mut dyn Tables,
 }
 
@@ -184,7 +192,7 @@ fn longer_by(all: &mut Formulas, length: F, key: F) -> Told<F> {
 }
 fn text_of(all: &mut Formulas, f: F) -> Option<u32> {
     let Some(Item::Value(v)) = all.value(f) else { return None };
-    let text = all.texts.text_of(v);
+    let text = all.text_of_value(v);
     match all.settled(Val::Text(text)) {
         Val::Text(text) => Some(text),
         _ => None,
@@ -220,15 +228,16 @@ impl<'a, 't> Run<'a, 't> {
             kept: None,
             is_caught: n.is_caught,
             writes: Vec::new(),
-            last: HashMap::new(),
+            last: Table::default(),
             objects: Vec::new(),
-            entries: HashMap::new(),
-            lengths: HashMap::new(),
+            entries: Table::default(),
+            lengths: Table::default(),
             cuts: Vec::new(),
             calls: Vec::new(),
             going: None,
             buffers: Buffers::default(),
             conditions: Vec::new(),
+            stale: Set::default(),
             unsaid: Vec::new(),
             is_doing: false,
             apart: Vec::new(),
@@ -239,13 +248,13 @@ impl<'a, 't> Run<'a, 't> {
     fn byte(&self, all: &mut Formulas, address: f64) -> Option<F> {
         (self.n.byte)(address).filter(|v| v.is_plain()).map(|v| all.constant(v))
     }
-    fn held(all: &mut Formulas, held: &HashMap<F, Val>, place: F) -> Option<F> {
+    fn held(all: &mut Formulas, held: &Table<F, Val>, place: F) -> Option<F> {
         held.get(&place).filter(|v| v.is_plain()).map(|v| all.constant(*v))
     }
     /// A formula of one round, in formulas of what was there before the instruction. Each part is worked out behind its
     /// own parts, from left to right: that is the order in which the instruction asks its questions.
     fn fill(&mut self, all: &mut Formulas, f: F, calls: usize) -> Told<F> {
-        let (mut open, mut done): (Vec<F>, HashMap<F, F>) = (vec![f], HashMap::new());
+        let (mut open, mut done): (Vec<F>, Table<F, F>) = (vec![f], Table::default());
         while let Some(one) = open.last().copied() {
             if done.contains_key(&one) {
                 open.pop();
@@ -265,7 +274,7 @@ impl<'a, 't> Run<'a, 't> {
             done.insert(one, g);
         }
         let filled = all.fold(done[&f]);
-        if all.size(filled) > LARGEST {
+        if all.size(filled) > LARGEST || (repairs::are_on() && all.depth(filled) > DEEPEST) {
             Err(Unknown)
         } else {
             Ok(filled)
@@ -288,6 +297,7 @@ impl<'a, 't> Run<'a, 't> {
             },
             (Kind::AT, Some(n)) => self.byte(all, self.here.ok_or(Unknown)? + n).unwrap_or(g),
             (Kind::RESULT | Kind::THREW, Some(n)) => step_of(all, kind, n as i64 + calls as i64),
+            (Kind::VAR, _) if self.stale.contains(&g) => return Err(Unknown),
             (Kind::VAR, _) => match self.last.get(&g) {
                 Some(at) => self.writes[*at].e.f,
                 None => Self::held(all, self.n.key, g).unwrap_or(g),
@@ -660,8 +670,20 @@ impl<'a, 't> Run<'a, 't> {
         let here = way.here.map(|f| self.fill(all, f, before)).transpose()?;
         self.calls.extend(calls);
         (self.going, self.is_doing) = (None, false);
-        for e in effects {
+        for (e, own) in effects.into_iter().zip(&way.effects) {
+            self.is_fresh(all, own.f)?;
             self.write(all, e)?;
+        }
+        let first = way.effects.iter().filter(|e| matches!(e.to, To::Entry(..))).map(|e| e.since).min();
+        for call in first.and_then(|first| way.calls.get(first..)).unwrap_or(&[]) {
+            self.is_fresh(all, call.f)?;
+        }
+        if repairs::are_on() {
+            for call in self.calls[before..].iter().map(|call| call.f).collect::<Vec<F>>() {
+                let given: Vec<F> =
+                    all.parts(call).filter(|f| matches!(all.kind(*f), Kind::VAR | Kind::OBJECT)).collect();
+                given.into_iter().for_each(|object| self.is_stale_behind(all, object));
+            }
         }
         self.here = here.and_then(|f| all.as_number(f));
         self.kept = here.filter(|f| all.is(*f, Kind::CELL));
@@ -680,7 +702,11 @@ impl<'a, 't> Run<'a, 't> {
             self.writes[earlier].is = if self.is_seen(all, earlier, &e) { Is::Seen } else { Is::Gone };
         }
         self.writes.push(Write { e, place, is: Is::Last });
+        self.stale.remove(&place);
         let To::Entry(object, key) = e.to else { return Ok(()) };
+        if repairs::are_on() {
+            self.is_stale_behind(all, object);
+        }
         if !self.entries.contains_key(&object) {
             self.objects.push(object);
         }
@@ -693,6 +719,27 @@ impl<'a, 't> Run<'a, 't> {
         self.grow(all, object, key, e.since)?;
         self.buffers.write(all, (object, key), e.f);
         Ok(())
+    }
+    /// Nothing in a formula stands for a look that is no longer what the list says.
+    fn is_fresh(&self, all: &Formulas, f: F) -> Told<()> {
+        if !self.stale.is_empty() && all.within(f).iter().any(|g| self.stale.contains(g)) {
+            return Err(Unknown);
+        }
+        Ok(())
+    }
+    /// What looked into this object saw what was there before.
+    fn is_stale_behind(&mut self, all: &mut Formulas, object: F) {
+        let held = self.writes.iter().filter(|w| w.is == Is::Last && matches!(w.e.to, To::Variable(_)));
+        for (place, f) in held.map(|w| (w.place, w.e.f)).collect::<Vec<_>>() {
+            let looks = all.within(f).into_iter().filter(|g| all.looks_into(*g));
+            let into: Vec<F> = looks.flat_map(|g| all.parts(g).collect::<Vec<F>>()).collect();
+            let is_it = |my: &mut Self, all: &mut Formulas, one: F| {
+                one == object || matches!(all.kind(one), Kind::VAR | Kind::OBJECT) && !my.is_apart(all, one, object)
+            };
+            if into.into_iter().any(|one| is_it(self, all, one)) {
+                self.stale.insert(place);
+            }
+        }
     }
     /// Whether a write matters that another one to the same place follows: a call between them can have looked there, or
     /// it made a list shorter that an entry made longer again since, with nothing in between.
@@ -804,14 +851,13 @@ pub fn is_looked_at(all: &mut Formulas, list: F, calls: &[Call], tables: &mut dy
         return true;
     }
     // A read that failed, `null[x]`, is a step and looks at nothing.
-    let runs_nothing = |all: &Formulas, call: &Call| {
-        call.marks.is_tried && matches!(all.kind(call.f), Kind::CELL | Kind::GLOBAL)
-    };
+    let runs_nothing =
+        |all: &Formulas, call: &Call| call.marks.is_tried && matches!(all.kind(call.f), Kind::CELL | Kind::GLOBAL);
     calls.iter().any(|call| !is_making(all, call.f) && !runs_nothing(all, call)) && !tables.is_kept(all, list)
 }
 /// Whether a call gets an object itself, and not only something that lies in it
 fn is_given(all: &Formulas, f: F, object: F) -> bool {
-    let (mut open, mut seen) = (vec![f], HashSet::new());
+    let (mut open, mut seen) = (vec![f], Set::default());
     while let Some(one) = open.pop() {
         if one == object {
             return true;
@@ -834,7 +880,7 @@ fn length_of(all: &mut Formulas, list: F) -> F {
     let length = all.constant(Val::Text(length));
     all.make_as(Kind::CELL, &[Item::Formula(list), Item::Formula(length)])
 }
-/// Whether it is an entry of what was read from the program, as `isEntry` of src/operands.js says
+/// Whether it is an entry of what was read from the program
 fn is_operand(all: &Formulas, f: F) -> bool {
     let (Some(object), Some(key)) = (all.part(f, 0), all.part(f, 1)) else { return false };
     let is_read = matches!(all.kind(object), Kind::OP | Kind::NEXT | Kind::AT | Kind::OPCODE);

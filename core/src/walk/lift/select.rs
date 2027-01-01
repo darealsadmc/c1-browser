@@ -1,4 +1,4 @@
-//! Where an instruction begins: `Selections` and `select` of src/lift.js.
+//! Where an instruction begins.
 
 use super::super::counted::counted_from;
 use super::super::cutting::{interpreter_among, Loops, Site};
@@ -35,6 +35,9 @@ impl Lift<'_> {
     pub(super) fn offer(&mut self, s: &mut State, kind: Kind, value: N) -> bool {
         let reads = self.selections.paths.reads(s, value);
         let Some((first, _)) = reads.first().copied() else { return false };
+        if kind == Kind::Compare && self.chosen.checks.contains(&self.site(s)) {
+            return false;
+        }
         // Of a chain of comparisons with one number only the first counts.
         if kind == Kind::Compare && !self.selections.claimed.insert(s.nodes.serial_of(first)) {
             return false;
@@ -109,6 +112,7 @@ impl Lift<'_> {
         let Val::Number(pc) = s.v(key) else { return };
         if self.is_first {
             self.about.functions.refuse_running(s);
+            self.incoming.stands_at(s, key);
         }
         // Behind a call that left the VM, the interpreter that runs now is another one.
         let frame = self.run.map(|run| self.runs[run].frame).filter(|_| self.step.is_some());
@@ -291,6 +295,7 @@ impl Lift<'_> {
             from: s.steps,
             until: None,
             values,
+            brought: entered.and_then(|n| s.frames[n].brought),
             newest,
             made: self.made_in.iter().filter(|(_, by)| **by == frame).map(|(id, _)| *id).collect(),
             before: s.newest,
@@ -320,6 +325,7 @@ impl Lift<'_> {
             goes_on: None,
             around: self.around(s, &all, &began),
         };
+        run.around.brought = entered.map_or(Vec::new(), |n| s.frames[n].forms.brought.clone());
         for (name, node) in &all {
             let (name, node) = (*name, *node);
             if self.is_unsaid(s, node) {

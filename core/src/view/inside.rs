@@ -3,10 +3,10 @@
 //! bench/language do that.
 //!
 //! A value is written as it is where JSON has a word for it. Others are `{"u":0}` for undefined, `{"n":"NaN"}` for a
-//! number, `{"b":"12"}` for a BigInt, `{"o":5,"what":"Array","about":"9"}` for object 5 with its kind, and the length of
-//! a list, the kind of the numbers of a typed one or the name of a function, `{"c":5,"length":9000,"about":"ab"}` for
-//! text 5 of which the recording only has the beginning, and `{"x":0}` for what is not known. An object that the program
-//! made as a `Map` or its like has that in `collection`.
+//! number, `{"b":"12"}` for a BigInt, `{"o":5,"what":"Array","about":"9"}` for object 5 with its kind, and the length
+//! of a list, the kind of the numbers of a typed one or the name of a function, `{"c":5,"length":9000,"about":"ab"}`
+//! for text 5 of which the recording only has the beginning, and `{"x":0}` for what is not known. An object that the
+//! program made as a `Map` or its like has that in `collection`.
 
 use super::opcodes::told_opcode;
 use super::out::{Out, Record};

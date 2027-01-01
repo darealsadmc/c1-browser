@@ -1,10 +1,10 @@
-// Formulas of a lifted VM, see src/lift.js: what they are made of, what they give, and how they read.
+// Formulas of a lifted VM, see core/src/walk/lift/mod.rs: what they are made of, what they give, and how they read.
 import './big-int-json.js';
 import { accessorOf, GETS, SETS } from './accessors.js';
 import { CALC, calculate, DELETES, equal, isCode, OTHER, Ref } from './shadow.js';
 
 // What the interpreter made with its own constructors and functions inherits its code, which no program holds.
-// `INTERPRETER` is defined by src/program-heading.js.
+// `INTERPRETER` is defined by core/src/decompile/heading.rs.
 const MADE = {
   array: '[]',
   object: '{}',
@@ -30,12 +30,6 @@ const TEXT = new Set([
 const OF_TEXTS = new Set(['fromCharCode', 'fromCodePoint']); // They belong to String, whatever they are called on
 /** Whether this is a function of Math itself. `Math.toString` is there as well, and it belongs to every object. */
 export const isOfMath = (name) => Object.hasOwn(Math, name) && typeof Math[name] === 'function';
-const ALONE =
-  /^(parseInt|parseFloat|isNaN|isFinite|escape|unescape|(en|de)codeURI(Component)?|String|Number|Boolean|BigInt)$/;
-/** Whether a function is the same one wherever it is called, and is written without what it was called on. */
-export const isStatic = (name) => isOfMath(name) || OF_TEXTS.has(name) || ALONE.test(name);
-/** Whether text() knows by its name alone where a function of the language lives. */
-export const hasOwner = (name) => isStatic(name) || name === 'assign' || /^as(Int|Uint)N$/.test(name);
 export function pure(name, self, values) {
   if (values.some((v) => v instanceof Ref || typeof v === 'symbol')) return UNKNOWN;
   if (isOfMath(name) && values.every((v) => typeof v === 'number')) return Math[name](...values);
@@ -54,20 +48,14 @@ export function* walk(f) {
     for (let n = g.length - 1; n > 0; n--) if (isFormula(g[n])) left.push(g[n]);
   }
 }
-/** The same for several formulas, but what they share only once: `h ^ h >>> 7` in a loop doubles with every round. */
-export function* walkShared(formulas) {
-  const seen = new Set(formulas);
-  for (const f of seen) {
-    yield f;
-    for (let n = 1; n < f.length; n++) if (isFormula(f[n])) seen.add(f[n]);
-  }
-}
 // A number, a text or another plain value. Formulas are compared as JSON, which writes all of these the same or not at
 // all, so they carry their name.
 export const num = (v) =>
   v === undefined || Object.is(v, -0) || (typeof v === 'number' && !Number.isFinite(v))
     ? ['num', v, null, Object.is(v, -0) ? '-0' : String(v)]
     : ['num', v];
+/** Whether a formula is a number and no other plain value. */
+export const isNum = (f) => f[0] === 'num' && typeof f[1] === 'number';
 const WHOLE = new Set(['|', '^', '&', '<<', '>>', '>>>', 'not', 'imul', 'i8', 'u8', 'i16', 'u16', 'i32', 'u32', 'pc', 'here']); // prettier-ignore
 const LARGEST = 2 ** 31; // So that no sum of a few is rounded
 const isWholeNumber = (f) => f[0] === 'num' && Number.isInteger(f[1]) && Math.abs(f[1]) <= LARGEST;
@@ -87,17 +75,6 @@ const isSurelyNumber = (f) => {
   if (f[0] === '+') return f.length === 3 && isSurelyNumber(f[1]) && isSurelyNumber(f[2]);
   return COUNTS.has(f[0]) && f.length === 3 && (isSurelyNumber(f[1]) || isSurelyNumber(f[2]));
 };
-// a + b, with the constants behind a whole number added up.
-export function sum(a, b) {
-  if (a[0] === 'num' && b[0] === 'num' && !isRef(a[1]) && !isRef(b[1])) {
-    const v = calculate('+', a[1], b[1]);
-    return v === OTHER ? ['+', a, b] : num(v);
-  }
-  const isJoined = a[0] === '+' && isWholeNumber(a[2]) && isWholeNumber(b) && isWhole(a[1]);
-  if (!isJoined) return ['+', a, b];
-  const more = a[2][1] + b[1];
-  return more ? ['+', a[1], num(more)] : a[1];
-}
 const isRef = (v) => v instanceof Ref || typeof v === 'symbol';
 export const change = (f, make) => make([f[0], ...f.slice(1).map((a) => (isFormula(a) ? change(a, make) : a))]);
 const sizes = new WeakMap();
@@ -272,7 +249,6 @@ const isNumberish = (v) => Number.isInteger(v);
 const isWideNegative = (v) => isNumberish(v) && v < -99999 && v >= -(2 ** 31);
 const unsigned = (v) => `0x${(v >>> 0).toString(16)} | 0`;
 const BITWISE = new Set(['|', '^', '&', '<<', '>>', '>>>']);
-export const numberText = (v) => (isWideNegative(v) ? unsigned(v) : literal(v));
 
 // `const { a, ...rest } = from` gives a new object without some of the names. These are not read, or a getter would run
 // for nothing.

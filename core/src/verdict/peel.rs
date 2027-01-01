@@ -1,5 +1,5 @@
-//! The program of a VM as a script that runs by itself, with what it found in the recording. The same as src/peel.js
-//! and src/turns.js. Whoever asked runs it, and the core reads what it said.
+//! The program of a VM as a script that runs by itself, with what it found in the recording. Whoever asked runs it, and
+//! the core reads what it said.
 
 use super::comparison::{literal, typed_kind};
 use crate::formula::builtin::is_standard;
@@ -94,6 +94,8 @@ pub struct Peeled {
     pub args: Vec<String>,
     /// Values that the recording does not hold
     pub unknown: Vec<String>,
+    /// Lists of numbers that a function of the language worked on, and nobody read how long they are
+    pub unsized_lists: Vec<String>,
     /// Length of texts of which it holds only the beginning, and how much of them
     pub cut_texts: Vec<(f64, usize)>,
     /// What the script calls an object
@@ -215,12 +217,45 @@ impl Peel<'_> {
         }
         name
     }
+    /// How long a list of numbers is, if anybody ever read that, since it always stays as long. And how long it is at
+    /// least: behind its end there is no number, whatever was written there.
+    fn length_of(&self, all: &Formulas, id: u32) -> (Option<f64>, f64) {
+        let (mut told, mut end) = (None, 0.0_f64);
+        let mut saw = |key: Key, v: Val| match (key, v) {
+            (Key::Index(n), Val::Number(_) | Val::BigInt(_)) => end = end.max(f64::from(n) + 1.0),
+            (Key::Name(name), Val::Number(n)) if all.is_word(name, "length") => told = Some(n),
+            _ => {}
+        };
+        for one in self.lifted.steps.iter().flat_map(|step| &step.stretches) {
+            for (place, v) in &one.reads {
+                match *place {
+                    Place::Entry(of, key) if of == id => saw(key, *v),
+                    _ => {}
+                }
+            }
+            // A read behind a call that wrote into it
+            for call in one.calls().filter(|call| call.given.contains(&u64::from(id))) {
+                match call.key {
+                    Some(Val::Number(n)) if n >= 0.0 && n < MOST_TYPED => saw(Key::Index(n as u32), call.v),
+                    Some(Val::Text(name)) => saw(Key::Name(name), call.v),
+                    _ => {}
+                }
+            }
+        }
+        (told, end)
+    }
+    /// Whether a call got it, or is one of its methods
+    fn is_handed(&self, id: u32) -> bool {
+        let mut stretches = self.lifted.steps.iter().flat_map(|step| &step.stretches);
+        stretches.any(|one| one.calls().any(|call| call.given.contains(&u64::from(id))))
+    }
     // A list of numbers of one size. An entry that was never read is a zero in it, which `Told` tells apart.
     fn typed(&mut self, all: &mut Formulas, id: u32, kind: &str, about: &str) -> String {
         let mut own = self.contents_of(id);
         own.retain(|(_, v)| matches!(v, Val::Number(_) | Val::BigInt(_)));
         let told = own.iter().find(|(key, _)| matches!(key, Key::Name(name) if all.is_word(*name, "length")));
         let told = told.and_then(|(_, v)| if let Val::Number(n) = v { Some(*n) } else { None });
+        let (told, read) = told.map_or_else(|| self.length_of(all, id), |n| (Some(n), 0.0));
         let mut entries = Vec::new();
         for (key, v) in own {
             if let Key::Index(n) = key {
@@ -228,7 +263,10 @@ impl Peel<'_> {
             }
         }
         let end = entries.iter().map(|(n, _)| f64::from(*n) + 1.0).fold(0.0, f64::max);
-        let length = told.unwrap_or(end);
+        let length = told.unwrap_or(end.max(read));
+        if told.is_none() && self.is_handed(id) {
+            self.out.unsized_lists.push(format!("how long {about} is"));
+        }
         let count = text_of_number(length);
         if entries.len() > MOST || length > MOST_TYPED {
             return self.unknown(&format!("{about}: a list of {count} numbers"));
@@ -258,7 +296,15 @@ impl Peel<'_> {
             return name;
         }
         let is_list = length.is_some();
-        let length = length.and_then(|length| length.parse::<f64>().ok()).unwrap_or(0.0);
+        let mut all_in = self.contents_of(id);
+        let is_length = |key: &Key| matches!(key, Key::Name(name) if all.is_word(*name, "length"));
+        // It can have changed before the program began.
+        let told = all_in.iter().find(|(key, _)| is_list && is_length(key)).map(|(_, v)| *v);
+        let length = match told {
+            Some(Val::Number(n)) => n,
+            _ => length.and_then(|length| length.parse::<f64>().ok()).unwrap_or(0.0),
+        };
+        all_in.truncate(MOST);
         let count = text_of_number(length);
         let empty = if is_list { "[]" } else { "{}" };
         let made = match self.asked {
@@ -272,7 +318,7 @@ impl Peel<'_> {
             self.out.lines.push(format!("{name}.length = {count};"));
         }
         let (mut own, mut behind) = (Vec::new(), Vec::new());
-        for (key, v) in self.contents_of(id).into_iter().take(MOST) {
+        for (key, v) in all_in {
             if is_list && matches!(key, Key::Name(name) if all.is_word(name, "length"))
                 || self.is_built_in(all, is_list, key, v)
             {

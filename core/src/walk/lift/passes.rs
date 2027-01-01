@@ -1,4 +1,4 @@
-//! The two walks of a lift, `liftWith` of src/lift.js: which variable is the program counter shows only after some
+//! The two walks of a lift: which variable is the program counter shows only after some
 //! steps, but the first step needs it too. And what the second one gives.
 
 use super::super::cutting::{with_loop_around, Began};
@@ -17,7 +17,7 @@ use super::super::words::What;
 use super::close::Ending;
 use super::formulas::told_id;
 use super::order::InOrder;
-use super::{About, At, ByCall, Chosen, Lift, Moving, Run};
+use super::{About, At, ByCall, Chosen, Class, Lift, Moving, Run};
 use crate::before::Before;
 use crate::fault::Fault;
 use crate::formula::{Formulas, F};
@@ -69,6 +69,7 @@ pub fn lift(
     let Found { is_kept, is_pausing, memories, chosen: one, others, .. } = dispatch;
     let mut chosen = Chosen {
         places: one.places.iter().copied().collect(),
+        checks: one.checks.clone(),
         path: one.path.clone(),
         heads: one.heads.clone(),
         is_kept,
@@ -263,9 +264,9 @@ impl<'r> Lift<'r> {
             is_listed: HashSet::new(),
             inside: HashMap::new(),
             part_of: Rc::new(HashMap::new()),
-            unsaid: HashSet::new(),
+            unsaid: HashMap::new(),
             made_before: HashSet::new(),
-            unsaid_functions: HashSet::new(),
+            unsaid_functions: HashMap::new(),
             made_in: HashMap::new(),
             unproven: Default::default(),
             incoming: Default::default(),
@@ -437,6 +438,7 @@ impl<'r> Lift<'r> {
         };
         self.describes(s, &mut lifted);
         self.tells_before(s, &mut lifted);
+        crate::explain::unused::drop_unused(&mut self.all, &mut lifted);
         (std::mem::take(&mut self.all), lifted)
     }
     fn beside_of(&mut self, s: &State) -> Beside {
@@ -449,8 +451,18 @@ impl<'r> Lift<'r> {
             let others: Vec<_> = lacks.collect();
             first.iter().map(|(name, ())| name).filter(|name| others.iter().all(|names| names.has(*name))).collect()
         });
+        if crate::repairs::are_on() {
+            let mut objects = self.lacks.iter().filter(|(class, _)| *class != Class::Function).map(|(_, names)| names);
+            if let Some(first) = objects.next() {
+                let others: Vec<_> = objects.collect();
+                let names = first.iter().map(|(name, ())| name);
+                beside.objects_lack = names.filter(|name| others.iter().all(|names| names.has(*name))).collect();
+            }
+        }
         (beside.cut, beside.total) = (self.total + self.moved.joined, s.steps);
         beside.read = s.steps.saturating_sub(s.skipped + 1);
+        let shared = s.forms.shared.iter().filter(|_| crate::repairs::are_on());
+        beside.shared_arguments = shared.filter_map(|(id, call)| Some((s.id_text(*id).ok()?, *call))).collect();
         beside
     }
     // What is known of the objects that are named in it
@@ -611,6 +623,7 @@ impl<'r> Lift<'r> {
             got: run.got,
             end: run.end,
             values: run.values.map(|values| values.into_iter().map(|v| self.value(s, v)).collect()),
+            brought: run.brought,
             newest: run.newest,
             made: run.made.iter().filter_map(|id| s.id_text(*id).ok()).collect(),
             before: Some(run.before),
@@ -619,6 +632,7 @@ impl<'r> Lift<'r> {
             variables: HashMap::new(),
             set_up: Vec::new(),
             addressed: HashSet::new(),
+            brought_in: HashSet::new(),
         };
         self.tells_around(s, run.around, &mut out);
         out

@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { testBuild } from './browser.js';
 import { leftOut } from './held-back.js';
+import { removeFolder } from './run-script.js';
 import { fromPage } from './untrusted.js';
 import { visit } from './visit.js';
 
@@ -199,7 +200,7 @@ export async function blame(
       seen.c1.push(await visit(url, { program: c1, record: path.join(folder, `${n}.c1rec`), ...shared }));
     }
   } finally {
-    fs.rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeFolder(folder);
   }
   return compareRuns(url, seen.plain, seen.c1);
 }

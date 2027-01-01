@@ -2,8 +2,8 @@
 // `x.filter((one) => one > y)`: what they do depends on the list, so the call has to stay in the code with all of them.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { lift } from '../src/lift.js';
 import { traceOf } from '../src/step-traces.js';
+import { programOf, unrunVm } from './analysis.js';
 import { skip } from './hook.js';
 import { REST, RIGHT } from './made-bodies.js';
 import { answer, KINDS, read, runs } from './one-instruction.js';
@@ -54,7 +54,9 @@ for (const [kind, scriptOf] of Object.entries(KINDS))
         await traceOf(`${source}([5, 12, 7, 30], 6, ${inputs[0]})`),
         await traceOf(`${source}([5, 12, 7, 30], 6, ${inputs[1]})`),
       ];
-      const like = lift(first);
-      assert.equal(like.makers.size, 1);
-      assert.deepEqual([...lift(second, { like }).makers], [...like.makers]);
+      const vm = await unrunVm(first);
+      const { code, params } = programOf(vm);
+      assert.match(code, /\.filter\(/);
+      const both = programOf(vm, 1, second);
+      assert.deepEqual([both.code, both.params.length], [code, params.length]);
     });

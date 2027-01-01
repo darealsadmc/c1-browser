@@ -73,7 +73,6 @@ const OURS = {
   step: /^\d+(\.\d+)?$/,
   // Whether Rust or JavaScript searched, and why. The core gives fixed texts and numbers as reasons.
   decoders_by: /^(Rust|JavaScript)\b/,
-  dispatcher_by: /^(Rust|JavaScript)\b/,
   // Of WebAssembly modules: bytes, signatures and what an experiment changed.
   block: /^0x[\da-f]{4,}$/,
   end: /^0x[\da-f]{4,}$/,
@@ -173,7 +172,7 @@ const OURS = {
   type: words(
     'Document Stylesheet Image Media Font Script TextTrack XHR Fetch Prefetch EventSource WebSocket Manifest SignedExchange Ping CSPViolationReport Preflight FedCM Other string number boolean json undefined null',
   ),
-  error: /^(net::ERR_\w+|[a-z-]{1,40})$/,
+  error: /^(net::ERR_\w+|net error -\d+|[a-z-]{1,40})$/,
   target: /^([0-9A-F]{32}|page|iframe|worker|service_worker|shared_worker)$/,
   what: /^(?!listener for )[\w$.:();, -]{1,90}$/,
   did: NAME,

@@ -33,21 +33,35 @@ c1::HostInputs inputs;
 
 std::vector<uint8_t> ReadFile(const std::string& name) { std::ifstream in(name, std::ios::binary); return {std::istreambuf_iterator<char>(in), {}}; }
 
-// A ring, its writer, and the file it ends up in.
+// A ring, its writer, and the file it ends up in. The file grows while the script runs, so a trace can be longer than the ring.
 struct Output {
-  static constexpr uint64_t kCapacity = 1 << 27;
+  static constexpr uint64_t kCapacity = 1 << 26;
   std::unique_ptr<uint8_t[]> memory{new uint8_t[sizeof(c1::RingHeader) + kCapacity + 64]()};
   uint8_t* ring = reinterpret_cast<uint8_t*>((reinterpret_cast<uintptr_t>(memory.get()) + 63) & ~uintptr_t{63});
   c1::RingReader reader{ring, kCapacity};
   c1::StreamWriter writer{c1::RingWriter(ring, kCapacity), 1};
-  Output() { writer.Begin(c1::Kind::kStreamBegin, 0, 0).U64(c1::Id::kVersion, c1::kFormatVersion).Latin1(c1::Id::kType, "page").Commit(); }
-  void Save(const std::string& name) {
-    writer.Begin(c1::Kind::kStreamEnd, 0, 0).Commit();
-    std::vector<uint8_t> file(std::begin(c1::kFileMagic), std::end(c1::kFileMagic)), record; uint32_t kind;
-    while (reader.Read(kind, record) == c1::ReadResult::kRecord) c1::AppendToFile(file, 1, kind, record);
-    std::ofstream(name, std::ios::binary).write(reinterpret_cast<const char*>(file.data()), static_cast<std::streamsize>(file.size()));
+  std::ofstream file;
+  explicit Output(const std::string& name) : file(name, std::ios::binary) {
+    file.write(reinterpret_cast<const char*>(c1::kFileMagic), sizeof(c1::kFileMagic));
+    writer.Begin(c1::Kind::kStreamBegin, 0, 0).U64(c1::Id::kVersion, c1::kFormatVersion).Latin1(c1::Id::kType, "page").Commit();
   }
+  void Drain() {
+    std::vector<uint8_t> record, bytes; uint32_t kind;
+    while (reader.Read(kind, record) == c1::ReadResult::kRecord) {
+      bytes.clear();
+      c1::AppendToFile(bytes, 1, kind, record);
+      file.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    }
+  }
+  void Save() {
+    writer.Begin(c1::Kind::kStreamEnd, 0, 0).Commit();
+    Drain();
+    file.close();
+  }
+  // Asked before every piece of a trace, and that is often.
+  void MakeRoom() { if (c1::RingWriter(ring, kCapacity).room() < kCapacity / 2) Drain(); }
 };
+Output* tracing = nullptr;
 
 constexpr int kOutOfMemory = 77;
 
@@ -158,8 +172,10 @@ int main(int argc, char** argv) {
     std::unique_ptr<Output> traced;
     std::unique_ptr<c1::Tracer> tracer;
     if (options.contains("--trace")) {
-      traced = std::make_unique<Output>();
+      traced = std::make_unique<Output>(options["--trace"]);
+      tracing = traced.get();
       c1::Tracer::Options hook;
+      hook.host.wait = [] { tracing->MakeRoom(); };
       hook.limit = options.contains("--max") ? std::strtoull(options["--max"].c_str(), nullptr, 10) : 100 << 20;
       if (options.contains("--calls")) hook.level = options["--calls"] == "all" ? c1::Tracer::Level::kCallsAndNatives : c1::Tracer::Level::kCalls;
       if (options.contains("--fetch")) std::sscanf(options["--fetch"].c_str(), "%d.%d", &hook.fetch.start, &hook.fetch.offset);
@@ -198,9 +214,9 @@ int main(int argc, char** argv) {
       tracer->WriteCoverage();
       std::printf("steps %llu lost %llu\n", static_cast<unsigned long long>(tracer->steps()), static_cast<unsigned long long>(tracer->lost()));
       tracer.reset();
-      traced->Save(options["--trace"]);
+      traced->Save();
     }
-    if (inputs.mode == c1::HostInputs::kRecord) { Output out; inputs.Write(out.writer); out.Save(options["--record"]); }
+    if (inputs.mode == c1::HostInputs::kRecord) { Output out(options["--record"]); inputs.Write(out.writer); out.Save(); }
     if (inputs.mode == c1::HostInputs::kReplay) std::printf("replay %s\n", inputs.missing || inputs.next_clock != inputs.clock.size() ? "differs" : "exact");
   }
   if (options.contains("--peak")) std::printf("peak memory %zu MB\n", PeakMegabytes());

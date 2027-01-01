@@ -1,6 +1,5 @@
 //! What holds during the whole run: which objects are found the same way each time, such as the registers in
-//! `this.registers`, which lists only the interpreter has, and which conditions are its own checks. The same as `Fixed`
-//! in src/instructions.js.
+//! `this.registers`, which lists only the interpreter has, and which conditions are its own checks.
 
 use super::beginning::Beginning;
 use super::Known;
@@ -289,18 +288,23 @@ impl<'a> Fixed<'a> {
         let formulas = way.effects.iter().map(|e| e.f).chain(way.calls.iter().map(|call| call.f));
         formulas.chain(way.next).chain(returns).any(|g| self.uses(all, g, &is_it))
     }
+    /// The objects that show the same bytes
+    fn others(&self, id: u32) -> &[u32] {
+        let others = self.lifted.beside.views.get(&id).filter(|_| crate::repairs::are_on());
+        others.map_or(&[], |others| others)
+    }
     fn uses(&self, all: &Formulas, f: F, is_it: &dyn Fn(Option<F>, Option<F>) -> bool) -> bool {
         let cells = all.within(f).into_iter().filter(|g| all.is(*g, Kind::CELL));
         cells.into_iter().any(|g| is_it(all.part(g, 0), all.part(g, 1)))
     }
 }
 impl Tables for Fixed<'_> {
-    /// Whether two formulas stand for different objects during the whole run
+    /// Whether two formulas stand for different objects during the whole run, and for none that show the same bytes
     fn is_apart(&mut self, all: &mut Formulas, a: F, b: F) -> bool {
         self.is_set(all, a) && self.is_set(all, b) && {
             let pairs = self.values(all, a).into_iter().zip(self.values(all, b));
             pairs.into_iter().all(|(a, b)| match (a.and_then(id_of), b.and_then(id_of)) {
-                (Some(a), Some(b)) => a != b,
+                (Some(a), Some(b)) => a != b && !self.others(a).contains(&b),
                 _ => false,
             })
         }
@@ -325,7 +329,7 @@ impl Tables for Fixed<'_> {
             let Some(id) = self.starts[n].value(all, lifted, f).and_then(id_of) else { return false };
             let own = entry.and_then(|(object, key)| self.place_of(all, n, object, key)).map(Spot::At);
             let held = self.held.as_ref().and_then(|held| held.objects.get(&id));
-            held.is_none_or(|spots| spots.iter().all(|spot| Some(*spot) == own))
+            self.others(id).is_empty() && held.is_none_or(|spots| spots.iter().all(|spot| Some(*spot) == own))
         })
     }
 }

@@ -1,4 +1,4 @@
-// The VM view says against which recorded result a program was held, as src/recorded-result.js tells it.
+// The VM view says against which recorded result a program was held, as core/src/trial/on_recorded.rs tells it.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { pageModule } from './page-files.js';

@@ -5,7 +5,7 @@ use super::code::{Does, Instruction, Literal, Question, Rule, Scope, Slot, CLOSU
 use super::eyes::Eyes;
 use super::formula::number;
 use super::node::{Call, Kind, Node, Op, LOOKED_UP, N, NONE};
-use super::place::{Holder, Place, SCOPE};
+use super::place::{Holder, Place, MODULES, SCOPE};
 use super::state::{Caught, Frame, Pending, Register, State, Suspended, Thrown, CALL};
 use super::words::{What, Word};
 use super::Walk;
@@ -235,6 +235,7 @@ impl<E: Eyes> Walk<'_, E> {
         let v = s.v(acc);
         let (sign, other, is) = match question {
             Question::Itself => return acc,
+            Question::Receiver if s.iterated.is_given(s.id_of(v)) => return s.constant(Val::Bool(true)),
             Question::Receiver => {
                 // V8 checks what next() gave. The browser's own iterators always give an object, so this is known.
                 let callee = s.nodes.call(acc).map_or(NONE, |call| call.callee);
@@ -506,6 +507,16 @@ impl<E: Eyes> Walk<'_, E> {
                 }
                 self.state.constant(Val::Other)
             }
+            // What a module exports lies in its cells, for all functions in it. What it imports can change in between.
+            Does::Module { stores } => {
+                let object = self.state.context(MODULES + super::place::small_id(of.script.into())?);
+                let (object, key) = (self.state.constant(object), self.state.constant(Val::Number(number(0) as f64)));
+                if stores {
+                    self.store(object, key, acc);
+                    return Ok(());
+                }
+                return self.wait(Pending::Within { object, key });
+            }
             Does::Named => {
                 let object = self.get(slot(0)?);
                 let key = self.state.constant(pool(1));
@@ -753,7 +764,8 @@ impl<E: Eyes> Walk<'_, E> {
         let slot = |n: u32| of.register(&i, n);
         let is_for_code = self.eyes.is_for_code();
         let mut is_class = false;
-        if is_for_code && self.of_form(&i, acc)? {
+        let is_iterator = i.does == Does::Iterator && crate::repairs::are_on() && self.eyes.opens_iterators();
+        if (is_for_code || is_iterator) && self.of_form(&i, acc)? {
             return Ok(());
         }
         match i.does {
@@ -782,6 +794,7 @@ impl<E: Eyes> Walk<'_, E> {
                 let callee = self.get(slot(0)?);
                 return self.construct(callee, args, name.text.ends_with("WithSpread"));
             }
+            Does::Reflect if self.eyes.links_lists() && self.reflects(of.row(&i, 1, 2)?)? => return Ok(()),
             Does::RegExp if E::IS_PROGRAM => {
                 let source = match of.constant(&i, 0) {
                     Val::Text(n) => n,
@@ -1100,6 +1113,9 @@ impl<E: Eyes> Walk<'_, E> {
     }
     // A property. The length of an array follows from what was put into it.
     fn read(&mut self, object: N, key: N, v: Val) -> N {
+        if let Some(entry) = self.of_iterator(object, key, v) {
+            return entry;
+        }
         let s = &mut self.state;
         let returned = s.top().map_or(NONE, |f| f.returned);
         if returned != NONE && s.is_same(s.v(returned), v) {

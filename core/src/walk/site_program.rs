@@ -1,6 +1,11 @@
-//! From a call that looks like the dispatcher of a VM back to the list that its choice was read from: `listBehind` of
-//! src/site-program.js, where the reasons stand. A walk goes through the trace and forgets all formulas where the way
-//! to one of these calls begins. Ways that overlap need a walk each.
+//! From a call that looks like the dispatcher of a VM back to the list that its choice was read from.
+//!
+//! Formulas for a whole trace of millions of steps take minutes, and the search in dispatch.rs forgets them at every
+//! loop head, so an opcode that a loop puts together from bits has no origin there. Here only the way to a few of the
+//! calls is walked with formulas: steps.rs gives what every place held at the beginning of a stretch, and the walk goes
+//! on from there without forgetting anything until the call.
+//!
+//! Ways that overlap need a walk each.
 
 use super::code::Slot;
 use super::dispatch::Trace;

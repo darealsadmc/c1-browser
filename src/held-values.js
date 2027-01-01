@@ -4,8 +4,6 @@
 //
 // Every value gets a number, and the same calculation from the same values the same number. Where two ways meet, a
 // place is known only if both bring the same value.
-import { endsOf } from './flow.js';
-
 const str = JSON.stringify;
 const HALF = 0xffff;
 const ALL = 0xffffffff;
@@ -13,6 +11,7 @@ const MOST = 3e6; // Places that are kept for all blocks together
 const ROUNDS = 20; // Loops inside each other need a few
 const isPlace = (f) => f[0] === 'var' || f[0] === 'cell';
 const u32 = (n) => n >>> 0;
+const endsOf = (end) => (end.test ? [...endsOf(end.yes), ...endsOf(end.no)] : [end]);
 
 class Values {
   nodes = []; // { head, parts: values or what a leaf is, product }

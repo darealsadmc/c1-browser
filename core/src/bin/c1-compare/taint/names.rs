@@ -1,5 +1,5 @@
-//! What is known of each of these names: the numbers of the facts, then the arguments that say where it writes, what the
-//! function gets that it calls, the row of registers and whether the accumulator is read.
+//! What is known of each of these names: the numbers of the facts, then the arguments that say where it writes, what
+//! the function gets that it calls, the row of registers and whether the accumulator is read.
 
 use crate::Told;
 use c1_core::ir::json::Json;

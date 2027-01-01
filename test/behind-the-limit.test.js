@@ -7,7 +7,7 @@ import { MOST_NAMES, compare, summary } from '../src/visits.js';
 import { compareModules } from '../src/wasm-compare.js';
 import { readModule } from '../src/wasm-module.js';
 import { Ref } from './analysis.js';
-import { skip } from './core.js';
+import { skip } from './built-core.js';
 import { desk } from './desk.js';
 import { checkedOn } from './made-up-runs.js';
 import { Site } from './shop.js';

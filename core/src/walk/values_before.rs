@@ -1,6 +1,6 @@
-//! What variables hold when a run of an interpreter begins, by the names that the lifted program has for them:
-//! src/values-before.js. Two runs can be prepared at the same time: a function that calls itself before its loop has
-//! set its own variables by then, and those have the same names as the ones of the call. Each run has to find its own.
+//! What variables hold when a run of an interpreter begins, by the names that the lifted program has for them. Two runs
+//! can be prepared at the same time: a function that calls itself before its loop has set its own variables by then,
+//! and those have the same names as the ones of the call. Each run has to find its own.
 
 use super::node::N;
 use super::place::{Key, Place};

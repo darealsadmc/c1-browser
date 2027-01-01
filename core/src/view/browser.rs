@@ -1,4 +1,4 @@
-//! Which objects of the browser the instructions of a VM looked into and called. `browserUses()` of src/purpose.js.
+//! Which objects of the browser the instructions of a VM looked into and called.
 
 use super::moments::digits;
 use crate::formula::builtin::is_of_browser;

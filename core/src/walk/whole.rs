@@ -24,7 +24,7 @@ use crate::lifted::{Copy, Lifted, Picker};
 use crate::source::script::Script;
 use crate::table::Bytes;
 use crate::value::Texts;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 const WIDER: u64 = 4; // Times as many steps are looked at when too few of them were left
@@ -55,6 +55,7 @@ pub struct Whole<'h> {
     has_decoders: bool,
     searches: Searches,
     stopped: Option<u64>,
+    cut: Option<String>,
     sources: Sources,
     /// By the place that was asked for
     lifts: HashMap<usize, Done>,
@@ -107,6 +108,7 @@ impl<'h> Whole<'h> {
             has_decoders: false,
             searches: Searches::default(),
             stopped: None,
+            cut: None,
             sources,
             lifts: HashMap::new(),
             unwatched: Vec::new(),
@@ -145,9 +147,11 @@ impl<'h> Whole<'h> {
         let definitions = std::mem::take(&mut s.defined);
         let mut settings = Settings { is_precise: true, definitions, ..Settings::default() };
         let decoders::Found { calls, lists, answers, places, objects, .. } = found;
+        let mut given = HashSet::new();
         for (from, mut skipped) in calls {
-            if let Gives::Text(text) = skipped.gives {
-                skipped.gives = Gives::Text(texts.add(s.texts.units(text).to_vec()));
+            match skipped.gives {
+                Gives::Text(text) => skipped.gives = Gives::Text(texts.add(s.texts.units(text).to_vec())),
+                Gives::List(id) => _ = given.insert(id),
             }
             settings.calls.insert(from, skipped);
         }
@@ -155,6 +159,10 @@ impl<'h> Whole<'h> {
         settings.answers.extend(answers.into_iter().map(|(id, key, answer)| ((id, key), answer)));
         let mut own = Own { places: places.into_iter().collect(), objects: Vec::new() };
         for (id, step) in objects {
+            // What is in such a list hangs on what the function was given, and the code calls it.
+            if given.contains(&id) && crate::repairs::are_on() {
+                continue;
+            }
             let id = id as usize;
             if own.objects.len() <= id {
                 own.objects.resize(id + 1, None);
@@ -188,10 +196,12 @@ impl<'h> Whole<'h> {
             unwatched: std::mem::take(&mut self.unwatched),
             look: 0,
             stopped: self.stopped,
+            cut: self.cut.take(),
         };
         let found = walk(&mut trace, &mut self.searches, &self.settings);
         trace.shared.keys.forget_texts(before);
         (self.known.shared, self.stopped, self.unwatched) = (trace.shared, trace.stopped, trace.unwatched);
+        self.cut = trace.cut;
         found
     }
     fn find(&mut self, code: &Code, which: usize) -> Result<Option<Found>, Fault> {
@@ -267,6 +277,10 @@ impl<'h> Whole<'h> {
             }
         };
         Ok(self.call_sites.insert(sites))
+    }
+    /// Words for why nobody knows all places that pick code, if a search for them was ended
+    pub fn cut_search(&self) -> Option<&str> {
+        self.cut.as_deref()
     }
     /// The lists and texts that were read by number most, for somebody who wonders where a program could be. This goes
     /// through the trace once more.

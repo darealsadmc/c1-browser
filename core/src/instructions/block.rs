@@ -1,5 +1,4 @@
-//! One instruction with its operands filled in: which ways it can go at its address, and what each of them does. The
-//! same as blockOf() in src/instructions.js.
+//! One instruction with its operands filled in: which ways it can go at its address, and what each of them does.
 
 use super::caught::{renumbered, with_errors};
 use super::fixed::Fixed;
@@ -429,11 +428,21 @@ fn takes_end(all: &mut Formulas, f: F) -> bool {
 }
 /// A call that ran the interpreter again
 fn call_of(all: &mut Formulas, f: F, guest: &Called) -> F {
-    let items = all.items(f).to_vec();
-    let rest = |from: usize| items.get(from..).unwrap_or(&[]).to_vec();
-    // `f.apply(self, list)` and `Reflect.apply(f, self, list)`: what is called is a value of the program.
+    let mut items = all.items(f).to_vec();
+    // `f.call(self, x)`, `[x].map(f)`: it speaks of the function already, also as `new Promise(f)` or `bound(x)`.
     if let Some((name, at)) = guest.through {
-        return all.make_as(Kind::CALL, &[vec![Item::Value(Val::Text(name))], rest(1 + at)].concat());
+        let is_by_name = matches!(items.first(), Some(Item::Value(Val::Text(own))) if *own == name);
+        if !is_by_name {
+            return f;
+        }
+        // `run.apply(null, [9, list])`: it speaks of the interpreter, and the program only has what begins at 9.
+        if let (Some(own), Some(item)) = (guest.name.filter(|_| guest.is_direct), items.get_mut(at.saturating_add(1))) {
+            *item = Item::Formula(all.make_as(Kind::GUEST, &[Item::Value(Val::Text(own))]));
+        }
+        if at == 1 && all.is_word(name, "apply") {
+            items.remove(1); // `Reflect.apply(f, self, list)` is `f.apply(self, list)`.
+        }
+        return all.make_as(Kind::CALL, &items);
     }
     let is_call = all.is(f, Kind::CALL);
     let by = match guest.name.filter(|_| is_call || guest.is_direct) {
@@ -443,7 +452,8 @@ fn call_of(all: &mut Formulas, f: F, guest: &Called) -> F {
     };
     let nothing = Item::Formula(all.constant(Val::Undefined));
     let on = items.get(1).copied().filter(|_| guest.needs_self).unwrap_or(nothing);
-    all.make_as(Kind::INVOKE, &[vec![by, on], rest(2)].concat())
+    let rest = items.get(2..).unwrap_or(&[]).to_vec();
+    all.make_as(Kind::INVOKE, &[vec![by, on], rest].concat())
 }
 
 /// All results of calls in there, by their number

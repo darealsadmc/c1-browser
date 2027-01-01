@@ -2,7 +2,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { late } from '../bench/late-vm.js';
-import { predicts } from '../src/explain.js';
 import { harness } from '../src/verbs.js';
 import { programOf, unrunVm } from './analysis.js';
 import { desk } from './desk.js';
@@ -28,18 +27,4 @@ test('an opcode whose handler is replaced is two opcodes', { skip }, async (t) =
     opcodes[1].data.handler_made[0],
     /during opcode 6 at 23, by \S.* in script \d+: r\[C\[p\]\]=r\[C\[p\]\]\*r/,
   );
-});
-
-test('a formula is wrong if one of its results is, also when another cannot be worked out', () => {
-  const shape = {
-    conditions: [],
-    calls: [],
-    effects: [
-      { place: 'a', target: null, f: ['given', 'x'] },
-      { place: 'b', target: null, f: ['num', 1] },
-    ],
-  };
-  const real = (b) => ({ at: {}, real: new Map([['a', 5], ['b', b]]) }); // prettier-ignore
-  assert.equal(predicts(shape, real(1), {}, {}), null);
-  assert.equal(predicts(shape, real(2), {}, {}), false);
 });

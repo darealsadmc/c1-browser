@@ -1,10 +1,13 @@
 // Faults that only the Rust repairs, see core/src/repairs.rs: what the lift of it says about each of them.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { runInNewContext } from 'node:vm';
+import { OpenTrace } from '../src/open-vm.js';
+import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
-import { answersOf, skip } from './core.js';
+import { answersOf, skip } from './built-core.js';
 import { KINDS } from './one-instruction.js';
-import { liftOfCore } from './whole-lifts.js';
+import { liftOfCore } from './lift-of-core.js';
 
 const scriptOf = ([made, gives], x) => `(function (x) {
   const make = (v) => [v, 5];
@@ -50,6 +53,34 @@ const WITH_INPUT = {
   'filter() with an input': '[1, 5, 7].filter((v) => v > x)',
   'names that an input is in': "Object.keys({ ['k' + x]: 1 })",
   'a Set': 'new Set([x, 5])',
+  'a function in a function': '((v) => [...make(v)])(x)',
+  'a function that fills it': '[]; const fill = (v) => a.push(v); fill(4); fill(x)',
+  'a function of this moment': 'make(Date.now() % 9)',
+  'a function and a write behind it': 'make(4); a[0] = x',
+  'a loop': '[]; for (let i = 0; i < x; i++) a.push(7)',
+  'a loop in a function': '((n) => { const l = []; for (let i = 0; i < n; i++) l.push(i); return l; })(x)',
+  'a branch': '[4]; if (x > 3) a.push(7)',
+  'a function in a branch': '[4]; const add = () => a.push(7); if (x > 3) add()',
+  'shift() in a branch': '[4, 5]; if (x > 3) a.shift()',
+  'sort() in a branch': '[5, 4]; if (x > 3) a.sort()',
+  'delete in a branch': '[4, 5]; if (x > 3) delete a[1]',
+  'its length': '[4, 5, 6, 7, 8, 9, 1]; a.length = x',
+  'reverse() in a function that a branch calls': '[4, 5]; const turn = () => a.reverse(); if (x > 3) turn()',
+  'reverse() in a loop that an input ends later':
+    '[4, 5]; ((v) => { let m = v, i = 0; while (m > 3) { a.reverse(); if (i++ > 2) break; m = x; } })(4)',
+  'reverse() behind an early end': '[4, 5]; ((v) => { if (v < 3) return; a.reverse(); })(x)',
+  'push() behind an early end': '[4, 5]; ((v) => { if (v < 3) return; a.push(1); })(x)',
+  'reverse() in a loop that an input can end':
+    '[4, 5]; ((v) => { let m = v, i = 0; while (true) { if (m < 3) return; a.reverse(); if (i++ > 2) return; m = x; } })(4)',
+  'a function behind an early end':
+    '[4, 5]; const turn = () => a.reverse(); ((v) => { if (v < 3) return; turn(); })(x)',
+  'sort() at some moments': '[5, 4]; if (Date.now() > 3) a.sort()',
+  'a view that a function writes into again':
+    'new Uint8Array(4); const w = new Uint16Array(a.buffer); w[0] = x; ((v) => { w[1] = v; })(4)',
+  'a function that gives the input first': '((v) => [1, 2].map((w, i) => (i ? v : x)))(4)',
+  'a generator': 'Array.from((function* () { yield 4; yield x; })())',
+  arguments: '(function () { return [].slice.call(arguments); })(4, x)',
+  'structuredClone()': 'structuredClone([[x]])[0].slice()',
 };
 const ASKED = { 'a Set': 'a.has(c[p++]) + 2' };
 // The variable that an instruction calls a function of
@@ -78,11 +109,33 @@ const OF_CODE = [
   '[4, 0, 5].filter(Boolean)',
   "Array.from('ab', (one) => one.charCodeAt(0))",
   '[...new Set([4, 5])]',
+  // What a function of the script makes, which the script itself calls (#636)
+  'make(4)',
+  '((v) => [...make(v), 6])(4)',
+  '((v) => Array.of(v, 5).slice())(4)',
+  '((v) => { const l = [0, 0]; l[v] = v; return l; })(1)',
+  '((k) => [1, 2].map((v) => v * k))(3)',
+  '((n) => { const l = []; for (let i = 0; i < n; i++) l.push(i * n); return l; })(3)',
+  '((v) => { const l = []; if (v > 3) l.push(1); return l; })(4)',
+  '[]; const fill = (v) => a.push(v); fill(4)',
+  '[]; for (let i = 0; i < 5; i++) a.push(7)',
+  '[4, 5]; ((v) => { if (v < 3) return; a.reverse(); })(4)',
+  '[4, 5]; ((v) => { if (v < 3) return; })(x); a.reverse()',
 ];
 for (const made of OF_CODE)
   test(`${made} holds nothing but what the code says`, { skip }, async () => {
     const { run } = await runOf(scriptOf([made, JOINED], 6));
     assert.deepEqual(run.unsaid, []);
+  });
+
+// An input is beside it, and not in it.
+const BESIDE = ['[[4, 5], [x]].slice()[0]', '[[4, 5], x].concat()[0]', '[4, 5].map([...new Set([Math.abs])][0])'];
+for (const made of BESIDE)
+  test(`${made} is a list of the program`, { skip }, async () => {
+    const { lifted, run } = await runOf(scriptOf([made, JOINED], 6));
+    const list = listIn(lifted);
+    assert.ok(list, 'no instruction asks for the list');
+    assert.ok(!run.unsaid.includes(list), `${list} is among ${run.unsaid}`);
   });
 
 // #624: what a program reads in the variable, which a template made of an input
@@ -110,10 +163,20 @@ const ENTRIES = [
   'Object.keys({ [x]: 1 })[0]',
   'Object.values({ a: x })[0]',
   'Object.entries({ a: x })[0][1]',
+  '[[7]].map((l) => { ((v) => { if (x > 3) l[0] = v; })(4); return l; })[0][0]',
+  '((l) => { l[0] = x; ((v) => { l[1] = v; })(4); return l[0]; })([7, 8])',
 ];
 for (const made of ENTRIES)
   test(`${made} is not said by the code`, { skip }, async () => assert.deepEqual(await saidOf(made), []));
-for (const made of ['[4].slice()[0]', '[3, 4].map((v) => v * 2)[1]', 'Object.entries({ a: 5 })[0][1]', '[4, 5][1]'])
+const WRITTEN_BEHIND = '((l) => { l[0] = 4; return l[0]; })([x, 5].slice())';
+for (const made of [
+  '[4].slice()[0]',
+  '[3, 4].map((v) => v * 2)[1]',
+  'Object.entries({ a: 5 })[0][1]',
+  '[4, 5][1]',
+  '[((v) => v)(4)][0]',
+  WRITTEN_BEHIND,
+])
   test(`${made} is a constant of the program`, { skip }, async () =>
     assert.deepEqual(await saidOf(made), ['said', 'constants']),
   );
@@ -138,6 +201,73 @@ for (const [name, copy] of Object.entries(copies))
     const [{ order }] = answersOf('flow', [line], { C1_REPAIRED: '1' });
     assert.deepEqual(order, [write, read]);
   });
+
+// Which entries the list has hangs on the input, so the program has to get the list. A number in its place would be
+// right for the recorded input only.
+for (const [change, then] of [
+  ['a[0] = 7', [7, 5]],
+  ['a.length = 1', [4]],
+  ['a[2] = 9', [4, 5, 9]],
+])
+  test(`a program is right for the input that ends a function before ${change}`, { skip }, async () => {
+    const made = `[4, 5]; ((v) => { if (v < 3) return; ${change}; })(x)`;
+    const script = (x) => scriptOf([made, "+a.join('')"], x);
+    const [records] = await traceOf(script(6));
+    const { code, params } = (await new OpenTrace(records).choose({ runScript: resultOf })).code(1);
+    for (const [x, list] of [
+      [6, then],
+      [2, [4, 5]],
+    ]) {
+      const args = params.map(({ value }) => (value.startsWith('<') ? list : value === '6' ? x : Number(value)));
+      const really = runInNewContext(script(x));
+      assert.ok(really > 0);
+      assert.equal(runInNewContext(`(${code})(...${JSON.stringify(args)})`), really, code);
+    }
+  });
+
+// What a function of the language left in a list before the VM began. The trace shows that it was called and no more.
+// The list, what happens to it for one of the inputs only, and what an instruction asks for.
+const TEXT = "+a.join('')";
+const LEFT = [
+  ['[4, 5]', 'a.reverse()', TEXT],
+  ['[x, 5]', 'a.reverse()', TEXT],
+  ['[5, 4]', 'a.sort()', TEXT],
+  ['[4, 5]', 'a.shift()', TEXT],
+  ['[4, 5]', 'a.unshift(3)', TEXT],
+  ['[4, 5, 6]', 'a.splice(1, 1)', TEXT],
+  ['[4, 5]', 'a.fill(8)', TEXT],
+  ['[[4, 5], 3]', 'a[0].reverse()', "+a.flat().join('')"],
+  ['[4, 5]', 'a.push(1)', TEXT],
+  ['[4, 5]', 'a.pop()', TEXT],
+  ['[4, 5]', 'a.length = 1', TEXT],
+  ['[4, 5]', 'a.splice(0, 1)', 'a.length'],
+  ['[4, 5]', 'a.push(1)', 'a.length'],
+  ['[4, 5]', 'a.pop()', 'a.length'],
+  ['[4, 5]', 'a.length = x', 'a.length'],
+  ['[4, 5]', 'a[2] = 1', 'a.length'],
+  // The instruction changes it as well.
+  ['[4, 5]', 'a.reverse()', "+a.reverse().join('')"],
+  ['[4, 5]', 'a.pop()', '(a[a.length] = 7, a.length)'],
+];
+const ONLY_THEN = {
+  'in a branch': (change) => `if (x > 3) ${change}`,
+  'behind an early end': (change) => `((v) => { if (v < 3) return; ${change}; })(x)`,
+};
+for (const [list, change, gives] of LEFT)
+  for (const [where, then] of Object.entries(ONLY_THEN))
+    test(`${gives} of ${list} is right for another input: ${change} ${where}`, { skip }, async () => {
+      const made = `${list}; ${then(change)}`;
+      const script = (x) => scriptOf([made, gives], x);
+      const [records] = await traceOf(script(6));
+      const { code, params } = (await new OpenTrace(records).choose({ runScript: resultOf })).code(1);
+      for (const x of [6, 2]) {
+        const own = runInNewContext(`((x) => { const a = ${made}; return a; })(${x})`);
+        const args = params.map(({ value }) => (value.startsWith('<') ? own : value === '6' ? x : Number(value)));
+        const really = runInNewContext(script(x));
+        assert.ok(really > 0);
+        assert.equal(runInNewContext(`(${code})(...${JSON.stringify(args)})`), really, code);
+      }
+    });
 
 // #632: a handler made the function that reads `all.length`. `r` is a variable of the program.
 test('a variable that a made function reads is one place of the VM', { skip }, async () => {

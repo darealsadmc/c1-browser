@@ -8,6 +8,7 @@
 // inputs say how much of it is explained.
 import { chosenOf, isWayOut } from './equal-requests.js';
 import { begins, spend, untilLimit, withLimit } from './limit.js';
+import { sliceFrom } from './core.js';
 import { parsedJson } from './exact-json.js';
 import { CALC, isCode, isSame, OTHER, Ref, stepsOf } from './shadow.js';
 import { Taint, threadsOf } from './taint.js';
@@ -820,30 +821,223 @@ function choose(history, is, sent, which) {
   return constant ? cutAt(constant) : nearly;
 }
 
+// Does the calculations again that the core finds, each as soon as it is found: only one that gives what V8 had is a
+// line.
+// The core knows lines, objects and inputs by the order in which they were made. What it says comes through SAID of
+// src/core.js.
+class Again {
+  isUnsure;
+  #is;
+  #sent;
+  #which;
+  #lists = []; // Of each text or buffer that was looked at: { lines, inputs, bytes, all, named, objects }
+  #now;
+  #open; // The calculation that the core asked for last
+  constructor(is, sent, which) {
+    [this.#is, this.#sent, this.#which] = [is, sent, which];
+  }
+  made = (n) => this.#now.all[n];
+  begins() {
+    this.#now = { lines: [], inputs: [], all: [], named: new Map(), objects: new Map() };
+    this.#lists.push(this.#now);
+    return 0;
+  }
+  goesTo(n) {
+    return (this.#now = this.#lists[n]);
+  }
+  chooses(found) {
+    const { chosen, isUnsure } = chosenOf(found, this.#which);
+    this.isUnsure = isUnsure;
+    return found.indexOf(chosen) + 1;
+  }
+  #push(line, time, own = time) {
+    const { lines } = this.#now;
+    lines.push(Object.assign(line, { id: lines.length, time, step: Math.floor(own) }));
+    return 1;
+  }
+  #keep(line) {
+    this.#now.all.push(line);
+    return line;
+  }
+
+  line(line, v, time, own) {
+    this.#open = { line, v, time, own };
+    return this.#tried();
+  }
+  written(n, keys) {
+    this.#now.objects.get(this.made(n)).written = keys;
+    return this.#tried();
+  }
+  #tried() {
+    const { line, v, time, own } = this.#open;
+    try {
+      // With a value that nobody knows, a comparison could still give the right answer by chance.
+      if (line.args.some((a) => valueOf(a) === OTHER)) throw new Error('One of the values is not known');
+      const isJson = line.name === 'JSON.stringify' && typeof v === 'string' && line.args.length === 1;
+      line.v = evaluate(line, line.args.map(valueOf));
+      // One object that is complete can already make it right, and the others still have to be.
+      if (isJson && (this.#open.isIncomplete || line.v !== v)) {
+        this.#open.isIncomplete = true;
+        if (!this.#complete(line.args[0], parsedJson(v))) return 0;
+        line.v = evaluate(line, line.args.map(valueOf));
+      }
+    } catch (e) {
+      if (e instanceof NotKnown) return e.object + 2;
+      // The trace has this for a value that it does not hold, so there is nothing to compare with.
+      if (v === OTHER) line.isUnchecked = true;
+      line.v = OTHER;
+    }
+    if (!Object.is(line.v, v) && !isSame(line.v, v)) return 0;
+    return this.#push(this.#keep(line), time, own);
+  }
+  // Fields that were written in the code of a literal are not in the steps, but the JSON has them. Not for a field that
+  // was seen being written: its value would hide where it came from.
+  #complete({ s: line }, is) {
+    if (line?.op !== 'list' || line.kind || !is || typeof is !== 'object') return false;
+    const { number, written } = this.#now.objects.get(line);
+    if (!written) throw new NotKnown(number);
+    const first = Array.isArray(is) ? [] : {};
+    for (const [key, value] of Object.entries(is)) {
+      const mine = line.v[key];
+      if (mine === undefined && written.has(key)) return false;
+      if (mine === undefined) first[key] = value;
+      else {
+        const inner = line.changes?.get(key);
+        if (inner?.s?.op === 'list') this.#complete(inner, value);
+        first[key] = mine;
+      }
+    }
+    for (const key of Object.keys(line.v)) delete line.v[key];
+    Object.assign(line.v, first);
+    line.first = {
+      ...line.first,
+      ...Object.fromEntries(Object.entries(first).filter(([key]) => !line.changes.has(key))),
+    };
+    line.order = Object.keys(first);
+    return true;
+  }
+
+  // Gives the number of the input. One that was read before in the same way is the same.
+  input(name, v, { from, time }, isCall) {
+    const { all, inputs, named } = this.#now;
+    if (!named.has(name)) named.set(name, new Map());
+    const known = named.get(name);
+    const isKnown = known.has(v) && !Number.isNaN(v);
+    if (name && !isCall && isKnown) return known.get(v);
+    if (!isKnown) known.set(v, all.length);
+    inputs.push(this.#keep({ op: 'input', args: [], name, v, from, step: Math.floor(time) }));
+    return all.length - 1;
+  }
+
+  object(line, memory, time) {
+    try {
+      line.v = evaluate(line, line.args.map(valueOf));
+    } catch {
+      return 0;
+    }
+    return this.#object(line, memory, time);
+  }
+  list({ first, ...rest }, memory, time) {
+    const line = { op: 'list', args: [], first: Object.fromEntries(first), ...rest, changes: new Map() };
+    line.v = freshOf(line);
+    return this.#object(line, memory, time);
+  }
+  #object(line, memory, time) {
+    const { all, objects } = this.#now;
+    objects.set(line, { number: all.length });
+    if (memory) line.memory = memory;
+    return this.#push(this.#keep(line), time);
+  }
+  // Gives 2 when the object is changed, and something else came back than what V8 had.
+  changes(line, v, time) {
+    line.effect = true;
+    try {
+      line.v = evaluate(line, line.args.map(valueOf));
+    } catch {
+      return 0;
+    }
+    this.#push(this.#keep(line), time);
+    return v instanceof Ref || Object.is(line.v, v) || isSame(line.v, v) ? 1 : 2;
+  }
+  stores(args, time) {
+    const [object, at, value] = args.map(valueOf);
+    if (at === 'length' && object.length === value) return 0; // push() and pop() write it, and here it follows by itself
+    object[at] = value;
+    args[0].s.changes?.set(String(at), args[2]);
+    return this.#push(this.#keep({ op: 'store', args, effect: true, v: undefined }), time);
+  }
+
+  // `limit` is what the script compared with, and `end` the count with the `last` answer and not the one `before`.
+  ends(line, { op, end, last, before }, isLength, limit) {
+    try {
+      line.v = evaluate(line, line.args.map(valueOf));
+    } catch {
+      return 0;
+    }
+    const isEnd = CALC[op](end, line.v) === last && before !== last && (isLength || line.v === limit);
+    if (typeof line.v !== 'number' || !isEnd) return 0;
+    this.#keep(line);
+    return 1;
+  }
+  shows(n) {
+    const bytes = bytesOf(this.made(n).v);
+    if (bytes && this.#is(bytes)) this.#now.bytes = Uint8Array.from(bytes);
+    else if (bytes && this.#sent && bytes.length === this.#sent.length) this.#now.bytes = this.#sent;
+    else return 0;
+    return this.#now.bytes === this.#sent ? 2 : 1;
+  }
+}
+// The core has to say first what was written into this object.
+class NotKnown extends Error {
+  constructor(object) {
+    super();
+    this.object = object;
+  }
+}
+
 // The lines behind the text or the bytes that `is` accepts: { lines, inputs, result, to, text or bytes, pieces }, or
 // null when no script handed out such a thing. `sent` are the bytes that are looked for, if they are known. `pieces`
 // are those of src/taint.js, for the whole text.
 export function sliceOf(records, is, { thread, sent, limits, which } = {}) {
   const size = records.reduce((n, r) => n + (r.kind === 'Steps' ? r.fields.value.length : 0), 0);
   for (const t of thread ? [thread] : threadsOf(records)) {
-    const history = new History(records, t, is, limits);
-    const part = withLimit(
-      () => 'the calculations behind what was sent',
-      () => partOf(history, is, sent, which),
-      BEHIND,
-    );
+    let part = sliceInCore(records, t, is, { sent, limits, which });
+    if (part === undefined) {
+      const history = new History(records, t, is, limits);
+      part = withLimit(
+        () => 'the calculations behind what was sent',
+        () => partOf(history, is, sent, which),
+        BEHIND,
+      );
+    }
     if (part) return { ...part, thread: t, size };
   }
   return null;
+}
+/** The same for one thread as the core says it, or undefined if it does not. */
+export function sliceInCore(records, thread, is, { sent, limits, which } = {}) {
+  const again = new Again(is, sent, which);
+  const mine = records.filter((r) => `${r.process}:${r.stream}` === thread);
+  const part = withLimit(
+    () => 'a text that was handed out',
+    () => sliceFrom(mine, is, again),
+    limits,
+  );
+  if (!part) return part;
+  const { sources, ...rest } = part;
+  return { ...rest, lost: lostOf(sources, part.inputs), isUnsure: again.isUnsure };
+}
+// What the sources say and no input stands for: a sign that something is missing here.
+function lostOf(sources, inputs) {
+  const names = new Set(inputs.flatMap((i) => [i.name, ...i.from]));
+  return sources.filter((name) => !names.has(name));
 }
 function partOf(history, is, sent, which) {
   const best = choose(history, is, sent, which);
   if (!best) return null;
   const { slice, to, text, pieces, bytes, isUnsure } = best;
   const { lines, inputs, result, limits, decisions } = slice;
-  // What src/taint.js found and no input stands for: a sign that something is missing here.
-  const names = new Set(inputs.flatMap((i) => [i.name, ...i.from]));
-  const lost = [...history.taint.sources(slice.target).keys()].filter((name) => !names.has(name));
+  const lost = lostOf([...history.taint.sources(slice.target).keys()], inputs);
   const { odd, steps } = history.taint.shadow;
   for (const d of decisions) d.made_of = [...history.taint.sources(d.node).keys()];
   return {

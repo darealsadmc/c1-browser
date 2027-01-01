@@ -1,6 +1,6 @@
 //! What a VM held at every step: one step, what changed between two, a time line, the history of one value, where it
 //! came from and what became of it. Nothing is made before it is asked for, and a list is only read as far as it is
-//! shown. src/vm-view.js.
+//! shown.
 //!
 //! Steps count from 0 through all runs. A slot is `#17.3` for a cell of object 17, `#17` for all of it, or the name of
 //! a variable of the interpreter, such as `s0.4`, as it was in the run of that step. All texts can hold what a page
@@ -182,7 +182,7 @@ impl View {
             Val::Text(n) => quoted(all.texts.units(n)),
             Val::Number(n) if n == 0.0 && n.is_sign_negative() => "-0".into(),
             v => {
-                let text = all.texts.text_of(v);
+                let text = all.text_of_value(v);
                 all.written(text)
             }
         };
@@ -504,7 +504,7 @@ impl View {
     }
     /// Which step was going on at a step of V8, for what follows the values of the whole script. Nothing if other code
     /// of the page ran. A run stands still while one of its instructions calls something, so the innermost run is the
-    /// one that did it. `stepOf()` of src/vm-sent.js
+    /// one that did it.
     pub fn going_on(&self, at: f64) -> Option<usize> {
         let states = &self.moments.held().states;
         let n = states.step_at(at)?;

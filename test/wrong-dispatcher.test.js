@@ -4,9 +4,6 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
 import { caseNamed } from '../bench/benchmark/cases.js';
-import { unexplainedText } from '../src/against.js';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
 import { VmDesk } from '../src/vm-desk.js';
 import { programOf, vmOf } from './analysis.js';
@@ -79,9 +76,7 @@ for (const [how, end] of Object.entries({
 test('a VM whose result the script hands on is not accused', { skip }, async () => {
   const ways = ['vm(x)', '(() => vm(x))()', '[vm(x)][0]'];
   for (const end of ways) {
-    const reading = readingOf(
-      await chooseVm((await traceOf(`${PLAIN}\n(function (x) { return ${end}; })(5)`))[0], resultOf),
-    );
+    const { reading } = await vmOf((await traceOf(`${PLAIN}\n(function (x) { return ${end}; })(5)`))[0]);
     assert.doesNotMatch(reading.why.join(), PART, end);
   }
 });
@@ -151,9 +146,4 @@ test('a small loop behind the VM is not taken for it', { skip }, async (t) => {
     const view = await deskOf(await traceFile(t, source)).open();
     assert.equal(view.opcodes, 4, `${name}, the view`);
   }
-});
-
-test('formulas that leave steps open are counted', () => {
-  assert.equal(unexplainedText({ steps: 100, stepsExplained: 95 }), null);
-  assert.match(unexplainedText({ steps: 100, stepsExplained: 40 }), /only 40 of its 100 steps/);
 });

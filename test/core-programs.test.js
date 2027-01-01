@@ -2,7 +2,7 @@
 // and with others, and has to give what its VM gives.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { skip } from './core.js';
+import { skip } from './built-core.js';
 import { KINDS } from './one-instruction.js';
 import { readInCore } from './read-in-core.js';
 

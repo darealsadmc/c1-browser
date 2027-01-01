@@ -1,4 +1,4 @@
-//! A program as lines of code. The same as linesOf(), write() and what they call in src/decompile.js.
+//! A program as lines of code.
 
 use super::name_order::in_order_of_name;
 use super::names::{Is, Names};
@@ -234,7 +234,7 @@ pub fn lines_of(
 ) -> Vec<Line> {
     let printer = Printer::new(all, names);
     let main = functions[0].id;
-    let mut places = Places::new(all, HashSet::new(), shared.clone(), Box::new(|_, _, _| false));
+    let mut places = Places::new(all, HashSet::new(), shared.clone(), None);
     let about = interfaces(&mut places, &functions, main);
     let mut is_safe = Pops::of(places.all, functions.iter().flat_map(|one| &one.blocks));
     let mut lines = Vec::new();

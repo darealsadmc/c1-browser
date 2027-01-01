@@ -1,20 +1,16 @@
-// What core/src/formula says about keys and addresses is what src/always.js and src/counted-from.js say, for random
-// questions of the kind that junk code asks. C1_COUNT=<n> asks so many, C1_SEED=<n> others.
+// What is known of keys and addresses in formulas: whether two are always the same place, never, or nothing can say so.
+// Junk code asks such questions, and only an answer that holds for every value counts, not one that was always seen.
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import { test } from 'node:test';
 import { randomFrom } from '../bench/blind/random.js';
-import { alwaysSays, areSame, askPlace } from '../src/always.js';
-import { keptAddress, timesOf } from '../src/counted-from.js';
 import { num, text } from '../src/formula.js';
-import { programOf, skip } from './core.js';
+import { saysOf, skip } from './built-core.js';
+import { sameAsStored } from './stored.js';
 import { told } from './told-programs.js';
 
-const COUNT = Number(process.env.C1_COUNT ?? 1500);
-const SEED = Number(process.env.C1_SEED ?? 7);
+const COUNT = 1500;
+const SEED = 7;
+const asked = (f, a, b) => ({ f: told(f), a: told(a), b: told(b) });
 
 function maker(next) {
   const of = (list) => list[next(list.length)];
@@ -62,34 +58,74 @@ function maker(next) {
   };
 }
 
-test('keys and addresses are the same in Rust', { skip }, (t) => {
+test('random keys and addresses are told apart as they were', { skip }, () => {
   const all = Array.from({ length: COUNT }, maker(randomFrom(SEED).below));
-  const says = all.map(({ f, a, b }) => {
-    const from = timesOf(a);
-    return [alwaysSays(f), areSame(a, b), from.by, from.more, keptAddress(a), text(from.f), text(askPlace(a, b))]
-      .map(String)
-      .join(' ');
-  });
-  const folder = mkdtempSync(path.join(os.tmpdir(), 'c1-keys-'));
-  try {
-    const file = path.join(folder, 'keys');
-    writeFileSync(
-      file,
-      all.map((one) => JSON.stringify({ f: told(one.f), a: told(one.a), b: told(one.b) })).join('\n'),
-    );
-    const given = execFileSync(programOf('c1-compare'), ['keys', file], { encoding: 'utf8', maxBuffer: 1 << 28 });
-    const lines = given.trimEnd().split('\n');
-    const differ = says.flatMap((line, n) => (line === lines[n] ? [] : [[JSON.stringify(all[n]), line, lines[n]]]));
-    assert.deepEqual(differ.slice(0, 5), []);
-  } finally {
-    rmSync(folder, { recursive: true });
-  }
-  const answers = Map.groupBy(says, (line) => line.split(' ', 2).join(' '));
-  t.diagnostic([...answers].map(([answer, { length }]) => `${answer}: ${length}`).join(', '));
+  const answers = saysOf(
+    'keys',
+    all.map(({ f, a, b }) => asked(f, a, b)),
+  );
   for (const answer of ['true', 'false', 'null'])
-    for (const k of [0, 1])
-      assert.ok(
-        says.some((line) => line.split(' ')[k] === answer),
-        `${answer} at ${k}`,
-      );
+    for (const k of [0, 1]) assert.ok(answers.some((line) => line.split(' ')[k] === answer), `${answer} at ${k}`); // prettier-ignore
+  sameAsStored(
+    'keys',
+    all.map(({ f, a, b }) => asked(f, a, b)),
+    answers,
+  );
+});
+
+// ---- Small questions with answers that a person can work out
+const ANSWERS = { true: true, false: false, null: null };
+const sayOf = (f, a, b) => saysOf('keys', [asked(f, a, b)])[0].split(' ');
+const alwaysSays = (f) => ANSWERS[sayOf(f, num(0), num(0))[0]];
+const areSame = (a, b) => ANSWERS[sayOf(num(0), a, b)[1]];
+// Behind what is known of the first key stands its text and then the question, and a text can have spaces.
+const askPlace = (a, b) => sayOf(num(0), a, b).slice(5).join(' ').slice(text(a).length + 1); // prettier-ignore
+
+const v = ['var', 'v'];
+const masked = (a, mask) => ['&', a, num(mask)];
+const x = masked(['*', ['^', v, num(23)], num(31)], 65535);
+const isEven = (f) => ['===', ['%', f, num(2)], num(0)];
+
+test('an answer is known only if it holds for every value', { skip }, () => {
+  assert.equal(alwaysSays(isEven(['+', ['*', x, x], x])), true);
+  assert.equal(alwaysSays(['===', ['%', ['+', ['*', x, x], x], num(2)], num(1)]), false);
+  assert.equal(alwaysSays(['>', x, num(65535)]), false);
+  // One value of 65,536 says otherwise.
+  assert.equal(alwaysSays(['===', x, num(65535)]), null);
+  assert.equal(alwaysSays(['>', x, num(0)]), null);
+  // Only what the mask lets through is tried: an even mask gives even numbers.
+  assert.equal(alwaysSays(isEven(masked(v, 254))), true);
+  assert.equal(alwaysSays(isEven(masked(v, 255))), null);
+});
+
+test('nothing is said about a value without bounds, or about two of them', { skip }, () => {
+  assert.equal(alwaysSays(isEven(['+', ['*', v, v], v])), null);
+  assert.equal(alwaysSays(['===', masked(v, 1), ['var', 'w']]), null);
+  assert.equal(alwaysSays(['>=', masked(v, 7), masked(['var', 'w'], 0)]), null);
+  assert.equal(alwaysSays(num(1)), null);
+});
+
+test('two keys behind one value are apart for a number and for a text, or nothing is said', { skip }, () => {
+  const plus = (f, ...more) => more.reduce((sum, n) => ['+', sum, num(n)], f);
+  assert.equal(areSame(plus(v, 2, 1), plus(v, 2, 1)), true);
+  assert.equal(areSame(plus(v, 2, 1), plus(v, 2, 4, 2)), false);
+  assert.equal(areSame(v, plus(v, 1)), false);
+  // 3 and 3 for a number, "21" and "3" for a text.
+  assert.equal(areSame(plus(v, 2, 1), plus(v, 3)), null);
+  // 3 and 12 for a number, "12" and "12" for a text.
+  assert.equal(areSame(plus(v, 1, 2), plus(v, 12)), null);
+  assert.equal(areSame(plus(v, 1), plus(['var', 'w'], 1)), null);
+  assert.equal(areSame(num(4), num(4)), true);
+  // What names a place is its text.
+  assert.equal(areSame(num(4), num('4')), true);
+  assert.equal(areSame(num(NaN), num(NaN)), true);
+  assert.equal(areSame(num(-0), num(0)), true);
+  assert.equal(areSame(num(4), num('04')), false);
+  assert.equal(areSame(plus(v, 1), ['text', plus(v, 1)]), true);
+});
+
+test('a number and a text are asked for as names', { skip }, () => {
+  assert.equal(askPlace(v, ['text', ['var', 'w']]), text(['===', ['text', v], ['text', ['var', 'w']]]));
+  assert.equal(askPlace(num(4), ['+', num('4'), v]), text(['===', num('4'), ['+', num('4'), v]]));
+  assert.equal(askPlace(v, num(4)), text(['===', v, num(4)]));
 });

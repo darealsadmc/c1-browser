@@ -3,28 +3,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { compile } from '../bench/compile.js';
 import { programs } from '../bench/programs.js';
-import { chooseVm, noProgram } from '../src/candidates.js';
-import { lift } from '../src/lift.js';
-import { TooMuch } from '../src/limit.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
-import { TURNS, withTurns } from '../src/turns.js';
-import { wronglyRead } from './analysis.js';
+import { vmOf, wronglyRead } from './analysis.js';
 import { skip } from './hook.js';
-
-const run = (code) => (0, eval)(`${code}\nvm()`); // Our own code
-const LOOPS = {
-  while: 'let n = 0;\n  while (n < 9) {\n    n += 1;\n  }',
-  do: 'let n = 0;\n  do {\n    n += 1;\n  } while (n < 9);',
-  named: 'let n = 0;\n  loop1: while (true) {\n    n += 1;\n    if (n === 9) {\n      break loop1;\n    }\n  }',
-};
-for (const [name, body] of Object.entries(LOOPS)) {
-  test(`rounds of a loop are counted: ${name}`, () => {
-    const code = `function vm() {\n  ${body}\n  return n;\n}`;
-    assert.equal(run(withTurns(code, 9)), 9);
-    assert.throws(() => run(withTurns(code, 8)), { message: `${TURNS} 8 times` });
-  });
-}
 
 test('a program that goes round for ever is wrong, and not only slow', { skip }, async () => {
   const { code, seen } = programs.fnv1a;
@@ -38,23 +19,7 @@ test('a program that goes round for ever is wrong, and not only slow', { skip },
 test('a trace that is too much to follow ends with words, and every place is tried', { skip }, async () => {
   const { code, seen } = programs.md5;
   const [records] = await traceOf(compile(code, { seed: 3 }).source(seen));
-  assert.throws(() => lift(records, { limits: { seconds: 0 } }), TooMuch);
-  const { chosen, others } = await chooseVm(records, resultOf, undefined, { seconds: 0 });
-  assert.equal(chosen, null);
-  assert.ok(others.length && others.every((one) => !one.lifted && one.against.length));
-  assert.match(
-    noProgram({ chosen, others }).message,
-    /stopped at step \d+ of the trace, \d+ % of it: it takes more than 0 seconds/,
-  );
-});
-
-test('functions of a program that call themselves come to an end', () => {
-  const heads = ['const f1 = function (n) {', 'const f1 = (n) => { // takes n; gives a number'];
-  for (const head of heads) {
-    const code = `function vm(n = INPUT) {\n  ${head}\n    if (n < 2) return n;\n    return f1(n - 1) + f1(n - 2);\n  };\n  return f1(n);\n}`;
-    const of = (n) => code.replace('INPUT', n);
-    assert.equal(run(withTurns(of(5), 15)), 5);
-    assert.throws(() => run(withTurns(of(5), 14)), { message: `${TURNS} 14 times` });
-    assert.throws(() => run(withTurns(of(2 ** 32), 1000)), { message: `${TURNS} 1000 times` });
-  }
+  const { reading } = await vmOf(records, { megabytes: 1 });
+  assert.match(reading.state, /^(open|none)$/);
+  assert.match(reading.why[0], /stopped at step \d+ of the trace, \d+ % of it: it needs more than 1 MB/);
 });

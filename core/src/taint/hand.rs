@@ -65,6 +65,7 @@ impl At<'_, '_, '_> {
     fn put(&mut self, to: &[u16], argument: usize, path: &[Vec<u16>], of: Of, is_bytes: bool) {
         let mut pieces = self.pieces(of);
         let is_constant = pieces.iter().all(|piece| piece.from == Set::EMPTY);
+        self.history_hand(to, of, is_constant);
         let mut found = None;
         if let Wanted(Some(asks)) = self.t.wanted {
             let text: Vec<u16> = pieces.iter().flat_map(|piece| piece.text.iter().copied()).collect();
@@ -111,14 +112,17 @@ impl At<'_, '_, '_> {
             return;
         }
         let inside = |name: Vec<u16>| -> Vec<Vec<u16>> { path.iter().cloned().chain([name]).collect() };
-        if let Some(count) = self.count_of(v) {
+        if let Some(count) = self.chosen_count(v) {
             let length = self.length_of(v).map_or(Val::Undefined, |length| Val::Number(length as f64));
             let count = self.t.store.add(super::store::What::Picked, vec![count, count], length);
             self.put(to, argument, &inside(super::at::units("length")), count, false);
         }
         if self.view(v).is_some() {
             if let Some(told) = self.text_of(v) {
-                return self.put(to, argument, path, told.of, told.is_bytes);
+                let history = self.t.history.take(); // It knows the buffer already
+                self.put(to, argument, path, told.of, told.is_bytes);
+                self.t.history = history;
+                return;
             }
             let mut all: Vec<Of> = self.fields_of(v).into_iter().map(|(_, of)| of).collect();
             all.extend(self.rest(v, false));

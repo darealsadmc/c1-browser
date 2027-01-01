@@ -47,8 +47,8 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
 
 | View | One row is |
 | --- | --- |
-| Overview | numbers, activity over time, and the top of every other table |
-| Network | a request: time, status, host, path, type, sizes, duration, the function that asked, waterfall |
+| Overview | key numbers, requests over time by type, answers by code, durations, and the top of every other table with a bar behind the name |
+| Network | a request: code, method, host, path, state (a network error, still open, from the cache), type, sizes, duration, the function that asked, time, waterfall |
 | API | a browser API: calls, different values, last value, call sites, and where a value of it was recognised (`Goes to`). Opens every value and every call site |
 | Scripts | a script (also `eval`, blob, WASM) with every time it was compiled again, one compilation, a function, or a call between JavaScript and WASM. Opens source, SHA-256, what it used |
 | Code | a line of a script, laid out, with its line and column in the file and what was recorded at it |
@@ -62,22 +62,31 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
 | Breakpoints | where pages stop, what to be notified of, and what was hit |
 | Agents | what agents may do, sites they do not see, and every step they took |
 
-- `interface/grid.js` makes every table: rows of 22 px, only those in sight exist, a click on a head sorts, columns leave when the view is
-  narrow. `Columns`, or a right click on a head, switches columns on and off, also ones that are not there at first (`extra`); the edge of a
-  head changes its width. `interface/columns.js` remembers both for each table. `TSV` copies all rows with the chosen columns. `JSONL` copies the exact rows of `src/slice.js` for the chosen time: fixed fields and order, with the
+- `interface/grid.js` makes every table: rows of 24 px, every other one a little lighter, only those in sight exist, a click on a head sorts, columns leave when the view is
+  narrow. The button with three columns, or a right click on a head, switches columns on and off, also ones that are not there at first (`extra`); the edge of a
+  head changes its width. `interface/columns.js` remembers both for each table. The same menu has `Copy TSV`, all rows with the chosen columns, and `Copy JSONL`, the exact rows of `src/slice.js` for the chosen time: fixed fields and order, with the
   units and the window in the first line. The command `slice` gives the same.
 - Drag a stretch of time and press `Set A`, drag another one, and `Diff A → selection` lists what came, went and changed.
+- A request has a code and a network error apart, and both are said, the code first: `403 ERR_FAILED` (`answerOf` in `src/names.js`). Errors have
+  the names of Chromium (`src/net-errors.js`, made by `tools/net-errors.js` at an update of the engine); names of codes are the standard ones, as
+  a recording has only the number. Not known, and never guessed: why a request ended with `ERR_FAILED`, which Chromium writes when it refused
+  the answer to the page as well as when the page gave up; and requests that never reached the network, such as those a CSP stopped.
 - `src/parties.js` says whose host it is: first party, challenge, ads, analytics, delivery, or only third party. `party:ads` filters.
 - Numbers of calls are least numbers and carry `≥`: the engine writes its counter at the 1st, 2nd, 4th, 8th call. The last
   number follows a second later, and `calls_are` of the API rows says `exact` where it arrived; the sign does not follow that yet.
 - The tree holds functions that led to a recorded event. A function that asks the browser for nothing leaves no trace in a recording.
-- A right click on a row pins or mutes its host, script or function (`interface/pins.js`), for this site on this computer. Pinned ones are
-  buttons above the view. Muted ones are out of every view, and the bar says how many events that hides and shows them again.
+- A right click on a row pins or mutes its host, script or function (`interface/pins.js`), for this site on this computer. Pinned ones
+  stand first in the list of sources. Muted ones are out of every view, and the last line says how many events that hides and shows them again.
+  While the list is closed, both stand above the view.
 - Tabs (`interface/view-tabs.js`) hold several places of one recording: view, site, filter, time and what is open, each with its own way back.
   `t` makes one, `x` closes it; with Ctrl or the middle button a view or a row opens in a new one. The order of tables, the two runs of Diff and
   the step of the VM are the same in all tabs. The bar is hidden as long as there is one tab.
-- The navigator (`b`) has the code by host, script and function, or every file a page loaded by host and folder (`interface/file-tree.js`). A
-  script opens in Code, anything else as its last request. Scripts that were opened stay as tabs above the code.
+- The sources (`interface/sources-list.js`) stand below the views, one list with a find field (`g`): what was pinned, the hosts with their
+  folders and files (`interface/file-tree.js`), counted in requests, and the scripts with the functions that led to events
+  (`interface/navigator.js`), counted in events. A press on a host or a pin leaves only what belongs to it, beside what was typed; the second
+  press shows all again. The triangle opens without filtering. A script or function opens in Code, a file as its script or its last request.
+  The list is about the whole page and does not follow the filter. While events come it is made again once a second.
+  Scripts that were opened stay as tabs above the code.
 - A word of the code gets a name with the right button (`interface/code-panes.js`, `src/bindings.js`). It is shown wherever the same function or
   variable stands in this script, and a function has it in every view. The file is not changed: Copy and the offsets are those of the file.
 - What takes longer than a second says in the last line what it does, for how long, and can be stopped if it is a search, the reading of
@@ -87,13 +96,15 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
 - In the VM view the pointer on a value, or on what was sent, shows how it was made (`interface/provenance.js`, `interface/value-chain.js`):
   where it began and the operations up to it. Of a long way the middle is left out, with its number; a click opens the whole, as a tree
   (`interface/value-tree.js`): what went into an instruction stands below it, and the longest way goes on at the same depth.
-- Graph in the VM view (`interface/flow-graph.js`) draws the program by blocks (`src/vm-blocks.js`, `src/block-layout.js`). A line has the address,
+- Graph in the VM view (`interface/flow-graph.js`) draws the program by blocks (`core/src/view/blocks.rs`, `src/block-layout.js`). A line has the address,
   the opcode or its name, the operands and the effect; what the interpreter checked and never failed is only in its title. The number at a way
   is how often it was taken, and what never ran is dashed. A click on a line goes to the next step there, and the way that the open step took is
   marked. Drag moves, the wheel zooms. Letters are drawn when a block comes into sight.
 - The same menu marks a row of Network, Trace, Scripts or Hits with a colour and a short text (`interface/marks.js`, `interface/mark-menu.js`).
   Marks are lines of `C1 names.jsonl` and belong to the event or to the text of the script (`src/name-lines.js`, `src/known-marks.js`), so they
   are there in every copy of the recording. `mark:red`, `mark:odd` and `mark:*` filter by them. A marked event is never folded into another row.
+- The buttons of Network for what came back (`interface/answer-filter.js`) write `status:4xx`, `error:*` and the like into the filter field, beside
+  the kind that was chosen. A request with a code and an error counts in both.
 - The button beside the filter field shows the filter as rows (`interface/filter-panel.js`, `interface/filter-rows.js`): field, comparison,
   value and a switch. Both write the same filter; only a row that is off exists in the rows alone. Filters are kept there under names.
 - The menu of the columns of Network takes a field from inside the requests (`src/request-fields.js`): `query:id`, `header:x-kind`,
@@ -105,12 +116,17 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
   (`src/field-way.js`).
 - `Follow` in Agents opens what the last question of an agent was about, an event or a line of a script (`interface/follow-agent.js`). It does
   so for the live recording, not for kept ones and not for steps of a VM.
-- `interface/filter.js` is the filter field: `canvas`, `host:cloudflare`, `status:4xx`, `down:>10k`, `api:getParameter`, `script:54`,
+- `interface/filter.js` is the filter field: `canvas`, `host:cloudflare`, `status:4xx`, `status:403,5xx`, `status:none`, `error:ERR_FAILED`,
+  `error:*`, `down:>10k`, `api:getParameter`, `script:54`,
   `-type:font`, `"text with spaces"`, `host:=a.com` (that host and no other), `/regular expression/`.
   In quotes `\"` is a quote and `\\` a backslash; `host:\=x` has the text `=x`. All terms must fit. A term that cannot be understood marks the field, says why in
   its tooltip and is not used. An empty table names the filter, and an empty view lists how many events each term leaves alone.
-- The views stand in a list at the side (`interface/rail.js`): evidence, then tools. `m` folds it to icons, which is remembered; in the
-  sidebar it always is. A view gets its entry there when it exists.
+- The views stand in a list at the side (`interface/rail.js`), the tools below them. `m` folds it to icons and gives the sources the whole height
+  beside them, `b` closes the sources; both are remembered. Below 900 px only the icons are there. A view gets its entry there when it exists.
+- The last line has the recorder (a full disc records, a ring does not), the place in the table (`row 5 of 121`) and what can be done with the
+  recording. A view with several tables has no place there, and a table of 20,000 rows or more only says it for a row that was found before.
+- The bars are tools and no text: nothing in them can be marked, buttons keep the arrow as the pointer, and a field shows its edge under
+  the pointer and while somebody types. Digits have one width, and a number that grows moves nothing beside it.
 - A recording without CPU samples says `CPU not sampled` and is sorted by API calls. It never shows a column of zeros.
 - Code has one name in every view (`codeName` in `src/names.js`): file, line and column; `(inline):1:8336` for a script inside a page;
   `VM3` with its maker, `eval by make pack.js:1:1`, for one made at run time.
@@ -127,9 +143,12 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
   A name that looks packed itself has a row of its own, `name …`.
   A closed value that is a whole answer of the browser about itself, such as the picture of a canvas, has that reading as its first step.
   A value from storage or a cookie has not: the page put it there, so who made it stays unknown.
-- Below 900 px the host stands before the path in one column. Below 800 px the copies of a table are in its `Columns` menu.
+- Below 900 px the host stands before the path in one column.
 - A request (`interface/request-view.js`) shows what was sent beside what came back, below the list or beside it, one button to change.
-  Values, Caller, Time and General are the third group and open beside the two. Below 760 px of room the halves stand above each other.
+  Method and answer are two labels beside the whole address, which wraps. `Copy as` has the address, the commands and the event as JSON.
+  Values, Caller, Time and General are the third group and open beside the two. A half with nothing in it is narrower; the edge between
+  them can be dragged, with one size for two full halves and one for an empty half. The form of a body is chosen at the end of the line of its tabs.
+  Below 760 px of room the halves stand above each other.
 - A body (`interface/body-view.js`, data in `src/body-forms.js`) is read as JSON, tree, form, code, text, hex, picture or decoded, which is
   the body with base64, percent signs and texts inside texts opened. The worker lays it out for the width of the pane. The field finds
   text, `/pattern/` and paths such as `$.context.userAgent`, and the line below says the path under the pointer. Above it stand the
@@ -147,6 +166,7 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
   bytes that came; `≥` stands there where nobody knows how many are missing. `none` is an answer without a body.
 - The small pictures in the rows of Network (`interface/small-pictures.js`) are asked for one after the other, for rows in sight only.
   Below 500 px only the sign `≠` stands there, and its title says the rest.
+  An image keeps the place of its picture until it is known that there is none to draw.
 - `Bytes` in a body, or `Marked text to Bytes` in Ctrl+K, opens the tool of that name (`interface/bytes-view.js`, `src/byte-chain.js`). A
   chain is a line of text such as `base64 | inflate | json`, with the result of every step below it, and is kept under a name on this
   computer. Block ciphers are missing.
@@ -197,14 +217,20 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
   - A value opens with what made it, down to readings and constants, what it went into, and all it was.
   - `,` and `.` go one step, `<` and `>` to the last and next time at this address. A row of the program goes to its next step.
   - The page cannot make such a recording by itself yet. Up to 5,000 cells and 500 rows of an origin are shown.
-- Selection has one colour, rows have no lines between them, and everything begins 12 px from the edge.
-- The strip above the view is the whole visit. Dragging picks a range. A click goes to a moment: every view then shows what had happened by
+- The chosen row is orange with white in it, a chosen line of code only tinted, so that it keeps its colours. An open tab has orange text. Nothing
+  else is orange. Rows have no lines between them but stripes, and everything begins 12 px from the edge.
+  A mark that a person put on a row stays beside the orange.
+- The chart above the view is the whole visit (`TimeColumns` in `interface/charts.js`, its numbers in `interface/time-columns.js`). A column
+  stands for 1, 2, 5, 10 ms and so on, and keeps that while a site goes on until the visit is twice as long. Arrows lead from column to
+  column, with Shift they take more than one, and Enter picks. In Network and the Overview the columns are requests by type, and a press
+  picks the time of a column; `Esc` shows all again.
+- Dragging picks a range. In the other views a click goes to a moment: every view then shows what had happened by
   then, and the trace shows the rest paler. `,` and `.` go one event back and on, among those that pass the filter.
 - A page that stops is shown with its variables. They open like in DevTools, without running the page's code. F8 goes on, F10 goes to the
   next recorded call. `Replay to here` on an API call opens a window that stands at that call, see [STEPPING.md](STEPPING.md).
 - From 900 pixels on there is room for more panes, each with an edge to drag (a double click gives the first size back), and remembered on
-  this computer: the navigator (`b`) with the hosts of a page, their scripts and the functions that led to events, and the code pane (`c`).
-  `g` goes to a function or script by its name. `interface/layout.js` keeps the sizes, `interface/navigator.js` makes the tree.
+  this computer: views and sources at the side (220 px, 180 px to 40 % of the window), details or a request, and the code pane (`c`).
+  `interface/layout.js` keeps the sizes.
 - Diff (`src/run-diff.js`) compares two visits of this recording, or one of them with a kept recording or a file. Every thread is lined up by
   itself: first calls from the same line of code, then calls of the same name. `First value` goes to the first call that gave something
   else, `First path` to the first call that only one run made. Clocks, random numbers and the mouse differ in any two runs, so they are
@@ -220,9 +246,9 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
 - Search (`Ctrl+Shift+F`, with what is marked) runs in the worker (`src/search.js`). It gives other work a turn every 12 ms, and a new question
   ends the old one. The filter, the site and the chosen time hold for it too.
 - Keys: `Ctrl+K` go to, `[` and `]` back and forward, `/` filter, up and down or `j` and `k` rows, `Esc` close, `1` to `9` the first nine views, `c` the
-  code pane. In the Code view `Ctrl+F` search, `n` and `p` next and last recorded place.
+  code pane, `b` the sources, `g` their find field, `m` the views as icons. In the Code view `Ctrl+F` search, `n` and `p` next and last recorded place.
 - Requests copy as cURL for bash, cmd or PowerShell or as `fetch`, with their cookies and the whole body. When a part of the body was not
-  recorded, or a shell cannot hold it, the button says so and copies nothing (`interface/copy.js`, `interface/copy-windows.js`,
+  recorded, or a shell cannot hold it, the line of the menu says so and copies nothing (`interface/copy.js`, `interface/copy-windows.js`,
   `src/whole-upload.js`). Bytes are shown as a hex dump.
 - Code without an address is named like in DevTools, `VM70:2:5`. Scripts Brave itself runs in a page are left out; `world:` shows them.
 
@@ -233,7 +259,11 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
 - `src/tokens.js` splits JavaScript into tokens without a parser, `src/code-layout.js` puts them on lines. It only adds spaces and line ends and
   never changes, drops or orders anything, so every character on the screen has its place in the file. The number before a line is
   `line:column` in the file. A script of 1.3 MB takes about 0.2 s, in the worker. `As is` shows the text of the file, with long lines cut.
-  Code that already has short lines opens like that.
+  Code that already has short lines opens like that, and folds at its own brackets. Thin lines mark the steps lines are moved in, as wide as
+  the file has them.
+- `src/html-layout.js` does the same for a page or other markup in a body: an element on a line of its own, its contents further in, its
+  scripts, styles and JSON laid out as what they are. It is only for reading. What the browser made of the page is not in it, and no answer
+  uses it.
 - `src/code-marks.js` finds what was recorded at a character. Underlined with a colour: a call of the browser, with its last value and the least
   number of calls behind the line; it opens the event. Underlined in grey: a function was called there, and `→ name` goes to it. `← name` at a
   function says who called it and opens its callers. All of it follows the filter and the chosen time.
@@ -277,7 +307,15 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
   allows nothing but its own files and Brave's fonts.
 - **C1 does not watch itself.** Pages of the browser itself are not recorded.
 - **Every number in a chart is also in a list or a table.**
-- **Chart colours are fixed per kind** (`--run`, `--take`, `--send`, `--store`, `--message`) and are never used for text.
+- **Chart colours are fixed per kind** (`--run`, `--take`, `--send`, `--store`, `--message`) and per type of a request (`--type-page` and so
+  on), and are never used for text. The colours of what went wrong are used for nothing else.
+- **Every colour stands in `:root` of `style.css`**, for light and dark, and nowhere else. `test/colours.test.js` computes that text has a contrast of 4.5
+  on all it stands on and a mark one of 3, and that what has to be told apart is so for people who see no red, green or blue.
+- **What a part of a text is there for has one colour everywhere** (`--syn-…`, given by `interface/syntax.js`): names, texts, numbers,
+  constants, words of the language, calls, and brackets by depth, in code, bodies, headers, addresses, bytes and what a VM does. An address
+  in a text is underlined, and a press filters Network for it.
+- **A colour never says something alone.** `data-state` on a request gives its mark a shape (`1xx 2xx 3xx 4xx 5xx error pending unfinished`), and the
+  code or a word stands beside it. Only what went wrong has coloured digits.
 
 ## Working on it
 

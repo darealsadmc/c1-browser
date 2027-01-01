@@ -156,7 +156,8 @@ What it does **not** do:
 - What a page puts into the Cache API is known when the page made it itself, with `new Response(text)`, and when the call names the address of an
   answer of the network that is JSON or plain text: `cache.add('/me')`, `cache.put('/me', response)`. Where only objects are given, a browser before
   build 53 does not say which answer it was. Code, pages and pictures in a cache are no secrets. What an earlier visit put there is known
-  since build 53 as soon as the page reads it with `text()`, `json()`, `arrayBuffer()` or `bytes()`; through `body` or `blob()` it is not.
+  since build 53 as soon as the page reads it with `text()`, `json()`, `arrayBuffer()` or `bytes()`, and since build 54 through `body`, `textStream()`
+  and `blob()`.
 - Of the calls to IndexedDB and to a cache, a browser before build 53 records only the 1st, 2nd, 4th, 8th and so on. What the others put there is
   not known.
 - A session keeps what its pages stored, so that it stays hidden when its recording is deleted. That holds for what `capture` and `import` saved
@@ -222,7 +223,7 @@ that read the same from the browser, VMs with the same handlers, and the names o
 A function is known by two digests of its plain form (`src/plain-code.js`), which is the same whatever its variables are called and whichever
 way a minifier wrote it: `exact` has its constants and names of properties, `form` has neither. When no digest fits, the function with the
 most statements in common is named, with the share and the structure of the statements that only one of them has. A share of 100 with another
-digest means that the same statements work on other variables. VMs are compared by what their handlers do (`src/same-handlers.js`); a VM is
+digest means that the same statements work on other variables. VMs are compared by what their handlers do (`core/src/view/same_handlers.rs`); a VM is
 in the index once `vm` was asked about it. Scripts written anew are found by what they read from the browser: at least 5 different readings,
 and 60 % of all in common.
 
@@ -321,7 +322,7 @@ whether somebody else's name is right. All agents and people of one data folder 
 - The words come from an agent that may have read a hostile page, so they are marked like text of a page (`untrusted_note`).
 
 **The next version of a script.** A handler is known again by its formulas, without the names of places and numbers of opcodes
-(`src/same-handlers.js`). The name goes over only if at least 70 % of the smaller VM's handlers, and at least 5, are the same, if exactly one
+(`core/src/view/same_handlers.rs`). The name goes over only if at least 70 % of the smaller VM's handlers, and at least 5, are the same, if exactly one
 handler in each version does this, and if it uses the same parts of the VM as the others say. Otherwise `opcodes` lists it under
 `not_carried` with the reason. A function is known again when the same text of at least 40 letters stands exactly once in
 the other script, or exactly one function there does the same with other names for its variables (`src/same-function.js`).

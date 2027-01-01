@@ -1,4 +1,4 @@
-//! The part of a return that belongs to the caller. The same as src/frame-returns.js.
+//! The part of a return that belongs to the caller.
 
 use crate::flow::{Block, End, Function, Id, Statement};
 use crate::formula::kind::Kind;

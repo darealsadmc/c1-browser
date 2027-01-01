@@ -1,8 +1,13 @@
-# What the Rust walk was taken from
+# What the Rust was taken from
 
-`core/src/walk` follows JavaScript, which stays the reference until both agree in every test and in the benchmark. When
-one of these files changes, the Rust file beside it has to follow, and this table with it. `git log <commit>..HEAD --
-<file>` says what is still to come.
+The analysis of a VM was written in JavaScript first and then in Rust. This file is the record of that move: which file
+came from which, how both were compared, and what the comparisons did not show. The JavaScript of it is gone. Its files
+last stood in the repository at commit 2f5ef49a: `git show 2f5ef49a:src/lift.js`. So did the tests that compared both
+sides and are named here, and `core/src/walk/helped.rs`, which only they used.
+All of them ran a last time on 2027-01-01 on the newest core, with its repairs switched off: 293 tests, no difference.
+
+What a change of the core is judged by now stands in `PLAN.md` under Decisions, "Who judges the core once the
+JavaScript is deleted". `src/shadow.js` and the files it needs still follow values where there is no core.
 
 | Rust | JavaScript | Commit |
 |---|---|---|
@@ -29,7 +34,7 @@ one of these files changes, the Rust file beside it has to follow, and this tabl
 | `taint/bytes.rs` | `src/taint-bytes.js` | the commit that adds this line |
 | `taint/lists.rs`, `ordered.rs` | `src/taint-lists.js` | the commit that adds this line |
 | `taint/names.rs`, `promises.rs`, `parts.rs` | `src/taint-names.js`, `src/taint-promises.js`, `src/text-parts.js` | the commit that adds this line |
-| the others in `taint/` | the rest of `src/taint.js`, without `explain` and `targetOf`, which `src/source-slice.js` uses | the commit that adds this line |
+| the others in `taint/` | the rest of `src/taint.js` | the commit that adds this line |
 | `taint/origins.rs` | `src/put-by.js`, and `textIn`, `readsIn` and `kidsOf` of `src/taint.js` | the commit that adds this line |
 | `taint/vm.rs` | `Makers` of `src/sent-by-caller.js` and how it watches | the commit that adds this line |
 | `walk/whole.rs` | nothing: one question for the whole way, where `src/core.js` asked three | |
@@ -40,6 +45,7 @@ one of these files changes, the Rust file beside it has to follow, and this tabl
 | `opened.rs`, `view/asked.rs` | nothing: a VM that stays open in the core, `vmOf` of `src/vm-recording.js` did it with objects | |
 | `taint/around.rs` | `sentByCaller` of `src/sent-by-caller.js` | the commit that adds this line |
 | `walk/who_put.rs`, `writers.rs`, `shown_bytes.rs` | `src/who-put.js`, and of `src/links.js` and `src/link-bytes.js` what that asks for | the commit that adds this line |
+| `taint/history.rs`, `slice.rs` | `History`, `Slice` and `choose` of `src/source-slice.js`, without doing a calculation | the commit that adds this line |
 
 `src/bytecodes.js`, `src/literal-contents.js` and `src/standard.js` are not written again: `src/core.js` puts what they
 say into the tables that the core reads.
@@ -55,8 +61,9 @@ the names and the pointers, `src/in-core.js` is the other side of it, and `src/c
 answers of `walk/search.rs`. `follow` of `src/taint.js` asks it in the same way, `taint/follow.rs` answers, for the verb
 `taint` and for what the page did with the values of a VM (`src/vm-sent.js`). `followInCore` is for those who want more:
 `src/payload.js` which function put each field into a text that was sent, `src/sent-by-caller.js` what the code around a
-VM sent of its values. The steps of the trace are handed over in
-pieces (`walk/host.rs`), and after each piece the walk says how far it is and asks whether to go on.
+VM sent of its values. `sliceOf` of `src/source-slice.js` asks for the calculations behind a text that was sent,
+`taint/slice.rs` answers. The steps of the trace are handed over in pieces (`walk/host.rs`), and after each piece the walk
+says how far it is and asks whether to go on.
 
     cargo build --release -p c1-core-wasm --target wasm32-unknown-unknown
 
@@ -67,8 +74,7 @@ core. Both searches in JavaScript are there for a time only. They go when nothin
 
 - the rules of chrome://c1 forbid WASM until build 53 (`test/page-core.test.js` waits for it);
 - c1-core.wasm is not there, or it is of another version than `src/`;
-- `findDispatch` with `limits`, which only a test asks for, and `follow` with them;
-- `follow` for `src/source-slice.js`, which watches it.
+- `findDispatch` with `limits`, which only a test asks for, and `follow` with them.
 
 Where a walk is stopped or finds no room, the search for a dispatcher works out what it saw until then, as in JavaScript.
 JavaScript begins once more after it found no room, since it can collect garbage. The core does not: its memory never gets
@@ -90,6 +96,13 @@ where the JavaScript calculates:
 line. Both are compared on random programs by `test/core-flow.test.js`, and `test/flow-runs.test.js` runs such programs
 before and after they are made shorter, so that a fault which both have is seen as well. The frames of calls
 (`core/src/flow/frames`) have the same two tests: `test/core-frames.test.js` and `test/frame-runs.test.js`.
+`core/src/flow/by_place.rs` finds statements by the places that they name. An index that takes two views of the same bytes
+for two places is found by `test/same-bytes.test.js`. Two things are shown by no test: that a block goes on alone after 20
+rounds (only longer code would come out), and the time that it takes.
+What one instruction does with two views of the same bytes is no part of the JavaScript: a read through another view
+behind a write is a step in its turn (`shows_in_views` and `rewrites_views` in `core/src/walk/lift/writes.rs`).
+`test/same-bytes.test.js` has a case for each way in which that can go wrong, `test/same-bytes-random.test.js` makes
+instructions with four views at random and compares what they give for other inputs.
 
 `core/src/loops` takes `src/unroll.js` and `src/buffers.js` whole. `test/core-loops.test.js` compares both on random
 instructions, `test/unroll-runs.test.js` runs such instructions with and without their loops. C1 does not use it yet.
@@ -283,6 +296,17 @@ which values the functions of a VM made, for a lift that says which of them carr
 with the JavaScript from before on random programs and on VMs of `bench/compile.js`. `MOST_NODES` (200,000 values behind
 one field) and `MOST_LAYERS` (1,000 texts in each other) change an answer as they did there.
 
+`taint/history.rs` keeps what happened to values and objects, and `taint/slice.rs` finds which calculations made a text or
+bytes, in which order, and how each is done. It does none of them: the host does every one again with real values (`Doer`
+of `walk/host.rs`, `Again` of `src/source-slice.js`), since a calculation only counts when V8 gives the recorded value
+again, and no arithmetic written in Rust would show that. A host that does none gets words for why there is no answer.
+`test/core-slice.test.js` compares both on random programs, on hashes and ciphers, and on the same ones inside of a VM:
+every line with its step, inputs, ends of loops and decisions. `LONGEST` (200,000 calculations), `MOST_LOOPS` (50 loops in
+each other at one place) and `MOST_BYTES` (12 buffers that are looked at) change an answer as they did there.
+
+In the answers a value that is no object is told as it is. An object, and what the trace does not hold, is "not kept", and
+never `undefined`, which a script can have as well.
+
 BigInts are followed as all other values. `test/core-follow.test.js` compares programs with them in texts, keys, typed
 arrays and calculations, and random ones of `test/walk-programs.js`. It needs the V8 test program of build 53 for that, and
 says so when it has another one.
@@ -336,7 +360,8 @@ of a handler they are the same. It was seen at a place that no VM has, where a s
 ## How they are compared
 
 `test/core-walk.js` makes one number of every call of an eye on both sides, with the whole formulas and all values in
-them. `test/core-decoders.test.js` and `test/core-dispatcher.test.js` compare all that the two searches give.
+them. `test/core-decoders.test.js` compares all that the search for decoders gives, and `test/places-of-vms.test.js` holds
+the other one against twelve kinds of interpreters whose steps are known.
 `node bench/core-walk.js FILE` does the first for a recorded trace and prints only counts, the eye and the step of the
 first difference, time and memory. The way `as for sources` also has the eyes that only `src/taint.js` asks for: `caught`,
 `runsWith`, `oneOf`, `isShared`, `isAsked` and `everyRead`, and which list was passed entry by entry.
@@ -450,7 +475,16 @@ Some faults are repaired in Rust only, since the JavaScript is not repaired any 
 these repairs off, and the programs that are compared with the JavaScript do that, so any other difference still shows.
 `test/core-repairs.test.js` tests them switched on. Until now: what a function of the language makes of a list that holds
 an input (#621), what it takes out of such a list (#637), a text that a template makes of an input (#624), `from()`,
-which makes a new list (#623), and a variable of the program that a made function reads, which had two places (#632).
+which makes a new list (#623), a variable of the program that a made function reads, which had two places (#632), what a
+function of the script makes of constants, which counted as an input (#636), and what stands behind an early `return`
+that hangs on an input, which counted as said by the code: then a number that is right for the recorded input alone stood
+in the program. And what functions of the language left in a list before the VM began, with its length, which nobody
+knew: then no program was found, or the length was a number that is right for the recorded input alone.
+
+Of 60 faults that were planted in these repairs and in `view/held.rs` 55 were shown. The other five change nothing that
+was found: a source that is over is left out a second time by whoever reads it (two of them), what was asked before is
+only kept longer for a trace that is walked again, a function of the script that gives a list is followed write by write
+with or without the repair, and a scope gets its name in the program from `passes.rs` as well.
 
 `values-before`, what variables hold before a run, is compared there as well: of 18 planted faults 16 were shown, and
 the other two cannot change an answer.
@@ -594,9 +628,9 @@ ways of all of them belong to one program. `test/core-more-ways.test.js` compare
 `core/src/walk/who_put.rs` says who put a value into an object of a VM when none of its instructions did. It walks
 through the trace once more with plain values and answers all questions together (`questions` takes them from the states
 of a lift). Entries of lists are kept for all lists, because `splice` hands them on, and names only for the objects that
-are asked about. `test/core-who-put.test.js` compares every read of random programs and every question of the VMs of the
-benchmark with `src/who-put.js`, and holds what is certain against a walk that knows nothing of both. It differs on
-purpose:
+are asked about. `test/core-who-put.test.js` has scripts whose right answer was set by hand, and holds every read of
+random programs and every question of the VMs of the benchmark against a walk that knows nothing of it,
+`test/link-judge.js`. It differs from `src/who-put.js` on purpose:
 
 - It counts single steps. `src/who-put.js` counts rows of them, and can answer with a read of the next step of the VM.
 - An object that was first seen after an unknown call was not changed by it.
@@ -610,8 +644,24 @@ purpose:
 
 `core/src/taint/around.rs` says what the code around a VM sent of what the VM gave it, from the lift that is in memory.
 `told` writes it as `src/purpose.js` and `src/vm-verbs.js` read it, with what the host says when it stopped the walk.
-`test/core-around.test.js` compares it with `src/sent-by-caller.js`. The V8 test program has no cookies and no requests, so
-which names count as those is only tested by themselves.
+`test/core-around.test.js` has scripts that send what the VM gave them or something else, each with what it has to say.
+The V8 test program has no cookies and no requests, so which names count as those is only tested by themselves.
+
+What `core/src/taint` says differently from `src/taint.js`, because it was repaired after the move.
+`test/core-sources.test.js` has a case for each, and the comparing tests leave such programs out (`isSameInBoth` of
+`test/core-follow.js`) or accept that Rust says more (`saysMore`):
+
+- An object that a reading chose stays one that it chose, whatever way it goes before something is written into it.
+- `Object.defineProperty(o, 'a', { enumerable: false })` leaves the value as it is.
+- `NaN` and `Infinity` are constants, as long as the page has not put something else there.
+- How long a buffer is, and a copy of it, hangs on the reading that said so.
+- What the function of `Array.from(text, f)` was told last hangs on how long the text or the list is.
+- The place that `replace()` tells its function hangs on the letters before it and on what was found, of a pattern on
+  the first letter.
+- `BigInt()`, `BigInt.asIntN()` and `BigInt.asUintN()` pass on what they are given and are no sources.
+- `f(...a, b)`, `new F(...a, b)` and `list.push(...a, b)` are calls like any other. Of a list of which each entry is known,
+  the function got the entries.
+- `taint/slice.rs`: a call that changes a list and gives a value, such as `const a = l.shift()`, is made once and not twice.
 
 ## What C1 shows of a program
 

@@ -1,5 +1,5 @@
-//! Whoever asks for a walk: a page, Node or a test. It has the steps of the trace and hands them over piece by piece, so
-//! that a long trace is not in memory twice, and it decides whether the work goes on.
+//! Whoever asks for a walk: a page, Node or a test. It has the steps of the trace and hands them over piece by piece,
+//! so that a long trace is not in memory twice, and it decides whether the work goes on.
 
 use crate::taint::origins::Fields;
 use std::rc::Rc;
@@ -19,6 +19,10 @@ pub trait Host {
     fn ended(&self) -> Option<String> {
         None
     }
+    /// Whether somebody asked for that end, and no limit did. Then nothing new is begun.
+    fn is_stopped(&self) -> bool {
+        self.ended().is_some()
+    }
     /// What searches with a pattern that core/src/regexp.rs does not know. A host without JavaScript has nothing.
     fn finder(&self) -> Finder {
         |_, _, _, _| None
@@ -27,7 +31,13 @@ pub trait Host {
     fn asker(&self) -> Option<Asker> {
         None
     }
+    /// What does calculations again. A host without JavaScript has nothing.
+    fn doer(&self) -> Option<Doer> {
+        None
+    }
 }
+/// Does a calculation again with real values, as slice.rs of core/src/taint writes it down, and says what came of it.
+pub type Doer = fn(&[u8]) -> u32;
 /// The fields of a text that goes to this place, if it is one whose origins are wanted. `is_bytes`: a letter for each
 /// byte. `is_constant`: no reading is in it.
 pub type Asker = fn(to: &[u16], text: &[u16], is_bytes: bool, is_constant: bool) -> Option<Fields>;

@@ -203,8 +203,8 @@ impl OwnConstants {
             *self.ages.entry(scope).or_insert(newest as f64 + 0.5)
         }
     }
-    pub fn write(&mut self, s: &mut State, given: &mut Given, node: N, of: N, key: N) {
-        let (of, key, v) = (s.v(of), s.v(key), s.v(node));
+    pub fn write(&mut self, s: &mut State, given: &mut Given, node: N, of: N, at: N) {
+        let (of, key, v) = (s.v(of), s.v(at), s.v(node));
         let in_scope = scope(s, of);
         if let Some(doubt) = self.doubt(s, node, of, key) {
             let doubt = doubt as usize;
@@ -237,7 +237,12 @@ impl OwnConstants {
         if let Some(id) = object(s, of) {
             // One calculated value, or one that was given, and it is no table of constants.
             let is_value = is_plain(v) || v.is_nothing();
-            if is_name && is_value && (given.is_chosen(id as f64) || !Self::is_constant(s, given, node)) {
+            let is_chosen = given.is_chosen(id as f64);
+            // An entry at the end can have made the list longer, and that is the constant of a list.
+            let is_last = matches!((s.length_of(of), key), (Some(length), Val::Number(n)) if n + 1.0 == length);
+            let is_longer = is_last && crate::repairs::are_on() && (is_chosen || !Self::is_constant(s, given, at));
+            let is_iterator = s.iterated.is_iterator(id); // It goes on with each next()
+            if is_longer || is_iterator || (is_name && is_value && (is_chosen || !Self::is_constant(s, given, node))) {
                 self.objects.never(id);
             } else {
                 self.objects.wrote(id, s.steps);

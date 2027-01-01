@@ -1,7 +1,6 @@
-//! Whether a decompiled program does what its script does with inputs that nobody recorded: `tryNewInputs` of
-//! src/trial.js. Both run in the V8 test program with the same changed inputs, and what the function of the interpreter
-//! gives is compared. An input that leads to code which the recording does not hold stops the program: that is counted,
-//! and says nothing.
+//! Whether a decompiled program does what its script does with inputs that nobody recorded: Both run in the V8 test
+//! program with the same changed inputs, and what the function of the interpreter gives is compared. An input that
+//! leads to code which the recording does not hold stops the program: that is counted, and says nothing.
 //!
 //! A trial finds what is wrong for one of its inputs. What is wrong only in a small range that none of them meets stays
 //! unseen, so an agreement is no proof.
@@ -245,7 +244,7 @@ impl Trial<'_> {
         }
         let peeled = self.peeled(all, &self.made.bare, Asked::Unseen);
         self.made.taken.names = peeled.names;
-        match peeled.unknown.is_empty() {
+        match peeled.unknown.is_empty() && peeled.unsized_lists.is_empty() {
             true => Ok(()),
             false => Err(not("the program holds something that is not in the recording")),
         }
@@ -294,7 +293,7 @@ impl Trial<'_> {
         // Without what each parameter was, or `undefined` could not be given.
         let code = with_turns(&self.made.bare, rounds);
         let peeled = self.peeled(all, &code, Asked::Stops(&held));
-        if !peeled.unknown.is_empty() {
+        if !peeled.unknown.is_empty() || !peeled.unsized_lists.is_empty() {
             return None;
         }
         let params = self.made.taken.params.iter().zip(&peeled.args);

@@ -1,6 +1,6 @@
-//! What a VM is for, judged by what its program uses of the browser. A protection reads what tells browsers apart, mixes
-//! it and sends it; a game or an emulator draws and listens for keys; other programs only calculate. The same as
-//! src/purpose.js, with the groups of src/engine.js.
+//! What a VM is for, judged by what its program uses of the browser. A protection reads what tells browsers apart,
+//! mixes it and sends it; a game or an emulator draws and listens for keys; other programs only calculate. The groups
+//! of APIs are those of src/engine.js.
 
 use super::browser::BrowserUses;
 use super::out::{Out, Record};
@@ -187,11 +187,12 @@ pub fn purpose_of(
     };
     Purpose { purpose, reasons, uses }
 }
-/// Without `around`, which whoever asks has already
-pub fn told(one: &Purpose) -> Out {
+/// `around`: what the code around it sent, if the program itself sent nothing
+pub fn told(one: &Purpose, around: Option<Out>) -> Out {
     let uses = one.uses.iter().map(|(api, [reads, calls], group)| {
         Record::default().with("api", &api[..]).with("group", *group).with("reads", *reads).with("calls", *calls)
     });
     let reasons = Out::list(one.reasons.iter().map(|one| &one[..]));
-    Record::default().with("purpose", one.purpose).with("reasons", reasons).with("uses", Out::list(uses)).into()
+    let told = Record::default().with("purpose", one.purpose).with("reasons", reasons).with("uses", Out::list(uses));
+    told.with_some("around", around).into()
 }

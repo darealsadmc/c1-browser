@@ -7,7 +7,14 @@ import { algorithmsIn } from '../src/algorithms.js';
 import { num } from '../src/formula.js';
 import { ALGORITHMS, programsOf } from './algorithm-programs.js';
 import { SAMPLES } from './algorithm-samples.js';
+import { skip } from './built-core.js';
+import { namedByCore } from './named-by-core.js';
 
+/** Who names them: the core in JavaScript VMs, src/algorithms.js in WASM */
+const WAYS = {
+  'the core': { skip, named: namedByCore },
+  WASM: { named: (programs) => programs.map(({ functions, initial }) => algorithmsIn(functions, initial)) },
+};
 const COUNT = Number(process.env.C1_COUNT ?? 12);
 // The search for the key of a changed cipher takes the longest by far.
 const countOf = (name) => (/^X?TEA/.test(name) ? Math.ceil(COUNT / 3) : COUNT);
@@ -33,41 +40,48 @@ const isBefore = ({ style, inputs }, found, name) =>
     .every(({ compared }) => /letters/.test(compared) && parseInt(compared) < inputs.s.length);
 const isCertain = (found, name) => surest(found, name) && (name !== 'MurmurHash3, 32 bit' || surest(found, FINAL));
 
-for (const name of Object.keys(ALGORITHMS)) {
-  test(`${name} in many forms`, () => {
-    const wrong = [];
-    const count = { right: 0, changed: 0, found: 0, shapes: 0 };
-    for (const program of programsOf(SEED, countOf(name), name)) {
-      const { seed, isShape, isChanged, isSame, hasRun, isMixed, style } = program;
-      const isOther = name === 'MurmurHash3, 32 bit' && (isMixed || style.isByWord);
-      if ((!isChanged || isMixed) && name in SAMPLES && !isOther)
-        assert.equal(program.result, resultOf(program), `program ${seed}`);
-      const found = algorithmsIn(program.functions, program.initial);
-      if (!hasRun) assert.ok(!found.some((a) => a.sure === 'strong' && a.in !== undefined), `${seed}: nothing was run`);
-      if (isShape && !isChanged) count.shapes += found.some((a) => a.name === name);
-      // Two runs of this one can begin with two numbers, of which only one is known.
-      if (!hasRun || (isChanged ? isSame : isOther && isMixed)) continue;
-      const certain = isCertain(found, name);
-      count[isChanged ? 'changed' : 'right']++;
-      count.found += certain;
-      const says = found.map((a) => [a.name, a.sure, a.notCompared?.[0]]);
-      if (certain === isChanged && !(certain && isBefore(program, found, name))) wrong.push({ seed, isChanged, says });
-    }
-    assert.deepEqual(wrong, []);
-    // Without a run some forms hide a shape: its products by both halves of the constant, or small numbers alone.
-    if (ALGORITHMS[name].isShape) assert.ok(count.shapes >= COUNT / 4, `${count.shapes} found`);
-    else assert.ok(count.right > 0 && (count.changed > 0 || COUNT < 12), JSON.stringify(count));
-  });
-}
-
-test('other code beside a cipher does not hide it', () => {
-  for (const { functions, initial, isChanged, hasRun } of programsOf(SEED, 4, 'TEA')) {
-    if (isChanged || !hasRun) continue;
-    const [{ blocks }] = functions;
-    blocks[0].body.push({ to: ['var', 'other'], f: ['&', ['var', 'n'], num(3)], pc: 0 });
-    assert.ok(surest(algorithmsIn(functions, initial), 'TEA'));
+for (const [who, way] of Object.entries(WAYS))
+  for (const name of Object.keys(ALGORITHMS)) {
+    test(`${name} in many forms, ${who}`, { skip: way.skip ?? false }, () => {
+      const wrong = [];
+      const count = { right: 0, changed: 0, found: 0, shapes: 0 };
+      const all = [...programsOf(SEED, countOf(name), name)];
+      const named = way.named(all);
+      for (const [n, program] of all.entries()) {
+        const { seed, isShape, isChanged, isSame, hasRun, isMixed, style } = program;
+        const isOther = name === 'MurmurHash3, 32 bit' && (isMixed || style.isByWord);
+        if ((!isChanged || isMixed) && name in SAMPLES && !isOther)
+          assert.equal(program.result, resultOf(program), `program ${seed}`);
+        const found = named[n];
+        if (!hasRun)
+          assert.ok(!found.some((a) => a.sure === 'strong' && a.in !== undefined), `${seed}: nothing was run`);
+        if (isShape && !isChanged) count.shapes += found.some((a) => a.name === name);
+        // Two runs of this one can begin with two numbers, of which only one is known.
+        if (!hasRun || (isChanged ? isSame : isOther && isMixed)) continue;
+        const certain = isCertain(found, name);
+        count[isChanged ? 'changed' : 'right']++;
+        count.found += certain;
+        const says = found.map((a) => [a.name, a.sure, a.notCompared?.[0]]);
+        if (certain === isChanged && !(certain && isBefore(program, found, name)))
+          wrong.push({ seed, isChanged, says });
+      }
+      assert.deepEqual(wrong, []);
+      // Without a run some forms hide a shape: its products by both halves of the constant, or small numbers alone.
+      if (ALGORITHMS[name].isShape) assert.ok(count.shapes >= COUNT / 4, `${count.shapes} found`);
+      else assert.ok(count.right > 0 && (count.changed > 0 || COUNT < 12), JSON.stringify(count));
+    });
   }
-  // The run of one cipher does not make the other one of it, though both have the same number.
-  for (const { functions, initial, isChanged, hasRun } of programsOf(SEED, 4, 'XTEA'))
-    if (hasRun && !isChanged) assert.deepEqual(algorithmsIn(functions, initial).map((a) => a.name), ['XTEA']); // prettier-ignore
-});
+
+for (const [who, way] of Object.entries(WAYS))
+  test(`other code beside a cipher does not hide it, ${who}`, { skip: way.skip ?? false }, () => {
+    const namedIn = (functions, initial) => way.named([{ functions, initial }])[0];
+    for (const { functions, initial, isChanged, hasRun } of programsOf(SEED, 4, 'TEA')) {
+      if (isChanged || !hasRun) continue;
+      const [{ blocks }] = functions;
+      blocks[0].body.push({ to: ['var', 'other'], f: ['&', ['var', 'n'], num(3)], pc: 0 });
+      assert.ok(surest(namedIn(functions, initial), 'TEA'));
+    }
+    // The run of one cipher does not make the other one of it, though both have the same number.
+    for (const { functions, initial, isChanged, hasRun } of programsOf(SEED, 4, 'XTEA'))
+    if (hasRun && !isChanged) assert.deepEqual(namedIn(functions, initial).map((a) => a.name), ['XTEA']); // prettier-ignore
+  });

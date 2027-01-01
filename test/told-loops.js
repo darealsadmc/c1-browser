@@ -1,10 +1,10 @@
 // Instructions with loops of their own as core/src/bin/c1-compare/loops.rs reads and writes them.
 import { UNKNOWN } from '../src/formula.js';
 import { Ref } from '../src/shadow.js';
-import { SAME_PLACE } from '../src/unroll.js';
 import { told, toldText } from './told-programs.js';
 
 const str = JSON.stringify;
+export const SAME_PLACE = 'asks if two places are the same'; // The kind of a condition that no value decides
 const effectOf = ({ target, place, f, since, isSeen }) => ({
   ...(target ? { target: target.map(told) } : { name: place }),
   f: told(f),
@@ -54,7 +54,7 @@ export function lineOf({ n, blocks, lasting }, { bytes, apart, arrays, kept }) {
     kept: kept.map(told),
   });
 }
-/** What src/unroll.js made of it, as c1-compare writes it */
+/** What core/src/loops/mod.rs made of it, as c1-compare writes it */
 export function saidBy(made, { n }) {
   if (!made) return null;
   const { ways, known, isWhole } = made;

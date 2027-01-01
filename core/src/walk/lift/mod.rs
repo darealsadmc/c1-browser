@@ -1,5 +1,5 @@
-//! From a recording to the instructions of the VM that ran in it: `cut` of src/lift.js. The eyes of a walk see where
-//! an instruction begins, and what each one did becomes formulas.
+//! From a recording to the instructions of the VM that ran in it: The eyes of a walk see where an instruction begins,
+//! and what each one did becomes formulas.
 //!
 //! `order.rs` has the maps that keep their order, `formulas.rs` how a value becomes a formula, `close.rs` how a stretch
 //! ends, `select.rs` how an instruction begins, `writes.rs` what is written and what a call sees of it, `eyes.rs` what
@@ -22,7 +22,7 @@ use super::counted::Counted;
 use super::cutting::{EachStep, Handlers, Site};
 use super::ends::ListEnds;
 use super::from_input::FromInput;
-use super::given::Given;
+use super::given::{Given, Source};
 use super::kept::{KeptByInstruction, KeptFormulas, Rewritten};
 use super::made_functions::MadeFunctions;
 use super::moved::CopiedLists;
@@ -88,6 +88,8 @@ pub struct About {
     pub as_texts: HashSet<Site>,
     pub moving: Moving,
     pub is_apart: bool,
+    /// Iterators of lists that the program itself goes on with
+    pub iterating: HashSet<Holder>,
 }
 /// Whether each call of the program has its position in another place of a list
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
@@ -104,6 +106,8 @@ pub type Head = (Site, Rc<[Site]>);
 /// What picks the code of an instruction
 pub struct Chosen {
     pub places: HashSet<(super::dispatch::Kind, Site)>,
+    /// See `Dispatch`
+    pub checks: Vec<Site>,
     pub path: Rc<[u32]>,
     pub heads: Vec<Site>,
     pub is_kept: bool,
@@ -266,6 +270,7 @@ struct Run {
     from: u64,
     until: Option<u64>,
     values: Option<Vec<Val>>,
+    brought: Option<usize>,
     newest: Option<Holder>,
     made: Vec<Holder>,
     before: Holder,
@@ -373,9 +378,10 @@ pub struct Lift<'r> {
     is_listed: HashSet<Holder>,
     inside: HashMap<Holder, Vec<Holder>>, // The objects that were ever put into one
     part_of: Rc<HashMap<Holder, Program>>, // A list that is a piece of a program
-    unsaid: HashSet<Holder>, // Objects that something was put into which another input or visit changes
+    /// Objects that something was put into which another input or visit changes, and the call that it was given to
+    unsaid: HashMap<Holder, Source>,
     made_before: HashSet<Holder>, // Objects that a call made before the first step: what is in them is known
-    unsaid_functions: HashSet<String>, // By what a function says it is: those that give something else then
+    unsaid_functions: HashMap<String, Source>, // By what a function says it is: those that give something else then
     made_in: HashMap<Holder, u64>, // Lists and objects of constants, and the call of a function that made each
     unproven: UnprovenNumbers,
     incoming: FromInput,

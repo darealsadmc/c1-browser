@@ -34,7 +34,7 @@ pub struct Around {
     pub is_ended: bool,
 }
 impl Around {
-    /// `{ sent, kept, ended }` as src/sent-by-caller.js gives it. `why`: what the host says when it stopped the walk
+    /// `{ sent, kept, ended }`, see around() in src/core.js. `why`: what the host says when it stopped the walk
     pub fn told(&self, why: &str) -> Out {
         let all = |all: &[Left]| Out::list(all.iter().map(Left::told));
         let told = Record::default().with("sent", all(&self.sent)).with("kept", all(&self.kept));

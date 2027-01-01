@@ -1,5 +1,5 @@
-//! What a lift knows of the time before the first instruction ran: src/before-run.js. A variable in a scope has the
-//! number of that in its name, `c12.x`.
+//! What a lift knows of the time before the first instruction ran. A variable in a scope has the number of that in its
+//! name, `c12.x`.
 
 use crate::lifted::Place;
 use std::collections::HashMap;

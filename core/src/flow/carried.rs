@@ -1,6 +1,6 @@
-//! Interpreters that read their operands ahead keep them in variables: `v = 8` stands in one block, and
-//! `v3 = code[v + 1]` in the next. Where every way into a block brings the same number, the variable is that number
-//! there, and what is read from the program at a known place is known too. The same as src/carried-numbers.js.
+//! Interpreters that read their operands ahead keep them in variables: `v = 8` stands in one block, and `v3 = code[v +
+//! 1]` in the next. Where every way into a block brings the same number, the variable is that number there, and what is
+//! read from the program at a known place is known too.
 
 use super::places::Places;
 use super::{Block, End, Id, Statement};
@@ -8,6 +8,7 @@ use crate::formula::evaluate::Moment;
 use crate::formula::kind::Kind;
 use crate::formula::{Formulas, Item, F};
 use crate::value::{CutText, Val};
+use crate::walk::place::Table;
 use std::collections::{HashMap, HashSet};
 
 /// What is known of the program and of texts that the interpreter holds
@@ -159,7 +160,11 @@ impl Places<'_> {
         Through { body, end, goes, is_other }
     }
     fn known_item(&mut self, item: Item, now: &Now, says: &mut dyn Says) -> Item {
-        if let Item::Formula(part) = item { Item::Formula(self.worked(part, now, says).0) } else { item }
+        if let Item::Formula(part) = item {
+            Item::Formula(self.worked(part, now, says).0)
+        } else {
+            item
+        }
     }
     fn ending(
         &mut self,
@@ -208,7 +213,11 @@ impl Places<'_> {
     }
     /// The name of a variable that only the interpreter itself can reach
     fn own_variable(&self, to: F) -> Option<u32> {
-        if self.all.is(to, Kind::VAR) && self.is_own(to) { self.all.own_name(to) } else { None }
+        if self.all.is(to, Kind::VAR) && self.is_own(to) {
+            self.all.own_name(to)
+        } else {
+            None
+        }
     }
     fn forget(&self, now: &mut Now, place: Option<F>) {
         if let Some(name) = place.filter(|to| self.all.is(*to, Kind::VAR)).and_then(|to| self.all.own_name(to)) {
@@ -226,8 +235,8 @@ impl Places<'_> {
     }
     /// The formula with every part written as a number that is one, and its value if that is known
     fn worked(&mut self, f: F, now: &Now, says: &mut dyn Says) -> (F, Option<Val>) {
-        let mut written: HashMap<F, F> = HashMap::new();
-        let mut values: HashMap<F, Option<Val>> = HashMap::new();
+        let mut written: Table<F, F> = Table::default();
+        let mut values: Table<F, Option<Val>> = Table::default();
         for one in self.all.within(f) {
             let kind = self.all.kind(one);
             if kind == Kind::NUM {
@@ -395,4 +404,181 @@ pub fn reached(blocks: Vec<Block>, entry: Id) -> Vec<Block> {
         left.extend(blocks[*n].end.lasts().into_iter().filter_map(|last| last.go).filter(|go| seen.insert(*go)));
     }
     blocks.into_iter().filter(|b| seen.contains(&b.id)).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::flow::Last;
+
+    /// Formulas and blocks by hand: `v`, `w` and `y` are variables of the program, and others see `x` as well.
+    struct Made {
+        all: Formulas,
+        blocks: Vec<Block>,
+    }
+    impl Made {
+        fn new() -> Self {
+            Made { all: Formulas::new(), blocks: Vec::new() }
+        }
+        fn var(&mut self, name: &str) -> F {
+            let name = self.all.word(name);
+            self.all.variable(name)
+        }
+        fn two(&mut self, kind: &str, a: F, b: F) -> F {
+            self.all.make(kind, &[Item::Formula(a), Item::Formula(b)])
+        }
+        fn set(&mut self, name: &str, f: F) -> Statement {
+            let to = self.var(name);
+            let (id, pc, is_no) = (0, 0.0, false);
+            let (is_kept, is_wild, is_popped) = (is_no, is_no, is_no);
+            Statement {
+                id,
+                to,
+                f,
+                is_kept,
+                is_wild,
+                runs: None,
+                flag: None,
+                push: None,
+                is_popped,
+                pc,
+                made_of: vec![],
+            }
+        }
+        fn to(&mut self, name: &str) -> End {
+            End::to(self.all.word(name))
+        }
+        fn block(&mut self, name: &str, body: Vec<Statement>, end: End) {
+            let id = self.all.word(name);
+            self.blocks.push(Block { id, pc: 0.0, body, end });
+        }
+        fn carry(&mut self) -> bool {
+            let shared = HashSet::from([self.all.word("x")]);
+            let entry = self.blocks[0].id;
+            let mut places = Places::new(&mut self.all, HashSet::new(), shared, None);
+            places.carry_numbers(&mut self.blocks, entry, &mut Nothing, Now::new())
+        }
+        /// What `w = v + 1` is in a block behind one with this body
+        fn behind(&mut self, body: Vec<Statement>) -> F {
+            let to = self.to("b");
+            self.block("a", body, to);
+            let (v, one) = (self.var("v"), self.all.number(1.0));
+            let f = self.two("+", v, one);
+            let set = self.set("w", f);
+            self.block("b", vec![set], returns(v));
+            self.carry();
+            self.blocks[1].body[0].f
+        }
+    }
+    fn returns(f: F) -> End {
+        End::Last(Last { returns: Some(f), ..Last::default() })
+    }
+    fn stops() -> End {
+        End::Last(Last { stop: Some("never".into()), ..Last::default() })
+    }
+    fn choice(test: F, yes: End, no: End) -> End {
+        End::Choice { test, yes: Box::new(yes), no: Box::new(no), made_of: Vec::new() }
+    }
+    fn returned(end: &End) -> Option<F> {
+        end.lasts().into_iter().find_map(|last| last.returns)
+    }
+
+    #[test]
+    fn a_number_goes_on_into_the_next_block() {
+        let mut made = Made::new();
+        let eight = made.all.number(8.0);
+        let set = made.set("v", eight);
+        assert_eq!(made.behind(vec![set]), made.all.number(9.0));
+    }
+    #[test]
+    fn what_is_not_known_to_be_that_number_stays_a_question() {
+        // Another value, another one behind the number, and what can change every variable
+        for case in 0..4 {
+            let mut made = Made::new();
+            let (x, eight) = (made.var("x"), made.all.number(8.0));
+            let (number, other) = (made.set("v", eight), made.set("v", x));
+            let unused = made.set("y", x);
+            let runs = Some(made.all.word("f"));
+            let body = match case {
+                0 => vec![other],
+                1 => vec![number, other],
+                2 => vec![number, Statement { is_wild: true, ..unused }],
+                _ => vec![number, Statement { runs, ..unused }],
+            };
+            let (v, one) = (made.var("v"), made.all.number(1.0));
+            let asked = made.two("+", v, one);
+            assert_eq!(made.behind(body), asked, "case {case}");
+        }
+    }
+    #[test]
+    fn a_variable_that_others_see_as_well_is_never_taken_for_a_number() {
+        let mut made = Made::new();
+        let (x, eight, to) = (made.var("x"), made.all.number(8.0), made.to("b"));
+        let set = made.set("x", eight);
+        made.block("a", vec![set], to);
+        made.block("b", Vec::new(), returns(x));
+        assert!(!made.carry());
+        assert_eq!(returned(&made.blocks[1].end), Some(x));
+    }
+    #[test]
+    fn two_ways_have_to_bring_the_same_and_0_is_not_below_0() {
+        for (one, other, is_known) in [(4.0, 4.0, true), (4.0, 5.0, false), (0.0, -0.0, false)] {
+            let mut made = Made::new();
+            let (x, v) = (made.var("x"), made.var("v"));
+            let (b, d) = (made.to("b"), made.to("d"));
+            made.block("a", Vec::new(), choice(x, b, d));
+            for (name, n) in [("b", one), ("d", other)] {
+                let n = made.all.number(n);
+                let (set, to) = (made.set("v", n), made.to("c"));
+                made.block(name, vec![set], to);
+            }
+            made.block("c", Vec::new(), returns(v));
+            made.carry();
+            let says = if is_known { made.all.number(one) } else { v };
+            assert_eq!(returned(&made.blocks[3].end), Some(says), "{one} and {other}");
+        }
+    }
+    #[test]
+    fn a_loop_that_changes_the_number_has_none() {
+        let mut made = Made::new();
+        let (x, v) = (made.var("x"), made.var("v"));
+        let [zero, one] = [0.0, 1.0].map(|n| made.all.number(n));
+        let (set, to) = (made.set("v", zero), made.to("b"));
+        made.block("a", vec![set], to);
+        let (next, test, to) = (made.two("+", v, one), made.two("<", v, x), made.to("b"));
+        let set = made.set("v", next);
+        made.block("b", vec![set], choice(test, to, returns(v)));
+        made.carry();
+        assert_eq!(made.blocks[1].body[0].f, next);
+        assert_eq!(returned(&made.blocks[1].end), Some(v));
+    }
+    #[test]
+    fn a_question_that_a_number_answers_is_gone_with_what_stood_behind_the_other_answer() {
+        let mut made = Made::new();
+        let (x, v, eight) = (made.var("x"), made.var("v"), made.all.number(8.0));
+        let (set, test) = (made.set("v", eight), made.two("===", v, eight));
+        let (b, c) = (made.to("b"), made.to("c"));
+        made.block("a", vec![set], choice(test, b, c));
+        made.block("b", Vec::new(), returns(x));
+        made.block("c", Vec::new(), stops());
+        assert!(made.carry());
+        let b = made.blocks[1].id;
+        assert_eq!(made.blocks[0].end.go(), Some(b));
+        assert!(!made.carry());
+        let entry = made.blocks[0].id;
+        let left: Vec<Id> = reached(made.blocks, entry).iter().map(|block| block.id).collect();
+        assert_eq!(left, [entry, b]);
+    }
+    #[test]
+    fn behind_the_answer_yes_the_variable_is_that_number_but_not_for_0_which_can_be_below_0() {
+        for n in [8.0, 0.0] {
+            let mut made = Made::new();
+            let (v, number, to) = (made.var("v"), made.all.number(n), made.to("b"));
+            let test = made.two("===", v, number);
+            made.block("a", Vec::new(), choice(test, to, stops()));
+            made.block("b", Vec::new(), returns(v));
+            made.carry();
+            assert_eq!(returned(&made.blocks[1].end), Some(if n == 0.0 { v } else { number }), "{n}");
+        }
+    }
 }

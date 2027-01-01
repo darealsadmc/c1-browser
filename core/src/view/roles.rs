@@ -1,7 +1,6 @@
-//! What each value of an interpreter is: its position in the program, the program, registers, a stack, variables, output
-//! and so on. Told by how the instructions reach it, which their formulas say, and never by a name. Every role has the
-//! count it rests on. A choice of a person stands above all counts, and the rest is worked out around it.
-//! src/vm-roles.js.
+//! What each value of an interpreter is: its position in the program, the program, registers, a stack, variables,
+//! output and so on. Told by how the instructions reach it, which their formulas say, and never by a name. Every role
+//! has the count it rests on. A choice of a person stands above all counts, and the rest is worked out around it.
 
 use super::moments::Moments;
 use crate::explain::operands::{Holder, Operands};

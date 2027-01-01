@@ -1,6 +1,5 @@
-//! Whether a decompiled program leaves the same as its run did, when it runs with the recorded input: the second half
-//! of src/recorded-result.js. Formulas can fit every step of a loop that is no program at all, so this asks for the
-//! result.
+//! Whether a decompiled program leaves the same as its run did, when it runs with the recorded input. Formulas can fit
+//! every step of a loop that is no program at all, so this asks for the result.
 
 use super::asks::{Answer, Asks, Fail, Stop};
 use super::script::in_one_line;
@@ -8,6 +7,7 @@ use super::Plain;
 use crate::formula::kind::Kind;
 use crate::formula::{Formulas, F};
 use crate::lifted::{Lifted, Place};
+use crate::repairs;
 use crate::value::Val;
 use crate::verdict::after::After;
 use crate::verdict::comparison::{has_method, literal, recorded, short, Recorded, HELPERS};
@@ -89,13 +89,15 @@ pub struct OnRecorded<'a> {
 }
 impl OnRecorded<'_> {
     fn peeled(&self, all: &mut Formulas, params: &[(String, Val)], asked: Asked) -> Peeled {
-        // Each round of a loop is at least one recorded step.
-        let code = with_turns(self.bare, MORE * (self.lifted.steps.len() + 1000));
+        // Each round of a loop is at least one recorded step, or a round of a loop inside of one.
+        let steps = &self.lifted.steps;
+        let inside = if repairs::are_on() { steps.iter().map(|step| step.stretches.len()).sum() } else { 0 };
+        let code = with_turns(self.bare, MORE * (steps.len().max(inside) + 1000));
         peeled(all, self.lifted, &Program { code: &code, params, cells: self.cells }, asked)
     }
 
     pub fn go(&self, all: &mut Formulas, asks: &mut Asks) -> Result<Checked, Stop> {
-        let Peeled { lines, call, unknown, cut_texts, names, missing, collections, .. } =
+        let Peeled { lines, call, unknown, unsized_lists, cut_texts, names, missing, collections, .. } =
             self.peeled(all, self.params, Asked::Unseen);
         let after = After::of(all, self.lifted, &self.lifted.runs[self.run]);
         let expected = recorded(all, self.lifted, self.run, &after, &names);
@@ -152,6 +154,9 @@ impl OnRecorded<'_> {
         }
         let is_failed = kind == "threw";
         let detail = if is_failed { said.clone() } else { format!("{said}, but the script got {}", known.text) };
+        if let Some(first) = unsized_lists.first() {
+            return Ok(stopped(NOT_THERE, Some(format!("{first}, and then {detail}"))));
+        }
         if let Some(found) = self.outside(all, &collections, is_failed.then_some(&*said), &detail) {
             return Ok(found);
         }

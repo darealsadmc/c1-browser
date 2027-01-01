@@ -1,5 +1,5 @@
-// What the text of a script says of its functions, in Rust and in src/made-functions.js: on random scripts that ran,
-// and on the handlers of test/made-bodies.js. C1_COUNT=<n> takes so many scripts, C1_SEED=<n> others.
+// What the text of a script says of its functions: on random scripts that ran, on the handlers of test/made-bodies.js,
+// and on cases that were worked out by hand.
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -8,31 +8,20 @@ import { test } from 'node:test';
 import vm from 'node:vm';
 import { randomFrom } from '../src/chosen-inputs.js';
 import { Writer, writeCode, writeScripts } from '../src/core.js';
-import { MadeFunctions } from '../src/made-functions.js';
 import { codesOf } from '../src/shadow.js';
 import { traceOf } from '../src/step-traces.js';
-import { answersOf, skip as notBuilt } from './core.js';
+import { answersOf, skip as notBuilt } from './built-core.js';
 import { skip as noEngine } from './hook.js';
 import { REST, RIGHT } from './made-bodies.js';
 import { KINDS } from './one-instruction.js';
 import { randomFunctions } from './random-functions.js';
+import { sameAsStored } from './stored.js';
 
-const COUNT = Number(process.env.C1_COUNT ?? 60);
-const SEED = Number(process.env.C1_SEED ?? 1);
+const [SEED, COUNT] = [1, 60];
 const skip = notBuilt || noEngine;
 
-export function inJavaScript(records) {
-  const codes = codesOf(records);
-  const functions = new MadeFunctions(records);
-  functions.watch(codes);
-  return [...codes.values()].map((code) => {
-    const known = functions.read(code);
-    const takes = known?.takes.map((t) => [t.name, t.level, t.slot, t.isWritten, t.isFixed]);
-    return [functions.isClosed(code), known && [takes, known.isAtOnce, known.isWhole, known.text]];
-  });
-}
-/** The same for several recordings */
-export function inRust(all) {
+/** What is said of each function of several recordings */
+function inRust(all) {
   const folder = mkdtempSync(path.join(tmpdir(), 'c1-in-text-'));
   try {
     const files = all.map((records, n) => {
@@ -61,23 +50,21 @@ async function recorded(sources) {
   for (const source of sources) all.push((await traceOf(source))[0]);
   return all;
 }
-function compare(sources, all) {
+/** What each text is stays as it was stored, and it is code. Gives how often there was something to say. */
+async function asStored(name, sources) {
   const seen = { functions: 0, known: 0, takes: 0, written: 0, closed: 0 };
-  inRust(all).forEach((rust, n) => {
-    const script = inJavaScript(all[n]);
-    assert.equal(rust.length, script.length);
-    rust.forEach((one, k) => {
-      assert.deepEqual(one, script[k], sources[n]);
-      const [isClosed, known] = one;
-      seen.functions++;
-      seen.closed += isClosed;
-      if (!known) return;
-      assert.ok(isScript(`(${known[3]})`), known[3]);
-      seen.known++;
-      seen.takes += known[0].length;
-      seen.written += known[0].filter((take) => take[3]).length;
-    });
-  });
+  const all = inRust(await recorded(sources));
+  for (const [isClosed, known] of all.flat()) {
+    seen.functions++;
+    seen.closed += isClosed;
+    if (!known) continue;
+    const [takes, , , text] = known;
+    assert.ok(isScript(`(${text})`), text);
+    seen.known++;
+    seen.takes += takes.length;
+    seen.written += takes.filter((take) => take[3]).length;
+  }
+  sameAsStored(name, sources, all);
   return seen;
 }
 
@@ -87,8 +74,7 @@ test('functions of random scripts', { skip }, async () => {
     const source = randomFunctions(randomFrom(seed));
     if (isScript(source)) sources.push(source);
   }
-  const seen = compare(sources, await recorded(sources));
-  if (process.env.C1_TELL) console.log(JSON.stringify(seen));
+  const seen = await asStored('in-text-random', sources);
   for (const [what, count] of Object.entries(seen)) assert.ok(count > 0, `no ${what}`);
 });
 
@@ -97,11 +83,11 @@ test('functions that handlers make', { skip }, async () => {
   const sources = Object.values(KINDS).flatMap((kind) =>
     bodies.map(([body, own = '']) => `${kind(body, own)}([5, 12, 7, 30], 6, 11)`),
   );
-  compare(sources, await recorded(sources));
+  await asStored('in-text-handlers', sources);
 });
 
 // What random scripts seldom have
-export const SELDOM = {
+const SELDOM = {
   'an async arrow function': '(function (y) { const f = async (one) => one + y; return f(1); })(3)',
   'a class inside that uses the variable for the name of a method':
     '(function (y) { let z = y; [1].forEach((one) => { class K { [z]() {} } z += one; }); return z; })(3)',
@@ -138,13 +124,11 @@ export const SELDOM = {
     '(function () { const all = []; for (let i = 0; i < 2; i++, all.push((one) => one + i)); return all[0](1); })()',
 };
 test('functions in places that are seldom', { skip }, async () => {
-  const sources = Object.values(SELDOM);
-  compare(sources, await recorded(sources));
+  await asStored('in-text-seldom', Object.values(SELDOM));
 });
 
-// JavaScript reads the text in front of a method, and Rust its place in the tree. What the first one says of these is
-// wrong.
-const ONLY_IN_RUST = {
+// The text that a function has to have, or null where it must not say that it knows one
+const BY_HAND = {
   'a method whose name begins with a word of the language': [
     'const o = { asyncAdd(one) { return one + y; } }; return [1, 2].map(o.asyncAdd)',
     '(y) => ({ asyncAdd(one) { return one + y; } }).asyncAdd',
@@ -166,7 +150,7 @@ const ONLY_IN_RUST = {
     null,
   ],
 };
-for (const [name, [body, text]] of Object.entries(ONLY_IN_RUST))
+for (const [name, [body, text]] of Object.entries(BY_HAND))
   test(name, { skip }, async () => {
     const [records] = await recorded([`(function (x, y) { ${body}; })([1, 2], 3)`]);
     const texts = inRust([records])[0].flatMap(([, known]) => (known ? [known[3]] : []));

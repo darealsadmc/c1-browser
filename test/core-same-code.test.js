@@ -7,7 +7,7 @@ import { Writer, writeCode } from '../src/core.js';
 import { contentOf, joinCopies, numberLike, pairCodes, workOf } from '../src/same-code.js';
 import { codesOf } from '../src/shadow.js';
 import { traceOf } from '../src/step-traces.js';
-import { answersOf, skip as noCore } from './core.js';
+import { answersOf, skip as noCore } from './built-core.js';
 import { skip as noHook } from './hook.js';
 
 const [SEED, COUNT] = [Number(process.env.C1_SEED ?? 1), Number(process.env.C1_COUNT ?? 600)];

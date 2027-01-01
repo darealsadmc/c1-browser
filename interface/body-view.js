@@ -3,7 +3,6 @@
 import { factsLine } from './body-facts.js';
 import { CodeView } from './code-view.js';
 import { hideMenu, placeOf, showMenu } from './column-menu.js';
-import { dump } from './copy.js';
 import { digitsOf, exactJson } from './exact-json.js';
 import { isInside, wayTo } from './field-way.js';
 import { fileNodes, isOfFile } from './file-view.js';
@@ -11,6 +10,8 @@ import { bytes, count, el, plural } from './format.js';
 import { findPath, pathAt, readPath, sayPath } from './json-text.js';
 import { Places } from './places.js';
 import { markedText } from './rows-in-sight.js';
+import { bytesDrawn, withAddresses } from './syntax.js';
+import { watchSize } from './watch-size.js';
 
 const LETTER = 7.05; // Pixels of a letter of code, about
 const GUTTER = 104; // Pixels of the line numbers, the fold, the edges and a mark that is cut
@@ -57,6 +58,7 @@ export const note = ({ events, main }, open) => {
   return el('button', { ...more, onclick: (e) => follow(events, open, e) }, text);
 };
 
+const ROLES = { string: 'string', number: 'number', boolean: 'constant', object: 'constant' }; // The object is null
 const shownValue = (value) => {
   const text = JSON.stringify(value);
   return text.length > LONG ? `${text.slice(0, LONG)}…` : text;
@@ -71,7 +73,7 @@ function treeOf(value, { path, marks, open, hover, depth = 0 }) {
   const row = ([key, inner]) => {
     const way = [...path, isList ? Number(key) : key];
     const own = marks.get(wayTo(way));
-    const name = el('span', { class: 'name' }, `${key}: `);
+    const name = el('span', { class: 'name' }, el('span', { class: 'is-name' }, key), ': ');
     const more = { onpointerenter: () => hover(way, own) };
     const digits = digitsOf(inner);
     if (!inner || typeof inner !== 'object' || digits !== undefined)
@@ -79,7 +81,7 @@ function treeOf(value, { path, marks, open, hover, depth = 0 }) {
         'div',
         { class: 'leaf', ...more },
         name,
-        el('span', { class: `is-${digits === undefined ? typeof inner : 'number'}` }, shownValue(inner)),
+        el('span', {}, ...withAddresses(shownValue(inner), digits === undefined ? ROLES[typeof inner] : 'number')),
         note(own ?? {}, open),
       );
     const size = Object.keys(inner).length;
@@ -109,7 +111,8 @@ export class BodyView {
   #open;
   #body = null;
   #code = null;
-  #wide = 0;
+  #wide = 0; // Letters of a line that were asked for
+  #reads = 0;
   #pressed; // The last click, which says where a list opens
   #box = el('div', { class: 'body-box' });
   #facts = el('div', { class: 'body-facts soft' });
@@ -127,16 +130,19 @@ export class BodyView {
     spellcheck: 'false',
   });
 
-  constructor({ app, ask, half, open }) {
+  // forms: where the choice of the form stands, if not in the line above the body.
+  constructor({ app, ask, half, open, forms }) {
     this.#app = app;
     this.#ask = ask;
     this.#half = half;
     this.#open = open;
     const copy = el('button', { type: 'button', class: 'plain', title: 'Copy the body in this form', onclick: (e) => app.copy(this.#copied(), e.target) }, 'Copy'); // prettier-ignore
     const apart = el('button', { type: 'button', class: 'plain', title: 'Take the marked text or the whole body apart in Bytes', onclick: () => this.#takeApart(app) }, 'Bytes'); // prettier-ignore
-    const bar = el('div', { class: 'body-bar' }, this.#forms, this.#find, this.#count, apart, copy);
+    const bar = el('div', { class: 'body-bar' }, this.#find, this.#count, this.#facts, apart, copy);
+    if (forms) forms.replaceChildren(this.#forms);
+    else bar.prepend(this.#forms);
     this.#whole.onclick = () => this.#showAll();
-    this.node = el('div', { class: 'body-view' }, bar, this.#facts, this.#box, this.#whole, this.#foot);
+    this.node = el('div', { class: 'body-view' }, bar, this.#box, this.#whole, this.#foot);
     this.#box.addEventListener('click', (e) => (this.#pressed = e), true);
     this.#forms.onchange = () => {
       chosen.set(this.#key, this.#forms.value);
@@ -150,12 +156,13 @@ export class BodyView {
       this.#comeAlong();
       this.#counted();
     };
-    // Lines are as long as the pane is wide.
-    new ResizeObserver(() => {
+    // Lines are as long as the pane is wide, so nothing is read before it is in the page and its tab is open.
+    watchSize(this.#box, () => {
+      if (!this.#box.clientWidth) return;
       this.#measure();
-      if (this.#body?.text !== undefined && Math.abs(this.#room() - this.#wide) > 3) this.#read(this.#body.as);
-    }).observe(this.#box);
-    this.#read();
+      if (!this.#reads) this.#read();
+      else if (this.#body?.text !== undefined && Math.abs(this.#room() - this.#wide) > 3) this.#read(this.#body.as);
+    });
   }
   get #key() {
     return `${this.#half} ${this.#body.forms[0]}`;
@@ -167,12 +174,14 @@ export class BodyView {
   async #read(as) {
     const wide = this.#room();
     const isFirst = !this.#body;
+    const mine = ++this.#reads;
+    this.#wide = wide;
     const body = await this.#ask(as, wide);
+    if (mine !== this.#reads) return; // Another form or width was asked for since
     if (body.error) {
       this.#box.replaceChildren(el('p', { class: 'soft' }, body.error));
       return;
     }
-    this.#wide = wide;
     this.#body = { ...body };
     this.#facts.replaceChildren(...factsLine(body.facts, this.#half === 'upload'));
     const last = chosen.get(this.#key);
@@ -184,10 +193,10 @@ export class BodyView {
     this.#draw();
     if (this.#half !== 'upload' || body.file) return;
     // What the page had read is compared with the body, which takes a moment the first time.
-    const mine = this.#body;
+    const shown = this.#body;
     const marked = await this.#ask(body.as, wide, true);
-    if (this.#body !== mine || marked.error) return;
-    Object.assign(mine, { sites: marked.sites, fields: marked.fields });
+    if (this.#body !== shown || marked.error) return;
+    Object.assign(shown, { sites: marked.sites, fields: marked.fields });
     if (this.#code) this.#mark();
     else this.#box.replaceChildren(...this.#contents());
     this.#say();
@@ -207,14 +216,21 @@ export class BodyView {
   }
   #contents() {
     const { as, text, layout, sites, fields, hex } = this.#body;
-    if (as === 'Hex') return [el('pre', { class: 'dump' }, dump(hex))];
+    if (as === 'Hex') return [el('pre', { class: 'dump' }, ...bytesDrawn(hex))];
     if (isOfFile(as)) {
       const mine = this.#body;
       return fileNodes(mine, (what) => this.#body === mine && this.#say(what));
     }
     if (as === 'Form')
       return [
-        el('dl', {}, ...fields.flatMap((f) => [el('dt', {}, f.name), el('dd', {}, f.value, note(f, this.#open))])),
+        el(
+          'dl',
+          {},
+          ...fields.flatMap((f) => [
+            el('dt', {}, el('span', { class: 'is-name' }, f.name)),
+            el('dd', {}, ...withAddresses(f.value, 'string'), note(f, this.#open)),
+          ]),
+        ),
       ];
     if (as === 'Tree') {
       const marks = new Map(sites.map((s) => [wayTo(pathAt(text, layout.tokens, s.at)), s]));

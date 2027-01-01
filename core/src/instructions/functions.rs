@@ -1,5 +1,5 @@
 //! Functions of the VM: an instruction that stores the address behind itself and goes away, and one that later takes
-//! such an address and goes there. The same as functionsOf() and addressLists() in src/instructions.js.
+//! such an address and goes there.
 
 use super::{Instructions, NodeId, Spot, Visit};
 use crate::explain::operands::Operands;

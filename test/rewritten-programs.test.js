@@ -30,6 +30,7 @@ const ASKED = {
   'an instruction': 'c[12] = x[1] - 7',
   'by a method': 'c.fill(40, x[1], x[1] + 1)',
   'an operand from a place that got something else since': 'const t = x[1]; x[1] = 3; c[9] = t',
+  'where it goes on, which says what is written': 'p += Math.abs(x[1] - 9) >> 1; c[p + 2] = c[p + 2] ^ 0',
 };
 for (const isPassed of [false, true])
   for (const [name, handler] of Object.entries(ASKED))

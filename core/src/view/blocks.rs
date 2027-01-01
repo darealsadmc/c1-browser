@@ -1,5 +1,5 @@
 //! The program of a VM as blocks for a drawn graph: instructions that only follow each other stand in one block, and an
-//! edge is a way from the last instruction of one to the first of another. The same as src/vm-blocks.js.
+//! edge is a way from the last instruction of one to the first of another.
 
 use super::listing::Row;
 use super::out::{Out, Record};
@@ -158,4 +158,102 @@ pub fn told(graph: &Graph) -> Out {
     });
     let (blocks, edges) = (Out::list(blocks), Out::list(edges));
     Record::default().with_some("entry", graph.entry.as_deref()).with("blocks", blocks).with("edges", edges).into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::listing::Next;
+    use super::*;
+
+    /// `next`: where it goes, under which condition, and whether it did, such as `3 if r1` or `4 never if !a`. In
+    /// `1 call 7` the function at 7 runs before.
+    fn row(id: &str, count: usize, next: &[&str]) -> Row {
+        let way = |text: &&str| {
+            let (to, when) = text.split_once(" if ").unwrap_or((text, ""));
+            let (to, call) = to.split_once(" call ").map_or((to, None), |(to, call)| (to, Some(call.to_owned())));
+            let (to, ran) = to.strip_suffix(" never").map_or((to, true), |to| (to, false));
+            Next { to: to.to_owned(), call, when: when.to_owned(), ran }
+        };
+        Row {
+            id: id.to_owned(),
+            pc: address_of(id),
+            opcode: 0,
+            operands: String::new(),
+            given: Vec::new(),
+            does: String::new(),
+            short: String::new(),
+            count,
+            is_explained: true,
+            open: Vec::new(),
+            next: next.iter().map(way).collect(),
+        }
+    }
+    fn graph(rows: &[Row], followed: &[(u32, u32, u64)]) -> Graph {
+        let followed: Vec<Followed> =
+            followed.iter().map(|&(from, to, n)| Followed { from: from.into(), to: to.into(), n }).collect();
+        blocks_of(rows, Some("0"), &followed)
+    }
+    fn blocks(graph: &Graph, rows: &[Row]) -> Vec<String> {
+        let ids = |block: &Block| block.rows.iter().map(|k| &rows[*k].id[..]).collect::<Vec<_>>().join(" ");
+        graph.blocks.iter().map(ids).collect()
+    }
+    fn edges(graph: &Graph) -> Vec<String> {
+        let told = |edge: &Edge| {
+            let n = edge.n.map_or("?".to_owned(), |n| n.to_string());
+            format!("{} -> {} {} {}{n}", edge.from, edge.to, edge.when, if edge.ran { "" } else { "never " })
+        };
+        graph.edges.iter().map(told).collect()
+    }
+
+    #[test]
+    fn instructions_that_only_follow_each_other_are_one_block() {
+        let rows = [
+            row("0", 1, &["1"]),
+            row("1", 1, &["2"]),
+            row("2", 4, &["3 if r1", "5 if !r1"]),
+            row("3", 3, &["4"]),
+            row("4", 3, &["2"]),
+            row("5", 1, &[]),
+        ];
+        let graph = graph(&rows, &[(1, 2, 1), (2, 3, 3), (2, 5, 1), (4, 2, 3)]);
+        assert_eq!(blocks(&graph, &rows), ["0 1", "2", "3 4", "5"]);
+        assert_eq!(edges(&graph), ["0 -> 2  1", "2 -> 3 r1 3", "2 -> 5 !r1 1", "3 -> 2  3"]);
+        assert_eq!(graph.entry.as_deref(), Some("0"));
+    }
+    #[test]
+    fn what_never_ran_is_a_block_of_its_own_also_where_nobody_read_it() {
+        let rows = [
+            row("0", 2, &["1 if a", "4 never if !a"]),
+            row("1", 2, &["2"]),
+            row("2", 2, &["9 never if b", "3"]),
+            row("3", 2, &[]),
+            row("4", 0, &["5"]),
+            row("5", 0, &["3 never"]),
+        ];
+        let graph = graph(&rows, &[]);
+        let never = graph.blocks.iter().filter(|block| block.count == 0);
+        assert_eq!(never.map(|block| (&block.key[..], block.rows.len())).collect::<Vec<_>>(), [("4", 2), ("9", 0)]);
+        let never: Vec<_> = edges(&graph).into_iter().filter(|edge| edge.contains("never")).collect();
+        assert_eq!(never, ["0 -> 4 !a never 0", "1 -> 9 b never 0", "4 -> 3  never 0"]);
+    }
+    #[test]
+    fn a_call_goes_on_behind_the_function_and_a_circle_without_a_way_in_is_there() {
+        let rows =
+            [row("0", 3, &["1 call 7"]), row("1", 3, &[]), row("7", 3, &[]), row("8", 1, &["9"]), row("9", 1, &["8"])];
+        let graph = graph(&rows, &[(0, 7, 3), (7, 1, 3)]);
+        assert_eq!(blocks(&graph, &rows), ["0 1", "7", "8 9"]);
+        assert_eq!(edges(&graph), ["8 -> 8  0"]);
+    }
+    #[test]
+    fn where_the_steps_went_is_there_also_when_the_instruction_is_not_explained() {
+        let rows = [row("0", 3, &["1"]), row("1", 2, &["0"]), row("5", 1, &[])];
+        let graph = graph(&rows, &[(0, 1, 2), (0, 5, 1), (1, 0, 2)]);
+        assert_eq!(blocks(&graph, &rows), ["0", "1", "5"]);
+        assert_eq!(edges(&graph), ["0 -> 1  2", "0 -> 5  1", "1 -> 0  2"]);
+    }
+    #[test]
+    fn several_versions_of_an_address_have_no_number_at_their_ways() {
+        let rows = [row("0", 2, &["4 if a", "4'1 if !a"]), row("4", 1, &[]), row("4'1", 1, &[])];
+        assert_eq!(edges(&graph(&rows, &[(0, 4, 2)])), ["0 -> 4 a ?", "0 -> 4'1 !a ?"]);
+    }
 }

@@ -1,16 +1,9 @@
 // One line of code as elements: its place in the file, the tokens in their colours, and what was recorded there.
 import { CONTINUED, INDENT, piecesOf } from './code-layout.js';
 import { count, el, fnOf, plural } from './format.js';
-import { KIND, tokenize } from './tokens.js';
+import { addressesAt, drawn, roleOf } from './syntax.js';
+import { KIND } from './tokens.js';
 
-const COLOURS = {
-  [KIND.keyword]: 'keyword',
-  [KIND.number]: 'number',
-  [KIND.string]: 'string',
-  [KIND.template]: 'string',
-  [KIND.regexp]: 'string',
-  [KIND.comment]: 'comment',
-};
 const MOST = 3000; // Characters of a line that are drawn
 const NOTES = 3; // Notes behind a line
 const VALUE = 60; // Letters of a value in a note
@@ -32,8 +25,8 @@ export function within(list, from, to) {
 // shown as that, a name somebody gave; when another range parts it, all of it stands in the first part.
 function parted(piece, ranges) {
   const end = piece.at + piece.text.length;
-  const mine = ranges.filter((r) => r.at < end && r.end > piece.at);
-  if (!mine.length || piece.added) return [{ text: piece.text, ranges: [] }];
+  const mine = piece.added ? [] : ranges.filter((r) => r.at < end && r.end > piece.at);
+  if (!mine.length) return [{ text: piece.text, ranges: [] }];
   const cuts = [...new Set([piece.at, end, ...mine.flatMap((r) => [r.at, r.end])])]
     .filter((c) => c >= piece.at && c <= end)
     .sort((a, b) => a - b);
@@ -45,45 +38,42 @@ function parted(piece, ranges) {
   });
 }
 
-function tokensOf(pieces, ranges) {
-  const out = [];
+// The addresses in texts and comments, of which a line can show the middle, and in what is no code at all.
+const TEXTS = new Set([KIND.string, KIND.template, KIND.comment]);
+const linksIn = ({ text, layout }, pieces) =>
+  pieces
+    .filter((p) => TEXTS.has(p.kind) || !layout.tokens.size)
+    .flatMap(({ n, at, text: own }) => {
+      const { size, starts, ends } = layout.tokens;
+      if (!size) return addressesAt(text, Math.max(0, at - MOST), at + Math.min(own.length, MOST) + MOST);
+      return addressesAt(text, Math.max(starts[n], at - MOST), Math.min(ends[n], at + MOST));
+    });
+
+// The spaces a line of the file itself begins with.
+const isInset = (piece) => piece.kind < 0 && !piece.added && !piece.text.trim();
+
+// Brackets stay plain in a packed script as it is: they are half of its elements, and a screen of it would be drawn
+// slower for colours that are of use where the nesting can be seen.
+function tokensOf(doc, pieces, ranges, asIs) {
+  const isPlain = asIs && doc.layout.packed;
+  const parts = [];
   let room = MOST;
   for (const piece of pieces) {
     if (room <= 0) break;
-    const kind = COLOURS[piece.kind];
-    for (const { text, ranges: on } of parted({ ...piece, text: piece.text.slice(0, room) }, ranges)) {
-      if (!kind && !on.length) out.push(text);
-      else
-        out.push(
-          el(
-            'span',
-            {
-              class: [kind && `is-${kind}`, ...on.map((r) => r.as)].filter(Boolean).join(' '),
-              ...Object.assign({}, ...on.map((r) => r.data)),
-            },
-            text,
-          ),
-        );
-    }
+    const role = piece.kind < 0 ? undefined : roleOf(doc.text, doc.layout.tokens, piece.n, isPlain);
+    const shown = { ...piece, text: piece.text.slice(0, room) };
+    for (const { text, ranges: on } of parted(shown, ranges))
+      parts.push({
+        text,
+        as: [piece === pieces[0] && isInset(piece) ? 'inset' : role && `is-${role}`, ...on.map((r) => r.as)],
+        data: on.length ? Object.assign({}, ...on.map((r) => r.data)) : undefined,
+      });
     room -= piece.text.length;
   }
+  const out = drawn(parts);
   const left = pieces.reduce((n, p) => n + p.text.length, 0) - MOST;
   if (left > 0) out.push(el('span', { class: 'more' }, `… ${count(left)} more characters`));
   return out;
-}
-
-/** One line of code that has no script behind it, in the same colours: a list of texts and elements. */
-export function coloured(text) {
-  const { size, starts, ends, kinds } = tokenize(text);
-  const out = [];
-  let from = 0;
-  for (let n = 0; n < size; n++) {
-    const kind = COLOURS[kinds[n]];
-    if (!kind) continue;
-    out.push(text.slice(from, starts[n]), el('span', { class: `is-${kind}` }, text.slice(starts[n], ends[n])));
-    from = ends[n];
-  }
-  return [...out, text.slice(from)].filter((part) => part !== '');
 }
 
 const times = (n) => (n > 1 ? ` ×≥${count(n)}` : '');
@@ -155,7 +145,9 @@ function notesOf({ sites, calls, functions }, { resultOf }) {
 // The word at a place, to mark it.
 export const wordAt = (text, at) => /^(?:[\w$]+|[^\s\w])/.exec(text.slice(at, at + 200))?.[0].length ?? 1;
 
-const insetOf = (lines, line) => ' '.repeat(lines.indent[line] === CONTINUED ? 0 : lines.indent[line] * INDENT);
+// What a line is moved in, with a mark at each step.
+const inset = (text) => text && el('span', { class: 'inset' }, text);
+const insetOf = (lines, line) => inset(' '.repeat(lines.indent[line] === CONTINUED ? 0 : lines.indent[line] * INDENT));
 // doc: { text, layout, places }, line: its number, state: { asIs, closed, chosen, here: [at, end], hits }, marks: of
 // code-marks.js, in which a site can have a `note` { text, title } for all of it.
 export function lineOf(doc, line, state, marks, about) {
@@ -166,7 +158,9 @@ export function lineOf(doc, line, state, marks, about) {
     calls: within(marks.calls, from, to),
     functions: within(marks.functions, from, to),
   };
+  const pieces = piecesOf(doc.text, doc.layout, line, state);
   const ranges = [
+    ...linksIn(doc, pieces),
     ...here.calls.map((s) => ({
       at: s.at,
       end: s.at + wordAt(doc.text, s.at),
@@ -201,12 +195,7 @@ export function lineOf(doc, line, state, marks, about) {
   const said = place.said ?? `${place.line}:${place.column}`;
   const closed = state.closed.has(line);
   const kind = here.sites[0]?.events[0].kind ?? (here.calls.length ? 'call' : undefined);
-  const code = el(
-    'span',
-    { class: 'text' },
-    insetOf(lines, line),
-    ...tokensOf(piecesOf(doc.text, doc.layout, line, state), ranges),
-  );
+  const code = el('span', { class: 'text' }, insetOf(lines, line), ...tokensOf(doc, pieces, ranges, state.asIs));
   if (closed) {
     const inner = lines.at[lines.fold[line]];
     const marked = within(marks.sites, to, inner).length;

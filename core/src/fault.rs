@@ -29,7 +29,7 @@ pub enum Fault {
 }
 
 impl Fault {
-    /// The kind and up to two numbers, as `read` in test/core.js has them.
+    /// The kind and up to two numbers
     pub fn numbers(&self) -> [i64; 3] {
         match *self {
             Fault::Ends => [0, 0, 0],

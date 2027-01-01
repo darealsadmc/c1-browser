@@ -138,6 +138,10 @@ export class OpenVm {
   get reading() {
     return this.about.reading;
   }
+  /** Whether it has to be opened again before it can answer */
+  get isBroken() {
+    return this.#trace.core.isBroken;
+  }
   get runs() {
     return this.about.runs.length;
   }
@@ -188,7 +192,7 @@ export class OpenVm {
   opcodes(run, other = null, opcode = undefined) {
     return this.#ofRun('opcodes', run, other, ...(opcode === undefined ? [] : [String(opcode)]));
   }
-  /** What it looks like: { purpose, reasons, uses } */
+  /** What it looks like: { purpose, reasons, uses, around }, without `around` if the program itself sent something */
   purpose(run, other = null) {
     return this.#ofRun('purpose', run, other);
   }
@@ -217,9 +221,9 @@ export class OpenVm {
   get shapes() {
     return this.#once('shapes');
   }
-  /** What the code around it sent of what it gave */
-  get around() {
-    return this.#once('sent around');
+  /** Functions that ran and that nobody watched: Map of name -> how often */
+  get unwatched() {
+    return new Map(this.ask('unwatched'));
   }
   /** Calls that look like the one which runs the handlers */
   get callSites() {

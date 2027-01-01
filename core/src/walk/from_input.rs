@@ -1,7 +1,10 @@
-//! Which values of an interpreter came in, or were made of something that came in: src/from-input.js, where the rules
-//! are explained. The program of the VM can come in the same way and does not count.
+//! Which values of an interpreter came in, or were made of something that came in: what a function was called with
+//! before the VM began, everything in such an object, what is calculated from it, and what is found with it. The
+//! program of the VM can come in the same way and does not count. What an input only decides, by a branch, is not
+//! followed.
 
 use super::book::Book;
+use super::counted::counted_from;
 use super::node::{Op, N, NONE};
 use super::place::{Holder, Place, Set, Table};
 use super::state::{Frame, State};
@@ -9,7 +12,7 @@ use super::unproven::IsProgram;
 use super::words::What;
 use crate::formula::builtin::{is_function_of_language, is_standard};
 use crate::value::Val;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 /// Where a value came in
 #[derive(Clone, Copy, Debug)]
@@ -31,12 +34,13 @@ impl PartialEq for Source {
 }
 #[derive(Default)]
 pub struct FromInput {
-    registers: HashMap<(u64, u32), Source>,
+    registers: Table<(u64, u32), Source>,
     cells: Table<Place, Source>,
     within: Table<Holder, Table<Place, Val>>, // What was put into an object before the VM ran
     known: Book<Source>,
     inside: HashSet<u64>, // Runs of functions that got arguments, or that run inside of one that did
     passed: Book<()>,
+    position: Option<Place>, // Where the address of the instruction that runs lies
 }
 impl FromInput {
     pub fn has(&mut self, s: &State, is_program: &IsProgram, n: N) -> bool {
@@ -76,10 +80,13 @@ impl FromInput {
         if is_program(s, object, n) {
             return by_key;
         }
+        let held = self.cells.get(&node.cell).copied();
+        if self.position == Some(node.cell) {
+            return held.unwrap_or(Source::Nowhere);
+        }
         if is_in(s, is_program, by_key) {
             return Source::Outside;
         }
-        let held = self.cells.get(&node.cell).copied();
         let held = held.unwrap_or_else(|| self.source_of(s, is_program, holder));
         if !is_in(s, is_program, held) {
             return Source::Nowhere;
@@ -168,6 +175,23 @@ impl FromInput {
                 self.pass(s, s.v(*node));
             }
         }
+    }
+    /// An opcode was read at `key`. Which instruction comes next is asked where the program goes on, so on this way its
+    /// address is known, whatever it was calculated from and wherever it lies.
+    pub fn stands_at(&mut self, s: &State, key: N) {
+        let n = counted_from(&s.nodes, key, true).node;
+        let node = s.nodes.get(n);
+        self.position = None;
+        match node.op {
+            Op::Reg => _ = self.registers.insert((node.frame(), node.q), Source::Nowhere),
+            Op::Cell if node.cell.is_some() => {
+                self.cells.insert(node.cell, Source::Nowhere);
+                self.position = Some(node.cell);
+            }
+            _ => return,
+        }
+        self.known.set(n, Source::Nowhere);
+        self.known.set(key, Source::Nowhere);
     }
     pub fn swept(&mut self, s: &State) {
         self.known.swept(&s.nodes);

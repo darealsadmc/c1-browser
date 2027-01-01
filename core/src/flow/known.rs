@@ -1,4 +1,4 @@
-//! `Math.imul.call(Math, a, b)` is `Math.imul(a, b)`. The same as callDirectly() of src/known-methods.js.
+//! `Math.imul.call(Math, a, b)` is `Math.imul(a, b)`.
 
 use super::places::Places;
 use super::{Block, End};

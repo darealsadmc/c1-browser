@@ -1,7 +1,6 @@
 //! An interpreter hands its state from function to function, so one object has many names: `f4.r0`, `f11.a0`, `f20.a0`.
 //! Each of them gets the name of a variable that holds this object during the whole run and is never written, if it
 //! held nothing else in any step, and if it was only handed on: `current = lists[x]` can find another list next time.
-//! The same as src/one-name.js.
 
 use crate::formula::kind::Kind;
 use crate::formula::{Formulas, Item, F};

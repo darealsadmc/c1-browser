@@ -1,6 +1,17 @@
-//! Places that look like the dispatcher of a VM by what they do: `callSites` and `dispatchFrom` of src/call-sites.js,
-//! where the reasons stand. The first two looks at the trace need no formulas, see steps.rs, and the third one is in
-//! site_program.rs.
+//! Finds places that look like the dispatcher of a VM by what they do, over a whole trace and without formulas.
+//!
+//! dispatch.rs knows a dispatcher by where its opcode came from: a number that was read from a list. A VM that puts its
+//! opcodes together from single bits, or that gets its handlers out of a getter, hides that. What it cannot hide is
+//! that it runs a program. One place calls many functions, and some number tells which one comes next:
+//!
+//!   the same number always leads to the same function, also when the program comes back to it
+//!   more numbers than functions, because a program uses an instruction at more than one address
+//!   the number does not only count up: programs jump, and their instructions differ in length
+//!
+//! A list of listeners, or a callback that goes through a list, has one number for each function. Nothing here proves
+//! that a place is a dispatcher; it says where to look.
+//!
+//! The first two looks at the trace need no formulas, see steps.rs, and the third one is in site_program.rs.
 
 use super::code::{Does, Function, Instruction};
 use super::dispatch::{Dispatch, Kind, Trace};
@@ -583,6 +594,7 @@ pub(super) fn dispatch_from(one: &CallSite, trace: &mut Trace) -> Option<(Dispat
         fetch: None,
         heads,
         passed: Vec::new(),
+        checks: Vec::new(),
     };
     let names = one.handlers.as_ref().map(|all| {
         let mut numbers: HashMap<&str, u32> = HashMap::new();

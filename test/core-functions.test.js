@@ -8,7 +8,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { functionTexts, isClosed } from '../src/named-functions.js';
 import { isFunction, parse, walk } from '../src/scopes.js';
-import { programOf, skip } from './core.js';
+import { programOf, skip } from './built-core.js';
 
 const OWN = ['../src', '.'].map((folder) => new URL(`${folder}/`, import.meta.url));
 // Each way to write a function, and what one can use of the place it stands in
@@ -58,8 +58,9 @@ function placesIn(source) {
     if (!isFunction(node)) continue;
     const isArrow = node.type === 'ArrowFunctionExpression';
     const from = node.params[0]?.start ?? node.body.start;
-    // An arrow function can have its one parameter without brackets.
-    const bracket = source.lastIndexOf('(', from);
+    // An arrow function can have its one parameter without brackets, and a body that begins with some.
+    const isEmpty = isArrow && !node.params.length;
+    const bracket = isEmpty ? source.indexOf('(', node.start) : source.lastIndexOf('(', from);
     const start = isArrow && !/^\s*(?:async\s*)?\(/.test(source.slice(node.start, from + 1)) ? from : bracket;
     places.set(start, node.end);
   }

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { decodersOf } from '../src/decoders.js';
-import { findDispatch } from '../src/lift.js';
+import { OpenTrace } from '../src/open-vm.js';
 import { traceOf } from '../src/step-traces.js';
 import { skip } from './hook.js';
 
@@ -37,12 +37,11 @@ test('a search that stops early finds the same decoder', { skip }, async () => {
 
 test('a VM that begins late, behind a decoder that is most of the script, is found', { skip }, async () => {
   const [records] = await traceOf(`${DECODER} ${CALLS} ${VM} out`);
-  const all = findDispatch(records);
+  const all = new OpenTrace(records).place(1);
   assert.ok(all);
-  const [again] = await traceOf(`${DECODER} ${CALLS} ${VM} out`);
-  const early = findDispatch(again, { most: 6000 });
-  assert.equal(early?.site.replace(/^\w+:\d+/, ''), all.site.replace(/^\w+:\d+/, ''));
-  assert.equal(early.opcodes.size, 4);
+  const early = new OpenTrace(records, { most: 6000 }).place(1);
+  assert.equal(early?.site, all.site);
+  assert.equal(early.opcodes, 4);
 });
 
 test('a search that reads on finds what one finds that reads everything at once', { skip }, async () => {

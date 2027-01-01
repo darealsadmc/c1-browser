@@ -1,12 +1,12 @@
 //! The first lines of a decompiled program. Its parameters have the recorded values as defaults, so that it can be run
-//! as it stands. The same as src/program-heading.js, and as declared() and assumptions() in src/decompile.js.
+//! as it stands.
 
 use super::lines::Line;
 use super::name_order::in_order_of_name;
 use super::start::Given;
 use crate::formula::text::{quoted, NoNames};
 use crate::formula::Formulas;
-use crate::lifted::Id;
+use crate::lifted::{Beside, Id};
 use crate::value::Val;
 use std::collections::HashMap;
 
@@ -48,22 +48,34 @@ fn has_word(line: &str, word: &str) -> bool {
         .any(|(at, _)| !line[..at].ends_with(is_part) && !line[at + word.len()..].starts_with(is_part))
 }
 /// The lines that define what these lines use of the interpreter. Whatever is looked up in it, also through an object
-/// that inherits from it, ends the program, except for the names that it was seen not to have, `lacks`.
-pub fn interpreter_in(all: &mut Formulas, lines: &[Line], lacks: &[Id]) -> Vec<Line> {
+/// that inherits from it, ends the program, except for the names that it was seen not to have.
+pub fn interpreter_in(all: &mut Formulas, lines: &[Line], beside: &Beside) -> Vec<Line> {
     if !lines.iter().any(|line| has_word(&line.text, "INTERPRETER")) {
         return Vec::new();
     }
-    let mut names = Vec::new();
-    for name in lacks {
-        let text = all.written(*name);
-        if text != "code" && lines.iter().any(|line| line.text.contains(&text)) {
-            names.push(quoted(all.texts.units(*name)));
+    let mut used = |lacks: &[Id]| {
+        let mut names = Vec::new();
+        for name in lacks {
+            let text = all.written(*name);
+            if text != "code" && lines.iter().any(|line| line.text.contains(&text)) {
+                names.push(quoted(all.texts.units(*name)));
+            }
         }
-    }
-    let get = if names.is_empty() {
-        "inherited".to_owned()
-    } else {
-        format!("(_, name) => ([{}].includes(name) ? undefined : inherited())", names.join(", "))
+        names
+    };
+    let names = used(beside.lacks.as_deref().unwrap_or(&[]));
+    // A function that the program makes is another thing than an object of a class.
+    let mut of_objects = used(&beside.objects_lack);
+    of_objects.retain(|name| !names.contains(name));
+    let asks = |names: &[String]| format!("[{}].includes(name)", names.join(", "));
+    let get = match (names.is_empty(), of_objects.is_empty()) {
+        (true, true) => "inherited".to_owned(),
+        (false, true) => format!("(_, name) => ({} ? undefined : inherited())", asks(&names)),
+        (is_none, false) => {
+            let both = if is_none { String::new() } else { format!("{} || ", asks(&names)) };
+            let is_object = format!("(typeof of !== 'function' && {})", asks(&of_objects));
+            format!("(_, name, of) => ({both}{is_object} ? undefined : inherited())")
+        }
     };
     let traps = "has: inherited, ownKeys: inherited, getPrototypeOf: inherited";
     vec![

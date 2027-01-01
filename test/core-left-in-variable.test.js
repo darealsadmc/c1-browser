@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import vm from 'node:vm';
-import { skip as noCore } from './core.js';
+import { skip as noCore } from './built-core.js';
 import { skip as noHook } from './hook.js';
 import { givenBy, programIn } from './open-program.js';
 
@@ -106,5 +106,22 @@ for (const kind of Object.keys(KINDS)) {
   test(`the script writes over the variable before anybody read it, ${kind}`, { skip }, async () => {
     const { reading, code } = await read(sourceOf(kind, behind('out = x * 100;')));
     assert.equal(reading.state, 'none', `${reading.why}\n${code}`);
+  });
+  // `return out;`, and the script does not take it from there but out of the variable: it is the same result.
+  const calledBack = (gives) => [
+    made,
+    end,
+    (s) => `const go = () => { while (out === undefined) { ${s} } return ${gives}; }; [0].forEach(go); return out;`,
+  ];
+  test(`a built-in function calls a loop that gives its result and leaves it, ${kind}`, { skip }, async () => {
+    const source = sourceOf(kind, calledBack('out'));
+    const { reading, code } = await read(source);
+    assert.equal(reading.state, 'checked', `${reading.why}\n${code}`);
+    isSame(source, code);
+  });
+  test(`a loop gives something else than it leaves, ${kind}`, { skip }, async () => {
+    const { reading } = await read(sourceOf(kind, calledBack('true')));
+    assert.equal(reading.state, 'open', `${reading.why}`);
+    assert.match(reading.detail, /what it left behind for the script was not compared/);
   });
 }

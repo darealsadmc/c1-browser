@@ -10,7 +10,7 @@ use super::host::Host;
 use super::in_text;
 use super::lift::passes::{self, Scopes};
 use super::own::OwnConstants;
-use super::place::{small_id, Holder, Key, Keys, Place, Set, BEFORE, EVAL, GLOBAL, SCOPE};
+use super::place::{small_id, Holder, Key, Keys, Place, Set, BEFORE, EVAL, GLOBAL, MODULES, SCOPE};
 use super::same_code::join_copies;
 use super::state::{Gives, LongTexts, Own, Page, Settings, Shared, Skipped, State};
 use super::ways::{writers, Silent, Ways};
@@ -19,10 +19,10 @@ use crate::fault::Fault;
 use crate::formula::Formulas;
 use crate::lifted::{Copy, Lifted};
 use crate::table::{long_texts, Bytes};
-use crate::value::{Texts, Val};
+use crate::value::{CutText, Texts, Val};
 use std::collections::HashMap;
 
-const VERSION: u32 = 9; // Of question and answer, as in src/core.js
+const VERSION: u32 = 10; // Of question and answer, as in src/core.js
 const WIDER: u64 = 4; // Times as many steps are looked at when too few of them were left
 const ENOUGH: f64 = 0.5; // Of the steps that were asked for
 const WRONG: Fault = Fault::Tables("the name of an object");
@@ -51,19 +51,38 @@ impl Answer {
         };
         self.number(n);
     }
-    pub fn value(&mut self, v: Val, texts: &mut Texts) {
+    pub fn real(&mut self, x: f64) {
+        self.long(x.to_bits());
+    }
+    pub fn words(&mut self, text: &str) {
+        self.text(&text.encode_utf16().collect::<Vec<_>>());
+    }
+    /// An object is not kept, and neither is what the trace does not hold.
+    pub fn value(&mut self, v: Val, texts: &mut Texts, cuts: &[CutText]) {
         match v {
             Val::Null => self.number(1),
             Val::Bool(is) => self.number(2 + is as u32),
             Val::Number(x) => {
                 self.number(4);
-                self.long(x.to_bits());
+                self.real(x);
             }
             Val::Text(n) => {
                 self.number(5);
                 self.text(texts.units(n));
             }
-            _ => self.number(0),
+            Val::Undefined => self.number(0),
+            Val::BigInt(n) => {
+                self.number(7);
+                self.words(&texts.big_of(n).text());
+            }
+            Val::Cut(n) => {
+                let CutText { id, length, beginning } = cuts[n as usize];
+                self.number(8);
+                self.long(id);
+                self.long(length);
+                self.text(texts.units(beginning));
+            }
+            Val::Other | Val::Object(_) | Val::Thing(_) => self.number(6),
         }
     }
     pub fn many<T, L>(&mut self, all: L, mut put: impl FnMut(&mut Self, T))
@@ -139,6 +158,7 @@ pub(super) fn holder_of(text: &str) -> Option<Holder> {
     match text {
         "global" => Some(GLOBAL),
         "ceval" => Some(EVAL),
+        _ if text.starts_with("cmodule") => Some(MODULES + number(&text[7..])?),
         _ if text.starts_with("cbefore") => Some(BEFORE + number(&text[7..])?),
         _ if text.starts_with('c') => Some(SCOPE | number(&text[1..])?),
         _ => number(text),
@@ -286,7 +306,19 @@ fn search(bytes: &mut Bytes) -> Result<Search, Fault> {
 }
 fn trace_of<'a>(known: Known, code: &'a Code, host: &'a dyn Host, size: usize) -> Trace<'a> {
     let Known { constants, in_source, texts, shared, .. } = known;
-    Trace { code, host, size, constants, in_source, texts, shared, unwatched: Vec::new(), look: 0, stopped: None }
+    Trace {
+        code,
+        host,
+        size,
+        constants,
+        in_source,
+        texts,
+        shared,
+        unwatched: Vec::new(),
+        look: 0,
+        stopped: None,
+        cut: None,
+    }
 }
 
 /// Says where a number out of a program picks the code that runs next, and what the next walk has to know.
@@ -357,9 +389,10 @@ pub fn lifted(question: &[u8], host: &dyn Host) -> Result<Option<(Formulas, Lift
     let found = dispatch::find(&mut trace, &mut Searches::default(), &settings, &plain, &asked)?;
     let Some(found) = found else { return Ok(None) };
     let picker = code.functions[found.chosen.site.0 as usize].number;
-    let Trace { constants, in_source, mut texts, shared, unwatched, look, stopped, .. } = trace;
+    let Trace { constants, in_source, mut texts, shared, unwatched, look, stopped, cut, .. } = trace;
     join_copies(&mut code, &mut texts, Some(picker));
-    let mut trace = Trace { code: &code, host, size, constants, in_source, texts, shared, unwatched, look, stopped };
+    let mut trace =
+        Trace { code: &code, host, size, constants, in_source, texts, shared, unwatched, look, stopped, cut };
     let most = if found.is_plain { asked.plain_steps } else { asked.steps };
     let asked = passes::Asked { standard, silent, most, most_formulas, scopes, in_text, position: None };
     let (all, mut lifted, _) = passes::lift(&mut trace, &settings, &plain, found, None, &asked, None)?;
@@ -373,13 +406,6 @@ pub struct Again {
     known: Known,
     settings: Settings,
     size: usize,
-}
-/// The question is that of a lift, and the first part of it is read.
-pub fn once_more(question: &[u8], picker: u32) -> Result<Again, Fault> {
-    let Search { mut known, size, .. } = search(&mut Bytes::new(question))?;
-    let mut code = std::mem::take(&mut known.code);
-    join_copies(&mut code, &mut known.texts, Some(picker));
-    Ok(Again::new(code, known, size))
 }
 impl Again {
     /// `known`: all but the code
@@ -441,7 +467,7 @@ fn put(to: &mut Answer, s: &mut State, found: Found) {
         to.number(number_of(s, table.code));
         to.number(table.is_busy as u32);
         to.many(table.texts, |to, (given, text)| {
-            to.many(given, |to, v| to.value(v, &mut s.texts));
+            to.many(given, |to, v| to.value(v, &mut s.texts, &s.cuts));
             to.text(s.texts.units(text));
         });
         to.many(table.earlier, |to, codes| to.many(codes, |to, code| to.number(number_of(s, code))));

@@ -365,7 +365,8 @@ pub struct Caller {
     pub call: usize,
     /// The function object that was called, if the program made one
     pub callee: Option<Val>,
-    /// The built-in function that called it, `apply` or `call`, and which argument of that it was
+    /// The built-in function that called it, as `apply` or `map`, and which argument of that it was, from 1. 0 for the
+    /// object that it was called on, and more than there are if it was none of them
     pub through: Option<(Id, usize)>,
 }
 /// Where a place in memory got its first value from, if it was no argument
@@ -424,6 +425,11 @@ pub struct Run {
     pub caller: Option<Caller>,
     /// What the call gave that started it, `this` first
     pub values: Option<Vec<Val>>,
+    /// How many arguments these are without `this`, if the call shows it. Of the parameters that it left out V8 says
+    /// that they are undefined.
+    pub brought: Option<usize>,
+    /// The lists that V8 made of them: `arguments`, `(...all)`, and copies of these
+    pub brought_in: HashSet<u32>,
     /// The number of the newest object at that time
     pub newest: Option<u32>,
     /// Lists and objects of constants that the function of the VM made before its first instruction
@@ -445,6 +451,14 @@ pub struct Run {
     pub got: Val,
     /// What the script gave when it was over, or the function that the browser called
     pub end: Option<Val>,
+}
+/// What a function of the script gave that hands out lists and was not followed
+#[derive(Clone, Debug)]
+pub struct GivenList {
+    /// Where the function stands: `function:4:120`
+    pub place: Id,
+    pub args: Vec<Val>,
+    pub list: u32,
 }
 /// A function that became a handler while the VM ran
 #[derive(Clone, Copy, Debug)]
@@ -479,13 +493,18 @@ pub struct Beside {
     pub unseen: Vec<Val>,
     /// Number of an object -> the others that show the same bytes
     pub views: HashMap<u32, Vec<u32>>,
+    /// `arguments` of which an entry was written, or a parameter that is another name for one, and its call
+    pub shared_arguments: HashMap<u32, u64>,
     /// Texts that became code
     pub evaluated: HashSet<Id>,
     pub made: Vec<Made>,
+    pub given_lists: Vec<GivenList>,
     /// The program picked the scope of the interpreter itself out of several.
     pub is_own_picked: bool,
     /// Names that no class of the interpreter has, if an instruction made an object of one
     pub lacks: Option<Vec<Id>>,
+    /// The same for those that are no functions
+    pub objects_lack: Vec<Id>,
     /// How many instructions there are. Of a very long program not all have formulas.
     pub cut: usize,
     /// Steps of the script, and those of them that were read whole
@@ -609,6 +628,15 @@ pub struct Lifted {
     pub states: Option<VmStates>,
 }
 impl Lifted {
+    /// The steps of a run and of the runs that began while it ran, in the order in which they ran: a program can call
+    /// one of its own functions, and that is a run as well.
+    pub fn steps_during(&self, run: usize) -> Vec<&Step> {
+        let (from, until) = self.runs[run].time;
+        let is_in = |step: &&Step| step.run == run || crate::repairs::are_on() && step.at >= from && step.at <= until;
+        let mut steps: Vec<&Step> = self.steps.iter().filter(is_in).collect();
+        steps.sort_by(|a, b| a.at.total_cmp(&b.at));
+        steps
+    }
     /// All values of the recording in it
     pub fn values(&self, see: &mut impl FnMut(Val)) {
         for run in &self.runs {

@@ -1,8 +1,4 @@
 /* Code: laid out lines, their places in the file, and what was recorded there. */
-:root {
-  --code-string: light-dark(#1f7044, #86c9a0);
-  --code-number: light-dark(#8a4b00, #dcae6c);
-}
 .code-tab, .code-pane { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .code-scroll { position: relative; flex: 1; min-height: 0; overflow: auto; background: var(--card); outline-offset: -2px; }
 .code-both { display: flex; flex: 1; min-height: 0; }
@@ -12,26 +8,39 @@
 .lines { position: relative; min-width: 100%; width: max-content; font: var(--code); }
 .line { position: absolute; display: flex; align-items: center; min-width: 100%; height: 18px; white-space: pre; }
 .line:hover { background: var(--hover); }
-.line[aria-selected="true"] { background: var(--brand-wash); }
+.line[aria-selected="true"] { background: var(--accent-wash); }
 .gutter { position: sticky; left: 0; z-index: 1; display: flex; flex: none; align-items: center; justify-content: flex-end; width: 104px; height: 18px; padding-left: 6px; background: var(--page); color: var(--soft); user-select: none; border-right: 1px solid var(--rule); }
 .line:hover .gutter, .line[aria-selected="true"] .gutter { color: var(--ink); }
 .gutter .dot { flex: none; margin: 0 auto 0 0; background: none; }
 .gutter .dot[data-kind] { background: var(--kind); }
 .gutter .turn { flex: none; }
 .gutter button.turn::before { margin-top: 3px; }
-.line .text { padding: 0 8px 0 6px; }
+.line[aria-selected="true"] .place { color: var(--accent); font-weight: 600; }
+.line .text { padding: 0 8px 0 6px; tab-size: 4; }
+.inset { background: repeating-linear-gradient(90deg, var(--rule) 0 1px, transparent 1px var(--step, 2ch)); }
 [data-kind="call"] { --kind: var(--axis); }
-.is-keyword { color: var(--brand); }
-.is-string { color: var(--code-string); }
-.is-number { color: var(--code-number); }
-.is-comment, .more { color: var(--soft); }
+.is-keyword { color: var(--syn-keyword); }
+.is-name { color: var(--syn-name); }
+.is-string { color: var(--syn-string); }
+.is-number { color: var(--syn-number); }
+.is-constant { color: var(--syn-constant); }
+.is-call { color: var(--syn-call); }
+.is-host { color: var(--syn-host); }
+.is-path { color: var(--syn-path); }
+.is-bracket-1 { color: var(--syn-bracket-1); }
+.is-bracket-2 { color: var(--syn-bracket-2); }
+.is-bracket-3 { color: var(--syn-bracket-3); }
+.is-aside { color: var(--syn-constant); font-style: italic; }
+.address-in { text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.is-comment { color: var(--syn-comment); font-style: italic; }
+.more { color: var(--soft); }
 .link, .site { text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .link { text-decoration-color: var(--axis); }
 .site { text-decoration-color: var(--kind); text-decoration-thickness: 2px; }
-.link:hover { text-decoration-color: var(--brand); }
-.here { background: var(--brand); color: var(--card); border-radius: 2px; }
-.hit, .hit.here { background: color-mix(in srgb, var(--store) 35%, transparent); color: inherit; }
-.hit.now { outline: 1px solid var(--store); }
+.link:hover { text-decoration-color: var(--accent); }
+.here:not(.hit) { background: var(--accent); color: var(--card); border-radius: 2px; }
+.hit { background: var(--hit); }
+.hit.now { outline: 1px solid var(--accent); }
 .note { flex: none; max-width: 420px; height: 15px; margin-right: 5px; padding: 0 5px; overflow: hidden; text-overflow: ellipsis; font: 11px/14px "Inter Variable", Inter, system-ui, sans-serif; color: var(--soft); background: var(--page); border: 1px solid var(--rule); border-radius: 3px; user-select: none; }
 button.note:hover { color: var(--ink); border-color: var(--axis); }
 .note[data-kind]:not([data-kind="xref"]) { border-left: 2px solid var(--kind); }
@@ -57,7 +66,7 @@ button.note:hover { color: var(--ink); border-color: var(--axis); }
   .gutter { width: 92px; }
 }
 /* A name somebody gave, where the file has another one */
-.given { border-bottom: 1px dotted var(--brand); }
+.given { border-bottom: 1px dotted var(--accent); }
 .name-menu { width: 300px; padding: 4px 10px; }
 .name-menu > p { margin-bottom: 6px; }
 #menu .name-menu .plain { justify-self: start; margin: 0; }

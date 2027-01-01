@@ -1,11 +1,11 @@
 //! What an instruction carries with it. Protections mask each program byte with a key that changes at every read, so an
 //! operand is not a byte but a calculation. Whatever is made only of program bytes, addresses and such a key is one
-//! operand here, with one value at each address, and the key itself is no part of the program. The same as `Operands`
-//! in src/operands.js.
+//! operand here, with one value at each address, and the key itself is no part of the program.
 
 use super::{name_in, variables_in, Opcode, Way};
 use crate::formula::kind::Kind;
 use crate::formula::{Formulas, Item, F};
+use crate::instructions::fixed::id_of;
 use crate::lifted::{is_it, Id, Lifted, Place, Step, Write};
 use crate::value::Val;
 use std::cell::RefCell;
@@ -155,7 +155,7 @@ impl Operands {
             unsaid: lifted.runs.iter().flat_map(|run| run.unsaid.iter().copied()).collect(),
             has_entries: ways.iter().all(|w| leaves_instructions(all, w)),
             written: written.iter().filter_map(|(holder, _)| holder.name()).collect(),
-            changing: lists_that_change(all, &ways),
+            changing: with_views(lists_that_change(all, &ways), lifted),
             known: RefCell::default(),
         };
         one.constants = constants_of(lifted);
@@ -427,6 +427,28 @@ fn lists_that_change(all: &Formulas, ways: &[&Way]) -> HashSet<Id> {
         names.extend(objects.filter(|f| all.is(*f, Kind::VAR)).filter_map(|f| name_in(all, f)));
         names.extend(w.calls.iter().flat_map(|f| variables_in(all, *f)));
     }
+    names
+}
+/// The same with the variables that show the bytes of such a list through another view: `words[0] = x; bytes.join()`
+fn with_views(mut names: HashSet<Id>, lifted: &Lifted) -> HashSet<Id> {
+    let views = &lifted.beside.views;
+    if views.is_empty() || !crate::repairs::are_on() {
+        return names;
+    }
+    let stretches = || lifted.steps.iter().flat_map(|step| &step.stretches);
+    let named = |(place, v): &(Place, Val)| match place {
+        Place::Variable(name) => Some((*name, id_of(*v)?)),
+        _ => None,
+    };
+    let held: HashSet<(Id, u32)> = stretches().flat_map(|s| s.reads.iter().filter_map(named)).collect();
+    let written = stretches().flat_map(|s| &s.written).filter_map(|(place, _)| match place {
+        Place::Entry(id, _) => Some(*id),
+        _ => None,
+    });
+    let changed: HashSet<u32> =
+        written.chain(held.iter().filter(|(name, _)| names.contains(name)).map(|(_, id)| *id)).collect();
+    let shown: HashSet<u32> = changed.iter().filter_map(|id| views.get(id)).flatten().copied().collect();
+    names.extend(held.iter().filter(|(_, id)| shown.contains(id)).map(|(name, _)| *name));
     names
 }
 

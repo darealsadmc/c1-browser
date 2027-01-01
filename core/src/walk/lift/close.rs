@@ -1,5 +1,4 @@
-//! The end of a stretch: which conditions, effects and calls it had, as formulas. `close` of src/lift.js and what it
-//! needs.
+//! The end of a stretch: which conditions, effects and calls it had, as formulas.
 
 use super::super::counted::counted_from;
 use super::super::names::{place_name, PlaceName};
@@ -80,8 +79,13 @@ impl Lift<'_> {
         let (conditions, path) = self.conditions(s, next);
         let mut effects = Vec::new();
         let stretch = self.stretch();
-        let writes: Vec<(At, Write)> =
-            stretch.seen.iter().copied().chain(stretch.writes.iter().map(|(at, w)| (at, *w))).collect();
+        let mut writes: Vec<(At, Write)> = stretch.writes.iter().map(|(at, w)| (at, *w)).collect();
+        for (n, (at, seen)) in stretch.seen.iter().enumerate() {
+            // Each where it was written: another name can have been used for the same place since.
+            let is_later = |w: &Write| w.since > seen.since || (w.since == seen.since && w.turn > seen.turn);
+            let place = writes.iter().position(|(_, w)| is_later(w)).filter(|_| crate::repairs::are_on());
+            writes.insert(place.unwrap_or(n), (*at, *seen));
+        }
         for (at, write) in writes {
             let Write { node, target, v, since, is_handler, is_seen, .. } = write;
             if target.is_some() || self.is_of_page(at) || (self.is_variable(at) && !is_position(at)) {
@@ -216,8 +220,8 @@ impl Lift<'_> {
         let meetings = self.stretch().meetings.clone();
         for Meeting { read, written, is_over, is_write } in meetings {
             let keys = [self.formula(s, read, next, 0), self.formula(s, written, next, 0)];
-            let hangs_on_next = next != NONE && (contains(s, read, next) || contains(s, written, next));
-            if hangs_on_next || are_same(&mut self.all, keys[0], keys[1]).is_some() {
+            let hangs_on_next = || next != NONE && (contains(s, read, next) || contains(s, written, next));
+            if are_same(&mut self.all, keys[0], keys[1]).is_some() || hangs_on_next() {
                 continue;
             }
             let f = self.all.make_as(Kind::SAME, &keys.map(Item::Formula));
@@ -313,7 +317,8 @@ impl Lift<'_> {
     fn is_over(&self, s: &State, at: At) -> bool {
         let At::Variable(PlaceName::Register(function, _)) = at else { return false };
         let frame = self.run().frame;
-        s.frames.iter().find(|f| f.id == frame).is_none_or(|f| s.function(f).number != function)
+        let inner = s.frames.iter().skip_while(|f| f.id != frame); // A handler that runs a loop is not over in there
+        !inner.into_iter().any(|f| s.function(f).number == function)
     }
     // The call that made a handler goes with it, unless something else uses the function too.
     fn without_making(&mut self, s: &State) {
@@ -388,24 +393,30 @@ impl Lift<'_> {
             }
         }
     }
-    // What says which entries of the program were decoded already, see src/remembered.js, and is asked for nothing else.
+    // What says which entries of the program were decoded already, see remembered.rs, and is asked for nothing
+    // else.
     pub(super) fn is_note(&self, s: &State, n: N) -> bool {
         let notes = self.chosen.memories.as_ref().map(|memories| &memories.notes);
         n != NONE && notes.is_some_and(|notes| s.id_of(s.v(n)).is_some_and(|id| notes.all.contains(&id)))
     }
-    fn asks_notes(&self, s: &State, n: N) -> bool {
+    fn asks_notes(&self, s: &mut State, n: N) -> bool {
         if self.chosen.memories.is_none() {
             return false;
         }
         let (mut left, mut is_it, mut seen) = (vec![n], false, HashSet::new());
         while let Some(n) = left.pop() {
-            let node = s.nodes.get(n);
+            let node = *s.nodes.get(n);
             let is_asked = match node.op {
                 Op::Cell => self.is_note(s, node.args[0]),
                 Op::In => self.is_note(s, node.args[1]),
                 _ => false,
             };
             is_it |= is_asked;
+            // A program that is decoded where it lies is in the same list as the notes: `(C[i] ^ 77) === 99` asks for the
+            // number, and not whether it was decoded.
+            if is_asked && s.is_decoded(node.cell, seen.iter().copied()) {
+                return false;
+            }
             if is_asked || node.op == Op::Const || !seen.insert(n) {
                 continue;
             }

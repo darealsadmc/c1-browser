@@ -5,6 +5,7 @@ use crate::formula::builtin;
 use crate::formula::kind::Kind;
 use crate::formula::{Formulas, Item, F};
 use crate::value::Val;
+use crate::walk::place::Table;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
@@ -30,14 +31,15 @@ pub struct Places<'a> {
     pub own: HashSet<F>,
     /// Variables of the interpreter that other runs of it use as well, by name
     pub shared: HashSet<u32>,
-    pub shows_same: ShowsSame<'a>,
+    /// Nothing if no list is a view
+    shows_same: Option<ShowsSame<'a>>,
     /// Variables that get a list which can have another name
     pub moving: HashSet<F>,
     /// Which places can hold a list
     lists: HashSet<Called>,
-    can_be_lists: HashMap<F, bool>,
-    inputs: HashMap<F, Rc<[F]>>,
-    length: F,
+    can_be_lists: Table<F, bool>,
+    inputs: Table<F, Rc<[F]>>,
+    pub(super) length: F,
     /// The lists that the instruction at hand makes, and the places that it finds
     made_now: HashSet<F>,
     found: HashSet<F>,
@@ -107,11 +109,16 @@ impl Formulas {
 }
 
 impl<'a> Places<'a> {
-    pub fn new(all: &'a mut Formulas, own: HashSet<F>, shared: HashSet<u32>, shows_same: ShowsSame<'a>) -> Self {
+    pub fn new(
+        all: &'a mut Formulas,
+        own: HashSet<F>,
+        shared: HashSet<u32>,
+        shows_same: Option<ShowsSame<'a>>,
+    ) -> Self {
         let length = Val::Text(all.word("length"));
         let length = all.constant(length);
         let (moving, lists) = (HashSet::new(), HashSet::new());
-        let (can_be_lists, inputs) = (HashMap::new(), HashMap::new());
+        let (can_be_lists, inputs) = (Table::default(), Table::default());
         let (made_now, found) = (HashSet::new(), HashSet::new());
         Self { all, own, shared, shows_same, moving, lists, can_be_lists, inputs, length, made_now, found }
     }
@@ -181,7 +188,7 @@ impl<'a> Places<'a> {
         };
         let list = Some(list).filter(|list| self.own.contains(list));
         let name = match self.all.item(key, 0) {
-            Some(Item::Value(v)) if self.all.is(key, Kind::NUM) => self.all.texts.text_of(v),
+            Some(Item::Value(v)) if self.all.is(key, Kind::NUM) => self.all.text_of_value(v),
             Some(Item::BigInt(digits)) if self.all.is(key, Kind::NUM) => digits,
             _ => return (vec![Called::Any(list)], vec![Called::Some(list), Called::Any(list)]),
         };
@@ -271,6 +278,13 @@ impl<'a> Places<'a> {
         let are_variables = self.all.is(a, Kind::VAR) && self.all.is(b, Kind::VAR);
         !are_variables || self.moving.contains(&a) || self.moving.contains(&b)
     }
+    pub(super) fn has_views(&self) -> bool {
+        self.shows_same.is_some()
+    }
+    /// Whether two lists show the same bytes
+    pub fn is_view(&mut self, a: F, b: F) -> bool {
+        self.shows_same.as_mut().is_some_and(|is_same| is_same(self.all, a, b))
+    }
     pub fn is_own(&self, place: F) -> bool {
         match self.all.cell(place) {
             Some((list, _)) => self.own.contains(&list),
@@ -280,7 +294,7 @@ impl<'a> Places<'a> {
     /// Whether two names of entries, both constants, are the same name
     fn is_same_name(&mut self, a: F, b: F) -> bool {
         let of = |f| match self.all.item(f, 0) {
-            Some(Item::Value(v)) => self.all.texts.text_of(v),
+            Some(Item::Value(v)) => self.all.text_of_value(v),
             Some(Item::BigInt(digits)) => digits,
             _ => u32::MAX,
         };
@@ -300,7 +314,7 @@ impl<'a> Places<'a> {
         self.may_be_entries(a, b)
     }
     fn may_be_entries(&mut self, a: (F, F), b: (F, F)) -> bool {
-        if (self.shows_same)(self.all, a.0, b.0) {
+        if self.is_view(a.0, b.0) {
             return true;
         }
         let [one, other] = [a.1, b.1].map(|key| self.all.property_of(key));
@@ -342,7 +356,7 @@ impl<'a> Places<'a> {
     pub fn is_inside(&mut self, to: F, g: F) -> bool {
         let Some((written, _)) = self.all.cell(to) else { return false };
         let lists = self.whole_of(g);
-        if lists.iter().any(|list| (self.shows_same)(self.all, written, *list)) {
+        if lists.iter().any(|list| self.is_view(written, *list)) {
             return true;
         }
         if self.all.is(g, Kind::CALL) && self.all.name(g, 0).as_deref() == Some("next") {

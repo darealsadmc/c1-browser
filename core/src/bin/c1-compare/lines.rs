@@ -1,8 +1,8 @@
 //! c1-compare lines FILE: programs as lines of code, for test/core-lines.test.js. Every line is a program with the
 //! names of its places and the parameters of its functions.
 
+use crate::entry::list;
 use crate::lifts::number;
-use crate::nodes::list;
 use crate::{formula, read_to, Json, Program, Told, DEEPEST};
 use c1_core::decompile::lines::{lines_of, marked};
 use c1_core::decompile::names::{Is, Name, Names};

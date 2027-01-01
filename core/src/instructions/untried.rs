@@ -1,7 +1,6 @@
 //! A key and the height of a stack are built into the program as numbers, since each address always had the same ones.
 //! That is true for every way that is put together from recorded ones. A way that nobody recorded can lead to an
-//! address that is known and arrive there with other numbers: then what stands behind it is not right for it. The same
-//! as src/untried-ways.js.
+//! address that is known and arrive there with other numbers: then what stands behind it is not right for it.
 
 use super::{is_same, place_of, Agreed, Instructions, Node, NodeId, Spot, WayId};
 use crate::formula::evaluate::Moment;

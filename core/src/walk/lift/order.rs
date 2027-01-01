@@ -1,15 +1,15 @@
 //! What is kept in the order in which it came, as `Map` of JavaScript does.
 
-use std::collections::HashMap;
+use crate::walk::place::Table;
 use std::hash::Hash;
 
 pub struct InOrder<K, V> {
     all: Vec<Option<(K, V)>>,
-    at: HashMap<K, usize>,
+    at: Table<K, usize>,
 }
 impl<K, V> Default for InOrder<K, V> {
     fn default() -> Self {
-        InOrder { all: Vec::new(), at: HashMap::new() }
+        InOrder { all: Vec::new(), at: Table::default() }
     }
 }
 impl<K: Copy + Eq + Hash, V> InOrder<K, V> {

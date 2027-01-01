@@ -6,3 +6,4 @@ src/web-features.json
 package-lock.json
 *.md
 bench/others/*/
+test/answers/

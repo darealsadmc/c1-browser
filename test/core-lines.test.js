@@ -1,21 +1,15 @@
-// The code of random programs in Rust is that of src/decompile.js, letter for letter: every line with the instructions
-// it was made of. C1_COUNT and C1_SEED choose others.
+// The code that is written for random programs, with names, notes and every kind of statement.
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import { test } from 'node:test';
 import { randomFrom } from '../bench/blind/random.js';
-import { linesOf, marked } from '../src/decompile.js';
 import { num, walk } from '../src/formula.js';
-import { programOf as built, skip } from './core.js';
-import { SHARED } from './flow-programs.js';
-import { cases, shortest, startOf } from './flow-shortened.js';
+import { answersOf, skip } from './built-core.js';
+import { cases, lineOf as flowOf, SHARED } from './flow-programs.js';
+import { readBlocks } from './read-told.js';
+import { sameAsStored } from './stored.js';
 import { told, toldBlocks } from './told-programs.js';
 
-const COUNT = Number(process.env.C1_COUNT ?? 4000);
-const SEED = Number(process.env.C1_SEED ?? 1);
+const COUNT = 1500;
 const str = JSON.stringify;
 const TEXTS = ['a\nb', '\n', 'one\n\ntwo\n', 'a\u2028"\n\\', 'x\ty', '\ud800\n', 'stopped(1)'];
 const CALLED = ['stopped', 'x.stopped', '$missing', 'unexplained', 'functional', 'class', 'function', '{}'];
@@ -74,11 +68,12 @@ function namesIn(program, { below, pick }) {
   }
   return names;
 }
-function caseOf({ seed, program: given }) {
+/** Most programs come as they are, and a third as short as the core makes them */
+function caseOf({ seed, program: given }, short) {
   const random = randomFrom(seed + 7);
   const { below } = random;
-  const program = below(3) ? decorated(given, random) : given;
-  if (!below(3)) shortest(startOf(program, () => false));
+  const program = below(3) ? given : { ...given, functions: short };
+  if (below(3)) decorated(program, random);
   for (const one of [...program.functions.values()].flat().flatMap((b) => b.body))
     if (one.push && !below(3)) one.push = ['||', one.push, ['var', 'mem']];
   const names = namesIn(program, random);
@@ -99,44 +94,29 @@ function caseOf({ seed, program: given }) {
   const unseen = new Set(pcs.filter(() => !below(6)));
   return { seed, names, takes, found, unseen, entry: program.entry, functions: program.functions };
 }
-const lineOf = ({ entry, functions, names, takes, found, unseen }) =>
-  str({
-    functions: [...functions].map(([id, blocks]) => ({
-      ...{ id, entry: id === 'main' ? entry : id, blocks: toldBlocks(blocks) },
-      ...(takes.has(id) && { takes: takes.get(id).map(told) }),
-    })),
-    names: [...names.values()].map(({ name, kind, f, isOne }) => [told(f), name, kind, !!isOne]),
-    shared: SHARED,
-    ...{ found: found.map(({ name, sure, pc }) => [name, sure, pc ?? null]), unseen: [...unseen] },
-  });
-const fromJavaScript = ({ entry, functions, names, takes, found, unseen }) =>
-  marked(linesOf(new Map(functions), entry, names, takes, new Set(SHARED)), found, unseen).map(
-    ({ text, pc, pcs = [] }) => [...[text, pc || 0, pcs]],
-  );
+const lineOf = ({ entry, functions, names, takes, found, unseen }) => ({
+  functions: [...functions].map(([id, blocks]) => ({
+    ...{ id, entry: id === 'main' ? entry : id, blocks: toldBlocks(blocks) },
+    ...(takes.has(id) && { takes: takes.get(id).map(told) }),
+  })),
+  names: [...names.values()].map(({ name, kind, f, isOne }) => [told(f), name, kind, !!isOne]),
+  shared: SHARED,
+  ...{ found: found.map(({ name, sure, pc }) => [name, sure, pc ?? null]), unseen: [...unseen] },
+});
 
-test('the code of random programs is the same in Rust', { skip }, (t) => {
-  const folder = mkdtempSync(path.join(os.tmpdir(), 'c1-lines-'));
-  try {
-    const all = [...cases(SEED, COUNT)].map(caseOf);
-    const lines = all.map(lineOf);
-    const says = all.map(fromJavaScript);
-    const file = path.join(folder, 'lines');
-    writeFileSync(file, lines.join('\n'));
-    const out = execFileSync(built('c1-compare'), ['lines', file], { encoding: 'utf8', maxBuffer: 1 << 29 });
-    const mine = out.trimEnd().split('\n');
-    const wrong = says.flatMap((one, n) => {
-      const other = JSON.parse(mine[n]);
-      const at = one.findIndex((line, k) => str(line) !== str(other[k]));
-      if (at < 0 && one.length === other.length) return [];
-      return [`=${all[n].seed} line ${at}\nJavaScript ${str(one.at(at))}\nRust       ${str(other.at(at))}`];
-    });
-    const text = says.flat().map(([line]) => line);
-    const SIGNS = { loop: /while \(/, label: /L\d+: /, 'break to a label': /break L/, 'else if': /else if/, try: /try \{/, switch: /switch \(at/, push: /\.push\(/, pop: /\.pop\(/, 'several lines': / \+$/, accessor: /defineProperty/, 'a function with parameters': /= \(.+\) => \{$/, 'shared ones': /takes /, 'known ones': /certain\)/, 'both notes': /never ran; / }; // prettier-ignore
-    const seen = Object.entries(SIGNS).map(([what, sign]) => [what, text.filter((line) => sign.test(line)).length]);
-    t.diagnostic(`${all.length} programs, ${text.length} lines, ${str(Object.fromEntries(seen))}`);
-    assert.equal(wrong.length, 0, `${wrong.length} of ${all.length} differ\n${wrong.slice(0, 5).join('\n\n')}`);
-    for (const [what, n] of seen) assert.ok(n > 0, `the programs have none: ${what}`);
-  } finally {
-    rmSync(folder, { recursive: true, force: true });
-  }
+test('the code of random programs is written as it was', { skip }, (t) => {
+  const programs = [...cases(1, COUNT)];
+  const short = answersOf('flow', programs.map(({ seed, program }) => flowOf(program, seed))).map(({ last }) => last); // prettier-ignore
+  const shortOf = ({ program }, n) => {
+    const ids = [...program.functions.keys()];
+    return new Map(ids.map((id, k) => [id, readBlocks(short[n][k])]));
+  };
+  const lines = programs.map((one, n) => lineOf(caseOf(one, shortOf(one, n))));
+  const answers = answersOf('lines', lines);
+  const text = answers.flat().map(([line]) => line);
+  const SIGNS = { loop: /while \(/, label: /L\d+: /, 'break to a label': /break L/, 'else if': /else if/, try: /try \{/, switch: /switch \(at/, push: /\.push\(/, pop: /\.pop\(/, 'several lines': / \+$/, accessor: /defineProperty/, 'a function with parameters': /= \(.+\) => \{$/, 'shared ones': /takes /, 'known ones': /certain\)/, 'both notes': /never ran; / }; // prettier-ignore
+  const seen = Object.entries(SIGNS).map(([what, sign]) => [what, text.filter((line) => sign.test(line)).length]);
+  t.diagnostic(`${COUNT} programs, ${text.length} lines, ${str(Object.fromEntries(seen))}`);
+  for (const [what, n] of seen) assert.ok(n > 0, `the programs have none: ${what}`);
+  sameAsStored('lines', lines, answers);
 });

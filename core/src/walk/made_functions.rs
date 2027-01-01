@@ -1,6 +1,13 @@
-//! Functions that a handler makes while the program runs, such as the one in `x.filter((one) => one > y)`: which of
-//! them are the program's, and in which scopes the variables lie that they use from outside. The same as
-//! `MadeFunctions` in src/made-functions.js. in_text.rs has what the text of the script says of them.
+//! Functions that a handler makes while the program runs, such as the one in `x.filter((one) => one > y)`. It uses
+//! variables of the handler, so in the code of the program it is made of their values: `make328(r1)`, with `const
+//! make328 = (y) => (one) => one > y;` before the program. What it does when a function of the language calls it is not
+//! a part of the instruction: that was decided by what is in the list, and is another thing for another list.
+//!
+//! The trace knows variables that functions share by the number of their scope and their place in it, and the text of
+//! the script knows their names. V8 gives them their places in the order of the text, which brings the two together.
+//! The bytecodes of the function have to use exactly those places in the same way, or nothing is said.
+//!
+//! in_text.rs has what the text of the script says of them.
 
 use super::closures::Taken;
 use super::code::{Code, Function};

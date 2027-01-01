@@ -1,5 +1,4 @@
-//! What the recording says that a run gave, as JavaScript that compares it with what a decompiled program gives. The
-//! same as `Comparison` and recorded() of src/recorded-result.js.
+//! What the recording says that a run gave, as JavaScript that compares it with what a decompiled program gives.
 //!
 //! It is closed: every value ends in a rule that checks all of it, or in a gap.
 
@@ -7,7 +6,7 @@ use super::after::{After, MOST};
 use crate::formula::builtin::is_standard;
 use crate::formula::text::quoted;
 use crate::formula::Formulas;
-use crate::lifted::{Id, Key, Kind, Lifted, Place};
+use crate::lifted::{is_it, Id, Key, Kind, Lifted, Place};
 use crate::value::{text_of_number, Val};
 use std::collections::{HashMap, HashSet};
 
@@ -332,7 +331,7 @@ fn to_outside(
 ) -> Vec<(String, Val)> {
     let mut done: HashSet<Place> = HashSet::new();
     let mut out = Vec::new();
-    let effects = lifted.steps.iter().filter(|step| step.run == n).flat_map(|step| &step.stretches);
+    let effects = lifted.steps_during(n).into_iter().flat_map(|step| &step.stretches);
     for e in effects.flat_map(|x| x.effects()).filter(|e| e.target.is_some()) {
         if !done.insert(e.place) {
             continue;
@@ -379,7 +378,12 @@ pub fn recorded(
         for (it, v) in &outside {
             found.add(all, *v, it);
         }
-        if !run.left.is_empty() {
+        // `return out;`, and the script reads `out` as well: that is the same result once more.
+        let is_told = |at: &Place| {
+            let v = after.get(*at).filter(|v| matches!(at, Place::Variable(_)) && !v.is_ref());
+            crate::repairs::are_on() && v.is_some_and(|v| is_it(v, run.gave))
+        };
+        if !run.left.iter().all(is_told) {
             found.gap("what it left behind for the script was not compared".into());
         }
         return end(found, told(all, run.gave, "a list or an object"), "returned");

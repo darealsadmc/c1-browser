@@ -29,11 +29,13 @@ impl Eyes for super::at::Taint {
         let mut at = self.with(s);
         at.meets(node);
         at.load(node, object, key);
+        at.history_load(node, object, key);
     }
     fn write(&mut self, s: &mut State, _: Cell, node: N, object: N, key: N, _: Option<f64>) {
         let mut at = self.with(s);
         at.meets(node);
         at.write(Of::walk(node), Of::walk(object), Of::walk(key));
+        at.history_write(node, object, key);
     }
     fn put(&mut self, s: &mut State, register: u32, node: N) {
         let mut at = self.with(s);
@@ -43,11 +45,13 @@ impl Eyes for super::at::Taint {
         }
         at.parameter(node, register);
         at.vm_saw(node, false);
+        at.history_meets(node);
     }
     fn call(&mut self, s: &mut State, node: N) {
         let mut at = self.with(s);
         at.meets(node);
         at.call(node);
+        at.history_call(node);
     }
     fn at(&mut self, s: &mut State) {
         let mut at = self.with(s);
@@ -55,18 +59,31 @@ impl Eyes for super::at::Taint {
             at.meets(acc); // Now, because a result that is returned is kept by nobody but the caller
         }
         at.begins();
+        at.history_step();
         at.goes_on();
     }
     fn enter(&mut self, s: &mut State) -> Option<u32> {
         let mut at = self.with(s);
+        at.history_enter();
         at.vm_enters();
         at.enter();
         None
     }
+    fn links_lists(&self) -> bool {
+        true
+    }
+    /// The calculations behind a text go through an iterator by its calls, see `Round` in history.rs.
+    fn opens_iterators(&self) -> bool {
+        self.history.is_none()
+    }
     fn leave(&mut self, s: &mut State, gone: &mut Frame) {
         let mut at = self.with(s);
         at.leave(gone);
+        at.history_leave(gone);
         at.vm_leaves(gone.id);
+    }
+    fn branch(&mut self, s: &mut State, node: N, answer: bool, at: u32) {
+        self.with(s).history_branch(node, answer, at);
     }
     fn caught(&mut self, s: &mut State, _: bool, _: N) {
         self.with(s).catch();
@@ -304,7 +321,10 @@ impl At<'_, '_, '_> {
         };
         let count = self.t.running.last().and_then(|above| above.back.as_ref()).map_or(0, |back| back.count);
         let place = places.get(count as usize)?.clone();
-        Some(Each::Place { of: receiver, place })
+        // A text is looked for as a whole. What a pattern takes after its first letter is often of any length.
+        let is_text = matches!(self.v_of(args.first().copied()), Val::Text(_));
+        let until = if is_text { place.end } else { place.end.min(place.start + 1) };
+        Some(Each::Place { of: receiver, place, until })
     }
     /// Where replace() finds something. What it looks for picks the places, so it must not be made of a reading.
     pub fn places_in(&mut self, text: &[u16], what: Option<Of>, name: &str) -> Option<Vec<Place>> {
@@ -355,7 +375,12 @@ impl At<'_, '_, '_> {
         let Entry { of, some, before, at, .. } = *each;
         let list = self.v(of);
         match (what, before, at) {
-            (Gives::At, ..) => return self.set_by(own, self.t.constant),
+            // Which place is the last one hangs on how many there are.
+            (Gives::At, ..) => {
+                let count = if let Val::Text(_) = list { Some(of) } else { self.count_of(list) };
+                let by = self.choice(&[count]).map(|by| self.maybe(by));
+                return self.set_by(own, by.unwrap_or(self.t.constant));
+            }
             (Gives::Before, Some(before), _) if self.is_same(self.v(before), v) => self.set_by(own, before),
             (Gives::Before, None, Some(1)) if self.is_at(list, 0, v) => {
                 self.took_from(own, of, 0);
@@ -435,7 +460,7 @@ impl At<'_, '_, '_> {
         }
     }
     /// It gets what was found, the groups, where that is, and the whole text.
-    fn place_given(&mut self, node: Of, number: usize, of: Of, place: &Place) {
+    fn place_given(&mut self, node: Of, number: usize, of: Of, place: &Place, until: usize) {
         let v = self.v(node);
         let found = match number {
             0 => None,
@@ -451,10 +476,23 @@ impl At<'_, '_, '_> {
             }
         }
         if number == count + 2 && matches!(v, Val::Number(n) if n == place.start as f64) {
-            self.set_by(node, self.t.constant);
+            self.place_told(node, of, until);
         } else if number == count + 3 && matches!(v, Val::Text(_)) && self.units_of(v) == self.units_of(self.v(of)) {
             self.set_by(node, of);
         }
+    }
+    /// Where something was found hangs on the letters before it and on its own. Each place goes on from the last one.
+    fn place_told(&mut self, node: Of, of: Of, until: usize) {
+        let Some(above) = self.t.running.len().checked_sub(2) else { return };
+        let (from, last) = self.t.running[above].place.filter(|(from, _)| *from <= until).unzip();
+        let from = from.unwrap_or(0);
+        let between = self.units_of(self.v(of))[from..until].to_vec();
+        let between = self.text(between);
+        let between = self.part_of(of, from, between);
+        let at = self.made(last.into_iter().chain([between]).collect());
+        self.sources(at); // Now: a chain of many is long
+        self.t.running[above].place = Some((until, at));
+        self.set_by(node, at);
     }
     /// A parameter that no traced code gave directly can still be an entry of a list that is known.
     fn parameter(&mut self, node: N, slot: Slot) {
@@ -500,10 +538,10 @@ impl At<'_, '_, '_> {
         };
         let is_const = about.op == Op::Const;
         let each = match self.t.running.last().and_then(|one| one.each.as_ref()) {
-            Some(Each::Place { of, place }) => {
-                let (of, place) = (*of, place.clone());
+            Some(Each::Place { of, place, until }) => {
+                let (of, place, until) = (*of, place.clone(), *until);
                 if let Some(number) = number {
-                    self.place_given(own, number, of, &place);
+                    self.place_given(own, number, of, &place, until);
                 }
                 return;
             }
@@ -546,6 +584,7 @@ impl At<'_, '_, '_> {
         }
         let running = self.running();
         (running.back, running.ran, running.promise, running.places) = (None, false, None, None);
+        running.place = None;
         let Some(i) = last else { return };
         let bytecode = &self.t.bytecodes[i.name as usize];
         if bytecode.is_throw {
@@ -554,12 +593,12 @@ impl At<'_, '_, '_> {
         if !bytecode.is_followed {
             return;
         }
-        let (row, reads, constructs) = (bytecode.row, bytecode.reads_accumulator, bytecode.constructs);
+        let (row, reads, mut constructs) = (bytecode.row, bytecode.reads_accumulator, bytecode.constructs);
         let of = &self.s.code.functions[code as usize];
         let about = &self.s.code.names[i.name as usize];
         let name = about.text.as_str();
         let operands = of.operands(&i);
-        let first = match operands.first() {
+        let mut first = match operands.first() {
             Some(Operand::Register(slot)) => self.held(*slot),
             _ => None,
         };
@@ -571,12 +610,26 @@ impl At<'_, '_, '_> {
         }
         let outputs = of.outputs(&i, about).unwrap_or(0..0);
         let listed = row.and_then(|at| of.row(&i, at, at + 1).ok()).unwrap_or(0..0);
-        let listed: Vec<Option<Of>> = listed.map(|slot| self.held(slot)).collect();
+        let mut listed: Vec<Option<Of>> = listed.map(|slot| self.held(slot)).collect();
+        let mut called = None;
+        // `f(...a, b)` is a call like any other, and `new F(...a, b)` is told as `new F(...list)` is.
+        if name == "CallJSRuntime" {
+            let given = |at: usize| listed.get(at).map_or(Val::Undefined, |of| self.v_of(*of));
+            if listed.len() == 3 && self.what(given(2)) == Some(Class::Array) {
+                return;
+            }
+            if !self.is_native(given(0)) {
+                constructs = true;
+                called = listed.first().copied().flatten();
+                first = called;
+                listed = listed.get(1..2).unwrap_or(&[]).to_vec();
+            }
+        }
         let single = operands.iter().enumerate().filter_map(|(n, operand)| match operand {
             Operand::Register(slot) if row != Some(n as u32) && !outputs.contains(slot) => Some(self.held(*slot)),
             _ => None,
         });
-        let mut args: Vec<Option<Of>> = listed.iter().copied().chain(single).collect();
+        let mut args: Vec<Option<Of>> = listed.iter().copied().chain(single).chain([called]).collect();
         // The function and its `this`, for the object of a generator
         let is_other = |of: &Option<Of>| of.is_some_and(|of| self.is_const(of) && self.v(of).is_other());
         if name == "InvokeIntrinsic" && args.first().is_some_and(is_other) {
@@ -597,7 +650,7 @@ impl At<'_, '_, '_> {
         let v = self.v_of(first);
         let is_outside = constructs && self.is_native(v) && !self.facts(v).has(Facts::PLAIN);
         let handed = if is_outside { listed.clone() } else { Vec::new() };
-        self.running().opaque = Some(Opaque { instruction: i, node, outputs, first, listed, last });
+        self.running().opaque = Some(Opaque { instruction: i, constructs, node, outputs, first, listed, last });
         let to = units(&format!("new {}", self.s.about(v)));
         for (n, of) in handed.into_iter().enumerate() {
             if let Some(of) = of {
@@ -611,7 +664,7 @@ impl At<'_, '_, '_> {
         if self.running().back.is_none() && (self.finish_entry(name, opaque) || self.finish_async(name, opaque)) {
             return;
         }
-        let Opaque { node, outputs, first, listed, last, .. } = opaque;
+        let Opaque { constructs, node, outputs, first, listed, last, .. } = opaque;
         let acc = self.acc();
         let v = self.v(acc);
         let back = self.take_back();
@@ -628,7 +681,8 @@ impl At<'_, '_, '_> {
         }
         let objects: Vec<Of> = self.args(*node).into_iter().filter(|of| self.v(*of).is_ref()).collect();
         // These can define getters or copy fields into an object they are given.
-        if ["CallRuntime", "CallJSRuntime", "InvokeIntrinsic"].iter().any(|one| name.starts_with(one)) {
+        let is_runtime = ["CallRuntime", "CallJSRuntime", "InvokeIntrinsic"].iter().any(|one| name.starts_with(one));
+        if is_runtime && !constructs {
             for of in &objects {
                 let own = self.v(*of);
                 if self.is_plain(own) {
@@ -647,7 +701,7 @@ impl At<'_, '_, '_> {
         if matches!(name, "CreateUnmappedArguments" | "CreateMappedArguments" | "CreateRestParameter") {
             return self.arguments(v, name == "CreateRestParameter");
         }
-        if name.starts_with("Construct") {
+        if *constructs {
             return self.constructed(acc, all, first.map_or(Val::Undefined, |of| self.v(of)), listed, &objects);
         }
         self.t.born.insert(id);
@@ -797,6 +851,15 @@ impl At<'_, '_, '_> {
             let (promises, mut seen) = self.promises();
             let from = promises.goes_on(generator, code, v, &mut seen);
             self.comes_out(acc, &from);
+            // An object that next() was given goes on being the one that a reading chose.
+            let call = self.above().and_then(|caller| caller.call.clone());
+            let sent = call.filter(|call| self.s.words.text(call.name) == "next").and_then(|call| {
+                let of = call.args.first().copied().and_then(Self::some)?;
+                (v.is_ref() && self.id(self.v(of)) == self.id(v)).then_some(of)
+            });
+            if sent.is_some() && self.chosen_by(sent) != Set::EMPTY {
+                self.set_by(acc, sent.unwrap_or(acc));
+            }
             return true; // Without an answer it stays unknown.
         }
         if name != "InvokeIntrinsic" {
@@ -863,6 +926,9 @@ impl At<'_, '_, '_> {
         let own = self.v(found.of);
         let object = self.s.object(v).map(|object| object.id);
         if object.is_some() && object == self.id(own) {
+            if self.chosen_by(Some(found.of)) != Set::EMPTY {
+                self.set_by(node, found.of);
+            }
             return;
         }
         if matches!((v, own), (Val::Undefined, Val::Undefined)) {

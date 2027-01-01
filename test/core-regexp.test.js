@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { randomFrom } from '../bench/blind/random.js';
-import { programOf, skip } from './core.js';
+import { programOf, skip } from './built-core.js';
 
 const COUNT = Number(process.env.C1_COUNT ?? 20_000);
 const SEED = Number(process.env.C1_SEED ?? 505);

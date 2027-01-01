@@ -1,19 +1,17 @@
-// Lines that take the end off a list, written with pop() and push(): core/src/flow/pops.rs makes the same of random
-// ones as src/decompile.js, and what they do to a list that is long enough stays the same.
+// Lines that take the end off a list, written with pop() and push() by core/src/flow/pops.rs: what they do to a
+// list that is long enough stays the same. C1_COUNT=<n> makes so many random ones, C1_SEED=<n> others.
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import { test } from 'node:test';
 import { randomFrom } from '../bench/blind/random.js';
-import { pops, popsOf, pushes, refills } from '../src/decompile.js';
-import { num } from '../src/flow.js';
-import { programOf as built, skip as noCore } from './core.js';
-import { told, toldBlocks, toldStatement } from './told-programs.js';
+import { num } from '../src/formula.js';
+import { answersOf, skip } from './built-core.js';
+import { readStatement } from './read-told.js';
+import { sameAsStored } from './stored.js';
+import { toldBlocks } from './told-programs.js';
 
 const COUNT = Number(process.env.C1_COUNT ?? 20_000);
 const SEED = Number(process.env.C1_SEED ?? 1);
+const STORED = 1000;
 const v = (name) => ['var', name];
 const lengthOf = (list) => ['cell', list, num('length')];
 const fromEnd = (list, n) => ['cell', list, n ? ['+', lengthOf(list), num(-n)] : lengthOf(list)];
@@ -120,47 +118,27 @@ function after(body) {
 }
 const isHelper = (s) => s.to[0] === 'var' && /^t\d/.test(s.to[1]);
 
-function fromJavaScript(blocks) {
-  let helpers = 0;
-  const kept = [];
-  const helper = () => ['var', `t${++helpers}`];
-  const refilled = blocks.map((b) => ({ ...b, body: refills(b.body, helper, (list) => kept.push(told(list))) }));
-  const isSafe = popsOf(refilled);
-  return { refilled, kept, popped: refilled.map((b) => ({ ...b, body: pops(pushes(b.body), isSafe) })) };
-}
+const lineOf = (blocks) => ({ functions: [{ id: 'main', entry: 'b0', blocks: toldBlocks(blocks) }] });
+const all = Array.from({ length: COUNT }, (_, n) => ({ seed: SEED + n, blocks: randomBlocks(SEED + n) }));
+const lines = all.map(({ blocks }) => lineOf(blocks));
+const answers = skip ? [] : answersOf('pops', lines);
 
-test('taking the end off a list stays the same with pop() and push()', () => {
+test('taking the end off a list stays the same with pop() and push()', { skip }, () => {
   let [rewritten, helped] = [0, 0];
-  for (let seed = SEED; seed < SEED + COUNT; seed++) {
-    const blocks = randomBlocks(seed);
-    const { refilled, popped } = fromJavaScript(blocks);
-    for (const [n, { body }] of blocks.entries()) {
+  for (const [n, { seed, blocks }] of all.entries()) {
+    const read = (bodies) => bodies.map((body) => body.map(readStatement));
+    const [refilled, popped] = [read(answers[n].refilled), read(answers[n].popped)];
+    for (const [k, { body }] of blocks.entries()) {
       const was = after(body);
-      const show = () => `=${seed}\n${JSON.stringify(body)}\n${JSON.stringify(refilled[n].body)}\n${JSON.stringify(popped[n].body)}`; // prettier-ignore
-      assert.equal(after(refilled[n].body), was, show());
-      assert.equal(after(popped[n].body), was, show());
-      if (refilled[n].body.length !== body.length) rewritten++;
-      if (refilled[n].body.some(isHelper)) helped++;
+      const show = () => `=${seed}\n${[body, refilled[k], popped[k]].map((b) => JSON.stringify(b)).join('\n')}`;
+      assert.equal(after(refilled[k]), was, show());
+      assert.equal(after(popped[k]), was, show());
+      if (refilled[k].length !== body.length) rewritten++;
+      if (refilled[k].some(isHelper)) helped++;
     }
   }
   assert.ok(rewritten > COUNT / 5 && helped > COUNT / 50, `only ${rewritten} rewritten, ${helped} with a variable`);
 });
-
-test('pop() and push() are found at the same places in Rust', { skip: noCore }, () => {
-  const folder = mkdtempSync(path.join(os.tmpdir(), 'c1-pops-'));
-  try {
-    const all = Array.from({ length: COUNT }, (_, n) => randomBlocks(SEED + n));
-    const file = path.join(folder, 'lines');
-    const line = (blocks) => JSON.stringify({ functions: [{ id: 'main', entry: 'b0', blocks: toldBlocks(blocks) }] });
-    writeFileSync(file, all.map(line).join('\n'));
-    const out = execFileSync(built('c1-compare'), ['pops', file], { encoding: 'utf8', maxBuffer: 1 << 29 }).split('\n');
-    const bodies = (blocks) => blocks.map(({ body }) => body.map(toldStatement));
-    for (const [n, blocks] of all.entries()) {
-      const { refilled, kept, popped } = fromJavaScript(blocks);
-      const says = { refilled: bodies(refilled), kept, popped: bodies(popped) };
-      assert.equal(JSON.stringify(JSON.parse(out[n])), JSON.stringify(says), `=${SEED + n} ${line(blocks)}`);
-    }
-  } finally {
-    rmSync(folder, { recursive: true, force: true });
-  }
+test('pop() and push() are found where they were', { skip: skip || !!process.env.C1_SEED }, () => {
+  sameAsStored('pops', lines.slice(0, STORED), answers.slice(0, STORED));
 });

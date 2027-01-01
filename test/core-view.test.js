@@ -1,12 +1,13 @@
-// What C1 shows of a VM is the same in Rust as in src/vm-view.js: each step, what changed between two, the history of a
-// value, what it was made of and what became of it. `C1_SEED` and `C1_COUNT` choose other random programs, `C1_CASES`
-// other VMs of the benchmark, by name.
+// What C1 shows of a VM stays as it was stored: each step, what changed between two, the history of a value, what it
+// was made of and what became of it. It was the same as in the old view in JavaScript then.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { skip } from './core.js';
-import { scripts } from './random-lifts.js';
+import { skip as noCore } from './built-core.js';
+import { skip as noHook } from './hook.js';
+import { sameAsStored } from './stored.js';
+import { scripts } from './vm-scripts.js';
 import { handlersOf } from './walk-programs.js';
-import { bothViews, firstDifference } from './whole-views.js';
+import { viewOf } from './view-of-core.js';
 import { caseNamed } from '../bench/benchmark/cases.js';
 import { browserVms, page } from '../bench/browser-vms.js';
 import { compile } from '../bench/compile.js';
@@ -14,48 +15,51 @@ import { functionVms } from '../bench/function-vms.js';
 import { hard } from '../bench/hard-vm.js';
 import { traceOf } from '../src/step-traces.js';
 
-const NAMED = process.env.C1_CASES?.split(' ');
-const [COUNT, SEED] = [Number(process.env.C1_COUNT ?? 12), Number(process.env.C1_SEED ?? 1)];
+const skip = noCore || noHook;
 
-/** How many answers were compared. 0: there is no VM in it */
-async function compare(script, name, how) {
-  const [records] = await traceOf(script);
-  const found = bothViews(records, how);
-  const [first] = found?.differs ?? [];
-  assert.equal(first && `${name}, ${found.differs.length} differ: ${firstDifference(first)}`, undefined);
-  for (const other of found?.bySymbol ?? []) assert.match(other, /"name":"[^"]+\[a symbol\]"/, name);
-  symbols += found?.bySymbol.length ?? 0;
-  return found?.same ?? 0;
+/** Keeps what is said of these programs: [[name, script, how the core is asked]]. Each has a VM unless `isMaybe`. */
+async function keep(name, programs, isMaybe = false) {
+  const [questions, answers] = [[], []];
+  for (const [about, script, how] of programs) {
+    const view = viewOf((await traceOf(script))[0], how);
+    assert.ok(view || isMaybe, `${about}: no VM`);
+    const byKind = Map.groupBy((view?.asked ?? []).keys(), (n) => view.asked[n][0]);
+    for (const [kind, all] of byKind) {
+      questions.push(`${about} ${kind}, ${all.length} times: ${script}`);
+      answers.push(all.map((n) => `${JSON.stringify(view.asked[n])} ${view.answers[n]}`).join('\n'));
+    }
+  }
+  assert.ok(answers.length > 0);
+  sameAsStored(`views-${name}`, questions, answers);
+  return answers;
 }
-let symbols = 0;
 
 test('random programs', { skip }, async () => {
-  let count = 0;
-  for (const [, name, script] of scripts())
-    if (script) count += await compare(script, name, count % 2 ? { formulas: 12 } : {});
-  assert.ok(count > 0, 'no program was a VM');
+  const all = [...scripts(1, 3)].filter(([, , script]) => script);
+  await keep('random', all.map(([, name, script], n) => [name, script, n % 2 ? { formulas: 12 } : {}]), true); // prettier-ignore
 });
 
 test('handlers that change lists', { skip }, async () => {
-  for (let n = SEED; n < SEED + COUNT; n++)
-    assert.ok(await compare(handlersOf(n), `handlers ${n}`, n % 3 ? {} : { formulas: 7 + (n % 7) }), `handlers ${n}`);
-  assert.ok(symbols > 0, 'nothing was stored under a symbol');
+  const how = (n) => (n % 3 ? {} : { formulas: 7 + (n % 7) });
+  const all = Array.from({ length: 12 }, (_, n) => [`handlers ${n + 1}`, handlersOf(n + 1), how(n + 1)]);
+  assert.ok((await keep('handlers', all)).some((said) => said.includes('[a symbol]"')));
 });
 
-const OTHERS = ['functions/closures', 'functions/direct', 'functions/captured', 'chosen/subroutine', 'chosen/function'];
-for (const name of NAMED ?? OTHERS)
-  test(`the VM ${name}`, { skip }, async () => {
-    const { script, seen } = caseNamed(name).load();
-    assert.ok(await compare(script(seen), name));
-  });
-
-test('a VM with a key and two stacks', { skip }, async () => {
-  assert.ok(await compare(hard(3).source({ name: 'chrome', list: [5, 9, 1000] }), 'hard'));
-});
-
-test('what a person says that a list is', { skip }, async () => {
-  const choicesOf = (view) => [[view.roles.find((one) => one.role === 'stack').slot, 'registers']];
-  assert.ok(await compare(functionVms.stack.source([3, 4]), 'chosen roles', { choicesOf }));
+test('functions of a program, a key and two stacks, and what a person says', { skip }, async () => {
+  const names = [
+    'functions/closures',
+    'functions/direct',
+    'functions/captured',
+    'chosen/subroutine',
+    'chosen/function',
+  ];
+  const all = names
+    .map((name) => [name, caseNamed(name).load()])
+    .map(([name, { script, seen }]) => [name, script(seen)]);
+  all.push(['hard', hard(3).source({ name: 'chrome', list: [5, 9, 1000] })]);
+  const choicesOf = ({ roles }) => [[roles.find((one) => one.role === 'stack').slot, 'registers']];
+  all.push(['chosen roles', functionVms.stack.source([3, 4]), { choicesOf }]);
+  await keep('functions', all);
 });
 
 // What programs read of the browser, and where that goes
@@ -73,13 +77,17 @@ const PROGRAMS = {
     return s.length + s + performance.now();`,
 };
 const LONG = new Set(['protection', 'game']);
-for (const [name, body] of Object.entries(PROGRAMS))
-  test(`a program that reads the browser: ${name}`, { skip }, async () => {
+test('programs that read the browser', { skip }, async () => {
+  const all = Object.entries(PROGRAMS).flatMap(([name, body]) => {
     const code = body.startsWith('function') ? body : `function f(n) { ${body} }`;
     const { args = [7] } = browserVms[name] ?? {};
-    for (const seed of LONG.has(name) ? [SEED] : [SEED, SEED + 1]) {
+    return (LONG.has(name) ? [1] : [1, 2]).flatMap((seed) => {
       const script = page + compile(code, { seed, junk: seed % 2 === 0 }).source(args);
-      assert.ok(await compare(script, name), name);
-      assert.ok(await compare(script, `${name}, with few formulas`, { formulas: 30 }), name);
-    }
+      return [
+        [`${name} ${seed}`, script],
+        [`${name} ${seed}, with few formulas`, script, { formulas: 30 }],
+      ];
+    });
   });
+  await keep('browser', all);
+});

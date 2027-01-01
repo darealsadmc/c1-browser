@@ -26,6 +26,7 @@ test('browser says whether one is open, whether it records, and what its pages d
   assert.deepEqual([now.running, now.recording, now.pages.total], [true, 'live', 1]);
   const [page] = now.pages.items;
   assert.deepEqual([page.page, page.url, page.requests, page.failed_requests], [1, 'https://shop.example/start', 4, 1]);
+  assert.deepEqual([page.answers_4xx, page.answers_5xx, page.net_errors], [1, undefined, undefined]);
   assert.equal(page.ended, undefined);
   browser.crash();
   assert.equal((await ask('browser', {})).running, false);

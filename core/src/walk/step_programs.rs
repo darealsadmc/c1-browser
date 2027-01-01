@@ -1,8 +1,7 @@
-//! The bytecodes for the reader that checks each step, see steps.rs, out of those that a walk goes through: `Program` of
-//! src/step-check.js, where the reasons stand. The registers get their places in the same order as there, because what
-//! comes first counts where two of them tell the same.
+//! The bytecodes for the reader that checks each step, see steps.rs, out of those that a walk goes through. The
+//! order in which the registers get their places matters: what comes first counts where two of them tell the same.
 
-use super::code::{Code, Does, Function, Instruction, Name, Operand, Question, Rule, Slot, CLOSURE, CONTEXT, THIS};
+use super::code::{Code, Does, Function, Instruction, Name, Operand, Rule, Slot, CLOSURE, CONTEXT, THIS};
 use crate::fault::Fault;
 use crate::steps::{self as kind, ENDS, HEAD, MOVES, SHORT, WAITS};
 use crate::table::{Program, NO_REGISTER};
@@ -192,23 +191,6 @@ impl Places<'_> {
 fn sign_at(sign: Sign) -> i32 {
     SIGNS.iter().position(|(_, one)| *one == sign).map_or(-1, |at| at as i32)
 }
-/// What a jump asks, as the reader has it: 0 for one that says nothing here
-fn jump_of(i: &Instruction, name: &str) -> u8 {
-    let Does::JumpIf(question) = i.does else { return 0 };
-    let is_not = name.starts_with("JumpIfNot");
-    match question {
-        None | Some(Question::Receiver) => 0,
-        Some(Question::Itself) => match name {
-            "JumpIfTrue" | "JumpIfTrueConstant" => 1,
-            "JumpIfFalse" | "JumpIfFalseConstant" => 2,
-            _ if name.starts_with("JumpIfToBooleanTrue") => 3,
-            _ => 4,
-        },
-        Some(Question::Null) => 5 + u8::from(is_not),
-        Some(Question::Undefined) => 7 + u8::from(is_not),
-        Some(Question::Nothing) => 9,
-    }
-}
 /// Whether V8 says what comes out
 fn waits(i: &Instruction, name: &Name, does: u8) -> bool {
     match does {
@@ -219,7 +201,8 @@ fn waits(i: &Instruction, name: &Name, does: u8) -> bool {
                 Does::Move | Does::PushContext | Does::PopContext | Does::Nothing | Does::Switch | Does::JumpIf(_) => {
                     true
                 }
-                _ => name.text == "StaModuleVariable",
+                Does::Module { stores } => stores,
+                _ => false,
             };
             !leaves && name.rule != Rule::Nothing
         }
@@ -230,7 +213,7 @@ fn waits(i: &Instruction, name: &Name, does: u8) -> bool {
 fn program(code: &Code, function: &Function) -> Result<Program, Fault> {
     let size = 1 + function.all.iter().map(|i| i.offset as usize).max().unwrap_or(0);
     let mut places = Places { code, function, places: HashMap::new(), order: Vec::new() };
-    let (mut does, mut flags, mut jumps) = (vec![0; size], vec![0; size], vec![0; size]);
+    let (mut does, mut flags) = (vec![0; size], vec![0; size]);
     let mut next = vec![0; size];
     let (mut x, mut y, mut z) = (vec![0; size], vec![0; size], vec![0; size]);
     let mut lists = HashMap::new();
@@ -241,7 +224,6 @@ fn program(code: &Code, function: &Function) -> Result<Program, Fault> {
         does[at] = doing[0] as u8;
         [x[at], y[at], z[at]] = [doing[1], doing[2], doing[3]];
         next[at] = i.next as i32;
-        jumps[at] = jump_of(i, &name.text);
         let is = |is: bool, flag: u8| if is { flag } else { 0 };
         flags[at] = is(waits(i, name, does[at]), WAITS)
             | is(i.moves, MOVES)
@@ -271,7 +253,6 @@ fn program(code: &Code, function: &Function) -> Result<Program, Fault> {
         slots: places.order.len(),
         does,
         flags,
-        jumps,
         next,
         x,
         y,

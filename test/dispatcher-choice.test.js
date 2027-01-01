@@ -98,17 +98,21 @@ for (const [how, take] of Object.entries({
   });
 }
 
-test('a list of objects with one method is no VM', { skip }, async () => {
-  const source = `(function () {
+for (const [how, loop] of Object.entries({
+  'by its entries': 'for (const n of order) sum += all[n].add(k);',
+  'by a number': 'for (let i = 0; i < order.length; i++) sum += all[order[i]].add(k);',
+}))
+  test(`a list of objects with one method is no VM, gone through ${how}`, { skip }, async () => {
+    const source = `(function () {
     class Point { constructor(x) { this.x = x; } add(d) { this.x += d; return this.x; } }
     const all = [3, 1, 4, 1, 5, 9, 2, 6].map((x) => new Point(x)), order = [0, 3, 1, 2, 5, 4, 7, 6];
     let sum = 0;
-    for (let k = 0; k < 6; k++) for (const n of order) sum += all[n].add(k);
+    for (let k = 0; k < 6; k++) ${loop}
     return sum;
   })()`;
-  const { recording } = await run(source, true, undefined, ['--steps']);
-  assert.equal((await vmOf(recording.records)).reading.state, 'none');
-});
+    const { recording } = await run(source, true, undefined, ['--steps']);
+    assert.equal((await vmOf(recording.records)).reading.state, 'none');
+  });
 
 // (input + 2) * 3 + 4, by handlers that each read the next number themselves. The step `| 0` stands behind each
 // calculation.

@@ -1,4 +1,4 @@
-// Which V8 wrote a trace. src/shadow.js and src/step-check.js work out what a bytecode does from their own list, and
+// Which V8 wrote a trace. src/shadow.js and core/src/steps.rs work out what a bytecode does from their own list, and
 // that list was compared with the one of one V8 (test/bytecodes.test.js). For another one nothing is certain.
 
 // Hash of V8's list of bytecodes -> a version that has it. Several versions can have the same one.

@@ -1,5 +1,5 @@
 // VMs whose programs are given what the random ones are not: bytes, long texts, maps, functions and objects.
-import { stackVm } from './random-lifts.js';
+import { stackVm } from './vm-scripts.js';
 
 // A loop first: what is over after a few instructions is not taken for a VM. Then `what` works with `g`, which came in
 // as `given`.
@@ -52,7 +52,8 @@ export const GIVEN = {
   'a view of a buffer': takes('new DataView(new ArrayBuffer(8))', 'g.getUint8(1) + g.byteLength + x'),
   'names of an object': takes('({ a: 1, b: 2 })', 'Object.keys(g).join() + x'),
 };
-// Right only in Rust. src/peel.js writes `77` for `77n`, and `o[007]`, which is `o[7]`, for the name "007".
+// Right only in Rust. core/src/verdict/peel.rs writes `77` for `77n`, and `o[007]`, which is `o[7]`, for the name
+// "007".
 export const ONLY_IN_RUST = {
   'a BigInt': takes('77n', '`${g * 2n}` + x'),
   'a name that is a number': takes(

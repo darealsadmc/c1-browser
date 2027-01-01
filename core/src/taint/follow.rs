@@ -1,9 +1,9 @@
 //! `follow` of src/taint.js: a whole trace, and what the script handed to the outside with the sources of each piece.
 
 use super::at::{Taint, MOST_OPEN};
-use super::hand::{Handed, Wanted};
+use super::hand::{Handed, Piece, Wanted};
 use super::origins::Origin;
-use super::sets::{How, Set};
+use super::sets::{How, Set, Sets};
 use super::vm::Vm;
 use crate::fault::Fault;
 use crate::table::Bytes;
@@ -15,16 +15,28 @@ use crate::walk::Walk;
 
 /// The number of a set in the answer, where each is told once
 #[derive(Default)]
-struct Told {
+pub(super) struct Told {
     numbers: place::Table<Set, u32>,
     all: Vec<Set>,
 }
 impl Told {
-    fn number(&mut self, set: Set) -> u32 {
+    pub fn number(&mut self, set: Set) -> u32 {
         *self.numbers.entry(set).or_insert_with(|| {
             self.all.push(set);
             self.all.len() as u32 - 1
         })
+    }
+    pub fn written(self, to: &mut Answer, sets: &Sets) {
+        to.many(self.all, |to, set| {
+            to.many(sets.of(set).collect::<Vec<_>>(), |to, (name, how)| {
+                to.text(sets.text(name));
+                to.number(match how {
+                    How::Choice => 1,
+                    How::Maybe => 2,
+                    How::Value => 3,
+                });
+            });
+        });
     }
 }
 
@@ -62,7 +74,7 @@ pub fn follow(question: &[u8], host: &dyn Host) -> Result<Vec<u8>, Fault> {
     let units = |text: &str| text.encode_utf16().collect::<Vec<_>>();
 
     let mut to = Answer::default();
-    for n in [taint.calls, s.steps, s.odd, taint.refused] {
+    for n in [taint.calls, s.steps, s.compared, s.decided, s.odd, taint.refused] {
         to.long(n);
     }
     to.number(taint.stopped as u32);
@@ -102,22 +114,13 @@ pub fn follow(question: &[u8], host: &dyn Host) -> Result<Vec<u8>, Fault> {
             to.number(reads.is_some() as u32);
             to.many(reads.as_deref().unwrap_or(&[]), |to, read| {
                 to.text(taint.store.sets.text(read.name));
-                to.value(read.v, &mut s.texts);
+                to.value(read.v, &mut s.texts, &s.cuts);
                 run(to, read.by);
             });
         });
     });
     let sets = &taint.store.sets;
-    to.many(told.all, |to, set| {
-        to.many(sets.of(set).collect::<Vec<_>>(), |to, (name, how)| {
-            to.text(sets.text(name));
-            to.number(match how {
-                How::Choice => 1,
-                How::Maybe => 2,
-                How::Value => 3,
-            });
-        });
-    });
+    told.written(&mut to, sets);
     to.many(taint.read.iter().collect::<Vec<_>>(), |to, (name, steps)| {
         to.text(sets.text(name));
         to.many(&steps.all, |to, step| to.long(*step));
@@ -132,7 +135,10 @@ fn handed(to: &mut Answer, one: &Handed, told: &mut Told) {
     to.number(one.is_bytes as u32);
     to.number(one.in_vm as u32);
     to.many(one.path.iter(), |to, name| to.text(name));
-    to.many(&one.pieces, |to, piece| {
+    pieces(to, &one.pieces, told);
+}
+pub(super) fn pieces(to: &mut Answer, all: &[Piece], told: &mut Told) {
+    to.many(all, |to, piece| {
         to.text(&piece.text);
         to.number(told.number(piece.from));
         to.number(piece.steps.is_some() as u32);

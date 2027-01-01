@@ -1,4 +1,4 @@
-//! What a script read most by number, in a sentence for a person: the same as `mostReadText` of src/most-read.js.
+//! What a script read most by number, in a sentence for a person
 
 use crate::fault::Fault;
 use crate::formula::text::quoted;
@@ -12,8 +12,8 @@ fn name_of(of: &Thing) -> String {
         Thing::Typed(id, about) => format!("the {about} #{id}"),
     }
 }
-/// Goes through the trace once more. `ended`: why a part of the trace was not looked through for a dispatcher, if somebody ended that
-pub fn told(whole: &mut Whole, ended: Option<&str>) -> Result<String, Fault> {
+/// Goes through the trace once more.
+pub fn told(whole: &mut Whole) -> Result<String, Fault> {
     let all = whole.most_read()?;
     if all.is_empty() {
         return Ok("Nothing was read by number often enough to be a program.".into());
@@ -21,6 +21,6 @@ pub fn told(whole: &mut Whole, ended: Option<&str>) -> Result<String, Fault> {
     let each =
         |Read { of, reads, addresses }: &Read| format!("{} read {reads} times at {addresses} addresses", name_of(of));
     let each: Vec<String> = all.iter().map(each).collect();
-    let ended = ended.map_or(String::new(), |why| format!(", and not all was looked through. {why}"));
+    let ended = whole.cut_search().map_or(String::new(), |why| format!(", and not all was looked through. {why}"));
     Ok(format!("Read by number most: {}. None of it was seen to pick code{ended}.", each.join("; ")))
 }

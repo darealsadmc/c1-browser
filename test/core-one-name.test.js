@@ -1,16 +1,15 @@
-// The one name of each object of a VM in Rust, compared with src/one-name.js on random lifts whose objects go from
-// variable to variable. `C1_SEED` and `C1_COUNT` choose others.
+// Each object of a VM has one name, for random lifts whose objects go from variable to variable.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { randomFrom } from '../src/chosen-inputs.js';
-import { num } from '../src/flow.js';
-import { giveOneName, nameOutputs } from '../src/one-name.js';
+import { num } from '../src/formula.js';
 import { OTHER, Ref } from '../src/shadow.js';
-import { answersOf, skip } from './core.js';
-import { liftOf, valueOf } from './told-lifts.js';
-import { told, toldText } from './told-programs.js';
+import { answersOf, skip } from './built-core.js';
+import { sameAsStored } from './stored.js';
+import { liftOf } from './told-lifts.js';
+import { told } from './told-programs.js';
 
-const [SEED, COUNT] = [Number(process.env.C1_SEED ?? 1), Number(process.env.C1_COUNT ?? 2000)];
+const [SEED, COUNT] = [1, 1500];
 const LISTS = Array.from({ length: 4 }, (_, n) => new Ref(n + 1, 'array', ''));
 LISTS.push(Object.assign(new Ref(5, 'text', 'abc'), { length: 900 }));
 const PLAIN = [0, -0, 7, 'text', undefined, null, true, OTHER];
@@ -18,7 +17,7 @@ const PLAIN = [0, -0, 7, 'text', undefined, null, true, OTHER];
 const HOMES = ['c1.list', 'c2.2', 'global.page', 'c3.a', 'pc', 'f.r1', 'f7', 'xf1.r0'];
 const REGISTERS = [1, 2, 13].flatMap((code) => ['r0', 'r1', 'a0'].map((name) => `f${code}.${name}`));
 
-/** What src/lift.js knows of a few steps, before its objects have one name */
+/** What core/src/walk/lift/mod.rs knows of a few steps, before its objects have one name */
 function liftFrom(seed) {
   const next = randomFrom(seed);
   const below = (n) => next() % n;
@@ -90,40 +89,13 @@ const lineOf = (lift) => {
   const left = lift.runs.map(({ outputs }) => [...outputs].map(([place, f]) => [place, told(f)]));
   return JSON.parse(liftOf(lift, { left }));
 };
-const maybe = (f) => (f ? told(f) : null);
-const inOrder = (all) => all.map((one) => JSON.stringify(one)).sort().map((one) => JSON.parse(one)); // prettier-ignore
-const stretchOf = (s) => [
-  s.conditions.map(([f, answer]) => [told(f), answer]),
-  s.aliases.map(([f]) => told(f)),
-  s.effects.map(({ place, target, f, v }) => [place, maybe(target), told(f), valueOf(v)]),
-  s.calls.map(({ f }) => told(f)),
-  [s.next, s.here, s.ends?.returns].map(maybe),
-  [...s.reads].map(([place, v]) => [place, valueOf(v)]),
-  inOrder([...s.known].map(([text, v]) => [toldText(text), valueOf(v)])),
-];
-function fromJavaScript({ steps, runs }) {
-  const names = giveOneName(steps);
-  const before = JSON.stringify(runs.map(({ outputs }) => [...outputs]));
-  nameOutputs(steps, runs);
-  const outputs = runs.map((run) => [...run.outputs.values()].map(told));
-  return {
-    all: [[...names], steps.map((step) => step.stretches.map(stretchOf)), outputs],
-    isOutputNamed: before !== JSON.stringify(runs.map((run) => [...run.outputs])),
-  };
-}
-
-test('one object has the same name in Rust', { skip }, (t) => {
-  const lifts = Array.from({ length: COUNT }, (_, n) => liftFrom(SEED + n));
-  const says = answersOf('one-name', lifts.map(lineOf));
-  assert.equal(says.length, COUNT);
-  let [some, renamed, outputs] = [0, 0, 0];
-  for (const [n, lift] of lifts.entries()) {
-    const { all, isOutputNamed } = fromJavaScript(lift);
-    assert.deepEqual(says[n], JSON.parse(JSON.stringify(all)), `lift ${SEED + n}`);
-    if (all[0].length) some++;
-    renamed += all[0].length;
-    if (isOutputNamed) outputs++;
-  }
-  t.diagnostic(`${COUNT} lifts, ${some} with new names, ${renamed} of them, ${outputs} with an output that got one`);
+test('one object has the same name everywhere', { skip }, (t) => {
+  const lifts = Array.from({ length: COUNT }, (_, n) => lineOf(liftFrom(SEED + n)));
+  const answers = answersOf('one-name', lifts);
+  const some = answers.filter(([names]) => names.length).length;
+  const before = lifts.map(({ left }) => left.map((all) => all.map(([, f]) => f)));
+  const outputs = answers.filter(([, , now], n) => JSON.stringify(now) !== JSON.stringify(before[n])).length;
+  t.diagnostic(`${COUNT} lifts, ${some} with new names, ${outputs} with an output that got one`);
   assert.ok(some > COUNT / 4 && outputs > COUNT / 8);
+  sameAsStored('one-name', lifts, answers);
 });

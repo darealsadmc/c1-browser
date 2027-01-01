@@ -10,7 +10,7 @@
 //   given              came from outside: a parameter no traced code passed, an error, an object that was just made
 // cut() begins a new stretch: what was calculated before it counts as already there, so nodes never reach further
 // back than that. It may be given a rule, { keeps(node, cell) }, for nodes that keep their history all the same, see
-// src/kept-formulas.js.
+// core/src/walk/kept.rs.
 import { spend } from './limit.js';
 import './big-int-json.js';
 import { accessorKey, GETS, SETS } from './accessors.js';
@@ -26,7 +26,7 @@ import { numberLike } from './same-code.js';
 import { callsAtOnce } from './named-functions.js';
 import { COPY, copyOf, scopeKey } from './scope-copies.js';
 
-export const MOST_PIECES = 512; // As kMostWords in engine/v8/steps.cc has it, for pieces of half a word
+const MOST_PIECES = 512; // As kMostWords in engine/v8/steps.cc has it, for pieces of half a word
 // How many pieces of 32 bits times 2, and 1 more for one below 0; then the pieces, the lowest first.
 function bigIntIn(in_) {
   const head = in_.varint();
@@ -41,8 +41,6 @@ export class Ref {
   }
 }
 export const OTHER = Symbol('not a value that is kept');
-/** Stands for `object[key]` where the key is an object or a symbol: which name that is, a recording does not say. */
-export const unnamedPlace = ({ id }, key) => `${id}.[${key instanceof Ref ? key.id : String(key)}]`;
 // Whether a value is the one V8 had. The trace cuts long texts, but says how long they are.
 export const isSame = (mine, v) =>
   Object.is(mine, v) ||
@@ -58,12 +56,12 @@ const PURE =
   /^(imul|fromCharCode|fromCodePoint|charCodeAt|codePointAt|charAt|at|apply|call|abs|ceil|floor|round|trunc|sign|sqrt|pow|min|max|log|exp|sin|cos|tan|atan|atan2|clz32|fround|hypot|cbrt|log2|log10|String|Number|Boolean|parseInt|parseFloat|toString|valueOf|slice|substring|substr|indexOf|join|concat|bind|keys|isArray|from|get|has|hasOwn|hasOwnProperty|split)$/;
 
 const number = (n) => (n % 2 ? -(n + 1) / 2 : n / 2);
-export const constant = (v) => ({ op: 'const', args: [], v });
+const constant = (v) => ({ op: 'const', args: [], v });
 // The name of the call that stands for `delete list[key]`. A method can be called `delete` as well.
 export const DELETES = 'delete []';
-export const TRIED = 'tried'; // An operation that threw, as a step
+const TRIED = 'tried'; // An operation that threw, as a step
 const primitive = (v) => v !== OTHER && !(v instanceof Ref);
-export const isText = (v) => typeof v === 'string' || (v instanceof Ref && v.what === 'text');
+const isText = (v) => typeof v === 'string' || (v instanceof Ref && v.what === 'text');
 const MOST_ALIKE = 6; // Levels of two calculations that are compared
 const MOST_PARTS = 8; // Of a sum that is taken apart
 const MOST_KEPT = 1024; // Letters of a text in the trace, which cuts the others off
@@ -172,7 +170,7 @@ const fromEnd = (start, isLength) => {
 const MOST_MOVED = 16; // Entries that one call moves
 const MOVES = /^(fill|reverse|shift|splice|unshift)$/;
 
-export const TWO = {
+const TWO = {
   Add: '+',
   Add_StringConstant_Internalize: '+',
   Sub: '-',
@@ -268,7 +266,7 @@ export function equal(a, b, strict) {
   const nothing = (v) => v === null || v === undefined;
   return nothing(a) || nothing(b) ? false : OTHER;
 }
-export function typeOf(v) {
+function typeOf(v) {
   if (v === OTHER) return OTHER;
   if (!(v instanceof Ref)) return typeof v;
   if (v.what === 'text') return 'string';
@@ -384,11 +382,11 @@ export function stepsOf(records) {
   return whole;
 }
 
-export const isPureName = (name) => PURE.test(name) && !/^(apply|call)$/.test(name);
+const isPureName = (name) => PURE.test(name) && !/^(apply|call)$/.test(name);
 const isPure = (v) => v instanceof Ref && v.what === 'native' && isPureName(v.about);
 // Whether a value can be called.
 // What a script makes with `new` and only its methods can look into. The object says then which one it is.
-export const makesCode = (v) => v instanceof Ref && v.what === 'native' && /^(eval|\w*Function)$/.test(v.about);
+const makesCode = (v) => v instanceof Ref && v.what === 'native' && /^(eval|\w*Function)$/.test(v.about);
 const COLLECTIONS = new Set(['Map', 'WeakMap', 'Set', 'WeakSet']);
 // Whether a value is a text whatever its inputs are.
 function isSurelyText(node) {
@@ -484,7 +482,7 @@ export class Shadow {
   #sized = new Map(); // Number of an object -> when its length was written last
   #stacks = new Set(); // Numbers of the lists that were made empty before an instruction ran: none that came in
   #reached = new Map(); // Number of a list -> the places that were written since anybody asked how long it is
-  texts = new Set(); // Places in the code that count up what can be a text, see src/unproven-numbers.js
+  texts = new Set(); // Places in the code that count up what can be a text, see core/src/walk/unproven.rs
   #epoch = 0;
   #epochs = 0;
   #worked = new Set(); // Numbers of objects that a function of the language made of what can be something else
@@ -517,7 +515,7 @@ export class Shadow {
   // how its own address was found.
   precise = false;
   isInLiteral = false; // What is written now stands in a literal and was there when it was made
-  remembered = null; // Lists that keep what was decoded from the program, see src/remembered.js
+  remembered = null; // Lists that keep what was decoded from the program, see core/src/walk/remembered.rs
   own = null; // And what the script gives names to and never changes is a constant, see src/own-constants.js
   unseen = new Set(); // Values that stood in a place which held another one, and nobody was seen writing them
   results = new Set(); // Variables of the page that a VM wrote while it ran: no constants, although it wrote them once
@@ -938,7 +936,7 @@ export class Shadow {
     return [];
   }
   // `list.map(f)` calls f with each entry, its number and the list. Which entry it is shows in what f got. Only before
-  // the program: what an instruction hands to such a function stays in one piece, see src/made-functions.js.
+  // the program: what an instruction hands to such a function stays in one piece, see core/src/walk/made_functions.rs.
   #entryFor(call, values) {
     if (this.#eyes.isInStep?.()) return [];
     const { receiver: list, args } = call;
@@ -1214,7 +1212,7 @@ export class Shadow {
   // The recording had entries for each pop() and behind each write. Another list can be shorter: pop() leaves an empty
   // one as it is, and a write behind the end makes it longer. The formula says both, also where it did not happen.
   // `low`: how many entries below its length at the beginning a list was at the least. A place with it is counted from
-  // there, and src/decompile.js writes it as the pop() and push() that it was.
+  // there, and core/src/decompile/program.rs writes it as the pop() and push() that it was.
   #lengthOf(node) {
     const isMoved = node.op === '+' && node.args[1].op === 'const';
     const [base, more] = isMoved ? [node.args[0], node.args[1].v] : [{ ...node, low: 0 }, 0];
@@ -2366,7 +2364,8 @@ export class Shadow {
     const held = this.#cells.get(this.#place(object, key));
     return held && { v: held.node ? held.node.v : held.v };
   }
-  // A new function with the values of the variables that it uses from outside, see src/made-functions.js, or null.
+  // A new function with the values of the variables that it uses from outside, see core/src/walk/made_functions.rs, or
+  // null.
   #withVariables(f, v, isLate = false) {
     const takes = this.#eyes.takesOf?.(v);
     if (!takes) return null;
@@ -2683,8 +2682,8 @@ export class Shadow {
       return nodeOf(v);
     };
   }
-  // A Map with numbers as its keys that remembers what was decoded from the program, see src/remembered.js: the same as
-  // a list. Null for any other, whose calls stay calls.
+  // A Map with numbers as its keys that remembers what was decoded from the program, see core/src/walk/remembered.rs:
+  // the same as a list. Null for any other, whose calls stay calls.
   #ofMap(name, map, [key, node], v) {
     if (!(Number.isInteger(key?.v) && key.v >= 0) || !this.#eyes.isMemory?.(map.v)) return null;
     if (name === 'get') return this.#load(map, key, v);
@@ -2973,8 +2972,6 @@ function withoutCall([callee, ...args], receiver, isLookedUp) {
 // The functions of a list that call another one with every entry, from the first to the last.
 const GOES_OVER = /^(every|filter|find|findIndex|flatMap|forEach|map|some)$/;
 const WRITES_FIRST = /^(assign|defineProperty|defineProperties|deleteProperty|getRandomValues|set|setPrototypeOf)$/;
-/** Whether a function of the language with this name writes into an object that it gets. */
-export const isWriting = (name) => WRITES.test(name) || WRITES_FIRST.test(name);
 /** The numbers of the objects that a function of the language with this name writes into. */
 const RESIZES = /^(pop|push|shift|splice|unshift)$/;
 const isUnseenCode = (v) => v instanceof Ref && /^(native|bound)$/.test(v.what);
@@ -2994,7 +2991,7 @@ function writtenBy(name, receiver, args) {
   return own.flatMap((node) => (node?.v instanceof Ref ? [node.v.id] : []));
 }
 /** Whether it was found in memory under a name or a number that was calculated, also if that was some rounds ago. */
-export const isLookedUp = (node) => (node.op === 'cell' ? node.args[1].op !== 'const' : !!node.isLookedUp);
+const isLookedUp = (node) => (node.op === 'cell' ? node.args[1].op !== 'const' : !!node.isLookedUp);
 // Written in the code, or read from a list of constants by a number that is written in the code. A part of a formula
 // can stand in it many times, `h ^ h >>> 7` in a loop: each is asked once, or it takes twice as long every round.
 const fixed = noteBook();
@@ -3016,7 +3013,7 @@ const slotsOf = (list, end) =>
   });
 // The same the next time, also what lies in it.
 const isFirm = (node) => isFixed(node) && (!(node?.v instanceof Ref) || isCode(node.v));
-export const TYPES = ['number', 'string', 'symbol', 'boolean', 'bigint', 'undefined', 'function', 'object']; // V8's TestTypeOfFlags
+const TYPES = ['number', 'string', 'symbol', 'boolean', 'bigint', 'undefined', 'function', 'object']; // V8's TestTypeOfFlags
 const ASSIGN = constant(new Ref('assign', 'native', 'assign'));
 const SLICE = constant(new Ref('slice', 'native', 'slice'));
 // What `++` and `--` count by.
@@ -3037,7 +3034,7 @@ const BOXES = 3e9; // Numbers of the objects that only the code has, behind thos
 // a + 2 - 1 is a + 1: the top of a stack has to look the same however it was reached.
 const NUMERIC = new Set(['-', '*', '/', '%', '**', '|', '^', '&', '<<', '>>', '>>>', 'neg', 'not', 'number', 'i8', 'u8', 'i16', 'u16', 'i32', 'u32']); // prettier-ignore
 // Whether a value is a number whatever its inputs are, and not only this time.
-export function isNumeric(node) {
+function isNumeric(node) {
   // A sum that a loop made has thousands of levels, nearly all of them on its left side.
   let sum = node;
   for (; sum.op === '+'; [sum] = sum.args) if (typeof sum.v !== 'number' || !isNumeric(sum.args[1])) return false;
@@ -3046,8 +3043,6 @@ export function isNumeric(node) {
   if (op === 'const' || NUMERIC.has(op)) return true;
   return op === 'cell' && args[1].v === 'length' && (args[0].v?.what === 'Array' || isText(args[0].v));
 }
-/** Whether a sum has a part from memory that nothing proves to be a number, so that it could join texts as well. */
-export const mayBeText = (node) => (node.op === '+' ? node.args.some(mayBeText) : isInMemory(node) && !isNumeric(node));
 const isInMemory = ({ op, args }) => op === 'cell' && args[0].v instanceof Ref && args[0].v.what !== 'scope';
 // Whether a place is counted from how long its list is. `end`: that length, if the instruction made the list longer.
 const isFromEnd = (key, list, end) => {
@@ -3072,7 +3067,7 @@ function entryOf(key) {
   if (!Number.isInteger(v) || v < 0 || v >= MOST_ENTRIES || String(v) !== key.v) return null;
   return key.op === 'const' ? constant(v) : { op: 'number', args: [key], v };
 }
-export function plus(node, n) {
+function plus(node, n) {
   if (!n) return node;
   const [base, more] =
     node.op === '+' && node.args[1].op === 'const' && typeof node.args[1].v === 'number'

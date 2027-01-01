@@ -1,5 +1,5 @@
 //! What is still open in the formulas of an instruction although they predict every step: a read of the program that
-//! was not worked out, such as `op0[1]`, and an object that nothing names. The same as src/open-parts.js.
+//! was not worked out, such as `op0[1]`, and an object that nothing names.
 
 use super::names::Names;
 use crate::formula::kind::Kind;
@@ -68,4 +68,67 @@ pub fn open_parts(all: &mut Formulas, formulas: &[F], names: &Names) -> Vec<Stri
         }
     }
     open.out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::decompile::names::{Is, Name};
+    use crate::formula::Item;
+    use crate::value::Val;
+
+    struct Made {
+        all: Formulas,
+        names: Names,
+    }
+    impl Made {
+        /// Only the list `o1` has a name.
+        fn new() -> Self {
+            let mut made = Made { all: Formulas::new(), names: Names::new() };
+            let list = made.object("o1");
+            made.names.insert(list, Name { name: "r".into(), is: Is::List, f: list, is_one: false, nth: 0 });
+            made
+        }
+        fn object(&mut self, name: &str) -> F {
+            let name = Val::Text(self.all.word(name));
+            self.all.make("object", &[Item::Value(name)])
+        }
+        fn at(&mut self, kind: &str, n: f64) -> F {
+            self.all.make(kind, &[Item::Value(Val::Number(n))])
+        }
+        fn two(&mut self, kind: &str, a: F, b: F) -> F {
+            self.all.make(kind, &[Item::Formula(a), Item::Formula(b)])
+        }
+        fn says(&mut self, formulas: &[F]) -> String {
+            open_parts(&mut self.all, formulas, &self.names).join(" ")
+        }
+    }
+
+    #[test]
+    fn a_read_of_the_program_that_is_left_is_open_with_the_cell_it_takes() {
+        let mut made = Made::new();
+        let one = made.all.number(1.0);
+        let (first, third, list) = (made.at("op", 0.0), made.at("op", 2.0), made.object("o1"));
+        let read = made.two("cell", first, one);
+        let more = made.two("+", read, one);
+        assert_eq!(made.says(&[more, read]), "op0[1]");
+        let more = made.two("+", third, one);
+        assert_eq!(made.says(&[more]), "op2");
+        // It says which cell of another list is taken, so that list is not a part of the program.
+        let taken = made.two("cell", list, read);
+        assert_eq!(made.says(&[taken]), "op0[1]");
+    }
+    #[test]
+    fn an_object_is_open_as_long_as_nothing_names_it_and_an_address_never_is() {
+        let mut made = Made::new();
+        let three = made.all.number(3.0);
+        for (name, says) in [("o1", ""), ("o#125", "o#125")] {
+            let list = made.object(name);
+            let read = made.two("cell", list, three);
+            assert_eq!(made.says(&[read]), says);
+        }
+        let (pc, list) = (made.at("pc", 2.0), made.object("o1"));
+        let more = made.two("+", pc, list);
+        assert_eq!(made.says(&[more]), "");
+    }
 }

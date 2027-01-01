@@ -1,5 +1,18 @@
-//! Which functions of a script only turn constants into texts, and which lists only hold constants: src/decoders.js,
-//! where the reasons stand. A search goes through the whole trace.
+//! Which functions of a script only turn constants into texts. Obfuscated code keeps its texts and names encoded and
+//! calls such a function wherever one is used.
+//!
+//! A function counts if it was given nothing but plain values, always gave a text, the same one for the same values,
+//! and if whatever it changed was used by no other code. A cache of what was decoded already is fine.
+//!
+//! The numbers and texts of such a script often stand in one long list. It counts as a list of constants if nothing was
+//! written into it after the first time it was read and every place that reads it names the position in the code. A
+//! function that makes lists out of plain values in the same way, such as the pages of a program that is decoded piece
+//! by piece, is left out as well, and what it gives is known by what it was asked for.
+//!
+//! Asking whether an object that the script found by its name has a certain property says nothing if nobody ever wrote
+//! into that object: that is a disguise for true or false.
+//!
+//! A search goes through the whole trace. src/decoders.js is the same search for a browser without the core.
 
 use super::eyes::{Eyes, Glanced};
 use super::given::Given;

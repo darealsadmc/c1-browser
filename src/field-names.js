@@ -22,6 +22,8 @@ allowed
 anonymous
 answer
 answers
+answers_4xx
+answers_5xx
 answers_came
 api
 apis
@@ -127,7 +129,6 @@ differs_for
 digests_renewed
 digits
 dispatcher
-dispatcher_by
 does
 edges
 element
@@ -295,6 +296,7 @@ named
 names
 near
 nearly_sent
+net_errors
 never
 never_ran
 never_reached

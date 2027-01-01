@@ -1,5 +1,5 @@
-//! Whether the place that picks code by numbers is the dispatcher of a VM, as far as the lifted steps tell. The same as
-//! src/is-vm.js, src/against.js and `signs` of src/detect.js. Nothing is run here.
+//! Whether the place that picks code by numbers is the dispatcher of a VM, as far as the lifted steps tell. Nothing is
+//! run here.
 
 pub mod after;
 pub mod comparison;
@@ -81,7 +81,7 @@ pub struct Signs {
     pub programs: usize,
 }
 impl Signs {
-    /// What isVm() of src/is-vm.js gives
+    /// What speaks for a VM and what speaks against it
     pub fn said(&self) -> Out {
         let record = Record::default().with("verdict", self.verdict.name()).with("why", Out::list(self.why.clone()));
         let record = record.with("same", self.same).with("back", self.back).with("hasOperands", self.has_operands);

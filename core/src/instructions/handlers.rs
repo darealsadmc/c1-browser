@@ -1,6 +1,6 @@
 //! A program that puts handlers into other places changes what its own numbers mean: which handler a number leads to is
 //! a state then and not a table. An address is only the same instruction if the handlers that are used from there on,
-//! before they are replaced, are the same ones. The same as src/handler-state.js.
+//! before they are replaced, are the same ones.
 
 use crate::lifted::{Id, Step};
 use std::collections::{HashMap, HashSet};

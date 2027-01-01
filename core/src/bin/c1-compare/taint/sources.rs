@@ -1,5 +1,5 @@
-//! A graph of nodes that grows, and what was asked in between: the sources of a node, and in the end which places were met
-//! that the browser told, and whether it was stopped.
+//! A graph of nodes that grows, and what was asked in between: the sources of a node, and in the end which places were
+//! met that the browser told, and whether it was stopped.
 //!
 //! A node of the walk in here has what it is made of in a table beside it, as src/taint.js has it for places that were
 //! written. So a sweep shows whether such a table still speaks of a node that is gone.

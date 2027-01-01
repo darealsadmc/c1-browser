@@ -395,15 +395,3 @@ pub fn told_all(_: &mut Formulas, line: &str) -> Told<()> {
     }
     Ok(())
 }
-/// The text of the script with the interpreter, in a list, or why there is none
-pub fn told_source(_: &mut Formulas, line: &str) -> Told<()> {
-    let (question, steps) = files_of(&read_to(line, DEEPEST)?)?;
-    let host = &steps.as_slice();
-    let mut whole = Whole::of(&question, host).map_err(|why| why.to_string())?;
-    let (_, lifted) = whole.lift(1).map_err(|why| why.to_string())?.ok_or("there is no VM")?;
-    match whole.source(&lifted) {
-        Ok(source) => println!("[{}]", quoted(&source)),
-        Err(why) => println!("{}", quoted(&why.encode_utf16().collect::<Vec<_>>())),
-    }
-    Ok(())
-}

@@ -1,68 +1,16 @@
-//! c1-compare formulas FILE: works out and writes the formulas of a file, for test/core-formula.test.js. Every line has
-//! a formula and the moment at which it is asked about, and gets one with the value and one with the text.
+//! c1-compare WHAT FILE: asks one part of the core for the tests. Each line of the file is a question, and each gets an
+//! answer. What a question holds stands in the file of its part:
 //!
-//! c1-compare regexp FILE: what a pattern finds, see searches.rs.
-//!
-//! c1-compare flow FILE: shortens the programs of a file, one in each line, for test/core-flow.test.js.
-//!
-//! c1-compare frames FILE: the same for the frames of calls, for test/core-frames.test.js.
-//!
-//! c1-compare loops FILE: the same for the loops inside of an instruction, see loops.rs.
-//!
-//! c1-compare explain FILE: the same for the meaning of the opcodes of a lifted VM, see lifts.rs.
-//!
-//! c1-compare keys FILE: what is known of keys and addresses, see keys.rs.
-//!
-//! c1-compare lift FILE: lifts the VMs of whole traces, see whole.rs.
-//!
-//! c1-compare instructions FILE: what each address of a program did, see nodes.rs.
-//!
-//! c1-compare same-code FILE: which functions are the same, see same_code.rs.
-//!
-//! c1-compare one-name FILE: the names that a lift has for one object, see one_name.rs.
-//!
-//! c1-compare written FILE: the instructions with their operands, also those that never ran, see written.rs.
-//!
-//! c1-compare called FILE: where functions of a program find their values when they begin, see called.rs.
-//!
-//! c1-compare frame-start FILE: what an interpreter began a program with, see frame_start.rs.
-//!
-//! c1-compare program FILE: the whole code of a program from its lift, see program.rs. `code`: from the trace on.
-//!
-//! c1-compare lines FILE: programs as lines of code, see lines.rs.
-//!
-//! c1-compare taint FILE: where values came from, see taint.rs.
-//!
-//! c1-compare algorithms FILE: names the known algorithms in the programs of a file, see algorithms.rs.
-//!
-//! c1-compare before FILE: what variables hold before a run, see before.rs.
-//!
-//! c1-compare cutting FILE: what the lift remembers between two steps, see cutting.rs.
-//!
-//! c1-compare in-text FILE: what the text of a script says of its functions, see in_text.rs.
-//!
-//! c1-compare states FILE: what a VM held at every step, see states.rs.
-//!
-//! c1-compare trees FILE: reads scripts, see trees.rs.
-//!
-//! c1-compare trial FILE: what a trial puts into a script, see trial.rs.
-//!
-//! c1-compare choice FILE: which place of a trace is a VM, see choices.rs.
-//!
-//! c1-compare more-ways FILE: the ways of more inputs in one program, see choices.rs.
-//!
-//! c1-compare tried FILE: a whole trial with the answers of its scripts, see tried.rs.
-//!
-//! c1-compare entry FILE: where another input can go into a script, see entry.rs.
-//!
-//! c1-compare view FILE: what C1 shows of a VM, see views.rs.
-//!
-//! c1-compare put FILE: who put the values into objects that a VM found there, see puts.rs.
-//!
-//! c1-compare around FILE: what the code around a VM sent of what it gave, see around.rs.
-//!
-//! c1-compare verdict FILE: whether a lift is one of a VM, see verdicts.rs. `left`: what its runs left behind.
-//! `script`: its program as a script that runs by itself.
+//!   formulas          here: the value and the text of a formula, for test/core-formula.test.js
+//!   flow, frames      here: programs made shorter, and the frames of their calls, for test/flow-runs.test.js and
+//!                     test/frame-runs.test.js
+//!   functions         functions.rs: the texts of the functions of a script
+//!   same-handlers     calls.rs, with `calls`
+//!   scopes, trees     trees.rs: scripts as the parser reads them
+//!   put               puts.rs: who put the values into objects that a VM found there
+//!   lift              whole.rs: the VM of a whole trace
+//!   regexp            searches.rs: what a pattern finds
+//!   all others        the file with that name
 //!
 //! What JSON cannot hold is an object with one name: `{"u": 0}` is undefined, `{"n": "-0"}` a number, `{"b": "5"}` a
 //! BigInt, `{"o": 3}` an object, `{"x": 0}` a value that the recording did not keep.
@@ -70,12 +18,10 @@
 mod algorithms;
 mod around;
 mod before;
-mod called;
 mod calls;
-mod choices;
 mod cutting;
 mod entry;
-mod frame_start;
+mod functions;
 mod held;
 mod in_source;
 mod in_text;
@@ -83,25 +29,19 @@ mod keys;
 mod lifts;
 mod lines;
 mod loops;
-mod nodes;
+mod made_up;
 mod one_name;
 mod pops;
-mod program;
 mod puts;
-mod said;
 mod same_code;
-mod shown;
 mod searches;
 mod settled;
 mod states;
 mod taint;
 mod trees;
-mod tried;
 mod trial;
-mod verdicts;
 mod views;
 mod whole;
-mod written;
 
 use c1_core::flow::carried::{reached, Says};
 use c1_core::flow::frames::{open_frames, Address, Found, Makes, Opened, Start};
@@ -109,7 +49,7 @@ use c1_core::flow::held::with_held;
 use c1_core::flow::letters::pushes;
 use c1_core::flow::live::interfaces;
 use c1_core::flow::order::join;
-use c1_core::flow::places::Places;
+use c1_core::flow::places::{Places, ShowsSame};
 use c1_core::flow::structure::{structure, Code, Condition, Label};
 use c1_core::flow::{Block, End, Function, Id, Last, Statement};
 use c1_core::formula::evaluate::Moment;
@@ -517,7 +457,9 @@ fn shortened(all: &mut Formulas, line: &str) -> Told<()> {
         effects.push((formula(all, to)?, formula(all, f)?));
     }
     let main = all.word("main");
-    let mut places = Places::new(all, own, shared, Box::new(move |_, a, b| same.contains(&a) && same.contains(&b)));
+    let has_views = !same.is_empty();
+    let is_view: ShowsSame = Box::new(move |_, a, b| same.contains(&a) && same.contains(&b));
+    let mut places = Places::new(all, own, shared, Some(is_view).filter(|_| has_views));
     places.see(functions.iter().flat_map(|one| &one.blocks).flat_map(|b| &b.body));
     let mut helpers = 100;
     let order = places.in_order(&effects, &mut |all| {
@@ -724,8 +666,8 @@ fn opened(all: &mut Formulas, line: &str) -> Told<()> {
     };
     let mut names = Vec::new();
     for one in &functions {
-        let takes = takes.get(&one.id).cloned().unwrap_or_default();
-        names.push(format!("[{},{}]", quoted(&name_of(all, one.id)), list(all, &takes)));
+        let takes = takes.get(&one.id).map_or("null".to_owned(), |takes| list(all, takes));
+        names.push(format!("[{},{takes}]", quoted(&name_of(all, one.id))));
     }
     let begins: Vec<String> =
         begins.into_iter().map(|(name, f)| format!("[{},{}]", quoted(&name_of(all, name)), told(all, f))).collect();
@@ -758,59 +700,35 @@ fn main() -> ExitCode {
         "frames" => opened,
         "in-source" => in_source::told_all,
         "loops" => loops::unrolled,
-        "explain" => lifts::explained,
         "view" => views::told_all,
         "put" => puts::told_all,
         "around" => around::told_all,
         "before" => before::told_all,
         "calls" => calls::told_all,
-        "most-read" => calls::told_most_read,
         "same-handlers" => calls::told_handlers,
-        "step-programs" => calls::told_programs,
-        "unwatched" => calls::told_unwatched,
         "cutting" => cutting::told,
         "keys" => keys::told,
         "states" => states::told,
         "lift" => whole::told_all,
-        "source" => whole::told_source,
-        "verdict" => verdicts::told_all,
-        "left" => verdicts::told_left,
-        "script" => verdicts::told_scripts,
         "in-text" => in_text::told_all,
-        "instructions" => nodes::told_all,
         "one-name" => one_name::told_all,
         "regexp" => searches::searched,
         "algorithms" => algorithms::named,
         "pops" => pops::told_all,
-        "called" => called::told_all,
-        "frame-start" => frame_start::told_all,
         "lines" => lines::told_all,
-        "program" => program::told_all,
-        "code" => program::told_code,
-        "functions" => program::told_functions,
-        "said" => said::told_all,
+        "functions" => functions::told_all,
         "same-code" => same_code::told_all,
         "settled" => settled::told_all,
         "taint" => taint::told_all,
-        "scope" => trees::told_scopes_of_one,
         "scopes" => trees::told_scopes,
-        "tree" => trees::told_one,
-        "entry" => entry::told_all,
         "trees" => trees::told_all,
         "trial" => trial::told_all,
-        "choice" => choices::told_all,
-        "more-ways" => choices::told_wider,
-        "tried" => tried::told_all,
-        "on-recorded" => tried::told_on_recorded,
-        "made-up" => tried::told_made_up,
-        "shown" => shown::told_all,
-        "like" => shown::told_like,
-        "written" => written::told_all,
+        "made-up" => made_up::told_all,
         _ => {
             eprintln!(
-                "c1-compare before|calls|choice|formulas|flow|frames|in-source|in-text|loops|explain|keys|instructions|\
-                 lift|more-ways|most-read|on-recorded|one-name|regexp|algorithms|pops|said|same-code|same-handlers|scope|scopes|\
-                 settled|source|states|step-programs|taint|tree|trees|trial|tried|unwatched|written FILE"
+                "c1-compare formulas|flow|frames|in-source|loops|view|put|around|before|calls|\
+                 same-handlers|cutting|keys|states|lift|in-text|one-name|regexp|algorithms|pops|\
+                 lines|functions|same-code|settled|taint|scopes|trees|trial|made-up FILE"
             );
             return ExitCode::FAILURE;
         }
