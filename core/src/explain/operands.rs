@@ -376,7 +376,7 @@ fn is_fixed(all: &Formulas, object: F, key: F) -> bool {
 }
 /// Places in memory that an instruction wrote to at an address that it calculated. Such a one is no key.
 fn varied_places(all: &Formulas, lifted: &Lifted) -> HashSet<Place> {
-    let effects = lifted.steps.iter().flat_map(|step| &step.stretches).flat_map(|s| &s.effects);
+    let effects = lifted.steps.iter().flat_map(|step| &step.stretches).flat_map(|s| s.effects());
     effects.filter(|e| e.target.is_some_and(|(_, key)| !all.is(key, Kind::NUM))).map(|e| e.place).collect()
 }
 fn constants_of(lifted: &Lifted) -> HashSet<Id> {
@@ -410,8 +410,8 @@ fn keys_that_vary(keys: &HashSet<Holder>, lifted: &Lifted) -> HashSet<Holder> {
         return varying;
     }
     let writes = |step: &Step| -> Vec<(Holder, Place, Val)> {
-        let effects = step.stretches.iter().flat_map(|s| &s.effects);
-        let of = |e: &Write| Some((Holder::of(e).filter(|holder| keys.contains(holder))?, e.place, e.v));
+        let effects = step.stretches.iter().flat_map(|s| s.effects());
+        let of = |e: Write| Some((Holder::of(&e).filter(|holder| keys.contains(holder))?, e.place, e.v));
         effects.filter_map(of).collect()
     };
     // For each run where a key lies, and what it holds, if anything wrote or read it yet
@@ -429,8 +429,8 @@ fn keys_that_vary(keys: &HashSet<Holder>, lifted: &Lifted) -> HashSet<Holder> {
     for (step, writes) in &steps {
         for (holder, (place, v)) in &mut held[step.run] {
             // Before anything wrote it, only a read shows what is in there.
-            let read = step.stretches.first().zip(*place).and_then(|(s, place)| s.reads.get(&place));
-            *v = read.copied().or(*v);
+            let read = step.stretches.first().zip(*place).and_then(|(s, place)| s.read(place));
+            *v = read.or(*v);
             let at = (lifted.runs[step.run].program, step.pc.to_bits(), step.kind, *holder);
             let was = *before.entry(at).or_insert(*v);
             let is_same = match (was, *v) {

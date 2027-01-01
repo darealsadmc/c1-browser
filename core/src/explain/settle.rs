@@ -153,7 +153,7 @@ fn predict_all(
             memory.found(&s.reads);
             if is_asked(n) {
                 let has_thrown = s.conditions.iter().any(|(f, _)| all.is(*f, Kind::THREW));
-                let kept = s.effects.iter().filter(|e| state.keeps(step.kind, e));
+                let kept = s.effects().filter(|e| state.keeps(step.kind, e));
                 let real: HashMap<Place, Val> = kept.map(|e| (e.place, e.v)).collect();
                 let now = Now { memory, lifted, step, stretch: s, has_thrown };
                 ways[way_of[n]].candidates.retain_mut(|(shape, open)| {
@@ -162,7 +162,7 @@ fn predict_all(
                     verdict != Some(false)
                 });
             }
-            for e in s.effects.iter().filter(|e| state.keeps(step.kind, e)) {
+            for e in s.effects().filter(|e| state.keeps(step.kind, e)) {
                 memory.places.insert(e.place, e.v);
             }
             memory.places.extend(s.aside.iter().copied());
@@ -190,7 +190,7 @@ fn predicts(all: &mut Formulas, shape: &Shape, mut now: Now, real: &HashMap<Plac
     }
     // The recording says what a read behind a call gave, and the formula which entry that was.
     for (n, f) in shape.calls.iter().enumerate() {
-        let call = now.stretch.calls.get(n);
+        let call = now.stretch.calls().nth(n);
         let Some((_, key)) = all.cell(*f).filter(|_| !call.is_some_and(|call| call.marks.is_tried)) else { continue };
         let Some(key) = all.evaluate(key, &mut now).map(|key| all.settled(key)) else { continue };
         if !call.and_then(|call| call.key).is_some_and(|is| is_it(is, key)) {

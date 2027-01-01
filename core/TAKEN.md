@@ -75,8 +75,9 @@ many rounds stays fast.
 
 `core/src/explain` takes `src/explain.js`, `src/pauses.js`, and of `src/operands.js` what an operand is: `is` and the
 keys. What writes operands into formulas (`replace`, `in`, the names of keys) is still only in JavaScript.
-`core/src/lifted.rs` holds the lift that the walk makes. `test/core-explain.test.js` compares both on the VMs of random
-instructions and on lifts that `test/lift-changes.js` changed at random. C1 does not use it yet.
+`core/src/lifted.rs` holds the lift that the walk makes. Stretches that do the same share their formulas there (`Form`),
+which the JavaScript does not do, and each one keeps only its values. `test/core-explain.test.js` compares both on the
+VMs of random instructions and on lifts that `test/lift-changes.js` changed at random. C1 does not use it yet.
 
 `core/src/instructions` takes `src/handler-state.js` and `src/written-operands.js` whole, and of `src/instructions.js`
 what goes over the steps: `instructionsOf`, `beginningOf` and `Fixed`, without `scope` and `valuesOf` of other
@@ -286,14 +287,14 @@ three cannot change an answer. How many bytes it takes (`bytes`) is not there ye
 
 `walk/lift/states.rs` writes these states down while a VM is lifted: `keyOf`, `keep`, `changedBy`, `saw` and `shortens`
 of `src/lift.js`. `Lifted::states` has them. `test/core-lift.test.js` compares every place with all that was written
-there, and all places at eight steps: on its random programs, on the VMs of the benchmark, and on VMs whose handlers change
-their lists with functions of the language, call each other and functions beside the VM (`handlersOf` of
+there, and all places at eight steps: on its random programs, on the VMs of the benchmark, and on VMs whose handlers
+change their lists with functions of the language, call each other and functions beside the VM (`handlersOf` of
 `test/walk-programs.js`), a third of them with formulas for a few instructions only. 300 of those had no difference. Of
 45 faults planted in the JavaScript 44 were shown. Not shown: that a write under a symbol which stands in the code
 leaves all other places as they were, since no trace had such a write. `src/lift.js` stops making formulas when its
-memory is nearly full (`isFuller`); the lift in Rust has a fixed number instead. Copied with its fault: a variable of a
-handler that a made function reads has two places (#632). Views of it and the search through it (`vm-view`, `vm-follow`)
-still need the JavaScript.
+memory is nearly full (`isFuller`); the lift in Rust only if it is told how many. Copied with its fault: a variable of
+a handler that a made function reads has two places (#632). Views of it and the search through it (`vm-view`,
+`vm-follow`) still need the JavaScript.
 
 `values-before`, what variables hold before a run, is compared there as well: of 18 planted faults 16 were shown, and
 the other two cannot change an answer.

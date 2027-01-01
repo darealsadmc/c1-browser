@@ -573,7 +573,7 @@ impl Instructions<'_> {
                 self.bytes.entry(*address).and_modify(|known| agree(known, Some(v))).or_insert(Some(v));
             }
             visit = Some(Visit { node: id, way, step: number, spot });
-            memory.places.extend(s.effects.iter().map(|e| (e.place, e.v)));
+            memory.places.extend(s.written.iter().copied());
         }
         self.visits.extend(visit);
         if path.len() > 1 {

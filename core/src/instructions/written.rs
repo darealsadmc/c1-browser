@@ -35,8 +35,8 @@ impl WrittenOperands {
                 _ => None,
             };
             // What an instruction reads where it writes is no operand: `C[i] ^= key` decrypts the program, once.
-            let effects = step.stretches.iter().flat_map(|s| &s.effects);
-            let writes: HashSet<u32> = effects.filter_map(|e| address_of(&e.place)).collect();
+            let places = step.stretches.iter().flat_map(|s| &s.written);
+            let writes: HashSet<u32> = places.filter_map(|(place, _)| address_of(place)).collect();
             written.extend(&writes);
             for (place, v) in step.stretches.iter().flat_map(|s| &s.reads) {
                 let Some(address) = address_of(place).filter(|address| !writes.contains(address)) else { continue };

@@ -236,8 +236,8 @@ fn guests(all: &mut Formulas, lifted: &Lifted, guests: &AllGuests) -> String {
     let name = |guest: usize| format!("\"{}\"", guests.all[guest].name);
     let maybe = |run: Option<usize>| run.map_or("null".into(), |run| run.to_string());
     let stretches = lifted.steps.iter().flat_map(|step| &step.stretches);
-    let read =
-        stretches.flat_map(|s| s.reads.values()).filter_map(|v| if let Val::Object(id) = v { Some(*id) } else { None });
+    let read = stretches.flat_map(|s| &s.reads);
+    let read = read.filter_map(|(_, v)| if let Val::Object(id) = v { Some(*id) } else { None });
     let objects: BTreeSet<u32> = read.collect();
     let mut runs = Vec::new();
     for run in 0..lifted.runs.len() {
@@ -332,9 +332,10 @@ fn blocks(all: &mut Formulas, made: &mut Instructions, given: (&Lifted, &HashSet
             let text = quoted(&text.encode_utf16().collect::<Vec<_>>());
             left.push(format!("[{text},{},{}]", text_of_number(one.pc), one.is_sure));
         }
-        let unexplained = b.unexplained.as_ref().map(|(opcode, went)| {
-            format!("[{},{}]", value(all, Some(*opcode)), gone(all, lifted.start, went))
-        });
+        let unexplained = b
+            .unexplained
+            .as_ref()
+            .map(|(opcode, went)| format!("[{},{}]", value(all, Some(*opcode)), gone(all, lifted.start, went)));
         let node = end_told(all, lifted.start, &End::Go { to: Go::Node(id), call: None });
         let id = node.trim_start_matches("{\"go\":").trim_end_matches(",\"call\":null}").to_owned();
         each.push(list([id, b.count.to_string(), ways, list(left), unexplained.unwrap_or("null".into())]));

@@ -91,7 +91,7 @@ impl After {
             self.seen.insert(place);
         }
     }
-    fn call(&mut self, all: &mut Formulas, lifted: &Lifted, call: &Call) {
+    fn call(&mut self, all: &mut Formulas, lifted: &Lifted, call: Call) {
         // A literal such as { a: 1 }: nothing says what it began with.
         if let (true, Val::Object(id)) = (all.is(call.f, Kind::FRESH), call.v) {
             if all.name(call.f, 0).as_deref() == Some("unknown") {
@@ -119,10 +119,10 @@ impl After {
         let mut inside: Vec<_> = lifted.steps.iter().filter(|s| s.at >= from && s.at <= until).collect();
         inside.sort_by(|a, b| a.at.total_cmp(&b.at));
         for x in inside.into_iter().flat_map(|step| &step.stretches) {
-            for place in &x.read_order {
-                after.read(*place, x.reads[place]);
+            for (place, v) in &x.reads {
+                after.read(*place, *v);
             }
-            for e in &x.effects {
+            for e in x.effects() {
                 match holder_of(e.place).filter(|_| e.is_unnamed) {
                     Some(id) => _ = after.changed.insert(id),
                     None => after.write(all, e.place, e.v),
@@ -131,7 +131,7 @@ impl After {
             for (place, v) in &x.aside {
                 after.write(all, *place, *v);
             }
-            for call in &x.calls {
+            for call in x.calls() {
                 after.call(all, lifted, call);
             }
         }

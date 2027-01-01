@@ -8,11 +8,12 @@ mod settle;
 
 use crate::formula::kind::Kind;
 use crate::formula::{Formulas, Item, F};
-use crate::lifted::{Ends, Id, Lifted, Marks, Place, Write};
+use crate::lifted::{Ends, Form, Id, Lifted, Marks, Place, Write};
 use crate::value::Val;
 pub use memory::Memory;
 use operands::Operands;
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 /// What a stretch did, once for all that did the same
 #[derive(Clone, Debug)]
@@ -168,11 +169,18 @@ fn shapes_of(lifted: &Lifted) -> (Vec<Shape>, Vec<usize>) {
     type Look<'a> = (Id, Id, &'a [(F, bool)], Vec<Written>, Vec<F>, Option<F>, Option<F>, Ends);
     let mut shapes: Vec<Shape> = Vec::new();
     let mut known: HashMap<Look, usize> = HashMap::new();
+    let mut of_form: HashMap<(Id, *const Form), usize> = HashMap::new();
     let mut of = Vec::new();
     for step in &lifted.steps {
         for s in &step.stretches {
+            let form = (step.kind, Rc::as_ptr(&s.form));
+            if let Some(n) = of_form.get(&form) {
+                shapes[*n].count += 1;
+                of.push(*n);
+                continue;
+            }
             let calls: Vec<F> = s.calls.iter().map(|call| call.f).collect();
-            let effects = s.effects.iter().map(|e| (e.target, e.target.is_none().then_some(e.place), e.f)).collect();
+            let effects = s.effects().map(|e| (e.target, e.target.is_none().then_some(e.place), e.f)).collect();
             let look = (step.kind, s.at, &s.conditions[..], effects, calls.clone(), s.next, s.here, s.ends);
             let n = *known.entry(look).or_insert_with(|| {
                 shapes.push(Shape {
@@ -180,7 +188,7 @@ fn shapes_of(lifted: &Lifted) -> (Vec<Shape>, Vec<usize>) {
                     at: s.at,
                     path: s.path,
                     conditions: s.conditions.clone(),
-                    effects: s.effects.clone(),
+                    effects: s.effects().collect(),
                     calls,
                     marks: s.calls.iter().map(|call| call.marks).collect(),
                     next: s.next,
@@ -190,6 +198,7 @@ fn shapes_of(lifted: &Lifted) -> (Vec<Shape>, Vec<usize>) {
                 });
                 shapes.len() - 1
             });
+            of_form.insert(form, n);
             shapes[n].count += 1;
             of.push(n);
         }

@@ -333,7 +333,7 @@ fn to_outside(
     let mut done: HashSet<Place> = HashSet::new();
     let mut out = Vec::new();
     let effects = lifted.steps.iter().filter(|step| step.run == n).flat_map(|step| &step.stretches);
-    for e in effects.flat_map(|x| &x.effects).filter(|e| e.target.is_some()) {
+    for e in effects.flat_map(|x| x.effects()).filter(|e| e.target.is_some()) {
         if !done.insert(e.place) {
             continue;
         }

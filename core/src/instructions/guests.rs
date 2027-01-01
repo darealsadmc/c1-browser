@@ -141,7 +141,7 @@ impl<'a> AllGuests<'a> {
                         }
                     }
                 }
-                for e in &s.effects {
+                for e in s.effects() {
                     if let Some(id) = held_in(e.place) {
                         self.touch(id, step.run);
                     }
@@ -195,7 +195,7 @@ impl<'a> AllGuests<'a> {
                 users.entry(*user).or_default().push(n);
             }
         }
-        let effects = self.lifted.steps.iter().flat_map(|step| &step.stretches).flat_map(|s| &s.effects);
+        let effects = self.lifted.steps.iter().flat_map(|step| &step.stretches).flat_map(|s| s.effects());
         let written: HashSet<Id> = effects
             .filter_map(|e| if let Place::Variable(name) | Place::Named(name) = e.place { Some(name) } else { None })
             .collect();

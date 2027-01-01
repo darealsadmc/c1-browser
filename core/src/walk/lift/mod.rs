@@ -42,6 +42,7 @@ use crate::value::Val;
 use formulas::{Home, Sizes};
 use order::InOrder;
 use std::collections::{HashMap, HashSet};
+use std::num::NonZeroU32;
 use std::rc::Rc;
 
 /// A place that an instruction read or wrote
@@ -211,6 +212,7 @@ struct Step {
     opcode: Opcode,
     n: usize, // Among all, also those without formulas
     out: lifted::Step,
+    stretches: Vec<lifted::Stretch>, // Of `out`, until it is over
 }
 /// An opcode, as its number, its text or its object
 type Opcode = Id;
@@ -306,7 +308,8 @@ pub struct Lift<'r> {
     sizes: Sizes,
 
     steps: Vec<lifted::Step>,
-    step_at: HashMap<usize, usize>, // Number of a step among all -> its place in these
+    forms: lifted::Forms, // Of their stretches
+    step_at: Vec<Option<NonZeroU32>>, // Number of a step among all -> its place in these, counted from 1
     runs: Vec<Run>,
     added: Vec<Opcode>, // Opcodes by what their sums of unproven parts gave
     joined: HashSet<Opcode>,

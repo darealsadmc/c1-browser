@@ -12,8 +12,8 @@ pub struct Memory {
 }
 impl Memory {
     /// What is known gives way: functions that the VM calls can change its memory too.
-    pub fn found(&mut self, reads: &HashMap<Place, Val>) {
-        self.places.extend(reads.iter().map(|(place, v)| (*place, *v)));
+    pub fn found(&mut self, reads: &[(Place, Val)]) {
+        self.places.extend(reads.iter().copied());
     }
 }
 
@@ -41,10 +41,10 @@ impl Moment for Now<'_> {
         self.lifted.runs[self.step.run].things.get(name)
     }
     fn known(&self, f: F) -> Option<Val> {
-        self.stretch.known.get(&f).copied()
+        self.stretch.known.get(f)
     }
     fn result(&self, n: f64) -> Option<Val> {
-        self.stretch.calls.get(n as usize).filter(|_| n >= 0.0).map(|call| call.v)
+        self.stretch.gave.get(n as usize).filter(|_| n >= 0.0).map(|call| call.v)
     }
     fn is_code(&self, object: Val) -> bool {
         matches!(object, Val::Object(id) if self.lifted.code.contains(&id))
