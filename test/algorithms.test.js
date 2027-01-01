@@ -5,9 +5,21 @@ import { test } from 'node:test';
 import { compile } from '../bench/compile.js';
 import { programs } from '../bench/programs.js';
 import { tableNamed, valuesOf } from '../src/algorithm-list.js';
-import { algorithmsIn, tablesIn } from '../src/algorithms.js';
+import * as inWasm from '../src/algorithms.js';
 import { programOf, unrunVm } from './analysis.js';
+import { skip as noCore } from './built-core.js';
 import { run, skip } from './hook.js';
+import { namedByCore } from './named-by-core.js';
+
+/** What the core names, which src/algorithms.js has to name in the same way, as it does it in WASM */
+function algorithmsIn(functions, initial = { cells: new Map() }) {
+  const found = inWasm.algorithmsIn(functions, initial);
+  if (noCore) return found;
+  const [named] = namedByCore([{ functions, initial }]);
+  const told = (list) => list.map(({ name, sure, missing, changed }) => ({ name, sure, missing, changed }));
+  assert.deepEqual(told(found), told(named));
+  return named;
+}
 
 async function algorithmsOf(code, args) {
   const { recording } = await run(compile(code, { merged: true }).source(args), true, null, ['--steps']);
@@ -109,14 +121,14 @@ test('tables are known by what stands in them', () => {
     return c; // With its sign, as programs often keep it
   };
   const initial = (entries) => ({ cells: new Map(entries.map(([n, v]) => [`7.${n}`, v])) });
-  const names = (entries) => tablesIn(initial(entries)).map((t) => t.name);
+  const names = (entries) => algorithmsIn([], initial(entries)).map((t) => t.name);
   assert.deepEqual(names([3, 9, 77, 100, 101, 200, 255, 4].map((n) => [n, crc(n)])), ['CRC-32 table']);
   // The first numbers of the S-box and of the constants of MD5 and SHA-256, as the standards print them.
   assert.deepEqual(names([0x63, 0x7c, 0x77, 0x7b, 0xf2, 0x6b, 0x6f, 0xc5].map((v, n) => [n, v])), ['AES S-box']);
   const md5 = [0xd76aa478, 0xe8c7b756, 0x242070db, 0xc1bdceee, 0xf57c0faf, 0x4787c62a, 0xa8304613, 0xfd469501];
-  assert.deepEqual(names(md5.map((v, n) => [n, v])), ['MD5']);
+  assert.deepEqual(names(md5.map((v, n) => [n, v])), ['MD5 table']);
   const sha = [0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5];
-  assert.deepEqual(names(sha.map((v, n) => [n, v])), ['SHA-256']);
+  assert.deepEqual(names(sha.map((v, n) => [n, v])), ['SHA-256 table']);
   // Too few, or one that is wrong.
   assert.deepEqual(names(md5.slice(1).map((v, n) => [n + 1, v])), []);
   assert.deepEqual(names([...md5.slice(1), 1].map((v, n) => [n + 1, v])), []);
