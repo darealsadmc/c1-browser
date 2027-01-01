@@ -272,7 +272,7 @@ fn is_in_order(all: &mut Formulas, lines: &[Statement]) -> bool {
 /// what an earlier one has changed, all are written at once: `[r1, r2] = [r2, r1];`.
 pub(crate) fn at_once(all: &mut Formulas, effects: &[Line], printer: &Printer) -> String {
     let lines: Vec<Statement> = effects.iter().map(|line| turns::statement(line, 0, f64::NAN)).collect();
-    let short = pushes(&mut Places::new(all, HashSet::new(), HashSet::new(), Box::new(|_, _, _| false)), &lines);
+    let short = pushes(&mut Places::new(all, HashSet::new(), HashSet::new(), None), &lines);
     if is_in_order(all, &short) {
         return short.iter().map(|s| printer.statement(all, s)).collect::<Vec<_>>().join(" ");
     }

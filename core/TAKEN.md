@@ -96,6 +96,9 @@ where the JavaScript calculates:
 line. Both are compared on random programs by `test/core-flow.test.js`, and `test/flow-runs.test.js` runs such programs
 before and after they are made shorter, so that a fault which both have is seen as well. The frames of calls
 (`core/src/flow/frames`) have the same two tests: `test/core-frames.test.js` and `test/frame-runs.test.js`.
+`core/src/flow/by_place.rs` finds statements by the places that they name. An index that takes two views of the same bytes
+for two places is found by `test/same-bytes.test.js`. Two things are shown by no test: that a block goes on alone after 20
+rounds (only longer code would come out), and the time that it takes.
 
 `core/src/loops` takes `src/unroll.js` and `src/buffers.js` whole. `test/core-loops.test.js` compares both on random
 instructions, `test/unroll-runs.test.js` runs such instructions with and without their loops. C1 does not use it yet.

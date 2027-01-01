@@ -15,7 +15,7 @@ use crate::explain::Explained;
 use crate::flow::carried::reached;
 use crate::flow::frames::{open_frames, Address, Makes, Opened};
 use crate::flow::order::{join, reachable};
-use crate::flow::places::Places;
+use crate::flow::places::{Places, ShowsSame};
 use crate::flow::pops::refills;
 use crate::flow::settled::{settle, written_in};
 use crate::flow::{Block, End, Function, Id, Last};
@@ -418,9 +418,10 @@ pub fn function_of(
     let entry = made.visits.first().map(|visit| NodeId { spot: visit.spot, at: lifted.start });
     let entry = entry.map_or(main, |node| block_to(all, lifted.start, &Go::Node(node)));
 
-    let seen_by = views.clone();
-    let shows_same = move |all: &mut Formulas, a: F, b: F| seen_by.as_ref().is_some_and(|v| v.show_same(all, a, b));
-    let mut places = Places::new(all, own, guests.shared.clone(), Box::new(shows_same));
+    let shows_same = views
+        .clone()
+        .map(|seen_by| -> ShowsSame { Box::new(move |all: &mut Formulas, a: F, b: F| seen_by.show_same(all, a, b)) });
+    let mut places = Places::new(all, own, guests.shared.clone(), shows_same);
     for names in objects.values().filter(|names| names.len() > 1) {
         let variables: Vec<F> = names.iter().copied().filter(|f| places.all.is(*f, Kind::VAR)).collect();
         places.moving.extend(variables);

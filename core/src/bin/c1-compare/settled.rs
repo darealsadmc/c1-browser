@@ -54,7 +54,7 @@ pub fn told_all(all: &mut Formulas, line: &str) -> Told<()> {
     let mut left = Vec::new();
     let mut is_found = Vec::new();
     for one in &mut program.functions {
-        let mut places = Places::new(all, HashSet::new(), HashSet::new(), Box::new(|_, _, _| false));
+        let mut places = Places::new(all, HashSet::new(), HashSet::new(), None);
         let mut is_text = |all: &mut Formulas, f: F| matches!(all.value(f), Some(Item::Value(Val::Text(_))));
         let mut leave = |_: &mut Formulas, f: F, pc: f64| left.push((f, pc));
         is_found.push(places.without_known_methods(&mut one.blocks, &mut is_text, &mut leave));

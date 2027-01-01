@@ -455,7 +455,7 @@ mod tests {
         fn carry(&mut self) -> bool {
             let shared = HashSet::from([self.all.word("x")]);
             let entry = self.blocks[0].id;
-            let mut places = Places::new(&mut self.all, HashSet::new(), shared, Box::new(|_, _, _| false));
+            let mut places = Places::new(&mut self.all, HashSet::new(), shared, None);
             places.carry_numbers(&mut self.blocks, entry, &mut Nothing, Now::new())
         }
         /// What `w = v + 1` is in a block behind one with this body

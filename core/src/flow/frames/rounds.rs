@@ -175,10 +175,12 @@ impl<'a> Frames<'a> {
             return Value::Any;
         }
         self.made.insert(list, made);
-        for (p, v) in env.all().collect::<Vec<(P, Value)>>() {
+        let is_in = |p: P| self.places.list_with(p) == Some(list);
+        let is_it = |v: Value| matches!(v, Value::List(of) if of == list);
+        for (p, v) in env.all().filter(|(p, v)| is_in(*p) || is_it(*v)).collect::<Vec<(P, Value)>>() {
             if self.places.list_with(p) == Some(list) {
                 env.remove(p);
-            } else if matches!(v, Value::List(of) if of == list) {
+            } else {
                 let v = self.mixed.mix(self.all, self.places, &[v]);
                 env.set(p, v);
             }
