@@ -35,6 +35,9 @@ impl Iterated {
     pub fn is_given(&self, id: Option<Holder>) -> bool {
         id.is_some() && self.gave == id
     }
+    pub fn is_iterator(&self, id: Holder) -> bool {
+        self.iterators.contains_key(&id)
+    }
     pub fn changes(&mut self) {
         self.is_changed = true;
     }
@@ -165,8 +168,11 @@ impl<E: Eyes> Walk<'_, E> {
             let is_none = matches!(v, Val::Undefined) && s.key(s.v(key)) == Some(s.keys.named("return"));
             return is_none.then(|| s.constant(v));
         }
+        if !s.iterated.is_given(Some(id)) {
+            return None;
+        }
         let name = s.key(s.v(key))?;
-        if !s.iterated.is_given(Some(id)) || ![s.keys.named("value"), s.keys.named("done")].contains(&name) {
+        if ![s.keys.named("value"), s.keys.named("done")].contains(&name) {
             return None;
         }
         let what = s.words.of("next");
