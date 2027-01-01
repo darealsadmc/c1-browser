@@ -46,6 +46,31 @@ test('the lines around a table and its chosen row', { skip, timeout: 90_000 }, a
 });
 
 const rows = (c1) => () => c1("document.querySelectorAll('#view .row').length");
+// The first and the last row that are whole in sight, with the middle of each.
+const ENDS = `(() => {
+  const view = document.getElementById('view').getBoundingClientRect();
+  const head = document.querySelector('#view .head').getBoundingClientRect().bottom;
+  const all = [...document.querySelectorAll('#view .row')].map((row) => row.getBoundingClientRect());
+  const whole = all.filter((r) => r.top >= head && r.bottom <= view.bottom).sort((a, b) => a.top - b.top);
+  return [whole[0], whole.at(-1)].map((r) => Math.round(r.top + r.height / 2));
+})()`;
+test('a press on a row that is in sight does not move the list', { skip, timeout: 60_000 }, async (t) => {
+  const { c1 } = await openRecording(t, fullVisit().bytes, 'Trace', { size: [1400, 900] });
+  await until('the events', rows(c1), (n) => n > 20);
+  const top = () => c1("document.getElementById('view').scrollTop");
+  await c1("document.getElementById('view').scrollTop = 24 * 40 + 7");
+  await new Promise((ok) => setTimeout(ok, 300));
+  const before = await top();
+  for (const which of [0, 1]) {
+    const y = (await c1(ENDS))[which];
+    for (const type of ['mousePressed', 'mouseReleased'])
+      await c1.send('Input.dispatchMouseEvent', { type, x: 500, y, button: 'left', clickCount: 1 });
+    await until('its details', () => c1("!document.getElementById('detail').hidden"), Boolean);
+    await new Promise((ok) => setTimeout(ok, 400));
+    assert.equal(await top(), before, which ? 'the last row' : 'the first row');
+  }
+});
+
 // An edge that is dragged stays under the pointer: the sizes begin at the last line, however high that is.
 test('the edges below the list follow the pointer', { skip, timeout: 60_000 }, async (t) => {
   const { c1, click, key } = await openRecording(t, fullVisit().bytes, 'Network', { size: [1400, 900] });

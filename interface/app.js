@@ -1661,13 +1661,19 @@ function followStep() {
     if (at >= 0) reveal(name, at);
   }
 }
-// Scrolls just so far that this row of a table is in sight.
+// Scrolls just so far that this row of a table is in sight, and not at all when it is: a list does not move below the
+// pointer because somebody pressed a row. One from far below comes to the middle.
 function reveal(name, row) {
   const box = $('view').querySelector(`[data-grid="${name}"]`);
   const view = scrollerOf(box) ?? $('view');
-  const top = box.getBoundingClientRect().top - view.getBoundingClientRect().top + row * ROW;
-  if (top < 60) view.scrollTop += top - 60;
-  else if (top > view.clientHeight - 2 * ROW) view.scrollTop += top - view.clientHeight / 2;
+  const above = view.getBoundingClientRect().top;
+  const top = box.getBoundingClientRect().top - above + row * ROW;
+  const head = box.parentNode.querySelector('.head'); // It lies over the rows that were scrolled below it
+  const from = head ? head.getBoundingClientRect().bottom - above : 0;
+  const below = top + ROW - view.clientHeight;
+  if (top < from) view.scrollTop += top - from;
+  else if (below > ROW) view.scrollTop += top - view.clientHeight / 2;
+  else if (below > 0) view.scrollTop += below;
 }
 // The chosen row is in sight after it was chosen and after the room for the table changed, but not again while somebody
 // scrolls.
