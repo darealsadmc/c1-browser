@@ -99,6 +99,10 @@ before and after they are made shorter, so that a fault which both have is seen 
 `core/src/flow/by_place.rs` finds statements by the places that they name. An index that takes two views of the same bytes
 for two places is found by `test/same-bytes.test.js`. Two things are shown by no test: that a block goes on alone after 20
 rounds (only longer code would come out), and the time that it takes.
+What one instruction does with two views of the same bytes is no part of the JavaScript: a read through another view
+behind a write is a step in its turn (`shows_in_views` and `rewrites_views` in `core/src/walk/lift/writes.rs`).
+`test/same-bytes.test.js` has a case for each way in which that can go wrong, `test/same-bytes-random.test.js` makes
+instructions with four views at random and compares what they give for other inputs.
 
 `core/src/loops` takes `src/unroll.js` and `src/buffers.js` whole. `test/core-loops.test.js` compares both on random
 instructions, `test/unroll-runs.test.js` runs such instructions with and without their loops. C1 does not use it yet.

@@ -79,8 +79,13 @@ impl Lift<'_> {
         let (conditions, path) = self.conditions(s, next);
         let mut effects = Vec::new();
         let stretch = self.stretch();
-        let writes: Vec<(At, Write)> =
-            stretch.seen.iter().copied().chain(stretch.writes.iter().map(|(at, w)| (at, *w))).collect();
+        let mut writes: Vec<(At, Write)> = stretch.writes.iter().map(|(at, w)| (at, *w)).collect();
+        for (n, (at, seen)) in stretch.seen.iter().enumerate() {
+            // Each where it was written: another name can have been used for the same place since.
+            let is_later = |w: &Write| w.since > seen.since || (w.since == seen.since && w.turn > seen.turn);
+            let place = writes.iter().position(|(_, w)| is_later(w)).filter(|_| crate::repairs::are_on());
+            writes.insert(place.unwrap_or(n), (*at, *seen));
+        }
         for (at, write) in writes {
             let Write { node, target, v, since, is_handler, is_seen, .. } = write;
             if target.is_some() || self.is_of_page(at) || (self.is_variable(at) && !is_position(at)) {
@@ -312,7 +317,8 @@ impl Lift<'_> {
     fn is_over(&self, s: &State, at: At) -> bool {
         let At::Variable(PlaceName::Register(function, _)) = at else { return false };
         let frame = self.run().frame;
-        s.frames.iter().find(|f| f.id == frame).is_none_or(|f| s.function(f).number != function)
+        let inner = s.frames.iter().skip_while(|f| f.id != frame); // A handler that runs a loop is not over in there
+        !inner.into_iter().any(|f| s.function(f).number == function)
     }
     // The call that made a handler goes with it, unless something else uses the function too.
     fn without_making(&mut self, s: &State) {

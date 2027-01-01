@@ -340,7 +340,8 @@ impl Lift<'_> {
             let length = s.length_of(of);
             let stretch = self.stretch_mut();
             if is_in_turn {
-                let written = stretch.writes.iter().map(|(_, w)| w.turn).collect();
+                let before = stretch.writes.iter().map(|(_, w)| w).chain(stretch.seen.iter().map(|(_, w)| w));
+                let written = before.map(|w| w.turn).collect();
                 stretch.late.push(Late { node, since: stretch.calls.len(), at: serial, written, is_asked: true });
             } else if let Some(id) = holder {
                 let is_written = stretch.writes.iter().any(|(_, w)| w.target.is_some_and(|to| is_it(s.v(to[0]), of)));
@@ -1380,6 +1381,10 @@ impl Eyes for Lift<'_> {
         let stretch = self.stretch_mut();
         if !call.is_pure {
             stretch.calls.push(node);
+            // `view.setUint16(0, x)` or `random(words)`: whoever gets one view can have written what the others show.
+            if has_object && crate::repairs::are_on() {
+                self.rewrites_views(s, node, &super::writes::given_to(s, node));
+            }
         } else if has_object {
             stretch.looks.push(Look { node, since: stretch.calls.len() });
         }
@@ -1387,6 +1392,9 @@ impl Eyes for Lift<'_> {
     fn rewrote(&mut self, s: &mut State, node: N, ids: &[Holder]) {
         if self.stretch.as_ref().is_some_and(|stretch| stretch.calls.contains(&node)) {
             ids.iter().for_each(|id| self.rewrites(s, node, *id));
+            if crate::repairs::are_on() {
+                self.rewrites_views(s, node, ids);
+            }
         }
         if self.step.is_none() && crate::repairs::are_on() {
             self.changes_outside(s, node, ids);

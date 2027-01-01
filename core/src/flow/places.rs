@@ -252,7 +252,7 @@ impl<'a> Places<'a> {
         self.shows_same.is_some()
     }
     /// Whether two lists show the same bytes
-    pub(super) fn is_view(&mut self, a: F, b: F) -> bool {
+    pub fn is_view(&mut self, a: F, b: F) -> bool {
         self.shows_same.as_mut().is_some_and(|is_same| is_same(self.all, a, b))
     }
     pub fn is_own(&self, place: F) -> bool {
