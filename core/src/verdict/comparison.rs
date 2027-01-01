@@ -7,7 +7,7 @@ use super::after::{After, MOST};
 use crate::formula::builtin::is_standard;
 use crate::formula::text::quoted;
 use crate::formula::Formulas;
-use crate::lifted::{Id, Key, Kind, Lifted, Place};
+use crate::lifted::{is_it, Id, Key, Kind, Lifted, Place};
 use crate::value::{text_of_number, Val};
 use std::collections::{HashMap, HashSet};
 
@@ -379,7 +379,12 @@ pub fn recorded(
         for (it, v) in &outside {
             found.add(all, *v, it);
         }
-        if !run.left.is_empty() {
+        // `return out;`, and the script reads `out` as well: that is the same result once more.
+        let is_told = |at: &Place| {
+            let v = after.get(*at).filter(|v| matches!(at, Place::Variable(_)) && !v.is_ref());
+            crate::repairs::are_on() && v.is_some_and(|v| is_it(v, run.gave))
+        };
+        if !run.left.iter().all(is_told) {
             found.gap("what it left behind for the script was not compared".into());
         }
         return end(found, told(all, run.gave, "a list or an object"), "returned");
