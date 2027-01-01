@@ -737,7 +737,7 @@ fn walked<const IS_PROGRAM: bool>(
     eyes.help(&mut s, |helped, s| helped.ends(s));
     // Neither side counts them in an order that has to be kept.
     let unwatched = std::mem::take(&mut s.unwatched);
-    let unwatched = unwatched.iter().fold(0, |h, (word, n)| h ^ mix(eyes.word(&s, *word), *n as u32));
+    let unwatched = unwatched.iter().fold(0, |h, (word, (_, n))| h ^ mix(eyes.word(&s, *word), *n as u32));
     let mut out = Vec::new();
     let mut put = |n: u64| out.extend_from_slice(&n.to_le_bytes());
     let unhandled = s.unhandled.values().sum();

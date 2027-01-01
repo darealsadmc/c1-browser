@@ -544,9 +544,7 @@ impl Trace<'_> {
         };
         let Walk { state: mut s, mut eyes, .. } = walk;
         let found = look(&mut eyes, &mut s, is_ended);
-        let mut unwatched: Vec<(u32, u64)> = s.unwatched.iter().map(|(word, n)| (*word, *n)).collect();
-        unwatched.sort_unstable();
-        self.unwatched = unwatched.into_iter().map(|(word, n)| (s.words.text(word).to_string(), n)).collect();
+        self.unwatched = s.unwatched_in_order();
         s.shared.keys = std::mem::take(&mut s.keys);
         self.texts = std::mem::take(&mut s.texts);
         Ok(found)

@@ -2,7 +2,7 @@
 //! where the reasons stand. The first two looks at the trace need no formulas, see steps.rs, and the third one is in
 //! site_program.rs.
 
-use super::code::{Does, Instruction};
+use super::code::{Does, Function, Instruction};
 use super::dispatch::{Dispatch, Kind, Trace};
 use super::host::Host;
 use super::lift::{ByCall, Position as Held};
@@ -25,7 +25,8 @@ const MOST_PLACES: usize = 4000; // Numbers that are watched for one place
 const TRIAL: usize = 64; // Calls after which a number that seldom changes is no longer watched
 const MOSTLY: f64 = 0.75; // Of the calls have a new number
 const WRONG: f64 = 0.02; // Of the calls may contradict a number
-const HISTORIES: [usize; 4] = [1, 2, 3, 6];
+/// So many functions tell the next one, as a number and as a text
+pub const HISTORIES: [(usize, &str); 4] = [(1, "1"), (2, "2"), (3, "3"), (6, "6")];
 const SAMPLES: usize = 40; // Calls of a place that are walked back
 const EACH: u64 = 1 << 18; // Steps after which the host is asked
 
@@ -380,13 +381,16 @@ pub enum Where {
 }
 pub struct CallSite {
     pub site: Site,
+    /// Where the function begins that calls
+    pub script: u32,
+    pub start: u32,
     pub calls: usize,
     pub targets: usize,
     /// Number of a function -> its name, if each run has functions of its own
     pub handlers: Option<Vec<(u32, String)>>,
     pub common: f64,
     pub runs: usize,
-    /// How well the last 1, 2, 3 and 6 functions tell the next one
+    /// How well the last functions tell the next one, for each of `HISTORIES`
     pub known: [Option<f64>; 4],
     pub position: Option<Position>,
     /// The list that the choice was read from at that position
@@ -524,14 +528,18 @@ pub(super) fn call_sites(trace: &mut Trace, most: u64) -> Result<Vec<CallSite>, 
             };
             Position { place: text, is, ..position }
         });
+        let function = trace.code.by_number.get(&place.site.0).ok_or(Fault::NoCode(place.site.0))?;
+        let Function { script, start, .. } = trace.code.functions[*function as usize];
         out.push(CallSite {
             site: place.site,
+            script,
+            start,
             calls: sequence.len(),
             targets: counts.len(),
             handlers: (*by == By::Code).then(|| handler_names(place, &described)),
             common: place.ways[*way].most_common() / sequence.len() as f64,
             runs: place.runs.len(),
-            known: HISTORIES.map(|n| known_from(sequence, n)),
+            known: HISTORIES.map(|(n, _)| known_from(sequence, n)),
             position,
             program,
         });
