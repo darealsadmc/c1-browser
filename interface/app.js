@@ -1720,6 +1720,12 @@ $('view').addEventListener('contextmenu', (e) => {
   if (thing) markMenu(thing, e, found);
   else sourceMenu(pins.of(siteName()), found, { toggle: togglePin, x: e.clientX, y: e.clientY });
 });
+// An address inside a text: what was asked there, unless the text leads to what was recorded with it. C1 never opens
+// the site by itself.
+document.addEventListener('click', (e) => {
+  const { link } = e.target.closest('[data-link]:not([data-id], [data-at], [data-call])')?.dataset ?? {};
+  if (link && !hasMarked(e)) app.open('Network', `url:${link.replace(/#.*/s, '')}`);
+});
 $('view').onclick = (e) => {
   // Text that was just marked is meant for copying.
   if (hasMarked(e)) return;

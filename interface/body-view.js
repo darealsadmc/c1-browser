@@ -3,7 +3,6 @@
 import { factsLine } from './body-facts.js';
 import { CodeView } from './code-view.js';
 import { hideMenu, placeOf, showMenu } from './column-menu.js';
-import { dump } from './copy.js';
 import { digitsOf, exactJson } from './exact-json.js';
 import { isInside, wayTo } from './field-way.js';
 import { fileNodes, isOfFile } from './file-view.js';
@@ -11,6 +10,7 @@ import { bytes, count, el, plural } from './format.js';
 import { findPath, pathAt, readPath, sayPath } from './json-text.js';
 import { Places } from './places.js';
 import { markedText } from './rows-in-sight.js';
+import { bytesDrawn, withAddresses } from './syntax.js';
 
 const LETTER = 7.05; // Pixels of a letter of code, about
 const GUTTER = 104; // Pixels of the line numbers, the fold, the edges and a mark that is cut
@@ -57,6 +57,7 @@ export const note = ({ events, main }, open) => {
   return el('button', { ...more, onclick: (e) => follow(events, open, e) }, text);
 };
 
+const ROLES = { string: 'string', number: 'number', boolean: 'constant', object: 'constant' }; // The object is null
 const shownValue = (value) => {
   const text = JSON.stringify(value);
   return text.length > LONG ? `${text.slice(0, LONG)}…` : text;
@@ -71,7 +72,7 @@ function treeOf(value, { path, marks, open, hover, depth = 0 }) {
   const row = ([key, inner]) => {
     const way = [...path, isList ? Number(key) : key];
     const own = marks.get(wayTo(way));
-    const name = el('span', { class: 'name' }, `${key}: `);
+    const name = el('span', { class: 'name' }, el('span', { class: 'is-name' }, key), ': ');
     const more = { onpointerenter: () => hover(way, own) };
     const digits = digitsOf(inner);
     if (!inner || typeof inner !== 'object' || digits !== undefined)
@@ -79,7 +80,7 @@ function treeOf(value, { path, marks, open, hover, depth = 0 }) {
         'div',
         { class: 'leaf', ...more },
         name,
-        el('span', { class: `is-${digits === undefined ? typeof inner : 'number'}` }, shownValue(inner)),
+        el('span', {}, ...withAddresses(shownValue(inner), digits === undefined ? ROLES[typeof inner] : 'number')),
         note(own ?? {}, open),
       );
     const size = Object.keys(inner).length;
@@ -207,14 +208,21 @@ export class BodyView {
   }
   #contents() {
     const { as, text, layout, sites, fields, hex } = this.#body;
-    if (as === 'Hex') return [el('pre', { class: 'dump' }, dump(hex))];
+    if (as === 'Hex') return [el('pre', { class: 'dump' }, ...bytesDrawn(hex))];
     if (isOfFile(as)) {
       const mine = this.#body;
       return fileNodes(mine, (what) => this.#body === mine && this.#say(what));
     }
     if (as === 'Form')
       return [
-        el('dl', {}, ...fields.flatMap((f) => [el('dt', {}, f.name), el('dd', {}, f.value, note(f, this.#open))])),
+        el(
+          'dl',
+          {},
+          ...fields.flatMap((f) => [
+            el('dt', {}, el('span', { class: 'is-name' }, f.name)),
+            el('dd', {}, ...withAddresses(f.value, 'string'), note(f, this.#open)),
+          ]),
+        ),
       ];
     if (as === 'Tree') {
       const marks = new Map(sites.map((s) => [wayTo(pathAt(text, layout.tokens, s.at)), s]));

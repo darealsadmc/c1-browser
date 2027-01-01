@@ -272,6 +272,17 @@ function unchanged(text, starts, tokens, wide = RAW_WIDE) {
   return lines.packed();
 }
 
+/** Which of three colours each bracket has, from the outside in, so that two that belong together are seen. */
+export function ringsOf(mates) {
+  const rings = new Uint8Array(mates.length);
+  let depth = 0;
+  for (let n = 0; n < mates.length; n++) {
+    if (mates[n] > n) rings[n] = depth++ % 3;
+    else if (mates[n] >= 0) rings[n] = --depth % 3;
+  }
+  return rings;
+}
+
 export const linesAsTheyAre = (text, tokens, wide) => unchanged(text, lineStarts(text), tokens, wide);
 
 // Whether a program wrote the file: most of it is in lines nobody would write.
@@ -287,7 +298,7 @@ export function layoutOf(text) {
   const tokens = tokenize(text);
   const starts = lineStarts(text);
   return {
-    tokens: { ...tokens, spaces: spacesOf(text, tokens) },
+    tokens: { ...tokens, spaces: spacesOf(text, tokens), rings: ringsOf(tokens.mates) },
     pretty: laidOut(text, tokens),
     raw: unchanged(text, starts, tokens),
     packed: isPacked(text, starts),
@@ -305,7 +316,7 @@ export function lineAt({ at, size }, offset) {
   return low;
 }
 
-// The pieces of one line, as { at, text, kind }: `kind` is that of the token, or -1 for spaces between.
+// The pieces of one line, as { at, text, kind, n }: `n` is the token and `kind` its kind, or -1 for spaces between.
 export function piecesOf(text, { tokens, pretty, raw }, line, { asIs = false } = {}) {
   const lines = asIs ? raw : pretty;
   const { starts, ends, kinds, spaces } = tokens;
@@ -319,7 +330,7 @@ export function piecesOf(text, { tokens, pretty, raw }, line, { asIs = false } =
     if (asIs) {
       if (a > last) out.push({ at: last, text: text.slice(last, a), kind: -1 });
     } else if (out.length && spaces[n]) out.push({ at: a, text: ' ', kind: -1, added: true });
-    out.push({ at: a, text: text.slice(a, b), kind: kinds[n] });
+    out.push({ at: a, text: text.slice(a, b), kind: kinds[n], n });
     last = b;
   }
   if (asIs && last < limit) out.push({ at: last, text: text.slice(last, limit), kind: -1 });

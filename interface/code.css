@@ -18,8 +18,18 @@
 .line .text { padding: 0 8px 0 6px; }
 [data-kind="call"] { --kind: var(--axis); }
 .is-keyword { color: var(--syn-keyword); }
+.is-name { color: var(--syn-name); }
 .is-string { color: var(--syn-string); }
 .is-number { color: var(--syn-number); }
+.is-constant { color: var(--syn-constant); }
+.is-call { color: var(--syn-call); }
+.is-host { color: var(--syn-host); }
+.is-path { color: var(--syn-path); }
+.is-bracket-1 { color: var(--syn-bracket-1); }
+.is-bracket-2 { color: var(--syn-bracket-2); }
+.is-bracket-3 { color: var(--syn-bracket-3); }
+.is-aside { color: var(--syn-constant); font-style: italic; }
+.address-in { text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .is-comment { color: var(--syn-comment); font-style: italic; }
 .more { color: var(--soft); }
 .link, .site { text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }

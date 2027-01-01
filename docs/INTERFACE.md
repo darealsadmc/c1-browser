@@ -281,6 +281,9 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
 - **Chart colours are fixed per kind** (`--run`, `--take`, `--send`, `--store`, `--message`) and are never used for text.
 - **Every colour stands in `:root` of `style.css`**, for light and dark, and nowhere else. `test/colours.test.js` computes that text has a contrast of 4.5
   on all it stands on and a mark one of 3, and that what has to be told apart is so for people who see no red, green or blue.
+- **What a part of a text is there for has one colour everywhere** (`--syn-…`, given by `interface/syntax.js`): names, texts, numbers,
+  constants, words of the language, calls, and brackets by depth, in code, bodies, headers, addresses, bytes and what a VM does. An address
+  in a text is underlined, and a press filters Network for it.
 - **A colour never says something alone.** `data-state` on a request gives its mark a shape (`1xx 2xx 3xx 4xx 5xx error pending unfinished`), and the
   code or a word stands beside it. Only what went wrong has coloured digits.
 
