@@ -4,6 +4,7 @@
 //! followed.
 
 use super::book::Book;
+use super::counted::counted_from;
 use super::node::{Op, N, NONE};
 use super::place::{Holder, Place, Set, Table};
 use super::state::{Frame, State};
@@ -39,6 +40,7 @@ pub struct FromInput {
     known: Book<Source>,
     inside: HashSet<u64>, // Runs of functions that got arguments, or that run inside of one that did
     passed: Book<()>,
+    position: Option<Place>, // Where the address of the instruction that runs lies
 }
 impl FromInput {
     pub fn has(&mut self, s: &State, is_program: &IsProgram, n: N) -> bool {
@@ -78,10 +80,13 @@ impl FromInput {
         if is_program(s, object, n) {
             return by_key;
         }
+        let held = self.cells.get(&node.cell).copied();
+        if self.position == Some(node.cell) {
+            return held.unwrap_or(Source::Nowhere);
+        }
         if is_in(s, is_program, by_key) {
             return Source::Outside;
         }
-        let held = self.cells.get(&node.cell).copied();
         let held = held.unwrap_or_else(|| self.source_of(s, is_program, holder));
         if !is_in(s, is_program, held) {
             return Source::Nowhere;
@@ -170,6 +175,23 @@ impl FromInput {
                 self.pass(s, s.v(*node));
             }
         }
+    }
+    /// An opcode was read at `key`. Which instruction comes next is asked where the program goes on, so on this way its
+    /// address is known, whatever it was calculated from and wherever it lies.
+    pub fn stands_at(&mut self, s: &State, key: N) {
+        let n = counted_from(&s.nodes, key, true).node;
+        let node = s.nodes.get(n);
+        self.position = None;
+        match node.op {
+            Op::Reg => _ = self.registers.insert((node.frame(), node.q), Source::Nowhere),
+            Op::Cell if node.cell.is_some() => {
+                self.cells.insert(node.cell, Source::Nowhere);
+                self.position = Some(node.cell);
+            }
+            _ => return,
+        }
+        self.known.set(n, Source::Nowhere);
+        self.known.set(key, Source::Nowhere);
     }
     pub fn swept(&mut self, s: &State) {
         self.known.swept(&s.nodes);
