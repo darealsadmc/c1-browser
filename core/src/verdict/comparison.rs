@@ -144,7 +144,8 @@ impl Comparison<'_> {
             let mut own: HashMap<u32, Vec<Entry>> = HashMap::new();
             for place in &after.order {
                 let Place::Entry(holder, key) = *place else { continue };
-                if after.since.get(&holder).is_some_and(|later| !later.contains(place)) {
+                let is_gone = after.since.get(&holder).is_some_and(|later| !later.contains(place));
+                if is_gone || after.lost.contains(place) {
                     continue;
                 }
                 let v = after.get(*place).unwrap_or(Val::Undefined);

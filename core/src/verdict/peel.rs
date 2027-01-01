@@ -5,7 +5,8 @@ use super::comparison::{literal, typed_kind};
 use crate::formula::builtin::is_standard;
 use crate::formula::text::quoted;
 use crate::formula::Formulas;
-use crate::lifted::{Key, Lifted, Place};
+use crate::lifted::{Key, Lifted, Place, Reach, Shown, Shows};
+use crate::same_bytes::bytes_of;
 use crate::value::{text_of_number, Val};
 use std::collections::{HashMap, HashSet};
 
@@ -28,8 +29,14 @@ function watched(list, name, length, known = null) {
     unseen ??= name + '[' + key + ']';
   };
   return new Proxy(list, {
-    get(target, key) { look(key); return target[key]; },
+    get(target, key) {
+      look(key);
+      if (!ArrayBuffer.isView(target) || typeof target[key] !== 'function') return target[key];
+      if (!/^(set|fill|copyWithin)$/.test(String(key))) for (let n = 0; n < target.length; n++) look(String(n));
+      return target[key].bind(target);
+    },
     has(target, key) { look(key); return key in target; },
+    set(target, key, value) { known?.add(Number(key)); target[key] = value; return true; },
   });
 }
 // Which names an object has is in no recording, only those that somebody read.
@@ -67,7 +74,42 @@ const HELD: &str = r#"function held(list, name, isInput = false, known = new Set
     ownKeys(target) { whole(); return Reflect.ownKeys(target); },
   });
 }"#;
+/// Which entries of a list are known, if others show the same bytes. `known`: the bytes of all of them
+const OF_BYTES: &str = r#"function ofBytes(list, known, keys) {
+  const names = new Set(), size = list.BYTES_PER_ELEMENT;
+  const isIn = (key) => typeof key !== 'symbol' && /^\d+$/.test(key) && key < list.length;
+  const bytes = (key) => Array.from({ length: size }, (_, n) => list.byteOffset + key * size + n);
+  const add = (key) => { if (isIn(key)) bytes(key).forEach((at) => known.add(at)); else names.add(key); };
+  keys.forEach(add);
+  return { add, has: (key) => isIn(key) ? bytes(key).every((at) => known.has(at)) : names.has(key) };
+}
+// The same for a DataView, whose methods say which bytes they use
+function ofData(view, known, stop) {
+  return new Proxy(view, {
+    get(target, key) {
+      const value = target[key];
+      if (typeof value !== 'function') return value;
+      const size = (parseInt(key.replace(/\D+/, '')) || 0) / 8;
+      return (at = 0, ...more) => {
+        const bytes = Array.from({ length: size }, (_, n) => target.byteOffset + Number(at) + n);
+        const isThere = Number(at) + size <= target.byteLength;
+        if (key.startsWith('get') && isThere && !bytes.every((one) => known.has(one))) stop(key + '(' + at + ')');
+        const gave = value.call(target, at, ...more);
+        if (key.startsWith('set')) bytes.forEach((one) => known.add(one));
+        return gave;
+      };
+    },
+  });
+}"#;
 
+/// Behind a length that is no more than what was read, so that it does not look like a known one
+fn guessed(is_known: bool) -> &'static str {
+    if is_known || !crate::repairs::are_on() {
+        ""
+    } else {
+        " // Or longer: nobody saw how long it is"
+    }
+}
 /// What a program is run with
 pub struct Program<'a> {
     /// JavaScript of a function `vm` that is given each of its parameters
@@ -110,6 +152,11 @@ struct Peel<'a> {
     lifted: &'a Lifted,
     asked: Asked<'a>,
     contents: HashMap<u32, Vec<(Key, Val)>>,
+    /// Buffers of which the program gets more than one view
+    shared: HashSet<u32>,
+    /// Those that are written down, each with its name, and the bytes that have what they held
+    buffers: HashMap<u32, String>,
+    filled: HashSet<(u32, u64)>,
     deep: usize,
     out: Peeled,
 }
@@ -180,6 +227,9 @@ impl Peel<'_> {
         if let Some(name) = self.out.names.get(&id) {
             return name.clone();
         }
+        if let Some(shown) = self.lifted.beside.shown.get(&id).filter(|one| self.is_in_buffer(one)) {
+            return self.in_buffer(all, id, shown, about);
+        }
         let kind = self.lifted.kinds.get(&id).copied();
         let [what, kind] =
             kind.map_or([String::new(), String::new()], |kind| [kind.what, kind.about].map(|n| all.written(n)));
@@ -219,11 +269,12 @@ impl Peel<'_> {
     }
     /// How long a list of numbers is, if anybody ever read that, since it always stays as long. And how long it is at
     /// least: behind its end there is no number, whatever was written there.
-    fn length_of(&self, all: &Formulas, id: u32) -> (Option<f64>, f64) {
+    /// `word`: what it calls its length
+    fn length_of(&self, all: &Formulas, id: u32, word: &str) -> (Option<f64>, f64) {
         let (mut told, mut end) = (None, 0.0_f64);
         let mut saw = |key: Key, v: Val| match (key, v) {
             (Key::Index(n), Val::Number(_) | Val::BigInt(_)) => end = end.max(f64::from(n) + 1.0),
-            (Key::Name(name), Val::Number(n)) if all.is_word(name, "length") => told = Some(n),
+            (Key::Name(name), Val::Number(n)) if all.is_word(name, word) => told = Some(n),
             _ => {}
         };
         for one in self.lifted.steps.iter().flat_map(|step| &step.stretches) {
@@ -249,13 +300,125 @@ impl Peel<'_> {
         let mut stretches = self.lifted.steps.iter().flat_map(|step| &step.stretches);
         stretches.any(|one| one.calls().any(|call| call.given.contains(&u64::from(id))))
     }
+    // One list alone is written without its buffer.
+    fn is_in_buffer(&self, one: &Shown) -> bool {
+        match one.what {
+            Shows::Entries(kind) => kind.is_some() && self.shared.contains(&one.store),
+            Shows::Data | Shows::Buffer => true,
+        }
+    }
+    /// How many entries a list has, or bytes for the others. Nothing if nobody saw that, and how many at least
+    fn count_of(&self, all: &Formulas, id: u32, one: &Shown) -> (Option<f64>, f64) {
+        let is_list = matches!(one.what, Shows::Entries(_));
+        let own = self.contents.get(&id).into_iter().flatten();
+        let word = if is_list { "length" } else { "byteLength" };
+        let (mut told, mut least) = self.length_of(all, id, word);
+        for (key, v) in own {
+            match (key, v) {
+                (Key::Index(n), Val::Number(_)) => least = least.max(f64::from(*n) + 1.0),
+                (Key::Name(name), Val::Number(n)) if all.is_word(*name, word) => told = Some(*n),
+                _ => {}
+            }
+        }
+        (if let Reach::Count(n) = one.reach { Some(n) } else { told }, least)
+    }
+    // The buffer that several lists show, as a line of its own
+    fn buffer(&mut self, all: &Formulas, store: u32, about: &str) -> String {
+        if let Some(name) = self.buffers.get(&store) {
+            return name.clone();
+        }
+        let (mut size, mut least) = (None, 0.0_f64);
+        for (id, one) in self.lifted.beside.shown.iter().filter(|(_, one)| one.store == store) {
+            size = size.or(one.size);
+            let Some(start) = one.start else { continue };
+            let each = if let Shows::Entries(Some(kind)) = one.what { kind.size() as f64 } else { 1.0 };
+            let (count, at_least) = self.count_of(all, *id, one);
+            if let (Some(count), Reach::ToEnd) = (count, one.reach) {
+                size = size.or(Some(start + count * each));
+            }
+            least = least.max(start + count.unwrap_or(0.0).max(at_least) * each);
+        }
+        if size.is_none() {
+            self.out.unsized_lists.push(format!("how long the buffer of {about} is"));
+        }
+        let about_size = guessed(size.is_some());
+        let size = size.unwrap_or((least / 8.0).ceil() * 8.0); // Any list fits into it.
+        let name = format!("b{}", self.buffers.len() + 1);
+        self.buffers.insert(store, name.clone());
+        if size > MOST_TYPED {
+            return self.unknown(&format!("{about}: a buffer of {} bytes", text_of_number(size)));
+        }
+        self.out.lines.push(format!("const {name} = new ArrayBuffer({});{about_size}", text_of_number(size)));
+        if !matches!(self.asked, Asked::Unseen) {
+            self.out.lines.push(format!("const {name}k = new Set();"));
+        }
+        name
+    }
+    /// A list, a DataView or the buffer itself, if others show the same bytes
+    fn in_buffer(&mut self, all: &mut Formulas, id: u32, one: &Shown, about: &str) -> String {
+        let Some(start) = one.start else {
+            return self.unknown(&format!("{about}: where it begins in its buffer"));
+        };
+        let buffer = self.buffer(all, one.store, about);
+        if one.what == Shows::Buffer {
+            self.out.names.insert(id, buffer.clone());
+            return buffer;
+        }
+        let (told, least) = self.count_of(all, id, one);
+        let count = if one.reach == Reach::ToEnd { None } else { Some(told.unwrap_or(least)) };
+        let is_known = one.reach != Reach::Unknown || told.is_some();
+        if !is_known {
+            self.out.unsized_lists.push(format!("how long {about} is"));
+        }
+        let more = match count {
+            Some(count) => format!(", {}, {}", text_of_number(start), text_of_number(count)),
+            None if start > 0.0 => format!(", {}", text_of_number(start)),
+            None => String::new(),
+        };
+        let name = self.names_it(id);
+        let Shows::Entries(Some(kind)) = one.what else {
+            self.out.lines.push(format!("const {name}s = new DataView({buffer}{more});{}", guessed(is_known)));
+            let stop = match self.asked {
+                Asked::Unseen => None,
+                Asked::Told => Some("unseen ??= what"),
+                Asked::Stops(_) => Some("stopped('not in the recording: ' + what)"),
+            };
+            let made = stop.map_or(format!("{name}s"), |stop| {
+                format!("ofData({name}s, {buffer}k, (what) => {{ what = '{name}.' + what; {stop}; }})")
+            });
+            self.out.lines.push(format!("const {name} = {made};"));
+            return name;
+        };
+        self.out.lines.push(format!("const {name}s = new {}({buffer}{more});{}", kind.class(), guessed(is_known)));
+        let mut known = Vec::new();
+        for (key, v) in self.contents_of(id) {
+            let (Key::Index(n), Val::Number(_)) = (key, v) else { continue };
+            known.push(n.to_string());
+            let bytes: Vec<u64> = bytes_of(one, n).into_iter().flatten().collect();
+            // Another list may have brought these bytes.
+            if bytes.iter().filter(|at| self.filled.insert((one.store, **at))).count() > 0 {
+                let v = literal(all, v).unwrap_or_default();
+                self.out.lines.push(format!("{name}s[{n}] = {v};"));
+            }
+        }
+        let known = format!("ofBytes({name}s, {buffer}k, [{}])", known.join(","));
+        let made = match self.asked {
+            Asked::Unseen => format!("{name}s"),
+            Asked::Told => format!("watched({name}s, \"{name}\", {name}s.length, {known})"),
+            Asked::Stops(_) => format!("held({name}s, \"{name}\", false, {known})"),
+        };
+        self.out.lines.push(format!("const {name} = {made};"));
+        name
+    }
     // A list of numbers of one size. An entry that was never read is a zero in it, which `Told` tells apart.
     fn typed(&mut self, all: &mut Formulas, id: u32, kind: &str, about: &str) -> String {
         let mut own = self.contents_of(id);
         own.retain(|(_, v)| matches!(v, Val::Number(_) | Val::BigInt(_)));
         let told = own.iter().find(|(key, _)| matches!(key, Key::Name(name) if all.is_word(*name, "length")));
         let told = told.and_then(|(_, v)| if let Val::Number(n) = v { Some(*n) } else { None });
-        let (told, read) = told.map_or_else(|| self.length_of(all, id), |n| (Some(n), 0.0));
+        let (told, read) = told.map_or_else(|| self.length_of(all, id, "length"), |n| (Some(n), 0.0));
+        let made = self.lifted.beside.lengths.get(&id).copied().filter(|n| *n <= MOST_TYPED);
+        let told = told.or(made.filter(|_| crate::repairs::are_on()));
         let mut entries = Vec::new();
         for (key, v) in own {
             if let Key::Index(n) = key {
@@ -273,7 +436,7 @@ impl Peel<'_> {
         }
         let name = self.names_it(id);
         let of = typed_kind(kind).unwrap_or_default();
-        self.out.lines.push(format!("const {name}s = new {of}({count});"));
+        self.out.lines.push(format!("const {name}s = new {of}({count});{}", guessed(told.is_some())));
         for (n, v) in &entries {
             let v = literal(all, *v).unwrap_or_default();
             self.out.lines.push(format!("{name}s[{n}] = {v};"));
@@ -350,6 +513,22 @@ impl Peel<'_> {
         is_native && super::comparison::has_method(&all.written(key), is_list)
     }
 }
+// The buffers of which a program is given more than one list
+fn shared_by(lifted: &Lifted, program: &Program) -> HashSet<u32> {
+    let shown = &lifted.beside.shown;
+    if shown.is_empty() {
+        return HashSet::new();
+    }
+    let holders = program.cells.iter().filter_map(|(place, _)| match *place {
+        Place::Entry(id, _) => Some(id),
+        _ => None,
+    });
+    let values = program.params.iter().map(|(_, v)| v).chain(program.cells.iter().map(|(_, v)| v));
+    let given: HashSet<u32> =
+        holders.chain(values.filter_map(|v| if let Val::Object(id) = v { Some(*id) } else { None })).collect();
+    let mut met = HashSet::new();
+    given.iter().filter_map(|id| shown.get(id)).map(|one| one.store).filter(|store| !met.insert(*store)).collect()
+}
 /// The script of a program, see `Peeled`
 pub fn peeled(all: &mut Formulas, lifted: &Lifted, program: &Program, asked: Asked) -> Peeled {
     let mut contents: HashMap<u32, Vec<(Key, Val)>> = HashMap::new();
@@ -358,8 +537,11 @@ pub fn peeled(all: &mut Formulas, lifted: &Lifted, program: &Program, asked: Ask
             contents.entry(id).or_default().push((key, *v));
         }
     }
-    let mut peel = Peel { lifted, asked, contents, deep: 0, out: Peeled::default() };
+    let shared = shared_by(lifted, program);
+    let (buffers, filled) = (HashMap::new(), HashSet::new());
+    let mut peel = Peel { lifted, asked, contents, shared, buffers, filled, deep: 0, out: Peeled::default() };
     let args: Vec<String> = program.params.iter().map(|(name, v)| peel.text_of(all, *v, name)).collect();
+    let has_buffers = !peel.buffers.is_empty();
     let mut out = peel.out;
     let mut lines = vec![
         "function stopped(why) { throw Object.assign(new Error(why), { isStop: true }); }".to_owned(),
@@ -372,6 +554,9 @@ pub fn peeled(all: &mut Formulas, lifted: &Lifted, program: &Program, asked: Ask
         Asked::Unseen => {}
         Asked::Told => lines.push(WATCHED.into()),
         Asked::Stops(_) => lines.push(HELD.into()),
+    }
+    if has_buffers && !matches!(asked, Asked::Unseen) {
+        lines.push(OF_BYTES.into());
     }
     lines.push(program.code.into());
     lines.append(&mut out.lines);

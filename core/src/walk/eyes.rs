@@ -110,8 +110,10 @@ pub trait Eyes {
     fn takes(&mut self, s: &mut State, nodes: &[N]) {}
     /// These objects were written into by a function of the language, which `node` is the call of.
     fn rewrote(&mut self, s: &mut State, node: N, ids: &[Holder]) {}
-    /// A view of a buffer was made with `new`: `about` says which kind.
-    fn view(&mut self, s: &mut State, v: Val, buffer: Val, start: Val, about: Word) {}
+    /// A view of a buffer was made with `new`: `about` says which kind, `count` how many entries, if that was given.
+    fn view(&mut self, s: &mut State, v: Val, buffer: Val, [start, count]: [Val; 2], about: Word) {}
+    /// A buffer or a typed array of its own was made, of so many bytes if that is known.
+    fn new_bytes(&mut self, s: &mut State, v: Val, size: Option<f64>) {}
     fn buffer_of(&mut self, s: &mut State, view: Val, buffer: Val) {}
     /// subarray() gave a part of a list.
     fn part(&mut self, s: &mut State, of: Val, start: Val, v: Val) {}

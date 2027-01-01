@@ -737,3 +737,6 @@ fn key_of(f: &Frame, at: usize) -> Val {
         Err(_) => f.acc,
     }
 }
+
+#[cfg(test)]
+mod damaged;

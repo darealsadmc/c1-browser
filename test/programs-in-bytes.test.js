@@ -125,6 +125,6 @@ for (const [name, search] of [
 
 test('bytes that the VM works on are read when it reads them', { skip }, async () => {
   const { state, why, code } = await readingFor(onBytes(5));
-  assert.equal(state, 'open', why.join('; ')); // The recording does not say what setUint8() wrote
+  assert.equal(state, 'checked', why.join('; ')); // Tried with other inputs: the program has the buffer with both views
   assert.match(code, /setInt32\(0, .*\);\n.*getUint8\(3\)/, code);
 });

@@ -4,8 +4,10 @@ use crate::explain::Memory;
 use crate::formula::evaluate::Moment;
 use crate::formula::kind::Kind;
 use crate::formula::{Formulas, Item, F};
-use crate::lifted::{Id, Key, Lifted, Place, Stretch, Things};
+use crate::lifted::{Call, Id, Key, Lifted, Place, Stretch, Things};
+use crate::same_bytes::{Overwritten, SameBytes};
 use crate::value::{CutText, Val};
+use crate::verdict::after::reads_only;
 use crate::walk::place::Table;
 use std::collections::{HashMap, HashSet};
 
@@ -111,12 +113,15 @@ impl Beginning {
         let mut now = asks.then(Memory::default);
         let length = Key::Name(all.word("length"));
         let (mut ends, mut grown) = (HashMap::new(), HashSet::new()); // How long a list is at least
+        let same = SameBytes::new(&lifted.beside.shown);
+        let mut bytes = Overwritten::default();
         for (step, s) in stretches() {
             let is_own = step.run == run;
             // What is read before anything wrote it was there from the beginning. Also what only a run inside this one
             // reads, in an object that was there. V8 counts objects when it meets them, so one that lies in such an
             // object can have a higher number.
-            for (place, v) in s.reads.iter().filter(|(place, _)| !written.contains(place)) {
+            for (place, v) in s.reads.iter().filter(|(place, _)| !written.contains(place) && !bytes.has(&same, *place))
+            {
                 let first = s.began.get(*place).unwrap_or(*v);
                 let is_known = |id: &u32| before.is_some_and(|b| *id <= b) || met.contains(id);
                 let was_there = !by_others.contains(place) && matches!(place, Place::Entry(id, _) if is_known(id));
@@ -136,6 +141,14 @@ impl Beginning {
                 }
             }
             by_others.extend(s.aside.iter().map(|(place, _)| *place));
+            if !same.is_empty() {
+                s.aside.iter().for_each(|(place, _)| bytes.write(&same, *place));
+                for (place, v) in writes_bytes(all, lifted, s, &same, &mut bytes) {
+                    if is_own && !written.contains(&place) {
+                        find(&mut initial, place, v);
+                    }
+                }
+            }
             let effects = s.effects().filter(|e| is_own || e.target.is_some());
             if let Some(now) = &mut now {
                 if is_own {
@@ -187,6 +200,30 @@ impl Beginning {
         let mut at = Here { memory, lifted, things, program, pc: f64::NAN, opcode: Val::Undefined, known: None };
         all.evaluate(f, &mut at)
     }
+}
+// What a stretch writes into lists that show the same bytes. Gives what it read there before, in a step of its own.
+fn writes_bytes(
+    all: &mut Formulas,
+    lifted: &Lifted,
+    s: &Stretch,
+    same: &SameBytes,
+    bytes: &mut Overwritten,
+) -> Vec<(Place, Val)> {
+    let mut found = Vec::new();
+    let calls: Vec<Call> = s.calls().collect();
+    for at in 0..=calls.len() {
+        s.effects().filter(|e| e.since.min(calls.len()) == at).for_each(|e| bytes.write(same, e.place));
+        let Some(call) = calls.get(at) else { break };
+        let given: Vec<u32> = call.given.iter().filter_map(|id| u32::try_from(*id).ok()).collect();
+        let given = given.into_iter().filter(|id| same.get(*id).is_some());
+        if let Some(key) = call.key {
+            let places: Vec<Place> = given.filter_map(|id| Place::of(all, Val::Object(id), key)).collect();
+            found.extend(places.into_iter().filter(|place| !bytes.has(same, *place)).map(|place| (place, call.v)));
+        } else if !reads_only(all, lifted, call) {
+            given.for_each(|id| bytes.write_all(same, id));
+        }
+    }
+    found
 }
 struct Run<'a> {
     memory: Val,

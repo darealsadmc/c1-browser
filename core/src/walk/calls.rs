@@ -1053,9 +1053,12 @@ impl<E: Eyes> Walk<'_, E> {
         }
         let given = call.args.first().map(|n| s.v(*n)).filter(|v| v.is_ref());
         if let Some(buffer) = given.filter(|_| !call.is_spread) {
-            let start = call.args.get(1).map_or(Val::Undefined, |n| s.v(*n));
+            let [start, count] = [1, 2].map(|at| call.args.get(at).map_or(Val::Undefined, |n| s.v(*n)));
             let about = s.words.of(&about);
-            self.eyes.view(s, v, buffer, start, about);
+            self.eyes.view(s, v, buffer, [start, count], about);
+        }
+        if let Some(size) = super::views::new_bytes(&self.state, v, &about, &call.args).filter(|_| !call.is_spread) {
+            self.eyes.new_bytes(&mut self.state, v, size);
         }
         if about == "RegExp" && !call.is_spread {
             if let Some(source) = self.source_of(&call.args) {
