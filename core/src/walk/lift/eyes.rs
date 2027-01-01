@@ -1064,10 +1064,10 @@ impl Eyes for Lift<'_> {
             self.stretch_mut().conditions.push(Asked { node: length, outcome: false, mark: Mark::Empty });
         }
     }
-    // How long a list is afterwards hangs on how many entries are taken: another number is another way.
-    fn takes_as_many(&mut self, s: &mut State, count: N) {
-        if self.stretch.is_some() && !self.is_away(s) {
-            let asked = self.is_that(s, count);
+    // Another number is another way.
+    fn only_for(&mut self, s: &mut State, node: N) {
+        if !s.is_const(node) && self.stretch.is_some() && !self.is_away(s) {
+            let asked = self.is_that(s, node);
             self.stretch_mut().conditions.push(asked);
         }
     }
