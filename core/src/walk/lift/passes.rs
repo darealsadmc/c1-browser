@@ -4,8 +4,9 @@
 use super::super::cutting::{with_loop_around, Began};
 use super::super::dispatch::{Found, Trace};
 use super::super::given::Given;
-use super::super::made_functions::{InText, MadeFunctions};
-use super::super::names::{place_name, PlaceName, Program};
+use super::super::in_text::InText;
+use super::super::made_functions::MadeFunctions;
+use super::super::names::{place_name, GivenNames, Names, PlaceName, Program, Site};
 use super::super::one_name::{give_one_name, name_outputs};
 use super::super::place::{Holder, Key, Set, BOXES, GLOBAL, PIECES};
 use super::super::remembered::Remembered;
@@ -16,7 +17,8 @@ use super::super::words::What;
 use super::close::Ending;
 use super::formulas::told_id;
 use super::order::InOrder;
-use super::{About, At, Chosen, Lift, Moving, Run};
+use super::{About, At, ByCall, Chosen, Lift, Moving, Run};
+use crate::before::Before;
 use crate::fault::Fault;
 use crate::formula::{Formulas, F};
 use crate::lifted::{self, Beside, Id, Lifted, Origin, Place};
@@ -26,6 +28,8 @@ use std::rc::Rc;
 
 const ALWAYS: f64 = 0.95; // Of all fetches
 
+/// What the script calls the variables of a scope, by the number of the scope
+pub type Scopes = HashMap<Holder, HashMap<Key, Vec<u16>>>;
 /// What a lift is asked, beside the trace
 pub struct Asked {
     /// What every page has, by its name
@@ -35,49 +39,80 @@ pub struct Asked {
     pub most: u64,
     /// Instructions behind the first ones of this number have no formulas.
     pub most_formulas: usize,
-    /// What the script calls the variables of a scope, by the number of the scope
-    pub scopes: HashMap<Holder, HashMap<Key, Vec<u16>>>,
+    pub scopes: Scopes,
     pub in_text: Rc<[InText]>,
+    /// The place that a person calls the position in the program, as formulas name it: `s4.10`
+    pub position: Option<String>,
 }
 
+/// What a lift leaves for the one of another recording of the same VM, so that both call everything the same
+pub struct Left {
+    /// The loops of the dispatcher, with the one around it if the interpreter pauses
+    pub heads: Vec<Site>,
+    pub is_pausing: bool,
+    names: GivenNames,
+    versions: HashMap<Id, Vec<u32>>,
+    works: HashMap<Vec<u8>, u32>,
+}
 /// Goes through the trace twice, and says what each instruction of the VM did.
 pub fn lift(
     trace: &mut Trace,
     known: &Settings,
     plain: &Settings,
     dispatch: Found,
+    by_call: Option<ByCall>,
     asked: &Asked,
-) -> Result<(Formulas, Lifted), Fault> {
+    like: Option<(Formulas, &Left)>,
+) -> Result<(Formulas, Lifted, Left), Fault> {
     let code = trace.code;
     let settings = if dispatch.is_plain { plain } else { known };
-    let Found { is_kept, memories, chosen: one, others, .. } = dispatch;
+    let Found { is_kept, is_pausing, memories, chosen: one, others, .. } = dispatch;
     let mut chosen = Chosen {
         places: one.places.iter().copied().collect(),
         path: one.path.clone(),
         heads: one.heads.clone(),
         is_kept,
-        is_pausing: false,
+        is_pausing,
         memories,
-        picker: one.described(code, others.len() + 1),
+        picker: one.described(code, &others),
+        by_call,
     };
-    let begins = || About { functions: MadeFunctions::new(code, asked.in_text.clone()), ..About::default() };
-    let mut about = begins();
+    let begins = |trace: &mut Trace| {
+        let words = trace.shared.words.get_or_insert_default();
+        let names = like.as_ref().map_or_else(Names::default, |(_, left)| Names::like(&left.names, code, words));
+        About { names, functions: MadeFunctions::new(code, asked.in_text.clone()), ..About::default() }
+    };
+    let mut about = begins(trace);
     trace.look = 0;
-    let wider = pass(trace, settings, &mut about, &chosen, asked, true, |lift, s| {
+    let wider = pass(trace, settings, &mut about, &chosen, asked, None, |lift, s| {
         let runs: Vec<Began> = lift.runs.iter().map(Run::beginning).collect();
         let wider = with_loop_around(&lift.chosen.heads, &one.passed, &runs);
         if wider.is_none() {
-            lift.settles(s);
+            lift.settles(s, asked.position.as_deref());
         }
         wider
     })?;
     if let Some(heads) = wider {
         (chosen.heads, chosen.is_pausing) = (heads, true);
-        about = begins();
-        pass(trace, settings, &mut about, &chosen, asked, true, |lift, s| lift.settles(s))?;
+        about = begins(trace);
+        pass(trace, settings, &mut about, &chosen, asked, None, |lift, s| lift.settles(s, asked.position.as_deref()))?;
     }
     trace.look = 1;
-    pass(trace, settings, &mut about, &chosen, asked, false, |lift, s| lift.given_back(s, &asked.scopes))
+    let second = Second { like };
+    pass(trace, settings, &mut about, &chosen, asked, Some(second), |lift, s| {
+        let (all, lifted) = lift.given_back(s, &asked.scopes);
+        let (versions, works) = (std::mem::take(&mut lift.versions), std::mem::take(&mut lift.works));
+        let Chosen { heads, is_pausing, .. } = lift.chosen;
+        (
+            all,
+            lifted,
+            Left { heads: heads.clone(), is_pausing: *is_pausing, names: lift.about.names.given(s), versions, works },
+        )
+    })
+}
+/// The walk that gives the lift
+struct Second<'a> {
+    like: Option<(Formulas, &'a Left)>,
 }
 fn pass<T>(
     trace: &mut Trace,
@@ -85,7 +120,7 @@ fn pass<T>(
     about: &mut About,
     chosen: &Chosen,
     asked: &Asked,
-    is_first: bool,
+    second: Option<Second>,
     result: impl FnOnce(&mut Lift, &mut State) -> T,
 ) -> Result<T, Fault> {
     let (code, keys) = (trace.code, &mut trace.shared.keys);
@@ -101,7 +136,10 @@ fn pass<T>(
         s.remembered = lists.map(Remembered::new);
         s.as_texts = as_texts;
     };
-    let eyes = Lift::new(is_first, about, chosen, given, asked.most_formulas);
+    let mut eyes = Lift::new(second.is_none(), about, chosen, given, asked.most_formulas);
+    if let Some((all, Left { versions, works, .. })) = second.and_then(|second| second.like) {
+        (eyes.all, eyes.versions, eyes.works) = (all, versions.clone(), works.clone());
+    }
     trace.walk(settings, eyes, asked.most, begin, |lift, s, _| {
         if let Some(fault) = lift.fault.take() {
             return Err(fault);
@@ -195,7 +233,7 @@ impl<'r> Lift<'r> {
             added: Vec::new(),
             joined: HashSet::new(),
             beside: Beside::default(),
-            lacks: HashMap::new(),
+            lacks: InOrder::default(),
             class_of: HashMap::new(),
             started: HashMap::new(),
             run: None,
@@ -256,11 +294,15 @@ impl<'r> Lift<'r> {
             asks_aside: false,
             same_as: HashMap::new(),
             selections: Default::default(),
+            lists_of: HashMap::new(),
+            walked_in: Default::default(),
+            moved: Default::default(),
             fault: None,
         }
     }
     // The first look is over: what it says about names, and about where each run has its position.
-    fn settles(&mut self, s: &mut State) {
+    /// `said`: the place that a person calls the position
+    fn settles(&mut self, s: &mut State, said: Option<&str>) {
         let About { copies, functions, names, .. } = &mut *self.about;
         copies.settle();
         functions.settle(s.code, |of| copies.is_copied(&of.about));
@@ -276,10 +318,16 @@ impl<'r> Lift<'r> {
                 *total.entry(*name).or_default() += 1;
             }
         }
+        // What a person says counts alone, and so does the position by which a call that runs the handlers was found.
+        let position = said.and_then(|text| PlaceName::of_text(s, text));
+        let position = position.or_else(|| self.moved.position.and_then(|node| place_name(s, names, node)));
         // A short run says little, so among its own candidates the one that all runs prefer is taken.
         let counters: Vec<Option<PlaceName>> = counted
             .iter()
-            .map(|own| first_most(own.iter().filter_map(|(name, _)| name.map(|name| (name, total[&name])))))
+            .map(|own| {
+                position
+                    .or_else(|| first_most(own.iter().filter_map(|(name, _)| name.map(|name| (name, total[&name])))))
+            })
             .collect();
         // How many places of the program one step of the counter is: 4 for `C[p * 4]`.
         let factors = counted.iter().zip(&counters).map(|(all, name)| {
@@ -289,7 +337,9 @@ impl<'r> Lift<'r> {
             most_of(own.filter(|by| *by != 0.0 && !by.is_nan())).unwrap_or(1.0)
         });
         self.about.factors = factors.collect();
-        self.about.moving = if self.runs.iter().any(Run::is_moving) {
+        self.about.moving = if position.is_some() {
+            Moving::No
+        } else if self.runs.iter().any(Run::is_moving) {
             Moving::Yes
         } else if self.runs.iter().any(Run::is_fresh) {
             Moving::Fresh
@@ -347,6 +397,10 @@ impl<'r> Lift<'r> {
         let makers = self.about.functions.texts(s.code);
         let makers = makers.map(|(about, text)| (self.all.word(&format!("maker:{about}")), self.all.text_of(text)));
         let makers = makers.collect();
+        let mut ends = HashMap::new();
+        for function in &s.code.functions {
+            ends.entry(function.about.clone()).or_insert(function.end as usize);
+        }
         let mut lifted = Lifted {
             runs,
             steps,
@@ -366,10 +420,12 @@ impl<'r> Lift<'r> {
             globals,
             variables,
             makers,
+            ends,
             origins,
             start,
             is_pausing: self.chosen.is_pausing,
             beside: self.beside_of(s),
+            before: Before::default(),
             states: self.held(s, &words),
             picker: self.chosen.picker.clone(),
             heads: self
@@ -380,15 +436,20 @@ impl<'r> Lift<'r> {
                 .collect(),
         };
         self.describes(s, &mut lifted);
+        self.tells_before(s, &mut lifted);
         (std::mem::take(&mut self.all), lifted)
     }
     fn beside_of(&mut self, s: &State) -> Beside {
         let mut beside = std::mem::take(&mut self.beside);
         beside.only_added = self.added.iter().copied().filter(|opcode| !self.joined.contains(opcode)).collect();
         beside.is_own_picked = self.about.copies.is_own_picked;
-        let mut lacks = std::mem::take(&mut self.lacks).into_values();
-        beside.lacks = lacks.next().map(|first| lacks.fold(first, |all, names| &all & &names));
-        (beside.cut, beside.total) = (self.total, s.steps);
+        // In the order in which the first class was asked for them, since the code has them in a row
+        let mut lacks = self.lacks.iter().map(|(_, names)| names);
+        beside.lacks = lacks.next().map(|first| {
+            let others: Vec<_> = lacks.collect();
+            first.iter().map(|(name, ())| name).filter(|name| others.iter().all(|names| names.has(*name))).collect()
+        });
+        (beside.cut, beside.total) = (self.total + self.moved.joined, s.steps);
         beside.read = s.steps.saturating_sub(s.skipped + 1);
         beside
     }
@@ -398,7 +459,7 @@ impl<'r> Lift<'r> {
         let mut cuts: HashSet<u32> = HashSet::new();
         lifted.values(&mut |v| match v {
             Val::Object(id) => _ = met.insert(id),
-            Val::Cut(n) => _ = cuts.insert(n),
+            Val::Cut(id) => _ = cuts.insert(id),
             _ => {}
         });
         for n in 0..s.objects.len() {
@@ -406,6 +467,11 @@ impl<'r> Lift<'r> {
             let Some(id) = told_id(s, v).filter(|id| met.contains(id)) else { continue };
             if s.is_code(v) {
                 lifted.code.insert(id);
+            }
+            let others = self.views.others(s, v).into_iter().filter_map(|other| told_id(s, other));
+            let others: Vec<u32> = others.collect();
+            if !others.is_empty() {
+                lifted.beside.views.insert(id, others);
             }
             match s.what(v) {
                 Some(What::Copied) => _ = lifted.copied.insert(id),
@@ -522,7 +588,7 @@ impl<'r> Lift<'r> {
         };
         let is_whole = !matches!(run.kept.program, Program::Pieces(_));
         let memory = program.filter(|_| !is_whole).map_or_else(|| self.value(s, run.memory), Val::Object);
-        lifted::Run {
+        let mut out = lifted::Run {
             home: run.home.map(|home| self.place_of(s, At::Cell(home))),
             position: run.position.map(|(at, target)| (self.place_of(s, at), target)),
             handlers: Some(run.handlers).filter(|v| !matches!(v, Val::Undefined)).map(|v| self.value(s, v)),
@@ -531,6 +597,7 @@ impl<'r> Lift<'r> {
             pc: run.kept.pc.map(|name| self.id_of_name(s, name)),
             things: run.things,
             time: (run.from as f64, run.until.map_or(f64::INFINITY, |until| until as f64)),
+            call: run.frame,
             left: outputs.iter().map(|(at, _)| *at).collect(),
             outputs: outputs.into_iter().map(|(_, f)| f).collect(),
             constants: constants.into_iter().collect(),
@@ -548,7 +615,13 @@ impl<'r> Lift<'r> {
             made: run.made.iter().filter_map(|id| s.id_text(*id).ok()).collect(),
             before: Some(run.before),
             scopes,
-        }
+            lists: HashMap::new(),
+            variables: HashMap::new(),
+            set_up: Vec::new(),
+            addressed: HashSet::new(),
+        };
+        self.tells_around(s, run.around, &mut out);
+        out
     }
     fn place_of_value(&mut self, s: &mut State, name: ValueName) -> Place {
         let name = match name {
@@ -558,7 +631,7 @@ impl<'r> Lift<'r> {
         };
         Place::Variable(self.id_of_name(s, name))
     }
-    fn id_of_value(&mut self, s: &mut State, name: ValueName) -> Id {
+    pub(super) fn id_of_value(&mut self, s: &mut State, name: ValueName) -> Id {
         match self.place_of_value(s, name) {
             Place::Variable(id) | Place::Named(id) => id,
             Place::Entry(id, key) => {

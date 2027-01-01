@@ -1,10 +1,8 @@
 // A variable that a direct eval made inside of a handler: what is calculated in it is part of the program (304).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { programOf, vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 const script = (handlers) => (x) => `(function (x) {
@@ -27,11 +25,11 @@ for (const [name, handlers] of Object.entries(FORMS))
   test(`a variable made by eval is followed: ${name}`, { skip }, async () => {
     const source = script(handlers);
     const [records] = await traceOf(source(5));
-    const choice = await chooseVm(records, resultOf);
-    const reading = readingOf(choice);
+    const vm = await vmOf(records);
+    const reading = vm.reading;
     // Its value must not be taken for the input, and where it is not followed no program is called right.
     assert.equal(reading.state, 'checked', JSON.stringify(reading));
-    const { code, params } = decompile(choice.chosen.lifted, choice.chosen.explained);
+    const { code, params } = programOf(vm);
     const made = new Function('stopped', `return ${code}`)(() => assert.fail(code));
     const at = params.findIndex(({ value }) => value === 5);
     assert.ok(at >= 0, code);

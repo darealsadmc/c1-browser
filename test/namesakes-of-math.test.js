@@ -1,10 +1,8 @@
 // log() of the console or round() of a Temporal.PlainTime: they have the name of a function of Math and are none.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chooseVm } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { programOf, vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 const script = (does, before) => (x) => `(function (x) {
@@ -40,9 +38,8 @@ if (globalThis.Temporal) {
   FORMS['abs() of a duration'] = ['b + Temporal.Duration.from({ hours: -(a & 7) - 1 }).abs().hours', '', Temporal];
 }
 const readingOfForm = async (source) => {
-  const { chosen } = await chooseVm((await traceOf(source))[0], resultOf);
-  assert.ok(chosen, 'a program is found');
-  return decompile(chosen.lifted, chosen.explained);
+  const vm = await vmOf((await traceOf(source))[0]);
+  return programOf(vm);
 };
 for (const [name, [does, before, outside]] of Object.entries(FORMS))
   test(`called on what it belongs to: ${name}`, { skip }, async () => {

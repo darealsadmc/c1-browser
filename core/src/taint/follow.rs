@@ -66,17 +66,14 @@ pub fn follow(question: &[u8], host: &dyn Host) -> Result<Vec<u8>, Fault> {
         to.long(n);
     }
     to.number(taint.stopped as u32);
-    let in_order = |counts: Vec<(u32, u64)>| {
-        let mut all = counts;
-        all.sort_unstable();
-        all
-    };
-    to.many(in_order(std::mem::take(&mut s.unhandled).into_iter().collect()), |to, (name, count)| {
+    let mut unhandled: Vec<(u32, u64)> = std::mem::take(&mut s.unhandled).into_iter().collect();
+    unhandled.sort_unstable();
+    to.many(unhandled, |to, (name, count)| {
         to.text(&units(&code.names[name as usize].text));
         to.long(count);
     });
-    to.many(in_order(std::mem::take(&mut s.unwatched).into_iter().collect()), |to, (about, count)| {
-        to.text(&units(s.words.text(about)));
+    to.many(s.unwatched_in_order(), |to, (about, count)| {
+        to.text(&units(&about));
         to.long(count);
     });
     let mut told = Told::default();
@@ -147,13 +144,7 @@ fn handed(to: &mut Answer, one: &Handed, told: &mut Told) {
 /// The calls that are strangers to a VM, and the runs of its interpreters: which call it was, and the step in which it
 /// began
 fn vm_of(bytes: &mut Bytes) -> Result<Vm, Fault> {
-    let mut vm = Vm::default();
-    for _ in 0..bytes.number()? {
-        vm.strangers.insert(bytes.long()?);
-    }
-    for _ in 0..bytes.number()? {
-        let (id, from) = (bytes.long()?, bytes.long()?);
-        vm.began.entry(id).and_modify(|first| *first = from.min(*first)).or_insert(from);
-    }
-    Ok(vm)
+    let strangers = (0..bytes.number()?).map(|_| bytes.long()).collect::<Result<Vec<_>, _>>()?;
+    let runs = (0..bytes.number()?).map(|_| Ok((bytes.long()?, bytes.long()?))).collect::<Result<Vec<_>, Fault>>()?;
+    Ok(Vm::new(strangers, runs))
 }

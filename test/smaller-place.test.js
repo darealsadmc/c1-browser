@@ -2,9 +2,8 @@
 // for its part and says nothing of the VM, so the place where the work happens is shown, although nobody could try it.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 // The VM: 1 push a number, 2 multiply, 3 add, 4 count down and go on, 5 ask the page, 6 end
@@ -34,8 +33,8 @@ function small() {
 const ASKS = 'const ask = () => Date.now() | 0;'; // Never the same twice
 const chosenIn = async (source) => {
   const [records] = await traceOf(source);
-  const choice = await chooseVm(records, resultOf);
-  return { reading: readingOf(choice), chosen: choice.chosen };
+  const vm = await vmOf(records);
+  return { reading: vm.reading, kind: vm.about?.dispatch.kind };
 };
 
 const ORDERS = {
@@ -46,7 +45,7 @@ const ORDERS = {
 };
 for (const [when, calls] of Object.entries(ORDERS))
   test(`the reader of a text that runs ${when} does not stand for the script`, { skip }, async () => {
-    const { reading, chosen } = await chosenIn(`${ASKS} ${LARGE} ${SMALL} ${calls}`);
-    assert.equal(chosen?.dispatch.kind, 'table', JSON.stringify(reading));
+    const { reading, kind } = await chosenIn(`${ASKS} ${LARGE} ${SMALL} ${calls}`);
+    assert.equal(kind, 'table', JSON.stringify(reading));
     assert.equal(reading.state, 'open');
   });

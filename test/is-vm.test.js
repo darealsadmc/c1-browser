@@ -6,8 +6,7 @@ import { compile } from '../bench/compile.js';
 import { no, yes } from '../bench/lookalikes.js';
 import { programs } from '../bench/programs.js';
 import { generate } from '../bench/vm.js';
-import { isVm } from '../src/is-vm.js';
-import { findDispatch, lift } from '../src/lift.js';
+import { unrunVm } from './analysis.js';
 import { run, skip } from './hook.js';
 
 const INPUTS = [[9, 14, 3, 27, 8, 1, 30, 22, 5], [12, 7, 33, 2, 19, 40, 6, 11, 28]]; // prettier-ignore
@@ -18,12 +17,14 @@ async function verdicts(source) {
   const [a, b] = await Promise.all(INPUTS.map((i) => run(source(i), true, null, ['--steps'])));
   const out = [];
   for (let which = 1; which <= 3; which++) {
-    const dispatch = findDispatch(a.recording.records, { which });
-    if (!dispatch) break;
-    const lifted = lift(a.recording.records, { dispatch });
-    if (!lifted.steps.length) continue;
-    assert.notEqual(isVm(lifted).verdict, 'vm', 'one recording is never enough');
-    out.push(isVm(lifted, lift(b.recording.records, { like: lifted })).verdict);
+    const vm = await unrunVm(a.recording.records, which).catch((e) => {
+      // A place without one whole instruction is no VM either.
+      if (!/no instruction could be cut out/.test(e.message)) throw e;
+    });
+    if (vm?.isNone) break;
+    if (!vm) continue;
+    assert.notEqual(vm.isVm().verdict, 'vm', 'one recording is never enough');
+    out.push(vm.isVm(b.recording.records).verdict);
   }
   return out;
 }
@@ -68,6 +69,7 @@ test('a VM whose program is a text of more than 1,024 characters', { skip }, asy
   const [asList, asText] = await Promise.all(
     [false, true].map((inText) => run(compile(code, { inText }).source([5]), true, null, ['--steps'])),
   );
-  assert.ok(lift(asList.recording.records).steps.length > 1000);
-  assert.equal(lift(asText.recording.records)?.steps.length, lift(asList.recording.records).steps.length);
+  const [inList, inText] = await Promise.all([asList, asText].map(({ recording }) => unrunVm(recording.records)));
+  assert.ok(inList.about.score.steps > 1000);
+  assert.equal(inText.about.score.steps, inList.about.score.steps);
 });

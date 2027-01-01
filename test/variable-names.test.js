@@ -1,9 +1,7 @@
 // Variables of an interpreter that closures share keep the name that its script gave them.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { decompile } from '../src/decompile.js';
-import { explain } from '../src/explain.js';
-import { lift } from '../src/lift.js';
+import { programOf, unrunVm } from './analysis.js';
 import { expected, source } from './closure-vm.js';
 import { run, skip } from './hook.js';
 
@@ -12,10 +10,9 @@ test('names of the script stand in the decompiled code, short ones do not', { sk
   // Only the hook in the browser writes the names yet, so here they are added in its form: slot and name, in order.
   const names = ['program', 'registers', 'total', 'position', 'Q'].map((name, n) => [n + 2, name]);
   const named = { kind: 'ContextNames', fields: { object: 3, value: JSON.stringify(names) } };
-  const lifted = lift([...recording.records, named]);
-  const explained = explain(lifted);
-  assert.equal(explained.score.explained, explained.score.opcodes);
-  const { code } = decompile(lifted, explained);
+  const vm = await unrunVm([...recording.records, named]);
+  assert.equal(vm.about.score.explained, vm.about.score.opcodes);
+  const { code } = programOf(vm);
   assert.match(code, /\btotal \+= /, code);
   assert.doesNotMatch(code, /\bQ\b|\bposition\b/, code);
   assert.equal(result, expected(5));
@@ -29,8 +26,7 @@ test('names that would break the code are not taken', { skip }, async () => {
   for (const [total, q] of AWKWARD) {
     const names = ['program', 'registers', total, 'position', q].map((name, n) => [n + 2, name]);
     const named = { kind: 'ContextNames', fields: { object: 3, value: JSON.stringify(names) } };
-    const lifted = lift([...recording.records, named]);
-    const { code } = decompile(lifted, explain(lifted));
+    const { code } = programOf(await unrunVm([...recording.records, named]));
     assert.equal(new Function(`'use strict'; return ${code}`)()(7), expected(7), code);
   }
 });

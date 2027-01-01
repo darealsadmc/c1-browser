@@ -64,7 +64,7 @@ fn block_of(all: &mut Formulas, start: Id, id: &NodeId) -> Id {
     let name = if id.at == start { id.spot.to_string() } else { format!("{}@{}", id.spot, all.written(id.at)) };
     all.word(&name)
 }
-fn block_to(all: &mut Formulas, start: Id, to: &Go) -> Id {
+pub(crate) fn block_to(all: &mut Formulas, start: Id, to: &Go) -> Id {
     match to {
         Go::Node(id) => block_of(all, start, id),
         Go::Value(f) => {

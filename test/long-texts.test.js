@@ -1,9 +1,8 @@
 // A text that a loop puts together letter by letter is a formula with thousands of levels.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 const SUM = `let s = ''; for (let i = 0; i < 6000; i++) s += 'abc'[i % 3];
@@ -15,7 +14,7 @@ const VM = `const c = [1, 7, 3, 1, 9, 2, 1, 4, 3, 2, 5]; let p = 0, h = x;
     case 3: h = h * 3 | 0; break;
     case 5: return h;
   }`;
-const stateOf = async (source) => readingOf(await chooseVm((await traceOf(source))[0], resultOf));
+const stateOf = async (source) => (await vmOf((await traceOf(source))[0])).reading;
 
 test('a script that builds a long text and reads it gets an answer', { skip }, async () => {
   assert.equal((await stateOf(`(function () { ${SUM} return t; })()`)).state, 'none');

@@ -7,7 +7,8 @@ use crate::value::big::Big;
 use crate::value::{Texts, Val, SIGNS, TYPES};
 use std::collections::HashMap;
 
-pub const MAGIC: u32 = 0x3154_3143; // "C1T1"
+pub const MAGIC: u32 = 0x3254_3143; // "C1T2"
+pub(crate) const NO_REGISTER: i32 = i32::MIN;
 
 const SHORT: Fault = Fault::Tables("they end too early");
 const MOST_SLOTS: usize = 1 << 20;
@@ -40,6 +41,9 @@ impl<'a> Bytes<'a> {
     }
     pub fn long(&mut self) -> Result<u64, Fault> {
         Ok(self.number()? as u64 | (self.number()? as u64) << 32)
+    }
+    pub fn float(&mut self) -> Result<f64, Fault> {
+        Ok(f64::from_bits(self.long()?))
     }
     fn many(&mut self, count: usize) -> Result<Vec<i32>, Fault> {
         let size = count.checked_mul(4).ok_or(SHORT)?;
@@ -89,12 +93,15 @@ pub struct Program {
     pub z: Vec<i32>,
     /// Register of each parameter, `this` first. Those behind the end are used by no bytecode.
     pub parameters: Vec<i32>,
-    lists: HashMap<u32, Vec<i32>>,
+    /// What each register is called: its number, or -1 for `this` and -2, -3, … for the arguments. NO_REGISTER for
+    /// an operand that is none
+    pub(crate) names: Vec<i32>,
+    pub(crate) lists: HashMap<u32, Vec<i32>>,
     pub constants: Vec<Val>,
 }
 impl Program {
     // What is looked up in a list by these numbers is there, so nothing has to ask again for each step.
-    fn check(&self) -> Result<(), Fault> {
+    pub(crate) fn check(&self) -> Result<(), Fault> {
         let is_right = |at: usize| {
             let below = |n: i32, count: usize| usize::try_from(n).is_ok_and(|n| n < count);
             match self.does[at] {
@@ -114,6 +121,15 @@ impl Program {
     pub fn list(&self, offset: usize) -> &[i32] {
         self.lists.get(&(offset as u32)).map_or(&[], |list| list)
     }
+    /// `r3`, `a0`, `<this>`, or nothing for what is no register
+    pub fn register(&self, slot: u32) -> String {
+        match self.names.get(slot as usize).copied().unwrap_or(NO_REGISTER) {
+            NO_REGISTER => String::new(),
+            -1 => "<this>".into(),
+            n if n < 0 => format!("a{}", -2 - n),
+            n => format!("r{n}"),
+        }
+    }
     /// Where the bytecode at this offset ends, or None if no bytecode begins there.
     pub fn behind(&self, offset: i64) -> Option<i64> {
         let next = *self.next.get(usize::try_from(offset).ok()?)?;
@@ -132,6 +148,9 @@ pub fn programs(bytes: &mut Bytes, texts: &mut Texts) -> Result<HashMap<u32, Pro
         let number = bytes.number()?;
         let size = bytes.number()? as usize;
         let slots = bytes.number()? as usize;
+        if slots > MOST_SLOTS {
+            return Err(Fault::Tables("a function with too many registers"));
+        }
         let does = bytes.take(size)?.to_vec();
         let flags = bytes.take(size)?.to_vec();
         let jumps = bytes.take(size)?.to_vec();
@@ -139,6 +158,7 @@ pub fn programs(bytes: &mut Bytes, texts: &mut Texts) -> Result<HashMap<u32, Pro
         let (x, y, z) = (bytes.many(size)?, bytes.many(size)?, bytes.many(size)?);
         let count = bytes.number()? as usize;
         let parameters = bytes.many(count)?;
+        let names = bytes.many(slots)?;
         let mut lists = HashMap::new();
         for _ in 0..bytes.number()? {
             let offset = bytes.number()?;
@@ -151,14 +171,28 @@ pub fn programs(bytes: &mut Bytes, texts: &mut Texts) -> Result<HashMap<u32, Pro
             let v = bytes.constant(texts, &mut things)?;
             constants.push(if matches!(v, Val::BigInt(_)) { Val::Other } else { v });
         }
-        if slots > MOST_SLOTS {
-            return Err(Fault::Tables("a function with too many registers"));
-        }
-        let program = Program { number, slots, does, flags, jumps, next, x, y, z, parameters, lists, constants };
+        let program = Program { number, slots, does, flags, jumps, next, x, y, z, parameters, names, lists, constants };
         program.check()?;
         all.insert(number, program);
     }
     Ok(all)
+}
+/// All that a reader needs beside the steps
+pub struct Tables {
+    pub programs: HashMap<u32, Program>,
+    pub texts: Texts,
+    /// Long texts that a trace may have the beginning of, and those that only the source has
+    pub constants: Vec<u32>,
+    pub in_source: Vec<u32>,
+}
+impl Tables {
+    pub fn read(bytes: &[u8]) -> Result<Self, Fault> {
+        let (bytes, mut texts) = (&mut Bytes::new(bytes), Texts::new());
+        let programs = programs(bytes, &mut texts)?;
+        let constants = long_texts(bytes, &mut texts)?;
+        let in_source = long_texts(bytes, &mut texts)?;
+        Ok(Tables { programs, texts, constants, in_source })
+    }
 }
 /// Texts for which a trace may have the beginning only.
 pub fn long_texts(bytes: &mut Bytes, texts: &mut Texts) -> Result<Vec<u32>, Fault> {

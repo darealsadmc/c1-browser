@@ -192,21 +192,34 @@ function movesOf(records) {
  */
 export function heldWhoPut(records, states) {
   const who = new WhoPut(records, states);
-  const found = { certain: 0, uncertain: 0, notFound: 0, moved: 0, different: [], lost: [] };
-  const open = new Map(); // Cell -> the certain answers whose read is still to come
+  const found = { certain: 0, uncertain: 0, notFound: 0, lost: [] };
+  const certain = [];
   for (const { cell, step, v } of who.questions) {
     const answer = who.of(cell, step, v);
     found[answer ? (answer.isCertain ? 'certain' : 'uncertain') : 'notFound']++;
     if (!answer) found.lost.push(`${cell} at ${step}`);
     if (!answer?.isCertain) continue;
-    if (!open.has(cell)) open.set(cell, []);
     const from = step > 0 ? states.step(step - 1).at : 0;
-    open.get(cell).push({ from, step, v, code: answer.code?.number ?? NOBODY });
+    certain.push({ cell, from, step, v, code: answer.code?.number ?? null });
+  }
+  return { ...found, ...heldCertain(records, certain) };
+}
+/**
+ * The same for answers of anybody, those of one cell in the order of their steps: [{ cell, from, step, v, code }].
+ * `from`: the step of V8 from which on its read is looked for. Only what bytecodes wrote is known here.
+ */
+export function heldCertain(records, certain) {
+  const found = { moved: 0, different: [] };
+  const open = new Map(); // Cell -> the answers whose read is still to come
+  for (const { cell, code, ...one } of certain) {
+    if (!open.has(cell)) open.set(cell, []);
+    open.get(cell).push({ ...one, code: code ?? NOBODY });
   }
   const moves = movesOf(records);
   const lists = new Lists();
   const wasMoved = new Set();
   const wrote = new Map(); // Cell -> function
+  const grew = new Map(); // List -> the functions that wrote entries, each of which can have made it longer
   let next = 0;
   for (const { isWrite, cell, v, code, step } of touchesOf(records)) {
     for (; moves[next]?.step <= step; next++) {
@@ -217,6 +230,7 @@ export function heldWhoPut(records, states) {
     if (isWrite) {
       if (cell) wrote.set(cell, code);
       if (list) lists.put(Number(list), key, { stretch: code, v });
+      if (list && key !== 'length') grew.set(list, new Set(grew.get(list)).add(code));
       continue;
     }
     const [asked] = open.get(cell) ?? [];
@@ -224,6 +238,7 @@ export function heldWhoPut(records, states) {
     open.get(cell).shift();
     const isMoved = wasMoved.has(Number(list));
     if (isMoved && key === 'length') found.moved++;
+    else if (key === 'length' && grew.get(list)?.has(asked.code)) continue;
     else if (isMoved ? !lists.isRight(Number(list), key, asked.code, v) : asked.code !== (wrote.get(cell) ?? NOBODY))
       found.different.push(`${cell} at ${asked.step}: ${asked.code}, not ${wrote.get(cell)}`);
   }

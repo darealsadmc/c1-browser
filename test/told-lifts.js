@@ -1,4 +1,5 @@
 // What src/lift.js gives, as core/src/bin/c1-compare/lifts.rs reads it, and what src/explain.js makes of it.
+import { UNKNOWN } from '../src/formula.js';
 import { OWN, WORKED_OUT } from '../src/lift.js';
 import { COPY } from '../src/scope-copies.js';
 import { isCode, OTHER, Ref } from '../src/shadow.js';
@@ -18,6 +19,17 @@ export function valueOf(v, hasBig = false) {
   const [, scope] = /^c(\d+)$/.exec(v.id) ?? [];
   return { o: scope === undefined ? v.id : 2 ** 31 + Number(scope) };
 }
+// What else was seen while the VM ran, as core/src/bin/c1-compare/whole.rs writes it
+const besideOf = (lifted) => ({
+  onlyAdded: lifted.onlyAdded.map(String),
+  ...{ unfollowed: lifted.unfollowed, rewrittenBy: lifted.rewrittenBy, strangers: [...lifted.strangers] },
+  ...{ evaluated: [...lifted.evaluated], isOwnPicked: lifted.isOwnPicked, lacks: lifted.lacks && [...lifted.lacks] },
+  counts: [lifted.cut, lifted.total, lifted.read],
+  made: lifted.made.map(({ opcode, code, text = null, at, by, during }) => [
+    ...[valueOf(opcode), code, text, at, by.code, by.script, by.offset],
+    ...[during.step, `${during.opcode}`, during.pc, by.name],
+  ]),
+});
 const { imul } = Math;
 // A short sum of a formula: of its text with the sums of its parts in their place, so each part is worked out once.
 // Written out, what many formulas share fills gigabytes for a long trace.
@@ -49,6 +61,7 @@ export function liftOf(lifted, more = {}, { hasSums = false, hasBig = false } = 
   const { runs, steps, dispatch, isHandler, listed, literalOf, began, globals, variables, nameOf } = lifted;
   const [code, cuts, arrays, plain, handlers] = [new Set(), new Map(), new Set(), new Set(), new Set()];
   const copied = new Set();
+  const views = new Map();
   const [kinds, collections] = [new Map(), new Map()];
   const kindOf = (v) => {
     if (!(v instanceof Ref) || v.what === 'text') return;
@@ -58,6 +71,12 @@ export function liftOf(lifted, more = {}, { hasSums = false, hasBig = false } = 
   const value = (v) => {
     kindOf(v);
     if (v instanceof Ref) {
+      const others = lifted.views?.others(v) ?? [];
+      if (others.length)
+        views.set(
+          v.id,
+          others.map(({ id }) => id),
+        );
       if (v.what === 'text') cuts.set(v.id, { id: v.id, length: v.length, text: v.about });
       else if (isCode(v)) code.add(v.id);
       if (v.what === 'Array') arrays.add(v.id);
@@ -131,6 +150,7 @@ export function liftOf(lifted, more = {}, { hasSums = false, hasBig = false } = 
     known: [...s.known].map(([f, v]) => [ofText(f), value(v)]),
     ...s.counter,
   });
+  const held = (one) => (one ? [value(one.v), !!one.isSaid] : null);
   const all = {
     pausing: !!dispatch.isPausing,
     runs: runs.map(({ memory, program, pc, things, outputs, constants, unsaid, from, until, ...r }) => ({
@@ -153,6 +173,11 @@ export function liftOf(lifted, more = {}, { hasSums = false, hasBig = false } = 
       ...(r.newest !== undefined && { newest: r.newest }),
       ...(r.made?.size && { madeBefore: [...r.made] }),
       ...(r.before !== undefined && { before: r.before }),
+      lists: [...(r.lists ?? [])].map(([id, { entries, isPassed }]) => [id, !!isPassed, entries.map(held)]),
+      variables: [...(r.variables ?? [])].map(([name, one]) => [name, held(one)]),
+      setUp: [...(r.setUp ?? [])].filter(([at]) => at).map(([at, one]) => [at, held(one)]),
+      ...(r.home && { home: r.home }),
+      ...(r.addressed?.size && { addressed: [...r.addressed] }),
       scopes: [...(r.scopes ?? [])].map(([name, scope]) => [name, `${scope}`]),
     })),
     steps: steps.map(({ kind, opcode, pc, next, run, stretches, at, from, puts }) => ({
@@ -173,6 +198,7 @@ export function liftOf(lifted, more = {}, { hasSums = false, hasBig = false } = 
     makers: [...(lifted.makers ?? [])],
     ...{ own: from(OWN), workedOut: from(WORKED_OUT), cuts: [...cuts.values()] },
     ...{ kinds: [...kinds.values()], collections: [...collections], unseen: [...(lifted.unseen ?? [])].map(valueOf) },
+    ...(lifted.made && { beside: { ...besideOf(lifted), views: [...views] } }), // Not in one that a test made up
   };
   return str({ ...all, ...more, ...about });
 }
@@ -211,6 +237,15 @@ export function explainedOf({ steps }, { opcodes, operands, state }) {
     lasting: [...state].sort(),
   };
 }
+/** The rows of a listing as c1-compare writes them */
+export const toldRows = (rows) =>
+  rows.map(({ id, pc, opcode, operands, count, goes = null, ways }) => {
+    const given = [...operands].map(([f, v]) => str([toldText(f), v === UNKNOWN ? '?' : valueOf(v)]));
+    const told = ways.map(({ when, does, go = null, next: { to = null, call = null }, ran, calls, open }) => {
+      return [when, does, go, to, call, ran, calls, open];
+    });
+    return [id, pc, String(opcode), given.sort().map((one) => JSON.parse(one)), count, goes, told];
+  });
 /** Nothing of an earlier explain() is left in it. */
 export function fresh(lifted) {
   for (const { stretches } of lifted.steps) for (const s of stretches) delete s.whole;

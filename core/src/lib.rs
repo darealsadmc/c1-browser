@@ -1,6 +1,7 @@
 //! The part of C1's analysis that reads the steps of V8. No crates from outside.
 #![forbid(unsafe_code)]
 
+pub mod before;
 pub mod decompile;
 pub mod explain;
 pub mod fault;
@@ -10,6 +11,7 @@ pub mod instructions;
 pub mod ir;
 pub mod lifted;
 pub mod loops;
+pub mod opened;
 pub mod regexp;
 pub mod repairs;
 pub mod source;
@@ -24,8 +26,7 @@ pub mod walk;
 
 use fault::Fault;
 use steps::{Hole, Reader, Way};
-use table::Bytes;
-use value::Texts;
+use table::Tables;
 use walk::host::Host;
 
 /// Runs what calls itself for each level of nested code. A program can have a hundred thousand levels, and a stack that
@@ -39,12 +40,8 @@ pub fn deep<T: Send>(work: impl FnOnce() -> T + Send) -> std::io::Result<T> {
 
 /// The index of a trace as numbers of four bytes, the lowest first. `read` in test/core.js says what stands where.
 pub fn index(tables: &[u8], steps: &[u8], goes_on: bool) -> Result<Vec<u8>, Fault> {
-    let mut texts = Texts::new();
-    let mut tables = Bytes::new(tables);
-    let programs = table::programs(&mut tables, &mut texts)?;
-    let constants = table::long_texts(&mut tables, &mut texts)?;
-    let in_source = table::long_texts(&mut tables, &mut texts)?;
-    let mut reader = Reader::new(&programs, texts, &constants, in_source, steps);
+    let Tables { programs, texts, constants, in_source } = Tables::read(tables)?;
+    let mut reader = Reader::new(&programs, texts, &constants, in_source, steps, ());
     reader.run(goes_on)?;
     Ok(written(&reader))
 }
@@ -73,6 +70,22 @@ pub fn follow(question: &[u8], host: &dyn Host) -> Result<Vec<u8>, Fault> {
 /// What each instruction of a VM did, or nothing if none ran. src/core.js writes the question.
 pub fn lift(question: &[u8], host: &dyn Host) -> Result<Option<(formula::Formulas, lifted::Lifted)>, Fault> {
     walk::search::lifted(question, host)
+}
+
+/// What `program` gives
+pub struct Decompiled {
+    pub all: formula::Formulas,
+    pub lifted: lifted::Lifted,
+    pub program: decompile::program::Program,
+}
+/// The code of the program of a VM: from the trace to what is printed. Nothing if no VM ran.
+/// `wholeQuestion` of src/core.js writes the question. To call inside `deep`
+pub fn program(question: &[u8], host: &dyn Host) -> Result<Option<Decompiled>, Fault> {
+    let found = walk::whole::Whole::of(question, host)?.lift(1)?;
+    let Some((mut all, lifted)) = found else { return Ok(None) };
+    let explained = explain::explain(&mut all, &lifted);
+    let program = decompile::program::from_trace(&mut all, &lifted, &explained, (0, &[]), host);
+    Ok(Some(Decompiled { all, lifted, program }))
 }
 
 fn written(reader: &Reader) -> Vec<u8> {

@@ -8,11 +8,9 @@ import { compile } from '../bench/compile.js';
 import { md4, ripemd160 } from '../bench/hashes.js';
 import { FAMILIES, KNOWN } from '../src/algorithm-list.js';
 import { compareRun } from '../src/algorithm-runs.js';
-import { decompile } from '../src/decompile.js';
-import { explain } from '../src/explain.js';
-import { lift } from '../src/lift.js';
 import { below, parse } from '../src/scopes.js';
 import { certain, marked, other, recorded, SAMPLES } from './algorithm-samples.js';
+import { programOf, unrunVm } from './analysis.js';
 import { run, skip } from './hook.js';
 
 // Numbers that are no part of the calculation: `notCompared` names them, and they are all there may be.
@@ -175,8 +173,7 @@ for (const [name, [code, words, change]] of Object.entries(CHANGES)) {
   test(`${name} in a VM is certain, and a copy with one other step is not`, { skip }, async () => {
     const look = async (text) => {
       const { recording } = await run(compile(text, { merged: true }).source([words]), true, null, ['--steps']);
-      const lifted = lift(recording.records);
-      return decompile(lifted, explain(lifted)).algorithms.map((a) => [
+      return programOf(await unrunVm(recording.records)).algorithms.map((a) => [
         a.name,
         a.sure,
         a.compared,

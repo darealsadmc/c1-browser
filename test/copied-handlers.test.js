@@ -2,10 +2,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { asm } from '../bench/input-choices.js';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { resultOf } from '../src/run-script.js';
 import { joinCopies } from '../src/same-code.js';
 import { traceOf } from '../src/step-traces.js';
+import { vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 const remaking = (names) => `(function (x) {
@@ -29,7 +28,7 @@ for (const [name, names] of [
 ])
   test(`handlers that are made anew are read: ${name}`, { skip }, async () => {
     const [records] = await traceOf(remaking(names));
-    const reading = readingOf(await chooseVm(records, resultOf));
+    const reading = (await vmOf(records)).reading;
     assert.match(reading.state, /^(checked|fits|assumed)$/, JSON.stringify(reading));
   });
 

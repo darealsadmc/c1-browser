@@ -3,9 +3,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { asm } from '../bench/input-choices.js';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 const PROGRAM = '1 1 3 b: 2 0 1 5 2 3 2 0 6 1 2 2 1 1 4 1 500 b 7 1';
@@ -24,7 +23,7 @@ const vm = (own, before, x) => `(function (x) {
   }
 })(${x})`;
 const typed = (kind) => `new ${kind}(${JSON.stringify(asm(PROGRAM))})`;
-const read = async (source) => readingOf(await chooseVm((await traceOf(source))[0], resultOf));
+const read = async (source) => (await vmOf((await traceOf(source))[0])).reading;
 
 for (const kind of ['Uint16Array', 'Int32Array', 'Float32Array', 'Float64Array']) {
   test(`a program in a ${kind} runs with the recorded input`, { skip }, async () => {

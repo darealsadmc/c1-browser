@@ -1,10 +1,8 @@
 // Code that a handler makes out of the input is known for the recorded one only, so the program asks for it (305).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { programOf, vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 const script = (handler) => (x) => `(function (x) {
@@ -29,10 +27,10 @@ for (const [name, handler] of Object.entries(FORMS))
   test(`a program stops where code was made of another input: ${name}`, { skip }, async () => {
     const source = script(handler);
     const [records] = await traceOf(source(5));
-    const choice = await chooseVm(records, resultOf);
-    const reading = readingOf(choice);
+    const vm = await vmOf(records);
+    const reading = vm.reading;
     assert.match(reading.state, /^(fits|assumed)$/, JSON.stringify(reading));
-    const { code, params } = decompile(choice.chosen.lifted, choice.chosen.explained);
+    const { code, params } = programOf(vm);
     const made = new Function('stopped', `return ${code}`)((why) => {
       throw new Error(`stops: ${why}`);
     });

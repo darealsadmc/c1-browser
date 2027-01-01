@@ -3,7 +3,7 @@
 use super::values::{key_from, Env, Fun, Key, ListKind, New, Place, Value, L, MAIN, NOTHING, P, S};
 use super::{Frames, Site, Stop, Told};
 use crate::formula::kind::Kind;
-use crate::formula::{Item, F};
+use crate::formula::{Formulas, Item, F};
 use crate::value::Val;
 use std::collections::HashSet;
 
@@ -13,13 +13,13 @@ const SMALL: u64 = 64;
 
 /// What an interpreter began with, as far as that is known
 pub trait Start {
-    fn variable(&mut self, name: u32) -> Option<Found>;
+    fn variable(&mut self, all: &mut Formulas, name: u32) -> Option<Found>;
     /// `key`: a text or a number
-    fn entry(&mut self, object: u32, key: Val) -> Option<Found>;
+    fn entry(&mut self, all: &mut Formulas, object: u32, key: Val) -> Option<Found>;
     /// The object that a name stands for, if only the interpreter has it
-    fn object(&mut self, name: u32) -> Option<u32>;
+    fn object(&mut self, all: &mut Formulas, name: u32) -> Option<u32>;
     /// All objects that can be found from this one, and it itself
-    fn reached_from(&mut self, object: u32) -> Vec<u32>;
+    fn reached_from(&mut self, all: &mut Formulas, object: u32) -> Vec<u32>;
     /// A map in which nothing was
     fn is_map(&mut self, object: u32) -> bool;
     /// Other runs of the interpreter use this variable as well.
@@ -138,7 +138,7 @@ impl Frames<'_> {
     }
     fn any_at_start(&mut self, p: P) -> Option<Found> {
         match self.places.place(p) {
-            Place::Variable(name) => self.start.variable(name),
+            Place::Variable(name) => self.start.variable(self.all, name),
             Place::Entry { list, from, key } => {
                 let object = self.places.object_of(list).filter(|_| from == NOTHING)?;
                 let key = match key {
@@ -146,7 +146,7 @@ impl Frames<'_> {
                     Key::Text(text) => Val::Text(text),
                     Key::Of(_) => return None,
                 };
-                self.start.entry(object, key)
+                self.start.entry(self.all, object, key)
             }
         }
     }
@@ -332,7 +332,7 @@ impl Frames<'_> {
             }
             Kind::OBJECT => {
                 let Some(Item::Value(Val::Text(name))) = self.all.item(f, 0) else { return Ok(Value::Any) };
-                let Some(object) = self.start.object(name) else { return Ok(Value::Any) };
+                let Some(object) = self.start.object(self.all, name) else { return Ok(Value::Any) };
                 return Ok(self.list_of(Found { object: Some(object), ..Found::default() }, None, Some(f)));
             }
             Kind::VAR | Kind::CELL => {

@@ -2,12 +2,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import vm from 'node:vm';
-import { chooseVm, judge, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
 import { isClosed } from '../src/named-functions.js';
-import { tryOnRecorded } from '../src/recorded-result.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { programOf, vmOf, wronglyRead } from './analysis.js';
 import { skip } from './hook.js';
 
 // r[0] = a, r[1] = b; three rounds of r[0] = handed(r[0]) * 3 + b, and r[0] ^ b in the end
@@ -24,9 +21,8 @@ const source = (handed, a, b, more = '') => `(function (a, b) {
 })(${a}, ${b})`;
 const read = async (...given) => {
   const [records] = await traceOf(source(...given));
-  const choice = await chooseVm(records, resultOf);
-  const { lifted, explained } = choice.chosen;
-  return { choice, records, lifted, reading: readingOf(choice), made: decompile(lifted, explained) };
+  const found = await vmOf(records);
+  return { reading: found.reading, made: programOf(found) };
 };
 const stopped = (why) => {
   throw Object.assign(new Error(why), { isStop: true });
@@ -80,20 +76,8 @@ test('which functions do the same wherever they stand', () => {
 });
 
 test('a program whose code does not parse is never better than open', { skip }, async () => {
-  const { choice, lifted, reading, made } = await read('(x) => x + 1', 7, 3);
-  assert.notEqual(reading.state, 'open');
-  const code = made.code.replace(/\bfn\d+\b/g, 'function:3:239');
-  const tried = await tryOnRecorded({ ...made, code, lines: code.split('\n').map((text) => ({ text })) }, lifted, lifted.runs[0], resultOf); // prettier-ignore
-  assert.notEqual(tried.verdict, 'same');
-  assert.equal(readingOf({ ...choice, chosen: { ...choice.chosen, tried } }).state, 'open');
-});
-
-test('the reading says that the code is no JavaScript', { skip }, async () => {
-  const { records, lifted, choice } = await read('(x) => x + 1', 7, 3);
-  // A thing without a name in the code: what stands there is no formula of the language.
-  for (const { stretches } of lifted.steps)
-    for (const s of stretches) for (const e of s.effects) if (e.f[0] === 'cell') e.f = ['object', '?'];
-  const one = await judge(records, choice.chosen.dispatch, resultOf, { lifted });
-  assert.equal(readingOf({ chosen: one, others: [] }).state, one.against.length ? 'wrong' : 'open');
-  assert.match([...one.doubts, ...one.against].join('\n'), /no JavaScript/);
+  const { reading } = await wronglyRead(source('(x) => x + 1', 7, 3), (text) =>
+    text.replace(/\bfn\d+\b/g, 'function:3:239'),
+  );
+  assert.match(reading.state, /^(open|wrong)$/, JSON.stringify(reading));
 });

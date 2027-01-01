@@ -2,12 +2,10 @@
 // is whether the pieces have to do with one another, see src/ordinary-picks.js.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { isVm, LOOSE } from '../src/is-vm.js';
-import { lift } from '../src/lift.js';
-import { resultOf } from '../src/run-script.js';
+import { LOOSE } from '../src/is-vm.js';
 import { render } from '../src/untrusted.js';
 import { traceOf } from '../src/step-traces.js';
+import { vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 const list = (length, make) => Array.from({ length }, (_, n) => make(n));
@@ -97,8 +95,8 @@ const ORDINARY = {
 for (const [name, script] of Object.entries(ORDINARY))
   test(`is no VM: ${name}`, { skip }, async () => {
     const [records] = await traceOf(script);
-    const choice = await chooseVm(records, resultOf);
-    assert.equal(choice.chosen, null, readingOf(choice).why.join('; '));
+    const found = await vmOf(records);
+    assert.ok(found.isNone, found.reading.why.join('; '));
   });
 
 // Straight programs without a jump and without operands: only what the instructions leave behind makes them programs.
@@ -129,7 +127,7 @@ const VMS = {
 for (const [name, script] of Object.entries(VMS))
   test(`stays a VM: ${name}`, { skip }, async () => {
     const [records] = await traceOf(script);
-    const { state, why } = readingOf(await chooseVm(records, resultOf));
+    const { state, why } = (await vmOf(records)).reading;
     assert.equal(state, 'checked', why.join('; '));
   });
 
@@ -172,13 +170,11 @@ const LOOSE_ONES = {
 for (const [name, [script, isLoose]] of Object.entries(LOOSE_ONES))
   test(`${isLoose ? 'may be none' : 'is as sure as before'}: ${name}`, { skip }, async () => {
     const [[records], [again]] = [await traceOf(script(4)), await traceOf(script(9))];
-    const choice = await chooseVm(records, resultOf);
-    assert.ok(choice.chosen, name);
-    const { lifted } = choice.chosen;
-    const found = isVm(lifted, lift(again, { like: lifted }));
-    assert.equal(found.why.includes(LOOSE), isLoose);
-    assert.equal(readingOf(choice).why.includes(LOOSE), isLoose);
-    if (isLoose) assert.equal(found.verdict, 'possible');
+    const found = await vmOf(records);
+    const { verdict, why } = found.isVm(again);
+    assert.equal(why.includes(LOOSE), isLoose);
+    assert.equal(found.reading.why.includes(LOOSE), isLoose);
+    if (isLoose) assert.equal(verdict, 'possible');
   });
 
 test('an agent gets the words of C1 as words of C1', () => {

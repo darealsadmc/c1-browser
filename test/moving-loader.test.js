@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import { behindEval } from '../bench/eval-vm.js';
 import { programs } from '../bench/programs.js';
 import { vmOpener } from '../src/vm-recording.js';
+import { programOf } from './analysis.js';
 import { skip } from './hook.js';
 
 test('a VM that stands at another place in the next run is shown from the first', { skip }, async () => {
@@ -20,9 +21,9 @@ test('a VM that stands at another place in the next run is shown from the first'
     const vm = await vmOpener(null)(file);
     assert.equal(vm.reading.state, 'fits');
     assert.match(vm.reading.why.join(), /no other input: the interpreter was made out of a text by the script/);
-    assert.ok(vm.lifted.steps.length > 50);
+    assert.ok(vm.about.score.steps > 50);
     assert.match(vm.notes.join(), /stood at another place/);
-    const made = vm.code(1);
+    const made = programOf(vm);
     const program = new Function(`return (${made.code})`)();
     const text = made.params.findIndex(({ value }) => value === seen[0]);
     for (const other of unseen) {

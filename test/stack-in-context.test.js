@@ -2,10 +2,8 @@
 // from the stack. While these are taken off, the object in the register is none of the VM's own lists.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { programOf, vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 // r1 = 'charCodeAt'; do { push(n - 1); r3 = r0[r1](pop()); r4 = r4 * 31 + r3 } while (--n); return r4
@@ -33,21 +31,21 @@ const vm =
 
 test('values are taken off a stack in an object while a method of the program is called', { skip }, async () => {
   const [records] = await traceOf(vm()('hello world', 4));
-  const choice = await chooseVm(records, resultOf);
-  const { state, why } = readingOf(choice);
+  const found = await vmOf(records);
+  const { state, why } = found.reading;
   assert.equal(state, 'checked', why.join('; '));
-  const { code } = decompile(choice.chosen.lifted, choice.chosen.explained);
+  const { code } = programOf(found);
   assert.doesNotMatch(code, /unexplained/, code);
 });
 
 // Here the stack itself lies in a register once, so an object of the program can be the stack.
 test('a stack that the program can reach is not taken for one of the VM alone', { skip }, async () => {
   const [records] = await traceOf(vm('m.r[2] = m.s;')('hello world', 4));
-  const choice = await chooseVm(records, resultOf);
-  const { state } = readingOf(choice);
+  const found = await vmOf(records);
+  const { state } = found.reading;
   assert.ok(['checked', 'open', 'none'].includes(state), state);
-  if (choice.chosen) {
-    const { code } = decompile(choice.chosen.lifted, choice.chosen.explained);
+  if (!found.isNone) {
+    const { code } = programOf(found);
     if (state !== 'checked') assert.match(code, /unexplained|stopped/, code);
   }
 });

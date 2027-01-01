@@ -2,10 +2,8 @@
 // instructions of one length. src/call-sites.js does not count them as a dispatcher, so the formulas have to find them.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { callSites, callSitesText } from '../src/call-sites.js';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 const bitsOf = (n, size) => Array.from({ length: size }, (_, k) => (n >> (size - 1 - k)) & 1);
@@ -76,11 +74,11 @@ for (const [how, make] of Object.entries({ table, switch: choice, chain, 'switch
 for (const [name, script] of Object.entries(SHAPES))
   test(name, { skip }, async () => {
     const [records] = await traceOf(script(1234, 4));
-    const found = await chooseVm(records, resultOf);
-    const { state, why } = readingOf(found);
+    const found = await vmOf(records);
+    const { state, why } = found.reading;
     assert.equal(state, 'checked', why.join('; '));
 
-    assert.equal(found.chosen.explained.score.stepsExplained, found.chosen.lifted.steps.length);
+    assert.equal(found.about.score.stepsExplained, found.about.score.steps);
   });
 
 const PIPES = {
@@ -100,7 +98,7 @@ const PIPES = {
 for (const [name, script] of Object.entries(PIPES))
   test(`${name}: no VM that is certain`, { skip }, async () => {
     const [records] = await traceOf(script);
-    const { chosen } = await chooseVm(records, resultOf);
-    assert.notEqual(chosen?.verdict?.verdict ?? chosen?.verdict, 'vm');
-    assert.equal(callSitesText(callSites(records)), '');
+    const found = await vmOf(records);
+    assert.ok(found.isNone || found.isVm().verdict !== 'vm');
+    assert.doesNotMatch(found.reading.why.join(), /call/);
   });

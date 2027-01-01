@@ -2,11 +2,9 @@
 // the place that stores gives the setter its value.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
-import { resultOf } from '../src/run-script.js';
 import { Shadow, stepsOf } from '../src/shadow.js';
 import { traceOf } from '../src/step-traces.js';
+import { programOf, vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 // h = (h + 7) * 31 | 0, n times.
@@ -46,13 +44,12 @@ const FORMS = {
 for (const [name, make] of Object.entries(FORMS))
   test(`a position behind a getter and a setter is followed: ${name}`, { skip }, async () => {
     const [records] = await traceOf(make(5, 4));
-    const choice = await chooseVm(records, resultOf);
-    const { state, why } = readingOf(choice);
+    const vm = await vmOf(records);
+    const { state, why } = vm.reading;
     assert.equal(state, 'checked', why.join('; '));
-    const { chosen } = choice;
-    const { opcodes, explained } = chosen.explained.score;
+    const { opcodes, explained } = vm.about.score;
     assert.equal(explained, opcodes);
-    assert.match(decompile(chosen.lifted, chosen.explained).code, /31/);
+    assert.match(programOf(vm).code, /31/);
     assert.equal(answer(5, 4), (0, eval)(make(5, 4)));
   });
 

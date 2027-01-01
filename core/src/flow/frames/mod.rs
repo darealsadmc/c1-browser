@@ -201,7 +201,8 @@ pub fn open_frames(
                 for list in lists {
                     open.insert(list);
                     if let Some(object) = places.object_of(list) {
-                        open.extend(start.reached_from(object).into_iter().map(|id| places.object(all, id)));
+                        let reached = start.reached_from(all, object);
+                        open.extend(reached.into_iter().map(|id| places.object(all, id)));
                     }
                 }
             }
@@ -347,7 +348,9 @@ impl<'a> Frames<'a> {
     }
     fn lists_of(&mut self, f: F, held: &mut HashMap<Holder, HashSet<u32>>) -> Vec<u32> {
         match (self.all.kind(f), self.all.item(f, 0)) {
-            (Kind::OBJECT, Some(Item::Value(Val::Text(name)))) => self.start.object(name).into_iter().collect(),
+            (Kind::OBJECT, Some(Item::Value(Val::Text(name)))) => {
+                self.start.object(self.all, name).into_iter().collect()
+            }
             (Kind::CHOICE, _) => {
                 let sides = [self.all.part(f, 1), self.all.part(f, 2)];
                 sides.into_iter().flatten().flat_map(|side| self.lists_of(side, held)).collect()
@@ -362,7 +365,7 @@ impl<'a> Frames<'a> {
             }
             let place = Holder::Variable(name);
             if !held.contains_key(&place) {
-                let object = self.start.variable(name).and_then(|found| found.object);
+                let object = self.start.variable(self.all, name).and_then(|found| found.object);
                 held.insert(place, object.into_iter().collect());
             }
             return vec![place];
@@ -378,7 +381,7 @@ impl<'a> Frames<'a> {
         for object in self.lists_of(list, held) {
             let place = Holder::Entry(object, text);
             if !held.contains_key(&place) {
-                let inside = self.start.entry(object, key).and_then(|found| found.object);
+                let inside = self.start.entry(self.all, object, key).and_then(|found| found.object);
                 held.insert(place, inside.into_iter().collect());
             }
             out.push(place);

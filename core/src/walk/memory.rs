@@ -42,12 +42,13 @@ impl<E: Eyes> Walk<'_, E> {
         if self.is_of_template(object, key, v) {
             return self.state.constant(v);
         }
-        if let Some((object, key)) = self.alias(object, key) {
+        if let Some((scope, variable)) = self.alias(object, key) {
             let s = &mut self.state;
-            let cell = s.place(object, key);
+            let cell = s.place(scope, variable);
             let held = s.held_now(cell).map_or(Val::Undefined, |held| held.v);
             if s.is_same(held, v) {
-                return self.load(object, key, v);
+                self.eyes.only_for(&mut self.state, key);
+                return self.load(scope, variable, v);
             }
         }
         let s = &mut self.state;
@@ -60,6 +61,7 @@ impl<E: Eyes> Walk<'_, E> {
             self.eyes.buffer_of(s, of, v);
         }
         if let Some(piece) = id.and_then(|id| self.piece_of_match(id, name, v)) {
+            self.eyes.only_for(&mut self.state, key);
             return piece;
         }
         let s = &mut self.state;
@@ -359,15 +361,8 @@ impl<E: Eyes> Walk<'_, E> {
     }
 
     // ---- Lists
-    /// What a place of an object holds now, as a read of it, or NONE. `peek` of src/shadow.js
     pub(super) fn peek(&mut self, object: Val, n: f64) -> N {
-        let s = &mut self.state;
-        let (Some(id), Some(key)) = (s.id_of(object), s.key(Val::Number(n))) else { return NONE };
-        let cell = Place::new(id, key);
-        let Some(held) = s.held_now(cell) else { return NONE };
-        let from = if held.node != NONE && !s.is_old(held.epoch) { held.node } else { NONE };
-        let (object, key) = (s.constant(object), s.constant(Val::Number(n)));
-        s.add(Node { cell, from, ..Node::two(Op::Cell, object, key, held.v) })
+        self.state.peek(object, Val::Number(n)).unwrap_or(NONE)
     }
     /// Whether a node of an earlier stretch says how its value was made all the same. `cell`: the place that is read now
     pub(super) fn is_kept(&mut self, node: N, cell: Place) -> bool {

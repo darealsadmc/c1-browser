@@ -2,9 +2,8 @@
 // change then, and only the call tells that the older source is over.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 // r[4] is the input and r[5] a number of the program, and both are 7 in the recording.
@@ -35,7 +34,7 @@ const WAYS = {
 for (const [name, handler] of Object.entries(WAYS))
   test(`the same value is written again by ${name}`, { skip }, async () => {
     const [records] = await traceOf(script(handler));
-    const reading = readingOf(await chooseVm(records, resultOf));
+    const reading = (await vmOf(records)).reading;
     // `assumed`: that `Object` is still the one of the language, which this trace cannot prove.
     assert.match(reading.state, /^(checked|assumed)$/, reading.why.join('; '));
     assert.match(reading.why.join('; '), /for (\d+) of \1 other inputs it gives the same as the script/);

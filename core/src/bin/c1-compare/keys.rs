@@ -3,7 +3,7 @@
 //! the same key, what `a` was counted from, which address it keeps, and how to ask whether they are the same key.
 
 use super::{formula, Told, DEEPEST};
-use c1_core::formula::always::{are_same, ask_place, Always};
+use c1_core::formula::always::{always_says, are_same, ask_place};
 use c1_core::formula::text::NoNames;
 use c1_core::formula::times::{kept_address, times_of};
 use c1_core::formula::Formulas;
@@ -17,7 +17,7 @@ pub fn told(all: &mut Formulas, line: &str) -> Told<()> {
     let line = read_to(line, DEEPEST)?;
     let of = |all: &mut Formulas, name: &str| formula(all, line.get(name).ok_or("a formula is missing")?);
     let (f, a, b) = (of(all, "f")?, of(all, "a")?, of(all, "b")?);
-    let says = shown(Always::default().says(all, f));
+    let says = shown(always_says(all, f));
     let same = shown(are_same(all, a, b));
     let from = times_of(all, a);
     let inner = all.text(from.f, &NoNames).unwrap_or_default();

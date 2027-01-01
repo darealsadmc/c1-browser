@@ -1,10 +1,8 @@
 // A list that came in loses its last entry, and nobody uses what pop() gave. For an empty list nothing happens then.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { programOf, vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 // `next`: more instructions behind the handler.
@@ -19,10 +17,9 @@ const script = (handler, next = '') => `(function (list) {
   return r[2];
 })([4, 9, 7])`;
 const read = async (handler, next) => {
-  const choice = await chooseVm((await traceOf(script(handler, next)))[0], resultOf);
-  assert.ok(choice.chosen, readingOf(choice).why.join('; '));
-  const { code } = decompile(choice.chosen.lifted, choice.chosen.explained);
-  return { reading: readingOf(choice), code };
+  const vm = await vmOf((await traceOf(script(handler, next)))[0]);
+  const { code } = programOf(vm);
+  return { reading: vm.reading, code };
 };
 // Gives what the program gives for an empty list.
 const ofEmpty = (code) => new Function(`return ${code}`)()([]);

@@ -7,19 +7,16 @@ import test from 'node:test';
 import { caseNamed } from '../bench/benchmark/cases.js';
 import { compile } from '../bench/compile.js';
 import { programs } from '../bench/programs.js';
-import { decompile } from '../src/decompile.js';
-import { explain } from '../src/explain.js';
 import { withHeld } from '../src/held-values.js';
-import { lift } from '../src/lift.js';
 import { vmOpener } from '../src/vm-recording.js';
+import { programOf, unrunVm } from './analysis.js';
 import { run, skip } from './hook.js';
 import { folderOf } from './vm-loop.js';
 
-const said = ({ lifted, explained }) => decompile(lifted, explained).algorithms.map((a) => `${a.name} ${a.sure}`);
+const said = (vm) => programOf(vm).algorithms.map((a) => `${a.name} ${a.sure}`);
 const recordsOf = async (source) => (await run(source, true, null, ['--steps'])).recording.records;
 const compiled = async (code, seen) => {
-  const lifted = lift(await recordsOf(compile(code, { seed: 6, merged: true }).source(seen)));
-  return said({ lifted, explained: explain(lifted) });
+  return said(await unrunVm(await recordsOf(compile(code, { seed: 6, merged: true }).source(seen))));
 };
 // As `c1 vm` opens a script: in these VMs something else can look like the dispatcher at first.
 const namesOf = async (t, source) => {

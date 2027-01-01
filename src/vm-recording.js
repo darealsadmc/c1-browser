@@ -1,78 +1,73 @@
 // Opens a recording that holds every step of V8 (engine/v8/steps.h) and lifts the VM in it.
 import fs from 'node:fs';
-import { chooseVm, judge, noProgram, readingOf, withTrial } from './candidates.js';
-import { explain } from './explain.js';
-import { lift, unwatchedIn } from './lift.js';
 import { saysStopped } from './limit.js';
-import { moreWays } from './more-ways.js';
+import { OpenTrace } from './open-vm.js';
 import { canRun, resultOf } from './run-script.js';
 import { unwatchedNote } from './step-threads.js';
 import { sourceOf, traceOf } from './step-traces.js';
-import { callSitesText, doingLikeOne } from './call-sites.js';
-import { TracedVm, dispatchOf } from './traced-vm.js';
 
 const MOVED =
   'when the script ran again its VM stood at another place, so there is no copy of the program: instructions that never ran are missing'; // prettier-ignore
+
+// A trace that is open in the core, as long as somebody has its records.
+const openTraces = new WeakMap(); // Records -> { key, trace }
+function opened(records, fetch) {
+  const key = JSON.stringify(fetch ?? null);
+  if (openTraces.get(records)?.key !== key) openTraces.set(records, { key, trace: new OpenTrace(records, { fetch }) });
+  return openTraces.get(records).trace;
+}
 
 // Traces twice: the second time with a copy of the program, once it is known which bytecode reads it. `trace` runs
 // the script and gives the records of its threads; `first` is what it gave before.
 async function withProgram(trace, { dispatcher = 1, thread = 1, tag } = {}, first = undefined) {
   const threads = first ?? (await trace());
-  const found = tag ?? (threads[thread - 1] && dispatchOf(threads[thread - 1], { which: dispatcher })?.fetch);
+  const placeIn = (all, fetch) => all[thread - 1] && opened(all[thread - 1], fetch).place(dispatcher);
+  const found = tag ?? placeIn(threads)?.fetch;
   if (!found) return threads;
   const again = await trace(found);
   // A script that does something else each time could have no VM in the second trace.
-  const isThere = again[thread - 1] && dispatchOf(again[thread - 1], { which: dispatcher, fetch: tag });
-  return isThere ? again : threads;
+  return placeIn(again, tag) ? again : threads;
 }
 
 // The VM of a trace. Which place is its dispatcher is judged, unless a person said it: then it is only told what speaks
 // against that one. `again(fetch)` traces with a copy of another program.
 async function vmOf(records, { dispatcher, fetch, choices = new Map() }, again) {
-  const runScript = canRun() ? resultOf : null;
-  if (dispatcher !== undefined || fetch || choices.size) {
-    const vm = new TracedVm(records, dispatcher ?? 1, fetch, choices);
-    const chosen = await withTrial(records, await judge(records, vm.lifted.dispatch, runScript, vm), runScript);
-    const reading = readingOf({ chosen: { ...chosen, number: dispatcher ?? 1 }, others: [] });
-    return Object.assign(vm, { reading, trial: chosen.trial });
-  }
-  const choice = await chooseVm(records, runScript, dispatchOf(records));
-  const { chosen, others } = choice;
-  if (!chosen && others.length) {
-    const error = noProgram(choice);
-    const places = callSitesText(doingLikeOne(records));
-    if (places) error.message += `. ${places}`;
-    throw error;
-  }
-  const reading = chosen && readingOf(choice);
+  const runScript = canRun() ? resultOf : undefined;
+  const isSaid = dispatcher !== undefined || fetch || choices.size;
+  const vm = await opened(records, fetch).choose({ which: isSaid ? (dispatcher ?? 1) : 0, runScript, choices });
+  const { number, fetch: own } = vm.about.dispatch;
   // The copy in the trace is of the program of the first place.
-  const isOther = chosen?.number > 1 && chosen.dispatch.fetch;
-  const vm = (isOther && (await withItsProgram(chosen.dispatch, again))) || asTraced(records, chosen);
-  return Object.assign(vm, { reading, trial: chosen?.trial, isWithoutCopy: isOther && vm.records === records });
+  if (isSaid || number === 1 || !own) return vm;
+  const withCopy = await withItsProgram(vm, again, runScript);
+  return withCopy ?? Object.assign(vm, { isWithoutCopy: true });
 }
-
-const asTraced = (records, lifted) => new TracedVm(records, 1, undefined, undefined, lifted);
 
 // The same place in a trace with a copy of the program it reads, or null: a loader can put the VM somewhere else in the
 // source each time, and then no copy was made.
-async function withItsProgram({ site, fetch }, again) {
-  const records = await again(fetch);
-  const found = records && dispatchOf(records, { fetch });
-  const same = found && [found, ...found.others].find((d) => d.site === site);
-  if (!same) return null;
-  const lifted = lift(records, { dispatch: { ...same, plain: found.plain } });
-  return lifted.steps.length ? asTraced(records, { lifted, explained: explain(lifted) }) : null;
+async function withItsProgram({ about, reading }, again, runScript) {
+  const { site, fetch, number, others } = about.dispatch;
+  const trace = opened(await again(fetch), fetch);
+  for (let which = 1, place; (place = trace.place(which)); which++) {
+    if (place.site !== site) continue;
+    const vm = await trace.choose({ which, runScript });
+    // The choice was made among all places.
+    return Object.assign(vm, { about: { ...vm.about, reading, dispatch: { ...vm.about.dispatch, number, others } } });
+  }
+  return null;
 }
 
-// The same VM with the ways of other inputs, see src/more-ways.js. It says what was added, or why nothing was.
+// The same VM with the ways of other inputs, see core/src/trial/more_ways.rs. It says what was added, or why nothing
+// was.
 async function widened(vm) {
   if (!canRun()) return { vm, note: 'No more ways: the V8 test program is not here' };
   const trace = async (script) => (await withProgram((tag) => traceOf(script, tag)))[0];
-  const { why, inputs, records, reading, trial, ...ready } = await moreWays(vm.trial, trace, resultOf);
-  if (why) return { vm, note: `No more ways: ${why}` };
-  const runs = ready.lifted.runs.length;
-  const note = `The script ran again with ${inputs} other input${inputs === 1 ? '' : 's'}, and their ways are in the program. Run 1 of ${runs} is the recorded one`; // prettier-ignore
-  return { vm: Object.assign(asTraced(records, ready), { reading, trial }), note };
+  const { records } = vm;
+  const wide = await vm.widened(trace);
+  openTraces.delete(records); // The core has the wider one now.
+  const { notWider, inputs } = wide.about;
+  if (notWider) return { vm, note: `No more ways: ${notWider}` };
+  const note = `The script ran again with ${inputs} other input${inputs === 1 ? '' : 's'}, and their ways are in the program. Run 1 of ${wide.runs} is the recorded one`; // prettier-ignore
+  return { vm: wide, note };
 }
 
 // What is wrong with a trace explains why nothing was found in it, better than what speaks against each place.
@@ -149,7 +144,7 @@ export function vmOpener(store, hidden = () => [], alone = (job) => job(), resol
       const again = async (tag) => (await recordsOf(at, { thread, fetch: tag, until })).records;
       const how = { dispatcher, fetch, choices: layer === 1 ? choices : undefined };
       let vm = await telling(notes, () => vmOf(records, how, again));
-      const unwatched = unwatchedNote(records, unwatchedIn(records));
+      const unwatched = unwatchedNote(records, new Map(vm.about.unwatched));
       const said = new Set([unwatched, ...notes].filter(Boolean));
       for (let n = 1; n < layer; n++) {
         const script = vm.inner(n === 1 ? run : 1);
@@ -174,7 +169,7 @@ export function vmOpener(store, hidden = () => [], alone = (job) => job(), resol
   open.records = (source, how) => recordsOf(resolve(source), how);
   // Somebody ended the reading of the last one. Until this is called its part answers every question about it.
   open.forget = () => {
-    if (!saysStopped(last?.vm.lifted.ended)) return false;
+    if (!saysStopped(last?.vm.about.ended)) return false;
     last = traced = null;
     return true;
   };

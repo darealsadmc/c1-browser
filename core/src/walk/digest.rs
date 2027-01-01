@@ -440,9 +440,9 @@ impl<const IS_PROGRAM: bool> Eyes for Digest<IS_PROGRAM> {
         let is_box = s.id_of(list).is_some_and(|id| (BOXES..UNNUMBERED).contains(&id));
         !is_box && self.is_for_some(Self::number(s, list), 4)
     }
-    fn takes_as_many(&mut self, s: &mut State, count: N) {
+    fn only_for(&mut self, s: &mut State, node: N) {
         if self.how & FOR_CODE != 0 {
-            self.hear(s, "takesAsMany", &[count], &[]);
+            self.hear(s, "onlyFor", &[node], &[]);
         }
     }
     fn is_input(&mut self, s: &mut State, at: N, _: N) -> bool {
@@ -680,7 +680,7 @@ pub fn answer(question: &[u8], clock: &dyn Fn() -> u64) -> Result<Vec<u8>, Fault
     let steps = bytes.take(size)?;
     let size = bytes.number()? as usize;
     let parts = bytes.take(size)?;
-    let in_text: Rc<[_]> = super::made_functions::read(bytes)?.into();
+    let in_text = super::in_text::read(bytes, &code)?;
     let asked = Question { how, every, log, settings, steps, parts };
     let mut shared = Shared { keys, ..Shared::default() };
     let mut out = Vec::new();
@@ -737,7 +737,7 @@ fn walked<const IS_PROGRAM: bool>(
     eyes.help(&mut s, |helped, s| helped.ends(s));
     // Neither side counts them in an order that has to be kept.
     let unwatched = std::mem::take(&mut s.unwatched);
-    let unwatched = unwatched.iter().fold(0, |h, (word, n)| h ^ mix(eyes.word(&s, *word), *n as u32));
+    let unwatched = unwatched.iter().fold(0, |h, (word, (_, n))| h ^ mix(eyes.word(&s, *word), *n as u32));
     let mut out = Vec::new();
     let mut put = |n: u64| out.extend_from_slice(&n.to_le_bytes());
     let unhandled = s.unhandled.values().sum();

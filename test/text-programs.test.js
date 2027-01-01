@@ -2,11 +2,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { compile } from '../bench/compile.js';
-import { decompile } from '../src/decompile.js';
-import { explain } from '../src/explain.js';
-import { lift } from '../src/lift.js';
 import { traceOf } from '../src/step-traces.js';
-import { TracedVm } from '../src/traced-vm.js';
+import { programOf, unrunVm, viewOf, vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 const SOURCE = `function f(a) {
@@ -49,11 +46,15 @@ function scriptOf(reader, size) {
 }
 async function codeOf(reader, size) {
   const [records] = await traceOf(scriptOf(reader, size));
-  const lifted = lift(records);
-  assert.ok(lifted, `${reader}, ${size}: no VM was found`);
-  const explained = explain(lifted);
-  assert.equal(explained.score.stepsExplained, lifted.steps.length, `${reader}, ${size}`);
-  return { code: decompile(lifted, explained).code, lifted };
+  const vm = await unrunVm(records);
+  const { score } = vm.about;
+  assert.equal(score.stepsExplained, score.steps, `${reader}, ${size}`);
+  return {
+    code: programOf(vm).code,
+    program: viewOf(vm)
+      .step(0)
+      .values.find((one) => one.role === 'program'),
+  };
 }
 
 test('a program in a text is read like one in a list, at every length', { skip }, async () => {
@@ -77,10 +78,11 @@ test('every way to read a letter is the same', { skip }, async () => {
 
 test('whether the whole text is known', { skip }, async () => {
   const inScript = await codeOf('charCodeAt', 5000);
-  assert.equal(inScript.lifted.runs[0].memory.length, 5000);
+  assert.equal(inScript.program.size, 5000);
   const made = await codeOf('a text made while it runs', 5000);
-  const { memory } = made.lifted.runs[0];
-  assert.deepEqual([memory.what, memory.length], ['text', 5000]);
+  // Here only the letters that were read are known.
+  assert.equal(made.program.text, undefined);
+  assert.ok(made.program.known > 0 && made.program.known < 5000, String(made.program.known));
 });
 
 test('a long text that was read again and again is named when no VM is found', { skip }, async () => {
@@ -88,5 +90,6 @@ test('a long text that was read again and again is named when no VM is found', {
   const [records] = await traceOf(
     `let n = 0; const t = ${quoted(text)}; for (let i = 0; i < 900; i++) n += t.charCodeAt(i); n`,
   );
-  assert.throws(() => new TracedVm(records, 1), /text of 3000 characters.*read 900 times/s);
+  const { reading } = await vmOf(records);
+  assert.match(reading.why.join(), /text of 3000 characters.*read 900 times/s);
 });

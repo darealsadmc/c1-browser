@@ -650,7 +650,8 @@ mod tests {
     }
     #[test]
     fn texts_become_numbers_as_in_javascript() {
-        let known = [("", 0.0), (" 12\n", 12.0), ("0x1F", 31.0), ("0b101", 5.0), (".5", 0.5), ("5.", 5.0), ("-1e3", -1000.0)];
+        let known =
+            [("", 0.0), (" 12\n", 12.0), ("0x1F", 31.0), ("0b101", 5.0), (".5", 0.5), ("5.", 5.0), ("-1e3", -1000.0)];
         for (text, x) in known {
             assert_eq!(number_of_text(text), x, "{text}");
         }
@@ -663,7 +664,8 @@ mod tests {
     }
     #[test]
     fn numbers_become_32_bits() {
-        for (x, n) in [(4294967295.0, -1), (2147483648.0, i32::MIN), (-2147483649.0, i32::MAX), (1e300, 0), (-1.9, -1)] {
+        for (x, n) in [(4294967295.0, -1), (2147483648.0, i32::MIN), (-2147483649.0, i32::MAX), (1e300, 0), (-1.9, -1)]
+        {
             assert_eq!(int32(x), n, "{x}");
         }
         assert_eq!(int32(f64::NAN), 0);

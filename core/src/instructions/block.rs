@@ -7,7 +7,7 @@ use super::functions::Functions;
 use super::written::WrittenOperands;
 use super::{is_explained, place_of, Block, Instructions, Known, Node, NodeId, Spot, WayId};
 use crate::explain::operands::Operands;
-use crate::formula::always::{are_same, ask_place, Always};
+use crate::formula::always::{always_says, are_same, ask_place};
 use crate::formula::kind::Kind;
 use crate::formula::text::NoNames;
 use crate::formula::{Formulas, Item, F};
@@ -203,7 +203,7 @@ impl Fill<'_> {
             if self.live.has(all, self.blocks, g, n.kind, n.pc) {
                 return self.live.as_read(all, g, n.pc, self.byte);
             }
-            let v = n.operands.get(&g).copied().flatten().filter(|v| !v.is_ref())?;
+            let v = n.operand(g).flatten().filter(|v| !v.is_ref())?;
             return Some(all.constant(v));
         }
         let place = self.about.fixed.contains(&g).then(|| n.pointers.iter().find(|(p, _)| *p == g)).flatten()?;
@@ -211,7 +211,7 @@ impl Fill<'_> {
     }
     /// The function of the program that an object is, if this instruction makes it with nothing from outside
     fn guest(&self, all: &mut Formulas, g: F) -> Option<Id> {
-        let made = self.about.guests.made.get(&self.node.pc.to_bits())?;
+        let made = self.about.guests.made.get(&self.node.pc.to_bits()).filter(|_| self.node.count > 0)?;
         if all.is(g, Kind::OBJECT) {
             return made.get(&name_in(all, g)?).copied();
         }
@@ -256,7 +256,7 @@ impl Instructions<'_> {
             let f = fill.fill(all, asked.f);
             answers.entry(f).or_default()[usize::from(asked.answer)] = true;
         }
-        let (mut always, mut found) = (Always::default(), HashMap::<Vec<(F, bool)>, usize>::new());
+        let mut found = HashMap::<Vec<(F, bool)>, usize>::new();
         for number in &n.ways {
             let whole = &known[*number];
             let w = &whole.way;
@@ -280,7 +280,7 @@ impl Instructions<'_> {
                     (ask_place(all, a, b), are_same(all, a, b))
                 } else {
                     let f = fill.fill(all, asked.f);
-                    (f, always.says(all, f))
+                    (f, always_says(all, f))
                 };
                 let said = said.or_else(|| match all.value(f) {
                     Some(Item::Value(v)) => Some(all.texts.truth(v)),
@@ -325,7 +325,8 @@ impl Instructions<'_> {
                 end: end_of(all, (n, *number), whole, &mut fill, *start),
                 way: *number,
                 calls: {
-                    let ran = about.guests.called.get(&n.pc.to_bits());
+                    // What another function did at this address says nothing of one that never came here.
+                    let ran = about.guests.called.get(&n.pc.to_bits()).filter(|_| n.count > 0);
                     let mut calls = Vec::new();
                     for call in &w.calls {
                         let f = fill.fill_ahead(all, call.f, to);

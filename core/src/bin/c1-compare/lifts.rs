@@ -1,13 +1,14 @@
 //! What c1-compare reads of a lift: test/told-lifts.js writes one in each line.
 
 use crate::{formula, name_of, read_to, told, value, Told, DEEPEST};
+use c1_core::before::{Before, Object, Passed, Put};
 use c1_core::explain::{explain, Way};
 use c1_core::formula::text::quoted;
 use c1_core::formula::{Formulas, F};
 use c1_core::ir::json::Json;
 use c1_core::lifted::{
-    each_once, Alias, Beside, Called, Caller, Copy, Ends, Form, Gave, Id, Key, Kind, Lifted, Marks, Origin, Picker,
-    Place, Run, Seen, Sorted, Step, Stretch, Things, Write,
+    each_once, Alias, Beside, Called, Caller, Copy, Ends, Entries, Form, Gave, Held, Id, Key, Kind, Lifted, Made,
+    Marks, Origin, Picker, Place, Run, Seen, Sorted, Step, Stretch, Things, Write,
 };
 use c1_core::value::{CutText, Val};
 use std::collections::{HashMap, HashSet};
@@ -19,7 +20,7 @@ pub fn of<'a>(json: &'a Json, name: &str) -> &'a [Json] {
 fn need<'a>(json: &'a Json, name: &str) -> Told<&'a Json> {
     json.get(name).ok_or_else(|| format!("{name} is missing"))
 }
-fn number(json: &Json) -> Option<f64> {
+pub fn number(json: &Json) -> Option<f64> {
     if let Json::Number(n) = json {
         Some(*n)
     } else {
@@ -188,6 +189,116 @@ fn copy(json: &Json) -> Told<Copy> {
     let numbers: Option<Vec<f64>> = of(json, "numbers").iter().map(one).collect();
     Ok(Copy { object, numbers: numbers.ok_or("a program has something else than numbers")?.into() })
 }
+/// `[value, isSaid]`, or null for what is not known
+fn held(all: &mut Formulas, json: &Json) -> Told<Option<Held>> {
+    if matches!(json, Json::Null) {
+        return Ok(None);
+    }
+    let (v, is_said) = pair(json)?;
+    Ok(Some(Held { v: thing(all, v)?, is_said: matches!(is_said, Json::Bool(true)) }))
+}
+fn lists(all: &mut Formulas, run: &Json) -> Told<HashMap<u32, Entries>> {
+    let mut found = HashMap::new();
+    for one in of(run, "lists") {
+        let Some([id, is_passed, Json::List(entries)]) = one.list() else { return Err("this is no list".into()) };
+        let entries = entries.iter().map(|one| held(all, one)).collect::<Told<_>>()?;
+        let id = id.count().ok_or("a list has no number")? as u32;
+        found.insert(id, Entries { entries, is_passed: matches!(is_passed, Json::Bool(true)) });
+    }
+    Ok(found)
+}
+fn variables(all: &mut Formulas, run: &Json) -> Told<HashMap<Id, Held>> {
+    let mut found = HashMap::new();
+    for one in of(run, "variables") {
+        let (name, one) = pair(one)?;
+        if let Some(one) = held(all, one)? {
+            found.insert(word(all, name)?, one);
+        }
+    }
+    Ok(found)
+}
+fn set_up(all: &mut Formulas, run: &Json) -> Told<Vec<(Place, Held)>> {
+    let mut found = Vec::new();
+    for one in of(run, "setUp") {
+        let (at, one) = pair(one)?;
+        found.push((place(all, at, true)?, held(all, one)?.ok_or("nothing was put there")?));
+    }
+    Ok(found)
+}
+fn beside(all: &mut Formulas, json: &Json) -> Told<Beside> {
+    let mut one = Beside {
+        cut: json.get("cut").and_then(Json::count).unwrap_or(0) as usize,
+        total: json.get("total").and_then(Json::count).unwrap_or(0) as u64,
+        unseen: of(json, "unseen").iter().map(|v| thing(all, v)).collect::<Told<_>>()?,
+        ..Beside::default()
+    };
+    let Some(json) = json.get("beside") else { return Ok(one) };
+    let mut words = |name| of(json, name).iter().map(|one| word(all, one)).collect::<Told<Vec<Id>>>();
+    one.evaluated = words("evaluated")?.into_iter().collect();
+    (one.only_added, one.unfollowed) = (words("onlyAdded")?, words("unfollowed")?);
+    one.rewritten_by = words("rewrittenBy")?;
+    one.lacks = json.get("lacks").and_then(Json::list).map(|_| words("lacks")).transpose()?;
+    one.is_own_picked = matches!(json.get("isOwnPicked"), Some(Json::Bool(true)));
+    for made_of in of(json, "made") {
+        let Some([opcode, code, text, at, function, script, offset, step, during, pc, name]) = made_of.list() else {
+            return Err("a handler that was made has eleven parts".into());
+        };
+        let count = |json: &Json| json.count().ok_or("this is no number");
+        let number = |json: &Json| if let Json::Number(n) = json { Ok(*n) } else { Err("this is no number") };
+        one.made.push(Made {
+            opcode: thing(all, opcode)?,
+            code: word(all, code)?,
+            text: text.text().map(|_| word(all, text)).transpose()?,
+            at: number(at)?,
+            name: word(all, name)?,
+            by: (count(function)? as u32, count(script)? as u32, count(offset)? as u32),
+            during: (count(step)? as usize, word(all, during)?, number(pc)?),
+        });
+    }
+    for view in of(json, "views") {
+        let (id, others) = pair(view)?;
+        let others = others.list().unwrap_or(&[]).iter().filter_map(|id| Some(id.count()? as u32)).collect();
+        one.views.insert(id.count().ok_or("a view has no number")? as u32, others);
+    }
+    Ok(one)
+}
+// `[place, names of what is so]` and `[number of an object, names, whether it was passed]`, as beforeOf() of
+// test/told-before.js writes them
+fn before(all: &mut Formulas, json: &Json) -> Told<Before> {
+    let Some(json) = json.get("before") else { return Ok(Before::default()) };
+    let mut one = Before { is_decided: matches!(json.get("decided"), Some(Json::Bool(true))), ..Before::default() };
+    let has = |names: &Json, name: &str| {
+        names
+            .list()
+            .is_some_and(|names| names.iter().any(|one| one.text().is_some_and(|text| text.to_string() == name)))
+    };
+    for of_place in of(json, "places") {
+        let (at, is) = pair(of_place)?;
+        let put = Put {
+            is_own: has(is, "isOwn"),
+            is_of_code: has(is, "isOfCode"),
+            is_said: has(is, "isSaid"),
+            is_chosen: has(is, "isChosen"),
+            is_fixed: has(is, "isFixed"),
+            is_written: has(is, "isWritten"),
+        };
+        one.places.insert(place(all, at, is_global(at))?, put);
+    }
+    for of_object in of(json, "objects") {
+        let Some([id, is, passed]) = of_object.list() else { return Err("an object has three parts".into()) };
+        let object = Object {
+            is_made: has(is, "made"),
+            is_literal: has(is, "literal"),
+            is_lost: has(is, "lost"),
+            is_empty_map: has(is, "map"),
+            is_picked: has(is, "picked"),
+            passed: [Passed::No, Passed::Now, Passed::Early][passed.count().unwrap_or(0).min(2) as usize],
+            is_set_up_with: has(is, "setUp"),
+        };
+        one.objects.insert(id.count().ok_or("an object has no number")? as u32, object);
+    }
+    Ok(one)
+}
 pub fn lifted(all: &mut Formulas, json: &Json) -> Told<Lifted> {
     let mut one = Lifted {
         runs: Vec::new(),
@@ -208,15 +319,12 @@ pub fn lifted(all: &mut Formulas, json: &Json) -> Told<Lifted> {
         globals: named_numbers(all, json, "globals")?,
         variables: HashMap::new(),
         makers: HashMap::new(),
+        ends: HashMap::new(),
         origins: HashMap::new(),
         start: all.word("start"),
         is_pausing: matches!(json.get("pausing"), Some(Json::Bool(true))),
-        beside: Beside {
-            cut: json.get("cut").and_then(Json::count).unwrap_or(0) as usize,
-            total: json.get("total").and_then(Json::count).unwrap_or(0) as u64,
-            unseen: of(json, "unseen").iter().map(|v| thing(all, v)).collect::<Told<_>>()?,
-            ..Beside::default()
-        },
+        beside: beside(all, json)?,
+        before: before(all, json)?,
         states: None,
         picker: Picker {
             code: json.get("picker").and_then(Json::count).unwrap_or(0) as u32,
@@ -238,6 +346,7 @@ pub fn lifted(all: &mut Formulas, json: &Json) -> Told<Lifted> {
             beginning: word(all, need(cut, "text")?)?,
         });
     }
+    one.cuts.sort_by_key(|cut| cut.id);
     for (name, map) in [("originals", &mut one.variables), ("makers", &mut one.makers)] {
         for one_of in of(json, name) {
             let (name, called) = pair(one_of)?;
@@ -256,7 +365,6 @@ pub fn lifted(all: &mut Formulas, json: &Json) -> Told<Lifted> {
             things.set(word(all, name)?, thing(all, v)?);
         }
         one.runs.push(Run {
-            home: None,
             position: None,
             handlers: run.get("table").map(|v| thing(all, v)).transpose()?,
             memory: thing(all, need(run, "memory")?)?,
@@ -267,6 +375,7 @@ pub fn lifted(all: &mut Formulas, json: &Json) -> Told<Lifted> {
                 run.get("from").and_then(number).unwrap_or(f64::NEG_INFINITY),
                 run.get("until").and_then(number).unwrap_or(f64::INFINITY),
             ),
+            call: run.get("frame").and_then(Json::count).unwrap_or(0),
             left: of(run, "left").iter().map(|at| place(all, at, is_global(at))).collect::<Told<_>>()?,
             outputs: of(run, "outputs").iter().map(|f| formula(all, f)).collect::<Told<_>>()?,
             unsaid: of(run, "unsaid").iter().map(|name| word(all, name)).collect::<Told<HashSet<_>>>()?,
@@ -287,6 +396,11 @@ pub fn lifted(all: &mut Formulas, json: &Json) -> Told<Lifted> {
             newest: run.get("newest").and_then(Json::count).map(|n| n as u32),
             made: of(run, "madeBefore").iter().filter_map(|id| Some(id.count()? as u32)).collect(),
             before: run.get("before").and_then(Json::count).map(|n| n as u32),
+            lists: lists(all, run)?,
+            variables: variables(all, run)?,
+            set_up: set_up(all, run)?,
+            addressed: numbers(run, "addressed"),
+            home: run.get("home").map(|at| place(all, at, true)).transpose()?,
             scopes: of(run, "scopes")
                 .iter()
                 .map(|one| {

@@ -2,9 +2,8 @@
 // functions tells which handler it is, and the function can get another name each time.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 // x = (x + 7) * 31 | 0, five times.
@@ -39,18 +38,18 @@ const FORMS = {
 for (const [name, script] of Object.entries(FORMS))
   test(`a handler whose text a number picks is found: ${name}`, { skip }, async () => {
     const [records] = await traceOf(script(3));
-    const choice = await chooseVm(records, resultOf);
-    const { state, why } = readingOf(choice);
+    const found = await vmOf(records);
+    const { state, why } = found.reading;
     assert.equal(state, 'checked', why.join('; '));
-    const { opcodes, explained } = choice.chosen.explained.score;
+    const { opcodes, explained } = found.about.score;
     assert.deepEqual([opcodes, explained], [7, 7]);
   });
 
 // Made right before it is taken out of the table: both see each instruction, and the table is the one to name.
 test('a table of handlers goes before the texts that they are made from', { skip }, async () => {
   const [records] = await traceOf(vm('op = C[p++]; H[op] = eval("(function () { " + B[op] + " })"); H[op]();')(3));
-  const { chosen } = await chooseVm(records, resultOf);
-  assert.match(chosen.dispatch.site, /^table:/);
+  const found = await vmOf(records);
+  assert.match(found.about.dispatch.site, /^table:/);
 });
 
 // Texts out of a list that become code without a program behind them.
@@ -59,6 +58,6 @@ test('a page that runs its parts in turn is not taken for a VM', { skip }, async
   const script = `(function () { var sum = 1, T = ${JSON.stringify(parts)};
     for (var n = 0; n < T.length; n++) eval(T[n]); return sum; })()`;
   const [records] = await traceOf(script);
-  const { chosen } = await chooseVm(records, resultOf);
-  assert.equal(chosen, null);
+  const found = await vmOf(records);
+  assert.ok(found.isNone);
 });

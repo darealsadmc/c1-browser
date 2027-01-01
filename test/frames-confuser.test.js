@@ -4,10 +4,8 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { test } from 'node:test';
 import { caseNamed } from '../bench/benchmark/cases.js';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { programOf, vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 const LINES = { gcd: 13, fnv: 26, weigh: 40 };
@@ -17,10 +15,10 @@ for (const strength of ['light', 'middle']) {
   for (const [name, most] of Object.entries(LINES)) {
     test(`js-confuser-vm ${strength}: ${name} is a function with variables`, { skip }, async () => {
       const { script, seen, inputs, fresh } = caseNamed(`confuser-vm-${strength}/${name}`);
-      const choice = await chooseVm((await traceOf(script(seen)))[0], resultOf);
+      const found = await vmOf((await traceOf(script(seen)))[0]);
       // How large the first frame is came in with the object of the main function, and nothing proves it.
-      assert.equal(readingOf(choice).state, 'assumed', JSON.stringify(readingOf(choice)));
-      const { code } = decompile(choice.chosen.lifted, choice.chosen.explained);
+      assert.equal(found.reading.state, 'assumed', JSON.stringify(found.reading));
+      const { code } = programOf(found);
       assert.ok(code.split('\n').length <= most, code);
       for (const input of [...inputs, ...fresh]) {
         const original = vm.createContext({ performance });

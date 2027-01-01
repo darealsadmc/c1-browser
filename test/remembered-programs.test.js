@@ -2,12 +2,10 @@
 // second round reads another list than the first.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
 import { liftByWays } from '../src/lift-by-ways.js';
 import { findDispatch } from '../src/lift.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { programOf, vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 // r1 = 7; do { r1 = (r1 ^ x) * 31; x = x + 3; r2-- } while (r2); return r1
@@ -36,9 +34,8 @@ const vm = (setup, read, more = '') => `(function (x) {
   return out;
 })(5)`;
 const readingFor = async (script) => {
-  const choice = await chooseVm((await traceOf(script))[0], resultOf);
-  const { lifted, explained } = choice.chosen ?? {};
-  return { choice, ...readingOf(choice), code: lifted && decompile(lifted, explained).code };
+  const found = await vmOf((await traceOf(script))[0]);
+  return { ...found.reading, code: programOf(found).code };
 };
 
 const FORMS = {

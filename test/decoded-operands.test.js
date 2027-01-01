@@ -3,10 +3,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import vm from 'node:vm';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { programOf, vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 const HEAD = 12; // The last bytes of the key of a text, which are no part of it
@@ -57,9 +55,8 @@ const CODE = [
 const OTHERS = [0, 1, 2, 9, 77, 1000, -5, 123456789];
 
 async function read(source) {
-  const choice = await chooseVm((await traceOf(`${source}(41)`))[0], resultOf);
-  const { lifted, explained } = choice.chosen ?? assert.fail(JSON.stringify(readingOf(choice)));
-  return { reading: readingOf(choice), made: decompile(lifted, explained) };
+  const found = await vmOf((await traceOf(`${source}(41)`))[0]);
+  return { reading: found.reading, made: programOf(found) };
 }
 function answers({ code, params }, x) {
   const stop = (why) => {

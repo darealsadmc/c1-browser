@@ -3,11 +3,8 @@
 // from, also for lists of another length.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
-import { resultOf } from '../src/run-script.js';
-import { Ref } from '../src/shadow.js';
 import { traceOf } from '../src/step-traces.js';
+import { programOf, Ref, vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 // Two values come in and are moved, one instruction works on them, and one hands the result out.
@@ -26,11 +23,10 @@ const vm = (work, input) => `(function (code, given) {
   return out;
 })(${JSON.stringify(PROGRAM)}, ${JSON.stringify(input)})`;
 
-async function programOf(script) {
-  const choice = await chooseVm((await traceOf(script))[0], resultOf);
-  const reading = readingOf(choice);
-  assert.ok(choice.chosen, JSON.stringify(reading));
-  const { code, params } = decompile(choice.chosen.lifted, choice.chosen.explained);
+async function programWith(script) {
+  const found = await vmOf((await traceOf(script))[0]);
+  const reading = found.reading;
+  const { code, params } = programOf(found);
   assert.doesNotMatch(code, /unexplained/);
   return { reading, code, params };
 }
@@ -65,7 +61,7 @@ const FORMS = {
 
 for (const [name, [work, inputs]] of Object.entries(FORMS)) {
   test(`${name} is read for every input`, { skip }, async () => {
-    const { reading, code, params } = await programOf(vm(work, inputs[0]));
+    const { reading, code, params } = await programWith(vm(work, inputs[0]));
     assert.match(reading.state, /^(checked|fits|assumed|open)$/, JSON.stringify(reading));
     const run = new Function('stopped', `return ${code}`)(assert.fail);
     for (const input of inputs) {

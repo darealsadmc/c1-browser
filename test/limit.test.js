@@ -4,10 +4,10 @@ import test from 'node:test';
 import { Worker } from 'node:worker_threads';
 import { cutOut } from '../src/extract.js';
 import { filled, isFuller, spend, TooMuch, withLimit } from '../src/limit.js';
+import { sentBy } from '../src/open-vm.js';
 import { collect, memory } from '../src/platform.js';
 import { findSent } from '../src/payload.js';
 import { doubts, follow, threadsOf } from '../src/taint.js';
-import { sentBy } from '../src/vm-sent.js';
 import { run, skip } from './hook.js';
 
 const traced = async (source) => (await run(source, true, undefined, ['--steps'])).recording.records;
@@ -108,7 +108,7 @@ test('what was found before the end is answered, and what came later is said to 
   assert.equal(found.handed.pieces.length, 2);
   assert.match(found.ended, WORDS);
   // The way out of a VM, here with none that ran.
-  const noVm = { states: { stepAt: () => -1 }, lifted: { runs: [] } };
+  const noVm = { goingOn: (all) => all.map(() => null), addressOf: () => null };
   collect(); // What is garbage before would count as room
   const sent = sentBy(noVm, records, { megabytes: 20 });
   assert.match(sent.ended, WORDS);

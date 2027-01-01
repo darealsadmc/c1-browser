@@ -4,7 +4,7 @@
 pub mod memory;
 pub mod operands;
 mod pauses;
-mod settle;
+pub(crate) mod settle;
 
 use crate::formula::kind::Kind;
 use crate::formula::{Formulas, Item, F};
@@ -165,7 +165,7 @@ fn name_in(all: &Formulas, f: F) -> Option<Id> {
 pub(crate) fn variables_in(all: &Formulas, f: F) -> Vec<Id> {
     all.walk(f).into_iter().filter(|g| all.is(*g, Kind::VAR)).filter_map(|g| name_in(all, g)).collect()
 }
-fn formulas_of(s: &Shape) -> Vec<F> {
+pub(crate) fn formulas_of(s: &Shape) -> Vec<F> {
     let written = s.effects.iter().flat_map(|e| [Some(e.f), e.target.map(|t| t.0), e.target.map(|t| t.1)]).flatten();
     let asked = s.conditions.iter().map(|(f, _)| *f);
     asked.chain(written).chain(s.calls.iter().copied()).chain(s.next).chain(s.returns()).collect()

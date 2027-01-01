@@ -54,7 +54,7 @@ test('a script that V8 cannot compile says so', { skip }, async (t) => {
 
 test('a VM that ran before the error is shown with it', { skip }, async (t) => {
   const found = await open(t, `${LOOP};\nmissing();`);
-  assert.ok(found.lifted.steps.length > 0);
+  assert.ok(found.about.score.steps > 0);
   assert.match(found.notes[0], /missing is not defined/);
 });
 
@@ -69,7 +69,7 @@ test('a script has what a VM needs of a page and what is no question to the page
   // The program of the VM is in base64, as many have it.
   const [, numbers] = /^var C=\[([\d,]+)\]/.exec(LOOP);
   const program = Buffer.from(numbers.split(',').map(Number)).toString('base64');
-  const { notes, lifted } = await open(
+  const { notes, about } = await open(
     t,
     `var C = Array.from(atob('${program}'), (c) => c.charCodeAt(0));
     ${LOOP.replace(/^var C=.*?;/, '')};
@@ -77,5 +77,5 @@ test('a script has what a VM needs of a page and what is no question to the page
     queueMicrotask(() => structuredClone({ a: [1] }));`,
   );
   assert.deepEqual(notes, []);
-  assert.ok(lifted.steps.length > 0);
+  assert.ok(about.score.steps > 0);
 });

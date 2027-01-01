@@ -1,7 +1,8 @@
 //! Goes once through a trace of every step, as src/step-check.js does: every value that V8 wrote down and that follows
 //! from the ones before is worked out and compared, and what comes out is the index of stretches.
 //!
-//! Not here yet: the state at a stretch, and the eyes that others look through.
+//! `Watches` are the eyes that others look through, as far as anybody here needs them. Not here yet: the state at a
+//! stretch.
 
 use crate::fault::Fault;
 use crate::table::Program;
@@ -18,33 +19,33 @@ const SPARE: usize = 1 << 16; // Numbers of texts and objects that a trace may h
 const MOST_REGISTERS: usize = 1 << 25; // Of all functions that run or wait at once
 
 // What an instruction does, as in src/step-check.js.
-const NOTHING: u8 = 0;
-const LOAD: u8 = 1;
-const STORE: u8 = 2;
-const MOVE: u8 = 3;
-const NUMBER: u8 = 4;
+pub const NOTHING: u8 = 0;
+pub const LOAD: u8 = 1;
+pub const STORE: u8 = 2;
+pub const MOVE: u8 = 3;
+pub const NUMBER: u8 = 4;
 pub const FIXED: u8 = 5;
-const CONSTANT: u8 = 6;
+pub const CONSTANT: u8 = 6;
 pub const CALCULATE: u8 = 7;
 pub const WITH_NUMBER: u8 = 8;
 pub const CHANGE: u8 = 9;
 pub const COMPARE: u8 = 10;
 pub const TYPE: u8 = 11;
-const COUNT: u8 = 12;
-const PUT: u8 = 13;
-const CALL: u8 = 14;
-const CONTEXT: u8 = 15;
-const SPOIL: u8 = 16;
-const GET: u8 = 17;
-const PUT_KEPT: u8 = 18;
+pub const COUNT: u8 = 12;
+pub const PUT: u8 = 13;
+pub const CALL: u8 = 14;
+pub const CONTEXT: u8 = 15;
+pub const SPOIL: u8 = 16;
+pub const GET: u8 = 17;
+pub const PUT_KEPT: u8 = 18;
 pub const LAST: u8 = PUT_KEPT;
 const VALUES: [Val; 5] = [Val::Undefined, Val::Null, Val::Bool(true), Val::Bool(false), Val::Other];
 
-const WAITS: u8 = 1;
-const MOVES: u8 = 2;
-const ENDS: u8 = 4;
-const SHORT: u8 = 8;
-const HEAD: u8 = 16;
+pub const WAITS: u8 = 1;
+pub const MOVES: u8 = 2;
+pub const ENDS: u8 = 4;
+pub const SHORT: u8 = 8;
+pub const HEAD: u8 = 16;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Kind {
@@ -64,6 +65,7 @@ enum Resizes {
 struct Object {
     id: u32,
     kind: Kind,
+    described: usize, // Where the trace says what it is
     about: f64, // What its description is as a number: how long a list was
 }
 
@@ -122,19 +124,64 @@ pub struct Stretches {
     pub site: Vec<u32>,
 }
 
+/// Hears what the reader comes by, each before it is done. What nobody hears costs nothing.
+pub trait Watches<'a> {
+    /// A stretch of this function begins, and so many steps came before it.
+    fn opens(&mut self, _function: u64, _steps: u64) {}
+    fn leaves(&mut self, _function: u64) {}
+    fn calls(&mut self, _seen: &mut Seen<'_, 'a>, _target: Val, _offset: u32) {}
+    /// The accumulator goes into a property.
+    fn puts(&mut self, _seen: &mut Seen<'_, 'a>, _object: Val, _key: Val) {}
+    /// The same for a variable of a closure: the number of its scope, and its place in there
+    fn puts_in_scope(&mut self, _seen: &mut Seen<'_, 'a>, _scope: u64, _slot: i32) {}
+}
+impl Watches<'_> for () {}
+/// What can be asked of the reader meanwhile
+pub struct Seen<'r, 'a> {
+    pub texts: &'r mut Texts,
+    pub steps: u64,
+    /// The number that a function has as long as it runs: no other one has it
+    pub function: u64,
+    /// The number of its code
+    pub code: u32,
+    pub registers: &'r [Val],
+    pub acc: Val,
+    bytes: &'a [u8],
+    objects: &'r [Object],
+}
+impl<'a> Seen<'_, 'a> {
+    /// The number of an object, what it is, and what the trace says of it
+    pub fn object(&self, v: Val) -> Option<(u32, &'a [u8], &'a [u8])> {
+        let Val::Object(n) = v else { return None };
+        let Object { id, described, .. } = *self.objects.get(n as usize)?;
+        let (what, behind) = word_at(self.bytes, described).ok()?;
+        let (about, _) = word_at(self.bytes, behind).ok()?;
+        Some((id, what, about))
+    }
+}
+// A word with its length before it, and where the next one begins
+fn word_at(bytes: &[u8], at: usize) -> Result<(&[u8], usize), Fault> {
+    let (size, taken) = varint(bytes.get(at..).ok_or(Fault::Ends)?)?;
+    let from = at + taken;
+    let end = usize::try_from(size).ok().and_then(|size| from.checked_add(size));
+    let word = end.and_then(|end| Some((bytes.get(from..end)?, end)));
+    word.ok_or(Fault::Ends)
+}
+
 #[derive(PartialEq, Eq, Hash, Clone, Copy)]
 enum Waiting {
     Object(u32),
     Frame(u64),
 }
 
-pub struct Reader<'a> {
+pub struct Reader<'a, W = ()> {
+    pub watcher: W,
     bytes: &'a [u8],
     at: usize,
     begun: usize, // Where the entry begins that is read now
     programs: &'a HashMap<u32, Program>,
     pub texts: Texts,
-    length: u32, // The text "length"
+    length: u32,                    // The text "length"
     long: HashMap<usize, Vec<u32>>, // Long texts of the constants, by how long they are
     in_source: Vec<u32>,            // Those that only the source has, until one is looked for
     cuts: Vec<CutText>,
@@ -146,7 +193,7 @@ pub struct Reader<'a> {
     ghosts: u64,
     serial: u64,
     suspended: HashMap<u32, HashMap<Waiting, Vec<Val>>>,
-    held: usize, // Registers of all functions that run or wait
+    held: usize,                   // Registers of all functions that run or wait
     known: HashMap<u64, Vec<u32>>, // What `mark` made of a function and its offsets -> the ways it can be
     factor: u64,
     spare: Vec<(Vec<Val>, Vec<u32>)>, // Of functions that are over, for the next ones
@@ -184,7 +231,8 @@ pub(crate) fn zigzag(n: u64) -> i64 {
 }
 // `most`: numbers go up by one, so there are no more of them than bytes in the trace.
 fn set(list: &mut Vec<Val>, id: u64, v: Val, most: usize) -> Result<u32, Fault> {
-    let at = usize::try_from(id).ok().filter(|at| *at < most).ok_or(Fault::Wrong("the number of a text or an object"))?;
+    let at =
+        usize::try_from(id).ok().filter(|at| *at < most).ok_or(Fault::Wrong("the number of a text or an object"))?;
     if at >= list.len() {
         list.resize(at + 1, Val::Other);
     }
@@ -192,7 +240,7 @@ fn set(list: &mut Vec<Val>, id: u64, v: Val, most: usize) -> Result<u32, Fault> 
     Ok(at as u32)
 }
 
-impl<'a> Reader<'a> {
+impl<'a, W: Watches<'a>> Reader<'a, W> {
     /// `constants` and `in_source`: long texts that a trace may have the beginning of. Those of the source are only
     /// looked at if one is not among the constants.
     pub fn new(
@@ -201,9 +249,11 @@ impl<'a> Reader<'a> {
         constants: &[u32],
         in_source: Vec<u32>,
         bytes: &'a [u8],
+        watcher: W,
     ) -> Self {
         let length = texts.add_str("length");
         let mut reader = Reader {
+            watcher,
             bytes,
             at: 0,
             begun: 0,
@@ -302,16 +352,22 @@ impl<'a> Reader<'a> {
         Ok(())
     }
     fn word(&mut self) -> Result<&'a [u8], Fault> {
-        let size = usize::try_from(self.varint()?).map_err(|_| Fault::Ends)?;
-        let end = self.at.checked_add(size).filter(|end| *end <= self.bytes.len()).ok_or(Fault::Ends)?;
-        let word = &self.bytes[self.at..end];
+        let (word, end) = word_at(self.bytes, self.at)?;
         self.at = end;
         Ok(word)
+    }
+    // What the watcher hears, and what it can ask
+    fn heard<'r>(&'r mut self, f: &'r Frame) -> (&'r mut W, Seen<'r, 'a>) {
+        let Reader { watcher, texts, steps, bytes, objects, .. } = self;
+        let Frame { serial: function, program, registers, acc, .. } = f;
+        let code = program.number;
+        (watcher, Seen { texts, steps: *steps, function: *function, code, registers, acc: *acc, bytes, objects })
     }
     fn define(&mut self) -> Result<(), Fault> {
         let is_text = self.varint()? != 0;
         let id = self.varint()?;
         if !is_text {
+            let described = self.at;
             let (what, about) = (self.word()?, self.word()?);
             let kind = match what {
                 b"Array" => Kind::List,
@@ -329,7 +385,7 @@ impl<'a> Reader<'a> {
             let about = crate::value::number_of_text(&about.iter().map(|b| *b as char).collect::<String>());
             let most = self.most();
             let id = set(&mut self.object_by_id, id, Val::Object(self.objects.len() as u32), most)?;
-            self.objects.push(Object { id, kind, about });
+            self.objects.push(Object { id, kind, described, about });
             if kind == Kind::List {
                 self.lengths.insert(id, Some(about));
             }
@@ -436,7 +492,17 @@ impl<'a> Reader<'a> {
     /// Reads all of it. With `goes_on` it begins again behind what cannot be read, at the next place where a known
     /// function starts and the entries behind it fit, and `holes` says what was passed over.
     pub fn run(&mut self, goes_on: bool) -> Result<(), Fault> {
-        while self.at < self.bytes.len() {
+        self.read(goes_on, u64::MAX)?;
+        self.end();
+        Ok(())
+    }
+    /// Reads on until there were so many steps, and says how many bytes it has read by then.
+    pub fn run_to(&mut self, steps: u64) -> Result<usize, Fault> {
+        self.read(false, steps)?;
+        Ok(self.at)
+    }
+    fn read(&mut self, goes_on: bool, steps: u64) -> Result<(), Fault> {
+        while self.at < self.bytes.len() && self.steps < steps {
             self.begun = self.at;
             let done = self.entry(self.at);
             let from = self.begun; // Of the last one that it read
@@ -454,7 +520,6 @@ impl<'a> Reader<'a> {
                 Err(why) => return Err(why),
             }
         }
-        self.end();
         Ok(())
     }
     fn entry(&mut self, from: usize) -> Result<(), Fault> {
@@ -546,6 +611,7 @@ impl<'a> Reader<'a> {
                 self.ghosts = gone.ghosts;
                 self.held = self.held.saturating_sub(gone.registers.len() + 1);
                 self.close(&gone);
+                self.watcher.leaves(gone.serial);
                 self.spare.push((gone.registers, gone.path));
             } else {
                 return;
@@ -570,6 +636,7 @@ impl<'a> Reader<'a> {
         self.stretches.position.push(u32::try_from(from).map_err(|_| Fault::TooMuch("a trace of more than 4 GB"))?);
         self.stretches.caller.push(f.caller);
         self.stretches.site.push(f.site);
+        self.watcher.opens(f.serial, self.steps);
         Ok(())
     }
     fn close(&mut self, f: &Frame) {
@@ -748,7 +815,11 @@ impl<'a> Reader<'a> {
             }
             CALL => self.call(f, at),
             CONTEXT => {
-                self.varint()?;
+                let scope = self.varint()?;
+                if x == 1 {
+                    let (watcher, mut seen) = self.heard(f);
+                    watcher.puts_in_scope(&mut seen, scope, y);
+                }
             }
             SPOIL => self.spoil(f, at)?,
             _ => return Err(Fault::Tables("a bytecode that does nothing known")),
@@ -757,9 +828,11 @@ impl<'a> Reader<'a> {
     }
     // An entry behind the end makes a list longer.
     fn put(&mut self, f: &Frame, at: usize) {
-        let Val::Object(n) = f.register(f.program.x[at]) else { return };
+        let (object, key) = (f.register(f.program.x[at]), key_of(f, at));
+        let (watcher, mut seen) = self.heard(f);
+        watcher.puts(&mut seen, object, key);
+        let Val::Object(n) = object else { return };
         let Object { id, kind: Kind::List, .. } = self.objects[n as usize] else { return };
-        let key = key_of(f, at);
         match (key, f.acc) {
             (Val::Number(key), _) => {
                 if matches!(self.lengths.get(&id), Some(Some(length)) if key >= *length) {
@@ -773,10 +846,13 @@ impl<'a> Reader<'a> {
         }
     }
     fn call(&mut self, f: &mut Frame, at: usize) {
+        let target = f.register(f.program.x[at]);
+        let (watcher, mut seen) = self.heard(f);
+        watcher.calls(&mut seen, target, at as u32);
         if f.program.z[at] != 1 {
             return;
         }
-        let Val::Object(n) = f.register(f.program.x[at]) else { return };
+        let Val::Object(n) = target else { return };
         let Kind::Native(how) = self.objects[n as usize].kind else { return };
         if how == Resizes::Nothing {
             return;

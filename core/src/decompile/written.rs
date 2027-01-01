@@ -49,7 +49,7 @@ pub fn written_of(all: &mut Formulas, lifted: &Lifted, made: &mut Instructions, 
         }
     }
     // What stands in the code as a number, or not at all. What no instruction ever writes to is the same everywhere.
-    let constants = &made.explained.operands.constants;
+    let constants = &made.operands.constants;
     let is_constant = |f: F| {
         all.is(f, Kind::VAR)
             && matches!(all.item(f, 0), Some(Item::Value(Val::Text(name))) if constants.contains(&name))

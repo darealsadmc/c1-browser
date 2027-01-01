@@ -1,17 +1,13 @@
 // What a VM in a trace does: its opcodes, its program, and how far the explanation can be trusted. Part of the harness
 // in verbs.js.
-import { doingLikeOne } from './call-sites.js';
-import { MOST_NAMED, RESTS } from './candidates.js';
 import { pickerFoundBy, searchedBy } from './core.js';
-import { isVm } from './is-vm.js';
 import { marked } from './known-names.js';
-import { byOpcode } from './operands.js';
-import { purposeOf } from './purpose.js';
+import { ROLES } from './open-vm.js';
 import { fromPage } from './untrusted.js';
-import { listingRows, opcodeRows, valueText } from './vm-listing.js';
 import { vmOpener } from './vm-recording.js';
-import { ROLES } from './vm-roles.js';
 
+const RESTS = 'it takes for granted what was the same each time, and nothing proves that';
+const MOST_NAMED = 20; // Things that are taken for granted
 const PARTS = ['summary', 'opcodes', 'listing', 'code', 'tests', 'values', 'state', 'value', 'origin', 'uses', 'sent'];
 const DATA = new Set(PARTS.slice(PARTS.indexOf('values')));
 // `91.14`: the bytecode at offset 14 of the function that begins at 91.
@@ -46,7 +42,7 @@ function pageOf(lines, { after = 0, limit = 200 }) {
 // The program of one run: [{ id, line }], a line being address, opcode, operands, what it does, how often it ran and
 // what somebody called the handler. `names` is from src/name-book.js.
 export function listingOf(vm, run, other, names = new Map()) {
-  return listingRows(vm, run, other).map(({ id, pc, opcode, operands, does, count }) => {
+  return vm.rows(run, other).map(({ id, pc, opcode, operands, does, count }) => {
     const row = `${id.padStart(6)}  ${opcode.padStart(5)}  ${operands.padEnd(16)}  ${does}  ${count}x`;
     return { id, pc, line: `${row}${called(names, opcode)}` };
   });
@@ -130,7 +126,7 @@ const NOT_THIS_ONE = 'only the program of the first run, from one recording, was
 const likeOne = (vm) => {
   if (/^(fits|checked|differs)$/.test(vm.reading?.state)) return [];
   const share = (x) => (x === null ? null : Math.round(x * 100) / 100);
-  return doingLikeOne(vm.records)
+  return vm.callSites
     .filter((place) => place.position)
     .map(({ script, start, offset, calls, targets, common, known, runs, position, program }) => ({
       proven: false,
@@ -160,18 +156,17 @@ const likeOne = (vm) => {
 
 const verbs = {
   values(vm) {
-    const { steps, with_formulas, runs, changes, roles } = vm.view.meta;
+    const { steps, with_formulas, runs, changes, roles } = vm.meta;
     const rows = roles.map(({ role, name, slot, sure, why, uses }) => ({ role, confidence: sure, uses, why, data: fromPage('script', { name, slot }) })); // prettier-ignore
     return { steps, with_formulas, runs, changes, values: rows };
   },
   state(vm, { step = 0, against = 'last', slot, after = 0, limit = 40, named }) {
-    const { view } = vm;
     const to = /^\d+$/.test(against) ? Number(against) : against;
     if (typeof to === 'string' && !['last', 'here'].includes(to)) throw new Error('against is last, here or the number of a step'); // prettier-ignore
     const open = (slot ?? '').split(',').filter(Boolean).map((s) => Number(/^#(\d+)$/.exec(s)?.[1])); // prettier-ignore
     if (open.some(Number.isNaN)) throw new Error('slot is the number of an object here, such as #17');
-    const now = view.step(step, { open, after, cells: limit });
-    const { from, changes } = view.changes(step, to);
+    const now = vm.ask('step', step, open, after, limit);
+    const { from, changes } = vm.ask('changes', step, to);
     const { shown, more } = pageOf(changes, { limit });
     const opened = now.opened.map((v) => ({ slot: v.slot, size: v.length, cells: listText(v) }));
     const longest = Math.max(0, ...[...now.values, ...now.opened].map((v) => v.known ?? 0));
@@ -200,8 +195,8 @@ const verbs = {
   },
   value(vm, { step = 0, slot, after = 0, limit = 40 }) {
     if (!slot) throw new Error('Give slot: a name from values, such as registers[3], or #17.3');
-    const v = vm.view.value(slot, step, { after, limit });
-    const put = vm.view.putBy(slot, step);
+    const v = vm.ask('value', slot, step, after, limit);
+    const put = vm.putBy(slot, step);
     return {
       step,
       address: v.step.address,
@@ -224,7 +219,7 @@ const verbs = {
   origin(vm, { step = 0, slot, after = 0, limit = 40 }) {
     if (!slot)
       throw new Error('Give slot: a name from values, such as registers[3], or argument2 for what a call was given');
-    const { ends, made, isCut } = vm.view.origin(slot, step);
+    const { ends, made, isCut } = vm.ask('origin', slot, step);
     const texts = (kind) => {
       // The name of a field or a function is no part of what was read there.
       const those = ends.filter((e) => e.kind === kind && !(kind === 'constant' && e.how === 'choice'));
@@ -257,7 +252,7 @@ const verbs = {
   },
   uses(vm, { step = 0, slot, after = 0, limit = 40 }) {
     if (!slot) throw new Error('Give slot: a name from values, such as registers[3]');
-    const { uses, isCut } = vm.view.uses(slot, step);
+    const { uses, isCut } = vm.ask('uses', slot, step);
     const lineOf = (u) => {
       const what = { made: `${u.name} = ${u.formula}`, branch: `branch on ${u.formula}`, call: `${u.name} = ${u.formula}`, returned: `return ${u.formula}` }[u.kind]; // prettier-ignore
       return `@${u.step} ${u.address}  ${what}  (${u.value})${u.how === 'choice' ? '  only picked it' : ''}`;
@@ -281,8 +276,7 @@ const verbs = {
     };
   },
   sent(vm, { after = 0, limit = 40 }) {
-    const { sent, view } = vm;
-    const { handed, ended } = sent;
+    const { handed, ended } = vm.sent;
     const { shown, more } = pageOf(handed, { after, limit });
     return {
       total: handed.length,
@@ -292,7 +286,7 @@ const verbs = {
         argument: h.argument + 1,
         ...(h.path.length && { field: h.path.join('.') }),
         step: h.step,
-        address: h.step === null ? null : view.states.step(h.step).pc,
+        address: h.address,
         parts: h.pieces.map(({ text, from }) => ({
           data: fromPage('value', { data: text }),
           made_of: from.filter((f) => f.how === 'value').map((f) => f.name),
@@ -305,23 +299,22 @@ const verbs = {
     };
   },
   summary(vm, { run, other }) {
-    const { dispatch, runs, steps, codes } = vm.lifted;
-    const { score } = vm.explained;
+    const { dispatch, runs, score } = vm.about;
     const place = (d) => {
-      const code = [...codes.values()].find((c) => c.number === d.code);
+      const code = vm.functionOf(d);
       return {
         kind: d.kind,
         times: d.count,
-        opcodes: d.opcodes.size,
+        opcodes: d.opcodes,
         script: code?.script,
         fetch: d.fetch && `${d.fetch.start}.${d.fetch.offset}`,
         function: code && fromPage('script', { name: code.name || '(no name)', from: code.start, to: code.end }),
       };
     };
     const { code, functions, missing, assumed, params, listing, isInterpreter, algorithms } = vm.code(run, other);
-    const { purpose, reasons, uses, around } = purposeOf(vm.lifted, algorithms, () => vm.around);
-    const caller = [...around.sent, ...around.kept];
-    const { verdict, why } = isVm(vm.lifted, other && vm.like(other));
+    const { purpose, reasons, uses, around } = vm.purpose(run, other);
+    const caller = around ? [...around.sent, ...around.kept] : [];
+    const { verdict, why } = vm.isVm(other);
     return {
       is_it_a_vm: verdict,
       reasons: why,
@@ -344,13 +337,13 @@ const verbs = {
       looks_like_a_dispatcher: likeOne(vm),
       threads: vm.threads,
       runs: runs.length,
-      steps: steps.length,
+      steps: score.steps,
       opcodes: score.opcodes,
       opcodes_explained: score.explained,
       steps_explained: score.stepsExplained,
       run: {
         number: run,
-        steps: steps.filter((s) => s.run === run - 1).length,
+        steps: runs[run - 1].steps,
         instructions: listing.length,
         not_explained: listing.filter((r) => !r.explained).length,
         functions,
@@ -358,13 +351,13 @@ const verbs = {
         never_ran: missing.length,
         is_a_vm_itself: isInterpreter,
         algorithms: algorithms.map(algorithmRow),
-        takes: fromPage('script', { values: params.map((p) => `${p.name} = ${valueText(p.value)}`) }),
+        takes: fromPage('script', { values: params.map((p) => `${p.name} = ${p.value}`) }),
         assumed: fromPage('script', { values: assumed }),
       },
     };
   },
   opcodes(vm, { run, other, opcode, tested, after, limit = 100, named }) {
-    const all = opcodeRows(vm, run, other, opcode);
+    const all = vm.opcodes(run, other, opcode);
     if (!all.length) throw new Error('No such opcode ran');
     const { shown, more } = pageOf(all, { after, limit });
     return {
@@ -373,7 +366,7 @@ const verbs = {
         opcode: name,
         ran: count,
         explained,
-        verdict: tested?.get(name)?.verdict,
+        verdict: tested?.find((one) => one.opcode === name)?.verdict,
         operands,
         ...(named.names.has(String(name)) && { named: toldName(named.names.get(String(name))) }),
         data: fromPage('script', { ways, ...(seen && { seen }), ...(made && { handler_made: made }) }),
@@ -408,14 +401,13 @@ const verbs = {
   },
   tests(vm, { tested }) {
     if (!tested) throw new Error('Give against: a trace of the same VM with other input, or a script that makes one');
-    const rows = [...tested.values()].sort(byOpcode);
-    const count = (of) => rows.filter((r) => r.verdict.startsWith(of)).length;
+    const count = (of) => tested.filter((r) => r.verdict.startsWith(of)).length;
     return {
       passed: count('passed'),
       refuted: count('refuted'),
       untested: count('untested'),
       not_explained: count('not explained'),
-      opcodes: rows.map(testedRow),
+      opcodes: tested.map(testedRow),
     };
   },
 };

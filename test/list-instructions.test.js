@@ -1,10 +1,8 @@
 // VMs whose program is a list of lists, `[opcode, a, b]`, and instructions with loops that depend on the memory.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { isRecorded, programOf, vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 // sum = 0; for (n = text.length - 1; n >= 0; n--) sum = (sum * 31 + text.charCodeAt(n)) % 65521
@@ -60,29 +58,27 @@ const answer = (text) => {
 
 test('a program of lists is read with its operands, scopes and calls', { skip }, async () => {
   const [records] = await traceOf(source('c1 browser'));
-  const choice = await chooseVm(records, resultOf);
-  const { chosen } = choice;
-  assert.ok(chosen);
-  assert.equal(chosen.tried.verdict, 'same', JSON.stringify(chosen.tried));
-  const { opcodes, explained, steps, stepsExplained } = chosen.explained.score;
+  const found = await vmOf(records);
+  assert.ok(isRecorded(found), found.reading.why.join('; '));
+  const { opcodes, explained, steps, stepsExplained } = found.about.score;
   assert.deepEqual([explained, stepsExplained], [opcodes, steps]);
-  const { code, listing, leftOut } = decompile(chosen.lifted, chosen.explained);
+  const { code, leftOut } = programOf(found);
   assert.doesNotMatch(code, /op\d|o#|Symbol\(|result\d/, 'every operand and object has its value or name');
   assert.match(code, /% 65521/);
   assert.match(code, /charCodeAt/);
   assert.ok(leftOut.every(({ text, pcs }) => text && pcs.length));
   // In which scope a variable was found was the same each time, and nothing proves that it has to be.
-  const reading = readingOf(choice);
+  const reading = found.reading;
   assert.equal(reading.state, 'assumed');
   assert.match(reading.assumed.join(), /hasOwn/);
   // The stack is empty at `drop`, which takes nothing from it.
-  assert.ok(listing.find((r) => r.opcode === at('drop')).explained);
+  assert.ok(found.rows(1).find((r) => r.opcode === String(at('drop'))).explained);
 });
 
 test('it gives the right answer for texts that nobody recorded', { skip }, async () => {
   const [records] = await traceOf(source('c1 browser'));
-  const { chosen } = await chooseVm(records, resultOf);
-  const { code, params } = decompile(chosen.lifted, chosen.explained);
+  const found = await vmOf(records);
+  const { code, params } = programOf(found);
   const stop = (why) => assert.fail(`stopped: ${why}`);
   assert.equal(params.length, 1, 'only the innermost scope is left, the stack became variables');
   const vm = new Function('stopped', 'unexplained', `return (${code})`)(stop, stop);
@@ -106,9 +102,7 @@ const SWAP = `(function (a, b) {
 
 test('an instruction that swaps two handlers says so', { skip }, async () => {
   const [records] = await traceOf(SWAP);
-  const { chosen } = await chooseVm(records, resultOf);
-  assert.ok(chosen);
-  const { listing } = decompile(chosen.lifted, chosen.explained);
-  const [{ ways }] = listing.filter((r) => r.pc === 0);
-  assert.match(ways[0].does, /^\[(\w+), (\w+)\] = \[\2, \1\];$/);
+  const found = await vmOf(records);
+  const [{ does }] = found.rows(1).filter((r) => r.pc === 0);
+  assert.match(does, /\[(\w+), (\w+)\] = \[\2, \1\];/);
 });

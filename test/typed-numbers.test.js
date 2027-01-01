@@ -2,10 +2,8 @@
 // fitted has to do the same with one that does not, and with what is no number.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { programOf, vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 const text = (x) =>
@@ -25,11 +23,11 @@ const script = (first, second, x) => `(function (x) {
 })(${text(x)})`;
 const VALUES = [30, 200, 255, 256, 777, -3, -129, 40000, 70000, 2 ** 31, 2 ** 32 + 5, 1.5, 254.5, -0.5, -0, NaN, '5', '1e3', 'a', '', true, null, undefined]; // prettier-ignore
 const run = (source) => (0, eval)(source); // Our own code, see above
-async function programOf(first, second, recorded) {
+async function programWith(first, second, recorded) {
   const [records] = await traceOf(script(first, second, recorded));
-  const choice = await chooseVm(records, resultOf);
-  assert.match(readingOf(choice).state, /^(checked|fits)$/, readingOf(choice).why.join());
-  const { code, params } = decompile(choice.chosen.lifted, choice.chosen.explained);
+  const vm = await vmOf(records);
+  assert.match(vm.reading.state, /^(checked|fits)$/, vm.reading.why.join());
+  const { code, params } = programOf(vm);
   const at = params.findIndex(({ value }) => value === recorded);
   const program = run(`(${code})`);
   return { code, gives: (x) => program(...params.map(({ value }, n) => (n === at ? x : value))) };
@@ -39,7 +37,7 @@ const KINDS = ['Int8Array', 'Uint8Array', 'Uint8ClampedArray', 'Int16Array', 'Ui
 const PAIRS = KINDS.flatMap((kind, n) => [[kind, kind], [kind, KINDS[(n + 4) % KINDS.length]]]); // prettier-ignore
 for (const [kind, other] of PAIRS) {
   test(`a value that is put into a ${kind} and then into a ${other} is converted`, { skip }, async () => {
-    const { code, gives } = await programOf(kind, other, 30);
+    const { code, gives } = await programWith(kind, other, 30);
     for (const x of VALUES) {
       const [said, expected] = [gives(x), run(script(kind, other, x))];
       // The program takes undefined for the recorded input, which its heading names.
@@ -50,7 +48,7 @@ for (const [kind, other] of PAIRS) {
 
 test('what already is of the kind is not converted again', { skip }, async () => {
   for (const second of ['Uint8Array', 'Uint16Array', 'Int32Array', 'Uint8ClampedArray']) {
-    const { code } = await programOf('Uint8Array', second, 30);
+    const { code } = await programWith('Uint8Array', second, 30);
     assert.equal(code.match(/& 255/g)?.length, 1, code);
     assert.doesNotMatch(code, /65535|\| 0\b.*\| 0\b.*& 255 \| 0|Clamped.*Clamped/, code);
   }

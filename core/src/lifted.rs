@@ -1,6 +1,7 @@
 //! What a lift of a recorded VM gives: its runs, and what each step did, stretch by stretch. A stretch goes from one
 //! cut to the next: the beginning of a handler, a round of a loop inside of it, or where it asks something.
 
+use crate::before::Before;
 use crate::formula::{Formulas, F};
 use crate::value::{text_of_number, CutText, Val};
 use crate::walk::vm_states::{PlaceId, States};
@@ -26,6 +27,27 @@ pub enum Place {
     Named(Id),
 }
 impl Place {
+    /// A place in something that has a name and no number. In a scope, `c12.x`, it is a variable.
+    pub fn named(holder: &str, place: Id) -> Self {
+        if holder == "global" {
+            Place::Named(place)
+        } else {
+            Place::Variable(place)
+        }
+    }
+    /// Where the variable `name`, `f12.x`, lies in the scope `scope`: `c9.x`
+    pub fn in_scope(all: &mut Formulas, scope: Id, name: Id) -> Self {
+        let text = all.written(name);
+        let last = text.rsplit('.').next().unwrap_or(&text);
+        let scope = all.written(scope);
+        if let Ok(id) = scope.parse() {
+            let key = all.word(last);
+            Place::Entry(id, Key::named(all, key))
+        } else {
+            let place = all.word(&format!("{scope}.{last}"));
+            Self::named(&scope, place)
+        }
+    }
     /// The entry of an object that this value names, or nothing for what is no object.
     pub fn of(all: &mut Formulas, object: Val, key: Val) -> Option<Place> {
         let (Val::Object(id) | Val::Cut(id)) = object else { return None };
@@ -52,7 +74,11 @@ impl Place {
     }
     /// The name of an entry whose key is a symbol. No text of a page is such a name by chance: see `put_unnamed()`.
     pub fn by_symbol(key: Val) -> String {
-        if let Val::Thing(n) = key { format!("[symbol {n}]") } else { "[Symbol(not a value that is kept)]".into() }
+        if let Val::Thing(n) = key {
+            format!("[symbol {n}]")
+        } else {
+            "[Symbol(not a value that is kept)]".into()
+        }
     }
 }
 impl Key {
@@ -307,6 +333,7 @@ impl Stretch {
     }
 }
 /// The numbers of a program, as they were when it was copied
+#[derive(Clone)]
 pub struct Copy {
     pub object: u32,
     pub numbers: Rc<[f64]>,
@@ -349,6 +376,19 @@ pub enum Origin {
     /// What that calculated, such as a counter
     WorkedOut,
 }
+/// What lay in a place when a run began
+#[derive(Clone, Copy, Debug)]
+pub struct Held {
+    pub v: Val,
+    /// The code of the script says it, and nothing that was given to it
+    pub is_said: bool,
+}
+/// All entries of a list when a run began, also those that nobody read. Nothing for one that is not known
+pub struct Entries {
+    pub entries: Vec<Option<Held>>,
+    /// It came from outside of the script.
+    pub is_passed: bool,
+}
 pub struct Run {
     pub memory: Val,
     /// The number of its program
@@ -364,6 +404,8 @@ pub struct Run {
     pub things: Things,
     /// When it began and ended
     pub time: (f64, f64),
+    /// The call of the interpreter that it ran in, by its place in the trace
+    pub call: u64,
     /// What the script read when it was over
     pub outputs: Vec<F>,
     /// The places of them, one for each
@@ -388,6 +430,14 @@ pub struct Run {
     pub made: HashSet<u32>,
     /// The number of the newest object when it began itself
     pub before: Option<u32>,
+    /// The lists of the functions around the interpreter, by their numbers
+    pub lists: HashMap<u32, Entries>,
+    /// The variables of these functions
+    pub variables: HashMap<Id, Held>,
+    /// What the functions between the call that started it and the interpreter put into places before it
+    pub set_up: Vec<(Place, Held)>,
+    /// The numbers of which its addresses were made
+    pub addressed: HashSet<u32>,
     /// Variables in scopes, with the scope that each was found in
     pub scopes: Vec<(Id, Id)>,
     /// What it returned, and what the call around it gave in the end
@@ -407,6 +457,8 @@ pub struct Made {
     pub text: Option<Id>,
     /// Steps of the script until then
     pub at: f64,
+    /// What the script calls the function that did it, as far as that is known
+    pub name: Id,
     /// Where: the number of the function, its script and the bytecode
     pub by: (u32, u32, u32),
     /// The instruction that did it: which of all, its opcode and its address
@@ -425,13 +477,15 @@ pub struct Beside {
     pub strangers: Vec<u64>,
     /// Values that stood in a place which held another one, and nobody was seen writing them
     pub unseen: Vec<Val>,
+    /// Number of an object -> the others that show the same bytes
+    pub views: HashMap<u32, Vec<u32>>,
     /// Texts that became code
     pub evaluated: HashSet<Id>,
     pub made: Vec<Made>,
     /// The program picked the scope of the interpreter itself out of several.
     pub is_own_picked: bool,
     /// Names that no class of the interpreter has, if an instruction made an object of one
-    pub lacks: Option<HashSet<Id>>,
+    pub lacks: Option<Vec<Id>>,
     /// How many instructions there are. Of a very long program not all have formulas.
     pub cut: usize,
     /// Steps of the script, and those of them that were read whole
@@ -451,8 +505,10 @@ pub struct Picker {
     pub opcodes: usize,
     /// How it is named for a person, `switch:12:40`
     pub site: String,
-    /// How many places there are that look like one, this one with them
-    pub places: usize,
+    /// The bytecode that reads the program: where its function begins in the script, and its offset there
+    pub fetch: Option<(u32, u32)>,
+    /// The other places that look like one, the most used first. They have no others themselves.
+    pub others: Vec<Picker>,
 }
 /// What an object is, as the trace said it when it was seen first
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -537,12 +593,15 @@ pub struct Lifted {
     pub variables: HashMap<Id, Id>,
     /// The object that formulas name as the maker of a function -> its text, see core/src/walk/made_functions.rs
     pub makers: HashMap<Id, Id>,
+    /// Where a function of the script begins, `4:120` -> where it ends
+    pub ends: HashMap<String, usize>,
     pub origins: HashMap<Place, Origin>,
     /// The name of the beginning of an instruction
     pub start: Id,
     /// Its loop runs a few instructions for each call.
     pub is_pausing: bool,
     pub beside: Beside,
+    pub before: Before,
     pub picker: Picker,
     /// The loops that are the one of the interpreter: the number of a function, and its first bytecode
     pub heads: Vec<(u32, u32)>,
@@ -558,6 +617,9 @@ impl Lifted {
             run.things.held.values().for_each(|v| see(*v));
             run.values.iter().flatten().for_each(|v| see(*v));
             run.caller.iter().filter_map(|caller| caller.callee).for_each(&mut *see);
+            let entries = run.lists.values().flat_map(|list| &list.entries).flatten();
+            let set_up = run.set_up.iter().map(|(_, held)| held);
+            entries.chain(run.variables.values()).chain(set_up).for_each(|held| see(held.v));
         }
         for step in &self.steps {
             see(step.opcode);

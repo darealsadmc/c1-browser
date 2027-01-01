@@ -1,10 +1,8 @@
 // `${x}` in a handler. It is no String(x): a symbol throws an error there, and a list or an object is read whole.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { programOf, vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 const script = (does) => (x) => `(function (x) {
@@ -31,10 +29,10 @@ const inputs = [6, 0, 41, -3, 1e6];
 for (const [name, does] of Object.entries(FORMS))
   test(`a text in back quotes: ${name}`, { skip }, async () => {
     const make = script(does);
-    const choice = await chooseVm((await traceOf(make(6)))[0], resultOf);
-    const { state, why } = readingOf(choice);
+    const vm = await vmOf((await traceOf(make(6)))[0]);
+    const { state, why } = vm.reading;
     assert.match(state, /^(checked|fits|assumed)$/, why.join('; '));
-    const { code, params } = decompile(choice.chosen.lifted, choice.chosen.explained);
+    const { code, params } = programOf(vm);
     for (const x of inputs) {
       const given = params.map(({ value }) => (value === 6 ? x : value));
       assert.equal((0, eval)(`(${code})`)(...given), (0, eval)(make(x)), `${x}\n${code}`);

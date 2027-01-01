@@ -535,12 +535,18 @@ impl<'a> Given<'a> {
         let source = if crate::repairs::are_on() { source } else { NOBODY };
         self.holding.insert(id, known.map_or(source, |known| self.later(known, source)));
     }
-    pub fn load(&mut self, s: &State, node: N, object: N) {
-        if self.holding.is_empty() {
-            return;
-        }
-        if let Some(source) = is_object(s, s.v(object)).and_then(|id| self.holding.get(&id)) {
+    /// `tables[n]`: another input finds another object there, and another one in that. The clock can choose one too,
+    /// `tables[Date.now() % 2]`.
+    /// Without a `key` nobody asks which objects are chosen.
+    pub fn load(&mut self, s: &mut State, [node, object, key]: [N; 3]) {
+        let Some(id) = is_object(s, s.v(object)) else { return };
+        if let Some(source) = self.holding.get(&id) {
             self.give(s, node, *source);
+        }
+        if let Some(found) = is_object(s, s.v(node)) {
+            if key != NONE && (self.chosen.contains(&id) || self.is_open(s, key) || !self.is_said(s, key)) {
+                self.chosen.insert(found);
+            }
         }
     }
     /// It was taken out of an object in which something given is, and nobody knows where.

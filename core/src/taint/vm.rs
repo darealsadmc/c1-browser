@@ -2,8 +2,9 @@
 //! asked for. Before that it was src/sent-by-caller.js.
 
 use super::at::At;
-use super::sets::Name;
+use super::sets::{How, Name, Set};
 use super::store::Of;
+use crate::lifted::Lifted;
 use crate::walk::node::{N, NONE};
 use crate::walk::place::{Set as Those, Table};
 
@@ -22,7 +23,27 @@ pub struct Vm {
     pub(super) name: Name,
     pub(super) is_inside: bool,
 }
+impl Vm {
+    /// An interpreter with these strangers and runs, each with its call and the step in which it began
+    pub fn new(strangers: impl IntoIterator<Item = u64>, runs: impl IntoIterator<Item = (u64, u64)>) -> Self {
+        let mut vm = Vm { strangers: strangers.into_iter().collect(), ..Vm::default() };
+        for (id, from) in runs {
+            vm.began.entry(id).and_modify(|first| *first = from.min(*first)).or_insert(from);
+        }
+        vm
+    }
+    pub fn of(lifted: &Lifted) -> Self {
+        let runs = lifted.runs.iter().map(|run| (run.call, run.time.0 as u64));
+        Vm::new(lifted.beside.strangers.iter().copied(), runs)
+    }
+}
 
+impl super::at::Taint {
+    /// How what the VM made went into something with these sources
+    pub fn how_by_vm(&self, set: Set) -> Option<How> {
+        self.store.sets.how(set, self.vm.as_ref()?.name)
+    }
+}
 impl At<'_, '_, '_> {
     /// Whether this function carries out instructions now
     fn is_in_vm(&self, frame: Option<u64>) -> bool {

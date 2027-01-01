@@ -1,6 +1,7 @@
 // Compares a part of the core with its JavaScript on the lifts of random VMs, and on what random changes make of them.
 // C1_COUNT=<n> takes so many VMs, C1_CHANGES=<n> changes each so often, C1_SEED=<n> takes others, C1_SHOW=<n> prints so
-// many that differ.
+// many that differ, C1_ONLY=<name> takes only the VM of that name, C1_PART=<n>/<m> each m-th VM from the n-th on,
+// counted from 0.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -21,6 +22,10 @@ import { Untold } from './told-lifts.js';
 const COUNT = Number(process.env.C1_COUNT ?? 40);
 const CHANGES = Number(process.env.C1_CHANGES ?? 25);
 const SEED = Number(process.env.C1_SEED ?? 1);
+const ONLY = process.env.C1_ONLY;
+const [PART, PARTS] = (process.env.C1_PART ?? '0/1').split('/').map(Number);
+/** Whether the `n`th VM belongs to what was asked for */
+export const isAsked = (n, name) => (ONLY ? name === ONLY : n % PARTS === PART);
 const INPUTS = [[5, 12, 7, 30], 6, 11];
 
 // VMs whose programs have functions, or call the interpreter again: the random ones have neither
@@ -119,6 +124,45 @@ const VMS = {
   }),
 };
 
+// Texts of which the trace has only the beginning
+VMS['long texts'] = stackVm(
+  [11, 0, 11, 1, 12, 2, 0, 11, 0, 12, 3, 2, 0, 13, 3, 11, 1, 13, 3, 8, 1, 2, 0, 8, 0, 11, 0, 9],
+  {
+    calls: "run(0, ['cd'.repeat(700), 3])",
+    more: `case 11: S.push(T[C[p++]]); break; case 12: S.push(S.pop() === S.pop() ? 1 : 2); break;
+    case 13: { const t = S.pop(); S.push(typeof t === 'string' ? t.charCodeAt(a[1]) + t.length : 0); break; }`,
+  },
+).replace('const C', "const T = ['ab'.repeat(600), 'ac'.repeat(600)], C");
+const CALLED = [6, 9, 2, 0, 7, 2, 1, 3, 9, 2, 0, 1, 5, 3, 9];
+// More ways to begin a function of the program: with lists of its own, on its memory, with one that all share.
+export const OTHER_FUNCTIONS = Object.entries({
+  'a list of arguments': { by: 'run.apply(null, [9, [v, 1]])' },
+  'a memory that is new': { by: 'f.call({ up: M, args: [v] }, v)' },
+  'one memory for all': { by: '(M[0] = v, M[1] = 0, f.call(M, v))' },
+  'the stack itself': { by: 'f.apply(S, S.splice(0, 1).concat(v))' },
+}).flatMap(([name, how]) => [1, 2].map((n) => [`${name} ${n}`, stackVm(CALLED, { ...how, calls: n > 1 ? 'run(0, [6, 11]) + "," + run(0, [7, 2])' : 'run(0, [6, 11])' })])); // prettier-ignore
+// Functions that find what they work on in the memory of the interpreter: whether each call begins it anew, whether a
+// function inside another one uses it as well, and one that gets the same argument twice. 11 reads the memory, 12 makes
+// a function whose list is its arguments.
+const READS = 'case 11: S.push(M[C[p++]]); break; case 12: { const at = C[p++]; S.push(function () { return run(at, arguments); }); break; }'; // prettier-ignore
+const TWICE = [6, 12, 2, 0, 7, 6, 12, 2, 1, 7, 3, 9];
+const READING = {
+  'reads and writes': [...TWICE, 11, 0, 11, 1, 3, 8, 1, 11, 1, 9],
+  'only reads': [...TWICE, 11, 0, 11, 1, 3, 9],
+  'calls one that writes': [...TWICE, 11, 0, 6, 22, 11, 1, 7, 3, 11, 1, 9, 11, 0, 1, 2, 3, 8, 1, 11, 1, 9],
+  'calls one that reads': [...TWICE, 11, 0, 6, 22, 11, 1, 7, 3, 11, 0, 9, 11, 0, 1, 2, 3, 9],
+  'has two arguments': [12, 12, 2, 0, 7, 12, 12, 2, 1, 7, 3, 9, 2, 0, 2, 1, 3, 9],
+};
+const SET_UP = {
+  'all anew': '(M[0] = v, M[1] = 0, f.call(M, v, v))',
+  'one entry anew': '(M[0] = v, f.call(M, v, v))',
+  'nothing anew': 'f.call(M, v, v)',
+  'another object each time': 'f.call({ 0: v, 1: 0 }, v, v)',
+};
+for (const [body, code] of Object.entries(READING))
+  for (const [how, by] of Object.entries(SET_UP))
+    OTHER_FUNCTIONS.push([`${body}, ${how}`, stackVm(code, { by, more: READS })]);
+
 const inKind = (n, body) => KINDS[Object.keys(KINDS)[n % 2]](body, '');
 function randomScript(seed) {
   const { lines, end } = statementsOf(seed);
@@ -174,17 +218,22 @@ export function* liftsOf(seed, vm, lifted) {
   }
 }
 
+const MOST_LETTERS = 1e8; // Of one question. Larger texts do not fit into a string of V8
 /** What c1-compare makes of each of these lines */
 export function saysOf(mode, lines) {
   const folder = mkdtempSync(path.join(tmpdir(), `c1-${mode}-`));
+  const file = path.join(folder, 'lifts');
+  const all = [];
   try {
-    const file = path.join(folder, 'lifts');
-    writeFileSync(file, lines.join('\n'));
-    const out = execFileSync(built('c1-compare'), [mode, file], { encoding: 'utf8', maxBuffer: 1 << 29 });
-    return out
-      .split('\n')
-      .filter(Boolean)
-      .map((line) => JSON.parse(line));
+    for (let from = 0, to = 0; from < lines.length; from = to) {
+      let letters = 0;
+      do letters += lines[to++].length;
+      while (to < lines.length && letters + lines[to].length < MOST_LETTERS);
+      writeFileSync(file, lines.slice(from, to).join('\n'));
+      const out = execFileSync(built('c1-compare'), [mode, file], { encoding: 'utf8', maxBuffer: 1 << 29 });
+      for (const line of out.split('\n')) if (line) all.push(JSON.parse(line));
+    }
+    return all;
   } finally {
     rmSync(folder, { recursive: true });
   }
@@ -192,13 +241,14 @@ export function saysOf(mode, lines) {
 /**
  * `mode`: that of c1-compare. `lineOf`: the lift as a line for it. `foundIn`: what the JavaScript makes of the lift, as
  * c1-compare writes it. `more`: other scripts, [name, text][]. Each has to have a lift, except those in `without`.
- * `withCopy`: see liftedFrom().
+ * `known`: lifts that differ for a reason that is written there. `withCopy`: see liftedFrom().
  */
-export async function compareLifts(t, mode, lineOf, foundIn, { more = [], without = [], withCopy } = {}) {
+export async function compareLifts(t, mode, lineOf, foundIn, { more = [], without = [], known = [], withCopy } = {}) {
   const [lines, says] = [[], []];
   let [mine, vms, failed, untold] = [0, 0, 0, 0];
   const others = more.map(([name, script], n) => [SEED + 100_000 + n, name, script]);
-  for (const [seed, vm, script] of [...scripts(), ...others]) {
+  for (const [n, [seed, vm, script]] of [...scripts(), ...others].entries()) {
+    if (!isAsked(n, vm)) continue;
     const first = script && (await liftedFrom(script, withCopy));
     // A random one can be too short for a VM. One that was written for this comparison has to be in it.
     if (!first) {
@@ -237,13 +287,13 @@ export async function compareLifts(t, mode, lineOf, foundIn, { more = [], withou
   );
   const differ = says
     .map(([name, line], n) => [name, line, JSON.stringify(given[n])])
-    .filter(([, line, other]) => line !== other);
+    .filter(([name, line, other]) => line !== other && !known.includes(name));
   for (const [name, line, other] of differ.slice(0, Number(process.env.C1_SHOW ?? 0))) {
     const at = [...line].findIndex((c, n) => c !== other[n]);
     t.diagnostic(`${name} JS ${line.slice(Math.max(0, at - 60), at + 900)}`);
     t.diagnostic(`${name} RS ${other.slice(Math.max(0, at - 60), at + 900)}`);
   }
-  assert.ok(vms > COUNT / 2);
+  assert.ok(ONLY || vms > COUNT / PARTS / 2);
   assert.deepEqual(
     differ.map(([name]) => name),
     [],

@@ -6,49 +6,13 @@ use crate::{read_to, Told, DEEPEST};
 use c1_core::explain::explain;
 use c1_core::formula::Formulas;
 use c1_core::ir::json::Json;
-use c1_core::view::held::{Against, Shown, View};
-use c1_core::view::out::{Out, Record};
+use c1_core::view::asked::answer;
+use c1_core::view::held::View;
+use c1_core::view::out::Record;
 use c1_core::walk::whole::Whole;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-fn answer(all: &mut Formulas, view: &mut View, asked: &[Json]) -> Told<Out> {
-    let text = |n: usize| asked.get(n).and_then(Json::text).ok_or_else(|| format!("{n} is no text"));
-    let count = |n: usize| asked.get(n).and_then(Json::count).map(|n| n as usize);
-    let need = |n: usize| count(n).ok_or_else(|| format!("{n} is no number"));
-    Ok(match text(0)? {
-        "meta" => view.meta(),
-        "step" => {
-            let open = asked.get(2).and_then(Json::list).unwrap_or(&[]).iter().filter_map(Json::count);
-            let open = open.map(|id| id as u32).collect();
-            let cells = count(4).unwrap_or(Shown::default().cells);
-            view.step(all, need(1)?, &Shown { open, after: count(3).unwrap_or(0), cells })
-        }
-        "changes" => {
-            let against = match (text(2), count(2)) {
-                (Ok("last"), _) => Against::Last,
-                (Ok("here"), _) => Against::Here,
-                (_, Some(n)) => Against::Step(n),
-                _ => return Err("nothing to compare with".into()),
-            };
-            view.changes(all, need(1)?, &against)
-        }
-        "near" => view.near(all, need(1)?, need(2)?),
-        "going on" => {
-            let all = asked.get(1).and_then(Json::list).unwrap_or(&[]).iter().filter_map(Json::count);
-            Out::list(all.map(|at| view.going_on(at as f64)))
-        }
-        "address" => view.address(need(1)?).into(),
-        "ran in" => {
-            let steps = asked.get(1).and_then(Json::list).unwrap_or(&[]).iter().filter_map(Json::count);
-            view.ran_in(&steps.map(|at| at as f64).collect::<Vec<_>>())
-        }
-        "value" => view.value(all, text(1)?, need(2)?, count(3).unwrap_or(0), count(4).unwrap_or(100))?,
-        "origin" => view.origin(all, text(1)?, need(2)?)?,
-        "uses" => view.uses(all, text(1)?, need(2)?)?,
-        what => return Err(format!("nobody knows {what}")),
-    })
-}
 pub fn told_all(_: &mut Formulas, line: &str) -> Told<()> {
     let line = read_to(line, DEEPEST)?;
     let (question, steps) = files_of(&line)?;

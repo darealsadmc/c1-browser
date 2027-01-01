@@ -3,7 +3,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import vm from 'node:vm';
-import { peeled } from '../src/peel.js';
 import { skip } from './hook.js';
 import { answer, KINDS, read, runs } from './one-instruction.js';
 
@@ -117,10 +116,10 @@ const ENDS = {
   'an entry behind unshift() and pop()': 'x.unshift(y); const a = x.pop(); r[t] = a + "," + x[4];',
 };
 // The list that the program begins with: what of it stands in the lines before the call.
-function beginOf({ made, lifted }) {
-  const { lines } = peeled(made, lifted.globals);
-  const names = [...new Set(lines.join('\n').match(/^const (o\d+) = \[/gm) ?? [])].map((l) => l.split(' ')[1]);
-  return JSON.parse(vm.runInNewContext(`${lines.join('\n')}\nJSON.stringify([${names}])`));
+function beginOf({ found }) {
+  const lines = found.script(1).source.split('\n').slice(0, -1).join('\n');
+  const names = [...new Set(lines.match(/^const (o\d+) = \[/gm) ?? [])].map((l) => l.split(' ')[1]);
+  return JSON.parse(vm.runInNewContext(`${lines}\nJSON.stringify([${names}])`));
 }
 for (const [name, body] of Object.entries(FORMS))
   for (const [kind, scriptOf] of Object.entries(KINDS))

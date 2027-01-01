@@ -108,7 +108,7 @@ impl NeverRan {
     pub fn new(lifted: &Lifted, made: &Instructions) -> Self {
         let mut one = Self { program: None, kinds: HashMap::new(), left: MOST };
         // A key that changes with every read cannot be known for a place that was never reached.
-        if !made.explained.operands.keys.is_empty() {
+        if !made.operands.keys.is_empty() {
             return one;
         }
         let program = lifted.runs[made.fixed.starts[0].run].program;
@@ -149,7 +149,7 @@ impl NeverRan {
         let (things, pc) = (&start.things, address);
         let here = Here { memory: &memory, lifted, things, program: run.memory, pc, opcode, known: None };
         let mut here = Whole { here, copy: program };
-        let mut operands = HashMap::new();
+        let mut operands = Vec::new();
         for f in &handler.wanted {
             // Where a round of a loop reads is known when the loop is taken out, below.
             if all.within(*f).into_iter().any(|g| matches!(all.kind(g), Kind::HERE | Kind::AT)) {
@@ -160,7 +160,7 @@ impl NeverRan {
             if v.is_ref() || matches!(v, Val::Number(n) if n.is_nan()) {
                 return None;
             }
-            operands.insert(*f, Some(v));
+            operands.push((*f, Some(v)));
         }
         let from = made.nodes.get(&from)?;
         let at = |address: f64| program.at(address).map(Val::Number);

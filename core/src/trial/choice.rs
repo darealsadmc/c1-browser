@@ -8,7 +8,8 @@
 //!
 //! The one that is taken is then tried with inputs that nobody recorded.
 //!
-//! Places that only look like a dispatcher by what they call, `doingLikeOne` of src/call-sites.js, are not here yet.
+//! If none of them gives the recorded result, the calls that look like a dispatcher by what they do are tried, see
+//! walk/call_sites.rs. That is only a guess, so the program of such a call has to give that result.
 
 use super::asks::{Answer, Asks, Stop};
 use super::entry::Why;
@@ -56,7 +57,13 @@ pub struct Decompiled {
 pub trait Parts {
     /// The place that is used the most is 1. Nothing if there is none with this number
     fn lift(&mut self, which: usize) -> Result<Option<Lift>, Fault>;
-    fn decompile(&mut self, lift: &mut Lift, explained: &Explained) -> Result<Decompiled, Fault>;
+    /// How many places there are
+    fn places(&mut self) -> Result<usize, Fault>;
+    /// How many calls look like a dispatcher by what they do. Their numbers go on behind those of the places.
+    fn call_sites(&mut self) -> Result<usize, Fault>;
+    /// One of them, from 0. Nothing if its position or its program is not known
+    fn lift_at_call(&mut self, n: usize) -> Result<Option<Lift>, Fault>;
+    fn decompile(&mut self, lift: &mut Lift, explained: &mut Explained) -> Result<Decompiled, Fault>;
     /// The text of the script with the interpreter, or why there is none
     fn source(&self, lifted: &Lifted) -> Result<Rc<[u16]>, &'static str>;
     /// The trace to walk through once more. `picker`: the function with the dispatcher, by its number
@@ -94,6 +101,8 @@ pub struct One {
     pub work: f64,
     pub share: f64,
     pub tried: Option<Checked>,
+    /// Nobody was there who could run its program.
+    is_not_run: bool,
     pub takes_nothing: bool,
     pub rests: Vec<String>,
     /// The trace ended, or the memory did.
@@ -141,7 +150,10 @@ impl One {
     }
     fn rank(&self) -> [f64; 5] {
         let is = |is: bool| f64::from(u8::from(is));
-        [is(self.is_same()), is(!self.is_part), is(self.is_answer != Some(false)), self.share, self.picker.count as f64]
+        // Where nothing can run, no result says which one is right, but a wrong place leaves more unexplained.
+        let explained = self.steps_explained as f64 / self.steps.max(1) as f64;
+        let worth = if self.is_not_run { self.share * explained } else { self.share };
+        [is(self.is_same()), is(!self.is_part), is(self.is_answer != Some(false)), worth, self.picker.count as f64]
     }
 }
 /// The best one that nothing speaks against, the first of those that are as good
@@ -157,6 +169,8 @@ fn best_of(all: &[One], is_asked: impl Fn(&One) -> bool) -> Option<usize> {
 
 enum Stage {
     Judging,
+    /// One of the calls that look like a dispatcher
+    AtCalls(usize),
     Trying,
     /// Another place, by where it stands among those that were judged
     Wider(usize),
@@ -172,28 +186,42 @@ pub struct Choice {
     open: Option<One>,
     asks: Asks,
     kept: Kept,
+    /// The one place that a person wants to see, whatever speaks against it
+    only: Option<usize>,
 }
 impl Default for Choice {
     fn default() -> Self {
         let (all, asks, kept) = (Vec::new(), Asks::default(), Kept::default());
-        Choice { all, chosen: None, stage: Stage::Judging, open: None, asks, kept }
+        Choice { all, chosen: None, stage: Stage::Judging, open: None, asks, kept, only: None }
     }
 }
 impl Choice {
+    /// No choice: this place is judged and tried, and no other one.
+    pub fn only(which: usize) -> Self {
+        Choice { only: Some(which), ..Choice::default() }
+    }
     pub fn answered(&mut self, answer: Answer) {
         self.asks.answered(answer);
     }
     pub fn go(&mut self, parts: &mut impl Parts) -> Result<(), Stop> {
         loop {
             self.asks.again();
-            match self.stage {
-                Stage::Judging => {
+            match (&self.stage, self.only) {
+                (Stage::Judging, Some(which)) => {
+                    self.judge(parts, which)?;
+                    self.all.extend(self.open.take());
+                    self.chosen = (!self.all.is_empty()).then_some(0);
+                    self.stage = Stage::Trying;
+                }
+                (Stage::Judging, None) => {
                     let which = self.all.len() + 1;
-                    let places = self.all.first().map_or(MOST, |one| one.picker.places.min(MOST));
+                    let places = self.all.first().map_or(MOST, |one| (one.picker.others.len() + 1).min(MOST));
                     let is_over = self.all.last().is_some_and(One::is_enough) || which > places;
                     if is_over || (self.all.len() > 0 && parts.was_stopped()) || !self.judge(parts, which)? {
                         self.chosen = best_of(&self.all, |_| true);
-                        self.stage = Stage::Trying;
+                        let is_sure = self.chosen.is_some_and(|n| self.all[n].is_same()) || parts.was_stopped();
+                        // Without running it nobody can tell whether such a call is one.
+                        self.stage = if is_sure || !parts.can_run() { Stage::Trying } else { Stage::AtCalls(0) };
                         continue;
                     }
                     self.all.extend(self.open.take());
@@ -206,7 +234,25 @@ impl Choice {
                         }
                     }
                 }
-                Stage::Trying => {
+                (Stage::AtCalls(n), _) => {
+                    let n = *n;
+                    let count = match parts.call_sites() {
+                        Err(Fault::TooMuch(_)) => 0,
+                        count => count?,
+                    };
+                    if n >= count || parts.was_stopped() {
+                        self.stage = Stage::Trying;
+                        continue;
+                    }
+                    self.judge_call(parts, n)?;
+                    let found = self.open.take().filter(|one| one.is_same() && one.against.is_empty());
+                    self.stage = if found.is_some() { Stage::Trying } else { Stage::AtCalls(n + 1) };
+                    if let Some(one) = found {
+                        self.chosen = Some(self.all.len());
+                        self.all.push(one);
+                    }
+                }
+                (Stage::Trying, _) => {
                     self.try_chosen(parts)?;
                     let is_small = self.chosen.is_some_and(|n| self.all[n].is_small());
                     // A reader of texts gives its text, whatever the VM around it is. Unless other inputs say that the
@@ -216,7 +262,8 @@ impl Choice {
                     self.asks = Asks::default();
                     self.stage = wider.map_or(Stage::Done, Stage::Wider);
                 }
-                Stage::Wider(n) => {
+                (Stage::Wider(n), _) => {
+                    let n = *n;
                     let which = self.all[n].number;
                     self.judge(parts, which)?;
                     if let Some(one) = self.open.take() {
@@ -225,15 +272,32 @@ impl Choice {
                     self.chosen = Some(n);
                     self.stage = Stage::Done;
                 }
-                Stage::Done => return Ok(()),
+                (Stage::Done, _) => return Ok(()),
             }
         }
     }
     /// Asks the questions of one place. It is `open` then, unless there is none with this number.
     fn judge(&mut self, parts: &mut impl Parts, which: usize) -> Result<bool, Stop> {
         if self.open.is_none() {
-            self.open = begun(parts, which)?;
+            let mut found = parts.lift(which);
+            if self.only.is_some() && matches!(found, Ok(None)) {
+                let n = which.checked_sub(parts.places()? + 1);
+                found = n.map_or(Ok(None), |n| parts.lift_at_call(n));
+            }
+            self.open = begun(parts, found, which, self.only.is_some())?;
         }
+        self.finish(parts)
+    }
+    /// The same for a call that looks like a dispatcher by what it does
+    fn judge_call(&mut self, parts: &mut impl Parts, n: usize) -> Result<bool, Stop> {
+        if self.open.is_none() {
+            let found = parts.lift_at_call(n);
+            let number = parts.places()? + 1 + n;
+            self.open = begun(parts, found, number, false)?;
+        }
+        self.finish(parts)
+    }
+    fn finish(&mut self, parts: &impl Parts) -> Result<bool, Stop> {
         let Some(one) = &mut self.open else { return Ok(false) };
         finished(one, parts.can_run(), &mut self.asks)?;
         self.asks = Asks::default();
@@ -257,9 +321,15 @@ impl Choice {
     }
 }
 
-// All that is known of a place without running its program
-fn begun(parts: &mut impl Parts, which: usize) -> Result<Option<One>, Fault> {
-    let mut lift = match parts.lift(which) {
+// All that is known of a place without running its program. `is_wanted`: a person asked for it, so it is shown even if
+// it looks like no VM.
+fn begun(
+    parts: &mut impl Parts,
+    found: Result<Option<Lift>, Fault>,
+    which: usize,
+    is_wanted: bool,
+) -> Result<Option<One>, Fault> {
+    let mut lift = match found {
         Ok(Some(lift)) => lift,
         Ok(None) => return Ok(None),
         Err(why @ Fault::TooMuch(_)) => {
@@ -280,12 +350,14 @@ fn begun(parts: &mut impl Parts, which: usize) -> Result<Option<One>, Fault> {
     (one.work, one.share, one.verdict) = (found.work, found.share, Some(found.signs.verdict));
     if let Some(kind) = found.kind {
         one.against.push(kind.into());
-        return Ok(Some(one));
+        if !is_wanted {
+            return Ok(Some(one));
+        }
     }
     // What was counted at this place and not cut out has become a part of the instruction before. The formula of that
     // one is right for the recorded input, so its result says nothing.
     one.against.extend(found.missing.filter(|_| lift.ended.is_none()));
-    let explained = explain(&mut lift.all, &lift.lifted);
+    let mut explained = explain(&mut lift.all, &lift.lifted);
     one.steps_explained = explained.steps_explained;
     let is_over = |run: &Run| run.end.is_some_and(|end| !matches!(end, Val::Undefined)) && !run.outputs.is_empty();
     one.has_left = lift.lifted.runs.iter().any(is_over);
@@ -297,7 +369,7 @@ fn begun(parts: &mut impl Parts, which: usize) -> Result<Option<One>, Fault> {
         one.heavy = Some(Heavy { lift, explained, made: None });
         return Ok(Some(one));
     }
-    let Decompiled { made, rests } = parts.decompile(&mut lift, &explained)?;
+    let Decompiled { made, rests } = parts.decompile(&mut lift, &mut explained)?;
     one.takes_nothing = takes_nothing(&mut lift.all, &lift.lifted, &made);
     (one.rests, one.signs) = (rests, Some(found.signs));
     one.heavy = Some(Heavy { lift, explained, made: Some(made) });
@@ -310,6 +382,7 @@ fn finished(one: &mut One, can_run: bool, asks: &mut Asks) -> Result<(), Stop> {
     let params: Vec<(String, Val)> = made.taken.params.iter().map(|one| (one.name.clone(), one.value)).collect();
     let (code, bare, cells) = (&*made.code, &*made.bare, &made.taken.cells[..]);
     let program = OnRecorded { lifted, run: 0, code, bare, params: &params, cells };
+    one.is_not_run = !can_run;
     let tried = if can_run {
         program.go(all, asks)?
     } else {

@@ -2,10 +2,8 @@
 // program has to say so, and nowhere else: the counters of the interpreter stay as short as they were.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { programOf, vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 const script = ({ before = 'let k = 0;', count, program = '10, 10' }, x) => `(function (x) {
@@ -31,9 +29,9 @@ const CASES = {
 };
 const read = async (source) => {
   const [records] = await traceOf(source);
-  const choice = await chooseVm(records, resultOf);
-  assert.match(readingOf(choice).state, /^(checked|fits)$/);
-  return decompile(choice.chosen.lifted, choice.chosen.explained);
+  const found = await vmOf(records);
+  assert.match(found.reading.state, /^(checked|fits)$/);
+  return programOf(found);
 };
 const run = (source) => (0, eval)(source); // Our own code, see above
 

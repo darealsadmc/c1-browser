@@ -1,11 +1,12 @@
-//! Lifts the VM of a trace. Each line names two files: the question of src/core.js and the steps of the trace. What
-//! comes out is written as test/told-lifts.js writes the lift of the JavaScript.
+//! Lifts the VM of a trace. Each line names two files: the question of src/core.js and the steps of the trace. With
+//! `tables` for a reader it is lifted from the call that runs its handlers. What comes out is written as
+//! test/told-lifts.js writes the lift of the JavaScript.
 
 use crate::{name_of, read_to, Told, DEEPEST};
 use c1_core::formula::text::quoted;
 use c1_core::formula::{Formulas, Item, F};
 use c1_core::ir::json::Json;
-use c1_core::lifted::{Ends, Id, Key, Lifted, Origin, Place, Run, Seen, Step, Stretch};
+use c1_core::lifted::{Ends, Held, Id, Key, Lifted, Origin, Place, Run, Seen, Step, Stretch};
 use c1_core::value::{text_of_number, Val};
 use c1_core::walk::whole::Whole;
 use std::cell::RefCell;
@@ -240,7 +241,26 @@ fn run(all: &mut Formulas, one: &Run) -> String {
         out += &format!(",\"madeBefore\":{}", list(one.made.iter().map(|id| id.to_string())));
     }
     let scopes = one.scopes.iter().map(|(name, scope)| format!("[{},{}]", word(all, *name), word(all, *scope)));
-    out + &format!(",\"scopes\":{}}}", list(scopes))
+    out += &format!(",\"scopes\":{}", list(scopes));
+    if let Some(home) = one.home {
+        out += &format!(",\"home\":{}", place(all, home));
+    }
+    if !one.addressed.is_empty() {
+        out += &format!(",\"addressed\":{}", list(one.addressed.iter().map(|n| n.to_string())));
+    }
+    let set_up: Vec<String> =
+        one.set_up.iter().map(|(at, v)| format!("[{},{}]", place(all, *at), held(all, Some(v)))).collect();
+    let variables: Vec<String> =
+        one.variables.iter().map(|(name, v)| format!("[{},{}]", word(all, *name), held(all, Some(v)))).collect();
+    let lists = one.lists.iter().map(|(id, of)| {
+        let entries = list(of.entries.iter().map(|one| held(all, one.as_ref())));
+        format!("[{id},{},{entries}]", of.is_passed)
+    });
+    out += &format!(",\"lists\":{}", list(lists));
+    out + &format!(",\"variables\":{},\"setUp\":{}}}", list(variables), list(set_up))
+}
+fn held(all: &mut Formulas, one: Option<&Held>) -> String {
+    one.map_or("null".into(), |one| format!("[{},{}]", value(all, one.v), one.is_said))
 }
 // What JavaScript puts into `beside`
 fn beside(all: &mut Formulas, one: &Lifted) -> String {
@@ -252,20 +272,50 @@ fn beside(all: &mut Formulas, one: &Lifted) -> String {
     out += &format!(",\"strangers\":{}", list(of.strangers.iter().map(|id| id.to_string())));
     let evaluated: Vec<Id> = of.evaluated.iter().copied().collect();
     out += &format!(",\"evaluated\":{},\"isOwnPicked\":{}", words(all, &evaluated), of.is_own_picked);
-    let lacks = of.lacks.as_ref().map(|names| names.iter().copied().collect::<Vec<Id>>());
-    out += &format!(",\"lacks\":{}", lacks.map_or("null".into(), |names| words(all, &names)));
+    out += &format!(",\"lacks\":{}", of.lacks.as_ref().map_or("null".into(), |names| words(all, names)));
+    let views = of.views.iter().map(|(id, others)| format!("[{id},{}]", list(others.iter().map(|id| id.to_string()))));
+    out += &format!(",\"views\":{}", list(views));
     out += &format!(",\"counts\":[{},{},{}]", of.cut, of.total, of.read);
     let made = of.made.iter().map(|one| {
         let text = one.text.map_or("null".into(), |text| word(all, text));
         let (code, script, offset) = one.by;
         let (step, opcode, pc) = one.during;
         let (at, during) = (number(one.at), format!("{step},{},{}", word(all, opcode), number(pc)));
-        format!("[{},{},{text},{at},{code},{script},{offset},{during}]", value(all, one.opcode), word(all, one.code))
+        let [opcode, is, name] = [value(all, one.opcode), word(all, one.code), word(all, one.name)];
+        format!("[{opcode},{is},{text},{at},{code},{script},{offset},{during},{name}]")
     });
     out += &format!(",\"made\":{}", list(made));
     out + "}"
 }
-fn written(all: &mut Formulas, one: &Lifted) -> String {
+fn before(all: &mut Formulas, one: &Lifted) -> String {
+    let names = |all: &[(&str, bool)]| list(all.iter().filter(|(_, is)| *is).map(|(name, _)| format!("\"{name}\"")));
+    let mut places = Vec::new();
+    let read = one
+        .steps
+        .iter()
+        .flat_map(|step| &step.stretches)
+        .flat_map(|stretch| stretch.reads.iter().map(|(place, _)| *place));
+    let known: HashSet<Place> = read.chain(one.before.places.keys().copied()).collect();
+    for at in &known {
+        let is = [
+            ("isOwn", one.before.is_own(*at)),
+            ("isOfCode", one.before.is_of_code(*at)),
+            ("isSaid", one.before.is_said(*at)),
+            ("isChosen", one.before.is_chosen(*at)),
+            ("isFixed", one.before.is_fixed(*at)),
+        ];
+        if is.iter().any(|(_, is)| *is) {
+            places.push(format!("[{},{}]", place(all, *at), names(&is)));
+        }
+    }
+    let objects = one.before.objects.iter().map(|(id, of)| {
+        let is =
+            [("made", of.is_made), ("map", of.is_empty_map), ("picked", of.is_picked), ("setUp", of.is_set_up_with)];
+        format!("[{id},{},{}]", names(&is), of.passed as u8)
+    });
+    format!("{{\"places\":{},\"objects\":{}}}", list(places), list(objects))
+}
+pub fn written(all: &mut Formulas, one: &Lifted) -> String {
     let numbers = |set: &HashSet<u32>| list(set.iter().map(|n| n.to_string()));
     let named = |all: &mut Formulas, map: &HashMap<u32, Id>| {
         list(map.iter().map(|(id, name)| format!("[{id},{}]", word(all, *name))))
@@ -299,31 +349,61 @@ fn written(all: &mut Formulas, one: &Lifted) -> String {
         .iter()
         .map(|cut| format!("{{\"id\":{},\"length\":{},\"text\":{}}}", cut.id, cut.length, word(all, cut.beginning)));
     out += &format!(",\"cuts\":{}", list(cuts));
+    let copies = one.programs.iter().map(|copy| {
+        let numbers = list(copy.numbers.iter().map(|n| value(all, Val::Number(*n))));
+        format!("{{\"object\":{},\"numbers\":{numbers}}}", copy.object)
+    });
+    out += &format!(",\"programs\":{}", list(copies));
+    let read = one.steps.iter().map(|step| step.read.map_or("null".into(), |v| value(all, v)));
+    out += &format!(",\"read\":{}", list(read));
+    out += &format!(",\"beside\":{}", beside(all, one));
+    out += &format!(",\"before\":{}", before(all, one));
     let held = one.states.as_ref().map_or("null".into(), |held| crate::held::written(all, held));
-    out + &format!(",\"held\":{held},\"beside\":{}}}", beside(all, one))
+    out + &format!(",\"held\":{held}}}")
+}
+pub fn file_of(line: &Json, name: &str) -> Told<Vec<u8>> {
+    let path = line.get(name).and_then(|path| path.text()).ok_or_else(|| format!("{name} has no file"))?;
+    fs::read(path.to_string()).map_err(|why| why.to_string())
 }
 /// The question of a lift and the steps of its trace, out of the files that a line names
 pub fn files_of(line: &Json) -> Told<(Vec<u8>, Vec<u8>)> {
-    let read = |name: &str| {
-        let path = line.get(name).and_then(|path| path.text()).ok_or_else(|| format!("{name} has no file"))?;
-        fs::read(path.to_string()).map_err(|why| why.to_string())
-    };
-    Ok((read("question")?, read("steps")?))
+    Ok((file_of(line, "question")?, file_of(line, "steps")?))
 }
 pub fn told_all(_: &mut Formulas, line: &str) -> Told<()> {
     let line = read_to(line, DEEPEST)?;
     let (question, steps) = files_of(&line)?;
     SUMS.set(line.get("sums").map(|_| HashMap::new()));
     let host = &steps.as_slice();
-    // The most used place, with one question for the whole way
-    let found = match line.get("whole") {
-        Some(_) => Whole::of(&question, host).and_then(|mut whole| whole.lift(1)),
-        None => c1_core::lift(&question, host),
+    let whole = || Whole::of(&question, host);
+    let found = match (line.get("calls"), line.get("whole")) {
+        // The first call whose position and program are known, as the JavaScript takes it
+        (Some(_), _) => whole().and_then(|mut whole| {
+            let count = whole.call_sites()?.len();
+            (0..count).find_map(|n| whole.lift_at_call(n).transpose()).transpose()
+        }),
+        // The most used place, with one question for the whole way
+        (_, Some(_)) => whole().and_then(|mut whole| {
+            whole.at_position(line.get("position").and_then(Json::text).map(str::to_owned));
+            whole.lift(1)
+        }),
+        _ => c1_core::lift(&question, host),
     };
     match found {
         Err(fault) => println!("{{\"fault\":{}}}", quoted(&fault.to_string().encode_utf16().collect::<Vec<_>>())),
         Ok(None) => println!("null"),
         Ok(Some((mut all, lifted))) => println!("{}", written(&mut all, &lifted)),
+    }
+    Ok(())
+}
+/// The text of the script with the interpreter, in a list, or why there is none
+pub fn told_source(_: &mut Formulas, line: &str) -> Told<()> {
+    let (question, steps) = files_of(&read_to(line, DEEPEST)?)?;
+    let host = &steps.as_slice();
+    let mut whole = Whole::of(&question, host).map_err(|why| why.to_string())?;
+    let (_, lifted) = whole.lift(1).map_err(|why| why.to_string())?.ok_or("there is no VM")?;
+    match whole.source(&lifted) {
+        Ok(source) => println!("[{}]", quoted(&source)),
+        Err(why) => println!("{}", quoted(&why.encode_utf16().collect::<Vec<_>>())),
     }
     Ok(())
 }

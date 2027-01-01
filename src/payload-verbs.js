@@ -6,7 +6,7 @@ import { callersOf } from './callers.js';
 import { by } from './overview.js';
 import { itemLine } from './follow.js';
 import { FieldOrigin } from './field-origin.js';
-import { fieldsFrom, findSent, instructionsIn, noField } from './payload.js';
+import { fieldsFrom, findSent, noField } from './payload.js';
 import { uploadOf } from './sent.js';
 import { fromPage } from './untrusted.js';
 import { listingOf } from './vm-verbs.js';
@@ -86,7 +86,7 @@ export function eventOf(opened, reading, item, scripts, values = []) {
 }
 
 function instructionsOf(vm, steps, limit, names) {
-  const runs = [...instructionsIn(vm.lifted, steps)].sort((a, b) => b[1].size - a[1].size);
+  const runs = [...vm.instructionsIn(steps)].sort((a, b) => b[1].size - a[1].size);
   return runs.slice(0, 3).map(([run, times]) => {
     const lines = listingOf(vm, run, null, names)
       .filter((l) => times.has(l.pc))
@@ -314,8 +314,8 @@ export function payloadVerbs({ str, int, open, traces, book }) {
           }),
           vm: vm
             ? {
-                opcodes: vm.explained.score.opcodes,
-                opcodes_explained: vm.explained.score.explained,
+                opcodes: vm.about.score.opcodes,
+                opcodes_explained: vm.about.score.explained,
                 columns: 'address opcode operands effect times',
               }
             : { missing: `No VM was found in this script: ${why}` },

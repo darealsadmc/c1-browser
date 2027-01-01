@@ -1,10 +1,8 @@
 // An input that the script calculated with, or put somewhere, before its VM begins is still an input.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { programOf, vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 // for (n = 4; n; n--) input = input * 3 + 1
@@ -44,9 +42,8 @@ const WAYS = {
 for (const [name, script] of Object.entries(WAYS)) {
   test(`the program has a parameter when the VM takes its input ${name}`, { skip }, async () => {
     const [records] = await traceOf(script(5077));
-    const { chosen } = await chooseVm(records, resultOf);
-    assert.ok(chosen);
-    const { code, params } = decompile(chosen.lifted, chosen.explained);
+    const found = await vmOf(records);
+    const { code, params } = programOf(found);
     assert.equal(params.length, 1, code);
   });
 }
@@ -64,9 +61,8 @@ const NAMED = {
 for (const [name, [before, read]] of Object.entries(NAMED)) {
   test(`${name} is no parameter`, { skip }, async () => {
     const [records] = await traceOf(inner(before, `x + ${read}`)(5077));
-    const { chosen } = await chooseVm(records, resultOf);
-    assert.ok(chosen);
-    const { code, params } = decompile(chosen.lifted, chosen.explained);
+    const found = await vmOf(records);
+    const { code, params } = programOf(found);
     assert.equal(params.length, 1, code);
     assert.match(code, /\+ 7\b/);
   });
@@ -90,7 +86,7 @@ const ZEROS = {
 for (const [name, body] of Object.entries(ZEROS)) {
   test(`a VM is not refused when it takes a 0 that ${name}`, { skip }, async () => {
     const [records] = await traceOf(`(function (x) { ${body} })(85)`);
-    const reading = readingOf(await chooseVm(records, resultOf));
+    const reading = (await vmOf(records)).reading;
     assert.equal(reading.state, 'fits', reading.candidates[0]?.dropped);
     // It was worked out before the VM began
     assert.match(reading.why.join(), /no other input: the program takes something that does not come straight/);
@@ -100,7 +96,7 @@ for (const [name, body] of Object.entries(ZEROS)) {
 
 test('a program that takes nothing from outside does not count as fitting', { skip }, async () => {
   const [records] = await traceOf(`(function () { ${vm('7')} })()`);
-  const reading = readingOf(await chooseVm(records, resultOf));
+  const reading = (await vmOf(records)).reading;
   assert.equal(reading.state, 'fixed');
   assert.match(reading.why[0], /takes nothing from outside, gives the same each time/);
 });

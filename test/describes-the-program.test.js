@@ -3,11 +3,8 @@
 // also where it lies in the same object.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
-import { tryNewInputs } from '../src/trial.js';
+import { programOf, vmOf, wronglyRead } from './analysis.js';
 import { skip } from './hook.js';
 
 const PROGRAM = [2, 2, 0, 5, 3, 1, 9, 3, 0, 4, 2]; // Begins behind two numbers that nothing runs
@@ -53,20 +50,16 @@ const FORMS = {
 const scriptOf = ([body, job], x) => `(function (job, x) { ${body} })(${job}, ${x})`;
 const run = (source) => (0, eval)(source); // Our own code, see above
 
-async function read(source, change = (made) => made) {
-  const [records] = await traceOf(source);
-  const choice = await chooseVm(records, resultOf);
-  const { lifted, explained, tried } = choice.chosen;
-  assert.equal(tried.verdict, 'same');
-  const made = change(decompile(lifted, explained));
-  return { reading: readingOf(choice), made, said: await tryNewInputs(records, lifted, made, resultOf) };
+async function read(source) {
+  const found = await vmOf((await traceOf(source))[0]);
+  return { reading: found.reading, made: programOf(found) };
 }
 
 for (const [name, form] of Object.entries(FORMS))
   test(`it is no input: ${name}`, { skip }, async () => {
-    const { reading, made, said } = await read(scriptOf(form, 5));
-    assert.equal(said.differs, null, JSON.stringify(said));
-    assert.ok(said.stayed >= 8 && said.answers >= 8, JSON.stringify(said));
+    const { reading, made } = await read(scriptOf(form, 5));
+    assert.equal(reading.differs, undefined);
+    assert.ok(reading.trial.same >= 8 && reading.trial.answers >= 8, JSON.stringify(reading));
     assert.match(reading.state, /^(checked|fits|assumed)$/);
     const vm = run(`(${made.code})`);
     for (const x of [0, 1, -7, 400, 2 ** 31, '12'])
@@ -80,35 +73,30 @@ for (const [name, form] of Object.entries(FORMS))
   });
 
 // The program that is tried has the recorded value of x in it, as if it had been taken for a constant.
-const worked = (made) => {
+async function worked(source) {
+  const { made } = await read(source);
   const { name } = made.params.find(({ value }) => value === 5);
-  const code = made.code.replace(/^function vm\(([^)]*)\) \{/, (_, params) => {
-    const others = params.split(', ').filter((p) => !p.startsWith(name));
-    return `function vm(${others.join(', ')}) { let ${name} = 5;`;
-  });
-  assert.notEqual(code, made.code);
-  return { ...made, code, params: made.params.filter((p) => p.name !== name) };
-};
+  return (await wronglyRead(source, (code) => code.replace(') {', `) { ${name} = 5;`))).reading;
+}
 for (const [name, form] of Object.entries(FORMS))
   test(`an input beside it that the program leaves out is found: ${name}`, { skip }, async () => {
-    const { said } = await read(scriptOf(form, 5), worked);
-    assert.equal(said.differs?.isUnused, true, JSON.stringify(said));
-    assert.match(said.differs.input, /^argument 2 = /);
+    const reading = await worked(scriptOf(form, 5));
+    assert.equal(reading.state, 'differs', JSON.stringify(reading));
+    assert.match(reading.differs, /^with argument 2 = /);
   });
 
 test('an input that lies in the same object is found', { skip }, async () => {
   const [body] = FORMS['where it begins, for a position in a list'];
-  const source = `(function (job) { const { x } = job; ${body} })({ code: { start: 2 }, x: 5 })`;
-  const { said } = await read(source, worked);
-  assert.equal(said.differs?.isUnused, true, JSON.stringify(said));
-  assert.match(said.differs.input, /^argument 1, x = /);
+  const reading = await worked(`(function (job) { const { x } = job; ${body} })({ code: { start: 2 }, x: 5 })`);
+  assert.equal(reading.state, 'differs', JSON.stringify(reading));
+  assert.match(reading.differs, /^with argument 1, x = /);
 });
 
 test('an input that decides where the program begins is one', { skip }, async () => {
   const program = JSON.stringify([3, 3, 0, 5, 3, 1, 9, 3, 0, 4, 2]);
   const source = `(function (kind) { const m = [0, 0, 0]; m[2] = kind > 3 ? 2 : 0; let r = 1; const c = ${program};
      while (true) switch (c[m[2]++]) { ${HANDLERS('c[m[2]++]')} } })(5)`;
-  const { said } = await read(source);
-  assert.equal(said.isEnough ?? false, false, JSON.stringify(said));
-  assert.match(said.differs?.input ?? '', /^argument 1 = /, JSON.stringify(said));
+  const { reading } = await read(source);
+  assert.equal(reading.state, 'differs', JSON.stringify(reading));
+  assert.match(reading.differs, /^with argument 1 = /);
 });

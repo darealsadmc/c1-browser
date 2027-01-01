@@ -2,10 +2,8 @@
 // another one in each round.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { programOf, vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 // r1 = 7; r2 = 3; do { <8 writes C[11]>; r3 = <C[11]>; r1 = r1 * 31 + r3; r2-- } while (r2); return r1 ^ r0
@@ -26,12 +24,12 @@ const script = ([fetch, a, b], write, program = PROGRAM) => `(function (x) {
   } }
 })`;
 const read = async (source, x) => {
-  const choice = await chooseVm((await traceOf(`${source}(${x})`))[0], resultOf);
-  return { reading: readingOf(choice), chosen: choice.chosen };
+  const vm = await vmOf((await traceOf(`${source}(${x})`))[0]);
+  return vm;
 };
 // What the program gives for another input, or that it stops where nothing was recorded.
-const programOf = ({ lifted, explained }, program = PROGRAM) => {
-  const { code, params } = decompile(lifted, explained);
+const programWith = (vm, program = PROGRAM) => {
+  const { code, params } = programOf(vm);
   const make = new Function('stopped', `return ${code}`);
   const run = make((why) => {
     throw Object.assign(new Error(why), { isStop: true });
@@ -61,9 +59,9 @@ for (const [how, fetch] of Object.entries(FETCH))
   for (const [name, [write, isAlways]] of Object.entries(WRITES))
     test(`${how}: ${name} is written into the next operand`, { skip }, async () => {
       const source = script(fetch, write);
-      const { reading, chosen } = await read(source, 5);
-      assert.equal(reading.state, 'checked', JSON.stringify(reading));
-      const run = programOf(chosen);
+      const found = await read(source, 5);
+      assert.equal(found.reading.state, 'checked', JSON.stringify(found.reading));
+      const run = programWith(found);
       for (const x of [5, 7, -3, 1001, 6, 0]) {
         const gave = run(x);
         if (gave !== 'stopped' || isAlways || x === 5) assert.equal(gave, (0, eval)(`${source}(${x})`), `for ${x}`);
@@ -75,9 +73,10 @@ for (const [how, fetch] of Object.entries(FETCH))
   test(`${how}: an operand that picks a register is never called right when it is wrong`, { skip }, async () => {
     const program = PROGRAM.with(10, 3).with(13, 1);
     const source = script(fetch, 'C[14] = r[0] > 9 ? 0 : 2', program);
-    const { reading, chosen } = await read(source, 5);
-    if (!chosen) return;
-    const run = programOf(chosen, program);
+    const found = await read(source, 5);
+    if (found.isNone) return;
+    const run = programWith(found, program);
     const wrong = [5, 7, -3, 1001, 6, 0].filter((x) => ![(0, eval)(`${source}(${x})`), 'stopped'].includes(run(x)));
-    if (wrong.length) assert.ok(!/checked|fits/.test(reading.state), `${reading.state}, wrong for ${wrong}`);
+    if (wrong.length)
+      assert.ok(!/checked|fits/.test(found.reading.state), `${found.reading.state}, wrong for ${wrong}`);
   });

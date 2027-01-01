@@ -3,12 +3,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { asm } from '../bench/input-choices.js';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
 import { movedBy } from '../src/moved-handlers.js';
-import { resultOf } from '../src/run-script.js';
 import { Ref } from '../src/shadow.js';
 import { traceOf } from '../src/step-traces.js';
+import { programOf, vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 const script = (handler, x) => `(function (x) {
@@ -21,8 +19,8 @@ const script = (handler, x) => `(function (x) {
   return h;
 })(${JSON.stringify(x)})`;
 const read = async (handler, x) => {
-  const choice = await chooseVm((await traceOf(script(handler, x)))[0], resultOf);
-  return { ...choice, reading: readingOf(choice) };
+  const vm = await vmOf((await traceOf(script(handler, x)))[0]);
+  return { found: vm, reading: vm.reading };
 };
 const run = (source) => (0, eval)(source); // Our own code, see above
 
@@ -36,9 +34,9 @@ const FOLLOWED = {
 };
 for (const [name, handler] of Object.entries(FOLLOWED))
   test(`a moved handler is right or stops: ${name}`, { skip }, async () => {
-    const { chosen, reading } = await read(handler, [2, 1]);
+    const { found, reading } = await read(handler, [2, 1]);
     assert.match(reading.state, /^(checked|fits)$/, JSON.stringify(reading));
-    const { code, params } = decompile(chosen.lifted, chosen.explained);
+    const { code, params } = programOf(found);
     const made = new Function('stopped', `return ${code}`)((why) => {
       throw Object.assign(new Error(why), { isStop: true });
     });
@@ -49,10 +47,10 @@ for (const [name, handler] of Object.entries(FOLLOWED))
       [2, 0],
       [9, 2],
     ].map((x) => {
-      const isInput = ({ f, value }) => f?.[0] === 'cell' && f[2][0] === 'num' && typeof value === 'number';
+      const isInput = ({ key, value }) => key !== undefined && typeof value === 'number';
       const held = Array.from({ length: 9 }, () => () => {}); // The program may only move them
       const given = params.map((q) =>
-        isInput(q) ? x[q.f[2][1]] : q.value?.what === 'Array' ? (q.value.about === '9' ? held : x) : q.value,
+        isInput(q) ? x[q.key] : q.value?.what === 'Array' ? (q.value.about === '9' ? held : x) : q.value,
       );
       try {
         assert.equal(made(...given), run(script(handler, x)), `with ${x}\n${code}`);
@@ -92,9 +90,8 @@ for (const [name, swap, isAsked] of [
 ])
   test(`handlers are swapped by ${name}`, { skip }, async () => {
     const [x, other] = [[2, 9], [5, 9]]; // prettier-ignore
-    const choice = await chooseVm((await traceOf(swapping(swap, x)))[0], resultOf);
-    const { chosen } = choice;
-    const { code, params } = decompile(chosen.lifted, chosen.explained);
+    const vm = await vmOf((await traceOf(swapping(swap, x)))[0]);
+    const { code, params } = programOf(vm);
     assert.equal(/===/.test(code), isAsked, code);
     const made = new Function('stopped', `return ${code}`)(() => {
       throw new Error('stops');
@@ -115,15 +112,14 @@ test('twenty places from the input at one instruction are twenty questions, and 
   while (on) H[c[p++]]();
   return h;
 })(${JSON.stringify(x)})`;
-  const choice = await chooseVm((await traceOf(source(places)))[0], resultOf);
-  assert.match(readingOf(choice).state, /^(checked|fits)$/);
-  const { code } = decompile(choice.chosen.lifted, choice.chosen.explained);
+  const vm = await vmOf((await traceOf(source(places)))[0]);
+  assert.match(vm.reading.state, /^(checked|fits)$/);
+  const { code } = programOf(vm);
   assert.equal(code.match(/[!=]==/g).length, places.length, code);
 });
 
 test('a function that changes the list in an unknown way is named', { skip }, async () => {
-  const { chosen, reading } = await read('Object.assign(H, { [x[1] & 1]: H[7] })', [2, 1]);
-  assert.deepEqual(chosen.lifted.unfollowed, ['assign']);
+  const { reading } = await read('Object.assign(H, { [x[1] & 1]: H[7] })', [2, 1]);
   assert.doesNotMatch(reading.state, /^(checked|fits)$/);
   assert.match(
     reading.assumed.join(),
@@ -132,8 +128,8 @@ test('a function that changes the list in an unknown way is named', { skip }, as
 });
 
 test('a function that only reads the list is no change of it', { skip }, async () => {
-  const { chosen, reading } = await read('h += H.indexOf(H[7])', [2, 1]);
-  assert.deepEqual(chosen.lifted.unfollowed, []);
+  const { reading } = await read('h += H.indexOf(H[7])', [2, 1]);
+  assert.doesNotMatch(String(reading.assumed), /can move them/);
   assert.match(reading.state, /^(checked|fits)$/, JSON.stringify(reading));
 });
 

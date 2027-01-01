@@ -3,10 +3,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import vm from 'node:vm';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { programOf, vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 const KEY = 'k7Qz';
@@ -75,9 +73,8 @@ const FORMS = {
 const INPUTS = [[0, 0], [1, -3], [12, 0.5], [-7, 1e6]]; // prettier-ignore
 const read = async (source) => {
   const [records] = await traceOf(`${source}(12, 5)`);
-  const choice = await chooseVm(records, resultOf);
-  assert.ok(choice.chosen, JSON.stringify(readingOf(choice)));
-  return { reading: readingOf(choice), ...decompile(choice.chosen.lifted, choice.chosen.explained) };
+  const found = await vmOf(records);
+  return { reading: found.reading, ...programOf(found) };
 };
 for (const [name, form] of Object.entries(FORMS))
   test(`what a handler decodes is a constant: ${name}`, { skip }, async () => {
@@ -97,8 +94,8 @@ for (const [name, form] of Object.entries(FORMS))
 test('a table that the caller gives is no constant', { skip }, async () => {
   const source = script({ table: '' }).replace('(x, y)', '(x, y, K)');
   const [records] = await traceOf(`${source}(12, 5, ${JSON.stringify(TABLE)})`);
-  const choice = await chooseVm(records, resultOf);
-  const { code } = decompile(choice.chosen.lifted, choice.chosen.explained);
+  const found = await vmOf(records);
+  const { code } = programOf(found);
   assert.doesNotMatch(code, /"sum: "/, 'another table gives another text');
   assert.match(code, /fromCharCode/);
 });
@@ -122,10 +119,9 @@ for (const [name, change] of Object.entries(CHANGES))
       while (!out) H[C[p++]]();
       return out[0]; })`;
     const [records] = await traceOf(`${source}(3)`);
-    const choice = await chooseVm(records, resultOf);
-    assert.ok(choice.chosen, JSON.stringify(readingOf(choice)));
-    const { code } = decompile(choice.chosen.lifted, choice.chosen.explained);
-    assert.notEqual(readingOf(choice).state, 'differs', code);
+    const found = await vmOf(records);
+    const { code } = programOf(found);
+    assert.notEqual(found.reading.state, 'differs', code);
     // 31 * 8 or 8 * 3 worked out would stand there as a number: what is read of K has to stay a read.
     assert.match(code, /\[1\]/, code);
     assert.match(code, /\[2\]/, code);
@@ -138,8 +134,8 @@ test('a loop of the program stays one, though it takes nothing from outside', { 
     while (!out) H[C[p++]]();
     return out[0]; })`;
   const [records] = await traceOf(`${source}(9)`);
-  const { chosen } = await chooseVm(records, resultOf);
-  assert.match(decompile(chosen.lifted, chosen.explained).code, /while/);
+  const found = await vmOf(records);
+  assert.match(programOf(found).code, /while/);
 });
 
 // How a handler is picked
@@ -225,17 +221,17 @@ for (const [where, call] of Object.entries(GIVEN))
   for (const [kind, pick] of Object.entries(PICKS))
     test(`a list that is an input stays one, ${where}: ${kind}`, { skip }, async () => {
       const [records] = await traceOf(`${works(pick)} ${call}`);
-      const choice = await chooseVm(records, resultOf);
-      const { code } = decompile(choice.chosen.lifted, choice.chosen.explained);
-      assert.equal(readingOf(choice).state, 'checked', code);
+      const found = await vmOf(records);
+      const { code } = programOf(found);
+      assert.equal(found.reading.state, 'checked', code);
       assert.match(code, /= 8, \w+ = 15/, 'both entries are parameters');
     });
 
 test('an entry that is not always the same stays an input beside those that the code says', { skip }, async () => {
   const call = 'const T = [4, 8, 15], m = new VM(T); T[1] = Math.random(); m.run(3)';
   const [records] = await traceOf(`${works(PICKS['a switch'])} ${call}`);
-  const { chosen } = await chooseVm(records, resultOf);
-  assert.match(decompile(chosen.lifted, chosen.explained).code, /function vm\(\w+ = 0\.\d+/);
+  const found = await vmOf(records);
+  assert.match(programOf(found).code, /function vm\(\w+ = 0\.\d+/);
 });
 
 // Which of several lists the machine is made with hangs on something that came in. All of them stand in the code.
@@ -254,8 +250,8 @@ const PICKED = {
 };
 const readOf = async (script) => {
   const [records] = await traceOf(script);
-  const choice = await chooseVm(records, resultOf);
-  return { ...readingOf(choice), code: decompile(choice.chosen.lifted, choice.chosen.explained).code };
+  const found = await vmOf(records);
+  return { ...found.reading, code: programOf(found).code };
 };
 for (const [how, call] of Object.entries(PICKED))
   for (const [kind, pick] of Object.entries(PICKS))

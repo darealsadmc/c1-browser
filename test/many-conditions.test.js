@@ -2,11 +2,9 @@
 // or of the engine that reads them.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { decompile } from '../src/decompile.js';
-import { explain } from '../src/explain.js';
 import { textOfBlocks } from '../src/flat-text.js';
-import { lift } from '../src/lift.js';
 import { structure } from '../src/structure.js';
+import { programOf, unrunVm } from './analysis.js';
 import { run, skip } from './hook.js';
 
 const MANY = 3000;
@@ -70,8 +68,7 @@ test(`a program of a VM with ${MANY} conditions is decompiled`, { skip, timeout:
     null,
     ['--steps'],
   );
-  const lifted = lift(recording.records);
-  const { code, params } = decompile(lifted, explain(lifted), { run: 0 });
+  const { code, params } = programOf(await unrunVm(recording.records));
   const made = new Function('stopped', `return ${code}`)(() => 'never went there');
   assert.equal(String(made(...params.map((p) => p.value))), result);
 });

@@ -96,12 +96,12 @@ pub trait Eyes {
     fn part(&mut self, s: &mut State, of: Val, start: Val, v: Val) {}
     /// This counts something: `++` adds one to it.
     fn counts(&mut self, s: &mut State, node: N) {}
-    /// How many entries splice() takes, which no code says
     /// Whether what goes on now made this list, and nobody else has it
     fn is_own_list(&mut self, s: &mut State, list: Val) -> bool {
         false
     }
-    fn takes_as_many(&mut self, s: &mut State, count: N) {}
+    /// What comes out now holds for this value only: which argument was read, or how many entries were taken.
+    fn only_for(&mut self, s: &mut State, node: N) {}
     /// Whether the program was given this place of a list or a text
     fn is_input(&mut self, s: &mut State, at: N, holder: N) -> bool {
         false

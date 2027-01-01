@@ -4,10 +4,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { asm, LIST } from '../bench/input-choices.js';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { programOf, vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 const PROMISES = ['fits', 'checked'];
@@ -92,24 +90,24 @@ const replacing = (x) => `(function (x) {
 })(${JSON.stringify(x)})`;
 
 const result = (source) => (0, eval)(source); // Our own code, see above
-const isInput = (f) => f?.[0] === 'cell' && /\.a0$/.test(f[1][1]) && f[2][0] === 'num';
 
 for (const [name, one] of Object.entries(CASES)) {
   test(`an input that nobody recorded: ${name}`, { skip }, async (t) => {
     const [recorded, ...others] = one.inputs;
     const [records] = await traceOf(script(one, recorded));
-    const choice = await chooseVm(records, resultOf);
+    const vm = await vmOf(records);
     // One that says that it rests on something may be wrong.
-    const { state } = readingOf(choice);
+    const { state } = vm.reading;
     if (!PROMISES.includes(state)) return t.skip(`nothing was tested, its state is ${state}`);
-    const made = decompile(choice.chosen.lifted, choice.chosen.explained);
+    const made = programOf(vm);
     const stop = (why) => {
       throw Object.assign(new Error(why), { isStop: true });
     };
     const run = new Function('stopped', 'unexplained', `return ${made.code}`)(stop, stop);
-    const valueFor = (x) => ({ name: q, value: v, f }) => {
+    // An entry of the input has its own number in the recording.
+    const valueFor = (x) => ({ name: q, value: v, key }) => {
       if (v?.what === 'Array') return q === 'code' ? asm(one.program) : [...LIST];
-      return isInput(f) ? x[f[2][1]] : v;
+      return key !== undefined && v === recorded[key] ? x[key] : v;
     }; // prettier-ignore
     for (const x of [recorded, ...others]) {
       const expected = result(script(one, x));
@@ -127,10 +125,10 @@ test('a handler that a method replaces, where the input says which one', { skip 
   const [recorded, other] = [[2, 1], [3, 0]]; // prettier-ignore
   assert.notEqual(result(replacing(recorded)), result(replacing([2, 0])));
   const [records] = await traceOf(replacing(recorded));
-  const choice = await chooseVm(records, resultOf);
-  const { state } = readingOf(choice);
+  const vm = await vmOf(records);
+  const { state } = vm.reading;
   if (!PROMISES.includes(state)) return t.skip(`nothing was tested, its state is ${state}`);
-  const { code, params } = decompile(choice.chosen.lifted, choice.chosen.explained);
+  const { code, params } = programOf(vm);
   const isStop = { isStop: true };
   const stop = (why) => {
     throw Object.assign(new Error(why), isStop);
@@ -139,8 +137,8 @@ test('a handler that a method replaces, where the input says which one', { skip 
   // The list of the handlers holds functions, and the program may only move them.
   const held = Array.from({ length: 9 }, () => () => {});
   const isHandlers = ({ value: v }) => v?.what === 'Array' && Number(v.about) === held.length;
-  const isEntry = ({ f, value }) => f?.[0] === 'cell' && f[2][0] === 'num' && typeof value === 'number';
-  const plain = (q) => (isEntry(q) ? other[q.f[2][1]] : q.value); // The program can take the entries one by one
+  const isEntry = ({ key, value }) => key !== undefined && typeof value === 'number';
+  const plain = (q) => (isEntry(q) ? other[q.key] : q.value); // The program can take the entries one by one
   const args = params.map((q) => (q.value?.what !== 'Array' ? plain(q) : isHandlers(q) ? [...held] : [...other]));
   try {
     assert.equal(run(...args), result(replacing(other)), code);

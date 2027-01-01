@@ -3,10 +3,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import vm from 'node:vm';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { decompile } from '../src/decompile.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
+import { programOf, vmOf } from './analysis.js';
 import { skip } from './hook.js';
 
 const HASH = `function hash(s) { let h = 2166136261 | 0; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
@@ -55,9 +53,8 @@ const INPUTS = [[1, 3], [2, 9], [9, 4], [14, 77]]; // prettier-ignore
 
 const read = async (source, call) => {
   const [records] = await traceOf(`${source} ${call}`);
-  const choice = await chooseVm(records, resultOf);
-  assert.ok(choice.chosen, JSON.stringify(readingOf(choice)));
-  return { reading: readingOf(choice), ...decompile(choice.chosen.lifted, choice.chosen.explained) };
+  const found = await vmOf(records);
+  return { reading: found.reading, ...programOf(found) };
 };
 
 for (const [name, form] of Object.entries(FORMS))
