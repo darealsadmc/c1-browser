@@ -24,8 +24,11 @@ const OTHERS = [
   ['run(0, [6, 11])', 'run(0, [3, 8])'],
   ['([0])', '([7,1,300])'],
 ];
-const otherOf = (script, n) => {
-  const changed = OTHERS.reduce((all, [from, to]) => all.replace(from, to), script);
+// A program that jumps to where its input says ends with few inputs.
+const ofJumps = [['([0])', '([1])']];
+const otherOf = (script, n, name) => {
+  const others = `${name}`.startsWith('chosen/') ? ofJumps : OTHERS;
+  const changed = others.reduce((all, [from, to]) => all.replace(from, to), script);
   return n % 3 ? changed : `(() => [${n}])();\n${changed}`;
 };
 /** Whether there is a VM in both */
@@ -52,7 +55,7 @@ async function compare(script, second, name, most = Infinity) {
 test('random programs', { skip }, async (t) => {
   let found = 0;
   for (const [n, [seed, name, script]] of [...scripts()].entries())
-    if (script && isAsked(n, name)) found += Number(await compare(script, otherOf(script, seed), name));
+    if (script && isAsked(n, name)) found += Number(await compare(script, otherOf(script, seed, name), name));
   t.diagnostic(`${found} pairs, ${str(SEEN)}`);
   assert.ok(found > 0, 'no program was a VM');
 });
