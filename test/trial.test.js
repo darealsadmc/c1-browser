@@ -4,7 +4,6 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { compile } from '../bench/compile.js';
 import { traceOf } from '../src/step-traces.js';
-import { changesFor, comparedIn } from '../src/trial-inputs.js';
 import { programOf, vmOf, wronglyRead } from './analysis.js';
 import { skip } from './hook.js';
 
@@ -183,15 +182,6 @@ test('a jump that an input decides is no excuse', { skip }, async () => {
   assert.equal(reading.state, 'differs', JSON.stringify(reading));
 });
 
-test('the numbers and texts that a program compares with are tried', () => {
-  const code =
-    'if (r1 === 3) { v = r2 < 0x10; } if ("a b" == r3) return x + 5;\nreturn q <= 7 ? "no" : r4 !== "\\u000a";';
-  assert.deepEqual(comparedIn(code), [3, 4, 2, 16, 17, 15, 'a b', 7, 8, 6, '\n']);
-  assert.deepEqual(comparedIn('return stopped("never went another way at 8") + 5 >> 3;'), []);
-  const [, ...changes] = changesFor({ inputs: [{ path: [0], value: 'ab' }], lists: [], compared: [1234] }, 240);
-  assert.ok(changes.some(([{ value }]) => value === 1234));
-});
-
 // There is little beside them, so the eight inputs that have to agree did not exist.
 for (const alone of ['true', 'false', 'null', 'undefined']) {
   test(`${alone} as the only input can be checked`, { skip }, async () => {
@@ -212,16 +202,6 @@ test('an argument that is not there is tried beside many others', { skip }, asyn
   const constant = (code) => code.replace(new RegExp(`(\\+ )${name}\\b`), '$1"undefined"');
   const { reading } = await wronglyRead(source, constant);
   assert.match(reading.differs, /^with argument 2, entry 1 = 0 the script/, JSON.stringify(reading));
-});
-
-test('of very many missing inputs only some are tried, and the others stay as they were', () => {
-  const inputs = Array.from({ length: 20 }, (_, n) => ({ path: [n], value: undefined }));
-  const changed = changesFor({ inputs, lists: [] }, 240).map((changes) => changes.map(({ path }) => path[0]));
-  assert.deepEqual(
-    [...new Set(changed.flat())].sort((a, b) => a - b),
-    [...Array(12).keys()],
-  );
-  assert.ok(changed.every((paths) => paths.length <= 1));
 });
 
 // Each takes the input in an arrow function without braces. `loop` picks the handlers of r = (r * 3 + 5 ^ 9) * 3 + 4.

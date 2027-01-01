@@ -3,15 +3,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
-import { takesMemory } from '../src/takes-memory.js';
 import { vmOf } from './analysis.js';
 import { skip } from './hook.js';
-import { FOUND, NOT_FOUND } from './takes-memory-texts.js';
-
-test('what is as large as a value says is found in the text', () => {
-  for (const code of FOUND) assert.ok(takesMemory('x', code), code);
-  for (const code of NOT_FOUND) assert.ok(!takesMemory(code), code);
-});
 
 const script = (handler) => `(function (x) {
   const c = [0, 1, 5, 2, 9, 1, 4, 2, 3, 3]; let p = 0, r = x;

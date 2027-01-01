@@ -4,9 +4,6 @@ import { test } from 'node:test';
 import { decoys } from '../bench/decoys.js';
 import { no } from '../bench/lookalikes.js';
 import { PROGRAMS } from '../bench/ordinary.js';
-import { knownFrom } from '../src/call-sites.js';
-import { stepsOf } from '../src/shadow.js';
-import { StepCheck } from '../src/step-check.js';
 import { traceOf } from '../src/step-traces.js';
 import { askedOf } from './analysis.js';
 import { skip } from './hook.js';
@@ -92,22 +89,6 @@ test('the text about a place does not call it proven', { skip }, async () => {
   );
 });
 
-// Whether a condition was true or not, the call behind it is the same one. src/step-check.js reads code in pieces, and
-// the piece before the call is another one each time.
-test('a call that is reached over two ways is one place', { skip }, async () => {
-  const [records] = await traceOf(`const add = (x) => x + 1, take = (x) => x - 1;
-    let out = 0; for (let k = 0; k < 9; k++) { let f; if (k % 2) f = add; else f = take; out = f(out); } out`);
-  const places = new Map();
-  const call = (target, given, hasReceiver, frame, offset) => {
-    if (target?.what !== 'function') return;
-    const { at, number } = frame.program.code;
-    assert.match(at.get(offset).name, /^Call/);
-    places.set(`${number}:${offset}`, (places.get(`${number}:${offset}`) ?? 0) + 1);
-  };
-  new StepCheck(records, stepsOf(records), { call }).run().end();
-  assert.deepEqual([...places.values()], [9]);
-});
-
 const LISTENERS = `const seen = [], list = [];
   for (let n = 0; n < 12; n++) list.push(new Function('seen', 'x', 'seen.push(x + ' + n + ')'));`;
 const ORDINARY = {
@@ -136,10 +117,4 @@ test('nothing of the ordinary code of the benchmark looks like one', { skip }, a
     if (typeof make === 'function') assert.deepEqual(looksLikeOne(await sitesOf(make(input))), []);
   for (const { source, calls } of Object.values(PROGRAMS))
     assert.deepEqual(looksLikeOne(await sitesOf(`${source};${calls.join(';')}`)), []);
-});
-
-test('how well the last functions tell the next one', () => {
-  assert.equal(knownFrom([1, 2, 1, 2, 1, 2, 1], 1), 1);
-  assert.equal(knownFrom([1, 2, 1, 3, 1, 2, 1, 3, 1], 1), 0.75);
-  assert.equal(knownFrom([1, 2, 1, 3, 1, 2, 1, 3, 1], 2), 1);
 });

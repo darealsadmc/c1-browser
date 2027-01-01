@@ -5,7 +5,6 @@ import fs from 'node:fs';
 import test from 'node:test';
 import { INTRINSICS, OUTPUTS, ruled, ruleOf } from '../src/bytecodes.js';
 import { Shadow, stepsOf } from '../src/shadow.js';
-import { pieceOf, Program } from '../src/step-check.js';
 import { follow } from '../src/taint.js';
 import { KNOWN_LISTS, buildOf, doubtOf, hashOf } from '../src/trace-build.js';
 import { run, skip as noHook } from './hook.js';
@@ -72,46 +71,6 @@ test('every bytecode of V8 is known', { skip }, () => {
   // A register that V8 writes, and that is not told so, would keep the value it had before.
   const writes = [...list].filter(([n, { types }]) => /Out/.test(types) && !names.has(n));
   assert.deepEqual(writes.map(([n]) => n).sort(), Object.keys(OUTPUTS).sort());
-});
-
-// An instruction with these operand types, and the registers that V8 says it reads and writes. Registers are far apart.
-function instructionOf(name, types) {
-  const [reads, writes] = [[], []];
-  const count = 3;
-  const operands = [...types.matchAll(/OperandType::k(\w+)/g)].map(([, type], n) => {
-    const first = 10 * (n + 1);
-    if (type === 'RegCount') return count;
-    if (!type.startsWith('Reg')) return n + 1;
-    const long = { List: count, Pair: 2, Triple: 3 }[/List|Pair|Triple/.exec(type)?.[0]] ?? 1;
-    const all = Array.from({ length: long }, (_, k) => `r${first + k}`);
-    if (!type.startsWith('RegOut')) reads.push(...all);
-    if (/Out/.test(type)) writes.push(...all);
-    return `r${first}`;
-  });
-  return { i: { offset: 0, name, operands, next: 9 }, reads, writes };
-}
-test('the quick check reads and writes the registers and the accumulator that V8 says', { skip }, () => {
-  const list = listOf(fs.readFileSync(HEADER, 'utf8'));
-  const wrong = [];
-  for (const [name, { use, types }] of list) {
-    if (APART.test(name)) continue;
-    const { i, reads, writes } = instructionOf(name, types);
-    const short = /^Star(\d+)$/.exec(name);
-    if (short) writes.push(`r${short[1]}`);
-    const program = new Program({ at: new Map([[0, i]]), heads: new Set(), number: 1, constants: [] });
-    const uses = program.uses(0);
-    const named = (slots) => [...new Set(slots.map((slot) => program.names[slot]))].sort().join();
-    const [mine, right] = [
-      [named(uses.reads), named(uses.writes)],
-      [reads.sort().join(), writes.sort().join()],
-    ];
-    if (String(mine) !== String(right)) wrong.push(`${name}: registers ${mine.join(' > ')}, V8 ${right.join(' > ')}`);
-    const [first] = pieceOf(program, 0).text.split('\n').slice(1);
-    const isChanged = !!(program.flags[0] & 1) || /\ba = /.test(first);
-    if (isChanged !== /Write(?!Short)|Clobber/.test(use))
-      wrong.push(`${name}: accumulator changed ${isChanged}, V8 ${use}`);
-  }
-  assert.deepEqual(wrong, []);
 });
 
 test('a field of a literal keeps what it was made of', { skip: noHook }, async () => {

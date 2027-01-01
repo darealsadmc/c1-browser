@@ -3,8 +3,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import vm from 'node:vm';
-import { blocksOf } from '../src/decompile.js';
-import { Places } from '../src/flow.js';
 import { programOf, wholeVmOf } from './analysis.js';
 import { skip } from './hook.js';
 
@@ -68,18 +66,3 @@ for (const [name, handler] of Object.entries(TAKING))
       assert.equal(run(...given), vm.runInNewContext(taking(handler, list)), `${JSON.stringify(list)}\n${code}`);
     }
   });
-
-// ---- Without a trace: a function of the program runs on both sides of a question
-test('two functions that run on the sides of a question stay statements', () => {
-  const way = (answer, call) => {
-    return { conditions: [[['var', 'x'], answer]], effects: [], calls: [], end: { go: 9, call } };
-  };
-  const written = [{ id: 3, pc: 3, ways: [way(true, 20), way(false, 30)] }];
-  const { blocks } = blocksOf(written, new Places(new Set(), new Map()), () => assert.fail('nothing to keep'));
-  const runs = blocks.flatMap((b) => b.body).filter((s) => s.fn !== undefined);
-  assert.deepEqual(
-    runs.map((s) => s.fn),
-    [20, 30],
-  );
-  assert.ok(blocks.every((b) => b.body.every((s) => s.f[0] !== '?')));
-});

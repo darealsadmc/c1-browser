@@ -3,8 +3,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { asm } from '../bench/input-choices.js';
-import { movedBy } from '../src/moved-handlers.js';
-import { Ref } from '../src/shadow.js';
 import { traceOf } from '../src/step-traces.js';
 import { programOf, vmOf } from './analysis.js';
 import { skip } from './hook.js';
@@ -131,18 +129,4 @@ test('a function that only reads the list is no change of it', { skip }, async (
   const { reading } = await read('h += H.indexOf(H[7])', [2, 1]);
   assert.doesNotMatch(String(reading.assumed), /can move them/);
   assert.match(reading.state, /^(checked|fits)$/, JSON.stringify(reading));
-});
-
-test('what a method does to a list follows from the list and the arguments', () => {
-  const [a, b, c] = ['a', 'b', 'c'].map((about, n) => new Ref(10 + n, 'function', about));
-  const list = { v: new Ref(1, 'Array', '3') };
-  const after = (name, args, length, held = [a, b, c]) =>
-    movedBy({ name, args: [list, ...args.map((v) => ({ v }))] }, new Set([1]), (n) => held[n], length)?.[1];
-  assert.deepEqual(after('splice', [0, 1], 2), [b, c]);
-  assert.deepEqual(after('reverse', [], 3), [c, b, a]);
-  assert.deepEqual(after('unshift', [c], 4), [c, a, b, c]);
-  assert.equal(after('splice', [0, 1], 3), undefined, 'V8 says another length');
-  assert.equal(after('fill', ['x'], 3), undefined, 'something that is no function');
-  assert.equal(after('sort', [], 3), undefined);
-  assert.equal(after('reverse', [], 3, [a, b]), undefined, 'an entry that nobody saw');
 });

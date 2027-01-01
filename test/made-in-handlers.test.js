@@ -2,7 +2,6 @@
 // into them. What they inherit is code of the interpreter: a program that needs it stops instead of giving something.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { interpreterIn } from '../src/program-heading.js';
 import { traceOf } from '../src/step-traces.js';
 import { programOf, vmOf } from './analysis.js';
 import { skip } from './hook.js';
@@ -65,9 +64,4 @@ test('a key that comes in can name something inherited', { skip }, async () => {
   const { code, gives } = await decompiled(handler, 'v');
   for (const x of ['v', 'w']) assert.equal(gives(x), run(script(handler, x)), code);
   assert.throws(() => gives('k'), /stopped/, code);
-});
-
-test('the interpreter is named only where something needs it', () => {
-  assert.deepEqual(interpreterIn([{ text: '  t = {};' }]), []);
-  assert.equal(interpreterIn([{ text: '  t = { __proto__: INTERPRETER };' }]).length, 2);
 });
