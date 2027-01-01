@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { traceOf } from '../src/step-traces.js';
-import { skip } from './core.js';
+import { answersOf, skip } from './core.js';
 import { liftOfCore } from './whole-lifts.js';
 
 const scriptOf = ([made, gives], x) => `(function (x) {
@@ -94,3 +94,24 @@ for (const made of ['`${x}`', '`a${x}b`', '-`${x}`', '`${x}`.length', 'Number(`$
   test(`${made} is not said by the code`, { skip }, async () => assert.deepEqual(await saidOf(made), []));
 for (const made of ['`${6}`', '-`${6}`', '`a${6}b`.length'])
   test(`${made} is said by the code`, { skip }, async () => assert.ok((await saidOf(made)).includes('said')));
+
+// #623: `a[0] = x; h += Array.from(a)[0]` in one instruction. The copy is made behind the write.
+const copies = {
+  'Array.from(a)': ['call', 'from', ['var', 's2.Array'], ['var', 'a']],
+  'Uint8Array.from(a)': ['call', 'from', ['var', 's2.Uint8Array'], ['var', 'a']],
+  'a.slice()': ['call', 'slice', ['var', 'a']],
+};
+for (const [name, copy] of Object.entries(copies))
+  test(`${name} stands behind what was written into the list`, { skip }, () => {
+    const write = [
+      ['cell', ['var', 'a'], ['num', 0]],
+      ['var', 'x'],
+    ];
+    const read = [
+      ['var', 'h'],
+      ['+', ['var', 'h'], ['cell', copy, ['num', 0]]],
+    ];
+    const line = { entry: 0, functions: [], effects: [write, read] };
+    const [{ order }] = answersOf('flow', [line], { C1_REPAIRED: '1' });
+    assert.deepEqual(order, [write, read]);
+  });
