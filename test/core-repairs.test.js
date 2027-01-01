@@ -7,7 +7,7 @@ import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
 import { answersOf, skip } from './built-core.js';
 import { KINDS } from './one-instruction.js';
-import { liftOfCore } from './whole-lifts.js';
+import { liftOfCore } from './lift-of-core.js';
 
 const scriptOf = ([made, gives], x) => `(function (x) {
   const make = (v) => [v, 5];

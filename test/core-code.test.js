@@ -13,7 +13,8 @@ import { skip } from './built-core.js';
 import { scripts } from './random-lifts.js';
 import { codeOf, sourcesOf } from './told-code.js';
 import { handlersOf } from './walk-programs.js';
-import { asked, differences } from './whole-lifts.js';
+import { asked } from './lift-of-core.js';
+import { differences } from './whole-lifts.js';
 
 const MOST = 150_000; // Bytes of the steps in a trace that is not named here
 const LARGER = ['eval/fnv1a', 'blind/checksum', 'text/crc32'];
