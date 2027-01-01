@@ -5,6 +5,7 @@ use super::at::{whole, At, Target, Thing, Together, Touched, MOST_FILLED};
 use super::bytes::{Entry, Found, Kind, View};
 use super::lists::{cut_place, place_in};
 use super::names::{places, Facts};
+use super::parts::{Kid, Way};
 use super::sets::Set;
 use super::store::{Label, Of, What};
 use crate::value::Val;
@@ -463,6 +464,7 @@ impl At<'_, '_, '_> {
         let count = text.encode_utf16().count();
         let is_bytes = count == bytes.len() && bytes.iter().any(|byte| *byte > 127);
         let mut letters = Vec::with_capacity(count);
+        let mut kids: Vec<Kid> = Vec::new();
         let mut at = 0;
         for char in text.chars() {
             let size = if is_bytes { 1 } else { char.len_utf8() };
@@ -471,6 +473,9 @@ impl At<'_, '_, '_> {
                 let own = self.sources(*of);
                 from = self.union(from, own);
             }
+            if self.t.wanted.keeps() {
+                self.add_kid(&mut kids, content.nodes[at], letters.len(), char.len_utf16());
+            }
             at += size;
             letters.extend(std::iter::repeat_n(from, char.len_utf16()));
         }
@@ -478,7 +483,33 @@ impl At<'_, '_, '_> {
         let args = content.nodes.iter().flatten().copied().collect();
         let of = self.t.store.add(What::Made(Label::Bytes), args, v);
         self.t.notes.letters.insert(of, Rc::from(letters));
+        if self.t.wanted.keeps() {
+            self.t.notes.kids.insert(of, kids.into());
+        }
         Some(Told { of, is_bytes })
+    }
+    /// Adds one letter to a list of pieces. Letters that follow each other are one piece.
+    fn add_kid(&self, kids: &mut Vec<Kid>, of: Option<Of>, start: usize, size: usize) {
+        let Some(of) = of else { return };
+        let (node, way) = match self.own(of) {
+            Some(What::Part(at)) => (self.args(of)[0], Way::By(at as usize)),
+            _ => (of, Way::By(0)),
+        };
+        let end = start + size;
+        if let Some(last) = kids.last_mut().filter(|last| last.node == Some(node) && last.end == start) {
+            // Letters of one value that is no part of a text all stand for that value.
+            let goes_on = match (&last.way, &way) {
+                (Way::By(from), Way::By(at)) if matches!(self.own(of), Some(What::Part(_))) => {
+                    from + (start - last.start) == *at
+                }
+                _ => true,
+            };
+            if goes_on {
+                last.end = end;
+                return;
+            }
+        }
+        kids.push(Kid { node: Some(node), start, end, way, put: None });
     }
     /// Something went into bytes that several objects share. No source is in every one of them any more.
     pub fn mark(&mut self, id: Holder, node: Of, is_new: bool) {

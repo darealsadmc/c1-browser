@@ -1,6 +1,7 @@
 //! What src/taint.js keeps while it hears the walk, and what is asked about values and nodes everywhere here.
 
 use super::bytes::{BufferId, Bytes, View};
+use super::hand::Wanted;
 use super::lists::{self, Known, Lists};
 use super::names::Facts;
 use super::ordered::Ordered;
@@ -137,6 +138,8 @@ pub(super) struct Running {
     pub back: Option<Back>,
     /// A function of the script ran for this bytecode.
     pub ran: bool,
+    /// Which run of a function this is, if anybody asks who put something somewhere
+    pub run: Option<u32>,
     /// Of `new Promise(run)` that goes on
     pub promise: Option<promises::State>,
     /// Where replace() finds something, for the call that goes on
@@ -179,6 +182,8 @@ pub(super) struct Notes {
     pub targets: Table<N, Rc<Target>>,
     /// The sources of each letter of a text
     pub letters: Table<Of, Rc<[Set]>>,
+    /// What a text was put together of, if anybody asks
+    pub kids: Table<Of, Rc<[super::parts::Kid]>>,
     /// Where each letter begins that `for of` gives
     pub starts: Table<Of, Rc<[u32]>>,
 }
@@ -243,12 +248,21 @@ pub struct Taint {
     /// Searches with a pattern that neither the core knows nor its host
     pub(super) refused: u64,
     pub(super) most: usize,
-    pub(super) wanted: super::hand::Wanted,
+    /// Who is asked about each text that is handed out, and what came of it
+    pub(super) wanted: Wanted,
+    pub(super) found: Vec<super::hand::Found>,
+    pub(super) origins: Vec<Vec<super::origins::Origin>>,
+    /// The same calculation goes through several functions of the browser on its way out.
+    pub(super) asked: Table<Of, (Vec<u16>, usize)>,
+    pub(super) runs: super::origins::Runs,
+    /// The step in which the script wrote a field, or without a name in which it made the object
+    pub(super) written: Table<(Holder, Option<Key>), u64>,
+    pub(super) vm: Option<super::vm::Vm>,
     pub(super) finds: Finder,
 }
 
 impl Taint {
-    pub fn new(s: &mut State, most: usize, wanted: super::hand::Wanted, finds: Finder) -> Self {
+    pub fn new(s: &mut State, most: usize, wanted: Wanted, mut vm: Option<super::vm::Vm>, finds: Finder) -> Self {
         let mut store = Store::default();
         let constant = store.add(What::Fixed(Set::EMPTY), Vec::new(), Val::Other);
         let mut source = |what: &str| {
@@ -258,6 +272,9 @@ impl Taint {
         let some_object = source("unknown: a field of an object");
         let some_function = source("unknown: a function");
         let stopped_name = store.sets.name(&units("unknown: stopped, more sources may exist"));
+        if let Some(vm) = &mut vm {
+            vm.name = store.sets.name(&units("the VM"));
+        }
         let code = s.code;
         let codes: Vec<_> = code.functions.iter().map(|function| s.words.of(&function.about)).collect();
         let by_name = codes.iter().enumerate().map(|(n, word)| (*word, n as u32)).collect();
@@ -318,6 +335,12 @@ impl Taint {
             refused: 0,
             most,
             wanted,
+            found: Vec::new(),
+            origins: Vec::new(),
+            asked: Table::default(),
+            runs: Default::default(),
+            written: Table::default(),
+            vm,
             finds,
         }
     }
@@ -382,6 +405,11 @@ impl Taint {
                 self.store.mark(of, left);
             }
         }
+        if let Some(kids) = self.notes.kids.get(&Of::walk(n)) {
+            for of in kids.iter().filter_map(|kid| kid.node) {
+                self.store.mark(of, left);
+            }
+        }
         if let Some(target) = targets.get(&n) {
             for of in target.given.iter().chain(&target.receiver) {
                 self.store.mark(*of, left);
@@ -391,8 +419,22 @@ impl Taint {
     pub(super) fn swept(&mut self, s: &State) {
         let nodes = &s.nodes;
         let is_free = |n: &N| nodes.get(*n).op == Op::Free;
-        let Notes { when, told, step, flags, by, stands_for, plain, back, answers, got, targets, letters, starts } =
-            &mut self.notes;
+        let Notes {
+            when,
+            told,
+            step,
+            flags,
+            by,
+            stands_for,
+            plain,
+            back,
+            answers,
+            got,
+            targets,
+            letters,
+            kids,
+            starts,
+        } = &mut self.notes;
         when.swept(nodes);
         step.swept(nodes);
         flags.swept(nodes);
@@ -407,6 +449,8 @@ impl Taint {
         let is_there = |of: &Of| of.in_walk().map_or_else(|| store.is_marked(*of), |n| !is_free(&n));
         told.retain(|of, _| is_there(of));
         letters.retain(|of, _| is_there(of));
+        kids.retain(|of, _| is_there(of));
+        self.asked.retain(|of, _| is_there(of));
         starts.retain(|of, _| is_there(of));
         self.joined.retain(|_, of| is_there(of));
         let letters = letters.values().flat_map(|all| all.iter().copied());
@@ -414,7 +458,8 @@ impl Taint {
         let backs = backs.flat_map(|back| [Some(back.from), back.sure].into_iter().flatten());
         let sure = self.together.iter().filter_map(|one| one.sure);
         let handed = self.handed.iter().flat_map(|one| one.pieces.iter().map(|piece| piece.from));
-        let sets: Vec<_> = letters.chain(backs).chain(sure).chain(handed).collect();
+        let origins = self.origins.iter().flatten().filter_map(|one| one.sources);
+        let sets: Vec<_> = letters.chain(backs).chain(sure).chain(handed).chain(origins).collect();
         self.store.swept(nodes, sets);
     }
     pub(super) fn aliased(&self, node: &Node) -> Option<Of> {

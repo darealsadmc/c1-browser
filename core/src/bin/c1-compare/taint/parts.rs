@@ -40,7 +40,7 @@ impl Made {
         };
         if what == "text" {
             let from = given[1].list().unwrap_or(&[]).iter().map(|one| self.set(one)).collect::<Told<Vec<_>>>()?;
-            return Ok(Some(Part { text: units(0)?, from }));
+            return Ok(Some(Part { text: units(0)?, from, ..Part::default() }));
         }
         if what == "join" {
             let parts: Option<Vec<_>> = given.iter().map(|one| self.part(one)).collect();

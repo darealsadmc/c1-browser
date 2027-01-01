@@ -6,7 +6,10 @@ import './core.js'; // Says where the core lies
 const byName = ([a], [b]) => (a < b ? -1 : a > b ? 1 : 0);
 
 export function fromCore(records, wanted, most) {
-  const said = followFrom(records, { wanted, most });
+  const those = new Set(wanted);
+  let n = 0;
+  const asks = ({ isConstant }) => (!isConstant && those.has(n++) ? [] : null);
+  const said = followFrom(records, { asks: wanted && asks, most });
   assert.ok(said, 'the core gave no answer');
   assert.equal(said.refused, 0, 'patterns that nobody could read');
   return said;
@@ -17,7 +20,7 @@ export function told({ handed, read, calls, steps, stopped, odd, ended, unhandle
     ended: ended !== undefined,
     unhandled: Object.entries(unhandled).sort(byName),
     unwatched: [...unwatched].sort(byName),
-    handed: handed.map(({ pieces, isBytes = false, ...one }) => ({
+    handed: handed.map(({ pieces, isBytes = false, origins: _, ...one }) => ({
       ...one,
       isBytes,
       pieces: pieces.map(({ text, from, steps: between = null }) => ({

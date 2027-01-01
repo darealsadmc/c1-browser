@@ -177,6 +177,9 @@ impl At<'_, '_, '_> {
             if let Some(id) = self.id(out).filter(|_| self.call_name(node) == "fresh") {
                 self.t.born.insert(id);
             }
+            if let Some(id) = self.id(out).filter(|_| self.t.wanted.keeps()) {
+                self.t.written.insert((id, None), self.s.steps);
+            }
             return;
         }
         let target = self.target(n);

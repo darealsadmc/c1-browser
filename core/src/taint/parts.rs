@@ -2,31 +2,105 @@
 //! None means that it is not known how a text was made.
 
 use super::sets::{How, Note, Set, Sets};
+use super::store::Of;
 use crate::formula::text::quoted;
 use crate::regexp::RegExp;
 use crate::walk::host::NOWHERE;
+use std::rc::Rc;
 
 /// Places in one text that are looked for
 pub const MOST_FOUND: usize = 100_000;
 
-/// `from` has one entry for each unit of the text.
+/// A piece that a text was put together of
+#[derive(Clone, PartialEq, Debug)]
+pub struct Kid {
+    /// None: a constant of a literal
+    pub node: Option<Of>,
+    pub start: usize,
+    pub end: usize,
+    pub way: Way,
+    /// The step in which the script wrote it into the object or list that became the text
+    pub put: Option<u64>,
+}
+/// Which characters of a piece some of the text stand for, counted from where the piece begins there
+#[derive(Clone, PartialEq, Debug)]
+pub enum Way {
+    /// The same ones, so many further on
+    By(usize),
+    /// For each one the first of the piece and the one behind its last
+    Each(Rc<[(usize, usize)]>),
+    /// btoa and atob of a text of so many
+    ToBase64(usize),
+    FromBase64(usize),
+}
+impl Way {
+    pub fn of(&self, start: usize, end: usize) -> (usize, usize) {
+        match self {
+            Way::By(by) => (start + by, end + by),
+            Way::Each(_) if start >= end => (0, 0),
+            Way::Each(all) => (all[start].0, all[end - 1].1),
+            Way::ToBase64(length) => {
+                let place = |n: usize, in_group: [usize; 4]| (n / 4 * 3 + in_group[n % 4]).min(*length);
+                (place(start, [0, 1, 2, 2]), place(end, [0, 1, 1, 2]))
+            }
+            Way::FromBase64(length) => {
+                let letter = |n: usize| n / 3 * 4 + n % 3;
+                (letter(start), (letter(end.saturating_sub(1)) + 2).min(*length))
+            }
+        }
+    }
+}
+/// `from` has one entry for each unit of the text. The others are only there when somebody asks what texts were put
+/// together of: `node` is the value with this text, and `kids` are its pieces.
 #[derive(Clone, PartialEq, Debug, Default)]
 pub struct Part {
     pub text: Vec<u16>,
     pub from: Vec<Set>,
+    pub node: Option<Of>,
+    pub kids: Vec<Kid>,
+    pub put: Option<u64>,
 }
 impl Part {
     pub fn new(text: Vec<u16>, from: Set) -> Self {
         let from = vec![from; text.len()];
-        Part { text, from }
+        Part { text, from, ..Part::default() }
+    }
+    /// What stands for all of `whole`, letter by letter in another way
+    fn changed(whole: &Part, text: Vec<u16>, from: Vec<Set>, way: impl FnOnce() -> Way) -> Self {
+        let mut out = Part { text, from, ..Part::default() };
+        if let Some(node) = whole.node {
+            let way = way();
+            if !whole.text.is_empty() || !matches!(way, Way::Each(_)) {
+                out.kids.push(Kid { node: Some(node), start: 0, end: out.text.len(), way, put: None });
+            }
+        }
+        out
+    }
+    /// What it was put together of. One that nobody cut up is a piece itself.
+    pub fn into_kids(self) -> Vec<Kid> {
+        if self.kids.is_empty() && (self.node.is_some() || self.put.is_some()) {
+            return vec![Kid { node: self.node, start: 0, end: self.text.len(), way: Way::By(0), put: self.put }];
+        }
+        self.kids
     }
     pub fn plain(text: &str) -> Self {
         Part::new(text.encode_utf16().collect(), Set::EMPTY)
     }
     fn piece(&self, start: usize, end: usize) -> Self {
-        Part { text: self.text[start..end].to_vec(), from: self.from[start..end].to_vec() }
+        Part { text: self.text[start..end].to_vec(), from: self.from[start..end].to_vec(), ..Part::default() }
     }
-    fn push(&mut self, part: &Part) {
+    pub fn push(&mut self, part: &Part) {
+        let at = self.text.len();
+        if part.kids.is_empty() && (part.node.is_some() || part.put.is_some()) {
+            let (node, put) = (part.node, part.put);
+            self.kids.push(Kid { node, start: at, end: at + part.text.len(), way: Way::By(0), put });
+        }
+        self.kids.extend(part.kids.iter().map(|kid| Kid {
+            start: at + kid.start,
+            end: at + kid.end,
+            put: part.put.or(kid.put),
+            ..kid.clone()
+        }));
         self.text.extend(&part.text);
         self.from.extend(&part.from);
     }
@@ -81,16 +155,19 @@ pub fn cut(from: &[Set], start: f64, end: f64, sets: &mut Sets) -> Vec<Set> {
 // ---- Letter by letter
 /// Changes each letter by itself, both halves of a pair together. One can become several. None when `change` says so
 pub fn letterwise(part: &Part, mut change: impl FnMut(&[u16]) -> Option<Vec<u16>>) -> Option<Part> {
-    let mut out = Part::default();
+    let (mut text, mut from, mut places) = (Vec::new(), Vec::new(), Vec::new());
     let mut at = 0;
     for letter in char::decode_utf16(part.text.iter().copied()) {
         let end = at + letter.map_or(1, char::len_utf16);
         let made = change(&part.text[at..end])?;
-        out.from.extend(std::iter::repeat_n(part.from[at], made.len()));
-        out.text.extend(made);
+        from.extend(std::iter::repeat_n(part.from[at], made.len()));
+        if part.node.is_some() {
+            places.extend(std::iter::repeat_n((at, end), made.len()));
+        }
+        text.extend(made);
         at = end;
     }
-    Some(out)
+    Some(Part::changed(part, text, from, || Way::Each(places.into())))
 }
 fn units(text: impl IntoIterator<Item = char>) -> Vec<u16> {
     text.into_iter().collect::<String>().encode_utf16().collect()
@@ -134,10 +211,12 @@ fn byte_at(text: &[u16], at: usize) -> Option<u8> {
 pub fn unescaped(part: &Part, is_whole: bool, sets: &mut Sets) -> Option<Part> {
     let text = &part.text;
     let mut out = Part::default();
+    let mut places = Vec::new();
     let mut at = 0;
     while at < text.len() {
         if text[at] != u16::from(b'%') {
             out.push(&part.piece(at, at + 1));
+            places.push((at, at + 1));
             at += 1;
             continue;
         }
@@ -153,10 +232,11 @@ pub fn unescaped(part: &Part, is_whole: bool, sets: &mut Sets) -> Option<Part> {
         let end = at + 3 * count;
         let from = part.from[at..end].iter().fold(Set::EMPTY, |all, one| sets.union(all, *one));
         let made = if is_whole && RESERVED.contains(letter) { text[at..end].to_vec() } else { units([letter]) };
+        places.extend(std::iter::repeat_n((at, end), made.len()));
         out.push(&Part::new(made, from));
         at = end;
     }
-    Some(out)
+    Some(Part::changed(part, out.text, out.from, || Way::Each(places.into())))
 }
 
 // ---- btoa and atob
@@ -191,14 +271,14 @@ pub fn to_base64(part: &Part, sets: &mut Sets) -> Option<Part> {
             });
         }
     }
-    Some(out)
+    Some(Part::changed(part, out.text, out.from, || Way::ToBase64(part.text.len())))
 }
 /// atob: three bytes for four letters, each made of two of them. One of the two can hold bits of the next byte. What is
 /// known of them is used. Of other letters nobody knows it, then a byte has for sure only what cannot be of a neighbour:
 /// the first and the last of three have a letter of their own, the one between them has not. `is_one`: the text came in
 /// one piece, so each of its letters stands for all of it.
 pub fn from_base64(part: &Part, is_one: bool, sets: &mut Sets) -> Option<Part> {
-    let Part { text, from } = part;
+    let Part { text, from, .. } = part;
     let ends = |sign: u8| text.last() == Some(&sign.into());
     let signs =
         if text.len() % 4 == 0 && ends(b'=') { 1 + usize::from(text[text.len() - 2] == u16::from(b'=')) } else { 0 };
@@ -216,7 +296,7 @@ pub fn from_base64(part: &Part, is_one: bool, sets: &mut Sets) -> Option<Part> {
         let last = bits_of(from, at + 1, false, is_one, sets);
         out.from.push(sets.union(first, last));
     }
-    Some(out)
+    Some(Part::changed(part, out.text, out.from, || Way::FromBase64(text.len())))
 }
 /// What the last bits of a letter are made of, or its first ones
 fn bits_of(from: &[Set], n: usize, is_low: bool, is_one: bool, sets: &mut Sets) -> Set {
@@ -333,11 +413,14 @@ pub fn replaced(
 pub fn part_of(of: &Part, start: usize, end: usize, sets: &mut Sets) -> Part {
     let from = cut(&of.from, start as f64, end as f64, sets);
     let (start, end) = range(of.text.len(), start as f64, end as f64);
-    Part { text: of.text[start..end].to_vec(), from }
+    Part::changed(of, of.text[start..end].to_vec(), from, || Way::By(start))
 }
 /// What a text such as `$1-$&` stands for in one place of `of`, or None for the rarer signs
 pub fn written(by: &Part, place: &Place, of: &Part, sets: &mut Sets) -> Option<Part> {
     let sign = |at: usize| by.text.get(at).and_then(|unit| char::from_u32((*unit).into()));
+    if !by.text.contains(&u16::from(b'$')) {
+        return Some(by.clone());
+    }
     let mut out = Part::default();
     let mut at = 0;
     while at < by.text.len() {

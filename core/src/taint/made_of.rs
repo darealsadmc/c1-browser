@@ -19,6 +19,9 @@ impl Graph for At<'_, '_, '_> {
         self.letter_at(of)
     }
     fn inputs(&mut self, of: Of) -> Inputs {
+        if self.is_vm(of) {
+            return Vec::new();
+        }
         let real = self.real(of);
         if real != of {
             return vec![(real, Input::Value)];
@@ -53,6 +56,9 @@ fn values(all: impl IntoIterator<Item = Of>) -> Inputs {
 impl At<'_, '_, '_> {
     /// The name of what the browser told here, if this is such a place
     pub fn name_told(&mut self, of: Of) -> Option<Name> {
+        if self.is_vm(of) {
+            return self.t.vm.as_ref().map(|vm| vm.name);
+        }
         if let Some(What::Source(name)) = self.own(of) {
             return (self.real(of) == of).then_some(name);
         }

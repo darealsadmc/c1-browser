@@ -23,7 +23,9 @@ one of these files changes, the Rust file beside it has to follow, and this tabl
 | `taint/bytes.rs` | `src/taint-bytes.js` | the commit that adds this line |
 | `taint/lists.rs`, `ordered.rs` | `src/taint-lists.js` | the commit that adds this line |
 | `taint/names.rs`, `promises.rs`, `parts.rs` | `src/taint-names.js`, `src/taint-promises.js`, `src/text-parts.js` | the commit that adds this line |
-| the others in `taint/` | the rest of `src/taint.js`, without what only those need who watch | the commit that adds this line |
+| the others in `taint/` | the rest of `src/taint.js`, without `explain` and `targetOf`, which `src/source-slice.js` uses | the commit that adds this line |
+| `taint/origins.rs` | `src/put-by.js`, and `textIn`, `readsIn` and `kidsOf` of `src/taint.js` | the commit that adds this line |
+| `taint/vm.rs` | `Makers` of `src/sent-by-caller.js` and how it watches | the commit that adds this line |
 
 `src/bytecodes.js`, `src/literal-contents.js` and `src/standard.js` are not written again: `src/core.js` puts what they
 say into the tables that the core reads.
@@ -37,7 +39,9 @@ One place turns the first into the second, where `src/lift.js` has `formulaOf`, 
 whoever else calls them. It runs inside of the same thread as WASM: `core/wasm` is a small crate around the core that has
 the names and the pointers, `src/in-core.js` is the other side of it, and `src/core.js` writes the questions and reads the
 answers of `walk/search.rs`. `follow` of `src/taint.js` asks it in the same way, `taint/follow.rs` answers, for the verb
-`taint` and for what the page did with the values of a VM (`src/vm-sent.js`). The steps of the trace are handed over in
+`taint` and for what the page did with the values of a VM (`src/vm-sent.js`). `followInCore` is for those who want more:
+`src/payload.js` which function put each field into a text that was sent, `src/sent-by-caller.js` what the code around a
+VM sent of its values. The steps of the trace are handed over in
 pieces (`walk/host.rs`), and after each piece the walk says how far it is and asks whether to go on.
 
     cargo build --release -p c1-core-wasm --target wasm32-unknown-unknown
@@ -50,7 +54,7 @@ core. Both searches in JavaScript are there for a time only. They go when nothin
 - the rules of chrome://c1 forbid WASM until build 53 (`test/page-core.test.js` waits for it);
 - c1-core.wasm is not there, or it is of another version than `src/`;
 - `findDispatch` with `limits`, which only a test asks for, and `follow` with them;
-- `follow` for whoever watches it: `src/put-by.js`, `src/sent-by-caller.js` and `src/source-slice.js`.
+- `follow` for `src/source-slice.js`, which watches it.
 
 Where a walk is stopped or finds no room, the search for a dispatcher works out what it saw until then, as in JavaScript.
 JavaScript begins once more after it found no room, since it can collect garbage. The core does not: its memory never gets
@@ -186,8 +190,8 @@ same test asks both about every name in these lists, about parts of two names an
 38 faults were planted in the lists and patterns, and all noticed.
 
 `taint/parts.rs` takes `src/text-parts.js`: texts whose letters have sources of their own, and what `btoa`, `decodeURI`,
-`replace` and the like make of them. Where the pieces of a text stand in it (`kids`) is not taken yet: only `kidsOf`
-asks for that. In JavaScript what is known of a letter of `btoa` hangs on the map with its sources, here it is a note at
+`replace` and the like make of them. Where the pieces of a text stand in it (`kids`) is for
+`taint/origins.rs`. In JavaScript what is known of a letter of `btoa` hangs on the map with its sources, here it is a note at
 the number of the set. Patterns are searched by `core/src/regexp.rs`, and one that it does not know by the host, see
 below. 44 faults were planted in `src/text-parts.js` and 39 noticed. The five others change no answer: one
 is about the pieces, one lets a byte through that `decodeURI` refuses anyway, and three only take the shorter way.
@@ -201,8 +205,7 @@ promises that are settled with one another) changes an answer: what comes out of
 `taint/follow.rs` answers for a whole trace as `follow()` of `src/taint.js` does, with the steps of each piece. The rest of
 the class is in `at.rs`, `events.rs`, `objects.rs`, `buffers.rs`, `calls.rs`, `made_of.rs`, `letters.rs` and `hand.rs`, and
 `written.rs` reads what `JSON.stringify` wrote. `test/core-follow.test.js` compares both on traces of random programs and of
-programs written for what those do not reach, `test/engine-follow.test.js` on a page in the browser. Not taken yet: `watch`,
-`textIn`, `readsIn`, `explain` and `kidsOf`.
+programs written for what those do not reach, `test/engine-follow.test.js` on a page in the browser.
 Of the faults that can be planted in `src/taint.js` every tenth was tried on those traces and on the ones of the tests of
 following: 189 of 279 showed. The 90 others were looked at one by one. 19 stood where no program came and 24 showed in
 nothing that was compared; 42 of these 43 are noticed now. 35 are noticed by the programs in `test/core-follow-edges.js`,
@@ -210,6 +213,14 @@ each written for a place that `test/core-follow.test.js` counts: a program that 
 The other seven belong to `doubts` and to those who watch, and their own tests notice them. One place is left that nothing
 reaches: no V8 here writes the bytecode `ArrayDestructure`. 47 faults change no answer, as far as reading the code can
 tell: something else asks the same again, the value cannot occur there, or only memory and time hang on it.
+
+`taint/origins.rs` tells of each field of a text that was handed out which function put it there and which calls gave its
+readings. Which texts that is done for, and what their fields are, says the host (`Asker` of `walk/host.rs`): it is asked
+about each text at the moment it goes out, since an object can hold something else later. A host that answers nothing gets
+what was handed out, without origins. `src/deep-fields.js` finds the fields and is not taken yet. `taint/vm.rs` knows
+which values the functions of a VM made, for a lift that says which of them carry out instructions. Both were compared
+with the JavaScript from before on random programs and on VMs of `bench/compile.js`. `MOST_NODES` (200,000 values behind
+one field) and `MOST_LAYERS` (1,000 texts in each other) change an answer as they did there.
 
 BigInts are followed as all other values. `test/core-follow.test.js` compares programs with them in texts, keys, typed
 arrays and calculations, and random ones of `test/walk-programs.js`. It needs the V8 test program of build 53 for that, and
