@@ -5,8 +5,6 @@ import fs from 'node:fs';
 import { test } from 'node:test';
 import { caseNamed } from '../bench/benchmark/cases.js';
 import { unexplainedText } from '../src/against.js';
-import { chooseVm, readingOf } from '../src/candidates.js';
-import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
 import { VmDesk } from '../src/vm-desk.js';
 import { programOf, vmOf } from './analysis.js';
@@ -79,9 +77,7 @@ for (const [how, end] of Object.entries({
 test('a VM whose result the script hands on is not accused', { skip }, async () => {
   const ways = ['vm(x)', '(() => vm(x))()', '[vm(x)][0]'];
   for (const end of ways) {
-    const reading = readingOf(
-      await chooseVm((await traceOf(`${PLAIN}\n(function (x) { return ${end}; })(5)`))[0], resultOf),
-    );
+    const { reading } = await vmOf((await traceOf(`${PLAIN}\n(function (x) { return ${end}; })(5)`))[0]);
     assert.doesNotMatch(reading.why.join(), PART, end);
   }
 });

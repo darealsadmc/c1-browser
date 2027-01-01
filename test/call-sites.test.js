@@ -4,13 +4,14 @@ import { test } from 'node:test';
 import { decoys } from '../bench/decoys.js';
 import { no } from '../bench/lookalikes.js';
 import { PROGRAMS } from '../bench/ordinary.js';
-import { callSites, callSitesText, knownFrom } from '../src/call-sites.js';
+import { knownFrom } from '../src/call-sites.js';
 import { stepsOf } from '../src/shadow.js';
 import { StepCheck } from '../src/step-check.js';
 import { traceOf } from '../src/step-traces.js';
+import { askedOf } from './analysis.js';
 import { skip } from './hook.js';
 
-const sitesOf = async (source) => callSites((await traceOf(source))[0]);
+const sitesOf = async (source) => askedOf((await traceOf(source))[0], 'call sites');
 const looksLikeOne = (sites) => sites.filter((s) => s.position);
 
 // Opcodes of 5 bits and operands of 7, read bit by bit across the borders of the bytes. The position is register 39 of
@@ -86,7 +87,7 @@ test('one that reads the next opcode at the end of the round before', { skip }, 
 test('the text about a place does not call it proven', { skip }, async () => {
   const [records] = await traceOf(HIDDEN);
   assert.match(
-    callSitesText(callSites(records)),
+    askedOf(records, 'call sites text'),
     /Looks like a dispatcher by what it does, not proven: .*79 calls of 9 /,
   );
 });

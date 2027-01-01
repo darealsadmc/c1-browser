@@ -155,7 +155,10 @@ for (const opcodes of [3, 4, 5])
 // One list that the lift knows by two names. The JavaScript takes them for two lists, believes that an entry of one
 // never changes and says so. The core reads the entry.
 const TWO_NAMES = ['10/14'];
+// More than 100 conditions inside each other. The core writes them one behind the other, because WASM has a small stack
+// (`NESTED` in core/src/flow); the JavaScript does so from 1000 on.
+const DEEP = [8, 12, 20].map((n) => `confuser-vm-light/gcd/${n}`);
 test('random VMs have the same code in Rust', { skip: skip || noCore }, async (t) => {
-  await compareLifts(t, 'program', lineOf, foundIn, { more: MORE, withCopy: true, known: TWO_NAMES });
+  await compareLifts(t, 'program', lineOf, foundIn, { more: MORE, withCopy: true, known: [...TWO_NAMES, ...DEEP] });
   t.diagnostic(str(SEEN));
 });
