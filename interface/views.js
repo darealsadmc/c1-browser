@@ -52,9 +52,10 @@ const cutInFront = (name) => {
   return node;
 };
 // With what was asked for, because that is often all that differs.
-const requestName = (url) => {
+const requestName = (url, isAlone) => {
   const [name, from] = nameAndPlace(url);
-  return inOne([`${name}${/^https?:/.test(url) ? (URL.parse(url)?.search.slice(0, 300) ?? '') : ''}`, from]);
+  const asked = /^https?:/.test(url) ? (URL.parse(url)?.search.slice(0, 300) ?? '') : '';
+  return isAlone ? `${name}${asked}` : inOne([`${name}${asked}`, from]);
 };
 const narrow = (app) => app.room < 500;
 const LETTER = 7; // No letter of a table is wider
@@ -463,7 +464,7 @@ export function network(app, items) {
         {
           key: 'host',
           title: 'Host',
-          width: 'minmax(140px, 1.2fr)',
+          width: `minmax(${app.room < 1100 ? 140 : 176}px, 1.2fr)`,
           from: APART,
           value: (i) => host(i.url),
           cell: (i, name) => cutInFront(name),
@@ -473,11 +474,12 @@ export function network(app, items) {
           title: 'Path',
           width: 'minmax(0, 2fr)',
           value: pathOf,
-          apart: (i) => (app.room < APART ? requestName(i.url) : pathOf(i)),
+          apart: (i) => (app.room < APART ? requestName(i.url, narrow(app)) : pathOf(i)),
           cell: (i, name) =>
             el(
               'span',
-              { class: 'with-small' },
+              // Beside such a short name a host would only be two letters.
+              { class: 'with-small', title: narrow(app) ? i.url : undefined },
               app.smallPictures.of(i, narrow(app)),
               app.room < APART ? inTwo(name) : name,
             ),

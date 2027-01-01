@@ -1,7 +1,6 @@
 // The charts. Every value in a tooltip is also in a list or table on the page.
 import { count, el, plural } from './format.js';
 import { lengthSaid, roundUp, scaleFor, ticksFor, timeSaid } from './time-columns.js';
-import { watchSize } from './watch-size.js';
 
 const tip = document.getElementById('tip');
 export function showTip(at, ...lines) {
@@ -68,10 +67,11 @@ export class TimeColumns {
       this.#draw();
     };
     node.onkeydown = (e) => this.#key(e);
-    watchSize(node, () => {
+    // Measured at once: a press in the same picture goes by it. Only the painting waits.
+    new ResizeObserver(() => {
       this.#width = node.clientWidth;
       if (this.#data) this.set(this.#data);
-    });
+    }).observe(node);
   }
   #pressed = null;
 
