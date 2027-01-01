@@ -17,6 +17,8 @@ pub const ASSIGN: Holder = u32::MAX - 2;
 pub const SLICE: Holder = u32::MAX - 3;
 /// Those that nobody was seen writing, with a number behind it for each one of a name
 pub const BEFORE: Holder = 3 << 30;
+/// The variables of the modules, with the number of the script behind it
+pub const MODULES: Holder = BEFORE | 1 << 29;
 pub const MOST_IDS: u64 = 1 << 30;
 /// Objects that only the formulas have, with a number behind it
 pub const BOXES: Holder = 1 << 30;

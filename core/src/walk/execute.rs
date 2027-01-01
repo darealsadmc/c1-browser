@@ -5,7 +5,7 @@ use super::code::{Does, Instruction, Literal, Question, Rule, Scope, Slot, CLOSU
 use super::eyes::Eyes;
 use super::formula::number;
 use super::node::{Call, Kind, Node, Op, LOOKED_UP, N, NONE};
-use super::place::{Holder, Place, SCOPE};
+use super::place::{Holder, Place, MODULES, SCOPE};
 use super::state::{Caught, Frame, Pending, Register, State, Suspended, Thrown, CALL};
 use super::words::{What, Word};
 use super::Walk;
@@ -505,6 +505,16 @@ impl<E: Eyes> Walk<'_, E> {
                     }
                 }
                 self.state.constant(Val::Other)
+            }
+            // What a module exports lies in its cells, for all functions in it. What it imports can change in between.
+            Does::Module { stores } => {
+                let object = self.state.context(MODULES + super::place::small_id(of.script.into())?);
+                let (object, key) = (self.state.constant(object), self.state.constant(Val::Number(number(0) as f64)));
+                if stores {
+                    self.store(object, key, acc);
+                    return Ok(());
+                }
+                return self.wait(Pending::Within { object, key });
             }
             Does::Named => {
                 let object = self.get(slot(0)?);

@@ -7,7 +7,7 @@ use super::code::{Code, Does, Function, Inner, Instruction, Kept, Literal, Slot}
 use super::forms::{Forms, FrameForms};
 use super::node::{Call, Kind, Node, Nodes, Op, N, NONE};
 use super::place::{
-    Holder, Key, Keys, Place, Set, Table, ASSIGN, BEFORE, COPIES, EVAL, GLOBAL, LENGTH, PIECES, SCOPE, SLICE,
+    Holder, Key, Keys, Place, Set, Table, ASSIGN, BEFORE, COPIES, EVAL, GLOBAL, LENGTH, MODULES, PIECES, SCOPE, SLICE,
     UNNUMBERED,
 };
 use super::remembered::Remembered;
@@ -908,6 +908,7 @@ impl<'a> State<'a> {
             EVAL => Err("ceval".into()),
             ASSIGN => Err("assign".into()),
             SLICE => Err("slice".into()),
+            MODULES.. => Err(format!("cmodule{}", holder - MODULES)),
             BEFORE.. => Err(format!("cbefore{}", holder - BEFORE)),
             SCOPE.. => Err(format!("c{}", holder - SCOPE)),
             PIECES.. => Ok(1_000_000_000 + holder - PIECES),
