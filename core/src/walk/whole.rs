@@ -51,9 +51,10 @@ pub struct Whole<'h> {
     has_decoders: bool,
     searches: Searches,
     stopped: Option<u64>,
+    sources: Sources,
 }
 /// Scripts as the question has them: the number of each, if it has one, and its text
-type Sources = Vec<(Option<u32>, Vec<u16>)>;
+type Sources = Vec<(Option<u32>, Rc<[u16]>)>;
 
 impl<'h> Whole<'h> {
     /// Reads the question and looks for what decodes texts.
@@ -73,10 +74,10 @@ impl<'h> Whole<'h> {
         let mut sources = Sources::new();
         for _ in 0..bytes.number()? {
             let number = if bytes.number()? > 0 { Some(bytes.number()?) } else { None };
-            sources.push((number, bytes.text()?));
+            sources.push((number, bytes.text()?.into()));
         }
         let in_text = made_functions::read(bytes)?.into();
-        let silent = read_in(&mut known, sources);
+        let silent = read_in(&mut known, &sources);
         let mut whole = Whole {
             host,
             how: How { size, most, most_formulas, fetch },
@@ -91,6 +92,7 @@ impl<'h> Whole<'h> {
             has_decoders: false,
             searches: Searches::default(),
             stopped: None,
+            sources,
         };
         whole.find_decoders()?;
         Ok(whole)
@@ -205,6 +207,24 @@ impl<'h> Whole<'h> {
         lifted.programs = self.programs.clone();
         Ok(Some((all, lifted)))
     }
+    /// The text of the script with the interpreter of this lift, or why there is none
+    pub fn source(&self, lifted: &Lifted) -> Result<Rc<[u16]>, &'static str> {
+        if self.sources.is_empty() {
+            return Err("the recording does not hold the text of the script");
+        }
+        let functions = &self.known.code.functions;
+        let script = functions.iter().find(|function| function.number == lifted.picker.code).map(|one| one.script);
+        // One without a number is the script that was run.
+        let first = functions.first().map(|function| function.script);
+        let own = self.sources.iter().find(|(number, _)| script.is_some() && number.or(first) == script);
+        own.map(|(_, text)| text.clone()).ok_or("the interpreter was made out of a text by the script itself")
+    }
+    /// The text of a script by its number, `4`
+    pub fn script(&self, number: &str) -> Option<Rc<[u16]>> {
+        let number = number.parse().ok()?;
+        let first = self.known.code.functions.first().map(|function| function.script);
+        self.sources.iter().find(|(own, _)| own.or(first) == Some(number)).map(|(_, text)| text.clone())
+    }
     /// The trace to walk through once more, for whoever has a lift of it. `picker`: the number of the function with the
     /// dispatcher
     pub fn again(&self, picker: u32) -> Again {
@@ -218,7 +238,7 @@ impl<'h> Whole<'h> {
 }
 
 /// What the text of the scripts says: what literals hold, the long texts in there, and what never ran.
-fn read_in(known: &mut Known, sources: Sources) -> Silent {
+fn read_in(known: &mut Known, sources: &Sources) -> Silent {
     let Known { code, constants, in_source, texts, shared } = known;
     // One without a number is the script that was run, and so the first.
     let first = code.functions.iter().map(|function| function.script).min();

@@ -503,8 +503,10 @@ pub struct Picker {
     pub opcodes: usize,
     /// How it is named for a person, `switch:12:40`
     pub site: String,
-    /// How many places there are that look like one, this one with them
-    pub places: usize,
+    /// The bytecode that reads the program: where its function begins in the script, and its offset there
+    pub fetch: Option<(u32, u32)>,
+    /// The other places that look like one, the most used first. They have no others themselves.
+    pub others: Vec<Picker>,
 }
 /// What an object is, as the trace said it when it was seen first
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

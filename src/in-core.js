@@ -1,6 +1,7 @@
 // Runs core/, the part of the analysis that is written in Rust, inside of this thread as WASM: in Node, and in the
 // worker of the C1 page, which can start no program. Nothing in here is analysis. Question and answer are bytes, see
-// src/core.js. The steps of the trace are handed over in pieces, so a long one is not in memory twice.
+// src/core.js. The steps of the trace are handed over in pieces, so a long one is not in memory twice. A question ends
+// with its answer; a VM that is looked at stays open in a core of its own, see OpenCore.
 import { TooMuch, begins, outside } from './limit.js';
 import { Buffer, collect, CORE_KEEPS, coreAt, readCore } from './platform.js';
 
@@ -9,7 +10,6 @@ const SPARE = 0.1; // Of what a question may use: what a core may hold before it
 const NOWHERE = 2 ** 32 - 1; // For a group of a pattern that found nothing
 let known = { at: null, module: null }; // The core that was read last
 let idle = null; // One that has nothing to do
-let now = null; // What is worked on: { steps, goesOn, asks }
 
 // Where a pattern finds something, for one that core/src/regexp.rs does not know: for each time how many groups it has,
 // the whole counted as one, and where each begins and ends.
@@ -40,17 +40,26 @@ function begun(at) {
     [known, idle] = [{ at, module: new WebAssembly.Module(readCore(at)) }, null];
   }
   let places = [];
+  // What is worked on: { traces: [{ steps, ended }], goesOn, asks }
+  const work = { now: null };
   const read = (from, size, kind) => Buffer.from(exports.memory.buffer, from >>> 0, size >>> 0).toString(kind);
   const { exports } = new WebAssembly.Instance(known.module, {
     c1: {
-      read(from, to, size) {
+      read(trace, from, to, size) {
         const [begin, length] = [from >>> 0, size >>> 0];
-        new Uint8Array(exports.memory.buffer, to >>> 0, length).set(now.steps.subarray(begin, begin + length));
+        const { steps } = work.now.traces[trace];
+        new Uint8Array(exports.memory.buffer, to >>> 0, length).set(steps.subarray(begin, begin + length));
       },
-      goes_on(look, at, step) {
-        const part = (at >>> 0) / (now.steps.length || 1);
+      goes_on(trace, look, at, step) {
+        const part = (at >>> 0) / (work.now.traces[trace].steps.length || 1);
         const text = `step ${step} of the trace, ${Math.floor(part * 100)} % of it`;
-        return now.goesOn(look, { text, part }, exports.memory.buffer.byteLength) ? 1 : 0;
+        return work.now.goesOn(look, { text, part }, exports.memory.buffer.byteLength, trace) ? 1 : 0;
+      },
+      ended(trace) {
+        const { ended } = work.now.traces[trace];
+        if (!ended) return -1;
+        places = Array.from({ length: ended.length }, (_, n) => ended.charCodeAt(n));
+        return places.length;
       },
       finds(pattern, a, flags, b, text, c, most) {
         try {
@@ -62,7 +71,7 @@ function begun(at) {
       },
       asks(to, a, text, b, isBytes, isConstant) {
         const said = { to: read(to, a * 2, 'utf16le'), text: read(text, b * 2, 'utf16le') };
-        const fields = now.asks({ ...said, isBytes: isBytes === 1, isConstant: isConstant === 1 });
+        const fields = work.now.asks({ ...said, isBytes: isBytes === 1, isConstant: isConstant === 1 });
         if (!fields) return -1;
         places = numbersOf(fields);
         return places.length;
@@ -73,8 +82,15 @@ function begun(at) {
       },
     },
   });
-  return exports;
+  return Object.assign(work, { exports });
 }
+// Writes bytes to where the core reads its question.
+function write({ exports }, bytes) {
+  const at = exports.question(bytes.length) >>> 0;
+  new Uint8Array(exports.memory.buffer, at, bytes.length).set(bytes);
+}
+const answerOf = ({ exports }, size) =>
+  Buffer.from(new Uint8Array(exports.memory.buffer, exports.answered() >>> 0, Math.abs(size)));
 /**
  * { answer, ended } of the core to a question, or { why } it gave none. `question`: bytes. `steps`: those of the trace.
  * `stages`: for whoever waits, what each walk through the trace is called. `ended`: words for where it stopped early.
@@ -83,7 +99,7 @@ function begun(at) {
 export function askCore(...question) {
   const said = ask(...question);
   // V8 does not count this memory, so it is in no hurry to give that of an old one back.
-  if (idle?.memory.buffer.byteLength > CORE_KEEPS) {
+  if (idle?.exports.memory.buffer.byteLength > CORE_KEEPS) {
     idle = null;
     collect();
   }
@@ -97,13 +113,13 @@ function ask(verb, question, steps, stages, asks) {
     let size;
     const ended = outside((goesOn, most) => {
       // What one still holds from before would be missing for this question.
-      const isSmall = idle?.memory.buffer.byteLength < most * SPARE;
+      const isSmall = idle?.exports.memory.buffer.byteLength < most * SPARE;
       core = isSmall && known.at === place ? idle : begun(place);
       idle = null; // Whatever breaks it off leaves it half done
       let last = -1;
       const before = begins(stages[0]);
-      now = {
-        steps,
+      core.now = {
+        traces: [{ steps }],
         asks,
         goesOn(look, where, bytes) {
           if (look !== last) begins(stages[(last = look)]);
@@ -111,20 +127,81 @@ function ask(verb, question, steps, stages, asks) {
         },
       };
       try {
-        const at = core.question(question.length) >>> 0;
-        new Uint8Array(core.memory.buffer, at, question.length).set(question);
-        size = core.answer(VERBS.indexOf(verb));
+        write(core, question);
+        size = core.exports.answer(VERBS.indexOf(verb));
       } finally {
-        now = null;
+        core.now = null;
         begins(before);
       }
     });
-    const at = core.answered() >>> 0;
-    const answer = Buffer.from(new Uint8Array(core.memory.buffer, at, Math.abs(size)));
+    const answer = answerOf(core, size);
     idle = core;
     return size < 0 ? { why: `c1-core: ${answer.toString()}`, ended } : { answer, ended };
   } catch (e) {
     if (e instanceof TooMuch) throw e; // Of whoever asked, while it answered the core
     return { why: `c1-core: ${e.message}` };
+  }
+}
+
+/** Whether there is a core for a VM that stays open. */
+export const hasCore = () => coreAt() !== null;
+const NONE = new Uint8Array();
+const FAILS = ['memory', 'time']; // Any other script failed by itself
+/**
+ * A VM that stays open in a core of its own, `Opened` in core/src/opened.rs. `open`, `ran`, `traced` and `widen` give
+ * { run: script } if a script has to run whose text goes to `ran`, { trace: script } if all its steps go to `traced`,
+ * and else what was chosen.
+ */
+export class OpenCore {
+  #core = begun(coreAt());
+  #traces = [];
+  // `name`: a function of core/wasm/src/lib.rs. `stage`: for whoever waits
+  #call(name, bytes, stage, ...how) {
+    let size;
+    let last = -1;
+    const before = begins(stage);
+    try {
+      outside((goesOn, _, ended) => {
+        this.#core.now = {
+          traces: this.#traces,
+          goesOn: (look, where, held, trace) => {
+            if (look !== last) begins(look ? `${stage} once more` : stage);
+            last = look;
+            if (goesOn(where, held)) return true;
+            this.#traces[trace].ended = ended();
+            return false;
+          },
+        };
+        write(this.#core, bytes);
+        size = this.#core.exports[name](...how);
+      });
+    } finally {
+      this.#core.now = null;
+      begins(before);
+    }
+    const answer = answerOf(this.#core, size).toString();
+    if (size < 0) throw new Error(answer);
+    return JSON.parse(answer);
+  }
+  /** `question`: that of wholeQuestion() in src/core.js. `which`: the place that a person wants, or 0 */
+  open(question, steps, { which = 0, canRun = false } = {}) {
+    this.#traces = [{ steps }];
+    return this.#call('open', question, 'following the VM', which, canRun ? 1 : 0);
+  }
+  /** `text`: what the script gave, or null, and then `why`: memory, time or failed */
+  ran(text, why) {
+    if (text === null) return this.#call('ran', NONE, 'checking the program', FAILS.indexOf(why) + 1 || 3);
+    return this.#call('ran', Buffer.from(text), 'checking the program', 0);
+  }
+  traced(question, steps) {
+    this.#traces.push({ steps });
+    return this.#call('traced', question, 'following more inputs', this.#traces.length - 1);
+  }
+  widen() {
+    return this.#call('widen', NONE, 'choosing more inputs');
+  }
+  /** A question of core/src/view/asked.rs, such as ['step', 5] */
+  ask(...asked) {
+    return this.#call('ask', Buffer.from(JSON.stringify(asked)), 'reading the VM');
   }
 }

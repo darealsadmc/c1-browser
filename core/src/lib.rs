@@ -11,6 +11,7 @@ pub mod instructions;
 pub mod ir;
 pub mod lifted;
 pub mod loops;
+pub mod opened;
 pub mod regexp;
 pub mod source;
 pub mod steps;

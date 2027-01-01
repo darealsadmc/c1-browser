@@ -172,24 +172,36 @@ pub struct Choice {
     open: Option<One>,
     asks: Asks,
     kept: Kept,
+    /// The one place that a person wants to see, whatever speaks against it
+    only: Option<usize>,
 }
 impl Default for Choice {
     fn default() -> Self {
         let (all, asks, kept) = (Vec::new(), Asks::default(), Kept::default());
-        Choice { all, chosen: None, stage: Stage::Judging, open: None, asks, kept }
+        Choice { all, chosen: None, stage: Stage::Judging, open: None, asks, kept, only: None }
     }
 }
 impl Choice {
+    /// No choice: this place is judged and tried, and no other one.
+    pub fn only(which: usize) -> Self {
+        Choice { only: Some(which), ..Choice::default() }
+    }
     pub fn answered(&mut self, answer: Answer) {
         self.asks.answered(answer);
     }
     pub fn go(&mut self, parts: &mut impl Parts) -> Result<(), Stop> {
         loop {
             self.asks.again();
-            match self.stage {
-                Stage::Judging => {
+            match (&self.stage, self.only) {
+                (Stage::Judging, Some(which)) => {
+                    self.judge(parts, which)?;
+                    self.all.extend(self.open.take());
+                    self.chosen = (!self.all.is_empty()).then_some(0);
+                    self.stage = Stage::Trying;
+                }
+                (Stage::Judging, None) => {
                     let which = self.all.len() + 1;
-                    let places = self.all.first().map_or(MOST, |one| one.picker.places.min(MOST));
+                    let places = self.all.first().map_or(MOST, |one| (one.picker.others.len() + 1).min(MOST));
                     let is_over = self.all.last().is_some_and(One::is_enough) || which > places;
                     if is_over || (self.all.len() > 0 && parts.was_stopped()) || !self.judge(parts, which)? {
                         self.chosen = best_of(&self.all, |_| true);
@@ -206,7 +218,7 @@ impl Choice {
                         }
                     }
                 }
-                Stage::Trying => {
+                (Stage::Trying, _) => {
                     self.try_chosen(parts)?;
                     let is_small = self.chosen.is_some_and(|n| self.all[n].is_small());
                     // A reader of texts gives its text, whatever the VM around it is. Unless other inputs say that the
@@ -216,7 +228,8 @@ impl Choice {
                     self.asks = Asks::default();
                     self.stage = wider.map_or(Stage::Done, Stage::Wider);
                 }
-                Stage::Wider(n) => {
+                (Stage::Wider(n), _) => {
+                    let n = *n;
                     let which = self.all[n].number;
                     self.judge(parts, which)?;
                     if let Some(one) = self.open.take() {
@@ -225,7 +238,7 @@ impl Choice {
                     self.chosen = Some(n);
                     self.stage = Stage::Done;
                 }
-                Stage::Done => return Ok(()),
+                (Stage::Done, _) => return Ok(()),
             }
         }
     }

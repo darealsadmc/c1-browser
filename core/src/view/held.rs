@@ -9,6 +9,7 @@
 use super::follow::{place_of_variable, Follower, Found, How as Went, Link};
 use super::moments::{apart, digits, At, Moments};
 use super::out::{Out, Record};
+use super::timeline::Ranks;
 use super::roles::{roles_of, Role};
 use crate::explain::Explained;
 use crate::formula::kind::Kind;
@@ -22,9 +23,9 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 const CELLS: usize = 64; // Of one list, if nothing else is asked for
-const LONG: usize = 80;
+pub(super) const LONG: usize = 80;
 const LONGER: usize = 2000; // For the one value that was asked for
-const UNSEEN: &str = "(not seen)";
+pub(super) const UNSEEN: &str = "(not seen)";
 const TOO_LONG: &str = "(too long to be written)";
 
 /// What `View::step` shows besides
@@ -83,6 +84,7 @@ pub struct View {
     /// Number of an object -> the role that it has
     by_object: HashMap<u32, usize>,
     follower: Option<Follower>,
+    pub(super) ranks: Option<Ranks>,
 }
 impl View {
     /// `choices`: what a person says that a slot is. Nothing if the lift does not say what the VM held
@@ -125,7 +127,7 @@ impl View {
             }
         }
         let (moments, cells) = (Rc::new(moments), Rc::new(cells));
-        Some(View { moments, roles, position, slots, naming, cells, by_object, follower: None })
+        Some(View { moments, roles, position, slots, naming, cells, by_object, follower: None, ranks: None })
     }
     pub fn meta(&self) -> Out {
         let (held, lifted) = (self.moments.held(), &self.moments.lifted);
@@ -141,7 +143,7 @@ impl View {
 
     // ---- Values and names
     /// A value as a person reads it, with no more than so many letters
-    fn show(&self, all: &mut Formulas, v: Val, most: usize) -> Vec<u16> {
+    pub(super) fn show(&self, all: &mut Formulas, v: Val, most: usize) -> Vec<u16> {
         let text = match v {
             Val::Other | Val::Thing(_) => "?".into(),
             Val::Object(id) => {
@@ -178,7 +180,7 @@ impl View {
         units
     }
     /// `{ slot, name, role }` of a place
-    fn describe(&self, all: &mut Formulas, id: PlaceId) -> Record {
+    pub(super) fn describe(&self, all: &mut Formulas, id: PlaceId) -> Record {
         let (key, name) = self.names_of(id);
         let key = all.written(key);
         let Some((holder, field)) = apart(&key) else {

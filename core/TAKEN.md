@@ -30,6 +30,8 @@ one of these files changes, the Rust file beside it has to follow, and this tabl
 | `source/script.rs`, `walk/literal_contents.rs`, `long_texts.rs`, `never_ran.rs` | `src/literal-contents.js`, `src/long-texts.js`, `neverRan` of `src/other-ways.js` | the commit that adds this line |
 | `view/moments.rs`, `roles.rs`, `held.rs`, `follow.rs` | `src/vm-moments.js`, `src/vm-roles.js`, `src/vm-view.js`, `src/vm-follow.js` | the commit that adds this line |
 | `view/browser.rs` | `browserUses` of `src/purpose.js` | the commit that adds this line |
+| `view/timeline.rs` | what `src/vm-desk.js` worked out of the states: `course`, `cells`, `next`, `moment` | the commit that adds this line |
+| `opened.rs`, `view/asked.rs` | nothing: a VM that stays open in the core, `vmOf` of `src/vm-recording.js` did it with objects | |
 
 `src/bytecodes.js`, `src/literal-contents.js` and `src/standard.js` are not written again: `src/core.js` puts what they
 say into the tables that the core reads.
@@ -318,6 +320,9 @@ million steps.
 Beside that only damaged traces have this: a number above 2^53, which JavaScript rounds, and an object or a text with a
 number above 2^30. The core refuses them where they stand, JavaScript a few steps later or never. What V8 never writes
 otherwise is refused by both.
+
+An opcode that is once the number 21 and once the text "21" is one opcode in the core and two in JavaScript: as the key
+of a handler they are the same. It was seen at a place that no VM has, where a script that uses `eval` fills its table.
 
 ## How they are compared
 

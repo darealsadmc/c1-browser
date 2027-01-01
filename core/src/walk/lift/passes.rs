@@ -60,7 +60,7 @@ pub fn lift(
         is_kept,
         is_pausing: false,
         memories,
-        picker: one.described(code, others.len() + 1),
+        picker: one.described(code, &others),
     };
     let begins = || About { functions: MadeFunctions::new(code, asked.in_text.clone()), ..About::default() };
     let mut about = begins();
