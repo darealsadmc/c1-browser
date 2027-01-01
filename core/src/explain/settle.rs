@@ -2,10 +2,10 @@
 //! way through the same handler are candidates for one another.
 
 use super::memory::{Memory, Now};
-use super::{Shape, State};
+use super::{formulas_of, Shape, State};
 use crate::formula::kind::Kind;
 use crate::formula::{Formulas, F};
-use crate::lifted::{is_it, Ends, Id, Lifted, Place, Step, Stretch};
+use crate::lifted::{is_it, Ends, Id, Lifted, Place, Seen, Step, Stretch};
 use crate::repairs;
 use crate::value::Val;
 use std::collections::{HashMap, HashSet};
@@ -34,6 +34,24 @@ impl Way {
     /// Whether two operands name the same place made a difference, or can have.
     fn doubts(&self) -> impl Iterator<Item = &Alias> {
         self.aliases.iter().filter(|alias| alias.was_yes && alias.was_no)
+    }
+    /// Whether it asked something else where a read found what was written just before: `r[a] = x; if (r[b]) …`. That
+    /// both questions had one answer in all steps says nothing about another input. The same holds for what it gave to
+    /// calls, and for what it wrote over again.
+    fn asks_apart(&self, all: &Formulas, shapes: &[Shape]) -> bool {
+        let Some(((first, _), others)) = self.candidates.split_first() else { return false };
+        let seen = |s: &Shape| s.effects.iter().filter(|e| e.is_seen != Seen::No).map(|e| e.f).collect::<Vec<F>>();
+        let is_other = |a: &Shape, b: &Shape| a.conditions != b.conditions || a.calls != b.calls || seen(a) != seen(b);
+        let read: Vec<Option<F>> =
+            self.doubts().filter(|alias| alias.is_read).map(|alias| all.part(alias.f, 0)).collect();
+        // `r[a] = x; r[b] = x; y = r[c]` found one of the two each time, and nobody saw what it finds otherwise.
+        let is_either = |key: &F| {
+            let is_cell = |g: &F| all.is(*g, Kind::CELL) && all.part(*g, 1) == Some(*key);
+            read.iter().filter(|one| **one == Some(*key)).count() > 1
+                && !formulas_of(&shapes[*first]).into_iter().any(|f| all.within(f).iter().any(is_cell))
+        };
+        !read.is_empty() && others.iter().any(|(n, _)| is_other(&shapes[*n], &shapes[*first]))
+            || read.iter().flatten().any(is_either)
     }
     fn is_open(&self) -> bool {
         !self.candidates.iter().any(|(_, open)| *open == 0)
@@ -98,11 +116,13 @@ pub fn settle(all: &mut Formulas, lifted: &Lifted, shapes: &[Shape], of: &[usize
     for ((step, s), shape) in stretches().zip(of) {
         way_of.push(ways.add(step, s, *shape, Vec::new()));
     }
+    let asks_apart: Vec<bool> = ways.all.iter().map(|way| repairs::are_on() && way.asks_apart(all, shapes)).collect();
     predict_all(all, lifted, shapes, state, &mut ways.all, &way_of, |_| true);
     // Where nothing predicts every step, it can matter whether two operands name the same place: then these are two
     // ways.
     let is_failed = |way: &Way| way.is_open() && way.doubts().next().is_some();
-    let failed: HashSet<usize> = ways.order.iter().copied().filter(|n| is_failed(&ways.all[*n])).collect();
+    let failed: HashSet<usize> =
+        ways.order.iter().copied().filter(|n| asks_apart[*n] || is_failed(&ways.all[*n])).collect();
     if !failed.is_empty() {
         ways.known.retain(|_, n| !failed.contains(n));
         ways.order.retain(|n| !failed.contains(n));
@@ -124,8 +144,9 @@ pub fn settle(all: &mut Formulas, lifted: &Lifted, shapes: &[Shape], of: &[usize
         let mut wholes: Vec<usize> = parts.keys().copied().collect();
         wholes.sort_unstable();
         for before in wholes {
-            let is_back =
-                !ways.all[before].candidates.is_empty() && parts[&before].iter().any(|part| ways.all[*part].is_open());
+            let is_back = !asks_apart[before]
+                && !ways.all[before].candidates.is_empty()
+                && parts[&before].iter().any(|part| ways.all[*part].is_open());
             if is_back {
                 ways.order.retain(|n| !parts[&before].contains(n));
                 ways.order.push(before);

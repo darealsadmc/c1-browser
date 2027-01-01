@@ -191,6 +191,13 @@ impl State<'_> {
         let mut made = Again { pairs, known: Vec::new(), made: Vec::new() };
         Some((made.of(self, node), made.made))
     }
+    /// Whether one of these calculations gives what was decoded from the number that lay in a place, and remembered
+    /// there.
+    pub(super) fn is_decoded(&mut self, cell: Place, mut among: impl Iterator<Item = N>) -> bool {
+        let Some((node, _)) = self.remembered.as_ref().and_then(|known| known.entries.get(&cell)) else { return false };
+        let node = *self.nodes.get(before_kept(self, *node));
+        among.any(|n| self.nodes.get(n).op == node.op && self.is_same(self.v(n), node.v))
+    }
 }
 struct Again {
     pairs: Vec<(N, N)>,

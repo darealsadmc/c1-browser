@@ -13,8 +13,8 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
 const MOST_ROUNDS: usize = 300;
-/// So many rounds go once through each block. After them a block goes on alone until nothing in it changes any more: in a
-/// long chain each link waits for the one behind it, and would take a round of the whole program.
+/// So many rounds go once through each block. After them a block goes on alone until nothing in it changes any more:
+/// in a long chain each link waits for the one behind it, and would take a round of the whole program.
 const ROUNDS_TOGETHER: usize = 20;
 /// Parts of a formula that is written into another one
 const LARGE: u64 = 60;

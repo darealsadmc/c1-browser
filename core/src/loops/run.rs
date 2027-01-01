@@ -60,6 +60,9 @@ pub struct Run<'a, 't> {
     going: Option<&'a Way>,
     buffers: Buffers,
     conditions: Vec<Asked>,
+    /// Places with a formula that looks into a list which was written to since, or given to a call:
+    /// `s += list.join(); list[0] = 1`
+    stale: Set<F>,
     /// Places in lists of its own that were read, and only the list itself says what was there
     unsaid: Vec<(F, F)>,
     is_doing: bool,
@@ -234,6 +237,7 @@ impl<'a, 't> Run<'a, 't> {
             going: None,
             buffers: Buffers::default(),
             conditions: Vec::new(),
+            stale: Set::default(),
             unsaid: Vec::new(),
             is_doing: false,
             apart: Vec::new(),
@@ -293,6 +297,7 @@ impl<'a, 't> Run<'a, 't> {
             },
             (Kind::AT, Some(n)) => self.byte(all, self.here.ok_or(Unknown)? + n).unwrap_or(g),
             (Kind::RESULT | Kind::THREW, Some(n)) => step_of(all, kind, n as i64 + calls as i64),
+            (Kind::VAR, _) if self.stale.contains(&g) => return Err(Unknown),
             (Kind::VAR, _) => match self.last.get(&g) {
                 Some(at) => self.writes[*at].e.f,
                 None => Self::held(all, self.n.key, g).unwrap_or(g),
@@ -665,8 +670,20 @@ impl<'a, 't> Run<'a, 't> {
         let here = way.here.map(|f| self.fill(all, f, before)).transpose()?;
         self.calls.extend(calls);
         (self.going, self.is_doing) = (None, false);
-        for e in effects {
+        for (e, own) in effects.into_iter().zip(&way.effects) {
+            self.is_fresh(all, own.f)?;
             self.write(all, e)?;
+        }
+        let first = way.effects.iter().filter(|e| matches!(e.to, To::Entry(..))).map(|e| e.since).min();
+        for call in first.and_then(|first| way.calls.get(first..)).unwrap_or(&[]) {
+            self.is_fresh(all, call.f)?;
+        }
+        if repairs::are_on() {
+            for call in self.calls[before..].iter().map(|call| call.f).collect::<Vec<F>>() {
+                let given: Vec<F> =
+                    all.parts(call).filter(|f| matches!(all.kind(*f), Kind::VAR | Kind::OBJECT)).collect();
+                given.into_iter().for_each(|object| self.is_stale_behind(all, object));
+            }
         }
         self.here = here.and_then(|f| all.as_number(f));
         self.kept = here.filter(|f| all.is(*f, Kind::CELL));
@@ -685,7 +702,11 @@ impl<'a, 't> Run<'a, 't> {
             self.writes[earlier].is = if self.is_seen(all, earlier, &e) { Is::Seen } else { Is::Gone };
         }
         self.writes.push(Write { e, place, is: Is::Last });
+        self.stale.remove(&place);
         let To::Entry(object, key) = e.to else { return Ok(()) };
+        if repairs::are_on() {
+            self.is_stale_behind(all, object);
+        }
         if !self.entries.contains_key(&object) {
             self.objects.push(object);
         }
@@ -698,6 +719,27 @@ impl<'a, 't> Run<'a, 't> {
         self.grow(all, object, key, e.since)?;
         self.buffers.write(all, (object, key), e.f);
         Ok(())
+    }
+    /// Nothing in a formula stands for a look that is no longer what the list says.
+    fn is_fresh(&self, all: &Formulas, f: F) -> Told<()> {
+        if !self.stale.is_empty() && all.within(f).iter().any(|g| self.stale.contains(g)) {
+            return Err(Unknown);
+        }
+        Ok(())
+    }
+    /// What looked into this object saw what was there before.
+    fn is_stale_behind(&mut self, all: &mut Formulas, object: F) {
+        let held = self.writes.iter().filter(|w| w.is == Is::Last && matches!(w.e.to, To::Variable(_)));
+        for (place, f) in held.map(|w| (w.place, w.e.f)).collect::<Vec<_>>() {
+            let looks = all.within(f).into_iter().filter(|g| all.looks_into(*g));
+            let into: Vec<F> = looks.flat_map(|g| all.parts(g).collect::<Vec<F>>()).collect();
+            let is_it = |my: &mut Self, all: &mut Formulas, one: F| {
+                one == object || matches!(all.kind(one), Kind::VAR | Kind::OBJECT) && !my.is_apart(all, one, object)
+            };
+            if into.into_iter().any(|one| is_it(self, all, one)) {
+                self.stale.insert(place);
+            }
+        }
     }
     /// Whether a write matters that another one to the same place follows: a call between them can have looked there, or
     /// it made a list shorter that an entry made longer again since, with nothing in between.

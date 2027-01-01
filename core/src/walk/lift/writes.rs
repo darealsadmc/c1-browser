@@ -60,6 +60,12 @@ impl Stretch {
         let targets = self.writes.iter().filter_map(|(_, w)| w.target);
         targets.filter_map(|[object, _]| s.id_of(s.v(object))).collect()
     }
+    /// The nth look is a step where it was, if anything needs what it gave.
+    fn looks_late(&mut self, s: &mut State, n: usize, is_asked: bool) {
+        let Look { node, since } = self.looks[n];
+        let written = self.writes.iter().filter(|(_, w)| w.looks <= n).map(|(_, w)| w.turn).collect();
+        self.late.push(Late { node, since, at: s.nodes.serial_of(node), written, is_asked });
+    }
 }
 
 impl Lift<'_> {
@@ -111,14 +117,23 @@ impl Lift<'_> {
     // `a[1] = x; t = a.join(); a[1] = 9; a.push(x)`: the call is written where its result is used, and there the list
     // holds what came later already. So it becomes a step in front of the next write into what it was given. If
     // another call came since, its place is not known.
-    fn looked_at(&mut self, s: &State, cell: Place, object: Val) {
-        let Some(id) = s.id_of(object) else { return };
+    // `shown`: what was written into, and the other views of its bytes
+    fn looked_at(&mut self, s: &mut State, cell: Place, shown: &[Holder]) {
         let Some(stretch) = &mut self.stretch else { return };
-        let gets = |n: N| can_see(s, n, &self.inside, |other| other == id);
         let at = At::Cell(cell);
         let earlier = stretch.writes.get(at).copied();
         let count = stretch.calls.len();
-        let those: Vec<usize> = (0..stretch.looks.len()).filter(|n| gets(stretch.looks[*n].node)).collect();
+        let mut those: Vec<usize> = (0..stretch.looks.len())
+            .filter(|n| can_see(s, stretch.looks[*n].node, &self.inside, |other| shown.contains(&other)))
+            .collect();
+        if crate::repairs::are_on() {
+            // One from before another call becomes a step in front of that.
+            for n in those.iter().copied().filter(|n| stretch.looks[*n].since != count).collect::<Vec<usize>>() {
+                stretch.looks_late(s, n, false);
+            }
+            those.retain(|n| stretch.looks[*n].since == count);
+        }
+        let gets = |n: N| can_see(s, n, &self.inside, |other| shown.contains(&other));
         if those.is_empty() || those.iter().any(|n| stretch.looks[*n].since != count) {
             // A call that is a step anyway saw what was there before. One that was not given the object can have it
             // from elsewhere, unless only the interpreter has it.
@@ -151,6 +166,12 @@ impl Lift<'_> {
                 stretch.as_first.insert(node);
             }
             stretch.calls.push(node);
+            // What holds what it gave follows it: `s = list.join(); list[0] = 1`
+            if crate::repairs::are_on() {
+                let count = stretch.calls.len();
+                let gets = |w: &&mut Write| w.target.is_none() && super::formulas::contains(s, w.node, node);
+                stretch.writes.values_mut().filter(gets).for_each(|w| w.since = count);
+            }
         }
         // How many calls were there before each write, now that these are gone from the list.
         let is_left = |look: &Look| !stretch.as_steps.contains(&look.node);
@@ -160,6 +181,24 @@ impl Lift<'_> {
         let mut is_left = left.iter();
         stretch.looks.retain(|_| *is_left.next().unwrap_or(&true));
     }
+    /// What was read or written through these views is read anew: with one node for both, what is the same by chance
+    /// would be one value for every input.
+    fn forget_read(&mut self, s: &mut State, views: &[Holder]) {
+        let stretch = self.stretch_mut();
+        let late = stretch.late.iter().map(|late| s.nodes.get(late.node).cell);
+        let known = stretch.reads.iter().map(|(at, _)| at).chain(stretch.writes.iter().map(|(at, _)| at));
+        let known = known.filter_map(|at| if let At::Cell(cell) = at { Some(cell) } else { None });
+        let cells: Vec<Place> = late.chain(known).filter(|c| c.is_some() && views.contains(&c.holder())).collect();
+        cells.iter().for_each(|cell| _ = s.cells.remove(cell));
+    }
+    /// A call can have written into these objects, and with that into what shows their bytes.
+    pub(super) fn rewrites_views(&mut self, s: &mut State, node: N, ids: &[Holder]) {
+        let others: Vec<Holder> = ids.iter().flat_map(|id| self.views.beside(*id)).collect();
+        if !others.is_empty() {
+            self.forget_read(s, &others);
+        }
+        others.into_iter().for_each(|id| self.rewrites(s, node, id));
+    }
     /// A call writes into a list. What looked at it before gave what the list held then.
     pub(super) fn rewrites(&mut self, s: &mut State, node: N, id: Holder) {
         let Some(stretch) = &mut self.stretch else { return };
@@ -168,10 +207,8 @@ impl Lift<'_> {
             if !can_see(s, look.node, &self.inside, |other| other == id) {
                 continue;
             }
-            let written = stretch.writes.iter().filter(|(_, w)| w.looks <= n).map(|(_, w)| w.turn).collect();
             let is_asked = stretch.shifted.contains_key(&id);
-            let at = s.nodes.serial_of(look.node);
-            stretch.late.push(Late { node: look.node, since: look.since, at, written, is_asked });
+            stretch.looks_late(s, n, is_asked);
         }
         stretch.shifted.insert(id, node);
         if stretch.asked.contains_key(&id) || stretch.written_to(s).contains(&id) {
@@ -441,10 +478,38 @@ impl Lift<'_> {
                 }
             }
         }
-        self.looked_at(s, cell, of);
+        let mut shown: Vec<Holder> = holder.into_iter().collect();
+        if crate::repairs::are_on() {
+            shown.extend(holder.into_iter().flat_map(|id| self.views.beside(id)));
+        }
+        if !shown.is_empty() {
+            self.looked_at(s, cell, &shown);
+            if shown.len() > 1 {
+                self.shows_in_views(s, at_cell, &shown[1..], node);
+                self.forget_read(s, &shown[1..]);
+            }
+        }
         let stretch = self.stretch_mut();
         let write = stretch.write_into([object, key], node, v, stretch.calls.len());
         stretch.writes.put_last(at_cell, Write { looks: stretch.looks.len(), ..write });
+    }
+    // `words[0] = x; y = bytes[1]; words[0] = 1`: a formula of `bytes[1]` would speak of what was there when the
+    // instruction began. So what is read through another view from now on is a step in its turn, and what it saw there
+    // is written in front of it.
+    fn shows_in_views(&mut self, s: &State, at: At, others: &[Holder], node: N) {
+        let stretch = self.stretch_mut();
+        if let Some(earlier) = stretch.writes.get(at).copied() {
+            let holder = |n: N| s.id_of(s.v(s.nodes.get(n).args[0]));
+            let saw = |late: &Late| {
+                late.written.contains(&earlier.turn) && holder(late.node).is_some_and(|id| others.contains(&id))
+            };
+            if stretch.late.iter().any(saw) {
+                stretch.seen.push((at, Write { is_seen: Seen::Yes, ..earlier }));
+            }
+        }
+        for id in others {
+            stretch.shifted.entry(*id).or_insert(node);
+        }
     }
     // What only the first walk follows, for the second one
     fn wrote_for_first(&mut self, s: &mut State, cell: Place, [node, object, key]: [N; 3], is_shared: bool) {
