@@ -96,6 +96,7 @@ fn pass<T>(
     trace.shared.words = Some(words);
     let lists = chosen.memories.as_ref().map(|memories| memories.lists.all.iter().copied().collect());
     let as_texts = std::mem::take(&mut about.as_texts);
+    about.before.walks_again();
     let begin = |s: &mut State| {
         s.nodes.keep_notes();
         s.remembered = lists.map(Remembered::new);

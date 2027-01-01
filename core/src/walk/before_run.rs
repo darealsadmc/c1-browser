@@ -396,6 +396,10 @@ impl BeforeRun {
         let is_certain = self.is_said(spot) || self.flags(spot) & both == both;
         is_certain && self.deciding.values().all(HashSet::is_empty)
     }
+    /// Another walk numbers its nodes anew.
+    pub fn walks_again(&mut self) {
+        self.asked = Book::default();
+    }
     pub fn swept(&mut self, s: &State) {
         self.asked.swept(&s.nodes);
     }
