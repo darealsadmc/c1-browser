@@ -83,3 +83,14 @@ for (const made of OF_CODE)
     const { run } = await runOf(scriptOf([made, JOINED], 6));
     assert.deepEqual(run.unsaid, []);
   });
+
+// #624: what a program reads in the variable, which a template made of an input
+const saidOf = async (made) => {
+  const { lifted, run } = await runOf(scriptOf([made, 'a'], 6));
+  const [, name] = /\["var","f\d+\.r\d+"\],\["num",3\]\],\["var",("[^"]+")\]/.exec(JSON.stringify(lifted.steps));
+  return ['said', 'constants'].filter((list) => run[list].includes(name));
+};
+for (const made of ['`${x}`', '`a${x}b`', '-`${x}`', '`${x}`.length', 'Number(`${x}`)'])
+  test(`${made} is not said by the code`, { skip }, async () => assert.deepEqual(await saidOf(made), []));
+for (const made of ['`${6}`', '-`${6}`', '`a${6}b`.length'])
+  test(`${made} is said by the code`, { skip }, async () => assert.ok((await saidOf(made)).includes('said')));

@@ -623,6 +623,9 @@ impl<E: Eyes> Walk<'_, E> {
             let text = Val::Text(s.texts.text_of(v));
             let node = s.constant(text);
             s.frame()?.acc = node;
+            if crate::repairs::are_on() {
+                self.eyes.folded(&mut self.state, node, acc, acc); // #624
+            }
             return Ok(());
         }
         if s.is_surely_text(acc) {
