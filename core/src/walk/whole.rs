@@ -24,7 +24,7 @@ use crate::lifted::{Copy, Lifted, Picker};
 use crate::source::script::Script;
 use crate::table::Bytes;
 use crate::value::Texts;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 const WIDER: u64 = 4; // Times as many steps are looked at when too few of them were left
@@ -147,9 +147,11 @@ impl<'h> Whole<'h> {
         let definitions = std::mem::take(&mut s.defined);
         let mut settings = Settings { is_precise: true, definitions, ..Settings::default() };
         let decoders::Found { calls, lists, answers, places, objects, .. } = found;
+        let mut given = HashSet::new();
         for (from, mut skipped) in calls {
-            if let Gives::Text(text) = skipped.gives {
-                skipped.gives = Gives::Text(texts.add(s.texts.units(text).to_vec()));
+            match skipped.gives {
+                Gives::Text(text) => skipped.gives = Gives::Text(texts.add(s.texts.units(text).to_vec())),
+                Gives::List(id) => _ = given.insert(id),
             }
             settings.calls.insert(from, skipped);
         }
@@ -157,6 +159,10 @@ impl<'h> Whole<'h> {
         settings.answers.extend(answers.into_iter().map(|(id, key, answer)| ((id, key), answer)));
         let mut own = Own { places: places.into_iter().collect(), objects: Vec::new() };
         for (id, step) in objects {
+            // What is in such a list hangs on what the function was given, and the code calls it.
+            if given.contains(&id) && crate::repairs::are_on() {
+                continue;
+            }
             let id = id as usize;
             if own.objects.len() <= id {
                 own.objects.resize(id + 1, None);
