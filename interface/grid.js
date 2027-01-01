@@ -168,6 +168,7 @@ export function grid(
         textsOf,
         partsOf: (row) => [...row.children],
         nameOf,
+        isStill: true,
       });
     else
       fillRows(live, {

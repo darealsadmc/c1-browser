@@ -458,7 +458,8 @@ onmessage = async ({ data }) => {
     runs = new Runs(session);
     fields = new RequestFields(session);
     // Not awaited: it goes on for as long as the page is open.
-    reader.follow(tell, (trouble) => postMessage({ trouble }), from ? 5000 : 400);
+    // The browser writes every 50 ms. Rows that come in one by one look quiet, and forty at once like a new page.
+    reader.follow(tell, (trouble) => postMessage({ trouble }), ...(from ? [5000] : [400, 50]));
     return;
   }
   // The names somebody gave to functions, for the filter and for what is said of a function.
