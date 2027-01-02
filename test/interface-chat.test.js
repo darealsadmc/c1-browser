@@ -161,6 +161,7 @@ test('a voice is seen while it is heard, and its words go into the field', { ski
   await click(speak);
   await shown('which one it records with', LOG, /microphone\s+b\b/);
   await until('the voice', bars, (n) => n > 20);
+  await until('the ring to grow', () => c1(`Number(document.querySelector('.recorder .ring').style.scale)`), (n) => n > 1.2); // prettier-ignore
   // Another page does not disturb it, and cannot record at the same time.
   const third = await again('Chat');
   await until('it to be busy', () => third.c1(`document.querySelector('.talk .speak')?.disabled`), Boolean);
@@ -171,6 +172,7 @@ test('a voice is seen while it is heard, and its words go into the field', { ski
   await click(done);
   await shown('the writing', '.recorder', /Writing/);
   assert.equal(await until('the words', held, (s) => s.length > 20), 'So where does it come from exactly?');
+  assert.ok(await c1(`document.activeElement === ${question}`), 'somebody can type on');
   assert.doesNotMatch(await c1(`document.querySelector('${LOG}').innerText`), /where does/);
 
   // Silence is said, and the field stays as it is. Enter ends a recording and sends nothing.
@@ -186,6 +188,54 @@ test('a voice is seen while it is heard, and its words go into the field', { ski
     await isThere('the microphone to close', speak);
   }
   assert.equal(await held(), 'So where does it come from exactly?');
+});
+
+// The folder with whisper.cpp, its model and `said.wav`, where somebody asks where the body of this request comes from.
+const spoken = process.env.C1_VOICE;
+test(
+  'a sound file stands in for the microphone, and whisper.cpp writes it down',
+  { skip: skip || noService || (!spoken && 'C1_VOICE does not name a folder with a voice'), timeout: 120000 },
+  async (t) => {
+    const data = folderOf(t);
+    fs.mkdirSync(path.join(data, 'voice'));
+    for (const name of fs.readdirSync(spoken).filter((name) => /\.(dll|exe|bin)$/.test(name)))
+      fs.copyFileSync(path.join(spoken, name), path.join(data, 'voice', name));
+    process.env.C1_SERVICE = built;
+    process.env.C1_MICROPHONE = path.join(spoken, 'said.wav');
+    t.after(() => delete process.env.C1_MICROPHONE);
+    const talk = [process.execPath, path.join(root, 'src', 'cli.js'), 'talk', '--data', data];
+    const { c1, click } = await openRecording(t, shop(), 'Chat', { talk });
+    await c1.send('Page.bringToFront');
+    const speak = the('.talk .speak');
+    await until('the microphone', () => c1(`!!${speak} && !${speak}.disabled`), Boolean);
+    assert.match(await c1(`document.querySelector('.devices').innerText`), /said\.wav/);
+    await click(speak);
+    const time = () => c1(`document.querySelector('.recorder .time').innerText`);
+    await until('all of it to be said', time, (s) => s >= '0:06');
+    await click(the('.talk [aria-label="Write it down"]'));
+    const held = () => c1(`document.querySelector('.talk .ask textarea').value`);
+    assert.match(await until('the words', held, Boolean), /the body of this request/);
+  },
+);
+
+test('who wants no motion sees the voice without any', { skip, timeout: 60000 }, async (t) => {
+  const talk = [process.execPath, path.join(root, 'test', 'speech-lines.js')];
+  const { c1, click } = await openRecording(t, shop(), 'Chat', { talk });
+  await c1.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+  await c1.send('Page.bringToFront');
+  await click(the('.talk .speak'));
+  await click(button('Install'));
+  await until(
+    'the microphone',
+    () => c1(`!document.querySelector('.talk .speak').disabled && document.querySelector('.talk .ask > .bar').hidden`),
+    Boolean,
+  );
+  await click(the('.talk .speak'));
+  await until('the time', () => c1(`document.querySelector('.recorder .time').innerText`), (s) => s === '0:01'); // prettier-ignore
+  const moving = () => c1(`document.querySelector('.talk').getAnimations({ subtree: true }).length`);
+  assert.equal(await moving(), 0);
+  await click(the('.talk [aria-label="Write it down"]'));
+  assert.equal(await moving(), 0);
 });
 
 test('a microphone is found when it is put in', { skip, timeout: 60000 }, async (t) => {

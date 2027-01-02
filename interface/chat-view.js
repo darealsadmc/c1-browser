@@ -52,6 +52,7 @@ export class ChatView {
   #send = el('button', { type: 'button', class: 'round main', onclick: () => (this.#talk.isBusy ? tell({ stop: true }) : this.#ask()) }); // prettier-ignore
   #empty = el('div', { class: 'empty', hidden: true }, icon('Chat'), ...QUESTIONS.map((text) => button(text, () => this.#suggest(text)))); // prettier-ignore
   #bar = el('div', { class: 'bar' }, this.#speech.devices, this.#about, this.#speech.button, this.#send);
+  #box = el('div', { class: 'box' }, this.#field, this.#speech.recorder, this.#bar);
   #note = el('p', { class: 'bad', role: 'alert' });
 
   constructor(app) {
@@ -59,7 +60,7 @@ export class ChatView {
     this.node = el('div', { class: 'whole talk', 'data-own': true, 'data-key': 'chat' },
       el('div', { class: 'toolbar' }, this.#model, this.#right, this.#facts, this.#new),
       this.#form, this.#log, this.#note,
-      el('div', { class: 'ask' }, this.#speech.question, el('div', { class: 'box' }, this.#field, this.#speech.recorder, this.#bar))); // prettier-ignore
+      el('div', { class: 'ask' }, this.#speech.question, this.#box)); // prettier-ignore
     this.#log.append(this.#empty, this.#live);
   }
 
@@ -145,6 +146,7 @@ export class ChatView {
     this.#field.disabled = this.#missing;
     this.#speech.draw(this.#missing);
     this.#bar.hidden = this.#speech.isOpen;
+    this.#box.dataset.is = this.#speech.isListening ? 'hears' : talk.isBusy ? 'answers' : '';
     this.#drawAbout();
     this.#note.textContent = this.#missing ? 'This browser has no agent inside: it needs engine build 55 and the program in service/' : this.#ended || talk.refused || this.#speech.why; // prettier-ignore
     this.#note.hidden = !this.#note.textContent;

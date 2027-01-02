@@ -22,7 +22,7 @@ export class Speech {
   #drop = round('Delete', () => this.drop(), { title: 'Throw away (Esc)', 'aria-label': 'Throw away' });
   #done = round('Done', () => this.end(), { class: 'round main', title: 'Write it down (Enter)', 'aria-label': 'Write it down' }); // prettier-ignore
   recorder = el('div', { class: 'recorder', role: 'group', 'aria-label': 'Recording', hidden: true },
-    this.#drop, el('span', { class: 'dot' }), this.#time, this.#wave.node, this.#said, this.#done); // prettier-ignore
+    this.#drop, el('span', { class: 'dot' }), this.#time, this.#said, this.#wave.node, this.#done); // prettier-ignore
   /** Which microphone is used, and where sound goes */
   devices = el('div', { class: 'devices soft', hidden: true });
   #select = el('select', { 'aria-label': 'Microphone', onchange: () => this.#choose() });
@@ -44,6 +44,7 @@ export class Speech {
     this.#changed = changed;
     // Nobody could see any more that the microphone is open.
     addEventListener('pagehide', () => this.drop());
+    this.#done.prepend(this.#wave.ring);
   }
   get isListening() {
     return this.#state === 'listening';
@@ -92,7 +93,8 @@ export class Speech {
     if (!this.isListening) return;
     this.#state = 'writing';
     clearInterval(this.#clock);
-    this.#wave.rest();
+    this.#wave.send();
+    this.#field.focus(); // The button is off now, and the words come into the field
     tell({ listen: false });
     this.#changed();
   }
@@ -126,7 +128,10 @@ export class Speech {
     const { value, selectionStart: from, selectionEnd: to } = this.#field;
     const before = from > 0 && !/\s/.test(value[from - 1]) ? ' ' : '';
     const after = to < value.length && !/\s/.test(value[to]) ? ' ' : '';
-    if (text) this.#field.setRangeText(before + text + after, from, to, 'end');
+    if (!text) return;
+    this.#field.setRangeText(before + text + after, from, to, 'end');
+    this.#field.classList.add('said');
+    this.#field.onanimationend = () => this.#field.classList.remove('said');
   }
 
   #choose() {
