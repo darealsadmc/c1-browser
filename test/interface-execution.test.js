@@ -21,15 +21,15 @@ setTimeout(function later(){cores()},300);`,
 };
 const press = (text) =>
   `[...document.querySelectorAll('button')].find((b) => b.textContent.startsWith(${JSON.stringify(text)})).click()`;
-// Without what the test itself asked the page, which stands there as a task of a script without an address.
+// Without what the test itself asked the page: a task of a script without an address, and a stack in one.
 const rows = `[...document.querySelectorAll('#view .row')].map((r) => [r.dataset.type, r.innerText.replaceAll('\\n', ' ')])
-  .reduce((all, row) => (row[0] === 'task' || !all.length ? all.push([row]) : all.at(-1).push(row), all), [])
-  .filter((task) => !/ VM\\d+:/.test(task[1]?.[1])).flat()`;
+  .reduce((all, row) => (!row[0] || row[0] === 'task' || !all.length ? all.push([row]) : all.at(-1).push(row), all), [])
+  .filter((task) => !task.slice(0, 2).some(([, text]) => / VM\\d+:/.test(text))).flat()`;
 const named = (list, type) => list.filter(([t]) => t === type).map(([, text]) => text);
 
 async function open(t) {
   const home = await serve(t, SITE);
-  const browser = await start(t);
+  const browser = await start(t, { args: ['--window-size=1400,1400'] }); // All rows are drawn
   const page = await browser.open(`${home}/`);
   return { page, c1: await browser.open('chrome://c1/#Execution') };
 }
@@ -41,10 +41,10 @@ test('the tree numbers what a script did inside the functions that did it', { sk
   assert.deepEqual(functions, ['main', 'gather', 'cores', 'width', 'post', 'later', 'cores']);
   // Five equal reads are written the 1st, the 2nd and the 4th time.
   const steps = named(all, 'step')
-    .map((s) => /hardwareConcurrency|Screen\.width|\/in/.exec(s)?.[0])
+    .map((s) => /hardwareConcurrency|Screen\.width|POST(?!")/.exec(s)?.[0])
     .filter(Boolean);
   const width = 'Screen.width';
-  assert.deepEqual(steps, ['hardwareConcurrency', width, width, width, '/in', 'hardwareConcurrency']);
+  assert.deepEqual(steps, ['hardwareConcurrency', width, width, width, 'POST', 'hardwareConcurrency']);
 
   // A closed function hides what is in it and nothing else.
   await c1(`[...document.querySelectorAll('#view .row[data-type=function]')].find((r) => /gather/.test(r.innerText)).querySelector('.turn').click()`); // prettier-ignore
