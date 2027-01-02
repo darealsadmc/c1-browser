@@ -571,6 +571,7 @@ const tracer = new Tracer(
     change();
     arrive();
   },
+  (ms) => nextDraw.in(ms),
 );
 const course = new Course(tracer);
 const provenance = new Provenance((slot, n) => tracer.ask('origin', { slot, n }));

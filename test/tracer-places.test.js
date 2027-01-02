@@ -93,3 +93,42 @@ test('a stop ends the reading and keeps the worker where the page shares memory 
     assert.deepEqual([ended, tracer.error], [1, 'Stopped']);
   }
 });
+
+test('a row that was pressed is where the program stands at once, until another step is chosen', async () => {
+  const asked = [];
+  const worker = { postMessage: (m) => m.to && asked.push(m) };
+  const say = (ask, answer) => {
+    const { to } = asked.findLast((m) => m.ask === ask);
+    worker.onmessage({ data: { to, answer } });
+    return new Promise((ok) => setTimeout(ok));
+  };
+  const drawn = [];
+  const tracer = new Tracer(() => worker, () => {}, undefined, undefined, (ms) => drawn.push(ms)); // prettier-ignore
+  tracer.meta = { steps: 100 };
+  tracer.moment.data = { n: 0, address: 0 };
+
+  tracer.goAddress(9);
+  assert.deepEqual([tracer.address, tracer.now.n, drawn], [9, 0, [0]]);
+  await say('next', { n: 3 });
+  assert.deepEqual([tracer.address, tracer.now.n], [9, 3]);
+  tracer.moment.data = { n: 3, address: 9 };
+  assert.equal(tracer.address, 9);
+
+  // Another step while the answer is on its way: the press is forgotten.
+  tracer.goAddress(15);
+  tracer.go(50, true);
+  await say('next', { n: 5 });
+  assert.deepEqual([tracer.address, tracer.now.n], [9, 50]);
+
+  // Two presses: the later one counts, whichever answer comes first.
+  tracer.goAddress(12);
+  tracer.goAddress(18);
+  await say('next', { n: 6 });
+  assert.deepEqual([tracer.address, tracer.now.n], [18, 6]);
+
+  // An address that no step was at leaves everything as it was.
+  tracer.moment.data = { n: 6, address: 18 };
+  tracer.goAddress(99);
+  await say('next', { error: 'never there' });
+  assert.deepEqual([tracer.address, tracer.now.n], [18, 6]);
+});

@@ -24,6 +24,8 @@ export class Tracer {
   #make;
   #move;
   #later;
+  #soon;
+  #aim = null; // { n, address } of a row that was pressed, until what was there at step n is known
   #source;
   #worker = null;
   #waiting = new Map();
@@ -34,15 +36,16 @@ export class Tracer {
   #start;
   #end = () => {}; // Says that the lifting is over
 
-  // make() starts the worker; later() draws the page again; start() is that of jobs.js; move(change) makes a change
-  // that leads to another place.
-  constructor(make, later, start = () => () => {}, move = (change) => change()) {
+  // make() starts the worker; later() draws the page again when that is no burden; start() is that of jobs.js;
+  // move(change) makes a change that leads to another place; soon() draws what a person is waiting for.
+  constructor(make, later, start = () => () => {}, move = (change) => change(), soon = later) {
+    this.#soon = soon;
     this.#move = move;
     this.#start = start;
     this.#make = make;
     this.#later = later;
     const ask = ({ ask: what, ...question }) => this.ask(what, question);
-    for (const name of ANSWERS) this[name] = new Latest(ask, later);
+    for (const name of ANSWERS) this[name] = new Latest(ask, soon);
   }
 
   // Another recording. Nothing is read before somebody looks at the view.
@@ -81,6 +84,7 @@ export class Tracer {
     this.#later(0);
   }
   #clear() {
+    this.#aim = null;
     for (const name of ANSWERS) this[name].forget();
   }
 
@@ -121,19 +125,21 @@ export class Tracer {
   }
   // isWalk: from one step to the next. Going back does not take each of them.
   set(more, isWalk = false) {
+    if ('n' in more && more.n !== this.#aim?.n) this.#aim = null;
     const change = () => (this.now = { ...this.now, ...more });
     if (!isWalk && OF_PLACE.some((k) => k in more && more[k] !== this.now[k])) this.#move(change);
     else change();
-    this.#later(0);
+    this.#soon(0);
   }
   get place() {
     return Object.fromEntries(OF_PLACE.map((k) => [k, this.now[k]]));
   }
   // Back at a place. What a person said about the values of another VM is not about this one.
   stand(place) {
+    this.#aim = null;
     const isSame = place.thread === this.now.thread && place.dispatcher === this.now.dispatcher;
     this.now = { ...this.now, ...place, ...(!isSame && { choices: {}, pin: null, against: 'last' }) };
-    this.#later(0);
+    this.#soon(0);
   }
   go(n, isWalk = false) {
     if (!this.meta || !Number.isInteger(n)) return;
@@ -145,9 +151,19 @@ export class Tracer {
     const n = way < 0 ? before : after;
     if (n >= 0) this.go(n, true);
   }
+  /** Where the program stands. A row that was pressed is it at once, and not only when the worker has answered. */
+  get address() {
+    const { n, address } = this.moment.data ?? {};
+    return !this.#aim || n === this.#aim.n ? address : this.#aim.address;
+  }
   async goAddress(address) {
+    const aim = (this.#aim = { n: null, address });
+    this.#soon(0);
     const { n } = await this.ask('next', { address, n: this.now.n });
-    this.go(n);
+    if (this.#aim !== aim) return; // Another step was chosen meanwhile
+    this.#aim = Number.isInteger(n) ? { n, address } : null;
+    if (this.#aim) this.go(n);
+    else this.#soon(0);
   }
   // What a person says a value is. Everything is lifted again with it.
   say(slot, role) {

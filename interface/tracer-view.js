@@ -124,7 +124,7 @@ const opcodeCell = (r, text) => el('span', { class: 'is-keyword' }, text);
 const paneRoom = (app) => (innerWidth < 900 ? app.room : app.room / 2.1);
 function program(app, tracer) {
   const { rows = [], code: lines = [] } = tracer.program.data ?? {};
-  const { address } = tracer.moment.data ?? {};
+  const { address } = tracer;
   const together = new Set(lines[lineOf(lines, address)]?.pcs); // What stands in the same line of the code
   const most = rows.reduce((n, r) => Math.max(n, r.count), 1);
   return grid(app, 'vm-program', {
@@ -151,7 +151,7 @@ function lineOf(lines, address) {
 const addressesOf = (r) => r.pcs ?? (r.pc === undefined ? [] : [r.pc]);
 function code(app, tracer) {
   const { code: lines = [] } = tracer.program.data ?? {};
-  const { address } = tracer.moment.data ?? {};
+  const { address } = tracer;
   const line = lineOf(lines, address);
   return grid(app, 'vm-code', {
     room: paneRoom(app),
@@ -168,7 +168,7 @@ const shortList = ([first, ...more]) => (more.length ? `${first} +${more.length}
 // What the interpreter checked and the code does not show, because it came out the same in every step.
 function leftOut(app, tracer) {
   const { leftOut: rows = [] } = tracer.program.data ?? {};
-  const { address } = tracer.moment.data ?? {};
+  const { address } = tracer;
   return grid(app, 'vm-left-out', {
     rows, fixed: true, empty: 'Nothing was left out',
     attributes: (r) => ({ 'data-address': r.pcs[0], 'data-together': r.pcs.includes(address) || undefined }),
@@ -209,7 +209,7 @@ function grantedLine(tracer) {
 }
 function granted(app, tracer) {
   const { granted: rows = [] } = tracer.program.data ?? {};
-  const { address } = tracer.moment.data ?? {};
+  const { address } = tracer;
   return grid(app, 'vm-granted', {
     rows, fixed: true, empty: tracer.program.data ? 'Nothing is taken for granted' : 'Lifting the program…',
     attributes: (r) => ({ 'data-address': r.pcs[0], 'data-together': r.pcs.includes(address) || undefined }),
