@@ -2,11 +2,14 @@
 // page, so JSON.parse() gets the name of fetch() in its trace.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { skip } from './built-core.js';
+import { skip as noCore } from './built-core.js';
+import { skip as noHook } from './hook.js';
 import { vmOf } from './analysis.js';
 import { NUMBER, vm } from './sending-programs.js';
 import { traceOf } from '../src/step-traces.js';
 import { verbs } from '../src/vm-verbs.js';
+
+const skip = noHook || noCore;
 
 const inText = (text) => text.replaceAll(/(?<=JSON\.|")parse\b/g, 'fetch');
 const inBytes = (bytes) => Buffer.from(Buffer.from(bytes).toString('latin1').replaceAll('parse', 'fetch'), 'latin1');

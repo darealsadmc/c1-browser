@@ -2,9 +2,12 @@
 // and with others, and has to give what its VM gives.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { skip } from './built-core.js';
+import { skip as noCore } from './built-core.js';
+import { skip as noHook } from './hook.js';
 import { KINDS } from './one-instruction.js';
 import { readInCore } from './read-in-core.js';
+
+const skip = noHook || noCore;
 
 const RECORDED = [[5, 12, 7, 30], 2, 11];
 const SECOND = [[6, 12, 9, 31], 4, 13];

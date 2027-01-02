@@ -9,8 +9,8 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { programOf, skip } from './built-core.js';
-import { run } from './hook.js';
+import { programOf, skip as noCore } from './built-core.js';
+import { run, skip as noHook } from './hook.js';
 import { Judge, written } from './link-judge.js';
 import { TRAPS } from './link-traps.js';
 import { handlersOf } from './walk-programs.js';
@@ -20,6 +20,8 @@ import { yes } from '../bench/lookalikes.js';
 import { wholeQuestion } from '../src/core.js';
 import { codesOf, stepsOf } from '../src/shadow.js';
 import { traceOf } from '../src/step-traces.js';
+
+const skip = noHook || noCore;
 
 const [COUNT, SEED] = [Number(process.env.C1_COUNT ?? 12), Number(process.env.C1_SEED ?? 1)];
 const NAMED = process.env.C1_CASES?.split(',');

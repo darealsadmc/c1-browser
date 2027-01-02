@@ -5,9 +5,12 @@ import { runInNewContext } from 'node:vm';
 import { OpenTrace } from '../src/open-vm.js';
 import { resultOf } from '../src/run-script.js';
 import { traceOf } from '../src/step-traces.js';
-import { answersOf, skip } from './built-core.js';
+import { answersOf, skip as noCore } from './built-core.js';
+import { skip as noHook } from './hook.js';
 import { KINDS } from './one-instruction.js';
 import { liftOfCore } from './lift-of-core.js';
+
+const skip = noHook || noCore;
 
 const scriptOf = ([made, gives], x) => `(function (x) {
   const make = (v) => [v, 5];
@@ -188,7 +191,7 @@ const copies = {
   'a.slice()': ['call', 'slice', ['var', 'a']],
 };
 for (const [name, copy] of Object.entries(copies))
-  test(`${name} stands behind what was written into the list`, { skip }, () => {
+  test(`${name} stands behind what was written into the list`, { skip: noCore }, () => {
     const write = [
       ['cell', ['var', 'a'], ['num', 0]],
       ['var', 'x'],

@@ -6,13 +6,16 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { programOf, skip } from './built-core.js';
+import { programOf, skip as noCore } from './built-core.js';
+import { skip as noHook } from './hook.js';
 import { NUMBER, otherOf, sendingOf, vm } from './sending-programs.js';
 import { browserVms, page } from '../bench/browser-vms.js';
 import { compile } from '../bench/compile.js';
 import { wholeQuestion } from '../src/core.js';
 import { stepsOf } from '../src/shadow.js';
 import { traceOf } from '../src/step-traces.js';
+
+const skip = noHook || noCore;
 
 const COUNT = Number(process.env.C1_COUNT ?? 4);
 
