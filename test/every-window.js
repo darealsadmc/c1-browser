@@ -144,8 +144,16 @@ export async function windows(t, { size = [1400, 900] } = {}) {
     let most = -1;
     const isLong = async () => most === (most = await ask(c1, 'most', place.list)) && (await wait(200), most === (await ask(c1, 'most', place.list))); // prettier-ignore
     await until(`${nameOf(place)} complete`, isLong, Boolean);
-    // A card above can still come and move it down.
-    const isSeen = async () => (await ask(c1, 'bring', place.list)) && (await wait(100), await ask(c1, 'rows', place.list)).length > 5; // prettier-ignore
+    // A card above can still come and move it down, so its rows have to stay where they are for a while.
+    const isSeen = async () => {
+      if (!(await ask(c1, 'bring', place.list))) return false;
+      const places = [];
+      for (const ms of [100, 250, 250]) {
+        await wait(ms);
+        places.push((await ask(c1, 'rows', place.list)).map((r) => r.at).join(' '));
+      }
+      return new Set(places).size === 1 && places[0].split(' ').length > 5;
+    };
     await until(`${nameOf(place)} in sight`, isSeen, Boolean);
     return tools;
   };
