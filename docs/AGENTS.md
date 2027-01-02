@@ -415,6 +415,43 @@ asks for `connect/check`, `connect/on` or `connect/off`; the browser runs the pr
 While one is running, another is not begun. `claude` is there from the first question on, and not in the `state` an agent gets.
 The order `replay/...` runs the same program; see [STEPPING.md](STEPPING.md).
 
+## The agent inside, with your own key
+
+`c1 talk` is an agent that needs no other program: it asks the model you chose, runs the commands it wants, and goes on until your question
+is answered. Build it once with `cargo build --release` in `service/`. So far it runs on Windows, and its panel in the browser comes next.
+
+```sh
+c1 model add --provider anthropic --model claude-opus-5-6     # type or pipe the key, it is never an argument
+c1 model add --provider ollama --model qwen3                  # a model on this computer, without a key
+echo '{"ask":"What does this site read about me?"}' | c1 talk
+```
+
+- **Providers**: `anthropic`, `openai`, `openrouter`, `ollama`, `lmstudio`, or any other with `--format anthropic|openai --address <https://…>`.
+  The provider is asked about the model first, which costs nothing, so a wrong key or name is seen at once.
+- **The key** lies in the store of Windows, bound to the address it was given for. It goes there over HTTPS, or to this computer, and to no other
+  address, also not after a redirect. `c1 model list` shows its last four characters.
+- **It only reads**, unless `--act` lets it use the browser and write. What you decided in the browser about sites and secrets counts as for
+  every other agent. What it reads of a page goes to the provider you chose.
+- **Limits for one question**: `--steps 60`, `--tokens 2000000`, `--dollars 5`. Money is only counted where the price is known: for some models of
+  Anthropic, for OpenRouter, which says it, and where `price` was given.
+
+One JSON object a line goes in: `{"ask":"…"}`, `{"stop":true}`, `{"new":{"act":false}}` for a new conversation, `{"models":true}`,
+`{"add":{"provider":"…","model":"…","key":"…"}}`, `{"choose":"…"}`, `{"remove":"…"}`. These come out:
+
+| `is` | With | Meaning |
+|---|---|---|
+| `ready` | `model` | The question is on its way |
+| `thinks`, `part` | `text` | The next letters of its thinking, if the provider shows it, and of the answer |
+| `said` | `pieces` | A finished part of the answer, as in the table above |
+| `asks` | `id`, `tool`, `about` | It runs a command, with its input cut after 300 characters |
+| `got` | `id`, `ok`, `letters`, `ms` | The command is done |
+| `waits` | `why`, `seconds` | The provider is busy or the line broke. It asks again, and what was written of this answer so far does not count |
+| `done`, `limit`, `stopped`, `failed` | `steps`, `read`, `cached`, `written`, `cost`, `ms`, `why` | The end. Tokens are counted for the question. After a limit, the next question goes on |
+| `models`, `refused` | `models`, `providers`, `why` | The list after a change, or what was wrong with a line |
+
+Commands that only read run side by side. A call that was cut off, is no JSON or names a command that is not allowed never runs. Tested with a
+made-up provider in both formats; a conversation with a real model has not been tried yet.
+
 ## Agents from outside, over HTTP
 
 `c1 serve` answers many agents with one program, so each question is quick and a second agent costs no second program. It listens only on

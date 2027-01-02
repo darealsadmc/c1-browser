@@ -59,6 +59,19 @@ impl Json {
             _ => None,
         }
     }
+    pub fn as_number<T: std::str::FromStr>(&self) -> Option<T> {
+        match self {
+            Json::Number(text) => text.parse().ok(),
+            _ => None,
+        }
+    }
+    /// What lies behind these names, one in the other
+    pub fn at(&self, names: &[&str]) -> Option<&Json> {
+        names.iter().try_fold(self, |value, name| value.get(name))
+    }
+    pub fn text_at(&self, names: &[&str]) -> Option<&str> {
+        self.at(names)?.as_text()
+    }
 }
 
 impl fmt::Display for Json {

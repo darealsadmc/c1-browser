@@ -71,6 +71,19 @@ const noteLine = ({ id, kind, updated, state, text, refs }) => {
   return `${id} [${kind}] ${updated.slice(0, 16)}  ${state ? `(${state}) ` : ''}${printable(text)}${from}`;
 };
 
+const dataOf = (o) => path.resolve(o.data ?? path.join(import.meta.dirname, '..', 'data'));
+const toolsOf = (o) => [process.execPath, path.join(import.meta.dirname, 'cli.js'), 'mcp', '--data', dataOf(o)];
+// Runs the program in service/ in place of this one.
+async function service(words) {
+  const name = process.platform === 'win32' ? 'agent-service.exe' : 'agent-service';
+  const program = process.env.C1_SERVICE ?? path.join(import.meta.dirname, '..', 'service', 'target', 'release', name);
+  if (!fs.existsSync(program)) throw new Error('The service is not built: cargo build --release in service/');
+  const running = spawn(program, words, { stdio: 'inherit' });
+  process.exitCode = await new Promise((done, failed) => running.once('exit', done).once('error', failed));
+}
+const given = (o, names) => names.flatMap((name) => (o[name] === undefined ? [] : [`--${name}`, String(o[name])]));
+const modelsOf = (o) => ['--models', path.join(dataOf(o), 'models.json')];
+
 const DO = {
   async browse({ store, rest, o }) {
     const folder = recordingsOf(store);
@@ -139,6 +152,14 @@ const DO = {
     const through = isMainThread ? {} : throughThread(parentPort, workerData.control);
     return serveMcp(store, { ...through, structure: o.structure, anySite: o['any-site'] });
   },
+  // Which model the agent inside uses. Its key comes in over standard input and goes into the store of the system.
+  model: ({ rest, o }) =>
+    service([
+      'model',
+      ...rest,
+      ...modelsOf(o),
+      ...given(o, ['provider', 'format', 'address', 'model', 'name', 'effort']),
+    ]),
   async note({ rest, o, call }) {
     const note = await call('note', { target: rest[0], text: rest[1], refs: o.ref ?? [] });
     say(`note ${note.id} saved to ${note.target}`);
@@ -168,19 +189,11 @@ const DO = {
     const how = { ...howToCapture(o), label: o.label ?? `replay-${source.id}`, replay: source };
     return repeat(cx, () => capture(store, source.url, how));
   },
-  // The service in service/, which answers many agents with one program. Its own commands are `run` and `key`.
-  async serve({ rest, o }) {
-    const name = process.platform === 'win32' ? 'agent-service.exe' : 'agent-service';
-    const root = path.join(import.meta.dirname, '..');
-    const service = process.env.C1_SERVICE ?? path.join(root, 'service', 'target', 'release', name);
-    if (!fs.existsSync(service)) throw new Error('The service is not built: cargo build --release in service/');
-    const data = path.resolve(o.data ?? path.join(root, 'data'));
-    const keys = ['--keys', path.join(data, 'agents.json')];
-    const tools = [process.execPath, path.join(import.meta.dirname, 'cli.js'), 'mcp', '--data', data];
+  // `run` and `key` of the service, which answers many agents with one program
+  serve({ rest, o }) {
+    const keys = ['--keys', path.join(dataOf(o), 'agents.json')];
     const port = o.port ? ['--port', o.port] : [];
-    const words = rest.length ? [...rest, ...keys] : ['run', ...keys, ...port, '--', ...tools];
-    const running = spawn(service, words, { stdio: 'inherit' });
-    process.exitCode = await new Promise((done, failed) => running.once('exit', done).once('error', failed));
+    return service(rest.length ? [...rest, ...keys] : ['run', ...keys, ...port, '--', ...toolsOf(o)]);
   },
   share({ store, rest, o }) {
     const { files } = findRecording(store, rest[0]);
@@ -202,6 +215,10 @@ const DO = {
     const what = { recording: rest[0], view: rest[1], page: numbered(o.page), against: o.against };
     const rows = sliceOf(opener(store), { ...what, from_ms, to_ms, from_ms_b, to_ms_b });
     process.stdout.write(clear(jsonLines(rows), rest));
+  },
+  talk({ o }) {
+    const limits = given(o, ['steps', 'tokens', 'dollars']);
+    return service(['talk', ...modelsOf(o), ...(o.act ? ['--act'] : []), ...limits, '--', ...toolsOf(o)]);
   },
 };
 

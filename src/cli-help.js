@@ -115,6 +115,12 @@ export const HELP = `c1 - web reverse-engineering harness
       --any-site           do not ask before it opens a new site after it has read text of a page
   serve [--port 7337]      serve them to many agents at once over HTTP, on this computer alone: POST /v1/<command> and /mcp
   serve key add <name>     make the key of an agent, which is shown once; "serve key remove <name>" and "serve key list"
+  model add --provider anthropic|openai|openrouter|ollama|lmstudio --model <name>
+                           choose the model of the agent inside. The key is read from standard input and kept in the store of Windows.
+                           Any other provider: --format anthropic|openai --address <https://...>. Also --name and --effort
+  model list               the models that were added; "model choose <name>" and "model remove <name>"
+  talk [--act]             talk to that model, one JSON line for each question and each part of an answer. It only reads, unless
+                           --act lets it use the browser and write. For one question: --steps 60, --tokens 2000000, --dollars 5
   chat [--act]             talk to your own Claude Code about C1, one JSON line for each question and each part of an answer;
                            for a panel beside the page. It only reads, unless --act lets it use the browser and write notes
   connect                  give Claude Code and the Claude desktop app this server; disconnect takes it away again

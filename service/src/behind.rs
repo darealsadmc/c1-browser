@@ -5,8 +5,9 @@ use crate::json::Json;
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 const VERSION: &str = "2025-11-25";
 
@@ -38,12 +39,27 @@ impl Behind {
     /// The result of a method, or the error as JSON-RPC has it
     pub fn ask(&self, method: &str, params: Json) -> Result<Json, Json> {
         let answer = self.send(method, params).and_then(|(answer, _)| answer.recv().map_err(|_| ended()));
-        let answer = answer.map_err(|why| problem(-32603, &why))?;
-        match (answer.get("result"), answer.get("error")) {
-            (Some(result), _) => Ok(result.clone()),
-            (_, Some(error)) => Err(error.clone()),
-            _ => Err(problem(-32603, "The answer holds nothing")),
+        result_of(&answer.map_err(|why| problem(-32603, &why))?)
+    }
+    /// The same, but it ends as soon as `is_over` holds. The program is told that nobody waits any more.
+    pub fn ask_until(&self, method: &str, params: Json, is_over: impl Fn() -> bool) -> Result<Json, Json> {
+        let (answer, id) = self.send(method, params).map_err(|why| problem(-32603, &why))?;
+        loop {
+            match answer.recv_timeout(Duration::from_millis(50)) {
+                Ok(answer) => return result_of(&answer),
+                Err(RecvTimeoutError::Disconnected) => return Err(problem(-32603, &ended())),
+                Err(RecvTimeoutError::Timeout) if is_over() => break,
+                Err(RecvTimeoutError::Timeout) => {}
+            }
         }
+        if let Some(running) = held(&self.now).as_mut() {
+            held(&running.waiting).remove(&id);
+            let params = Json::object([("requestId", Json::number(id))]);
+            let (version, method) = (Json::text("2.0"), Json::text("notifications/cancelled"));
+            let note = Json::object([("jsonrpc", version), ("method", method), ("params", params)]);
+            let _ = writeln!(running.input, "{note}").and_then(|()| running.input.flush());
+        }
+        Err(problem(-32800, "Stopped by the person"))
     }
     /// What the program said at its beginning: its name, what it can do and how to use it
     pub fn about(&self) -> Result<Json, String> {
@@ -89,6 +105,13 @@ impl Drop for Behind {
     }
 }
 
+fn result_of(answer: &Json) -> Result<Json, Json> {
+    match (answer.get("result"), answer.get("error")) {
+        (Some(result), _) => Ok(result.clone()),
+        (_, Some(error)) => Err(error.clone()),
+        _ => Err(problem(-32603, "The answer holds nothing")),
+    }
+}
 fn start(program: &[String]) -> Result<Running, String> {
     let [name, arguments @ ..] = program else {
         return Err("No program for the other commands was named".into());
@@ -150,7 +173,7 @@ fn stop(running: Option<Running>) {
         if !matches!(child.try_wait(), Ok(None)) {
             return;
         }
-        std::thread::sleep(std::time::Duration::from_millis(100));
+        std::thread::sleep(Duration::from_millis(100));
     }
     let _ = child.kill();
     let _ = child.wait();

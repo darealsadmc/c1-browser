@@ -3,6 +3,7 @@
 /** Options of all commands, for parseArgs. */
 export const OPTIONS = {
   act: { type: 'boolean' },
+  address: { type: 'string' },
   after: { type: 'string' },
   against: { type: 'string' },
   all: { type: 'boolean' },
@@ -15,9 +16,12 @@ export const OPTIONS = {
   check: { type: 'boolean' },
   data: { type: 'string' },
   dispatcher: { type: 'string' },
+  dollars: { type: 'string' },
+  effort: { type: 'string' },
   exact: { type: 'boolean' },
   fetch: { type: 'string' },
   first: { type: 'string', multiple: true },
+  format: { type: 'string' },
   from: { type: 'string' },
   'from-b': { type: 'string' },
   functions: { type: 'boolean' },
@@ -32,8 +36,10 @@ export const OPTIONS = {
   limit: { type: 'string' },
   manual: { type: 'boolean' },
   memory: { type: 'string', multiple: true },
+  model: { type: 'string' },
   'more-ways': { type: 'boolean' },
   n: { type: 'string', default: '1' },
+  name: { type: 'string' },
   'no-open': { type: 'boolean' },
   not: { type: 'boolean' },
   note: { type: 'string' },
@@ -48,6 +54,7 @@ export const OPTIONS = {
   page: { type: 'string' },
   pages: { type: 'string' },
   plain: { type: 'boolean' },
+  provider: { type: 'string' },
   quiet: { type: 'boolean' },
   ref: { type: 'string', multiple: true },
   replays: { type: 'string' },
@@ -69,6 +76,7 @@ export const OPTIONS = {
   timeout: { type: 'string' },
   to: { type: 'string' },
   'to-b': { type: 'string' },
+  tokens: { type: 'string' },
 };
 
 /** Commands, and how many words each needs at least. */
@@ -102,6 +110,7 @@ export const VERBS = {
   live: 0,
   ls: 0,
   mcp: 0,
+  model: 1,
   news: 0,
   note: 2,
   notebook: 0,
@@ -126,6 +135,7 @@ export const VERBS = {
   slice: 2,
   source: 1,
   taint: 2,
+  talk: 0,
   test: 4,
   trace: 2,
   try: 1,

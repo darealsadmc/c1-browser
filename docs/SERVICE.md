@@ -3,8 +3,8 @@
 Decided on 2027-01-02. The browser is built for agents first: any model can use it, reach everything a person can see or do and more, and get
 it at once. What agents can do today stands in [AGENTS.md](AGENTS.md).
 
-Built so far, in `service/`: HTTP with a key for each agent, `POST /v1/<command>`, MCP at `/mcp`, and the filters of the page in Rust. All
-commands are still answered by one Node program behind it. An overview of a small recording takes 7 to 29 ms that way instead of 0.9 to 1.7 s.
+Built so far, in `service/`: HTTP with a key for each agent, `POST /v1/<command>`, MCP at `/mcp`, the filters of the page in Rust, and the agent
+inside with `c1 talk`, still without its panel. All commands are still answered by one Node program behind it. An overview of a small recording takes 7 to 29 ms that way instead of 0.9 to 1.7 s.
 
 ## Where we start
 
@@ -140,5 +140,5 @@ Done is measured, not said: the same tasks on our own VMs and pages, by the same
 | HTTP is easier for everybody, also for an attacker | Off until turned on, a key for each agent, attacks as tests |
 | A key of one's own, but each provider has its peculiarities | Two formats and an address. No failover and no list of providers that has to be kept up |
 | A short list of tools saves room, but a model does not look for what it does not see | About 12, chosen by what was really called, tried with a small model as well |
-| The core takes no crates from outside, but the service needs SQLite and HTTPS | The core stays without. The service may use one library for each of the two |
+| The core takes no crates from outside, but the service needs SQLite and HTTPS | The core stays without. The service may use one library for each of the two. Windows does HTTPS itself, so that one is not needed yet |
 | A service in the background uses memory | It ends by itself when nobody needs it, and closes recordings that are not asked about |
