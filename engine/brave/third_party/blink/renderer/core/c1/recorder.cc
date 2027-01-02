@@ -798,7 +798,7 @@ class Stream : public C1Answers::Recorder {
     answers_.Forget();
     return given.IsEmpty() ? value : given;
   }
-  void OnPromiseKept(ScriptState* state, const void* resolver) {
+  void OnPromiseKept(ScriptState* state, const void* resolver, bool is_awaited) {
     auto it = asked_.Peek(resolver);
     if (it == asked_.end()) return;
     const uint64_t cause = it->second;
@@ -808,7 +808,7 @@ class Stream : public C1Answers::Recorder {
     causes_.Answer(before && before != cause ? Cause(c1::CauseType::kSeveral, 0, "", {}, 0) : cause);
     WatchTasks(state->GetIsolate(), state->GetContext());
     ExecutionContext* context = ExecutionContext::From(state);
-    if (!IsMoment(context)) return;
+    if (!is_awaited || !IsMoment(context)) return;  // No code starts when nothing waits for the answer.
     base::AutoReset<bool> guard(&inside_, true);
     // The code runs without BeginRun(). The recorded order has no such entry, see packTurns() in order.js: it is only compared.
     AddMoment(c1::CauseType::kAnswered, 0, "", true, cause);
@@ -2232,8 +2232,8 @@ void C1TaskCanceled(const void* task) {
 void C1PromiseMade(ScriptState* state, const ExceptionContext& api, const void* resolver) {
   if (C1Recording()) Stream::Current().OnPromise(state, api, resolver);
 }
-void C1PromiseKept(ScriptState* state, const void* resolver) {
-  if (Stream* stream = Stream::Existing()) stream->OnPromiseKept(state, resolver);
+void C1PromiseKept(ScriptState* state, const void* resolver, v8::Local<v8::Promise::Resolver> promise) {
+  if (Stream* stream = Stream::Existing()) stream->OnPromiseKept(state, resolver, promise->GetPromise()->HasHandler());
 }
 
 v8::Local<v8::Value> C1PromiseResult(ScriptState* state, const void* resolver, v8::Local<v8::Value> value, bool kept) {

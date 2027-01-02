@@ -1589,7 +1589,7 @@ index c0890e2417..0bb8478a05 100644
        exception_context_.GetClassName(), exception_context_.GetPropertyName(),
        lazy_source_location_.Get());
  
-+  C1PromiseKept(script_state_, this);
++  C1PromiseKept(script_state_, this, resolver_.Get(script_state_->GetIsolate()));
    V8DoNotRunMicrotasksScope microtasks_scope(script_state_);
    auto resolver = resolver_.Get(script_state_->GetIsolate());
 +  const v8::Local<v8::Value> value =
