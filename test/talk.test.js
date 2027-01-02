@@ -129,6 +129,9 @@ for (const [kind, format] of Object.entries(FORMATS)) {
       assert.ok(Date.now() - since < 2000);
       assert.equal((await talk.ask('Go on')).at(-1).is, 'done');
     });
+    await t.test('the next question is taken as soon as the last line of an answer is there', async () => {
+      for (let n = 0; n < 40; n++) assert.equal((await talk.ask(`Question ${n}`)).at(-1).is, 'done');
+    });
     await t.test('a limit stops it between two steps', async () => {
       const short = talking(data, '--steps', '2');
       made.next.push({ calls: [overview] }, { calls: [overview] }, { text: 'Now' });

@@ -292,6 +292,9 @@ enum Work {
     Add(Json),
     New { may_act: bool },
 }
+/// Every work ends with one of these lines, and says none of them before.
+const LAST: [&str; 7] = ["done", "limit", "stopped", "failed", "models", "refused", "new"];
+
 /// Lines of JSON come in until the input ends: `ask`, `stop`, `new`, and `models`, `add`, `choose`, `remove` for the models.
 pub fn serve(
     models: &Models,
@@ -306,7 +309,7 @@ pub fn serve(
         let mut output = output.lock().unwrap_or_else(PoisonError::into_inner);
         let _ = writeln!(output, "{line}").and_then(|()| output.flush());
     };
-    let list = || match models.list() {
+    let list = |tell: Tell| match models.list() {
         Ok(mut all) => {
             all.set("is", Json::text("models"));
             tell(all);
@@ -322,6 +325,13 @@ pub fn serve(
         let (stop_of, busy) = (stop.clone(), is_busy.clone());
         let (tell, list) = (&tell, &list);
         scope.spawn(move || {
+            // It is free before the last line of a work is out: whoever reads that line can ask at once.
+            let tell = &|line: Json| {
+                if line.text_at(&["is"]).is_some_and(|is| LAST.contains(&is)) {
+                    busy.store(false, Ordering::SeqCst);
+                }
+                tell(line);
+            };
             let mut talk = Talk::new(behind, limits, stop_of.clone(), may_act);
             for work in works {
                 match work {
@@ -333,7 +343,7 @@ pub fn serve(
                         }
                     }
                     Work::Add(asked) => match models.add(&asked) {
-                        Ok(_) => list(),
+                        Ok(_) => list(tell),
                         Err(why) => tell(failed("refused", without(&why, asked.text_at(&["key"])))),
                     },
                     Work::New { may_act } => {
@@ -341,7 +351,6 @@ pub fn serve(
                         tell(line("new", [("act", Json::Bool(may_act))]));
                     }
                 }
-                busy.store(false, Ordering::SeqCst);
             }
         });
         let begin = |work: Work| {
@@ -360,7 +369,7 @@ pub fn serve(
                 }
             };
             let done = |result: Result<(), String>| match result {
-                Ok(()) => list(),
+                Ok(()) => list(&tell),
                 Err(why) => tell(failed("refused", why)),
             };
             let Json::Object(fields) = &line else {
@@ -379,7 +388,7 @@ pub fn serve(
                 Some(("new", how)) => {
                     begin(Work::New { may_act: how.get("act").map_or(may_act, |act| *act == Json::Bool(true)) })
                 }
-                Some(("models", _)) => list(),
+                Some(("models", _)) => list(&tell),
                 Some(("add", asked)) => begin(Work::Add(asked.clone())),
                 Some(("choose", Json::Text(name))) => done(models.choose(name)),
                 Some(("remove", Json::Text(name))) => done(models.remove(name)),
