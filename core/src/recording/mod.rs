@@ -12,7 +12,7 @@ pub mod hidden;
 pub mod inflate;
 pub mod items;
 mod lines;
-mod net_errors;
+pub mod net_errors;
 pub mod ordered;
 mod packed;
 mod peers;

@@ -75,6 +75,21 @@ impl Text {
             Text(self.0[..at].into())
         }
     }
+    /// The last `count` of these, as `slice(-count)`
+    pub fn last(&self, count: usize) -> Text {
+        let front = self.first(self.length().saturating_sub(count));
+        // A pair that is cut through stands in both parts, each time as one half.
+        let is_cut = front.length() > 0 && !self.0.starts_with(&front.0);
+        let whole = if is_cut { front.0.len() - 3 } else { front.0.len() };
+        if !is_cut {
+            return Text(self.0[whole..].into());
+        }
+        let letter = std::str::from_utf8(&self.0[whole..whole + 4]).ok().and_then(|text| text.chars().next());
+        let mut out = Vec::new();
+        put_half(&mut out, letter.map_or(0xdc00, |c| c.encode_utf16(&mut [0; 2])[1]));
+        out.extend_from_slice(&self.0[whole + 4..]);
+        Text(out.into())
+    }
     /// Before and behind the first of this sign of ASCII
     pub fn cut(&self, sign: u8) -> Option<(Text, Text)> {
         let at = self.0.iter().position(|byte| *byte == sign)?;
@@ -262,6 +277,8 @@ mod tests {
         assert_eq!(crab.first(2), of(&[0x61, 0xd83e]));
         assert_eq!(crab.first(3), Text::from("a🦀"));
         assert_eq!((crab.first(0), crab.first(9)), (Text::default(), crab.clone()));
+        assert_eq!((crab.last(2), crab.last(3)), (of(&[0xdd80, 0xe4]), Text::from("🦀ä")));
+        assert_eq!((crab.last(0), crab.last(4), crab.last(9)), (Text::default(), crab.clone(), crab.clone()));
         assert_eq!(Text::latin1(&[0x61, 0xe4]), Text::from("aä"));
         assert_eq!(of(&[0xdc00, 0x4e2d]).length(), 2);
         assert_eq!(Text::utf16(&[0x61, 0, 0x62]), Text::from("a"));

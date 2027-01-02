@@ -7,7 +7,7 @@ const end = process.platform === 'win32' ? '.exe' : '';
 const built = process.env.C1_SERVICE
   ? path.dirname(process.env.C1_SERVICE)
   : path.join(import.meta.dirname, '..', 'service', 'target', 'release');
-const program = path.join(built, `service-compare${end}`);
+export const program = path.join(built, `service-compare${end}`);
 export const skip = !fs.existsSync(program) && 'service/ is not built, or C1_SERVICE does not name its program';
 /** The lines it writes. */
 export const compared = (...words) =>

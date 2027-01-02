@@ -76,3 +76,7 @@ pub fn name_of(error: u64) -> Option<&'static str> {
     let all = LIST.split_ascii_whitespace().filter_map(|one| one.split_once(':'));
     all.into_iter().find(|(number, _)| number.parse() == Ok(error)).map(|(_, name)| name)
 }
+pub fn number_of(name: &str) -> Option<u64> {
+    let all = LIST.split_ascii_whitespace().filter_map(|one| one.split_once(':'));
+    all.into_iter().find(|(_, one)| *one == name).and_then(|(number, _)| number.parse().ok())
+}
