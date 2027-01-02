@@ -199,3 +199,30 @@ test('a wrong question is refused in the same words', { skip }, async (t) => {
   }
   assert.ok(told.filter(({ error }) => error).length > 30);
 });
+
+test('a field that was not read costs its event nothing else, and is counted as missing', { skip }, (t) => {
+  const { store } = empty(t);
+  const site = new Site('https://münchen.example/');
+  site.add('CookieWrite', { api: 'cookieStore.set', name: 'a', value: 'b', result: 1, count: 0, stack: [] });
+  const recording = saveAs(store, 'letters', site.end());
+  const ask = () => askService(store, [['events', { recording }], ['overview', { recording }]]); // prettier-ignore
+  const [{ result }, { result: whole }] = ask();
+  assert.equal(result.events.length, 1);
+  assert.match(result.events[0].not_read, /^domain: the name in its address has letters that are not read here$/);
+  assert.match(JSON.stringify(whole.gaps), /is told without its domain/);
+  // It could be the site that is hidden.
+  allow(store, { ...ANSWERED, hidden: ['vault.example'] });
+  const [{ result: shown }] = ask();
+  assert.deepEqual([shown.total, shown.events], [0, []]);
+  assert.match(JSON.stringify(ask()[1].result.gaps), /count as hidden/);
+});
+test('modules of a hidden site are not counted', { skip }, (t) => {
+  const { store } = empty(t);
+  const site = new Site('https://vault.example/');
+  site.add('ScriptCompiled', { script: 5, type: 2, url: 'https://vault.example/a.wasm', source: Buffer.from('\0asm') });
+  const recording = saveAs(store, 'module', site.end());
+  const ask = () => JSON.stringify(askService(store, [['overview', { recording }], ['events', { recording, kind: 'wasm' }]])); // prettier-ignore
+  assert.match(ask(), /WebAssembly modules of which no call was recorded/);
+  allow(store, { ...ANSWERED, hidden: ['vault.example'] });
+  assert.doesNotMatch(ask(), /WebAssembly|vault/);
+});
