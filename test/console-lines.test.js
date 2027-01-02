@@ -55,6 +55,8 @@ test('groups, counters and timers belong to one global', () => {
   assert.deepEqual(call('count'), [0, 'default: 1']);
   assert.deepEqual(call('count'), [0, 'default: 2']);
   assert.deepEqual(call('count', [], { realm: 'b' }), [0, 'default: 1']);
+  assert.deepEqual(call('assert', [0, 'does not']), [0, 'Assertion failed: does not']);
+  assert.deepEqual(call('assert'), [0, 'Assertion failed']);
   call('time', ['t'], { time: 10 });
   assert.deepEqual(call('timeEnd', ['t'], { time: 1510 }), [0, 't: 1.5 s']);
   assert.deepEqual(call('timeEnd', ['t'], { time: 1510 }), [0, 't: was never started']);

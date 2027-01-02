@@ -223,7 +223,11 @@ export class ConsoleLines {
       desk.depth = Math.max(0, desk.depth - 1);
       return undefined;
     }
-    const values = (f.arguments ?? []).map(({ value, kind }) => valueOf(value, kind));
+    // What `assert` looked at is not part of what it says.
+    const unsaid = f.name === 'assert' ? 1 : 0;
+    const given = (f.arguments ?? []).slice(unsaid);
+    const total = f.total - unsaid;
+    const values = given.map(({ value, kind }) => valueOf(value, kind));
     const places = scriptsIn(values, scriptOf);
     const placed = writerOf(places);
     const indent = desk.depth;
@@ -236,9 +240,9 @@ export class ConsoleLines {
       level: levelOf(f.name),
       value: cut(text, LONGEST),
       ...(indent && { indent }),
-      ...(f.total > values.length && { unseen: f.total - values.length }),
+      ...(total > values.length && { unseen: total - values.length }),
       ...(isThrown && f.flags && { isPrevented: true }),
-      raw: { args: (f.arguments ?? []).map((a) => a.value), kinds: (f.arguments ?? []).map((a) => a.kind), places },
+      raw: { args: given.map((a) => a.value), kinds: given.map((a) => a.kind), places },
     };
   }
 
