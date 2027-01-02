@@ -36,7 +36,7 @@ What the C++ hooks write and every tool reads. Defined in `engine/record_format.
 | Test program | ClockRead, RandomRead, HostRead: only the small V8 program in `engine/v8` writes these. The browser writes Answers |
 | Cause | Cause, Run (see below). TaskSchedule, TaskBegin and TaskEnd are reserved for replay and not written |
 | Replay | Answers, AnswerText, Tape, Divergence, Turns: see [REPLAY.md](REPLAY.md). Looked: a variable somebody opened while script stood still, see [STEPPING.md](STEPPING.md) |
-| Evidence | ScriptCompiled, ScriptSeen (the address of a script on a stack that was not recorded itself), FunctionSeen (the function around a position, the first time it is on a stack; `Offset` and `End` are where it starts and ends in the script's text, absent for code outside a function), CookieWrite, CookieRead, WasmCall (see below), ApiCall, Counts (how often things were called by now, see below), ApiAnswer (what a promise from an ApiCall became; both have the same `Edge`), RequestStart (who asked for something from the network: `Name` is the DevTools request id, `Stack` is empty when the HTML or the browser asked; a redirect is not a new start. Without a `Name` the browser process makes the request, for a new document or a worker's script; `Frame` says for which frame. Since build 53 `Flags` says what the request has to do with a style: 0 nothing, 1 the script in `Stack` changed the style that asks, 2 one of `Count` lines did and `Stack` is the last of them, both empty when none is known, 3 no script changed it. No `Flags` for a font: a style or a script can have asked, and that is not told apart), CookieOutcome (written by the browser process: whether a cookie was stored, and the rule that refused it) |
+| Evidence | ScriptCompiled, ScriptSeen (the address of a script on a stack that was not recorded itself), FunctionSeen (the function around a position, the first time it is on a stack; `Offset` and `End` are where it starts and ends in the script's text, absent for code outside a function), CookieWrite, CookieRead, WasmCall (see below), Console (see below), ApiCall, Counts (how often things were called by now, see below), ApiAnswer (what a promise from an ApiCall became; both have the same `Edge`), RequestStart (who asked for something from the network: `Name` is the DevTools request id, `Stack` is empty when the HTML or the browser asked; a redirect is not a new start. Without a `Name` the browser process makes the request, for a new document or a worker's script; `Frame` says for which frame. Since build 53 `Flags` says what the request has to do with a style: 0 nothing, 1 the script in `Stack` changed the style that asks, 2 one of `Count` lines did and `Stack` is the last of them, both empty when none is known, 3 no script changed it. No `Flags` for a font: a style or a script can have asked, and that is not told apart), CookieOutcome (written by the browser process: whether a cookie was stored, and the rule that refused it) |
 | V8 trace | PropertyLoad, PropertyStore, Call, Branch, Coverage, FunctionCode, Steps, Calls, Traced, Program, ContextNames, WasmSteps, Build (which V8 wrote the trace): only in a replay that was asked for a trace, see [TRACER.md](TRACER.md) |
 | Network | NetworkRequest, NetworkResponse, NetworkData, SocketData, NetworkEnd (written by the network service, see below) |
 | File | PartBegin (written by the browser process: what the date was at this moment of the recorder's clock) |
@@ -347,6 +347,45 @@ Not covered:
 V8 must run with `--no-turbo-inline-js-wasm-calls --no-wasm-in-js-inlining-body --no-wasm-in-js-inlining-wrapper`, which the browser
 process adds. If one is missing, the recording says so.
 
+## Console
+
+A `Console` record is what a page, frame or worker wrote to its console, or an error that nobody caught.
+
+- **Where all of it passes.** Every function of `console` is built into V8 and goes through `ConsoleCall` in `builtins-console.cc`, before V8
+  asks whether anybody listens. The hook stands there (`engine/v8-src/src/api/c1-console-calls.h`), so it is the same with developer tools
+  open and closed, and `console.log` stays the function it was. Uncaught errors pass `ExecutionContext::DispatchErrorEvent`, rejected
+  promises `RejectedPromises`. Those edits are in `engine/patches`.
+- **How a page could notice, and what is done about it.**
+  - It logs an object with a getter, `toString`, `valueOf`, `Symbol.toPrimitive` or a proxy, and waits for its code to run. Values are read
+    from memory without calling anything (`console_preview.cc`), and V8 is told to refuse script meanwhile. What only script could tell is
+    named and not read. What the standard itself converts for `%s` and `%d` runs once, as without C1.
+  - `Error.prepareStackTrace` or a getter `stack`. `stack` is never read: V8 gives the frames it kept.
+  - The clock: a large object with `console.table` against `console.log`, or a hundred thousand lines. One call reads at most 200 values
+    and 8,192 characters, whichever function it is, and a thread spends at most 10 ms at once and then 1 % of its time, and 1 MB and then
+    1 MB a second (`engine/console_calls.h`). Nothing waits. Lines above that are counted, by function and realm.
+
+| Type | What | Fields |
+|---|---|---|
+| 1 | A line | `Name` the function, or `uncaught` or `rejected`. `Stack`, `Cause`. `Total` how many values there were, `Argument` and `ValueKind` those that were kept. For an error `Reason` is the browser's message and `Flags` 1 says that the page called `preventDefault` |
+| 2 | The line with the number `Edge` came again | `Count` how often in all by now, `Offset` the ns from the first to the last. Only the same function at the same place, with the same cause and the same plain values, and nothing in between |
+| 3 | Lines that were only counted | `Name`, and `Total` how many of them by now |
+| 4 | The rejection with the number `Edge` was handled after all | |
+
+A plain value is written as elsewhere. Anything else has the kind `preview`, which is JSON. Strings, numbers, `true`, `false` and `null`
+stand for themselves. The rest is an object with the form in `k`:
+
+| `k` | Further fields |
+|---|---|
+| `object`, `array`, `function`, `error`, `boxed` | `c` class, `p` own properties as `[name, value]`, `m` how many more there are, `n` length of an array, `closed` nothing of it could be read. A function has its name in `t` and `at` `[script, offset]`; an error its message in `t`, `name`, `cause` and its frames in `s` as `[script, line, column, function]`; a boxed value `v` |
+| `map`, `set` | `n` size, `e` entries |
+| `date`, `bytes`, `regexp`, `symbol`, `bigint`, `number`, `text` | `n` the time, or a length, and `t` the text. `number` is `-0`, `NaN` or an infinity, `text` the beginning of a longer string |
+| `promise` | `t` its state, `v` its value |
+| `node`, `browser` | An object of the browser: `c` its class, and for an element `t` its tag |
+| `getter`, `proxy`, `closed`, `again`, `hole`, `undefined`, `unknown` | Not read, lies too deep, an object it lies in itself, an empty place |
+
+Not in it: asserts that hold, since V8 does not pass them on, and what the browser itself writes there, such as a refused request or a
+broken policy. An error in a worker is written by the worker and not again by the page that started it.
+
 ## Scripts
 
 V8 reports every script that is about to run to one function, `Debug::OnAfterCompile`. The recorder is told there too, whether or not
@@ -409,7 +448,7 @@ planned for the next batch of the engine (PLAN.md). What will hold for the key:
 whom it wrote to. `src/share.js` makes it with two rules that do not rest on each other.
 
 1. **Only what is named is kept.** Each kind of record has a list of the fields that stay. Values, arguments, texts, bodies, messages,
-   cookie values and WASM memory are replaced by `<removed>`, or `<removed 7>` for a longer text, so that the same one can be seen again in
+   lines of the console, cookie values and WASM memory are replaced by `<removed>`, or `<removed 7>` for a longer text, so that the same one can be seen again in
    another place. Bodies keep their length. A kind that nobody has put on the list leaves only its number. Addresses lose
    everything behind `?` and `#`, and a part of a path stays only if it is made of words that C1 knows, a date, a version or a
    number of up to four digits. Any other becomes `removed-3`, with the same number for the same part. Of headers the names stay, and the values of a few

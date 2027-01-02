@@ -44,6 +44,7 @@ enum class Kind : uint32_t {
   kScripts = 75, kScriptMatch = 76,
   kBuild = 77,  // Before a trace: engine/v8/build_name.h
   kSockets = 78,  // The WebSockets of a page, only written by our tools: engine/socket_tape.h
+  kConsole = 79,  // What a page wrote to the console, and errors nobody caught: engine/console_calls.h
   kPropertyLoad = 30, kPropertyStore = 31, kCall = 32, kBranch = 33, kCoverage = 34,
   kFunctionCode = 35, kSteps = 36,  // engine/v8/steps.h
 };

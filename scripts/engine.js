@@ -17,6 +17,7 @@ const SHARED = [
   'answers.h',
   'api_calls.h',
   'causes.h',
+  'console_calls.h',
   'cookie_recorder.h',
   'kept_sessions.h',
   'made_scripts.h',
@@ -54,6 +55,8 @@ const CHROMIUM = [
       'callback_invoke_helper.cc',
       'script_promise_resolver.cc',
     ].map((n) => `third_party/blink/renderer/bindings/core/v8/${n}`),
+    'third_party/blink/renderer/bindings/core/v8/rejected_promises.cc',
+    'third_party/blink/renderer/core/execution_context/execution_context.cc',
     'third_party/blink/renderer/core/frame/pausable_script_executor.cc',
     'third_party/blink/renderer/core/frame/web_local_frame_impl.cc',
     'third_party/blink/renderer/core/loader/image_loader.cc',
@@ -149,6 +152,7 @@ const CHROMIUM = [
   ],
   PERFETTO = ['src/tracing/internal/tracing_muxer_impl.cc'];
 const V8 = [
+  'src/builtins/builtins-console.cc',
   'src/compiler/js-call-reducer.cc',
   'src/debug/debug-stack-trace-iterator.cc',
   'src/builtins/builtins-json.cc',

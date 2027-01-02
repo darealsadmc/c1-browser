@@ -36,6 +36,7 @@
 #include "brave/components/c1/api_calls.h"
 #include "brave/components/c1/c1.mojom-blink.h"
 #include "brave/components/c1/causes.h"
+#include "brave/components/c1/console_calls.h"
 #include "brave/components/c1/record_format.h"
 #include "brave/components/c1/record_sites.h"
 #include "brave/components/c1/socket_tape.h"
@@ -45,6 +46,7 @@
 #include "brave/components/c1/wasm_calls.h"
 #include "brave/third_party/blink/renderer/core/c1/body_read.h"
 #include "brave/third_party/blink/renderer/core/c1/cause_scopes.h"
+#include "brave/third_party/blink/renderer/core/c1/console_preview.h"
 #include "brave/third_party/blink/renderer/core/c1/look.h"
 #include "brave/third_party/blink/renderer/core/c1/replay.h"
 #include "brave/third_party/blink/renderer/core/c1/stops.h"
@@ -52,6 +54,7 @@
 #include "brave/third_party/blink/renderer/core/c1/trace.h"
 #include "brave/third_party/blink/renderer/core/c1/turn_order.h"
 #include "brave/v8/include/v8-c1-caller.h"
+#include "brave/v8/include/v8-c1-console.h"
 #include "brave/v8/include/v8-c1-locals.h"
 #include "brave/v8/include/v8-c1-replay.h"
 #include "brave/v8/include/v8-c1.h"
@@ -68,6 +71,7 @@
 #include "third_party/blink/renderer/core/dom/element.h"
 #include "third_party/blink/renderer/core/dom/events/event_target.h"
 #include "third_party/blink/renderer/core/dom/node.h"
+#include "third_party/blink/renderer/core/events/error_event.h"
 #include "third_party/blink/renderer/core/fetch/body_stream_buffer.h"
 #include "third_party/blink/renderer/core/fetch/fetch_response_data.h"
 #include "third_party/blink/renderer/core/fetch/request.h"
@@ -83,6 +87,7 @@
 #include "third_party/blink/renderer/platform/bindings/dom_wrapper_world.h"
 #include "third_party/blink/renderer/platform/bindings/exception_context.h"
 #include "third_party/blink/renderer/platform/bindings/script_state.h"
+#include "third_party/blink/renderer/platform/bindings/source_location.h"
 #include "third_party/blink/renderer/platform/bindings/v8_per_isolate_data.h"
 #include "third_party/blink/renderer/platform/weborigin/kurl.h"
 #include "third_party/blink/renderer/platform/weborigin/security_origin.h"
@@ -389,6 +394,29 @@ struct Plain {
     return out;
   }
 
+  // For the console. Takes no longer for a large value than for a small one.
+  static Plain Logged(v8::Isolate* isolate, v8::Local<v8::Value> v, C1PreviewRoom& room) {
+    if (v->IsNullOrUndefined() || v->IsBoolean() || v->IsNumber()) return Read(isolate, v);
+    if (!v->IsString()) return {"preview", Narrow(C1Preview(isolate, v, room))};
+    const size_t whole = static_cast<size_t>(v.As<v8::String>()->Length());
+    std::u16string text = v8::c1::Beginning(isolate, v.As<v8::String>(), room.characters);
+    room.characters -= text.size();
+    const bool cut = text.size() < whole;
+    return {cut ? "first part of " + base::NumberToString(whole) + " characters" : std::string(), Narrow(std::move(text))};
+  }
+  // Half the room, for the many texts that allow it.
+  static decltype(value) Narrow(std::u16string text) {
+    if (std::ranges::any_of(text, [](char16_t c) { return c > 0xFF; })) return text;
+    return std::string(text.begin(), text.end());
+  }
+  size_t Bytes() const {
+    return std::visit([](const auto& x) -> size_t {
+      using T = std::decay_t<decltype(x)>;
+      if constexpr (std::is_same_v<T, std::monostate> || std::is_same_v<T, double>) return sizeof(double);
+      else return x.size() * sizeof(typename T::value_type);
+    }, value);
+  }
+
   static Plain Of(const String& s) {
     if (s.IsNull()) return {"null", {}};
     const wtf_size_t whole = s.length(), n = std::min<wtf_size_t>(whole, kMaxText);
@@ -530,6 +558,7 @@ class Stream : public C1Answers::Recorder {
 
   c1::StreamWriter& writer() override { return writer_; }
   c1::Causes& causes() { return causes_; }
+  uint64_t causes_now() const { return causes_.Now(); }
 
   uint32_t Realm(ExecutionContext* context) {
     if (!context) return 0;
@@ -1014,7 +1043,9 @@ class Stream : public C1Answers::Recorder {
   size_t Stack(v8::Isolate* isolate, uint32_t realm, std::span<c1::StackFrame> frames) {
     if (!isolate || !isolate->InContext()) return 0;
     v8::HandleScope scope(isolate);
-    v8::Local<v8::StackTrace> trace = v8::StackTrace::CurrentStackTrace(isolate, static_cast<int>(frames.size()));
+    return Stack(isolate, realm, v8::StackTrace::CurrentStackTrace(isolate, static_cast<int>(frames.size())), frames);
+  }
+  size_t Stack(v8::Isolate* isolate, uint32_t realm, v8::Local<v8::StackTrace> trace, std::span<c1::StackFrame> frames) {
     const size_t n = std::min<size_t>(trace->GetFrameCount(), frames.size());
     for (size_t i = 0; i < n; i++) {
       v8::Local<v8::StackFrame> f = trace->GetFrame(isolate, static_cast<uint32_t>(i));
@@ -1733,6 +1764,7 @@ class Stream : public C1Answers::Recorder {
     const bool more = Existing() && wasm_.Look(v8::c1::WasmCallsLeft, v8::c1::LetWasmCallsPass);
     runs_.Flush([this](const RunPlace& place, uint64_t count, uint64_t ns) { WriteRun(place, count, ns); });
     wasm_.Totals([this](c1::WasmCalls::Function& f) { BeginWasmRecord(f, f.realm, Now()).Commit(); });
+    WriteConsoleCounts();
 
     // By realm. The numbers of one API, then those of one line with one result, each after the number of a record that names it.
     std::map<uint32_t, std::pair<c1::Packer, c1::Packer>> changed;
@@ -1821,6 +1853,175 @@ class Stream : public C1Answers::Recorder {
   static void WatchTasks(v8::MicrotaskQueue* queue) {
     queue->AddMicrotasksCompletedCallback([](v8::Isolate* i, void*) { Current().OnTasksDone(i); }, nullptr);
   }
+
+  // What the page wrote to the console. See engine/console_calls.h for what is written down and what is only counted.
+ public:
+  void OnConsole(const v8::c1::ConsoleCall& call) {
+    if (inside_) return;
+    base::AutoReset<bool> guard(&inside_, true);
+    v8::Isolate* isolate = call.isolate;
+    const uint64_t now = Now(), cause = causes_.Now();
+    const uint32_t realm = RealmHere(isolate);
+    if (console_.CanRepeat(realm, call.method, cause) && IsLoggedAgain(call) && console_.Repeats(v8::c1::CallerNow(isolate), now)) {
+      CountsChanged();
+      return;
+    }
+    console_.Again([&](auto... again) { WriteAgain(now, again...); });
+    const bool whole = Whole(realm);
+    if (whole) C1WaitForRoom(writer_);
+    if (!whole && !console_.Affords(now)) {
+      console_.LeaveOut(realm, call.method);
+      CountsChanged();
+      return;
+    }
+    console_.Forget();
+    std::array<c1::StackFrame, 32> frames;
+    const size_t depth = Stack(isolate, realm, frames);
+    const auto values = Logged(isolate, call.values);
+    auto r = BeginLine(realm, now, call.method, cause, std::span(frames).first(depth));
+    r.U64(Id::kTotal, static_cast<uint64_t>(call.count));
+    for (const Plain& value : values) value.Put(r, Id::kArgument);
+    if (!r.Commit()) console_.LeaveOut(realm, call.method);
+    else if (KeepLogged(call)) console_.Wrote({realm, call.method, v8::c1::CallerNow(isolate), cause}, writer_.last(), now);
+    console_.Paid(Now() - now, Size(values, depth));
+  }
+
+  // `prevented`: a listener of the page took care of it, so that the browser says nothing.
+  void OnError(ExecutionContext* context, const ErrorEvent& event, bool prevented) {
+    // The page that made a worker is told of its errors too. The worker itself has written them down.
+    if (inside_ || !event.World()) return;
+    ScriptState* state = ToScriptState(context, *event.World());
+    if (!state || !state->ContextIsValid()) return;
+    ScriptState::Scope scope(state);
+    WriteError(state, c1::kUncaught, event.MessageForConsole(), event.error(state).V8Value(), event.Location(), causes_.Now(), prevented);
+  }
+  // Gives back the number of the record and one, or 0.
+  uint64_t OnRejected(ScriptState* state, const String& message, v8::Local<v8::Value> reason, const SourceLocation* location, uint64_t cause, bool prevented) {
+    return inside_ ? 0 : WriteError(state, c1::kRejected, message, reason, location, cause, prevented);
+  }
+  void OnHandled(ScriptState* state, uint64_t rejected) {
+    if (inside_) return;
+    base::AutoReset<bool> guard(&inside_, true);
+    const uint32_t realm = Realm(ExecutionContext::From(state));
+    writer_.Begin(Kind::kConsole, realm, Now()).U64(Id::kType, static_cast<uint64_t>(c1::ConsoleType::kHandled)).U64(Id::kEdge, rejected - 1).Commit();
+  }
+
+ private:
+  // Nothing that is called while this exists can run script: V8 would throw, and the error ends here.
+  class NoScript {
+    STACK_ALLOCATED();
+
+   public:
+    explicit NoScript(v8::Isolate* isolate)
+        : caught_(isolate), leave_(isolate->GetCurrentContext(), v8::MicrotasksScope::kDoNotRunMicrotasks), no_script_(isolate, v8::Isolate::DisallowJavascriptExecutionScope::THROW_ON_FAILURE) {}
+
+   private:
+    v8::TryCatch caught_;
+    v8::MicrotasksScope leave_;
+    v8::Isolate::DisallowJavascriptExecutionScope no_script_;
+  };
+  std::vector<Plain> Logged(v8::Isolate* isolate, std::span<v8::Local<v8::Value>> logged) {
+    const NoScript no_script(isolate);
+    C1PreviewRoom room;
+    std::vector<Plain> values;
+    for (v8::Local<v8::Value> v : logged) values.push_back(Plain::Logged(isolate, v, room));
+    return values;
+  }
+  static size_t Size(const std::vector<Plain>& values, size_t depth) {
+    size_t bytes = 100 + depth * sizeof(c1::StackFrame);
+    for (const Plain& value : values) bytes += 20 + value.Bytes();
+    return bytes;
+  }
+  c1::StreamWriter::Record BeginLine(uint32_t realm, uint64_t now, std::string_view method, uint64_t cause, std::span<const c1::StackFrame> frames) {
+    auto r = writer_.Begin(Kind::kConsole, realm, now);
+    r.U64(Id::kType, static_cast<uint64_t>(c1::ConsoleType::kLine)).Latin1(Id::kName, method);
+    PutCause(r, cause);
+    r.Stack(frames);
+    return r;
+  }
+
+  // Values that stay the same while nobody looks. An object can change between two calls.
+  static constexpr size_t kMostAgain = 8;
+  static constexpr int kLongestAgain = 1000;
+  bool KeepLogged(const v8::c1::ConsoleCall& call) {
+    // The others change something: a counter, a timer or the depth of a group. A reader has to see each of them.
+    static constexpr auto kOnlyWrite = std::to_array<std::string_view>({"log", "debug", "info", "warn", "error", "trace", "assert", "dir", "dirxml", "table"});
+    if (!std::ranges::contains(kOnlyWrite, std::string_view(call.method)) || call.values.size() > kMostAgain || call.values.size() != static_cast<size_t>(call.count)) return false;
+    for (v8::Local<v8::Value> v : call.values) {
+      const bool is_plain = v->IsNullOrUndefined() || v->IsBoolean() || v->IsNumber() || (v->IsString() && v.As<v8::String>()->Length() <= kLongestAgain);
+      if (!is_plain) return false;
+    }
+    logged_count_ = call.values.size();
+    for (size_t i = 0; i < logged_count_; i++) logged_[i].Reset(call.isolate, call.values[i]);
+    return true;
+  }
+  bool IsLoggedAgain(const v8::c1::ConsoleCall& call) const {
+    if (call.values.size() != logged_count_ || call.values.size() != static_cast<size_t>(call.count)) return false;
+    for (size_t i = 0; i < logged_count_; i++) {
+      const v8::Local<v8::Value> before = logged_[i].Get(call.isolate), now = call.values[i];
+      if (now->IsObject()) return false;
+      if (before->IsNumber() && now->IsNumber()) {
+        // For === there is no difference between 0 and -0, and NaN is never the same.
+        if (std::bit_cast<uint64_t>(before.As<v8::Number>()->Value()) != std::bit_cast<uint64_t>(now.As<v8::Number>()->Value())) return false;
+      } else if (!before->StrictEquals(now)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  uint64_t WriteError(ScriptState* state, std::string_view name, const String& message, v8::Local<v8::Value> value, const SourceLocation* location, uint64_t cause, bool prevented) {
+    v8::Isolate* isolate = state->GetIsolate();
+    ExecutionContext* context = ExecutionContext::From(state);
+    if (location && location->ScriptId()) Introduce(context, static_cast<uint32_t>(location->ScriptId()), location->Url());
+    base::AutoReset<bool> guard(&inside_, true);
+    const uint64_t now = Now();
+    const uint32_t realm = Realm(context);
+    if (!errors_.Affords(now)) {
+      errors_.LeaveOut(realm, name);
+      CountsChanged();
+      return 0;
+    }
+    std::array<c1::StackFrame, 32> frames;
+    size_t depth = 0;
+    if (!value.IsEmpty() && value->IsObject() && !value->IsProxy()) {
+      if (auto trace = v8::Exception::GetStackTrace(value); !trace.IsEmpty()) depth = Stack(isolate, realm, trace, frames);
+    }
+    // Where it was thrown, for a value that is no Error and for a script that could not be read.
+    if (!depth && location && location->ScriptId()) {
+      frames[0] = {static_cast<uint32_t>(location->ScriptId()), location->LineNumber(), location->ColumnNumber()};
+      depth = 1;
+    }
+    std::array<v8::Local<v8::Value>, 1> thrown = {value.IsEmpty() ? v8::Undefined(isolate).As<v8::Value>() : value};
+    const auto values = Logged(isolate, thrown);
+    const String text = message.substr(0, 8192);
+    auto r = BeginLine(realm, now, name, cause, std::span(frames).first(depth));
+    r.U64(Id::kTotal, 1).U64(Id::kFlags, prevented);
+    PutText(r, Id::kReason, text);
+    values[0].Put(r, Id::kArgument);
+    const bool is_written = r.Commit();
+    if (!is_written) errors_.LeaveOut(realm, name);
+    errors_.Paid(Now() - now, Size(values, depth) + text.length() * 2);
+    return is_written ? writer_.last() + 1 : 0;
+  }
+
+  void WriteAgain(uint64_t now, uint32_t realm, uint64_t record, uint64_t count, uint64_t ns) {
+    writer_.Begin(Kind::kConsole, realm, now).U64(Id::kType, static_cast<uint64_t>(c1::ConsoleType::kAgain)).U64(Id::kEdge, record).U64(Id::kCount, count).U64(Id::kOffset, ns).Commit();
+  }
+  void WriteConsoleCounts() {
+    const uint64_t now = Now();
+    console_.Again([&](auto... again) { WriteAgain(now, again...); });
+    for (c1::ConsoleCalls* calls : {&console_, &errors_}) {
+      calls->LeftOut([&](uint32_t realm, std::string_view method, uint64_t total) {
+        writer_.Begin(Kind::kConsole, realm, now).U64(Id::kType, static_cast<uint64_t>(c1::ConsoleType::kLeftOut)).Latin1(Id::kName, method).U64(Id::kTotal, total).Commit();
+      });
+    }
+  }
+
+  c1::ConsoleCalls console_, errors_;  // A flood of lines leaves room for the errors.
+  // Not reset by their destructor: a worker's engine is gone before this is.
+  std::array<v8::Persistent<v8::Value>, kMostAgain> logged_;
+  size_t logged_count_ = 0;
 
   // The object of Blink behind one of a script, only compared.
   static uintptr_t WrappedIn(v8::Isolate* isolate, v8::Local<v8::Value> v) {
@@ -2115,6 +2316,20 @@ uint64_t C1TakeNumber(v8_inspector::V8StackTraceId& id) {
   return number;
 }
 
+void C1RecordError(ExecutionContext* context, const ErrorEvent& event, bool prevented) {
+  if (C1Recording()) Stream::Current().OnError(context, event, prevented);
+}
+uint64_t C1CauseNow() {
+  const Stream* stream = Stream::Existing();
+  return stream ? stream->causes_now() : 0;
+}
+uint64_t C1RecordRejection(ScriptState* state, const String& message, v8::Local<v8::Value> reason, const SourceLocation* location, uint64_t cause, bool prevented) {
+  return C1Recording() ? Stream::Current().OnRejected(state, message, reason, location, cause, prevented) : 0;
+}
+void C1RecordHandled(ScriptState* state, uint64_t rejected) {
+  if (C1Recording() && rejected) Stream::Current().OnHandled(state, rejected);
+}
+
 bool C1Recording() {
   static const bool on = base::CommandLine::ForCurrentProcess()->HasSwitch(c1::kRecordSwitch);
   return on;
@@ -2122,6 +2337,7 @@ bool C1Recording() {
 
 void C1StartApiRecording(v8::Isolate* isolate) {
   if (!C1Recording()) return;
+  v8::c1::SetConsoleHook([](const v8::c1::ConsoleCall& call) { Stream::Current().OnConsole(call); });
   v8::c1::SetScriptHook([](const v8::c1::ReadyScript& script) { Stream::Current().OnScript(script); });
   v8::c1::SetBuiltinAnswer([](v8::c1::BuiltinRead& read) { Stream::Current().OnBuiltinAnswer(read); });
   v8::c1::SetSeedAnswer([](v8::Isolate* i, v8::Local<v8::Context> context, uint64_t seed) { return Stream::Current().OnSeed(i, context, seed); });

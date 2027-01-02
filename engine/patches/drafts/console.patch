@@ -1,0 +1,160 @@
+diff --git a/brave/third_party/blink/renderer/includes.gni b/brave/third_party/blink/renderer/includes.gni
+index 27d6e72..a37eb0d 100644
+--- a/brave/third_party/blink/renderer/includes.gni
++++ b/brave/third_party/blink/renderer/includes.gni
+@@ -33,6 +33,8 @@ brave_blink_renderer_core_sources = [
+   "//brave/third_party/blink/renderer/bindings/core/webgl/webgl_farbled_extension_handler.cc",
+   "//brave/third_party/blink/renderer/bindings/core/webgl/webgl_farbled_extension_handler.h",
+   "//brave/third_party/blink/renderer/core/c1/body_read.h",
++  "//brave/third_party/blink/renderer/core/c1/console_preview.cc",
++  "//brave/third_party/blink/renderer/core/c1/console_preview.h",
+   "//brave/third_party/blink/renderer/core/c1/look.cc",
+   "//brave/third_party/blink/renderer/core/c1/look.h",
+   "//brave/third_party/blink/renderer/core/c1/recorder.cc",
+diff --git a/third_party/blink/renderer/bindings/core/v8/rejected_promises.cc b/third_party/blink/renderer/bindings/core/v8/rejected_promises.cc
+index a7e130d..d1b9894 100644
+--- a/third_party/blink/renderer/bindings/core/v8/rejected_promises.cc
++++ b/third_party/blink/renderer/bindings/core/v8/rejected_promises.cc
+@@ -8,6 +8,7 @@
+ #include <utility>
+ 
+ #include "base/memory/ptr_util.h"
++#include "brave/third_party/blink/renderer/core/c1/recorder.h"
+ #include "third_party/blink/public/platform/platform.h"
+ #include "third_party/blink/renderer/bindings/core/v8/script_value.h"
+ #include "third_party/blink/renderer/bindings/core/v8/v8_binding_for_core.h"
+@@ -94,6 +95,10 @@ class RejectedPromises::Message final {
+       }
+     }
+ 
++    c1_record_ = C1RecordRejection(script_state_, error_message_, reason,
++                                   location_, c1_cause_,
++                                   /*prevented=*/!should_log_to_console_);
++
+     location_ = nullptr;
+   }
+ 
+@@ -127,6 +132,7 @@ class RejectedPromises::Message final {
+           script_state_, event_type_names::kRejectionhandled, init);
+       target->DispatchEvent(*event);
+     }
++    C1RecordHandled(script_state_, c1_record_);
+ 
+     if (should_log_to_console_ && promise_rejection_id_) {
+       ThreadDebugger* debugger =
+@@ -182,6 +188,8 @@ class RejectedPromises::Message final {
+   bool collected_;
+   bool should_log_to_console_;
+   SanitizeScriptErrors sanitize_script_errors_;
++  const uint64_t c1_cause_ = C1CauseNow();
++  uint64_t c1_record_ = 0;
+ };
+ 
+ RejectedPromises::RejectedPromises() = default;
+diff --git a/third_party/blink/renderer/core/execution_context/execution_context.cc b/third_party/blink/renderer/core/execution_context/execution_context.cc
+index 0f95cf1..52b2b4c 100644
+--- a/third_party/blink/renderer/core/execution_context/execution_context.cc
++++ b/third_party/blink/renderer/core/execution_context/execution_context.cc
+@@ -28,6 +28,7 @@
+ #include "third_party/blink/renderer/core/execution_context/execution_context.h"
+ 
+ #include "base/auto_reset.h"
++#include "brave/third_party/blink/renderer/core/c1/recorder.h"
+ #include "base/metrics/histogram_functions.h"
+ #include "base/tracing/protos/chrome_track_event.pbzero.h"
+ #include "build/build_config.h"
+@@ -291,7 +292,10 @@ void ExecutionContext::DispatchErrorEvent(
+   }
+ 
+   // First report the original exception and only then all the nested ones.
+-  if (!DispatchErrorEventInternal(error_event, sanitize_script_errors)) {
++  const bool is_prevented =
++      DispatchErrorEventInternal(error_event, sanitize_script_errors);
++  C1RecordError(this, *error_event, is_prevented);
++  if (!is_prevented) {
+     base::AutoReset auto_reset(&is_draining_pending_exceptions_, true);
+     ExceptionThrown(error_event, sanitize_script_errors);
+   }
+@@ -299,6 +303,7 @@ void ExecutionContext::DispatchErrorEvent(
+   base::AutoReset auto_reset(&is_draining_pending_exceptions_, true);
+   auto pending_exceptions = std::move(pending_exceptions_);
+   for (const auto& [pending_event, pending_sanitize] : pending_exceptions) {
++    C1RecordError(this, *pending_event, /*prevented=*/false);
+     ExceptionThrown(pending_event, pending_sanitize);
+   }
+   // Assure handling pending exceptions doesn't add more pending exceptions.
+diff --git a/v8/src/builtins/builtins-console.cc b/v8/src/builtins/builtins-console.cc
+index 86d33d7..376a573 100644
+--- a/v8/src/builtins/builtins-console.cc
++++ b/v8/src/builtins/builtins-console.cc
+@@ -12,6 +12,7 @@
+ #include "src/logging/counters.h"
+ #include "src/logging/log.h"
+ #include "src/objects/objects-inl.h"
++#include "src/api/c1-console-calls.h"
+ 
+ namespace v8 {
+ namespace internal {
+@@ -151,10 +152,12 @@ enum {
+ 
+ void ConsoleCall(
+     Isolate* isolate, const internal::BuiltinArguments& args,
++    const char* method,
+     void (debug::ConsoleDelegate::*func)(const v8::debug::ConsoleCallArguments&,
+                                          const v8::debug::ConsoleContext&)) {
+   if (isolate->is_execution_terminating()) return;
+   CHECK(!isolate->has_exception());
++  C1ConsoleCall(isolate, args, method);
+   if (!isolate->console_delegate()) return;
+   HandleScope scope(isolate);
+   int context_id = 0;
+@@ -193,7 +196,7 @@ void LogTimerEvent(Isolate* isolate, BuiltinArguments args,
+ 
+ #define CONSOLE_BUILTIN_IMPLEMENTATION(call, name)             \
+   BUILTIN(Console##call) {                                     \
+-    ConsoleCall(isolate, args, &debug::ConsoleDelegate::call); \
++    ConsoleCall(isolate, args, #name, &debug::ConsoleDelegate::call); \
+     RETURN_FAILURE_IF_EXCEPTION(isolate);                      \
+     return ReadOnlyRoots(isolate).undefined_value();           \
+   }
+@@ -205,7 +208,7 @@ CONSOLE_METHOD_LIST(CONSOLE_BUILTIN_IMPLEMENTATION)
+     if (!Formatter(isolate, args, index)) {                    \
+       return ReadOnlyRoots(isolate).exception();               \
+     }                                                          \
+-    ConsoleCall(isolate, args, &debug::ConsoleDelegate::call); \
++    ConsoleCall(isolate, args, #name, &debug::ConsoleDelegate::call); \
+     RETURN_FAILURE_IF_EXCEPTION(isolate);                      \
+     return ReadOnlyRoots(isolate).undefined_value();           \
+   }
+@@ -215,27 +218,27 @@ CONSOLE_BUILTIN_IMPLEMENTATION(Assert, assert, 2)
+ 
+ BUILTIN(ConsoleTime) {
+   LogTimerEvent(isolate, args, v8::LogEventStatus::kStart);
+-  ConsoleCall(isolate, args, &debug::ConsoleDelegate::Time);
++  ConsoleCall(isolate, args, "time", &debug::ConsoleDelegate::Time);
+   RETURN_FAILURE_IF_EXCEPTION(isolate);
+   return ReadOnlyRoots(isolate).undefined_value();
+ }
+ 
+ BUILTIN(ConsoleTimeEnd) {
+   LogTimerEvent(isolate, args, v8::LogEventStatus::kEnd);
+-  ConsoleCall(isolate, args, &debug::ConsoleDelegate::TimeEnd);
++  ConsoleCall(isolate, args, "timeEnd", &debug::ConsoleDelegate::TimeEnd);
+   RETURN_FAILURE_IF_EXCEPTION(isolate);
+   return ReadOnlyRoots(isolate).undefined_value();
+ }
+ 
+ BUILTIN(ConsoleTimeLog) {
+   LogTimerEvent(isolate, args, v8::LogEventStatus::kLog);
+-  ConsoleCall(isolate, args, &debug::ConsoleDelegate::TimeLog);
++  ConsoleCall(isolate, args, "timeLog", &debug::ConsoleDelegate::TimeLog);
+   RETURN_FAILURE_IF_EXCEPTION(isolate);
+   return ReadOnlyRoots(isolate).undefined_value();
+ }
+ 
+ BUILTIN(ConsoleTimeStamp) {
+-  ConsoleCall(isolate, args, &debug::ConsoleDelegate::TimeStamp);
++  ConsoleCall(isolate, args, "timeStamp", &debug::ConsoleDelegate::TimeStamp);
+   RETURN_FAILURE_IF_EXCEPTION(isolate);
+   return ReadOnlyRoots(isolate).undefined_value();
+ }

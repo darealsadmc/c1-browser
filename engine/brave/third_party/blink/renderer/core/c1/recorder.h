@@ -19,8 +19,11 @@
 namespace blink {
 
 class Element;
+class ErrorEvent;
 class ExecutionContext;
 class KURL;
+class ScriptState;
+class SourceLocation;
 
 // False in ordinary browsing. Every hook checks this first.
 CORE_EXPORT bool C1Recording();
@@ -162,6 +165,15 @@ class CORE_EXPORT C1OutsideCode {
   ~C1OutsideCode();
   static bool Running();
 };
+
+// Errors nobody caught, as they reach the console. V8 tells about the functions of `console` itself, see v8-c1-console.h. Call it after the page was
+// told; `prevented` says that a listener of the page took care of the error.
+CORE_EXPORT void C1RecordError(ExecutionContext*, const ErrorEvent&, bool prevented);
+// What made the code run that is running now, for a rejection that is reported later.
+CORE_EXPORT uint64_t C1CauseNow();
+// Gives back a number for C1RecordHandled(), which says that the promise got a handler after all.
+CORE_EXPORT uint64_t C1RecordRejection(ScriptState*, const String& message, v8::Local<v8::Value> reason, const SourceLocation*, uint64_t cause, bool prevented);
+CORE_EXPORT void C1RecordHandled(ScriptState*, uint64_t rejected);
 
 }  // namespace blink
 

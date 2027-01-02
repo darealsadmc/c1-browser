@@ -7,6 +7,7 @@ source_set("c1") {
     "answers.h",
     "api_calls.h",
     "causes.h",
+    "console_calls.h",
     "cookie_recorder.h",
     "kept_sessions.h",
     "made_scripts.h",
