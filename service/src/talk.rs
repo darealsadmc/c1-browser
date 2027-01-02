@@ -399,3 +399,51 @@ pub fn serve(
         drop(to);
     });
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{BufReader, Read, Result};
+    use std::sync::mpsc::{Receiver, Sender};
+
+    /// Somebody who reads a line at once, while the program is still busy with having written it.
+    struct Reader(Sender<String>, String);
+    impl Write for Reader {
+        fn write(&mut self, bytes: &[u8]) -> Result<usize> {
+            self.1 += &String::from_utf8_lossy(bytes);
+            if self.1.ends_with('\n') {
+                let _ = self.0.send(std::mem::take(&mut self.1));
+            }
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> Result<()> {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            Ok(())
+        }
+    }
+    struct Writer(Receiver<&'static str>);
+    impl Read for Writer {
+        fn read(&mut self, to: &mut [u8]) -> Result<usize> {
+            let line = self.0.recv().unwrap_or_default();
+            to[..line.len()].copy_from_slice(line.as_bytes());
+            Ok(line.len())
+        }
+    }
+
+    #[test]
+    fn a_question_right_after_an_answer_is_taken() {
+        let models = Models::at(std::env::temp_dir().join("no-models-here.json"));
+        let behind = Behind::new(vec!["nothing".into()]);
+        let ((says, said), (to, lines)) = (channel(), channel());
+        std::thread::scope(|scope| {
+            let input = BufReader::new(Writer(said));
+            scope.spawn(|| serve(&models, &behind, Limits::default(), false, input, Reader(to, String::new())));
+            for _ in 0..3 {
+                says.send("{\"ask\":\"Hello\"}\n").unwrap();
+                let end = lines.iter().find(|line| LAST.iter().any(|is| line.contains(&format!("\"{is}\"")))).unwrap();
+                assert!(end.contains("No model was added"), "{end}");
+            }
+            drop(says);
+        });
+    }
+}
