@@ -14,6 +14,7 @@ node_modules
 *.pdb
 *.ilk
 /core/target/
+/service/target/
 
 # Logs and temporary files
 *.log

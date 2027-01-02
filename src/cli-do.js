@@ -168,6 +168,20 @@ const DO = {
     const how = { ...howToCapture(o), label: o.label ?? `replay-${source.id}`, replay: source };
     return repeat(cx, () => capture(store, source.url, how));
   },
+  // The service in service/, which answers many agents with one program. Its own commands are `run` and `key`.
+  async serve({ rest, o }) {
+    const name = process.platform === 'win32' ? 'agent-service.exe' : 'agent-service';
+    const root = path.join(import.meta.dirname, '..');
+    const service = process.env.C1_SERVICE ?? path.join(root, 'service', 'target', 'release', name);
+    if (!fs.existsSync(service)) throw new Error('The service is not built: cargo build --release in service/');
+    const data = path.resolve(o.data ?? path.join(root, 'data'));
+    const keys = ['--keys', path.join(data, 'agents.json')];
+    const tools = [process.execPath, path.join(import.meta.dirname, 'cli.js'), 'mcp', '--data', data];
+    const port = o.port ? ['--port', o.port] : [];
+    const words = rest.length ? [...rest, ...keys] : ['run', ...keys, ...port, '--', ...tools];
+    const running = spawn(service, words, { stdio: 'inherit' });
+    process.exitCode = await new Promise((done, failed) => running.once('exit', done).once('error', failed));
+  },
   share({ store, rest, o }) {
     const { files } = findRecording(store, rest[0]);
     const told = shareRecording(files, rest[1], { hide: o.hide, keep: o.keep?.map(Number) });

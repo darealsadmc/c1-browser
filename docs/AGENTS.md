@@ -414,3 +414,24 @@ asks for `connect/check`, `connect/on` or `connect/off`; the browser runs the pr
 `program` needs its whole path. `ok` is whether the program ended with 0, `text` is what it wrote, at most 4,000 bytes. It has 60 seconds.
 While one is running, another is not begun. `claude` is there from the first question on, and not in the `state` an agent gets.
 The order `replay/...` runs the same program; see [STEPPING.md](STEPPING.md).
+
+## Agents from outside, over HTTP
+
+`c1 serve` answers many agents with one program, so each question is quick and a second agent costs no second program. It listens only on
+127.0.0.1, port 7337 or `--port`, and only while it runs. Build it once with `cargo build --release` in `service/`.
+
+| | |
+|---|---|
+| `c1 serve key add <name>` | makes the key of an agent and shows it once. Only its SHA-256 is kept, in `agents.json` of the store |
+| `c1 serve key remove <name>` | takes it back, at once |
+| `GET /v1` | all commands with what they take, as JSON Schema |
+| `POST /v1/<command>` | asks one: the input is a JSON object. Commands that MCP lists under `more` and `change` have an address as well |
+| `POST /mcp` | MCP over HTTP (Streamable HTTP) for clients that connect to an address |
+
+```sh
+curl http://127.0.0.1:7337/v1/events -H "Authorization: Bearer $KEY" -d '{"recording":"live","kind":"send"}'
+```
+
+An error is `{"error":{"code":"…","message":"…"}}`. A question that takes longer than 20 seconds answers `unfinished` and how far it is, and the
+same question asked again waits for the rest. Requests with `Origin` or `Sec-Fetch-Site` come from a page and are refused, and so is every
+`Host` but this address. The rights the person gave in the browser count for all agents here. Rights for each agent come next.

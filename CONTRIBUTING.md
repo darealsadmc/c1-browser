@@ -39,7 +39,7 @@ GitHub checks each push to `stage` and `main` and each pull request on its own W
 | Workflow | What it does |
 |---|---|
 | `lint` | ESLint, Prettier for everything but CSS and HTML, and the form of the commits (`tools/hooks/pushed`) |
-| `tests` | `cargo test` in `core/`, its release build, and with that build every test file that needs no browser, in parts |
+| `tests` | `cargo test` in `core/` and `service/`, their release builds, and with these every test file that needs no browser, in parts |
 | `codeql` | Looks for security faults in JavaScript, Rust, C++ and the workflows, also once a week |
 
 What GitHub does not have is our browser and the V8 test program. So these run only on a computer with a build, before `main` gets the work:

@@ -1,0 +1,23 @@
+[package]
+name = "service"
+version = "0.1.0"
+edition = "2021"
+license = "MPL-2.0"
+publish = false
+
+# One library for SQLite and one for HTTPS, and no other without a decision in PLAN.md.
+[dependencies]
+c1-core = { path = "../core" }
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "agent-service"
+path = "src/main.rs"
+
+[profile.release]
+lto = true
+codegen-units = 1
+
+[workspace]

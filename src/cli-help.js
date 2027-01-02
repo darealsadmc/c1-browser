@@ -113,6 +113,8 @@ export const HELP = `c1 - web reverse-engineering harness
   mcp                      serve the same verbs to a model over stdio
       --structure          only structure, counts and digests; every text, body and value is held back
       --any-site           do not ask before it opens a new site after it has read text of a page
+  serve [--port 7337]      serve them to many agents at once over HTTP, on this computer alone: POST /v1/<command> and /mcp
+  serve key add <name>     make the key of an agent, which is shown once; "serve key remove <name>" and "serve key list"
   chat [--act]             talk to your own Claude Code about C1, one JSON line for each question and each part of an answer;
                            for a panel beside the page. It only reads, unless --act lets it use the browser and write notes
   connect                  give Claude Code and the Claude desktop app this server; disconnect takes it away again

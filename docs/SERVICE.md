@@ -1,7 +1,10 @@
 # The browser for agents: the design
 
 Decided on 2027-01-02. The browser is built for agents first: any model can use it, reach everything a person can see or do and more, and get
-it at once. Nothing of this is built yet. What agents can do today stands in [AGENTS.md](AGENTS.md).
+it at once. What agents can do today stands in [AGENTS.md](AGENTS.md).
+
+Built so far, in `service/`: HTTP with a key for each agent, `POST /v1/<command>`, MCP at `/mcp`, and the filters of the page in Rust. All
+commands are still answered by one Node program behind it. An overview of a small recording takes 7 to 29 ms that way instead of 0.9 to 1.7 s.
 
 ## Where we start
 
