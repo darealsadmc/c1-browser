@@ -715,10 +715,42 @@ body:not(.below) .arrange::before { transform: rotate(-90deg); }
 .talk .step:hover { background: var(--hover); }
 .talk .end { padding-bottom: 8px; border-bottom: 1px solid var(--rule); }
 .talk > [role="alert"] { flex: none; padding: 4px 12px; }
-.talk .ask { flex: none; display: grid; gap: 6px; padding: 8px 12px; background: var(--card); border-top: 1px solid var(--rule); }
-.talk .ask textarea { width: 100%; resize: vertical; font: var(--text); }
-.talk .ask .bar { align-items: center; justify-content: space-between; }
-.talk .ask .plain { border: 1px solid var(--rule); }
+.talk .ask { flex: none; display: grid; gap: 6px; padding: 0 12px 10px; }
+.talk .ask > .bar { align-items: center; max-width: 920px; width: 100%; margin: 0 auto; padding: 0 8px; }
+.talk .ask > .bar .cut { flex: 0 1 auto; }
+.talk .ask > .bar .plain { border: 1px solid var(--rule); }
+.talk .box { display: grid; gap: 4px; max-width: 920px; width: 100%; margin: 0 auto; padding: 8px; background: var(--page); border: 1px solid var(--edge); border-radius: 14px; }
+.talk .box:focus-within { border-color: var(--accent); }
+.talk .box textarea { width: 100%; min-height: 40px; max-height: 40vh; padding: 2px 6px; resize: none; field-sizing: content; background: none; border: 0; outline: none; font: var(--text); }
+.talk .box .bar { align-items: center; gap: 8px; min-height: 30px; }
+.talk .box .bar > label { flex: 1; }
+.talk .box .devices { padding-left: 6px; }
+.talk-log { padding-bottom: 16px; }
+.talk-log > * { margin-left: auto; margin-right: auto; }
+.round { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; color: var(--soft); }
+.round:hover { background: var(--hover); color: var(--ink); }
+.round svg, .devices svg, .talk .empty svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.round.main { background: var(--chosen); color: var(--on-chosen); }
+.round.main:hover:not(:disabled) { filter: brightness(1.12); }
+/* The recorder: what a voice looks like while it is heard */
+.recorder { display: flex; align-items: center; gap: 10px; min-height: 30px; }
+.recorder .dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--bad); animation: breathe 1.2s ease-in-out infinite alternate; }
+.recorder .time { flex: none; min-width: 32px; font: var(--code); font-variant-numeric: tabular-nums; }
+.recorder .wave { flex: 1; min-width: 0; width: 0; height: 28px; color: var(--accent); mask-image: linear-gradient(90deg, transparent, var(--ink) 40px); }
+.recorder[data-is="writing"] .dot { background: var(--soft); }
+.recorder[data-is="writing"] .wave { color: var(--soft); animation: breathe 0.7s ease-in-out infinite alternate; }
+@keyframes breathe { to { opacity: 0.35; } }
+.devices { display: flex; gap: 12px; align-items: center; min-width: 0; }
+.devices label, .devices .output { display: flex; gap: 5px; align-items: center; min-width: 0; }
+.devices svg { flex: none; }
+.devices select { max-width: 220px; height: 22px; padding: 0 2px; background: none; border: 0; }
+.devices .output { max-width: 200px; }
+.talk .empty { display: grid; gap: 6px; justify-items: center; padding: 12vh 0 0; }
+.talk .empty svg { width: 44px; height: 44px; margin-bottom: 10px; color: var(--accent); stroke-width: 0.9; }
+.talk .empty .plain { height: 30px; padding: 0 14px; border: 1px solid var(--rule); border-radius: 15px; font-weight: 400; }
+.talk progress { width: 180px; accent-color: var(--accent); }
+@media (max-width: 620px) { .devices .output { display: none; } .devices select { max-width: 120px; } }
+@media (prefers-reduced-motion: reduce) { .recorder * { animation: none !important; } }
 .talk :disabled { opacity: 0.5; }
 .model-form:not([hidden]) { flex: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 8px 12px; align-items: end; padding: 10px 12px; background: var(--card); border-bottom: 1px solid var(--rule); }
 .model-form label { display: grid; gap: 2px; }

@@ -17,9 +17,16 @@ const CLI = path.join(root, 'src', 'cli.js');
 const PACKAGED = { 'acorn.js': 'prettier/plugins/acorn' };
 
 // Our own files, and what they need of src/. A file in interface/ goes before one of the same name in src/.
+// What a page uses instead of the file of the same name in src/
+const INSTEAD = ['platform.js', 'parser.js'];
 export function interfaceFiles() {
   const own = path.join(root, 'interface');
   const files = new Map(fs.readdirSync(own).map((n) => [n, path.join(own, n)]));
+  // The page gets both folders as one, so one of two files with the same name would hide the other.
+  const twice = [...files.keys()].filter(
+    (n) => n.endsWith('.js') && !INSTEAD.includes(n) && fs.existsSync(path.join(root, 'src', n)),
+  );
+  if (twice.length) throw new Error(`In interface/ and in src/: ${twice.join(', ')}. Give one another name`);
   for (const [, from] of files) {
     if (!from.endsWith('.js')) continue;
     for (const [, name] of fs

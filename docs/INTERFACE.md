@@ -59,7 +59,7 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
 | Console | a line that a page, frame or worker wrote, or an error nobody caught: level, text, how often in a row, and the code that wrote it as a link. Opens its values as a tree, as they were then |
 | Diff | a call, request or message that two runs of a page do not have in common: other values, or only in one of them |
 | Search | a place that holds a text, a `/pattern/` or bytes (`hex:0061736d`): a line of code, a call, a request, a message, a cookie. Says how the page got it there, and which place had it first |
-| Chat | a step of the agent inside ([AGENTS.md](AGENTS.md)), between what was asked and what it answered. What it names opens with a click |
+| Chat | a step of the agent inside ([AGENTS.md](AGENTS.md)), between what was asked and what it answered. What it names opens with a click. The microphone beside the field writes down what you say |
 | Bytes | a step of a chain that takes a value apart |
 | Breakpoints | where pages stop, what to be notified of, and what was hit |
 | Agents | what agents may do, sites they do not see, and every step they took |

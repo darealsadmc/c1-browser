@@ -91,9 +91,9 @@ test('a model is added, asked and stopped', { skip: skip || noService, timeout: 
   });
   made.next.push({ text: 'A long answer', hangs: closed });
   await ask('Everything');
-  await until('the stop', () => c1(`!!${button('Stop')}`), (is) => is); // prettier-ignore
+  await until('the stop', () => c1(`!!${the('.talk [aria-label=Stop]')}`), (is) => is); // prettier-ignore
   await until('what it writes', () => c1(`document.querySelector('${LOG} .live').innerText`), (s) => /^A/.test(s)); // prettier-ignore
-  await click(button('Stop'));
+  await click(the('.talk [aria-label=Stop]'));
   await gone;
   await shows('that it stopped', /Stopped/);
 
@@ -119,4 +119,85 @@ test('a browser without an agent inside says so', { skip, timeout: 60000 }, asyn
   const { c1 } = await openRecording(t, shop(), 'Chat');
   await until('the note', () => c1(`document.querySelector('.talk [role=alert]')?.innerText ?? ''`), (s) => /no agent inside/.test(s)); // prettier-ignore
   assert.ok(await c1(`${question}.disabled`));
+});
+
+test('a voice is seen while it is heard, and its words go into the field', { skip, timeout: 120000 }, async (t) => {
+  const talk = [process.execPath, path.join(root, 'test', 'speech-lines.js')];
+  const { c1, click, type, key, choose, again } = await openRecording(t, shop(), 'Chat', { talk });
+  const shown = (what, selector, fits) => until(what, () => c1(`document.querySelector('${selector}')?.innerText`), (s) => fits.test(s)); // prettier-ignore
+  const held = () => c1(`document.querySelector('.talk .ask textarea').value`);
+  const [speak, done, gone] = ['.speak', '[aria-label="Write it down"]', '[aria-label="Throw away"]'].map((s) => the(`.talk ${s}`)); // prettier-ignore
+  const isThere = (what, node) => until(what, () => c1(`!!${node} && !${node}.disabled`), (is) => is); // prettier-ignore
+  // How many of the bars are higher than the dots of silence
+  const bars = () =>
+    c1(`(() => {
+      const wave = document.querySelector('.recorder .wave');
+      if (!wave.width) return 0;
+      const { data } = wave.getContext('2d').getImageData(0, Math.round(wave.height / 2 - 6 * devicePixelRatio), wave.width, 1);
+      let n = 0;
+      for (let x = 3; x < data.length; x += 4) if (data[x] > 99 && !(data[x - 4] > 99)) n++;
+      return n;
+    })()`);
+
+  // Nothing is fetched before the person has read what, how much and from where.
+  await click(speak);
+  await shown('the question', '.talk .ask', /whisper\.cpp and its model: 68 MB from github\.com and huggingface\.co/);
+  await click(button('Install'));
+  await shown('the loading', '.talk .ask', /Loading 34 %/);
+  await isThere('the end of it', speak);
+
+  // A choice stays for the next page, and headphones are named.
+  assert.match(await c1(`document.querySelector('.devices').innerText`), /Headphones \(Arctis 7\)/);
+  await choose(the('[aria-label=Microphone]'), 'Headset Microphone (Arctis 7)');
+  const other = await again('Chat');
+  const used = () => other.c1(`document.querySelector('[aria-label=Microphone]')?.selectedOptions[0]?.text`);
+  assert.equal(await until('the choice', used, Boolean), 'Headset Microphone (Arctis 7)');
+  await other.c1.close();
+
+  await c1.send('Page.bringToFront'); // Nothing moves on a page behind another one
+  await click(question);
+  await type('So  exactly?');
+  for (let n = 0; n < 9; n++) await key('ArrowLeft');
+  await click(speak);
+  await shown('which one it records with', LOG, /microphone\s+b\b/);
+  await until('the voice', bars, (n) => n > 20);
+  // Another page does not disturb it, and cannot record at the same time.
+  const third = await again('Chat');
+  await until('it to be busy', () => third.c1(`document.querySelector('.talk .speak')?.disabled`), Boolean);
+  await third.c1.close();
+  await c1.send('Page.bringToFront'); // Nothing moves on a page behind another one
+  await isThere('the recorder', done);
+  await shown('the time', '.recorder .time', /0:0[1-9]/);
+  await click(done);
+  await shown('the writing', '.recorder', /Writing/);
+  assert.equal(await until('the words', held, (s) => s.length > 20), 'So where does it come from exactly?');
+  assert.doesNotMatch(await c1(`document.querySelector('${LOG}').innerText`), /where does/);
+
+  // Silence is said, and the field stays as it is. Enter ends a recording and sends nothing.
+  await click(speak);
+  await isThere('the recorder', done);
+  await key('Enter');
+  await shown('that nothing was heard', '.talk [role=alert]', /Nothing was heard/);
+  // Both ways to throw it away
+  for (const away of [() => key('Escape'), () => click(gone)]) {
+    await click(speak);
+    await until('the voice', bars, (n) => n > 5);
+    await away();
+    await isThere('the microphone to close', speak);
+  }
+  assert.equal(await held(), 'So where does it come from exactly?');
+});
+
+test('a microphone is found when it is put in', { skip, timeout: 60000 }, async (t) => {
+  const talk = [process.execPath, path.join(root, 'test', 'speech-lines.js'), 'none'];
+  const { c1, click, type, key } = await openRecording(t, shop(), 'Chat', { talk });
+  const state = () => c1(`[document.querySelector('.talk .speak')?.disabled, document.querySelector('.devices')?.innerText]`); // prettier-ignore
+  await until('that there is none', state, ([isOff, text]) => isOff && /No microphone is connected/.test(text));
+  // A suggestion is only written down.
+  await click(button('Where does each cookie come from.'));
+  assert.equal(await c1(`document.querySelector('.talk .ask textarea').value`), 'Where does each cookie come from?');
+  await c1(`document.querySelector('.talk .ask textarea').select()`);
+  await type('plug in');
+  await key('Enter');
+  await until('the headset', state, ([isOff, text]) => !isOff && /Arctis/.test(text));
 });

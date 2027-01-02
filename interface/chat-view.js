@@ -1,12 +1,21 @@
 // The agent inside: the model, the conversation with its steps, and the field for questions.
 import { Conversation, listen, tell } from './conversation.js';
 import { count, el, plural } from './format.js';
+import { icon } from './icons.js';
 import { pointsIn } from './points.js';
 import { prose } from './prose.js';
+import { Speech } from './speech.js';
 
 const OTHER = 'other';
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 const NAMES = { anthropic: 'Anthropic', openai: 'OpenAI', openrouter: 'OpenRouter', ollama: 'Ollama (this computer)', lmstudio: 'LM Studio (this computer)' }; // prettier-ignore
+// What can be asked of any recording. A press writes it into the field.
+const QUESTIONS = [
+  'What does this site read about me?',
+  'Which script made the largest request, and out of what?',
+  'Is there a VM, and what does it compute?',
+  'Where does each cookie come from?',
+];
 const button = (text, onclick, more = {}) => el('button', { type: 'button', class: 'plain', onclick, ...more }, text);
 const option = (value, text = value, more = {}) => el('option', { value, ...more }, text);
 const money = (dollars) => `$${dollars < 1 ? dollars.toFixed(3) : dollars.toFixed(2)}`;
@@ -38,8 +47,11 @@ export class ChatView {
   #live = el('div', { class: 'live' });
   #form = el('form', { class: 'model-form', onsubmit: (e) => this.#add(e) });
   #field = el('textarea', { rows: 2, placeholder: 'Ask about this recording', 'aria-label': 'Question', onkeydown: (e) => this.#key(e) }); // prettier-ignore
+  #speech = new Speech(this.#field, () => this.#draw());
   #about = el('label', { class: 'soft cut' });
-  #send = button('', () => (this.#talk.isBusy ? tell({ stop: true }) : this.#ask()));
+  #send = el('button', { type: 'button', class: 'round main', onclick: () => (this.#talk.isBusy ? tell({ stop: true }) : this.#ask()) }); // prettier-ignore
+  #empty = el('div', { class: 'empty', hidden: true }, icon('Chat'), ...QUESTIONS.map((text) => button(text, () => this.#suggest(text)))); // prettier-ignore
+  #bar = el('div', { class: 'bar' }, this.#speech.devices, this.#about, this.#speech.button, this.#send);
   #note = el('p', { class: 'bad', role: 'alert' });
 
   constructor(app) {
@@ -47,8 +59,8 @@ export class ChatView {
     this.node = el('div', { class: 'whole talk', 'data-own': true, 'data-key': 'chat' },
       el('div', { class: 'toolbar' }, this.#model, this.#right, this.#facts, this.#new),
       this.#form, this.#log, this.#note,
-      el('div', { class: 'ask' }, this.#field, el('div', { class: 'bar' }, this.#about, this.#send))); // prettier-ignore
-    this.#log.append(this.#live);
+      el('div', { class: 'ask' }, this.#speech.question, el('div', { class: 'box' }, this.#field, this.#speech.recorder, this.#bar))); // prettier-ignore
+    this.#log.append(this.#empty, this.#live);
   }
 
   /** Called when the view is there again: an element that was taken out comes back at its top. */
@@ -61,6 +73,7 @@ export class ChatView {
     if (isThere && !this.#hears) {
       this.#hears = true;
       tell({ models: true });
+      tell({ voice: true });
       listen({
         heard: (lines, isNew) => {
           if (isNew) this.#clear();
@@ -75,6 +88,7 @@ export class ChatView {
         },
         ended: (why) => {
           this.#ended = why;
+          this.#speech.lost();
           this.#talk.isBusy = false;
           this.#draw();
         },
@@ -95,6 +109,7 @@ export class ChatView {
   }
   #take(line) {
     if (line.is === 'new') this.#clear();
+    if (this.#speech.take(line)) return;
     this.#talk.take(line);
     if (line.is === 'models') this.#adding = this.#adding && !line.models.length;
   }
@@ -121,12 +136,17 @@ export class ChatView {
     this.#right.disabled = this.#model.disabled = this.#new.disabled = talk.isBusy || this.#missing;
     const { read, cached, written, cost } = talk.spent;
     this.#facts.textContent = read + cached ? [`${count(read + cached)} tokens in`, `${count(written)} out`, cost > 0 && money(cost)].filter(Boolean).join('  ') : ''; // prettier-ignore
-    this.#send.textContent = talk.isBusy ? 'Stop' : 'Send';
+    const does = talk.isBusy ? 'Stop' : 'Send';
+    if (this.#send.ariaLabel !== does) this.#send.replaceChildren(icon(does));
+    this.#send.ariaLabel = does;
     this.#send.title = talk.isBusy ? 'Stop (Esc)' : 'Send (Enter). Shift+Enter begins a new line';
+    this.#empty.hidden = talk.entries.length > 0 || talk.isBusy || !talk.model;
     this.#send.disabled = this.#missing || (!talk.isBusy && !talk.model);
     this.#field.disabled = this.#missing;
+    this.#speech.draw(this.#missing);
+    this.#bar.hidden = this.#speech.isOpen;
     this.#drawAbout();
-    this.#note.textContent = this.#missing ? 'This browser has no agent inside: it needs engine build 55 and the program in service/' : this.#ended || talk.refused; // prettier-ignore
+    this.#note.textContent = this.#missing ? 'This browser has no agent inside: it needs engine build 55 and the program in service/' : this.#ended || talk.refused || this.#speech.why; // prettier-ignore
     this.#note.hidden = !this.#note.textContent;
   }
 
@@ -179,11 +199,19 @@ export class ChatView {
     tell({ ask: isAbout ? `${text}\n\nOpen in front of me: [event ${this.#about.dataset.event}] of "live".` : text });
     this.#field.value = '';
   }
+  #suggest(text) {
+    this.#field.value = text;
+    this.#field.focus();
+  }
   #key(e) {
-    if (e.key === 'Escape' && this.#talk.isBusy) tell({ stop: true });
+    if (e.key === 'Escape') {
+      if (this.#speech.isListening) this.#speech.drop();
+      else if (this.#talk.isBusy) tell({ stop: true });
+    }
     if (e.key !== 'Enter' || e.shiftKey || e.isComposing) return;
     e.preventDefault();
-    if (!this.#talk.isBusy) this.#ask();
+    if (this.#speech.isOpen) this.#speech.end();
+    else if (!this.#talk.isBusy) this.#ask();
   }
 
   #drawModels() {
