@@ -1,5 +1,5 @@
 // A page that sends a reading through a WebSocket, in a header and in a cookie, replayed with another reading. A replay
-// opens no WebSocket, so what went through it must be counted and not called the same.
+// opens no connection: the browser takes the place of the server, so what goes through it is compared like a request.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import http from 'node:http';
@@ -56,14 +56,15 @@ async function site(t) {
 const CHANGE = { api: 'Screen.width', value: '1234' };
 const fieldsOf = (list) => JSON.stringify(list.items);
 
-test('a message through a WebSocket is counted and not called the same', { skip, timeout: 120000 }, async (t) => {
+test('a message through a WebSocket is compared', { skip, timeout: 120000 }, async (t) => {
   const { call, host, connections } = await site(t);
   const [{ id }] = await call('capture', { url: `http://${host}/message`, headless: true });
   const before = connections();
   const got = await call('test', { id, ...CHANGE, expect: 'same' });
-  assert.equal(got.result, 'undecided', JSON.stringify(got));
-  assert.equal(got.not_compared.messages, 2, JSON.stringify(got));
-  assert.match(fieldsOf(got.not_compared.connections), /\/socket/);
+  assert.equal(got.result, 'fail', JSON.stringify(got));
+  assert.equal(got.changed.total, 1, 'the greeting was answered as before');
+  assert.match(fieldsOf(got.changed), /\/socket message#1 data\(json\)\.width/);
+  assert.equal(got.not_compared, undefined, JSON.stringify(got));
   const other = await call('test', { id, ...CHANGE, expect: 'same', where: 'steady' });
   assert.equal(other.result, 'pass', JSON.stringify(other));
   assert.equal(connections(), before, 'a replay reached the server');
