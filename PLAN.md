@@ -75,6 +75,8 @@ C++ in the engine, Rust in `core/`, and the interface.
 - [x] Rebuild time measured | M1 | 1 | Setup | 72 to 81 seconds after changing a few page-engine files; a widely used header can mean thousands of files
 - [~] Brave update routine | M2 | 3 | Setup | `node scripts/update.js try <version>` carries our changes over to another version in a folder beside the tree, in half a minute, and names conflicts, files that are gone, and names our code uses that are no longer there. docs/UPDATING.md has the whole order. Tried: to the newest release 1.101.68 all 118 files go over by themselves; to the nightly 1.104.33 with Chromium 160 it is 102, and 15 have conflicts (5 of Brave's sidebar, 4 of V8, 5 of Chromium, 1 build file) and Brave's `cookie_jar.cc` is gone. Missing: a real update, with sync, build and tests
 - [ ] C1 to download | M5 | 3 | C++, Setup | The browser, the analysis and the commands in one folder that runs after unpacking, and later as an installer. The release build has 731 MB unpacked. Today it takes 100 GB and hours to get C1, so nobody can try it. Windows warns of programs without a signature, and Defender has taken builds of ours for malware: a signature is needed, and the download says by its checksum what was built from which commit
+- [ ] Tests on GitHub | M2 | 2 | YAML | Every push and pull request is checked on the free machines of GitHub: lint, Rust tests, the tests without a browser, and a search for security faults. They also take load off the own computer. What needs our browser or our V8 stays here, and the result says so
+- [ ] Review by a bot | M2 | 1 | Setup | A free bot reads each pull request. `stage` goes to `main` by a pull request, so that it has something to read
 
 ## Observation
 
@@ -449,6 +451,7 @@ Built on what exists: exact formulas of handlers, `what_if`, `probe_map`, `extra
 - [ ] Long answers that go on | M4 | 2 | Rust | Whole rows, how many are left, and a handle to read on or search in the rest. Addresses that repeat stand once
 - [ ] What an agent spends on C1 | M4 | 1 | Rust | Characters, time and repeated calls for each command, without contents, shown to the person. It decides which tools are in the short list
 - [ ] Proxy for a session | M4 | 3 | C++, Rust | A visit, a tab or a whole task goes through a proxy that the person or the agent names, and the recording says which one. A replay needs none. Comes before storage and identity of their own for each tab
+- [ ] Speak instead of typing | M4 | 3 | C++, Rust | A microphone button where one writes to the agent. Speech becomes text on this computer, with whisper.cpp and a small model that is loaded when it is used for the first time. The text appears in the field and is sent by the person. Names of functions, hosts and scripts of the open recording are given to it as likely words
 
 ## C1 interface
 
@@ -929,3 +932,7 @@ Each is one line: `- [state] Topic | the contradiction | the outcome`. State: `x
 - [x] Long commit messages | They should say why, and the user wants them concise, and the name of the project less often | One line `fix(vm): …`, and a body of at most five lines where the reason can not be seen. What was measured and decided stands in this file
 - [x] Issues are marked | Faults and wishes looked the same on GitHub | `[Bug]` or `[Feature]` in front of each title, and the label of GitHub with it
 - [x] When the move to Rust is finished | On 2027-01-02 the decompiler was in Rust, and GitHub still showed 72 % JavaScript. Nearly half of that are tests, and `src/` still has 69,134 lines: following values, deobfuscation, commands, recordings | It is finished when `src/` is empty. The share on GitHub is no measure, since tests and the page stay JavaScript. The commands move with the service, following values beside it, deobfuscation after that
+- [x] All of src in Rust | The user, 2027-01-02: rewrite it as well, it will be much faster. It was left open how fast, and it is measured after the move and not before | Everything in `src/` moves, in the order the service needs it. Faults in it are repaired in the move
+- [x] Speech by a service or on this computer | Google and others are better and need nothing to download, but they would hear what somebody says about a target. Web Speech in the browser also sends it away | On this computer. The model has 75 to 150 MB and is loaded only when the button is used
+- [x] Which bot reads the code | CodeRabbit costs money for private projects and is free for public ones; under ten stars it may have to be called by hand | CodeRabbit, once the owner has installed it, and CodeQL of GitHub beside it. A bot decides nothing: its findings are checked like those of a person
+- [x] Account of the commits | 2,526 commits carry the name of an old account of the owner | New ones are made by the account that owns the repository. The old ones stay as they are unless the owner wants the history rewritten, which breaks every copy and every link to a commit
