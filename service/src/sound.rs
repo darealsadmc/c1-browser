@@ -47,10 +47,23 @@ pub struct Devices {
 }
 
 #[cfg(windows)]
-pub use system::{devices, number_of};
-#[cfg(not(windows))]
+pub use system::number_of;
+
+/// A sound file that stands in for a microphone, for computers without one and for tests: `C1_MICROPHONE=said.wav`
+pub const FILE: &str = "file";
+pub fn file() -> Option<std::path::PathBuf> {
+    std::env::var_os("C1_MICROPHONE").filter(|path| !path.is_empty()).map(Into::into)
+}
 pub fn devices() -> Devices {
-    Devices::default()
+    #[cfg(windows)]
+    let mut all = system::devices();
+    #[cfg(not(windows))]
+    let mut all = Devices::default();
+    if let Some(path) = file() {
+        let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        all.microphones.insert(0, Device { id: FILE.into(), name, kind: Kind::Microphone });
+    }
+    all
 }
 
 #[cfg(windows)]

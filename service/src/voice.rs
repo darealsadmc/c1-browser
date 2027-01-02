@@ -13,6 +13,8 @@ use std::sync::{Mutex, PoisonError};
 pub const RATE: usize = 16_000;
 /// Five minutes. What was said until then is written down.
 const MOST: usize = RATE * 300;
+/// A twentieth of a second
+const PIECE: usize = RATE / 20;
 /// Loudest sample of a quiet room, of 32,768. From silence the model makes up words.
 const QUIET: u16 = 400;
 
@@ -37,6 +39,10 @@ const MODEL: Piece = Piece {
 /// Bytes that `fetch` loads
 pub const SIZE: usize = PROGRAM.size + MODEL.size;
 const EXE: &str = "whisper-cli.exe";
+/// Words that the model would otherwise write as others that sound like them: "upcode", "turn style", "a frame"
+const LIKELY: &str = "Deobfuscate, devirtualize, decompile, obfuscated, opcode, bytecode, WebAssembly, WASM, VM, iframe, \
+    fetch, payload, cookie, base64, JSON, SHA-256, HMAC, AES, nonce, token, fingerprint, canvas, WebGL, navigator, user \
+    agent, sandbox, Cloudflare, Turnstile, BotGuard, reCAPTCHA, hCaptcha, Akamai, DataDome.";
 
 /// Gives the sound of a microphone, or of the one that is set in Windows, to the closure, a twentieth of a second at a
 /// time, until that says it is enough.
@@ -58,9 +64,48 @@ enum Now {
     Works,
 }
 
+/// Hears a sound file at the speed it was recorded with, and silence after it.
+fn played(path: &Path, takes: &mut dyn FnMut(&[i16]) -> bool) -> Result<(), String> {
+    let file = std::fs::read(path).map_err(|e| format!("The sound in C1_MICROPHONE cannot be read: {e}"))?;
+    let samples = samples_of(&file).ok_or("The sound in C1_MICROPHONE has to be WAV, 16 kHz, 16 bits, one channel")?;
+    let (began, mut pieces) = (std::time::Instant::now(), samples.chunks(PIECE));
+    for n in 1.. {
+        let at = std::time::Duration::from_millis(50 * n);
+        std::thread::sleep(at.saturating_sub(began.elapsed()));
+        if !takes(pieces.next().unwrap_or(&[0; PIECE])) {
+            break;
+        }
+    }
+    Ok(())
+}
+/// The samples of a WAV file as `wav` makes it. Programs put other parts in front of them.
+fn samples_of(file: &[u8]) -> Option<Vec<i16>> {
+    let number = |at: usize| Some(u32::from_le_bytes(file.get(at..at + 4)?.try_into().ok()?) as usize);
+    if file.get(..4)? != b"RIFF" || file.get(8..12)? != b"WAVE" {
+        return None;
+    }
+    let (mut at, mut is_ours) = (12, false);
+    loop {
+        let (name, size) = (file.get(at..at + 4)?, number(at + 4)?);
+        let inside = file.get(at + 8..(at + 8).checked_add(size)?.min(file.len()))?;
+        match name {
+            b"fmt " => is_ours = inside.get(..8)? == [1, 0, 1, 0, 0x80, 0x3e, 0, 0] && inside.get(14..16)? == [16, 0],
+            b"data" if is_ours => {
+                return Some(inside.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect())
+            }
+            b"data" => return None,
+            _ => (),
+        }
+        at += 8 + size + size % 2;
+    }
+}
+
 impl Voice {
     pub fn at(folder: impl Into<PathBuf>) -> Voice {
-        Voice::from(folder, microphone::listen)
+        Voice::from(folder, |microphone, takes| match crate::sound::file() {
+            Some(path) if microphone == Some(crate::sound::FILE) => played(&path, takes),
+            _ => microphone::listen(microphone, takes),
+        })
     }
     pub fn from(folder: impl Into<PathBuf>, source: Source) -> Voice {
         Voice { folder: folder.into(), source, now: Mutex::new(Now::Idle), stop: Stop::default() }
@@ -233,7 +278,10 @@ fn wav(sound: &[i16]) -> Vec<u8> {
 fn text_of(program: &Path, model: &Path, sound: &[u8]) -> Result<String, String> {
     let threads = std::thread::available_parallelism().map_or(4, |n| (n.get() / 2).clamp(1, 8));
     let mut command = quiet_command(program);
-    command.arg("-m").arg(model).args(["-f", "-", "-of", "none", "-nt", "-np", "-sns", "-l", "auto", "-t"]);
+    command
+        .arg("-m")
+        .arg(model)
+        .args(["-f", "-", "-of", "none", "-nt", "-np", "-sns", "-l", "auto", "--prompt", LIKELY, "-t"]);
     command.arg(threads.to_string()).stdin(Stdio::piped()).stdout(Stdio::piped());
     let mut child = command.spawn().map_err(|why| format!("whisper.cpp did not start: {why}"))?;
     let (Some(mut input), Some(mut output)) = (child.stdin.take(), child.stdout.take()) else {
@@ -248,7 +296,15 @@ fn text_of(program: &Path, model: &Path, sound: &[u8]) -> Result<String, String>
     if !status.success() || read.is_err() {
         return Err(format!("whisper.cpp ended with {status}"));
     }
-    Ok(String::from_utf8_lossy(&text).split_whitespace().collect::<Vec<_>>().join(" "))
+    let text = String::from_utf8_lossy(&text);
+    let words: Vec<&str> = text.split_whitespace().collect();
+    Ok(if is_made_up(&words) { String::new() } else { words.join(" ") })
+}
+/// What the model writes when it hears keys or a hum and no voice: "you", or one word again and again
+fn is_made_up(words: &[&str]) -> bool {
+    let plain = |word: &str| word.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase();
+    let Some(first) = words.first().map(|word| plain(word)) else { return false };
+    (words.len() > 3 || first == "you") && words.iter().all(|word| plain(word) == first)
 }
 
 #[cfg(windows)]
@@ -405,6 +461,19 @@ mod tests {
         assert_eq!((&file[..4], &file[8..16], &file[36..40]), (&b"RIFF"[..], &b"WAVEfmt "[..], &b"data"[..]));
         assert_eq!([4, 24, 28, 40].map(number), [40, 16_000, 32_000, 4]);
         assert_eq!(file[44..], [1, 0, 0xfe, 0xff]);
+        // And it is read again, also with a part of another program in it, but no other kind of sound is.
+        assert_eq!(samples_of(&file), Some(vec![1, -2]));
+        let more = [&file[..36], b"LIST\x03\0\0\0abc\0", &file[36..]].concat();
+        assert_eq!(samples_of(&more), Some(vec![1, -2]));
+        let mut other = file.clone();
+        other[22] = 2;
+        assert_eq!((samples_of(&other), samples_of(&file[..30]), samples_of(b"RIFF")), (None, None, None));
+    }
+    #[test]
+    fn one_word_again_and_again_was_not_said() {
+        let is = |text: &str| is_made_up(&text.split_whitespace().collect::<Vec<_>>());
+        assert!(["you", "You You You You", "You. you, You", "so so so so"].into_iter().all(is));
+        assert!(!["", "Stop.", "no no no", "you see", "Who are you?"].into_iter().any(is));
     }
     #[test]
     fn loudness_goes_by_the_ear() {
