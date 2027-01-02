@@ -1,0 +1,46 @@
+name: codeql
+
+on:
+  push:
+    branches: [main, work/ci]
+  pull_request:
+  schedule:
+    - cron: '17 4 * * 1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analyze:
+    name: ${{ matrix.language }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [javascript-typescript, rust, c-cpp, actions]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      # Without a build: the headers of Chromium are not here, so the C++ is read only as far as it goes without them.
+      # Tests and benchmarks build programs out of texts on purpose, and nobody is given them.
+      - uses: github/codeql-action/init@v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+          config: |
+            paths-ignore:
+              - bench
+              - test
+              - engine/patches
+      - uses: github/codeql-action/analyze@v4
+        with:
+          category: ${{ matrix.language }}
