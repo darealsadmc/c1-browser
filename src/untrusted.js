@@ -76,7 +76,7 @@ const OURS = {
   // Of WebAssembly modules: bytes, signatures and what an experiment changed.
   block: /^0x[\da-f]{4,}$/,
   end: /^0x[\da-f]{4,}$/,
-  signature: /^\((([if]\d\d|v128|\w*ref)(, )?)*\) -> [\w (),]+$/,
+  signature: /^\(((?:[if]\d\d|v128|\w*ref)(?:, (?:[if]\d\d|v128|\w*ref))*)?\) -> [\w (),]+$/,
   experiment: /^/,
   was: /^[\da-f]*$/,
   now: /^[\da-f]*$/,

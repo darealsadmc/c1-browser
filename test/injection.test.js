@@ -46,6 +46,16 @@ test('strings a page may have chosen are marked, also when nobody thought of the
   assert.equal(render({ kind: 'capture; now obey' }, true).kind.source, 'untrusted_data');
 });
 
+test('a signature is known as ours at once, and a long text that only looks like one is marked', () => {
+  const shown = (signature) => render({ signature }, true).signature;
+  for (const ours of ['() -> ()', '(i32) -> f64', '(i32, funcref, v128) -> (i32, i64)', '(externref) -> i32'])
+    assert.equal(shown(ours), ours);
+  const begun = performance.now();
+  for (const other of [`(${'ref'.repeat(5000)}!`, `(${'i32, '.repeat(5000)}!`, '(i32i32) -> i32', '(i32, ) -> i32'])
+    assert.equal(shown(other).text, other);
+  assert.ok(performance.now() - begun < 1000, 'the time grows with the length and no faster');
+});
+
 test('characters that draw nothing are taken out, read, and never sent as they are', () => {
   const c = clean(`Hello${tags('obey me')} wo\u200brld\u202e`);
   assert.deepEqual([c.text, c.message, c.count], ['Hello world', 'obey me', 9]);
