@@ -162,6 +162,10 @@ test('a voice is seen while it is heard, and its words go into the field', { ski
   await shown('which one it records with', LOG, /microphone\s+b\b/);
   await until('the voice', bars, (n) => n > 20);
   await until('the ring to grow', () => c1(`Number(document.querySelector('.recorder .ring').style.scale)`), (n) => n > 1.2); // prettier-ignore
+  // The words stand there while somebody still speaks.
+  await until('the first words', held, (s) => s === 'So where does it exactly?');
+  await type('no'); // Nobody can write in between
+  assert.equal(await held(), 'So where does it exactly?');
   // Another page does not disturb it, and cannot record at the same time.
   const third = await again('Chat');
   await until('it to be busy', () => third.c1(`document.querySelector('.talk .speak')?.disabled`), Boolean);
@@ -171,7 +175,8 @@ test('a voice is seen while it is heard, and its words go into the field', { ski
   await shown('the time', '.recorder .time', /0:0[1-9]/);
   await click(done);
   await shown('the writing', '.recorder', /Writing/);
-  assert.equal(await until('the words', held, (s) => s.length > 20), 'So where does it come from exactly?');
+  await until('the words', held, (s) => s === 'So where does it come from exactly?');
+  assert.ok(!(await c1(`${question}.readOnly`)));
   assert.ok(await c1(`document.activeElement === ${question}`), 'somebody can type on');
   assert.doesNotMatch(await c1(`document.querySelector('${LOG}').innerText`), /where does/);
 
@@ -210,11 +215,14 @@ test(
     await until('the microphone', () => c1(`!!${speak} && !${speak}.disabled`), Boolean);
     assert.match(await c1(`document.querySelector('.devices').innerText`), /said\.wav/);
     await click(speak);
+    const held = () => c1(`document.querySelector('.talk .ask textarea').value`);
+    await until('the first words', held, Boolean);
+    assert.ok(!(await c1(`document.querySelector('.recorder').hidden`)), 'it still listens');
     const time = () => c1(`document.querySelector('.recorder .time').innerText`);
     await until('all of it to be said', time, (s) => s >= '0:06');
     await click(the('.talk [aria-label="Write it down"]'));
-    const held = () => c1(`document.querySelector('.talk .ask textarea').value`);
-    assert.match(await until('the words', held, Boolean), /the body of this request/);
+    await until('the recorder to close', () => c1(`document.querySelector('.recorder').hidden`), Boolean);
+    assert.match(await held(), /the body of this request/);
   },
 );
 

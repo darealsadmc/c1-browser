@@ -15,3 +15,4 @@ pub mod talk;
 pub mod vault;
 pub mod voice;
 pub mod web;
+pub mod whisper;

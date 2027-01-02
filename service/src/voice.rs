@@ -4,7 +4,7 @@
 
 use crate::keys::{hex, sha256};
 use crate::web::{send, Request, Stop};
-use std::io::{Read, Write};
+use crate::whisper::{Heard, Whisper};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Mutex, PoisonError};
@@ -16,7 +16,7 @@ const MOST: usize = RATE * 300;
 /// A twentieth of a second
 const PIECE: usize = RATE / 20;
 /// Loudest sample of a quiet room, of 32,768. From silence the model makes up words.
-const QUIET: u16 = 400;
+pub const QUIET: u16 = 400;
 
 struct Piece {
     name: &'static str,
@@ -39,10 +39,6 @@ const MODEL: Piece = Piece {
 /// Bytes that `fetch` loads
 pub const SIZE: usize = PROGRAM.size + MODEL.size;
 const EXE: &str = "whisper-cli.exe";
-/// Words that the model would otherwise write as others that sound like them: "upcode", "turn style", "a frame"
-const LIKELY: &str = "Deobfuscate, devirtualize, decompile, obfuscated, opcode, bytecode, WebAssembly, WASM, VM, iframe, \
-    fetch, payload, cookie, base64, JSON, SHA-256, HMAC, AES, nonce, token, fingerprint, canvas, WebGL, navigator, user \
-    agent, sandbox, Cloudflare, Turnstile, BotGuard, reCAPTCHA, hCaptcha, Akamai, DataDome.";
 
 /// Gives the sound of a microphone, or of the one that is set in Windows, to the closure, a twentieth of a second at a
 /// time, until that says it is enough.
@@ -54,6 +50,8 @@ pub struct Voice {
     now: Mutex<Now>,
     /// Ends a download
     stop: Stop,
+    /// In which the person spoke the last time
+    language: Mutex<Option<String>>,
 }
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Now {
@@ -79,7 +77,7 @@ fn played(path: &Path, takes: &mut dyn FnMut(&[i16]) -> bool) -> Result<(), Stri
     Ok(())
 }
 /// The samples of a WAV file as `wav` makes it. Programs put other parts in front of them.
-fn samples_of(file: &[u8]) -> Option<Vec<i16>> {
+pub fn samples_of(file: &[u8]) -> Option<Vec<i16>> {
     let number = |at: usize| Some(u32::from_le_bytes(file.get(at..at + 4)?.try_into().ok()?) as usize);
     if file.get(..4)? != b"RIFF" || file.get(8..12)? != b"WAVE" {
         return None;
@@ -108,7 +106,13 @@ impl Voice {
         })
     }
     pub fn from(folder: impl Into<PathBuf>, source: Source) -> Voice {
-        Voice { folder: folder.into(), source, now: Mutex::new(Now::Idle), stop: Stop::default() }
+        Voice {
+            folder: folder.into(),
+            source,
+            now: Mutex::new(Now::Idle),
+            stop: Stop::default(),
+            language: Mutex::default(),
+        }
     }
     fn with<T>(&self, run: impl FnOnce(&mut Now) -> T) -> T {
         run(&mut self.now.lock().unwrap_or_else(PoisonError::into_inner))
@@ -155,30 +159,50 @@ impl Voice {
         }
         self.begin(Now::Listens)
     }
-    /// Listens until `end` and gives what was said, or nothing when it is not wanted. `hears` gets the loudness, 0 to 100.
-    pub fn listen(&self, microphone: Option<&str>, hears: impl Fn(u32)) -> Result<Option<String>, String> {
-        let said = self.heard(microphone, hears);
+    /// Listens until `end` and gives what was said, or nothing when it is not wanted. `hears` gets the loudness, 0 to 100,
+    /// and `writes` all of the text so far while somebody speaks.
+    pub fn listen(
+        &self,
+        microphone: Option<&str>,
+        hears: impl Fn(u32),
+        writes: impl Fn(&str) + Sync,
+    ) -> Result<Option<String>, String> {
+        let said = self.heard(microphone, hears, writes);
         self.with(|now| *now = Now::Idle);
         said
     }
-    fn heard(&self, microphone: Option<&str>, hears: impl Fn(u32)) -> Result<Option<String>, String> {
-        let mut sound: Vec<i16> = Vec::new();
-        let mut loudest = 0;
-        (self.source)(microphone, &mut |piece| {
-            sound.extend(piece);
-            let peak = piece.iter().map(|one| one.unsigned_abs()).max().unwrap_or(0);
-            loudest = loudest.max(peak);
-            hears(loudness(peak));
-            sound.len() < MOST && self.with(|now| *now == Now::Listens)
+    fn heard(
+        &self,
+        microphone: Option<&str>,
+        hears: impl Fn(u32),
+        writes: impl Fn(&str) + Sync,
+    ) -> Result<Option<String>, String> {
+        let whisper = Whisper { program: self.folder.join(EXE), model: self.folder.join(MODEL.name) };
+        let last = || self.language.lock().unwrap_or_else(PoisonError::into_inner);
+        let (heard, mut most) = (Heard::after(last().clone()), 0);
+        std::thread::scope(|scope| {
+            scope.spawn(|| whisper.along(&heard, &writes));
+            let done = (self.source)(microphone, &mut |piece| {
+                let length = heard.add(piece);
+                let peak = loudest(piece);
+                most = most.max(peak);
+                hears(loudness(peak));
+                length < MOST && self.with(|now| *now == Now::Listens)
+            });
+            heard.end();
+            done
         })?;
+        if let Some(language) = heard.language() {
+            *last() = Some(language);
+        }
         let is_wanted = self.with(|now| std::mem::replace(now, Now::Works)) != Now::Ends(false);
         if !is_wanted {
             return Ok(None);
         }
-        if loudest < QUIET {
+        if most < QUIET {
             return Ok(Some(String::new()));
         }
-        text_of(&self.folder.join(EXE), &self.folder.join(MODEL.name), &wav(&sound)).map(Some)
+        whisper.whole(&heard).map(Some)
     }
 
     /// Loads the program and its model. `has` gets the number of bytes so far.
@@ -228,7 +252,7 @@ fn loaded(piece: &Piece, stop: &Stop, has: impl Fn(usize)) -> Result<Vec<u8>, St
     }
     Ok(all)
 }
-fn quiet_command(program: &Path) -> Command {
+pub fn quiet_command(program: &Path) -> Command {
     let mut command = Command::new(program);
     command.stderr(Stdio::null());
     #[cfg(windows)]
@@ -253,7 +277,10 @@ fn loudness(peak: u16) -> u32 {
     let decibels = 20.0 * (f32::from(peak.max(1)) / 32_768.0).log10();
     ((decibels + 50.0) * 2.0).clamp(0.0, 100.0) as u32
 }
-fn wav(sound: &[i16]) -> Vec<u8> {
+pub fn loudest(sound: &[i16]) -> u16 {
+    sound.iter().map(|one| one.unsigned_abs()).max().unwrap_or(0)
+}
+pub fn wav(sound: &[i16]) -> Vec<u8> {
     let (bytes, rate) = (sound.len() as u32 * 2, RATE as u32);
     let mut file = Vec::with_capacity(44 + sound.len() * 2);
     file.extend(b"RIFF");
@@ -275,38 +302,6 @@ fn wav(sound: &[i16]) -> Vec<u8> {
 }
 /// The language is the one that is spoken. Nothing is written to a file: `-of` only keeps the program from taking the
 /// name of its input, which is the standard input, for one.
-fn text_of(program: &Path, model: &Path, sound: &[u8]) -> Result<String, String> {
-    let threads = std::thread::available_parallelism().map_or(4, |n| (n.get() / 2).clamp(1, 8));
-    let mut command = quiet_command(program);
-    command
-        .arg("-m")
-        .arg(model)
-        .args(["-f", "-", "-of", "none", "-nt", "-np", "-sns", "-l", "auto", "--prompt", LIKELY, "-t"]);
-    command.arg(threads.to_string()).stdin(Stdio::piped()).stdout(Stdio::piped());
-    let mut child = command.spawn().map_err(|why| format!("whisper.cpp did not start: {why}"))?;
-    let (Some(mut input), Some(mut output)) = (child.stdin.take(), child.stdout.take()) else {
-        return Err("whisper.cpp has no input or output".into());
-    };
-    let mut text = Vec::new();
-    // It reads all of the sound before it writes. When it ends early, its status says so.
-    let _ = input.write_all(sound);
-    drop(input);
-    let read = output.read_to_end(&mut text);
-    let status = child.wait().map_err(|why| why.to_string())?;
-    if !status.success() || read.is_err() {
-        return Err(format!("whisper.cpp ended with {status}"));
-    }
-    let text = String::from_utf8_lossy(&text);
-    let words: Vec<&str> = text.split_whitespace().collect();
-    Ok(if is_made_up(&words) { String::new() } else { words.join(" ") })
-}
-/// What the model writes when it hears keys or a hum and no voice: "you", or one word again and again
-fn is_made_up(words: &[&str]) -> bool {
-    let plain = |word: &str| word.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase();
-    let Some(first) = words.first().map(|word| plain(word)) else { return false };
-    (words.len() > 3 || first == "you") && words.iter().all(|word| plain(word) == first)
-}
-
 #[cfg(windows)]
 mod microphone {
     use super::RATE;
@@ -470,12 +465,6 @@ mod tests {
         assert_eq!((samples_of(&other), samples_of(&file[..30]), samples_of(b"RIFF")), (None, None, None));
     }
     #[test]
-    fn one_word_again_and_again_was_not_said() {
-        let is = |text: &str| is_made_up(&text.split_whitespace().collect::<Vec<_>>());
-        assert!(["you", "You You You You", "You. you, You", "so so so so"].into_iter().all(is));
-        assert!(!["", "Stop.", "no no no", "you see", "Who are you?"].into_iter().any(is));
-    }
-    #[test]
     fn loudness_goes_by_the_ear() {
         assert_eq!([0, 33, 104, 1_036, 10_362, 32_767].map(loudness), [0, 0, 0, 39, 79, 99]);
     }
@@ -486,13 +475,17 @@ mod tests {
         let listen = |voice: &Voice, is_wanted| {
             voice.start().unwrap();
             heard.store(0, Ordering::Relaxed);
-            voice.listen(None, |_| {
-                if heard.fetch_add(1, Ordering::Relaxed) == 4 {
-                    assert_eq!(voice.state(), "busy");
-                    assert_eq!(voice.start(), Err("It is already listening".into()));
-                    voice.end(is_wanted);
-                }
-            })
+            voice.listen(
+                None,
+                |_| {
+                    if heard.fetch_add(1, Ordering::Relaxed) == 4 {
+                        assert_eq!(voice.state(), "busy");
+                        assert_eq!(voice.start(), Err("It is already listening".into()));
+                        voice.end(is_wanted);
+                    }
+                },
+                |_| (),
+            )
         };
         assert_eq!(listen(&silent, true), Ok(Some(String::new())));
         assert_eq!(silent.state(), "ready");
@@ -505,7 +498,7 @@ mod tests {
         // An end before the first sound counts too.
         noisy.start().unwrap();
         noisy.end(false);
-        assert_eq!(noisy.listen(None, |_| ()), Ok(None));
+        assert_eq!(noisy.listen(None, |_| (), |_| ()), Ok(None));
         std::fs::remove_dir_all(at).unwrap();
     }
     #[test]
@@ -514,17 +507,9 @@ mod tests {
         let silent = Voice::from(&at, quiet);
         let count = |_| _ = heard.fetch_add(1, Ordering::Relaxed);
         silent.start().unwrap();
-        assert_eq!(silent.listen(None, count), Ok(Some(String::new())));
+        assert_eq!(silent.listen(None, count, |_| ()), Ok(Some(String::new())));
         assert_eq!(heard.load(Ordering::Relaxed), 3000);
         std::fs::remove_dir_all(&at).unwrap();
         assert!(silent.start().unwrap_err().contains("not installed"));
-    }
-    /// With the real files in the folder `VOICE` and the sound of a voice in `said.wav` there: `cargo test -- --ignored`
-    #[test]
-    #[ignore = "needs the program, the model and a recorded voice"]
-    fn a_voice_is_written_down() {
-        let at = PathBuf::from(std::env::var_os("VOICE").unwrap());
-        let text = text_of(&at.join(EXE), &at.join(MODEL.name), &std::fs::read(at.join("said.wav")).unwrap()).unwrap();
-        assert!(text.contains("the body of this request"), "{text}");
     }
 }

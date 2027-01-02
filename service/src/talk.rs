@@ -395,9 +395,11 @@ pub fn serve(
             });
             rest(done.err());
         };
-        let listen = move |microphone: Option<String>| match voice
-            .listen(microphone.as_deref(), |level| tell(line("hears", [("level", Json::number(level))])))
-        {
+        let listen = move |microphone: Option<String>| match voice.listen(
+            microphone.as_deref(),
+            |level| tell(line("hears", [("level", Json::number(level))])),
+            |text| tell(line("writes", [("text", Json::text(text))])),
+        ) {
             Ok(Some(text)) => tell(line("heard", [("text", Json::Text(text))])),
             Ok(None) => rest(None),
             Err(why) => rest(Some(why)),

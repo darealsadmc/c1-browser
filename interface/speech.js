@@ -35,6 +35,7 @@ export class Speech {
   #output = null;
   #begun = 0;
   #clock = 0;
+  #before = null; // What the field held, and where the words go
   // The lines of earlier recordings come again when the page is opened. Only what this page began counts.
   #isAsked = false;
 
@@ -69,8 +70,10 @@ export class Speech {
       this.#output = line.output;
       this.#drawDevices();
     } else if (line.is === 'heard') {
-      if (this.#isAsked) this.#write(line.text);
+      if (this.#isAsked) this.#write(line.text, true);
       this.#rest('ready', this.#isAsked && !line.text ? 'Nothing was heard. Is this the right microphone, and is it on?' : ''); // prettier-ignore
+    } else if (line.is === 'writes') {
+      if (this.#isAsked && this.isListening) this.#write(line.text);
     } else if (line.is === 'hears') {
       if (!this.#isAsked || !this.isListening) return true;
       this.#begun ||= performance.now();
@@ -83,6 +86,7 @@ export class Speech {
     Object.assign(this, { why });
     this.#state = state;
     this.#isAsked = false;
+    this.#putBack();
     clearInterval(this.#clock);
     this.#wave.clear();
   }
@@ -107,6 +111,9 @@ export class Speech {
     if (this.#state === 'missing') this.question.hidden = !this.question.hidden;
     else if (this.#state === 'ready') {
       this.#isAsked = true;
+      const { value, selectionStart: from, selectionEnd: to } = this.#field;
+      this.#before = { value, from, to };
+      this.#field.readOnly = true;
       this.#state = 'listening';
       this.why = '';
       this.#begun = 0;
@@ -123,15 +130,32 @@ export class Speech {
     const left = MOST - seconds;
     this.#said.textContent = this.#begun ? (left < 30 ? `${Math.max(0, Math.ceil(left))} s left` : '') : 'Opening…';
   }
-  // Where the cursor stands, with a space to the words around it
-  #write(text) {
-    const { value, selectionStart: from, selectionEnd: to } = this.#field;
+  // Where the cursor stood, with a space to the words around it. `isAll`: nothing more comes.
+  #write(text, isAll = false) {
+    const field = this.#field;
+    const { value, from, to } = this.#before;
     const before = from > 0 && !/\s/.test(value[from - 1]) ? ' ' : '';
     const after = to < value.length && !/\s/.test(value[to]) ? ' ' : '';
+    const words = text && before + text + after;
+    field.value = value.slice(0, from) + (words || value.slice(from, to)) + value.slice(to);
+    const end = words ? from + words.length : to;
+    field.setSelectionRange(end, end);
+    if (!isAll) return;
+    this.#before = null;
     if (!text) return;
-    this.#field.setRangeText(before + text + after, from, to, 'end');
-    this.#field.classList.add('said');
-    this.#field.onanimationend = () => this.#field.classList.remove('said');
+    field.classList.add('said');
+    field.onanimationend = () => field.classList.remove('said');
+  }
+  // While somebody speaks the field belongs to the words. After that it can be written in again, and what was thrown
+  // away is gone.
+  #putBack() {
+    const { value, from, to } = this.#before ?? {};
+    if (this.#before) {
+      this.#field.value = value;
+      this.#field.setSelectionRange(from, to);
+    }
+    this.#before = null;
+    this.#field.readOnly = false;
   }
 
   #choose() {

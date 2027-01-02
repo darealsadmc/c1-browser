@@ -29,12 +29,15 @@ readline.createInterface({ input: process.stdin }).on('line', (text) => {
     setTimeout(voice, 1500, rest);
   }
   if (line.listen === true) {
+    const soon = texts[0];
     say({ is: 'asks', id: 'm', tool: 'microphone', about: line.microphone });
     let n = 0;
-    speaks = setInterval(
-      () => say({ is: 'hears', level: Math.round(45 + 45 * Math.sin(n++ / 2) * Math.sin(n / 9)) }),
-      50,
-    );
+    speaks = setInterval(() => {
+      say({ is: 'hears', level: Math.round(45 + 45 * Math.sin(n++ / 2) * Math.sin(n / 9)) });
+      // The newest words can still be wrong.
+      if (soon && n === 15) say({ is: 'writes', text: 'wear does' });
+      if (soon && n === 30) say({ is: 'writes', text: 'where does it' });
+    }, 50);
   } else if ('listen' in line) speaks = clearInterval(speaks);
   if (line.listen === false) setTimeout(say, 900, { is: 'heard', text: texts.shift() });
   if (line.listen === 'drop') voice('ready');
