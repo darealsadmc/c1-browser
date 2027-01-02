@@ -11,6 +11,7 @@ import { run, skip } from './hook.js';
 
 const INPUTS = [[9, 14, 3, 27, 8, 1, 30, 22, 5], [12, 7, 33, 2, 19, 40, 6, 11, 28]]; // prettier-ignore
 const LIBRARIES = process.env.C1_LIBRARIES ?? 'C:/src/c1/src/brave/node_modules/.pnpm';
+const noLibraries = !fs.existsSync(LIBRARIES) && 'the packages of Brave are not here, C1_LIBRARIES names them';
 
 // The verdict for each of the three places that look most like a dispatcher.
 async function verdicts(source) {
@@ -48,7 +49,7 @@ test('code that only looks like a VM is not called one', { skip }, async () => {
   }
 });
 
-test('real libraries are not called VMs', { skip: skip || !fs.existsSync(LIBRARIES) }, async () => {
+test('real libraries are not called VMs', { skip: skip || noLibraries }, async () => {
   const uses = {
     'pako@1.0.11/node_modules/pako/dist/pako.min.js': (i) =>
       `String(pako.inflate(pako.deflate(new Uint8Array([${[...i, ...i, ...i]}]))).length)`,

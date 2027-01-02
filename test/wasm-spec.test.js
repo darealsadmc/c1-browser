@@ -10,7 +10,7 @@ import { Unreadable } from '../src/wasm-tree.js';
 
 const SOURCE = process.env.C1_SOURCE ?? 'C:/src/c1/src';
 const TESTS = path.join(SOURCE, 'third_party/blink/web_tests/external/wpt/wasm/core/js');
-const skip = fs.existsSync(TESTS) ? false : `The official tests are not in ${TESTS}`;
+const skip = fs.existsSync(TESTS) ? false : 'the official tests are not here, C1_SOURCE names the source of Chromium';
 
 // These compare a NaN bit by bit. JavaScript has only one NaN.
 const NAN_BITS = {
