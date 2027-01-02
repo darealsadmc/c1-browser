@@ -2,10 +2,11 @@
 
 use super::cookies::{without_hash, Rules};
 use super::format::{Id, Kind};
-use super::inflate::{unpack, MOST};
+use super::inflate::{Failed, Unpack, MOST};
 use super::ordered::Ordered;
 use super::reader::{Record, Wrong};
 use super::text::Text;
+use crate::text;
 use std::sync::Arc;
 
 /// Names and values of headers, line by line
@@ -146,16 +147,21 @@ pub struct Finished {
     pub received: usize,
     pub is_whole: bool,
     pub missing: Option<u64>,
-    /// An encoding that can not be unpacked here, so `received` is of the packed bytes
-    pub unknown_encoding: Option<Text>,
+    /// Why the body was not unpacked, so that `received` is of the packed bytes
+    pub unread: Option<Text>,
 }
 
-#[derive(Default)]
-pub struct Wire(Ordered<Option<u64>, Open>);
+pub struct Wire {
+    open: Ordered<Option<u64>, Open>,
+    unpack: Unpack,
+}
 impl Wire {
+    pub fn new(unpack: Unpack) -> Wire {
+        Wire { open: Ordered::default(), unpack }
+    }
     pub fn feed(&mut self, r: &Record) -> Result<Option<Finished>, Wrong> {
         let task = r.whole(Id::Task)?;
-        let open = self.0.of(task, Open::default);
+        let open = self.open.of(task, Open::default);
         let headers = || r.text(Id::Headers);
         match r.kind {
             Kind::NetworkRequest if r.has(Id::Url) => {
@@ -189,7 +195,7 @@ impl Wire {
                 let error = r.whole(Id::Result)?.unwrap_or(0);
                 let (total, count, code) = (r.whole(Id::Total)?, r.whole(Id::Count)?, r.whole(Id::Flags)?);
                 let reason = r.bytes(Id::Reason)?.cloned().unwrap_or_else(|| Arc::new([]));
-                let Some(mut open) = self.0.remove(&task) else { return Ok(None) };
+                let Some(mut open) = self.open.remove(&task) else { return Ok(None) };
                 if let Some(code) = code {
                     let socket = open.socket.get_or_insert_default();
                     socket.end();
@@ -205,7 +211,7 @@ impl Wire {
                     open.got.end(total);
                     open.sent.end(count);
                 }
-                return Ok(Some(finish(task, open, error)));
+                return Ok(Some(finish(task, open, error, self.unpack)));
             }
             _ => {}
         }
@@ -213,13 +219,13 @@ impl Wire {
     }
     /// Requests that were still running when the recording ended. Their bodies may be cut.
     pub fn rest(&mut self) -> Vec<Finished> {
-        let all = std::mem::take(&mut self.0);
+        let (all, unpack) = (std::mem::take(&mut self.open), self.unpack);
         let end = |(task, mut open): (Option<u64>, Open)| {
             open.got.is_broken = true;
             if let Some(socket) = &mut open.socket {
                 socket.end();
             }
-            finish(task, open, 0)
+            finish(task, open, 0, unpack)
         };
         all.into_pairs().map(end).collect()
     }
@@ -233,28 +239,29 @@ fn uploads_of(hops: &[Hop]) -> Vec<bool> {
     }
     all
 }
-fn finish(task: Option<u64>, open: Open, error: u64) -> Finished {
+fn finish(task: Option<u64>, open: Open, error: u64, unpack: Unpack) -> Finished {
     let Open { id, hops, sent, got, encoding, socket } = open;
-    let (mut received, mut unknown_encoding) = (got.bytes.len(), None);
+    let (mut received, mut unread) = (got.bytes.len(), None);
     // Packed bytes with a hole cannot be unpacked, so they are counted as they are.
     if !encoding.is_empty() && !got.is_broken {
-        let mut bytes = got.bytes;
-        let mut is_unpacked = true;
+        let mut bytes = Some(got.bytes);
         for one in &encoding {
-            match unpack(one.as_str().unwrap_or_default(), &bytes, MOST) {
-                Some(Ok(more)) => bytes = more,
-                other => {
-                    is_unpacked = false;
-                    // For a browser any other name is no packing either.
-                    let is_unknown = other.is_none() && (one.is("br") || one.is("zstd"));
-                    unknown_encoding = is_unknown.then(|| one.clone());
-                    break;
+            let Some(packed) = bytes.take() else { break };
+            bytes = match unpack(one.as_str().unwrap_or_default(), &packed, MOST) {
+                Some(Ok(more)) => Some(more),
+                Some(Err(Failed::TooLarge)) => {
+                    unread = Some(text!["it is larger than ", (MOST >> 20) as u64, " MB unpacked"]);
+                    None
                 }
-            }
+                // For a browser any other name is no packing either.
+                None if one.is("br") || one.is("zstd") => {
+                    unread = Some(text!["it is packed with ", one, ", which is not unpacked here"]);
+                    None
+                }
+                _ => None,
+            };
         }
-        if is_unpacked {
-            received = bytes.len();
-        }
+        received = bytes.map_or(received, |bytes| bytes.len());
     }
     let of_socket = |socket: Socket| {
         let size = socket.messages.iter().map(|(_, _, size)| size).sum();
@@ -272,7 +279,7 @@ fn finish(task: Option<u64>, open: Open, error: u64) -> Finished {
         received,
         is_whole: !got.is_broken,
         missing: got.missing,
-        unknown_encoding,
+        unread,
     }
 }
 /// Whether two addresses are the same without what stands behind their `#`

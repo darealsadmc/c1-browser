@@ -5,9 +5,16 @@
 use super::format::crc32;
 
 pub const MOST: usize = 256 << 20;
-/// Packed bytes that end too early, hold something wrong or too much
-#[derive(Debug, PartialEq)]
-pub struct Broken;
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Failed {
+    /// Packed bytes that end too early or hold something wrong
+    Broken,
+    /// More comes out than may be kept.
+    TooLarge,
+}
+use Failed::{Broken, TooLarge};
+/// Unpacks bytes by the name of their packing into no more than so many. Nothing for a name that it does not know.
+pub type Unpack = fn(&str, &[u8], usize) -> Option<Result<Vec<u8>, Failed>>;
 
 struct Bits<'a> {
     bytes: &'a [u8],
@@ -24,7 +31,7 @@ impl Bits<'_> {
             self.count += 8;
         }
     }
-    fn take(&mut self, count: u32) -> Result<usize, Broken> {
+    fn take(&mut self, count: u32) -> Result<usize, Failed> {
         if self.count < count {
             self.fill();
         }
@@ -55,7 +62,7 @@ struct Codes {
 }
 impl Codes {
     /// `lengths`: how many bits the code of each sign has. One code alone may be half of what it could be.
-    fn new(lengths: &[u8]) -> Result<Codes, Broken> {
+    fn new(lengths: &[u8]) -> Result<Codes, Failed> {
         let mut counts = [0u16; LONGEST + 1];
         for length in lengths {
             counts[usize::from(*length)] += 1;
@@ -97,7 +104,7 @@ impl Codes {
         }
         None
     }
-    fn next(&self, bits: &mut Bits) -> Result<usize, Broken> {
+    fn next(&self, bits: &mut Bits) -> Result<usize, Failed> {
         if bits.count < LONGEST as u32 {
             bits.fill();
         }
@@ -113,9 +120,13 @@ impl Codes {
 /// From a base that grows: how many more bits each length or distance has
 fn extra(sign: usize, same: usize, first: usize) -> (usize, u32) {
     let group = (sign / same).max(1) as u32 - 1;
-    if sign < 2 * same { (first + sign, 0) } else { (first + ((same + sign % same) << group), group) }
+    if sign < 2 * same {
+        (first + sign, 0)
+    } else {
+        (first + ((same + sign % same) << group), group)
+    }
 }
-fn inflate(bits: &mut Bits, out: &mut Vec<u8>, most: usize) -> Result<(), Broken> {
+fn inflate(bits: &mut Bits, out: &mut Vec<u8>, most: usize) -> Result<(), Failed> {
     loop {
         let is_last = bits.take(1)? == 1;
         match bits.take(2)? {
@@ -143,14 +154,14 @@ fn inflate(bits: &mut Bits, out: &mut Vec<u8>, most: usize) -> Result<(), Broken
             _ => return Err(Broken),
         }
         if out.len() > most {
-            return Err(Broken);
+            return Err(TooLarge);
         }
         if is_last {
             return Ok(());
         }
     }
 }
-fn codes_of(bits: &mut Bits) -> Result<(Codes, Codes), Broken> {
+fn codes_of(bits: &mut Bits) -> Result<(Codes, Codes), Failed> {
     let (signs, distances, lengths) = (bits.take(5)? + 257, bits.take(5)? + 1, bits.take(4)? + 4);
     if signs > 286 || distances > 30 {
         return Err(Broken);
@@ -175,10 +186,13 @@ fn codes_of(bits: &mut Bits) -> Result<(Codes, Codes), Broken> {
     }
     Ok((Codes::new(&all[..signs])?, Codes::new(&all[signs..])?))
 }
-fn coded(bits: &mut Bits, out: &mut Vec<u8>, most: usize, signs: &Codes, distances: &Codes) -> Result<(), Broken> {
+fn coded(bits: &mut Bits, out: &mut Vec<u8>, most: usize, signs: &Codes, distances: &Codes) -> Result<(), Failed> {
     loop {
         let sign = signs.next(bits)?;
         if sign < 256 {
+            if out.len() >= most {
+                return Err(TooLarge);
+            }
             out.push(sign as u8);
             continue;
         }
@@ -196,7 +210,7 @@ fn coded(bits: &mut Bits, out: &mut Vec<u8>, most: usize, signs: &Codes, distanc
         let distance = distance + bits.take(more)?;
         let from = out.len().checked_sub(distance).ok_or(Broken)?;
         if out.len() + length > most {
-            return Err(Broken);
+            return Err(TooLarge);
         }
         for at in from..from + length {
             out.push(out[at]);
@@ -205,14 +219,14 @@ fn coded(bits: &mut Bits, out: &mut Vec<u8>, most: usize, signs: &Codes, distanc
 }
 
 /// Deflate without anything around it, and how many bytes it took
-fn raw(bytes: &[u8], most: usize) -> Result<(Vec<u8>, usize), Broken> {
+fn raw(bytes: &[u8], most: usize) -> Result<(Vec<u8>, usize), Failed> {
     let mut bits = Bits { bytes, at: 0, held: 0, count: 0 };
     let mut out = Vec::new();
     inflate(&mut bits, &mut out, most)?;
     let end = bits.align();
     Ok((out, end))
 }
-fn zlib(bytes: &[u8], most: usize) -> Result<Vec<u8>, Broken> {
+fn zlib(bytes: &[u8], most: usize) -> Result<Vec<u8>, Failed> {
     let [method, flags, rest @ ..] = bytes else { return Err(Broken) };
     let is_zlib = method & 15 == 8 && method >> 4 <= 7 && flags & 32 == 0;
     if !is_zlib || (u32::from(*method) * 256 + u32::from(*flags)) % 31 != 0 {
@@ -228,10 +242,14 @@ fn zlib(bytes: &[u8], most: usize) -> Result<Vec<u8>, Broken> {
         }
         (a, b) = (a % 65_521, b % 65_521);
     }
-    if (b << 16 | a).to_be_bytes() == *sum { Ok(out) } else { Err(Broken) }
+    if (b << 16 | a).to_be_bytes() == *sum {
+        Ok(out)
+    } else {
+        Err(Broken)
+    }
 }
 /// One or more members. Zeros behind the last one only fill up.
-fn gzip(mut bytes: &[u8], most: usize) -> Result<Vec<u8>, Broken> {
+fn gzip(mut bytes: &[u8], most: usize) -> Result<Vec<u8>, Failed> {
     let mut all = Vec::new();
     loop {
         let head = bytes.get(..10).filter(|head| head[..3] == [31, 139, 8] && head[3] & 0xe0 == 0).ok_or(Broken)?;
@@ -265,11 +283,14 @@ fn gzip(mut bytes: &[u8], most: usize) -> Result<Vec<u8>, Broken> {
 }
 
 /// Nothing for an encoding that is not known here
-pub fn unpack(encoding: &str, bytes: &[u8], most: usize) -> Option<Result<Vec<u8>, Broken>> {
+pub fn unpack(encoding: &str, bytes: &[u8], most: usize) -> Option<Result<Vec<u8>, Failed>> {
     Some(match encoding {
         "gzip" | "x-gzip" => gzip(bytes, most),
         // Servers disagree about what this name means.
-        "deflate" => zlib(bytes, most).or_else(|_| raw(bytes, most).map(|(out, _)| out)),
+        "deflate" => match zlib(bytes, most) {
+            Err(Broken) => raw(bytes, most).map(|(out, _)| out),
+            done => done,
+        },
         _ => return None,
     })
 }

@@ -1,6 +1,6 @@
 //! c1-compare sessions FILE: makes events and pages out of recordings, for test/core-session.test.js. Every line has
 //! `files`, the parts of one recording, `piece`, how many bytes are read at a time, `hidden`, the sites to leave out,
-//! `private`, whether private windows are left out, `date`, what the clock says, and `room` in bytes. It gets one line
+//! `private`, whether private windows are left out, and `room` in bytes. It gets one line
 //! with everything a session says, in the shapes of src/session.js, or `error`. With `timed` it gets only how many
 //! events there are and how many ms it took to make them.
 
@@ -10,12 +10,12 @@ use c1_core::formula::Formulas;
 use c1_core::ir::json::{read_to, Json};
 use c1_core::recording::batches::Batches;
 use c1_core::recording::counts::Mark;
+use c1_core::recording::inflate::unpack;
 use c1_core::recording::items::{By, Raw, Take};
 use c1_core::recording::reader::Value;
 use c1_core::recording::session::{Doing, Item, Room, Send, Session};
 use c1_core::recording::text::Text;
 use c1_core::recording::who::{Step, Who};
-use c1_core::recording::Clock;
 use std::time::Instant;
 
 /// A JSON object in the making. What is nothing is left out.
@@ -113,7 +113,9 @@ fn item(item: &Item) -> String {
     out.add("again", item.again.as_ref().map(again)).sure("deeper", item.has_more_callers);
     let is_raw = matches!(item.doing, Doing::Run { .. } | Doing::Veiled(_));
     let stack = if is_raw { &item.stack.raw } else { &item.stack.named };
-    out.add("stack", list(stack.iter().map(|one| who(one)))).add("why", list(item.why.steps().iter().map(step)));
+    out.text("unread", item.unread.as_ref())
+        .add("stack", list(stack.iter().map(|one| who(one))))
+        .add("why", list(item.why.steps().iter().map(step)));
     match &item.doing {
         Doing::Veiled(_) => _ = out.word("name", "").sure("veiled", true),
         Doing::Take(one) => take(&mut out, one),
@@ -196,33 +198,45 @@ fn raw(raw: &Raw) -> String {
 fn all_of(session: &Session, changed: &[String]) -> String {
     let mut out = Fields::default();
     out.add("items", list(session.items().map(|one| item(&one)))).add("changed", list(changed.iter().cloned()));
-    out.add("pages", list(session.pages().map(|page| {
-        let mut all = Fields::default();
-        all.text("id", Some(&page.id)).text("url", Some(&page.url)).add("process", page.process.to_string());
-        all.add("since", number(page.since)).sure("private", page.is_private);
-        all.add("closed", page.closed.map(number)).end()
-    })));
-    out.add("visits", list(session.visits().iter().map(|one| {
-        let mut all = Fields::default();
-        all.text("page", Some(&one.page)).text("url", Some(&one.url)).add("process", one.process.to_string());
-        all.add("since", number(one.since)).sure("private", one.is_private).end()
-    })));
-    out.add("scripts", list(session.scripts().iter().map(|one| {
-        let mut all = Fields::default();
-        all.add("id", one.id.to_string()).text("url", Some(&one.url)).word("kind", one.kind);
-        all.add("source", one.source.as_ref().map(value)).add("line", one.line.map(|n| n.to_string()));
-        all.add("column", one.column.map(|n| n.to_string())).sure("inline", one.is_inline);
-        all.text("page", one.page.as_ref()).add("at", number(one.at));
-        all.add("maker", one.maker.as_ref().map(|one| who(one))).sure("failed", one.has_failed);
-        all.text("world", one.world.as_ref()).sure("veiled", one.is_veiled).end()
-    })));
-    out.add("totals", list(session.totals().iter().map(|one| {
-        let mut all = Fields::default();
-        all.word("kind", "count").text("name", Some(&one.name)).word("group", one.group).add("n", number(one.n));
-        all.add("at", number(one.at)).add("since", one.since.map(number)).text("page", one.page.as_ref());
-        all.text("url", one.url.as_ref()).add("pid", one.pid.to_string()).text("worker", one.worker.as_ref());
-        all.text("world", one.world.as_ref()).end()
-    })));
+    out.add(
+        "pages",
+        list(session.pages().map(|page| {
+            let mut all = Fields::default();
+            all.text("id", Some(&page.id)).text("url", Some(&page.url)).add("process", page.process.to_string());
+            all.add("since", number(page.since)).sure("private", page.is_private);
+            all.add("closed", page.closed.map(number)).end()
+        })),
+    );
+    out.add(
+        "visits",
+        list(session.visits().iter().map(|one| {
+            let mut all = Fields::default();
+            all.text("page", Some(&one.page)).text("url", Some(&one.url)).add("process", one.process.to_string());
+            all.add("since", number(one.since)).sure("private", one.is_private).end()
+        })),
+    );
+    out.add(
+        "scripts",
+        list(session.scripts().iter().map(|one| {
+            let mut all = Fields::default();
+            all.add("id", one.id.to_string()).text("url", Some(&one.url)).word("kind", one.kind);
+            all.add("source", one.source.as_ref().map(value)).add("line", one.line.map(|n| n.to_string()));
+            all.add("column", one.column.map(|n| n.to_string())).sure("inline", one.is_inline);
+            all.text("page", one.page.as_ref()).add("at", number(one.at));
+            all.add("maker", one.maker.as_ref().map(|one| who(one))).sure("failed", one.has_failed);
+            all.text("world", one.world.as_ref()).sure("veiled", one.is_veiled).end()
+        })),
+    );
+    out.add(
+        "totals",
+        list(session.totals().iter().map(|one| {
+            let mut all = Fields::default();
+            all.word("kind", "count").text("name", Some(&one.name)).word("group", one.group).add("n", number(one.n));
+            all.add("at", number(one.at)).add("since", one.since.map(number)).text("page", one.page.as_ref());
+            all.text("url", one.url.as_ref()).add("pid", one.pid.to_string()).text("worker", one.worker.as_ref());
+            all.text("world", one.world.as_ref()).end()
+        })),
+    );
     let ids = |all: &[usize]| list(all.iter().map(usize::to_string));
     out.add("finished", ids(session.finished())).add("late", ids(session.late()));
     out.add("problems", list(session.problems().iter().map(|one| quoted(one))));
@@ -240,7 +254,7 @@ fn all_of(session: &Session, changed: &[String]) -> String {
     let ids = 1..=session.count();
     let raws = ids.clone().filter_map(|id| Some(format!("[{id},{}]", raw(session.raw(id)?))));
     out.add("raws", list(raws)).add("bodies", list(ids.filter_map(|id| Some(format!("[{id},{}]", session.body(id)?)))));
-    out.add("unsure", session.unsure().map(quoted)).end()
+    out.end()
 }
 
 fn read(line: &Json) -> Told<Result<String, String>> {
@@ -252,12 +266,7 @@ fn read(line: &Json) -> Told<Result<String, String>> {
     };
     let hidden: Vec<String> =
         get("hidden")?.list().ok_or("no list")?.iter().filter_map(Json::text).map(String::from).collect();
-    let date = match line.get("date") {
-        Some(Json::Number(date)) => *date,
-        _ => return Err("no date".into()),
-    };
-    let clock = Clock { date, steady: 0.0 };
-    let mut session = Session::new(&hidden, matches!(line.get("private"), Some(Json::Bool(true))), room);
+    let mut session = Session::new(&hidden, matches!(line.get("private"), Some(Json::Bool(true))), room, unpack);
     let (mut batches, mut changed) = (Batches::default(), Vec::new());
     let begun = Instant::now();
     for (n, file) in get("files")?.list().ok_or("no list")?.iter().enumerate() {
@@ -266,7 +275,7 @@ fn read(line: &Json) -> Told<Result<String, String>> {
             session.next_part();
         }
         let mut feed = |batch: &[u8]| {
-            let ids = session.feed(batch, false, clock)?;
+            let ids = session.feed(batch, false, 0.0)?;
             changed.extend((!ids.is_empty()).then(|| list(ids.iter().map(usize::to_string))));
             Ok::<_, String>(())
         };
@@ -279,7 +288,7 @@ fn read(line: &Json) -> Told<Result<String, String>> {
             return Ok(Err(why));
         }
     }
-    match session.end(clock) {
+    match session.end(0.0) {
         Ok(ids) => changed.push(list(ids.iter().map(usize::to_string))),
         Err(why) => return Ok(Err(why)),
     }

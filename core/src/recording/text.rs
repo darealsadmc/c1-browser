@@ -58,9 +58,10 @@ impl Text {
         while at < self.0.len() && left > 0 {
             let size = size_of_letter(self.0[at]);
             if size == 4 && left == 1 {
-                let letter = self.0[at..at + 4].iter().skip(1).fold(u32::from(self.0[at] & 7), |all, byte| {
-                    all << 6 | u32::from(byte & 63)
-                });
+                let letter = self.0[at..at + 4]
+                    .iter()
+                    .skip(1)
+                    .fold(u32::from(self.0[at] & 7), |all, byte| all << 6 | u32::from(byte & 63));
                 let mut out = self.0[..at].to_vec();
                 put_half(&mut out, 0xd800 + ((letter - 0x10000) >> 10) as u16);
                 return Text(out.into());
@@ -68,7 +69,11 @@ impl Text {
             left -= if size == 4 { 2 } else { 1 };
             at += size;
         }
-        if at >= self.0.len() { self.clone() } else { Text(self.0[..at].into()) }
+        if at >= self.0.len() {
+            self.clone()
+        } else {
+            Text(self.0[..at].into())
+        }
     }
     /// Before and behind the first of this sign of ASCII
     pub fn cut(&self, sign: u8) -> Option<(Text, Text)> {
@@ -91,7 +96,11 @@ impl Text {
         while let Some(at) = rest.iter().rposition(|byte| byte & 0xc0 != 0x80).filter(|at| space(&rest[*at..])) {
             rest = &rest[..at];
         }
-        if rest.len() == self.0.len() { self.clone() } else { Text(rest.into()) }
+        if rest.len() == self.0.len() {
+            self.clone()
+        } else {
+            Text(rest.into())
+        }
     }
     /// Only for bytes that were put together out of parts of texts, cut between letters
     pub(super) fn whole(bytes: Vec<u8>) -> Text {

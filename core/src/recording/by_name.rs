@@ -13,7 +13,7 @@ use std::sync::Arc;
 pub const API: &str = "Storage.getItem";
 const LOOKED_AT: f64 = 2000.0; // kLookClosely in engine/api_calls.h: later calls do not say where they came from.
 pub const MOST_VALUES: usize = 5000; // Different values of one place that are told one by one
-// Many reads come in one record. Each gets a number of its own between those of two records.
+                                     // Many reads come in one record. Each gets a number of its own between those of two records.
 const PART: f64 = 1.0 / (1 << 20) as f64;
 
 type Place = (u32, u32, u32);

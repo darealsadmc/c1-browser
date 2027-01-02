@@ -10,7 +10,6 @@ import { Session } from '../src/session.js';
 import { saysOf } from './built-core.js';
 
 export const WHOLE = 1 << 30;
-const DATE = 1_798_900_000_000;
 const ROOM = { bodies: 500 << 20, values: 300 << 20 };
 
 // Values in a form in which nothing looks like something else
@@ -30,7 +29,8 @@ function shape(v) {
   const isPlace = out.line !== undefined && out.column !== undefined && 'url' in out && !out.kind;
   return isPlace && out.fn === undefined ? sorted({ ...out, fn: '' }) : out;
 }
-const shapedItem = ({ rules, ...item }) => {
+// `removes`: JavaScript asks the clock of whoever reads, and the core the date of the record.
+const shapedItem = ({ rules, removes: _, ...item }) => {
   // JavaScript writes these into some events that are left out. Here nothing is added to one.
   if (item.veiled) for (const name of ['sent', 'page']) delete item[name];
   delete item.wanted; // Only for finding who asked
@@ -51,8 +51,6 @@ function saidByJavaScript({ files, piece, hidden, room }) {
   const batches = new Batches();
   const changed = [];
   const keep = (items) => items.length && changed.push([...new Set(items.map(({ id }) => id))]);
-  const now = Date.now;
-  Date.now = () => DATE;
   try {
     for (const [n, bytes] of files.entries()) {
       if (n) all.nextPart();
@@ -63,8 +61,6 @@ function saidByJavaScript({ files, piece, hidden, room }) {
     changed.push([...new Set(all.end().map(({ id }) => id))]);
   } catch (e) {
     return { error: e.message };
-  } finally {
-    Date.now = now;
   }
   const { unasked, leftPrivate: left, justBefore, dropped } = all;
   return {
@@ -128,7 +124,6 @@ export function asking(cases, ask) {
         piece,
         hidden: hidden.filter((site) => site !== PRIVATE),
         private: hidden.includes(PRIVATE),
-        date: DATE,
         room,
       })),
     );
@@ -150,21 +145,17 @@ function same(rust, script, where) {
   }
 }
 /**
- * Each case is { name, files, piece, hidden, room }. Gives how much was compared: events, those that are left out, and
- * how many the core does not know for certain, by what it says.
+ * Each case is { name, files, piece, hidden, room }. Gives how much was compared: events, and those that are left out.
  */
 export function compare(cases) {
   const found = asking(cases, (asked) => saysOf('sessions', asked));
   assert.equal(found.length, cases.length);
-  const sums = { cases: cases.length, items: 0, veiled: 0, problems: 0, errors: 0, unsure: {}, kinds: {} };
+  const sums = { cases: cases.length, items: 0, veiled: 0, problems: 0, errors: 0, kinds: {} };
   for (const [n, { name, files, piece = WHOLE, hidden = [], room }] of cases.entries()) {
-    const { unsure, ...rust } = JSON.parse(found[n]);
-    if (unsure) {
-      sums.unsure[unsure] = (sums.unsure[unsure] ?? 0) + 1;
-      continue;
-    }
+    const rust = JSON.parse(found[n]);
     const script = saidByJavaScript({ files, piece, hidden, room });
     if (rust.problems) rust.problems = rust.problems.map(words);
+    for (const item of rust.items ?? []) delete item.removes;
     same(rust, script, `${name}, by ${piece} bytes, without ${JSON.stringify(hidden)}`);
     sums.errors += script.error ? 1 : 0;
     sums.items += script.items?.length ?? 0;

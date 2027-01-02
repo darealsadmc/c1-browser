@@ -17,13 +17,9 @@ pub struct Cookie {
     pub removes: bool,
 }
 
-/// A date that is not read here as a browser would
-#[derive(Debug, PartialEq)]
-pub struct Unsure;
-
-/// Read the way browsers do: name before the first "=", attributes after ";". `now` is the date, which decides whether
-/// it is over already.
-pub fn parse_cookie(text: &Text, now: f64) -> Result<Cookie, Unsure> {
+/// Read the way browsers do: name before the first "=", attributes after ";". `written` is the date on which that was
+/// done, which decides whether the cookie was over at once.
+pub fn parse_cookie(text: &Text, written: f64) -> Cookie {
     let mut parts = text.split(b';');
     let pair = parts.next().unwrap_or_default();
     let mut rules: Rules = Vec::new();
@@ -47,89 +43,49 @@ pub fn parse_cookie(text: &Text, now: f64) -> Result<Cookie, Unsure> {
     });
     let removes = match (age, get("expires")) {
         (Some(age), _) => age.starts_with('-') || age.bytes().all(|b| b == b'0'),
-        (None, Some(expires)) => date_of(&String::from_utf8_lossy(expires.bytes()))? <= now,
+        (None, Some(expires)) => date_of(expires.bytes()).is_some_and(|date| date <= written),
         (None, None) => false,
     };
     let domain = get("domain").cloned();
     let (name, value) = pair.cut(b'=').unwrap_or_else(|| (Text::default(), pair.clone()));
-    Ok(Cookie { name: name.trim(), value: value.trim(), domain, rules, removes })
+    Cookie { name: name.trim(), value: value.trim(), domain, rules, removes }
 }
 
-/// `Date.parse` for the dates that servers and scripts give cookies. NaN is none.
-fn date_of(text: &str) -> Result<f64, Unsure> {
-    if !text.bytes().any(|b| b.is_ascii_digit()) {
-        return Ok(f64::NAN);
-    }
-    // Two that everybody writes for "long ago". A browser takes them for a year, in the time of the computer.
-    if text == "0" || text == "-1" {
-        return Ok(0.0);
-    }
-    if let Some(date) = by_standard(text) {
-        return Ok(date);
-    }
-    // Thu, 01 Jan 1970 00:00:00 GMT, also with a minus between, a year of two digits or the month first
-    let words: Vec<&str> = text.split([' ', ',', '-']).filter(|word| !word.is_empty()).collect();
-    let (mut day, mut month, mut year, mut time, mut is_utc) = (None, None, None, None, false);
-    for (n, word) in words.iter().enumerate() {
-        if word.contains(':') && time.is_none() {
-            let parts = word.split(':').map(|part| number(part, 1..=2)).collect::<Option<Vec<i64>>>().ok_or(Unsure)?;
-            time = match parts[..] {
-                [hour @ 0..=23, minute @ 0..=59] => Some((hour * 60 + minute) * 60),
-                [hour @ 0..=23, minute @ 0..=59, second @ 0..=59] => Some((hour * 60 + minute) * 60 + second),
-                _ => return Err(Unsure),
-            };
-        } else if let Some(n) = number(word, 1..=4) {
-            match (day, year) {
-                (None, _) if word.len() <= 2 => day = Some(n),
-                (Some(_), None) if time.is_none() && word.len() != 1 && word.len() != 3 => {
-                    year = Some(if word.len() == 4 { n } else { n + if n < 50 { 2000 } else { 1900 } });
-                }
-                _ => return Err(Unsure),
-            }
-        } else if let Some(found) = month_of(word).filter(|_| month.is_none()) {
-            month = Some(found);
-        } else if (*word == "GMT" || *word == "UTC") && n + 1 == words.len() && time.is_some() {
-            is_utc = true;
-        } else if n > 0 || !is_day(word) {
-            return Err(Unsure);
+/// The date of `Expires` in ms since 1970, as net/cookies/cookie_util.cc reads it: the words in any order, always in
+/// UTC. Nothing when that finds no date in it: then the cookie lives as long as the browser runs.
+fn date_of(text: &[u8]) -> Option<f64> {
+    let months = [b"jan", b"feb", b"mar", b"apr", b"may", b"jun", b"jul", b"aug", b"sep", b"oct", b"nov", b"dec"];
+    let (mut day, mut month, mut year, mut time) = (None, None, None, None);
+    let is_sign = |b: &u8| *b == b'\t' || *b == b' ' || b.is_ascii_punctuation() && *b != b':';
+    for word in text.split(is_sign).filter(|word| !word.is_empty()) {
+        if !word[0].is_ascii_digit() {
+            let begins = |one: &&[u8; 3]| word.get(..3).is_some_and(|start| start.eq_ignore_ascii_case(&one[..]));
+            month = month.or_else(|| months.iter().position(begins));
+        } else if word.contains(&b':') {
+            let parts = word.split(|b| *b == b':').map(number).collect::<Option<Vec<i64>>>();
+            let [hour, minute, second] = parts.unwrap_or_default()[..] else { continue };
+            time = time.or(Some((hour, minute, second)));
+        } else if day.is_none() && word.len() <= 2 {
+            day = number(word);
+        } else if year.is_none() && word.len() <= 5 {
+            year = number(word);
         }
     }
-    match (day, month, year, time) {
-        (Some(day @ 1..=31), Some(month), Some(year), Some(time)) if is_utc => {
-            Ok((days(year, month, day) * 86_400 + time) as f64 * 1000.0)
-        }
-        _ => Err(Unsure),
-    }
+    let (day, month, (hour, minute, second)) = (day?, month? as i64 + 1, time?);
+    let year = match year? {
+        year @ 0..=69 => year + 2000,
+        year @ 70..=99 => year + 1900,
+        year => year,
+    };
+    let is_date = (1..=31).contains(&day) && hour <= 23 && minute <= 59 && second <= 59;
+    let days = days(year, month, day);
+    // No day of that month
+    let is_date = is_date && days < self::days(year + month / 12, month % 12 + 1, 1);
+    is_date.then_some(((days * 24 + hour) * 60 + minute) as f64 * 60_000.0 + second as f64 * 1000.0)
 }
-fn number(text: &str, size: std::ops::RangeInclusive<usize>) -> Option<i64> {
-    let is_number = size.contains(&text.len()) && text.bytes().all(|b| b.is_ascii_digit());
-    is_number.then(|| text.parse().ok()).flatten()
-}
-fn month_of(word: &str) -> Option<i64> {
-    let months = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
-    let word = word.to_ascii_lowercase();
-    months.iter().position(|one| *one == word).map(|n| n as i64 + 1)
-}
-fn is_day(word: &str) -> bool {
-    let days = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
-    let word = word.to_ascii_lowercase();
-    days.iter().any(|one| *one == word || one[..3] == word)
-}
-/// 2027-01-02T03:04:05.678Z
-fn by_standard(text: &str) -> Option<f64> {
-    let (date, time) = text.strip_suffix('Z')?.split_once('T')?;
-    let [year, month, day] = date.split('-').collect::<Vec<_>>()[..] else { return None };
-    let (time, ms) = time.split_once('.').map_or((time, Some(0)), |(time, ms)| (time, number(ms, 3..=3)));
-    let [hour, minute, second] = time.split(':').collect::<Vec<_>>()[..] else { return None };
-    let (year, month) = (number(year, 4..=4)?, number(month, 2..=2).filter(|n| (1..=12).contains(n))?);
-    let last = [31, if is_leap(year) { 29 } else { 28 }, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month as usize - 1];
-    let day = number(day, 2..=2).filter(|n| (1..=last).contains(n))?;
-    let within = |text, most| number(text, 2..=2).filter(|n| *n <= most);
-    let seconds = (within(hour, 23)? * 60 + within(minute, 59)?) * 60 + within(second, 59)?;
-    Some((days(year, month, day) * 86_400 + seconds) as f64 * 1000.0 + ms? as f64)
-}
-fn is_leap(year: i64) -> bool {
-    year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
+fn number(word: &[u8]) -> Option<i64> {
+    let is_number = !word.is_empty() && word.len() < 10 && word.iter().all(u8::is_ascii_digit);
+    is_number.then(|| word.iter().fold(0, |all, digit| all * 10 + i64::from(digit - b'0')))
 }
 /// Days since 1970. A day after the end of a month is one of the next.
 fn days(year: i64, month: i64, day: i64) -> i64 {
@@ -275,27 +231,40 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_date_is_read_or_said_to_be_unsure() {
+    fn a_date_is_read_as_the_browser_does() {
         for (text, expected) in [
-            ("Thu, 01 Jan 1970 00:00:00 GMT", 0.0),
-            ("Thu, 01-Jan-70 00:00:10 GMT", 10_000.0),
-            ("Thursday, 01-Jan-1970 00:00:10 UTC", 10_000.0),
-            ("Sat Jan 02 2027 03:04:05 GMT", 1_798_859_045_000.0),
-            ("2027-01-02T03:04:05.678Z", 1_798_859_045_678.0),
-            ("31 Feb 2027 00:00 GMT", 1_804_032_000_000.0),
+            ("Thu, 01 Jan 1970 00:00:00 GMT", Some(0.0)),
+            ("Thu, 01-Jan-70 00:00:10 GMT", Some(10_000.0)),
+            ("\"Sat Jan 02 2027 03:04:05\"", Some(1_798_859_045_000.0)),
+            ("2 january 27 03:04:05 GMT+0200", Some(1_798_859_045_000.0)),
+            ("29 Feb 2028 23:59:59", Some(1_835_481_599_000.0)),
+            ("31 Dec 9999 23:59:59", Some(253_402_300_799_000.0)),
+            ("1 Jan 1 0:0:0", Some(978_307_200_000.0)),
+            ("29 Feb 2027 00:00:00", None),
+            ("1 Jan 2027 24:00:00", None),
+            ("1 Jan 2027 03:04", None),
+            ("2027-01-02T03:04:05.678Z", None),
+            ("1 Jan 123456 00:00:00", None),
+            ("Session", None),
+            ("0", None),
+            ("-1", None),
         ] {
-            assert_eq!(date_of(text), Ok(expected), "{text}");
+            assert_eq!(date_of(text.as_bytes()), expected, "{text}");
         }
-        assert!(date_of("Session").unwrap().is_nan() && date_of("0").unwrap() < 1.0);
-        for text in [
-            "Sat Jan 02 2027 03:04:05", "2027", "01/02/2027", "2 Jan 2027 03:04:05 PM GMT", "1 2 Jan 2027 1:1 GMT",
-        ] {
-            assert_eq!(date_of(text), Err(Unsure), "{text}");
-        }
+    }
+    /// What decides is when the cookie was written, not when somebody reads the recording.
+    #[test]
+    fn a_cookie_removes_when_its_date_was_over_as_it_was_written() {
+        let text = Text::from("a=b; expires=Sat, 02 Jan 2027 03:04:05 GMT");
+        let removes = |written: f64| parse_cookie(&text, written).removes;
+        assert!(!removes(1_798_859_044_999.0) && removes(1_798_859_045_000.0) && removes(4e12));
+        assert!(!parse_cookie(&"a=b; expires=0".into(), 4e12).removes);
+        assert!(parse_cookie(&"a=b; max-age=0; expires=Sat, 02 Jan 2027 03:04:05 GMT".into(), 5.0).removes);
+        assert!(!parse_cookie(&"a=b; max-age=60; expires=Thu, 01 Jan 1970 00:00:00 GMT".into(), 4e12).removes);
     }
     #[test]
     fn a_cookie_is_read_as_browsers_do() {
-        let read = |text: &str| parse_cookie(&Text::from(text), 5.0).unwrap();
+        let read = |text: &str| parse_cookie(&Text::from(text), 5.0);
         let cookie = read(" a = b=c ; Path=/x; path = /y;Secure; 7=1; Max-Age=-0");
         assert_eq!((cookie.name, cookie.value, cookie.removes), ("a".into(), "b=c".into(), true));
         let rules: Vec<String> = cookie.rules.iter().map(|(name, value)| format!("{name:?}{value:?}")).collect();

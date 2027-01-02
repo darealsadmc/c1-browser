@@ -122,9 +122,8 @@ mod tests {
             all.sort();
             all
         };
-        let mine = |all: Vec<(u32, &str)>| -> Vec<_> {
-            all.into_iter().map(|(n, name)| (n, name.to_string())).collect()
-        };
+        let mine =
+            |all: Vec<(u32, &str)>| -> Vec<_> { all.into_iter().map(|(n, name)| (n, name.to_string())).collect() };
         assert_eq!(table("Kind"), mine(Kind::ALL.to_vec()));
         assert_eq!(table("Id"), mine(Id::ALL.iter().map(|(n, name)| (u32::from(*n), *name)).collect()));
         let names = [Kind(9).name(), Id(200).name(), Id::ValueKind.name()];

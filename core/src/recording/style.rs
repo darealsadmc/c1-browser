@@ -28,7 +28,10 @@ fn called_from(stack: &Callers) -> impl Iterator<Item = Step> + '_ {
 /// What to say instead when a request for a picture or a font names a script that perhaps only measured, or nothing
 /// when the script asked itself. `loads` says whether the code of the innermost caller can ask for something.
 pub fn after_style(
-    kind: Option<&Text>, stack: &Callers, style: Option<Style>, loads: impl FnOnce(&Who) -> bool,
+    kind: Option<&Text>,
+    stack: &Callers,
+    style: Option<Style>,
+    loads: impl FnOnce(&Who) -> bool,
 ) -> Option<Instead> {
     let first: Option<&Arc<Who>> = stack.named.first();
     let Some(Style { sure, lines }) = style else {

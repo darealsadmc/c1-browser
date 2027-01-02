@@ -126,7 +126,11 @@ fn shown(address: Ipv6Addr) -> String {
         }
     }
     let hex = |part: &[u16]| part.iter().map(|n| format!("{n:x}")).collect::<Vec<_>>().join(":");
-    if best.is_empty() { hex(&all) } else { format!("{}::{}", hex(&all[..best.start]), hex(&all[best.end..])) }
+    if best.is_empty() {
+        hex(&all)
+    } else {
+        format!("{}::{}", hex(&all[..best.start]), hex(&all[best.end..]))
+    }
 }
 /// `new URL(url).hostname` where a page has such an address: without its port, and nothing for what has no host.
 /// None: it is no address.
@@ -274,8 +278,15 @@ mod tests {
             assert_eq!(site(url).as_deref(), Some(expected), "{url}");
         }
         for url in [
-            "", "app.js", "https://", "about:blank", "data:text/html,x", "https://a b/", "http://1.2.3.4.5",
-            "http://a:99999", "file:///c:/x",
+            "",
+            "app.js",
+            "https://",
+            "about:blank",
+            "data:text/html,x",
+            "https://a b/",
+            "http://1.2.3.4.5",
+            "http://a:99999",
+            "file:///c:/x",
         ] {
             assert_eq!(site(url), None, "{url}");
         }

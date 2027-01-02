@@ -31,7 +31,11 @@ impl Lines {
     }
     /// Up to so many letters before and behind a place, or nothing when the script has no such place
     pub fn around(
-        &self, source: &Text, begun: (u32, u32), at: (u32, u32), most: (usize, usize),
+        &self,
+        source: &Text,
+        begun: (u32, u32),
+        at: (u32, u32),
+        most: (usize, usize),
     ) -> Option<[String; 2]> {
         let text = source.bytes();
         let line = at.0.checked_sub(1)?.checked_sub(begun.0)? as usize;
@@ -96,16 +100,43 @@ fn quoted(text: &str) -> Option<&str> {
 
 /// Calls that load something, put something into the page or write a style
 const LOADS: [&str; 24] = [
-    "after", "append", "appendChild", "appendRule", "before", "createContextualFragment", "decode", "importNode",
-    "insertBefore", "insertRule", "load", "parseFromString", "prepend", "replaceChild", "replaceChildren",
-    "replaceSync", "replaceWith", "setAttribute", "setAttributeNS", "setAttributeNode", "setHTMLUnsafe", "setProperty",
-    "write", "writeln",
+    "after",
+    "append",
+    "appendChild",
+    "appendRule",
+    "before",
+    "createContextualFragment",
+    "decode",
+    "importNode",
+    "insertBefore",
+    "insertRule",
+    "load",
+    "parseFromString",
+    "prepend",
+    "replaceChild",
+    "replaceChildren",
+    "replaceSync",
+    "replaceWith",
+    "setAttribute",
+    "setAttributeNS",
+    "setAttributeNode",
+    "setHTMLUnsafe",
+    "setProperty",
+    "write",
+    "writeln",
 ];
 /// Writing these makes Blink work out the style first, so what is asked for then belongs to an earlier change. The
 /// address is among them because of moves within the page. For the same reason `replace` is no call that loads: it is a
 /// move, or it gives a style sheet a new text, whose pictures are asked for later.
 const MEASURES: [&str; 9] = [
-    "scrollTop", "scrollLeft", "selectionStart", "selectionEnd", "selectionDirection", "innerText", "location", "href",
+    "scrollTop",
+    "scrollLeft",
+    "selectionStart",
+    "selectionEnd",
+    "selectionDirection",
+    "innerText",
+    "location",
+    "href",
     "hash",
 ];
 fn is_word(c: char) -> bool {

@@ -257,7 +257,10 @@ impl Causes {
         told
     }
     fn steps_of(
-        &mut self, one: usize, before: Option<usize>, is_queued: bool,
+        &mut self,
+        one: usize,
+        before: Option<usize>,
+        is_queued: bool,
     ) -> (Vec<Step>, Option<Thread>, Option<u64>) {
         let Known { at, reason, .. } = &self.all[one];
         if reason.kind == MESSAGE {

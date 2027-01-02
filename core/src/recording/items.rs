@@ -2,7 +2,7 @@
 
 use super::address::name_of_host;
 use super::api::{group_of, listening, show, TOOK_AWAY};
-use super::by_name::{New, PropertyReads, Unsaid as Unread, API};
+use super::by_name::{New, PropertyReads, Unsaid as Uncounted, API};
 use super::cause::Reason;
 use super::cookies::{parse_cookie, refusal, Cookie, CookieAnswers, Hop, Rules, Unnamed};
 use super::counts::{counted_name, new_calls, Call as Counting, Counted, LastCounts, Mark, Totals, Unsaid, Where};
@@ -18,7 +18,7 @@ use super::text::Text;
 use super::wasm::{read_call, Call};
 use super::who::{Callers, Who};
 use super::worker_starts::Asked;
-use super::{Clock, Thread};
+use super::Thread;
 use crate::text;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
@@ -28,8 +28,6 @@ use std::sync::Arc;
 pub enum Odd {
     Wrong(Id),
     Unreadable(Unreadable),
-    /// It is understood, but what a browser makes of it is not known here for certain.
-    Unsure(&'static str),
 }
 impl From<Wrong> for Odd {
     fn from(Wrong(id): Wrong) -> Odd {
@@ -45,14 +43,14 @@ impl std::fmt::Display for Odd {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         match self {
             Odd::Wrong(id) => write!(f, "its {} is missing or of another type", id.name()),
-            Odd::Unreadable(why) | Odd::Unsure(why) => f.write_str(why),
+            Odd::Unreadable(why) => f.write_str(why),
         }
     }
 }
 type Known<T> = Result<T, Odd>;
 const NO_ADDRESS: Odd = Odd::Unreadable("it holds no address of a page");
-pub const UNSURE_ADDRESS: &str = "an address has a name that only a browser can read for certain";
-pub const UNSURE_DATE: &str = "a cookie has a date that only a browser can read for certain";
+/// A field that is not read here, and why. Its event is told without it.
+pub type Unread = (&'static str, &'static str);
 
 /// What was read, whole
 #[derive(Clone, Debug)]
@@ -124,17 +122,40 @@ pub struct Pause {
 #[derive(Clone, Debug)]
 pub enum What {
     Take(Take),
-    Run { count: f64, ms: f64, is_first: bool },
+    Run {
+        count: f64,
+        ms: f64,
+        is_first: bool,
+    },
     Store(Store, Served),
-    Message { name: Text, value: Text, from: Option<Arc<Sender>> },
+    Message {
+        name: Text,
+        value: Text,
+        from: Option<Arc<Sender>>,
+    },
     Wasm(Call),
-    Request { request: Option<Text>, address: Text, target: Option<Text>, style: Option<Style> },
-    Peer { channel: Option<u64>, said: Arc<Said> },
+    Request {
+        request: Option<Text>,
+        address: Text,
+        target: Option<Text>,
+        style: Option<Style>,
+    },
+    Peer {
+        channel: Option<u64>,
+        said: Arc<Said>,
+    },
     Pause(Pause),
     GoesOn((Thread, u64)),
-    Count { counted: Arc<Counted>, n: f64, since: Option<f64> },
+    Count {
+        counted: Arc<Counted>,
+        n: f64,
+        since: Option<f64>,
+    },
     /// The line of an event did the same again.
-    Later { of: Mark, n: f64 },
+    Later {
+        of: Mark,
+        n: f64,
+    },
 }
 #[derive(Clone, Debug)]
 pub struct Event {
@@ -146,10 +167,20 @@ pub struct Event {
     /// The number of its reason. Nothing for what no thread of a page did.
     pub cause: Option<(Thread, Option<u64>)>,
     pub raw: Option<Raw>,
+    pub unread: Option<Unread>,
 }
 impl Event {
     fn new(what: What, at: Where) -> Event {
-        Event { what, at, who: None, stack: Callers::default(), has_more_callers: false, cause: None, raw: None }
+        Event {
+            what,
+            at,
+            who: None,
+            stack: Callers::default(),
+            has_more_callers: false,
+            cause: None,
+            raw: None,
+            unread: None,
+        }
     }
 }
 
@@ -166,14 +197,14 @@ pub struct Compiled {
 /// What decides whose something is, and keeps the scripts
 pub trait Host {
     /// Hears every record before it is understood
-    fn seen(&mut self, r: &Record, realm: Option<&Arc<Realm>>, clock: Clock) -> Known<()>;
+    fn seen(&mut self, r: &Record, realm: Option<&Arc<Realm>>, now: f64) -> Known<()>;
     /// Gives the number of the script.
     fn keep(&mut self, script: Compiled, event: &Event) -> usize;
     fn near(&self, script: usize, line: u32, column: u32, most: (usize, usize)) -> Option<[String; 2]>;
     fn hides(&mut self, url: Option<&Text>, home: &Home, process: u32) -> bool;
     fn causes(&mut self) -> &mut super::cause::Causes;
-    /// The recording holds something that only a browser can read for certain.
-    fn unsure(&mut self, why: &'static str);
+    /// The date of a moment on the recorder's clock
+    fn date(&self, ms: f64) -> f64;
 }
 
 const AT_ONCE: f64 = 20.0;
@@ -181,7 +212,7 @@ const BY_NAME: u64 = 1; // In the flags of ApiCall: no function was called, a pr
 const BUSY: u64 = 2; // The same: it builds or moves the page, so only its first calls are told
 const MORE: u64 = 1; // In the flags of ApiAnswer: a stream is read in parts
 const PATIENCE: f64 = 3000.0; // The verdict comes from another process, some 100 ms after the write.
-const MOST_ODD: usize = 100;
+pub const MOST_ODD: usize = 100;
 
 fn done_by_name(name: &Text) -> &'static str {
     match name.as_str().unwrap_or_default() {
@@ -306,30 +337,44 @@ impl EngineItems {
         &self.odd
     }
     /// The same line doing the same thing again in one piece becomes a count.
-    pub fn feed(&mut self, records: &[(Record, Option<Arc<Realm>>)], host: &mut dyn Host, clock: Clock) -> Vec<Event> {
+    pub fn feed(&mut self, records: &[(Record, Option<Arc<Realm>>)], host: &mut dyn Host, now: f64) -> Vec<Event> {
         let mut out = Out::default();
         // One record that cannot be understood must not take the others down with it.
         for (r, realm) in records {
             self.newest = self.newest.max(r.time / 1e6);
             let realm = realm.as_ref();
-            let done = host.seen(r, realm, clock).and_then(|()| self.one(r, realm, &mut out, host, clock));
+            let done = host.seen(r, realm, now).and_then(|()| self.one(r, realm, &mut out, host, now));
             let Err(why) = done else { continue };
-            if let Odd::Unsure(why) = why {
-                host.unsure(why);
-            }
-            if self.odd.len() < MOST_ODD {
-                let Record { process, stream, sequence, .. } = r;
-                let kind = r.kind.name();
-                self.odd.push(format!("{kind} {process}:{stream}:{sequence} was not understood: {why}"));
-            }
+            self.say_odd(r, &format!("was not understood: {why}"));
         }
-        self.release(&mut out, false, clock);
+        self.release(&mut out, false, now);
         out.into_values().collect()
     }
+    fn say_odd(&mut self, r: &Record, what: &str) {
+        if self.odd.len() < MOST_ODD {
+            let Record { kind, process, stream, sequence, .. } = r;
+            self.odd.push(format!("{} {process}:{stream}:{sequence} {what}", kind.name()));
+        }
+    }
+    /// The domain of a cookie that names none: that of an address
+    fn domain_of(&mut self, r: &Record, domain: Option<Text>, url: &Text) -> Known<(Text, Option<Unread>)> {
+        if let Some(domain) = domain.filter(|domain| !domain.is_empty()) {
+            return Ok((domain, None));
+        }
+        match name_of_host(url) {
+            Ok(Some(name)) => Ok((name.into(), None)),
+            Ok(None) => Err(NO_ADDRESS),
+            Err(_) => {
+                let unread = ("domain", "the name in its address has letters that are not read here");
+                self.say_odd(r, &format!("is told without its {}: {}", unread.0, unread.1));
+                Ok((Text::default(), Some(unread)))
+            }
+        }
+    }
     /// What was still waiting for a verdict when the recording ended
-    pub fn rest(&mut self, clock: Clock) -> Vec<Event> {
+    pub fn rest(&mut self, now: f64) -> Vec<Event> {
         let mut out = Out::default();
-        self.release(&mut out, true, clock);
+        self.release(&mut out, true, now);
         let left = self.last.rest();
         self.untold(&mut out, &left);
         for at in self.by_name.threads() {
@@ -339,10 +384,9 @@ impl EngineItems {
     }
     // Time is measured in the recording: a busy computer can hand us the verdict late, although it came at once. When
     // the recording says nothing more, our own clock decides.
-    fn release(&mut self, out: &mut Out, all: bool, clock: Clock) {
+    fn release(&mut self, out: &mut Out, all: bool, now: f64) {
         let newest = self.newest;
-        let is_late =
-            |time: f64, since: f64| all || newest - time > PATIENCE || clock.steady - since > 5.0 * PATIENCE;
+        let is_late = |time: f64, since: f64| all || newest - time > PATIENCE || now - since > 5.0 * PATIENCE;
         while self.strays.front().is_some_and(|(told, _)| is_late(told.time, told.since)) {
             if let Some((told, event)) = self.strays.pop_front() {
                 self.stray(out, told, event);
@@ -399,7 +443,12 @@ impl EngineItems {
     }
 
     fn one(
-        &mut self, r: &Record, realm: Option<&Arc<Realm>>, out: &mut Out, host: &mut dyn Host, clock: Clock,
+        &mut self,
+        r: &Record,
+        realm: Option<&Arc<Realm>>,
+        out: &mut Out,
+        host: &mut dyn Host,
+        now: f64,
     ) -> Known<()> {
         self.answers.feed(r)?;
         let at: Thread = (r.process, r.stream);
@@ -491,7 +540,7 @@ impl EngineItems {
                 };
                 host.causes().add(at, r.whole(Id::Task)?, reason);
             }
-            Kind::CookieOutcome => self.verdict(out, r, clock)?,
+            Kind::CookieOutcome => self.verdict(out, r, host.date(r.time / 1e6), now)?,
             Kind::ApiAnswer => self.answer(out, r, at)?,
             Kind::CookieWrite
             | Kind::ApiCall
@@ -502,14 +551,14 @@ impl EngineItems {
             | Kind::PeerData
             | Kind::Run
             | Kind::Pause
-            | Kind::WasmCall => self.of_script(out, r, home, host, clock)?,
+            | Kind::WasmCall => self.of_script(out, r, home, host, now)?,
             _ => {}
         }
         Ok(())
     }
 
     /// What code of a page did, with who did it
-    fn of_script(&mut self, out: &mut Out, r: &Record, home: Home, host: &mut dyn Host, clock: Clock) -> Known<()> {
+    fn of_script(&mut self, out: &mut Out, r: &Record, home: Home, host: &mut dyn Host, now: f64) -> Known<()> {
         let at: Thread = (r.process, r.stream);
         let first = r.stack.as_ref().and_then(|stack| stack.first());
         // Code put into the page by a separate world still belongs to that world, and so does what it makes.
@@ -694,7 +743,7 @@ impl EngineItems {
                 let value = r.text(Id::Value)?;
                 let cookie = if api.as_ref().is_some_and(|api| api.is("document.cookie")) {
                     let value = value.ok_or(Wrong(Id::Value))?;
-                    parse_cookie(value, clock.date).map_err(|_| Odd::Unsure(UNSURE_DATE))?
+                    parse_cookie(value, host.date(r.time / 1e6))
                 } else {
                     let (path, domain) = (named(Id::Path)?, named(Id::Domain)?);
                     let path = path.map(|path| (Text::from("path"), path));
@@ -706,13 +755,9 @@ impl EngineItems {
                         removes: api.as_ref().is_some_and(|api| api.is("cookieStore.delete")),
                     }
                 };
-                let domain = match cookie.domain.filter(|domain| !domain.is_empty()) {
-                    Some(domain) => domain,
-                    None => {
-                        let blank = Text::from("about:blank");
-                        host_name(home.realm().and_then(|realm| realm.url.as_ref()).unwrap_or(&blank))?
-                    }
-                };
+                let here = home.realm().and_then(|realm| realm.url.clone());
+                let here = here.unwrap_or_else(|| Text::from("about:blank"));
+                let (domain, unread) = self.domain_of(r, cookie.domain, &here)?;
                 let given = r.stack.as_ref().ok_or(Wrong(Id::Stack))?.len() as u64;
                 let is_refused = r.number(Id::Result)? == Some(0.0);
                 let store = Store {
@@ -734,12 +779,12 @@ impl EngineItems {
                 let raw = Raw { value, kind: None, args: vec![], kinds: vec![] };
                 let mut event = event(What::Store(store, served));
                 event.has_more_callers = r.whole(Id::Count)?.is_some_and(|count| count > given);
-                event.raw = Some(raw);
+                (event.raw, event.unread) = (Some(raw), unread);
                 if is_refused {
                     self::cookie(out, event);
                 } else {
                     let (name, value) = (cookie.name, cookie.value);
-                    self.undecided.push_back((r.process, Waiting { name, value, event, since: clock.steady }));
+                    self.undecided.push_back((r.process, Waiting { name, value, event, since: now }));
                 }
             }
         }
@@ -928,9 +973,8 @@ impl EngineItems {
                 is_rest,
             };
             let kind = Text::from(if value.is_some() { "string" } else { "null" });
-            let (args, kinds) = name.map_or((vec![], vec![]), |name| {
-                (vec![Value::Text(name)], vec![Some(Text::from("string"))])
-            });
+            let (args, kinds) =
+                name.map_or((vec![], vec![]), |name| (vec![Value::Text(name)], vec![Some(Text::from("string"))]));
             let raw = Raw { value, kind: Some(kind), args, kinds };
             let event = Event {
                 who: stack.raw.first().cloned(),
@@ -953,7 +997,7 @@ impl EngineItems {
     fn thread_over(&mut self, out: &mut Out, at: Thread, left: &[Unsaid], r: Option<&Record>, all: Option<&[Unsaid]>) {
         self.untold(out, left);
         let calls = all.unwrap_or(left).iter().filter(|one| is_stored(&one.counted)).map(|one| one.n).sum();
-        let unread = Unread { calls, counts: !self.uncounted.contains(&at) };
+        let unread = Uncounted { calls, counts: !self.uncounted.contains(&at) };
         for (number, n) in self.by_name.end(at, &unread) {
             let home: Home = self.realms.get(&(at, number)).cloned().into();
             let world = home.realm().and_then(|realm| realm.world());
@@ -969,17 +1013,21 @@ impl EngineItems {
     }
 
     /// The browser process tells what became of a cookie, but not which line wrote it. The page told that.
-    fn verdict(&mut self, out: &mut Out, r: &Record, clock: Clock) -> Known<()> {
+    fn verdict(&mut self, out: &mut Out, r: &Record, written: f64, now: f64) -> Known<()> {
         let text = |id| r.text(id).map(Option::<&Text>::cloned);
         let (url, request, task) = (text(Id::Url)?, text(Id::Request)?, r.whole(Id::Task)?);
         let cookie = match r.text(Id::Source)? {
-            Some(source) => parse_cookie(source, clock.date).map_err(|_| Odd::Unsure(UNSURE_DATE))?,
+            Some(source) => parse_cookie(source, written),
             None => Cookie {
                 name: text(Id::Name)?.unwrap_or_default(),
                 value: text(Id::Value)?.ok_or(Wrong(Id::Value))?,
                 domain: text(Id::Domain)?,
-                rules: text(Id::Path)?.filter(|path| !path.is_empty()).map(|path| ("path".into(), path)).as_slice().into(),
-                removes: r.number(Id::Expires)?.is_some_and(|expires| expires <= clock.date),
+                rules: text(Id::Path)?
+                    .filter(|path| !path.is_empty())
+                    .map(|path| ("path".into(), path))
+                    .as_slice()
+                    .into(),
+                removes: r.number(Id::Expires)?.is_some_and(|expires| expires <= written),
             },
         };
         let is_stored = r.is(Id::Result);
@@ -989,7 +1037,7 @@ impl EngineItems {
         };
         let time = r.time / 1e6;
         let Cookie { name, value, domain, rules, removes } = cookie;
-        let (process, since) = (r.process, clock.steady);
+        let (process, since) = (r.process, now);
         let size = value.length();
         let told = Told { process, name, value, url, task, time, is_stored, refused, since };
         if request.is_none() && task.is_none() {
@@ -1003,9 +1051,9 @@ impl EngineItems {
             }
         }
         let flags = r.whole(Id::Flags)?.unwrap_or(0);
-        let domain = match domain.filter(|domain| !domain.is_empty()) {
-            Some(domain) => domain,
-            None => host_name(told.url.as_ref().ok_or(Wrong(Id::Url))?)?,
+        let (domain, unread) = match (domain, &told.url) {
+            (Some(domain), _) if !domain.is_empty() => (domain, None),
+            (_, url) => self.domain_of(r, None, url.as_ref().ok_or(Wrong(Id::Url))?)?,
         };
         let store = Store {
             by: By::Server,
@@ -1024,7 +1072,7 @@ impl EngineItems {
         let is_named = request.is_some();
         let served = Served { url: told.url.clone(), request, is_private: flags & 8 > 0, ..Served::default() };
         let place = Where { time, since: None, home: Home::None, world: None, mark: (process, 0, 0.0) };
-        let event = Event::new(What::Store(store, served), place);
+        let event = Event { unread, ..Event::new(What::Store(store, served), place) };
         if is_named {
             self::cookie(out, event);
         // Its answer, or the line of a script that wrote it, can be read a moment later.
@@ -1064,13 +1112,6 @@ impl EngineItems {
     }
 }
 
-fn host_name(url: &Text) -> Known<Text> {
-    match name_of_host(url) {
-        Ok(Some(name)) => Ok(name.into()),
-        Ok(None) => Err(NO_ADDRESS),
-        Err(_) => Err(Odd::Unsure(UNSURE_ADDRESS)),
-    }
-}
 fn arrived(out: &mut Out, edge: Option<u64>, name: Text, mut event: Event, from: &Arc<Sender>, value: &Text) {
     event.what = What::Message { name, value: value.clone(), from: Some(from.clone()) };
     let mark = event.at.mark;

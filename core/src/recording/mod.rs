@@ -9,7 +9,7 @@ pub mod counts;
 pub mod deeds;
 pub mod format;
 pub mod hidden;
-mod inflate;
+pub mod inflate;
 pub mod items;
 mod lines;
 mod net_errors;
@@ -28,13 +28,3 @@ mod worker_starts;
 
 /// A process and one of its threads. Most numbers of the engine are unique inside one.
 pub type Thread = (u32, u32);
-
-/// What the clocks of this computer say, in ms. Whoever reads gives them, so that the same file gives the same answer
-/// in a test.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct Clock {
-    /// Since 1970
-    pub date: f64,
-    /// Only goes on, whatever somebody does to the date
-    pub steady: f64,
-}

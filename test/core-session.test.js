@@ -11,7 +11,7 @@ import { MAGIC } from '../src/record-writer.js';
 import { answersOf, skip } from './built-core.js';
 import { pages } from './made-up-pages.js';
 import { asking, compare } from './session-shapes.js';
-import { Site, shop } from './shop.js';
+import { HOME, Site, shop, STARTED } from './shop.js';
 import { inParts, Recording } from './write-recording.js';
 
 const DATA = path.join(import.meta.dirname, 'data');
@@ -153,12 +153,49 @@ test('an answer is unpacked as Node does it, also a damaged one', { skip }, () =
 });
 
 test('an answer that can not be unpacked here is named', { skip }, () => {
-  const { unsure } = compare([{ name: 'br', files: [answering([['br', zlib.brotliCompressSync('hello')]])] }]);
-  assert.deepEqual(unsure, { 'the answer of event 1 is packed with br, which is not unpacked here': 1 });
+  const files = [answering([['br', zlib.brotliCompressSync('hello')]])];
+  const [{ items, problems }] = asking([{ files }], (asked) => answersOf('sessions', asked));
+  const why = 'it is packed with br, which is not unpacked here';
+  assert.deepEqual([items[0].unread, problems.at(-1)], [`body: ${why}`, `the body of event 1 was not read: ${why}`]);
 });
 
 test('every error of the network has the same name', { skip }, () => {
   const site = new Site();
   for (let error = 1; error < 1100; error++) site.request(null, 'https://shop.example/', { error });
   assert.ok(compare([{ name: 'errors', files: [site.end()] }]).items === 1099);
+});
+
+const shownOf = (bytes, hidden = []) =>
+  asking([{ files: [bytes], hidden }], (asked) => answersOf('sessions', asked))[0];
+test('whether a cookie removes does not depend on when somebody reads the recording', { skip }, () => {
+  const site = new Site();
+  const at = site.script('https://shop.example/a.js', 'f()');
+  const YEAR = 365 * 86_400_000;
+  const dates = {
+    before: new Date(STARTED - YEAR),
+    'just before': new Date(STARTED - 1000),
+    later: new Date(STARTED + 60_000),
+  };
+  for (const [name, date] of Object.entries(dates)) site.cookie(at(1), `${name}=1; expires=${date.toUTCString()}`);
+  const from = (fields) => site.add('CookieOutcome', { value: 'v', url: HOME, request: 'R.9', result: 1, ...fields });
+  from({ name: 'server before', expires: STARTED - 1 });
+  from({ name: 'server later', expires: STARTED + 60_000 });
+  const { items } = shownOf(site.end());
+  const removed = Object.fromEntries(items.map(({ name, removes }) => [name, removes]));
+  const expected = { before: true, 'just before': true, later: false, 'server before': true, 'server later': false };
+  assert.deepEqual(removed, expected);
+});
+test('an address with letters that are not read costs its event one field, and counts as hidden', { skip }, () => {
+  const site = new Site('https://münchen.example/');
+  site.add('CookieWrite', { api: 'cookieStore.set', name: 'a', value: 'b', result: 1, count: 0, stack: [] });
+  site.add('ApiCall', { api: 'Screen', name: 'get width', count: 1, total: 1, value: 5, valueKind: 'number' });
+  const bytes = site.end();
+  const why = 'the name in its address has letters that are not read here';
+  const { items, problems } = shownOf(bytes);
+  assert.deepEqual(items.map(({ name }) => name).sort(), ['Screen.width', 'a']);
+  assert.equal(items.find(({ name }) => name === 'a').unread, `domain: ${why}`);
+  assert.deepEqual(problems, [`CookieWrite 7:1:2 is told without its domain: ${why}`]);
+  const without = shownOf(bytes, ['vault.example']);
+  assert.ok(without.items.every(({ veiled }) => veiled) && without.pages.length === 0);
+  assert.match(without.problems.at(-1), /^1 addresses whose name has letters that are not read here count as hidden$/);
 });

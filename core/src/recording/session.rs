@@ -9,7 +9,8 @@ use super::counts::Mark;
 use super::deeds::{deed_of, how_it_ended, Deed, Ending};
 use super::format::{Id, Kind};
 use super::hidden::{Hidden, RealmPlaces};
-use super::items::{By, Compiled, EngineItems, Event, Host, Odd, Pause, Raw, Sender, Store, Take, What, UNSURE_ADDRESS};
+use super::inflate::Unpack;
+use super::items::{By, Compiled, EngineItems, Event, Host, Odd, Pause, Raw, Sender, Store, Take, What, MOST_ODD};
 use super::lines::{loads_itself, Lines, LOAD_NEAR};
 use super::net_errors;
 use super::ordered::Ordered;
@@ -22,7 +23,7 @@ use super::wasm::Call;
 use super::who::{Callers, Step, Who, Why};
 pub use super::wire::Closed;
 use super::wire::{header, is_same, lines, Finished, Wire};
-use super::{Clock, Thread};
+use super::Thread;
 use crate::text;
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::{Arc, OnceLock};
@@ -135,12 +136,25 @@ pub struct Crash {
 #[derive(Clone, Debug)]
 pub enum Doing {
     Take(Take),
-    Run { count: f64, ms: f64 },
-    Store { store: Store, from: Option<Text> },
-    Message { name: Text, value: Text, from: Option<Arc<Sender>> },
+    Run {
+        count: f64,
+        ms: f64,
+    },
+    Store {
+        store: Store,
+        from: Option<Text>,
+    },
+    Message {
+        name: Text,
+        value: Text,
+        from: Option<Arc<Sender>>,
+    },
     Wasm(Call),
     Send(Box<Send>),
-    Pause { pause: Pause, is_over: bool },
+    Pause {
+        pause: Pause,
+        is_over: bool,
+    },
     Crash(Crash),
     Agent(Deed),
     /// Of a hidden site or a private window: only its place in the list and its kind are left.
@@ -190,6 +204,8 @@ pub struct Item {
     pub stack: Callers,
     pub has_more_callers: bool,
     pub why: Why,
+    /// A field that was not read, and why
+    pub unread: Option<Text>,
 }
 impl Item {
     fn new(doing: Doing, at: f64) -> Item {
@@ -210,6 +226,7 @@ impl Item {
             stack: Callers::default(),
             has_more_callers: false,
             why: Why::default(),
+            unread: None,
         }
     }
     fn veiled(&self) -> Item {
@@ -289,8 +306,8 @@ struct State {
     raw_size: usize,
     room: Room,
     just_before: JustBefore,
-    /// The first thing that is not known here as it has to be told
-    unsure: Option<String>,
+    /// What was not read of an event that is told all the same
+    odd: Vec<String>,
 
     causes: Causes,
     hidden: Hidden,
@@ -356,6 +373,9 @@ fn is_own(url: Option<&Text>) -> bool {
 fn is_page(url: &Text) -> bool {
     ["http:", "https:", "file:"].iter().any(|one| url.bytes().starts_with(one.as_bytes()))
 }
+fn unread_of(event: &Event) -> Option<Text> {
+    event.unread.map(|(field, why)| text![field, ": ", why])
+}
 /// What a request asks for, by its header `sec-fetch-dest`
 fn type_of(headers: &Rules) -> Option<Text> {
     let kind = match header(headers, "sec-fetch-dest")?.as_str()? {
@@ -375,6 +395,11 @@ fn is_hidden_by(private: bool, hidden: &Hidden) -> bool {
 }
 
 impl State {
+    fn problems(&self) -> impl Iterator<Item = String> + '_ {
+        let left_out = self.hidden.unread();
+        let why = "addresses whose name has letters that are not read here count as hidden";
+        self.odd.iter().cloned().chain((left_out > 0).then(|| format!("{left_out} {why}")))
+    }
     /// The date of a moment on the recorder's clock, in ms with one digit
     fn at(&self, ms: f64) -> f64 {
         ((ms + self.clock.unwrap_or(0.0)) * 10.0 + 0.5).floor() / 10.0
@@ -526,7 +551,7 @@ impl State {
         id
     }
 
-    fn record(&mut self, r: &Record, realm: Option<&Arc<Realm>>, clock: Clock) -> Result<(), Odd> {
+    fn record(&mut self, r: &Record, realm: Option<&Arc<Realm>>, now: f64) -> Result<(), Odd> {
         let ms = r.time / 1e6;
         if matches!(r.kind, Kind::StreamBegin | Kind::RealmBegin) {
             let flags = r.whole(Id::Flags).ok().map(|flags| flags.unwrap_or(0));
@@ -567,7 +592,7 @@ impl State {
                 self.crash(r.process, how_it_ended(result, code), self.at(ms));
             }
             Kind::NetworkRequest | Kind::NetworkResponse | Kind::NetworkData | Kind::NetworkEnd | Kind::SocketData => {
-                self.network(r, clock)?;
+                self.network(r, now)?;
             }
             _ => {}
         }
@@ -653,7 +678,7 @@ impl State {
         };
         all.map(one).collect()
     }
-    fn network(&mut self, r: &Record, clock: Clock) -> Result<(), Odd> {
+    fn network(&mut self, r: &Record, now: f64) -> Result<(), Odd> {
         let ms = r.time / 1e6;
         let task = r.whole(Id::Task)?;
         let known = self.sends.get(&task).copied();
@@ -713,13 +738,18 @@ impl State {
             _ => {}
         }
         if let Some(done) = self.wire.feed(r)? {
-            self.finished(done, self.at(ms), false, clock);
+            self.finished(done, self.at(ms), false, now);
         }
         Ok(())
     }
     /// A request starts, or is sent on to another address.
     fn request(
-        &mut self, task: Option<u64>, before: Option<usize>, ms: f64, names: [Option<Text>; 3], process: Option<u64>,
+        &mut self,
+        task: Option<u64>,
+        before: Option<usize>,
+        ms: f64,
+        names: [Option<Text>; 3],
+        process: Option<u64>,
         is_private: bool,
     ) {
         let [url, method, request] = names;
@@ -955,12 +985,14 @@ impl State {
         }
     }
 
-    fn finished(&mut self, done: Finished, at: f64, is_unfinished: bool, clock: Clock) {
+    fn finished(&mut self, done: Finished, at: f64, is_unfinished: bool, now: f64) {
         let Some(id) = self.sends.remove(&done.task) else { return };
         self.finished.push(id);
-        if let Some(how) = &done.unknown_encoding {
-            let how = String::from_utf8_lossy(how.bytes());
-            self.unsure.get_or_insert(format!("the answer of event {id} is packed with {how}, which is not unpacked here"));
+        if let Some(why) = done.unread.as_ref().filter(|_| !self.item(id).is_veiled()) {
+            self.items[id - 1].unread = Some(text!["body: ", why]);
+            if self.odd.len() < MOST_ODD {
+                self.odd.push(format!("the body of event {id} was not read: {}", String::from_utf8_lossy(why.bytes())));
+            }
         }
         let error = (done.error != 0).then(|| match net_errors::name_of(done.error) {
             Some(name) => text!["net::ERR_", name],
@@ -980,7 +1012,7 @@ impl State {
             }
         });
         if let Some(request) = done.id {
-            self.expiring.push_back((clock.steady + FORGET, request));
+            self.expiring.push_back((now + FORGET, request));
         }
         let last = done.uploads.len().wrapping_sub(1);
         let upload = |hop: usize| if done.uploads.get(hop) == Some(&false) { 0 } else { done.sent };
@@ -1023,9 +1055,8 @@ impl State {
     // The oldest values go first, like bodies.
     fn keep_raw(&mut self, id: usize, raw: Option<Raw>) {
         let Some(raw) = raw.filter(|_| !self.item(id).is_veiled()) else { return };
-        let size_of = |raw: &Raw| {
-            raw.value.as_ref().map_or(8, Value::size) + raw.args.iter().map(Value::size).sum::<usize>()
-        };
+        let size_of =
+            |raw: &Raw| raw.value.as_ref().map_or(8, Value::size) + raw.args.iter().map(Value::size).sum::<usize>();
         self.raw_size += size_of(&raw);
         self.raws.set(id, raw);
         while self.raw_size > self.room.values && self.raws.first().is_some_and(|old| *old != id) {
@@ -1097,6 +1128,7 @@ impl State {
             stack,
             has_more_callers: event.has_more_callers,
             why,
+            unread: unread_of(&event),
             ..Item::new(doing, at)
         };
         let id = self.add(item, home);
@@ -1169,6 +1201,7 @@ impl State {
                 None => self.page_of(None, event.at.mark.0),
             },
             why: vec![why].into(),
+            unread: unread_of(event),
             ..Item::new(Doing::Store { store, from: url.or(served.url.clone()) }, self.at(event.at.time))
         };
         let id = self.add_sent(item, served.is_private, None);
@@ -1345,8 +1378,8 @@ impl State {
 }
 
 impl Host for State {
-    fn seen(&mut self, r: &Record, realm: Option<&Arc<Realm>>, clock: Clock) -> Result<(), Odd> {
-        self.record(r, realm, clock)
+    fn seen(&mut self, r: &Record, realm: Option<&Arc<Realm>>, now: f64) -> Result<(), Odd> {
+        self.record(r, realm, now)
     }
     fn keep(&mut self, script: Compiled, event: &Event) -> usize {
         let Compiled { url, kind, is_inline, source, line, column, has_failed } = script;
@@ -1365,7 +1398,20 @@ impl Host for State {
         let source = source.or_else(|| Some(Value::Text(Text::default())));
         let lines = OnceLock::new();
         self.scripts.push(Script {
-            id, url, kind, source, line, column, is_inline, page, at, maker, has_failed, world, is_veiled: false, lines,
+            id,
+            url,
+            kind,
+            source,
+            line,
+            column,
+            is_inline,
+            page,
+            at,
+            maker,
+            has_failed,
+            world,
+            is_veiled: false,
+            lines,
         });
         id
     }
@@ -1385,8 +1431,8 @@ impl Host for State {
     fn causes(&mut self) -> &mut Causes {
         &mut self.causes
     }
-    fn unsure(&mut self, why: &'static str) {
-        self.unsure.get_or_insert(why.into());
+    fn date(&self, ms: f64) -> f64 {
+        self.at(ms)
     }
 }
 
@@ -1399,8 +1445,8 @@ pub struct Session {
 }
 impl Session {
     /// Of `hidden` sites only the places in the list remain, empty, so that the numbers of events stay the same for
-    /// everybody. So it is with private windows if `hides_private`, as it must be for agents.
-    pub fn new(hidden: &[String], hides_private: bool, room: Room) -> Session {
+    /// everybody. So it is with private windows if `hides_private`, as it must be for agents. `unpack` unpacks answers.
+    pub fn new(hidden: &[String], hides_private: bool, room: Room, unpack: Unpack) -> Session {
         let state = State {
             hidden: Hidden::new(hidden, hides_private),
             room,
@@ -1418,7 +1464,7 @@ impl Session {
             body_size: 0,
             raw_size: 0,
             just_before: JustBefore::default(),
-            unsure: None,
+            odd: Vec::new(),
             causes: Causes::default(),
             places: RealmPlaces::default(),
             veiled: HashSet::new(),
@@ -1433,7 +1479,7 @@ impl Session {
             newest: 0.0,
             changed: BTreeSet::new(),
             doubts: Vec::new(),
-            wire: Wire::default(),
+            wire: Wire::new(unpack),
             peers: Peers::default(),
             peer_items: Ordered::default(),
             pauses: Ordered::default(),
@@ -1463,22 +1509,22 @@ impl Session {
 
     /// Gives the numbers of events that are new or changed. The last ones wait until the pages of that time are known;
     /// `is_over` says that nothing more comes for now. An error is a file that nobody can read here.
-    pub fn feed(&mut self, bytes: &[u8], is_over: bool, clock: Clock) -> Result<Vec<usize>, String> {
+    pub fn feed(&mut self, bytes: &[u8], is_over: bool, now: f64) -> Result<Vec<usize>, String> {
         let State { places, hidden, expiring, by_request, .. } = &mut self.state;
-        while expiring.front().is_some_and(|(at, _)| *at <= clock.steady) {
+        while expiring.front().is_some_and(|(at, _)| *at <= now) {
             if let Some((_, request)) = expiring.pop_front() {
                 by_request.remove(&request);
             }
         }
         self.ahead.add(bytes, |realm, time| places.ahead(hidden, realm, time))?;
         while let Some(piece) = self.ahead.take(is_over) {
-            self.take(&piece, clock);
+            self.take(&piece, now);
         }
         Ok(std::mem::take(&mut self.state.changed).into_iter().collect())
     }
-    fn take(&mut self, piece: &Piece, clock: Clock) {
+    fn take(&mut self, piece: &Piece, now: f64) {
         let doubts = std::mem::take(&mut self.state.doubts);
-        for event in self.engine.feed(piece, &mut self.state, clock) {
+        for event in self.engine.feed(piece, &mut self.state, now) {
             self.state.event(event);
         }
         for (id, event) in doubts {
@@ -1489,16 +1535,16 @@ impl Session {
         self.ahead.reader.next_part();
     }
     /// Nothing more comes. Adds what was still waiting, and requests without an end as far as they were recorded.
-    pub fn end(&mut self, clock: Clock) -> Result<Vec<usize>, String> {
+    pub fn end(&mut self, now: f64) -> Result<Vec<usize>, String> {
         while let Some(piece) = self.ahead.take(true) {
-            self.take(&piece, clock);
+            self.take(&piece, now);
         }
-        for event in self.engine.rest(clock) {
+        for event in self.engine.rest(now) {
             self.state.event(event);
         }
         let newest = self.state.at(self.state.newest);
         for done in self.state.wire.rest() {
-            self.state.finished(done, newest, true, clock);
+            self.state.finished(done, newest, true, now);
         }
         // No record says that a data channel was closed. Nothing more can come now.
         for id in self.state.peer_items.iter().map(|(_, id)| *id).collect::<Vec<_>>() {
@@ -1506,17 +1552,15 @@ impl Session {
         }
         let mut problems = self.ahead.reader.finish();
         problems.extend_from_slice(self.engine.problems());
+        problems.extend(self.state.problems());
         self.ending = Some(problems);
-        self.feed(&[], true, clock)
+        self.feed(&[], true, now)
     }
 
     pub fn problems(&self) -> Vec<String> {
-        let now = || self.ahead.reader.problems.iter().chain(self.engine.problems()).cloned().collect();
+        let known = self.ahead.reader.problems.iter().chain(self.engine.problems()).cloned();
+        let now = || known.chain(self.state.problems()).collect();
         self.ending.clone().unwrap_or_else(now)
-    }
-    /// Something that is not known here as it has to be told. Whoever answers has to say so instead of a guess.
-    pub fn unsure(&self) -> Option<&str> {
-        self.state.unsure.as_deref().or(self.state.hidden.is_unsure.then_some(UNSURE_ADDRESS))
     }
     pub fn count(&self) -> usize {
         self.state.items.len()
@@ -1579,7 +1623,11 @@ impl Session {
     }
     /// Frames and workers that are left out while a site is hidden, because nothing says whose they are
     pub fn unknown_places(&self) -> usize {
-        if self.state.hidden.has_sites() { self.state.places.unknown() } else { 0 }
+        if self.state.hidden.has_sites() {
+            self.state.places.unknown()
+        } else {
+            0
+        }
     }
     /// How many requests, and how many cookies without one, are left out while a site is hidden, because no record
     /// says which page they are of

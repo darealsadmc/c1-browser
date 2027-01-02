@@ -42,8 +42,8 @@ pub struct Hidden {
     /// The same few addresses come with every event.
     known: HashMap<Text, Place>,
     verdicts: HashMap<usize, (Place, bool)>,
-    /// An address came that only a browser can read for certain.
-    pub is_unsure: bool,
+    /// Addresses whose name of a host is not read here. They count as hidden while a site is.
+    unread: HashSet<Text>,
 }
 // The pointers only name places, which are kept beside them.
 const MOST: usize = 2000;
@@ -61,6 +61,14 @@ impl Hidden {
     pub fn has_private(&self) -> bool {
         self.private
     }
+    /// How many addresses are left out because their site is not read here
+    pub fn unread(&self) -> usize {
+        if self.has_sites() {
+            self.unread.len()
+        } else {
+            0
+        }
+    }
     /// The site an address names
     pub fn site_of(&mut self, url: Option<&Text>) -> Place {
         let Some(url) = url.filter(|url| !url.is_empty()) else { return Arc::new([]) };
@@ -71,7 +79,7 @@ impl Hidden {
             Ok(None) => Arc::new([]),
             Ok(Some(site)) => Arc::new([Site::Named(site.into())]),
             Err(_) => {
-                self.is_unsure = true;
+                self.unread.insert(url.clone());
                 Arc::new([Site::NobodyKnown])
             }
         };
@@ -170,9 +178,11 @@ impl Default for RealmPlaces {
 impl RealmPlaces {
     /// Frames and workers of which nothing says whose they are
     pub fn unknown(&self) -> usize {
-        let around = self.inner.iter().filter_map(|id| self.places.get(id)).filter(|known| {
-            known.top.as_ref().is_some_and(|top| *self.around(top, known.time) == self.nobody)
-        });
+        let around = self
+            .inner
+            .iter()
+            .filter_map(|id| self.places.get(id))
+            .filter(|known| known.top.as_ref().is_some_and(|top| *self.around(top, known.time) == self.nobody));
         self.unknown + around.count()
     }
     fn own_place(&self, hidden: &mut Hidden, realm: &Realm) -> Option<Place> {
@@ -186,7 +196,11 @@ impl RealmPlaces {
         (!known.is_empty() || !says_nothing(url)).then_some(known)
     }
     fn with_window(&self, place: Place, realm: &Realm) -> Place {
-        if realm.is_private { both([&place, &self.private]) } else { place }
+        if realm.is_private {
+            both([&place, &self.private])
+        } else {
+            place
+        }
     }
     fn add_to_page(&mut self, top: &Text, own: &Place) {
         let place = match self.in_page.get(top) {
@@ -286,7 +300,11 @@ impl RealmPlaces {
             None => Vec::new(),
         };
         let places: Vec<Place> = said.into_iter().map(|maker| self.of(&Home::Known(maker), None)).collect();
-        if places.is_empty() { self.nobody.clone() } else { both(&places) }
+        if places.is_empty() {
+            self.nobody.clone()
+        } else {
+            both(&places)
+        }
     }
     /// The document around it at that time, or the first one when its record is the later one
     fn around(&self, top: &Text, time: f64) -> &Place {
@@ -371,7 +389,7 @@ mod tests {
     fn an_address_nobody_can_read_here_is_out_while_a_site_is_hidden() {
         let url = Text::from("https://bänk.example/");
         let mut hidden = Hidden::new(&["bank.example".into()], true);
-        assert!(hidden.hides(Some(&url)) && hidden.is_unsure);
+        assert!(hidden.hides(Some(&url)) && hidden.unread() == 1);
         assert!(!Hidden::new(&[], true).hides(Some(&url)));
     }
 }

@@ -46,7 +46,11 @@ pub struct Unsaid {
 
 /// An event holds only the calls since the record before it, so that adding events up is right wherever a file was cut.
 pub fn new_calls(count: u64) -> u64 {
-    if count > 1 && count.is_power_of_two() { count / 2 } else { count }
+    if count > 1 && count.is_power_of_two() {
+        count / 2
+    } else {
+        count
+    }
 }
 
 /// Older recordings have nothing more than ApiCall records, so what is known is a least number, and more than half of

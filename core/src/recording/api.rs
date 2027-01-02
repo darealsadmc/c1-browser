@@ -50,12 +50,34 @@ pub fn group_of(api: &str) -> &'static str {
         return "Battery";
     }
     let inputs = [
-        "UIEvent", "MouseEvent", "PointerEvent", "WheelEvent", "KeyboardEvent", "InputEvent", "Touch", "DeviceMotion",
-        "DeviceOrientation", "Gamepad", "Event.",
+        "UIEvent",
+        "MouseEvent",
+        "PointerEvent",
+        "WheelEvent",
+        "KeyboardEvent",
+        "InputEvent",
+        "Touch",
+        "DeviceMotion",
+        "DeviceOrientation",
+        "Gamepad",
+        "Event.",
     ];
     let heard = [
-        "mouse", "pointer", "touch", "key", "wheel", "scroll", "click", "dblclick", "contextmenu", "device", "input",
-        "drag", "focus", "blur", "gamepad",
+        "mouse",
+        "pointer",
+        "touch",
+        "key",
+        "wheel",
+        "scroll",
+        "click",
+        "dblclick",
+        "contextmenu",
+        "device",
+        "input",
+        "drag",
+        "focus",
+        "blur",
+        "gamepad",
     ];
     let places = ["Window.scrollX", "Window.scrollY", "Window.pageXOffset", "Window.pageYOffset"];
     if starts(&inputs) || is(&places) || listens(&heard) {
@@ -71,8 +93,15 @@ pub fn group_of(api: &str) -> &'static str {
         return "Network address";
     }
     let media = [
-        "Permission", "MediaDevice", "MediaCapabilities", "HTMLMediaElement", "MediaSource", "MediaRecorder",
-        "SpeechSynthesis", "Geolocation", "Notification",
+        "Permission",
+        "MediaDevice",
+        "MediaCapabilities",
+        "HTMLMediaElement",
+        "MediaSource",
+        "MediaRecorder",
+        "SpeechSynthesis",
+        "Geolocation",
+        "Notification",
     ];
     if starts(&media) {
         return "Permissions and media";
@@ -92,7 +121,11 @@ pub fn group_of(api: &str) -> &'static str {
     if starts(&["Element.", "HTMLElement.", "Range.", "SVGTextContentElement."]) {
         return "Element sizes";
     }
-    if starts(&["Document."]) { "Page state" } else { "Browser and device" }
+    if starts(&["Document."]) {
+        "Page state"
+    } else {
+        "Browser and device"
+    }
 }
 
 /// How long a value really was of which only the beginning is there: its kind says "string, first part of 90000
@@ -133,7 +166,11 @@ pub fn show(value: Option<&Value>, kind: Option<&Text>) -> Text {
     let length = if is_cut { format!("first {given} of {size} {unit}") } else { format!("{size} characters") };
     match value {
         Some(Value::Text(text)) if is_word(&kind, "json") => {
-            if is_long { text![text.first(SHORT), "... (", length, ")"] } else { text.clone() }
+            if is_long {
+                text![text.first(SHORT), "... (", length, ")"]
+            } else {
+                text.clone()
+            }
         }
         Some(Value::Text(text)) if is_long => text![text![text.first(SHORT), "..."].quoted(), " (", length, ")"],
         Some(Value::Text(text)) => Text::from(text.quoted()),

@@ -49,10 +49,12 @@ pub fn value(value: &Value) -> String {
             format!("{{\"double\":\"{}\"}}", if *n == 0.0 { "-0".into() } else { text_of_number(*n) })
         }
         Value::Double(n) => text_of_number(*n),
-        Value::Bytes(bytes) => bytes.iter().fold("{\"bytes\":\"".to_string(), |mut out, byte| {
-            _ = write!(out, "{byte:02x}");
-            out
-        }) + "\"}",
+        Value::Bytes(bytes) => {
+            bytes.iter().fold("{\"bytes\":\"".to_string(), |mut out, byte| {
+                _ = write!(out, "{byte:02x}");
+                out
+            }) + "\"}"
+        }
         Value::Text(text) => text.quoted(),
         Value::Lost => "null".into(),
     }

@@ -39,7 +39,11 @@ struct Worker {
 /// What is known of who started a worker
 #[derive(Clone)]
 pub enum Starter {
-    One { at: Thread, cause: Option<u64>, stack: Callers },
+    One {
+        at: Thread,
+        cause: Option<u64>,
+        stack: Callers,
+    },
     /// Several starts by the same line, for different reasons
     Line(Callers),
     Unsure,
